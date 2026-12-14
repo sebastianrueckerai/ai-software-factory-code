@@ -125,7 +125,7 @@ func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, 
 		return nil, err
 	}
 	faces, err := s.caseSteps(ctx, `SELECT `+caseStepColumns+` FROM case_steps WHERE rung = 3 AND actor = $2
-		AND case_id IN (SELECT id FROM cases WHERE task_id = $1) ORDER BY id`, taskID, FactoryDecider)
+		AND case_id IN (SELECT id FROM cases WHERE task_id = $1) ORDER BY id`, taskID, kernel.FactoryDecider)
 	if err != nil {
 		return nil, err
 	}
@@ -137,11 +137,11 @@ func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, 
 		}
 		return byCase(evs), nil
 	}
-	asks, err := newest(EventQuestionAsked, "")
+	asks, err := newest(kernel.EventQuestionAsked, "")
 	if err != nil {
 		return nil, err
 	}
-	withdrawn, err := newest(EventQuestionWithdrawn, "AND detail->>'withdrawal' IS NOT NULL")
+	withdrawn, err := newest(kernel.EventQuestionWithdrawn, "AND detail->>'withdrawal' IS NOT NULL")
 	if err != nil {
 		return nil, err
 	}

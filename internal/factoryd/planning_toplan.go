@@ -67,7 +67,7 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch)
 		}
 		class, planTrack := trackClass(p, policy.TrackPlan)
 		var plan kernel.Task
-		if IsPlanCard(t) {
+		if kernel.IsPlanCard(t) {
 			if plan, _, err = r.task(ctx, t.Parent); err != nil {
 				return PlanSwitchResult{}, err
 			}
@@ -120,7 +120,7 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch)
 	if err := cleanup(taskID, "close its pull request", r.closeTaskPullRequest(ctx, repo, t, note)); err != nil {
 		return PlanSwitchResult{}, err
 	}
-	if err := r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", FactoryDecider, note); err != nil {
+	if err := r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		return PlanSwitchResult{}, err
 	}
 	if _, err := r.leaveQueue(ctx, taskID, toPlanner); err != nil {
@@ -147,7 +147,7 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch)
 // SupersedeApproval denies card taskID's pending merge approval with
 // reason: a replan of the card in review supersedes it, refused or not.
 func (r *planning) SupersedeApproval(ctx context.Context, taskID, reason string) error {
-	return r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", FactoryDecider, reason)
+	return r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, reason)
 }
 
 // relabelPlan labels card t's issue plan in place of agent. The label only
@@ -193,9 +193,9 @@ func planRefusal(t kernel.Task, plan int64, planTrack bool) string {
 	switch {
 	case t.Kind != "agent":
 		return personCardRefusal(t)
-	case t.Source == SourcePlan:
+	case t.Source == kernel.SourcePlan:
 		return card + " belongs to a plan" + cannotPlan + "revise the plan instead."
-	case IsPlanCard(t):
+	case kernel.IsPlanCard(t):
 		return fmt.Sprintf("%s carries plan #%d's card %s: its work goes back to plan #%d's planner: replan plan #%d.", card, plan, t.PlanKey, plan, plan)
 	case IsUnbound(t):
 		return unboundRefusal(t)

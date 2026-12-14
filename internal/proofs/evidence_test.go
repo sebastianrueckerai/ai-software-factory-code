@@ -84,10 +84,10 @@ func newCheckinRig(t *testing.T, ch *chat, findings ...string) *checkinRig {
 		t.Fatal(err)
 	}
 	for _, e := range []kernel.Event{
-		{Kind: factoryd.EventGateHead, Detail: map[string]any{"gate": factoryd.GateMerge, "head": head}},
-		{Kind: factoryd.EventModelReview, Detail: map[string]any{"commit": head, "round": 1, "reviewed": true, "verdict": "concerns"}},
+		{Kind: kernel.EventGateHead, Detail: map[string]any{"gate": factoryd.GateMerge, "head": head}},
+		{Kind: kernel.EventModelReview, Detail: map[string]any{"commit": head, "round": 1, "reviewed": true, "verdict": "concerns"}},
 	} {
-		e.Repository, e.TaskID, e.IssueNumber, e.Actor, e.Via = r.repo, g.id, pr.Number, factoryd.FactoryDecider, factoryd.ViaFactoryd
+		e.Repository, e.TaskID, e.IssueNumber, e.Actor, e.Via = r.repo, g.id, pr.Number, kernel.FactoryDecider, kernel.ViaFactoryd
 		if _, err := r.pg.Record(ctx, e); err != nil {
 			t.Fatal(err)
 		}

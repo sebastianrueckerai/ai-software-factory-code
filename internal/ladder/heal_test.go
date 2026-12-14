@@ -76,7 +76,7 @@ func TestTheHealDecidesAMergeCaseOnItsApproval(t *testing.T) {
 	}
 	merge2 := w.caseByID(mergeID(t, w, denyID))
 	w.exec(`UPDATE approval_requests SET status = 'denied', decided_by = $2, decided_at = now(),
-		decision_note = $3 WHERE id = $1`, denyID, factoryd.FactoryDecider, leftQueue)
+		decision_note = $3 WHERE id = $1`, denyID, kernel.FactoryDecider, leftQueue)
 	report, err = w.pg.ReconcileCases(ctx, demoRepo)
 	if err != nil || report.Withdrawn != 1 {
 		t.Fatalf("the heal = %+v, %v; want one withdrawal", report, err)

@@ -357,11 +357,6 @@ type badAnswerError struct {
 
 func (e *badAnswerError) Error() string { return e.msg }
 
-// SourceAnswerRepair is the human repair card of a typed step no human
-// waits on, filed when no rung of its answer ladder gave an answer of its
-// shape (fileAnswerRepair): the step's fallback stands meanwhile.
-const SourceAnswerRepair = "answer-repair"
-
 // answerRepairStore is the store side of an answer repair card: its
 // filing, the standing card of its step it dedupes on, and the line that
 // names a further card on it.
@@ -394,18 +389,18 @@ func fileAnswerRepair(ctx context.Context, store answerRepairStore, t kernel.Tas
 	}
 	if held {
 		if !strings.Contains(standing.Objective, q.Info) {
-			if err := store.AddAskLine(ctx, standing.ID, SourceAnswerRepair, q.Happened); err != nil {
+			if err := store.AddAskLine(ctx, standing.ID, kernel.SourceAnswerRepair, q.Happened); err != nil {
 				log.Printf("task %s: name it on the repair card %s of step %s: %v", t.ID, standing.ID, bad.step, err)
 			}
 		}
 		return asks
 	}
 	b := HumanCardText(q, "factoryd", false)
-	card := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: SourceAnswerRepair, Objective: IssueObjective(b.Title, b.Body)}
+	card := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourceAnswerRepair, Objective: IssueObjective(b.Title, b.Body)}
 	// factoryd's own filing, which no writer's try corrects
 	ctx = context.WithValue(ctx, briefTryKey{}, nil)
 	if _, _, err := FileHumanCard(ctx, store, nil, kernel.Project{Repository: t.Repository}.Repo(), b, []string{"human"}, card,
-		HumanAsk{Q: q, By: "factoryd", Asker: SourceAnswerRepair, Via: ViaFactoryd}); err != nil {
+		HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceAnswerRepair, Via: kernel.ViaFactoryd}); err != nil {
 		log.Printf("task %s: file the repair card of step %s: %v", t.ID, bad.step, err)
 		return "the step's repair card could not be filed: " + err.Error()
 	}

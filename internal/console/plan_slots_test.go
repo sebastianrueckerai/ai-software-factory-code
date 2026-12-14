@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const slotsComments = "/api/v1/repos/linkshort/linkshort/issues/1/comments"
@@ -126,7 +127,7 @@ func TestAnsweringOneSlotLeavesTheOthers(t *testing.T) {
 	}
 	rows := 0
 	for _, e := range r.events.all() {
-		if e.Kind == factoryd.EventPlanQuestionAnswered {
+		if e.Kind == kernel.EventPlanQuestionAnswered {
 			rows++
 			if e.Detail["index"] != 2 {
 				t.Errorf("the answer row names index %v, want 2", e.Detail["index"])
@@ -293,7 +294,7 @@ func TestPlanFacesDecideThroughTheSharedPartial(t *testing.T) {
 	}
 	rows := 0
 	for _, e := range r.events.all() {
-		if e.Kind == factoryd.EventPlanQuestionAnswered {
+		if e.Kind == kernel.EventPlanQuestionAnswered {
 			rows++
 		}
 	}

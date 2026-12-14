@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestAGrantFilesOneDueForEachOpenCriterionAndNothingOnceTheyAreSettled(t *testing.T) {
 	r := g3Setup(t, "done")
 	ctx := t.Context()
-	g3Put(r, "t-int", "review", factoryd.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest})
+	g3Put(r, "t-int", "review", kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest})
 	n, err := factoryd.GrantCriteria(ctx, r.pg, g3Plan, "sebastian", 7)
 	if err != nil || n != 2 {
 		t.Fatalf("grant = %d, %v; want 2 (c2, c3), nil", n, err)
@@ -38,7 +39,7 @@ func TestAGrantFilesOneDueForEachOpenCriterionAndNothingOnceTheyAreSettled(t *te
 func TestAGrantCountsTheOpenCriteriaAsTheCloseDoesSoAReviewRowOnAnUnmergedCardSettlesNothing(t *testing.T) {
 	r := g3Setup(t, "done")
 	g3Unmerge(r, "t-int")
-	g3Put(r, "t-int", "review", factoryd.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest})
+	g3Put(r, "t-int", "review", kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest})
 	if n, err := factoryd.GrantCriteria(t.Context(), r.pg, g3Plan, "sebastian", 7); err != nil || n != 3 {
 		t.Fatalf("grant = %d, %v; want 3 (c1, c2, c3), nil", n, err)
 	}

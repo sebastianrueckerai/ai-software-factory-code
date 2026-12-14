@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
@@ -63,7 +64,7 @@ func TestAFiledProversRowsAreStoredOnceWithTheirRunAtMain(t *testing.T) {
 	if got := r.rowsOf(); !slices.Equal(got, want) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
-	stored := r.eventsOf(factoryd.EventProofsStored)
+	stored := r.eventsOf(kernel.EventProofsStored)
 	if len(stored) != 1 {
 		t.Fatalf("proofs_stored = %+v", stored)
 	}
@@ -75,7 +76,7 @@ func TestAFiledProversRowsAreStoredOnceWithTheirRunAtMain(t *testing.T) {
 	if err := r.reportProver(); err != nil {
 		t.Fatalf("the retry: %v", err)
 	}
-	if n := len(r.eventsOf(factoryd.EventProofsStored)); n != 1 {
+	if n := len(r.eventsOf(kernel.EventProofsStored)); n != 1 {
 		t.Fatalf("proofs_stored %d after the retry; want one", n)
 	}
 }
@@ -88,7 +89,7 @@ func TestAStoreWhoseEventDidNotLandIsKept(t *testing.T) {
 	if err := r.reportProver(); err != nil || len(r.cluster.created()) != 0 {
 		t.Fatalf("err %v, pods %v; want none", err, r.cluster.created())
 	}
-	if n := len(r.eventsOf(factoryd.EventProofsStored)); n != 0 {
+	if n := len(r.eventsOf(kernel.EventProofsStored)); n != 0 {
 		t.Fatalf("proofs_stored = %d, want no second store", n)
 	}
 }
@@ -149,7 +150,7 @@ func TestARetryWithLittleTimeLeftStoresOrFailsAndWithEnoughRunsItsSession(t *tes
 	if pods := r.cluster.created(); len(pods) != 0 {
 		t.Fatalf("pods = %v, want the store alone", pods)
 	}
-	if n := len(r.eventsOf(factoryd.EventProofsStored)); n != 1 {
+	if n := len(r.eventsOf(kernel.EventProofsStored)); n != 1 {
 		t.Fatalf("proofs_stored = %d, want the filing stored", n)
 	}
 }

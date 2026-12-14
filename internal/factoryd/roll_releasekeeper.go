@@ -16,16 +16,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // HoldAskAfter is how long production waits on open plans before the
 // keeper asks a person, and again after each ask (decision 5).
 const HoldAskAfter = 6 * time.Hour
-
-// SourceProductionHeld is the source of the human card that asks what to
-// do about held production.
-const SourceProductionHeld = "production-held"
 
 // The held-production ask's answers. A replan's value is the answer, a
 // colon and the plan's id (ReplanChoice).
@@ -156,7 +153,7 @@ func (k *ReleaseKeeper) keep(ctx context.Context, row Release, groups []Group) e
 		} else if err != nil {
 			return err
 		}
-		if err := k.Store.EndReleaseHold(ctx, repository, released(repository, "closed", row.HeldSince, now, FactoryDecider, ViaFactoryd, "", "")); err != nil {
+		if err := k.Store.EndReleaseHold(ctx, repository, released(repository, "closed", row.HeldSince, now, kernel.FactoryDecider, kernel.ViaFactoryd, "", "")); err != nil {
 			return err
 		}
 		ended = true
@@ -190,7 +187,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []Group, n
 			return err
 		}
 	}
-	card, filed, err := k.Store.ChainCard(ctx, repository, SourceProductionHeld)
+	card, filed, err := k.Store.ChainCard(ctx, repository, kernel.SourceProductionHeld)
 	if err != nil {
 		return err
 	}
@@ -241,7 +238,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []Group, n
 	case standing:
 		// a card that waits for its face has no issue to say it on
 	default:
-		_, err = EscalateToHumanWith(ctx, k.Store, k.Forgejo, repo, q, "the production hold", kernel.Task{Source: SourceProductionHeld},
+		_, err = EscalateToHumanWith(ctx, k.Store, k.Forgejo, repo, q, "the production hold", kernel.Task{Source: kernel.SourceProductionHeld},
 			HoldFacts(plans, since))
 	}
 	if forgejoTerminal(err) {
@@ -291,7 +288,7 @@ func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card kernel.Task, grou
 	if err != nil {
 		return err
 	}
-	return k.Store.SetAskInfo(ctx, card.ID, SourceProductionHeld, holdInfo(plans))
+	return k.Store.SetAskInfo(ctx, card.ID, kernel.SourceProductionHeld, holdInfo(plans))
 }
 
 // question is the hold's ask on project name (HoldQuestion), over the
@@ -311,7 +308,7 @@ func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now ti
 // MaxChoices, the other plans are named, to be replanned from their
 // drawers.
 func HoldQuestion(name string, since, now time.Time, groups []Group, fixes []kernel.Task, plans []HoldPlan) HumanQuestion {
-	b := SourceBriefs[SourceProductionHeld](BriefFacts{Name: name})
+	b := SourceBriefs[kernel.SourceProductionHeld](BriefFacts{Name: name})
 	q := HumanQuestion{
 		Ask:     b.Title,
 		Choices: []QuestionChoice{{AnswerHoldWait, choices(KeyPark)[0].Label}, choices(ActDeployNow)[0]},
@@ -325,7 +322,7 @@ func HoldQuestion(name string, since, now time.Time, groups []Group, fixes []ker
 		why = append(why, merged+" merged, but production is held.")
 		for _, f := range fixes {
 			what := "a red main"
-			if f.Source == SourceAlert {
+			if f.Source == kernel.SourceAlert {
 				what = "an alert"
 			}
 			why = append(why, fmt.Sprintf("#%d fixes %s.", f.IssueNumber, what))
@@ -592,7 +589,7 @@ func (k *ReleaseKeeper) pushRuns(ctx context.Context, repository string) (kernel
 // reason comment gives, before closeAsk closes its issue: a cause that is
 // gone, not a human's Deploy now.
 func (k *ReleaseKeeper) withdrawAsk(ctx context.Context, repository, comment string) error {
-	card, ok, err := k.Store.ChainCard(ctx, repository, SourceProductionHeld)
+	card, ok, err := k.Store.ChainCard(ctx, repository, kernel.SourceProductionHeld)
 	if err != nil || !ok || kernel.Final(card.Status) {
 		return err
 	}
@@ -605,7 +602,7 @@ func (k *ReleaseKeeper) withdrawAsk(ctx context.Context, repository, comment str
 // (closeBodyReason), so a later hold files its own asks; the refusal is
 // still the error.
 func (k *ReleaseKeeper) closeAsk(ctx context.Context, repository, comment string) error {
-	card, ok, err := k.Store.ChainCard(ctx, repository, SourceProductionHeld)
+	card, ok, err := k.Store.ChainCard(ctx, repository, kernel.SourceProductionHeld)
 	if err != nil || !ok || kernel.Final(card.Status) {
 		return err
 	}
@@ -628,7 +625,7 @@ func (k *ReleaseKeeper) closeAsk(ctx context.Context, repository, comment string
 // changes neither, and the next pass or press records the hold's end as
 // it then happens.
 func released(repository, how string, since, now time.Time, actor, via, commit, decider string) kernel.Event {
-	fact := HoldIntervalFact{Repository: repository, HeldSince: since, How: how, Hours: now.Sub(since).Hours()}
+	fact := metrics.HoldIntervalFact{Repository: repository, HeldSince: since, How: how, Hours: now.Sub(since).Hours()}
 	event := fact.Event()
 	event.At, event.Actor, event.Via = now, actor, via
 	if commit != "" {

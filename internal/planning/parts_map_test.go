@@ -97,9 +97,9 @@ func TestRememberAddsToTheMemoryTheCardReads(t *testing.T) {
 	ctx := context.Background()
 	w.fileMap("t-plan", testMap())
 	w.fileFirstPath(linkPlan())
-	card := w.create(kernel.Task{ID: "t-card", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "t-plan",
+	card := w.create(kernel.Task{ID: "t-card", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "t-plan",
 		PlanKey: "foundation", Repository: repo, IssueNumber: 10})
-	lone := w.create(kernel.Task{ID: "t-lone", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: factoryd.SourceWebhook, Repository: repo, IssueNumber: 30})
+	lone := w.create(kernel.Task{ID: "t-lone", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: kernel.SourceWebhook, Repository: repo, IssueNumber: 30})
 	place := `{"path":"./web/app.js","from":4,"to":9,"excerpt":"function go() {}","why":"the click handler"}`
 	for _, id := range []string{card.ID, lone.ID} {
 		if found, err := w.runner.FileAnswer(ctx, id, policy.ToolRemember, json.RawMessage(place)); err != nil || len(found) != 0 {

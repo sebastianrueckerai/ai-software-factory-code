@@ -99,7 +99,7 @@ func TestAttachmentsListOldestFirstAndReadByID(t *testing.T) {
 // cap, an archived thread and another project's thread are not.
 func TestOnlyThreadsEndingInTheChatBudgetStopAreStopped(t *testing.T) {
 	s, ctx := chatStoreOf(t, "chat"), context.Background()
-	stop := factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageBudget, BirthKind: factoryd.EventChatBudgetSpent, Content: "The chat's budget is used up."}
+	stop := factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageBudget, BirthKind: kernel.EventChatBudgetSpent, Content: "The chat's budget is used up."}
 	for _, m := range []struct {
 		repo, login string
 		m           factoryd.ChatMessage
@@ -135,7 +135,7 @@ func TestOnlyThreadsEndingInTheChatBudgetStopAreStopped(t *testing.T) {
 func TestTheBadgeAsksAreEscalationsAndPokesWithTheirPresses(t *testing.T) {
 	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	failed := func(task string, n int64) factoryd.ChatMessage {
-		m, _ := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventTaskEnded, TaskID: task, Detail: map[string]any{"state": "failed"}}, kernel.Task{ID: task, Kind: "agent", IssueNumber: 21}, kernel.Task{})
+		m, _ := factoryd.PokeOf(kernel.Event{Kind: kernel.EventTaskEnded, TaskID: task, Detail: map[string]any{"state": "failed"}}, kernel.Task{ID: task, Kind: "agent", IssueNumber: 21}, kernel.Task{})
 		m.Conversation = n
 		return m
 	}
@@ -147,7 +147,7 @@ func TestTheBadgeAsksAreEscalationsAndPokesWithTheirPresses(t *testing.T) {
 		{"ask", "sf/code", "anna", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "#13 needs you.", Choices: []string{"Yes", "No"}, TaskID: "t-e", Conversation: 1}},
 		{"failed", "sf/code", "anna", failed("t-f", 1)},
 		{"wake", "sf/code", "anna", factoryd.ChatMessage{Role: "user", BirthKind: "wake_ask", Content: "#21 failed.", Conversation: 1}},
-		{"inform", "sf/code", "anna", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, BirthKind: factoryd.EventPullRequestMerged, Content: "#21 merged; the chain is running.", TaskID: "t-f", Conversation: 1}},
+		{"inform", "sf/code", "anna", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, BirthKind: kernel.EventPullRequestMerged, Content: "#21 merged; the chain is running.", TaskID: "t-f", Conversation: 1}},
 		{"press", "sf/code", "anna", factoryd.ChatMessage{Role: "user", Content: "Not now", Conversation: 1}},
 		{"words", "sf/code", "anna", factoryd.ChatMessage{Role: "user", Content: "and #22?", Conversation: 1}},
 		{"other thread", "sf/code", "anna", failed("t-g", 2)},

@@ -13,7 +13,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -115,7 +114,7 @@ func TestAFreezeCardWithdrawsItsAskWhenItsFreezeEndsAndNotOnAPressOrAGiveUp(t *t
 	r.check()
 	r.at(25*time.Hour + 11*time.Minute)
 	r.check()
-	got := events(t, r.s, big.ID, factoryd.EventQuestionWithdrawn)
+	got := events(t, r.s, big.ID, kernel.EventQuestionWithdrawn)
 	if r.card(big.ID).Status != "done" || len(got) != 1 || !strings.Contains(got[0].Detail["reason"].(string), "the freeze of the big class ended: the freeze held 25h 05m, and the card closes") {
 		t.Fatalf("big is %s with withdrawals %+v, want done and one naming the held time", r.card(big.ID).Status, got)
 	}
@@ -127,7 +126,7 @@ func TestAFreezeCardWithdrawsItsAskWhenItsFreezeEndsAndNotOnAPressOrAGiveUp(t *t
 	r.frozen("sf/acme", "plain", 40*time.Hour)
 	r.check()
 	for _, c := range []kernel.Task{small, plain} {
-		if got := events(t, r.s, c.ID, factoryd.EventQuestionWithdrawn); len(got) != 0 {
+		if got := events(t, r.s, c.ID, kernel.EventQuestionWithdrawn); len(got) != 0 {
 			t.Errorf("%s's card has withdrawals %+v after a press or a give-up, want none", c.Objective[:60], got)
 		}
 	}

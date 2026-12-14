@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -90,19 +89,19 @@ func TestTheChainCardIsTheNewestOfItsSource(t *testing.T) {
 	s := pgStore(t)
 	old := time.Now().Add(-time.Hour)
 	for _, tk := range []kernel.Task{
-		{ID: "t-old", Kind: "human", Status: "done", FinishedAt: &old, CreatedAt: old, Repository: codeRepo, Source: factoryd.SourceChainStall, IssueNumber: 5},
-		{ID: "t-new", Kind: "human", Status: "waiting-human", Repository: codeRepo, Source: factoryd.SourceChainStall, IssueNumber: 6},
-		{ID: "t-repair", Kind: "agent", Status: "queued", Repository: codeRepo, Source: factoryd.SourceChainRepair, IssueNumber: 7, BudgetEUR: 1, Track: "direct"},
-		{ID: "t-web", Kind: "human", Status: "waiting-human", Repository: webRepo, Source: factoryd.SourceChainStall, IssueNumber: 8},
+		{ID: "t-old", Kind: "human", Status: "done", FinishedAt: &old, CreatedAt: old, Repository: codeRepo, Source: kernel.SourceChainStall, IssueNumber: 5},
+		{ID: "t-new", Kind: "human", Status: "waiting-human", Repository: codeRepo, Source: kernel.SourceChainStall, IssueNumber: 6},
+		{ID: "t-repair", Kind: "agent", Status: "queued", Repository: codeRepo, Source: kernel.SourceChainRepair, IssueNumber: 7, BudgetEUR: 1, Track: "direct"},
+		{ID: "t-web", Kind: "human", Status: "waiting-human", Repository: webRepo, Source: kernel.SourceChainStall, IssueNumber: 8},
 	} {
 		file(t, s, tk)
 	}
-	for source, want := range map[string]string{factoryd.SourceChainStall: "t-new", factoryd.SourceChainRepair: "t-repair"} {
+	for source, want := range map[string]string{kernel.SourceChainStall: "t-new", kernel.SourceChainRepair: "t-repair"} {
 		if c, ok, err := s.ChainCard(ctx, codeRepo, source); err != nil || !ok || c.ID != want {
 			t.Fatalf("ChainCard(%s) = %s %v %v; want %s", source, c.ID, ok, err, want)
 		}
 	}
-	if c, ok, err := s.ChainCard(ctx, webRepo, factoryd.SourceChainRepair); err != nil || ok {
+	if c, ok, err := s.ChainCard(ctx, webRepo, kernel.SourceChainRepair); err != nil || ok {
 		t.Fatalf("ChainCard of a repository without a repair card = %s %v %v; want none", c.ID, ok, err)
 	}
 }

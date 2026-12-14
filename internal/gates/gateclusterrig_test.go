@@ -72,7 +72,7 @@ func (g *g4Rig) filePlan(p factoryd.Plan) {
 // card files card id of plan t-plan under key, in status, ended at finished.
 func (g *g4Rig) card(id, key, status string, finished time.Time) {
 	g.t.Helper()
-	task := kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: factoryd.SourcePlan, Parent: g4Plan, PlanKey: key,
+	task := kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: kernel.SourcePlan, Parent: g4Plan, PlanKey: key,
 		Objective: id, BudgetEUR: 5, RequiredCapabilities: []string{policy.ClassCoder}, CreatedAt: finished}
 	if kernel.Final(status) || status == "merged" {
 		task.FinishedAt = &finished
@@ -109,14 +109,14 @@ func (g *g4Rig) closePlan() {
 func (g *g4Rig) merged(id, head string, at time.Time) {
 	g.t.Helper()
 	exec(g.t, g.pg, `UPDATE tasks SET merge_commit = $2 WHERE id = $1`, id, "mc-"+id)
-	g.record(id, factoryd.EventCriteriaJudged, at.Add(-time.Hour), map[string]any{"pr": 9, "head": head})
-	g.record(id, factoryd.EventPullRequestMerged, at, map[string]any{"pr": 9, "by": factoryd.MergeUser, "head": head})
+	g.record(id, kernel.EventCriteriaJudged, at.Add(-time.Hour), map[string]any{"pr": 9, "head": head})
+	g.record(id, kernel.EventPullRequestMerged, at, map[string]any{"pr": 9, "by": factoryd.MergeUser, "head": head})
 }
 
 // record stores an event of card id at at.
 func (g *g4Rig) record(id, kind string, at time.Time, detail map[string]any) {
 	g.t.Helper()
-	if _, err := g.pg.Record(g.t.Context(), kernel.Event{Repository: repoFull, TaskID: id, Kind: kind, At: at, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
+	if _, err := g.pg.Record(g.t.Context(), kernel.Event{Repository: repoFull, TaskID: id, Kind: kind, At: at, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail}); err != nil {
 		g.t.Fatal(err)
 	}
 }
@@ -136,7 +136,7 @@ func (g *g4Rig) revert(id string, at time.Time) {
 // verdicts puts gate rows, one per criterion of states ("met" or "unmet"), on card id.
 func (g *g4Rig) rows(id string, c1, c3 string) {
 	g.t.Helper()
-	err := g.pg.PutCriteriaVerdicts(g.t.Context(), id, factoryd.CriteriaSourceGate, factoryd.FactoryDecider, []factoryd.CriterionVerdict{
+	err := g.pg.PutCriteriaVerdicts(g.t.Context(), id, factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{
 		{Criterion: "c1", Verdict: c1, Kind: factoryd.CriterionInvariant}, {Criterion: "c3", Verdict: c3, Kind: factoryd.CriterionInvariant}})
 	if err != nil {
 		g.t.Fatal(err)
@@ -174,14 +174,14 @@ func (g *g4Rig) count(kind string) int {
 }
 
 // closed is how many plan_closed events plan t-plan holds.
-func (g *g4Rig) closed() int { return g.count(factoryd.EventPlanClosed) }
+func (g *g4Rig) closed() int { return g.count(kernel.EventPlanClosed) }
 
 // outcomes are the outcomes of the criteria gate's records on plan t-plan, oldest first, with the
 // attempt each carries.
 func (g *g4Rig) outcomes() []string {
 	g.t.Helper()
 	rows, err := g.pg.DB().QueryContext(g.t.Context(), `SELECT detail->>'outcome' || '#' || COALESCE(detail->>'attempt', '') FROM events
-		WHERE task_id = $1 AND kind = $2 ORDER BY id`, g4Plan, factoryd.EventCriteriaGateRun)
+		WHERE task_id = $1 AND kind = $2 ORDER BY id`, g4Plan, kernel.EventCriteriaGateRun)
 	if err != nil {
 		g.t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func (g *g4Rig) planTimeline() string {
 // gateRuns are the details of the outcome records (not the starts) of the criteria gate on plan t-plan, oldest first.
 func (g *g4Rig) gateRuns() []map[string]any {
 	g.t.Helper()
-	rows, err := g.pg.DB().QueryContext(g.t.Context(), `SELECT detail FROM events WHERE task_id = $1 AND kind = $2 AND detail->>'outcome' <> 'started' ORDER BY id`, g4Plan, factoryd.EventCriteriaGateRun)
+	rows, err := g.pg.DB().QueryContext(g.t.Context(), `SELECT detail FROM events WHERE task_id = $1 AND kind = $2 AND detail->>'outcome' <> 'started' ORDER BY id`, g4Plan, kernel.EventCriteriaGateRun)
 	if err != nil {
 		g.t.Fatal(err)
 	}

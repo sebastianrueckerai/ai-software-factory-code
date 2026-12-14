@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
@@ -651,7 +652,7 @@ func (t *taskRun) skipReason(s policy.Stage) string {
 
 func (t *taskRun) recordSkip(stage, why string) {
 	detail := map[string]any{"stage": stage, "reason": why}
-	if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, StepStageSkipped, detail).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, metrics.StepStageSkipped, detail).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record skipped stage", "error", err)
 	}
 }
@@ -1621,7 +1622,7 @@ func (t *taskRun) decideTrack() (final, why string, toPlan *PlanSwitch) {
 		return v.final, v.reason, nil
 	}
 	if err != nil {
-		detail := map[string]any{"track": policy.TrackDirect, "reason": "the track step failed: " + errMessage(err), "started": rfc3339(began)}
+		detail := map[string]any{"track": policy.TrackDirect, "reason": "the track step failed: " + errMessage(err), "started": textutil.RFC3339(began)}
 		if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, StepTrack, detail).Get(t.ctx, nil); err != nil {
 			workflow.GetLogger(t.ctx).Warn("record "+StepTrack, "task", t.taskID, "error", err)
 		}
@@ -1651,7 +1652,7 @@ func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwit
 		return v.final, v.reason, v.findings, nil
 	}
 	if err != nil {
-		detail := map[string]any{"reason": "the sizing step failed: " + errMessage(err), "started": rfc3339(began)}
+		detail := map[string]any{"reason": "the sizing step failed: " + errMessage(err), "started": textutil.RFC3339(began)}
 		if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, stepSizing, detail).Get(t.ctx, nil); err != nil {
 			workflow.GetLogger(t.ctx).Warn("record "+stepSizing, "task", t.taskID, "error", err)
 		}

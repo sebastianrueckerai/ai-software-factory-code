@@ -68,7 +68,7 @@ func IssueTrack(names []string, tracks policy.Tracks) (track string, open bool) 
 // bound; a screening reads an issue, a plan's prover writes its blind
 // proofs and files no issue, a group revert's agent card works while the
 // merge queue stands paused, and none waits for a work slot.
-var unboundSources = append([]string{SourceRoll, SourceScreening, SourceProver, SourceGroupRevert}, factoryPRSourceList...)
+var unboundSources = append([]string{kernel.SourceRoll, kernel.SourceScreening, kernel.SourceProver, kernel.SourceGroupRevert}, factoryPRSourceList...)
 
 // IsUnbound reports whether agent card t runs outside the work bound.
 func IsUnbound(t kernel.Task) bool { return slices.Contains(unboundSources, t.Source) }
@@ -78,7 +78,7 @@ func IsUnbound(t kernel.Task) bool { return slices.Contains(unboundSources, t.So
 // queue must not hold behind cards waiting in the merge gate. It keeps what
 // Unbound takes away: its card_created event, its line bound, the work
 // bound, replan and the heal pass's pull.
-var slotFreeSources = append(slices.Clone(unboundSources), SourceMainFix)
+var slotFreeSources = append(slices.Clone(unboundSources), kernel.SourceMainFix)
 
 // IsSlotFree reports whether agent card t is left out of the work bound's
 // slots.
@@ -128,7 +128,7 @@ func trackSteps(track string) []string {
 	case policy.TrackDirect:
 		return []string{"coding", "coding-card"}
 	case policy.TrackPlan:
-		round, offMain := ReplanStep{Origin: ReplanRound}, ReplanStep{OffMain: true}
+		round, offMain := ReplanStep{Origin: kernel.ReplanRound}, ReplanStep{OffMain: true}
 		return slices.Concat(PlanStepsFor(nil, ReplanStep{}, false), PlanStepsFor(&Plan{}, round, true),
 			PlanStepsFor(&Plan{}, offMain, true), PlanStepsFor(&Plan{}, ReplanStep{}, false))
 	}

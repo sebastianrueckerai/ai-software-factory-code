@@ -197,7 +197,7 @@ func (s *digestStore) caseAnalyses(ctx context.Context, repository string, asks 
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT ON (c.id) c.id, e.detail
 		FROM cases c JOIN events e ON e.task_id = c.task_id AND e.kind = $2 AND e.at >= c.opened_at
 		AND e.detail->>'case_id' = c.id::text
-		WHERE c.repository = $1 AND c.`+caseLive+` ORDER BY c.id, e.id DESC`, repository, EventAnalysisAttached)
+		WHERE c.repository = $1 AND c.`+caseLive+` ORDER BY c.id, e.id DESC`, repository, kernel.EventAnalysisAttached)
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func (s *digestStore) caseAsks(ctx context.Context, repository string) (map[int6
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT ON (c.id) c.id, e.at, e.detail
 		FROM cases c JOIN events e ON e.task_id = c.task_id AND e.kind = $2
 		AND e.detail->>'case_id' = c.id::text
-		WHERE c.repository = $1 AND c.`+caseLive+` ORDER BY c.id, e.id DESC`, repository, EventQuestionAsked)
+		WHERE c.repository = $1 AND c.`+caseLive+` ORDER BY c.id, e.id DESC`, repository, kernel.EventQuestionAsked)
 	if err != nil {
 		return nil, err
 	}

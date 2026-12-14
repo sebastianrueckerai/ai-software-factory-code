@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func TestRequestPlanFilesAWorkflowOnlyCardForAHumanAndAWorkflowPlanForAHuman(t *testing.T) {
@@ -27,7 +28,7 @@ func TestRequestPlanFilesAWorkflowOnlyCardForAHumanAndAWorkflowPlanForAHuman(t *
 	if card.Kind != "human" || card.Status != "waiting-agent" || card.Track != "" || card.SHA != "" {
 		t.Fatalf("the workflow-only card = %+v, want a human card waiting on no branch", card)
 	}
-	ev, err := w.pg.TaskEventsOfKind(ctx, card.ID, factoryd.EventQuestionAsked, 5)
+	ev, err := w.pg.TaskEventsOfKind(ctx, card.ID, kernel.EventQuestionAsked, 5)
 	if err != nil || len(ev) != 1 {
 		t.Fatalf("the human card's asks %+v (%v), want one", ev, err)
 	}

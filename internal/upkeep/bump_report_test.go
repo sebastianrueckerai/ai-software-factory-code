@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 var (
@@ -98,7 +99,7 @@ func TestTheBumpReportEndsTheRunOnceWithItsNoteAndDrops(t *testing.T) {
 	if err != nil || len(drops) != 1 || drops[0].Move != bumpGoMove || drops[0].PR != 2402 || !slices.Equal(drops[0].Checks, bumpRed) {
 		t.Errorf("drops %+v %v: want go's alone, a group with no decision is no drop", drops, err)
 	}
-	ran := bumpEvents(t, b, res.TaskID, factoryd.EventRoutineRan)
+	ran := bumpEvents(t, b, res.TaskID, kernel.EventRoutineRan)
 	const title = "Update the fixed versions of outside software every week"
 	// the filing's event pokes nobody; the report's one carries the report, once
 	if len(ran) != 2 || ran[1].Detail["poke"] != nil || ran[0].Detail["poke"] != rep.Text(title) || ran[0].Detail["outcome"] != "done" {

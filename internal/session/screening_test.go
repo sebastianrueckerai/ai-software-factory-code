@@ -38,7 +38,7 @@ func TestAScreeningOpensAnAnalyzerTaskAndReadsItsVerdict(t *testing.T) {
 	if res.Report != child.ID {
 		t.Fatalf("report = %q, want the child %q", res.Report, child.ID)
 	}
-	if child.Parent != "t1" || child.Source != factoryd.SourceScreening || !slices.Equal(child.RequiredCapabilities, []string{policy.ClassAnalyzer}) ||
+	if child.Parent != "t1" || child.Source != kernel.SourceScreening || !slices.Equal(child.RequiredCapabilities, []string{policy.ClassAnalyzer}) ||
 		child.SHA != "abc123" || child.Author != "visitor" || child.IssueNumber != 0 {
 		t.Fatalf("report task = %+v", child)
 	}
@@ -145,7 +145,7 @@ func TestAWaitReopensAReportTaskItsCardsEndClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	frozen := kernel.Task{ID: "t-frozen", Kind: "agent", Status: "running", Repository: repo, Track: policy.TrackDirect,
-		Source: factoryd.SourceScreening, Parent: "t-card"}
+		Source: kernel.SourceScreening, Parent: "t-card"}
 	if err := w.pg.CreateTask(ctx, frozen); err != nil {
 		t.Fatal(err)
 	}

@@ -33,7 +33,7 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
 			Repository: "sf/code", IssueNumber: 3}},
 		{Task: kernel.Task{ID: "t-card", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
-			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "links-api", PlanRevision: 1, PRNumber: 9}},
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "links-api", PlanRevision: 1, PRNumber: 9}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {
 		{TaskID: "t-plan", Revision: 1, Plan: both, SHA256: "sha-1"},
@@ -95,9 +95,9 @@ func TestASuccessorsMergeApprovalReadsItsKey(t *testing.T) {
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
 			Repository: "sf/code", IssueNumber: 3}},
 		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 8,
-			Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integration", PlanRevision: 1}},
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration", PlanRevision: 1}},
 		{Task: kernel.Task{ID: "t-is", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
-			Parent: "t-plan", Source: factoryd.SourceSuccessor, PlanKey: "integration", PlanRevision: 1, PRNumber: 9}},
+			Parent: "t-plan", Source: kernel.SourceSuccessor, PlanKey: "integration", PlanRevision: 1, PRNumber: 9}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {
 		{TaskID: "t-plan", Revision: 1, Plan: both, SHA256: "sha-1"},
@@ -165,7 +165,7 @@ func TestUnreviewedRefusalPicksTheRemedy(t *testing.T) {
 	}{
 		{"agent card", kernel.Task{}, factoryd.MergeSpec{}, state + " Leave the call to a human, or deny the merge with a request for changes (deny_merge with request_changes), which sends the card back so the gates run on its next head."},
 		{"factory pull request", kernel.Task{}, factoryd.MergeSpec{Factory: true}, state + " Leave the call to a human: no agent works on this pull request."},
-		{"roll", kernel.Task{Source: factoryd.SourceRoll}, factoryd.MergeSpec{}, state + " Leave the call to a human: no agent works on this pull request."},
+		{"roll", kernel.Task{Source: kernel.SourceRoll}, factoryd.MergeSpec{}, state + " Leave the call to a human: no agent works on this pull request."},
 	} {
 		got, ok := unreviewedRefusal(fmt.Errorf("approve: %w", err), c.task, c.spec)
 		if r, isRefusal := got.(*refusal); !ok || !isRefusal || r.status != http.StatusConflict || r.msg != c.want {

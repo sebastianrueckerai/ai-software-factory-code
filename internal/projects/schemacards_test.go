@@ -105,7 +105,7 @@ func (r *schemaCardRig) cardsOf(t *testing.T) []kernel.Task {
 			t.Fatal(err)
 		}
 		for _, task := range tasks {
-			if task.Source == factoryd.SourceSchemaCopy {
+			if task.Source == kernel.SourceSchemaCopy {
 				out = append(out, task)
 			}
 		}
@@ -119,7 +119,7 @@ func (r *schemaCardRig) card(t *testing.T) kernel.Task {
 	t.Helper()
 	cards := r.cardsOf(t)
 	if len(cards) != 1 {
-		t.Fatalf("cards %+v, want the one of source %s", cards, factoryd.SourceSchemaCopy)
+		t.Fatalf("cards %+v, want the one of source %s", cards, kernel.SourceSchemaCopy)
 	}
 	return cards[0]
 }
@@ -127,7 +127,7 @@ func (r *schemaCardRig) card(t *testing.T) kernel.Task {
 // asked is the newest question_asked event of card id.
 func (r *schemaCardRig) asked(t *testing.T, id string) kernel.Event {
 	t.Helper()
-	events, err := r.store.TaskEventsOfKind(t.Context(), id, factoryd.EventQuestionAsked, 10)
+	events, err := r.store.TaskEventsOfKind(t.Context(), id, kernel.EventQuestionAsked, 10)
 	if err != nil || len(events) == 0 {
 		t.Fatalf("question_asked events of %s: %v, %v", id, events, err)
 	}
@@ -206,7 +206,7 @@ func TestASchemaPassFilesAHumanCardWithoutAgents(t *testing.T) {
 	ev := r.asked(t, card.ID)
 	if ev.Detail["ask"] != ask || !strings.HasPrefix(card.Objective, ask+"\n\n") ||
 		!strings.Contains(fmt.Sprint(ev.Detail["info"]), "The pull request: https://git.example/sf/ai-software-factory-infra/pulls/1\n\n") ||
-		ev.Detail["held"] != true || ev.Detail["source"] != factoryd.SourceSchemaCopy {
+		ev.Detail["held"] != true || ev.Detail["source"] != kernel.SourceSchemaCopy {
 		t.Fatalf("question %+v, objective %q; want the merge ask, the pull request's link, a held card", ev.Detail, card.Objective)
 	}
 	if got := fmt.Sprint(ev.Detail["labels"]); got != "[human]" {
@@ -218,7 +218,7 @@ func TestASchemaPassFilesAHumanCardWithoutAgents(t *testing.T) {
 	if len(r.issues()) != 0 || len(r.forge.Repo(schemaUp).Issues) != 1 {
 		t.Fatalf("issues %v, want the pull request alone", r.forge.Repo(schemaUp).Issues)
 	}
-	asked, err := r.store.TaskEventsOfKind(t.Context(), card.ID, factoryd.EventQuestionAsked, 10)
+	asked, err := r.store.TaskEventsOfKind(t.Context(), card.ID, kernel.EventQuestionAsked, 10)
 	if err != nil || len(asked) != 1 {
 		t.Fatalf("question_asked rows %+v, %v; want the card's one", asked, err)
 	}
@@ -255,15 +255,15 @@ func TestASchemaPassWithdrawsTheHumanCardOfAPullRequestItCloses(t *testing.T) {
 	if got.Status != "closed" || got.ClosingReason != reason {
 		t.Fatalf("card %+v, want closed for %q", got, reason)
 	}
-	ended, err := r.store.TaskEventsOfKind(t.Context(), card.ID, factoryd.EventTaskEnded, 10)
+	ended, err := r.store.TaskEventsOfKind(t.Context(), card.ID, kernel.EventTaskEnded, 10)
 	if err != nil || len(ended) != 1 || ended[0].Detail["state"] != "closed" || ended[0].Detail["reason"] != reason {
 		t.Fatalf("task_ended %+v, %v, want one closed naming %q", ended, err, reason)
 	}
-	withdrawn, err := r.store.TaskEventsOfKind(t.Context(), card.ID, factoryd.EventQuestionWithdrawn, 10)
-	if err != nil || len(withdrawn) != 1 || withdrawn[0].Actor != factoryd.FactoryDecider || withdrawn[0].Via != factoryd.ViaFactoryd || withdrawn[0].Detail["reason"] != reason {
+	withdrawn, err := r.store.TaskEventsOfKind(t.Context(), card.ID, kernel.EventQuestionWithdrawn, 10)
+	if err != nil || len(withdrawn) != 1 || withdrawn[0].Actor != kernel.FactoryDecider || withdrawn[0].Via != kernel.ViaFactoryd || withdrawn[0].Detail["reason"] != reason {
 		t.Fatalf("question_withdrawn %+v, %v, want factoryd's one", withdrawn, err)
 	}
-	if answered, _ := r.store.TaskEventsOfKind(t.Context(), card.ID, factoryd.EventQuestionAnswered, 10); len(answered) != 0 {
+	if answered, _ := r.store.TaskEventsOfKind(t.Context(), card.ID, kernel.EventQuestionAnswered, 10); len(answered) != 0 {
 		t.Fatalf("question_answered %+v: the copier's close answers nothing", answered)
 	}
 	if m, ok := factoryd.PokeOf(withdrawn[0], got, kernel.Task{}); ok {

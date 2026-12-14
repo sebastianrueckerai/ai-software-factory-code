@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // spendFixture seeds sf/code:
@@ -43,23 +44,23 @@ func spendFixture(t *testing.T) *factoryd.PGStore {
 func TestSpendIsTheLedgerPerWeekChatIncluded(t *testing.T) {
 	r := reportOf(t, spendFixture(t), "sf/code")
 	// b6: k2 2.2 + chat 1.0 + 0.05 + 0.46 = 3.71; b5: k1 5.6; b3: kp 1.5
-	wantFigure(t, "spend", r.Spend, factoryd.Figure{Value: 3.71, Prev: 5.6, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1.5, 0, 5.6, 3.71}})
+	wantFigure(t, "spend", r.Spend, metrics.Figure{Value: 3.71, Prev: 5.6, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1.5, 0, 5.6, 3.71}})
 }
 
 // Per card is the median of the window's done cards' whole ledger totals.
 func TestPerCardIsTheMedianOfLedgerTotals(t *testing.T) {
 	r := reportOf(t, spendFixture(t), "sf/code")
 	// totals 5.6, 2.2 and 0 -> 2.2; b6 holds 2.2 and 0 -> 1.1
-	wantFigure(t, "per card", r.PerCard, factoryd.Figure{Value: 2.2, Prev: 1.5, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1.5, 0, 5.6, 1.1}})
+	wantFigure(t, "per card", r.PerCard, metrics.Figure{Value: 2.2, Prev: 1.5, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1.5, 0, 5.6, 1.1}})
 }
 
 // Tool spend is the tool rows plus the model rows of a class that is no text
 // class; the mix names the top three and folds the rest into other.
 func TestToolSpendAndMixSplitToolsFromTextModels(t *testing.T) {
 	r := reportOf(t, spendFixture(t), "sf/code")
-	wantFigure(t, "tool spend", r.ToolSpend, factoryd.Figure{Value: 0.51, Prev: 0, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 0.2, 0, 0, 0.51}})
+	wantFigure(t, "tool spend", r.ToolSpend, metrics.Figure{Value: 0.51, Prev: 0, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 0.2, 0, 0, 0.51}})
 	// scrape 0.30, search 0.10, fal_run 0.05 and vision 0.05 (after fal_run by name), replicate 0.01
-	wantShares(t, "tool mix", r.ToolMix, []factoryd.MixShare{{Alias: "web_scrape", Share: 3000.0 / 51}, {Alias: "web_search", Share: 1000.0 / 51},
+	wantShares(t, "tool mix", r.ToolMix, []metrics.MixShare{{Alias: "web_scrape", Share: 3000.0 / 51}, {Alias: "web_search", Share: 1000.0 / 51},
 		{Alias: "fal_run", Share: 500.0 / 51}, {Alias: "other", Share: 600.0 / 51}})
 }
 
@@ -68,7 +69,7 @@ func TestToolSpendAndMixSplitToolsFromTextModels(t *testing.T) {
 func TestModelSpendSharesByClass(t *testing.T) {
 	r := reportOf(t, spendFixture(t), "sf/code")
 	// big 2.0 + 0.6 + 2.2 = 4.8, small 3.0 + 1.0 = 4.0, of 8.8
-	wantShares(t, "model spend", r.ModelSpend, []factoryd.MixShare{{Alias: "big", Share: 480.0 / 8.8}, {Alias: "small", Share: 400.0 / 8.8}})
+	wantShares(t, "model spend", r.ModelSpend, []metrics.MixShare{{Alias: "big", Share: 480.0 / 8.8}, {Alias: "small", Share: 400.0 / 8.8}})
 }
 
 // Tokens per card is the window's audited tokens of the project's cards over
@@ -81,7 +82,7 @@ func TestTokensPerCardIsAMeanOverDoneCards(t *testing.T) {
 	auditRow(t, s, "kc", utc(10, 7, 10, 0), "small", "", 9000, 9000, 0)
 	r := reportOf(t, s, "sf/code")
 	// (1500 + 1800) / 3 done cards; previous 750 / 1; b6 1800 / 2 (k2, k3)
-	wantFigure(t, "tokens per card", r.TokensPerCard, factoryd.Figure{Value: 1100, Prev: 750, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 750, 0, 1500, 900}})
+	wantFigure(t, "tokens per card", r.TokensPerCard, metrics.Figure{Value: 1100, Prev: 750, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 750, 0, 1500, 900}})
 }
 
 // Served by is the audit euros by the deployment that answered, chat calls
@@ -97,6 +98,6 @@ func TestServedByNamesTheDeploymentsAndFoldsTheTail(t *testing.T) {
 	auditRow(t, s, "kp", utc(9, 20, 8, 0), "big", "zai/glm-5.3", 0, 0, 4)  // previous window
 	auditRow(t, s, "o1", utc(10, 2, 8, 0), "big", "zai/glm-5.3", 0, 0, 40) // other project
 	r := reportOf(t, s, "sf/code")
-	wantShares(t, "served by", r.ServedBy, []factoryd.MixShare{{Alias: "zai/glm-5.3", Share: 150.0 / 1.71}, {Alias: "dashscope/qwen3.8-max", Share: 10.0 / 1.71},
+	wantShares(t, "served by", r.ServedBy, []metrics.MixShare{{Alias: "zai/glm-5.3", Share: 150.0 / 1.71}, {Alias: "dashscope/qwen3.8-max", Share: 10.0 / 1.71},
 		{Alias: "zai/glm-5.3-flash", Share: 6.0 / 1.71}, {Alias: "other", Share: 5.0 / 1.71}})
 }

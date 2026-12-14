@@ -130,7 +130,7 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 			}
 			if fx.Task.Kind == "agent" && fx.Approval == nil {
 				helper := fx.Task
-				helper.Source, helper.Parent = factoryd.SourceScreening, "t-parent"
+				helper.Source, helper.Parent = kernel.SourceScreening, "t-parent"
 				parent := factoryd.BoardTask{Task: kernel.Task{ID: "t-parent", Kind: "agent", Status: "running", Repository: fx.Task.Repository, IssueNumber: 1998,
 					Objective: "Board export: import a snapshot back"}, Helpers: []factoryd.BoardTask{{Task: helper}}}
 				holders = append(holders, holder{"a helper's", parent, []factoryd.Case{*fx.Case}})

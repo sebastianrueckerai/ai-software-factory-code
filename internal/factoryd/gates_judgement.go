@@ -79,7 +79,7 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 		reason = strings.TrimSpace(answer.Reason)
 		detail["verdict"], detail["reason"] = answer.Verdict, reason
 		return CriterionVerdict{Criterion: c.ID, Verdict: answer.Verdict, Kind: CriterionJudgement,
-			Evidence: fmt.Sprintf("%s (model %s, prompt %s)", reason, aliasOf(model), hash)}, detail
+			Evidence: fmt.Sprintf("%s (model %s, prompt %s)", reason, policy.AliasOf(model), hash)}, detail
 	}
 	detail["reason"] = textutil.Truncate(reason, maxReviewFinding)
 	return CriterionVerdict{}, detail

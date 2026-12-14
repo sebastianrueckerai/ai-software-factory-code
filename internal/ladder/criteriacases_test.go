@@ -40,7 +40,7 @@ func TestACriteriaCaseEndsWithItsRequest(t *testing.T) {
 	ctx := t.Context()
 
 	_, c := w.criteriaCase("t-restart")
-	w.act(factoryd.ActInput{TaskID: "t-restart", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3,
+	w.act(factoryd.ActInput{TaskID: "t-restart", CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActRestartPlan, Note: "split it in two"},
 		Work: func(ctx context.Context) (int64, error) {
 			return 0, w.pg.ClosePlanWithWaivers(factoryd.LeaveCaseToAct(ctx), "t-restart", "sebastian", func(context.Context) (factoryd.PlanClose, error) {
@@ -67,7 +67,7 @@ func TestACriteriaCaseEndsWithItsRequest(t *testing.T) {
 	}
 
 	id, grant := w.criteriaCase("t-grant")
-	w.act(factoryd.ActInput{TaskID: "t-grant", CaseID: grant.ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3,
+	w.act(factoryd.ActInput{TaskID: "t-grant", CaseID: grant.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActGrantCriteria},
 		Work: func(ctx context.Context) (int64, error) {
 			return 0, w.pg.DecideApproval(factoryd.LeaveCaseToAct(ctx), id, factoryd.ApprovalCriteria, "approved", "sebastian", "one more bounded card")
@@ -96,7 +96,7 @@ func TestAMergeRequestWhoseCaseWasAnsweredWithoutDecidingGetsItsCaseAgain(t *tes
 				t.Fatalf("the heal = %+v, %v; want the merge's case opened", rep, err)
 			}
 			c := w.caseByID(mergeID(t, w, id))
-			w.act(factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: "sebastian", Via: factoryd.ViaChat, Rung: 3, Res: res})
+			w.act(factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: "sebastian", Via: kernel.ViaChat, Rung: 3, Res: res})
 			rep, err := w.pg.ReconcileCases(t.Context(), demoRepo)
 			open, _ := w.pg.OpenCasesOf(t.Context(), "t-merge")
 			if err != nil || rep.Opened != 1 || !slices.ContainsFunc(open, func(k factoryd.Case) bool { return k.Kind == factoryd.CaseMergeApproval }) {

@@ -7,7 +7,6 @@ import (
 
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -75,7 +74,7 @@ func TestAStalledMainKeepsThePausesStartAndLeavesItsCardAlone(t *testing.T) {
 		if !p.Since.Equal(since) || p.FixTask != "" || stalled.Jobs[0].Attempt != 2 {
 			t.Fatalf("pause %+v, attempt %d; want the stalled run re-run under the pause's own start", p, stalled.Jobs[0].Attempt)
 		}
-		fix := w.Card(kernel.Task{Source: factoryd.SourceMainFix, Status: "running"})
+		fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "running"})
 		w.PauseOf(stalled, stalled.CommitSHA, since, fix.ID, "")
 		before := len(w.Issues())
 		w.F.Edit(func() { stalled.Jobs[0].Status = "failure"; stalled.Status = "blocked" })

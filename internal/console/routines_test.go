@@ -330,7 +330,7 @@ func TestRoutineRunNowAnswersHeld(t *testing.T) {
 
 	r := newRig(t)
 	r.routines.views = []factoryd.RoutineView{weeklyBump()}
-	r.tasks.set("", kernel.Task{ID: "t-790", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 790, Source: factoryd.SourceRoutine})
+	r.tasks.set("", kernel.Task{ID: "t-790", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 790, Source: kernel.SourceRoutine})
 	ck, s := r.loggedIn(t)
 	const path = "/routines/ai-software-factory-code/weekly-bump/run"
 	leaves := func(run factoryd.RoutineRun) func(string, string) (factoryd.RoutineRun, error) {
@@ -339,7 +339,7 @@ func TestRoutineRunNowAnswersHeld(t *testing.T) {
 	note := func(hook func(string, string) (factoryd.RoutineRun, error)) string {
 		t.Helper()
 		r.routines.runNow = hook
-		text, err := r.c.doRoutineRun(t.Context(), actor{s: s, via: factoryd.ViaButton}, "ai-software-factory-code", "weekly-bump")
+		text, err := r.c.doRoutineRun(t.Context(), actor{s: s, via: kernel.ViaButton}, "ai-software-factory-code", "weekly-bump")
 		if err != nil {
 			t.Fatalf("run now: %v", err)
 		}

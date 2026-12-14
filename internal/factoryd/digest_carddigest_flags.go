@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -22,7 +23,7 @@ import (
 func (r *digest) expectedBudget(ctx context.Context, t kernel.Task, events []kernel.Event) (float64, error) {
 	var eur float64
 	filed := false
-	if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == EventCardCreated }); i >= 0 {
+	if i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventCardCreated }); i >= 0 {
 		eur, filed = events[i].Detail["budget_eur"].(float64)
 	}
 	if !filed {
@@ -34,7 +35,7 @@ func (r *digest) expectedBudget(ctx context.Context, t kernel.Task, events []ker
 		eur = policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, t.Track, asked)
 	}
 	for _, e := range events {
-		if e.Kind == EventCardFunded || e.Kind == EventCardExtended {
+		if e.Kind == kernel.EventCardFunded || e.Kind == kernel.EventCardExtended {
 			amount, _ := e.Detail["amount_eur"].(float64)
 			eur += amount
 		}
@@ -46,9 +47,9 @@ func (r *digest) expectedBudget(ctx context.Context, t kernel.Task, events []ker
 // a successor, or a retry's replacement, whose funding rows stay with the
 // card it replaces.
 func copiesBudget(t kernel.Task, events []kernel.Event) bool {
-	return t.Source == SourceSuccessor || slices.ContainsFunc(events, func(e kernel.Event) bool {
+	return t.Source == kernel.SourceSuccessor || slices.ContainsFunc(events, func(e kernel.Event) bool {
 		replaces, _ := e.Detail["replaces"].(string)
-		return e.Kind == EventCardCreated && replaces != ""
+		return e.Kind == kernel.EventCardCreated && replaces != ""
 	})
 }
 
@@ -186,7 +187,7 @@ func (d CardDigest) noneRan(from, to time.Time) bool {
 func (d CardDigest) passedOver(since time.Time) string {
 	switch {
 	case d.Head.QueueReason == QueueNoIssue:
-		return QueueNoIssue + " for " + DurationText(d.at.Sub(since).Truncate(time.Minute))
+		return QueueNoIssue + " for " + textutil.DurationText(d.at.Sub(since).Truncate(time.Minute))
 	case d.passedBy > 0:
 		return fmt.Sprintf("#%d started ahead of it", d.passedBy)
 	}
@@ -221,7 +222,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 		}
 		switch s.Kind {
 		case "proofs":
-			if s.Actor != FactoryDecider {
+			if s.Actor != kernel.FactoryDecider {
 				continue
 			}
 			for _, id := range strings.Fields(s.state) {
@@ -366,11 +367,11 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	var reviewRow, auditRow *kernel.Event
 	for i, e := range events {
 		switch e.Kind {
-		case EventSessionPushed:
+		case kernel.EventSessionPushed:
 			reviewRow, auditRow = nil, nil
-		case EventModelReview:
+		case kernel.EventModelReview:
 			reviewRow = &events[i]
-		case EventGateAudit:
+		case kernel.EventGateAudit:
 			auditRow = &events[i]
 		}
 	}
@@ -404,16 +405,16 @@ func unreadGates(events []kernel.Event, unlisted map[string]bool) []string {
 	skipped := map[string]bool{}
 	for _, e := range events {
 		switch e.Kind {
-		case EventSessionPushed:
+		case kernel.EventSessionPushed:
 			clear(ran)
 			clear(skipped)
-		case EventModelReview:
+		case kernel.EventModelReview:
 			ran["review"], _ = e.Detail["reviewed"].(bool)
 			delete(skipped, "review")
-		case EventGateAudit:
+		case kernel.EventGateAudit:
 			ran["audit"], _ = e.Detail["ran"].(bool)
 			delete(skipped, "audit")
-		case EventStageSkipped:
+		case metrics.EventStageSkipped:
 			if stage, _ := e.Detail["stage"].(string); stage != "" {
 				skipped[stage] = true
 			}

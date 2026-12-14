@@ -44,7 +44,7 @@ func TestATrialCardMovesItsGroupAloneOnce(t *testing.T) {
 	if got := bumpField(b.updates, "names"); !slices.Equal(got, []string{"node v24.22.2\n"}) {
 		t.Errorf("lookups of %q, want node alone", got)
 	}
-	if card.Source != factoryd.SourceBump || card.PRNumber != 1 || !slices.Equal(b.wf.started, []string{card.ID}) {
+	if card.Source != kernel.SourceBump || card.PRNumber != 1 || !slices.Equal(b.wf.started, []string{card.ID}) {
 		t.Errorf("card %+v, started %v: want the trial's bump card with its pull request, started", card, b.wf.started)
 	}
 	pr := bumpPull(t, b, 1)
@@ -97,7 +97,7 @@ func TestAnAdaptCardCarriesTheMoveOnItsBranchAndTheFailedCheck(t *testing.T) {
 	if f.TaskID != card.ID || f.Issue != 2 || f.PR != 1 || !slices.Equal(f.Moves, []factoryd.Move{bumpNodeMove}) {
 		t.Fatalf("filed %+v, want card %s with issue 2, pull request 1 and node's move", f, card.ID)
 	}
-	if card.Source != factoryd.SourceAdapt || card.PRNumber != 1 || !slices.Equal(b.wf.started, []string{card.ID}) {
+	if card.Source != kernel.SourceAdapt || card.PRNumber != 1 || !slices.Equal(b.wf.started, []string{card.ID}) {
 		t.Errorf("card %+v, started %v: want the adapt card with its pull request, started", card, b.wf.started)
 	}
 	pr := bumpPull(t, b, 1)
@@ -134,7 +134,7 @@ func TestABumpCardsRedChecksAndItsClose(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := len(bumpEvents(t, b, id, factoryd.EventBumpRed)); n != 1 {
+	if n := len(bumpEvents(t, b, id, kernel.EventBumpRed)); n != 1 {
 		t.Errorf("%d bump_red events, want one", n)
 	}
 	if red, err := b.runner.BumpCard(ctx, id); err != nil || red.Red {
@@ -182,7 +182,7 @@ func TestABumpRunInFlightHoldsTheNextRun(t *testing.T) {
 		t.Fatalf("run %+v %v: want the combined card filed with its loop", res, err)
 	}
 	card := bumpOnlyCard(t, b)
-	if res.Bump.Card.TaskID != card.ID || card.Source != factoryd.SourceBump || !res.Bump.Until.After(bumpDue) || res.Bump.BudgetEUR != 5 {
+	if res.Bump.Card.TaskID != card.ID || card.Source != kernel.SourceBump || !res.Bump.Until.After(bumpDue) || res.Bump.BudgetEUR != 5 {
 		t.Errorf("loop %+v, card %+v", res.Bump, card)
 	}
 	// outside an activity, as here, the handover names no execution: the
@@ -194,7 +194,7 @@ func TestABumpRunInFlightHoldsTheNextRun(t *testing.T) {
 	if err != nil || again.Bump == nil || again.Bump.Card.TaskID != card.ID || !again.Bump.Until.Equal(res.Bump.Until) || len(bumpCards(t, b)) != 1 || len(b.updates) != 1 {
 		t.Errorf("a retried run %+v %v: want the same loop and nothing filed twice", again.Bump, err)
 	}
-	if ran := bumpEvents(t, b, card.ID, factoryd.EventRoutineRan); len(ran) != 1 || ran[0].Detail["poke"] != nil {
+	if ran := bumpEvents(t, b, card.ID, kernel.EventRoutineRan); len(ran) != 1 || ran[0].Detail["poke"] != nil {
 		t.Errorf("routine_ran %+v: the filing pokes nobody, the report does", ran)
 	}
 	bumpSetCard(t, b, card.ID, "closed", 0)

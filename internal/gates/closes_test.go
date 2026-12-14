@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const g3GapPrefix = "criteria not met once every card of the plan ended: "
@@ -34,7 +35,7 @@ func g3PlanIssue(r *rig) int64 {
 
 func TestAPlanWithEveryCriterionMetOrWaivedClosesOnceAndItsIssueCloses(t *testing.T) {
 	r := g3Setup(t, "done")
-	g3Put(r, "t-int", "review", factoryd.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest})
+	g3Put(r, "t-int", "review", kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest})
 	g3Put(r, "t-int", "approver", "sebastian",
 		factoryd.CriterionVerdict{Criterion: "c2", Verdict: "met", Kind: factoryd.CriterionHuman},
 		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "waived", Kind: factoryd.CriterionInvariant})
@@ -42,21 +43,21 @@ func TestAPlanWithEveryCriterionMetOrWaivedClosesOnceAndItsIssueCloses(t *testin
 	if got := g3Open(r, g3PlanIssue(r)); got != "closed" {
 		t.Fatalf("the plan's issue is %q, want closed", got)
 	}
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 {
 		t.Fatalf("plan_closed recorded %d times, want 1", n)
 	}
-	if n := strings.Count(g3Timeline(r, g3Plan), `"event":"`+factoryd.EventPlanClosed+`"`); n != 1 {
+	if n := strings.Count(g3Timeline(r, g3Plan), `"event":"`+kernel.EventPlanClosed+`"`); n != 1 {
 		t.Fatalf("the timeline holds plan_closed %d times, want 1", n)
 	}
 	r.runner.CriteriaPass(t.Context())
-	if n := g3Count(r, g3Plan, factoryd.EventPlanClosed); n != 1 {
+	if n := g3Count(r, g3Plan, kernel.EventPlanClosed); n != 1 {
 		t.Errorf("the second pass recorded the close again: %d rows", n)
 	}
 }
 
 func TestAPlanWhoseCardsEndedWithCriteriaOpenAsksItsGapOnceAndAsksAgainWhenTheGapChanges(t *testing.T) {
 	r := g3Setup(t, "done")
-	g3Put(r, "t-int", "review", factoryd.FactoryDecider,
+	g3Put(r, "t-int", "review", kernel.FactoryDecider,
 		factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest},
 		factoryd.CriterionVerdict{Criterion: "c2", Evidence: "read it", Kind: factoryd.CriterionHuman},
 		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "unmet", Evidence: "times out", Fix: "planner", Kind: factoryd.CriterionInvariant})

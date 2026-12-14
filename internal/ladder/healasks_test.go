@@ -20,7 +20,7 @@ func (w *world) waitingCard(id string, endedAgo time.Duration) (kernel.Task, fac
 	issue := w.fj.AddIssue(demoRepo, "sebastian", "the card stopped", "work")
 	w.card(id, "waiting-human", func(t *kernel.Task) { t.IssueNumber = issue.Number })
 	c := w.humanCase(id, factoryd.CaseSessionCap, askedCap)
-	w.record(id, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaChat, map[string]any{
+	w.record(id, kernel.EventQuestionAnswered, "sebastian", kernel.ViaChat, map[string]any{
 		"action": factoryd.ActExtend, "agent_time_s": 1800, "comment": int64(27002)})
 	c = w.caseByID(c.ID)
 	if c.Status != factoryd.CaseResolved {

@@ -89,7 +89,7 @@ func TestCountQueue(t *testing.T) {
 		{"t-waiting-human", "waiting-human", "agent", "direct", "webhook", true},
 		{"t-done", "done", "agent", "direct", "webhook", true},
 		{"t-human", "waiting-human", "human", "", "webhook", false},
-		{"t-roll", "queued", "agent", "direct", factoryd.SourceRoll, false},
+		{"t-roll", "queued", "agent", "direct", kernel.SourceRoll, false},
 	} {
 		if err := s.InsertTask(ctx, kernel.Task{ID: tt.id, Repository: "o/r", Kind: tt.kind, Track: tt.track, Source: tt.source, Status: tt.status, Objective: "b"}, ""); err != nil {
 			t.Fatal(err)

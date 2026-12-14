@@ -18,6 +18,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -142,8 +143,8 @@ func TestChatStopEndsTheTurn(t *testing.T) {
 		t.Errorf("the stop row = %+v", rows[3])
 	}
 	after := r.events.all()[before:]
-	if len(after) != 1 || after[0].Repository != "sf/code" || after[0].Kind != factoryd.EventChatStopped ||
-		after[0].Actor != "sebastian" || after[0].Via != factoryd.ViaButton || after[0].Detail["thread"] != int64(1) {
+	if len(after) != 1 || after[0].Repository != "sf/code" || after[0].Kind != kernel.EventChatStopped ||
+		after[0].Actor != "sebastian" || after[0].Via != kernel.ViaButton || after[0].Detail["thread"] != int64(1) {
 		t.Fatalf("the stop's event rows = %+v", after)
 	}
 
@@ -222,7 +223,7 @@ func TestChatStopEndsATurnThatStillWaits(t *testing.T) {
 			t.Fatalf("the stop = %d", code)
 		}
 		for _, e := range r.events.all()[before:] {
-			if e.Kind == factoryd.EventChatStopped {
+			if e.Kind == kernel.EventChatStopped {
 				pressed = true
 			}
 		}
@@ -250,7 +251,7 @@ func TestChatStopEndsATurnThatStillWaits(t *testing.T) {
 		t.Fatalf("%d model calls finished, want none: the press ends the waiting turn before any answer runs", len(calls))
 	}
 	after := r.events.all()[before:]
-	if len(after) != 1 || after[0].Kind != factoryd.EventChatStopped || after[0].Via != factoryd.ViaButton || after[0].Detail["thread"] != int64(5) {
+	if len(after) != 1 || after[0].Kind != kernel.EventChatStopped || after[0].Via != kernel.ViaButton || after[0].Detail["thread"] != int64(5) {
 		t.Fatalf("the stop's event rows = %+v", after)
 	}
 }
@@ -306,7 +307,7 @@ func TestChatStopSecondPressStopsTheNextWaitingTurn(t *testing.T) {
 		}
 		pressed = 0
 		for _, e := range r.events.all()[before:] {
-			if e.Kind == factoryd.EventChatStopped {
+			if e.Kind == kernel.EventChatStopped {
 				pressed++
 			}
 		}
@@ -357,8 +358,8 @@ func TestChatStopSecondPressStopsTheNextWaitingTurn(t *testing.T) {
 		t.Fatalf("%d model calls finished, want none: both stopped turns ended before a model call", len(calls))
 	}
 	after := r.events.all()[before:]
-	if len(after) != 2 || after[0].Kind != factoryd.EventChatStopped || after[1].Kind != factoryd.EventChatStopped ||
-		after[0].Via != factoryd.ViaButton || after[1].Via != factoryd.ViaButton ||
+	if len(after) != 2 || after[0].Kind != kernel.EventChatStopped || after[1].Kind != kernel.EventChatStopped ||
+		after[0].Via != kernel.ViaButton || after[1].Via != kernel.ViaButton ||
 		after[0].Detail["thread"] != int64(5) || after[1].Detail["thread"] != int64(5) {
 		t.Fatalf("the presses' event rows = %+v", after)
 	}

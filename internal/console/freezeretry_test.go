@@ -20,7 +20,7 @@ import (
 func freezeCard(id, repository string, issue int64, status string) factoryd.BoardTask {
 	q := factoryd.FreezeQuestion(factoryd.FreezeEvent{Class: "coder", Reset: "2026-11-21T17:00:00Z", Words: "rate limit exceeded"}, 2,
 		time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC), time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC))
-	return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "human", Status: status, Source: factoryd.SourceFreezeCard, Repository: repository,
+	return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "human", Status: status, Source: kernel.SourceFreezeCard, Repository: repository,
 		IssueNumber: issue, Objective: factoryd.IssueObjective(q.Ask, q.Info)}, Escalation: q.Ask, Question: &q}
 }
 
@@ -79,7 +79,7 @@ func TestRetryNowPressesTheRetrySwitch(t *testing.T) {
 		t.Fatalf("the press: %d %.400s", rec.Code, rec.Body)
 	}
 	got, _ := actedOnce(t, r)
-	equal(t, "the press", got, factoryd.ActInput{TaskID: "t-fz", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	equal(t, "the press", got, factoryd.ActInput{TaskID: "t-fz", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActRetry, Note: "Retry now"}})
 	if bodies := r.fg.commentBodies("/api/v1/repos/sf/code/issues/21/comments"); len(bodies) != 0 || len(r.fg.patched) != 0 {
 		t.Fatalf("comments %q, patched %v; want none: the press is Act's", bodies, r.fg.patched)
@@ -112,7 +112,7 @@ func runToolAs(t *testing.T, r *rig, user, name, decider string, in toolInput) (
 	if !ok {
 		t.Fatalf("there is no %s tool", name)
 	}
-	note, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider},
+	note, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: decider},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
 	return note, err
 }
@@ -128,7 +128,7 @@ func TestTheChatsRetryOnAFreezeCardGoesToAct(t *testing.T) {
 		t.Fatalf("the retry = %q, %v; want Act's reply", said, err)
 	}
 	got, _ := actedOnce(t, r)
-	equal(t, "the retry", got, factoryd.ActInput{TaskID: "t-fz", CaseID: 1, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	equal(t, "the retry", got, factoryd.ActInput{TaskID: "t-fz", CaseID: 1, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActRetry, Note: "Retry now"}})
 	if bodies := r.fg.commentBodies("/api/v1/repos/sf/code/issues/31/comments"); len(bodies) != 0 || len(r.fg.patched) != 0 ||
 		slices.ContainsFunc(r.fg.calls, func(c string) bool { return strings.HasPrefix(c, "PATCH ") }) {

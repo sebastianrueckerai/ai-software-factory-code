@@ -89,7 +89,7 @@ func (s *RetrySwitch) RetryFreeze(ctx context.Context, cardID, by, via string) e
 	switch {
 	case !ok:
 		return ErrNoFreeze("no card " + cardID + " stands: the retry switch ends a provider freeze from the class's open freeze card")
-	case card.Source != SourceFreezeCard || class == "":
+	case card.Source != kernel.SourceFreezeCard || class == "":
 		return ErrNoFreeze(fmt.Sprintf("%s is no freeze card: the retry switch ends a provider freeze from the class's open freeze card, and Retry files a failed card again", ShownName(card)))
 	case !FreezeCardHolds(card):
 		return ErrNoFreeze(freezeEnded(card))
@@ -131,7 +131,7 @@ func (s *RetrySwitch) retryFreeze(ctx context.Context, cardID, class, by, via st
 	errs = append(errs, failed...)
 	log.Printf("retry switch: %s cleared the %s class's hold, %s closed, %d of %d frozen cards woken", by, class,
 		textutil.Plural(closed, "freeze card", "freeze cards"), woken, frozen)
-	s.Freeze.Timeline.RecordRow(ctx, cardID, EventFreezeRetried, by, via, map[string]any{"class": class, "closed": closed, "woken": woken, "frozen": frozen})
+	s.Freeze.Timeline.RecordRow(ctx, cardID, kernel.EventFreezeRetried, by, via, map[string]any{"class": class, "closed": closed, "woken": woken, "frozen": frozen})
 	if len(errs) > 0 {
 		return &PartialPressError{Err: errors.Join(errs...)}
 	}

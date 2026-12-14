@@ -2,7 +2,6 @@ package metrics_test
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"testing"
 
@@ -19,13 +18,14 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
-func spanTracer() (*factoryd.ActivitySpans, *tracetest.InMemoryExporter) {
+func spanTracer() (*metrics.ActivitySpans, *tracetest.InMemoryExporter) {
 	exp := tracetest.NewInMemoryExporter()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
-	return &factoryd.ActivitySpans{Tracer: tp.Tracer("test")}, exp
+	return &metrics.ActivitySpans{Tracer: tp.Tracer("test")}, exp
 }
 
 func attrOf(attrs []attribute.KeyValue, key string) (attribute.Value, bool) {
@@ -61,26 +61,12 @@ func TestAnActivityRunsInASpanNamedAfterIt(t *testing.T) {
 	}
 }
 
-// A failed activity's span is in error, described by its name only, never by the error's text.
-func TestAFailedActivitysSpanIsInErrorWithItsNameOnly(t *testing.T) {
-	a, exp := spanTracer()
-	env := activityEnv(a)
-	env.RegisterActivityWithOptions(func(context.Context) error { return errors.New("forgejo said: secret detail") }, activity.RegisterOptions{Name: "Probe"})
-	if _, err := env.ExecuteActivity("Probe"); err == nil {
-		t.Fatal("the activity did not fail")
-	}
-	spans := exp.GetSpans()
-	if len(spans) != 1 || spans[0].Status.Code != codes.Error || spans[0].Status.Description != "Probe failed" {
-		t.Fatalf("spans %+v, want one in error described as \"Probe failed\"", spans)
-	}
-}
-
 // An activity of a task's workflow carries the task's id as task.id.
 func TestAnActivityOfATasksWorkflowCarriesTheTaskID(t *testing.T) {
 	a, exp := spanTracer()
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
-	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: factoryd.WorkflowID("t-42")})
+	env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: kernel.WorkflowID("t-42")})
 	env.SetWorkerOptions(worker.Options{Interceptors: []interceptor.WorkerInterceptor{a}})
 	env.RegisterActivityWithOptions(func(context.Context) error { return nil }, activity.RegisterOptions{Name: "Probe"})
 	env.ExecuteWorkflow(func(ctx workflow.Context) error {

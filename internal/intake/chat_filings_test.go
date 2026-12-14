@@ -27,8 +27,8 @@ func TestAChatFilingTakesItsAuthorFromTheConsolesRow(t *testing.T) {
 	if c := issuesTaskCount(r); c != 0 {
 		t.Fatalf("%d cards before the console's row, want none", c)
 	}
-	if _, err := r.pg.Record(ctx, kernel.Event{Repository: codeRepo, IssueNumber: n, Kind: factoryd.EventCardFiled,
-		Actor: writer, Via: factoryd.ViaChat}); err != nil {
+	if _, err := r.pg.Record(ctx, kernel.Event{Repository: codeRepo, IssueNumber: n, Kind: kernel.EventCardFiled,
+		Actor: writer, Via: kernel.ViaChat}); err != nil {
 		t.Fatal(err)
 	}
 	if rr := r.post("issues", p); rr.Code != http.StatusOK {
@@ -58,7 +58,7 @@ func TestTheChatBotAnswersAsAWriterAndCountsNoIntervention(t *testing.T) {
 		issue int64
 	}{{"t-w", 22}, {"t-h", 23}} {
 		if err := r.pg.CreateTask(ctx, kernel.Task{ID: c.id, Repository: codeRepo, Status: "waiting-human", Kind: "agent", Track: "direct",
-			IssueNumber: c.issue, Source: factoryd.SourceWebhook}); err != nil {
+			IssueNumber: c.issue, Source: kernel.SourceWebhook}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,8 +79,8 @@ func TestTheChatBotAnswersAsAWriterAndCountsNoIntervention(t *testing.T) {
 		s[0].Sig.Comment != 65 || s[0].Sig.Body != "Use the replica; the budget is raised." {
 		t.Fatalf("signals %+v, want factory-chat's comment 65 signalled to t-w", s)
 	}
-	rows, err := r.pg.TaskEventsOfKind(ctx, "t-w", factoryd.EventQuestionAnswered, 10)
-	if err != nil || len(rows) != 1 || rows[0].Actor != factoryd.ChatUser || rows[0].Via != factoryd.ViaWebhook || rows[0].Detail["comment"] != float64(65) {
+	rows, err := r.pg.TaskEventsOfKind(ctx, "t-w", kernel.EventQuestionAnswered, 10)
+	if err != nil || len(rows) != 1 || rows[0].Actor != factoryd.ChatUser || rows[0].Via != kernel.ViaWebhook || rows[0].Detail["comment"] != float64(65) {
 		t.Fatalf("question_answered rows %+v (%v), want factory-chat's of comment 65", rows, err)
 	}
 	if n := issuesInterventions(t, reader); n != 0 {

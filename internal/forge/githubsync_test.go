@@ -112,7 +112,7 @@ func TestGitHubSyncFilesTheCardOfItsPullRequestOnce(t *testing.T) {
 	sum := sha256.Sum256([]byte("sync demo-app/demo-app 1"))
 	id := "t-" + hex.EncodeToString(sum[:6])
 	k := r.card(id)
-	if k.Source != factoryd.SourceGitHubSync || k.PRNumber != 1 || k.Author != "sebastian" || k.IssueNumber == 0 {
+	if k.Source != kernel.SourceGitHubSync || k.PRNumber != 1 || k.Author != "sebastian" || k.IssueNumber == 0 {
 		t.Fatalf("card = %+v, want a GitHub sync card of pull request 1 by sebastian", k)
 	}
 	select {

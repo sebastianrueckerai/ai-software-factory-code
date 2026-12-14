@@ -296,7 +296,7 @@ func (w *world) run(project, routine, trigger string, when time.Time) (factoryd.
 }
 
 // events are the routine_ran events oldest first.
-func (w *world) events() []eventRow { return w.eventRows(factoryd.EventRoutineRan) }
+func (w *world) events() []eventRow { return w.eventRows(kernel.EventRoutineRan) }
 
 // eventRow is an event's row of one kind.
 type eventRow struct {

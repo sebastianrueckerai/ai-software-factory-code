@@ -65,7 +65,7 @@ func eventsPRCard(t *testing.T, r *rig, id string) (pr, issue int64) {
 	t.Helper()
 	pr = eventsPull(t, r, "factory/schema-"+id)
 	issue = r.fj.AddIssue(codeRepo, r.fj.BotUser, "Copy the schema", "the human merges it").Number
-	eventsCard(t, r, kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Source: factoryd.SourceSchemaCopy, PRNumber: pr, IssueNumber: issue})
+	eventsCard(t, r, kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Source: kernel.SourceSchemaCopy, PRNumber: pr, IssueNumber: issue})
 	return pr, issue
 }
 
@@ -77,13 +77,13 @@ func eventsEnded(t *testing.T, r *rig, id string, issue int64, final, reason, ki
 	if got := eventsTask(t, r, id).Status; got != final {
 		t.Fatalf("%s: status %q, want %q", id, got, final)
 	}
-	ended := eventsRows(t, r, id, factoryd.EventTaskEnded)
+	ended := eventsRows(t, r, id, kernel.EventTaskEnded)
 	if len(ended) != 1 || ended[0].Detail["state"] != final || ended[0].Detail["reason"] != reason {
 		t.Fatalf("%s: task_ended %+v, want one %s naming %q", id, ended, final, reason)
 	}
 	var settled []kernel.Event
 	for _, e := range eventsRows(t, r, id, "") {
-		if e.Kind == factoryd.EventQuestionAnswered || e.Kind == factoryd.EventQuestionWithdrawn {
+		if e.Kind == kernel.EventQuestionAnswered || e.Kind == kernel.EventQuestionWithdrawn {
 			settled = append(settled, e)
 		}
 	}
@@ -124,7 +124,7 @@ func TestASynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 			"repository":   map[string]any{"full_name": codeRepo}, "sender": map[string]string{"login": writer}}
 	}
 	eventsDeliver(t, r, "pull_request_sync", sync("factory/t1"))
-	if a := approval("t1", factoryd.ApprovalMerge); a.Status != "denied" || a.DecidedBy != factoryd.FactoryDecider ||
+	if a := approval("t1", factoryd.ApprovalMerge); a.Status != "denied" || a.DecidedBy != kernel.FactoryDecider ||
 		a.DecisionNote != "withdrawn: superseded by head c2deadbe; the checks run on c2deadbe, and a green head gets a new request" {
 		t.Fatalf("merge approval of t1 %+v, want denied by factoryd as superseded by the new head", a)
 	}
@@ -164,7 +164,7 @@ func TestAMergedPullRequestSignalsItsCard(t *testing.T) {
 	if got := eventsTask(t, r, "t1").MergeCommit; got != "m-5" {
 		t.Fatalf("merge commit %q, want m-5 from the merged webhook", got)
 	}
-	if rows := eventsRows(t, r, "t1", factoryd.EventPullRequestMerged); len(rows) != 1 || rows[0].Detail["head"] != "h-5" || rows[0].Detail["by"] != writer {
+	if rows := eventsRows(t, r, "t1", kernel.EventPullRequestMerged); len(rows) != 1 || rows[0].Detail["head"] != "h-5" || rows[0].Detail["by"] != writer {
 		t.Fatalf("rows %+v, want sebastian's pull_request_merged at head h-5", rows)
 	}
 }
@@ -189,8 +189,8 @@ func TestAPullRequestEndsItsHumanCard(t *testing.T) {
 		body := eventsClosedPull(pr, eventsFork, "factory/schema-"+tc.id, writer, tc.merged)
 		eventsDeliver(t, r, "pull_request", body)
 		eventsDeliver(t, r, "pull_request", body)
-		eventsEnded(t, r, tc.id, issue, tc.final, reason, factoryd.EventQuestionAnswered, writer, factoryd.ViaWebhook)
-		if a := eventsRows(t, r, tc.id, factoryd.EventQuestionAnswered); a[0].Detail["answer"] != reason {
+		eventsEnded(t, r, tc.id, issue, tc.final, reason, kernel.EventQuestionAnswered, writer, kernel.ViaWebhook)
+		if a := eventsRows(t, r, tc.id, kernel.EventQuestionAnswered); a[0].Detail["answer"] != reason {
 			t.Fatalf("%s: answer %+v, want %q", tc.id, a[0].Detail, reason)
 		}
 	}
@@ -224,7 +224,7 @@ func TestAFailedIssueCloseOfAPullRequestsCardHeals(t *testing.T) {
 	if err := r.in.Resync(context.Background(), eventsTask(t, r, "t-pr")); err != nil {
 		t.Fatal(err)
 	}
-	eventsEnded(t, r, "t-pr", issue, "done", fmt.Sprintf("pull request #%d merged by sebastian", pr), factoryd.EventQuestionAnswered, writer, factoryd.ViaFactoryd)
+	eventsEnded(t, r, "t-pr", issue, "done", fmt.Sprintf("pull request #%d merged by sebastian", pr), kernel.EventQuestionAnswered, writer, kernel.ViaFactoryd)
 }
 
 // The card's explanatory comment is posted when it is missing, not only by
@@ -246,7 +246,7 @@ func TestAFailedCommentOfAPullRequestsCardIsPostedAgain(t *testing.T) {
 	}
 	eventsDeliver(t, r, "pull_request", body)
 	reason := fmt.Sprintf("pull request #%d merged by sebastian", pr)
-	eventsEnded(t, r, "t-pr", issue, "done", reason, factoryd.EventQuestionAnswered, writer, factoryd.ViaWebhook)
+	eventsEnded(t, r, "t-pr", issue, "done", reason, kernel.EventQuestionAnswered, writer, kernel.ViaWebhook)
 	if _, comments := eventsState(r, issue); !slices.Equal(comments, []string{fmt.Sprintf("Pull request #%d merged by sebastian. This card ends with it.", pr)}) {
 		t.Fatalf("comments %q, want the one", comments)
 	}
@@ -270,12 +270,12 @@ func TestTheHealPassEndsAPullRequestsHumanCard(t *testing.T) {
 	pr, issue := eventsPRCard(t, r, "t-merged")
 	eventsMerged(r, pr, writer)
 	resync("t-merged")
-	eventsEnded(t, r, "t-merged", issue, "done", fmt.Sprintf("pull request #%d merged by sebastian", pr), factoryd.EventQuestionAnswered, writer, factoryd.ViaFactoryd)
+	eventsEnded(t, r, "t-merged", issue, "done", fmt.Sprintf("pull request #%d merged by sebastian", pr), kernel.EventQuestionAnswered, writer, kernel.ViaFactoryd)
 
 	pr, issue = eventsPRCard(t, r, "t-closed")
 	r.fj.Close(codeRepo, pr, writer)
 	resync("t-closed")
-	eventsEnded(t, r, "t-closed", issue, "closed", fmt.Sprintf("pull request #%d closed without a merge by sebastian", pr), factoryd.EventQuestionAnswered, writer, factoryd.ViaFactoryd)
+	eventsEnded(t, r, "t-closed", issue, "closed", fmt.Sprintf("pull request #%d closed without a merge by sebastian", pr), kernel.EventQuestionAnswered, writer, kernel.ViaFactoryd)
 
 	pr, issue = eventsPRCard(t, r, "t-bot")
 	ask, _, err := r.pg.OpenCase(ctx, factoryd.Case{TaskID: "t-bot", Repository: codeRepo, Kind: factoryd.CaseHumanCard, StateKey: "merge the copy", Problem: "Merge the schema copy"})
@@ -285,8 +285,8 @@ func TestTheHealPassEndsAPullRequestsHumanCard(t *testing.T) {
 	r.fj.Close(codeRepo, pr, r.fj.BotUser)
 	resync("t-bot")
 	reason := fmt.Sprintf("the factory closed pull request #%d: the heal pass found it closed by the factory", pr)
-	eventsEnded(t, r, "t-bot", issue, "closed", reason, factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider, factoryd.ViaFactoryd)
-	if w := eventsRows(t, r, "t-bot", factoryd.EventQuestionWithdrawn); w[0].Detail["case_id"] != float64(ask.ID) ||
+	eventsEnded(t, r, "t-bot", issue, "closed", reason, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd)
+	if w := eventsRows(t, r, "t-bot", kernel.EventQuestionWithdrawn); w[0].Detail["case_id"] != float64(ask.ID) ||
 		w[0].Detail["case_kind"] != "human_card" || w[0].Detail["reason"] != reason {
 		t.Fatalf("question_withdrawn %+v, want one naming case %d human_card for %q", w[0].Detail, ask.ID, reason)
 	}

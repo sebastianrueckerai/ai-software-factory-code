@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // proofVerdict writes a human's verdict row of the card at minute m.
@@ -25,9 +26,9 @@ func TestTheDigestShowsTheJudgementTheProofsAtMainAndTheHumansNotMet(t *testing.
 		atMain = append(atMain, map[string]string{"id": id, "outcome": "passed"})
 	}
 	g.line(41, "proofs_at_main", map[string]any{"head": "29b0d33aa", "criteria": atMain})
-	g.event(42, factoryd.EventCriterionDecided, "sebastian", map[string]any{"approval": 31, "criterion": "pages_ok", "verb": "not_met",
+	g.event(42, kernel.EventCriterionDecided, "sebastian", map[string]any{"approval": 31, "criterion": "pages_ok", "verb": "not_met",
 		"reason": "The help page has no links yet."})
-	g.event(43, factoryd.EventCriterionDecided, "sebastian", map[string]any{"approval": 32, "criterion": "pages_ok", "verb": "met"})
+	g.event(43, kernel.EventCriterionDecided, "sebastian", map[string]any{"approval": 32, "criterion": "pages_ok", "verb": "met"})
 	g.proofVerdict(43, "sebastian", factoryd.CriterionVerdict{Criterion: "pages_ok", Verdict: "met", Evidence: "met (pages_ok.txt at 8e3a1b0)", Kind: factoryd.CriterionHuman})
 
 	d := g.digest()

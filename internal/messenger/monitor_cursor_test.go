@@ -4,17 +4,16 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // monitorKinds are the kinds the monitor reads from the board, as
 // monitor.go lists them.
-var monitorKinds = []string{factoryd.EventTaskStatus, factoryd.EventTaskEnded, factoryd.EventSessionEnd, factoryd.EventSessionPushed,
-	factoryd.EventGateHead, factoryd.EventModelReview, factoryd.EventGateAudit, factoryd.EventCardFunded, factoryd.EventCardExtended,
-	factoryd.EventQuestionAsked, factoryd.EventQuestionAnswered, factoryd.EventPlanQuestionAnswered, factoryd.EventApprovalRequested,
-	factoryd.EventMergeApproved, factoryd.EventMergeDenied, factoryd.EventPullRequestMerged, factoryd.EventCardCreated,
-	factoryd.EventIssueClosed, factoryd.EventProofsJudged}
+var monitorKinds = []string{kernel.EventTaskStatus, kernel.EventTaskEnded, kernel.EventSessionEnd, kernel.EventSessionPushed,
+	kernel.EventGateHead, kernel.EventModelReview, kernel.EventGateAudit, kernel.EventCardFunded, kernel.EventCardExtended,
+	kernel.EventQuestionAsked, kernel.EventQuestionAnswered, kernel.EventPlanQuestionAnswered, kernel.EventApprovalRequested,
+	kernel.EventMergeApproved, kernel.EventMergeDenied, kernel.EventPullRequestMerged, kernel.EventCardCreated,
+	kernel.EventIssueClosed, kernel.EventProofsJudged}
 
 // The monitor's read answers its kinds past the cursor, oldest first up to
 // the limit, a kind that is not the monitor's between them skipped: the
@@ -25,7 +24,7 @@ func TestTheMonitorsReadAnswersItsKindsPastItsCursorOnce(t *testing.T) {
 	ctx, s := r.ctx, r.s
 	record := func(kind string) int64 {
 		t.Helper()
-		id, err := s.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kind, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd})
+		id, err := s.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kind, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd})
 		if err != nil || id == 0 {
 			r.t.Fatalf("Record %s = %d, %v", kind, id, err)
 		}
@@ -43,14 +42,14 @@ func TestTheMonitorsReadAnswersItsKindsPastItsCursorOnce(t *testing.T) {
 		}
 		return ids
 	}
-	record(factoryd.EventTaskStatus)
-	record(factoryd.EventSessionEnd)
+	record(kernel.EventTaskStatus)
+	record(kernel.EventSessionEnd)
 	if got := read(0, 100); len(got) != 0 {
 		r.t.Fatalf("the first read = %v, want nothing: the cursor starts at the newest event", got)
 	}
-	review := record(factoryd.EventModelReview)
-	record(factoryd.EventSessionStarted)
-	audit := record(factoryd.EventGateAudit)
+	review := record(kernel.EventModelReview)
+	record(kernel.EventSessionStarted)
+	audit := record(kernel.EventGateAudit)
 	if got := read(0, 100); !slices.Equal(got, []int64{review, audit}) {
 		r.t.Fatalf("read = %v, want the review %d and the audit %d, not the session's start", got, review, audit)
 	}

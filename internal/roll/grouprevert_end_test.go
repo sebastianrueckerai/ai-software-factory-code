@@ -46,7 +46,7 @@ func newEndRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *end
 	if _, err := g.s.DB().Exec(`UPDATE tasks SET status = 'in-review' WHERE id = $1`, rv); err != nil {
 		t.Fatal(err)
 	}
-	g.step("replan", map[string]any{"origin": factoryd.ReplanPerson, "by": "sebastian", "comment": "the api is wrong", "revision": 1, "off_main": true})
+	g.step("replan", map[string]any{"origin": kernel.ReplanPerson, "by": "sebastian", "comment": "the api is wrong", "revision": 1, "off_main": true})
 	w1 := kernel.Task{ID: "w1", Kind: "agent", Track: policy.TrackDirect, Source: "webhook", Repository: grRepo, IssueNumber: 30, PRNumber: 75, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
 	if err := g.s.CreateTask(ctx, w1); err != nil {
 		t.Fatal(err)
@@ -294,7 +294,7 @@ func TestTheMinutePassHealsALostHookOfAMergedRevert(t *testing.T) {
 	if ok, err := e.s.PauseQueueForRevert(t.Context(), running); err != nil || !ok {
 		t.Fatalf("PauseQueueForRevert = %t, %v", ok, err)
 	}
-	if err := e.s.CreateTask(t.Context(), kernel.Task{ID: "t-q", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceGroupRevert, Repository: "sf/other", IssueNumber: 5, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
+	if err := e.s.CreateTask(t.Context(), kernel.Task{ID: "t-q", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourceGroupRevert, Repository: "sf/other", IssueNumber: 5, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.s.DB().Exec(`UPDATE tasks SET status = 'running' WHERE id = 't-q'`); err != nil {
@@ -395,7 +395,7 @@ func TestTheMinutePassFilesALostRevertCardAgain(t *testing.T) {
 	g.r.RevertPausePass(t.Context())
 
 	card := g.task("t-lost")
-	if card.Source != factoryd.SourceRevert || card.PRNumber == 0 || !reflect.DeepEqual(g.wf.started, []string{"t-lost"}) {
+	if card.Source != kernel.SourceRevert || card.PRNumber == 0 || !reflect.DeepEqual(g.wf.started, []string{"t-lost"}) {
 		t.Fatalf("card = %+v, started %q; want the plain revert's card t-lost filed and started", card, g.wf.started)
 	}
 	pr := g.f.Issue(grRepo, card.PRNumber)
@@ -408,7 +408,7 @@ func TestTheMinutePassFilesALostRevertCardAgain(t *testing.T) {
 
 // A group revert's agent card runs outside the work bound and offers no replan.
 func TestAGroupRevertsCardIsUnboundAndNotReplanned(t *testing.T) {
-	c := kernel.Task{Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourceGroupRevert, Status: "running"}
+	c := kernel.Task{Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourceGroupRevert, Status: "running"}
 	if !factoryd.IsUnbound(c) {
 		t.Error("the group revert's card is in the work bound")
 	}

@@ -71,7 +71,7 @@ func TestAnswerPlanSignalsEachAnswerAndResolvesTheRequestAtTheLast(t *testing.T)
 	if err := factoryd.AnswerPlan(ctx, w.pg, wf, "t-plan", 1, 2, "", "7 days", "bob"); err != nil {
 		t.Fatal(err)
 	}
-	if a := questApproval(t, w); a.Status != "denied" || a.DecidedBy != factoryd.FactoryDecider || a.DecisionNote != "superseded: the planner revises revision 1 with the answers" {
+	if a := questApproval(t, w); a.Status != "denied" || a.DecidedBy != kernel.FactoryDecider || a.DecisionNote != "superseded: the planner revises revision 1 with the answers" {
 		t.Fatalf("the approval after the last answer %+v", a)
 	}
 	qs, _ := w.pg.PlanQuestions(ctx, "t-plan", 1)

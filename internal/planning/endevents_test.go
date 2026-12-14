@@ -20,17 +20,17 @@ func TestAFinishRecordsItsEndOnceAndADonePlanClosesOnce(t *testing.T) {
 	ctx := w.t.Context()
 	planIssue := w.f.AddIssue(repo, botUser, "the plan", "two cards")
 	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec",
-		Repository: repo, IssueNumber: planIssue.Number, Source: factoryd.SourcePlan})
+		Repository: repo, IssueNumber: planIssue.Number, Source: kernel.SourcePlan})
 	child := func(id, key string) kernel.Task {
 		is := w.f.AddIssue(repo, botUser, "card "+id, "work of "+id, "agent")
 		return w.create(kernel.Task{ID: id, Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec",
-			Repository: repo, IssueNumber: is.Number, Parent: "t-plan", PlanKey: key, Source: factoryd.SourcePlan, BudgetEUR: 2})
+			Repository: repo, IssueNumber: is.Number, Parent: "t-plan", PlanKey: key, Source: kernel.SourcePlan, BudgetEUR: 2})
 	}
 	a, b := child("t-a", "k1"), child("t-b", "k2")
 
 	ended := func(id string) int {
 		t.Helper()
-		rows, err := w.pg.TaskEventsOfKind(ctx, id, factoryd.EventTaskEnded, 10)
+		rows, err := w.pg.TaskEventsOfKind(ctx, id, kernel.EventTaskEnded, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func TestAFinishRecordsItsEndOnceAndADonePlanClosesOnce(t *testing.T) {
 	}
 	planned := func() int {
 		t.Helper()
-		rows, err := w.pg.TaskEventsOfKind(ctx, "t-plan", factoryd.EventAllChildrenDone, 10)
+		rows, err := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventAllChildrenDone, 10)
 		if err != nil {
 			t.Fatal(err)
 		}

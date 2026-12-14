@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A revert the pass marks after the gate's run makes the gate due again on main, where its rows decide.
@@ -30,8 +31,8 @@ func TestTheIntegrationCardsRowsCountForMainOnlyWhenTheJudgedHeadMerged(t *testi
 			g.merged("card-foundation", "h0", g4At(9, 0))
 			g.card("t-int", "integ", "done", g4At(10, 0))
 			exec(g.t, g.pg, `UPDATE tasks SET pr_number = $2, merge_commit = 'mc' WHERE id = $1`, "t-int", g.pr)
-			g.record("t-int", factoryd.EventCriteriaJudged, g4At(8, 30), map[string]any{"pr": 9, "head": c.judged})
-			g.record("t-int", factoryd.EventPullRequestMerged, g4At(9, 30), map[string]any{"pr": 9, "by": factoryd.MergeUser, "head": c.merged})
+			g.record("t-int", kernel.EventCriteriaJudged, g4At(8, 30), map[string]any{"pr": 9, "head": c.judged})
+			g.record("t-int", kernel.EventPullRequestMerged, g4At(9, 30), map[string]any{"pr": 9, "by": factoryd.MergeUser, "head": c.merged})
 			if c.revertedAfter {
 				g.revert("card-foundation", g4At(10, 30))
 			}

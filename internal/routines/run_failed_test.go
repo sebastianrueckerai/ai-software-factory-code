@@ -75,7 +75,7 @@ func TestAFailedRunLeavesOrEndsItsCard(t *testing.T) {
 
 	// a bump card's run ends: the loop that would end it is gone
 	bump := kernel.Task{ID: "t-bump", Kind: "agent", Status: "closed", Track: policy.TrackDirect,
-		Repository: "sf/" + codeProject, Source: factoryd.SourceBump, Objective: "Move go to 1.26.11"}
+		Repository: "sf/" + codeProject, Source: kernel.SourceBump, Objective: "Move go to 1.26.11"}
 	if err := w.pg.CreateTask(ctx, bump); err != nil {
 		t.Fatal(err)
 	}

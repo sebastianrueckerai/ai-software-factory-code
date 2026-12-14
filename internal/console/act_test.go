@@ -58,7 +58,7 @@ func runTool(t *testing.T, r *rig, name, decider string, in toolInput) (string, 
 	if !ok {
 		t.Fatalf("there is no %s tool", name)
 	}
-	note, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider},
+	note, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: decider},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
 	return note, err
 }
@@ -67,7 +67,7 @@ func runTool(t *testing.T, r *rig, name, decider string, in toolInput) (string, 
 // waiting on a human at its gate stop, case 7.
 func reportCard(r *rig) {
 	r.tasks.set("The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the session made no call",
-		kernel.Task{ID: "t-r", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Source: factoryd.SourceScreening, Parent: "t-p", BudgetEUR: 2})
+		kernel.Task{ID: "t-r", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Source: kernel.SourceScreening, Parent: "t-p", BudgetEUR: 2})
 	r.openCases = map[string][]factoryd.Case{"t-r": {{ID: 7, TaskID: "t-r", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman}}}
 }
 
@@ -93,7 +93,7 @@ func TestAnswerTextAloneIsContinue(t *testing.T) {
 			t.Fatalf("%s: answer = %d: %s", tc.id, rec.Code, rec.Body)
 		}
 		got, posts := actedOnce(t, r)
-		want := factoryd.ActInput{TaskID: tc.id, CaseID: tc.caseID, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+		want := factoryd.ActInput{TaskID: tc.id, CaseID: tc.caseID, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 			Res: factoryd.Resolution{Action: factoryd.ActContinue, Note: "use the replica"}}
 		if !reflect.DeepEqual(got, want) || posts != tc.posts {
 			t.Fatalf("%s: Act took %+v (post %v), want %+v (post %v)", tc.id, got, posts, want, tc.posts)
@@ -102,7 +102,7 @@ func TestAnswerTextAloneIsContinue(t *testing.T) {
 		if tc.posts {
 			continue
 		}
-		checkRows(t, r.events, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-r",
+		checkRows(t, r.events, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-r",
 			detail: map[string]any{"action": factoryd.ActContinue, "answer": "use the replica", "case_id": int64(7)}})
 	}
 }
@@ -145,7 +145,7 @@ func TestChatAnswerCarriesItsAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := actedOnce(t, r)
-	want := factoryd.ActInput{TaskID: "t-e", CaseID: 5, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	want := factoryd.ActInput{TaskID: "t-e", CaseID: 5, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActReverify, Note: "check it again"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Act took %+v, want %+v", got, want)
@@ -167,7 +167,7 @@ func TestSetPoolEditsTheEscalationPool(t *testing.T) {
 	}
 	_, s := r.loggedIn(t)
 	res, err := r.c.doSetPool(context.Background(), "demo-app", poolChange{action: poolSet, eur: 30, reason: "two more follow-ups", source: "blob1"},
-		actor{s: s, via: factoryd.ViaChat})
+		actor{s: s, via: kernel.ViaChat})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestAnActionMeetsTheAnswersGates(t *testing.T) {
 		t.Fatalf("comments %q, patched %v; want the words posted and the issue closed", r.fg.commentBodies("/api/v1/repos/sf/code/issues/51/comments"), r.fg.patched)
 	}
 	got, posts := actedOnce(t, r)
-	equal(t, "the close", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-hq", CaseID: 1, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	equal(t, "the close", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-hq", CaseID: 1, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActClose, Note: "Moved to the ops board."}}, true})
 
 	r = newRig(t)
@@ -423,13 +423,13 @@ func TestRetryAnswersEveryDependentsCase(t *testing.T) {
 	filed := []factoryd.CaseAction{{Action: factoryd.ActRetry, Args: map[string]any{"task_id": "t-c7", "replacement": int64(9)}, Result: "Filed #9 in place of #7."}}
 	named := []factoryd.CaseAction{{Action: factoryd.ActRetry, Args: map[string]any{"task_id": "t-c7"}, Result: "#7 was retried as #9 already."}}
 	answered := func(id string, caseID int64) wantRow {
-		return wantRow{kind: factoryd.EventQuestionAnswered, repo: "linkshort/linkshort", taskID: id,
+		return wantRow{kind: kernel.EventQuestionAnswered, repo: "linkshort/linkshort", taskID: id,
 			detail: map[string]any{"action": factoryd.ActRetry, "case_id": caseID, "answer": factoryd.ActRetry}}
 	}
-	retried := wantRow{kind: factoryd.EventCardRetried, repo: "linkshort/linkshort", taskID: "t-c7", detail: map[string]any{"replacement": int64(9)}}
+	retried := wantRow{kind: kernel.EventCardRetried, repo: "linkshort/linkshort", taskID: "t-c7", detail: map[string]any{"replacement": int64(9)}}
 	press := func(r *rig) (string, error) {
 		_, s := r.loggedIn(t)
-		return r.c.doRetry(t.Context(), actor{s: s, repository: "linkshort/linkshort", via: factoryd.ViaButton}, "t-c7")
+		return r.c.doRetry(t.Context(), actor{s: s, repository: "linkshort/linkshort", via: kernel.ViaButton}, "t-c7")
 	}
 
 	r := retryRig(t)
@@ -445,8 +445,8 @@ func TestRetryAnswersEveryDependentsCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []factoryd.ActInput{
-		{TaskID: "t-d1", CaseID: 5, By: "sebastian", Via: factoryd.ViaButton, Rung: 3, Res: retry},
-		{TaskID: "t-d2", CaseID: 6, By: "sebastian", Via: factoryd.ViaButton, Rung: 3, Res: retry},
+		{TaskID: "t-d1", CaseID: 5, By: "sebastian", Via: kernel.ViaButton, Rung: 3, Res: retry},
+		{TaskID: "t-d2", CaseID: 6, By: "sebastian", Via: kernel.ViaButton, Rung: 3, Res: retry},
 	}
 	var got []factoryd.ActInput
 	for _, in := range r.acted {
@@ -506,7 +506,7 @@ func TestCloseOfAHumanCardResolvesItsCase(t *testing.T) {
 		t.Fatalf("patched %v; want the issue closed", r.fg.patched)
 	}
 	got, posts := actedOnce(t, r)
-	equal(t, "the close", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-hq", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	equal(t, "the close", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-hq", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActClose, Note: "done by hand"}}, true})
 	if len(r.fg.commentBodies("/api/v1/repos/sf/code/issues/51/comments")) != 1 {
 		t.Fatalf("comments %q; want the note's comment posted once by Act's Work", r.fg.commentBodies("/api/v1/repos/sf/code/issues/51/comments"))
@@ -518,7 +518,7 @@ func TestCloseOfAHumanCardResolvesItsCase(t *testing.T) {
 // refusal asks for the room again, on every door.
 func TestASpendLimitPassedAsksForTheRoomAgain(t *testing.T) {
 	const want = "Card #13 holds 4.50 EUR now, more than when its room was worked out, so the room's money passes its spend limit. Give the room again: its raises follow the card as it is now."
-	for _, via := range []string{factoryd.ViaButton, factoryd.ViaChat} {
+	for _, via := range []string{kernel.ViaButton, kernel.ViaChat} {
 		r := needRig(t)
 		_, s := r.loggedIn(t)
 		r.actErr = &factoryd.CardCapError{Budget: 4.5}
@@ -617,7 +617,7 @@ func TestEveryChoiceFitsTheActionTable(t *testing.T) {
 			_, s := r.loggedIn(t)
 			r.tasks.set(tc.reason, card)
 			r.openCases = map[string][]factoryd.Case{"t-k": {k}}
-			a := actor{s: s, repository: "sf/code", via: factoryd.ViaButton}
+			a := actor{s: s, repository: "sf/code", via: kernel.ViaButton}
 			if _, err := r.c.doPressCase(t.Context(), a, "t-k", 1, answer, sample); err != nil || len(r.acted) != 1 {
 				t.Errorf("%s, %s: %v, Act took %+v", tc.kind, answer.Key(), err, r.acted)
 				continue
@@ -635,7 +635,7 @@ func TestEveryChoiceFitsTheActionTable(t *testing.T) {
 			r := newRig(t)
 			_, s := r.loggedIn(t)
 			r.tasks.tasks = []factoryd.BoardTask{card}
-			if _, err := r.c.doAnswerValue(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, card.ID, "", c.Value, ""); err != nil || len(r.acted) != 1 {
+			if _, err := r.c.doAnswerValue(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaChat}, card.ID, "", c.Value, ""); err != nil || len(r.acted) != 1 {
 				t.Errorf("%s, %s: %v, Act took %+v", card.ID, c.Value, err, r.acted)
 				continue
 			}
@@ -806,7 +806,7 @@ func TestTheChatAnswersAMonitorCaseByItsNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, posts := actedOnce(t, r)
-	equal(t, "the monitor case's answer", []any{got, posts, steered}, []any{factoryd.ActInput{TaskID: "t-run", CaseID: 7, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	equal(t, "the monitor case's answer", []any{got, posts, steered}, []any{factoryd.ActInput{TaskID: "t-run", CaseID: 7, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "seen it"}}, false, []string(nil)})
 
 	refused := func(task string, id int64, want string) {
@@ -941,7 +941,7 @@ func TestTheAgentsSteerIsTheChatUsers(t *testing.T) {
 		return nil
 	}
 	for _, decider := range []string{"agent", "member"} {
-		a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider, level: policy.AutonomyAutonomous}
+		a := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: decider, level: policy.AutonomyAutonomous}
 		if _, err := r.c.doSteer(t.Context(), a, "t-r", "rebase first"); err != nil {
 			t.Fatalf("%s's steer: %v", decider, err)
 		}
@@ -996,7 +996,7 @@ func roomRig(t *testing.T, level string, cards ...roomCard) (*rig, *realAct, map
 			t.Fatal(err)
 		}
 		// the trip's own step, which tells Act the run reads its raise from the card's row
-		if _, err := ra.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 0, Actor: factoryd.FactoryDecider, Found: "no resolver fits",
+		if _, err := ra.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: "no resolver fits",
 			Outcome: factoryd.StepHandedUp}); err != nil {
 			t.Fatal(err)
 		}
@@ -1026,7 +1026,7 @@ func (ra *realAct) drawRows(t *testing.T, id string) []kernel.Event {
 	}
 	var out []kernel.Event
 	for _, e := range slices.Backward(events) {
-		if e.Kind == factoryd.EventCardExtended || e.Kind == factoryd.EventCardFunded {
+		if e.Kind == kernel.EventCardExtended || e.Kind == kernel.EventCardFunded {
 			out = append(out, e)
 		}
 	}
@@ -1134,7 +1134,7 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 		_, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-g", Sessions: 1, Money: true, Text: "Go on"})
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		trn := &turn{c: r.c, r: req.WithContext(context.WithValue(req.Context(), ctxKey{}, s)),
-			a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}
+			a: actor{s: s, repository: "sf/code", via: kernel.ViaChat}, p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}
 		if door := trn.admitTool("give_room", toolInput{TaskID: "t-g"}); door != nil {
 			t.Errorf("%s, a writer of the card: the chat's door = %v, want it admitted", tc.who, door)
 		}
@@ -1176,7 +1176,7 @@ func TestTheWakerAsAWriterGivesRoomFromThePool(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodPost, "/projects/linkshort/chat", nil)
 	trn := &turn{c: r.c, r: req.WithContext(context.WithValue(req.Context(), ctxKey{}, s)), p: p,
-		a:   actor{s: s, repository: p.Repository, via: factoryd.ViaChat, wake: true, birth: factoryd.EventCaseClimbed, level: policy.AutonomyAutonomous},
+		a:   actor{s: s, repository: p.Repository, via: kernel.ViaChat, wake: true, birth: kernel.EventCaseClimbed, level: policy.AutonomyAutonomous},
 		cfg: policy.ChatConfig{Confirm: policy.ConfirmFor(policy.AutonomyManual, policy.MergeHuman, policy.DefaultChat.Confirm)}}
 	var events []string
 	trn.stream(func(line string) error { events = append(events, line); return nil }, nil)
@@ -1190,7 +1190,7 @@ func TestTheWakerAsAWriterGivesRoomFromThePool(t *testing.T) {
 		t.Fatalf("the session cap's case = %+v, %v; want it resolved by the factory agent on rung 2", k.Resolution, err)
 	}
 	rows := ra.drawRows(t, "t-wk")
-	if len(rows) != 1 || rows[0].Kind != factoryd.EventCardExtended || rows[0].Detail["rung"] != 2.0 || rows[0].Detail["pool"] != true || rows[0].Detail["sessions"] != 1.0 {
+	if len(rows) != 1 || rows[0].Kind != kernel.EventCardExtended || rows[0].Detail["rung"] != 2.0 || rows[0].Detail["pool"] != true || rows[0].Detail["sessions"] != 1.0 {
 		t.Fatalf("the draw rows = %+v, want one rung 2 pool row of 1 start", rows)
 	}
 	if d, err := ra.pg.PoolDrawn(t.Context(), p.Repository, time.Now()); err != nil || d != (policy.Draw{Sessions: 1}) {

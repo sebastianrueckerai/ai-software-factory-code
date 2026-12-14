@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A fix that merged into a hold asks at once, naming the fix. A standing ask
@@ -21,7 +21,7 @@ func TestAFixMergedIntoAHoldAsksAtOnce(t *testing.T) {
 	if got := r.asks(rkDemo); len(got) != 0 {
 		t.Fatalf("asks %+v an hour into the hold, want none", got)
 	}
-	r.fix("t-fix", factoryd.SourceAlert, 40, rkAt(10, 45))
+	r.fix("t-fix", kernel.SourceAlert, 40, rkAt(10, 45))
 	r.pass()
 	asks := r.asks(rkDemo)
 	if len(asks) != 1 {
@@ -34,7 +34,7 @@ func TestAFixMergedIntoAHoldAsksAtOnce(t *testing.T) {
 		t.Errorf("why %q, info %q", q.Why, q.Info)
 	}
 
-	r.fix("t-fix2", factoryd.SourceMainFix, 41, rkAt(11, 10))
+	r.fix("t-fix2", kernel.SourceMainFix, 41, rkAt(11, 10))
 	r.at(11, 15)
 	r.pass()
 	if n := len(r.asks(rkDemo)); n != 1 {
@@ -46,7 +46,7 @@ func TestAFixMergedIntoAHoldAsksAtOnce(t *testing.T) {
 
 	r.at(11, 16)
 	r.pass()
-	r.fix("t-revert", factoryd.SourceRevert, 39, rkAt(11, 20))
+	r.fix("t-revert", kernel.SourceRevert, 39, rkAt(11, 20))
 	r.at(11, 25)
 	r.pass()
 	if n := len(r.asks(rkDemo)); n != 1 {
@@ -55,8 +55,8 @@ func TestAFixMergedIntoAHoldAsksAtOnce(t *testing.T) {
 
 	card, _ := r.card(rkDemo)
 	r.closeCard(card.ID, rkAt(11, 30))
-	r.fix("t-fix3", factoryd.SourceChainRepair, 42, rkAt(11, 40))
-	r.fix("t-fix4", factoryd.SourceAlert, 44, rkAt(11, 41))
+	r.fix("t-fix3", kernel.SourceChainRepair, 42, rkAt(11, 40))
+	r.fix("t-fix4", kernel.SourceAlert, 44, rkAt(11, 41))
 	r.at(11, 45)
 	r.pass()
 	asks = r.asks(rkDemo)
@@ -72,8 +72,8 @@ func TestAFixMergedIntoAHoldAsksAtOnce(t *testing.T) {
 	}
 
 	n := r.face(rkDemo)
-	r.fix("t-fix5", factoryd.SourceAlert, 49, rkAt(11, 50))
-	r.fix("t-fix6", factoryd.SourceMainFix, 50, rkAt(11, 51))
+	r.fix("t-fix5", kernel.SourceAlert, 49, rkAt(11, 50))
+	r.fix("t-fix6", kernel.SourceMainFix, 50, rkAt(11, 51))
 	r.at(11, 55)
 	r.pass()
 	if _, comments := r.issueState(rkDemo, n); len(comments) == 0 || comments[len(comments)-1] != "Fixes #49 and #50 merged too and wait for production." {
@@ -89,10 +89,10 @@ func TestARefusedNoteKeepsTheAsksTime(t *testing.T) {
 	if _, err := r.s.PutReleaseHold(context.Background(), rkDemo, rkAt(10, 0), time.Time{}, time.Time{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	r.fix("t-fix", factoryd.SourceAlert, 40, rkAt(10, 45))
+	r.fix("t-fix", kernel.SourceAlert, 40, rkAt(10, 45))
 	r.pass()
 	n := r.face(rkDemo)
-	r.fix("t-fix2", factoryd.SourceAlert, 41, rkAt(11, 10))
+	r.fix("t-fix2", kernel.SourceAlert, 41, rkAt(11, 10))
 	note := fmt.Sprintf("POST /api/v1/repos/%s/issues/%d/comments", rkDemo, n)
 	r.refuse(note, http.StatusUnprocessableEntity)
 	r.at(11, 15)

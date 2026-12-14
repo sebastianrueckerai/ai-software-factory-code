@@ -223,7 +223,7 @@ func providerWaited() string {
 	for tries := 1; tries < providerTries; tries++ {
 		total += providerWait(tries)
 	}
-	return factoryd.DurationText(total)
+	return textutil.DurationText(total)
 }
 
 // providerDown says a model call failed on the provider's side, which a
@@ -278,7 +278,7 @@ func (t *turn) providerRefused(err error) string {
 func (t *turn) waitProvider(sctx context.Context, tries int, detail string) bool {
 	wait := providerWait(tries)
 	t.send("wait", map[string]string{"message": "The model provider did not answer (" + detail +
-		"). The turn tries again in " + factoryd.DurationText(wait) + "."})
+		"). The turn tries again in " + textutil.DurationText(wait) + "."})
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	ticker := time.NewTicker(researchKeep)
@@ -421,7 +421,7 @@ func (c *Console) wakeTurn(ctx context.Context, p kernel.Project, login string, 
 func (c *Console) sessionTurn(ctx context.Context, p kernel.Project, s *session, conversation int64) *turn {
 	v, _ := c.inForce(ctx)
 	t := &turn{c: c, p: p, conv: conversation, owner: s.user, tree: v.Tree, cfg: v.Document.ChatOf(v.Projects[p.Name]),
-		a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat, chatTask: factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now()), thread: conversation}}
+		a: actor{s: s, repository: p.Repository, via: kernel.ViaChat, chatTask: factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now()), thread: conversation}}
 	if pc, ok := v.Projects[p.Name]; ok {
 		t.a.level, t.a.mergeRule = pc.AutonomyState(), pc.MergeRule
 	}

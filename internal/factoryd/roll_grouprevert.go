@@ -28,7 +28,7 @@ const groupRevertSessions = 2
 // SessionCap is card t's cap of sessions under limit, the policy's: a
 // group revert's agent card has its own.
 func SessionCap(t kernel.Task, limit int) int {
-	if t.Source == SourceGroupRevert {
+	if t.Source == kernel.SourceGroupRevert {
 		return groupRevertSessions
 	}
 	return limit
@@ -335,7 +335,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 		for i, m := range merges {
 			named[i] = fmt.Sprintf("#%d %s", m.IssueNumber, m.MergeCommit)
 		}
-		b := SourceBriefs[SourceGroupRevert](BriefFacts{Name: planName(p)})
+		b := SourceBriefs[kernel.SourceGroupRevert](BriefFacts{Name: planName(p)})
 		b.Body = fmt.Sprintf("Takes plan #%d's merged cards off main, newest first: %s.\n\nWhy: %s\n\n"+
 			"The merge queue of %s waits for this revert. A salvage branch of the bot's fork keeps main as it stood before the plan's first revert.",
 			p.IssueNumber, strings.Join(named, ", "), why, p.Repository)
@@ -351,7 +351,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 			pr, opened = &created, created.Number
 		}
 		_, ref, err = FileFactoryPRTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, r.cfg.Policy().Document.Budget, project, b, nil, kernel.Task{
-			ID: id, RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: main, Source: SourceRevert,
+			ID: id, RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: main, Source: kernel.SourceRevert,
 		}, pr.Number, "")
 	} else {
 		_, ref, err = r.fileRevertAgent(ctx, p, project, merges, RevertConflict(conflict), id, main)
@@ -368,7 +368,7 @@ func (r *roll) fileRevertAgent(ctx context.Context, p kernel.Task, project kerne
 	b := GroupRevertBrief(p, merges, situation)
 	return FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, project, b, nil, kernel.Task{
 		ID: id, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, project.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), SHA: base, Source: SourceGroupRevert,
+		Objective: IssueObjective(b.Title, b.Body), SHA: base, Source: kernel.SourceGroupRevert,
 	})
 }
 
@@ -385,7 +385,7 @@ func GroupRevertBrief(p kernel.Task, merges []kernel.Task, situation string) Bri
 	for i, m := range merges {
 		named[i] = fmt.Sprintf("%s (#%d)", m.MergeCommit, m.IssueNumber)
 	}
-	b := SourceBriefs[SourceGroupRevert](BriefFacts{Name: planName(p)})
+	b := SourceBriefs[kernel.SourceGroupRevert](BriefFacts{Name: planName(p)})
 	b.Body = fmt.Sprintf("Take plan #%d's cards off main: revert these merge commits, newest first, with git revert -m 1 for a merge commit: %s. %s Change nothing else.",
 		p.IssueNumber, strings.Join(named, ", "), situation)
 	return b
@@ -418,7 +418,7 @@ func GroupRevertBrief(p kernel.Task, merges []kernel.Task, situation string) Bri
 // then EndCovered): the first call clears the pause, so the second finds
 // no pause naming the card.
 func (r *roll) revertEnded(ctx context.Context, t kernel.Task, final string, merged bool) {
-	if t.Source != SourceRevert && t.Source != SourceGroupRevert {
+	if t.Source != kernel.SourceRevert && t.Source != kernel.SourceGroupRevert {
 		return
 	}
 	pause, paused, err := r.store.QueuePause(ctx, t.Repository)

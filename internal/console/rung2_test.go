@@ -177,7 +177,7 @@ func TestAWakeTurnRecordsItsReadsAndBooksItsOwnCost(t *testing.T) {
 	g.replies = [][]string{{call(1, "card", `{"task_id":"t-m"}`), usage(0.15)},
 		{call(2, ToolSchemaName, `{"name":"attach_analysis"}`)},
 		{call(1, "attach_analysis", `{"task_id":"t-e","case_id":7,"found":"the replica adds lag"}`), usage(0.25)}, {say("Handed up.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 2 cases wait for the factory agent.", nil, 7, 8); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 2 cases wait for the factory agent.", nil, 7, 8); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	if len(reads) != 1 || reads[0].Tool != "card" || reads[0].Args != `{"task_id":"t-m"}` || reads[0].Bytes == 0 {
@@ -229,7 +229,7 @@ func TestOnlyTheWakersAnswerOnACaseSkipsTheChatsConfirm(t *testing.T) {
 	// its room meets Act's table at Do it alone
 	r.roomFacts = map[string]factoryd.CaseFacts{"t-e": {}}
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 14}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-fail", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: factoryd.SourceWebhook, Repository: "sf/code", IssueNumber: 15}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-fail", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: kernel.SourceWebhook, Repository: "sf/code", IssueNumber: 15}})
 	_, s := r.loggedIn(t)
 	var events []string
 	answer := `{"task_id":"13","case_id":5,"text":"go on"}`
@@ -300,7 +300,7 @@ func TestAWakeTurnsChoiceOnAHumanCardRunsNoWorkWhereActProposes(t *testing.T) {
 			r.openCases = map[string][]factoryd.Case{"t-ask": {{ID: 4, TaskID: "t-ask", Kind: factoryd.CaseRollHeld, Status: factoryd.CaseAtHuman}}}
 			r.actProposes = level == policy.AutonomyAssisted
 			_, s := r.loggedIn(t)
-			a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent", level: level, wake: true, birth: "case_climbed"}
+			a := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: level, wake: true, birth: "case_climbed"}
 			_, err := r.c.doAnswerCase(t.Context(), a, "t-ask", 4, "", factoryd.AnswerReplanOnTop+":t-pl", nil)
 			if level == policy.AutonomyAssisted {
 				if err != nil || len(*replans) != 0 || len(r.acted) != 1 || r.acted[0].Rung != 2 || r.acted[0].Res.Action != factoryd.AnswerReplanOnTop+":t-pl" {
@@ -340,7 +340,7 @@ func TestAHumanCardChoiceRunsItsWorkOnlyWhereActAccepts(t *testing.T) {
 			r.openCases = map[string][]factoryd.Case{"t-ask": {{ID: 4, TaskID: "t-ask", Kind: factoryd.CaseRollHeld, Status: factoryd.CaseAtHuman}}}
 			r.actErr = tc.actErr
 			_, s := r.loggedIn(t)
-			a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: tc.decider, level: tc.level}
+			a := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: tc.decider, level: tc.level}
 			_, err := r.c.doAnswerCase(t.Context(), a, "t-ask", 4, "", factoryd.AnswerReplanOnTop+":t-pl", nil)
 			if (len(*replans) == 1) != tc.runs || (err == nil) != tc.runs {
 				t.Fatalf("err %v, replans %v; want the work to run only where Act accepts (%v)", err, *replans, tc.runs)
@@ -360,7 +360,7 @@ func TestAHeldHumanCardTakesOnlyRungTwosAnswerBeforeItsFace(t *testing.T) {
 	r.openCases = map[string][]factoryd.Case{"t-stall": {{ID: 51, TaskID: "t-stall", Repository: "sf/code", Kind: factoryd.CaseHumanCard,
 		Status: factoryd.CaseOpen, OwnerRung: 2}}}
 	_, s := r.loggedIn(t)
-	human := actor{s: s, repository: "sf/code", via: factoryd.ViaButton, decider: "member", level: policy.AutonomyAutonomous}
+	human := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member", level: policy.AutonomyAutonomous}
 	_, err := r.c.doAnswerCase(t.Context(), human, "t-stall", 51, "", factoryd.AnswerCheckAgain, nil)
 	want := "Card “needs you: the chain of sf/code has been pending” waits for the factory agent, which decides it or hands it to you: answer it once it stands in Needs you."
 	if err == nil || err.Error() != want || len(r.acted) != 0 || len(r.closed) != 0 {
@@ -370,13 +370,13 @@ func TestAHeldHumanCardTakesOnlyRungTwosAnswerBeforeItsFace(t *testing.T) {
 		t.Fatalf("the human's refusal names the task id: %v", err)
 	}
 	// the chat's agent outside rung 2's turn reads the title and the id its tools take
-	chat := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent", level: policy.AutonomyAutonomous}
+	chat := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: policy.AutonomyAutonomous}
 	_, err = r.c.doAnswerCase(t.Context(), chat, "t-stall", 51, "", factoryd.AnswerCheckAgain, nil)
 	want = "Card “needs you: the chain of sf/code has been pending” (t-stall) waits on its case 51, open at rung 2: rung 2 decides it or hands it up, and only then is it the human's, in Needs you."
 	if err == nil || err.Error() != want || len(r.acted) != 0 || len(r.closed) != 0 {
 		t.Fatalf("the agent's answer = %v, Act calls %+v, closed %v; want %q and nothing done", err, r.acted, r.closed, want)
 	}
-	agent := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent", level: policy.AutonomyAutonomous, wake: true, birth: factoryd.EventCaseClimbed}
+	agent := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: policy.AutonomyAutonomous, wake: true, birth: kernel.EventCaseClimbed}
 	if _, err := r.c.doAnswerCase(t.Context(), agent, "t-stall", 51, "", factoryd.AnswerCheckAgain, nil); err != nil {
 		t.Fatalf("rung 2's answer: %v", err)
 	}
@@ -410,7 +410,7 @@ func TestAWakeTurnBooksItsCompactionCallToo(t *testing.T) {
 	}
 	g.compactCosts = []float64{0.2}
 	g.replies = [][]string{{refuseContext}, {say("Looked."), usage(0.1)}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, 7); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, 7); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	if len(booked) != 1 || booked[0] < 0.299 || booked[0] > 0.301 {
@@ -456,7 +456,7 @@ func TestTwoWakeTurnsAtOnceBookTheirOwnCosts(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", w.login, w.conv, factoryd.EventCaseClimbed, "Wake.", nil, w.id); err != nil {
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", w.login, w.conv, kernel.EventCaseClimbed, "Wake.", nil, w.id); err != nil {
 				t.Errorf("StartWake: %v", err)
 			}
 		}()
@@ -511,7 +511,7 @@ func TestAThreadsWakeBookSettlesOnTheTurnThatEndsIt(t *testing.T) {
 // once. Rung 2's step ends handed up, saying the agent did not answer, and the
 // face says so in the factory's own words.
 func TestAWakesStopHandsItsCaseToTheHuman(t *testing.T) {
-	ra := newRealAct(t, "t-hq", 51, factoryd.SourceProductionHeld, raHeldQuestion(), policy.AutonomyAutonomous)
+	ra := newRealAct(t, "t-hq", 51, kernel.SourceProductionHeld, raHeldQuestion(), policy.AutonomyAutonomous)
 	ctx := t.Context()
 	// the case as it climbs, before any face
 	if _, err := ra.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'open', owner_rung = 0 WHERE id = $1`, ra.caseID); err != nil {
@@ -539,7 +539,7 @@ func TestAWakesStopHandsItsCaseToTheHuman(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, ra.caseID); err != nil {
+	if err := r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, ra.caseID); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 
@@ -578,7 +578,7 @@ func TestAWakesStopHandsItsCaseToTheHuman(t *testing.T) {
 // wake queued behind it named stays with the factory agent, whose own turn
 // runs next.
 func TestAHumansStopLeavesAQueuedWakesCase(t *testing.T) {
-	ra := newRealAct(t, "t-hq", 51, factoryd.SourceProductionHeld, raHeldQuestion(), policy.AutonomyAutonomous)
+	ra := newRealAct(t, "t-hq", 51, kernel.SourceProductionHeld, raHeldQuestion(), policy.AutonomyAutonomous)
 	ctx := t.Context()
 	// the case as it climbs, before any face
 	if _, err := ra.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'open', owner_rung = 0 WHERE id = $1`, ra.caseID); err != nil {
@@ -613,11 +613,11 @@ func TestAHumansStopLeavesAQueuedWakesCase(t *testing.T) {
 	<-g.arrived
 	wakeDone := make(chan error, 1)
 	go func() {
-		wakeDone <- r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", 1, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, ra.caseID)
+		wakeDone <- r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", 1, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, ra.caseID)
 	}()
 	if !waitFor(t, time.Second, func() bool {
 		rows, _ := chat.ChatMessages(ctx, "sf/code", "sebastian", 1, 10)
-		return len(rows) == 2 && rows[1].Queued && rows[1].BirthKind == factoryd.EventCaseClimbed
+		return len(rows) == 2 && rows[1].Queued && rows[1].BirthKind == kernel.EventCaseClimbed
 	}) {
 		t.Fatal("the wake's row did not land queued while the human's turn ran")
 	}

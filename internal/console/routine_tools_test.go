@@ -155,8 +155,8 @@ func TestRoutineWriteProposesThenCommitsTheProjectFile(t *testing.T) {
 		[]any{[]policy.Trigger{{Cron: "0 6 * * 4"}, {Merges: 20}}, "routines/demo-app.dependency-update.md", "Update the dependencies and run the tests.\n"})
 
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineWritten, Detail: routineDetail(map[string]any{"routine": "dependency-update", "created": true})},
-		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineWritten, Detail: routineDetail(map[string]any{"routine": "dependency-update", "created": false})})
+		kernel.Event{Repository: "demo-app/demo-app", Kind: kernel.EventRoutineWritten, Detail: routineDetail(map[string]any{"routine": "dependency-update", "created": true})},
+		kernel.Event{Repository: "demo-app/demo-app", Kind: kernel.EventRoutineWritten, Detail: routineDetail(map[string]any{"routine": "dependency-update", "created": false})})
 }
 
 // routineKept ends a refusal of a chat's routine_write call, which keeps
@@ -216,7 +216,7 @@ func TestRoutineDeleteRemovesTheRoutineAndItsBrief(t *testing.T) {
 	equal(t, "the commit", lastCommit(t, infra), []string{"update factory/projects/demo-app.yaml blob1\n" + original,
 		"delete factory/routines/demo-app.dependency-update.md blob1\n"})
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineDeleted, Detail: routineDetail(map[string]any{"routine": "dependency-update"})})
+		kernel.Event{Repository: "demo-app/demo-app", Kind: kernel.EventRoutineDeleted, Detail: routineDetail(map[string]any{"routine": "dependency-update"})})
 
 	// a second routine names the same brief: the brief stays
 	second := strings.ReplaceAll(entry, "dependency-update\n", "dependency-audit\n")
@@ -314,9 +314,9 @@ func TestChatRoutineRunAndSkip(t *testing.T) {
 		return d
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", Kind: factoryd.EventRoutineRunNow, Detail: routine(map[string]any{"outcome": "held"})},
-		kernel.Event{Repository: "sf/code", Kind: factoryd.EventRoutineSkipped, Detail: routine(map[string]any{"undo": false})},
-		kernel.Event{Repository: "sf/code", Kind: factoryd.EventRoutineSkipped, Detail: routine(map[string]any{"undo": true})})
+		kernel.Event{Repository: "sf/code", Kind: kernel.EventRoutineRunNow, Detail: routine(map[string]any{"outcome": "held"})},
+		kernel.Event{Repository: "sf/code", Kind: kernel.EventRoutineSkipped, Detail: routine(map[string]any{"undo": false})},
+		kernel.Event{Repository: "sf/code", Kind: kernel.EventRoutineSkipped, Detail: routine(map[string]any{"undo": true})})
 }
 
 // The routine edits keep every other line and comment of the file. A change
@@ -481,7 +481,7 @@ func TestTheAgentsRoutineSkipIsTheChatUsers(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.routines.views = []factoryd.RoutineView{weeklyBump()}
 	_, s := r.loggedIn(t)
-	agent := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent", level: policy.AutonomyAutonomous}
+	agent := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: policy.AutonomyAutonomous}
 	if _, err := r.c.doRoutineSkip(t.Context(), agent, "ai-software-factory-code", "weekly-bump", false); err != nil {
 		t.Fatal(err)
 	}

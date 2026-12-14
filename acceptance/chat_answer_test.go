@@ -32,12 +32,12 @@ func (a *AcceptanceRig) seedAsk(t *testing.T, taskID string, issue int64, questi
 		t.Fatalf("the seeded card %s: %v, %v", taskID, ok, err)
 	}
 	if _, err := a.Record(t.Context(), kernel.Event{Repository: card.Repository, TaskID: taskID, IssueNumber: issue,
-		Kind: factoryd.EventQuestionAsked, Actor: "the factory",
+		Kind: kernel.EventQuestionAsked, Actor: "the factory",
 		Detail: map[string]any{"question": question}}); err != nil {
 		t.Fatal(err)
 	}
 	id, err := a.AddChatMessage(t.Context(), card.Repository, "sebastian", factoryd.ChatMessage{
-		Role: "assistant", Kind: factoryd.MessageEscalation, BirthKind: factoryd.EventQuestionAsked,
+		Role: "assistant", Kind: factoryd.MessageEscalation, BirthKind: kernel.EventQuestionAsked,
 		Content: question, TaskID: taskID, Choices: choices})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func (a *AcceptanceRig) AskRows(t *testing.T, taskID string) []kernel.Event {
 	t.Helper()
 	var rows []kernel.Event
 	for _, e := range a.Events() {
-		if e.TaskID == taskID && e.Kind == factoryd.EventQuestionAsked {
+		if e.TaskID == taskID && e.Kind == kernel.EventQuestionAsked {
 			rows = append(rows, e)
 		}
 	}
@@ -190,7 +190,7 @@ func TestBoardAnswerRidesOneMapping(t *testing.T) {
 	}
 	var answered []kernel.Event
 	for _, e := range r.Events() {
-		if e.Kind == factoryd.EventQuestionAnswered {
+		if e.Kind == kernel.EventQuestionAnswered {
 			answered = append(answered, e)
 		}
 	}
@@ -247,7 +247,7 @@ func TestChatAnswerSettlesRungCase(t *testing.T) {
 	}
 	var answered []kernel.Event
 	for _, e := range r.Events() {
-		if e.Kind == factoryd.EventQuestionAnswered {
+		if e.Kind == kernel.EventQuestionAnswered {
 			answered = append(answered, e)
 		}
 	}
@@ -275,7 +275,7 @@ func TestChatAnswerSettlesChoiceCase(t *testing.T) {
 	}
 	var answered []kernel.Event
 	for _, e := range r.Events() {
-		if e.Kind == factoryd.EventQuestionAnswered {
+		if e.Kind == kernel.EventQuestionAnswered {
 			answered = append(answered, e)
 		}
 	}
@@ -311,7 +311,7 @@ func TestChatAnswerSettlesTheCaseItAnswers(t *testing.T) {
 	}
 	var answered []kernel.Event
 	for _, e := range r.Events() {
-		if e.Kind == factoryd.EventQuestionAnswered {
+		if e.Kind == kernel.EventQuestionAnswered {
 			answered = append(answered, e)
 		}
 	}

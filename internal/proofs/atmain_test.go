@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -36,7 +37,7 @@ func atMainRows() []factoryd.PlanProof {
 func TestACardClosesOnAFullPassAtMain(t *testing.T) {
 	r := newRig(t, false)
 	r.seedPlanOf(atMainPlan(), atMainRows()...)
-	r.cardOf("c-"+r.task, "sizes", factoryd.SourcePlan)
+	r.cardOf("c-"+r.task, "sizes", kernel.SourcePlan)
 	r.cluster.script(runs(proofLines(passedRun(t, "size_bound", "TestSizeBound"))))
 	val, err := r.activity(context.Background(), factoryd.ActivityProofsAtMain, "c-"+r.task)
 	if err != nil {

@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -717,8 +716,8 @@ func newStatusRig(t *testing.T) *statusRig {
 // createProject writes.
 func (r *rig) filed(t *testing.T, number int64) {
 	t.Helper()
-	if _, err := r.events.Record(context.Background(), kernel.Event{Repository: "linkshort/linkshort", Kind: factoryd.EventProjectFiled,
-		Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"name": "linkshort", "pr": number}}); err != nil {
+	if _, err := r.events.Record(context.Background(), kernel.Event{Repository: "linkshort/linkshort", Kind: kernel.EventProjectFiled,
+		Actor: "sebastian", Via: kernel.ViaButton, Detail: map[string]any{"name": "linkshort", "pr": number}}); err != nil {
 		t.Fatal(err)
 	}
 }

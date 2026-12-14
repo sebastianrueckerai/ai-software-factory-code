@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // Alert kinds: an activity past its policy bound, a session
@@ -259,7 +261,7 @@ func (s *intakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskI
 		return err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	res, err := tx.ExecContext(ctx, resolveAlertSQL, alertID, VerdictUnjudged, FactoryDecider, b, AlertSigNoz)
+	res, err := tx.ExecContext(ctx, resolveAlertSQL, alertID, VerdictUnjudged, kernel.FactoryDecider, b, AlertSigNoz)
 	if err := oneRow(res, err, "open "+AlertSigNoz+" alert"); err != nil {
 		return err
 	}
@@ -303,7 +305,7 @@ func (s *intakeStore) SetAskFace(ctx context.Context, t kernel.Task, caseID int6
 	if err := oneRow(res, err, fmt.Sprintf("live case %d of task %s", caseID, t.ID)); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, caseFaceSQL, caseID, k, EventQuestionAsked); err != nil {
+	if _, err := tx.ExecContext(ctx, caseFaceSQL, caseID, k, kernel.EventQuestionAsked); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -363,4 +365,37 @@ func (s *intakeStore) AlertCounts(ctx context.Context) ([]AlertCount, error) {
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// alertKinds are the alerts table's kinds, reported by
+// factory.alert.count with every verdict.
+var alertKinds = []string{AlertGateBound, AlertSupervisorTrip, AlertInfoRequest, AlertSigNoz, AlertScreening, AlertMonthCap, AlertChainRed, AlertChainStalled, AlertChainUncarried, AlertImage}
+
+// RegisterAlertCount exports factory.alert.count{kind,verdict}, read from
+// the alerts table at each export: every kind and verdict, 0 when the table
+// has none, so a count whose rows moved on (open to real) drops to 0
+// rather than standing at its last value.
+func RegisterAlertCount(meter metric.Meter, counts func(context.Context) ([]AlertCount, error)) error {
+	_, err := meter.Int64ObservableUpDownCounter("factory.alert.count",
+		metric.WithDescription("alerts per kind and verdict (open until one is set)"),
+		metric.WithInt64Callback(func(ctx context.Context, obs metric.Int64Observer) error {
+			rows, err := counts(ctx)
+			if err != nil {
+				return err
+			}
+			n := map[[2]string]int64{}
+			for _, k := range alertKinds {
+				for _, v := range []string{VerdictReal, VerdictNoise, VerdictUnjudged, VerdictSameCause, "open"} {
+					n[[2]string{k, v}] = 0
+				}
+			}
+			for _, r := range rows {
+				n[[2]string{r.Kind, r.Verdict}] = r.N
+			}
+			for kv, c := range n {
+				obs.Observe(c, metric.WithAttributes(attribute.String("kind", kv[0]), attribute.String("verdict", kv[1])))
+			}
+			return nil
+		}))
+	return err
 }

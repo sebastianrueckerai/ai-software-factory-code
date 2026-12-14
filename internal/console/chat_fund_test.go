@@ -104,14 +104,14 @@ func TestChatBudgetStopIsARowAndOneAsk(t *testing.T) {
 	for _, message := range []string{"what is open?", "and now?"} {
 		_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {message}})
 		got, _ := stopOf(t, events)
-		if got.Message.Kind != factoryd.MessageBudget || got.Message.BirthKind != factoryd.EventChatBudgetSpent || got.Message.Role != "assistant" ||
+		if got.Message.Kind != factoryd.MessageBudget || got.Message.BirthKind != kernel.EventChatBudgetSpent || got.Message.Role != "assistant" ||
 			got.Message.Content != stop || got.Message.ID == 0 || !reflect.DeepEqual(got.Budget, fund) {
 			t.Fatalf("the stop of %q = %+v, budget %+v; want the row %q and the fund %+v", message, got.Message, got.Budget, stop, fund)
 		}
 	}
-	asks := eventsOf(r, factoryd.EventChatBudgetSpent)
-	if len(asks) != 1 || asks[0].Repository != "sf/code" || asks[0].TaskID != task.ID || asks[0].Actor != factoryd.FactoryDecider ||
-		asks[0].Via != factoryd.ViaFactoryd || !reflect.DeepEqual(asks[0].Detail, map[string]any{"budget_eur": 15.0, "spent_eur": 14.96, "suggest_eur": 1.0}) {
+	asks := eventsOf(r, kernel.EventChatBudgetSpent)
+	if len(asks) != 1 || asks[0].Repository != "sf/code" || asks[0].TaskID != task.ID || asks[0].Actor != kernel.FactoryDecider ||
+		asks[0].Via != kernel.ViaFactoryd || !reflect.DeepEqual(asks[0].Detail, map[string]any{"budget_eur": 15.0, "spent_eur": 14.96, "suggest_eur": 1.0}) {
 		t.Fatalf("the stop's asks = %+v, want the first refusal's alone", asks)
 	}
 	answer := chatRead(t, r, ck, chatPath)
@@ -153,7 +153,7 @@ func TestChatBudgetNetsHolds(t *testing.T) {
 	if got.Message.Content != stop || !reflect.DeepEqual(got.Budget, fund) {
 		t.Fatalf("the stop = %q, budget %+v; want %q and the fund %+v", got.Message.Content, got.Budget, stop, fund)
 	}
-	asks := eventsOf(r, factoryd.EventChatBudgetSpent)
+	asks := eventsOf(r, kernel.EventChatBudgetSpent)
 	if len(asks) != 1 || !reflect.DeepEqual(asks[0].Detail, map[string]any{"budget_eur": 10.0, "spent_eur": 9.9, "suggest_eur": 1.0}) {
 		t.Fatalf("the stop's asks = %+v, want spent_eur 9.9", asks)
 	}
@@ -179,7 +179,7 @@ func TestChatCapStopNamesTheCap(t *testing.T) {
 			if _, ok := keys["budget"]; ok || got.Message.Kind != factoryd.MessageBudget || got.Message.BirthKind != "" || got.Message.Content != tc.first+"\n"+reason {
 				t.Fatalf("the stop = %+v with keys %v; want the row %q and no fund", got.Message, keys, tc.first+"\n"+reason)
 			}
-			if asks := eventsOf(r, factoryd.EventChatBudgetSpent); len(asks) != 0 {
+			if asks := eventsOf(r, kernel.EventChatBudgetSpent); len(asks) != 0 {
 				t.Fatalf("a cap's stop asked %+v", asks)
 			}
 			if answer := chatRead(t, r, ck, chatPath); answer.Budget != nil {
@@ -215,7 +215,7 @@ func TestChatStopLiftsOnAFundOrAPolicyRaise(t *testing.T) {
 	}) {
 		t.Fatal("the stopped turn did not go on after the fund")
 	}
-	funds := eventsOf(r, factoryd.EventChatFunded)
+	funds := eventsOf(r, kernel.EventChatFunded)
 	answer := chatRead(t, r, ck, chatPath)
 	if stop := answer.Messages[1]; answer.Budget != nil || !stop.Settled || stop.Reason != "funded by sebastian" || !stop.SettledAt.Equal(funds[0].At) {
 		t.Fatalf("GET /chat after the fund: budget %+v, the stop %+v; want no fund and the stop settled by the fund at %s", answer.Budget, answer.Messages[1], funds[0].At)
@@ -224,7 +224,7 @@ func TestChatStopLiftsOnAFundOrAPolicyRaise(t *testing.T) {
 		t.Fatal("the board keeps the stopped chat's cell after the fund")
 	}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"and the cache?"}})
-	if asks := eventsOf(r, factoryd.EventChatBudgetSpent); len(asks) != 2 || asks[1].Detail["budget_eur"] != 18.0 {
+	if asks := eventsOf(r, kernel.EventChatBudgetSpent); len(asks) != 2 || asks[1].Detail["budget_eur"] != 18.0 {
 		t.Fatalf("the stops = %+v, want a second one at the funded budget of 18", asks)
 	}
 	if answer := chatRead(t, r, ck, chatPath); answer.Budget == nil {
@@ -271,9 +271,9 @@ func TestChatFundRaisesTheChatBudget(t *testing.T) {
 			if task.BudgetEUR != 16.5 || task.SpentEUR != 14.96 {
 				t.Fatalf("budget_eur = %v, spent_eur = %v; want 16.5 (15 raised by 1.5) with the spend kept", task.BudgetEUR, task.SpentEUR)
 			}
-			rows := eventsOf(r, factoryd.EventChatFunded)
+			rows := eventsOf(r, kernel.EventChatFunded)
 			if len(rows) != 1 || rows[0].TaskID != chat.ID || rows[0].Repository != "sf/code" || rows[0].Actor != "sebastian" ||
-				rows[0].Via != factoryd.ViaButton || !reflect.DeepEqual(rows[0].Detail,
+				rows[0].Via != kernel.ViaButton || !reflect.DeepEqual(rows[0].Detail,
 				map[string]any{"from_eur": 15.0, "to_eur": 16.5, "amount_eur": 1.5, "reason": "the month is young"}) {
 				t.Fatalf("the raise's event rows: %+v", rows)
 			}
@@ -315,7 +315,7 @@ func TestChatFundRefusesWhatIsNoRaise(t *testing.T) {
 			if task, ok, _ := r.tasks.Task(t.Context(), chat.ID); ok && task.BudgetEUR != 15 {
 				t.Fatalf("a refused raise moved budget_eur to %v", task.BudgetEUR)
 			}
-			if rows := eventsOf(r, factoryd.EventChatFunded); len(rows) != 0 {
+			if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {
 				t.Fatalf("a refused raise wrote %+v", rows)
 			}
 		})
@@ -347,7 +347,7 @@ func TestChatFundIsAnApproversAction(t *testing.T) {
 	if task, _, _ := r.tasks.Task(t.Context(), chat.ID); task.BudgetEUR != 15 {
 		t.Fatalf("a refused raise moved budget_eur to %v", task.BudgetEUR)
 	}
-	if rows := eventsOf(r, factoryd.EventChatFunded); len(rows) != 0 {
+	if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {
 		t.Fatalf("a refused raise wrote %+v", rows)
 	}
 }
@@ -398,8 +398,8 @@ func TestChatFundAndGoResumesTheStoppedTurns(t *testing.T) {
 	if slices.Sort(resumed); !slices.Equal(resumed, []string{"and the cache?", "what is open?"}) {
 		t.Fatalf("the resumed turns end on %q, want each on its stopped message", resumed)
 	}
-	funds := eventsOf(r, factoryd.EventChatFunded)
-	if len(funds) != 1 || funds[0].Actor != "sebastian" || funds[0].Via != factoryd.ViaChat || funds[0].Detail["reason"] != "funded in the chat" ||
+	funds := eventsOf(r, kernel.EventChatFunded)
+	if len(funds) != 1 || funds[0].Actor != "sebastian" || funds[0].Via != kernel.ViaChat || funds[0].Detail["reason"] != "funded in the chat" ||
 		funds[0].Detail["from_eur"] != 15.0 || funds[0].Detail["to_eur"] != 18.0 || funds[0].Detail["amount_eur"] != 3.0 {
 		t.Fatalf("the fund's event rows = %+v", funds)
 	}
@@ -472,7 +472,7 @@ func TestChatBudgetStopStandsWhenTheCardFails(t *testing.T) {
 		t.Fatalf("the stop = %+v, budget %+v; want a budget row and the fund %+v", got.Message, got.Budget, fund)
 	}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"and now?"}})
-	if asks := eventsOf(r, factoryd.EventChatBudgetSpent); len(asks) != 1 || calls != 1 {
+	if asks := eventsOf(r, kernel.EventChatBudgetSpent); len(asks) != 1 || calls != 1 {
 		t.Fatalf("%d stops recorded, %d filings; want 1 and 1", len(asks), calls)
 	}
 	if answer := chatRead(t, r, ck, chatPath); !reflect.DeepEqual(answer.Budget, fund) {
@@ -485,7 +485,7 @@ func TestChatStopIsFoundPastManyEvents(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	task := stoppedChat(t, r)
 	for range 80 {
-		r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: task.ID, Kind: factoryd.EventChatFunded, Actor: "sebastian", Via: factoryd.ViaChat})
+		r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: task.ID, Kind: kernel.EventChatFunded, Actor: "sebastian", Via: kernel.ViaChat})
 	}
 	s, err := r.c.chatStopOf(t.Context(), task)
 	if err != nil || !s.stopped {
@@ -502,7 +502,7 @@ func TestTheChatBudgetCardAddsMoneyToTheChat(t *testing.T) {
 	chat := stoppedChat(t, r)
 	q := factoryd.ChatBudgetQuestion(chat)
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-cb", Kind: "human", Status: "waiting-human",
-		Source: factoryd.SourceChatBudget, Repository: "sf/code", IssueNumber: 61, Objective: q.Ask, BudgetEUR: chat.BudgetEUR}, Escalation: q.Ask, Question: &q})
+		Source: kernel.SourceChatBudget, Repository: "sf/code", IssueNumber: 61, Objective: q.Ask, BudgetEUR: chat.BudgetEUR}, Escalation: q.Ask, Question: &q})
 	var offers []any
 	for _, c := range q.Choices {
 		offers = append(offers, map[string]any{"value": c.Value, "label": c.Label})
@@ -520,7 +520,7 @@ func TestTheChatBudgetCardAddsMoneyToTheChat(t *testing.T) {
 	if task, _, _ := r.tasks.Task(t.Context(), chat.ID); task.BudgetEUR != 17.5 {
 		t.Fatalf("the chat's budget = %v, want 17.5 (15 raised by 2.5)", task.BudgetEUR)
 	}
-	if rows := eventsOf(r, factoryd.EventChatFunded); len(rows) != 1 || rows[0].Detail["amount_eur"] != 2.5 || rows[0].Detail["reason"] != "Add money to the chat" {
+	if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 1 || rows[0].Detail["amount_eur"] != 2.5 || rows[0].Detail["reason"] != "Add money to the chat" {
 		t.Fatalf("the raise's rows: %+v", rows)
 	}
 }
@@ -589,7 +589,7 @@ func TestTheChatBudgetCardShowsTheMoneyRow(t *testing.T) {
 	chat := stoppedChat(t, r)
 	q := factoryd.ChatBudgetQuestion(chat)
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-cb", Kind: "human", Status: "waiting-human",
-		Source: factoryd.SourceChatBudget, Parent: chat.ID, Repository: "sf/code", IssueNumber: 61, Objective: q.Ask, BudgetEUR: chat.BudgetEUR}, Escalation: q.Ask, Question: &q})
+		Source: kernel.SourceChatBudget, Parent: chat.ID, Repository: "sf/code", IssueNumber: 61, Objective: q.Ask, BudgetEUR: chat.BudgetEUR}, Escalation: q.Ask, Question: &q})
 	var offers []any
 	for _, c := range q.Choices {
 		offers = append(offers, map[string]any{"value": c.Value, "label": c.Label})
@@ -677,8 +677,8 @@ func TestChatResetFreesTheMonthlyFigure(t *testing.T) {
 	if checks != 1 {
 		t.Fatalf("the reset checked the chat budget cards %d times, want once, so its card closes with the press", checks)
 	}
-	rows := eventsOf(r, factoryd.EventChatFunded)
-	if len(rows) != 1 || rows[0].TaskID != chat.ID || rows[0].Actor != "sebastian" || rows[0].Via != factoryd.ViaButton ||
+	rows := eventsOf(r, kernel.EventChatFunded)
+	if len(rows) != 1 || rows[0].TaskID != chat.ID || rows[0].Actor != "sebastian" || rows[0].Via != kernel.ViaButton ||
 		rows[0].Detail["amount_eur"] != 9.96 || rows[0].Detail["reason"] != "reset in the status panel" {
 		t.Fatalf("the reset's event rows: %+v", rows)
 	}
@@ -686,7 +686,7 @@ func TestChatResetFreesTheMonthlyFigure(t *testing.T) {
 	if strings.Contains(body, `>judgment budget spent</span>`) || strings.Contains(body, `/chat/reset"`) || !strings.Contains(body, `<span class="fig">14.96 of 24.96 EUR</span>`) {
 		t.Error("after the reset the board keeps the stop or the Reset, or lacks the raised budget's row")
 	}
-	if rec := press(); rec.Code != http.StatusConflict || rec.Body.String() != "The judgment budget has 10.00 EUR free: there is nothing to reset.\n" || len(eventsOf(r, factoryd.EventChatFunded)) != 1 || checks != 1 {
+	if rec := press(); rec.Code != http.StatusConflict || rec.Body.String() != "The judgment budget has 10.00 EUR free: there is nothing to reset.\n" || len(eventsOf(r, kernel.EventChatFunded)) != 1 || checks != 1 {
 		t.Fatalf("a second reset = %d %q, want 409, no second fund and no second check", rec.Code, rec.Body)
 	}
 }

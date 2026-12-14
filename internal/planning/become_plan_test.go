@@ -87,11 +87,11 @@ func TestBecomePlanRefusesEveryCardThatCannotPlan(t *testing.T) {
 	}{
 		{"a person's card", func(c *kernel.Task) { c.Kind = "human" }, nil, "", false,
 			"Card #%d is a person's card, so its work cannot go back to the planner: file the work as an issue labelled plan."},
-		{"a plan's child", func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = factoryd.SourcePlan, "t-plan", "api" }, nil, "", true,
+		{"a plan's child", func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = kernel.SourcePlan, "t-plan", "api" }, nil, "", true,
 			"Card #%d belongs to a plan, so its work cannot go back to the planner: revise the plan instead."},
-		{"a plan card's successor", func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = factoryd.SourceSuccessor, "t-plan", "api" }, nil, "", true,
+		{"a plan card's successor", func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = kernel.SourceSuccessor, "t-plan", "api" }, nil, "", true,
 			"Card #%d carries plan #1's card api: its work goes back to plan #1's planner: replan plan #1."},
-		{"an unbound card", func(c *kernel.Task) { c.Source = factoryd.SourceRoll }, nil, "", false,
+		{"an unbound card", func(c *kernel.Task) { c.Source = kernel.SourceRoll }, nil, "", false,
 			"Card #%d is a roll card, so its work cannot go back to the planner: let it finish or close it."},
 		{"a merged card", nil, func(w *world, id string) {
 			if _, err := w.pg.DB().Exec(`UPDATE tasks SET merge_commit = 'abc123' WHERE id = $1`, id); err != nil {
@@ -254,8 +254,8 @@ func TestBecomePlanClosesThePullRequestAndDeniesItsApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantNote := "Card #" + itoa(card.IssueNumber) + " went back to the planner. Its branch stays."
-	if status != "denied" || by != factoryd.FactoryDecider || note != wantNote {
-		t.Fatalf("approval %q by %q with %q, want denied by %s with %q", status, by, note, factoryd.FactoryDecider, wantNote)
+	if status != "denied" || by != kernel.FactoryDecider || note != wantNote {
+		t.Fatalf("approval %q by %q with %q, want denied by %s with %q", status, by, note, kernel.FactoryDecider, wantNote)
 	}
 	var n int
 	if err := w.pg.DB().QueryRow(`SELECT count(*) FROM merge_queue WHERE task_id = 't1'`).Scan(&n); err != nil || n != 0 {
@@ -341,7 +341,7 @@ func TestASupersededApprovalDeniesOnlyTheMergeApproval(t *testing.T) {
 			t.Fatal(err)
 		}
 		if kind == "merge" {
-			if status != "denied" || by != factoryd.FactoryDecider || note != "superseded: ana asked to send the card back to the planner" {
+			if status != "denied" || by != kernel.FactoryDecider || note != "superseded: ana asked to send the card back to the planner" {
 				t.Fatalf("merge approval %q by %q with %q, want denied with the reason", status, by, note)
 			}
 		} else if status != "pending" {

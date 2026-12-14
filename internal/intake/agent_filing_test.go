@@ -117,7 +117,7 @@ func TestFileAgentTaskEntersTheDirectTrack(t *testing.T) {
 	if is := filingIssue(r.fj, 1); is == nil || !slices.Equal(is.Labels, []string{"agent", "state/queued"}) || !slices.Equal(r.wf.Started(), []string{"t-api"}) {
 		t.Fatalf("issue %+v, started %v", is, r.wf.Started())
 	}
-	if n := filingEvents(t, r.pg, "t-api", factoryd.EventCardCreated); n != 1 {
+	if n := filingEvents(t, r.pg, "t-api", kernel.EventCardCreated); n != 1 {
 		t.Fatalf("%d card_created rows, want 1", n)
 	}
 	p.Tracks = policy.Tracks{}
@@ -164,7 +164,7 @@ func TestARollRunsOutsideTheBound(t *testing.T) {
 	r := newRig(t, "filing")
 	tl := newTimeline(t, r.pg)
 	got, _, err := factoryd.FileAgentTask(ctx, r.pg, r.f, r.wf, tl, filingProject(t, r), factoryd.BriefText{Title: "roll abc", Body: "body"}, nil,
-		kernel.Task{ID: "t-roll", Source: factoryd.SourceRoll})
+		kernel.Task{ID: "t-roll", Source: kernel.SourceRoll})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,12 +173,12 @@ func TestARollRunsOutsideTheBound(t *testing.T) {
 		!slices.Equal(is.Labels, []string{"state/queued"}) || !slices.Equal(r.wf.Started(), []string{"t-roll"}) {
 		t.Fatalf("roll = %+v, issue %+v, started %v", got, is, r.wf.Started())
 	}
-	if n := filingEvents(t, r.pg, "t-roll", factoryd.EventCardCreated); n != 0 {
+	if n := filingEvents(t, r.pg, "t-roll", kernel.EventCardCreated); n != 0 {
 		t.Fatalf("%d card_created rows for a roll, want none", n)
 	}
 	got, ref, err := factoryd.FileHumanCard(ctx, r.pg, r.f, filingRepo, factoryd.BriefText{Title: "config", Body: "body"}, []string{"human"},
-		kernel.Task{ID: "t-h", Source: factoryd.SourceConfig},
-		factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Config?", Why: "w", Info: "i"}, By: "factoryd", Asker: factoryd.SourceConfig, Via: factoryd.ViaFactoryd})
+		kernel.Task{ID: "t-h", Source: kernel.SourceConfig},
+		factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Config?", Why: "w", Info: "i"}, By: "factoryd", Asker: kernel.SourceConfig, Via: kernel.ViaFactoryd})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestFileTaskRefusesAHumanCard(t *testing.T) {
 func TestFileTaskClosesTheIssueOfAnAgentCardTheStoreRefuses(t *testing.T) {
 	r := newRig(t, "filing")
 	_, _, err := factoryd.FileTask(context.Background(), r.pg, r.f, filingRepo, factoryd.BriefText{Title: "config", Body: "body"}, []string{"agent"},
-		kernel.Task{ID: "t-a", Source: factoryd.SourceConfig, Kind: "agent", Status: "queued"})
+		kernel.Task{ID: "t-a", Source: kernel.SourceConfig, Kind: "agent", Status: "queued"})
 	if err == nil || !strings.Contains(err.Error(), "tasks_agent_track") {
 		t.Fatalf("FileTask = %v, want the track refusal", err)
 	}
@@ -226,7 +226,7 @@ func TestFactoryPRCardsEnterLikeARoll(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t, "filing")
 	p, tl := filingProject(t, r), newTimeline(t, r.pg)
-	for i, source := range []string{factoryd.SourceGitHubSync, factoryd.SourceSchemaCopy, factoryd.SourceTemplateUpdate} {
+	for i, source := range []string{kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate} {
 		t.Run(source, func(t *testing.T) {
 			id := "t-" + source
 			got, ref, err := factoryd.FileFactoryPRTask(ctx, r.pg, r.f, r.wf, tl, budget, p, factoryd.BriefText{Title: "Schema copies for abc123", Body: "body"},
@@ -249,7 +249,7 @@ func TestFactoryPRCardsEnterLikeARoll(t *testing.T) {
 			if started := r.wf.Started(); len(started) != i+1 || started[i] != id {
 				t.Fatalf("started %v, want %s started once", started, id)
 			}
-			if n := filingEvents(t, r.pg, id, factoryd.EventCardCreated); n != 0 {
+			if n := filingEvents(t, r.pg, id, kernel.EventCardCreated); n != 0 {
 				t.Fatalf("%d card_created rows, want none outside the work bound", n)
 			}
 		})
@@ -269,11 +269,11 @@ func TestFileFactoryPRTaskInsertsThePullRequestWithTheRow(t *testing.T) {
 			kernel.Task{ID: id, Source: source}, pr, "")
 		return err
 	}
-	if err := file("t0", factoryd.SourceSchemaCopy, 0); err == nil || err.Error() != "a schema-copy card needs its pull request" || filingIssues(r.fj) != 0 {
+	if err := file("t0", kernel.SourceSchemaCopy, 0); err == nil || err.Error() != "a schema-copy card needs its pull request" || filingIssues(r.fj) != 0 {
 		t.Fatalf("err %v, %d issues: want the refusal before any issue", err, filingIssues(r.fj))
 	}
 	lift := filingRefuse(t, r.pg, "INSERT", "tasks", "true")
-	if err := file("t1", factoryd.SourceTemplateUpdate, 9); err == nil || !strings.Contains(err.Error(), "the store is down") {
+	if err := file("t1", kernel.SourceTemplateUpdate, 9); err == nil || !strings.Contains(err.Error(), "the store is down") {
 		t.Fatalf("err %v, want the refused insert's error", err)
 	}
 	if tasks := filingCount(t, r.pg, `SELECT count(*) FROM tasks`); tasks != 0 || len(r.wf.Started()) != 0 {
@@ -284,7 +284,7 @@ func TestFileFactoryPRTaskInsertsThePullRequestWithTheRow(t *testing.T) {
 	}
 	lift()
 	filingRefuse(t, r.pg, "UPDATE", "tasks", "true")
-	if err := file("t1", factoryd.SourceTemplateUpdate, 9); err != nil {
+	if err := file("t1", kernel.SourceTemplateUpdate, 9); err != nil {
 		t.Fatal(err)
 	}
 	if row, _, err := r.pg.Task(ctx, "t1"); err != nil || row.PRNumber != 9 || row.IssueNumber != 2 || !slices.Equal(r.wf.Started(), []string{"t1"}) {
@@ -299,7 +299,7 @@ func TestAFactoryPRCardFundsItsGates(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t, "filing")
 	p := filingProject(t, r)
-	for _, source := range []string{factoryd.SourceGitHubSync, factoryd.SourceSchemaCopy, factoryd.SourceTemplateUpdate, factoryd.SourceRevert} {
+	for _, source := range []string{kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceRevert} {
 		id := "t-gates-" + source
 		card, _, err := factoryd.FileFactoryPRTask(ctx, r.pg, r.f, r.wf, nil, budget, p, factoryd.BriefText{Title: "title", Body: "body"}, nil,
 			kernel.Task{ID: id, Source: source}, 9, "")

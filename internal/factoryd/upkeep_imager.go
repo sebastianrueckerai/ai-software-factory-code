@@ -56,10 +56,6 @@ const (
 	verifiedFor = time.Hour
 )
 
-// SourceImageRemoval is the source of the card that removes an image no
-// card ran on for unusedFor.
-const SourceImageRemoval = "image_removal"
-
 // Imager reconciles the sandbox images each project declares in
 // factory/images.yaml, a pass a minute: a declared image whose pin is not
 // at its desired key is built by the trusted builder, and once the store
@@ -473,7 +469,7 @@ func (i *Imager) removal(ctx context.Context, v policy.Version, repository strin
 	b := ImageRemovalCard(r.Image, r.Project)
 	card, ref, err := FileAgentTask(ctx, i.Store, i.Forgejo, i.Workflows, i.Timeline, p, b, nil, kernel.Task{
 		ID: r.RemovalTask, RiskClass: "standard", BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), Source: SourceImageRemoval, Rung: RungCheap,
+		Objective: IssueObjective(b.Title, b.Body), Source: kernel.SourceImageRemoval, Rung: RungCheap,
 	})
 	if err != nil {
 		return err
@@ -555,7 +551,7 @@ func (i *Imager) wake(ctx context.Context, v policy.Version, desired map[string]
 		if !ready {
 			continue
 		}
-		if err := i.Workflows.Signal(ctx, p.Task, SignalImageReady, TaskSignal{Author: FactoryDecider, Image: p.Target, Refusal: refusal, At: p.CreatedAt}); err != nil {
+		if err := i.Workflows.Signal(ctx, p.Task, SignalImageReady, TaskSignal{Author: kernel.FactoryDecider, Image: p.Target, Refusal: refusal, At: p.CreatedAt}); err != nil {
 			errs = append(errs, fmt.Errorf("task %s: %w", p.Task, err))
 			continue
 		}
@@ -1136,7 +1132,7 @@ func (s *upkeepStore) ImageUsed(ctx context.Context, repository, image, store st
 // ImageRemovalCard is the brief of the card that removes image of
 // project, pinned for 30 days with no card run on it.
 func ImageRemovalCard(image, project string) BriefText {
-	b := SourceBriefs[SourceImageRemoval](BriefFacts{Name: image})
+	b := SourceBriefs[kernel.SourceImageRemoval](BriefFacts{Name: image})
 	b.Body = CardText(fmt.Sprintf("Image %s of project %s has been pinned for 30 days, and no card ran on it in that time.\n\n"+
 		"Delete the %s entry from %s and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. "+
 		"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n"+

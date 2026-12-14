@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A case opens once on its key: the same key again reads the standing case,
@@ -78,7 +79,7 @@ func TestCaseStepsCostsAndTheHandToTheHuman(t *testing.T) {
 	ctx := w.t.Context()
 	w.task("t-stuck", "waiting-agent")
 	c := w.openCase(factoryd.CaseOther, "t-stuck", "a stop with no row")
-	s1, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 0, Actor: factoryd.FactoryDecider, Found: "session over", Did: []factoryd.CaseAction{{Action: "wait"}}})
+	s1, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: "session over", Did: []factoryd.CaseAction{{Action: "wait"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestTheNewestAskOfATaskIsTheCaseItReads(t *testing.T) {
 	if err != nil || got.ID != second.ID {
 		t.Fatalf("NewestAskCase = %d, %v; want the newer case %d", got.ID, err, second.ID)
 	}
-	if err := w.pg.ResolveCase(ctx, second.ID, factoryd.CaseResolution{By: factoryd.FactoryDecider, Rung: 0, Action: "wait"}, nil, nil, nil); err != nil {
+	if err := w.pg.ResolveCase(ctx, second.ID, factoryd.CaseResolution{By: kernel.FactoryDecider, Rung: 0, Action: "wait"}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err = w.pg.NewestAskCase(ctx, "t-ask")

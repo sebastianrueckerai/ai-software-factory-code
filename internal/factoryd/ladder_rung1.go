@@ -202,7 +202,7 @@ func (r *ladder) CaseAsk(ctx context.Context, c Case) (CaseAsk, bool) {
 func caseAskIn(ctx context.Context, events interface {
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 }, c Case) (CaseAsk, bool) {
-	rows, err := events.TaskEventsOfKind(ctx, c.TaskID, EventQuestionAsked, 50)
+	rows, err := events.TaskEventsOfKind(ctx, c.TaskID, kernel.EventQuestionAsked, 50)
 	if err != nil {
 		log.Printf("case %d: its ask: %v", c.ID, err)
 		return CaseAsk{}, false
@@ -477,7 +477,7 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		var lines []string
 		seen := map[string]bool{}
 		for _, e := range events {
-			if !slices.Contains([]string{EventGateHead, EventModelReview, EventGateAudit}, e.Kind) || seen[e.Kind] {
+			if !slices.Contains([]string{kernel.EventGateHead, kernel.EventModelReview, kernel.EventGateAudit}, e.Kind) || seen[e.Kind] {
 				continue
 			}
 			seen[e.Kind] = true
@@ -748,7 +748,7 @@ func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c Case, limit in
 		return false, false, err
 	}
 	due := r.Clock().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
-	id, atLimit, err := r.store.StartRung1Step(ctx, t.ID, limit, CaseStep{CaseID: c.ID, Rung: 1, Actor: CheckinDecider, Outcome: StepInProgress, DueAt: &due})
+	id, atLimit, err := r.store.StartRung1Step(ctx, t.ID, limit, CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: StepInProgress, DueAt: &due})
 	if err != nil || atLimit {
 		return false, atLimit, err
 	}
@@ -838,7 +838,7 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 	a := *out.Answer
 	found := r.answerFound(a)
 	res := rungResolution(a, f)
-	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: CheckinDecider, Via: ViaFactoryd, Rung: 1, Res: res,
+	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.CheckinDecider, Via: kernel.ViaFactoryd, Rung: 1, Res: res,
 		Read: kernel.NonNil(out.Read), Found: found, CostEUR: out.CostEUR, Did: r.verdictDid(a)})
 	var refused ErrActRefused
 	var ended ErrCaseEnded

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // TestTheTestsAHumanAskedForRunOncePerAsk: a criteria_rerun ask the human answers with
@@ -30,7 +31,7 @@ func TestTheTestsAHumanAskedForRunOncePerAsk(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask := func() error {
-		_, err := r.runner.Act(t.Context(), factoryd.ActInput{TaskID: g3Plan, CaseID: cases[0].ID, By: "sebastian", Via: factoryd.ViaConsole, Rung: 3,
+		_, err := r.runner.Act(t.Context(), factoryd.ActInput{TaskID: g3Plan, CaseID: cases[0].ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3,
 			Res: factoryd.Resolution{Action: factoryd.ActRunCriteria}})
 		return err
 	}

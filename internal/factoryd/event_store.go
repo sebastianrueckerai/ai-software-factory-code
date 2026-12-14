@@ -10,195 +10,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-// The ways an event reached the factory (one event whatever
-// the input): a human's button in the console, the project agent's chat,
-// factoryd itself, or a webhook delivery.
-const (
-	ViaButton   = "button"
-	ViaChat     = "chat"
-	ViaFactoryd = "factoryd"
-	ViaWebhook  = "webhook"
-	// ViaConsole is the documents' editor: a member's save in the
-	// console, neither a button nor the chat (roadmap 277)
-	ViaConsole = "console"
-)
-
-// The kinds a human's action in the console leaves behind, one per
-// action whether a button or the project agent's tool ran it; factoryd's
-// own events keep the names of events.go.
-const (
-	EventCardFiled            = "card_filed"
-	EventQuestionAnswered     = "question_answered"
-	EventPlanQuestionAnswered = "plan_question_answered"
-	EventHoldoutDecided       = "holdout_decided"
-	EventPlanChangesRequested = "plan_changes_requested"
-	EventCardRetried          = "card_retried"
-	EventMergeApproved        = "merge_approved"
-	EventMergeDenied          = "merge_denied"
-	EventAlertVerdict         = "alert_verdict"
-	EventResourcePromoted     = "resource_promoted"
-	EventResourceReleased     = "resource_released"
-	EventProjectFiled         = "project_filed"
-	EventProjectMerged        = "project_merged"
-	EventAccentSet            = "accent_set"
-	EventCardCommented        = "card_commented"
-	EventCommentDeleted       = "comment_deleted"
-	EventCardSteered          = "card_steered"
-	EventGithubExportSet      = "github_export_set"
-	EventGithubExportRemoved  = "github_export_removed"
-	EventGithubSynced         = "github_synced"
-	EventMemberInvited        = "member_invited"
-	EventCardClosed           = "card_closed"
-	EventCardEdited           = "card_edited"
-	EventSessionGranted       = "session_granted"
-	EventDependencySet        = "dependency_set"
-	EventCardReplanned        = "card_replanned"
-	EventCardFunded           = "card_funded"
-	// EventFreezeRetried is the retry press on a freeze card, a human's or
-	// the project agent's, which cleared its class's hold: detail
-	// {"class", "closed", the freeze cards it closed, "woken" of "frozen",
-	// the frozen cards it woke}.
-	EventFreezeRetried = "freeze_retried"
-	// EventCardHeld is a human's hold put on a card, or put on it again:
-	// detail {"reason", and "release", the release card's issue, when it
-	// names one}.
-	EventCardHeld = "card_held"
-	// EventCardHoldEnded is a card's hold ended: by a human's release,
-	// detail {"reason"}; as factoryd's row by its release card, detail
-	// {"release", "status"}; or by the card's own move to a final status
-	// or the human lane, detail {"reason", "card_status"}.
-	EventCardHoldEnded = "card_hold_ended"
-	// EventCardHoldStranded is factoryd's row on a held card whose release
-	// card ended failed or closed and so releases nothing, once per hold
-	// and end, which the Poker tells the human: detail {"release_task",
-	// "release", the release card's name and its plan's, "release_issue",
-	// "status"}.
-	EventCardHoldStranded = "card_hold_stranded"
-	// EventCardExtended is a raise of a card's session cap and agent-time
-	// cap, the starts and the time of Give more room, whose money a
-	// card_funded row holds: detail {"sessions", "agent_time_s",
-	// "amount_eur", "from_eur", "to_eur"}.
-	EventCardExtended = "card_extended"
-	// EventChatFunded is an approver's raise of a project's chat task's
-	// monthly budget, the console's Fund the chat: detail {"from_eur",
-	// "to_eur", "amount_eur", "reason"}.
-	EventChatFunded = "chat_funded"
-	// EventRoutineSkipped is a Skip once set or, with undo, cleared:
-	// detail {"project", "routine", "undo"}.
-	EventRoutineSkipped = "routine_skipped"
-	// EventRoutineNeedsMe is the live toggle set or, with undo, cleared:
-	// detail {"project", "routine", "undo", "needs_me"}.
-	EventRoutineNeedsMe = "routine_needs_me"
-	// EventRoutineRunNow is a Run now: detail {"project", "routine",
-	// "outcome"}, the run's outcome or "pending" when none came in time.
-	EventRoutineRunNow = "routine_run_now"
-	// EventRoutineWritten is a routine created or changed in its
-	// project's file: detail {"project", "routine", "created"}.
-	EventRoutineWritten = "routine_written"
-	// EventRoutineDeleted is a routine taken out of its project's file:
-	// detail {"project", "routine"}.
-	EventRoutineDeleted = "routine_deleted"
-	// EventRoutineRan is a project routine's run reaching its outcome:
-	// detail {"project", "routine", "run", "outcome", "schedule"}, with
-	// "note" when the run has one and "poke", the inbox's words, when the
-	// run tells the inbox, which the Poker writes.
-	EventRoutineRan = "routine_ran"
-	// EventFollowStep is one step of a move of the follow routine: detail
-	// {"project", "routine", "run", "part", "pr", "step"}, the step in words.
-	EventFollowStep = "follow_step"
-
-	// EventDocWritten is one write of a document through the door,
-	// whatever wrote it: the chat's write_doc, a close-out, the member's
-	// save in the console's editor. Detail {"path", "hash", "commit"}.
-	EventDocWritten = "doc_written"
-)
-
-// EventTaskStatus is factoryd's own record of a task's status or gate
-// after the store changed either: detail {"status", "gate"}.
-const EventTaskStatus = "task_status"
-
-// EventSessionStep is one event of a running session, a tool call's
-// start and the reasoning so far of a model call in flight among them:
-// published on the bus for the drawer's Session tab, never stored, as the
-// session's transcript is its record. Detail {"session", "step"}, step
-// the harness.Event.
-const EventSessionStep = "session_step"
-
-// EventQuestionAsked is factoryd's record of an escalation, the question
-// question_answered answers: detail {"question", "comment", "source",
-// "reason", and "choices" when the agent offered any}; source and
-// reason name the case the ask opens (caseKindOf). "settled" carries the
-// answer factoryd gave as it asked (an identical plan re-file's
-// confirmation): such an ask pokes and wakes no one.
-const EventQuestionAsked = "question_asked"
-
-// EventAnalysisAttached is the chat agent's record of what it found about
-// an ask (the main agent concept): detail {"found", "source": "agent",
-// and "recommendation" when it offers one}. The spine is append-only, so
-// the analysis is its own row; the ask's own event stays what it was.
-const EventAnalysisAttached = "analysis_attached"
-
-// EventQuestionWithdrawn is factoryd's record of an escalation it
-// withdrew unanswered, the head it asked about gone back to the agent:
-// detail {"question", "comment", "reason"}.
-const EventQuestionWithdrawn = "question_withdrawn"
-
-// EventIssueClosed is the webhook's record of an ended card's issue
-// closed, by its closer: detail {"issue"}. The monitor reads it, so the
-// case that asks the issue closed ends with it.
-const EventIssueClosed = "issue_closed"
-
-// EventIssueClosedWithoutWriteAccess is factoryd's note, once per close, that
-// the actor, a user who cannot write the repository, closed a live card's
-// issue and the close ended nothing: detail {"issue"}.
-const EventIssueClosedWithoutWriteAccess = "issue_closed_without_write_access"
-
-// EventFreezeIssueRefused is factoryd's record that Forgejo refused a
-// freeze card's issue for good, a deleted issue or a 4xx, so the card is
-// given up and the class's next arm files a new one: detail {"class",
-// "issue", "error"}.
-const EventFreezeIssueRefused = "freeze_issue_refused"
-
-// EventPlanReplanned is factoryd's record of a replan's revision filed on
-// its plan: detail {"revision", "kept", "changed", "dropped", "added",
-// "origin", "by", "comment"}, the old cards' fates and the new cards
-// without a from, and who asked: a person, or the cut of a card; a
-// round's: {"revision", "origin": "round", "round", "cards"}, the issues
-// of the round's cards in filing order.
-const EventPlanReplanned = "plan_replanned"
-
-// EventPlanRevision is the row of a planner session's filed revision.
-const EventPlanRevision = "plan_revision"
-
-// EventChatBudgetSpent is factoryd's record, on a project's chat task of
-// the month, of the judgment budget being spent: the gateway refusing a
-// chat call for that task's own budget (refused_budget), or a case that
-// went to the human unjudged for it. Detail {"budget_eur", "spent_eur",
-// "suggest_eur"}: the budget it stopped at, the spend then and the fund
-// the chat offers (SuggestFund). The chat stands while the task's budget is not above
-// budget_eur, until a fund or the policy's raise or the month's turn. The
-// poke it raises asks at the needs-you level.
-const EventChatBudgetSpent = "chat_budget_spent"
-
-// EventChatTokenMade and EventChatTokenRevoked are the console's record of
-// a human making or revoking a chat token: detail {"token": {"id", "name"},
-// "project"}, the token as a token's stamp names it, and its repository.
-const (
-	EventChatTokenMade    = "chat_token_made"    // #nosec G101 -- an event kind
-	EventChatTokenRevoked = "chat_token_revoked" // #nosec G101 -- an event kind
-)
-
-// The pulse's own events, historical kinds: the pulse band the console
-// once showed under a project's status line had a cheap model write it,
-// and a computation started (pulse_computing) and ended (pulse, detail:
-// sentence, bullets, prominent). No code writes them since the band's
-// removal, but rows live on in the table, and a project's events list
-// leaves them out.
-const (
-	EventPulseComputing = "pulse_computing"
-	EventPulse          = "pulse"
-)
-
 // Events is the event spine: one function records every event, whatever
 // the input. The console holds it as a port like the other stores;
 // factoryd's Timeline writes a row beside each timeline line. A nil
@@ -263,13 +74,13 @@ func (s *storeBase) insertEvent(ctx context.Context, tx *sql.Tx, e kernel.Event)
 	if e.Repository == "" || e.Kind == "" {
 		return e, false, errors.New("event: repository and kind are required")
 	}
-	if e.Kind == EventPlanClosed && e.TaskID != "" {
+	if e.Kind == kernel.EventPlanClosed && e.TaskID != "" {
 		// the plan's task row serializes its closers: one plan_closed row
 		var stands bool
 		if _, err := tx.ExecContext(ctx, `SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE`, e.TaskID); err != nil {
 			return e, false, err
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $2)`, e.TaskID, EventPlanClosed).Scan(&stands); err != nil || stands {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $2)`, e.TaskID, kernel.EventPlanClosed).Scan(&stands); err != nil || stands {
 			return e, false, err
 		}
 	}
@@ -329,7 +140,7 @@ func scanEvent(scan func(dest ...any) error) (kernel.Event, error) {
 
 func (s *storeBase) ProjectEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
 	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE repository = $1 AND id > $2
-		AND kind NOT IN ('`+EventPulse+`', '`+EventPulseComputing+`') ORDER BY id DESC LIMIT $3`,
+		AND kind NOT IN ('`+kernel.EventPulse+`', '`+kernel.EventPulseComputing+`') ORDER BY id DESC LIMIT $3`,
 		repository, after, limit)
 }
 
@@ -348,7 +159,7 @@ func (s *storeBase) FiledFor(ctx context.Context, repository string, issue int64
 	var f Filing
 	err := s.db.QueryRowContext(ctx, `SELECT actor, COALESCE((detail->>'brief_unchecked')::boolean, false), via = $4 FROM events
 		WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1`,
-		repository, issue, EventCardFiled, ViaChat).Scan(&f.By, &f.Unchecked, &f.Chat)
+		repository, issue, kernel.EventCardFiled, kernel.ViaChat).Scan(&f.By, &f.Unchecked, &f.Chat)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Filing{}, false, nil
 	}
@@ -368,7 +179,7 @@ func (s *storeBase) MarkChatFiled(ctx context.Context, repository string, issue 
 		FROM (SELECT via, COALESCE((detail->>'brief_unchecked')::boolean, false) AS unchecked FROM events
 			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1) f
 		WHERE f.via = $4 AND tasks.repository = $1 AND tasks.issue_number = $2 AND NOT tasks.chat_filed`,
-		repository, issue, EventCardFiled, ViaChat, why)
+		repository, issue, kernel.EventCardFiled, kernel.ViaChat, why)
 	if err != nil {
 		return err
 	}
@@ -377,7 +188,7 @@ func (s *storeBase) MarkChatFiled(ctx context.Context, repository string, issue 
 		FROM tasks, (SELECT via, detail->'memory' AS memory FROM events
 			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1) f
 		WHERE f.via = $4 AND jsonb_typeof(f.memory) = 'array' AND tasks.repository = $1 AND tasks.issue_number = $2
-		ON CONFLICT (task_id) DO NOTHING`, repository, issue, EventCardFiled, ViaChat)
+		ON CONFLICT (task_id) DO NOTHING`, repository, issue, kernel.EventCardFiled, kernel.ViaChat)
 	return err
 }
 
@@ -422,7 +233,7 @@ func (s *storeBase) TaskEventsFor(ctx context.Context, ids []string, limit int) 
 func (s *storeBase) ReachedReview(ctx context.Context, id string) (bool, error) {
 	var ok bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $2 AND detail->>'status' = 'in-review')`,
-		id, EventTaskStatus).Scan(&ok)
+		id, kernel.EventTaskStatus).Scan(&ok)
 	return ok, err
 }
 
@@ -431,7 +242,7 @@ func (s *storeBase) ReachedReview(ctx context.Context, id string) (bool, error) 
 func (s *storeBase) FiledPR(ctx context.Context, name string) (int64, bool, error) {
 	var pr int64
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((detail->>'pr')::bigint, 0) FROM events WHERE repository = $1 AND kind = $2
-		ORDER BY id DESC LIMIT 1`, name+"/"+name, EventProjectFiled).Scan(&pr)
+		ORDER BY id DESC LIMIT 1`, name+"/"+name, kernel.EventProjectFiled).Scan(&pr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
@@ -501,7 +312,7 @@ func (s *storeBase) ClosedAsks(ctx context.Context, tasks []string) (map[string]
 		CROSS JOIN LATERAL (SELECT id, at, kind, actor, detail FROM events
 			WHERE task_id = t.id AND kind = ANY($2) ORDER BY id DESC LIMIT 1) w
 		WHERE w.kind = $3 AND w.actor = $5 AND COALESCE(w.detail->>'reason', '') <> ''`,
-		tasks, append([]string{EventQuestionAsked}, answerKinds...), EventQuestionWithdrawn, EventTaskStatus, FactoryDecider)
+		tasks, append([]string{kernel.EventQuestionAsked}, answerKinds...), kernel.EventQuestionWithdrawn, kernel.EventTaskStatus, kernel.FactoryDecider)
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +339,7 @@ func (s *storeBase) ClosedAsks(ctx context.Context, tasks []string) (map[string]
 // since.
 func (s *storeBase) SessionsStartedSince(ctx context.Context, since time.Time) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM events WHERE kind = $1 AND at > $2`, EventSessionStarted, since).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM events WHERE kind = $1 AND at > $2`, kernel.EventSessionStarted, since).Scan(&n)
 	return n, err
 }
 

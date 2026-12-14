@@ -762,9 +762,9 @@ func stepExpired(found string, rung int, took string, started, due time.Time) st
 // waiting.
 func expiredWords(rung int, took string, bound time.Duration) string {
 	if took != "" {
-		return fmt.Sprintf("rung %d took %s and the card still waits after %s", rung, took, DurationText(bound.Round(time.Minute)))
+		return fmt.Sprintf("rung %d took %s and the card still waits after %s", rung, took, textutil.DurationText(bound.Round(time.Minute)))
 	}
-	return expiredMark + DurationText(bound.Round(time.Minute))
+	return expiredMark + textutil.DurationText(bound.Round(time.Minute))
 }
 
 // tookSince is the decision of the newest step of st's rung that resolved
@@ -777,19 +777,6 @@ func tookSince(steps []CaseStep, st CaseStep) string {
 		}
 	}
 	return ""
-}
-
-// DurationText is d, whole minutes, as Go prints a duration less its zero
-// units: 35m, 1h30m, 2h.
-func DurationText(d time.Duration) string {
-	s := d.String()
-	if m, ok := strings.CutSuffix(s, "m0s"); ok {
-		s = m + "m"
-	}
-	if h, ok := strings.CutSuffix(s, "h0m"); ok {
-		s = h + "h"
-	}
-	return s
 }
 
 // caseAnswer is the action of a case an answer row resolved: an answer
@@ -861,7 +848,7 @@ func (d CaseDraw) rows() (ceiling, extend, fund kernel.Event) {
 	ceiling, extend, fund = d.Event, d.Event, d.Event
 	ceiling.Detail = maps.Clone(d.Event.Detail)
 	delete(ceiling.Detail, "pool")
-	extend.Kind, fund.Kind = EventCardExtended, EventCardFunded
+	extend.Kind, fund.Kind = kernel.EventCardExtended, kernel.EventCardFunded
 	return ceiling, extend, fund
 }
 
@@ -990,7 +977,7 @@ func (s *storeBase) WithdrawCase(ctx context.Context, id int64, reason string) e
 }
 
 func withdrawCase(ctx context.Context, q rowQuerier, id int64, reason string) error {
-	_, err := endCase(ctx, q, id, CaseWithdrawn, StepWithdrawn, CaseResolution{By: FactoryDecider, Rung: 0, Action: "withdraw", Reason: reason}, 0)
+	_, err := endCase(ctx, q, id, CaseWithdrawn, StepWithdrawn, CaseResolution{By: kernel.FactoryDecider, Rung: 0, Action: "withdraw", Reason: reason}, 0)
 	return err
 }
 

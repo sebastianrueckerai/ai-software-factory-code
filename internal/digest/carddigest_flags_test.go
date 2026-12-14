@@ -146,23 +146,23 @@ func TestADigestFlagsTheOtherPatterns(t *testing.T) {
 		{"a budget no event moved", func(c *kernel.Task) { c.BudgetEUR = 7 }, func(g *digestWorld) []factoryd.DigestFlag {
 			return []factoryd.DigestFlag{{Name: "budget_moved_no_event", Detail: "7.00 EUR not 5.00 EUR"}}
 		}},
-		{"a successor's budget, copied from its card", func(c *kernel.Task) { c.Source, c.BudgetEUR = factoryd.SourceSuccessor, 7 }, nil},
-		{"a retry's budget, copied from the card it replaces", func(c *kernel.Task) { c.Source, c.BudgetEUR = factoryd.SourcePlan, 7 }, func(g *digestWorld) []factoryd.DigestFlag {
-			g.event(0, factoryd.EventCardCreated, factoryd.FactoryDecider, map[string]any{"by": "sebastian", "issue": 1410, "plan": "t1344", "replaces": "t1300"})
+		{"a successor's budget, copied from its card", func(c *kernel.Task) { c.Source, c.BudgetEUR = kernel.SourceSuccessor, 7 }, nil},
+		{"a retry's budget, copied from the card it replaces", func(c *kernel.Task) { c.Source, c.BudgetEUR = kernel.SourcePlan, 7 }, func(g *digestWorld) []factoryd.DigestFlag {
+			g.event(0, kernel.EventCardCreated, kernel.FactoryDecider, map[string]any{"by": "sebastian", "issue": 1410, "plan": "t1344", "replaces": "t1300"})
 			return nil
 		}},
 		{"a filing budget the policy no longer gives", func(c *kernel.Task) { c.BudgetEUR = 7 }, func(g *digestWorld) []factoryd.DigestFlag {
-			g.event(0, factoryd.EventCardCreated, factoryd.FactoryDecider, map[string]any{"by": "sebastian", "issue": 1410, "budget_eur": 7.0})
+			g.event(0, kernel.EventCardCreated, kernel.FactoryDecider, map[string]any{"by": "sebastian", "issue": 1410, "budget_eur": 7.0})
 			return nil
 		}},
 		{"a budget no event moved from its filing", func(c *kernel.Task) { c.BudgetEUR = 9 }, func(g *digestWorld) []factoryd.DigestFlag {
-			g.event(0, factoryd.EventCardCreated, factoryd.FactoryDecider, map[string]any{"by": "sebastian", "issue": 1410, "budget_eur": 7.0})
+			g.event(0, kernel.EventCardCreated, kernel.FactoryDecider, map[string]any{"by": "sebastian", "issue": 1410, "budget_eur": 7.0})
 			return []factoryd.DigestFlag{{Name: "budget_moved_no_event", Detail: "9.00 EUR not 7.00 EUR"}}
 		}},
 		{"a human card, which spends no budget", func(c *kernel.Task) { c.Kind, c.BudgetEUR = "human", 0 }, nil},
 		{"a budget a fund and an extend moved", func(c *kernel.Task) { c.BudgetEUR = 7.5 }, func(g *digestWorld) []factoryd.DigestFlag {
-			g.event(5, factoryd.EventCardFunded, "sebastian", map[string]any{"amount_eur": 2.0})
-			g.event(6, factoryd.EventCardExtended, "sebastian", map[string]any{"sessions": 1, "amount_eur": 0.5})
+			g.event(5, kernel.EventCardFunded, "sebastian", map[string]any{"amount_eur": 2.0})
+			g.event(6, kernel.EventCardExtended, "sebastian", map[string]any{"sessions": 1, "amount_eur": 0.5})
 			return nil
 		}},
 	} {

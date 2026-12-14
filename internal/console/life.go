@@ -102,15 +102,15 @@ func runsOf(t kernel.Task, events []kernel.Event, steps []map[string]any, calls 
 	var pts []point
 	for _, e := range events {
 		switch e.Kind {
-		case factoryd.EventTaskStatus:
+		case kernel.EventTaskStatus:
 			status, _ := e.Detail["status"].(string)
 			if k := runKind(status, t.Track); k != "" {
 				pts = append(pts, point{at: e.At, order: 1, kind: k, start: true})
 			}
-		case factoryd.EventQuestionAsked:
+		case kernel.EventQuestionAsked:
 			q, _ := e.Detail["question"].(string)
 			pts = append(pts, point{at: e.At, order: 1, note: "asked: " + strings.TrimSpace(q)})
-		case factoryd.EventQuestionWithdrawn:
+		case kernel.EventQuestionWithdrawn:
 			q, _ := e.Detail["question"].(string)
 			why, _ := e.Detail["reason"].(string)
 			note := "withdrawn because " + why

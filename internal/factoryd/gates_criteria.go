@@ -536,7 +536,7 @@ func CriteriaCard(p Plan, key string) bool {
 
 // openedProofs are the proofs in state opened of p, t's plan, when t is its integration card or a delta card; nil for any other task.
 func (r *gates) openedProofs(ctx context.Context, t kernel.Task, p Plan) ([]PlanProof, error) {
-	if !IsPlanCard(t) || !CriteriaCard(p, t.PlanKey) {
+	if !kernel.IsPlanCard(t) || !CriteriaCard(p, t.PlanKey) {
 		return nil, nil
 	}
 	rows, err := r.store.PlanProofs(ctx, t.Parent)
@@ -595,7 +595,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	if err != nil {
 		return CriteriaResult{}, err
 	}
-	if !IsPlanCard(t) {
+	if !kernel.IsPlanCard(t) {
 		r.record(ctx, t.ID, "gate_criteria", gateEnd(t, GateCriteria, map[string]any{"pr": pr, "commit": commit, "skipped": "no plan filed"}))
 		return CriteriaResult{Skipped: "no plan filed"}, nil
 	}
@@ -768,7 +768,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		if checks != nil && checks.checked != commit {
 			judged = ""
 		}
-		r.timeline.RecordRow(ctx, t.ID, EventCriteriaJudged, FactoryDecider, ViaFactoryd, map[string]any{"pr": pr, "head": judged})
+		r.timeline.RecordRow(ctx, t.ID, kernel.EventCriteriaJudged, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"pr": pr, "head": judged})
 	}
 	return CriteriaResult{Findings: rep.findings, Card: rep.card, Stand: stand, Pending: rep.pending}, nil
 }
@@ -816,8 +816,8 @@ func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o ope
 		detail["holdout"] = pp.Claim + ": " + pp.Inputs + ": " + pp.Expected
 	}
 	for _, task := range []string{t.ID, t.Parent} {
-		if !r.timeline.hasEvent(ctx, task, EventProofOpened, map[string]string{"criterion": id, "head": head}) {
-			r.timeline.recordEvent(ctx, task, EventProofOpened, detail)
+		if !r.timeline.hasEvent(ctx, task, kernel.EventProofOpened, map[string]string{"criterion": id, "head": head}) {
+			r.timeline.recordEvent(ctx, task, kernel.EventProofOpened, detail)
 		}
 	}
 	_, err := r.store.OpenPlanProof(ctx, t.Parent, pp.Idx)
@@ -834,7 +834,7 @@ func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []PlanPro
 		slices.ContainsFunc(rows, func(pp PlanProof) bool { return pp.State == ProofStored || pp.State == ProofOpened }) {
 		return false, nil
 	}
-	prover, ok, err := r.store.ReportOf(ctx, t.Parent, SourceProver)
+	prover, ok, err := r.store.ReportOf(ctx, t.Parent, kernel.SourceProver)
 	if err != nil || ok {
 		return ok && !kernel.Final(prover.Status), err
 	}

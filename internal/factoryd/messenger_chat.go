@@ -190,7 +190,7 @@ func (s *messengerStore) EnsureChatTask(ctx context.Context, name, repository st
 	}
 	t := kernel.Task{ID: ChatTaskID(name, registered, at), Kind: KindChat, Status: "running", BudgetEUR: budget, Repository: repository,
 		RequiredCapabilities: []string{policy.ClassChat},
-		Objective:            "the project agent's chat of " + name + " in " + at.UTC().Format("2006-01"), Source: SourceChat}
+		Objective:            "the project agent's chat of " + name + " in " + at.UTC().Format("2006-01"), Source: kernel.SourceChat}
 	if err := s.InsertTask(ctx, t, `ON CONFLICT (id) DO UPDATE SET budget_eur = EXCLUDED.budget_eur WHERE tasks.budget_eur < EXCLUDED.budget_eur`); err != nil {
 		return kernel.Task{}, err
 	}
@@ -1104,7 +1104,7 @@ func (s *messengerStore) ChatRequestsBefore(ctx context.Context, repository, log
 				WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation AND u.id > m.id
 					AND `+answersSQL+`))
 		ORDER BY m.id`,
-		repository, login, conversation, before, MessageEscalation, MessagePoke, EventQuestionAsked)
+		repository, login, conversation, before, MessageEscalation, MessagePoke, kernel.EventQuestionAsked)
 	if err != nil {
 		return nil, err
 	}
@@ -1318,7 +1318,7 @@ func (s *messengerStore) BudgetStoppedThreads(ctx context.Context, repository st
 			WHERE repository = $1 ORDER BY login, conversation, id DESC) n
 		JOIN chat_conversations c ON c.repository = $1 AND c.login = n.login AND c.conversation = n.conversation
 		WHERE n.kind = $2 AND n.birth_kind = $3 AND c.state <> $4 ORDER BY n.login, n.conversation`,
-		repository, MessageBudget, EventChatBudgetSpent, ThreadArchived)
+		repository, MessageBudget, kernel.EventChatBudgetSpent, ThreadArchived)
 	if err != nil {
 		return nil, err
 	}
@@ -1387,7 +1387,7 @@ func (s *messengerStore) AttachAnalysis(ctx context.Context, taskID, found, reco
 	revision := func(e *kernel.Event) int { n, _ := toInt(e.Detail["revision"]); return n }
 	for i := range events { // newest first
 		e := &events[i]
-		if e.Kind != EventQuestionAsked || e.Detail["case_kind"] == string(CaseMonitorFlag) {
+		if e.Kind != kernel.EventQuestionAsked || e.Detail["case_kind"] == string(CaseMonitorFlag) {
 			// a monitor's ask sits beside the card's own and is answered
 			// by its case's number: the analysis is the card's own ask's
 			continue
@@ -1398,7 +1398,7 @@ func (s *messengerStore) AttachAnalysis(ctx context.Context, taskID, found, reco
 		}
 		// the question is its own birth among the events: it settles
 		// nothing. A criteria or merge case's face waits on its request
-		st := SettleOf(ChatMessage{Kind: MessageEscalation, BirthKind: EventQuestionAsked, At: e.At},
+		st := SettleOf(ChatMessage{Kind: MessageEscalation, BirthKind: kernel.EventQuestionAsked, At: e.At},
 			events, t.Status, ApprovalWaits(pending, taskID))
 		if newest == nil {
 			newest, newestState = e, st
@@ -1437,7 +1437,7 @@ func (s *messengerStore) AttachAnalysis(ctx context.Context, taskID, found, reco
 	if recommendation != "" {
 		e.Detail["recommendation"] = recommendation
 	}
-	e.TaskID, e.IssueNumber, e.Kind = taskID, t.IssueNumber, EventAnalysisAttached
+	e.TaskID, e.IssueNumber, e.Kind = taskID, t.IssueNumber, kernel.EventAnalysisAttached
 	_, err = s.Record(ctx, e)
 	return err
 }

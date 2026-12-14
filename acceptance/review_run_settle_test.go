@@ -104,7 +104,7 @@ func TestRunSettlesAFalseTestOutcomeClaim(t *testing.T) {
 	if len(fj.comments) == 0 || !strings.Contains(fj.comments[0], "Verdict turned: the model's own verdict was **concerns**") {
 		t.Fatalf("comments = %q, want the turn named on the pull request", fj.comments)
 	}
-	rows := accRows(t, db, factoryd.EventModelReview)
+	rows := accRows(t, db, kernel.EventModelReview)
 	if len(rows) != 1 || rows[0].Detail["verdict"] != "approve" || rows[0].Detail["turned_from"] != "concerns" || rows[0].Detail["reviewed"] != true {
 		t.Fatalf("model_review rows %+v, want the turn beside the verdict", rows)
 	}

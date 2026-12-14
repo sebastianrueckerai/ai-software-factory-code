@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // plancMerge merges a pull request of the card key that writes text to file
@@ -43,7 +44,7 @@ func (w *world) plancOpenPulls() []string {
 // plancRevertCards are the plain revert cards of the store.
 func (w *world) plancRevertCards() []string {
 	w.t.Helper()
-	rows, err := w.pg.DB().Query(`SELECT id FROM tasks WHERE source = $1 ORDER BY id`, factoryd.SourceRevert)
+	rows, err := w.pg.DB().Query(`SELECT id FROM tasks WHERE source = $1 ORDER BY id`, kernel.SourceRevert)
 	if err != nil {
 		w.t.Fatal(err)
 	}

@@ -167,7 +167,7 @@ func (g *grRig) card(id, file, text string) kernel.Task {
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	c := kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: grRepo, Status: "queued",
+	c := kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p", Repository: grRepo, Status: "queued",
 		IssueNumber: n, PRNumber: n, MergeCommit: pr.MergeCommit, RiskClass: "standard", BudgetEUR: 1, Objective: "o"}
 	if err := g.s.CreateTask(context.Background(), c); err != nil {
 		g.t.Fatal(err)

@@ -139,8 +139,8 @@ var Vocabulary = []Answer{
 		Fields: []Field{requiredNote("What stops you", "One line for the planner: what keeps you from doing it")}},
 	{Action: ActClose, Variant: variantNoted, Label: "Noted", Effect: "Ends this notice."},
 	{Action: ActClose, Variant: variantIssue, Label: "Close the issue", Effect: "Closes the card's issue."},
-	{Action: ActClose, Variant: SourceScreening, Label: "End the screening", Effect: "Ends the screening. You then decide whether an agent may work on this card."},
-	{Action: ActClose, Variant: SourceProver, Label: "End the proof writing", Effect: "Ends the proof writing. The plan goes on without its tests."},
+	{Action: ActClose, Variant: kernel.SourceScreening, Label: "End the screening", Effect: "Ends the screening. You then decide whether an agent may work on this card."},
+	{Action: ActClose, Variant: kernel.SourceProver, Label: "End the proof writing", Effect: "Ends the proof writing. The plan goes on without its tests."},
 	{Action: ActClose, Variant: variantDismiss, Label: "End the card", Effect: "Ends the card and stops watching the chain until main moves."},
 	{Action: ActClose, Variant: variantPlanWait, Label: "End the failed card", Effect: "Ends the failed card. The plan goes on without it.",
 		Fields: []Field{optionalNote("A note on why")}},
@@ -2396,7 +2396,7 @@ func choiceAnswer(value string, f Facts) (Answer, bool) {
 		key = KeyPark
 	case v == AnswerDismiss:
 		key = ActClose + "/" + variantDismiss
-	case v == AnswerRetryRoll && f.Card.Source == SourceRollFailed:
+	case v == AnswerRetryRoll && f.Card.Source == kernel.SourceRollFailed:
 		key = ActRetry + "/" + variantRoll
 	case strings.HasPrefix(v, AnswerReplanOnTop+":"):
 		key = ActReplan + "/" + variantHeld

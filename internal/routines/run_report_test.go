@@ -60,7 +60,7 @@ func TestTheLongWaitsListNamesTheCardsPastADay(t *testing.T) {
 	hand := func(id string, issue int64, title, problem, status string, since time.Duration) {
 		t.Helper()
 		if err := w.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: "sf/" + codeProject,
-			IssueNumber: issue, Objective: title, Source: factoryd.SourceRoutine}); err != nil {
+			IssueNumber: issue, Objective: title, Source: kernel.SourceRoutine}); err != nil {
 			t.Fatal(err)
 		}
 		w.exec(`INSERT INTO cases (task_id, repository, kind, state_key, status, problem, opened_at, resolved_at)
@@ -76,7 +76,7 @@ func TestTheLongWaitsListNamesTheCardsPastADay(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.exec(`INSERT INTO case_steps (case_id, rung, actor, started_at, read, did, outcome) VALUES ($1, 3, $2, $3, '[]', '[]', 'in_progress')`,
-			caseID, factoryd.FactoryDecider, now.Add(-since))
+			caseID, kernel.FactoryDecider, now.Add(-since))
 	}
 	// an empty day reports nothing
 	if res, err := w.run(codeProject, "long-waits", "cron", at); err != nil || res.Outcome != "no change" {

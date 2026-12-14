@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // docSave is the editor's save: the document's whole text, the content
@@ -90,7 +91,7 @@ func (c *Console) docWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, _ := c.inForce(r.Context())
-	saved, err := c.doSaveDoc(r.Context(), actor{s: current(r), via: factoryd.ViaConsole},
+	saved, err := c.doSaveDoc(r.Context(), actor{s: current(r), via: kernel.ViaConsole},
 		v.Document.ChatOf(v.Projects[p.Name]).DocRepo, p.Repository, r.PathValue("path"), save)
 	if err != nil {
 		c.docRefused(w, r, err)

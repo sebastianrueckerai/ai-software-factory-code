@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // the store's driver, for the seeds no writer exports
 )
@@ -26,11 +27,11 @@ import (
 // accFigures is the scripted Figures port: it answers the report it was
 // handed and records the windows asked of it.
 type accFigures struct {
-	report factoryd.MetricsReport
+	report metrics.MetricsReport
 	asked  []string
 }
 
-func (f *accFigures) ProjectMetrics(_ context.Context, repository string, from, to time.Time) (factoryd.MetricsReport, error) {
+func (f *accFigures) ProjectMetrics(_ context.Context, repository string, from, to time.Time) (metrics.MetricsReport, error) {
 	f.asked = append(f.asked, repository+" "+from.Format(time.RFC3339)+" "+to.Format(time.RFC3339))
 	return f.report, nil
 }
@@ -102,7 +103,7 @@ func (r *divideRig) get(query string) *httptest.ResponseRecorder {
 
 // reportAt answers the metrics JSON over query's window as the report
 // the seam serves.
-func (r *divideRig) reportAt(query string) factoryd.MetricsReport {
+func (r *divideRig) reportAt(query string) metrics.MetricsReport {
 	r.t.Helper()
 	sep := "?"
 	if query != "" {
@@ -112,7 +113,7 @@ func (r *divideRig) reportAt(query string) factoryd.MetricsReport {
 	if rec.Code != http.StatusOK {
 		r.t.Fatalf("GET metrics json = %d: %s", rec.Code, rec.Body)
 	}
-	var report factoryd.MetricsReport
+	var report metrics.MetricsReport
 	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
 		r.t.Fatalf("decode: %v", err)
 	}
@@ -120,7 +121,7 @@ func (r *divideRig) reportAt(query string) factoryd.MetricsReport {
 }
 
 // report answers the fixture window's divide figures.
-func (r *divideRig) report() factoryd.DivideConquer {
+func (r *divideRig) report() metrics.DivideConquer {
 	r.t.Helper()
 	return r.reportAt(accQuery).DivideConquer
 }
@@ -131,8 +132,8 @@ func accSpan(first, last time.Time) string {
 }
 
 // accFig is a measured figure with its previous window and seven weeks.
-func accFig(value, prev float64, weeks [7]float64) factoryd.Figure {
-	return factoryd.Figure{Value: value, Prev: prev, Has: true, PrevHas: true, Weeks: weeks}
+func accFig(value, prev float64, weeks [7]float64) metrics.Figure {
+	return metrics.Figure{Value: value, Prev: prev, Has: true, PrevHas: true, Weeks: weeks}
 }
 
 // same fails unless got equals want, field for field.
@@ -225,7 +226,7 @@ func accPlan(t *testing.T, s *factoryd.PGStore, id, repository string, issue int
 func accPlanChild(t *testing.T, s *factoryd.PGStore, id, plan, repository string, issue int64) {
 	t.Helper()
 	task := kernel.Task{ID: id, Status: "done", Objective: "the divide panels' fixture", Repository: repository,
-		Kind: "agent", Source: factoryd.SourcePlan, Parent: plan, PlanKey: id + "-key", Track: "direct", BudgetEUR: 5, IssueNumber: issue}
+		Kind: "agent", Source: kernel.SourcePlan, Parent: plan, PlanKey: id + "-key", Track: "direct", BudgetEUR: 5, IssueNumber: issue}
 	if err := s.CreateTask(context.Background(), task); err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +235,7 @@ func accPlanChild(t *testing.T, s *factoryd.PGStore, id, plan, repository string
 // accReading records one merge-gate reading of card's head at at.
 func accReading(t *testing.T, s *factoryd.PGStore, card, repository, head string, bound, ins, del int, issue int64, at time.Time) int64 {
 	t.Helper()
-	return accRecord(t, s, factoryd.GateHeadFact{Task: card, Head: head, Gate: factoryd.GateMerge, Decision: "auto",
+	return accRecord(t, s, metrics.GateHeadFact{Task: card, Head: head, Gate: factoryd.GateMerge, Decision: "auto",
 		Bound: bound, PolicyVersion: 7, Files: 9, Insertions: ins, Deletions: del}.
 		Event(repository, issue), at)
 }
@@ -242,21 +243,21 @@ func accReading(t *testing.T, s *factoryd.PGStore, card, repository, head string
 // accMerged records the card's pull_request_merged row at at.
 func accMerged(t *testing.T, s *factoryd.PGStore, task, repository string, at time.Time) {
 	t.Helper()
-	accRecord(t, s, kernel.Event{Repository: repository, TaskID: task, Kind: factoryd.EventPullRequestMerged,
-		Actor: factoryd.MergeUser, Via: factoryd.ViaFactoryd, Detail: map[string]any{"pr": 9, "commit": "m"}}, at)
+	accRecord(t, s, kernel.Event{Repository: repository, TaskID: task, Kind: kernel.EventPullRequestMerged,
+		Actor: factoryd.MergeUser, Via: kernel.ViaFactoryd, Detail: map[string]any{"pr": 9, "commit": "m"}}, at)
 }
 
 // accStarted records one named session's start on task at at.
 func accStarted(t *testing.T, s *factoryd.PGStore, session, task, repository string, attempt int, issue int64, at time.Time) int64 {
 	t.Helper()
-	return accRecord(t, s, factoryd.SessionStartFact{Task: task, Session: session, Model: "big", Attempt: attempt}.
+	return accRecord(t, s, metrics.SessionStartFact{Task: task, Session: session, Model: "big", Attempt: attempt}.
 		Event(task, repository, issue, at), at)
 }
 
 // accEnded records one session's terminal end on task at at.
 func accEnded(t *testing.T, s *factoryd.PGStore, session, outcome, task, repository string, attempt int, issue int64, at time.Time) int64 {
 	t.Helper()
-	return accRecord(t, s, factoryd.SessionEndFact{Session: session, Attempt: attempt, Outcome: outcome,
+	return accRecord(t, s, metrics.SessionEndFact{Session: session, Attempt: attempt, Outcome: outcome,
 		Started: at.Add(-time.Hour)}.Event(task, repository, issue, at), at)
 }
 
@@ -264,57 +265,57 @@ func accEnded(t *testing.T, s *factoryd.PGStore, session, outcome, task, reposit
 // pass does.
 func accClosed(t *testing.T, s *factoryd.PGStore, plan, repository string, at time.Time) {
 	t.Helper()
-	accRecord(t, s, kernel.Event{Repository: repository, TaskID: plan, Kind: factoryd.EventPlanClosed,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"criteria": 3}}, at)
+	accRecord(t, s, kernel.Event{Repository: repository, TaskID: plan, Kind: kernel.EventPlanClosed,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"criteria": 3}}, at)
 }
 
 // accPanelsReport is the scripted report every panel's fake part reads:
 // all twelve panels measured, so each proof asserts its own literals off
 // one shared shape.
-func accPanelsReport() factoryd.MetricsReport {
-	move := func(value, prev float64) factoryd.Figure {
-		return factoryd.Figure{Value: value, Prev: prev, Has: true, PrevHas: true}
+func accPanelsReport() metrics.MetricsReport {
+	move := func(value, prev float64) metrics.Figure {
+		return metrics.Figure{Value: value, Prev: prev, Has: true, PrevHas: true}
 	}
-	count := func(value float64) factoryd.Figure { return factoryd.Figure{Value: value, Has: true} }
-	return factoryd.MetricsReport{
+	count := func(value float64) metrics.Figure { return metrics.Figure{Value: value, Has: true} }
+	return metrics.MetricsReport{
 		Repository: "sf/code",
 		From:       time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC),
 		To:         time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC),
-		DivideConquer: factoryd.DivideConquer{
+		DivideConquer: metrics.DivideConquer{
 			CoveredFrom:        time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
 			GateAboveBound:     move(1, 0),
-			GateBoundCoverage:  factoryd.GateBoundCoverage{Readings: 3, Measured: 2},
+			GateBoundCoverage:  metrics.GateBoundCoverage{Readings: 3, Measured: 2},
 			SessionsPerCard:    move(2.0, 1.0),
-			SessionsCoverage:   factoryd.SessionsCoverage{Cards: 5, MissingStarts: 1},
-			SessionEnds:        []factoryd.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}},
+			SessionsCoverage:   metrics.SessionsCoverage{Cards: 5, MissingStarts: 1},
+			SessionEnds:        []metrics.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}},
 			EurPerMergedLine:   move(0.02, 0.01),
-			FixedEurPerCard:    factoryd.Intercept{EUR: 2, Available: true, Cards: 4},
-			EconomicsCoverage:  factoryd.EconomicsCoverage{Cards: 4},
+			FixedEurPerCard:    metrics.Intercept{EUR: 2, Available: true, Cards: 4},
+			EconomicsCoverage:  metrics.EconomicsCoverage{Cards: 4},
 			Cuts:               move(2, 1),
 			CutGroupsClosed:    count(1),
 			GroupOpenMillis:    move(21.6e6, 7.2e6),
 			GroupOpenHours:     move(6, 2),
-			GroupHoursCoverage: factoryd.GroupHoursCoverage{Groups: 2},
+			GroupHoursCoverage: metrics.GroupHoursCoverage{Groups: 2},
 			HoldWaitMillis:     move(13.5e6, 0),
 			HoldWaitHours:      move(3.75, 0),
-			HoldWaitCoverage:   factoryd.HoldWaitCoverage{Ended: 2},
+			HoldWaitCoverage:   metrics.HoldWaitCoverage{Ended: 2},
 			ReviewsNotReviewed: count(2),
-			ReviewEvidence: factoryd.ReviewEvidence{
+			ReviewEvidence: metrics.ReviewEvidence{
 				Answers: count(3),
 				Unknown: count(1),
 			},
-			PlansByRoundsSpans: []factoryd.NamedFigure{
+			PlansByRoundsSpans: []metrics.NamedFigure{
 				{Name: "1", Figure: move(1, 2)},
 				{Name: "2", Figure: move(1, 0)},
 			},
 			CardsFirstRound:  count(4),
 			CardsLaterRounds: count(3),
-			CardsByRound: []factoryd.NamedFigure{
+			CardsByRound: []metrics.NamedFigure{
 				{Name: "1", Figure: move(4, 3)},
 				{Name: "2", Figure: move(2, 1)},
 				{Name: "3", Figure: move(1, 0)},
 			},
-			ReplansByOriginSpans: []factoryd.NamedFigure{
+			ReplansByOriginSpans: []metrics.NamedFigure{
 				{Name: "person", Figure: move(1, 0)},
 				{Name: "cut", Figure: move(1, 0)},
 				{Name: "round", Figure: move(1, 1)},

@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -22,7 +21,7 @@ func TestAHoldTakesTheCardsASessionCanStillStart(t *testing.T) {
 		{ID: "t-adm", Status: "queued", IssueNumber: 2},
 		{ID: "t-res", Status: "queued", IssueNumber: 3, ResumedAt: &now},
 		{ID: "t-run", Status: "running", IssueNumber: 4},
-		{ID: "t-roll", Status: "queued", IssueNumber: 5, Source: factoryd.SourceRoll},
+		{ID: "t-roll", Status: "queued", IssueNumber: 5, Source: kernel.SourceRoll},
 		{ID: "t-noissue", Status: "queued"},
 		{ID: "t-wd", Status: "waiting-deps", IssueNumber: 6},
 		{ID: "t-wd-ended", Status: "waiting-deps", IssueNumber: 7},

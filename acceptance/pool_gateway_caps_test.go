@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -75,7 +75,7 @@ func TestPoolDoesNotLiftSpendCaps(t *testing.T) {
 		t.Fatalf("%d event rows, want the one pool_changed: %+v", len(rows), rows)
 	}
 	equal(t, "the top-up's row", []any{rows[0].Kind, rows[0].Actor, rows[0].Via, rows[0].Repository},
-		[]any{factoryd.EventPoolChanged, "sebastian", factoryd.ViaChat, "sf/code"})
+		[]any{kernel.EventPoolChanged, "sebastian", kernel.ViaChat, "sf/code"})
 	equal(t, "the top-up's row detail", rows[0].Detail, map[string]any{"action": "top_up", "from_eur": 10.0,
 		"confirmed_eur": 1.0, "to_eur": 11.0, "reason": "the findings cost money", "pr": "sf/infra#101"})
 

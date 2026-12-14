@@ -133,7 +133,7 @@ func (s *sweepRig) plan(id string, closed time.Time) {
 	if closed.IsZero() {
 		return
 	}
-	if _, err := s.pg.Record(context.Background(), kernel.Event{Repository: exportRepo, TaskID: id, Kind: factoryd.EventPlanClosed, Actor: "sebastian", At: closed}); err != nil {
+	if _, err := s.pg.Record(context.Background(), kernel.Event{Repository: exportRepo, TaskID: id, Kind: kernel.EventPlanClosed, Actor: "sebastian", At: closed}); err != nil {
 		s.t.Fatal(err)
 	}
 	if _, err := s.pg.DB().Exec(`UPDATE events SET at = $2 WHERE task_id = $1 AND kind = 'plan_closed'`, id, closed); err != nil {

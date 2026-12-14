@@ -18,10 +18,10 @@ func TestRunsOfACardsLife(t *testing.T) {
 	stamp := func(h, m, s int) string { return time.Date(2026, 10, 14, h, m, s, 0, time.UTC).Format(time.RFC3339) }
 	task := kernel.Task{ID: "t-life", Kind: "agent", Status: "waiting-human", Track: "direct", Repository: "sf/code", CreatedAt: at(10, 0), SpentEUR: 0.70}
 	status := func(h, m int, s string) kernel.Event {
-		return kernel.Event{TaskID: "t-life", Kind: factoryd.EventTaskStatus, At: at(h, m), Detail: map[string]any{"status": s}}
+		return kernel.Event{TaskID: "t-life", Kind: kernel.EventTaskStatus, At: at(h, m), Detail: map[string]any{"status": s}}
 	}
 	events := []kernel.Event{status(10, 5, "running"), status(10, 30, "in-review"), status(10, 36, "running"), status(10, 50, "in-review"),
-		status(10, 57, "waiting-human"), {TaskID: "t-life", Kind: factoryd.EventQuestionAsked, At: at(10, 57), Detail: map[string]any{"question": "Merge PR #9?"}}}
+		status(10, 57, "waiting-human"), {TaskID: "t-life", Kind: kernel.EventQuestionAsked, At: at(10, 57), Detail: map[string]any{"question": "Merge PR #9?"}}}
 	steps := []map[string]any{
 		{"step": "session_start", "time": stamp(10, 5, 30), "session": "s-1", "model": "small", "attempt": 1.0},
 		{"step": "session_end", "time": stamp(10, 30, 0), "session": "s-1", "attempt": 1.0, "outcome": "pushed"},
@@ -79,15 +79,15 @@ func TestRunsOfACardsLifeNoteAWithdrawnQuestion(t *testing.T) {
 	at := func(h, m, s int) time.Time { return time.Date(2026, 10, 15, h, m, s, 0, time.UTC) }
 	task := kernel.Task{ID: "t-w", Kind: "agent", Status: "running", Track: "direct", CreatedAt: at(9, 50, 0)}
 	status := func(t time.Time, s string) kernel.Event {
-		return kernel.Event{TaskID: "t-w", Kind: factoryd.EventTaskStatus, At: t, Detail: map[string]any{"status": s}}
+		return kernel.Event{TaskID: "t-w", Kind: kernel.EventTaskStatus, At: t, Detail: map[string]any{"status": s}}
 	}
 	const q = "The gate supervisor stopped ModelReview (attempt 1) past its bound of 10m0s: the model hangs"
 	events := []kernel.Event{status(at(10, 0, 0), "in-review"), status(at(10, 15, 0), "waiting-human"),
-		{TaskID: "t-w", Kind: factoryd.EventQuestionAsked, At: at(10, 15, 0), Detail: map[string]any{"question": q, "comment": 601.0}},
+		{TaskID: "t-w", Kind: kernel.EventQuestionAsked, At: at(10, 15, 0), Detail: map[string]any{"question": q, "comment": 601.0}},
 		status(at(10, 20, 0), "in-review"),
-		{TaskID: "t-w", Kind: factoryd.EventQuestionWithdrawn, At: at(10, 20, 1), Detail: map[string]any{"question": q, "comment": 601.0, "reason": "the checks failed"}},
+		{TaskID: "t-w", Kind: kernel.EventQuestionWithdrawn, At: at(10, 20, 1), Detail: map[string]any{"question": q, "comment": 601.0, "reason": "the checks failed"}},
 		status(at(10, 21, 0), "running"),
-		{TaskID: "t-w", Kind: factoryd.EventQuestionWithdrawn, At: at(10, 22, 0), Detail: map[string]any{"reason": "the flag no longer holds",
+		{TaskID: "t-w", Kind: kernel.EventQuestionWithdrawn, At: at(10, 22, 0), Detail: map[string]any{"reason": "the flag no longer holds",
 			"moments": kernel.Moments{{At: at(10, 21, 30), Layout: kernel.LayoutClock}}}}}
 	runs := runsOf(task, events, nil, nil, at(10, 30, 0))
 	want := []struct{ kind, at, note string }{
@@ -115,7 +115,7 @@ func TestRunsOfACardsLifeNoteAWithdrawnQuestion(t *testing.T) {
 func TestRunsOfACardsLifeNotesTheTrackStep(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
 	task := kernel.Task{ID: "t-s", Kind: "agent", Status: "running", Track: "direct", CreatedAt: at(10, 0)}
-	events := []kernel.Event{{TaskID: "t-s", Kind: factoryd.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
+	events := []kernel.Event{{TaskID: "t-s", Kind: kernel.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
 	for _, tc := range []struct {
 		step map[string]any
 		want string
@@ -139,7 +139,7 @@ func TestRunsOfACardsLifeNotesTheTrackStep(t *testing.T) {
 func TestRunsOfACardsLifeNotesARefusedSwitch(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
 	task := kernel.Task{ID: "t-s", Kind: "agent", Status: "running", Track: "direct", CreatedAt: at(10, 0)}
-	events := []kernel.Event{{TaskID: "t-s", Kind: factoryd.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
+	events := []kernel.Event{{TaskID: "t-s", Kind: kernel.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
 	refused := "Card #1 is closed, so its work cannot go back to the planner: switch it while it is queued, waiting on its dependencies or running."
 	steps := []map[string]any{
 		{"step": factoryd.StepTrack, "time": at(10, 3).Format(time.RFC3339), "track": "plan", "reason": "p 0.91"},
@@ -157,7 +157,7 @@ func TestRunsOfACardsLifeNotesARefusedSwitch(t *testing.T) {
 func TestRunsOfACardsLifeNotesADigest(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
 	task := kernel.Task{ID: "t-s", Kind: "agent", Status: "running", Track: "direct", CreatedAt: at(10, 0)}
-	events := []kernel.Event{{TaskID: "t-s", Kind: factoryd.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
+	events := []kernel.Event{{TaskID: "t-s", Kind: kernel.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
 	for calls, want := range map[int]string{1: "digest of docs/big.md, 1 small call", 4: "digest of docs/big.md, 4 small calls"} {
 		steps := []map[string]any{{"step": factoryd.StepDigest, "time": at(10, 5).Format(time.RFC3339), "path": "docs/big.md", "calls": float64(calls)}}
 		runs := runsOf(task, events, steps, nil, at(10, 30))

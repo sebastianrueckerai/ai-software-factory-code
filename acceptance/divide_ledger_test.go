@@ -20,6 +20,7 @@ import (
 	gwhdr "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -42,13 +43,13 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 		if ok, err := r.SessionAnswered(ctx, in); err != nil || !ok {
 			t.Fatalf("SessionAnswered = (%v, %v), want (true, nil)", ok, err)
 		}
-		first := accRows(t, db, factoryd.EventSessionStarted)
+		first := accRows(t, db, kernel.EventSessionStarted)
 		time.Sleep(20 * time.Millisecond)
 		in.Attempt = 2 // the reattached run counts on, the session is the same
 		if ok, err := r.SessionAnswered(ctx, in); err != nil || !ok {
 			t.Fatalf("replayed SessionAnswered = (%v, %v), want (true, nil)", ok, err)
 		}
-		again := accRows(t, db, factoryd.EventSessionStarted)
+		again := accRows(t, db, kernel.EventSessionStarted)
 		if len(first) != 1 || len(again) != 1 || !again[0].At.Equal(first[0].At) || first[0].At.Before(before.Add(-time.Millisecond)) {
 			t.Fatalf("rows %+v then %+v, want the first start alone, at its own instant", first, again)
 		}
@@ -56,18 +57,18 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 			got.Detail["session"] != "s-1" || got.Detail["attempt"] != float64(1) {
 			t.Errorf("start row %+v, want session s-1 of t-sess-1 as first written", got)
 		}
-		ledger.refuse(factoryd.EventSessionStarted, errors.New("the store is gone"))
+		ledger.refuse(kernel.EventSessionStarted, errors.New("the store is gone"))
 		next := factoryd.SessionAnswerInput{TaskID: "t-sess-1", SessionID: "s-2", Model: "factory/small", Attempt: 3}
 		if _, err := r.SessionAnswered(ctx, next); err == nil || !strings.Contains(err.Error(), "the store is gone") {
 			t.Errorf("a refused row answered %v, want it as the caller's error", err)
 		}
-		if n := len(accRows(t, db, factoryd.EventSessionStarted)); n != 1 {
+		if n := len(accRows(t, db, kernel.EventSessionStarted)); n != 1 {
 			t.Errorf("%d start rows after the refused write, want the first alone", n)
 		}
 		if _, err := r.SessionAnswered(ctx, next); err != nil {
 			t.Fatal(err)
 		}
-		if rows := accRows(t, db, factoryd.EventSessionStarted); len(rows) != 2 || rows[1].Detail["session"] != "s-2" {
+		if rows := accRows(t, db, kernel.EventSessionStarted); len(rows) != 2 || rows[1].Detail["session"] != "s-2" {
 			t.Errorf("start rows %+v, want s-1 and the retried s-2", rows)
 		}
 
@@ -77,19 +78,19 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 		// retried replay the same row at the same instant — never a
 		// second session or a second end
 		ended := time.Now().Add(time.Minute)
-		end := factoryd.SessionEndFact{Session: "s-1", Attempt: 1, Outcome: string(factoryd.OutcomePushed), Started: before}.
+		end := metrics.SessionEndFact{Session: "s-1", Attempt: 1, Outcome: string(factoryd.OutcomePushed), Started: before}.
 			Event("t-sess-1", "sf/code", 71, ended)
 		if id, err := ledger.Record(ctx, end); err != nil || id == 0 {
 			t.Fatalf("the terminal end recorded (%d, %v), want its own row", id, err)
 		}
-		ledger.refuse(factoryd.EventSessionEnd, errors.New("the store is gone"))
+		ledger.refuse(kernel.EventSessionEnd, errors.New("the store is gone"))
 		if _, err := ledger.Record(ctx, end); err == nil || !strings.Contains(err.Error(), "the store is gone") {
 			t.Errorf("the refused end answered %v, want it as the caller's error", err)
 		}
 		if id, err := ledger.Record(ctx, end); err != nil || id != 0 {
 			t.Errorf("the retried end answered (%d, %v), want 0: one session, one end", id, err)
 		}
-		rows := accRows(t, db, factoryd.EventSessionEnd)
+		rows := accRows(t, db, kernel.EventSessionEnd)
 		if len(rows) != 1 || rows[0].At.IsZero() || ended.Sub(rows[0].At) >= time.Millisecond || rows[0].Identity != "session_end s-1 1" ||
 			rows[0].Task != "t-sess-1" || rows[0].Detail["outcome"] != string(factoryd.OutcomePushed) {
 			t.Errorf("end rows %+v, want s-1's pushed end alone, at its own instant", rows)
@@ -114,13 +115,13 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 			}
 		}
 		note("head-a", 310, 7, 200)
-		first := accRows(t, db, factoryd.EventGateHead)
+		first := accRows(t, db, kernel.EventGateHead)
 		// the policy moves to version 8 and the bound to 1210; the same
 		// head, read again
 		time.Sleep(20 * time.Millisecond)
 		note("head-a", 1210, 8, 999)
 		note("head-b", 1210, 8, 350)
-		rows := accRows(t, db, factoryd.EventGateHead)
+		rows := accRows(t, db, kernel.EventGateHead)
 		if len(rows) != 2 {
 			t.Fatalf("%d gate_head rows, want one per head", len(rows))
 		}
@@ -176,7 +177,7 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 			}
 			return since.Time
 		}
-		released := func() []accRow { return accRows(t, db, factoryd.EventProductionReleased) }
+		released := func() []accRow { return accRows(t, db, kernel.EventProductionReleased) }
 
 		// a plan merged its first card at 10:00; the pass at 10:30 starts the clock there
 		openPlan("t-hold-1", 91, at(10, 0))
@@ -213,19 +214,19 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 		}
 		store.refuse("SetDeployNow", errors.New("the store is down"))
 		now = at(14, 0)
-		if commit, err := k.DeployNow(ctx, "sf/code", "sebastian", factoryd.ViaButton, "member"); err == nil || commit != "" {
+		if commit, err := k.DeployNow(ctx, "sf/code", "sebastian", kernel.ViaButton, "member"); err == nil || commit != "" {
 			t.Fatalf("DeployNow = %q, %v; want the refused write and no commit", commit, err)
 		}
 		if n := len(released()); n != 1 || !held().Equal(at(13, 0)) {
 			t.Fatalf("%d facts, held since %v after the refused press; want the first alone and the clock at 13:00", n, held())
 		}
 		now = at(14, 10)
-		if commit, err := k.DeployNow(ctx, "sf/code", "sebastian", factoryd.ViaButton, "member"); err != nil || commit != "c0ffee1" {
+		if commit, err := k.DeployNow(ctx, "sf/code", "sebastian", kernel.ViaButton, "member"); err != nil || commit != "c0ffee1" {
 			t.Fatalf("DeployNow = %q, %v; want c0ffee1", commit, err)
 		}
 		// a second press restarts the interval again: a separate fact
 		now = at(14, 20)
-		if _, err := k.DeployNow(ctx, "sf/code", "sebastian", factoryd.ViaButton, "member"); err != nil {
+		if _, err := k.DeployNow(ctx, "sf/code", "sebastian", kernel.ViaButton, "member"); err != nil {
 			t.Fatal(err)
 		}
 		// the plan closes at 14:50; the pass at 15:00 ends the last interval
@@ -238,7 +239,7 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 			t.Fatalf("%d facts, want one per hold and per restart: %+v", len(rows), rows)
 		}
 		press := rows[1]
-		if !press.At.Equal(at(14, 10)) || press.Actor != "sebastian" || press.Via != factoryd.ViaButton ||
+		if !press.At.Equal(at(14, 10)) || press.Actor != "sebastian" || press.Via != kernel.ViaButton ||
 			press.Identity != "production_released sf/code 2026-10-05T13:00:00Z" || press.Detail["how"] != "deploy_now" ||
 			press.Detail["held_since"] != "2026-10-05T13:00:00Z" || press.Detail["commit"] != "c0ffee1" || press.Detail["decider"] != "member" ||
 			press.Detail["hours"] != (70*time.Minute).Hours() {
@@ -254,7 +255,7 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 		// 14:10-14:20 and 14:20-15:00 are 125 + 70 + 10 + 40 minutes
 		dc := newDivideRig(t, s).report()
 		same(t, "hold_wait_milliseconds", dc.HoldWaitMillis.Value, float64((245 * time.Minute).Milliseconds()))
-		same(t, "hold_wait_coverage", dc.HoldWaitCoverage, factoryd.HoldWaitCoverage{Ended: 4})
+		same(t, "hold_wait_coverage", dc.HoldWaitCoverage, metrics.HoldWaitCoverage{Ended: 4})
 	})
 }
 
@@ -288,13 +289,13 @@ func accDriveReviews(t *testing.T, s *factoryd.PGStore, db *sql.DB) {
 			t.Fatal(err)
 		}
 	}
-	four := accRows(t, db, factoryd.EventModelReview)
+	four := accRows(t, db, kernel.EventModelReview)
 	time.Sleep(20 * time.Millisecond)
 	// the activity retried round 1: the model is asked again, the row stays
 	if err := review("t-rev-1", "c1", 1, approve); err != nil {
 		t.Fatal(err)
 	}
-	if again := accRows(t, db, factoryd.EventModelReview); len(again) != 4 || !again[0].At.Equal(four[0].At) || again[0].Detail["verdict"] != "concerns" {
+	if again := accRows(t, db, kernel.EventModelReview); len(again) != 4 || !again[0].At.Equal(four[0].At) || again[0].Detail["verdict"] != "concerns" {
 		t.Fatalf("rows %+v after the replay of round 1, want the four attempts as first written", again)
 	}
 	for i, want := range []struct {
@@ -312,11 +313,11 @@ func accDriveReviews(t *testing.T, s *factoryd.PGStore, db *sql.DB) {
 		}
 	}
 	// another head: its first round, refused by the store once
-	ledger.refuse(factoryd.EventModelReview, errors.New("the store is gone"))
+	ledger.refuse(kernel.EventModelReview, errors.New("the store is gone"))
 	if err := review("t-rev-1", "c2", 1, approve); err == nil || !strings.Contains(err.Error(), "the store is gone") {
 		t.Fatalf("review over a refused row = %v, want it as the review's error", err)
 	}
-	if n := len(accRows(t, db, factoryd.EventModelReview)); n != 4 {
+	if n := len(accRows(t, db, kernel.EventModelReview)); n != 4 {
 		t.Fatalf("%d rows after the refused write, want four", n)
 	}
 	if err := review("t-rev-1", "c2", 1, approve); err != nil {
@@ -327,8 +328,8 @@ func accDriveReviews(t *testing.T, s *factoryd.PGStore, db *sql.DB) {
 		t.Fatal(err)
 	}
 	// a keyed row with no classification: unknown evidence
-	accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "t-rev-1", IssueNumber: 81, Kind: factoryd.EventModelReview,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, IdentityKey: "model_review t-rev-1 c3 1"}, time.Now().UTC())
+	accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "t-rev-1", IssueNumber: 81, Kind: kernel.EventModelReview,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, IdentityKey: "model_review t-rev-1 c3 1"}, time.Now().UTC())
 
 }
 

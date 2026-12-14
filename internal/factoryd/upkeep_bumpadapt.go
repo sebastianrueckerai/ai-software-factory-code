@@ -106,7 +106,7 @@ var adaptStops = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, C
 // adapt card, and a human has no answer to give that the sessions and the
 // project agent lack.
 func endsAdapt(t kernel.Task, c Case) bool {
-	return t.Source == SourceAdapt && slices.Contains(adaptStops, c.Kind)
+	return t.Source == kernel.SourceAdapt && slices.Contains(adaptStops, c.Kind)
 }
 
 // closeAdapt ends adapt card t instead of facing its stop c to a human: the

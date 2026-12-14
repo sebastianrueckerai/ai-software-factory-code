@@ -217,8 +217,8 @@ func (c *Console) doSetPool(ctx context.Context, name string, ch poolChange, a a
 	}
 	detail := map[string]any{"action": ch.action, "from_eur": res.from, "confirmed_eur": res.confirmed, "to_eur": res.to,
 		"reason": ch.reason, "pr": c.cfg.InfraRepo.String() + "#" + strconv.FormatInt(pr, 10)}
-	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), kernel.Event{Repository: repo, Kind: factoryd.EventPoolChanged,
-		Actor: a.approver(), Via: cmp.Or(a.via, factoryd.ViaChat), Detail: detail}); err != nil {
+	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), kernel.Event{Repository: repo, Kind: kernel.EventPoolChanged,
+		Actor: a.approver(), Via: cmp.Or(a.via, kernel.ViaChat), Detail: detail}); err != nil {
 		return res, refuse(http.StatusInternalServerError, fmt.Sprintf(
 			"The pool change is merged as %s#%d, but its record could not be written: %v. The change stands, so do not repeat it. The missing record: %s from %s EUR, confirmed %s EUR, to %s EUR, reason %q.",
 			c.cfg.InfraRepo, pr, err, ch.action, textutil.EUR(res.from), textutil.EUR(res.confirmed), textutil.EUR(res.to), ch.reason))

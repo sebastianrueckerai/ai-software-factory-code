@@ -521,8 +521,8 @@ func (c *Console) chatDelete(w http.ResponseWriter, r *http.Request) {
 			log.Printf("console: sweep an image of %s on %s: %v", t.a.s.user, t.p.Repository, err)
 		}
 	}
-	c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: factoryd.EventChatThreadDeleted,
-		Actor: t.a.s.user, Via: factoryd.ViaButton, Detail: map[string]any{"thread": t.conv, "messages": gone}})
+	c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: kernel.EventChatThreadDeleted,
+		Actor: t.a.s.user, Via: kernel.ViaButton, Detail: map[string]any{"thread": t.conv, "messages": gone}})
 	log.Printf("console: %s deleted thread %d on %s (%d messages)", t.a.s.user, t.conv, t.p.Repository, gone)
 	w.WriteHeader(http.StatusNoContent)
 }

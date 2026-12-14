@@ -180,7 +180,7 @@ func (b *builder) briefed(n int64, status, source string, age time.Duration, br 
 // issue is the card of issue n a human filed with title and body, its why
 // line the one intake gives a human's issue.
 func (b *builder) issue(n int64, status string, age time.Duration, title, body string) kernel.Task {
-	return b.briefed(n, status, factoryd.SourceWebhook, age, factoryd.HumanIssueBrief(title, body))
+	return b.briefed(n, status, kernel.SourceWebhook, age, factoryd.HumanIssueBrief(title, body))
 }
 
 // facts are the facts of card t at a case of kind: room for a session, a
@@ -305,7 +305,7 @@ func (b *builder) asked(group, name string, t kernel.Task, ask factoryd.HumanAsk
 // card of EscalateToHuman, whose by asks, and of fileHumanTask, whose
 // source does.
 func (b *builder) human(group, name string, n int64, source, by string, ask factoryd.HumanAsk, age time.Duration) Fixture {
-	br := factoryd.HumanCardText(ask.Q, by, ask.Via == factoryd.ViaChat)
+	br := factoryd.HumanCardText(ask.Q, by, ask.Via == kernel.ViaChat)
 	objective := factoryd.IssueObjective(br.Title, br.Body)
 	t := kernel.Task{ID: TaskID(n), Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: n, Source: source,
 		Objective: objective, Moments: ask.Q.Moments.In(objective), Why: br.Why, Author: "factory-agent", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
@@ -315,21 +315,21 @@ func (b *builder) human(group, name string, n int64, source, by string, ask fact
 // escalated is the human card EscalateToHumanWith files for source with q,
 // asked by by, facts on its ask.
 func (b *builder) escalated(group, name string, n int64, source, by string, q factoryd.HumanQuestion, facts map[string]any, age time.Duration) Fixture {
-	return b.human(group, name, n, source, by, factoryd.HumanAsk{Q: q, By: by, Asker: source, Via: factoryd.ViaFactoryd, Facts: facts}, age)
+	return b.human(group, name, n, source, by, factoryd.HumanAsk{Q: q, By: by, Asker: source, Via: kernel.ViaFactoryd, Facts: facts}, age)
 }
 
 // filedHuman is the human card fileHumanTask files for source with q,
 // decided by decider.
 func (b *builder) filedHuman(group, name string, n int64, source, decider string, q factoryd.HumanQuestion, age time.Duration) Fixture {
-	return b.human(group, name, n, source, source, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: source, Via: factoryd.ViaFactoryd, Decider: decider}, age)
+	return b.human(group, name, n, source, source, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: source, Via: kernel.ViaFactoryd, Decider: decider}, age)
 }
 
 // humanIssue is the human card of issue n a human filed with title and
 // body, asked q (the intake's CreateHumanCard).
 func (b *builder) humanIssue(group, name string, n int64, title, body string, q factoryd.HumanQuestion, age time.Duration) Fixture {
-	t := kernel.Task{ID: TaskID(n), Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: n, Source: factoryd.SourceWebhook,
+	t := kernel.Task{ID: TaskID(n), Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: n, Source: kernel.SourceWebhook,
 		Objective: factoryd.IssueObjective(title, body), Author: "alice", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
-	return b.asked(group, name, t, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: factoryd.SourceWebhook, Via: factoryd.ViaFactoryd}, age)
+	return b.asked(group, name, t, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceWebhook, Via: kernel.ViaFactoryd}, age)
 }
 
 // The plan of #1947, whose cards #2100, #2101 and #2102 are queued and
@@ -416,7 +416,7 @@ func (b *builder) planChild(n int64, status, key string, age time.Duration) kern
 		deps = append(deps, factoryd.Dependency{Key: d})
 	}
 	body := factoryd.CardBody(c, nil, "plan #1947", i+1, len(plan1947Cards), "controller", deps, "")
-	t := b.card(n, status, factoryd.SourcePlan, age, c.Title+"\n\n"+body)
+	t := b.card(n, status, kernel.SourcePlan, age, c.Title+"\n\n"+body)
 	t.Parent, t.PlanKey, t.Author, t.BudgetEUR, t.Why, t.Summary = plan1947ID, key, "controller", 4, c.Why, c.Summary
 	return t
 }
@@ -508,55 +508,55 @@ var bumpPass = policy.Routine{Name: "weekly-bump", Title: "Update the fixed vers
 	Why: "A program moves the pins each week, and the checks decide which group lands."}
 
 var agentSources = []agentSource{
-	{factoryd.SourceWebhook, func(b *builder, n int64, status string) kernel.Task {
+	{kernel.SourceWebhook, func(b *builder, n int64, status string) kernel.Task {
 		return b.issue(n, status, 3*time.Hour, "Board export: keep the nightly snapshots",
 			"Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots.")
 	}, factoryd.BriefFacts{}},
-	{factoryd.SourceAPI, func(b *builder, n int64, status string) kernel.Task {
-		return b.card(n, status, factoryd.SourceAPI, 3*time.Hour, factoryd.IssueObjective("Costs: the day cap line under the table",
+	{kernel.SourceAPI, func(b *builder, n int64, status string) kernel.Task {
+		return b.card(n, status, kernel.SourceAPI, 3*time.Hour, factoryd.IssueObjective("Costs: the day cap line under the table",
 			"Show today's spend against the day cap under the costs table."))
 	}, factoryd.BriefFacts{}},
-	{factoryd.SourcePlan, func(b *builder, n int64, status string) kernel.Task {
+	{kernel.SourcePlan, func(b *builder, n int64, status string) kernel.Task {
 		return b.planChild(n, status, "settled-parks", 3*time.Hour)
 	}, factoryd.BriefFacts{}},
-	{factoryd.SourceSuccessor, func(b *builder, n int64, status string) kernel.Task {
+	{kernel.SourceSuccessor, func(b *builder, n int64, status string) kernel.Task {
 		old := b.oldCard()
-		t := b.card(n, status, factoryd.SourceSuccessor, 3*time.Hour,
+		t := b.card(n, status, kernel.SourceSuccessor, 3*time.Hour,
 			factoryd.SuccessorObjective(old, "\n- review: the heal pass skips a card whose ask was withdrawn", old.PRNumber, false, same))
 		t.Parent, t.Why, t.Summary = old.Parent, old.Why, old.Summary
 		return t
 	}, factoryd.BriefFacts{}},
-	{factoryd.SourceDelegate, func(b *builder, n int64, status string) kernel.Task {
+	{kernel.SourceDelegate, func(b *builder, n int64, status string) kernel.Task {
 		parent := b.parentCard()
-		t := b.briefed(n, status, factoryd.SourceDelegate, 3*time.Hour, factoryd.BriefText{Title: "Extract the snapshot writer into internal/export/snapshot.go",
+		t := b.briefed(n, status, kernel.SourceDelegate, 3*time.Hour, factoryd.BriefText{Title: "Extract the snapshot writer into internal/export/snapshot.go",
 			Why:     "The import card reuses the snapshot writer, so the writer moves into a file of its own.",
 			Summary: "writeSnapshot and its two helpers move into internal/export/snapshot.go unchanged.",
 			Body:    factoryd.DelegationBody(parent, "Move writeSnapshot and its two helpers into their own file, unchanged, so the import card can reuse them.")})
 		t.Parent = parent.ID
 		return t
 	}, factoryd.BriefFacts{}},
-	{factoryd.SourceRoutine, func(b *builder, n int64, status string) kernel.Task {
-		t := b.briefed(n, status, factoryd.SourceRoutine, 3*time.Hour, factoryd.RoutineCard(weeklyBump,
+	{kernel.SourceRoutine, func(b *builder, n int64, status string) kernel.Task {
+		t := b.briefed(n, status, kernel.SourceRoutine, 3*time.Hour, factoryd.RoutineCard(weeklyBump,
 			"Bump every pinned outside input (image digests, the Debian snapshot, Go, the tools, buildkit) to its newest release in one pull request."))
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
 	}, factoryd.BriefFacts{Name: weeklyBump.Title, Of: weeklyBump.Name, Why: weeklyBump.Why}},
-	{factoryd.SourceBump, func(b *builder, n int64, status string) kernel.Task {
-		brief := factoryd.SourceBriefs[factoryd.SourceBump](factoryd.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why})
+	{kernel.SourceBump, func(b *builder, n int64, status string) kernel.Task {
+		brief := factoryd.SourceBriefs[kernel.SourceBump](factoryd.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why})
 		brief.Body = "The bump moved these groups to their newest release:\n- buildkit v0.34.2 → v0.35.1\n- go 1.26.10 → 1.26.11"
-		t := b.briefed(n, status, factoryd.SourceBump, 3*time.Hour, brief)
+		t := b.briefed(n, status, kernel.SourceBump, 3*time.Hour, brief)
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
 	}, factoryd.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why}},
-	{factoryd.SourceAdapt, func(b *builder, n int64, status string) kernel.Task {
-		brief := factoryd.SourceBriefs[factoryd.SourceAdapt](factoryd.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name})
+	{kernel.SourceAdapt, func(b *builder, n int64, status string) kernel.Task {
+		brief := factoryd.SourceBriefs[kernel.SourceAdapt](factoryd.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name})
 		brief.Body = factoryd.AdaptBody(factoryd.AdaptFacts{Moves: []string{"go 1.26.10 → 1.26.11"}, Trial: 41, Checks: []factoryd.FailedCheck{{Name: "test / go test", Tail: "--- FAIL: TestPlan (0.01s)"}}})
-		t := b.briefed(n, status, factoryd.SourceAdapt, 3*time.Hour, brief)
+		t := b.briefed(n, status, kernel.SourceAdapt, 3*time.Hour, brief)
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
 	}, factoryd.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name}},
-	{factoryd.SourceScreening, helper(factoryd.SourceScreening), factoryd.BriefFacts{}},
-	{factoryd.SourceProver, helper(factoryd.SourceProver), factoryd.BriefFacts{}},
+	{kernel.SourceScreening, helper(kernel.SourceScreening), factoryd.BriefFacts{}},
+	{kernel.SourceProver, helper(kernel.SourceProver), factoryd.BriefFacts{}},
 	{policy.SourceToolRequest, func(b *builder, n int64, status string) kernel.Task {
 		parent := b.parentCard()
 		br, err := factoryd.ToolCard(parent, factoryd.ImagePark{Task: parent.ID, Project: Project, Target: "ripgrep",
@@ -568,54 +568,54 @@ var agentSources = []agentSource{
 		t.Parent, t.ToolImage = parent.ID, "ripgrep"
 		return t
 	}, factoryd.BriefFacts{Name: "ripgrep 14.1", Of: "ripgrep"}},
-	{factoryd.SourceRoll, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, factoryd.SourceRoll, 3*time.Hour, factoryd.RollBrief(rollSummary(), rollChanges))
+	{kernel.SourceRoll, func(b *builder, n int64, status string) kernel.Task {
+		return b.briefed(n, status, kernel.SourceRoll, 3*time.Hour, factoryd.RollBrief(rollSummary(), rollChanges))
 	}, factoryd.BriefFacts{Name: "factoryd, gateway"}},
-	{factoryd.SourceMainFix, func(b *builder, n int64, status string) kernel.Task {
+	{kernel.SourceMainFix, func(b *builder, n int64, status string) kernel.Task {
 		br, said := factoryd.MainFixCard(3380, mainRedSHA, "test", "https://git.example/sf/code/actions/runs/3380", b.now.Add(-50*time.Minute))
-		t := b.briefed(n, status, factoryd.SourceMainFix, 3*time.Hour, br)
+		t := b.briefed(n, status, kernel.SourceMainFix, 3*time.Hour, br)
 		t.Moments = said
 		return t
 	}, factoryd.BriefFacts{Name: "test"}},
-	{factoryd.SourceRevert, func(b *builder, n int64, status string) kernel.Task {
+	{kernel.SourceRevert, func(b *builder, n int64, status string) kernel.Task {
 		br, said := factoryd.RevertCard(factoryd.QueuePause{SHA: mainRedSHA, RunID: 3380, FixTask: TaskID(2089), Since: b.now.Add(-5 * time.Hour)})
-		t := b.briefed(n, status, factoryd.SourceRevert, 3*time.Hour, br)
+		t := b.briefed(n, status, kernel.SourceRevert, 3*time.Hour, br)
 		t.Moments = said
 		return t
 	}, factoryd.BriefFacts{}},
-	{factoryd.SourceGroupRevert, func(b *builder, n int64, status string) kernel.Task {
+	{kernel.SourceGroupRevert, func(b *builder, n int64, status string) kernel.Task {
 		plan := kernel.Task{IssueNumber: 1990, PlanName: "board export"}
 		merges := []kernel.Task{{IssueNumber: 2004, MergeCommit: "ea6d0655f05a"}, {IssueNumber: 2002, MergeCommit: "7c41d9e2b8a0"}, {IssueNumber: 2001, MergeCommit: "1f9e3c5a7b2d"}}
-		return b.briefed(n, status, factoryd.SourceGroupRevert, 3*time.Hour,
+		return b.briefed(n, status, kernel.SourceGroupRevert, 3*time.Hour,
 			factoryd.GroupRevertBrief(plan, merges, factoryd.RevertConflict("internal/factoryd/fund.go")))
 	}, factoryd.BriefFacts{Name: "board export"}},
-	{factoryd.SourceChainRepair, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, factoryd.SourceChainRepair, 3*time.Hour, factoryd.RepairCard(Repository, chainSHA,
+	{kernel.SourceChainRepair, func(b *builder, n int64, status string) kernel.Task {
+		return b.briefed(n, status, kernel.SourceChainRepair, 3*time.Hour, factoryd.RepairCard(Repository, chainSHA,
 			[]string{factoryd.RequiredContextLine("factory/roll", "failure")}, "https://git.example/sf/code/actions/runs/88", []int64{2064}))
 	}, factoryd.BriefFacts{Name: Repository}},
-	{factoryd.SourceAlert, func(b *builder, n int64, status string) kernel.Task {
-		t := b.briefed(n, status, factoryd.SourceAlert, 3*time.Hour, factoryd.AlertIssue(fiveXX, Project, "factory", nil))
+	{kernel.SourceAlert, func(b *builder, n int64, status string) kernel.Task {
+		t := b.briefed(n, status, kernel.SourceAlert, 3*time.Hour, factoryd.AlertIssue(fiveXX, Project, "factory", nil))
 		t.Author, t.AlertFingerprint, t.Moments = "factory-agent", fiveXX.Fingerprint, kernel.Moments{factoryd.AlertStart(fiveXX)}
 		return t
 	}, factoryd.BriefFacts{Name: "5xx rate above 5 %", Of: "factoryd"}},
-	{factoryd.SourceGitHubSync, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, factoryd.SourceGitHubSync, 3*time.Hour, factoryd.GitHubSyncCard("acme/app", "abc1234def5678901234", "sebastian", 3))
+	{kernel.SourceGitHubSync, func(b *builder, n int64, status string) kernel.Task {
+		return b.briefed(n, status, kernel.SourceGitHubSync, 3*time.Hour, factoryd.GitHubSyncCard("acme/app", "abc1234def5678901234", "sebastian", 3))
 	}, factoryd.BriefFacts{Name: "acme/app"}},
-	{factoryd.SourceSchemaCopy, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, factoryd.SourceSchemaCopy, 3*time.Hour, factoryd.SchemaCopyCard(forge.PullRequestRef{Number: 2071,
+	{kernel.SourceSchemaCopy, func(b *builder, n int64, status string) kernel.Task {
+		return b.briefed(n, status, kernel.SourceSchemaCopy, 3*time.Hour, factoryd.SchemaCopyCard(forge.PullRequestRef{Number: 2071,
 			URL: "https://git.example/sf/infra/pulls/2071"}, "sf/infra", "ea6d0655f05a", []string{"factory/schema/policy.schema.json"},
 			"Forgejo still reported pull request #2071 as not mergeable after 10s"))
 	}, factoryd.BriefFacts{Name: "sf/infra"}},
-	{factoryd.SourceTemplateUpdate, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, factoryd.SourceTemplateUpdate, 3*time.Hour, factoryd.TemplateUpdateCard("go-service", 14, ".forgejo/workflows/ci.yml, Dockerfile"))
+	{kernel.SourceTemplateUpdate, func(b *builder, n int64, status string) kernel.Task {
+		return b.briefed(n, status, kernel.SourceTemplateUpdate, 3*time.Hour, factoryd.TemplateUpdateCard("go-service", 14, ".forgejo/workflows/ci.yml, Dockerfile"))
 	}, factoryd.BriefFacts{Name: "go-service"}},
-	{factoryd.SourceFollow, func(b *builder, n int64, status string) kernel.Task {
-		brief := factoryd.SourceBriefs[factoryd.SourceFollow](factoryd.BriefFacts{Name: "openbao"})
+	{kernel.SourceFollow, func(b *builder, n int64, status string) kernel.Task {
+		brief := factoryd.SourceBriefs[kernel.SourceFollow](factoryd.BriefFacts{Name: "openbao"})
 		brief.Body = "The follow routine moves part openbao, lane human, to the versions of the upstream lists.\n\n- ghcr.io/openbao/openbao: 2.6.3 to 2.7.3"
-		return b.briefed(n, status, factoryd.SourceFollow, 3*time.Hour, brief)
+		return b.briefed(n, status, kernel.SourceFollow, 3*time.Hour, brief)
 	}, factoryd.BriefFacts{Name: "openbao"}},
-	{factoryd.SourceImageRemoval, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, factoryd.SourceImageRemoval, 3*time.Hour, factoryd.ImageRemovalCard("opencode-worker-heavy", Project))
+	{kernel.SourceImageRemoval, func(b *builder, n int64, status string) kernel.Task {
+		return b.briefed(n, status, kernel.SourceImageRemoval, 3*time.Hour, factoryd.ImageRemovalCard("opencode-worker-heavy", Project))
 	}, factoryd.BriefFacts{Name: "opencode-worker-heavy"}},
 }
 
@@ -635,7 +635,7 @@ func helper(source string) func(b *builder, n int64, status string) kernel.Task 
 // helperParent is the card a helper task of source is a step of: plan
 // #1947 for its prover, #2003 for its screening.
 func (b *builder) helperParent(source string) kernel.Task {
-	if source == factoryd.SourceProver {
+	if source == kernel.SourceProver {
 		return b.out[slices.IndexFunc(b.out, func(fx Fixture) bool { return fx.Task.ID == plan1947ID })].Task
 	}
 	return b.parentCard()
@@ -689,90 +689,90 @@ func escalates(source, by string, q func(b *builder) factoryd.HumanQuestion) fun
 }
 
 var humanSources = []humanSource{
-	{factoryd.SourceRollRefused, escalates(factoryd.SourceRollRefused, "factoryd", func(*builder) factoryd.HumanQuestion {
+	{kernel.SourceRollRefused, escalates(kernel.SourceRollRefused, "factoryd", func(*builder) factoryd.HumanQuestion {
 		names, lines := factoryd.RollRefusal(map[string]string{
 			"factoryd": factoryd.NoSignature("sf/factory-gateway", "sha256:9a1f0c7e").Error(),
 			"gateway":  factoryd.ForeignSignature("sf/factory-gateway", "sha256:9a1f0c7e", 1).Error()})
 		return factoryd.RollRefusedQuestion("50f5db9", names, lines, "https://git.example/sf/code/actions/runs/3391")
 	}), factoryd.BriefFacts{Name: "factoryd, gateway"}},
-	{factoryd.SourceRollFailed, escalates(factoryd.SourceRollFailed, "the roller", func(*builder) factoryd.HumanQuestion {
+	{kernel.SourceRollFailed, escalates(kernel.SourceRollFailed, "the roller", func(*builder) factoryd.HumanQuestion {
 		title, _, _ := strings.Cut(rollSummary(), "\n\n")
 		return factoryd.RollFailedQuestion([]factoryd.RollFailure{{Title: title, Issue: 2088}, {Title: title, Issue: 2089},
 			{Title: title, Issue: 2090}})
 	}), factoryd.BriefFacts{Name: "3"}},
-	{factoryd.SourceFollowFailed, escalates(factoryd.SourceFollowFailed, "the follow routine", func(*builder) factoryd.HumanQuestion {
+	{kernel.SourceFollowFailed, escalates(kernel.SourceFollowFailed, "the follow routine", func(*builder) factoryd.HumanQuestion {
 		return factoryd.FollowFailedQuestion(factoryd.FollowMoveInput{Project: "demo", Part: "litellm", Lane: "alone", PR: 2101,
 			Moves: []string{"ghcr.io/berriai/litellm: 1.102.4 to 1.108.17"}, After: "The migration does not go back.", Notes: "https://github.com/BerriAI/litellm/releases"},
 			factoryd.FollowFailure{Why: "the status “flux/flux-system” of the merge commit 4f2b175 is failure: HelmRelease platform/litellm: upgrade retries exhausted",
 				Merged: true, Commit: "4f2b175a6d53", Returned: factoryd.FollowReturned{PR: 2102, Held: true}})
 	}), factoryd.BriefFacts{Name: "litellm"}},
-	{factoryd.SourceRerun, escalates(factoryd.SourceRerun, "factoryd", func(*builder) factoryd.HumanQuestion {
+	{kernel.SourceRerun, escalates(kernel.SourceRerun, "factoryd", func(*builder) factoryd.HumanQuestion {
 		return factoryd.RerunQuestion(3380, mainRedSHA, "test", []string{factoryd.LostRunnerLine("test, https://git.example/sf/code/actions/runs/3380/jobs/0", "", 0, time.Time{}, new(kernel.Moments))},
 			nil, factoryd.RerunWhy(nil, nil, same))
 	}), factoryd.BriefFacts{Name: "test"}},
-	{factoryd.SourceStillRed, escalates(factoryd.SourceStillRed, "factoryd", func(*builder) factoryd.HumanQuestion {
+	{kernel.SourceStillRed, escalates(kernel.SourceStillRed, "factoryd", func(*builder) factoryd.HumanQuestion {
 		return factoryd.StillRedQuestion(3384, mainRedSHA, factoryd.StillRedRemedy(false, 2090), "https://git.example/sf/code/actions/runs/3384")
 	}), factoryd.BriefFacts{}},
-	{factoryd.SourceChainStall, escalates(factoryd.SourceChainStall, "the chain poller", func(b *builder) factoryd.HumanQuestion {
+	{kernel.SourceChainStall, escalates(kernel.SourceChainStall, "the chain poller", func(b *builder) factoryd.HumanQuestion {
 		return factoryd.StallQuestion(Repository, chainSHA, b.now.Add(-160*time.Minute), []string{factoryd.RequiredContextLine("factory/roll", "pending")}, []int64{2064})
 	}), factoryd.BriefFacts{Name: Repository}},
-	{factoryd.SourceChat, func(b *builder, group, name string, n int64) Fixture {
+	{kernel.SourceChat, func(b *builder, group, name string, n int64) Fixture {
 		q := factoryd.HumanQuestion{Ask: "Should the factory move the nightly snapshots off the cluster to S3?",
 			Why:     "Only a human sets where the snapshots go, and the human asked in the chat to keep the board when the cluster is lost.",
 			Info:    "Today the snapshots sit on the cluster's volume beside Postgres, so they share its fate. S3 costs about 0.02 EUR a month for 30 snapshots.",
 			Choices: []factoryd.QuestionChoice{{Value: "s3", Label: "Move them to S3"}, {Value: factoryd.AnswerPark, Label: "Keep them on the cluster"}}}
-		return b.human(group, name, n, factoryd.SourceChat, "sebastian", factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat}, 35*time.Minute)
+		return b.human(group, name, n, kernel.SourceChat, "sebastian", factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: kernel.ViaChat}, 35*time.Minute)
 	}, factoryd.BriefFacts{}},
-	{factoryd.SourceChatBudget, func(b *builder, group, name string, n int64) Fixture {
+	{kernel.SourceChatBudget, func(b *builder, group, name string, n int64) Fixture {
 		chat := kernel.Task{ID: factoryd.ChatTaskID(Project, time.Time{}, b.now), BudgetEUR: 5, SpentEUR: 5.02}
-		fx := b.filedHuman(group, name, n, factoryd.SourceChatBudget, "", factoryd.ChatBudgetQuestion(chat), 35*time.Minute)
+		fx := b.filedHuman(group, name, n, kernel.SourceChatBudget, "", factoryd.ChatBudgetQuestion(chat), 35*time.Minute)
 		fx.Task.Parent, fx.Task.BudgetEUR = chat.ID, chat.BudgetEUR
 		fx.Brief = factoryd.BriefFacts{Name: chat.ID[len(chat.ID)-len("2006-01"):]}
 		return fx
 	}, factoryd.BriefFacts{}},
-	{factoryd.SourceMonthCap, func(b *builder, group, name string, n int64) Fixture {
+	{kernel.SourceMonthCap, func(b *builder, group, name string, n int64) Fixture {
 		q := factoryd.MonthCapCardQuestion(450, factoryd.MonthSpend{Month: b.now.UTC().Format("2006-01"), EUR: 450.12}, "https://git.example/sf/infra/src/commit/9d2e4f1/factory/policy.yaml#L12", b.now)
-		return b.filedHuman(group, name, n, factoryd.SourceMonthCap, "", q, 35*time.Minute)
+		return b.filedHuman(group, name, n, kernel.SourceMonthCap, "", q, 35*time.Minute)
 	}, factoryd.BriefFacts{Name: "450.00 EUR"}},
-	{factoryd.SourceFreezeCard, func(b *builder, group, name string, n int64) Fixture {
+	{kernel.SourceFreezeCard, func(b *builder, group, name string, n int64) Fixture {
 		q := factoryd.FreezeQuestion(factoryd.FreezeEvent{Class: "coder", Reset: b.now.Add(5 * time.Hour).UTC().Format(time.RFC3339),
 			Words: "rate limit exceeded: the weekly limit resets later"}, 3, b.now, b.now.Add(-35*time.Minute))
-		fx := b.filedHuman(group, name, n, factoryd.SourceFreezeCard, "", q, 35*time.Minute)
+		fx := b.filedHuman(group, name, n, kernel.SourceFreezeCard, "", q, 35*time.Minute)
 		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{Name: "coder"}},
-	{factoryd.SourceAnswerRepair, escalates(factoryd.SourceAnswerRepair, "factoryd", func(*builder) factoryd.HumanQuestion {
+	{kernel.SourceAnswerRepair, escalates(kernel.SourceAnswerRepair, "factoryd", func(*builder) factoryd.HumanQuestion {
 		return factoryd.AnswerRepairQuestion("plan-namer", "#1947", []string{"name: empty"}, "each plan keeps its title as its name")
 	}), factoryd.BriefFacts{Name: "plan-namer"}},
-	{factoryd.SourceConfig, escalates(factoryd.SourceConfig, "factoryd", func(*builder) factoryd.HumanQuestion {
+	{kernel.SourceConfig, escalates(kernel.SourceConfig, "factoryd", func(*builder) factoryd.HumanQuestion {
 		bad := policy.ProjectConfig{Repository: Repository, MergeRule: policy.MergeHuman, Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder,
 			Budget: &policy.ProjectBudget{MonthEUR: -5}}
 		reason := policy.InFile(policy.ProjectFile(Project), bad.Validate(Project))
 		return factoryd.ConfigRejectedQuestion("factory", "9d2e4f1a7c", "https://git.example/sf/infra/src/commit/9d2e4f1a7c/factory",
 			factoryd.ConfigStays(policy.Version{ID: 412, Commit: "61b0c2e9d4"}, true), reason.Error())
 	}), factoryd.BriefFacts{Name: "factory/"}},
-	{factoryd.SourceProductionHeld, func(b *builder, group, name string, n int64) Fixture {
+	{kernel.SourceProductionHeld, func(b *builder, group, name string, n int64) Fixture {
 		since := b.now.Add(-7 * time.Hour)
 		groups := []factoryd.Group{{Plan: plan1947ID, Issue: 1947, Name: "empty commit fires gate", Children: map[string]int{"merged": 1, "queued": 2}}}
 		plans := []factoryd.HoldPlan{{Issue: 1947, Name: "empty commit fires gate", Merged: 1, Total: 3, WaitsOn: []factoryd.HoldWait{{Issue: 2100, Status: "queued"}, {Issue: 2101, Status: "waiting-human"}}}}
-		fix := kernel.Task{IssueNumber: 2090, Source: factoryd.SourceMainFix}
+		fix := kernel.Task{IssueNumber: 2090, Source: kernel.SourceMainFix}
 		q := factoryd.HoldQuestion(Project, since, b.now, groups, []kernel.Task{fix}, plans)
-		return b.escalated(group, name, n, factoryd.SourceProductionHeld, "the production hold", q, factoryd.HoldFacts(plans, since), 35*time.Minute)
+		return b.escalated(group, name, n, kernel.SourceProductionHeld, "the production hold", q, factoryd.HoldFacts(plans, since), 35*time.Minute)
 	}, factoryd.BriefFacts{Name: Project}},
-	{factoryd.SourcePlatformDeaths, func(b *builder, group, name string, n int64) Fixture {
+	{kernel.SourcePlatformDeaths, func(b *builder, group, name string, n int64) Fixture {
 		q := platformDeathsQuestion(b)
-		fx := b.filedHuman(group, name, n, factoryd.SourcePlatformDeaths, "", q, 35*time.Minute)
+		fx := b.filedHuman(group, name, n, kernel.SourcePlatformDeaths, "", q, 35*time.Minute)
 		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{}},
-	{factoryd.SourceProviderOutage, func(b *builder, group, name string, n int64) Fixture {
+	{kernel.SourceProviderOutage, func(b *builder, group, name string, n int64) Fixture {
 		since := b.now.Add(-43 * time.Minute)
 		q := factoryd.ProviderOutageQuestion([]factoryd.WaitingStep{
 			{CaseID: 31, TaskID: TaskID(2100), Repository: Repository, Issue: 2100, Kind: factoryd.CaseSessionCap, Problem: "This card reached its session cap.", Since: since,
 				Found: "waits on the model provider: the model refused the call (429): rate limit reached"},
 			{CaseID: 32, TaskID: TaskID(2101), Repository: Repository, Issue: 2101, Kind: factoryd.CasePlanQuestion, Problem: "Which repository do you mean?", Since: b.now.Add(-17 * time.Minute)},
 		}, since, b.now)
-		fx := b.filedHuman(group, name, n, factoryd.SourceProviderOutage, "", q, 35*time.Minute)
+		fx := b.filedHuman(group, name, n, kernel.SourceProviderOutage, "", q, 35*time.Minute)
 		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{}},
@@ -1022,21 +1022,21 @@ func (b *builder) caseKinds() {
 		case factoryd.CaseHumanCard:
 			b.out = append(b.out, b.humanIssue(GroupCase, name, b.next(), humanIssueTitle, humanIssueBody, factoryd.IssueQuestion(humanIssueTitle, humanIssueBody, "alice", true), 3*time.Hour))
 		case factoryd.CaseJudgmentBudget:
-			b.out = append(b.out, humanSourceOf(factoryd.SourceChatBudget).file(b, GroupCase, name, b.next()))
+			b.out = append(b.out, humanSourceOf(kernel.SourceChatBudget).file(b, GroupCase, name, b.next()))
 		case factoryd.CaseFactoryMonthCap:
-			b.out = append(b.out, humanSourceOf(factoryd.SourceMonthCap).file(b, GroupCase, name, b.next()))
+			b.out = append(b.out, humanSourceOf(kernel.SourceMonthCap).file(b, GroupCase, name, b.next()))
 		case factoryd.CaseProviderFreeze:
-			b.out = append(b.out, humanSourceOf(factoryd.SourceFreezeCard).file(b, GroupCase, name, b.next()))
+			b.out = append(b.out, humanSourceOf(kernel.SourceFreezeCard).file(b, GroupCase, name, b.next()))
 		case factoryd.CasePlatformDeaths:
-			b.out = append(b.out, humanSourceOf(factoryd.SourcePlatformDeaths).file(b, GroupCase, name, b.next()))
+			b.out = append(b.out, humanSourceOf(kernel.SourcePlatformDeaths).file(b, GroupCase, name, b.next()))
 		case factoryd.CaseProviderOutage:
-			b.out = append(b.out, humanSourceOf(factoryd.SourceProviderOutage).file(b, GroupCase, name, b.next()))
+			b.out = append(b.out, humanSourceOf(kernel.SourceProviderOutage).file(b, GroupCase, name, b.next()))
 		case factoryd.CaseRedMain:
-			b.out = append(b.out, humanSourceOf(factoryd.SourceStillRed).file(b, GroupCase, name, b.next()))
+			b.out = append(b.out, humanSourceOf(kernel.SourceStillRed).file(b, GroupCase, name, b.next()))
 		case factoryd.CaseRollHeld:
-			b.out = append(b.out, humanSourceOf(factoryd.SourceProductionHeld).file(b, GroupCase, name, b.next()))
+			b.out = append(b.out, humanSourceOf(kernel.SourceProductionHeld).file(b, GroupCase, name, b.next()))
 		case factoryd.CaseConfigRefused:
-			b.out = append(b.out, humanSourceOf(factoryd.SourceConfig).file(b, GroupCase, name, b.next()))
+			b.out = append(b.out, humanSourceOf(kernel.SourceConfig).file(b, GroupCase, name, b.next()))
 		case factoryd.CaseMonitorFlag:
 			b.out = append(b.out, b.flag(GroupCase, name, "wait_over_bound"))
 		case factoryd.CasePlanQuestion, factoryd.CasePlanConfirmation:
@@ -1172,7 +1172,7 @@ func (b *builder) infoRequest(group, name string, over func(*kernel.Task, *facto
 	words := factoryd.AskFacts{Question: "Which Hetzner location does the load test's server use, fsn1 or nbg1?",
 		Tried: "the load test's README and the project's environment file, which name no location", Needs: "the location the server should run in"}
 	reason := factoryd.InfoRequestReason(words.Question, words.Tried, words.Needs)
-	e := kernel.Event{TaskID: t.ID, Kind: factoryd.EventQuestionAsked, Detail: roundTrip(factoryd.InfoRequestRow(t, f, reason, &words, 40000+n*3, b.now.Add(-45*time.Minute), same, same))}
+	e := kernel.Event{TaskID: t.ID, Kind: kernel.EventQuestionAsked, Detail: roundTrip(factoryd.InfoRequestRow(t, f, reason, &words, 40000+n*3, b.now.Add(-45*time.Minute), same, same))}
 	opened, err := factoryd.CaseFromAsk(t, e, "")
 	if err != nil {
 		panic(err)
@@ -1192,7 +1192,7 @@ const (
 // captured: out of money with eight audit findings open, twelve buttons on
 // its face.
 func (b *builder) card2004(group, name string) Fixture {
-	t := b.card(2004, "waiting-human", factoryd.SourcePlan, 24*time.Hour, liveText(2004))
+	t := b.card(2004, "waiting-human", kernel.SourcePlan, 24*time.Hour, liveText(2004))
 	t.ID, t.Parent, t.PlanKey, t.Author = "t-e758758121d7", "t-365470f78d3b", "floor-acceptance", "controller"
 	t.BudgetEUR, t.SpentEUR, t.PRNumber, t.RiskClass, t.Rung = 5.7, 5.36452216, 2085, "normal", factoryd.RungFrontier
 	t.Gate, t.GateSince, t.Usage.Attempts = factoryd.GateChecks, b.ago(80*time.Minute), 2
@@ -1243,7 +1243,7 @@ func (b *builder) card2004(group, name string) Fixture {
 // card2091 is #2091 as the board read it, its ask as captured: the weekly
 // bump a routine filed, asking how to get pins its sandbox cannot resolve.
 func (b *builder) card2091(group, name string) Fixture {
-	t := b.briefed(2091, "waiting-human", factoryd.SourceRoutine, 4*time.Hour, factoryd.RoutineCard(weeklyBump,
+	t := b.briefed(2091, "waiting-human", kernel.SourceRoutine, 4*time.Hour, factoryd.RoutineCard(weeklyBump,
 		"Bump every pinned outside input to its newest release in one pull request: about 60 pins of image digests, the Debian snapshot, Go, the tools, buildkit. "+
 			"Read each from its upstream host, update its sha256 and version, and run the reproducible build."))
 	t.ID, t.Author, t.AuthorWriter, t.SpentEUR, t.PRNumber = "t-91c0b42e7d35", "factory-agent", false, 0.01, 0
@@ -1280,7 +1280,7 @@ func (b *builder) flag(group, name, flag string) Fixture {
 	if fc.wait != "" {
 		since := b.now.Add(-fc.since).UTC().Format(time.RFC3339)
 		state = fc.wait + "|" + since
-		extra = map[string]any{"wait": fc.wait, "owner_rung": 0, "since": since, "bound": factoryd.DurationText(policy.DefaultWaits.Bound(fc.wait))}
+		extra = map[string]any{"wait": fc.wait, "owner_rung": 0, "since": since, "bound": textutil.DurationText(policy.DefaultWaits.Bound(fc.wait))}
 	}
 	maps.Copy(extra, fc.facts)
 	extra["flag"], extra["detail"], extra["state"] = flag, fc.detail, state
@@ -1438,7 +1438,7 @@ func (b *builder) planAsk(group, name string, confirm bool) Fixture {
 		row = factoryd.ConfirmationRow(q, 1, 1)
 	}
 	p.Questions = []factoryd.PlanQuestion{q}
-	e := kernel.Event{TaskID: t.ID, Kind: factoryd.EventQuestionAsked, Detail: roundTrip(row)}
+	e := kernel.Event{TaskID: t.ID, Kind: kernel.EventQuestionAsked, Detail: roundTrip(row)}
 	opened, err := factoryd.CaseFromAsk(t, e, "")
 	if err != nil {
 		panic(err)
@@ -1528,7 +1528,7 @@ func idsOf(cs []factoryd.PlanCriterion) []string {
 // card1850 is plan #1850 as the board read it, its texts as captured: its
 // last card closed without a merge, so no test judged its five criteria.
 func (b *builder) card1850(group, name string) Fixture {
-	t := b.card(1850, "done", factoryd.SourceWebhook, 3*24*time.Hour, liveText(1850))
+	t := b.card(1850, "done", kernel.SourceWebhook, 3*24*time.Hour, liveText(1850))
 	t.ID, t.Track, t.PlanName, t.PRNumber, t.MergeCommit, t.BudgetEUR, t.SpentEUR = "t-92f610a3a9bf", policy.TrackPlan, "one face for every card", 0, "", 6.69, 2.51
 	p := &factoryd.Plan{
 		Summary: "Revision 5, cut after #1904's third pod eviction ate its unpushed work; the spec and glossary are the humans' confirmed ones and stand unchanged, and the three test criteria file under new ids that name their revision-4 originals in replaces.",
@@ -1633,7 +1633,7 @@ func (b *builder) actions() {
 			})
 		case factoryd.ActRestartPlan:
 			fx = b.agentCase(GroupAction, name, factoryd.CaseFindingsRepeated, func(t *kernel.Task, f *factoryd.CaseFacts) {
-				t.Source, t.Parent, t.PlanKey = factoryd.SourcePlan, plan1947ID, "reconciled-head-merge"
+				t.Source, t.Parent, t.PlanKey = kernel.SourcePlan, plan1947ID, "reconciled-head-merge"
 				f.Plan, f.PlanIssue, f.PlanName, f.PlanStatus = plan1947ID, 1947, "empty commit fires gate", "done"
 			})
 		case factoryd.ActAnswerCriteria, factoryd.ActGrantCriteria, factoryd.ActConfirmCriteria:
@@ -1641,7 +1641,7 @@ func (b *builder) actions() {
 		case factoryd.ActRunCriteria:
 			fx = b.neverJudged(GroupAction, name)
 		case factoryd.ActDeployNow:
-			fx = humanSourceOf(factoryd.SourceProductionHeld).file(b, GroupAction, name, b.next())
+			fx = humanSourceOf(kernel.SourceProductionHeld).file(b, GroupAction, name, b.next())
 		case factoryd.ActSettle:
 			fx = b.flag(GroupAction, name, "queued_over_bound")
 		case factoryd.ActSalvage:
@@ -1684,7 +1684,7 @@ func (b *builder) cards() {
 		}
 		return func(n int64) kernel.Task { return agentSources[i].card(b, n, "queued") }
 	}
-	agent("direct work card", "running", factoryd.SourceWebhook, func(n int64) kernel.Task {
+	agent("direct work card", "running", kernel.SourceWebhook, func(n int64) kernel.Task {
 		return b.issue(n, "running", 4*time.Hour, "Redo the census fixes on current main: PR #1909 went stale under the face work",
 			"PR #1909 went stale while the face work landed. Redo its census fixes on current main and open a new pull request.")
 	})
@@ -1700,31 +1700,31 @@ func (b *builder) cards() {
 	delta := b.planChild(b.next(), "queued", "delta-1", 50*time.Minute)
 	b.out = append(b.out, Fixture{Group: GroupCard, Kind: "delta card", Task: delta, Facts: facts(delta, "")})
 
-	agent("retry replacement", "queued", factoryd.SourceWebhook, func(n int64) kernel.Task {
+	agent("retry replacement", "queued", kernel.SourceWebhook, func(n int64) kernel.Task {
 		old := b.oldCard()
 		t := b.card(n, "queued", old.Source, 2*time.Hour, factoryd.RetryObjective(old, failedWhy, same))
 		t.ID, t.Parent, t.PlanKey, t.Why, t.Summary = factoryd.RetryID(old.ID), old.Parent, old.PlanKey, old.Why, old.Summary
 		return t
 	})
-	agent("successor", "queued", factoryd.SourceSuccessor, sourced(factoryd.SourceSuccessor))
-	agent("delegated card", "queued", factoryd.SourceDelegate, sourced(factoryd.SourceDelegate))
-	for _, s := range []string{factoryd.SourceScreening, factoryd.SourceProver} {
+	agent("successor", "queued", kernel.SourceSuccessor, sourced(kernel.SourceSuccessor))
+	agent("delegated card", "queued", kernel.SourceDelegate, sourced(kernel.SourceDelegate))
+	for _, s := range []string{kernel.SourceScreening, kernel.SourceProver} {
 		card := helper(s)
 		agent("helper task: "+s, "done", s, func(n int64) kernel.Task { return card(b, n, "done") })
 	}
 	agent("tool request", "queued", policy.SourceToolRequest, sourced(policy.SourceToolRequest))
-	agent("roll", "done", factoryd.SourceRoll, sourced(factoryd.SourceRoll))
-	agent("main fix", "running", factoryd.SourceMainFix, sourced(factoryd.SourceMainFix))
-	agent("revert", "running", factoryd.SourceRevert, sourced(factoryd.SourceRevert))
-	agent("group revert", "queued", factoryd.SourceGroupRevert, sourced(factoryd.SourceGroupRevert))
-	agent("chain repair (agent)", "running", factoryd.SourceChainRepair, sourced(factoryd.SourceChainRepair))
-	agent("alert (agent)", "failed", factoryd.SourceAlert, sourced(factoryd.SourceAlert))
-	agent("routine (agent)", "queued", factoryd.SourceRoutine, sourced(factoryd.SourceRoutine))
-	agent("template update", "in-review", factoryd.SourceTemplateUpdate, sourced(factoryd.SourceTemplateUpdate))
-	agent("schema copy", "in-review", factoryd.SourceSchemaCopy, sourced(factoryd.SourceSchemaCopy))
-	agent("GitHub sync", "in-review", factoryd.SourceGitHubSync, sourced(factoryd.SourceGitHubSync))
-	agent("follow", "in-review", factoryd.SourceFollow, sourced(factoryd.SourceFollow))
-	agent("image removal", "queued", factoryd.SourceImageRemoval, sourced(factoryd.SourceImageRemoval))
+	agent("roll", "done", kernel.SourceRoll, sourced(kernel.SourceRoll))
+	agent("main fix", "running", kernel.SourceMainFix, sourced(kernel.SourceMainFix))
+	agent("revert", "running", kernel.SourceRevert, sourced(kernel.SourceRevert))
+	agent("group revert", "queued", kernel.SourceGroupRevert, sourced(kernel.SourceGroupRevert))
+	agent("chain repair (agent)", "running", kernel.SourceChainRepair, sourced(kernel.SourceChainRepair))
+	agent("alert (agent)", "failed", kernel.SourceAlert, sourced(kernel.SourceAlert))
+	agent("routine (agent)", "queued", kernel.SourceRoutine, sourced(kernel.SourceRoutine))
+	agent("template update", "in-review", kernel.SourceTemplateUpdate, sourced(kernel.SourceTemplateUpdate))
+	agent("schema copy", "in-review", kernel.SourceSchemaCopy, sourced(kernel.SourceSchemaCopy))
+	agent("GitHub sync", "in-review", kernel.SourceGitHubSync, sourced(kernel.SourceGitHubSync))
+	agent("follow", "in-review", kernel.SourceFollow, sourced(kernel.SourceFollow))
+	agent("image removal", "queued", kernel.SourceImageRemoval, sourced(kernel.SourceImageRemoval))
 
 	b.out = append(b.out, b.humanIssue(GroupCard, "human issue", b.next(), humanIssueTitle, humanIssueBody,
 		factoryd.IssueQuestion(humanIssueTitle, humanIssueBody, "alice", true), 2*time.Hour))
@@ -1734,17 +1734,17 @@ func (b *builder) cards() {
 	b.out = append(b.out, b.card2101(GroupCard, "workflow-files card"))
 	movedTitle, movedBody := "Board export: keep the nightly snapshots", "Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots."
 	b.out = append(b.out, b.humanIssue(GroupCard, "card moved to a human", b.next(), movedTitle, movedBody, factoryd.MovedQuestion(movedTitle, movedBody, "sebastian"), 2*time.Hour))
-	pr := b.filedHuman(GroupCard, "factory pull request on a project without agents", b.next(), factoryd.SourceTemplateUpdate, "",
+	pr := b.filedHuman(GroupCard, "factory pull request on a project without agents", b.next(), kernel.SourceTemplateUpdate, "",
 		factoryd.FactoryPRQuestion(factoryd.TemplateUpdateCard("go-service", 14, ".forgejo/workflows/ci.yml, Dockerfile"), 14, "https://git.example/sf/code/pulls/14", ""), 2*time.Hour)
 	pr.Task.PRNumber = 14
 	b.out = append(b.out, pr)
-	b.out = append(b.out, humanSourceOf(factoryd.SourceChat).file(b, GroupCard, "chat escalation", b.next()))
+	b.out = append(b.out, humanSourceOf(kernel.SourceChat).file(b, GroupCard, "chat escalation", b.next()))
 	firing := factoryd.AlertQuestion(fiveXX, Project, "factory", factoryd.AlertHumanWhy(kernel.Project{Agents: policy.AgentsNone}, fiveXX),
 		factoryd.AlertIssue(fiveXX, Project, "factory", nil).Body)
-	b.out = append(b.out, b.escalated(GroupCard, "alert (human)", b.next(), factoryd.SourceAlert, "factoryd", firing, nil, 2*time.Hour))
+	b.out = append(b.out, b.escalated(GroupCard, "alert (human)", b.next(), kernel.SourceAlert, "factoryd", firing, nil, 2*time.Hour))
 	// a human kept the card, and the alert cleared: the intake puts the
 	// cleared face on the card, its live ask and the ask's row (AlertOnCard)
-	cleared := b.escalated(GroupCard, "alert that cleared (human)", b.next(), factoryd.SourceAlert, "factoryd", firing, nil, 3*time.Hour)
+	cleared := b.escalated(GroupCard, "alert that cleared (human)", b.next(), kernel.SourceAlert, "factoryd", firing, nil, 3*time.Hour)
 	until := fiveXX.StartsAt.Add(52 * time.Minute)
 	var set, face map[string]any
 	cleared.Task, set, face = factoryd.AlertOnCard(cleared.Task, *cleared.Case,
@@ -1759,16 +1759,16 @@ func (b *builder) cards() {
 	maps.Copy(row, face)
 	cleared.Ask.Detail = roundTrip(row)
 	b.out = append(b.out, cleared)
-	b.out = append(b.out, humanSourceOf(factoryd.SourceChainStall).file(b, GroupCard, "chain stall", b.next()))
-	b.out = append(b.out, b.filedHuman(GroupCard, "chain repair (human)", b.next(), factoryd.SourceChainRepair, "",
+	b.out = append(b.out, humanSourceOf(kernel.SourceChainStall).file(b, GroupCard, "chain stall", b.next()))
+	b.out = append(b.out, b.filedHuman(GroupCard, "chain repair (human)", b.next(), kernel.SourceChainRepair, "",
 		factoryd.RepairQuestion(Repository, chainSHA, []string{factoryd.RequiredContextLine("deploy/staging", "failure")}, "https://git.example/sf/code/actions/runs/88", nil), 2*time.Hour))
 	for _, s := range []struct{ name, source string }{
-		{"roll refused", factoryd.SourceRollRefused}, {"roll failed", factoryd.SourceRollFailed}, {"follow failed", factoryd.SourceFollowFailed}, {"rerun", factoryd.SourceRerun},
-		{"still red", factoryd.SourceStillRed}, {"config rejected", factoryd.SourceConfig}, {"month cap", factoryd.SourceMonthCap},
-		{"provider freeze", factoryd.SourceFreezeCard},
-		{"judgment budget", factoryd.SourceChatBudget}, {"production held", factoryd.SourceProductionHeld},
-		{"platform deaths", factoryd.SourcePlatformDeaths},
-		{"provider outage", factoryd.SourceProviderOutage},
+		{"roll refused", kernel.SourceRollRefused}, {"roll failed", kernel.SourceRollFailed}, {"follow failed", kernel.SourceFollowFailed}, {"rerun", kernel.SourceRerun},
+		{"still red", kernel.SourceStillRed}, {"config rejected", kernel.SourceConfig}, {"month cap", kernel.SourceMonthCap},
+		{"provider freeze", kernel.SourceFreezeCard},
+		{"judgment budget", kernel.SourceChatBudget}, {"production held", kernel.SourceProductionHeld},
+		{"platform deaths", kernel.SourcePlatformDeaths},
+		{"provider outage", kernel.SourceProviderOutage},
 	} {
 		b.out = append(b.out, humanSourceOf(s.source).file(b, GroupCard, s.name, b.next()))
 	}
@@ -1788,11 +1788,11 @@ func (b *builder) cards() {
 		n := b.next()
 		face, said := end.face(n)
 		b.out = append(b.out, Fixture{Group: GroupCard, Kind: end.name, Task: kernel.Task{ID: TaskID(n), Kind: "human", Status: "done", Repository: Repository,
-			IssueNumber: n, Source: factoryd.SourceFreezeCard, Objective: face, Moments: said, Author: "factory-agent", RiskClass: "standard",
+			IssueNumber: n, Source: kernel.SourceFreezeCard, Objective: face, Moments: said, Author: "factory-agent", RiskClass: "standard",
 			CreatedAt: since, FinishedAt: b.ago(10 * time.Minute)}})
 	}
 	digest := policy.Routine{Name: "needs-you-digest", Title: "Answer every card that waited in Needs you over a day", Files: policy.FilesHuman, Schedule: []policy.Trigger{{Cron: "0 8 * * 1"}}}
-	b.out = append(b.out, b.filedHuman(GroupCard, "routine for a human", b.next(), factoryd.SourceRoutine, factoryd.RoutineDecider(digest.Name, 9, digest.Words()),
+	b.out = append(b.out, b.filedHuman(GroupCard, "routine for a human", b.next(), kernel.SourceRoutine, factoryd.RoutineDecider(digest.Name, 9, digest.Words()),
 		factoryd.RoutineQuestion(digest, "Read every card in Needs you older than a day and answer it or close it.", factoryd.RoutineProvenanceLine(digest.Name, 9), true), 2*time.Hour))
 }
 
@@ -1802,7 +1802,7 @@ func (b *builder) cards() {
 func (b *builder) card2101(group, name string) Fixture {
 	_, steps, _ := strings.Cut(liveText(2101), "\n\n")
 	c := plan1947Cards[slices.IndexFunc(plan1947Cards, func(c factoryd.PlanCard) bool { return c.Key == "manifests-name-the-proofs" })]
-	t := kernel.Task{ID: "t-d23e2a8d3419", Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: 2101, Source: factoryd.SourcePlan,
+	t := kernel.Task{ID: "t-d23e2a8d3419", Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: 2101, Source: kernel.SourcePlan,
 		Objective: factoryd.IssueObjective(c.Title, steps), Why: c.Why, Summary: c.Summary, Parent: plan1947ID, PlanKey: c.Key, Author: "controller",
 		RiskClass: "standard", BudgetEUR: 4, CreatedAt: b.now.Add(-75 * time.Minute)}
 	plan := kernel.Task{ID: plan1947ID, IssueNumber: 1947, PlanName: "empty commit fires gate"}

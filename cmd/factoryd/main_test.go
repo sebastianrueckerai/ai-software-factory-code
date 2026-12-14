@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -26,7 +27,7 @@ func TestReadyzNamesEveryPassAge(t *testing.T) {
 	ages := func(time.Time) map[string]time.Duration {
 		return map[string]time.Duration{"stale": 61700 * time.Millisecond, "heal": 3 * time.Second}
 	}
-	opened := &factoryd.WorkStarts{}
+	opened := &metrics.WorkStarts{}
 	opened.Open()
 	rec := httptest.NewRecorder()
 	readyz(func(context.Context) error { return nil }, opened, ages)(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
@@ -43,7 +44,7 @@ func TestReadyzNamesEveryPassAge(t *testing.T) {
 // A factoryd that waits for the previous one is ready and says its work
 // waits; it names no pass, and refuses every other request with the state.
 func TestHeldFactorydAnswersHealthAndRefusesTheRest(t *testing.T) {
-	starts := &factoryd.WorkStarts{}
+	starts := &metrics.WorkStarts{}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("served")) })
 	h := answersHeld(starts, next)
 	ready := readyz(func(context.Context) error { return nil }, starts, func(time.Time) map[string]time.Duration {

@@ -32,7 +32,7 @@ func newWritesRig(t *testing.T) (*rig, *chatGateway) {
 	defer r.tasks.mu.Unlock()
 	for i, bt := range r.tasks.tasks {
 		if bt.ID == "t-m" {
-			r.tasks.tasks[i].Source, r.tasks.tasks[i].Parent = factoryd.SourcePlan, "t-pl"
+			r.tasks.tasks[i].Source, r.tasks.tasks[i].Parent = kernel.SourcePlan, "t-pl"
 		}
 	}
 	r.tasks.tasks = append(r.tasks.tasks,
@@ -44,9 +44,9 @@ func newWritesRig(t *testing.T) (*rig, *chatGateway) {
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 31,
 			Objective: "Add the cache."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-a", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
-			Repository: "sf/code", IssueNumber: 21, Objective: "Add the API.", Source: factoryd.SourcePlan, Parent: "t-pl"}},
+			Repository: "sf/code", IssueNumber: 21, Objective: "Add the API.", Source: kernel.SourcePlan, Parent: "t-pl"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-b", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
-			Repository: "sf/code", IssueNumber: 22, Objective: "Add the web UI.", Source: factoryd.SourcePlan, Parent: "t-pl"}},
+			Repository: "sf/code", IssueNumber: 22, Objective: "Add the web UI.", Source: kernel.SourcePlan, Parent: "t-pl"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 40, Objective: "Plan the shortener."}})
 	return r, g
@@ -62,9 +62,9 @@ func withPlan(r *rig) {
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-k1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
-			Repository: "sf/code", IssueNumber: 31, Objective: "Add the first link.", Source: factoryd.SourcePlan, Parent: "t-pl"}},
+			Repository: "sf/code", IssueNumber: 31, Objective: "Add the first link.", Source: kernel.SourcePlan, Parent: "t-pl"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-k2", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
-			Repository: "sf/code", IssueNumber: 32, Objective: "Add the second link.", Source: factoryd.SourcePlan, Parent: "t-pl"}},
+			Repository: "sf/code", IssueNumber: 32, Objective: "Add the second link.", Source: kernel.SourcePlan, Parent: "t-pl"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-d", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
 			Repository: "sf/code", IssueNumber: 33, Objective: "Add the lone card."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-d2", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
@@ -130,7 +130,7 @@ func TestChatClose(t *testing.T) {
 	equal(t, "the note", r.fg.comments["/api/v1/repos/sf/code/issues/5/comments"], "Superseded by #7.")
 	equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/5 {"state":"closed"}`})
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": "Superseded by #7."}})
+		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardClosed, Detail: map[string]any{"note": "Superseded by #7."}})
 
 	code, msg := refused(t, r, "close", toolInput{TaskID: "t-done"})
 	equal(t, "close of a done card", []any{code, msg},
@@ -140,7 +140,7 @@ func TestChatClose(t *testing.T) {
 	before = r.events.count()
 	rec := r.do(post("/tasks/t-m/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
 	equal(t, "the button", []any{rec.Code, rec.Header().Get("Location")}, []any{http.StatusSeeOther, "/?project=ai-software-factory-code"})
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardClosed, repo: "sf/code", taskID: "t-m", detail: map[string]any{"note": ""}})
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-m", detail: map[string]any{"note": ""}})
 	equal(t, "the button's patch", r.fg.patched[1:], []string{`/api/v1/repos/sf/code/issues/5 {"state":"closed"}`})
 }
 
@@ -160,7 +160,7 @@ func TestClosingAMergedCard(t *testing.T) {
 	equal(t, "Forgejo", writesOf(r.fg), []string{"POST /api/v1/repos/sf/code/issues/9/comments"})
 	equal(t, "the note", r.fg.comments["/api/v1/repos/sf/code/issues/9/comments"], "The chain cannot carry it.")
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-mg", IssueNumber: 9, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": "The chain cannot carry it."}})
+		kernel.Event{Repository: "sf/code", TaskID: "t-mg", IssueNumber: 9, Kind: kernel.EventCardClosed, Detail: map[string]any{"note": "The chain cannot carry it."}})
 
 	ck, s := r.loggedIn(t)
 	before = r.events.count()
@@ -168,7 +168,7 @@ func TestClosingAMergedCard(t *testing.T) {
 	equal(t, "the button", []any{rec.Code, rec.Header().Get("Location")}, []any{http.StatusSeeOther, "/?project=ai-software-factory-code"})
 	equal(t, "closed by the button", r.closed, []string{"t-mg by sebastian", "t-mg by sebastian"})
 	equal(t, "the patches", r.fg.patched, []string(nil))
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardClosed, repo: "sf/code", taskID: "t-mg", detail: map[string]any{"note": ""}})
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-mg", detail: map[string]any{"note": ""}})
 }
 
 // Edit proposes, and Do it rewrites the issue's title and body and stores the why line and summary
@@ -192,7 +192,7 @@ func TestChatEdit(t *testing.T) {
 	equal(t, "the brief", []string{k.Objective, k.Why, k.Summary},
 		[]string{"Fix the cache eviction\n\nIt drops entries.", "So the board loads at once.", "The cache keeps its entries. A test reads them back."})
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardEdited, Detail: map[string]any{
+		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardEdited, Detail: map[string]any{
 			"title": "Fix the cache eviction", "why": "So the board loads at once.", "summary": "The cache keeps its entries. A test reads them back."}})
 
 	code, msg := refused(t, r, "edit", toolInput{TaskID: "t-m", Title: "Fix the cacheStore eviction"})
@@ -219,13 +219,13 @@ func TestEditBody(t *testing.T) {
 	}
 	r.tasks.mu.Unlock()
 	before := r.events.count()
-	note, err := r.c.doEdit(t.Context(), actor{s: s, via: factoryd.ViaButton}, "t-m", factoryd.BriefText{Body: "Entries vanish under load."})
+	note, err := r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-m", factoryd.BriefText{Body: "Entries vanish under load."})
 	equal(t, "doEdit", []any{note, err}, []any{"Edited #5. The card's next session reads the edit.", nil})
 	equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/5 {"body":"Why: So the board loads at once.\n\n` +
 		`Summary: The cache keeps its entries.\n\n---\n\nEntries vanish under load."}`})
 	k, _, _ := r.tasks.Task(t.Context(), "t-m")
 	equal(t, "the objective", k.Objective, "Fix the cache\n\nEntries vanish under load.")
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardEdited, repo: "sf/code", taskID: "t-m", detail: map[string]any{"body_bytes": 26}})
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardEdited, repo: "sf/code", taskID: "t-m", detail: map[string]any{"body_bytes": 26}})
 }
 
 // A running card takes a why line and a summary, which its next session reads. A new title or body
@@ -234,7 +234,7 @@ func TestEditOfARunningCard(t *testing.T) {
 	r, _ := newWritesRig(t)
 	_, s := r.loggedIn(t)
 	k, _, _ := r.tasks.Task(t.Context(), "t-r")
-	a := actor{s: s, via: factoryd.ViaButton}
+	a := actor{s: s, via: kernel.ViaButton}
 	note, err := r.c.doEdit(t.Context(), a, "t-r", factoryd.BriefText{Title: factoryd.CardTitle(k), Why: "So the board loads at once.",
 		Summary: "The board reads one query. A test times it."})
 	equal(t, "the why line and summary", []any{note, err}, []any{"Edited #11. The card's next session reads the edit.", nil})
@@ -265,7 +265,7 @@ func TestEditOfABriefFiledBeforeTheRules(t *testing.T) {
 	}
 	r.tasks.mu.Unlock()
 	for _, id := range []string{"t-m", "t-r"} {
-		_, err := r.c.doEdit(t.Context(), actor{s: s, via: factoryd.ViaButton}, id, factoryd.BriefText{Title: old,
+		_, err := r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, id, factoryd.BriefText{Title: old,
 			Why: "So the proofs run on the merge.", Summary: "Two manifests name the proofs trees. A test builds both."})
 		k, _, _ := r.tasks.Task(t.Context(), id)
 		if err != nil || k.Why != "So the proofs run on the merge." || k.Summary != "Two manifests name the proofs trees. A test builds both." || !k.BriefUnchecked {
@@ -290,7 +290,7 @@ func TestEditKeepsTheMarkWhenItsProbeCannotRead(t *testing.T) {
 		}
 	}
 	r.tasks.mu.Unlock()
-	note, err := r.c.doEdit(t.Context(), actor{s: s, via: factoryd.ViaButton}, "t-m", factoryd.BriefText{Why: "So the board loads at once."})
+	note, err := r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-m", factoryd.BriefText{Why: "So the board loads at once."})
 	equal(t, "doEdit", []any{note, err}, []any{"Edited #5. The card's next session reads the edit.", nil})
 	k, _, _ := r.tasks.Task(t.Context(), "t-m")
 	equal(t, "stored", []any{k.Why, k.BriefUnchecked}, []any{"So the board loads at once.", true})
@@ -308,7 +308,7 @@ func TestEditOfACardInAMalformedRepository(t *testing.T) {
 		}
 	}
 	r.tasks.mu.Unlock()
-	_, err := r.c.doEdit(t.Context(), actor{s: s, via: factoryd.ViaButton}, "t-m", factoryd.BriefText{Why: "So the board loads as #999 asked."})
+	_, err := r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-m", factoryd.BriefText{Why: "So the board loads as #999 asked."})
 	var no *refusal
 	if !errors.As(err, &no) || no.msg != `The brief's references cannot be checked: the card's repository "code" is no owner/name.` {
 		t.Fatalf("doEdit in a malformed repository = %v", err)
@@ -324,7 +324,7 @@ func TestEditResolvesTheBriefsReferences(t *testing.T) {
 	withDocs(t, r, map[string]string{"docs/plan.md": "# The plan\n\n## Phase B\n\nThe reader first.\n"})
 	_, s := r.loggedIn(t)
 	edit := func(summary string) (string, error) {
-		return r.c.doEdit(t.Context(), actor{s: s, via: factoryd.ViaButton}, "t-m",
+		return r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-m",
 			factoryd.BriefText{Why: "So the board loads at once.", Summary: summary})
 	}
 	if note, err := edit("It changes [the board](internal/console/board.go), see [the goals](#2-goals)."); err != nil {
@@ -386,12 +386,12 @@ func TestChatGiveRoom(t *testing.T) {
 		`done {}`})
 	equal(t, "Do it", done, ran("give_room", stored, "Case 1 took extend."))
 	got, posts := actedOnce(t, r)
-	equal(t, "the room", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-cap", CaseID: 1, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	equal(t, "the room", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-cap", CaseID: 1, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 2, "money": true, "shown_now": "0", "shown_starts": "2",
 			"shown_agent_time_s": "600", "shown_eur": "0.30", "shown_limit": "0.00"}, Note: "Trim to 1 MB first."}}, true})
 	equal(t, "the comment", r.fg.comments["/api/v1/repos/sf/code/issues/14/comments"], "Trim to 1 MB first.")
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-cap", IssueNumber: 14, Kind: factoryd.EventSessionGranted,
+		kernel.Event{Repository: "sf/code", TaskID: "t-cap", IssueNumber: 14, Kind: kernel.EventSessionGranted,
 			Detail: map[string]any{"action": factoryd.ActExtend, "case_id": int64(1), "answer": "Trim to 1 MB first.", "comment": int64(1)}})
 }
 
@@ -406,7 +406,7 @@ func TestChatAnswerTextsBoundedAtMaxAnswer(t *testing.T) {
 	}
 	equal(t, "the comments", len(r.fg.comments), 0)
 	_, s := r.loggedIn(t)
-	a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat}
+	a := actor{s: s, repository: "sf/code", via: kernel.ViaChat}
 	for _, id := range []string{"t-m", "t-plan"} {
 		if _, _, err := r.c.doComment(t.Context(), a, id, long); err != nil {
 			t.Errorf("comment on %s: %v", id, err)
@@ -434,7 +434,7 @@ func TestChatSetDependency(t *testing.T) {
 	equal(t, "the stored edges", r.tasks.deps, map[string][]string{"t-b": {"t-a"}})
 	equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#22 on #21"})
 	row := func(removed bool) kernel.Event {
-		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: factoryd.EventDependencySet,
+		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: kernel.EventDependencySet,
 			Detail: map[string]any{"depends_on": "t-a", "removed": removed}}
 	}
 	chatRows(t, r.events, before, "sebastian", row(false))
@@ -512,7 +512,7 @@ func TestChatSetDependencyOnAPlanCardsSuccessor(t *testing.T) {
 	withPlan(r)
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-ks", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
-		Process: "spec", Repository: "sf/code", IssueNumber: 35, Objective: "Add the first link, carried on.", Source: factoryd.SourceSuccessor,
+		Process: "spec", Repository: "sf/code", IssueNumber: 35, Objective: "Add the first link, carried on.", Source: kernel.SourceSuccessor,
 		Parent: "t-pl", PlanKey: "first"}})
 	r.tasks.mu.Unlock()
 	args := `{"task_id":"t-k2","depends_on":"t-ks"}`
@@ -536,7 +536,7 @@ func TestChatNewCardSize(t *testing.T) {
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The hits count")
 	equal(t, "the issue's labels", fmt.Sprint(r.fg.issues[0]["labels"]), "[1]")
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "reason": "one small change", "title": "Cache metrics", "thread": int64(1)}})
 }
 
@@ -550,7 +550,7 @@ func TestChatNewCardFilesWithoutASize(t *testing.T) {
 	_, done, _ := proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The hits count")
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "reason": "one small change", "title": "Cache metrics", "thread": int64(1)}})
 }
 
@@ -605,7 +605,7 @@ func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 		`done {}`})
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Carry pull request #9 to green checks.\n\nAcceptance:\n- The checks are green\n\n```card\ncarry_pr: 9\n```")
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "reason": "the fix is known", "title": "Re-land the feed fix", "carry": int64(9), "thread": int64(1)}})
 
 	ck, s := r.loggedIn(t)
@@ -743,7 +743,7 @@ func TestChatSetPool(t *testing.T) {
 	}
 	rows := r.events.all()
 	e := rows[len(rows)-1]
-	equal(t, "the event", []any{e.Kind, e.Actor}, []any{factoryd.EventPoolChanged, "sebastian"})
+	equal(t, "the event", []any{e.Kind, e.Actor}, []any{kernel.EventPoolChanged, "sebastian"})
 	equal(t, "the event's detail", e.Detail, map[string]any{"action": "set", "from_eur": 20.0, "confirmed_eur": 25.0, "to_eur": 25.0,
 		"reason": "the findings cost money", "pr": "sf/infra#12"})
 
@@ -876,7 +876,7 @@ func TestPoolProposal(t *testing.T) {
 	}
 	rows := r.events.all()
 	e := rows[len(rows)-1]
-	equal(t, "the event", []any{e.Kind, e.Actor}, []any{factoryd.EventPoolChanged, "sebastian"})
+	equal(t, "the event", []any{e.Kind, e.Actor}, []any{kernel.EventPoolChanged, "sebastian"})
 	equal(t, "the event's detail", e.Detail, map[string]any{"action": "set", "from_eur": 8.0, "confirmed_eur": 12.0, "to_eur": 12.0,
 		"reason": "Allow two small verified follow-ups", "pr": "sf/infra#12"})
 
@@ -1009,7 +1009,7 @@ func TestPoolProposalAccess(t *testing.T) {
 	// member alone decides the pool's money
 	req := httptest.NewRequest(http.MethodPost, chatPath, nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-	custom := &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, owner: "alice",
+	custom := &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat}, owner: "alice",
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: policy.ChatConfig{Confirm: []string{}}}
 	custom.stream(func(string) error { return nil }, nil)
 	fetchIn(t, custom, "set_pool")
@@ -1091,7 +1091,7 @@ func TestPoolProposalAccess(t *testing.T) {
 	}
 	rows := r.events.all()
 	e := rows[len(rows)-1]
-	equal(t, "the event", []any{e.Kind, e.Actor}, []any{factoryd.EventPoolChanged, "alice"})
+	equal(t, "the event", []any{e.Kind, e.Actor}, []any{kernel.EventPoolChanged, "alice"})
 
 	// a press against another tool's proposal corrects nothing
 	g.replies = [][]string{{fetchCall(1, "set_autonomy", `{"autonomy":"assisted"}`)}}
@@ -1234,7 +1234,7 @@ func TestPoolProposalTopUp(t *testing.T) {
 	}
 	rows = r.events.all()
 	e = rows[len(rows)-1]
-	equal(t, "the press's row", []any{e.Kind, e.Actor}, []any{factoryd.EventPoolChanged, "sebastian"})
+	equal(t, "the press's row", []any{e.Kind, e.Actor}, []any{kernel.EventPoolChanged, "sebastian"})
 	equal(t, "the press's detail", e.Detail, map[string]any{"action": "top_up", "from_eur": 10.0, "confirmed_eur": 4.0, "to_eur": 14.0,
 		"reason": "a second finding", "pr": "sf/infra#12"})
 
@@ -1347,15 +1347,15 @@ func TestCloseADonePlan(t *testing.T) {
 			Objective: "Build the failed one."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-cc", Kind: "agent", Status: "closed", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 59,
 			Objective: "Build the closed one with criteria open."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-cc-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: factoryd.SourcePlan, Parent: "t-cc", PlanKey: "int", Repository: "sf/code", IssueNumber: 61,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-cc-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-cc", PlanKey: "int", Repository: "sf/code", IssueNumber: 61,
 			Objective: "Integrate."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-fp-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: factoryd.SourcePlan, Parent: "t-fp", PlanKey: "int", Repository: "sf/code", IssueNumber: 57,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-fp-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-fp", PlanKey: "int", Repository: "sf/code", IssueNumber: 57,
 			Objective: "Integrate."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-cl-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: factoryd.SourcePlan, Parent: "t-cl", PlanKey: "int", Repository: "sf/code", IssueNumber: 58,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-cl-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-cl", PlanKey: "int", Repository: "sf/code", IssueNumber: 58,
 			Objective: "Integrate."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-lr-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: factoryd.SourcePlan, Parent: "t-lr", PlanKey: "int", Repository: "sf/code", IssueNumber: 52,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-lr-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-lr", PlanKey: "int", Repository: "sf/code", IssueNumber: 52,
 			Objective: "Integrate."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-one-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: factoryd.SourcePlan, Parent: "t-one", PlanKey: "int", Repository: "sf/code", IssueNumber: 55,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-one-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-one", PlanKey: "int", Repository: "sf/code", IssueNumber: 55,
 			Objective: "Integrate."}})
 	if r.tasks.plans == nil {
 		r.tasks.plans = map[string][]factoryd.PlanRevision{}
@@ -1382,8 +1382,8 @@ func TestCloseADonePlan(t *testing.T) {
 	r.events.mu.Lock()
 	for _, id := range []string{"t-lr-int", "t-one-int", "t-fp-int", "t-cl-int", "t-cc-int"} {
 		r.events.rows = append(r.events.rows,
-			kernel.Event{TaskID: id, Kind: factoryd.EventCriteriaJudged, Detail: map[string]any{"head": "h-" + id}},
-			kernel.Event{TaskID: id, Kind: factoryd.EventPullRequestMerged, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + id}})
+			kernel.Event{TaskID: id, Kind: kernel.EventCriteriaJudged, Detail: map[string]any{"head": "h-" + id}},
+			kernel.Event{TaskID: id, Kind: kernel.EventPullRequestMerged, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + id}})
 	}
 	r.events.mu.Unlock()
 	var closes []string
@@ -1522,7 +1522,7 @@ func TestClosePlanAnswerNamesMergedCardsOnlyWhenThereAreSome(t *testing.T) {
 	r.tasks.tasks = append(r.tasks.tasks,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-nm", Kind: "agent", Status: "failed", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 70, Objective: "Never merged."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-mm", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 71, Objective: "Merged."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-mm-card", Kind: "agent", Status: "done", MergeCommit: "abc", Source: factoryd.SourcePlan, Parent: "t-mm", PlanKey: "a", Repository: "sf/code", IssueNumber: 72, Objective: "A card."}})
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-mm-card", Kind: "agent", Status: "done", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-mm", PlanKey: "a", Repository: "sf/code", IssueNumber: 72, Objective: "A card."}})
 	r.tasks.mu.Unlock()
 	r.c.cfg.CheckClosePlan = func(context.Context, string, string, string, bool) error { return nil }
 	r.c.cfg.CloseHeldPlan = func(_ context.Context, id, by, note string, _ bool) (int, string, bool, error) {
@@ -1558,7 +1558,7 @@ func TestCardFaceCloseAndGrant(t *testing.T) {
 	rec := r.do(post("/tasks/t-cap/answer", url.Values{"csrf": {s.csrf}, "answer": {"Trim to 1 MB first."}}), ck)
 	equal(t, "the grant", rec.Code, http.StatusSeeOther)
 	equal(t, "the comment", r.fg.comments["/api/v1/repos/sf/code/issues/14/comments"], "Trim to 1 MB first.")
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventSessionGranted, repo: "sf/code", taskID: "t-cap",
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventSessionGranted, repo: "sf/code", taskID: "t-cap",
 		detail: map[string]any{"action": factoryd.ActExtend, "case_id": int64(1), "answer": "Trim to 1 MB first.", "comment": int64(1)}})
 }
 
@@ -1577,14 +1577,14 @@ func TestCloseACardWithoutAnIssue(t *testing.T) {
 	_, done, _ := proposeAndDo(t, r, g, "close", args)
 	equal(t, "Do it", done, ran("close", args, "Closed card t-n."))
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-n", Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": ""}})
+		kernel.Event{Repository: "sf/code", TaskID: "t-n", Kind: kernel.EventCardClosed, Detail: map[string]any{"note": ""}})
 
 	ck, s := r.loggedIn(t)
 	before = r.events.count()
 	rec := r.do(post("/tasks/t-nf/resolve", url.Values{"action": {factoryd.ActClose}, "close.note": {"Moved to the local plan."},
 		"csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
 	equal(t, "the button", rec.Code, http.StatusSeeOther)
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardClosed, repo: "sf/code", taskID: "t-nf", detail: map[string]any{"note": "Moved to the local plan."}})
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-nf", detail: map[string]any{"note": "Moved to the local plan."}})
 	equal(t, "the close answers", r.closeAnswers, []string{`t-n by sebastian "" after []`, `t-nf by sebastian "Moved to the local plan." after []`})
 	equal(t, "CloseCard", r.closed, []string{"t-n by sebastian", "t-nf by sebastian"})
 	equal(t, "Forgejo", writesOf(r.fg), []string(nil))
@@ -1775,7 +1775,7 @@ func TestTheAgentsCloseGoesOutAsTheChatBot(t *testing.T) {
 	r.fg.deps = map[string][]map[string]any{depsPath: dependsOn(7)}
 	_, s := r.loggedIn(t)
 	r.fg.calls = nil
-	a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent"}
+	a := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent"}
 	if _, err := r.c.doClose(t.Context(), a, "t-f", "Not needed."); err != nil {
 		t.Fatal(err)
 	}

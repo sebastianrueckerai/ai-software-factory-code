@@ -13,23 +13,16 @@ import (
 // its plan's group; every other card is a group of one, named by its own
 // id.
 func GroupOf(t kernel.Task) string {
-	if IsPlanCard(t) {
+	if kernel.IsPlanCard(t) {
 		return t.Parent
 	}
 	return t.ID
 }
 
-// IsPlanCard reports whether card t is its key's card in its parent plan: a
-// card the plan filed, or the successor of one, which carries its key. Its
-// replan is its plan's, and it never turns plan-track.
-func IsPlanCard(t kernel.Task) bool {
-	return t.Parent != "" && (t.Source == SourcePlan || t.Source == SourceSuccessor && t.PlanKey != "")
-}
-
 // InPlan reports whether card t is a plan or a plan's card
 // (Task.PlanCard), so its replan is its plan's.
 func InPlan(t kernel.Task) bool {
-	return IsPlanCard(t) || t.Track == policy.TrackPlan
+	return kernel.IsPlanCard(t) || t.Track == policy.TrackPlan
 }
 
 // Group is an open plan with a card merged into main.
@@ -65,7 +58,7 @@ func (s *gatesStore) PlanClosed(ctx context.Context, plan string) (time.Time, bo
 // left the queue.
 func (s *gatesStore) QueuedPlans(ctx context.Context, repository string) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.issue_number FROM tasks c JOIN tasks p ON p.id = c.parent_task
-		WHERE c.repository = $1 AND `+planCardRow+` AND c.plan_key IS NOT NULL AND c.status = 'in-review'
+		WHERE c.repository = $1 AND `+kernel.PlanCardRow+` AND c.plan_key IS NOT NULL AND c.status = 'in-review'
 			AND (c.gate IN ($2, $3) OR EXISTS (SELECT 1 FROM merge_queue q WHERE q.task_id = c.id))
 		ORDER BY 1`, repository, GateMergeQueue, GateApproval)
 	if err != nil {
@@ -83,26 +76,8 @@ func (s *gatesStore) QueuedPlans(ctx context.Context, repository string) ([]int6
 	return out, rows.Err()
 }
 
-// planCardRow is the SQL of Task.PlanCard for a row c: a card its plan
-// filed, or the successor that carries a key.
-const planCardRow = `(c.source = 'plan' OR c.source = 'successor' AND c.plan_key IS NOT NULL)`
-
-// groupOpenings is each plan's opening, its first actual child merge, a
-// successor's that carries a key among them: per child its earliest
-// pull_request_merged row, else its finish when it holds its own merge
-// commit, reverted children out, and the plan's earliest of those.
-// OpenGroups and the group-open panel read it.
-const groupOpenings = `SELECT plan, repository, min(merged) AS first_merge FROM (
-		SELECT c.parent_task AS plan, c.repository,
-			COALESCE(min(e.at), min(c.finished_at) FILTER (WHERE c.merge_commit <> '')) AS merged
-		FROM tasks c
-		LEFT JOIN events e ON e.task_id = c.id AND e.kind = 'pull_request_merged'
-		WHERE ` + planCardRow + ` AND c.plan_key IS NOT NULL AND (c.merge_commit <> '' OR e.id IS NOT NULL) AND c.reverted_at IS NULL
-		GROUP BY c.parent_task, c.repository, c.id
-	) child GROUP BY plan, repository`
-
 func (s *gatesStore) OpenGroups(ctx context.Context) (map[string][]Group, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH merged AS (`+groupOpenings+`)
+	rows, err := s.db.QueryContext(ctx, `WITH merged AS (`+kernel.GroupOpenings+`)
 		SELECT p.id, p.issue_number, p.repository, m.first_merge, COALESCE(p.plan_name, ''), p.objective
 		FROM merged m JOIN tasks p ON p.id = m.plan
 		WHERE NOT EXISTS (SELECT 1 FROM events WHERE task_id = p.id AND kind = 'plan_closed')
@@ -139,7 +114,7 @@ func (s *gatesStore) OpenGroups(ctx context.Context) (map[string][]Group, error)
 	// successors
 	counts, err := s.db.QueryContext(ctx, `SELECT parent_task, status, count(*) FROM (
 			SELECT DISTINCT ON (c.parent_task, c.plan_key) c.parent_task, c.status FROM tasks c
-			WHERE c.parent_task = ANY($1) AND `+planCardRow+` AND c.plan_key IS NOT NULL ORDER BY c.parent_task, c.plan_key, c.created_at DESC, c.id DESC
+			WHERE c.parent_task = ANY($1) AND `+kernel.PlanCardRow+` AND c.plan_key IS NOT NULL ORDER BY c.parent_task, c.plan_key, c.created_at DESC, c.id DESC
 		) k GROUP BY 1, 2`, plans)
 	if err != nil {
 		return nil, err
@@ -182,10 +157,10 @@ func (s *gatesStore) PlanClosesToFinish(ctx context.Context) (map[string]string,
 }
 
 // PlanMerged says whether a card of plan holds an unreverted merge: the
-// plan has an opening in groupOpenings, as OpenGroups reads it.
+// plan has an opening in GroupOpenings, as OpenGroups reads it.
 func (s *gatesStore) PlanMerged(ctx context.Context, plan string) (bool, error) {
 	var merged bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM (`+groupOpenings+`) g WHERE g.plan = $1)`, plan).Scan(&merged)
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM (`+kernel.GroupOpenings+`) g WHERE g.plan = $1)`, plan).Scan(&merged)
 	return merged, err
 }
 
@@ -206,7 +181,7 @@ func (s *gatesStore) PlansAwaitingCriteria(ctx context.Context) ([]string, error
 			AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = r.task_id AND kind = 'plan_closed')
 			AND EXISTS (SELECT 1 FROM tasks i WHERE i.parent_task = r.task_id AND i.source = 'plan'
 				AND i.plan_key IN (SELECT x->>'key' FROM jsonb_array_elements(r.plan->'cards') x WHERE x->>'role' = 'integration'))
-			AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task = r.task_id AND `+planCardRow+` AND c.plan_key IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task = r.task_id AND `+kernel.PlanCardRow+` AND c.plan_key IS NOT NULL
 				AND c.status NOT IN ('done', 'failed', 'closed', 'merged'))
 		ORDER BY r.task_id`)
 	if err != nil {

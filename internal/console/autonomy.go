@@ -103,8 +103,8 @@ func (c *Console) doSetAutonomy(ctx context.Context, name, state string, queueCa
 	if queueCap > 0 && queueCap != policy.DefaultQueueCap {
 		detail["queue_cap"] = queueCap
 	}
-	c.event(context.WithoutCancel(ctx), kernel.Event{Repository: repo, Kind: factoryd.EventAutonomyChanged,
-		Actor: a.approver(), Via: cmp.Or(a.via, factoryd.ViaChat), Detail: detail})
+	c.event(context.WithoutCancel(ctx), kernel.Event{Repository: repo, Kind: kernel.EventAutonomyChanged,
+		Actor: a.approver(), Via: cmp.Or(a.via, kernel.ViaChat), Detail: detail})
 	log.Printf("console: %s set %s to %s via %s (%s#%d) in %.1fs", a.s.user, name, state, a.via, c.cfg.InfraRepo, pr, time.Since(start).Seconds())
 	return nil
 }
@@ -272,7 +272,7 @@ func (c *Console) intakeButton(w http.ResponseWriter, r *http.Request) {
 	if !closed {
 		from, to = "closed", "open"
 	}
-	c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: p.Repository, Kind: factoryd.EventIntakeChanged,
+	c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: p.Repository, Kind: kernel.EventIntakeChanged,
 		Actor: b.s.user, Via: b.via, Detail: map[string]any{"from": from, "to": to}})
 	log.Printf("console: %s set the intake of %s %s: the roadmap pull %s", b.s.user, name, to, map[bool]string{true: "stops", false: "returns"}[closed])
 	w.WriteHeader(http.StatusNoContent)
@@ -642,7 +642,7 @@ func readTextDocument(label string, data []byte, from, to int, find string, rege
 // console (roadmap 277, the 2026-10-15 plan, item 4). project is the
 // repository of the project the write belongs to.
 func (c *Console) docWritten(ctx context.Context, a actor, project, path, hash, commit string) {
-	c.event(context.WithoutCancel(ctx), kernel.Event{Repository: project, Kind: factoryd.EventDocWritten,
+	c.event(context.WithoutCancel(ctx), kernel.Event{Repository: project, Kind: kernel.EventDocWritten,
 		Actor: a.approver(), Via: a.via, Detail: map[string]any{"path": path, "hash": hash, "commit": commit}})
 }
 

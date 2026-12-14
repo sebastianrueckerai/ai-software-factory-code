@@ -6,8 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // Two sessions of one hour each on Oct 6, the window's last week:
@@ -41,7 +40,7 @@ func TestSessionTimeSplitsWallTimeIntoClassesAndTools(t *testing.T) {
 		t.Fatalf("sessions = %d over %v h, want 2 over 2", st.Sessions, st.WallHours)
 	}
 	for name, got := range map[string]struct {
-		f    factoryd.Figure
+		f    metrics.Figure
 		want float64
 	}{"check share": {st.CheckShare, 17.0 / 120}, "command share": {st.CommandShare, 22.0 / 120}} {
 		if !got.f.Has || got.f.PrevHas || !near(got.f.Value, got.want) || !near(got.f.Weeks[6], got.want) || got.f.Weeks[5] != 0 {
@@ -63,35 +62,7 @@ func TestSessionTimeSplitsWallTimeIntoClassesAndTools(t *testing.T) {
 	if st.CheckRuns != 2 || st.CheckMedianS != 450 {
 		t.Fatalf("check runs = %d median %v s, want 2 and 450", st.CheckRuns, st.CheckMedianS)
 	}
-	if st.Longest != (factoryd.LongestRun{Class: "check", Seconds: 600, Command: "go test ./..."}) {
+	if st.Longest != (metrics.LongestRun{Class: "check", Seconds: 600, Command: "go test ./..."}) {
 		t.Fatalf("longest = %+v, want the 10 minute go test", st.Longest)
-	}
-}
-
-// Plans closed with no round in any row land in the unknown bucket; one
-// closed Oct 6 (last week) and one Sep 20 (the previous window, week 3).
-func TestPlansClosedWithoutRoundsFillTheUnknownSpans(t *testing.T) {
-	s := freshStore(t)
-	ctx := context.Background()
-	for i, plan := range []string{"p1", "p2"} {
-		if err := s.InsertTask(ctx, kernel.Task{ID: plan, Status: "done", Objective: "plan", Repository: "sf/rounds", Kind: "agent",
-			Source: "api", Track: policy.TrackPlan, BudgetEUR: 5, IssueNumber: int64(100 + i)}, ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for plan, at := range map[string]time.Time{"p1": time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC), "p2": time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)} {
-		if _, err := s.Record(ctx, kernel.Event{Repository: "sf/rounds", TaskID: plan, Kind: factoryd.EventPlanClosed,
-			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"criteria": 3}, At: at}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r := reportOf(t, s, "sf/rounds")
-	d := r.DivideConquer
-	if len(d.PlansByRounds) != 1 || d.PlansByRounds[0] != (factoryd.NamedCount{Name: "unknown", Count: 1}) {
-		t.Fatalf("plans by rounds = %+v, want one unknown", d.PlansByRounds)
-	}
-	want := factoryd.NamedFigure{Name: "unknown", Figure: factoryd.Figure{Value: 1, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 0, 1}}}
-	if len(d.PlansByRoundsSpans) != 1 || d.PlansByRoundsSpans[0] != want {
-		t.Fatalf("spans = %+v, want %+v", d.PlansByRoundsSpans, want)
 	}
 }

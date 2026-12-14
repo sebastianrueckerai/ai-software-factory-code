@@ -172,10 +172,10 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 		}})
 	}
 	bare := kernel.Task{ID: "t-0bare0", Kind: "human", Status: "waiting-human", Repository: facefixtures.Repository, IssueNumber: 3001,
-		Source: factoryd.SourceChat, RiskClass: "standard", Objective: "Should the nightly snapshots move to S3?"}
+		Source: kernel.SourceChat, RiskClass: "standard", Objective: "Should the nightly snapshots move to S3?"}
 	cards = append(cards, filed{"a question with no answers of its own", bare, func() error {
 		q := factoryd.HumanQuestion{Ask: "Should the nightly snapshots move to S3?", Why: "Only a human sets where the snapshots go."}
-		_, _, err := s.CreateHumanCard(ctx, bare, factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat})
+		_, _, err := s.CreateHumanCard(ctx, bare, factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: kernel.ViaChat})
 		return err
 	}})
 	info := fixtureOf(t, facefixtures.GroupCase, string(factoryd.CaseAgentRequestInfo))
@@ -184,7 +184,7 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 			return err
 		}
 		_, err := s.Record(ctx, kernel.Event{Repository: info.Task.Repository, TaskID: info.Task.ID, IssueNumber: info.Task.IssueNumber,
-			Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: info.Ask.Detail})
+			Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: info.Ask.Detail})
 		return err
 	}})
 	for _, c := range cards {

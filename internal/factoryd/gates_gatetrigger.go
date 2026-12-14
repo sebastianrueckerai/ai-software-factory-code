@@ -35,7 +35,7 @@ type CheckInPRFacts struct {
 // caller must never read an unreadable pull request as no open pull
 // request. With no pull request to read it returns false, nil.
 func (r *gates) gateTrigger(ctx context.Context, t kernel.Task, p Plan) (bool, error) {
-	if !IsPlanCard(t) || !CriteriaCard(p, t.PlanKey) {
+	if !kernel.IsPlanCard(t) || !CriteriaCard(p, t.PlanKey) {
 		return false, nil
 	}
 	if t.PRNumber == 0 {
@@ -73,7 +73,7 @@ func (r *gates) gateTrigger(ctx context.Context, t kernel.Task, p Plan) (bool, e
 // pull request. Cards off a plan hold no facts; a plan's card without a
 // pull request holds none either.
 func (r *gates) checkinPRFacts(ctx context.Context, t kernel.Task) (*CheckInPRFacts, error) {
-	if !IsPlanCard(t) {
+	if !kernel.IsPlanCard(t) {
 		return nil, nil
 	}
 	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)

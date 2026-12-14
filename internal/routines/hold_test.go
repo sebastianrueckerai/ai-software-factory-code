@@ -62,7 +62,7 @@ func TestAHeldRunNamesTheUnitsTheLoopStillTries(t *testing.T) {
 	w := newWorld(t, bumpAsHuman(t), nil)
 	ctx := t.Context()
 	bump := kernel.Task{ID: "t-bump", Kind: "agent", Status: "closed", Repository: "sf/" + codeProject,
-		Source: factoryd.SourceBump, Track: policy.TrackDirect, FinishedAt: &at, Objective: "Move go to 1.26.11"}
+		Source: kernel.SourceBump, Track: policy.TrackDirect, FinishedAt: &at, Objective: "Move go to 1.26.11"}
 	if err := w.pg.CreateTask(ctx, bump); err != nil {
 		t.Fatal(err)
 	}

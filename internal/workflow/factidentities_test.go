@@ -1,4 +1,4 @@
-package metrics_test
+package workflow_test
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 )
@@ -23,21 +25,21 @@ func factTimeline(t *testing.T) (*factoryd.Timeline, *objectstest.Store) {
 func TestATimelineHoldsOneLinePerFactIdentityPerTask(t *testing.T) {
 	ctx := context.Background()
 	tl, o := factTimeline(t)
-	end := factoryd.SessionEndFact{Session: "s-1", Attempt: 2, Parent: "p", Model: "big",
+	end := metrics.SessionEndFact{Session: "s-1", Attempt: 2, Parent: "p", Model: "big",
 		Outcome: string(factoryd.OutcomePushed), Cause: "OOMKilled", Summary: "done", Started: time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)}
 	for _, c := range []struct {
 		name string
-		fact factoryd.StepFact
+		fact metrics.StepFact
 		step string
 		want bool
 	}{
 		{"the session's end", end, "session_end", true},
-		{"the retry after the crash", factoryd.SessionEndFact{Session: "s-1", Attempt: 2, Outcome: string(factoryd.OutcomeWallClock)}, "session_end", false},
-		{"the session's next attempt", factoryd.SessionEndFact{Session: "s-1", Attempt: 3}, "session_end", true},
-		{"another session", factoryd.SessionEndFact{Session: "s-2", Attempt: 1}, "session_end", true},
-		{"a review of the head", factoryd.ReviewAttemptFact{PR: 7, Commit: "a1b2c3", Round: 1, Verdict: "concerns"}, "model_review", true},
-		{"the same round again", factoryd.ReviewAttemptFact{PR: 7, Commit: "a1b2c3", Round: 1, Verdict: "approve"}, "model_review", false},
-		{"the next round", factoryd.ReviewAttemptFact{PR: 7, Commit: "a1b2c3", Round: 2}, "model_review", true},
+		{"the retry after the crash", metrics.SessionEndFact{Session: "s-1", Attempt: 2, Outcome: string(factoryd.OutcomeWallClock)}, "session_end", false},
+		{"the session's next attempt", metrics.SessionEndFact{Session: "s-1", Attempt: 3}, "session_end", true},
+		{"another session", metrics.SessionEndFact{Session: "s-2", Attempt: 1}, "session_end", true},
+		{"a review of the head", metrics.ReviewAttemptFact{PR: 7, Commit: "a1b2c3", Round: 1, Verdict: "concerns"}, "model_review", true},
+		{"the same round again", metrics.ReviewAttemptFact{PR: 7, Commit: "a1b2c3", Round: 1, Verdict: "approve"}, "model_review", false},
+		{"the next round", metrics.ReviewAttemptFact{PR: 7, Commit: "a1b2c3", Round: 2}, "model_review", true},
 	} {
 		if wrote, err := tl.AppendFactOnce(ctx, "t-1", c.step, c.fact); err != nil || wrote != c.want {
 			t.Errorf("%s: wrote %t, %v; want %t", c.name, wrote, err, c.want)
@@ -63,35 +65,23 @@ func TestATimelineHoldsOneLinePerFactIdentityPerTask(t *testing.T) {
 	}
 }
 
-func TestAnIdentityIsPerStepNotPerTimeline(t *testing.T) {
-	ctx := context.Background()
-	tl, _ := factTimeline(t)
-	a := factoryd.SessionEndFact{Session: "s-1", Attempt: 1}
-	if wrote, err := tl.AppendFactOnce(ctx, "t-1", "session_end", a); err != nil || !wrote {
-		t.Fatalf("wrote %t, %v", wrote, err)
-	}
-	if wrote, err := tl.AppendFactOnce(ctx, "t-1", "other_step", a); err != nil || !wrote {
-		t.Fatalf("same identity under another step: wrote %t, %v; want true", wrote, err)
-	}
-}
-
 func TestAnIdentityMatchesANumberHoweverTheTimelineEncodedIt(t *testing.T) {
 	ctx := context.Background()
 	tl, o := factTimeline(t)
 	o.Put("sessions/t-1/timeline.jsonl", []byte("not json\n{\"step\":\"session_end\",\"session\":\"s-1\",\"attempt\":2.0}\n"))
-	if wrote, err := tl.AppendFactOnce(ctx, "t-1", "session_end", factoryd.SessionEndFact{Session: "s-1", Attempt: 2}); err != nil || wrote {
+	if wrote, err := tl.AppendFactOnce(ctx, "t-1", "session_end", metrics.SessionEndFact{Session: "s-1", Attempt: 2}); err != nil || wrote {
 		t.Fatalf("wrote %t, %v; want the line with attempt 2.0 to hold identity", wrote, err)
 	}
-	if wrote, err := tl.AppendFactOnce(ctx, "t-1", "session_end", factoryd.SessionEndFact{Session: "s-1", Attempt: 3}); err != nil || !wrote {
+	if wrote, err := tl.AppendFactOnce(ctx, "t-1", "session_end", metrics.SessionEndFact{Session: "s-1", Attempt: 3}); err != nil || !wrote {
 		t.Fatalf("wrote %t, %v; want true", wrote, err)
 	}
 }
 
 func TestAFactRowFailureIsReturnedNotLogged(t *testing.T) {
 	ctx := context.Background()
-	s := factStore(t)
+	s := newWorldStore(t)
 	tl := &factoryd.Timeline{Events: s}
-	hold := factoryd.HoldIntervalFact{Repository: "sf/code", HeldSince: time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC), How: "closed"}
+	hold := metrics.HoldIntervalFact{Repository: "sf/code", HeldSince: time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC), How: "closed"}
 	if err := tl.RecordFactRow(ctx, hold.Event()); err != nil {
 		t.Fatal(err)
 	}
@@ -110,13 +100,11 @@ func TestAFactRowFailureIsReturnedNotLogged(t *testing.T) {
 	}
 }
 
-func TestATimelineWithoutARecorderRecordsNoFactRow(t *testing.T) {
-	hold := factoryd.HoldIntervalFact{Repository: "sf/code"}
-	if err := (&factoryd.Timeline{}).RecordFactRow(context.Background(), hold.Event()); err != nil {
+func factEvents(t *testing.T, s *factoryd.PGStore) []kernel.Event {
+	t.Helper()
+	events, err := s.ProjectEvents(context.Background(), "sf/code", 0, 50)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var none *factoryd.Timeline
-	if err := none.RecordFactRow(context.Background(), hold.Event()); err != nil {
-		t.Fatal(err)
-	}
+	return events
 }

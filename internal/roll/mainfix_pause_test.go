@@ -36,7 +36,7 @@ func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
 	w.Polls(1)
 	p, _ = w.Pause()
 	fix := w.Task(p.FixTask)
-	if fix.Source != factoryd.SourceMainFix || fix.Status != "queued" || fix.SHA != c2 || fix.Kind != "agent" {
+	if fix.Source != kernel.SourceMainFix || fix.Status != "queued" || fix.SHA != c2 || fix.Kind != "agent" {
 		t.Fatalf("card %+v", fix)
 	}
 	is := w.Issues()

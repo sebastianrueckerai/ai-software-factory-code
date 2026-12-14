@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -115,7 +114,7 @@ func TestAHeldCardTakesNoSlotAtTheWorkBound(t *testing.T) {
 		if a := read(t, w, "a"); a.Hold != nil || a.Status != "running" {
 			t.Fatalf("a = %s, hold %+v; want running, no hold", a.Status, a.Hold)
 		}
-		ended := w.rows("a", factoryd.EventCardHoldEnded)
+		ended := w.rows("a", kernel.EventCardHoldEnded)
 		if len(ended) != 1 || ended[0].Detail["release"] != float64(read(t, w, "r").IssueNumber) {
 			t.Fatalf("hold-ended rows = %+v, want one naming the release card's issue", ended)
 		}

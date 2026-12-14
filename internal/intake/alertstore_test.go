@@ -242,10 +242,10 @@ func TestAVerdictJudgesOnlyTheOpenRowsItNames(t *testing.T) {
 	if got, want := verdicts(), map[int64]string{open: "real/sebastian", judged: "noise/factoryd", ask: "/", other: "/"}; !maps.Equal(got, want) {
 		t.Fatalf("after JudgeTaskAlerts = %v, want %v", got, want)
 	}
-	if err := s.JudgeOpenTaskAlerts(ctx, "t1", factoryd.VerdictUnjudged, factoryd.FactoryDecider); err != nil {
+	if err := s.JudgeOpenTaskAlerts(ctx, "t1", factoryd.VerdictUnjudged, kernel.FactoryDecider); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := verdicts(), map[int64]string{open: "real/sebastian", judged: "noise/factoryd", ask: "unjudged/" + factoryd.FactoryDecider, other: "/"}; !maps.Equal(got, want) {
+	if got, want := verdicts(), map[int64]string{open: "real/sebastian", judged: "noise/factoryd", ask: "unjudged/" + kernel.FactoryDecider, other: "/"}; !maps.Equal(got, want) {
 		t.Fatalf("after JudgeOpenTaskAlerts = %v, want %v", got, want)
 	}
 	if a := alertsByID(t, s)[ask]; a.ResolvedAt == nil {
@@ -430,11 +430,11 @@ func TestAClearedCardClosesWithItsAlertOrNotAtAll(t *testing.T) {
 		if tk.Status != "closed" || tk.FinishedAt == nil || tk.ClosingReason != "The alert cleared." {
 			t.Fatalf("%s: the card = %s, finished %v, reason %q; want closed with the alert's clearing", wait, tk.Status, tk.FinishedAt, tk.ClosingReason)
 		}
-		if a.Verdict != factoryd.VerdictUnjudged || a.ResolvedBy != factoryd.FactoryDecider || a.ResolvedAt == nil || a.Detail["closed"] != "cleared" {
+		if a.Verdict != factoryd.VerdictUnjudged || a.ResolvedBy != kernel.FactoryDecider || a.ResolvedAt == nil || a.Detail["closed"] != "cleared" {
 			t.Fatalf("%s: the alert = %+v; want unjudged by factoryd, closed as cleared", wait, a)
 		}
-		events, err := s.TaskEventsOfKind(ctx, id, factoryd.EventTaskStatus, 10)
-		if err != nil || len(events) != 1 || events[0].Detail["status"] != "closed" || events[0].Actor != factoryd.FactoryDecider {
+		events, err := s.TaskEventsOfKind(ctx, id, kernel.EventTaskStatus, 10)
+		if err != nil || len(events) != 1 || events[0].Detail["status"] != "closed" || events[0].Actor != kernel.FactoryDecider {
 			t.Fatalf("%s: status events = %+v, %v; want the one move to closed", wait, events, err)
 		}
 	}
@@ -457,8 +457,8 @@ func TestAnAsksFaceIsWrittenWholeOrNotAtAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ask := range []string{"an older ask", "SigNoz fires the alert"} {
-		if _, err := s.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-h", Kind: factoryd.EventQuestionAsked, Actor: factoryd.FactoryDecider,
-			Via: factoryd.ViaFactoryd, Detail: map[string]any{"ask": ask, "case_id": c.ID, "recommended_by": "the factory"}}); err != nil {
+		if _, err := s.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-h", Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider,
+			Via: kernel.ViaFactoryd, Detail: map[string]any{"ask": ask, "case_id": c.ID, "recommended_by": "the factory"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -472,7 +472,7 @@ func TestAnAsksFaceIsWrittenWholeOrNotAtAll(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		asks, err := s.TaskEventsOfKind(ctx, "t-h", factoryd.EventQuestionAsked, 10)
+		asks, err := s.TaskEventsOfKind(ctx, "t-h", kernel.EventQuestionAsked, 10)
 		if err != nil || len(asks) != 2 {
 			t.Fatalf("asks = %+v, %v", asks, err)
 		}

@@ -357,7 +357,7 @@ func (r *rig) woken() []string {
 
 // asks is how many ask rows card id holds.
 func (r *rig) asks(id string) int {
-	return len(events(r.t, r.s, id, factoryd.EventQuestionAsked))
+	return len(events(r.t, r.s, id, kernel.EventQuestionAsked))
 }
 
 // humanCloses is a human's close of c through the console: Forgejo closes the issue, the close is

@@ -39,21 +39,21 @@ type inboxKind struct {
 // (factoryd.BirthKinds).
 var inboxKinds = func() map[string]inboxKind {
 	k := map[string]inboxKind{
-		factoryd.WakeAsk:          {Render: lookedAt},
-		factoryd.EventCaseClimbed: {Render: lookedAt},
-		factoryd.WakeCard:         {Render: lookedAt},
-		factoryd.WakeTimer:        {Render: lookedAt},
+		factoryd.WakeAsk:        {Render: lookedAt},
+		kernel.EventCaseClimbed: {Render: lookedAt},
+		factoryd.WakeCard:       {Render: lookedAt},
+		factoryd.WakeTimer:      {Render: lookedAt},
 		factoryd.WakeRefill: {Render: func(r inboxRow) inboxView {
 			return inboxView{Line: agentDid(r, deed{"read the roadmap for new cards", "reading the roadmap for new cards", "the roadmap"})}
 		}},
 	}
-	for _, birth := range []string{factoryd.EventQuestionAsked, factoryd.EventQuestionWithdrawn,
-		factoryd.EventTaskEnded, factoryd.EventAllChildrenDone, factoryd.EventAutonomyChanged, factoryd.EventCardFiled,
-		factoryd.EventCardRetried, factoryd.EventSessionGranted, factoryd.EventChatBudgetSpent, factoryd.EventPullRequestMerged, factoryd.EventCardHoldStranded} {
+	for _, birth := range []string{kernel.EventQuestionAsked, kernel.EventQuestionWithdrawn,
+		kernel.EventTaskEnded, kernel.EventAllChildrenDone, kernel.EventAutonomyChanged, kernel.EventCardFiled,
+		kernel.EventCardRetried, kernel.EventSessionGranted, kernel.EventChatBudgetSpent, kernel.EventPullRequestMerged, kernel.EventCardHoldStranded} {
 		k[birth] = inboxKind{ForHuman: true, Render: func(r inboxRow) inboxView { return inboxView{Short: opening(r.m.Content, inboxMax)} }}
 	}
 	// a routine's report is a notice: its first line, the list below a fold
-	k[factoryd.EventRoutineRan] = inboxKind{ForHuman: true, Render: func(r inboxRow) inboxView {
+	k[kernel.EventRoutineRan] = inboxKind{ForHuman: true, Render: func(r inboxRow) inboxView {
 		if first, rest, ok := strings.Cut(r.m.Content, "\n"); ok && strings.TrimSpace(rest) != "" {
 			return inboxView{Short: cmp.Or(opening(first, lineMax), strings.TrimSpace(first))}
 		}

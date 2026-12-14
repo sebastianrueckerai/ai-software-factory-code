@@ -407,7 +407,7 @@ func TestSettleCounts(t *testing.T) {
 		Choices: []string{"Merge it"}, TaskID: "t-done", Conversation: done})
 	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#18 is done: the cap line.", TaskID: "t-done", Conversation: done})
 	week, _ := chat.NewConversation(ctx, "sf/code", "sebastian")
-	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, BirthKind: factoryd.EventRoutineRan,
+	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, BirthKind: kernel.EventRoutineRan,
 		Content: "#19 needs you: Update the fixed versions of outside software every week.", TaskID: "t-week", Conversation: week})
 	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath+"/conversations", nil), ck)
 	var list []map[string]any
@@ -474,7 +474,7 @@ func TestChatArchiveAndDelete(t *testing.T) {
 	r.c.turns.leave(key)
 	equal(t, "a delete while a turn runs", []any{code, body}, []any{http.StatusConflict, "A turn runs in conversation 2: wait for it to end."})
 
-	filed := kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardFiled, Actor: "sebastian", Via: factoryd.ViaChat,
+	filed := kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardFiled, Actor: "sebastian", Via: kernel.ViaChat,
 		Detail: map[string]any{"thread": float64(2)}}
 	if _, err := r.events.Record(t.Context(), filed); err != nil {
 		t.Fatal(err)
@@ -489,10 +489,10 @@ func TestChatArchiveAndDelete(t *testing.T) {
 	if len(after) != 1 {
 		t.Fatalf("%d event rows of the delete, want 1: %+v", len(after), after)
 	}
-	equal(t, "the delete's event", after[0], kernel.Event{ID: after[0].ID, At: after[0].At, Repository: "sf/code", Kind: factoryd.EventChatThreadDeleted,
-		Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"thread": int64(2), "messages": int64(2)}})
+	equal(t, "the delete's event", after[0], kernel.Event{ID: after[0].ID, At: after[0].At, Repository: "sf/code", Kind: kernel.EventChatThreadDeleted,
+		Actor: "sebastian", Via: kernel.ViaButton, Detail: map[string]any{"thread": int64(2), "messages": int64(2)}})
 	r.events.mu.Lock()
-	kept := slices.ContainsFunc(r.events.rows, func(e kernel.Event) bool { return e.Kind == factoryd.EventCardFiled && e.TaskID == "t-m" })
+	kept := slices.ContainsFunc(r.events.rows, func(e kernel.Event) bool { return e.Kind == kernel.EventCardFiled && e.TaskID == "t-m" })
 	r.events.mu.Unlock()
 	if !kept {
 		t.Error("the card's filing event went with the thread")

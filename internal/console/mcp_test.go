@@ -717,8 +717,8 @@ func TestMCPChatFundResumesTheStoppedThread(t *testing.T) {
 	}) {
 		t.Fatal("the stopped thread did not go on")
 	}
-	funds := eventsOf(r, factoryd.EventChatFunded)
-	if len(funds) != 1 || funds[0].Actor != "sebastian" || funds[0].Via != factoryd.ViaChat || funds[0].Detail["amount_eur"] != 1.0 ||
+	funds := eventsOf(r, kernel.EventChatFunded)
+	if len(funds) != 1 || funds[0].Actor != "sebastian" || funds[0].Via != kernel.ViaChat || funds[0].Detail["amount_eur"] != 1.0 ||
 		funds[0].Detail["reason"] != "funded in the chat" {
 		t.Fatalf("the fund's event rows = %+v", funds)
 	}
@@ -739,7 +739,7 @@ func TestMCPChatFundRefusesAWriter(t *testing.T) {
 	if task, _, _ := r.tasks.Task(t.Context(), chat.ID); task.BudgetEUR != 15 {
 		t.Fatalf("a refused fund moved budget_eur to %v", task.BudgetEUR)
 	}
-	if rows := eventsOf(r, factoryd.EventChatFunded); len(rows) != 0 {
+	if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {
 		t.Fatalf("a refused fund wrote %+v", rows)
 	}
 }
@@ -755,7 +755,7 @@ func TestMCPChatFundWhereTheChatIsNotStopped(t *testing.T) {
 		text != "The chat is not stopped, so no fund is suggested: give eur to raise its budget anyway." {
 		t.Fatalf("chat_fund without eur = %q refused %v, %v", text, refused, err)
 	}
-	if rows := eventsOf(r, factoryd.EventChatFunded); len(rows) != 0 {
+	if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {
 		t.Fatalf("a refused fund wrote %+v", rows)
 	}
 	if got, want := answerOf(t, session, "chat_fund", map[string]any{"eur": 2}),
@@ -1233,7 +1233,7 @@ func TestMCPChatConfirmApplies(t *testing.T) {
 	a := confirmed(t, session, id)
 	equal(t, "the answer", a, sendAnswer{Conversation: 2, Tools: []mcpTool{{Name: "new_card", Result: filed}},
 		Proposals: []mcpProposal{}, Applied: []mcpApplied{{Tool: "new_card", Result: filed}}, Ended: true})
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "reason": "a small read", "title": "Cache metrics", "autonomy": "manual", "merge_rule": "human",
 			"decider": "member", "chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(2),
 			"token": map[string]any{"id": int64(1), "name": "laptop"}}})

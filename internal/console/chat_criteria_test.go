@@ -45,7 +45,7 @@ func TestChatWaivesACriterionOnTheHumansWord(t *testing.T) {
 		t.Errorf("calls = %q, want %q", calls, want)
 	}
 	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-plan", IssueNumber: 3,
-		Kind: factoryd.EventCriterionDecided, Detail: map[string]any{"approval": int64(30), "criterion": "c3", "verb": "waived", "reason": "the timeout is the provider's SLA"}})
+		Kind: kernel.EventCriterionDecided, Detail: map[string]any{"approval": int64(30), "criterion": "c3", "verb": "waived", "reason": "the timeout is the provider's SLA"}})
 	if a := r.approvals.get(30); a.Status != "pending" {
 		t.Errorf("the waiver decided the request itself: %+v", a)
 	}
@@ -83,13 +83,13 @@ func TestChatDecidesAHumanRowOnTheHumansWord(t *testing.T) {
 	})
 	const words = "criterion page_links not met: The help page has no links yet."
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: factoryd.EventCriterionDecided,
+		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: kernel.EventCriterionDecided,
 			Detail: map[string]any{"approval": int64(31), "criterion": "pages_ok", "verb": "met", "reason": "met (pages_ok.txt at 8e3a1b0)"}},
-		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: factoryd.EventCriterionDecided,
+		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: kernel.EventCriterionDecided,
 			Detail: map[string]any{"approval": int64(31), "criterion": "all_green", "verb": "waived", "reason": "CI covers it."}},
-		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: factoryd.EventMergeDenied,
+		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: kernel.EventMergeDenied,
 			Detail: map[string]any{"pr": int64(12), "action": "request_changes"}},
-		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: factoryd.EventCriterionDecided,
+		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: kernel.EventCriterionDecided,
 			Detail: map[string]any{"approval": int64(31), "criterion": "page_links", "verb": "not_met", "reason": "The help page has no links yet."}})
 	if q := r.approvals.get(31); q.Status != "denied" || q.DecidedBy != "sebastian" || q.DecisionNote != "changes requested: "+words {
 		t.Errorf("the merge request = %+v, want it denied by sebastian with %q", q, words)
@@ -143,7 +143,7 @@ func TestChatGrantsTheCriteriaCardOnTheHumansWord(t *testing.T) {
 		t.Error("the grant's decision ended the case itself: it must leave the case to Act")
 	}
 	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-plan", IssueNumber: 3,
-		Kind: factoryd.EventCriterionDecided, Detail: map[string]any{"approval": int64(30), "criteria": 2, "verb": "granted"}})
+		Kind: kernel.EventCriterionDecided, Detail: map[string]any{"approval": int64(30), "criteria": 2, "verb": "granted"}})
 }
 
 // answer_criteria takes no grant: the chat's one grant door is answer on
@@ -190,7 +190,7 @@ func TestChatConfirmsTheDeliveredCriteriaOnTheHumansWord(t *testing.T) {
 		t.Errorf("calls = %q, want %q", calls, want)
 	}
 	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-plan", IssueNumber: 3,
-		Kind: factoryd.EventCriterionDecided, Detail: map[string]any{"approval": int64(30), "criteria": 2, "verb": "met"}})
+		Kind: kernel.EventCriterionDecided, Detail: map[string]any{"approval": int64(30), "criteria": 2, "verb": "met"}})
 	if len(r.acted) != 1 || r.acted[0].Rung != 3 || r.acted[0].By != "sebastian" {
 		t.Errorf("Act took %+v, want one answer of sebastian's on rung 3: the typed line is the human's word", r.acted)
 	}
@@ -347,7 +347,7 @@ func TestChatRowPressAnswersAFailedRead(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	tool, _ := r.c.chatTool("answer_criteria")
-	_, _, err = runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	_, _, err = runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, upto: line, line: line, conv: conv, owner: "sebastian"},
 		toolInput{TaskID: "t-int", Action: "waive", Criterion: "all_green", Reason: "CI covers it."})
 	refusedAs(t, err, http.StatusInternalServerError, "cannot read the approval requests")
@@ -498,7 +498,7 @@ func TestACardAnswerInWordsDecidesCriteriaOnItsRow(t *testing.T) {
 	r.tasks.mu.Unlock()
 	_, s := r.loggedIn(t)
 	words := "the pages read well: confirm them"
-	if _, err := r.c.doAnswerValue(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaButton}, "t-e", words, "", ""); err != nil {
+	if _, err := r.c.doAnswerValue(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaButton}, "t-e", words, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the turn's last answer", func() bool {

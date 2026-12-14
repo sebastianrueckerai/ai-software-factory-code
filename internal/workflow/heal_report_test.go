@@ -35,21 +35,21 @@ func TestHealPassEndsTheOpenReportTasksOfAnEndedCard(t *testing.T) {
 		{ID: "p-failed2", Parent: "p-root", Status: "running"},
 		{ID: "t-failed2", Parent: "p-failed2", Status: "failed"},
 		{ID: "t-card", Parent: "p-card", Status: "closed"},
-		{ID: "t-card-screen", Status: "done", Source: factoryd.SourceAlert, Parent: "t-card"},
+		{ID: "t-card-screen", Status: "done", Source: kernel.SourceAlert, Parent: "t-card"},
 		{ID: "t-failed", Parent: "p-failed", Status: "failed"},
 		{ID: "t-plan", Parent: "p-plan", Status: "closed", Track: policy.TrackPlan},
 		{ID: "t-done-plan", Parent: "p-done", Status: "done", Track: policy.TrackPlan},
 		{ID: "t-failed-plan", Parent: "p-fplan", Status: "failed", Track: policy.TrackPlan},
 	}
 	reports := []kernel.Task{
-		{ID: "t-frozen", Status: "running", Source: factoryd.SourceScreening, Parent: "t-card"},
-		{ID: "t-screen", Status: "queued", Source: factoryd.SourceScreening, Parent: "t-failed"},
-		{ID: "t-closing", Status: "closing", Source: factoryd.SourceScreening, Parent: "t-failed2"},
-		{ID: "t-prove", Status: "waiting-human", Source: factoryd.SourceProver, Parent: "t-plan"},
+		{ID: "t-frozen", Status: "running", Source: kernel.SourceScreening, Parent: "t-card"},
+		{ID: "t-screen", Status: "queued", Source: kernel.SourceScreening, Parent: "t-failed"},
+		{ID: "t-closing", Status: "closing", Source: kernel.SourceScreening, Parent: "t-failed2"},
+		{ID: "t-prove", Status: "waiting-human", Source: kernel.SourceProver, Parent: "t-plan"},
 		{ID: "t-cut", Status: "running", Parent: "t-plan"},
-		{ID: "t-live-screen", Status: "running", Source: factoryd.SourceScreening, Parent: cardID},
-		{ID: "t-done-prove", Status: "running", Source: factoryd.SourceProver, Parent: "t-done-plan"},
-		{ID: "t-failed-prove", Status: "running", Source: factoryd.SourceProver, Parent: "t-failed-plan"},
+		{ID: "t-live-screen", Status: "running", Source: kernel.SourceScreening, Parent: cardID},
+		{ID: "t-done-prove", Status: "running", Source: kernel.SourceProver, Parent: "t-done-plan"},
+		{ID: "t-failed-prove", Status: "running", Source: kernel.SourceProver, Parent: "t-failed-plan"},
 	}
 	for _, c := range append(parents, reports...) {
 		g.task(card(c))

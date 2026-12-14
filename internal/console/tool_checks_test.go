@@ -57,7 +57,7 @@ func checkTurn(t *testing.T, r *rig, decider string, wake bool) *turn {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	v, _ := r.c.inForce(req.Context())
-	return &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider, wake: wake},
+	return &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: decider, wake: wake},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: v.Document.ChatOf(v.Projects["ai-software-factory-code"]), tree: v.Tree}
 }
 
@@ -214,7 +214,7 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 			},
 			"Card #21's hold changed since the offer: it is held now for “The schema is late.”" + holdMoved},
 		{"tell_card after the card ran", ask(factoryd.CaseAgentEscalate), "tell_card", toolInput{TaskID: "t-e", Text: "Use one replica."},
-			factoryd.EventQuestionAnswered + " 5",
+			kernel.EventQuestionAnswered + " 5",
 			func(r *rig) { change(r, "t-e", func(k *kernel.Task) { k.Status = "running" }) },
 			"Card #13 runs an agent session now, or waits on another request or question, so the text would go elsewhere than the offer said. Offer tell_card again."},
 		{"routine_write after the file changed", withRoutine, "routine_write",

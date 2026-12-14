@@ -245,7 +245,7 @@ func TestPlanChildChipCarriesTheName(t *testing.T) {
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: "plan", Process: "spec", Objective: "Link shortener",
 			Repository: "linkshort/linkshort", IssueNumber: 1}},
 		{Task: kernel.Task{ID: "t-c4", Kind: "agent", Status: "running", Track: "direct", Process: "spec", Objective: "Links API",
-			Repository: "linkshort/linkshort", IssueNumber: 4, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "links-api"}},
+			Repository: "linkshort/linkshort", IssueNumber: 4, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "links-api"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {planRevision("t-plan", 1, "sha-1")}}
 	place := func(name, link string) string {
@@ -518,8 +518,8 @@ func TestCardFaceStaleRing(t *testing.T) {
 		kernel.Task{ID: "t-new", Kind: "agent", Status: "queued", Track: "direct", Repository: "sf/code", Objective: "never moved", CreatedAt: old},
 		kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", Objective: "done", CreatedAt: old})
 	for id, at := range map[string]time.Time{"t-quiet": old, "t-busy": recent, "t-done": old, "t-new": old} {
-		if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: id, Kind: factoryd.EventCardRetried,
-			Actor: "sebastian", Via: factoryd.ViaButton, At: at}); err != nil {
+		if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: id, Kind: kernel.EventCardRetried,
+			Actor: "sebastian", Via: kernel.ViaButton, At: at}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -554,8 +554,8 @@ func TestCardFaceStaleRingReadsTheTimeline(t *testing.T) {
 		kernel.Task{ID: "t-live", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "live session", CreatedAt: old},
 		kernel.Task{ID: "t-dead", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "dead workflow", CreatedAt: old})
 	for _, id := range []string{"t-live", "t-dead"} {
-		if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: id, Kind: factoryd.EventCardRetried,
-			Actor: "sebastian", Via: factoryd.ViaButton, At: old}); err != nil {
+		if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: id, Kind: kernel.EventCardRetried,
+			Actor: "sebastian", Via: kernel.ViaButton, At: old}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -590,8 +590,8 @@ func TestCardFaceWaitingReason(t *testing.T) {
 		kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Objective: "add the feed", IssueNumber: 12})
 	r.openCases = map[string][]factoryd.Case{"t-e": {{ID: 1, TaskID: "t-e", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman, Problem: "use a replica or a shard?",
 		Facts: map[string]any{factoryd.FactAsked: factoryd.AskFacts{Question: "use a replica or a shard?"}}}}}
-	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-e", Kind: factoryd.EventCardRetried,
-		Actor: "sebastian", Via: factoryd.ViaButton, At: time.Now()}); err != nil {
+	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-e", Kind: kernel.EventCardRetried,
+		Actor: "sebastian", Via: kernel.ViaButton, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	five := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
@@ -940,7 +940,7 @@ func TestNeedsYouCardAnswersWithAChoice(t *testing.T) {
 	if got := r.fg.comments["/api/v1/repos/sf/code/issues/13/comments"]; got != "a shard" {
 		t.Fatalf("the comment = %q, want the choice", got)
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-ch",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-ch",
 		detail: map[string]any{"action": factoryd.ActContinue, "answer": "a shard", "case_id": int64(1), "comment": int64(1)}})
 }
 
@@ -1051,7 +1051,7 @@ func humanCardPage(t *testing.T, act string) string {
 		Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerDone, Label: "I did it"}, {Value: factoryd.AnswerPark, Label: "Not now"}}}
 	card := kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: 16, Objective: "Renew the certificate"}
 	r.tasks.tasks = []factoryd.BoardTask{{Task: card, Escalation: q.Ask, Question: &q}}
-	detail := factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat}.Event(card).Detail
+	detail := factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: kernel.ViaChat}.Event(card).Detail
 	seatAsk(r, "t-h", factoryd.CaseHumanCard, detail)
 	r.caseAsks = map[int64]factoryd.CaseAsk{1: {At: time.Now(), Detail: detail}}
 	ck, _ := r.loggedIn(t)
@@ -1221,7 +1221,7 @@ func TestNeedsYouCardRoutesTheValue(t *testing.T) {
 	if got := r.fg.comments["/api/v1/repos/sf/code/issues/15/comments"]; got != "Park it" {
 		t.Fatalf("the park posted %q, want the label as the answer", got)
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
 		detail: map[string]any{"action": factoryd.ActSettle, "answer": "Park it", "case_id": int64(1), "comment": int64(1)}})
 	got, _ := actedOnce(t, r)
 	equal(t, "the park", got.Res, factoryd.Resolution{Action: factoryd.ActSettle, Args: map[string]any{"park": factoryd.AnswerPark}, Note: "Park it"})
@@ -1235,7 +1235,7 @@ func TestNeedsYouCardRoutesTheValue(t *testing.T) {
 	if got := r.fg.comments["/api/v1/repos/sf/code/issues/15/comments"]; got != "Wait for the window" {
 		t.Fatalf("the typed label posted %q, want the label as the answer", got)
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
 		detail: map[string]any{"action": factoryd.ActSettle, "answer": "Wait for the window", "case_id": int64(1), "comment": int64(1)}})
 	got, _ = actedOnce(t, r)
 	equal(t, "the typed label", got.Res, factoryd.Resolution{Action: factoryd.ActSettle, Args: map[string]any{"park": factoryd.AnswerKeepWaiting}, Note: "Wait for the window"})
@@ -1249,7 +1249,7 @@ func TestNeedsYouCardRoutesTheValue(t *testing.T) {
 	if got := r.fg.comments["/api/v1/repos/sf/code/issues/15/comments"]; got != "hold the card until the roadmap names it" {
 		t.Fatalf("the typed answer posted %q", got)
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
 		detail: map[string]any{"action": factoryd.ActContinue, "answer": "hold the card until the roadmap names it", "case_id": int64(1), "comment": int64(1)}})
 
 	// past a raised cap the fund answer posts like any answer, the label
@@ -1263,7 +1263,7 @@ func TestNeedsYouCardRoutesTheValue(t *testing.T) {
 	if got := r.fg.comments["/api/v1/repos/sf/code/issues/15/comments"]; got != "Fund one more session" {
 		t.Fatalf("the fund answer posted %q", got)
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
 		detail: map[string]any{"action": factoryd.ActContinue, "answer": "Fund one more session", "case_id": int64(1), "comment": int64(1)}})
 }
 
@@ -1312,7 +1312,7 @@ func TestNeedsYouCardAnswersAChoiceWithoutText(t *testing.T) {
 		if got := r.fg.comments["/api/v1/repos/sf/code/issues/15/comments"]; got != tc.label {
 			t.Fatalf("the %s click posted %q, want the label %q", tc.value, got, tc.label)
 		}
-		checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
+		checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
 			detail: map[string]any{"action": tc.action, "answer": tc.label, "case_id": int64(1), "comment": int64(1)}})
 	}
 }
@@ -1571,8 +1571,8 @@ func TestAskLessAndQuestionLessCardsKeepTheirForms(t *testing.T) {
 	if got := r.fg.comments["/api/v1/repos/sf/code/issues/31/comments"]; got != "Not this week." {
 		t.Errorf("the note = %q, want it on the issue", got)
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventCardClosed, repo: "sf/code", taskID: "t-wait", detail: map[string]any{"note": "Not this week."}},
-		wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-wait",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-wait", detail: map[string]any{"note": "Not this week."}},
+		wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-wait",
 			detail: map[string]any{"action": factoryd.ActClose, "case_id": int64(1), "answer": "Not this week.", "value": factoryd.ActClose, "comment": int64(1)}})
 }
 
@@ -1707,7 +1707,7 @@ func TestTheNoteGoesWhereTheCardSays(t *testing.T) {
 		if tc.posts {
 			detail["comment"] = int64(1)
 		}
-		checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: tc.id, detail: detail})
+		checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: tc.id, detail: detail})
 	}
 }
 
@@ -1925,7 +1925,7 @@ func TestFactoryMergeFaceKeepsTheClose(t *testing.T) {
 func TestAPlanCardsSuccessorNamesItsPlan(t *testing.T) {
 	r, ck := drawerRig(t)
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-s4", Kind: "agent", Status: "running", Track: "direct",
-		Process: "spec", Objective: "Links API, carried on", Repository: "linkshort/linkshort", IssueNumber: 14, Source: factoryd.SourceSuccessor,
+		Process: "spec", Objective: "Links API, carried on", Repository: "linkshort/linkshort", IssueNumber: 14, Source: kernel.SourceSuccessor,
 		Parent: "t-plan", PlanKey: "links-api"}})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String()
 	if face := faceOf(t, body, "t-s4"); !strings.Contains(face, `<span class="it place"><a class="ref-link" href="#card=linkshort/1">Link shortener</a> 2/3</span>`) {

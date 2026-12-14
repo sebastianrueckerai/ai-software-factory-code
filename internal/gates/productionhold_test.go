@@ -17,7 +17,7 @@ func g3OffMain(t *testing.T) *rig {
 	r := g3Setup(t, "closed")
 	g3Unmerge(r, "t-int")
 	g3Merge(r, "card-foundation")
-	g3Put(r, "t-int", "gate", factoryd.FactoryDecider,
+	g3Put(r, "t-int", "gate", kernel.FactoryDecider,
 		g3Verdict("c1", "gate", "met", factoryd.CriterionTest),
 		g3Verdict("c3", "gate", "met", factoryd.CriterionInvariant))
 	return r
@@ -48,7 +48,7 @@ func TestTheProductionHoldReadsRowsOffMainAsOpenUntilARunOnMainSettlesThem(t *te
 func TestAConfirmationByAPersonMeetsTheOpenCriteriaAndClosesThePlan(t *testing.T) {
 	r := g3Setup(t, "done")
 	ctx := t.Context()
-	g3Put(r, "t-int", "review", factoryd.FactoryDecider,
+	g3Put(r, "t-int", "review", kernel.FactoryDecider,
 		g3Verdict("c1", "review", "met", factoryd.CriterionTest),
 		factoryd.CriterionVerdict{Criterion: "c2", Evidence: "read it", Kind: factoryd.CriterionHuman},
 		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "unmet", Evidence: "times out", Kind: factoryd.CriterionInvariant})
@@ -113,9 +113,9 @@ func TestPlanDeliveredReadsACardThroughItsSuccessor(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			exec(r.t, r.pg, `DELETE FROM tasks WHERE id IN ($1, $2)`, "t-last", factoryd.SuccessorID("t-last"))
-			g3Task(r, kernel.Task{ID: "t-last", Status: tc.last, Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: "last"})
+			g3Task(r, kernel.Task{ID: "t-last", Status: tc.last, Source: kernel.SourcePlan, Parent: g3Plan, PlanKey: "last"})
 			if tc.successor != "" {
-				g3Task(r, kernel.Task{ID: factoryd.SuccessorID("t-last"), Status: tc.successor, Source: factoryd.SourceSuccessor, Parent: g3Plan, PlanKey: "last"})
+				g3Task(r, kernel.Task{ID: factoryd.SuccessorID("t-last"), Status: tc.successor, Source: kernel.SourceSuccessor, Parent: g3Plan, PlanKey: "last"})
 			}
 			ok, open, err := factoryd.PlanDelivered(ctx, r.pg, g3Plan)
 			if err != nil || ok != tc.delivered || open.ID != tc.open {
@@ -128,7 +128,7 @@ func TestPlanDeliveredReadsACardThroughItsSuccessor(t *testing.T) {
 func TestAStoreRefusesAWaiverOfACriterionThatStandsMetAlready(t *testing.T) {
 	r := g3Setup(t, "done")
 	ctx := t.Context()
-	g3Put(r, "t-int", "review", factoryd.FactoryDecider, g3Verdict("c1", "review", "met", factoryd.CriterionTest))
+	g3Put(r, "t-int", "review", kernel.FactoryDecider, g3Verdict("c1", "review", "met", factoryd.CriterionTest))
 	if err := factoryd.DecideCriterion(ctx, r.pg, g3Plan, "c1", "waived", "sebastian", "it holds"); !errors.Is(err, factoryd.ErrCriterionMet) {
 		t.Fatalf("a waiver of a met criterion = %v, want ErrCriterionMet", err)
 	}
@@ -150,7 +150,7 @@ func TestAnApproversCloseWaivesOnlyWhatNothingSettlesOnMain(t *testing.T) {
 	g3Merge(r, "card-foundation")
 	g3Set(r, g3Plan, "failed")
 	exec(r.t, r.pg, `UPDATE tasks SET track = 'plan' WHERE id = $1`, g3Plan)
-	g3Put(r, "t-int", "gate", factoryd.FactoryDecider,
+	g3Put(r, "t-int", "gate", kernel.FactoryDecider,
 		g3Verdict("c1", "gate", "met", factoryd.CriterionTest),
 		g3Verdict("c3", "gate", "met", factoryd.CriterionInvariant))
 	g3RunsOnMain(r, []string{"c1", "c3"})
@@ -179,7 +179,7 @@ func TestAnApproversCloseWaivesOnlyWhatNothingSettlesOnMain(t *testing.T) {
 	if !slices.Equal(waived, []string{"c2"}) {
 		t.Fatalf("waived %v, want c2 alone", waived)
 	}
-	if g3Count(r, g3Plan, factoryd.EventPlanClosed) != 1 {
-		t.Errorf("plan_closed %d times, want 1", g3Count(r, g3Plan, factoryd.EventPlanClosed))
+	if g3Count(r, g3Plan, kernel.EventPlanClosed) != 1 {
+		t.Errorf("plan_closed %d times, want 1", g3Count(r, g3Plan, kernel.EventPlanClosed))
 	}
 }

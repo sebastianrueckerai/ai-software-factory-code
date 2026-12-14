@@ -56,7 +56,7 @@ type mainOutcome struct {
 func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain, error) {
 	defer beatUntilDone(ctx, "proofs at main")()
 	t, repo, err := r.task(ctx, taskID)
-	if err != nil || !IsPlanCard(t) {
+	if err != nil || !kernel.IsPlanCard(t) {
 		return ProofsAtMain{}, err
 	}
 	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
@@ -279,8 +279,8 @@ func (r *proofs) askTestRun(ctx context.Context, t kernel.Task, by string) ([]Ca
 		return nil, ErrActRefused("the plan's tests run now: their results land on its promises within minutes")
 	}
 	try := gateTry{plan: plan, card: home, attempt: fmt.Sprint(gateAttempts(asked) + 1), by: by, pr: home.PRNumber}
-	if _, err := r.store.Record(ctx, kernel.Event{Repository: plan.Repository, TaskID: id, IssueNumber: plan.IssueNumber, Kind: EventCriteriaGateRun,
-		Actor: by, Via: ViaFactoryd, Detail: try.detail(gateAsked, "", "")}); err != nil {
+	if _, err := r.store.Record(ctx, kernel.Event{Repository: plan.Repository, TaskID: id, IssueNumber: plan.IssueNumber, Kind: kernel.EventCriteriaGateRun,
+		Actor: by, Via: kernel.ViaFactoryd, Detail: try.detail(gateAsked, "", "")}); err != nil {
 		return nil, fmt.Errorf("record the run of the tests: %w", err)
 	}
 	r.queueTests(id)

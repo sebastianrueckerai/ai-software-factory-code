@@ -20,7 +20,7 @@ func (w *world) depsFile(id, status, key string, labels ...string) kernel.Task {
 	w.depsLabels()
 	is := w.f.AddIssue(repo, botUser, "card "+id, "work of "+id, labels...)
 	return w.create(kernel.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: repo,
-		IssueNumber: is.Number, PlanKey: key, Source: factoryd.SourcePlan, BudgetEUR: 2})
+		IssueNumber: is.Number, PlanKey: key, Source: kernel.SourcePlan, BudgetEUR: 2})
 }
 
 // depsLabels creates the labels factoryd keeps on every project's repository.
@@ -111,7 +111,7 @@ func retryWorld(t *testing.T, tweak ...func(*kernel.Task)) *world {
 		IssueNumber: 1, Author: "alice", Objective: "Link shortener\n\nBuild a link shortener."})
 	card := func(id string, n int64, status, key, objective string) kernel.Task {
 		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: repo,
-			IssueNumber: n, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: key, Priority: 2, RiskClass: "standard", BudgetEUR: 2,
+			IssueNumber: n, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: key, Priority: 2, RiskClass: "standard", BudgetEUR: 2,
 			Author: "sebastian", AuthorWriter: true, SHA: "b0", Objective: objective}
 	}
 	for _, c := range []kernel.Task{card("t-f", 4, "done", "foundation", "Foundation"),

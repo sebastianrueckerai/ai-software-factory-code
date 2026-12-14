@@ -14,6 +14,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -160,8 +162,8 @@ func (tl *Timeline) append(ctx context.Context, taskID, step string, detail map[
 		return false, err
 	}
 	tl.gate(ctx, step, detail, now)
-	if step == StepStageSkipped {
-		tl.RecordRow(ctx, taskID, EventStageSkipped, FactoryDecider, ViaFactoryd, detail)
+	if step == metrics.StepStageSkipped {
+		tl.RecordRow(ctx, taskID, metrics.EventStageSkipped, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 	}
 	return true, nil
 }
@@ -197,4 +199,69 @@ func (tl *Timeline) gate(ctx context.Context, step string, detail map[string]any
 	model, _ := detail["model"].(string)
 	tl.Metrics.GateDuration.Record(ctx, end.Sub(started).Seconds(), metric.WithAttributes(
 		attribute.String("gate", gate), attribute.String("outcome", outcome), attribute.String("model_alias", model)))
+}
+
+// AppendFactOnce appends fact's step unless the task's timeline holds a
+// line of that name carrying the fact's identity, the check and the
+// write under one lock; it tells whether it wrote. One identity, one
+// line, whichever retry writes it first.
+func (tl *Timeline) AppendFactOnce(ctx context.Context, taskID, step string, fact metrics.StepFact) (bool, error) {
+	defer tl.lock(taskID)()
+	return tl.append(ctx, taskID, step, fact.Detail(), func(prev []byte) bool {
+		return stepHoldsIdentity(prev, step, fact.Identity())
+	})
+}
+
+// RecordFactRow writes e, a fact's events row its payload built with its
+// identity. Unlike recordEvent a failure is returned, not logged: the
+// activity that owns the fact fails on it, and its retry writes the row
+// the identity keeps single — a fact the store did not take must not be
+// lost to a log line. A Timeline without a recorder records none.
+func (tl *Timeline) RecordFactRow(ctx context.Context, e kernel.Event) error {
+	if tl == nil || tl.Events == nil {
+		return nil
+	}
+	_, err := tl.Events.Record(ctx, e)
+	return err
+}
+
+// stepHoldsIdentity tells whether the timeline holds a line of step
+// carrying every identity key with its value.
+func stepHoldsIdentity(timeline []byte, step string, identity map[string]any) bool {
+	for line := range bytes.SplitSeq(timeline, []byte("\n")) {
+		var m map[string]any
+		if json.Unmarshal(line, &m) != nil || m["step"] != step {
+			continue
+		}
+		if holdsIdentity(m, identity) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsIdentity tells whether a detail line carries every identity key
+// with its value.
+func holdsIdentity(detail, identity map[string]any) bool {
+	for k, want := range identity {
+		got, ok := detail[k]
+		if !ok || !sameJSONValue(got, want) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameJSONValue tells whether two values encode the same JSON — a
+// number equal across the kinds it unmarshals back as.
+func sameJSONValue(a, b any) bool {
+	ja, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	jb, err := json.Marshal(b)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(ja, jb)
 }

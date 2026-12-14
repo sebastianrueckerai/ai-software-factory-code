@@ -17,7 +17,7 @@ func TestTheBumpRowsNameTheLoopAndWriteTheDrops(t *testing.T) {
 	w := newWorld(t, fixtureTree(t), nil)
 	ctx := t.Context()
 	bump := kernel.Task{ID: "t-bump", Kind: "agent", Status: "closed", Track: policy.TrackDirect,
-		FinishedAt: &at, Repository: "sf/" + codeProject, Source: factoryd.SourceBump, Objective: "Move go to 1.26.11"}
+		FinishedAt: &at, Repository: "sf/" + codeProject, Source: kernel.SourceBump, Objective: "Move go to 1.26.11"}
 	if err := w.pg.CreateTask(ctx, bump); err != nil {
 		t.Fatal(err)
 	}

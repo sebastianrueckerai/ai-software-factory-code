@@ -51,7 +51,7 @@ func TestTheWakeRowAgreesWithTheDueCases(t *testing.T) {
 	wake(done, 0, nil, at(-2*time.Minute))
 	wake(earlier, 3, nil, at(-3*time.Minute))
 	wake(gone, 0, nil, at(-4*time.Minute))
-	if err := w.pg.ResolveCase(ctx, done.ID, factoryd.CaseResolution{By: factoryd.FactoryDecider, Rung: 0, Action: "wait"}, nil, nil, nil); err != nil {
+	if err := w.pg.ResolveCase(ctx, done.ID, factoryd.CaseResolution{By: kernel.FactoryDecider, Rung: 0, Action: "wait"}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.WithdrawCase(ctx, gone.ID, "card ended"); err != nil {

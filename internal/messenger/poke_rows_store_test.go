@@ -33,10 +33,10 @@ func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 		t.Helper()
 		r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", IssueNumber: 603, Kind: kind, Detail: detail})
 	}
-	record(factoryd.EventQuestionAsked, map[string]any{"question": "Use a replica?"})
-	record(factoryd.EventQuestionAsked, map[string]any{"question": flagged, "case_id": flag.ID, "case_kind": string(factoryd.CaseMonitorFlag)})
+	record(kernel.EventQuestionAsked, map[string]any{"question": "Use a replica?"})
+	record(kernel.EventQuestionAsked, map[string]any{"question": flagged, "case_id": flag.ID, "case_kind": string(factoryd.CaseMonitorFlag)})
 	r.pass()
-	record(factoryd.EventQuestionWithdrawn, map[string]any{"case_id": flag.ID, "case_kind": string(factoryd.CaseMonitorFlag), "reason": "the wait ended"})
+	record(kernel.EventQuestionWithdrawn, map[string]any{"case_id": flag.ID, "case_kind": string(factoryd.CaseMonitorFlag), "reason": "the wait ended"})
 	r.pass()
 	events, err := s.TaskEvents(ctx, "t-1", 500)
 	if err != nil {
@@ -81,7 +81,7 @@ func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 			t.Fatal(err)
 		}
 		faced = append(faced, c.ID)
-		record(factoryd.EventQuestionAsked, map[string]any{"question": flagAsks[flag], "case_id": c.ID, "case_kind": string(factoryd.CaseMonitorFlag), "flag": flag})
+		record(kernel.EventQuestionAsked, map[string]any{"question": flagAsks[flag], "case_id": c.ID, "case_kind": string(factoryd.CaseMonitorFlag), "flag": flag})
 	}
 	endedWords := func() []string {
 		t.Helper()
@@ -103,7 +103,7 @@ func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 	if words := endedWords(); !slices.Equal(words, []string{"", "moved on"}) {
 		t.Fatalf("the ended card's monitor asks settle as %q, want the issue's open and the other moved on", words)
 	}
-	record(factoryd.EventQuestionWithdrawn, map[string]any{"case_id": faced[0], "reason": "the issue is closed"})
+	record(kernel.EventQuestionWithdrawn, map[string]any{"case_id": faced[0], "reason": "the issue is closed"})
 	if words := endedWords(); !slices.Equal(words, []string{"withdrawn", "moved on"}) {
 		t.Fatalf("after the issue's withdrawal the asks settle as %q, want the issue's withdrawn", words)
 	}
@@ -119,12 +119,12 @@ func TestTheChoiceLabelsMigrationRenamesTheOldButtons(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range []factoryd.ChatMessage{
-		{Kind: factoryd.MessageEscalation, BirthKind: factoryd.EventApprovalRequested, Choices: []string{"Approve"}},
-		{Kind: factoryd.MessageEscalation, BirthKind: factoryd.EventApprovalRequested, Choices: []string{"Re-run the checks"}},
-		{Kind: factoryd.MessageEscalation, BirthKind: factoryd.EventApprovalRequested, Choices: []string{"Approve", "Deny"}},
-		{Kind: factoryd.MessageEscalation, BirthKind: factoryd.EventApprovalRequested, Choices: []string{"Accept", "Request changes"}},
-		{Kind: factoryd.MessagePoke, BirthKind: factoryd.EventTaskEnded, Choices: []string{"Retry", "Leave it"}},
-		{Kind: factoryd.MessageEscalation, BirthKind: factoryd.EventQuestionAsked, Choices: []string{"Approve", "Retry"}},
+		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventApprovalRequested, Choices: []string{"Approve"}},
+		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventApprovalRequested, Choices: []string{"Re-run the checks"}},
+		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventApprovalRequested, Choices: []string{"Approve", "Deny"}},
+		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventApprovalRequested, Choices: []string{"Accept", "Request changes"}},
+		{Kind: factoryd.MessagePoke, BirthKind: kernel.EventTaskEnded, Choices: []string{"Retry", "Leave it"}},
+		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventQuestionAsked, Choices: []string{"Approve", "Retry"}},
 	} {
 		// a request's own row is written no more: the store holds it from
 		// before a request asked through its case's face

@@ -151,7 +151,7 @@ func TestCriteriaPassMakesNoModelCall(t *testing.T) {
 	start := time.Now()
 	w.runner.CriteriaPass(context.Background())
 	tl, _ := w.objects.Get(context.Background(), "sessions/t-z/timeline.jsonl")
-	if g.chatsN() != 0 || time.Since(start) > 30*time.Second || !strings.Contains(string(tl), `"event":"`+factoryd.EventPlanClosed+`"`) {
+	if g.chatsN() != 0 || time.Since(start) > 30*time.Second || !strings.Contains(string(tl), `"event":"`+kernel.EventPlanClosed+`"`) {
 		t.Fatalf("%d model calls, took %s; t-z's timeline:\n%s", g.chatsN(), time.Since(start), tl)
 	}
 }
@@ -210,8 +210,8 @@ func (w *world) roundsGateRun(t *testing.T, reason, mark string) {
 		slices.Sort(marks)
 		mark = fmt.Sprintf("rev %d %s", rev.Revision, strings.Join(marks, " "))
 	}
-	if _, err := w.pg.Record(context.Background(), kernel.Event{Repository: repo, TaskID: "t-plan", Kind: factoryd.EventCriteriaGateRun,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+	if _, err := w.pg.Record(context.Background(), kernel.Event{Repository: repo, TaskID: "t-plan", Kind: kernel.EventCriteriaGateRun,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail: map[string]any{"task": w.cardsByKey()["integration"].ID, "outcome": "started", "reason": reason, "cards": mark}}); err != nil {
 		t.Fatal(err)
 	}

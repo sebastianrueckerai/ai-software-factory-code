@@ -48,7 +48,7 @@ func TestTheMoneyStopOpensGiveMoreRoom(t *testing.T) {
 		t.Fatalf("the room by htmx = %d (%q): %s", rec.Code, rec.Header().Get("HX-Trigger"), rec.Body)
 	}
 	got, posts := actedOnce(t, r)
-	want := roomOf(1, true, "", 3, factoryd.ViaButton)
+	want := roomOf(1, true, "", 3, kernel.ViaButton)
 	maps.Copy(want.Res.Args, map[string]any{"shown_now": "0", "shown_starts": "0", "shown_agent_time_s": "0", "shown_eur": "0.10", "shown_limit": "0.00"})
 	equal(t, "the room", []any{got, posts}, []any{want, true})
 	if got, want := r.fg.comments["/api/v1/repos/sf/code/issues/13/comments"], "“Give more room”: 1 session's worth"; got != want {
@@ -116,11 +116,11 @@ func TestARoomOnAMergeCardLeavesItsCaseOpen(t *testing.T) {
 	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-m", Project: "sf/code",
 		PRNumber: 10, Status: "pending",
 		Spec: json.RawMessage(`{"risk_class":"normal"}`)})
-	if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaButton}, "t-m", map[string]any{"sessions": 1, "money": true}, "for the brief"); err != nil {
+	if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaButton}, "t-m", map[string]any{"sessions": 1, "money": true}, "for the brief"); err != nil {
 		t.Fatalf("the room: %v", err)
 	}
 	got, _ := actedOnce(t, r)
-	equal(t, "the room", got, factoryd.ActInput{TaskID: "t-m", By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	equal(t, "the room", got, factoryd.ActInput{TaskID: "t-m", By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "money": true}, Note: "for the brief"}})
 	if a := r.approvals.get(6); a.Status != "pending" {
 		t.Fatalf("the request after the room = %+v, want it pending", a)

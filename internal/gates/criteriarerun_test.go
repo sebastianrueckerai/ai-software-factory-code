@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // trip runs the runner's OpenTrip. Its third parameter is of a type factoryd does not
@@ -27,8 +28,8 @@ func trip(t *testing.T, r *rig, in factoryd.TripInput) factoryd.TripOutcome {
 // reruns nothing for the head the run already judged.
 func TestACriteriaCaseWhoseGateJudgedAnotherHeadRerunsTheGateOnMainOnce(t *testing.T) {
 	r := g3Setup(t, "done")
-	g3Put(r, "t-int", "review", factoryd.FactoryDecider, g3Verdict("c1", "review", "met", factoryd.CriterionTest))
-	g3Event(r, g3Plan, factoryd.EventCriteriaGateRun, r.nowish(), map[string]any{"task": "t-int", "outcome": "ran", "attempt": 1, "commit": "notmainshead", "pr": 0, "cards": g3Mark(r)})
+	g3Put(r, "t-int", "review", kernel.FactoryDecider, g3Verdict("c1", "review", "met", factoryd.CriterionTest))
+	g3Event(r, g3Plan, kernel.EventCriteriaGateRun, r.nowish(), map[string]any{"task": "t-int", "outcome": "ran", "attempt": 1, "commit": "notmainshead", "pr": 0, "cards": g3Mark(r)})
 	in := factoryd.TripInput{TaskID: g3Plan, Kind: factoryd.CasePlanCriteria, StateKey: "t-int", Reason: "the plan's criteria"}
 	out := trip(t, r, in)
 	runs := g3RunsOf(r, g3Plan, "rerun")
@@ -58,7 +59,7 @@ func TestACriteriaCaseWhoseGateJudgedAnotherHeadRerunsTheGateOnMainOnce(t *testi
 // g3RunsOf is the details of plan id's criteria gate runs of outcome.
 func g3RunsOf(r *rig, id, outcome string) []map[string]any {
 	r.t.Helper()
-	events, err := r.pg.TaskEventsOfKind(r.t.Context(), id, factoryd.EventCriteriaGateRun, 50)
+	events, err := r.pg.TaskEventsOfKind(r.t.Context(), id, kernel.EventCriteriaGateRun, 50)
 	if err != nil {
 		r.t.Fatal(err)
 	}

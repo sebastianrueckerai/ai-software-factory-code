@@ -13,7 +13,7 @@ import (
 )
 
 func (r *verdictRig) repairCards(repository string) []kernel.Task {
-	return r.cards(repository, factoryd.SourceChainRepair)
+	return r.cards(repository, kernel.SourceChainRepair)
 }
 
 // merged stores a merged card of demo whose pull request number and issue

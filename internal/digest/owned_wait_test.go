@@ -27,7 +27,7 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 	}
 	moved := func(m int, status, gate string) func(g *digestWorld) {
 		return func(g *digestWorld) {
-			g.event(m, factoryd.EventTaskStatus, factoryd.FactoryDecider, map[string]any{"status": status, "gate": gate})
+			g.event(m, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": status, "gate": gate})
 		}
 	}
 	queued := func(g *digestWorld, reason string) { g.proofHeld(reason, g.at(60)) }

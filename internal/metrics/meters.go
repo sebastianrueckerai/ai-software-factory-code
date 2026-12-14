@@ -1,4 +1,4 @@
-package factoryd
+package metrics
 
 import (
 	"context"
@@ -82,58 +82,6 @@ func (i *openActivityInbound) ExecuteActivity(ctx context.Context, in *intercept
 	id := i.o.start(activity.GetInfo(ctx).ActivityType.Name)
 	defer i.o.finish(id)
 	return i.Next.ExecuteActivity(ctx, in)
-}
-
-// RegisterPollAge exports factory.chain.poll_age{repository}: the seconds
-// since the poller's last successful tick of each repository, computed at
-// each export — never recorded at tick time, which would read 0 for as
-// long as the poller is dead.
-func (p *ChainPoller) RegisterPollAge(meter metric.Meter) error {
-	_, err := meter.Float64ObservableGauge("factory.chain.poll_age", metric.WithUnit("s"),
-		metric.WithDescription("seconds since the chain poller's last successful tick of a repository"),
-		metric.WithFloat64Callback(func(_ context.Context, obs metric.Float64Observer) error {
-			now := p.now()
-			p.pollMu.Lock()
-			defer p.pollMu.Unlock()
-			for repository, at := range p.polled {
-				obs.Observe(now.Sub(at).Seconds(), metric.WithAttributes(attribute.String("repository", repository)))
-			}
-			return nil
-		}))
-	return err
-}
-
-// alertKinds are the alerts table's kinds, reported by
-// factory.alert.count with every verdict.
-var alertKinds = []string{AlertGateBound, AlertSupervisorTrip, AlertInfoRequest, AlertSigNoz, AlertScreening, AlertMonthCap, AlertChainRed, AlertChainStalled, AlertChainUncarried, AlertImage}
-
-// RegisterAlertCount exports factory.alert.count{kind,verdict}, read from
-// the alerts table at each export: every kind and verdict, 0 when the table
-// has none, so a count whose rows moved on (open to real) drops to 0
-// rather than standing at its last value.
-func RegisterAlertCount(meter metric.Meter, counts func(context.Context) ([]AlertCount, error)) error {
-	_, err := meter.Int64ObservableUpDownCounter("factory.alert.count",
-		metric.WithDescription("alerts per kind and verdict (open until one is set)"),
-		metric.WithInt64Callback(func(ctx context.Context, obs metric.Int64Observer) error {
-			rows, err := counts(ctx)
-			if err != nil {
-				return err
-			}
-			n := map[[2]string]int64{}
-			for _, k := range alertKinds {
-				for _, v := range []string{VerdictReal, VerdictNoise, VerdictUnjudged, VerdictSameCause, "open"} {
-					n[[2]string{k, v}] = 0
-				}
-			}
-			for _, r := range rows {
-				n[[2]string{r.Kind, r.Verdict}] = r.N
-			}
-			for kv, c := range n {
-				obs.Observe(c, metric.WithAttributes(attribute.String("kind", kv[0]), attribute.String("verdict", kv[1])))
-			}
-			return nil
-		}))
-	return err
 }
 
 // RegisterLate exports factory.pass.late{pass}: 1 while a pass's last run

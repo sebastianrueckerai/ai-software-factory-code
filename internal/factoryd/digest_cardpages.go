@@ -132,7 +132,7 @@ func MergeRows(ctx context.Context, s interface {
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error)
 }, t kernel.Task) (rows []PromiseRow, unsettled []string, integration string, err error) {
-	if !IsPlanCard(t) {
+	if !kernel.IsPlanCard(t) {
 		return nil, nil, "", nil
 	}
 	rev, ok, err := s.PlanRevision(ctx, t.Parent, 0)
@@ -262,7 +262,7 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 	if r.Kind != ApprovalCriteriaRerun {
 		return nil
 	}
-	runs, err := s.TaskEventsOfKind(ctx, r.TaskID, EventCriteriaGateRun, 50)
+	runs, err := s.TaskEventsOfKind(ctx, r.TaskID, kernel.EventCriteriaGateRun, 50)
 	if err != nil {
 		return fmt.Errorf("the runs of %s's tests: %w", r.TaskID, err)
 	}

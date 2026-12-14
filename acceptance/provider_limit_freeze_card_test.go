@@ -185,7 +185,7 @@ func plFreezeCard(ctx context.Context, t *testing.T, s *factoryd.PGStore) (kerne
 			t.Fatal(err)
 		}
 		for _, c := range cards {
-			if c.Source == factoryd.SourceFreezeCard {
+			if c.Source == kernel.SourceFreezeCard {
 				return c, true
 			}
 		}
@@ -197,7 +197,7 @@ func plFreezeCard(ctx context.Context, t *testing.T, s *factoryd.PGStore) (kerne
 func plFreezeCards(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM tasks WHERE source = $1`, factoryd.SourceFreezeCard).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM tasks WHERE source = $1`, kernel.SourceFreezeCard).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

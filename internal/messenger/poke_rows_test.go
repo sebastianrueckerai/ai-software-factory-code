@@ -44,7 +44,7 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 	child := card
 	child.Parent = "t-plan"
 	plan := kernel.Task{ID: "t-plan", Kind: "agent", IssueNumber: 558, Objective: "Members page", Track: "plan"}
-	held := kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-agent", Objective: "main is still red", Source: factoryd.SourceStillRed}
+	held := kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-agent", Objective: "main is still red", Source: kernel.SourceStillRed}
 	faced := held
 	faced.Status, faced.IssueNumber = "waiting-human", 70
 	agentDid := func(kind, level string, more map[string]any) kernel.Event {
@@ -56,7 +56,7 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 	}
 	const named = "#603 (Session store: pick the table's store)"
 	holdEnded := func(status string) kernel.Event {
-		return kernel.Event{Kind: factoryd.EventCardHoldStranded, TaskID: "t-1", Detail: map[string]any{"release_task": "t-9", "release": "#31 (plan #30)", "release_issue": float64(31), "status": status}}
+		return kernel.Event{Kind: kernel.EventCardHoldStranded, TaskID: "t-1", Detail: map[string]any{"release_task": "t-9", "release": "#31 (plan #30)", "release_issue": float64(31), "status": status}}
 	}
 	stranded, failedRelease := holdEnded("closed"), holdEnded("failed")
 	heldOn := func(release string) kernel.Task {
@@ -66,13 +66,13 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 	}
 	withStatus := func(status string) kernel.Task { c := card; c.Status = status; return c }
 	asked := func(task string, detail map[string]any) kernel.Event {
-		return kernel.Event{Kind: factoryd.EventQuestionAsked, TaskID: task, Detail: detail}
+		return kernel.Event{Kind: kernel.EventQuestionAsked, TaskID: task, Detail: detail}
 	}
 	withdrawn := func(detail map[string]any) kernel.Event {
-		return kernel.Event{Kind: factoryd.EventQuestionWithdrawn, TaskID: "t-1", Detail: detail}
+		return kernel.Event{Kind: kernel.EventQuestionWithdrawn, TaskID: "t-1", Detail: detail}
 	}
 	ended := func(detail map[string]any) kernel.Event {
-		return kernel.Event{Kind: factoryd.EventTaskEnded, TaskID: "t-1", Detail: detail}
+		return kernel.Event{Kind: kernel.EventTaskEnded, TaskID: "t-1", Detail: detail}
 	}
 	const gate = "policy: policy version 669: risk class forbidden is forbidden to agents: .forgejo/workflows/ci.yml, .forgejo/workflows/pr.yml"
 	retry := []string{"Try the failed card again", "Not now"}
@@ -100,15 +100,15 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: named + " needs you no more: reviewer sebastian requested changes."}, true},
 		{"a withdrawal past a notice's length drops the card's title", withdrawn(map[string]any{"reason": "factoryd closed pull request #12: the branch it came from was deleted, and no other branch holds its commits any more"}), card,
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "#603 needs you no more: factoryd closed pull request #12: the branch it came from was deleted, and no other branch holds its commits any more."}, true},
-		{"rung 0's withdrawal on a roll card keeps its reason", kernel.Event{Kind: factoryd.EventQuestionWithdrawn, TaskID: "t-r", Detail: map[string]any{"case_kind": string(factoryd.CaseGateStop),
+		{"rung 0's withdrawal on a roll card keeps its reason", kernel.Event{Kind: kernel.EventQuestionWithdrawn, TaskID: "t-r", Detail: map[string]any{"case_kind": string(factoryd.CaseGateStop),
 			"reason": "every check on head 1a2b3c4 is green, so the factory resumed the checks wait"}},
-			kernel.Task{ID: "t-r", Kind: "agent", IssueNumber: 2255, Source: factoryd.SourceRoll, Objective: "Deploy the new images factoryd, gateway, worker, ci-runner"},
+			kernel.Task{ID: "t-r", Kind: "agent", IssueNumber: 2255, Source: kernel.SourceRoll, Objective: "Deploy the new images factoryd, gateway, worker, ci-runner"},
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "#2255 needs you no more: every check on head 1a2b3c4 is green, so the factory resumed the checks wait."}, true},
 		{"a withdrawal past a notice's length even by number drops its reason", withdrawn(map[string]any{"reason": "factoryd closed pull request #12: the branch it came from was deleted on the fork, no other branch of the fork or of the repository holds its commits any more, and none can be pushed again"}), card,
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: named + " needs you no more."}, true},
-		{"a merge request pokes nobody", kernel.Event{Kind: factoryd.EventApprovalRequested, TaskID: "t-1", Detail: map[string]any{"kind": "merge", "pr": float64(612), "class": "high"}}, card, factoryd.ChatMessage{}, false},
-		{"an agent's merge request on red checks", kernel.Event{Kind: factoryd.EventApprovalRequested, TaskID: "t-1", Detail: map[string]any{"kind": "merge", "pr": float64(612), "class": "normal", "factory": false, "red_checks": true, "checks": "red"}}, card, factoryd.ChatMessage{}, false},
-		{"a factory merge request on red checks", kernel.Event{Kind: factoryd.EventApprovalRequested, TaskID: "t-1", Detail: map[string]any{"kind": "merge", "pr": float64(612), "class": "normal", "factory": true, "red_checks": true, "checks": "red"}}, card, factoryd.ChatMessage{}, false},
+		{"a merge request pokes nobody", kernel.Event{Kind: kernel.EventApprovalRequested, TaskID: "t-1", Detail: map[string]any{"kind": "merge", "pr": float64(612), "class": "high"}}, card, factoryd.ChatMessage{}, false},
+		{"an agent's merge request on red checks", kernel.Event{Kind: kernel.EventApprovalRequested, TaskID: "t-1", Detail: map[string]any{"kind": "merge", "pr": float64(612), "class": "normal", "factory": false, "red_checks": true, "checks": "red"}}, card, factoryd.ChatMessage{}, false},
+		{"a factory merge request on red checks", kernel.Event{Kind: kernel.EventApprovalRequested, TaskID: "t-1", Detail: map[string]any{"kind": "merge", "pr": float64(612), "class": "normal", "factory": true, "red_checks": true, "checks": "red"}}, card, factoryd.ChatMessage{}, false},
 		{"a merge's face", asked("t-1", pokeMergeRow(card, factoryd.MergeSpec{RiskClass: "high", HeadSHA: "c1"})), card,
 			factoryd.ChatMessage{Kind: factoryd.MessageEscalation, Content: named + " needs you. Merge “Session store: pick the table's store”? The change is high risk, and the factory's rules let only a human merge it.", Choices: []string{"Merge it"}}, true},
 		{"the face of a merge the review approved suggests it", asked("t-1", pokeMergeRow(card, factoryd.MergeSpec{RiskClass: "high", HeadSHA: "c1",
@@ -122,7 +122,7 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 		{"the face of a merge whose promise a human judges first opens on its page", asked("t-1", pokeMergeRow(card, factoryd.MergeSpec{RiskClass: "high", HeadSHA: "c1",
 			Review: factoryd.Review{Verdict: "approve"}, HumanOpen: []string{"pages_read"}})), card,
 			factoryd.ChatMessage{Kind: factoryd.MessageEscalation, Content: named + " needs you. Is this promise met by “Session store: pick the table's store”? The pull request merges only once the promise a human judges has a verdict."}, true},
-		{"a plan pokes nobody", kernel.Event{Kind: factoryd.EventApprovalRequested, TaskID: "t-plan", Detail: map[string]any{"kind": "plan", "revision": float64(2), "cards": float64(6)}}, plan, factoryd.ChatMessage{}, false},
+		{"a plan pokes nobody", kernel.Event{Kind: kernel.EventApprovalRequested, TaskID: "t-plan", Detail: map[string]any{"kind": "plan", "revision": float64(2), "cards": float64(6)}}, plan, factoryd.ChatMessage{}, false},
 		{"a planner's question pokes nobody", asked("t-plan", map[string]any{"question": "Which database?", "revision": float64(2),
 			"index": float64(1), "case_id": float64(31), "choices": []any{"Postgres", "SQLite"}}), plan, factoryd.ChatMessage{}, false},
 		{"a planner's confirmation pokes nobody", asked("t-plan", factoryd.ConfirmationRow(factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation,
@@ -135,15 +135,15 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 			Problem: "Confirmation of the spec and the criteria of plan revision 2:\nConfirm the plan fixes them.", Facts: map[string]any{"revision": 2, "index": 2, "kind": factoryd.QuestionConfirmation}})), plan,
 			factoryd.ChatMessage{Kind: factoryd.MessageEscalation, Content: "#558 (Members page) needs you. Confirm plan “Members page” so its cards can start? The plan's cards and promises are fixed only once a human confirms them."}, true},
 		{"a held human card's ask", asked("t-h", map[string]any{"question": "Main is still red at abc1234. Fix it, or revert?",
-			"source": factoryd.SourceStillRed, "held": true, "case_id": float64(40)}), held, factoryd.ChatMessage{}, false},
+			"source": kernel.SourceStillRed, "held": true, "case_id": float64(40)}), held, factoryd.ChatMessage{}, false},
 		{"a human card's face", asked("t-h", pokeFaceRow(faced, factoryd.Case{ID: 40, TaskID: "t-h", Kind: factoryd.CaseRedMain, Status: factoryd.CaseAtHuman,
 			Problem: "Main is still red at abc1234. Fix it, or revert?", Facts: map[string]any{"ask": "Main is still red at abc1234. Fix it, or revert?",
-				"why": "The remedy merged and main stayed red.", "source": factoryd.SourceStillRed}})), faced,
+				"why": "The remedy merged and main stayed red.", "source": kernel.SourceStillRed}})), faced,
 			factoryd.ChatMessage{Kind: factoryd.MessageEscalation, Content: "#70 (main is still red) needs you. The remedy merged and main stayed red."}, true},
-		{"a held card's withdrawal", kernel.Event{Kind: factoryd.EventQuestionWithdrawn, TaskID: "t-h", Detail: map[string]any{"reason": "the factory closed pull request #1: x", "held": true}}, held, factoryd.ChatMessage{}, false},
-		{"a criteria gap", kernel.Event{Kind: factoryd.EventApprovalRequested, TaskID: "t-plan", Detail: map[string]any{"kind": "criteria", "open": []any{"c1", "c2"}, "of": float64(3),
+		{"a held card's withdrawal", kernel.Event{Kind: kernel.EventQuestionWithdrawn, TaskID: "t-h", Detail: map[string]any{"reason": "the factory closed pull request #1: x", "held": true}}, held, factoryd.ChatMessage{}, false},
+		{"a criteria gap", kernel.Event{Kind: kernel.EventApprovalRequested, TaskID: "t-plan", Detail: map[string]any{"kind": "criteria", "open": []any{"c1", "c2"}, "of": float64(3),
 			"problem": factoryd.CriteriaGapReason([]string{"c1", "c2"})}}, plan, factoryd.ChatMessage{}, false},
-		{"criteria never judged", kernel.Event{Kind: factoryd.EventApprovalRequested, TaskID: "t-plan", Detail: map[string]any{"kind": "criteria_rerun", "open": []any{"a", "b", "c"},
+		{"criteria never judged", kernel.Event{Kind: kernel.EventApprovalRequested, TaskID: "t-plan", Detail: map[string]any{"kind": "criteria_rerun", "open": []any{"a", "b", "c"},
 			"unchecked": []any{"a", "b", "c"}, "of": float64(3), "problem": "criteria never judged: the criteria gate has not settled a, b. c is yours to settle on this card"}}, plan, factoryd.ChatMessage{}, false},
 		{"a criteria gap's face", asked("t-plan", pokeCriteriaRow(plan, factoryd.ApprovalCriteria, []string{"c1", "c2"}, nil, 3)), plan,
 			factoryd.ChatMessage{Kind: factoryd.MessageEscalation, Content: "#558 (Members page) needs you. Plan “Members page” finished, but 2 of 3 promises are not met. Settle each one. " +
@@ -151,7 +151,7 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 		{"the face of criteria never judged", asked("t-plan", pokeCriteriaRow(plan, factoryd.ApprovalCriteriaRerun, []string{"a", "b", "c"}, []string{"a", "b", "c"}, 3)), plan,
 			factoryd.ChatMessage{Kind: factoryd.MessageEscalation, Content: "#558 (Members page) needs you. Plan “Members page” finished, but no test checked its 3 promises. Settle each one. " +
 				"Until all 3 are settled, the plan stays open and holds production deploys."}, true},
-		{"a resource request pokes nobody", kernel.Event{Kind: factoryd.EventApprovalRequested, TaskID: "t-1", Detail: map[string]any{"kind": "resource"}}, card, factoryd.ChatMessage{}, false},
+		{"a resource request pokes nobody", kernel.Event{Kind: kernel.EventApprovalRequested, TaskID: "t-1", Detail: map[string]any{"kind": "resource"}}, card, factoryd.ChatMessage{}, false},
 		{"a failure whose reason does not fit", ended(map[string]any{"state": "failed", "reason": gate}), card,
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: named + " failed.", Choices: retry}, true},
 		{"a failure that fits names its reason's first line", ended(map[string]any{"state": "failed", "reason": "checks: the checks failed on c1.\noutput tail:\nFAIL TestStore"}), card,
@@ -164,39 +164,39 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 		{"a card done", ended(map[string]any{"state": "done"}), card,
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "Nothing for you. " + named + " is done and live. It cost 0.21 EUR."}, true},
 		{"a plan's card done", ended(map[string]any{"state": "done"}), child, factoryd.ChatMessage{}, false},
-		{"a plan done filing its cards", kernel.Event{Kind: factoryd.EventTaskEnded, TaskID: "t-plan", Detail: map[string]any{"state": "done"}}, plan, factoryd.ChatMessage{}, false},
-		{"a merge waits for the chain", kernel.Event{Kind: factoryd.EventPullRequestMerged, TaskID: "t-1", Detail: map[string]any{"pr": float64(9), "by": factoryd.MergeUser}}, withStatus("merged"),
+		{"a plan done filing its cards", kernel.Event{Kind: kernel.EventTaskEnded, TaskID: "t-plan", Detail: map[string]any{"state": "done"}}, plan, factoryd.ChatMessage{}, false},
+		{"a merge waits for the chain", kernel.Event{Kind: kernel.EventPullRequestMerged, TaskID: "t-1", Detail: map[string]any{"pr": float64(9), "by": factoryd.MergeUser}}, withStatus("merged"),
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "Nothing for you. " + named + " is merged. The checks on main run now."}, true},
-		{"a merge already done informs nobody", kernel.Event{Kind: factoryd.EventPullRequestMerged, TaskID: "t-1", Detail: map[string]any{"pr": float64(9), "by": factoryd.MergeUser}}, withStatus("done"), factoryd.ChatMessage{}, false},
+		{"a merge already done informs nobody", kernel.Event{Kind: kernel.EventPullRequestMerged, TaskID: "t-1", Detail: map[string]any{"pr": float64(9), "by": factoryd.MergeUser}}, withStatus("done"), factoryd.ChatMessage{}, false},
 		{"a closed card", ended(map[string]any{"state": "closed"}), card, factoryd.ChatMessage{}, false},
 		{"a chat task", ended(map[string]any{"state": "failed"}), kernel.Task{ID: "t-1", Kind: factoryd.KindChat}, factoryd.ChatMessage{}, false},
-		{"a plan done", kernel.Event{Kind: factoryd.EventAllChildrenDone, TaskID: "t-plan", Detail: map[string]any{"cards": float64(6)}}, plan,
+		{"a plan done", kernel.Event{Kind: kernel.EventAllChildrenDone, TaskID: "t-plan", Detail: map[string]any{"cards": float64(6)}}, plan,
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "Nothing for you. The plan #558 (Members page) is done: all 6 cards."}, true},
-		{"a chat budget spent", kernel.Event{Kind: factoryd.EventChatBudgetSpent, TaskID: "t-chat-linkshort-2000-01", Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+		{"a chat budget spent", kernel.Event{Kind: kernel.EventChatBudgetSpent, TaskID: "t-chat-linkshort-2000-01", Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"budget_eur": float64(15), "spent_eur": 14.96, "suggest_eur": float64(3)}}, kernel.Task{ID: "t-chat-linkshort-2000-01", Kind: factoryd.KindChat},
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "The chat's budget for this month is used up: 14.96 of 15.00 EUR spent. Its turns wait until it is funded or the month turns."}, true},
-		{"a level change", kernel.Event{Kind: factoryd.EventAutonomyChanged, Actor: "sebastian", Detail: map[string]any{"from": "manual", "to": "assisted"}}, kernel.Task{},
+		{"a level change", kernel.Event{Kind: kernel.EventAutonomyChanged, Actor: "sebastian", Detail: map[string]any{"from": "manual", "to": "assisted"}}, kernel.Task{},
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "Nothing for you. sebastian set the autonomy from manual to assisted."}, true},
-		{"a cap change", kernel.Event{Kind: factoryd.EventAutonomyChanged, Actor: "sebastian", Detail: map[string]any{"from": "assisted", "to": "assisted", "queue_cap": float64(5)}}, kernel.Task{},
+		{"a cap change", kernel.Event{Kind: kernel.EventAutonomyChanged, Actor: "sebastian", Detail: map[string]any{"from": "assisted", "to": "assisted", "queue_cap": float64(5)}}, kernel.Task{},
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "Nothing for you. sebastian set the queue cap to 5."}, true},
-		{"a level change that changed nothing", kernel.Event{Kind: factoryd.EventAutonomyChanged, Actor: "sebastian", Detail: map[string]any{"from": "assisted", "to": "assisted"}}, kernel.Task{}, factoryd.ChatMessage{}, false},
-		{"the agent's retry", agentDid(factoryd.EventCardRetried, "assisted", map[string]any{}), card,
+		{"a level change that changed nothing", kernel.Event{Kind: kernel.EventAutonomyChanged, Actor: "sebastian", Detail: map[string]any{"from": "assisted", "to": "assisted"}}, kernel.Task{}, factoryd.ChatMessage{}, false},
+		{"the agent's retry", agentDid(kernel.EventCardRetried, "assisted", map[string]any{}), card,
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "Nothing for you. The agent tried " + named + " again.", Decider: "assisted level · retried by the agent"}, true},
-		{"the agent's filing at full auto", agentDid(factoryd.EventCardFiled, "autonomous", map[string]any{"merge_rule": "auto"}), card,
+		{"the agent's filing at full auto", agentDid(kernel.EventCardFiled, "autonomous", map[string]any{"merge_rule": "auto"}), card,
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "Nothing for you. The agent filed " + named + ".", Decider: "full auto level · filed by the agent"}, true},
-		{"the agent's grant", agentDid(factoryd.EventSessionGranted, "assisted", map[string]any{}), card,
+		{"the agent's grant", agentDid(kernel.EventSessionGranted, "assisted", map[string]any{}), card,
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "Nothing for you. The agent gave " + named + " one more session.", Decider: "assisted level · granted by the agent"}, true},
-		{"the agent's filing at manual", agentDid(factoryd.EventCardFiled, "manual", map[string]any{}), card, factoryd.ChatMessage{}, false},
-		{"the member's retry", kernel.Event{Kind: factoryd.EventCardRetried, TaskID: "t-1", Detail: map[string]any{"autonomy": "assisted", "decider": "member"}}, card, factoryd.ChatMessage{}, false},
+		{"the agent's filing at manual", agentDid(kernel.EventCardFiled, "manual", map[string]any{}), card, factoryd.ChatMessage{}, false},
+		{"the member's retry", kernel.Event{Kind: kernel.EventCardRetried, TaskID: "t-1", Detail: map[string]any{"autonomy": "assisted", "decider": "member"}}, card, factoryd.ChatMessage{}, false},
 		{"a stranded hold", stranded, heldOn("t-9"),
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: named + " stays on hold: its release card #31 (plan #30) was closed. Release the hold or hold it again."}, true},
 		{"a hold whose release card failed", failedRelease, heldOn("t-9"),
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: named + " stays on hold: its release card #31 (plan #30) failed. Retry #31 or release the hold."}, true},
 		{"a hold released before the pass", stranded, withStatus("queued"), factoryd.ChatMessage{}, false},
 		{"a hold a retry's card took over", stranded, heldOn("t-9-r1"), factoryd.ChatMessage{}, false},
-		{"an event no poke reads", kernel.Event{Kind: factoryd.EventCardCommented, TaskID: "t-1"}, card, factoryd.ChatMessage{}, false},
-		{"a routine run with no poke", kernel.Event{Kind: factoryd.EventRoutineRan, TaskID: "t-1", Detail: map[string]any{"routine": "digest"}}, card, factoryd.ChatMessage{}, false},
-		{"a routine run's poke", kernel.Event{Kind: factoryd.EventRoutineRan, TaskID: "t-1", Detail: map[string]any{"routine": "digest", "run": float64(3), "schedule": "every Monday", "poke": "The digest is ready."}}, card,
+		{"an event no poke reads", kernel.Event{Kind: kernel.EventCardCommented, TaskID: "t-1"}, card, factoryd.ChatMessage{}, false},
+		{"a routine run with no poke", kernel.Event{Kind: kernel.EventRoutineRan, TaskID: "t-1", Detail: map[string]any{"routine": "digest"}}, card, factoryd.ChatMessage{}, false},
+		{"a routine run's poke", kernel.Event{Kind: kernel.EventRoutineRan, TaskID: "t-1", Detail: map[string]any{"routine": "digest", "run": float64(3), "schedule": "every Monday", "poke": "The digest is ready."}}, card,
 			factoryd.ChatMessage{Kind: factoryd.MessagePoke, Content: "The digest is ready.", Decider: "routine digest · run 3 · every Monday"}, true},
 		{"a question the factory answered as it asked", asked("t-1", map[string]any{"question": "Which store?", "settled": "answered"}), card, factoryd.ChatMessage{}, false},
 		{"a plan question's row of the planner", asked("t-1", map[string]any{"question": "Which store?", "revision": float64(2)}), card, factoryd.ChatMessage{}, false},
@@ -211,7 +211,7 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 			}
 			tt.want.Role = "assistant"
 			tt.want.BirthKind = tt.e.Kind
-			if tt.e.Kind != factoryd.EventAutonomyChanged && tt.e.Kind != factoryd.EventChatBudgetSpent {
+			if tt.e.Kind != kernel.EventAutonomyChanged && tt.e.Kind != kernel.EventChatBudgetSpent {
 				tt.want.TaskID = tt.e.TaskID
 			}
 			if !reflect.DeepEqual(got, tt.want) {
@@ -223,7 +223,7 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 
 func TestAHelpersPokesNameItsStep(t *testing.T) {
 	parent := kernel.Task{ID: "t-c", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2003, Objective: "Board export: import a snapshot back"}
-	screening := kernel.Task{ID: "t-screen", Kind: "agent", Status: "failed", Repository: "sf/code", Source: factoryd.SourceScreening, Parent: "t-c"}
+	screening := kernel.Task{ID: "t-screen", Kind: "agent", Status: "failed", Repository: "sf/code", Source: kernel.SourceScreening, Parent: "t-c"}
 	const of = "#2003 (Board export: import a snapshot back)"
 	event := func(kind string, detail map[string]any) kernel.Event {
 		return kernel.Event{Kind: kind, TaskID: "t-screen", IssueNumber: 2003, Detail: detail}
@@ -233,16 +233,16 @@ func TestAHelpersPokesNameItsStep(t *testing.T) {
 		e    kernel.Event
 		want string
 	}{
-		{"its ask", event(factoryd.EventQuestionAsked, map[string]any{"ask": "No machine could start the screening's session. Try again, or end the screening?",
+		{"its ask", event(kernel.EventQuestionAsked, map[string]any{"ask": "No machine could start the screening's session. Try again, or end the screening?",
 			"why": "Several starts in a row waited for a machine with room, and no agent ran."}),
 			of + " needs you. The screening asks. Several starts in a row waited for a machine with room, and no agent ran."},
-		{"its withdrawn ask", event(factoryd.EventQuestionWithdrawn, map[string]any{"reason": "the screening ended"}),
+		{"its withdrawn ask", event(kernel.EventQuestionWithdrawn, map[string]any{"reason": "the screening ended"}),
 			"The screening of " + of + " needs you no more: the screening ended."},
-		{"its withdrawn flag", event(factoryd.EventQuestionWithdrawn, map[string]any{"reason": "the issue is closed", "case_kind": string(factoryd.CaseMonitorFlag)}),
+		{"its withdrawn flag", event(kernel.EventQuestionWithdrawn, map[string]any{"reason": "the issue is closed", "case_kind": string(factoryd.CaseMonitorFlag)}),
 			"The flag on the screening of " + of + " needs you no more: the issue is closed."},
-		{"its failure", event(factoryd.EventTaskEnded, map[string]any{"state": "failed", "reason": "checks: the session found no plan."}),
+		{"its failure", event(kernel.EventTaskEnded, map[string]any{"state": "failed", "reason": "checks: the session found no plan."}),
 			"The screening of " + of + " failed: the session found no plan."},
-		{"the agent's grant", event(factoryd.EventSessionGranted, map[string]any{"autonomy": "assisted", "merge_rule": "human", "decider": "agent"}),
+		{"the agent's grant", event(kernel.EventSessionGranted, map[string]any{"autonomy": "assisted", "merge_rule": "human", "decider": "agent"}),
 			"Nothing for you. The agent gave the screening of " + of + " one more session."},
 	} {
 		m, ok := factoryd.PokeOf(tt.e, screening, parent)
@@ -252,7 +252,7 @@ func TestAHelpersPokesNameItsStep(t *testing.T) {
 	}
 	done := screening
 	done.Status = "done"
-	if m, ok := factoryd.PokeOf(event(factoryd.EventTaskEnded, map[string]any{"state": "done"}), done, parent); ok {
+	if m, ok := factoryd.PokeOf(event(kernel.EventTaskEnded, map[string]any{"state": "done"}), done, parent); ok {
 		t.Errorf("the screening's done end pokes %q, want no poke", m.Content)
 	}
 }
@@ -261,7 +261,7 @@ func TestMergedPokeInformsOnce(t *testing.T) {
 	finished := time.Now()
 	merged := kernel.Task{ID: "t-1", Kind: "agent", IssueNumber: 603, Status: "merged", FinishedAt: &finished, Track: "direct"}
 	merge := func(chain string, repair float64, covered bool) kernel.Event {
-		return kernel.Event{Kind: factoryd.EventPullRequestMerged, TaskID: "t-1",
+		return kernel.Event{Kind: kernel.EventPullRequestMerged, TaskID: "t-1",
 			Detail: map[string]any{"pr": float64(9), "by": factoryd.MergeUser, "chain": chain, "repair": repair, "covered": covered}}
 	}
 	for _, tt := range []struct {
@@ -289,7 +289,7 @@ func TestMergedPokeInformsOnce(t *testing.T) {
 }
 
 func TestDonePokeSaysLive(t *testing.T) {
-	m, ok := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventTaskEnded, TaskID: "t-1", Detail: map[string]any{"state": "done"}},
+	m, ok := factoryd.PokeOf(kernel.Event{Kind: kernel.EventTaskEnded, TaskID: "t-1", Detail: map[string]any{"state": "done"}},
 		kernel.Task{ID: "t-1", Kind: "agent", IssueNumber: 603, Status: "done", SpentEUR: 0.214,
 			Objective: "Session store: pick the table's store\n\nAcceptance:\n- one store", Track: "direct"}, kernel.Task{})
 	if !ok {
@@ -308,14 +308,14 @@ func TestADeliveryLevelFollowsTheRowsKind(t *testing.T) {
 		m    factoryd.ChatMessage
 		want string
 	}{
-		{"a chat budget spent", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: factoryd.EventChatBudgetSpent}, factoryd.LevelNeedsYou},
-		{"a stranded hold", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: factoryd.EventCardHoldStranded}, factoryd.LevelNeedsYou},
-		{"an escalation", factoryd.ChatMessage{Kind: factoryd.MessageEscalation, BirthKind: factoryd.EventQuestionAsked}, factoryd.LevelNeedsYou},
+		{"a chat budget spent", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: kernel.EventChatBudgetSpent}, factoryd.LevelNeedsYou},
+		{"a stranded hold", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: kernel.EventCardHoldStranded}, factoryd.LevelNeedsYou},
+		{"an escalation", factoryd.ChatMessage{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventQuestionAsked}, factoryd.LevelNeedsYou},
 		{"the chat's ask", factoryd.ChatMessage{Kind: factoryd.MessageAsk}, factoryd.LevelNeedsYou},
-		{"a card ended", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: factoryd.EventTaskEnded}, factoryd.LevelAll},
-		{"a plan done", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: factoryd.EventAllChildrenDone}, factoryd.LevelAll},
-		{"a merge", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: factoryd.EventPullRequestMerged}, ""},
-		{"a level change", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: factoryd.EventAutonomyChanged}, ""},
+		{"a card ended", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: kernel.EventTaskEnded}, factoryd.LevelAll},
+		{"a plan done", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: kernel.EventAllChildrenDone}, factoryd.LevelAll},
+		{"a merge", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: kernel.EventPullRequestMerged}, ""},
+		{"a level change", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: kernel.EventAutonomyChanged}, ""},
 	} {
 		got := factoryd.AskPlan(tree, "sf/code", tt.m)
 		if got.RowLevel != tt.want || !got.On || !slices.Equal(got.Derived, []string{"sebastian"}) {
@@ -348,11 +348,11 @@ func TestAnAsksMessageDropsAWhyPastItsBound(t *testing.T) {
 	for range 18 {
 		why += "a long reason "
 	}
-	short, ok := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventQuestionAsked, TaskID: "t-1", Detail: map[string]any{"question": "Merge?", "why": "it fits"}}, card, kernel.Task{})
+	short, ok := factoryd.PokeOf(kernel.Event{Kind: kernel.EventQuestionAsked, TaskID: "t-1", Detail: map[string]any{"question": "Merge?", "why": "it fits"}}, card, kernel.Task{})
 	if !ok || short.Content != "#7 (Pages) needs you. It fits." {
 		t.Errorf("a short why: %q, %v", short.Content, ok)
 	}
-	long, ok := factoryd.PokeOf(kernel.Event{Kind: factoryd.EventQuestionAsked, TaskID: "t-1", Detail: map[string]any{"question": "Merge?", "why": why + "and more reasons that run past the bound of an ask's message, the whole of it.",
+	long, ok := factoryd.PokeOf(kernel.Event{Kind: kernel.EventQuestionAsked, TaskID: "t-1", Detail: map[string]any{"question": "Merge?", "why": why + "and more reasons that run past the bound of an ask's message, the whole of it.",
 		"offers": []any{map[string]any{"value": "extend", "label": "Give more room"}}, "preselected": map[string]any{"action": "extend"}, "recommended_by": "the model review"}}, card, kernel.Task{})
 	if !ok || long.Content != "#7 (Pages) needs you. The model review suggests “Give more room”." {
 		t.Errorf("a why past the bound: %q, %v", long.Content, ok)
@@ -365,7 +365,7 @@ func TestAPokeKeepsTheMomentsItsWordsName(t *testing.T) {
 	q := factoryd.HumanQuestion{Ask: "The day cap is reached", Why: "Reset today's count, or it comes back at " + said.Say(turn, kernel.LayoutClock),
 		Happened: "It has fired since " + said.Say(fired, kernel.LayoutWords) + ".", Moments: said}
 	card := kernel.Task{ID: "t-1", Kind: "human", IssueNumber: 603, Objective: "Session store", Status: "waiting-human"}
-	e := factoryd.HumanAsk{Q: q, By: "factoryd", Asker: factoryd.SourceMonthCap, Via: factoryd.ViaFactoryd}.Event(card)
+	e := factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceMonthCap, Via: kernel.ViaFactoryd}.Event(card)
 	b, err := json.Marshal(e.Detail)
 	if err != nil {
 		t.Fatal(err)

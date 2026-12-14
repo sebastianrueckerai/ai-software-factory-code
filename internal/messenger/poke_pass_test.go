@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -57,7 +58,7 @@ func (r *pokeRig) task(task kernel.Task) {
 func (r *pokeRig) record(e kernel.Event) {
 	r.t.Helper()
 	if e.Actor == "" {
-		e.Actor, e.Via = factoryd.FactoryDecider, factoryd.ViaFactoryd
+		e.Actor, e.Via = kernel.FactoryDecider, kernel.ViaFactoryd
 	}
 	if _, err := r.s.Record(r.ctx, e); err != nil {
 		r.t.Fatal(err)
@@ -102,7 +103,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	r := newPokeRig(t, "poke", pokeTree("sebastian", "bob"))
 	r.task(kernel.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 603, Status: "waiting-human", Objective: "Session store", Track: "direct"})
 	r.task(kernel.Task{ID: "t-2", Kind: "agent", Repository: "sf/other", IssueNumber: 7, Status: "failed", Objective: "Feed page", Track: "direct"})
-	asked := kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventQuestionAsked,
+	asked := kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionAsked,
 		Detail: map[string]any{"question": "Which store?", "choices": []string{"Postgres", "SQLite"}}}
 
 	r.record(asked) // before the first pass: history
@@ -112,10 +113,10 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	}
 
 	r.record(asked)
-	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventCardCommented, Actor: "sebastian", Via: factoryd.ViaButton})
+	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventCardCommented, Actor: "sebastian", Via: kernel.ViaButton})
 	r.record(asked)
-	r.record(kernel.Event{Repository: "sf/other", TaskID: "t-2", Kind: factoryd.EventTaskEnded, Detail: map[string]any{"state": "failed"}})
-	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventTaskEnded, Detail: map[string]any{"state": "closed"}})
+	r.record(kernel.Event{Repository: "sf/other", TaskID: "t-2", Kind: kernel.EventTaskEnded, Detail: map[string]any{"state": "failed"}})
+	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventTaskEnded, Detail: map[string]any{"state": "closed"}})
 	r.pass()
 	for _, login := range []string{"sebastian", "bob"} {
 		threads, err := r.s.Conversations(r.ctx, "sf/code", login)
@@ -128,7 +129,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 			t.Fatalf("%s's inbox = %+v, want one row", login, rows)
 		}
 		got := rows[0]
-		if got.Kind != factoryd.MessageEscalation || got.Role != "assistant" || got.BirthKind != factoryd.EventQuestionAsked || got.TaskID != "t-1" ||
+		if got.Kind != factoryd.MessageEscalation || got.Role != "assistant" || got.BirthKind != kernel.EventQuestionAsked || got.TaskID != "t-1" ||
 			got.Content != "#603 (Session store) needs you. Which store?" || !slices.Equal(got.Choices, []string{"Postgres", "SQLite"}) || got.Repeats != 1 {
 			t.Fatalf("%s's poke = %+v, want the ask once, repeated once", login, got)
 		}
@@ -147,7 +148,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	}
 
 	// a later question on the same card is a new poke, not a repeat
-	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventQuestionAsked, Detail: map[string]any{"question": "Which port?"}})
+	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionAsked, Detail: map[string]any{"question": "Which port?"}})
 	r.pass()
 	rows := r.inbox("sf/code", "bob")
 	if len(rows) != 2 || rows[1].Content != "#603 (Session store) needs you. Which port?" || rows[1].Repeats != 0 {
@@ -155,7 +156,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	}
 
 	// its withdrawal is the inbox's newest row
-	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventQuestionWithdrawn, Detail: map[string]any{"question": "Which port?", "reason": "the checks failed"}})
+	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionWithdrawn, Detail: map[string]any{"question": "Which port?", "reason": "the checks failed"}})
 	r.pass()
 	rows = r.inbox("sf/code", "bob")
 	if len(rows) != 3 || rows[2].Kind != factoryd.MessagePoke || rows[2].Content != "#603 (Session store) needs you no more: the checks failed." {
@@ -165,7 +166,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	// a turn runs in bob's inbox: his poke waits queued behind it and goes
 	// to the line to land; sebastian's lands at once
 	r.line.busy["bob"] = true
-	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventTaskEnded, Detail: map[string]any{"state": "done"}})
+	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventTaskEnded, Detail: map[string]any{"state": "done"}})
 	r.pass()
 	const done = "Nothing for you. #603 (Session store) is done and live. It cost 0.00 EUR."
 	rows = r.inbox("sf/code", "bob")
@@ -185,15 +186,15 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	// an earlier repair card, merged, stands beside the acting one: its fix
 	// is in main, so it is no longer on the red
 	old := merged
-	old.ID, old.Source, old.IssueNumber, old.PRNumber = "t-r0", factoryd.SourceChainRepair, 1100, 0
+	old.ID, old.Source, old.IssueNumber, old.PRNumber = "t-r0", kernel.SourceChainRepair, 1100, 0
 	r.task(old)
 	repair := merged
-	repair.ID, repair.Status, repair.Source, repair.IssueNumber, repair.PRNumber = "t-r", "queued", factoryd.SourceChainRepair, 1139, 0
+	repair.ID, repair.Status, repair.Source, repair.IssueNumber, repair.PRNumber = "t-r", "queued", kernel.SourceChainRepair, 1139, 0
 	r.task(repair)
 	if err := r.s.RecordChainRun(r.ctx, "sf/code", 9, "ffeeddccb00112233445566778899aabbccddeeff", 21, 0, "failure"); err != nil {
 		t.Fatal(err)
 	}
-	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-3", Kind: factoryd.EventPullRequestMerged, Actor: "sebastian", Via: factoryd.ViaButton,
+	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-3", Kind: kernel.EventPullRequestMerged, Actor: "sebastian", Via: kernel.ViaButton,
 		Detail: map[string]any{"pr": float64(9), "by": factoryd.MergeUser}})
 	r.pass()
 	rows = r.inbox("sf/code", "bob")
@@ -208,7 +209,7 @@ func TestThePokerPassReadsMoreThanOneBatch(t *testing.T) {
 	r.pass()
 	const events = 130
 	for i := range events {
-		r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventQuestionAsked,
+		r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionAsked,
 			Detail: map[string]any{"question": "Question " + string(rune('A'+i%26)) + string(rune('a'+i/26))}})
 	}
 	r.pass()
@@ -226,7 +227,7 @@ func TestTheMergedInformReachesACardOnItsWayToMerged(t *testing.T) {
 	tasks := []kernel.Task{
 		{ID: "t-rev", Kind: "agent", Repository: "sf/code", IssueNumber: 601, PRNumber: 9, Status: "in-review", Objective: "Feed page", Track: "direct"},
 		{ID: "t-cls", Kind: "agent", Repository: "sf/code", IssueNumber: 602, PRNumber: 10, Status: "closing", Objective: "Feed page", Track: "direct"},
-		{ID: "t-roll", Kind: "agent", Repository: "sf/code", IssueNumber: 603, PRNumber: 11, Status: "closing", Source: factoryd.SourceRoll, Objective: "roll", Track: "direct"},
+		{ID: "t-roll", Kind: "agent", Repository: "sf/code", IssueNumber: 603, PRNumber: 11, Status: "closing", Source: kernel.SourceRoll, Objective: "roll", Track: "direct"},
 		{ID: "t-none", Kind: "agent", Repository: "sf/demo", IssueNumber: 604, PRNumber: 3, Status: "closing", Objective: "Feed page", Track: "direct"},
 		{ID: "t-gone", Kind: "agent", Repository: "sf/gone", IssueNumber: 605, PRNumber: 4, Status: "closing", Objective: "Feed page", Track: "direct"},
 	}
@@ -235,7 +236,7 @@ func TestTheMergedInformReachesACardOnItsWayToMerged(t *testing.T) {
 	}
 	r.pass()
 	for _, task := range tasks {
-		r.record(kernel.Event{Repository: task.Repository, TaskID: task.ID, Kind: factoryd.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: factoryd.ViaFactoryd,
+		r.record(kernel.Event{Repository: task.Repository, TaskID: task.ID, Kind: kernel.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"pr": float64(task.PRNumber), "by": factoryd.MergeUser}})
 	}
 	r.pass()
@@ -252,7 +253,7 @@ func TestTheMergedInformReachesACardOnItsWayToMerged(t *testing.T) {
 func TestALevelChangePokesTheOthersAndNotTheMemberWhoSetIt(t *testing.T) {
 	r := newPokeRig(t, "poke", pokeTree("sebastian", "bob"))
 	r.pass()
-	r.record(kernel.Event{Repository: "sf/code", Kind: factoryd.EventAutonomyChanged, Actor: "sebastian", Via: factoryd.ViaButton,
+	r.record(kernel.Event{Repository: "sf/code", Kind: kernel.EventAutonomyChanged, Actor: "sebastian", Via: kernel.ViaButton,
 		Detail: map[string]any{"from": "manual", "to": "assisted"}})
 	r.pass()
 	if rows := r.inbox("sf/code", "bob"); len(rows) != 1 || rows[0].Content != "Nothing for you. sebastian set the autonomy from manual to assisted." {
@@ -271,7 +272,7 @@ func TestALevelChangeKeepsItsMemberOutWhoseLevelJoinsEveryPoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.pass()
-	r.record(kernel.Event{Repository: "sf/code", Kind: factoryd.EventAutonomyChanged, Actor: "sebastian", Via: factoryd.ViaButton,
+	r.record(kernel.Event{Repository: "sf/code", Kind: kernel.EventAutonomyChanged, Actor: "sebastian", Via: kernel.ViaButton,
 		Detail: map[string]any{"from": "manual", "to": "assisted"}})
 	r.pass()
 	if rows := r.inbox("sf/code", "bob"); len(rows) != 1 {
@@ -285,7 +286,7 @@ func TestALevelChangeKeepsItsMemberOutWhoseLevelJoinsEveryPoke(t *testing.T) {
 func TestAnEventThatPokesNobodyOnlyMovesTheCursor(t *testing.T) {
 	r := newPokeRig(t, "poke", pokeTree("bob"))
 	r.pass()
-	r.record(kernel.Event{Repository: "sf/code", Kind: factoryd.EventAutonomyChanged, Actor: "bob", Via: factoryd.ViaButton,
+	r.record(kernel.Event{Repository: "sf/code", Kind: kernel.EventAutonomyChanged, Actor: "bob", Via: kernel.ViaButton,
 		Detail: map[string]any{"from": "assisted", "to": "assisted"}})
 	r.pass()
 	var cursor, newest int64
@@ -313,9 +314,9 @@ func TestAStrandedHoldPokesTheHumanOnce(t *testing.T) {
 	}
 	r.pass()
 	stranded := func(task, release, status string) kernel.Event {
-		return kernel.Event{Repository: "sf/code", TaskID: task, Kind: factoryd.EventCardHoldStranded,
+		return kernel.Event{Repository: "sf/code", TaskID: task, Kind: kernel.EventCardHoldStranded,
 			Detail:      map[string]any{"release_task": release, "release": "#31 (plan #30)", "release_issue": float64(31), "status": status},
-			IdentityKey: factoryd.IdentityKey(factoryd.EventCardHoldStranded, task, release, status)}
+			IdentityKey: metrics.IdentityKey(kernel.EventCardHoldStranded, task, release, status)}
 	}
 	r.record(stranded("t-held", "t-rel", "failed"))
 	r.record(stranded("t-held", "t-rel", "failed")) // the end repeats: the identity key drops the second
@@ -324,7 +325,7 @@ func TestAStrandedHoldPokesTheHumanOnce(t *testing.T) {
 	r.pass()
 	var held []factoryd.ChatMessage
 	for _, m := range r.inbox("sf/code", "sebastian") {
-		if m.BirthKind == factoryd.EventCardHoldStranded {
+		if m.BirthKind == kernel.EventCardHoldStranded {
 			held = append(held, m)
 		}
 	}
@@ -352,7 +353,7 @@ func TestACardsOwnThreadTakesEveryLaterAskBesideTheInbox(t *testing.T) {
 	r.pass() // the first pass sets the cursor
 	ask := func(question string) {
 		t.Helper()
-		r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventQuestionAsked,
+		r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionAsked,
 			Detail: map[string]any{"question": question, "choices": []string{"Postgres", "SQLite"}}})
 		r.pass()
 	}
@@ -388,7 +389,7 @@ func TestTheLoopPokesOnItsInterval(t *testing.T) {
 	r := newPokeRig(t, "poke", pokeTree("bob"))
 	r.task(kernel.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 1, Status: "running", Objective: "Pages", Track: "direct"})
 	r.pass()
-	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: factoryd.EventQuestionAsked, Detail: map[string]any{"question": "Which store?"}})
+	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionAsked, Detail: map[string]any{"question": "Which store?"}})
 	ctx, cancel := context.WithCancel(r.ctx)
 	done := make(chan struct{})
 	go func() {

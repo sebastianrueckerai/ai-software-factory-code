@@ -786,13 +786,13 @@ func TestDrawerChat(t *testing.T) {
 		return v
 	}
 	for _, e := range []kernel.Event{
-		{TaskID: "t-run", At: at("09:10"), Kind: factoryd.EventCardSteered, Actor: "alice", Detail: map[string]any{"text": "to the first session"}},
-		{TaskID: "t-run", At: at("10:03"), Kind: factoryd.EventCardSteered, Actor: "sebastian", Detail: map[string]any{"text": "Rebase first."}},
-		{TaskID: "t-run", At: at("10:03"), Kind: factoryd.EventCardRetried, Actor: "sebastian"},
-		{TaskID: "t-pr", At: at("08:20"), Kind: factoryd.EventCardSteered, Actor: "sebastian", Detail: map[string]any{"text": "Use the grid."}},
-		{TaskID: "t-pr", At: at("08:31"), Kind: factoryd.EventCardSteered, Actor: "sebastian", Detail: map[string]any{"text": "too late"}},
+		{TaskID: "t-run", At: at("09:10"), Kind: kernel.EventCardSteered, Actor: "alice", Detail: map[string]any{"text": "to the first session"}},
+		{TaskID: "t-run", At: at("10:03"), Kind: kernel.EventCardSteered, Actor: "sebastian", Detail: map[string]any{"text": "Rebase first."}},
+		{TaskID: "t-run", At: at("10:03"), Kind: kernel.EventCardRetried, Actor: "sebastian"},
+		{TaskID: "t-pr", At: at("08:20"), Kind: kernel.EventCardSteered, Actor: "sebastian", Detail: map[string]any{"text": "Use the grid."}},
+		{TaskID: "t-pr", At: at("08:31"), Kind: kernel.EventCardSteered, Actor: "sebastian", Detail: map[string]any{"text": "too late"}},
 	} {
-		e.Repository, e.Via = "sf/code", factoryd.ViaButton
+		e.Repository, e.Via = "sf/code", kernel.ViaButton
 		if _, err := r.events.Record(context.Background(), e); err != nil {
 			t.Fatal(err)
 		}
@@ -864,7 +864,7 @@ result: package cache</pre></details>` + later + `
 func TestDrawerChatShowsNoProversTranscript(t *testing.T) {
 	r, ck := drawerRig(t)
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-prove", Kind: "agent", Status: "running",
-		Source: factoryd.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
+		Source: kernel.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
 	r.objects["sessions/t-prove/timeline.jsonl"] = []byte(`{"time":"2026-10-11T10:00:00Z","step":"session_start","session":"s-1","model":"big","attempt":1,"role":"prover"}
 `)
 	r.objects["sessions/t-prove/s-1.jsonl"] = []byte(`{"time":"2026-10-11T10:01:00Z","kind":"model_call","detail":{"text":"package key_log\n\nfunc TestKeyLog(t *testing.T) {}"}}
@@ -905,8 +905,8 @@ func TestTellTheRunningSession(t *testing.T) {
 		t.Fatalf("the steer = %d, %d rows: %s", rec.Code, len(rows), rec.Body)
 	}
 	row := rows[0]
-	if want := (kernel.Event{ID: row.ID, At: row.At, Repository: "sf/code", TaskID: "t-run", IssueNumber: 11, Kind: factoryd.EventCardSteered,
-		Actor: "sebastian", Via: factoryd.ViaButton, Detail: map[string]any{"text": "Rebase on main first."}}); !reflect.DeepEqual(row, want) {
+	if want := (kernel.Event{ID: row.ID, At: row.At, Repository: "sf/code", TaskID: "t-run", IssueNumber: 11, Kind: kernel.EventCardSteered,
+		Actor: "sebastian", Via: kernel.ViaButton, Detail: map[string]any{"text": "Rebase on main first."}}); !reflect.DeepEqual(row, want) {
 		t.Errorf("the steer's row = %+v, want %+v", row, want)
 	}
 	if !slices.Equal(steered, []string{"t-run sebastian: Rebase on main first."}) {
@@ -1064,9 +1064,9 @@ func TestApprovalFormsKeepTheBoard(t *testing.T) {
 		}
 	}
 	checkRows(t, r.events, before,
-		wantRow{kind: factoryd.EventMergeApproved, repo: "linkshort/linkshort", taskID: "t-lm", detail: map[string]any{"pr": int64(12)}},
-		wantRow{kind: factoryd.EventMergeApproved, repo: "sf/code", taskID: "t-res", detail: map[string]any{"approval": int64(3), "kind": "resource"}},
-		wantRow{kind: factoryd.EventMergeDenied, repo: "sf/code", taskID: "t-m",
+		wantRow{kind: kernel.EventMergeApproved, repo: "linkshort/linkshort", taskID: "t-lm", detail: map[string]any{"pr": int64(12)}},
+		wantRow{kind: kernel.EventMergeApproved, repo: "sf/code", taskID: "t-res", detail: map[string]any{"approval": int64(3), "kind": "resource"}},
+		wantRow{kind: kernel.EventMergeDenied, repo: "sf/code", taskID: "t-m",
 			detail: map[string]any{"pr": int64(9), "action": "request_changes"}})
 }
 
@@ -1323,7 +1323,7 @@ func TestColumnMenusOrderAndShow(t *testing.T) {
 	plan := task("t-plan", "done", "plan", 10*time.Hour)
 	plan.IssueNumber, plan.FinishedAt = 7, ago(9*time.Hour)
 	qb := task("t-q-b", "queued", "direct", 3*time.Hour) // from plan #7
-	qb.Parent, qb.Source = "t-plan", factoryd.SourcePlan
+	qb.Parent, qb.Source = "t-plan", kernel.SourcePlan
 	qc := task("t-q-c", "waiting-deps", "direct", 2*time.Hour)
 	qa := task("t-q-a", "queued", "direct", 30*time.Minute)
 	// build and planning filed inside the stale window, so with no event

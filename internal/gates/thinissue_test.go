@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -68,7 +69,7 @@ func TestAThinIssueThatIsNoThinIssueRunsAsFiledAndABrokenOneFilesTheRepair(t *te
 		if step["thin"] != false || !strings.Contains(fmt.Sprint(step["reason"]), "a human card asks for the step's repair") {
 			t.Fatalf("thin_issue step = %v, want the repair named on the reason", step)
 		}
-		rows, err := r.pg.DB().QueryContext(t.Context(), `SELECT id FROM tasks WHERE source = $1`, factoryd.SourceAnswerRepair)
+		rows, err := r.pg.DB().QueryContext(t.Context(), `SELECT id FROM tasks WHERE source = $1`, kernel.SourceAnswerRepair)
 		if err != nil {
 			t.Fatal(err)
 		}

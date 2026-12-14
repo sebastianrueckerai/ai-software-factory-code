@@ -46,7 +46,7 @@ func roundsContinuing(t *testing.T, ceiling float64) *world {
 	w.roundsMergeByKeys([]string{"foundation", "integration"})
 	w.roundsSet("t-plan", "running")
 	if err := w.runner.Timeline().Append(context.Background(), "t-plan", roundsReplanStep,
-		map[string]any{"origin": factoryd.ReplanCut, "card": "t-plan", "work": "the half", "revision": 1}); err != nil {
+		map[string]any{"origin": kernel.ReplanCut, "card": "t-plan", "work": "the half", "revision": 1}); err != nil {
 		w.t.Fatal(err)
 	}
 	return w

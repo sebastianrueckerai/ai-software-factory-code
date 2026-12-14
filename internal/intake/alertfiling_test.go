@@ -190,7 +190,7 @@ func alertsEnd(r *alertRig, id, status string, at time.Time) {
 // alertsHeldLabels are the labels a held human card keeps for its issue.
 func alertsHeldLabels(r *alertRig, id string) []string {
 	r.t.Helper()
-	events, err := r.pg.TaskEventsOfKind(context.Background(), id, factoryd.EventQuestionAsked, 10)
+	events, err := r.pg.TaskEventsOfKind(context.Background(), id, kernel.EventQuestionAsked, 10)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestAFiringFilesABugIssueThatStartsAnAgentCard(t *testing.T) {
 	}
 	task := tasks[0]
 	if task.Repository != demoRepo || task.IssueNumber != 1 || task.Kind != "agent" || task.Status != "queued" ||
-		task.SHA != r.fj.Branch(demoRepo, "main") || task.Source != factoryd.SourceAlert || task.ReproCommand != "" || task.BudgetEUR != 1.5 ||
+		task.SHA != r.fj.Branch(demoRepo, "main") || task.Source != kernel.SourceAlert || task.ReproCommand != "" || task.BudgetEUR != 1.5 ||
 		task.Author != r.fj.BotUser || task.AuthorWriter || factoryd.AuthorStanding(task) != harness.StandingTelemetry || task.Objective != strings.Replace(want, head, "", 1) {
 		t.Fatalf("task %+v", task)
 	}

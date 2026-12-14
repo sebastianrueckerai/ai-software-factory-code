@@ -111,7 +111,7 @@ func planWorld(t *testing.T, autonomy string, takeOff []string, kind factoryd.Ca
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: factoryd.CheckinDecider, Found: "the plan waits", Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Found: "the plan waits", Outcome: factoryd.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.ToHuman(ctx, c.ID); err != nil {
@@ -145,7 +145,7 @@ func TestActAsksThePlanAnswerGuard(t *testing.T) {
 			w, k := planWorld(t, c.autonomy, c.takeOff, c.kind)
 			by := factoryd.ChatUser
 			if c.rung != 2 {
-				by = factoryd.CheckinDecider
+				by = kernel.CheckinDecider
 				if _, err := w.pg.AppendCaseStep(context.Background(), factoryd.CaseStep{CaseID: k.ID, Rung: 1, Actor: by}); err != nil {
 					t.Fatal(err)
 				}

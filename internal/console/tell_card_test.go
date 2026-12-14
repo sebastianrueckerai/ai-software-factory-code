@@ -62,7 +62,7 @@ func toldRefused(t *testing.T, r *rig, in toolInput) (string, int, string) {
 	if !ok {
 		t.Fatal("the chat offers no tool tell_card")
 	}
-	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
 	var no *refusal
 	if errors.As(err, &no) {
@@ -87,7 +87,7 @@ func TestTellCardRunning(t *testing.T) {
 	equal(t, "the answer", got, `Told #11 (its session reads the message): The session of #11 has your message.`)
 	equal(t, "steered", steered, []string{"t-r sebastian: Rebase on main first."})
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
+		kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered,
 			Detail: map[string]any{"text": "Rebase on main first."}})
 }
 
@@ -106,7 +106,7 @@ func TestTellCardApprovalGate(t *testing.T) {
 		t.Fatalf("approval request 6 = %+v, want it denied with the change request", q)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
+		kernel.Event{Repository: "sf/code", TaskID: "t-g", IssueNumber: 15, Kind: kernel.EventMergeDenied,
 			Detail: map[string]any{"pr": int64(12), "action": "request_changes"}})
 }
 
@@ -138,7 +138,7 @@ func TestDenyMergeDefaultsToRequestChanges(t *testing.T) {
 		t.Fatalf("reviews = %+v, want one REQUEST_CHANGES", r.fg.reviews)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-g", IssueNumber: 15, Kind: factoryd.EventMergeDenied,
+		kernel.Event{Repository: "sf/code", TaskID: "t-g", IssueNumber: 15, Kind: kernel.EventMergeDenied,
 			Detail: map[string]any{"pr": int64(12), "action": "request_changes"}})
 }
 
@@ -153,7 +153,7 @@ func TestTellCardWaitingHuman(t *testing.T) {
 		t.Fatalf("the comment = %q, want the text", got)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: factoryd.EventQuestionAnswered,
+		kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: kernel.EventQuestionAnswered,
 			Detail: map[string]any{"action": factoryd.ActContinue, "answer": "a shard", "case_id": int64(1), "comment": int64(1)}})
 }
 

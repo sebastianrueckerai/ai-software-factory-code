@@ -21,7 +21,7 @@ func TestTheGateRunsOnlyForADonePlanAtRest(t *testing.T) {
 		after   func(*g4Rig) // between the queueing and the gate pass
 	}{
 		{"under a replan", func(g *g4Rig) {
-			if err := g.runner.Timeline().Append(t.Context(), g4Plan, "replan", map[string]any{"origin": factoryd.ReplanCut, "card": "t-int"}); err != nil {
+			if err := g.runner.Timeline().Append(t.Context(), g4Plan, "replan", map[string]any{"origin": kernel.ReplanCut, "card": "t-int"}); err != nil {
 				t.Fatal(err)
 			}
 		}, nil},
@@ -55,7 +55,7 @@ func TestAnIntegrationCardThatPushedNothingLeavesTheCriteriaToTheGateOnMain(t *t
 	failedIntoDone := func(g *g4Rig) {
 		g.integ("failed", false)
 		fin := g4At(11, 0)
-		if err := g.pg.CreateTask(t.Context(), kernel.Task{ID: factoryd.SuccessorID("t-int"), Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Source: factoryd.SourceSuccessor,
+		if err := g.pg.CreateTask(t.Context(), kernel.Task{ID: factoryd.SuccessorID("t-int"), Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Source: kernel.SourceSuccessor,
 			Parent: g4Plan, PlanKey: "integ", Objective: "o", BudgetEUR: 5, PRNumber: 12, MergeCommit: "m0", RequiredCapabilities: []string{policy.ClassCoder}, CreatedAt: fin, FinishedAt: &fin}); err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func g4Second(g *g4Rig) {
 			status = "closed"
 		}
 		fin := g4At(9, 0)
-		if err := g.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: factoryd.SourcePlan, Parent: "t-plan2",
+		if err := g.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: kernel.SourcePlan, Parent: "t-plan2",
 			PlanKey: key, Objective: id, BudgetEUR: 5, CeilingEUR: 6, RequiredCapabilities: []string{policy.ClassCoder}, CreatedAt: fin, FinishedAt: &fin}); err != nil {
 			g.t.Fatal(err)
 		}
@@ -153,7 +153,7 @@ func TestAGatePassWithLessTimeThanARunStartsNoSecondRun(t *testing.T) {
 	var plans []string
 	runsOf := func() []string {
 		plans = nil
-		rows, err := g.pg.DB().QueryContext(t.Context(), `SELECT task_id FROM events WHERE kind = $1 AND detail->>'outcome' = 'ran' ORDER BY id`, factoryd.EventCriteriaGateRun)
+		rows, err := g.pg.DB().QueryContext(t.Context(), `SELECT task_id FROM events WHERE kind = $1 AND detail->>'outcome' = 'ran' ORDER BY id`, kernel.EventCriteriaGateRun)
 		if err != nil {
 			t.Fatal(err)
 		}

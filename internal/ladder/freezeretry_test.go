@@ -45,11 +45,11 @@ func TestARetryOnAFrozenCardPressesItsClassesFreezeCard(t *testing.T) {
 	}
 	frozen("t-z")
 	w.task("t-fz", "waiting-human", func(task *kernel.Task) {
-		task.Kind, task.Source, task.IssueNumber = "human", factoryd.SourceFreezeCard, 8
+		task.Kind, task.Source, task.IssueNumber = "human", kernel.SourceFreezeCard, 8
 		task.Objective = "Model calls of the coder class froze at the provider's limit\n\nClass: coder\n"
 	})
 	retry := func(task string, by string, rung int) error {
-		_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: task, By: by, Via: factoryd.ViaConsole, Rung: rung, Res: factoryd.Resolution{Action: factoryd.ActRetry}})
+		_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: task, By: by, Via: kernel.ViaConsole, Rung: rung, Res: factoryd.Resolution{Action: factoryd.ActRetry}})
 		return err
 	}
 
@@ -63,7 +63,7 @@ func TestARetryOnAFrozenCardPressesItsClassesFreezeCard(t *testing.T) {
 		t.Fatalf("pressed %q, want the freeze card pressed for the human, then for the project agent", pressed)
 	}
 	var refused factoryd.ErrActRefused
-	if err := retry("t-z", factoryd.FactoryDecider, 0); !errors.As(err, &refused) || len(pressed) != 2 {
+	if err := retry("t-z", kernel.FactoryDecider, 0); !errors.As(err, &refused) || len(pressed) != 2 {
 		t.Fatalf("the factory's own retry = %v, pressed %q; want a refusal and no press", err, pressed)
 	}
 	refusal = factoryd.ErrNoFreeze("the freeze of #8 ended, the card is done")

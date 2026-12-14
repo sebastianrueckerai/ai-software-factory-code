@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -50,7 +49,7 @@ func (c *Console) reads(ctx context.Context, s *session, p kernel.Project) (bool
 // their answer.
 func (c *Console) act(r *http.Request, repository, taskID string, issueNumber int64, kind string, detail map[string]any) {
 	c.event(r.Context(), kernel.Event{Repository: repository, TaskID: taskID, IssueNumber: issueNumber,
-		Kind: kind, Actor: current(r).user, Via: factoryd.ViaButton, Detail: detail})
+		Kind: kind, Actor: current(r).user, Via: kernel.ViaButton, Detail: detail})
 }
 
 // event writes e.
@@ -146,7 +145,7 @@ func feedRow(e kernel.Event) eventJSON {
 	if detail == nil {
 		detail = map[string]any{}
 	}
-	if e.Kind == factoryd.EventSessionStep {
+	if e.Kind == kernel.EventSessionStep {
 		detail = liveStep(detail)
 	}
 	return eventJSON{e.ID, e.At.UTC(), e.Repository, e.TaskID, e.IssueNumber, e.Kind, e.Actor, e.Via, detail}
@@ -463,7 +462,7 @@ func (c *Console) projectEventsStream(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			if due == nil && e.Kind != factoryd.EventSessionStep {
+			if due == nil && e.Kind != kernel.EventSessionStep {
 				due = time.After(countersWait)
 			}
 		case <-due:

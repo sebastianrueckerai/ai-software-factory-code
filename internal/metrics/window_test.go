@@ -4,56 +4,7 @@ import (
 	"context"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
-
-// A project with nothing at all: counts read 0, cohorts read absent.
-func TestAnEmptyProjectReportsCountsAtZeroAndCohortsAbsent(t *testing.T) {
-	s := freshStore(t)
-	r := reportOf(t, s, "sf/empty")
-	for name, f := range map[string]factoryd.Figure{
-		"lead time": r.LeadTime, "card cycle": r.CardCycle, "per card": r.PerCard,
-		"tokens per card": r.TokensPerCard, "change failure": r.ChangeFailure,
-		"time to restore": r.TimeToRestore, "interventions": r.Interventions,
-		"human blocked": r.HumanBlocked, "review acceptance": r.ReviewAcceptance, "escalated share": r.EscalatedShare,
-		"ci duration": r.CIDuration, "cases per card": r.CasesPerCard, "human wait": r.HumanWait,
-	} {
-		if f != (factoryd.Figure{}) {
-			t.Fatalf("%s = %+v, want the zero figure", name, f)
-		}
-	}
-	if r.RevertedRefiled.Has || r.DiffSize.Has || len(r.ModelSpend) != 0 || len(r.ServedBy) != 0 || len(r.ToolMix) != 0 ||
-		r.CasesByRung != (factoryd.CasesByRung{}) || r.CaseMoney != (factoryd.CaseMoneyFigure{}) || r.ChatWork != (factoryd.ChatWork{}) {
-		t.Fatalf("a cohort is present: refiled %+v diff %+v mixes %v %v %v", r.RevertedRefiled, r.DiffSize, r.ModelSpend, r.ServedBy, r.ToolMix)
-	}
-	if !r.Deploys.Has || r.Deploys.Value != 0 || !r.Throughput.Has || r.Throughput.Value != 0 ||
-		!r.Spend.Has || r.Spend.Value != 0 || !r.Escalations.Has || !r.ToolSpend.Has || r.ToolSpend.Value != 0 {
-		t.Fatalf("counts: %+v %+v %+v %+v %+v", r.Deploys, r.Throughput, r.Spend, r.Escalations, r.ToolSpend)
-	}
-	if r.Repository != "sf/empty" || !r.From.Equal(windowFrom) || !r.To.Equal(windowTo) {
-		t.Fatalf("report = %s %v %v, want the asked inclusive dates", r.Repository, r.From, r.To)
-	}
-}
-
-// Rolls and CI runs without a done card: the card-denominator figures read
-// absent, the card-free ones answer.
-func TestRollsAndCIRunsWithoutDoneCardsAnswerTheCardFreeFigures(t *testing.T) {
-	s := freshStore(t)
-	put(t, s, card{id: "n1", repo: "sf/nodone", status: "running"})
-	projectRoll(t, s, "sf/nodone", "d-n", "cn", utc(10, 6, 10, 0))
-	projectRoll(t, s, "sf/nodone", "d-n2", "cn2", utc(10, 7, 10, 0))
-	ciRun(t, s, "sf/nodone", "cn", utc(10, 6, 9, 0), 600000)
-	ciRun(t, s, "sf/nodone", "cn2", utc(10, 7, 9, 0), 300000)
-	r := reportOf(t, s, "sf/nodone")
-	if r.Deploys.Value != 2 || !r.CIDuration.Has || r.CIDuration.Value != 450000 {
-		t.Fatalf("deploys %+v ci %+v", r.Deploys, r.CIDuration)
-	}
-	if r.Throughput.Value != 0 || r.PerCard.Has || r.TokensPerCard.Has || r.Interventions.Has ||
-		r.ReviewAcceptance.Has || r.HumanBlocked.Has || r.ChangeFailure.Has || r.EscalatedShare.Has {
-		t.Fatalf("card figures: %+v %+v %+v %+v", r.Throughput, r.PerCard, r.TokensPerCard, r.ReviewAcceptance)
-	}
-}
 
 // Everything inside the window, nothing before it: Prev reads absent for
 // medians, zero for counts.

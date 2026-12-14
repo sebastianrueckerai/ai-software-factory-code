@@ -401,7 +401,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		}
 		o.Plan = c.planFoldOf(ctx, v, k, brief.Plan)
 	}
-	if bt.Source == factoryd.SourceRoll {
+	if bt.Source == kernel.SourceRoll {
 		carried, err := c.cfg.Tasks.RollCarries(ctx, bt.ID)
 		if err != nil {
 			problem("cards the roll carries", "Reload the board.", err)

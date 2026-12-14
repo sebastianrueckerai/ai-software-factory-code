@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // g5Invariant is the invariant criterion of the whole suite.
@@ -72,7 +73,7 @@ func TestAnInvariantIsUnmetOnRedChecksAndTheirFindingsAreTheBuilders(t *testing.
 
 func TestAnInvariantWithChecksStillRunningHoldsNoRowAndIsACardLine(t *testing.T) {
 	r := newGateRig(t, gateRigCriteria(g5Invariant))
-	if err := r.pg.PutCriteriaVerdicts(t.Context(), "t1", factoryd.CriteriaSourceGate, factoryd.FactoryDecider,
+	if err := r.pg.PutCriteriaVerdicts(t.Context(), "t1", factoryd.CriteriaSourceGate, kernel.FactoryDecider,
 		[]factoryd.CriterionVerdict{{Criterion: "all_green", Verdict: "met", Evidence: "the required checks passed on 0ldhead0", Kind: factoryd.CriterionInvariant}}); err != nil {
 		t.Fatal(err)
 	}

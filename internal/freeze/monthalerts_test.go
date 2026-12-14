@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -74,7 +75,7 @@ func TestARefusedCallBelowTheCapFilesTheCapCardOnce(t *testing.T) {
 		t.Errorf("labels = %q", got)
 	}
 	c := r.card(m + "/100/50")
-	if c.Kind != "human" || c.Status != "waiting-human" || c.Source != factoryd.SourceMonthCap || c.Repository != capRepo || c.IssueNumber != 1 {
+	if c.Kind != "human" || c.Status != "waiting-human" || c.Source != kernel.SourceMonthCap || c.Repository != capRepo || c.IssueNumber != 1 {
 		t.Fatalf("card = %+v", c)
 	}
 }
@@ -133,7 +134,7 @@ func TestACardWhoseTaskRowFailedIsFiledOnceAtTheNextCheck(t *testing.T) {
 	}
 	c := r.card(r.month + "/100/50")
 	a, _, _ := r.s.AlertByFingerprint(context.Background(), factoryd.AlertMonthCap, r.month+"/100/50")
-	if c.IssueNumber != 1 || c.Source != factoryd.SourceMonthCap || c.Status != "waiting-human" || a.Detail["issue"] != float64(1) {
+	if c.IssueNumber != 1 || c.Source != kernel.SourceMonthCap || c.Status != "waiting-human" || a.Detail["issue"] != float64(1) {
 		t.Fatalf("card %+v, alert detail %v", c, a.Detail)
 	}
 	if got := strings.Join(r.f.Issue(capRepo, 1).Labels, ","); got != "human,state/waiting-human" {

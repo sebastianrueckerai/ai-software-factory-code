@@ -54,7 +54,7 @@ func FollowFailedQuestion(in FollowMoveInput, f FollowFailure) HumanQuestion {
 		info += "\n\nThe maker's release notes: " + in.Notes
 	}
 	info += "\n\nTry the move again opens a new pull request for the same versions and runs it as before. End the card leaves the part as it is: this target stays tried, and the next version of the lists makes a new target. The routine's runs wait until this card is answered, or until the lists carry another version of the part: the card then closes by itself."
-	b := SourceBriefs[SourceFollowFailed](BriefFacts{Name: in.Part})
+	b := SourceBriefs[kernel.SourceFollowFailed](BriefFacts{Name: in.Part})
 	return HumanQuestion{
 		Ask:      b.Title,
 		Why:      b.Why,
@@ -86,7 +86,7 @@ func (r *upkeep) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFai
 	if _, standing, err := r.Follow.Cards.StandingQuestion(ctx, p.Repository, followMarker); err != nil || standing {
 		return err
 	}
-	card, err := EscalateToHumanWith(ctx, r.store, r.forgejo, repo, FollowFailedQuestion(in, f), "the follow routine", kernel.Task{Source: SourceFollowFailed},
+	card, err := EscalateToHumanWith(ctx, r.store, r.forgejo, repo, FollowFailedQuestion(in, f), "the follow routine", kernel.Task{Source: kernel.SourceFollowFailed},
 		map[string]any{factFollowPart: in.Part, factFollowHeld: !f.Merged || f.Returned.Held})
 	if err != nil {
 		return err

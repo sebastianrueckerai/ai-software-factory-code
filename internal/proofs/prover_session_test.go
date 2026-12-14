@@ -101,7 +101,7 @@ func TestTheProversSessionGetsItsGuideAndRoleAndStoresItsFiling(t *testing.T) {
 	if strings.Contains(text, `"step":"report"`) || strings.Contains(text, "filed everything") {
 		t.Fatalf("the prover's timeline holds a report line or the model's words: %s", text)
 	}
-	if n := len(r.eventsOf(factoryd.EventProofsStored)); n != 1 {
+	if n := len(r.eventsOf(kernel.EventProofsStored)); n != 1 {
 		t.Fatalf("proofs_stored events = %d, want 1", n)
 	}
 	rows, _ := r.pg.PlanProofs(context.Background(), plan1)
@@ -153,7 +153,7 @@ func TestAClosedPlanTakesNoFilingAndNoStore(t *testing.T) {
 	for name, closeIt := range map[string]func(r *rig){
 		"plan_closed": func(r *rig) {
 			err := r.pg.ClosePlanWithWaivers(context.Background(), plan1, "sebastian", func(context.Context) (factoryd.PlanClose, error) {
-				return factoryd.PlanClose{Closed: &kernel.Event{TaskID: plan1, Repository: r.repo, Kind: factoryd.EventPlanClosed, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd}}, nil
+				return factoryd.PlanClose{Closed: &kernel.Event{TaskID: plan1, Repository: r.repo, Kind: kernel.EventPlanClosed, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd}}, nil
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -181,8 +181,8 @@ func TestAClosedPlanTakesNoFilingAndNoStore(t *testing.T) {
 			if i := slices.IndexFunc(steps, func(m map[string]any) bool { return m["step"] == "proofs_not_stored" }); i < 0 || steps[i]["reason"] != "plan plan1 is closed" {
 				t.Fatalf("steps = %v, want proofs_not_stored for the closed plan", steps)
 			}
-			if len(r.cluster.created()) != 0 || len(r.eventsOf(factoryd.EventProofsFiled)) != 0 || len(r.eventsOf(factoryd.EventProofsStored)) != 0 {
-				t.Fatalf("pods %v, filed %d, stored %d; want none", r.cluster.created(), len(r.eventsOf(factoryd.EventProofsFiled)), len(r.eventsOf(factoryd.EventProofsStored)))
+			if len(r.cluster.created()) != 0 || len(r.eventsOf(kernel.EventProofsFiled)) != 0 || len(r.eventsOf(kernel.EventProofsStored)) != 0 {
+				t.Fatalf("pods %v, filed %d, stored %d; want none", r.cluster.created(), len(r.eventsOf(kernel.EventProofsFiled)), len(r.eventsOf(kernel.EventProofsStored)))
 			}
 			if rows := r.rowsOf(); !slices.Equal(rows, []string{"size_bound filed failed "}) {
 				t.Fatalf("rows = %q, want the filing as it was", rows)

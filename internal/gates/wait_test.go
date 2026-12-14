@@ -15,14 +15,14 @@ const g5ask = "The plan's prover stored no proof yet. Once it does, answer to ru
 // g5Held is the unmet gate row of a test criterion without a stored proof.
 func g5Held(id string) factoryd.CriterionVerdict {
 	return factoryd.CriterionVerdict{Criterion: id, Verdict: "unmet", Evidence: "criterion " + id + ": no stored proof yet", Kind: factoryd.CriterionTest,
-		Source: factoryd.CriteriaSourceGate, DecidedBy: factoryd.FactoryDecider}
+		Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}
 }
 
 // g5Sibling files a card of plan1 beside t1.
 func (g *gateRig) g5Sibling(id, key, source, status string) {
 	g.t.Helper()
 	task := kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: status, Repository: repoFull, Source: source, Parent: gateRigPlan, PlanKey: key, Objective: id, BudgetEUR: 5}
-	if source == factoryd.SourceProver {
+	if source == kernel.SourceProver {
 		task.RequiredCapabilities = []string{policy.ClassProver}
 	}
 	if err := g.pg.CreateTask(context.Background(), task); err != nil {
@@ -54,10 +54,10 @@ func TestTheCriteriaGateAsksTheHumanToWaitForAProverThatIsNotDone(t *testing.T) 
 			}
 			r := newGateRigIn(t, !tc.noProver, p)
 			if tc.foundation != "" {
-				r.g5Sibling("t-found", "found", factoryd.SourcePlan, tc.foundation)
+				r.g5Sibling("t-found", "found", kernel.SourcePlan, tc.foundation)
 			}
 			if tc.prover != "" {
-				r.g5Sibling("t-prove", "", factoryd.SourceProver, tc.prover)
+				r.g5Sibling("t-prove", "", kernel.SourceProver, tc.prover)
 			}
 			res, err := r.gate()
 			want := ""
@@ -76,7 +76,7 @@ func TestTheCriteriaGateAsksTheHumanToWaitForAProverThatIsNotDone(t *testing.T) 
 
 func TestTheCriteriaGateThatWaitsRunsNoPodAndNamesTheAskOnItsLine(t *testing.T) {
 	r := newGateRigIn(t, true, gateRigCriteria(testCriterion("green_login"), factoryd.PlanCriterion{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."}))
-	r.g5Sibling("t-prove", "", factoryd.SourceProver, "running")
+	r.g5Sibling("t-prove", "", kernel.SourceProver, "running")
 	res, err := r.gate()
 	if err != nil || res.Escalate != g5ask {
 		t.Fatalf("result = %+v, %v; want the escalation %q", res, err, g5ask)

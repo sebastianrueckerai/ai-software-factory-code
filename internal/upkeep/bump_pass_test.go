@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -53,7 +54,7 @@ func TestTheBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 	card := bumpOnlyCard(t, b)
 	// a link to a host the text may not name is defanged; the card's text is
 	// the lookup's report alone
-	if card.Kind != "agent" || card.Source != factoryd.SourceBump || card.PRNumber != 1 || card.IssueNumber != 2 || card.Track != policy.TrackDirect ||
+	if card.Kind != "agent" || card.Source != kernel.SourceBump || card.PRNumber != 1 || card.IssueNumber != 2 || card.Track != policy.TrackDirect ||
 		card.Objective != "Update the fixed versions of outside software every week\n\n"+bumpMovedText {
 		t.Fatalf("card %+v", card)
 	}

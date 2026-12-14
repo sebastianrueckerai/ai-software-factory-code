@@ -189,7 +189,7 @@ func (t *turn) cardText(in toolInput) (string, error) {
 	if n := newestChecksCount(steps, pushedHead(steps)); n != "" {
 		fmt.Fprintf(&b, "\nchecks: %s: see pr", n)
 	}
-	if k.Track == policy.TrackPlan || factoryd.IsPlanCard(k) {
+	if k.Track == policy.TrackPlan || kernel.IsPlanCard(k) {
 		b.WriteString("\nplan: see plan")
 	}
 	if n := len(every(steps, "session_start")); n > 0 {
@@ -298,7 +298,7 @@ func (c *Console) continuation(ctx context.Context, k kernel.Task) (next kernel.
 	if err != nil || found && end.ID != k.ID {
 		return end, found && err == nil, err
 	}
-	if !factoryd.IsPlanCard(k) {
+	if !kernel.IsPlanCard(k) {
 		return next, false, nil
 	}
 	cards, err := c.cfg.Tasks.PlanCards(ctx, k.Parent)
@@ -410,7 +410,7 @@ func (t *turn) planText(in toolInput) (string, error) {
 	var b strings.Builder
 	plan := k
 	switch {
-	case factoryd.IsPlanCard(k):
+	case kernel.IsPlanCard(k):
 		if plan, err = t.c.cardIn(ctx, t.a, k.Parent); err != nil {
 			return "", err
 		}

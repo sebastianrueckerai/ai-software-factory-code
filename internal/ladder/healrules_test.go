@@ -68,7 +68,7 @@ func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
 	w.exec(`UPDATE approval_requests SET created_at = now() - interval '2 minutes' WHERE id = $1`, bare)
 	w.card("t-live", "in-review")
 	liveID := w.openMerge("t-live", "abc1480")
-	w.record("t-live", factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{
+	w.record("t-live", kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
 		"approval": liveID, "kind": factoryd.ApprovalMerge, "pr": int64(1479)})
 	live := w.openCases("t-live")[0]
 	w.setStatus("t-live", "done")
@@ -81,7 +81,7 @@ func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
 	if err := w.pg.EndCaseStep(t.Context(), factoryd.CaseStep{ID: handed, Outcome: factoryd.StepHandedUp, Decision: "ask"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: direct.ID, Rung: 3, Actor: factoryd.FactoryDecider, Outcome: factoryd.StepInProgress}); err != nil {
+	if _, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: direct.ID, Rung: 3, Actor: kernel.FactoryDecider, Outcome: factoryd.StepInProgress}); err != nil {
 		t.Fatal(err)
 	}
 	w.card("t-plan", "done", func(t *kernel.Task) { t.Track = "plan" })
@@ -93,7 +93,7 @@ func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
 		if err := w.queryRow(`SELECT status, decided_by, decision_note FROM approval_requests WHERE id = $1`, id).Scan(&status, &by, &note); err != nil {
 			t.Fatal(err)
 		}
-		if status != "denied" || by != factoryd.FactoryDecider || note != "the card ended done" {
+		if status != "denied" || by != kernel.FactoryDecider || note != "the card ended done" {
 			t.Fatalf("request %d = %s by %q (%q), want denied by the factory as the card ended", id, status, by, note)
 		}
 	}
@@ -146,12 +146,12 @@ func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 	w.card("t-run", "waiting-human")
 	faced := w.humanCase("t-run", factoryd.CaseSessionCap, askedCap)
 	w.exec(`UPDATE cases SET status = 'at_human' WHERE id = $1`, faced.ID)
-	w.record("t-run", factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{
+	w.record("t-run", kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
 		"case_id": faced.ID, "ask": askedCap, "comment": int64(27001)})
 	w.planRevisions("t-run", 1)
 	w.planAsk("t-run", "Which database?", 1, 1, "")
 	mergeID := w.openMerge("t-run", "abc1479")
-	w.record("t-run", factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{
+	w.record("t-run", kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
 		"approval": mergeID, "kind": factoryd.ApprovalMerge, "pr": int64(1479)})
 
 	w.card("t-trip", "running")
@@ -178,7 +178,7 @@ func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 	w.heal()
 	w.wantState(faced, factoryd.CaseWithdrawn, "the card moved on to running")
 	withdrawn := 0
-	for _, e := range w.eventRows(factoryd.EventQuestionWithdrawn) {
+	for _, e := range w.eventRows(kernel.EventQuestionWithdrawn) {
 		if e["case_id"] == float64(faced.ID) && e["reason"] == "the card moved on to running" {
 			withdrawn++
 		}
@@ -203,7 +203,7 @@ func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 	w.wantState(trip, factoryd.CaseWithdrawn, "the card moved on to running")
 	w.wantState(prov, factoryd.CaseWithdrawn, "the card moved on to merged")
 	w.wantState(held, factoryd.CaseWithdrawn, "the card moved on to running")
-	for _, e := range w.eventRows(factoryd.EventQuestionWithdrawn) {
+	for _, e := range w.eventRows(kernel.EventQuestionWithdrawn) {
 		if e["case_id"] == float64(trip.ID) {
 			t.Fatalf("the trip's case had no face, yet no human's ask was named withdrawn: %+v", e)
 		}
@@ -222,8 +222,8 @@ func TestAClosedPlansAskStandsUntilItsCloseRowEndsIt(t *testing.T) {
 	byFactory, byHuman := held("t-hf"), held("t-hh")
 	w.heal()
 	w.wantState(byFactory, factoryd.CaseAtHuman, "")
-	w.record("t-hf", factoryd.EventPlanClosed, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"criteria": 1, "words": words})
-	w.record("t-hh", factoryd.EventPlanClosed, "sebastian", factoryd.ViaConsole, map[string]any{"criteria": 1, "words": words})
+	w.record("t-hf", kernel.EventPlanClosed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"criteria": 1, "words": words})
+	w.record("t-hh", kernel.EventPlanClosed, "sebastian", kernel.ViaConsole, map[string]any{"criteria": 1, "words": words})
 	w.wantState(byFactory, factoryd.CaseWithdrawn, factoryd.HeldPlanSettled)
 	got := w.caseByID(byHuman.ID)
 	if got.Status != factoryd.CaseResolved || got.Resolution.By != "sebastian" || got.Resolution.Rung != 3 ||

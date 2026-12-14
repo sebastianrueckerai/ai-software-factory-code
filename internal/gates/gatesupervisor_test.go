@@ -151,7 +151,7 @@ func TestG6SuperviseGateOfARollAsksNoModel(t *testing.T) {
 	for name, withChecks := range map[string]bool{"the checks wait": true, "another gate": false} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, nil)
-			r.card(func(t *kernel.Task) { t.Source = factoryd.SourceRoll })
+			r.card(func(t *kernel.Task) { t.Source = kernel.SourceRoll })
 			r.fj.AddStatus(repoFull, r.head, "pr / lint", "success")
 			r.fj.AddStatus(repoFull, r.head, "pr / check", "pending")
 			activity := factoryd.ActivityRunSession

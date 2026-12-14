@@ -215,7 +215,7 @@ func (w *world) plancSet(id, set string, args ...any) {
 // plancReplan records a person's replan of revision on the plan's timeline.
 func (w *world) plancReplan(revision int, comment string, extra map[string]any) {
 	w.t.Helper()
-	detail := map[string]any{"origin": factoryd.ReplanPerson, "by": "ana", "comment": comment, "revision": revision}
+	detail := map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": comment, "revision": revision}
 	for k, v := range extra {
 		detail[k] = v
 	}

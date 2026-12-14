@@ -17,7 +17,7 @@ import (
 func TestFinishClosesEveryOpenAlertOfTheCardAndKeepsTheJudgedOnes(t *testing.T) {
 	g := newCardWorld(t, func(task *kernel.Task) {
 		task.Status = "in-review"
-		task.Source = factoryd.SourceAlert
+		task.Source = kernel.SourceAlert
 	})
 	ctx := context.Background()
 	if _, err := g.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertInfoRequest, Source: "agent", TaskID: cardID}); err != nil {

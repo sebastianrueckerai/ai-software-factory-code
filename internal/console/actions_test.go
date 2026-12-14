@@ -26,7 +26,7 @@ import (
 
 // stallCard is sf/code's chain stall card, #41, as the poller files it.
 func stallCard() factoryd.BoardTask {
-	return factoryd.BoardTask{Task: kernel.Task{ID: "t-stall", Kind: "human", Status: "waiting-human", Source: factoryd.SourceChainStall,
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-stall", Kind: "human", Status: "waiting-human", Source: kernel.SourceChainStall,
 		Repository: "sf/code", IssueNumber: 41, SHA: "c2c2c2c", Objective: "needs you: the chain of sf/code has been pending"},
 		Escalation: "The chain of sf/code has been pending. Re-run it, check again or dismiss?",
 		Question: &factoryd.HumanQuestion{Ask: "The chain of sf/code has been pending. Re-run it, check again or dismiss?",
@@ -225,7 +225,7 @@ func TestEndTheCardWaitsForTheHumanCardsCase(t *testing.T) {
 	r.tasks.tasks = []factoryd.BoardTask{humanAsk("t-hq", 51, factoryd.QuestionChoice{Value: factoryd.AnswerDone, Label: "I did it"})}
 	r.openCases = map[string][]factoryd.Case{}
 	_, s := r.loggedIn(t)
-	human := actor{s: s, repository: "sf/code", via: factoryd.ViaButton, decider: "member"}
+	human := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member"}
 	_, err := r.c.doClose(t.Context(), human, "t-hq", "Done elsewhere.")
 	if no := refusedWith(err); no == nil || no.status != http.StatusConflict || no.msg != noCase || len(r.fg.patched) != 0 || len(r.acted) != 0 {
 		t.Fatalf("End the card with no case = %v, patched %v, %d Act calls; want %q and nothing closed", err, r.fg.patched, len(r.acted), noCase)
@@ -277,7 +277,7 @@ func TestStallCardAnswers(t *testing.T) {
 	}
 	checkRows(t, ev, before)
 	got, _ := actedOnce(t, r)
-	equal(t, "the re-run's note", got, factoryd.ActInput{TaskID: "t-stall", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	equal(t, "the re-run's note", got, factoryd.ActInput{TaskID: "t-stall", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.AnswerRerunAgain, Note: "Re-run again"}})
 
 	// Forgejo re-runs nothing: a 404 (no rerun API before 17) or a 403 (a
@@ -312,8 +312,8 @@ func TestStallCardAnswers(t *testing.T) {
 	if !slices.Equal(r.fg.patched, closed) || r.fg.comments[comments] != "Check again" || len(r.reran) != 0 || len(r.dismissed) != 0 {
 		t.Fatalf("check again: patched %v, comment %q, reran %v, dismissed %v; want the card closed alone", r.fg.patched, r.fg.comments[comments], r.reran, r.dismissed)
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventCardClosed, repo: "sf/code", taskID: "t-stall", detail: map[string]any{"note": "Check again"}},
-		wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-stall",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-stall", detail: map[string]any{"note": "Check again"}},
+		wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-stall",
 			detail: map[string]any{"action": factoryd.AnswerCheckAgain, "case_id": int64(1), "answer": "Check again", "value": factoryd.AnswerCheckAgain, "comment": int64(1)}})
 
 	r, ev, before, code, body = click(t, factoryd.AnswerDismiss)
@@ -323,8 +323,8 @@ func TestStallCardAnswers(t *testing.T) {
 	if !slices.Equal(r.dismissed, []string{"sf/code@c2c2c2c by sebastian"}) || !slices.Equal(r.fg.patched, closed) || len(r.reran) != 0 {
 		t.Fatalf("dismiss: dismissed %v, patched %v, reran %v; want the stall dismissed and the card closed", r.dismissed, r.fg.patched, r.reran)
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventCardClosed, repo: "sf/code", taskID: "t-stall", detail: map[string]any{"note": "Dismiss"}},
-		wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-stall",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-stall", detail: map[string]any{"note": "Dismiss"}},
+		wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-stall",
 			detail: map[string]any{"action": factoryd.AnswerDismiss, "case_id": int64(1), "answer": "Dismiss", "value": factoryd.AnswerDismiss, "comment": int64(1)}})
 
 	for _, tc := range []struct {
@@ -384,7 +384,7 @@ func rollFailedCard() factoryd.BoardTask {
 			{Value: factoryd.AnswerPark, Label: "Park"},
 			{Value: factoryd.AnswerClose, Label: "Close"},
 		}}
-	return factoryd.BoardTask{Task: kernel.Task{ID: "t-roll", Kind: "human", Status: "waiting-human", Source: factoryd.SourceRollFailed,
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-roll", Kind: "human", Status: "waiting-human", Source: kernel.SourceRollFailed,
 		Repository: "sf/code", IssueNumber: 42, Objective: "needs you: 3 rolls failed since the last one merged"},
 		Escalation: q.Ask, Question: q}
 }
@@ -429,7 +429,7 @@ func TestRollFailedCardAnswers(t *testing.T) {
 	}
 
 	act := func(action, note string) factoryd.ActInput {
-		return factoryd.ActInput{TaskID: "t-roll", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+		return factoryd.ActInput{TaskID: "t-roll", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 			Res: factoryd.Resolution{Action: action, Note: note}}
 	}
 	r, _, _, code, body := click(t, factoryd.AnswerRetryRoll, "")
@@ -462,8 +462,8 @@ func TestRollFailedCardAnswers(t *testing.T) {
 	}
 	got, posts = actedOnce(t, r)
 	equal(t, "the close", []any{got, posts}, []any{act(factoryd.AnswerClose, why), true})
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventCardClosed, repo: "sf/code", taskID: "t-roll", detail: map[string]any{"note": why}},
-		wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-roll",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-roll", detail: map[string]any{"note": why}},
+		wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-roll",
 			detail: map[string]any{"action": factoryd.AnswerClose, "case_id": int64(1), "answer": why, "value": factoryd.AnswerClose, "comment": int64(1)}})
 
 }
@@ -512,7 +512,7 @@ func TestHumanAnswerParksClosesAndComments(t *testing.T) {
 		return clickOn(t, form, choices...)
 	}
 	act := func(action, note string) factoryd.ActInput {
-		return factoryd.ActInput{TaskID: "t-hq", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+		return factoryd.ActInput{TaskID: "t-hq", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 			Res: factoryd.Resolution{Action: action, Note: note}}
 	}
 
@@ -579,10 +579,10 @@ func TestAParkedCardStillAnswers(t *testing.T) {
 	if rec := r.do(post("/tasks/t-q/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.AnswerPark}}), ck); rec.Code != http.StatusSeeOther {
 		t.Fatalf("the park = %d %q, want 303", rec.Code, rec.Body.String())
 	}
-	equal(t, "the park", the(0), factoryd.ActInput{TaskID: "t-q", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	equal(t, "the park", the(0), factoryd.ActInput{TaskID: "t-q", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActSettle, Args: map[string]any{"park": factoryd.AnswerPark}, Note: "Park it"}})
 	equal(t, "the park's answer", r.fg.commentBodies(comments), []string{"Park it"})
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
 		detail: map[string]any{"action": factoryd.ActSettle, "answer": "Park it", "case_id": int64(1), "comment": int64(1)}})
 	if k, _, _ := r.tasks.Task(t.Context(), "t-q"); k.Status != "waiting-human" {
 		t.Fatalf("the parked card = %s, want it waiting-human", k.Status)
@@ -593,12 +593,12 @@ func TestAParkedCardStillAnswers(t *testing.T) {
 	if rec := r.do(post("/tasks/t-q/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.AnswerClose}}), ck); rec.Code != http.StatusSeeOther {
 		t.Fatalf("the close = %d %q, want 303", rec.Code, rec.Body.String())
 	}
-	equal(t, "the close", the(1), factoryd.ActInput{TaskID: "t-q", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	equal(t, "the close", the(1), factoryd.ActInput{TaskID: "t-q", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActClose}})
 	if posts := r.acted[1].Post != nil; posts {
 		t.Errorf("the close posted a comment; want Act's close alone")
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
 		detail: map[string]any{"action": factoryd.ActClose, "answer": factoryd.ActClose, "case_id": int64(1)}})
 	equal(t, "the close kept the park's answer alone", r.fg.commentBodies(comments), []string{"Park it"})
 
@@ -608,10 +608,10 @@ func TestAParkedCardStillAnswers(t *testing.T) {
 		"extend.sessions": {"1"}, "extend.money": {"yes"}, "extend.note": {"one more run"}}), ck); rec.Code >= 400 {
 		t.Fatalf("the extend = %d: %s", rec.Code, rec.Body)
 	}
-	equal(t, "the extend", the(2), factoryd.ActInput{TaskID: "t-q", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	equal(t, "the extend", the(2), factoryd.ActInput{TaskID: "t-q", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "money": true}, Note: "one more run"}})
 	equal(t, "the extend's answer", r.fg.commentBodies(comments), []string{"Park it", "one more run"})
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventSessionGranted, repo: "sf/code", taskID: "t-q",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventSessionGranted, repo: "sf/code", taskID: "t-q",
 		detail: map[string]any{"action": factoryd.ActExtend, "answer": "one more run", "case_id": int64(1), "comment": int64(2)}})
 	if len(r.fg.patched) != 0 {
 		t.Errorf("the presses patched %v; want nothing restarted", r.fg.patched)
@@ -632,9 +632,9 @@ func TestAgentCardCloseValueEndsTheCard(t *testing.T) {
 		t.Errorf("close = %d, patched %v, comments %q; want Act's close alone", rec.Code, r.fg.patched, comments)
 	}
 	got, posts := actedOnce(t, r)
-	equal(t, "the close", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-a", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	equal(t, "the close", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-a", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActClose}}, false})
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-a",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-a",
 		detail: map[string]any{"action": factoryd.ActClose, "case_id": int64(1), "answer": factoryd.ActClose}})
 }
 
@@ -652,8 +652,8 @@ func TestChatChoiceNamedLikeAStallValueClosesTheCard(t *testing.T) {
 			!slices.Equal(r.fg.patched, []string{`/api/v1/repos/sf/code/issues/51 {"state":"closed"}`}) {
 			t.Errorf("%s = %d, dismissed %v, comment %q, patched %v; want a close on the label", word, rec.Code, r.dismissed, r.fg.comments["/api/v1/repos/sf/code/issues/51/comments"], r.fg.patched)
 		}
-		checkRows(t, ev, before, wantRow{kind: factoryd.EventCardClosed, repo: "sf/code", taskID: "t-hq"},
-			wantRow{kind: factoryd.EventQuestionAnswered, repo: "sf/code", taskID: "t-hq",
+		checkRows(t, ev, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-hq"},
+			wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-hq",
 				detail: map[string]any{"action": "say:" + word, "case_id": int64(1), "answer": word, "value": "say:" + word, "comment": int64(1)}})
 	}
 }
@@ -663,11 +663,11 @@ func TestChatChoiceNamedLikeAStallValueClosesTheCard(t *testing.T) {
 func TestExtendGivesTheRoomAndAnswers(t *testing.T) {
 	r := fundRig(t)
 	_, s := r.loggedIn(t)
-	if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, "t-e", map[string]any{"sessions": 2, "money": true}, "the restructure is worth it"); err != nil {
+	if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaChat}, "t-e", map[string]any{"sessions": 2, "money": true}, "the restructure is worth it"); err != nil {
 		t.Fatalf("the room: %v", err)
 	}
 	got, posts := actedOnce(t, r)
-	equal(t, "the room", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-e", CaseID: 1, By: "sebastian", Via: factoryd.ViaChat, Rung: 3,
+	equal(t, "the room", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-e", CaseID: 1, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 2, "money": true}, Note: "the restructure is worth it"}}, true})
 	r.fg.mu.Lock()
 	posted := r.fg.comments["/api/v1/repos/sf/code/issues/13/comments"]
@@ -675,7 +675,7 @@ func TestExtendGivesTheRoomAndAnswers(t *testing.T) {
 	equal(t, "the answer posted", posted, "the restructure is worth it")
 
 	r = fundRig(t)
-	if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, "t-e", map[string]any{"sessions": 1, "money": false}, ""); err != nil {
+	if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaChat}, "t-e", map[string]any{"sessions": 1, "money": false}, ""); err != nil {
 		t.Fatalf("the room without money: %v", err)
 	}
 	got, _ = actedOnce(t, r)
@@ -762,7 +762,7 @@ func TestExtendRaisesALiveCardWithoutPosting(t *testing.T) {
 		r := fundRig(t)
 		setStatus(r, status)
 		_, s := r.loggedIn(t)
-		if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, "t-e", map[string]any{"sessions": 1, "money": true}, ""); err != nil {
+		if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaChat}, "t-e", map[string]any{"sessions": 1, "money": true}, ""); err != nil {
 			t.Fatalf("%s: the room: %v", status, err)
 		}
 		got, _ := actedOnce(t, r)
@@ -783,7 +783,7 @@ func TestExtendRefusesADoneCard(t *testing.T) {
 	r := fundRig(t)
 	setStatus(r, "done")
 	_, s := r.loggedIn(t)
-	_, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, "t-e", map[string]any{"sessions": 1, "money": true}, "")
+	_, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaChat}, "t-e", map[string]any{"sessions": 1, "money": true}, "")
 	var no *refusal
 	if !errors.As(err, &no) || no.status != http.StatusConflict || !strings.Contains(no.msg, "not a live card to give room") || len(r.acted) != 0 {
 		t.Fatalf("the room of a done card = %v, Act took %+v; want a 409 refusal before Act", err, r.acted)
@@ -834,7 +834,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 		return r
 	}
 	at := func(s *session, wake bool, decider string) actor {
-		return actor{s: s, repository: "sf/code", via: factoryd.ViaChat, wake: wake, decider: decider, level: policy.AutonomyAutonomous, mergeRule: policy.MergeAuto}
+		return actor{s: s, repository: "sf/code", via: kernel.ViaChat, wake: wake, decider: decider, level: policy.AutonomyAutonomous, mergeRule: policy.MergeAuto}
 	}
 	inWake := func(t *testing.T, r *rig) actor {
 		t.Helper()
@@ -858,7 +858,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 		{"in a human's turn the agent decided", func(t *testing.T, r *rig) actor { return inTurn(t, r, "agent") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := factoryRig(t, factoryd.SourceGitHubSync)
+			r := factoryRig(t, kernel.SourceGitHubSync)
 			_, err := r.c.doApprove(t.Context(), tc.actor(t, r), 4)
 			var no *refusal
 			if !errors.As(err, &no) || no.status != http.StatusForbidden || no.msg != "A human approves a factory pull request that carries GitHub commits: record what you found with `attach_analysis`." {
@@ -870,7 +870,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 		})
 	}
 	t.Run("the human", func(t *testing.T) {
-		r := factoryRig(t, factoryd.SourceGitHubSync)
+		r := factoryRig(t, kernel.SourceGitHubSync)
 		note, err := r.c.doApprove(t.Context(), inTurn(t, r, "member"), 4)
 		if err != nil || note != "Approved pull request #9; factoryd merges it." ||
 			!slices.Equal(r.fg.calls, []string{"POST /api/v1/repos/sf/code/pulls/9/reviews Bearer access-1", "SIGNAL approved t-m #9 by sebastian"}) {
@@ -878,7 +878,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 		}
 	})
 	t.Run("a template update in a wake", func(t *testing.T) {
-		r := factoryRig(t, factoryd.SourceTemplateUpdate)
+		r := factoryRig(t, kernel.SourceTemplateUpdate)
 		note, err := r.c.doApprove(t.Context(), inWake(t, r), 4)
 		if err != nil || note != "Approved pull request #9; factoryd merges it." || !slices.Equal(r.fg.calls, []string{"SIGNAL approved t-m #9 by factory-chat"}) {
 			t.Fatalf("the agent's approval = %q, %v, calls %q: want it signalled as factory-chat's", note, err, r.fg.calls)
@@ -1151,7 +1151,7 @@ func followFailedCard() factoryd.BoardTask {
 			{Value: factoryd.AnswerRetryFollow, Label: "Try the move again"},
 			{Value: factoryd.AnswerClose, Label: "End the card"},
 		}}
-	return factoryd.BoardTask{Task: kernel.Task{ID: "t-follow", Kind: "human", Status: "waiting-human", Source: factoryd.SourceFollowFailed,
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-follow", Kind: "human", Status: "waiting-human", Source: kernel.SourceFollowFailed,
 		Repository: "sf/code", IssueNumber: 43, Objective: "needs you: The follow move of part litellm failed"},
 		Escalation: q.Ask, Question: q}
 }
@@ -1187,7 +1187,7 @@ func TestFollowCardMergesOnlyTheJudgedHead(t *testing.T) {
 		return fx.Group == facefixtures.GroupCard && fx.Kind == "factory pull request on a project without agents"
 	})
 	fx := all[i]
-	fx.Task.Source, fx.Task.SHA = factoryd.SourceFollow, judged
+	fx.Task.Source, fx.Task.SHA = kernel.SourceFollow, judged
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
 	r.seedScene(fixtureScene(fx, all))

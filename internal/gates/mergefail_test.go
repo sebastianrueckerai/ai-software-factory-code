@@ -216,7 +216,7 @@ func TestAMergeRefusedOnAMovedHeadVoidsTheApproval(t *testing.T) {
 		t.Fatalf("comments %q", got)
 	}
 	a := g2Approval(t, r)
-	if a.Status != "denied" || a.DecidedBy != factoryd.FactoryDecider || !strings.Contains(a.DecisionNote, "moved to "+moved) {
+	if a.Status != "denied" || a.DecidedBy != kernel.FactoryDecider || !strings.Contains(a.DecisionNote, "moved to "+moved) {
 		t.Fatalf("approval = %+v, want the granted approval voided by the factory", a)
 	}
 	r.timelineStep("merge_moved_head")
@@ -272,9 +272,9 @@ func TestARevertCardMergesUnlessItsFixForwardCardLanded(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, nil)
 			g2Green(r)
-			r.card(func(c *kernel.Task) { c.Source = factoryd.SourceRevert })
+			r.card(func(c *kernel.Task) { c.Source = kernel.SourceRevert })
 			fix := tc.fix
-			fix.ID, fix.Source, fix.Kind, fix.Track, fix.Repository, fix.IssueNumber, fix.Objective, fix.BudgetEUR = "fix1", factoryd.SourceMainFix, "agent", "direct", repoFull, 40, "fix main", 5
+			fix.ID, fix.Source, fix.Kind, fix.Track, fix.Repository, fix.IssueNumber, fix.Objective, fix.BudgetEUR = "fix1", kernel.SourceMainFix, "agent", "direct", repoFull, 40, "fix main", 5
 			if err := r.pg.CreateTask(t.Context(), fix); err != nil {
 				t.Fatal(err)
 			}

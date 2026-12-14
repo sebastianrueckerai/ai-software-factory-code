@@ -40,7 +40,7 @@ func TestApproveGoesThroughActOnTheMergeCase(t *testing.T) {
 	if !works {
 		t.Fatal("the approval carries no work")
 	}
-	want := factoryd.ActInput{TaskID: "t-m", CaseID: 7004, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	want := factoryd.ActInput{TaskID: "t-m", CaseID: 7004, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActApproveMerge}, Detail: got.Detail}
 	if !equalInput(got, want) {
 		t.Fatalf("Act took %+v, want %+v", got, want)
@@ -74,7 +74,7 @@ func TestSetDependencyGoesThroughAct(t *testing.T) {
 	withPlan(r)
 	_, s := r.loggedIn(t)
 	before := r.events.count()
-	say, err := r.c.doSetDependency(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaButton}, "t-b", "t-a", false)
+	say, err := r.c.doSetDependency(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaButton}, "t-b", "t-a", false)
 	if err != nil || say != "#22 depends on #21 now." {
 		t.Fatalf("doSetDependency = %q, %v", say, err)
 	}
@@ -289,7 +289,7 @@ func TestOneSendCarriesTheDecisionAlone(t *testing.T) {
 		t.Fatalf("resolve = %d: %s", rec.Code, rec.Body)
 	}
 	got, _ := actedOnce(t, r)
-	want := factoryd.ActInput{TaskID: "t-g", CaseID: 1, By: "sebastian", Via: factoryd.ViaButton, Rung: 3,
+	want := factoryd.ActInput{TaskID: "t-g", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
 		Res: factoryd.Resolution{Action: factoryd.ActHandover, Args: map[string]any{"model": "same"}}}
 	got.Detail = nil
 	if !reflect.DeepEqual(got, want) {
@@ -339,7 +339,7 @@ func TestRestartPlanClosesThePlanAndSaysWhenTheNewOneCannotBeFiled(t *testing.T)
 	}
 	_, s := r.loggedIn(t)
 	plan, _, _ := r.tasks.Task(t.Context(), "t-br")
-	say, err := r.c.restartPlan(t.Context(), actor{s: s, repository: "sf/code", via: factoryd.ViaButton}, plan, "split it in two")
+	say, err := r.c.restartPlan(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaButton}, plan, "split it in two")
 	const want = "Closed plan #50. The new plan could not be filed: Project ai-software-factory-code follows process maintenance, which has no plan track: " +
 		"file the card on track direct. File it again with the shape in your note."
 	if err != nil || say != want {
@@ -502,7 +502,7 @@ func TestRestartPlanFilesTheNewPlan(t *testing.T) {
 	}
 	_, s := r.loggedIn(t)
 	plan, _, _ := r.tasks.Task(t.Context(), "t-br")
-	say, err := r.c.restartPlan(t.Context(), actor{s: s, via: factoryd.ViaButton}, plan, "split it in two")
+	say, err := r.c.restartPlan(t.Context(), actor{s: s, via: kernel.ViaButton}, plan, "split it in two")
 	if err != nil || say != "Closed plan #30. Filed linkshort/linkshort#42 as the new plan." {
 		t.Fatalf("restartPlan = %q, %v", say, err)
 	}

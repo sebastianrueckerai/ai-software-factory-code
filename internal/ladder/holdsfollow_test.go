@@ -21,7 +21,7 @@ func TestAHoldFollowsItsReleaseCardAndEndsWithTheCard(t *testing.T) {
 	at := time.Date(2026, 11, 17, 10, 15, 0, 0, time.UTC)
 	for _, k := range []kernel.Task{
 		{ID: "t-pl", Status: "waiting-human", IssueNumber: 1915, Track: policy.TrackPlan},
-		{ID: "t-r", Status: "running", IssueNumber: 2062, Source: factoryd.SourcePlan, Parent: "t-pl"},
+		{ID: "t-r", Status: "running", IssueNumber: 2062, Source: kernel.SourcePlan, Parent: "t-pl"},
 		{ID: "t-f", Status: "failed", IssueNumber: 2063},
 		{ID: "t-q", Status: "queued", IssueNumber: 1960},
 		{ID: "t-q2", Status: "queued", IssueNumber: 1961},
@@ -61,7 +61,7 @@ func TestAHoldFollowsItsReleaseCardAndEndsWithTheCard(t *testing.T) {
 	}
 	w.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = 't-r'`)
 	if err := w.pg.CreateSuccessor(ctx, "t-r", kernel.Task{ID: "t-s", Status: "queued", IssueNumber: 2070, BudgetEUR: 1, Repository: demoRepo, Kind: "agent",
-		Track: policy.TrackDirect, Source: factoryd.SourceSuccessor, Parent: "t-pl"}); err != nil {
+		Track: policy.TrackDirect, Source: kernel.SourceSuccessor, Parent: "t-pl"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := releaseOf("t-q"); got != "t-s" {
@@ -88,7 +88,7 @@ func TestAHoldFollowsItsReleaseCardAndEndsWithTheCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, moved, err := w.pg.CreateHumanCard(ctx, kernel.Task{ID: "t-noissue", Kind: "human", Repository: demoRepo, BudgetEUR: 1, Objective: "x"},
-		factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "factoryd", Asker: "webhook", Via: factoryd.ViaFactoryd}); err != nil || !moved {
+		factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "factoryd", Asker: "webhook", Via: kernel.ViaFactoryd}); err != nil || !moved {
 		t.Fatalf("the move to the human lane = %v, %v", moved, err)
 	}
 	if n := holdColumns("t-q2") + holdColumns("t-noissue"); n != 0 {
@@ -96,7 +96,7 @@ func TestAHoldFollowsItsReleaseCardAndEndsWithTheCard(t *testing.T) {
 	}
 	var ends []string
 	for _, id := range []string{"t-q2", "t-noissue"} {
-		for _, e := range w.rows(id, factoryd.EventCardHoldEnded) {
+		for _, e := range w.rows(id, kernel.EventCardHoldEnded) {
 			ends = append(ends, id+" "+e.Actor+" "+e.Detail["reason"].(string)+" "+e.Detail["card_status"].(string))
 		}
 	}

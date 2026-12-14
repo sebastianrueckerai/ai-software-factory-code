@@ -18,7 +18,7 @@ import (
 // proverOf is plan1's prover task, if it has one.
 func (r *rig) proverOf() (kernel.Task, bool) {
 	r.t.Helper()
-	got, ok, err := r.pg.ReportOf(context.Background(), plan1, factoryd.SourceProver)
+	got, ok, err := r.pg.ReportOf(context.Background(), plan1, kernel.SourceProver)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestThePassOpensTheProverOnceTheFoundationIsDone(t *testing.T) {
 	r.runner.CriteriaPass(ctx)
 	got, ok := r.proverOf()
 	if !ok || got.Parent != plan1 || !slices.Equal(got.RequiredCapabilities, []string{policy.ClassProver}) || got.Track != policy.TrackDirect ||
-		got.SHA != r.mainHead() || got.Status != "queued" || got.Source != factoryd.SourceProver {
+		got.SHA != r.mainHead() || got.Status != "queued" || got.Source != kernel.SourceProver {
 		t.Fatalf("prover = %+v, %v", got, ok)
 	}
 	if !slices.Equal(wf.starts(), []string{got.ID}) {
@@ -98,7 +98,7 @@ func TestAFoundationThatFailedIntoADoneSuccessorHasTheProverDue(t *testing.T) {
 		t.Fatal("a prover while the foundation key's only card failed")
 	}
 	if err := r.pg.CreateSuccessor(ctx, "c-foundation", kernel.Task{ID: factoryd.SuccessorID("c-foundation"), Status: "done", Repository: r.repo, Kind: "agent",
-		Source: factoryd.SourceSuccessor, Parent: plan1, PlanKey: "foundation", Track: policy.TrackDirect}); err != nil {
+		Source: kernel.SourceSuccessor, Parent: plan1, PlanKey: "foundation", Track: policy.TrackDirect}); err != nil {
 		t.Fatal(err)
 	}
 	r.runner.CriteriaPass(ctx)
@@ -278,7 +278,7 @@ func TestAJudgmentLostToAnyCauseIsJudgedOnTheNextPass(t *testing.T) {
 			if got := len(r.gateway.asked()); got != tc.calls {
 				t.Fatalf("%d calls of the lost judgment, want %d", got, tc.calls)
 			}
-			if n := len(r.eventsOf(factoryd.EventProofsJudged)); n != 0 {
+			if n := len(r.eventsOf(kernel.EventProofsJudged)); n != 0 {
 				t.Fatalf("%d proofs_judged events, want none: nothing is settled", n)
 			}
 			if tc.wait == 0 {
@@ -292,8 +292,8 @@ func TestAJudgmentLostToAnyCauseIsJudgedOnTheNextPass(t *testing.T) {
 			if got := r.judgments(); !slices.Equal(got, []string{"size_bound can_pass  "}) {
 				t.Fatalf("rows after the pass = %q, want the proof judged can_pass", got)
 			}
-			if got := len(r.gateway.asked()) - tc.calls; got != 1 || len(r.eventsOf(factoryd.EventProofsJudged)) != 1 {
-				t.Fatalf("%d calls and %d events in the pass, want one of each", got, len(r.eventsOf(factoryd.EventProofsJudged)))
+			if got := len(r.gateway.asked()) - tc.calls; got != 1 || len(r.eventsOf(kernel.EventProofsJudged)) != 1 {
+				t.Fatalf("%d calls and %d events in the pass, want one of each", got, len(r.eventsOf(kernel.EventProofsJudged)))
 			}
 		})
 	}
@@ -371,9 +371,9 @@ func (r *rig) mergeCard(id string, at time.Time) {
 	r.t.Helper()
 	ctx := context.Background()
 	for _, e := range []kernel.Event{
-		{TaskID: id, Repository: r.repo, Kind: factoryd.EventCriteriaJudged, At: at.Add(-time.Hour), Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+		{TaskID: id, Repository: r.repo, Kind: kernel.EventCriteriaJudged, At: at.Add(-time.Hour), Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"head": "h-" + id}},
-		{TaskID: id, Repository: r.repo, Kind: factoryd.EventPullRequestMerged, At: at, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd,
+		{TaskID: id, Repository: r.repo, Kind: kernel.EventPullRequestMerged, At: at, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + id}},
 	} {
 		if _, err := r.pg.Record(ctx, e); err != nil {
@@ -389,7 +389,7 @@ func TestACarriedTestsMissingTestAsksNoProofGap(t *testing.T) {
 		Inputs: "POST /doors/1/open with key 7", Expected: "200", Suite: "internal/doors", Name: "TestDoorOpen"}},
 		Cards: []factoryd.PlanCard{{Key: "integration", Role: factoryd.RoleIntegration, Title: "t"}}}
 	r.seedProver(p, "done", policy.ClassCoder)
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "c-integration", Status: "running", Repository: r.repo, Kind: "agent", Source: factoryd.SourcePlan, Parent: plan1,
+	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "c-integration", Status: "running", Repository: r.repo, Kind: "agent", Source: kernel.SourcePlan, Parent: plan1,
 		PlanKey: "integration", Track: policy.TrackDirect, PRNumber: 9}); err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func TestACarriedTestsMissingTestAsksNoProofGap(t *testing.T) {
 	}
 	r.transition("c-integration", "running", "done")
 	r.mergeCard("c-integration", time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC))
-	if err := r.pg.PutCriteriaVerdicts(ctx, "c-integration", factoryd.CriteriaSourceGate, factoryd.FactoryDecider, []factoryd.CriterionVerdict{
+	if err := r.pg.PutCriteriaVerdicts(ctx, "c-integration", factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{
 		{Criterion: "door_open", Verdict: "unmet", Evidence: "criterion door_open: no test TestDoorOpen in ./internal/doors", Kind: factoryd.CriterionTest}}); err != nil {
 		t.Fatal(err)
 	}

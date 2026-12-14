@@ -7,15 +7,9 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
-
-// EventSessionTime is where one session's time went, the session-time
-// panel's row: detail {"session", "attempt", "wall_ms", "commands_ms",
-// "classes": {name: {"ms", "count", "runs"}}, "tools": {name: ms},
-// "longest": {"class", "ms", "command"}}, other's class without runs.
-// Identity: the session and the attempt, as the session's end.
-const EventSessionTime = "session_time"
 
 // otherClass is the class of a command no class of the project takes.
 const otherClass = "other"
@@ -119,7 +113,7 @@ func (f SessionTimeFact) Event(task, repository string, issue int64, ended time.
 	if f.Longest != nil {
 		detail["longest"] = map[string]any{"class": f.Longest.Class, "ms": f.Longest.Took.Milliseconds(), "command": f.Longest.Command}
 	}
-	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: EventSessionTime,
-		Actor: FactoryDecider, Via: ViaFactoryd, At: ended, Detail: detail,
-		IdentityKey: IdentityKey(EventSessionTime, f.Session, fmt.Sprintf("%d", f.Attempt))}
+	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: kernel.EventSessionTime,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, At: ended, Detail: detail,
+		IdentityKey: metrics.IdentityKey(kernel.EventSessionTime, f.Session, fmt.Sprintf("%d", f.Attempt))}
 }

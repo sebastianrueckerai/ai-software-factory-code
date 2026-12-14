@@ -39,7 +39,7 @@ func TestThePlatformCardKeepsOneAskAndClosesAfterAQuietDay(t *testing.T) {
 	}
 	filed := cards[0]
 	chat := kernel.Task{ID: "t-chat", Kind: "human", Status: "waiting-human", Track: "direct", Source: "chat", Repository: demoRepo, IssueNumber: 900, Objective: "chat's words"}
-	if _, created, err := w.pg.CreateHumanCard(ctx, chat, factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "sebastian", Asker: "agent", Via: factoryd.ViaChat}); err != nil || !created {
+	if _, created, err := w.pg.CreateHumanCard(ctx, chat, factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "sebastian", Asker: "agent", Via: kernel.ViaChat}); err != nil || !created {
 		t.Fatalf("the chat's card = %v, %v", created, err)
 	}
 
@@ -48,7 +48,7 @@ func TestThePlatformCardKeepsOneAskAndClosesAfterAQuietDay(t *testing.T) {
 	}
 	var asks int
 	var info string
-	if err := w.queryRow(`SELECT count(*), COALESCE(max(detail->>'info'), '') FROM events WHERE task_id = $1 AND kind = $2`, filed.ID, factoryd.EventQuestionAsked).Scan(&asks, &info); err != nil {
+	if err := w.queryRow(`SELECT count(*), COALESCE(max(detail->>'info'), '') FROM events WHERE task_id = $1 AND kind = $2`, filed.ID, kernel.EventQuestionAsked).Scan(&asks, &info); err != nil {
 		t.Fatal(err)
 	}
 	got, _, _ := w.pg.Task(ctx, filed.ID)
@@ -64,7 +64,7 @@ func TestThePlatformCardKeepsOneAskAndClosesAfterAQuietDay(t *testing.T) {
 
 	clock = 25 * time.Hour
 	for n := 0; n < 2; n++ {
-		w.record("t-hit", factoryd.EventSessionStarted, factoryd.FactoryDecider, factoryd.ViaFactoryd, nil)
+		w.record("t-hit", kernel.EventSessionStarted, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
 	}
 	if err := card.Check(ctx); err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestThePlatformCardKeepsOneAskAndClosesAfterAQuietDay(t *testing.T) {
 	if c, _, _ := w.pg.Task(ctx, filed.ID); c.Status == "done" {
 		t.Fatal("the card closed with two sessions started since the last death")
 	}
-	w.record("t-hit", factoryd.EventSessionStarted, factoryd.FactoryDecider, factoryd.ViaFactoryd, nil)
+	w.record("t-hit", kernel.EventSessionStarted, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
 	if err := card.Check(ctx); err != nil {
 		t.Fatal(err)
 	}

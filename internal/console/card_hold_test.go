@@ -38,7 +38,7 @@ func TestChatHoldsACardOnTheHumansWord(t *testing.T) {
 	equal(t, "stream", events, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"hold_card","result":"` + held + `"}`,
 		`applied {"result":"` + held + `","tool":"hold_card"}`, `text {"text":"Held."}`, `done {}`})
 	equal(t, "the hold", *holdOf(r, "t-k1"), kernel.CardHold{Reason: "it needs the lone card's table", Release: "t-d", By: "sebastian"})
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: factoryd.EventCardHeld,
+	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: kernel.EventCardHeld,
 		Detail: map[string]any{"reason": "it needs the lone card's table", "release": int64(33)}})
 
 	startedCards(r)
@@ -104,8 +104,8 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 	}
 	equal(t, "the close", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/34 {"state":"closed"}`})
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: factoryd.EventCardHoldEnded, Detail: map[string]any{"reason": "after #33"}},
-		kernel.Event{Repository: "sf/code", TaskID: "t-d2", IssueNumber: 34, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": "superseded"}})
+		kernel.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: kernel.EventCardHoldEnded, Detail: map[string]any{"reason": "after #33"}},
+		kernel.Event{Repository: "sf/code", TaskID: "t-d2", IssueNumber: 34, Kind: kernel.EventCardClosed, Detail: map[string]any{"note": "superseded"}})
 }
 
 // The drawer's Hold and Release run the same actions as buttons: a hold by issue number
@@ -132,12 +132,12 @@ func TestHoldButtonsAndTheirRefusals(t *testing.T) {
 		"hold_card.release": {"#33"}, "hold_card.note": {"needs the lone card"}}), ck)
 	equal(t, "the Hold button", []any{rec.Code, rec.Header().Get("Location")}, []any{http.StatusSeeOther, "/?project=ai-software-factory-code"})
 	equal(t, "the hold", *holdOf(r, "t-k1"), kernel.CardHold{Reason: "needs the lone card", Release: "t-d", By: "sebastian"})
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardHeld, repo: "sf/code", taskID: "t-k1", detail: map[string]any{"reason": "needs the lone card", "release": int64(33)}})
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardHeld, repo: "sf/code", taskID: "t-k1", detail: map[string]any{"reason": "needs the lone card", "release": int64(33)}})
 
 	if err := r.tasks.AddTaskDeps(t.Context(), "t-d2", []string{"t-k2"}); err != nil {
 		t.Fatal(err)
 	}
-	a := actor{s: s, via: factoryd.ViaButton}
+	a := actor{s: s, via: kernel.ViaButton}
 	for _, tc := range []struct {
 		id, release, reason string
 		code                int
@@ -198,8 +198,8 @@ func TestHoldButtonsAndTheirRefusals(t *testing.T) {
 	if h := holdOf(r, "t-k1"); h != nil {
 		t.Fatalf("the hold stands after the release: %+v", h)
 	}
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardHeld, repo: "sf/code", taskID: "t-k1"},
-		wantRow{kind: factoryd.EventCardHoldEnded, repo: "sf/code", taskID: "t-k1", detail: map[string]any{"reason": "needs the lone card"}})
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardHeld, repo: "sf/code", taskID: "t-k1"},
+		wantRow{kind: kernel.EventCardHoldEnded, repo: "sf/code", taskID: "t-k1", detail: map[string]any{"reason": "needs the lone card"}})
 
 	// a closed card's hold holds nothing, so Release refuses it
 	r.tasks.mu.Lock()
@@ -245,13 +245,13 @@ func TestHoldARunningCardFromTheBoard(t *testing.T) {
 	rec := r.do(post("/tasks/t-run/resolve", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "action": {"hold_card/started"},
 		"hold_card/started.note": {"out of the way"}}), ck)
 	equal(t, "the Put on hold button", []any{rec.Code, rec.Header().Get("Location")}, []any{http.StatusSeeOther, "/?project=ai-software-factory-code"})
-	said, err := r.c.doHoldCard(t.Context(), actor{s: s, via: factoryd.ViaButton}, "t-run", "", "out of the way")
+	said, err := r.c.doHoldCard(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-run", "", "out of the way")
 	if err != nil {
 		t.Fatal(err)
 	}
 	equal(t, "the answer", said, "#50 stops its session, keeps its work and waits in Queued until a human releases it.")
 	equal(t, "the seam", r.holdCalls, []string{"t-run||out of the way|sebastian", "t-run||out of the way|sebastian"})
-	wantHeld := wantRow{kind: factoryd.EventCardHeld, repo: "sf/code", taskID: "t-run", detail: map[string]any{"reason": "out of the way", "stopped": true}}
+	wantHeld := wantRow{kind: kernel.EventCardHeld, repo: "sf/code", taskID: "t-run", detail: map[string]any{"reason": "out of the way", "stopped": true}}
 	checkRows(t, r.events, before, wantHeld, wantHeld)
 }
 
@@ -299,13 +299,13 @@ func TestHoldARunningCardBetweenSessions(t *testing.T) {
 	startedCards(r)
 	_, s := r.loggedIn(t)
 	before := r.events.count()
-	a := actor{s: s, via: factoryd.ViaButton}
+	a := actor{s: s, via: kernel.ViaButton}
 	said, err := r.c.doHoldCard(t.Context(), a, "t-run", "", "out of the way")
 	if err != nil {
 		t.Fatal(err)
 	}
 	equal(t, "the answer", said, "#50 waits in Queued before its next session until a human releases it.")
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardHeld, repo: "sf/code", taskID: "t-run", detail: map[string]any{"reason": "out of the way"}})
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardHeld, repo: "sf/code", taskID: "t-run", detail: map[string]any{"reason": "out of the way"}})
 	said, err = r.c.doHoldCard(t.Context(), a, "t-res", "#33", "after the lone card")
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +320,7 @@ func TestAHoldKeptBesideAFailedStopStands(t *testing.T) {
 	r, _ := newWritesRig(t)
 	startedCards(r)
 	_, s := r.loggedIn(t)
-	a := actor{s: s, via: factoryd.ViaButton}
+	a := actor{s: s, via: kernel.ViaButton}
 	r.holdErr = errors.New("the ask failed")
 	said, err := r.c.doHoldCard(t.Context(), a, "t-run", "", "out of the way")
 	if err != nil {
@@ -357,7 +357,7 @@ func TestAHoldOrReleasePressedWithTheOtherVariantGoesThrough(t *testing.T) {
 	if code := press("t-run", "hold_card"); code != http.StatusSeeOther || holdOf(r, "t-run") == nil {
 		t.Fatalf("the fresh key on a running card = %d, hold %+v", code, holdOf(r, "t-run"))
 	}
-	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardHeld, repo: "sf/code", taskID: "t-run", detail: map[string]any{"reason": "out of the way", "stopped": true}})
+	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardHeld, repo: "sf/code", taskID: "t-run", detail: map[string]any{"reason": "out of the way", "stopped": true}})
 	if code := press("t-d", "hold_card/started"); code != http.StatusSeeOther || holdOf(r, "t-d") == nil {
 		t.Fatalf("the started key on a card that has not started = %d, hold %+v", code, holdOf(r, "t-d"))
 	}
@@ -381,7 +381,7 @@ func TestAPlansPlanningRunTakesNoHold(t *testing.T) {
 	r.tasks.mu.Unlock()
 	_, s := r.loggedIn(t)
 	for id, n := range map[string]int{"t-pq": 60, "t-pr": 61} {
-		_, err := r.c.doHoldCard(t.Context(), actor{s: s, via: factoryd.ViaButton}, id, "", "x")
+		_, err := r.c.doHoldCard(t.Context(), actor{s: s, via: kernel.ViaButton}, id, "", "x")
 		var no *refusal
 		want := fmt.Sprintf("Card #%d is a plan's planning run: it takes no hold, so a hold keeps nothing. Close it, or leave it to plan.", n)
 		if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != want {
@@ -479,7 +479,7 @@ func TestAHoldWhoseRereadFailsSaysSo(t *testing.T) {
 	r.c.cfg.HoldCard = func(context.Context, string, string, string, string) (factoryd.HoldResult, error) {
 		return factoryd.HoldResult{}, nil
 	}
-	_, err := r.c.doHoldCard(t.Context(), actor{s: s, via: factoryd.ViaButton}, "t-k2", "", "after the split")
+	_, err := r.c.doHoldCard(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-k2", "", "after the split")
 	var no *refusal
 	want := "Card #32 could not be read again after the store refused its hold, so nothing was held: hold it again in a minute."
 	if !errors.As(err, &no) || no.status != http.StatusServiceUnavailable || no.msg != want {
@@ -488,7 +488,7 @@ func TestAHoldWhoseRereadFailsSaysSo(t *testing.T) {
 	if holdOf(r, "t-k2") != nil {
 		t.Fatalf("t-k2 is held: %+v", holdOf(r, "t-k2"))
 	}
-	_, err = r.c.doHoldCard(t.Context(), actor{s: s, via: factoryd.ViaButton}, "t-wd", "", "after the split")
+	_, err = r.c.doHoldCard(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-wd", "", "after the split")
 	want = "Card #43's dependencies have all ended, so it starts or asks the human now: a hold comes too late. Close it, or hold it once it runs."
 	if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != want {
 		t.Fatalf("the hold of a card whose dependencies ended = %v, want 409 %q", err, want)
@@ -566,7 +566,7 @@ func TestTheAgentsReplanOfAHeldCard(t *testing.T) {
 	}
 	r.tasks.setHold("t-d", &kernel.CardHold{Reason: "after the review", By: "sebastian"})
 	r.tasks.setHold("t-k1", &kernel.CardHold{Reason: "after the review", By: "sebastian"})
-	agent := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent", level: policy.AutonomyAutonomous}
+	agent := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: policy.AutonomyAutonomous}
 	for id, issue := range map[string]int{"t-d": 33, "t-k1": 31} {
 		_, err := r.c.doReplan(t.Context(), agent, id, "too wide", false)
 		var no *refusal
@@ -594,7 +594,7 @@ func TestAPlansCloseWaivesOnlyOnTheHumansPress(t *testing.T) {
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 51, Objective: "Build the links."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-lr-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: factoryd.SourcePlan, Parent: "t-lr", PlanKey: "int",
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-lr-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-lr", PlanKey: "int",
 			Repository: "sf/code", IssueNumber: 52, Objective: "Integrate."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 50, Objective: "Build the stats."}})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{
@@ -605,8 +605,8 @@ func TestAPlansCloseWaivesOnlyOnTheHumansPress(t *testing.T) {
 	// the integration card merged at the head its criteria gate judged
 	r.events.mu.Lock()
 	r.events.rows = append(r.events.rows,
-		kernel.Event{TaskID: "t-lr-int", Kind: factoryd.EventCriteriaJudged, Detail: map[string]any{"head": "h-lr"}},
-		kernel.Event{TaskID: "t-lr-int", Kind: factoryd.EventPullRequestMerged, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-lr"}})
+		kernel.Event{TaskID: "t-lr-int", Kind: kernel.EventCriteriaJudged, Detail: map[string]any{"head": "h-lr"}},
+		kernel.Event{TaskID: "t-lr-int", Kind: kernel.EventPullRequestMerged, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-lr"}})
 	r.events.mu.Unlock()
 	if open, err := factoryd.PlanOpenCriteria(t.Context(), planReader{r.c.cfg.Tasks, r.c.cfg.Events}, "t-lr", crit); err != nil || len(open) != 2 {
 		t.Fatalf("plan #51's open criteria = %v, %v; want k2 and k3", open, err)

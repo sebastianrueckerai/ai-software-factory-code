@@ -234,7 +234,7 @@ const docsPlan = "# The cache plan\n\nThe store: Postgres.\nThe window: one week
 func TestDocsReadAndEdit(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan, "README.md": "# Read me\n"})
-	ctx, a := t.Context(), actor{s: &session{user: "sebastian"}, via: factoryd.ViaChat, chatTask: "t-chat"}
+	ctx, a := t.Context(), actor{s: &session{user: "sebastian"}, via: kernel.ViaChat, chatTask: "t-chat"}
 	hash := factoryd.ContentHash(docsPlan)
 	got, err := r.c.readDoc(ctx, "sf/docs", "README.md", "", 0, 0, false)
 	equal(t, "a read outside the document roots is allowed", []any{got, err}, []any{"README.md on sf/docs@master: 10 bytes, 1 lines, base_sha256 " + factoryd.ContentHash("# Read me\n") + ".\n\n# Read me\n", error(nil)})
@@ -328,7 +328,7 @@ func TestReadDocRangesAndPatterns(t *testing.T) {
 func TestDocsConcurrentWritesBothLand(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
-	ctx, a := t.Context(), actor{s: &session{user: "sebastian"}, via: factoryd.ViaChat}
+	ctx, a := t.Context(), actor{s: &session{user: "sebastian"}, via: kernel.ViaChat}
 	base := factoryd.ContentHash(docsPlan)
 	edits := []docEdit{{Old: "Postgres", New: "Postgres 17", Base: base}, {Old: "one week", New: "two weeks", Base: base}}
 	answers, errs := make([]string, 2), make([]error, 2)
@@ -366,7 +366,7 @@ func TestDocsRoadmapStructure(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	roadmap := "# Roadmap\n\n- **7. A thing.** Sources: X. Where it stands: open.\n"
 	withDocs(t, r, map[string]string{"docs/roadmap.md": roadmap})
-	_, err := r.c.doWriteDoc(t.Context(), actor{s: &session{user: "sebastian"}, via: factoryd.ViaChat}, "sf/docs", "sf/code", "docs/roadmap.md",
+	_, err := r.c.doWriteDoc(t.Context(), actor{s: &session{user: "sebastian"}, via: kernel.ViaChat}, "sf/docs", "sf/code", "docs/roadmap.md",
 		docEdit{Old: " Where it stands: open.", New: "", Base: factoryd.ContentHash(roadmap)})
 	equal(t, "the refusal", err.Error(), "The roadmap edit breaks the file's structure: item 7 lost its Where-it-stands line.")
 }
@@ -549,7 +549,7 @@ func TestDocsSaveCommitsAsMember(t *testing.T) {
 	equal(t, "the event rows", len(rows), 1)
 	equal(t, "the doc_written event", []any{rows[0].Repository, rows[0].Kind, rows[0].Actor, rows[0].Via, rows[0].Detail["path"],
 		rows[0].Detail["hash"], rows[0].Detail["commit"]},
-		[]any{"sf/code", factoryd.EventDocWritten, "sebastian", factoryd.ViaConsole, "docs/plans/cache.md",
+		[]any{"sf/code", kernel.EventDocWritten, "sebastian", kernel.ViaConsole, "docs/plans/cache.md",
 			factoryd.ContentHash(edited), "c0ffee0"})
 }
 
@@ -578,7 +578,7 @@ func TestDocsSaveMergesStaleBase(t *testing.T) {
 	equal(t, "the event rows", len(rows), 1)
 	equal(t, "the doc_written event", []any{rows[0].Repository, rows[0].Kind, rows[0].Actor, rows[0].Via, rows[0].Detail["path"],
 		rows[0].Detail["hash"], rows[0].Detail["commit"]},
-		[]any{"sf/code", factoryd.EventDocWritten, "sebastian", factoryd.ViaConsole, "docs/plans/cache.md",
+		[]any{"sf/code", kernel.EventDocWritten, "sebastian", kernel.ViaConsole, "docs/plans/cache.md",
 			factoryd.ContentHash(merged), versionSHA(2)})
 }
 
@@ -636,7 +636,7 @@ func TestDocsSaveAnswersWhenTheFactsRefuse(t *testing.T) {
 	equal(t, "the event rows", len(rows), 1)
 	equal(t, "the doc_written event", []any{rows[0].Repository, rows[0].Kind, rows[0].Actor, rows[0].Via, rows[0].Detail["path"],
 		rows[0].Detail["hash"], rows[0].Detail["commit"]},
-		[]any{"sf/code", factoryd.EventDocWritten, "sebastian", factoryd.ViaConsole, "docs/plans/cache.md",
+		[]any{"sf/code", kernel.EventDocWritten, "sebastian", kernel.ViaConsole, "docs/plans/cache.md",
 			factoryd.ContentHash(edited), "c0ffee0"})
 }
 
@@ -705,7 +705,7 @@ func TestDocWrittenForEveryDoorWrite(t *testing.T) {
 		t.Fatalf("the write_doc ran: %v", events)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
+		kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
 			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited), "commit": "c0ffee0"}})
 	edited2 := strings.Replace(edited, "two weeks", "three weeks", 1)
 	g.replies = [][]string{{call(1, "write_doc", `{"path":"docs/plans/cache.md","old":"two weeks","new":"three weeks","base_sha256":"`+
@@ -716,8 +716,8 @@ func TestDocWrittenForEveryDoorWrite(t *testing.T) {
 	}
 	chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
+		kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
 			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited), "commit": "c0ffee0"}},
-		kernel.Event{Repository: "sf/code", Kind: factoryd.EventDocWritten,
+		kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
 			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited2), "commit": "c0ffee00"}})
 }

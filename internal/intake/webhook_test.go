@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -172,7 +172,7 @@ func TestAPushToADocumentRepositoryRaisesDocWritten(t *testing.T) {
 		t.Fatalf("doc_written rows = %+v, want two", rows)
 	}
 	for i, got := range rows {
-		if got.Kind != factoryd.EventDocWritten || got.Actor != writer || got.Via != factoryd.ViaWebhook ||
+		if got.Kind != kernel.EventDocWritten || got.Actor != writer || got.Via != kernel.ViaWebhook ||
 			got.Detail["path"] != want[i]["path"] || got.Detail["commit"] != want[i]["commit"] {
 			t.Errorf("row %d = %+v, want %v", i, got, want[i])
 		}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // When main's files moved past every run the roll holds, RollCommit ends the
@@ -67,12 +67,12 @@ func TestAStandingRollFailedCardKeepsTheLadderToOneQuestion(t *testing.T) {
 	w := newRtWorld(t)
 	w.rtFailedAttempts("aaaaaaa5", 3)
 	w.polls(2)
-	if got := len(w.rtCards(factoryd.SourceRollFailed)); got != 1 {
+	if got := len(w.rtCards(kernel.SourceRollFailed)); got != 1 {
 		t.Fatalf("%d cards after the first ladder end", got)
 	}
 	w.rtFailedAttempts("bbbbbbb5", 3)
 	w.polls(2)
-	if got := len(w.rtCards(factoryd.SourceRollFailed)); got != 1 {
+	if got := len(w.rtCards(kernel.SourceRollFailed)); got != 1 {
 		t.Fatalf("%d roll-failed cards, want the standing one alone", got)
 	}
 	_ = context.Background

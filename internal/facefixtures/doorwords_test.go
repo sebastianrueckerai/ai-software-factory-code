@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 var digits = regexp.MustCompile(`\d+`)
@@ -38,13 +39,13 @@ func TestTheFactorysWordsOnAnAskShowNoMachineArtefact(t *testing.T) {
 		for _, a := range factoryd.Actions {
 			check(where+", the comment of "+a.Name, factoryd.AnswerComment(fx.Task, "sebastian", factoryd.Resolution{Action: a.Name}), facefixtures.HumanFaults)
 			for rung := range 4 {
-				in := factoryd.ActInput{TaskID: fx.Task.ID, CaseID: c.ID, By: "sebastian", Via: factoryd.ViaChat, Rung: rung, Res: factoryd.Resolution{Action: a.Name}}
+				in := factoryd.ActInput{TaskID: fx.Task.ID, CaseID: c.ID, By: "sebastian", Via: kernel.ViaChat, Rung: rung, Res: factoryd.Resolution{Action: a.Name}}
 				refusal, faultsOf := factoryd.ActRefusal(fx.Facts, in, card), facefixtures.TextFaults
 				if rung == 3 {
 					if factoryd.LabelOf(a.Name) == "" {
 						continue // an answer with no label has no button
 					}
-					in.Via = factoryd.ViaButton
+					in.Via = kernel.ViaButton
 					refusal, faultsOf = factoryd.ForHuman(factoryd.ActRefusal(fx.Facts, in, card)), facefixtures.HumanFaults
 				}
 				check(where+", the refusal of "+a.Name+" by "+in.Via+" at rung "+strconv.Itoa(rung), refusal, faultsOf)

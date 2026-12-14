@@ -28,8 +28,8 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 	w.repo()
 	ctx := w.t.Context()
 	failed := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "the card's work")
-	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook; c.IssueNumber = failed.Number })
-	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = factoryd.SourceWebhook })
+	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = kernel.SourceWebhook; c.IssueNumber = failed.Number })
+	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = kernel.SourceWebhook })
 	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 	if err != nil || len(open) != 1 || open[0].TaskID != again {
 		t.Fatalf("the open deps are %+v (%v), want the replacement %s", open, err, again)
 	}
-	if got := w.caseByID(out.CaseID); got.Status != factoryd.CaseResolved || got.Resolution.By != factoryd.FactoryDecider ||
+	if got := w.caseByID(out.CaseID); got.Status != factoryd.CaseResolved || got.Resolution.By != kernel.FactoryDecider ||
 		got.Resolution.Rung != 0 {
 		t.Fatalf("the case is %+v, want it resolved on rung 0 by the factory", got)
 	}
@@ -177,8 +177,8 @@ func TestRungZeroTakesNothingOnFactsReadPartly(t *testing.T) {
 	w.r = w.build(w.pg, w.kube)
 	partIssue := w.fj.AddIssue(demoRepo, "sebastian", "the session cap stopped the card", "the card's work")
 	w.task("t1", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = partIssue.Number })
-	if _, err := w.pg.Record(ctx, kernel.Event{TaskID: "t1", Repository: demoRepo, Kind: factoryd.EventGateHead,
-		Actor: "the checks", Via: factoryd.ViaFactoryd, Detail: map[string]any{"head": "h2"}}); err != nil {
+	if _, err := w.pg.Record(ctx, kernel.Event{TaskID: "t1", Repository: demoRepo, Kind: kernel.EventGateHead,
+		Actor: "the checks", Via: kernel.ViaFactoryd, Detail: map[string]any{"head": "h2"}}); err != nil {
 		t.Fatal(err)
 	}
 	out := w.trip(factoryd.TripInput{TaskID: "t1", Reason: factoryd.CapReached + "\nlast: no session produced a result",

@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -2011,7 +2012,7 @@ func (s *planningStore) CreatePlanCard(ctx context.Context, t kernel.Task) (kern
 	if err := s.InsertTask(ctx, t, `ON CONFLICT (parent_task, plan_key) WHERE source = 'plan' DO NOTHING`); err != nil {
 		return kernel.Task{}, err
 	}
-	got, ok, err := s.oneTask(ctx, `parent_task = $1 AND source = $2 AND plan_key = $3`, t.Parent, SourcePlan, t.PlanKey)
+	got, ok, err := s.oneTask(ctx, `parent_task = $1 AND source = $2 AND plan_key = $3`, t.Parent, kernel.SourcePlan, t.PlanKey)
 	if err == nil && !ok {
 		err = fmt.Errorf("card %s of plan %s not found after its insert", t.PlanKey, t.Parent)
 	}
@@ -2074,10 +2075,10 @@ type programEnd struct {
 func (t *taskRun) replans() bool {
 	unbound := slices.Contains(unboundSources, t.source)
 	if t.factoryPRUnbound < versionFactoryPRUnbound {
-		unbound = unbound && t.source != SourceFollow
+		unbound = unbound && t.source != kernel.SourceFollow
 	}
 	return t.cfg.Task.Session == policy.SessionCode && t.cfg.Task.Track == policy.TrackDirect &&
-		t.source != SourcePlan && !unbound && !t.screening
+		t.source != kernel.SourcePlan && !unbound && !t.screening
 }
 
 // takeToPlan takes a pending to_plan, a person's replan of the card: the
@@ -2088,7 +2089,7 @@ func (t *taskRun) takeToPlan() (sw PlanSwitch, step ReplanStep, ok bool) {
 		return PlanSwitch{}, ReplanStep{}, false
 	}
 	return PlanSwitch{Reason: sig.Body, Work: "Asked by " + sig.Author + "."},
-		ReplanStep{Origin: ReplanPerson, By: sig.Author, Comment: sig.Body, Card: t.taskID}, true
+		ReplanStep{Origin: kernel.ReplanPerson, By: sig.Author, Comment: sig.Body, Card: t.taskID}, true
 }
 
 // replanToPlan is switchToPlan of a replan: the replan step, when there is
@@ -2152,7 +2153,7 @@ func (t *taskRun) switchFromWait(sw PlanSwitch, step ReplanStep, back string) (f
 // goes back to its plan and ends closed. done with the run's end, else
 // refused says why not, for a person.
 func (t *taskRun) replanCut(res SessionResult) (final, refused string, done bool, err error) {
-	if t.source == SourcePlan || t.planCard &&
+	if t.source == kernel.SourcePlan || t.planCard &&
 		workflow.GetVersion(t.ctx, "successor-replans-its-plan", workflow.DefaultVersion, versionSuccessorReplansItsPlan) >= versionSuccessorReplansItsPlan {
 		var rc ReplanChildResult
 		if err := workflow.ExecuteActivity(t.short, ActivityReplanChild, t.taskID, res.Replan).Get(t.ctx, &rc); err != nil {
@@ -2166,11 +2167,11 @@ func (t *taskRun) replanCut(res SessionResult) (final, refused string, done bool
 		return final, "", true, err
 	}
 	reason, work := sanitize.Inbound(res.Reason), sanitize.Inbound(res.Replan)
-	sw, step := PlanSwitch{Reason: "cut: " + reason, Work: work}, ReplanStep{Origin: ReplanCut, Card: t.taskID, Work: work}
+	sw, step := PlanSwitch{Reason: "cut: " + reason, Work: work}, ReplanStep{Origin: kernel.ReplanCut, Card: t.taskID, Work: work}
 	if res.Trip == string(TripReplan) {
 		var ok bool
 		if sw, step, ok = t.takeToPlan(); !ok {
-			sw, step = PlanSwitch{Reason: reason, Work: work}, ReplanStep{Origin: ReplanPerson, Comment: reason, Card: t.taskID}
+			sw, step = PlanSwitch{Reason: reason, Work: work}, ReplanStep{Origin: kernel.ReplanPerson, Comment: reason, Card: t.taskID}
 		}
 	} else if asked, person, ok := t.takeToPlan(); ok {
 		// a person's replan sent while the check-in cut the card joins the cut
@@ -2629,7 +2630,7 @@ func resolveAnswered(ctx context.Context, store Store, taskID string, revision i
 	default:
 		reason = fmt.Sprintf("superseded: revision %d is confirmed, its cards file", revision)
 	}
-	return store.ResolveApprovals(ctx, taskID, ApprovalPlan, "denied", FactoryDecider, reason)
+	return store.ResolveApprovals(ctx, taskID, ApprovalPlan, "denied", kernel.FactoryDecider, reason)
 }
 
 // planRequested reads what RequestPlan made of revision ref: filed cards
@@ -2827,7 +2828,7 @@ func (t *taskRun) planAnswered(ref *PlanRef) (ok bool, by string, err error) {
 			detail["ignored"] = fmt.Sprintf("the plan changed to revision %d", ref.Revision)
 		case !t.approvalRequested.IsZero():
 			// the writers' wait ends: its step carries the wait's start
-			detail["started"] = rfc3339(t.approvalRequested)
+			detail["started"] = textutil.RFC3339(t.approvalRequested)
 			t.approvalRequested = time.Time{}
 		}
 		current = current || sig.Revision == ref.Revision
@@ -3336,7 +3337,7 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanRes
 	if st.newest == nil || n > st.revision {
 		detail := map[string]any{"revision": n, "cards": len(p.Cards), "sha256": sha}
 		r.record(ctx, taskID, "plan_revision", detail)
-		r.timeline.RecordRow(ctx, taskID, EventPlanRevision, FactoryDecider, ViaFactoryd, detail)
+		r.timeline.RecordRow(ctx, taskID, kernel.EventPlanRevision, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 	}
 	gate, _, err := r.confirms(ctx, t, p)
 	if err != nil {
@@ -3675,7 +3676,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 			return PlanRef{}, err
 		}
 		r.record(ctx, taskID, "approval_requested", map[string]any{"approval": id, "revision": rev.Revision, "sha256": rev.SHA256})
-		r.timeline.RecordRow(ctx, taskID, EventApprovalRequested, FactoryDecider, ViaFactoryd,
+		r.timeline.RecordRow(ctx, taskID, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd,
 			map[string]any{"approval": id, "kind": ApprovalPlan, "revision": rev.Revision, "cards": len(p.Cards)})
 	}
 	if t.Status != "waiting-human" {
@@ -3731,7 +3732,7 @@ func (r *planning) AskQuestions(ctx context.Context, t kernel.Task, revision int
 		}
 	}
 	for i, q := range asked {
-		r.timeline.RecordRow(ctx, t.ID, EventQuestionAsked, FactoryDecider, ViaFactoryd, PlanAskRow(q, revision, i+1))
+		r.timeline.RecordRow(ctx, t.ID, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, PlanAskRow(q, revision, i+1))
 	}
 	return nil
 }
@@ -3843,7 +3844,7 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 		if same > 0 {
 			asked["settled"] = answer
 		}
-		r.timeline.RecordRow(ctx, t.ID, EventQuestionAsked, FactoryDecider, ViaFactoryd, asked)
+		r.timeline.RecordRow(ctx, t.ID, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, asked)
 	}
 	if same == 0 {
 		return nil
@@ -3855,7 +3856,7 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 		}
 	}
 	var stale ErrStalePlan
-	switch err := storePlanAnswers(ctx, r.store, t.ID, revision, []PlanAnswer{{Idx: idx, Text: answer, Decision: DecisionConfirm}}, FactoryDecider); {
+	switch err := storePlanAnswers(ctx, r.store, t.ID, revision, []PlanAnswer{{Idx: idx, Text: answer, Decision: DecisionConfirm}}, kernel.FactoryDecider); {
 	case errors.As(err, &stale):
 		return nil // a newer revision asks its own
 	case err != nil && !errors.Is(err, ErrAnswered):
@@ -3873,12 +3874,12 @@ func (r *planning) confirmedRow(ctx context.Context, t kernel.Task, revision int
 		return err
 	}
 	qs, err := r.store.PlanQuestions(ctx, t.ID, revision)
-	if err != nil || idx > len(qs) || qs[idx-1].AnsweredBy != FactoryDecider {
+	if err != nil || idx > len(qs) || qs[idx-1].AnsweredBy != kernel.FactoryDecider {
 		return err
 	}
-	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventPlanQuestionAnswered,
-		Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"revision": revision, "index": idx, "answer": qs[idx-1].Answer, "decision": DecisionConfirm},
-		IdentityKey: IdentityKey(EventPlanQuestionAnswered, t.ID, strconv.Itoa(revision), strconv.Itoa(idx))})
+	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventPlanQuestionAnswered,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"revision": revision, "index": idx, "answer": qs[idx-1].Answer, "decision": DecisionConfirm},
+		IdentityKey: metrics.IdentityKey(kernel.EventPlanQuestionAnswered, t.ID, strconv.Itoa(revision), strconv.Itoa(idx))})
 }
 
 // confirms reports whether plan p of task t asks the confirmation: it
@@ -4027,7 +4028,7 @@ func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kern
 	if err != nil {
 		return 0, err
 	}
-	asked, err := r.store.TaskEventsOfKind(ctx, t.ID, EventQuestionAsked, 200)
+	asked, err := r.store.TaskEventsOfKind(ctx, t.ID, kernel.EventQuestionAsked, 200)
 	if err != nil {
 		return 0, err
 	}
@@ -4302,7 +4303,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		row := kernel.Task{ID: kernel.NewTaskID(), Priority: t.Priority, RiskClass: "standard",
 			BudgetEUR: policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackDirect, 0), Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{direct.Class}, SHA: base, Process: process,
-			Objective: title + "\n\n" + body, Repository: t.Repository, Kind: "agent", Source: SourcePlan, Parent: t.ID, PlanKey: c.Key,
+			Objective: title + "\n\n" + body, Repository: t.Repository, Kind: "agent", Source: kernel.SourcePlan, Parent: t.ID, PlanKey: c.Key,
 			Rung: c.Rung, Image: cardImage(c.Image), Author: approver, AuthorWriter: writer,
 			Why: r.untrusted(t, c.Why), Summary: r.untrusted(t, c.Summary), BriefUnchecked: c.Unchecked}
 		if inherits {
@@ -4345,7 +4346,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 				}
 				number = ref.Number
 			}
-			fact := PlanFilingFact{Plan: t.ID, Revision: revision, Origin: origin, Card: number, Key: c.Key}
+			fact := metrics.PlanFilingFact{Plan: t.ID, Revision: revision, Origin: origin, Card: number, Key: c.Key}
 			var extra map[string]any
 			if c.Round > 0 {
 				extra = map[string]any{"round": c.Round}
@@ -4403,7 +4404,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 			fresh = true
 		}
 		if fresh {
-			r.timeline.recordEvent(ctx, card.ID, EventCardCreated, map[string]any{"by": approver, "issue": card.IssueNumber, "plan": t.ID, "track": policy.TrackDirect, "budget_eur": card.BudgetEUR})
+			r.timeline.recordEvent(ctx, card.ID, kernel.EventCardCreated, map[string]any{"by": approver, "issue": card.IssueNumber, "plan": t.ID, "track": policy.TrackDirect, "budget_eur": card.BudgetEUR})
 			if inherits {
 				r.recordInherited(ctx, from, card)
 			}
@@ -4445,7 +4446,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 // when it holds any: a card_extended row that is no pool draw.
 func (r *planning) recordInherited(ctx context.Context, from, card kernel.Task) {
 	if u := card.Usage; u.RaisedSessions > 0 || u.RaisedTime > 0 || card.CeilingEUR > 0 {
-		r.timeline.recordEvent(ctx, card.ID, EventCardExtended, map[string]any{"inherited_from": from.ID, "inherited_issue": from.IssueNumber, "pool": false,
+		r.timeline.recordEvent(ctx, card.ID, kernel.EventCardExtended, map[string]any{"inherited_from": from.ID, "inherited_issue": from.IssueNumber, "pool": false,
 			"sessions": u.RaisedSessions, "agent_time_s": int64(u.RaisedTime / time.Second),
 			"amount_eur": 0.0, "ceiling_eur": card.CeilingEUR})
 	}

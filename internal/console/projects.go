@@ -383,9 +383,9 @@ func (c *Console) createProject(w http.ResponseWriter, r *http.Request) {
 	if p.Source != "" {
 		detail["source"] = p.Source
 	}
-	if _, err := c.cfg.Events.Record(r.Context(), kernel.Event{Repository: p.Name + "/" + p.Name, Kind: factoryd.EventProjectFiled,
-		Actor: user, Via: factoryd.ViaButton, Detail: detail}); err != nil {
-		log.Printf("console: event %s of %s: %v", factoryd.EventProjectFiled, p.Name, err)
+	if _, err := c.cfg.Events.Record(r.Context(), kernel.Event{Repository: p.Name + "/" + p.Name, Kind: kernel.EventProjectFiled,
+		Actor: user, Via: kernel.ViaButton, Detail: detail}); err != nil {
+		log.Printf("console: event %s of %s: %v", kernel.EventProjectFiled, p.Name, err)
 		c.failFiling(w, r, p, undo{commit: made, row: p.Source != "", pr: pull.Number}, http.StatusInternalServerError, err,
 			fmt.Sprintf("cannot record the filing of %s#%d", c.cfg.InfraRepo, pull.Number))
 		return
@@ -799,7 +799,7 @@ func (c *Console) mergeProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("console: %s merged %s#%d", current(r).user, c.cfg.InfraRepo, pr.Number)
-	c.act(r, c.projectRepository(r, name), "", 0, factoryd.EventProjectMerged, map[string]any{"name": name, "pr": pr.Number})
+	c.act(r, c.projectRepository(r, name), "", 0, kernel.EventProjectMerged, map[string]any{"name": name, "pr": pr.Number})
 	c.acted(w, r, name)
 }
 
@@ -947,7 +947,7 @@ func (c *Console) doGithubExport(ctx context.Context, a actor, p kernel.Project,
 		log.Printf("console: the first push of %s to GitHub: %v", repo, err)
 		note += " The first push waits for the next commit."
 	}
-	c.record(ctx, a, p.Repository, "", 0, factoryd.EventGithubExportSet, map[string]any{"remote": remote})
+	c.record(ctx, a, p.Repository, "", 0, kernel.EventGithubExportSet, map[string]any{"remote": remote})
 	return note, nil
 }
 
@@ -995,7 +995,7 @@ func (c *Console) doGithubSync(ctx context.Context, a actor, p kernel.Project) (
 			log.Printf("console: the sync of %s from GitHub: %v", p.Name, err)
 			result = "failed: " + errText(err)
 		}
-		c.record(ctx, a, p.Repository, "", 0, factoryd.EventGithubSynced, map[string]any{"result": result})
+		c.record(ctx, a, p.Repository, "", 0, kernel.EventGithubSynced, map[string]any{"result": result})
 	}()
 	return "Sync from GitHub of " + p.Name + " started: its result arrives as an event and on the projects page's export row.", nil
 }
@@ -1024,7 +1024,7 @@ func (c *Console) doRemoveGithubExport(ctx context.Context, a actor, p kernel.Pr
 		log.Printf("console: the export of %s: %v", p.Name, err)
 		return "", refuse(http.StatusInternalServerError, "cannot delete the project's export")
 	}
-	c.record(ctx, a, p.Repository, "", 0, factoryd.EventGithubExportRemoved, map[string]any{"remote": m.Remote})
+	c.record(ctx, a, p.Repository, "", 0, kernel.EventGithubExportRemoved, map[string]any{"remote": m.Remote})
 	return "GitHub export of " + p.Name + " to " + m.Remote + " is removed.", nil
 }
 

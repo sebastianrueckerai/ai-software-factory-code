@@ -185,11 +185,11 @@ func keepsOpen(c Case, t kernel.Task, res Resolution) bool {
 // ended, with nothing of its own run.
 func (r *ladder) Act(ctx context.Context, in ActInput) (ActResult, error) {
 	switch {
-	case in.Rung == 0 && in.By != FactoryDecider:
+	case in.Rung == 0 && in.By != kernel.FactoryDecider:
 		return ActResult{}, ErrActRefused("Only the factory answers for itself. Answer as the check-in, the factory agent or a human.")
-	case in.Rung != 0 && in.By == FactoryDecider:
+	case in.Rung != 0 && in.By == kernel.FactoryDecider:
 		return ActResult{}, ErrActRefused("The factory answers for itself alone, not as " + who(in.Rung) + ".")
-	case in.Rung != 1 && in.By == CheckinDecider:
+	case in.Rung != 1 && in.By == kernel.CheckinDecider:
 		return ActResult{}, ErrActRefused("The check-in answers as itself alone, not as " + who(in.Rung) + ".")
 	case in.Rung != 2 && in.By == ChatUser:
 		return ActResult{}, ErrActRefused("The factory agent answers as itself alone, not as " + who(in.Rung) + ".")
@@ -230,7 +230,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	if err != nil {
 		return ActResult{}, err
 	}
-	if in.Via != ViaButton {
+	if in.Via != kernel.ViaButton {
 		// a human reads a button's refusal; every other door is an agent's
 		defer func() {
 			switch e := err.(type) {
@@ -253,7 +253,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	if err != nil {
 		return ActResult{}, err
 	}
-	if in.By == CheckinDecider && own == 0 {
+	if in.By == kernel.CheckinDecider && own == 0 {
 		return ActResult{Case: c}, ErrActRefused("The check-in's turn on this ask ended before its answer came, so the answer is too late.")
 	}
 	if _, ok := in.Res.Args["comment"]; ok {
@@ -280,7 +280,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	proposing := in.Rung == 2 && c.ID != 0 && res.Action != ActNote && Proposes(r.autonomyOf(t), res.Action)
 	// the freeze card's own retry ends its freeze: the one choice besides
 	// the deploy that Act carries out itself
-	thaws := choice && res.Action == ActRetry && t.Source == SourceFreezeCard
+	thaws := choice && res.Action == ActRetry && t.Source == kernel.SourceFreezeCard
 	if choice {
 		if res.Action == ActDeployNow {
 			deploy, _ := ActionByName(ActDeployNow)
@@ -352,7 +352,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		// the run waits on the request's own signal, which the console's work sends
 		return ActResult{}, ErrActRefused("`" + ActRerunChecks + "` on a merge ask needs the re-run's work, which only a human's button on the board or the chat carries: ask the human to press it")
 	}
-	via := cmp.Or(in.Via, ViaFactoryd)
+	via := cmp.Or(in.Via, kernel.ViaFactoryd)
 	var out ActResult
 	var draw *CaseDraw
 	if !choice || res.Action == ActDeployNow || thaws {
@@ -450,17 +450,17 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	if !answers && !taken {
 		return out, nil
 	}
-	if out.Comment == 0 && t.IssueNumber != 0 && res.Action != ActClose && !choice && !slices.Contains(boardActions, res.Action) && in.By != FactoryDecider && in.By != CheckinDecider {
+	if out.Comment == 0 && t.IssueNumber != 0 && res.Action != ActClose && !choice && !slices.Contains(boardActions, res.Action) && in.By != kernel.FactoryDecider && in.By != kernel.CheckinDecider {
 		if out.Comment, err = r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, r.answerComment(t, in.By, res, ownNote, added)); err != nil {
 			log.Printf("task %s: factoryd's comment of %s's %s on case %d: %v", t.ID, in.By, res.Action, c.ID, err)
 		}
 	}
 	said := cmp.Or(strings.TrimSpace(res.Note), res.Sentence())
-	kind := EventQuestionAnswered
+	kind := kernel.EventQuestionAnswered
 	detail := map[string]any{"action": res.Action, "case_id": c.ID, "answer": said}
 	switch {
 	case taken:
-		kind, detail = EventQuestionWithdrawn, WithdrawnRow(c, said, res.Moments)
+		kind, detail = kernel.EventQuestionWithdrawn, WithdrawnRow(c, said, res.Moments)
 		detail["action"] = res.Action
 		if id, err := r.postWithdrawal(ctx, t, c, said); err != nil {
 			log.Printf("task %s: the withdrawal comment of case %d: %v", t.ID, c.ID, err)
@@ -468,9 +468,9 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 			detail["withdrawal"] = id
 		}
 	case draw != nil && draw.Extend.Sessions > 0:
-		kind = EventSessionGranted
+		kind = kernel.EventSessionGranted
 	}
-	if kind != EventQuestionWithdrawn {
+	if kind != kernel.EventQuestionWithdrawn {
 		if m := res.Moments.In(said); len(m) > 0 {
 			detail["moments"] = m
 		}
@@ -1228,31 +1228,31 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 	}
 	short := t.SHA[:min(7, len(t.SHA))]
 	switch t.Source {
-	case SourceChainStall, SourceChainRepair:
+	case kernel.SourceChainStall, kernel.SourceChainRepair:
 		sha, status, ok, err := r.store.ChainHeadRow(ctx, t.Repository)
 		if err != nil || !ok {
 			// with no head row no chain stands
 			return err == nil, "", err
 		}
 		standing := status == "pending" || status == "stalled"
-		if t.Source == SourceChainRepair {
+		if t.Source == kernel.SourceChainRepair {
 			standing = status != "success"
 		}
 		return sha != t.SHA || !standing, stands("the chain of %s is %s at %s", t.Repository, status, short), nil
-	case SourceStillRed, SourceRerun:
+	case kernel.SourceStillRed, kernel.SourceRerun:
 		pause, paused, err := r.store.QueuePause(ctx, t.Repository)
 		return !paused || pause.FixTask != t.ID, stands("main of %s is red and its merge queue paused on it", t.Repository), err
-	case SourceConfig:
+	case kernel.SourceConfig:
 		row, ok, err := r.store.AlertByFingerprint(ctx, AlertConfigRejected, t.SHA)
 		if err != nil || !ok {
 			return false, stands("the rejection of %s is not on record", short), err
 		}
 		current, _ := toInt(row.Detail["current"])
 		return row.Verdict != "" || r.cfg.Policy().ID > int64(current), stands("no valid commit loaded after %s", short), nil
-	case SourceProductionHeld:
+	case kernel.SourceProductionHeld:
 		groups, err := r.store.OpenGroups(ctx)
 		return len(groups[t.Repository]) == 0, stands("a plan is open on main of %s", t.Repository), err
-	case SourceAlert:
+	case kernel.SourceAlert:
 		row, ok, err := r.store.AlertByFingerprint(ctx, AlertSigNoz, t.AlertFingerprint)
 		if err != nil || !ok {
 			return false, stands("its alert is not on record"), err
@@ -1291,7 +1291,7 @@ func (r *ladder) endFreeze(ctx context.Context, card string, in ActInput) ([]Cas
 	if r.RetryFreeze == nil {
 		return nil, errors.New("no retry switch is wired (Runner.RetryFreeze)")
 	}
-	err := r.RetryFreeze(ctx, card, in.By, cmp.Or(in.Via, ViaFactoryd))
+	err := r.RetryFreeze(ctx, card, in.By, cmp.Or(in.Via, kernel.ViaFactoryd))
 	var no ErrNoFreeze
 	if errors.As(err, &no) {
 		return nil, ErrActRefused(no.Error())
@@ -1380,7 +1380,7 @@ func (r *ladder) deployNow(ctx context.Context, t kernel.Task, in ActInput) ([]C
 	if in.Rung == 2 {
 		decider = "agent"
 	}
-	commit, err := r.DeployNow(ctx, t.Repository, in.By, cmp.Or(in.Via, ViaFactoryd), decider)
+	commit, err := r.DeployNow(ctx, t.Repository, in.By, cmp.Or(in.Via, kernel.ViaFactoryd), decider)
 	var red ErrMainRed
 	switch {
 	case errors.Is(err, ErrNotHeld):
@@ -1525,7 +1525,7 @@ func (r *ladder) closeEnded(ctx context.Context, t kernel.Task, in ActInput, pos
 	comment := ""
 	switch {
 	case posted:
-	case in.By == FactoryDecider:
+	case in.By == kernel.FactoryDecider:
 		comment = "This card ended " + t.Status + ", so its issue closes."
 	default:
 		comment = r.answerComment(t, in.By, in.Res, in.Res.Note, "")
@@ -1540,7 +1540,7 @@ func (r *ladder) closeEnded(ctx context.Context, t kernel.Task, in ActInput, pos
 		}
 		return CaseAction{Action: ActClose, Result: fmt.Sprintf("Closed #%d.", t.IssueNumber)}, nil
 	}
-	if comment != "" && in.By != FactoryDecider {
+	if comment != "" && in.By != kernel.FactoryDecider {
 		if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, comment); err != nil {
 			return CaseAction{}, err
 		}
@@ -1603,7 +1603,7 @@ func (r *ladder) RecordGrant(ctx context.Context, taskID, by string, d policy.Dr
 // (RunGrants). key is the grant's identity: a retry after the commit
 // drops its row on it and writes nothing.
 func (r *ladder) AuditDraw(ctx context.Context, taskID string, d policy.Draw, key string) error {
-	_, _, err := r.grantDraw(ctx, taskID, 0, FactoryDecider, d, key)
+	_, _, err := r.grantDraw(ctx, taskID, 0, kernel.FactoryDecider, d, key)
 	return refusedDraw(err)
 }
 
@@ -1630,7 +1630,7 @@ func (r *ladder) grantDraw(ctx context.Context, taskID string, rung int, by stri
 	_, project, _ := v.ProjectOf(t.Repository)
 	esc := v.EscalationOf(t.Repository)
 	wrote, err := r.store.DrawCard(ctx, t.ID, CaseDraw{Rung: rung, Extend: d, PolicyCeiling: CardCeiling(v.Document, project), CardBound: esc.CardDraw,
-		Pool: esc.Pool, RunGrants: true, Event: kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Actor: by, Via: ViaFactoryd,
+		Pool: esc.Pool, RunGrants: true, Event: kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Actor: by, Via: kernel.ViaFactoryd,
 			Detail: map[string]any{"pool": true, "rung": rung}, IdentityKey: key}})
 	return t, wrote, err
 }
@@ -1733,7 +1733,7 @@ func (r *ladder) answerComment(t kernel.Task, by string, res Resolution, note, a
 // tools answer by the id, so it keeps the id beside the words.
 func caseRef(via, card string, c Case) string {
 	words := caseWords(card, c)
-	if via == ViaChat {
+	if via == kernel.ViaChat {
 		words += fmt.Sprintf(" (`case_id %d`)", c.ID)
 	}
 	return words

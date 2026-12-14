@@ -87,7 +87,7 @@ func (r fixtureReads) PlanRevision(_ context.Context, id string, _ int) (factory
 func (r fixtureReads) PlanCards(_ context.Context, plan string) ([]kernel.Task, error) {
 	var out []kernel.Task
 	for _, fx := range r {
-		if t := fx.Task; t.Parent == plan && t.Source == factoryd.SourcePlan && t.PlanKey != "" {
+		if t := fx.Task; t.Parent == plan && t.Source == kernel.SourcePlan && t.PlanKey != "" {
 			out = append(out, t)
 		}
 	}

@@ -62,7 +62,7 @@ func poolFace(t *testing.T, r *rig) (pool poolLine, board, html, snap string) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /board = %d: %s", rec.Code, rec.Body)
 	}
-	snap, err = (&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: "agent"},
+	snap, err = (&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent"},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}).snapshot()
 	if err != nil {
 		t.Fatalf("the project's status line: %v", err)
@@ -120,7 +120,7 @@ func poolTool(t *testing.T, r *rig, name string) string {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	tool, _ := r.c.chatTool(name)
-	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat},
 		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, toolInput{})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
@@ -271,7 +271,7 @@ func TestPoolPolicyWrite(t *testing.T) {
 		return nil, nil
 	}
 	_, s := r.loggedIn(t)
-	a := actor{s: s, via: factoryd.ViaChat}
+	a := actor{s: s, via: kernel.ViaChat}
 
 	res, err := r.c.doSetPool(context.Background(), "demo-app", poolChange{action: poolSet, eur: 12,
 		reason: "the load test needs a bigger pool", source: "blob1"}, a)
@@ -462,7 +462,7 @@ func TestPoolPolicyWrite(t *testing.T) {
 				return nil, nil
 			}
 			var no *refusal
-			if _, err := r.c.doSetPool(context.Background(), row.project, row.in, actor{s: s, via: factoryd.ViaChat}); !errors.As(err, &no) ||
+			if _, err := r.c.doSetPool(context.Background(), row.project, row.in, actor{s: s, via: kernel.ViaChat}); !errors.As(err, &no) ||
 				no.status != row.status || no.msg != row.answer {
 				t.Fatalf("doSetPool(%s) = %v, want %d %q", row.name, err, row.status, row.answer)
 			}
@@ -487,7 +487,7 @@ func TestPoolChangeAudit(t *testing.T) {
 		return nil
 	}
 	_, s := r.loggedIn(t)
-	a := actor{s: s, via: factoryd.ViaChat}
+	a := actor{s: s, via: kernel.ViaChat}
 	before := r.events.count()
 
 	res, err := r.c.doSetPool(context.Background(), "demo-app", poolChange{action: poolSet, eur: 12,
@@ -509,11 +509,11 @@ func TestPoolChangeAudit(t *testing.T) {
 	rows := r.events.all()[before:]
 	equal(t, "the rows", len(rows), 2)
 	equal(t, "the set's row", rows[0], kernel.Event{ID: rows[0].ID, At: rows[0].At, Repository: "demo-app/demo-app",
-		Kind: factoryd.EventPoolChanged, Actor: "sebastian", Via: factoryd.ViaChat,
+		Kind: kernel.EventPoolChanged, Actor: "sebastian", Via: kernel.ViaChat,
 		Detail: map[string]any{"action": "set", "from_eur": 10.0, "confirmed_eur": 12.0, "to_eur": 12.0,
 			"reason": "the load test needs a bigger pool", "pr": "sf/infra#12"}})
 	equal(t, "the top-up's row", rows[1], kernel.Event{ID: rows[1].ID, At: rows[1].At, Repository: "demo-app/demo-app",
-		Kind: factoryd.EventPoolChanged, Actor: "sebastian", Via: factoryd.ViaChat,
+		Kind: kernel.EventPoolChanged, Actor: "sebastian", Via: kernel.ViaChat,
 		Detail: map[string]any{"action": "top_up", "from_eur": 8.0, "confirmed_eur": 4.0, "to_eur": 12.0,
 			"reason": "corrected: the pool grows by the load test's need", "pr": "sf/infra#12"}})
 	if rows[0].At.IsZero() || rows[1].At.IsZero() {
@@ -579,7 +579,7 @@ func TestPoolPolicyFailure(t *testing.T) {
 			before := r.events.count()
 			res, err := r.c.doSetPool(context.Background(), "demo-app",
 				poolChange{action: poolSet, eur: 12, reason: "the load test needs a bigger pool", source: "blob1"},
-				actor{s: s, via: factoryd.ViaChat})
+				actor{s: s, via: kernel.ViaChat})
 			if row.forgejo != "" {
 				var fj *forgejoRefusal
 				if !errors.As(err, &fj) || fj.Error() != row.forgejo {

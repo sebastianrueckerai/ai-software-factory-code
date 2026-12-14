@@ -37,6 +37,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -105,11 +106,11 @@ func main() {
 		defer cancel()
 		otelProviders.Shutdown(ctx) // #nosec G104 -- fire and forget: the last samples may be lost
 	}()
-	metrics, err := telemetry.New(otelProviders.Meter.Meter("factoryd"))
+	meters, err := telemetry.New(otelProviders.Meter.Meter("factoryd"))
 	if err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
-	if err := metrics.Tasks(otelProviders.Analytics.Meter("factoryd")); err != nil {
+	if err := meters.Tasks(otelProviders.Analytics.Meter("factoryd")); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
 	objects := &objects.S3{
@@ -119,8 +120,8 @@ func main() {
 		AccessKey: secrets["S3_ACCESS_KEY_ID"],
 		SecretKey: secrets["S3_SECRET_ACCESS_KEY"],
 	}
-	timeline := &factoryd.Timeline{Objects: objects, Metrics: metrics, Events: store, Store: store}
-	configAlarm := &factoryd.ConfigAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Metrics: metrics, Timeline: timeline}
+	timeline := &factoryd.Timeline{Objects: objects, Metrics: meters, Events: store, Store: store}
+	configAlarm := &factoryd.ConfigAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Metrics: meters, Timeline: timeline}
 	// a ladder model outside the coder class would be refused mid-task
 	configSource := &factoryd.ForgejoConfig{Forgejo: forgejo, Token: forgejo.Seeded[policy.SecretConfig], Repo: configRepo, Branch: "main", Dir: configDir}
 	policyLoader := &factoryd.PolicyLoader{
@@ -133,24 +134,24 @@ func main() {
 	policyAt := factoryd.PolicyAtPin(policyLoader.Current, store.PolicyVersion)
 	log.Printf("config: version %d (commit %s) current", policyLoader.Current().ID, policyLoader.Current().Commit)
 
-	openActivities, err := factoryd.NewOpenActivities(metrics.Meter)
+	openActivities, err := metrics.NewOpenActivities(meters.Meter)
 	if err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
-	if err := factoryd.RegisterAlertCount(metrics.Meter, store.AlertCounts); err != nil {
+	if err := factoryd.RegisterAlertCount(meters.Meter, store.AlertCounts); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
 	// factoryd wires itself and answers its health at once, and starts its work
 	// when the previous factoryd released the work lock
-	begin := &factoryd.WorkStarts{}
-	passes := &factoryd.Passes{Starts: begin}
-	if err := passes.RegisterLate(metrics.Meter); err != nil {
+	begin := &metrics.WorkStarts{}
+	passes := &metrics.Passes{Starts: begin}
+	if err := passes.RegisterLate(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
-	ciQueue := factoryd.NewCIQueue(metrics)
+	ciQueue := factoryd.NewCIQueue(meters)
 
 	litellm := &factoryd.LiteLLMAdmin{BaseURL: daemonURL("LITELLM_URL"), MasterKey: secrets["LITELLM_MASTER_KEY"]}
-	completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: litellm, Metrics: metrics}
+	completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: litellm, Metrics: meters}
 	// the gateway-factoryd token: the gateway's escalation hand-over to
 	// factoryd, and factoryd's model calls on a task's account
 	gatewayURL, gatewayToken := daemonURL("GATEWAY_URL"), secrets["GATEWAY_TOKEN"]
@@ -209,7 +210,7 @@ func main() {
 		// admits their addresses into the task's egress
 		Leases:       cloudres.AgentStore(store.CloudResources()),
 		CIQueue:      ciQueue,
-		Metrics:      metrics,
+		Metrics:      meters,
 		Timeline:     timeline,
 		OTLPEndpoint: daemonURL("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		// the worker's egress probe passes when these do not answer, so no
@@ -234,7 +235,7 @@ func main() {
 		log.Fatalf("runner: %v", err)
 	}
 	store.TryLockCase = runner.TryLockCase
-	chatBudgetCards := &factoryd.ChatBudgetCards{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Metrics: metrics}
+	chatBudgetCards := &factoryd.ChatBudgetCards{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Metrics: meters}
 	runner.ChatBudget = chatBudgetCards
 	// build VMs live in the Hetzner CI project, which holds nothing else:
 	// the collector deletes whatever there the registry does not know
@@ -256,7 +257,7 @@ func main() {
 		ServerType:     env("CI_BUILD_VM_TYPE", ""),
 		AllowedSources: nodeIPs,
 		Lease:          ciJobTimeout + 15*time.Minute,
-		Metrics:        metrics,
+		Metrics:        meters,
 	}, hetznerCI, cloudRegistry, ciCollector)
 	if err != nil {
 		log.Fatalf("build vms: %v", err)
@@ -325,7 +326,7 @@ func main() {
 		log.Fatalf("ci spawner: %v", err)
 	}
 	taskWorker := worker.New(temporal, factoryd.TaskQueue, workerOptions(scrub, gates, openActivities,
-		&factoryd.ActivitySpans{Tracer: otelProviders.Tracer.Tracer("factoryd")}))
+		&metrics.ActivitySpans{Tracer: otelProviders.Tracer.Tracer("factoryd")}))
 	taskWorker.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run,
 		workflow.RegisterOptions{Name: "TaskWorkflow"})
 	taskWorker.RegisterWorkflowWithOptions(factoryd.RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
@@ -334,7 +335,7 @@ func main() {
 
 	webhookIntake := &factoryd.Intake{
 		Store: store, Forgejo: forgejo, Workflows: workflows, BotUser: forgejo.BotUser,
-		Secret: webhookSecret, Policy: func() policy.Tree { return policyLoader.Current().Tree }, Projects: store, Metrics: metrics,
+		Secret: webhookSecret, Policy: func() policy.Tree { return policyLoader.Current().Tree }, Projects: store, Metrics: meters,
 		Timeline: runner.Timeline(), CloseMerged: runner.CloseMerged, ProjectsUser: projectsUser(), Filings: store, Scrub: scrub,
 		MergeReceipt: runner.RecordMergeReceiptAndComment,
 	}
@@ -386,7 +387,7 @@ func main() {
 		// records of its own Deployments
 		Rolls:     store,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Flux:      kubeClient, SigNoz: signoz, Spans: signoz, Metrics: metrics}
+		Flux:      kubeClient, SigNoz: signoz, Spans: signoz, Metrics: meters}
 	registrar.FluxAlerts = alertIntake.FluxPass
 	// runner pods that do not start raise their causes as alerts
 	ciSpawner.RaiseStarts(alertIntake.RunnerPass)
@@ -431,7 +432,7 @@ func main() {
 		runner.Namer.NameOpenPlans(sweepCtx)
 	})
 	// set before the worker runs Act
-	freezeCards := &factoryd.FreezeCard{Store: store, Forgejo: forgejo, Current: policyLoader.Current, Timeline: runner.Timeline(), Metrics: metrics,
+	freezeCards := &factoryd.FreezeCard{Store: store, Forgejo: forgejo, Current: policyLoader.Current, Timeline: runner.Timeline(), Metrics: meters,
 		Signal: func(ctx context.Context, taskID string) error {
 			return inner.SignalRunning(ctx, taskID, factoryd.SignalProviderRetry)
 		}}
@@ -498,7 +499,7 @@ func main() {
 	passes.Run(ctx, "platform_incidents", time.Minute, 2*time.Minute, sweep.Run)
 	platformCard := &factoryd.PlatformCard{Store: store, Forgejo: forgejo, Repo: configRepo, Timeline: runner.Timeline(), Kube: kubeClient, Now: time.Now}
 	passes.Run(ctx, "platform_card", time.Minute, 2*time.Minute, platformCard.Check)
-	outageCards := &factoryd.ProviderOutageCards{Runner: runner, Metrics: metrics, Now: time.Now}
+	outageCards := &factoryd.ProviderOutageCards{Runner: runner, Metrics: meters, Now: time.Now}
 	passes.Run(ctx, "provider_outage", time.Minute, 2*time.Minute, outageCards.Check)
 	passes.Run(ctx, "cleared_alerts", time.Minute, 2*time.Minute, alertIntake.CloseCleared)
 	passes.Run(ctx, "event_alerts", time.Minute, 2*time.Minute, alertIntake.CloseGoneEvents)
@@ -514,14 +515,14 @@ func main() {
 	begin.Go(func() { policyLoader.Watch(ctx, 30*time.Second) })
 	begin.Go(func() { factoryd.SweepLoop(ctx, store, time.Minute) })
 	monthAlarm := &factoryd.MonthAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Config: configSource, Current: policyLoader.Current,
-		Timeline: runner.Timeline(), Metrics: metrics, Scrub: scrub}
+		Timeline: runner.Timeline(), Metrics: meters, Scrub: scrub}
 	begin.Go(func() { monthAlarm.Loop(ctx, time.Minute) })
 	begin.Go(func() { freezeCards.Loop(ctx, time.Minute) })
 	begin.Go(func() { chatBudgetCards.Loop(ctx, time.Minute) })
-	ciRuns := &factoryd.CIRuns{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Metrics: metrics, Runs: store}
+	ciRuns := &factoryd.CIRuns{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Metrics: meters, Runs: store}
 	begin.Go(func() { ciRuns.Run(ctx) })
 	rolls := &factoryd.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Branch: "main",
-		Namespace: kubeClient.Namespace(), Kube: kubeClient, Store: store, Metrics: metrics, Poll: 15 * time.Second, Timeout: 30 * time.Minute}
+		Namespace: kubeClient.Namespace(), Kube: kubeClient, Store: store, Metrics: meters, Poll: 15 * time.Second, Timeout: 30 * time.Minute}
 	begin.Go(func() { rolls.Run(ctx) })
 	// the roll as a factory task: main CI's images of a green
 	// commit, read with a read:package token, open the roll's pull request
@@ -531,7 +532,7 @@ func main() {
 		Registry:  registry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	begin.Go(func() { roller.Run(ctx) })
 	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
-	if err := chainPoller.RegisterPollAge(metrics.Meter); err != nil {
+	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
 	runner.Follow.Chain = chainPoller
@@ -556,7 +557,7 @@ func main() {
 		Interval: envDuration("DEPENDENCY_HEALTH_INTERVAL", time.Minute)}
 	runner.Follow.Probe = depProber.Check
 	begin.Go(func() { depProber.Run(ctx) })
-	revertPass := &factoryd.RevertPass{Book: store, Forgejo: forgejo, Metrics: metrics, Now: time.Now}
+	revertPass := &factoryd.RevertPass{Book: store, Forgejo: forgejo, Metrics: meters, Now: time.Now}
 	begin.Go(func() { revertPass.Loop(ctx) })
 	begin.Go(func() { ciCollector.Run(ctx) })
 	begin.Go(func() { runner.LeaseLoop(ctx, 10*time.Second) })
@@ -735,7 +736,7 @@ func main() {
 		},
 		ReconcileError: registrar.ReconcileError,
 		Kustomization:  kubeClient.KustomizationState,
-		Metrics:        metrics,
+		Metrics:        meters,
 		Steer:          runner.MessageSession,
 		SessionBriefs:  store.SessionBriefs,
 		CardDigest:     runner.CardDigest,
@@ -762,7 +763,7 @@ func main() {
 			if about != "" {
 				facts = map[string]any{factoryd.FactAbout: about}
 			}
-			t, err := factoryd.EscalateToHumanWith(ctx, store, forgejo, repo, q, by, kernel.Task{Source: factoryd.SourceChat}, facts)
+			t, err := factoryd.EscalateToHumanWith(ctx, store, forgejo, repo, q, by, kernel.Task{Source: kernel.SourceChat}, facts)
 			return t.IssueNumber, err
 		},
 		AttachAnalysis:     store.AttachAnalysis,
@@ -840,7 +841,7 @@ func main() {
 		}
 	}()
 	log.Printf("factoryd %s is ready on %s and waits for the previous factoryd to release the work lock", version, *addr)
-	lock, err := factoryd.AcquireWorkLock(ctx, store.DB(), 2*time.Second, func() {
+	lock, err := metrics.AcquireWorkLock(ctx, store.DB(), 2*time.Second, func() {
 		log.Printf("factoryd: another factoryd holds the work lock; its sessions end first, then this one starts its work")
 	})
 	if err != nil {
@@ -1012,7 +1013,7 @@ func bootStore(ctx context.Context, dsn string, open func(context.Context, strin
 // the chain poller reads the runs. It is passed on to nobody, because a
 // passed request could start work, a chat turn for one, before the
 // previous factoryd ended its sessions.
-func answersHeld(starts *factoryd.WorkStarts, next http.Handler) http.Handler {
+func answersHeld(starts *metrics.WorkStarts, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/readyz" && r.URL.Path != "/versionz" && !starts.Opened() {
 			w.Header().Set("Retry-After", "5")
@@ -1027,7 +1028,7 @@ func answersHeld(starts *factoryd.WorkStarts, next http.Handler) http.Handler {
 // newest end as pass_<name>_age_s, so a human and the status line see a
 // stuck pass. A factoryd whose work has not started says so and names no
 // pass: none has run.
-func readyz(ping func(context.Context) error, starts *factoryd.WorkStarts, ages func(time.Time) map[string]time.Duration) http.HandlerFunc {
+func readyz(ping func(context.Context) error, starts *metrics.WorkStarts, ages func(time.Time) map[string]time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := ping(r.Context()); err != nil {
 			http.Error(w, "store unreachable: "+err.Error(), http.StatusServiceUnavailable)

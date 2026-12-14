@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // g5DoorOpen is a carried test criterion: it names its suite and its test.
@@ -30,7 +31,7 @@ func TestTheCriteriaGateOnMainFetchesMainAndCommentsOnNoPullRequest(t *testing.T
 		t.Fatalf("fetch env = %v, want main's head %s fetched by itself", fetch, r.base)
 	}
 	want := []factoryd.CriterionVerdict{{Criterion: "door_open", Verdict: "met", Evidence: "criterion door_open: TestDoorOpen in ./internal/doors passed",
-		Kind: factoryd.CriterionTest, Source: factoryd.CriteriaSourceGate, DecidedBy: factoryd.FactoryDecider}}
+		Kind: factoryd.CriterionTest, Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}}
 	if rows := r.verdicts("t1"); !slices.Equal(rows, want) {
 		t.Fatalf("rows = %+v, want %+v", rows, want)
 	}

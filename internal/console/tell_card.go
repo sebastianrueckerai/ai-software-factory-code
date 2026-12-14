@@ -67,19 +67,19 @@ func init() {
 	tellRoutes = map[tellKey]tellBranch{
 		{status: "running"}: {
 			about: "its session reads the message",
-			event: factoryd.EventCardSteered,
+			event: kernel.EventCardSteered,
 			run: func(t *turn, in toolInput, _ kernel.Task, _ factoryd.ApprovalRequest) (string, error) {
 				return t.c.doSteer(t.r.Context(), t.a, in.TaskID, in.Text)
 			}},
 		{status: "in-review", merge: true}: {
 			about: "the text denies its merge request, changes requested",
-			event: factoryd.EventMergeDenied,
+			event: kernel.EventMergeDenied,
 			run: func(t *turn, in toolInput, _ kernel.Task, q factoryd.ApprovalRequest) (string, error) {
 				return t.c.doDeny(t.r.Context(), t.a, q.ID, "request_changes", in.Text)
 			}},
 		{status: "waiting-human"}: {
 			about: "the text answers the question it waits on",
-			event: factoryd.EventQuestionAnswered,
+			event: kernel.EventQuestionAnswered,
 			run: func(t *turn, in toolInput, k kernel.Task, _ factoryd.ApprovalRequest) (string, error) {
 				return t.tellAnswer(in, k)
 			}},
@@ -198,7 +198,7 @@ func (t *turn) runTellCard(in toolInput) (string, error) {
 // where the card's state sends the text added before any warning, so the
 // member sees the route and the event before they press Do it.
 func toldLine(desc string, branch tellBranch, k kernel.Task) string {
-	route := fmt.Sprintf(" → %s (#%d %s, event %s)", branch.about, k.IssueNumber, tellState(k.Status, branch.event == factoryd.EventMergeDenied), branch.event)
+	route := fmt.Sprintf(" → %s (#%d %s, event %s)", branch.about, k.IssueNumber, tellState(k.Status, branch.event == kernel.EventMergeDenied), branch.event)
 	i := strings.LastIndex(desc, ", text ")
 	if i < 0 {
 		return desc + route

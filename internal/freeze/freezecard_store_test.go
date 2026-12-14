@@ -14,7 +14,7 @@ import (
 func freezeAsk(info string) factoryd.HumanAsk {
 	q := factoryd.FreezeQuestion(factoryd.FreezeEvent{Class: "big"}, 0, time.Time{}, time.Time{})
 	q.Info = info
-	return factoryd.HumanAsk{Q: q, By: "factoryd", Asker: factoryd.SourceFreezeCard, Via: factoryd.ViaFactoryd}
+	return factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceFreezeCard, Via: kernel.ViaFactoryd}
 }
 
 // A freeze card's face, its ask, its close and its reopen are each one write: a refused
@@ -26,9 +26,9 @@ func TestAFreezeCardsFaceAskAndCloseAreEachOneWrite(t *testing.T) {
 	s := pgStore(t)
 	cards := map[string]kernel.Task{}
 	for i, tk := range []kernel.Task{
-		{ID: "fz", Status: "waiting-human", Source: factoryd.SourceFreezeCard},
-		{ID: "fz-human", Status: "waiting-human", Source: factoryd.SourceFreezeCard},
-		{ID: "fz-done", Status: "done", Source: factoryd.SourceFreezeCard},
+		{ID: "fz", Status: "waiting-human", Source: kernel.SourceFreezeCard},
+		{ID: "fz-human", Status: "waiting-human", Source: kernel.SourceFreezeCard},
+		{ID: "fz-done", Status: "done", Source: kernel.SourceFreezeCard},
 		{ID: "hu", Status: "waiting-human", Source: "chat"},
 	} {
 		tk.Kind, tk.Track, tk.Repository, tk.IssueNumber, tk.Objective = "human", policy.TrackDirect, "sf/acme", int64(i+1), "the first face"
@@ -43,13 +43,13 @@ func TestAFreezeCardsFaceAskAndCloseAreEachOneWrite(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("card %s = %v, %v", id, ok, err)
 		}
-		if err := s.DB().QueryRowContext(ctx, `SELECT count(*) FROM events WHERE task_id = $1 AND kind = $2`, id, factoryd.EventQuestionAsked).Scan(&asks); err != nil {
+		if err := s.DB().QueryRowContext(ctx, `SELECT count(*) FROM events WHERE task_id = $1 AND kind = $2`, id, kernel.EventQuestionAsked).Scan(&asks); err != nil {
 			t.Fatal(err)
 		}
 		return card.Objective, asks, card.Status
 	}
 
-	if err := s.AskFreezeCard(ctx, cards["fz"], "the second face", factoryd.HumanAsk{Asker: factoryd.SourceFreezeCard, Via: factoryd.ViaFactoryd}); err == nil {
+	if err := s.AskFreezeCard(ctx, cards["fz"], "the second face", factoryd.HumanAsk{Asker: kernel.SourceFreezeCard, Via: kernel.ViaFactoryd}); err == nil {
 		t.Fatal("an ask naming no question was taken")
 	}
 	if face, asks, _ := state("fz"); face != "the first face" || asks != 0 {

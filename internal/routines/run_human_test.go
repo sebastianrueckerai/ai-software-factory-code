@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -27,7 +28,7 @@ func TestARunFilesAHumanCard(t *testing.T) {
 	if res.Outcome != "filed" || res.TaskID != card.ID || res.Issue != 0 {
 		t.Fatalf("the run %+v, want it filed on the card with no issue", res)
 	}
-	if card.Kind != "human" || card.Status != "waiting-agent" || card.Source != factoryd.SourceRoutine || card.IssueNumber != 0 || card.Author != w.f.BotUser {
+	if card.Kind != "human" || card.Status != "waiting-agent" || card.Source != kernel.SourceRoutine || card.IssueNumber != 0 || card.Author != w.f.BotUser {
 		t.Fatalf("the card %+v, want a human card waiting for its face under the bot", card)
 	}
 	if first := strings.SplitN(card.Objective, "\n\n", 2)[0]; first != "Update the fixed versions of outside software every week" {
@@ -39,7 +40,7 @@ func TestARunFilesAHumanCard(t *testing.T) {
 	}
 
 	// the question asked is held: it pokes nobody
-	rows := w.eventRows(factoryd.EventQuestionAsked)
+	rows := w.eventRows(kernel.EventQuestionAsked)
 	if len(rows) != 1 || rows[0].taskID != card.ID || rows[0].detail["held"] != true || rows[0].detail["poke"] != nil {
 		t.Fatalf("the question rows %+v, want the card's one held ask with no poke", rows)
 	}
@@ -47,7 +48,7 @@ func TestARunFilesAHumanCard(t *testing.T) {
 		t.Fatalf("the run rows %+v, want run 1 filed and open with the card", runs)
 	}
 	// the card's filing event names no budget and no issue
-	created := w.eventRows(factoryd.EventCardCreated)
+	created := w.eventRows(kernel.EventCardCreated)
 	if len(created) != 1 || created[0].taskID != card.ID {
 		t.Fatalf("the card_created rows %+v, want the card's one", created)
 	}
@@ -57,7 +58,7 @@ func TestARunFilesAHumanCard(t *testing.T) {
 	if _, err := w.run(codeProject, "weekly-bump", "cron", at); err != nil {
 		t.Fatal(err)
 	}
-	if rows := w.eventRows(factoryd.EventQuestionAsked); len(rows) != 1 || rows[0].detail["held"] != true {
+	if rows := w.eventRows(kernel.EventQuestionAsked); len(rows) != 1 || rows[0].detail["held"] != true {
 		t.Fatalf("under tell quiet the asks are %+v, want the held one", rows)
 	}
 }

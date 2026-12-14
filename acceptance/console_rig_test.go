@@ -1200,19 +1200,19 @@ func (a *AcceptanceRig) Act(ctx context.Context, in factoryd.ActInput) (factoryd
 	var err error
 	if room.Limit > 0 {
 		k.CeilingEUR = cmp.Or(k.CeilingEUR, v.Document.Budget.TaskMaxEUR) + room.Limit
-		err = add(row(factoryd.EventCardFunded, map[string]any{"rung": in.Rung, "case_id": in.CaseID, "ceiling_eur": k.CeilingEUR,
+		err = add(row(kernel.EventCardFunded, map[string]any{"rung": in.Rung, "case_id": in.CaseID, "ceiling_eur": k.CeilingEUR,
 			"amount_eur": 0.0, "from_eur": k.BudgetEUR, "to_eur": k.BudgetEUR}))
 	}
 	if err == nil && (room.Starts > 0 || room.AgentTime > 0) {
 		k.Usage.RaisedSessions += room.Starts
 		k.Usage.RaisedTime += room.AgentTime
-		err = add(row(factoryd.EventCardExtended, map[string]any{"pool": true, "rung": in.Rung, "case_id": in.CaseID,
+		err = add(row(kernel.EventCardExtended, map[string]any{"pool": true, "rung": in.Rung, "case_id": in.CaseID,
 			"sessions": room.Starts, "agent_time_s": int(room.AgentTime / time.Second), "amount_eur": 0.0}))
 	}
 	if err == nil && room.EUR > 0 {
 		from := k.BudgetEUR
 		k.BudgetEUR += room.EUR
-		err = add(row(factoryd.EventCardFunded, map[string]any{"pool": true, "rung": in.Rung, "case_id": in.CaseID,
+		err = add(row(kernel.EventCardFunded, map[string]any{"pool": true, "rung": in.Rung, "case_id": in.CaseID,
 			"amount_eur": room.EUR, "from_eur": from, "to_eur": k.BudgetEUR}))
 	}
 	if err == nil && resolves {
@@ -1220,7 +1220,7 @@ func (a *AcceptanceRig) Act(ctx context.Context, in factoryd.ActInput) (factoryd
 		if out.Comment != 0 {
 			detail["comment"] = out.Comment
 		}
-		err = add(row(factoryd.EventQuestionAnswered, detail))
+		err = add(row(kernel.EventQuestionAnswered, detail))
 		// the real keepsOpen's ending: the resolving answer closes the
 		// case and ends its in-flight step, so the rung answer bound has
 		// nothing left to expire
@@ -1338,7 +1338,7 @@ func (a *AcceptanceRig) AttachAnalysis(_ context.Context, taskID, found, recomme
 		a.mu.Unlock()
 		return factoryd.ErrNoAsk
 	}
-	e.TaskID, e.IssueNumber, e.Kind = taskID, a.tasks[i].IssueNumber, factoryd.EventAnalysisAttached
+	e.TaskID, e.IssueNumber, e.Kind = taskID, a.tasks[i].IssueNumber, kernel.EventAnalysisAttached
 	e.Detail = maps.Clone(e.Detail)
 	if e.Detail == nil {
 		e.Detail = map[string]any{}
@@ -1510,7 +1510,7 @@ func (a *AcceptanceRig) PoolDrawn(_ context.Context, repository string, month ti
 	until := from.AddDate(0, 1, 0)
 	var d policy.Draw
 	for _, e := range a.events {
-		if e.Repository != repository || e.Kind != factoryd.EventCardFunded && e.Kind != factoryd.EventCardExtended ||
+		if e.Repository != repository || e.Kind != kernel.EventCardFunded && e.Kind != kernel.EventCardExtended ||
 			e.Detail["pool"] != true || e.At.Before(from) || !e.At.Before(until) {
 			continue
 		}
@@ -1553,7 +1553,7 @@ func (a *AcceptanceRig) FiledPR(_ context.Context, name string) (int64, bool, er
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for i := len(a.events) - 1; i >= 0; i-- {
-		if e := a.events[i]; e.Repository == name+"/"+name && e.Kind == factoryd.EventProjectFiled {
+		if e := a.events[i]; e.Repository == name+"/"+name && e.Kind == kernel.EventProjectFiled {
 			pr, _ := e.Detail["pr"].(int64)
 			return pr, pr > 0, nil
 		}
@@ -1824,7 +1824,7 @@ func (a *AcceptanceRig) BudgetStoppedThreads(_ context.Context, repository strin
 	}
 	var out []factoryd.ChatConversation
 	for _, login := range slices.Sorted(maps.Keys(newest)) {
-		if m := newest[login]; m.Kind == factoryd.MessageBudget && m.BirthKind == factoryd.EventChatBudgetSpent {
+		if m := newest[login]; m.Kind == factoryd.MessageBudget && m.BirthKind == kernel.EventChatBudgetSpent {
 			out = append(out, factoryd.ChatConversation{Login: login, Number: 1})
 		}
 	}
@@ -1953,7 +1953,7 @@ func requestsBefore(rows []factoryd.ChatMessage, n, before int64) []factoryd.Cha
 		card := m.TaskID != ""
 		if m.ID < before && (m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, i) ||
 			m.Kind == factoryd.MessageEscalation && card ||
-			m.Kind == factoryd.MessagePoke && card && m.BirthKind == factoryd.EventQuestionAsked ||
+			m.Kind == factoryd.MessagePoke && card && m.BirthKind == kernel.EventQuestionAsked ||
 			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], func(n factoryd.ChatMessage) bool { return factoryd.Answers(n, m) })) {
 			out = append(out, m)
 		}

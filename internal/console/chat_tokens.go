@@ -166,7 +166,7 @@ func (c *Console) makeChatToken(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, refuse(http.StatusInternalServerError, "cannot make the chat token"))
 		return
 	}
-	c.record(r.Context(), button(r), repository, "", 0, factoryd.EventChatTokenMade,
+	c.record(r.Context(), button(r), repository, "", 0, kernel.EventChatTokenMade,
 		map[string]any{"token": map[string]any{"id": row.ID, "name": name}, "project": repository})
 	line := fmt.Sprintf("claude mcp add --transport http factory-%s %s/mcp --header \"Authorization: Bearer %s\"",
 		p.Name, strings.TrimSuffix(c.cfg.PublicURL, "/"), bearer)
@@ -207,7 +207,7 @@ func (c *Console) revokeChatToken(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/notifications", http.StatusSeeOther) // a second press
 		return
 	}
-	c.record(r.Context(), button(r), t.Repository, "", 0, factoryd.EventChatTokenRevoked,
+	c.record(r.Context(), button(r), t.Repository, "", 0, kernel.EventChatTokenRevoked,
 		map[string]any{"token": map[string]any{"id": id, "name": t.Name}, "project": t.Repository})
 	http.Redirect(w, r, "/notifications", http.StatusSeeOther)
 }

@@ -43,7 +43,7 @@ func g2Plan(t *testing.T, r *rig, key, source string) {
 
 func TestASuccessorsReviewCarriesTheIntegrationCardsCriteria(t *testing.T) {
 	r := newRig(t, nil)
-	g2Plan(t, r, "integration", factoryd.SourceSuccessor)
+	g2Plan(t, r, "integration", kernel.SourceSuccessor)
 	r.gateway.answer(`{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`)
 	rv, err := run[factoryd.Review](t, r, factoryd.ActivityModelReview, r.task, r.pull(), r.head, factoryd.GateResults{}, []factoryd.Review(nil), 1)
 	if err != nil {
@@ -125,7 +125,7 @@ func TestAMergeRefusesAPlanRevisionThatDropsTheCard(t *testing.T) {
 		}
 	}
 	r.card(func(task *kernel.Task) {
-		task.Source, task.Parent, task.PlanKey, task.PlanRevision = factoryd.SourcePlan, "t-plan", "ui", 2
+		task.Source, task.Parent, task.PlanKey, task.PlanRevision = kernel.SourcePlan, "t-plan", "ui", 2
 	})
 	res, err := g2Merge(t, r, "sebastian")
 	if err != nil {
@@ -151,7 +151,7 @@ func TestAMergeKeepsADeltaCardANewerRevisionDropsNot(t *testing.T) {
 		}
 	}
 	r.card(func(task *kernel.Task) {
-		task.Source, task.Parent, task.PlanKey, task.PlanRevision = factoryd.SourcePlan, "t-plan", "d1", 1
+		task.Source, task.Parent, task.PlanKey, task.PlanRevision = kernel.SourcePlan, "t-plan", "d1", 1
 	})
 	res, err := g2Merge(t, r, "sebastian")
 	if err != nil {

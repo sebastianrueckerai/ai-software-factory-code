@@ -149,7 +149,7 @@ type AskFace struct {
 // activity's name, and an action's or a case kind's key. factoryd names a
 // service a card may deploy or watch, so it is no such name.
 var factoryNames = func() *regexp.Regexp {
-	names := []string{ChatUser, CheckinDecider, ActivityRunSession, ActivityWaitChecks, ActivityGateReproduction,
+	names := []string{ChatUser, kernel.CheckinDecider, ActivityRunSession, ActivityWaitChecks, ActivityGateReproduction,
 		ActivityGateCriteria, ActivityModelReview, ActivityGateAudit}
 	for _, a := range Actions {
 		if strings.Contains(a.Name, "_") {
@@ -787,7 +787,7 @@ func Overruled(f CaseFacts, reason string) map[string]CheckVerdict {
 
 // stepNames are the steps of a card its helper tasks are, as a line
 // names them.
-var stepNames = map[string]string{SourceScreening: "the screening", SourceProver: "the proof writing"}
+var stepNames = map[string]string{kernel.SourceScreening: "the screening", kernel.SourceProver: "the proof writing"}
 
 // HelperStep is the step of its parent a helper task of source is, as a
 // line names it ("the screening"); "" for a source of no helper.

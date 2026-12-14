@@ -114,7 +114,7 @@ func roundsDeltaWorld(t *testing.T, g *roundsGateway, questions ...factoryd.Plan
 		return repository == repo && login == "sebastian", nil
 	}
 	w.roundsSet("t-plan", "running")
-	w.roundsAsk(map[string]any{"origin": factoryd.ReplanRound, "revision": 1, "round": 2})
+	w.roundsAsk(map[string]any{"origin": kernel.ReplanRound, "revision": 1, "round": 2})
 	cards := []any{roundsCardMap(t, roundsStatsCard())}
 	for i := range 10 {
 		cards = append(cards, roundsCardMap(t, roundsCard("extra-"+string(rune('0'+i)), "feature", "links_crud")))
@@ -198,7 +198,7 @@ func roundsDeltaWorld(t *testing.T, g *roundsGateway, questions ...factoryd.Plan
 	}
 	w.roundsMergeByKeys(append(append([]string{"stats"}, "integration"), extraKeys(10)...))
 	integration := w.cardsByKey()["integration"]
-	if err := w.pg.PutCriteriaVerdicts(context.Background(), integration.ID, "review", factoryd.FactoryDecider, []factoryd.CriterionVerdict{
+	if err := w.pg.PutCriteriaVerdicts(context.Background(), integration.ID, "review", kernel.FactoryDecider, []factoryd.CriterionVerdict{
 		{Criterion: "links_crud", Verdict: "met", Kind: factoryd.CriterionTest},
 		{Criterion: "redirect_302", Verdict: "unmet", Kind: factoryd.CriterionTest, Evidence: "a redirect counts twice in internal/stats", Fix: "planner"},
 		{Criterion: "all_green", Verdict: "met", Kind: factoryd.CriterionInvariant},
@@ -209,8 +209,8 @@ func roundsDeltaWorld(t *testing.T, g *roundsGateway, questions ...factoryd.Plan
 	// rows judge main
 	at := time.Now().Add(time.Hour)
 	for _, e := range []kernel.Event{
-		{Repository: repo, TaskID: integration.ID, Kind: factoryd.EventCriteriaJudged, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, At: at.Add(-time.Hour), Detail: map[string]any{"head": "h-" + integration.ID}},
-		{Repository: repo, TaskID: integration.ID, Kind: factoryd.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + integration.ID}},
+		{Repository: repo, TaskID: integration.ID, Kind: kernel.EventCriteriaJudged, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, At: at.Add(-time.Hour), Detail: map[string]any{"head": "h-" + integration.ID}},
+		{Repository: repo, TaskID: integration.ID, Kind: kernel.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: kernel.ViaFactoryd, At: at, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + integration.ID}},
 	} {
 		if _, err := w.pg.Record(context.Background(), e); err != nil {
 			t.Fatal(err)
@@ -336,7 +336,7 @@ func (w *world) roundsOtherPlan(t *testing.T, met bool) {
 			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
 		},
 	}
-	w.create(kernel.Task{ID: "t-z", Repository: repo, IssueNumber: 99, Source: factoryd.SourceChat, Status: "done", Track: policy.TrackPlan})
+	w.create(kernel.Task{ID: "t-z", Repository: repo, IssueNumber: 99, Source: kernel.SourceChat, Status: "done", Track: policy.TrackPlan})
 	b, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +348,7 @@ func (w *world) roundsOtherPlan(t *testing.T, met bool) {
 		{ID: "z-foundation", Parent: "t-z", PlanKey: "foundation", Status: "done"},
 		{ID: "z-int", Parent: "t-z", PlanKey: "integration", Status: "merged", MergeCommit: "m1"},
 	} {
-		c.Kind, c.Track, c.Source, c.Repository, c.SHA = "agent", policy.TrackDirect, factoryd.SourcePlan, repo, "abc123"
+		c.Kind, c.Track, c.Source, c.Repository, c.SHA = "agent", policy.TrackDirect, kernel.SourcePlan, repo, "abc123"
 		w.create(c)
 		if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET finished_at = now() WHERE id = $1 AND status = 'done'`, c.ID); err != nil {
 			t.Fatal(err)
@@ -356,8 +356,8 @@ func (w *world) roundsOtherPlan(t *testing.T, met bool) {
 	}
 	at := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	for _, e := range []kernel.Event{
-		{Repository: repo, TaskID: "z-int", Kind: factoryd.EventCriteriaJudged, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, At: at.Add(-time.Hour), Detail: map[string]any{"head": "h-z-int"}},
-		{Repository: repo, TaskID: "z-int", Kind: factoryd.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-z-int"}},
+		{Repository: repo, TaskID: "z-int", Kind: kernel.EventCriteriaJudged, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, At: at.Add(-time.Hour), Detail: map[string]any{"head": "h-z-int"}},
+		{Repository: repo, TaskID: "z-int", Kind: kernel.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: kernel.ViaFactoryd, At: at, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-z-int"}},
 	} {
 		if _, err := w.pg.Record(ctx, e); err != nil {
 			t.Fatal(err)
@@ -373,7 +373,7 @@ func (w *world) roundsOtherPlan(t *testing.T, met bool) {
 			{Criterion: "c3", Verdict: "met", Kind: factoryd.CriterionInvariant},
 		}
 	}
-	if err := w.pg.PutCriteriaVerdicts(ctx, "z-int", "review", factoryd.FactoryDecider, rows); err != nil {
+	if err := w.pg.PutCriteriaVerdicts(ctx, "z-int", "review", kernel.FactoryDecider, rows); err != nil {
 		t.Fatal(err)
 	}
 	detail := "c1 grant 3"

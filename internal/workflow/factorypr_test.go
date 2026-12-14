@@ -16,7 +16,7 @@ import (
 func factoryPRCard(h *rig, st factoryd.RunState) {
 	st.FactoryPR, st.PR, st.Head = true, factoryd.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, "c7"
 	if st.Source == "" {
-		st.Source = factoryd.SourceTemplateUpdate
+		st.Source = kernel.SourceTemplateUpdate
 	}
 	h.state = st
 }
@@ -50,11 +50,11 @@ func approvals(h *rig, head ...factoryd.ChecksResult) *[]approval {
 // while it waits; one with no pull request linked fails at once.
 func TestAFactoryPullRequestCardRunsItsGatesAndNoSession(t *testing.T) {
 	for name, st := range map[string]factoryd.RunState{
-		"queued":          {Status: "queued", Source: factoryd.SourceSchemaCopy},
-		"github sync":     {Status: "queued", Source: factoryd.SourceGitHubSync},
-		"waiting human":   {Status: "waiting-human", Source: factoryd.SourceSchemaCopy, Question: "the review's supervisor asks whether the copy may merge"},
-		"waiting poster":  {Status: "waiting-poster", Source: factoryd.SourceSchemaCopy, InfoRequest: 651, InfoAnswered: true},
-		"template update": {Status: "queued", Source: factoryd.SourceTemplateUpdate},
+		"queued":          {Status: "queued", Source: kernel.SourceSchemaCopy},
+		"github sync":     {Status: "queued", Source: kernel.SourceGitHubSync},
+		"waiting human":   {Status: "waiting-human", Source: kernel.SourceSchemaCopy, Question: "the review's supervisor asks whether the copy may merge"},
+		"waiting poster":  {Status: "waiting-poster", Source: kernel.SourceSchemaCopy, InfoRequest: 651, InfoAnswered: true},
+		"template update": {Status: "queued", Source: kernel.SourceTemplateUpdate},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newRig(t, func(h *rig) { factoryPRCard(h, st) })
@@ -71,7 +71,7 @@ func TestAFactoryPullRequestCardRunsItsGatesAndNoSession(t *testing.T) {
 		})
 	}
 	h := newRig(t, func(h *rig) {
-		h.state = factoryd.RunState{Status: "queued", FactoryPR: true, Source: factoryd.SourceSchemaCopy}
+		h.state = factoryd.RunState{Status: "queued", FactoryPR: true, Source: kernel.SourceSchemaCopy}
 	})
 	if final := h.run(); final != "failed" || h.finals[0][1] != "factory pull request: none is linked to the card" || len(h.states) != 0 || len(h.sessions) != 0 {
 		t.Fatalf("final %q, finals %v, states %v: want a failed card at once", final, h.finals, h.states)
@@ -158,7 +158,7 @@ func TestAFactoryPullRequestCardTakesItsFindingsToAHuman(t *testing.T) {
 	})
 
 	t.Run("change request", func(t *testing.T) {
-		h := newRig(t, func(h *rig) { factoryPRCard(h, factoryd.RunState{Status: "queued", Source: factoryd.SourceSchemaCopy}) })
+		h := newRig(t, func(h *rig) { factoryPRCard(h, factoryd.RunState{Status: "queued", Source: kernel.SourceSchemaCopy}) })
 		asked := approvals(h, green)
 		h.signalAfter(time.Hour, factoryd.SignalChangesRequested, factoryd.TaskSignal{Author: "anna", PR: 9, Body: "the copy is of the wrong build"})
 		if final := h.run(); final != "closed" || !strings.HasSuffix(h.finals[0][1], ": reviewer anna requested changes: the copy is of the wrong build") {
@@ -175,7 +175,7 @@ func TestAFactoryPullRequestCardTakesItsFindingsToAHuman(t *testing.T) {
 // is adopted at its head; merged, the card is told so; with no number it
 // adopts no branch's pull request.
 func TestAFactoryPullRequestCardIsAdoptedFromItsRowsNumber(t *testing.T) {
-	g := newCardWorld(t, func(task *kernel.Task) { task.Status, task.Source = "queued", factoryd.SourceSchemaCopy })
+	g := newCardWorld(t, func(task *kernel.Task) { task.Status, task.Source = "queued", kernel.SourceSchemaCopy })
 	sha := g.fj.Commit("sf/app", "factory/schema-abc", "the copy", map[string]string{"schemas/a.sql": "select 1;\n"})
 	pr := g.fj.AddPull("sf/app", "", "factory/schema-abc", "main", g.fj.BotUser, "Copy the schemas")
 	read := func() factoryd.RunState {

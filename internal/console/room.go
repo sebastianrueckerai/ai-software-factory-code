@@ -193,7 +193,7 @@ func (c *Console) fundReadout(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
-	if t.Source != factoryd.SourceChatBudget {
+	if t.Source != kernel.SourceChatBudget {
 		c.fail(w, r, refuse(http.StatusNotFound, "This card asks for no money for the chat."))
 		return
 	}

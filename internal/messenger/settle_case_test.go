@@ -16,29 +16,29 @@ func TestAnAskRowSettlesOnWhatEndsItsCase(t *testing.T) {
 		return kernel.Event{ID: id, At: at.Add(time.Duration(sec) * time.Second), Kind: kind, Actor: actor, TaskID: "t-e", Detail: detail}
 	}
 	const flagged = "This card's run has not moved or answered for more than 30 minutes. Rescue the work into a new card?"
-	asked := factoryd.EventQuestionAsked
+	asked := kernel.EventQuestionAsked
 	monitor := string(factoryd.CaseMonitorFlag)
-	ownAsk := ev(20, 0, asked, factoryd.FactoryDecider, map[string]any{"question": "Use a replica?"})
-	ownAsk5 := ev(20, 0, asked, factoryd.FactoryDecider, map[string]any{"question": "Use a replica?", "case_id": float64(5)})
-	monAsk := ev(21, 1, asked, factoryd.FactoryDecider, map[string]any{"question": flagged, "case_id": float64(12), "case_kind": monitor})
+	ownAsk := ev(20, 0, asked, kernel.FactoryDecider, map[string]any{"question": "Use a replica?"})
+	ownAsk5 := ev(20, 0, asked, kernel.FactoryDecider, map[string]any{"question": "Use a replica?", "case_id": float64(5)})
+	monAsk := ev(21, 1, asked, kernel.FactoryDecider, map[string]any{"question": flagged, "case_id": float64(12), "case_kind": monitor})
 	row := func(question string) factoryd.ChatMessage {
 		return factoryd.ChatMessage{ID: 40, At: at.Add(3 * time.Second), Kind: factoryd.MessageEscalation, BirthKind: asked, TaskID: "t-e",
 			Content: "#13 needs you: " + question}
 	}
 	own, mon := row("Use a replica?"), row(flagged)
-	early := ev(29, 2, factoryd.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(12), "action": factoryd.ActNote})
-	withdrawn := ev(30, 60, factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider, map[string]any{"case_id": float64(12), "reason": "the wait ended"})
-	answered := ev(31, 120, factoryd.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(5), "action": factoryd.ActContinue})
-	webhook := ev(32, 180, factoryd.EventQuestionAnswered, "anna", map[string]any{"comment": float64(77)})
-	monAnswer := ev(33, 240, factoryd.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(12), "action": factoryd.ActNote})
-	another := ev(34, 300, factoryd.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(6), "action": factoryd.ActContinue})
-	closed := ev(35, 360, factoryd.EventCardClosed, "sebastian", nil)
+	early := ev(29, 2, kernel.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(12), "action": factoryd.ActNote})
+	withdrawn := ev(30, 60, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, map[string]any{"case_id": float64(12), "reason": "the wait ended"})
+	answered := ev(31, 120, kernel.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(5), "action": factoryd.ActContinue})
+	webhook := ev(32, 180, kernel.EventQuestionAnswered, "anna", map[string]any{"comment": float64(77)})
+	monAnswer := ev(33, 240, kernel.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(12), "action": factoryd.ActNote})
+	another := ev(34, 300, kernel.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(6), "action": factoryd.ActContinue})
+	closed := ev(35, 360, kernel.EventCardClosed, "sebastian", nil)
 	const waiting, running = "waiting-human", "running"
-	newer := ev(36, 150, asked, factoryd.FactoryDecider, map[string]any{"question": "Which port?"})
+	newer := ev(36, 150, asked, kernel.FactoryDecider, map[string]any{"question": "Which port?"})
 	// a plan revision's two questions and its confirmation, asked in one
 	// pass, and a later revision's question
 	plan := func(id int64, sec int, question string, revision, index int) kernel.Event {
-		return ev(id, sec, asked, factoryd.FactoryDecider, map[string]any{"question": question, "revision": float64(revision), "index": float64(index)})
+		return ev(id, sec, asked, kernel.FactoryDecider, map[string]any{"question": question, "revision": float64(revision), "index": float64(index)})
 	}
 	confirm := plan(42, 400, "Confirm the plan?", 2, 3)
 	confirm.Detail["kind"] = factoryd.QuestionConfirmation
@@ -48,11 +48,11 @@ func TestAnAskRowSettlesOnWhatEndsItsCase(t *testing.T) {
 		return factoryd.ChatMessage{ID: 41, At: at.Add(405 * time.Second), Kind: factoryd.MessageEscalation, BirthKind: asked, TaskID: "t-e",
 			Content: "#13 needs you: " + question}
 	}
-	issueAsk := ev(44, 600, asked, factoryd.FactoryDecider, map[string]any{"question": "This card ended, and its issue is still open. Close the issue?",
+	issueAsk := ev(44, 600, asked, kernel.FactoryDecider, map[string]any{"question": "This card ended, and its issue is still open. Close the issue?",
 		"case_id": float64(14), "case_kind": monitor, "flag": "issue_open_after_end"})
 	issueRow := factoryd.ChatMessage{At: issueAsk.At, Kind: factoryd.MessageEscalation, BirthKind: asked}
-	issueClosed := ev(45, 700, factoryd.EventQuestionWithdrawn, factoryd.FactoryDecider, map[string]any{"case_id": float64(14), "reason": "the issue is closed"})
-	planAnswer := ev(46, 450, factoryd.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": float64(2), "index": float64(1), "answer": "postgres"})
+	issueClosed := ev(45, 700, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, map[string]any{"case_id": float64(14), "reason": "the issue is closed"})
+	planAnswer := ev(46, 450, kernel.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": float64(2), "index": float64(1), "answer": "postgres"})
 	open := factoryd.PokeSettle{Open: true}
 	by := func(e kernel.Event, word string) factoryd.PokeSettle {
 		return factoryd.PokeSettle{Word: word, By: e.Actor, At: e.At, Event: e}

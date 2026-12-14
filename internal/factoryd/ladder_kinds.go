@@ -3,6 +3,7 @@ package factoryd
 import (
 	"slices"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -25,13 +26,13 @@ func CaseKinds() []CaseKind {
 // factoryd filed it.
 func CardSources() []string {
 	return []string{
-		SourceWebhook, SourceAPI, SourcePlan, SourceSuccessor, SourceDelegate, SourceRoutine, SourceBump, SourceAdapt,
-		SourceScreening, SourceProver, policy.SourceToolRequest,
-		SourceRoll, SourceRollRefused, SourceRollFailed, SourceMainFix, SourceRerun, SourceRevert, SourceStillRed,
-		SourceGroupRevert, SourceChainRepair, SourceChainStall, SourceAlert,
-		SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceFollow, SourceFollowFailed, SourceImageRemoval,
-		SourceChat, SourceChatBudget, SourceMonthCap, SourceFreezeCard, SourceConfig, SourceProductionHeld, SourcePlatformDeaths, SourceProviderOutage,
-		SourceAnswerRepair,
+		kernel.SourceWebhook, kernel.SourceAPI, kernel.SourcePlan, kernel.SourceSuccessor, kernel.SourceDelegate, kernel.SourceRoutine, kernel.SourceBump, kernel.SourceAdapt,
+		kernel.SourceScreening, kernel.SourceProver, policy.SourceToolRequest,
+		kernel.SourceRoll, kernel.SourceRollRefused, kernel.SourceRollFailed, kernel.SourceMainFix, kernel.SourceRerun, kernel.SourceRevert, kernel.SourceStillRed,
+		kernel.SourceGroupRevert, kernel.SourceChainRepair, kernel.SourceChainStall, kernel.SourceAlert,
+		kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceFollow, kernel.SourceFollowFailed, kernel.SourceImageRemoval,
+		kernel.SourceChat, kernel.SourceChatBudget, kernel.SourceMonthCap, kernel.SourceFreezeCard, kernel.SourceConfig, kernel.SourceProductionHeld, kernel.SourcePlatformDeaths, kernel.SourceProviderOutage,
+		kernel.SourceAnswerRepair,
 	}
 }
 
@@ -67,5 +68,5 @@ func MonitorFlags() []string {
 // BirthKinds are every birth kind of a chat row the factory writes or
 // wrote: the events a poke answers and the wakes'. A row no event wrote has none.
 func BirthKinds() []string {
-	return slices.Concat(pokeKinds, []string{WakeAsk, EventCaseClimbed, WakeCard, WakeTimer, WakeRefill})
+	return slices.Concat(pokeKinds, []string{WakeAsk, kernel.EventCaseClimbed, WakeCard, WakeTimer, WakeRefill})
 }

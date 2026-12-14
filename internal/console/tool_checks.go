@@ -234,9 +234,9 @@ func (t *turn) checkTell(in *toolInput) error {
 	}
 	seen := branch.event
 	switch branch.event {
-	case factoryd.EventMergeDenied:
+	case kernel.EventMergeDenied:
 		seen += " " + strconv.FormatInt(q.ID, 10)
-	case factoryd.EventQuestionAnswered:
+	case kernel.EventQuestionAnswered:
 		ask, err := t.askSeen(k)
 		if err != nil {
 			return err

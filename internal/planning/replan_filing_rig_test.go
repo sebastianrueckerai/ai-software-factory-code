@@ -86,7 +86,7 @@ func replanFilingWorldRev1(t *testing.T, rev1 answers.ReplanAnswer) *replanFilin
 	if err := x.pg.AddTaskDeps(context.Background(), "t-ui", []string{"t-api"}); err != nil {
 		x.t.Fatal(err)
 	}
-	x.append("p", "replan", map[string]any{"origin": factoryd.ReplanPerson, "by": "ana", "comment": "change it", "revision": 2})
+	x.append("p", "replan", map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "change it", "revision": 2})
 	return f
 }
 
@@ -154,14 +154,14 @@ func (f *replanFiling) cut(id string, work bool) {
 		f.world.f.AddRepo("factory-agent/linkshort", map[string]string{"README.md": "hi\n"})
 		f.world.f.Commit("factory-agent/linkshort", "factory/"+id, "the cut card's work", map[string]string{"go.mod": "module x\n"})
 	}
-	detail := map[string]any{"origin": factoryd.ReplanCut, "card": id, "work": "the half", "stops": []string{id}, "revision": 2}
+	detail := map[string]any{"origin": kernel.ReplanCut, "card": id, "work": "the half", "stops": []string{id}, "revision": 2}
 	f.append("p", "replan", detail)
 }
 
 // cutOffMain gives the plan a pending person's replan that takes work off main first.
 func (f *replanFiling) cutOffMain() {
 	f.t.Helper()
-	f.append("p", "replan", map[string]any{"origin": factoryd.ReplanPerson, "by": "ana", "comment": "change it", "revision": 2, "off_main": true})
+	f.append("p", "replan", map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "change it", "revision": 2, "off_main": true})
 }
 
 // revert files the cards a replan takes off main, the answer of the planner's revert step, and
@@ -260,7 +260,7 @@ func (f *replanFiling) cutSuccessor(work bool) {
 	f.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = 't-ui'`)
 	succ := factoryd.SuccessorID("t-ui")
 	if err := f.pg.CreateSuccessor(context.Background(), "t-ui", kernel.Task{ID: succ, Kind: "agent", Track: policy.TrackDirect,
-		Source: factoryd.SourceSuccessor, Parent: "p", PlanKey: "ui", PlanRevision: 1, Repository: repo, IssueNumber: 10, Status: "closed"}); err != nil {
+		Source: kernel.SourceSuccessor, Parent: "p", PlanKey: "ui", PlanRevision: 1, Repository: repo, IssueNumber: 10, Status: "closed"}); err != nil {
 		f.t.Fatal(err)
 	}
 	f.exec(`UPDATE tasks SET finished_at = now() WHERE id = $1`, succ)
@@ -270,7 +270,7 @@ func (f *replanFiling) cutSuccessor(work bool) {
 		}
 		f.world.f.Commit("factory-agent/linkshort", "factory/"+succ, "the successor's work", map[string]string{"go.mod": "module x\n"})
 	}
-	f.append("p", "replan", map[string]any{"origin": factoryd.ReplanCut, "card": succ, "work": "the half", "stops": []string{succ}, "revision": 2})
+	f.append("p", "replan", map[string]any{"origin": kernel.ReplanCut, "card": succ, "work": "the half", "stops": []string{succ}, "revision": 2})
 }
 
 // withoutPendingReplan rewrites the plan's timeline without its pending replan step, for the

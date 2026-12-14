@@ -18,13 +18,13 @@ import (
 // answerKinds are the events that settle an escalation: an answer on any
 // venue, or factoryd's withdrawal of the question. The first one after
 // the escalation wins.
-var answerKinds = []string{EventQuestionAnswered, EventSessionGranted, EventMergeApproved, EventMergeDenied,
-	EventPlanChangesRequested, EventCardClosed, EventQuestionWithdrawn, EventPlanClosed}
+var answerKinds = []string{kernel.EventQuestionAnswered, kernel.EventSessionGranted, kernel.EventMergeApproved, kernel.EventMergeDenied,
+	kernel.EventPlanChangesRequested, kernel.EventCardClosed, kernel.EventQuestionWithdrawn, kernel.EventPlanClosed}
 
 // AskOrAnswer reports whether kind is an ask at the human or one of
 // answerKinds: the events whose newest one tells whether a card is asking.
 func AskOrAnswer(kind string) bool {
-	return kind == EventQuestionAsked || slices.Contains(answerKinds, kind)
+	return kind == kernel.EventQuestionAsked || slices.Contains(answerKinds, kind)
 }
 
 // PokeSettle is an ask row's derived state: open, or settled with the
@@ -50,11 +50,11 @@ func AskFamily(m ChatMessage) string {
 	switch {
 	case m.Kind == MessageAsk:
 		return "question"
-	case m.Kind == MessageEscalation && m.BirthKind != EventApprovalRequested:
+	case m.Kind == MessageEscalation && m.BirthKind != kernel.EventApprovalRequested:
 		return "question"
-	case m.BirthKind == EventApprovalRequested:
+	case m.BirthKind == kernel.EventApprovalRequested:
 		return "approval"
-	case m.BirthKind == EventQuestionAsked:
+	case m.BirthKind == kernel.EventQuestionAsked:
 		return "question"
 	}
 	return ""
@@ -127,19 +127,19 @@ func OpenAsks(msgs []ChatMessage) []ChatMessage {
 // request, so it settles no approval.
 func settles(kind, family string) bool {
 	if family == "approval" {
-		return kind == EventApprovalRequested || kind == EventTaskEnded ||
-			kind == EventMergeApproved || kind == EventMergeDenied || kind == EventPlanChangesRequested
+		return kind == kernel.EventApprovalRequested || kind == kernel.EventTaskEnded ||
+			kind == kernel.EventMergeApproved || kind == kernel.EventMergeDenied || kind == kernel.EventPlanChangesRequested
 	}
-	return slices.Contains(answerKinds, kind) || kind == EventTaskEnded
+	return slices.Contains(answerKinds, kind) || kind == kernel.EventTaskEnded
 }
 
 // settleWords are a settling event's reason word (the concept's table).
 var settleWords = map[string]string{
-	EventQuestionAnswered: "answered", EventSessionGranted: "answered", EventCardClosed: "answered", EventPlanClosed: "answered",
-	EventPlanQuestionAnswered: "answered", EventQuestionWithdrawn: "withdrawn",
-	EventMergeApproved: "approved",
-	EventMergeDenied:   "rejected", EventPlanChangesRequested: "rejected",
-	EventTaskEnded: "moved on", EventApprovalRequested: "superseded",
+	kernel.EventQuestionAnswered: "answered", kernel.EventSessionGranted: "answered", kernel.EventCardClosed: "answered", kernel.EventPlanClosed: "answered",
+	kernel.EventPlanQuestionAnswered: "answered", kernel.EventQuestionWithdrawn: "withdrawn",
+	kernel.EventMergeApproved: "approved",
+	kernel.EventMergeDenied:   "rejected", kernel.EventPlanChangesRequested: "rejected",
+	kernel.EventTaskEnded: "moved on", kernel.EventApprovalRequested: "superseded",
 }
 
 // SettleWord is event kind's word in a settled row's reason line: the
@@ -193,7 +193,7 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 		}
 		next := birth.ID != 0 && e.ID > birth.ID && movesOn(birth, e)
 		settling := settles(e.Kind, family)
-		if e.Kind == EventPlanQuestionAnswered {
+		if e.Kind == kernel.EventPlanQuestionAnswered {
 			settling = family == "question" && answersPlan(birth, e)
 		}
 		if !next && (!settling || !ends(e)) {
@@ -203,7 +203,7 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 			first = e
 		}
 	}
-	if first.Kind == EventQuestionAsked {
+	if first.Kind == kernel.EventQuestionAsked {
 		return PokeSettle{Word: "moved on", At: first.At}
 	}
 	if first.ID != 0 {
@@ -232,11 +232,11 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 // their own.
 func birthOf(m ChatMessage, events []kernel.Event) kernel.Event {
 	var newest, said kernel.Event
-	if m.BirthKind != EventQuestionAsked {
+	if m.BirthKind != kernel.EventQuestionAsked {
 		return newest
 	}
 	for _, e := range events {
-		if e.Kind != EventQuestionAsked || e.At.After(m.At) {
+		if e.Kind != kernel.EventQuestionAsked || e.At.After(m.At) {
 			continue
 		}
 		if e.ID > newest.ID {
@@ -267,7 +267,7 @@ func saysAsk(content string, e kernel.Event) bool {
 // card's own a newer one that is neither a plan question nor a monitor's.
 // askAnswer and SettleOf both stop there.
 func movesOn(ask, e kernel.Event) bool {
-	if e.Kind != EventQuestionAsked {
+	if e.Kind != kernel.EventQuestionAsked {
 		return false
 	}
 	revision, _ := toInt(ask.Detail["revision"])
@@ -302,7 +302,7 @@ func answersPlan(ask, e kernel.Event) bool {
 func caseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
 	monitor := map[int]bool{}
 	for _, e := range append([]kernel.Event{ask}, events...) {
-		if id, _ := toInt(e.Detail["case_id"]); e.Kind == EventQuestionAsked && e.Detail["case_kind"] == string(CaseMonitorFlag) {
+		if id, _ := toInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(CaseMonitorFlag) {
 			monitor[id] = true
 		}
 	}
@@ -318,15 +318,15 @@ func caseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
 // factory recorded with a reason reads "withdrawn: <reason>".
 func ReasonLead(s PokeSettle) string {
 	word, by := s.Word, DeciderWords(s.By)
-	if s.By == FactoryDecider {
+	if s.By == kernel.FactoryDecider {
 		switch {
-		case s.Event.Kind == EventCardClosed || s.Event.Kind == EventPlanClosed:
+		case s.Event.Kind == kernel.EventCardClosed || s.Event.Kind == kernel.EventPlanClosed:
 			// the factory's close of a card or a plan withdraws its ask
 			word, by = "withdrawn", ""
 		case word != "answered":
 			by = ""
 		}
-		if reason, _ := s.Event.Detail["reason"].(string); s.Event.Kind == EventQuestionWithdrawn && reason != "" {
+		if reason, _ := s.Event.Detail["reason"].(string); s.Event.Kind == kernel.EventQuestionWithdrawn && reason != "" {
 			return word + ": " + reason
 		}
 	}
@@ -364,9 +364,9 @@ func deciderLead(actor string) string {
 // login, "" for none.
 func DeciderWords(actor string) string {
 	switch actor {
-	case FactoryDecider:
+	case kernel.FactoryDecider:
 		return "the factory"
-	case CheckinDecider:
+	case kernel.CheckinDecider:
 		return "the check-in"
 	case ChatUser:
 		return "the factory agent"

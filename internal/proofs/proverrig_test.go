@@ -206,7 +206,7 @@ func (r *rig) seedProver(p factoryd.Plan, status, caps string, rows ...factoryd.
 // proverCard creates plan1's card key with status.
 func (r *rig) proverCard(key, status string) {
 	r.t.Helper()
-	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: "c-" + key, Status: status, Repository: r.repo, Kind: "agent", Source: factoryd.SourcePlan,
+	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: "c-" + key, Status: status, Repository: r.repo, Kind: "agent", Source: kernel.SourcePlan,
 		Parent: plan1, PlanKey: key, Track: policy.TrackDirect}); err != nil {
 		r.t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func (r *rig) newProver(summary string) {
 	r.t.Helper()
 	ctx := context.Background()
 	if err := r.pg.CreateTask(ctx, kernel.Task{ID: proverTaskID, Status: "running", Objective: "size the doors", Repository: r.repo, SHA: "m0", Parent: plan1,
-		Process: "maintenance", Source: factoryd.SourceProver, Track: policy.TrackDirect, Kind: "agent", RequiredCapabilities: []string{policy.ClassProver}, BudgetEUR: 2}); err != nil {
+		Process: "maintenance", Source: kernel.SourceProver, Track: policy.TrackDirect, Kind: "agent", RequiredCapabilities: []string{policy.ClassProver}, BudgetEUR: 2}); err != nil {
 		r.t.Fatal(err)
 	}
 	if summary != "" {

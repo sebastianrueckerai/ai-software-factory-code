@@ -35,7 +35,7 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 	for i := range 8 {
 		key := fmt.Sprintf("c%d", i+1)
 		p.Cards = append(p.Cards, factoryd.PlanCard{Key: key, Title: "Build part " + key})
-		k := kernel.Task{ID: "t-" + key, Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: int64(41 + i), Source: factoryd.SourcePlan,
+		k := kernel.Task{ID: "t-" + key, Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: int64(41 + i), Source: kernel.SourcePlan,
 			Parent: plan.ID, PlanKey: key, Objective: "Build part " + key, CreatedAt: planned}
 		if i < 3 {
 			k.Status, k.FinishedAt = "done", &planned
@@ -126,7 +126,7 @@ func TestFinishedCardsOfferNothing(t *testing.T) {
 			Why: "The board needs it.", CreatedAt: ended.Add(-time.Hour), FinishedAt: &ended}}
 	}
 	failed := card("t-fail", 42, "failed")
-	failed.Source, failed.Parent, failed.PlanKey = factoryd.SourcePlan, "t-plan", "c2"
+	failed.Source, failed.Parent, failed.PlanKey = kernel.SourcePlan, "t-plan", "c2"
 	plan := card("t-plan", 40, "running")
 	plan.Track, plan.FinishedAt = policy.TrackPlan, nil
 	r.tasks.tasks = []factoryd.BoardTask{plan, card("t-done", 41, "done"), failed, card("t-closed", 43, "closed")}
@@ -436,9 +436,9 @@ func TestAHelpersStepIsTheFacesOneState(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	now := time.Now()
 	card := kernel.Task{ID: facefixtures.TaskID(2410), Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: facefixtures.Repository,
-		IssueNumber: 2410, Source: factoryd.SourceWebhook, Author: "alice", CreatedAt: now.Add(-time.Hour), Objective: "Export the board as CSV\n\nOne row per card."}
+		IssueNumber: 2410, Source: kernel.SourceWebhook, Author: "alice", CreatedAt: now.Add(-time.Hour), Objective: "Export the board as CSV\n\nOne row per card."}
 	screening := kernel.Task{ID: facefixtures.TaskID(2411), Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: facefixtures.Repository,
-		Source: factoryd.SourceScreening, Parent: card.ID, CreatedAt: now.Add(-time.Minute), Objective: "Screen #2410"}
+		Source: kernel.SourceScreening, Parent: card.ID, CreatedAt: now.Add(-time.Minute), Objective: "Screen #2410"}
 	s := galleryScene()
 	s.drawer, s.tasks = card.ID, []factoryd.BoardTask{{Task: card, SlotWait: "waits for its turn to start, 2 ahead (3 running)"}, {Task: screening}}
 	r.seedScene(s)

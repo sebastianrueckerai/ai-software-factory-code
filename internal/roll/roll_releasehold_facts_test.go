@@ -18,7 +18,7 @@ func rkPressRig(t *testing.T) *rkRig {
 }
 
 func rkFact(at time.Time, actor, via string, detail map[string]any) kernel.Event {
-	return kernel.Event{At: at, Repository: rkDemo, Kind: factoryd.EventProductionReleased, Actor: actor, Via: via, Detail: detail}
+	return kernel.Event{At: at, Repository: rkDemo, Kind: kernel.EventProductionReleased, Actor: actor, Via: via, Detail: detail}
 }
 
 func rkFactsAre(got, want []kernel.Event) bool {
@@ -55,15 +55,15 @@ func TestEachHoldIsRecordedFromItsFirstMerge(t *testing.T) {
 		t.Fatalf("held since %v, want 13:00", got)
 	}
 	r.at(15, 15)
-	if commit, err := r.k.DeployNow(ctx, rkDemo, "sebastian", factoryd.ViaButton, "member"); err != nil || commit != rkCommit {
+	if commit, err := r.k.DeployNow(ctx, rkDemo, "sebastian", kernel.ViaButton, "member"); err != nil || commit != rkCommit {
 		t.Fatalf("DeployNow = %q, %v; want %s", commit, err, rkCommit)
 	}
 	r.at(15, 16)
 	r.pass()
 
 	want := []kernel.Event{
-		rkFact(start.Add(90*time.Minute), "factoryd", factoryd.ViaFactoryd, map[string]any{"how": "closed", "held_since": "2026-10-29T10:30:00.5Z", "hours": 1.5}),
-		rkFact(rkAt(15, 15), "sebastian", factoryd.ViaButton, map[string]any{"how": "deploy_now", "held_since": "2026-10-29T13:00:00Z", "hours": 2.25, "commit": rkCommit, "decider": "member"}),
+		rkFact(start.Add(90*time.Minute), "factoryd", kernel.ViaFactoryd, map[string]any{"how": "closed", "held_since": "2026-10-29T10:30:00.5Z", "hours": 1.5}),
+		rkFact(rkAt(15, 15), "sebastian", kernel.ViaButton, map[string]any{"how": "deploy_now", "held_since": "2026-10-29T13:00:00Z", "hours": 2.25, "commit": rkCommit, "decider": "member"}),
 	}
 	if got := r.released(rkDemo); !rkFactsAre(got, want) {
 		t.Errorf("production_released rows %+v, want %+v", got, want)
@@ -109,11 +109,11 @@ func TestOneFactIsKeptPerHoldHoweverOftenPassesRepeat(t *testing.T) {
 	r.at(18, 31)
 	r.pass()
 	r.at(20, 30)
-	if _, err := r.k.DeployNow(ctx, rkDemo, "sebastian", factoryd.ViaButton, "member"); err != nil {
+	if _, err := r.k.DeployNow(ctx, rkDemo, "sebastian", kernel.ViaButton, "member"); err != nil {
 		t.Fatal(err)
 	}
 	r.at(20, 45)
-	if _, err := r.k.DeployNow(ctx, rkDemo, "sebastian", factoryd.ViaButton, "member"); err != nil {
+	if _, err := r.k.DeployNow(ctx, rkDemo, "sebastian", kernel.ViaButton, "member"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := r.row(rkDemo), (factoryd.Release{Repository: rkDemo, AsksAt: rkAt(9, 0), HeldSince: rkAt(20, 45), DeployNow: rkCommit}); !rkSame(got, want) {
@@ -126,10 +126,10 @@ func TestOneFactIsKeptPerHoldHoweverOftenPassesRepeat(t *testing.T) {
 	r.pass()
 
 	want := []kernel.Event{
-		rkFact(rkAt(18, 0), "factoryd", factoryd.ViaFactoryd, map[string]any{"how": "closed", "held_since": "2026-10-29T10:00:00Z", "hours": 8.0}),
-		rkFact(rkAt(20, 30), "sebastian", factoryd.ViaButton, map[string]any{"how": "deploy_now", "held_since": "2026-10-29T18:30:00Z", "hours": 2.0, "commit": rkCommit, "decider": "member"}),
-		rkFact(rkAt(20, 45), "sebastian", factoryd.ViaButton, map[string]any{"how": "deploy_now", "held_since": "2026-10-29T20:30:00Z", "hours": 0.25, "commit": rkCommit, "decider": "member"}),
-		rkFact(rkAt(21, 0), "factoryd", factoryd.ViaFactoryd, map[string]any{"how": "closed", "held_since": "2026-10-29T20:45:00Z", "hours": 0.25}),
+		rkFact(rkAt(18, 0), "factoryd", kernel.ViaFactoryd, map[string]any{"how": "closed", "held_since": "2026-10-29T10:00:00Z", "hours": 8.0}),
+		rkFact(rkAt(20, 30), "sebastian", kernel.ViaButton, map[string]any{"how": "deploy_now", "held_since": "2026-10-29T18:30:00Z", "hours": 2.0, "commit": rkCommit, "decider": "member"}),
+		rkFact(rkAt(20, 45), "sebastian", kernel.ViaButton, map[string]any{"how": "deploy_now", "held_since": "2026-10-29T20:30:00Z", "hours": 0.25, "commit": rkCommit, "decider": "member"}),
+		rkFact(rkAt(21, 0), "factoryd", kernel.ViaFactoryd, map[string]any{"how": "closed", "held_since": "2026-10-29T20:45:00Z", "hours": 0.25}),
 	}
 	if got := r.released(rkDemo); !rkFactsAre(got, want) {
 		t.Errorf("production_released rows %+v, want one per hold %+v", got, want)
@@ -164,7 +164,7 @@ func TestARefusedFactWriteLeavesTheHoldStanding(t *testing.T) {
 	r.allowFacts()
 	r.at(18, 5)
 	r.pass()
-	want := []kernel.Event{rkFact(rkAt(18, 5), "factoryd", factoryd.ViaFactoryd,
+	want := []kernel.Event{rkFact(rkAt(18, 5), "factoryd", kernel.ViaFactoryd,
 		map[string]any{"how": "closed", "held_since": "2026-10-29T10:00:00Z", "hours": (8*time.Hour + 5*time.Minute).Hours()})}
 	if got := r.released(rkDemo); !rkFactsAre(got, want) {
 		t.Fatalf("facts %+v, want the retried end once %+v", got, want)
@@ -178,7 +178,7 @@ func TestARefusedFactWriteLeavesTheHoldStanding(t *testing.T) {
 	r.pass()
 	r.refuseFacts()
 	r.at(20, 30)
-	commit, err := r.k.DeployNow(ctx, rkDemo, "sebastian", factoryd.ViaButton, "member")
+	commit, err := r.k.DeployNow(ctx, rkDemo, "sebastian", kernel.ViaButton, "member")
 	if err == nil || !strings.Contains(err.Error(), "production_released") || commit != "" {
 		t.Fatalf("DeployNow = %q, %v; want no commit and the refused fact as the press's error", commit, err)
 	}
@@ -187,10 +187,10 @@ func TestARefusedFactWriteLeavesTheHoldStanding(t *testing.T) {
 	}
 	r.allowFacts()
 	r.at(20, 40)
-	if commit, err := r.k.DeployNow(ctx, rkDemo, "sebastian", factoryd.ViaButton, "member"); err != nil || commit != rkCommit {
+	if commit, err := r.k.DeployNow(ctx, rkDemo, "sebastian", kernel.ViaButton, "member"); err != nil || commit != rkCommit {
 		t.Fatalf("DeployNow = %q, %v; want %s", commit, err, rkCommit)
 	}
-	want = append(want, rkFact(rkAt(20, 40), "sebastian", factoryd.ViaButton,
+	want = append(want, rkFact(rkAt(20, 40), "sebastian", kernel.ViaButton,
 		map[string]any{"how": "deploy_now", "held_since": "2026-10-29T18:30:00Z", "hours": (2*time.Hour + 10*time.Minute).Hours(), "commit": rkCommit, "decider": "member"}))
 	if got := r.released(rkDemo); !rkFactsAre(got, want) {
 		t.Fatalf("facts %+v, want one row per hold %+v", got, want)

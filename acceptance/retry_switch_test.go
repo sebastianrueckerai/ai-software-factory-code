@@ -59,7 +59,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 				mu.Lock()
 				woke = append(woke, id)
 				mu.Unlock()
-				return env.SignalWorkflowByID(factoryd.WorkflowID(id), factoryd.SignalProviderRetry, factoryd.TaskSignal{Author: "factoryd"})
+				return env.SignalWorkflowByID(kernel.WorkflowID(id), factoryd.SignalProviderRetry, factoryd.TaskSignal{Author: "factoryd"})
 			}
 			r.runner.RetryFreeze = (&factoryd.RetrySwitch{Freeze: watch, GatewayURL: gw.URL, Token: "factoryd-token"}).RetryFreeze
 
@@ -104,7 +104,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 					// session ends, so the run ends inside this session
 					closed := make(chan error, 1)
 					env.RegisterDelayedCallback(func() {
-						closed <- env.SignalWorkflowByID(factoryd.WorkflowID(in.TaskID), factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: parkMember})
+						closed <- env.SignalWorkflowByID(kernel.WorkflowID(in.TaskID), factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: parkMember})
 					}, 0)
 					res.Outcome = factoryd.OutcomeNoPush
 					return res, <-closed
@@ -122,7 +122,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 				var runs []workflow.ChildWorkflowFuture
 				for _, id := range cards {
 					runs = append(runs, workflow.ExecuteChildWorkflow(workflow.WithChildOptions(ctx,
-						workflow.ChildWorkflowOptions{WorkflowID: factoryd.WorkflowID(id)}), "TaskWorkflow", id))
+						workflow.ChildWorkflowOptions{WorkflowID: kernel.WorkflowID(id)}), "TaskWorkflow", id))
 				}
 				finals := make([]string, len(runs))
 				for i, run := range runs {
@@ -253,7 +253,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 				t.Errorf("provider calls %v, want the arm, the re-arm and both probes of the success", calls)
 			}
 			rows, err := r.store.DB().QueryContext(ctx, `SELECT kind, CASE WHEN kind = $1 THEN COALESCE(task_id, '') ELSE COALESCE(detail->>'reset', '') END FROM events
-				WHERE kind IN ('class_frozen', 'class_resumed', $1) ORDER BY id`, factoryd.EventQuestionAsked)
+				WHERE kind IN ('class_frozen', 'class_resumed', $1) ORDER BY id`, kernel.EventQuestionAsked)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -269,7 +269,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 			if err := rows.Err(); err != nil {
 				t.Fatal(err)
 			}
-			asked := factoryd.EventQuestionAsked + " " + fc.ID
+			asked := kernel.EventQuestionAsked + " " + fc.ID
 			if want := []string{"class_frozen " + first.Format(time.RFC3339), asked, "class_resumed " + first.Format(time.RFC3339),
 				"class_frozen " + renewed.Format(time.RFC3339), asked, "class_resumed " + renewed.Format(time.RFC3339)}; !slices.Equal(spine, want) {
 				t.Errorf("the rows = %q, want %q: each press resumed the hold it cleared, and the freeze card alone asked, once for each hold", spine, want)
@@ -282,12 +282,12 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 			if n := len(slices.DeleteFunc(slices.Clone(fj.comments), func(c string) bool { return c != pressSaid })); n != 2 {
 				t.Errorf("the card's comments %q hold %d press closes, want one per press: %q", fj.comments, n, pressSaid)
 			}
-			via := factoryd.ViaButton
+			via := kernel.ViaButton
 			if entry.chat {
-				via = factoryd.ViaChat
+				via = kernel.ViaChat
 			}
 			presses, err := r.store.DB().QueryContext(ctx, `SELECT concat_ws(' ', task_id, actor, via, detail->>'class', detail->>'closed', detail->>'woken', detail->>'frozen')
-				FROM events WHERE kind = $1 ORDER BY id`, factoryd.EventFreezeRetried)
+				FROM events WHERE kind = $1 ORDER BY id`, kernel.EventFreezeRetried)
 			if err != nil {
 				t.Fatal(err)
 			}

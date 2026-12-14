@@ -151,13 +151,13 @@ func (s *projectsStore) EndProjectWork(ctx context.Context, repository, reason s
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(array_agg(t.id ORDER BY t.id), '{}') FROM tasks t
 		WHERE t.repository = $1 AND EXISTS (SELECT 1 FROM plan_revisions WHERE task_id = t.id)
-		AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = t.id AND kind = $2)`, repository, EventPlanClosed).Scan(pgtype.NewMap().SQLScanner(&w.Plans)); err != nil {
+		AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = t.id AND kind = $2)`, repository, kernel.EventPlanClosed).Scan(pgtype.NewMap().SQLScanner(&w.Plans)); err != nil {
 		return w, err
 	}
 	var closed []kernel.Event
 	for _, id := range w.Plans {
-		e, _, err := s.insertEvent(ctx, tx, kernel.Event{Repository: repository, TaskID: id, Kind: EventPlanClosed,
-			Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"criteria": 0, "reason": reason}})
+		e, _, err := s.insertEvent(ctx, tx, kernel.Event{Repository: repository, TaskID: id, Kind: kernel.EventPlanClosed,
+			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"criteria": 0, "reason": reason}})
 		if err != nil {
 			return w, err
 		}

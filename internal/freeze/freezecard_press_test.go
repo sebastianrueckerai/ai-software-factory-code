@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -17,7 +16,7 @@ func (r *rig) neighbour(id, repository, class string) kernel.Task {
 	r.t.Helper()
 	is := r.f.AddIssue(repository, r.f.BotUser, "neighbour", "body")
 	c := kernel.Task{ID: id, Kind: "human", Status: "waiting-human", RiskClass: "standard", Repository: repository, IssueNumber: is.Number,
-		Source: factoryd.SourceFreezeCard, Author: "factory-agent", Objective: strings.NewReplacer("%s", class).Replace(freezeFace)}
+		Source: kernel.SourceFreezeCard, Author: "factory-agent", Objective: strings.NewReplacer("%s", class).Replace(freezeFace)}
 	create(r.t, r.s, c)
 	return c
 }
@@ -77,7 +76,7 @@ func TestARetryPressClosesTheClassesCardAtOnceAndAFirstRefusalReopensIt(t *testi
 	if n := r.count(card, "holds the class again after the retry"); n != 1 || state(r.f, "sf/acme", card.IssueNumber) != "open" {
 		t.Errorf("re-arm comments %d, issue %s, want one and open", n, state(r.f, "sf/acme", card.IssueNumber))
 	}
-	asked := events(t, r.s, card.ID, factoryd.EventQuestionAsked)
+	asked := events(t, r.s, card.ID, kernel.EventQuestionAsked)
 	if len(asked) != 2 {
 		t.Fatalf("asks %d, want the reopened card's second", len(asked))
 	}

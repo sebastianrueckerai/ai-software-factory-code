@@ -133,11 +133,11 @@ func TestExportFixtureOfASeededCardEqualsItsGolden(t *testing.T) {
 	detail := map[string]any{"pool": true, "rung": 3, "case_id": c.ID}
 	if err := g.store.ResolveCase(ctx, c.ID, factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "answer": "extend it by one"}, Reason: "the third attempt was close"},
 		&factoryd.CaseDraw{Rung: 3, Extend: policy.Draw{Sessions: 1}, FundEUR: 1.5, PolicyCeiling: 10,
-			Event: kernel.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Actor: "sebastian", Via: factoryd.ViaConsole, Detail: detail}},
+			Event: kernel.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Actor: "sebastian", Via: kernel.ViaConsole, Detail: detail}},
 		&factoryd.CaseStep{Rung: 3, Actor: "sebastian", Decision: factoryd.ActExtend, Grounds: "one more session", Outcome: factoryd.StepResolved}, nil); err != nil {
 		t.Fatalf("ResolveCase: %v", err)
 	}
-	recordAll(t, g.store, kernel.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Kind: factoryd.EventSessionGranted, Actor: "sebastian", Via: factoryd.ViaConsole,
+	recordAll(t, g.store, kernel.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Kind: kernel.EventSessionGranted, Actor: "sebastian", Via: kernel.ViaConsole,
 		At: fixtureAt(50), Detail: map[string]any{"action": factoryd.ActExtend, "case_id": c.ID, "answer": "one more session, 1.50 EUR"}})
 
 	got, err := g.ex.Export(ctx, "sf/r", 1410)
@@ -218,7 +218,7 @@ func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 	if err := g.store.AddTaskDeps(ctx, "t-lk", []string{"t-dep"}); err != nil {
 		t.Fatal(err)
 	}
-	g.event(t, "t-dep", 1401, 5, factoryd.EventTaskEnded, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"reason": canary()})
+	g.event(t, "t-dep", 1401, 5, kernel.EventTaskEnded, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"reason": canary()})
 
 	g.session(t, "t-lk", 1, 1, 11, "no_push", "", canary())
 	g.line(t, "t-lk", 12, factoryd.StepProviderRefused, map[string]any{"status": "429", "reason": canary(), "backoff_s": 30})
@@ -235,9 +235,9 @@ func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 	if _, err := g.store.OpenApproval(ctx, factoryd.ApprovalRequest{Kind: factoryd.ApprovalMerge, TaskID: "t-lk", Project: "sf/r", PRNumber: 3, Spec: spec}); err != nil {
 		t.Fatal(err)
 	}
-	g.event(t, "t-lk", 1420, 20, factoryd.EventModelReview, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "c2", "reviewed": false, "reason": canary()})
-	g.event(t, "t-lk", 1420, 21, factoryd.EventGateAudit, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "c2", "ran": false, "reason": canary()})
-	g.event(t, "t-lk", 1420, 22, factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd,
+	g.event(t, "t-lk", 1420, 20, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c2", "reviewed": false, "reason": canary()})
+	g.event(t, "t-lk", 1420, 21, kernel.EventGateAudit, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c2", "ran": false, "reason": canary()})
+	g.event(t, "t-lk", 1420, 22, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd,
 		map[string]any{"ask": canary(), "why": canary(), "recommendation": canary(), "reason": canary(), "case_kind": "other"})
 	c, _, err := g.store.OpenCase(ctx, factoryd.Case{TaskID: "t-lk", Repository: "sf/r", Kind: factoryd.CaseOther, StateKey: canary(), Problem: canary(),
 		Facts: map[string]any{"nested": map[string]any{"list": []any{canary()}}, canary(): "key"}})
@@ -248,8 +248,8 @@ func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 		&factoryd.CaseStep{Rung: 2, Actor: "sebastian", Found: canary(), Decision: canary(), Grounds: canary(), Outcome: factoryd.StepResolved}, nil); err != nil {
 		t.Fatal(err)
 	}
-	g.event(t, "t-lk", 1420, 30, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaChat, map[string]any{"case_id": c.ID, "answer": canary()})
-	g.event(t, "t-lk", 1420, 31, factoryd.EventCardClosed, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"reason": canary()})
+	g.event(t, "t-lk", 1420, 30, kernel.EventQuestionAnswered, "sebastian", kernel.ViaChat, map[string]any{"case_id": c.ID, "answer": canary()})
+	g.event(t, "t-lk", 1420, 31, kernel.EventCardClosed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"reason": canary()})
 
 	_, body := g.export(t, 1420)
 	for _, leak := range []string{"user:pass", "abc123def456", "wide789ghi012", "wide0123456789abcdef", "https://"} {
@@ -277,7 +277,7 @@ func TestExportFixtureMasksConfiguredTerms(t *testing.T) {
 	ctx := context.Background()
 	g := newFixtureSeed(t, "t-mk", 1430)
 	g.ex.Hosts = []string{"forgejo.internal.example"}
-	g.event(t, "t-mk", 1430, 5, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaConsole, map[string]any{"answer": "ok"})
+	g.event(t, "t-mk", 1430, 5, kernel.EventQuestionAnswered, "sebastian", kernel.ViaConsole, map[string]any{"answer": "ok"})
 	c, _, err := g.store.OpenCase(ctx, factoryd.Case{TaskID: "t-mk", Repository: "sf/r", Kind: factoryd.CaseOther, StateKey: "k",
 		Problem: "Sebastian approved sf/r and sf/other; carol saw https://forgejo.internal.example/sf/r/pulls/3 and forgejo.internal.example:3000",
 		Facts:   map[string]any{"requested_by": "sebastian"}})
@@ -341,10 +341,10 @@ func TestExportFixtureReadsGatesFromFactRows(t *testing.T) {
 	g.line(t, "t-gt", 10, "model_review", map[string]any{"commit": "c1", "verdict": "concerns", "findings": []string{findingA}, "round": 1})
 	g.line(t, "t-gt", 11, "audit", map[string]any{"commit": "c1", "verdict": "findings", "findings": []factoryd.AuditFinding{{Item: "x lacks y"}}})
 	g.line(t, "t-gt", 30, "audit", map[string]any{"commit": "c3", "verdict": "findings", "findings": []factoryd.AuditFinding{{Item: "the audit gave no verdict"}}})
-	g.event(t, "t-gt", 1450, 10, factoryd.EventModelReview, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "c1", "round": 1, "reviewed": true, "verdict": "concerns"})
-	g.event(t, "t-gt", 1450, 11, factoryd.EventGateAudit, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "c1", "ran": true, "verdict": "findings"})
-	g.event(t, "t-gt", 1450, 20, factoryd.EventModelReview, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "c2", "round": 1, "reviewed": false, "reason": "the card's budget refused the call"})
-	g.event(t, "t-gt", 1450, 21, factoryd.EventGateAudit, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "c2", "ran": false, "reason": "the provider refused: 429"})
+	g.event(t, "t-gt", 1450, 10, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c1", "round": 1, "reviewed": true, "verdict": "concerns"})
+	g.event(t, "t-gt", 1450, 11, kernel.EventGateAudit, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c1", "ran": true, "verdict": "findings"})
+	g.event(t, "t-gt", 1450, 20, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c2", "round": 1, "reviewed": false, "reason": "the card's budget refused the call"})
+	g.event(t, "t-gt", 1450, 21, kernel.EventGateAudit, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c2", "ran": false, "reason": "the provider refused: 429"})
 	got, _ := g.export(t, 1450)
 	want := []factoryd.FixtureGate{
 		{Head: "c1", Gate: "review", Verdict: "concerns", Findings: []factoryd.FixtureFinding{{Text: findingA, ID: idA}}},
@@ -375,27 +375,27 @@ func TestExportFixtureHoldsRefusalsInTheirSession(t *testing.T) {
 func TestExportFixtureNamesAnApprovalDecisionsRequestKind(t *testing.T) {
 	ctx := context.Background()
 	g := newFixtureSeed(t, "t-an", 1460)
-	g.event(t, "t-an", 1460, 10, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaChat, map[string]any{"answer": "yes"})
-	g.event(t, "t-an", 1460, 14, factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 3})
-	g.event(t, "t-an", 1460, 20, factoryd.EventMergeApproved, "sebastian", factoryd.ViaConsole, map[string]any{"pr": 3})
-	g.event(t, "t-an", 1460, 24, factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 4})
-	g.event(t, "t-an", 1460, 30, factoryd.EventMergeDenied, "sebastian", factoryd.ViaConsole, map[string]any{"pr": 4})
-	g.event(t, "t-an", 1460, 34, factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalPlan})
-	g.event(t, "t-an", 1460, 36, factoryd.EventPlanChangesRequested, "sebastian", factoryd.ViaConsole, map[string]any{"reason": "split it"})
-	g.event(t, "t-an", 1460, 38, factoryd.EventCardClosed, "sebastian", factoryd.ViaConsole, map[string]any{"note": "superseded"})
-	g.event(t, "t-an", 1460, 44, factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 5})
-	g.event(t, "t-an", 1460, 50, factoryd.EventCardClosed, "sebastian", factoryd.ViaConsole, map[string]any{"note": "closed"})
+	g.event(t, "t-an", 1460, 10, kernel.EventQuestionAnswered, "sebastian", kernel.ViaChat, map[string]any{"answer": "yes"})
+	g.event(t, "t-an", 1460, 14, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 3})
+	g.event(t, "t-an", 1460, 20, kernel.EventMergeApproved, "sebastian", kernel.ViaConsole, map[string]any{"pr": 3})
+	g.event(t, "t-an", 1460, 24, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 4})
+	g.event(t, "t-an", 1460, 30, kernel.EventMergeDenied, "sebastian", kernel.ViaConsole, map[string]any{"pr": 4})
+	g.event(t, "t-an", 1460, 34, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalPlan})
+	g.event(t, "t-an", 1460, 36, kernel.EventPlanChangesRequested, "sebastian", kernel.ViaConsole, map[string]any{"reason": "split it"})
+	g.event(t, "t-an", 1460, 38, kernel.EventCardClosed, "sebastian", kernel.ViaConsole, map[string]any{"note": "superseded"})
+	g.event(t, "t-an", 1460, 44, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 5})
+	g.event(t, "t-an", 1460, 50, kernel.EventCardClosed, "sebastian", kernel.ViaConsole, map[string]any{"note": "closed"})
 	if _, err := g.store.DB().ExecContext(ctx, `DELETE FROM cases WHERE task_id = 't-an'`); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := g.export(t, 1460)
 	want := []factoryd.FixtureAnswer{
-		{AtS: 600, By: factoryd.RoleProjectAgent, Action: factoryd.EventQuestionAnswered, Args: map[string]any{}, Note: "yes"},
-		{AtS: 1200, By: factoryd.RoleHuman, CaseKind: "merge_approval", Action: factoryd.EventMergeApproved, Args: map[string]any{}},
-		{AtS: 1800, By: factoryd.RoleHuman, CaseKind: "merge_approval", Action: factoryd.EventMergeDenied, Args: map[string]any{}},
-		{AtS: 2160, By: factoryd.RoleHuman, CaseKind: "plan_confirmation", Action: factoryd.EventPlanChangesRequested, Args: map[string]any{}, Note: typed("split it")},
-		{AtS: 2280, By: factoryd.RoleHuman, Action: factoryd.EventCardClosed, Args: map[string]any{}, Note: typed("superseded")},
-		{AtS: 3000, By: factoryd.RoleHuman, Action: factoryd.EventCardClosed, Args: map[string]any{}, Note: typed("closed")},
+		{AtS: 600, By: factoryd.RoleProjectAgent, Action: kernel.EventQuestionAnswered, Args: map[string]any{}, Note: "yes"},
+		{AtS: 1200, By: factoryd.RoleHuman, CaseKind: "merge_approval", Action: kernel.EventMergeApproved, Args: map[string]any{}},
+		{AtS: 1800, By: factoryd.RoleHuman, CaseKind: "merge_approval", Action: kernel.EventMergeDenied, Args: map[string]any{}},
+		{AtS: 2160, By: factoryd.RoleHuman, CaseKind: "plan_confirmation", Action: kernel.EventPlanChangesRequested, Args: map[string]any{}, Note: typed("split it")},
+		{AtS: 2280, By: factoryd.RoleHuman, Action: kernel.EventCardClosed, Args: map[string]any{}, Note: typed("superseded")},
+		{AtS: 3000, By: factoryd.RoleHuman, Action: kernel.EventCardClosed, Args: map[string]any{}, Note: typed("closed")},
 	}
 	if !reflect.DeepEqual(got.Answers, want) {
 		t.Fatalf("answers = %+v\nwant %+v", got.Answers, want)
@@ -517,7 +517,7 @@ func TestExportFixtureMasksLoginsFromEverySource(t *testing.T) {
 	if _, err := g.store.DB().ExecContext(ctx, `UPDATE tasks SET author = 'frank' WHERE id = 't-lg'`); err != nil {
 		t.Fatal(err)
 	}
-	g.event(t, "t-lg", 1490, 5, factoryd.EventCardCommented, "erin", factoryd.ViaConsole, map[string]any{})
+	g.event(t, "t-lg", 1490, 5, kernel.EventCardCommented, "erin", kernel.ViaConsole, map[string]any{})
 	c, _, err := g.store.OpenCase(ctx, factoryd.Case{TaskID: "t-lg", Repository: "sf/r", Kind: factoryd.CaseOther, StateKey: "k", Problem: "dora erin frank gina hank"})
 	if err != nil {
 		t.Fatal(err)
@@ -603,8 +603,8 @@ func TestExportFixtureOfAPlanCardsSuccessorNamesItsPlan(t *testing.T) {
 // The brief's label names who wrote it.
 func TestExportFixtureLabelsABriefByItsAuthor(t *testing.T) {
 	for source, want := range map[string]string{
-		"webhook": "[written by a person, 5 bytes]", factoryd.SourcePlan: "[written by a model, 5 bytes]", factoryd.SourceChat: "[written by a model, 5 bytes]",
-		factoryd.SourceAlert: "[written by factoryd, 5 bytes]", factoryd.SourceRoll: "[written by factoryd, 5 bytes]", factoryd.SourceScreening: "[written by factoryd, 5 bytes]",
+		"webhook": "[written by a person, 5 bytes]", kernel.SourcePlan: "[written by a model, 5 bytes]", kernel.SourceChat: "[written by a model, 5 bytes]",
+		kernel.SourceAlert: "[written by factoryd, 5 bytes]", kernel.SourceRoll: "[written by factoryd, 5 bytes]", kernel.SourceScreening: "[written by factoryd, 5 bytes]",
 		"chain-repair": "[written by factoryd, 5 bytes]", "chain-stall": "[written by factoryd, 5 bytes]", "config": "[written by factoryd, 5 bytes]",
 		"roll-refused": "[written by factoryd, 5 bytes]", "roll-failed": "[written by factoryd, 5 bytes]", "image_removal": "[written by factoryd, 5 bytes]",
 		"production-held": "[written by factoryd, 5 bytes]", "routine": "[written by factoryd, 5 bytes]",
@@ -625,8 +625,8 @@ func TestExportFixtureMatchesRoundsAndSortsByTime(t *testing.T) {
 	g.line(t, "t-rd", 5, "audit", map[string]any{"commit": "c0", "verdict": "findings", "findings": []factoryd.AuditFinding{{Item: "old audit"}}})
 	g.line(t, "t-rd", 10, "model_review", map[string]any{"commit": "c1", "verdict": "concerns", "findings": []string{"first round"}, "round": 1})
 	g.line(t, "t-rd", 12, "model_review", map[string]any{"commit": "c1", "verdict": "concerns", "findings": []string{"second round"}, "round": 2})
-	g.event(t, "t-rd", 1520, 12, factoryd.EventModelReview, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "c1", "round": 2, "reviewed": true, "verdict": "concerns"})
-	g.event(t, "t-rd", 1520, 10, factoryd.EventModelReview, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "c1", "round": 1, "reviewed": true, "verdict": "concerns"})
+	g.event(t, "t-rd", 1520, 12, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c1", "round": 2, "reviewed": true, "verdict": "concerns"})
+	g.event(t, "t-rd", 1520, 10, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c1", "round": 1, "reviewed": true, "verdict": "concerns"})
 	got, _ := g.export(t, 1520)
 	var heads, texts []string
 	for _, gate := range got.Gates {
@@ -662,9 +662,9 @@ func TestExportFixtureMasksKeysAndKeepsCollidingKeys(t *testing.T) {
 // the plan confirmation.
 func TestExportFixtureNamesADecisionsKindWithNoRequestBefore(t *testing.T) {
 	g := newFixtureSeed(t, "t-nr", 1540)
-	g.event(t, "t-nr", 1540, 10, factoryd.EventMergeApproved, "sebastian", factoryd.ViaConsole, map[string]any{})
-	g.event(t, "t-nr", 1540, 20, factoryd.EventMergeDenied, "sebastian", factoryd.ViaConsole, map[string]any{})
-	g.event(t, "t-nr", 1540, 30, factoryd.EventPlanChangesRequested, "sebastian", factoryd.ViaConsole, map[string]any{})
+	g.event(t, "t-nr", 1540, 10, kernel.EventMergeApproved, "sebastian", kernel.ViaConsole, map[string]any{})
+	g.event(t, "t-nr", 1540, 20, kernel.EventMergeDenied, "sebastian", kernel.ViaConsole, map[string]any{})
+	g.event(t, "t-nr", 1540, 30, kernel.EventPlanChangesRequested, "sebastian", kernel.ViaConsole, map[string]any{})
 	got, _ := g.export(t, 1540)
 	var kinds []string
 	for _, a := range got.Answers {
@@ -680,11 +680,11 @@ func TestExportFixtureNamesADecisionsKindWithNoRequestBefore(t *testing.T) {
 // request included.
 func TestExportFixtureKeepsADecisionsOwnKind(t *testing.T) {
 	g := newFixtureSeed(t, "t-rs", 1550)
-	g.event(t, "t-rs", 1550, 10, factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 3})
-	g.event(t, "t-rs", 1550, 12, factoryd.EventApprovalRequested, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalPlan})
-	g.event(t, "t-rs", 1550, 20, factoryd.EventMergeApproved, "sebastian", factoryd.ViaConsole, map[string]any{"pr": 3})
-	g.event(t, "t-rs", 1550, 30, factoryd.EventMergeApproved, "sebastian", factoryd.ViaConsole, map[string]any{"kind": factoryd.ApprovalResource})
-	g.event(t, "t-rs", 1550, 40, factoryd.EventMergeDenied, "sebastian", factoryd.ViaConsole, map[string]any{"kind": factoryd.ApprovalResource})
+	g.event(t, "t-rs", 1550, 10, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 3})
+	g.event(t, "t-rs", 1550, 12, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalPlan})
+	g.event(t, "t-rs", 1550, 20, kernel.EventMergeApproved, "sebastian", kernel.ViaConsole, map[string]any{"pr": 3})
+	g.event(t, "t-rs", 1550, 30, kernel.EventMergeApproved, "sebastian", kernel.ViaConsole, map[string]any{"kind": factoryd.ApprovalResource})
+	g.event(t, "t-rs", 1550, 40, kernel.EventMergeDenied, "sebastian", kernel.ViaConsole, map[string]any{"kind": factoryd.ApprovalResource})
 	got, _ := g.export(t, 1550)
 	var kinds []string
 	for _, a := range got.Answers {
@@ -816,10 +816,10 @@ func TestExportFixtureRefusalsClearOnTheirNamedList(t *testing.T) {
 // reach it.
 func TestExportFixtureGivesACloseAfterAnAskNoKind(t *testing.T) {
 	g := newFixtureSeed(t, "t-ck", 1590)
-	g.event(t, "t-ck", 1590, 5, factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"ask": "Extend?", "case_kind": string(factoryd.CaseSessionCap), "reason": "capped"})
-	g.event(t, "t-ck", 1590, 10, factoryd.EventCardClosed, "sebastian", factoryd.ViaConsole, map[string]any{"note": "no"})
+	g.event(t, "t-ck", 1590, 5, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"ask": "Extend?", "case_kind": string(factoryd.CaseSessionCap), "reason": "capped"})
+	g.event(t, "t-ck", 1590, 10, kernel.EventCardClosed, "sebastian", kernel.ViaConsole, map[string]any{"note": "no"})
 	got, _ := g.export(t, 1590)
-	if got.Asks[0].CaseKind != "session_cap" || got.Answers[0].Action != factoryd.EventCardClosed || got.Answers[0].CaseKind != "" {
+	if got.Asks[0].CaseKind != "session_cap" || got.Answers[0].Action != kernel.EventCardClosed || got.Answers[0].CaseKind != "" {
 		t.Fatalf("asks %+v, answers %+v; want the ask a session_cap and the close no kind", got.Asks, got.Answers)
 	}
 }
@@ -852,7 +852,7 @@ func TestExportFixtureMasksRulingCitationsAndKeepsIdsOfTheMaskedText(t *testing.
 	g.line(t, "t-rc", 14, "checkin", map[string]any{"round": 1, "decision": "handover", "reason_kind": "findings", "reason": "stands",
 		"verdicts": map[string]any{cited: map[string]any{"state": "confirmed"}},
 		"record":   map[string]any{"session": "ck1", "parent_session": "s1", "moment": "review", "decision": "handover"}})
-	g.event(t, "t-rc", 1562, 12, factoryd.EventModelReview, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "1111111", "round": 1, "reviewed": true, "verdict": "concerns"})
+	g.event(t, "t-rc", 1562, 12, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "1111111", "round": 1, "reviewed": true, "verdict": "concerns"})
 	got, body := g.export(t, 1562)
 	if strings.Contains(strings.ToLower(body), "ruling "+"3") || strings.Contains(body, "R"+"12") {
 		t.Errorf("the export cites a ruling by number:\n%s", body)
@@ -875,7 +875,7 @@ func TestExportFixtureRefusesFindingsThatMaskToOneText(t *testing.T) {
 	a, b := "docs/plan.md: ruling "+"326 is not delivered", "docs/plan.md: ruling "+"327 is not delivered"
 	g.session(t, "t-cl", 1, 1, 11, "pushed", "1111111", "first push")
 	g.line(t, "t-cl", 12, "model_review", map[string]any{"commit": "1111111", "verdict": "concerns", "findings": []string{a, b}, "round": 1})
-	g.event(t, "t-cl", 1563, 12, factoryd.EventModelReview, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"commit": "1111111", "round": 1, "reviewed": true, "verdict": "concerns"})
+	g.event(t, "t-cl", 1563, 12, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "1111111", "round": 1, "reviewed": true, "verdict": "concerns"})
 	_, err := g.ex.Export(context.Background(), "sf/r", 1563)
 	if err == nil || !strings.Contains(err.Error(), factoryd.FindingID(a)) || !strings.Contains(err.Error(), factoryd.FindingID(b)) {
 		t.Fatalf("Export = %v, want a refusal naming %s and %s", err, factoryd.FindingID(a), factoryd.FindingID(b))
@@ -914,9 +914,9 @@ func typed(s string) string { return written("a person", s) }
 
 func briefAuthor(source string) string {
 	switch source {
-	case "", factoryd.SourceWebhook, factoryd.SourceAPI, factoryd.SourceSuccessor:
+	case "", kernel.SourceWebhook, kernel.SourceAPI, kernel.SourceSuccessor:
 		return "a person"
-	case factoryd.SourcePlan, factoryd.SourceChat, factoryd.SourceDelegate:
+	case kernel.SourcePlan, kernel.SourceChat, kernel.SourceDelegate:
 		return "a model"
 	}
 	return "factoryd"
@@ -926,10 +926,10 @@ func briefAuthor(source string) string {
 // source. A plain answer takes the kind of the newest ask.
 func TestExportFixtureTakesAnAsksKindFromItsCase(t *testing.T) {
 	g := newFixtureSeed(t, "t-ak", 1610)
-	g.event(t, "t-ak", 1610, 5, factoryd.EventQuestionAsked, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"ask": "Extend?", "case_kind": string(factoryd.CaseSessionCap), "reason": "capped"})
-	g.event(t, "t-ak", 1610, 6, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaConsole, map[string]any{"answer": "yes"})
-	g.event(t, "t-ak", 1610, 7, factoryd.EventQuestionAsked, "agent", factoryd.ViaChat, map[string]any{"ask": "Raise the budget?", "source": "chat", "why": "short"})
-	g.event(t, "t-ak", 1610, 8, factoryd.EventQuestionAnswered, "sebastian", factoryd.ViaChat, map[string]any{"answer": "yes"})
+	g.event(t, "t-ak", 1610, 5, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"ask": "Extend?", "case_kind": string(factoryd.CaseSessionCap), "reason": "capped"})
+	g.event(t, "t-ak", 1610, 6, kernel.EventQuestionAnswered, "sebastian", kernel.ViaConsole, map[string]any{"answer": "yes"})
+	g.event(t, "t-ak", 1610, 7, kernel.EventQuestionAsked, "agent", kernel.ViaChat, map[string]any{"ask": "Raise the budget?", "source": "chat", "why": "short"})
+	g.event(t, "t-ak", 1610, 8, kernel.EventQuestionAnswered, "sebastian", kernel.ViaChat, map[string]any{"answer": "yes"})
 	got, _ := g.export(t, 1610)
 	if len(got.Asks) != 2 || got.Asks[0].CaseKind != "session_cap" || got.Asks[1].CaseKind != "agent_escalate" || got.Asks[1].Source != "chat" {
 		t.Fatalf("asks = %+v, want session_cap and the chat's agent_escalate", got.Asks)
@@ -964,7 +964,7 @@ func TestExportFixtureRoleOfACaseStepFollowsItsRung(t *testing.T) {
 // A card an alert opened has factoryd as the author of its objective.
 func TestExportFixtureNamesFactorydAsTheAuthorOfAnAlertsObjective(t *testing.T) {
 	g := newFixtureSeed(t, "t-al", 1630)
-	g.extra(t, kernel.Task{ID: "t-al2", IssueNumber: 1631, Source: factoryd.SourceAlert, Objective: "Disk is full."})
+	g.extra(t, kernel.Task{ID: "t-al2", IssueNumber: 1631, Source: kernel.SourceAlert, Objective: "Disk is full."})
 	got, _ := g.export(t, 1631)
 	if want := "[written by factoryd, 13 bytes]"; got.Card.Objective != want {
 		t.Fatalf("objective = %q, want %q", got.Card.Objective, want)

@@ -83,7 +83,7 @@ func TestImagerFilesOneRemovalCardForAnUnusedImage(t *testing.T) {
 		}
 		row, _ := r.Pin("demo-app", "browser")
 		card, ok := r.Card(row.RemovalTask)
-		if !ok || card.Source != factoryd.SourceImageRemoval || card.Repository != imagerDemoRepo || card.IssueNumber != issues[0].Number || card.Status != "queued" ||
+		if !ok || card.Source != kernel.SourceImageRemoval || card.Repository != imagerDemoRepo || card.IssueNumber != issues[0].Number || card.Status != "queued" ||
 			card.Objective != title+"\n\n"+body || card.Parent != "" || card.Rung != factoryd.RungCheap || card.BudgetEUR <= 0 {
 			t.Fatalf("the card %+v", card)
 		}
@@ -134,7 +134,7 @@ func TestImagerFilesTheRemovalCardUnderItsRowsID(t *testing.T) {
 		r.Pass()
 		row, _ = r.Pin("demo-app", "browser")
 		card, ok := r.Card(id)
-		if !ok || card.Source != factoryd.SourceImageRemoval || len(r.Issues()) != 1 || row.RemovalTask != id {
+		if !ok || card.Source != kernel.SourceImageRemoval || len(r.Issues()) != 1 || row.RemovalTask != id {
 			t.Fatalf("card %+v, issues %d, row %+v; want the one card under %s", card, len(r.Issues()), row, id)
 		}
 	})

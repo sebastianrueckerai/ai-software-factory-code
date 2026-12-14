@@ -52,7 +52,7 @@ func (f *fakeMerges) MergedEvents(_ context.Context, after int64, limit int) ([]
 // once per version; it passes the merges every poll.
 func TestTheLoopRunsTheClocks(t *testing.T) {
 	w := newWorld(t, fixtureTree(t), nil)
-	merges := &fakeMerges{rows: []kernel.Event{{ID: 9, Repository: "sf/" + codeProject, Kind: factoryd.EventPullRequestMerged}}}
+	merges := &fakeMerges{rows: []kernel.Event{{ID: 9, Repository: "sf/" + codeProject, Kind: kernel.EventPullRequestMerged}}}
 	now := at
 	tree := w.tree
 	v := policy.Version{ID: 7, Tree: tree, ActivatedAt: at.Add(-time.Hour)}

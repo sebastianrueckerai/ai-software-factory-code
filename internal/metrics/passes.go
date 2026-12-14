@@ -1,10 +1,12 @@
-package factoryd
+package metrics
 
 import (
 	"context"
 	"log"
 	"sync"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // Passes runs factoryd's periodic passes, each on its own goroutine under a
@@ -77,7 +79,7 @@ func (p *Passes) once(ctx context.Context, name string, boundOf func() time.Dura
 	case <-run.Done():
 		if run.Err() == context.DeadlineExceeded {
 			p.setLate(name)
-			log.Printf("pass %s: still running at its bound of %s, so its context is cancelled", name, DurationText(bound))
+			log.Printf("pass %s: still running at its bound of %s, so its context is cancelled", name, textutil.DurationText(bound))
 		}
 		err = <-done
 	}
@@ -88,7 +90,7 @@ func (p *Passes) once(ctx context.Context, name string, boundOf func() time.Dura
 	took := end.Sub(start)
 	late := took > bound || run.Err() == context.DeadlineExceeded
 	if late {
-		log.Printf("pass %s: ended %s over its bound of %s", name, (took - bound).Round(time.Millisecond), DurationText(bound))
+		log.Printf("pass %s: ended %s over its bound of %s", name, (took - bound).Round(time.Millisecond), textutil.DurationText(bound))
 	}
 	p.mark(name, end, late)
 }

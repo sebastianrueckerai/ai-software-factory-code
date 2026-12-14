@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // The factory's own project deploys by its rolls: its deploys are the
@@ -34,8 +35,8 @@ func TestTheFactorysOwnProjectDeploysByItsRolls(t *testing.T) {
 	if r.Deploys != r.SelfDeploys {
 		t.Fatalf("deploys = %+v, want the self-deploys %+v", r.Deploys, r.SelfDeploys)
 	}
-	wantFigure(t, "self deploys", r.SelfDeploys, factoryd.Figure{Value: 1, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 0, 1, 1, 1}})
+	wantFigure(t, "self deploys", r.SelfDeploys, metrics.Figure{Value: 1, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 0, 1, 1, 1}})
 	// s-2: Oct 2 10:00 to the last image live Oct 7 08:10 is 118 h 10 min; s-3: 2 h
-	wantFigure(t, "lead time", r.LeadTime, factoryd.Figure{Value: 118*hour + 10*minute, Prev: 2 * hour, Has: true, PrevHas: true,
+	wantFigure(t, "lead time", r.LeadTime, metrics.Figure{Value: 118*hour + 10*minute, Prev: 2 * hour, Has: true, PrevHas: true,
 		Weeks: [7]float64{0, 0, 0, 0, 2 * hour, 0, 118*hour + 10*minute}})
 }

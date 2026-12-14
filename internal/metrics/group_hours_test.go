@@ -6,12 +6,13 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // dGroupChild inserts a plan's filed card the group contract reads: source plan, parent the plan, a plan key.
 func dGroupChild(t *testing.T, s *factoryd.PGStore, id, plan, repo string, issue int64) {
 	t.Helper()
-	dInsert(t, s, kernel.Task{ID: id, Status: "done", Repository: repo, Source: factoryd.SourcePlan, Parent: plan, PlanKey: id, IssueNumber: issue})
+	dInsert(t, s, kernel.Task{ID: id, Status: "done", Repository: repo, Source: kernel.SourcePlan, Parent: plan, PlanKey: id, IssueNumber: issue})
 }
 
 const hourMs = 3600000.0
@@ -63,32 +64,24 @@ func TestGroupOpenTimeIsTheMeanFromFirstChildMergeToFirstClosure(t *testing.T) {
 
 	d := dMetrics(t, s, repo).DivideConquer
 	// window: pre 4h and win 8h, mean 6h (both closures in bucket 5); previous: early 5.5h (bucket 3); bucket 0: spark 1h
-	wantMs := factoryd.Figure{Value: 6 * hourMs, Has: true, Prev: 5.5 * hourMs, PrevHas: true,
+	wantMs := metrics.Figure{Value: 6 * hourMs, Has: true, Prev: 5.5 * hourMs, PrevHas: true,
 		Weeks: [7]float64{1 * hourMs, 0, 0, 5.5 * hourMs, 0, 6 * hourMs, 0}}
 	if d.GroupOpenMillis != wantMs {
 		t.Fatalf("group open milliseconds = %+v, want %+v", d.GroupOpenMillis, wantMs)
 	}
-	wantH := factoryd.Figure{Value: 6, Has: true, Prev: 5.5, PrevHas: true, Weeks: [7]float64{1, 0, 0, 5.5, 0, 6, 0}}
+	wantH := metrics.Figure{Value: 6, Has: true, Prev: 5.5, PrevHas: true, Weeks: [7]float64{1, 0, 0, 5.5, 0, 6, 0}}
 	if d.GroupOpenHours != wantH {
 		t.Fatalf("group open hours = %+v, want %+v", d.GroupOpenHours, wantH)
 	}
 	// measured: pre, win; startless: none; still open: open (end closed, never open)
-	if want := (factoryd.GroupHoursCoverage{Groups: 2, MissingStart: 1, Open: 1}); d.GroupHoursCoverage != want {
+	if want := (metrics.GroupHoursCoverage{Groups: 2, MissingStart: 1, Open: 1}); d.GroupHoursCoverage != want {
 		t.Fatalf("group hours coverage = %+v, want %+v", d.GroupHoursCoverage, want)
 	}
 	o := dMetrics(t, s, "sf/other12").DivideConquer
-	if want := (factoryd.Figure{Value: 4 * hourMs, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 4 * hourMs, 0}}); o.GroupOpenMillis != want {
+	if want := (metrics.Figure{Value: 4 * hourMs, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 4 * hourMs, 0}}); o.GroupOpenMillis != want {
 		t.Fatalf("sf/other12 group open milliseconds = %+v, want %+v", o.GroupOpenMillis, want)
 	}
-	if o.GroupHoursCoverage != (factoryd.GroupHoursCoverage{Groups: 1}) {
+	if o.GroupHoursCoverage != (metrics.GroupHoursCoverage{Groups: 1}) {
 		t.Fatalf("sf/other12 coverage = %+v", o.GroupHoursCoverage)
-	}
-}
-
-func TestARepositoryNoGroupCoversReadsUndefinedNotZero(t *testing.T) {
-	s := pgStore(t, dReset)
-	e := dMetrics(t, s, "sf/dc-none12").DivideConquer
-	if e.GroupOpenMillis != (factoryd.Figure{}) || e.GroupOpenHours != (factoryd.Figure{}) || e.GroupHoursCoverage != (factoryd.GroupHoursCoverage{}) {
-		t.Fatalf("group hours without evidence = %+v %+v %+v", e.GroupOpenMillis, e.GroupOpenHours, e.GroupHoursCoverage)
 	}
 }

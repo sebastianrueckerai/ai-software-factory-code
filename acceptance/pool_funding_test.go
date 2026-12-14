@@ -48,7 +48,7 @@ func fundRig(t *testing.T) (*AcceptanceRig, string, *http.Cookie, string) {
 // t-e, as Act's draw lands it, in the UTC month of at.
 func seedFundRow(t *testing.T, r *AcceptanceRig, eur float64, at time.Time) {
 	t.Helper()
-	seedRow(t, r, "sf/code", factoryd.EventCardFunded, map[string]any{"pool": true, "rung": 2, "amount_eur": eur}, at)
+	seedRow(t, r, "sf/code", kernel.EventCardFunded, map[string]any{"pool": true, "rung": 2, "amount_eur": eur}, at)
 }
 
 // seedRow records one row of kind with detail on repository's card t-e
@@ -56,7 +56,7 @@ func seedFundRow(t *testing.T, r *AcceptanceRig, eur float64, at time.Time) {
 func seedRow(t *testing.T, r *AcceptanceRig, repository, kind string, detail map[string]any, at time.Time) {
 	t.Helper()
 	if _, err := r.Record(t.Context(), kernel.Event{Repository: repository, TaskID: "t-e", Kind: kind,
-		Via: factoryd.ViaChat, At: at, Detail: detail}); err != nil {
+		Via: kernel.ViaChat, At: at, Detail: detail}); err != nil {
 		t.Fatalf("seed the %s row of %s: %v", kind, repository, err)
 	}
 }
@@ -177,7 +177,7 @@ func TestPoolAuthorisesFunding(t *testing.T) {
 	}
 	e := changed[0]
 	equal(t, "the row", []any{e.Actor, e.Via, e.Repository, e.At.IsZero()},
-		[]any{"anna", factoryd.ViaChat, "sf/code", false})
+		[]any{"anna", kernel.ViaChat, "sf/code", false})
 	equal(t, "the row's detail", e.Detail, map[string]any{"action": "set", "from_eur": 10.0,
 		"confirmed_eur": 12.0, "to_eur": 12.0, "reason": "the review findings cost money", "pr": "sf/infra#101"})
 
@@ -190,7 +190,7 @@ func TestPoolAuthorisesFunding(t *testing.T) {
 		`applied {"result":"Case 1 took extend.","tool":"give_room"}`,
 		`text {"text":"gave it room"}`, `done {}`})
 	equal(t, "the agent's answer", lastAct(t, r),
-		[]any{"t-e", int64(1), factoryd.ChatUser, factoryd.ViaChat, 2, factoryd.ActExtend, 1, true, "the replica is worth it"})
+		[]any{"t-e", int64(1), factoryd.ChatUser, kernel.ViaChat, 2, factoryd.ActExtend, 1, true, "the replica is worth it"})
 	card, _, _ := r.Task(t.Context(), "t-e")
 	equal(t, "the card's budget", card.BudgetEUR, 3.25)
 	equal(t, "the pool line after the agent's room", poolLineOf(t, r, now), []any{12.0, 4.25, true, false,
@@ -205,7 +205,7 @@ func TestPoolAuthorisesFunding(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, "Case 1 took extend.") {
 		t.Fatalf("anna's Do it = %d:\n%s", code, body)
 	}
-	equal(t, "anna's answer", lastAct(t, r), []any{"t-e", int64(1), "anna", factoryd.ViaChat, 3, factoryd.ActExtend, 1, true, "my call"})
+	equal(t, "anna's answer", lastAct(t, r), []any{"t-e", int64(1), "anna", kernel.ViaChat, 3, factoryd.ActExtend, 1, true, "my call"})
 	card, _, _ = r.Task(t.Context(), "t-e")
 	equal(t, "the card's budget and starts", []any{factoryd.Cents(card.BudgetEUR), card.Usage.RaisedSessions}, []any{int64(420), 1})
 	if drawn, err := r.PoolDrawn(t.Context(), "sf/code", now); err != nil || drawn != (policy.Draw{EUR: 4.25}) {
@@ -232,7 +232,7 @@ func TestPoolEscalationFallback(t *testing.T) {
 		`tool {"arguments":` + room + `,"duration_ms":0,"name":"give_room","result":"Refused: ` + spent + `"}`,
 		`text {"text":"the human decides"}`, `done {}`})
 	equal(t, "the refused call's status", lastToolRow(t, r, "anna", "give_room").Status, http.StatusConflict)
-	equal(t, "the refused answer", lastAct(t, r), []any{"t-e", int64(1), factoryd.ChatUser, factoryd.ViaChat, 2, factoryd.ActExtend, 1, true, "the replica is worth it"})
+	equal(t, "the refused answer", lastAct(t, r), []any{"t-e", int64(1), factoryd.ChatUser, kernel.ViaChat, 2, factoryd.ActExtend, 1, true, "the replica is worth it"})
 	card, _, _ := r.Task(t.Context(), "t-e")
 	if card.BudgetEUR != 2 || card.Status != "waiting-human" {
 		t.Fatalf("the refusal moved the card to %v %v", card.BudgetEUR, card.Status)
@@ -256,11 +256,11 @@ func TestPoolEscalationFallback(t *testing.T) {
 	equal(t, "the ask as written", asks[0].Content, "#13 needs you: fund?")
 	var notes []kernel.Event
 	for _, e := range r.Events() {
-		if e.Kind == factoryd.EventAnalysisAttached {
+		if e.Kind == kernel.EventAnalysisAttached {
 			notes = append(notes, e)
 		}
 	}
-	if len(notes) != 1 || notes[0].TaskID != "t-e" || notes[0].Actor != factoryd.ChatUser || notes[0].Via != factoryd.ViaChat {
+	if len(notes) != 1 || notes[0].TaskID != "t-e" || notes[0].Actor != factoryd.ChatUser || notes[0].Via != kernel.ViaChat {
 		t.Fatalf("the analysis rows = %+v, want the project agent's chat row on t-e", notes)
 	}
 	equal(t, "the analysis row's detail", notes[0].Detail,
@@ -305,14 +305,14 @@ func TestPoolReadouts(t *testing.T) {
 	for _, eur := range []float64{1.5, 1, 0.5} {
 		seedFundRow(t, r, eur, now)
 	}
-	seedRow(t, r, "sf/code", factoryd.EventCardExtended,
+	seedRow(t, r, "sf/code", kernel.EventCardExtended,
 		map[string]any{"pool": true, "rung": 2, "sessions": 2, "agent_time_s": 4800, "amount_eur": 0.0}, now)
-	seedRow(t, r, "sf/code", factoryd.EventCardExtended,
+	seedRow(t, r, "sf/code", kernel.EventCardExtended,
 		map[string]any{"pool": true, "rung": 3, "sessions": 1, "agent_time_s": 600, "amount_eur": 0.0}, now) // a human's grant
-	seedRow(t, r, "sf/other", factoryd.EventCardFunded, map[string]any{"pool": true, "amount_eur": 5.0}, now) // another repository
-	seedRow(t, r, "sf/code", factoryd.EventCardFunded, map[string]any{"amount_eur": 4.0}, now)                // no pool draw
-	seedFundRow(t, r, 9, lastMonth)                                                                           // another month
-	r.SetProjectSpend(factoryd.ProjectSpend{EUR: 42, ChatEUR: 41})                                            // the model spend, never a draw
+	seedRow(t, r, "sf/other", kernel.EventCardFunded, map[string]any{"pool": true, "amount_eur": 5.0}, now) // another repository
+	seedRow(t, r, "sf/code", kernel.EventCardFunded, map[string]any{"amount_eur": 4.0}, now)                // no pool draw
+	seedFundRow(t, r, 9, lastMonth)                                                                         // another month
+	r.SetProjectSpend(factoryd.ProjectSpend{EUR: 42, ChatEUR: 41})                                          // the model spend, never a draw
 	drawn := "2 of 30 sessions, 1 h 20 min of 30 h agent time and 3.00 of 10.00 EUR drawn this UTC month"
 	readAll("the file's pool", drawn)
 	if face := pageGET(t, r, ck, pages["the project face"]); !strings.Contains(face, `<p class="trace">`+drawn+`</p>`) {

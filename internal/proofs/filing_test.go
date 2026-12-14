@@ -85,7 +85,7 @@ func (r *rig) prover() string { return "t-prove-" + r.task }
 func (r *rig) filingTask(id, status string) {
 	r.t.Helper()
 	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Status: status, Repository: r.repo,
-		Source: factoryd.SourceProver, Parent: r.plan(), Process: "maintenance", Objective: "size the doors", SHA: proverSHA, RequiredCapabilities: []string{policy.ClassProver}, BudgetEUR: 2}); err != nil {
+		Source: kernel.SourceProver, Parent: r.plan(), Process: "maintenance", Objective: "size the doors", SHA: proverSHA, RequiredCapabilities: []string{policy.ClassProver}, BudgetEUR: 2}); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -208,7 +208,7 @@ func (r *rig) filedRows() map[string]factoryd.PlanProof {
 // filings are the plan's proofs_filed events, the first filing first.
 func (r *rig) filings() []kernel.Event {
 	r.t.Helper()
-	events, err := r.pg.TaskEventsOfKind(context.Background(), r.plan(), factoryd.EventProofsFiled, 100)
+	events, err := r.pg.TaskEventsOfKind(context.Background(), r.plan(), kernel.EventProofsFiled, 100)
 	if err != nil {
 		r.t.Fatal(err)
 	}

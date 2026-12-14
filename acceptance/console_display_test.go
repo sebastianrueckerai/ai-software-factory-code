@@ -54,7 +54,7 @@ func TestAcceptancePlanChildHeadlineAndChip(t *testing.T) {
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-plan531", Kind: "agent", Status: "running", Track: policy.TrackPlan,
 			Process: "spec", Repository: "sf/code", IssueNumber: 531, PlanName: "display fixes", Objective: "Console: two display defects from the demo"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-drawer", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
-			Process: "spec", Repository: "sf/code", IssueNumber: 535, Source: factoryd.SourcePlan, Parent: "t-plan531",
+			Process: "spec", Repository: "sf/code", IssueNumber: 535, Source: kernel.SourcePlan, Parent: "t-plan531",
 			PlanKey:   "drawer-files",
 			Objective: "Drawer: the Activity tab shows the redirect\n\nCard drawer-files of plan #531 (3 of 3), filed for sebastian. Written by the planner.\n\nShow the supervisor's check-in decision."}})
 	r.mu.Unlock()

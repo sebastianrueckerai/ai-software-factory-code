@@ -491,7 +491,7 @@ func (r *followRig) askOf(id string) string {
 		r.t.Fatal(err)
 	}
 	for _, e := range events {
-		if e.TaskID == id && e.Kind == factoryd.EventQuestionAsked {
+		if e.TaskID == id && e.Kind == kernel.EventQuestionAsked {
 			return e.Detail["ask"].(string) + "\n" + e.Detail["info"].(string)
 		}
 	}

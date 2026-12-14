@@ -20,7 +20,7 @@ func TestTheMergeDecisionRecordsItsFactOncePerHead(t *testing.T) {
 	in := factoryd.ApprovalInput{PR: factoryd.PullRequest{Number: r.pr}, Commit: r.head}
 	facts := func() []kernel.Event {
 		t.Helper()
-		rows, err := r.pg.TaskEventsOfKind(ctx, r.task, factoryd.EventGateHead, 10)
+		rows, err := r.pg.TaskEventsOfKind(ctx, r.task, kernel.EventGateHead, 10)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -158,11 +158,11 @@ func TestBoardNamesTheCardAheadInTheMergeQueue(t *testing.T) {
 		}
 	}
 	for id, e := range map[string]kernel.Event{
-		"t-behind": {Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateMergeQueue}},
-		"t-front":  {Kind: factoryd.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateMergeQueue}},
-		"t-held":   {Kind: factoryd.EventCardRetried},
+		"t-behind": {Kind: kernel.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateMergeQueue}},
+		"t-front":  {Kind: kernel.EventTaskStatus, Detail: map[string]any{"status": "in-review", "gate": factoryd.GateMergeQueue}},
+		"t-held":   {Kind: kernel.EventCardRetried},
 	} {
-		e.Repository, e.TaskID, e.Actor, e.Via, e.At = "sf/code", id, "factoryd", factoryd.ViaButton, old
+		e.Repository, e.TaskID, e.Actor, e.Via, e.At = "sf/code", id, "factoryd", kernel.ViaButton, old
 		if _, err := ev.Record(context.Background(), e); err != nil {
 			t.Fatal(err)
 		}

@@ -54,7 +54,7 @@ func PlanStepsFor(last *Plan, step ReplanStep, pending bool) []string {
 	switch {
 	case last == nil:
 		return []string{stepRepoMap, stepPlanSpec, stepPlanCriteria, stepPlanCards}
-	case pending && step.Origin == ReplanRound:
+	case pending && step.Origin == kernel.ReplanRound:
 		return []string{stepRepoMap, stepPlanCards}
 	case pending && step.OffMain:
 		return []string{stepPlanRevert, stepRepoMap, stepPlanReplan}

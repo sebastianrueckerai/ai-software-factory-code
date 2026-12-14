@@ -18,7 +18,7 @@ import (
 func (g *gateRig) g5Integration(status string) {
 	g.t.Helper()
 	if err := g.pg.CreateTask(context.Background(), kernel.Task{ID: "t-int", Kind: "agent", Track: "direct", Status: status, Repository: repoFull,
-		Source: factoryd.SourcePlan, Parent: gateRigPlan, PlanKey: "integ", Objective: "integration", BudgetEUR: 5}); err != nil {
+		Source: kernel.SourcePlan, Parent: gateRigPlan, PlanKey: "integ", Objective: "integration", BudgetEUR: 5}); err != nil {
 		g.t.Fatal(err)
 	}
 }
@@ -33,7 +33,7 @@ func TestADeltaCardRunsTheGateAndItsRowsLandOnTheIntegrationCard(t *testing.T) {
 		t.Fatalf("result = %+v, %v, pods %v; want one pod and no finding", res, err, r.cluster.created())
 	}
 	want := []factoryd.CriterionVerdict{{Criterion: "size_bound", Verdict: "met", Evidence: "blind: criterion size_bound: Testsize_bound in ./proofs/size_bound passed",
-		Kind: factoryd.CriterionTest, Source: factoryd.CriteriaSourceGate, DecidedBy: factoryd.FactoryDecider}}
+		Kind: factoryd.CriterionTest, Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}}
 	if rows := r.verdicts("t-int"); !slices.Equal(rows, want) {
 		t.Fatalf("rows on the integration card = %+v, want %+v", rows, want)
 	}
@@ -48,7 +48,7 @@ func TestADeltaCardRunsTheGateAndItsRowsLandOnTheIntegrationCard(t *testing.T) {
 func TestTheSuccessorOfTheIntegrationCardRunsTheGateOnItsOwnHead(t *testing.T) {
 	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound")), storedCriterion(1, "size_bound"))
 	r.rig.card(func(t *kernel.Task) {
-		t.Source, t.Parent, t.PlanKey = factoryd.SourceSuccessor, gateRigPlan, "integ"
+		t.Source, t.Parent, t.PlanKey = kernel.SourceSuccessor, gateRigPlan, "integ"
 	})
 	r.g5Integration("failed")
 	r.cluster.script(proofsRuns(proofLog(passCriterion(t, "size_bound", "Testsize_bound"))))
@@ -74,11 +74,11 @@ func TestAPlanWithoutARunnableCriterionRunsNoSandbox(t *testing.T) {
 	}{
 		"no criteria": {card: []string{"criteria gate: the plan names no criteria"}},
 		"only test criteria": {criteria: []factoryd.PlanCriterion{tests}, rows: []factoryd.CriterionVerdict{
-			{Criterion: "green_login", Verdict: "unmet", Evidence: held, Kind: factoryd.CriterionTest, Source: factoryd.CriteriaSourceGate, DecidedBy: factoryd.FactoryDecider}}},
+			{Criterion: "green_login", Verdict: "unmet", Evidence: held, Kind: factoryd.CriterionTest, Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}}},
 		"judgement and human": {criteria: []factoryd.PlanCriterion{
 			{ID: "judged", Kind: factoryd.CriterionJudgement, Claim: "c"}, {ID: "human_eye", Kind: factoryd.CriterionHuman, Claim: "c"}},
 			rows: []factoryd.CriterionVerdict{{Criterion: "judged", Verdict: "unmet", Evidence: "no verdict: criterion judged: no stored proof yet",
-				Kind: factoryd.CriterionJudgement, Source: factoryd.CriteriaSourceJudgement, DecidedBy: factoryd.FactoryDecider}}},
+				Kind: factoryd.CriterionJudgement, Source: factoryd.CriteriaSourceJudgement, DecidedBy: kernel.FactoryDecider}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newGateRig(t, gateRigCriteria(tc.criteria...))
@@ -132,7 +132,7 @@ func TestTheCriteriaGateRecordsTheHeadItJudged(t *testing.T) {
 			if _, err := run[factoryd.CriteriaResult](t, r.rig, factoryd.ActivityGateCriteria, r.task, pr, r.head, ""); err != nil {
 				t.Fatal(err)
 			}
-			events, err := r.pg.TaskEventsOfKind(t.Context(), "t1", factoryd.EventCriteriaJudged, 10)
+			events, err := r.pg.TaskEventsOfKind(t.Context(), "t1", kernel.EventCriteriaJudged, 10)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -166,14 +166,14 @@ func TestTheCriteriaGateWritesNoRowForACardThatEndedUndelivered(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newGateRig(t, gateRigCriteria(testCriterion("green_login")))
 			r.rig.card(func(t *kernel.Task) {
-				t.Source, t.Parent, t.PlanKey, t.Status = factoryd.SourcePlan, gateRigPlan, "integ", tc.status
+				t.Source, t.Parent, t.PlanKey, t.Status = kernel.SourcePlan, gateRigPlan, "integ", tc.status
 			})
 			if tc.merge != "" {
 				if err := r.pg.SetTaskMergeCommit(t.Context(), "t1", tc.merge); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := r.pg.PutCriteriaVerdicts(t.Context(), "t1", factoryd.CriteriaSourceGate, factoryd.FactoryDecider,
+			if err := r.pg.PutCriteriaVerdicts(t.Context(), "t1", factoryd.CriteriaSourceGate, kernel.FactoryDecider,
 				[]factoryd.CriterionVerdict{{Criterion: "green_login", Verdict: "met", Evidence: "before", Kind: factoryd.CriterionTest}}); err != nil {
 				t.Fatal(err)
 			}

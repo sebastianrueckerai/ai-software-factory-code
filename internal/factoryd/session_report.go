@@ -24,22 +24,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// Report tasks are sessions of a report class in report mode
-// on their parent's issue: the read token only, no push, the last message
-// kept on the task. SourceScreening reads an issue before the coder
-// starts; SourceProver writes a plan's blind proofs on main. SourceSizing
-// is the source of the sizing sessions that ran before the sizing became
-// a label step: no task is opened with it, and its rows stay report
-// tasks.
-const (
-	SourceScreening = "screening"
-	SourceProver    = "prover"
-	SourceSizing    = "sizing"
-)
-
-// SourcePlan is a card a plan filed; its parent is the plan task.
-const SourcePlan = "plan"
-
 // maxReport bounds a report kept on its task and posted on the issue.
 const maxReport = 64 << 10
 
@@ -107,7 +91,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 		began := time.Now()
 		guide, step, extra, session := "", "screening", reportExtra{}, true
 		switch t.Source {
-		case SourceProver:
+		case kernel.SourceProver:
 			step = "prover"
 			if session, err = r.proverSessionDue(ctx, t); err != nil {
 				return ReportResult{}, err
@@ -142,7 +126,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 				if refused, err := r.providerRefusal(ctx, t.ID, began, end.why); err != nil || refused.Status != 0 {
 					return ReportResult{Refused: refused}, err
 				}
-				if t.Source != SourceProver {
+				if t.Source != kernel.SourceProver {
 					return ReportResult{}, terminalError("the report session ended without a report: %s", end.why)
 				}
 			}
@@ -151,11 +135,11 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 		// ended without a last message; a screening's is the answer its
 		// session filed, if it filed one
 		switch t.Source {
-		case SourceProver:
+		case kernel.SourceProver:
 			if text, err = r.proverSummary(ctx, t); err != nil {
 				return ReportResult{}, err
 			}
-		case SourceScreening:
+		case kernel.SourceScreening:
 			if filed, _, err := r.task(ctx, t.ID); err != nil {
 				return ReportResult{}, err
 			} else {
@@ -167,7 +151,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 			return ReportResult{}, err
 		}
 	}
-	if t.Source == SourceProver {
+	if t.Source == kernel.SourceProver {
 		if err := r.storeProofs(ctx, t, parent); err != nil {
 			return ReportResult{}, err
 		}
@@ -242,7 +226,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	s.policy, s.change = v.Document, v.StepChangeOf(t.Repository, step)
 	s.model = sessionModel(s.policy, t, s.model)
 	if extra.alias != "" {
-		s.model = onAlias(s.model, extra.alias)
+		s.model = policy.OnAlias(s.model, extra.alias)
 	}
 	tc, err := r.TaskConfig(ctx, t.ID, pin)
 	if err != nil {
@@ -306,7 +290,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	if extra.room > 0 {
 		s.ceiling, s.added = activity.GetInfo(ctx).Deadline.Add(-sessionGrace), extra.added
 	}
-	began := rfc3339(startedAt)
+	began := textutil.RFC3339(startedAt)
 	line := func(detail map[string]any) map[string]any {
 		if extra.role != "" {
 			detail["role"] = extra.role
@@ -414,7 +398,7 @@ func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, erro
 	if err != nil {
 		return ScreenResult{}, err
 	}
-	child, err := r.reportOf(ctx, t, SourceScreening)
+	child, err := r.reportOf(ctx, t, kernel.SourceScreening)
 	if err != nil {
 		return ScreenResult{}, err
 	}
@@ -485,7 +469,7 @@ func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.
 	case policy.ToolFileRepro:
 		return r.fileRepro(ctx, t, raw)
 	case policy.ToolFileScreening:
-		source, check = SourceScreening, checkScreeningFiling
+		source, check = kernel.SourceScreening, checkScreeningFiling
 	default:
 		return []string{tool + " files no answer"}, nil
 	}
@@ -526,7 +510,7 @@ func (r *session) fileRepro(ctx context.Context, t kernel.Task, raw json.RawMess
 	case t.ReproCommand != "":
 		return []string{tool + ": this card's issue carries its reproduction command, and the gate runs that command. " +
 			"If you fixed a fault without reproducing it, file `not_reproduced`."}, nil
-	case t.Source != SourceAlert:
+	case t.Source != kernel.SourceAlert:
 		return []string{tool + ": `command` is only for a card that an alert filed. " +
 			"If you fixed a fault without reproducing it, file `not_reproduced`."}, nil
 	default:

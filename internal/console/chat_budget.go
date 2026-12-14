@@ -45,14 +45,14 @@ type chatStop struct {
 // chatStopOf reads chat task task's stop.
 func (c *Console) chatStopOf(ctx context.Context, task kernel.Task) (chatStop, error) {
 	s := chatStop{task: task}
-	stops, err := c.cfg.Events.TaskEventsOfKind(ctx, task.ID, factoryd.EventChatBudgetSpent, 1)
+	stops, err := c.cfg.Events.TaskEventsOfKind(ctx, task.ID, kernel.EventChatBudgetSpent, 1)
 	if err != nil {
 		return s, err
 	}
 	if len(stops) > 0 {
 		s.event = stops[0]
 	}
-	if s.funds, err = c.cfg.Events.TaskEventsOfKind(ctx, task.ID, factoryd.EventChatFunded, chatFundEvents); err != nil {
+	if s.funds, err = c.cfg.Events.TaskEventsOfKind(ctx, task.ID, kernel.EventChatFunded, chatFundEvents); err != nil {
 		return s, err
 	}
 	if s.event.ID != 0 {
@@ -119,8 +119,8 @@ func (c *Console) askFund(ctx context.Context, p kernel.Project, task kernel.Tas
 			log.Printf("console: the chat budget card of %s: %v", p.Repository, err)
 		}
 	}
-	e := kernel.Event{Repository: p.Repository, TaskID: task.ID, Kind: factoryd.EventChatBudgetSpent,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"budget_eur": task.BudgetEUR,
+	e := kernel.Event{Repository: p.Repository, TaskID: task.ID, Kind: kernel.EventChatBudgetSpent,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"budget_eur": task.BudgetEUR,
 			"spent_eur": task.EnforcedSpent(), "suggest_eur": factoryd.SuggestFund(spent7, now)}}
 	if e.ID, err = c.cfg.Events.Record(ctx, e); err != nil {
 		log.Printf("console: the chat ask of %s: %v", p.Repository, err)
@@ -146,7 +146,7 @@ func (t *turn) stop(refusal *policy.Refusal) bool {
 	row := factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageBudget}
 	switch refusal.Decision {
 	case policy.RefusedBudget:
-		row.BirthKind = factoryd.EventChatBudgetSpent
+		row.BirthKind = kernel.EventChatBudgetSpent
 	case policy.RefusedDayCap:
 		row.Content = "The factory's day cap is used up: the chat goes on when the UTC day turns, once a human resets the day's count in the status panel, or once a commit raises budget.day_eur in policy.yaml."
 	case policy.RefusedMonthCap:
@@ -185,13 +185,13 @@ func (t *turn) stop(refusal *policy.Refusal) bool {
 // isStopRow says m is the chat budget's stop row, the end of a turn a
 // fund resumes.
 func isStopRow(m factoryd.ChatMessage) bool {
-	return m.Kind == factoryd.MessageBudget && m.BirthKind == factoryd.EventChatBudgetSpent
+	return m.Kind == factoryd.MessageBudget && m.BirthKind == kernel.EventChatBudgetSpent
 }
 
 // fundRow says m asks for the chat's fund: a stop row, or the inbox's
 // poke of the stop.
 func fundRow(m factoryd.ChatMessage) bool {
-	return m.BirthKind == factoryd.EventChatBudgetSpent && (m.Kind == factoryd.MessageBudget || m.Kind == factoryd.MessagePoke)
+	return m.BirthKind == kernel.EventChatBudgetSpent && (m.Kind == factoryd.MessageBudget || m.Kind == factoryd.MessagePoke)
 }
 
 // fundSettle is fund row m's derived state (the notification-settling

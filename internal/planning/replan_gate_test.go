@@ -57,7 +57,7 @@ func gateWorld(t *testing.T, status string) *world {
 	if _, err := w.pg.AddPlanRevision(ctx, "p", b, "sha-1"); err != nil {
 		t.Fatal(err)
 	}
-	w.create(kernel.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: repo,
+	w.create(kernel.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p", Repository: repo,
 		PlanKey: "integration", PlanRevision: 1, IssueNumber: 11, Status: "in-review", PRNumber: 12, SHA: head})
 	w.putTimeline("p", "")
 	w.putTimeline("c", "")

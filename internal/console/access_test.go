@@ -115,7 +115,7 @@ func TestAccessTableRefusesEveryWrite(t *testing.T) {
 	turnOf := func(s *session, p kernel.Project) *turn {
 		req := httptest.NewRequest(http.MethodPost, "/projects/"+p.Name+"/chat", nil)
 		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-		return &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat}, p: p}
+		return &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: kernel.ViaChat}, p: p}
 	}
 	writes := 0
 	for _, tool := range tools {
@@ -274,7 +274,7 @@ func TestAccessTableAdmitsRoleHolders(t *testing.T) {
 	turnOf := func(s *session, p kernel.Project) *turn {
 		req := httptest.NewRequest(http.MethodPost, "/projects/"+p.Name+"/chat", nil)
 		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-		return &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat}, p: p}
+		return &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: kernel.ViaChat}, p: p}
 	}
 	writes := 0
 	for _, tool := range tools {
@@ -334,7 +334,7 @@ func TestCardInResolvesACardsLink(t *testing.T) {
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-i", Kind: "agent", Status: "queued", Repository: "sf/infra", IssueNumber: 7, Objective: "Pin the chart."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-0", Kind: "agent", Status: "queued", Repository: "sf/code", Objective: "Repair the chain."}})
 	r.tasks.mu.Unlock()
-	chat, button := actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, actor{s: s, via: factoryd.ViaButton}
+	chat, button := actor{s: s, repository: "sf/code", via: kernel.ViaChat}, actor{s: s, via: kernel.ViaButton}
 	for _, c := range []struct {
 		a         actor
 		ref, want string

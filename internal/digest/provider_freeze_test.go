@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // proofFreeze is a card whose session of attempt on minute 180 to 192 the provider refused with a limit that
 // resets at +10:00, the grant of a session at +2:30 before it; now is the clock's minute.
 func proofFreeze(t *testing.T, now int) *digestWorld {
 	g := newDigest(t, now, nil)
-	g.event(150, factoryd.EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
+	g.event(150, kernel.EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
 	g.session(180, 192, 1, string(factoryd.OutcomeProviderRefused))
 	g.line(192, factoryd.StepProviderRefused, map[string]any{"status": 429, "reason": "provider limit for class big",
 		"backoff_s": 24480, "words": "rate limit exceeded, resets at 17:04:50 UTC"})
@@ -68,7 +69,7 @@ func TestADigestIsQuietInsideTheFreeze(t *testing.T) {
 // freeze's interval. A session the freeze emptied without a push flags not, because the limit bought the quiet.
 func TestACheckinRefusedBeforeTheFreezeFlags(t *testing.T) {
 	g := newDigest(t, 300, nil)
-	g.event(150, factoryd.EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
+	g.event(150, kernel.EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
 	g.line(160, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "overloaded"})
 	g.session(180, 192, 1, string(factoryd.OutcomeProviderRefused))
 	g.line(192, factoryd.StepProviderRefused, map[string]any{"status": 429, "reason": "provider limit for class big",

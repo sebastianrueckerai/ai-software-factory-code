@@ -161,7 +161,7 @@ func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k fa
 	}
 	try := 1
 	switch {
-	case a.via == factoryd.ViaChat:
+	case a.via == kernel.ViaChat:
 		try = factoryd.BriefTry(ctx)
 	case str(factoryd.AsWritten) == "yes":
 		try = factoryd.BriefTries
@@ -171,7 +171,7 @@ func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k fa
 		cmpOr(str("track"), policy.TrackDirect), str("track_reason"), "", str("rung"), str("rung_reason"), str("image"),
 		num("carry_pr"), int(num("roadmap_item")), num("refile_of"), nil)
 	var no *briefRefusal
-	if errors.As(err, &no) && a.via != factoryd.ViaChat && try < factoryd.BriefTries {
+	if errors.As(err, &no) && a.via != kernel.ViaChat && try < factoryd.BriefTries {
 		return "", &briefRefusal{refusal{no.status, no.msg + " Rewrite it, or tick file as written and press File card again: the card files marked unchecked."}}
 	}
 	if err != nil {

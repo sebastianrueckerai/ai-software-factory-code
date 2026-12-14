@@ -707,7 +707,7 @@ func TestTheScheduledCheckinOffersTheReplanOnAPlanCard(t *testing.T) {
 	if _, err := w.pg.AddPlanRevision(context.Background(), "tp", json.RawMessage(`{"summary":"the plan"}`), "sha-1"); err != nil {
 		t.Fatalf("AddPlanRevision: %v", err)
 	}
-	w.task(kernel.Task{ID: "t1", Parent: "tp", Source: factoryd.SourcePlan, Kind: "agent", Status: "running",
+	w.task(kernel.Task{ID: "t1", Parent: "tp", Source: kernel.SourcePlan, Kind: "agent", Status: "running",
 		Objective: "fix the leak", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct",
 		RequiredCapabilities: []string{policy.ClassCoder}})
 	script := &checkScript{answers: []checkinAnswer{

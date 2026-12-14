@@ -270,8 +270,8 @@ func seedProofPlan(ctx context.Context, t *testing.T, s *factoryd.PGStore) {
 	}
 	for _, task := range []kernel.Task{
 		{ID: "t-plan", Repository: "sf/code", IssueNumber: 7, Track: policy.TrackPlan, Kind: "agent",
-			Source: factoryd.SourceChat, Status: "done", Process: "spec"},
-		{ID: "t-int", Repository: "sf/code", Parent: "t-plan", Source: factoryd.SourcePlan, PlanKey: "integ",
+			Source: kernel.SourceChat, Status: "done", Process: "spec"},
+		{ID: "t-int", Repository: "sf/code", Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integ",
 			Kind: "agent", Track: policy.TrackDirect, Status: "done", IssueNumber: 8},
 	} {
 		if err := s.CreateTask(ctx, task); err != nil {
@@ -290,7 +290,7 @@ func TestFilingRefusesUncarriedTest(t *testing.T) {
 	ctx := context.Background()
 	s, _ := accReceiptStore(t, "filing_uncarried")
 	if err := s.CreateTask(ctx, kernel.Task{ID: "t-file", Status: "running", Objective: "Links and redirects",
-		Repository: "sf/code", Kind: "agent", Source: factoryd.SourceChat, Track: policy.TrackPlan,
+		Repository: "sf/code", Kind: "agent", Source: kernel.SourceChat, Track: policy.TrackPlan,
 		Process: "spec", IssueNumber: 7}); err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,7 @@ func TestGateRunsCarriedTest(t *testing.T) {
 			}
 			if len(rows) != 1 || rows[0].Criterion != "door_open" || rows[0].Verdict != tc.verdict ||
 				rows[0].Evidence != tc.evidence || rows[0].Kind != factoryd.CriterionTest ||
-				rows[0].Source != factoryd.CriteriaSourceGate || rows[0].DecidedBy != factoryd.FactoryDecider {
+				rows[0].Source != factoryd.CriteriaSourceGate || rows[0].DecidedBy != kernel.FactoryDecider {
 				t.Fatalf("rows = %+v; want the one %s row, its evidence %q", rows, tc.verdict, tc.evidence)
 			}
 			if proofs, err := s.PlanProofs(ctx, "t-plan"); err != nil || len(proofs) != 0 {
@@ -418,13 +418,13 @@ func TestNoGapCardForMissingProof(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `UPDATE tasks SET pr_number = 12, merge_commit = 'm12' WHERE id = 't-int'`); err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{factoryd.EventCriteriaJudged, factoryd.EventPullRequestMerged} {
-		if _, err := s.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 8, Kind: kind, Actor: factoryd.FactoryDecider,
-			Via: factoryd.ViaFactoryd, Detail: map[string]any{"pr": 12, "head": "h12"}}); err != nil {
+	for _, kind := range []string{kernel.EventCriteriaJudged, kernel.EventPullRequestMerged} {
+		if _, err := s.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 8, Kind: kind, Actor: kernel.FactoryDecider,
+			Via: kernel.ViaFactoryd, Detail: map[string]any{"pr": 12, "head": "h12"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PutCriteriaVerdicts(ctx, "t-int", factoryd.CriteriaSourceGate, factoryd.FactoryDecider, []factoryd.CriterionVerdict{
+	if err := s.PutCriteriaVerdicts(ctx, "t-int", factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{
 		{Criterion: "door_open", Verdict: "unmet", Evidence: "criterion door_open: no test TestDoorOpen in ./internal/doors",
 			Kind: factoryd.CriterionTest}}); err != nil {
 		t.Fatal(err)
@@ -464,7 +464,7 @@ func TestGuideAndFactsNameCarriedTests(t *testing.T) {
 	}
 	s, _ := accReceiptStore(t, "guide_facts")
 	if err := s.CreateTask(ctx, kernel.Task{ID: "t-plan", Repository: "sf/code", IssueNumber: 7,
-		Track: policy.TrackPlan, Kind: "agent", Source: factoryd.SourceChat, Status: "queued", Process: "spec"}); err != nil {
+		Track: policy.TrackPlan, Kind: "agent", Source: kernel.SourceChat, Status: "queued", Process: "spec"}); err != nil {
 		t.Fatal(err)
 	}
 	plan := factoryd.Plan{Summary: "Links", Round: 1,

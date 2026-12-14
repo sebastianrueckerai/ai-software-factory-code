@@ -294,7 +294,7 @@ func (c *Console) chatTurn(w http.ResponseWriter, r *http.Request) (*turn, bool)
 		return nil, false
 	}
 	v, _ := c.inForce(r.Context())
-	a := actor{s: current(r), repository: p.Repository, via: factoryd.ViaChat, chatTask: factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now())}
+	a := actor{s: current(r), repository: p.Repository, via: kernel.ViaChat, chatTask: factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now())}
 	if pc, ok := v.Projects[p.Name]; ok {
 		a.level, a.mergeRule = pc.AutonomyState(), pc.MergeRule
 	}
@@ -698,7 +698,7 @@ func choicePoke(m factoryd.ChatMessage) bool {
 
 // cardMoves are the events that move a card on: a status or gate
 // change, its end, a retry filing its replacement, a close.
-var cardMoves = []string{factoryd.EventTaskStatus, factoryd.EventTaskEnded, factoryd.EventCardRetried, factoryd.EventCardClosed}
+var cardMoves = []string{kernel.EventTaskStatus, kernel.EventTaskEnded, kernel.EventCardRetried, kernel.EventCardClosed}
 
 // choiceSettle is choice poke m's state (the notification-settling
 // concept), the one rule the thread's rows, the cleared view through
@@ -1096,8 +1096,8 @@ func (c *Console) chatStopPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.stops.cancel(t.key(), t.a.s.user) {
-		c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: factoryd.EventChatStopped,
-			Actor: t.a.s.user, Via: factoryd.ViaButton, Detail: map[string]any{"thread": t.conv}})
+		c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: kernel.EventChatStopped,
+			Actor: t.a.s.user, Via: kernel.ViaButton, Detail: map[string]any{"thread": t.conv}})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

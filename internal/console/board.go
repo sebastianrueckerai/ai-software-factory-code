@@ -1892,7 +1892,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt factoryd.Board
 		}
 		return k
 	}
-	if factoryd.IsPlanCard(t) {
+	if kernel.IsPlanCard(t) {
 		var planRepo string
 		k.PlanIssue, k.PlanName, planRepo = c.planIssue(ctx, v.byID, t.Parent)
 		if k.PlanIssue > 0 {
@@ -1903,7 +1903,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt factoryd.Board
 	// a card cut into a successor is that card's to answer: RetryCard refuses it
 	replacement, retried := v.byID[factoryd.RetryID(t.ID)]
 	_, cut := v.byID[factoryd.SuccessorID(t.ID)]
-	if t.Status == "failed" && (factoryd.IsPlanCard(t) && t.PlanKey != "" || retried && factoryd.IsPlanCard(replacement) && replacement.IssueNumber == 0) &&
+	if t.Status == "failed" && (kernel.IsPlanCard(t) && t.PlanKey != "" || retried && kernel.IsPlanCard(replacement) && replacement.IssueNumber == 0) &&
 		!cut && v.approves(t.Repository) {
 		k.MayRetry = true
 	}
@@ -1984,14 +1984,14 @@ func (c *Console) finishCards(ctx context.Context, v *boardView, each func(func(
 		ring := func(d time.Duration) bool { return d >= factoryd.StaleWindow }
 		live := !kernel.Final(k.Status) && k.Status != "queued" && k.Status != "waiting-human" && k.Status != "waiting-poster" && k.MergeBehind == 0 && k.HeldFor == 0
 		if e, ok := newest[k.ID]; ok {
-			if why, _ := e.Detail["reason"].(string); e.Kind == factoryd.EventTaskEnded && k.Status == "failed" {
+			if why, _ := e.Detail["reason"].(string); e.Kind == kernel.EventTaskEnded && k.Status == "failed" {
 				k.Failure = failureClause(why)
 				if s, ok := v.byID[factoryd.SuccessorID(k.ID)]; ok && s.IssueNumber > 0 {
 					k.Failure = fmt.Sprintf("closed into successor #%d", s.IssueNumber)
 				}
 			}
 			// the stage began at its status row, when that row is the newest event
-			if k.Stage != "" && e.Kind == factoryd.EventTaskStatus && fmt.Sprint(e.Detail["status"]) == k.Status && !e.At.IsZero() {
+			if k.Stage != "" && e.Kind == kernel.EventTaskStatus && fmt.Sprint(e.Detail["status"]) == k.Status && !e.At.IsZero() {
 				k.StageAge = minutes(time.Since(e.At))
 			}
 			k.Stale = live && ring(time.Since(lastAt(e.At)))
@@ -3502,7 +3502,7 @@ func (c *Console) cardThread(ctx context.Context, t kernel.Task, viewer string) 
 	}
 	var l *threadLink
 	for _, e := range events {
-		if n, ok := e.Detail["thread"].(float64); ok && e.Via == factoryd.ViaChat && n > 0 {
+		if n, ok := e.Detail["thread"].(float64); ok && e.Via == kernel.ViaChat && n > 0 {
 			l = &threadLink{Number: int64(n), Who: e.Actor, Own: e.Actor == viewer}
 		}
 	}
@@ -3588,7 +3588,7 @@ func (c *Console) seedCardAsk(ctx context.Context, bt factoryd.BoardTask, who st
 	for i := range events { // newest first
 		// a monitor's ask sits beside the card's run and is answered by its
 		// case's number: the thread is the card's own ask's
-		if events[i].Kind == factoryd.EventQuestionAsked && events[i].Detail["case_kind"] != string(factoryd.CaseMonitorFlag) {
+		if events[i].Kind == kernel.EventQuestionAsked && events[i].Detail["case_kind"] != string(factoryd.CaseMonitorFlag) {
 			ask = &events[i]
 			break
 		}
@@ -3597,7 +3597,7 @@ func (c *Console) seedCardAsk(ctx context.Context, bt factoryd.BoardTask, who st
 		return
 	}
 	if s := factoryd.SettleOf(factoryd.ChatMessage{Kind: factoryd.MessageEscalation,
-		BirthKind: factoryd.EventQuestionAsked, At: ask.At}, events, bt.Status, false); !s.Open {
+		BirthKind: kernel.EventQuestionAsked, At: ask.At}, events, bt.Status, false); !s.Open {
 		return
 	}
 	m, ok := factoryd.PokeOf(*ask, bt.Task, kernel.Task{})
@@ -3734,7 +3734,7 @@ func (c *Console) sessionView(r *http.Request, k kernel.Task) (sessionTab, error
 	}
 	events, err := c.cfg.Events.TaskEvents(r.Context(), k.ID, startEvents)
 	for _, e := range events {
-		if e.Kind == factoryd.EventCardSteered && !e.At.Before(s.Started) && (s.Ended.IsZero() || !e.At.After(s.Ended)) {
+		if e.Kind == kernel.EventCardSteered && !e.At.Before(s.Started) && (s.Ended.IsZero() || !e.At.After(s.Ended)) {
 			v.Rows = append(v.Rows, sessionRow{Key: fmt.Sprintf("e%d", e.ID), Who: e.Actor, Text: textAt(e.Detail, "text"), At: e.At})
 		}
 	}

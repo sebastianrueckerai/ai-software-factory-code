@@ -26,7 +26,7 @@ func TestReplanChildCutsItsPlanAndASecondCutJoinsIt(t *testing.T) {
 	if got, want := x.issueDeps(4), []int64{2}; !slices.Equal(got, want) {
 		t.Fatalf("issue #4 waits on %v, want %v", got, want)
 	}
-	want := []factoryd.ReplanStep{{Origin: factoryd.ReplanCut, Card: "c", Work: "w", Stops: []string{"c"}, Revision: 2}}
+	want := []factoryd.ReplanStep{{Origin: kernel.ReplanCut, Card: "c", Work: "w", Stops: []string{"c"}, Revision: 2}}
 	if got := x.steps("p"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the plan's replan steps %+v, want %+v", got, want)
 	}
@@ -129,7 +129,7 @@ func TestReplanChildCutsAFailedPlanThatStoredARevision(t *testing.T) {
 	if got := x.child("c", "w"); got != (factoryd.ReplanChildResult{Reason: "cut: plan #1 replans its work"}) {
 		t.Fatalf("answer %+v, want the cut", got)
 	}
-	want := []factoryd.ReplanStep{{Origin: factoryd.ReplanCut, Card: "c", Work: "w", Stops: []string{"c"}, Revision: 2}}
+	want := []factoryd.ReplanStep{{Origin: kernel.ReplanCut, Card: "c", Work: "w", Stops: []string{"c"}, Revision: 2}}
 	if got := x.steps("p"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the plan's replan steps %+v, want %+v", got, want)
 	}

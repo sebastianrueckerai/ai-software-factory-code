@@ -83,7 +83,7 @@ func TestAReArmOfACardOfNoRepositoryReopensItInTheStore(t *testing.T) {
 	r := newRig(t, "sf/acme")
 	reset := r.base.Add(5 * time.Hour)
 	face, said := factoryd.FreezePressedFace("big", "sebastian", r.base, stamp(reset))
-	create(t, r.s, kernel.Task{ID: "pressed", Kind: "human", Status: "done", Source: factoryd.SourceFreezeCard, Repository: "noslash", IssueNumber: 7, Objective: face, Moments: said})
+	create(t, r.s, kernel.Task{ID: "pressed", Kind: "human", Status: "done", Source: kernel.SourceFreezeCard, Repository: "noslash", IssueNumber: 7, Objective: face, Moments: said})
 	if _, err := r.s.InsertIntakeEvent(context.Background(), factoryd.IntakeEvent{TaskID: "pressed", Kind: factoryd.IntakeFactoryClosed, Author: "factoryd", CommentID: 7,
 		Body: "sebastian's retry press cleared the big class's freeze: the freeze card closes at once."}); err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestAPressOverAWatcherWithNoPolicyReaderEndsNothing(t *testing.T) {
 	r.check()
 	card := r.cardOf("sf/acme", "big")
 	r.w.Current = nil
-	err := r.sw.RetryFreeze(context.Background(), card.ID, "sebastian", factoryd.ViaButton)
+	err := r.sw.RetryFreeze(context.Background(), card.ID, "sebastian", kernel.ViaButton)
 	if err == nil || !strings.Contains(err.Error(), "no policy reader") || r.card(card.ID).Status != "waiting-human" || len(resumeRows(t, r.rig)) != 0 {
 		t.Fatalf("the press = %v, rows %q, want the refusal and nothing moved", err, resumeRows(t, r.rig))
 	}

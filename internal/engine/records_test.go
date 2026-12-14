@@ -76,7 +76,7 @@ func TestAnEventIsStoredOnceAndAStatusChangeLeavesOneRow(t *testing.T) {
 	s.SetBus(bus)
 	ch := make(chan kernel.Event, 16)
 	defer bus.Subscribe(repo, ch)()
-	answer := kernel.Event{Repository: repo, TaskID: "t-1", Kind: factoryd.EventQuestionAnswered, Actor: "alice", Via: factoryd.ViaButton,
+	answer := kernel.Event{Repository: repo, TaskID: "t-1", Kind: kernel.EventQuestionAnswered, Actor: "alice", Via: kernel.ViaButton,
 		Detail: map[string]any{"comment": int64(7)}}
 	id, err := s.Record(ctx, answer)
 	if err != nil || id == 0 {
@@ -85,7 +85,7 @@ func TestAnEventIsStoredOnceAndAStatusChangeLeavesOneRow(t *testing.T) {
 	if got := <-ch; got.ID != id {
 		t.Fatalf("published event %d, want the stored %d", got.ID, id)
 	}
-	answer.Via = factoryd.ViaWebhook
+	answer.Via = kernel.ViaWebhook
 	if again, err := s.Record(ctx, answer); again != 0 || err != nil {
 		t.Fatalf("the same answer again = %d, %v; want 0 and no error", again, err)
 	}
@@ -104,7 +104,7 @@ func TestAnEventIsStoredOnceAndAStatusChangeLeavesOneRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := <-ch
-	if got.Kind != factoryd.EventTaskStatus || got.Actor != factoryd.FactoryDecider || got.TaskID != "t-s" || got.Detail["status"] != "running" {
+	if got.Kind != kernel.EventTaskStatus || got.Actor != kernel.FactoryDecider || got.TaskID != "t-s" || got.Detail["status"] != "running" {
 		t.Fatalf("status row = %+v, want task_status of t-s running by factoryd", got)
 	}
 	if err := s.MarkStarted(ctx, "t-s"); err != nil {
@@ -132,7 +132,7 @@ func TestAFundedCardRaisesAndRecordsOrNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	fund := func() kernel.Event {
-		return kernel.Event{Repository: repo, TaskID: "t-c", IssueNumber: 7, Kind: factoryd.EventCardFunded, Actor: "alice", Via: factoryd.ViaChat, Detail: map[string]any{"reason": "go"}}
+		return kernel.Event{Repository: repo, TaskID: "t-c", IssueNumber: 7, Kind: kernel.EventCardFunded, Actor: "alice", Via: kernel.ViaChat, Detail: map[string]any{"reason": "go"}}
 	}
 	from, to, err := s.FundCard(ctx, "t-c", 0.5, 0, fund())
 	if err != nil || from != 2 || to != 2.5 {

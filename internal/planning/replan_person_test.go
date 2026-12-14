@@ -21,7 +21,7 @@ func TestReplanOfAPlanStopsItsStartedOpenCards(t *testing.T) {
 	if want := "Plan #1 goes back to the planner: 2 cards stop, and their work stays on their branches."; err != nil || got != want {
 		t.Fatalf("Replan = %q, %v; want %q", got, err, want)
 	}
-	want := []factoryd.ReplanStep{{Origin: factoryd.ReplanPerson, By: "ana", Comment: "too wide", Stops: []string{"c", "w"}, Revision: 2}}
+	want := []factoryd.ReplanStep{{Origin: kernel.ReplanPerson, By: "ana", Comment: "too wide", Stops: []string{"c", "w"}, Revision: 2}}
 	if got := x.steps("p"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the plan's replan steps %+v, want %+v", got, want)
 	}
@@ -56,7 +56,7 @@ func TestReplanOfAPlansChildReplansItsPlan(t *testing.T) {
 	if want := "Plan #1 goes back to the planner: 1 card stops, and its work stays on its branch."; err != nil || got != want {
 		t.Fatalf("Replan = %q, %v; want %q", got, err, want)
 	}
-	want := []factoryd.ReplanStep{{Origin: factoryd.ReplanPerson, By: "ana", Comment: "too wide", Stops: []string{"c"}, Revision: 2}}
+	want := []factoryd.ReplanStep{{Origin: kernel.ReplanPerson, By: "ana", Comment: "too wide", Stops: []string{"c"}, Revision: 2}}
 	if got := x.steps("p"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the plan's replan steps %+v, want %+v", got, want)
 	}
@@ -176,7 +176,7 @@ func TestReplanRefusesAPlanThatCannotTakeIt(t *testing.T) {
 			x.startedAt("c", 1)
 			steps := 0
 			if tc.pending {
-				x.append("p", "replan", map[string]any{"origin": factoryd.ReplanPerson, "by": "bo"})
+				x.append("p", "replan", map[string]any{"origin": kernel.ReplanPerson, "by": "bo"})
 				steps = 1
 			}
 			if _, err := x.replan("c", factoryd.ReplanAsk{By: "ana", Comment: "too wide"}); err != tc.want {

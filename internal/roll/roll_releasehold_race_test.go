@@ -63,7 +63,7 @@ func TestAPassWhoseAskWriteLostFilesNoAsk(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if card, _, _ := r.s.ChainCard(ctx, rkDemo, factoryd.SourceProductionHeld); len(r.asks(rkDemo)) != 0 || card.ID != "t-ask0" {
+	if card, _, _ := r.s.ChainCard(ctx, rkDemo, kernel.SourceProductionHeld); len(r.asks(rkDemo)) != 0 || card.ID != "t-ask0" {
 		t.Errorf("asks %+v, newest ask %s; want no ask after another pass asked mid-pass", r.asks(rkDemo), card.ID)
 	}
 }

@@ -165,7 +165,7 @@ func TestTheReproductionTakesTheAgentsFiledCommandOfAnAlert(t *testing.T) {
 		t.Run("issue command "+fmt.Sprint(command == ""), func(t *testing.T) {
 			r := newRig(t, nil)
 			c := g2Pods(t, r)
-			r.card(func(task *kernel.Task) { task.Source, task.ReproCommand = factoryd.SourceAlert, command })
+			r.card(func(task *kernel.Task) { task.Source, task.ReproCommand = kernel.SourceAlert, command })
 			if err := r.pg.SetAgentRepro(t.Context(), r.task, answers.ReproAnswer{Command: filed}); err != nil {
 				t.Fatal(err)
 			}

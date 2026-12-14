@@ -251,7 +251,7 @@ func (r *planning) showTakeOver(ctx context.Context, from, to kernel.Task) {
 func (s *planningStore) MoveDependents(ctx context.Context, from, to string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH moved AS (
 			DELETE FROM task_deps d USING tasks c
-			WHERE d.depends_on = $1 AND c.id = d.task_id AND `+planCardRow+` AND c.parent_task = $2
+			WHERE d.depends_on = $1 AND c.id = d.task_id AND `+kernel.PlanCardRow+` AND c.parent_task = $2
 			RETURNING d.task_id),
 		added AS (INSERT INTO task_deps (task_id, depends_on) SELECT task_id, $2 FROM moved ON CONFLICT DO NOTHING)
 		SELECT task_id FROM moved ORDER BY task_id`, from, to)
@@ -555,11 +555,11 @@ func RetryRefusal(old kernel.Task) error {
 		return ErrNoRetry(fmt.Sprintf("Card #%d is a plan: ask for changes to it, or replan it.", old.IssueNumber))
 	case IsReport(old):
 		return ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
-	case old.Source == SourceAdapt:
+	case old.Source == kernel.SourceAdapt:
 		return ErrNoRetry(fmt.Sprintf("Card #%d adapts the code to a move of the bump, and the factory closed it when its sessions did not get the checks green: run the routine again, and its lookup tries the group again.", old.IssueNumber))
-	case old.Source == SourceBump:
+	case old.Source == kernel.SourceBump:
 		return ErrNoRetry(fmt.Sprintf("Card #%d is the bump's card, which no agent works on: run its routine again, and its lookup tries every group again.", old.IssueNumber))
-	case old.Track != policy.TrackDirect || !(IsPlanCard(old) || slices.Contains([]string{SourceWebhook, SourceAPI, SourceRoutine}, old.Source)):
+	case old.Track != policy.TrackDirect || !(kernel.IsPlanCard(old) || slices.Contains([]string{kernel.SourceWebhook, kernel.SourceAPI, kernel.SourceRoutine}, old.Source)):
 		return ErrNoRetry(fmt.Sprintf("Card #%d is no work card of a person, a routine or a plan: file the work as a new card if it is still needed.", old.IssueNumber))
 	case old.Status != "failed":
 		return ErrNoRetry(fmt.Sprintf("Card #%d did not fail: it is %s.", old.IssueNumber, old.Status))
@@ -675,7 +675,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		if old.Parent != "" {
 			created["plan"] = old.Parent
 		}
-		r.timeline.recordEvent(ctx, t.ID, EventCardCreated, created)
+		r.timeline.recordEvent(ctx, t.ID, kernel.EventCardCreated, created)
 	}
 	// a retry that stopped at the labels labels it the next time
 	if t.Status == "queued" {
@@ -747,7 +747,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 		return 0, err
 	}
 	// the run row left the card: the go already filed its hand-over
-	if t.Source == SourceRoutine && !filed {
+	if t.Source == kernel.SourceRoutine && !filed {
 		return 0, ErrNoGo(fmt.Sprintf("Card %s was already handed over.", ShownName(t)))
 	}
 	name, labels := "", []string(nil)
@@ -780,8 +780,8 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	asked := CardOf(t.Objective).BudgetEUR
 	agent := kernel.Task{ID: kernel.NewTaskID(), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, policy.TrackDirect, asked),
 		Objective: IssueObjective(b.Title, b.Body), Source: t.Source, Rung: t.Rung, Image: t.Image, ToolImage: t.ToolImage, ChatFiled: t.ChatFiled}
-	inPlace := t.Source == SourcePlan && t.Parent != ""
-	if t.Author != r.forgejo.BotUser || inPlace || t.Source == SourceAlert {
+	inPlace := t.Source == kernel.SourcePlan && t.Parent != ""
+	if t.Author != r.forgejo.BotUser || inPlace || t.Source == kernel.SourceAlert {
 		agent.Author, agent.AuthorWriter = t.Author, t.AuthorWriter
 	}
 	var into interface {

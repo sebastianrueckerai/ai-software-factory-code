@@ -20,7 +20,7 @@ func TestGoFilesTheWorkAsAnAgentCardOnTheDirectTrack(t *testing.T) {
 	w.runner.Routines = w.pg
 
 	w.create(kernel.Task{ID: "t-human", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 7,
-		Source: factoryd.SourceWebhook, RiskClass: "standard", Author: "alice",
+		Source: kernel.SourceWebhook, RiskClass: "standard", Author: "alice",
 		Objective: "Fix the counter\n\nThe counter skips a row.\n\n```card\ndirectories: internal/count\n```"})
 	n, err := w.runner.Go(ctx, "t-human", "sebastian")
 	if err != nil {
@@ -28,15 +28,15 @@ func TestGoFilesTheWorkAsAnAgentCardOnTheDirectTrack(t *testing.T) {
 	}
 	agent := w.task(goTaskAt(w, n))
 	if agent.Kind != "agent" || agent.Status != "queued" || agent.Track != policy.TrackDirect || agent.Process != "spec" ||
-		agent.Source != factoryd.SourceWebhook || agent.Author != "alice" ||
+		agent.Source != kernel.SourceWebhook || agent.Author != "alice" ||
 		len(agent.RequiredCapabilities) != 1 || agent.RequiredCapabilities[0] != policy.ClassCoder {
 		t.Fatalf("the agent card = %+v, want alice's webhook card queued on the direct track of spec for a coder", agent)
 	}
 
-	w.create(kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: factoryd.SourceWebhook, Repository: repo,
+	w.create(kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: kernel.SourceWebhook, Repository: repo,
 		IssueNumber: 101, Status: "queued", Process: "spec"})
 	w.create(kernel.Task{ID: "t-child", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 8,
-		Source: factoryd.SourcePlan, Parent: "p", PlanKey: "links-api", Author: "alice",
+		Source: kernel.SourcePlan, Parent: "p", PlanKey: "links-api", Author: "alice",
 		Objective: "Mind the plan's card\n\nIts work is a human's.\n\n```card\ndirectories: internal/links\n```"})
 	m, err := w.runner.Go(ctx, "t-child", "sebastian")
 	if err != nil {
@@ -51,7 +51,7 @@ func TestGoFilesTheWorkAsAnAgentCardOnTheDirectTrack(t *testing.T) {
 	}
 
 	w.create(kernel.Task{ID: "t-workflow", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 9,
-		Source: factoryd.SourceWebhook, Author: "alice",
+		Source: kernel.SourceWebhook, Author: "alice",
 		Objective: "Mind the workflows\n\nOnly workflow files.\n\n```card\ndirectories: .github/workflows\n```"})
 	var no factoryd.ErrNoGo
 	if _, err := w.runner.Go(ctx, "t-workflow", "sebastian"); !errors.As(err, &no) || n <= 0 {

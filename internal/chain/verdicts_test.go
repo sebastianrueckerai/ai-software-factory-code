@@ -56,7 +56,7 @@ func TestASkippedOrCancelledRunHoldsTheHeadPending(t *testing.T) {
 			if _, got := r.head(verdictDemo); got != "pending" {
 				t.Fatalf("head %s, want pending", got)
 			}
-			if cards := r.cards(verdictDemo, factoryd.SourceChainRepair); len(cards) != 0 {
+			if cards := r.cards(verdictDemo, kernel.SourceChainRepair); len(cards) != 0 {
 				t.Fatalf("repair cards %+v, want none", cards)
 			}
 			_, findings, _ := r.poller.CommitVerdict(t.Context(), verdictDemo, sha)
@@ -135,7 +135,7 @@ func TestAGreenRunWithAPendingRequiredStatusStaysPendingWithinItsBound(t *testin
 	if _, got := r.head(verdictDemo); got != "pending" || len(ended) != 0 {
 		t.Fatalf("head %s, ended %q; want pending within the bound, and the merged card not ended", got, ended)
 	}
-	if open, _ := r.alerts(factoryd.AlertChainStalled, verdictDemo); len(open) != 0 || len(r.cards(verdictDemo, factoryd.SourceChainStall)) != 0 {
+	if open, _ := r.alerts(factoryd.AlertChainStalled, verdictDemo); len(open) != 0 || len(r.cards(verdictDemo, kernel.SourceChainStall)) != 0 {
 		t.Fatalf("stall alerts %+v, want no stall within the bound", open)
 	}
 }

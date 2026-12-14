@@ -60,7 +60,7 @@ func TestGithubPullRequestMode(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		rows := r.events.all()[before:]
-		equal(t, "the event", []any{len(rows), rows[0].Kind, rows[0].Actor, rows[0].Detail}, []any{1, factoryd.EventGithubSynced, "sebastian",
+		equal(t, "the event", []any{len(rows), rows[0].Kind, rows[0].Actor, rows[0].Detail}, []any{1, kernel.EventGithubSynced, "sebastian",
 			map[string]any{"result": result}})
 		r.syncGate = nil
 	}
@@ -99,7 +99,7 @@ func TestChatGithubSync(t *testing.T) {
 	started := "Sync from GitHub of demo-app started: its result arrives as an event and on the projects page's export row."
 	equal(t, "Do it", done[1:], []string{`applied {"result":"` + started + `","tool":"github_sync"}`, `done {}`})
 	for deadline := time.Now().Add(5 * time.Second); !slices.ContainsFunc(r.events.all()[before:], func(e kernel.Event) bool {
-		return e.Kind == factoryd.EventGithubSynced
+		return e.Kind == kernel.EventGithubSynced
 	}) && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
 	}

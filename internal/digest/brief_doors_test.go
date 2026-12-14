@@ -69,7 +69,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 			briefRepo(g)
 			card, err := factoryd.EscalateToHuman(factoryd.WithBriefTry(t.Context(), 1), g.pg, g.f, kernel.Repo{Owner: "sf", Name: "app"},
 				factoryd.HumanQuestion{Ask: b.Title, Why: b.Why, Info: "i", Recommendation: "r", Choices: []factoryd.QuestionChoice{{Value: "a", Label: "a"}, {Value: "b", Label: "b"}}},
-				"sebastian", kernel.Task{Source: factoryd.SourceChat})
+				"sebastian", kernel.Task{Source: kernel.SourceChat})
 			var no *factoryd.BriefRefusal
 			if errors.As(err, &no) {
 				return no.Error(), kernel.Task{}

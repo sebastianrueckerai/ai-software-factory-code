@@ -59,7 +59,7 @@ type actor struct {
 // chat task behind it and the human.
 func (a actor) attribution() forge.Attribution {
 	role := "console"
-	if a.via == factoryd.ViaChat {
+	if a.via == kernel.ViaChat {
 		role = "chat"
 	}
 	return forge.Attribution{Role: role, Task: a.chatTask, Human: a.s.user}
@@ -68,7 +68,7 @@ func (a actor) attribution() forge.Attribution {
 // button is the actor of the request's button.
 // agent says a model reads what a's action answers: the chat's turn, whose
 // tools take a task id.
-func (a actor) agent() bool { return a.via == factoryd.ViaChat }
+func (a actor) agent() bool { return a.via == kernel.ViaChat }
 
 // cardRef names card t in a text a's reader gets: its issue, else its
 // title, and for an agent the task id after the title.
@@ -79,7 +79,7 @@ func cardRef(a actor, t kernel.Task) string {
 	return factoryd.ShownName(t)
 }
 
-func button(r *http.Request) actor { return actor{s: current(r), via: factoryd.ViaButton} }
+func button(r *http.Request) actor { return actor{s: current(r), via: kernel.ViaButton} }
 
 // refusal is an action's answer other than success: the status a button
 // answers and the sentence the button and the chat show.
@@ -299,7 +299,7 @@ func (c *Console) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 // threadKinds are the events that leave a chat action's thread on its
 // card: a thread that files or steers a card (roadmap 239's card link).
-var threadKinds = []string{factoryd.EventCardFiled, factoryd.EventCardSteered}
+var threadKinds = []string{kernel.EventCardFiled, kernel.EventCardSteered}
 
 // record writes what a just did as one event row, their login the actor,
 // even once they left: the action took effect. A chat actor's row names
@@ -542,7 +542,7 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b fac
 		return repo, 0, &forgejoRefusal{what: "file the issue", err: err}
 	}
 	log.Printf("console: %s filed %s#%d (%s) via %s", a.s.user, repo, issue.Number, track, a.via)
-	e := c.eventOf(a, repo.String(), "", issue.Number, factoryd.EventCardFiled, detail)
+	e := c.eventOf(a, repo.String(), "", issue.Number, kernel.EventCardFiled, detail)
 	if !a.s.fixed {
 		c.event(context.WithoutCancel(ctx), e)
 		c.markChatFiled(ctx, a, repo, issue.Number, b.Why)
@@ -670,7 +670,7 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 // mirrors: the intake may have made the card before the row, from the
 // issue a human's confirm posted.
 func (c *Console) markChatFiled(ctx context.Context, a actor, repo kernel.Repo, issue int64, why string) {
-	if a.via != factoryd.ViaChat {
+	if a.via != kernel.ViaChat {
 		return
 	}
 	if err := c.cfg.Tasks.MarkChatFiled(context.WithoutCancel(ctx), repo.String(), issue, strings.Join(strings.Fields(why), " ")); err != nil {
@@ -686,9 +686,9 @@ func (c *Console) markChatFiled(ctx context.Context, a actor, repo kernel.Repo, 
 func (c *Console) cardBrief(ctx context.Context, a actor, repository string, b factoryd.BriefText, track string, try int) (bool, error) {
 	job := factoryd.BriefHumanIssue
 	switch {
-	case a.via == factoryd.ViaChat && track == factoryd.LabelHuman:
+	case a.via == kernel.ViaChat && track == factoryd.LabelHuman:
 		job = factoryd.BriefAsk
-	case a.via == factoryd.ViaChat:
+	case a.via == kernel.ViaChat:
 		job = factoryd.BriefWork
 	}
 	unchecked, refused, err := factoryd.AdmitBrief(b, job, &cardRefs{ctx: ctx, c: c, a: a, t: kernel.Task{Repository: repository}}, try)
@@ -711,7 +711,7 @@ func (c *Console) cardBrief(ctx context.Context, a actor, repository string, b f
 // passes), judges it, nil for a human card, which meets none. The human's
 // buttons and the webhook intake file as they always did.
 func (c *Console) chatFiling(ctx context.Context, a actor, p kernel.Project, roadmapItem int, check func(policy.Tree) string) error {
-	if a.via != factoryd.ViaChat {
+	if a.via != kernel.ViaChat {
 		return nil
 	}
 	if roadmapItem > 0 {
@@ -756,7 +756,7 @@ func (c *Console) doRetry(ctx context.Context, a actor, id string) (string, erro
 		for _, w := range waiting {
 			out, err := c.actOn(ctx, a, w.card, w.caseID, retry, nil)
 			if issue, ok := filedReplacement(out.Did); ok { // the filing stands even when the answer failed after it
-				c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardRetried, map[string]any{"replacement": issue})
+				c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardRetried, map[string]any{"replacement": issue})
 			}
 			var no *refusal
 			switch {
@@ -779,7 +779,7 @@ func (c *Console) doRetry(ctx context.Context, a actor, id string) (string, erro
 		return "", refuse(http.StatusInternalServerError, "The card could not be retried: "+errText(err)+". Press Retry again, or replan the card when it keeps failing.")
 	}
 	log.Printf("console: %s retried %s (%s#%d) as #%d via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, issue, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardRetried, map[string]any{"replacement": issue})
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardRetried, map[string]any{"replacement": issue})
 	return fmt.Sprintf("Retried #%d as #%d; it starts once a work slot is free.", t.IssueNumber, issue), nil
 }
 
@@ -980,7 +980,7 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		log.Printf("console: %s answers question %d of revision %d of plan %s: %v", a.s.user, idx, revision, t.ID, err)
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The answer could not be recorded: %s. Read the plan again and answer the open questions of its newest revision.", errText(err)))
 	}
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventPlanQuestionAnswered, decisionDetail(a, revision, idx, decision, answer))
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventPlanQuestionAnswered, decisionDetail(a, revision, idx, decision, answer))
 	if err := c.comment(ctx, poster, t, factoryd.PlanAnswerComment(idx, factoryd.PlanQuestion{Decision: decision, Answer: answer}), nil); err != nil {
 		return "", &forgejoRefusal{what: "post the answer on the issue (the answer is recorded)", err: err}
 	}
@@ -1137,7 +1137,7 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The answers could not be recorded: %s. Read the plan again and answer the open questions of its newest revision.", errText(err)))
 	}
 	for _, ans := range batch {
-		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventPlanQuestionAnswered,
+		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventPlanQuestionAnswered,
 			decisionDetail(a, revision, ans.Idx, ans.Decision, ans.Text))
 		if err := c.comment(ctx, poster, t, factoryd.PlanAnswerComment(ans.Idx, factoryd.PlanQuestion{Decision: ans.Decision, Answer: ans.Text}), nil); err != nil {
 			return "", &forgejoRefusal{what: "post the answer on the issue (the answers are recorded)", err: err}
@@ -1194,7 +1194,7 @@ func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revis
 	if reason != "" {
 		detail["reason"] = reason
 	}
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventHoldoutDecided, detail)
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventHoldoutDecided, detail)
 	log.Printf("console: %s %s hold-out %d of revision %d of plan %s via %s", a.s.user, verb, idx, revision, t.ID, a.via)
 	return nil
 }
@@ -1237,7 +1237,7 @@ func (c *Console) doRequestChanges(ctx context.Context, a actor, id, text string
 		log.Printf("console: deny the pending request of plan %s: %v", t.ID, err)
 	}
 	log.Printf("console: %s asked for changes to plan %s via %s", a.s.user, t.ID, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventPlanChangesRequested, agentDetail(a, map[string]any{}))
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventPlanChangesRequested, agentDetail(a, map[string]any{}))
 	return fmt.Sprintf("Your change request is on plan #%d; the planner answers a new revision.", t.IssueNumber), nil
 }
 
@@ -1292,7 +1292,7 @@ func (c *Console) doAnswerValue(ctx context.Context, a actor, id, text, value, h
 	if err := answerFits(text); err != nil {
 		return "", err
 	}
-	if a.via == factoryd.ViaButton && bt.Question != nil && text != "" && value == "" && c.cfg.Chat != nil && c.cfg.Operator != nil {
+	if a.via == kernel.ViaButton && bt.Question != nil && text != "" && value == "" && c.cfg.Chat != nil && c.cfg.Operator != nil {
 		return c.answerInChatTurn(ctx, a, t, text)
 	}
 	k, err := c.liveCase(ctx, t)
@@ -1445,7 +1445,7 @@ var approverRules = map[string]accessRule{
 // ends its class's freeze.
 func retryRule(t kernel.Task) accessRule {
 	rule := accessTable["retry"]
-	if t.Source == factoryd.SourceFreezeCard {
+	if t.Source == kernel.SourceFreezeCard {
 		rule.what = "end a provider freeze"
 	}
 	return rule
@@ -1704,7 +1704,7 @@ func extendable(t kernel.Task) bool {
 // choiceCard tells a human card factoryd asks on whose choices act: the
 // chain stall card, the failed roll card and the held-production ask.
 func choiceCard(t kernel.Task) bool {
-	return t.Source == factoryd.SourceChainStall || t.Source == factoryd.SourceRollFailed || t.Source == factoryd.SourceFollowFailed || t.Source == factoryd.SourceProductionHeld
+	return t.Source == kernel.SourceChainStall || t.Source == kernel.SourceRollFailed || t.Source == kernel.SourceFollowFailed || t.Source == kernel.SourceProductionHeld
 }
 
 // doHumanAnswer answers human card t with the choice value or text names,
@@ -1779,12 +1779,12 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			}
 			return posted, nil
 		}
-	case value == factoryd.ActRetry && t.Source == factoryd.SourceFreezeCard:
+	case value == factoryd.ActRetry && t.Source == kernel.SourceFreezeCard:
 		// Act presses the retry switch, which closes the freeze card itself
 		thaws = true
 	case !choiceCard(t) && slices.Contains([]string{factoryd.AnswerRerunAgain, factoryd.AnswerDismiss, factoryd.AnswerRetryRoll, factoryd.AnswerCheckAgain}, value):
 		work = closing
-	case t.Source == factoryd.SourceProductionHeld && isReplanChoice(value):
+	case t.Source == kernel.SourceProductionHeld && isReplanChoice(value):
 		plan, takeOff, _ := factoryd.ReplanChoice(value)
 		work = func(ctx context.Context) (int64, error) {
 			var posted int64
@@ -1883,7 +1883,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			// the head check runs once Act took the press, so the chat hears Act's rule first
 			work = func(ctx context.Context) (int64, error) {
 				// a follow move's card merges the head its checks judged, no other
-				if t.Source == factoryd.SourceFollow && t.SHA != "" && head != t.SHA {
+				if t.Source == kernel.SourceFollow && t.SHA != "" && head != t.SHA {
 					return 0, refuse(http.StatusConflict, fmt.Sprintf("Pull request #%d is at %s, and its checks judged %s: the factory merges only the judged head. Read the pull request again, or close it and the next run opens its own.", t.PRNumber, textutil.ShortSHA(head), textutil.ShortSHA(t.SHA)))
 				}
 				class, err := c.pullClass(ctx, a, repo, t.PRNumber)
@@ -2008,7 +2008,7 @@ const noCase = "this card waits with no open ask: the factory opens one within a
 // not the human's thread, which a refill's resume and a retry also run as a
 // wake.
 func (a actor) caseWake() bool {
-	return a.wake && a.birth == factoryd.EventCaseClimbed
+	return a.wake && a.birth == kernel.EventCaseClimbed
 }
 
 // rung is the rung a answers on: the agent's own decision, unconfirmed, is
@@ -2122,7 +2122,7 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 		}
 	}
 	in := factoryd.ActInput{TaskID: t.ID, CaseID: caseID, By: a.approver(), Via: a.via, Rung: a.rung(), Res: res, Post: post, Work: work,
-		Detail: stamped(ctx, c.eventOf(a, t.Repository, t.ID, t.IssueNumber, factoryd.EventQuestionAnswered, nil)).Detail}
+		Detail: stamped(ctx, c.eventOf(a, t.Repository, t.ID, t.IssueNumber, kernel.EventQuestionAnswered, nil)).Detail}
 	if in.Rung == 2 && a.reads != nil {
 		in.Read = a.reads()
 	}
@@ -2173,7 +2173,7 @@ func (c *Console) actErr(ctx context.Context, a actor, t kernel.Task, res factor
 		return refuse(http.StatusNotFound, "There is no card "+t.ID+" in this project.")
 	}
 	log.Printf("console: %s answers %s with %s: %v", a.s.user, t.ID, res.Action, err)
-	if res.Action == factoryd.ActRetry && t.Source == factoryd.SourceFreezeCard {
+	if res.Action == factoryd.ActRetry && t.Source == kernel.SourceFreezeCard {
 		return refuse(http.StatusInternalServerError, "The freeze could not be ended: "+errText(err)+". Press Retry now again, or wait for the reset on the card.")
 	}
 	return refuse(http.StatusInternalServerError, "The answer failed: "+errText(err)+". Reload the board and press the button again.")
@@ -2232,7 +2232,7 @@ func (c *Console) doChatFund(ctx context.Context, a actor, name string, eur floa
 		return 0, 0, refuse(http.StatusInternalServerError, "The budget could not be raised: "+errText(err)+". Try again in a moment.")
 	}
 	log.Printf("console: %s raised the chat of %s's budget by %s EUR (%s to %s) via %s: %s", a.s.user, p.Repository, textutil.EUR(eur), textutil.EUR(from), textutil.EUR(to), a.via, note)
-	c.record(ctx, a, p.Repository, t.ID, 0, factoryd.EventChatFunded,
+	c.record(ctx, a, p.Repository, t.ID, 0, kernel.EventChatFunded,
 		map[string]any{"from_eur": from, "to_eur": to, "amount_eur": eur, "reason": note})
 	c.resumeStopped(context.WithoutCancel(ctx), p, skip)
 	return from, to, nil
@@ -2307,7 +2307,7 @@ func (c *Console) closeCheck(ctx context.Context, a actor, t kernel.Task, note s
 	if factoryd.ClosablePlan(t) {
 		return c.planCloseCheck(ctx, a, t, note)
 	}
-	if factoryd.IsPlanCard(t) && t.PlanKey != "" && t.PRNumber != 0 &&
+	if kernel.IsPlanCard(t) && t.PlanKey != "" && t.PRNumber != 0 &&
 		t.MergeCommit == "" && !kernel.Final(t.Status) {
 		_, p, ok, err := c.planTable(ctx, t.Parent, 0)
 		if err != nil {
@@ -2356,7 +2356,7 @@ func (c *Console) closePlan(ctx context.Context, a actor, t kernel.Task, note st
 	}
 	if n > 0 {
 		log.Printf("console: %s waived %d criteria of %s via %s", a.s.user, n, t.ID, a.via)
-		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCriterionDecided, map[string]any{"criteria": n, "verb": "waived", "reason": note})
+		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCriterionDecided, map[string]any{"criteria": n, "verb": "waived", "reason": note})
 	}
 	if t.IssueNumber != 0 {
 		if err := c.commentOnce(ctx, a, t, words); err != nil {
@@ -2500,7 +2500,7 @@ func (c *Console) closeIssueNoted(ctx context.Context, a actor, t kernel.Task, n
 			return "", refuse(http.StatusConflict, "The card could not be closed: "+errText(err)+". Reload the board and press the button again.")
 		}
 		log.Printf("console: %s closed %s (%s, %s) via %s", a.s.user, t.ID, t.Repository, t.Status, a.via)
-		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardClosed, map[string]any{"note": note})
+		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardClosed, map[string]any{"note": note})
 		if t.IssueNumber != 0 {
 			return fmt.Sprintf("Closed #%d.", t.IssueNumber), nil
 		}
@@ -2510,7 +2510,7 @@ func (c *Console) closeIssueNoted(ctx context.Context, a actor, t kernel.Task, n
 		return "", &forgejoRefusal{what: "close the issue", err: err}
 	}
 	log.Printf("console: %s closed %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardClosed, map[string]any{"note": note})
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardClosed, map[string]any{"note": note})
 	return fmt.Sprintf("Closed #%d; factoryd ends the card.", t.IssueNumber), nil
 }
 
@@ -2614,7 +2614,7 @@ func (c *Console) replanCheck(ctx context.Context, a actor, t kernel.Task, note 
 		return err
 	}
 	err := factoryd.ReplanRefusal(t)
-	if err == nil && factoryd.IsPlanCard(t) {
+	if err == nil && kernel.IsPlanCard(t) {
 		var p kernel.Task
 		if p, err = c.cardIn(ctx, a, t.Parent); err != nil {
 			return err
@@ -2674,7 +2674,7 @@ func (c *Console) doReplan(ctx context.Context, a actor, id, note string, offMai
 		}
 	}
 	log.Printf("console: %s replanned %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardReplanned, map[string]any{"comment": comment})
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardReplanned, map[string]any{"comment": comment})
 	return said, nil
 }
 
@@ -2845,7 +2845,7 @@ func (c *Console) doEdit(ctx context.Context, a actor, id string, edit factoryd.
 		return "", refuse(http.StatusInternalServerError, "The issue is edited, but the card's why line and summary could not be stored. Edit them again.")
 	}
 	log.Printf("console: %s edited %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardEdited, detail)
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardEdited, detail)
 	return "Edited " + ref + ". The card's next session reads the edit.", nil
 }
 
@@ -2957,7 +2957,7 @@ func (c *Console) setDependency(ctx context.Context, a actor, id, dependsOn stri
 		return "", refuse(http.StatusInternalServerError, "The issue's dependency is set, but the card's could not be stored. Set it again.")
 	}
 	log.Printf("console: %s set %s on %s (removed %t) via %s", a.s.user, t.ID, d.ID, remove, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventDependencySet, map[string]any{"depends_on": d.ID, "removed": remove})
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventDependencySet, map[string]any{"depends_on": d.ID, "removed": remove})
 	if remove {
 		return fmt.Sprintf("#%d no longer depends on #%d.", t.IssueNumber, d.IssueNumber), nil
 	}
@@ -3046,7 +3046,7 @@ func (c *Console) doHoldCard(ctx context.Context, a actor, id, release, reason s
 		said = fmt.Sprintf("#%d waits in Queued before its next session %s", t.IssueNumber, until)
 	}
 	log.Printf("console: %s held %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardHeld, detail)
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardHeld, detail)
 	return said, nil
 }
 
@@ -3177,7 +3177,7 @@ func (c *Console) doReleaseHold(ctx context.Context, a actor, id string) (string
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is not on hold any more: reload the board.", t.IssueNumber))
 	}
 	log.Printf("console: %s released %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardHoldEnded, map[string]any{"reason": t.Hold.Reason})
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardHoldEnded, map[string]any{"reason": t.Hold.Reason})
 	if t.Status == "waiting-deps" {
 		return fmt.Sprintf("#%d's hold is released: it waits on its dependencies alone.", t.IssueNumber), nil
 	}
@@ -3252,7 +3252,7 @@ func (c *Console) doComment(ctx context.Context, a actor, id, text string) (post
 		return 0, "", &forgejoRefusal{what: "post the comment", err: err}
 	}
 	log.Printf("console: %s commented on %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardCommented, commentDetail(posted))
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardCommented, commentDetail(posted))
 	return posted, fmt.Sprintf("Commented on #%d.", t.IssueNumber), nil
 }
 
@@ -3298,7 +3298,7 @@ func (c *Console) doDeleteComment(ctx context.Context, a actor, id string, poste
 		return "", &forgejoRefusal{what: "delete the comment", err: err}
 	}
 	log.Printf("console: %s deleted comment %d of %s via %s", a.s.user, posted, t.ID, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCommentDeleted, commentDetail(posted))
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCommentDeleted, commentDetail(posted))
 	return fmt.Sprintf("Deleted the comment on #%d.", t.IssueNumber), nil
 }
 
@@ -3336,7 +3336,7 @@ func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string
 		return "", refuse(http.StatusBadGateway, "The message could not be delivered: "+errText(err)+". Try again in a moment.")
 	}
 	log.Printf("console: %s steered %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventCardSteered, map[string]any{"text": text})
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardSteered, map[string]any{"text": text})
 	note := fmt.Sprintf("The session of #%d has your message.", t.IssueNumber)
 	if github || chat {
 		note += " I removed " + removedTokens(github, chat) + " from it; it was not stored or sent."
@@ -3362,7 +3362,7 @@ func (c *Console) doSetAccent(ctx context.Context, a actor, id, accent string) (
 		return t, refuse(http.StatusInternalServerError, "the accent could not be stored")
 	}
 	log.Printf("console: %s set the accent of %s (%q) via %s", a.s.user, t.ID, accent, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, factoryd.EventAccentSet, map[string]any{"accent": accent})
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventAccentSet, map[string]any{"accent": accent})
 	return t, nil
 }
 
@@ -3456,7 +3456,7 @@ func (c *Console) doApprove(ctx context.Context, a actor, id int64) (string, err
 		if err := c.decide(ctx, a, q, "approved", "approved for the task"); err != nil {
 			return "", err
 		}
-		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), factoryd.EventMergeApproved, map[string]any{"approval": q.ID, "kind": "resource"})
+		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeApproved, map[string]any{"approval": q.ID, "kind": "resource"})
 		return "Approved the resource for its task.", nil
 	case factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun:
 		return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActGrantCriteria})
@@ -3487,7 +3487,7 @@ func (c *Console) approveMerge(ctx context.Context, a actor, q factoryd.Approval
 		return "", refuse(http.StatusInternalServerError, "cannot read the task")
 	}
 	agent := a.approver() == factoryd.ChatUser
-	if agent && t.Source == factoryd.SourceGitHubSync {
+	if agent && t.Source == kernel.SourceGitHubSync {
 		return "", refuseAgent(http.StatusForbidden, factoryMergeRefusal)
 	}
 	var spec factoryd.MergeSpec
@@ -3502,7 +3502,7 @@ func (c *Console) approveMerge(ctx context.Context, a actor, q factoryd.Approval
 	}
 	// a card the newest revision drops cannot merge (roadmap 291): the
 	// request opened before the revision landed
-	if factoryd.IsPlanCard(t) && t.PlanRevision > 0 {
+	if kernel.IsPlanCard(t) && t.PlanRevision > 0 {
 		drops, newest, err := c.revisionDrops(ctx, t)
 		if err != nil {
 			log.Printf("console: the plan revisions of %s: %v", t.ID, err)
@@ -3548,7 +3548,7 @@ func (c *Console) approveMerge(ctx context.Context, a actor, q factoryd.Approval
 	if note = strings.TrimSpace(note); note != "" {
 		detail["reason"] = note
 	}
-	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), factoryd.EventMergeApproved, detail)
+	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeApproved, detail)
 	return fmt.Sprintf("Approved pull request #%d; factoryd merges it.", q.PRNumber), nil
 }
 
@@ -3571,7 +3571,7 @@ func (c *Console) grantCriteria(ctx context.Context, a actor, q factoryd.Approva
 	if err := c.decide(factoryd.LeaveCaseToAct(ctx), a, q, "approved", "granted: one more bounded card"); err != nil {
 		return "", err
 	}
-	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), factoryd.EventCriterionDecided, map[string]any{"approval": q.ID, "criteria": n, "verb": "granted"})
+	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventCriterionDecided, map[string]any{"approval": q.ID, "criteria": n, "verb": "granted"})
 	return fmt.Sprintf("Granted one more bounded card for %d criteria; the planner drafts it and the board shows it.", n), nil
 }
 
@@ -3585,7 +3585,7 @@ func unreviewedRefusal(err error, t kernel.Task, spec factoryd.MergeSpec) (error
 		return nil, false
 	}
 	remedy := " Leave the call to a human, or deny the merge with a request for changes (deny_merge with request_changes), which sends the card back so the gates run on its next head."
-	if spec.Factory || t.Source == factoryd.SourceRoll {
+	if spec.Factory || t.Source == kernel.SourceRoll {
 		remedy = " Leave the call to a human: no agent works on this pull request."
 	}
 	return refuse(http.StatusConflict, unreviewed.Error()+remedy), true
@@ -3634,7 +3634,7 @@ func (c *Console) doDeny(ctx context.Context, a actor, id int64, action, note st
 		if err := c.decide(ctx, a, q, "denied", note); err != nil {
 			return "", err
 		}
-		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), factoryd.EventMergeDenied, map[string]any{"approval": q.ID, "kind": "resource"})
+		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeDenied, map[string]any{"approval": q.ID, "kind": "resource"})
 		return "Denied the resource.", nil
 	case factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun:
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d's promises take no denial: drop a promise with your reason, build the missing part, or run the tests.", c.issueOf(ctx, q.TaskID)))
@@ -3661,7 +3661,7 @@ func (c *Console) denyMerge(ctx context.Context, a actor, q factoryd.ApprovalReq
 			log.Printf("console: %s closed PR #%d of %s, the signal failed: %v", a.s.user, q.PRNumber, q.TaskID, err)
 			return "", refuse(http.StatusBadGateway, "The card's run could not be told. End the card again.")
 		}
-		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), factoryd.EventMergeDenied, map[string]any{"pr": q.PRNumber, "action": "close"})
+		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeDenied, map[string]any{"pr": q.PRNumber, "action": "close"})
 		return fmt.Sprintf("Closing pull request #%d and its card with your words: no agent works on a pull request the factory opened.", q.PRNumber), nil
 	}
 	repo, err := kernel.SplitRepo(q.Project)
@@ -3687,7 +3687,7 @@ func (c *Console) denyMerge(ctx context.Context, a actor, q factoryd.ApprovalReq
 	default:
 		return "", refuse(http.StatusBadRequest, "choose request changes or reject")
 	}
-	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), factoryd.EventMergeDenied, map[string]any{"pr": q.PRNumber, "action": action})
+	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeDenied, map[string]any{"pr": q.PRNumber, "action": action})
 	return fmt.Sprintf("Denied pull request #%d (%s).", q.PRNumber, strings.ReplaceAll(action, "_", " ")), nil
 }
 
@@ -3822,7 +3822,7 @@ func (c *Console) criterionVerdict(ctx context.Context, a actor, q factoryd.Appr
 		}
 	}
 	log.Printf("console: %s decided criterion %s of %s %s via %s", a.s.user, cid, plan, verb, a.via)
-	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), factoryd.EventCriterionDecided,
+	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventCriterionDecided,
 		map[string]any{"approval": q.ID, "criterion": cid, "verb": verb, "reason": reason})
 	return fmt.Sprintf(map[string]string{
 		"met":     "Criterion %s met.",
@@ -3865,7 +3865,7 @@ func (c *Console) confirmCriteria(ctx context.Context, a actor, q factoryd.Appro
 		return "", refuse(http.StatusInternalServerError, "the confirmation could not be recorded: "+errText(err)+". Try again in a moment.")
 	}
 	log.Printf("console: %s confirmed the delivered cards of %s via %s", a.s.user, q.TaskID, a.via)
-	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), factoryd.EventCriterionDecided, map[string]any{"approval": q.ID, "criteria": n, "verb": "met"})
+	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventCriterionDecided, map[string]any{"approval": q.ID, "criteria": n, "verb": "met"})
 	if n == 0 {
 		return "Every criterion of the plan is met or waived already; the request closes on the next sweep.", nil
 	}
@@ -3902,7 +3902,7 @@ func (c *Console) rerunChecks(ctx context.Context, a actor, q factoryd.ApprovalR
 		log.Printf("console: %s re-ran the checks of PR #%d of %s, the signal failed: %v", a.s.user, q.PRNumber, q.TaskID, err)
 		return "", refuse(http.StatusBadGateway, "The card's run could not be told. Run the checks again once more.")
 	}
-	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), factoryd.EventMergeDenied, map[string]any{"pr": q.PRNumber, "action": "rerun_checks"})
+	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeDenied, map[string]any{"pr": q.PRNumber, "action": "rerun_checks"})
 	return fmt.Sprintf("Running the checks of pull request #%d again; the card asks again once they settle.", q.PRNumber), nil
 }
 
@@ -3920,7 +3920,7 @@ func (c *Console) doInvite(ctx context.Context, a actor, login string) (string, 
 		return "", &forgejoRefusal{what: "add " + login + " as a collaborator", err: err}
 	}
 	log.Printf("console: %s invited %s to %s via %s", a.s.user, login, p.Repository, a.via)
-	c.record(ctx, a, p.Repository, "", 0, factoryd.EventMemberInvited, map[string]any{"login": login})
+	c.record(ctx, a, p.Repository, "", 0, kernel.EventMemberInvited, map[string]any{"login": login})
 	return login + " has write access; the console admits them within a minute.", nil
 }
 

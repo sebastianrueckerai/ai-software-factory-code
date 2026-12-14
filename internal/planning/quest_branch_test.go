@@ -106,7 +106,7 @@ func TestRequestPlanContinuesTheCutPlansOwnBranchForAFromOfThePlansIssue(t *test
 	w.f.AddRepo(questFork, map[string]string{"README.md": "hi\n"})
 	head := w.f.Commit(questFork, "factory/t-plan", "the half", map[string]string{"half.go": "package half\n"})
 	tl := &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
-	if err := tl.Append(ctx, "t-plan", "replan", map[string]any{"origin": factoryd.ReplanCut, "card": "t-plan", "work": "the half"}); err != nil {
+	if err := tl.Append(ctx, "t-plan", "replan", map[string]any{"origin": kernel.ReplanCut, "card": "t-plan", "work": "the half"}); err != nil {
 		t.Fatal(err)
 	}
 	p := questPlan()
@@ -157,7 +157,7 @@ func TestRequestPlanCarriesTheRaisesOfTheCardItContinues(t *testing.T) {
 			}
 			var extended []kernel.Event
 			for _, e := range rows {
-				if e.Kind == factoryd.EventCardExtended {
+				if e.Kind == kernel.EventCardExtended {
 					extended = append(extended, e)
 				}
 			}

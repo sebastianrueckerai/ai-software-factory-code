@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -36,15 +37,15 @@ func g2Event(t *testing.T, r *rig, kind string, detail map[string]any) {
 }
 
 func g2Pushed(t *testing.T, r *rig) {
-	g2Event(t, r, factoryd.EventSessionPushed, map[string]any{"session": "s-2"})
+	g2Event(t, r, kernel.EventSessionPushed, map[string]any{"session": "s-2"})
 }
 
 func g2Review(t *testing.T, r *rig, head string, ran bool) {
-	g2Event(t, r, factoryd.EventModelReview, map[string]any{"commit": head, "reviewed": ran, "reason": "model review not run: gateway deadline"})
+	g2Event(t, r, kernel.EventModelReview, map[string]any{"commit": head, "reviewed": ran, "reason": "model review not run: gateway deadline"})
 }
 
 func g2Audit(t *testing.T, r *rig, head string, ran bool) {
-	g2Event(t, r, factoryd.EventGateAudit, map[string]any{"commit": head, "ran": ran, "reason": "gateway deadline"})
+	g2Event(t, r, kernel.EventGateAudit, map[string]any{"commit": head, "ran": ran, "reason": "gateway deadline"})
 }
 
 func g2OpenWithSpec(t *testing.T, r *rig, spec string) {
@@ -121,7 +122,7 @@ func TestTheProjectAgentsApproveNeedsTheReviewAndTheAuditToHaveRun(t *testing.T)
 		both     = "The review and the audit did not run, so the project agent cannot approve this merge."
 	)
 	skipAudit := func(t *testing.T, r *rig) {
-		g2Event(t, r, factoryd.EventStageSkipped, map[string]any{"stage": "audit", "reason": "the project does not switch the audit on"})
+		g2Event(t, r, metrics.EventStageSkipped, map[string]any{"stage": "audit", "reason": "the project does not switch the audit on"})
 	}
 	cases := []struct {
 		name     string

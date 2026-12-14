@@ -26,7 +26,7 @@ func rerunPath(run *forgetest.Run) string {
 
 // stallCards are demo's stall cards, oldest first.
 func (r *verdictRig) stallCards() []kernel.Task {
-	return r.cards(verdictDemo, factoryd.SourceChainStall)
+	return r.cards(verdictDemo, kernel.SourceChainStall)
 }
 
 // finish ends card id done, as an answer or the heal pass does.
@@ -76,8 +76,8 @@ func TestAStalledRequiredStatusRecordsTheStallAndAsksAtOnce(t *testing.T) {
 			t.Fatalf("the card misses %q:\n%s", want, cards[0].Objective)
 		}
 	}
-	if len(r.reruns()) != 0 || len(r.cards(verdictDemo, factoryd.SourceChainRepair)) != 0 {
-		t.Fatalf("reruns %q, repair cards %+v; want none for a stall", r.reruns(), r.cards(verdictDemo, factoryd.SourceChainRepair))
+	if len(r.reruns()) != 0 || len(r.cards(verdictDemo, kernel.SourceChainRepair)) != 0 {
+		t.Fatalf("reruns %q, repair cards %+v; want none for a stall", r.reruns(), r.cards(verdictDemo, kernel.SourceChainRepair))
 	}
 	if !strings.Contains(r.logs.String(), "stall card") {
 		t.Fatalf("logs %q, want the stall card named", r.logs.String())
@@ -131,7 +131,7 @@ func TestAStallRerunsOnceThenAsks(t *testing.T) {
 	}
 	past()
 	r.tick()
-	if len(r.reruns()) != 1 || len(r.stallCards()) != 1 || len(r.cards(verdictDemo, factoryd.SourceChainRepair)) != 0 {
+	if len(r.reruns()) != 1 || len(r.stallCards()) != 1 || len(r.cards(verdictDemo, kernel.SourceChainRepair)) != 0 {
 		t.Fatalf("a later tick: reruns %q, stall cards %d; want nothing new and no repair", r.reruns(), len(r.stallCards()))
 	}
 }
@@ -404,7 +404,7 @@ func TestARedHeadClosesTheStallCardAndRepairs(t *testing.T) {
 	if closes := r.factoryCloses(card.ID); len(closes) != 1 || !strings.Contains(closes[0], "concluded red") {
 		t.Fatalf("close records %q, want one naming the red", closes)
 	}
-	if repairs := r.cards(verdictDemo, factoryd.SourceChainRepair); len(repairs) != 1 || !strings.Contains(repairs[0].Objective, "required context factory/roll: failure") {
+	if repairs := r.cards(verdictDemo, kernel.SourceChainRepair); len(repairs) != 1 || !strings.Contains(repairs[0].Objective, "required context factory/roll: failure") {
 		t.Fatalf("repair cards %+v, want one naming the red status", repairs)
 	}
 }
@@ -424,8 +424,8 @@ func TestTheOwnRepositoryGetsAStallCard(t *testing.T) {
 	}
 	r.status(verdictDemo, sha, "factory/roll", "failure", "")
 	r.tick()
-	if open, _ := r.alerts(factoryd.AlertChainRed, verdictDemo); len(r.cards(verdictDemo, factoryd.SourceChainRepair)) != 0 || len(open) != 1 {
-		t.Fatalf("repair cards %+v, red alerts %+v; want no card and one alert", r.cards(verdictDemo, factoryd.SourceChainRepair), open)
+	if open, _ := r.alerts(factoryd.AlertChainRed, verdictDemo); len(r.cards(verdictDemo, kernel.SourceChainRepair)) != 0 || len(open) != 1 {
+		t.Fatalf("repair cards %+v, red alerts %+v; want no card and one alert", r.cards(verdictDemo, kernel.SourceChainRepair), open)
 	}
 }
 

@@ -20,7 +20,7 @@ func g1Models(r *rig) []string {
 
 func g1ReviewEvents(t *testing.T, r *rig) []kernel.Event {
 	t.Helper()
-	events, err := r.pg.TaskEventsOfKind(t.Context(), r.task, factoryd.EventModelReview, 10)
+	events, err := r.pg.TaskEventsOfKind(t.Context(), r.task, kernel.EventModelReview, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

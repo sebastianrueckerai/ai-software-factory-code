@@ -253,7 +253,7 @@ func (r *upkeep) followStep(ctx context.Context, repo kernel.Repo, in FollowMove
 	if r.timeline == nil || r.timeline.Events == nil {
 		return
 	}
-	if _, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: repo.String(), Kind: EventFollowStep, Actor: FactoryDecider, Via: ViaFactoryd,
+	if _, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: repo.String(), Kind: kernel.EventFollowStep, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail: map[string]any{"project": in.Project, "routine": in.Routine, "run": in.Run, "part": in.Part, "pr": in.PR, "step": step}}); err != nil {
 		log.Printf("follow %s: the step's event: %v", in.Part, err)
 	}
@@ -545,10 +545,10 @@ func (r *upkeep) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(have, func(t kernel.Task) bool { return t.Source == SourceFollow }) {
+	if slices.ContainsFunc(have, func(t kernel.Task) bool { return t.Source == kernel.SourceFollow }) {
 		return nil
 	}
-	b := SourceBriefs[SourceFollow](BriefFacts{Name: in.Part})
+	b := SourceBriefs[kernel.SourceFollow](BriefFacts{Name: in.Part})
 	b.Body = followBody(in)
 	refusal := fmt.Sprintf("part %s is of the human lane, and moves %s", in.Part, strings.Join(in.Moves, "; "))
 	if in.Notes != "" {
@@ -559,7 +559,7 @@ func (r *upkeep) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 	}
 	refusal += ". Reject closes the pull request and leaves the part as it is until the lists carry its next version"
 	card, _, err := FileFactoryPRTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, r.cfg.Policy().Document.Budget, p, b, nil,
-		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), Source: SourceFollow, SHA: in.Head}, in.PR, refusal)
+		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), Source: kernel.SourceFollow, SHA: in.Head}, in.PR, refusal)
 	if err != nil {
 		return err
 	}

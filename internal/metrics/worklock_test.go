@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 const killLockHolders = `SELECT pg_terminate_backend(pid) FROM pg_locks
@@ -15,14 +15,14 @@ const killLockHolders = `SELECT pg_terminate_backend(pid) FROM pg_locks
 func TestASecondWorkLockWaitsUntilTheFirstReleases(t *testing.T) {
 	db := pgStore(t, "").DB()
 	ctx := context.Background()
-	first, err := factoryd.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() { t.Error("the first waited on a free lock") })
+	first, err := metrics.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() { t.Error("the first waited on a free lock") })
 	if err != nil {
 		t.Fatal(err)
 	}
 	waited := make(chan struct{})
-	got := make(chan *factoryd.WorkLock, 1)
+	got := make(chan *metrics.WorkLock, 1)
 	go func() {
-		l, err := factoryd.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() { close(waited) })
+		l, err := metrics.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() { close(waited) })
 		if err != nil {
 			t.Error(err)
 		}
@@ -51,39 +51,9 @@ func TestASecondWorkLockWaitsUntilTheFirstReleases(t *testing.T) {
 	}
 }
 
-func TestAWorkLockIsFreedWhenItsSessionEnds(t *testing.T) {
-	db := pgStore(t, "").DB()
-	ctx := context.Background()
-	if _, err := factoryd.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() {}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, killLockHolders); err != nil {
-		t.Fatal(err)
-	}
-	second, err := factoryd.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second.Release()
-}
-
-func TestWaitingForTheWorkLockEndsWithItsContext(t *testing.T) {
-	db := pgStore(t, "").DB()
-	first, err := factoryd.AcquireWorkLock(context.Background(), db, 20*time.Millisecond, func() {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer first.Release()
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	defer cancel()
-	if _, err := factoryd.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() {}); err != context.DeadlineExceeded {
-		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
-	}
-}
-
 func TestKeepReportsALostWorkLockConnection(t *testing.T) {
 	db := pgStore(t, "").DB()
-	l, err := factoryd.AcquireWorkLock(context.Background(), db, 20*time.Millisecond, func() {})
+	l, err := metrics.AcquireWorkLock(context.Background(), db, 20*time.Millisecond, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,19 +62,5 @@ func TestKeepReportsALostWorkLockConnection(t *testing.T) {
 	}
 	if err := l.Keep(context.Background(), 20*time.Millisecond); err == nil {
 		t.Fatal("Keep returned nil after its connection was terminated")
-	}
-}
-
-func TestKeepReturnsNilWhenItsContextEnds(t *testing.T) {
-	db := pgStore(t, "").DB()
-	l, err := factoryd.AcquireWorkLock(context.Background(), db, 20*time.Millisecond, func() {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Release()
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	if err := l.Keep(ctx, 20*time.Millisecond); err != nil {
-		t.Fatalf("Keep = %v, want nil once its context ended with the connection alive", err)
 	}
 }

@@ -34,18 +34,18 @@ func TestThePoolAndTheCardCountTheirOwnDraws(t *testing.T) {
 	row := func(at, repository, task, kind string, detail map[string]any) {
 		t.Helper()
 		if _, err := w.pg.Record(ctx, kernel.Event{At: drawAt(t, at), Repository: repository, TaskID: task, Kind: kind,
-			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: detail}); err != nil {
+			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	const oct, nov = "2026-10-15T12:00:00Z", "2026-11-10T08:00:00Z"
-	row(oct, demoRepo, "t-p", factoryd.EventCardExtended, map[string]any{"sessions": 1, "agent_time_s": 1800, "amount_eur": 0, "pool": true, "rung": 1})
-	row(oct, demoRepo, "t-p", factoryd.EventCardFunded, map[string]any{"amount_eur": 2.5, "pool": true, "rung": 0})
-	row(oct, demoRepo, "t-p", factoryd.EventCardFunded, map[string]any{"amount_eur": 9, "rung": 0})
-	row("2026-09-30T23:59:59Z", demoRepo, "t-p", factoryd.EventCardFunded, map[string]any{"amount_eur": 4, "pool": true, "rung": 1})
-	row(oct, "sf/other", "t-o", factoryd.EventCardFunded, map[string]any{"amount_eur": 7, "pool": true, "rung": 0})
-	row(nov, demoRepo, "t-p", factoryd.EventCardExtended, map[string]any{"sessions": 5, "agent_time_s": 0, "amount_eur": 100, "pool": true, "rung": 3})
-	row(nov, demoRepo, "t-p", factoryd.EventCardExtended, map[string]any{"sessions": 2, "agent_time_s": 60, "amount_eur": 0, "pool": true, "rung": 2})
+	row(oct, demoRepo, "t-p", kernel.EventCardExtended, map[string]any{"sessions": 1, "agent_time_s": 1800, "amount_eur": 0, "pool": true, "rung": 1})
+	row(oct, demoRepo, "t-p", kernel.EventCardFunded, map[string]any{"amount_eur": 2.5, "pool": true, "rung": 0})
+	row(oct, demoRepo, "t-p", kernel.EventCardFunded, map[string]any{"amount_eur": 9, "rung": 0})
+	row("2026-09-30T23:59:59Z", demoRepo, "t-p", kernel.EventCardFunded, map[string]any{"amount_eur": 4, "pool": true, "rung": 1})
+	row(oct, "sf/other", "t-o", kernel.EventCardFunded, map[string]any{"amount_eur": 7, "pool": true, "rung": 0})
+	row(nov, demoRepo, "t-p", kernel.EventCardExtended, map[string]any{"sessions": 5, "agent_time_s": 0, "amount_eur": 100, "pool": true, "rung": 3})
+	row(nov, demoRepo, "t-p", kernel.EventCardExtended, map[string]any{"sessions": 2, "agent_time_s": 60, "amount_eur": 0, "pool": true, "rung": 2})
 
 	if got, err := w.pg.PoolDrawn(ctx, demoRepo, drawAt(t, "2026-10-20T08:00:00Z")); err != nil || got != (policy.Draw{Sessions: 1, AgentTime: 30 * time.Minute, EUR: 2.5}) {
 		t.Fatalf("October's pool = %+v, %v; want 1 session, 30m, 2.50 EUR: no unpooled row, no other month, no other repository", got, err)
@@ -61,12 +61,12 @@ func TestThePoolAndTheCardCountTheirOwnDraws(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	if _, err := w.pg.Record(ctx, kernel.Event{At: now.Add(-time.Hour), Repository: demoRepo, TaskID: "t-p", Kind: factoryd.EventCardFunded,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"amount_eur": 6, "pool": true, "rung": 1}}); err != nil {
+	if _, err := w.pg.Record(ctx, kernel.Event{At: now.Add(-time.Hour), Repository: demoRepo, TaskID: "t-p", Kind: kernel.EventCardFunded,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"amount_eur": 6, "pool": true, "rung": 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.pg.Record(ctx, kernel.Event{At: now.Add(-time.Hour), Repository: "sf/other", TaskID: "t-o", Kind: factoryd.EventCardFunded,
-		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"amount_eur": 7, "pool": true, "rung": 1}}); err != nil {
+	if _, err := w.pg.Record(ctx, kernel.Event{At: now.Add(-time.Hour), Repository: "sf/other", TaskID: "t-o", Kind: kernel.EventCardFunded,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"amount_eur": 7, "pool": true, "rung": 1}}); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := w.pg.ResetCap(ctx, policy.CapPool, demoRepo, "sebastian", 0); err != nil || math.Abs(r.BeforeEUR-6) > 1e-9 {
@@ -93,7 +93,7 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 	w.task("t-f", "running", func(c *kernel.Task) { c.IssueNumber = 9; c.BudgetEUR = 5 })
 	raise := func(id string, eur, policyCeiling float64) error {
 		_, err := w.pg.DrawCard(ctx, id, factoryd.CaseDraw{Rung: 3, Raise: eur, PolicyCeiling: policyCeiling,
-			Event: kernel.Event{Repository: demoRepo, Actor: "sebastian", Via: factoryd.ViaConsole, Detail: map[string]any{"pool": true, "rung": 3}}})
+			Event: kernel.Event{Repository: demoRepo, Actor: "sebastian", Via: kernel.ViaConsole, Detail: map[string]any{"pool": true, "rung": 3}}})
 		return err
 	}
 	if err := raise("t-f", 1, 5); err != nil {
@@ -103,7 +103,7 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 	if err != nil || card.CeilingEUR != 6 || card.BudgetEUR != 5 {
 		t.Fatalf("the card = ceiling %v, budget %v, %v; want 6 and 5: a raise moves no money", card.CeilingEUR, card.BudgetEUR, err)
 	}
-	fund := kernel.Event{Repository: demoRepo, TaskID: "t-f", IssueNumber: 9, Kind: factoryd.EventCardFunded, Actor: "sebastian", Via: factoryd.ViaConsole}
+	fund := kernel.Event{Repository: demoRepo, TaskID: "t-f", IssueNumber: 9, Kind: kernel.EventCardFunded, Actor: "sebastian", Via: kernel.ViaConsole}
 	var capped *factoryd.CardCapError
 	if _, _, err := w.pg.FundCard(ctx, "t-f", 2, 0, fund); !errors.As(err, &capped) || capped.Budget != 5 {
 		t.Fatalf("a fund of 2 past the ceiling = %v, want a CardCapError at 5", err)
@@ -158,13 +158,13 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 		}
 	}
 	check("before", 5, 0)
-	if _, _, err := w.pg.FundCard(ctx, "t-x", 1, 0, kernel.Event{Kind: factoryd.EventCardFunded, Repository: demoRepo, Actor: "sebastian", Via: factoryd.ViaConsole}); err != nil {
+	if _, _, err := w.pg.FundCard(ctx, "t-x", 1, 0, kernel.Event{Kind: kernel.EventCardFunded, Repository: demoRepo, Actor: "sebastian", Via: kernel.ViaConsole}); err != nil {
 		t.Fatal(err)
 	}
 	check("after the fund", 6, 1)
 
 	if _, err := w.pg.DrawCard(ctx, "t-x", factoryd.CaseDraw{Rung: 3, Extend: policy.Draw{Sessions: 1, AgentTime: 20 * time.Minute},
-		Event: kernel.Event{Repository: demoRepo, TaskID: "t-x", IssueNumber: 11, Actor: "sebastian", Via: factoryd.ViaConsole, Detail: map[string]any{"pool": true, "rung": 3}}}); err != nil {
+		Event: kernel.Event{Repository: demoRepo, TaskID: "t-x", IssueNumber: 11, Actor: "sebastian", Via: kernel.ViaConsole, Detail: map[string]any{"pool": true, "rung": 3}}}); err != nil {
 		t.Fatal(err)
 	}
 	card, _, err = w.pg.Task(ctx, "t-x")
@@ -175,7 +175,7 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("the rows = %+v, %v; want the extend's one row", rows, err)
 	}
-	if e := rows[0].Detail; rows[0].Kind != factoryd.EventCardExtended || e["sessions"] != 1.0 || e["agent_time_s"] != 1200.0 || e["amount_eur"] != 0.0 {
+	if e := rows[0].Detail; rows[0].Kind != kernel.EventCardExtended || e["sessions"] != 1.0 || e["agent_time_s"] != 1200.0 || e["amount_eur"] != 0.0 {
 		t.Fatalf("the extend's row = %+v, want sessions 1, agent_time_s 1200 and no money", rows[0])
 	}
 }
@@ -206,7 +206,7 @@ func TestRung1StepsStopAtTheLimitUnderRace(t *testing.T) {
 				defer done.Done()
 				ready.Done()
 				<-start
-				_, atLimit, err := w.pg.StartRung1Step(ctx, id, 3, factoryd.CaseStep{CaseID: cases[i%4].ID, Rung: 1, Actor: factoryd.CheckinDecider})
+				_, atLimit, err := w.pg.StartRung1Step(ctx, id, 3, factoryd.CaseStep{CaseID: cases[i%4].ID, Rung: 1, Actor: kernel.CheckinDecider})
 				if err != nil {
 					t.Error(err)
 				}

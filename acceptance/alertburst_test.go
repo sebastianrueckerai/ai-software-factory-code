@@ -121,7 +121,7 @@ func TestCapacityAlertRoutesToHuman(t *testing.T) {
 	if task.Status != "waiting-agent" || task.IssueNumber != 0 {
 		t.Errorf("task status %q on issue %d, want waiting-agent with none", task.Status, task.IssueNumber)
 	}
-	if task.Source != factoryd.SourceAlert || task.AlertFingerprint != "fp-capacity" {
+	if task.Source != kernel.SourceAlert || task.AlertFingerprint != "fp-capacity" {
 		t.Errorf("task source %q fingerprint %q, want alert and fp-capacity", task.Source, task.AlertFingerprint)
 	}
 	if started := rig.flows.startedTasks(); len(started) != 0 {
@@ -177,7 +177,7 @@ func TestAlertPreCheckClosesTransientBurst(t *testing.T) {
 
 	row := rig.store.alertRowByFingerprint("fp-burst")
 	task, ok := rig.store.taskByID(row.TaskID)
-	if !ok || task.Kind != "agent" || task.Source != factoryd.SourceAlert {
+	if !ok || task.Kind != "agent" || task.Source != kernel.SourceAlert {
 		t.Fatalf("the burst filed no agent card: row %+v task %+v (%v)", row, task, ok)
 	}
 	if len(started) != 1 || started[0] != task.ID {

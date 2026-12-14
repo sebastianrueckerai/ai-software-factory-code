@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // stepRead names a session's transcript read by the session and its n.
@@ -28,7 +29,7 @@ func (g *digestWorld) stepStamp(m int) string { return g.at(m).UTC().Format("200
 func (g *digestWorld) stepClimbed(c factoryd.Case) int64 {
 	g.t.Helper()
 	id := g.caseRow(c)
-	g.caseStep(factoryd.CaseStep{CaseID: id, Rung: 2, Actor: factoryd.FactoryDecider, Outcome: factoryd.StepHandedUp})
+	g.caseStep(factoryd.CaseStep{CaseID: id, Rung: 2, Actor: kernel.FactoryDecider, Outcome: factoryd.StepHandedUp})
 	return id
 }
 

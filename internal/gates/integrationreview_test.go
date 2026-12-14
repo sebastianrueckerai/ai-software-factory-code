@@ -48,14 +48,14 @@ func g3FeatureRig(t *testing.T, files map[string]string) *rig {
 		lower := strings.ToLower(k)
 		r.fj.Commit(repoFull, "card-"+lower, "card "+k, map[string]string{lower + ".go": "package x\n// MARK-" + k + "\n"})
 		pr := r.fj.AddPull(repoFull, repoFull, "card-"+lower, "main", r.fj.BotUser, "card "+k).Number
-		g3Task(r, kernel.Task{ID: "t-" + k, Status: "done", Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: k, PRNumber: pr,
+		g3Task(r, kernel.Task{ID: "t-" + k, Status: "done", Source: kernel.SourcePlan, Parent: g3Plan, PlanKey: k, PRNumber: pr,
 			Objective: "Card " + k + " title\n\nthe card's body"})
 	}
 	if len(files) > 0 {
 		r.head = r.fj.Commit(repoFull, "card", "more", files)
 	}
 	r.card(func(c *kernel.Task) {
-		c.Source, c.Parent, c.PlanKey, c.Status = factoryd.SourcePlan, g3Plan, "I", "in-review"
+		c.Source, c.Parent, c.PlanKey, c.Status = kernel.SourcePlan, g3Plan, "I", "in-review"
 	})
 	return r
 }
@@ -144,7 +144,7 @@ func TestAReviewTheMonthCapRefusesLeavesItsTraceOnThePullRequestTheTimelineAndTh
 	if step := r.timelineStep("model_review"); step["note"] != rv.Note {
 		t.Errorf("model_review step = %v, want the note", step)
 	}
-	facts, err := r.pg.TaskEventsOfKind(t.Context(), r.task, factoryd.EventModelReview, 10)
+	facts, err := r.pg.TaskEventsOfKind(t.Context(), r.task, kernel.EventModelReview, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,10 +191,10 @@ func TestTheReviewOfTheIntegrationCardHandsAnUnmetUncitedCriterionToThePlannerAs
 			if _, err := r.pg.AddPlanRevision(t.Context(), g3Plan, b, "sha-2"); err != nil {
 				t.Fatal(err)
 			}
-			g3Put(r, r.task, factoryd.CriteriaSourceGate, factoryd.FactoryDecider, g3Verdict("c1", factoryd.CriteriaSourceGate, "unmet", factoryd.CriterionJudgement))
-			g3Put(r, r.task, factoryd.CriteriaSourceJudgement, factoryd.FactoryDecider, g3Verdict("c3", factoryd.CriteriaSourceJudgement, "unmet", factoryd.CriterionJudgement))
+			g3Put(r, r.task, factoryd.CriteriaSourceGate, kernel.FactoryDecider, g3Verdict("c1", factoryd.CriteriaSourceGate, "unmet", factoryd.CriterionJudgement))
+			g3Put(r, r.task, factoryd.CriteriaSourceJudgement, kernel.FactoryDecider, g3Verdict("c3", factoryd.CriteriaSourceJudgement, "unmet", factoryd.CriterionJudgement))
 			for _, v := range tc.more {
-				g3Put(r, r.task, v.Source, factoryd.FactoryDecider, v)
+				g3Put(r, r.task, v.Source, kernel.FactoryDecider, v)
 			}
 			r.gateway.answer(g3Approve)
 			if _, err := g3Review(t, r); err != nil {

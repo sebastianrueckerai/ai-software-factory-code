@@ -41,7 +41,7 @@ func g3Seed(r *rig, p factoryd.Plan, status string) {
 		r.t.Fatal(err)
 	}
 	issue := r.fj.AddIssue(repoFull, r.fj.BotUser, "the plan", "the plan body")
-	g3Task(r, kernel.Task{ID: g3Plan, Status: status, Source: factoryd.SourceChat, IssueNumber: issue.Number})
+	g3Task(r, kernel.Task{ID: g3Plan, Status: status, Source: kernel.SourceChat, IssueNumber: issue.Number})
 	exec(r.t, r.pg, `UPDATE tasks SET track = 'plan' WHERE id = $1`, g3Plan)
 	if _, err := r.pg.AddPlanRevision(r.t.Context(), g3Plan, b, "sha"); err != nil {
 		r.t.Fatal(err)
@@ -67,7 +67,7 @@ func g3Task(r *rig, t kernel.Task) {
 // g3Card files card key of plan t-plan under id in status status.
 func g3Card(r *rig, id, key, status string) {
 	r.t.Helper()
-	g3Task(r, kernel.Task{ID: id, Status: status, Source: factoryd.SourcePlan, Parent: g3Plan, PlanKey: key})
+	g3Task(r, kernel.Task{ID: id, Status: status, Source: kernel.SourcePlan, Parent: g3Plan, PlanKey: key})
 }
 
 // g3Merge gives card id a merge commit and the records of a pull request that merged at
@@ -77,13 +77,13 @@ func g3Merge(r *rig, id string) {
 	at := time.Now().Add(-48 * time.Hour)
 	exec(r.t, r.pg, `UPDATE tasks SET merge_commit = 'abc' WHERE id = $1`, id)
 	g3Judged(r, id, at.Add(-time.Hour), "h-"+id)
-	g3Event(r, id, factoryd.EventPullRequestMerged, at, map[string]any{"by": factoryd.MergeUser, "head": "h-" + id})
+	g3Event(r, id, kernel.EventPullRequestMerged, at, map[string]any{"by": factoryd.MergeUser, "head": "h-" + id})
 }
 
 // g3Judged records that card id's criteria gate judged head at at.
 func g3Judged(r *rig, id string, at time.Time, head string) {
 	r.t.Helper()
-	g3Event(r, id, factoryd.EventCriteriaJudged, at, map[string]any{"head": head})
+	g3Event(r, id, kernel.EventCriteriaJudged, at, map[string]any{"head": head})
 }
 
 func g3Event(r *rig, id, kind string, at time.Time, detail map[string]any) {
@@ -178,7 +178,7 @@ func g3Timeline(r *rig, id string) string {
 func g3Unmerge(r *rig, id string) {
 	r.t.Helper()
 	exec(r.t, r.pg, `UPDATE tasks SET merge_commit = '' WHERE id = $1`, id)
-	exec(r.t, r.pg, `DELETE FROM events WHERE task_id = $1 AND kind = $2`, id, factoryd.EventPullRequestMerged)
+	exec(r.t, r.pg, `DELETE FROM events WHERE task_id = $1 AND kind = $2`, id, kernel.EventPullRequestMerged)
 }
 
 // g3Dues are the details of the plan's delta catches of kind kind.
@@ -244,12 +244,12 @@ func g3TL(r *rig, step string, detail map[string]any) {
 func g3RunsOnMain(r *rig, met []string) {
 	r.t.Helper()
 	mark := g3Mark(r)
-	g3Event(r, g3Plan, factoryd.EventCriteriaGateRun, r.nowish().Add(-time.Hour), map[string]any{"task": "t-int", "outcome": "started", "attempt": 1, "cards": mark})
+	g3Event(r, g3Plan, kernel.EventCriteriaGateRun, r.nowish().Add(-time.Hour), map[string]any{"task": "t-int", "outcome": "started", "attempt": 1, "cards": mark})
 	detail := map[string]any{"task": "t-int", "pr": int64(0), "commit": "m1", "outcome": "ran", "attempt": 1, "cards": mark}
 	if met != nil {
 		detail["met"] = strings.Join(met, " ")
 	}
-	g3Event(r, g3Plan, factoryd.EventCriteriaGateRun, r.nowish().Add(-30*time.Minute), detail)
+	g3Event(r, g3Plan, kernel.EventCriteriaGateRun, r.nowish().Add(-30*time.Minute), detail)
 }
 
 // g3json marshals p.

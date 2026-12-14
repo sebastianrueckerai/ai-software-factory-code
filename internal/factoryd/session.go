@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -27,7 +28,7 @@ type SessionRecorder struct {
 }
 
 func NewSessionRecorder(ctx context.Context, store Store, objects objects.ObjectStore, scrub *redact.Scrubber, taskID, sessionID, parentSessionID, model string) (*SessionRecorder, error) {
-	if err := store.InsertSession(ctx, Session{ID: sessionID, TaskID: taskID, ParentSessionID: parentSessionID, Model: aliasOf(model)}); err != nil {
+	if err := store.InsertSession(ctx, Session{ID: sessionID, TaskID: taskID, ParentSessionID: parentSessionID, Model: policy.AliasOf(model)}); err != nil {
 		return nil, err
 	}
 	return &SessionRecorder{store: store, objects: objects, scrub: scrub, taskID: taskID, id: sessionID}, nil

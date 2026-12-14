@@ -104,7 +104,7 @@ func TestAnAsksMomentsTravelToItsFace(t *testing.T) {
 	since := time.Date(2026, 11, 16, 5, 12, 0, 0, time.UTC)
 	q := factoryd.StallQuestion("sf/code", "abc1234def", since, []string{"ci / check"}, nil)
 	card := kernel.Task{ID: "t-stall", Kind: "human", Repository: "sf/code", IssueNumber: 7, Status: "waiting-human"}
-	row := stored(t, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: factoryd.SourceChainStall, Via: factoryd.ViaFactoryd}.Event(card).Detail)
+	row := stored(t, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceChainStall, Via: kernel.ViaFactoryd}.Event(card).Detail)
 	c, err := factoryd.CaseFromAsk(card, kernel.Event{Detail: row}, "")
 	if err != nil {
 		t.Fatal(err)

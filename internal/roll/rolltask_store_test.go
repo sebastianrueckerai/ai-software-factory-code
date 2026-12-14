@@ -14,7 +14,7 @@ import (
 func (w *rtWorld) rtTask(id, source, status string) {
 	w.t.Helper()
 	t := kernel.Task{ID: id, Repository: rtCode, Kind: "agent", Track: "direct", Source: source, Status: status, Objective: "o " + id}
-	if source == factoryd.SourceRollFailed || source == factoryd.SourceRollRefused {
+	if source == kernel.SourceRollFailed || source == kernel.SourceRollRefused {
 		t.Kind, t.Track = "human", ""
 	}
 	err := w.store.CreateTask(context.Background(), t)
@@ -44,7 +44,7 @@ func (w *rtWorld) rtReq(sha string, run int64, state, task string) factoryd.Roll
 func TestARollRequestIsWrittenSeenAndReadBackByItsTask(t *testing.T) {
 	w := newRtWorld(t)
 	ctx := context.Background()
-	w.rtTask("t1", factoryd.SourceRoll, "queued")
+	w.rtTask("t1", kernel.SourceRoll, "queued")
 	if seen, err := w.store.RollRequestSeen(ctx, "aaa"); err != nil || seen {
 		t.Fatalf("seen before = %v, %v", seen, err)
 	}
@@ -87,7 +87,7 @@ func TestRollRunsSeparateTheFirstRunFromTheCarriedOne(t *testing.T) {
 		t.Fatalf("RollRuns of nothing = %d, %d, %v", first, carried, err)
 	}
 	w.rtReq("s1", 3, factoryd.RollSkipped, "")
-	w.rtTask("t1", factoryd.SourceRoll, "queued")
+	w.rtTask("t1", kernel.SourceRoll, "queued")
 	w.rtReq("o1", 8, factoryd.RollOpened, "t1")
 	if first, carried, err := w.store.RollRuns(ctx, rtCode); err != nil || first != 3 || carried != 8 {
 		t.Fatalf("RollRuns = %d, %d, %v; want 3, 8", first, carried, err)
@@ -100,7 +100,7 @@ func TestRollRunsSeparateTheFirstRunFromTheCarriedOne(t *testing.T) {
 func TestCommittedRollsKeepTheBranchHeadAndRebaseOntoTheRecordedOne(t *testing.T) {
 	w := newRtWorld(t)
 	ctx := context.Background()
-	w.rtTask("t1", factoryd.SourceRoll, "running")
+	w.rtTask("t1", kernel.SourceRoll, "running")
 	w.rtReq("a", 1, factoryd.RollOpened, "t1")
 	w.rtReq("b", 2, factoryd.RollOpened, "t1")
 	if head, err := w.store.RollHead(ctx, "t1"); err != nil || head != "" {
@@ -138,8 +138,8 @@ func TestCommittedRollsKeepTheBranchHeadAndRebaseOntoTheRecordedOne(t *testing.T
 func TestARollRequestSettlesByItsTasksEnd(t *testing.T) {
 	w := newRtWorld(t)
 	ctx := context.Background()
-	w.rtTask("t1", factoryd.SourceRoll, "running")
-	w.rtTask("t2", factoryd.SourceRoll, "running")
+	w.rtTask("t1", kernel.SourceRoll, "running")
+	w.rtTask("t2", kernel.SourceRoll, "running")
 	w.rtReq("a", 1, factoryd.RollOpened, "t1")
 	w.rtReq("b", 2, factoryd.RollOpened, "t2")
 	if got, err := w.store.PGStore.SettleRollRequests(ctx); err != nil || len(got) != 0 {
@@ -172,7 +172,7 @@ func TestARollRequestSettlesByItsTasksEnd(t *testing.T) {
 func TestARollRequestWhoseTaskIsGoneIsForgottenAndARetryFallsBack(t *testing.T) {
 	w := newRtWorld(t)
 	ctx := context.Background()
-	w.rtTask("t-gone", factoryd.SourceRoll, "queued")
+	w.rtTask("t-gone", kernel.SourceRoll, "queued")
 	w.rtReq("ghost", 1, factoryd.RollOpened, "t-gone")
 	if _, err := w.store.DB().ExecContext(ctx, `DELETE FROM tasks WHERE id = 't-gone'`); err != nil {
 		t.Fatal(err)
@@ -184,12 +184,12 @@ func TestARollRequestWhoseTaskIsGoneIsForgottenAndARetryFallsBack(t *testing.T) 
 		t.Fatal("the request of a missing task stayed")
 	}
 
-	w.rtTask("t1", factoryd.SourceRoll, "failed")
+	w.rtTask("t1", kernel.SourceRoll, "failed")
 	w.rtReq("c", 4, factoryd.RollOpened, "t1")
 	if _, err := w.store.PGStore.SettleRollRequests(ctx); err != nil {
 		t.Fatal(err)
 	}
-	w.rtTask("t2", factoryd.SourceRoll, "queued")
+	w.rtTask("t2", kernel.SourceRoll, "queued")
 	w.rtReq("c", 4, factoryd.RollOpened, "t2")
 	if err := w.store.ForgetRollRequest(ctx, "c"); err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestARollRequestWhoseTaskIsGoneIsForgottenAndARetryFallsBack(t *testing.T) 
 func TestRetryableRollNeedsBackoffNoOpenRollAndAttemptsUnderTheBound(t *testing.T) {
 	w := newRtWorld(t)
 	ctx := context.Background()
-	w.rtTask("t1", factoryd.SourceRoll, "failed")
+	w.rtTask("t1", kernel.SourceRoll, "failed")
 	w.rtReq("a", 1, factoryd.RollOpened, "t1")
 	if _, err := w.store.PGStore.SettleRollRequests(ctx); err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestRetryableRollNeedsBackoffNoOpenRollAndAttemptsUnderTheBound(t *testing.
 	if _, ok, _ := w.store.RetryableRoll(ctx, rtCode, 0, 1); ok {
 		t.Fatal("a roll retried at the bound")
 	}
-	w.rtTask("t2", factoryd.SourceRoll, "queued")
+	w.rtTask("t2", kernel.SourceRoll, "queued")
 	w.rtReq("b", 2, factoryd.RollOpened, "t2")
 	if _, ok, _ := w.store.RetryableRoll(ctx, rtCode, 0, 3); ok {
 		t.Fatal("a roll retried while another is open")
@@ -248,17 +248,17 @@ func TestRollRetireesAreTheCardsTheMergedRollTookTheReasonOf(t *testing.T) {
 	if roll, cards, err := w.store.RollRetirees(ctx, rtCode); err != nil || roll.ID != "" || len(cards) != 0 {
 		t.Fatalf("RollRetirees of nothing = %q, %v, %v", roll.ID, cards, err)
 	}
-	w.rtTask("t-old", factoryd.SourceRoll, "running")
+	w.rtTask("t-old", kernel.SourceRoll, "running")
 	w.rtReq("a", 1, factoryd.RollOpened, "t-old")
 	w.rtSetStatus("t-old", "failed")
-	w.rtTask("t-ask", factoryd.SourceRollFailed, "waiting-human")
-	w.rtTask("t-ref", factoryd.SourceRollRefused, "waiting-human")
+	w.rtTask("t-ask", kernel.SourceRollFailed, "waiting-human")
+	w.rtTask("t-ref", kernel.SourceRollRefused, "waiting-human")
 	w.rtReq("r", 2, factoryd.RollRefused, "t-ref")
 	if _, err := w.store.PGStore.SettleRollRequests(ctx); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
-	w.rtTask("t-new", factoryd.SourceRoll, "running")
+	w.rtTask("t-new", kernel.SourceRoll, "running")
 	w.rtReq("m", 3, factoryd.RollOpened, "t-new")
 	if err := w.store.MarkRollsCommitted(ctx, "t-new", []string{"m"}, "h"); err != nil {
 		t.Fatal(err)

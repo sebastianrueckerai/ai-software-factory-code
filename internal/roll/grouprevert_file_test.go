@@ -37,7 +37,7 @@ func TestAPlainGroupRevertFilesAFactoryPullRequestCard(t *testing.T) {
 		t.Fatalf("pause = %+v, want the plan's, its cards and the revert card", pause)
 	}
 	card := g.task(id)
-	if card.Source != factoryd.SourceRevert || card.SHA != head || card.PRNumber == 0 || card.RiskClass != "standard" || card.Kind != "agent" || card.Status != "queued" {
+	if card.Source != kernel.SourceRevert || card.SHA != head || card.PRNumber == 0 || card.RiskClass != "standard" || card.Kind != "agent" || card.Status != "queued" {
 		t.Errorf("card = %+v, want the plain revert's factory pull request card on main's head %s", card, head)
 	}
 	title := "Revert plan link API from main"
@@ -117,7 +117,7 @@ func TestAConflictingGroupRevertFilesAnAgentCard(t *testing.T) {
 	objective := fmt.Sprintf("Take plan #%d's cards off main: revert these merge commits, newest first, with git revert -m 1 for a merge commit: %s (#%d), %s (#%d). "+
 		"The plain revert stopped at %s: resolve each conflict so the later changes on main stay and main builds green. Change nothing else.",
 		g.planIssue, c2.MergeCommit, c2.IssueNumber, c1.MergeCommit, c1.IssueNumber, c1.MergeCommit)
-	if card.Source != factoryd.SourceGroupRevert || card.SHA != head || card.PRNumber != 0 || card.Kind != "agent" || card.Status != "queued" ||
+	if card.Source != kernel.SourceGroupRevert || card.SHA != head || card.PRNumber != 0 || card.Kind != "agent" || card.Status != "queued" ||
 		card.Track != policy.TrackDirect || card.BudgetEUR <= 0 || card.Objective != title+"\n\n"+objective {
 		t.Errorf("card = %+v, want the agent card on main's head %s with the objective %q", card, head, objective)
 	}
@@ -196,7 +196,7 @@ func TestAGroupRevertRefusesACommitOffMain(t *testing.T) {
 	g := newGrRig(t)
 	g.card("c1", "a.go", "package a\n")
 	off := g.f.Commit(grRepo, "elsewhere", "off main", map[string]string{"c.go": "package a\n"})
-	if err := g.s.CreateTask(t.Context(), kernel.Task{ID: "off", Kind: "agent", Track: policy.TrackDirect, Source: factoryd.SourcePlan, Parent: "p", Repository: grRepo,
+	if err := g.s.CreateTask(t.Context(), kernel.Task{ID: "off", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p", Repository: grRepo,
 		Status: "queued", IssueNumber: 99, RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
 		t.Fatal(err)
 	}

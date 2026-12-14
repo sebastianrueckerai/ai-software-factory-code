@@ -131,7 +131,7 @@ func TestApproversArePerProject(t *testing.T) {
 	r.approvals.rows = append(r.approvals.rows,
 		factoryd.ApprovalRequest{ID: 6, Kind: "resource", TaskID: "t-d", Project: "demo/demo", Status: "pending"},
 		factoryd.ApprovalRequest{ID: 7, Kind: "resource", TaskID: "t-a", Project: "demo-app/demo-app", Status: "pending"})
-	as := func(user string) actor { return actor{s: &session{user: user}, via: factoryd.ViaButton} }
+	as := func(user string) actor { return actor{s: &session{user: user}, via: kernel.ViaButton} }
 	repo := map[int64]string{3: "sf/code", 6: "demo/demo", 7: "demo-app/demo-app"}
 	for _, c := range []struct {
 		user string
@@ -183,7 +183,7 @@ func TestInvite(t *testing.T) {
 		`tool {"arguments":{"login":"dave"},"duration_ms":0,"name":"invite","result":"` + said + `"}`,
 		`applied {"result":"` + said + `","tool":"invite"}`, `done {}`})
 	equal(t, "invited", r.invited, []string{"demo/demo dave write"})
-	chatRows(t, r.events, before, "bob", kernel.Event{Repository: "demo/demo", Kind: factoryd.EventMemberInvited, Detail: map[string]any{"login": "dave", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo", time.Time{}, time.Now())}})
+	chatRows(t, r.events, before, "bob", kernel.Event{Repository: "demo/demo", Kind: kernel.EventMemberInvited, Detail: map[string]any{"login": "dave", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo", time.Time{}, time.Now())}})
 
 	r.repoWriters["demo/demo"] = append(r.repoWriters["demo/demo"], "alice")
 	r.forgetWriters()
@@ -207,7 +207,7 @@ func TestInvite(t *testing.T) {
 		{"bob", "demo/demo", "-x", http.StatusBadRequest, badLogin},
 		{"alice", "sf/code", "dave", http.StatusConflict, "Project ai-software-factory-code is a seed project, whose collaborators Forgejo keeps: invite dave there."},
 	} {
-		_, err := r.c.doInvite(context.Background(), actor{s: &session{user: c.user}, repository: c.repository, via: factoryd.ViaChat}, c.login)
+		_, err := r.c.doInvite(context.Background(), actor{s: &session{user: c.user}, repository: c.repository, via: kernel.ViaChat}, c.login)
 		var no *refusal
 		if !errors.As(err, &no) || no.status != c.status || no.msg != c.msg {
 			t.Errorf("%s invites %q on %s: %v, want %d %q", c.user, c.login, c.repository, err, c.status, c.msg)

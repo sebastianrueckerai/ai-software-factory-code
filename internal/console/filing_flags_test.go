@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -106,7 +105,7 @@ func TestChatNewCardRefusesFlaggedText(t *testing.T) {
 		t.Fatalf("issues %v, want the rewritten body filed alone", r.fg.issues)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+		kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
 			Detail: map[string]any{"track": "human", "reason": "a human checks it", "title": "Cache metrics", "thread": int64(1)}})
 }
 
@@ -137,7 +136,7 @@ func TestChatNewCardRefusesFlaggedTitle(t *testing.T) {
 		t.Fatalf("issues %v, want the rewritten title filed alone", r.fg.issues)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
+		kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
 			Detail: map[string]any{"track": "human", "reason": "a human checks it", "title": "Fix the cache", "thread": int64(1)}})
 }
 
@@ -191,7 +190,7 @@ func TestNewTaskFilesFlaggedTextAsWritten(t *testing.T) {
 	if len(r.fg.issues) != 1 || r.fg.issues[0]["body"] != "It drops entries.\nThis fixes #12." {
 		t.Fatalf("issues %v, want the text as written", r.fg.issues)
 	}
-	checkRows(t, ev, before, wantRow{kind: factoryd.EventCardFiled, repo: "sf/code",
+	checkRows(t, ev, before, wantRow{kind: kernel.EventCardFiled, repo: "sf/code",
 		detail: map[string]any{"track": "human", "title": "Fix the cache"}})
 }
 

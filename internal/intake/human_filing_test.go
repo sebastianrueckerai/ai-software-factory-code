@@ -18,7 +18,7 @@ import (
 )
 
 // filingAsk is the ask of a chat's human card.
-var filingAsk = factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Config?", Why: "w", Info: "i"}, By: writer, Asker: "agent", Via: factoryd.ViaChat}
+var filingAsk = factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Config?", Why: "w", Info: "i"}, By: writer, Asker: "agent", Via: kernel.ViaChat}
 
 // filingChatCard files the chat's human card id titled title, which asks at
 // once, on the code repository of store.
@@ -27,14 +27,14 @@ func filingChatCard(r *rig, store interface {
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 }, id, title string) (kernel.Task, forge.IssueRef, error) {
 	return factoryd.FileHumanCard(context.Background(), store, r.f, filingRepo, factoryd.BriefText{Title: title, Body: "body"}, []string{"human"},
-		kernel.Task{ID: id, Source: factoryd.SourceChat}, filingAsk)
+		kernel.Task{ID: id, Source: kernel.SourceChat}, filingAsk)
 }
 
 // filingStanding stores the chat's human card id on issue n, with its ask,
 // as a card that stands.
 func filingStanding(t *testing.T, r *rig, id string, n int64) {
 	t.Helper()
-	if _, created, err := r.pg.CreateHumanCard(context.Background(), kernel.Task{ID: id, Repository: codeRepo, IssueNumber: n, Source: factoryd.SourceChat,
+	if _, created, err := r.pg.CreateHumanCard(context.Background(), kernel.Task{ID: id, Repository: codeRepo, IssueNumber: n, Source: kernel.SourceChat,
 		Objective: "standing"}, filingAsk); err != nil || !created {
 		t.Fatalf("the standing card: %v, %v", created, err)
 	}
@@ -92,7 +92,7 @@ func TestTheWebhookFilesNoHumanCardWhenItsTransactionFails(t *testing.T) {
 	}
 	card, ok, err := r.pg.TaskByIssue(context.Background(), codeRepo, 1)
 	if err != nil || !ok || card.Kind != "human" || card.Status != "waiting-agent" || filingCount(t, r.pg, `SELECT count(*) FROM tasks`) != 1 ||
-		filingEvents(t, r.pg, card.ID, factoryd.EventQuestionAsked) != 1 {
+		filingEvents(t, r.pg, card.ID, kernel.EventQuestionAsked) != 1 {
 		t.Fatalf("card %+v (%v, %v), want one waiting-agent human card on #1 with its one ask", card, ok, err)
 	}
 	if touched := filingTouched(r.fj, 1); !slices.Contains(touched, "/api/v1/repos/"+codeRepo+"/issues/1/labels") {
@@ -109,7 +109,7 @@ func TestAHumanLaneMoveLeavesTheQueuedCardWhenItsTransactionFails(t *testing.T) 
 	r := newRig(t, "filing")
 	r.fj.AddIssue(codeRepo, writer, "Add the runner", "objective body", "agent")
 	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-q", Repository: codeRepo, Status: "queued", Kind: "agent", IssueNumber: 1,
-		Objective: "Add the runner\n\nobjective body", Author: writer, Source: factoryd.SourceWebhook, Track: policy.TrackDirect, Process: "maintenance",
+		Objective: "Add the runner\n\nobjective body", Author: writer, Source: kernel.SourceWebhook, Track: policy.TrackDirect, Process: "maintenance",
 		RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestAHumanLaneMoveLeavesTheQueuedCardWhenItsTransactionFails(t *testing.T) 
 	if rr := r.post("issue_label", payload); rr.Code == 200 {
 		t.Fatalf("the failed delivery answered %d, want the failed transaction's error", rr.Code)
 	}
-	if got, _, err := r.pg.Task(ctx, "t-q"); err != nil || got.Kind != "agent" || got.Status != "queued" || filingEvents(t, r.pg, "t-q", factoryd.EventQuestionAsked) != 0 {
+	if got, _, err := r.pg.Task(ctx, "t-q"); err != nil || got.Kind != "agent" || got.Status != "queued" || filingEvents(t, r.pg, "t-q", kernel.EventQuestionAsked) != 0 {
 		t.Fatalf("card %+v (%v), want it queued and askless", got, err)
 	}
 	if touched := filingTouched(r.fj, 1); len(touched) != 0 {
@@ -129,7 +129,7 @@ func TestAHumanLaneMoveLeavesTheQueuedCardWhenItsTransactionFails(t *testing.T) 
 	if rr := r.post("issue_label", payload); rr.Code != 200 {
 		t.Fatalf("the redelivery answered %d: %s", rr.Code, rr.Body)
 	}
-	if got, _, err := r.pg.Task(ctx, "t-q"); err != nil || got.Kind != "human" || got.Status != "waiting-agent" || filingEvents(t, r.pg, "t-q", factoryd.EventQuestionAsked) != 1 {
+	if got, _, err := r.pg.Task(ctx, "t-q"); err != nil || got.Kind != "human" || got.Status != "waiting-agent" || filingEvents(t, r.pg, "t-q", kernel.EventQuestionAsked) != 1 {
 		t.Fatalf("card %+v (%v), want it moved with its ask", got, err)
 	}
 	if touched := filingTouched(r.fj, 1); !slices.Contains(touched, "/api/v1/repos/"+codeRepo+"/issues/1/labels") {
@@ -155,7 +155,7 @@ func TestFileHumanCardLeavesTheIssueOfACardItCouldNotStoreOpen(t *testing.T) {
 	lift()
 	card, ref, err := filingChatCard(r, r.pg, "t-2", "config")
 	if err != nil || card.ID != "t-2" || card.Status != "waiting-human" || card.IssueNumber != 1 || ref.Number != 1 ||
-		filingEvents(t, r.pg, "t-2", factoryd.EventQuestionAsked) != 1 || filingCount(t, r.pg, `SELECT count(*) FROM tasks`) != 1 {
+		filingEvents(t, r.pg, "t-2", kernel.EventQuestionAsked) != 1 || filingCount(t, r.pg, `SELECT count(*) FROM tasks`) != 1 {
 		t.Fatalf("the retry: card %+v on #%d (%v), want t-2 on the one open issue #1 with its ask", card, ref.Number, err)
 	}
 	if is := filingIssue(r.fj, 1); is.State != "open" || filingIssues(r.fj) != 1 {
@@ -287,7 +287,7 @@ func TestFileHumanCardRefusesTheIdOfACardThatStands(t *testing.T) {
 	if is := filingIssue(r.fj, 2); filingIssues(r.fj) != 2 || is.State != "closed" || len(is.Comments) != 1 || is.Comments[0].Body != said {
 		t.Fatalf("%d issues, #2 %+v; want #2 closed with the comment naming #1", filingIssues(r.fj), is)
 	}
-	if got, _, err := r.pg.Task(context.Background(), "t-h"); err != nil || got.IssueNumber != 1 || filingEvents(t, r.pg, "t-h", factoryd.EventQuestionAsked) != 1 {
+	if got, _, err := r.pg.Task(context.Background(), "t-h"); err != nil || got.IssueNumber != 1 || filingEvents(t, r.pg, "t-h", kernel.EventQuestionAsked) != 1 {
 		t.Fatalf("the card that stands %+v (%v), want it on #1 with its one ask", got, err)
 	}
 }
@@ -314,7 +314,7 @@ func TestFileHumanCardRefusesTheIdOfACardThatStandsOnTheIssueItTakesOn(t *testin
 	if is := filingIssue(r.fj, 1); filingIssues(r.fj) != 2 || is.State != "closed" || len(is.Comments) != 1 || is.Comments[0].Body != said {
 		t.Fatalf("%d issues, #1 %+v; want #1 taken on, then closed with the comment naming #2", filingIssues(r.fj), is)
 	}
-	if got, _, err := r.pg.Task(context.Background(), "t-1"); err != nil || got.IssueNumber != 2 || filingEvents(t, r.pg, "t-1", factoryd.EventQuestionAsked) != 1 {
+	if got, _, err := r.pg.Task(context.Background(), "t-1"); err != nil || got.IssueNumber != 2 || filingEvents(t, r.pg, "t-1", kernel.EventQuestionAsked) != 1 {
 		t.Fatalf("the card that stands %+v (%v), want it on #2 with its one ask", got, err)
 	}
 }
@@ -330,7 +330,7 @@ func TestAFactoryPRCardOfAProjectWithoutAgentsIsAHumanCardFiledOnce(t *testing.T
 	p, tl := filingProject(t, r), newTimeline(t, r.pg)
 	file := func() (kernel.Task, forge.IssueRef, error) {
 		return factoryd.FileFactoryPRTask(ctx, r.pg, r.f, r.wf, tl, budget, p, factoryd.BriefText{Title: "Schema copies for abc123", Body: "body"}, nil,
-			kernel.Task{ID: "t-1", Source: factoryd.SourceSchemaCopy}, 9, "")
+			kernel.Task{ID: "t-1", Source: kernel.SourceSchemaCopy}, 9, "")
 	}
 	card, ref, err := file()
 	if err != nil || card.Kind != "human" || card.Status != "waiting-agent" || card.PRNumber != 9 || ref.Number != 0 {
@@ -344,7 +344,7 @@ func TestAFactoryPRCardOfAProjectWithoutAgentsIsAHumanCardFiledOnce(t *testing.T
 	if err == nil || err.Error() != why {
 		t.Fatalf("the second filing = %v, want %q", err, why)
 	}
-	if created, asks := filingEvents(t, r.pg, "t-1", factoryd.EventCardCreated), filingEvents(t, r.pg, "t-1", factoryd.EventQuestionAsked); created != 1 || asks != 1 {
+	if created, asks := filingEvents(t, r.pg, "t-1", kernel.EventCardCreated), filingEvents(t, r.pg, "t-1", kernel.EventQuestionAsked); created != 1 || asks != 1 {
 		t.Fatalf("%d card_created and %d ask rows, want one of each", created, asks)
 	}
 }

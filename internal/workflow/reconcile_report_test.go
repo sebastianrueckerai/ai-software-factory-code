@@ -14,7 +14,7 @@ import (
 func reportCard(t *testing.T, g *workflowWorld) {
 	t.Helper()
 	g.task(kernel.Task{ID: "t-rep", Kind: "agent", Repository: "sf/app", Parent: cardID,
-		Source: factoryd.SourceScreening, Track: policy.TrackDirect, Status: "queued"})
+		Source: kernel.SourceScreening, Track: policy.TrackDirect, Status: "queued"})
 }
 
 // A report card's run is told from a coding one without asking the forge:

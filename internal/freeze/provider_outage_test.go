@@ -174,7 +174,7 @@ func TestAnOutagePastSixteenMinutesFilesOneCardThatBigsAnswerCloses(t *testing.T
 	o.check(since.Add(17 * time.Minute))
 	o.check(since.Add(17 * time.Minute))
 	open := o.open()
-	if n := issues(o.f, "sf/acme"); n != 1 || len(open) != 1 || open[0].Source != factoryd.SourceProviderOutage || open[0].Kind != "human" || open[0].Repository != "sf/acme" {
+	if n := issues(o.f, "sf/acme"); n != 1 || len(open) != 1 || open[0].Source != kernel.SourceProviderOutage || open[0].Kind != "human" || open[0].Repository != "sf/acme" {
 		t.Fatalf("after two passes at seventeen minutes: %d issues, open cards %+v; want one outage card on sf/acme", n, open)
 	}
 	card := open[0]
@@ -213,7 +213,7 @@ func TestAnOutagePastSixteenMinutesFilesOneCardThatBigsAnswerCloses(t *testing.T
 		if err != nil || live.NextWakeAt == nil || !live.NextWakeAt.Equal(due) {
 			t.Fatalf("case %d wakes at %v (%v), want %s", c.ID, live.NextWakeAt, err, due)
 		}
-		climbed := events(t, o.s, c.TaskID, factoryd.EventCaseClimbed)
+		climbed := events(t, o.s, c.TaskID, kernel.EventCaseClimbed)
 		if len(climbed) != 1 || climbed[0].Detail["case_id"] != float64(c.ID) || climbed[0].Detail["rung"] != float64(2) {
 			t.Fatalf("card %s's case_climbed rows = %+v, want one of case %d on rung 2", c.TaskID, climbed, c.ID)
 		}

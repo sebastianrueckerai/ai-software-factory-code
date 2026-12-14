@@ -81,7 +81,7 @@ func (r *rig) card(key string) {
 	r.t.Helper()
 	ctx := context.Background()
 	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "c-" + r.task, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo,
-		Source: factoryd.SourcePlan, Parent: plan1, PlanKey: key, Objective: "card", BudgetEUR: 5}); err != nil {
+		Source: kernel.SourcePlan, Parent: plan1, PlanKey: key, Objective: "card", BudgetEUR: 5}); err != nil {
 		r.t.Fatal(err)
 	}
 }

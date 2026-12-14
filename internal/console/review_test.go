@@ -51,8 +51,8 @@ func TestStageAgeFromTheNewestStatusRow(t *testing.T) {
 	admitted := time.Now().Add(-3 * time.Hour)
 	r.tasks.set("", kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/code", Objective: "run again",
 		CreatedAt: admitted.Add(-time.Hour), AdmittedAt: &admitted})
-	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventTaskStatus, Actor: factoryd.FactoryDecider,
-		Via: factoryd.ViaFactoryd, At: time.Now().Add(-20 * time.Minute), Detail: map[string]any{"status": "running", "gate": ""}}); err != nil {
+	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-run", Kind: kernel.EventTaskStatus, Actor: kernel.FactoryDecider,
+		Via: kernel.ViaFactoryd, At: time.Now().Add(-20 * time.Minute), Detail: map[string]any{"status": "running", "gate": ""}}); err != nil {
 		t.Fatal(err)
 	}
 	ck, _ := r.loggedIn(t)
@@ -101,7 +101,7 @@ func TestStatusPanelListsNoCards(t *testing.T) {
 func TestAQueuedCardDoesNotSpeak(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	r.tasks.set("", kernel.Task{ID: "t-q", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", Objective: "queued", CreatedAt: time.Now()})
-	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-q", Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton, At: time.Now()}); err != nil {
+	if _, err := ev.Record(context.Background(), kernel.Event{Repository: "sf/code", TaskID: "t-q", Kind: kernel.EventCardRetried, Actor: "sebastian", Via: kernel.ViaButton, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	ck, _ := r.loggedIn(t)

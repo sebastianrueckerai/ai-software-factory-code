@@ -14,37 +14,37 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
 // fakeFigures is the metrics seam: it answers the report it was seeded
 // with and records the windows it was asked for.
 type fakeFigures struct {
-	report factoryd.MetricsReport
+	report metrics.MetricsReport
 	asked  []string // "repository from to" per ProjectMetrics
 	fail   error
 }
 
-func (f *fakeFigures) ProjectMetrics(_ context.Context, repository string, from, to time.Time) (factoryd.MetricsReport, error) {
+func (f *fakeFigures) ProjectMetrics(_ context.Context, repository string, from, to time.Time) (metrics.MetricsReport, error) {
 	f.asked = append(f.asked, repository+" "+from.Format(time.RFC3339)+" "+to.Format(time.RFC3339))
 	if f.fail != nil {
-		return factoryd.MetricsReport{}, f.fail
+		return metrics.MetricsReport{}, f.fail
 	}
 	return f.report, nil
 }
 
 // SetMetrics answers the figures the lab's scene seeds.
-func (f *fakeFigures) SetMetrics(m factoryd.MetricsReport) { f.report = m }
+func (f *fakeFigures) SetMetrics(m metrics.MetricsReport) { f.report = m }
 
 // metricsFiguresReport is one report the seam answers whole: every figure
 // carries a value that survives the JSON round trip.
-func metricsFiguresReport() factoryd.MetricsReport {
-	return factoryd.MetricsReport{
+func metricsFiguresReport() metrics.MetricsReport {
+	return metrics.MetricsReport{
 		Repository: "sf/code",
 		From:       time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC),
 		To:         time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC),
-		Deploys:    factoryd.Figure{Value: 2, Prev: 2, Has: true, PrevHas: true, Weeks: [7]float64{1, 0, 0, 1, 1, 0, 2}},
-		LeadTime:   factoryd.Figure{Value: 3570000, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 3570000}},
+		Deploys:    metrics.Figure{Value: 2, Prev: 2, Has: true, PrevHas: true, Weeks: [7]float64{1, 0, 0, 1, 1, 0, 2}},
+		LeadTime:   metrics.Figure{Value: 3570000, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 3570000}},
 	}
 }
 
@@ -104,33 +104,33 @@ func TestProjectMetricsJSON(t *testing.T) {
 func TestDivideConquerMetricsContract(t *testing.T) {
 	r := newRig(t)
 	report := metricsFiguresReport()
-	report.DivideConquer = factoryd.DivideConquer{
+	report.DivideConquer = metrics.DivideConquer{
 		CoveredFrom: time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC),
 		// a target panel's measured zero carries has=true
-		GateAboveBound:     factoryd.Figure{Value: 0, Has: true, PrevHas: true},
-		ReviewsNotReviewed: factoryd.Figure{Value: 1, Has: true},
+		GateAboveBound:     metrics.Figure{Value: 0, Has: true, PrevHas: true},
+		ReviewsNotReviewed: metrics.Figure{Value: 1, Has: true},
 		// the review panel's evidence: the denominator the count above
 		// stands over and the hole no usable evidence covers
-		ReviewEvidence: factoryd.ReviewEvidence{
-			Answers: factoryd.Figure{Value: 3, Has: true},
-			Unknown: factoryd.Figure{Value: 1, Has: true},
+		ReviewEvidence: metrics.ReviewEvidence{
+			Answers: metrics.Figure{Value: 3, Has: true},
+			Unknown: metrics.Figure{Value: 1, Has: true},
 		},
-		SessionsPerCard: factoryd.Figure{Value: 1.2, Has: true},
-		SessionEnds: []factoryd.NamedCount{
+		SessionsPerCard: metrics.Figure{Value: 1.2, Has: true},
+		SessionEnds: []metrics.NamedCount{
 			{Name: "pushed", Count: 18},
 			{Name: "wall_clock", Count: 2},
 		},
 		// no merged line in the window: undefined, never zero
-		EurPerMergedLine: factoryd.Figure{},
-		FixedEurPerCard:  factoryd.Intercept{EUR: 2.1, Available: true, Cards: 3},
-		Cuts:             factoryd.Figure{Value: 3, Has: true},
-		CutGroupsClosed:  factoryd.Figure{Value: 2, Has: true},
-		GroupOpenHours:   factoryd.Figure{Value: 96.5, Has: true},
-		HoldWaitHours:    factoryd.Figure{Value: 7.25, Has: true},
-		PlansByRounds:    []factoryd.NamedCount{{Name: "1", Count: 6}, {Name: "2", Count: 2}},
-		CardsFirstRound:  factoryd.Figure{Value: 5.5, Has: true},
-		CardsLaterRounds: factoryd.Figure{Value: 2, Has: true},
-		ReplansByOrigin:  []factoryd.NamedCount{{Name: "person", Count: 1}, {Name: "round", Count: 3}},
+		EurPerMergedLine: metrics.Figure{},
+		FixedEurPerCard:  metrics.Intercept{EUR: 2.1, Available: true, Cards: 3},
+		Cuts:             metrics.Figure{Value: 3, Has: true},
+		CutGroupsClosed:  metrics.Figure{Value: 2, Has: true},
+		GroupOpenHours:   metrics.Figure{Value: 96.5, Has: true},
+		HoldWaitHours:    metrics.Figure{Value: 7.25, Has: true},
+		PlansByRounds:    []metrics.NamedCount{{Name: "1", Count: 6}, {Name: "2", Count: 2}},
+		CardsFirstRound:  metrics.Figure{Value: 5.5, Has: true},
+		CardsLaterRounds: metrics.Figure{Value: 2, Has: true},
+		ReplansByOrigin:  []metrics.NamedCount{{Name: "person", Count: 1}, {Name: "round", Count: 3}},
 	}
 	r.figures.report = report
 	ck, _ := r.loggedIn(t)
@@ -206,7 +206,7 @@ func TestDivideConquerMetricsContract(t *testing.T) {
 		t.Errorf("replans_by_origin[1] = %v", o)
 	}
 	// the block and the deck's fields survive the round trip whole
-	var back factoryd.MetricsReport
+	var back metrics.MetricsReport
 	if err := json.Unmarshal(body, &back); err != nil {
 		t.Fatalf("round trip: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestDivideConquerMetricsContract(t *testing.T) {
 	}
 	// unknown: before coverage the block names no moment — the zero time,
 	// a date no panel can mistake for coverage it has
-	r.figures.report.DivideConquer = factoryd.DivideConquer{}
+	r.figures.report.DivideConquer = metrics.DivideConquer{}
 	rec = r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/metrics?format=json", nil), ck)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET metrics pre-coverage = %d: %s", rec.Code, rec.Body)
@@ -248,58 +248,58 @@ func TestDivideConquerMetricsContract(t *testing.T) {
 // measured answer: the twelve panels' values, their coverage holes and
 // their named comparisons, precise milliseconds beside the legacy hour
 // fields the JSON keeps.
-func dividePanelsReport() factoryd.DivideConquer {
-	move := func(value, prev float64, weeks [7]float64) factoryd.Figure {
-		return factoryd.Figure{Value: value, Prev: prev, Has: true, PrevHas: true, Weeks: weeks}
+func dividePanelsReport() metrics.DivideConquer {
+	move := func(value, prev float64, weeks [7]float64) metrics.Figure {
+		return metrics.Figure{Value: value, Prev: prev, Has: true, PrevHas: true, Weeks: weeks}
 	}
-	count := func(value float64) factoryd.Figure {
-		return factoryd.Figure{Value: value, Has: true}
+	count := func(value float64) metrics.Figure {
+		return metrics.Figure{Value: value, Has: true}
 	}
-	return factoryd.DivideConquer{
+	return metrics.DivideConquer{
 		CoveredFrom: time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC),
 		// panel 1: one card over its bound, against the target of none
 		GateAboveBound:    move(1, 0, [7]float64{0, 1, 0, 0, 0, 0, 1}),
-		GateBoundCoverage: factoryd.GateBoundCoverage{Readings: 3, Measured: 2},
+		GateBoundCoverage: metrics.GateBoundCoverage{Readings: 3, Measured: 2},
 		// panel 2: two sessions per merged card
 		SessionsPerCard:  move(2.0, 1.0, [7]float64{1, 2, 2, 1, 2, 2, 2}),
-		SessionsCoverage: factoryd.SessionsCoverage{Cards: 5, MissingStarts: 1},
+		SessionsCoverage: metrics.SessionsCoverage{Cards: 5, MissingStarts: 1},
 		// panel 3: the causes the runner's outcomes name
-		SessionEnds: []factoryd.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}},
+		SessionEnds: []metrics.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}},
 		// panels 4 and 5: the window's economics
 		EurPerMergedLine:  move(0.02, 0.01, [7]float64{0.01, 0.02, 0.02, 0.01, 0.02, 0.02, 0.02}),
-		FixedEurPerCard:   factoryd.Intercept{}, // too few cards to fit
-		EconomicsCoverage: factoryd.EconomicsCoverage{Cards: 7, MissingCost: 1, MissingLines: 1},
+		FixedEurPerCard:   metrics.Intercept{}, // too few cards to fit
+		EconomicsCoverage: metrics.EconomicsCoverage{Cards: 7, MissingCost: 1, MissingLines: 1},
 		// panel 6: two cuts, one cut group the window saw closed
 		Cuts:            move(2, 1, [7]float64{0, 1, 0, 1, 0, 0, 2}),
 		CutGroupsClosed: count(1),
 		// panel 7: 21,600,000 ms is the 6.0 hours the panel words
 		GroupOpenMillis:    move(21.6e6, 7.2e6, [7]float64{5e6, 6e6, 7e6, 6e6, 5e6, 6e6, 6e6}),
 		GroupOpenHours:     move(6, 2, [7]float64{5, 6, 7, 6, 5, 6, 6}),
-		GroupHoursCoverage: factoryd.GroupHoursCoverage{Groups: 2, Open: 1, MissingStart: 1},
+		GroupHoursCoverage: metrics.GroupHoursCoverage{Groups: 2, Open: 1, MissingStart: 1},
 		// panel 8: 13,500,000 ms is the 3.75 hours the panel words
 		HoldWaitMillis:   move(13.5e6, 0, [7]float64{0, 0, 13.5e6, 0, 0, 0, 13.5e6}),
 		HoldWaitHours:    move(3.75, 0, [7]float64{0, 0, 3.75, 0, 0, 0, 3.75}),
-		HoldWaitCoverage: factoryd.HoldWaitCoverage{Ended: 2, Open: 1, Missing: 1},
+		HoldWaitCoverage: metrics.HoldWaitCoverage{Ended: 2, Open: 1, Missing: 1},
 		// panel 9: two not-reviewed answers over three genuine ones
 		ReviewsNotReviewed: count(2),
-		ReviewEvidence: factoryd.ReviewEvidence{
+		ReviewEvidence: metrics.ReviewEvidence{
 			Answers: count(3),
 			Unknown: count(1),
 		},
 		// panels 10 to 12: the named comparisons, current, prior and all
 		// seven weeks
-		PlansByRoundsSpans: []factoryd.NamedFigure{
+		PlansByRoundsSpans: []metrics.NamedFigure{
 			{Name: "1", Figure: move(1, 2, [7]float64{2, 1, 0, 0, 0, 1, 1})},
 			{Name: "2", Figure: move(1, 0, [7]float64{0, 0, 1, 0, 0, 0, 1})},
 		},
 		CardsFirstRound:  count(4),
 		CardsLaterRounds: count(3),
-		CardsByRound: []factoryd.NamedFigure{
+		CardsByRound: []metrics.NamedFigure{
 			{Name: "1", Figure: move(4, 3, [7]float64{1, 1, 1, 0, 1, 1, 1})},
 			{Name: "2", Figure: move(2, 1, [7]float64{0, 1, 0, 0, 0, 1, 1})},
 			{Name: "3", Figure: move(1, 0, [7]float64{0, 0, 0, 0, 0, 0, 1})},
 		},
-		ReplansByOriginSpans: []factoryd.NamedFigure{
+		ReplansByOriginSpans: []metrics.NamedFigure{
 			{Name: "person", Figure: move(1, 0, [7]float64{0, 1, 0, 0, 0, 0, 1})},
 			{Name: "cut", Figure: move(1, 0, [7]float64{0, 0, 1, 0, 0, 0, 1})},
 			{Name: "round", Figure: move(1, 1, [7]float64{0, 0, 0, 1, 0, 0, 1})},
@@ -386,8 +386,8 @@ func TestDivideConquerMetricPanels(t *testing.T) {
 	// the three states never collapse: undefined reads its dash, a hole
 	// its own label, and missing evidence can never masquerade as the
 	// target met
-	r.figures.report.DivideConquer.GateAboveBound = factoryd.Figure{}
-	r.figures.report.DivideConquer.EurPerMergedLine = factoryd.Figure{}
+	r.figures.report.DivideConquer.GateAboveBound = metrics.Figure{}
+	r.figures.report.DivideConquer.EurPerMergedLine = metrics.Figure{}
 	body = page()
 	if !strings.Contains(body, ">— · target 0<") {
 		t.Error("an uncovered target reads a dash, not a zero")
@@ -398,7 +398,7 @@ func TestDivideConquerMetricPanels(t *testing.T) {
 	if !strings.Contains(body, `<span class="mval">—</span>`) {
 		t.Error("an undefined rate reads a dash, not a zero")
 	}
-	r.figures.report.DivideConquer.GateAboveBound = factoryd.Figure{Value: 0, Has: true}
+	r.figures.report.DivideConquer.GateAboveBound = metrics.Figure{Value: 0, Has: true}
 	body = page()
 	if !strings.Contains(body, ">0 · target 0<") || strings.Contains(body, ">— · target 0<") {
 		t.Error("a measured zero reads 0, apart from the dash and the hole")
@@ -407,13 +407,13 @@ func TestDivideConquerMetricPanels(t *testing.T) {
 	// dash wherever a count would render — the cuts pair, the first/later
 	// totals, a named comparison and its detail row — never a measured
 	// zero, and a detail row moves against nothing without its own value
-	r.figures.report.DivideConquer.Cuts = factoryd.Figure{Value: 5, Prev: 2, PrevHas: true}
-	r.figures.report.DivideConquer.CutGroupsClosed = factoryd.Figure{Value: 4, Prev: 1, PrevHas: true}
-	r.figures.report.DivideConquer.CardsFirstRound = factoryd.Figure{Value: 9, Prev: 3, PrevHas: true}
-	r.figures.report.DivideConquer.CardsLaterRounds = factoryd.Figure{Value: 8, Prev: 2, PrevHas: true}
+	r.figures.report.DivideConquer.Cuts = metrics.Figure{Value: 5, Prev: 2, PrevHas: true}
+	r.figures.report.DivideConquer.CutGroupsClosed = metrics.Figure{Value: 4, Prev: 1, PrevHas: true}
+	r.figures.report.DivideConquer.CardsFirstRound = metrics.Figure{Value: 9, Prev: 3, PrevHas: true}
+	r.figures.report.DivideConquer.CardsLaterRounds = metrics.Figure{Value: 8, Prev: 2, PrevHas: true}
 	for i, nf := range r.figures.report.DivideConquer.ReplansByOriginSpans {
 		if nf.Name == "cut" {
-			nf.Figure = factoryd.Figure{Value: 7, Prev: 2, PrevHas: true, Weeks: nf.Figure.Weeks}
+			nf.Figure = metrics.Figure{Value: 7, Prev: 2, PrevHas: true, Weeks: nf.Figure.Weeks}
 			r.figures.report.DivideConquer.ReplansByOriginSpans[i] = nf
 		}
 	}
@@ -603,11 +603,11 @@ func TestProjectMetricsPage(t *testing.T) {
 // the hours by class and tool beside the full check's median and the longest command.
 func TestProjectMetricsSessionTime(t *testing.T) {
 	r := newRig(t)
-	r.figures.report = factoryd.MetricsReport{Repository: "sf/code", SessionTime: factoryd.SessionTime{
-		CheckShare:   factoryd.Figure{Value: 0.31, Prev: 0.4, Has: true, PrevHas: true},
-		CommandShare: factoryd.Figure{Value: 0.48, Has: true},
+	r.figures.report = metrics.MetricsReport{Repository: "sf/code", SessionTime: metrics.SessionTime{
+		CheckShare:   metrics.Figure{Value: 0.31, Prev: 0.4, Has: true, PrevHas: true},
+		CommandShare: metrics.Figure{Value: 0.48, Has: true},
 		Sessions:     62, WallHours: 29.7, ClassHours: map[string]float64{"check": 7.6, "other": 2.1},
-		CheckRuns: 298, CheckMedianS: 460, Longest: factoryd.LongestRun{Class: "check", Seconds: 834, Command: "bash check"}}}
+		CheckRuns: 298, CheckMedianS: 460, Longest: metrics.LongestRun{Class: "check", Seconds: 834, Command: "bash check"}}}
 	ck, _ := r.loggedIn(t)
 	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/metrics", nil), ck)
 	body := rec.Body.String()
@@ -658,17 +658,17 @@ func TestMetricsFormatters(t *testing.T) {
 		{"mShare", mShare(71.4), "71 %"},
 		{"mShare under one", mShare(0.3), "< 1 %"},
 		{"mShare zero", mShare(0), "0 %"},
-		{"mDiff", mDiff(factoryd.DiffSize{Files: 9, Insertions: 240, Deletions: 95, Has: true}), "9 files · +240 −95"},
-		{"mDiff one file", mDiff(factoryd.DiffSize{Files: 1, Insertions: 3, Deletions: 1, Has: true}), "1 file · +3 −1"},
-		{"mDiff absent", mDiff(factoryd.DiffSize{}), "—"},
-		{"mChat", mChat(factoryd.ChatWork{Calls: 312, Minutes: 41}), "312 calls · 41 min"},
-		{"mSessionTime", mSessionTime(factoryd.SessionTime{Sessions: 62, WallHours: 29.7,
+		{"mDiff", mDiff(metrics.DiffSize{Files: 9, Insertions: 240, Deletions: 95, Has: true}), "9 files · +240 −95"},
+		{"mDiff one file", mDiff(metrics.DiffSize{Files: 1, Insertions: 3, Deletions: 1, Has: true}), "1 file · +3 −1"},
+		{"mDiff absent", mDiff(metrics.DiffSize{}), "—"},
+		{"mChat", mChat(metrics.ChatWork{Calls: 312, Minutes: 41}), "312 calls · 41 min"},
+		{"mSessionTime", mSessionTime(metrics.SessionTime{Sessions: 62, WallHours: 29.7,
 			ClassHours: map[string]float64{"check": 7.6, "check_changed": 1.5, "other": 2.1}, ToolHours: map[string]float64{"read": 0.01, "edit": 0.002},
-			CheckRuns: 298, CheckMedianS: 460, Longest: factoryd.LongestRun{Class: "check", Seconds: 834, Command: "bash check 2>&1 | tail -25"}}),
+			CheckRuns: 298, CheckMedianS: 460, Longest: metrics.LongestRun{Class: "check", Seconds: 834, Command: "bash check 2>&1 | tail -25"}}),
 			"29 h 42 in 62 sessions · check 7 h 36 · other 2 h 06 · check_changed 1 h 30 · read 1 m, edit 7 s · full check median 8 m over 298 runs · longest check 14 m: bash check 2>&1 | tail -25"},
-		{"mSessionTime of one session without commands", mSessionTime(factoryd.SessionTime{Sessions: 1, WallHours: 0.25}), "15 m in 1 session"},
-		{"mSessionTime without sessions", mSessionTime(factoryd.SessionTime{}), "—"},
-		{"mChat under a minute", mChat(factoryd.ChatWork{Calls: 170, Minutes: 0.04}), "170 calls · 2 s"},
+		{"mSessionTime of one session without commands", mSessionTime(metrics.SessionTime{Sessions: 1, WallHours: 0.25}), "15 m in 1 session"},
+		{"mSessionTime without sessions", mSessionTime(metrics.SessionTime{}), "—"},
+		{"mChat under a minute", mChat(metrics.ChatWork{Calls: 170, Minutes: 0.04}), "170 calls · 2 s"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
@@ -750,10 +750,10 @@ func TestSparkOutlier(t *testing.T) {
 func TestProjectMetricsCaseRow(t *testing.T) {
 	r := newRig(t)
 	rep := metricsFiguresReport()
-	rep.CasesPerCard = factoryd.Figure{Value: 2, Has: true}
-	rep.CasesByRung = factoryd.CasesByRung{Rung: [4]float64{0.25, 0.125, 0.125, 0.375}, Withdrawn: 0.125, Has: true}
-	rep.HumanWait = factoryd.Figure{Value: 1800000, Has: true}
-	rep.CaseMoney = factoryd.CaseMoneyFigure{AfterEUR: 0.84, ResolveEUR: 1.92, Has: true}
+	rep.CasesPerCard = metrics.Figure{Value: 2, Has: true}
+	rep.CasesByRung = metrics.CasesByRung{Rung: [4]float64{0.25, 0.125, 0.125, 0.375}, Withdrawn: 0.125, Has: true}
+	rep.HumanWait = metrics.Figure{Value: 1800000, Has: true}
+	rep.CaseMoney = metrics.CaseMoneyFigure{AfterEUR: 0.84, ResolveEUR: 1.92, Has: true}
 	r.figures.report = rep
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/metrics", nil), ck).Body.String()

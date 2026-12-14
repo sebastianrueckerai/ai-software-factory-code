@@ -115,7 +115,7 @@ func proofKeyCard(t *testing.T, now int, key string, change func(*kernel.Task)) 
 		t.Fatal(err)
 	}
 	g.card(func(c *kernel.Task) {
-		c.Source, c.Parent, c.PlanKey = factoryd.SourcePlan, "plan1", key
+		c.Source, c.Parent, c.PlanKey = kernel.SourcePlan, "plan1", key
 		if change != nil {
 			change(c)
 		}
