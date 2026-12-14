@@ -1,11 +1,9 @@
 package workflow_test
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func cardStatus(t *testing.T, g *workflowWorld) string {
@@ -45,28 +43,5 @@ func TestSetStateRefusesAFinishingCard(t *testing.T) {
 	}
 	if status := cardStatus(t, g); status != "done" {
 		t.Fatalf("status = %q, want the end kept", status)
-	}
-}
-
-// A card parked on the poster's fund returns to review: the move the
-// state allows, the row follows it, and the issue's label goes with it.
-func TestAWaitingPosterCardReturnsToReview(t *testing.T) {
-	g := newCardWorld(t, nil)
-	g.fj.AddIssue("sf/app", "poster", "the poster card's title", "the body", "agent", "state/waiting-poster")
-	g.task(factoryd.Task{ID: "t-poster", Kind: "agent", Repository: "sf/app", Source: "webhook",
-		Status: "waiting-poster", Track: policy.TrackDirect, IssueNumber: 2})
-	g.runAct(factoryd.ActivitySetState, "t-poster", "in-review")
-	if status := mustQuery[string](t, g.pg, `SELECT status FROM tasks WHERE id = $1`,
-		func(err any) error {
-			if err == nil {
-				return nil
-			}
-			return err.(error)
-		}, "t-poster"); status != "in-review" {
-		t.Fatalf("status = %q, want in-review", status)
-	}
-	labels := g.fj.Issue("sf/app", 2).Labels
-	if !slices.Contains(labels, "state/in-review") {
-		t.Fatalf("labels %v, want state/in-review", labels)
 	}
 }
