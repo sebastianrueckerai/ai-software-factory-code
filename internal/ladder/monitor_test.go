@@ -3,6 +3,7 @@ package ladder_test
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -389,5 +390,280 @@ func TestAQueuedCardWithNoIssueIsOfferedTheCloseAndTheCloseTellsItsRun(t *testin
 	}
 	if !slices.Contains(w.wf.signalled, "t-none "+factoryd.SignalIssueClosed) {
 		t.Fatalf("signals %v, want the close sent to t-none's run", w.wf.signalled)
+	}
+}
+
+// A flag that fires after a push whose checks have not reported opens its
+// case on the branch head the pull request shows, not the head judged last.
+func TestAFlagsCaseJudgesTheBranchHeadNotTheHeadJudgedLast(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	issue := w.issueFor("t-br")
+	w.aged("t-br", issue, "running")
+	fork := w.fj.BotUser + "/demo-app"
+	w.fj.AddRepo(fork, map[string]string{"README.md": "# app\n"})
+	w.fj.Commit(fork, "factory/t-br", "the push", map[string]string{"a.go": "package a"})
+	h2 := w.fj.Branch(fork, "factory/t-br")
+	tl := `{"step":"checks","time":"2026-11-04T10:00:00Z","commit":"h1","state":"failure"}
+{"step":"pushed","time":"2026-11-04T10:30:00Z","session":"s2","commit":"` + h2 + `"}
+{"step":"checkin","time":"2026-11-04T11:00:00Z","moment":"session"}
+`
+	if err := w.obj.Put(ctx, "sessions/t-br/timeline.jsonl", []byte(tl)); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(m)
+	w.record("t-br", factoryd.EventSessionEnd, factoryd.FactoryDecider, factoryd.ViaFactoryd, map[string]any{"session": "s3"})
+	w.pass(m)
+	var cut []factoryd.Case
+	for _, c := range w.flags("t-br") {
+		if c.Facts["flag"] == "checkin_cut" {
+			cut = append(cut, c)
+		}
+	}
+	if len(cut) == 0 || cut[0].Facts["head"] != h2 {
+		t.Fatalf("checkin_cut cases = %+v, want one on the branch's head %s", cut, h2)
+	}
+}
+
+// A card waiting on a plan that has waited at the human past the dependency
+// bound opens one case naming the plan, its ask and since when; the plan's
+// own wait opens none of the card's.
+func TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	w.aged("p-dep", w.issueFor("p-dep"), "waiting-human")
+	w.exec(`UPDATE tasks SET track = 'plan' WHERE id = 'p-dep'`)
+	issue := w.issueFor("t-dep")
+	w.aged("t-dep", issue, "waiting-deps")
+	if err := w.pg.AddTaskDeps(ctx, "t-dep", []string{"p-dep"}); err != nil {
+		t.Fatal(err)
+	}
+	plan := w.humanCase("p-dep", factoryd.CasePlanConfirmation, "Confirm the plan?")
+	w.exec(`UPDATE cases SET opened_at = now() - interval '51 hours' WHERE id = $1`, plan.ID)
+	w.pass(m)
+	since := time.Now().Add(-50 * time.Hour)
+	for _, e := range []struct {
+		kind   string
+		detail map[string]any
+	}{{factoryd.EventCardCreated, map[string]any{"budget_eur": 3.0}}, {factoryd.EventTaskStatus, map[string]any{"status": "waiting-deps"}}} {
+		if _, err := w.pg.Record(ctx, factoryd.Event{Repository: demoRepo, TaskID: "t-dep", IssueNumber: issue, Kind: e.kind,
+			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: e.detail, At: since}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.pass(m)
+	w.pass(m)
+	w.pass(m)
+	var flags []factoryd.Case
+	for _, c := range w.flags("t-dep") {
+		if c.Facts["flag"] == "wait_over_bound" {
+			flags = append(flags, c)
+		}
+	}
+	if len(flags) == 0 || flags[0].Facts["wait"] != "dependency" {
+		t.Fatalf("t-dep's flag cases = %+v, want a wait_over_bound on the dependency wait", flags)
+	}
+	task, _, _ := w.pg.Task(ctx, "t-dep")
+	pl, _, _ := w.pg.Task(ctx, "p-dep")
+	want := fmt.Sprintf(`The card waits on plan #%d, which waits on a human to answer "Confirm the plan?" since `, pl.IssueNumber)
+	if left := factoryd.CaseFace(flags[0], task, factoryd.CaseAsk{}).Story.Left; !strings.HasPrefix(left, want) {
+		t.Fatalf("what is left on the face = %q, want it to begin %q", left, want)
+	}
+	if got := w.flags("p-dep"); len(got) != 0 {
+		t.Fatalf("p-dep's flag cases = %+v, want none", got)
+	}
+}
+
+// A human's close of an ended card keeps the human's note: on the open issue
+// as the close's comment, on a closed issue as a comment of its own, and a
+// flag's case signals no run.
+func TestAHumansCloseOfAnEndedCardKeepsTheirNote(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	note := "sebastian answered with “End the card”.\n\n```\nnot worth it\n```"
+	open, shut := w.issueFor("t-n1"), w.issueFor("t-n2")
+	w.aged("t-n1", open, "closed")
+	w.aged("t-n2", shut, "done")
+	w.fj.Close(demoRepo, shut, "sebastian")
+	for id, result := range map[string]string{"t-n1": fmt.Sprintf("Closed #%d.", open), "t-n2": fmt.Sprintf("#%d was closed already.", shut)} {
+		c := w.humanCase(id, factoryd.CaseSessionCap, "p")
+		out, err := w.r.Act(ctx, factoryd.ActInput{TaskID: id, CaseID: c.ID, By: "sebastian", Rung: 3, Res: factoryd.Resolution{Action: factoryd.ActClose, Note: "not worth it"}})
+		if err != nil || len(out.Did) != 1 || out.Did[0].Result != result {
+			t.Fatalf("%s: Act = %+v, %v; want the close: %q", id, out.Did, err, result)
+		}
+	}
+	for _, n := range []int64{open, shut} {
+		if got := w.commentsOn(n); len(got) != 1 || got[0] != note {
+			t.Fatalf("issue #%d comments = %q, want the note once", n, got)
+		}
+	}
+	if w.fj.Issue(demoRepo, open).State != "closed" || len(w.wf.signalled) != 0 {
+		t.Fatalf("#%d is %s, signals %v; want it closed and no signal", open, w.fj.Issue(demoRepo, open).State, w.wf.signalled)
+	}
+}
+
+// A rung's step past its due on a live case raises wait_over_bound, which
+// rung 0 ends through Act with no face, so the case climbs to the human; a
+// step of another card is left to its own pass, and the next pass opens
+// nothing.
+func TestARungsStepPastItsBoundIsEndedAndTheCaseClimbs(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	overdue := func(id string) factoryd.Case {
+		t.Helper()
+		w.aged(id, w.issueFor(id), "waiting-human")
+		held := w.openCase(factoryd.CaseOther, id, "p")
+		due := time.Now().Add(-5 * time.Minute)
+		step, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: held.ID, Rung: 1, Actor: "rung 1", DueAt: &due})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.exec(`UPDATE case_steps SET started_at = now() - interval '40 minutes' WHERE id = $1`, step)
+		return held
+	}
+	held := overdue("t-over")
+	other := overdue("t-other")
+	w.pass(m)
+	w.filed("t-over", w.issueOf("t-over"))
+	w.pass(m)
+	w.faceUp("t-over")
+	flag, ok := w.flags("t-over")["wait_over_bound"]
+	if !ok {
+		t.Fatalf("t-over's flag cases = %+v, want wait_over_bound", w.flags("t-over"))
+	}
+	const ended = "ended the overdue step: the check-in did not answer within 35m"
+	if flag.Status != factoryd.CaseWithdrawn || flag.Facts["wait"] != "rung_answer" || flag.Facts["owner_rung"] != 1.0 ||
+		flag.Resolution == nil || flag.Resolution.By != factoryd.FactoryDecider || flag.Resolution.Rung != 0 || flag.Resolution.Reason != ended {
+		t.Fatalf("t-over's flag case = %+v, want it ended by factoryd on rung 0 naming the step it ended", flag)
+	}
+	if steps := w.steps(flag.ID); len(steps) != 1 || steps[0].Rung != 0 || steps[0].Grounds != ended || steps[0].Outcome != factoryd.StepWithdrawn {
+		t.Fatalf("the flag's steps = %+v, want rung 0's one step", steps)
+	}
+	if n := w.commentCount(w.issueOf("t-over")); n != 1 {
+		t.Fatalf("t-over's issue has %d comments, want the one face of the case whose rung did not answer and none for the flag", n)
+	}
+	var rungs []int
+	for _, s := range w.steps(held.ID) {
+		rungs = append(rungs, s.Rung)
+	}
+	if got := w.steps(held.ID); len(got) != 3 || got[0].Outcome != factoryd.StepHandedUp || got[0].Found != "the rung did not answer within 35m" || !slices.Equal(rungs, []int{1, 2, 3}) {
+		t.Fatalf("the held case's steps = %+v, want rung 1's handed up as unanswered, rung 2's, then the human's", got)
+	}
+	if left := w.steps(other.ID); len(left) != 1 || left[0].Outcome != factoryd.StepInProgress {
+		t.Fatalf("the other card's step = %+v, want it in progress", left)
+	}
+	w.record("t-over", factoryd.EventMergeDenied, factoryd.FactoryDecider, factoryd.ViaFactoryd, nil)
+	w.pass(m)
+	if n := len(w.flags("t-over")); n != 2 {
+		t.Fatalf("another pass left %d flag keys, want the one case", n)
+	}
+}
+
+// The monitor reads its own event kinds past a cursor that moves forward
+// only, oldest first, in batches of the limit; the first read plants the
+// cursor at the newest event and answers nothing.
+func TestTheMonitorsFirstReadPlantsItsCursorAndTheCursorOnlyMovesForward(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	record := func(kind string) int64 {
+		t.Helper()
+		id, err := w.pg.Record(ctx, factoryd.Event{Repository: demoRepo, TaskID: "t1", Kind: kind, Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	newest := record(factoryd.EventSessionEnd)
+	w.pass(m)
+	if got := w.cursor(); got != newest {
+		t.Fatalf("the first pass planted the cursor at %d, want the newest event %d", got, newest)
+	}
+	review := record(factoryd.EventModelReview)
+	record(factoryd.EventSessionStarted)
+	audit := record(factoryd.EventGateAudit)
+	read := func(after int64, limit int) []int64 {
+		t.Helper()
+		evs, err := w.pg.MonitorEvents(ctx, after, factoryd.PgMonitorKinds, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, e := range evs {
+			ids = append(ids, e.ID)
+		}
+		return ids
+	}
+	if got := read(newest, 100); !slices.Equal(got, []int64{review, audit}) {
+		t.Fatalf("read = %v, want the review %d and the audit %d, not the session's start", got, review, audit)
+	}
+	if got := read(newest, 1); !slices.Equal(got, []int64{review}) {
+		t.Fatalf("read of one = %v, want the review", got)
+	}
+	for _, id := range []int64{audit, review} {
+		if err := w.pg.SetMonitorCursor(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.cursor(); got != audit {
+			t.Fatalf("after setting the cursor to %d it stands at %d, want %d: it moves forward only", id, got, audit)
+		}
+	}
+}
+
+// The wake pass climbs a due open case of a live card once, rung 0 first;
+// the case of a card that ended and a case at the human it keeps are left to
+// the heal and the human.
+func TestTheWakePassClimbsADueOpenCaseOnce(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	w.aged("t-live", w.issueFor("t-live"), "running")
+	w.aged("t-ended", w.issueFor("t-ended"), "done")
+	live := w.openCase(factoryd.CaseOther, "t-live", "the stop")
+	ended := w.openCase(factoryd.CaseOther, "t-ended", "the stop")
+	human := w.humanCase("t-live", factoryd.CaseSessionCap, "the cap")
+	past := time.Now().Add(-time.Minute)
+	for _, id := range []int64{live.ID, ended.ID, human.ID} {
+		if err := w.pg.SetCaseWake(ctx, id, 0, nil, &past); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := m.WakeCases(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rung0 := func(id int64) int {
+		n := 0
+		for _, s := range w.steps(id) {
+			if s.Rung == 0 {
+				n++
+			}
+		}
+		return n
+	}
+	if n := rung0(live.ID); n != 1 {
+		t.Fatalf("the live card's case has %d rung 0 steps after two wake passes, want its one", n)
+	}
+	if got := w.steps(ended.ID); len(got) != 0 {
+		t.Fatalf("the ended card's case = %+v, want it left to the heal", got)
+	}
+	if got := w.caseByID(human.ID); got.Status != factoryd.CaseAtHuman {
+		t.Fatalf("the case at the human = %s, want it kept there", got.Status)
+	}
+}
+
+// A monitor flag is no ask: the card's newest ask stays the case its answer
+// ends, though the flag opened after it.
+func TestTheNewestAskLeavesAMonitorFlagOut(t *testing.T) {
+	w := newWorld(t)
+	w.card("t-flagask", "waiting-human")
+	ask := w.humanCase("t-flagask", factoryd.CaseSessionCap, "the cap")
+	w.humanCase("t-flagask", factoryd.CaseMonitorFlag, "Monitor flag: checkin_cut(+0:20)")
+	if got, err := w.pg.NewestAskCase(t.Context(), "t-flagask"); err != nil || got.ID != ask.ID {
+		t.Fatalf("NewestAskCase = %+v, %v; want the cap case %d, not the flag", got, err, ask.ID)
 	}
 }

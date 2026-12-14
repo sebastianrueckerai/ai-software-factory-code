@@ -72,7 +72,17 @@ func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
 	live := w.openCases("t-live")[0]
 	w.setStatus("t-live", "done")
 	w.card("t-direct", "done")
-	direct := w.humanCase("t-direct", factoryd.CaseDependencyFailed, "A dependency failed: #5")
+	direct := w.openCase(factoryd.CaseDependencyFailed, "t-direct", "A dependency failed: #5")
+	handed, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: direct.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.EndCaseStep(t.Context(), factoryd.CaseStep{ID: handed, Outcome: factoryd.StepHandedUp, Decision: "ask"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: direct.ID, Rung: 3, Actor: factoryd.FactoryDecider, Outcome: factoryd.StepInProgress}); err != nil {
+		t.Fatal(err)
+	}
 	w.card("t-plan", "done", func(t *factoryd.Task) { t.Track = "plan" })
 	plan := w.humanCase("t-plan", factoryd.CaseDependencyFailed, "A dependency failed: #5")
 
@@ -91,6 +101,9 @@ func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
 	}
 	w.wantState(live, factoryd.CaseWithdrawn, "the card ended done")
 	w.wantState(direct, factoryd.CaseWithdrawn, "card ended done")
+	if steps := w.steps(direct.ID); len(steps) != 2 || steps[0].Outcome != factoryd.StepHandedUp || steps[1].Outcome != factoryd.StepWithdrawn || steps[1].EndedAt == nil {
+		t.Fatalf("the withdrawn case's steps = %+v, want the hand-up kept and the open step withdrawn", steps)
+	}
 	w.wantState(plan, factoryd.CaseAtHuman, "")
 	if r := w.heal(); r != (factoryd.CaseHealReport{}) {
 		t.Fatalf("a second heal = %+v, want nothing to do", r)
