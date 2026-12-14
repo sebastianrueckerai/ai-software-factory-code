@@ -47,7 +47,7 @@ func TestParseTreeAccepts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorCalls: 3, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1, Steps: 200, NudgeAfter: 3, Nudges: 1}
+	want := Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1, Steps: 200, NudgeAfter: 3, Nudges: 1}
 	if tree.Document.Limits != want {
 		t.Fatalf("limits = %+v, want %+v", tree.Document.Limits, want)
 	}
@@ -119,7 +119,7 @@ func TestParseTreeRejects(t *testing.T) {
 		"invalid objects":       {edit("projects/ai-software-factory-infra.yaml", "objects: seed", "objects: flux"), `projects/ai-software-factory-infra.yaml: project ai-software-factory-infra: objects "flux": want one of [factory seed]`},
 		"invalid agents":        {edit("projects/ai-software-factory-infra.yaml", "agents: none", "agents: all"), `project ai-software-factory-infra: agents "all"`},
 		"stage enabled missing": {edit("processes/spec.yaml", "{name: review, on_findings: agent, enabled: true}", "{name: review, on_findings: agent}"), "processes/spec.yaml: schema:"},
-		"no limits":             {edit("policy.yaml", "limits:\n  sessions: 3\n  agent_time: 20m\n  supervisor_calls: 3\n  supervisor_timeout: 6m\n  stronger_after: 1\n  steps: 200\n  nudge_after: 3\n  nudges: 1\n", ""), "limits.sessions must be positive"},
+		"no limits":             {edit("policy.yaml", "limits:\n  sessions: 3\n  agent_time: 20m\n  supervisor_timeout: 6m\n  stronger_after: 1\n  steps: 200\n  nudge_after: 3\n  nudges: 1\n", ""), "limits.sessions must be positive"},
 		"limit missing":         {edit("policy.yaml", "  stronger_after: 1\n", ""), "policy.yaml: schema:"},
 		"an alias without an output limit": {edit("policy.yaml", "big: 24576, ", ""),
 			"policy.yaml: prices.max_output_tokens: big has no output limit; every alias a class or the chat calls needs one"},
@@ -253,13 +253,13 @@ func TestParseTreeStricterWins(t *testing.T) {
 // Limits' durations are strings in JSON, as in YAML: the stored tree, GET
 // /policy and the console show 20m0s, not nanoseconds.
 func TestLimitsJSON(t *testing.T) {
-	l := Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorCalls: 3, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1, Steps: 150, NudgeAfter: 4, Nudges: 2, SameCall: 5, ReviewDiffKiB: 256,
+	l := Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1, Steps: 150, NudgeAfter: 4, Nudges: 2, SameCall: 5, ReviewDiffKiB: 256,
 		CheckinCalls: 12, CheckinTailKiB: 24, CheckinHandoverChars: 2000, CheckinSessions: 1}
 	b, err := json.Marshal(l)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"sessions":3,"agent_time":"20m0s","check_in":"0s","supervisor_calls":3,"supervisor_timeout":"6m0s","stronger_after":1,"steps":150,"nudge_after":4,"nudges":2,"same_call":5,"review_diff_kib":256,"checkin_calls":12,"checkin_tail_kib":24,"checkin_handover_chars":2000,"checkin_sessions":1}`; string(b) != want {
+	if want := `{"sessions":3,"agent_time":"20m0s","check_in":"0s","supervisor_timeout":"6m0s","stronger_after":1,"steps":150,"nudge_after":4,"nudges":2,"same_call":5,"review_diff_kib":256,"checkin_calls":12,"checkin_tail_kib":24,"checkin_handover_chars":2000,"checkin_sessions":1}`; string(b) != want {
 		t.Fatalf("JSON = %s, want %s", b, want)
 	}
 	var back Limits

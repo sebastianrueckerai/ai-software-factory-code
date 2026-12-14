@@ -10,7 +10,6 @@ tracks: {direct: {line_bound: 600}, plan: {session_time: 20m}}
 limits:
   sessions: 3
   agent_time: 20m
-  supervisor_calls: 3
   supervisor_timeout: 6m
   stronger_after: 1
   steps: 200

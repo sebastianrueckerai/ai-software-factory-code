@@ -37,7 +37,6 @@ limits:
   sessions: 3
   agent_time: 2h
   check_in: 45m
-  supervisor_calls: 6
   supervisor_timeout: 6m
   stronger_after: 3
   steps: 1500
