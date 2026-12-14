@@ -244,12 +244,12 @@ var inNamespace = []string{"pods/ci-runner", "secrets/ci-runner-registration", "
 func (r *ciRig) apiServer(req *http.Request, status int) {
 	switch {
 	case req.Method == http.MethodPost && status == http.StatusCreated && strings.HasSuffix(req.URL.Path, "/secrets"):
-		reqs := r.api.Requests()
+		sent := sentBody(req)
 		var body struct {
 			Metadata   struct{ Name string } `json:"metadata"`
 			StringData map[string]string     `json:"stringData"`
 		}
-		if json.Unmarshal(reqs[len(reqs)-1].Body, &body) != nil || body.StringData == nil {
+		if json.Unmarshal(sent, &body) != nil || body.StringData == nil {
 			return
 		}
 		p := req.URL.Path + "/" + body.Metadata.Name
@@ -488,5 +488,20 @@ func captureLog(t *testing.T) *syncBuffer {
 	log.SetOutput(b)
 	log.SetFlags(0)
 	t.Cleanup(func() { log.SetOutput(prev); log.SetFlags(flags) })
+	return b
+}
+
+// sentBody is the body req sent, read again: the fake API server's last
+// request may be another goroutine's by the time the response is back.
+func sentBody(req *http.Request) []byte {
+	if req.GetBody == nil {
+		return nil
+	}
+	rc, err := req.GetBody()
+	if err != nil {
+		return nil
+	}
+	defer rc.Close()
+	b, _ := io.ReadAll(rc)
 	return b
 }
