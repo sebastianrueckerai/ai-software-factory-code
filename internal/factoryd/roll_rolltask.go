@@ -2101,7 +2101,7 @@ func (r *roll) ownCommit(ctx context.Context, fork Repo, head, at string, cut Ro
 
 // RolloutResult is what a roll's wait for its rollout answers:
 // Confirmed once every image its merge changed runs on its Deployment
-// and is available, Live the Deployments that went Live.
+// and is available, Live the Deployments that went live.
 type RolloutResult struct {
 	Confirmed bool
 	Live      []string

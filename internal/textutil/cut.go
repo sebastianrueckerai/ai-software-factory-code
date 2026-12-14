@@ -31,7 +31,7 @@ func Tail(s string, n int) string {
 	return "…" + s[i:]
 }
 
-// OneLine is s on one line, whitespace collapsed; sanitize.Outbound, Applied
+// OneLine is s on one line, whitespace collapsed; sanitize.Outbound, applied
 // to the whole issue or comment before it posts, neutralises any mention.
 func OneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")

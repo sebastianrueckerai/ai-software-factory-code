@@ -94,7 +94,7 @@ func TestSuspendingAKustomizationIsOneApplyOfItsSuspend(t *testing.T) {
 // FluxRollouts lists every Kustomization with the Deployments its inventory
 // holds, a project environment's scoped to its namespace, and every
 // HelmRelease with Flux's Ready message. Each rollout starts and settles by Flux's own
-// reconcile and Ready times, and an Object Flux never Applied has none.
+// reconcile and Ready times, and an object Flux never applied has none.
 func TestFluxRolloutsStartAndSettleByFluxsOwnTimes(t *testing.T) {
 	s := kubetest.New(t)
 	const ks = "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/"

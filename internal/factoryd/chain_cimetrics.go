@@ -268,7 +268,7 @@ type QueuedJob struct {
 	WaitingS int    `json:"waiting_s"`
 }
 
-// Waiting lists the jobs Waiting for a runner now, longest Waiting first.
+// Waiting lists the jobs waiting for a runner now, longest waiting first.
 func (q *CIQueue) Waiting() []QueuedJob {
 	q.mu.Lock()
 	defer q.mu.Unlock()

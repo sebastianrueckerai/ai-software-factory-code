@@ -87,7 +87,7 @@ func (p *podLog) pump(ctx context.Context) {
 	}
 }
 
-// FollowPodLog delivers a pod's log Lines until the pod has exited and its
+// FollowPodLog delivers a pod's log lines until the pod has exited and its
 // log is drained, or is gone. It reads ahead without waiting for the
 // consumer (a supervisor call may block the session loop while the pod is
 // deleted), up to maxLogBuffer, and hands each line to tap (nil: none)
@@ -100,7 +100,7 @@ func FollowPodLog(ctx context.Context, kube Kube, ns, pod, taskID string, tap fu
 	return followPodLogCap(ctx, kube, ns, pod, taskID, 0, maxLogBuffer, tap)
 }
 
-// FollowPodLogFrom follows the log past its first seen Lines: a
+// FollowPodLogFrom follows the log past its first seen lines: a
 // reattached session reads on from where the stopped factoryd's loop was.
 func FollowPodLogFrom(ctx context.Context, kube Kube, ns, pod, taskID string, seen int, tap func([]byte)) *podLog {
 	return followPodLogCap(ctx, kube, ns, pod, taskID, seen, maxLogBuffer, tap)

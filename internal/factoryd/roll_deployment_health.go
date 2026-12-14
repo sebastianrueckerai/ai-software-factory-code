@@ -41,7 +41,7 @@ func plural(n int, one string) string {
 	return strconv.Itoa(n) + " " + one + "s"
 }
 
-// HealthText is h as plain Lines, cut on a line boundary at about 12 KiB.
+// HealthText is h as plain lines, cut on a line boundary at about 12 KiB.
 func HealthText(h kube.DeploymentHealth) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Deployment %s in namespace %s: %d of %d ready (%d updated, %d available)\n", h.Name, h.Namespace, h.Ready, h.Desired, h.Updated, h.Available)

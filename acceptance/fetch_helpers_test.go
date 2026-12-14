@@ -11,7 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
-// fetchCall is Call with a tool_schema Call ahead of the first Call to each
+// fetchCall is call with a tool_schema call ahead of the first call to each
 // rare tool of the project agent, as the agent fetches a schema before it
 // calls the tool, and a manual call of the tool's topic ahead of the first
 // call to each tool with instructions, as its first call would otherwise

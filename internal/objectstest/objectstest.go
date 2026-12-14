@@ -111,7 +111,7 @@ func (s *Store) Requests() []Request {
 	return slices.Clone(s.requests)
 }
 
-// Object is the stored Object's body, and whether it exists.
+// Object is the stored object's body, and whether it exists.
 func (s *Store) Object(key string) ([]byte, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

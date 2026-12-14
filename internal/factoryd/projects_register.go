@@ -193,7 +193,7 @@ const (
 	SecretStagingSecrets = "STAGING_SECRETS" // #nosec G101 -- an Actions secret name, not a credential value
 )
 
-// Waiting is an Object that needs the project's registration first.
+// Waiting is an object that needs the project's registration first.
 const Waiting kube.Change = "waiting: registration makes it with the Forgejo admin's login from OpenBao"
 
 type reconcileRun struct {

@@ -677,7 +677,7 @@ const (
 type ChecksResult struct {
 	State    ChecksState
 	Findings []string
-	// Failed is each Failed check of a failure, as its finding names it.
+	// Failed is each failed check of a failure, as its finding names it.
 	Failed []FailedCheck `json:",omitempty"`
 	// NoRunner says the checks are pending because no runner took any of
 	// their jobs.

@@ -41,8 +41,8 @@ type HealthPod struct {
 	Containers              []HealthContainer
 }
 
-// HealthContainer is a container's state: State is running, Waiting or
-// terminated, Reason the Waiting or terminated reason, At when it started
+// HealthContainer is a container's state: State is running, waiting or
+// terminated, Reason the waiting or terminated reason, At when it started
 // running or finished. Last is the earlier termination, nil without one.
 type HealthContainer struct {
 	Name     string
@@ -251,7 +251,7 @@ func (k *InClusterKube) DeploymentHealth(ctx context.Context, namespace, name st
 			LastObservedTime time.Time `json:"lastObservedTime"`
 		} `json:"series"`
 	}
-	// a busy namespace's events come in pages, each well under Call's cap
+	// a busy namespace's events come in pages, each well under call's cap
 	var events []event
 	for page, next := 0, ""; page < healthEventPages; page++ {
 		q := url.Values{"limit": {strconv.Itoa(healthEventPage)}}
