@@ -1197,7 +1197,7 @@ var replayCoverage = map[string]string{
 	"S12": "internal/workflow TestTheSuccessorAnswerContinuesTheCard",
 	"S13": "internal/planning TestTheHealPassSignalsAWaitingCardWhoseWaitWouldEnd",
 	"S14": "internal/workflow TestAResumedCardWaitsForASlotAtTheWorkBound",
-	"S15": "internal/factoryd/pg TestCountAdmittedFreesTheApprovalAndDependencyWaits",
+	"S15": "internal/engine TestACardBackFromAWaitTakesItsSlotBack",
 	"S16": "internal/engine TestAFixForwardCardStartsPastAFullBound",
 	"S17": "internal/factoryd/pg TestAPlanRowWithNoIssueAgesIntoOneQueuedOverBoundCaseThatRung2Closes",
 	"S18": "internal/console TestAFacePressAnswersAsItsAnswer",
