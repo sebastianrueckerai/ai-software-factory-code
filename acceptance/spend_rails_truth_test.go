@@ -15,9 +15,7 @@ package acceptance
 // marker opencode_record_test.go pins, and cloud.go's and agent.go's
 // envelope template. Where a row and the code disagree the code is
 // right: the catalogue row in internal/policy/manual.go was fixed and
-// the page regenerated, never this test weakened. limits.supervisor_calls
-// quotes a validate line but decides nothing today, so it stays with the
-// judgement; the rows that quote nothing (limits.check_in,
+// the page regenerated, never this test weakened. The rows that quote nothing (limits.check_in,
 // limits.review_diff_kib, the check-in shapers, limits.checkin_sessions,
 // budget.session_floor_frontier_eur) do too - the first and last of those
 // by their place in zeroNamed.
