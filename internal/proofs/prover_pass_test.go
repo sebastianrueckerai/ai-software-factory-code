@@ -387,7 +387,7 @@ func TestACarriedTestsMissingTestAsksNoProofGap(t *testing.T) {
 	ctx := context.Background()
 	p := factoryd.Plan{Summary: "s", Criteria: []factoryd.PlanCriterion{{ID: "door_open", Kind: factoryd.CriterionTest, Claim: "a door opens for its key",
 		Inputs: "POST /doors/1/open with key 7", Expected: "200", Suite: "internal/doors", Name: "TestDoorOpen"}},
-		Cards: []factoryd.PlanCard{{Key: "integration", Role: factoryd.RoleIntegration, Title: "t"}}}
+		Cards: []factoryd.PlanCard{{Key: "integration", Role: kernel.RoleIntegration, Title: "t"}}}
 	r.seedProver(p, "done", policy.ClassCoder)
 	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "c-integration", Status: "running", Repository: r.repo, Kind: "agent", Source: kernel.SourcePlan, Parent: plan1,
 		PlanKey: "integration", Track: policy.TrackDirect, PRNumber: 9}); err != nil {

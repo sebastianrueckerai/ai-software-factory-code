@@ -139,7 +139,7 @@ func wakeClimbCase(t *testing.T, s *factoryd.PGStore, repository, task, problem 
 		t.Fatalf("open the case: %v", err)
 	}
 	due := time.Now().Add(time.Hour)
-	if _, err := s.StartRungStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
+	if _, err := s.StartRungStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
 		t.Fatalf("start rung 2's step: %v", err)
 	}
 	id, err := s.Record(ctx, kernel.Event{Repository: repository, TaskID: task, Kind: kernel.EventCaseClimbed, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,

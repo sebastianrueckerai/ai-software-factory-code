@@ -559,7 +559,7 @@ const capLiftsNot = "this card waits on a spending limit of the factory or the p
 // refusal, and only a session that merges main clears it (conflictFit).
 func conflictRefusal(f CaseFacts, action string) string {
 	return fmt.Sprintf("the pull request no longer merges into main (Forgejo refused to merge main into %s), so `%s` only runs the gates into the same refusal at the merge queue: "+
-		"%s, or the card closes as superseded when main already carries its work", short(f.Head), action, conflictFit(f))
+		"%s, or the card closes as superseded when main already carries its work", textutil.ShortSHA(f.Head), action, conflictFit(f))
 }
 
 // rerunGates are the answers that run the gates again, which a head that

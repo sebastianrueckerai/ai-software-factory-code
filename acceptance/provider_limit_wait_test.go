@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/interceptor"
 	tlog "go.temporal.io/sdk/log"
@@ -126,7 +127,7 @@ func plWaitEnv(t *testing.T, store *factoryd.PGStore, objects *stubObjects, star
 	cfg.Gates = gates
 	completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm.URL, MasterKey: "mk"}}
 	runner, err := factoryd.NewRunner(cfg, mergeProject{store}, &acceptanceKube{}, forgejo, completion, objects,
-		&factoryd.SupervisorModel{GatewayURL: quiet.URL, Token: "gw-token", Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+		&factoryd.SupervisorModel{GatewayURL: quiet.URL, Token: "gw-token", Budget: sandbox.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -143,7 +143,7 @@ func TestActAsksThePlanAnswerGuard(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, k := planWorld(t, c.autonomy, c.takeOff, c.kind)
-			by := factoryd.ChatUser
+			by := kernel.ChatUser
 			if c.rung != 2 {
 				by = kernel.CheckinDecider
 				if _, err := w.pg.AppendCaseStep(context.Background(), factoryd.CaseStep{CaseID: k.ID, Rung: 1, Actor: by}); err != nil {
@@ -175,7 +175,7 @@ func TestActRefusesAConfirmationWhoseRevisionIsGone(t *testing.T) {
 	if _, err := w.pg.DB().ExecContext(context.Background(), `DELETE FROM plan_revisions WHERE task_id = 't1'`); err != nil {
 		t.Fatal(err)
 	}
-	_, err := w.runner.Act(context.Background(), factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: factoryd.ChatUser, Rung: 2,
+	_, err := w.runner.Act(context.Background(), factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
 		Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "x"}})
 	if err == nil || !strings.Contains(err.Error(), offMainWord) {
 		t.Fatalf("Act = %v, want the refusal naming %q", err, offMainWord)
@@ -189,7 +189,7 @@ func TestActRefusesAnAgentsReplanOffMain(t *testing.T) {
 	args := map[string]any{"off_main": true}
 	for _, autonomy := range []string{policy.AutonomyManual, policy.AutonomyAssisted, policy.AutonomyAutonomous, policy.AutonomyFullAuto} {
 		w, k := planWorld(t, autonomy, nil, factoryd.CaseSessionCap)
-		_, err := w.runner.Act(context.Background(), factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: factoryd.ChatUser, Rung: 2,
+		_, err := w.runner.Act(context.Background(), factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
 			Res: factoryd.Resolution{Action: factoryd.ActReplan, Note: "the plan is wrong", Args: args}})
 		steps, _ := w.pg.CaseSteps(context.Background(), k.ID)
 		if err == nil || !strings.HasPrefix(err.Error(), why) || !strings.Contains(err.Error(), "attach_analysis") || len(steps) != 1 {

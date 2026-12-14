@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // roundsContinuing is a world whose plan t-plan filed the foundation, the
@@ -63,7 +64,7 @@ func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 		a.Criteria = append(a.Criteria, answers.Criterion{ID: c.ID, Kind: string(c.Kind), Promise: c.Promise, Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected, Suite: c.Suite, Name: c.Name})
 	}
 	for _, c := range rev.Cards {
-		if c.Key == "ui" || c.Role == factoryd.RoleIntegration {
+		if c.Key == "ui" || c.Role == kernel.RoleIntegration {
 			continue
 		}
 		var items []answers.Item
@@ -92,7 +93,7 @@ func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 			},
 		})
 	g := roundsNewGateway([]string{`{"several": false}`}, nil, 0)
-	w.roundsWithCompletionSupervisor(&factoryd.SupervisorModel{GatewayURL: g.srv.URL, Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+	w.roundsWithCompletionSupervisor(&factoryd.SupervisorModel{GatewayURL: g.srv.URL, Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 	res, err := w.roundsFile(roundsStepReplan, a)
 	if err != nil || res.Revision != 2 || len(res.Findings) != 0 {
 		w.t.Fatalf("the replan's filing: %+v, %v; want revision 2", res, err)

@@ -245,11 +245,11 @@ var eventsCriteria = []factoryd.PlanCriterion{
 func eventsPlan(criteria, later bool) factoryd.Plan {
 	p := factoryd.Plan{Spec: &factoryd.Spec{Outcome: "A link shortener."}, Summary: "The foundation, then links and redirects.", Round: 1,
 		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "Foundation", Why: "One layout.", Summary: "The layout.", Brief: "Lay out the server.",
+			{Key: "foundation", Role: kernel.RoleFoundation, Title: "Foundation", Why: "One layout.", Summary: "The layout.", Brief: "Lay out the server.",
 				Directories: []string{"cmd/server"}, Acceptance: []factoryd.PlanItem{{Criterion: "all_green", Text: "go test ./... passes"}}, Round: 1},
-			{Key: "links-api", Role: factoryd.RoleFeature, Title: "Links API", Why: "Links.", Summary: "The API.", Brief: "Create links.",
+			{Key: "links-api", Role: kernel.RoleFeature, Title: "Links API", Why: "Links.", Summary: "The API.", Brief: "Create links.",
 				Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}, Round: 1},
-			{Key: "redirects", Role: factoryd.RoleFeature, Title: "Redirects", Why: "Redirects.", Summary: "The redirect.", Brief: "Redirect a slug.",
+			{Key: "redirects", Role: kernel.RoleFeature, Title: "Redirects", Why: "Redirects.", Summary: "The redirect.", Brief: "Redirect a slug.",
 				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}, Round: 1},
 		}}
 	if criteria {

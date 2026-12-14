@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 const (
@@ -140,8 +140,8 @@ func (p egressProbe) refused(ctx context.Context) error {
 }
 
 func checkUID(uid int) error {
-	if uid != factoryd.SandboxUID {
-		return fmt.Errorf("uid: runs as %d, the sandbox's is %d", uid, factoryd.SandboxUID)
+	if uid != worker.SandboxUID {
+		return fmt.Errorf("uid: runs as %d, the sandbox's is %d", uid, worker.SandboxUID)
 	}
 	return nil
 }

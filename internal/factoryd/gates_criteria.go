@@ -531,7 +531,7 @@ func gateRows(proofs []gateProof) []CriterionVerdict {
 // p's integration card, or a delta card, whose key p does not hold.
 func CriteriaCard(p Plan, key string) bool {
 	i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Key == key })
-	return i < 0 || p.Cards[i].Role == RoleIntegration
+	return i < 0 || p.Cards[i].Role == kernel.RoleIntegration
 }
 
 // openedProofs are the proofs in state opened of p, t's plan, when t is its integration card or a delta card; nil for any other task.

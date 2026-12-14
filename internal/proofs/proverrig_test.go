@@ -140,10 +140,10 @@ func proverPlan() factoryd.Plan {
 			{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "t",
+			{Key: "foundation", Role: kernel.RoleFoundation, Title: "t",
 				Brief: "Lay out internal/server.New, the Store interface in internal/store and the user a handler reads from auth.User."},
-			{Key: "sizes", Role: factoryd.RoleFeature, Title: "t", Brief: "b"},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "t", Brief: "b"},
+			{Key: "sizes", Role: kernel.RoleFeature, Title: "t", Brief: "b"},
+			{Key: "integration", Role: kernel.RoleIntegration, Title: "t", Brief: "b"},
 		},
 	}
 }

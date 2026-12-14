@@ -793,7 +793,7 @@ func TestAnAgentsPlanAnswerRecordsTheAgentAndItsWake(t *testing.T) {
 	if res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: confirm}); !strings.HasPrefix(res, "Confirmed plan #20") {
 		t.Fatalf("result %q", res)
 	}
-	if !slices.Contains(r.fg.calls, "SIGNAL plan_answered t-p 1 1 by "+factoryd.ChatUser) {
+	if !slices.Contains(r.fg.calls, "SIGNAL plan_answered t-p 1 1 by "+kernel.ChatUser) {
 		t.Errorf("the signal's author: %v", r.fg.calls)
 	}
 	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: kernel.EventPlanQuestionAnswered,
@@ -814,9 +814,9 @@ func TestAnAgentsBatchAnswerNamesTheAgent(t *testing.T) {
 	trn.a.level, trn.a.wake, trn.a.birth = policy.AutonomyFullAuto, true, kernel.EventCaseClimbed
 	res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"60 seconds"},{"question":2,"text":"7 days"}]}`})
 	if !strings.HasPrefix(res, "Answered") || !slices.ContainsFunc(r.fg.calls, func(c string) bool {
-		return strings.HasPrefix(c, "SIGNAL plan_answered t-p 1") && strings.HasSuffix(c, " by "+factoryd.ChatUser)
+		return strings.HasPrefix(c, "SIGNAL plan_answered t-p 1") && strings.HasSuffix(c, " by "+kernel.ChatUser)
 	}) {
-		t.Errorf("result %q, calls %v; want the batch signalled by %s", res, r.fg.calls, factoryd.ChatUser)
+		t.Errorf("result %q, calls %v; want the batch signalled by %s", res, r.fg.calls, kernel.ChatUser)
 	}
 }
 
@@ -825,12 +825,12 @@ func TestAnAgentsBatchAnswerNamesTheAgent(t *testing.T) {
 // A human's own line stores the human's login.
 func TestAHumansLineStoresTheHumanAndAnAbsorbedTurnTheAgent(t *testing.T) {
 	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
-	for _, c := range []struct{ name, by string }{{"the human's line", "sebastian"}, {"a wake's row absorbed", factoryd.ChatUser}} {
+	for _, c := range []struct{ name, by string }{{"the human's line", "sebastian"}, {"a wake's row absorbed", kernel.ChatUser}} {
 		t.Run(c.name, func(t *testing.T) {
 			r, trn, _ := planGuardRig(t, true)
 			fetchIn(t, trn, "answer")
 			trn.a.level = policy.AutonomyFullAuto
-			humanTurn(t, r, trn, c.by == factoryd.ChatUser)
+			humanTurn(t, r, trn, c.by == kernel.ChatUser)
 			before := r.events.count()
 			if res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: confirm}); !strings.HasPrefix(res, "Confirmed plan #20") {
 				t.Fatalf("result %q", res)
@@ -839,7 +839,7 @@ func TestAHumansLineStoresTheHumanAndAnAbsorbedTurnTheAgent(t *testing.T) {
 				t.Errorf("the signal's author: %v, want %s", r.fg.calls, c.by)
 			}
 			token := "access-1"
-			if c.by == factoryd.ChatUser {
+			if c.by == kernel.ChatUser {
 				token = r.chatToken
 			}
 			if !slices.Contains(r.fg.calls, "POST /api/v1/repos/sf/code/issues/20/comments Bearer "+token) {
@@ -945,8 +945,8 @@ func TestThePlanPathPostsAsItsDecider(t *testing.T) {
 		{"request_changes on the human's line", "request_changes", changes, "line", "access-1", ""},
 		{"request_changes in an absorbed turn", "request_changes", changes, "absorbed", "chat-token", ""},
 		{"a replan on the human's line", "replan", replan, "line", "access-1", "sebastian"},
-		{"a replan in an absorbed turn", "replan", replan, "absorbed", "chat-token", factoryd.ChatUser},
-		{"a replan in a wake", "replan", replan, "wake", "chat-token", factoryd.ChatUser},
+		{"a replan in an absorbed turn", "replan", replan, "absorbed", "chat-token", kernel.ChatUser},
+		{"a replan in a wake", "replan", replan, "wake", "chat-token", kernel.ChatUser},
 		{"a batch of answers on the human's line", "answer", batch, "line", "access-1", ""},
 		{"a batch of answers in an absorbed turn", "answer", batch, "absorbed", "chat-token", ""},
 		{"request_changes in an absorbed turn without a chat token", "request_changes", changes, "absorbed", "", ""},
@@ -1122,7 +1122,7 @@ func TestRung2ConfirmsAPlanOnceItsHoldoutsAreDecided(t *testing.T) {
 	trn.conv = 7
 	before := r.events.count()
 	if res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: keep}); res != "Kept extra promise 1 of plan #20."+noUndoSentence ||
-		!slices.Contains(r.fg.calls, "SIGNAL holdout_decided t-p 1 1 okay by "+factoryd.ChatUser) || len(r.fg.comments) > 0 {
+		!slices.Contains(r.fg.calls, "SIGNAL holdout_decided t-p 1 1 okay by "+kernel.ChatUser) || len(r.fg.comments) > 0 {
 		t.Fatalf("the agent's keep: result %q, calls %v, comments %v", res, r.fg.calls, r.fg.comments)
 	}
 	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: kernel.EventHoldoutDecided,
@@ -1133,12 +1133,12 @@ func TestRung2ConfirmsAPlanOnceItsHoldoutsAreDecided(t *testing.T) {
 		t.Fatalf("the confirmation with one extra promise waiting: result %q, status %d, calls %v", res, status, r.fg.calls)
 	}
 	if res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: drop}); res != "Dropped extra promise 2 of plan #20."+noUndoSentence ||
-		!slices.Contains(r.fg.calls, "SIGNAL holdout_decided t-p 1 2 drop by "+factoryd.ChatUser) {
+		!slices.Contains(r.fg.calls, "SIGNAL holdout_decided t-p 1 2 drop by "+kernel.ChatUser) {
 		t.Fatalf("the agent's drop: result %q, calls %v", res, r.fg.calls)
 	}
 	before = r.events.count()
 	if res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: confirm}); !strings.HasPrefix(res, "Confirmed plan #20") ||
-		!slices.Contains(r.fg.calls, "SIGNAL plan_answered t-p 1 1 by "+factoryd.ChatUser) {
+		!slices.Contains(r.fg.calls, "SIGNAL plan_answered t-p 1 1 by "+kernel.ChatUser) {
 		t.Fatalf("with each extra promise settled: result %q, calls %v", res, r.fg.calls)
 	}
 	// the row's actor is the venue's human; the stored answer, which the
@@ -1146,8 +1146,8 @@ func TestRung2ConfirmsAPlanOnceItsHoldoutsAreDecided(t *testing.T) {
 	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-p", IssueNumber: 20, Kind: kernel.EventPlanQuestionAnswered,
 		Detail: map[string]any{"revision": 1, "index": 1, "answer": "fine", "decision": "confirm", "birth": kernel.EventCaseClimbed,
 			"autonomy": policy.AutonomyFullAuto, "decider": "agent", "thread": int64(7)}})
-	if qs, _ := r.tasks.PlanQuestions(t.Context(), "t-p", 1); len(qs) != 1 || qs[0].AnsweredBy != factoryd.ChatUser {
-		t.Fatalf("questions %+v, want the confirmation answered by %s", qs, factoryd.ChatUser)
+	if qs, _ := r.tasks.PlanQuestions(t.Context(), "t-p", 1); len(qs) != 1 || qs[0].AnsweredBy != kernel.ChatUser {
+		t.Fatalf("questions %+v, want the confirmation answered by %s", qs, kernel.ChatUser)
 	}
 }
 

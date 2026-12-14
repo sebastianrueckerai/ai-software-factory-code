@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // at is a Monday 05:40 Berlin, before the day's clock.
@@ -294,7 +295,7 @@ func (w *world) reTree(change func(*policy.Tree)) {
 func (w *world) build(pg *factoryd.PGStore, kube *kube.InClusterKube) *factoryd.Runner {
 	w.t.Helper()
 	supervisor := &factoryd.SupervisorModel{GatewayURL: w.gw.URL, Token: "gw-token",
-		Budget: factoryd.TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384}}
+		Budget: worker.TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384}}
 	runner, err := factoryd.NewRunner(w.cfg, pg, kube, w.f, &factoryd.Completion{Store: pg, Forgejo: w.f, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: liteHub(w.t).URL, MasterKey: "mk", HTTP: liteHub(w.t).Client()}}, w.obj, supervisor)
 	if err != nil {
 		w.t.Fatal(err)
@@ -470,7 +471,7 @@ func (w *world) humanCase(taskID string, kind factoryd.CaseKind, problem string)
 	w.t.Helper()
 	c := w.openCase(kind, taskID, problem)
 	if _, err := w.pg.AppendCaseStep(w.t.Context(), factoryd.CaseStep{CaseID: c.ID, Rung: 2,
-		Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp, Decision: factoryd.ActClose, Grounds: "the rung ended it"}); err != nil {
+		Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp, Decision: factoryd.ActClose, Grounds: "the rung ended it"}); err != nil {
 		w.t.Fatal(err)
 	}
 	if err := w.pg.ToHuman(w.t.Context(), c.ID); err != nil {

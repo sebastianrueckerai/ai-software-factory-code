@@ -42,6 +42,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 var version = "dev"
@@ -1146,7 +1147,7 @@ func supervisorModel(gatewayURL, gatewayToken string, timeline *factoryd.Timelin
 		GatewayURL: gatewayURL,
 		Token:      gatewayToken,
 		Timeline:   timeline,
-		Budget: factoryd.TokenBudget{
+		Budget: sandbox.TokenBudget{
 			AnswerTokens:   envInt("SUPERVISOR_ANSWER_TOKENS", 2048),
 			HeadroomTokens: envInt("SUPERVISOR_HEADROOM_TOKENS", 16384),
 		},

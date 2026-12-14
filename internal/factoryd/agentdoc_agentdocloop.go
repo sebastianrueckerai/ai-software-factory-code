@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The loop's six modes are one session shape — the same brief builder, the
@@ -82,7 +83,7 @@ func agentDocLoopClass(id string) string {
 
 // agentDocLoopMap is the repository map the map step's session starts
 // from: the worker's map of the fixture repository's root.
-var agentDocLoopMap = RepoMap(fstest.MapFS{
+var agentDocLoopMap = worker.RepoMap(fstest.MapFS{
 	"AGENTS.md":           {Data: []byte(agentDocLoopAgents)},
 	"go.mod":              {Data: []byte("module fixture.example/project\n")},
 	"internal/store/a.go": {Data: []byte("// Package store keeps the counter's rows.\npackage store\n")},
@@ -156,10 +157,10 @@ func agentDocDeathLines() []string {
 // turn — with the builders that render it, every byte claiming one
 // provenance. The card's brief claims its builder, CardBrief.AgentText,
 // and its author's answers claim fixture: they are the card's own data,
-// not the factory's words. A briefText that drifts fails to locate, which
+// not the factory's words. A BriefText that drifts fails to locate, which
 // is the rot signal the map runs on.
 func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Span {
-	b = InboundBrief(b)
+	b = worker.InboundBrief(b)
 	open, closing := "<<<ISSUE-"+tag, "ISSUE-"+tag+">>>"
 	popen, pclose := "<<<POSTER-"+tag, "POSTER-"+tag+">>>"
 	var notes strings.Builder
@@ -170,10 +171,10 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 	for _, p := range b.PosterInfo {
 		fmt.Fprintf(&posters, "\n%s\n%s\n%s", popen, p, pclose)
 	}
-	standing := standingLine(b, open, closing, popen, pclose)
+	standing := worker.StandingLine(b, open, closing, popen, pclose)
 	guide, symbol := b.Report, "codingFacts"
 	if id == "coding" || id == "message-responder" {
-		guide = codingFacts(b)
+		guide = worker.CodingFacts(b)
 	} else {
 		symbol = map[string]string{
 			"planner": "planGuide",
@@ -191,7 +192,7 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 		{Name: "the session's facts", Symbol: "SessionFacts.Line", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: b.Facts + "\n"},
 		{Name: "the sandbox facts", Symbol: "SandboxFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
-			Text: SandboxFacts(b.Image) + "\n"},
+			Text: worker.SandboxFacts(b.Image) + "\n"},
 		{Name: "the author's standing", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: standing},
 		{Name: "the brief's opening marker", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
@@ -218,7 +219,7 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 			fmt.Fprintf(&lines, "\n- %s", f)
 		}
 		s = append(s, agentdoc.Span{Name: "the findings", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: "\nFindings from earlier attempts:" + lines.String() + "\n" + findingsTail})
+			Text: "\nFindings from earlier attempts:" + lines.String() + "\n" + worker.FindingsTail})
 	}
 	if id == "coding" {
 		for _, l := range b.Findings {
@@ -230,7 +231,7 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 	}
 	if len(b.Tools) > 0 {
 		s = append(s, agentdoc.Span{Name: "the tools line", Symbol: "toolsLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
-			Text: "\n\n" + toolsLine + strings.Repeat("\n", min(len(guide), 1))})
+			Text: "\n\n" + worker.ToolsLine + strings.Repeat("\n", min(len(guide), 1))})
 	}
 	if guide == "" {
 		return s
@@ -356,7 +357,7 @@ func loopText(m agentdoc.Message) string {
 // plain text that ends the session — and records each call's raw body as
 // it crossed the wire.
 type agentDocLoopModel struct {
-	oc      *Opencode
+	oc      *worker.Opencode
 	push    func() (prompts.Prompt, []agentdoc.Span, error)
 	mu      sync.Mutex
 	calls   []agentdoc.Recorded
@@ -638,17 +639,17 @@ func agentDocLoopRun(ctx context.Context, id, bin, bake string, v policy.Version
 	srv := httptest.NewServer(agentDocLoopMux(model, v, id))
 	defer srv.Close()
 
-	model.oc = &Opencode{
+	model.oc = &worker.Opencode{
 		Binary: bin, WorkDir: dir, TokenFile: token,
 		Model: agentDocLoopSessionModel(id, v), Stronger: "factory/" + policy.Big,
-		Budget:     TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384},
+		Budget:     worker.TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384},
 		Steps:      v.Document.Limits.Steps,
 		GatewayURL: srv.URL,
 	}
-	restoreTag := randomTag
-	randomTag = func() string { return agentDocLoopTag }
+	restoreTag := worker.RandomTag
+	worker.RandomTag = func() string { return agentDocLoopTag }
 	prompt, err := model.oc.Text(brief)
-	randomTag = restoreTag
+	worker.RandomTag = restoreTag
 	if err != nil {
 		return nil, agentdoc.Recorded{}, err
 	}
@@ -693,7 +694,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	case "planner":
 		step = stepPlanSpec
 	}
-	b := InboundBrief(harness.TaskBrief{
+	b := worker.InboundBrief(harness.TaskBrief{
 		Step:           step,
 		Objective:      card.Brief.AgentText(),
 		Repository:     card.Card.Repository,

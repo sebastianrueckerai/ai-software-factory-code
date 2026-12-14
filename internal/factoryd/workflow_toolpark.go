@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // imageWait is how long a card parked on an image waits before a human
@@ -363,7 +364,7 @@ func (a toolAsker) holds(name string, pin policy.ImagePin, pinned bool) string {
 // onFactory is the tool card's sentence on the factory's image, for a
 // card the image it runs on.
 func (a toolAsker) onFactory() string {
-	stack := strings.Join(factoryTools, " and ")
+	stack := strings.Join(worker.FactoryTools, " and ")
 	if a.card == nil {
 		return "The factory's image is the sandbox base with " + stack + "."
 	}
@@ -581,7 +582,7 @@ func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p ImagePark, pinne
 func imageNow(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec) (string, error) {
 	name := a.base(p, pinned, declared)
 	if name == "" {
-		entry, err := imagesEntry(p.Target, FactoryStack())
+		entry, err := imagesEntry(p.Target, worker.FactoryStack())
 		return fmt.Sprintf("%s Image %s starts from this entry, the same stack; add %s to it:\n%s\n\n", a.onFactory(), p.Target, p.Tool, fenced(entry)), err
 	}
 	pin, ok := pinned[name]
@@ -641,9 +642,9 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 		b.WriteString(imagesPath + " on main:\n" + fenced(string(file)) + "\n\n")
 	}
 	b.WriteString("The file's format, one complete example:\n" + fenced(imagesExample) + "\n\n")
-	base := make([]string, len(sandboxTools))
-	for i, tool := range sandboxTools {
-		base[i] = tool.text
+	base := make([]string, len(worker.SandboxTools))
+	for i, tool := range worker.SandboxTools {
+		base[i] = tool.Text
 	}
 	fmt.Fprintf(&b, "Rules:\n- Every image is built FROM the sandbox base, which has only %s. "+
 		"Every image declares this project's own stack too: the cards that run on it build and test this project.\n"+

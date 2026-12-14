@@ -129,9 +129,9 @@ func TestMessageEndpointHandsTheHarnessTheSwitch(t *testing.T) {
 		t.Fatalf("the harness got %q, want the guidance with the stronger model", got)
 	}
 	for _, step := range []string{"coding", "coding-card"} {
-		want := "step " + step + ": facts of type string, want factoryd.sessionBrief"
-		if code, body := post(step); code != http.StatusBadRequest || body != want {
-			t.Errorf("the switch under %s: status %d %q, want 400 %q", step, code, body, want)
+		want := "step " + step + ": facts of type string, want "
+		if code, body := post(step); code != http.StatusBadRequest || !strings.HasPrefix(body, want) {
+			t.Errorf("the switch under %s: status %d %q, want 400 %q…", step, code, body, want)
 		}
 	}
 	if len(got) != 1 {

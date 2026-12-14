@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The carried tests of plan #1931, driven through the production Runner
@@ -126,7 +127,7 @@ func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *accObjec
 	completion := &factoryd.Completion{Store: s, Forgejo: forgejo,
 		LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm, MasterKey: "mk"}}
 	r, err := factoryd.NewRunner(cfg, proofStore{s}, kube, forgejo, completion, objects, &factoryd.SupervisorModel{GatewayURL: "http://127.0.0.1:1", Token: "gw-token",
-		Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+		Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func seedProofPlan(ctx context.Context, t *testing.T, s *factoryd.PGStore) {
 	plan := factoryd.Plan{Summary: "Doors", Round: 1,
 		Criteria: []factoryd.PlanCriterion{{ID: "door_open", Kind: factoryd.CriterionTest, Claim: "a door opens for its key",
 			Inputs: "POST /doors/1/open with key 7", Expected: "200", Suite: "internal/doors", Name: "TestDoorOpen"}},
-		Cards: []factoryd.PlanCard{{Key: "integ", Round: 1, Role: factoryd.RoleIntegration, Title: "Doors"}}}
+		Cards: []factoryd.PlanCard{{Key: "integ", Round: 1, Role: kernel.RoleIntegration, Title: "Doors"}}}
 	b, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -302,7 +303,7 @@ func TestFilingRefusesUncarriedTest(t *testing.T) {
 		Criteria: []factoryd.PlanCriterion{{ID: "links_crud", Kind: factoryd.CriterionTest, Claim: "a link created through the API is stored",
 			Promise: "A link made through the API is stored.", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store",
 			Suite: "internal/links", Name: "TestCreateLink"}},
-		Cards: []factoryd.PlanCard{{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integrate the acceptance tests",
+		Cards: []factoryd.PlanCard{{Key: "integration", Role: kernel.RoleIntegration, Title: "Integrate the acceptance tests",
 			Why: "So the spec's criteria hold end to end.", Summary: "It turns the spec's criteria into acceptance tests. They pass against the built feature.",
 			Brief: "Turn the spec's criteria into acceptance/ tests.", Directories: []string{"acceptance/", "internal/stats"},
 			Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "TestCreateLink in internal/links"}}}}}
@@ -470,7 +471,7 @@ func TestGuideAndFactsNameCarriedTests(t *testing.T) {
 	plan := factoryd.Plan{Summary: "Links", Round: 1,
 		Criteria: []factoryd.PlanCriterion{{ID: "links_crud", Kind: factoryd.CriterionTest, Claim: "a link created through the API is stored",
 			Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"}},
-		Cards: []factoryd.PlanCard{{Key: "builder", Round: 1, Role: factoryd.RoleFeature, Title: "Links API", Brief: "Create links.",
+		Cards: []factoryd.PlanCard{{Key: "builder", Round: 1, Role: kernel.RoleFeature, Title: "Links API", Brief: "Create links.",
 			Directories: []string{"internal/links"},
 			Acceptance:  []factoryd.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}}},
 		Questions: []factoryd.PlanQuestion{{Text: "Do slugs stay unique across deletes?", Choices: []string{"yes", "no"},

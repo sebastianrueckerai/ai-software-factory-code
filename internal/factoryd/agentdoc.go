@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // agentDocTask is the task id every capture bills under; the fake gateway
@@ -145,7 +146,7 @@ func agentDocModel(gwURL string, v policy.Version, purpose string, hc *http.Clie
 		return nil, "", fmt.Errorf("agentdoc: the policy names no %s model for class %v", purpose, agentDocClasses)
 	}
 	return &SupervisorModel{GatewayURL: gwURL, Token: "agentdoc",
-		Budget: TokenBudget{AnswerTokens: 2048, HeadroomTokens: 16384}, HTTP: hc}, alias, nil
+		Budget: worker.TokenBudget{AnswerTokens: 2048, HeadroomTokens: 16384}, HTTP: hc}, alias, nil
 }
 
 // agentDocJSON is a string as it sits inside a marshalled JSON input:
@@ -206,7 +207,7 @@ var agentDocCardBrief = CardBrief{Text: BriefText{Title: "Fix the counter so it 
 // agentDocObjective is the fixture task's brief as the brief builder
 // writes it.
 func agentDocObjective() harness.TaskBrief {
-	return InboundBrief(harness.TaskBrief{
+	return worker.InboundBrief(harness.TaskBrief{
 		Objective:      agentDocCardBrief.AgentText(),
 		Repository:     "owner/name",
 		SHA:            "fixture-sha",
@@ -389,7 +390,7 @@ func agentDocPlan() Plan {
 			Inputs: "the fixture table with one skipped row", Expected: "a count of 1",
 		}},
 		Cards: []PlanCard{{
-			Key: "f1", Role: RoleFeature, Title: "Fix the counter", Brief: "Count skipped rows.",
+			Key: "f1", Role: kernel.RoleFeature, Title: "Fix the counter", Brief: "Count skipped rows.",
 			Directories: []string{"internal/foo"},
 		}},
 	}
@@ -524,10 +525,10 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	}
 	const answer = "The counter skips rows when the batch is empty, and the log shows count=0 for batch 7."
 	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
-	restoreTag := randomTag
-	randomTag = func() string { return agentDocAnswerTag }
+	restoreTag := worker.RandomTag
+	worker.RandomTag = func() string { return agentDocAnswerTag }
 	_, err = r.ScreenAnswer(ctx, agentDocTask, answer, "", 0, 0)
-	randomTag = restoreTag
+	worker.RandomTag = restoreTag
 	if err != nil {
 		return nil, err
 	}

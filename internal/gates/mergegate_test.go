@@ -25,7 +25,7 @@ func g1CriteriaPlan() factoryd.Plan {
 		},
 		Cards: []factoryd.PlanCard{
 			{Key: "foundation", Role: "feature", Title: "Foundation", Directories: []string{"a"}},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
+			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
 		},
 	}
 }

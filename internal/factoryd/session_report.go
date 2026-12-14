@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // maxReport bounds a report kept on its task and posted on the issue.
@@ -668,9 +669,9 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 		}
 	}
 	text = sanitize.Inbound(text)
-	tag := randomTag()
+	tag := worker.RandomTag()
 	for strings.Contains(text, tag) {
-		tag = randomTag()
+		tag = worker.RandomTag()
 	}
 	open, closing := "===ANSWER-"+tag, "ANSWER-"+tag+"==="
 	system, err := prompts.Build("answer-screener", screenMarkers{open, closing})

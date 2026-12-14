@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // CIConfig carries the untrusted PR-runner spawner's facts (task 41):
@@ -1452,10 +1453,6 @@ const (
 // layer caches from (infra k8s/platform/build-cache).
 const buildCacheHost = "build-cache.forgejo.svc.cluster.local"
 
-// athensHost is the factory's Go module proxy (infra k8s/platform/athens):
-// every sandbox and the CI runner fetch Go modules from it.
-const athensHost = "athens.platform.svc.cluster.local"
-
 // A project run's further callees: Forgejo's SSH (its Service's port 22
 // is the pod's 2222) and factoryd.
 const (
@@ -1502,7 +1499,7 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo CIRepo, staging string) map[s
 	if vm != nil {
 		fqdns = append(fqdns, "auth.docker.io") // buildctl's session fetches the build VM's registry tokens
 	}
-	hosts := append(slices.Clone(fqdns), u.Hostname(), athensHost)
+	hosts := append(slices.Clone(fqdns), u.Hostname(), worker.AthensHost)
 	if vm != nil {
 		hosts = append(hosts, buildCacheHost, s.cfg.RegistryHost)
 	}

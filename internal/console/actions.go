@@ -1007,7 +1007,7 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 // alike, the human's own session when the human did. The account that
 // posts is the one the decision is stored under (approver).
 func (c *Console) posterOf(ctx context.Context, a actor, repository string) (actor, error) {
-	if a.approver() != factoryd.ChatUser || a.s.fixed {
+	if a.approver() != kernel.ChatUser || a.s.fixed {
 		return a, nil
 	}
 	p, ok, err := c.projectAt(ctx, repository)
@@ -3400,7 +3400,7 @@ func (c *Console) pendingRequest(ctx context.Context, a actor, id int64) (factor
 // carry it.
 func (a actor) approver() string {
 	if a.decider == "agent" {
-		return factoryd.ChatUser
+		return kernel.ChatUser
 	}
 	return a.s.user
 }
@@ -3486,7 +3486,7 @@ func (c *Console) approveMerge(ctx context.Context, a actor, q factoryd.Approval
 		log.Printf("console: task %s: %v", q.TaskID, err)
 		return "", refuse(http.StatusInternalServerError, "cannot read the task")
 	}
-	agent := a.approver() == factoryd.ChatUser
+	agent := a.approver() == kernel.ChatUser
 	if agent && t.Source == kernel.SourceGitHubSync {
 		return "", refuseAgent(http.StatusForbidden, factoryMergeRefusal)
 	}

@@ -33,9 +33,9 @@ func filingPlan() factoryd.Plan {
 			{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "pages look right", Inputs: "the pages", Expected: "right", Evidence: "a screenshot of each page"},
 			{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."}},
 		Cards: []factoryd.PlanCard{
-			{Key: "base", Role: factoryd.RoleFoundation, Brief: "Lay out internal/server.New, the Store interface in internal/store and the user a handler reads from auth.User.", Acceptance: []factoryd.PlanItem{{Text: "the contracts compile"}}},
-			{Key: "sizes", Role: factoryd.RoleFeature, Acceptance: []factoryd.PlanItem{{Criterion: "size_bound", Text: "sizes"}}},
-			{Key: "integ", Role: factoryd.RoleIntegration, Acceptance: []factoryd.PlanItem{{Criterion: "door", Text: "doors"}}},
+			{Key: "base", Role: kernel.RoleFoundation, Brief: "Lay out internal/server.New, the Store interface in internal/store and the user a handler reads from auth.User.", Acceptance: []factoryd.PlanItem{{Text: "the contracts compile"}}},
+			{Key: "sizes", Role: kernel.RoleFeature, Acceptance: []factoryd.PlanItem{{Criterion: "size_bound", Text: "sizes"}}},
+			{Key: "integ", Role: kernel.RoleIntegration, Acceptance: []factoryd.PlanItem{{Criterion: "door", Text: "doors"}}},
 		}}
 }
 

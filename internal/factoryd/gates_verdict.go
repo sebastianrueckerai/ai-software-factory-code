@@ -922,7 +922,7 @@ func IntegrationCard(ctx context.Context, store interface {
 // none yet.
 func integrationCardOf(cards []kernel.Task, p Plan) (kernel.Task, bool) {
 	i := slices.IndexFunc(cards, func(c kernel.Task) bool {
-		return c.Source == kernel.SourcePlan && roleOf(p, c.PlanKey) == RoleIntegration
+		return c.Source == kernel.SourcePlan && roleOf(p, c.PlanKey) == kernel.RoleIntegration
 	})
 	if i < 0 {
 		return kernel.Task{}, false
@@ -1208,7 +1208,7 @@ func gateLeft(p Plan, key string) *GateLeft {
 	if ids == nil {
 		return nil
 	}
-	return &GateLeft{IDs: ids, Integration: roleOf(p, key) == RoleIntegration}
+	return &GateLeft{IDs: ids, Integration: roleOf(p, key) == kernel.RoleIntegration}
 }
 
 // byJudge splits cs into the criteria gate's ids (gateJudged) and the
@@ -1275,7 +1275,7 @@ func neverJudged(p Plan, rows []CriterionVerdict) []PlanCriterion {
 func verdictHome(ctx context.Context, store interface {
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 }, t kernel.Task, p Plan) (string, error) {
-	if !kernel.IsPlanCard(t) || roleOf(p, t.PlanKey) != RoleIntegration {
+	if !kernel.IsPlanCard(t) || roleOf(p, t.PlanKey) != kernel.RoleIntegration {
 		return t.ID, nil
 	}
 	integration, err := IntegrationCard(ctx, store, t.Parent, p)
@@ -1290,7 +1290,7 @@ func verdictHome(ctx context.Context, store interface {
 // integration key's card; none for any other card.
 func (r *gates) unjudgedCriteria(ctx context.Context, t kernel.Task) ([]PlanCriterion, error) {
 	cc := r.criteriaContext(ctx, t)
-	if cc == nil || roleOf(cc.plan, t.PlanKey) != RoleIntegration {
+	if cc == nil || roleOf(cc.plan, t.PlanKey) != kernel.RoleIntegration {
 		return nil, nil
 	}
 	home, err := verdictHome(ctx, r.store, t, cc.plan)
@@ -1326,7 +1326,7 @@ func (r *gates) reviewCriteriaStep(ctx context.Context, t kernel.Task, p Plan, r
 	for _, c := range p.Cards {
 		planned[c.Key] = true
 	}
-	if len(p.Criteria) == 0 || t.Parent == "" || (roleOf(p, t.PlanKey) != RoleIntegration && planned[t.PlanKey]) {
+	if len(p.Criteria) == 0 || t.Parent == "" || (roleOf(p, t.PlanKey) != kernel.RoleIntegration && planned[t.PlanKey]) {
 		return
 	}
 	integration, err := IntegrationCard(ctx, r.store, t.Parent, p)
@@ -1604,7 +1604,7 @@ func (r deltaRefused) MarshalJSON() ([]byte, error) {
 // key is key whatever key it names.
 func judgeDelta(p Plan, key string, answer DeltaAnswer, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (PlanCard, Plan, string) {
 	c := answer.Card
-	card := PlanCard{Key: key, Role: RoleFeature, Round: p.Round, Title: c.Title, Why: c.Why, Summary: c.Summary, Brief: c.Brief,
+	card := PlanCard{Key: key, Role: kernel.RoleFeature, Round: p.Round, Title: c.Title, Why: c.Why, Summary: c.Summary, Brief: c.Brief,
 		Directories: c.Directories, DependsOn: c.DependsOn, Acceptance: c.Acceptance, Rung: c.Rung, RungReason: c.RungReason, Image: c.Image}
 	merged := p
 	merged.Cards = append(slices.Clone(p.Cards), card)

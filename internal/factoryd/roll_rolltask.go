@@ -2206,7 +2206,3 @@ func (r *roll) rollRefAt(ctx context.Context, repo kernel.Repo, ref string, t Ro
 	}
 	return pinned, nil
 }
-
-func short(sha string) string {
-	return sha[:min(len(sha), 7)]
-}

@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // TaskQueue is the Temporal task queue factoryd's worker polls.
@@ -2628,19 +2629,10 @@ func (t *taskRun) handoverLines(res SessionResult) []string {
 		lines = append(lines, fmt.Sprintf("the branch holds %s; %s", res.Commit, judged))
 	}
 	if res.LastMessage != "" {
-		lines = append(lines, lastMessageLine+res.LastMessage)
+		lines = append(lines, worker.LastMessageLine+res.LastMessage)
 	}
 	return lines
 }
-
-// lastMessageLine opens the handover line of the agent's last message,
-// which the brief fences as untrusted (briefText).
-const lastMessageLine = "the agent's last message: "
-
-// findingsTail closes a rework brief's findings block: the disputes and the
-// one line per finding the session ends with. The rework brief and the
-// agentdoc loop's span share it, so the span never drifts from the wire.
-const findingsTail = "Check each finding against the code before you change anything: a finding can be wrong. Dispute one with the file and the command output. Look for the same fault in other places. Your last message must hold one line per finding above: fixed, disputed with the reason, or open."
 
 // checkinAsk is what the next session's check-in answers (plan D): the
 // findings waiting on it, each with where it came from and the priors its
@@ -5705,8 +5697,8 @@ func answerText(author, question, body string, at time.Time) string {
 // answerer names an escalation's answerer to the agent: a person by their
 // login, the project agent's own user as what it is, never a human.
 func answerer(author string) string {
-	if author == ChatUser {
-		return "the project agent " + ChatUser
+	if author == kernel.ChatUser {
+		return "the project agent " + kernel.ChatUser
 	}
 	return author
 }

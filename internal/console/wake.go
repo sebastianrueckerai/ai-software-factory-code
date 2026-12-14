@@ -442,7 +442,7 @@ func (c *Console) wakeSession(p kernel.Project, login string) (*session, error) 
 	}
 	if token == "" {
 		return nil, fmt.Errorf("project %s has no chat token, which a wake acts as %s with: a seed project names it in tokens.chat, "+
-			"a factory project's registration mints it", p.Name, factoryd.ChatUser)
+			"a factory project's registration mints it", p.Name, kernel.ChatUser)
 	}
 	return &session{user: login, access: token, fixed: true}, nil
 }

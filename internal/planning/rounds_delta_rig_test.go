@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // roundsGateway is a scripted chat-completions gateway: answers in order,
@@ -109,7 +110,7 @@ func roundsDeltaWorld(t *testing.T, g *roundsGateway, questions ...factoryd.Plan
 	t.Helper()
 	w := roundsFiled(t)
 	w.roundsPolicyTimeout(30 * time.Second)
-	w.roundsWithCompletionSupervisor(&factoryd.SupervisorModel{GatewayURL: g.srv.URL, Token: "gw", Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+	w.roundsWithCompletionSupervisor(&factoryd.SupervisorModel{GatewayURL: g.srv.URL, Token: "gw", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 	w.runner.Writes = func(_ context.Context, repository, login string) (bool, error) {
 		return repository == repo && login == "sebastian", nil
 	}
@@ -333,7 +334,7 @@ func (w *world) roundsOtherPlan(t *testing.T, met bool) {
 		},
 		Cards: []factoryd.PlanCard{
 			{Key: "foundation", Role: "feature", Title: "Foundation", Directories: []string{"a"}},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
+			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
 		},
 	}
 	w.create(kernel.Task{ID: "t-z", Repository: repo, IssueNumber: 99, Source: kernel.SourceChat, Status: "done", Track: policy.TrackPlan})

@@ -36,10 +36,10 @@ func plancPlan() factoryd.Plan {
 			{ID: "all_green", Kind: factoryd.CriterionInvariant, Promise: "The existing tests stay green.", Suite: "./..."},
 		},
 		Cards: []factoryd.PlanCard{
-			plancCard("foundation", factoryd.RoleFoundation, "Foundation of layout", nil, []string{"cmd/server", "internal/"}, factoryd.PlanItem{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}),
-			plancCard("links-api", factoryd.RoleFeature, "Links API", nil, []string{"internal/links"}, factoryd.PlanItem{Criterion: "links_crud", Text: "POST /api/links answers 201"}),
-			plancCard("redirects", factoryd.RoleFeature, "Redirects", []string{"links-api"}, []string{"internal/links"}, factoryd.PlanItem{Criterion: "redirect_302", Text: "GET /abc answers 302"}),
-			plancCard("integration", factoryd.RoleIntegration, "Integration through acceptance tests", nil, []string{"acceptance/", "internal/links"},
+			plancCard("foundation", kernel.RoleFoundation, "Foundation of layout", nil, []string{"cmd/server", "internal/"}, factoryd.PlanItem{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}),
+			plancCard("links-api", kernel.RoleFeature, "Links API", nil, []string{"internal/links"}, factoryd.PlanItem{Criterion: "links_crud", Text: "POST /api/links answers 201"}),
+			plancCard("redirects", kernel.RoleFeature, "Redirects", []string{"links-api"}, []string{"internal/links"}, factoryd.PlanItem{Criterion: "redirect_302", Text: "GET /abc answers 302"}),
+			plancCard("integration", kernel.RoleIntegration, "Integration through acceptance tests", nil, []string{"acceptance/", "internal/links"},
 				factoryd.PlanItem{Criterion: "all_green", Text: "go test ./... passes"},
 				factoryd.PlanItem{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"},
 				factoryd.PlanItem{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"}),
@@ -49,7 +49,7 @@ func plancPlan() factoryd.Plan {
 
 // plancCliCard is a fifth card, a feature after the spine.
 func plancCliCard() factoryd.PlanCard {
-	return plancCard("cli", factoryd.RoleFeature, "Add a command line", nil, []string{"cmd/cli"}, factoryd.PlanItem{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"})
+	return plancCard("cli", kernel.RoleFeature, "Add a command line", nil, []string{"cmd/cli"}, factoryd.PlanItem{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"})
 }
 
 // plancWithCli is p with the cli card before its integration card.

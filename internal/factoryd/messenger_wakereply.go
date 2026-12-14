@@ -46,7 +46,7 @@ func (r *messenger) OpenWakeReply(ctx context.Context, taskID, key, text string)
 
 func (r *messenger) startRead(ctx context.Context, t kernel.Task, caseID int64) error {
 	due := r.Clock().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
-	_, err := r.store.StartRungStep(ctx, CaseStep{CaseID: caseID, Rung: 2, Actor: ChatUser, Outcome: StepInProgress, DueAt: &due})
+	_, err := r.store.StartRungStep(ctx, CaseStep{CaseID: caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: StepInProgress, DueAt: &due})
 	return err
 }
 
@@ -120,5 +120,5 @@ func (r *messenger) ReadWakeReply(ctx context.Context, caseID int64, outcome, fo
 	if err := r.store.EndCaseStep(ctx, CaseStep{ID: own.ID, Outcome: StepResolved, Found: found, Decision: outcome}); err != nil {
 		return false, err
 	}
-	return false, r.store.ResolveCase(ctx, c.ID, CaseResolution{By: ChatUser, Rung: 2, Action: outcome, Reason: textutil.Truncate(found, 200)}, nil, nil, nil)
+	return false, r.store.ResolveCase(ctx, c.ID, CaseResolution{By: kernel.ChatUser, Rung: 2, Action: outcome, Reason: textutil.Truncate(found, 200)}, nil, nil, nil)
 }

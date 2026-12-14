@@ -27,8 +27,8 @@ type gateRig struct {
 // gateRigCards is the plan's cards: the integration card "integ" and a feature card "sizes".
 func gateRigCards() []factoryd.PlanCard {
 	return []factoryd.PlanCard{
-		{Key: "integ", Role: factoryd.RoleIntegration, Title: "t", Brief: "b"},
-		{Key: "sizes", Role: factoryd.RoleFeature, Title: "t", Brief: "b"},
+		{Key: "integ", Role: kernel.RoleIntegration, Title: "t", Brief: "b"},
+		{Key: "sizes", Role: kernel.RoleFeature, Title: "t", Brief: "b"},
 	}
 }
 

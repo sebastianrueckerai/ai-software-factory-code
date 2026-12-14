@@ -251,7 +251,7 @@ func TestPlanLoopAtTheCapGrantsAHumansAnswerOrCommentOneSession(t *testing.T) {
 		{"a human's answer grants a session", func(r *planbRun) { r.answerAt(time.Hour, "sebastian", factoryd.DecisionRevise, "split the web card") },
 			"done", "done: plan revision 4 filed 4 cards", 1, [][]string{nil}, nil, []string{"sebastian 1 0s"}, 1},
 		{"the agent's answer asks", func(r *planbRun) {
-			r.answerAt(time.Hour, factoryd.ChatUser, factoryd.DecisionRevise, "split the web card")
+			r.answerAt(time.Hour, kernel.ChatUser, factoryd.DecisionRevise, "split the web card")
 		},
 			"closed", "closed: " + factoryd.ReasonIssueClosed + " before the plan filed its cards", 0, nil, []string{factoryd.CapReachedLadder + "\nlast: no session answered a plan"}, nil, 0},
 		{"a human's comment grants a session", func(r *planbRun) {

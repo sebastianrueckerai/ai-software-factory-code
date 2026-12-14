@@ -11,7 +11,7 @@ import (
 
 func TestOnlyAPersonWaivesOrMeetsACriterion(t *testing.T) {
 	r := g3Setup(t, "done")
-	for _, by := range []string{factoryd.ChatUser, kernel.FactoryDecider, kernel.CheckinDecider, ""} {
+	for _, by := range []string{kernel.ChatUser, kernel.FactoryDecider, kernel.CheckinDecider, ""} {
 		if err := factoryd.DecideCriterion(t.Context(), r.pg, g3Plan, "c3", "waived", by, "out of scope"); !errors.Is(err, factoryd.ErrNotPerson) {
 			t.Errorf("a waiver by %q: %v, want ErrNotPerson", by, err)
 		}

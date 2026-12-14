@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The pod's identity proxy is the credential boundary of the sandbox: it
@@ -32,7 +32,7 @@ func TestTheIdentityProxyServesItsTaskAlone(t *testing.T) {
 	if err := os.WriteFile(tokenFile, []byte("tok-1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p := &factoryd.IdentityProxy{GatewayURL: gw.URL, TokenFile: tokenFile}
+	p := &worker.IdentityProxy{GatewayURL: gw.URL, TokenFile: tokenFile}
 
 	// an origin-form request carries the file's token, and no caller's
 	// authorization survives

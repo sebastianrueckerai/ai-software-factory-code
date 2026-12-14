@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // gatewayFake is the model gateway and LiteLLM's admin API: a call of
@@ -84,7 +85,7 @@ func (g *gatewayFake) lastMessages() []string {
 }
 
 func (g *gatewayFake) supervisor() *factoryd.SupervisorModel {
-	return &factoryd.SupervisorModel{GatewayURL: g.URL, Token: "gw-token", Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
+	return &factoryd.SupervisorModel{GatewayURL: g.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
 }
 
 func (g *gatewayFake) litellm() *factoryd.LiteLLMAdmin {

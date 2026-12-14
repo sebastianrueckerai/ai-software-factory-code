@@ -77,7 +77,7 @@ func (x *readRig) ask(id string, n int64, kind factoryd.CaseKind, reason string,
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	if _, err := x.s.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := x.s.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
 		x.t.Fatal(err)
 	}
 	faced, _, err := x.s.Task(ctx, id)

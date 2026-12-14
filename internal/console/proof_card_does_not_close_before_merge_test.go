@@ -19,7 +19,7 @@ func TestCardDoesNotCloseBeforeMerge(t *testing.T) {
 		{ID: "confirm_lead", Kind: factoryd.CriterionTest, Suite: "./internal/console", Name: "TestConfirmationLead"},
 		{ID: "guide_sentence", Kind: factoryd.CriterionTest, Suite: "./internal/factoryd", Name: "TestGuideAsksOneSentence"},
 	}, Cards: []factoryd.PlanCard{
-		{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration"},
+		{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration"},
 	}})
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{
@@ -48,7 +48,7 @@ func TestASuccessorOfTheCriteriaCardDoesNotCloseBeforeMerge(t *testing.T) {
 	plan, _ := json.Marshal(factoryd.Plan{Summary: "The criteria gate", Criteria: []factoryd.PlanCriterion{
 		{ID: "confirm_lead", Kind: factoryd.CriterionTest, Suite: "./internal/console", Name: "TestConfirmationLead"},
 	}, Cards: []factoryd.PlanCard{
-		{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration"},
+		{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration"},
 	}})
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{
@@ -72,7 +72,7 @@ func TestASuccessorOfTheCriteriaCardDoesNotCloseBeforeMerge(t *testing.T) {
 // close, and the card closes as any card does.
 func TestCardWithoutCriteriaClosesBeforeMerge(t *testing.T) {
 	plan, _ := json.Marshal(factoryd.Plan{Summary: "The criteria gate", Criteria: []factoryd.PlanCriterion{}, Cards: []factoryd.PlanCard{
-		{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration"},
+		{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration"},
 	}})
 	r := newRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{

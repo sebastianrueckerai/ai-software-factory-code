@@ -35,13 +35,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// WorkflowDirMessage is what the worker tells a session at its first
-// change of file under the workflow directory dir: the push's refusal
-// before the push, so the agent reverts it while its work is in hand.
-func WorkflowDirMessage(dir, file string) string {
-	return fmt.Sprintf("you changed %s under %s/: the push will refuse it — refusing to push: %s/ differs from the base. Revert that file and do the work without touching it.", file, dir, dir)
-}
-
 // HeartbeatEvery is how often a long activity reports progress and the
 // longest the worker holds a heartbeat back (MaxHeartbeatThrottleInterval):
 // a workflow's cancel reaches a running activity in the answer to its next
@@ -585,7 +578,7 @@ func (r *flow) personAnswered(ctx context.Context, id string) bool {
 // login with decider agent, and that row's actor is the chat user.
 func eventActor(e kernel.Event) string {
 	if e.Detail["decider"] == "agent" {
-		return ChatUser
+		return kernel.ChatUser
 	}
 	return e.Actor
 }
@@ -1076,7 +1069,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	case planned:
 		s.cardRole, s.directories = pc.Role, pc.Directories
 	case kernel.IsPlanCard(t):
-		s.cardRole = RoleFeature
+		s.cardRole = kernel.RoleFeature
 	}
 	s.step = "coding"
 	if s.cardRole != "" {

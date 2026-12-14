@@ -26,7 +26,7 @@ func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the flag's face follows rung 2's hand-up, which passes it through the door
-	if _, err := s.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: flag.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := s.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: flag.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
 	record := func(kind string, detail map[string]any) {
@@ -77,7 +77,7 @@ func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
+		if _, err := s.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
 			t.Fatal(err)
 		}
 		faced = append(faced, c.ID)

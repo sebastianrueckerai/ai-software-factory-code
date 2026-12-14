@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // A case at the human gets the card editor's text, written by one model call
@@ -17,7 +18,7 @@ func TestTheCardEditorWritesACasesTextOnTheChatTask(t *testing.T) {
 	w.task("t-ed", "waiting-human")
 	c := w.humanCase("t-ed", factoryd.CaseRollHeld, "the roll waits on a human")
 	editor := func() *factoryd.CardEditor {
-		return &factoryd.CardEditor{Store: w.pg, Current: func() policy.Version { return w.v }, Model: &factoryd.SupervisorModel{GatewayURL: w.gw.URL, Token: "gw-token", Budget: factoryd.TokenBudget{AnswerTokens: 2048, HeadroomTokens: 16384}},
+		return &factoryd.CardEditor{Store: w.pg, Current: func() policy.Version { return w.v }, Model: &factoryd.SupervisorModel{GatewayURL: w.gw.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 2048, HeadroomTokens: 16384}},
 			CardDigest: w.r.CardDigest, Scrub: w.r.Scrub, Clock: func() time.Time { return time.Now() }}
 	}
 	w.gw.refused(429, "refused_budget", "the budget is spent")

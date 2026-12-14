@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // Supervision (architecture 6.6) answers a detector trip in code first:
@@ -293,7 +294,7 @@ type TripReport struct {
 type SupervisorModel struct {
 	GatewayURL string
 	Token      string // the gateway-factoryd token
-	Budget     TokenBudget
+	Budget     worker.TokenBudget
 	HTTP       *http.Client // nil = http.DefaultClient
 	// Timeline receives a typed answer's rungs on the task it calls for;
 	// nil records none.

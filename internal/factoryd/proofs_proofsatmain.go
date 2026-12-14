@@ -60,7 +60,7 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 		return ProofsAtMain{}, err
 	}
 	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
-	if err != nil || roleOf(p, t.PlanKey) == RoleIntegration {
+	if err != nil || roleOf(p, t.PlanKey) == kernel.RoleIntegration {
 		return ProofsAtMain{}, err
 	}
 	rows, err := r.store.PlanProofs(ctx, t.Parent)

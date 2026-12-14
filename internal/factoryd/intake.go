@@ -889,9 +889,9 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 			return fmt.Errorf("the filing of #%d: %w", issue.Index, err)
 		}
 	}
-	if poster == ChatUser {
+	if poster == kernel.ChatUser {
 		if !filed {
-			log.Printf("%s: issue #%d on %s: %s posted it and the console recorded no filing of it (yet): no card", via, issue.Index, repo, ChatUser)
+			log.Printf("%s: issue #%d on %s: %s posted it and the console recorded no filing of it (yet): no card", via, issue.Index, repo, kernel.ChatUser)
 			return nil
 		}
 		poster = filing.By
@@ -1914,7 +1914,7 @@ func (in *Intake) recordAnswer(ctx context.Context, t kernel.Task, author string
 // intervened counts a human intervention of kind in task t by author. The
 // project agent's account (ChatUser) is no human: its acts count none.
 func (in *Intake) intervened(ctx context.Context, t kernel.Task, author, kind string) {
-	if author == ChatUser {
+	if author == kernel.ChatUser {
 		return
 	}
 	process, track := processTrack(ctx, in.Store, t)

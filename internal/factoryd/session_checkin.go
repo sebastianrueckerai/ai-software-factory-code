@@ -439,9 +439,6 @@ var (
 	checkinToolTimeout = harness.CheckinToolTimeout + time.Minute
 )
 
-// checkinOutputCap cuts every tool answer the check-in's model sees.
-const checkinOutputCap = 32 << 10
-
 // cutTail keeps the record's last n bytes, advanced past the partial line
 // the cut lands in, so the tail starts where a line does.
 func cutTail(b []byte, n int) []byte {
@@ -453,15 +450,6 @@ func cutTail(b []byte, n int) []byte {
 		cut += i + 1
 	}
 	return b[cut:]
-}
-
-// cutToolOutput caps a local tool's answer the way the worker caps its
-// own: a plain byte cut, the cut flagged for the model to be told.
-func cutToolOutput(s string) (string, bool) {
-	if len(s) <= checkinOutputCap {
-		return s, false
-	}
-	return s[:checkinOutputCap], true
 }
 
 // argInt reads a tool argument the model answered as a JSON number.

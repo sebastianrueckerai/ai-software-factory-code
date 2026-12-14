@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -355,7 +356,7 @@ func (e *FixtureExporter) contextMap(ctx context.Context, t kernel.Task) (string
 		return "", err
 	}
 	defer root.Close()
-	return RepoMap(root.FS(), dirs), nil
+	return worker.RepoMap(root.FS(), dirs), nil
 }
 
 // extractTar reads a tar ball into dir.

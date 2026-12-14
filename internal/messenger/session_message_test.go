@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -60,7 +61,7 @@ func TestAMessageToATaskWithoutARunningSessionIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, user := range []string{"anna", factoryd.ChatUser} {
+	for _, user := range []string{"anna", kernel.ChatUser} {
 		err := runner.MessageSession(t.Context(), "t3", user, "hello")
 		if !errors.Is(err, factoryd.ErrNoLiveSession) || errors.Is(err, factoryd.ErrSessionStarting) {
 			t.Fatalf("MessageSession from %s to a task without a session = %v, want ErrNoLiveSession", user, err)

@@ -32,7 +32,7 @@ func TestCardLifeFoldReadsTheDigestAndTheOpenCases(t *testing.T) {
 	}}
 	r.caseSteps = map[int64][]factoryd.CaseStep{
 		4: {{Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepHandedUp, Found: "the review & the tests disagree"}},
-		9: {{Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp}, {Rung: 3, Actor: "sebastian", Outcome: factoryd.StepInProgress}},
+		9: {{Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}, {Rung: 3, Actor: "sebastian", Outcome: factoryd.StepInProgress}},
 	}
 	ak, _ := memberLogin(t, r, "alice")
 	rec := getPage(r, ak, "/tasks/t-c/digest")

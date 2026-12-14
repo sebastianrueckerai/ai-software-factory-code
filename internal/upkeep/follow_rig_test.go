@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 const (
@@ -272,7 +273,7 @@ func newFollowRig(t *testing.T, files map[string]string) *followRig {
 		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
 		Timeline:             tl,
 	}
-	runner, err := factoryd.NewRunner(cfg, pg, nil, r.f, nil, tl.Objects, &factoryd.SupervisorModel{GatewayURL: gw.URL, HTTP: followClient(), Budget: factoryd.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}})
+	runner, err := factoryd.NewRunner(cfg, pg, nil, r.f, nil, tl.Objects, &factoryd.SupervisorModel{GatewayURL: gw.URL, HTTP: followClient(), Budget: worker.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}})
 	if err != nil {
 		t.Fatal(err)
 	}

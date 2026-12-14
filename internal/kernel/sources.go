@@ -205,3 +205,22 @@ func IsPlanCard(t Task) bool {
 // PlanCardRow is the SQL of Task.PlanCard for a row c: a card its plan
 // filed, or the successor that carries a key.
 const PlanCardRow = `(c.source = 'plan' OR c.source = 'successor' AND c.plan_key IS NOT NULL)`
+
+// ChatUser is the project agent's own Forgejo user in every turn no human
+// started, and the approver of every approval the agent decides: a write
+// collaborator on the project's repository, on none of main's whitelists,
+// so the trust gate hears it as a writer, it can neither push to main nor
+// merge, and no Forgejo review of its counts. The merge gate's review
+// carries an approval the agent decided, on the merge rule auto only.
+// A leaked chat token can push any branch but main carrying a workflow
+// that Forgejo runs with the repository's Actions secrets, and can post
+// commit statuses that the checks trust. factory-merge, factory-gate and
+// every human writer hold the same two powers.
+const ChatUser = "factory-chat"
+
+// The roles of a plan's cards.
+const (
+	RoleFoundation  = "foundation"
+	RoleFeature     = "feature"
+	RoleIntegration = "integration"
+)

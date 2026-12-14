@@ -409,7 +409,7 @@ func (r *ladder) approvedOn(ctx context.Context, f *CaseFacts, c Case) {
 	}
 	for _, e := range cases {
 		if e.ID < c.ID && e.Kind == c.Kind && e.StateKey == c.StateKey && e.Status == CaseResolved && e.Resolution != nil &&
-			e.Resolution.By == ChatUser && e.Resolution.Action == ActApproveMerge {
+			e.Resolution.By == kernel.ChatUser && e.Resolution.Action == ActApproveMerge {
 			f.ApprovedOn = e.ID
 		}
 	}
@@ -592,7 +592,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			if !f.PROpen {
 				return nil
 			}
-			_, err := CheckMergeApproval(ctx, r.store, func(context.Context, int64) (policy.Version, bool) { return v, true }, 0, t.ID, ChatUser)
+			_, err := CheckMergeApproval(ctx, r.store, func(context.Context, int64) (policy.Version, bool) { return v, true }, 0, t.ID, kernel.ChatUser)
 			var unread *UnreviewedMergeError
 			if errors.As(err, &unread) {
 				f.UnreadGates, err = unread.Stages, nil

@@ -65,7 +65,7 @@ func TestAWakesApprovalIsRefusedWithoutTheGate(t *testing.T) {
 			r := newRig(t, g2Auto)
 			g2Green(r)
 			tc.change(t, r)
-			res, err := g2Merge(t, r, factoryd.ChatUser)
+			res, err := g2Merge(t, r, kernel.ChatUser)
 			if err != nil {
 				t.Fatal(err)
 			}

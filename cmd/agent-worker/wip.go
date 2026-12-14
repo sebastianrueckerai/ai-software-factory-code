@@ -26,7 +26,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // wipBundleCap bounds the bundle one answer streams: factoryd's own bound
@@ -72,7 +72,7 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 		}
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		onCommit := r.URL.RawQuery == factoryd.WipOnCommit
+		onCommit := r.URL.RawQuery == worker.WipOnCommit
 		if onCommit && w.ended.Load() {
 			http.Error(rw, "the agent's run is over: the end push takes its work", http.StatusServiceUnavailable)
 			return
@@ -87,7 +87,7 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 		if err != nil {
 			code := http.StatusInternalServerError
 			switch {
-			case errors.Is(err, factoryd.ErrPushRefused):
+			case errors.Is(err, worker.ErrPushRefused):
 				// a refusal of the work itself, which factoryd hands the agent
 				code = http.StatusConflict
 			case errors.Is(err, errHeldBack):
@@ -177,8 +177,8 @@ func (w *wipServe) stage(onCommit bool) (commit, bundle string, done func(), err
 	if err != nil {
 		return "", "", done, err
 	}
-	bases := factoryd.ReadMainBases(pushRulesGit{context.Background(), w.e}, own, w.base, w.mainHead, agent)
-	if tree, err = factoryd.SyncOnMain(pushRulesGit{context.Background(), w.e}, own, bases, w.base, agent, tree); err != nil {
+	bases := worker.ReadMainBases(pushRulesGit{context.Background(), w.e}, own, w.base, w.mainHead, agent)
+	if tree, err = worker.SyncOnMain(pushRulesGit{context.Background(), w.e}, own, bases, w.base, agent, tree); err != nil {
 		return "", "", done, err
 	}
 	startTree, err := git(nil, "rev-parse", w.base+"^{tree}")

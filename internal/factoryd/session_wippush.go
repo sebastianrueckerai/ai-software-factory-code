@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The interim push of a session's work in progress, factoryd's half of
@@ -222,7 +223,7 @@ func (r *session) askWip(ctx context.Context, t kernel.Task, s sessionSpec, ns, 
 	}
 	path, wait := "/wip", r.endpointWait
 	if onCommit {
-		path, wait = "/wip?"+WipOnCommit, 0
+		path, wait = "/wip?"+worker.WipOnCommit, 0
 	}
 	commit, bundle, err := r.postWorkerWip(ctx, workerStop, ns, pod, s.messageToken, path, wait)
 	var answer *workerAnswer
@@ -295,7 +296,7 @@ func (r *session) landWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 			return wipOutcome{unpushed: text}
 		}
 		r.wipFailure(rec, t, s, "push", text)
-		if errors.Is(err, ErrPushRefused) {
+		if errors.Is(err, worker.ErrPushRefused) {
 			// the rules judged the work itself, and the work can
 			// change: the refusal is the agent's to act on
 			return wipOutcome{refusal: wipRefused + text, unpushed: text}
@@ -463,16 +464,16 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	}
 	// no line bound: the supervisor's size trip measures the card's diff
 	parts := listWipParts(g, own, s.startRef, head)
-	if err := RefuseWorkflowDirChange(g, own, s.startRef, head); err != nil {
+	if err := worker.RefuseWorkflowDirChange(g, own, s.startRef, head); err != nil {
 		return "", wipParts{}, err
 	}
-	if err := RefuseMisnamedMigrations(g, s.policy.Risk.MigrationGlobs(), own, s.startRef, head); err != nil {
+	if err := worker.RefuseMisnamedMigrations(g, s.policy.Risk.MigrationGlobs(), own, s.startRef, head); err != nil {
 		return "", wipParts{}, err
 	}
-	if err := RefuseRemovingMigrations(g, own, s.startRef, head); err != nil {
+	if err := worker.RefuseRemovingMigrations(g, own, s.startRef, head); err != nil {
 		return "", wipParts{}, err
 	}
-	if err := RefusePinChange(g, s.pins, own, s.startRef, "", head); err != nil {
+	if err := worker.RefusePinChange(g, s.pins, own, s.startRef, "", head); err != nil {
 		return "", wipParts{}, err
 	}
 	if _, err := forge.GitRun(ctx, own, login, nil, lim(wipGitOutput, nil), "push", "-q", "--force-with-lease=refs/heads/"+branch+":"+tip, fork, head+":refs/heads/"+branch); err != nil {
@@ -488,7 +489,7 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 // against the merge base of main and the work, the card's diff, else
 // against the start when main is not there to read. A failed listing is
 // unread, never an error.
-func listWipParts(g PushGit, own, start, head string) wipParts {
+func listWipParts(g worker.PushGit, own, start, head string) wipParts {
 	from := start
 	if mb, err := g.Git(own, "merge-base", kernel.MainBranch, head); err == nil && mb != "" {
 		from = mb

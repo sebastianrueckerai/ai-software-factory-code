@@ -149,7 +149,7 @@ type AskFace struct {
 // activity's name, and an action's or a case kind's key. factoryd names a
 // service a card may deploy or watch, so it is no such name.
 var factoryNames = func() *regexp.Regexp {
-	names := []string{ChatUser, kernel.CheckinDecider, ActivityRunSession, ActivityWaitChecks, ActivityGateReproduction,
+	names := []string{kernel.ChatUser, kernel.CheckinDecider, ActivityRunSession, ActivityWaitChecks, ActivityGateReproduction,
 		ActivityGateCriteria, ActivityModelReview, ActivityGateAudit}
 	for _, a := range Actions {
 		if strings.Contains(a.Name, "_") {

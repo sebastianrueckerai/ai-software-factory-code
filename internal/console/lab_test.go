@@ -1198,10 +1198,10 @@ func busyScene(now time.Time) labScene {
 	plan.BudgetEUR, plan.SpentEUR, plan.ModelAlias, plan.PlanName = 5, 0.38, "big", "activity feed"
 	planJSON, _ := json.Marshal(factoryd.Plan{Summary: "Four cards: the feed's read model first, then the page and the filters side by side, then the live rows.",
 		Cards: []factoryd.PlanCard{
-			{Key: "feed-read", Role: factoryd.RoleFoundation, Title: "Events: a paged read of a project's feed"},
-			{Key: "feed-page", Role: factoryd.RoleFeature, Title: "Console: the feed page beside the board", DependsOn: []string{"feed-read"}},
-			{Key: "feed-filters", Role: factoryd.RoleFeature, Title: "Feed filters: by card and by kind", DependsOn: []string{"feed-read"}},
-			{Key: "feed-live", Role: factoryd.RoleIntegration, Title: "Live rows: the stream appends to the feed",
+			{Key: "feed-read", Role: kernel.RoleFoundation, Title: "Events: a paged read of a project's feed"},
+			{Key: "feed-page", Role: kernel.RoleFeature, Title: "Console: the feed page beside the board", DependsOn: []string{"feed-read"}},
+			{Key: "feed-filters", Role: kernel.RoleFeature, Title: "Feed filters: by card and by kind", DependsOn: []string{"feed-read"}},
+			{Key: "feed-live", Role: kernel.RoleIntegration, Title: "Live rows: the stream appends to the feed",
 				DependsOn: []string{"feed-page", "feed-filters"}},
 		}})
 	const planSHA = "9f1c2be07d4a6c31e8b5f0a2d9c47e1186b3fa0c25d7e94b1a60c8f3d2e5b7a9"
@@ -1672,8 +1672,8 @@ func criteriaScene(now time.Time) labScene {
 	}
 	planJSON, _ := json.Marshal(factoryd.Plan{Summary: "Two cards: the read model, then the page.", Criteria: criteria,
 		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "Metrics: the panels' read model"},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Metrics: the panels on the page", DependsOn: []string{"foundation"}},
+			{Key: "foundation", Role: kernel.RoleFoundation, Title: "Metrics: the panels' read model"},
+			{Key: "integration", Role: kernel.RoleIntegration, Title: "Metrics: the panels on the page", DependsOn: []string{"foundation"}},
 		}})
 	// the gate ran at main's head for the plan as it stands, so the review's
 	// rows judge main

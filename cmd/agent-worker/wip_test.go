@@ -25,9 +25,9 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 func gitRun(t *testing.T, args ...string) string {
@@ -378,7 +378,7 @@ func TestWipFailedStageRemovesStagingDir(t *testing.T) {
 // its status.
 func postCommitWip(t *testing.T, h http.Handler) int {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/wip?"+factoryd.WipOnCommit, nil)
+	req := httptest.NewRequest(http.MethodPost, "/wip?"+worker.WipOnCommit, nil)
 	req.Header.Set("Authorization", "Bearer session-secret")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

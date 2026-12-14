@@ -1,6 +1,6 @@
 //go:build unix
 
-package factoryd
+package worker
 
 import (
 	"os"

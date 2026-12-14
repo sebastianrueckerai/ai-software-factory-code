@@ -86,7 +86,7 @@ func briefChatFiling(n int64, unchecked bool) kernel.Event {
 // A chat filing's card_filed row names the project agent as the writer of the card's text, whoever posted the issue. The
 // intake stores the card as the agent's with the door's mark.
 func TestAChatFilingsRowMarksTheStoredCardAsTheAgents(t *testing.T) {
-	for _, poster := range []string{factoryd.ChatUser, "sebastian"} {
+	for _, poster := range []string{kernel.ChatUser, "sebastian"} {
 		for _, unchecked := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s unchecked %v", poster, unchecked), func(t *testing.T) {
 				i := briefNewIntake(t)

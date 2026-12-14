@@ -134,7 +134,7 @@ var writeCases = []writeCase{
 			r.PendRequest(6, factoryd.ApprovalMerge, "t-g", 12, `{"head_sha":"c0ffee1","factory":true,"red_checks":true}`)
 		},
 		result: "Running the checks of pull request #12 again; the card asks again once they settle.", event: kernel.EventMergeDenied,
-		calls: []string{"rerun t-g pr 12 by " + factoryd.ChatUser}},
+		calls: []string{"rerun t-g pr 12 by " + kernel.ChatUser}},
 	{name: "answer_criteria", tool: "answer_criteria", args: `{"task_id":"t-pl","action":"confirm"}`,
 		setup: func(r *AcceptanceRig) {
 			r.AddCard(planCard())

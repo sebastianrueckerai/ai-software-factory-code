@@ -29,13 +29,13 @@ func readPlan() factoryd.Plan {
 			{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "k1", Role: factoryd.RoleFoundation, Title: "Narrow the close refusal", Brief: "Narrow the refusal."},
-			{Key: "k2", Role: factoryd.RoleFeature, Title: "Prove that settled parks stay settled", Why: "A park that wakes again asks a human twice.",
+			{Key: "k1", Role: kernel.RoleFoundation, Title: "Narrow the close refusal", Brief: "Narrow the refusal."},
+			{Key: "k2", Role: kernel.RoleFeature, Title: "Prove that settled parks stay settled", Why: "A park that wakes again asks a human twice.",
 				Summary: "Tests under acceptance/ restart the factory and read the park.", Section: "docs/plan.md#parks",
 				Brief: "Write the restart test for a settled park.", Directories: []string{"acceptance"},
 				FollowUps:  []answers.FollowUp{{What: "count the parks it settles", Card: "k3"}, {What: "a card the plan dropped", Card: "k9"}},
 				Acceptance: []factoryd.PlanItem{{Criterion: "park_settled", Text: "TestParkSettled passes after a restart"}}},
-			{Key: "k3", Role: factoryd.RoleIntegration, Title: "Walk the head to its merge press", Brief: "Walk it."},
+			{Key: "k3", Role: kernel.RoleIntegration, Title: "Walk the head to its merge press", Brief: "Walk it."},
 		}}
 }
 
@@ -198,7 +198,7 @@ func TestCardBriefOfAPlanChild(t *testing.T) {
 	if want := []factoryd.DeliveredCard{{Card: k1, Summary: readDone}}; !reflect.DeepEqual(got.Delivered, want) {
 		t.Errorf("delivered = %+v, want %+v", got.Delivered, want)
 	}
-	want := &factoryd.BriefPlan{Task: "t-bp", Issue: 1947, Name: "criteria gate", Key: "k2", Role: factoryd.RoleFeature, Index: 2, Of: 3,
+	want := &factoryd.BriefPlan{Task: "t-bp", Issue: 1947, Name: "criteria gate", Key: "k2", Role: kernel.RoleFeature, Index: 2, Of: 3,
 		Outcome: "A settled park stays settled after a restart.", Glossary: []string{"park: a card that waits for a human", "settled: answered and closed"},
 		Summary: p.Summary, Section: "docs/plan.md#parks",
 		Brief:     factoryd.BriefText{Title: "Re-cut the criteria gate", Why: "The gate never ran on a real change.", Body: "The merge press runs the gate."},
@@ -258,7 +258,7 @@ func TestSuccessorKeepsThePlan(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Plan.Task != plan.ID || got.Plan.Key != "k2" || got.Plan.Index != 2 || got.Plan.Of != 3 || got.Plan.Role != factoryd.RoleFeature || !reflect.DeepEqual(got.Acceptance, readPlan().Cards[1].Acceptance) {
+			if got.Plan.Task != plan.ID || got.Plan.Key != "k2" || got.Plan.Index != 2 || got.Plan.Of != 3 || got.Plan.Role != kernel.RoleFeature || !reflect.DeepEqual(got.Acceptance, readPlan().Cards[1].Acceptance) {
 				t.Errorf("plan %+v acceptance %+v; want card 2 of 3 of t-bp with its acceptance", got.Plan, got.Acceptance)
 			}
 			// the plan's card k2 reads as its chain's end, the card now carrying the work
@@ -295,7 +295,7 @@ func TestAPlanNamesACardNotFiledYetByItsTitle(t *testing.T) {
 	s := newStore(t)
 	plan, _ := readSeed(t, s)
 	p := readPlan()
-	p.Cards = append(p.Cards[:2:2], factoryd.PlanCard{Key: "k4", Role: factoryd.RoleFeature, Title: "Report the parks"}, p.Cards[2])
+	p.Cards = append(p.Cards[:2:2], factoryd.PlanCard{Key: "k4", Role: kernel.RoleFeature, Title: "Report the parks"}, p.Cards[2])
 	refs, err := factoryd.PlanCardRefs(t.Context(), s, plan, p)
 	if err != nil {
 		t.Fatal(err)

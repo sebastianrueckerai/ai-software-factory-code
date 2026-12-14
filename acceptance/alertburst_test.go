@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/activity"
 	tlog "go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
@@ -283,7 +284,7 @@ func newCardDeps(t *testing.T, rig *intakeRig) *cardDeps {
 	forgejo := rig.forgejoClient()
 	completion := &factoryd.Completion{Store: rig.store, Forgejo: forgejo, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: rig.litellm.URL, MasterKey: "mk"}}
 	runner, err := factoryd.NewRunner(cfg, rig.store, &acceptanceKube{}, forgejo, completion, rig.objects,
-		&factoryd.SupervisorModel{GatewayURL: rig.gateway.URL, Token: "gw-token", Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+		&factoryd.SupervisorModel{GatewayURL: rig.gateway.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 	if err != nil {
 		t.Fatal(err)
 	}

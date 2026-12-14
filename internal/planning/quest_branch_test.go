@@ -45,7 +45,7 @@ func questContinuing(w *world, keep bool, from string) (kernel.Task, string) {
 	}
 	p := questPlan()
 	p.Cards[2].DependsOn = []string{"foundation"}
-	p.Cards = append(append(slices.Clone(p.Cards[:1]), p.Cards[2:]...), factoryd.PlanCard{Key: "links-again", Role: factoryd.RoleFeature, Title: "Links again", Why: "So the plan's feature gets built.",
+	p.Cards = append(append(slices.Clone(p.Cards[:1]), p.Cards[2:]...), factoryd.PlanCard{Key: "links-again", Role: kernel.RoleFeature, Title: "Links again", Why: "So the plan's feature gets built.",
 		Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Finish the links.", From: from,
 		Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "TestAgain in internal/links: the list answers 200"}}})
 	if res := questAmend(w, p); len(res.Findings) != 0 || res.Revision != 2 {
@@ -110,7 +110,7 @@ func TestRequestPlanContinuesTheCutPlansOwnBranchForAFromOfThePlansIssue(t *test
 		t.Fatal(err)
 	}
 	p := questPlan()
-	p.Cards = append(slices.Clone(p.Cards), factoryd.PlanCard{Key: "cli", Role: factoryd.RoleFeature, Title: "CLI", Why: "So the plan's feature gets built.",
+	p.Cards = append(slices.Clone(p.Cards), factoryd.PlanCard{Key: "cli", Role: kernel.RoleFeature, Title: "CLI", Why: "So the plan's feature gets built.",
 		Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Land the cut work.", From: "#1",
 		Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "TestCLI in internal/links: the command runs"}}})
 	if res := questAmend(w, p); len(res.Findings) != 0 || res.Revision != 2 {

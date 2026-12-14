@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // Drives the producers that write the panels' rows over a real PostgreSQL store, through
@@ -531,7 +532,7 @@ func newLedgerRunner(t *testing.T, ledger *accLedger, forgejoURL, gatewayURL str
 	}
 	r, err := factoryd.NewRunner(cfg, ledger, kube, forgejo, completion, objects, &factoryd.SupervisorModel{
 		GatewayURL: gatewayURL, Token: "gw-token",
-		Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+		Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 	if err != nil {
 		t.Fatal(err)
 	}

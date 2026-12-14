@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 const (
@@ -297,7 +298,7 @@ func newImagelookRig(t *testing.T) *imagelookRig {
 		Timeline:             r.tl,
 	}
 	forgejo := &forge.Forgejo{BaseURL: r.fj.URL, BotUser: r.fj.BotUser, BotPassword: r.fj.BotPassword}
-	supervisor := &factoryd.SupervisorModel{GatewayURL: r.gw.URL, Token: "gw-token", Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
+	supervisor := &factoryd.SupervisorModel{GatewayURL: r.gw.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
 	r.runner, err = factoryd.NewRunner(cfg, r.store, kube, forgejo, nil, r.held, supervisor)
 	if err != nil {
 		t.Fatal(err)

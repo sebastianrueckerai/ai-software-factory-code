@@ -26,10 +26,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 func checkinHandler(t *testing.T, ck *checkinServe) http.Handler {
@@ -247,7 +247,7 @@ func TestEvidenceLineBoundsTheFileAndCutsTheLine(t *testing.T) {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(repo, "big.txt"), []byte(strings.Repeat("x", factoryd.EvidenceFileCap+1)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "big.txt"), []byte(strings.Repeat("x", worker.EvidenceFileCap+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "long.txt"), []byte("short\n"+strings.Repeat("y", checkinOutputCap+10)+"\n"), 0o600); err != nil {
@@ -262,7 +262,7 @@ func TestEvidenceLineBoundsTheFileAndCutsTheLine(t *testing.T) {
 	at := "head " + string(head[:7])
 	h := checkinHandler(t, newCheckinServe(ws, nolog))
 	code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_line", `"path":"big.txt","line":"1","ref":"head"`))
-	if want := fmt.Sprintf("big.txt is %d bytes at %s, more than the %d bytes a cited line's file may hold: cite a line of a smaller file", factoryd.EvidenceFileCap+1, at, factoryd.EvidenceFileCap); code != http.StatusBadRequest || strings.TrimSpace(out) != want {
+	if want := fmt.Sprintf("big.txt is %d bytes at %s, more than the %d bytes a cited line's file may hold: cite a line of a smaller file", worker.EvidenceFileCap+1, at, worker.EvidenceFileCap); code != http.StatusBadRequest || strings.TrimSpace(out) != want {
 		t.Fatalf("a file past the bound: status %d, body %q, want 400 %q", code, out, want)
 	}
 	code, out = postTool(t, h, "Bearer session-secret", toolBody("evidence_line", `"path":"long.txt","line":"2","ref":"head"`))
@@ -456,7 +456,7 @@ func TestStartStoresTheSessionsText(t *testing.T) {
 	if got := gw.stored(); len(got) != 1 || got[0] != s.prompt.Facts() {
 		t.Fatalf("stored %q, want the one first turn the run prompts, %q", got, s.prompt.Facts())
 	}
-	for _, part := range []string{"Do it\n\nWhy: It is due.", "docs/: not in the repository", "FACTS: session 1 of 3", factoryd.SandboxFacts(nil)} {
+	for _, part := range []string{"Do it\n\nWhy: It is due.", "docs/: not in the repository", "FACTS: session 1 of 3", worker.SandboxFacts(nil)} {
 		if !strings.Contains(s.prompt.Facts(), part) {
 			t.Errorf("the session's text lacks %q", part)
 		}

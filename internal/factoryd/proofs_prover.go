@@ -944,7 +944,7 @@ func (r *proofs) proverBrief(ctx context.Context, plan kernel.Task) (string, err
 		}
 	}
 	var foundation *PlanCard
-	if i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Role == RoleFoundation }); i >= 0 {
+	if i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Role == kernel.RoleFoundation }); i >= 0 {
 		foundation = &p.Cards[i]
 	}
 	return proverGuide(p, holdouts, foundation), nil
@@ -1126,7 +1126,7 @@ func (r *proofs) proverDue(ctx context.Context, plan kernel.Task) (bool, error) 
 // (PlanWaits); named tells whether p names one, and a card not filed yet
 // is the zero Task.
 func (r *proofs) foundationCard(ctx context.Context, id string, p Plan) (card kernel.Task, named bool, err error) {
-	keys := cardsOf(p.Cards, RoleFoundation)
+	keys := cardsOf(p.Cards, kernel.RoleFoundation)
 	if len(keys) == 0 {
 		return kernel.Task{}, false, nil
 	}
@@ -1200,4 +1200,31 @@ func proverUnfit(v policy.Version) string {
 // routes are the gateway's hand-over of a prover's file_proofs.
 func (r *proofs) routes() []Route {
 	return []Route{{"POST /internal/proofs", BearerGateway, ProofsFileHandler(&Runner{runnerBase: r.runnerBase})}}
+}
+
+// checkEvidence is the result of the check named name at the card's head,
+// as a verdict keeps it: its state and its description under the head's
+// commit. A head that holds no check of that name is refused, naming the
+// checks the head holds.
+func (r *proofs) checkEvidence(ctx context.Context, t kernel.Task, head, name string) (string, error) {
+	repo, err := kernel.SplitRepo(t.Repository)
+	if err != nil {
+		return "", err
+	}
+	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, head)
+	if err != nil {
+		return "", err
+	}
+	var held []string
+	for _, s := range cs.Statuses {
+		held = append(held, s.Context)
+		if strings.EqualFold(strings.TrimSpace(s.Context), strings.TrimSpace(name)) {
+			line := fmt.Sprintf("check %q at %s: %s", s.Context, textutil.ShortSHA(head), s.State)
+			if s.Description != "" {
+				line += ", " + strings.TrimSuffix(s.Description, ".")
+			}
+			return line, nil
+		}
+	}
+	return "", fmt.Errorf("the head %s holds no check named %q; its checks are %s", textutil.ShortSHA(head), name, textutil.AndList(held))
 }

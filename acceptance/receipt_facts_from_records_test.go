@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // the store's driver, to read the seeded records back
 )
@@ -113,7 +114,7 @@ func accReceiptRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *acc
 	}
 	r, err := factoryd.NewRunner(cfg, s, accKube{}, &forge.Forgejo{BaseURL: fj, BotUser: "factory-agent", BotPassword: "bot-pw"},
 		nil, objects, &factoryd.SupervisorModel{GatewayURL: "http://127.0.0.1:1", Token: "gw-token",
-			Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+			Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 	if err != nil {
 		t.Fatal(err)
 	}

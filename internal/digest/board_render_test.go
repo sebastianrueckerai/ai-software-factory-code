@@ -88,7 +88,7 @@ func TestTheBoardDigestCountsTheBlindRows(t *testing.T) {
 		criteria = append(criteria, factoryd.PlanCriterion{ID: id, Kind: factoryd.CriterionTest})
 	}
 	if _, err := g.pg.AddPlanRevision(t.Context(), "plan1", mustJSON(factoryd.Plan{Criteria: criteria,
-		Cards: []factoryd.PlanCard{{Key: "integ", Role: factoryd.RoleIntegration}, {Key: "sizes", Role: factoryd.RoleFeature}}}), "r1"); err != nil {
+		Cards: []factoryd.PlanCard{{Key: "integ", Role: kernel.RoleIntegration}, {Key: "sizes", Role: kernel.RoleFeature}}}), "r1"); err != nil {
 		t.Fatal(err)
 	}
 	of := func(key string) func(*kernel.Task) {

@@ -904,7 +904,7 @@ func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c Case) (started
 		return false, spent, err
 	}
 	due := r.Clock().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
-	if _, err := r.store.StartRungStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: ChatUser, Outcome: StepInProgress, DueAt: &due}); err != nil {
+	if _, err := r.store.StartRungStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: StepInProgress, DueAt: &due}); err != nil {
 		return false, nil, err
 	}
 	r.timeline.RecordRow(ctx, t.ID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{

@@ -43,7 +43,7 @@ func settledCards(prev Plan, cards []kernel.Task, round int) []PlanCard {
 	}
 	var out []PlanCard
 	for _, c := range prev.Cards {
-		if c.Round < round && c.Role != RoleIntegration && done[c.Key] {
+		if c.Round < round && c.Role != kernel.RoleIntegration && done[c.Key] {
 			out = append(out, c)
 		}
 	}

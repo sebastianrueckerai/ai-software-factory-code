@@ -191,11 +191,11 @@ func (r *ladder) Act(ctx context.Context, in ActInput) (ActResult, error) {
 		return ActResult{}, ErrActRefused("The factory answers for itself alone, not as " + who(in.Rung) + ".")
 	case in.Rung != 1 && in.By == kernel.CheckinDecider:
 		return ActResult{}, ErrActRefused("The check-in answers as itself alone, not as " + who(in.Rung) + ".")
-	case in.Rung != 2 && in.By == ChatUser:
+	case in.Rung != 2 && in.By == kernel.ChatUser:
 		return ActResult{}, ErrActRefused("The factory agent answers as itself alone, not as " + who(in.Rung) + ".")
 	}
 	if in.Rung == 2 {
-		in.By = ChatUser
+		in.By = kernel.ChatUser
 	}
 	out, err := r.act(ctx, in)
 	if in.CaseID != 0 && (err != nil || out.Case.Status == CaseAtHuman && slices.Contains(questionKinds, out.Case.Kind) && in.Res.Action == ActExtend) {

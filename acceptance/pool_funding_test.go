@@ -190,7 +190,7 @@ func TestPoolAuthorisesFunding(t *testing.T) {
 		`applied {"result":"Case 1 took extend.","tool":"give_room"}`,
 		`text {"text":"gave it room"}`, `done {}`})
 	equal(t, "the agent's answer", lastAct(t, r),
-		[]any{"t-e", int64(1), factoryd.ChatUser, kernel.ViaChat, 2, factoryd.ActExtend, 1, true, "the replica is worth it"})
+		[]any{"t-e", int64(1), kernel.ChatUser, kernel.ViaChat, 2, factoryd.ActExtend, 1, true, "the replica is worth it"})
 	card, _, _ := r.Task(t.Context(), "t-e")
 	equal(t, "the card's budget", card.BudgetEUR, 3.25)
 	equal(t, "the pool line after the agent's room", poolLineOf(t, r, now), []any{12.0, 4.25, true, false,
@@ -232,7 +232,7 @@ func TestPoolEscalationFallback(t *testing.T) {
 		`tool {"arguments":` + room + `,"duration_ms":0,"name":"give_room","result":"Refused: ` + spent + `"}`,
 		`text {"text":"the human decides"}`, `done {}`})
 	equal(t, "the refused call's status", lastToolRow(t, r, "anna", "give_room").Status, http.StatusConflict)
-	equal(t, "the refused answer", lastAct(t, r), []any{"t-e", int64(1), factoryd.ChatUser, kernel.ViaChat, 2, factoryd.ActExtend, 1, true, "the replica is worth it"})
+	equal(t, "the refused answer", lastAct(t, r), []any{"t-e", int64(1), kernel.ChatUser, kernel.ViaChat, 2, factoryd.ActExtend, 1, true, "the replica is worth it"})
 	card, _, _ := r.Task(t.Context(), "t-e")
 	if card.BudgetEUR != 2 || card.Status != "waiting-human" {
 		t.Fatalf("the refusal moved the card to %v %v", card.BudgetEUR, card.Status)
@@ -260,7 +260,7 @@ func TestPoolEscalationFallback(t *testing.T) {
 			notes = append(notes, e)
 		}
 	}
-	if len(notes) != 1 || notes[0].TaskID != "t-e" || notes[0].Actor != factoryd.ChatUser || notes[0].Via != kernel.ViaChat {
+	if len(notes) != 1 || notes[0].TaskID != "t-e" || notes[0].Actor != kernel.ChatUser || notes[0].Via != kernel.ViaChat {
 		t.Fatalf("the analysis rows = %+v, want the project agent's chat row on t-e", notes)
 	}
 	equal(t, "the analysis row's detail", notes[0].Detail,

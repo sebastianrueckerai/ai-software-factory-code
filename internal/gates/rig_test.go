@@ -115,7 +115,7 @@ func newRig(t *testing.T, change func(*policy.Tree)) *rig {
 	r.record()
 	fj := r.fj
 	fj.AddRepo(repoFull, map[string]string{"README.md": "repo\n"})
-	for user, token := range map[string]string{factoryd.MergeUser: "merge-tok", factoryd.GateUser: "gate-tok", factoryd.ChatUser: "chat-tok"} {
+	for user, token := range map[string]string{factoryd.MergeUser: "merge-tok", factoryd.GateUser: "gate-tok", kernel.ChatUser: "chat-tok"} {
 		fj.AddUser(user, user+"-pw")
 		fj.AddToken(token, user)
 		fj.Grant(repoFull, user, "write")

@@ -50,7 +50,7 @@ func TestTheCriteriaGateAsksTheHumanToWaitForAProverThatIsNotDone(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			p := gateRigCriteria(testCriterion("green_login"), testCriterion("door"))
 			if tc.foundation != "" {
-				p.Cards = append(p.Cards, factoryd.PlanCard{Key: "found", Role: factoryd.RoleFoundation, Title: "t", Brief: "b"})
+				p.Cards = append(p.Cards, factoryd.PlanCard{Key: "found", Role: kernel.RoleFoundation, Title: "t", Brief: "b"})
 			}
 			r := newGateRigIn(t, !tc.noProver, p)
 			if tc.foundation != "" {

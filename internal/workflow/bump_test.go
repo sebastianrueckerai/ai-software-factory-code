@@ -68,12 +68,12 @@ func TestATrialCardIgnoresTheSignalsOfAnotherPullRequest(t *testing.T) {
 	})
 	start := h.now()
 	h.signalAfter(10*time.Minute, factoryd.SignalPRMerged, factoryd.TaskSignal{Author: "factory-agent", PR: 2401})
-	h.signalAfter(20*time.Minute, factoryd.SignalApproved, factoryd.TaskSignal{Author: factoryd.ChatUser, PR: 2401})
-	h.signalAfter(2*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: factoryd.ChatUser, PR: 2402})
+	h.signalAfter(20*time.Minute, factoryd.SignalApproved, factoryd.TaskSignal{Author: kernel.ChatUser, PR: 2401})
+	h.signalAfter(2*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: kernel.ChatUser, PR: 2402})
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q, want done", final)
 	}
-	if len(h.merges) != 1 || h.merges[0] != "2402 g2 "+factoryd.ChatUser {
+	if len(h.merges) != 1 || h.merges[0] != "2402 g2 "+kernel.ChatUser {
 		t.Fatalf("merges = %v, want only #2402 on its own approval", h.merges)
 	}
 	if waited := h.now().Sub(start); waited < 2*time.Hour {

@@ -18,10 +18,10 @@ func atMainPlan() factoryd.Plan {
 	return factoryd.Plan{Summary: "s",
 		Criteria: []factoryd.PlanCriterion{test("size_bound"), test("group_open"), test("door"), {ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."}},
 		Cards: []factoryd.PlanCard{
-			{Key: "base", Role: factoryd.RoleFoundation, Acceptance: []factoryd.PlanItem{{Text: "the contracts compile"}}},
-			{Key: "sizes", Role: factoryd.RoleFeature, Acceptance: []factoryd.PlanItem{item("size_bound")}},
-			{Key: "doors", Role: factoryd.RoleFeature, Acceptance: []factoryd.PlanItem{item("door")}},
-			{Key: "integ", Role: factoryd.RoleIntegration, Acceptance: []factoryd.PlanItem{item("size_bound")}},
+			{Key: "base", Role: kernel.RoleFoundation, Acceptance: []factoryd.PlanItem{{Text: "the contracts compile"}}},
+			{Key: "sizes", Role: kernel.RoleFeature, Acceptance: []factoryd.PlanItem{item("size_bound")}},
+			{Key: "doors", Role: kernel.RoleFeature, Acceptance: []factoryd.PlanItem{item("door")}},
+			{Key: "integ", Role: kernel.RoleIntegration, Acceptance: []factoryd.PlanItem{item("size_bound")}},
 		}}
 }
 

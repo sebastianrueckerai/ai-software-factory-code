@@ -56,10 +56,10 @@ func TestARetryOnAFrozenCardPressesItsClassesFreezeCard(t *testing.T) {
 	if err := retry("t-z", "sebastian", 3); err != nil {
 		t.Fatalf("the human's retry on the frozen card = %v", err)
 	}
-	if err := retry("t-fz", factoryd.ChatUser, 2); err != nil {
+	if err := retry("t-fz", kernel.ChatUser, 2); err != nil {
 		t.Fatalf("the project agent's retry on the freeze card = %v", err)
 	}
-	if !slices.Equal(pressed, []string{"t-fz by sebastian via console", "t-fz by " + factoryd.ChatUser + " via console"}) {
+	if !slices.Equal(pressed, []string{"t-fz by sebastian via console", "t-fz by " + kernel.ChatUser + " via console"}) {
 		t.Fatalf("pressed %q, want the freeze card pressed for the human, then for the project agent", pressed)
 	}
 	var refused factoryd.ErrActRefused

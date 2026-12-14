@@ -292,7 +292,7 @@ func (run *removalRun) forgejo(ctx context.Context, a forge.AdminAuth, repo kern
 	f := rem.Forgejo
 	ci := "ci-" + name
 	forks := []kernel.Repo{{Owner: f.BotUser, Name: name}, {Owner: rem.ProjectsUser, Name: name}}
-	tokens := []struct{ user, token string }{{rem.ProjectsUser, "git-" + name}, {MergeUser, "project-" + name}, {GateUser, "project-" + name}, {ChatUser, "project-" + name}}
+	tokens := []struct{ user, token string }{{rem.ProjectsUser, "git-" + name}, {MergeUser, "project-" + name}, {GateUser, "project-" + name}, {kernel.ChatUser, "project-" + name}}
 	if dry {
 		run.line("packages", kube.Change("would delete "+name+"'s packages"))
 		run.line("sandbox images", kube.Change("would delete "+imageRepository(name, "*")))
