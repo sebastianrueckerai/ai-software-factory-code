@@ -1195,3 +1195,8 @@ func proverUnfit(v policy.Version) string {
 	}
 	return ""
 }
+
+// routes are the gateway's hand-over of a prover's file_proofs.
+func (r *proofs) routes() []Route {
+	return []Route{{"POST /internal/proofs", BearerGateway, ProofsFileHandler(&Runner{runnerBase: r.runnerBase})}}
+}

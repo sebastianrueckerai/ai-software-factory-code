@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -564,57 +562,18 @@ func main() {
 	mux.Handle("/", health.Handler("factoryd", version))
 	mux.Handle("GET /versionz", health.Version(version))
 	mux.HandleFunc("GET /readyz", readyz(store.Ping, begin, passes.Ages))
-	mux.Handle("POST /tasks", requireBearer(intakeToken, createTaskHandler(store, forgejo, workflows, runner.Timeline(), func() policy.Tree { return policyLoader.Current().Tree })))
-	mux.Handle("GET /policy", requireBearer(intakeToken, factoryd.PolicyHandler(store)))
-	mux.Handle("GET /costs", requireBearer(intakeToken, factoryd.CostsHandler(store)))
 	mux.Handle("POST /webhooks/forgejo", webhookIntake)
 	mux.Handle("POST /webhooks/signoz", alertIntake)
-	// the gateway's hand-over of an agent's escalate
-	mux.Handle("POST /internal/escalations", escalationRoute(gatewayToken, store, runner))
-	// the gateway's hand-over of an agent's delegate (roadmap 222, item 6)
-	mux.Handle("POST /internal/delegations", requireBearer(gatewayToken, factoryd.DelegationHandler(factoryd.DelegationDeps{
-		Store: store, Forgejo: forgejo, Workflows: workflows, Timeline: runner.Timeline(), Budget: policyLoader.Budget,
-		Policy: func() policy.Tree { return policyLoader.Current().Tree }, Tries: runner.Briefs()})))
-	// the gateway's hand-over of an agent's deployment_health read
-	mux.Handle("POST /internal/deployment-health", requireBearer(gatewayToken, factoryd.DeploymentHealthHandler(store, kube, time.Now)))
-	// the gateway's hand-over of a prover's file_proofs
-	mux.Handle("POST /internal/proofs", requireBearer(gatewayToken, factoryd.ProofsFileHandler(runner)))
-	// the gateway's hand-over of a session's answer object: the screening, map and planner filings
-	mux.Handle("POST /internal/answers", requireBearer(gatewayToken, factoryd.AnswerFileHandler(runner)))
-	// the gateway's hand-over of a session's analyze_image: the chat's look,
-	// on the card's account
 	operator := &factoryd.OperatorModel{GatewayURL: gatewayURL, Token: gatewayToken}
 	runner.Vision = operator
-	mux.Handle("POST /internal/image-look", requireBearer(gatewayToken, runner.ImageLookHandler(operator)))
-	// the gateway's hand-over of a session's digest: the chat's Small
-	// digest, on the card's account
-	mux.Handle("POST /internal/digest", requireBearer(gatewayToken, runner.DigestHandler(operator)))
-	// the gateway's read of a session's card brief, which the worker's
-	// GET /worker/brief answers
-	mux.Handle("POST /internal/brief", requireBearer(gatewayToken, factoryd.CardBriefHandler(store)))
-	// the gateway's hand-over of the text a session's first model call got,
-	// which the worker's POST /worker/session-brief stores
-	mux.Handle("POST /internal/session-brief", requireBearer(gatewayToken, factoryd.SessionBriefHandler(store)))
-	mux.Handle("GET /tasks/{id}", requireBearer(intakeToken, func(w http.ResponseWriter, r *http.Request) {
-		task, ok, err := store.Task(r.Context(), r.PathValue("id"))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+	bearers := map[factoryd.Bearer]string{factoryd.BearerIntake: intakeToken, factoryd.BearerGateway: gatewayToken}
+	for _, route := range factoryd.Routes(runner, store, kube, operator) {
+		h := route.Handler
+		if token, ok := bearers[route.Bearer]; ok {
+			h = requireBearer(token, h.ServeHTTP)
 		}
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(task) // #nosec G104 -- best-effort response write
-	}))
-
-	mux.Handle("GET /tasks/{id}/timeline", requireBearer(intakeToken, recordHandler(store, objects)))
-	// a project's own workflow asks whether anything fires in a namespace
-	// of its, with its FACTORY_READ_TOKEN
-	mux.Handle("GET /projects/{name}/alerts", factoryd.ProjectAlertsHandler(store, store, kube, store))
-	mux.Handle("GET /projects/{name}/release", factoryd.ProjectReleaseHandler(store, store, time.Now))
-	mux.Handle("GET /tasks/{id}/sessions/{session}", requireBearer(intakeToken, recordHandler(store, objects)))
+		mux.Handle(route.Pattern, h)
+	}
 
 	server := &http.Server{
 		Addr:              *addr,
@@ -1010,170 +969,6 @@ func consoleWriters(store interface {
 		}
 		return own.Repository, writers, nil
 	}
-}
-
-// taskCreator is the one store dependency POST /tasks needs, narrower than
-// factoryd.Store so a test double is a single method, not the whole
-// interface.
-type taskCreator interface {
-	CreateTask(ctx context.Context, t factoryd.Task) error
-	CreateHumanCard(ctx context.Context, t factoryd.Task, ask factoryd.HumanAsk) (factoryd.Task, bool, error)
-	ProjectByRepository(ctx context.Context, repository string) (factoryd.Project, bool, error)
-}
-
-// createTaskHandler is the API task-filing path (task 42 brief item 3):
-// every task is a Forgejo issue, whatever its source, so this files the
-// issue — as the bot, title from the objective's first line, body the
-// objective plus "Filed by the factory's intake.", the brief a human's issue's
-// that the filing door refuses with 400 — and labels it agent and
-// state/queued before the task row ever exists; a row is created only once
-// the issue exists to back it. A repository no active project names, and a
-// project on agents none, are refused with 422. The base is always the default branch's
-// head: neither the branch nor the sha is a caller's choice.
-func createTaskHandler(store taskCreator, forgejo *factoryd.Forgejo, workflows factoryd.Workflows, tl *factoryd.Timeline, current func() policy.Tree) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Objective  string  `json:"objective"`
-			Repository string  `json:"repository"`
-			Priority   int     `json:"priority"`
-			BudgetEUR  float64 `json:"budget_eur"`
-			// ReproCommand must pass against the pull request head
-			// before it can be approved (GateReproduction)
-			ReproCommand string `json:"repro_command"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			http.Error(w, "bad body: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		if in.Objective == "" || in.Repository == "" {
-			http.Error(w, "objective and repository are required", http.StatusBadRequest)
-			return
-		}
-		repoParts, err := factoryd.SplitRepo(in.Repository)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		p, ok, err := store.ProjectByRepository(r.Context(), in.Repository)
-		switch {
-		case err != nil:
-			http.Error(w, "project: "+err.Error(), http.StatusInternalServerError)
-			return
-		case !ok || !p.Active():
-			http.Error(w, "no active project has the repository "+in.Repository, http.StatusUnprocessableEntity)
-			return
-		case p.Agents != policy.AgentsCoder:
-			http.Error(w, "project "+p.Name+" takes no agent tasks (agents: "+p.Agents+" in projects/"+p.Name+".yaml): file an issue for a human",
-				http.StatusUnprocessableEntity)
-			return
-		}
-		in.ReproCommand = strings.TrimSpace(in.ReproCommand)
-		if strings.Contains(in.ReproCommand, "```") {
-			http.Error(w, "repro_command must not contain ```", http.StatusBadRequest)
-			return
-		}
-		asked := in.BudgetEUR > 0
-		in.BudgetEUR = policy.CardBudget(current().Document.Budget, p.Budget, policy.TrackDirect, in.BudgetEUR)
-		if asked {
-			if _, rest, err := factoryd.ParseCard(in.Objective); err != nil || strings.TrimSpace(rest) != strings.TrimSpace(in.Objective) {
-				http.Error(w, "objective must not carry a card block: budget_eur sets the budget", http.StatusBadRequest)
-				return
-			}
-			in.Objective = factoryd.CardText(in.Objective, factoryd.CardFields{BudgetEUR: in.BudgetEUR})
-		}
-		sha, err := forgejo.DefaultBranchHeadSHA(r.Context(), repoParts.Owner, repoParts.Name, "")
-		if err != nil {
-			http.Error(w, "base sha: "+err.Error(), http.StatusBadGateway)
-			return
-		}
-		id := factoryd.NewTaskID()
-		issueBody := in.Objective + "\n\nFiled by the factory's intake."
-		if in.ReproCommand != "" {
-			issueBody += "\n\nReproduction, run against the pull request head before approval:\n\n```repro\n" + in.ReproCommand + "\n```"
-		}
-		_, rest, _ := strings.Cut(in.Objective, "\n")
-		b := factoryd.HumanIssueBrief(factoryd.FirstLine(in.Objective), rest)
-		b.Body = issueBody
-		// a human's issue, as the webhook files one: on the last try, marked
-		// when its brief fails
-		ctx, err := factoryd.WithBriefDocs(factoryd.WithBriefTry(r.Context(), factoryd.BriefTries), current(), p.Repository)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		task, ref, err := factoryd.FileAgentTask(ctx, store, forgejo, workflows, tl, p, b, []string{"agent"}, factoryd.Task{
-			ID: id, Priority: in.Priority, RiskClass: "standard", BudgetEUR: in.BudgetEUR,
-			Objective: in.Objective, SHA: sha, Source: factoryd.SourceAPI, ReproCommand: in.ReproCommand,
-			// the intake token's holder files as the bot, with a writer's standing
-			Author: forgejo.BotUser, AuthorWriter: true,
-		})
-		var no *factoryd.BriefRefusal
-		if errors.As(err, &no) {
-			http.Error(w, no.Error(), http.StatusBadRequest)
-			return
-		}
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(map[string]any{ // #nosec G104 -- best-effort response write
-			"id": task.ID, "budget_eur": in.BudgetEUR,
-			"issue_number": ref.Number, "issue_url": ref.URL,
-		})
-	}
-}
-
-type taskReader interface {
-	Task(ctx context.Context, id string) (factoryd.Task, bool, error)
-}
-
-// sessionID is the shape factoryd gives session ids (newID("s-")).
-var sessionID = regexp.MustCompile(`^s-[0-9a-f]{12}$`)
-
-// recordHandler serves a task's records: its timeline
-// (sessions/<id>/timeline.jsonl) or, with a session path value, one
-// session's event history (sessions/<id>/<session>.jsonl). Only an
-// existing task's id and a well-formed session id reach the object store.
-func recordHandler(tasks taskReader, objects objects.ObjectStore) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		name := "timeline"
-		if s := r.PathValue("session"); s != "" {
-			if !sessionID.MatchString(s) {
-				http.NotFound(w, r)
-				return
-			}
-			name = s
-		}
-		task, ok, err := tasks.Task(r.Context(), r.PathValue("id"))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		body, err := objects.Get(r.Context(), "sessions/"+task.ID+"/"+name+".jsonl")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
-		}
-		if body == nil {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.Write(body) // #nosec G104 -- best-effort response write
-	}
-}
-
-// escalationRoute is the gateway's hand-over of escalate, behind
-// the gateway-factoryd bearer (secret factory/gateway-factoryd), which
-// factoryd and the gateway share: factoryd presents it for its model calls.
-func escalationRoute(gatewayToken string, store factoryd.EscalationStore, sessions factoryd.SessionEscalator) http.Handler {
-	return requireBearer(gatewayToken, factoryd.EscalationHandler(store, sessions))
 }
 
 // bootStoreWait bounds the boot's wait for the task store's database. A

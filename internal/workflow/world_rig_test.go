@@ -100,7 +100,19 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 		change(&w.tree)
 	}
 	w.record()
-	cfg := factoryd.RunnerConfig{
+	cfg := w.cfgWith(noWorkflows{})
+	back := &callBack{}
+	comp := &factoryd.Completion{Store: w.pg, Forgejo: w.f, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: back.srv(t), MasterKey: "mk"}}
+	if w.r, err = factoryd.NewRunner(cfg, w.pg, kubeFake{}, w.f, comp, w.objects, &factoryd.SupervisorModel{}); err != nil {
+		t.Fatal(err)
+	}
+	w.tl = &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
+	return w
+}
+
+// cfgWith is the world's runner config with wf as its workflow client.
+func (w *world) cfgWith(wf factoryd.Workflows) factoryd.RunnerConfig {
+	return factoryd.RunnerConfig{
 		AgentNamespacePrefix: "factory-agents-",
 		WorkerImage:          "reg/worker@sha256:abc",
 		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
@@ -117,16 +129,9 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 		Gates:                &factoryd.GateWatch{},
 		Policy:               func() policy.Version { return w.v },
 		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return w.v, true, nil },
-		Workflows:            noWorkflows{},
+		Workflows:            wf,
 		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
 	}
-	back := &callBack{}
-	comp := &factoryd.Completion{Store: w.pg, Forgejo: w.f, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: back.srv(t), MasterKey: "mk"}}
-	if w.r, err = factoryd.NewRunner(cfg, w.pg, kubeFake{}, w.f, comp, w.objects, &factoryd.SupervisorModel{}); err != nil {
-		t.Fatal(err)
-	}
-	w.tl = &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
-	return w
 }
 
 // record puts the world's tree in force.

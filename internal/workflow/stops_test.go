@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,38 @@ func TestARepeatedTripTakesTheStrongerRung(t *testing.T) {
 	}
 	if h.sessions[2].Attempt != 3 {
 		t.Fatalf("third session attempt = %d, want 3", h.sessions[2].Attempt)
+	}
+}
+
+// Returns from one stage keep the model up to limits.stronger_after, and the
+// next return takes the stronger rung; returns on another trip do not count
+// toward it.
+func TestReturnsPastStrongerAfterTakeTheStrongerRung(t *testing.T) {
+	for _, c := range []struct {
+		second string
+		want   string
+	}{
+		{"repetition", "factory/big"},
+		{"no_progress", "factory/small"},
+	} {
+		h := newRig(t, func(h *rig) {
+			h.sessionResults = []factoryd.SessionResult{
+				{Outcome: factoryd.OutcomeRedirect, SessionID: "s1", Trip: "repetition", Findings: []string{"a"}},
+				{Outcome: factoryd.OutcomeRedirect, SessionID: "s2", Trip: c.second, Findings: []string{"b"}},
+				pushed("s3", "c1"),
+			}
+		})
+		h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+		if final := h.run(); final != "done" {
+			t.Fatalf("second trip %s: final = %q; want done", c.second, final)
+		}
+		var models []string
+		for _, in := range h.sessions {
+			models = append(models, in.Model)
+		}
+		if want := []string{"factory/small", "factory/small", c.want}; !slices.Equal(models, want) {
+			t.Fatalf("second trip %s: models = %v, want %v (stronger_after %d)", c.second, models, want, rigConfig().StrongerAfter)
+		}
 	}
 }
 

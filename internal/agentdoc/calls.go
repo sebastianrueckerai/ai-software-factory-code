@@ -232,6 +232,15 @@ func readCallGraph(root string) (callGraph, error) {
 		record := func(fn, self, selfType string, body ast.Node, requests bool) {
 			patterns := map[ast.Node]bool{}
 			ast.Inspect(body, func(n ast.Node) bool {
+				if table, ok := n.(*ast.CompositeLit); ok && isRouteTable(table) {
+					for _, e := range table.Elts {
+						if r, ok := e.(*ast.CompositeLit); ok && len(r.Elts) == 3 {
+							g.route(pkg, r.Elts[0], r.Elts[2], imports)
+							patterns[r.Elts[0]] = true
+						}
+					}
+					return true
+				}
 				call, ok := n.(*ast.CallExpr)
 				if !ok {
 					return true
@@ -254,8 +263,8 @@ func readCallGraph(root string) (callGraph, error) {
 					case !isIdent || !imports[x.Name]:
 						name, recv = fun.Sel.Name, typeOf(fun.X, self, selfType)
 					}
-					if (name == "Handle" || name == "HandleFunc") && len(call.Args) > 0 {
-						g.route(pkg, call, imports)
+					if (name == "Handle" || name == "HandleFunc") && len(call.Args) > 1 {
+						g.route(pkg, call.Args[0], call.Args[1], imports)
 						patterns[call.Args[0]] = true
 						return true
 					}
@@ -307,14 +316,12 @@ func readCallGraph(root string) (callGraph, error) {
 	return g, nil
 }
 
-// route records a ServeMux registration in package pkg: its path, without
-// the method, served by every function its handler expression names. A
-// handler written in place is its registering function's own code.
-func (g callGraph) route(pkg string, call *ast.CallExpr, imports map[string]bool) {
-	if len(call.Args) < 2 {
-		return
-	}
-	lit, ok := call.Args[0].(*ast.BasicLit)
+// route records a registration in package pkg, a ServeMux's Handle or a row
+// of a part's route table: its path, without the method, served by every
+// function its handler expression names. A handler written in place is its
+// registering function's own code.
+func (g callGraph) route(pkg string, patternExpr, handler ast.Expr, imports map[string]bool) {
+	lit, ok := patternExpr.(*ast.BasicLit)
 	if !ok {
 		return
 	}
@@ -322,7 +329,7 @@ func (g callGraph) route(pkg string, call *ast.CallExpr, imports map[string]bool
 	if _, p, ok := strings.Cut(pattern, " "); ok {
 		pattern = p
 	}
-	ast.Inspect(call.Args[1], func(n ast.Node) bool {
+	ast.Inspect(handler, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.FuncLit:
 			return false
@@ -514,4 +521,14 @@ func typeOf(x ast.Expr, self, selfType string) string {
 		return typeName(e.Type)
 	}
 	return ""
+}
+
+// isRouteTable reports whether c is a part's route table, a []Route literal.
+func isRouteTable(c *ast.CompositeLit) bool {
+	a, ok := c.Type.(*ast.ArrayType)
+	if !ok || a.Len != nil {
+		return false
+	}
+	id, ok := a.Elt.(*ast.Ident)
+	return ok && id.Name == "Route"
 }
