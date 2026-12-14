@@ -4,7 +4,7 @@ The workflow part runs a card from its filing to its end: the task workflow with
 loop and its stops, the waits for a human's answer, the gate stages beside the checks, the
 merge queue's turns, the work bound and the holds, the tool parks on images, the roll flow,
 the end with its completion, the session time rows, and the Temporal client side with the
-heal and the stale sweep. Its production files are `internal/factoryd/workflow*.go`; its
+heal and the stale sweep, and the intake API's routes for a task. Its production files are `internal/factoryd/workflow*.go`; its
 activities are registered in `workflow_activities.go` (`flow.activities()`), with the queue's
 in `workflow_queue.go` and the parks' in `workflow_toolpark.go`. The damage column is the
 measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a
@@ -17,6 +17,9 @@ the replan is the planning part's.
 
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
+| `POST /tasks` | a task filed through the API is an issue first, labelled agent and state/queued, then a row on the default branch's head with its budget and reproduction command, then its workflow; an issue that cannot be filed leaves no row and starts nothing | 2 | the human who filed it (a card with no issue, or an issue with no card) | api_test.go |
+| `POST /tasks` | a repository no active project serves, and a project that takes no agent work, are refused with 422 before Forgejo or the store is touched | 1 | the human who filed it (an agent task on a project that runs none) | api_test.go |
+| `Routes` | every route demands its token, intake's or the gateway's; only a project's reads of its alerts and its release go without, as they check the project's read token | 4 | nobody within a week (an open door) | api_test.go |
 | TaskConfig | the card's process in its pinned policy version decides its session mode, its stages and its agent time; an unreadable process fails the card terminally before any session runs | 1 | the factory (a card that runs the wrong program pays for sessions it should not run) | taskconfig_test.go |
 | Reconcile | a healed run rebuilds where the card stands from stored rows: the open pull request adopted with its unverified head, the branch head of a card with none, the change requests signalled after the last session, the human answers with their dates, the stage memory and the usage — a restarted run pays nothing twice and waits where it waited | 2,3 | the factory (a restart that re-runs paid sessions spends twice, and one that forgets an ask never ends) | reconcile_test.go |
 | HealPass | the heal restarts every unfinished agent card's run, reopens a completed card that still stands open on the board, and leaves a chat card be | 3 | the factory (a card whose run died never continues) | heal_test.go |

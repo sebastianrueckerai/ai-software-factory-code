@@ -506,3 +506,8 @@ func (r *upkeep) describeImage(ctx context.Context, t Task, alias string, a Issu
 	}
 	return cut(text, maxImageText), ""
 }
+
+// routes are the gateway's hand-over of a session's analyze_image.
+func (r *upkeep) routes(op *OperatorModel) []Route {
+	return []Route{{"POST /internal/image-look", BearerGateway, r.ImageLookHandler(op)}}
+}
