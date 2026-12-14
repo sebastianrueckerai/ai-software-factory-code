@@ -31,7 +31,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"golang.org/x/net/html"
 )
 
@@ -353,7 +352,7 @@ var (
 	// agentDoors are the calls of doorCalls an agent alone meets
 	agentDoors = []string{"refuseAgent", "agentRefused"}
 	// factorydPath is the import path of package factoryd
-	factorydPath = reflect.TypeFor[kernel.Task]().PkgPath()
+	factorydPath = reflect.TypeFor[factoryd.Runner]().PkgPath()
 	// exactCalls are the functions that mark their text as exact or as a
 	// writer's words, in a code fence or as a quote of markup, which the
 	// checks pass as written: each by its package's path and its
