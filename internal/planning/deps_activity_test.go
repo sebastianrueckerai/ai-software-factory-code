@@ -220,7 +220,9 @@ func TestAClosedDependencyOpensTheCardToAHuman(t *testing.T) {
 		t.Fatalf("Ended = %+v, want %+v", d.Ended, want)
 	}
 	stop := factoryd.DepEndedReason(want)
-	if _, err := w.runner.PgFaceStop(ctx, "t-c", stop, nil); err != nil {
+	in := stop.Input()
+	in.TaskID = "t-c"
+	if err := w.activity(factoryd.ActivityOpenTrip, nil, in); err != nil {
 		t.Fatalf("waiting-deps to waiting-human: %v", err)
 	}
 	if got := w.task("t-c"); got.Status != "waiting-human" {

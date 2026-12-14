@@ -19,6 +19,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
+// ladderStore is the ladder part's store: its SQL on the base's pool.
+type ladderStore struct{ *storeBase }
+
 // CaseKind names the problem a case is about.
 type CaseKind string
 

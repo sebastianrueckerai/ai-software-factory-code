@@ -18,30 +18,7 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// headFiles are a head's six files the copy reads.
-func headFiles() map[string][]byte {
-	return map[string][]byte{
-		"upstream-images.txt":               []byte(goLine + "\n"),
-		"upstream-files.txt":                []byte(nodeLine + "\n"),
-		"go.mod":                            []byte("module example.com/m\n"),
-		"go.sum":                            []byte("example.com/x v1.0.0 h1:x=\n"),
-		"opencode-plugin/package.json":      []byte(`{"dependencies":{}}` + "\n"),
-		"opencode-plugin/package-lock.json": []byte(`{"lockfileVersion":3}` + "\n"),
-	}
-}
-
-// copyFiles are what the activity hands the pod: the head's files and
-// main's two scripts.
-func copyFiles() map[string][]byte {
-	files := headFiles()
-	files["scripts/upstream-copy"] = []byte("# main's upstream-copy\n")
-	files["scripts/upstream-files"] = []byte("# main's upstream-files\n")
-	return files
-}
 
 // upstreamSecondHops are the hosts a first host of the scripts' tools sends
 // them on to, which no dial from here shows: a token realm a registry's 401
@@ -206,36 +183,3 @@ func TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial(t *testing.T) {
 // The edge gateway's Envoy enforces a pod's own egress policy on its upstream leg
 // too. A pod that reaches the store's public host needs entity ingress on 443 and
 // Forgejo's HTTP port, as a build runner does.
-
-func copyRunner(t *testing.T, task Task, fj *prForgejo, u *UpstreamPod) *Runner {
-	t.Helper()
-	r, _, _ := newActivityRunner(t, task, fj)
-	r.Upstream = u
-	return r
-}
-
-// rawAt adds files to raw as prForgejo serves them at repoAt.
-func rawAt(raw map[string]string, repoAt string, files map[string][]byte) map[string]string {
-	for p, b := range files {
-		raw[repoAt+":"+p] = string(b)
-	}
-	return raw
-}
-
-// openPR is pull request n of sf/repo as Forgejo lists it: its head on a
-// fork, Forgejo's merge base, and no card behind it.
-func openPR(n int, head, mergeBase string) map[string]any {
-	return map[string]any{"number": n, "state": "open", "merge_base": mergeBase, "base": map[string]any{"ref": "main"},
-		"head": map[string]any{"sha": head, "ref": "fix", "repo": map[string]any{"full_name": "someone/fork"}}}
-}
-
-// passRunner is a runner whose one project is sf/repo, with fj's open pull
-// requests and copier u.
-func passRunner(t *testing.T, fj *prForgejo, u *UpstreamPod) *Runner {
-	t.Helper()
-	r := copyRunner(t, prTask, fj, u)
-	v := r.cfg.Policy()
-	v.Tree.Projects = map[string]policy.ProjectConfig{"repo": {Repository: "sf/repo"}}
-	r.cfg.Policy = func() policy.Version { return v }
-	return r
-}

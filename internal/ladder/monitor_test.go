@@ -587,7 +587,7 @@ func TestTheMonitorsFirstReadPlantsItsCursorAndTheCursorOnlyMovesForward(t *test
 	audit := record(factoryd.EventGateAudit)
 	read := func(after int64, limit int) []int64 {
 		t.Helper()
-		evs, err := w.pg.MonitorEvents(ctx, after, factoryd.PgMonitorKinds, limit)
+		evs, err := w.pg.MonitorEvents(ctx, after, []string{factoryd.EventSessionEnd, factoryd.EventModelReview, factoryd.EventGateAudit}, limit)
 		if err != nil {
 			t.Fatal(err)
 		}

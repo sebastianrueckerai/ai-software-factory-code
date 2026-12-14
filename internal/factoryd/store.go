@@ -1244,6 +1244,9 @@ func (s *storeBase) sealKeyBytes() []byte {
 // main is its sole caller, once at boot before serving.
 func (s *storeBase) SetBus(b *EventBus) { s.bus = b }
 
+// DB is the store's database handle, for a reader that runs its own SQL.
+func (s *PGStore) DB() *sql.DB { return s.db }
+
 // OpenStore opens the task store and applies pending migrations on boot:
 // factoryd's three mains (main, register, remove-project) call it. An
 // empty databaseURL makes pgx assemble the connection from the PG* vars;

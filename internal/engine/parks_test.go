@@ -49,7 +49,18 @@ func TestParkingOnAPersonFreesItsSlot(t *testing.T) {
 		if err := b.Start(ctx, "t-q"); err != nil || len(w.flows.started) != 0 {
 			t.Fatalf("start at the full bound: %v, starts %v; want none", err, w.flows.started)
 		}
-		if _, err := w.r.PgFaceStop(ctx, "t1", factoryd.Stop{Reason: "a question", Kind: factoryd.CaseOther}, nil); err != nil {
+		in := factoryd.Stop{Reason: "a question", Kind: factoryd.CaseOther}.Input()
+		in.TaskID = "t1"
+		enc, err := w.actEnv().ExecuteActivity(factoryd.ActivityOpenTrip, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out factoryd.TripOutcome
+		if err := enc.Get(&out); err != nil {
+			t.Fatal(err)
+		}
+		// rung 2 hands the question up: the card parks on the person
+		if _, err := w.r.HandUpRung2(ctx, "t1", out.CaseID, "", factoryd.RungTwoRecommendation{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		q, _, _ := w.pg.Task(ctx, "t-q")
