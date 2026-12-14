@@ -222,7 +222,12 @@ func TestAClosedDependencyOpensTheCardToAHuman(t *testing.T) {
 	stop := factoryd.DepEndedReason(want)
 	in := stop.Input()
 	in.TaskID = "t-c"
-	if err := w.activity(factoryd.ActivityOpenTrip, nil, in); err != nil {
+	var out factoryd.TripOutcome
+	if err := w.activity(factoryd.ActivityOpenTrip, &out, in); err != nil {
+		t.Fatal(err)
+	}
+	// rung 2 hands the question up: the card waits on the person
+	if _, err := w.runner.HandUpRung2(ctx, "t-c", out.CaseID, "", factoryd.RungTwoRecommendation{}, nil); err != nil {
 		t.Fatalf("waiting-deps to waiting-human: %v", err)
 	}
 	if got := w.task("t-c"); got.Status != "waiting-human" {

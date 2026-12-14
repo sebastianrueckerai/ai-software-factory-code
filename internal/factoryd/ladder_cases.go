@@ -22,6 +22,9 @@ import (
 // ladderStore is the ladder part's store: its SQL on the base's pool.
 type ladderStore struct{ *storeBase }
 
+// DB is the store's database handle, for a reader that runs its own SQL.
+func (s *ladderStore) DB() *sql.DB { return s.db }
+
 // CaseKind names the problem a case is about.
 type CaseKind string
 
