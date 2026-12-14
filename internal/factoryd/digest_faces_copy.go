@@ -378,7 +378,7 @@ func waitEffect(f Facts) string {
 	if f.Card.Kind == "human" {
 		return strings.TrimSpace("The card stays in Needs you. " + factString(f.Case, "waits"))
 	}
-	if when := capReset(f); when != "" && slices.Contains(questionKinds, f.Case.Kind) {
+	if when := capReset(f); when != "" && kindRow(f.Case.Kind).Question {
 		return "The card waits, and the agent's question comes back to you when the limit resets on " + when + "."
 	} else if when != "" {
 		return "The card waits and goes on by itself when the limit resets on " + when + "."
@@ -427,7 +427,7 @@ func capReset(f Facts) string {
 // capFrom is when the cap a card waits on bound: when its case opened, or
 // now at a question, which opened before its cap bound.
 func capFrom(f Facts) time.Time {
-	if slices.Contains(questionKinds, f.Case.Kind) {
+	if kindRow(f.Case.Kind).Question {
 		return time.Now()
 	}
 	return cmp.Or(f.Case.OpenedAt, time.Now())
@@ -1126,7 +1126,7 @@ func capWhy(f Facts) string {
 	default:
 		turn = "at " + f.say(CapTurn(policy.RefusedDayCap, capFrom(f)), kernel.LayoutClock)
 	}
-	if slices.Contains(questionKinds, f.Case.Kind) {
+	if kindRow(f.Case.Kind).Question {
 		return fmt.Sprintf("Reset %s in the status panel to have the agent's question back sooner, or it comes back %s.", count, turn)
 	}
 	return fmt.Sprintf("Reset %s in the status panel to resume it sooner, or it resumes %s.", count, turn)
@@ -1514,7 +1514,7 @@ func agentWhole(f Facts, lead string) string {
 // onward is what follows a draw on f: goes, or on the agent's question,
 // which the draw leaves open, the question's return to the human.
 func onward(f Facts, goes string) string {
-	if slices.Contains(questionKinds, f.Case.Kind) {
+	if kindRow(f.Case.Kind).Question {
 		return "the agent's question comes back to you"
 	}
 	return goes

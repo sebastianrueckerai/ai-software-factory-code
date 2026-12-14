@@ -263,10 +263,6 @@ func stampAsk(ctx context.Context, tx *sql.Tx, e kernel.Event, caseID int64) err
 // jsonStamp is the detail that names case id.
 func jsonStamp(id int64) string { return fmt.Sprintf(`{"case_id": %d}`, id) }
 
-// cardMoneyKinds are the cases whose answer pays from the card's own
-// budget.
-var cardMoneyKinds = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, CaseCheckinShare, CaseCheckinFailed}
-
 // CaseFromAsk maps question_asked event e of task t to the case it opens
 // or appends to, open; head is the task's newest gate head, "" for none. A
 // plan question's case keys on its words and its revision, which its answer
@@ -296,7 +292,7 @@ func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (Case, error) {
 		kind = HumanCardKind(kind, t)
 	}
 	c := Case{TaskID: t.ID, Repository: t.Repository, Kind: kind, StateKey: caseStateKey(kind, ask, head), Status: CaseOpen, Problem: ask, Facts: facts}
-	if slices.Contains(cardMoneyKinds, kind) {
+	if kindRow(kind).CardMoney {
 		c.Money = &CaseMoney{Kind: string(kind), BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR}
 	}
 	return c, nil
@@ -608,24 +604,19 @@ func decideRequestCase(ctx context.Context, q rowQuerier, id int64, kind CaseKin
 	return CaseResolved, resolveCase(ctx, q, id, CaseResolution{By: by, Rung: caseRung(by), Action: action, Reason: note})
 }
 
-// ownAnswerKinds are the cases an answer on the card does not end: a
-// merge or a plan's criteria, which their request's decision ends, a plan question, which its own
-// answer ends, and a monitor flag, which sits beside the card's run and is
-// answered by its id. newestAskCase leaves them out.
-var ownAnswerKinds = []CaseKind{CaseMergeApproval, CasePlanCriteria, CasePlanHeld, CasePlanQuestion, CasePlanConfirmation, CaseMonitorFlag}
-
-// ownAnswerKindsSQL is ownAnswerKinds as an SQL list.
+// ownAnswerKindsSQL is the kinds with OwnAnswer as an SQL list.
 var ownAnswerKindsSQL = func() string {
-	names := make([]string, len(ownAnswerKinds))
-	for i, k := range ownAnswerKinds {
+	kinds := kindsWhere(func(r caseKindRow) bool { return r.OwnAnswer })
+	names := make([]string, len(kinds))
+	for i, k := range kinds {
 		names[i] = string(k)
 	}
 	return "('" + strings.Join(names, "', '") + "')"
 }()
 
 // AnsweredOnCard reports whether an answer on the card ends a case of
-// kind k: every kind but ownAnswerKinds, whose own answers end them.
-func AnsweredOnCard(k CaseKind) bool { return !slices.Contains(ownAnswerKinds, k) }
+// kind k: every kind but those with OwnAnswer, whose own answers end them.
+func AnsweredOnCard(k CaseKind) bool { return !kindRow(k).OwnAnswer }
 
 // NewestAskCase is task taskID's newest live case an answer on the card
 // ends, the zero Case for none (newestAskCase): the one read the trips,
@@ -635,10 +626,10 @@ func (s *storeBase) NewestAskCase(ctx context.Context, taskID string) (Case, err
 }
 
 // newestAskCase is task taskID's newest live case an answer on the card
-// ends, the zero Case for none: not one of ownAnswerKinds.
+// ends, the zero Case for none: not one with OwnAnswer.
 func newestAskCase(ctx context.Context, q rowQuerier, taskID string) (Case, error) {
 	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE task_id = $1 AND `+caseLive+` AND NOT kind = ANY($2::text[])
-		ORDER BY id DESC LIMIT 1`, taskID, kindNames(ownAnswerKinds)))
+		ORDER BY id DESC LIMIT 1`, taskID, kindNames(kindsWhere(func(r caseKindRow) bool { return r.OwnAnswer }))))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Case{}, nil
 	}
@@ -678,7 +669,7 @@ func replyAloneAsk(ctx context.Context, q rowQuerier, id int64) (bool, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	return slices.Contains(replyAloneKinds, kind), err
+	return kindRow(kind).ReplyAlone, err
 }
 
 // newestEndedCase is the id of task taskID's newest resolved or withdrawn

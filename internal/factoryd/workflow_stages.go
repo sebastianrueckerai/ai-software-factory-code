@@ -92,10 +92,6 @@ const TimeCapReached = "the agent time is used up: every finding sent to the age
 // ladder judges the stop before a human is asked.
 const TimeCapReachedLadder = "the agent time is used up: the ladder judges this stop before a human is asked"
 
-// servedKinds are the kinds of the stops whose answer buys no session
-// (Stop.served).
-var servedKinds = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, CasePodNeverStarted, CaseProviderRefused, CasePlatformFault}
-
 // served says the answer to stop s buys no session: the live loop answers
 // these waits with the next session alone, at a session's or the agent
 // time's cap, a budget's floor, a cap the run's floor refused before a
@@ -107,10 +103,10 @@ func (s Stop) served() bool {
 	switch {
 	case s.Kind == CaseOther:
 		return s.Facts[FactFloorUnread] == true
-	case slices.Contains(capKinds, s.Kind):
+	case kindRow(s.Kind).SpendCap:
 		return s.Facts[FactCapAtCall] != true
 	}
-	return slices.Contains(servedKinds, s.Kind)
+	return kindRow(s.Kind).Served
 }
 
 // spend says stop s is a check-in's spend stop, whose answer verifies the
