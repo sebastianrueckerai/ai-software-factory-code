@@ -12,7 +12,6 @@ behaviour, and the row names what it sits behind.
 | `Runner.RunSession` | A session the factory stops mid-run hands its pushed work to the outcome, so the task continues from it. | 3 — a card with no end and no carry | wippush_test.go |
 | `Runner.RunSession` | A session's pod runs sandboxed: the gVisor runtime, uid 1000, no capabilities, a read-only root, its data volumes emptyDir and the quota. | 4 — the sandbox boundary is open | sandboxes_test.go |
 | `Runner.RunSession` | A session pod's egress is denied by default and allowed by name, and the node's metadata address is denied outright. | 4 — the sandbox boundary is open | sandboxes_test.go |
-| `Runner.RunSession` | A session the factory stops mid-run hands its pushed work to the outcome, so the task continues from it. | 3 — a card with no end and no carry | session_stoptake_test.go (old; behind `runner.stopWait`) |
 | `Runner.RunSession` | A session that stops mid-run pushes its work in progress, and the next attempt continues from it. | 3 — the work restarts from zero every stop, the card never ends | wippush_test.go |
 | `Runner.RunSession` | A session whose worker goes silent is declared dead, its row closed and its task moved on. | 3 — a card stuck forever with a session that never ends | silence_test.go |
 | `Runner.RunSession` | A session that ignores its stop is killed at the grace and its end is still an end. | 3 — a stopping session never ends | silence_test.go, deathclass_test.go |
