@@ -133,14 +133,14 @@ func (p *podPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if m == nil {
 		return resp, err
 	}
-	reqs := p.c.api.Requests()
+	sent := sentBody(req)
 	var body struct {
 		Metadata struct {
 			Name   string
 			Labels map[string]string
 		} `json:"metadata"`
 	}
-	if json.Unmarshal(reqs[len(reqs)-1].Body, &body) != nil {
+	if json.Unmarshal(sent, &body) != nil {
 		return resp, err
 	}
 	p.c.mu.Lock()
@@ -193,4 +193,19 @@ func newWorkerEndpoint(t *testing.T, r *factoryd.Runner) *workerEndpoint {
 	t.Cleanup(srv.Close)
 	r.SetTestEndpoints(srv.Listener.Addr().(*net.TCPAddr).Port, "http://forgejo-http.forgejo.svc.cluster.local:3000")
 	return w
+}
+
+// sentBody is the body req sent, read again: the fake API server's last
+// request may be another goroutine's by the time the response is back.
+func sentBody(req *http.Request) []byte {
+	if req.GetBody == nil {
+		return nil
+	}
+	rc, err := req.GetBody()
+	if err != nil {
+		return nil
+	}
+	defer rc.Close()
+	b, _ := io.ReadAll(rc)
+	return b
 }
