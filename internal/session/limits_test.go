@@ -223,9 +223,10 @@ func TestAnUnsentNoteComesAgainUntilTheWorkerTakesIt(t *testing.T) {
 	}
 }
 
-// A raise of the card's agent time during the session is told in one room
-// line; where the session's window to the card's cap cuts the raise, the
-// line names the share of the minutes beside it.
+// A raise of the card's agent time during the session lengthens it past its
+// old deadline and is told in one room line; where the session's window to
+// the card's cap cuts the raise, the line names the share of the minutes
+// beside it.
 func TestARaiseIsToldInTheRoomLineWithTheShareTheWindowLeaves(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -237,6 +238,7 @@ func TestARaiseIsToldInTheRoomLineWithTheShareTheWindowLeaves(t *testing.T) {
 	res, err := w.drive(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 		Remaining: 5 * time.Minute, RoomExtra: time.Minute},
 		func() error {
+			started := time.Now()
 			i1, err := waitNote(w, budgetNote, 0)
 			if err != nil {
 				return err
@@ -275,13 +277,21 @@ func TestARaiseIsToldInTheRoomLineWithTheShareTheWindowLeaves(t *testing.T) {
 				}
 				return fmt.Errorf("the raise was never told: %q", posts)
 			}
+			// the raise lengthens the session: the window gives it 2 of the
+			// minutes, so it works on past its old 5-minute deadline
+			for i := 0; time.Since(started) < 5*time.Minute+30*time.Second; i++ {
+				w.moreLog("t1", commands(300+i, 1))
+				time.Sleep(tick)
+			}
 			w.moreLog("t1", resultLine(true, "done")+"\n")
 			return nil
 		}, commands(0, 1))
 	if err != nil {
 		t.Fatalf("RunSession: %v; posts %q", err, w.worker.Posts())
 	}
-	_ = res
+	if res.Outcome == factoryd.OutcomeWallClock {
+		t.Fatalf("the session ended at its old deadline despite the raise: %+v", res)
+	}
 	posts := w.worker.Posts()
 	var rooms []string
 	for _, p := range posts {

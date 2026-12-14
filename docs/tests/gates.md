@@ -120,3 +120,6 @@ session in what it reads (a face, a brief, a receipt, the timeline).
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
 | every gate read | a failed read waits instead of failing the run, and every gate error line masks the URL and the bearer | 4 | gatereads_test.go |
+| ModelReview | a card citing a design ruling is refused unless its clauses with the repository's other cards cover the ruling's screen after, and a clause the entry lacks, a citation stating none, an entry or a decisions file the document repository does not hold refuses it too, whatever the model judged | 6 | shipsruling_test.go |
+| every gate | an interim commit (the factory's work-in-progress push) is refused by the approval, the review, the audit, the checks wait and the merge, naming it, and nothing is opened or merged | 1 | wip_test.go |
+| Merge | a failed read of the head's commit errors so the workflow retries it: nothing merges, the approval stands, the second read merges | 1,3 | wip_test.go |

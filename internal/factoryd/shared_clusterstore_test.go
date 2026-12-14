@@ -20,10 +20,6 @@ type fakeClusterStore struct {
 
 var _ ClusterStore = (*fakeClusterStore)(nil)
 
-func newFakeClusterStore() *fakeClusterStore {
-	return &fakeClusterStore{deaths: map[string]PodDeath{}}
-}
-
 func (f *fakeClusterStore) AddPlatformIncidents(_ context.Context, in []PlatformIncident) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

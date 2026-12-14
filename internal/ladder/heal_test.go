@@ -75,13 +75,13 @@ func TestTheHealDecidesAMergeCaseOnItsApproval(t *testing.T) {
 	}
 	merge2 := w.caseByID(mergeID(t, w, denyID))
 	w.exec(`UPDATE approval_requests SET status = 'denied', decided_by = $2, decided_at = now(),
-		decision_note = $3 WHERE id = $1`, denyID, factoryd.FactoryDecider, factoryd.PgLeftQueue)
+		decision_note = $3 WHERE id = $1`, denyID, factoryd.FactoryDecider, leftQueue)
 	report, err = w.pg.ReconcileCases(ctx, demoRepo)
 	if err != nil || report.Withdrawn != 1 {
 		t.Fatalf("the heal = %+v, %v; want one withdrawal", report, err)
 	}
 	if got := w.caseByID(merge2.ID); got.Status != factoryd.CaseWithdrawn || got.Resolution == nil ||
-		got.Resolution.Action != "withdraw" || got.Resolution.Reason != factoryd.PgLeftQueue {
+		got.Resolution.Action != "withdraw" || got.Resolution.Reason != leftQueue {
 		t.Fatalf("the denied merge case is %+v, want it withdrawn by the queue's leave", got)
 	}
 }
@@ -142,3 +142,6 @@ func (w *world) openMerge(taskID, head string) int64 {
 	}
 	return id
 }
+
+// leftQueue is the reason a card that left the merge queue red withdraws its case with.
+const leftQueue = "the checks are still red after the merge queue's turns"

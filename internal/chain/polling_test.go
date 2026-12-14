@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -41,9 +42,11 @@ func TestANudgeTicksOneRepositoryNow(t *testing.T) {
 	for range 100 {
 		r.poller.Nudge(pollCode)
 	}
-	await(t, "the nudged tick", r.hasRows(pollCode, 2))
+	want := []row{{0, c2, run2.ID, run2.Index, "success"}, {12, c2, run2.ID, run2.Index, "success"}}
+	// the tick writes the pull request's row before main's: wait for both
+	await(t, "the nudged tick", func() bool { return slices.Equal(r.rows(pollCode), want) })
 	stop()
-	r.wantRows(pollCode, row{0, c2, run2.ID, run2.Index, "success"}, row{12, c2, run2.ID, run2.Index, "success"})
+	r.wantRows(pollCode, want...)
 }
 
 // A project list that cannot be read fails the tick: Run logs it once

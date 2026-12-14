@@ -722,3 +722,40 @@ func TestTheFactorysOwnNamespacesRouteLikeAProjects(t *testing.T) {
 		t.Fatalf("alert rows %+v", rows)
 	}
 }
+
+// An alert on a deployment of the factory's own namespace reproduces at the
+// commit its newest recorded roll made live, not at main's head, which may
+// have moved past it; the card's work still starts from main's head, and a
+// deployment no roll records reproduces at main's head too.
+func TestAnAlertOnTheFactoryReproducesAtItsDeployedCommit(t *testing.T) {
+	r := newAlertRig(t, "alerts")
+	alertsSeedProjects(r)
+	ctx := t.Context()
+	at := time.Date(2026, 9, 28, 19, 0, 0, 0, time.UTC)
+	for _, roll := range []factoryd.Roll{
+		{SHA: "older", Image: "factory-gateway", Deployment: "factory-gateway", PushedAt: at, AppliedAt: at, LiveAt: at},
+		{SHA: "live", Image: "factory-gateway", Deployment: "factory-gateway", PushedAt: at.Add(time.Hour), AppliedAt: at.Add(time.Hour), LiveAt: at.Add(time.Hour)},
+	} {
+		if _, err := r.pg.RecordRoll(ctx, roll); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gateway := sigAlert("firing", "fp-gw", factoryNamespace, alertsFiredAt, alertsNeverEnds)
+	gateway["labels"].(map[string]string)["service.name"] = "factory-gateway"
+	unrolled := sigAlert("firing", "fp-other", factoryNamespace, alertsFiredAt, alertsNeverEnds)
+	unrolled["labels"].(map[string]string)["alertname"] = "a slow query"
+	unrolled["labels"].(map[string]string)["service.name"] = "factoryd"
+	alertsDeliver(r, gateway, unrolled)
+	cards := map[string]factoryd.Task{}
+	for _, task := range alertsTasks(r) {
+		cards[strings.SplitN(task.Objective, "\n", 2)[0]] = task
+	}
+	head := r.fj.Branch(codeRepo, "main")
+	gw := cards["Look into the alert 5xx rate above 5 % on factory-gateway"]
+	if gw.ReproBase != "live" || gw.SHA != head {
+		t.Errorf("the gateway's card reproduces at %q from %q, want the live roll's commit from main's head %q", gw.ReproBase, gw.SHA, head)
+	}
+	if other := cards["Look into the alert a slow query on factoryd"]; other.ReproBase != head {
+		t.Errorf("factoryd's card reproduces at %q, want main's head %q: no roll of it is recorded", other.ReproBase, head)
+	}
+}

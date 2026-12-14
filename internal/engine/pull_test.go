@@ -1,0 +1,77 @@
+package engine_test
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+)
+
+// A card's end hands its freed slot to its project's queued cards, the
+// filing order, the issue number breaking a same-second tie, and the pull
+// stops at the bound with the refusal on the row it left.
+func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
+	ctx := context.Background()
+	base := time.Now()
+	card := func(id string, issue int64, at time.Time) factoryd.Task {
+		return factoryd.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo,
+			Status: "queued", CreatedAt: at, IssueNumber: issue}
+	}
+	t.Run("the end pulls the next queued card", func(t *testing.T) {
+		w := newWorld(t, 1, nil)
+		w.task(factoryd.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
+			Status: "running", CreatedAt: base, IssueNumber: 1})
+		w.task(card("t-q", 2, base.Add(time.Minute)))
+		if err := w.runAct(factoryd.ActivityFinish, "t-done", "done", ""); err != nil {
+			t.Fatalf("Finish: %v", err)
+		}
+		if got := w.flows.started; !slices.Equal(got, []string{"t-q"}) {
+			t.Fatalf("starts = %v, want the freed slot to start the queued card", got)
+		}
+		q, _, _ := w.pg.Task(ctx, "t-q")
+		if q.AdmittedAt == nil {
+			t.Fatal("the pulled card carries no admission stamp")
+		}
+	})
+	t.Run("a same-second burst is admitted in issue order", func(t *testing.T) {
+		w := newWorld(t, 1, nil)
+		same := base.Truncate(time.Second)
+		w.task(factoryd.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
+			Status: "running", CreatedAt: same.Add(-time.Minute), IssueNumber: 1})
+		w.task(card("t-aaa", 652, same)) // its id sorts first, its issue last
+		w.task(card("t-zzz", 651, same))
+		listed, err := w.pg.ListQueuedByRepository(ctx, repo)
+		if err != nil || len(listed) != 2 || listed[0].ID != "t-zzz" {
+			t.Fatalf("queue order %v (%v), want t-zzz first: the issue number breaks the tie", listed, err)
+		}
+		if err := w.runAct(factoryd.ActivityFinish, "t-done", "done", ""); err != nil {
+			t.Fatalf("Finish: %v", err)
+		}
+		if got := w.flows.started; !slices.Equal(got, []string{"t-zzz"}) {
+			t.Fatalf("starts = %v, want the smaller issue number of the same second", got)
+		}
+		later, _, _ := w.pg.Task(ctx, "t-aaa")
+		if later.AdmittedAt != nil {
+			t.Fatal("the same-second card with the larger issue took the only slot")
+		}
+	})
+	t.Run("the pull stops at the bound", func(t *testing.T) {
+		w := newWorld(t, 1, nil)
+		w.task(factoryd.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
+			Status: "running", CreatedAt: base, IssueNumber: 1})
+		w.task(card("t-q1", 2, base.Add(time.Minute)))
+		w.task(card("t-q2", 3, base.Add(2*time.Minute)))
+		if err := w.runAct(factoryd.ActivityFinish, "t-done", "done", ""); err != nil {
+			t.Fatalf("Finish: %v", err)
+		}
+		if got := w.flows.started; !slices.Equal(got, []string{"t-q1"}) {
+			t.Fatalf("starts = %v, want the oldest queued card alone", got)
+		}
+		q2, _, _ := w.pg.Task(ctx, "t-q2")
+		if q2.AdmittedAt != nil || q2.QueueReason != "work bound 1 of 1" {
+			t.Fatalf("the third card: admitted %v, reason %q; want unstamped at the bound's reason", q2.AdmittedAt, q2.QueueReason)
+		}
+	})
+}
