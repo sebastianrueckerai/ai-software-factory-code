@@ -235,3 +235,35 @@ func TestAClosedStoreFailsEveryTokenCall(t *testing.T) {
 		t.Error("SideConversation answered no error")
 	}
 }
+
+// Deleting a conversation frees the thread of the token that claimed it, and
+// only that: another token, another human's and another project's keep theirs.
+func TestDeletingAConversationFreesItsTokensThread(t *testing.T) {
+	s, ctx := pgStore(t), t.Context()
+	own, other, alices := addToken(t, s, "h1", "sebastian"), addToken(t, s, "h2", "sebastian"), addToken(t, s, "h3", "alice")
+	web := chatToken("h4", "sebastian")
+	web.Repository = "acme/web"
+	webID, err := s.AddChatToken(ctx, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		id, n             int64
+		repository, login string
+	}{{own, 2, "acme/app", "sebastian"}, {other, 3, "acme/app", "sebastian"}, {alices, 2, "acme/app", "alice"}, {webID, 2, "acme/web", "sebastian"}} {
+		if _, err := s.AddChatMessage(ctx, c.repository, c.login, factoryd.ChatMessage{Role: "user", Content: "hi", Conversation: c.n}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.ClaimChatTokenConversation(ctx, c.id, c.n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := s.DeleteConversation(ctx, "acme/app", "sebastian", 2); err != nil {
+		t.Fatal(err)
+	}
+	for hash, want := range map[string]int64{"h1": 0, "h2": 3, "h3": 2, "h4": 2} {
+		if got, _, err := s.ChatTokenByHash(ctx, hash); err != nil || got.Conversation != want {
+			t.Errorf("token %s's conversation = %d, %v; want %d", hash, got.Conversation, err, want)
+		}
+	}
+}

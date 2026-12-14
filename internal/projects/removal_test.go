@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -414,5 +415,28 @@ func TestARemovalOfAProjectWithoutAGitHubExportSaysSo(t *testing.T) {
 	}
 	if r.hasProject(t) {
 		t.Fatal("the row lives")
+	}
+}
+
+// A project registered again in the month of its removal gets a chat task of
+// its own: the removed registration's closed chat keeps its id and its history.
+func TestAProjectRegisteredAgainAfterItsRemovalGetsItsOwnChat(t *testing.T) {
+	ctx := context.Background()
+	r := newRemovalRig(t)
+	if _, err := r.rem.Remove(ctx, "demo-app", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.DB().ExecContext(ctx, `INSERT INTO projects (name, created_at) VALUES ('demo-app', now() + interval '1 minute')`); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := r.store.EnsureChatTask(ctx, "demo-app", "demo-app/demo-app", 1, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chat.ID == r.chat || chat.Status != "running" || chat.Repository != "demo-app/demo-app" {
+		t.Fatalf("new chat %s %s on %s, old %s; want its own running chat on the live name", chat.ID, chat.Status, chat.Repository, r.chat)
+	}
+	if old, _, err := r.store.Task(ctx, r.chat); err != nil || old.Status != "closed" {
+		t.Fatalf("the removed registration's chat: %s, %v; want closed", old.Status, err)
 	}
 }

@@ -23,6 +23,7 @@ the replan is the planning part's.
 | Reconcile | a report card's run is told from a coding one and, restarted after the console answered its stops, gets each resolved case's answer back oldest first, the open stop's question and choices, and a cap stop's wait | 2,3 | the human on the stop (an answer asked twice, a report card that waits for an answer it was given) | reconcile_report_test.go |
 | HealPass | the heal ends each open report task whose card is gone as closed with that reason and tells each unfinished run, and leaves a final report task, a plan's cut work card, a living card's report task and a replan's prover alone | 3 | the factory (a report session that runs on for a card that ended) | heal_report_test.go |
 | SetState | the card's state moves through its allowed transitions: the row follows the move, a move the state forbids is refused with the row kept, and a finishing card refuses a further move terminally | 2,6 | the human on the board (a card that shows a state it is not in) | state_test.go |
+| Reconcile | a card of a pull request the factory opened takes its pull request from the number on its row, whatever branch it stands on: open it is adopted at its head, merged the card is told so, with no number it adopts none; a card on the human lane has no run | 2,3 | the factory (a factory pull request that is never gated, or a card that opens a second one) | factorypr_test.go |
 
 ## The session loop
 
@@ -36,6 +37,7 @@ the replan is the planning part's.
 | Funding | a session whose opening the budget cannot pay is not started: the floor prices the session's opening on its model, and an answer to a raise funds it | 4 | the factory (a call the gateway must refuse, paid for) | funding_test.go |
 | SignalHeld | a human's hold stops the running session, gives its slot back and parks the card; the release card's end starts the next session; a frozen card and a provider backoff take the hold | 3,4 | the factory (a held card that keeps spending, or never resumes) | holds_test.go |
 | AwaitRoom | the wait for a node's room is a step of its own before every session | 4 | the factory (a card whose whole agent time is burned waiting for a node) | roomstep_test.go |
+| TaskWorkflow | a human's comment at a card stopped on its session cap, its agent-time cap or its budget floor starts no session and the run asks the stop again; at an agent's own question with room left it starts the next session with the comment among its answers | 3 | the human on the ask (a reply that spends past a cap, or one that is lost) | reply_test.go |
 
 ## The answers
 
@@ -53,6 +55,7 @@ the replan is the planning part's.
 | runStage | the review, the audit and the reproduction run beside the checks wait; red checks cancel what waits beside them, and the issue's close decides over an awaited gate | 1 | the factory (a merge decided on a gate that never ran) | beside_test.go |
 | runStage | an outsider's card is screened before its first session: a suspect screening waits for a human, whose noise verdict runs the session; the card's answers are screened before the next session reads them; a failed screening escalation judges nothing more | 6 | the human on the ask (a stranger's prompt answered by an agent session) | screening_test.go |
 | runStage | a head a gate finds the pull request on after its stages judged another restarts every gate on it, and the checks are read on the adopted head | 1,3 | the factory (a head that skips the gates it has not passed) | restart_test.go |
+| runStage | a card of a pull request the factory opened runs its pull request through the gates from running to review with no session, no branch write and no new pull request, and one with no pull request linked fails at once; its red checks and the review's concerns go to a human's ask that names each, a pending head is waited out and asked on its conclusion, a re-run asks again on the new head, and a change request closes it with the reviewer's words | 1,3 | the human on the merge ask (a factory pull request that waits on an agent no one started) | factorypr_test.go |
 
 ## Interim heads and the merge queue
 
@@ -89,6 +92,8 @@ the replan is the planning part's.
 | Completion | the end closes the card's spend, blocks its LiteLLM keys and revokes its tokens before done; the spend settles upward against the gateway within the window, and a failed revocation stays closing for the retry | 4,1 | the factory (a card done whose keys still call models, tokens left live) | completion_test.go |
 | LiteLLMAdmin | blocking a card's keys spares the factoryd slot key and walks every page; the proxy budget backstop reads the spend, the max and its reset | 4 | the factory (a card's spend that no block stops) | litellm_test.go |
 | SessionTimeOf | a session's transcript reads as its time rows by tool and command class, the rows the panel shows | 2 | the human at the panel (a session whose time the panel shows wrong) | sessiontime_test.go |
+| Finish | a card's end judges the SigNoz alert it carries: merged real, its issue closed unmerged noise, given up unjudged | 6 | the human on the alerts screen (a fixed alert read as noise, or the reverse) | alertverdict_test.go |
+| Finish | a failed card's end carries the reason its issue comment gives, so the poke that tells the human names it without the gate's code word | 6 | the human told of the failure | finish_test.go |
 
 ## The client side
 
