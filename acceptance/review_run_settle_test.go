@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	aiharness "github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // accReproKube scripts the reproduction pods the review's settling runs
@@ -36,12 +37,12 @@ func (k *accReproKube) CreatePod(_ context.Context, _, name string, spec map[str
 	return nil
 }
 
-func (k *accReproKube) PodDiagnosis(context.Context, string, string) (factoryd.PodDiagnosis, error) {
-	return factoryd.PodDiagnosis{Phase: "Running"}, nil
+func (k *accReproKube) PodDiagnosis(context.Context, string, string) (kube.PodDiagnosis, error) {
+	return kube.PodDiagnosis{Phase: "Running"}, nil
 }
 
-func (k *accReproKube) PodStatus(context.Context, string, string) (string, int32, factoryd.PodWait, error) {
-	return "Succeeded", 0, factoryd.PodWait{}, nil
+func (k *accReproKube) PodStatus(context.Context, string, string) (string, int32, kube.PodWait, error) {
+	return "Succeeded", 0, kube.PodWait{}, nil
 }
 
 func (k *accReproKube) PodLog(_ context.Context, _, name string) (io.ReadCloser, error) {

@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -150,11 +151,11 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	b.fj.HoldDownloads("upstream")
 	b.fj.Before("/api/packages/upstream/", b.storeRead)
 	b.kube = kubetest.New(t)
-	old := factoryd.SaDirForTest(b.kube.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(b.kube.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", b.kube.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", b.kube.Port)
-	kube, err := factoryd.NewInClusterKube()
+	kube, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}

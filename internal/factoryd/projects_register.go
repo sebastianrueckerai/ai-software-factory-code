@@ -24,19 +24,20 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // ProjectKube is the slice of the Kubernetes API registration uses.
 type ProjectKube interface {
-	Apply(ctx context.Context, path string, obj map[string]any) (Change, error)
+	Apply(ctx context.Context, path string, obj map[string]any) (kube.Change, error)
 	GetSecretData(ctx context.Context, namespace, name string) (map[string]string, error)
-	Deployments(ctx context.Context, namespace string) ([]DeploymentState, error)
+	Deployments(ctx context.Context, namespace string) ([]kube.DeploymentState, error)
 	NamespaceLabel(ctx context.Context, name, key string) (string, error)
 	// SecretsByLabels lists namespace's Secrets that carry every label of
 	// labels.
-	SecretsByLabels(ctx context.Context, namespace string, labels map[string]string) ([]KubeSecret, error)
+	SecretsByLabels(ctx context.Context, namespace string, labels map[string]string) ([]kube.KubeSecret, error)
 }
 
 // Registrar keeps every project's objects. A
@@ -146,7 +147,6 @@ const AdminSecret = "factory/forgejo-admin" // #nosec G101 -- a secret's path, n
 
 // Project objects' fixed names.
 const (
-	ProjectLabel = "factory/project"
 	// ObjectsLabel=seed marks a seed project's namespace: the infra
 	// repository's, never factoryd's to act in (k8s/factoryd.yaml).
 	ObjectsLabel      = "factory/objects"
@@ -194,7 +194,7 @@ const (
 )
 
 // Waiting is an object that needs the project's registration first.
-const Waiting Change = "waiting: registration makes it with the Forgejo admin's login from OpenBao"
+const Waiting kube.Change = "waiting: registration makes it with the Forgejo admin's login from OpenBao"
 
 type reconcileRun struct {
 	r    *Registrar
@@ -206,7 +206,7 @@ type reconcileRun struct {
 	copying bool
 }
 
-func (run *reconcileRun) line(object string, c Change) {
+func (run *reconcileRun) line(object string, c kube.Change) {
 	run.unclean = run.unclean || !cleanLine(c)
 	log.Printf("project %s: %s: %s", run.p.Name, object, c)
 }
@@ -214,9 +214,9 @@ func (run *reconcileRun) line(object string, c Change) {
 // cleanLine reports whether c leaves its object in place: created,
 // updated, no change, ensured or ready (stage11-design.md section 5,
 // "Board ready").
-func cleanLine(c Change) bool {
+func cleanLine(c kube.Change) bool {
 	verb, _, _ := strings.Cut(string(c), " ")
-	return c == Unchanged || slices.Contains([]string{string(Created), string(Updated), "ensured", "ready"}, verb)
+	return c == kube.Unchanged || slices.Contains([]string{string(kube.Created), string(kube.Updated), "ensured", "ready"}, verb)
 }
 
 // fail records err for object and reports whether there was one.
@@ -369,7 +369,7 @@ func (r *Registrar) refreshStaging(ctx context.Context, p Project) {
 	switch {
 	case err != nil:
 		log.Printf("project %s: %s: %v", p.Name, object, err)
-	case c != Unchanged:
+	case c != kube.Unchanged:
 		run.line(object, c)
 	}
 }
@@ -469,22 +469,22 @@ func (run *reconcileRun) seed(ctx context.Context) {
 		run.line("webhook", c)
 	}
 	for _, ns := range run.p.Namespaces {
-		object := "namespace " + ns + " labels " + ProjectLabel + ", " + ObjectsLabel
-		label, err := run.r.Kube.NamespaceLabel(ctx, ns, ProjectLabel)
+		object := "namespace " + ns + " labels " + kube.ProjectLabel + ", " + ObjectsLabel
+		label, err := run.r.Kube.NamespaceLabel(ctx, ns, kube.ProjectLabel)
 		var objects string
 		if err == nil {
 			objects, err = run.r.Kube.NamespaceLabel(ctx, ns, ObjectsLabel)
 		}
 		switch {
 		case errors.Is(err, kernel.ErrNotFound):
-			run.line(object, Change("missing: no namespace "+ns+"; the infra repository makes it"))
+			run.line(object, kube.Change("missing: no namespace "+ns+"; the infra repository makes it"))
 		case run.fail(object, err):
 		case label == run.p.Name && objects == policy.ObjectsSeed:
 			run.line(object, "present")
 		case label == "" && objects == "":
 			run.line(object, "missing: the infra repository sets them")
 		default:
-			run.line(object, Change(fmt.Sprintf("wrong: %q, %q, want %q, %q; the infra repository sets them", label, objects, run.p.Name, policy.ObjectsSeed)))
+			run.line(object, kube.Change(fmt.Sprintf("wrong: %q, %q, want %q, %q; the infra repository sets them", label, objects, run.p.Name, policy.ObjectsSeed)))
 		}
 	}
 }
@@ -493,14 +493,14 @@ func (run *reconcileRun) seed(ctx context.Context) {
 // never making one: the seed does. A read token whose user does not
 // administer the repository is refused the hooks (403): not checkable. A
 // token that no longer works (401) is an error.
-func (run *reconcileRun) seedWebhook(ctx context.Context) (Change, error) {
+func (run *reconcileRun) seedWebhook(ctx context.Context) (kube.Change, error) {
 	token := run.r.Forgejo.Access(run.p).Read
 	if token == "" {
 		return "", fmt.Errorf("the file's tokens.read %q is no secret factoryd holds", run.p.Tokens.Read)
 	}
 	hooks, err := run.r.Forgejo.Hooks(ctx, run.p.Repo(), token)
-	if errors.Is(err, errForgejoForbidden) {
-		return Change("not checkable, no admin credential on " + run.p.Repository), nil
+	if errors.Is(err, kube.ErrForgejoForbidden) {
+		return kube.Change("not checkable, no admin credential on " + run.p.Repository), nil
 	}
 	if err != nil {
 		return "", fmt.Errorf("cannot read the hooks with %s: %w", run.p.Tokens.Read, err)
@@ -530,36 +530,36 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 		run.line(object, Waiting)
 		return nil, false
 	}
-	run.line(object, Unchanged)
+	run.line(object, kube.Unchanged)
 	steps := []struct {
 		object string
-		do     func() (Change, error)
+		do     func() (kube.Change, error)
 	}{
-		{"webhook", func() (Change, error) { return run.webhook(ctx) }},
-		{"collaborator " + f.BotUser, func() (Change, error) { return run.collaborator(ctx, f.BotUser) }},
-		{"collaborator " + MergeUser, func() (Change, error) { return run.collaborator(ctx, MergeUser) }},
-		{"collaborator " + GateUser, func() (Change, error) { return run.collaborator(ctx, GateUser) }},
-		{"collaborator " + ChatUser, func() (Change, error) { return run.collaborator(ctx, ChatUser) }},
+		{"webhook", func() (kube.Change, error) { return run.webhook(ctx) }},
+		{"collaborator " + f.BotUser, func() (kube.Change, error) { return run.collaborator(ctx, f.BotUser) }},
+		{"collaborator " + MergeUser, func() (kube.Change, error) { return run.collaborator(ctx, MergeUser) }},
+		{"collaborator " + GateUser, func() (kube.Change, error) { return run.collaborator(ctx, GateUser) }},
+		{"collaborator " + ChatUser, func() (kube.Change, error) { return run.collaborator(ctx, ChatUser) }},
 	}
 	for _, a := range run.approvers() {
 		steps = append(steps, struct {
 			object string
-			do     func() (Change, error)
-		}{"collaborator " + a, func() (Change, error) { return run.collaborator(ctx, a) }})
+			do     func() (kube.Change, error)
+		}{"collaborator " + a, func() (kube.Change, error) { return run.collaborator(ctx, a) }})
 	}
 	var deploy bool
 	steps = append(steps, []struct {
 		object string
-		do     func() (Change, error)
+		do     func() (kube.Change, error)
 	}{
-		{"collaborators", func() (Change, error) { return run.pruneCollaborators(ctx) }},
-		{"seed", func() (Change, error) { return run.seedFromTemplate(ctx) }},
-		{"protection main", func() (Change, error) {
+		{"collaborators", func() (kube.Change, error) { return run.pruneCollaborators(ctx) }},
+		{"seed", func() (kube.Change, error) { return run.seedFromTemplate(ctx) }},
+		{"protection main", func() (kube.Change, error) {
 			return run.protection(ctx, "main", Protection(run.p.MergeRule, run.approvers()))
 		}},
 		// Forgejo refuses to create a branch its protection covers, even from
 		// the API; roll.sh starts a missing deploy with the deploy key
-		{"branch " + DeployBranch, func() (Change, error) {
+		{"branch " + DeployBranch, func() (kube.Change, error) {
 			c, err := f.EnsureBranchFrom(ctx, repo, DeployBranch, "main")
 			deploy = c != NoMain
 			if err != nil {
@@ -570,14 +570,14 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 			}
 			return c, err
 		}},
-		{"protection " + DeployBranch, func() (Change, error) {
+		{"protection " + DeployBranch, func() (kube.Change, error) {
 			if !deploy {
 				return NoMain, nil
 			}
 			return run.protection(ctx, DeployBranch, DeployProtection())
 		}},
-		{"fork " + f.Fork(repo).String(), func() (Change, error) { return "ready", f.EnsureFork(ctx, repo) }},
-		{"labels", func() (Change, error) { return f.EnsureProjectLabels(ctx, repo.Owner, repo.Name, run.p.Tracks) }},
+		{"fork " + f.Fork(repo).String(), func() (kube.Change, error) { return "ready", f.EnsureFork(ctx, repo) }},
+		{"labels", func() (kube.Change, error) { return f.EnsureProjectLabels(ctx, repo.Owner, repo.Name, run.p.Tracks) }},
 	}...)
 	for _, step := range steps {
 		c, err := step.do()
@@ -602,7 +602,7 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 		}
 	}
 	for _, name := range []string{SecretRegistryUser, SecretRegistryPassword} {
-		c := Unchanged
+		c := kube.Unchanged
 		if !slices.Contains(names, name) {
 			c = Waiting
 		}
@@ -618,7 +618,7 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 // copy, gets main from its default branch, then only the template's
 // .forgejo/ files and AGENTS.md it lacks, the factory's CI, and, when it
 // has no deploy/, the template's deploy/ files, in one commit.
-func (run *reconcileRun) seedFromTemplate(ctx context.Context) (Change, error) {
+func (run *reconcileRun) seedFromTemplate(ctx context.Context) (kube.Change, error) {
 	f, p := run.r.Forgejo, run.p
 	has, err := f.ProjectBranchExists(ctx, p.Repo(), "main")
 	m, imported := Mirror{}, false
@@ -635,7 +635,7 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (Change, error) {
 	case err != nil:
 		return "", err
 	case has && (!imported || p.Template == ""):
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	case p.Template == "":
 		return "waiting: no template; main's first push starts the project", nil
 	case p.TemplateFiles == nil:
@@ -643,7 +643,7 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (Change, error) {
 	}
 	if _, protected, err := f.ProjectBranchProtection(ctx, p.Repo(), "main"); err != nil || protected {
 		if has {
-			return Unchanged, err
+			return kube.Unchanged, err
 		}
 		return "waiting: main's protection exists, which refuses the seed; push main's first commit", err
 	}
@@ -656,7 +656,7 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (Change, error) {
 		if err != nil {
 			return "", err
 		}
-		return Change(fmt.Sprintf("created %s from template %s", sha, p.Template)), nil
+		return kube.Change(fmt.Sprintf("created %s from template %s", sha, p.Template)), nil
 	}
 	deployed, err := f.ProjectFileExists(ctx, p.Repo(), "main", "deploy")
 	if err != nil {
@@ -681,13 +681,13 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (Change, error) {
 		}
 	}
 	if len(files) == 0 {
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
 	sha, err := f.CreateFiles(ctx, f.ProjectsToken, p.Repo(), "main", Attribution{Role: "registration"}, message, files)
 	if err != nil {
 		return "", err
 	}
-	return Change(fmt.Sprintf("created %s: %s from template %s", sha, strings.Join(slices.Sorted(maps.Keys(files)), ", "), p.Template)), nil
+	return kube.Change(fmt.Sprintf("created %s: %s from template %s", sha, strings.Join(slices.Sorted(maps.Keys(files)), ", "), p.Template)), nil
 }
 
 // renderTemplate renders p's template with p's values. deploy/ is what
@@ -706,7 +706,7 @@ func (r *Registrar) renderTemplate(p Project) (map[string][]byte, error) {
 
 // webhook keeps the hook to factoryd; the row keeps the sha256 of the
 // secret last set, so a re-seeded intake secret reaches the hook.
-func (run *reconcileRun) webhook(ctx context.Context) (Change, error) {
+func (run *reconcileRun) webhook(ctx context.Context) (kube.Change, error) {
 	repo := run.p.Repo()
 	hooks, err := run.r.Forgejo.ProjectHooks(ctx, repo)
 	if err != nil {
@@ -715,14 +715,14 @@ func (run *reconcileRun) webhook(ctx context.Context) (Change, error) {
 	secretHash := HashToken(run.r.WebhookSecret)
 	i := slices.IndexFunc(hooks, func(h Hook) bool { return h.Config.URL == run.r.WebhookURL })
 	events := run.r.hookEvents(ctx, hooks, i)
-	c, id := Created, int64(0)
+	c, id := kube.Created, int64(0)
 	if i >= 0 {
 		h := hooks[i]
 		if h.Active && h.Config.ContentType == "json" && run.p.HookSecretHash == secretHash &&
 			slices.Equal(slices.Sorted(slices.Values(h.Events)), slices.Sorted(slices.Values(events))) {
-			return Unchanged, nil
+			return kube.Unchanged, nil
 		}
-		c, id = Updated, h.ID
+		c, id = kube.Updated, h.ID
 	}
 	if err := run.r.Forgejo.SaveProjectHook(ctx, repo, id, run.r.WebhookURL, run.r.WebhookSecret, events); err != nil {
 		return "", err
@@ -735,23 +735,23 @@ func (run *reconcileRun) webhook(ctx context.Context) (Change, error) {
 // Membership is read first: the permission a site admin reads as is admin
 // whether or not it is a collaborator, and Forgejo drops a
 // non-collaborator from the whitelists.
-func (run *reconcileRun) collaborator(ctx context.Context, user string) (Change, error) {
+func (run *reconcileRun) collaborator(ctx context.Context, user string) (kube.Change, error) {
 	f, repo := run.r.Forgejo, run.p.Repo()
 	is, err := f.IsCollaborator(ctx, repo, user)
 	if err != nil {
 		return "", err
 	}
 	if !is {
-		return Created, f.AddProjectCollaborator(ctx, repo, user, "write")
+		return kube.Created, f.AddProjectCollaborator(ctx, repo, user, "write")
 	}
 	perm, err := f.CollaboratorPermission(ctx, repo, user)
 	switch {
 	case err != nil:
 		return "", err
 	case perm == "write" || (perm == "admin" || perm == "owner") && user != ChatUser:
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
-	return Updated, f.AddProjectCollaborator(ctx, repo, user, "write")
+	return kube.Updated, f.AddProjectCollaborator(ctx, repo, user, "write")
 }
 
 // pruneCollaborators removes every direct collaborator who administers
@@ -759,7 +759,7 @@ func (run *reconcileRun) collaborator(ctx context.Context, user string) (Change,
 // the gate user, the chat user and the approvers: factoryd owns who
 // administers a factory project's repository, and a member, a
 // collaborator with write, stays.
-func (run *reconcileRun) pruneCollaborators(ctx context.Context) (Change, error) {
+func (run *reconcileRun) pruneCollaborators(ctx context.Context) (kube.Change, error) {
 	f, repo := run.r.Forgejo, run.p.Repo()
 	keep := append([]string{f.BotUser, MergeUser, GateUser, ChatUser}, run.approvers()...)
 	users, err := f.ProjectCollaborators(ctx, repo)
@@ -784,9 +784,9 @@ func (run *reconcileRun) pruneCollaborators(ctx context.Context) (Change, error)
 		gone = append(gone, u)
 	}
 	if len(gone) == 0 {
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
-	return Change("removed " + strings.Join(gone, ", ")), nil
+	return kube.Change("removed " + strings.Join(gone, ", ")), nil
 }
 
 // Protection is main's protection for a project: the code repository's
@@ -828,22 +828,22 @@ func DeployProtection() BranchProtection {
 // its workflows are the ones it was created with from main.
 const ProtectedWorkflows = ".forgejo/**;.gitea/**;.github/**"
 
-func (run *reconcileRun) protection(ctx context.Context, branch string, want BranchProtection) (Change, error) {
+func (run *reconcileRun) protection(ctx context.Context, branch string, want BranchProtection) (kube.Change, error) {
 	have, exists, err := run.r.Forgejo.ProjectBranchProtection(ctx, run.p.Repo(), branch)
 	switch {
 	case err != nil:
 		return "", err
 	case !exists:
-		return Created, run.r.Forgejo.SaveProjectBranchProtection(ctx, run.p.Repo(), branch, want, false)
+		return kube.Created, run.r.Forgejo.SaveProjectBranchProtection(ctx, run.p.Repo(), branch, want, false)
 	case have.equal(want):
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
-	return Updated, run.r.Forgejo.SaveProjectBranchProtection(ctx, run.p.Repo(), branch, want, true)
+	return kube.Updated, run.r.Forgejo.SaveProjectBranchProtection(ctx, run.p.Repo(), branch, want, true)
 }
 
 // deployKey keeps one write deploy key, its private half only in the
 // Actions secret DEPLOY_KEY; a key or secret missing makes both anew.
-func (run *reconcileRun) deployKey(ctx context.Context, secrets []string) (Change, error) {
+func (run *reconcileRun) deployKey(ctx context.Context, secrets []string) (kube.Change, error) {
 	f, repo := run.r.Forgejo, run.p.Repo()
 	keys, err := f.DeployKeys(ctx, repo)
 	if err != nil {
@@ -856,7 +856,7 @@ func (run *reconcileRun) deployKey(ctx context.Context, secrets []string) (Chang
 		}
 	}
 	if len(ours) == 1 && !ours[0].ReadOnly && slices.Contains(secrets, SecretDeployKey) {
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
 	for _, k := range ours {
 		if err := f.DeleteDeployKey(ctx, repo, k.ID); err != nil {
@@ -874,9 +874,9 @@ func (run *reconcileRun) deployKey(ctx context.Context, secrets []string) (Chang
 		return "", err
 	}
 	if len(ours) > 0 || slices.Contains(secrets, SecretDeployKey) {
-		return Updated, nil
+		return kube.Updated, nil
 	}
-	return Created, nil
+	return kube.Created, nil
 }
 
 // NewDeployKey is an ed25519 key pair: the authorized_keys line and the
@@ -899,7 +899,7 @@ func NewDeployKey(comment string) (public, private string, err error) {
 
 // hostKey keeps FACTORY_SSH_HOST_KEY at the key a scan finds now; the row
 // keeps its hash, since a secret cannot be read back.
-func (run *reconcileRun) hostKey(ctx context.Context, secrets []string) (Change, error) {
+func (run *reconcileRun) hostKey(ctx context.Context, secrets []string) (kube.Change, error) {
 	key, err := run.r.HostKey(ctx)
 	if err != nil {
 		return "", err
@@ -907,7 +907,7 @@ func (run *reconcileRun) hostKey(ctx context.Context, secrets []string) (Change,
 	hash := HashToken(key)
 	has := slices.Contains(secrets, SecretSSHHostKey)
 	if has && run.p.HostKeyHash == hash {
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
 	if err := run.r.Forgejo.PutActionSecret(ctx, run.p.Repo(), SecretSSHHostKey, key); err != nil {
 		return "", err
@@ -916,9 +916,9 @@ func (run *reconcileRun) hostKey(ctx context.Context, secrets []string) (Change,
 		return "", err
 	}
 	if has {
-		return Updated, nil
+		return kube.Updated, nil
 	}
-	return Created, nil
+	return kube.Created, nil
 }
 
 // staging keeps STAGING_URL, the staging Service's address (the
@@ -929,7 +929,7 @@ func (run *reconcileRun) hostKey(ctx context.Context, secrets []string) (Change,
 // already there left out (the file's entry wins). A key that is no shell
 // name gets a comment line instead; the row keeps their hash. Forgejo
 // refuses an empty secret, so with no line at all it gets a comment line.
-func (run *reconcileRun) staging(ctx context.Context, secrets []string) (Change, error) {
+func (run *reconcileRun) staging(ctx context.Context, secrets []string) (kube.Change, error) {
 	p := run.p
 	e, _ := p.Staging()
 	var lines strings.Builder
@@ -952,7 +952,7 @@ func (run *reconcileRun) staging(ctx context.Context, secrets []string) (Change,
 			}
 			var ok bool
 			if v, ok = data[key]; !ok {
-				return Change("waiting: " + e.Namespace + " has no secret " + entry + " yet"), nil
+				return kube.Change("waiting: " + e.Namespace + " has no secret " + entry + " yet"), nil
 			}
 		}
 		add(entry, key, v)
@@ -961,7 +961,7 @@ func (run *reconcileRun) staging(ctx context.Context, secrets []string) (Change,
 	if err != nil {
 		return "", err
 	}
-	slices.SortFunc(flux, func(a, b KubeSecret) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(flux, func(a, b kube.KubeSecret) int { return strings.Compare(a.Name, b.Name) })
 	for _, s := range flux {
 		for _, key := range slices.Sorted(maps.Keys(s.Data)) {
 			if s.Type == "Opaque" && !seen[key] {
@@ -976,7 +976,7 @@ func (run *reconcileRun) staging(ctx context.Context, secrets []string) (Change,
 	hash := HashToken(url + "\n" + lines.String())
 	has := slices.Contains(secrets, SecretStagingURL) && slices.Contains(secrets, SecretStagingSecrets)
 	if has && p.StagingHash == hash {
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
 	f := run.r.Forgejo
 	if err := errors.Join(f.PutActionSecret(ctx, p.Repo(), SecretStagingURL, url),
@@ -987,18 +987,18 @@ func (run *reconcileRun) staging(ctx context.Context, secrets []string) (Change,
 		return "", err
 	}
 	if has {
-		return Updated, nil
+		return kube.Updated, nil
 	}
-	return Created, nil
+	return kube.Created, nil
 }
 
 // readToken keeps FACTORY_READ_TOKEN and its hash on the row. A secret or
 // hash missing makes a new token; only the reconcile that stores its hash
 // sets the secret, so two racing never leave them apart.
-func (run *reconcileRun) readToken(ctx context.Context, secrets []string) (Change, error) {
+func (run *reconcileRun) readToken(ctx context.Context, secrets []string) (kube.Change, error) {
 	has := slices.Contains(secrets, SecretFactoryRead)
 	if has && run.p.ReadTokenHash != "" {
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
 	store := run.r.Store
 	if run.p.ReadTokenHash != "" {
@@ -1020,9 +1020,9 @@ func (run *reconcileRun) readToken(ctx context.Context, secrets []string) (Chang
 	}
 	run.p.ReadTokenHash = hash
 	if has {
-		return Updated, nil
+		return kube.Updated, nil
 	}
-	return Created, nil
+	return kube.Created, nil
 }
 
 func (run *reconcileRun) apply(ctx context.Context, object, path string, obj map[string]any) bool {
@@ -1036,14 +1036,14 @@ func (run *reconcileRun) apply(ctx context.Context, object, path string, obj map
 
 func (run *reconcileRun) cluster(ctx context.Context) {
 	p := run.p
-	labels := map[string]string{ProjectLabel: p.Name}
+	labels := map[string]string{kube.ProjectLabel: p.Name}
 	for _, ns := range p.Namespaces {
 		core := "/api/v1/namespaces/" + ns
 		rbac := "/apis/rbac.authorization.k8s.io/v1/namespaces/" + ns + "/rolebindings/"
 		if !run.apply(ctx, "namespace "+ns, core, map[string]any{
 			"apiVersion": "v1", "kind": "Namespace",
 			"metadata": map[string]any{"name": ns, "labels": map[string]string{
-				ProjectLabel: p.Name, "pod-security.kubernetes.io/enforce": "restricted"}},
+				kube.ProjectLabel: p.Name, "pod-security.kubernetes.io/enforce": "restricted"}},
 		}) {
 			continue
 		}
@@ -1216,7 +1216,7 @@ func (run *reconcileRun) generatedSecret(ctx context.Context, ns, entry string, 
 		return
 	}
 	if _, ok := data[key]; ok {
-		run.line(object, Unchanged)
+		run.line(object, kube.Unchanged)
 		return
 	}
 	b := make([]byte, 32)
@@ -1244,7 +1244,7 @@ func (run *reconcileRun) register(ctx context.Context, rotate bool) {
 	err := run.r.admin(ctx, &run.p, rotate)
 	run.copying = errors.Is(err, errCopying)
 	if run.copying {
-		run.line("registration", Change(err.Error()))
+		run.line("registration", kube.Change(err.Error()))
 		return
 	}
 	run.fail("registration", err)
@@ -1304,7 +1304,7 @@ func (r *Registrar) admin(ctx context.Context, p *Project, rotate bool) error {
 		return err
 	}
 	f, repo, org, ci := r.Forgejo, p.Repo(), p.Name, p.CIUser()
-	logged := func(object string, c Change, err error) error {
+	logged := func(object string, c kube.Change, err error) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", object, err)
 		}
@@ -1404,7 +1404,7 @@ func (r *Registrar) admin(ctx context.Context, p *Project, rotate bool) error {
 // fills whole; one with a commit was cut. A refused or cut copy's
 // repository is deleted by the admin, if a second read still finds it as
 // the first did, and the copy starts again.
-func (r *Registrar) ensureRepo(ctx context.Context, a AdminAuth, name string, repo Repo) (Change, error) {
+func (r *Registrar) ensureRepo(ctx context.Context, a AdminAuth, name string, repo Repo) (kube.Change, error) {
 	m, ok, err := Mirror{}, false, error(nil)
 	if r.Mirrors != nil {
 		m, ok, err = r.Mirrors.MirrorToken(ctx, name, MirrorImport)
@@ -1550,7 +1550,7 @@ func (r *Registrar) copy(ctx context.Context, a AdminAuth, name string, repo Rep
 // the token and says imported. A refused migrate leaves the row its token
 // and its start and says failed, the token taken out; one cut by ctx
 // writes nothing.
-func (r *Registrar) copied(ctx context.Context, name string, m Mirror, err error) (Change, error) {
+func (r *Registrar) copied(ctx context.Context, name string, m Mirror, err error) (kube.Change, error) {
 	if err == nil {
 		return r.imported(ctx, name, m)
 	}
@@ -1565,9 +1565,9 @@ func (r *Registrar) copied(ctx context.Context, name string, m Mirror, err error
 	return "", errors.Join(errors.New(msg), r.Mirrors.SetMirrorState(ctx, name, MirrorImport, "failed: "+textutil.Truncate(first, 120), msg, m.LastUpdate))
 }
 
-func (r *Registrar) imported(ctx context.Context, name string, m Mirror) (Change, error) {
+func (r *Registrar) imported(ctx context.Context, name string, m Mirror) (kube.Change, error) {
 	now := time.Now()
-	return Change("imported from " + m.Remote), errors.Join(r.Mirrors.SetMirrorToken(ctx, name, MirrorImport, ""),
+	return kube.Change("imported from " + m.Remote), errors.Join(r.Mirrors.SetMirrorToken(ctx, name, MirrorImport, ""),
 		r.Mirrors.SetMirrorState(ctx, name, MirrorImport, "imported "+Moment{At: now, Layout: LayoutStamp}.Words(), "", now))
 }
 

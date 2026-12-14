@@ -1,4 +1,4 @@
-package factoryd
+package kube
 
 import (
 	"regexp"
@@ -24,7 +24,7 @@ const uidPattern = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 var (
 	podUIDPattern     = regexp.MustCompile(`pod(` + uidPattern + `)`)
-	kubeUID           = regexp.MustCompile(`^(?:` + uidPattern + `)$`)
+	KubeUID           = regexp.MustCompile(`^(?:` + uidPattern + `)$`)
 	guardCgroup       = regexp.MustCompile(`"cgroup":\s*"([^"]*)"`)
 	killConstraint    = regexp.MustCompile(`constraint=([A-Z_]+)`)
 	killTaskMemcgPath = regexp.MustCompile(`task_memcg=([^,\s]*)`)

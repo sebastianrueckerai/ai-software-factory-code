@@ -1,14 +1,17 @@
-package kube_test
+package workflow_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -22,12 +25,27 @@ const (
 // heavy CI job (the code repository's test job, as its project file sizes
 // it).
 var (
-	smallNeed   = factoryd.PodNeed{Storage: 2 * gib, CPU: 250, Memory: gib}
-	codingNeed  = factoryd.PodNeed{Storage: 7 * gib, CPU: 500, Memory: 4 * gib}
-	heavyCINeed = factoryd.PodNeed{Storage: 6 * gib, CPU: 2000, Memory: 4500 * mib}
+	smallNeed   = kube.PodNeed{Storage: 2 * gib, CPU: 250, Memory: gib}
+	codingNeed  = kube.PodNeed{Storage: 7 * gib, CPU: 500, Memory: 4 * gib}
+	heavyCINeed = kube.PodNeed{Storage: 6 * gib, CPU: 2000, Memory: 4500 * mib}
 )
 
 var codeCaches = factoryd.CIRepo{AgentCache: "cache-agent-code", CacheGiB: 10}
+
+// kubeClient is the pod's client as NewInClusterKube builds it, pointed at the
+// fake server by the service address and the service-account mount.
+func kubeClient(t *testing.T, s *kubetest.Server) *kube.InClusterKube {
+	t.Helper()
+	old := kube.SaDirForTest(s.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
+	t.Setenv("KUBERNETES_SERVICE_HOST", s.Host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", s.Port)
+	k, err := kube.NewInClusterKube()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
 
 // putNode stores a Ready node with the allocatable quantities, its taints a
 // JSON list.
@@ -61,9 +79,9 @@ func prodNodes(t *testing.T) *kubetest.Server {
 // track "plan" runs small sessions, any other track coding sessions; card
 // id's session pods run in namespace ns-<id>.
 func placer(t *testing.T, api *kubetest.Server, repos ...factoryd.CIRepo) *factoryd.Placer {
-	return &factoryd.Placer{Kube: client(t, api),
+	return &factoryd.Placer{Kube: kubeClient(t, api),
 		Repos: func(context.Context) ([]factoryd.CIRepo, error) { return repos, nil },
-		Need: func(track string) factoryd.PodNeed {
+		Need: func(track string) kube.PodNeed {
 			if track == "plan" {
 				return smallNeed
 			}
@@ -74,7 +92,7 @@ func placer(t *testing.T, api *kubetest.Server, repos ...factoryd.CIRepo) *facto
 
 // takeAll promises need on p until no node has room for it, and says how
 // many it placed on each node.
-func takeAll(t *testing.T, p *factoryd.Placer, need factoryd.PodNeed) map[string]int {
+func takeAll(t *testing.T, p *factoryd.Placer, need kube.PodNeed) map[string]int {
 	t.Helper()
 	placed := map[string]int{}
 	for i := range 100 {
@@ -96,7 +114,7 @@ func takeAll(t *testing.T, p *factoryd.Placer, need factoryd.PodNeed) map[string
 func TestAloneTheNodesHoldAsManyPodsAsTheirMemoryFits(t *testing.T) {
 	api := prodNodes(t)
 	for name, c := range map[string]struct {
-		need factoryd.PodNeed
+		need kube.PodNeed
 		want map[string]int
 	}{
 		"small sessions":  {smallNeed, map[string]int{"sf-0": 6, "sf-1": 6, "sf-2": 7}},
@@ -217,10 +235,10 @@ func TestARefusalNamesTheResourceNoNodeHas(t *testing.T) {
 	}
 	api := kubetest.New(t)
 	putNode(api, "n0", "100Gi", "8", "1536Mi", "[]")
-	if _, _, why, _ := placer(t, api).Take(context.Background(), "ns/x", factoryd.PodNeed{Memory: 2 * gib}); why != "no node has 2Gi of memory free" {
+	if _, _, why, _ := placer(t, api).Take(context.Background(), "ns/x", kube.PodNeed{Memory: 2 * gib}); why != "no node has 2Gi of memory free" {
 		t.Errorf("why = %q", why)
 	}
-	if _, _, why, _ := placer(t, api).Take(context.Background(), "ns/x", factoryd.PodNeed{Memory: 1536*mib + 1}); why != "no node has 1536Mi of memory free" {
+	if _, _, why, _ := placer(t, api).Take(context.Background(), "ns/x", kube.PodNeed{Memory: 1536*mib + 1}); why != "no node has 1536Mi of memory free" {
 		t.Errorf("why = %q, want the need in whole Mi", why)
 	}
 }
@@ -338,7 +356,7 @@ func queueReason(t *testing.T, s *factoryd.PGStore, id string) string {
 func TestTheNodesAdmitMoreLightCardsThanHeavyOnes(t *testing.T) {
 	api := prodNodes(t)
 	for track, want := range map[string]int{"direct": 3, "plan": 19} {
-		s := pgStore(t)
+		s := newWorldStore(t)
 		w, _ := bounded(s, placer(t, api, codeCaches))
 		ids := cards(track, want+1)
 		if got := admit(t, s, w, track, ids...); got != want {
@@ -356,7 +374,7 @@ func TestTheNodesAdmitMoreLightCardsThanHeavyOnes(t *testing.T) {
 func TestEachHolderIsPlacedBeforeTheNewCard(t *testing.T) {
 	api := prodNodes(t)
 	for track, want := range map[string]int{"plan": 11, "direct": 1} {
-		s := pgStore(t)
+		s := newWorldStore(t)
 		w, _ := bounded(s, placer(t, api, codeCaches))
 		if got := admit(t, s, w, "direct", "h1", "h2"); got != 2 {
 			t.Fatalf("holders admitted = %d", got)
@@ -388,7 +406,7 @@ func TestAHolderWithoutAPodReservesItsNeed(t *testing.T) {
 		{[]string{"h1"}, "direct", true, false, "a heavy card beside one running session"},
 		{[]string{"h1", "h2"}, "direct", false, true, "a heavy card beside a running session and a promised one"},
 	} {
-		s := pgStore(t)
+		s := newWorldStore(t)
 		p := placer(t, api)
 		w, _ := bounded(s, p)
 		if got := admit(t, s, w, "direct", c.holders...); got != len(c.holders) {
@@ -411,13 +429,13 @@ func TestATaintedNodeHoldsNoCard(t *testing.T) {
 	api := prodNodes(t)
 	putNode(api, "sf-0", "89671164575", "7950m", "13240272Ki", `[{"key":"k","value":"v","effect":"NoSchedule"}]`)
 	putNode(api, "sf-1", "89671164575", "7950m", "13240272Ki", `[{"key":"k","value":"v","effect":"NoExecute"}]`)
-	s := pgStore(t)
+	s := newWorldStore(t)
 	w, _ := bounded(s, placer(t, api))
 	if got := admit(t, s, w, "direct", cards("a", 2)...); got != 1 {
 		t.Errorf("heavy cards with two tainted nodes = %d, want 1", got)
 	}
 	putNode(api, "sf-1", "89671164575", "7950m", "13240272Ki", `[{"key":"k","value":"v","effect":"PreferNoSchedule"}]`)
-	s = pgStore(t)
+	s = newWorldStore(t)
 	w, _ = bounded(s, placer(t, api))
 	if got := admit(t, s, w, "direct", cards("b", 3)...); got != 2 {
 		t.Errorf("heavy cards with a PreferNoSchedule taint = %d, want 2", got)
@@ -441,7 +459,7 @@ func TestTheScarcestResourceBindsTheCards(t *testing.T) {
 	} {
 		api := kubetest.New(t)
 		putNode(api, "a", c.storage, c.cpu, memory, "[]")
-		s := pgStore(t)
+		s := newWorldStore(t)
 		w, _ := bounded(s, placer(t, api, c.repos...))
 		if got := admit(t, s, w, "direct", cards(c.name, c.want+1)...); got != c.want {
 			t.Errorf("%s: cards admitted = %d, want %d", c.name, got, c.want)
@@ -454,7 +472,7 @@ func TestTheScarcestResourceBindsTheCards(t *testing.T) {
 // the project's own bound alone admits.
 func TestUnreadableNodesAdmitNothing(t *testing.T) {
 	api := prodNodes(t)
-	s := pgStore(t)
+	s := newWorldStore(t)
 	w, rec := bounded(s, placer(t, api))
 	api.Fail(kubetest.Status(500, "api down"))
 	if got := admit(t, s, w, "direct", "q1"); got != 0 {
@@ -466,7 +484,7 @@ func TestUnreadableNodesAdmitNothing(t *testing.T) {
 	if err := w.Start(context.Background(), "q1"); err != nil || len(rec.ids) != 1 {
 		t.Fatalf("starts %v, %v; want q1 once the nodes can be read", rec.ids, err)
 	}
-	s = pgStore(t)
+	s = newWorldStore(t)
 	w, _ = bounded(s, nil)
 	if got := admit(t, s, w, "direct", cards("n", 5)...); got != 5 {
 		t.Errorf("admitted %d with no nodes bound, want 5", got)
@@ -477,7 +495,7 @@ func TestUnreadableNodesAdmitNothing(t *testing.T) {
 // nodes can be read and have room for it beside the slot holders.
 func TestASlotFreeWakeWaitsForReadableNodesWithRoom(t *testing.T) {
 	api := prodNodes(t)
-	s := pgStore(t)
+	s := newWorldStore(t)
 	w, rec := bounded(s, placer(t, api))
 	if err := s.CreateTask(context.Background(), factoryd.Task{ID: "r", Kind: "agent", Track: "direct", Status: "queued", Repository: "o/app", IssueNumber: 1, BudgetEUR: 5}); err != nil {
 		t.Fatal(err)
@@ -489,4 +507,14 @@ func TestASlotFreeWakeWaitsForReadableNodesWithRoom(t *testing.T) {
 	if err := w.Signal(context.Background(), "r", factoryd.SignalSlotFree, factoryd.TaskSignal{}); err != nil || len(rec.ids) != 1 || rec.ids[0] != factoryd.SignalSlotFree+" r" {
 		t.Fatalf("on readable nodes: %v, %v; want the wake", rec.ids, err)
 	}
+}
+
+// captureLog sends the standard logger's lines to the returned buffer
+// until the test ends.
+func captureLog(t *testing.T) *bytes.Buffer {
+	var b bytes.Buffer
+	out := log.Writer()
+	log.SetOutput(&b)
+	t.Cleanup(func() { log.SetOutput(out) })
+	return &b
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 func init() {
@@ -244,7 +245,7 @@ func (a CardEditAnswer) Faults(input any) []string {
 
 // sentencesOf are text's sentences, each on one line, none empty.
 func sentencesOf(text string) []string {
-	text = oneLine(text)
+	text = textutil.OneLine(text)
 	if text == "" {
 		return nil
 	}

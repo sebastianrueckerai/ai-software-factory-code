@@ -1,4 +1,4 @@
-package factoryd
+package kube_test
 
 import (
 	"context"
@@ -6,12 +6,15 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"net/http"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -23,7 +26,7 @@ import (
 // after asAdmin, as factoryd (token and CA in FACTORYD_APISERVER_SA) after
 // asFactoryd.
 type k3sCluster struct {
-	*InClusterKube
+	*kube.InClusterKube
 	asAdmin, asFactoryd func()
 }
 
@@ -36,14 +39,13 @@ func newK3sCluster(t *testing.T) k3sCluster {
 	host, port, _ := net.SplitHostPort(addr)
 	t.Setenv("KUBERNETES_SERVICE_HOST", host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", port)
-	oldDir := saDir
-	saDir = admin
-	t.Cleanup(func() { saDir = oldDir })
-	kube, err := NewInClusterKube()
+	oldDir := kube.SaDirForTest(admin)
+	t.Cleanup(func() { kube.SaDirForTest(oldDir) })
+	kc, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return k3sCluster{InClusterKube: kube, asAdmin: func() { saDir = admin }, asFactoryd: func() { saDir = sa }}
+	return k3sCluster{InClusterKube: kc, asAdmin: func() { kube.SaDirForTest(admin) }, asFactoryd: func() { kube.SaDirForTest(sa) }}
 }
 
 // taskNamespace is a namespace factoryd makes as for a session, with its
@@ -68,8 +70,8 @@ func (c k3sCluster) taskNamespace(t *testing.T, ns, claim string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := retryForbidden(ctx, func() error {
-		return c.Create(ctx, "/api/v1/namespaces/"+ns+"/persistentvolumeclaims", cacheClaim(claim, policy.DefaultCacheGiB))
+	if err := kube.RetryForbidden(ctx, func() error {
+		return c.Create(ctx, "/api/v1/namespaces/"+ns+"/persistentvolumeclaims", kube.CacheClaim(claim, policy.DefaultCacheGiB))
 	}); err != nil {
 		t.Fatalf("factoryd's cache claim in %s: %v", ns, err)
 	}
@@ -86,11 +88,11 @@ func (c k3sCluster) notePod(t *testing.T, ns, name, claim, script string) {
 		"securityContext": map[string]any{"seccompProfile": map[string]any{"type": "RuntimeDefault"}},
 		"containers": []any{map[string]any{
 			"name": "c", "image": "busybox:1.37", "command": []any{"sh", "-c", script},
-			"volumeMounts": cacheMounts[:1],
+			"volumeMounts": kube.CacheMounts[:1],
 			"securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": 1000, "runAsGroup": 1000,
 				"allowPrivilegeEscalation": false, "capabilities": map[string]any{"drop": []any{"ALL"}}},
 		}},
-		"volumes": cacheVolumes(claim)[:1],
+		"volumes": kube.CacheVolumes(claim)[:1],
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func (c k3sCluster) notePod(t *testing.T, ns, name, claim, script string) {
 }
 
 // claimedVolumes are the volumes whose claim lives in namespace.
-func (c k3sCluster) claimedVolumes(t *testing.T, namespace string) []PersistentVolume {
+func (c k3sCluster) claimedVolumes(t *testing.T, namespace string) []kube.PersistentVolume {
 	t.Helper()
 	var list struct {
 		Items []struct {
@@ -130,13 +132,13 @@ func (c k3sCluster) claimedVolumes(t *testing.T, namespace string) []PersistentV
 			} `json:"status"`
 		} `json:"items"`
 	}
-	if err := c.getJSON(context.Background(), "/api/v1/persistentvolumes", &list); err != nil {
+	if _, err := c.Call(context.Background(), http.MethodGet, "/api/v1/persistentvolumes", nil, &list); err != nil {
 		t.Fatal(err)
 	}
-	var out []PersistentVolume
+	var out []kube.PersistentVolume
 	for _, it := range list.Items {
 		if it.Spec.ClaimRef.Namespace == namespace {
-			out = append(out, PersistentVolume{Name: it.Metadata.Name, StorageClass: it.Spec.StorageClassName, Phase: it.Status.Phase})
+			out = append(out, kube.PersistentVolume{Name: it.Metadata.Name, StorageClass: it.Spec.StorageClassName, Phase: it.Status.Phase})
 		}
 	}
 	return out
@@ -201,18 +203,18 @@ func TestCacheRightsOnAnAPIServer(t *testing.T) {
 		t.Helper()
 		// an expression that fails to evaluate refuses too, but by a policy bug
 		if err == nil || strings.Contains(err.Error(), "fails to evaluate") ||
-			!(errors.Is(err, ErrForbidden) || strings.Contains(err.Error(), "ValidatingAdmissionPolicy 'factory")) {
+			!(errors.Is(err, kube.ErrForbidden) || strings.Contains(err.Error(), "ValidatingAdmissionPolicy 'factory")) {
 			t.Errorf("%s: %v, want refused", name, err)
 		}
 	}
-	cacheVolumeOf := func(namespace string) (PersistentVolume, bool) {
+	cacheVolumeOf := func(namespace string) (kube.PersistentVolume, bool) {
 		t.Helper()
 		for _, pv := range c.claimedVolumes(t, namespace) {
-			if pv.StorageClass == CacheClass {
+			if pv.StorageClass == kube.CacheClass {
 				return pv, true
 			}
 		}
-		return PersistentVolume{}, false
+		return kube.PersistentVolume{}, false
 	}
 	await := func(what string, done func() bool) {
 		t.Helper()
@@ -227,8 +229,8 @@ func TestCacheRightsOnAnAPIServer(t *testing.T) {
 	c.taskNamespace(t, ns, claim)
 	claims := "/api/v1/namespaces/" + ns + "/persistentvolumeclaims"
 	c.asFactoryd()
-	refused("factoryd: a claim not named cache-*", c.Create(ctx, claims, cacheClaim("other", policy.DefaultCacheGiB)))
-	other := cacheClaim("cache-other", policy.DefaultCacheGiB)
+	refused("factoryd: a claim not named cache-*", c.Create(ctx, claims, kube.CacheClaim("other", policy.DefaultCacheGiB)))
+	other := kube.CacheClaim("cache-other", policy.DefaultCacheGiB)
 	other["spec"].(map[string]any)["storageClassName"] = "local-path"
 	refused("factoryd: a cache claim of another class", c.Create(ctx, claims, other))
 	for field, value := range map[string]any{
@@ -237,24 +239,24 @@ func TestCacheRightsOnAnAPIServer(t *testing.T) {
 		"dataSource":    map[string]any{"kind": "PersistentVolumeClaim", "name": claim},
 		"dataSourceRef": map[string]any{"kind": "PersistentVolumeClaim", "name": claim},
 	} {
-		pinned := cacheClaim("cache-pinned-"+strings.ToLower(field), policy.DefaultCacheGiB)
+		pinned := kube.CacheClaim("cache-pinned-"+strings.ToLower(field), policy.DefaultCacheGiB)
 		pinned["spec"].(map[string]any)[field] = value
 		refused("factoryd: a cache claim with "+field, c.Create(ctx, claims, pinned))
 	}
 
 	// anyone else, in factoryd's namespaces or their own (review-task113 I1)
 	c.asAdmin()
-	refused("admin: a factory-cache claim in a factory-agents namespace", c.Create(ctx, claims, cacheClaim("cache-ci-ai-software-factory-code", policy.DefaultCacheGiB)))
+	refused("admin: a factory-cache claim in a factory-agents namespace", c.Create(ctx, claims, kube.CacheClaim("cache-ci-ai-software-factory-code", policy.DefaultCacheGiB)))
 	if err := c.CreateNamespace(ctx, plain, map[string]string{"pod-security.kubernetes.io/enforce": "restricted"}); err != nil {
 		t.Fatal(err)
 	}
 	plainClaims := "/api/v1/namespaces/" + plain + "/persistentvolumeclaims"
-	refused("admin: a factory-cache claim in its own namespace", c.Create(ctx, plainClaims, cacheClaim("cache-ci-ai-software-factory-code", policy.DefaultCacheGiB)))
-	beta := cacheClaim("cache-beta", policy.DefaultCacheGiB)
+	refused("admin: a factory-cache claim in its own namespace", c.Create(ctx, plainClaims, kube.CacheClaim("cache-ci-ai-software-factory-code", policy.DefaultCacheGiB)))
+	beta := kube.CacheClaim("cache-beta", policy.DefaultCacheGiB)
 	delete(beta["spec"].(map[string]any), "storageClassName")
 	beta["metadata"].(map[string]any)["annotations"] = map[string]any{"volume.beta.kubernetes.io/storage-class": "factory-cache"}
 	refused("admin: a factory-cache claim by the beta annotation", c.Create(ctx, plainClaims, beta))
-	local := cacheClaim("data", policy.DefaultCacheGiB)
+	local := kube.CacheClaim("data", policy.DefaultCacheGiB)
 	local["spec"].(map[string]any)["storageClassName"] = "local-path"
 	if err := c.Create(ctx, plainClaims, local); err != nil {
 		t.Errorf("admin: a local-path claim: %v, want admitted", err)
@@ -284,12 +286,12 @@ func TestCacheRightsOnAnAPIServer(t *testing.T) {
 	}
 	await("the cache volume released", func() bool { pv, _ := cacheVolumeOf(ns); return pv.Phase == "Released" })
 	await("the other class's volume released", func() bool {
-		return slices.ContainsFunc(c.claimedVolumes(t, plain), func(pv PersistentVolume) bool { return pv.Name == static && pv.Phase == "Released" })
+		return slices.ContainsFunc(c.claimedVolumes(t, plain), func(pv kube.PersistentVolume) bool { return pv.Name == static && pv.Phase == "Released" })
 	})
 	refused("factoryd: delete a released volume of another class", c.DeletePersistentVolume(ctx, static))
-	deleteReleasedCaches(ctx, c)
+	kube.DeleteReleasedCaches(ctx, c)
 	await("the released cache volume deleted", func() bool { _, ok := cacheVolumeOf(ns); return !ok })
-	if !slices.ContainsFunc(c.claimedVolumes(t, plain), func(pv PersistentVolume) bool { return pv.Name == static }) {
+	if !slices.ContainsFunc(c.claimedVolumes(t, plain), func(pv kube.PersistentVolume) bool { return pv.Name == static }) {
 		t.Fatal("the sweep deleted another class's volume")
 	}
 

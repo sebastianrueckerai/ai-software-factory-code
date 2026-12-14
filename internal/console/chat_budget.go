@@ -3,12 +3,13 @@ package console
 import (
 	"context"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"

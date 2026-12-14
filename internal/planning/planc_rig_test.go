@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"

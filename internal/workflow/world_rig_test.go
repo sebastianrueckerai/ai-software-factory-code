@@ -9,12 +9,14 @@ import (
 	"sync"
 	"testing"
 
-	"go.temporal.io/sdk/testsuite"
 	"time"
+
+	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -291,13 +293,13 @@ func (g *workflowWorld) runActErr(name string, args ...any) (struct{}, error) {
 // kubeFake answers the Kube calls the activities make: every namespace
 // operation succeeds, so a healed end cleans up without a cluster.
 type kubeFake struct {
-	factoryd.Kube
+	kube.Kube
 }
 
 func (kubeFake) CreateNamespace(context.Context, string, map[string]string) error { return nil }
 
 func (kubeFake) DeleteNamespace(context.Context, string) error { return nil }
 
-func (kubeFake) PersistentVolumes(context.Context) ([]factoryd.PersistentVolume, error) {
+func (kubeFake) PersistentVolumes(context.Context) ([]kube.PersistentVolume, error) {
 	return nil, nil
 }

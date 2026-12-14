@@ -5,8 +5,9 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // A run Forgejo left blocked behind a job its zombie sweep failed is main's

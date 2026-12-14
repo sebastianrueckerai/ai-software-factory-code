@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -145,7 +146,7 @@ type world struct {
 	fj    *forgetest.Forgejo
 	f     *factoryd.Forgejo
 	obj   objects.ObjectStore
-	kube  *factoryd.InClusterKube
+	kube  *kube.InClusterKube
 	r     *factoryd.Runner
 	flows *flows
 	tree  policy.Tree
@@ -197,11 +198,11 @@ func newWorld(t *testing.T, wip int, change func(*policy.Tree, *factoryd.RunnerC
 	demo.WorkInProgress = wip
 	tree.Projects["demo"] = demo
 	kt := kubetest.New(t)
-	old := factoryd.SaDirForTest(kt.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(kt.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", kt.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", kt.Port)
-	kube, err := factoryd.NewInClusterKube()
+	kube, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatalf("NewInClusterKube: %v", err)
 	}

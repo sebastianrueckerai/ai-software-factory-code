@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -47,7 +48,7 @@ type world struct {
 	wf   *fakeFlows
 	tree policy.Tree
 	v    policy.Version
-	kube *factoryd.InClusterKube
+	kube *kube.InClusterKube
 }
 
 // ladderTree is the fixture tree: the factory's policy.yaml, the maintenance
@@ -221,11 +222,11 @@ func newWorldFor(t *testing.T, change func(*policy.Tree)) *world {
 	w := &world{t: t, pg: pg, wf: &fakeFlows{}, tree: tree}
 	kt := kubetest.New(t)
 	// the pod fake: a session's end forgets its namespace through it
-	old := factoryd.SaDirForTest(kt.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(kt.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", kt.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", kt.Port)
-	kube, err := factoryd.NewInClusterKube()
+	kube, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +289,7 @@ func (w *world) reTree(change func(*policy.Tree)) {
 
 // build makes the runner of the world's configuration over its fakes: the
 // tests that wrap one fake rebuild it.
-func (w *world) build(pg *factoryd.PGStore, kube *factoryd.InClusterKube) *factoryd.Runner {
+func (w *world) build(pg *factoryd.PGStore, kube *kube.InClusterKube) *factoryd.Runner {
 	w.t.Helper()
 	supervisor := &factoryd.SupervisorModel{GatewayURL: w.gw.URL, Token: "gw-token",
 		Budget: factoryd.TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384}}

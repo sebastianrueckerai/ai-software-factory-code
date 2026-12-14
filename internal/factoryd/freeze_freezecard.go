@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -528,7 +529,7 @@ func (w *FreezeCard) reopenOwed(ctx context.Context) error {
 			if _, err := w.giveUp(ctx, st, err); err != nil {
 				return err
 			}
-		case errors.Is(err, ErrRefused) && st != nil:
+		case errors.Is(err, kube.ErrRefused) && st != nil:
 			w.keep(st, err)
 		default:
 			log.Printf("freeze card: open issue #%d of %s again: %v: each pass tries it again", t.IssueNumber, t.Repository, maskedErr(err))
@@ -820,7 +821,7 @@ func (w *FreezeCard) event(ctx context.Context, ev FreezeEvent) error {
 // forgejoGone reports whether err is Forgejo's word that an issue is gone
 // for good, whoever asks: a 404, a 410 or a 422.
 func forgejoGone(err error) bool {
-	return errors.Is(err, errForgejoNotFound) || errors.Is(err, errForgejoGone) || errors.Is(err, errForgejoUnprocessable)
+	return errors.Is(err, kube.ErrForgejoNotFound) || errors.Is(err, kube.ErrForgejoGone) || errors.Is(err, kube.ErrForgejoUnprocessable)
 }
 
 // arm applies class_frozen ev to st's card (frozen) and decides what a
@@ -840,7 +841,7 @@ func (w *FreezeCard) arm(ctx context.Context, st *freezeClass, ev FreezeEvent) e
 	case forgejoGone(err) && st.taskID == "":
 		w.refused[st.repo+"/"+st.class] = ev.ID
 		action := "a human restores the repository or the bot's access to it, and the class's next arm files the card"
-		if errors.Is(err, errForgejoUnprocessable) {
+		if errors.Is(err, kube.ErrForgejoUnprocessable) {
 			action = "Forgejo cannot process the filing as factoryd sends it, which the answer above explains, and the class's next arm tries it again"
 		}
 		log.Printf("freeze card: Forgejo refuses for good to file the %s class's freeze card on %s (%s): %s", st.class, st.repo, textutil.Truncate(maskedErr(err), 300), action)
@@ -850,7 +851,7 @@ func (w *FreezeCard) arm(ctx context.Context, st *freezeClass, ev FreezeEvent) e
 			return err
 		}
 		return w.arm(ctx, w.class(st.repo, st.class), ev)
-	case errors.Is(err, ErrRefused):
+	case errors.Is(err, kube.ErrRefused):
 		w.keep(st, err)
 		return nil
 	}
@@ -1047,7 +1048,7 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev FreezeEvent
 		log.Printf("freeze card: the hold re-armed after the retry, %s's card #%d holds again", st.class, st.issue)
 		// the card is open in the store: a Forgejo that does not answer
 		// leaves the issue's reopen owed to the next pass (reopenOwed)
-		if err := w.reopenIssue(ctx, t, owed); forgejoGone(err) || errors.Is(err, ErrRefused) {
+		if err := w.reopenIssue(ctx, t, owed); forgejoGone(err) || errors.Is(err, kube.ErrRefused) {
 			return err
 		} else if err != nil {
 			log.Printf("freeze card: open issue #%d of %s again: %v: each pass tries it again", st.issue, st.repo, maskedErr(err))
@@ -1396,7 +1397,7 @@ func (w *FreezeCard) tick(ctx context.Context) error {
 					return err
 				}
 				continue
-			case errors.Is(err, ErrRefused):
+			case errors.Is(err, kube.ErrRefused):
 				w.keep(st, err)
 				continue
 			case err != nil:

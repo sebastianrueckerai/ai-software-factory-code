@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 func TestCombinedStatusIsTheWorstOfTheLatestPerContext(t *testing.T) {
@@ -67,7 +68,7 @@ func TestCreateCommitStatus(t *testing.T) {
 		t.Errorf("= %+v, %v", got, err)
 	}
 	err = c.CreateCommitStatus(t.Context(), "sf", "r", sha, factoryd.CommitStatus{State: "bogus", Context: "x"})
-	if !errors.Is(err, factoryd.ErrRefused) {
+	if !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("an unknown state: %v, want ErrRefused", err)
 	}
 	if err := c.CreateCommitStatus(t.Context(), "sf", "absent", sha, factoryd.CommitStatus{State: "success"}); !errors.Is(err, kernel.ErrNotFound) {

@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -64,76 +65,8 @@ type Roll struct {
 	LiveAt     time.Time
 }
 
-// Deployment is the slice of apps/v1 Deployment the roll record reads.
-type Deployment struct {
-	Metadata struct {
-		ManagedFields []struct {
-			Manager string    `json:"manager"`
-			Time    time.Time `json:"time"`
-		} `json:"managedFields"`
-	} `json:"metadata"`
-	Spec struct {
-		Template struct {
-			Spec struct {
-				Containers []struct {
-					Image string `json:"image"`
-					Env   []struct {
-						Value string `json:"value"`
-					} `json:"env"`
-				} `json:"containers"`
-			} `json:"spec"`
-		} `json:"template"`
-	} `json:"spec"`
-	Status struct {
-		Conditions []struct {
-			Type           string    `json:"type"`
-			Status         string    `json:"status"`
-			Reason         string    `json:"reason"`
-			LastUpdateTime time.Time `json:"lastUpdateTime"`
-		} `json:"conditions"`
-	} `json:"status"`
-}
-
-// carries reports whether the pod template holds ref as an image or an
-// env value.
-func (d Deployment) carries(ref string) bool {
-	for _, c := range d.Spec.Template.Spec.Containers {
-		if c.Image == ref {
-			return true
-		}
-		for _, e := range c.Env {
-			if e.Value == ref {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// applied is when Flux last wrote the spec: its kustomize-controller
-// managedFields entry.
-func (d Deployment) applied() (time.Time, bool) {
-	var at time.Time
-	for _, f := range d.Metadata.ManagedFields {
-		if f.Manager == "kustomize-controller" && f.Time.After(at) {
-			at = f.Time
-		}
-	}
-	return at, !at.IsZero()
-}
-
-// live is when the Deployment's newest ReplicaSet became available.
-func (d Deployment) live() (time.Time, bool) {
-	for _, c := range d.Status.Conditions {
-		if c.Type == "Progressing" && c.Status == "True" && c.Reason == "NewReplicaSetAvailable" {
-			return c.LastUpdateTime, true
-		}
-	}
-	return time.Time{}, false
-}
-
 type DeploymentReader interface {
-	Deployment(ctx context.Context, namespace, name string) (Deployment, error)
+	Deployment(ctx context.Context, namespace, name string) (kube.Deployment, error)
 }
 
 type RollStore interface {
@@ -343,15 +276,15 @@ func (w *RollWatcher) measure(ctx context.Context, dep string, changes []rollCha
 		return false, err
 	}
 	for _, c := range changes {
-		if !d.carries(c.ref) {
+		if !d.Carries(c.ref) {
 			return false, nil
 		}
 	}
-	applied, ok := d.applied()
+	applied, ok := d.Applied()
 	if !ok {
 		return false, fmt.Errorf("deployment %s has no kustomize-controller entry", dep)
 	}
-	live, ok := d.live()
+	live, ok := d.Live()
 	if !ok || live.Before(applied) {
 		return false, nil
 	}

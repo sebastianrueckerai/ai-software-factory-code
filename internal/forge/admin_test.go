@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 func adminAuth(f *forgetest.Forgejo) factoryd.AdminAuth {
@@ -21,13 +22,13 @@ func TestAdminEnsureOrg(t *testing.T) {
 	f, fg := newForge(t)
 	ctx := context.Background()
 	a := adminAuth(f)
-	if c, err := fg.AdminEnsureOrg(ctx, a, "acme", projectsUser); err != nil || c != factoryd.Created {
+	if c, err := fg.AdminEnsureOrg(ctx, a, "acme", projectsUser); err != nil || c != kube.Created {
 		t.Fatalf("first: %v %v", c, err)
 	}
 	if o := f.Org("acme"); o == nil || o.Owner != projectsUser || o.Visibility != "private" {
 		t.Errorf("org %+v", o)
 	}
-	if c, err := fg.AdminEnsureOrg(ctx, a, "acme", projectsUser); err != nil || c != factoryd.Unchanged {
+	if c, err := fg.AdminEnsureOrg(ctx, a, "acme", projectsUser); err != nil || c != kube.Unchanged {
 		t.Errorf("again: %v %v", c, err)
 	}
 	if _, err := fg.AdminEnsureOrg(ctx, a, "acme", "someone-else"); err == nil || !strings.Contains(err.Error(), "does not own it") {
@@ -48,14 +49,14 @@ func TestAdminEnsureRepo(t *testing.T) {
 	ctx := context.Background()
 	a := adminAuth(f)
 	f.AddOrg("acme", projectsUser)
-	if c, err := fg.AdminEnsureRepo(ctx, a, appRepo); err != nil || c != factoryd.Created {
+	if c, err := fg.AdminEnsureRepo(ctx, a, appRepo); err != nil || c != kube.Created {
 		t.Fatalf("first: %v %v", c, err)
 	}
 	r := f.Repo("acme/app")
 	if r == nil || !r.Private || r.DefaultBranch != "main" || len(f.Branches("acme/app")) != 0 {
 		t.Errorf("repo %+v branches %v, want private, main, empty", r, f.Branches("acme/app"))
 	}
-	if c, err := fg.AdminEnsureRepo(ctx, a, appRepo); err != nil || c != factoryd.Unchanged {
+	if c, err := fg.AdminEnsureRepo(ctx, a, appRepo); err != nil || c != kube.Unchanged {
 		t.Errorf("again: %v %v", c, err)
 	}
 	if _, err := fg.AdminEnsureRepo(ctx, a, factoryd.Repo{Owner: "noorg", Name: "app"}); !errors.Is(err, kernel.ErrNotFound) {
@@ -79,7 +80,7 @@ func TestAdminMigrateRepoCopiesFromGitHub(t *testing.T) {
 		m["mirror"] != false || m["private"] != true || m["repo_owner"] != "acme" || m["repo_name"] != "app" {
 		t.Errorf("migration body %v", m)
 	}
-	if err := fg.AdminMigrateRepo(ctx, adminAuth(f), appRepo, "https://github.com/up/app.git", ""); !errors.Is(err, factoryd.ErrRefused) && (err == nil || !strings.Contains(err.Error(), "409")) {
+	if err := fg.AdminMigrateRepo(ctx, adminAuth(f), appRepo, "https://github.com/up/app.git", ""); !errors.Is(err, kube.ErrRefused) && (err == nil || !strings.Contains(err.Error(), "409")) {
 		t.Errorf("a repository that exists: %v", err)
 	}
 }
@@ -144,14 +145,14 @@ func TestAdminEnsureUser(t *testing.T) {
 	f, fg := newForge(t)
 	ctx := context.Background()
 	a := adminAuth(f)
-	if c, err := fg.AdminEnsureUser(ctx, a, "ci-app"); err != nil || c != factoryd.Created {
+	if c, err := fg.AdminEnsureUser(ctx, a, "ci-app"); err != nil || c != kube.Created {
 		t.Fatalf("first: %v %v", c, err)
 	}
 	u := f.User("ci-app")
 	if u == nil || u.Email != "ci-app@factory.local" || u.Visibility != "private" || u.MustChangePassword || len(u.Password) != 48 {
 		t.Errorf("user %+v, want its own email, private, a 48-char hex password", u)
 	}
-	if c, err := fg.AdminEnsureUser(ctx, a, "ci-app"); err != nil || c != factoryd.Unchanged {
+	if c, err := fg.AdminEnsureUser(ctx, a, "ci-app"); err != nil || c != kube.Unchanged {
 		t.Errorf("again: %v %v", c, err)
 	}
 	f.AddUser("human", "pw")
@@ -159,7 +160,7 @@ func TestAdminEnsureUser(t *testing.T) {
 	if _, err := fg.AdminEnsureUser(ctx, a, "human"); err == nil || !strings.Contains(err.Error(), "refusing to adopt") {
 		t.Errorf("a user registration did not make: %v", err)
 	}
-	if _, err := fg.AdminEnsureUser(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "other"); !errors.Is(err, factoryd.ErrRefused) {
+	if _, err := fg.AdminEnsureUser(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "other"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a login that is no admin: %v", err)
 	}
 	if f.User("other") != nil {
@@ -175,7 +176,7 @@ func TestAdminEnsurePackageTeam(t *testing.T) {
 	f.AddUser("ci-app", "pw")
 	f.AddUser("ci-two", "pw")
 
-	if c, err := fg.AdminEnsurePackageTeam(ctx, a, "acme", "packages", "ci-app"); err != nil || c != factoryd.Created {
+	if c, err := fg.AdminEnsurePackageTeam(ctx, a, "acme", "packages", "ci-app"); err != nil || c != kube.Created {
 		t.Fatalf("first: %v %v", c, err)
 	}
 	teams := f.Teams("acme")
@@ -187,10 +188,10 @@ func TestAdminEnsurePackageTeam(t *testing.T) {
 		!slices.Equal(team.Units, []string{"repo.packages"}) || !slices.Equal(team.Members, []string{"ci-app"}) {
 		t.Errorf("team %+v", team)
 	}
-	if c, err := fg.AdminEnsurePackageTeam(ctx, a, "acme", "packages", "ci-app"); err != nil || c != factoryd.Unchanged {
+	if c, err := fg.AdminEnsurePackageTeam(ctx, a, "acme", "packages", "ci-app"); err != nil || c != kube.Unchanged {
 		t.Errorf("again: %v %v", c, err)
 	}
-	if c, err := fg.AdminEnsurePackageTeam(ctx, a, "acme", "packages", "ci-two"); err != nil || c != factoryd.Updated {
+	if c, err := fg.AdminEnsurePackageTeam(ctx, a, "acme", "packages", "ci-two"); err != nil || c != kube.Updated {
 		t.Errorf("a new member: %v %v", c, err)
 	}
 	if got := f.Team(team.ID).Members; !slices.Equal(got, []string{"ci-app", "ci-two"}) {
@@ -229,7 +230,7 @@ func TestAdminEnsurePackageTeamAdoptsOtherUnitsAtNone(t *testing.T) {
 	f.AddOrg("acme", projectsUser)
 	f.AddUser("ci-app", "pw")
 	f.AddTeam("acme", forgetest.Team{Name: "packages", UnitsMap: map[string]string{"repo.packages": "write", "repo.code": "none", "repo.issues": "none"}})
-	if c, err := fg.AdminEnsurePackageTeam(context.Background(), adminAuth(f), "acme", "packages", "ci-app"); err != nil || c != factoryd.Updated {
+	if c, err := fg.AdminEnsurePackageTeam(context.Background(), adminAuth(f), "acme", "packages", "ci-app"); err != nil || c != kube.Updated {
 		t.Errorf("%v %v", c, err)
 	}
 }
@@ -292,10 +293,10 @@ func TestAdminMintTokenRefusals(t *testing.T) {
 	if _, err := fg.AdminMintToken(ctx, adminAuth(f), "ci-app", "t", []string{"read:repository"}, []factoryd.Repo{{Owner: "acme", Name: "gone"}}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a repository that is not there: %v", err)
 	}
-	if _, err := fg.AdminMintToken(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app", "t", nil, nil); !errors.Is(err, factoryd.ErrRefused) {
+	if _, err := fg.AdminMintToken(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app", "t", nil, nil); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a login that is no admin: %v", err)
 	}
-	if _, err := fg.AdminTokenNames(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app"); !errors.Is(err, factoryd.ErrRefused) {
+	if _, err := fg.AdminTokenNames(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, "ci-app"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("listing as no admin: %v", err)
 	}
 	f.Handle("POST /api/v1/users/{user}/tokens", func(w http.ResponseWriter, _ *http.Request) {

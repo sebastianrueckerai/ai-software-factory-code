@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // Placer answers, for every pod factoryd starts (a session's pod, a CI
@@ -25,13 +26,13 @@ import (
 // NoExecute taint holds no work pod.
 type Placer struct {
 	Kube interface {
-		NodeStorage(ctx context.Context) (nodes []NodeStorage, unplaced []UnplacedPod, err error)
+		NodeStorage(ctx context.Context) (nodes []kube.NodeStorage, unplaced []kube.UnplacedPod, err error)
 	}
 	Repos func(ctx context.Context) ([]CIRepo, error)
 	// Need is what the session pods of a card on a track request, and
 	// Namespace the namespace of a card's session pods: admission reads
 	// both.
-	Need      func(track string) PodNeed
+	Need      func(track string) kube.PodNeed
 	Namespace func(taskID string) string
 
 	mu       sync.Mutex
@@ -41,7 +42,7 @@ type Placer struct {
 // promise is the room taken for a pod not created yet, or not yet read.
 type promise struct {
 	pod  string // namespace/name
-	need PodNeed
+	need kube.PodNeed
 }
 
 // nodeRoom is one read of the room: what each untainted node has left, or
@@ -49,12 +50,12 @@ type promise struct {
 type nodeRoom struct {
 	read    bool
 	names   []string
-	free    []PodNeed
+	free    []kube.PodNeed
 	reserve int64 // the caches' reserve of storage on every node
 	// running holds the namespaces of the session pods on a node and of
 	// the promises
 	running   map[string]bool
-	need      func(track string) PodNeed
+	need      func(track string) kube.PodNeed
 	namespace func(taskID string) string
 }
 
@@ -94,11 +95,11 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 				room.running[ns] = true
 			}
 		}
-		if slices.ContainsFunc(n.Taints, func(t NodeTaint) bool { return t.Effect == "NoSchedule" || t.Effect == "NoExecute" }) {
+		if slices.ContainsFunc(n.Taints, func(t kube.NodeTaint) bool { return t.Effect == "NoSchedule" || t.Effect == "NoExecute" }) {
 			continue
 		}
 		room.names = append(room.names, n.Name)
-		room.free = append(room.free, PodNeed{
+		room.free = append(room.free, kube.PodNeed{
 			Storage: n.Allocatable - n.Requested - reserve,
 			CPU:     n.AllocatableCPU - n.RequestedCPU,
 			Memory:  n.AllocatableMemory - n.RequestedMemory})
@@ -112,13 +113,13 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 			delete(r.promised, p)
 			continue
 		}
-		waiting = append(waiting, UnplacedPod{Need: p.need})
+		waiting = append(waiting, kube.UnplacedPod{Need: p.need})
 		if ns, _, _ := strings.Cut(p.pod, "/"); strings.HasPrefix(p.pod, ns+"/"+gateway.SessionPod) {
 			room.running[ns] = true
 		}
 	}
 	// a pod that fits no node takes no room: it is Pending
-	needs := make([]PodNeed, len(waiting))
+	needs := make([]kube.PodNeed, len(waiting))
 	for i, w := range waiting {
 		needs[i] = w.Need
 	}
@@ -140,7 +141,7 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 // the release that ends the promise when the pod will not be created. A
 // promise ends by itself once a read holds its pod. When no node has the
 // room, why says what none has.
-func (r *Placer) Take(ctx context.Context, pod string, need PodNeed) (node string, release func(), why string, err error) {
+func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed) (node string, release func(), why string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	room, err := r.look(ctx)
@@ -163,16 +164,12 @@ func (r *Placer) Take(ctx context.Context, pod string, need PodNeed) (node strin
 	}, "", nil
 }
 
-func (n PodNeed) fitsIn(room PodNeed) bool {
-	return n.Storage <= room.Storage && n.CPU <= room.CPU && n.Memory <= room.Memory
-}
-
 // fit is the node with room for need that has the most memory free, -1
 // for none: pods spread as the scheduler spreads them.
-func (r *nodeRoom) fit(need PodNeed) int {
+func (r *nodeRoom) fit(need kube.PodNeed) int {
 	best := -1
 	for i, f := range r.free {
-		if need.fitsIn(f) && (best < 0 || f.Memory > r.free[best].Memory) {
+		if need.FitsIn(f) && (best < 0 || f.Memory > r.free[best].Memory) {
 			best = i
 		}
 	}
@@ -181,16 +178,16 @@ func (r *nodeRoom) fit(need PodNeed) int {
 
 // take spends need on the node fit chooses and reports whether one had
 // the room.
-func (r *nodeRoom) take(need PodNeed) bool {
+func (r *nodeRoom) take(need kube.PodNeed) bool {
 	i := r.fit(need)
 	if i >= 0 {
-		r.free[i] = PodNeed{r.free[i].Storage - need.Storage, r.free[i].CPU - need.CPU, r.free[i].Memory - need.Memory}
+		r.free[i] = kube.PodNeed{Storage: r.free[i].Storage - need.Storage, CPU: r.free[i].CPU - need.CPU, Memory: r.free[i].Memory - need.Memory}
 	}
 	return i >= 0
 }
 
-func largestFirst(needs []PodNeed) []PodNeed {
-	slices.SortStableFunc(needs, func(a, b PodNeed) int {
+func largestFirst(needs []kube.PodNeed) []kube.PodNeed {
+	slices.SortStableFunc(needs, func(a, b kube.PodNeed) int {
 		return cmp.Or(cmp.Compare(b.Memory, a.Memory), cmp.Compare(b.Storage, a.Storage), cmp.Compare(b.CPU, a.CPU))
 	})
 	return needs
@@ -206,7 +203,7 @@ func (r *nodeRoom) admits(holders []Task, t Task) bool {
 	if !r.read {
 		return false
 	}
-	var needs []PodNeed
+	var needs []kube.PodNeed
 	for _, h := range holders {
 		if h.ID != t.ID && !r.running[r.namespace(h.ID)] {
 			needs = append(needs, r.need(h.Track))
@@ -224,17 +221,17 @@ func (r *nodeRoom) admits(holders []Task, t Task) bool {
 // shortfall says in words which resource of need no untainted node has
 // free: the first of memory, CPU and storage that none holds, else that no
 // node holds all three.
-func (r *nodeRoom) shortfall(need PodNeed) string {
+func (r *nodeRoom) shortfall(need kube.PodNeed) string {
 	storage := byteText(need.Storage) + " of ephemeral storage free"
 	if r.reserve > 0 {
 		storage += " beside the caches' " + byteText(r.reserve)
 	}
 	switch {
-	case !slices.ContainsFunc(r.free, func(f PodNeed) bool { return f.Memory >= need.Memory }):
+	case !slices.ContainsFunc(r.free, func(f kube.PodNeed) bool { return f.Memory >= need.Memory }):
 		return "no node has " + byteText(need.Memory) + " of memory free"
-	case !slices.ContainsFunc(r.free, func(f PodNeed) bool { return f.CPU >= need.CPU }):
+	case !slices.ContainsFunc(r.free, func(f kube.PodNeed) bool { return f.CPU >= need.CPU }):
 		return fmt.Sprintf("no node has %dm of CPU free", need.CPU)
-	case !slices.ContainsFunc(r.free, func(f PodNeed) bool { return f.Storage >= need.Storage }):
+	case !slices.ContainsFunc(r.free, func(f kube.PodNeed) bool { return f.Storage >= need.Storage }):
 		return "no node has " + storage
 	}
 	return fmt.Sprintf("no node has %s of memory, %dm of CPU and %s together", byteText(need.Memory), need.CPU, storage)

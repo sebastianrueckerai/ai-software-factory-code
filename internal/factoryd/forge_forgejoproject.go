@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // Forgejo calls for a project's objects: the projects
@@ -223,7 +224,7 @@ func (f *Forgejo) ProjectBranchProtection(ctx context.Context, repo Repo, branch
 }
 
 // NoMain is DeployBranch before main's first push.
-const NoMain Change = "waiting: main has no commit yet"
+const NoMain kube.Change = "waiting: main has no commit yet"
 
 // ProjectBranchExists reports whether repo has branch.
 func (f *Forgejo) ProjectBranchExists(ctx context.Context, repo Repo, branch string) (bool, error) {
@@ -235,9 +236,9 @@ func (f *Forgejo) ProjectBranchExists(ctx context.Context, repo Repo, branch str
 }
 
 // EnsureBranchFrom creates branch at from's head unless branch exists.
-func (f *Forgejo) EnsureBranchFrom(ctx context.Context, repo Repo, branch, from string) (Change, error) {
+func (f *Forgejo) EnsureBranchFrom(ctx context.Context, repo Repo, branch, from string) (kube.Change, error) {
 	if ok, err := f.ProjectBranchExists(ctx, repo, branch); ok || err != nil {
-		return Unchanged, err
+		return kube.Unchanged, err
 	}
 	ok, err := f.ProjectBranchExists(ctx, repo, from)
 	if err != nil {
@@ -248,7 +249,7 @@ func (f *Forgejo) EnsureBranchFrom(ctx context.Context, repo Repo, branch, from 
 	}
 	_, err = f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/branches",
 		mustJSON(map[string]string{"new_branch_name": branch, "old_branch_name": from}), http.StatusCreated)
-	return Created, err
+	return kube.Created, err
 }
 
 // SaveProjectBranchProtection creates branch's protection or edits it to b.
@@ -340,7 +341,7 @@ func adminExists(ctx context.Context, call func(context.Context, string, string,
 
 // AdminEnsureOrg creates organisation org owned by owner, private; an
 // existing one must have owner among its owners.
-func (f *Forgejo) AdminEnsureOrg(ctx context.Context, a AdminAuth, org, owner string) (Change, error) {
+func (f *Forgejo) AdminEnsureOrg(ctx context.Context, a AdminAuth, org, owner string) (kube.Change, error) {
 	call := f.adminCall(a)
 	exists, _, err := adminExists(ctx, call, "/api/v1/orgs/"+url.PathEscape(org))
 	if err != nil {
@@ -349,7 +350,7 @@ func (f *Forgejo) AdminEnsureOrg(ctx context.Context, a AdminAuth, org, owner st
 	if !exists {
 		_, err := call(ctx, http.MethodPost, "/api/v1/admin/users/"+url.PathEscape(owner)+"/orgs",
 			mustJSON(map[string]string{"username": org, "visibility": "private"}), http.StatusCreated)
-		return Created, err
+		return kube.Created, err
 	}
 	body, err := call(ctx, http.MethodGet, "/api/v1/users/"+url.PathEscape(owner)+"/orgs/"+url.PathEscape(org)+"/permissions", nil, http.StatusOK)
 	if err != nil {
@@ -364,20 +365,20 @@ func (f *Forgejo) AdminEnsureOrg(ctx context.Context, a AdminAuth, org, owner st
 	if !perm.Owner {
 		return "", fmt.Errorf("organisation %s exists and %s does not own it", org, owner)
 	}
-	return Unchanged, nil
+	return kube.Unchanged, nil
 }
 
 // AdminEnsureRepo creates repo in its organisation, private and empty:
 // main's first commit is the project's own, so DeployBranch starts from it.
-func (f *Forgejo) AdminEnsureRepo(ctx context.Context, a AdminAuth, repo Repo) (Change, error) {
+func (f *Forgejo) AdminEnsureRepo(ctx context.Context, a AdminAuth, repo Repo) (kube.Change, error) {
 	call := f.adminCall(a)
 	exists, _, err := adminExists(ctx, call, "/api/v1/repos/"+repo.String())
 	if err != nil || exists {
-		return Unchanged, err
+		return kube.Unchanged, err
 	}
 	_, err = call(ctx, http.MethodPost, "/api/v1/orgs/"+url.PathEscape(repo.Owner)+"/repos",
 		mustJSON(map[string]any{"name": repo.Name, "private": true, "default_branch": "main"}), http.StatusCreated)
-	return Created, err
+	return kube.Created, err
 }
 
 // migrateTimeout bounds Forgejo's migrate, which answers once the clone is
@@ -432,7 +433,7 @@ func (f *Forgejo) ProjectFileExists(ctx context.Context, repo Repo, ref, path st
 
 // AdminEnsureUser creates user with a random password nobody keeps: its
 // tokens are minted with sudo.
-func (f *Forgejo) AdminEnsureUser(ctx context.Context, a AdminAuth, user string) (Change, error) {
+func (f *Forgejo) AdminEnsureUser(ctx context.Context, a AdminAuth, user string) (kube.Change, error) {
 	call := f.adminCall(a)
 	exists, body, err := adminExists(ctx, call, "/api/v1/users/"+url.PathEscape(user))
 	if err != nil {
@@ -448,7 +449,7 @@ func (f *Forgejo) AdminEnsureUser(ctx context.Context, a AdminAuth, user string)
 		if u.Email != ciUserEmail(user) {
 			return "", fmt.Errorf("a user %s exists that registration did not make (email %q): refusing to adopt it", user, u.Email)
 		}
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
 	pw := make([]byte, 24)
 	if _, err := rand.Read(pw); err != nil {
@@ -457,7 +458,7 @@ func (f *Forgejo) AdminEnsureUser(ctx context.Context, a AdminAuth, user string)
 	_, err = call(ctx, http.MethodPost, "/api/v1/admin/users", mustJSON(map[string]any{"username": user,
 		"email": ciUserEmail(user), "password": hex.EncodeToString(pw), "must_change_password": false, "visibility": "private"}),
 		http.StatusCreated)
-	return Created, err
+	return kube.Created, err
 }
 
 // ciUserEmail is the address registration gives a CI user, which tells
@@ -480,7 +481,7 @@ func packageWriteOnly(allRepos bool, units map[string]string) bool {
 
 // AdminEnsurePackageTeam keeps team in org with package write on no
 // repository, and member in it.
-func (f *Forgejo) AdminEnsurePackageTeam(ctx context.Context, a AdminAuth, org, team, member string) (Change, error) {
+func (f *Forgejo) AdminEnsurePackageTeam(ctx context.Context, a AdminAuth, org, team, member string) (kube.Change, error) {
 	call := f.adminCall(a)
 	teams, err := GetPages[struct {
 		ID       int64             `json:"id"`
@@ -491,7 +492,7 @@ func (f *Forgejo) AdminEnsurePackageTeam(ctx context.Context, a AdminAuth, org, 
 	if err != nil {
 		return "", err
 	}
-	c, id := Unchanged, int64(0)
+	c, id := kube.Unchanged, int64(0)
 	for _, t := range teams {
 		if t.Name == team {
 			if !packageWriteOnly(t.AllRepos, t.Units) {
@@ -513,7 +514,7 @@ func (f *Forgejo) AdminEnsurePackageTeam(ctx context.Context, a AdminAuth, org, 
 		if err := json.Unmarshal(body, &t); err != nil {
 			return "", err
 		}
-		c, id = Created, t.ID
+		c, id = kube.Created, t.ID
 	}
 	inTeam, _, err := adminExists(ctx, call, fmt.Sprintf("/api/v1/teams/%d/members/%s", id, url.PathEscape(member)))
 	if err != nil || inTeam {
@@ -522,8 +523,8 @@ func (f *Forgejo) AdminEnsurePackageTeam(ctx context.Context, a AdminAuth, org, 
 	if _, err := call(ctx, http.MethodPut, fmt.Sprintf("/api/v1/teams/%d/members/%s", id, url.PathEscape(member)), nil, http.StatusNoContent); err != nil {
 		return "", err
 	}
-	if c == Unchanged {
-		c = Updated
+	if c == kube.Unchanged {
+		c = kube.Updated
 	}
 	return c, nil
 }

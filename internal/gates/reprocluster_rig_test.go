@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -17,7 +18,7 @@ import (
 // gets the status and the log of the next script; with no script left it runs and its log ends.
 type g8cluster struct {
 	api  *kubetest.Server
-	kube *factoryd.InClusterKube
+	kube *kube.InClusterKube
 
 	mu      sync.Mutex
 	scripts []g8script
@@ -40,11 +41,11 @@ func g8reports(exit int, output string) g8script {
 func g8newCluster(t *testing.T) *g8cluster {
 	t.Helper()
 	c := &g8cluster{api: kubetest.New(t)}
-	old := factoryd.SaDirForTest(c.api.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(c.api.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", c.api.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", c.api.Port)
-	k, err := factoryd.NewInClusterKube()
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}

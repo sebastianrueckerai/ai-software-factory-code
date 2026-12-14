@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -285,19 +286,19 @@ func (s *grStaleRead) QueuePause(context.Context, string) (factoryd.QueuePause, 
 }
 
 // grKube is the pod's client on a fake API server that holds nothing.
-func grKube(t *testing.T) *factoryd.InClusterKube {
+func grKube(t *testing.T) *kube.InClusterKube {
 	t.Helper()
 	return grKubeOn(t, kubetest.New(t))
 }
 
 // grKubeOn is the pod's client on the fake API server api.
-func grKubeOn(t *testing.T, api *kubetest.Server) *factoryd.InClusterKube {
+func grKubeOn(t *testing.T, api *kubetest.Server) *kube.InClusterKube {
 	t.Helper()
-	old := factoryd.SaDirForTest(api.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(api.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", api.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", api.Port)
-	k, err := factoryd.NewInClusterKube()
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}

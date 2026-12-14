@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // Intake is the Forgejo webhook endpoint: every issue becomes a card on
@@ -459,7 +460,7 @@ var reproChainOperators = []string{"&&", "||", ";"}
 // it, and its poster files it again with a command that keeps the rule.
 // Its why names the issue, unless a face could then not show it.
 func ReproQuestion(title, poster, reason string) HumanQuestion {
-	why := fmt.Sprintf("The reproduction command %s wrote for \u201c%s\u201d breaks the sandbox rule, so no agent works on the issue", poster, oneLine(title))
+	why := fmt.Sprintf("The reproduction command %s wrote for \u201c%s\u201d breaks the sandbox rule, so no agent works on the issue", poster, textutil.OneLine(title))
 	if whyOf(why) == "" {
 		why = "The reproduction command " + poster + " wrote breaks the sandbox rule, so no agent works on the issue"
 	}
@@ -492,7 +493,7 @@ func workflowOnly(paths []string) bool {
 // human does the work its title names and its brief lists.
 func WorkflowQuestion(title string) HumanQuestion {
 	return HumanQuestion{
-		Ask:     oneLine(title),
+		Ask:     textutil.OneLine(title),
 		Why:     "The factory's push rule keeps agents out of workflow files, so a human does this card",
 		Choices: humanWorkChoices(false),
 	}

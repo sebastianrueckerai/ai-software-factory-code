@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -79,13 +80,13 @@ func newUpstreamRig(t *testing.T) *upstreamRig {
 	}}
 }
 
-func upstreamKube(t *testing.T, s *kubetest.Server) *factoryd.InClusterKube {
+func upstreamKube(t *testing.T, s *kubetest.Server) *kube.InClusterKube {
 	t.Helper()
-	old := factoryd.SaDirForTest(s.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(s.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", s.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", s.Port)
-	k, err := factoryd.NewInClusterKube()
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}

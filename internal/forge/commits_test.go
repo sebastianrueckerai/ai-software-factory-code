@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // shaOf is the path element after marker: Handle's patterns leave no
@@ -588,7 +589,7 @@ func TestTestedCommitErrors(t *testing.T) {
 		_, _ = w.Write([]byte(`{"files":[{"filename":"k8s/a"}],"parents":[{"sha":"p"}]}`))
 	})
 	f.Fail("GET /api/v1/repos/sf/code2/commits/{sha}/status", http.StatusForbidden, `{"message":"no"}`)
-	if _, err := c2.TestedCommit(t.Context(), factoryd.Repo{Owner: "sf", Name: "code2"}, "x"); !errors.Is(err, factoryd.ErrRefused) {
+	if _, err := c2.TestedCommit(t.Context(), factoryd.Repo{Owner: "sf", Name: "code2"}, "x"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a status read refused: %v", err)
 	}
 }

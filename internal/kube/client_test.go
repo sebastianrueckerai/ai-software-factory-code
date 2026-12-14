@@ -14,20 +14,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
 // client is the pod's client as NewInClusterKube builds it, pointed at the
 // fake server by the service address and the service-account mount.
-func client(t *testing.T, s *kubetest.Server) *factoryd.InClusterKube {
+func client(t *testing.T, s *kubetest.Server) *kube.InClusterKube {
 	t.Helper()
-	old := factoryd.SaDirForTest(s.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(s.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", s.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", s.Port)
-	k, err := factoryd.NewInClusterKube()
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestTheClientUsesTheMountsCAAndReadsTheTokenEachCall(t *testing.T) {
 func TestTheClientNeedsTheServiceAddress(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "443")
-	if _, err := factoryd.NewInClusterKube(); err == nil || !strings.Contains(err.Error(), "KUBERNETES_SERVICE_HOST") {
+	if _, err := kube.NewInClusterKube(); err == nil || !strings.Contains(err.Error(), "KUBERNETES_SERVICE_HOST") {
 		t.Fatalf("err = %v, want the missing service address named", err)
 	}
 }
@@ -72,15 +72,15 @@ func TestTheClientNeedsACertificateInTheMount(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "443")
 	dir := t.TempDir()
-	old := factoryd.SaDirForTest(dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
-	if _, err := factoryd.NewInClusterKube(); !errors.Is(err, os.ErrNotExist) {
+	old := kube.SaDirForTest(dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
+	if _, err := kube.NewInClusterKube(); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("no ca.crt: %v, want the missing file", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), []byte("not a certificate"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := factoryd.NewInClusterKube(); err == nil || !strings.Contains(err.Error(), "ca.crt holds no certificates") {
+	if _, err := kube.NewInClusterKube(); err == nil || !strings.Contains(err.Error(), "ca.crt holds no certificates") {
 		t.Errorf("a ca.crt without a certificate: %v", err)
 	}
 }
@@ -109,7 +109,7 @@ func TestTheAnswersStatusMapsToItsError(t *testing.T) {
 	if err := k.CreateNamespace(ctx, "a", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := k.CreateNamespace(ctx, "a", nil); err != factoryd.ErrAlreadyExists {
+	if err := k.CreateNamespace(ctx, "a", nil); err != kube.ErrAlreadyExists {
 		t.Errorf("a second create: %v, want ErrAlreadyExists", err)
 	}
 	if err := k.DeletePod(ctx, "a", "gone"); err != kernel.ErrNotFound {
@@ -117,7 +117,7 @@ func TestTheAnswersStatusMapsToItsError(t *testing.T) {
 	}
 	s.Fail(kubetest.Status(http.StatusForbidden, `{"reason":"Forbidden"}`))
 	err := k.CreateNamespace(ctx, "b", nil)
-	if !errors.Is(err, factoryd.ErrForbidden) || !strings.Contains(err.Error(), `POST /api/v1/namespaces: {"reason":"Forbidden"}`) {
+	if !errors.Is(err, kube.ErrForbidden) || !strings.Contains(err.Error(), `POST /api/v1/namespaces: {"reason":"Forbidden"}`) {
 		t.Errorf("a refusal: %v, want ErrForbidden with the request and body", err)
 	}
 	s.Fail(kubetest.Status(http.StatusInternalServerError, "etcd down"))

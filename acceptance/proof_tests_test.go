@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	workerharness "github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -97,7 +98,7 @@ const proofGitBase = "http://forgejo.forgejo.svc.cluster.local:3000"
 // proofRunner wires the real Runner over the real store, its timeline
 // recording beside it, the scripted Forgejo and the completion of
 // production, over the kube the test hands it.
-func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *accObjects, kube factoryd.Kube) *factoryd.Runner {
+func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *accObjects, kube kube.Kube) *factoryd.Runner {
 	t.Helper()
 	version := proofPolicy(t)
 	litellm := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,8 +180,8 @@ func (k *proofKube) CreatePod(_ context.Context, namespace, name string, _ map[s
 	return nil
 }
 
-func (k *proofKube) PodDiagnosis(context.Context, string, string) (factoryd.PodDiagnosis, error) {
-	return factoryd.PodDiagnosis{Phase: "Running"}, nil
+func (k *proofKube) PodDiagnosis(context.Context, string, string) (kube.PodDiagnosis, error) {
+	return kube.PodDiagnosis{Phase: "Running"}, nil
 }
 
 func (k *proofKube) PodIP(context.Context, string, string) (string, error) { return "127.0.0.1", nil }

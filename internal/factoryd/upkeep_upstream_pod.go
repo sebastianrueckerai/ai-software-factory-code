@@ -25,6 +25,7 @@ import (
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -182,7 +183,7 @@ exit "$status"
 // the forge's own login; its namespace and the token's Secret die with the
 // run.
 type UpstreamPod struct {
-	Kube Kube
+	Kube kube.Kube
 	// Forgejo mints and revokes the run's token; OpenBao holds the site
 	// admin's login that does it, which never leaves factoryd.
 	Forgejo *Forgejo

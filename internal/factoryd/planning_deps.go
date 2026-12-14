@@ -50,7 +50,7 @@ type Dependency struct {
 }
 
 // DepState is where a card's dependencies stand: Ended, one that ended
-// closed; else Waiting, the open ones' issues ascending, a failed one's
+// closed; else waiting, the open ones' issues ascending, a failed one's
 // included until it is retried; neither: the card starts. Failed is the
 // first that failed and has no replacement (RetryID) yet. Hold is the
 // line of a human's hold, which keeps the card waiting whatever its

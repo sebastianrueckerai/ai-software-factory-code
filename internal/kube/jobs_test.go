@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -22,10 +22,10 @@ func TestCronJobsReadTheirScheduleAndLastRuns(t *testing.T) {
 	s.Put("/apis/batch/v1/namespaces/forgejo/cronjobs/never", `{"spec":{"schedule":"0 * * * *"}}`)
 	s.Put("/apis/batch/v1/namespaces/platform/cronjobs/other", `{"spec":{"schedule":"0 * * * *"}}`)
 	got, err := client(t, s).CronJobs(context.Background(), "forgejo")
-	want := []factoryd.CronJobState{
-		{Kind: factoryd.KindCronJob, Namespace: "forgejo", Name: "forgejo-dump", Schedule: "30 2 * * *", Suspended: true,
+	want := []kube.CronJobState{
+		{Kind: kube.KindCronJob, Namespace: "forgejo", Name: "forgejo-dump", Schedule: "30 2 * * *", Suspended: true,
 			LastScheduled: at("2026-10-15T02:30:00Z"), LastSuccessful: at("2026-10-15T02:31:10Z")},
-		{Kind: factoryd.KindCronJob, Namespace: "forgejo", Name: "never", Schedule: "0 * * * *"},
+		{Kind: kube.KindCronJob, Namespace: "forgejo", Name: "never", Schedule: "0 * * * *"},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("CronJobs = %+v, %v\nwant %+v", got, err, want)
@@ -42,7 +42,7 @@ func TestAScheduledBackupRecordsNoSuccess(t *testing.T) {
 	s.Put("/apis/postgresql.cnpg.io/v1/namespaces/platform/scheduledbackups/sf-cluster-daily", `{"spec":{"schedule":"0 30 2 * * *"},`+
 		`"status":{"lastScheduleTime":"2026-10-15T02:30:00Z","lastBackupTime":"2026-10-15T02:31:00Z"}}`)
 	got, err := client(t, s).ScheduledBackups(context.Background(), "platform")
-	want := []factoryd.CronJobState{{Kind: factoryd.KindScheduledBackup, Namespace: "platform", Name: "sf-cluster-daily", Schedule: "0 30 2 * * *",
+	want := []kube.CronJobState{{Kind: kube.KindScheduledBackup, Namespace: "platform", Name: "sf-cluster-daily", Schedule: "0 30 2 * * *",
 		LastScheduled: at("2026-10-15T02:30:00Z")}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("ScheduledBackups = %+v, %v", got, err)
@@ -63,7 +63,7 @@ func TestClusterJobsReadTheirNamespacesInOrder(t *testing.T) {
 	s.Put("/apis/batch/v1/namespaces/forgejo/cronjobs/dump", `{"spec":{"schedule":"30 2 * * *"}}`)
 	s.Put("/apis/batch/v1/namespaces/signoz/cronjobs/other", `{"spec":{"schedule":"0 * * * *"}}`)
 	k := client(t, s)
-	names := func(jobs factoryd.ClusterJobs) []string {
+	names := func(jobs kube.ClusterJobs) []string {
 		t.Helper()
 		got, err := jobs.CronJobs(context.Background())
 		if err != nil {
@@ -75,18 +75,18 @@ func TestClusterJobsReadTheirNamespacesInOrder(t *testing.T) {
 		}
 		return n
 	}
-	if got := names(factoryd.ClusterJobs{Kube: k}); !reflect.DeepEqual(got, []string{"platform/openbao-config", "platform/backup", "factory/facts", "forgejo/dump"}) {
+	if got := names(kube.ClusterJobs{Kube: k}); !reflect.DeepEqual(got, []string{"platform/openbao-config", "platform/backup", "factory/facts", "forgejo/dump"}) {
 		t.Errorf("default namespaces: %v", got)
 	}
-	if got := names(factoryd.ClusterJobs{Kube: k, Namespaces: []string{"signoz", "forgejo"}}); !reflect.DeepEqual(got, []string{"signoz/other", "forgejo/dump"}) {
+	if got := names(kube.ClusterJobs{Kube: k, Namespaces: []string{"signoz", "forgejo"}}); !reflect.DeepEqual(got, []string{"signoz/other", "forgejo/dump"}) {
 		t.Errorf("signoz and forgejo: %v", got)
 	}
 	s.Fail(kubetest.Status(403, "no"))
-	if _, err := (factoryd.ClusterJobs{Kube: k}).CronJobs(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "cronjobs of platform: ") || !errors.Is(err, factoryd.ErrForbidden) {
+	if _, err := (kube.ClusterJobs{Kube: k}).CronJobs(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "cronjobs of platform: ") || !errors.Is(err, kube.ErrForbidden) {
 		t.Errorf("a refused CronJob read: %v", err)
 	}
 	s.Fail(nil, kubetest.Status(403, "no"))
-	if _, err := (factoryd.ClusterJobs{Kube: k}).CronJobs(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "scheduled backups of platform: ") {
+	if _, err := (kube.ClusterJobs{Kube: k}).CronJobs(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "scheduled backups of platform: ") {
 		t.Errorf("a refused backup read: %v", err)
 	}
 }
@@ -101,8 +101,8 @@ func TestJobsReadTheirOwnerAndTimes(t *testing.T) {
 	s.Put("/apis/batch/v1/namespaces/forgejo/jobs/manual", `{"metadata":{"creationTimestamp":"2026-10-29T03:00:00Z"}}`)
 	k := client(t, s)
 	got, err := k.Jobs(context.Background(), "forgejo")
-	want := []factoryd.JobState{
-		{Name: "dump-1", Namespace: "forgejo", Owner: factoryd.JobOwner{Name: "forgejo-dump", UID: "cj-1"},
+	want := []kube.JobState{
+		{Name: "dump-1", Namespace: "forgejo", Owner: kube.JobOwner{Name: "forgejo-dump", UID: "cj-1"},
 			Started: at("2026-10-29T02:30:05Z"), Completed: at("2026-10-29T02:31:10Z")},
 		{Name: "manual", Namespace: "forgejo", Started: at("2026-10-29T03:00:00Z")},
 	}

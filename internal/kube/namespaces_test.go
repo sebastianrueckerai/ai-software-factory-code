@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -40,7 +40,7 @@ func TestNamespacesByLabelHoldATerminatingOne(t *testing.T) {
 		t.Fatalf("NamespacesByLabel = %v, %v", names, err)
 	}
 	listed, err := k.ListNamespacesByLabel(ctx, "factory.ai/task", "t1")
-	want := []factoryd.NamespaceInfo{
+	want := []kube.NamespaceInfo{
 		{Name: "factory-agents-t1", Labels: map[string]string{"factory.ai/task": "t1"}},
 		{Name: "factory-agents-t2", Terminating: true, Labels: map[string]string{"factory.ai/task": "t1"}},
 	}
@@ -113,11 +113,11 @@ func TestDeleteSaysWhetherTheObjectWasThere(t *testing.T) {
 		t.Fatalf("Delete of an object gone after the read = %v, %v; want false, nil", was, err)
 	}
 	s.Fail(kubetest.Status(403, "no"))
-	if _, err := k.Delete(ctx, path); !errors.Is(err, factoryd.ErrForbidden) {
+	if _, err := k.Delete(ctx, path); !errors.Is(err, kube.ErrForbidden) {
 		t.Fatalf("a refused read: %v", err)
 	}
 	s.Fail(nil, kubetest.Status(403, "no"))
-	if _, err := k.Delete(ctx, path); !errors.Is(err, factoryd.ErrForbidden) {
+	if _, err := k.Delete(ctx, path); !errors.Is(err, kube.ErrForbidden) {
 		t.Fatalf("a refused delete: %v", err)
 	}
 }

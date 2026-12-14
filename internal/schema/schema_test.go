@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"io/fs"
 	"log"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )

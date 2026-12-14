@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // TestRegistrationClusterOnAnAPIServer runs registration's cluster part as factoryd's service
@@ -24,14 +26,13 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	host, port, _ := net.SplitHostPort(addr)
 	t.Setenv("KUBERNETES_SERVICE_HOST", host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", port)
-	oldDir := saDir
-	saDir = dir
-	t.Cleanup(func() { saDir = oldDir })
-	kube, err := NewInClusterKube()
+	oldDir := kube.SaDirForTest(dir)
+	t.Cleanup(func() { kube.SaDirForTest(oldDir) })
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := &Registrar{Kube: kube, FactoryNamespace: "factory", PullSecret: "forgejo-registry",
+	reg := &Registrar{Kube: k, FactoryNamespace: "factory", PullSecret: "forgejo-registry",
 		GitURL: "https://git.aisoftwarefactory.world", RegistryHost: "git.aisoftwarefactory.world", ProjectsUser: "factory-projects"}
 	p := demoProject()
 	p.PullToken, p.GitToken = "pull-tok", "git-tok"
@@ -54,7 +55,7 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 			t.Errorf("second run: %s", line)
 		}
 	}
-	if _, err := kube.Deployments(ctx, "demo-staging"); err != nil {
+	if _, err := k.Deployments(ctx, "demo-staging"); err != nil {
 		t.Fatalf("deployments: %v", err)
 	}
 	p.Quota.CPU = "3"
@@ -66,8 +67,8 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	// what factoryd must never do (review-task65 m4, m10)
 	refused := func(name, method, path string, obj map[string]any) {
 		t.Helper()
-		_, err := kube.call(ctx, method, path, obj, nil)
-		if err == nil || !(errors.Is(err, ErrForbidden) || strings.Contains(err.Error(), "ValidatingAdmissionPolicy 'factoryd-task-namespaces'")) {
+		_, err := k.Call(ctx, method, path, obj, nil)
+		if err == nil || !(errors.Is(err, kube.ErrForbidden) || strings.Contains(err.Error(), "ValidatingAdmissionPolicy 'factoryd-task-namespaces'")) {
 			t.Errorf("%s: %v, want refused", name, err)
 		}
 	}
@@ -76,12 +77,12 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 		return map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": name, "labels": labels}}
 	}
 	refused("label kube-system a project", http.MethodPatch, apply("/api/v1/namespaces/kube-system"),
-		ns("kube-system", map[string]string{ProjectLabel: "x", "pod-security.kubernetes.io/enforce": "restricted"}))
+		ns("kube-system", map[string]string{kube.ProjectLabel: "x", "pod-security.kubernetes.io/enforce": "restricted"}))
 	refused("label factory a project", http.MethodPatch, apply("/api/v1/namespaces/factory"),
-		ns("factory", map[string]string{ProjectLabel: "x", "pod-security.kubernetes.io/enforce": "restricted"}))
-	refused("project namespace without restricted", http.MethodPost, "/api/v1/namespaces", ns("p1", map[string]string{ProjectLabel: "p1"}))
+		ns("factory", map[string]string{kube.ProjectLabel: "x", "pod-security.kubernetes.io/enforce": "restricted"}))
+	refused("project namespace without restricted", http.MethodPost, "/api/v1/namespaces", ns("p1", map[string]string{kube.ProjectLabel: "p1"}))
 	refused("move a namespace to another project", http.MethodPatch, apply("/api/v1/namespaces/demo-prod"),
-		ns("demo-prod", map[string]string{ProjectLabel: "other", "pod-security.kubernetes.io/enforce": "restricted"}))
+		ns("demo-prod", map[string]string{kube.ProjectLabel: "other", "pod-security.kubernetes.io/enforce": "restricted"}))
 	refused("delete a project namespace", http.MethodDelete, "/api/v1/namespaces/demo-prod", nil)
 	rb := func(role, sa, saNS string) map[string]any {
 		return roleBinding("demo-staging", "evil", role, nil, map[string]any{"kind": "ServiceAccount", "name": sa, "namespace": saNS})
@@ -96,7 +97,7 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 			spec[k] = v
 		}
 		return map[string]any{"apiVersion": "source.toolkit.fluxcd.io/v1", "kind": "GitRepository",
-			"metadata": map[string]any{"name": "demo-app", "namespace": "flux-system", "labels": map[string]string{ProjectLabel: "demo-app"}}, "spec": spec}
+			"metadata": map[string]any{"name": "demo-app", "namespace": "flux-system", "labels": map[string]string{kube.ProjectLabel: "demo-app"}}, "spec": spec}
 	}
 	grPath := apply("/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/demo-app")
 	refused("a Flux source at another host", http.MethodPatch, grPath, gr("https://evil.example/x", nil))
@@ -107,7 +108,7 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	refused("a Flux source with a proxy", http.MethodPatch, grPath, gr("https://git.aisoftwarefactory.world/demo-app/demo-app",
 		map[string]any{"proxySecretRef": map[string]any{"name": "x"}}))
 	refused("another project's git secret", http.MethodPost, "/api/v1/namespaces/flux-system/secrets", map[string]any{"apiVersion": "v1", "kind": "Secret",
-		"metadata": map[string]any{"name": "forgejo-pat2", "labels": map[string]string{ProjectLabel: "demo-app"}}})
+		"metadata": map[string]any{"name": "forgejo-pat2", "labels": map[string]string{kube.ProjectLabel: "demo-app"}}})
 	ks := func(ns string, spec map[string]any) map[string]any {
 		return map[string]any{"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
 			"metadata": map[string]any{"name": "other", "namespace": "demo-staging"}, "spec": spec}
@@ -139,13 +140,13 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	// a seed project's namespace: the infra repository labels
 	// it factory/project and factory/objects=seed; factoryd acts in it as
 	// in any namespace not its own, not at all, even were it restricted
-	seedLabels := map[string]string{ProjectLabel: "ai-software-factory-infra", ObjectsLabel: "seed", "pod-security.kubernetes.io/enforce": "restricted"}
+	seedLabels := map[string]string{kube.ProjectLabel: "ai-software-factory-infra", ObjectsLabel: "seed", "pod-security.kubernetes.io/enforce": "restricted"}
 	{
 		b, _ := json.Marshal(ns("seed-ns", seedLabels))
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, kube.Host+"/api/v1/namespaces", strings.NewReader(string(b)))
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, k.Host+"/api/v1/namespaces", strings.NewReader(string(b)))
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 		req.Header.Set("Content-Type", "application/json")
-		res, err := kube.HTTP.Do(req)
+		res, err := k.HTTP.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +160,7 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	refused("a secret in a seed namespace", http.MethodPost, "/api/v1/namespaces/seed-ns/secrets",
 		map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "x"}})
 	refused("take the seed mark off", http.MethodPatch, apply("/api/v1/namespaces/seed-ns"),
-		ns("seed-ns", map[string]string{ProjectLabel: "ai-software-factory-infra", "pod-security.kubernetes.io/enforce": "restricted"}))
+		ns("seed-ns", map[string]string{kube.ProjectLabel: "ai-software-factory-infra", "pod-security.kubernetes.io/enforce": "restricted"}))
 	refused("create a namespace with the seed mark", http.MethodPost, "/api/v1/namespaces", ns("seed-2", seedLabels))
 	can := func(ns, group, resource, verb string) bool {
 		t.Helper()
@@ -167,10 +168,10 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 			"user": "system:serviceaccount:demo-staging:flux", "groups": []string{"system:serviceaccounts", "system:serviceaccounts:demo-staging"},
 			"resourceAttributes": map[string]any{"namespace": ns, "group": group, "resource": resource, "verb": verb}}}
 		b, _ := json.Marshal(body)
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, kube.Host+"/apis/authorization.k8s.io/v1/subjectaccessreviews", strings.NewReader(string(b)))
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, k.Host+"/apis/authorization.k8s.io/v1/subjectaccessreviews", strings.NewReader(string(b)))
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 		req.Header.Set("Content-Type", "application/json")
-		res, err := kube.HTTP.Do(req)
+		res, err := k.HTTP.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -213,10 +214,10 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 			b, _ := json.Marshal(body)
 			r = bytes.NewReader(b)
 		}
-		req, _ := http.NewRequestWithContext(ctx, method, kube.Host+path, r)
+		req, _ := http.NewRequestWithContext(ctx, method, k.Host+path, r)
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 		req.Header.Set("Content-Type", "application/json")
-		res, err := kube.HTTP.Do(req)
+		res, err := k.HTTP.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -242,7 +243,7 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 		}
 	}
 	for _, suspend := range []bool{true, false} {
-		if err := kube.SuspendKustomization(ctx, "flux-system", "factory", suspend); err != nil {
+		if err := k.SuspendKustomization(ctx, "flux-system", "factory", suspend); err != nil {
 			t.Fatalf("factoryd sets flux-system/factory's suspend %v: %v", suspend, err)
 		}
 		var got struct{ Spec struct{ Suspend *bool } }
@@ -252,8 +253,8 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	}
 	refused("factory's path", http.MethodPatch, apply(fks+"/factory"), fk("factory", nil, map[string]any{"path": "./x"}))
 	refused("a label on factory", http.MethodPatch, apply(fks+"/factory"), fk("factory", map[string]string{"x": "y"}, map[string]any{}))
-	if err := kube.SuspendKustomization(ctx, "flux-system", "platform", true); err == nil ||
-		!(errors.Is(err, ErrForbidden) || strings.Contains(err.Error(), "ValidatingAdmissionPolicy 'factoryd-task-namespaces'")) {
+	if err := k.SuspendKustomization(ctx, "flux-system", "platform", true); err == nil ||
+		!(errors.Is(err, kube.ErrForbidden) || strings.Contains(err.Error(), "ValidatingAdmissionPolicy 'factoryd-task-namespaces'")) {
 		t.Errorf("factoryd suspends flux-system/platform: %v, want refused", err)
 	}
 
@@ -265,10 +266,10 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	}
 	patch := func(contentType, body string) (int, string) {
 		t.Helper()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPatch, kube.Host+fks+"/factory", strings.NewReader(body))
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPatch, k.Host+fks+"/factory", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(saToken)))
 		req.Header.Set("Content-Type", contentType)
-		res, err := kube.HTTP.Do(req)
+		res, err := k.HTTP.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

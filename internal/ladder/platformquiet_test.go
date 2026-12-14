@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // A new death rewrites the open card's face and its ask in one write, with
@@ -22,8 +23,8 @@ func TestThePlatformCardKeepsOneAskAndClosesAfterAQuietDay(t *testing.T) {
 	card := &factoryd.PlatformCard{Store: w.pg, Forgejo: w.f, Repo: factoryd.Repo{Owner: "sf", Name: codeProject}, Kube: w.kube,
 		Timeline: &factoryd.Timeline{Objects: w.obj, Events: w.pg, Store: w.pg}, Now: func() time.Time { return now.Add(clock) }}
 	for n := 1; n <= 3; n++ {
-		err := w.pg.PutPodDeath(ctx, factoryd.PodDeath{Kind: "session", TaskID: "t-hit", SessionID: fmt.Sprintf("s%d", n),
-			Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform, Rule: factoryd.RuleNodeOOM, At: now.Add(-time.Duration(4-n) * time.Hour)}})
+		err := w.pg.PutPodDeath(ctx, kube.PodDeath{Kind: "session", TaskID: "t-hit", SessionID: fmt.Sprintf("s%d", n),
+			Record: kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleNodeOOM, At: now.Add(-time.Duration(4-n) * time.Hour)}})
 		if err != nil {
 			t.Fatal(err)
 		}

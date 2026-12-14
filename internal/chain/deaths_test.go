@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -17,12 +18,12 @@ import (
 // or a source that never answers.
 type kernelLines struct {
 	mu    sync.Mutex
-	kills []factoryd.KernelKill
+	kills []kube.KernelKill
 	block bool
 	took  time.Duration
 }
 
-func (k *kernelLines) KernelLines(ctx context.Context, _, _ time.Time, uid string) ([]factoryd.KernelKill, error) {
+func (k *kernelLines) KernelLines(ctx context.Context, _, _ time.Time, uid string) ([]kube.KernelKill, error) {
 	if k.block {
 		began := time.Now()
 		<-ctx.Done()
@@ -31,7 +32,7 @@ func (k *kernelLines) KernelLines(ctx context.Context, _, _ time.Time, uid strin
 		k.mu.Unlock()
 		return nil, ctx.Err()
 	}
-	var out []factoryd.KernelKill
+	var out []kube.KernelKill
 	for _, kill := range k.kills {
 		if kill.PodUID == uid {
 			out = append(out, kill)
@@ -71,24 +72,24 @@ func (r *ciRig) endPod(id int64, phase string) {
 // outside the factory. A Succeeded pod with no kill, and one that never
 // ran, get none.
 func TestARunnerPodsPlatformEndIsRecorded(t *testing.T) {
-	kill := factoryd.KernelKill{Source: "guard", Node: "n1", PodUID: "uid-ci-runner", At: time.Date(2000, 1, 1, 0, 0, 40, 0, time.UTC)}
+	kill := kube.KernelKill{Source: "guard", Node: "n1", PodUID: "uid-ci-runner", At: time.Date(2000, 1, 1, 0, 0, 40, 0, time.UTC)}
 	for name, tc := range map[string]struct {
 		phase string // "" deletes the pod
 		kill  bool
 		event bool
-		rule  factoryd.DeathRule // "" stores none
+		rule  kube.DeathRule // "" stores none
 	}{
-		"failed with a guard kill":    {"Failed", true, false, factoryd.RuleGuardKill},
-		"succeeded with a guard kill": {"Succeeded", true, false, factoryd.RuleGuardKill},
+		"failed with a guard kill":    {"Failed", true, false, kube.RuleGuardKill},
+		"succeeded with a guard kill": {"Succeeded", true, false, kube.RuleGuardKill},
 		"succeeded":                   {"Succeeded", false, false, ""},
-		"deleted":                     {"", false, true, factoryd.RuleDeleted},
+		"deleted":                     {"", false, true, kube.RuleDeleted},
 		"never ran":                   {"", false, false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := deathStore(t)
 			k := &kernelLines{}
 			if tc.kill {
-				k.kills = []factoryd.KernelKill{kill}
+				k.kills = []kube.KernelKill{kill}
 			}
 			r := newCIRig(t)
 			r.cfg.Cluster, r.cfg.Kernel = store, k
@@ -115,7 +116,7 @@ func TestARunnerPodsPlatformEndIsRecorded(t *testing.T) {
 					}
 					return
 				}
-				if !ok || rec.Class != factoryd.DeathPlatform || rec.Rule != tc.rule {
+				if !ok || rec.Class != kube.DeathPlatform || rec.Rule != tc.rule {
 					t.Fatalf("record %+v, %v; want class platform, rule %s", rec, ok, tc.rule)
 				}
 				if tc.phase != "" && (rec.PodUID != "uid-ci-runner" || !rec.Started.Equal(time.Date(2000, 1, 1, 0, 0, 10, 0, time.UTC))) {

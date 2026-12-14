@@ -2,11 +2,12 @@ package agentdoc_test
 
 import (
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // repoFixture writes files (path to content) under a fresh directory and

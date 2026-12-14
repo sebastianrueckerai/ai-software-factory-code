@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -108,12 +109,12 @@ func TestLab(t *testing.T) {
 		}
 		return kernel.ErrNotFound
 	}
-	r.c.cfg.Kustomization = func(_ context.Context, namespace, _ string) (factoryd.FluxState, error) {
+	r.c.cfg.Kustomization = func(_ context.Context, namespace, _ string) (kube.FluxState, error) {
 		if namespace == "demo-prod" {
-			return factoryd.FluxState{Ready: "False",
+			return kube.FluxState{Ready: "False",
 				Message: "kustomization path not found: stat /tmp/kustomization-103304189/deploy/prod: no such file or directory"}, nil
 		}
-		return factoryd.FluxState{Ready: "True", Message: "Applied revision: deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456",
+		return kube.FluxState{Ready: "True", Message: "Applied revision: deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456",
 			Applied: "deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456"}, nil
 	}
 	// the messenger panel (roadmap 145): telegram connected, discord offered,
@@ -993,9 +994,9 @@ func (r *rig) seedScene(s labScene) string {
 		}
 		return t
 	}
-	r.c.cfg.Jobs = fakeJobs{rows: []factoryd.CronJobState{
-		{Kind: factoryd.KindScheduledBackup, Namespace: "platform", Name: "sf-cluster-daily", Schedule: "0 0 2 * * *", LastScheduled: nightly(0)},
-		{Kind: factoryd.KindCronJob, Namespace: "forgejo", Name: "forgejo-dump", Schedule: "30 2 * * *", LastScheduled: nightly(30),
+	r.c.cfg.Jobs = fakeJobs{rows: []kube.CronJobState{
+		{Kind: kube.KindScheduledBackup, Namespace: "platform", Name: "sf-cluster-daily", Schedule: "0 0 2 * * *", LastScheduled: nightly(0)},
+		{Kind: kube.KindCronJob, Namespace: "forgejo", Name: "forgejo-dump", Schedule: "30 2 * * *", LastScheduled: nightly(30),
 			LastSuccessful: nightly(30).AddDate(0, 0, -1)},
 	}}
 	r.routines.mu.Lock()

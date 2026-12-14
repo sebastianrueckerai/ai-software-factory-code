@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -1169,16 +1170,16 @@ func TestMoreOfPicksTheHoldsVariantByWhetherTheCardStarted(t *testing.T) {
 
 func TestDeathLinesReadPlainly(t *testing.T) {
 	at := time.Date(2026, 11, 23, 14, 2, 0, 0, time.UTC)
-	var records []factoryd.DeathRecord
-	for _, rule := range []factoryd.DeathRule{factoryd.RuleGuardKill, factoryd.RuleNodeOOM, factoryd.RuleNodePressure, factoryd.RuleNodeRebooted,
-		factoryd.RuleNodeNotReady, factoryd.RuleGoneAfterRestart, factoryd.RuleDeleted} {
-		records = append(records, factoryd.DeathRecord{Class: factoryd.DeathPlatform, Rule: rule, At: at, Node: "sf-2", Resource: "memory"})
+	var records []kube.DeathRecord
+	for _, rule := range []kube.DeathRule{kube.RuleGuardKill, kube.RuleNodeOOM, kube.RuleNodePressure, kube.RuleNodeRebooted,
+		kube.RuleNodeNotReady, kube.RuleGoneAfterRestart, kube.RuleDeleted} {
+		records = append(records, kube.DeathRecord{Class: kube.DeathPlatform, Rule: rule, At: at, Node: "sf-2", Resource: "memory"})
 	}
 	for _, reason := range []string{"PreemptionByScheduler", "DeletionByTaintManager", "EvictionByEvictionAPI", "DeletionByPodGC", "TerminationByKubelet", "SomeNewReason"} {
-		records = append(records, factoryd.DeathRecord{Class: factoryd.DeathPlatform, Rule: factoryd.RuleDisruption, At: at, Condition: reason})
+		records = append(records, kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleDisruption, At: at, Condition: reason})
 	}
 	for _, r := range records {
-		for _, l := range factoryd.GateLines(r, "abc1234def", true) {
+		for _, l := range kube.GateLines(r, "abc1234def", true) {
 			if faults := facefixtures.TextFaults(l); len(faults) > 0 {
 				t.Errorf("%q: %v", l, faults)
 			}

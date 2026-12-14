@@ -15,6 +15,7 @@ import (
 	"strconv"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -94,7 +95,7 @@ func (r *messenger) answerPush(ctx context.Context, t Task, s sessionSpec, ns, p
 // harness.ErrNotRunning, and gets no post.
 func (r *messenger) postWorker(ctx context.Context, ns, pod, bearer, path string, body any) error {
 	ip, err := r.kube.PodIP(ctx, ns, pod)
-	if errors.Is(err, errPodEnded) {
+	if errors.Is(err, kube.ErrPodEnded) {
 		return fmt.Errorf("%w: %w", harness.ErrNotRunning, err)
 	}
 	if err != nil {

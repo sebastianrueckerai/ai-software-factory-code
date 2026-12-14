@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -36,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -114,8 +114,8 @@ type RunnerConfig struct {
 	// Cluster holds the platform's incidents and the pods' death records,
 	// Kernel reads the nodes' kernel kill lines: the death of a session's
 	// pod reads both. nil skips its reads.
-	Cluster ClusterStore
-	Kernel  KernelSource
+	Cluster kube.ClusterStore
+	Kernel  kube.KernelSource
 }
 
 // Pricer is an alias's worst-case price, the figure the gateway's hold
@@ -153,7 +153,7 @@ type runnerBase struct {
 	deltaLast  string
 	cfg        RunnerConfig
 	store      Store
-	kube       Kube
+	kube       kube.Kube
 	forgejo    *Forgejo
 	completion *Completion
 	objects    objects.ObjectStore
@@ -640,7 +640,7 @@ func (r *session) liveSession(taskID string, worker sessionWorker) (<-chan Agent
 	}
 }
 
-func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, completion *Completion, objects objects.ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
+func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *Forgejo, completion *Completion, objects objects.ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
 	if supervisor == nil {
 		return nil, fmt.Errorf("runner: a supervisor model is required")
 	}
@@ -931,14 +931,14 @@ type sessionOutcome struct {
 	decision *Decision
 	digest   string
 	noResult string
-	start    *startFailure   // the session could not start
-	pending  *podPending     // its pod never left Pending: no session ran
-	model    string          // the model the session ended on
-	overHold *OverHoldCall   // the session's newest call booked beyond its hold
-	ran      time.Duration   // the session's agent time: from its pod running, past a start check-in, to its end
-	reads    []string        // the paths a report session read
-	checkIn  *CheckInOutcome // the check-in that ran at the session's start
-	death    *DeathRecord    // how the pod ended: read when it ended without a result or on a stop factoryd did not send
+	start    *startFailure     // the session could not start
+	pending  *podPending       // its pod never left Pending: no session ran
+	model    string            // the model the session ended on
+	overHold *OverHoldCall     // the session's newest call booked beyond its hold
+	ran      time.Duration     // the session's agent time: from its pod running, past a start check-in, to its end
+	reads    []string          // the paths a report session read
+	checkIn  *CheckInOutcome   // the check-in that ran at the session's start
+	death    *kube.DeathRecord // how the pod ended: read when it ended without a result or on a stop factoryd did not send
 	// superseded: another attempt holds the session's row, so this one's
 	// cleanup left the pod, the namespace and the tokens alone
 	superseded bool
@@ -1252,13 +1252,13 @@ func (r *session) runSession(ctx context.Context, t Task, ns string, s sessionSp
 	// deathNow reads how the pod ended, or is ending when live. A result
 	// the worker sent, but a stop factoryd did not send, is its own end; a
 	// stop this factoryd sent is for a decision it holds.
-	deathNow := func(live bool) DeathRecord {
+	deathNow := func(live bool) kube.DeathRecord {
 		stopped := factoryStopped()
 		reported := out.result != nil && (!out.result.Stopped || stopped)
 		return r.deathOf(ctx, deathInput{ns: ns, pod: podName, uid: uid, node: node, boot: boot, started: started, ended: time.Now(),
 			stoppedByFactory: stopped, live: live, reported: reported, decided: podStopped.Load() != 0, lastCommand: r.scrub(digest.lastCommand())})
 	}
-	keepDeath := func(death DeathRecord) {
+	keepDeath := func(death kube.DeathRecord) {
 		out.death = &death
 		log.Printf("task %s: session %s: the pod ended: %s (%s, %s)", t.ID, s.id, death.Short(), death.Class, death.Rule)
 	}
@@ -1325,8 +1325,8 @@ func (r *session) runSession(ctx context.Context, t Task, ns string, s sessionSp
 			}
 		}
 	}
-	followed := followPodLogFrom(sessCtx, r.kube, ns, podName, t.ID, consumed, answer)
-	lines := followed.lines
+	followed := kube.FollowPodLogFrom(sessCtx, r.kube, ns, podName, t.ID, consumed, answer)
+	lines := followed.Lines
 	// ended says why the log ended without a result, plain the generic
 	// words: how the pod ended when its diagnosis says, else the log's
 	// own error. A failed container's own message goes to factoryd's log
@@ -1336,8 +1336,8 @@ func (r *session) runSession(ctx context.Context, t Task, ns string, s sessionSp
 		if d, err := r.kube.PodDiagnosis(ctx, ns, podName); err == nil {
 			how = exitedHow(plain, d)
 			for _, c := range d.Containers {
-				if c.failed() && c.Message != "" {
-					log.Printf("task %s: session %s: container %s: %s", t.ID, s.id, c.Name, oneLine(r.scrub(c.Message)))
+				if c.Failed() && c.Message != "" {
+					log.Printf("task %s: session %s: container %s: %s", t.ID, s.id, c.Name, textutil.OneLine(r.scrub(c.Message)))
 				}
 			}
 		}
@@ -1345,7 +1345,7 @@ func (r *session) runSession(ctx context.Context, t Task, ns string, s sessionSp
 		if how != "" {
 			return how
 		}
-		if err := followed.err(); err != nil {
+		if err := followed.Err(); err != nil {
 			return err.Error()
 		}
 		return plain
@@ -1507,7 +1507,7 @@ func (r *session) runSession(ctx context.Context, t Task, ns string, s sessionSp
 			// a session the platform ended makes no progress: it ends at
 			// once, with no check-in, and without the stop's wait for a log
 			// a lost node may never close
-			if death := deathNow(true); death.Class == DeathPlatform {
+			if death := deathNow(true); death.Class == kube.DeathPlatform {
 				if !halt(trip) {
 					return true, errSuperseded
 				}
@@ -2348,7 +2348,7 @@ var wipAskTimeout = 30 * time.Second
 // into a temporary file.
 func (r *session) postWip(ctx context.Context, ns, pod, token, path string) (string, string, error) {
 	ip, err := r.kube.PodIP(ctx, ns, pod)
-	if errors.Is(err, errPodEnded) {
+	if errors.Is(err, kube.ErrPodEnded) {
 		return "", "", fmt.Errorf("%w: %w", harness.ErrNotRunning, err)
 	}
 	if err != nil {
@@ -2764,18 +2764,18 @@ func (r *session) abandon(recorder *SessionRecorder, trip *Trip) *Trip {
 // view of a secret written just before the pod can lag. factoryd stopping
 // ends it with errWorkerStop (the retry creates the pod anew); a timeout is
 // a *podPending, which says what the pod waits on.
-func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout time.Duration, workerStop <-chan struct{}) (PodDiagnosis, error) {
+func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout time.Duration, workerStop <-chan struct{}) (kube.PodDiagnosis, error) {
 	deadline := time.Now().Add(timeout)
 	// configSince is when each container's configuration error began
 	configSince := map[string]time.Time{}
-	var last PodDiagnosis
+	var last kube.PodDiagnosis
 	for now := time.Now(); now.Before(deadline); now = time.Now() {
 		d, err := r.kube.PodDiagnosis(ctx, ns, podName)
 		if err == nil && d.Phase != "" && d.Phase != "Pending" {
 			return d, nil
 		}
 		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
-			return PodDiagnosis{}, err
+			return kube.PodDiagnosis{}, err
 		}
 		if err == nil {
 			last = d
@@ -2794,18 +2794,18 @@ func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout
 				delete(configSince, c.Name)
 			}
 			if step != "" {
-				return PodDiagnosis{}, &startFailure{step: step, text: "start failed: " + step + ": " + c.waiting()}
+				return kube.PodDiagnosis{}, &startFailure{step: step, text: "start failed: " + step + ": " + c.Waiting()}
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return PodDiagnosis{}, ctx.Err()
+			return kube.PodDiagnosis{}, ctx.Err()
 		case <-workerStop:
-			return PodDiagnosis{}, errWorkerStop
+			return kube.PodDiagnosis{}, errWorkerStop
 		case <-time.After(min(r.startPoll, time.Until(deadline))):
 		}
 	}
-	return PodDiagnosis{}, &podPending{pod: podName, after: timeout, on: waitsOn(last)}
+	return kube.PodDiagnosis{}, &podPending{pod: podName, after: timeout, on: waitsOn(last)}
 }
 
 // podPending is a session whose pod never ran: still Pending when its
@@ -2841,7 +2841,7 @@ const sessionStartWait = 10 * time.Minute
 
 // waitsOn says what a pending pod waits on: the scheduler's refusal, or
 // its first container not done, init containers first.
-func waitsOn(d PodDiagnosis) string {
+func waitsOn(d kube.PodDiagnosis) string {
 	for _, c := range d.Conditions {
 		if c.Type == "PodScheduled" && c.Status == "False" {
 			return c.Reason + ": " + c.Message
@@ -2850,7 +2850,7 @@ func waitsOn(d PodDiagnosis) string {
 	for _, c := range d.Containers {
 		switch c.State {
 		case "waiting":
-			return c.waiting()
+			return c.Waiting()
 		case "running":
 			return "container " + c.Name + " runs"
 		}
@@ -2863,12 +2863,12 @@ func waitsOn(d PodDiagnosis) string {
 // failure, init containers first; "" when its diagnosis says no more.
 // No message is quoted: a container's is the tail of its log, and the
 // death record's class line names an eviction's resource and limit.
-func exitedHow(plain string, d PodDiagnosis) string {
+func exitedHow(plain string, d kube.PodDiagnosis) string {
 	if d.Reason == "Evicted" {
 		return "evicted"
 	}
 	for _, c := range d.Containers {
-		if c.failed() {
+		if c.Failed() {
 			return fmt.Sprintf("%s: container %s terminated with %s (exit code %d)", plain, c.Name, c.Reason, c.ExitCode)
 		}
 	}
@@ -2897,7 +2897,7 @@ const StepEgressProbe = "egress probe"
 // the container with; "" while a wait may (a registry that does not
 // answer, a pull still running). ImagePullBackOff's message carries the
 // last pull's error.
-func startStep(c ContainerState) string {
+func startStep(c kube.ContainerState) string {
 	if c.State != "waiting" {
 		return ""
 	}
@@ -3071,11 +3071,11 @@ func (r *session) setupNamespace(ctx context.Context, t *Task, base ForgejoToken
 			return copyPullSecret(ctx, r.kube, r.cfg.FactoryNamespace, r.cfg.PullSecret, ns)
 		}},
 		{"cache claim", func() error {
-			return r.kube.Create(ctx, core+"/persistentvolumeclaims", cacheClaim(cache, p.CacheGiB))
+			return r.kube.Create(ctx, core+"/persistentvolumeclaims", kube.CacheClaim(cache, p.CacheGiB))
 		}},
 	}
 	for _, step := range steps {
-		if err := retryForbidden(ctx, step.do); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		if err := kube.RetryForbidden(ctx, step.do); err != nil && !errors.Is(err, kube.ErrAlreadyExists) {
 			return "", nil, fmt.Errorf("setup %s: %w", step.name, err)
 		}
 	}
@@ -3138,7 +3138,7 @@ func (r *session) freshNamespace(ctx context.Context, ns string, labels map[stri
 	deadline := time.Now().Add(3 * time.Minute)
 	for {
 		err := r.kube.CreateNamespace(ctx, ns, labels)
-		if !errors.Is(err, ErrAlreadyExists) {
+		if !errors.Is(err, kube.ErrAlreadyExists) {
 			return err
 		}
 		if err := r.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {
@@ -3151,22 +3151,6 @@ func (r *session) freshNamespace(ctx context.Context, ns string, labels map[stri
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(2 * time.Second):
-		}
-	}
-}
-
-// retryForbidden rides out the gap between creating the task RoleBinding
-// and the authorizer seeing it.
-func retryForbidden(ctx context.Context, do func() error) error {
-	for i := 0; ; i++ {
-		err := do()
-		if !errors.Is(err, ErrForbidden) || i == 10 {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
 		}
 	}
 }
@@ -3207,7 +3191,7 @@ var (
 // copyPullSecret copies the factory namespace's registry pull secret into a
 // task or CI namespace. Shared by the agent Runner and the CI spawner: both
 // hand ephemeral pods a way to pull their own image, and nothing else.
-func copyPullSecret(ctx context.Context, kube Kube, factoryNamespace, pullSecret, ns string) error {
+func copyPullSecret(ctx context.Context, kube kube.Kube, factoryNamespace, pullSecret, ns string) error {
 	if pullSecret == "" {
 		return nil
 	}
@@ -3231,7 +3215,7 @@ func (r *session) forgetNamespace(ctx context.Context, taskID string) {
 	if err := r.kube.DeleteNamespace(ctx, r.agentNamespace(taskID)); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		log.Printf("task %s: delete namespace: %v", taskID, err)
 	}
-	deleteReleasedCaches(ctx, r.kube)
+	kube.DeleteReleasedCaches(ctx, r.kube)
 }
 
 func (r *session) agentNamespace(taskID string) string {
@@ -3472,19 +3456,19 @@ func (r *session) workerPodSpec(t Task, s sessionSpec) map[string]any {
 // TrackNeed is what the session pods of a card on track request of a node:
 // the largest request of any step the track can run, field by field. A
 // track that names no steps needs what an unmeasured step does.
-func (r *session) TrackNeed(track string) PodNeed {
+func (r *session) TrackNeed(track string) kube.PodNeed {
 	need := r.sessionNeed("")
 	if steps := trackSteps(track); len(steps) > 0 {
-		need = PodNeed{}
+		need = kube.PodNeed{}
 		for _, step := range steps {
 			n := r.sessionNeed(step)
-			need = PodNeed{max(need.Storage, n.Storage), max(need.CPU, n.CPU), max(need.Memory, n.Memory)}
+			need = kube.PodNeed{Storage: max(need.Storage, n.Storage), CPU: max(need.CPU, n.CPU), Memory: max(need.Memory, n.Memory)}
 		}
 	}
 	return need
 }
 
-func (r *session) sessionNeed(step string) PodNeed {
+func (r *session) sessionNeed(step string) kube.PodNeed {
 	return podNeedOf(r.sandboxPodSpec(Task{}, step, "", "cache", nil, true))
 }
 
@@ -3564,8 +3548,8 @@ func (r *session) sandboxPodSpec(t Task, step, image, cache string, env []map[st
 		}})
 	}
 	if cache != "" {
-		mounts, volumes = append(mounts, cacheMounts...), append(volumes, cacheVolumes(cache)...)
-		env = append(env, cacheEnv...)
+		mounts, volumes = append(mounts, kube.CacheMounts...), append(volumes, kube.CacheVolumes(cache)...)
+		env = append(env, kube.CacheEnv...)
 	}
 	// the worker probes the sandbox's egress before the repository's code
 	// runs, in a session and in a reproduction alike (roadmap 42)
@@ -3618,7 +3602,7 @@ func (r *session) sandboxPodSpec(t Task, step, image, cache string, env []map[st
 			"containers": []any{map[string]any{
 				"name":    workerContainer,
 				"image":   image,
-				"command": []any{"/bin/sh", "-c", cacheUmaskSh, "/factory/bin/agent-worker"},
+				"command": []any{"/bin/sh", "-c", kube.CacheUmaskSh, "/factory/bin/agent-worker"},
 				"env":     env,
 				"resources": map[string]any{
 					"requests": requests,
@@ -3839,7 +3823,7 @@ func (r *session) AdmitLeases(ctx context.Context) error {
 		}
 		want := r.workerEgressSpec(egress, leased[id])
 		have, err := r.kube.CiliumNetworkPolicySpec(ctx, ns, workerEgress)
-		if errors.Is(err, ErrForbidden) {
+		if errors.Is(err, kube.ErrForbidden) {
 			// no RoleBinding yet or any more: setupNamespace applies the
 			// policy itself, and a torn-down namespace needs none
 			continue
@@ -3964,16 +3948,6 @@ func newID(prefix string) string {
 		panic(err) // crypto/rand failing is not survivable
 	}
 	return prefix + hex.EncodeToString(b)
-}
-
-// Namespace reads the pod's own namespace; the runner needs it to find the
-// pull secret. Empty outside the cluster.
-func (k *InClusterKube) Namespace() string {
-	b, err := os.ReadFile(filepath.Join(saDir, "namespace"))
-	if err != nil {
-		return ""
-	}
-	return string(bytes.TrimSpace(b))
 }
 
 // takeRaise reads the card's row: a raise of its agent time past what the

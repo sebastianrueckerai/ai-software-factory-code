@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // ProjectAlert is one entry of GET /projects/{name}/alerts: an alert
@@ -54,7 +56,7 @@ type AlertSource interface {
 
 // DeploymentLister lists a namespace's Deployments with their rollout.
 type DeploymentLister interface {
-	Deployments(ctx context.Context, namespace string) ([]DeploymentState, error)
+	Deployments(ctx context.Context, namespace string) ([]kube.DeploymentState, error)
 }
 
 // AlertRowReader reads the newest alerts row of kind of each fingerprint
@@ -246,6 +248,8 @@ func digestRunning(images []string, digest string) (string, bool) {
 	return "", true
 }
 
+var _ kube.KernelSource = (*SigNoz)(nil)
+
 // SigNoz reads the alerts SigNoz v0.143.0 holds firing (GET /api/v1/alerts,
 // its Alertmanager's list) and the nodes' kernel kill lines (POST
 // /api/v5/query_range) with a bearer from its email/password login, the
@@ -343,10 +347,10 @@ func (s *SigNoz) FiringAlerts(ctx context.Context) ([]FiringAlert, error) {
 
 // KernelLines reads the kill lines of the nodes' kernel logs in [from, to]
 // from SigNoz, where the nodes' Talos send them as service talos-kmsg.
-func (s *SigNoz) KernelLines(ctx context.Context, from, to time.Time, podUID string) ([]KernelKill, error) {
-	filter := KernelFilter
+func (s *SigNoz) KernelLines(ctx context.Context, from, to time.Time, podUID string) ([]kube.KernelKill, error) {
+	filter := kube.KernelFilter
 	if podUID != "" {
-		if !kubeUID.MatchString(podUID) {
+		if !kube.KubeUID.MatchString(podUID) {
 			return nil, fmt.Errorf("kernel lines: %q is no Kubernetes pod UID, so no query names it", podUID)
 		}
 		filter += " AND body CONTAINS '" + podUID + "'"
@@ -401,13 +405,13 @@ func (s *SigNoz) KernelLines(ctx context.Context, from, to time.Time, podUID str
 	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, fmt.Errorf("POST /api/v5/query_range: %w", err)
 	}
-	var kills []KernelKill
+	var kills []kube.KernelKill
 	for _, r := range out.Data.Data.Results {
 		if r.NextCursor != "" {
 			log.Printf("kernel lines %s to %s: more rows than the limit, next cursor %q", from.Format(time.RFC3339), to.Format(time.RFC3339), r.NextCursor) // #nosec G706 -- %q escapes every control character
 		}
 		for _, row := range r.Rows {
-			k, ok := ParseKernelLine(strings.TrimSpace(row.Data.Body), row.Data.ResourcesString["k8s.node.name"], int64(row.Data.AttributesNumber["seq"]), row.Timestamp)
+			k, ok := kube.ParseKernelLine(strings.TrimSpace(row.Data.Body), row.Data.ResourcesString["k8s.node.name"], int64(row.Data.AttributesNumber["seq"]), row.Timestamp)
 			if ok {
 				kills = append(kills, k)
 			}
@@ -539,6 +543,6 @@ func (s *SigNoz) json(ctx context.Context, method, path string, payload []byte, 
 
 // intakeRoutes are a project's read of what fires in its namespaces, which
 // carries its own read token.
-func intakeRoutes(store *PGStore, kube *InClusterKube) []Route {
+func intakeRoutes(store *PGStore, kube *kube.InClusterKube) []Route {
 	return []Route{{"GET /projects/{name}/alerts", BearerNone, ProjectAlertsHandler(store, store, kube, store)}}
 }

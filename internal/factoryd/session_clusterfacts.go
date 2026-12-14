@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 const (
@@ -55,14 +56,14 @@ type LiveSessionReader interface {
 
 // PodReader reads a pod and a node as the cluster reports them now.
 type PodReader interface {
-	PodDiagnosis(ctx context.Context, namespace, name string) (PodDiagnosis, error)
-	NodeState(ctx context.Context, name string) (NodeState, error)
+	PodDiagnosis(ctx context.Context, namespace, name string) (kube.PodDiagnosis, error)
+	NodeState(ctx context.Context, name string) (kube.NodeState, error)
 }
 
 // ClusterFactsReader answers cluster_facts. Live and Kube may be nil: a
 // running session is then unknown, and a node's state is left out.
 type ClusterFactsReader struct {
-	Store ClusterStore
+	Store kube.ClusterStore
 	Live  LiveSessionReader
 	Kube  PodReader
 }
@@ -71,7 +72,7 @@ type ClusterFactsReader struct {
 // for the incidents of its node.
 const recordedLifeFallback = 2 * time.Hour
 
-func incidentLine(p PlatformIncident) string {
+func incidentLine(p kube.PlatformIncident) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s %s", factsStamp(p.At), p.Kind, p.Subject)
 	if p.Node != "" {
@@ -93,7 +94,7 @@ func (r ClusterFactsReader) nodeIncidents(ctx context.Context, b *strings.Builde
 	if err != nil {
 		return err
 	}
-	in = slices.DeleteFunc(in, func(p PlatformIncident) bool { return p.Node != node })
+	in = slices.DeleteFunc(in, func(p kube.PlatformIncident) bool { return p.Node != node })
 	if len(in) == 0 {
 		return nil
 	}
@@ -224,7 +225,7 @@ func (r ClusterFactsReader) liveText(ctx context.Context, taskID, sessionID stri
 	var b strings.Builder
 	fmt.Fprintf(&b, "session %s is running\n", sessionID)
 	node := live.Node
-	var pod *PodDiagnosis
+	var pod *kube.PodDiagnosis
 	if r.Kube != nil {
 		d, err := r.Kube.PodDiagnosis(ctx, live.Namespace, live.Pod)
 		switch {
@@ -265,7 +266,7 @@ func (r ClusterFactsReader) IncidentsText(ctx context.Context, since, until, now
 		return "", factsRefuse(http.StatusConflict, "the factory keeps no cluster facts here")
 	}
 	refuse := func(f string, a ...any) (string, error) { return "", factsRefuse(http.StatusBadRequest, f, a...) }
-	oldest := now.Add(-IncidentRetention)
+	oldest := now.Add(-kube.IncidentRetention)
 	switch {
 	case since.IsZero() || until.IsZero():
 		return refuse("ask with both since and until, or with a session.")

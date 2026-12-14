@@ -28,6 +28,7 @@ import (
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -631,7 +632,7 @@ func SweepCIMachines(ctx context.Context, provider CISweepProvider) error {
 // finished once its CI namespace is gone (the spawner releases the VM
 // before it deletes the namespace; this catches a factoryd that died
 // between the two).
-func CIOwnerDone(kube Kube) func(ctx context.Context, owner string) (bool, error) {
+func CIOwnerDone(kube kube.Kube) func(ctx context.Context, owner string) (bool, error) {
 	return func(ctx context.Context, owner string) (bool, error) {
 		jobID, err := strconv.ParseInt(owner, 10, 64)
 		if err != nil {

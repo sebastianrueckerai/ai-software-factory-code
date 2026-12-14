@@ -2,10 +2,11 @@ package agentdoc_test
 
 import (
 	"context"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"

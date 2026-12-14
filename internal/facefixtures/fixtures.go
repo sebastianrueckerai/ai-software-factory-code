@@ -25,6 +25,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -779,20 +780,20 @@ var humanSources = []humanSource{
 // last hours: a session of #2004, a CI job, a gate pod of #2091 and a
 // session of a card on the infra repository.
 func platformDeathsQuestion(b *builder) factoryd.HumanQuestion {
-	death := func(kind, task, runner string, ago time.Duration, rule factoryd.DeathRule, node string) factoryd.PodDeath {
-		return factoryd.PodDeath{Kind: kind, TaskID: task, Runner: runner,
-			Record: factoryd.DeathRecord{Class: factoryd.DeathPlatform, Rule: rule, At: b.now.Add(-ago), Node: node}}
+	death := func(kind, task, runner string, ago time.Duration, rule kube.DeathRule, node string) kube.PodDeath {
+		return kube.PodDeath{Kind: kind, TaskID: task, Runner: runner,
+			Record: kube.DeathRecord{Class: kube.DeathPlatform, Rule: rule, At: b.now.Add(-ago), Node: node}}
 	}
 	hit := map[string]factoryd.Task{
 		TaskID(2004):     {ID: TaskID(2004), Repository: Repository, IssueNumber: 2004},
 		TaskID(2091):     {ID: TaskID(2091), Repository: Repository, IssueNumber: 2091},
 		"t-0a1b2c3d4e5f": {ID: "t-0a1b2c3d4e5f", Repository: "sf/infra", IssueNumber: 14},
 	}
-	return factoryd.PlatformDeathsQuestion([]factoryd.PodDeath{
-		death("session", TaskID(2004), "", 40*time.Minute, factoryd.RuleGuardKill, "sf-2"),
-		death("ci", "", "710a900f-246d-4c30-b7c5-12ab7d3c732a", 2*time.Hour, factoryd.RuleGuardKill, "sf-2"),
-		death("gate", TaskID(2091), "", 5*time.Hour, factoryd.RuleNodeRebooted, "sf-1"),
-		death("session", "t-0a1b2c3d4e5f", "", 9*time.Hour, factoryd.RuleNodeOOM, "sf-2"),
+	return factoryd.PlatformDeathsQuestion([]kube.PodDeath{
+		death("session", TaskID(2004), "", 40*time.Minute, kube.RuleGuardKill, "sf-2"),
+		death("ci", "", "710a900f-246d-4c30-b7c5-12ab7d3c732a", 2*time.Hour, kube.RuleGuardKill, "sf-2"),
+		death("gate", TaskID(2091), "", 5*time.Hour, kube.RuleNodeRebooted, "sf-1"),
+		death("session", "t-0a1b2c3d4e5f", "", 9*time.Hour, kube.RuleNodeOOM, "sf-2"),
 	}, hit, Repository)
 }
 
@@ -891,9 +892,9 @@ var caseStops = map[factoryd.CaseKind]caseStop{
 	factoryd.CasePlatformFault: {"Board export: compress the nightly snapshot", "Gzip each nightly snapshot before it is written, and read both forms back.",
 		func(_ *builder, _ *factoryd.Task, f *factoryd.CaseFacts) factoryd.TripInput {
 			at := func(h, m int) time.Time { return time.Date(2026, 11, 21, h, m, 0, 0, time.UTC) }
-			deaths := []factoryd.DeathRecord{{Class: factoryd.DeathPlatform, Rule: factoryd.RuleNodeNotReady, Node: "sf-2", At: at(13, 40)},
-				{Class: factoryd.DeathPlatform, Rule: factoryd.RuleNodeRebooted, Node: "sf-2", At: at(13, 52)},
-				{Class: factoryd.DeathPlatform, Rule: factoryd.RuleGuardKill, Node: "sf-2", At: at(14, 2), LastCommand: "go test ./export/..."}}
+			deaths := []kube.DeathRecord{{Class: kube.DeathPlatform, Rule: kube.RuleNodeNotReady, Node: "sf-2", At: at(13, 40)},
+				{Class: kube.DeathPlatform, Rule: kube.RuleNodeRebooted, Node: "sf-2", At: at(13, 52)},
+				{Class: kube.DeathPlatform, Rule: kube.RuleGuardKill, Node: "sf-2", At: at(14, 2), LastCommand: "go test ./export/..."}}
 			f.Death = &deaths[2]
 			in := factoryd.PlatformEndedReason(deaths).Input()
 			in.Death = f.Death

@@ -17,6 +17,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -521,7 +522,7 @@ type SessionResult struct {
 	Replan string `json:",omitempty"`
 	// Death is how the session's pod ended when it ended without a push or
 	// on a stop factoryd did not send, nil for none.
-	Death *DeathRecord `json:"death,omitempty"`
+	Death *kube.DeathRecord `json:"death,omitempty"`
 }
 
 type PullRequest struct {
@@ -1285,10 +1286,10 @@ type taskRun struct {
 	// cheap turn merges; "" when the merged head's own
 	// checks ran
 	checkedHead  string
-	checkinClock workflow.Version // a session's check-in is no agent time (versionCheckinClock)
-	sessionKill  workflow.Version // a death record rides the next stops as a fact (versionSessionKill)
-	death        *DeathRecord     // the last session's death record (versionSessionKill)
-	floorModel   *string          // the model the next session opens on, whose floor the run reads and a trip carries (versionTripModel)
+	checkinClock workflow.Version  // a session's check-in is no agent time (versionCheckinClock)
+	sessionKill  workflow.Version  // a death record rides the next stops as a fact (versionSessionKill)
+	death        *kube.DeathRecord // the last session's death record (versionSessionKill)
+	floorModel   *string           // the model the next session opens on, whose floor the run reads and a trip carries (versionTripModel)
 	// lastCheckinStop is the last check-in stop's mark, what a repeat
 	// compares against; zero keeps a run from before
 	// the change silent
@@ -1296,26 +1297,26 @@ type taskRun struct {
 	// tripMark is the mark the next trip carries into its case's facts
 	// (versionCheckinMark), nil for none
 	tripMark          *CheckinStopMark
-	checkinStop       string           // the check-in spend stop the next trip is (CheckinStop*), "" for any other
-	askFacts          *AskFacts        // the typed facts of the next ask, which its case keeps; nil for none
-	autoMovedHead     workflow.Version // a moved head merges on its checks only with the gated change set, else every gate (versionAutoMovedHead)
-	gatedChange       string           // the change set of the head the gates passed (versionAutoMovedHead)
-	heldHeads         []string         // the heads the gates restarted on since the count of holds started, in order (versionAutoMovedHead)
-	pastGates         bool             // this pass's gates passed, so a head a re-run of the checks finds is decided by movedPast
-	wipStart          workflow.Version // a dead session's pushed head, and a healed branch's, is the next start (versionWipStart)
-	checkinDecision   workflow.Version // the moments' answers come on the rungs' action names (versionCheckinDecision)
-	holds             int              // heads adopted this run
-	head              string           // the head the running verification's last stage ran on, which verify returns: the head the loop knows between verifications, which a trip carries
-	replanBy          string           // the pending replan's person
-	replanNote        string           // the pending replan's note
-	planRefused       string           // why the last switch to the plan track was refused (switchToPlan)
-	screening         bool             // the card's screening has not passed: no wait takes a replan (screen, screeningWait)
-	switched          *programEnd      // the run's end once the card switched to the plan track, which finish returns (switchToPlan)
-	gateRuns          map[string]int   // the long gates' runs so far, by activity
-	agentTimeBase     time.Duration    // the class's agent time, which the size scales (sizeAgentTime)
-	pendingPods       int              // sessions in a row whose pod never started
-	unanswered        int              // steps in a row whose session got no model answer
-	platformDeaths    []DeathRecord    // the deaths of the sessions in a row the platform ended
+	checkinStop       string             // the check-in spend stop the next trip is (CheckinStop*), "" for any other
+	askFacts          *AskFacts          // the typed facts of the next ask, which its case keeps; nil for none
+	autoMovedHead     workflow.Version   // a moved head merges on its checks only with the gated change set, else every gate (versionAutoMovedHead)
+	gatedChange       string             // the change set of the head the gates passed (versionAutoMovedHead)
+	heldHeads         []string           // the heads the gates restarted on since the count of holds started, in order (versionAutoMovedHead)
+	pastGates         bool               // this pass's gates passed, so a head a re-run of the checks finds is decided by movedPast
+	wipStart          workflow.Version   // a dead session's pushed head, and a healed branch's, is the next start (versionWipStart)
+	checkinDecision   workflow.Version   // the moments' answers come on the rungs' action names (versionCheckinDecision)
+	holds             int                // heads adopted this run
+	head              string             // the head the running verification's last stage ran on, which verify returns: the head the loop knows between verifications, which a trip carries
+	replanBy          string             // the pending replan's person
+	replanNote        string             // the pending replan's note
+	planRefused       string             // why the last switch to the plan track was refused (switchToPlan)
+	screening         bool               // the card's screening has not passed: no wait takes a replan (screen, screeningWait)
+	switched          *programEnd        // the run's end once the card switched to the plan track, which finish returns (switchToPlan)
+	gateRuns          map[string]int     // the long gates' runs so far, by activity
+	agentTimeBase     time.Duration      // the class's agent time, which the size scales (sizeAgentTime)
+	pendingPods       int                // sessions in a row whose pod never started
+	unanswered        int                // steps in a row whose session got no model answer
+	platformDeaths    []kube.DeathRecord // the deaths of the sessions in a row the platform ended
 	pr                PullRequest
 	approvalRequested time.Time      // the current approval request's time
 	answers           []string       // the human's answers, newest first
@@ -2602,7 +2603,7 @@ const (
 // PlatformEndedReason is the ask of a card whose last sessions the platform
 // ended, deaths their records in order: when, on which node and how each
 // ended.
-func PlatformEndedReason(deaths []DeathRecord) Stop {
+func PlatformEndedReason(deaths []kube.DeathRecord) Stop {
 	var b strings.Builder
 	fmt.Fprintf(&b, platformEnded+"%d in a row.", len(deaths))
 	for _, d := range deaths {
@@ -2610,7 +2611,7 @@ func PlatformEndedReason(deaths []DeathRecord) Stop {
 		if d.Node != "" {
 			on = " on " + d.Node
 		}
-		fmt.Fprintf(&b, " At %s UTC%s, %s.", clock(d.At), on, d.Short())
+		fmt.Fprintf(&b, " At %s UTC%s, %s.", kube.Clock(d.At), on, d.Short())
 	}
 	return Stop{Reason: b.String(), Kind: CasePlatformFault, Facts: map[string]any{FactInARow: len(deaths)}}
 }
@@ -2845,8 +2846,8 @@ func (t *taskRun) noAnswer(last string) (ask Stop) {
 // platformDied keeps the record of a session the platform ended: at the
 // platformDeathsAsk-th in a row ask is what to ask a human, naming each,
 // and the row starts again.
-func (t *taskRun) platformDied(death *DeathRecord) (ask Stop) {
-	var d DeathRecord
+func (t *taskRun) platformDied(death *kube.DeathRecord) (ask Stop) {
+	var d kube.DeathRecord
 	if death != nil {
 		d = *death
 	}

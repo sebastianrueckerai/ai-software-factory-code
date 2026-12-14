@@ -1,4 +1,4 @@
-package factoryd
+package kube
 
 import (
 	"bufio"
@@ -24,7 +24,7 @@ const maxLogBuffer = 64 << 20
 // podLog is a followed pod log: lines delivers every line in order, and
 // err, once lines is closed, says whether the follower gave up.
 type podLog struct {
-	lines chan []byte
+	Lines chan []byte
 
 	mu     sync.Mutex
 	cond   *sync.Cond
@@ -35,7 +35,7 @@ type podLog struct {
 	failed error
 }
 
-func (p *podLog) err() error {
+func (p *podLog) Err() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.failed
@@ -64,7 +64,7 @@ func (p *podLog) finish() {
 
 // pump hands queued lines to the consumer, then closes lines.
 func (p *podLog) pump(ctx context.Context) {
-	defer close(p.lines)
+	defer close(p.Lines)
 	for {
 		p.mu.Lock()
 		for len(p.queue) == 0 && !p.done {
@@ -80,14 +80,14 @@ func (p *podLog) pump(ctx context.Context) {
 		p.size -= len(line)
 		p.mu.Unlock()
 		select {
-		case p.lines <- line:
+		case p.Lines <- line:
 		case <-ctx.Done():
 			return
 		}
 	}
 }
 
-// followPodLog delivers a pod's log lines until the pod has exited and its
+// FollowPodLog delivers a pod's log lines until the pod has exited and its
 // log is drained, or is gone. It reads ahead without waiting for the
 // consumer (a supervisor call may block the session loop while the pod is
 // deleted), up to maxLogBuffer, and hands each line to tap (nil: none)
@@ -96,18 +96,18 @@ func (p *podLog) pump(ctx context.Context) {
 // reopened, and the lines already read, which a reopened stream replays
 // from the start, are skipped. This assumes the kubelet has not rotated
 // the container log in between. ctx ends it early.
-func followPodLog(ctx context.Context, kube Kube, ns, pod, taskID string, tap func([]byte)) *podLog {
+func FollowPodLog(ctx context.Context, kube Kube, ns, pod, taskID string, tap func([]byte)) *podLog {
 	return followPodLogCap(ctx, kube, ns, pod, taskID, 0, maxLogBuffer, tap)
 }
 
-// followPodLogFrom follows the log past its first seen lines: a
+// FollowPodLogFrom follows the log past its first seen lines: a
 // reattached session reads on from where the stopped factoryd's loop was.
-func followPodLogFrom(ctx context.Context, kube Kube, ns, pod, taskID string, seen int, tap func([]byte)) *podLog {
+func FollowPodLogFrom(ctx context.Context, kube Kube, ns, pod, taskID string, seen int, tap func([]byte)) *podLog {
 	return followPodLogCap(ctx, kube, ns, pod, taskID, seen, maxLogBuffer, tap)
 }
 
 func followPodLogCap(ctx context.Context, kube Kube, ns, pod, taskID string, seen, capBytes int, tap func([]byte)) *podLog {
-	p := &podLog{lines: make(chan []byte), cap: capBytes}
+	p := &podLog{Lines: make(chan []byte), cap: capBytes}
 	p.cond = sync.NewCond(&p.mu)
 	go p.pump(ctx)
 	go func() {
@@ -124,8 +124,8 @@ func followPodLogCap(ctx context.Context, kube Kube, ns, pod, taskID string, see
 				})
 				stream.Close() // #nosec G104 -- a read-only log stream; its close error changes nothing
 			}
-			if p.err() != nil {
-				log.Printf("task %s: pod %s: %v", taskID, pod, p.err())
+			if p.Err() != nil {
+				log.Printf("task %s: pod %s: %v", taskID, pod, p.Err())
 				return
 			}
 			if ctx.Err() != nil {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 func TestBranchHeadSHAAndDefaultBranchHeadSHA(t *testing.T) {
@@ -120,7 +121,7 @@ func TestDeleteBranchOutcomes(t *testing.T) {
 func TestDeleteBranchRefusesTheDefaultBranch(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
-	if err := c.DeleteBranch(t.Context(), "sf", "r", "main"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.DeleteBranch(t.Context(), "sf", "r", "main"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("err = %v, want ErrRefused", err)
 	}
 	if f.Branch("sf/r", "main") == "" {
@@ -155,7 +156,7 @@ func TestCopyBranch(t *testing.T) {
 		t.Error("made a branch from a source that does not exist")
 	}
 	f.Fail("GET /api/v1/repos/sf/locked/branches/to", 403, `{"message":"no"}`)
-	if err := c.CopyBranch(ctx, factoryd.Repo{Owner: "sf", Name: "locked"}, "a", "to"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := c.CopyBranch(ctx, factoryd.Repo{Owner: "sf", Name: "locked"}, "a", "to"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a refused lookup: %v, want ErrRefused", err)
 	}
 }

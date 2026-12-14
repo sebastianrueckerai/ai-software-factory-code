@@ -2,12 +2,13 @@ package digest_test
 
 import (
 	"errors"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // briefBriefRefs is a project with cards #2100 and #2101, the document

@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -147,7 +148,7 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 // before it, which the node's memory guard killed: GateLines on a fixture
 // record.
 func agentDocDeathLines() []string {
-	return GateLines(DeathRecord{Class: DeathPlatform, Rule: RuleGuardKill, Node: "sf-2", At: time.Date(2026, 11, 21, 14, 2, 0, 0, time.UTC)}, "abc1234", true)
+	return kube.GateLines(kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleGuardKill, Node: "sf-2", At: time.Date(2026, 11, 21, 14, 2, 0, 0, time.UTC)}, "abc1234", true)
 }
 
 // agentDocLoopSpans tiles the mode's brief — the session's first user

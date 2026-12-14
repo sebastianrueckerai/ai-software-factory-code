@@ -117,7 +117,7 @@ func (r *upkeep) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 	if err := r.recordBumpFiled(ctx, p, f); err != nil {
 		return BumpFiled{}, err
 	}
-	b := SourceBriefs[source](BriefFacts{Name: oneLine(title), Of: rt.Name, Why: rt.Why})
+	b := SourceBriefs[source](BriefFacts{Name: textutil.OneLine(title), Of: rt.Name, Why: rt.Why})
 	if adapt == nil {
 		b.Summary = updateSummary(len(l.moves))
 	}

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -330,20 +331,20 @@ func (f *Forgejo) doLimit(ctx context.Context, method, path string, payload []by
 				Message string `json:"message"`
 			}
 			if json.Unmarshal(body, &msg) == nil && msg.Message == "FileCommitsCount" {
-				return nil, fmt.Errorf("%s %s: %w: %w", method, path, errForgejoNotFound, errNoCommitsForPath)
+				return nil, fmt.Errorf("%s %s: %w: %w", method, path, kube.ErrForgejoNotFound, errNoCommitsForPath)
 			}
-			return nil, fmt.Errorf("%s %s: %w", method, path, errForgejoNotFound)
+			return nil, fmt.Errorf("%s %s: %w", method, path, kube.ErrForgejoNotFound)
 		case http.StatusRequestTimeout, http.StatusConflict, http.StatusTooManyRequests:
 		default:
 			if res.StatusCode >= 400 && res.StatusCode < 500 {
-				refused := ErrRefused
+				refused := kube.ErrRefused
 				switch res.StatusCode {
 				case http.StatusForbidden:
-					refused = errForgejoForbidden
+					refused = kube.ErrForgejoForbidden
 				case http.StatusGone:
-					refused = errForgejoGone
+					refused = kube.ErrForgejoGone
 				case http.StatusUnprocessableEntity:
-					refused = errForgejoUnprocessable
+					refused = kube.ErrForgejoUnprocessable
 				}
 				return nil, fmt.Errorf("forgejo %s %s: %w: status %d: %s", method, path, refused, res.StatusCode, quoted)
 			}
@@ -699,7 +700,7 @@ var ErrNoRerun = errors.New("forgejo offers no re-run of an action run")
 // 17's rerun API; a 404 or a 403 answers ErrNoRerun.
 func (f *Forgejo) RerunActionRun(ctx context.Context, token, owner, repo string, runID int64) error {
 	_, err := f.tokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs/%d/rerun", owner, repo, runID), nil, anySuccess)
-	if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, errForgejoForbidden) {
+	if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kube.ErrForgejoForbidden) {
 		return fmt.Errorf("run %d of %s/%s: %w: %v", runID, owner, repo, ErrNoRerun, err)
 	}
 	return err
@@ -738,7 +739,7 @@ func (f *Forgejo) ActionRunJobs(ctx context.Context, token, owner, repo string, 
 // ErrNoRerun.
 func (f *Forgejo) RerunActionJob(ctx context.Context, token, owner, repo string, jobID int64) error {
 	_, err := f.tokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/rerun", owner, repo, jobID), nil, anySuccess)
-	if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, errForgejoForbidden) {
+	if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kube.ErrForgejoForbidden) {
 		return fmt.Errorf("job %d of %s/%s: %w: %v", jobID, owner, repo, ErrNoRerun, err)
 	}
 	return err
@@ -1079,7 +1080,7 @@ func (f *Forgejo) CreateLabel(ctx context.Context, owner, repo, name, color stri
 // mirrors state onto one: Forgejo's issue-label endpoints resolve labels
 // by name and silently drop any name that doesn't exist yet, so a label
 // first used mid-mirror would vanish instead of applying.
-func (f *Forgejo) EnsureLabels(ctx context.Context, owner, repo string, wanted map[string]string) (Change, error) {
+func (f *Forgejo) EnsureLabels(ctx context.Context, owner, repo string, wanted map[string]string) (kube.Change, error) {
 	existing, err := f.ListLabels(ctx, owner, repo)
 	if err != nil {
 		return "", fmt.Errorf("forgejo ensure labels %s/%s: %w", owner, repo, err)
@@ -1095,7 +1096,7 @@ func (f *Forgejo) EnsureLabels(ctx context.Context, owner, repo string, wanted m
 		}
 	}
 	if len(missing) == 0 {
-		return Unchanged, nil
+		return kube.Unchanged, nil
 	}
 	slices.Sort(missing)
 	var errs []error
@@ -1104,12 +1105,12 @@ func (f *Forgejo) EnsureLabels(ctx context.Context, owner, repo string, wanted m
 			errs = append(errs, fmt.Errorf("label %s: %w", name, err))
 		}
 	}
-	return Change(fmt.Sprintf("created %s", strings.Join(missing, ", "))), errors.Join(errs...)
+	return kube.Change(fmt.Sprintf("created %s", strings.Join(missing, ", "))), errors.Join(errs...)
 }
 
 // EnsureProjectLabels is a project's labels step: BootLabels and the
 // track labels of tracks, the project's process's, created where missing.
-func (f *Forgejo) EnsureProjectLabels(ctx context.Context, owner, repo string, tracks policy.Tracks) (Change, error) {
+func (f *Forgejo) EnsureProjectLabels(ctx context.Context, owner, repo string, tracks policy.Tracks) (kube.Change, error) {
 	wanted := maps.Clone(BootLabels)
 	maps.Copy(wanted, trackLabels(tracks))
 	return f.EnsureLabels(ctx, owner, repo, wanted)
@@ -2203,8 +2204,8 @@ func mergePullRequest(ctx context.Context, call func(context.Context, string, st
 	_, err = call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner, repo, number), payload, http.StatusOK)
 	// do retries a 409 as transient; on merge it is a conflict or a head
 	// that moved, which no retry fixes
-	if err != nil && !errors.Is(err, ErrRefused) && strings.Contains(err.Error(), ": status 409: ") {
-		return fmt.Errorf("%w: %v", ErrRefused, err)
+	if err != nil && !errors.Is(err, kube.ErrRefused) && strings.Contains(err.Error(), ": status 409: ") {
+		return fmt.Errorf("%w: %v", kube.ErrRefused, err)
 	}
 	return err
 }

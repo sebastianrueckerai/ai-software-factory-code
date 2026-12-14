@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
@@ -36,7 +36,7 @@ func TestAKustomizationsStateIsItsReadyConditionAndRevision(t *testing.T) {
 		s.Put(kustomizations+ns+"/kustomizations/app", obj)
 	}
 	k := client(t, s)
-	for ns, want := range map[string]factoryd.FluxState{
+	for ns, want := range map[string]kube.FluxState{
 		"ready": {Ready: "True", Message: "Applied revision: deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456",
 			Applied: "deploy@sha1:5f6d735b077a3bd077e556109d5651d4abfb8456"},
 		"broken": {Ready: "False", Message: `Secret/broken/db dry-run failed: secrets "db" not found`,
@@ -86,15 +86,14 @@ func TestSuspendingAKustomizationIsOneApplyOfItsSuspend(t *testing.T) {
 		}
 	}
 	s.Fail(kubetest.Status(403, `{"kind":"Status","reason":"Forbidden"}`))
-	if err := k.SuspendKustomization(context.Background(), "flux-system", "factory", true); !errors.Is(err, factoryd.ErrForbidden) {
+	if err := k.SuspendKustomization(context.Background(), "flux-system", "factory", true); !errors.Is(err, kube.ErrForbidden) {
 		t.Fatalf("a refused patch: %v, want ErrForbidden", err)
 	}
 }
 
-// FluxRollouts lists every Kustomization but the factory's own, the one
-// whose inventory holds a roll target's Deployment in the namespace asked, a
-// project environment's scoped to its namespace, and every HelmRelease with
-// Flux's Ready message. Each rollout starts and settles by Flux's own
+// FluxRollouts lists every Kustomization with the Deployments its inventory
+// holds, a project environment's scoped to its namespace, and every
+// HelmRelease with Flux's Ready message. Each rollout starts and settles by Flux's own
 // reconcile and Ready times, and an object Flux never applied has none.
 func TestFluxRolloutsStartAndSettleByFluxsOwnTimes(t *testing.T) {
 	s := kubetest.New(t)
@@ -110,7 +109,7 @@ func TestFluxRolloutsStartAndSettleByFluxsOwnTimes(t *testing.T) {
 		"status":{"history":[{"firstReconciled":"2026-10-14T08:00:00Z","lastReconciled":"2026-10-15T11:00:00Z"},
 		{"firstReconciled":"2026-10-15T10:20:00Z","lastReconciled":"2026-10-15T10:41:00Z"}]}}`)
 	s.Put(ks+"flux-system/kustomizations/fresh", `{}`)
-	s.Put(ks+"demo-staging/kustomizations/demo-app", `{"metadata":{"labels":{"`+factoryd.ProjectLabel+`":"demo-app"}},"spec":{"interval":"1m"},
+	s.Put(ks+"demo-staging/kustomizations/demo-app", `{"metadata":{"labels":{"`+kube.ProjectLabel+`":"demo-app"}},"spec":{"interval":"1m"},
 		"status":{"history":[{"firstReconciled":"2026-10-15T10:58:00Z","lastReconciled":"2026-10-15T11:02:00Z"}]}}`)
 	const hr = "/apis/helm.toolkit.fluxcd.io/v2/namespaces/"
 	s.Put(hr+"platform/helmreleases/signoz", `{"metadata":{"generation":3},
@@ -137,12 +136,15 @@ func TestFluxRolloutsStartAndSettleByFluxsOwnTimes(t *testing.T) {
 		"history":[{"lastDeployed":"2026-10-15T11:00:01Z"}]}}`)
 	s.Put(hr+"forgejo/helmreleases/new", `{"metadata":{"generation":1}}`)
 	k := client(t, s)
-	got, err := k.FluxRollouts(context.Background(), "factory")
-	want := []factoryd.Rollout{
+	got, err := k.FluxRollouts(context.Background())
+	want := []kube.Rollout{
 		{Kind: "Kustomization", Namespace: "demo-staging", Name: "demo-app", Scope: "demo-staging",
 			Applied: at("2026-10-15T10:58:00Z"), Settled: at("2026-10-15T10:58:00Z")},
+		{Kind: "Kustomization", Namespace: "flux-system", Name: "factory", Applied: at("2026-10-15T11:00:37Z"), Settled: at("2026-10-15T11:00:37Z"),
+			Deployments: []string{"factory/factoryd"}},
 		{Kind: "Kustomization", Namespace: "flux-system", Name: "fresh"},
-		{Kind: "Kustomization", Namespace: "flux-system", Name: "platform", Applied: at("2026-10-15T10:49:30Z"), Settled: at("2026-10-15T10:49:30Z")},
+		{Kind: "Kustomization", Namespace: "flux-system", Name: "platform", Applied: at("2026-10-15T10:49:30Z"), Settled: at("2026-10-15T10:49:30Z"),
+			Deployments: []string{"other/factoryd"}},
 		{Kind: "Kustomization", Namespace: "flux-system", Name: "reverted", Applied: at("2026-10-15T10:41:00Z"), Settled: at("2026-10-15T10:51:00Z")},
 		{Kind: "HelmRelease", Namespace: "forgejo", Name: "failed", Applied: at("2026-10-15T10:42:10Z"), Settled: at("2026-10-15T10:47:10Z")},
 		{Kind: "HelmRelease", Namespace: "forgejo", Name: "new"},
@@ -167,7 +169,7 @@ func TestFluxRolloutsStartAndSettleByFluxsOwnTimes(t *testing.T) {
 		faults := make([]kubetest.Fault, i+1)
 		faults[i] = kubetest.Status(500, "down")
 		s.Fail(faults...)
-		if _, err := k.FluxRollouts(context.Background(), "factory"); err == nil {
+		if _, err := k.FluxRollouts(context.Background()); err == nil {
 			t.Errorf("read %d failed, rollouts answered", i+1)
 		}
 	}

@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloudtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -49,7 +50,7 @@ const (
 type ciRig struct {
 	t       *testing.T
 	api     *kubetest.Server
-	kube    *factoryd.InClusterKube
+	kube    *kube.InClusterKube
 	kubeOut *ciFaults
 	fj      *forgetest.Forgejo
 	forgejo *factoryd.Forgejo
@@ -82,11 +83,11 @@ func newCIRig(t *testing.T) *ciRig {
 	t.Helper()
 	r := &ciRig{t: t, logs: &syncBuffer{}, vmMax: 2}
 	r.api = kubetest.New(t)
-	old := factoryd.SaDirForTest(r.api.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(r.api.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", r.api.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", r.api.Port)
-	k, err := factoryd.NewInClusterKube()
+	k, err := kube.NewInClusterKube()
 	if err != nil {
 		t.Fatal(err)
 	}

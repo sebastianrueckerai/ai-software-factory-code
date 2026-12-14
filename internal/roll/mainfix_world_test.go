@@ -6,9 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
-	"go.temporal.io/sdk/converter"
-	"go.temporal.io/sdk/testsuite"
 	"net/http"
 	"slices"
 	"strconv"
@@ -16,6 +13,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"go.temporal.io/sdk/converter"
+	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -59,8 +61,8 @@ func (w *mfWorkflows) Alive(context.Context, string) (bool, error) { return true
 // mfFlux is a Flux Kustomization that never resumes late.
 type mfFlux struct{ suspended bool }
 
-func (f *mfFlux) KustomizationState(context.Context, string, string) (factoryd.FluxState, error) {
-	return factoryd.FluxState{}, nil
+func (f *mfFlux) KustomizationState(context.Context, string, string) (kube.FluxState, error) {
+	return kube.FluxState{}, nil
 }
 
 func (f *mfFlux) SuspendKustomization(_ context.Context, _, _ string, suspend bool) error {

@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 var appRepo = factoryd.Repo{Owner: "acme", Name: "app"}
@@ -106,7 +107,7 @@ func TestProjectHooksAreMadeAgainWhenSaved(t *testing.T) {
 	if hooks, _ = fg.ProjectHooks(ctx, appRepo); len(hooks) != 2 {
 		t.Errorf("hooks %d, want the replaced one and the new one", len(hooks))
 	}
-	if err := fg.SaveProjectHook(ctx, appRepo, 0, "", "s", events); !errors.Is(err, factoryd.ErrRefused) {
+	if err := fg.SaveProjectHook(ctx, appRepo, 0, "", "s", events); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a hook with no url: %v", err)
 	}
 }
@@ -122,7 +123,7 @@ func TestHooksReadWithTheTokenGiven(t *testing.T) {
 		t.Errorf("admin token: %v %v", hooks, err)
 	}
 	f.AddToken("bot-tok", f.BotUser)
-	if _, err := fg.Hooks(ctx, appRepo, "bot-tok"); !errors.Is(err, factoryd.ErrRefused) {
+	if _, err := fg.Hooks(ctx, appRepo, "bot-tok"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a writer who does not administer the repository: %v", err)
 	}
 }
@@ -165,7 +166,7 @@ func TestCollaboratorsOfAProject(t *testing.T) {
 	if err := fg.RemoveProjectCollaborator(ctx, appRepo, "dev"); err != nil {
 		t.Errorf("removing one already gone: %v", err)
 	}
-	if err := fg.AddProjectCollaborator(ctx, appRepo, "ghost", "write"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := fg.AddProjectCollaborator(ctx, appRepo, "ghost", "write"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("an unknown user: %v", err)
 	}
 	if err := fg.AdminAddCollaborator(ctx, factoryd.AdminAuth{User: f.BotUser, Password: f.BotPassword}, appRepo, "dev", "write"); err == nil {
@@ -183,7 +184,7 @@ func TestBranchesOfAProject(t *testing.T) {
 			t.Errorf("%s exists %v %v, want %v", branch, got, err, want)
 		}
 	}
-	if c, err := fg.EnsureBranchFrom(ctx, appRepo, "main", "main"); err != nil || c != factoryd.Unchanged {
+	if c, err := fg.EnsureBranchFrom(ctx, appRepo, "main", "main"); err != nil || c != kube.Unchanged {
 		t.Errorf("existing: %v %v", c, err)
 	}
 	if c, err := fg.EnsureBranchFrom(ctx, appRepo, "deploy", "absent"); err != nil || c != factoryd.NoMain {
@@ -192,13 +193,13 @@ func TestBranchesOfAProject(t *testing.T) {
 	if f.Branch("acme/app", "deploy") != "" {
 		t.Error("a branch was made from nothing")
 	}
-	if c, err := fg.EnsureBranchFrom(ctx, appRepo, "deploy", "main"); err != nil || c != factoryd.Created {
+	if c, err := fg.EnsureBranchFrom(ctx, appRepo, "deploy", "main"); err != nil || c != kube.Created {
 		t.Errorf("created: %v %v", c, err)
 	}
 	if got := f.Branch("acme/app", "deploy"); got != main {
 		t.Errorf("deploy at %s, want main's %s", got, main)
 	}
-	if c, _ := fg.EnsureBranchFrom(ctx, appRepo, "deploy", "main"); c != factoryd.Unchanged {
+	if c, _ := fg.EnsureBranchFrom(ctx, appRepo, "deploy", "main"); c != kube.Unchanged {
 		t.Errorf("again: %v", c)
 	}
 }
@@ -226,7 +227,7 @@ func TestBranchProtectionRoundTrip(t *testing.T) {
 	if err != nil || !ok || !reflect.DeepEqual(got, want) {
 		t.Fatalf("read back %+v %v %v", got, ok, err)
 	}
-	if err := fg.SaveProjectBranchProtection(ctx, appRepo, "main", want, false); !errors.Is(err, factoryd.ErrRefused) {
+	if err := fg.SaveProjectBranchProtection(ctx, appRepo, "main", want, false); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("creating twice: %v", err)
 	}
 
@@ -277,7 +278,7 @@ func TestActionSecretsOfAProject(t *testing.T) {
 	if got := f.Repo("acme/app").Secrets["DEPLOY_KEY"]; got != "k2" {
 		t.Errorf("replaced value %q", got)
 	}
-	if err := fg.PutActionSecret(ctx, appRepo, "GITHUB_TOKEN", "x"); !errors.Is(err, factoryd.ErrRefused) {
+	if err := fg.PutActionSecret(ctx, appRepo, "GITHUB_TOKEN", "x"); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a reserved name: %v", err)
 	}
 }
@@ -292,7 +293,7 @@ func TestDeployKeysOfAProject(t *testing.T) {
 	if err != nil || len(keys) != 1 || keys[0].Title != "factory-deploy" || keys[0].ReadOnly {
 		t.Fatalf("keys %+v %v", keys, err)
 	}
-	if err := fg.AddDeployKey(ctx, appRepo, "empty", ""); !errors.Is(err, factoryd.ErrRefused) {
+	if err := fg.AddDeployKey(ctx, appRepo, "empty", ""); !errors.Is(err, kube.ErrRefused) {
 		t.Errorf("a key with no key: %v", err)
 	}
 	if err := fg.DeleteDeployKey(ctx, appRepo, keys[0].ID); err != nil {

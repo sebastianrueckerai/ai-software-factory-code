@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"log"
 	"net/http"
 	"slices"
@@ -13,8 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -71,7 +72,7 @@ type projectView struct {
 // jobsView is the cluster's jobs, or Failed when the cluster did not
 // answer.
 type jobsView struct {
-	Rows   []factoryd.CronJobState
+	Rows   []kube.CronJobState
 	Failed bool
 }
 

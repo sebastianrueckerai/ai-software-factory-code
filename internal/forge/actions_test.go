@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 const (
@@ -369,7 +370,7 @@ func TestARerunOfAnUnfinishedRunIsARefusalNotMissingSupport(t *testing.T) {
 		"run": c.RerunActionRun(ctx, actionsToken, "sf", "code", run.ID),
 		"job": c.RerunActionJob(ctx, actionsToken, "sf", "code", 91),
 	} {
-		if err == nil || errors.Is(err, factoryd.ErrNoRerun) || !errors.Is(err, factoryd.ErrRefused) {
+		if err == nil || errors.Is(err, factoryd.ErrNoRerun) || !errors.Is(err, kube.ErrRefused) {
 			t.Errorf("rerun of a running %s: %v, want ErrRefused and not ErrNoRerun", name, err)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
 	// The zone database travels in the binary: time_zone means the same
 	// in config check, factoryd and the gateway, whatever the image holds.
 	_ "time/tzdata"

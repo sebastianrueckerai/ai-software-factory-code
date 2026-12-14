@@ -90,7 +90,7 @@ func HumanCardText(q HumanQuestion, by string, chat bool) BriefText {
 
 // askTitle is the ask on one line.
 func askTitle(q HumanQuestion) string {
-	return oneLine(q.Ask)
+	return textutil.OneLine(q.Ask)
 }
 
 // askQuestion is an ask as its row's question holds it: one line of at

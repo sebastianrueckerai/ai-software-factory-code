@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -97,7 +98,7 @@ type world struct {
 	fj      *factoryd.Forgejo
 	objects *objects.S3
 	kube    *kubetest.Server
-	kubeC   *factoryd.InClusterKube
+	kubeC   *kube.InClusterKube
 	wf      *workflows
 	version policy.Version
 	cfg     factoryd.RunnerConfig
@@ -139,11 +140,11 @@ func newWorld(t *testing.T) *world {
 	w.fj = &factoryd.Forgejo{BaseURL: w.f.URL, PublicURL: "https://git.example", BotUser: w.f.BotUser, BotPassword: w.f.BotPassword, ProjectsToken: projectToken}
 
 	w.kube = kubetest.New(t)
-	old := factoryd.SaDirForTest(w.kube.Dir)
-	t.Cleanup(func() { factoryd.SaDirForTest(old) })
+	old := kube.SaDirForTest(w.kube.Dir)
+	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", w.kube.Host)
 	t.Setenv("KUBERNETES_SERVICE_PORT", w.kube.Port)
-	if w.kubeC, err = factoryd.NewInClusterKube(); err != nil {
+	if w.kubeC, err = kube.NewInClusterKube(); err != nil {
 		t.Fatal(err)
 	}
 	o := objectstest.New(t)

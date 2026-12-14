@@ -75,6 +75,7 @@ the replan is the planning part's.
 | AdmitResume | a card back from a wait takes a slot at the work bound: resumed cards before fresh ones, the rest queued; the slot's release wakes the next; a plan card passes the bound, a roll and a red-main fix take none | 3,4 | the factory (the bound that never releases a card, or holds every session past the spend) | surge_test.go |
 | ParkForTool | a missing tool parks the card and files one cheap tool card in waiting-image; a second ask joins the open card; the ask's text carries none of the agent's words | 1,2,4 | the factory (a card filed per ask that spends on each) and the human reading the ask | toolpark_test.go |
 | ImageArrived | the image's arrival wakes the park with the image in its findings; a refusal at the wake drops the park and runs the session with the refusal named | 3 | the factory (a card parked forever) and the human on the ask | toolpark_test.go |
+| `Placer.Read` | an unreadable node list logs once until a read succeeds and admits nothing while it lasts | 3 | the factory (cards queue with no reason, or start on room nobody measured) | places_test.go |
 
 ## Rolls and successors
 

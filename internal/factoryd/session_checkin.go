@@ -1119,7 +1119,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			if !last && ctx.Err() == nil && !time.Now().Before(due()) {
 				continue // the evidence call ran into the answer's reserve
 			}
-			return finish(convRefused, oneLine(c.Scrub(err.Error())), err)
+			return finish(convRefused, textutil.OneLine(c.Scrub(err.Error())), err)
 		}
 		answer := resp.Text
 		if resp.ToolName != "" && resp.Cut == 0 {
@@ -1166,7 +1166,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 		} else if perr = c.Parse(answer); perr == nil {
 			return finish(convAnswered, "")
 		}
-		refusal := oneLine(c.Scrub(perr.Error()))
+		refusal := textutil.OneLine(c.Scrub(perr.Error()))
 		end.Refusals = append(end.Refusals, refusal)
 		if repairs == 1 || last && !c.RepairPastCap {
 			return finish(convUnreadable, refusal)

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -89,11 +90,11 @@ func registerMain(args []string) {
 	defer store.Close()
 	// the mirror tokens the registration reads are sealed under it
 	store.SetSealKey([]byte(mustSecret("CONSOLE_SESSION_KEY")))
-	kube, err := factoryd.NewInClusterKube()
+	kubeClient, err := kube.NewInClusterKube()
 	if err != nil {
 		log.Fatalf("kube client: %v", err)
 	}
-	reg := newRegistrar(store, newForgejo(), kube, func() policy.Tree {
+	reg := newRegistrar(store, newForgejo(), kubeClient, func() policy.Tree {
 		v, _, err := store.CurrentPolicy(ctx)
 		if err != nil {
 			log.Printf("current policy: %v", err)
@@ -129,14 +130,14 @@ func newForgejo() *factoryd.Forgejo {
 // organisation.
 func projectsUser() string { return env("FORGEJO_PROJECTS_USER", "factory-projects") }
 
-func newRegistrar(store *factoryd.PGStore, forgejo *factoryd.Forgejo, kube factoryd.ProjectKube, tree func() policy.Tree, webhookSecret string) *factoryd.Registrar {
-	return &factoryd.Registrar{Forgejo: forgejo, Kube: kube, Store: store, Mirrors: store, Policy: tree,
+func newRegistrar(store *factoryd.PGStore, forgejo *factoryd.Forgejo, kc factoryd.ProjectKube, tree func() policy.Tree, webhookSecret string) *factoryd.Registrar {
+	return &factoryd.Registrar{Forgejo: forgejo, Kube: kc, Store: store, Mirrors: store, Policy: tree,
 		WebhookURL:       daemonURL("FACTORYD_WEBHOOK_URL"),
 		WebhookSecret:    webhookSecret,
 		FactoryNamespace: env("FACTORY_NAMESPACE", "factory"), PullSecret: env("PULL_SECRET", "forgejo-registry"),
 		GitURL: daemonURL("FORGEJO_PUBLIC_URL"), RegistryHost: daemonURL("REGISTRY_HOST"),
 		HostKey: func(ctx context.Context) (string, error) {
-			return factoryd.ScanHostKey(ctx, daemonURL("FORGEJO_SSH_ADDR"), 10*time.Second)
+			return kube.ScanHostKey(ctx, daemonURL("FORGEJO_SSH_ADDR"), 10*time.Second)
 		},
 		ProjectsUser: projectsUser(),
 		GitHub: &factoryd.GitHub{API: "https://api.github.com", Git: "https://github.com",

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -130,34 +131,15 @@ type DeployedCommitReader interface {
 
 // FluxReader reads Flux's Kustomizations and HelmReleases (InClusterKube).
 type FluxReader interface {
-	KustomizationState(ctx context.Context, namespace, name string) (FluxState, error)
-	// FluxRollouts are the newest rollouts of Flux's objects, the
-	// factory's own Kustomization in namespace not one of them.
-	FluxRollouts(ctx context.Context, namespace string) ([]Rollout, error)
+	KustomizationState(ctx context.Context, namespace, name string) (kube.FluxState, error)
+	// FluxRollouts are the newest rollouts of Flux's objects.
+	FluxRollouts(ctx context.Context) ([]kube.Rollout, error)
 }
 
-// Rollout is one object's newest rollout as its status tells it: Flux
-// applied a change to it at Applied, and it settled at Settled, zero while
-// it still runs.
-type Rollout struct {
-	Kind, Namespace, Name string
-	// Scope is the one namespace whose alerts the rollout holds, a project
-	// environment's; "" holds every namespace's, as the platform's does.
-	Scope            string
-	Applied, Settled time.Time
-	// Message is Flux's message on the Ready condition.
-	Message string
-	// Ready says a HelmRelease's Ready condition reads True for its
-	// generation.
-	Ready bool
-}
-
-func (r Rollout) object() string { return r.Kind + " " + r.Namespace + "/" + r.Name }
-
-// holds reports whether r's window holds an alert in namespace ns that
+// rolloutHolds reports whether r's window holds an alert in namespace ns that
 // starts at at: ns in r's Scope, at from Applied until rolloutSettle after
 // Settled, rolloutCap after Applied at the latest.
-func (r Rollout) holds(at time.Time, ns string) bool {
+func rolloutHolds(r kube.Rollout, at time.Time, ns string) bool {
 	end := r.Applied.Add(rolloutCap)
 	if !r.Settled.IsZero() && r.Settled.Add(rolloutSettle).Before(end) {
 		end = r.Settled.Add(rolloutSettle)
@@ -167,14 +149,14 @@ func (r Rollout) holds(at time.Time, ns string) bool {
 
 // JobReader lists the Jobs of a namespace and reads a CronJob's uid.
 type JobReader interface {
-	Jobs(ctx context.Context, namespace string) ([]JobState, error)
+	Jobs(ctx context.Context, namespace string) ([]kube.JobState, error)
 	// CronJobUID is ErrNotFound for a CronJob that is gone.
 	CronJobUID(ctx context.Context, namespace, name string) (string, error)
 }
 
 // ClaimReader lists the volume claims of a namespace (InClusterKube).
 type ClaimReader interface {
-	VolumeClaims(ctx context.Context, namespace string) ([]VolumeClaim, error)
+	VolumeClaims(ctx context.Context, namespace string) ([]kube.VolumeClaim, error)
 }
 
 // AlertBook is what the alert intake keeps: the task rows it files and one
@@ -438,7 +420,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 				return err
 			}
 		}
-		msg := "The alert fired again at " + at + ".\n\n" + fenced(sanitize.Outbound("value="+oneLine(a.Annotations["value"]), in.hostsFor(p)))
+		msg := "The alert fired again at " + at + ".\n\n" + fenced(sanitize.Outbound("value="+textutil.OneLine(a.Annotations["value"]), in.hostsFor(p)))
 		if t.IssueNumber != 0 {
 			if _, err := in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, msg); err != nil {
 				return err
@@ -473,7 +455,7 @@ func (in *AlertIntake) FluxPass(ctx context.Context, p Project, now time.Time) {
 }
 
 // flux is FluxPass on environment e, whose Kustomization name reads s.
-func (in *AlertIntake) flux(ctx context.Context, name string, e Environment, s FluxState, now time.Time) error {
+func (in *AlertIntake) flux(ctx context.Context, name string, e Environment, s kube.FluxState, now time.Time) error {
 	fp := fluxPrefix + e.Namespace + "/" + name
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -713,12 +695,12 @@ func (in *AlertIntake) CloseGoneEvents(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	jobsOf := readOnce("Jobs", func(ns string) ([]JobState, error) { return in.Jobs.Jobs(ctx, ns) })
-	claimsOf := readOnce("volume claims", func(ns string) ([]VolumeClaim, error) { return in.Claims.VolumeClaims(ctx, ns) })
-	rollouts := readOnce("Flux rollouts", func(string) ([]Rollout, error) { return in.Flux.FluxRollouts(ctx, in.Namespace) })
+	jobsOf := readOnce("Jobs", func(ns string) ([]kube.JobState, error) { return in.Jobs.Jobs(ctx, ns) })
+	claimsOf := readOnce("volume claims", func(ns string) ([]kube.VolumeClaim, error) { return in.Claims.VolumeClaims(ctx, ns) })
+	rollouts := readOnce("Flux rollouts", func(string) ([]kube.Rollout, error) { return in.fluxRollouts(ctx) })
 	claimGone := func(name, ns string) (string, error) {
 		claims, err := claimsOf(ns)
-		switch i := slices.IndexFunc(claims, func(c VolumeClaim) bool { return c.Name == name }); {
+		switch i := slices.IndexFunc(claims, func(c kube.VolumeClaim) bool { return c.Name == name }); {
 		case err != nil:
 			return "", err
 		case i < 0:
@@ -730,7 +712,7 @@ func (in *AlertIntake) CloseGoneEvents(ctx context.Context) error {
 	}
 	releaseGone := func(name, ns string) (string, error) {
 		rs, err := rollouts("")
-		switch i := slices.IndexFunc(rs, func(r Rollout) bool { return r.Kind == "HelmRelease" && r.Namespace == ns && r.Name == name }); {
+		switch i := slices.IndexFunc(rs, func(r kube.Rollout) bool { return r.Kind == "HelmRelease" && r.Namespace == ns && r.Name == name }); {
 		case err != nil:
 			return "", err
 		case i < 0:
@@ -798,7 +780,7 @@ func (in *AlertIntake) closeWhenGone(ctx context.Context, row Alert, gone func(n
 	return in.closeQuiet(ctx, row, t, why, nil, clause(why), why+" The card closes.")
 }
 
-func (in *AlertIntake) closeCompletedJob(ctx context.Context, row Alert, jobsOf func(string) ([]JobState, error)) error {
+func (in *AlertIntake) closeCompletedJob(ctx context.Context, row Alert, jobsOf func(string) ([]kube.JobState, error)) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
 	if err != nil || !ok || t.Kind != "human" || !slices.Contains(humanCardWaits, t.Status) {
 		return err
@@ -815,10 +797,10 @@ func (in *AlertIntake) closeCompletedJob(ctx context.Context, row Alert, jobsOf 
 	// the failed Job's owner and start; when the CronJob's history limit
 	// deleted it, the CronJob the name says (its uid read now) and the
 	// alert's start stand for them
-	var owner JobOwner
+	var owner kube.JobOwner
 	var failedAt time.Time
 	failedName := name
-	if i := slices.IndexFunc(jobs, func(j JobState) bool { return j.Name == name }); i >= 0 {
+	if i := slices.IndexFunc(jobs, func(j kube.JobState) bool { return j.Name == name }); i >= 0 {
 		owner, failedAt = jobs[i].Owner, jobs[i].Started
 	} else if cron := cronJobOf(name); cron != "" {
 		uid, err := in.Jobs.CronJobUID(ctx, ns, cron)
@@ -828,13 +810,13 @@ func (in *AlertIntake) closeCompletedJob(ctx context.Context, row Alert, jobsOf 
 		if err != nil {
 			return fmt.Errorf("the CronJob %s in %s: %w", cron, ns, err)
 		}
-		owner = JobOwner{Name: cron, UID: uid}
+		owner = kube.JobOwner{Name: cron, UID: uid}
 		failedAt, _ = time.Parse(time.RFC3339, fmt.Sprint(row.Detail["starts_at"]))
 	}
 	if owner.UID == "" || failedAt.IsZero() {
 		return nil
 	}
-	var next JobState
+	var next kube.JobState
 	for _, j := range jobs {
 		if j.Owner == owner && j.Started.After(failedAt) && !j.Completed.IsZero() && (next.Name == "" || j.Completed.Before(next.Completed)) {
 			next = j
@@ -867,6 +849,16 @@ func rowLabel(row Alert, key string) string {
 	return s
 }
 
+// fluxRollouts are Flux's rollouts but the factory's own Kustomization's,
+// the one applying a roll target's Deployment in in.Namespace, whose rolls
+// those Deployments' own window judges.
+func (in *AlertIntake) fluxRollouts(ctx context.Context) ([]kube.Rollout, error) {
+	rollouts, err := in.Flux.FluxRollouts(ctx)
+	return slices.DeleteFunc(rollouts, func(r kube.Rollout) bool {
+		return slices.ContainsFunc(RollTargets, func(t RollTarget) bool { return slices.Contains(r.Deployments, in.Namespace+"/"+t.Deployment) })
+	}), err
+}
+
 // RolloutPass raises an alert, through take as a SigNoz alert would, on
 // each Flux object whose rollout has not settled rolloutCap after Flux
 // applied it: its window no longer holds any alert, so a stuck rollout
@@ -877,7 +869,7 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 	if in.Flux == nil {
 		return nil
 	}
-	rollouts, err := in.Flux.FluxRollouts(ctx, in.Namespace)
+	rollouts, err := in.fluxRollouts(ctx)
 	if err != nil {
 		return fmt.Errorf("flux rollouts: %w", err)
 	}
@@ -899,10 +891,10 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 		a := SigNozAlert{Status: "firing", StartsAt: capped, Fingerprint: fp,
 			Labels: map[string]string{"alertname": r.Kind + " " + r.Name + " not settled", "namespace": r.Namespace, "kind": r.Kind, "name": r.Name},
 			Annotations: map[string]string{"value": r.Message, "applied": stamp(r.Applied),
-				"action": "find why Flux has not settled " + r.object() + " " + rolloutCap.String() + " after applying it, from its status and events; " +
+				"action": "find why Flux has not settled " + r.Object() + " " + rolloutCap.String() + " after applying it, from its status and events; " +
 					"its window holds no alert any more. A cause outside the repository is a question for a human."}}
 		if err := in.take(ctx, a, now); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", r.object(), err))
+			errs = append(errs, fmt.Errorf("%s: %w", r.Object(), err))
 		}
 	}
 	for _, row := range rows {
@@ -1007,14 +999,14 @@ func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p Proj
 		return in.file(ctx, a, p, ns, at, false)
 	}
 	row := alertRow(a, p, ns, at, false)
-	row.Detail["roll_window"], row.Detail["applied"] = r.object(), stamp(r.Applied)
+	row.Detail["roll_window"], row.Detail["applied"] = r.Object(), stamp(r.Applied)
 	if !r.Settled.IsZero() {
 		row.Detail["settled"] = stamp(r.Settled)
 	}
 	if _, err := in.Store.InsertAlert(ctx, row); err != nil {
 		return err
 	}
-	log.Printf("signoz webhook: alert %s in %s fired in the window of %s: held", strconv.Quote(name), ns, r.object()) // #nosec G706 -- quoted, ns is a checked DNS label
+	log.Printf("signoz webhook: alert %s in %s fired in the window of %s: held", strconv.Quote(name), ns, r.Object()) // #nosec G706 -- quoted, ns is a checked DNS label
 	return nil
 }
 
@@ -1023,8 +1015,8 @@ func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p Proj
 // holds every alert, a project environment's the alerts of its namespace,
 // and a roll of the factory's own Deployments only the restart-window
 // rule in their namespace.
-func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns string) (Rollout, bool, error) {
-	var rollouts []Rollout
+func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns string) (kube.Rollout, bool, error) {
+	var rollouts []kube.Rollout
 	if name == restartWindowAlert && ns == in.Namespace {
 		checked := map[string]bool{}
 		for _, target := range RollTargets {
@@ -1037,27 +1029,27 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 				continue
 			}
 			if err != nil {
-				return Rollout{}, false, err
+				return kube.Rollout{}, false, err
 			}
-			applied, _ := d.applied()
-			live, _ := d.live()
-			rollouts = append(rollouts, Rollout{Kind: "Deployment", Namespace: in.Namespace, Name: target.Deployment, Scope: in.Namespace,
+			applied, _ := d.Applied()
+			live, _ := d.Live()
+			rollouts = append(rollouts, kube.Rollout{Kind: "Deployment", Namespace: in.Namespace, Name: target.Deployment, Scope: in.Namespace,
 				Applied: applied, Settled: live})
 		}
 	}
 	if in.Flux != nil {
-		flux, err := in.Flux.FluxRollouts(ctx, in.Namespace)
+		flux, err := in.fluxRollouts(ctx)
 		if err != nil {
-			return Rollout{}, false, fmt.Errorf("flux rollouts: %w", err)
+			return kube.Rollout{}, false, fmt.Errorf("flux rollouts: %w", err)
 		}
 		rollouts = append(rollouts, flux...)
 	}
 	for _, r := range rollouts {
-		if r.holds(at, ns) {
+		if rolloutHolds(r, at, ns) {
 			return r, true, nil
 		}
 	}
-	return Rollout{}, false, nil
+	return kube.Rollout{}, false, nil
 }
 
 // file writes the alert's row, the dedupe key, with the id of the task it
@@ -1097,10 +1089,10 @@ func alertRow(a SigNozAlert, p Project, ns, at string, refiled bool) Alert {
 	if safeLink(a.GeneratorURL) {
 		link = a.GeneratorURL
 	}
-	return Alert{Kind: AlertSigNoz, Source: oneLine(a.Labels["alertname"]), TaskID: NewTaskID(), Fingerprint: a.Fingerprint,
+	return Alert{Kind: AlertSigNoz, Source: textutil.OneLine(a.Labels["alertname"]), TaskID: NewTaskID(), Fingerprint: a.Fingerprint,
 		Detail: map[string]any{"project": p.Name, "namespace": ns, "repository": p.Repo().String(),
 			"starts_at": at, "link": link, "labels": a.Labels, "refiled": refiled, "event": a.Labels[eventLabel] == "true",
-			"summary": oneLine(cmp.Or(a.Annotations["summary"], a.Annotations["description"], a.Annotations["value"]))}}
+			"summary": textutil.OneLine(cmp.Or(a.Annotations["summary"], a.Annotations["description"], a.Annotations["value"]))}}
 }
 
 // fileTask files the issue and task of the alert a on project p whose row,
@@ -1204,7 +1196,7 @@ func (in *AlertIntake) project(ctx context.Context, ns string) (Project, bool, e
 	}
 	name, ok := in.projectOf[ns]
 	if !ok {
-		label, err := in.Namespaces.NamespaceLabel(ctx, ns, ProjectLabel)
+		label, err := in.Namespaces.NamespaceLabel(ctx, ns, kube.ProjectLabel)
 		if errors.Is(err, kernel.ErrNotFound) {
 			return Project{}, false, nil
 		}
@@ -1238,7 +1230,7 @@ func (in *AlertIntake) healthSection(ctx context.Context, a SigNozAlert, p Proje
 	defer cancel()
 	text, err := DeploymentHealthText(ctx, in.Health, p, dep, ns, time.Now())
 	if err != nil {
-		text = fmt.Sprintf("The factory could not read the Deployment `%s` in `%s`: %s", dep, ns, oneLine(err.Error()))
+		text = fmt.Sprintf("The factory could not read the Deployment `%s` in `%s`: %s", dep, ns, textutil.OneLine(err.Error()))
 	} else {
 		text = fmt.Sprintf("The Deployment `%s` in `%s` as the factory read it when it filed this card:\n\n%s", dep, ns, fenced(text))
 	}
@@ -1271,14 +1263,14 @@ func (in *AlertIntake) spansSection(ctx context.Context, a SigNozAlert) string {
 	window := "from " + from.UTC().Format("2006-01-02 15:04") + " UTC until the factory filed this card"
 	switch {
 	case err != nil:
-		return fmt.Sprintf("\n\nThe factory could not read the error spans of service `%s`: %s", service, oneLine(err.Error()))
+		return fmt.Sprintf("\n\nThe factory could not read the error spans of service `%s`: %s", service, textutil.OneLine(err.Error()))
 	case len(spans) == 0:
 		return fmt.Sprintf("\n\nSigNoz holds no error span of service `%s` %s.", service, window)
 	}
 	var lines []string
 	for _, sp := range spans[:min(len(spans), 10)] {
-		line := fmt.Sprintf("%d %s", sp.Count, oneLine(sp.Name))
-		if st := oneLine(sp.Status); st != "" {
+		line := fmt.Sprintf("%d %s", sp.Count, textutil.OneLine(sp.Name))
+		if st := textutil.OneLine(sp.Status); st != "" {
 			line += ": " + textutil.Truncate(st, 200)
 		}
 		lines = append(lines, line)
@@ -1289,13 +1281,13 @@ func (in *AlertIntake) spansSection(ctx context.Context, a SigNozAlert) string {
 // alertService is the alert's service label: the first of service,
 // service.name, k8s.deployment.name and deployment, one line.
 func alertService(labels map[string]string) string {
-	return oneLine(cmp.Or(labels["service"], labels["service.name"], labels["k8s.deployment.name"], labels["deployment"]))
+	return textutil.OneLine(cmp.Or(labels["service"], labels["service.name"], labels["k8s.deployment.name"], labels["deployment"]))
 }
 
 // alertParts is what alert a is called: its name, " on service <s>" (empty
 // without a service) and its source, SigNoz, Flux or factoryd.
 func alertParts(a SigNozAlert) (name, on, source string) {
-	name, source = oneLine(a.Labels["alertname"]), "SigNoz"
+	name, source = textutil.OneLine(a.Labels["alertname"]), "SigNoz"
 	switch {
 	case fromFlux(a.Fingerprint):
 		source = "Flux"
@@ -1323,20 +1315,20 @@ func AlertIssue(a SigNozAlert, project, ns string, hosts []string) BriefText {
 	if safeLink(a.GeneratorURL) {
 		b.WriteString(" SigNoz: " + a.GeneratorURL)
 	}
-	notes := []string{"value=" + oneLine(cmp.Or(a.Annotations["value"], "not reported"))}
+	notes := []string{"value=" + textutil.OneLine(cmp.Or(a.Annotations["value"], "not reported"))}
 	for _, k := range slices.Sorted(maps.Keys(a.Annotations)) {
 		if k != "value" {
-			notes = append(notes, k+"="+oneLine(a.Annotations[k]))
+			notes = append(notes, k+"="+textutil.OneLine(a.Annotations[k]))
 		}
 	}
 	var labels []string
 	for _, k := range slices.Sorted(maps.Keys(a.Labels)) {
 		if k != "ruleSource" {
-			labels = append(labels, oneLine(k)+"="+oneLine(a.Labels[k]))
+			labels = append(labels, textutil.OneLine(k)+"="+textutil.OneLine(a.Labels[k]))
 		}
 	}
 	fmt.Fprintf(&b, "\n\nValue and annotations:\n\n%s\n\nLabels:\n\n%s\n\nFiled by the factory from the %s alert %s.",
-		fenced(strings.Join(notes, "\n")), fenced(strings.Join(labels, "\n")), source, oneLine(a.Fingerprint))
+		fenced(strings.Join(notes, "\n")), fenced(strings.Join(labels, "\n")), source, textutil.OneLine(a.Fingerprint))
 	brief := alertBrief(a, ns)
 	return BriefText{Title: sanitize.Outbound(brief.Title, hosts), Why: sanitize.Outbound(brief.Why, hosts), Summary: brief.Summary,
 		Body: sanitize.Outbound(b.String(), hosts)}
@@ -1345,7 +1337,7 @@ func AlertIssue(a SigNozAlert, project, ns string, hosts []string) BriefText {
 // alertBrief is the brief of alert a in namespace ns: its name on its
 // service, else on the namespace.
 func alertBrief(a SigNozAlert, ns string) BriefText {
-	return SourceBriefs[SourceAlert](BriefFacts{Name: oneLine(a.Labels["alertname"]), Of: cmp.Or(alertService(a.Labels), ns)})
+	return SourceBriefs[SourceAlert](BriefFacts{Name: textutil.OneLine(a.Labels["alertname"]), Of: cmp.Or(alertService(a.Labels), ns)})
 }
 
 // The final reasons of a task whose issue a human closed; the merge state
@@ -1425,12 +1417,6 @@ func AlertOnCard(t Task, c Case, q HumanQuestion, facts, asked map[string]any) (
 		rec = Recommendation{} // the face's own pick, which the new facts write again
 	}
 	return card, set, FaceKeys(FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: card, Recommend: rec}))
-}
-
-// oneLine is s on one line, whitespace collapsed; sanitize.Outbound, applied
-// to the whole issue or comment before it posts, neutralises any mention.
-func oneLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }
 
 func safeLink(u string) bool {

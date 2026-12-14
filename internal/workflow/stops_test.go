@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // Three sessions in a row with no model answer take no number of the
@@ -127,8 +128,8 @@ func TestSessionsWhosePodNeverStartedAreNoAttemptAndAskAtThree(t *testing.T) {
 // The platform ending a session is no attempt and no climb: three in a row
 // open one case that names each death, and a session that ran breaks the row.
 func TestPlatformDeathsAreNoAttemptAndAskAtThree(t *testing.T) {
-	death := func(s string) factoryd.DeathRecord {
-		return factoryd.DeathRecord{Class: "evicted", Rule: factoryd.RuleDisruption, At: time.Date(2026, 10, 14, 9, 30, 0, 0, time.UTC), Node: "n1", Reason: s}
+	death := func(s string) kube.DeathRecord {
+		return kube.DeathRecord{Class: "evicted", Rule: kube.RuleDisruption, At: time.Date(2026, 10, 14, 9, 30, 0, 0, time.UTC), Node: "n1", Reason: s}
 	}
 	h := newRig(t, func(h *rig) {
 		h.sessionResults = []factoryd.SessionResult{

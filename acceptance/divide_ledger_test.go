@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	gwhdr "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -387,7 +388,7 @@ func (accKube) DeleteNamespace(context.Context, string) error                   
 func (accKube) NamespacesByLabel(context.Context, string, string) ([]string, error) {
 	return nil, nil
 }
-func (accKube) ListNamespacesByLabel(context.Context, string, string) ([]factoryd.NamespaceInfo, error) {
+func (accKube) ListNamespacesByLabel(context.Context, string, string) ([]kube.NamespaceInfo, error) {
 	return nil, nil
 }
 func (accKube) CreateServiceAccount(context.Context, string, string) error { return nil }
@@ -411,8 +412,8 @@ func (accKube) CreatePod(context.Context, string, string, map[string]any) error 
 	return nil
 }
 func (accKube) DeletePod(context.Context, string, string) error { return nil }
-func (accKube) PodStatus(context.Context, string, string) (string, int32, factoryd.PodWait, error) {
-	return "", -1, factoryd.PodWait{}, kernel.ErrNotFound
+func (accKube) PodStatus(context.Context, string, string) (string, int32, kube.PodWait, error) {
+	return "", -1, kube.PodWait{}, kernel.ErrNotFound
 }
 func (accKube) PodIP(context.Context, string, string) (string, error) {
 	return "", kernel.ErrNotFound
@@ -420,7 +421,7 @@ func (accKube) PodIP(context.Context, string, string) (string, error) {
 func (accKube) PodEnv(context.Context, string, string, string) (map[string]string, error) {
 	return nil, kernel.ErrNotFound
 }
-func (accKube) NodeStorage(context.Context) ([]factoryd.NodeStorage, []factoryd.UnplacedPod, error) {
+func (accKube) NodeStorage(context.Context) ([]kube.NodeStorage, []kube.UnplacedPod, error) {
 	return nil, nil, nil
 }
 func (accKube) PodInitFinished(context.Context, string, string) (time.Time, bool, error) {
@@ -429,8 +430,8 @@ func (accKube) PodInitFinished(context.Context, string, string) (time.Time, bool
 func (accKube) PodLog(context.Context, string, string) (io.ReadCloser, error) {
 	return nil, kernel.ErrNotFound
 }
-func (accKube) PodDiagnosis(context.Context, string, string) (factoryd.PodDiagnosis, error) {
-	return factoryd.PodDiagnosis{}, kernel.ErrNotFound
+func (accKube) PodDiagnosis(context.Context, string, string) (kube.PodDiagnosis, error) {
+	return kube.PodDiagnosis{}, kernel.ErrNotFound
 }
 func (accKube) PodLogTail(context.Context, string, string, int) (string, error) {
 	return "", kernel.ErrNotFound
@@ -438,29 +439,29 @@ func (accKube) PodLogTail(context.Context, string, string, int) (string, error) 
 func (accKube) NewestPodEvent(context.Context, string, string) (string, error) {
 	return "", kernel.ErrNotFound
 }
-func (accKube) PodEvents(context.Context, string, string) ([]factoryd.PodEvent, error) {
+func (accKube) PodEvents(context.Context, string, string) ([]kube.PodEvent, error) {
 	return nil, nil
 }
-func (accKube) NodeState(context.Context, string) (factoryd.NodeState, error) {
-	return factoryd.NodeState{}, kernel.ErrNotFound
+func (accKube) NodeState(context.Context, string) (kube.NodeState, error) {
+	return kube.NodeState{}, kernel.ErrNotFound
 }
-func (accKube) Nodes(context.Context) ([]factoryd.NodeState, error) { return nil, nil }
-func (accKube) ServicePods(context.Context, string, string) ([]factoryd.ServicePod, error) {
+func (accKube) Nodes(context.Context) ([]kube.NodeState, error) { return nil, nil }
+func (accKube) ServicePods(context.Context, string, string) ([]kube.ServicePod, error) {
 	return nil, nil
 }
-func (accKube) PersistentVolumes(context.Context) ([]factoryd.PersistentVolume, error) {
+func (accKube) PersistentVolumes(context.Context) ([]kube.PersistentVolume, error) {
 	return nil, nil
 }
-func (accKube) DeletePersistentVolume(context.Context, string) error                 { return nil }
-func (accKube) VolumeClaims(context.Context, string) ([]factoryd.VolumeClaim, error) { return nil, nil }
-func (accKube) CronJobs(context.Context, string) ([]factoryd.CronJobState, error) {
+func (accKube) DeletePersistentVolume(context.Context, string) error             { return nil }
+func (accKube) VolumeClaims(context.Context, string) ([]kube.VolumeClaim, error) { return nil, nil }
+func (accKube) CronJobs(context.Context, string) ([]kube.CronJobState, error) {
 	return nil, nil
 }
-func (accKube) ScheduledBackups(context.Context, string) ([]factoryd.CronJobState, error) {
+func (accKube) ScheduledBackups(context.Context, string) ([]kube.CronJobState, error) {
 	return nil, nil
 }
-func (accKube) Deployment(context.Context, string, string) (factoryd.Deployment, error) {
-	return factoryd.Deployment{}, kernel.ErrNotFound
+func (accKube) Deployment(context.Context, string, string) (kube.Deployment, error) {
+	return kube.Deployment{}, kernel.ErrNotFound
 }
 
 // accPolicyTree is the tree the runner validates, its limits the agent
@@ -493,7 +494,7 @@ envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_leas
 // and a fake completion beside its fake Forgejo and model gateway — no
 // port nil, the collaborators production wires. The timeline records
 // into the ledger itself; the gateway serves at gatewayURL.
-func newLedgerRunner(t *testing.T, ledger *accLedger, forgejoURL, gatewayURL string, kube factoryd.Kube) *factoryd.Runner {
+func newLedgerRunner(t *testing.T, ledger *accLedger, forgejoURL, gatewayURL string, kube kube.Kube) *factoryd.Runner {
 	t.Helper()
 	objects := &accObjects{files: map[string][]byte{}}
 	version := policy.Version{ID: 7, Commit: "c7", Tree: accPolicyTree(t)}

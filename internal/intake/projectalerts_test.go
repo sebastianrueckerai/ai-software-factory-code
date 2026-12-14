@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -92,7 +93,7 @@ func (r *projectalertsRig) deploymentReads(namespace string) int {
 }
 
 // deploy stores Deployment d in namespace, its spec and status as d says.
-func (r *projectalertsRig) deploy(namespace string, d factoryd.DeploymentState) {
+func (r *projectalertsRig) deploy(namespace string, d kube.DeploymentState) {
 	containers := []map[string]string{}
 	for _, img := range d.Images {
 		containers = append(containers, map[string]string{"image": img})
@@ -112,7 +113,7 @@ func (r *projectalertsRig) deploy(namespace string, d factoryd.DeploymentState) 
 // running stores Deployment linkshort in namespace, rolled out on the image
 // of digest.
 func (r *projectalertsRig) running(namespace, digest string) {
-	r.deploy(namespace, factoryd.DeploymentState{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1,
+	r.deploy(namespace, kube.DeploymentState{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1,
 		UpdatedReplicas: 1, AvailableReplicas: 1, Images: []string{"git.example/sf/linkshort@" + digest}})
 }
 
@@ -202,8 +203,8 @@ func TestTheAnswerIsWhatFiresAndLagsInTheNamespaceCachedFor30s(t *testing.T) {
 		factoryd.Alert{Kind: factoryd.AlertInfoRequest, Source: "agent", TaskID: "t1", Fingerprint: "fp7",
 			Detail: map[string]any{"namespace": "demo-prod", "starts_at": "2026-09-28T17:00:00Z"}},
 	)
-	r.deploy("demo-prod", factoryd.DeploymentState{Name: "demo-app", Generation: 4, ObservedGeneration: 4, Replicas: 1, StatusReplicas: 2, UpdatedReplicas: 1, AvailableReplicas: 1})
-	r.deploy("demo-prod", factoryd.DeploymentState{Name: "ready", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1})
+	r.deploy("demo-prod", kube.DeploymentState{Name: "demo-app", Generation: 4, ObservedGeneration: 4, Replicas: 1, StatusReplicas: 2, UpdatedReplicas: 1, AvailableReplicas: 1})
+	r.deploy("demo-prod", kube.DeploymentState{Name: "ready", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1})
 	rec = r.get("/projects/demo-app/alerts?namespace=demo-prod", r.token)
 	var got []factoryd.ProjectAlert
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
@@ -274,22 +275,22 @@ func TestANoiseVerdictHoldsNothing(t *testing.T) {
 func TestADigestPollPassesOnlyOnARolledOutDeploymentOfThatDigest(t *testing.T) {
 	asked, old := projectalertsDigest("b"), projectalertsDigest("a")
 	for name, tc := range map[string]struct {
-		deploys []factoryd.DeploymentState
+		deploys []kube.DeploymentState
 		want    string // the one rollout_not_ready's summary, "" for none
 	}{
 		"no deployment": {nil, "no deployment in demo-prod"},
-		"the old digest runs": {[]factoryd.DeploymentState{{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1,
+		"the old digest runs": {[]kube.DeploymentState{{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1,
 			Images: []string{"git.example/sf/linkshort@" + old}}},
 			"deployment linkshort runs " + old + ", not " + asked},
-		"an image by tag": {[]factoryd.DeploymentState{{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1,
+		"an image by tag": {[]kube.DeploymentState{{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1,
 			Images: []string{"git.example/sf/linkshort@" + asked, "git.example/sf/sidecar:1.2"}}},
 			"deployment linkshort runs no digest, not " + asked},
-		"no image": {[]factoryd.DeploymentState{{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}},
+		"no image": {[]kube.DeploymentState{{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}},
 			"deployment linkshort runs no image, not " + asked},
-		"the digest runs, not available": {[]factoryd.DeploymentState{{Name: "linkshort", Generation: 4, ObservedGeneration: 4, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 0,
+		"the digest runs, not available": {[]kube.DeploymentState{{Name: "linkshort", Generation: 4, ObservedGeneration: 4, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 0,
 			Images: []string{"git.example/sf/linkshort@" + asked}}},
 			"deployment linkshort runs " + asked + " but is not rolled out: 0 of 1 updated replicas available"},
-		"the digest runs, rolled out": {[]factoryd.DeploymentState{{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1,
+		"the digest runs, rolled out": {[]kube.DeploymentState{{Name: "linkshort", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1,
 			Images: []string{"git.example/sf/linkshort@" + asked, "git.example/sf/sidecar@" + asked}}},
 			""},
 	} {

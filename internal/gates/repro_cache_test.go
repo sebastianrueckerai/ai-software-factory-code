@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // The reproduction pod carries no project cache: its go and npm caches are
@@ -28,7 +28,7 @@ func TestAReproductionPodCarriesNoProjectCache(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, not := range []string{"persistentVolumeClaim", factoryd.CacheClass, "cache-agent-"} {
+		for _, not := range []string{"persistentVolumeClaim", kube.CacheClass, "cache-agent-"} {
 			if strings.Contains(string(spec), not) {
 				t.Fatalf("pod %s names %s:\n%s", name, not, spec)
 			}
