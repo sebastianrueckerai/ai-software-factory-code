@@ -1,4 +1,4 @@
-package factoryd
+package intake_test
 
 import (
 	"encoding/json"
