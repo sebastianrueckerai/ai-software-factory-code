@@ -427,3 +427,13 @@ func caseStepsOf(t *testing.T, s *PGStore, id int64) []CaseStep {
 	}
 	return steps
 }
+
+func autoGates(g *gateHarness) {
+	g.gate = PolicyGate{Class: "normal", Outcome: policy.OutcomeAuto, MergeRule: policy.MergeAuto, PolicyVersion: 7, Changed: 2}
+	g.repro = []ReproResult{{Ran: true, Command: "make repro", Exit: 0, BaseExit: 2}}
+	yes := true
+	g.review.StrictImprovement = &yes
+}
+
+var licenseAsk = AgentAsk{Kind: AskEscalation, Question: "Which license applies?", Reason: "the issue names none", Recommendation: "MIT, as the other repositories",
+	Choices: []string{"MIT", "Apache-2.0", "GPL-3.0"}}

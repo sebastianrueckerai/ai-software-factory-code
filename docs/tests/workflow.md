@@ -75,6 +75,9 @@ the replan is the planning part's.
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
 | TaskWorkflow | a roll runs no session and no queue turn; its rollout unconfirmed past the cap or found failing is reverted by the factory's own pull request and the roll ends failed naming it; images folded in before a merge re-cut it | 1 | the factory (a deploy that stays broken after a failed rollout, paid sessions on a roll) | roll_test.go |
+| TaskWorkflow | a card that needs its issue's author asks once, ignores a comment older than the request, resumes with the author's answer as information for its next session, and closes after 14 days of silence with no second session | 3,6 | the issue's author (an answer that never reaches the agent, or a card parked for ever) | posterinfo_test.go |
+| TaskWorkflow | a card a human's hold keeps back waits with no dependency open and starts its first session at the first ten-minute check after the hold ended | 3 | the factory (a held card that starts early, or never) | cardhold_test.go |
+| HealPass | the heal ends the run of a card closed, failed or done longer than the quiet wait, and no other: not a card that just ended, a merged or a running one, nor a run no card owns | 1,3 | the factory (a live card's run ended, or a dead one kept for ever) | strayruns_test.go |
 | Successor | the typed answer that names the successor continues the card as a new one that carries its findings and its branch, files once across a retry, and takes the cards that wait on it | 2,3 | the factory (two agents on one failure, or dependents that wait forever) | successor_test.go |
 
 ## The end
