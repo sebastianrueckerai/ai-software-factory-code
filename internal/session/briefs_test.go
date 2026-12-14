@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // briefAuth is the gateway's service-account check for a test: the bearer
@@ -213,7 +214,7 @@ func TestAWorkersBriefReachesItsCardThroughTheGateway(t *testing.T) {
 	t.Cleanup(gwSrv.Close)
 
 	const repoMap = "Repository map of the card's directories (guidance, not a boundary):\ncmd/report/: main.go"
-	text := "Count the skipped rows\n\nWhy: The nightly report undercounts.\n\nFACTS: session 1 of 3\n\n" + repoMap + "\n\n" + factoryd.SandboxFacts(nil)
+	text := "Count the skipped rows\n\nWhy: The nightly report undercounts.\n\nFACTS: session 1 of 3\n\n" + repoMap + "\n\n" + worker.SandboxFacts(nil)
 	req, err := http.NewRequest(http.MethodPost, gwSrv.URL+"/worker/session-brief", strings.NewReader(text))
 	if err != nil {
 		t.Fatal(err)

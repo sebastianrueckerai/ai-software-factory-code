@@ -27,9 +27,9 @@ func g3FeaturePlan() factoryd.Plan {
 			{ID: "c2", Kind: factoryd.CriterionJudgement, Claim: "b answers"},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "A", Role: factoryd.RoleFeature, Title: "Card A title", Brief: "build a", Acceptance: []factoryd.PlanItem{{Criterion: "c1", Text: "go test ./a"}}},
-			{Key: "B", Role: factoryd.RoleFeature, Title: "Card B title", Brief: "build b", Acceptance: []factoryd.PlanItem{{Criterion: "c2", Text: "go test ./b"}}},
-			{Key: "I", Role: factoryd.RoleIntegration, Title: "Card I title", Brief: "wire a and b",
+			{Key: "A", Role: kernel.RoleFeature, Title: "Card A title", Brief: "build a", Acceptance: []factoryd.PlanItem{{Criterion: "c1", Text: "go test ./a"}}},
+			{Key: "B", Role: kernel.RoleFeature, Title: "Card B title", Brief: "build b", Acceptance: []factoryd.PlanItem{{Criterion: "c2", Text: "go test ./b"}}},
+			{Key: "I", Role: kernel.RoleIntegration, Title: "Card I title", Brief: "wire a and b",
 				Acceptance: []factoryd.PlanItem{{Criterion: "c1", Text: "go test ./a"}, {Text: "an extra check"}, {Criterion: "c2", Text: "go test ./b"}}},
 		},
 	}

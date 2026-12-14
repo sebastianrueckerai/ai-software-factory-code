@@ -242,7 +242,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		if plan, _, err = planOfStore(ctx, r.store, t.Parent, taskID); err != nil {
 			return cardRows{}, err
 		}
-		if roleOf(plan, t.PlanKey) == RoleIntegration {
+		if roleOf(plan, t.PlanKey) == kernel.RoleIntegration {
 			rows.criteria = plan.Criteria
 		}
 		if home, err = verdictHome(ctx, r.store, t, plan); err != nil {

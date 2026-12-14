@@ -86,7 +86,7 @@ func TestASuccessorsMergeApprovalReadsItsKey(t *testing.T) {
 	criteria := []factoryd.PlanCriterion{{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "The pages read well"}}
 	both, _ := json.Marshal(factoryd.Plan{Summary: "The shortener", Criteria: criteria, Cards: []factoryd.PlanCard{
 		{Key: "foundation", Role: "foundation", Title: "Foundation"},
-		{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration"},
+		{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration"},
 	}})
 	foundation, _ := json.Marshal(factoryd.Plan{Summary: "The shortener, foundation only", Cards: []factoryd.PlanCard{
 		{Key: "foundation", Role: "foundation", Title: "Foundation"},

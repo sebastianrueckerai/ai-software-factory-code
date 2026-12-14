@@ -2271,7 +2271,7 @@ func promiseState(f Facts, p PromiseFact) (int, RunFact) {
 // askedBy names who asked for a run: a human by their name, the project
 // agent as itself.
 func askedBy(by string) string {
-	if by == ChatUser {
+	if by == kernel.ChatUser {
 		return "the project agent"
 	}
 	return by

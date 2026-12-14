@@ -946,7 +946,7 @@ func TestTheAgentsSteerIsTheChatUsers(t *testing.T) {
 			t.Fatalf("%s's steer: %v", decider, err)
 		}
 	}
-	equal(t, "the steers' senders", by, []string{factoryd.ChatUser, "sebastian"})
+	equal(t, "the steers' senders", by, []string{kernel.ChatUser, "sebastian"})
 }
 
 // roomCard is an agent card of sf/code on the room's rig: its row, the
@@ -1186,7 +1186,7 @@ func TestTheWakerAsAWriterGivesRoomFromThePool(t *testing.T) {
 		t.Fatalf("the Waker's room = %q, proposal %q, status %d; want it given on rung 2", result, proposal, status)
 	}
 	k, err := ra.pg.CaseByID(t.Context(), cases["t-wk"])
-	if err != nil || k.Status != factoryd.CaseResolved || k.Resolution == nil || k.Resolution.Rung != 2 || k.Resolution.By != factoryd.ChatUser {
+	if err != nil || k.Status != factoryd.CaseResolved || k.Resolution == nil || k.Resolution.Rung != 2 || k.Resolution.By != kernel.ChatUser {
 		t.Fatalf("the session cap's case = %+v, %v; want it resolved by the factory agent on rung 2", k.Resolution, err)
 	}
 	rows := ra.drawRows(t, "t-wk")

@@ -210,7 +210,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 		if e.Via == kernel.ViaChat {
 			recommendation, _ := e.Detail["recommendation"].(string)
 			why, _ := e.Detail["why"].(string)
-			if _, err := appendCaseStep(ctx, tx, CaseStep{CaseID: step.CaseID, Rung: 2, Actor: ChatUser, Outcome: StepHandedUp, Grounds: recommendation, Found: why}); err != nil {
+			if _, err := appendCaseStep(ctx, tx, CaseStep{CaseID: step.CaseID, Rung: 2, Actor: kernel.ChatUser, Outcome: StepHandedUp, Grounds: recommendation, Found: why}); err != nil {
 				return opened, err
 			}
 		}
@@ -695,7 +695,7 @@ func caseRung(by string) int {
 	switch by {
 	case kernel.FactoryDecider:
 		return 0
-	case ChatUser:
+	case kernel.ChatUser:
 		return 2
 	}
 	return 3

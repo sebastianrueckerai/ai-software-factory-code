@@ -540,7 +540,7 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 		{"collaborator " + f.BotUser, func() (kube.Change, error) { return run.collaborator(ctx, f.BotUser) }},
 		{"collaborator " + MergeUser, func() (kube.Change, error) { return run.collaborator(ctx, MergeUser) }},
 		{"collaborator " + GateUser, func() (kube.Change, error) { return run.collaborator(ctx, GateUser) }},
-		{"collaborator " + ChatUser, func() (kube.Change, error) { return run.collaborator(ctx, ChatUser) }},
+		{"collaborator " + kernel.ChatUser, func() (kube.Change, error) { return run.collaborator(ctx, kernel.ChatUser) }},
 	}
 	for _, a := range run.approvers() {
 		steps = append(steps, struct {
@@ -751,7 +751,7 @@ func (run *reconcileRun) collaborator(ctx context.Context, user string) (kube.Ch
 	switch {
 	case err != nil:
 		return "", err
-	case perm == "write" || (perm == "admin" || perm == "owner") && user != ChatUser:
+	case perm == "write" || (perm == "admin" || perm == "owner") && user != kernel.ChatUser:
 		return kube.Unchanged, nil
 	}
 	return kube.Updated, f.AddProjectCollaborator(ctx, repo, user, "write")
@@ -764,7 +764,7 @@ func (run *reconcileRun) collaborator(ctx context.Context, user string) (kube.Ch
 // collaborator with write, stays.
 func (run *reconcileRun) pruneCollaborators(ctx context.Context) (kube.Change, error) {
 	f, repo := run.r.Forgejo, run.p.Repo()
-	keep := append([]string{f.BotUser, MergeUser, GateUser, ChatUser}, run.approvers()...)
+	keep := append([]string{f.BotUser, MergeUser, GateUser, kernel.ChatUser}, run.approvers()...)
 	users, err := f.ProjectCollaborators(ctx, repo)
 	if err != nil {
 		return "", err
@@ -1331,7 +1331,7 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 		return err
 	}
 	// a repository-limited token needs its user to see the repository
-	for _, u := range []struct{ name, token string }{{MergeUser, p.MergeToken}, {GateUser, p.GateToken}, {ChatUser, p.ChatToken}} {
+	for _, u := range []struct{ name, token string }{{MergeUser, p.MergeToken}, {GateUser, p.GateToken}, {kernel.ChatUser, p.ChatToken}} {
 		if u.token != "" && !rotate {
 			continue
 		}
@@ -1357,7 +1357,7 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 		mint(&p.GitToken, &t.GitToken, r.ProjectsUser, "git-"+p.Name, []string{"read:repository"}, []kernel.Repo{repo}),
 		mint(&p.MergeToken, &t.MergeToken, MergeUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
 		mint(&p.GateToken, &t.GateToken, GateUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
-		mint(&p.ChatToken, &t.ChatToken, ChatUser, "project-"+p.Name, []string{"write:repository", "write:issue"}, []kernel.Repo{repo}),
+		mint(&p.ChatToken, &t.ChatToken, kernel.ChatUser, "project-"+p.Name, []string{"write:repository", "write:issue"}, []kernel.Repo{repo}),
 	); err != nil {
 		return err
 	}

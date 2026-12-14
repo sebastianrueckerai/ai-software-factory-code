@@ -14,7 +14,7 @@ func TestRequestPlanFilesAWorkflowOnlyCardForAHumanAndAWorkflowPlanForAHuman(t *
 	ctx := context.Background()
 	w := newWorld(t)
 	p := questPlan()
-	p.Cards = append(slices.Clone(p.Cards), factoryd.PlanCard{Key: "workflows", Role: factoryd.RoleFeature, Title: "The workflow files", Why: "So the factory's own rules hold.",
+	p.Cards = append(slices.Clone(p.Cards), factoryd.PlanCard{Key: "workflows", Role: kernel.RoleFeature, Title: "The workflow files", Why: "So the factory's own rules hold.",
 		Summary: "It writes the workflow files the factory runs.", Brief: "Write the release workflow.",
 		Directories: []string{".forgejo/"}, Acceptance: []factoryd.PlanItem{{Criterion: "all_green", Text: "the workflow runs"}}})
 	p.Cards[2].DependsOn = []string{"foundation", "links-api", "workflows"}

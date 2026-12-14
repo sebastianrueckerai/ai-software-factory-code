@@ -74,7 +74,7 @@ func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
 	w.setStatus("t-live", "done")
 	w.card("t-direct", "done")
 	direct := w.openCase(factoryd.CaseDependencyFailed, "t-direct", "A dependency failed: #5")
-	handed, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: direct.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepInProgress})
+	handed, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: direct.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}

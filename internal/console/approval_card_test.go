@@ -136,8 +136,8 @@ func TestDrawerShowsTheOpenedProofBesideTheRepositorysVersion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
 			plan, _ := json.Marshal(factoryd.Plan{Summary: "The opening hours", Cards: []factoryd.PlanCard{
-				{Key: "hours", Role: factoryd.RoleFeature, Title: "Hours"},
-				{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration"},
+				{Key: "hours", Role: kernel.RoleFeature, Title: "Hours"},
+				{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration"},
 			}})
 			r.tasks.set("",
 				kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Opening hours", Repository: "sf/code", IssueNumber: 3},
@@ -363,7 +363,7 @@ func TestCardPressAnswersWithTheBoardAlone(t *testing.T) {
 func TestDrawerOfAnIntegrationSuccessorShowsTheOpenedProof(t *testing.T) {
 	r := newRig(t)
 	plan, _ := json.Marshal(factoryd.Plan{Summary: "The opening hours", Cards: []factoryd.PlanCard{
-		{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration"},
+		{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration"},
 	}})
 	r.tasks.set("",
 		kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Opening hours", Repository: "sf/code", IssueNumber: 3},

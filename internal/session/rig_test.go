@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/workertest"
 	"go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
@@ -500,7 +501,7 @@ func newGateway(t *testing.T) *gatewayFake {
 	t.Cleanup(srv.Close)
 	g.url = srv.URL
 	g.sup = &factoryd.SupervisorModel{GatewayURL: g.url, Token: "gw-token",
-		Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
+		Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
 	return g
 }
 

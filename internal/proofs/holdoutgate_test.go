@@ -17,7 +17,7 @@ func blindPlanOf(t *testing.T) factoryd.Plan {
 	t.Helper()
 	return factoryd.Plan{Summary: "s",
 		Criteria: []factoryd.PlanCriterion{{ID: "green_login", Kind: factoryd.CriterionTest, Claim: "a login answers 200", Inputs: "POST /login", Expected: "200"}},
-		Cards: []factoryd.PlanCard{{Key: "integ", Role: factoryd.RoleIntegration,
+		Cards: []factoryd.PlanCard{{Key: "integ", Role: kernel.RoleIntegration,
 			Acceptance: []factoryd.PlanItem{{Criterion: "green_login", Text: "the login answers"}}}}}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // briefWorkflows records the workflows started; the interface it embeds answers the rest, so a call to it fails the test.
@@ -215,7 +216,7 @@ func briefLabelGateway(g *digestWorld, choice string) {
 		}
 		tr.Document.Labels[policy.PurposeSeveralAsks] = policy.LabelStep{}
 	})
-	g.r = briefRunner(g, noWorkflows{}, &factoryd.SupervisorModel{GatewayURL: srv.URL, Token: "gw-token", Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+	g.r = briefRunner(g, noWorkflows{}, &factoryd.SupervisorModel{GatewayURL: srv.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 }
 
 const briefSecret = "u6-webhook-secret"
@@ -240,7 +241,7 @@ func briefNewIntake(t *testing.T) *briefIntake {
 	g.fj.AddUser("registrar", "registrar-pw")
 	g.fj.AddToken(seeded[policy.SecretCIRegistrar], "registrar")
 	g.fj.AddToken(seeded[policy.SecretMerge], g.fj.BotUser)
-	for secret, user := range map[string]string{policy.SecretGate: factoryd.GateUser, policy.SecretChat: factoryd.ChatUser} {
+	for secret, user := range map[string]string{policy.SecretGate: factoryd.GateUser, policy.SecretChat: kernel.ChatUser} {
 		g.fj.AddUser(user, user+"-pw")
 		g.fj.AddToken(seeded[secret], user)
 		g.fj.Grant("sf/app", user, "write")

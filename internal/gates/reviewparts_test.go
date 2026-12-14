@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // g1Reply is what g1Server answers one call with.
@@ -118,7 +119,7 @@ func g1PartRig(t *testing.T, diff string, answer func(user string) g1Reply) (*ri
 	g1Edit(r, nil, map[string]string{"README.md": "x\n"}, diff)
 	r.fj.AddStatus(repoFull, r.head, "ci / check", "success")
 	g := newG1Server(t, answer)
-	g1Build(r, &factoryd.SupervisorModel{GatewayURL: g.URL, Token: "gw-token", Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+	g1Build(r, &factoryd.SupervisorModel{GatewayURL: g.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 	return r, g
 }
 

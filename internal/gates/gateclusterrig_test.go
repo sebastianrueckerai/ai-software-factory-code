@@ -49,8 +49,8 @@ func g4NewIn(t *testing.T, change func(*policy.Tree)) *g4Rig {
 // g4Criteria is two invariants, c1 and c3.
 func g4Criteria() factoryd.Plan {
 	return factoryd.Plan{Summary: "s", Cards: []factoryd.PlanCard{
-		{Key: "foundation", Role: factoryd.RoleFoundation, Title: "t", Brief: "b"},
-		{Key: "integ", Role: factoryd.RoleIntegration, Title: "t", Brief: "b"},
+		{Key: "foundation", Role: kernel.RoleFoundation, Title: "t", Brief: "b"},
+		{Key: "integ", Role: kernel.RoleIntegration, Title: "t", Brief: "b"},
 	}, Criteria: []factoryd.PlanCriterion{
 		{ID: "c1", Kind: factoryd.CriterionInvariant, Claim: "the suite is green", Suite: "./..."},
 		{ID: "c3", Kind: factoryd.CriterionInvariant, Claim: "the suite stays green", Suite: "./..."},

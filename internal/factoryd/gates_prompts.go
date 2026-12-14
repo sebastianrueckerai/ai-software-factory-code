@@ -2,8 +2,10 @@ package factoryd
 
 import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // checkinPromptStep is the check-in's step at moment: checkin-gate,
@@ -21,24 +23,17 @@ func auditText(f auditFacts) (string, error) {
 	return "", nil
 }
 
-// sessionBrief is a session's brief and the tag of its markers.
-type sessionBrief struct {
-	Brief harness.TaskBrief
-	Tag   string
-}
-
 // sessionFixture is a session step's example brief: the card's brief, and
 // the guide of a report session.
-func sessionFixture(step string, b harness.TaskBrief) sessionBrief {
+func sessionFixture(step string, b harness.TaskBrief) worker.SessionBrief {
 	b.Step = step
 	if b.Objective == "" {
 		b.Objective = "Count the skipped rows."
 	}
-	return sessionBrief{b, "T"}
+	return worker.SessionBrief{Brief: b, Tag: "T"}
 }
 
 func init() {
-	prompts.RegisterFacts("session", func(f sessionBrief) (string, error) { return briefText(f.Brief, f.Tag), nil })
 	prompts.RegisterFacts("audit", auditText)
 	prompts.RegisterFacts("review", reviewCallPrompt)
 	prompts.RegisterFacts("delta", deltaPrompt)
@@ -75,7 +70,7 @@ func init() {
 	coder := []string{policy.ToolEscalate, policy.ToolRequestInfo, policy.ToolDelegate}
 	prompts.RegisterStep("coding", []string{"factoryd.(*flow).RunSession"}, sessionFixture("coding", harness.TaskBrief{Tools: coder}))
 	prompts.RegisterStep("coding-card", []string{"factoryd.(*flow).RunSession"},
-		sessionFixture("coding-card", harness.TaskBrief{Tools: coder, CardRole: RoleFeature}))
+		sessionFixture("coding-card", harness.TaskBrief{Tools: coder, CardRole: kernel.RoleFeature}))
 	for _, step := range plannerSteps {
 		prompts.RegisterStep(step, []string{"factoryd.(*planning).planStep"},
 			sessionFixture(step, harness.TaskBrief{ReportMode: true, Report: planGuide(step, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")}))
@@ -86,11 +81,11 @@ func init() {
 		sessionFixture("screening", harness.TaskBrief{ReportMode: true}))
 	prompts.RegisterStep("repo-map", []string{"factoryd.(*planning).explore"},
 		sessionFixture("repo-map", harness.TaskBrief{ReportMode: true, Map: agentDocLoopMap}))
-	prompts.RegisterStep("message-responder", []string{"factoryd.(*messenger).MessageSession"}, sessionMessage(ChatUser, "Why is the check red?"))
+	prompts.RegisterStep("message-responder", []string{"factoryd.(*messenger).MessageSession"}, sessionMessage(kernel.ChatUser, "Why is the check red?"))
 	prompts.RegisterStep("message-responder-human", []string{"factoryd.(*messenger).MessageSession"}, sessionMessage("sebastian", "Why is the check red?"))
 	prompts.RegisterStep("supervisor-guidance", []string{"factoryd.(*messenger).message"}, "Run bash check changed before you end the session.")
 	prompts.RegisterStep("nudge", []string{"factoryd.(*messenger).nudge"}, Nudge{Tool: "bash", Call: "go test ./...", Count: 3}.Text())
 	prompts.RegisterStep("limit-note", []string{"factoryd.(*session).watchLimits"},
 		"factoryd: 12 minutes of agent time are left. Wrap up: commit what works and end with your last message.")
-	prompts.RegisterStep("workflow-warning", nil, WorkflowDirMessage(".forgejo", ".forgejo/workflows/ci.yml"))
+	prompts.RegisterStep("workflow-warning", nil, worker.WorkflowDirMessage(".forgejo", ".forgejo/workflows/ci.yml"))
 }

@@ -518,7 +518,7 @@ func TestAWakesStopHandsItsCaseToTheHuman(t *testing.T) {
 		t.Fatal(err)
 	}
 	due := time.Now().Add(35 * time.Minute)
-	if _, err := ra.pg.StartRungStep(ctx, factoryd.CaseStep{CaseID: ra.caseID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
+	if _, err := ra.pg.StartRungStep(ctx, factoryd.CaseStep{CaseID: ra.caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
 		t.Fatal(err)
 	}
 	if k := ra.caseNow(t); k.Status != factoryd.CaseOpen || k.OwnerRung != 2 {
@@ -585,7 +585,7 @@ func TestAHumansStopLeavesAQueuedWakesCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	due := time.Now().Add(35 * time.Minute)
-	if _, err := ra.pg.StartRungStep(ctx, factoryd.CaseStep{CaseID: ra.caseID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
+	if _, err := ra.pg.StartRungStep(ctx, factoryd.CaseStep{CaseID: ra.caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
 		t.Fatal(err)
 	}
 

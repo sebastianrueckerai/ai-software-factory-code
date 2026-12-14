@@ -19,7 +19,7 @@ func TestMergeRowsOfASuccessorOfTheIntegrationCard(t *testing.T) {
 	if _, err := g.pg.AddPlanRevision(t.Context(), "t-plan", mustJSON(factoryd.Plan{Criteria: []factoryd.PlanCriterion{
 		{ID: "c1", Kind: "test", Claim: "a link is stored", Inputs: "POST /api/links", Expected: "201"},
 		{ID: "c2", Kind: "human", Claim: "the feature reads well"},
-	}, Cards: []factoryd.PlanCard{{Key: "integration", Role: factoryd.RoleIntegration}}}), "r1"); err != nil {
+	}, Cards: []factoryd.PlanCard{{Key: "integration", Role: kernel.RoleIntegration}}}), "r1"); err != nil {
 		t.Fatal(err)
 	}
 	g.task(kernel.Task{ID: "t-int", Kind: "agent", Repository: "sf/app", Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration", Status: "failed", CreatedAt: g.start})

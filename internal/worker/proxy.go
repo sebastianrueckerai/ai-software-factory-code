@@ -1,10 +1,8 @@
-package factoryd
+package worker
 
 import (
-	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 )
 
@@ -79,18 +77,6 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(res.StatusCode)
 	flushCopy(w, res.Body)
-}
-
-func readToken(path string) (string, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- path is the proxy's own configured TokenFile, never derived from a request
-	if err != nil {
-		return "", fmt.Errorf("read %s: %w", path, err)
-	}
-	token := strings.TrimSpace(string(b))
-	if token == "" {
-		return "", fmt.Errorf("%s is empty", path)
-	}
-	return token, nil
 }
 
 // flushCopy streams with per-write flushes so SSE model responses pass

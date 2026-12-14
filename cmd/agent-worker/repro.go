@@ -26,9 +26,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/procgroup"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The repro pod is factoryd's GateReproduction: an init container in
@@ -326,14 +326,14 @@ func sandboxStarted(ctx context.Context, ws string, initErr error, probe func(wo
 func probeRepro(ctx context.Context, probe func(workerEnv) egressProbe) error {
 	v, err := required("GATEWAY_URL", "EGRESS_CANARY", "EGRESS_DIRECT_IP")
 	if err == nil {
-		err = factoryd.CheckEgressTargets(v["EGRESS_CANARY"], v["EGRESS_DIRECT_IP"])
+		err = worker.CheckEgressTargets(v["EGRESS_CANARY"], v["EGRESS_DIRECT_IP"])
 	}
 	if err != nil {
 		return startError{"environment", err}
 	}
 	e := workerEnv{gatewayURL: v["GATEWAY_URL"], egressCanary: v["EGRESS_CANARY"], egressDirectIP: v["EGRESS_DIRECT_IP"]}
 	if err := probe(e).run(ctx); err != nil {
-		return startError{factoryd.StepEgressProbe, err}
+		return startError{worker.StepEgressProbe, err}
 	}
 	return nil
 }

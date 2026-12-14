@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The update pod: its name, the prefix of its read token's name, the
@@ -316,7 +317,7 @@ func updateEgressSpec(gitHost string, hosts []string) map[string]any {
 	if len(names) > 0 {
 		egress = append(egress, fqdnEgress(names))
 	}
-	dns := slices.Concat(names, matchNames(gitHost), matchNames(athensHost))
+	dns := slices.Concat(names, matchNames(gitHost), matchNames(worker.AthensHost))
 	return map[string]any{
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": updatePodName},

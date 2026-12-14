@@ -41,8 +41,8 @@ func proofPlan() factoryd.Plan {
 			{ID: "judged", Kind: factoryd.CriterionJudgement, Claim: "j", Inputs: "i", Prompt: "p"},
 			{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "The help page names every panel", Inputs: "the help page", Expected: "every panel"},
 		},
-		Cards: []factoryd.PlanCard{{Key: "integ", Role: factoryd.RoleIntegration, Title: "integrate", Brief: "b"},
-			{Key: "sizes", Role: factoryd.RoleFeature, Title: "sizes", Brief: "b"}},
+		Cards: []factoryd.PlanCard{{Key: "integ", Role: kernel.RoleIntegration, Title: "integrate", Brief: "b"},
+			{Key: "sizes", Role: kernel.RoleFeature, Title: "sizes", Brief: "b"}},
 	}
 }
 
@@ -60,10 +60,10 @@ func proofProverPlan() factoryd.Plan {
 			{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "t",
+			{Key: "foundation", Role: kernel.RoleFoundation, Title: "t",
 				Brief: "Lay out internal/server.New, the Store interface in internal/store and the user a handler reads from auth.User."},
-			{Key: "sizes", Role: factoryd.RoleFeature, Title: "t", Brief: "b"},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "t", Brief: "b"},
+			{Key: "sizes", Role: kernel.RoleFeature, Title: "t", Brief: "b"},
+			{Key: "integration", Role: kernel.RoleIntegration, Title: "t", Brief: "b"},
 		},
 	}
 }

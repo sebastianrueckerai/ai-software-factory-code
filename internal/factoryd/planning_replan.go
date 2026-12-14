@@ -1259,7 +1259,7 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 				return replanState{}, err
 			}
 			if ran != nil {
-				if roleOf(*ran, k.PlanKey) == RoleIntegration {
+				if roleOf(*ran, k.PlanKey) == kernel.RoleIntegration {
 					st.integration[k.ID] = true
 				}
 				if k.PlanKey != "" {
@@ -1413,7 +1413,7 @@ func replanFindings(st replanState, next Plan) []string {
 			continue
 		}
 		c, keeps := kept[k.PlanKey]
-		integration := st.prev != nil && roleOf(*st.prev, k.PlanKey) == RoleIntegration
+		integration := st.prev != nil && roleOf(*st.prev, k.PlanKey) == kernel.RoleIntegration
 		switch {
 		case keeps && (k.Status == "closed" || k.Status == "failed") && k.PlanRevision == 0:
 			found = append(found, fmt.Sprintf("card %s ended %s before it started: leave its key out, and add its work under a new key", k.PlanKey, k.Status))
@@ -1795,7 +1795,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 					role = roleOf(*at, k.PlanKey)
 				}
 			}
-			role = cmp.Or(role, RoleFeature)
+			role = cmp.Or(role, kernel.RoleFeature)
 			spend = fmt.Sprintf("; spent %s of %s EUR in %d sessions", textutil.EUR(k.SpentEUR), textutil.EUR(k.BudgetEUR), k.Usage.Attempts)
 			rec.findings = append(rec.findings, fmt.Sprintf("#%d %s (%s, key %s): %s%s; its record is %s", k.IssueNumber, title, role, k.PlanKey, state, spend, name))
 		}
@@ -1849,7 +1849,7 @@ func (r *planning) oldCardText(ctx context.Context, k kernel.Task, tl []byte, ti
 		lines = append(lines, "- "+h)
 	}
 	section("Stage findings", lines)
-	if role == RoleIntegration {
+	if role == kernel.RoleIntegration {
 		home, err := verdictHome(ctx, r.store, k, newest)
 		if err != nil {
 			return "", err

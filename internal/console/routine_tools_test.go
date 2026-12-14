@@ -485,5 +485,5 @@ func TestTheAgentsRoutineSkipIsTheChatUsers(t *testing.T) {
 	if _, err := r.c.doRoutineSkip(t.Context(), agent, "ai-software-factory-code", "weekly-bump", false); err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "the skip's by", r.routines.skips["ai-software-factory-code/weekly-bump"], factoryd.ChatUser)
+	equal(t, "the skip's by", r.routines.skips["ai-software-factory-code/weekly-bump"], kernel.ChatUser)
 }

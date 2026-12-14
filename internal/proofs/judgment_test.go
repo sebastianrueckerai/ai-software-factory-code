@@ -309,7 +309,7 @@ func TestTheProjectAgentDropsAPromiseThePlanCannotMeet(t *testing.T) {
 		return r, cases[0].ID
 	}
 	press := func(r *rig, id int64) (factoryd.ActResult, error) {
-		return r.runner.Act(ctx, factoryd.ActInput{TaskID: planOf(r), CaseID: id, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: factoryd.Resolution{Action: factoryd.ActDropPromise}})
+		return r.runner.Act(ctx, factoryd.ActInput{TaskID: planOf(r), CaseID: id, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: factoryd.Resolution{Action: factoryd.ActDropPromise}})
 	}
 	r, id := cannot(t, policy.AutonomyFullAuto)
 	got, err := press(r, id)
@@ -324,7 +324,7 @@ func TestTheProjectAgentDropsAPromiseThePlanCannotMeet(t *testing.T) {
 		t.Fatalf("rows = %+v, %v; want the hold-out dropped", rows, err)
 	}
 	decided, err := r.pg.TaskEventsOfKind(ctx, planOf(r), kernel.EventHoldoutDecided, 10)
-	if err != nil || len(decided) != 1 || decided[0].Detail["verb"] != "drop" || decided[0].Detail["by"] != factoryd.ChatUser ||
+	if err != nil || len(decided) != 1 || decided[0].Detail["verb"] != "drop" || decided[0].Detail["by"] != kernel.ChatUser ||
 		decided[0].Detail["reason"] != "the review model judged that the plan's cards cannot make its test pass" {
 		t.Fatalf("holdout_decided = %+v, %v; want one drop by the project agent", decided, err)
 	}

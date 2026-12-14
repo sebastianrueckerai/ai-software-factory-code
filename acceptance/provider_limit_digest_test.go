@@ -23,6 +23,7 @@ import (
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // plFrozenWords is the provider's words the frozen card's refusal carries.
@@ -226,13 +227,13 @@ func TestEditWakeAtReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.store.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := r.store.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.store.ToHuman(ctx, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	model := &factoryd.SupervisorModel{GatewayURL: gw.URL, Token: "factoryd-token", Budget: factoryd.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}}
+	model := &factoryd.SupervisorModel{GatewayURL: gw.URL, Token: "factoryd-token", Budget: worker.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}}
 	w := &factoryd.CardEditor{Store: r.store, CardDigest: r.runner.CardDigest, Current: func() policy.Version { return v }, Model: model}
 	rows := func() (n int, backoff float64, why string) {
 		t.Helper()

@@ -17,7 +17,7 @@ import (
 
 // g7criteria is a plan of three promises: a test, a human's read and an invariant.
 func g7criteria() factoryd.Plan {
-	return factoryd.Plan{Summary: "the plan", Cards: []factoryd.PlanCard{{Key: "card-1", Role: factoryd.RoleIntegration, Title: "Integration"}}, Criteria: []factoryd.PlanCriterion{
+	return factoryd.Plan{Summary: "the plan", Cards: []factoryd.PlanCard{{Key: "card-1", Role: kernel.RoleIntegration, Title: "Integration"}}, Criteria: []factoryd.PlanCriterion{
 		{ID: "c1", Kind: factoryd.CriterionTest, Claim: "a link is stored", Inputs: "POST /api/links with a url", Expected: "201"},
 		{ID: "c2", Kind: factoryd.CriterionHuman, Claim: "the feature reads well"},
 		{ID: "c3", Kind: factoryd.CriterionInvariant, Suite: "./..."},
@@ -135,10 +135,10 @@ func TestAnApproversCloseWaivesOpenPromisesAndTheSweepEndsThePlanOnItsIssue(t *t
 	if _, _, _, err := r.runner.CloseHeldPlan(t.Context(), "t-plan", "mallory", "why", false); !errors.Is(err, factoryd.ErrNotApprover) {
 		t.Fatalf("a writer's close: %v, want ErrNotApprover", err)
 	}
-	if _, _, _, err := r.runner.CloseHeldPlan(t.Context(), "t-plan", factoryd.ChatUser, "why", true); !errors.Is(err, factoryd.ErrNotApprover) {
+	if _, _, _, err := r.runner.CloseHeldPlan(t.Context(), "t-plan", kernel.ChatUser, "why", true); !errors.Is(err, factoryd.ErrNotApprover) {
 		t.Fatalf("the project agent's close: %v, want ErrNotApprover", err)
 	}
-	if err := r.runner.CheckClosePlan(t.Context(), "t-plan", factoryd.ChatUser, "why", true); !errors.Is(err, factoryd.ErrNotApprover) {
+	if err := r.runner.CheckClosePlan(t.Context(), "t-plan", kernel.ChatUser, "why", true); !errors.Is(err, factoryd.ErrNotApprover) {
 		t.Fatalf("the check of the agent's close: %v, want ErrNotApprover", err)
 	}
 	if err := r.runner.CheckClosePlan(t.Context(), "t-plan", "sebastian", "why", true); err != nil {

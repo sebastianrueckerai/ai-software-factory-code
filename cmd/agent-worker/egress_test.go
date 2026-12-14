@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // listening is a local address that accepts connections: a target the
@@ -58,7 +58,7 @@ func closedSandbox(t *testing.T) egressProbe {
 	t.Cleanup(gateway.Close)
 	return egressProbe{
 		gateway: gateway.URL, canary: refusing, blocked: "canary.example", metadata: refusing, directIP: refusing,
-		uid: factoryd.SandboxUID, timeout: time.Second, dial: (&net.Dialer{}).DialContext, lookup: refuseLookup,
+		uid: worker.SandboxUID, timeout: time.Second, dial: (&net.Dialer{}).DialContext, lookup: refuseLookup,
 	}
 }
 
@@ -137,7 +137,7 @@ func TestEgressProbeBoundsEachProbe(t *testing.T) {
 	}
 	p := egressProbe{
 		gateway: "http://factory-gateway.factory.svc.cluster.local:8081", canary: "canary.example:443", blocked: "canary.example",
-		metadata: metadataAddr, directIP: "192.0.2.7:443", uid: factoryd.SandboxUID, timeout: 300 * time.Millisecond,
+		metadata: metadataAddr, directIP: "192.0.2.7:443", uid: worker.SandboxUID, timeout: 300 * time.Millisecond,
 		dial:   func(ctx context.Context, _, _ string) (net.Conn, error) { return nil, silent(ctx) },
 		lookup: func(ctx context.Context, _ string) ([]string, error) { return nil, silent(ctx) },
 	}

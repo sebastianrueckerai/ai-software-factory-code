@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The verification plane after green checks (architecture 7):
@@ -497,18 +498,6 @@ const MergeUser = "factory-merge"
 // whitelist, never on its merge or push whitelist, and never trusted to
 // steer a task.
 const GateUser = "factory-gate"
-
-// ChatUser is the project agent's own Forgejo user in every turn no member
-// started, and the approver of every approval the agent decides: a write
-// collaborator on the project's repository, on none of main's whitelists,
-// so the trust gate hears it as a writer, it can neither push to main nor
-// merge, and no Forgejo review of its counts. The merge gate's review
-// carries an approval the agent decided, on the merge rule auto only.
-// A leaked chat token can push any branch but main carrying a workflow
-// that Forgejo runs with the repository's Actions secrets, and can post
-// commit statuses that the checks trust. factory-merge, factory-gate and
-// every human writer hold the same two powers.
-const ChatUser = "factory-chat"
 
 // AutoApprover stands for the approver of a merge the project's merge rule
 // auto decided: no human approved it.
@@ -2121,7 +2110,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		return Review{}, fmt.Errorf("the brief of %s: %w", t.ID, err)
 	}
 	first := reviewInput{
-		Brief: InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: AuthorStanding(t)}),
+		Brief: worker.InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: AuthorStanding(t)}),
 		PR:    pr.Number, Commit: commit, Concurrency: concurrencyBlock(concurrencySites(prFiles)),
 		Gates: reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: reviewRepro(gates.Reproduction), Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
 		CarriedRuns: carriedParts[0], Checks: checks, LostTests: namedLost(lost),
@@ -2176,7 +2165,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		return Review{}, err
 	} else if why != "" {
 		remedy := unfundedRemedy
-		if criteria != nil && roleOf(criteria.plan, t.PlanKey) == RoleIntegration {
+		if criteria != nil && roleOf(criteria.plan, t.PlanKey) == kernel.RoleIntegration {
 			remedy = integrationRemedy
 		}
 		return notRun(why + remedy)
@@ -2587,7 +2576,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	// the merge gate's decision and an approval the project agent decided
 	// are the factory's own: factory-gate's review carries either, and only
 	// on the merge rule auto, which now decides, not the rule they read
-	if approver == AutoApprover || approver == ChatUser {
+	if approver == AutoApprover || approver == kernel.ChatUser {
 		if p.MergeRule != policy.MergeAuto {
 			return r.refuseMerge(ctx, t, repo, pr, commit, approver, "the project's merge rule is "+cmp.Or(p.MergeRule, policy.MergeHuman)+" now: a human approves"), nil
 		}
@@ -3029,7 +3018,7 @@ func CheckMergeApproval(ctx context.Context, store Store, policyAt PolicyAt, pin
 	switch {
 	case len(stages) == 0:
 		return ConsoleApproved, nil
-	case approver == ChatUser:
+	case approver == kernel.ChatUser:
 		return "", &UnreviewedMergeError{Stages: stages}
 	}
 	return ConsoleApproved + "; the " + strings.Join(stages, " and the ") + " did not run", nil

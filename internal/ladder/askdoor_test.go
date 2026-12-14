@@ -85,7 +85,7 @@ func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 		t.Fatalf("the face of a case no rung judged = %v, want %q", err, refusal)
 	}
 	holds("a case whose face the door refused", "t-named", factoryd.CaseOpen)
-	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: named.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: named.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
 	w.ask("t-named", face)

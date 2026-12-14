@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // TripKind names why a session was killed mid-run.
@@ -796,12 +797,12 @@ func callKey(ev harness.Event) (tool, key string) {
 		tool = detailString(ev, "tool")
 		h := detailString(ev, "args_sha256")
 		if h == "" {
-			h = argsHash(ev.Detail["args"])
+			h = worker.ArgsHash(ev.Detail["args"])
 		}
 		return tool, tool + "\x00" + h
 	case harness.EventCommand:
 		tool = cmp.Or(detailString(ev, "tool"), "bash")
-		return tool, tool + "\x00" + argsHash(map[string]any{"command": detailString(ev, "command")})
+		return tool, tool + "\x00" + worker.ArgsHash(map[string]any{"command": detailString(ev, "command")})
 	case harness.EventFileChange:
 		tool = cmp.Or(detailString(ev, "tool"), "write")
 		return tool, tool + "\x00" + detailString(ev, "path") + "\x00" + detailString(ev, "sha256")
@@ -852,16 +853,16 @@ func (d *traceDetectors) diffMoved(ev harness.Event) bool {
 
 // CommandLine is a bash command as a model reads it (roadmap 201), the
 // supervisor or the project agent's chat: like a tool's string argument
-// its first maxArgString bytes, and when cut a note of its size and hash,
+// its first MaxArgString bytes, and when cut a note of its size and hash,
 // so two long commands with one start read as two. Wherever factoryd
 // decides on a command (the detectors, the acceptance runs) it reads the
 // whole one the event carries.
 func CommandLine(cmd string) string {
-	if len(cmd) <= maxArgString {
+	if len(cmd) <= worker.MaxArgString {
 		return cmd
 	}
 	sum := sha256.Sum256([]byte(cmd))
-	return fmt.Sprintf("%s (%d bytes, sha256 %x)", textutil.Truncate(cmd, maxArgString), len(cmd), sum[:8])
+	return fmt.Sprintf("%s (%d bytes, sha256 %x)", textutil.Truncate(cmd, worker.MaxArgString), len(cmd), sum[:8])
 }
 
 // masksExitStatus: the command's exit code need not be its test's.
@@ -1099,14 +1100,6 @@ func normaliseOutput(out string) string {
 		s = v.re.ReplaceAllString(s, v.with)
 	}
 	return s
-}
-
-// argsHash is the sha256 of the canonical JSON of a tool's arguments
-// (encoding/json sorts map keys).
-func argsHash(args any) string {
-	b, _ := json.Marshal(args)
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }
 
 func diffSize(ev harness.Event) (int, bool) { return changedLines(ev, "diff") }

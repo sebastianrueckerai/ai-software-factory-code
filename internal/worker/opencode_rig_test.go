@@ -1,12 +1,12 @@
-package session_test
+package worker_test
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/opencodetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // TestFakeOpencodeServe is the fake server's body, a no-op in a plain run.
@@ -20,7 +20,7 @@ func TestFakeOpencodeServe(t *testing.T) {
 
 // fakeOpencode is the opencode adapter over the fake serve binary; mode picks
 // the server's behaviour ("" replays the fixture).
-func fakeOpencode(t *testing.T, mode string) (*factoryd.Opencode, string) {
+func fakeOpencode(t *testing.T, mode string) (*worker.Opencode, string) {
 	t.Helper()
 	fixture, err := filepath.Abs(filepath.Join("testdata", "opencode-serve.sse"))
 	if err != nil {
@@ -38,8 +38,8 @@ func fakeOpencode(t *testing.T, mode string) (*factoryd.Opencode, string) {
 	if err := os.WriteFile(tokenFile, []byte("jwt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &factoryd.Opencode{
+	return &worker.Opencode{
 		Binary: stub, WorkDir: dir, GatewayURL: "http://127.0.0.1:1", TokenFile: tokenFile,
-		Model: "factory/factory-main", Budget: factoryd.TokenBudget{AnswerTokens: 8000, HeadroomTokens: 2000}, Steps: 200,
+		Model: "factory/factory-main", Budget: worker.TokenBudget{AnswerTokens: 8000, HeadroomTokens: 2000}, Steps: 200,
 	}, dir
 }

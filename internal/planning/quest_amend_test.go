@@ -84,7 +84,7 @@ func questRefusedStartedChange(w *world, p factoryd.Plan, newest int) {
 
 // questStats is a fifth card of the plan, so a rebrief counts "of 5".
 func questStats(p factoryd.Plan) factoryd.Plan {
-	p.Cards = slices.Insert(slices.Clone(p.Cards), 3, factoryd.PlanCard{Key: "stats", Role: factoryd.RoleFeature, Title: "Click stats", Why: "So the plan's feature gets built.",
+	p.Cards = slices.Insert(slices.Clone(p.Cards), 3, factoryd.PlanCard{Key: "stats", Role: kernel.RoleFeature, Title: "Click stats", Why: "So the plan's feature gets built.",
 		Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "GET /api/links/<slug>/stats answers the clicks.",
 		Directories: []string{"internal/stats"}, Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "TestStats in internal/stats answers 200"}}})
 	return p

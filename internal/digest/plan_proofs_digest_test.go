@@ -27,8 +27,8 @@ func flagPlan() factoryd.Plan {
 			{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
 			{ID: "judged", Kind: factoryd.CriterionJudgement, Claim: "j", Inputs: "i", Prompt: "p"},
 			{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "The help page names every panel", Inputs: "the help page", Expected: "every panel"}},
-		Cards: []factoryd.PlanCard{{Key: "integ", Role: factoryd.RoleIntegration, Title: "integrate", Brief: "b"},
-			{Key: "sizes", Role: factoryd.RoleFeature, Title: "sizes", Brief: "b"}},
+		Cards: []factoryd.PlanCard{{Key: "integ", Role: kernel.RoleIntegration, Title: "integrate", Brief: "b"},
+			{Key: "sizes", Role: kernel.RoleFeature, Title: "sizes", Brief: "b"}},
 	}
 }
 

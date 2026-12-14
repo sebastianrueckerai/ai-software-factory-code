@@ -17,7 +17,7 @@ func TestADigestNamesThePlanOfASuccessorsParent(t *testing.T) {
 	if err := g.pg.SetPlanName(t.Context(), "t1344", "session-metrics"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.pg.AddPlanRevision(t.Context(), "t1344", mustJSON(factoryd.Plan{Summary: "s", Cards: []factoryd.PlanCard{{Key: "k1", Role: factoryd.RoleFeature}}}), "r1"); err != nil {
+	if _, err := g.pg.AddPlanRevision(t.Context(), "t1344", mustJSON(factoryd.Plan{Summary: "s", Cards: []factoryd.PlanCard{{Key: "k1", Role: kernel.RoleFeature}}}), "r1"); err != nil {
 		t.Fatal(err)
 	}
 	g.card(func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = kernel.SourceSuccessor, "t1344", "k1" })

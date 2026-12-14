@@ -1329,7 +1329,7 @@ func TestCloseADonePlan(t *testing.T) {
 	r, g := newWritesRig(t)
 	r.tasks.mu.Lock()
 	crit := factoryd.Plan{Round: 2, Criteria: []factoryd.PlanCriterion{{ID: "k1", Kind: factoryd.CriterionInvariant}, {ID: "k2", Kind: factoryd.CriterionInvariant}, {ID: "k3", Kind: factoryd.CriterionInvariant}},
-		Cards: []factoryd.PlanCard{{Key: "int", Role: factoryd.RoleIntegration}}}
+		Cards: []factoryd.PlanCard{{Key: "int", Role: kernel.RoleIntegration}}}
 	critJSON, err := json.Marshal(crit)
 	if err != nil {
 		t.Fatal(err)

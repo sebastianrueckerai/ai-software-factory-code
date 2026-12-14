@@ -131,28 +131,28 @@ func TestTheProjectAgentsApproveNeedsTheReviewAndTheAuditToHaveRun(t *testing.T)
 		refused  string
 		note     string
 	}{
-		{"no rows, agent", func(t *testing.T, r *rig) { g2Pushed(t, r) }, factoryd.ChatUser, both, ""},
-		{"no audit row, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", true) }, factoryd.ChatUser, noAudit, ""},
-		{"no review row, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Audit(t, r, "c1", true) }, factoryd.ChatUser, noReview, ""},
-		{"review failed, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", false); g2Audit(t, r, "c1", true) }, factoryd.ChatUser, noReview, ""},
-		{"both failed, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", false); g2Audit(t, r, "c1", false) }, factoryd.ChatUser, both, ""},
-		{"a push reset the rows, agent", func(t *testing.T, r *rig) { g2Review(t, r, "c1", true); g2Audit(t, r, "c1", true); g2Pushed(t, r) }, factoryd.ChatUser, both, ""},
-		{"both ran, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", true); g2Audit(t, r, "c1", true) }, factoryd.ChatUser, "", factoryd.ConsoleApproved},
-		{"the gates ran on an older head, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c0", true); g2Audit(t, r, "c0", true) }, factoryd.ChatUser, "", factoryd.ConsoleApproved},
+		{"no rows, agent", func(t *testing.T, r *rig) { g2Pushed(t, r) }, kernel.ChatUser, both, ""},
+		{"no audit row, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", true) }, kernel.ChatUser, noAudit, ""},
+		{"no review row, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Audit(t, r, "c1", true) }, kernel.ChatUser, noReview, ""},
+		{"review failed, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", false); g2Audit(t, r, "c1", true) }, kernel.ChatUser, noReview, ""},
+		{"both failed, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", false); g2Audit(t, r, "c1", false) }, kernel.ChatUser, both, ""},
+		{"a push reset the rows, agent", func(t *testing.T, r *rig) { g2Review(t, r, "c1", true); g2Audit(t, r, "c1", true); g2Pushed(t, r) }, kernel.ChatUser, both, ""},
+		{"both ran, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", true); g2Audit(t, r, "c1", true) }, kernel.ChatUser, "", factoryd.ConsoleApproved},
+		{"the gates ran on an older head, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c0", true); g2Audit(t, r, "c0", true) }, kernel.ChatUser, "", factoryd.ConsoleApproved},
 		{"a later review ran, agent", func(t *testing.T, r *rig) {
 			g2Pushed(t, r)
 			g2Review(t, r, "c1", false)
 			g2Audit(t, r, "c1", true)
 			g2Review(t, r, "c1", true)
-		}, factoryd.ChatUser, "", factoryd.ConsoleApproved},
-		{"the audit is skipped, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); skipAudit(t, r); g2Review(t, r, "c1", true) }, factoryd.ChatUser, "", factoryd.ConsoleApproved},
-		{"a skip before the push is void, agent", func(t *testing.T, r *rig) { skipAudit(t, r); g2Pushed(t, r); g2Review(t, r, "c1", true) }, factoryd.ChatUser, noAudit, ""},
+		}, kernel.ChatUser, "", factoryd.ConsoleApproved},
+		{"the audit is skipped, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); skipAudit(t, r); g2Review(t, r, "c1", true) }, kernel.ChatUser, "", factoryd.ConsoleApproved},
+		{"a skip before the push is void, agent", func(t *testing.T, r *rig) { skipAudit(t, r); g2Pushed(t, r); g2Review(t, r, "c1", true) }, kernel.ChatUser, noAudit, ""},
 		{"a failed audit after its skip is required, agent", func(t *testing.T, r *rig) {
 			g2Pushed(t, r)
 			skipAudit(t, r)
 			g2Review(t, r, "c1", true)
 			g2Audit(t, r, "c1", false)
-		}, factoryd.ChatUser, noAudit, ""},
+		}, kernel.ChatUser, noAudit, ""},
 		{"review failed, human", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", false); g2Audit(t, r, "c1", true) }, "sebastian", "",
 			factoryd.ConsoleApproved + "; the review did not run"},
 		{"no rows, human", func(t *testing.T, r *rig) { g2Pushed(t, r) }, "sebastian", "", factoryd.ConsoleApproved + "; the review and the audit did not run"},

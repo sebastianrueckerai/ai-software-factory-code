@@ -208,7 +208,7 @@ func (r *messenger) MessageSession(ctx context.Context, taskID, user, text strin
 	}
 	w := ls.worker
 	step := "message-responder-human"
-	if user == ChatUser {
+	if user == kernel.ChatUser {
 		step = "message-responder"
 	}
 	p, err := prompts.Build(step, sessionMessage(user, text))
@@ -228,7 +228,7 @@ func (r *messenger) MessageSession(ctx context.Context, taskID, user, text strin
 // or the project agent.
 func sessionMessage(user, text string) string {
 	from := user + ", a writer of this project"
-	if user == ChatUser {
+	if user == kernel.ChatUser {
 		from = "the project agent"
 	}
 	return "A message from " + from + ": " + text

@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The gate supervisor's actions on a machine gate past its bound;
@@ -368,7 +369,7 @@ func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string
 	if brief, err := r.store.CardBrief(ctx, t.ID); err != nil {
 		objective += err.Error()
 	} else {
-		objective = InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), AuthorStanding: AuthorStanding(t)}).Objective
+		objective = worker.InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), AuthorStanding: AuthorStanding(t)}).Objective
 	}
 	b := gateBundle{Activity: in.Trip.Activity, Attempt: in.Trip.Attempt, Bound: in.Trip.Bound.String(),
 		Elapsed: time.Since(in.Trip.Started).Round(time.Second).String(), Objective: objective,

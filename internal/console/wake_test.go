@@ -630,8 +630,8 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 		[]string{call(1, "approve_merge", `{"task_id":"t-m"}`)}, []string{say("Approved #5.")})
 	equal(t, "the inbox wake's call at merge rule auto", calls, []wakeCall{
 		{name: "approve_merge", result: "Approved pull request #9; factoryd merges it. It cannot be undone."}})
-	if q := r.approvals.get(4); q.Status != "approved" || q.DecidedBy != factoryd.ChatUser {
-		t.Fatalf("request 4 %s by %s, want approved by %s", q.Status, q.DecidedBy, factoryd.ChatUser)
+	if q := r.approvals.get(4); q.Status != "approved" || q.DecidedBy != kernel.ChatUser {
+		t.Fatalf("request 4 %s by %s, want approved by %s", q.Status, q.DecidedBy, kernel.ChatUser)
 	}
 }
 

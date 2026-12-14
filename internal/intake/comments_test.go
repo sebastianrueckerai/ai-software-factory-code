@@ -374,7 +374,7 @@ func TestThePostersCommentIsInformation(t *testing.T) {
 	n := r.fj.AddIssue(codeRepo, "visitor", "It breaks", "on my browser").Number
 	eventsCard(t, r, kernel.Task{ID: "t-p", Status: "waiting-poster", IssueNumber: n, Author: "visitor"})
 	at := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
-	for i, user := range []string{"stranger", "visitor", writer, factoryd.ChatUser} {
+	for i, user := range []string{"stranger", "visitor", writer, kernel.ChatUser} {
 		id := int64(i + 1)
 		eventsSay(r, n, id, user, "Firefox 131", at.Add(time.Duration(i)*time.Minute))
 		eventsDeliver(t, r, "issue_comment", eventsComment("created", n, user, id, "Firefox 131", false))

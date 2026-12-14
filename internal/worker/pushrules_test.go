@@ -1,4 +1,4 @@
-package session_test
+package worker_test
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // gitRules runs git in a real repository, as the session's push does: the
@@ -80,14 +80,14 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 
 	// the workflow directory changes: the push is refused, the work reverts
 	head := g.commit(t, "evil", map[string]string{".forgejo/pr.yml": "on: push\n  - evil\n"})
-	if err := factoryd.RefuseWorkflowDirChange(g, dir, base, head); err == nil || !errors.Is(err, factoryd.ErrPushRefused) {
+	if err := worker.RefuseWorkflowDirChange(g, dir, base, head); err == nil || !errors.Is(err, worker.ErrPushRefused) {
 		t.Fatalf("a workflow change: %v, want the push refused", err)
 	}
 
 	// a migration in a named directory that skips the naming rule is
 	// refused: migrations are numbered by time, never by hand
 	head = g.commit(t, "sql", map[string]string{"internal/x/migrations/3.sql": "select 2;\n"})
-	if err := factoryd.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, head); err == nil || !errors.Is(err, factoryd.ErrPushRefused) {
+	if err := worker.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, head); err == nil || !errors.Is(err, worker.ErrPushRefused) {
 		t.Fatalf("a misnamed migration: %v, want the push refused", err)
 	}
 
@@ -96,20 +96,20 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 		t.Fatalf("reset: %v: %s", err, out)
 	}
 	head = g.commit(t, "sql", map[string]string{"internal/x/migrations/20261211120000_more.sql": "select 3;\n"})
-	if err := factoryd.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, head); err != nil {
+	if err := worker.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, head); err != nil {
 		t.Fatalf("a named migration: %v", err)
 	}
 
 	// the bases: the agent's fork point with main's head
 	mainHead := base
-	bases := factoryd.ReadMainBases(g, dir, base, mainHead, "agent")
+	bases := worker.ReadMainBases(g, dir, base, mainHead, "agent")
 	if bases.Start != base || bases.Fork != base || bases.StartErr != nil || bases.ForkErr != nil {
 		t.Fatalf("bases = %+v, want both at the shared base", bases)
 	}
 
 	// main has not moved: the push stays the agent's linear head, the
 	// guard untouched
-	pushed, guard, err := factoryd.SyncMerge(g, dir, head, "", base, base, mainHead, nil, "merge the work")
+	pushed, guard, err := worker.SyncMerge(g, dir, head, "", base, base, mainHead, nil, "merge the work")
 	if err != nil {
 		t.Fatalf("SyncMerge on an unmoved main: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pushed, guard, err = factoryd.SyncMerge(g, dir, "agent", strings.TrimSpace(tree), base, base, mainHead,
+	pushed, guard, err = worker.SyncMerge(g, dir, "agent", strings.TrimSpace(tree), base, base, mainHead,
 		[]string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t"}, "merge the work")
 	if err != nil {
 		t.Fatalf("SyncMerge: %v", err)

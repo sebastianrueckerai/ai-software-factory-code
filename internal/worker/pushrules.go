@@ -1,4 +1,4 @@
-package factoryd
+package worker
 
 import (
 	"errors"
@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The push rules, one rule set for both pushes: the worker's end push
@@ -106,7 +107,7 @@ func SyncOnMain(g PushGit, send string, b MainBases, base, agent, tree string) (
 	fork, err := b.Fork, b.ForkErr
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 {
 		return "", fmt.Errorf("%w: your branch shares no history with main (your HEAD %s has no commit in common with it): run `git reset --soft %s` to put your files on the session's start, check that `git diff --cached %s` shows only your changes, and run the checks",
-			ErrPushRefused, short(agent), short(base), short(base))
+			ErrPushRefused, textutil.ShortSHA(agent), textutil.ShortSHA(base), textutil.ShortSHA(base))
 	}
 	if err != nil || fork == start {
 		return tree, nil
@@ -117,7 +118,7 @@ func SyncOnMain(g PushGit, send string, b MainBases, base, agent, tree string) (
 	merged, err := mergedTree(g, send, fork, tree, start)
 	if err != nil {
 		return "", fmt.Errorf("%w: your HEAD forks from main at %s, behind main's %s that the start already holds; your files lack main's commits between the two, and your branch and main both change some of the same files: run `git merge origin/main`, resolve any conflicts and run the checks",
-			ErrPushRefused, short(fork), short(start))
+			ErrPushRefused, textutil.ShortSHA(fork), textutil.ShortSHA(start))
 	}
 	return merged, nil
 }

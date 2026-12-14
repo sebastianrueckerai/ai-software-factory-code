@@ -73,13 +73,13 @@ func TestThePoolBoundsAgentDrawsAndAGrantIsWrittenOnce(t *testing.T) {
 	w.task("t-other", "running")
 	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
 	if _, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t-other", Kind: kernel.EventCardExtended,
-		Actor: factoryd.ChatUser, Via: kernel.ViaChat, Detail: map[string]any{"pool": true, "rung": 2, "sessions": pool.Sessions,
+		Actor: kernel.ChatUser, Via: kernel.ViaChat, Detail: map[string]any{"pool": true, "rung": 2, "sessions": pool.Sessions,
 			"agent_time_s": pool.AgentTime.Seconds(), "amount_eur": pool.EUR}}); err != nil {
 		t.Fatal(err)
 	}
 	c := w.tripCapCase("t-cap")
 
-	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: factoryd.ChatUser, Rung: 2, Res: oneSession})
+	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: kernel.ChatUser, Rung: 2, Res: oneSession})
 	var refused factoryd.ErrActRefused
 	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "escalation pool leaves room for no more") {
 		t.Fatalf("rung 2's extend = %v, want the pool's refusal", err)
@@ -105,7 +105,7 @@ func TestThePoolBoundsAgentDrawsAndAGrantIsWrittenOnce(t *testing.T) {
 	if card, _, _ := w.pg.Task(ctx, "t-run"); card.Usage.RaisedTime != 0 {
 		t.Fatalf("a run's own grant raised the card's row by %v, want nothing", card.Usage.RaisedTime)
 	}
-	if err := w.r.AgentDraw(ctx, "t-run", factoryd.ChatUser, grant, "grant-2"); err == nil || !strings.Contains(err.Error(), "pool") {
+	if err := w.r.AgentDraw(ctx, "t-run", kernel.ChatUser, grant, "grant-2"); err == nil || !strings.Contains(err.Error(), "pool") {
 		t.Fatalf("the agent's grant past the pool = %v, want the draw refused naming the pool", err)
 	}
 	if rows := len(w.drawRowsOf("t-run")); rows != 1 {
@@ -140,7 +140,7 @@ func (w *world) tripCapCase(taskID string) factoryd.Case {
 		w.t.Fatal(err)
 	}
 	if _, err := w.pg.AppendCaseStep(w.t.Context(), factoryd.CaseStep{CaseID: c.ID, Rung: 2,
-		Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp, Decision: factoryd.ActClose, Grounds: "the rung ended it"}); err != nil {
+		Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp, Decision: factoryd.ActClose, Grounds: "the rung ended it"}); err != nil {
 		w.t.Fatal(err)
 	}
 	if err := w.pg.ToHuman(w.t.Context(), c.ID); err != nil {
@@ -262,7 +262,7 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 				if tc.class == "migration" && action == factoryd.ActDenyMerge {
 					continue
 				}
-				_, err = w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: factoryd.ChatUser, Via: kernel.ViaFactoryd, Rung: 2,
+				_, err = w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaFactoryd, Rung: 2,
 					Res: factoryd.Resolution{Action: action}})
 				var refused factoryd.ErrActRefused
 				if !errors.As(err, &refused) || !strings.Contains(err.Error(), tc.want) {

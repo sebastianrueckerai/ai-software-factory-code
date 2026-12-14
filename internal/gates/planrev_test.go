@@ -27,7 +27,7 @@ func g2Plan(t *testing.T, r *rig, key, source string) {
 			{ID: "c2", Kind: factoryd.CriterionHuman, Claim: "the feature reads well"},
 			{ID: "c3", Kind: factoryd.CriterionInvariant, Suite: "./..."},
 		},
-		Cards: []factoryd.PlanCard{{Key: "integration", Role: factoryd.RoleIntegration, Title: "the integration card"}},
+		Cards: []factoryd.PlanCard{{Key: "integration", Role: kernel.RoleIntegration, Title: "the integration card"}},
 	}
 	b, err := json.Marshal(plan)
 	if err != nil {

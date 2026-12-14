@@ -8,7 +8,6 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -19,8 +18,8 @@ import (
 func TestAChatFilingTakesItsAuthorFromTheConsolesRow(t *testing.T) {
 	r := newRig(t, "issues")
 	ctx := context.Background()
-	n := r.fj.AddIssue(codeRepo, factoryd.ChatUser, "Bump the dep", "Bump it.", "agent").Number
-	p := issuePayload("opened", n, factoryd.ChatUser, "Bump the dep", "Bump it.", "agent")
+	n := r.fj.AddIssue(codeRepo, kernel.ChatUser, "Bump the dep", "Bump it.", "agent").Number
+	p := issuePayload("opened", n, kernel.ChatUser, "Bump the dep", "Bump it.", "agent")
 	if rr := r.post("issues", p); rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
 	}
@@ -70,17 +69,17 @@ func TestTheChatBotAnswersAsAWriterAndCountsNoIntervention(t *testing.T) {
 			t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
 		}
 	}
-	comment(22, 65, factoryd.ChatUser, "Use the replica; the budget is raised.")
+	comment(22, 65, kernel.ChatUser, "Use the replica; the budget is raised.")
 	ev, err := r.pg.IntakeEvents(ctx, "t-w")
 	if err != nil || len(ev) != 1 || !ev[0].Trusted {
 		t.Fatalf("intake events %+v (%v), want factory-chat's comment trusted", ev, err)
 	}
-	if s := r.wf.Signals(); len(s) != 1 || s[0].Task != "t-w" || s[0].Name != "human_comment" || s[0].Sig.Author != factoryd.ChatUser ||
+	if s := r.wf.Signals(); len(s) != 1 || s[0].Task != "t-w" || s[0].Name != "human_comment" || s[0].Sig.Author != kernel.ChatUser ||
 		s[0].Sig.Comment != 65 || s[0].Sig.Body != "Use the replica; the budget is raised." {
 		t.Fatalf("signals %+v, want factory-chat's comment 65 signalled to t-w", s)
 	}
 	rows, err := r.pg.TaskEventsOfKind(ctx, "t-w", kernel.EventQuestionAnswered, 10)
-	if err != nil || len(rows) != 1 || rows[0].Actor != factoryd.ChatUser || rows[0].Via != kernel.ViaWebhook || rows[0].Detail["comment"] != float64(65) {
+	if err != nil || len(rows) != 1 || rows[0].Actor != kernel.ChatUser || rows[0].Via != kernel.ViaWebhook || rows[0].Detail["comment"] != float64(65) {
 		t.Fatalf("question_answered rows %+v (%v), want factory-chat's of comment 65", rows, err)
 	}
 	if n := issuesInterventions(t, reader); n != 0 {

@@ -30,10 +30,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // checkinWait is how long the session's start holds for the check-in's
@@ -503,7 +503,7 @@ func (c *checkinServe) evidence(ctx context.Context, name string, arg func(strin
 	if name2 == "HEAD" {
 		name2 = "head"
 	}
-	at := factoryd.EvidenceRef{Name: name2, Sha: sha}
+	at := worker.EvidenceRef{Name: name2, Sha: sha}
 	path := strings.TrimPrefix(arg("path"), "./")
 	if path == "" && name != "evidence_text_absent" {
 		return "", false, errors.New("want a path")
@@ -514,19 +514,19 @@ func (c *checkinServe) evidence(ctx context.Context, name string, arg func(strin
 		if err != nil || line < 1 {
 			return "", false, fmt.Errorf("line %q: want a line number from 1", arg("line"))
 		}
-		return factoryd.EvidenceLineAt(ctx, c.evidenceGit, path, line, at)
+		return worker.EvidenceLineAt(ctx, c.evidenceGit, path, line, at)
 	case "evidence_absent":
-		out, err := factoryd.EvidenceAbsentAt(ctx, c.evidenceGit, path, at)
+		out, err := worker.EvidenceAbsentAt(ctx, c.evidenceGit, path, at)
 		return out, false, err
 	}
-	out, err := factoryd.EvidenceTextAbsentAt(ctx, c.evidenceGit, path, arg("text"), at)
+	out, err := worker.EvidenceTextAbsentAt(ctx, c.evidenceGit, path, arg("text"), at)
 	return out, false, err
 }
 
 // changedPaths are the paths the card's change touches in the clone, main
 // against the head, one a line: the check of a hand_up's reason kind.
 func (c *checkinServe) changedPaths(ctx context.Context) (string, bool, error) {
-	out, err := factoryd.ChangedPathsAt(ctx, c.evidenceGit, "main", "HEAD")
+	out, err := worker.ChangedPathsAt(ctx, c.evidenceGit, "main", "HEAD")
 	if err != nil {
 		return "", false, err
 	}
@@ -541,7 +541,7 @@ func (c *checkinServe) evidenceGit(ctx context.Context, args ...string) (string,
 	defer cancel()
 	cmd := exec.CommandContext(ctx, gitBin, append(slices.Clone(safeGit), args...)...) // #nosec G204 -- this file's fixed git subcommands, their arguments checked here
 	cmd.Dir, cmd.Env = c.repo(), gitEnv(nil)
-	out, errs := &capBuffer{max: factoryd.EvidenceFileCap}, &capBuffer{max: 4 << 10}
+	out, errs := &capBuffer{max: worker.EvidenceFileCap}, &capBuffer{max: 4 << 10}
 	cmd.Stdout, cmd.Stderr = out, errs
 	err := cmd.Run()
 	if ctx.Err() != nil {

@@ -57,7 +57,7 @@ func TestAConfirmationByAPersonMeetsTheOpenCriteriaAndClosesThePlan(t *testing.T
 		t.Fatalf("pending = %+v, want one criteria request of the plan", pending)
 	}
 	const line = "the pages read well and no endpoint times out"
-	if n, err := factoryd.ConfirmDeliveredCriteria(ctx, r.pg, g3Plan, factoryd.ChatUser, line); !errors.Is(err, factoryd.ErrNotPerson) || n != 0 {
+	if n, err := factoryd.ConfirmDeliveredCriteria(ctx, r.pg, g3Plan, kernel.ChatUser, line); !errors.Is(err, factoryd.ErrNotPerson) || n != 0 {
 		t.Fatalf("the project agent's confirm = %d, %v; want 0, ErrNotPerson", n, err)
 	}
 	n, err := factoryd.ConfirmDeliveredCriteria(ctx, r.pg, g3Plan, "sebastian", line)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -15,7 +16,7 @@ import (
 // min_cards 1 a lone integration card holds. Without min_cards the floor is two.
 func TestRequestPlanJudgesUnderTheProcessShape(t *testing.T) {
 	contracts := func(key string) factoryd.PlanCard {
-		return factoryd.PlanCard{Key: key, Role: factoryd.RoleFoundation, Title: "Contracts", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "The stats contract.", Acceptance: []factoryd.PlanItem{{Text: "x"}}, Round: 2}
+		return factoryd.PlanCard{Key: key, Role: kernel.RoleFoundation, Title: "Contracts", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "The stats contract.", Acceptance: []factoryd.PlanItem{{Text: "x"}}, Round: 2}
 	}
 	integrationAlone := twoRounds()
 	integrationAlone.Cards = append(integrationAlone.Cards[:3], integrationAlone.Cards[4])
@@ -41,9 +42,9 @@ func TestRequestPlanJudgesUnderTheProcessShape(t *testing.T) {
 		"integration alone under min_cards 2":    {min(2), integrationAlone, true, nil},
 		"no card":                                {base, empty, true, []string{"plan: 0 cards; a later round files 1 to 12"}},
 		"no foundation in the shape":             {policy.PlanShape{MaxCards: 12, Integration: true}, twoFoundations, true, nil},
-		"one integration card under min_cards 1": {min(1), one(factoryd.RoleIntegration), false, nil},
-		"one card under the two-card floor":      {base, one(factoryd.RoleIntegration), false, []string{"plan: 1 cards; this process allows 2 to 12"}},
-		"one foundation card under min_cards 1":  {min(1), one(factoryd.RoleFoundation), false, []string{"plan: 0 cards with role integration; the process wants exactly one"}},
+		"one integration card under min_cards 1": {min(1), one(kernel.RoleIntegration), false, nil},
+		"one card under the two-card floor":      {base, one(kernel.RoleIntegration), false, []string{"plan: 1 cards; this process allows 2 to 12"}},
+		"one foundation card under min_cards 1":  {min(1), one(kernel.RoleFoundation), false, []string{"plan: 0 cards with role integration; the process wants exactly one"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)

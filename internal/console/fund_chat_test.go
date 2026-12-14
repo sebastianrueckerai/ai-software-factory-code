@@ -29,7 +29,7 @@ func fundRig(t *testing.T) *rig {
 func roomOf(sessions int, money bool, note string, rung int, via string) factoryd.ActInput {
 	by := "sebastian"
 	if rung == 2 {
-		by = factoryd.ChatUser
+		by = kernel.ChatUser
 	}
 	return factoryd.ActInput{TaskID: "t-e", CaseID: 1, By: by, Via: via, Rung: rung,
 		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": sessions, "money": money}, Note: note}}

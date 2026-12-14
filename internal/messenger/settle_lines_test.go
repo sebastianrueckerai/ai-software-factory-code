@@ -29,7 +29,7 @@ func TestAReasonLineNamesTheFactorysAnswerAndItsWithdrawal(t *testing.T) {
 		{settle(kernel.EventPlanQuestionAnswered, kernel.FactoryDecider), "answered by the factory", "answered by the factory · 09:30"},
 		{settle(kernel.EventTaskEnded, kernel.FactoryDecider), "moved on", "moved on · 09:30"},
 		{settle(kernel.EventCardClosed, "sebastian"), "answered by sebastian", "answered by sebastian · 09:30"},
-		{settle(kernel.EventQuestionAnswered, factoryd.ChatUser), "answered by the factory agent", "answered by the factory agent · 09:30"},
+		{settle(kernel.EventQuestionAnswered, kernel.ChatUser), "answered by the factory agent", "answered by the factory agent · 09:30"},
 		{settle(kernel.EventQuestionAnswered, kernel.CheckinDecider), "answered by the check-in", "answered by the check-in · 09:30"},
 		{settle(kernel.EventQuestionAnswered, factoryd.FinderPlanner), "answered by the planner", "answered by the planner · 09:30"},
 	} {

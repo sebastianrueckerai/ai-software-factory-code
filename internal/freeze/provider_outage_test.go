@@ -97,7 +97,7 @@ func (o *outage) ask(id string, n int64) factoryd.Case {
 		o.t.Fatal(err)
 	}
 	due := time.Now().Add(rungAnswer)
-	if _, err := o.s.StartRungStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
+	if _, err := o.s.StartRungStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
 		o.t.Fatal(err)
 	}
 	return c

@@ -301,7 +301,7 @@ func (r *gates) recordReceipt(ctx context.Context, taskID string, pr int64) {
 // rule's (the gate's, the chat's, the auto approver's) are facts of the
 // gates, not decisions.
 func isPerson(by string) bool {
-	return by != "" && by != kernel.FactoryDecider && by != kernel.CheckinDecider && by != kernel.AgentDecider && by != AutoApprover && by != ChatUser && by != MergeUser
+	return by != "" && by != kernel.FactoryDecider && by != kernel.CheckinDecider && by != kernel.AgentDecider && by != AutoApprover && by != kernel.ChatUser && by != MergeUser
 }
 
 // receiptMarker marks the receipt's comment on the pull request.

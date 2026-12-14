@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -30,16 +31,16 @@ func questPlan() factoryd.Plan {
 			{ID: "all_green", Kind: factoryd.CriterionInvariant, Promise: "The existing tests stay green.", Suite: "./..."},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "Foundation of layout, contract and schema", Why: "So every card builds on one layout and one contract.",
+			{Key: "foundation", Role: kernel.RoleFoundation, Title: "Foundation of layout, contract and schema", Why: "So every card builds on one layout and one contract.",
 				Summary: "It lays out the server, the store and one end-to-end test. The test passes on the empty server.", Brief: "Lay out cmd/server, the store and one end-to-end test.",
 				Directories: []string{"cmd/server", "internal/"}, Acceptance: []factoryd.PlanItem{{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}}},
-			{Key: "links-api", Role: factoryd.RoleFeature, Title: "Links API", Why: "So a human can create, list and delete short links.",
+			{Key: "links-api", Role: kernel.RoleFeature, Title: "Links API", Why: "So a human can create, list and delete short links.",
 				Summary: "It creates, lists and deletes links through the API. A test creates one.", Brief: "Create, list and delete links.",
 				Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}},
-			{Key: "redirects", Role: factoryd.RoleFeature, Title: "Redirects and clicks", Why: "So a short link takes its visitor to the long one.",
+			{Key: "redirects", Role: kernel.RoleFeature, Title: "Redirects and clicks", Why: "So a short link takes its visitor to the long one.",
 				Summary: "A slug answers 302 and counts a click. A test follows one redirect.", Brief: "GET /<slug> answers 302 and counts a click.",
 				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration through acceptance tests", Why: "So the plan's criteria hold end to end.",
+			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration through acceptance tests", Why: "So the plan's criteria hold end to end.",
 				Summary: "It turns A1 to A9 into tests under acceptance/. They pass against the built service.", Brief: "Turn A1 to A9 into acceptance/ tests.",
 				Directories: []string{"acceptance/", "internal/links"}, Acceptance: []factoryd.PlanItem{
 					{Criterion: "all_green", Text: "go test ./... passes"},
@@ -290,7 +291,7 @@ func questBuild(w *world) {
 	}))
 	w.t.Cleanup(gw.Close)
 	r, err := factoryd.NewRunner(w.cfg, w.pg, w.kubeC, w.fj, done, w.objects,
-		&factoryd.SupervisorModel{GatewayURL: gw.URL, Budget: factoryd.TokenBudget{AnswerTokens: w.cfg.AnswerTokens, HeadroomTokens: w.cfg.HeadroomTokens}})
+		&factoryd.SupervisorModel{GatewayURL: gw.URL, Budget: worker.TokenBudget{AnswerTokens: w.cfg.AnswerTokens, HeadroomTokens: w.cfg.HeadroomTokens}})
 	if err != nil {
 		w.t.Fatal(err)
 	}

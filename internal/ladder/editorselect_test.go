@@ -112,7 +112,7 @@ func TestTheDoorMovesOnlyAClimbedExceptedOrUnjudgedCase(t *testing.T) {
 	if c := w.caseByID(other.ID); c.Status != factoryd.CaseOpen || c.OwnerRung != 0 || c.NextWakeAt == nil {
 		t.Fatalf("the refused case = %+v, want it open on rung 0, still due", c)
 	}
-	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: other.ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: other.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.ToHuman(ctx, other.ID); err != nil {

@@ -331,9 +331,9 @@ func TestDonePlanRollsUpItsChildren(t *testing.T) {
 	withLinkshort(r)
 	r.tasks.tasks = planTasks()
 	plan, _ := json.Marshal(factoryd.Plan{Cards: []factoryd.PlanCard{
-		{Key: "k2", Role: factoryd.RoleFeature, Title: "card 2"}, {Key: "k3", Role: factoryd.RoleFeature, Title: "card 3"},
-		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4"}, {Key: "k5", Role: factoryd.RoleFeature, Title: "card 5"},
-		{Key: "k6", Role: factoryd.RoleFeature, Title: "card 6"}}})
+		{Key: "k2", Role: kernel.RoleFeature, Title: "card 2"}, {Key: "k3", Role: kernel.RoleFeature, Title: "card 3"},
+		{Key: "k4", Role: kernel.RoleFeature, Title: "card 4"}, {Key: "k5", Role: kernel.RoleFeature, Title: "card 5"},
+		{Key: "k6", Role: kernel.RoleFeature, Title: "card 6"}}})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, _ := r.loggedIn(t)
 	done := col(t, r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String(), "Done")
@@ -361,11 +361,11 @@ func TestDonePlanShowsItsRound(t *testing.T) {
 	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: kernel.Task{ID: "t-c9", Kind: "agent", Status: "done", Track: "direct",
 		Process: "spec", Objective: "card 9", Repository: "linkshort/linkshort", IssueNumber: 9, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k9"}})
 	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console", "the scheduler"}, Cards: []factoryd.PlanCard{
-		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Round: 1},
-		{Key: "k2", Role: factoryd.RoleFeature, Title: "card 2", Round: 2},
-		{Key: "k3", Role: factoryd.RoleFeature, Title: "card 3", Round: 2},
-		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4", Round: 2},
-		{Key: "k5", Role: factoryd.RoleFeature, Title: "card 5", Round: 2},
+		{Key: "k9", Role: kernel.RoleFoundation, Title: "card 9", Round: 1},
+		{Key: "k2", Role: kernel.RoleFeature, Title: "card 2", Round: 2},
+		{Key: "k3", Role: kernel.RoleFeature, Title: "card 3", Round: 2},
+		{Key: "k4", Role: kernel.RoleFeature, Title: "card 4", Round: 2},
+		{Key: "k5", Role: kernel.RoleFeature, Title: "card 5", Round: 2},
 	}})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, _ := r.loggedIn(t)
@@ -721,10 +721,10 @@ func TestDonePlanListsEachKeysCard(t *testing.T) {
 		Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "k2"}})
 	r.tasks.tasks[1].Status = "failed"
 	plan, _ := json.Marshal(factoryd.Plan{Cards: []factoryd.PlanCard{
-		{Key: "k2", Role: factoryd.RoleFoundation, Title: "card 2"},
-		{Key: "k3", Role: factoryd.RoleFeature, Title: "card 3"},
-		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4"},
-		{Key: "k5", Role: factoryd.RoleFeature, Title: "card 5"},
+		{Key: "k2", Role: kernel.RoleFoundation, Title: "card 2"},
+		{Key: "k3", Role: kernel.RoleFeature, Title: "card 3"},
+		{Key: "k4", Role: kernel.RoleFeature, Title: "card 4"},
+		{Key: "k5", Role: kernel.RoleFeature, Title: "card 5"},
 	}})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, _ := r.loggedIn(t)
@@ -752,11 +752,11 @@ func TestDonePlanDrawerRoundsCountEachKeysCard(t *testing.T) {
 		factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "done", Track: "direct", Process: "spec",
 			Objective: "card 9, carried on", Repository: "linkshort/linkshort", IssueNumber: 10, Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}})
 	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console"}, Cards: []factoryd.PlanCard{
-		{Key: "k9", Role: factoryd.RoleFoundation, Title: "card 9", Round: 1},
-		{Key: "k2", Role: factoryd.RoleFeature, Title: "card 2", Round: 2},
-		{Key: "k3", Role: factoryd.RoleFeature, Title: "card 3", Round: 2},
-		{Key: "k4", Role: factoryd.RoleFeature, Title: "card 4", Round: 2},
-		{Key: "k5", Role: factoryd.RoleFeature, Title: "card 5", Round: 2},
+		{Key: "k9", Role: kernel.RoleFoundation, Title: "card 9", Round: 1},
+		{Key: "k2", Role: kernel.RoleFeature, Title: "card 2", Round: 2},
+		{Key: "k3", Role: kernel.RoleFeature, Title: "card 3", Round: 2},
+		{Key: "k4", Role: kernel.RoleFeature, Title: "card 4", Round: 2},
+		{Key: "k5", Role: kernel.RoleFeature, Title: "card 5", Round: 2},
 	}})
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
 	ck, _ := r.loggedIn(t)

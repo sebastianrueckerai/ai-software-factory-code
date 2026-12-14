@@ -32,7 +32,7 @@ func TestAProviderStopResumesOnceItsModelAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: factoryd.ChatUser,
+			if _, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser,
 				Outcome: factoryd.StepHandedUp, Decision: factoryd.ActClose, Grounds: "the rung ended it"}); err != nil {
 				t.Fatal(err)
 			}

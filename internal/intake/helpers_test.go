@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -95,13 +96,13 @@ func newForge(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo) {
 	fj.AddUser(registrarUser, "registrar-pw")
 	fj.AddUser(writer, "writer-pw")
 	fj.AddUser(reader, "reader-pw")
-	for _, u := range []string{factoryd.GateUser, factoryd.ChatUser} {
+	for _, u := range []string{factoryd.GateUser, kernel.ChatUser} {
 		fj.AddUser(u, u+"-pw")
 	}
 	fj.AddToken(seeded[policy.SecretCIRegistrar], registrarUser)
 	fj.AddToken(seeded[policy.SecretMerge], fj.BotUser)
 	fj.AddToken(seeded[policy.SecretGate], factoryd.GateUser)
-	fj.AddToken(seeded[policy.SecretChat], factoryd.ChatUser)
+	fj.AddToken(seeded[policy.SecretChat], kernel.ChatUser)
 	fj.AddOrg("sf", registrarUser)
 	fj.AddRepo(codeRepo, map[string]string{"README.md": "code\n"})
 	fj.Grant(codeRepo, fj.BotUser, "write")
@@ -109,7 +110,7 @@ func newForge(t *testing.T) (*forgetest.Forgejo, *forge.Forgejo) {
 	fj.Grant(codeRepo, writer, "write")
 	fj.Grant(codeRepo, reader, "read")
 	fj.Grant(codeRepo, factoryd.GateUser, "write")
-	fj.Grant(codeRepo, factoryd.ChatUser, "write")
+	fj.Grant(codeRepo, kernel.ChatUser, "write")
 	f := &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword, Seeded: seeded}
 	owner, name, _ := strings.Cut(codeRepo, "/")
 	if _, err := f.EnsureLabels(context.Background(), owner, name, factoryd.ProjectIssueLabels(directTracks)); err != nil {

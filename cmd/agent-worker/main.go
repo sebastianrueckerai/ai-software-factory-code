@@ -31,7 +31,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/doclinks"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
@@ -42,6 +41,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 func main() {
@@ -98,7 +98,7 @@ type session struct {
 	// prompt is the session's prompt, built from brief and stored before
 	// the run starts on it
 	prompt  prompts.Prompt
-	oc      *factoryd.Opencode
+	oc      *worker.Opencode
 	gate    *pushGate
 	wip     *wipServe
 	ck      *checkpointer // nil for a report session
@@ -241,7 +241,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	err = probe(s.env).run(ctx)
 	endProbe(err)
 	if err != nil {
-		return s, startError{factoryd.StepEgressProbe, err}
+		return s, startError{worker.StepEgressProbe, err}
 	}
 	endBrief := s.tel.phase("brief")
 	defer func() { endBrief(err) }()
@@ -260,13 +260,13 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	if s.base, s.mainHead, err = prepareRepo(s.repoDir, s.env); err != nil {
 		return s, startError{"prepare repo", err}
 	}
-	s.oc = &factoryd.Opencode{
+	s.oc = &worker.Opencode{
 		WorkDir:    s.repoDir,
 		GatewayURL: s.env.gatewayURL,
 		TokenFile:  s.env.tokenFile,
 		Model:      s.env.model,
 		Stronger:   s.env.strongerModel,
-		Budget:     factoryd.TokenBudget{AnswerTokens: s.env.answerTokens, HeadroomTokens: s.env.headroomTokens},
+		Budget:     worker.TokenBudget{AnswerTokens: s.env.answerTokens, HeadroomTokens: s.env.headroomTokens},
 		Steps:      s.env.steps,
 		MapCheck:   s.env.mapCheck,
 		StepChange: s.env.stepChange,
@@ -673,7 +673,7 @@ func loadEnv() (workerEnv, error) {
 	if e.home == "" {
 		e.home = "/home/worker"
 	}
-	if err := factoryd.CheckEgressTargets(e.egressCanary, e.egressDirectIP); err != nil {
+	if err := worker.CheckEgressTargets(e.egressCanary, e.egressDirectIP); err != nil {
 		return e, fmt.Errorf("EGRESS_CANARY, EGRESS_DIRECT_IP: %w", err)
 	}
 	var err error
@@ -1076,7 +1076,7 @@ func cardMap(repoDir string, dirs []string) (string, error) {
 		return "", err
 	}
 	defer root.Close()
-	return factoryd.RepoMap(root.FS(), dirs), nil
+	return worker.RepoMap(root.FS(), dirs), nil
 }
 
 const (
@@ -1149,8 +1149,8 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err := os.WriteFile(filepath.Join(send, ".git", "objects", "info", "alternates"), []byte(filepath.Join(own, ".git", "objects")+"\n"), 0o600); err != nil {
 		return "", err
 	}
-	bases := factoryd.ReadMainBases(pushRulesGit{context.Background(), e}, send, base, mainHead, agent)
-	if tree, err = factoryd.SyncOnMain(pushRulesGit{context.Background(), e}, send, bases, base, agent, tree); err != nil {
+	bases := worker.ReadMainBases(pushRulesGit{context.Background(), e}, send, base, mainHead, agent)
+	if tree, err = worker.SyncOnMain(pushRulesGit{context.Background(), e}, send, bases, base, agent, tree); err != nil {
 		return "", err
 	}
 	if tree == baseTree && !e.startWip {
@@ -1175,7 +1175,7 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err != nil {
 		return "", err
 	}
-	if head, guard, err = factoryd.SyncMerge(pushRulesGit{context.Background(), e}, send, head, tree, base, guard, mainHead, botIdentity, commitMessage(e)); err != nil {
+	if head, guard, err = worker.SyncMerge(pushRulesGit{context.Background(), e}, send, head, tree, base, guard, mainHead, botIdentity, commitMessage(e)); err != nil {
 		return "", err
 	}
 	if err := refuseWorkflowDirChange(e, send, guard, head); err != nil {
@@ -1184,11 +1184,11 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err := refuseMisnamedMigrations(e, send, guard, head); err != nil {
 		return "", err
 	}
-	if err := factoryd.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, head); err != nil {
+	if err := worker.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, head); err != nil {
 		return "", err
 	}
 	_, tip := pulledMain(pushRulesGit{context.Background(), e}, send, bases)
-	if err := factoryd.RefusePinChange(pushRulesGit{context.Background(), e}, e.pinFiles, send, base, tip, head); err != nil {
+	if err := worker.RefusePinChange(pushRulesGit{context.Background(), e}, e.pinFiles, send, base, tip, head); err != nil {
 		return "", err
 	}
 	var cred pushCred
@@ -1265,7 +1265,7 @@ func (p pushRulesGit) RunGit(dir string, env []string, args ...string) (string, 
 // start when the start is a resumed session's pushed work in progress, so
 // main's changes stay main's in the pull request's diff. The agent holds
 // no token, so the main it can pull is the clone's.
-func sessionParents(e workerEnv, send, base string, bases factoryd.MainBases) ([]string, string) {
+func sessionParents(e workerEnv, send, base string, bases worker.MainBases) ([]string, string) {
 	start, tip := pulledMain(pushRulesGit{context.Background(), e}, send, bases)
 	switch {
 	case tip == "":
@@ -1280,7 +1280,7 @@ func sessionParents(e workerEnv, send, base string, bases factoryd.MainBases) ([
 // newer one the agent pulled past it (bases' Fork, when that descends from
 // the start's), tip "" when it pulled none or a merge base could not be
 // read.
-func pulledMain(g factoryd.PushGit, dir string, bases factoryd.MainBases) (start, tip string) {
+func pulledMain(g worker.PushGit, dir string, bases worker.MainBases) (start, tip string) {
 	if bases.StartErr != nil {
 		return "", ""
 	}
@@ -1298,7 +1298,7 @@ func pulledMain(g factoryd.PushGit, dir string, bases factoryd.MainBases) (start
 // (pushrules.go): no agent changes a workflow directory, and the refusal
 // names the action.
 func refuseWorkflowDirChange(e workerEnv, own, base, head string) error {
-	return factoryd.RefuseWorkflowDirChange(pushRulesGit{context.Background(), e}, own, base, head)
+	return worker.RefuseWorkflowDirChange(pushRulesGit{context.Background(), e}, own, base, head)
 }
 
 // workflowDirGuard watches the session's file-change events and, at the
@@ -1359,7 +1359,7 @@ func (g *workflowDirGuard) observe(ev harness.Event) {
 		return
 	}
 	go func() {
-		p, err := prompts.Build("workflow-warning", factoryd.WorkflowDirMessage(dir, rel))
+		p, err := prompts.Build("workflow-warning", worker.WorkflowDirMessage(dir, rel))
 		if err == nil {
 			err = g.send(context.Background(), p)
 		}
@@ -1380,7 +1380,7 @@ func workflowDirOf(rel string) (string, bool) {
 // (pushrules.go): it judges the added .sql files under the policy's
 // migration directory globs.
 func refuseMisnamedMigrations(e workerEnv, own, base, head string) error {
-	return factoryd.RefuseMisnamedMigrations(pushRulesGit{context.Background(), e}, e.migrationGlobs, own, base, head)
+	return worker.RefuseMisnamedMigrations(pushRulesGit{context.Background(), e}, e.migrationGlobs, own, base, head)
 }
 
 var botIdentity = []string{
@@ -1597,8 +1597,8 @@ func (c *checkpointer) cardTrees(ctx context.Context, run func(context.Context, 
 		head = agent
 	}
 	g := pushRulesGit{ctx, c.e}
-	bases := factoryd.ReadMainBases(g, tmp, c.base, c.main, agent)
-	if synced, err := factoryd.SyncOnMain(g, tmp, bases, c.base, agent, tree); err == nil {
+	bases := worker.ReadMainBases(g, tmp, c.base, c.main, agent)
+	if synced, err := worker.SyncOnMain(g, tmp, bases, c.base, agent, tree); err == nil {
 		if _, tip := pulledMain(g, tmp, bases); tip != "" {
 			return tip, synced, head
 		}

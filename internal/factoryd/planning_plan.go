@@ -51,13 +51,6 @@ const (
 	ActivityOpenPlanQuestions = "OpenPlanQuestions"
 )
 
-// The roles of a plan's cards.
-const (
-	RoleFoundation  = "foundation"
-	RoleFeature     = "feature"
-	RoleIntegration = "integration"
-)
-
 // The kinds of a plan's criteria (the spec-intake concept, piece 1): how
 // a criterion is proven.
 const (
@@ -383,7 +376,7 @@ var (
 	// a flag, whose first segment holds a dot only as the whole segment, so
 	// go test reads no ... or import path beyond the repository.
 	suitePath      = regexp.MustCompile(`^(\.|[A-Za-z0-9_][A-Za-z0-9_-]*)(/[A-Za-z0-9_./-]*)?$`)
-	roles          = []string{RoleFoundation, RoleFeature, RoleIntegration}
+	roles          = []string{kernel.RoleFoundation, kernel.RoleFeature, kernel.RoleIntegration}
 	criterionKinds = []string{CriterionTest, CriterionInvariant, CriterionJudgement, CriterionHuman}
 )
 
@@ -478,7 +471,7 @@ func judgePlanWith(p Plan, shape policy.PlanShape, limits policy.Limits, pins ma
 			add("card %s: role %q, want one of %v", c.Key, c.Role, roles)
 		}
 	}
-	foundation, integration := cardsOf(round, RoleFoundation), cardsOf(round, RoleIntegration)
+	foundation, integration := cardsOf(round, kernel.RoleFoundation), cardsOf(round, kernel.RoleIntegration)
 	switch {
 	case !shape.Foundation:
 	case p.Round > 1 && len(foundation) > 1:
@@ -497,7 +490,7 @@ func judgePlanWith(p Plan, shape policy.PlanShape, limits policy.Limits, pins ma
 		add("%d cards with role integration; the process wants exactly one", len(integration))
 	}
 	for _, c := range round {
-		if c.Role == RoleFoundation && len(c.DependsOn) > 0 {
+		if c.Role == kernel.RoleFoundation && len(c.DependsOn) > 0 {
 			add("card %s: a foundation card depends on nothing", c.Key)
 		}
 		for _, d := range c.DependsOn {
@@ -779,7 +772,7 @@ func carried(p Plan, k PlanCriterion) bool {
 	}
 	suite := path.Clean("/" + k.Suite)
 	for _, c := range p.Cards {
-		if c.Role == RoleIntegration && len(rounds[c.Round]) > 1 {
+		if c.Role == kernel.RoleIntegration && len(rounds[c.Round]) > 1 {
 			continue
 		}
 		if !slices.ContainsFunc(c.Acceptance, func(it PlanItem) bool { return it.Criterion == k.ID }) {
@@ -927,7 +920,7 @@ func citationFindings(p Plan) []string {
 		}
 	}
 	for _, c := range round {
-		if c.Role == RoleFoundation {
+		if c.Role == kernel.RoleFoundation {
 			continue
 		}
 		if !slices.ContainsFunc(c.Acceptance, func(it PlanItem) bool { return it.Criterion != "" }) {
@@ -935,7 +928,7 @@ func citationFindings(p Plan) []string {
 		}
 	}
 	for _, c := range round {
-		if c.Role != RoleIntegration {
+		if c.Role != kernel.RoleIntegration {
 			continue
 		}
 		counts := map[string]int{}
@@ -1067,7 +1060,7 @@ func cardsOf(cards []PlanCard, role string) []string {
 // foundation, into the integration card, onto itself or no card) are left
 // out, so a cycle is only ever one of the feature cards.
 func planEdges(p Plan) map[string][]string {
-	foundation, integration := cardsOf(p.Cards, RoleFoundation), cardsOf(p.Cards, RoleIntegration)
+	foundation, integration := cardsOf(p.Cards, kernel.RoleFoundation), cardsOf(p.Cards, kernel.RoleIntegration)
 	rounds := map[string]int{}
 	for _, c := range p.Cards {
 		rounds[c.Key] = c.Round
@@ -1079,7 +1072,7 @@ func planEdges(p Plan) map[string][]string {
 		}
 	}
 	for _, c := range p.Cards {
-		if c.Role == RoleFoundation {
+		if c.Role == kernel.RoleFoundation {
 			continue
 		}
 		for _, f := range foundation {
@@ -1090,9 +1083,9 @@ func planEdges(p Plan) map[string][]string {
 				add(c, d)
 			}
 		}
-		if c.Role == RoleIntegration {
+		if c.Role == kernel.RoleIntegration {
 			for _, o := range p.Cards {
-				if o.Role != RoleIntegration {
+				if o.Role != kernel.RoleIntegration {
 					add(c, o.Key)
 				}
 			}

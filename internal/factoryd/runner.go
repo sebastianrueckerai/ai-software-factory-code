@@ -42,6 +42,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // RunnerConfig carries the per-cluster sandbox facts and the task policy the
@@ -659,13 +660,13 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 			return nil, fmt.Errorf("runner: %q is not an absolute URL", raw)
 		}
 	}
-	if err := CheckEgressTargets(cfg.EgressCanary, cfg.EgressDirectIP); err != nil {
+	if err := worker.CheckEgressTargets(cfg.EgressCanary, cfg.EgressDirectIP); err != nil {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
-	if canary, ok := (assemble(&runnerBase{cfg: cfg})).reachesCanary((assemble(&runnerBase{cfg: cfg})).sandboxNames(sandboxRegistries)); ok {
+	if canary, ok := (assemble(&runnerBase{cfg: cfg})).reachesCanary((assemble(&runnerBase{cfg: cfg})).sandboxNames(worker.SandboxRegistries)); ok {
 		return nil, fmt.Errorf("runner: the egress canary %s is on the sandbox's DNS allowlist, so its probe would fail every session's start", canary)
 	}
-	if _, err := (TokenBudget{AnswerTokens: cfg.AnswerTokens, HeadroomTokens: cfg.HeadroomTokens}).OutputLimit(); err != nil {
+	if _, err := (worker.TokenBudget{AnswerTokens: cfg.AnswerTokens, HeadroomTokens: cfg.HeadroomTokens}).OutputLimit(); err != nil {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
 	if cfg.Policy == nil || cfg.PolicyVersion == nil {
@@ -2328,9 +2329,6 @@ func (r *session) postWorkerWip(ctx context.Context, workerStop <-chan struct{},
 // body's bundle.
 const wipCommitHeader = "Wip-Commit"
 
-// WipOnCommit is the query of the /wip ask an agent's commit starts.
-const WipOnCommit = "on=commit"
-
 // wipCommitID is the shape of a commit id the pod may name: it reaches
 // git's arguments, so nothing else passes.
 var wipCommitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -2457,7 +2455,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		if len(found) == 0 {
 			return fmt.Sprintf("no line of the record holds %q (the match is exact and case-sensitive)", query), false, nil
 		}
-		out, cut := cutToolOutput(strings.Join(found, "\n"))
+		out, cut := worker.CutToolOutput(strings.Join(found, "\n"))
 		return out, cut, nil
 	case "transcript_read":
 		lines := recordLines(p.record())
@@ -2471,11 +2469,11 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		if from > to {
 			return "", false, fmt.Errorf("the parent record holds %d lines", len(lines))
 		}
-		out, cut := cutToolOutput(strings.Join(lines[from-1:to], "\n"))
+		out, cut := worker.CutToolOutput(strings.Join(lines[from-1:to], "\n"))
 		return out, cut, nil
 	case "card_facts":
 		d, err := p.r.CardDigest(ctx, p.taskID)
-		out, cut := cutToolOutput(DigestText(p.r.Scrub, d, err) + "\n" + p.facts)
+		out, cut := worker.CutToolOutput(DigestText(p.r.Scrub, d, err) + "\n" + p.facts)
 		return out, cut, nil
 	case "card_step":
 		step, err := p.r.CardStep(ctx, p.taskID, argInt(args["step"]), "card_facts", func(session string, _ int) string {
@@ -2487,7 +2485,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		if err != nil {
 			return "", false, err
 		}
-		out, cut := cutToolOutput(step)
+		out, cut := worker.CutToolOutput(step)
 		return out, cut, nil
 	case "gates":
 		if p.ask.Gates == nil {
@@ -2509,7 +2507,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		if err != nil {
 			return "", false, err
 		}
-		out, cut := cutToolOutput(string(b))
+		out, cut := worker.CutToolOutput(string(b))
 		return out, cut, nil
 	case evidenceRecordTool:
 		line, err := recordLine(p.record(), argInt(args["record"]))
@@ -2527,7 +2525,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		if err != nil {
 			return "", false, err
 		}
-		out, cut := cutToolOutput(step)
+		out, cut := worker.CutToolOutput(step)
 		return out, cut, nil
 	case evidenceCheckTool:
 		check, _ := args["check"].(string)
@@ -2547,7 +2545,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		if err != nil {
 			return "", false, err
 		}
-		out, cut := cutToolOutput(out)
+		out, cut := worker.CutToolOutput(out)
 		return out, cut, nil
 	}
 	return p.post(ctx, name, args)
@@ -2591,7 +2589,7 @@ func (p *runnerTools) post(ctx context.Context, name string, args map[string]any
 	if err := json.Unmarshal(raw, &answer); err != nil {
 		return "", false, err
 	}
-	out, cut := cutToolOutput(answer.Output)
+	out, cut := worker.CutToolOutput(answer.Output)
 	return out, cut || answer.Cut, nil
 }
 
@@ -2887,10 +2885,6 @@ const (
 	stepProofs          = "proofs mode"
 )
 
-// StepEgressProbe is the worker's start step that holds the sandbox to its
-// egress policy (roadmap 42).
-const StepEgressProbe = "egress probe"
-
 // startStep is the step container c waits at when no wait gets it past:
 // an image reference that does not parse, an image or manifest the
 // registry does not hold, or a configuration the kubelet will not create
@@ -2975,7 +2969,7 @@ func StartRefusedReason(step, then, text string) string {
 		act = "push the worker image or correct its reference"
 	case stepContainerConfig:
 		act = "correct the sandbox pod's configuration"
-	case StepEgressProbe:
+	case worker.StepEgressProbe:
 		act = "check the task namespace's " + workerEgress + " policy, or the pod's uid, against the probe named below"
 	case stepImagePin:
 		act = "see that " + imagesPath + " on main declares the image and that its build lands, so the factory pins it"
@@ -3000,7 +2994,7 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 	if err != nil {
 		return "", nil, err
 	}
-	egress := sandboxRegistries
+	egress := worker.SandboxRegistries
 	if m != nil {
 		egress = m.Egress
 	}
@@ -3481,11 +3475,6 @@ func (r *session) sandboxImage(t kernel.Task) string {
 	return cmp.Or(t.ImageDigest, r.cfg.WorkerImage)
 }
 
-// SandboxUID is the sandbox's uid and gid: its pods' runAsUser and
-// runAsGroup, Dockerfile.sandbox's USER, and what the worker's egress
-// probe holds itself to.
-const SandboxUID = 1000
-
 // harnessCopy fills the pod's harness volume from the factory's image
 // (WORKER_IMAGE): agent-worker, opencode, codemap and the opencode bake,
 // which the worker runs from /factory whatever image it runs on.
@@ -3501,8 +3490,8 @@ func harnessMount() map[string]any {
 func sandboxSecurityContext() map[string]any {
 	return map[string]any{
 		"runAsNonRoot":             true,
-		"runAsUser":                SandboxUID,
-		"runAsGroup":               SandboxUID,
+		"runAsUser":                worker.SandboxUID,
+		"runAsGroup":               worker.SandboxUID,
 		"allowPrivilegeEscalation": false,
 		"capabilities":             map[string]any{"drop": []any{"ALL"}},
 		"readOnlyRootFilesystem":   true,
@@ -3725,12 +3714,6 @@ func (r *session) workerEgressSpec(registries, leased []string) map[string]any {
 
 const workerEgress = "worker-egress"
 
-// sandboxRegistries are the public names a sandbox on the factory's image
-// reaches on 443: the npm registry alone, for the image carries Node. Its
-// Go modules come from the factory's own proxy, athensEgress. A project
-// image's sandbox reaches its own egress instead.
-var sandboxRegistries = []string{"registry.npmjs.org"}
-
 // sandboxNames are the names the sandbox's DNS allowlist answers: the
 // gateway's, Forgejo's, the module proxy's, registries and the
 // collector's.
@@ -3740,33 +3723,13 @@ func (r *session) sandboxNames(registries []string) []string {
 		u, _ := url.Parse(raw) // validated in NewRunner
 		names = append(names, u.Hostname())
 	}
-	names = append(names, athensHost)
+	names = append(names, worker.AthensHost)
 	names = append(names, registries...)
 	if r.cfg.OTLPEndpoint != "" {
 		u, _ := url.Parse(r.cfg.OTLPEndpoint) // validated in NewRunner
 		names = append(names, u.Hostname())
 	}
 	return names
-}
-
-// CheckEgressTargets checks the egress probe's targets: the canary is a
-// name and a port, as its name is the DNS probe's too, and the direct IP
-// an IP and a port.
-func CheckEgressTargets(canary, directIP string) error {
-	if host, ok := hostPort(canary); !ok || host == "" || net.ParseIP(host) != nil {
-		return fmt.Errorf("the egress canary must be a name and a port, is %q", canary)
-	}
-	if host, ok := hostPort(directIP); !ok || net.ParseIP(host) == nil {
-		return fmt.Errorf("the egress direct IP must be an IP and a port, is %q", directIP)
-	}
-	return nil
-}
-
-// hostPort splits s into its host and a port from 1 to 65535.
-func hostPort(s string) (string, bool) {
-	host, port, err := net.SplitHostPort(s)
-	n, perr := strconv.Atoi(port)
-	return host, err == nil && perr == nil && n > 0 && n < 1<<16
 }
 
 // leasedServerRule admits SSH to one commissioned server: toCIDR and
@@ -3817,7 +3780,7 @@ func (r *session) AdmitLeases(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("%s: %w", ns, err))
 			continue
 		}
-		egress := sandboxRegistries
+		egress := worker.SandboxRegistries
 		if t.ImageDigest != "" {
 			egress = t.ImageEgress
 		}

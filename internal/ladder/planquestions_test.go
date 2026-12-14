@@ -59,7 +59,7 @@ func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 			out := w.trip(in)
 			out = w.rung2Up("t-b", out)
 			// rung 2 answers the retry: the level decides filing against proposing
-			res, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2,
+			res, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2,
 				Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": again}, Note: "the dependency failed on a cap"}})
 			if err != nil {
 				t.Fatal(err)
@@ -136,7 +136,7 @@ func TestASecondProposalOnTheSameCaseIsRefused(t *testing.T) {
 	out := w.trip(in)
 	out = w.rung2Up("t-b", out)
 	act := func() error {
-		_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2,
+		_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2,
 			Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": again}, Note: "again"}})
 		return err
 	}

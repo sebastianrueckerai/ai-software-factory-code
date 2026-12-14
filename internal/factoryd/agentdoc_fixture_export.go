@@ -289,7 +289,7 @@ func fixtureRole(rung int, actor, via string) string {
 		return RoleHuman
 	case actor == kernel.FactoryDecider:
 		return RoleFactoryd
-	case actor == ChatUser || via == kernel.ViaChat:
+	case actor == kernel.ChatUser || via == kernel.ViaChat:
 		return RoleProjectAgent
 	}
 	return RoleHuman

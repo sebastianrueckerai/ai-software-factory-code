@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	tlog "go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
 )
@@ -55,7 +56,7 @@ func recutPlan() factoryd.Plan {
 		},
 		Cards: []factoryd.PlanCard{
 			{Key: "foundation", Role: "feature", Title: "Foundation", Directories: []string{"a"}},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
+			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
 		},
 	}
 }
@@ -170,7 +171,7 @@ func recutRig(t *testing.T, fj *recutForgejo) (*factoryd.Runner, *factoryd.PGSto
 	var suite testsuite.WorkflowTestSuite
 	suite.SetLogger(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(os.Stderr, nil))))
 	runner, err := factoryd.NewRunner(cfg, mergeProject{store}, &acceptanceKube{}, forge, completion, objects,
-		&factoryd.SupervisorModel{GatewayURL: quiet.URL, Token: "gw-token", Budget: factoryd.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+		&factoryd.SupervisorModel{GatewayURL: quiet.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 	if err != nil {
 		t.Fatal(err)
 	}

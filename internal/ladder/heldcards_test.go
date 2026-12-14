@@ -27,7 +27,7 @@ func (w *world) heldCard(source, ask string, choices []factoryd.QuestionChoice) 
 	if len(cs) != 1 || cs[0].Status != factoryd.CaseOpen || cs[0].OwnerRung != 0 {
 		w.t.Fatalf("cases = %+v, want one open on rung 0", cs)
 	}
-	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: cs[0].ID, Rung: 2, Actor: factoryd.ChatUser, Outcome: factoryd.StepInProgress}); err != nil {
+	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: cs[0].ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepInProgress}); err != nil {
 		w.t.Fatal(err)
 	}
 	return card, cs[0]
@@ -49,7 +49,7 @@ func TestMainStillRedIsClosedByRung2OnlyOnceItsPauseIsGone(t *testing.T) {
 	if _, err := w.pg.PauseQueue(ctx, factoryd.QueuePause{Project: demoRepo, RunID: 5, SHA: "abcdef1234", Since: time.Now(), FixTask: card.ID}); err != nil {
 		t.Fatal(err)
 	}
-	act := factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: factoryd.Resolution{Action: factoryd.ActClose, Note: "Fixed, close"}}
+	act := factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: factoryd.Resolution{Action: factoryd.ActClose, Note: "Fixed, close"}}
 	_, err := w.r.Act(ctx, act)
 	if err == nil || !strings.Contains(err.Error(), "main of "+demoRepo+" is red and its merge queue paused on it: hand the case up (`hand_up`) with `close` as the recommendation") {
 		t.Fatalf("rung 2's close with the pause standing = %v, want the refusal naming the hand-up", err)
@@ -67,7 +67,7 @@ func TestMainStillRedIsClosedByRung2OnlyOnceItsPauseIsGone(t *testing.T) {
 		t.Fatalf("the case = %s %+v, want resolved on rung 2 with close", got.Status, got.Resolution)
 	}
 	in := &factoryd.Intake{Store: w.pg, Forgejo: w.f, Workflows: w.wf, BotUser: w.fj.BotUser}
-	if err := in.CloseCard(ctx, card.ID, factoryd.ChatUser); err != nil {
+	if err := in.CloseCard(ctx, card.ID, kernel.ChatUser); err != nil {
 		t.Fatal(err)
 	}
 	if ended, _, _ := w.pg.Task(ctx, card.ID); ended.Status != "done" || ended.IssueNumber != 0 || len(w.fj.Repo(demoRepo).Issues) != 0 {
@@ -87,14 +87,14 @@ func TestADeployNowResolvesTheHeldProductionCardWithNoIssue(t *testing.T) {
 	}
 	card, c := w.heldCard(kernel.SourceProductionHeld, "Deploys of demo-app to production wait for an open plan. How should they go on?",
 		[]factoryd.QuestionChoice{{Value: factoryd.ActDeployNow, Label: "Deploy anyway"}})
-	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2,
+	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2,
 		Res: factoryd.Resolution{Action: factoryd.ActDeployNow, Note: "Deploy anyway"}}); err != nil {
 		t.Fatalf("rung 2's deploy_now: %v", err)
 	}
 	if len(asked) != 1 {
 		t.Fatalf("DeployNow ran %v, want once", asked)
 	}
-	if got := w.caseByID(c.ID); got.Status != factoryd.CaseResolved || got.Resolution.Rung != 2 || got.Resolution.By != factoryd.ChatUser {
+	if got := w.caseByID(c.ID); got.Status != factoryd.CaseResolved || got.Resolution.Rung != 2 || got.Resolution.By != kernel.ChatUser {
 		t.Fatalf("the case = %s %+v, want resolved on rung 2 by the project agent", got.Status, got.Resolution)
 	}
 	if held, _, _ := w.pg.Task(ctx, card.ID); held.IssueNumber != 0 || len(w.fj.Repo(demoRepo).Issues) != 0 {
@@ -138,7 +138,7 @@ func TestOnlyAHumanHandsAHeldRoutineCardToAnAgent(t *testing.T) {
 	ctx := t.Context()
 	card, c := w.heldCard(kernel.SourceRoutine, "Weekly docs: bump the pins?",
 		[]factoryd.QuestionChoice{{Value: factoryd.AnswerGo, Label: "Have the factory do it"}, {Value: factoryd.AnswerClose, Label: "Done"}})
-	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: factoryd.ChatUser, Via: kernel.ViaChat, Rung: 2,
+	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2,
 		Res: factoryd.Resolution{Action: factoryd.AnswerGo, Note: "Have the factory do it"}})
 	if err == nil || !strings.Contains(err.Error(), "only a human hands it to an agent: hand the case up (`hand_up`) with `go` as the recommendation") {
 		t.Fatalf("rung 2's go = %v, want the refusal naming the hand-up", err)

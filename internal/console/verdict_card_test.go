@@ -555,8 +555,8 @@ var humanCriteria = []factoryd.PlanCriterion{
 // feature card t-sizes (#6) waits on merge request 32 (pull request #13).
 func humanBoard() labScene {
 	plan, _ := json.Marshal(factoryd.Plan{Summary: "The sizes and doors pages", Criteria: humanCriteria, Cards: []factoryd.PlanCard{
-		{Key: "sizes", Role: factoryd.RoleFeature, Title: "The sizes page"},
-		{Key: "integration", Role: factoryd.RoleIntegration, Title: "The pages together"},
+		{Key: "sizes", Role: kernel.RoleFeature, Title: "The sizes page"},
+		{Key: "integration", Role: kernel.RoleIntegration, Title: "The pages together"},
 	}})
 	spec := json.RawMessage(`{"risk_class":"standard","head_sha":"8e3a1b0c"}`)
 	return labScene{
@@ -821,8 +821,8 @@ func TestTheHumanRowsPresses(t *testing.T) {
 		r := newRig(t)
 		calls := humanRig(r)
 		plan, _ := json.Marshal(factoryd.Plan{Summary: "The sizes and doors pages", Cards: []factoryd.PlanCard{
-			{Key: "sizes", Role: factoryd.RoleFeature, Title: "The sizes page"},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "The pages together"},
+			{Key: "sizes", Role: kernel.RoleFeature, Title: "The sizes page"},
+			{Key: "integration", Role: kernel.RoleIntegration, Title: "The pages together"},
 		}})
 		r.tasks.plans["t-plan"][0].Plan = plan
 		_, err := press(t, r, 31, "pages_ok", "waived", "x")

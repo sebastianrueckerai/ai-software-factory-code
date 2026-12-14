@@ -339,27 +339,27 @@ const plan1947ID = "t-f654da2d4912"
 // plan1947Cards are plan #1947's cards: the three the board read, then the
 // ones the gallery's own plan's cards stand for.
 var plan1947Cards = []factoryd.PlanCard{
-	{Key: "narrow-doclose-409", Role: factoryd.RoleFoundation, Title: "The doClose refusal narrowed to plans that hold criteria: the review finding answered on branch card/2084",
+	{Key: "narrow-doclose-409", Role: kernel.RoleFoundation, Title: "The doClose refusal narrowed to plans that hold criteria: the review finding answered on branch card/2084",
 		Why:     "A plan without criteria cannot close today, because the close refusal asks every plan for criteria.",
 		Summary: "The close refusal applies only to plans that hold criteria. A test closes a plan with none and a plan with two."},
-	{Key: "manifests-name-the-proofs", Role: factoryd.RoleFeature, Title: "Change two lines in the runner's build files",
+	{Key: "manifests-name-the-proofs", Role: kernel.RoleFeature, Title: "Change two lines in the runner's build files",
 		DependsOn: []string{"narrow-doclose-409"},
 		Why:       "The criteria gate finds no proofs, because the two reproducible manifests do not name the proofs trees.",
 		Summary:   "Both manifests list the proofs trees. The gate then finds the six proofs and records their verdicts at the merge."},
-	{Key: "reconciled-head-merge", Role: factoryd.RoleIntegration, Title: "The reconciled green head walked to its merge press: the six verdicts recorded",
+	{Key: "reconciled-head-merge", Role: kernel.RoleIntegration, Title: "The reconciled green head walked to its merge press: the six verdicts recorded",
 		DependsOn: []string{"narrow-doclose-409", "manifests-name-the-proofs"},
 		Why:       "The plan's six criteria are judged only when one real change reaches its merge press.",
 		Summary:   "The reconciled head of the foundation's work goes to its merge press. The press runs the criteria gate and records six verdicts.",
 		Brief:     "Walk the reconciled green head of card/2084 to its merge press: the press runs GateCriteria and records the plan's six criteria verdicts."},
-	{Key: "settled-parks", Role: factoryd.RoleFeature, Title: "The acceptance proved: settled parks and pushed stops, together",
+	{Key: "settled-parks", Role: kernel.RoleFeature, Title: "The acceptance proved: settled parks and pushed stops, together",
 		Why:     "A settled park that wakes again asks a human the same question twice.",
 		Summary: "End-to-end tests under acceptance/ prove that a settled park stays settled and a pushed stop keeps its push.",
 		Brief:   "Turn the plan's acceptance into end-to-end tests under acceptance/: a settled park stays settled, and a pushed stop keeps its push. Both run under bash check with PostgreSQL."},
-	{Key: "drawer-files", Role: factoryd.RoleFeature, Title: "Drawer: the Files tab lists the pull request's changes",
+	{Key: "drawer-files", Role: kernel.RoleFeature, Title: "Drawer: the Files tab lists the pull request's changes",
 		Why:     "A human cannot see what a pull request changed without leaving the board.",
 		Summary: "The drawer's Files tab lists each changed file with its added and removed lines.",
 		Brief:   "List the pull request's changed files with their additions and deletions in the drawer's Files tab."},
-	{Key: "delta-1", Role: factoryd.RoleFeature, Title: "The face contract on the two kinds the conformance run named", Round: 2,
+	{Key: "delta-1", Role: kernel.RoleFeature, Title: "The face contract on the two kinds the conformance run named", Round: 2,
 		Why:     "The conformance run found two kinds whose faces break the face contract.",
 		Summary: "The resource face and the plan face follow the face contract. The conformance run passes on both.",
 		Brief:   "The conformance run named the resource face and the plan face; bring both under the face contract."},
@@ -398,9 +398,9 @@ func (b *builder) plan1990() {
 	t.ID, t.Track, t.PlanName, t.Author, t.PRNumber, t.MergeCommit = "t-365470f78d3b", policy.TrackPlan, "price, ask, guard fixes", "controller", 0, ""
 	p := &factoryd.Plan{Summary: "The price fix and the guard fix side by side, then their acceptance tests on the pool funding rigs.",
 		Cards: []factoryd.PlanCard{
-			{Key: "price-fix", Role: factoryd.RoleFoundation, Title: "Price a card's first session without another task's openings"},
-			{Key: "guard-fix", Role: factoryd.RoleFeature, Title: "Never weigh a fund press as a press that bought nothing"},
-			{Key: "floor-acceptance", Role: factoryd.RoleIntegration, Title: "Prove the three money fixes end to end", DependsOn: []string{"price-fix", "guard-fix"}},
+			{Key: "price-fix", Role: kernel.RoleFoundation, Title: "Price a card's first session without another task's openings"},
+			{Key: "guard-fix", Role: kernel.RoleFeature, Title: "Never weigh a fund press as a press that bought nothing"},
+			{Key: "floor-acceptance", Role: kernel.RoleIntegration, Title: "Prove the three money fixes end to end", DependsOn: []string{"price-fix", "guard-fix"}},
 		}}
 	b.out = append(b.out, Fixture{Group: GroupCard, Kind: "plan card with a card in Needs you", Task: t, Facts: facts(t, ""), Plan: p})
 }
@@ -1424,10 +1424,10 @@ func (b *builder) planAsk(group, name string, confirm bool) Fixture {
 		Criteria: []factoryd.PlanCriterion{{ID: "steer_within_a_second", Kind: factoryd.CriterionTest, Claim: "A steer shows in the feed within a second of its row.",
 			Promise: "A steer shows in the feed within a second.", Suite: "./internal/console", Name: "TestFeedShowsASteerAtOnce"}},
 		Cards: []factoryd.PlanCard{
-			{Key: "feed-read", Role: factoryd.RoleFoundation, Title: "Events: a paged read of a project's feed"},
-			{Key: "feed-page", Role: factoryd.RoleFeature, Title: "Console: the feed page beside the board", DependsOn: []string{"feed-read"}},
-			{Key: "feed-filters", Role: factoryd.RoleFeature, Title: "Feed filters: by card and by kind", DependsOn: []string{"feed-read"}},
-			{Key: "feed-live", Role: factoryd.RoleIntegration, Title: "Live rows: the stream appends to the feed", DependsOn: []string{"feed-page", "feed-filters"}},
+			{Key: "feed-read", Role: kernel.RoleFoundation, Title: "Events: a paged read of a project's feed"},
+			{Key: "feed-page", Role: kernel.RoleFeature, Title: "Console: the feed page beside the board", DependsOn: []string{"feed-read"}},
+			{Key: "feed-filters", Role: kernel.RoleFeature, Title: "Feed filters: by card and by kind", DependsOn: []string{"feed-read"}},
+			{Key: "feed-live", Role: kernel.RoleIntegration, Title: "Live rows: the stream appends to the feed", DependsOn: []string{"feed-page", "feed-filters"}},
 		}}
 	q := factoryd.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "One week", "The 500 newest rows"},
 		Recommended: "The 500 newest rows", Grounds: "the feed reads one table, and a row bound keeps its page the same size on a quiet and a busy day",
@@ -1505,8 +1505,8 @@ func (b *builder) criteriaGap(group, name string) Fixture {
 				Promise: "The twelve panels read well on a phone.", Evidence: "Open /metrics at 390 px wide"},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: factoryd.RoleFoundation, Title: "Metrics: the panels' read model"},
-			{Key: "integration", Role: factoryd.RoleIntegration, Title: "Metrics: the panels on the page", DependsOn: []string{"foundation"}},
+			{Key: "foundation", Role: kernel.RoleFoundation, Title: "Metrics: the panels' read model"},
+			{Key: "integration", Role: kernel.RoleIntegration, Title: "Metrics: the panels on the page", DependsOn: []string{"foundation"}},
 		}}
 	ids := idsOf(p.Criteria)
 	a := &factoryd.ApprovalRequest{ID: n, Kind: factoryd.ApprovalCriteria, TaskID: t.ID, Project: Repository, Status: "pending",
@@ -1545,11 +1545,11 @@ func (b *builder) card1850(group, name string) Fixture {
 				Claim: "One conformance test renders every card kind the board can show from fixtures and pins the face contract per kind, so a kind the board can render but the test's registry does not cover fails the run."},
 		},
 		Cards: []factoryd.PlanCard{
-			{Key: "decide-partial", Role: factoryd.RoleFoundation, Title: "The shared decide partial: case-decide becomes every asking face's block"},
-			{Key: "asking-face-fix", Role: factoryd.RoleFeature, Title: "The asking face asks: merge and resource decide blocks carry their own five parts", DependsOn: []string{"decide-partial"}},
-			{Key: "face-conformance-write", Role: factoryd.RoleFeature, Title: "Write the face-conformance pin: land #1904's branch and complete the record's four tests",
+			{Key: "decide-partial", Role: kernel.RoleFoundation, Title: "The shared decide partial: case-decide becomes every asking face's block"},
+			{Key: "asking-face-fix", Role: kernel.RoleFeature, Title: "The asking face asks: merge and resource decide blocks carry their own five parts", DependsOn: []string{"decide-partial"}},
+			{Key: "face-conformance-write", Role: kernel.RoleFeature, Title: "Write the face-conformance pin: land #1904's branch and complete the record's four tests",
 				DependsOn: []string{"decide-partial", "asking-face-fix"}},
-			{Key: "face-conformance-green", Role: factoryd.RoleIntegration, Title: "The face contract green on every kind: close what the conformance run names",
+			{Key: "face-conformance-green", Role: kernel.RoleIntegration, Title: "The face contract green on every kind: close what the conformance run names",
 				DependsOn: []string{"decide-partial", "asking-face-fix", "face-conformance-write"}},
 		}}
 	a := &factoryd.ApprovalRequest{ID: 1302, Kind: factoryd.ApprovalCriteriaRerun, TaskID: t.ID, Project: Repository, Status: "pending",

@@ -586,7 +586,7 @@ func TestAPlansCloseWaivesOnlyOnTheHumansPress(t *testing.T) {
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAutonomous}}
 	crit := factoryd.Plan{Round: 2, Criteria: []factoryd.PlanCriterion{{ID: "k1", Kind: factoryd.CriterionInvariant},
 		{ID: "k2", Kind: factoryd.CriterionInvariant}, {ID: "k3", Kind: factoryd.CriterionInvariant}},
-		Cards: []factoryd.PlanCard{{Key: "int", Role: factoryd.RoleIntegration}}}
+		Cards: []factoryd.PlanCard{{Key: "int", Role: kernel.RoleIntegration}}}
 	critJSON, err := json.Marshal(crit)
 	if err != nil {
 		t.Fatal(err)

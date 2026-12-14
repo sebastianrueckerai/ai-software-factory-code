@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // humanOnlyReasons are the reason kinds of a check-in's hand to the human
@@ -430,7 +431,7 @@ func (p *CaseTools) Tool(ctx context.Context, name string, args map[string]any) 
 	if err != nil {
 		return "", false, err
 	}
-	out, cut := cutToolOutput(p.r.scrub(out))
+	out, cut := worker.CutToolOutput(p.r.scrub(out))
 	return out, cut, nil
 }
 
@@ -542,18 +543,18 @@ func (p *CaseTools) fileEvidence(ctx context.Context, name string, args map[stri
 	if err != nil {
 		return "", fmt.Errorf("read the commit of %s: %w", ref, err)
 	}
-	at := EvidenceRef{Name: ref, Sha: strings.TrimSpace(sha)}
+	at := worker.EvidenceRef{Name: ref, Sha: strings.TrimSpace(sha)}
 	path, _ := args["path"].(string)
 	switch name {
 	case evidenceLineTool:
 		n, _ := strconv.Atoi(fmt.Sprint(args["line"]))
-		out, _, err := EvidenceLineAt(ctx, p.evidenceGit, path, n, at)
+		out, _, err := worker.EvidenceLineAt(ctx, p.evidenceGit, path, n, at)
 		return out, err
 	case evidenceAbsentTool:
-		return EvidenceAbsentAt(ctx, p.evidenceGit, path, at)
+		return worker.EvidenceAbsentAt(ctx, p.evidenceGit, path, at)
 	default:
 		text, _ := args["text"].(string)
-		return EvidenceTextAbsentAt(ctx, p.evidenceGit, path, text, at)
+		return worker.EvidenceTextAbsentAt(ctx, p.evidenceGit, path, text, at)
 	}
 }
 
