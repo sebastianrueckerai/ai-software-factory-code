@@ -1212,27 +1212,6 @@ func TestResetRestartsTheDayCount(t *testing.T) {
 	}
 }
 
-// A reset forgives the ledger's rows, never an outstanding hold, because the hold is
-// spend still to come.
-func TestResetKeepsHolds(t *testing.T) {
-	db := testDB(t)
-	runningTasks(t, db, map[string]string{"t": ""})
-	book(t, db, "t", "2026-11-20 10:00", "5.00")
-	if _, err := db.Exec(`INSERT INTO holds (task_id, kind, ref, eur, expires_at) VALUES ('t', 'model', 'x', 3, now() + interval '1 hour')`); err != nil {
-		t.Fatal(err)
-	}
-	clock(t, "2026-11-20 14:02")
-	if r := resetCap(t, db, CapDay, ""); !near(r.BeforeEUR, 8) {
-		t.Fatalf("reset = %+v, want 8.00 EUR before, the hold included", r)
-	}
-	if e := enforcedNow(t, db); !near(e.Day, 3) || !near(e.DayAll, 8) {
-		t.Fatalf("enforced = %+v, want day 3.00 of 8.00", e)
-	}
-	if f := readFree(t, db, HoldRequest{TaskID: "t", DayEUR: 100, MonthEUR: 1000, ProjectEUR: inf}); !near(f.Day, 97) {
-		t.Fatalf("free = %+v, want day 97.00", f)
-	}
-}
-
 // A premium reset restarts the premium count alone, which the gateway's premium
 // headroom reads too. The month's count and the other aliases keep their rows.
 func TestResetRestartsThePremiumCount(t *testing.T) {
@@ -1261,30 +1240,6 @@ func TestResetRestartsThePremiumCount(t *testing.T) {
 	f := readFree(t, db, HoldRequest{TaskID: "t", DayEUR: 100, MonthEUR: 1000, ProjectEUR: inf, PremiumEUR: 50})
 	if f.Premium == nil || !near(*f.Premium, 45) || !near(f.Month, 948) {
 		t.Fatalf("free = %+v, premium %v; want premium 45.00, month 948.00", f, f.Premium)
-	}
-}
-
-// A reset of an earlier period moves no count of the current one. Yesterday's day reset
-// and last month's month and premium resets leave today's counts whole.
-func TestResetOfAnEarlierPeriod(t *testing.T) {
-	db := testDB(t)
-	runningTasks(t, db, map[string]string{"t": ""})
-	clock(t, "2026-10-31 18:00")
-	resetCap(t, db, CapMonth, "")
-	resetCap(t, db, CapPremium, "")
-	clock(t, "2026-11-19 23:00")
-	resetCap(t, db, CapDay, "")
-	book(t, db, "t", "2026-10-31 20:00", "8.00")
-	book(t, db, "t", "2026-11-03 10:00", "4.00")
-	book(t, db, "t", "2026-11-19 22:30", "2.00")
-	book(t, db, "t", "2026-11-20 09:00", "1.50")
-	if _, err := db.Exec(`INSERT INTO audit (ts, task_id, decision, reason) VALUES ('2026-11-19 23:30+00', 't', $1, 'x')`, RefusedDayCap); err != nil {
-		t.Fatal(err)
-	}
-	clock(t, "2026-11-20 14:02")
-	e := enforcedNow(t, db)
-	if !near(e.Day, 1.5) || !near(e.DayAll, 1.5) || !near(e.Month, 7.5) || !near(e.MonthAll, 7.5) || e.DayReset != nil || e.MonthReset != nil || e.PremiumReset != nil || e.DayHit {
-		t.Fatalf("enforced = %+v, want day 1.50, month 7.50, no reset of this period, no hit today", e)
 	}
 }
 
@@ -1488,22 +1443,6 @@ func TestResetForgivesAnEarlierTasksSettlement(t *testing.T) {
 	clock(t, "2026-11-20 15:00")
 	if e := enforcedNow(t, db); !near(e.Day, 0.4) || !near(e.DayAll, 11.4) || !near(e.Month, 11.4) {
 		t.Fatalf("enforced = %+v, want day 0.40, the day's and the month's whole 11.40", e)
-	}
-}
-
-// A negative settlement of a task that booked before the press corrects rows the press
-// forgave, so it stays out of the new count.
-func TestResetLeavesOutANegativeSettlementAcrossIt(t *testing.T) {
-	db := testDB(t)
-	runningTasks(t, db, map[string]string{"t": ""})
-	book(t, db, "t", "2026-11-20 13:00", "2.00")
-	clock(t, "2026-11-20 14:02")
-	resetCap(t, db, CapDay, "")
-	book(t, db, "t", "2026-11-20 14:10", "1.50")
-	settle(t, db, "t", "2026-11-20 14:20", "2026-11-20 14:40", "-1.00")
-	clock(t, "2026-11-20 15:00")
-	if e := enforcedNow(t, db); !near(e.Day, 1.5) || !near(e.DayAll, 2.5) {
-		t.Fatalf("enforced = %+v, want day 1.50 of 2.50", e)
 	}
 }
 

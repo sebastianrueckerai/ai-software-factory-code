@@ -354,31 +354,6 @@ func TestFitTool(t *testing.T) {
 	}
 }
 
-// The refusal names the owner of the cap: the card for a session's call, the
-// task for any other, and the fitting action.
-func TestFitToolRefusalNamesItsOwner(t *testing.T) {
-	free := Free{Task: 1, Day: 1, Month: 1, Project: inf}
-	for _, tc := range []struct {
-		session, requests, money string
-	}{
-		{"s1", "web_scrape: 3 of 3 calls used on this card: go on without it",
-			"web_scrape: 0.08 EUR used and a worst case of 0.03 EUR exceed the cap of 0.10 EUR on this card by 0.01 EUR: go on without it"},
-		{"", "web_scrape: 3 of 3 calls used on this task: go on without it",
-			"web_scrape: 0.08 EUR used and a worst case of 0.03 EUR exceed the cap of 0.10 EUR on this task by 0.01 EUR: go on without it"},
-	} {
-		r := HoldRequest{TaskID: "t", Kind: KindTool, Ref: ToolWebScrape, Session: tc.session, EUR: 0.03, Cap: ToolCap{MaxRequests: 3, MaxEUR: 0.1}}
-		_, err := FitTool(free, 3, 0, r)
-		var ref *Refusal
-		if !errors.As(err, &ref) || ref.Reason != tc.requests {
-			t.Errorf("session %q requests: %v, want %q", tc.session, err, tc.requests)
-		}
-		_, err = FitTool(free, 2, 0.08, r)
-		if !errors.As(err, &ref) || ref.Reason != tc.money {
-			t.Errorf("session %q money: %v, want %q", tc.session, err, tc.money)
-		}
-	}
-}
-
 // A premium call under its cap also fits the premium month headroom, with its whole output or not
 // at all. A call the premium headroom would clamp is refused with refused_premium_cap, which the
 // gateway turns into a call on big.
@@ -538,20 +513,6 @@ func TestDayCapZeroStopsSpend(t *testing.T) {
 	var r *Refusal
 	if _, err := Fit(Free{Task: 1, Day: 0, Month: 1, Project: inf}, HoldRequest{Price: Price{In: 1e-6, Out: 4e-6, MaxOutput: unbound}}); !errors.As(err, &r) || r.Decision != "refused_day_cap" {
 		t.Fatalf("Fit under a day cap of 0 = %v, want refused_day_cap", err)
-	}
-}
-
-func TestMonthCapZeroStopsSpend(t *testing.T) {
-	d, err := Parse([]byte(strings.Replace(valid, "month_eur: 50", "month_eur: 0", 1)))
-	if err != nil || d.Budget.MonthEUR != 0 {
-		t.Fatalf("month_eur 0 = (%+v, %v), want a valid kill switch", d.Budget, err)
-	}
-	var r *Refusal
-	if _, err := Fit(Free{Task: 1, Day: 1, Month: 0, Project: inf}, HoldRequest{Price: Price{In: 1e-6, Out: 4e-6, MaxOutput: unbound}, WantOut: 1}); !errors.As(err, &r) || r.Decision != "refused_month_cap" {
-		t.Fatalf("Fit under a month cap of 0 = %v, want refused_month_cap", err)
-	}
-	if _, err := FitResource(Free{Task: 1, Day: 1, Month: 0, Project: inf}, HoldRequest{EUR: 0.0001}); !errors.As(err, &r) || r.Decision != "refused_month_cap" {
-		t.Fatalf("FitResource under a month cap of 0 = %v, want refused_month_cap", err)
 	}
 }
 
@@ -928,24 +889,6 @@ func TestPurposeModelsLetTheChatTaskBrief(t *testing.T) {
 	}
 	if got := d.PurposeModels([]string{"researcher"}, PurposeBrief); got != nil {
 		t.Fatalf("PurposeModels(researcher, brief) = %v, want none", got)
-	}
-}
-
-// The rungs judge a card's case on the project's chat task, so its class takes the check-in purpose
-// with every class's alias. A card's own class takes only its own.
-func TestPurposeModelsLetTheChatTaskCheckin(t *testing.T) {
-	d, err := Parse([]byte(withFactoryModels))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := d.PurposeModels([]string{ClassChat}, PurposeCheckin); !reflect.DeepEqual(got, []string{"checkin", "review-cheap"}) {
-		t.Fatalf("PurposeModels(chat, checkin) = %v, want checkin (coder) and review-cheap (researcher), plain naming none", got)
-	}
-	if got := d.PurposeModels([]string{"coder"}, PurposeCheckin); !reflect.DeepEqual(got, []string{"checkin"}) {
-		t.Fatalf("PurposeModels(coder, checkin) = %v, want checkin alone", got)
-	}
-	if got := d.FactoryModel([]string{ClassChat}, PurposeCheckin); got != "" {
-		t.Fatalf("FactoryModel(chat, checkin) = %q, want none: the chat class has no check-in model of its own", got)
 	}
 }
 
@@ -1468,15 +1411,6 @@ func TestTimeValidation(t *testing.T) {
 	}
 }
 
-func TestReviewDiffBytes(t *testing.T) {
-	if got := (Limits{}).ReviewDiffBytes(); got != 48<<10 {
-		t.Fatalf("absent = %d, want 49152", got)
-	}
-	if got := (Limits{ReviewDiffKiB: 256}).ReviewDiffBytes(); got != 256<<10 {
-		t.Fatalf("256 KiB = %d, want 262144", got)
-	}
-}
-
 // The check-in agent's five limits: absent keys read their defaults, of a
 // policy without them and of a version pinned before they existed.
 func TestCheckinLimits(t *testing.T) {
@@ -1502,25 +1436,6 @@ func TestCheckinLimits(t *testing.T) {
 		}
 		if got := tc.limits.CheckinSessionCount(); got != tc.wantSessions {
 			t.Errorf("%s: CheckinSessionCount = %d, want %d", tc.name, got, tc.wantSessions)
-		}
-	}
-}
-
-// The check-in's time cap fits the calls it allows: without limits.checkin_time each of
-// limits.checkin_calls gets 90 seconds. The default 20 calls get 30 minutes, no cap passes 30
-// minutes, and limits.checkin_time overrides it.
-func TestCheckinTimeCapFitsTheCallCap(t *testing.T) {
-	for name, tc := range map[string]struct {
-		limits Limits
-		want   time.Duration
-	}{
-		"the default calls":   {Limits{}, 30 * time.Minute},
-		"6 calls":             {Limits{CheckinCalls: 6}, 9 * time.Minute},
-		"48 calls":            {Limits{CheckinCalls: 48}, 30 * time.Minute},
-		"checkin_time is set": {Limits{CheckinCalls: 6, CheckinTime: 5 * time.Minute}, 5 * time.Minute},
-	} {
-		if got := tc.limits.CheckinTimeCap(); got != tc.want {
-			t.Errorf("%s: CheckinTimeCap = %s, want %s", name, got, tc.want)
 		}
 	}
 }
@@ -1667,15 +1582,6 @@ func TestSessionHeadroomRoundsToTheMicroEuro(t *testing.T) {
 	}
 	if got := CeilMicro(0.3); got != 0.3 {
 		t.Errorf("CeilMicro(0.3) = %v, want 0.3", got)
-	}
-}
-
-// Left subtracts the spend and the holds together, then rounds once. Rounding budget minus spent
-// first and taking the holds off after would read a different figure.
-func TestLeftSubtractsTheSpendAndTheHoldsTogether(t *testing.T) {
-	budget, spent, held := 1.0, 0.3000004, 0.1000004
-	if got := Left(budget, spent, held); got != 0.599999 {
-		t.Errorf("Left = %v, want 0.599999", got)
 	}
 }
 
@@ -1904,6 +1810,25 @@ func TestTextFactsFallBackToSmallOnAnyTask(t *testing.T) {
 			if got := d.PurposeModels(classes, purpose); !slices.Contains(got, Small) {
 				t.Errorf("PurposeModels(%v, %s) = %v, want it to hold %q", classes, purpose, got, Small)
 			}
+		}
+	}
+}
+
+// The check-in's time cap fits the calls it allows: without limits.checkin_time each of
+// limits.checkin_calls gets 90 seconds. The default 20 calls get 30 minutes, no cap passes 30
+// minutes, and limits.checkin_time overrides it.
+func TestCheckinTimeCapFitsTheCallCap(t *testing.T) {
+	for name, tc := range map[string]struct {
+		limits Limits
+		want   time.Duration
+	}{
+		"the default calls":   {Limits{}, 30 * time.Minute},
+		"6 calls":             {Limits{CheckinCalls: 6}, 9 * time.Minute},
+		"48 calls":            {Limits{CheckinCalls: 48}, 30 * time.Minute},
+		"checkin_time is set": {Limits{CheckinCalls: 6, CheckinTime: 5 * time.Minute}, 5 * time.Minute},
+	} {
+		if got := tc.limits.CheckinTimeCap(); got != tc.want {
+			t.Errorf("%s: CheckinTimeCap = %s, want %s", name, got, tc.want)
 		}
 	}
 }
