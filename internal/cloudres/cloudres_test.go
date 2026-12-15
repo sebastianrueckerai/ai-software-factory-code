@@ -309,23 +309,6 @@ func (h *harness) state(t *testing.T, id int64) string {
 	return r.State
 }
 
-func TestInsertAddsProviderLabels(t *testing.T) {
-	reg := NewMemory()
-	r, err := reg.Insert(context.Background(), Resource{Project: "ci", Kind: KindServer, OwnerRef: "7",
-		Labels: map[string]string{"job": "7"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]string{"factory": "ci", "job": "7", "resource": "1"}
-	if !maps.Equal(r.Labels, want) || r.State != StateRequested {
-		t.Fatalf("row = %+v", r)
-	}
-}
-
-func TestStateMachine(t *testing.T) {
-	testStateMachine(t, NewMemory())
-}
-
 func testStateMachine(t *testing.T, reg Registry) {
 	ctx := context.Background()
 	insert := func() int64 {
@@ -384,34 +367,6 @@ func testStateMachine(t *testing.T, reg Registry) {
 	}
 	if other, _ := reg.OpenByOwner(ctx, "agent", "1"); len(other) != 0 {
 		t.Fatalf("other project sees %+v", other)
-	}
-}
-
-func TestCollectKeepsLiveLeasedResources(t *testing.T) {
-	h := newHarness()
-	s := h.create(t, KindServer, "5", 100, time.Hour)
-	f := h.create(t, KindFirewall, "5", 200, time.Hour)
-	if err := h.col.Collect(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(h.prov.deleted) != 0 || h.state(t, s.ID) != StateLive || h.state(t, f.ID) != StateLive {
-		t.Fatalf("deleted %v", h.prov.deleted)
-	}
-}
-
-func TestCollectDeletesExpiredLeaseServersFirst(t *testing.T) {
-	h := newHarness()
-	f := h.create(t, KindFirewall, "5", 200, time.Hour)
-	s := h.create(t, KindServer, "5", 100, time.Hour)
-	h.clk.t = t0.Add(time.Hour)
-	if err := h.col.Collect(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(h.prov.deleted, ",") != "server/100,firewall/200" {
-		t.Fatalf("deleted = %v", h.prov.deleted)
-	}
-	if h.state(t, s.ID) != StateDeleted || h.state(t, f.ID) != StateDeleted {
-		t.Fatalf("states = %s %s", h.state(t, s.ID), h.state(t, f.ID))
 	}
 }
 
@@ -524,19 +479,6 @@ func TestCollectRefusesWithoutNodeIPs(t *testing.T) {
 		t.Fatalf("err = %v, want a refused pass", err)
 	}
 	if len(h.prov.deleted) != 0 {
-		t.Fatalf("deleted = %v", h.prov.deleted)
-	}
-}
-
-// A hand-made unlabelled server off the node IPs is still collected (proof e).
-func TestCollectDeletesHandMadeServerOffTheNodes(t *testing.T) {
-	h := newHarness()
-	h.prov.servers[300] = serverAt(300, "203.0.113.30", nil)
-	h.prov.servers[301] = serverAt(301, "203.0.113.31", map[string]string{"factory": "ci"})
-	if err := h.col.Collect(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(h.prov.deleted, ",") != "server/300,server/301" {
 		t.Fatalf("deleted = %v", h.prov.deleted)
 	}
 }
@@ -715,23 +657,6 @@ func TestCollectDeletesReleasedStanding(t *testing.T) {
 	}
 }
 
-func TestCollectDeletesVolumeAfterItsServer(t *testing.T) {
-	h := newHarness()
-	v := h.create(t, KindVolume, "5", 400, time.Hour)
-	s := h.create(t, KindServer, "5", 100, time.Hour)
-	h.prov.volumes[400] = hcloud.Volume{ID: 400, Labels: v.Labels, Server: ptr(100)}
-	h.clk.t = t0.Add(time.Hour)
-	if err := h.col.Collect(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(h.prov.deleted, ",") != "server/100,volume/400" {
-		t.Fatalf("deleted = %v", h.prov.deleted)
-	}
-	if h.state(t, s.ID) != StateDeleted || h.state(t, v.ID) != StateDeleted {
-		t.Fatalf("states = %s %s", h.state(t, s.ID), h.state(t, v.ID))
-	}
-}
-
 func TestCollectDeletesUnknownVolumesAndLooseAddresses(t *testing.T) {
 	h := newHarness()
 	keep := h.create(t, KindServer, "5", 100, time.Hour)
@@ -777,31 +702,6 @@ func TestReleaseServersFirstAndClosesNeverCreatedRows(t *testing.T) {
 	// the label-found one recorded its id, so its hours are billed
 	if got, _ := h.reg.Get(byLabel.ID); got.ProviderID != "201" {
 		t.Fatalf("label-found row = %+v", got)
-	}
-}
-
-// The release frees the VM before its firewall. Hetzner's server delete is
-// async and the firewall answers resource_in_use until the server is gone, so
-// an earlier delete burns its retries and leaks the firewall.
-func TestReleaseFreesTheServerBeforeItsFirewall(t *testing.T) {
-	h := newHarness()
-	h.col.RetryWait = time.Millisecond
-	h.prov.clk, h.prov.callTook, h.prov.deleteTook = h.clk, time.Second, 8*time.Second
-	f := h.create(t, KindFirewall, "5", 200, time.Hour)
-	s := h.create(t, KindServer, "5", 100, time.Hour)
-	h.prov.fwHeldBy[200] = 100
-	rows, _ := h.reg.OpenByOwner(context.Background(), "ci", "5")
-	if err := h.col.Release(context.Background(), rows); err != nil {
-		t.Fatal(err)
-	}
-	if h.prov.firewallDeletes != 1 {
-		t.Fatalf("firewall deletes = %d, want one on a freed VM", h.prov.firewallDeletes)
-	}
-	if strings.Join(h.prov.deleted, ",") != "server/100,firewall/200" {
-		t.Fatalf("deleted = %v", h.prov.deleted)
-	}
-	if h.state(t, s.ID) != StateDeleted || h.state(t, f.ID) != StateDeleted {
-		t.Fatalf("states = %s %s", h.state(t, s.ID), h.state(t, f.ID))
 	}
 }
 

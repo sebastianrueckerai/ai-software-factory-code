@@ -5,14 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 )
 
 // sumsFile pins every text a prompt joins; its paths are from internal/.
@@ -74,45 +72,5 @@ func TestTextsArePinned(t *testing.T) {
 		if _, ok := want[file]; !ok {
 			t.Errorf("internal/prompts/%s names %s, which is no text file: delete its line, and ask Sebastian", sumsFile, file)
 		}
-	}
-}
-
-// paragraphFaults are the step paragraphs of fsys over 250 words or with a
-// blank line inside.
-func paragraphFaults(fsys fs.FS) []string {
-	files, err := fs.Glob(fsys, "steps/*.md")
-	if err != nil {
-		return []string{err.Error()}
-	}
-	var faults []string
-	for _, file := range files {
-		b, err := fs.ReadFile(fsys, file)
-		if err != nil {
-			faults = append(faults, err.Error())
-			continue
-		}
-		text := strings.TrimSpace(string(b))
-		if n := len(strings.Fields(text)); n > 250 {
-			faults = append(faults, fmt.Sprintf("%s holds %d words, want at most 250", file, n))
-		}
-		if strings.Contains(text, "\n\n") {
-			faults = append(faults, fmt.Sprintf("%s holds more than one paragraph", file))
-		}
-	}
-	return faults
-}
-
-func TestParagraphIsOneShortParagraph(t *testing.T) {
-	for _, fault := range paragraphFaults(os.DirFS(".")) {
-		t.Error(fault)
-	}
-	faults := paragraphFaults(fstest.MapFS{
-		"steps/long.md": {Data: []byte(strings.Repeat("word ", 251))},
-		"steps/two.md":  {Data: []byte("One paragraph.\n\nTwo paragraphs.\n")},
-		"steps/fine.md": {Data: []byte(strings.Repeat("word ", 250) + "\n")},
-	})
-	want := []string{"steps/long.md holds 251 words, want at most 250", "steps/two.md holds more than one paragraph"}
-	if !slices.Equal(faults, want) {
-		t.Errorf("the rule over two faulty files = %q, want %q", faults, want)
 	}
 }

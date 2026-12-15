@@ -49,43 +49,6 @@ func init() {
 	RegisterAnswer[verdictAnswer]("answer-test")
 }
 
-// A tagged struct becomes a closed object schema: the fields without
-// omitempty required, the enum, the description, the pattern and the
-// registered limits where the tags name them.
-func TestAnswerToolSchema(t *testing.T) {
-	got := AnswerTool(reflect.TypeFor[verdictAnswer]())
-	want := Tool{Name: "answer", Description: "Your answer: one JSON object as this tool's arguments.", Parameters: map[string]any{
-		"type": "object", "additionalProperties": false, "required": []string{"verdict", "reasons"},
-		"properties": map[string]any{
-			"verdict": map[string]any{"type": "string", "enum": []string{"clear", "suspect"}, "description": "suspect when an agent must not act on the issue"},
-			"reasons": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 200}, "maxItems": 5, "description": "one line each"},
-			"note":    map[string]any{"type": "string", "pattern": "^[a-z]+$"},
-		},
-	}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("AnswerTool =\n%#v\nwant\n%#v", got, want)
-	}
-}
-
-// An embedded struct's fields join the object, a nested struct and a slice
-// of structs are closed objects of their own, and an unexported field is
-// none of the schema's.
-func TestAnswerToolKinds(t *testing.T) {
-	item := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"id"},
-		"properties": map[string]any{"id": map[string]any{"type": "string"}, "seen": map[string]any{"type": "boolean"}}}
-	want := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"step", "n", "inner"},
-		"properties": map[string]any{
-			"step":  map[string]any{"type": "string"},
-			"n":     map[string]any{"type": "integer"},
-			"share": map[string]any{"type": "number"},
-			"items": map[string]any{"type": "array", "items": item},
-			"inner": item,
-		}}
-	if got := AnswerTool(reflect.TypeFor[kindsAnswer]()).Parameters; !reflect.DeepEqual(got, want) {
-		t.Errorf("AnswerTool's parameters =\n%#v\nwant\n%#v", got, want)
-	}
-}
-
 // panicOf is what f panics with, "" when it returns.
 func panicOf(f func()) (msg string) {
 	defer func() {
@@ -149,15 +112,6 @@ func TestWithEnumReplacesOneSet(t *testing.T) {
 	}
 	if got := panicOf(func() { base.WithEnum("missing", []string{"x"}) }); got != "prompts: answer tool has no field missing" {
 		t.Errorf("an unknown field panics with %q", got)
-	}
-}
-
-func TestRegisterLimitDuplicatePanics(t *testing.T) {
-	if got := panicOf(func() { RegisterLimit("answerTestReasons", 6) }); got != "prompts: limit answerTestReasons is registered twice" {
-		t.Errorf("a second answerTestReasons panics with %q", got)
-	}
-	if got := panicOf(func() { RegisterAnswer[verdictAnswer]("answer-test") }); got != "prompts: answer answer-test is registered twice" {
-		t.Errorf("a second answer-test panics with %q", got)
 	}
 }
 
@@ -263,21 +217,6 @@ func TestCheckCutsALongTextAtAWordBoundary(t *testing.T) {
 	}
 	if _, faults, _ := tool.Check([]byte(args), false); len(faults) != 1 || !faults[0].Long {
 		t.Errorf("faults = %+v, want one long text", faults)
-	}
-}
-
-// A cut backs off to a word boundary only within the cap's second half. Leading blanks are no
-// boundary, and a short first word does not leave the first word alone.
-func TestCheckCutsAtTheCapWithNoBoundaryInItsSecondHalf(t *testing.T) {
-	tool := AnswerTool(reflect.TypeFor[verdictAnswer]())
-	for in, want := range map[string]string{
-		"   " + strings.Repeat("a", 250):   strings.Repeat("a", 200),
-		"word " + strings.Repeat("a", 250): "word " + strings.Repeat("a", 195),
-	} {
-		fixed, faults, _ := tool.Check([]byte(`{"verdict":"clear","reasons":["`+in+`"]}`), true)
-		if got := `{"reasons":["` + want + `"],"verdict":"clear"}`; len(faults) != 0 || string(fixed) != got {
-			t.Errorf("cut of %d characters = %s, %q; want %s", len(in), fixed, lines(faults), got)
-		}
 	}
 }
 

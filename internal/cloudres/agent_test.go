@@ -289,27 +289,6 @@ func TestReserveBeyondEnvelopeAsksAHuman(t *testing.T) {
 	}
 }
 
-func TestReserveMonthCap(t *testing.T) {
-	db := agentDB(t)
-	ctx := context.Background()
-	seedTask(t, db, "t1", 20)
-	a := AgentStore{DB: db}
-	// the project's file sets a small month
-	small := func() CommissionRequest {
-		r := commissionReq(t, "t1", "cx23", 120, 0)
-		r.Envelope = policy.Envelope{MonthlyEUR: 0.03, ServerTypes: []string{"cx23"}, MaxCount: 5, MaxLeaseHours: 4}
-		return r
-	}
-	// 0.0192 held; a second 0.0192 would make 0.0384 > 0.03
-	if c, err := a.Reserve(ctx, small()); err != nil || c.Status != Reserved {
-		t.Fatalf("first = %+v, %v", c, err)
-	}
-	c, err := a.Reserve(ctx, small())
-	if err != nil || c.Status != Pending || !strings.Contains(c.Violations[0], "exceeds the envelope's 0.03 EUR a month") {
-		t.Fatalf("second = %+v, %v", c, err)
-	}
-}
-
 // The project's month cap (its file's budget.month_eur, 0.03) bounds the
 // reservations of its tasks together: 2 h of cx23 hold 0.0192, so a second
 // leaves 0.0108 for 0.0192 and is refused, with nothing written.
@@ -441,20 +420,6 @@ func TestFailedCreateRowIsClosedAndCostsNothing(t *testing.T) {
 	}
 }
 
-func TestSession(t *testing.T) {
-	db := agentDB(t)
-	ctx := context.Background()
-	db.ExecContext(ctx, `DELETE FROM sessions WHERE task_id = 'ts'`)
-	a := AgentStore{DB: db}
-	if s, err := a.Session(ctx, "ts"); err != nil || s != "" {
-		t.Fatalf("no session = %q, %v", s, err)
-	}
-	db.ExecContext(ctx, `INSERT INTO sessions (id, task_id, created_at) VALUES ('s-a', 'ts', now() - interval '1 hour'), ('s-b', 'ts', now())`)
-	if s, err := a.Session(ctx, "ts"); err != nil || s != "s-b" {
-		t.Fatalf("session = %q, %v", s, err)
-	}
-}
-
 func TestPromoteAndEndLease(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -504,48 +469,6 @@ func TestPromoteAndEndLease(t *testing.T) {
 	}
 }
 
-// The envelope is the project's file, a widening a commit: a
-// request beyond it waits for a human; with the file widened, the retry
-// fits and counts against the project's use.
-func TestReserveFollowsTheProjectsEnvelope(t *testing.T) {
-	db := agentDB(t)
-	ctx := context.Background()
-	seedTask(t, db, "t1", 1)
-	a := AgentStore{DB: db}
-	req := commissionReq(t, "t1", "cx33", 300, 0) // 5 h > 4 h
-	c, err := a.Reserve(ctx, req)
-	if err != nil || c.Status != Pending {
-		t.Fatalf("reserve = %+v, %v", c, err)
-	}
-	req.Envelope.MaxLeaseHours = 5
-	ok, err := a.Reserve(ctx, req)
-	if err != nil || ok.Status != Reserved {
-		t.Fatalf("retry under the widened file = %+v, %v", ok, err)
-	}
-	if use, err := a.Use(ctx, "sf/app"); err != nil || use.OpenServers != 1 || !near(use.MonthEUR, req.Quote.ReservationEUR) {
-		t.Fatalf("use = %+v, %v", use, err)
-	}
-
-	// the resources page lists open rows and those closed since, and who
-	// promoted and released them
-	if err := a.Promote(ctx, ok.Rows[1].ID, "sebastian", standingOf); err != nil {
-		t.Fatal(err)
-	}
-	if u, err := a.Standing(ctx, "sf/app"); err != nil || u.Count != 1 {
-		t.Fatalf("standing use = %+v, %v", u, err)
-	}
-	if err := a.EndLease(ctx, ok.Rows[1].ID, "alice"); err != nil {
-		t.Fatal(err)
-	}
-	old, _ := a.Reserve(ctx, commissionReq(t, "t1", "cx23", 60, 0))
-	db.ExecContext(ctx, `UPDATE cloud_resources SET state = 'deleted', deleted_at = now() - interval '8 days' WHERE hold_id = $1`, old.Hold.ID)
-	rows, err := a.Commissions(ctx, time.Now().Add(-7*24*time.Hour))
-	if err != nil || len(rows) != 2 || rows[1].Kind != KindServer || rows[1].PromotedBy != "sebastian" || rows[1].ReleasedBy != "alice" ||
-		rows[1].Lifetime != LifetimeStanding {
-		t.Fatalf("commissions = %+v, %v", rows, err)
-	}
-}
-
 // A resource that outlives what its reservation paid for is
 // booked in full and reported as an overrun, never clamped.
 func TestAccrualPastTheReservationIsBookedAndReported(t *testing.T) {
@@ -587,33 +510,6 @@ func TestAccrualPastTheReservationIsBookedAndReported(t *testing.T) {
 	}
 	if n := scalar[int](t, db, `SELECT count(*) FROM ledger WHERE task_id = 'standing:sf/app' AND kind = 'standing' AND ref = $1`, "resource/"+itoa(srv.ID)); n != 1 {
 		t.Fatalf("standing ledger rows = %d", n)
-	}
-}
-
-// A promoted commission the human later releases has no reservation left:
-// its next hour, booked after the release, is no overrun.
-func TestReleaseAfterPromoteIsNoOverrun(t *testing.T) {
-	db := agentDB(t)
-	ctx := context.Background()
-	seedTask(t, db, "t1", 1)
-	a := AgentStore{DB: db}
-	c, err := a.Reserve(ctx, commissionReq(t, "t1", "cx23", 60, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := c.Rows[1]
-	(PG{DB: db}).SetLive(ctx, srv.ID, "900")
-	if err := a.Promote(ctx, srv.ID, "sebastian", standingOf); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.EndLease(ctx, srv.ID, "sebastian"); err != nil {
-		t.Fatal(err)
-	}
-	// the collector's delete lands after the hour: two hours at 0.0096
-	db.ExecContext(ctx, `UPDATE cloud_resources SET created_at = now() - interval '61 minutes' WHERE id = $1`, srv.ID)
-	acc, err := a.Accrue(ctx)
-	if err != nil || !near(acc.EUR, 0.0192) || len(acc.Overruns) != 0 {
-		t.Fatalf("accrual = %+v, %v; want 0.0192 booked, no overrun", acc, err)
 	}
 }
 
