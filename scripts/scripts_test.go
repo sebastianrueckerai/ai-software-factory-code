@@ -528,13 +528,15 @@ func alive(pid int) bool {
 }
 
 // A run killed outright, as a tool's timeout kills its process group,
-// skips its trap: its server runs on and its directory stays. The next run
-// ends both, and leaves a run still going alone.
+// skips its trap: its servers run on and its directory stays. The next run
+// ends them all, and leaves a run still going alone.
 func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	// the script's PATH: its PostgreSQL 17 first
 	t.Setenv("PATH", "/usr/lib/postgresql/17/bin:"+os.Getenv("PATH"))
-	if _, err := exec.LookPath("initdb"); err != nil {
-		t.Skip("PostgreSQL 17 is not installed")
+	for _, tool := range []string{"initdb", "etcd", "kube-apiserver"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Fatalf("no %s on PATH: run `scripts/pg-test.sh go test ./scripts`", tool)
+		}
 	}
 	base, err := os.MkdirTemp("", "pgt")
 	if err != nil {
@@ -565,6 +567,18 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	if err != nil || !alive(server) {
 		t.Fatalf("the killed run's server %q is not running: %v", pidFile, err)
 	}
+	servers := []int{server}
+	for _, f := range []string{"etcd.pid", "apiserver.pid"} {
+		raw, err := os.ReadFile(filepath.Join(left[0], "kube", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil || !alive(pid) {
+			t.Fatalf("the killed run's %s %q is not running: %v", f, raw, err)
+		}
+		servers = append(servers, pid)
+	}
 
 	live, stdin := pgRun(t, base, "echo up; read line || true")
 	next := exec.Command("bash", "pg-test.sh", "true")
@@ -572,8 +586,10 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	if out, err := next.CombinedOutput(); err != nil {
 		t.Fatalf("the next run: %v\n%s", err, out)
 	}
-	if alive(server) {
-		t.Errorf("the killed run's server %d still runs after the next run", server)
+	for _, pid := range servers {
+		if alive(pid) {
+			t.Errorf("the killed run's server %d still runs after the next run", pid)
+		}
 	}
 	if dirs := pgDirs(t, base); len(dirs) != 1 || !strings.HasPrefix(filepath.Base(dirs[0]), fmt.Sprintf("pg-test.%d.", live.Process.Pid)) {
 		t.Errorf("directories after the next run = %v, want the live run's pg-test.%d.* alone", dirs, live.Process.Pid)
