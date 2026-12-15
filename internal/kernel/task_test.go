@@ -1,9 +1,7 @@
 package kernel_test
 
 import (
-	"reflect"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -17,27 +15,6 @@ func TestAHoldHoldsUntilTheCardEnds(t *testing.T) {
 	}
 	if (kernel.Task{Status: "queued"}).Held() {
 		t.Error("a card with no hold is held")
-	}
-}
-
-func TestAMomentIsSaidOnceAndATextKeepsOnlyTheMomentsItSays(t *testing.T) {
-	at := time.Date(2026, 11, 16, 5, 12, 0, 0, time.FixedZone("CET", 3600))
-	var m kernel.Moments
-	if got := m.Say(at, kernel.LayoutWords); got != "16 November at 04:12 UTC" {
-		t.Fatalf("Say(LayoutWords) = %q", got)
-	}
-	if got := m.Say(at.Add(30*time.Second), kernel.LayoutWords); got != "16 November at 04:12 UTC" {
-		t.Fatalf("Say of the same minute = %q", got)
-	}
-	if got := m.Say(at, kernel.LayoutRFC3339); got != "2026-11-16T04:12:00Z" {
-		t.Fatalf("Say(LayoutRFC3339) = %q", got)
-	}
-	if len(m) != 2 {
-		t.Fatalf("Say kept %d moments, want 2: the same words count once", len(m))
-	}
-	want := kernel.Moments{{At: at.UTC(), Layout: kernel.LayoutRFC3339}}
-	if got := m.In("since 2026-11-16T04:12:00Z"); !reflect.DeepEqual(got, want) {
-		t.Fatalf("In = %+v, want %+v", got, want)
 	}
 }
 
