@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
@@ -56,7 +55,7 @@ func sweepKills(now time.Time) *kernelLog {
 	}}
 }
 
-func incidentsByKey(t *testing.T, s *factoryd.PGStore, now time.Time) map[string]kube.PlatformIncident {
+func incidentsByKey(t *testing.T, s kube.ClusterStore, now time.Time) map[string]kube.PlatformIncident {
 	t.Helper()
 	in, err := s.PlatformIncidents(t.Context(), now.Add(-60*24*time.Hour), now, 0)
 	if err != nil {

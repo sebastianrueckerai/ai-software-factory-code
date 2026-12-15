@@ -22,6 +22,7 @@ or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 | NodeStorage | the schedulable nodes with the requests of the pods that run on or are pinned to each, as the scheduler sums them; a pod no node holds is unplaced, an unreadable quantity fills its node | 3 | nodestorage_test.go |
 | NodeStorage | the pods are read in pages, so no answer outgrows the client's read bound | 3 | nodestorage_test.go |
 | ParseKernelLine | a guard kill and a kernel OOM kill name the pod of their cgroup; a line that is no kill is none | 6 | kernelline_test.go |
+| Classify | a pod's end is named by the first cause that holds, in order: the worker's own report, a guard kill, a node OOM, node pressure, a reboot, a node not ready, a disruption, a pod gone after a restart or deleted outside, then its own memory, storage or time limit; a kill outside the session's window counts for none, and what has no cause or that the factory stopped itself is unknown; a platform end gives the card its lines, an unknown end none | 6 | death_test.go |
 | IncidentSweep.Run | a pass records kills, restarts, boots and nodes not ready once, and a second overlapping pass adds nothing | 2 | incidents_test.go |
 | IncidentSweep.Run | a failing source is in the pass's error and the other sources are still recorded | 2 | incidents_test.go |
 | PruneClusterFacts | the prune keeps each node's newest boot and every session's death | 2 | clusterstore_test.go |
