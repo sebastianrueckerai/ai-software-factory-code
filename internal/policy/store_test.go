@@ -643,15 +643,16 @@ func TestSweepWritesAnAuditRowPerHold(t *testing.T) {
 	}
 }
 
-// dayClock is now, UTC. It skips a test that books minutes around now
-// when those minutes could fall on another UTC day.
-func dayClock(t *testing.T) time.Time {
-	t.Helper()
-	now := time.Now().UTC()
-	if m := now.Hour()*60 + now.Minute(); m < 10 || m > 24*60-15 {
-		t.Skip("too close to the UTC day's turn")
-	}
-	return now
+// beforePress is the k-th of n instants from the start of now's UTC day
+// to now, in order: spend a press made after now finds on its day.
+func beforePress(now time.Time, k, n int) time.Time {
+	start := now.UTC().Truncate(24 * time.Hour)
+	return start.Add(now.Sub(start) * time.Duration(k) / time.Duration(n+1))
+}
+
+// afterPress is k microseconds past press r, on its UTC day.
+func afterPress(r policy.CapReset, k int) time.Time {
+	return r.At.Add(time.Duration(k) * time.Microsecond)
 }
 
 // book writes a model row of eur for task, booked at at on its UTC day.
@@ -695,9 +696,9 @@ func resetCap(t *testing.T, db *sql.DB, cap, repository string) policy.CapReset 
 	return r
 }
 
-func enforcedNow(t *testing.T, db *sql.DB) policy.Enforced {
+func enforcedAt(t *testing.T, db *sql.DB, at time.Time) policy.Enforced {
 	t.Helper()
-	e, err := policy.LedgerEnforced(context.Background(), db, time.Now())
+	e, err := policy.LedgerEnforced(context.Background(), db, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -726,16 +727,16 @@ func runningTasks(t *testing.T, db *sql.DB, repositories map[string]string) {
 // the whole day. Spend booked after the press forms the new count.
 func TestResetRestartsTheDayCount(t *testing.T) {
 	db := testDB(t)
-	now := dayClock(t)
+	now := time.Now()
 	runningTasks(t, db, map[string]string{"t": ""})
-	book(t, db, "t", now.Add(-3*time.Minute), "12.00")
-	book(t, db, "t", now.Add(-2*time.Minute), "7.62")
+	book(t, db, "t", beforePress(now, 1, 2), "12.00")
+	book(t, db, "t", beforePress(now, 2, 2), "7.62")
 	r := resetCap(t, db, policy.CapDay, "")
 	if r.ID == 0 || r.Cap != policy.CapDay || r.Repository != "" || r.At.Before(now.Add(-time.Second)) || r.Login != "sebastian" || !near(r.BeforeEUR, 19.62) {
 		t.Fatalf("reset = %+v, want the day's by sebastian, 19.62 EUR before", r)
 	}
-	book(t, db, "t", now.Add(time.Minute), "0.40")
-	e := enforcedNow(t, db)
+	book(t, db, "t", afterPress(r, 1), "0.40")
+	e := enforcedAt(t, db, afterPress(r, 1))
 	if !near(e.Day, 0.40) || !near(e.DayAll, 20.02) || !near(e.Month, 20.02) || !near(e.MonthAll, 20.02) {
 		t.Fatalf("enforced = %+v, want day 0.40 of 20.02, month 20.02 of 20.02", e)
 	}
@@ -758,7 +759,6 @@ func TestResetRefusesAPressOnAnOlderCount(t *testing.T) {
 		}
 		return n
 	}
-	dayClock(t)
 	first, err := policy.ResetCap(ctx, db, policy.CapDay, "", "sebastian", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -783,27 +783,29 @@ func TestResetRefusesAPressOnAnOlderCount(t *testing.T) {
 // booked before it. The day's, the month's and the project's counts agree.
 func TestResetCountsTheSettlementsOfItsCount(t *testing.T) {
 	db := testDB(t)
-	now := dayClock(t)
-	at := func(minutes int) time.Time { return now.Add(time.Duration(minutes) * time.Minute) }
+	now := time.Now()
+	before := func(k int) time.Time { return beforePress(now, k, 4) }
 	runningTasks(t, db, map[string]string{"t": "a", "u": "a", "v": "a", "w": "a"})
-	book(t, db, "w", at(-5), "12.00")
-	book(t, db, "v", at(-4), "1.00")
-	book(t, db, "t", at(-3), "2.00")
-	if _, err := db.Exec(`UPDATE tasks SET finished_at = $1 WHERE id = 'w'`, at(-2)); err != nil {
+	book(t, db, "w", before(1), "12.00")
+	book(t, db, "v", before(2), "1.00")
+	book(t, db, "t", before(3), "2.00")
+	if _, err := db.Exec(`UPDATE tasks SET finished_at = $1 WHERE id = 'w'`, before(4)); err != nil {
 		t.Fatal(err)
 	}
+	var r policy.CapReset
 	for _, cap := range []struct{ cap, repository string }{{policy.CapDay, ""}, {policy.CapMonth, ""}, {policy.CapProject, "a"}} {
-		resetCap(t, db, cap.cap, cap.repository)
+		r = resetCap(t, db, cap.cap, cap.repository)
 	}
-	book(t, db, "t", at(1), "1.50")
-	book(t, db, "v", at(2), "0.50")
-	book(t, db, "u", at(3), "0.80")
-	settle(t, db, "t", at(4), at(8), "-1.00")
-	settle(t, db, "u", at(5), at(9), "-0.30")
-	settle(t, db, "v", at(6), at(10), "0.20")
-	settle(t, db, "w", at(-2), at(7), "1.00")
+	after := func(k int) time.Time { return afterPress(r, k) }
+	book(t, db, "t", after(1), "1.50")
+	book(t, db, "v", after(2), "0.50")
+	book(t, db, "u", after(3), "0.80")
+	settle(t, db, "t", after(4), after(8), "-1.00")
+	settle(t, db, "u", after(5), after(9), "-0.30")
+	settle(t, db, "v", after(6), after(10), "0.20")
+	settle(t, db, "w", before(4), after(7), "1.00")
 	// counted: 1.50 + 0.50 + 0.80 - 0.30 + 0.20; the whole day adds 12 + 1 + 2 - 1 + 1
-	if e := enforcedNow(t, db); !near(e.Day, 2.7) || !near(e.Month, 2.7) || !near(e.DayAll, 17.7) || !near(e.MonthAll, 17.7) {
+	if e := enforcedAt(t, db, after(10)); !near(e.Day, 2.7) || !near(e.Month, 2.7) || !near(e.DayAll, 17.7) || !near(e.MonthAll, 17.7) {
 		t.Fatalf("enforced = %+v, want day and month 2.70 of 17.70", e)
 	}
 	if f := readFree(t, db, policy.HoldRequest{TaskID: "u", DayEUR: 100, MonthEUR: 100, Project: "a", ProjectEUR: 10}); !near(f.Project, 7.3) {

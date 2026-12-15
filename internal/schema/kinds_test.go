@@ -17,22 +17,22 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// kindConstants reads the string constants of package factoryd whose names
-// match pattern from its source: factoryd imports this package, so the test
-// cannot import factoryd, and a list kept here would miss the next kind.
-func kindConstants(t *testing.T, pattern string) map[string]string {
+// factorydConstants reads the string constants of package factoryd from its
+// source: factoryd imports this package, so the test cannot import factoryd,
+// and a list kept here would miss the next kind. kinds picks those whose names
+// match pattern.
+func factorydConstants(t *testing.T) (kinds func(pattern string) map[string]string) {
 	t.Helper()
 	paths, err := filepath.Glob("../factoryd/*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	re := regexp.MustCompile(pattern)
-	out := map[string]string{}
+	all := map[string]string{}
 	for _, path := range paths {
 		if strings.HasSuffix(path, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,20 +44,30 @@ func kindConstants(t *testing.T, pattern string) map[string]string {
 			for _, spec := range gen.Specs {
 				vs := spec.(*ast.ValueSpec)
 				for i, name := range vs.Names {
-					if !re.MatchString(name.Name) || i >= len(vs.Values) {
+					if i >= len(vs.Values) {
 						continue
 					}
 					if lit, ok := vs.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
-						out[name.Name], _ = strconv.Unquote(lit.Value)
+						all[name.Name], _ = strconv.Unquote(lit.Value)
 					}
 				}
 			}
 		}
 	}
-	if len(out) == 0 {
-		t.Fatalf("no constant of factoryd matches %s", pattern)
+	return func(pattern string) map[string]string {
+		t.Helper()
+		re := regexp.MustCompile(pattern)
+		out := map[string]string{}
+		for name, value := range all {
+			if re.MatchString(name) {
+				out[name] = value
+			}
+		}
+		if len(out) == 0 {
+			t.Fatalf("no constant of factoryd matches %s", pattern)
+		}
+		return out
 	}
-	return out
 }
 
 // Every migration that adds a kind rewrites the whole check, so after all migrations every
@@ -69,6 +79,7 @@ func TestKindChecksAccept(t *testing.T) {
 	}
 	defer db.Close()
 	ctx := context.Background()
+	kindConstants := factorydConstants(t)
 	if err := schema.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
@@ -79,23 +90,23 @@ func TestKindChecksAccept(t *testing.T) {
 		DELETE FROM criteria_verdicts WHERE task_id = 'kinds-verdicts'`); err != nil {
 		t.Fatal(err)
 	}
-	for name, kind := range kindConstants(t, `^Alert[A-Z]`) {
+	for name, kind := range kindConstants(`^Alert[A-Z]`) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO alerts (kind, source, task_id) VALUES ($1, 'kinds', $2)`, kind, "t-"+kind); err != nil {
 			t.Errorf("alert kind %s (%q): %v", name, kind, err)
 		}
 	}
-	for name, verdict := range kindConstants(t, `^Verdict[A-Z]`) {
+	for name, verdict := range kindConstants(`^Verdict[A-Z]`) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO alerts (kind, source, task_id, verdict, resolved_at) VALUES ('escalation', 'kinds', $1, $2, now())`, "v-"+verdict, verdict); err != nil {
 			t.Errorf("alert verdict %s (%q): %v", name, verdict, err)
 		}
 	}
-	for name, kind := range kindConstants(t, `^Approval[A-Z]`) {
+	for name, kind := range kindConstants(`^Approval[A-Z]`) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO approval_requests (kind, task_id, project) VALUES ($1, $2, 'o/r')`, kind, "t-"+kind); err != nil {
 			t.Errorf("approval kind %s (%q): %v", name, kind, err)
 		}
 	}
 	// a skip alone has no task
-	for name, state := range kindConstants(t, `^Roll[A-Z][a-z]+ed$`) {
+	for name, state := range kindConstants(`^Roll[A-Z][a-z]+ed$`) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO roll_requests (sha, repository, run_id, state, task_id)
 			VALUES ($1, 'o/r', 1, $1, CASE WHEN $1 = 'skipped' THEN NULL ELSE 't-' || $1 END)`, state); err != nil {
 			t.Errorf("roll request state %s (%q): %v", name, state, err)
@@ -103,8 +114,8 @@ func TestKindChecksAccept(t *testing.T) {
 	}
 	// a Case constant that is no status is a kind; CaseAnswer is a
 	// resolution action, no kind
-	statuses := kindConstants(t, `^Case(Open|AtHuman|Resolved|Withdrawn)$`)
-	for name, kind := range kindConstants(t, `^Case[A-Z]`) {
+	statuses := kindConstants(`^Case(Open|AtHuman|Resolved|Withdrawn)$`)
+	for name, kind := range kindConstants(`^Case[A-Z]`) {
 		if _, ok := statuses[name]; ok || name == "CaseAnswer" {
 			continue
 		}
@@ -121,12 +132,12 @@ func TestKindChecksAccept(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `INSERT INTO cases (task_id, kind, state_key, status, problem) VALUES ('steps', 'other', 'kinds', 'resolved', 'kinds') RETURNING id`).Scan(&caseID); err != nil {
 		t.Fatal(err)
 	}
-	for name, outcome := range kindConstants(t, `^Step(InProgress|Resolved|HandedUp|Withdrawn)$`) {
+	for name, outcome := range kindConstants(`^Step(InProgress|Resolved|HandedUp|Withdrawn)$`) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO case_steps (case_id, rung, actor, outcome) VALUES ($1, 0, 'kinds', $2)`, caseID, outcome); err != nil {
 			t.Errorf("case step outcome %s (%q): %v", name, outcome, err)
 		}
 	}
-	for name, source := range kindConstants(t, `^CriteriaSource[A-Z]`) {
+	for name, source := range kindConstants(`^CriteriaSource[A-Z]`) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO criteria_verdicts (task_id, criterion_id, kind, verdict, source) VALUES ('kinds-verdicts', $1, 'test', 'met', $1)`, source); err != nil {
 			t.Errorf("criteria verdict source %s (%q): %v", name, source, err)
 		}
@@ -146,13 +157,13 @@ func TestKindChecksAccept(t *testing.T) {
 			t.Errorf("plan proof %s %s (%q): %v", kind, name, value, err)
 		}
 	}
-	for name, state := range kindConstants(t, `^Proof(Proposed|Okayed|Dropped|Filed|Stored|Opened)$`) {
+	for name, state := range kindConstants(`^Proof(Proposed|Okayed|Dropped|Filed|Stored|Opened)$`) {
 		proof("state", name, state, "hold-out", state, "")
 	}
-	for name, origin := range kindConstants(t, `^ProofOrigin[A-Z]`) {
+	for name, origin := range kindConstants(`^ProofOrigin[A-Z]`) {
 		proof("origin", name, origin, origin, "stored", "")
 	}
-	for name, flag := range kindConstants(t, `^ProofFlag[A-Z]`) {
+	for name, flag := range kindConstants(`^ProofFlag[A-Z]`) {
 		proof("flag", name, flag, "hold-out", "stored", flag)
 	}
 }

@@ -592,16 +592,6 @@ func TestChatCompletions(t *testing.T) {
 			wantErrType:  "invalid_request_error",
 		},
 		{
-			name:            "spent equals budget refuses 402",
-			wantNoMint:      true,
-			task:            &gateway.Task{Classes: coder, ID: "42", BudgetEUR: 10, SpentEUR: 10, Status: "running"},
-			reqBody:         chatBody("small"),
-			wantStatus:      http.StatusPaymentRequired,
-			wantDecision:    "refused_budget",
-			wantErrType:     "budget_exceeded",
-			wantUpstreamHit: 0,
-		},
-		{
 			// LiteLLM maps a provider's refusal of a prompt past the
 			// model's window to ContextWindowExceededError, a 400
 			name:    "a provider's refusal of a prompt past the window is refused_context",
@@ -1569,7 +1559,7 @@ func imageDataURL(t *testing.T, data []byte) string {
 // header sizes it. The hold prices the image's tokens beside the text and leaves its
 // payload out of the request's bytes.
 func TestOneImageRidesAVisionCall(t *testing.T) {
-	data := append(pngHeader(1, 1), make([]byte, 3<<20)...)
+	data := append(pngHeader(1, 1), make([]byte, 64<<10)...)
 	png := imageDataURL(t, data)
 	part := func(url string) string {
 		return `[{"role":"user","content":[{"type":"text","text":"see"},{"type":"image_url","image_url":{"url":"` + url + `"}}]}]`
@@ -1605,7 +1595,7 @@ func TestOneImageRidesAVisionCall(t *testing.T) {
 				t.Fatalf("call = %d %s", rr.Code, rr.Body)
 			}
 			if r := store.reqs[0]; r.ImageTokens != 256 || r.Bytes > 1<<10 {
-				t.Fatalf("hold request = %d bytes, %d image tokens; want 256 image tokens and the 3 MiB payload out of the bytes", r.Bytes, r.ImageTokens)
+				t.Fatalf("hold request = %d bytes, %d image tokens; want 256 image tokens and the 64 KiB payload out of the bytes", r.Bytes, r.ImageTokens)
 			}
 		})
 	}

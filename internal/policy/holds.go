@@ -721,9 +721,6 @@ func TakesHold(status string, r HoldRequest) bool {
 	return slices.Contains(preSession, status) && (slices.Contains(LabelPurposes, purpose) || purpose == PurposeVision)
 }
 
-// now is the clock of the day's and the month's headroom.
-var now = time.Now
-
 // FreeHeadroom reads r's task's, the UTC day's, the UTC calendar month's
 // and the task's project's month headroom inside tx (under LockHeadroom),
 // as ReadFree does. A task TakesHold refuses is refused. factoryd's review
@@ -763,7 +760,7 @@ func FreeHeadroom(ctx context.Context, tx *sql.Tx, r HoldRequest) (Free, error) 
 // spent, and the Free carries the reserve and the spent EUR a money stop
 // names.
 func ReadFree(ctx context.Context, q rowQuerier, r HoldRequest) (TaskFree, Free, error) {
-	taskID, at := r.TaskID, now()
+	taskID, at := r.TaskID, time.Now()
 	t, err := readTaskFree(ctx, q, taskID)
 	if err != nil {
 		return TaskFree{}, Free{}, err
