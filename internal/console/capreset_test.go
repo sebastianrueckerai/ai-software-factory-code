@@ -94,6 +94,23 @@ func TestCapResetAccess(t *testing.T) {
 	}
 }
 
+// A human's Reset of the day's cap forwards the press to the caps' store as
+// theirs, against the reset their panel showed, and wakes the cards that wait
+// on a cap once. The count's restart is the store's (policy's
+// TestResetRestartsTheDayCount).
+func TestADayCapResetIsTheHumansAndWakesTheWaitsOnce(t *testing.T) {
+	r := newRig(t)
+	members(r)
+	caps, wakes := &fakeCaps{}, []string{}
+	r.c.cfg.Caps = caps
+	r.c.cfg.WakeCapWaits = func(_ context.Context, why string) error { wakes = append(wakes, why); return nil }
+	ak, as := memberLogin(t, r, "alice")
+	rec := r.do(post("/caps/day/reset", url.Values{"csrf": {as.csrf}, "seen": {"0"}}), ak)
+	equal(t, "the press", []any{rec.Code, rec.Header().Get("Location")}, []any{http.StatusSeeOther, "/"})
+	equal(t, "the reset", caps.calls, []capCall{{cap: policy.CapDay, login: "alice"}})
+	equal(t, "the wakes", wakes, []string{"console: alice reset the day cap's count (reset 1)"})
+}
+
 // namesReset reports whether a tool name says reset, the one verb of a
 // cap's restart; the only tool that does is the board filter's own.
 func namesReset(name string) bool {
