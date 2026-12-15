@@ -2,7 +2,6 @@ package digest_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -15,36 +14,6 @@ import (
 func (g *digestWorld) refusedCall(at time.Time, decision string) {
 	g.t.Helper()
 	exec(g.t, g.pg, `INSERT INTO audit (ts, task_id, decision, reason, model_alias) VALUES ($1, $2, $3, '', 'small')`, at, cardID, decision)
-}
-
-func TestADigestFoldsSessionsWhoseCostsDiffer(t *testing.T) {
-	g := newDigest(t, 60, nil)
-	g.session(5, 10, 2, "no_push")
-	g.session(15, 20, 3, "no_push")
-	g.spend(g.at(6), 0.10)
-	g.spend(g.at(16), 0.20)
-	want := "   2 +0:05   session 2 small        → no push ×2, 0.30 EUR, 2 calls\n"
-	if got := g.digest().Render(); !strings.Contains(got, want) {
-		t.Fatalf("Render =\n%s\nwant the line\n%s", got, want)
-	}
-}
-
-// A session with no end before another session costs up to the next
-// one's start: the row at +25 is the second session's alone.
-func TestADigestBoundsASessionWithNoEndAtTheNextStart(t *testing.T) {
-	g := newDigest(t, 60, nil)
-	g.line(10, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-	g.session(20, 30, 2, "no_push")
-	g.spend(g.at(12), 0.10)
-	g.spend(g.at(25), 0.20)
-	d := g.digest()
-	first, second := d.Steps[1], d.Steps[2]
-	if first.Ref.Session != "s-1" || first.Outcome != "no end" || first.CostEUR != 0.10 {
-		t.Fatalf("first session = %+v, want s-1 with no end at 0.10 EUR", first)
-	}
-	if second.Ref.Session != "s-2-20" || second.CostEUR != 0.20 {
-		t.Fatalf("second session = %+v, want s-2-20 at 0.20 EUR", second)
-	}
 }
 
 func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {

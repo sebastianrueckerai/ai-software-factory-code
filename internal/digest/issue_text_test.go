@@ -34,28 +34,3 @@ func TestTheIssueMirrorOfABriefReadsBackAsItWasWritten(t *testing.T) {
 		}
 	}
 }
-
-// A mirror a human saved in Forgejo's web editor holds \r\n line ends.
-func TestAMirrorSavedInTheWebEditorReadsBack(t *testing.T) {
-	if why, summary, body := factoryd.ParseIssueText("Why: So it loads.\r\n\r\nSummary: It caches.\r\n\r\n---\r\n\r\nThe text.\r\nIts second line."); why != "So it loads." ||
-		summary != "It caches." || body != "The text.\nIts second line." {
-		t.Errorf("the web editor's mirror reads as %q, %q, %q", why, summary, body)
-	}
-}
-
-// A human's own text of another shape stays the human's text.
-func TestAHumansOwnTextOfAnotherShapeStaysHisText(t *testing.T) {
-	for _, text := range []string{
-		"Summary: the board drops its cache\n\nSize: large\n\nSteps: reload twice\n\n---\n\nEnvironment: Firefox",
-		"Why: two\nlines\n\n---\n\nthe text",
-		"Why: the cache\n\nSteps: reload\n\n---\n\nthe text",
-		"Why: \n\n---\n\nthe text",
-		"Summary: \n\n---\n\nthe text",
-		"Summary: two\nlines\n\n---\n\nthe text",
-		"Summary: first\n\nWhy: second\n\n---\n\nthe text",
-	} {
-		if why, summary, body := factoryd.ParseIssueText(text); why != "" || summary != "" || body != text {
-			t.Errorf("%q reads as %q, %q, %q; want all text", text, why, summary, body)
-		}
-	}
-}

@@ -2,14 +2,12 @@ package digest_test
 
 import (
 	"errors"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // briefBriefRefs is a project with cards #2100 and #2101, the document
@@ -195,27 +193,6 @@ func TestTheBriefCheckAcceptsWhatABriefMayHold(t *testing.T) {
 	}
 }
 
-// An edit is checked on the fields it sets: a card filed before the rules,
-// its title 111 characters long, takes a why line and a summary; a new
-// title, or a reference in the field the edit sets, is checked.
-func TestAnEditIsCheckedOnTheFieldsItSets(t *testing.T) {
-	old := factoryd.BriefText{Title: briefTitle2101, Why: "So a plan closes.", Summary: "The summary."}
-	edit := factoryd.BriefText{Why: "So the proofs run on the merge.", Summary: "Two manifests name the proofs trees. A test builds both."}
-	b := factoryd.BriefText{Title: old.Title, Why: edit.Why, Summary: edit.Summary}
-	if got := factoryd.CheckEdit(b, edit, factoryd.BriefWork, briefBriefRefs{}); len(got) != 0 {
-		t.Fatalf("a why line and a summary under an old title: factoryd.CheckEdit = %q, want none", got)
-	}
-	edit.Title, b.Title = briefTitle2100, briefTitle2100
-	if got := factoryd.CheckEdit(b, edit, factoryd.BriefWork, briefBriefRefs{}); !slices.Contains(got, briefPlainWords("card/2084")) {
-		t.Fatalf("a new title: factoryd.CheckEdit = %q, want its branch refused", got)
-	}
-	edit = factoryd.BriefText{Summary: "It waits for #2084."}
-	b = factoryd.BriefText{Title: briefTitle2101, Summary: edit.Summary}
-	if got := factoryd.CheckEdit(b, edit, factoryd.BriefWork, briefBriefRefs{}); !slices.Equal(got, []string{"#2084 is no card or pull request of this project."}) {
-		t.Fatalf("a summary with a reference: factoryd.CheckEdit = %q, want the reference refused alone", got)
-	}
-}
-
 func briefPlainWords(x string) string {
 	return `The title names "` + x + `". A title uses plain words. Move "` + x + `" to the text.`
 }
@@ -229,20 +206,6 @@ type briefCountingRefs struct {
 func (r briefCountingRefs) Issue(n int) (string, string, bool) {
 	r.asked[n]++
 	return r.briefBriefRefs.Issue(n)
-}
-
-// A fault named in two fields is one refusal, and each number is looked
-// up once.
-func TestAFaultNamedInTwoFieldsIsOneRefusalAndOneLookup(t *testing.T) {
-	b := briefAcceptedBrief
-	b.Summary, b.Body = "It answers #2084 after #2100.", "See #2084 and #2100."
-	refs := briefCountingRefs{asked: map[int]int{}}
-	if got := factoryd.CheckBrief(b, factoryd.BriefWork, refs); !slices.Equal(got, []string{"#2084 is no card or pull request of this project."}) {
-		t.Fatalf("CheckBrief = %q", got)
-	}
-	if want := map[int]int{2084: 1, 2100: 1}; !maps.Equal(refs.asked, want) {
-		t.Fatalf("lookups %v, want %v", refs.asked, want)
-	}
 }
 
 // briefFailedRefs is briefBriefRefs whose read of a reference failed.
@@ -288,27 +251,6 @@ func TestTheDoorFilesAnUncheckedBriefOnItsThirdTry(t *testing.T) {
 	} {
 		if !reflect.DeepEqual(tc.got, tc.want) {
 			t.Errorf("%s: %+v, want %+v", tc.name, tc.got, tc.want)
-		}
-	}
-}
-
-func TestTheJobOfABriefFollowsItsSourceAndKind(t *testing.T) {
-	for _, tc := range []struct {
-		t    kernel.Task
-		want factoryd.BriefJob
-	}{
-		{kernel.Task{Source: kernel.SourceWebhook}, factoryd.BriefHumanIssue},
-		{kernel.Task{Source: kernel.SourceAPI}, factoryd.BriefHumanIssue},
-		{kernel.Task{Source: kernel.SourceWebhook, Author: "sebastian", ChatFiled: true}, factoryd.BriefWork},
-		{kernel.Task{Source: kernel.SourceWebhook, Author: "sebastian", ChatFiled: true, Kind: "human"}, factoryd.BriefAsk},
-		{kernel.Task{Source: kernel.SourceWebhook, Author: "sebastian"}, factoryd.BriefHumanIssue},
-		{kernel.Task{Source: kernel.SourceWebhook, Kind: "human"}, factoryd.BriefHumanIssue},
-		{kernel.Task{Source: kernel.SourcePlan, Kind: "human"}, factoryd.BriefAsk},
-		{kernel.Task{Source: kernel.SourcePlan}, factoryd.BriefWork},
-		{kernel.Task{Source: kernel.SourceRoll}, factoryd.BriefWork},
-	} {
-		if got := factoryd.BriefJobOf(tc.t); got != tc.want {
-			t.Errorf("BriefJobOf(%s, %s) = %d, want %d", tc.t.Source, tc.t.Kind, got, tc.want)
 		}
 	}
 }

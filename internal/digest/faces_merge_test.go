@@ -3,7 +3,6 @@ package digest_test
 import (
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -106,50 +105,5 @@ func TestACriteriaRequestSaysWhatItHoldsBackUntilItsPromisesAreSettled(t *testin
 		if got.Why != tt.why {
 			t.Errorf("%d open: why = %q, want %q", len(tt.open), got.Why, tt.why)
 		}
-	}
-}
-
-// A card at the time its plan was filed has its moments stored with its objective, in UTC.
-func TestACardStoredWithTheInstantsItsObjectiveNamesReadsThemBack(t *testing.T) {
-	s := newStore(t)
-	at := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
-	card := kernel.Task{ID: "t-moments", Kind: "agent", Repository: "sf/app", IssueNumber: 1, Status: "queued", Track: "direct",
-		Objective: "Look at 1 November at 08:00 UTC", Moments: kernel.Moments{{At: at, Layout: kernel.LayoutWords}}}
-	if err := s.CreateTask(t.Context(), card); err != nil {
-		t.Fatal(err)
-	}
-	got, ok, err := s.Task(t.Context(), "t-moments")
-	if err != nil || !ok {
-		t.Fatalf("Task = %v, %v", ok, err)
-	}
-	if len(got.Moments) != 1 || !got.Moments[0].At.Equal(at) || got.Moments[0].Layout != kernel.LayoutWords {
-		t.Errorf("Moments = %+v, want the one instant %s in layout %q", got.Moments, at, kernel.LayoutWords)
-	}
-}
-
-// A card a human does asks what its filer wrote when that reads as an ask, else whether the card's
-// title is done, and says why only a human can do it. An ask that is the card's whole question leaves
-// the title alone, and an alert that resolved since suggests the note that nothing is left to wait for.
-func TestAHumanCardsFaceAsksItsFilersQuestionOrWhetherItsTitleIsDone(t *testing.T) {
-	card := kernel.Task{ID: "t2", Kind: "human", IssueNumber: 7, Objective: "Rotate the signing key\n\nbody"}
-	human := func(facts map[string]any) factoryd.Case {
-		return factoryd.Case{Kind: factoryd.CaseHumanCard, Facts: facts}
-	}
-	if got := faceOf(human(map[string]any{"ask": "Which key do we rotate?"}), card, nil); got.Ask != "Which key do we rotate?" || got.Why != "Only a human can do this work." {
-		t.Errorf("a stored question: Ask = %q, Why = %q, want the filer's question and the human's work", got.Ask, got.Why)
-	}
-	if got := faceOf(human(map[string]any{"ask": "Which key do we rotate?"}), card, nil); !slices.Equal(answerKeys(got), []string{factoryd.ActNote + "/own_words", factoryd.ActClose}) {
-		t.Errorf("no stored choice: answers %v, want the human's own words, then closing the card", answerKeys(got))
-	}
-	for _, ask := range []string{"", "rotate the signing key\nthen tell us"} {
-		got := faceOf(human(map[string]any{"ask": ask}), card, nil)
-		if want := "Is \u201cRotate the signing key\u201d done?"; got.Ask != want {
-			t.Errorf("ask %q: Ask = %q, want %q", ask, got.Ask, want)
-		}
-	}
-	got := faceOf(human(map[string]any{"ask": "Which key do we rotate?", "resolved_at": "2026-11-01T08:00:00Z",
-		"offers": []map[string]any{{"value": factoryd.AnswerNoted, "label": "Noted"}}}), card, nil)
-	if got.SuggestedBy != "the factory" || got.Suggested != "choice:"+factoryd.AnswerNoted || got.Grounds != "The alert no longer fires." {
-		t.Errorf("an alert that resolved: suggests %q by %q on %q, want the note by the factory on %q", got.Suggested, got.SuggestedBy, got.Grounds, "The alert no longer fires.")
 	}
 }

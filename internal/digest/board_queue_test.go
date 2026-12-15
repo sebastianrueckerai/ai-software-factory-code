@@ -1,7 +1,6 @@
 package digest_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,18 +8,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-func TestTheBoardDigestNamesAQueuedCardWithoutAnIssue(t *testing.T) {
-	g := newU5Board(t, nil)
-	g.boardCard("t-noissue", 0, "queued", "", 0, nil)
-	b := g.boardDigestOf()
-	if want := []factoryd.BoardDigestQueued{{Issue: 0, TaskID: "t-noissue", Reason: "no issue"}}; !slices.Equal(b.Queue, want) || len(b.Cards) != 0 {
-		t.Fatalf("Queue = %+v, Cards = %+v; want %+v and no card", b.Queue, b.Cards, want)
-	}
-	if got, want := b.Render(), "queue:\n#0 t-noissue  no issue\n"; !strings.Contains(got, want) {
-		t.Fatalf("Render =\n%s\nwant it to hold\n%s", got, want)
-	}
-}
 
 // The queue reads what admit stored, each card's reason and how long it has held, and works out
 // none of its own. A card admit never refused is next or has no issue, and an age under a

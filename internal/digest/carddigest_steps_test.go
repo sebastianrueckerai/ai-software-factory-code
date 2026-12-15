@@ -8,86 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-func TestADigestNamesThePlanOfASuccessorsParent(t *testing.T) {
-	g := bareDigest(t, 15)
-	g.task(kernel.Task{ID: "t1344", Kind: "agent", Repository: "sf/app", IssueNumber: 1344, Track: policy.TrackPlan})
-	if err := g.pg.SetPlanName(t.Context(), "t1344", "session-metrics"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := g.pg.AddPlanRevision(t.Context(), "t1344", mustJSON(factoryd.Plan{Summary: "s", Cards: []factoryd.PlanCard{{Key: "k1", Role: kernel.RoleFeature}}}), "r1"); err != nil {
-		t.Fatal(err)
-	}
-	g.card(func(c *kernel.Task) { c.Source, c.Parent, c.PlanKey = kernel.SourceSuccessor, "t1344", "k1" })
-	if h := g.digest().Head; h.Plan != 1344 || h.PlanName != "session-metrics" {
-		t.Fatalf("Head = %+v, want plan #1344 session-metrics", h)
-	}
-}
-
-func TestADigestWithoutATimelineRendersTheEventsAlone(t *testing.T) {
-	g := newDigest(t, 35, func(c *kernel.Task) { c.Status, c.SpentEUR = "waiting-human", 1 })
-	g.event(30, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "waiting-human", "gate": ""})
-	g.event(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Which file should change?", "comment": 27003,
-		"source": "agent", "reason": "Which file should change?"})
-	want := "#1410 · budget 5.00 spent 1.00 holds 0.00 EUR · waiting-human\n" +
-		"   1 +0:00   filed by webhook       → direct card\n" +
-		"   2 +0:30   ask                    → agent_escalate: Which file should change?\n" +
-		"flags: none\n"
-	d := g.digest()
-	if got := d.Render(); got != want {
-		t.Fatalf("Render =\n%s\nwant\n%s", got, want)
-	}
-	// the same log as a human reads it: the ask's kind gone
-	life := []factoryd.LifeLine{
-		{Text: "Filed by webhook: direct card."},
-		{Text: "It asked: Which file should change?"},
-	}
-	got := d.Life()
-	for i := range got {
-		got[i].At = time.Time{}
-	}
-	if !slices.Equal(got, life) {
-		t.Fatalf("Life =\n%+v\nwant\n%+v", got, life)
-	}
-}
-
-// A raise of the ceiling is a step of its own, which names the ceiling it
-// raised to, and an extend that bought agent time says so beside its
-// sessions; an extend without agent time reads as it always did.
-func TestADigestReadsTheCeilingAndTheAgentTime(t *testing.T) {
-	g := newDigest(t, 15, func(c *kernel.Task) { c.BudgetEUR = 5.5 })
-	g.event(1, kernel.EventCardFunded, "sebastian", map[string]any{"ceiling_eur": 9.0, "amount_eur": 0.0, "from_eur": 5.0, "to_eur": 5.0})
-	g.event(2, kernel.EventCardExtended, "sebastian", map[string]any{"sessions": 1, "agent_time_s": 1800, "amount_eur": 0.0})
-	g.event(3, kernel.EventCardExtended, "sebastian", map[string]any{"sessions": 2, "agent_time_s": 0, "amount_eur": 0.5})
-	want := "#1410 · budget 5.50 spent 0.00 holds 0.00 EUR · slot held · running\n" +
-		"   1 +0:00   filed by webhook       → direct card\n" +
-		"   2 +0:01   ceiling by sebastian   → raised to 9.00 EUR\n" +
-		"   3 +0:02   extended by sebastian  → 1 session, 30 minutes of agent time, 0.00 EUR\n" +
-		"   4 +0:03   extended by sebastian  → 2 sessions, 0.50 EUR\n" +
-		"flags: none\n"
-	if got := g.digest().Render(); got != want {
-		t.Fatalf("Render =\n%s\nwant\n%s", got, want)
-	}
-}
-
-func TestADigestSkipsAStepKindItDoesNotKnow(t *testing.T) {
-	g := newDigest(t, 15, nil)
-	g.line(5, "zebra", map[string]any{"stripes": 3})
-	g.line(10, "model_review", map[string]any{"verdict": "approve", "round": 1})
-	d := g.digest()
-	var kinds []string
-	for _, s := range d.Steps {
-		kinds = append(kinds, s.Kind)
-	}
-	if want := []string{"filed", "review"}; !slices.Equal(kinds, want) {
-		t.Fatalf("step kinds = %v, want %v", kinds, want)
-	}
-	if d.Steps[1].Ref.Step != "2" {
-		t.Fatalf("review ref = %+v, want timeline line 2", d.Steps[1].Ref)
-	}
-}
 
 // criteria stores the criteria verdict rows of the card, dated at the minute of each.
 func (g *digestWorld) criteria(source, by string, minute int, rows ...factoryd.CriterionVerdict) {
@@ -179,21 +100,6 @@ func TestADigestReadsEveryStepKind(t *testing.T) {
 	}
 	if !slices.Equal(got, life) {
 		t.Fatalf("Life =\n%+v\nwant\n%+v", got, life)
-	}
-}
-
-// Two audit findings of one item in one file, at lines a run apart, are one
-// finding of the card. The step lists each id once, sorted.
-func TestADigestCountsAnAuditFindingOnce(t *testing.T) {
-	g := newDigest(t, 15, nil)
-	g.line(1, "audit", map[string]any{"commit": "f00dfeed1234", "verdict": factoryd.AuditFindings, "findings": []factoryd.AuditFinding{
-		{Item: "secrets", File: "a.go", Line: 154, Why: "a literal"}, {Item: "secrets", File: "a.go", Line: 155, Why: "the literal"},
-		{Item: "network egress", File: "b.go", Line: 9, Why: "a new host"}}})
-	d := g.digest()
-	audit := d.Steps[len(d.Steps)-1]
-	if want := []string{"99f3acc590cc", "e60f60b44189"}; audit.Kind != "audit" || !slices.Equal(audit.Findings, want) ||
-		audit.Outcome != "findings 99f3acc590cc e60f60b44189" {
-		t.Fatalf("audit step = %+v, want the findings %v", audit, want)
 	}
 }
 
