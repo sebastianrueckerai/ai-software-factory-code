@@ -531,7 +531,9 @@ func alive(pid int) bool {
 // skips its trap: its server runs on and its directory stays. The next run
 // ends both, and leaves a run still going alone.
 func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
-	if _, err := os.Stat("/usr/lib/postgresql/17/bin/initdb"); err != nil {
+	// the script's PATH: its PostgreSQL 17 first
+	t.Setenv("PATH", "/usr/lib/postgresql/17/bin:"+os.Getenv("PATH"))
+	if _, err := exec.LookPath("initdb"); err != nil {
 		t.Skip("PostgreSQL 17 is not installed")
 	}
 	base, err := os.MkdirTemp("", "pgt")
