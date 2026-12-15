@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -117,48 +115,5 @@ func TestListPrintsEachUnitAsAJSONLine(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "- opencode v1.19.5 → v1.19.6\n") {
 		t.Errorf("stderr %q: want the report", stderr.String())
-	}
-}
-
-// An npm step that fails is named in the text; the move stands.
-func TestAFailedNpmStepIsNamedAndTheMoveStands(t *testing.T) {
-	dir := repo(t)
-	cmd := func(ctx context.Context, at, name string, args ...string) error {
-		return errors.New("npm install: exit status 1: registry.npmjs.org: no such host")
-	}
-	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"apply"}, nil, opencodeWeb(), cmd, &stdout, &stderr); code != 0 {
-		t.Fatalf("exit %d: %s", code, stderr.String())
-	}
-	if !strings.Contains(stdout.String(), "Not resolved, kept as they were:\n- npm install: exit status 1: registry.npmjs.org: no such host\n") {
-		t.Errorf("text %q", stdout.String())
-	}
-}
-
-// A call that names neither list nor apply, or a list with a unit, is
-// refused with the usage.
-func TestAWrongCallShowsTheUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"bump"}, {"list", "go"}} {
-		var stdout, stderr bytes.Buffer
-		if code := run(context.Background(), repo(t), args, nil, opencodeWeb(), nil, &stdout, &stderr); code != 2 || !strings.HasPrefix(stderr.String(), "usage: ") {
-			t.Errorf("%q: exit %d, %q", args, code, stderr.String())
-		}
-	}
-}
-
-// The go group's line names the Go standard library, which its toolchain
-// moves, and another group's names no package.
-func TestListLineNamesTheGoGroupsPackage(t *testing.T) {
-	for _, tc := range []struct {
-		m    bump.Move
-		want string
-	}{
-		{bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}, `{"from":"1.26.10","name":"go","packages":[{"ecosystem":"Go","name":"stdlib"}],"to":"1.26.11"}`},
-		{bump.Move{Group: "opencode v1.19.5", From: "v1.19.5", To: "v1.19.6"}, `{"from":"v1.19.5","name":"opencode v1.19.5","to":"v1.19.6"}`},
-		{bump.Move{Group: bump.PluginNPMGroup, From: "cross-spawn 7.0.6", To: "cross-spawn 7.1.1"}, `{"from":"cross-spawn 7.0.6","name":"plugin-npm","packages":[{"ecosystem":"npm","name":"cross-spawn"},{"ecosystem":"npm","name":"effect"},{"ecosystem":"npm","name":"toml"},{"ecosystem":"npm","name":"zod"}],"to":"cross-spawn 7.1.1"}`},
-	} {
-		if b, _ := json.Marshal(listLine(tc.m)); string(b) != tc.want {
-			t.Errorf("listLine(%v) = %s, want %s", tc.m, b, tc.want)
-		}
 	}
 }

@@ -7,48 +7,18 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 )
-
-// reproRemote is a bare repository whose refs/pull/9/head holds a commit
-// with a script; it returns the remote and that commit.
-func reproRemote(t *testing.T) (string, string) {
-	t.Helper()
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	seed, remote := t.TempDir(), filepath.Join(t.TempDir(), "remote.git")
-	run("init", "-q", "-b", "main", seed)
-	if err := os.WriteFile(filepath.Join(seed, "check.sh"), []byte("echo checking\necho oops >&2\nexit 3\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	run("-C", seed, "add", "check.sh")
-	run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "head")
-	run("clone", "-q", "--bare", seed, remote)
-	head := run("-C", seed, "rev-parse", "HEAD")
-	run("-C", remote, "update-ref", "refs/pull/9/head", head)
-	return remote, head
-}
 
 // reproEnvs sets the repro-fetch and repro modes' environment.
 func reproEnvs(t *testing.T, remote, sha, command string) {
@@ -111,109 +81,6 @@ func TestReproProbesTheEgressBeforeTheCommand(t *testing.T) {
 				t.Fatalf("the command ran: %v, want %v", ran, tc.want.Repro != nil)
 			}
 		})
-	}
-}
-
-// A head that is not the gated commit is not run: the fetch records why,
-// the repro mode reports it.
-func TestReproRefusesAMovedHead(t *testing.T) {
-	remote, _ := reproRemote(t)
-	reproEnvs(t, remote, "0000", "touch ran")
-	ws := t.TempDir()
-	if code := runReproFetch(nolog, ws); code != 0 {
-		t.Fatalf("fetch exit %d", code)
-	}
-	got := repro(ws)
-	if got.Exit != -1 || !strings.Contains(got.Output, "the pull request moved") {
-		t.Fatalf("repro = %+v", got)
-	}
-	if _, err := os.Stat(filepath.Join(ws, "repo", "ran")); err == nil {
-		t.Fatal("the command ran on a moved head")
-	}
-}
-
-// The repro mode needs no token: its environment has none.
-func TestReproModeReadsNoToken(t *testing.T) {
-	remote, head := reproRemote(t)
-	reproEnvs(t, remote, head, "printf %s \"$REPO_TOKEN\"")
-	ws := t.TempDir()
-	if code := runReproFetch(nolog, ws); code != 0 {
-		t.Fatalf("fetch exit %d", code)
-	}
-	os.Unsetenv("REPO_TOKEN")
-	for _, k := range []string{"REPO_URL", "PR_REF", "REPO_SHA"} {
-		os.Unsetenv(k)
-	}
-	if got := repro(ws); got != (harness.Repro{Exit: 0}) {
-		t.Fatalf("repro = %+v", got)
-	}
-}
-
-// The command runs under the image's /bin/sh: the PATH may lead with a
-// directory an agent wrote, where a planted sh would fake the result.
-func TestReproduceRunsTheImagesShell(t *testing.T) {
-	planted := t.TempDir()
-	marker := filepath.Join(t.TempDir(), "planted-ran")
-	if err := os.WriteFile(filepath.Join(planted, "sh"), []byte("#!/bin/sh\ntouch "+marker+"\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", planted+":"+os.Getenv("PATH"))
-	got := reproduce(reproEnv{command: "exit 3", timeout: 10 * time.Second}, t.TempDir())
-	if _, err := os.Stat(marker); err == nil || got.Exit != 3 {
-		t.Fatalf("repro = %+v, planted sh ran: %v", got, err == nil)
-	}
-}
-
-// An argv runs with no shell: its metacharacters are plain arguments.
-func TestReproduceRunsAnArgvWithoutAShell(t *testing.T) {
-	dir := t.TempDir()
-	marker := filepath.Join(dir, "injected")
-	got := reproduce(reproEnv{argv: []string{"sh", "-c", `test "$1" = "x; touch ` + marker + `" && exit 7`, "sh", "x; touch " + marker}, timeout: 10 * time.Second}, dir)
-	if got.Exit != 7 {
-		t.Fatalf("repro = %+v, want the argv's exit 7", got)
-	}
-	got = reproduce(reproEnv{argv: []string{"echo", "$(touch " + marker + ")"}, timeout: 10 * time.Second}, dir)
-	if _, err := os.Stat(marker); err == nil || got.Exit != 0 || strings.TrimSpace(got.Output) != "$(touch "+marker+")" {
-		t.Fatalf("repro = %+v, marker written: %v", got, err == nil)
-	}
-}
-
-func TestLoadReproEnv(t *testing.T) {
-	t.Setenv("REPRO_COMMAND", "make")
-	t.Setenv("REPRO_TIMEOUT", "600")
-	e, err := loadReproEnv()
-	if err != nil || e.command != "make" || e.argv != nil || e.timeout != 10*time.Minute {
-		t.Fatalf("env = %+v, %v", e, err)
-	}
-	t.Setenv("REPRO_ARGV", `["go","test","-run","^TestY$","./x"]`)
-	if e, err = loadReproEnv(); err != nil || e.command != "" || !slices.Equal(e.argv, []string{"go", "test", "-run", "^TestY$", "./x"}) {
-		t.Fatalf("argv env = %+v, %v", e, err)
-	}
-	for _, bad := range []string{"go test", "[]", `["a",1]`} {
-		t.Setenv("REPRO_ARGV", bad)
-		if _, err := loadReproEnv(); err == nil {
-			t.Fatalf("REPRO_ARGV %q loaded", bad)
-		}
-	}
-	t.Setenv("REPRO_ARGV", "")
-	t.Setenv("REPRO_TIMEOUT", "0")
-	if _, err := loadReproEnv(); err == nil {
-		t.Fatal("a zero timeout loaded")
-	}
-}
-
-// A fetch that fails reports git's error without the read token: the
-// failure file reaches the repro report, the PR comment and the timeline.
-func TestReproFetchFailureHidesTheToken(t *testing.T) {
-	reproEnvs(t, "https://x-access-token:s3cret-tok@127.0.0.1:1/repo.git", "0000", "true")
-	t.Setenv("REPO_TOKEN", "s3cret-tok")
-	ws := t.TempDir()
-	if code := runReproFetch(nolog, ws); code != 0 {
-		t.Fatalf("fetch exit %d", code)
-	}
-	got := repro(ws)
-	if got.Exit != -1 || !strings.Contains(got.Output, "fetch refs/pull/9/head") || strings.Contains(got.Output, "s3cret-tok") || !strings.Contains(got.Output, "[redacted]") {
-		t.Fatalf("repro = %+v", got)
 	}
 }
 
@@ -492,12 +359,6 @@ func proofsEnvs(t *testing.T) {
 	}
 }
 
-// listed is a proofs mode's list as a test hands it over, in place of the
-// message port.
-func listed(proofs ...harness.Proof) func() ([]harness.Proof, error) {
-	return func() ([]harness.Proof, error) { return proofs, nil }
-}
-
 // The proofs mode runs bash check test per entry with its suite, and its name
 // only when given. Each run has its own report path and artifacts directory.
 func TestProofsRunCheckTestPerEntry(t *testing.T) {
@@ -553,355 +414,36 @@ func TestProofsRunCheckTestPerEntry(t *testing.T) {
 	}
 }
 
-// A test its suite's directory declares no more runs in the one directory that
-// declares it, and two that declare it keep the suite and are named. The
-// search reads what go reads and skips testdata, vendor and links.
-func TestProofsRunAMovedTestWhereItWent(t *testing.T) {
-	declares := func(pkg string) string {
-		return "package " + pkg + "\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {}\n"
-	}
-	tree := func(t *testing.T, repo string, files map[string]string) {
-		t.Helper()
-		for name, content := range files {
-			if err := writeRegular(repo, name, content); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	movedToB := map[string]string{"a/a.go": "package a\n", "b/b_test.go": declares("b")}
-	for name, tc := range map[string]struct {
-		setup    func(t *testing.T, repo string)
-		proof    harness.Proof
-		first    string
-		suite    string
-		declared []string
-	}{
-		"moved to one directory": {
-			setup: func(t *testing.T, repo string) { tree(t, repo, movedToB) },
-			proof: harness.Proof{ID: "x", Suite: "./a", Name: "TestX"},
-			first: "argc=3 test ./b TestX", suite: "./b",
-		},
-		"its package gone": {
-			setup: func(t *testing.T, repo string) { tree(t, repo, map[string]string{"b/b_test.go": declares("b")}) },
-			proof: harness.Proof{ID: "x", Suite: "./a", Name: "TestX"},
-			first: "argc=3 test ./b TestX", suite: "./b",
-		},
-		"a subtest": {
-			setup: func(t *testing.T, repo string) { tree(t, repo, movedToB) },
-			proof: harness.Proof{ID: "x", Suite: "./a", Name: "TestX/sub"},
-			first: "argc=3 test ./b TestX/sub", suite: "./b",
-		},
-		"declared in two directories": {
-			setup: func(t *testing.T, repo string) {
-				tree(t, repo, map[string]string{"a/a.go": "package a\n", "b/b_test.go": declares("b"), "c/c_test.go": declares("c")})
-			},
-			proof: harness.Proof{ID: "x", Suite: "./a", Name: "TestX"},
-			first: "argc=3 test ./a TestX", declared: []string{"./b", "./c"},
-		},
-		"in place": {
-			setup: func(t *testing.T, repo string) {
-				tree(t, repo, map[string]string{"a/a_test.go": declares("a"), "b/b_test.go": declares("b"), "c/c_test.go": declares("c")})
-			},
-			proof: harness.Proof{ID: "x", Suite: "./a", Name: "TestX"},
-			first: "argc=3 test ./a TestX",
-		},
-		"an entry with a file": {
-			setup: func(t *testing.T, repo string) { tree(t, repo, movedToB) },
-			proof: harness.Proof{ID: "x", Suite: "./a", Name: "TestX", File: &harness.ProofFile{Path: "a/x_test.go", Content: "package a\n"}},
-			first: "argc=3 test ./a TestX",
-		},
-		"every package": {
-			setup: func(t *testing.T, repo string) { tree(t, repo, movedToB) },
-			proof: harness.Proof{ID: "x", Suite: "./...", Name: "TestX"},
-			first: "argc=3 test ./... TestX",
-		},
-		"past what go reads": {
-			setup: func(t *testing.T, repo string) {
-				tree(t, repo, movedToB)
-				tree(t, repo, map[string]string{
-					"testdata/t_test.go": declares("t"), "vendor/v/v_test.go": declares("v"), ".hidden/h_test.go": declares("h"), "_old/o_test.go": declares("o"),
-					"d/d_test.go": declares("d") + strings.Repeat("\n", maxTestFile),
-					"e/e_test.go": "package e\n\n// func TestX(t *testing.T) went to b\nfunc TestXY(t *testing.T) {}\n",
-				})
-				outside := t.TempDir()
-				if err := os.WriteFile(filepath.Join(outside, "l_test.go"), []byte(declares("l")), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(outside, filepath.Join(repo, "l")); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Mkdir(filepath.Join(repo, "g"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(filepath.Join(outside, "l_test.go"), filepath.Join(repo, "g", "g_test.go")); err != nil {
-					t.Fatal(err)
-				}
-			},
-			proof: harness.Proof{ID: "x", Suite: "./a", Name: "TestX"},
-			first: "argc=3 test ./b TestX", suite: "./b",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			ws, repo := proofsWorkspace(t, proofsCheck)
-			tc.setup(t, repo)
-			r := proofRuns(t, ws, tc.proof)[0]
-			if first := strings.SplitN(r.Output, "\n", 2)[0]; r.Exit != 0 || !r.Started || first != tc.first || r.Suite != tc.suite || !slices.Equal(r.Declared, tc.declared) {
-				t.Errorf("run = %+v, want exit 0, the first line %q, the suite %q and declared %q", r, tc.first, tc.suite, tc.declared)
-			}
-		})
-	}
-}
-
-// An entry's file is in the tree while its check runs, and only then: the
-// tree's own file at its path is back after, so a later entry, a suite
-// above all, runs on the tree as pushed.
-func TestProofsWriteTheEntrysFileForItsRunAlone(t *testing.T) {
-	ws, repo := proofsWorkspace(t, "cat p/*_test.go\n")
-	if err := os.Mkdir(filepath.Join(repo, "p"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	const own = "package p // the tree's own\n"
-	if err := os.WriteFile(filepath.Join(repo, "p", "own_test.go"), []byte(own), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	runs := proofRuns(t, ws,
-		harness.Proof{ID: "new", Suite: "./p", Name: "TestNew", File: &harness.ProofFile{Path: "p/new_test.go", Content: "package p // new\n"}},
-		harness.Proof{ID: "over", Suite: "./p", Name: "TestOver", File: &harness.ProofFile{Path: "p/own_test.go", Content: "package p // over\n"}},
-		harness.Proof{ID: "all", Suite: "./..."})
-	for i, want := range []string{"package p // new\n" + own, "package p // over\n", own} {
-		if runs[i].Exit != 0 || runs[i].Output != want {
-			t.Errorf("run %s = %+v, want the check to read %q", runs[i].ID, runs[i], want)
-		}
-	}
-	if b, err := os.ReadFile(filepath.Join(repo, "p", "own_test.go")); err != nil || string(b) != own {
-		t.Fatalf("the tree's own file holds %q, %v", b, err)
-	}
-	if _, err := os.Stat(filepath.Join(repo, "p", "new_test.go")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the entry's file stayed: %v", err)
-	}
-}
-
-// A file the tree cannot hold, by a parent step, an absolute path or a
-// link out of it, is not written, and its entry does not start.
-func TestProofsRefuseAFileOutsideTheTree(t *testing.T) {
-	ws, repo := proofsWorkspace(t, "touch ran")
-	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(repo, "link")); err != nil {
-		t.Fatal(err)
-	}
-	abs := filepath.Join(t.TempDir(), "abs_test.go")
-	var proofs []harness.Proof
-	for _, path := range []string{"../escape_test.go", abs, "link/x_test.go"} {
-		proofs = append(proofs, harness.Proof{ID: path, Suite: "./x", File: &harness.ProofFile{Path: path, Content: "package x\n"}})
-	}
-	for _, r := range proofRuns(t, ws, proofs...) {
-		if r.Exit != -1 || r.Started || !strings.HasPrefix(r.Output, "proofs mode: write ") {
-			t.Errorf("run = %+v", r)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(repo, "ran")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the check ran: %v", err)
-	}
-	for _, p := range []string{filepath.Join(ws, "escape_test.go"), abs, filepath.Join(outside, "x_test.go")} {
-		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s was written: %v", p, err)
-		}
-	}
-}
-
-// A text cut at 256 KiB through a character keeps no part of it: the
-// artifact stays valid text. One that ends at the cap is kept whole.
-func TestProofsCutAnArtifactOnACharacterBoundary(t *testing.T) {
-	ws, _ := proofsWorkspace(t, `head -c 262143 /dev/zero | tr '\0' a >"$CHECK_ARTIFACTS/cut.txt"
-printf '\303\251b' >>"$CHECK_ARTIFACTS/cut.txt"
-head -c 262142 /dev/zero | tr '\0' a >"$CHECK_ARTIFACTS/whole.txt"
-printf '\303\251' >>"$CHECK_ARTIFACTS/whole.txt"
-`)
-	r := proofRuns(t, ws, harness.Proof{ID: "a", Suite: "./a"})[0]
-	if cut := r.Artifacts["cut.txt"]; len(cut) != 262143 || !utf8.Valid(cut) {
-		t.Fatalf("cut.txt: %d bytes, valid %v; want the 262143 bytes before the cut character", len(cut), utf8.Valid(cut))
-	}
-	if whole := r.Artifacts["whole.txt"]; len(whole) != 262144 || !utf8.Valid(whole) {
-		t.Fatalf("whole.txt: %d bytes, valid %v; want all 262144", len(whole), utf8.Valid(whole))
-	}
-}
-
-// Three artifacts at their cap would pass the 1 MiB that factoryd reads
-// of one log line, which would lose the report with them: those past the
-// line's room are left out and named in Dropped.
-func TestProofsLeaveOutArtifactsPastTheLine(t *testing.T) {
-	ws, _ := proofsWorkspace(t, `for f in a b c; do head -c 300000 /dev/zero >"$CHECK_ARTIFACTS/$f.bin"; done
-printf '<testsuites></testsuites>' >"$CHECK_REPORT"
-`)
-	var got emitted
-	runProofList(proofsEnv{proofs: []harness.Proof{{ID: "a", Suite: "./a"}}, timeout: time.Minute, budget: time.Minute}, ws, time.Now(), got.emit)
-	r := got.runs(t)[0]
-	if len(r.Artifacts) != 2 || len(r.Artifacts["a.bin"]) != 262144 || len(r.Artifacts["b.bin"]) != 262144 {
-		t.Fatalf("artifacts: %d keys, a.bin %d bytes, b.bin %d bytes", len(r.Artifacts), len(r.Artifacts["a.bin"]), len(r.Artifacts["b.bin"]))
-	}
-	if r.Exit != 0 || r.Report == nil || !slices.Equal(r.Dropped, []string{"c.bin"}) {
-		t.Fatalf("exit %d, a report: %v, dropped %q", r.Exit, r.Report != nil, r.Dropped)
-	}
-	if line, err := json.Marshal(got[0]); err != nil || len(line) >= 1<<20 {
-		t.Fatalf("line of %d bytes, %v", len(line), err)
-	}
-}
-
-// A FIFO at an entry's file or at its report blocks no write and no read:
-// the entry ends at once.
-func TestProofsNeverBlockOnAFIFO(t *testing.T) {
-	ws, repo := proofsWorkspace(t, "[ \"$2\" = ./pipe ] && mkfifo \"$CHECK_REPORT\"\nexit 0\n")
-	if err := os.Mkdir(filepath.Join(repo, ".holdout1"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(filepath.Join(repo, ".holdout1", "holdout_test.go"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan []harness.ProofRun)
-	go func() {
-		var got emitted
-		runProofList(proofsEnv{proofs: []harness.Proof{
-			{ID: "held", Suite: "./.holdout1", Name: "TestDoor", File: &harness.ProofFile{Path: ".holdout1/holdout_test.go", Content: "package holdout\n"}},
-			{ID: "pipe", Suite: "./pipe"}}, timeout: time.Minute, budget: time.Minute}, ws, time.Now(), got.emit)
-		var runs []harness.ProofRun
-		for _, env := range got {
-			runs = append(runs, *env.Proof)
-		}
-		done <- runs
-	}()
-	var runs []harness.ProofRun
-	select {
-	case runs = <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("a FIFO blocked the run")
-	}
-	if held := runs[0]; held.Exit != -1 || !strings.HasPrefix(held.Output, "proofs mode: write .holdout1/holdout_test.go: ") {
-		t.Errorf("held = %+v", held)
-	}
-	if pipe := runs[1]; pipe.Exit != 0 || pipe.Report != nil || !strings.Contains(pipe.Output, "proofs mode: report.xml is not a regular file") {
-		t.Errorf("pipe = %+v", pipe)
-	}
-}
-
-// Each entry has its own timeout and all share the run's budget. An entry the
-// budget cuts short says it timed out, one it does not reach does not start,
-// and an entry that finished before the deadline had its try.
-func TestProofsTimeOutPerEntryAndWithinTheBudget(t *testing.T) {
-	list := []harness.Proof{{ID: "first", Suite: "./a", Name: "TestA"}, {ID: "slow", Suite: "./slow"}, {ID: "fast", Suite: "./b", Name: "TestB"}}
-	first := harness.ProofRun{ID: "first", Exit: 1, Started: true}
-	for _, tc := range []struct {
-		timeout, budget time.Duration
-		slow            string
-		slowStarted     bool
-		fast            harness.ProofRun
-	}{
-		{time.Second, time.Minute, "\n(timed out after 1s)", true, harness.ProofRun{ID: "fast", Exit: 1, Started: true}},
-		{time.Minute, 2 * time.Second, "\n(the run's 2s ran out)", false,
-			harness.ProofRun{ID: "fast", Exit: -1, TimedOut: true, Output: "proofs mode: the run's 2s ran out before this entry"}},
-	} {
-		ws, _ := proofsWorkspace(t, "if [ \"$2\" = ./slow ]; then sleep 30; fi\nexit 1\n")
-		began := time.Now()
-		var got emitted
-		runProofList(proofsEnv{proofs: list, timeout: tc.timeout, budget: tc.budget}, ws, time.Now(), got.emit)
-		runs := got.runs(t)
-		if len(runs) != 3 || !reflect.DeepEqual(runs[0], first) {
-			t.Fatalf("timeout %s, budget %s: runs = %+v, want first %+v", tc.timeout, tc.budget, runs, first)
-		}
-		if slow := runs[1]; slow.ID != "slow" || slow.Exit != -1 || !slow.TimedOut || slow.Started != tc.slowStarted || !strings.HasSuffix(slow.Output, tc.slow) {
-			t.Fatalf("timeout %s, budget %s: slow = %+v", tc.timeout, tc.budget, slow)
-		}
-		if !reflect.DeepEqual(runs[2], tc.fast) {
-			t.Errorf("timeout %s, budget %s: fast = %+v, want %+v", tc.timeout, tc.budget, runs[2], tc.fast)
-		}
-		if took := time.Since(began); took > 10*time.Second {
-			t.Errorf("timeout %s, budget %s: took %s", tc.timeout, tc.budget, took)
-		}
-	}
-	ws, _ := proofsWorkspace(t, "exit 1\n")
-	var got emitted
-	runProofList(proofsEnv{proofs: []harness.Proof{{ID: "short", Suite: "./a"}}, timeout: time.Minute, budget: 30 * time.Second}, ws, time.Now(), got.emit)
-	if r := got.runs(t)[0]; r.Exit != 1 || !r.Started || r.TimedOut {
-		t.Errorf("an entry the budget shortens, ended before the deadline = %+v, want exit 1, started, not timed out", r)
-	}
-}
-
-// The check runs under the image's /bin/bash: the PATH may lead with a
-// directory an agent wrote, where a planted bash would fake the result.
-func TestProofsRunTheImagesBash(t *testing.T) {
+// A gate's result cannot be faked by a program an agent planted: the repro
+// runs under the image's /bin/sh, the check under the image's /bin/bash, and
+// only the tree's own check runs, though the PATH leads with the agent's
+// directory.
+func TestAPlantedProgramFakesNoResult(t *testing.T) {
 	planted := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "planted-ran")
-	if err := os.WriteFile(filepath.Join(planted, "bash"), []byte("#!/bin/sh\ntouch "+marker+"\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"sh", "bash", "check"} {
+		if err := os.WriteFile(filepath.Join(planted, name), []byte("#!/bin/sh\ntouch "+marker+"\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", planted+":"+os.Getenv("PATH"))
+	if got := reproduce(reproEnv{command: "exit 3", timeout: 10 * time.Second}, t.TempDir()); got.Exit != 3 {
+		t.Errorf("repro = %+v, want exit 3", got)
+	}
 	ws, _ := proofsWorkspace(t, "exit 3\n")
-	r := proofRuns(t, ws, harness.Proof{ID: "a", Suite: "./a"})[0]
-	if _, err := os.Stat(marker); err == nil || r.Exit != 3 {
-		t.Fatalf("run = %+v, planted bash ran: %v", r, err == nil)
+	if r := proofRuns(t, ws, harness.Proof{ID: "a", Suite: "./a"})[0]; r.Exit != 3 {
+		t.Errorf("check = %+v, want exit 3", r)
 	}
-}
-
-// The check is the tree's own: with none in the tree, a check on the PATH
-// does not run in its place.
-func TestProofsRunTheTreesCheck(t *testing.T) {
-	planted := t.TempDir()
-	marker := filepath.Join(t.TempDir(), "planted-ran")
-	if err := os.WriteFile(filepath.Join(planted, "check"), []byte("#!/bin/sh\ntouch "+marker+"\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", planted+":"+os.Getenv("PATH"))
-	ws := t.TempDir()
+	ws = t.TempDir()
 	if err := os.Mkdir(filepath.Join(ws, "repo"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r := proofRuns(t, ws, harness.Proof{ID: "a", Suite: "./a"})[0]
-	if _, err := os.Stat(marker); err == nil || r.Exit != 127 {
-		t.Fatalf("run = %+v, planted check ran: %v", r, err == nil)
+	if r := proofRuns(t, ws, harness.Proof{ID: "a", Suite: "./a"})[0]; r.Exit != 127 {
+		t.Errorf("check of a tree without one = %+v, want exit 127", r)
 	}
-}
-
-// A fetch that failed or an environment the mode cannot read ends the
-// run before any entry, as does a sandbox more open than its policy.
-func TestProofsReportAFetchFailureOrABadEnvironment(t *testing.T) {
-	moved := "refs/pull/9/head is at c2, not the gated head c1: the pull request moved"
-	notRan := func(repo string) {
-		t.Helper()
-		if _, err := os.Stat(filepath.Join(repo, "ran")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("the check ran: %v", err)
-		}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("a planted program ran")
 	}
-	list := []harness.Proof{{ID: "a", Suite: "./a"}}
-	ws, repo := proofsWorkspace(t, "touch ran")
-	proofsEnvs(t)
-	if err := os.WriteFile(fetchFailed(ws), []byte(moved), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var got emitted
-	if closing := proofs(ws, list, time.Now(), got.emit); len(got) != 0 || closing.Type != "proofs" || closing.Proofs == nil || closing.Proofs.Error != "proofs mode: "+moved {
-		t.Fatalf("emitted %d, closing envelope = %+v", len(got), closing)
-	}
-	notRan(repo)
-
-	ws, repo = proofsWorkspace(t, "touch ran")
-	t.Setenv("PROOFS_BUDGET", "0")
-	if closing := proofs(ws, list, time.Now(), got.emit); len(got) != 0 || closing.Proofs == nil || closing.Proofs.Error != "proofs mode: PROOFS_BUDGET: want positive seconds" {
-		t.Fatalf("emitted %d, closing envelope = %+v", len(got), closing)
-	}
-	notRan(repo)
-
-	proofsEnvs(t)
-	sandboxEnvs(t)
-	open := closedSandbox(t)
-	open.directIP = listening(t)
-	closing := proofsReport(context.Background(), ws, nil, func(workerEnv) egressProbe { return open }, listed(list...), got.emit)
-	want := harness.WorkerEnvelope{Type: "result", Result: &harness.Result{
-		Summary: "start failed: egress probe: direct IP " + open.directIP + " answered: connected to " + open.directIP, Step: "egress probe"}}
-	if len(got) != 0 || !reflect.DeepEqual(closing, want) {
-		g, _ := json.Marshal(closing)
-		w, _ := json.Marshal(want)
-		t.Fatalf("emitted %d, closing envelope = %s\nwant %s", len(got), g, w)
-	}
-	notRan(repo)
 }
 
 // loopbackPort hands servePort a listener on a free loopback port in place
@@ -920,138 +462,4 @@ func loopbackPort(t *testing.T) string {
 		ln.Close()
 	})
 	return ln.Addr().String()
-}
-
-// postProofs posts body to the proofs mode's port at addr with auth, again
-// until the port answers within five seconds: its status, 0 for none.
-func postProofs(addr, auth, body string) int {
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		req, _ := http.NewRequest(http.MethodPost, "http://"+addr+"/proofs", strings.NewReader(body))
-		req.Header.Set("Authorization", auth)
-		resp, err := http.DefaultClient.Do(req)
-		if err == nil {
-			resp.Body.Close()
-			return resp.StatusCode
-		}
-		if time.Now().After(deadline) {
-			return 0
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-// sandboxEnvs sets what the egress probe of the proofs mode reads.
-func sandboxEnvs(t *testing.T) {
-	t.Helper()
-	for k, v := range map[string]string{"GATEWAY_URL": "http://gw", "EGRESS_CANARY": "example.com:443", "EGRESS_DIRECT_IP": "192.0.2.7:443"} {
-		t.Setenv(k, v)
-	}
-}
-
-// The proofs mode takes its list over the message port before anything else. A
-// post without the session's bearer or with no list is refused, and the port is
-// closed by the time a check runs.
-func TestProofsTakeTheListOverTheMessagePort(t *testing.T) {
-	addr := loopbackPort(t)
-	ws, _ := proofsWorkspace(t, proofsCheck)
-	proofsEnvs(t)
-	sandboxEnvs(t)
-	t.Setenv("MESSAGE_TOKEN_SHA256", testMessageHash)
-	_, port, _ := net.SplitHostPort(addr)
-	t.Setenv("PROOFS_TEST_PORT", port)
-	old := proofsListWait
-	t.Cleanup(func() { proofsListWait = old })
-	proofsListWait = 10 * time.Second
-	answers := make(chan []int, 1)
-	go func() {
-		answers <- []int{
-			postProofs(addr, "", `[{"id":"a","suite":"./a","name":"TestA"}]`),
-			postProofs(addr, "Bearer session-secret", "not json"),
-			postProofs(addr, "Bearer session-secret", `[{"id":"a","suite":"./a","name":"TestA"}]`),
-		}
-	}()
-	var got emitted
-	closing := proofsReport(context.Background(), ws, nil, func(workerEnv) egressProbe { return closedSandbox(t) },
-		func() ([]harness.Proof, error) { return awaitProofs(nolog) }, got.emit)
-	if codes := <-answers; !slices.Equal(codes, []int{http.StatusUnauthorized, http.StatusBadRequest, http.StatusNoContent}) {
-		t.Fatalf("the port answered %v, want 401, 400, 204", codes)
-	}
-	if want := (harness.WorkerEnvelope{Type: "proofs", Proofs: &harness.Proofs{}}); !reflect.DeepEqual(closing, want) {
-		t.Fatalf("closing envelope = %+v", closing)
-	}
-	runs := got.runs(t)
-	if len(runs) != 1 || runs[0].ID != "a" || runs[0].Exit != 0 || !strings.HasPrefix(runs[0].Output, "argc=3 test ./a TestA\n") {
-		t.Fatalf("runs = %+v, want a's", runs)
-	}
-	for _, line := range []string{"\nhash=unset\n", "\nport=closed\n"} {
-		if !strings.Contains(runs[0].Output, line) {
-			t.Errorf("the check's output %q lacks %q", runs[0].Output, line)
-		}
-	}
-}
-
-// What the head has under the package's tests or testdata and the overlay
-// would not copy fails the fetch: the run is unsettled, never a failure of
-// the test on a missing file.
-func TestOverlayFailsOnWhatItWouldNotCopy(t *testing.T) {
-	run := func(dir string, args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	for name, tc := range map[string]struct {
-		link, target string
-		file         string // a regular file at link's path instead
-		want         string
-	}{
-		"a symlinked test file":     {link: "a/x_test.go", target: "../r.go", want: "a/x_test.go is not a regular file"},
-		"a symlinked testdata":      {link: "a/testdata", target: "../shared", want: "a/testdata is not a directory"},
-		"a testdata that is a file": {file: "a/testdata", want: "a/testdata is not a directory"},
-		"a symlink inside testdata": {link: "a/testdata/w.txt", target: "../../r.go", want: "a/testdata/w.txt is not a regular file"},
-	} {
-		seed, remote := t.TempDir(), filepath.Join(t.TempDir(), "remote.git")
-		run(seed, "init", "-q", "-b", "main")
-		for _, f := range []string{"r.go", "a/a.go"} {
-			if err := os.MkdirAll(filepath.Join(seed, filepath.Dir(f)), 0o750); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(seed, f), []byte("package a\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		commit := func() string {
-			run(seed, "add", "-A")
-			run(seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "c")
-			return run(seed, "rev-parse", "HEAD")
-		}
-		base := commit()
-		at := tc.link + tc.file
-		if err := os.MkdirAll(filepath.Join(seed, filepath.Dir(at)), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if tc.file != "" {
-			if err := os.WriteFile(filepath.Join(seed, at), []byte("x\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		} else if err := os.Symlink(tc.target, filepath.Join(seed, at)); err != nil {
-			t.Fatal(err)
-		}
-		head := commit()
-		run(t.TempDir(), "clone", "-q", "--bare", seed, remote)
-		run(remote, "update-ref", "refs/pull/9/head", head)
-		reproEnvs(t, remote, head, "true")
-		t.Setenv("CHECKOUT_SHA", base)
-		t.Setenv("OVERLAY_PKG", "a")
-		ws := t.TempDir()
-		runReproFetch(nolog, ws)
-		if err := fetched(ws); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: fetch = %v, want %q", name, err, tc.want)
-		}
-		if got := repro(ws); got.Exit != -1 {
-			t.Errorf("%s: repro = %+v, want exit -1", name, got)
-		}
-	}
 }

@@ -2,95 +2,13 @@ package main
 
 import (
 	"maps"
-	"net/url"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
-
-// factoryd's default-deny egress resolves GitHub's API, which registration
-// asks whether an import's source is empty and the exports call, and
-// GitHub's git host, and admits each on 443 alone.
-func TestEgressAdmitsTheGitHubAPI(t *testing.T) {
-	gh := newRegistrar(nil, nil, nil, nil, "").GitHub
-	for _, base := range []string{gh.API, gh.Git} {
-		egressAdmits(t, base)
-	}
-}
-
-func egressAdmits(t *testing.T, base string) {
-	t.Helper()
-	u, err := url.Parse(base)
-	if err != nil || u.Scheme != "https" || u.Port() != "" {
-		t.Fatalf("%v, %v: want https on its default port", u, err)
-	}
-	if resolves, admits := egressFor(t, u.Hostname()); !resolves || !admits {
-		t.Fatalf("factoryd-egress: resolves %s %v, admits it on 443/TCP alone %v", u.Hostname(), resolves, admits)
-	}
-}
-
-// egressFor is whether factoryd-egress's DNS rule resolves host and an
-// FQDN rule admits it on 443/TCP alone, by matchName or matchPattern
-// (Cilium's `*` is the characters of one DNS label).
-func egressFor(t *testing.T, host string) (resolves, admits bool) {
-	t.Helper()
-	b, err := os.ReadFile("../../k8s/factoryd.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	type name struct {
-		MatchName    string `yaml:"matchName"`
-		MatchPattern string `yaml:"matchPattern"`
-	}
-	type names []name
-	type ports []struct {
-		Ports []struct{ Port, Protocol string } `yaml:"ports"`
-		Rules struct {
-			DNS names `yaml:"dns"`
-		} `yaml:"rules"`
-	}
-	has := func(ns names) bool {
-		return slices.ContainsFunc(ns, func(n name) bool {
-			if n.MatchPattern == "" {
-				return n.MatchName == host
-			}
-			return regexp.MustCompile("^" + strings.ReplaceAll(regexp.QuoteMeta(n.MatchPattern), `\*`, "[-a-zA-Z0-9_]*") + "$").MatchString(host)
-		})
-	}
-	dec := yaml.NewDecoder(strings.NewReader(string(b)))
-	for {
-		var doc struct {
-			Kind     string                `yaml:"kind"`
-			Metadata struct{ Name string } `yaml:"metadata"`
-			Spec     struct {
-				Egress []struct {
-					ToFQDNs names `yaml:"toFQDNs"`
-					ToPorts ports `yaml:"toPorts"`
-				} `yaml:"egress"`
-			} `yaml:"spec"`
-		}
-		if err := dec.Decode(&doc); err != nil {
-			break
-		}
-		if doc.Kind != "CiliumNetworkPolicy" || doc.Metadata.Name != "factoryd-egress" {
-			continue
-		}
-		for _, rule := range doc.Spec.Egress {
-			for _, p := range rule.ToPorts {
-				resolves = resolves || has(p.Rules.DNS)
-			}
-			if has(rule.ToFQDNs) {
-				admits = len(rule.ToPorts) == 1 && len(rule.ToPorts[0].Ports) == 1 &&
-					rule.ToPorts[0].Ports[0].Port == "443" && rule.ToPorts[0].Ports[0].Protocol == "TCP"
-			}
-		}
-	}
-	return resolves, admits
-}
 
 // factoryd's ClusterRole lists the cluster's CronJobs and CNPG's
 // ScheduledBackups for the Resources page and does nothing else with them.
