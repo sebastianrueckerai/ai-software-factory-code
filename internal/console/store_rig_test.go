@@ -12,18 +12,31 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-var rigStores sync.Map // test name to *factoryd.PGStore
+var (
+	rigOpen   sync.Once
+	rigShared *factoryd.PGStore
+	rigErr    error
+	rigStores sync.Map // the names of the tests that emptied it
+)
 
-// rigStore is the package's one Postgres database, emptied for the test:
-// every table that holds a row is truncated, but the migrations' own and
-// the cursors they seed, and every sequence they own that moved starts
-// again at 1. A test that asks again, or a subtest of a test that asked,
-// gets the same store as it stands.
+// rigStore is the package's one Postgres database, opened once for the
+// binary and emptied for the test: every table that holds a row is
+// truncated, but the migrations' own and the cursors they seed, and every
+// sequence they own that moved starts again at 1. A test that asks again,
+// or a subtest of a test that asked, finds it as it stands.
 func rigStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
+	// a test's rows need not outlive a crash of the server: a commit waits
+	// for no disk flush
+	rigOpen.Do(func() {
+		rigShared, rigErr = factoryd.OpenStore(context.Background(), schematest.DSN(t, "console")+"&synchronous_commit=off")
+	})
+	if rigErr != nil {
+		t.Fatal(rigErr)
+	}
 	for name := t.Name(); ; {
-		if s, ok := rigStores.Load(name); ok {
-			return s.(*factoryd.PGStore)
+		if _, ok := rigStores.Load(name); ok {
+			return rigShared
 		}
 		i := strings.LastIndex(name, "/")
 		if i < 0 {
@@ -31,20 +44,13 @@ func rigStore(t *testing.T) *factoryd.PGStore {
 		}
 		name = name[:i]
 	}
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "console"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		rigStores.Delete(t.Name())
-		s.Close()
-	})
-	if _, err := s.DB().ExecContext(context.Background(), `DO $$ DECLARE r record; filled boolean; BEGIN
+	if _, err := rigShared.DB().ExecContext(context.Background(), `DO $$ DECLARE r record; filled text[] := '{}'; f boolean; BEGIN
 		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public'
 			AND tablename NOT IN ('schema_migrations', 'backfills', 'freeze_cursor', 'routine_merge_cursor') LOOP
-			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO filled;
-			IF filled THEN EXECUTE format('TRUNCATE %I CASCADE', r.tablename); END IF;
+			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO f;
+			IF f THEN filled := filled || quote_ident(r.tablename); END IF;
 		END LOOP;
+		IF cardinality(filled) > 0 THEN EXECUTE 'TRUNCATE ' || array_to_string(filled, ', ') || ' CASCADE'; END IF;
 		FOR r IN SELECT q.schemaname, q.sequencename FROM pg_sequences q
 			JOIN pg_class s ON s.relname = q.sequencename AND s.relkind = 'S'
 			JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i')
@@ -55,8 +61,9 @@ func rigStore(t *testing.T) *factoryd.PGStore {
 		END LOOP; END $$`); err != nil {
 		t.Fatal(err)
 	}
-	rigStores.Store(t.Name(), s)
-	return s
+	rigStores.Store(t.Name(), true)
+	t.Cleanup(func() { rigStores.Delete(t.Name()) })
+	return rigShared
 }
 
 // request files approval request q at its id as the gates file one: its
