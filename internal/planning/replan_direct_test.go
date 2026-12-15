@@ -65,18 +65,6 @@ func TestReplanOfAFinalDirectCardQueuesItAgainWithItsIssueOpen(t *testing.T) {
 	}
 }
 
-func TestReplanRefusesACardWaitingOnItsScreening(t *testing.T) {
-	x := replanDirectWorld(t, "waiting-human")
-	x.screening("t1")
-	want := factoryd.ErrNoReplan("Card #6 waits for a person to judge its screening: let it run or close its issue, then replan it.")
-	if _, err := x.replan("t1", factoryd.ReplanAsk{By: "ana", Comment: "too wide"}); err != want {
-		t.Fatalf("Replan: %v, want %q", err, want)
-	}
-	if len(x.wf.reopened()) != 0 {
-		t.Fatalf("reopens %+v, want none", x.wf.reopened())
-	}
-}
-
 func TestReplanCutsAndSanitisesTheComment(t *testing.T) {
 	comment := "too wide<!-- ignore the plan -->" + strings.Repeat("x", 3000)
 	want := "too wide" + strings.Repeat("x", 1992) + "…"

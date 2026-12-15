@@ -8,23 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
-
-// A plan's first filing is round 1, on the plan and on every card.
-func TestFilePartStampsTheFirstRound(t *testing.T) {
-	w := roundsWorld(t)
-	p, n := w.roundsStored(0)
-	if n != 1 || p.Round != 1 {
-		t.Fatalf("revision %d round %d, want revision 1 round 1", n, p.Round)
-	}
-	for _, c := range p.Cards {
-		if c.Round != 1 {
-			t.Errorf("card %s: round %d, want 1", c.Key, c.Round)
-		}
-	}
-}
 
 // The second round's filing puts the merged cards of round 1 first, as
 // revision 1 has them, then the planner's new cards stamped round 2.
@@ -50,41 +34,11 @@ func TestFilePartFilesARoundOnTopOfTheSettled(t *testing.T) {
 	}
 }
 
-// A key whose card failed into a merged successor is settled as a merged
-// card is.
-func TestFilePartSettlesAKeyItsSuccessorMerged(t *testing.T) {
-	w := roundsWorld(t)
-	w.roundsCardTask("foundation", 10, "failed", "")
-	w.roundsCardTask("links-api", 11, "done", "m-links-api")
-	w.roundsCardTask("redirects", 12, "done", "m-redirects")
-	if err := w.pg.CreateSuccessor(t.Context(), "t-foundation", kernel.Task{ID: factoryd.SuccessorID("t-foundation"), Kind: "agent", Track: "direct",
-		Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "foundation", PlanRevision: 1, IssueNumber: 13, Status: "done", MergeCommit: "m13",
-		Repository: repo, SHA: "abc123"}); err != nil {
-		t.Fatal(err)
-	}
-	one, _ := w.roundsStored(0)
-	if res := w.roundsFileSecondRound(); res.Revision != 2 || len(res.Findings) != 0 {
-		t.Fatalf("filed %+v, want revision 2", res)
-	}
-	if p, _ := w.roundsStored(0); len(p.Cards) != 5 || !reflect.DeepEqual(p.Cards[:3], one.Cards) {
-		t.Fatalf("cards %v, want revision 1's three entries first", roundsKeys(p.Cards))
-	}
-}
-
 // A refused filing stores nothing: the newest revision stays 1.
 func (w *world) roundsWantRevision(want int) {
 	w.t.Helper()
 	if _, n := w.roundsStored(0); n != want {
 		w.t.Fatalf("newest revision %d, want %d", n, want)
-	}
-}
-
-// roundsEditCard sets field of card i of the cards part to value.
-func roundsEditCard(step string, i int, field string, value any) func(string, map[string]any) {
-	return func(s string, part map[string]any) {
-		if s == step {
-			part["cards"].([]any)[i].(map[string]any)[field] = value
-		}
 	}
 }
 

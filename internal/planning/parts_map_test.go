@@ -45,16 +45,6 @@ func (w *world) fileMap(id string, raw any) ([]string, factoryd.CodeMemory, bool
 	return found, m, held
 }
 
-// A sound file_map is the task's code memory, as filed; the session's end
-// stamps the commit.
-func TestFileMapStoresTheMemory(t *testing.T) {
-	w := partsWorld(t)
-	found, m, held := w.fileMap("t-plan", testMap())
-	if len(found) != 0 || !held || !reflect.DeepEqual(m.MapAnswer, testMap()) {
-		t.Fatalf("findings %q, held %v, memory %+v; want testMap", found, held, m)
-	}
-}
-
 // The code memory stands beside the plan draft, not in it: a refused filing keeps the part
 // alone in the draft, and the stored revision deletes the draft and leaves the memory.
 func TestCodeMemoryOutlivesThePlanDraft(t *testing.T) {

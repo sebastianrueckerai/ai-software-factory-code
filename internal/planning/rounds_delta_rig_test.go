@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -79,16 +78,6 @@ func (g *roundsGateway) chatsN() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.calls
-}
-
-// lastInput is the last call's last message's content.
-func (g *roundsGateway) lastInput() string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	msgs, _ := g.chats[len(g.chats)-1]["messages"].([]any)
-	last, _ := msgs[len(msgs)-1].(map[string]any)
-	s, _ := last["content"].(string)
-	return s
 }
 
 // roundsDeltaFeature is a delta answer's card that fixes the stats.
@@ -233,16 +222,6 @@ func extraKeys(n int) []string {
 	return out
 }
 
-// roundsMustJSON marshals v or fails the test.
-func roundsMustJSON(t *testing.T, v any) string {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
 // roundsCardMap is card as its answer carries it, without factoryd's stamps.
 func roundsCardMap(t *testing.T, c any) map[string]any {
 	t.Helper()
@@ -317,84 +296,4 @@ func (w *world) roundsCatchesOfKind(kind string) int {
 		}
 	}
 	return n
-}
-
-// roundsOtherPlan is a second plan on the world: t-z, done, with the
-// criteria plan's two cards and its criterion rows on its integration
-// card, merged at the head its gate judged, and a delta due of its own.
-func (w *world) roundsOtherPlan(t *testing.T, met bool) {
-	t.Helper()
-	ctx := context.Background()
-	plan := factoryd.Plan{
-		Summary: "the plan",
-		Criteria: []factoryd.PlanCriterion{
-			{ID: "c1", Kind: factoryd.CriterionTest, Claim: "a link is stored", Inputs: "POST /api/links with a url", Expected: "201"},
-			{ID: "c2", Kind: factoryd.CriterionHuman, Claim: "the feature reads well"},
-			{ID: "c3", Kind: factoryd.CriterionInvariant, Suite: "./..."},
-		},
-		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: "feature", Title: "Foundation", Directories: []string{"a"}},
-			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
-		},
-	}
-	w.create(kernel.Task{ID: "t-z", Repository: repo, IssueNumber: 99, Source: kernel.SourceChat, Status: "done", Track: policy.TrackPlan})
-	b, err := json.Marshal(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.pg.AddPlanRevision(ctx, "t-z", b, "sha"); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []kernel.Task{
-		{ID: "z-foundation", Parent: "t-z", PlanKey: "foundation", Status: "done"},
-		{ID: "z-int", Parent: "t-z", PlanKey: "integration", Status: "merged", MergeCommit: "m1"},
-	} {
-		c.Kind, c.Track, c.Source, c.Repository, c.SHA = "agent", policy.TrackDirect, kernel.SourcePlan, repo, "abc123"
-		w.create(c)
-		if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET finished_at = now() WHERE id = $1 AND status = 'done'`, c.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	at := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
-	for _, e := range []kernel.Event{
-		{Repository: repo, TaskID: "z-int", Kind: kernel.EventCriteriaJudged, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, At: at.Add(-time.Hour), Detail: map[string]any{"head": "h-z-int"}},
-		{Repository: repo, TaskID: "z-int", Kind: kernel.EventPullRequestMerged, Actor: factoryd.MergeUser, Via: kernel.ViaFactoryd, At: at, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-z-int"}},
-	} {
-		if _, err := w.pg.Record(ctx, e); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rows := []factoryd.CriterionVerdict{
-		{Criterion: "c1", Verdict: "unmet", Kind: factoryd.CriterionTest, Evidence: "x", Fix: "planner"},
-	}
-	if met {
-		rows = []factoryd.CriterionVerdict{
-			{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest},
-			{Criterion: "c2", Verdict: "met", Kind: factoryd.CriterionHuman},
-			{Criterion: "c3", Verdict: "met", Kind: factoryd.CriterionInvariant},
-		}
-	}
-	if err := w.pg.PutCriteriaVerdicts(ctx, "z-int", "review", kernel.FactoryDecider, rows); err != nil {
-		t.Fatal(err)
-	}
-	detail := "c1 grant 3"
-	if met {
-		detail = "c2 grant 3"
-	}
-	if _, err := w.pg.PutPlanCatches(ctx, "t-z", 1, factoryd.CatchDelta, factoryd.FinderApprover, []string{detail}); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.objects.Put(ctx, "sessions/t-z/timeline.jsonl", nil); err != nil {
-		t.Fatal(err)
-	}
-	r := w.f.Repo(repo)
-	w.f.Edit(func() {
-		for len(r.Issues) < 98 {
-			r.Issues = append(r.Issues, &forgetest.Issue{Number: int64(len(r.Issues) + 1), Title: "filler", State: "closed", User: "alice"})
-		}
-		r.Issues = append(r.Issues, &forgetest.Issue{Number: 99, Title: "Other", State: "open", User: "factory-agent"})
-	})
-	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET required_capabilities = '["coder"]'::jsonb, process = 'spec' WHERE id = 't-z'`); err != nil {
-		t.Fatal(err)
-	}
 }

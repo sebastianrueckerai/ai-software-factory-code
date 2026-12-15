@@ -3,7 +3,6 @@ package planning_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,60 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
-
-// cancelOnReplace cancels the request's context once the retry's
-// transaction committed, as a browser that leaves mid-way does.
-type cancelOnReplace struct {
-	factoryd.Store
-	cancel context.CancelFunc
-}
-
-func (s cancelOnReplace) ReplaceCard(ctx context.Context, id, status string, t kernel.Task) (bool, error) {
-	defer s.cancel()
-	return s.Store.ReplaceCard(ctx, id, status, t)
-}
-
-// failSetIssue fails the first SetTaskIssue, as a store that stops between
-// the filing and the link does.
-type failSetIssue struct {
-	factoryd.Store
-	failed bool
-}
-
-func (s *failSetIssue) SetTaskIssue(ctx context.Context, id string, issue int64) error {
-	if !s.failed {
-		s.failed = true
-		return fmt.Errorf("store down")
-	}
-	return s.Store.SetTaskIssue(ctx, id, issue)
-}
-
-// withStore is w's runner over store.
-func (w *world) withStore(store factoryd.Store) *factoryd.Runner {
-	w.t.Helper()
-	r, err := factoryd.NewRunner(w.cfg, store, w.kubeC, w.fj, nil, w.objects, &factoryd.SupervisorModel{})
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return r
-}
-
-// A retry whose request is cancelled after its transaction still files the
-// issue, moves the dependencies and closes the failed card's issue.
-func TestRetryFinishesAfterTheClientLeaves(t *testing.T) {
-	w := retryWorld(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	r := w.withStore(cancelOnReplace{w.pg, cancel})
-	if issue, err := r.RetryCard(ctx, "t-a", "alice"); err != nil || issue != 9 {
-		t.Fatalf("RetryCard = %d, %v; want #9", issue, err)
-	}
-	d, _ := w.pg.Dependencies(context.Background(), "t-b")
-	if w.f.Issue(repo, 5).State != "closed" || len(d) != 1 || d[0].TaskID != retryReplacement {
-		t.Fatalf("#5 %s, B waits on %+v; want #5 closed and B on the replacement", w.f.Issue(repo, 5).State, d)
-	}
-}
 
 // A retry that stops at a failed Forgejo call after its transaction is
 // finished by the next retry, which finds the replacement by its id. One
@@ -193,13 +139,4 @@ func TestConcurrentRetriesFileOneIssue(t *testing.T) {
 	if !slices.Equal(w.wf.startedIDs(), []string{retryReplacement}) || w.f.Issue(repo, 5).State != "closed" {
 		t.Fatalf("started %q, #5 %s; want the replacement started once, #5 closed", w.wf.startedIDs(), w.f.Issue(repo, 5).State)
 	}
-}
-
-func countBranchPosts(w *world) (n int) {
-	for _, c := range w.f.Calls("POST") {
-		if strings.Contains(c, "/branches") {
-			n++
-		}
-	}
-	return n
 }

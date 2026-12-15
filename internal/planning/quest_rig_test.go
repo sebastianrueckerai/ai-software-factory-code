@@ -140,19 +140,6 @@ func questFile(w *world, p factoryd.Plan) (factoryd.PlanResult, error) {
 	return res, nil
 }
 
-// questFileUpTo files the spec and criteria parts of p and returns, for the
-// cards step, the part ready to file.
-func questFileUpTo(w *world, p factoryd.Plan) json.RawMessage {
-	w.t.Helper()
-	parts := questParts(w.t, p)
-	for _, step := range []string{"planner-spec", "planner-criteria"} {
-		if res, err := w.runner.FilePart(context.Background(), "t-plan", step, parts[step]); err != nil || len(res.Findings) > 0 {
-			w.t.Fatalf("%s: %+v (%v)", step, res, err)
-		}
-	}
-	return parts["planner-cards"]
-}
-
 // questFiled files p as revision 1 of t-plan and runs RequestPlan on it.
 func questRequest(w *world, p factoryd.Plan) factoryd.PlanRef {
 	w.t.Helper()
@@ -165,15 +152,6 @@ func questRequest(w *world, p factoryd.Plan) factoryd.PlanRef {
 		w.t.Fatal(err)
 	}
 	return ref
-}
-
-func questJSON(t *testing.T, p factoryd.Plan) json.RawMessage {
-	t.Helper()
-	b, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
 }
 
 // questClean empties the approval requests, which the shared rig's truncate

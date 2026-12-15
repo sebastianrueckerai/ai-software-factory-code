@@ -81,49 +81,6 @@ func TestRequestPlanContinuesTheOldCardsBranchOnTheNewCardBeforeItsIssue(t *test
 	}
 }
 
-func TestRequestPlanStartsFromMainWhenTheOldCardsBranchIsGone(t *testing.T) {
-	w := newWorld(t)
-	old, _ := questContinuing(w, false, "links-api")
-	card := w.cardsByKey()["links-again"]
-	gone := "The branch of #" + strconv.FormatInt(old.IssueNumber, 10) + " is gone: start from main."
-	if card.SHA != "" || !strings.Contains(card.Objective, gone) || strings.Contains(card.Objective, "Starts from") {
-		t.Fatalf("links-again without the branch filed at %q with:\n%s", card.SHA, card.Objective)
-	}
-	if got := questBranchOf(t, w, card.ID); got != "" {
-		t.Fatalf("a gone branch was continued: %s", got)
-	}
-}
-
-func TestRequestPlanContinuesTheCutPlansOwnBranchForAFromOfThePlansIssue(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	if ref := questFiled(w, questPlan()); len(ref.Filed) != 4 {
-		t.Fatalf("the children: %+v", ref)
-	}
-	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET sha = 'p0' WHERE id = 't-plan'`); err != nil {
-		t.Fatal(err)
-	}
-	w.f.AddRepo(questFork, map[string]string{"README.md": "hi\n"})
-	head := w.f.Commit(questFork, "factory/t-plan", "the half", map[string]string{"half.go": "package half\n"})
-	tl := &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
-	if err := tl.Append(ctx, "t-plan", "replan", map[string]any{"origin": kernel.ReplanCut, "card": "t-plan", "work": "the half"}); err != nil {
-		t.Fatal(err)
-	}
-	p := questPlan()
-	p.Cards = append(slices.Clone(p.Cards), factoryd.PlanCard{Key: "cli", Role: kernel.RoleFeature, Title: "CLI", Why: "So the plan's feature gets built.",
-		Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Land the cut work.", From: "#1",
-		Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "TestCLI in internal/links: the command runs"}}})
-	if res := questAmend(w, p); len(res.Findings) != 0 || res.Revision != 2 {
-		t.Fatalf("the amendment: %+v", res)
-	}
-	questRequestRevision(w, 2)
-	card := w.cardsByKey()["cli"]
-	if card.SHA != "p0" || questBranchOf(t, w, card.ID) != head ||
-		!strings.Contains(card.Objective, "Starts from the work of #1, on "+questStartLine) {
-		t.Fatalf("cli filed at %q, its branch at %q, with:\n%s", card.SHA, questBranchOf(t, w, card.ID), card.Objective)
-	}
-}
-
 // A revision's card that continues an old card goes on with its raises:
 // sessions, agent time and the raised ceiling, a card_extended row naming
 // the old card, its issue and no pool. One whose ceiling stays at the

@@ -3,10 +3,6 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"slices"
-	"strings"
-	"sync"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -45,17 +41,6 @@ func plancPlan() factoryd.Plan {
 				factoryd.PlanItem{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"}),
 		},
 	}
-}
-
-// plancCliCard is a fifth card, a feature after the spine.
-func plancCliCard() factoryd.PlanCard {
-	return plancCard("cli", kernel.RoleFeature, "Add a command line", nil, []string{"cmd/cli"}, factoryd.PlanItem{Criterion: "links_crud", Text: "TestCLICreate in cmd/cli exits 0"})
-}
-
-// plancWithCli is p with the cli card before its integration card.
-func plancWithCli(p factoryd.Plan) factoryd.Plan {
-	p.Cards = slices.Insert(slices.Clone(p.Cards), 3, plancCliCard())
-	return p
 }
 
 // plancWorld is a world holding the running plan card t-plan on issue 1 of
@@ -154,18 +139,6 @@ func (w *world) plancConfirm(revision int) {
 	}
 }
 
-// plancCliKey is the key of the fifth card.
-const plancCliKey = "cli"
-
-// plancPolicy makes the world's runner run under v.
-func (w *world) plancPolicy(v policy.Version) {
-	w.t.Helper()
-	w.version = v
-	w.cfg.Policy = func() policy.Version { return v }
-	w.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil }
-	w.plancBuild()
-}
-
 // plancBuild rebuilds the runner with a completion, which a replan that
 // stops running cards ends them with.
 func (w *world) plancBuild() { w.plancBuildOver(w.pg, w.objects) }
@@ -178,16 +151,6 @@ func (w *world) plancBuildOver(store factoryd.Store, objs objects.ObjectStore) {
 		w.t.Fatal(err)
 	}
 	w.runner = r
-}
-
-// plancBrowser is the world's policy with linkshort's browser image pinned.
-func (w *world) plancBrowser() {
-	w.t.Helper()
-	v := w.version
-	name, c, _ := v.ProjectOf(repo)
-	c.Images = map[string]policy.ImagePin{"browser": {Digest: "sha256:" + strings.Repeat("b", 64), Key: "k-927695707916775c36d611ff", Tools: []string{"chromium"}}}
-	v.Projects[name] = c
-	w.plancPolicy(v)
 }
 
 // plancCards are the plan's filed cards, by key.
@@ -255,84 +218,4 @@ func (w *world) plancFiled(p factoryd.Plan) factoryd.PlanRef {
 		w.t.Fatal(err)
 	}
 	return ref
-}
-
-// plancStepFails fails the next puts of task's timeline that append step.
-type plancStepFails struct {
-	objects.ObjectStore
-	task, step string
-	fails      int
-}
-
-func (s *plancStepFails) Put(ctx context.Context, key string, body []byte) error {
-	lines := strings.Split(strings.TrimSpace(string(body)), "\n")
-	var last struct{ Step string }
-	if s.fails > 0 && key == "sessions/"+s.task+"/timeline.jsonl" && json.Unmarshal([]byte(lines[len(lines)-1]), &last) == nil && last.Step == s.step {
-		s.fails--
-		return errors.New("the object store is down")
-	}
-	return s.ObjectStore.Put(ctx, key, body)
-}
-
-// plancTimelineReads counts the reads of each task's timeline.
-type plancTimelineReads struct {
-	objects.ObjectStore
-	mu sync.Mutex
-	n  map[string]int
-}
-
-func (o *plancTimelineReads) Get(ctx context.Context, key string) ([]byte, error) {
-	if id, ok := strings.CutSuffix(strings.TrimPrefix(key, "sessions/"), "/timeline.jsonl"); ok {
-		o.mu.Lock()
-		o.n[id]++
-		o.mu.Unlock()
-	}
-	return o.ObjectStore.Get(ctx, key)
-}
-
-// plancRevisionReads counts the plan revision reads by number (0: the newest).
-type plancRevisionReads struct {
-	*factoryd.PGStore
-	mu sync.Mutex
-	n  map[int]int
-}
-
-func (s *plancRevisionReads) PlanRevision(ctx context.Context, id string, n int) (factoryd.PlanRevision, bool, error) {
-	s.mu.Lock()
-	s.n[n]++
-	s.mu.Unlock()
-	return s.PGStore.PlanRevision(ctx, id, n)
-}
-
-// plancReplanEnded is whether the plan's replan was ended by its replanned
-// step: no replan is pending then.
-func (w *world) plancReplanEnded() bool {
-	w.t.Helper()
-	b, err := w.objects.Get(context.Background(), "sessions/"+plancTask+"/timeline.jsonl")
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		var l struct{ Step string }
-		if json.Unmarshal([]byte(lines[i]), &l) != nil {
-			continue
-		}
-		switch l.Step {
-		case "replanned":
-			return true
-		case "replan":
-			return false
-		}
-	}
-	return true
-}
-
-// plancComments are the comments on issue n.
-func (w *world) plancComments(n int64) []string {
-	var out []string
-	for _, c := range w.f.Issue(repo, n).Comments {
-		out = append(out, c.Body)
-	}
-	return out
 }

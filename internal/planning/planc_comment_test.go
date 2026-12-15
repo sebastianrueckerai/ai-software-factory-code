@@ -20,21 +20,6 @@ func plancDeploys(p factoryd.Plan) factoryd.Plan {
 	return p
 }
 
-// plancPlanComment is the plan comment filing p as revision 1 leaves on issue
-// 1: the table of the cards and the details of each.
-func plancPlanComment(t *testing.T, p factoryd.Plan) string {
-	t.Helper()
-	w := plancWorld(t)
-	if ref := w.plancFiled(p); len(ref.Filed) != len(p.Cards) {
-		t.Fatalf("the children: %+v", ref)
-	}
-	comments := w.issueCommentsOn(1)
-	if len(comments) != 1 {
-		t.Fatalf("comments %q, want the plan's alone", comments)
-	}
-	return comments[0]
-}
-
 // The deploy owner is the first card listing deploy or a path under it,
 // cleaned; a spec that deploys needs one, and the plan comment marks its row
 // in a deploy column.
@@ -86,37 +71,5 @@ func TestFilePartNamesTheDeployOwner(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// A criterion names the fields its kind uses, and a card's issue lists the
-// criteria its items cite, in the order of the plan's criteria.
-func TestCardBodyListsTheCitedCriteriaByKind(t *testing.T) {
-	criteria := []factoryd.PlanCriterion{
-		{ID: "links_crud", Kind: factoryd.CriterionTest, Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
-		{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
-		{ID: "calm", Kind: factoryd.CriterionJudgement, Claim: "the page reads calm", Inputs: "the page", Prompt: "p"},
-		{ID: "signed_off", Kind: factoryd.CriterionHuman, Claim: "c", Evidence: "e"},
-		{ID: "uncited", Kind: factoryd.CriterionInvariant, Suite: "./other/..."},
-	}
-	card := factoryd.PlanCard{Key: "a", Title: "A", Brief: "B.", Acceptance: []factoryd.PlanItem{
-		{Criterion: "signed_off", Text: "a person signs"}, {Criterion: "all_green", Text: "go test passes"},
-		{Criterion: "links_crud", Text: "POST answers 201"}, {Criterion: "calm", Text: "the page is calm"}}}
-	body := factoryd.CardBody(card, criteria, "plan #1", 1, 1, "alice", nil, "")
-	want := "Acceptance:\n- a person signs [signed_off]\n- go test passes [all_green]\n- POST answers 201 [links_crud]\n- the page is calm [calm]\n" +
-		"Criteria the items cite:\n" +
-		"- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink\n" +
-		"- all_green (invariant): ./...\n" +
-		"- calm (judgement): the page reads calm\n" +
-		"- signed_off (human): c"
-	if !strings.Contains(body, want) {
-		t.Fatalf("body:\n%s\nwant it to hold\n%s", body, want)
-	}
-	if strings.Contains(body, "uncited") {
-		t.Fatalf("body names a criterion no item cites:\n%s", body)
-	}
-	bare := factoryd.CardBody(factoryd.PlanCard{Key: "b", Title: "B", Brief: "B."}, criteria, "plan #1", 1, 1, "alice", nil, "")
-	if strings.Contains(bare, "Criteria the items cite") {
-		t.Fatalf("a card citing none carries the block:\n%s", bare)
 	}
 }

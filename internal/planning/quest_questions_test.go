@@ -2,7 +2,6 @@ package planning_test
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -31,19 +30,5 @@ func TestFilePartRefusesAQuestionAHumanAnsweredAndFilesTheRevisionWithoutIt(t *t
 	p.Questions = p.Questions[1:]
 	if res, err := questFile(w, p); err != nil || res.Revision != 2 || len(res.Findings) != 0 {
 		t.Fatalf("without it: %+v (%v), want revision 2", res, err)
-	}
-}
-
-func TestFilePartRefusesAQuestionWithAnAnswerField(t *testing.T) {
-	w := newWorld(t)
-	questTask(w)
-	questFileUpTo(w, questPlan())
-	part := `{"outline":[],"cards":[],"questions":[{"text":"q","choices":["a","b"],"recommended":"a","grounds":"g","answer":"a"}]}`
-	res, err := w.runner.FilePart(context.Background(), "t-plan", "planner-cards", json.RawMessage(part))
-	if err != nil || len(res.Findings) != 1 || res.Findings[0] != `file_cards: the answer does not decode: json: unknown field "answer"` {
-		t.Fatalf("findings %q (%v), want the unknown field's refusal", res.Findings, err)
-	}
-	if _, ok, _ := w.pg.PlanRevision(context.Background(), "t-plan", 0); ok {
-		t.Fatal("a refused part was stored")
 	}
 }

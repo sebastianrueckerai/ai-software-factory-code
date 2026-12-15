@@ -250,25 +250,6 @@ func (w *world) events(id string) []string {
 	return out
 }
 
-// steps are the plan task's plan steps on its timeline.
-func (p planned) steps() []string {
-	p.w.t.Helper()
-	var out []string
-	for _, e := range p.w.timeline(p.id) {
-		switch e["step"] {
-		case "children_created":
-			out = append(out, fmt.Sprintf("children_created %v", e["issues"]))
-		case "plan_revision":
-			out = append(out, fmt.Sprintf("plan_revision %v %v", e["revision"], e["cards"]))
-		case "plan_invalid", "plan_refused":
-			out = append(out, fmt.Sprintf("%s %v", e["step"], e["findings"]))
-		case "approval_requested":
-			out = append(out, fmt.Sprintf("approval_requested %v", e["revision"]))
-		}
-	}
-	return out
-}
-
 // file stores plan as the next revision, confirms its spec and requests it,
 // failing the test unless it filed its cards.
 func (p planned) file(plan any) factoryd.PlanRef {
@@ -280,22 +261,6 @@ func (p planned) file(plan any) factoryd.PlanRef {
 		p.w.t.Fatalf("ref = %+v, want it filed", ref)
 	}
 	return ref
-}
-
-// deniedNotes are the decision notes of the plan task's denied approval requests.
-func (p planned) deniedNotes() []string {
-	p.w.t.Helper()
-	all, err := p.w.pg.ApprovalRequests(context.Background(), "denied")
-	if err != nil {
-		p.w.t.Fatal(err)
-	}
-	var out []string
-	for _, a := range all {
-		if a.TaskID == p.id {
-			out = append(out, a.DecisionNote)
-		}
-	}
-	return out
 }
 
 func (w *world) refusedFindings(plan any) []string {

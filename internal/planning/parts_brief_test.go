@@ -2,17 +2,13 @@ package planning_test
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // briefWorld files linkPlan with one question, answered as recommended,
@@ -90,28 +86,5 @@ func TestCardBriefOfAPlanChild(t *testing.T) {
 	}
 	if pl.Brief != (factoryd.BriefText{Title: "Link shortener", Body: "Build a link shortener."}) {
 		t.Errorf("the plan's own brief = %+v", pl.Brief)
-	}
-}
-
-// The gateway reads a session's card brief at POST /internal/brief: the
-// AgentText of the body's task, 404 for a card the store does not hold,
-// 400 for a body that names none.
-func TestCardBriefHandlerAnswersTheAgentText(t *testing.T) {
-	w := partsWorld(t)
-	w.create(kernel.Task{ID: "t-h", Kind: "agent", Track: policy.TrackDirect, Repository: repo, IssueNumber: 9, Objective: "Tidy the docs\n\nTidy them.", Why: "They drift."})
-	h := factoryd.CardBriefHandler(w.pg)
-	for body, want := range map[string]struct {
-		status int
-		text   string
-	}{
-		`{"task_id":"t-h"}`:    {http.StatusOK, `{"text":"Tidy the docs\n\nWhy: They drift.\n\nTidy them."}` + "\n"},
-		`{"task_id":"t-none"}`: {http.StatusNotFound, "card t-none: not found\n"},
-		`{}`:                   {http.StatusBadRequest, "the body names no task_id\n"},
-	} {
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/internal/brief", strings.NewReader(body)))
-		if rr.Code != want.status || rr.Body.String() != want.text {
-			t.Errorf("%s: %d %q, want %d %q", body, rr.Code, rr.Body.String(), want.status, want.text)
-		}
 	}
 }

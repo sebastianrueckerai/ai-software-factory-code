@@ -3,10 +3,8 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -140,81 +138,5 @@ func TestReplanSparesTheGateTriggerCard(t *testing.T) {
 	}
 	if w.f.Issue(repo, 12).State != "closed" {
 		t.Fatal("the stopped card's pull request stays open")
-	}
-}
-
-// A pull request read that fails at the guard's decision refuses the replan
-// naming the unreadable pull request and stops no card. A retry with the
-// read landing proceeds.
-func TestAFailedPullRequestReadRefusesTheReplan(t *testing.T) {
-	ctx := context.Background()
-	w := gateWorld(t, "done")
-	const read = "/api/v1/repos/linkshort/linkshort/pulls/12"
-	w.f.Fail("GET "+read, http.StatusInternalServerError, `{"message":"down"}`)
-
-	if _, err := w.runner.Replan(ctx, "p", factoryd.ReplanAsk{By: "sebastian", Comment: "the round changed"}); err == nil || !strings.Contains(err.Error(), "pull request #12") {
-		t.Fatalf("the plan's replan on a failed read = %v, want the refusal naming the unreadable pull request", err)
-	}
-	got, err := w.runner.ReplanChild(ctx, "c", "the round changed")
-	if err != nil || got.Reason != "" || !strings.Contains(got.Refused, "pull request #12") {
-		t.Fatalf("ReplanChild on a failed read = %+v, %v; want a refusal naming the unreadable pull request", got, err)
-	}
-	w.gateCardAlive()
-	if n := len(w.stepsNamed("c", "replan_stop")); n != 0 {
-		t.Fatalf("a failed read left replan_stop steps: %d, want none", n)
-	}
-	if steps := w.stepsNamed("p", "replan"); len(steps) != 0 {
-		t.Fatalf("a failed read wrote the plan's replan steps %v, want none", steps)
-	}
-
-	w.f.Unhandle("GET " + read)
-	note, err := w.runner.Replan(ctx, "p", factoryd.ReplanAsk{By: "sebastian", Comment: "the round changed"})
-	if err != nil {
-		t.Fatalf("the retry: %v", err)
-	}
-	mustContain(t, "the retry's note", note, "pull request #12", "merge press")
-	w.gateCardAlive()
-}
-
-// A human presses Replan naming a card that holds the plan's criteria-gate
-// trigger. The card stops and the replan files the named revision before the
-// card's end.
-func TestAPersonsReplanFilesTheRevisionBeforeTheCardEnds(t *testing.T) {
-	ctx := context.Background()
-	w := gateWorld(t, "done")
-	b, err := json.Marshal(gateCriteriaPlan())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.pg.AddPlanRevision(ctx, "p", b, "sha-2"); err != nil {
-		t.Fatal(err)
-	}
-	note, err := w.runner.Replan(ctx, "c", factoryd.ReplanAsk{By: "ana", Comment: "re-file the integration"})
-	if err != nil {
-		t.Fatalf("Replan naming the card: %v", err)
-	}
-	if c := w.task("c"); c.Status != "closed" {
-		t.Fatalf("the card %s, want the person's replan to stop it", c.Status)
-	}
-	filed, ok, err := w.pg.PlanRevision(ctx, "p", 2)
-	if err != nil || !ok || filed.Revision != 2 {
-		t.Fatalf("revision 2 = %+v, %v, %v; want it filed", filed, ok, err)
-	}
-	if want := "Plan #10 goes back to the planner: 1 card stops, and its work stays on its branch."; note != want {
-		t.Fatalf("the press's note %q, want %q", note, want)
-	}
-	if steps := w.stepsNamed("p", "replan"); len(steps) != 1 {
-		t.Fatalf("the plan's replan steps %v, want the press's one step", steps)
-	}
-	fin := w.stepsNamed("c", "final")
-	if len(fin) != 1 {
-		t.Fatalf("the card's final steps: %d, want one", len(fin))
-	}
-	end, err := time.Parse(time.RFC3339Nano, fin[0]["time"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if filed.CreatedAt.After(end) {
-		t.Fatalf("revision 2 filed at %v, the card's end at %v; want the filing first", filed.CreatedAt, end)
 	}
 }

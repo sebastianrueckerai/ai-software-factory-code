@@ -31,7 +31,6 @@ type planbRun struct {
 
 	mu       sync.Mutex
 	sessions []planbSession
-	plans    [][]string
 	// at are when each activity began, by name, after the run began
 	at map[string][]time.Duration
 }
@@ -345,46 +344,5 @@ func (r *planbRun) resolveAt(d time.Duration, note string, comment, again int64)
 		r.planbRaise(1)
 		r.env.SignalWorkflow(factoryd.SignalCaseResolved, factoryd.TaskSignal{Author: "sebastian", Comment: comment, Case: &factoryd.CaseSignal{
 			CaseID: cases[0].ID, Rung: 3, By: "sebastian", Res: factoryd.Resolution{Action: factoryd.ActExtend, Note: note}, Comment: comment, Again: again}})
-	}, d)
-}
-
-// planbWaiting is a plan task whose run was healed while its revision 3 waits
-// on a human: revision 1 is the same plan with its spec confirmed, revision 2 a
-// filler, revision 3 a plan of another spec with a question, asked about by
-// RequestPlan, and attempts planner sessions are spent. A planner session that
-// stores a plan of revision 1's spec files it by that earlier confirmation.
-func (w *world) planbWaiting(attempts int) kernel.Task {
-	w.t.Helper()
-	plan := w.planbPlanTask("alice")
-	w.planbAdd(plan.ID, planbPlanN(1), "")
-	w.planbAnswerFirst(plan.ID, 1, factoryd.DecisionConfirm, "")
-	w.planbAdd(plan.ID, planbPlanN(2), "")
-	other := planbPlanN(3)
-	other.Spec.Outcome = "A link shortener with a stats page."
-	other.Questions = []factoryd.PlanQuestion{{Text: "Which store?", Choices: []string{"Postgres", "SQLite"}, Recommended: "Postgres", Grounds: "it is there"}}
-	if n := w.planbAdd(plan.ID, other, ""); n != 3 {
-		w.t.Fatalf("revision %d, want 3", n)
-	}
-	if ref := w.planbRequest(plan.ID, 0); ref.Revision != 3 || ref.Comment == 0 {
-		w.t.Fatalf("RequestPlan(0) = %+v, want revision 3 waiting on its answers", ref)
-	}
-	if _, err := w.pg.DB().Exec(`UPDATE tasks SET attempts = $2 WHERE id = $1`, plan.ID, attempts); err != nil {
-		w.t.Fatal(err)
-	}
-	return plan
-}
-
-// answerAt has by answer revision 3's questions d into the run: its question with
-// the first choice and its confirmation with decision, then signals the answer.
-func (r *planbRun) answerAt(d time.Duration, by, decision, words string) {
-	r.env.RegisterDelayedCallback(func() {
-		ctx := context.Background()
-		if err := r.w.pg.AnswerPlanQuestion(ctx, r.id, 3, 1, "", "Postgres", by); err != nil {
-			r.w.t.Error(err)
-		}
-		if err := r.w.pg.AnswerPlanQuestion(ctx, r.id, 3, 2, decision, words, by); err != nil {
-			r.w.t.Error(err)
-		}
-		r.env.SignalWorkflow(factoryd.SignalPlanAnswered, factoryd.TaskSignal{Author: by, Revision: 3, Index: 2})
 	}, d)
 }

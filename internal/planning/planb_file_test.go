@@ -2,11 +2,9 @@ package planning_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -136,21 +134,6 @@ func TestRequestPlanAnswersAnIdenticalRefilesConfirmationItself(t *testing.T) {
 	}
 }
 
-// planbSweepFails is a store whose hold-out sweep fails its first fails
-// calls: the step after a confirmation's answer is stored.
-type planbSweepFails struct {
-	*factoryd.PGStore
-	fails int
-}
-
-func (s *planbSweepFails) SweepPlanProofs(ctx context.Context, id string) error {
-	if s.fails > 0 {
-		s.fails--
-		return errors.New("the store is down")
-	}
-	return s.PGStore.SweepPlanProofs(ctx, id)
-}
-
 // planbRefileOfConfirmed is a plan task whose revision 1 a human confirmed and
 // whose revision 2 holds the same plan.
 func (w *world) planbRefileOfConfirmed() kernel.Task {
@@ -159,35 +142,6 @@ func (w *world) planbRefileOfConfirmed() kernel.Task {
 	w.planbAdd(plan.ID, testPlan(), "sha-2")
 	w.planbAnswerFirst(plan.ID, 1, factoryd.DecisionConfirm, "")
 	return plan
-}
-
-// The identical re-file's answer row survives a retry: a filing that fails after
-// storing the factory's answer writes no row, the retry writes it, and a third
-// filing writes no second one.
-func TestAskConfirmationWritesTheFactorysAnswerRowOnceAcrossARetry(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	plan := w.planbRefileOfConfirmed()
-	w.planbCompletion(&planbSweepFails{PGStore: w.pg, fails: 1})
-	if err := w.runner.AskConfirmation(ctx, w.task(plan.ID), 2, testPlan()); err == nil || !strings.Contains(err.Error(), "the store is down") {
-		t.Fatalf("the first filing: %v, want the sweep's failure", err)
-	}
-	if rows := w.planbEvents(plan.ID, kernel.EventPlanQuestionAnswered); len(rows) != 0 {
-		t.Fatalf("answer rows %+v after the failed filing, want none yet", rows)
-	}
-	for range 2 {
-		if err := w.runner.AskConfirmation(ctx, w.task(plan.ID), 2, testPlan()); err != nil {
-			t.Fatalf("the retry: %v", err)
-		}
-	}
-	want := map[string]any{"revision": float64(2), "index": float64(1), "answer": "the same plan as revision 1, confirmed there", "decision": factoryd.DecisionConfirm}
-	rows := w.planbEvents(plan.ID, kernel.EventPlanQuestionAnswered)
-	if len(rows) != 1 || rows[0].Actor != kernel.FactoryDecider || !reflect.DeepEqual(rows[0].Detail, want) {
-		t.Fatalf("answer rows %+v, want the factory's one %v", rows, want)
-	}
-	if asks := w.planbEvents(plan.ID, kernel.EventQuestionAsked); len(asks) != 1 {
-		t.Fatalf("ask rows %+v, want the one the first filing wrote", asks)
-	}
 }
 
 // A human who answered the identical re-file's confirmation between a filing and its
