@@ -920,7 +920,7 @@ func (r *rig) seedScene(s labScene) string {
 	}
 	costs.enforced.DayHit, costs.enforced.DayReset = s.dayHit, s.dayReset
 	costs.enforced.PremiumReset = s.premiumReset
-	caps := &fakeCaps{}
+	caps := &labCaps{}
 	for _, reset := range []*policy.CapReset{s.dayReset, s.premiumReset} {
 		if reset != nil {
 			caps.resets = append(caps.resets, *reset)
@@ -2340,6 +2340,58 @@ func (r *rig) seedChat(s labScene, project labProject) {
 	}
 	r.spend(t, repository, now, s.spend-s.chatSpend, false)
 	r.spend(t, repository, now, s.chatSpend, true)
+}
+
+// labCaps are the lab's cap resets: those a scene seeds and those pressed.
+// A press that did not see the newest reset of its cap and repository is
+// refused as the store refuses it.
+type labCaps struct {
+	mu     sync.Mutex
+	resets []policy.CapReset
+}
+
+func (f *labCaps) ResetCap(_ context.Context, cap, repository, login string, seen int64) (policy.CapReset, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	newest := f.newest(cap, repository)
+	if newest != nil && newest.ID != seen {
+		return policy.CapReset{}, &policy.StaleResetError{Newest: *newest}
+	}
+	var top int64
+	for _, r := range f.resets {
+		top = max(top, r.ID)
+	}
+	r := policy.CapReset{ID: top + 1, Cap: cap, Repository: repository, Login: login, At: time.Now()}
+	f.resets = append([]policy.CapReset{r}, f.resets...)
+	return r, nil
+}
+
+func (f *labCaps) newest(cap, repository string) *policy.CapReset {
+	var newest *policy.CapReset
+	for i, r := range f.resets {
+		if r.Cap == cap && r.Repository == repository && (newest == nil || r.ID > newest.ID) {
+			newest = &f.resets[i]
+		}
+	}
+	return newest
+}
+
+func (f *labCaps) NewestCapReset(_ context.Context, cap, repository string, _ time.Time) (*policy.CapReset, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.newest(cap, repository), nil
+}
+
+func (f *labCaps) CapResets(_ context.Context, from, to time.Time) ([]policy.CapReset, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []policy.CapReset
+	for _, r := range f.resets {
+		if !r.At.Before(from) && r.At.Before(to) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 // labLedger is the lab's ledger: the costs days a scene sets, and the

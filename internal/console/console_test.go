@@ -781,7 +781,7 @@ func newRig(t *testing.T) *rig {
 		PublicURL: "https://console.example", ForgejoURL: fg.srv.URL, ForgejoPublicURL: "https://git.example",
 		ClientID: "cid", ClientSecret: "csecret", SessionKey: []byte("0123456789abcdef0123456789abcdef"),
 		Sessions: r.pg, Facts: fakeFacts{},
-		Tasks: r.pg, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.pg, Dependencies: r.pg, Receipts: r.pg,
+		Tasks: r.pg, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.pg, Caps: r.pg, Dependencies: r.pg, Receipts: r.pg,
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
 		Approvals: r.pg, Resources: r.resources, Alerts: r.pg,
 		DeploymentHealth: func(ctx context.Context, p kernel.Project, deployment, namespace string) (string, error) {
