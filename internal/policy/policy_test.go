@@ -552,14 +552,20 @@ func TestTakesHold(t *testing.T) {
 	}
 }
 
-// A day cap of 0 is a valid kill switch: every call is refused on the day.
+// A cap of 0 is a valid kill switch: every call is refused on the day or the month.
 func TestDayCapZeroStopsSpend(t *testing.T) {
 	d, err := Parse([]byte(strings.Replace(valid, "day_eur: 20", "day_eur: 0", 1)))
 	if err != nil || d.Budget.DayEUR != 0 {
 		t.Fatalf("day_eur 0 = (%+v, %v), want a valid kill switch", d.Budget, err)
 	}
-	var r *policy.Refusal
-	if _, err := policy.Fit(policy.Free{Task: 1, Day: 0, Month: 1, Project: inf}, policy.HoldRequest{Price: policy.Price{In: 1e-6, Out: 4e-6, MaxOutput: unbound}}); !errors.As(err, &r) || r.Decision != "refused_day_cap" {
-		t.Fatalf("Fit under a day cap of 0 = %v, want refused_day_cap", err)
+	price := policy.HoldRequest{Price: policy.Price{In: 1e-6, Out: 4e-6, MaxOutput: unbound}}
+	for want, free := range map[string]policy.Free{
+		policy.RefusedDayCap:   {Task: 1, Day: 0, Month: 1, Project: inf},
+		policy.RefusedMonthCap: {Task: 1, Day: 1, Month: 0, Project: inf},
+	} {
+		var r *policy.Refusal
+		if _, err := policy.Fit(free, price); !errors.As(err, &r) || r.Decision != want {
+			t.Fatalf("Fit under %+v = %v, want %s", free, err, want)
+		}
 	}
 }
