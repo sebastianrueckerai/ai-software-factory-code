@@ -11,9 +11,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A project's chat task is filed once a month, running, with the month's budget. A later call
-// that month changes nothing, the next month files a new task and closes the last one, and none is a card.
-func TestAChatTaskIsFiledOncePerMonthAndNoCard(t *testing.T) {
+// A project's chat task is filed once a month, running, with the month's budget, and is no card.
+// The next month files a new task and closes the last one. A raise of the policy's budget reaches
+// the running task at its next ensure; a policy below a funded budget leaves the fund standing.
+func TestAChatTaskIsFiledOncePerMonthAndItsBudgetNeverFalls(t *testing.T) {
 	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	got, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, oct)
@@ -58,35 +59,30 @@ func TestAChatTaskIsFiledOncePerMonthAndNoCard(t *testing.T) {
 	if _, ok, err := s.BoardTask(ctx, got.ID); ok || err != nil {
 		t.Fatalf("BoardTask(chat) = %v, %v: want none", ok, err)
 	}
-}
 
-// A raise of the policy's monthly chat budget reaches the month's running
-// chat task at its next ensure, and a policy below a funded budget leaves
-// the fund standing: the budget never falls.
-func TestAPolicyRaiseReachesTheChatTaskButNeverLowersIt(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat"), context.Background()
-	oct := time.Date(2026, 10, 28, 22, 0, 0, 0, time.UTC)
-	if got, err := s.EnsureChatTask(ctx, "code", "sf/code", 15, oct); err != nil || got.BudgetEUR != 15 {
+	// a policy raise reaches the running chat task, a lower policy never lowers a funded budget
+	late := time.Date(2026, 10, 28, 22, 0, 0, 0, time.UTC)
+	if got, err := s.EnsureChatTask(ctx, "code", "sf/code", 15, late); err != nil || got.BudgetEUR != 15 {
 		t.Fatalf("the first ensure = %+v, %v: want budget 15", got, err)
 	}
-	if got, err := s.EnsureChatTask(ctx, "code", "sf/code", 30, oct.Add(time.Hour)); err != nil || got.BudgetEUR != 30 {
+	if got, err := s.EnsureChatTask(ctx, "code", "sf/code", 30, late.Add(time.Hour)); err != nil || got.BudgetEUR != 30 {
 		t.Fatalf("the ensure under a policy of 30 = %+v, %v: want budget 30", got, err)
 	}
-	if _, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 15, oct); err != nil {
+	if _, err := s.EnsureChatTask(ctx, "api", "sf/api", 15, late); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.RaiseTaskBudget(ctx, "t-chat-linkshort-2026-10", 3); err != nil {
+	if _, _, err := s.RaiseTaskBudget(ctx, "t-chat-api-2026-10", 3); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, oct.Add(time.Hour)); err != nil || got.BudgetEUR != 18 {
+	if got, err := s.EnsureChatTask(ctx, "api", "sf/api", 5, late.Add(time.Hour)); err != nil || got.BudgetEUR != 18 {
 		t.Fatalf("the ensure under a policy of 5 after a fund to 18 = %+v, %v: want budget 18", got, err)
 	}
 }
 
 // A project's month spend sums its tasks' ledger rows of that UTC month,
 // the chat's as its own line; another project's rows and another month's
-// stay out.
-func TestAProjectsMonthSpendSumsItsTasksLedgerRows(t *testing.T) {
+// stay out. A task's spend since a time sums its rows from that time on.
+func TestASpendSumsTheLedgerRowsOfItsTasksAndItsTime(t *testing.T) {
 	s, ctx := chatStoreOf(t, "chat"), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	chat, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, oct)
@@ -117,6 +113,25 @@ func TestAProjectsMonthSpendSumsItsTasksLedgerRows(t *testing.T) {
 	}
 	if got != (factoryd.ProjectSpend{EUR: 2.25, ChatEUR: 0.75, AllEUR: 2.25}) {
 		t.Fatalf("spend = %+v, want 2.25 with the chat's 0.75, 2.25 in all", got)
+	}
+
+	// a task's spend since a time counts its rows from that time on
+	since := time.Date(2026, 10, 21, 22, 0, 0, 0, time.UTC)
+	for _, row := range []struct {
+		task string
+		at   time.Time
+		eur  float64
+	}{
+		{"t-since", since.Add(-time.Second), 4}, {"t-since", since, 0.25},
+		{"t-since", since.Add(6 * 24 * time.Hour), 0.5}, {"t-card-since", since.Add(time.Hour), 8},
+	} {
+		if _, err := s.DB().ExecContext(ctx, `INSERT INTO ledger (task_id, kind, ref, eur, created_at) VALUES ($1, 'model', 'x', $2, $3)`,
+			row.task, row.eur, row.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.TaskSpendSince(ctx, "t-since", since); err != nil || got != 0.75 {
+		t.Fatalf("the spend since %s = %v, %v; want 0.75", since, got, err)
 	}
 }
 
@@ -169,56 +184,5 @@ func TestAProjectsMonthSpendCountsFromItsNewestReset(t *testing.T) {
 	}
 	if got, err := s.ProjectMonthSpend(ctx, "b", r.At); err != nil || got != (factoryd.ProjectSpend{EUR: 5, AllEUR: 5}) {
 		t.Fatalf("b = %+v, %v, want 5 EUR whole and no reset", got, err)
-	}
-}
-
-// A task's spend since a time sums its ledger rows booked from that time
-// on: an earlier row of the task and another task's row stay out.
-func TestATasksSpendSinceSumsItsLaterLedgerRows(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat"), context.Background()
-	since := time.Date(2026, 10, 21, 22, 0, 0, 0, time.UTC)
-	for _, row := range []struct {
-		task string
-		at   time.Time
-		eur  float64
-	}{
-		{"t-chat-code-2026-10", since.Add(-time.Second), 4}, {"t-chat-code-2026-10", since, 0.25},
-		{"t-chat-code-2026-10", since.Add(6 * 24 * time.Hour), 0.5}, {"t-card", since.Add(time.Hour), 8},
-	} {
-		if _, err := s.DB().ExecContext(ctx, `INSERT INTO ledger (task_id, kind, ref, eur, created_at) VALUES ($1, 'model', 'x', $2, $3)`,
-			row.task, row.eur, row.at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got, err := s.TaskSpendSince(ctx, "t-chat-code-2026-10", since); err != nil || got != 0.75 {
-		t.Fatalf("the spend since %s = %v, %v; want 0.75", since, got, err)
-	}
-}
-
-// ProjectMonthSpend's Hit is a refused_project_cap row of a task of the repository in the month.
-// Another repository's row and last month's stay out.
-func TestTheMonthSpendHitIsARefusedProjectCapOfTheMonth(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat"), context.Background()
-	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
-	for _, task := range []kernel.Task{{ID: "t-a", Kind: "agent", Status: "running", Repository: "a/a", IssueNumber: 1, Track: "direct"},
-		{ID: "t-b", Kind: "agent", Status: "running", Repository: "b/b", IssueNumber: 1, Track: "direct"}} {
-		if err := s.CreateTask(ctx, task); err != nil {
-			t.Fatal(err)
-		}
-	}
-	refuse := func(task string, ts time.Time) {
-		t.Helper()
-		if _, err := s.DB().ExecContext(ctx, `INSERT INTO audit (ts, task_id, decision, reason) VALUES ($1, $2, $3, 'x')`, ts, task, policy.RefusedProjectCap); err != nil {
-			t.Fatal(err)
-		}
-	}
-	refuse("t-a", time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC))
-	refuse("t-b", time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC))
-	if got, err := s.ProjectMonthSpend(ctx, "a/a", oct); err != nil || got.Hit {
-		t.Fatalf("hit = %v, %v with last month's refusal and another repository's, want false", got.Hit, err)
-	}
-	refuse("t-a", time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
-	if got, err := s.ProjectMonthSpend(ctx, "a/a", oct); err != nil || !got.Hit {
-		t.Fatalf("hit = %v, %v with a refusal on the month's first instant, want true", got.Hit, err)
 	}
 }

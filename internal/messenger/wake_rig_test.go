@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -191,28 +190,11 @@ func wakeKeys(t *testing.T, s *factoryd.PGStore, repository string) []string {
 	return keys
 }
 
-// wakeCaseMarks counts the marks of cases among keys.
-func wakeCaseMarks(keys []string) int {
-	return len(slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return !strings.HasPrefix(k, "case:") }))
-}
-
 // wakeSetCursor sets repository's cursor back to id. SetWakeCursor only moves
 // the cursor forward, so this writes the row.
 func wakeSetCursor(t *testing.T, s *factoryd.PGStore, repository string, id int64) {
 	t.Helper()
 	if _, err := s.DB().ExecContext(t.Context(), `UPDATE chat_wake_cursor SET event_id = $2 WHERE repository = $1`, repository, id); err != nil {
 		t.Fatalf("set the cursor: %v", err)
-	}
-}
-
-// wakeEventually polls cond for up to 15 s.
-func wakeEventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("never happened: %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }
