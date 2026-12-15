@@ -26,8 +26,8 @@ func TestDeploysCountPerWeekAndLeadTimeRunsFromTheMerge(t *testing.T) {
 	lead("m4", 10, 7, 61)                                         // b6
 	projectRoll(t, s, "sf/code", "d-bare", "", utc(10, 8, 12, 0)) // b6, no commit
 	r := reportOf(t, s, "sf/code")
-	wantFigure(t, "deploys", r.Deploys, metrics.Figure{Value: 2, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{1, 0, 0, 1, 1, 1, 2}})
+	same(t, "deploys", r.Deploys, metrics.Figure{Value: 2, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{1, 0, 0, 1, 1, 1, 2}})
 	// window median of 60 and 61 minutes is 60.5, previous of 30 and 46 is 38
-	wantFigure(t, "lead time", r.LeadTime, metrics.Figure{Value: 60.5 * minute, Prev: 38 * minute, Has: true, PrevHas: true,
+	same(t, "lead time", r.LeadTime, metrics.Figure{Value: 60.5 * minute, Prev: 38 * minute, Has: true, PrevHas: true,
 		Weeks: [7]float64{21 * minute, 0, 0, 30 * minute, 46 * minute, 60 * minute, 61 * minute}})
 }

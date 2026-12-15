@@ -6,9 +6,9 @@ import (
 
 // Each project's rows answer its own report alone.
 func TestAProjectReportCountsOnlyItsOwnRepository(t *testing.T) {
-	s := spendFixture(t)
+	s := world(t)
 	put(t, s, card{id: "o2", repo: "sf/other", created: utc(10, 1, 8, 0), finished: utc(10, 2, 9, 0)})
-	alertRow(t, s, "escalation", "o2", utc(10, 2, 10, 0))
+	alertRow(t, s, "escalation", "o2", "", utc(10, 2, 10, 0))
 	projectRoll(t, s, "sf/other", "d-o", "co", utc(10, 2, 12, 0))
 	ciRun(t, s, "sf/other", "co", utc(10, 2, 9, 0), 500000)
 	r := reportOf(t, s, "sf/other")

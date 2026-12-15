@@ -13,6 +13,7 @@ Before the list: helpers_test.go, report_seed_test.go
 | Deploys and lead time | A deploy is a project roll in its week, and lead time runs from the card's first merge to the roll. | 6 — deploy count or lead time wrong | `delivery_test.go` |
 | Spend | Spend is the ledger euros per week, chat tasks included, and per card the median of ledger totals. | 6 — spend shown wrong | `spend_test.go` |
 | Tool and model spend | Tool euros split from text-model euros, and model euros share by class. | 6 — the mix shows a model as a tool or the reverse | `spend_test.go` |
+| `MetricsStore.ProjectMetrics`, every figure | Card cycle, change failure, reverts and refiles, time to restore, tokens per card, served by, interventions, escalated share, cases per card, cases by rung, human wait, case money, human blocked, review acceptance, self deploys, diff size and chat tool work compute from the factory's rows as derived by hand. | 6 — the page shows a wrong figure, and case money a wrong bill | `world_test.go` |
 | `HoldIntervalFact.Event` | A production hold is one events row, whichever retry records it first. | 2 — a retry records a hold twice and the wait doubles | `fact_events_test.go` |
 | `Passes.Run` | A pass run past its bound is cancelled, logged and flagged late. | 3 — a hung pass stops the loop with no flag | `passes_test.go` |
 | `AcquireWorkLock` | A second work lock waits until the first releases. | 1 — two factoryds run the work together | `worklock_test.go` |
