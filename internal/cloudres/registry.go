@@ -99,7 +99,7 @@ type Resource struct {
 	held bool
 }
 
-// Held reports whether the row holds a slot: requested and live always,
+// Holds reports whether the row holds a slot: requested and live always,
 // deleting only while a release still owns its retry (MarkHeld). An
 // exported view for callers outside the registry.
 func (r Resource) Holds() bool {
@@ -125,11 +125,6 @@ type Registry interface {
 	// MarkHeld keeps an open row counting against a cap while its release
 	// is still being retried; false when no such open row.
 	MarkHeld(ctx context.Context, id int64) (bool, error)
-	// MarkProviderGone ends that hold once the row's provider resource is
-	// answered absent: what remains of its commission waits on the
-	// provider alone, so it must not pin a cap any longer; false when no
-	// such open row.
-	MarkProviderGone(ctx context.Context, id int64) (bool, error)
 	// Adopt records providerID on a closed row of that kind that never had
 	// one (a create that landed after its row was closed) and restamps its
 	// deleted_at to now; false when no such row.
@@ -138,9 +133,6 @@ type Registry interface {
 	Open(ctx context.Context, project string) ([]Resource, error)
 	// OpenByOwner lists the open rows of one owner, oldest first.
 	OpenByOwner(ctx context.Context, project, ownerRef string) ([]Resource, error)
-	// HeldByOwner lists the rows of one owner that hold a slot (HeldStates),
-	// oldest first: what a cap counts and a release must still delete.
-	HeldByOwner(ctx context.Context, project, ownerRef string) ([]Resource, error)
 	// HeldOpen lists the project's open rows that hold a slot: requested
 	// and live, plus a deleting row whose release is still being retried
 	// (MarkHeld). What a cap counts.
@@ -232,15 +224,6 @@ func (p PG) MarkHeld(ctx context.Context, id int64) (bool, error) {
 	return affected(res, err)
 }
 
-// MarkProviderGone ends a deleting row's hold: its provider resource is
-// answered absent, so what remains of its commission waits on the provider
-// alone and no longer counts against a cap.
-func (p PG) MarkProviderGone(ctx context.Context, id int64) (bool, error) {
-	res, err := p.DB.ExecContext(ctx,
-		`UPDATE cloud_resources SET held = false WHERE id = $1 AND state = ANY($2)`, id, OpenStates)
-	return affected(res, err)
-}
-
 func affected(res sql.Result, err error) (bool, error) {
 	if err != nil {
 		return false, err
@@ -262,11 +245,6 @@ func (p PG) Open(ctx context.Context, project string) ([]Resource, error) {
 func (p PG) OpenByOwner(ctx context.Context, project, ownerRef string) ([]Resource, error) {
 	return p.query(ctx, `SELECT `+resourceColumns+` FROM cloud_resources
 		WHERE project = $1 AND owner_ref = $2 AND state = ANY($3) ORDER BY id`, project, ownerRef, OpenStates)
-}
-
-func (p PG) HeldByOwner(ctx context.Context, project, ownerRef string) ([]Resource, error) {
-	return p.query(ctx, `SELECT `+resourceColumns+` FROM cloud_resources
-		WHERE project = $1 AND owner_ref = $2 AND state = ANY($3) ORDER BY id`, project, ownerRef, HeldStates)
 }
 
 // HeldOpen lists the project's open rows that hold a slot: what a cap
@@ -390,21 +368,13 @@ func (m *Memory) Transition(ctx context.Context, id int64, to string) (bool, err
 }
 
 func (m *Memory) MarkHeld(ctx context.Context, id int64) (bool, error) {
-	return m.setHeld(id, true)
-}
-
-func (m *Memory) MarkProviderGone(ctx context.Context, id int64) (bool, error) {
-	return m.setHeld(id, false)
-}
-
-func (m *Memory) setHeld(id int64, held bool) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.rows[id]
 	if !ok || !slices.Contains(OpenStates, r.State) {
 		return false, nil
 	}
-	r.held = held
+	r.held = true
 	m.rows[id] = r
 	return true, nil
 }
@@ -416,12 +386,6 @@ func (m *Memory) Open(ctx context.Context, project string) ([]Resource, error) {
 func (m *Memory) OpenByOwner(ctx context.Context, project, ownerRef string) ([]Resource, error) {
 	return m.filter(func(r Resource) bool {
 		return r.Project == project && r.OwnerRef == ownerRef && slices.Contains(OpenStates, r.State)
-	}), nil
-}
-
-func (m *Memory) HeldByOwner(ctx context.Context, project, ownerRef string) ([]Resource, error) {
-	return m.filter(func(r Resource) bool {
-		return r.Project == project && r.OwnerRef == ownerRef && r.Holds()
 	}), nil
 }
 

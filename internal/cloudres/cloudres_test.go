@@ -355,6 +355,35 @@ func testStateMachine(t *testing.T, reg cloudres.Registry) {
 	if other, _ := reg.OpenByOwner(ctx, "agent", "1"); len(other) != 0 {
 		t.Fatalf("other project sees %+v", other)
 	}
+
+	// a cap counts requested and live rows, and a deleting one only while
+	// a release still retries it: the collector's own deletes hold no slot
+	requested, collecting, retried := insert(), insert(), insert()
+	reg.MarkHeld(ctx, collecting)
+	step(collecting, cloudres.StateDeleting, true)
+	step(retried, cloudres.StateDeleting, true)
+	if ok, err := reg.MarkHeld(ctx, retried); err != nil || !ok {
+		t.Fatalf("mark held = %v, %v", ok, err)
+	}
+	held := func() []int64 {
+		t.Helper()
+		rows, err := reg.HeldOpen(ctx, "ci")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		return ids
+	}
+	if got := held(); !slices.Equal(got, []int64{d, requested, retried}) {
+		t.Fatalf("held = %v, want %v", got, []int64{d, requested, retried})
+	}
+	step(retried, cloudres.StateDeleted, true)
+	if got := held(); !slices.Equal(got, []int64{d, requested}) {
+		t.Fatalf("held after the delete = %v, want %v", got, []int64{d, requested})
+	}
 }
 
 // The registry's states only move forward, on PG and on the Memory fake
