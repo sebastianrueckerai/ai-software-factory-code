@@ -1,9 +1,7 @@
 // Package signoztest is a fake SigNoz over HTTP for tests: the email and
 // password login of its v2 sessions API, the Alertmanager list of firing
-// alerts, and the v5 query_range of raw log rows and of a scalar count of
-// error spans (both empty), each behind the bearer the login hands out, and
-// scripted faults. A client under test logs in and reads through its real
-// code.
+// alerts behind the bearer the login hands out, and scripted faults. A
+// client under test logs in and reads through its real code.
 package signoztest
 
 import (
@@ -133,10 +131,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			s.mu.Unlock()
 			writeJSON(w, http.StatusOK, out)
 		}
-	case "POST /api/v5/query_range":
-		if s.authorized(w, r) {
-			s.query(w, body)
-		}
 	default:
 		http.Error(w, "no route "+r.Method+" "+r.URL.Path, http.StatusNotFound)
 	}
@@ -172,36 +166,6 @@ func (s *Server) authorized(w http.ResponseWriter, r *http.Request) bool {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"status": "error", "error": "unauthorized"})
 	}
 	return ok
-}
-
-func (s *Server) query(w http.ResponseWriter, body []byte) {
-	var q struct {
-		RequestType    string `json:"requestType"`
-		CompositeQuery struct {
-			Queries []struct {
-				Spec struct {
-					Signal string
-				}
-			}
-		} `json:"compositeQuery"`
-	}
-	if err := json.Unmarshal(body, &q); err != nil || len(q.CompositeQuery.Queries) != 1 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"status": "error", "error": "one builder query expected"})
-		return
-	}
-	spec := q.CompositeQuery.Queries[0].Spec
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	switch {
-	case spec.Signal == "logs" && q.RequestType == "raw":
-		rows := []any{}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]any{"type": "raw", "data": map[string]any{"results": []any{map[string]any{"queryName": "A", "rows": rows}}}}})
-	case spec.Signal == "traces" && q.RequestType == "scalar":
-		data := [][]any{}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]any{"type": "scalar", "data": map[string]any{"results": []any{map[string]any{"queryName": "A", "data": data}}}}})
-	default:
-		writeJSON(w, http.StatusBadRequest, map[string]any{"status": "error", "error": "unsupported query " + spec.Signal + "/" + q.RequestType})
-	}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

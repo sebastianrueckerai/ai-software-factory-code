@@ -13,10 +13,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,109 +25,22 @@ const bearerToken = "bearer-tok"
 // Registry is one fake registry holding images under the repositories of
 // the owner "sf".
 type Registry struct {
-	URL        string
-	User       string
-	Password   string
-	t          testing.TB
-	mu         sync.Mutex
-	entries    map[string]string
-	tokenReads int
-	requests   []Request
-	specs      map[string]http.HandlerFunc
-	handlers   *http.ServeMux
+	URL      string
+	User     string
+	Password string
+	t        testing.TB
+	mu       sync.Mutex
+	entries  map[string]string
 }
 
-// Request is one request the registry received.
-type Request struct {
-	Method string
-	Path   string // the path as sent, escaped
-}
-
-// String is "METHOD path".
-func (r Request) String() string { return r.Method + " " + r.Path }
-
-// New starts a registry that the test's end stops. Its credential is
-// User "puller" with Password "pull-pw".
+// New starts a registry that the test's end stops, with one pull account.
 func New(t testing.TB) *Registry {
 	t.Helper()
-	r := &Registry{User: "puller", Password: "pull-pw", t: t, entries: map[string]string{}, handlers: http.NewServeMux()}
-	srv := httptest.NewServer(r)
+	r := &Registry{User: "puller", Password: "pull-pw", t: t, entries: map[string]string{}}
+	srv := httptest.NewServer(http.HandlerFunc(r.serve))
 	t.Cleanup(srv.Close)
 	r.URL = srv.URL
 	return r
-}
-
-// ServeHTTP records the request, then answers it with what Handle set for
-// its path, or as the registry does.
-func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	r.mu.Lock()
-	r.requests = append(r.requests, Request{Method: req.Method, Path: req.URL.EscapedPath()})
-	h, pattern := r.handlers.Handler(req)
-	r.mu.Unlock()
-	if pattern != "" {
-		h.ServeHTTP(w, req)
-		return
-	}
-	r.serve(w, req)
-}
-
-// Requests are the requests received so far, the token endpoint's too.
-func (r *Registry) Requests() []Request {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.requests)
-}
-
-// Handle answers the requests that pattern (a net/http ServeMux pattern)
-// matches with h, in place of the registry. The request is recorded first.
-func (r *Registry) Handle(pattern string, h http.HandlerFunc) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.specs == nil {
-		r.specs = map[string]http.HandlerFunc{}
-	}
-	r.specs[pattern] = h
-	r.handlers.HandleFunc(pattern, h)
-}
-
-// Unhandle ends what Handle, Fail or FailTimes set for pattern: its
-// requests reach the registry again.
-func (r *Registry) Unhandle(pattern string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.specs, pattern)
-	r.handlers = http.NewServeMux()
-	for p, h := range r.specs {
-		r.handlers.HandleFunc(p, h)
-	}
-}
-
-// Fail answers the requests that pattern matches with the status and body.
-func (r *Registry) Fail(pattern string, status int, body string) {
-	r.Handle(pattern, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body) // a failed write reaches the client as a cut body
-	})
-}
-
-// FailTimes answers the first n requests that pattern matches with the
-// status and body, and the later ones as the registry does.
-func (r *Registry) FailTimes(pattern string, n int, status int, body string) {
-	var mu sync.Mutex
-	r.Handle(pattern, func(w http.ResponseWriter, req *http.Request) {
-		mu.Lock()
-		fail := n > 0
-		n--
-		mu.Unlock()
-		if !fail {
-			r.serve(w, req)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body) // a failed write reaches the client as a cut body
-	})
 }
 
 // Digest is the sha256 digest of body, as "sha256:<hex>".
@@ -181,9 +92,6 @@ func (r *Registry) Sign(key *ecdsa.PrivateKey, repository, digest string) {
 func (r *Registry) serve(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case req.URL.Path == "/v2/token":
-		r.mu.Lock()
-		r.tokenReads++
-		r.mu.Unlock()
 		if u, p, ok := req.BasicAuth(); !ok || u != r.User || p != r.Password {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
