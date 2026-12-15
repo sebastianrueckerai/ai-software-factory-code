@@ -884,16 +884,18 @@ func (r *rig) seedScene(s labScene) string {
 		r.objects[k] = []byte(v)
 	}
 	labObjects.Unlock()
-	// the fake answers a card's newest event by its place in the rows
+	// the store answers a card's newest event by its id: the rows go in
+	// oldest first
 	slices.SortStableFunc(s.events, func(a, b kernel.Event) int { return a.At.Compare(b.At) })
-	r.events.mu.Lock()
-	r.events.rows = nil
-	for i, e := range s.events {
-		e.ID, e.Repository = int64(i+1), repository
-		r.events.rows = append(r.events.rows, e)
+	if _, err := r.pg.DB().Exec(`TRUNCATE events RESTART IDENTITY`); err != nil {
+		panic(err)
 	}
-	r.events.next = int64(len(s.events))
-	r.events.mu.Unlock()
+	for _, e := range s.events {
+		e.Repository = repository
+		if _, err := r.pg.Record(context.Background(), e); err != nil {
+			panic(err)
+		}
+	}
 	r.chat.mu.Lock()
 	r.chat.msgs, r.chat.started, r.chat.proposals, r.chat.next = map[string][]factoryd.ChatMessage{}, nil, nil, int64(len(s.chat))
 	r.chat.titles, r.chat.seen, r.chat.cleared, r.chat.summaries, r.chat.compacts =

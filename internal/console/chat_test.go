@@ -1636,7 +1636,7 @@ func postFiles(r *rig, ck *http.Cookie, s *session, path string, form url.Values
 
 // chatRows holds the rows after before to exactly wants, each via chat by
 // login.
-func chatRows(t *testing.T, ev *fakeEvents, before int, login string, wants ...kernel.Event) {
+func chatRows(t *testing.T, ev rigEvents, before int, login string, wants ...kernel.Event) {
 	t.Helper()
 	rows := ev.all()[before:]
 	if len(rows) != len(wants) {

@@ -1325,7 +1325,7 @@ type rig struct {
 	resources  *fakeResources
 	alerts     *fakeAlerts
 	projects   *fakeProjects
-	events     *fakeEvents
+	events     rigEvents
 	chat       *fakeChat
 	chatTokens *fakeChatTokens
 	// deaths are the session death records by task id and session id
@@ -1621,7 +1621,6 @@ func newRig(t *testing.T) *rig {
 		}},
 		resources: &fakeResources{}, alerts: &fakeAlerts{}, projects: &fakeProjects{rows: projectRows()}, metrics: reader,
 		figures:     &fakeFigures{report: metricsFiguresReport()},
-		events:      &fakeEvents{bus: factoryd.NewEventBus()},
 		mirrors:     &fakeMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]forge.PushMirror{}},
 		routines:    &fakeRoutines{},
 		deps:        &fakeDeps{},
@@ -1629,6 +1628,8 @@ func newRig(t *testing.T) *rig {
 		repoWriters: repoWriters,
 		chatToken:   "chat-token",
 		pg:          rigStore(t)}
+	r.events = rigEvents{PGStore: r.pg, t: t, bus: factoryd.NewEventBus()}
+	r.pg.SetBus(r.events.bus)
 	r.chatTokens = &fakeChatTokens{}
 	r.chat = &fakeChat{tasks: r.tasks, chatTokens: r.chatTokens}
 	c, err := New(Config{
@@ -1645,7 +1646,7 @@ func newRig(t *testing.T) *rig {
 		ClusterFacts: func(ctx context.Context, taskID, sessionID string, since, until time.Time, hideCommand bool) (string, error) {
 			return factoryd.ClusterFactsReader{Store: rigCluster{r: r}, Live: rigLive{r}}.Text(ctx, taskID, sessionID, since, until, time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC), hideCommand)
 		},
-		Projects: r.projects, Events: r.events, Figures: r.figures, Bus: r.events.bus, Chat: r.chat, ChatTokens: r.chatTokens, Mirrors: r.mirrors, Routines: r.routines,
+		Projects: r.projects, Events: r.pg, Figures: r.figures, Bus: r.events.bus, Chat: r.chat, ChatTokens: r.chatTokens, Mirrors: r.mirrors, Routines: r.routines,
 		CardDigest: func(ctx context.Context, taskID string) (factoryd.CardDigest, error) {
 			k, _, err := r.tasks.Task(ctx, taskID)
 			return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,

@@ -98,7 +98,7 @@ func TestSetAutonomyFilesAndMergesAsTheApprover(t *testing.T) {
 		t.Fatalf("%d events, want 1: %+v", len(rows), rows)
 	}
 	equal(t, "the event", rows[0], kernel.Event{ID: rows[0].ID, At: rows[0].At, Repository: "demo-app/demo-app", Kind: kernel.EventAutonomyChanged,
-		Actor: "sebastian", Via: kernel.ViaButton, Detail: map[string]any{"from": "manual", "to": "full auto", "pr": int64(12)}})
+		Actor: "sebastian", Via: kernel.ViaButton, Detail: map[string]any{"from": "manual", "to": "full auto", "pr": float64(12)}})
 
 	r.c.cfg.CheckChange = func(context.Context, map[string][]byte) ([]string, error) {
 		return []string{"projects/demo-app.yaml: autonomy: no"}, nil

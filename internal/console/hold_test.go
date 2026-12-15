@@ -42,7 +42,7 @@ type replanCall struct {
 // holdAskRig is holdRig with the ask t-ask (#77) as the release keeper
 // files it for the plan t-pl (#12), the plan card itself, and a Replan
 // recorder.
-func holdAskRig(t *testing.T) (*rig, *fakeEvents, *[]deployCall, *[]replanCall) {
+func holdAskRig(t *testing.T) (*rig, rigEvents, *[]deployCall, *[]replanCall) {
 	t.Helper()
 	r, deploys := holdRig(t)
 	replans := &[]replanCall{}
