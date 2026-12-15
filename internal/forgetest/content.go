@@ -227,18 +227,6 @@ func (f *Forgejo) routeGit() {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
-	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/contents", func(w http.ResponseWriter, r *http.Request) {
-		repo := f.repo(w, r, "read")
-		if repo == nil {
-			return
-		}
-		out, ok := f.contentJSON(repo, cmpOr(r.URL.Query().Get("ref"), repo.DefaultBranch), "")
-		if !ok {
-			apiError(w, http.StatusNotFound, "object does not exist")
-			return
-		}
-		writeJSON(w, http.StatusOK, out)
-	})
 	// One commit of several files: create needs an absent file, update and
 	// delete the blob sha of the file they change. An empty repository
 	// takes its first commit on branch.
