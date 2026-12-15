@@ -256,19 +256,6 @@ func (g *GitHub) route() {
 		repo.Pulls = append(repo.Pulls, p)
 		writeJSON(w, http.StatusCreated, map[string]any{"number": p.Number, "html_url": "https://github.com/" + repo.Full + "/pull/" + itoa(p.Number)})
 	})
-	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{n}", func(w http.ResponseWriter, r *http.Request) {
-		repo := g.repoOf(w, r)
-		if repo == nil {
-			return
-		}
-		n := pathInt(r, "n")
-		if n < 1 || int(n) > len(repo.Pulls) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found", "status": "404"})
-			return
-		}
-		p := repo.Pulls[n-1]
-		writeJSON(w, http.StatusOK, map[string]any{"number": p.Number, "state": p.State, "merged": p.Merged})
-	})
 }
 
 // Edit runs fn while no request is served, for a test that reads or

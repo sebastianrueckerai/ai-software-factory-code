@@ -228,18 +228,6 @@ func (f *Forgejo) routePulls() {
 		}
 		writeJSON(w, http.StatusCreated, f.pullJSON(repo, is))
 	})
-	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/pulls/{n}/commits", func(w http.ResponseWriter, r *http.Request) {
-		repo, is := f.pullOf(w, r, "read")
-		if is == nil {
-			return
-		}
-		var out []map[string]any
-		for _, sha := range f.git.list(repo.Full(), is.Pull.HeadSHA, "^"+is.Pull.MergeBase) {
-			c, _ := f.git.commit(repo.Full(), sha)
-			out = append(out, f.commitJSON(repo, c, r.URL.Query().Get("files") != "false"))
-		}
-		page(f, w, r, out)
-	})
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/pulls/{n}/files", func(w http.ResponseWriter, r *http.Request) {
 		repo, is := f.pullOf(w, r, "read")
 		if is == nil {
@@ -336,47 +324,6 @@ func (f *Forgejo) routePulls() {
 		rv := Review{User: login, State: opt.Event, CommitID: cmpOr(opt.CommitID, is.Pull.HeadSHA), Body: opt.Body}
 		is.Pull.Reviews = append(is.Pull.Reviews, rv)
 		writeJSON(w, http.StatusOK, map[string]any{"id": f.id(), "state": rv.State, "commit_id": rv.CommitID, "body": rv.Body, "user": userJSON(login)})
-	})
-	// The update merges the base into the head branch, on the head's
-	// repository: a branch that holds the base already stays, and a
-	// conflict answers 409.
-	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/pulls/{n}/update", func(w http.ResponseWriter, r *http.Request) {
-		repo, is := f.pullOf(w, r, "read")
-		if is == nil {
-			return
-		}
-		p := is.Pull
-		if is.State != "open" {
-			apiError(w, http.StatusUnprocessableEntity, "the pull request is closed")
-			return
-		}
-		if rank := map[string]int{"write": 2, "admin": 3, "owner": 3}; rank[f.permission(f.caller(r), f.repos[p.HeadRepo])] < 2 {
-			apiError(w, http.StatusForbidden, "user may not update the head branch")
-			return
-		}
-		f.refreshPull(repo, is)
-		base := f.git.branch(repo.Full(), p.Base)
-		if len(f.git.list(repo.Full(), base, "^"+p.HeadSHA)) == 0 {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		if err := f.git.fetch(p.HeadRepo, repo.Full(), base, "refs/forgetest/base"); err != nil {
-			apiError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		sha, conflict, err := f.git.merge(p.HeadRepo, p.HeadSHA, base, "Merge branch '"+p.Base+"' into "+p.Head)
-		if err == nil && !conflict {
-			err = f.git.setRef(p.HeadRepo, "refs/heads/"+p.Head, sha)
-		}
-		switch {
-		case err != nil:
-			apiError(w, http.StatusInternalServerError, err.Error())
-		case conflict:
-			apiError(w, http.StatusConflict, "merge conflict")
-		default:
-			f.refreshPulls()
-			w.WriteHeader(http.StatusOK)
-		}
 	})
 }
 

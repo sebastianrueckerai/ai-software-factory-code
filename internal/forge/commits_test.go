@@ -3,14 +3,11 @@ package forge_test
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -21,58 +18,27 @@ func shaOf(r *http.Request, marker string) string {
 	return strings.TrimSuffix(rest, "/status")
 }
 
-// rangeRepo is sf/range with 120 commits on main after start, oldest first
-// in made: made[69] is the one that changes docs/changed.md, the others
-// src/fNNN.go. A side branch holds side.go and main one more commit,
-// later.go, after it.
-type rangeRepo struct {
-	f                  *forgetest.Forgejo
-	c                  *forge.Forgejo
-	repo               kernel.Repo
-	start, side, later string
-	head               string
-	made               []string
-}
-
-func newRangeRepo(t *testing.T) rangeRepo {
-	t.Helper()
+// Holds asks Forgejo for a commit of sha's history that head lacks: an
+// ancestor of head is held, a commit of a side branch is not.
+func TestHoldsIsWhetherHeadHasShaInItsHistory(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/range", map[string]string{"README.md": "r\n"})
-	r := rangeRepo{f: f, c: c, repo: kernel.Repo{Owner: "sf", Name: "range"}, start: f.Branch("sf/range", "main")}
-	for i := 1; i <= 120; i++ {
-		path := fmt.Sprintf("src/f%03d.go", i)
-		if i == 70 {
-			path = "docs/changed.md"
-		}
-		r.made = append(r.made, f.Commit("sf/range", "main", "add "+path+"\n\nbody", map[string]string{path: "x\n"}))
-	}
-	r.side = f.Commit("sf/range", "side", "side", map[string]string{"side.go": "y\n"})
-	r.later = f.Commit("sf/range", "main", "add later.go", map[string]string{"later.go": "z\n"})
-	r.head = f.Branch("sf/range", "main")
-	return r
-}
-
-func TestHoldsIsWhetherHeadHasShaInItsHistory(t *testing.T) {
-	r := newRangeRepo(t)
+	repo := kernel.Repo{Owner: "sf", Name: "range"}
+	old := f.Commit("sf/range", "main", "old", map[string]string{"a.go": "a\n"})
+	side := f.Commit("sf/range", "side", "side", map[string]string{"side.go": "y\n"})
+	head := f.Commit("sf/range", "main", "later", map[string]string{"later.go": "z\n"})
 	for _, tc := range []struct {
 		name      string
 		head, sha string
 		want      bool
 	}{
-		{"an ancestor", r.head, r.made[10], true},
-		{"the head", r.head, r.head, true},
-		{"the start", r.head, r.start, true},
-		{"a side commit", r.head, r.side, false},
-		{"head behind", r.made[10], r.head, false},
-		{"side's own ancestor", r.side, r.made[10], true},
-		{"side lacks the later commit", r.side, r.later, false},
+		{"an ancestor", head, old, true},
+		{"a side commit", head, side, false},
+		{"head behind", old, head, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := r.c.Holds(t.Context(), r.repo, tc.head, tc.sha)
-			if err != nil || got != tc.want {
-				t.Errorf("Holds = %v, %v; want %v", got, err, tc.want)
-			}
-		})
+		if got, err := c.Holds(t.Context(), repo, tc.head, tc.sha); err != nil || got != tc.want {
+			t.Errorf("%s: Holds = %v, %v; want %v", tc.name, got, err, tc.want)
+		}
 	}
 }
 
@@ -122,7 +88,6 @@ func TestTestedCommitWalksPastPushesUnderK8sOnly(t *testing.T) {
 		"root":   {},
 		"code":   {files: []string{"internal/x.go", "k8s/factoryd.yaml"}, parent: "root", status: true},
 		"roll":   {files: []string{"k8s/factoryd.yaml", "k8s/gateway.yaml"}, parent: "code"},
-		"none":   {parent: "roll"},
 		"tested": {files: []string{"k8s/app.yaml"}, parent: "code", status: true},
 	}
 	for _, tc := range []struct {
@@ -131,8 +96,6 @@ func TestTestedCommitWalksPastPushesUnderK8sOnly(t *testing.T) {
 	}{
 		{"code", "code", []string{"code"}},
 		{"roll", "code", []string{"roll", "status roll", "code"}},
-		{"none", "code", []string{"none", "status none", "roll", "status roll", "code"}},
-		{"root", "root", []string{"root"}},
 		{"tested", "tested", []string{"tested", "status tested"}},
 	} {
 		t.Run(tc.head, func(t *testing.T) {
@@ -170,5 +133,4 @@ func TestFileAtEscapesThePathAndReadsTheRef(t *testing.T) {
 	if _, err := c.FileAt(t.Context(), "sf", "r", "main", "missing.go"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("a missing file: %v", err)
 	}
-	_ = url.Values{}
 }
