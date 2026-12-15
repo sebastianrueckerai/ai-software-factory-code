@@ -3,8 +3,10 @@ package ladder_test
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A case opens once on its key: the same key again reads the standing case,
@@ -77,4 +79,65 @@ func (w *world) caseByID(id int64) factoryd.Case {
 		w.t.Fatal(err)
 	}
 	return c
+}
+
+// A card gets its limit of rung 1 steps over all its cases and not one more, also when several
+// check-ins ask for the last one at once: one gets it, the others are at the limit, and none fails.
+func TestACardGetsItsRung1LimitAndNotOneMore(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	const limit = 3
+	w.task("t-r1", "running")
+	first := w.openCase(factoryd.CaseOther, "t-r1", "the first stop")
+	second, _, err := w.pg.OpenCase(ctx, factoryd.Case{TaskID: "t-r1", Repository: demoRepo, Kind: factoryd.CaseGateStop, StateKey: "gate", Problem: "the second stop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().Add(time.Hour)
+	step := func(c factoryd.Case) factoryd.CaseStep {
+		return factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepInProgress, DueAt: &due}
+	}
+	for _, c := range []factoryd.Case{first, second} {
+		if id, atLimit, err := w.pg.StartRung1Step(ctx, "t-r1", limit, step(c)); err != nil || atLimit || id == 0 {
+			t.Fatalf("step %d of %d = %d, %v, %v; want it written", c.ID, limit, id, atLimit, err)
+		}
+	}
+	const racers = 6
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	got, refused := 0, 0
+	for range racers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id, atLimit, err := w.pg.StartRung1Step(ctx, "t-r1", limit, step(second))
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err != nil:
+				t.Errorf("a racing step failed: %v", err)
+			case atLimit && id == 0:
+				refused++
+			case !atLimit && id != 0:
+				got++
+			default:
+				t.Errorf("a racing step = %d, at limit %v", id, atLimit)
+			}
+		}()
+	}
+	wg.Wait()
+	if got != 1 || refused != racers-1 {
+		t.Fatalf("the race wrote %d steps and refused %d, want 1 and %d", got, refused, racers-1)
+	}
+	rung1 := 0
+	for _, c := range []factoryd.Case{first, second} {
+		for _, s := range w.steps(c.ID) {
+			if s.Rung == 1 {
+				rung1++
+			}
+		}
+	}
+	if rung1 != limit {
+		t.Fatalf("the card holds %d rung 1 steps, want its limit %d", rung1, limit)
+	}
 }
