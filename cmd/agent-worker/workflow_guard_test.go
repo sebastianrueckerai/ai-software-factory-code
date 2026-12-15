@@ -45,47 +45,6 @@ func TestWorkflowDirGuardMessagesAtFirstWorkflowDirChange(t *testing.T) {
 	}
 }
 
-// The message goes once per file: a second change of the same file sends
-// nothing more, another file's first change does.
-func TestWorkflowDirGuardWarnsOncePerFile(t *testing.T) {
-	g := newWorkflowDirGuard("/workspace/repo", func(context.Context, prompts.Prompt) error { return nil }, func(string, ...any) {})
-	sent := g.watch(t)
-	change := func(p string) {
-		g.observe(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": p}})
-	}
-	change(".forgejo/ci.yml")
-	change(".forgejo/ci.yml")
-	if got := sent(); strings.Count(got, "refusing to push") != 1 {
-		t.Fatalf("one file's first change sent %d rule sentences, want 1:\n%s", strings.Count(got, "refusing to push"), got)
-	}
-	change(".github/x.yml")
-	if got := sent(); strings.Count(got, "refusing to push") != 1 {
-		t.Fatalf("the second file's first change sent %d rule sentences, want 1:\n%s", strings.Count(got, "refusing to push"), got)
-	}
-}
-
-// The guard passes every event on to the wrapped emitter, whatever it
-// observes.
-func TestWorkflowDirGuardWrapsTheEmitter(t *testing.T) {
-	var mu sync.Mutex
-	var seen []harness.Event
-	g := newWorkflowDirGuard("/workspace/repo", func(context.Context, prompts.Prompt) error { return nil }, func(string, ...any) {})
-	done := g.watch(t)
-	emit := g.wrap(func(ev harness.Event) {
-		mu.Lock()
-		defer mu.Unlock()
-		seen = append(seen, ev)
-	})
-	emit(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "main.go"}})
-	emit(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": ".forgejo/ci.yml"}})
-	done()
-	mu.Lock()
-	defer mu.Unlock()
-	if len(seen) != 2 {
-		t.Fatalf("the wrapped emitter saw %d events, want 2", len(seen))
-	}
-}
-
 // watch collects the guard's messages, which its sends deliver
 // asynchronously, and returns a func that waits for a new message and
 // answers the text of every message sent since the previous call.

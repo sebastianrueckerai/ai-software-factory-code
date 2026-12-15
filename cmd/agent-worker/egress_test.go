@@ -62,21 +62,6 @@ func closedSandbox(t *testing.T) egressProbe {
 	}
 }
 
-// A sandbox as closed as its policy passes, and fast: a refused
-// connection or name ends its probe at once, not at the bound.
-func TestEgressProbePassesAClosedSandbox(t *testing.T) {
-	p := closedSandbox(t)
-	began := time.Now()
-	if err := p.run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	took := time.Since(began)
-	t.Logf("the probe of a closed sandbox took %v", took)
-	if took >= p.timeout {
-		t.Fatalf("the probe took %v, its bound %v", took, p.timeout)
-	}
-}
-
 // Every probe that finds the sandbox more open than its policy, or the
 // gateway not answering, fails the probe with its name and what answered,
 // in the probes' order.

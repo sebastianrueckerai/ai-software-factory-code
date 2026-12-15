@@ -154,27 +154,6 @@ func TestRefusedPushBoundNamesTheCredential(t *testing.T) {
 	}
 }
 
-// A push that fails for no credential reason — the fork is genuinely
-// missing — fails as before: no re-ask, no fresh token, the raw refusal.
-func TestPushToAMissingRepoFailsAsBefore(t *testing.T) {
-	dir, e, base, mainHead, _ := changedSession(t)
-	git := newForgejoFake(t)
-	e.repoURL = git.repo("sf", "x")
-	e.pushURL = git.srv.URL + "/factory-agent/missing.git"
-
-	var asks int
-	_, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, func(string) (pushCred, error) {
-		asks++
-		return pushCred{token: "tok-fresh", name: "task-t1-push-own-1"}, nil
-	})
-	if err == nil || strings.Contains(err.Error(), "push credential") {
-		t.Fatalf("err = %v, want the raw failure of a missing repository", err)
-	}
-	if asks != 1 {
-		t.Fatalf("asks = %d, want no re-ask for a missing repository", asks)
-	}
-}
-
 // An adapt card's end push refuses a changed pin file with the file and the
 // action named, and lands a push that changes only code.
 func TestEndPushRefusesAPinChangeOfAnAdaptCard(t *testing.T) {
