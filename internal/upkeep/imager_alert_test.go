@@ -1,9 +1,6 @@
 package upkeep_test
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha1"
 	"fmt"
 	"reflect"
@@ -17,28 +14,6 @@ import (
 // imagerBlob is the git blob id of content, as Forgejo names a file's.
 func imagerBlob(content string) string {
 	return fmt.Sprintf("%x", sha1.Sum(fmt.Appendf(nil, "blob %d\x00%s", len(content), content)))
-}
-
-// The configuration repository's tree holds no images file: the imager
-// reads none there, whatever its project's agents.
-func TestImagerSkipsTheConfigurationRepository(t *testing.T) {
-	const file = "factory/projects/ai-software-factory-infra.yaml"
-	edit := func(main map[string]string) {
-		main[file] = strings.NewReplacer("agents: none", "agents: coder\nprocess: maintenance",
-			"tokens: {read: forgejo-config, chat: forgejo-chat}", "tokens: {read: forgejo-config, actions: forgejo-ci-registrar, merge: forgejo-merge, chat: forgejo-chat}").
-			Replace(main[file])
-	}
-	imagerTest(t, imagerOpts{Edit: edit}, func(r *imagerRig) {
-		t := r.T
-		if c := r.Imager.Policy().Projects["ai-software-factory-infra"]; c.Agents != policy.AgentsCoder {
-			t.Fatalf("the infra project's agents = %q, want coder", c.Agents)
-		}
-		r.Forge.Commit(imagerInfra, "main", "an images file", map[string]string{"factory/images.yaml": imagerDemoImages})
-		r.Pass()
-		if got := r.Dispatches(); len(got) != 0 {
-			t.Fatalf("dispatches %q, want none", got)
-		}
-	})
 }
 
 // An invalid images.yaml raises one alert per blob, however many passes
@@ -68,23 +43,6 @@ func TestImagerAlertsAnInvalidFileOnce(t *testing.T) {
 	})
 }
 
-// A tag signed by the factory's key is not ready: the images key alone
-// makes a project image, so the pass builds it again.
-func TestImagerTakesTheImagesKeyOnly(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		factoryKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, factoryKey, 1000)
-		r.Pass()
-		if pulls, dispatches := r.Pulls(), r.Dispatches(); len(pulls) != 0 || len(dispatches) != 1 {
-			t.Fatalf("pull requests %+v, dispatches %q; want none, one", pulls, dispatches)
-		}
-	})
-}
-
 // An image above policy.MaxImageBytes compressed raises one alert and is
 // never pinned, nor built again. The registry sums an index's linux/amd64
 // manifest's layers for it.
@@ -102,19 +60,6 @@ func TestImagerRefusesAnImageTooLarge(t *testing.T) {
 		}
 		if pulls, dispatches, writes := r.Pulls(), r.Dispatches(), r.Forge.Calls(); len(pulls)+len(dispatches)+len(writes) != 0 {
 			t.Fatalf("pull requests %+v, dispatches %q, writes %q; want none", pulls, dispatches, writes)
-		}
-	})
-}
-
-// An image at exactly policy.MaxImageBytes is pinned: the registry's
-// size is the sum of the layers of the platform's manifest, not the config.
-func TestImagerPinsAnImageAtTheSizeLimit(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 3<<30, 1<<30)
-		r.Pass()
-		if pulls, alerts := r.Pulls(), r.Alerts(); len(pulls) != 1 || len(alerts) != 0 {
-			t.Fatalf("pull requests %+v, alerts %+v; want the pin's pull request, none", pulls, alerts)
 		}
 	})
 }

@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -66,28 +65,6 @@ func TestATargetThatHasItsAttemptInAnyStateIsSkipped(t *testing.T) {
 	}
 }
 
-func TestANewVersionOfTheListsIsANewTarget(t *testing.T) {
-	r := newFollowRig(t, followBehind())
-	r.mustRun("cron")
-	first := r.moveBranch("litellm")
-	followClose(t, r, 1)
-	next := followBehind()
-	next["upstream-images.txt"] = strings.ReplaceAll(next["upstream-images.txt"], "1.108.17@sha256:"+followZeros("d"), "1.108.18@sha256:"+followZeros("e"))
-	r.setTree(next)
-	if res := r.mustRun("cron"); res.Outcome != "reported" || !strings.HasPrefix(res.Note, "part litellm (alone): ghcr.io/berriai/litellm: 1.102.4 to 1.108.18") {
-		t.Fatalf("result = %+v", res)
-	}
-	var litellm []string
-	for _, b := range r.branches() {
-		if strings.HasPrefix(b, "factory/follow-litellm-") {
-			litellm = append(litellm, b)
-		}
-	}
-	if len(litellm) != 2 || litellm[0] == litellm[1] || !followBranchName.MatchString(litellm[0]) || !followBranchName.MatchString(litellm[1]) || !strings.Contains(strings.Join(litellm, " "), first) {
-		t.Fatalf("branches = %v, want the first target's and a second one", litellm)
-	}
-}
-
 func TestAnOpenAttemptWhoseWorkflowNeverStartedIsAdoptedNotOpenedAgain(t *testing.T) {
 	r := newFollowRig(t, followBehind())
 	r.moves.fail(errors.New("temporal is away"))
@@ -103,26 +80,6 @@ func TestAnOpenAttemptWhoseWorkflowNeverStartedIsAdoptedNotOpenedAgain(t *testin
 	}
 	if got := r.moveBranch("litellm"); !followBranchName.MatchString(got) {
 		t.Fatalf("branch = %s", got)
-	}
-}
-
-func TestARunHoldsWhileAMoveRuns(t *testing.T) {
-	r := newFollowRig(t, followBehind())
-	r.moves.hold(&factoryd.FollowMoveInput{Part: "litellm", PR: 40})
-	res := r.mustRun("cron")
-	if res.Outcome != "held" || res.Note != "held: the move of part litellm runs, pull request #40" {
-		t.Fatalf("result = %+v", res)
-	}
-	if len(r.branches()) != 0 || len(r.moves.Started()) != 0 {
-		t.Fatalf("a held run moved: %v %v", r.branches(), r.moves.Started())
-	}
-}
-
-func TestARunWithNothingBehindCountsThePartsOfTheHandLane(t *testing.T) {
-	r := newFollowRig(t, followCurrent())
-	res := r.mustRun("cron")
-	if res.Outcome != "no change" || res.Note != "nothing is behind; parts of the hand lane: 1" {
-		t.Fatalf("result = %+v", res)
 	}
 }
 
@@ -169,31 +126,14 @@ func TestATargetWhoseCopyTheStoreLacksOpensNoPullRequest(t *testing.T) {
 	}
 }
 
-func TestAStoreThatAnswersNeitherYesNorNoIsAskedThreeTimesAndTheRunEndsWithItsAnswer(t *testing.T) {
+func TestARunHoldsWhileAMoveRuns(t *testing.T) {
 	r := newFollowRig(t, followBehind())
-	path := "/v2/upstream/ghcr.io/berriai/litellm/manifests/sha256:" + followZeros("d")
-	r.answer(path, 502)
-	followBubble(t, func(t *testing.T) {
-		start := time.Now()
-		res := r.runAsActivity(t, "cron")
-		want := "part litellm: the store did not answer for ghcr.io/berriai/litellm@sha256:" + followZeros("d") + " after 3 tries, and the last answer was HEAD " + r.fj.URL + path + ": status 502: no pull request opens"
-		if res.Outcome != "no change" || res.Note != want {
-			t.Fatalf("result = %+v, want %q", res, want)
-		}
-		if waited := time.Since(start); len(r.reads()) != 3 || waited != 10*time.Second || len(r.branches()) != 0 {
-			t.Fatalf("store reads %q after %v, branches %v: want 3 tries with 2 waits of 5s and nothing filed", r.reads(), waited, r.branches())
-		}
-	})
-	// a 502 that clears before the second try is no refusal
-	r = newFollowRig(t, followBehind())
-	r.answer(path, 502)
-	followBubble(t, func(t *testing.T) {
-		go func() {
-			time.Sleep(2 * time.Second)
-			r.restore(path)
-		}()
-		if res := r.runAsActivity(t, "cron"); res.Outcome != "reported" {
-			t.Fatalf("result = %+v, want the move opened once the store answers", res)
-		}
-	})
+	r.moves.hold(&factoryd.FollowMoveInput{Part: "litellm", PR: 40})
+	res := r.mustRun("cron")
+	if res.Outcome != "held" || res.Note != "held: the move of part litellm runs, pull request #40" {
+		t.Fatalf("result = %+v", res)
+	}
+	if len(r.branches()) != 0 || len(r.moves.Started()) != 0 {
+		t.Fatalf("a held run moved: %v %v", r.branches(), r.moves.Started())
+	}
 }

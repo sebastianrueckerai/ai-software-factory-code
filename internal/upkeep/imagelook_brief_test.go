@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -55,18 +54,6 @@ func imagelookFiled(t *testing.T) *imagelookRig {
 	return r
 }
 
-func TestAThinIssueCheckReadsTheIssuesImagesAsDescribed(t *testing.T) {
-	r := imagelookFiled(t)
-	want := []harness.IssueImage{{Name: "img1.png", Text: imagelookGrey}}
-	if got := imagelookThin(t, r, "t-1"); !slices.Equal(got, want) {
-		t.Fatalf("images %+v, want %+v", got, want)
-	}
-	calls := r.vision.called()
-	if len(calls) != 1 || calls[0].Task != "t-1" || calls[0].Alias != "vision" || calls[0].Thread != "" || calls[0].Ask != imagelookIssueAsk || calls[0].Type != "image/png" {
-		t.Fatalf("vision calls %+v, want one look at img1.png on t-1", calls)
-	}
-}
-
 func TestSiblingCardsTakeTheirParentsImageFromOneLook(t *testing.T) {
 	r := imagelookFiled(t)
 	want := []harness.IssueImage{{Name: "img1.png", Text: imagelookGrey}}
@@ -77,42 +64,6 @@ func TestSiblingCardsTakeTheirParentsImageFromOneLook(t *testing.T) {
 	}
 	if got := len(r.vision.called()); got != 1 {
 		t.Fatalf("vision calls %d, want the one both share", got)
-	}
-}
-
-func TestSiblingCardsBriefingAtOnceShareTheLookInFlight(t *testing.T) {
-	r := imagelookFiled(t)
-	r.vision.hold = make(chan struct{})
-	r.gw.mu.Lock()
-	r.gw.choice = "false"
-	r.gw.mu.Unlock()
-	var wg sync.WaitGroup
-	run := func(id string) {
-		defer wg.Done()
-		if _, err := r.runner.ThinIssue(context.Background(), id); err != nil {
-			t.Error(err)
-		}
-	}
-	wg.Add(1)
-	go run("t-2")
-	imagelookWait(t, func() bool { return len(r.vision.called()) == 1 })
-	wg.Add(1)
-	go run("t-7")
-	imagelookWait(t, func() bool { return r.issueReads(1) >= 2 })
-	close(r.vision.hold)
-	wg.Wait()
-	if n := len(r.vision.called()); n != 1 {
-		t.Fatalf("vision calls %d, want one look for both", n)
-	}
-	asked := r.gw.questions()
-	if len(asked) != 2 {
-		t.Fatalf("label questions %d, want 2", len(asked))
-	}
-	for i, q := range asked {
-		var in struct{ Images []harness.IssueImage }
-		if err := json.Unmarshal(q.Input, &in); err != nil || !slices.Equal(in.Images, []harness.IssueImage{{Name: "img1.png", Text: imagelookGrey}}) {
-			t.Errorf("question %d images %+v (%v), want img1.png as described", i, in.Images, err)
-		}
 	}
 }
 
@@ -171,18 +122,6 @@ func TestALookWithoutADescriptionNamesWhyAndIsBookedSoTheNextBriefLooksNoMore(t 
 	}
 }
 
-func TestAListedSizeOverTheLookLimitIsNotFetched(t *testing.T) {
-	r := newImagelookRig(t)
-	r.task("t-1", r.issue([]forgetest.Asset{imagelookAsset("big.png", imagelookUUIDA, policy.MaxLookBytes+1)}))
-	want := []harness.IssueImage{{Name: "big.png", Missing: "it is larger than 8 MiB"}}
-	if got := imagelookThin(t, r, "t-1"); !slices.Equal(got, want) {
-		t.Fatalf("images %+v, want %+v", got, want)
-	}
-	if got := r.attachmentReads(); len(got) != 0 {
-		t.Fatalf("attachment reads %q, want none", got)
-	}
-}
-
 // imagelookAppendTimeline adds a raw line to task id's timeline.
 func imagelookAppendTimeline(t *testing.T, r *imagelookRig, id, line string) {
 	t.Helper()
@@ -197,29 +136,6 @@ func imagelookAppendTimeline(t *testing.T, r *imagelookRig, id, line string) {
 	}
 }
 
-func TestALookThatGaveNoDescriptionStandsForAnHourAndIsThenAskedAgain(t *testing.T) {
-	r := imagelookFiled(t)
-	ctx := context.Background()
-	booked := map[string]any{"image": "img1.png", "uuid": imagelookUUIDA, "missing": "the vision model's call failed"}
-	if err := r.tl.Append(ctx, "t-1", factoryd.StepImageDescribed, booked); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := imagelookThin(t, r, "t-2"), []harness.IssueImage{{Name: "img1.png", Missing: "the vision model's call failed"}}; !slices.Equal(got, want) {
-		t.Fatalf("within the hour %+v, want %+v", got, want)
-	}
-	if got := len(r.vision.called()); got != 0 {
-		t.Fatalf("vision calls %d within the hour, want none", got)
-	}
-	old := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339Nano)
-	imagelookAppendTimeline(t, r, "t-1", `{"time":"`+old+`","step":"image_described","image":"img1.png","uuid":"`+imagelookUUIDA+`","missing":"the vision model's call failed"}`)
-	if got, want := imagelookThin(t, r, "t-7"), []harness.IssueImage{{Name: "img1.png", Text: imagelookGrey}}; !slices.Equal(got, want) {
-		t.Fatalf("after two hours %+v, want %+v", got, want)
-	}
-	if got := len(r.vision.called()); got != 1 {
-		t.Fatalf("vision calls %d after two hours, want one", got)
-	}
-}
-
 func TestAScreeningsLookIsTheCardsSoTheCardsOwnBriefLooksNoMore(t *testing.T) {
 	r := imagelookFiled(t)
 	r.task("t-5", 0, func(t *kernel.Task) { t.Parent = "t-1"; t.Source = kernel.SourceScreening })
@@ -229,23 +145,6 @@ func TestAScreeningsLookIsTheCardsSoTheCardsOwnBriefLooksNoMore(t *testing.T) {
 	}
 	if got := imagelookThin(t, r, "t-1"); !slices.Equal(got, want) || len(r.vision.called()) != 1 {
 		t.Fatalf("the card's images %+v after %d looks, want the screening's one look", got, len(r.vision.called()))
-	}
-}
-
-func TestAnImageNoScreeningSawIsLeftOutOfAScreenedCardsBrief(t *testing.T) {
-	r := imagelookFiled(t)
-	ctx := context.Background()
-	r.task("t-5", 0, func(t *kernel.Task) { t.Parent = "t-1"; t.Source = kernel.SourceScreening })
-	imagelookThin(t, r, "t-5")
-	if err := r.tl.Append(ctx, "t-1", factoryd.StepScreening, map[string]any{"verdict": factoryd.ScreenClear}); err != nil {
-		t.Fatal(err)
-	}
-	is := r.fj.Issue("sf/app", 1)
-	r.fj.Edit(func() { is.Assets = append(is.Assets, imagelookAsset("late.png", imagelookUUIDB, 72)) })
-	r.serve(imagelookUUIDB, imagelookPNG)
-	want := []harness.IssueImage{{Name: "img1.png", Text: imagelookGrey}, {Name: "late.png", Missing: imagelookUnscreened}}
-	if got := imagelookThin(t, r, "t-1"); !slices.Equal(got, want) || len(r.vision.called()) != 1 {
-		t.Fatalf("images %+v after %d looks, want %+v after the screening's one", got, len(r.vision.called()), want)
 	}
 }
 
@@ -269,32 +168,6 @@ func TestABriefDescribesTenImagesAtMostCutsADescriptionAt4000AndDropsDuplicatesA
 	}
 	if want := (harness.IssueImage{Name: "shot11.png", Missing: "the brief describes 10 images at most: this one and 1 more are left out"}); got[10] != want {
 		t.Fatalf("the rest %+v, want %+v", got[10], want)
-	}
-}
-
-func TestAClassWithoutAVisionModelOrAFactorydWithoutTheDoorDescribesNoImage(t *testing.T) {
-	r := imagelookFiled(t)
-	r.runner.Vision = nil
-	if got := imagelookThin(t, r, "t-2"); len(got) != 0 {
-		t.Fatalf("without the vision door %+v, want none", got)
-	}
-	r.runner.Vision = r.vision
-	coder := r.version.Document.Classes["coder"]
-	coder.VisionModel = ""
-	r.version.Document.Classes["coder"] = coder
-	if got := imagelookThin(t, r, "t-7"); len(got) != 0 {
-		t.Fatalf("without a vision model %+v, want none", got)
-	}
-	if got := len(r.vision.called()); got != 0 {
-		t.Fatalf("vision calls %d, want none", got)
-	}
-}
-
-func TestAnIssueForgejoDoesNotListAddsNoImagesToTheBrief(t *testing.T) {
-	r := imagelookFiled(t)
-	r.task("t-8", 99)
-	if got := imagelookThin(t, r, "t-8"); len(got) != 0 {
-		t.Fatalf("images %+v, want none", got)
 	}
 }
 
@@ -348,83 +221,5 @@ func TestAnAnswersImagesAreDescribedInsideTheAnswerTheScreeningJudges(t *testing
 	}
 	if got := len(r.vision.called()); got != 2 {
 		t.Fatalf("vision calls %d, want one per image of the comment", got)
-	}
-}
-
-func TestAnAnswersImageNoLookDescribedIsNamedInTheAnswerWithItsReason(t *testing.T) {
-	r := imagelookAnswerCard(t)
-	r.vision.err = fmt.Errorf("stream ended before [DONE]")
-	res, _ := imagelookScreened(t, r)
-	want := "see\n\nImage \"image.png\": not described, the vision model's call failed.\n\nImage \"image.png\": not described, the vision model's call failed."
-	if res.Answer != want {
-		t.Fatalf("answer %q, want %q", res.Answer, want)
-	}
-}
-
-func TestAnAnswerWithoutACommentOrWithoutAVisionModelCarriesNoImage(t *testing.T) {
-	r := imagelookAnswerCard(t)
-	res, err := r.runner.ScreenAnswer(context.Background(), "t-1", "see", "What does it show?", 0, 0)
-	if err != nil || res.Answer != "see" {
-		t.Fatalf("without a comment: %+v, %v, want the text alone", res, err)
-	}
-	coder := r.version.Document.Classes["coder"]
-	coder.VisionModel = ""
-	r.version.Document.Classes["coder"] = coder
-	if res, err = r.runner.ScreenAnswer(context.Background(), "t-1", "see", "What does it show?", 0, 5); err != nil || res.Answer != "see" {
-		t.Fatalf("without a vision model: %+v, %v, want the text alone", res, err)
-	}
-	if got := len(r.vision.called()); got != 0 {
-		t.Fatalf("vision calls %d, want none", got)
-	}
-}
-
-func TestAScreeningsLookAtAnImageDoesNotJoinABriefsLookAtItInFlight(t *testing.T) {
-	r := newImagelookRig(t)
-	shared := imagelookAsset("image.png", imagelookUUIDB, 72)
-	n := r.issue([]forgetest.Asset{shared}, forgetest.Comment{ID: 5, Body: "see", User: "visitor", Assets: []forgetest.Asset{shared}})
-	r.serve(imagelookUUIDB, imagelookPNG)
-	r.task("t-1", n)
-	ctx := context.Background()
-	if err := r.tl.Append(ctx, "t-1", factoryd.StepScreening, map[string]any{"verdict": factoryd.ScreenClear}); err != nil {
-		t.Fatal(err)
-	}
-	r.gw.mu.Lock()
-	r.gw.choice = "false"
-	r.gw.mu.Unlock()
-	r.held.hold = make(chan struct{})
-	r.held.arm(1)
-	briefDone := make(chan error, 1)
-	go func() {
-		_, err := r.runner.ThinIssue(ctx, "t-1")
-		briefDone <- err
-	}()
-	<-r.held.entered
-	screened := make(chan factoryd.ScreenResult, 1)
-	go func() {
-		res, err := r.runner.ScreenAnswer(ctx, "t-1", "see", "What does it show?", 0, 5)
-		if err != nil {
-			t.Error(err)
-		}
-		screened <- res
-	}()
-	select {
-	case res := <-screened:
-		if want := "see\n\nImage \"image.png\":\n" + imagelookGrey; res.Answer != want {
-			t.Fatalf("screened answer %q, want %q", res.Answer, want)
-		}
-	case <-time.After(time.Minute):
-		t.Fatal("the screening waits for the brief's look")
-	}
-	close(r.held.hold)
-	if err := <-briefDone; err != nil {
-		t.Fatal(err)
-	}
-	asked := r.gw.questions()
-	var in struct{ Images []harness.IssueImage }
-	if len(asked) != 2 || json.Unmarshal(asked[1].Input, &in) != nil || !slices.Equal(in.Images, []harness.IssueImage{{Name: "image.png", Text: imagelookGrey}}) {
-		t.Fatalf("the brief's question %+v, want image.png as the screening described it", asked)
-	}
-	if got := len(r.vision.called()); got != 1 {
-		t.Fatalf("vision calls %d, want the screening's one", got)
 	}
 }

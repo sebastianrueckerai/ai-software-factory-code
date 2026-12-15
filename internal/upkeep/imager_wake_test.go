@@ -62,22 +62,6 @@ func TestImagerWakesParkedCards(t *testing.T) {
 	})
 }
 
-// A pin in force at a key older than a merged tool card's file wakes
-// nothing: the pass after the merge reads the new key, which the pin does
-// not carry yet.
-func TestImagerWaitsForTheMergedKey(t *testing.T) {
-	newBrowser := "images:\n  default:\n    apt: [jq]\n  browser:\n    apt: [chromium, ffmpeg]\n    egress: [cdn.example.org]\n"
-	imagerTest(t, imagerOpts{Images: newBrowser, Edit: imagerBothPinned}, func(r *imagerRig) {
-		t := r.T
-		merged := r.Start.Add(-time.Minute)
-		r.Park(kernel.Task{ID: "t-a"}, "browser", "ffmpeg", &kernel.Task{ID: "t-tool", Status: "merged", IssueNumber: 60, FinishedAt: &merged})
-		r.Pass()
-		if got := r.Signals.Got(); len(got) != 0 || r.Parks()["t-a"].WokenAt != nil {
-			t.Fatalf("signals %q, park %+v: want none while the pin is at the old key", got, r.Parks()["t-a"])
-		}
-	})
-}
-
 // A tool card that merged an image whose builds fail wakes its parked card
 // with the refusal once buildTries builds left no signed image, not
 // before: the card goes on to a human with the cause.

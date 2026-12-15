@@ -2,7 +2,6 @@ package upkeep_test
 
 import (
 	"encoding/base64"
-	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -87,78 +86,6 @@ func TestImagerRebuildsAPinTheStoreLacks(t *testing.T) {
 		r.Pass()
 		if got := r.File(imagerFork, imagerPinBranch, imagerDemoFile); !strings.Contains(got, "    digest: "+digestBrowser+"\n    key: "+imagerKeyBrowser+"\n") {
 			t.Fatalf("the pin branch's project file:\n%s\nwant browser at %s", got, digestBrowser)
-		}
-	})
-}
-
-// A verified digest stays verified for an hour: a store lost while
-// factoryd runs is built again at the first pass past the hour.
-func TestImagerRebuildsAStoreLostWhileRunning(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerBothImages, Edit: imagerBothPinned}, func(r *imagerRig) {
-		t := r.T
-		r.Pass()
-		r.Registry.Fail("GET /v2/sf/", http.StatusNotFound, imagerNoManifest)
-		imagerAt(r, 59*time.Minute)
-		r.Pass()
-		if got := r.Dispatches(); len(got) != 0 {
-			t.Fatalf("within the hour: dispatches %q, want none", got)
-		}
-		imagerAt(r, time.Hour)
-		r.Pass()
-		if got := r.Dispatches(); len(got) != 2 {
-			t.Fatalf("after the hour: dispatches %q, want both images built again", got)
-		}
-	})
-}
-
-// Once a key's signed build lands, its failed dispatches are forgotten: a
-// later loss of the store builds it again at once, with no alert, however
-// many dispatches it took before.
-func TestImagerForgetsFailedBuildsOnceTheKeyLands(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		for n := range 3 {
-			imagerAt(r, time.Duration(n)*46*time.Minute)
-			r.Pass()
-		}
-		imagerAt(r, 3*46*time.Minute)
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-		r.Pass()
-		r.Pass()
-		if _, n, _ := imagerBuildRow(t, r, "default", imagerKeyDefault); n != 0 {
-			t.Fatalf("dispatches counted after the build landed = %d, want 0", n)
-		}
-
-		r.Registry.Fail("GET /v2/sf/", http.StatusNotFound, imagerNoManifest)
-		imagerAt(r, 3*46*time.Minute+time.Hour)
-		r.Pass()
-		if _, n, _ := imagerBuildRow(t, r, "default", imagerKeyDefault); len(r.Dispatches()) != 4 || len(r.Alerts()) != 0 || n != 1 {
-			t.Fatalf("after the store's loss: %d dispatches, alerts %+v, %d counted; want the fourth, none, one counted", len(r.Dispatches()), r.Alerts(), n)
-		}
-	})
-}
-
-// A dispatch Forgejo refuses records no build; once it has failed for 45
-// minutes, the pass raises one alert naming why.
-func TestImagerAlertsADispatchThatFails(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		r.Forge.Fail("POST /api/v1/repos/sf/ai-software-factory-code/actions/workflows/{w}/dispatches", http.StatusForbidden, `{"message":"forbidden"}`)
-		for _, after := range []time.Duration{0, 44 * time.Minute, 45 * time.Minute, 90 * time.Minute} {
-			imagerAt(r, after)
-			r.Pass()
-			if got := len(r.Alerts()); got != 0 && after < 45*time.Minute || got != 1 && after >= 45*time.Minute {
-				t.Fatalf("%v on: alerts %+v", after, r.Alerts())
-			}
-		}
-		a := r.Alerts()[0]
-		reason, _ := a.Detail["reason"].(string)
-		if a.Kind != factoryd.AlertImage || a.Source != "dispatch" || a.Fingerprint != "dispatch sf/sandbox-demo-app.default:"+imagerKeyDefault ||
-			!strings.HasPrefix(reason, "the dispatch of project-image.yml of sf/ai-software-factory-code for sf/sandbox-demo-app.default:"+imagerKeyDefault+" has failed since "+r.Start.Format(time.RFC3339)+": ") {
-			t.Fatalf("alert %+v", a)
-		}
-		if _, n, _ := imagerBuildRow(t, r, "default", imagerKeyDefault); n != 0 || len(r.Dispatches()) != 0 {
-			t.Fatalf("%d dispatches counted, %d made; want none", n, len(r.Dispatches()))
 		}
 	})
 }

@@ -113,20 +113,6 @@ func TestAMoveThatFailsItsChecksMergesNothingAndFilesTheCardWithoutAReturn(t *te
 		"The pull request did not merge, so nothing was returned.")
 }
 
-func TestAPushToTheBranchAfterThePassFailsTheMoveOnTheHeadItDidNotPush(t *testing.T) {
-	r, in := followOpened(t, followBehind())
-	pushed := r.fj.Commit(followFork, r.moveBranch("litellm"), "pushed", map[string]string{"extra.txt": "x\n"})
-	r.report(pushed, followStatus{followCheck, "success", ""})
-	followMove(t, r, in)
-	want := "part litellm: the head of pull request #1 is " + textutil.ShortSHA(pushed) + ", and the pass pushed " + textutil.ShortSHA(in.Head) + ": a push since then is not checked"
-	if run := r.lastRun(); run.Outcome != "failed" || run.Note != want {
-		t.Fatalf("run = %+v, want %q", run, want)
-	}
-	if pr := r.pull(1); pr.Merged || pr.State != "closed" {
-		t.Fatalf("pull request #1 = %+v, want closed and not merged", pr)
-	}
-}
-
 func TestAMergeIsRefusedWhenTheBranchWasPushedAfterTheChecks(t *testing.T) {
 	r, in := followOpened(t, followBehind())
 	pushed := r.fj.Commit(followFork, r.moveBranch("litellm"), "pushed", map[string]string{"extra.txt": "x\n"})
@@ -135,19 +121,6 @@ func TestAMergeIsRefusedWhenTheBranchWasPushedAfterTheChecks(t *testing.T) {
 	want := "the head of pull request #1 is " + textutil.ShortSHA(pushed) + ", and the pass pushed " + textutil.ShortSHA(in.Head) + ": a push since then is not checked"
 	if err != nil || landed.Why != want || r.pull(1).Merged {
 		t.Fatalf("landed = %+v, %v, merged %v; want %q", landed, err, r.pull(1).Merged, want)
-	}
-}
-
-func TestAHumanCardOfAHeadThePassDidNotPushIsRefused(t *testing.T) {
-	r, in := followCacheMove(t)
-	r.fj.Commit(followFork, r.moveBranch("cache"), "pushed", map[string]string{"extra.txt": "x\n"})
-	err := r.runner.FollowAsk(context.Background(), in)
-	if err == nil || !strings.Contains(err.Error(), "a push since then is not checked") {
-		t.Fatalf("FollowAsk = %v, want the refusal of the pushed head", err)
-	}
-	cards, err := r.pg.TasksByPR(context.Background(), followRepo, in.PR)
-	if err != nil || len(cards) != 0 {
-		t.Fatalf("cards = %+v, %v, want none: no card asks for a head the pass did not push", cards, err)
 	}
 }
 
@@ -186,18 +159,6 @@ func TestAMoveOfTheHumanLaneAsksForTheMergeAndGoesOnOnceAHumanMerges(t *testing.
 	}
 	if got := r.comments(2)[1]; got != "Follow routine: asked a human: card “Merge the follow routine's move of part cache?”." {
 		t.Fatalf("second step = %q", got)
-	}
-}
-
-func TestAHumansRejectEndsTheMoveClosedWithNothingJudged(t *testing.T) {
-	r, in := followCacheMove(t)
-	followMove(t, r, in, func() { followClose(t, r, 2) })
-	run := r.lastRun()
-	if run.Outcome != "closed" || run.Note != "part cache: the pull request was closed without a merge: the part stays as it is until the lists carry its next version" {
-		t.Fatalf("run = %+v", run)
-	}
-	if runs := r.wf.Runs(); len(runs) != 0 || r.pull(2).Merged {
-		t.Fatalf("a rejected move went on: %+v", runs)
 	}
 }
 

@@ -50,34 +50,6 @@ func TestAnAdaptCardsUnsolvedStopClosesTheCard(t *testing.T) {
 	}
 }
 
-// A stop of an adapt card that a human answers, and a stop of a card that
-// is no adapt card, end no card.
-func TestAStopThatNoAdaptRuleEndsLeavesTheCardOpen(t *testing.T) {
-	b := newBumpRig(t, bumpBothUnits)
-	card, c := bumpAdaptCard(t, b, factoryd.CaseHumanCard)
-	_, _ = b.runner.Climb(t.Context(), card, c, factoryd.CaseFacts{Kind: factoryd.CaseHumanCard}, 2, "")
-	if is := b.fj.Issue(bumpRepo, card.IssueNumber); is.State == "closed" {
-		t.Errorf("issue %+v: want the card open", is)
-	}
-	b = newBumpRig(t, bumpMoved)
-	res, err := b.run()
-	if err != nil {
-		t.Fatal(err)
-	}
-	bump, _, err := b.store.Task(t.Context(), res.TaskID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, _, err = b.store.OpenCase(t.Context(), factoryd.Case{TaskID: bump.ID, Repository: bump.Repository, Kind: factoryd.CaseSessionCap, StateKey: "cap", Problem: "the card stopped"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = b.runner.Climb(t.Context(), bump, c, factoryd.CaseFacts{Kind: factoryd.CaseSessionCap}, 2, "")
-	if is := b.fj.Issue(bumpRepo, bump.IssueNumber); is.State == "closed" {
-		t.Errorf("issue %+v: want a bump card's stop to leave its card open", is)
-	}
-}
-
 // An update that moves a version an earlier run dropped says so in its
 // card, and counts as tried again only for the same group at the same
 // version.

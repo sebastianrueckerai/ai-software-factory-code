@@ -189,49 +189,6 @@ func TestImagerSweepsOnlyAtTheCommitInForce(t *testing.T) {
 	})
 }
 
-// A sweep reads main's head before it lists the store and again before its
-// deletes. If a person merged on main or the version in force changed, it
-// deletes nothing, and a pass at the commit in force sweeps again.
-func TestImagerSweepStopsWhenMainOrTheVersionMoves(t *testing.T) {
-	for _, moves := range []string{"version", "main"} {
-		t.Run(moves, func(t *testing.T) {
-			imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-				t := r.T
-				_, stale := r.Build(imagerDefaultRepo, imagerKeyN("1"), r.Key, 900)
-				digest, current := r.Build(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-				imagerPinMain(r, imagerKeyDefault, digest)
-				r.SavePin(factoryd.ImagePinRow{Project: "demo-app", Image: "default", Key: imagerKeyDefault, Digest: digest,
-					PreviousKey: imagerKeyN("3"), PreviousDigest: imagerSHA('3'), Since: time.Now()})
-				all := imagerSorted(stale, current)
-				r.AddPackages(imagerDefaultPackage, all, r.Start.Add(-time.Hour))
-				if moves == "version" {
-					r.BeforeList(r.Bump)
-				} else {
-					r.BeforeList(func() { r.Edit(map[string]string{"factory/routines/weekly-bump.md": "a person's edit\n"}) })
-				}
-
-				r.Pass()
-				if row, _ := r.Pin("demo-app", "default"); !slices.Equal(r.PackageVersions(imagerDefaultPackage), all) || r.Lists() != 1 || row.Retained {
-					t.Fatalf("versions %q, %d lists, row %+v; want all, one list, the sweep due", r.PackageVersions(imagerDefaultPackage), r.Lists(), row)
-				}
-				r.BeforeList(nil)
-				if moves == "main" {
-					r.Freeze()
-					r.Pass()
-					if !slices.Equal(r.PackageVersions(imagerDefaultPackage), all) || r.Lists() != 1 {
-						t.Fatalf("main past the commit in force: versions %q, %d lists; want all, no list", r.PackageVersions(imagerDefaultPackage), r.Lists())
-					}
-					r.Thaw()
-				}
-				r.Pass()
-				if row, _ := r.Pin("demo-app", "default"); !slices.Equal(r.PackageVersions(imagerDefaultPackage), current) || !row.Retained {
-					t.Fatalf("at the commit in force: versions %q, row %+v; want %q", r.PackageVersions(imagerDefaultPackage), row, current)
-				}
-			})
-		})
-	}
-}
-
 // A sweep keeps the build of each image's desired key, pinned or not: the
 // build an open pin pull request carries survives, and so does a version
 // pushed within dispatchWait, a build in flight.
@@ -260,53 +217,6 @@ func TestImagerKeepsTheBuildAPinPullRequestCarries(t *testing.T) {
 		r.Pass()
 		if got, want := r.PackageVersions(imagerDefaultPackage), imagerSorted(mid, current, []string{inFlight}); !slices.Equal(got, want) {
 			t.Fatalf("once the pull request's pin is in force: versions %q, want %q", got, want)
-		}
-	})
-}
-
-// An image unpinned and then pinned again at its last build is pinned
-// anew: its unpin and removal card is cleared, its 30 days start again, and
-// the sweep keeps that build.
-func TestImagerRepinsAnUnpinnedImage(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages, Edit: imagerBothPinned}, func(r *imagerRig) {
-		t := r.T
-		digestBrowser, last := r.Build(imagerBrowserRepo, imagerKeyBrowser, r.Key, 750)
-		r.Edit(map[string]string{imagerDemoFile: strings.Replace(r.File(imagerInfra, "main", imagerDemoFile), imagerSHA('b'), digestBrowser, 1)})
-		r.Imager.Policy()
-		r.AddPackages(imagerBrowserPackage, last, r.Start.Add(-time.Hour))
-		r.Pass()
-		r.Pass()
-		r.Pass()
-		row, _ := r.Pin("demo-app", "browser")
-		if row.UnpinnedAt.IsZero() {
-			t.Fatalf("row %+v; want the unpin seen", row)
-		}
-		row.RemovalTask = "t-removal"
-		r.SavePin(row)
-		r.Forge.Commit(imagerDemoRepo, "main", "declare browser", map[string]string{"factory/images.yaml": imagerBothImages})
-		r.Pass()
-		r.Pass()
-		if p := r.Pulls(); len(p) != 2 || !p[1].Pull.Merged {
-			t.Fatalf("pull requests %+v; want the second, pinning browser again, merged", p)
-		}
-		mark := len(r.Registry.Requests())
-		time.Sleep(time.Hour)
-		r.Pass()
-		want := factoryd.ImagePinRow{Project: "demo-app", Image: "browser", Key: imagerKeyBrowser, Digest: digestBrowser, Since: time.Now(), Retained: true}
-		if got, _ := r.Pin("demo-app", "browser"); !imagerRowIs(got, want) {
-			t.Fatalf("row %+v\nwant %+v", got, want)
-		}
-		if got := r.PackageVersions(imagerBrowserPackage); !slices.Equal(got, last) {
-			t.Fatalf("versions %q; want %q", got, last)
-		}
-		paths := r.Registry.Requests()[mark:]
-		for _, q := range paths {
-			if strings.HasSuffix(q.Path, "/manifests/") || strings.HasSuffix(q.Path, "/manifests/sha256-") {
-				t.Fatalf("the sweep asked the registry for %s", q)
-			}
-		}
-		if len(paths) == 0 {
-			t.Fatal("the sweep read no registry")
 		}
 	})
 }

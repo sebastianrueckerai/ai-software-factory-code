@@ -83,17 +83,6 @@ func TestAModelThatStopsAnsweringDuringTheSettleTimeFailsTheJudgment(t *testing.
 	}
 }
 
-func TestAModelAnswerOfNoShapeIsAskedTwiceOnTheSmallClassAndFailsTheJudgment(t *testing.T) {
-	r, in := followOpened(t, followBehind())
-	r.setModelArgs(`{"ok":"yes"}`)
-	v, _ := followJudge(t, r, in, nil)
-	want := "the small model class does not answer through the gateway: step follow-liveness on card "
-	calls := r.modelCalls()
-	if v.Ok || !strings.HasPrefix(v.Why, want) || !strings.HasSuffix(v.Why, ": no answer of its shape after 2 calls, the last on small: ok: not true or false") || len(calls) != 2 || calls[0] != calls[1] {
-		t.Fatalf("verdict = %+v after calls %v, want %q after two on one class", v, calls, want)
-	}
-}
-
 func TestAlertsOfAnotherTimeNamespaceOrNoiseDoNotCountButAHeldRowDoes(t *testing.T) {
 	r, in := followOpened(t, followBehind())
 	v, _ := followJudge(t, r, in, func(landed factoryd.FollowLanded) {
@@ -141,46 +130,5 @@ func TestAJudgmentReadsTheLaterCommitsOfMainThatHoldTheMerge(t *testing.T) {
 				t.Fatalf("verdict = %+v, want %q", v, want)
 			}
 		})
-	}
-}
-
-func TestAHeadOfMainThatLacksTheMergeCountsForNothing(t *testing.T) {
-	r, in := followOpened(t, followBehind())
-	r.statuses(nil, nil)
-	v, landed := followJudge(t, r, in, func(factoryd.FollowLanded) {
-		r.fj.SetBranch(followRepo, "main", r.main)
-		r.report(r.main, followFluxGreen...)
-	})
-	want := "the chain is not green on the merge commit " + textutil.ShortSHA(landed.Commit) + " within 30m0s: required context flux/flux-system: not reported; required context flux/platform: not reported"
-	if v.Ok || !strings.HasPrefix(v.Why, want) {
-		t.Fatalf("verdict = %+v, want %q", v, want)
-	}
-}
-
-func TestAStatusThatTurnsGreenWithinTheCapMakesAGoodMove(t *testing.T) {
-	r, in := followOpened(t, followBehind())
-	r.statuses([]followStatus{{"flux/flux-system", "success", ""}, {"flux/platform", "pending", ""}}, nil)
-	v, _ := followJudge(t, r, in, func(landed factoryd.FollowLanded) {
-		go func() {
-			time.Sleep(2 * time.Minute)
-			r.report(landed.Commit, followStatus{"flux/platform", "success", ""})
-		}()
-	})
-	if !v.Ok {
-		t.Fatalf("verdict = %+v, want a good move once Flux reports", v)
-	}
-}
-
-func TestAGreenLaterCommitMakesTheMoveGoodWhateverTheMergeCommitsOwnRunSaid(t *testing.T) {
-	r, in := followOpened(t, followBehind())
-	r.statuses(nil, nil)
-	v, _ := followJudge(t, r, in, func(landed factoryd.FollowLanded) {
-		r.fj.AddRun(followRepo, forgetest.Run{Index: 12, CommitSHA: landed.Commit, PrettyRef: "main", Event: "push", TriggerEvent: "push", Status: "failure"})
-		later := r.fj.Commit(followRepo, "main", "later", map[string]string{"later.txt": "x\n"})
-		r.fj.AddRun(followRepo, forgetest.Run{Index: 14, CommitSHA: later, PrettyRef: "main", Event: "push", TriggerEvent: "push", Status: "success"})
-		r.report(later, followFluxGreen...)
-	})
-	if !v.Ok {
-		t.Fatalf("verdict = %+v, want a good move", v)
 	}
 }

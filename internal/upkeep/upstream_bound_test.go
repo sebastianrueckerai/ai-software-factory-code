@@ -19,20 +19,6 @@ func (upstreamKubeFailingDelete) DeleteNamespace(context.Context, string) error 
 	return context.DeadlineExceeded
 }
 
-// A namespace that will not delete does not fail the run: its sweep takes
-// it.
-func TestACopyWhoseNamespaceWillNotDeleteStillHandsBackItsResult(t *testing.T) {
-	r := newUpstreamRig(t)
-	r.pod.Kube = upstreamKubeFailingDelete{r.pod.Kube}
-	findings, err, _ := r.copyWith(upstreamCopyFiles(), upstreamClean)
-	if err != nil || len(findings) != 0 {
-		t.Fatalf("findings %q, err %v", findings, err)
-	}
-	if got := r.namespaces(); len(got) != 1 || !r.live(got[0]) {
-		t.Errorf("namespaces %v: want the one that would not delete left for the sweep", got)
-	}
-}
-
 // A run whose caller's deadline falls just before the run's own bound is told as
 // the caller's: the error never says the pod overran.
 

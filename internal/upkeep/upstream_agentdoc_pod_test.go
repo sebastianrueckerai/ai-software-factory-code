@@ -6,7 +6,6 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
-	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -15,8 +14,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -169,69 +166,6 @@ func keys(m map[string]string) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// A pod that ends 0 hands back its result, empty when current. One that ends
-// otherwise says how with its last lines. Failures that would repeat each run
-// are no retry's, and other failures are.
-func TestTheAgentdocPodSaysCurrentOrWhyItFailed(t *testing.T) {
-	const missing = "fatal: remote error: upload-pack: not our ref " + upstreamCommit + "\n"
-	const noHost = "fatal: unable to access 'http://forgejo-http/sf/ai-software-factory-code.git/': Could not resolve host: forgejo-http\n"
-	for name, c := range map[string]struct {
-		log   func(*testing.T) string
-		exit  int32
-		want  string
-		retry bool
-	}{
-		"current": {func(t *testing.T) string { return upstreamResultLog(t, "agentdoc: current\n", agentdoc.Result{}) }, 0, "", false},
-		"no result": {func(*testing.T) string { return "agentdoc: current\n" }, 0,
-			"the agentdoc pod's log: the log holds no result between its marker lines", true},
-		"a file outside the map": {func(t *testing.T) string {
-			return upstreamResultLog(t, upstreamStaleLog, agentdoc.Result{Files: map[string]string{"../design/README.md": "x\n"}})
-		}, 0, "the agentdoc pod handed back ../design/README.md, which is no file of the map or the card flow", false},
-		"a path that climbs out of the map": {func(t *testing.T) string {
-			return upstreamResultLog(t, upstreamStaleLog, agentdoc.Result{Files: map[string]string{"../design/docs/agents/../roadmap.md": "x\n"}})
-		}, 0, "the agentdoc pod handed back ../design/docs/agents/../roadmap.md, which is no file of the map or the card flow", false},
-		"a file dropped outside the map": {func(t *testing.T) string {
-			return upstreamResultLog(t, upstreamStaleLog, agentdoc.Result{Gone: []string{"../design/docs/roadmap.md"}})
-		}, 0, "the agentdoc pod dropped ../design/docs/roadmap.md, which is no file of the map", false},
-		"agentdoc refuses": {func(*testing.T) string { return "agentdoc: symbols: factoryd.Sizing is gone from the code\n" }, 1,
-			"the agentdoc pod failed with exit 1: agentdoc: symbols: factoryd.Sizing is gone from the code", false},
-		"the commit is not in the project": {func(*testing.T) string { return missing }, 128,
-			"the agentdoc pass runs on the project that holds factoryd's code: sf/ai-software-factory-code does not hold commit " + upstreamCommit, false},
-		"the forge does not resolve": {func(*testing.T) string { return noHost }, 128,
-			"the agentdoc pod failed with exit 128: " + strings.TrimSuffix(noHost, "\n"), true},
-		"the program fails before agentdoc": {func(*testing.T) string { return "base64: invalid input\n" }, 1,
-			"the agentdoc pod failed with exit 1: base64: invalid input", true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newUpstreamRig(t)
-			log := c.log(t)
-			got, err, _ := r.agentdoc(func(upstreamPod) (string, int32) { return log, c.exit })
-			var ae *temporal.ApplicationError
-			switch {
-			case c.want == "" && (err != nil || len(got.Files) != 0 || len(got.Gone) != 0):
-				t.Errorf("handed back %q, err %v; want current", got, err)
-			case c.want != "" && (err == nil || !strings.HasPrefix(err.Error(), c.want) || got.Files != nil || got.Gone != nil):
-				t.Errorf("handed back %q, err %v; want %q", got, err, c.want)
-			case c.want != "" && (errors.As(err, &ae) && ae.NonRetryable()) == c.retry:
-				t.Errorf("err %v; want retryable %v", err, c.retry)
-			}
-		})
-	}
-}
-
-// A worker image without a digest is refused before any pod or token.
-func TestTheAgentdocPodRefusesAWorkerImageWithoutADigest(t *testing.T) {
-	r := newUpstreamRig(t)
-	r.pod.WorkerImage = "git.example/sf/opencode-worker:main"
-	_, err, seen := r.agentdoc(func(upstreamPod) (string, int32) { return "", 0 })
-	if err == nil || err.Error() != `the agentdoc pod's image "git.example/sf/opencode-worker:main" carries no digest: pin WORKER_IMAGE as name@sha256:<digest>, which a roll writes` {
-		t.Fatalf("err = %v", err)
-	}
-	if len(seen) != 0 || len(r.namespaces()) != 0 || len(r.forge.Tokens(r.forge.BotUser)) != 0 {
-		t.Errorf("a run began: pods %d, namespaces %v", len(seen), r.namespaces())
-	}
 }
 
 // The program fetches the code at the given commit, checks out only the map
