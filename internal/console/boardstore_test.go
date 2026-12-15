@@ -9,18 +9,13 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-func boardStore(t *testing.T, name string) *factoryd.PGStore {
+func boardStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
-	pg, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pg.Close() })
-	return pg
+	return factorydtest.Store(t, "console")
 }
 
 func boardIDs(tasks []factoryd.BoardTask) []string {
@@ -56,7 +51,7 @@ func make1(t *testing.T, pg *factoryd.PGStore, tasks ...kernel.Task) {
 // chat or another project's card.
 func TestTheBoardHoldsOneProjectsOpenCardsMostUrgentFirst(t *testing.T) {
 	ctx := context.Background()
-	pg := boardStore(t, "board_open")
+	pg := boardStore(t)
 	make1(t, pg,
 		kernel.Task{ID: "low", Status: "queued"},
 		kernel.Task{ID: "waits", Priority: 1, Status: "waiting-deps", IssueNumber: 4},
@@ -82,7 +77,7 @@ func TestTheBoardHoldsOneProjectsOpenCardsMostUrgentFirst(t *testing.T) {
 // that finishes meanwhile shows on a first page only.
 func TestTheDoneColumnIsNewestFirstAndPagesDropAndRepeatNoCard(t *testing.T) {
 	ctx := context.Background()
-	pg := boardStore(t, "board_done")
+	pg := boardStore(t)
 	base := time.Now().Add(-time.Hour).Truncate(time.Second)
 	minute := func(n int) time.Time { return base.Add(time.Duration(-n) * time.Minute) }
 	cards := []struct {
@@ -131,7 +126,7 @@ func ptr[T any](v T) *T { return &v }
 // second is refused, and a failed filing's release lets the next claim again.
 func TestAHandOverIsClaimedOncePerCard(t *testing.T) {
 	ctx := context.Background()
-	pg := boardStore(t, "board_handover")
+	pg := boardStore(t)
 	make1(t, pg, kernel.Task{ID: "t-go", Kind: "human", Status: "waiting-human"})
 	claim := func() int64 {
 		id, err := pg.InsertIntakeEvent(ctx, factoryd.IntakeEvent{TaskID: "t-go", Kind: factoryd.IntakeHandover, Author: "sebastian", Body: "handed to the factory"})
@@ -156,7 +151,7 @@ func TestAHandOverIsClaimedOncePerCard(t *testing.T) {
 // run has not gone green and is done once it has.
 func TestAMergedCardWaitsOnTheBoardForItsChainRun(t *testing.T) {
 	ctx := context.Background()
-	pg := boardStore(t, "board_chain")
+	pg := boardStore(t)
 	make1(t, pg,
 		kernel.Task{ID: "t-era", Status: "done", PRNumber: 11},
 		kernel.Task{ID: "t-green", Status: "done", PRNumber: 12},
@@ -189,7 +184,7 @@ func TestAMergedCardWaitsOnTheBoardForItsChainRun(t *testing.T) {
 // that conversation alone, as many as the limit allows.
 func TestAConversationsMessagesPageForwardFromTheLastSeen(t *testing.T) {
 	ctx := context.Background()
-	pg := boardStore(t, "board_chat")
+	pg := boardStore(t)
 	var ids []int64
 	for i := range 5 {
 		id, err := pg.AddChatMessage(ctx, "acme/app", "sebastian", factoryd.ChatMessage{Role: "user", Content: fmt.Sprint("m", i), Conversation: 2})

@@ -13,43 +13,27 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 var (
-	rigOpen   sync.Once
-	rigShared *factoryd.PGStore
+	rigOnce   sync.Once
 	rigErr    error
+	rigPG     *factoryd.PGStore
 	rigStores sync.Map // the names of the tests that emptied it
 )
 
-// rigStore is the package's one Postgres database, opened once for the
-// binary and emptied for the test: every table that holds a row is
-// truncated, but the migrations' own and the cursors they seed, and every
-// sequence they own that moved starts again at 1. A test that asks again,
-// or a subtest of a test that asked, finds it as it stands.
+// rigStore is the package's store on its emptied database
+// (factorydtest.Store). A test that asks again, or a subtest of a test
+// that asked, finds it as it stands. The rig stamps a chat row's time by
+// a fixed clock, a second a row from 2026-10-11 09:30 UTC.
 func rigStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
-	// a test's rows need not outlive a crash of the server: a commit waits
-	// for no disk flush
-	rigOpen.Do(func() {
-		time.Local = time.UTC
-		rigShared, rigErr = factoryd.OpenStore(context.Background(), schematest.DSN(t, "console")+"&synchronous_commit=off")
-		if rigErr == nil {
-			_, rigErr = rigShared.DB().ExecContext(context.Background(), `CREATE OR REPLACE FUNCTION rig_chat_clock() RETURNS trigger AS $$
-				BEGIN NEW.at := timestamptz '2026-10-11 09:30:00+00' + NEW.id * interval '1 second'; RETURN NEW; END $$ LANGUAGE plpgsql;
-				DROP TRIGGER IF EXISTS rig_chat_clock ON chat_messages;
-				CREATE TRIGGER rig_chat_clock BEFORE INSERT ON chat_messages FOR EACH ROW EXECUTE FUNCTION rig_chat_clock()`)
-		}
-	})
-	if rigErr != nil {
-		t.Fatal(rigErr)
-	}
 	for name := t.Name(); ; {
 		if _, ok := rigStores.Load(name); ok {
-			return rigShared
+			return rigPG
 		}
 		i := strings.LastIndex(name, "/")
 		if i < 0 {
@@ -57,26 +41,27 @@ func rigStore(t *testing.T) *factoryd.PGStore {
 		}
 		name = name[:i]
 	}
-	if _, err := rigShared.DB().ExecContext(context.Background(), `DO $$ DECLARE r record; filled text[] := '{}'; f boolean; BEGIN
-		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public'
-			AND tablename NOT IN ('schema_migrations', 'backfills', 'freeze_cursor', 'routine_merge_cursor') LOOP
-			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO f;
-			IF f THEN filled := filled || quote_ident(r.tablename); END IF;
-		END LOOP;
-		IF cardinality(filled) > 0 THEN EXECUTE 'TRUNCATE ' || array_to_string(filled, ', ') || ' CASCADE'; END IF;
-		FOR r IN SELECT q.schemaname, q.sequencename FROM pg_sequences q
-			JOIN pg_class s ON s.relname = q.sequencename AND s.relkind = 'S'
-			JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i')
-			JOIN pg_class o ON o.oid = d.refobjid
-			WHERE q.schemaname = 'public' AND q.last_value IS NOT NULL
-			AND o.relname NOT IN ('schema_migrations', 'backfills', 'freeze_cursor', 'routine_merge_cursor') LOOP
-			EXECUTE format('ALTER SEQUENCE %I.%I RESTART', r.schemaname, r.sequencename);
-		END LOOP; END $$`); err != nil {
+	s := factorydtest.Store(t, "console")
+	rigOnce.Do(func() {
+		rigPG = s
+		time.Local = time.UTC
+		_, rigErr = s.DB().ExecContext(context.Background(), `CREATE OR REPLACE FUNCTION rig_chat_clock() RETURNS trigger AS $$
+			BEGIN NEW.at := timestamptz '2026-10-11 09:30:00+00' + NEW.id * interval '1 second'; RETURN NEW; END $$ LANGUAGE plpgsql;
+			DROP TRIGGER IF EXISTS rig_chat_clock ON chat_messages;
+			CREATE TRIGGER rig_chat_clock BEFORE INSERT ON chat_messages FOR EACH ROW EXECUTE FUNCTION rig_chat_clock()`)
+	})
+	if rigErr != nil {
+		t.Fatal(rigErr)
+	}
+	// the rig's projects are its Projects port's (fakeProjects): the rows
+	// the migrations seed would give the code project a registration of
+	// today, which the port does not hold
+	if _, err := s.DB().ExecContext(context.Background(), `DELETE FROM projects`); err != nil {
 		t.Fatal(err)
 	}
 	rigStores.Store(t.Name(), true)
 	t.Cleanup(func() { rigStores.Delete(t.Name()) })
-	return rigShared
+	return s
 }
 
 // realChatClock stamps the chat rows the test stores by the real time; the
