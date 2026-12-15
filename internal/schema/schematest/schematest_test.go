@@ -1,12 +1,16 @@
-package schematest
+package schematest_test
 
 import (
 	"database/sql"
+	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // run is one run of a test of name, as go test -count gives each run a new t.
@@ -21,7 +25,7 @@ func (r *run) Name() string { return r.name }
 // when the test that first took it runs again: the next round of -count.
 func TestDSNIsEmptyAgainInTheNextRunOfItsTest(t *testing.T) {
 	first := &run{t, "TestOwner"}
-	db, err := sql.Open("pgx", DSN(first, "schematest_rounds"))
+	db, err := sql.Open("pgx", schematest.DSN(first, "schematest_rounds"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +34,7 @@ func TestDSNIsEmptyAgainInTheNextRunOfItsTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	has := func(tb testing.TB) bool {
-		db, err := sql.Open("pgx", DSN(tb, "schematest_rounds"))
+		db, err := sql.Open("pgx", schematest.DSN(tb, "schematest_rounds"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,57 +57,58 @@ func TestDSNIsEmptyAgainInTheNextRunOfItsTest(t *testing.T) {
 	}
 }
 
-func TestDatabaseNameIsScopedToThePackageDirectory(t *testing.T) {
-	a := databaseName("/repo/internal/factoryd", "factoryd")
-	b := databaseName("/repo/internal/factoryd/pg", "factoryd")
-	if a == b {
-		t.Fatalf("two directories share %q", a)
-	}
-	if again := databaseName("/repo/internal/factoryd", "factoryd"); again != a {
-		t.Fatalf("same directory gave %q then %q", a, again)
-	}
-	for _, n := range []string{a, b} {
-		if !strings.HasPrefix(n, "factory_test_factoryd_") || len(n) != len("factory_test_factoryd_")+8 {
-			t.Fatalf("name %q is not factory_test_factoryd_<8 hex>", n)
+// A database's name carries the hash of its package directory, and a long name gives way to
+// Postgres's 63 bytes, not the hash.
+func TestDatabaseNameKeepsThePackageHash(t *testing.T) {
+	name := func(n string) string {
+		u, err := url.Parse(schematest.DSN(t, n))
+		if err != nil {
+			t.Fatal(err)
 		}
+		return strings.TrimPrefix(u.Path, "/")
+	}
+	short, long := name("schematest_name"), name(strings.Repeat("n", 100))
+	hash := regexp.MustCompile(`_[0-9a-f]{8}$`)
+	if !strings.HasPrefix(short, "factory_test_schematest_name_") || !hash.MatchString(short) {
+		t.Fatalf("name %q is not factory_test_schematest_name_<8 hex>", short)
+	}
+	if len(long) != 63 || !hash.MatchString(long) || long[len(long)-8:] != short[len(short)-8:] {
+		t.Fatalf("long name %q (%d bytes), want 63 bytes ending in the hash of %q", long, len(long), short)
 	}
 }
 
-func TestDatabaseNameStaysWithinPostgresLimit(t *testing.T) {
-	n := databaseName("/repo/x", strings.Repeat("n", 100))
-	if len(n) != 63 {
-		t.Fatalf("len(%q) = %d, want 63", n, len(n))
-	}
-	if other := databaseName("/repo/y", strings.Repeat("n", 100)); other == n {
-		t.Fatal("the hash was truncated away")
-	}
-}
-
-// A database whose comment names a process that is gone is dropped; one of a
-// live process and one without the comment stay. DSN comments its database
+// The first DSN of a test binary drops every database whose comment names a process that is
+// gone; one of a live process and one without the comment stay. DSN comments its database
 // with the binary's own process.
 func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
-	db, err := sql.Open("pgx", DSN(t, "schematest_sweep"))
+	if os.Getenv("SCHEMATEST_SWEEP_CHILD") != "" {
+		db, err := sql.Open("pgx", schematest.DSN(t, "schematest_sweep"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		var owner string
+		if err := db.QueryRow(`SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()`).Scan(&owner); err != nil {
+			t.Fatal(err)
+		}
+		if owner != strconv.Itoa(os.Getpid()) {
+			t.Fatalf("DSN's database names owner %q, want this binary %d", owner, os.Getpid())
+		}
+		return
+	}
+	db, err := sql.Open("pgx", os.Getenv("FACTORYD_TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var owner string
-	if err := db.QueryRow(`SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()`).Scan(&owner); err != nil {
-		t.Fatal(err)
-	}
-	if owner != strconv.Itoa(os.Getpid()) {
-		t.Fatalf("DSN's database names owner %q, want this binary %d", owner, os.Getpid())
-	}
-
 	ended := exec.Command("true")
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
 	}
 	made := map[string]string{
-		dbPrefix + "sweep_gone":    strconv.Itoa(ended.Process.Pid),
-		dbPrefix + "sweep_live":    strconv.Itoa(os.Getppid()),
-		dbPrefix + "sweep_unowned": "",
+		"factory_test_sweep_gone":    strconv.Itoa(ended.Process.Pid),
+		"factory_test_sweep_live":    strconv.Itoa(os.Getpid()),
+		"factory_test_sweep_unowned": "",
 	}
 	for name, owner := range made {
 		for _, stmt := range []string{`DROP DATABASE IF EXISTS "` + name + `"`, `CREATE DATABASE "` + name + `"`} {
@@ -118,15 +123,12 @@ func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
 		}
 		t.Cleanup(func() { db.Exec(`DROP DATABASE IF EXISTS "` + name + `"`) })
 	}
-
-	dropOrphans(t, db)
-
-	for name, want := range map[string]bool{
-		dbPrefix + "sweep_gone":                        false,
-		dbPrefix + "sweep_live":                        true,
-		dbPrefix + "sweep_unowned":                     true,
-		databaseName(callerDir(0), "schematest_sweep"): true,
-	} {
+	child := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1")
+	child.Env = append(os.Environ(), "SCHEMATEST_SWEEP_CHILD=1")
+	if out, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for name, want := range map[string]bool{"factory_test_sweep_gone": false, "factory_test_sweep_live": true, "factory_test_sweep_unowned": true} {
 		var there bool
 		if err := db.QueryRow(`SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)`, name).Scan(&there); err != nil {
 			t.Fatal(err)
