@@ -168,4 +168,15 @@ func TestSettleSpendRaisesNeverLowers(t *testing.T) {
 	if task.SpentEUR < 7.25 {
 		t.Fatalf("spent = %v, want the gateway's 7.25", task.SpentEUR)
 	}
+
+	back.spend = 3
+	if _, err := c.SettleSpend(context.Background()); err != nil {
+		t.Fatalf("SettleSpend: %v", err)
+	}
+	if task, _, err = c.Store.Task(context.Background(), cardID); err != nil {
+		t.Fatal(err)
+	}
+	if task.SpentEUR < 7.25 {
+		t.Fatalf("spent = %v after the gateway reported 3, want the 7.25 kept", task.SpentEUR)
+	}
 }

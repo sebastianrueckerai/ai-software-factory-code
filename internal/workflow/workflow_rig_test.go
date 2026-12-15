@@ -556,8 +556,3 @@ func pushed(session, commit string) factoryd.SessionResult {
 	return factoryd.SessionResult{Outcome: factoryd.OutcomePushed, SessionID: session, Commit: commit,
 		Summary: "pushed branch factory/t1 at " + commit}
 }
-
-// stopped is a session the check-in stopped before any conversation ran.
-func stopped(session string, outcome factoryd.SessionOutcome, ck *factoryd.CheckInOutcome) factoryd.SessionResult {
-	return factoryd.SessionResult{SessionID: session, Outcome: outcome, Reason: ck.Reason, CheckIn: ck}
-}
