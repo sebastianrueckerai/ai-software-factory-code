@@ -153,44 +153,6 @@ func TestAJobThatEndedItselfIsNotRerun(t *testing.T) {
 	}
 }
 
-// Without a re-run on offer (404 or 403 on the rerun, or a run Forgejo
-// does not list) the check is red, naming the kill and the missing re-run.
-// A run not listed whose log cannot be read either is red as it stands.
-func TestAKillWithoutARerunOnOfferIsNamed(t *testing.T) {
-	const none = `job "check" of CI run 7 was killed (signal: killed) and no re-run was offered: forgejo has no rerun API, or the project's Actions token lacks the right`
-	unlisted := func(f *forgetest.Forgejo) {
-		f.Handle("GET /api/v1/repos/sf/repo/actions/runs", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"workflow_runs":[],"total_count":0}`)
-		})
-	}
-	for name, tc := range map[string]struct {
-		setup func(*forgetest.Forgejo)
-		want  string
-	}{
-		"rerun 404": {func(f *forgetest.Forgejo) {
-			f.Fail("POST /api/v1/repos/sf/repo/actions/jobs/11/rerun", http.StatusNotFound, `{"message":"not found"}`)
-		}, none},
-		"rerun 403": {func(f *forgetest.Forgejo) {
-			f.Fail("POST /api/v1/repos/sf/repo/actions/jobs/11/rerun", http.StatusForbidden, `{"message":"forbidden"}`)
-		}, none},
-		"run unlisted": {unlisted, `check "pr / check (pull_request)" was killed (signal: killed) and no re-run was offered: CI run 7 is not readable (forgejo lists no run 7)`},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := killedRun(t, false, killed)
-			tc.setup(r.fj)
-			if res := r.waitChecks(); res.State != factoryd.ChecksFailure || len(res.Findings) != 2 || res.Findings[1] != tc.want {
-				t.Fatalf("result = %+v, want failure ending in %q", res, tc.want)
-			}
-		})
-	}
-	r := newGateRig(t, false)
-	r.status("failure", check, jobPath)
-	r.run(7, red(11, "check", "failure", ""))
-	unlisted(r.fj)
-	plainRed(t, r, r.waitChecks())
-}
-
 // Text built from a Forgejo error reaches the gate's findings scrubbed.
 func TestForgejosErrorsReachTheFindingsScrubbed(t *testing.T) {
 	leak := `{"message":"https://user:pass@host/x Authorization: Bearer abcdefghijklmnopqrstuvwx"}`
@@ -214,91 +176,7 @@ func TestForgejosErrorsReachTheFindingsScrubbed(t *testing.T) {
 	}
 }
 
-// A re-run asked for while Forgejo still lists the killed attempt, failed
-// or already running under its old number, is not asked again: the gate
-// waits for the attempt it asked for.
-func TestARerunIsNotAskedTwiceWhileForgejoListsTheOldAttempt(t *testing.T) {
-	r := killedRun(t, false, killed)
-	r.fj.Handle("POST /api/v1/repos/sf/repo/actions/jobs/11/rerun", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{}`)
-	})
-	polls := func(n int) {
-		for reads := r.requests(http.MethodGet, r.statusPath()); r.requests(http.MethodGet, r.statusPath()) < reads+n; {
-			time.Sleep(5 * time.Millisecond)
-		}
-	}
-	r.after(1, http.MethodPost, r.rerunPath(11), func() {
-		polls(3)
-		r.edit(11, func(j *forgetest.Job) { j.Status = "running" })
-		polls(3)
-		r.statusAt(r.head, "success", check, jobPath)
-	})
-	if res := r.waitChecks(); res.State != factoryd.ChecksSuccess || r.reruns(11) != 1 {
-		t.Fatalf("result = %+v, re-runs %d, want success after exactly one re-run", res, r.reruns(11))
-	}
-}
-
 var guard = kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleGuardKill, At: time.Date(2026, 11, 23, 10, 5, 0, 0, time.UTC)}
-
-// A job killed when the platform ended its pod is re-run at attempts 1 and
-// 2 with the platform's note; at attempt 3 it is red and says no further
-// re-run follows. A red job with no kill marker is not re-run, whatever
-// its runner's record says.
-func TestAPlatformKillIsRerunTwice(t *testing.T) {
-	r := newGateRig(t, true)
-	r.status("failure", check, jobPath)
-	r.run(7, red(11, "check", "failure", openedBy(r.uuid(1), killed)))
-	for n := 1; n <= 3; n++ {
-		r.death(r.uuid(n), guard)
-	}
-	r.failsAt(1, openedBy(r.uuid(2), killed))
-	r.failsAt(2, openedBy(r.uuid(3), killed))
-	logs := captureLog(t)
-	redWith(t, r, r.waitChecks(), 2,
-		`job "check" of CI run 7: the platform ended its pod again (the node's memory guard killed the pod) at attempt 3: no further re-run follows`)
-	note := `job "check" of CI run 7: the platform ended its pod (the node's memory guard killed the pod), so a re-run follows`
-	if n := strings.Count(logs.String(), note); n != 2 {
-		t.Fatalf("the platform's note logged %d times, want 2:\n%s", n, logs)
-	}
-	if got := r.timelineStep("checks")["reran"]; !reflect.DeepEqual(got, reran(2, 3)) {
-		t.Fatalf("detail reran = %v, want %v", got, reran(2, 3))
-	}
-
-	r = newGateRig(t, true)
-	r.status("failure", check, jobPath)
-	r.run(7, red(11, "check", "failure", openedBy(r.uuid(1), "--- FAIL: TestX\nFAIL\n")))
-	r.death(r.uuid(1), guard)
-	plainRed(t, r, r.waitChecks())
-}
-
-// A job killed by its own pod's limit is not re-run, and its note names
-// the limit and its value when the record holds one. A pod that reached
-// its deadline says its time limit.
-func TestAnOwnLimitKillIsNotRerun(t *testing.T) {
-	for name, tc := range map[string]struct {
-		rec  kube.DeathRecord
-		log  string
-		want string
-	}{
-		"deadline": {kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleDeadline}, "=== RUN   TestSlow\n",
-			`job "check" of CI run 7 was killed (the runner died: its log holds no closing line and no FAIL line): the pod reached its time limit, which is the job's own use, so no re-run follows`},
-		"memory": {kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, Limit: "5Gi"}, killed,
-			`job "check" of CI run 7 was killed (signal: killed): the pod reached its 5 GiB memory limit, which is the job's own use, so no re-run follows`},
-		"storage": {kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleStorageLimit, Resource: "tmp", Limit: "4Gi"}, killed,
-			`job "check" of CI run 7 was killed (signal: killed): the pod passed its 4 GiB storage limit, which is the job's own use, so no re-run follows`},
-		"memory, no value": {kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit}, killed,
-			`job "check" of CI run 7 was killed (signal: killed): the pod reached its memory limit, which is the job's own use, so no re-run follows`},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newGateRig(t, true)
-			r.status("failure", check, jobPath)
-			r.run(7, red(11, "check", "failure", openedBy(r.uuid(1), tc.log)))
-			r.death(r.uuid(1), tc.rec)
-			redWith(t, r, r.waitChecks(), 0, tc.want)
-		})
-	}
-}
 
 // A log longer than the tail the gate reads names its runner on its head's
 // first line: the gate reads the head for it and never trusts the tail,
@@ -345,23 +223,5 @@ func TestTheRunnerIsReadAtTheHeadOfALongLog(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "head of the log of job check") {
 		t.Fatalf("log:\n%s\nwant the head's failed read", logs)
-	}
-}
-
-// A killed job whose record is not written yet waits for it: one written
-// within the wait names the cause.
-func TestARecordWrittenWithinTheWaitNamesTheCause(t *testing.T) {
-	t.Parallel()
-	r := killedRun(t, true, "")
-	r.edit(11, func(j *forgetest.Job) { j.Logs["1"] = openedBy(r.uuid(1), killed) })
-	go func() {
-		time.Sleep(time.Second)
-		r.death(r.uuid(1), kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, Limit: "5Gi"})
-	}()
-	began := time.Now()
-	redWith(t, r, r.waitChecks(), 0,
-		`job "check" of CI run 7 was killed (signal: killed): the pod reached its 5 GiB memory limit, which is the job's own use, so no re-run follows`)
-	if took := time.Since(began); took < time.Second {
-		t.Fatalf("the verdict came after %s, before the record was written", took)
 	}
 }

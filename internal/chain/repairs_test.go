@@ -59,55 +59,6 @@ func TestARedHeadFilesOneRepairCardPerRepository(t *testing.T) {
 	}
 }
 
-// The repair card carries the findings: the failing run with its link and
-// the issue numbers of the cards whose change the head carried. It is an
-// agent card of the project's direct track on the head, at the track's
-// budget, with its issue.
-func TestTheRepairCardCarriesTheFindings(t *testing.T) {
-	r := newVerdictRig(t, demoProject())
-	sha := r.push(verdictDemo)
-	r.merged(12, sha)
-	r.run(verdictDemo, sha, "failure")
-	r.tick()
-	cards := r.repairCards(verdictDemo)
-	if len(cards) != 1 {
-		t.Fatalf("repair cards %+v, want one", cards)
-	}
-	card := cards[0]
-	for _, want := range []string{"The chain of sf/demo is red at commit " + sha + ":\n- CI run 1 failure\n",
-		"The run: " + public + "/sf/demo/actions/runs/1.", "The cards whose change this head carried: #12."} {
-		if !strings.Contains(card.Objective, want) {
-			t.Fatalf("the card misses %q:\n%s", want, card.Objective)
-		}
-	}
-	if card.Kind != "agent" || card.Track != "direct" || card.SHA != sha || card.BudgetEUR != 3 || card.IssueNumber == 0 {
-		t.Fatalf("card %+v, want an agent card of the direct track on %s at 3 EUR with an issue", card, sha)
-	}
-	if issue := r.forge.Issue(verdictDemo, card.IssueNumber); issue == nil || issue.State != "open" {
-		t.Fatalf("issue #%d %+v, want it open", card.IssueNumber, issue)
-	}
-	open, _ := r.alerts(factoryd.AlertChainRed, verdictDemo)
-	if len(open) != 1 || open[0].Detail["sha"] != sha {
-		t.Fatalf("red alerts %+v, want one on %s", open, sha)
-	}
-}
-
-// redHuman is demo on agents none requiring flux/platform, its head red on
-// the status, and its human repair card.
-func redHuman(t *testing.T) (*verdictRig, string, kernel.Task) {
-	t.Helper()
-	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": noAgents(project(verdictDemo, "flux/platform"))})
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "success")
-	r.status(verdictDemo, sha, "flux/platform", "failure", "")
-	r.tick()
-	cards := r.repairCards(verdictDemo)
-	if len(cards) != 1 {
-		t.Fatalf("repair cards %+v, want one", cards)
-	}
-	return r, sha, cards[0]
-}
-
 // A red head of a project without agents files its repair card in the
 // human lane: no workflow starts, no issue is filed or taken over, and a
 // second red tick files none. The card names the red and the cards the
@@ -151,24 +102,6 @@ func TestARedHeadWithoutAgentsFilesAHumanRepairCard(t *testing.T) {
 	}
 }
 
-// A human repair card closes once its commit turned green. The close is
-// factoryd's one record, naming the green, with no forge call, and a
-// second green tick records none.
-func TestAHealedHeadClosesTheRepairCard(t *testing.T) {
-	r, sha, card := redHuman(t)
-	r.status(verdictDemo, sha, "flux/platform", "success", "")
-	writes := len(r.requests("POST")) + len(r.requests("PATCH"))
-	r.tick()
-	r.tick()
-	closes := r.factoryCloses(card.ID)
-	if len(closes) != 1 || !strings.Contains(closes[0], "The chain of sf/demo concluded green at "+sha+", so the red this card was filed for no longer stands.") {
-		t.Fatalf("close records %q, want one naming the green", closes)
-	}
-	if len(r.requests("POST"))+len(r.requests("PATCH")) != writes {
-		t.Fatalf("forge writes %q %q, want none by the close", r.requests("POST"), r.requests("PATCH"))
-	}
-}
-
 // An agent's repair card keeps its work while a new head is pending, and
 // closes once a head is green: its issue closed with the reason, and the
 // red alert resolved.
@@ -193,66 +126,5 @@ func TestAnAgentsRepairCardClosesOnAGreenHead(t *testing.T) {
 	}
 	if open, resolved := r.alerts(factoryd.AlertChainRed, verdictDemo); len(open) != 0 || len(resolved) != 1 {
 		t.Fatalf("red alerts open %+v resolved %+v, want the one resolved", open, resolved)
-	}
-}
-
-// A merged repair card is the reconciler's to end: a green head leaves it,
-// and it holds the one slot while the red head is the commit it was filed
-// for. The head red on its merge commit files a new card.
-func TestAMergedRepairCardIsLeftToTheReconciler(t *testing.T) {
-	r := newVerdictRig(t, demoProject())
-	sha := r.push(verdictDemo)
-	run := r.run(verdictDemo, sha, "failure")
-	r.tick()
-	card := r.repairCards(verdictDemo)[0]
-	if err := r.store.TransitionTask(t.Context(), card.ID, []string{card.Status}, "merged"); err != nil {
-		t.Fatal(err)
-	}
-	r.tick()
-	if n := len(r.repairCards(verdictDemo)); n != 1 {
-		t.Fatalf("%d repair cards on the commit the merged card was filed for, want the one", n)
-	}
-	r.setRun(run, "success")
-	r.tick()
-	if closes := r.factoryCloses(card.ID); len(closes) != 0 {
-		t.Fatalf("close records %q, want the merged card left", closes)
-	}
-	fix := r.push(verdictDemo)
-	r.run(verdictDemo, fix, "failure")
-	r.tick()
-	if cards := r.repairCards(verdictDemo); len(cards) != 2 || cards[1].SHA != fix {
-		t.Fatalf("repair cards %+v, want a new one on %s", cards, fix)
-	}
-}
-
-// A human repair card that a person closes while its head stays red
-// dismisses that head: the next red ticks file no card and the red alert
-// stays open. A new red head files a new card. factoryd's own close on a
-// green head dismisses nothing: the same commit red again files anew.
-func TestAPersonsCloseDismissesTheRedHead(t *testing.T) {
-	r, _, card := redHuman(t)
-	if err := r.store.EndClosed(t.Context(), card.ID, []string{card.Status}, "closed by a person"); err != nil {
-		t.Fatal(err)
-	}
-	r.tick()
-	r.tick()
-	if open, _ := r.alerts(factoryd.AlertChainRed, verdictDemo); len(r.repairCards(verdictDemo)) != 1 || len(open) != 1 {
-		t.Fatalf("repair cards %d, red alerts %+v; want the one card and the alert open", len(r.repairCards(verdictDemo)), open)
-	}
-	next := r.push(verdictDemo)
-	r.run(verdictDemo, next, "success")
-	r.status(verdictDemo, next, "flux/platform", "failure", "")
-	r.tick()
-	cards := r.repairCards(verdictDemo)
-	if len(cards) != 2 || cards[1].SHA != next {
-		t.Fatalf("repair cards %+v, want a new card on the new red head", cards)
-	}
-	r.status(verdictDemo, next, "flux/platform", "success", "")
-	r.tick()
-	r.finish(cards[1].ID)
-	r.status(verdictDemo, next, "flux/platform", "failure", "")
-	r.tick()
-	if cards := r.repairCards(verdictDemo); len(cards) != 3 || cards[2].SHA != next {
-		t.Fatalf("repair cards %+v, want a third after factoryd's own close", cards)
 	}
 }

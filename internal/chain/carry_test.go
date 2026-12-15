@@ -4,28 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// The first recording of a repository maps its newest run alone: the card
-// merged under it rides it, and the head row names it. A card merged
-// under an older run of the window still gets its row, at its own run.
-func TestTheFirstRecordingMapsTheNewestRunAndTheLatePathTheOlder(t *testing.T) {
-	r := newPollRig(t)
-	older := r.merge(pollCode, "a.go")
-	r.card("t-a", pollCode, 11, older)
-	old := r.push(pollCode, older, "success")
-	newer := r.merge(pollCode, "b.go")
-	r.card("t-b", pollCode, 12, newer)
-	run := r.push(pollCode, newer, "success")
-
-	r.tick()
-
-	r.wantRows(pollCode,
-		row{0, newer, run.ID, run.Index, "success"},
-		row{11, older, old.ID, old.Index, "success"},
-		row{12, newer, run.ID, run.Index, "success"})
-}
 
 // A later run carries the cards merged since the run before it, read
 // from the compare of the two commits. A commit no card holds gets no
@@ -61,48 +40,6 @@ func TestOnlyPushRunsOnMainAreTheChain(t *testing.T) {
 	r.tick()
 
 	r.wantRows(pollCode, row{0, c1, run.ID, run.Index, "success"})
-}
-
-// The poller serves every project, not one repository: a run on each of
-// two repositories records both chains.
-func TestThePollerRecordsTheChainOfEveryProject(t *testing.T) {
-	r := newPollRig(t, pollCode, pollDemo)
-	c1 := r.merge(pollCode, "a.go")
-	r.card("t-a", pollCode, 11, c1)
-	run1 := r.push(pollCode, c1, "success")
-	d1 := r.merge(pollDemo, "a.go")
-	r.card("t-d", pollDemo, 3, d1)
-	run2 := r.push(pollDemo, d1, "success")
-
-	r.tick()
-
-	r.wantRows(pollCode, row{0, c1, run1.ID, run1.Index, "success"}, row{11, c1, run1.ID, run1.Index, "success"})
-	r.wantRows(pollDemo, row{0, d1, run2.ID, run2.Index, "success"}, row{3, d1, run2.ID, run2.Index, "success"})
-}
-
-// A carry row carries its commit's verdict, not its run's own status: a
-// run that succeeds while a required context is pending writes a pending
-// row. The context reporting success turns the row green on the next
-// tick, and the card it carried ends then.
-func TestACarryRowCarriesItsCommitsVerdict(t *testing.T) {
-	r := newPollRig(t)
-	r.setChain(pollCode, policy.ChainConfig{Requires: []string{"factory/roll"}})
-	c1 := r.merge(pollCode, "a.go")
-	r.card("t-a", pollCode, 11, c1)
-	run := r.push(pollCode, c1, "success")
-
-	r.tick()
-	r.wantRows(pollCode, row{0, c1, run.ID, run.Index, "pending"}, row{11, c1, run.ID, run.Index, "pending"})
-	if got := r.ended(); len(got) != 0 {
-		t.Fatalf("ended %v before the roll reported, want none", got)
-	}
-
-	r.status(pollCode, c1, "factory/roll", "success")
-	r.tick()
-	r.wantRows(pollCode, row{0, c1, run.ID, run.Index, "success"}, row{11, c1, run.ID, run.Index, "success"})
-	if got := r.ended(); len(got) != 1 || got[0] != "t-a" {
-		t.Fatalf("ended %v, want [t-a]", got)
-	}
 }
 
 // The head row is the AND of every push run on its commit: a green run

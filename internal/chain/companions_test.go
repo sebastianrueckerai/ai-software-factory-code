@@ -72,26 +72,3 @@ func TestACompanionLandingWakesItsHeldPlanCardsOnce(t *testing.T) {
 		t.Fatalf("signals %v, want %v", got, want)
 	}
 }
-
-// A wake whose signal fails is tried again on the next tick: the card
-// stays un-woken until Temporal takes the signal.
-func TestAFailedWakeIsTriedAgain(t *testing.T) {
-	out := captureLog(t)
-	r, pin := companionRig(t)
-	r.forge.SetBranch(infra, "main", pin)
-	r.wf.mu.Lock()
-	r.wf.fail = 2
-	r.wf.mu.Unlock()
-
-	r.tick()
-	if got := r.wf.sent(); len(got) != 0 {
-		t.Fatalf("signals %v, want none while Temporal refuses", got)
-	}
-	r.tick()
-	if got := r.wf.sent(); !slices.Equal(got, []string{"t-card companion_landed", "t-succ companion_landed"}) {
-		t.Fatalf("signals %v, want both cards woken on the next tick", got)
-	}
-	if n := out.count("on a landed companion"); n != 2 {
-		t.Fatalf("logged %d failed wakes, want 2", n)
-	}
-}

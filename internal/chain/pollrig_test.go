@@ -3,7 +3,6 @@ package chain_test
 import (
 	"context"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -142,12 +141,6 @@ func (r *pollRig) newPoller() *factoryd.ChainPoller {
 			return r.clock
 		},
 	}
-}
-
-func (r *pollRig) advance(d time.Duration) {
-	r.clockMu.Lock()
-	defer r.clockMu.Unlock()
-	r.clock = r.clock.Add(d)
 }
 
 func (r *pollRig) failEnd(id string, err error) {
@@ -299,18 +292,6 @@ func (r *pollRig) calls(line string) int {
 	n := 0
 	for _, q := range r.forge.Requests() {
 		if q.Method+" "+q.Path == line {
-			n++
-		}
-	}
-	return n
-}
-
-// compares counts the compares the poller asked of full: the first page
-// of each commits list read.
-func (r *pollRig) compares(full string) int {
-	n := 0
-	for _, q := range r.forge.Requests() {
-		if q.Method == http.MethodGet && q.Path == "/api/v1/repos/"+full+"/commits" && q.Query.Get("page") == "1" {
 			n++
 		}
 	}

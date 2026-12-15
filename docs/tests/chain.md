@@ -1,5 +1,33 @@
 # The behaviours of chain that count
 
-The list holds the rows added after the suite was merged; this round added none: the rows its old in-memory store held are held by the suites that own them now. The rest of the part's rows come with the pruning round.
+The chain watches main after a merge and runs the checks of every pull request: it reads main's CI runs into one verdict per head, ends a merged card only once a green run covers it, files and closes the repair of a red head, asks about a stalled head, re-runs a job the platform killed, and spawns each CI job's runner in a namespace of its own. Its production files are `internal/factoryd/chain*.go`. A wrong pass, a card ended or a job read green that is not, is the costly failure; the damage column names the measure's classes: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a boundary, 6 what a human sees or must decide.
 
-Before the list: backfill_test.go, buildvms_test.go, carry_test.go, carryrows_test.go, cijobs_test.go, cirig_test.go, companions_test.go, coverage_test.go, deaths_test.go, ends_test.go, faults_test.go, gaterig_test.go, headrow_test.go, killedjobs_test.go, killmarkers_test.go, late_test.go, mainfailures_test.go, metrics_test.go, placement_test.go, polling_test.go, pollrig_test.go, pulls_test.go, queue_test.go, redtests_test.go, repairs_test.go, serving_test.go, smoke_test.go, spawn_test.go, stalls_test.go, store_test.go, superseded_test.go, teardown_test.go, verdictrig_test.go, verdicts_test.go, workflows_test.go
+## The verdict of main
+
+| Entry point | Behaviour | Damage | Test |
+|---|---|---|---|
+| poll | only push runs on main are the chain; a later run carries the cards merged since the run before it; a card merged under k8s/ alone rides the run of the commit below it | 2 | carry_test.go, late_test.go |
+| poll | the head is the AND of every run on its commit; a skipped or cancelled run holds it pending; a required context missing or pending holds it, failure and error fail it; an older run never unseats the newest verdict | 1 | carry_test.go, verdicts_test.go, headrow_test.go |
+| poll | a run whose test the workflow skipped for a newer head takes the next tested run's verdict; a run that tested its own commit keeps it | 1 | superseded_test.go |
+| poll | a merged card ends only once a green run at or after its carrying run covers it; a green run of a commit with a pending required context covers nothing; every tick ends the covered cards, a failed end stopping no other | 1 | coverage_test.go, ends_test.go, verdicts_test.go |
+| poll | a merged card the chain never carries alerts past the stall bound; a repository the token cannot see alerts until it is seen; a store fault fails the poll until it clears; a failing repository stops no other | 3 | ends_test.go, serving_test.go, faults_test.go, polling_test.go |
+| poll | a companion head that reaches a held plan card's pin wakes the card once | 3 | companions_test.go |
+
+## A red or stalled head
+
+| Entry point | Behaviour | Damage | Test |
+|---|---|---|---|
+| poll | a red head files one repair card per repository, an agent's or, without agents, a human's; the card closes once a head is green | 6 | repairs_test.go |
+| poll | a stalled run is re-run once, then one human card asks; a dismissal holds until the head changes; a green head closes the card; the human's re-run re-runs the head's ended runs | 6 | stalls_test.go |
+| WaitChecks | a job killed at its first attempt is re-run once and its pass counts; a re-run that ends red gets no second; a job that failed for itself is never re-run; the runner is read at the log's head, never its forgeable tail; Forgejo's error text reaches the findings scrubbed | 1 | killedjobs_test.go |
+| WaitChecks | every red job is named, a cancelled or cut job as red, a token in a package name masked; a head failing otherwise than main does is never marked as main's failure | 1 | redtests_test.go, mainfailures_test.go |
+
+## The runners of CI
+
+| Entry point | Behaviour | Damage | Test |
+|---|---|---|---|
+| spawn | a waiting job gets an ephemeral runner in a namespace of its own with no credential but its registration; one runner per job across restarts; the live runners stay under the cap; the pull-request check ends before its pod's deadline | 4 | spawn_test.go |
+| spawn | a build job gets a throwaway VM only its runner reaches, waits for a VM slot, and its teardown releases the VM | 4 | buildvms_test.go |
+| spawn | a smoke job reaches staging only for a push to main, and staging stays closed while the push cannot be read | 4 | smoke_test.go |
+| spawn | no two heavy jobs go to a node with room for one; a job no node has room for is raised; a runner that cannot pull its image gives its room back | 3 | placement_test.go, pulls_test.go |
+| teardown | a finished runner is torn down and deregistered; an agent's namespace is never the spawner's | 4 | teardown_test.go |

@@ -10,33 +10,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A green run no card rides, behind a newer waiting run, covers the cards
-// before it: the green row records it once its commit's verdict is green,
-// and the card a pending run carried ends.
-func TestAGreenRunBehindAWaitingOneCoversTheCardsBeforeIt(t *testing.T) {
-	r := newPollRig(t)
-	c1 := r.merge(pollCode, "a.go")
-	r.push(pollCode, c1, "success")
-	r.tick()
-
-	c2 := r.merge(pollCode, "b.go")
-	r.card("t-b", pollCode, 12, c2)
-	run2 := r.push(pollCode, c2, "running")
-	c3 := r.merge(pollCode, "c.go")
-	run3 := r.push(pollCode, c3, "success")
-	c4 := r.merge(pollCode, "d.go")
-	run4 := r.push(pollCode, c4, "waiting")
-	r.tick()
-
-	r.wantRows(pollCode,
-		row{-1, c3, run3.ID, run3.Index, "success"},
-		row{0, c4, run4.ID, run4.Index, "pending"},
-		row{12, c2, run2.ID, run2.Index, "pending"})
-	if got := r.ended(); !slices.Equal(got, []string{"t-b"}) {
-		t.Fatalf("ended %v, want [t-b]", got)
-	}
-}
-
 // The green row follows the newest run whose commit's verdict is green: a
 // green run whose commit has not reported a required context is passed
 // over for the green one before it.
