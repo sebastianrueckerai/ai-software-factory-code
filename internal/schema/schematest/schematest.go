@@ -245,8 +245,14 @@ func create(t testing.TB, dir, name string, migrated bool) taken {
 	} else if _, err := db.Exec(`CREATE DATABASE "` + dbName + `"`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`COMMENT ON DATABASE "` + dbName + `" IS '` + strconv.Itoa(os.Getpid()) + `'`); err != nil {
-		t.Fatal(err)
+	for _, stmt := range []string{
+		`COMMENT ON DATABASE "` + dbName + `" IS '` + strconv.Itoa(os.Getpid()) + `'`,
+		// No test outlives a crash of the server: commits need not wait for the disk.
+		`ALTER DATABASE "` + dbName + `" SET synchronous_commit = off`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
 	}
 	u.Path = "/" + dbName
 	c = taken{dsn: u.String(), by: t}

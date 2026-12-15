@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -210,7 +211,7 @@ func (f *flaky) ConfirmFactoryClose(ctx context.Context, id string, issue int64)
 // store's own time stamps (intake rows) are near.
 func newRig(t *testing.T, repos ...string) *rig {
 	t.Helper()
-	return rigOn(t, pgStore(t), repos...)
+	return rigOn(t, factorydtest.Store(t, "freeze"), repos...)
 }
 
 // rigOn is newRig over store s.

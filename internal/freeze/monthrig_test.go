@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -65,8 +66,7 @@ type monthRig struct {
 // newMonthRig is a rig under a month cap of limit, its policy version 4 active since before the month began.
 func newMonthRig(t *testing.T, limit float64) *monthRig {
 	t.Helper()
-	s := pgStore(t)
-	exec(t, s, `TRUNCATE audit, ledger, alerts, cap_resets RESTART IDENTITY`)
+	s := factorydtest.Store(t, "freeze")
 	f, _ := newForge(t, capRepo)
 	fault, fj := withFaults(t, f)
 	f.AddToken("cfg-tok", f.BotUser)

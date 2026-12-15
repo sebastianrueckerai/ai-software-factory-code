@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -225,10 +226,10 @@ func TestAFreezeIsAsWhenEveryCallOfItsLifeCanFailOnce(t *testing.T) {
 		for db := range 8 {
 			t.Run(fmt.Sprint("db", db), func(t *testing.T) {
 				t.Parallel()
-				s := openStore(t, schematest.Scratch(t, fmt.Sprint("freezefault", db)))
+				s := factorydtest.Store(t, fmt.Sprint("freezefault", db))
 				for f := range work {
 					t.Run(f.what, func(t *testing.T) {
-						wipe(t, s)
+						schematest.Empty(t, fmt.Sprint("freezefault", db))
 						r := rigOn(t, s, "sf/acme", "sf/other")
 						hit := f.arm(r)
 						r.lifecycle()

@@ -19,43 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
-
-// pgStore is a PGStore on this package's database, emptied (wipe).
-func pgStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	s := openStore(t, schematest.DSN(t, "freeze"))
-	wipe(t, s)
-	return s
-}
-
-// openStore is a PGStore on dsn, closed at t's end. Its commits do not wait for the disk: no test here
-// outlives a crash of the database server.
-func openStore(t *testing.T, dsn string) *factoryd.PGStore {
-	t.Helper()
-	u, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := u.Query()
-	q.Set("synchronous_commit", "off")
-	u.RawQuery = q.Encode()
-	s, err := factoryd.OpenStore(context.Background(), u.String())
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
-}
-
-// wipe empties every table the tests write and sets the freeze cursor back at 0.
-func wipe(t *testing.T, s *factoryd.PGStore) {
-	t.Helper()
-	exec(t, s, `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, ledger, alerts, policy_versions,
-		policy_activations, chat_tokens, chat_messages, chat_conversations, holds, cap_resets, task_deps RESTART IDENTITY CASCADE`)
-	exec(t, s, `UPDATE freeze_cursor SET cursor = 0`)
-}
 
 // exec runs a statement on s's database.
 func exec(t *testing.T, s *factoryd.PGStore, query string, args ...any) {
