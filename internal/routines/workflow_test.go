@@ -81,7 +81,7 @@ func TestAFailedRunIsRecordedByTheWorkflow(t *testing.T) {
 	if len(runs) != 1 || runs[0].Run != 1 || runs[0].Outcome != "failed" || runs[0].Ended.IsZero() {
 		t.Fatalf("the run rows %+v, want run 1 ended failed", runs)
 	}
-	if ev := w.events(); len(ev) != 1 || ev[0].detail["outcome"] != "failed" || ev[0].detail["poke"] != nil {
+	if ev := w.events(); len(ev) != 1 || ev[0]["outcome"] != "failed" || ev[0]["poke"] != nil {
 		t.Fatalf("the events %+v, want the one failed and no poke", ev)
 	}
 

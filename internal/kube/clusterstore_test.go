@@ -2,37 +2,39 @@ package kube_test
 
 import (
 	"context"
+	"database/sql"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// pgStore is a PGStore on this package's database, its cards, live
-// sessions, incidents and deaths emptied.
-func pgStore(t *testing.T) *factoryd.PGStore {
+var (
+	dbOnce sync.Once
+	testDB *sql.DB
+	dbErr  error
+)
+
+// pgStore is the kube store on this package's database, migrated once,
+// its cards, incidents and deaths emptied for each test.
+func pgStore(t *testing.T) *kube.KubeStore {
 	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "kube"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+	dbOnce.Do(func() {
+		if testDB, dbErr = sql.Open("pgx", schematest.DSN(t, "kube")); dbErr == nil {
+			dbErr = schema.Migrate(context.Background(), testDB)
+		}
+	})
+	if dbErr != nil {
+		t.Fatal(dbErr)
 	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, platform_incidents, pod_deaths, live_sessions CASCADE`); err != nil {
+	if _, err := testDB.ExecContext(context.Background(), `TRUNCATE tasks, platform_incidents, pod_deaths CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
-	return s
-}
-
-// card stores a running agent card of repository o/app.
-func card(t *testing.T, s *factoryd.PGStore, id string) {
-	t.Helper()
-	if err := s.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: "o/app", BudgetEUR: 5}); err != nil {
-		t.Fatal(err)
-	}
+	return kube.NewKubeStore(testDB)
 }
 
 func keys(in []kube.PlatformIncident) []string {
@@ -48,7 +50,9 @@ func keys(in []kube.PlatformIncident) []string {
 // stays, since cluster_facts answers it.
 func TestThePruneKeepsEachNodesNewestBootAndTheSessionsDeaths(t *testing.T) {
 	s, ctx := pgStore(t), t.Context()
-	card(t, s, "t1")
+	if _, err := testDB.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, track) VALUES ('t1', 5, 0, 'running', 'o/app', 'direct')`); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now().UTC()
 	day := 24 * time.Hour
 	if _, err := s.AddPlatformIncidents(ctx, []kube.PlatformIncident{

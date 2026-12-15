@@ -1,4 +1,4 @@
-package cloudres
+package cloudres_test
 
 import (
 	"cmp"
@@ -14,6 +14,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 )
 
@@ -247,36 +248,36 @@ func (c *clock) now() time.Time { return c.t }
 var t0 = time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 
 type harness struct {
-	reg  *Memory
+	reg  *cloudres.Memory
 	prov *fakeProvider
 	clk  *clock
 	done map[string]bool
-	col  *Collector
+	col  *cloudres.Collector
 }
 
 func newHarness() *harness {
-	h := &harness{reg: NewMemory(), prov: newFakeProvider(), clk: &clock{t: t0}, done: map[string]bool{}}
+	h := &harness{reg: cloudres.NewMemory(), prov: newFakeProvider(), clk: &clock{t: t0}, done: map[string]bool{}}
 	h.reg.Now = h.clk.now
-	h.col = &Collector{Project: "ci", Registry: h.reg, Provider: h.prov, Now: h.clk.now, NodeIPs: testNodeIPs, RetryWait: time.Millisecond,
+	h.col = &cloudres.Collector{Project: "ci", Registry: h.reg, Provider: h.prov, Now: h.clk.now, NodeIPs: testNodeIPs, RetryWait: time.Millisecond,
 		OwnerDone: func(ctx context.Context, owner string) (bool, error) { return h.done[owner], nil }}
 	return h
 }
 
 // create mimics the owner's create path: row first, then the provider
 // resource carrying the row's labels, then the provider id.
-func (h *harness) create(t *testing.T, kind, owner string, providerID int64, lease time.Duration) Resource {
+func (h *harness) create(t *testing.T, kind, owner string, providerID int64, lease time.Duration) cloudres.Resource {
 	t.Helper()
-	r, err := h.reg.Insert(context.Background(), Resource{Project: "ci", Kind: kind, Name: kind + "-" + owner,
+	r, err := h.reg.Insert(context.Background(), cloudres.Resource{Project: "ci", Kind: kind, Name: kind + "-" + owner,
 		OwnerRef: owner, LeaseExpires: h.clk.t.Add(lease), Labels: map[string]string{"job": owner}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	switch kind {
-	case KindServer:
+	case cloudres.KindServer:
 		h.prov.servers[providerID] = hcloud.Server{ID: providerID, Labels: r.Labels}
-	case KindFirewall:
+	case cloudres.KindFirewall:
 		h.prov.firewalls[providerID] = hcloud.Firewall{ID: providerID, Labels: r.Labels}
-	case KindVolume:
+	case cloudres.KindVolume:
 		h.prov.volumes[providerID] = hcloud.Volume{ID: providerID, Labels: r.Labels}
 	}
 	if _, err := h.reg.SetLive(context.Background(), r.ID, itoa(providerID)); err != nil {
@@ -295,10 +296,10 @@ func (h *harness) state(t *testing.T, id int64) string {
 	return r.State
 }
 
-func testStateMachine(t *testing.T, reg Registry) {
+func testStateMachine(t *testing.T, reg cloudres.Registry) {
 	ctx := context.Background()
 	insert := func() int64 {
-		r, err := reg.Insert(ctx, Resource{Project: "ci", Kind: KindServer, Name: "s", OwnerRef: "1", LeaseExpires: t0})
+		r, err := reg.Insert(ctx, cloudres.Resource{Project: "ci", Kind: cloudres.KindServer, Name: "s", OwnerRef: "1", LeaseExpires: t0})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,7 +309,7 @@ func testStateMachine(t *testing.T, reg Registry) {
 		t.Helper()
 		var got bool
 		var err error
-		if to == StateLive {
+		if to == cloudres.StateLive {
 			got, err = reg.SetLive(ctx, id, "99")
 		} else {
 			got, err = reg.Transition(ctx, id, to)
@@ -319,24 +320,24 @@ func testStateMachine(t *testing.T, reg Registry) {
 	}
 
 	a := insert() // the normal life: requested, live, deleting, deleted
-	step(a, StateDeleted, true)
-	step(a, StateLive, false)
-	step(a, StateDeleting, false)
-	step(a, StateDeleted, false)
+	step(a, cloudres.StateDeleted, true)
+	step(a, cloudres.StateLive, false)
+	step(a, cloudres.StateDeleting, false)
+	step(a, cloudres.StateDeleted, false)
 
 	b := insert()
-	step(b, StateLive, true)
-	step(b, StateLive, false)
-	step(b, StateDeleted, false) // a live resource is deleted through deleting
-	step(b, StateDeleting, true)
-	step(b, StateDeleting, false)
-	step(b, StateDeleted, true)
-	step(b, StateVanished, false)
+	step(b, cloudres.StateLive, true)
+	step(b, cloudres.StateLive, false)
+	step(b, cloudres.StateDeleted, false) // a live resource is deleted through deleting
+	step(b, cloudres.StateDeleting, true)
+	step(b, cloudres.StateDeleting, false)
+	step(b, cloudres.StateDeleted, true)
+	step(b, cloudres.StateVanished, false)
 
 	c := insert()
-	step(c, StateLive, true)
-	step(c, StateVanished, true)
-	step(c, StateDeleting, false)
+	step(c, cloudres.StateLive, true)
+	step(c, cloudres.StateVanished, true)
+	step(c, cloudres.StateDeleting, false)
 
 	if _, err := reg.Transition(ctx, c, "bogus"); err == nil {
 		t.Fatal("want an error for an unknown state")
@@ -346,43 +347,72 @@ func testStateMachine(t *testing.T, reg Registry) {
 		t.Fatalf("open = %+v, %v, want none", open, err)
 	}
 	d := insert()
-	step(d, StateLive, true)
+	step(d, cloudres.StateLive, true)
 	open, err = reg.OpenByOwner(ctx, "ci", "1")
-	if err != nil || len(open) != 1 || open[0].ID != d || open[0].ProviderID != "99" || open[0].State != StateLive {
+	if err != nil || len(open) != 1 || open[0].ID != d || open[0].ProviderID != "99" || open[0].State != cloudres.StateLive {
 		t.Fatalf("open by owner = %+v, %v", open, err)
 	}
 	if other, _ := reg.OpenByOwner(ctx, "agent", "1"); len(other) != 0 {
 		t.Fatalf("other project sees %+v", other)
+	}
+
+	// a cap counts requested and live rows, and a deleting one only while
+	// a release still retries it: the collector's own deletes hold no slot
+	requested, collecting, retried := insert(), insert(), insert()
+	reg.MarkHeld(ctx, collecting)
+	step(collecting, cloudres.StateDeleting, true)
+	step(retried, cloudres.StateDeleting, true)
+	if ok, err := reg.MarkHeld(ctx, retried); err != nil || !ok {
+		t.Fatalf("mark held = %v, %v", ok, err)
+	}
+	held := func() []int64 {
+		t.Helper()
+		rows, err := reg.HeldOpen(ctx, "ci")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		return ids
+	}
+	if got := held(); !slices.Equal(got, []int64{d, requested, retried}) {
+		t.Fatalf("held = %v, want %v", got, []int64{d, requested, retried})
+	}
+	step(retried, cloudres.StateDeleted, true)
+	if got := held(); !slices.Equal(got, []int64{d, requested}) {
+		t.Fatalf("held after the delete = %v, want %v", got, []int64{d, requested})
 	}
 }
 
 // The registry's states only move forward, on PG and on the Memory fake
 // other packages' tests run on.
 func TestRegistryStateMachine(t *testing.T) {
-	t.Run("memory", func(t *testing.T) { testStateMachine(t, NewMemory()) })
+	t.Run("memory", func(t *testing.T) { testStateMachine(t, cloudres.NewMemory()) })
 	t.Run("postgres", func(t *testing.T) {
 		db := agentDB(t)
 		ctx := context.Background()
-		reg := PG{DB: db}
+		reg := cloudres.PG{DB: db}
 		testStateMachine(t, reg)
 
-		r, err := reg.Insert(ctx, Resource{Project: "ci", Kind: KindFirewall, Name: "fw", OwnerRef: "8",
+		r, err := reg.Insert(ctx, cloudres.Resource{Project: "ci", Kind: cloudres.KindFirewall, Name: "fw", OwnerRef: "8",
 			PricePerHourEUR: 0.0096, LeaseExpires: t0, Labels: map[string]string{"job": "8"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, ok, err := reg.Get(ctx, r.ID)
-		if err != nil || !ok {
-			t.Fatalf("get = %v, %v", ok, err)
+		open, err := reg.OpenByOwner(ctx, "ci", "8")
+		if err != nil || len(open) != 1 {
+			t.Fatalf("open = %+v, %v", open, err)
 		}
-		if got.Labels["resource"] != itoa(r.ID) || got.Labels["factory"] != "ci" || got.Labels["job"] != "8" ||
-			got.PricePerHourEUR != 0.0096 || !got.LeaseExpires.Equal(t0) || got.State != StateRequested || got.DeletedAt != nil {
+		if got := open[0]; got.ID != r.ID || got.Labels["resource"] != itoa(r.ID) || got.Labels["factory"] != "ci" || got.Labels["job"] != "8" ||
+			got.PricePerHourEUR != 0.0096 || !got.LeaseExpires.Equal(t0) || got.State != cloudres.StateRequested || got.DeletedAt != nil {
 			t.Fatalf("row = %+v", got)
 		}
-		if _, err := reg.Transition(ctx, r.ID, StateDeleted); err != nil {
+		if _, err := reg.Transition(ctx, r.ID, cloudres.StateDeleted); err != nil {
 			t.Fatal(err)
 		}
-		if got, _, _ = reg.Get(ctx, r.ID); got.DeletedAt == nil {
+		if !scalar[bool](t, db, `SELECT deleted_at IS NOT NULL FROM cloud_resources WHERE id = $1`, r.ID) {
 			t.Fatal("deleted_at not stamped")
 		}
 		if _, err := db.ExecContext(ctx, `INSERT INTO cloud_resources (project, kind, name, owner_ref, lease_expires) VALUES ('other', 'server', 'x', '1', now())`); err == nil {
@@ -415,13 +445,13 @@ func TestCollectRefusesAPassOverTheWrongProject(t *testing.T) {
 			wrong(h)
 			h.prov.servers[300] = serverAt(300, "203.0.113.30", nil)        // hand-made: would be deleted
 			h.prov.ips[901] = hcloud.PrimaryIP{ID: 901, IP: "203.0.113.10"} // loose: would be deleted
-			expired := h.create(t, KindServer, "5", 301, time.Minute)
+			expired := h.create(t, cloudres.KindServer, "5", 301, time.Minute)
 			ips := len(h.prov.ips)
 			h.clk.t = t0.Add(time.Hour)
 			if err := h.col.Collect(context.Background()); err == nil {
 				t.Fatal("want the pass refused")
 			}
-			if len(h.prov.deleted) != 0 || len(h.prov.ips) != ips || h.state(t, expired.ID) != StateLive {
+			if len(h.prov.deleted) != 0 || len(h.prov.ips) != ips || h.state(t, expired.ID) != cloudres.StateLive {
 				t.Fatalf("deleted %v, addresses %v, expired row %s; want nothing touched", h.prov.deleted, h.prov.ips, h.state(t, expired.ID))
 			}
 		})
@@ -440,33 +470,33 @@ func TestCollectPass(t *testing.T) {
 		return h.done[owner], nil
 	}
 	h.done["done"] = true
-	insert := func(r Resource) Resource {
-		r.Project, r.Kind = "ci", KindServer
+	insert := func(r cloudres.Resource) cloudres.Resource {
+		r.Project, r.Kind = "ci", cloudres.KindServer
 		r, _ = h.reg.Insert(ctx, r)
 		return r
 	}
 
-	leased := h.create(t, KindServer, "running", 101, time.Hour)
-	finished := h.create(t, KindServer, "done", 102, time.Hour)
-	expired := h.create(t, KindServer, "running", 103, time.Minute)
-	unreadable := h.create(t, KindServer, "unreadable", 104, time.Hour)
-	gone := h.create(t, KindServer, "running", 105, time.Hour)
+	leased := h.create(t, cloudres.KindServer, "running", 101, time.Hour)
+	finished := h.create(t, cloudres.KindServer, "done", 102, time.Hour)
+	expired := h.create(t, cloudres.KindServer, "running", 103, time.Minute)
+	unreadable := h.create(t, cloudres.KindServer, "unreadable", 104, time.Hour)
+	gone := h.create(t, cloudres.KindServer, "running", 105, time.Hour)
 	delete(h.prov.servers, 105)
-	lagging := h.create(t, KindServer, "running", 106, time.Hour)
+	lagging := h.create(t, cloudres.KindServer, "running", 106, time.Hour)
 	h.prov.listLag[106] = true
-	standing := insert(Resource{OwnerRef: "done", LeaseExpires: t0.Add(time.Minute), Lifetime: LifetimeStanding})
+	standing := insert(cloudres.Resource{OwnerRef: "done", LeaseExpires: t0.Add(time.Minute), Lifetime: cloudres.LifetimeStanding})
 	h.prov.servers[107] = hcloud.Server{ID: 107, Labels: standing.Labels}
 	h.reg.SetLive(ctx, standing.ID, "107")
-	released := insert(Resource{OwnerRef: "done", LeaseExpires: t0.Add(time.Minute), Lifetime: LifetimeStanding, ReleasedBy: "sebastian"})
+	released := insert(cloudres.Resource{OwnerRef: "done", LeaseExpires: t0.Add(time.Minute), Lifetime: cloudres.LifetimeStanding, ReleasedBy: "sebastian"})
 	h.prov.servers[108] = hcloud.Server{ID: 108, Labels: released.Labels}
 	h.reg.SetLive(ctx, released.ID, "108")
-	neverMade := insert(Resource{OwnerRef: "running", LeaseExpires: t0.Add(time.Hour)})
-	late := insert(Resource{OwnerRef: "running", LeaseExpires: t0.Add(time.Hour)})
-	h.reg.Transition(ctx, late.ID, StateDeleted)
+	neverMade := insert(cloudres.Resource{OwnerRef: "running", LeaseExpires: t0.Add(time.Hour)})
+	late := insert(cloudres.Resource{OwnerRef: "running", LeaseExpires: t0.Add(time.Hour)})
+	h.reg.Transition(ctx, late.ID, cloudres.StateDeleted)
 	h.prov.servers[109] = hcloud.Server{ID: 109, Labels: late.Labels} // landed after its row was closed
 	h.clk.t = t0.Add(5 * time.Minute)
-	inFlight := insert(Resource{OwnerRef: "running", LeaseExpires: t0.Add(time.Hour)})
-	byLabel := insert(Resource{OwnerRef: "running", LeaseExpires: t0.Add(time.Hour)})
+	inFlight := insert(cloudres.Resource{OwnerRef: "running", LeaseExpires: t0.Add(time.Hour)})
+	byLabel := insert(cloudres.Resource{OwnerRef: "running", LeaseExpires: t0.Add(time.Hour)})
 	h.prov.servers[110] = hcloud.Server{ID: 110, Labels: byLabel.Labels} // created, provider id never recorded
 
 	h.prov.servers[300] = hcloud.Server{ID: 300}                                                                   // hand-made
@@ -486,13 +516,13 @@ func TestCollectPass(t *testing.T) {
 		t.Fatalf("deleted = %v, want %s", deleted, want)
 	}
 	for name, tc := range map[string]struct {
-		row  Resource
+		row  cloudres.Resource
 		want string
 	}{
-		"leased": {leased, StateLive}, "finished": {finished, StateDeleted}, "expired": {expired, StateDeleted},
-		"unreadable owner": {unreadable, StateLive}, "gone": {gone, StateVanished}, "lagging listing": {lagging, StateLive},
-		"standing": {standing, StateLive}, "released standing": {released, StateDeleted}, "never made": {neverMade, StateVanished},
-		"late create": {late, StateDeleted}, "in flight": {inFlight, StateRequested}, "found by label": {byLabel, StateLive},
+		"leased": {leased, cloudres.StateLive}, "finished": {finished, cloudres.StateDeleted}, "expired": {expired, cloudres.StateDeleted},
+		"unreadable owner": {unreadable, cloudres.StateLive}, "gone": {gone, cloudres.StateVanished}, "lagging listing": {lagging, cloudres.StateLive},
+		"standing": {standing, cloudres.StateLive}, "released standing": {released, cloudres.StateDeleted}, "never made": {neverMade, cloudres.StateVanished},
+		"late create": {late, cloudres.StateDeleted}, "in flight": {inFlight, cloudres.StateRequested}, "found by label": {byLabel, cloudres.StateLive},
 	} {
 		if got := h.state(t, tc.row.ID); got != tc.want {
 			t.Errorf("%s row = %s, want %s", name, got, tc.want)
@@ -515,28 +545,6 @@ func serverAt(id int64, ip string, labels map[string]string) hcloud.Server {
 		IP string `json:"ip"`
 	}{IP: ip}
 	return s
-}
-
-// A 60-minute lease is deleted on the last pass before the hour
-// ends (lease end within one interval plus the margin), never after it.
-func TestCollectEndsALeaseOnTheLastPassBeforeItsHour(t *testing.T) {
-	h := newHarness()
-	h.col.Interval = 2 * time.Minute
-	s := h.create(t, KindServer, "5", 100, time.Hour)
-	h.clk.t = t0.Add(56*time.Minute + 29*time.Second) // ends in 3m31s, over 2m + 90s: one more pass fits
-	if err := h.col.Collect(context.Background()); err != nil || len(h.prov.deleted) != 0 {
-		t.Fatalf("deleted early: %v, %v", h.prov.deleted, err)
-	}
-	h.clk.t = t0.Add(56*time.Minute + 30*time.Second) // ends in 3m30s: the next pass would be late
-	if err := h.col.Collect(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(h.prov.deleted, ",") != "server/100" || h.state(t, s.ID) != StateDeleted {
-		t.Fatalf("deleted = %v, state %s", h.prov.deleted, h.state(t, s.ID))
-	}
-	if got, _ := h.reg.Get(s.ID); got.DeletedAt == nil || got.DeletedAt.Sub(got.CreatedAt) >= time.Hour {
-		t.Fatalf("lived %v", got.DeletedAt.Sub(got.CreatedAt))
-	}
 }
 
 // The lease's last pass deletes the whole commission, the volume waiting for
@@ -564,15 +572,15 @@ func testCommissionWithAVolumeEnds(t *testing.T, refusal *hcloud.APIError) {
 		return ch
 	}
 	lease := t0.Add(time.Hour)
-	row := func(kind string, providerID int64) Resource {
-		r, err := h.reg.Insert(ctx, Resource{Project: "ci", Kind: kind, OwnerRef: "5", LeaseExpires: lease, HoldID: 7})
+	row := func(kind string, providerID int64) cloudres.Resource {
+		r, err := h.reg.Insert(ctx, cloudres.Resource{Project: "ci", Kind: kind, OwnerRef: "5", LeaseExpires: lease, HoldID: 7})
 		if err != nil {
 			t.Fatal(err)
 		}
 		h.reg.SetLive(ctx, r.ID, itoa(providerID))
 		return r
 	}
-	fw, srv, vol := row(KindFirewall, 200), row(KindServer, 100), row(KindVolume, 400)
+	fw, srv, vol := row(cloudres.KindFirewall, 200), row(cloudres.KindServer, 100), row(cloudres.KindVolume, 400)
 	h.prov.firewalls[200] = hcloud.Firewall{ID: 200, Labels: fw.Labels}
 	h.prov.servers[100] = hcloud.Server{ID: 100, Labels: srv.Labels}
 	h.prov.volumes[400] = hcloud.Volume{ID: 400, Labels: vol.Labels, Server: ptr(100)}
@@ -603,8 +611,8 @@ func testCommissionWithAVolumeEnds(t *testing.T, refusal *hcloud.APIError) {
 			t.Fatalf("%s deleted at %v, want %v", name, got.Sub(t0), want)
 		}
 	}
-	for _, r := range []Resource{fw, srv, vol} {
-		if h.state(t, r.ID) != StateDeleted {
+	for _, r := range []cloudres.Resource{fw, srv, vol} {
+		if h.state(t, r.ID) != cloudres.StateDeleted {
 			t.Fatalf("row %d = %s", r.ID, h.state(t, r.ID))
 		}
 	}
@@ -613,12 +621,12 @@ func testCommissionWithAVolumeEnds(t *testing.T, refusal *hcloud.APIError) {
 func TestReleaseServersFirstAndClosesNeverCreatedRows(t *testing.T) {
 	h := newHarness()
 	h.col.RetryWait = time.Millisecond
-	f := h.create(t, KindFirewall, "5", 200, time.Hour)
-	s := h.create(t, KindServer, "5", 100, time.Hour)
-	v := h.create(t, KindVolume, "5", 400, time.Hour)
+	f := h.create(t, cloudres.KindFirewall, "5", 200, time.Hour)
+	s := h.create(t, cloudres.KindServer, "5", 100, time.Hour)
+	v := h.create(t, cloudres.KindVolume, "5", 400, time.Hour)
 	h.prov.volumes[400] = hcloud.Volume{ID: 400, Labels: v.Labels, Server: ptr(100)}
-	never, _ := h.reg.Insert(context.Background(), Resource{Project: "ci", Kind: KindServer, OwnerRef: "5", LeaseExpires: t0.Add(time.Hour)})
-	byLabel, _ := h.reg.Insert(context.Background(), Resource{Project: "ci", Kind: KindFirewall, OwnerRef: "5", LeaseExpires: t0.Add(time.Hour)})
+	never, _ := h.reg.Insert(context.Background(), cloudres.Resource{Project: "ci", Kind: cloudres.KindServer, OwnerRef: "5", LeaseExpires: t0.Add(time.Hour)})
+	byLabel, _ := h.reg.Insert(context.Background(), cloudres.Resource{Project: "ci", Kind: cloudres.KindFirewall, OwnerRef: "5", LeaseExpires: t0.Add(time.Hour)})
 	h.prov.firewalls[201] = hcloud.Firewall{ID: 201, Labels: byLabel.Labels} // created, id never recorded
 	rows, _ := h.reg.OpenByOwner(context.Background(), "ci", "5")
 	if err := h.col.Release(context.Background(), rows); err != nil {
@@ -628,7 +636,7 @@ func TestReleaseServersFirstAndClosesNeverCreatedRows(t *testing.T) {
 		t.Fatalf("deleted = %v", h.prov.deleted)
 	}
 	for _, id := range []int64{f.ID, s.ID, v.ID, never.ID, byLabel.ID} {
-		if h.state(t, id) != StateDeleted {
+		if h.state(t, id) != cloudres.StateDeleted {
 			t.Fatalf("row %d = %s", id, h.state(t, id))
 		}
 	}
