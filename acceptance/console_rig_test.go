@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -1306,14 +1305,6 @@ func (a *AcceptanceRig) Acted() []factoryd.ActInput {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.acted)
-}
-
-// accWholeCents reports whether eur is money this rig stores: finite and
-// whole cents, the unit the production money path carries end to end
-// (pool.go's poolCents; FundCard's integer sum catches an overflow no
-// single amount makes).
-func accWholeCents(eur float64) bool {
-	return !math.IsNaN(eur) && !math.IsInf(eur, 0) && eur == math.Round(eur*100)/100
 }
 
 // AttachAnalysis mirrors PGStore.AttachAnalysis for the rig's asks: the

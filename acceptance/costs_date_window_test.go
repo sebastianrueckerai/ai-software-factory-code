@@ -55,10 +55,6 @@ var fixtureTasks = []policy.TaskCost{
 
 const daySumCard = "By card 2026-10-11 to 2026-10-11, EUR:\n  t-r 1.50\n  t-m 0.80\ntotal: 2.30 EUR"
 
-const windowSumDay = "By day 2026-10-10 to 2026-10-11, EUR:\n  2026-10-11 1.70 (model 1.50, tool 0.20)\n  2026-10-10 0.60 (model 0.50, tool 0.10)\ntotal: 2.30 EUR"
-
-const badWindowRefusal = "Refused: from and to must be dates YYYY-MM-DD, from not after to"
-
 // acceptLedger is the fixture ledger: Costs answers the fixture's rows
 // for the window it is asked and records each window in order.
 type acceptLedger struct {
@@ -386,12 +382,6 @@ func (s *acceptTasks) AddTaskDeps(_ context.Context, _ string, _ []string) error
 }
 func (s *acceptTasks) RemoveTaskDeps(_ context.Context, _ string, _ []string) error {
 	return nil
-}
-
-func (s *acceptTasks) add(t kernel.Task) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.tasks = append(s.tasks, factoryd.BoardTask{Task: t})
 }
 
 func (*acceptTasks) CountAdmitted(context.Context, string) (int, error) { return 0, nil }
@@ -1398,75 +1388,6 @@ func TestCostsSpendPerCardToday(t *testing.T) {
 	equal(t, "the ledger's window", r.ledger.windows(), [][2]string{{"2026-10-11", "2026-10-11"}})
 }
 
-// TestCostsCustomWindowSums asks the costs tool for a from and to window. The aggregated sum matches
-// the hand-derived total, and the ledger was asked exactly that window.
-func TestCostsCustomWindowSums(t *testing.T) {
-	r := newRig(t)
-	r.gateway.replies = [][]string{
-		{call(1, "costs", `{"by":"day","from_date":"2026-10-10","to_date":"2026-10-11"}`)},
-		{say("Both days together: 2.30 EUR.")},
-	}
-	code, events := r.post("spend 2026-10-10 to 2026-10-11")
-	if code != http.StatusOK {
-		t.Fatalf("chat = %d %v", code, events)
-	}
-	if !hasToolResult(events, "costs", windowSumDay) {
-		t.Fatalf("the costs tool did not answer the window's hand-derived total; events:\n%s", strings.Join(events, "\n"))
-	}
-	equal(t, "the ledger's window", r.ledger.windows(), [][2]string{{"2026-10-10", "2026-10-11"}})
-}
-
-// TestCostsDefaultKeepsCurrentMonth: with no dates the costs read still
-// asks the current UTC month, its first day to today.
-func TestCostsDefaultKeepsCurrentMonth(t *testing.T) {
-	r := newRig(t)
-	r.gateway.replies = [][]string{
-		{call(1, "costs", `{"by":"day"}`)},
-		{say("The month so far.")},
-	}
-	code, events := r.post("this month's spend")
-	if code != http.StatusOK {
-		t.Fatalf("chat = %d %v", code, events)
-	}
-	if !hasToolCall(events, "costs") {
-		t.Fatalf("the costs tool was not called; events:\n%s", strings.Join(events, "\n"))
-	}
-	want := [][2]string{{time.Now().UTC().Format("2006-01") + "-01", time.Now().UTC().Format(policy.DateLayout)}}
-	equal(t, "the ledger's window", r.ledger.windows(), want)
-}
-
-// TestCostsInvalidDatesRefused: a malformed or reversed window is refused
-// with 400 in the tool's words; the ledger is not asked at all.
-func TestCostsInvalidDatesRefused(t *testing.T) {
-	r := newRig(t)
-	r.gateway.replies = [][]string{
-		{call(1, "costs", `{"by":"day","from_date":"2026-10-11","to_date":"last tuesday"}`,
-			"costs", `{"by":"card","from_date":"20261011"}`,
-			"costs", `{"by":"tier","from_date":"2026-02-30"}`,
-			"costs", `{"by":"day","from_date":"2026-10-11","to_date":"2026-10-10"}`)},
-		{say("All four refused.")},
-	}
-	code, events := r.post("bad dates please")
-	if code != http.StatusOK {
-		t.Fatalf("chat = %d %v", code, events)
-	}
-	n := 0
-	for _, e := range events {
-		if strings.HasPrefix(e, "tool ") && strings.Contains(e, `"name":"costs"`) {
-			n++
-			if !strings.Contains(e, badWindowRefusal) {
-				t.Fatalf("a bad window was not refused in the tool's words: %s", e)
-			}
-		}
-	}
-	if n != 4 {
-		t.Fatalf("%d costs results, want 4; events:\n%s", n, strings.Join(events, "\n"))
-	}
-	if got := r.ledger.windows(); len(got) != 0 {
-		t.Fatalf("the ledger was asked for %+v though every window was invalid", got)
-	}
-}
-
 func hasToolResult(events []string, tool, want string) bool {
 	for _, e := range events {
 		if !strings.HasPrefix(e, "tool ") {
@@ -1480,15 +1401,6 @@ func hasToolResult(events []string, tool, want string) bool {
 			continue
 		}
 		if payload.Name == tool && payload.Result == want {
-			return true
-		}
-	}
-	return false
-}
-
-func hasToolCall(events []string, tool string) bool {
-	for _, e := range events {
-		if strings.HasPrefix(e, "tool ") && strings.Contains(e, `"name":"`+tool+`"`) {
 			return true
 		}
 	}

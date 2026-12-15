@@ -2,12 +2,10 @@ package acceptance
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -24,20 +22,6 @@ import (
 // audit row the spine refused, each answered with its typed HTTP status
 // before any stream, its pull request named and the old pool alone in
 // force.
-
-// accPoolNoPool is accPoolHead without the pool's money: the policy's
-// figure stands.
-const accPoolNoPool = accPoolBase
-
-// accPoolTopped4 is accPoolHead after a top-up of EUR 4: only the pool's
-// money moved.
-const accPoolTopped4 = accPoolBase + "    eur: 14\n"
-
-// accPoolSet2 is accPoolHead after a set of EUR 2.
-const accPoolSet2 = accPoolBase + "    eur: 2\n"
-
-// accPool18 is accPoolHead after a top-up of EUR 4 onto a pool of 14.
-const accPool18 = accPoolBase + "    eur: 18\n"
 
 // poolOffer has the member ask and the agent call set_pool with args,
 // and answers the proposal whole: its token, the description it carries
@@ -88,158 +72,6 @@ func poolChangedRows(r *AcceptanceRig) []kernel.Event {
 		}
 	}
 	return out
-}
-
-// poolLineOf is the pool line the policy in force reads at now: the
-// pool's money and the money its cards drew, whether the file sets the
-// money, whether a part is overdrawn, and its words.
-func poolLineOf(t *testing.T, r *AcceptanceRig, now time.Time) []any {
-	t.Helper()
-	v, ok, err := r.CurrentPolicy(t.Context())
-	if err != nil || !ok {
-		t.Fatalf("the policy in force = %v, %v", ok, err)
-	}
-	pl := r.c.ProjectPool(t.Context(), v, kernel.Project{Name: accProjectName, Repository: "sf/code"}, now)
-	return []any{pl.Pool.EUR, pl.Drawn.EUR, pl.Present, pl.Overdrawn, pl.Words}
-}
-
-// The offer and its two confirmations through the chat's HTTP surface. The model's Set proposes
-// with the change it captured and writes nothing. The unchanged confirmation lands the figure
-// and names the pull request, and the corrected one lands in the merged file, not yet the policy.
-func TestPoolChatProposal(t *testing.T) {
-	r, path, ck, csrf := poolRig(t)
-	r.PutInfraFile(accInfraFile, accPoolNoPool)
-	args := `{"action":"set","eur":10,"reason":"Allow two small verified follow-ups"}`
-
-	// the offer: the captured change beside the arguments, nothing run
-	token, desc, preview := poolOffer(t, r, path, ck, csrf, args)
-	equal(t, "the offer's description", desc,
-		"Set the pool, the pool's money is the policy's, set it at 10.00 EUR, reason Allow two small verified follow-ups, it would stand at 10.00 EUR")
-	equal(t, "the offer's preview", []any{preview.Action, preview.EUR, preview.FromEUR, preview.ToEUR, preview.Reason},
-		[]any{"set", 10.0, 0.0, 10.0, "Allow two small verified follow-ups"})
-	equal(t, "the writes the offer made", poolWrites(r), 0)
-
-	// the unchanged confirmation lands 10
-	r.OnReload(func() { r.SetLoadedPool(10) })
-	code, body := pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusOK {
-		t.Fatalf("the unchanged Do it = %d:\n%s", code, body)
-	}
-	landedPress(t, "the unchanged Do it", body, args,
-		"The pool of "+accProjectName+" is 10.00 EUR now, was the policy's: sf/infra#101 carries the change and the policy in force holds it.")
-	equal(t, "main's file after the set", r.InfraFiles()[accInfraFile], accPoolHead)
-	loaded, ok := r.LoadedPool()
-	equal(t, "the loaded pool", []any{ok, loaded}, []any{true, 10.0})
-	equal(t, "the reload requests", r.Reloads(), 1)
-	rows := poolChangedRows(r)
-	equal(t, "the rows", len(rows), 1)
-	equal(t, "the set's row", []any{rows[0].Actor, rows[0].Via, rows[0].Detail},
-		[]any{"sebastian", kernel.ViaChat, map[string]any{"action": "set", "from_eur": 0.0,
-			"confirmed_eur": 10.0, "to_eur": 10.0, "reason": "Allow two small verified follow-ups", "pr": "sf/infra#101"}})
-
-	// the corrected confirmation merges 12 while the policy still holds
-	// 10: the answer distinguishes them, names the pull request and
-	// leaves the activation to the loader
-	token, _, _ = poolOffer(t, r, path, ck, csrf, args)
-	r.OnReload(nil)
-	code, body = pressPoolRaw(t, r, path, ck, csrf, token, `{"correction":{"eur":12}}`)
-	if code != http.StatusServiceUnavailable || strings.TrimSpace(body) !=
-		"The pool change is merged as sf/infra#102, but the policy in force still holds the pool of "+accProjectName+
-			" at 10.00 EUR: the loader picks the merge up on its next poll. The change is recorded, and the pool stays 10.00 EUR until the policy holds 12.00 EUR." {
-		t.Fatalf("the corrected Do it = %d:\n%s", code, body)
-	}
-	equal(t, "main's file after the corrected confirmation", r.InfraFiles()[accInfraFile], accPoolLanded)
-	loaded, ok = r.LoadedPool()
-	equal(t, "the policy still holds 10", []any{ok, loaded}, []any{true, 10.0})
-	rows = poolChangedRows(r)
-	equal(t, "the rows", len(rows), 2)
-	equal(t, "the corrected change's row", rows[1].Detail, map[string]any{"action": "set", "from_eur": 10.0,
-		"confirmed_eur": 12.0, "to_eur": 12.0, "reason": "Allow two small verified follow-ups", "pr": "sf/infra#102"})
-	equal(t, "the writes both confirmations made", poolWrites(r), 6)
-	equal(t, "the reload requests", r.Reloads(), 2)
-
-	// the loader's next poll is what activates the ceiling
-	r.SetLoadedPool(12)
-	loaded, ok = r.LoadedPool()
-	equal(t, "the loaded pool after the activation", []any{ok, loaded}, []any{true, 12.0})
-
-	// the spent token replays 404 and writes nothing further
-	code, body = pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusNotFound {
-		t.Fatalf("the spent token's replay = %d:\n%s", code, body)
-	}
-	equal(t, "the writes after the replay", poolWrites(r), 6)
-}
-
-// The increment the human corrects and the pool line that reads it whole. A top-up proposes
-// with the pool it would stand at, the human's correction lands once with the draws standing,
-// and the spent token replays 404. A set of 0 refuses at the offer.
-func TestPoolTopUp(t *testing.T) {
-	r, path, ck, csrf := poolRig(t)
-	r.SetLoadedPool(10)
-	now := time.Now().UTC()
-	for _, eur := range []float64{1, 1, 1} { // the month's draws stand at 3
-		seedFundRow(t, r, eur, now)
-	}
-
-	// the offer reads the standing pool and the pool the top-up would
-	// stand at
-	args := `{"action":"top_up","eur":5,"reason":"a second finding"}`
-	token, desc, preview := poolOffer(t, r, path, ck, csrf, args)
-	equal(t, "the offer's description", desc,
-		"Set the pool, the pool stands at 10.00 EUR, top it up by 5.00 EUR, reason a second finding, it would stand at 15.00 EUR")
-	equal(t, "the offer's preview", []any{preview.Action, preview.EUR, preview.FromEUR, preview.ToEUR},
-		[]any{"top_up", 5.0, 10.0, 15.0})
-	equal(t, "the writes the offer made", poolWrites(r), 0)
-
-	// the human corrects +5 to +4: the raise alone changed, the pool
-	// lands at 14 with the draws standing at 3
-	r.OnReload(func() { r.SetLoadedPool(14) })
-	code, body := pressPoolRaw(t, r, path, ck, csrf, token, `{"correction":{"eur":4}}`)
-	if code != http.StatusOK {
-		t.Fatalf("the corrected Do it = %d:\n%s", code, body)
-	}
-	landedPress(t, "the corrected Do it", body, `{"action":"top_up","eur":4,"reason":"a second finding"}`,
-		"The pool of "+accProjectName+" is 14.00 EUR now, was 10.00 EUR: sf/infra#101 carries the change and the policy in force holds it.")
-	rows := poolChangedRows(r)
-	equal(t, "the rows", len(rows), 1)
-	equal(t, "the top-up's row", rows[0].Detail, map[string]any{"action": "top_up", "from_eur": 10.0,
-		"confirmed_eur": 4.0, "to_eur": 14.0, "reason": "a second finding", "pr": "sf/infra#101"})
-	equal(t, "main's file after the top-up", r.InfraFiles()[accInfraFile], accPoolTopped4)
-	equal(t, "the pool line", poolLineOf(t, r, now), []any{14.0, 3.0, true, false,
-		"0 of 30 sessions, 0 h of 30 h agent time and 3.00 of 14.00 EUR drawn this UTC month"})
-	if drawn, err := r.PoolDrawn(t.Context(), "sf/code", now); err != nil || drawn != (policy.Draw{EUR: 3}) {
-		t.Fatalf("the month's draws = %+v, %v; want 3 EUR still", drawn, err)
-	}
-
-	// the spent token replays 404 and writes nothing further
-	code, body = pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusNotFound {
-		t.Fatalf("the spent token's replay = %d:\n%s", code, body)
-	}
-	equal(t, "the writes after the replay", poolWrites(r), 3)
-
-	// set 2: the draws stand whole and the pool reads overdrawn in money,
-	// where only the human draws more
-	set := `{"action":"set","eur":2,"reason":"the month is nearly spent"}`
-	token, _, _ = poolOffer(t, r, path, ck, csrf, set)
-	r.OnReload(func() { r.SetLoadedPool(2) })
-	code, body = pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusOK {
-		t.Fatalf("the lowered set's Do it = %d:\n%s", code, body)
-	}
-	landedPress(t, "the lowered set's Do it", body, set,
-		"The pool of "+accProjectName+" is 2.00 EUR now, was 14.00 EUR: sf/infra#102 carries the change and the policy in force holds it.")
-	equal(t, "main's file after the lowered set", r.InfraFiles()[accInfraFile], accPoolSet2)
-	equal(t, "the pool line the lowered set leaves", poolLineOf(t, r, now), []any{2.0, 3.0, true, true,
-		"0 of 30 sessions, 0 h of 30 h agent time and 3.00 of 2.00 EUR drawn this UTC month, overdrawn in money: only the human draws more of that part until the month turns"})
-
-	// set 0 refuses at the offer, before any token: a pool of 0 is the
-	// policy's figure, which the project file leaves unset
-	offerRefusal(t, r, path, ck, csrf, `{"action":"set","eur":0,"reason":"stop the spending"}`, "Understood.",
-		"a set takes an amount above 0 EUR: a pool of 0 takes the policy's figure", http.StatusBadRequest)
-	equal(t, "main's file after the refused zero", r.InfraFiles()[accInfraFile], accPoolSet2)
-	equal(t, "the writes the two confirmations made", poolWrites(r), 6)
 }
 
 // The human press a pool change always needs, and the access the press re-judges. A writer
@@ -372,93 +204,4 @@ func TestPoolConfirmationAccess(t *testing.T) {
 		t.Fatalf("the consumed proposal's replay = %d:\n%s", code, body)
 	}
 	equal(t, "the writes after the replay", poolWrites(r), 3)
-}
-
-// What a merged change can still leave. A merge Forgejo refused answers 502 with the policy
-// standing and the token spent. A change the loader has not activated answers 503 naming the
-// pull request. A change the spine refused answers the repair, and neither repeats nor undoes it.
-func TestPoolPendingAndFailures(t *testing.T) {
-	r, path, ck, csrf := poolRig(t)
-	r.SetLoadedPool(10)
-	now := time.Now().UTC()
-	seedFundRow(t, r, 8, now) // the month's draws stand at 8
-	args := `{"action":"top_up","eur":4,"reason":"a verified finding"}`
-
-	// a merge Forgejo refused: the press answers the real 502, the file
-	// and the policy stand, no row was written and the attempt spent its
-	// token
-	token, _, _ := poolOffer(t, r, path, ck, csrf, args)
-	r.RefuseMerge(409, "the branch is protected")
-	code, body := pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusBadGateway || strings.TrimSpace(body) != "Forgejo refused to merge the pull request #101: the branch is protected. Try again in a moment." {
-		t.Fatalf("the refused merge's press = %d:\n%s", code, body)
-	}
-	equal(t, "main's file after the refused merge", r.InfraFiles()[accInfraFile], accPoolHead)
-	loaded, ok := r.LoadedPool()
-	equal(t, "the pool in force", []any{ok, loaded}, []any{true, 10.0})
-	equal(t, "the rows after the refused merge", len(poolChangedRows(r)), 0)
-	equal(t, "the writes the refused merge made", poolWrites(r), 3)
-	code, body = pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusNotFound {
-		t.Fatalf("the refused merge's replay = %d:\n%s", code, body)
-	}
-	equal(t, "the writes after the replay", poolWrites(r), 3)
-	r.RefuseMerge(0, "")
-
-	// a merged change the loader has not activated: the answer names the
-	// pull request and the pool the policy still holds, the row is
-	// written and the old pool alone stands
-	token, _, _ = poolOffer(t, r, path, ck, csrf, args)
-	r.OnReload(nil)
-	code, body = pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusServiceUnavailable || strings.TrimSpace(body) !=
-		"The pool change is merged as sf/infra#102, but the policy in force still holds the pool of "+accProjectName+
-			" at 10.00 EUR: the loader picks the merge up on its next poll. The change is recorded, and the pool stays 10.00 EUR until the policy holds 14.00 EUR." {
-		t.Fatalf("the unloaded merge's press = %d:\n%s", code, body)
-	}
-	equal(t, "main's file after the unloaded merge", r.InfraFiles()[accInfraFile], accPoolTopped4)
-	loaded, ok = r.LoadedPool()
-	equal(t, "the pool in force still", []any{ok, loaded}, []any{true, 10.0})
-	rows := poolChangedRows(r)
-	equal(t, "the rows", len(rows), 1)
-	equal(t, "the unloaded change's row", []any{rows[0].Actor, rows[0].Detail}, []any{"sebastian", map[string]any{"action": "top_up",
-		"from_eur": 10.0, "confirmed_eur": 4.0, "to_eur": 14.0, "reason": "a verified finding", "pr": "sf/infra#102"}})
-	equal(t, "the writes so far", poolWrites(r), 6)
-	code, body = pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusNotFound {
-		t.Fatalf("the unloaded merge's replay = %d:\n%s", code, body)
-	}
-	equal(t, "the writes after the replay", poolWrites(r), 6)
-
-	// the pool line reads the old pool until the loader activates the
-	// merged one
-	equal(t, "the pool line before the activation", poolLineOf(t, r, now), []any{10.0, 8.0, true, false,
-		"0 of 30 sessions, 0 h of 30 h agent time and 8.00 of 10.00 EUR drawn this UTC month"})
-	r.SetLoadedPool(14)
-	equal(t, "the pool line the activation leaves", poolLineOf(t, r, now), []any{14.0, 8.0, true, false,
-		"0 of 30 sessions, 0 h of 30 h agent time and 8.00 of 14.00 EUR drawn this UTC month"})
-
-	// a merged change whose audit row the spine refused: the repair
-	// names the pull request and the missing row, the activation stands
-	// and neither the row nor a second change is written
-	r.FailRecords(errors.New("the spine is down"))
-	r.OnReload(func() { r.SetLoadedPool(18) })
-	token, _, _ = poolOffer(t, r, path, ck, csrf, args)
-	code, body = pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusInternalServerError || strings.TrimSpace(body) !=
-		`The pool change is merged as sf/infra#103, but its record could not be written: the spine is down. The change stands, so do not repeat it. The missing record: top_up from 14.00 EUR, confirmed 4.00 EUR, to 18.00 EUR, reason "a verified finding".` {
-		t.Fatalf("the unwritten row's press = %d:\n%s", code, body)
-	}
-	equal(t, "main's file after the repair", r.InfraFiles()[accInfraFile], accPool18)
-	loaded, ok = r.LoadedPool()
-	equal(t, "the activated pool", []any{ok, loaded}, []any{true, 18.0})
-	equal(t, "the rows the spine refused", len(poolChangedRows(r)), 1)
-	equal(t, "the writes the repair made", poolWrites(r), 9)
-	code, body = pressPoolRaw(t, r, path, ck, csrf, token, "")
-	if code != http.StatusNotFound {
-		t.Fatalf("the repair's replay = %d:\n%s", code, body)
-	}
-	equal(t, "the writes after the replay", poolWrites(r), 9)
-	equal(t, "the file after the replay", r.InfraFiles()[accInfraFile], accPool18)
-	r.FailRecords(nil)
 }

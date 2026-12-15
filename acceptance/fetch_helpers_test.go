@@ -66,25 +66,3 @@ func afterFetch(t *testing.T, events []string, tool string) []string {
 	}
 	return events
 }
-
-// afterFetchSSE is afterFetch over a parsed stream.
-func afterFetchSSE(t *testing.T, stream []sseEvent, tool string) []sseEvent {
-	t.Helper()
-	has := len(stream) > 0 && stream[0].Kind == "tool" && stream[0].Data["name"] == console.ToolSchemaName &&
-		stream[0].Data["arguments"].(map[string]any)["name"] == tool
-	if has != isRare(tool) {
-		t.Fatalf("the turn of %s opens with a tool_schema block = %t, want %t: %v", tool, has, isRare(tool), kindsOf(stream))
-	}
-	if has {
-		stream = stream[1:]
-	}
-	read := len(stream) > 0 && stream[0].Kind == "tool" && stream[0].Data["name"] == policy.ToolManual &&
-		stream[0].Data["arguments"].(map[string]any)["topic"] == tool
-	if read != instructed(tool) {
-		t.Fatalf("the turn of %s opens with a manual block = %t, want %t: %v", tool, read, instructed(tool), kindsOf(stream))
-	}
-	if read {
-		stream = stream[1:]
-	}
-	return stream
-}

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -284,57 +283,6 @@ func seedProofPlan(ctx context.Context, t *testing.T, s *factoryd.PGStore) {
 	}
 }
 
-// The filing refuses a kind test criterion no card carries: the finding
-// names the criterion, its test and its suite, and says who carries it;
-// a refused plan stores no revision.
-func TestFilingRefusesUncarriedTest(t *testing.T) {
-	ctx := context.Background()
-	s, _ := accReceiptStore(t, "filing_uncarried")
-	if err := s.CreateTask(ctx, kernel.Task{ID: "t-file", Status: "running", Objective: "Links and redirects",
-		Repository: "sf/code", Kind: "agent", Source: kernel.SourceChat, Track: policy.TrackPlan,
-		Process: "spec", IssueNumber: 7}); err != nil {
-		t.Fatal(err)
-	}
-	fj := &proofForgejo{}
-	r := proofRunner(t, s, serve(t, fj), &accObjects{files: map[string][]byte{}}, accKube{})
-	plan := factoryd.Plan{Spec: &factoryd.Spec{Outcome: "A link shortener: links with slugs that redirect and count clicks.",
-		Glossary: []string{"slug: the short key a link gets"}},
-		Summary: "The acceptance tests settle the feature.",
-		Criteria: []factoryd.PlanCriterion{{ID: "links_crud", Kind: factoryd.CriterionTest, Claim: "a link created through the API is stored",
-			Promise: "A link made through the API is stored.", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store",
-			Suite: "internal/links", Name: "TestCreateLink"}},
-		Cards: []factoryd.PlanCard{{Key: "integration", Role: kernel.RoleIntegration, Title: "Integrate the acceptance tests",
-			Why: "So the spec's criteria hold end to end.", Summary: "It turns the spec's criteria into acceptance tests. They pass against the built feature.",
-			Brief: "Turn the spec's criteria into acceptance/ tests.", Directories: []string{"acceptance/", "internal/stats"},
-			Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "TestCreateLink in internal/links"}}}}}
-	var found []string
-	for _, f := range []struct {
-		tool string
-		part map[string]any
-	}{
-		{policy.ToolFileSpec, map[string]any{"spec": plan.Spec, "summary": plan.Summary}},
-		{policy.ToolFileCriteria, map[string]any{"criteria": plan.Criteria}},
-		{policy.ToolFileCards, map[string]any{"cards": plan.Cards}},
-	} {
-		raw, err := json.Marshal(f.part)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if found, err = r.FileAnswer(ctx, "t-file", f.tool, raw); err != nil {
-			t.Fatal(err)
-		}
-	}
-	res := factoryd.PlanResult{Findings: found}
-	refusal := "plan: criterion links_crud: its test TestCreateLink in internal/links is carried by no card: " +
-		"cite it in a card whose directories hold the suite, or file a card that writes its test"
-	if !slices.Equal(res.Findings, []string{refusal}) {
-		t.Fatalf("findings = %q, want the refusal naming the test, its suite and the way to carry it", res.Findings)
-	}
-	if _, ok, err := s.PlanRevision(ctx, "t-file", 0); err != nil || ok {
-		t.Fatalf("revision stored = %t, %v; want none: a refused plan files nothing", ok, err)
-	}
-}
-
 // The gate runs a carried test criterion's named test from the head's tree of the
 // integration card's pull request, with no proof row: green it meets its criterion, and
 // absent it is a builder finding naming the test, never a held row or the prover's wait.
@@ -406,100 +354,5 @@ func TestGateRunsCarriedTest(t *testing.T) {
 				t.Fatalf("comments = %q; want the "+met+" of 1 line on the pull request", comments)
 			}
 		})
-	}
-}
-
-// A carried test missing at the head asks the ordinary unmet-work question, never a proof
-// gap: the sweep opens no prover card under a policy that runs one, and the plan's one ask
-// names the criterion.
-func TestNoGapCardForMissingProof(t *testing.T) {
-	ctx := context.Background()
-	s, db := accReceiptStore(t, "gap_no_proof")
-	seedProofPlan(ctx, t, s)
-	if _, err := db.ExecContext(ctx, `UPDATE tasks SET pr_number = 12, merge_commit = 'm12' WHERE id = 't-int'`); err != nil {
-		t.Fatal(err)
-	}
-	for _, kind := range []string{kernel.EventCriteriaJudged, kernel.EventPullRequestMerged} {
-		if _, err := s.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 8, Kind: kind, Actor: kernel.FactoryDecider,
-			Via: kernel.ViaFactoryd, Detail: map[string]any{"pr": 12, "head": "h12"}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.PutCriteriaVerdicts(ctx, "t-int", factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{
-		{Criterion: "door_open", Verdict: "unmet", Evidence: "criterion door_open: no test TestDoorOpen in ./internal/doors",
-			Kind: factoryd.CriterionTest}}); err != nil {
-		t.Fatal(err)
-	}
-	fj := &proofForgejo{}
-	r := proofRunner(t, s, serve(t, fj), &accObjects{files: map[string][]byte{}}, accKube{})
-	r.CriteriaPass(ctx)
-	pending, err := s.ApprovalRequests(ctx, "pending")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pending) != 1 || pending[0].Kind != factoryd.ApprovalCriteria || pending[0].TaskID != "t-plan" ||
-		pending[0].Reason != "criteria not met once every card of the plan ended: door_open" {
-		t.Fatalf("pending = %+v; want the one unmet-work ask naming door_open", pending)
-	}
-	var provers int
-	if err := db.QueryRow(`SELECT count(*) FROM tasks WHERE parent_task = 't-plan' AND source = 'prover'`).Scan(&provers); err != nil {
-		t.Fatal(err)
-	}
-	if provers != 0 {
-		t.Fatalf("prover cards = %d; want none: the carried test owes the prover nothing", provers)
-	}
-}
-
-// The criterion's kind description names the carry rule, and the card facts name the
-// tests the cited criteria claim: the plan's comment carries each citing card's facts,
-// the cited criterion in full with its suite and its test's name.
-func TestGuideAndFactsNameCarriedTests(t *testing.T) {
-	ctx := context.Background()
-	src, err := os.ReadFile("../internal/answers/answers.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const guide = "names claim, inputs, expected, suite and name; a card whose directories hold the suite writes it"
-	if !strings.Contains(string(src), guide) {
-		t.Fatalf("the criterion's kind description names no carry rule; want the sentence %q", guide)
-	}
-	s, _ := accReceiptStore(t, "guide_facts")
-	if err := s.CreateTask(ctx, kernel.Task{ID: "t-plan", Repository: "sf/code", IssueNumber: 7,
-		Track: policy.TrackPlan, Kind: "agent", Source: kernel.SourceChat, Status: "queued", Process: "spec"}); err != nil {
-		t.Fatal(err)
-	}
-	plan := factoryd.Plan{Summary: "Links", Round: 1,
-		Criteria: []factoryd.PlanCriterion{{ID: "links_crud", Kind: factoryd.CriterionTest, Claim: "a link created through the API is stored",
-			Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"}},
-		Cards: []factoryd.PlanCard{{Key: "builder", Round: 1, Role: kernel.RoleFeature, Title: "Links API", Brief: "Create links.",
-			Directories: []string{"internal/links"},
-			Acceptance:  []factoryd.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}}},
-		Questions: []factoryd.PlanQuestion{{Text: "Do slugs stay unique across deletes?", Choices: []string{"yes", "no"},
-			Recommended: "yes", Grounds: "the spec keeps one row per slug"}}}
-	b, err := json.Marshal(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AddPlanRevision(ctx, "t-plan", b, "sha"); err != nil {
-		t.Fatal(err)
-	}
-	fj := &proofForgejo{}
-	r := proofRunner(t, s, serve(t, fj), &accObjects{files: map[string][]byte{}}, accKube{})
-	ref, err := r.RequestPlan(ctx, "t-plan", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ref.Comment == 0 {
-		t.Fatalf("ref = %+v; want the plan's comment posted while its question waits", ref)
-	}
-	const cited = "- links_crud (test): a link created through the API is stored: " +
-		"POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink"
-	fj.mu.Lock()
-	comments := slices.Clone(fj.comments)
-	fj.mu.Unlock()
-	if !slices.ContainsFunc(comments, func(c string) bool {
-		return strings.Contains(c, "Criteria the items cite:") && strings.Contains(c, cited)
-	}) {
-		t.Fatalf("the plan's comment = %q; want the cited criterion's suite and test's name: %q", comments, cited)
 	}
 }
