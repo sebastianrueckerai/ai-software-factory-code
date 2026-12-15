@@ -2,12 +2,9 @@ package console
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +14,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The real factoryd Act on Postgres behind the console rig: a human card's case
@@ -97,10 +93,7 @@ func raVersion(t *testing.T, level string) policy.Version {
 	return v
 }
 
-var raN int
-var raMu sync.Mutex
-
-// newRealAct opens a fresh database with human card id (#issue, source)
+// newRealAct holds, on the test's store, human card id (#issue, source)
 // asking q, and its case at the human, and a Runner on it at level.
 func newRealAct(t *testing.T, id string, issue int64, source string, q factoryd.HumanQuestion, level string) *realAct {
 	t.Helper()
@@ -138,85 +131,10 @@ func newRealAct(t *testing.T, id string, issue int64, source string, q factoryd.
 	return ra
 }
 
-// raTemplate is the realAct rig's template database, its schema migrated
-// once per test binary: every realAct store is created from it by
-// CREATE DATABASE ... TEMPLATE, so a subtest's cost is the copy, not the
-// factory's migrations run again. A store opened on a copy finds every
-// migration recorded and applies none, its schema and its emptiness the
-// same a full OpenStore leaves.
-var raTemplate struct {
-	once sync.Once
-	err  error
-}
-
-// raScratch is DSN for a fresh database the rig's template holds the
-// schema of, dropped at the test's end.
-func raScratch(t *testing.T, name string) string {
-	t.Helper()
-	base := os.Getenv("FACTORYD_TEST_DATABASE_URL")
-	if base == "" {
-		t.Fatal("FACTORYD_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
-	}
-	tpl := schematest.DSN(t, "realact_template")
-	raTemplate.once.Do(func() {
-		pg, err := factoryd.OpenStore(context.Background(), tpl)
-		if err != nil {
-			raTemplate.err = err
-			return
-		}
-		pg.Close()
-	})
-	if raTemplate.err != nil {
-		t.Fatalf("the realAct template's store: %v", raTemplate.err)
-	}
-	u, err := url.Parse(tpl)
-	if err != nil {
-		t.Fatal(err)
-	}
-	from := strings.TrimPrefix(u.Path, "/")
-	name = from + "_" + name
-	u.Path = "/" + name
-	db, err := sql.Open("pgx", base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, stmt := range []string{
-		`DROP DATABASE IF EXISTS "` + name + `" WITH (FORCE)`,
-		`CREATE DATABASE "` + name + `" TEMPLATE "` + from + `"`,
-	} {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatalf("%s: %v", stmt, err)
-		}
-	}
-	t.Cleanup(func() {
-		db, err := sql.Open("pgx", os.Getenv("FACTORYD_TEST_DATABASE_URL"))
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		defer db.Close()
-		if _, err := db.Exec(`DROP DATABASE IF EXISTS "` + name + `" WITH (FORCE)`); err != nil {
-			t.Error(err)
-		}
-	})
-	return u.String()
-}
-
-// newRealRunner opens a fresh database and a Runner on it at level, with no card.
+// newRealRunner is a Runner at level on the test's store, with no card.
 func newRealRunner(t *testing.T, level string) *realAct {
 	t.Helper()
-	raMu.Lock()
-	raN++
-	name := fmt.Sprintf("realact%d", raN)
-	raMu.Unlock()
-	ctx := context.Background()
-	dsn := raScratch(t, name)
-	pg, err := factoryd.OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pg.Close() })
+	pg := rigStore(t)
 	ra := &realAct{pg: pg, level: level}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		ra.mu.Lock()
@@ -255,6 +173,7 @@ func newRealRunner(t *testing.T, level string) *realAct {
 		Workflows:     raWorkflows{},
 	}
 	fj := &forge.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
+	var err error
 	ra.runner, err = factoryd.NewRunner(cfg, pg, nil, fj, nil, &raObjects{}, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)

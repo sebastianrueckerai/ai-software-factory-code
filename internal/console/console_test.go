@@ -1315,6 +1315,7 @@ func (l *fakeLedger) CurrentPolicy(context.Context) (policy.Version, bool, error
 
 type rig struct {
 	c          *Console
+	pg         *factoryd.PGStore
 	fg         *fakeForgejo
 	tasks      *fakeTasks
 	writers    *fakeWriters
@@ -1324,7 +1325,6 @@ type rig struct {
 	resources  *fakeResources
 	alerts     *fakeAlerts
 	projects   *fakeProjects
-	sessions   *fakeSessions
 	events     *fakeEvents
 	chat       *fakeChat
 	chatTokens *fakeChatTokens
@@ -1627,15 +1627,15 @@ func newRig(t *testing.T) *rig {
 		deps:        &fakeDeps{},
 		receipts:    &fakeReceipts{},
 		repoWriters: repoWriters,
-		chatToken:   "chat-token"}
+		chatToken:   "chat-token",
+		pg:          rigStore(t)}
 	r.chatTokens = &fakeChatTokens{}
 	r.chat = &fakeChat{tasks: r.tasks, chatTokens: r.chatTokens}
-	r.sessions = newFakeSessions()
 	c, err := New(Config{
 		Metrics:   metrics,
 		PublicURL: "https://console.example", ForgejoURL: fg.srv.URL, ForgejoPublicURL: "https://git.example",
 		ClientID: "cid", ClientSecret: "csecret", SessionKey: []byte("0123456789abcdef0123456789abcdef"),
-		Sessions: r.sessions, Facts: fakeFacts{},
+		Sessions: r.pg, Facts: fakeFacts{},
 		Tasks: r.tasks, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.ledger, Dependencies: r.deps, Receipts: r.receipts,
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
 		Approvals: r.approvals, Resources: r.resources, Alerts: r.alerts,
@@ -2010,8 +2010,7 @@ func (r *rig) readSession(t *testing.T, ck *http.Cookie) *session {
 // tokens are the session's OAuth tokens as they stand in its row now.
 func (r *rig) tokens(t *testing.T, ck *http.Cookie) (access, refresh string) {
 	t.Helper()
-	hash := sessionIDHash(ck.Value)
-	row, ok := r.sessions.row(hash)
+	row, ok := r.sessionRow(t, sessionIDHash(ck.Value))
 	if !ok {
 		t.Fatal("no session row")
 	}
@@ -2142,8 +2141,8 @@ func TestNonWriterGets403AndNoSession(t *testing.T) {
 	r := newRig(t)
 	r.fg.user = "mallory"
 	ck, cb := r.login(t)
-	if cb.Code != http.StatusForbidden || ck == nil || ck.MaxAge >= 0 || len(r.sessions.rows) != 0 {
-		t.Fatalf("non-writer: %d, cookie %+v, %d sessions: want 403, cookie deleted, none", cb.Code, ck, len(r.sessions.rows))
+	if cb.Code != http.StatusForbidden || ck == nil || ck.MaxAge >= 0 || r.sessionRows(t) != 0 {
+		t.Fatalf("non-writer: %d, cookie %+v, %d sessions: want 403, cookie deleted, none", cb.Code, ck, r.sessionRows(t))
 	}
 	if !strings.Contains(cb.Body.String(), "mallory writes none of the factory's projects") {
 		t.Fatalf("403 body: %s", cb.Body)
@@ -2159,7 +2158,7 @@ func TestWriterRemovedLosesTheSession(t *testing.T) {
 	if rec := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck); rec.Code != http.StatusForbidden {
 		t.Fatalf("GET / after removal = %d, want 403", rec.Code)
 	}
-	if len(r.sessions.rows) != 0 {
+	if r.sessionRows(t) != 0 {
 		t.Fatal("session kept after the writer was removed")
 	}
 }
@@ -2236,7 +2235,7 @@ func TestExpiredTokenIsRefreshedAndARefusedRefreshLogsOut(t *testing.T) {
 	if rec := r.do(httptest.NewRequest(http.MethodGet, "/tasks/new", nil), ck); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
 		t.Fatalf("refused refresh: %d to %q, want 303 to /login", rec.Code, rec.Header().Get("Location"))
 	}
-	if len(r.sessions.rows) != 0 {
+	if r.sessionRows(t) != 0 {
 		t.Fatal("session kept after the refresh was refused")
 	}
 }
@@ -2245,8 +2244,7 @@ func TestExpiredTokenIsRefreshedAndARefusedRefreshLogsOut(t *testing.T) {
 // to run out would have it; the row keeps its refresh token.
 func (r *rig) setTokenExpiry(t *testing.T, ck *http.Cookie, at time.Time) {
 	t.Helper()
-	hash := sessionIDHash(ck.Value)
-	row, ok := r.sessions.row(hash)
+	row, ok := r.sessionRow(t, sessionIDHash(ck.Value))
 	if !ok {
 		t.Fatal("no session row")
 	}

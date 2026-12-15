@@ -42,9 +42,7 @@ func TestAWakeActsAsTheChatBot(t *testing.T) {
 	r.fg.mu.Lock()
 	calls, grants := len(r.fg.calls), len(r.fg.grants)
 	r.fg.mu.Unlock()
-	r.sessions.mu.Lock()
-	reads, updates := r.sessions.reads, r.sessions.tokens
-	r.sessions.mu.Unlock()
+	spy := r.spySessions()
 	g.replies = [][]string{{call(1, "comment", `{"task_id":"t-m","text":"Looks right."}`)}, {say("Commented on #5.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
@@ -63,10 +61,10 @@ func TestAWakeActsAsTheChatBot(t *testing.T) {
 	if got := r.fg.commentBodies("/api/v1/repos/sf/code/issues/5/comments"); !slices.Equal(got, []string{"Looks right."}) {
 		t.Errorf("comments on #5 = %q", got)
 	}
-	r.sessions.mu.Lock()
-	defer r.sessions.mu.Unlock()
-	if granted != 0 || r.sessions.reads != reads || r.sessions.tokens != updates {
-		t.Errorf("the wake made %d token grants, %d session reads and %d token updates; want none", granted, r.sessions.reads-reads, r.sessions.tokens-updates)
+	spy.mu.Lock()
+	defer spy.mu.Unlock()
+	if granted != 0 || spy.reads != 0 || spy.tokens != 0 {
+		t.Errorf("the wake made %d token grants, %d session reads and %d token updates; want none", granted, spy.reads, spy.tokens)
 	}
 }
 
