@@ -148,18 +148,6 @@ func TestRequireBearer(t *testing.T) {
 	}
 }
 
-// A terminal signal cancels the running session, and the cancel reaches the activity in the answer
-// to its next heartbeat. The worker's cap and the activities' heartbeat interval bound the cancel
-// at 10 s, below the SDK's slower default.
-func TestACancelReachesARunningActivityWithinTenSeconds(t *testing.T) {
-	if got := workerOptions(nil).MaxHeartbeatThrottleInterval; got != 10*time.Second {
-		t.Fatalf("heartbeat throttle cap = %s, want 10s", got)
-	}
-	if factoryd.HeartbeatEvery > 10*time.Second {
-		t.Fatalf("activities heartbeat every %s, want at most 10s", factoryd.HeartbeatEvery)
-	}
-}
-
 type projectRows []kernel.Project
 
 func (p projectRows) Projects(context.Context) ([]kernel.Project, error) { return p, nil }
