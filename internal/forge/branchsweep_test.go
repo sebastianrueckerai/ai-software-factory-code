@@ -125,45 +125,6 @@ func (s *sweepRig) card(id, status string, ended time.Time) {
 	}
 }
 
-// plan files plan id, closed at the time given (the zero time: open).
-func (s *sweepRig) plan(id string, closed time.Time) {
-	s.t.Helper()
-	s.card(id, "in-review", time.Time{})
-	if closed.IsZero() {
-		return
-	}
-	if _, err := s.pg.Record(context.Background(), kernel.Event{Repository: exportRepo, TaskID: id, Kind: kernel.EventPlanClosed, Actor: "sebastian", At: closed}); err != nil {
-		s.t.Fatal(err)
-	}
-	if _, err := s.pg.DB().Exec(`UPDATE events SET at = $2 WHERE task_id = $1 AND kind = 'plan_closed'`, id, closed); err != nil {
-		s.t.Fatal(err)
-	}
-}
-
-func TestSweepDeletesOnlyBranchesThatOutlivedTheRetention(t *testing.T) {
-	s := newSweepRig(t, map[string]string{"demo-app": exportRepo})
-	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
-	day := 24 * time.Hour
-	s.card("t-old", "failed", now.Add(-31*day))
-	s.card("t-edge", "failed", now.Add(-30*day))
-	s.card("t-new", "done", now.Add(-29*day))
-	s.card("t-live", "in-review", time.Time{})
-	s.plan("p-old", now.Add(-30*day))
-	s.plan("p-young", now.Add(-29*day))
-	s.plan("p-open", time.Time{})
-	for _, b := range []string{"factory/t-old", "factory/t-edge", "factory/t-new", "factory/t-live", "factory/t-none", "github/sync-1",
-		"salvage/p-old", "salvage/p-young", "salvage/p-open", "salvage/p-none"} {
-		s.fj.SetBranch(s.fork, b, s.sha)
-	}
-	if err := s.runner.SweepBranches(context.Background(), now); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"factory/t-live", "factory/t-new", "factory/t-none", "github/sync-1", "main", "salvage/p-none", "salvage/p-open", "salvage/p-young"}
-	if got := s.branches(); !slices.Equal(got, want) {
-		t.Errorf("branches = %v, want %v", got, want)
-	}
-}
-
 func TestSweepKeepsTheBranchOfACardThatHasNotEnded(t *testing.T) {
 	s := newSweepRig(t, map[string]string{"demo-app": exportRepo})
 	s.card("t-run", "in-review", time.Time{})

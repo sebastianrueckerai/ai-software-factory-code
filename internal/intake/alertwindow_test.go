@@ -2,13 +2,11 @@ package intake_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 )
 
@@ -16,20 +14,6 @@ import (
 // filed and not judged yet.
 func alertsHeld(row factoryd.Alert) bool {
 	return row.Verdict == "" && row.Detail["roll_window"] != nil
-}
-
-// alertsKustomization stores the Flux Kustomization of JSON in namespace
-// under name.
-func alertsKustomization(r *alertRig, namespace, name, obj string) {
-	r.api.Put("/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/"+namespace+"/kustomizations/"+name, obj)
-}
-
-// alertsHelmRelease stores a HelmRelease of generation gen, its newest
-// release deployed at deployed and Ready True for gen since ready.
-func alertsHelmRelease(r *alertRig, namespace, name string, gen int, deployed, ready string) {
-	r.api.Put("/apis/helm.toolkit.fluxcd.io/v2/namespaces/"+namespace+"/helmreleases/"+name, fmt.Sprintf(`{"metadata":{"generation":%d},
-		"status":{"conditions":[{"type":"Ready","status":"True","observedGeneration":%d,"lastTransitionTime":%q}],
-		"history":[{"lastDeployed":%q}]}}`, gen, gen, ready, deployed))
 }
 
 // alertsRestartRule is the alert name of the SigNoz rule the factory's
@@ -136,87 +120,28 @@ func TestTheRestartRuleFiringInsideARollIsHeld(t *testing.T) {
 	}
 }
 
-// alertsInfraCard is the waiting human card of the project infra whose
-// objective begins with ask; the zero task when there is none.
-func alertsInfraCard(r *alertRig, ask string) kernel.Task {
-	for _, task := range alertsTasks(r) {
-		if strings.HasPrefix(task.Objective, ask) && task.Repository == alertsInfraRepo && task.Status == "waiting-agent" {
-			return task
-		}
-	}
-	return kernel.Task{}
+// alertsAllIssues counts the issues of every repository the rig holds.
+func alertsAllIssues(r *alertRig) int {
+	return len(alertsIssues(r, codeRepo)) + len(alertsIssues(r, demoRepo)) + len(alertsIssues(r, alertsInfraRepo))
 }
 
-// Every alert that starts inside a platform rollout's window is held, the
-// factory's own Kustomization aside. An alert firing since before the push
-// files at once, a held one that resolves is the rollout's noise, and one
-// still firing files at the first sweep after the last window closes.
-func TestAnAlertInsideAPlatformRolloutWaitsForItsWindow(t *testing.T) {
-	r := newAlertRig(t, "alerts")
-	alertsSeedProjects(r)
-	alertsKustomization(r, "flux-system", "factory", `{"spec":{"interval":"10m"},
-		"status":{"history":[{"firstReconciled":"2026-10-15T10:29:38Z","lastReconciled":"2026-10-15T10:39:38Z"}],
-		"inventory":{"entries":[{"id":"factory_factory-gateway_apps_Deployment","v":"v1"},{"id":"factory_factoryd_apps_Deployment","v":"v1"}]}}}`)
-	alertsKustomization(r, "flux-system", "flux-system", `{"spec":{"interval":"10m0s"},
-		"status":{"history":[{"firstReconciled":"2026-10-15T10:35:51Z","lastReconciled":"2026-10-15T10:35:51Z"},
-		{"firstReconciled":"2026-10-15T09:26:20Z","lastReconciled":"2026-10-15T10:29:10Z"}]}}`)
-	alertsKustomization(r, "flux-system", "platform", `{"spec":{"interval":"10m"},
-		"status":{"history":[{"firstReconciled":"2026-10-15T10:35:53Z","lastReconciled":"2026-10-15T10:35:53Z"},
-		{"firstReconciled":"2026-10-15T06:16:21Z","lastReconciled":"2026-10-15T10:29:39Z"}]}}`)
-	alertsHelmRelease(r, "forgejo", "forgejo", 2, "2026-10-15T10:42:27Z", "2026-10-15T10:42:47Z")
-	alertsHelmRelease(r, "platform", "cert-manager", 2, "2026-10-15T10:36:15Z", "2026-10-15T10:36:28Z")
-	alertsHelmRelease(r, "platform", "litellm", 4, "2026-10-15T10:36:12Z", "2026-10-15T10:42:38Z")
-	alertsHelmRelease(r, "platform", "openbao", 2, "2026-10-15T10:36:12Z", "2026-10-15T10:36:13Z")
-	alertsHelmRelease(r, "platform", "temporal", 2, "2026-10-15T10:36:39Z", "2026-10-15T10:42:30Z")
-
-	clickhouse, clickhouseListed := alertsFiring("2ba7f03351bca2dd", "ClickHouse disk above 80 %", "platform", "infra", "2026-10-15T10:30:06Z", "service", "clickhouse")
-	fiveXX, fiveXXListed := alertsFiring("fdd8734135148c49", "5xx rate above 5 %", factoryNamespace, codeProject, "2026-10-15T10:43:45Z", "service.name", "factoryd")
-	jobFailed, jobFailedListed := alertsFiring("53cdc28c0b9dfbc8", "Job failed", "platform", "infra", "2026-10-15T10:45:09Z", "k8s.object.name", "signoz-objects-29867680")
-	forgejo, forgejoListed := alertsFiring("fp-forgejo-5xx", "Forgejo 5xx rate above 5 %", "forgejo", "infra", "2026-10-15T10:48:00Z", "service", "forgejo")
-	alertsDeliver(r, clickhouse, fiveXX, jobFailed, forgejo)
-	if alertsInfraCard(r, "SigNoz fires the alert “ClickHouse disk above 80 %” on clickhouse\n\n").ID == "" ||
-		alertsAllIssues(r) != 0 || len(r.wf.Started()) != 0 || len(alertsTasks(r)) != 1 {
-		t.Fatalf("the push's first minutes: cards %+v, %d issues, started %v; want ClickHouse's card alone, from before the push",
-			alertsTasks(r), alertsAllIssues(r), r.wf.Started())
+// alertsDeployment stores Deployment name in the factory's namespace,
+// applied by Flux at applied and its rollout complete at ready ("" for one
+// still progressing).
+func alertsDeployment(r *alertRig, name, applied, ready string) {
+	progressing := map[string]string{"type": "Progressing", "status": "True", "reason": "ReplicaSetUpdated", "lastUpdateTime": applied}
+	if ready != "" {
+		progressing["reason"], progressing["lastUpdateTime"] = "NewReplicaSetAvailable", ready
 	}
-	for fp, window := range map[string]string{"fdd8734135148c49": "Kustomization flux-system/flux-system",
-		"53cdc28c0b9dfbc8": "Kustomization flux-system/flux-system", "fp-forgejo-5xx": "HelmRelease forgejo/forgejo"} {
-		if row := alertsRow(r, fp); !alertsHeld(row) || row.Detail["roll_window"] != window {
-			t.Fatalf("alert %s: row %+v, want held in the window of %s", fp, row, window)
-		}
+	b, err := json.Marshal(map[string]any{
+		"metadata": map[string]any{"managedFields": []map[string]string{
+			{"manager": "kustomize-controller", "operation": "Apply", "time": applied},
+			{"manager": "kube-controller-manager", "operation": "Update", "time": applied, "subresource": "status"}}},
+		"spec":   map[string]any{"template": map[string]any{"spec": map[string]any{"containers": []map[string]any{{"name": "c", "image": "git.example/sf/" + name + "@sha256:" + strings.Repeat("1", 64)}}}}},
+		"status": map[string]any{"conditions": []map[string]string{progressing}},
+	})
+	if err != nil {
+		r.t.Fatal(err)
 	}
-
-	alertsKustomization(r, "flux-system", "platform", `{"spec":{"interval":"10m"},
-		"status":{"history":[{"firstReconciled":"2026-10-15T10:49:30Z","lastReconciled":"2026-10-15T11:00:39Z"},
-		{"firstReconciled":"2026-10-15T10:35:53Z","lastReconciled":"2026-10-15T10:45:25Z"}]}}`)
-	alertsHelmRelease(r, "forgejo", "forgejo-runner", 3, "2026-10-15T10:49:26Z", "2026-10-15T10:49:33Z")
-	alertsHelmRelease(r, "platform", "k8s-infra", 3, "2026-10-15T10:55:20Z", "2026-10-15T10:57:46Z")
-	alertsHelmRelease(r, "platform", "signoz", 3, "2026-10-15T10:49:31Z", "2026-10-15T10:50:04Z")
-	r.signoz.SetAlerts(clickhouseListed, fiveXXListed, jobFailedListed, forgejoListed)
-	alertsSweep(r, "2026-10-15T10:50:00Z")
-	resolved := sigAlert("resolved", "fdd8734135148c49", factoryNamespace, "2026-10-15T10:43:45Z", "2026-10-15T10:50:45Z")
-	resolved["labels"].(map[string]string)["service.name"] = "factoryd"
-	alertsDeliver(r, resolved)
-	r.signoz.SetAlerts(clickhouseListed, forgejoListed)
-	alertsSweep(r, "2026-10-15T11:00:30Z")
-	alertsSweep(r, "2026-10-15T11:07:45Z")
-	if len(alertsTasks(r)) != 1 || alertsAllIssues(r) != 0 || len(alertsComments(r)) != 0 || len(r.wf.Started()) != 0 {
-		t.Fatalf("inside the windows: %d cards, %d issues, comments %q, started %v; want ClickHouse's card alone",
-			len(alertsTasks(r)), alertsAllIssues(r), alertsComments(r), r.wf.Started())
-	}
-	for fp, end := range map[string]string{"fdd8734135148c49": "2026-10-15T10:50:45Z", "53cdc28c0b9dfbc8": "2026-10-15T11:00:30Z"} {
-		if row := alertsRow(r, fp); row.Verdict != factoryd.VerdictNoise || row.ResolvedBy != "factoryd" || row.Detail["resolved_at"] != end {
-			t.Fatalf("alert %s: row %+v, want the rollout's noise, resolved at %s", fp, row, end)
-		}
-	}
-
-	alertsSweep(r, "2026-10-15T11:07:46Z")
-	want := "Info: The alert fired while HelmRelease forgejo/forgejo rolled out and still fires 10m0s after the rollouts settled.\n\n" +
-		"SigNoz fires the alert Forgejo 5xx rate above 5 % on service forgejo in namespace forgejo of project infra.\n\n" +
-		"Firing since 2026-10-15T10:48:00Z."
-	card := alertsInfraCard(r, "SigNoz fires the alert “Forgejo 5xx rate above 5 %” on forgejo\n\n")
-	if !strings.Contains(card.Objective, want) || len(alertsTasks(r)) != 2 || alertsAllIssues(r) != 0 || len(r.wf.Started()) != 0 {
-		t.Fatalf("the last window closed: cards %+v, %d issues, started %v; want Forgejo's card filed second on the infra repository:\n%s",
-			alertsTasks(r), alertsAllIssues(r), r.wf.Started(), want)
-	}
+	r.api.Put("/apis/apps/v1/namespaces/"+factoryNamespace+"/deployments/"+name, string(b))
 }

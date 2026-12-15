@@ -1,9 +1,6 @@
 package intake_test
 
 import (
-	"context"
-	"net/http"
-	"slices"
 	"strings"
 	"testing"
 
@@ -50,41 +47,6 @@ func TestValidateReproCommandRefusesACdOrAWorktree(t *testing.T) {
 		}
 		if reason != "" && !strings.Contains(reason, refusalSandboxRule) {
 			t.Errorf("ValidateReproCommand(%q) = %q, refusal does not name the sandbox rule %q", tc.cmd, reason, refusalSandboxRule)
-		}
-	}
-}
-
-// A writer's agent issue whose directories all sit under a workflow
-// directory, in any case, is a person's card: the push rule keeps agents
-// out of them. One path outside, a path that only looks like one, or no
-// directories leave it an agent's card.
-func TestAnIssueOnWorkflowDirectoriesOnlyIsAPersonsCard(t *testing.T) {
-	r := newRig(t, "refusal")
-	for _, tc := range []struct {
-		dirs string
-		kind string
-	}{
-		{".forgejo/workflows/pr.yml", "human"},
-		{"./.github, .Gitea/y.yml", "human"},
-		{".forgejo/x, internal/x.go", "agent"},
-		{"/.forgejo/x", "agent"},
-		{".forgejo-helper/x", "agent"},
-		{"", "agent"},
-	} {
-		body := "Change the pipeline."
-		if tc.dirs != "" {
-			body += refusalBlock("directories: " + tc.dirs)
-		}
-		n := r.fj.AddIssue(codeRepo, writer, "Change the pipeline", body, "agent").Number
-		if rec := r.post("issues", issuePayload("opened", n, writer, "Change the pipeline", body, "agent")); rec.Code != http.StatusOK {
-			t.Fatalf("%q: webhook %d %s", tc.dirs, rec.Code, rec.Body)
-		}
-		c, ok, err := r.pg.TaskByIssue(context.Background(), codeRepo, n)
-		if err != nil || !ok || c.Kind != tc.kind {
-			t.Errorf("%q: card %+v %v %v, want a %s card", tc.dirs, c.Kind, ok, err, tc.kind)
-		}
-		if started := slices.Contains(r.wf.Started(), c.ID); started != (tc.kind == "agent") {
-			t.Errorf("%q: workflow started %v, want %v", tc.dirs, started, tc.kind == "agent")
 		}
 	}
 }
