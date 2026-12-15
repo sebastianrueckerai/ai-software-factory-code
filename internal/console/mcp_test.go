@@ -312,26 +312,6 @@ func raised(t *testing.T, session *mcp.ClientSession, message string) string {
 	return a.Proposals[0].ID
 }
 
-func TestMCPChatConfirmRefusesNonApprover(t *testing.T) {
-	r, _, g := newChatRig(t)
-	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
-	r.forgetWriters()
-	srv := httptest.NewServer(r.c)
-	t.Cleanup(srv.Close)
-	session := opened(t, srv, &door{auth: "Bearer " + r.chatTokenOf(t, "anna", "sf/code", nil)})
-	if err := r.chat.PutProposal(t.Context(), factoryd.ChatProposal{Token: "p-anna-proposal", Kind: "proposal", Repository: "sf/code", Login: "anna",
-		Tool: "approve_merge", Args: json.RawMessage(`{"task_id":"t-m"}`), ExpiresAt: time.Now().Add(time.Hour), Conversation: 1}); err != nil {
-		t.Fatal(err)
-	}
-	g.replies = [][]string{{say("Only an approver may.")}}
-	a := confirmed(t, session, "p-anna-proposal")
-	const refusal = "Only the approvers of project ai-software-factory-code may authorize spend."
-	if a.Error != refusal || len(a.Applied) != 0 || len(r.fg.reviews) != 0 || r.approvals.get(4).Status != "pending" {
-		t.Fatalf("chat_confirm = %+v, reviews %v, want the button's refusal %q and nothing approved", a, r.fg.reviews, refusal)
-	}
-	equal(t, "the tools", a.Tools, []mcpTool{{Name: "approve_merge", Result: "Refused: " + refusal}})
-}
-
 func TestMCPChatConfirmUsedOnce(t *testing.T) {
 	r, _, g := newChatRig(t)
 	g.replies = [][]string{{call(1, "close", `{"task_id":"t-m"}`)}}

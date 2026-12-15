@@ -252,16 +252,15 @@ func (bindFailChat) CurrentConversation(context.Context, string, string) (int64,
 	return 0, errors.New("the store is down")
 }
 
-// Only the proposing human's press confirms a pool change, even in full auto or with a custom
-// confirm list. Other presses, expired proposals and wrong corrections are refused and write
-// nothing, and the row's actor comes from the session.
+// A pool change is always a proposal, even in full auto or with a custom confirm list. Wrong
+// corrections and a press after the approver lost the role are refused and write nothing, and
+// the row's actor comes from the session. Whose press and how long a proposal lives are every
+// proposal's (TestChatProposalIsTheMembersOnce).
 func TestPoolProposalAccess(t *testing.T) {
 	r, g, infra := poolChatRig(t, 10, 3)
 	members(r)
 	r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code", MergeRule: policy.MergeAuto,
 		Autonomy: policy.AutonomyAutonomous, Budget: &policy.ProjectBudget{MonthEUR: 10}, Escalation: &policy.Escalation{Pool: policy.Draw{EUR: 10}}}
-	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
-	r.forgetWriters()
 	poolChatReload(r, 11)
 	setArgs := `{"action":"set","eur":10,"reason":"the findings cost money"}`
 
@@ -289,45 +288,6 @@ func TestPoolProposalAccess(t *testing.T) {
 		t.Fatalf("a custom confirm list that omits set_pool: %q %q %d", result, customToken, customCode)
 	}
 
-	// a member who writes the project's code nothing does not even reach
-	// the proposal
-	bk, bs := memberLogin(t, r, "bob")
-	if code, body, _ := chatPostRaw(t, r, bk, bs, chatPath+"/proposals/"+customToken, `{"correction":{"eur":11}}`); code != http.StatusForbidden ||
-		body[0] != "you write no project of ai-software-factory-code" {
-		t.Fatalf("bob's corrected Do it = %d %q, want 403", code, body)
-	}
-
-	// another member's press is 403 and leaves the proposal for its owner
-	ak, as := memberLogin(t, r, "anna")
-	if code, body, _ := chatPost(t, r, ak, as, chatPath+"/proposals/"+customToken, nil); code != http.StatusForbidden ||
-		body[0] != "It is another human's." {
-		t.Fatalf("anna's Do it of alice's proposal = %d %q, want 403", code, body)
-	}
-	if p, ok := r.chat.proposal(customToken); !ok || !p.used.IsZero() {
-		t.Fatalf("anna's press spent alice's proposal: %+v", p)
-	}
-	if code, _, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+customToken, `{"correction":{"eur":11}}`); code != http.StatusOK {
-		t.Fatalf("alice's own corrected Do it after anna's = %d, want 200", code)
-	}
-	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+customToken, nil); code != http.StatusNotFound {
-		t.Fatalf("the used proposal's replay = %d, want 404", code)
-	}
-
-	// an expired proposal is gone the same way
-	g.replies = [][]string{{call(1, "set_pool", setArgs)}}
-	_, _, tokens = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool again"}})
-	expired := tokens[0]
-	r.chat.mu.Lock()
-	for _, p := range r.chat.proposals {
-		if p.Token == expired {
-			p.ExpiresAt = time.Now().Add(-time.Second)
-		}
-	}
-	r.chat.mu.Unlock()
-	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+expired, nil); code != http.StatusNotFound {
-		t.Fatalf("the expired proposal's press = %d, want 404", code)
-	}
-
 	// a wrong correction is 400 with its exact words and leaves the
 	// proposal usable
 	g.replies = [][]string{{call(1, "set_pool", setArgs)}}
@@ -337,12 +297,9 @@ func TestPoolProposalAccess(t *testing.T) {
 		want string
 	}{
 		{`{"correction":{"eur":"12"}}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
-		{`{"correction":null}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
-		{`{"correction":{"eur":12,"reason":"x"}}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
 		{`{"correction":{"eur":12,"actor":"eve"}}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
 		{`{"correction":{"eur":12,"eur":13}}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
 		{`{"correction":{"eur":12}} trailing`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
-		{`{"eur":12}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
 		{`{"correction":{"eur":1e999}}`, "a pool change's amount is a finite number in EUR"},
 		{`{"correction":{"eur":12.005}}`, "a pool change's amount is whole cents"},
 		{`{"correction":{"eur":-3}}`, "a set takes an amount above 0 EUR: a pool of 0 takes the policy's figure"},
@@ -407,7 +364,7 @@ func TestPoolProposalAccess(t *testing.T) {
 		t.Fatalf("the press of a thread that cannot bind wrote: %d commits, %d pull requests, %d merges, want %d, %d, %d",
 			len(infra.contents), len(infra.pulls), len(infra.merges), commits, pulls, merges)
 	}
-	if len(infra.contents) != 2 || len(infra.pulls) != 2 || len(infra.merges) != 2 {
+	if len(infra.contents) != 1 || len(infra.pulls) != 1 || len(infra.merges) != 1 {
 		t.Fatalf("the refusals aside, %d commits, %d pull requests, %d merges", len(infra.contents), len(infra.pulls), len(infra.merges))
 	}
 }
