@@ -209,8 +209,7 @@ func TestRung1StepsStopAtTheLimitUnderRace(t *testing.T) {
 				_, atLimit, err := w.pg.StartRung1Step(ctx, id, 3, factoryd.CaseStep{CaseID: cases[i%4].ID, Rung: 1, Actor: kernel.CheckinDecider})
 				if err != nil {
 					t.Error(err)
-				}
-				if !atLimit {
+				} else if !atLimit {
 					started.Add(1)
 				}
 			}()
