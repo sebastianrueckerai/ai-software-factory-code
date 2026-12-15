@@ -223,10 +223,6 @@ func (r *imagerRig) withBumps(v policy.Version) policy.Version {
 	return v
 }
 
-// Bump moves the version in force past its ID with the same commit, as a
-// reload of an unchanged tree does.
-func (r *imagerRig) Bump() { r.mu.Lock(); r.bumps++; r.mu.Unlock() }
-
 // Freeze stops the policy in force from following main until Thaw.
 func (r *imagerRig) Freeze() { r.mu.Lock(); r.frozen = true; r.mu.Unlock() }
 
@@ -245,15 +241,6 @@ func (r *imagerRig) Pass() {
 	<-done
 }
 
-// Passes runs n passes, each after the wait.
-func (r *imagerRig) Passes(n int, wait time.Duration) {
-	r.T.Helper()
-	for range n {
-		r.Pass()
-		time.Sleep(wait)
-	}
-}
-
 // Edit commits files on main of the infra repository as a person does.
 func (r *imagerRig) Edit(files map[string]string) {
 	r.mu.Lock()
@@ -262,11 +249,6 @@ func (r *imagerRig) Edit(files map[string]string) {
 	}
 	r.mu.Unlock()
 	r.Forge.Commit(imagerInfra, "main", "a person's edit", files)
-}
-
-// RemoveImages makes demo-app's factory/images.yaml answer not found.
-func (r *imagerRig) RemoveImages() {
-	r.Forge.Fail("GET /api/v1/repos/"+imagerDemoRepo+"/contents/factory/images.yaml", http.StatusNotFound, `{"message":"not found"}`)
 }
 
 // File is path at ref ("main", a branch) of repo, "" when missing.
@@ -352,18 +334,6 @@ func (r *imagerRig) Writes() []string {
 			}
 		}
 	}
-	return out
-}
-
-// Comments are the comments on pull request n of the infra repository.
-func (r *imagerRig) Comments(n int64) []string {
-	repo := r.Forge.Repo(imagerInfra)
-	var out []string
-	r.Forge.Edit(func() {
-		for _, c := range repo.Issues[n-1].Comments {
-			out = append(out, c.Body)
-		}
-	})
 	return out
 }
 
@@ -549,11 +519,6 @@ func (r *imagerRig) AddPackages(name string, versions []string, at time.Time) {
 	}
 }
 
-// AddPackage lists one version of the container package name, created at at.
-func (r *imagerRig) AddPackage(name, version string, at time.Time) {
-	r.Forge.AddPackageAt("sf", "container", name, version, at)
-}
-
 // PackageVersions are the versions the package list holds of name, sorted.
 func (r *imagerRig) PackageVersions(name string) []string {
 	var out []string
@@ -575,16 +540,6 @@ func (r *imagerRig) Lists() int {
 		}
 	}
 	return n
-}
-
-// BeforeList runs f before each listing of the packages of sf is served;
-// nil removes it.
-func (r *imagerRig) BeforeList(f func()) {
-	if f == nil {
-		r.Forge.Before("GET /api/v1/packages/{owner}", nil)
-		return
-	}
-	r.Forge.Before("GET /api/v1/packages/{owner}", func(int) { f() })
 }
 
 // BreakUsed makes the store's ImageUsed fail until FixUsed, by renaming the

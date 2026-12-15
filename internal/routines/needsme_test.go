@@ -1,7 +1,6 @@
 package routines_test
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
@@ -84,31 +83,6 @@ func TestTheNeedsMeToggleDecidesWhatARunFiles(t *testing.T) {
 func (w *world) closeCards() {
 	w.t.Helper()
 	w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE status NOT IN ('done', 'closed', 'failed', 'merged')`)
-}
-
-// failFirstTaskInsert fails every task row's insert, by a trigger: the
-// store write a crash loses. stopFailingTaskInsert ends it.
-func (w *world) failFirstTaskInsert() {
-	w.t.Helper()
-	w.exec(`CREATE OR REPLACE FUNCTION routines_fail_task_insert() RETURNS trigger AS $$
-		BEGIN
-			RAISE EXCEPTION 'the row is lost';
-		END $$ LANGUAGE plpgsql`)
-	w.exec(`CREATE TRIGGER routines_fail_one_task BEFORE INSERT ON tasks
-		FOR EACH ROW EXECUTE FUNCTION routines_fail_task_insert()`)
-	w.t.Cleanup(w.stopFailingTaskInsert)
-}
-
-// stopFailingTaskInsert takes the failing trigger back; it runs in a
-// cleanup, whose test context is gone.
-func (w *world) stopFailingTaskInsert() {
-	w.t.Helper()
-	db := w.pg.DB()
-	for _, q := range []string{`DROP TRIGGER IF EXISTS routines_fail_one_task ON tasks`, `DROP FUNCTION IF EXISTS routines_fail_task_insert()`, `DROP FUNCTION IF EXISTS routines_fail_one_task_insert() CASCADE`} {
-		if _, err := db.ExecContext(context.Background(), q); err != nil {
-			w.t.Error(err)
-		}
-	}
 }
 
 // cardRow is a task's row as its columns hold it.

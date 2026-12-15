@@ -598,20 +598,6 @@ type AccDocCommit struct {
 // accDocSHA is version v's commit sha.
 func accDocSHA(v int) string { return "c0ffee" + strings.Repeat("0", v) }
 
-// Files answers a copy of master's files by path.
-func (d *AccDocs) Files() map[string]string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return maps.Clone(d.files)
-}
-
-// Commits answers the commits the fake landed, oldest first.
-func (d *AccDocs) Commits() []AccDocCommit {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Clone(d.commits)
-}
-
 // serve answers one call of sf/docs's API: a file's contents — master's,
 // or the version a commit names — a path's head commit, and a change of
 // the files as one commit; every other call goes through proxy to the
