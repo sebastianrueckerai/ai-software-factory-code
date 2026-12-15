@@ -163,14 +163,3 @@ func storedCriterion(idx int, id string) factoryd.PlanProof {
 func passCriterion(t *testing.T, id, name string) harness.ProofRun {
 	return harness.ProofRun{ID: id, Started: true, Report: proofGzip(t, proofJunit(`<testcase name="`+name+`"></testcase>`))}
 }
-
-// gateRigBuild makes the runner again over the rig's cluster, as a configuration change asks.
-func (g *gateRig) gateRigBuild() {
-	g.t.Helper()
-	runner, err := factoryd.NewRunner(g.rig.cfg, g.pg, g.cluster.kube, g.f, &factoryd.Completion{Store: g.pg, Forgejo: g.f, LiteLLM: g.gateway.litellm()}, g.objects, g.gateway.supervisor())
-	if err != nil {
-		g.t.Fatal(err)
-	}
-	g.runner = runner
-	g.worker = newProofsWorker(g.t, runner)
-}

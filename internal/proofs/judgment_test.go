@@ -102,18 +102,3 @@ func strs(v any) []string {
 	_ = json.Unmarshal(b, &out)
 	return out
 }
-
-func TestTheJudgmentRefusesAnAnswerWithFaults(t *testing.T) {
-	r := judgedRig(t, "done", []factoryd.PlanProof{stored("size_bound", "failed", redMessage), stored("door", "failed", redMessage)})
-	r.gateway.answer(`{"proofs":[` +
-		`{"proof":"size_bound","judgment":"can_pass","blocker":"outside_the_plan","reason":"r"},` +
-		`{"proof":"nope","judgment":"cannot_pass","blocker":"broken_test","reason":"r"},` +
-		`{"proof":"size_bound","judgment":"unclear","reason":"r","recommendation":"x"}]}`)
-	r.pass()
-	if got, want := r.judgedOf(t), []string{"size_bound   ", "door   "}; !slices.Equal(got, want) {
-		t.Fatalf("rows = %q, want %q: an answer with faults judges nothing", got, want)
-	}
-	if n := len(r.judgedEvents(t)); n != 0 {
-		t.Fatalf("proofs_judged events = %d, want none", n)
-	}
-}

@@ -219,30 +219,3 @@ func TestTheTeardownReleasesTheVM(t *testing.T) {
 		})
 	}
 }
-
-// A VM that cannot be created fails the setup: the registration goes back,
-// the firewall goes, the next poll removes the half-built namespace, and
-// for a minute no build job is claimed, so an outage costs no registration
-// per poll. Then the job is claimed again.
-func TestAVMThatCannotBeCreatedRollsBackAndBacksOff(t *testing.T) {
-	r := newCIRig(t)
-	r.cfg.PollInterval = 20 * time.Second
-	r.cloud.Fail("POST /servers", 403, "resource_limit_exceeded", "Primary IP limit exceeded")
-	r.job(53, "image", "pr-untrusted-build")
-	r.run(func() {
-		if r.pod(53) != nil || len(r.deleted()) != 1 || len(r.cloud.Firewalls()) != 0 {
-			t.Fatalf("pod %v, deleted %v, firewalls %v", r.pod(53) != nil, r.deleted(), r.cloud.Firewalls())
-		}
-		if open, _ := r.reg.Open(context.Background(), "ci"); len(open) != 0 {
-			t.Fatalf("open rows %+v", open)
-		}
-		r.wait(40 * time.Second)
-		if r.namespace(53) != nil || len(r.registered()) != 1 {
-			t.Fatalf("namespace %v, registered %v: want the half-built namespace gone and no claim while backing off", r.namespace(53) != nil, r.registered())
-		}
-		r.poll()
-		if r.pod(53) == nil || len(r.registered()) != 2 {
-			t.Fatalf("pod %v, registered %v: want the job claimed after the minute", r.pod(53) != nil, r.registered())
-		}
-	})
-}

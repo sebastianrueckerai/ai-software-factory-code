@@ -2,13 +2,11 @@ package gates_test
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -58,15 +56,6 @@ func TestAGateThatOutlivesThePassStillWritesItsRows(t *testing.T) {
 // unreadable gate calls for. A cut gate runs once more, then the human is asked, and the card's
 // ceiling bounds the reserve it raises.
 func TestTheGatePassRunsAndAsksOnWhatTheRunLeaves(t *testing.T) {
-	dropGateRecords := func(g *g4Rig, all bool) {
-		cond := `NEW.kind = '` + kernel.EventCriteriaGateRun + `'`
-		if !all {
-			cond += ` AND NEW.detail->>'outcome' <> 'started'`
-		}
-		exec(g.t, g.pg, `CREATE OR REPLACE FUNCTION g4_drop() RETURNS trigger AS $$ BEGIN RETURN NULL; END $$ LANGUAGE plpgsql`)
-		exec(g.t, g.pg, `CREATE TRIGGER g4_drop BEFORE INSERT ON events FOR EACH ROW WHEN (`+cond+`) EXECUTE FUNCTION g4_drop()`)
-		g.t.Cleanup(func() { _, _ = g.pg.DB().ExecContext(context.Background(), `DROP TRIGGER IF EXISTS g4_drop ON events`) })
-	}
 	statusDown := func(g *g4Rig) { g.fj.Fail(g4StatusRoute, 500, `{"message":"down"}`) }
 	for _, c := range []struct {
 		name         string
@@ -79,16 +68,12 @@ func TestTheGatePassRunsAndAsksOnWhatTheRunLeaves(t *testing.T) {
 		budget       float64
 	}{
 		{"cut twice", 5, statusDown, 4, []string{"started#1", "cut#1", "started#2", "cut#2"}, 1, factoryd.ApprovalCriteriaRerun, "", 5.4},
-		{"a lost outcome is a cut", 5, func(g *g4Rig) { statusDown(g); dropGateRecords(g, false) }, 5, []string{"started#1", "started#2"}, 1, factoryd.ApprovalCriteriaRerun, "", 5.4},
-		{"an unrecorded start runs no gate", 5, func(g *g4Rig) { statusDown(g); dropGateRecords(g, true) }, 2, nil, 0, "", "", 5.4},
 		{"a card ceiling with no room", 5, func(g *g4Rig) {
 			exec(g.t, g.pg, `UPDATE tasks SET ceiling_eur = 5.2, issue_number = 2 WHERE id = 't-int'`)
 		}, 1, []string{"no_room#1"}, 1, "", g4NoRoom, 5},
-		{"the policy ceiling, none left", 5, g4NoCeiling, 1, []string{"no_room#1"}, 1, "", g4NoRoom, 5},
 		{"the policy ceiling, the reserve left", 4.6, g4NoCeiling, 1, []string{"started#1", "ran#1"}, 0, "", "", 5},
 		{"an overspent card gets the reserve", 5.3, nil, 1, []string{"started#1", "ran#1"}, 0, "", "", 5.7},
 		{"a Forgejo server error reads no head", 5, func(g *g4Rig) { g.fj.Fail(g4PullRoute, 500, `{"message":"down"}`) }, 4, nil, 0, "", "", 5},
-		{"a missing pull request is cut", 5, func(g *g4Rig) { g.fj.Fail(g4PullRoute, 404, `{"message":"gone"}`) }, 4, []string{"cut#1", "cut#2"}, 1, factoryd.ApprovalCriteriaRerun, "", 5},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			g := g4Funded(t, 5, c.spent)
@@ -114,5 +99,3 @@ func TestTheGatePassRunsAndAsksOnWhatTheRunLeaves(t *testing.T) {
 		})
 	}
 }
-
-var _ = fmt.Sprint

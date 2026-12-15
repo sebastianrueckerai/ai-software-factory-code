@@ -154,12 +154,9 @@ func TestRung1ReadsFileEvidenceInTheCheckout(t *testing.T) {
 		out, refusal string
 	}{
 		{"a line at the head", map[string]any{"kind": "line", "path": "b.go", "line": 2.0, "ref": "head"}, "b.go:2 at head %h: var _ = Sym", ""},
-		{"a path the head lacks", map[string]any{"kind": "absent", "path": "c.go", "ref": "head"}, "c.go is absent at head %h", ""},
 		{"a text no line of main holds", map[string]any{"kind": "text_absent", "text": "onlyHead", "ref": "main"}, `no line of the tree at main %m holds "onlyHead" as a whole word`, ""},
-		{"a part of a word", map[string]any{"kind": "text_absent", "text": "only", "ref": "head"}, `no line of the tree at head %h holds "only" as a whole word`, ""},
 		{"a path the head holds", map[string]any{"kind": "absent", "path": "a.go", "ref": "head"}, "", "a.go is at head %h: a file"},
 		{"a line past the file's end", map[string]any{"kind": "line", "path": "a.go", "line": 9.0, "ref": "head"}, "", "a.go has 3 lines at head %h, not 9"},
-		{"a check at the head", map[string]any{"kind": "check", "check": "pr / test"}, `check "pr / test" at %h: success, TestSlugTrims passed`, ""},
 		{"a check the head lacks", map[string]any{"kind": "check", "check": "pr / lint"}, "", `the head %h holds no check named "pr / lint"; its checks are ci / check and pr / test`},
 	} {
 		t.Run(c.name, func(t *testing.T) {

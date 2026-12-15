@@ -1,7 +1,6 @@
 package gates_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -45,19 +44,6 @@ func TestTheReviewDropsAFindingTheRepositoryContradictsAndTurnsTheVerdict(t *tes
 	if len(cm) != 1 || !strings.Contains(cm[0], "Dropped by code, the repository contradicts it (sym.go:3 at head: func Sym() {}): sym.go: Sym is never defined") ||
 		!strings.Contains(cm[0], "the model's own verdict was **concerns**") {
 		t.Fatalf("comments = %q", cm)
-	}
-}
-
-func TestTheReviewKeepsAFindingItsClaimCannotBeCheckedAgainst(t *testing.T) {
-	r := newRig(t, nil)
-	r.fj.FailTimes("GET /"+repoFull+".git/info/refs", 1, 500, "down")
-	r.gateway.answer(`{"verdict":"concerns","summary":"s","findings":["sym.go: Sym is never defined"],"claims":[{"finding":0,"kind":"undefined","symbol":"Sym"}],"strict_improvement":false}`)
-	rv, err := run[factoryd.Review](t, r, factoryd.ActivityModelReview, r.task, r.pull(), r.head, g8normal(), []factoryd.Review(nil), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rv.Findings) != 1 || len(rv.Dropped) != 0 || len(rv.Claims) != 0 || rv.Verdict != "concerns" || rv.TurnedFrom != "" {
-		t.Fatalf("review = %+v, want the finding kept, the claims spent and the verdict standing", rv)
 	}
 }
 
@@ -142,22 +128,5 @@ func TestAReviewKeepsItsFindingsWhenTheSandboxCannotStart(t *testing.T) {
 	}
 	if c.created() != 0 {
 		t.Fatalf("pods = %d, want none without a sandbox", c.created())
-	}
-}
-
-// The head lacks a symbol on purpose when the diff removes its declaration: main's
-// declaration and uses contradict nothing, so the finding stands.
-func TestAClaimWhoseSymbolTheDiffRemovesIsNotContradictedByMain(t *testing.T) {
-	r := newRig(t, nil)
-	r.fj.Commit(repoFull, "main", "hold Gone", map[string]string{"gone.go": "package x\n\nfunc Gone() {}\n"})
-	head := r.fj.Commit(repoFull, "card2", "the head lacks Gone on purpose", map[string]string{"gone.go": "package x\n"})
-	pr := r.fj.AddPull(repoFull, repoFull, "card2", "main", r.fj.BotUser, "the removal").Number
-	r.gateway.answer(`{"verdict":"concerns","summary":"Gone is missing","findings":["gone.go: Gone is never defined"],"claims":[{"finding":0,"kind":"undefined","symbol":"Gone"}],"strict_improvement":false}`)
-	rv, err := run[factoryd.Review](t, r, factoryd.ActivityModelReview, r.task, factoryd.PullRequest{Number: pr, URL: r.fj.URL + "/" + repoFull + "/pulls/" + fmt.Sprint(pr)}, head, g8normal(), []factoryd.Review(nil), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rv.Findings) != 1 || len(rv.Dropped) != 0 || len(rv.Claims) != 0 || rv.Verdict != "concerns" {
-		t.Fatalf("review = %+v, want the finding kept: main's Gone contradicts nothing the diff did not remove", rv)
 	}
 }

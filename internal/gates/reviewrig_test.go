@@ -46,12 +46,6 @@ func g1Serve(r *rig, diff string, files ...string) {
 	})
 }
 
-// g1Mod is the unified diff of a file with added lines added and removed lines removed.
-func g1Mod(path string, added, removed int) string {
-	return fmt.Sprintf("diff --git a/%[1]s b/%[1]s\n--- a/%[1]s\n+++ b/%[1]s\n@@ -1,%[3]d +1,%[2]d @@\n", path, added, removed) +
-		strings.Repeat("-old\n", removed) + strings.Repeat("+new\n", added)
-}
-
 // g1Lines is a file of n lines.
 func g1Lines(n int) string { return strings.Repeat("line\n", n) }
 

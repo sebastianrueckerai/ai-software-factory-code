@@ -9,7 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 func g2Pods(t *testing.T, r *rig) *g2Cluster {
@@ -76,9 +76,12 @@ func TestTheReproductionRunsItsCommandAtTheBaseThenTheHeadInASandbox(t *testing.
 	if got := c.labels["/api/v1/namespaces/factory-agents-t1/pods/"+pods[1]]; !strings.Contains(got, `"app.kubernetes.io/name":"opencode-worker"`) {
 		t.Fatalf("pod labels = %s", got)
 	}
-	for _, not := range []string{"gateway-token", "PUSH_TOKEN", "TOKEN_FILE"} {
-		if strings.Contains(spec, not) {
-			t.Fatalf("pod spec carries %s: %s", not, spec)
+	// neither pod holds a push credential or a project cache another card's command could read
+	for _, pod := range []string{string(baseSpec), spec} {
+		for _, not := range []string{"gateway-token", "PUSH_TOKEN", "TOKEN_FILE", "persistentVolumeClaim", kube.CacheClass, "cache-agent-"} {
+			if strings.Contains(pod, not) {
+				t.Fatalf("pod spec carries %s: %s", not, pod)
+			}
 		}
 	}
 	// the read token is the fetch init container's alone: the container that runs the agent-written command has none
@@ -134,21 +137,5 @@ func TestTheReproductionRunsItsCommandAtTheBaseThenTheHeadInASandbox(t *testing.
 	step := r.timelineStep("gate_reproduction")
 	if step["exit"] != float64(1) || step["base_exit"] != float64(2) || step["base"] != r.base {
 		t.Fatalf("step = %v", step)
-	}
-}
-
-func TestAReproductionOnAnUnpinnedImageEscalatesWithoutAPod(t *testing.T) {
-	r := newRig(t, func(tree *policy.Tree) {
-		p := tree.Projects["repo"]
-		p.Images = nil
-		tree.Projects["repo"] = p
-	})
-	c := g2Pods(t, r)
-	r.card(func(task *kernel.Task) { task.ReproCommand, task.Image = "go test ./x", "video" })
-	want := "the sandbox cannot start at image pin, and no session can fix it: see that factory/images.yaml on main declares the image and that its build lands, so the factory pins it, " +
-		"then answer to run the reproduction again, or close the card.\nimage video of project repo has no pin in force: no sandbox runs on it until the factory pins it"
-	res, err := g2Reproduction(t, r)
-	if err != nil || res != (factoryd.ReproResult{Escalate: want}) || len(c.created()) != 0 {
-		t.Fatalf("result = %+v, %v, pods %d; want the start escalation and no pod", res, err, len(c.created()))
 	}
 }

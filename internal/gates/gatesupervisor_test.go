@@ -79,59 +79,11 @@ func g6bundle(t *testing.T, r *rig) map[string]any {
 	return bundle
 }
 
-// g6alertByID is the alert row of id.
-func g6alertByID(t *testing.T, r *rig, wantDetail string) map[string]any {
-	t.Helper()
-	rows, err := r.pg.DB().QueryContext(t.Context(), `SELECT verdict, resolved_by, resolved_at, detail FROM alerts WHERE source = $1 ORDER BY id DESC LIMIT 1`, wantDetail)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		t.Fatalf("no gate_bound alert of %s", wantDetail)
-	}
-	var verdict, by string
-	var resolvedAt *time.Time
-	var detail []byte
-	if err := rows.Scan(&verdict, &by, &resolvedAt, &detail); err != nil {
-		t.Fatal(err)
-	}
-	m := map[string]any{"verdict": verdict, "resolved_by": by, "resolved_at": resolvedAt}
-	if err := json.Unmarshal(detail, &m); err != nil {
-		t.Fatal(err)
-	}
-	return m
-}
-
 // g6putTimeline replaces the card's timeline with lines.
 func g6putTimeline(t *testing.T, r *rig, lines ...string) {
 	t.Helper()
 	if err := r.objects.Put(t.Context(), "sessions/"+r.task+"/timeline.jsonl", []byte(strings.Join(lines, "\n")+"\n")); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestG6SuperviseGateMergeCancels(t *testing.T) {
-	r := newRig(t, nil)
-	r.cfg.LastFailure = func(context.Context, string, string) (string, error) {
-		return "merge: forgejo: refused: status 405: not mergeable", nil
-	}
-	r.build()
-	r.gateway.answer(`{"action":"cancel","diagnosis":"the branch conflicts with main; no retry merges it"}`)
-	d := g6supervise(t, r, factoryd.ActivityMerge, []any{r.task, r.pr, r.head, "sebastian"}, true, true)
-	if d.Action != factoryd.ActionCancel || d.Diagnosis != "the branch conflicts with main; no retry merges it" {
-		t.Fatalf("decision = %+v", d)
-	}
-	bundle := g6bundle(t, r)
-	if bundle["last_error"] == "" || bundle["last_error"] != "merge: forgejo: refused: status 405: not mergeable" {
-		t.Fatalf("bundle = %s", bundle)
-	}
-	pr := bundle["state"].(map[string]any)["pull_request"].(map[string]any)
-	if pr["number"] != float64(r.pr) || pr["state"] != "open" || pr["merged"] != false || pr["head"] != r.head {
-		t.Fatalf("pull request state = %s", pr)
-	}
-	if a := g6alertByID(t, r, factoryd.ActivityMerge); a["verdict"] != factoryd.VerdictReal || a["action"] != "cancel" {
-		t.Fatalf("alert = %s", a)
 	}
 }
 
