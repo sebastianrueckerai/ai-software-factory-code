@@ -250,7 +250,8 @@ func TestTheWakePassClimbsADueOpenCaseOnce(t *testing.T) {
 }
 
 // A rung's step past its due is handed up once by the wake pass and its case climbs past that rung,
-// so a stuck check-in does not keep its card waiting; a step not yet due is left in progress.
+// so a stuck check-in does not keep its card waiting; a step not yet due is left in progress. The
+// case climbs from the rung that did not answer: rung 0 does not run on it again.
 func TestTheWakePassHandsUpAStepPastItsDueOnce(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
@@ -272,6 +273,9 @@ func TestTheWakePassHandsUpAStepPastItsDueOnce(t *testing.T) {
 	}
 	var handedUp int
 	for _, s := range w.steps(stuck.ID) {
+		if s.Rung == 0 {
+			t.Fatalf("the stuck case ran rung 0 again: %+v", s)
+		}
 		if s.Rung == 1 && s.Outcome == factoryd.StepHandedUp {
 			handedUp++
 		}
@@ -288,5 +292,23 @@ func TestTheWakePassHandsUpAStepPastItsDueOnce(t *testing.T) {
 	steps := w.steps(busy.ID)
 	if len(steps) != 1 || steps[0].Outcome != factoryd.StepInProgress || w.caseByID(busy.ID).OwnerRung != 1 {
 		t.Fatalf("the case not yet due = %+v, want its one step in progress at rung 1", steps)
+	}
+}
+
+// The monitor's flag on a rung's answer past its bound ends the card's overdue step and climbs its
+// case from that rung, with no wake pass between.
+func TestTheOverdueFlagClimbsTheStuckCase(t *testing.T) {
+	w := newWorld(t)
+	w.task("t-stuck", "running")
+	stuck := w.openCase(factoryd.CaseOther, "t-stuck", "the stop")
+	past := time.Now().Add(-time.Minute)
+	if _, err := w.pg.StartRungStep(t.Context(), factoryd.CaseStep{CaseID: stuck.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepInProgress, DueAt: &past}); err != nil {
+		t.Fatal(err)
+	}
+	w.trip(factoryd.TripInput{TaskID: "t-stuck", Reason: "a rung's answer is over its bound", Kind: factoryd.CaseMonitorFlag, StateKey: "wait_over_bound",
+		Extra: map[string]any{"flag": "wait_over_bound", "wait": "rung_answer"}})
+	steps := w.steps(stuck.ID)
+	if len(steps) != 2 || steps[0].Rung != 1 || steps[0].Outcome != factoryd.StepHandedUp || steps[1].Rung != 2 {
+		t.Fatalf("the stuck case's steps = %+v, want its rung 1 step handed up and rung 2 at work", steps)
 	}
 }
