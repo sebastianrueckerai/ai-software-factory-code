@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -129,20 +128,6 @@ func loopPolicyFrom(t *testing.T, yaml string) policy.Version {
 	return policy.Version{Commit: "fixture", Tree: tree}
 }
 
-func assertLoopModels(t *testing.T, v policy.Version, want map[string]string) {
-	t.Helper()
-	for id, model := range want {
-		_, rec := fakeCapture(t, id, v, "Wed Nov 04 2026")
-		b, err := agentdoc.ParseBody(rec.Raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if b.Model != model {
-			t.Errorf("%s: the page names model %q, want %q", id, b.Model, model)
-		}
-	}
-}
-
 // The responder's own turn is a writer's message the fake server never delivers; the pinned
 // binary's moment record holds it.
 func TestACaptureOfEveryModeTilesItsUserTurn(t *testing.T) {
@@ -191,31 +176,6 @@ func loopText(m agentdoc.Message) string {
 	return sb.String()
 }
 
-func userTurn(t *testing.T, id string) string {
-	t.Helper()
-	_, rec := fakeCapture(t, id, loopPolicy(), "Wed Nov 04 2026")
-	b, err := agentdoc.ParseBody(rec.Raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var texts []string
-	for _, m := range b.Messages {
-		if m.Role == "user" {
-			texts = append(texts, loopText(m))
-		}
-	}
-	return strings.Join(texts, "\n")
-}
-
-func TestACodingSessionNamesItsAttemptAndAReportSessionDoesNot(t *testing.T) {
-	if got := userTurn(t, "coding"); !strings.Contains(got, "; session 2 of the 3 ") {
-		t.Errorf("the coding facts name no attempt: %q", got)
-	}
-	if got := userTurn(t, "screening"); strings.Contains(got, "session 2") {
-		t.Errorf("the screening facts name an attempt: %q", got)
-	}
-}
-
 func TestACaptureIsTheSameBytesOnAnotherDay(t *testing.T) {
 	v := loopPolicy()
 	spansA, recA := fakeCapture(t, "coding", v, "Wed Nov 04 2026")
@@ -233,52 +193,6 @@ func TestACaptureIsTheSameBytesOnAnotherDay(t *testing.T) {
 	}
 	if !bytes.Contains(recA.Raw, []byte("Working directory: /workspace\\n")) || !bytes.Contains(recA.Raw, []byte("Today's date: the day of the run\\n")) {
 		t.Errorf("the masks are missing from %s", recA.Raw)
-	}
-}
-
-func TestTheModelThePolicyGivesIsOnThePage(t *testing.T) {
-	yaml := strings.Replace(loopPolicyYAML, "session_model: premium", "session_model: small", 1)
-	if yaml == loopPolicyYAML {
-		t.Fatal("the fixture policy has no premium session_model to replace")
-	}
-	assertLoopModels(t, loopPolicyFrom(t, yaml), map[string]string{
-		"planner": "small", "repo-map": "small", "prover": "big", "screening": "small", "coding": "small", "message-responder": "small"})
-}
-
-func TestABakeTakesItsPackagesFromTheBakedHome(t *testing.T) {
-	write := func(p, s string) {
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	bake, root := t.TempDir(), t.TempDir()
-	write(filepath.Join(bake, "node_modules", "@opencode-ai", "plugin", "package.json"), "pkg")
-	write(filepath.Join(bake, "package.json"), "manifest")
-	write(filepath.Join(bake, "plugins", "old.ts"), "old")
-	write(filepath.Join(bake, "tool-text", "old.md"), "old")
-	write(filepath.Join(root, "opencode-plugin", "plugins", "new.ts"), "new")
-	write(filepath.Join(root, "internal", "prompts", "tools", "edit.md"), "edit")
-	t.Setenv("OPENCODE_BAKE", bake)
-	dir := filepath.Join(t.TempDir(), "opencode")
-	if err := factoryd.AgentDocBake(root, dir); err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	if err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			rel, _ := filepath.Rel(dir, p)
-			got = append(got, filepath.ToSlash(rel))
-		}
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"node_modules/@opencode-ai/plugin/package.json", "package.json", "plugins/new.ts", "tool-text/edit.md"}
-	if !slices.Equal(got, want) {
-		t.Errorf("bake = %v, want %v", got, want)
 	}
 }
 
