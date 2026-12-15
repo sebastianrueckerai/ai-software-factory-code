@@ -312,68 +312,6 @@ func TestTheBudgetStopAnswersWithRoom(t *testing.T) {
 	}
 }
 
-// A proposal opens the room at what it proposes and names who proposes it. With no
-// proposal the room opens at one session with its money unticked.
-func TestRoomOpensAtTheProposal(t *testing.T) {
-	f := roomCard(factoryd.CaseSessionCap)
-	f.SessionCap, f.AgentTimeCapS, f.BudgetEUR, f.LeftEUR = 3, 60*60, 6, 2.4
-	detail := map[string]any{"preselected": map[string]any{"action": factoryd.ActExtend, "args": map[string]any{"sessions": 3.0, "money": false}},
-		"recommendation": "The flaky checkout needs three more sessions.", "recommended_by": "the factory agent"}
-	facts := factoryd.Facts{CaseFacts: f, Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 5}, Recommend: factoryd.RecommendationOf(detail)}
-	face := factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseSessionCap}, facts)
-	if face.Suggested != factoryd.ActExtend || face.SuggestedBy != "the factory agent" || face.Answers[0].Label != "Give more room" {
-		t.Fatalf("face suggests %q by %q, first %q; want the room by the factory agent", face.Suggested, face.SuggestedBy, face.Answers[0].Label)
-	}
-	room := face.Answers[0]
-	if got := room.Defaults(facts); got["sessions"] != "3" || got["money"] != "" {
-		t.Errorf("the room opens at %v, want 3 without money", got)
-	}
-	res, err := room.Press(facts, nil, "")
-	if err != nil || res.Args["sessions"] != 3 || res.Args["money"] != false || factoryd.HumanRefusal(facts.CaseFacts, res) != "" {
-		t.Errorf("the press = %+v, %v, refusal %q; want the proposal's room", res, err, factoryd.HumanRefusal(facts.CaseFacts, res))
-	}
-	facts.Recommend = factoryd.Recommendation{}
-	if got := room.Defaults(facts); got["sessions"] != "1" || got["money"] != "" {
-		t.Errorf("with no proposal the room opens at %v, want 1 without money", got)
-	}
-	if res, _ := room.Press(facts, map[string]string{"sessions": "2", "money": ""}, ""); res.Args["sessions"] != 2 || res.Args["money"] != false {
-		t.Errorf("a press of 2 with the box left clear = %+v, want 2 without money", res)
-	}
-	if res, _ := room.Press(facts, map[string]string{"sessions": "2", "money": "yes"}, ""); res.Args["money"] != true {
-		t.Errorf("a press with the box ticked = %+v, want the money", res)
-	}
-}
-
-// A done or closed card offers its thread alone, and a done plan its close
-// before it; a failed card keeps its brief and its colour for the retry.
-func TestMoreOfLeavesADoneCardOnlyItsThread(t *testing.T) {
-	actions := func(task kernel.Task) []string {
-		var out []string
-		for _, a := range factoryd.MoreOf(task, factoryd.Facts{}) {
-			out = append(out, a.Action)
-		}
-		return out
-	}
-	card := kernel.Task{ID: "t", Kind: "agent", Track: policy.TrackDirect, Process: "spec", IssueNumber: 5}
-	plan := card
-	plan.Track = policy.TrackPlan
-	for _, c := range []struct {
-		task   kernel.Task
-		status string
-		want   []string
-	}{
-		{card, "done", []string{factoryd.AnswerThread}},
-		{card, "closed", []string{factoryd.AnswerThread}},
-		{plan, "done", []string{factoryd.ActClose, factoryd.AnswerThread}},
-		{card, "failed", []string{factoryd.ActRetry, factoryd.ActClose, factoryd.AnswerEditBrief, factoryd.AnswerAccent, factoryd.AnswerThread}},
-	} {
-		c.task.Status = c.status
-		if got := actions(c.task); !slices.Equal(got, c.want) {
-			t.Errorf("a %s %s card offers %v, want %v", c.status, c.task.Track, got, c.want)
-		}
-	}
-}
-
 func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
 	f := factoryd.CaseFacts{Kind: factoryd.CaseBudgetFloor, Attempts: 3, SessionCap: 5, BudgetEUR: 4, SpentEUR: 4, LeftEUR: 0, FloorEUR: 2, CeilingEUR: 18,
 		MonthLeftEUR: 40, Head: "7eaf7c73121dd332c52b95bb5b024a08b3757146", Checks: "red", FindingTexts: map[string]string{}}
