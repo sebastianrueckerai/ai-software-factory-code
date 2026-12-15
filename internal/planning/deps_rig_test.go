@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -175,8 +174,6 @@ func (w *world) cardsByKey() map[string]kernel.Task {
 	}
 	return out
 }
-
-func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
 
 // withCompletion rebuilds the runner with the completion that ends a card,
 // over a LiteLLM that holds no keys.

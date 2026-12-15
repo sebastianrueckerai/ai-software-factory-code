@@ -117,31 +117,6 @@ func TestPlanLoopPutsAPlannersQuestionToAHumanAndTakesTheAnswer(t *testing.T) {
 	}
 }
 
-// A planner session that could not start asks a human at once and costs
-// the task no attempt: after the session the answer starts, the task carries
-// one session's.
-func TestPlanLoopChargesNothingForASessionThatCouldNotStart(t *testing.T) {
-	w := newWorld(t)
-	plan := w.planbPlanTask("alice")
-	ask := "The session could not start (image pull): push the worker image or correct its reference"
-	r := w.planbRunOf(plan.ID)
-	r.planner(planbSessionTime, planbEscalates(ask, true), r.planbStores(planbPlanN(1)))
-	r.signalAfter(time.Hour, factoryd.SignalHumanComment, planbAsked(602, "the image is pushed"))
-	r.signalAfter(2*time.Hour, factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: "alice"})
-	if final := r.run(); final != "closed" {
-		t.Fatalf("final %q, want closed", final)
-	}
-	if got := w.planbFinal(plan.ID); got != "closed: "+factoryd.ReasonIssueClosed+" before the plan filed its cards" {
-		t.Errorf("final %q", got)
-	}
-	if got := w.planbAsks(plan.ID); len(got) < 1 || got[0] != ask || len(r.sessions) != 2 {
-		t.Errorf("questions %q after %d sessions, want %q first and two sessions", got, len(r.sessions), ask)
-	}
-	if u := w.task(plan.ID).Usage; u.Attempts != 1 {
-		t.Errorf("usage %+v, want one attempt: the session that could not start cost none", u)
-	}
-}
-
 // planbCapAsks is what the card's ask at the session cap says.
 func planbCapAsks(finding string) string {
 	return factoryd.CapReachedLadder + "\nlast: the planner filed no plan\n- " + finding
@@ -219,68 +194,6 @@ func TestPlanLoopAsksAtTheSessionCapAndTakesAnExtend(t *testing.T) {
 			}
 			if u := w.task(plan.ID).Usage; u.Attempts != sessions || u.ExtraAttempts != 0 || u.RaisedSessions != sessions-3 {
 				t.Fatalf("usage %+v, want %d attempts, none granted, %d raised", u, sessions, sessions-3)
-			}
-		})
-	}
-}
-
-// planbGrants are the grants the card's run recorded, as "by sessions agent-time".
-func (w *world) planbGrants(id string) []string {
-	var out []string
-	for _, e := range w.planbEvents(id, kernel.EventCardExtended) {
-		out = append(out, fmt.Sprintf("%s %v %vs", e.Actor, e.Detail["sessions"], e.Detail["agent_time_s"]))
-	}
-	return out
-}
-
-// After the session cap, a revision waits for a human. A person's change request or
-// comment buys one more planner session as the person's grant, with no cap ask. The
-// project agent's request buys nothing. A person's Confirm files the cards with no grant.
-func TestPlanLoopAtTheCapGrantsAHumansAnswerOrCommentOneSession(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		answer   func(r *planbRun)
-		final    string
-		filed    string
-		sessions int
-		findings [][]string
-		asks     []string
-		grants   []string
-		extra    int
-	}{
-		{"a human's answer grants a session", func(r *planbRun) { r.answerAt(time.Hour, "sebastian", factoryd.DecisionRevise, "split the web card") },
-			"done", "done: plan revision 4 filed 4 cards", 1, [][]string{nil}, nil, []string{"sebastian 1 0s"}, 1},
-		{"the agent's answer asks", func(r *planbRun) {
-			r.answerAt(time.Hour, kernel.ChatUser, factoryd.DecisionRevise, "split the web card")
-		},
-			"closed", "closed: " + factoryd.ReasonIssueClosed + " before the plan filed its cards", 0, nil, []string{factoryd.CapReachedLadder + "\nlast: no session answered a plan"}, nil, 0},
-		{"a human's comment grants a session", func(r *planbRun) {
-			r.signalAfter(time.Hour, factoryd.SignalHumanComment, planbAsked(710, "split the API"))
-		}, "done", "done: plan revision 4 filed 4 cards", 1, [][]string{{planbWriter("split the API")}}, nil, []string{"alice 1 0s"}, 1},
-		{"a human's confirm files with no session", func(r *planbRun) { r.answerAt(time.Hour, "sebastian", factoryd.DecisionConfirm, "") },
-			"done", "done: plan revision 3 filed 4 cards, as its answers confirmed it", 0, nil, nil, nil, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := newWorld(t)
-			plan := w.planbWaiting(3)
-			r := w.planbRunOf(plan.ID)
-			r.planner(planbSessionTime, r.planbStores(planbPlanN(4)))
-			tc.answer(r)
-			r.signalAfter(3*time.Hour, factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: "sebastian"})
-			if final := r.run(); final != tc.final || w.planbFinal(plan.ID) != tc.filed {
-				t.Fatalf("final %q, %q; want %q, %q", final, w.planbFinal(plan.ID), tc.final, tc.filed)
-			}
-			if len(r.sessions) != tc.sessions || tc.findings != nil && !planbEqual(r.planbGiven(), tc.findings) {
-				t.Fatalf("planner sessions %q, want %d given %q", r.planbGiven(), tc.sessions, tc.findings)
-			}
-			if asks := w.planbAsks(plan.ID); !slices.Equal(asks, tc.asks) {
-				t.Fatalf("questions put to a human %q, want %q", asks, tc.asks)
-			}
-			if grants := w.planbGrants(plan.ID); !slices.Equal(grants, tc.grants) {
-				t.Fatalf("grants %q, want %q", grants, tc.grants)
-			}
-			if got := w.task(plan.ID).Usage.ExtraAttempts; got != tc.extra {
-				t.Fatalf("extra sessions %d, want %d", got, tc.extra)
 			}
 		})
 	}

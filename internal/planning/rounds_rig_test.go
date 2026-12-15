@@ -195,15 +195,6 @@ func (w *world) roundsAsk(step map[string]any) {
 	}
 }
 
-// roundsKeys are the keys of cards.
-func roundsKeys(cards []factoryd.PlanCard) []string {
-	var out []string
-	for _, c := range cards {
-		out = append(out, c.Key)
-	}
-	return out
-}
-
 // roundsStatsCard is the second round's feature card.
 func roundsStatsCard() answers.Card {
 	c := roundsCard("stats", "feature", "redirect_302", "redirects")
@@ -233,47 +224,6 @@ func (w *world) roundsFileSecondRound() factoryd.PlanResult {
 		w.t.Fatal(err)
 	}
 	return res
-}
-
-// roundsLastRoundWorld is roundsWorld whose cards part has no outline and
-// holds the integration card: the plan is one round, its last.
-func roundsLastRoundWorld(t *testing.T) *world {
-	t.Helper()
-	w := roundsStart(t, nil)
-	edit := func(step string, part map[string]any) {
-		if step != roundsStepCards {
-			return
-		}
-		delete(part, "outline")
-		cards := part["cards"].([]any)
-		integ, err := json.Marshal(roundsIntegration())
-		if err != nil {
-			t.Fatal(err)
-		}
-		var m map[string]any
-		if err := json.Unmarshal(integ, &m); err != nil {
-			t.Fatal(err)
-		}
-		part["cards"] = append(cards, m)
-	}
-	if step, res := w.roundsFirstPath(edit); len(res.Findings) != 0 {
-		t.Fatalf("%s: %+v", step, res)
-	}
-	return w
-}
-
-// roundsMergeAll makes every card of revision 1 a merged task and the
-// plan done, with sebastian the only writer.
-func (w *world) roundsMergeAll() {
-	w.t.Helper()
-	p, _ := w.roundsStored(1)
-	for i, c := range p.Cards {
-		w.roundsCardTask(c.Key, int64(10+i), "done", "m-"+c.Key)
-	}
-	w.runner.Writes = func(_ context.Context, repository, login string) (bool, error) {
-		return repository == repo && login == "sebastian", nil
-	}
-	w.roundsSet("t-plan", "done")
 }
 
 // roundsSplitWorld is roundsWorld whose revision 1 is round one only: the
@@ -346,55 +296,6 @@ func (w *world) roundsMergeByKeys(keys []string) {
 			w.t.Fatal(err)
 		}
 	}
-}
-
-// roundsRoundTwo stores revision 2, the stats and integration cards, on
-// roundsFiled under the round's pending replan step.
-func (w *world) roundsRoundTwo() factoryd.PlanResult {
-	w.t.Helper()
-	w.roundsSet("t-plan", "running")
-	w.roundsAsk(map[string]any{"origin": kernel.ReplanRound, "revision": 1, "round": 2})
-	res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{Cards: []answers.Card{roundsStatsCard(), roundsIntegration()}})
-	if err != nil || len(res.Findings) != 0 || res.Revision != 2 {
-		w.t.Fatalf("the round's filing: %+v, %v; want revision 2", res, err)
-	}
-	return res
-}
-
-// roundsStartedSince are the workflow starts after the snapshot s.
-func (w *world) roundsStartedSince(s []string) []string {
-	all := w.wf.startedIDs()
-	return all[len(s):]
-}
-
-// roundsFiledDeploy is roundsFiled whose spec deploys and whose
-// foundation owns deploy/ in both revisions.
-func roundsFiledDeploy(t *testing.T) *world {
-	t.Helper()
-	edit := func(step string, part map[string]any) {
-		switch step {
-		case roundsStepSpec:
-			part["spec"].(map[string]any)["deploy"] = true
-		case roundsStepCards:
-			part["cards"] = part["cards"].([]any)[:3]
-			part["cards"].([]any)[0].(map[string]any)["directories"] = []string{"cmd/server", "internal/", "deploy/"}
-		}
-	}
-	w := roundsWorldWith(t, nil, edit)
-	if _, err := w.roundsRequest(1); err != nil {
-		w.t.Fatal(err)
-	}
-	w.roundsConfirm(1)
-	ref, err := w.roundsRequest(1)
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	if !slices.Equal(ref.Filed, []int64{2, 3, 4}) {
-		w.t.Fatalf("the children: %+v", ref)
-	}
-	w.roundsMergeByKeys([]string{"foundation", "links-api", "redirects"})
-	w.roundsSet("t-plan", "done")
-	return w
 }
 
 // mustT is the test that built the current world, for helpers without one.

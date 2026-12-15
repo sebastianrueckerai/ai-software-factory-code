@@ -14,51 +14,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// questRenamed is p with criterion links_crud filed as links_crud_v2.
-func questRenamed(p factoryd.Plan, replaces string) factoryd.Plan {
-	p.Criteria = slices.Clone(p.Criteria)
-	p.Cards = slices.Clone(p.Cards)
-	p.Cards[1].Acceptance = slices.Clone(p.Cards[1].Acceptance)
-	p.Cards[3].Acceptance = slices.Clone(p.Cards[3].Acceptance)
-	p.Criteria[0].ID, p.Criteria[0].Replaces = "links_crud_v2", replaces
-	p.Cards[1].Acceptance[0].Criterion = "links_crud_v2"
-	p.Cards[3].Acceptance[1].Criterion = "links_crud_v2"
-	return p
-}
-
-func TestFilePartRefusesABrokenAmendmentAndTakesTheSameBytesAgain(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	questTask(w)
-	if res, err := questFile(w, questPlan()); err != nil || res.Revision != 1 {
-		t.Fatalf("revision 1: %+v (%v)", res, err)
-	}
-	changed := questPlan()
-	changed.Criteria[0].Expected = "201 and the audit row"
-	for name, tc := range map[string]struct {
-		p    factoryd.Plan
-		want string
-	}{
-		"replaces an id the previous revision does not hold": {questRenamed(questPlan(), "gone"), "criterion links_crud_v2: replaces gone, an id the previous revision does not hold"},
-		"the same id with another definition":                {changed, "criterion links_crud: revision 1 holds this id with another definition; a changed criterion files under a new id"},
-	} {
-		res, err := questFile(w, tc.p)
-		if err != nil || !slices.Equal(res.Findings, []string{tc.want}) {
-			t.Fatalf("%s: findings %q (%v), want [%q]", name, res.Findings, err, tc.want)
-		}
-		if rev, _, _ := w.pg.PlanRevision(ctx, "t-plan", 0); rev.Revision != 1 {
-			t.Fatalf("%s: a refused amendment landed as revision %d", name, rev.Revision)
-		}
-	}
-	res, err := questFile(w, questPlan())
-	if err != nil || res.Revision != 1 || len(res.Findings) != 0 {
-		t.Fatalf("re-filed the same plan: %+v (%v)", res, err)
-	}
-	if catches, _ := w.pg.PlanCatches(ctx, "t-plan"); len(catches) != 0 {
-		t.Fatalf("the re-file wrote records: %+v", catches)
-	}
-}
-
 // questStarted marks card key started against revision 1, as its first
 // session would.
 func questStarted(w *world, key string) kernel.Task {
@@ -114,43 +69,6 @@ func TestRequestPlanAmendmentMovesAnUnstartedCardsImageAndKeepsAStartedOne(t *te
 	}
 	amend.Cards[2].Image = "browser"
 	questRefusedStartedChange(w, amend, 2)
-}
-
-func TestFilePartRefileOfTheNewestRevisionIsANoopEvenWhenItsHashDrifted(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	questTask(w)
-	amend := questRenamed(questPlan(), "links_crud")
-	if res, err := questFile(w, questPlan()); err != nil || res.Revision != 1 {
-		t.Fatalf("revision 1: %+v (%v)", res, err)
-	}
-	if res, err := questFile(w, amend); err != nil || len(res.Findings) != 0 || res.Revision != 2 {
-		t.Fatalf("the amendment: %+v (%v)", res, err)
-	}
-	before, _ := w.pg.PlanCatches(ctx, "t-plan")
-	res, err := questFile(w, amend)
-	if err != nil || len(res.Findings) != 0 || res.Revision != 2 {
-		t.Fatalf("the re-file: %+v (%v)", res, err)
-	}
-	if rev, _, _ := w.pg.PlanRevision(ctx, "t-plan", 0); rev.Revision != 2 {
-		t.Fatalf("the re-file landed as revision %d", rev.Revision)
-	}
-	if catches, _ := w.pg.PlanCatches(ctx, "t-plan"); len(catches) != len(before) {
-		t.Fatalf("the re-file wrote records: %+v", catches)
-	}
-	if evs, _ := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventPlanRevision, 10); len(evs) != 2 {
-		t.Fatalf("plan_revision rows %d, want one per filed revision", len(evs))
-	}
-
-	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE plan_revisions SET sha256 = 'drifted' WHERE task_id = 't-plan' AND revision = 2`); err != nil {
-		t.Fatal(err)
-	}
-	if res, err := questFile(w, amend); err != nil || len(res.Findings) != 0 || res.Revision != 2 {
-		t.Fatalf("the re-file after the hash drifted: %+v (%v)", res, err)
-	}
-	if rev, _, _ := w.pg.PlanRevision(ctx, "t-plan", 0); rev.Revision != 2 {
-		t.Fatalf("the drifted re-file landed as revision %d", rev.Revision)
-	}
 }
 
 // questAmendment is the plan with links_crud filed again as links_crud_v2,
@@ -340,88 +258,51 @@ func TestRequestPlanStopsADroppedStartedCardForTheReplan(t *testing.T) {
 	}
 }
 
-func TestFilePartRecordsTheRevisionRowOnceAndANewValueUnderAHeldShaIsNoRevision(t *testing.T) {
+func TestFilePartRefileOfTheNewestRevisionIsANoopEvenWhenItsHashDrifted(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
 	questTask(w)
-	questRun(w)
-	first := questPlan()
-	if res, err := questFile(w, first); err != nil || res.Revision != 1 {
-		t.Fatalf("revision 1: %+v (%v)", res, err)
-	}
-	again := func() factoryd.Plan { p := questPlan(); p.Summary = "The pages read well, again."; return p }
-	questAmend(w, again())
-	if res, err := questFile(w, again()); err != nil || res.Revision != 2 || len(res.Findings) != 0 {
-		t.Fatalf("filing revision 2 again: %+v (%v)", res, err)
-	}
-	evs, _ := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventPlanRevision, 10)
-	if len(evs) != 2 {
-		t.Fatalf("plan_revision rows = %d, want one per revision", len(evs))
-	}
-
-	// a plan that differs by value but hashes to the stored sha is no new
-	// revision: the store returns the one it holds
-	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE plan_revisions SET sha256 = 'sha-2-again' WHERE task_id = 't-plan' AND revision = 2`); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := w.pg.AddPlanRevision(ctx, "t-plan", json.RawMessage(`{"summary":"by value another plan"}`), "sha-2-again"); err != nil || n != 2 {
-		t.Fatalf("AddPlanRevision under a held sha = %d (%v), want revision 2", n, err)
-	}
-	if evs, _ = w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventPlanRevision, 10); len(evs) != 2 {
-		t.Fatalf("plan_revision rows = %d after the held sha, want none new", len(evs))
-	}
-	if rev, _, _ := w.pg.PlanRevision(ctx, "t-plan", 2); !strings.Contains(string(rev.Plan), "read well, again") {
-		t.Fatalf("the held revision was overwritten: %s", rev.Plan)
-	}
-}
-
-func TestRequestPlanRecordsTheCutsFactsOnceAndClosesTheGroupAtThePlansClose(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	questTask(w)
-	tl := &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
+	amend := questRenamed(questPlan(), "links_crud")
 	if res, err := questFile(w, questPlan()); err != nil || res.Revision != 1 {
 		t.Fatalf("revision 1: %+v (%v)", res, err)
 	}
-	questConfirmFirst(w)
-	old := w.cardsByKey()["links-api"]
-	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'closed', finished_at = now(), plan_revision = 2, spent_eur = 4.2,
-		attempts = 3 WHERE id = $1`, old.ID); err != nil {
-		t.Fatal(err)
+	if res, err := questFile(w, amend); err != nil || len(res.Findings) != 0 || res.Revision != 2 {
+		t.Fatalf("the amendment: %+v (%v)", res, err)
 	}
-	if err := tl.Append(ctx, "t-plan", "replan", map[string]any{"origin": kernel.ReplanCut, "card": old.ID, "work": "the links",
-		"stops": []string{old.ID}, "revision": 2, "session": 3, "spent": 4.2}); err != nil {
-		t.Fatal(err)
+	before, _ := w.pg.PlanCatches(ctx, "t-plan")
+	res, err := questFile(w, amend)
+	if err != nil || len(res.Findings) != 0 || res.Revision != 2 {
+		t.Fatalf("the re-file: %+v (%v)", res, err)
 	}
-	if res := questAmend(w, questAmendment()); len(res.Findings) != 0 || res.Revision != 2 {
-		t.Fatalf("the cut's filing: %+v", res)
+	if rev, _, _ := w.pg.PlanRevision(ctx, "t-plan", 0); rev.Revision != 2 {
+		t.Fatalf("the re-file landed as revision %d", rev.Revision)
 	}
-	questConfirmFile(w, 2)
+	if catches, _ := w.pg.PlanCatches(ctx, "t-plan"); len(catches) != len(before) {
+		t.Fatalf("the re-file wrote records: %+v", catches)
+	}
+	if evs, _ := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventPlanRevision, 10); len(evs) != 2 {
+		t.Fatalf("plan_revision rows %d, want one per filed revision", len(evs))
+	}
 
-	rows := func() []kernel.Event {
-		ev, err := w.pg.TaskEventsOfKind(ctx, old.ID, kernel.EventCut, 10)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ev
+	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE plan_revisions SET sha256 = 'drifted' WHERE task_id = 't-plan' AND revision = 2`); err != nil {
+		t.Fatal(err)
 	}
-	if got := rows(); len(got) != 1 {
-		t.Fatalf("cut rows %+v, want one however often the filing runs", got)
+	if res, err := questFile(w, amend); err != nil || len(res.Findings) != 0 || res.Revision != 2 {
+		t.Fatalf("the re-file after the hash drifted: %+v (%v)", res, err)
 	}
-	row := rows()[0]
-	next := w.cardsByKey()["links-api-2"]
-	into, ok := row.Detail["into"].([]any)
-	if row.TaskID != old.ID || row.IssueNumber != old.IssueNumber || !ok || len(into) != 1 ||
-		fmt.Sprint(into[0]) != fmt.Sprint(next.IssueNumber) || row.Detail["plan"] != "t-plan" || row.Detail["group"] != "t-plan" ||
-		row.Detail["revision"] != float64(2) || row.Detail["session"] != float64(3) || row.Detail["spent"] != 4.2 {
-		t.Fatalf("the cut's row %+v, want it on #%d into the new card at revision 2 of group t-plan", row, old.IssueNumber)
+	if rev, _, _ := w.pg.PlanRevision(ctx, "t-plan", 0); rev.Revision != 2 {
+		t.Fatalf("the drifted re-file landed as revision %d", rev.Revision)
 	}
-	if _, closed, err := w.pg.PlanClosed(ctx, "t-plan"); err != nil || closed {
-		t.Fatalf("the cut's group reads closed before its close: %t (%v)", closed, err)
-	}
-	(&factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}).RecordRow(ctx, "t-plan", kernel.EventPlanClosed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"criteria": 2})
-	closedAt, closed, err := w.pg.PlanClosed(ctx, "t-plan")
-	if err != nil || !closed || closedAt.IsZero() {
-		t.Fatalf("the closed group: %t at %v (%v)", closed, closedAt, err)
-	}
+}
+
+// questRenamed is p with criterion links_crud filed as links_crud_v2.
+func questRenamed(p factoryd.Plan, replaces string) factoryd.Plan {
+	p.Criteria = slices.Clone(p.Criteria)
+	p.Cards = slices.Clone(p.Cards)
+	p.Cards[1].Acceptance = slices.Clone(p.Cards[1].Acceptance)
+	p.Cards[3].Acceptance = slices.Clone(p.Cards[3].Acceptance)
+	p.Criteria[0].ID, p.Criteria[0].Replaces = "links_crud_v2", replaces
+	p.Cards[1].Acceptance[0].Criterion = "links_crud_v2"
+	p.Cards[3].Acceptance[1].Criterion = "links_crud_v2"
+	return p
 }

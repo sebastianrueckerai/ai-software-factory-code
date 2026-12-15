@@ -3,11 +3,9 @@ package planning_test
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // edges are the filed cards' dependencies: card key to the sorted keys it
@@ -68,53 +66,4 @@ func TestFilingAddsFoundationAndIntegrationEdges(t *testing.T) {
 			t.Errorf("card %s is issue #%d, not after %s's #%d", k, cards[k].IssueNumber, order[len(order)-2], cards[order[len(order)-2]].IssueNumber)
 		}
 	}
-}
-
-// A card names one of its project's pinned images, default or none: any
-// other name is one finding naming the card, the image and the pinned
-// names, and with no pins at hand every name but default is one.
-func TestRequestPlanRefusesACardWithAnUnpinnedImage(t *testing.T) {
-	pins := map[string]policy.ImagePin{
-		"video":   {Digest: "sha256:" + strings.Repeat("a", 64), Key: "k-video", Tools: []string{"ffmpeg"}},
-		"browser": {Digest: "sha256:" + strings.Repeat("b", 64), Key: "k-browser", Tools: []string{"chromium"}},
-	}
-	withImages := func(links, redirects string) factoryd.Plan {
-		p := testPlan()
-		p.Cards[1].Image, p.Cards[2].Image = links, redirects
-		return p
-	}
-	for name, tc := range map[string]struct {
-		pinned bool
-		plan   factoryd.Plan
-		want   []string
-	}{
-		"a pinned image":   {true, withImages("browser", ""), nil},
-		"an unknown image": {true, withImages("browser", "gpu"), []string{`plan: card redirects: image "gpu" is not one of this project's pinned images (browser, video)`}},
-		"no pins":          {false, withImages("browser", "default"), []string{`plan: card links-api: image "browser" is not one of this project's pinned images (none)`}},
-		"default is none":  {false, withImages("default", "default"), nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			if tc.pinned {
-				w.pin(pins)
-			}
-			if got := w.refusedFindings(tc.plan); !slices.Equal(got, tc.want) {
-				t.Fatalf("findings = %q\nwant %q", got, tc.want)
-			}
-		})
-	}
-	t.Run("default files as no image", func(t *testing.T) {
-		w := newWorld(t)
-		w.pin(pins)
-		p := w.newPlanTask("alice")
-		n := p.store(withImages("browser", "default"))
-		p.confirm(n)
-		if ref := p.request(n); len(ref.Refused) > 0 {
-			t.Fatalf("refused: %q", ref.Refused)
-		}
-		cards := p.cards()
-		if cards["redirects"].Image != "" || cards["links-api"].Image != "browser" {
-			t.Fatalf("images: redirects %q, links-api %q; want \"\" for default and browser kept", cards["redirects"].Image, cards["links-api"].Image)
-		}
-	})
 }

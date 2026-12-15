@@ -3,9 +3,6 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
-	"maps"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
@@ -118,63 +115,6 @@ func (w *world) fileFirstPath(p planParts) factoryd.PlanResult {
 	return res
 }
 
-// storedPlan is the newest stored revision of t-plan, decoded.
-func (w *world) storedPlan() (factoryd.Plan, int) {
-	w.t.Helper()
-	rev, ok, err := w.pg.PlanRevision(context.Background(), "t-plan", 0)
-	if err != nil || !ok {
-		w.t.Fatalf("PlanRevision = %v, %v; want a stored revision", ok, err)
-	}
-	var p factoryd.Plan
-	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		w.t.Fatal(err)
-	}
-	return p, rev.Revision
-}
-
-// heldSteps are the steps whose part t-plan's draft holds, sorted.
-func (w *world) heldSteps() []string {
-	w.t.Helper()
-	d, ok, err := w.pg.PlanDraft(context.Background(), "t-plan")
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	if !ok {
-		return nil
-	}
-	var parts map[string]json.RawMessage
-	if err := json.Unmarshal(d.Plan, &parts); err != nil {
-		w.t.Fatal(err)
-	}
-	return slices.Sorted(maps.Keys(parts))
-}
-
-// setIntegration changes the fixture policy's plan shape to hold an
-// integration card, or none, and rebuilds the runner under it.
-func (w *world) setIntegration(on bool) {
-	w.t.Helper()
-	files, err := policy.ReadDir("../policy/testdata/tree")
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	f := "processes/spec.yaml"
-	old := "integration: true"
-	if !on {
-		files[f] = []byte(strings.Replace(string(files[f]), old, "integration: false", 1))
-	}
-	tree, err := policy.ParseTree(files)
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	v, _, err := w.pg.RecordPolicy(context.Background(), "parts", tree)
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	w.cfg.Policy = func() policy.Version { return v }
-	w.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil }
-	w.build()
-}
-
 // askOnly has plan revision 1 asked: its questions and the confirmation.
 func (w *world) askOnly() factoryd.PlanRef {
 	w.t.Helper()
@@ -206,11 +146,4 @@ func (w *world) confirmAt(idx int) map[string]kernel.Task {
 		out[c.PlanKey] = c
 	}
 	return out
-}
-
-// confirmAndFile asks a plan without questions, confirms it and files its cards.
-func (w *world) confirmAndFile() map[string]kernel.Task {
-	w.t.Helper()
-	w.askOnly()
-	return w.confirmAt(1)
 }

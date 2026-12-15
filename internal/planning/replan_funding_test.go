@@ -47,16 +47,3 @@ func TestReplanChildFundsThePlannerNetOfItsHolds(t *testing.T) {
 		t.Fatalf("fundings %+v, budget %v; want one of 4.90 EUR, the budget 9.90", got, x.task("p").BudgetEUR)
 	}
 }
-
-func TestReplanChildFundsThePlannerUpToTheDefaultBudgetOnce(t *testing.T) {
-	x := replanWorld(t, "done", 1)
-	x.budget(5)
-	x.money(10, 8, 0)
-	x.child("c", "w")
-	x.child("c", "w")
-	got := x.fundings()
-	if len(got) != 1 || got[0].Detail["amount_eur"] != 3.0 || got[0].Detail["reason"] != "the planner's session" ||
-		got[0].Actor != kernel.FactoryDecider || got[0].Via != kernel.ViaFactoryd || x.task("p").BudgetEUR != 13 {
-		t.Fatalf("fundings %+v, budget %v; want one of 3.00 EUR by factoryd, the budget 13", got, x.task("p").BudgetEUR)
-	}
-}

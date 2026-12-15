@@ -1,7 +1,6 @@
 package planning_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -271,41 +270,4 @@ func (f *replanFiling) cutSuccessor(work bool) {
 		f.world.f.Commit("factory-agent/linkshort", "factory/"+succ, "the successor's work", map[string]string{"go.mod": "module x\n"})
 	}
 	f.append("p", "replan", map[string]any{"origin": kernel.ReplanCut, "card": succ, "work": "the half", "stops": []string{succ}, "revision": 2})
-}
-
-// withoutPendingReplan rewrites the plan's timeline without its pending replan step, for the
-// worlds whose pending replan is a cut the test appends itself.
-func (f *replanFiling) withoutPendingReplan() {
-	f.t.Helper()
-	raw, err := f.objects.Get(context.Background(), "sessions/p/timeline.jsonl")
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	var kept [][]byte
-	for _, l := range bytes.Split(bytes.TrimRight(raw, "\n"), []byte("\n")) {
-		var m struct {
-			Step string `json:"step"`
-		}
-		if json.Unmarshal(l, &m) == nil && m.Step == "replan" {
-			continue
-		}
-		kept = append(kept, l)
-	}
-	body := bytes.Join(kept, []byte("\n"))
-	if len(kept) > 0 {
-		body = append(body, '\n')
-	}
-	f.putTimeline("p", body)
-}
-
-// confirm confirms the spec of revision n, as a human's answer does.
-func (f *replanFiling) confirm(n int) {
-	f.t.Helper()
-	ctx := context.Background()
-	if _, _, err := f.pg.PutPlanConfirmation(ctx, "p", n, factoryd.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := f.pg.AnswerPlanQuestion(ctx, "p", n, 1, factoryd.DecisionConfirm, "", "alice"); err != nil {
-		f.t.Fatal(err)
-	}
 }

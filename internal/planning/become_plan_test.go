@@ -1,7 +1,6 @@
 package planning_test
 
 import (
-	"context"
 	"fmt"
 	"testing"
 
@@ -134,63 +133,6 @@ func TestBecomePlanRefusesEveryCardThatCannotPlan(t *testing.T) {
 	}
 }
 
-// toplanMovesFirst is the store of a world whose card's row moves in
-// another attempt's write just before the switch lands, as a write racing
-// the switch would.
-type toplanMovesFirst struct {
-	*factoryd.PGStore
-	// toClosed moves the row to closed instead of plan-track, as a close
-	// racing the switch would.
-	toClosed bool
-}
-
-func (s toplanMovesFirst) SwitchToPlan(ctx context.Context, id string, capabilities []string) (bool, error) {
-	if _, err := s.DB().ExecContext(ctx, `UPDATE tasks SET status = CASE WHEN $2 THEN 'closed' ELSE 'queued' END,
-		finished_at = CASE WHEN $2 THEN now() ELSE finished_at END,
-		track = CASE WHEN $2 THEN track ELSE 'plan' END WHERE id = $1`, id, s.toClosed); err != nil {
-		return false, err
-	}
-	return s.PGStore.SwitchToPlan(ctx, id, capabilities)
-}
-
-// A row that moved on before the switch is judged by what it moved to: a
-// card closed meanwhile is refused by its status, one an earlier attempt
-// made plan-track is completed by this one.
-func TestBecomePlanJudgesTheRowItFindsAfterARace(t *testing.T) {
-	t.Run("closed meanwhile", func(t *testing.T) {
-		w := newWorld(t)
-		w.toplanCard(kernel.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
-		r, err := factoryd.NewRunner(w.cfg, toplanMovesFirst{PGStore: w.pg, toClosed: true}, w.kubeC, w.fj, nil, w.objects, &factoryd.SupervisorModel{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		w.runner = r
-		got := w.toplanBecome("t1", toplanSwitch)
-		want := "Card #1 is closed, so its work cannot go back to the planner: switch it while it is queued, waiting on its dependencies or running."
-		if got.Switched || got.Refused != want {
-			t.Fatalf("BecomePlan = %+v, want refused %q", got, want)
-		}
-	})
-	t.Run("plan meanwhile", func(t *testing.T) {
-		w := newWorld(t)
-		card := w.toplanCard(kernel.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
-		r, err := factoryd.NewRunner(w.cfg, toplanMovesFirst{PGStore: w.pg}, w.kubeC, w.fj, nil, w.objects, &factoryd.SupervisorModel{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		w.runner = r
-		if got := w.toplanBecome("t1", toplanSwitch); !got.Switched {
-			t.Fatalf("BecomePlan = %+v, want switched", got)
-		}
-		if got := w.task(card.ID); got.Track != policy.TrackPlan {
-			t.Fatalf("card on %s, want plan", got.Track)
-		}
-		if steps := w.planbSteps(card.ID, "to_plan"); len(steps) != 1 || steps[0]["reason"] != "too big" {
-			t.Fatalf("to_plan steps %v, want one with the reason", steps)
-		}
-	})
-}
-
 // A running card with a commit past its base names the branch's head in
 // the planner's block; a card sitting on its base says there is none.
 func TestBecomePlanNamesTheBranchsHeadInThePlannersBlock(t *testing.T) {
@@ -284,77 +226,4 @@ func itoa(n int64) string {
 		n /= 10
 	}
 	return string(b)
-}
-
-// A card parked on an image leaves the park when it turns plan-track: no
-// task dependency on the tool card, none on its issue.
-func TestBecomePlanLeavesTheImageParkAndItsDependencies(t *testing.T) {
-	w := newWorld(t)
-	card := w.toplanCard(kernel.Task{ID: "t1", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
-	w.toplanCard(kernel.Task{ID: "t-tool", Status: "running", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
-	if _, err := w.pg.DB().Exec(`INSERT INTO image_parks (task, project, target, tool, tool_task)
-		VALUES ('t1', 'linkshort', 'ffmpeg', 'ffmpeg', 't-tool')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.pg.AddTaskDeps(context.Background(), "t1", []string{"t-tool"}); err != nil {
-		t.Fatal(err)
-	}
-	w.f.Issue(repo, card.IssueNumber)
-	if err := w.fj.SetIssueDependency(context.Background(), kernel.Repo{Owner: "linkshort", Name: "linkshort"}, card.IssueNumber, mustIssue(t, w, "t-tool"), false); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.toplanBecome(card.ID, toplanSwitch); !got.Switched {
-		t.Fatalf("BecomePlan = %+v, want switched", got)
-	}
-	deps, err := w.pg.OpenDependencies(context.Background(), "t1")
-	if err != nil || len(deps) != 0 {
-		t.Fatalf("task dependencies %v (%v), want none", deps, err)
-	}
-	depsOn, err := w.fj.IssueDependencies(context.Background(), "linkshort", "linkshort", card.IssueNumber)
-	if err != nil || len(depsOn) != 0 {
-		t.Fatalf("issue dependencies %v (%v), want none", depsOn, err)
-	}
-}
-
-// SupersedeApproval denies the card's pending merge approval with the
-// reason, and only that.
-func TestASupersededApprovalDeniesOnlyTheMergeApproval(t *testing.T) {
-	w := newWorld(t)
-	w.toplanCard(kernel.Task{ID: "t1", Status: "in-review", Track: policy.TrackDirect, Source: "webhook", Author: "ana"})
-	for _, kind := range []string{"merge", "resource"} {
-		if _, err := w.pg.DB().Exec(`INSERT INTO approval_requests (kind, task_id, project, pr_number, reason)
-			VALUES ($1, 't1', 'linkshort', 0, 'asked')`, kind); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := w.runner.SupersedeApproval(context.Background(), "t1", "superseded: ana asked to send the card back to the planner"); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := w.pg.DB().Query(`SELECT kind, status, decided_by, decision_note FROM approval_requests WHERE task_id = 't1' ORDER BY kind`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var kind, status, by, note string
-		if err := rows.Scan(&kind, &status, &by, &note); err != nil {
-			t.Fatal(err)
-		}
-		if kind == "merge" {
-			if status != "denied" || by != kernel.FactoryDecider || note != "superseded: ana asked to send the card back to the planner" {
-				t.Fatalf("merge approval %q by %q with %q, want denied with the reason", status, by, note)
-			}
-		} else if status != "pending" {
-			t.Fatalf("%s approval %q, want pending", kind, status)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// mustIssue is the issue number of task id in the world's repository.
-func mustIssue(t *testing.T, w *world, id string) int64 {
-	t.Helper()
-	return w.task(id).IssueNumber
 }

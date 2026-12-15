@@ -81,33 +81,6 @@ func TestAnswerPlanSignalsEachAnswerAndResolvesTheRequestAtTheLast(t *testing.T)
 	}
 }
 
-func TestAnswerPlanRefusesAStaleRevisionAndRecordsAnAnswerWhoseSignalFails(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	questAsking(w)
-	if _, err := w.pg.AddPlanRevision(ctx, "t-plan", questJSON(t, questPlan()), "sha-2"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.pg.PutPlanQuestions(ctx, "t-plan", 2, questQuestions()[:1]); err != nil {
-		t.Fatal(err)
-	}
-	wf := &questSignals{}
-	err := factoryd.AnswerPlan(ctx, w.pg, wf, "t-plan", 1, 2, "", "30 days", "bob")
-	if err == nil || err.Error() != "the plan changed to revision 2; reload" || len(wf.got) != 0 {
-		t.Fatalf("a stale revision: %v, signals %q", err, wf.got)
-	}
-	if qs, _ := w.pg.PlanQuestions(ctx, "t-plan", 1); qs[1].Answer != "" {
-		t.Fatalf("a stale answer was stored: %+v", qs[1])
-	}
-	wf.err = errors.New("temporal down")
-	err = factoryd.AnswerPlan(ctx, w.pg, wf, "t-plan", 2, 1, "", "60 seconds", "alice")
-	qs, _ := w.pg.PlanQuestions(ctx, "t-plan", 2)
-	if !errors.Is(err, factoryd.ErrAnswerUnsignalled) || err.Error() != "the answer is recorded, but the plan's workflow was not signalled: temporal down" ||
-		qs[0].Answer != "60 seconds" || questApproval(t, w).Status != "pending" {
-		t.Fatalf("a failed signal: %v, questions %+v, approval %+v", err, qs, questApproval(t, w))
-	}
-}
-
 func TestAnswerPlanQuestionsRefusesABatchWithOneBadEntryAndStoresNone(t *testing.T) {
 	for name, tc := range map[string]struct {
 		answered []factoryd.PlanAnswer

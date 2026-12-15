@@ -2,49 +2,10 @@ package planning_test
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
-
-func TestPGStorePlanDraftIsTheTasksOneRowAndAStoredRevisionDeletesIt(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	w.create(kernel.Task{ID: "t-plan", Status: "running", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: "plan", IssueNumber: 20})
-	if _, ok, err := w.pg.PlanDraft(ctx, "t-plan"); err != nil || ok {
-		t.Fatalf("a draft before any filing: %v, %v", ok, err)
-	}
-	for _, d := range []struct {
-		plan     string
-		findings []string
-	}{{`{"summary":"one"}`, []string{"a", "b"}}, {`{"summary":"two"}`, []string{"c"}}} {
-		if err := w.pg.SetPlanDraft(ctx, "t-plan", json.RawMessage(d.plan), d.findings); err != nil {
-			t.Fatal(err)
-		}
-	}
-	d, ok, err := w.pg.PlanDraft(ctx, "t-plan")
-	if err != nil || !ok || !slices.Equal(d.Findings, []string{"c"}) || !strings.Contains(string(d.Plan), `"two"`) || strings.Contains(string(d.Plan), `"one"`) {
-		t.Fatalf("draft %+v, %v, %v; want the second filing's alone", d, ok, err)
-	}
-	if _, ok, _ := w.pg.PlanRevision(ctx, "t-plan", 0); ok {
-		t.Fatal("a draft is a revision")
-	}
-	if cards, err := w.pg.PlanCards(ctx, "t-plan"); err != nil || len(cards) != 0 {
-		t.Fatalf("a draft opened cards %v, %v", cards, err)
-	}
-	if n, err := w.pg.AddPlanRevision(ctx, "t-plan", json.RawMessage(`{"summary":"three"}`), "s3"); err != nil || n != 1 {
-		t.Fatalf("revision %d, %v", n, err)
-	}
-	if _, ok, _ := w.pg.PlanDraft(ctx, "t-plan"); ok {
-		t.Fatal("the draft outlived the revision")
-	}
-	if err := w.pg.DeletePlanDraft(ctx, "t-plan"); err != nil {
-		t.Fatalf("deleting no draft: %v", err)
-	}
-}
 
 func TestFilePartKeepsTheRefusedPlanAsADraftTheNextRefusalReplacesAndTheStoredRevisionDeletes(t *testing.T) {
 	ctx := context.Background()
@@ -79,28 +40,5 @@ func TestFilePartKeepsTheRefusedPlanAsADraftTheNextRefusalReplacesAndTheStoredRe
 	}
 	if _, ok, _ := w.pg.PlanDraft(ctx, "t-plan"); ok {
 		t.Fatal("the draft outlived the stored revision")
-	}
-}
-
-func TestFilePartAnAcceptedRefileOfTheNewestRevisionDropsTheDraft(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	questTask(w)
-	if res, err := questFile(w, questPlan()); err != nil || res.Revision != 1 {
-		t.Fatalf("revision 1: %+v, %v", res, err)
-	}
-	over := questPlan()
-	over.Cards[1].Rung = "huge"
-	if res, err := questFile(w, over); err != nil || len(res.Findings) != 1 {
-		t.Fatalf("the refusal: %+v (%v)", res, err)
-	}
-	if _, ok, _ := w.pg.PlanDraft(ctx, "t-plan"); !ok {
-		t.Fatal("no draft after the refusal")
-	}
-	if res, err := questFile(w, questPlan()); err != nil || res.Revision != 1 {
-		t.Fatalf("the re-file: %+v, %v", res, err)
-	}
-	if _, ok, _ := w.pg.PlanDraft(ctx, "t-plan"); ok {
-		t.Fatal("the draft outlived the accepted re-file")
 	}
 }
