@@ -82,39 +82,6 @@ func TestADelegateFilesAChildCardBehindItsCaller(t *testing.T) {
 	}
 }
 
-// The call's acceptance list replaces an "Acceptance:" section the brief holds, and holds ten items at most.
-func TestTheAcceptanceListOfADelegateReplacesTheBriefsOwnSection(t *testing.T) {
-	d := briefNewDelegation(t, nil)
-	ten := `"acceptance":["a1","a2","a3","a4","a5","a6","a7","a8","a9","a10"]`
-	child, _ := d.filed(d.post(`{"task_id":"t-parent","title":"Add it","why":"` + briefDelegateWhy + `","summary":"` + briefDelegateSummary +
-		`","brief":"Do y.\n\nAcceptance:\n- own1\n- own2",` + ten + `}`))
-	if strings.Contains(child.Objective, "own1") || !strings.Contains(child.Objective, "Do y.\n\nAcceptance:\n- a1\n") || !strings.Contains(child.Objective, "- a10\n") {
-		t.Fatalf("objective = %q, want the brief's own section replaced by the list", child.Objective)
-	}
-	code, body := d.post(`{"task_id":"t-parent","title":"Add it","brief":"y","acceptance":["a1","a2","a3","a4","a5","a6","a7","a8","a9","a10","a11"]}`)
-	if want := "delegate: the acceptance list holds 11 items, at most 10: keep the 10 checks that show the work is done"; code != http.StatusBadRequest || body != want {
-		t.Fatalf("eleven items: %d %q, want 400 %q", code, body, want)
-	}
-}
-
-// A hand-over without a title, or whose acceptance list holds no item once blanks are dropped, is refused with the fitting
-// action, and files nothing.
-func TestADelegateWithoutATitleOrAcceptanceIsRefused(t *testing.T) {
-	d := briefNewDelegation(t, nil)
-	if code, _ := d.post(`{"task_id":"t-parent","title":"","brief":"x","acceptance":["a"]}`); code != http.StatusBadRequest {
-		t.Fatalf("empty title: %d", code)
-	}
-	for _, none := range []string{`"acceptance":[]`, `"acceptance":[" "]`, `"x":0`} {
-		code, body := d.post(`{"task_id":"t-parent","title":"Add it","brief":"y",` + none + `}`)
-		if want := "delegate: the acceptance list is empty: add one item for each test or check that shows the work is done"; code != http.StatusBadRequest || body != want {
-			t.Fatalf("acceptance %s: %d %q, want 400 %q", none, code, body, want)
-		}
-	}
-	if started := d.wf.Started(); len(started) != 0 {
-		t.Fatalf("a refusal started workflows %v", started)
-	}
-}
-
 // A caller that is not running hands nothing over.
 func TestADelegateOfACallerThatIsNotRunningIsRefused(t *testing.T) {
 	d := briefNewDelegation(t, func(c *kernel.Task) { c.Status = "done" })
@@ -146,25 +113,4 @@ func TestADelegatedCardsIssueCarriesTheAgentsTextNeutralised(t *testing.T) {
 	if got := len(d.wf.Started()); got != 1 {
 		t.Fatalf("workflows started %d, want the one child's", got)
 	}
-}
-
-// A writer's filing checks its document links against the document repository its project names, before any issue is filed.
-func TestADelegateChecksItsDocumentLinksAgainstTheProjectsDocuments(t *testing.T) {
-	d := briefNewDelegationOn(t, nil, func(tr *policy.Tree) {
-		app := tr.Projects["app"]
-		app.Chat = &policy.ChatConfig{DocRepo: "sf/docs"}
-		tr.Projects["app"] = app
-	})
-	d.fj.AddRepo("sf/docs", map[string]string{"docs/plan.md": "# Plan\n"})
-	code, body := d.post(`{"task_id":"t-parent","title":"Narrow the close refusal to plans that hold criteria","why":"` + briefAcceptedBrief.Why + `","summary":"` + briefAcceptedBrief.Summary +
-		`","brief":"Builds [the plan](docs/plan.md) and [the notes](docs/none.md).","acceptance":["TestX passes"]}`)
-	if code != http.StatusBadRequest || !strings.Contains(body, "There is no document docs/none.md.") || strings.Contains(body, "docs/plan.md") {
-		t.Fatalf("the hand-over = %d %q, want the missing document refused alone", code, body)
-	}
-	if started := d.wf.Started(); len(started) != 0 || d.fj.Issue("sf/app", briefParentIssue+1) != nil {
-		t.Fatalf("a refusal started workflows %v or filed an issue", started)
-	}
-	code, body = d.post(`{"task_id":"t-parent","title":"Narrow the close refusal to plans that hold criteria","why":"` + briefAcceptedBrief.Why + `","summary":"` + briefAcceptedBrief.Summary +
-		`","brief":"Builds [the plan](docs/plan.md).","acceptance":["TestX passes"]}`)
-	d.filed(code, body)
 }

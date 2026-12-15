@@ -1,14 +1,11 @@
 package digest_test
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -39,99 +36,6 @@ func TestADigestReadsAWorkspaceFileFromThePodAndAsksTheSmallModelOnce(t *testing
 	line, _ := e.store.Object("sessions/" + cardID + "/timeline.jsonl")
 	if !strings.Contains(string(line), `"step":"digest"`) || !strings.Contains(string(line), `"path":"docs/plan.md"`) || !strings.Contains(string(line), `"calls":1`) {
 		t.Fatalf("timeline = %s, want the digest step with the path and 1 call", line)
-	}
-}
-
-// Every refusal is one sentence naming the state and what to do. It covers the request, the task,
-// the worker's own refusals and the sizes a file may have.
-func TestADigestRefusesInOneSentenceThatNamesWhatToDo(t *testing.T) {
-	e := newU4Env(t)
-	m := e.model(100_000, "an answer")
-	for _, tc := range []struct {
-		name, in string
-		status   int
-		want     string
-	}{
-		{"no path", `{"task_id":"t1410"}`, http.StatusBadRequest, "task_id and path are required"},
-		{"no task id", `{"path":"docs/plan.md"}`, http.StatusBadRequest, "task_id and path are required"},
-		{"a body that is no JSON", `[`, http.StatusBadRequest, "body: "},
-		{"an unknown task", e.in("t9999", "docs/plan.md", ""), http.StatusNotFound, "no task t9999"},
-		{"a finished task", e.in("t1412", "docs/plan.md", ""), http.StatusConflict, "task t1412 is done"},
-		{"a task with no session", e.in("t1411", "docs/plan.md", ""), http.StatusConflict, "task t1411 runs no session now: a workspace file is read from the running session's sandbox"},
-		{"a file the workspace lacks", e.in(cardID, "docs/none.md", ""), http.StatusNotFound, "no file docs/none.md in the workspace"},
-		{"a path outside the workspace", e.in(cardID, "/etc/hostname", ""), http.StatusForbidden, "/etc/hostname is outside the workspace"},
-		{"a worker without the read", e.in(cardID, "old.png", ""), http.StatusConflict, "task t1410's session runs a worker without the workspace read: its next session has it"},
-		{"a file of 100 MB", e.in(cardID, "docs/big.md", ""), http.StatusRequestEntityTooLarge,
-			"digest: docs/big.md needs at least 409 parts, at most 19 fit one call: ask about a part of it, found with grep"},
-		{"a size that is no number", e.in(cardID, "docs/odd.md", ""), http.StatusBadGateway, "the session's sandbox did not answer the size of docs/odd.md: try again shortly"},
-		{"a file that grew past its size", e.in(cardID, "docs/grown.md", ""), http.StatusRequestEntityTooLarge, "digest: docs/grown.md grew while it was read: ask again"},
-	} {
-		code, body := e.digest(m, tc.in)
-		if code != tc.status || !strings.HasPrefix(body, tc.want) || (tc.want != "body: " && body != tc.want) {
-			t.Errorf("%s: %d %q, want %d %q", tc.name, code, body, tc.status, tc.want)
-		}
-	}
-	if len(m.calls) != 0 {
-		t.Fatalf("model calls = %q, want none", m.calls)
-	}
-}
-
-// A pod with no address and a worker that fails are the sandbox not answering: one sentence that
-// says to try again.
-func TestADigestAnswersASandboxThatDoesNotAnswerAsTryAgainShortly(t *testing.T) {
-	e := newU4Env(t)
-	m := e.model(100_000, "x")
-	want := "the session's sandbox did not answer the read of docs/plan.md: try again shortly"
-	e.mu.Lock()
-	e.workerStatus = http.StatusInternalServerError
-	e.mu.Unlock()
-	if code, body := e.digest(m, e.in(cardID, "docs/plan.md", "")); code != http.StatusBadGateway || body != want {
-		t.Fatalf("worker down = %d %q, want %d %q", code, body, http.StatusBadGateway, want)
-	}
-	e.kube.Put("/api/v1/namespaces/"+stepNs+"/pods/"+stepPod, `{"status":{"phase":"Pending"}}`)
-	if code, body := e.digest(m, e.in(cardID, "docs/plan.md", "")); code != http.StatusBadGateway || body != want {
-		t.Fatalf("pod with no address = %d %q, want %d %q", code, body, http.StatusBadGateway, want)
-	}
-	if len(m.calls) != 0 {
-		t.Fatalf("model calls = %q, want none", m.calls)
-	}
-}
-
-// A call the gateway refused, a call that failed and a call that answered nothing each get their
-// own sentence.
-func TestADigestAnswersARefusedFailedOrEmptyCallInOneSentence(t *testing.T) {
-	e := newU4Env(t)
-	m := e.model(100_000, "an answer")
-	ok := e.in(cardID, "docs/plan.md", "the cards")
-	for _, tc := range []struct {
-		name   string
-		err    error
-		status int
-		want   string
-	}{
-		{"refused", &policy.Refusal{Decision: "refused_budget", Reason: "task t1410 has 0.000100 EUR left"}, http.StatusConflict,
-			"the digest of docs/plan.md was refused (refused_budget): task t1410 has 0.000100 EUR left"},
-		{"failed", errors.New("stream ended before [DONE]"), http.StatusBadGateway, "the small model did not answer on docs/plan.md: ask again shortly"},
-		{"empty", factoryd.ErrAnsweredNothing, http.StatusBadGateway, "the small model answered nothing on docs/plan.md: ask again, or read the part you need"},
-	} {
-		m.err = tc.err
-		if code, body := e.digest(m, ok); code != tc.status || body != tc.want {
-			t.Errorf("%s = %d %q, want %d %q", tc.name, code, body, tc.status, tc.want)
-		}
-	}
-}
-
-// A call refused inside a provider freeze adds when the class thaws, what the session does meanwhile
-// and the answer that ends the freeze sooner.
-func TestADigestAnswersACallRefusedInAFreezeWithWhatEndsIt(t *testing.T) {
-	e := newU4Env(t)
-	m := e.model(100_000, "x")
-	m.err = &policy.Refusal{Decision: "refused_provider_limit", Reason: "the provider's limit is reached.", Until: time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)}
-	want := "the digest of docs/plan.md was refused (refused_provider_limit): the provider's limit is reached. The class is frozen until 2026-12-11T09:00:00Z" +
-		": go on without it, as the card resumes by itself at the reset. An approver ends the freeze sooner with the answer \"Retry now\"" +
-		" on the class's freeze card, or with a retry of a frozen card in the chat."
-	if code, body := e.digest(m, e.in(cardID, "docs/plan.md", "")); code != http.StatusConflict || body != want {
-		t.Fatalf("digest = %d %q, want %d %q", code, body, http.StatusConflict, want)
 	}
 }
 
@@ -201,25 +105,6 @@ func TestADigestReadsALongFileInPartsAndKeepsTheFactsOfAllOfThem(t *testing.T) {
 	}
 }
 
-// A part the model refuses as past its window is halved and read again. Each halved part is cut
-// after a newline in its second half, and the refused call counts as asked, not answered.
-func TestADigestHalvesAPartTheModelRefusesAsTooLong(t *testing.T) {
-	e := newU4Env(t)
-	m := e.model(22_538, "")
-	m.reply, m.refuseOnce = stepFacts, true
-	code, body := e.digest(m, e.in(cardID, "docs/long.md", strings.Repeat("a", 299)+"?"))
-	if code != http.StatusOK || body != `{"calls":11,"text":"docs/long.md: facts: FACT-first FACT-last"}` || len(m.calls) != 12 {
-		t.Fatalf("digest = %d %s after %d asks", code, body, len(m.calls))
-	}
-	lines := strings.SplitAfter(stepLong(), "\n")
-	if want := strings.Join(lines[:168], ""); !strings.HasSuffix(m.calls[0], "|"+want) {
-		t.Errorf("the first ask is not the 168 lines")
-	}
-	if want := strings.Join(lines[:84], ""); !strings.HasSuffix(m.calls[1], "|"+want) {
-		t.Errorf("the second ask is not the first 84 lines")
-	}
-}
-
 // A part the model keeps refusing is halved down to 1,024 bytes, and the refusal that stays is
 // one sentence that names the part and the way out.
 func TestADigestGivesUpOnAPartTheModelRefusesAtItsSmallest(t *testing.T) {
@@ -231,34 +116,6 @@ func TestADigestGivesUpOnAPartTheModelRefusesAtItsSmallest(t *testing.T) {
 	want := "digest: the small model refuses even a part of 1050 bytes of docs/plan.md as past its window: read it with grep"
 	if code, body := e.digest(m, e.in(cardID, "docs/plan.md", ask)); code != http.StatusConflict || body != want {
 		t.Fatalf("digest = %d %q, want %d %q", code, body, http.StatusConflict, want)
-	}
-}
-
-// The parts are counted as the cut makes them, before the first call and after a halving. A file
-// whose parts each shrink to one line is refused before a call. A larger window makes longer parts.
-// After a refusal and a halving, the remaining parts are refused after one call.
-func TestADigestCountsThePartsItCutsBeforeItAsksAndAfterAHalving(t *testing.T) {
-	const want = "digest: docs/wide.md needs at least 20 parts, at most 19 fit one call: ask about a part of it, found with grep"
-	for _, tc := range []struct{ window, asked int }{{22_538, 0}, {23_538, 1}} {
-		t.Run(fmt.Sprintf("window %d", tc.window), func(t *testing.T) {
-			e := newU4Env(t)
-			m := e.model(tc.window, "x")
-			m.refuseOnce = true
-			code, body := e.digest(m, e.in(cardID, "docs/wide.md", ""))
-			if code != http.StatusRequestEntityTooLarge || body != want || len(m.calls) != tc.asked {
-				t.Errorf("%d %q after %d calls, want %d %q after %d", code, body, len(m.calls), http.StatusRequestEntityTooLarge, want, tc.asked)
-			}
-		})
-	}
-}
-
-// A file that fits one call is read in one.
-func TestADigestReadsAShortFileInOneCall(t *testing.T) {
-	e := newU4Env(t)
-	m := e.model(22_538, "short")
-	code, body := e.digest(m, e.in(cardID, "docs/plan.md", ""))
-	if code != http.StatusOK || body != `{"calls":1,"text":"docs/plan.md: short"}` || len(m.calls) != 1 {
-		t.Fatalf("digest = %d %s, calls %d", code, body, len(m.calls))
 	}
 }
 

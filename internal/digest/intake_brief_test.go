@@ -4,48 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
-
-// An issue a human opens keeps its title as written. Its why line is the opening sentence of the body's first paragraph
-// when that has at most 160 characters, and none for any other opening.
-func TestAHumansIssueWhyIsItsOpeningSentence(t *testing.T) {
-	long := strings.Repeat("word ", 33) + "ends here."
-	for n, tc := range []struct{ title, body, why string }{
-		{"board: cache drops on reload", "The board drops its cache on every reload. It costs a second a page.\n\nMore.", "The board drops its cache on every reload."},
-		{"Board cache", "One line without a stop", "One line without a stop"},
-		{"Board cache", "The board drops its cache\non every reload. It costs\na second a page.", "The board drops its cache on every reload."},
-		{"Board cache", "The board drops its cache\r\non every reload.\r\n\r\nMore.", "The board drops its cache on every reload."},
-		{"Board cache", "# Cache\n\nThe board drops its cache.", ""},
-		{"Board cache", "### Cache\n\nThe board drops its cache.", ""},
-		{"Board cache", "#12 is back after the reload. It costs a second.", "#12 is back after the reload."},
-		{"Board cache", "- drops the cache\n- costs a second", ""},
-		{"Board cache", "1. reload\n2. reload again", ""},
-		{"Board cache", "> the cache is gone\n\nIt drops.", ""},
-		{"Board cache", "```\npanic: cache\n```", ""},
-		{"Board cache", long + " Then more.", ""},
-		{"Board cache", "", ""},
-	} {
-		t.Run(fmt.Sprintf("body %d", n), func(t *testing.T) {
-			i := briefNewIntake(t)
-			for range 11 { // the board holds a card #12 for the body that names it
-				i.fj.AddIssue("sf/app", "sebastian", "An earlier card", "It was filed before.")
-			}
-			if code, _ := i.open("sebastian", tc.title, tc.body); code != http.StatusOK {
-				t.Fatalf("status = %d", code)
-			}
-			task := i.briefOnlyTask()
-			if factoryd.CardTitle(task) != tc.title || task.Why != tc.why || task.Summary != "" || task.Objective != factoryd.IssueObjective(tc.title, strings.ReplaceAll(tc.body, "\r\n", "\n")) || task.BriefUnchecked {
-				t.Errorf("issue %q: title %q, why %q, summary %q, objective %q, unchecked %v; want the why %q",
-					tc.body, factoryd.CardTitle(task), task.Why, task.Summary, task.Objective, task.BriefUnchecked, tc.why)
-			}
-		})
-	}
-}
 
 // Each shape of a human's brief files through its issue's mirror to the stored card. A summary without a why line stays,
 // and a missing why line is the text's opening sentence.

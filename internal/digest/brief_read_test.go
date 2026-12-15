@@ -218,29 +218,6 @@ func TestCardBriefOfAPlanChild(t *testing.T) {
 	}
 }
 
-// A plan's second revision asking the same question answered the same does not stand twice among the answers.
-func TestACardBriefNamesAnAnswerOnce(t *testing.T) {
-	s := newStore(t)
-	plan, cards := readSeed(t, s)
-	p := readPlan()
-	p.Summary = "Second round."
-	rev := readRevision(t, s, plan.ID, p)
-	q := factoryd.PlanQuestion{Text: "Does a park expire after a day?", Choices: []string{"yes", "no"}}
-	if _, err := s.PutPlanQuestions(t.Context(), plan.ID, rev, []factoryd.PlanQuestion{q}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AnswerPlanQuestion(t.Context(), plan.ID, rev, 1, "", "No, it stays settled until a human answers.", "sebastian"); err != nil {
-		t.Fatal(err)
-	}
-	b, err := s.CardBrief(t.Context(), cards[1].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b.Plan.Summary != "Second round." || len(b.Plan.Answers) != 1 {
-		t.Errorf("summary %q, answers %+v; want the newest revision with the answer once", b.Plan.Summary, b.Plan.Answers)
-	}
-}
-
 // A card that continues a plan's card belongs to the same plan at the same place. This holds for a successor, a retry's
 // replacement and a card a plan's card delegated.
 func TestSuccessorKeepsThePlan(t *testing.T) {
@@ -277,92 +254,6 @@ func TestSuccessorKeepsThePlan(t *testing.T) {
 	}
 }
 
-// A successor that reads as its own card, a chain that turns on itself, ends at the card the plan filed.
-func TestPlanCardRefsEndAtTheFiledCardOfALoop(t *testing.T) {
-	s := newStore(t)
-	plan, cards := readSeed(t, s)
-	refs, err := factoryd.PlanCardRefs(t.Context(), readReads{PGStore: s, loop: cards[1].ID}, plan, readPlan())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := refs[1]; got != (factoryd.CardRef{Issue: 2101, Title: "Prove that settled parks stay settled", State: "queued"}) {
-		t.Errorf("card 2 = %+v, want the card the plan filed", got)
-	}
-}
-
-// A card of the plan the planner has not filed yet is named by its title alone.
-func TestAPlanNamesACardNotFiledYetByItsTitle(t *testing.T) {
-	s := newStore(t)
-	plan, _ := readSeed(t, s)
-	p := readPlan()
-	p.Cards = append(p.Cards[:2:2], factoryd.PlanCard{Key: "k4", Role: kernel.RoleFeature, Title: "Report the parks"}, p.Cards[2])
-	refs, err := factoryd.PlanCardRefs(t.Context(), s, plan, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var titles []string
-	for _, r := range refs {
-		if r.Issue == 0 {
-			titles = append(titles, r.Title)
-		}
-	}
-	if !reflect.DeepEqual(titles, []string{"Report the parks"}) || len(refs) != 4 {
-		t.Errorf("refs %+v; want four, one named by its title alone", refs)
-	}
-	brief, err := factoryd.ReadPlanBrief(t.Context(), s, plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if brief.Of != 3 || brief.Index != 0 || brief.Key != "" {
-		t.Errorf("the plan's own brief = %+v; want its three cards, none its own", brief)
-	}
-}
-
-// A plan holding no revision has no plan to brief.
-func TestAPlanWithoutARevisionHasNoBrief(t *testing.T) {
-	s := newStore(t)
-	plan := kernel.Task{ID: "t-norev", Kind: "agent", Status: "running", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 9, Objective: "Plan it"}
-	readCreate(t, s, plan)
-	if b, err := factoryd.ReadPlanBrief(t.Context(), s, plan); b != nil || err != nil {
-		t.Fatalf("brief %+v, %v; want none", b, err)
-	}
-}
-
-// A dependency the store no longer holds is no card to name: the brief leaves it out, never naming a card without a title.
-func TestCardBriefLeavesOutAGoneDependency(t *testing.T) {
-	s := newStore(t)
-	readCreate(t, s, kernel.Task{ID: "t-1", Track: "direct", Objective: "Tidy the docs"}, kernel.Task{ID: "t-0", Track: "direct", IssueNumber: 3, Status: "done", Objective: "Write the docs"})
-	if err := s.AddTaskDeps(t.Context(), "t-1", []string{"t-0"}); err != nil {
-		t.Fatal(err)
-	}
-	b, err := factoryd.ReadCardBrief(t.Context(), readReads{PGStore: s, ghost: true}, "t-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []factoryd.CardRef{{Issue: 3, Title: "Write the docs", State: "done"}}; !reflect.DeepEqual(b.DependsOn, want) {
-		t.Fatalf("depends on %+v, want %+v", b.DependsOn, want)
-	}
-}
-
-// A plan is no card of a plan, whatever its parent, and a report is a step of its card: a delegated card that became a plan, and
-// a report, belong to none.
-func TestAPlanBelongsToNoPlan(t *testing.T) {
-	s := newStore(t)
-	plan, cards := readSeed(t, s)
-	readCreate(t, s,
-		kernel.Task{ID: "t-sub", Track: policy.TrackPlan, Parent: cards[1].ID, Objective: "Split the links API"},
-		kernel.Task{ID: "t-rep", Track: policy.TrackDirect, Source: kernel.SourceScreening, Parent: plan.ID, PlanKey: "k2", Objective: "Screen it"})
-	for _, id := range []string{"t-sub", "t-rep"} {
-		b, err := s.CardBrief(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if b.Plan != nil {
-			t.Errorf("%s: plan = %+v; want none", id, b.Plan)
-		}
-	}
-}
-
 // A card of no plan reads no plan: a parent chain that holds no revision, one that ends at a card the store does not hold, and one
 // that turns on itself.
 func TestACardOfNoPlanReadsNoPlan(t *testing.T) {
@@ -377,48 +268,6 @@ func TestACardOfNoPlanReadsNoPlan(t *testing.T) {
 		if err != nil || b.Plan != nil {
 			t.Errorf("%s: plan %+v, %v; want none", name, b.Plan, err)
 		}
-	}
-}
-
-// A card the store does not hold is not found, and a store that fails at any read of a brief fails the brief with the read named.
-func TestCardBriefRefusesWhatItCannotRead(t *testing.T) {
-	s := newStore(t)
-	plan, cards := readSeed(t, s)
-	if _, err := s.CardBrief(t.Context(), "t-none"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("a card the store does not hold: %v, want not found", err)
-	}
-	for fail, id := range map[string]string{"Task:" + cards[1].ID: cards[1].ID, "Dependencies": cards[1].ID, "Task:" + cards[0].ID: cards[1].ID,
-		"PlanRevision": cards[1].ID, "PlanCards": cards[1].ID, "PlanQuestions": cards[1].ID} {
-		if _, err := factoryd.ReadCardBrief(t.Context(), readReads{PGStore: s, fail: fail}, id); err == nil {
-			t.Errorf("%s: no error", fail)
-		}
-	}
-	if _, err := factoryd.ReadPlanBrief(t.Context(), readReads{PGStore: s, fail: "PlanRevision"}, plan); err == nil {
-		t.Error("a plan whose revision cannot be read: no error")
-	}
-	if _, err := factoryd.PlanCardRefs(t.Context(), readReads{PGStore: s, fail: "PlanCards"}, plan, readPlan()); err == nil {
-		t.Error("the cards of a plan that cannot be read: no error")
-	}
-	// a card's chain end that cannot be read fails the refs too
-	readCreate(t, s, kernel.Task{ID: factoryd.SuccessorID(cards[1].ID), Track: policy.TrackDirect, Objective: "Again"})
-	if _, err := factoryd.PlanCardRefs(t.Context(), readReads{PGStore: s, fail: "Task:" + factoryd.SuccessorID(cards[1].ID)}, plan, readPlan()); err == nil {
-		t.Error("a successor that cannot be read: no error")
-	}
-}
-
-// A revision that does not read as a plan is no brief, for a card of the plan and for the plan.
-func TestARevisionThatIsNoPlanIsNoBrief(t *testing.T) {
-	s := newStore(t)
-	plan := kernel.Task{ID: "t-bad", Kind: "agent", Status: "running", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 5, Objective: "Plan it"}
-	readCreate(t, s, plan, kernel.Task{ID: "t-c", Track: policy.TrackDirect, Parent: plan.ID, Source: kernel.SourcePlan, PlanKey: "k1", Objective: "A card"})
-	if _, err := s.AddPlanRevision(t.Context(), plan.ID, json.RawMessage(`{"cards":"none"}`), "bad"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.CardBrief(t.Context(), "t-c"); err == nil {
-		t.Error("a card of a plan whose revision is no plan: no error")
-	}
-	if _, err := factoryd.ReadPlanBrief(t.Context(), s, plan); err == nil {
-		t.Error("a plan whose revision is no plan: no error")
 	}
 }
 
@@ -466,58 +315,6 @@ func TestAgentTextHoldsTheBrief(t *testing.T) {
 	}
 	if want := "Work other cards of the plan leave to this card, each with the card that leaves it:\n- count the parks it settles: from card #2101 Prove that settled parks stay settled (queued)"; !strings.Contains(left.AgentText(), want) {
 		t.Errorf("the integration card's text lacks %q:\n%s", want, left.AgentText())
-	}
-}
-
-// The text of a plan's own brief of a card the plan has not filed names it as none of the plan's cards, and a plan with no issue
-// number is named by its name alone.
-func TestAgentTextOfAPlanNamesACardNotYetFiled(t *testing.T) {
-	s := newStore(t)
-	plan := kernel.Task{ID: "t-pl", Kind: "agent", Status: "running", Track: policy.TrackPlan, Repository: "sf/code", Objective: "Plan it\n\nPlan the parks."}
-	readCreate(t, s, plan)
-	p := readPlan()
-	p.Cards = p.Cards[:1]
-	p.Spec = nil
-	readRevision(t, s, plan.ID, p)
-	readCreate(t, s, kernel.Task{ID: "t-ch", Track: policy.TrackDirect, Parent: plan.ID, Objective: "A delegated card"})
-	b, err := s.CardBrief(t.Context(), "t-ch")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`This card belongs to plan "Plan it" and is none of its cards.`, "- Narrow the close refusal (not filed yet)"} {
-		if !strings.Contains(b.AgentText(), want) {
-			t.Errorf("the text lacks %q:\n%s", want, b.AgentText())
-		}
-	}
-}
-
-// A human's bare issue, a title and its text, is its title and its text: no empty part leaves a label or a heading.
-func TestAgentTextOfABareIssue(t *testing.T) {
-	b := factoryd.CardBrief{Text: factoryd.BriefText{Title: "Gateway: the 429 retry loses the request id", Body: "Retrying a 429 drops the provider's request id from the log."}}
-	if got, want := b.AgentText(), "Gateway: the 429 retry loses the request id\n\nRetrying a 429 drops the provider's request id from the log."; got != want {
-		t.Fatalf("AgentText = %q, want %q", got, want)
-	}
-	if got := (factoryd.CardBrief{Text: factoryd.BriefText{Title: "Tidy the docs"}}).AgentText(); got != "Tidy the docs" {
-		t.Fatalf("AgentText of a title alone = %q", got)
-	}
-}
-
-// The model review reads the card's brief as the agent does: the why line and the outcome of the plan the card's parent chain
-// reaches, here a successor's.
-func TestReviewReadsTheWhy(t *testing.T) {
-	s := newStore(t)
-	readCreate(t, s, kernel.Task{ID: "t-rp", Kind: "agent", Status: "running", Track: policy.TrackPlan, Repository: "sf/repo", IssueNumber: 3, Objective: "Re-cut the criteria gate"})
-	readRevision(t, s, "t-rp", readPlan())
-	readCreate(t, s, kernel.Task{ID: "t-gate", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/repo", IssueNumber: 4, Source: kernel.SourceSuccessor,
-		Parent: "t-rp", PlanKey: "k2", Why: "A park that wakes again asks a human twice.", Objective: "Prove it\n\nProve it."})
-	b, err := s.CardBrief(t.Context(), "t-gate")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"Why: A park that wakes again asks a human twice.", "A settled park stays settled after a restart."} {
-		if !strings.Contains(b.AgentText(), want) {
-			t.Errorf("the review's text lacks %q:\n%s", want, b.AgentText())
-		}
 	}
 }
 

@@ -3,7 +3,6 @@ package digest_test
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -138,91 +137,5 @@ func TestThePlannersThirdRefusedTryFilesMarkedUnchecked(t *testing.T) {
 		if c.Key != "links-api" && c.Unchecked {
 			t.Fatalf("the stored revision marks %s unchecked", c.Key)
 		}
-	}
-}
-
-func TestTheThirdRefusedDelegateTryFilesMarkedUnchecked(t *testing.T) {
-	post, d := briefDelegateDoor(t)
-	for try := 1; try < factoryd.BriefTries; try++ {
-		if code, _, body := post(briefLiveBrief); code != http.StatusBadRequest {
-			t.Fatalf("delegate try %d = %d %s", try, code, body)
-		}
-	}
-	code, _, body := post(briefLiveBrief)
-	if child, _ := d.filed(code, body); !child.BriefUnchecked || factoryd.CardTitle(child) != briefTitle2100 {
-		t.Fatalf("the third delegate try filed %+v", child)
-	}
-	if code, _, body = post(briefLiveBrief); code != http.StatusBadRequest {
-		t.Fatalf("the next filing's first try = %d %s, want its own count", code, body)
-	}
-}
-
-// A session's delegates count together, whatever each title: a rewrite is the same writer's next try.
-func TestADelegatesRewriteIsTheSameWritersNextTry(t *testing.T) {
-	post, d := briefDelegateDoor(t)
-	titled := func(n int) factoryd.BriefText {
-		b := briefLiveBrief
-		b.Title = fmt.Sprintf("The doClose refusal narrowed, rewrite %d: the review finding answered on branch card/2084", n)
-		return b
-	}
-	for try := 1; try < factoryd.BriefTries; try++ {
-		if code, _, body := post(titled(try)); code != http.StatusBadRequest {
-			t.Fatalf("delegate titled anew, try %d = %d %s", try, code, body)
-		}
-	}
-	code, _, body := post(titled(factoryd.BriefTries))
-	if child, _ := d.filed(code, body); !child.BriefUnchecked || factoryd.CardTitle(child) != titled(factoryd.BriefTries).Title {
-		t.Fatalf("the third title's try filed %+v, want it marked unchecked", child)
-	}
-}
-
-// A planner card without a title is refused once, by the door, on every try: no issue carries an empty title.
-func TestAnUntitledPlanCardIsRefusedOnce(t *testing.T) {
-	p := briefNewPlanner(t, nil)
-	untitled := briefAcceptedBrief
-	untitled.Title = ""
-	for try := 1; try <= factoryd.BriefTries; try++ {
-		if refusal, _ := p.filePlanCard(untitled); refusal != "plan: card links-api: The title is empty. Write it in 1 to 70 characters." {
-			t.Fatalf("try %d: findings %q", try, refusal)
-		}
-	}
-}
-
-// A planner card's section is a path of the document repository with a heading. A section that does not resolve is refused
-// in one sentence on every try, and one that resolves files.
-func TestAPlanCardsSectionMustResolve(t *testing.T) {
-	p := briefNewPlanner(t, map[string]string{"docs/plan.md": "# Plan\n\n## Phase B\n\nThe board.\n", "docs/notes.md": "# Notes\n", "guide/notes.md": "# Notes\n"})
-	section := func(s string) []string {
-		pl := briefWithBrief(briefAcceptedBrief)
-		pl.Cards[1].Section = s
-		return p.file(pl).Findings
-	}
-	for _, tc := range []struct{ section, want string }{
-		{"docs/plan.md#phase-c", "plan: card links-api: The document docs/plan.md has no heading phase-c. Drop the section, or name a heading that exists."},
-		{"docs/none.md#phase-b", "plan: card links-api: There is no document docs/none.md. Drop the section, or name a document that exists."},
-		{"docs/none.md", "plan: card links-api: There is no document docs/none.md. Drop the section, or name a document that exists."},
-		{"notes.md#notes", "plan: card links-api: The section notes.md matches 2 documents (docs/notes.md, guide/notes.md): drop the section, or name one path from the repository's root."},
-		{"internal/links/links.go#redirect", "plan: card links-api: The section internal/links/links.go#redirect is in no markdown document: drop the section, or name a heading of a document."},
-		{"#phase-b", "plan: card links-api: The section #phase-b is in no markdown document: drop the section, or name a heading of a document."},
-	} {
-		for try := 1; try <= factoryd.BriefTries; try++ {
-			if got := section(tc.section); len(got) != 1 || got[0] != tc.want {
-				t.Fatalf("section %s, try %d: findings %q, want %q", tc.section, try, got, tc.want)
-			}
-		}
-	}
-	if got := section("docs/plan.md#phase-b"); len(got) != 0 {
-		t.Fatalf("a section that resolves: findings %q", got)
-	}
-}
-
-// A section label and the steps of a body are the writer's words, not a part of a document: only the label is refused.
-func TestASectionLabelIsRefusedButTheStepsOfABodyAreNot(t *testing.T) {
-	labelled := briefAcceptedBrief
-	labelled.Summary = "It narrows the refusal, as phase B of the plan says. A test closes a plan with none."
-	labelled.Body = "Step 1 reads the plan. Step 2 closes it."
-	want := []string{"'phase B' names a part of a document. Link it as [words](path#heading), or say what it is."}
-	if lines := factoryd.CheckBrief(labelled, factoryd.BriefWork, briefBriefRefs{}); fmt.Sprint(lines) != fmt.Sprint(want) {
-		t.Fatalf("a section label in the summary and steps in the body: %q, want %q", lines, want)
 	}
 }

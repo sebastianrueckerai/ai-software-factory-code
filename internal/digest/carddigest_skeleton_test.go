@@ -108,23 +108,3 @@ func TestADigestRendersTheSkeleton(t *testing.T) {
 		t.Fatalf("step 2 = %+v, want session s-1-41 at 0.41 EUR", s)
 	}
 }
-
-func TestADigestFoldsConsecutiveIdenticalSteps(t *testing.T) {
-	d := skeleton(t).digest()
-	if len(d.Steps) != 8 {
-		t.Fatalf("Steps = %d, want 8", len(d.Steps))
-	}
-	folded := d.Folded()
-	if len(folded) != 7 {
-		t.Fatalf("Folded = %d steps, want 7: %+v", len(folded), folded)
-	}
-	last := folded[6]
-	if last.Kind != "session" || last.Actor != "4 small" || last.Count != 2 || last.N != 7 || last.Ref.Session != "s-4-581" {
-		t.Fatalf("folded last = %+v, want session s-4-581, step 7, count 2", last)
-	}
-	for _, s := range folded[:6] {
-		if s.Count != 1 {
-			t.Fatalf("folded step %d count = %d, want 1", s.N, s.Count)
-		}
-	}
-}

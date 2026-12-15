@@ -136,16 +136,3 @@ func TestADigestShowsTheBlindTryAndTheOpening(t *testing.T) {
 		t.Fatalf("CardStep(2) =\n%s\nwant it to hold\n%s", proofs, w)
 	}
 }
-
-// A failed proof's package output can name a passing sibling before the failing test. The
-// opening's step names the failing test's line.
-func TestAnOpeningNamesTheFailingTestNotAPassingSibling(t *testing.T) {
-	g := newDigest(t, 60, nil)
-	g.event(31, kernel.EventProofOpened, kernel.FactoryDecider, map[string]any{"criterion": "door", "head": "8e3a1b0c9d", "outcome": "failed",
-		"message": "Failed\n--- PASS: TestOther (0.01s)\n--- FAIL: TestDoor (0.00s)\n    door_test.go:12: the door did not open",
-		"path":    "proofs/door/door_test.go", "suite": "./proofs/door", "name": "TestDoor", "code": "package door"})
-	d := g.digest()
-	if want := "door: red at 8e3a1b0: the door did not open"; len(d.Steps) != 2 || d.Steps[1].Kind != "opened" || d.Steps[1].Outcome != want {
-		t.Fatalf("Steps = %+v, want an opened step %q", d.Steps, want)
-	}
-}

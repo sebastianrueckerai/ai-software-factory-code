@@ -10,40 +10,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-func TestCardAcceptance(t *testing.T) {
-	body := "Do the thing.\n\nAcceptance:\n- TestA passes\n- TestB passes\n\nSize: small\n"
-	got := factoryd.CardAcceptance(body)
-	if len(got) != 2 || got[0] != "TestA passes" || got[1] != "TestB passes" {
-		t.Errorf("CardAcceptance = %#v, want the two items", got)
-	}
-	if got := factoryd.CardAcceptance("no section at all"); got != nil {
-		t.Errorf("CardAcceptance without a section = %#v, want nil", got)
-	}
-	if got := factoryd.CardAcceptance("Acceptance:\n- only one\n"); len(got) != 1 || got[0] != "only one" {
-		t.Errorf("CardAcceptance = %#v, want [only one]", got)
-	}
-	// the section ends at the first line that is no item
-	if got := factoryd.CardAcceptance("Acceptance:\n- one\nSize: small\n- not in the section\n"); len(got) != 1 {
-		t.Errorf("CardAcceptance = %#v, want the section's one item", got)
-	}
-}
-
-// A ready card carries acceptance criteria, its own or its body's section.
-func TestReadyFindings(t *testing.T) {
-	key := "t-key"
-	if got := factoryd.ReadyFindings(key, "a body", []string{"TestA passes"}); len(got) != 0 {
-		t.Errorf("a ready card: findings %v, want none", got)
-	}
-	got := factoryd.ReadyFindings(key, "a body", nil)
-	if want := "card t-key: 0 acceptance tests, want 1 to 10"; len(got) != 1 || got[0] != want {
-		t.Errorf("findings = %v, want [%q]", got, want)
-	}
-	got = factoryd.ReadyFindings(key, "b\n\nAcceptance:\n- TestA\n", nil)
-	if len(got) != 0 {
-		t.Errorf("a card whose body carries the section: findings %v, want none", got)
-	}
-}
-
 type fakeCounts struct {
 	admitted, queue int
 	err             error

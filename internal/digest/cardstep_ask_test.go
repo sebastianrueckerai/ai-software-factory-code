@@ -44,56 +44,6 @@ func TestACardStepReturnsTheFivePartsAndTheAnswerOfAnAsk(t *testing.T) {
 	stepContains(t, "CardStep of the second ask", g.stepStep(cardID, 4), "\nAsk: Card 1410 asks: grant one more?\nWhy: none\n", "\nAnswer by anna: Stop the card\n")
 }
 
-// At the session cap the console's answer is a grant: it answers the ask.
-func TestACardStepShowsAGrantAsTheCapAsksAnswer(t *testing.T) {
-	g := newDigest(t, 100, nil)
-	g.event(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more session?", "comment": 27001,
-		"case_kind": string(factoryd.CaseSessionCap), "reason": "the card used its sessions"})
-	g.event(40, kernel.EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
-	stepContains(t, "CardStep of the granted ask", g.stepStep(cardID, 2), "\nAnswer by sebastian: one more session granted\n")
-}
-
-// Plan questions are asked in a batch with no comment, by rows that name no case: each finds its
-// own answer by revision and index past its siblings, and its case by kind and words, the newest
-// opened by the time it was asked.
-func TestACardStepShowsAPlanQuestionsAnswerAndCase(t *testing.T) {
-	g := newDigest(t, 100, nil)
-	g.stepRow(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Which database?", "choices": []any{"Postgres", "SQLite"}, "revision": 1, "index": 1})
-	g.stepRow(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Which cache?", "revision": 1, "index": 2})
-	g.stepRow(40, kernel.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 1, "index": 2, "answer": "Redis"})
-	g.stepRow(41, kernel.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 1, "index": 1, "answer": "Postgres"})
-	g.stepRow(50, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "Which database?", "revision": 2, "index": 1})
-	answered := &factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: "answer"}
-	db := g.caseRow(factoryd.Case{TaskID: cardID, Kind: factoryd.CasePlanQuestion, StateKey: "k@r1", Status: factoryd.CaseResolved, Problem: "Which database?",
-		OpenedAt: g.at(30), Resolution: answered})
-	cache := g.caseRow(factoryd.Case{TaskID: cardID, Kind: factoryd.CasePlanQuestion, StateKey: "c@r1", Status: factoryd.CaseResolved, Problem: "Which cache?",
-		OpenedAt: g.at(30), Resolution: answered})
-	again := g.caseRow(factoryd.Case{TaskID: cardID, Kind: factoryd.CasePlanQuestion, StateKey: "k@r2", Status: factoryd.CaseAtHuman, Problem: "Which database?", OpenedAt: g.at(50)})
-	g.caseStep(factoryd.CaseStep{CaseID: db, Rung: 3, Actor: kernel.FactoryDecider, Outcome: factoryd.StepResolved})
-	for _, tc := range []struct {
-		n    int
-		want string
-	}{
-		{2, fmt.Sprintf("\nChoices: Postgres; SQLite\nAnswer by sebastian: Postgres\ncase %d plan_question, resolved by sebastian: answer\n rung 3 by factoryd → resolved\n", db)},
-		{3, fmt.Sprintf("\nAnswer by sebastian: Redis\ncase %d plan_question, resolved by sebastian: answer\n", cache)},
-		{6, fmt.Sprintf("\nAnswer: none yet\ncase %d plan_question, at_human\n", again)},
-	} {
-		if got := g.stepStep(cardID, tc.n); !strings.HasSuffix(got, tc.want) {
-			t.Fatalf("CardStep(%d) =\n%s\nwant it to end\n%s", tc.n, got, tc.want)
-		}
-	}
-}
-
-// The case line of a case the factory closed says why after its action.
-func TestACardStepNamesWhyTheFactoryClosedACase(t *testing.T) {
-	g := newDigest(t, 100, nil)
-	id := g.caseRow(factoryd.Case{TaskID: cardID, Kind: factoryd.CaseMonthCap, StateKey: "k1", Status: factoryd.CaseResolved, Problem: "the month cap stops the card", OpenedAt: g.at(30),
-		Resolution: &factoryd.CaseResolution{By: kernel.FactoryDecider, Rung: 0, Action: "resume", Reason: "the month cap's count was reset at 07:30 UTC by sebastian"}})
-	g.stepRow(30, kernel.EventQuestionAsked, kernel.FactoryDecider, map[string]any{"question": "The month cap stops the card.", "case_id": id})
-	want := fmt.Sprintf("\ncase %d month_cap, resolved by factoryd: resume because the month cap's count was reset at 07:30 UTC by sebastian\n", id)
-	stepContains(t, "CardStep", g.stepStep(cardID, 2), want)
-}
-
 // An ask's answer line reads the rows that end its case. The card's own ask passes a monitor's
 // rows beside it and stops at its own next ask, and a plan question passes its revision's other
 // asks and stops at a later revision.

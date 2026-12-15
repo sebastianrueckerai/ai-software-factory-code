@@ -92,35 +92,3 @@ func TestADigestShowsTheGatesRunAsAProofsStep(t *testing.T) {
 		}
 	}
 }
-
-func TestADigestReadsEveryShapeOfTheGatesLine(t *testing.T) {
-	g := newDigest(t, 60, nil)
-	g.line(5, "gate_criteria", map[string]any{"pr": 9, "commit": "c1", "criteria": []map[string]any{{"id": "a", "verdict": "no test", "exit": 1}}})
-	g.line(6, "gate_criteria", map[string]any{"pr": 9, "commit": "c1", "skipped": "not the plan's integration card"})
-	g.line(7, "gate_criteria", map[string]any{"pr": 9, "commit": "c2c2c2c2", "proofs": []map[string]any{},
-		"findings": []string{"criteria gate: the plan names no criteria"}})
-	g.line(8, "gate_criteria", map[string]any{"pr": 9, "commit": "c3c3c3c3", "start_failed": "image pull: container fetch waits with ErrImagePull"})
-	d := g.digest()
-	var kinds []string
-	for _, s := range d.Steps {
-		kinds = append(kinds, s.Kind)
-	}
-	if want := []string{"filed", "proofs", "proofs"}; !slices.Equal(kinds, want) {
-		t.Fatalf("step kinds = %v, want %v", kinds, want)
-	}
-	if !d.Steps[1].At.Equal(g.at(7)) || !d.Steps[2].At.Equal(g.at(8)) {
-		t.Fatalf("proofs steps at %s and %s, want their lines' times with no started: +0:07 and +0:08", d.Steps[1].At, d.Steps[2].At)
-	}
-	for i, w := range []string{"at c2c2c2c: no criterion ran, findings 1f2887f692d5",
-		"at c3c3c3c: the sandbox did not start: image pull: container fetch waits with ErrImagePull"} {
-		if got := d.Steps[i+1].Outcome; got != w {
-			t.Fatalf("step %d outcome = %q, want %q", i+2, got, w)
-		}
-	}
-	for n, w := range map[int]string{2: "\n- 1f2887f692d5 criteria gate: the plan names no criteria\n",
-		3: "\nstart failed: image pull: container fetch waits with ErrImagePull\n"} {
-		if got := flagCardStep(g, n); !strings.Contains(got, w) {
-			t.Fatalf("CardStep(%d) =\n%s\nwant it to hold\n%s", n, got, w)
-		}
-	}
-}

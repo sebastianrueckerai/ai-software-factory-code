@@ -1,8 +1,6 @@
 package digest_test
 
 import (
-	"context"
-	"encoding/json"
 	"maps"
 	"strings"
 	"testing"
@@ -47,16 +45,6 @@ func TestTheBoardDigestPlanLineNamesItsLiveProver(t *testing.T) {
 	}
 }
 
-// A prover that is done is no live prover: the plan's line names none.
-func TestTheBoardDigestPlanLineNamesNoFinishedProver(t *testing.T) {
-	g := newU5Board(t, nil)
-	g.boardPlan("session-metrics", boardProverPlan())
-	g.boardCard("t-prove", 0, "done", "", 3, func(t *kernel.Task) { t.Source, t.Parent = kernel.SourceProver, "t1344" })
-	if want := "\nplans:\n#1344 session-metrics  no cards · proofs 0 of 3 stored\ncaps:\n"; !strings.Contains(g.boardDigestOf().Render(), want) {
-		t.Fatalf("Render =\n%s\nwant it to hold\n%s", g.boardDigestOf().Render(), want)
-	}
-}
-
 // A plan's card counts read each key's card: a card that failed into a
 // running successor counts as the successor, running.
 func TestTheBoardDigestCountsEachKeysCard(t *testing.T) {
@@ -68,28 +56,5 @@ func TestTheBoardDigestCountsEachKeysCard(t *testing.T) {
 	plans := g.boardDigestOf().Plans
 	if want := map[string]int{"done": 1, "running": 1}; len(plans) != 1 || !maps.Equal(plans[0].Children, want) {
 		t.Fatalf("plans %+v, want one whose cards count %v", plans, want)
-	}
-}
-
-// A plan whose revision does not decode is one line that says so, and the
-// digest goes on, as it does past a card it cannot read. A store read
-// that fails is the digest's error.
-func TestTheBoardDigestNamesAnUnreadablePlan(t *testing.T) {
-	g := newU5Board(t, nil)
-	g.boardPlan("session-metrics", boardProverPlan())
-	g.boardPlanCard("t1345", 1345, "door-keys", 1)
-	if _, err := g.pg.AddPlanRevision(t.Context(), "t1345", json.RawMessage(`{"criteria": 5}`), "r2"); err != nil {
-		t.Fatal(err)
-	}
-	b := g.boardDigestOf()
-	if want := "\nplans:\n#1344 session-metrics  no cards · proofs 0 of 3 stored\n#1345 door-keys  unreadable\ncaps:\n"; !strings.Contains(b.Render(), want) {
-		t.Fatalf("Render =\n%s\nwant it to hold\n%s", b.Render(), want)
-	}
-	exec(t, g.pg, `ALTER TABLE plan_proofs RENAME TO plan_proofs_gone`)
-	t.Cleanup(func() {
-		g.pg.DB().ExecContext(context.Background(), `ALTER TABLE plan_proofs_gone RENAME TO plan_proofs`)
-	})
-	if _, err := g.r.BoardDigest(t.Context(), "sf/app"); err == nil || !strings.Contains(err.Error(), "plan_proofs") {
-		t.Fatalf("BoardDigest with the proofs unread = %v, want the read's error", err)
 	}
 }

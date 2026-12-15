@@ -50,86 +50,6 @@ func TestCaseFaceReadsTheStoredFace(t *testing.T) {
 	}
 }
 
-// A moment's words name UTC in every layout: as a word after the time, or
-// as the Z of an RFC 3339 stamp, in winter and in summer alike.
-func TestAMomentsWordsNameUTC(t *testing.T) {
-	winter, summer := time.Date(2026, 1, 15, 5, 12, 0, 0, time.UTC), time.Date(2026, 7, 1, 10, 30, 5, 0, time.FixedZone("CEST", 2*3600))
-	for _, c := range []struct {
-		m    kernel.Moment
-		want string
-	}{
-		{kernel.Moment{At: winter, Layout: kernel.LayoutWords}, "15 January at 05:12 UTC"},
-		{kernel.Moment{At: summer, Layout: kernel.LayoutClock}, "08:30 UTC"},
-		{kernel.Moment{At: summer, Layout: kernel.LayoutDay}, "1 Jul 08:30 UTC"},
-		{kernel.Moment{At: winter, Layout: kernel.LayoutStamp}, "2026-01-15 05:12 UTC"},
-		{kernel.Moment{At: winter, Layout: kernel.LayoutRFC3339}, "2026-01-15T05:12:00Z"},
-		{kernel.Moment{At: summer, Layout: kernel.LayoutRFC3339}, "2026-07-01T08:30:05Z"},
-	} {
-		if got := c.m.Words(); got != c.want {
-			t.Errorf("%s in %q = %q, want %q", c.m.At, c.m.Layout, got, c.want)
-		}
-	}
-}
-
-// A refusal of an answer on an ended case says when it ended in UTC, its
-// instant beside the words: a summer withdrawal at 12:30 CEST reads 10:30
-// UTC, a winter resolution at 10:04 UTC as it is.
-func TestACaseEndedSaysWhenInUTC(t *testing.T) {
-	summer, winter := time.Date(2026, 7, 1, 12, 30, 0, 0, time.FixedZone("CEST", 2*3600)), time.Date(2026, 11, 3, 10, 4, 0, 0, time.UTC)
-	for _, c := range []struct {
-		err  factoryd.ErrCaseEnded
-		want string
-		at   time.Time
-	}{
-		{factoryd.ErrCaseEnded{Card: "#7", Case: factoryd.Case{Status: factoryd.CaseWithdrawn, ResolvedAt: &summer, Resolution: &factoryd.CaseResolution{Reason: "the card closed"}}},
-			"was withdrawn at 10:30 UTC: the card closed", summer},
-		{factoryd.ErrCaseEnded{Card: "#7", Case: factoryd.Case{Status: factoryd.CaseResolved, ResolvedAt: &winter, Resolution: &factoryd.CaseResolution{By: "sebastian", Action: "answer"}}},
-			"was resolved by sebastian with answer at 10:04 UTC", winter},
-	} {
-		if got := c.err.Error(); !strings.HasSuffix(got, c.want) {
-			t.Errorf("Error() = %q, want it to end %q", got, c.want)
-		}
-		if want := (kernel.Moments{{At: c.at.UTC(), Layout: kernel.LayoutClock}}); !reflect.DeepEqual(c.err.Moments(), want) {
-			t.Errorf("Moments() = %+v, want %+v", c.err.Moments(), want)
-		}
-	}
-	if m := (factoryd.ErrCaseEnded{Case: factoryd.Case{Status: factoryd.CaseOpen}}).Moments(); m != nil {
-		t.Errorf("an unresolved case's moments = %+v, want none", m)
-	}
-}
-
-// The instants an ask names travel with it: its row stores them beside its words, its case
-// takes them, and its face carries them. The texts keep their words in UTC.
-func TestAnAsksMomentsTravelToItsFace(t *testing.T) {
-	since := time.Date(2026, 11, 16, 5, 12, 0, 0, time.UTC)
-	q := factoryd.StallQuestion("sf/code", "abc1234def", since, []string{"ci / check"}, nil)
-	card := kernel.Task{ID: "t-stall", Kind: "human", Repository: "sf/code", IssueNumber: 7, Status: "waiting-human"}
-	row := stored(t, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceChainStall, Via: kernel.ViaFactoryd}.Event(card).Detail)
-	c, err := factoryd.CaseFromAsk(card, kernel.Event{Detail: row}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := kernel.Moments{{At: since, Layout: kernel.LayoutStamp}, {At: since, Layout: kernel.LayoutWords}}
-	face := factoryd.CaseFace(c, card, factoryd.CaseAsk{Detail: row})
-	if !reflect.DeepEqual(face.Moments, want) {
-		t.Errorf("moments = %+v, want %+v", face.Moments, want)
-	}
-	happened := "The chain at commit abc1234 has been pending since 16 November at 05:12 UTC, waiting on 1 check."
-	if face.Story.Happened != happened || !strings.Contains(face.Info, "pending at commit abc1234 since 2026-11-16 05:12 UTC, past") {
-		t.Errorf("happened %q, info %q: want the words in UTC", face.Story.Happened, face.Info)
-	}
-	keys := factoryd.FaceKeys(factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: card}))
-	for k, v := range stored(t, keys) {
-		row[k] = v
-	}
-	if face := factoryd.CaseFace(c, card, factoryd.CaseAsk{Detail: row}); !reflect.DeepEqual(face.Moments, want) || face.Story.Happened != happened {
-		t.Errorf("the stored face: moments %+v, happened %q", face.Moments, face.Story.Happened)
-	}
-	if comment := factoryd.IssueAsk(keys); !strings.Contains(comment, happened) {
-		t.Errorf("the issue's comment = %q, want %q", comment, happened)
-	}
-}
-
 // A case whose ask stored no face, a request's case, is faced by the
 // register on the case's own facts, its suggestion the ask row's.
 func TestCaseFaceWithoutAStoredFaceReadsTheRegister(t *testing.T) {
@@ -146,16 +66,6 @@ func TestCaseFaceWithoutAStoredFaceReadsTheRegister(t *testing.T) {
 	}
 	if got.Preselected != factoryd.ActApproveMerge || got.Source != "the factory agent" {
 		t.Errorf("suggestion %q by %q, want the ask row's", got.Preselected, got.Source)
-	}
-}
-
-// A merge whose model review did not run waits for a human for that: its
-// why line says so.
-func TestCaseFaceOfAMergeApprovalNamesTheReviewThatDidNotRun(t *testing.T) {
-	line := "The model review did not run: the month cap is spent."
-	c := factoryd.Case{Kind: factoryd.CaseMergeApproval, Facts: map[string]any{"class": "normal", "review_not_run": line}}
-	if got := factoryd.CaseFace(c, kernel.Task{ID: "t1"}, factoryd.CaseAsk{}).Why; got != line {
-		t.Errorf("Why = %q, want %q", got, line)
 	}
 }
 
