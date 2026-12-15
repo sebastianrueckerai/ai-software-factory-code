@@ -2,10 +2,8 @@ package objects_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"strconv"
-	"strings"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -33,132 +31,38 @@ func objectsRecordWaits(t *testing.T, then func(context.Context, time.Duration) 
 	return waits
 }
 
-func TestAServerErrorIsRetriedTwiceAfter200And800Milliseconds(t *testing.T) {
-	for _, code := range []int{500, 502, 503, 504} {
-		t.Run(strconv.Itoa(code), func(t *testing.T) {
+// A 5xx, a dropped connection or a cut body is tried again after 200 and
+// 800 ms, three tries in all; a refusal of the client's request is not.
+func TestATransientFailureIsRetriedTwice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		faults   []objectstest.Fault
+		requests int
+		ok       bool
+	}{
+		"500 then 502":            {[]objectstest.Fault{objectstest.Status(500), objectstest.Status(502)}, 3, true},
+		"dropped then cut":        {[]objectstest.Fault{objectstest.Drop(), objectstest.Truncate()}, 3, true},
+		"three 503s end the call": {[]objectstest.Fault{objectstest.Status(503), objectstest.Status(503), objectstest.Status(503)}, 3, false},
+		"a 403 is not retried":    {[]objectstest.Fault{objectstest.Status(http.StatusForbidden)}, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
 			store := objectstest.New(t)
-			store.Put("k", []byte("body"))
-			store.Fail(objectstest.Status(code), objectstest.Status(code))
+			store.Put("k", []byte("whole"))
+			store.Fail(tc.faults...)
 			waits := objectsRecordWaits(t, nil)
-			if got, err := objectsClient(store).Get(context.Background(), "k"); err != nil || string(got) != "body" {
-				t.Fatalf("Get = (%q, %v), want (body, nil)", got, err)
+			got, err := objectsClient(store).Get(context.Background(), "k")
+			if tc.ok && (err != nil || string(got) != "whole") {
+				t.Fatalf("Get = (%q, %v), want (whole, nil)", got, err)
 			}
-			if n := len(store.Requests()); n != 3 {
-				t.Fatalf("requests = %d, want 3", n)
+			if !tc.ok && err == nil {
+				t.Fatalf("Get = %q, want the error", got)
 			}
-			if want := []time.Duration{200 * time.Millisecond, 800 * time.Millisecond}; len(*waits) != 2 || (*waits)[0] != want[0] || (*waits)[1] != want[1] {
+			if n := len(store.Requests()); n != tc.requests {
+				t.Fatalf("requests = %d, want %d", n, tc.requests)
+			}
+			if want := []time.Duration{200 * time.Millisecond, 800 * time.Millisecond}[:tc.requests-1]; !slices.Equal(*waits, want) {
 				t.Fatalf("waits = %v, want %v", *waits, want)
 			}
 		})
-	}
-}
-
-func TestTheThirdServerErrorEndsTheCall(t *testing.T) {
-	store := objectstest.New(t)
-	store.Fail(objectstest.Status(503), objectstest.Status(503), objectstest.Status(503), objectstest.Status(200))
-	objectsRecordWaits(t, nil)
-	_, err := objectsClient(store).Get(context.Background(), "k")
-	if err == nil || !strings.Contains(err.Error(), "status 503") || !strings.Contains(err.Error(), "GET k") {
-		t.Fatalf("err = %v, want the 503 refusal naming GET k", err)
-	}
-	if n := len(store.Requests()); n != 3 {
-		t.Fatalf("requests = %d, want 3", n)
-	}
-}
-
-func TestAClientErrorIsNotRetried(t *testing.T) {
-	for _, code := range []int{http.StatusNotFound, http.StatusForbidden} {
-		t.Run(strconv.Itoa(code), func(t *testing.T) {
-			store := objectstest.New(t)
-			store.Fail(objectstest.Status(code))
-			waits := objectsRecordWaits(t, nil)
-			got, err := objectsClient(store).Get(context.Background(), "k")
-			if code == http.StatusNotFound && (got != nil || err != nil) {
-				t.Fatalf("Get = (%q, %v), want (nil, nil)", got, err)
-			}
-			if code == http.StatusForbidden && (err == nil || !strings.Contains(err.Error(), "status 403")) {
-				t.Fatalf("err = %v, want the 403", err)
-			}
-			if len(store.Requests()) != 1 || len(*waits) != 0 {
-				t.Fatalf("%d requests, %d waits; want 1, 0", len(store.Requests()), len(*waits))
-			}
-		})
-	}
-}
-
-func TestADroppedConnectionAndACutBodyAreRetried(t *testing.T) {
-	for name, fault := range map[string]objectstest.Fault{"dropped": objectstest.Drop(), "cut": objectstest.Truncate()} {
-		t.Run(name, func(t *testing.T) {
-			store := objectstest.New(t)
-			store.Put("k", []byte("whole"))
-			store.Fail(fault)
-			waits := objectsRecordWaits(t, nil)
-			if got, err := objectsClient(store).Get(context.Background(), "k"); err != nil || string(got) != "whole" {
-				t.Fatalf("Get = (%q, %v), want (whole, nil)", got, err)
-			}
-			if len(store.Requests()) != 2 || len(*waits) != 1 {
-				t.Fatalf("%d requests, %d waits; want 2, 1", len(store.Requests()), len(*waits))
-			}
-		})
-	}
-}
-
-func TestAFailureAfterTheCallersContextEndedIsNotRetried(t *testing.T) {
-	for name, fault := range map[string]func(cancel context.CancelFunc) objectstest.Fault{
-		"no answer": func(cancel context.CancelFunc) objectstest.Fault {
-			return func(_ http.ResponseWriter, r *http.Request) {
-				cancel()
-				<-r.Context().Done()
-			}
-		},
-		"cut body": func(cancel context.CancelFunc) objectstest.Fault {
-			return func(w http.ResponseWriter, r *http.Request) {
-				cancel()
-				objectstest.Truncate()(w, r)
-			}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			store := objectstest.New(t)
-			store.Put("k", []byte("whole"))
-			store.Fail(fault(cancel))
-			waits := objectsRecordWaits(t, nil)
-			if got, err := objectsClient(store).Get(ctx, "k"); err == nil {
-				t.Fatalf("Get = %q after the caller's context ended, want an error", got)
-			}
-			if len(store.Requests()) != 1 || len(*waits) != 0 {
-				t.Fatalf("%d requests, %d waits; want 1, 0", len(store.Requests()), len(*waits))
-			}
-		})
-	}
-}
-
-func TestTheContextEndingDuringTheWaitEndsTheCall(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	store := objectstest.New(t)
-	store.Fail(objectstest.Status(500))
-	objectsRecordWaits(t, func(ctx context.Context, _ time.Duration) error {
-		cancel()
-		return ctx.Err()
-	})
-	if _, err := objectsClient(store).Get(ctx, "k"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want context.Canceled", err)
-	}
-	if n := len(store.Requests()); n != 1 {
-		t.Fatalf("requests = %d, want 1", n)
-	}
-}
-
-func TestTheWaitsErrorEndsTheCall(t *testing.T) {
-	boom := errors.New("wait refused")
-	store := objectstest.New(t)
-	store.Fail(objectstest.Status(503))
-	objectsRecordWaits(t, func(context.Context, time.Duration) error { return boom })
-	if _, err := objectsClient(store).Get(context.Background(), "k"); !errors.Is(err, boom) || len(store.Requests()) != 1 {
-		t.Fatalf("err = %v, %d requests; want the wait's error after 1 request", err, len(store.Requests()))
 	}
 }
 

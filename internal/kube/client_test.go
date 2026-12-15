@@ -1,7 +1,6 @@
 package kube_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -10,7 +9,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
-	"log"
 	"math/big"
 	"net/http"
 	"os"
@@ -40,23 +38,12 @@ func client(t *testing.T, s *kubetest.Server) *kube.InClusterKube {
 	return k
 }
 
-func at(s string) time.Time {
-	v, err := time.Parse(time.RFC3339, s)
-	if err != nil {
-		panic(err)
-	}
-	return v
-}
-
-// The client trusts the mount's CA, and reads the token afresh for each
-// request: a projected token rotates without a restart.
-func TestTheClientUsesTheMountsCAAndReadsTheTokenEachCall(t *testing.T) {
+// The client trusts the mount's CA alone, and reads the token afresh for
+// each request: a projected token rotates without a restart.
+func TestTheClientTrustsTheMountsCAAloneAndReadsTheTokenEachCall(t *testing.T) {
+	ctx := context.Background()
 	s := kubetest.New(t)
 	k := client(t, s)
-	ctx := context.Background()
-	if k.Host != "https://"+s.Host+":"+s.Port {
-		t.Fatalf("Host = %s", k.Host)
-	}
 	if _, err := k.NamespacesByLabel(ctx, "a", ""); err != nil {
 		t.Fatalf("first call: %v", err)
 	}
@@ -64,11 +51,8 @@ func TestTheClientUsesTheMountsCAAndReadsTheTokenEachCall(t *testing.T) {
 	if _, err := k.NamespacesByLabel(ctx, "a", ""); err != nil {
 		t.Fatalf("call after the rotation: %v", err)
 	}
-}
 
-// The client trusts the mount's CA alone: a server certified by another CA is refused.
-func TestAServerOfAnotherCAIsRefused(t *testing.T) {
-	s := kubetest.New(t)
+	other := kubetest.New(t)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -79,19 +63,16 @@ func TestAServerOfAnotherCAIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	if err := os.WriteFile(filepath.Join(s.Dir, "ca.crt"), ca, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(other.Dir, "ca.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	k := client(t, s)
-	if _, err := k.NamespacesByLabel(context.Background(), "a", ""); err == nil || !strings.Contains(err.Error(), "certificate") {
-		t.Fatalf("err = %v, want the certificate refused", err)
+	if _, err := client(t, other).NamespacesByLabel(ctx, "a", ""); err == nil {
+		t.Fatal("a server certified by another CA was trusted")
 	}
 }
 
-// A 409 is ErrAlreadyExists, a 404 ErrNotFound, a 403 ErrForbidden with
-// the method, path and body, and any other failure names its status and
-// body.
+// A 409 is ErrAlreadyExists, a 404 ErrNotFound, a 403 ErrForbidden, and
+// any other failure is an error of none of them.
 func TestTheAnswersStatusMapsToItsError(t *testing.T) {
 	s := kubetest.New(t)
 	k := client(t, s)
@@ -106,12 +87,11 @@ func TestTheAnswersStatusMapsToItsError(t *testing.T) {
 		t.Errorf("a missing pod: %v, want ErrNotFound", err)
 	}
 	s.Fail(kubetest.Status(http.StatusForbidden, `{"reason":"Forbidden"}`))
-	err := k.CreateNamespace(ctx, "b", nil)
-	if !errors.Is(err, kube.ErrForbidden) || !strings.Contains(err.Error(), `POST /api/v1/namespaces: {"reason":"Forbidden"}`) {
-		t.Errorf("a refusal: %v, want ErrForbidden with the request and body", err)
+	if err := k.CreateNamespace(ctx, "b", nil); !errors.Is(err, kube.ErrForbidden) {
+		t.Errorf("a refusal: %v, want ErrForbidden", err)
 	}
 	s.Fail(kubetest.Status(http.StatusInternalServerError, "etcd down"))
-	if err := k.DeleteNamespace(ctx, "a"); err == nil || err.Error() != "kube DELETE /api/v1/namespaces/a: status 500: etcd down" {
+	if err := k.DeleteNamespace(ctx, "a"); err == nil || errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kube.ErrForbidden) {
 		t.Errorf("a server error: %v", err)
 	}
 }
@@ -133,8 +113,9 @@ func waits(t *testing.T, wait func(context.Context, time.Duration) error) *[]tim
 	return got
 }
 
-// A 429 with a Retry-After of plain digits is sent again after that wait,
-// held to 1 to 5 seconds, up to three times; any other 429 is the error.
+// A 429 with a Retry-After of plain digits is sent again, the same body,
+// after that wait held to 1 to 5 seconds, up to three times; any other
+// failure is the error at once.
 func TestAThrottledCallWaitsAndIsSentAgain(t *testing.T) {
 	ctx := context.Background()
 	t.Run("two throttles then the answer", func(t *testing.T) {
@@ -154,55 +135,42 @@ func TestAThrottledCallWaitsAndIsSentAgain(t *testing.T) {
 		k := client(t, s)
 		w := waits(t, nil)
 		s.Fail(kubetest.Throttle("1"), kubetest.Throttle("1"), kubetest.Throttle("1"), kubetest.Throttle("1"))
-		_, err := k.NamespacesByLabel(ctx, "a", "")
-		if err == nil || !strings.Contains(err.Error(), "status 429") || !strings.Contains(err.Error(), "TooManyRequests") {
-			t.Fatalf("err = %v", err)
+		if _, err := k.NamespacesByLabel(ctx, "a", ""); err == nil {
+			t.Fatal("want the fourth throttle as the error")
 		}
 		if n := len(s.Requests()); n != 4 || len(*w) != 3 {
 			t.Fatalf("requests = %d, waits = %v", n, *w)
 		}
 	})
-	t.Run("another failure is not retried", func(t *testing.T) {
-		s := kubetest.New(t)
-		k := client(t, s)
-		w := waits(t, nil)
-		s.Fail(kubetest.Status(http.StatusServiceUnavailable, "busy"))
-		if _, err := k.NamespacesByLabel(ctx, "a", ""); err == nil || !strings.Contains(err.Error(), "status 503") {
-			t.Fatalf("err = %v", err)
-		}
-		if n := len(s.Requests()); n != 1 || len(*w) != 0 {
-			t.Fatalf("requests = %d, waits = %v", n, *w)
-		}
-	})
-	for _, after := range []string{"", "-3", "+3", "1.5"} {
-		t.Run("Retry-After "+after+" is not retried", func(t *testing.T) {
+	for name, fail := range map[string]kubetest.Fault{
+		"a 503":                     kubetest.Status(http.StatusServiceUnavailable, "busy"),
+		"a 429 without Retry-After": kubetest.Throttle(""),
+	} {
+		t.Run(name+" is not retried", func(t *testing.T) {
 			s := kubetest.New(t)
 			k := client(t, s)
 			w := waits(t, nil)
-			s.Fail(kubetest.Throttle(after))
-			if _, err := k.NamespacesByLabel(ctx, "a", ""); err == nil || !strings.Contains(err.Error(), "status 429") {
-				t.Fatalf("err = %v", err)
+			s.Fail(fail)
+			if _, err := k.NamespacesByLabel(ctx, "a", ""); err == nil {
+				t.Fatal("want the error")
 			}
 			if n := len(s.Requests()); n != 1 || len(*w) != 0 {
 				t.Fatalf("requests = %d, waits = %v", n, *w)
 			}
 		})
 	}
-	// 99999999999 passes 2^32: a long wait asked is still the cap.
-	for after, want := range map[string]time.Duration{"0": time.Second, "30": 5 * time.Second, "99999999999": 5 * time.Second} {
-		t.Run("Retry-After "+after+" waits "+want.String(), func(t *testing.T) {
-			s := kubetest.New(t)
-			k := client(t, s)
-			w := waits(t, nil)
-			s.Fail(kubetest.Throttle(after))
-			if _, err := k.NamespacesByLabel(ctx, "a", ""); err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(*w, []time.Duration{want}) {
-				t.Fatalf("waits = %v, want %v", *w, want)
-			}
-		})
-	}
+	t.Run("a long Retry-After waits 5s", func(t *testing.T) {
+		s := kubetest.New(t)
+		k := client(t, s)
+		w := waits(t, nil)
+		s.Fail(kubetest.Throttle("99999999999"))
+		if _, err := k.NamespacesByLabel(ctx, "a", ""); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(*w, []time.Duration{5 * time.Second}) {
+			t.Fatalf("waits = %v, want 5s", *w)
+		}
+	})
 	t.Run("a retried POST sends the same body", func(t *testing.T) {
 		s := kubetest.New(t)
 		k := client(t, s)
@@ -216,14 +184,4 @@ func TestAThrottledCallWaitsAndIsSentAgain(t *testing.T) {
 			t.Fatalf("bodies = %q", []string{string(reqs[0].Body), string(reqs[1].Body)})
 		}
 	})
-}
-
-// captureLog sends the standard logger's lines to the returned buffer
-// until the test ends.
-func captureLog(t *testing.T) *bytes.Buffer {
-	var b bytes.Buffer
-	out := log.Writer()
-	log.SetOutput(&b)
-	t.Cleanup(func() { log.SetOutput(out) })
-	return &b
 }

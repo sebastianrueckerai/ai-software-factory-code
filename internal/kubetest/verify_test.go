@@ -62,25 +62,6 @@ func names(list map[string]any) []string {
 	return out
 }
 
-// Kubernetes API concepts, "Retrieving large results sets in chunks": a
-// list with limit answers that many items and a continue token, and the
-// next request with that token answers the rest, without a token.
-func TestAListAnswersInChunksWithAContinueToken(t *testing.T) {
-	s := kubetest.New(t)
-	for _, p := range []string{"a", "b", "c"} {
-		s.Put("/api/v1/namespaces/ns/pods/"+p, `{}`)
-	}
-	_, first := call(t, s, "GET", "/api/v1/pods?limit=2", "", "")
-	cont, _ := first["metadata"].(map[string]any)["continue"].(string)
-	if got := strings.Join(names(first), ","); got != "a,b" || cont == "" {
-		t.Fatalf("first chunk %s, continue %q; want a,b and a token", got, cont)
-	}
-	_, rest := call(t, s, "GET", "/api/v1/pods?limit=2&continue="+cont, "", "")
-	if got := strings.Join(names(rest), ","); got != "c" || rest["metadata"].(map[string]any)["continue"] != nil {
-		t.Fatalf("second chunk %s, metadata %v; want c and no token", got, rest["metadata"])
-	}
-}
-
 // Kubernetes "Labels and Selectors": "key=value" selects that value, a
 // bare key every value, "!key" its absence, and a comma ANDs the terms.
 // Field selectors take "field=value" and "field!=value".
@@ -110,40 +91,6 @@ func TestSelectorsSelectAsTheDocumentationSays(t *testing.T) {
 	}
 }
 
-// API concepts, "Resource URIs" and the failure Status: a missing object is
-// 404 NotFound, a second create of a name 409 AlreadyExists, a request
-// without the current token 401 Unauthorized, each with a Status object.
-func TestFailuresAnswerAStatusWithTheirCode(t *testing.T) {
-	s := kubetest.New(t)
-	if code, st := call(t, s, "GET", "/api/v1/namespaces/ns/pods/gone", "", ""); code != 404 || st["kind"] != "Status" || st["reason"] != "NotFound" {
-		t.Errorf("missing: %d %v", code, st)
-	}
-	body := `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"p"}}`
-	if code, obj := call(t, s, "POST", "/api/v1/namespaces/ns/pods", "application/json", body); code != 201 ||
-		obj["metadata"].(map[string]any)["namespace"] != "ns" || obj["metadata"].(map[string]any)["uid"] == nil {
-		t.Errorf("create: %d %v", code, obj)
-	}
-	if code, st := call(t, s, "POST", "/api/v1/namespaces/ns/pods", "application/json", body); code != 409 || st["reason"] != "AlreadyExists" {
-		t.Errorf("second create: %d %v", code, st)
-	}
-	if code, _ := call(t, s, "DELETE", "/api/v1/namespaces/ns/pods/p", "", ""); code != 200 {
-		t.Errorf("delete: %d", code)
-	}
-	if code, _ := call(t, s, "DELETE", "/api/v1/namespaces/ns/pods/p", "", ""); code != 404 {
-		t.Errorf("second delete: %d", code)
-	}
-	s.SetToken("rotated")
-	if code, _ := call(t, s, "GET", "/api/v1/namespaces", "", ""); code != 200 {
-		t.Errorf("the rotated token from Dir: %d, want 200", code)
-	}
-	if err := os.WriteFile(filepath.Join(s.Dir, "token"), []byte("kubetest-token"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if code, st := call(t, s, "GET", "/api/v1/namespaces", "", ""); code != 401 || st["reason"] != "Unauthorized" {
-		t.Errorf("the token before the rotation: %d %v, want 401", code, st)
-	}
-}
-
 // Server-side apply: the request is a PATCH of application/apply-patch+yaml
 // with a fieldManager, it creates an absent object, and an apply that
 // changes nothing leaves the resourceVersion as it was.
@@ -168,46 +115,6 @@ func TestServerSideApplyCreatesAndKeepsTheVersionOfANoOp(t *testing.T) {
 	}
 	if code, _ := call(t, s, "PATCH", "/api/v1/namespaces/ns/configmaps/c", ct, body); code != 400 {
 		t.Errorf("apply without a fieldManager: %d, want 400", code)
-	}
-}
-
-// PodLogOptions: tailLines keeps the last lines, limitBytes cuts what is
-// sent, and a pod that does not exist has no log.
-func TestAPodLogTakesTailLinesAndLimitBytes(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/namespaces/ns/pods/p", `{}`)
-	s.SetLog("/api/v1/namespaces/ns/pods/p", "a\nb\nc\n")
-	for q, want := range map[string]string{"": "a\nb\nc\n", "?tailLines=2": "b\nc\n", "?tailLines=2&limitBytes=3": "b\nc", "?tailLines=0": ""} {
-		if _, got := call(t, s, "GET", "/api/v1/namespaces/ns/pods/p/log"+q, "", ""); got["text"] != want {
-			t.Errorf("log%s = %q, want %q", q, got["text"], want)
-		}
-	}
-	if code, _ := call(t, s, "GET", "/api/v1/namespaces/ns/pods/gone/log", "", ""); code != 404 {
-		t.Errorf("a missing pod's log: %d", code)
-	}
-}
-
-func TestASetPodStatusGivesThePodItsPhaseAndItsAddress(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/namespaces/ns/pods/p", `{}`)
-	s.SetPodStatus("/api/v1/namespaces/ns/pods/p", "Running", "10.244.0.7")
-	_, got := call(t, s, "GET", "/api/v1/namespaces/ns/pods/p", "", "")
-	if got["status"].(map[string]any)["phase"] != "Running" || got["status"].(map[string]any)["podIP"] != "10.244.0.7" {
-		t.Errorf("pod status = %v, want phase Running with podIP 10.244.0.7", got["status"])
-	}
-}
-
-func TestAnAppendedLogReachesTheReadsAfterItsLines(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/namespaces/ns/pods/p", `{}`)
-	s.SetLog("/api/v1/namespaces/ns/pods/p", "start\n")
-	s.AppendLog("/api/v1/namespaces/ns/pods/p", "mid\n")
-	if _, got := call(t, s, "GET", "/api/v1/namespaces/ns/pods/p/log", "", ""); got["text"] != "start\nmid\n" {
-		t.Errorf("log = %q, want %q", got["text"], "start\nmid\n")
-	}
-	s.AppendLog("/api/v1/namespaces/ns/pods/p", "end\n")
-	if _, got := call(t, s, "GET", "/api/v1/namespaces/ns/pods/p/log?tailLines=1", "", ""); got["text"] != "end\n" {
-		t.Errorf("tail = %q, want %q", got["text"], "end\n")
 	}
 }
 

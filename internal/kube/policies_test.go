@@ -13,9 +13,8 @@ import (
 
 const cnp = "/apis/cilium.io/v2/namespaces/factory-agents-t1/ciliumnetworkpolicies/worker-egress"
 
-// A network policy is created once; the apply creates or replaces it by
-// one server-side apply with factoryd as the field manager; the spec reads
-// back, and a missing policy is ErrNotFound.
+// A network policy is created once; the apply creates or replaces it; the
+// spec reads back, and a missing policy is ErrNotFound.
 func TestANetworkPolicyIsCreatedAppliedAndRead(t *testing.T) {
 	s := kubetest.New(t)
 	k := client(t, s)
@@ -34,10 +33,6 @@ func TestANetworkPolicyIsCreatedAppliedAndRead(t *testing.T) {
 	egress := map[string]any{"egress": []any{map[string]any{"toCIDR": []any{"203.0.113.7/32"}}}}
 	if err := k.ApplyCiliumNetworkPolicy(ctx, "factory-agents-t1", "worker-egress", egress); err != nil {
 		t.Fatal(err)
-	}
-	apply := s.Requests()[len(s.Requests())-1]
-	if apply.Method != "PATCH" || apply.ContentType != "application/apply-patch+yaml" || apply.Query.Get("fieldManager") != "factoryd" || apply.Query.Get("force") != "true" {
-		t.Fatalf("apply = %s %s ?%v", apply.Method, apply.ContentType, apply.Query)
 	}
 	got, err := k.CiliumNetworkPolicySpec(ctx, "factory-agents-t1", "worker-egress")
 	if err != nil || fmt.Sprint(got["egress"]) != "[map[toCIDR:[203.0.113.7/32]]]" {

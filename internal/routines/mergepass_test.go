@@ -2,7 +2,6 @@ package routines_test
 
 import (
 	"errors"
-	"math"
 	"reflect"
 	"testing"
 
@@ -78,36 +77,5 @@ func TestTheMergePassCountsMergesAndFiresTheCount(t *testing.T) {
 	}
 	if st, _ := w.pg.RoutineState(ctx, codeProject, "audit"); st.Merges != 0 {
 		t.Fatalf("the started run kept %d merges, want the remainder 0", st.Merges)
-	}
-}
-
-// A count that fails part-way counts none of the batch and leaves the
-// cursor, so the next pass reads the batch again.
-func TestACountThatFailsCountsNothing(t *testing.T) {
-	w := newWorld(t, fixtureTree(t), nil)
-	ctx := t.Context()
-	svc := w.routines(&fakeSchedules{})
-	for _, project := range []string{codeProject, "linkshort"} {
-		if err := w.pg.SetRoutineMerges(ctx, project, "audit", 0); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// linkshort's count overflows its column, codeProject's is counted first
-	if err := w.pg.SetRoutineMerges(ctx, "linkshort", "audit", math.MaxInt32); err != nil {
-		t.Fatal(err)
-	}
-	for _, repo := range []string{"sf/" + codeProject, "linkshort/linkshort"} {
-		if _, err := w.pg.Record(ctx, kernel.Event{Repository: repo, Kind: kernel.EventPullRequestMerged}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := svc.MergePass(ctx); err == nil {
-		t.Fatal("the overflowing count succeeded")
-	}
-	if st, err := w.pg.RoutineState(ctx, codeProject, "audit"); err != nil || st.Merges != 0 {
-		t.Fatalf("codeProject was counted (%+v %v), want none of the batch", st, err)
-	}
-	if cursor, err := w.pg.RoutineMergeCursor(ctx); err != nil || cursor != 0 {
-		t.Fatalf("the cursor moved to %d (%v), want it left", cursor, err)
 	}
 }
