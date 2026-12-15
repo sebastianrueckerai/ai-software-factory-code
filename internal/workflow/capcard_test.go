@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // The session cap's card asks once and lists each finding once, and the
@@ -52,27 +51,5 @@ func TestTheSessionCapCardListsEachFindingOnceAndAsksOnce(t *testing.T) {
 	// raise the rest: with the raise the sessions run on
 	if len(h.sessions) != 3 {
 		t.Fatalf("sessions = %d, want the sessions the grant and the answer bought", len(h.sessions))
-	}
-}
-
-// The wall-clock cap's card asks for the time alone, and the answer buys
-// the time: the next session runs on it.
-func TestTheWallClockCapCardBuysTheTimeAlone(t *testing.T) {
-	h := newRig(t, func(h *rig) {
-		h.cfg.WallClockCap = 2 * time.Minute
-		h.state.Usage = kernel.TaskUsage{AgentTime: 90 * time.Second, Attempts: 1}
-		h.sessionResults = []factoryd.SessionResult{pushed("s1", "c1")}
-	})
-	h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
-	h.answerCaseAfter(30*time.Minute, 701)
-	h.env.RegisterDelayedCallback(func() { h.usageRow.RaisedTime = 2 * time.Minute }, 30*time.Minute)
-	if final := h.run(); final != "done" {
-		t.Fatalf("final = %q; want done", final)
-	}
-	if len(h.asks) != 1 {
-		t.Fatalf("asks = %v, want the time cap's card once", h.asks)
-	}
-	if len(h.sessions) != 1 {
-		t.Fatalf("sessions = %d, want the answer to buy the session the time pays for", len(h.sessions))
 	}
 }

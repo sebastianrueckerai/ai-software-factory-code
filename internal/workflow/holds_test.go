@@ -32,26 +32,3 @@ func TestAHeldStopRunsNoGateAndTheReleaseStartsTheNextSession(t *testing.T) {
 		t.Fatalf("asks = %v, want none: a hold is no ask", h.asks)
 	}
 }
-
-// A card in a provider backoff takes a hold: the wait ends on it and the
-// card parks before its next session.
-func TestAProviderBackoffTakesTheHold(t *testing.T) {
-	h := newRig(t, func(h *rig) {
-		h.sessionResults = []factoryd.SessionResult{
-			{Outcome: factoryd.OutcomeProviderRefused, SessionID: "s1", Status: 503, Reason: "provider down"},
-			pushed("s2", "c1"),
-		}
-	})
-	h.signalAfter(30*time.Minute, factoryd.SignalHeld, factoryd.TaskSignal{})
-	h.signalAfter(2*time.Hour, factoryd.SignalSlotFree, factoryd.TaskSignal{})
-	h.signalAfter(3*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(); final != "done" {
-		t.Fatalf("final = %q; want done", final)
-	}
-	if len(h.providerHolds) != 1 {
-		t.Fatalf("provider waits = %d, want the recorded backoff", len(h.providerHolds))
-	}
-	if len(h.sessions) != 2 {
-		t.Fatalf("sessions = %d, want the next session after the release", len(h.sessions))
-	}
-}

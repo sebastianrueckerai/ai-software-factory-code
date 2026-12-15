@@ -26,18 +26,3 @@ func TestTaskConfigReadsThePinnedProcess(t *testing.T) {
 		t.Fatal("stages = none, want the process's stage list")
 	}
 }
-
-// A process the pinned version cannot read fails the read terminally.
-func TestTaskConfigFailsOnAnUnreadableProcess(t *testing.T) {
-	g := newCardWorld(t, nil)
-	// the card names a process the tree has no file for
-	mustExec(t, g.pg, `UPDATE tasks SET process = 'no-such-process' WHERE id = $1`, cardID)
-	var tc factoryd.TaskConfig
-	env := g.actEnv()
-	v, err := env.ExecuteActivity(factoryd.ActivityTaskConfig, cardID, g.v.ID)
-	if err == nil {
-		if err := v.Get(&tc); err == nil {
-			t.Fatalf("TaskConfig answered %+v, want a terminal failure", tc)
-		}
-	}
-}

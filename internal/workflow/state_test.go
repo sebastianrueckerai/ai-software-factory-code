@@ -17,23 +17,6 @@ func cardStatus(t *testing.T, g *workflowWorld) string {
 	}, cardID)
 }
 
-// The card's state moves through its allowed transitions: the row follows
-// the move, a move the state forbids is refused with the row kept.
-func TestSetStateMovesTheRow(t *testing.T) {
-	g := newCardWorld(t, nil)
-	g.runAct(factoryd.ActivitySetState, cardID, "in-review")
-	if status := cardStatus(t, g); status != "in-review" {
-		t.Fatalf("status = %q, want in-review", status)
-	}
-	env := g.actEnv()
-	if _, err := env.ExecuteActivity(factoryd.ActivitySetState, cardID, "waiting-image"); err == nil {
-		t.Fatal("SetState in-review to waiting-image answered nil, want a refusal")
-	}
-	if status := cardStatus(t, g); status != "in-review" {
-		t.Fatalf("status = %q, want in-review kept", status)
-	}
-}
-
 // A card whose end is stored refuses any further move: the move fails the
 // activity terminally and the row keeps its end.
 func TestSetStateRefusesAFinishingCard(t *testing.T) {

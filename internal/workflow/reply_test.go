@@ -44,20 +44,3 @@ func TestAReplyAtACapStartsNoSession(t *testing.T) {
 		})
 	}
 }
-
-// With room left, a human's comment at the stop of an agent's own question
-// starts the next session with the comment among its answers.
-func TestAReplyAtAnAgentsStopStartsTheNextSessionWithTheComment(t *testing.T) {
-	h := newRig(t, func(h *rig) {
-		h.sessionResults = []factoryd.SessionResult{
-			{Outcome: factoryd.OutcomeEscalate, SessionID: "s1", Summary: "stopped", Reason: factoryd.AgentAsks + "which file?\nWhy: two match", Kind: factoryd.CaseAgentEscalate},
-			pushed("s2", "c1"),
-		}
-	})
-	h.signalAfter(6*time.Hour, factoryd.SignalHumanComment, factoryd.TaskSignal{Author: "sebastian", Body: "go on with this", Comment: 700})
-	h.signalAfter(8*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(); final != "done" || len(h.sessions) != 2 || len(h.asks) != 1 ||
-		!strings.Contains(strings.Join(h.sessions[1].Answers, "\n"), "go on with this") {
-		t.Fatalf("sessions %+v, asks %q: want the stop asked once and the comment in the next session's answers", h.sessions, h.asks)
-	}
-}

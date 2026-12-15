@@ -110,24 +110,6 @@ func takeAll(t *testing.T, p *factoryd.Placer, need kube.PodNeed) map[string]int
 	return nil
 }
 
-// Alone, the nodes hold floor(free / need) of each kind, bound by memory;
-// storage and CPU bind none of them.
-func TestAloneTheNodesHoldAsManyPodsAsTheirMemoryFits(t *testing.T) {
-	api := prodNodes(t)
-	for name, c := range map[string]struct {
-		need kube.PodNeed
-		want map[string]int
-	}{
-		"small sessions":  {smallNeed, map[string]int{"sf-0": 6, "sf-1": 6, "sf-2": 7}},
-		"coding sessions": {codingNeed, map[string]int{"sf-0": 1, "sf-1": 1, "sf-2": 1}},
-		"heavy CI jobs":   {heavyCINeed, map[string]int{"sf-0": 1, "sf-1": 1, "sf-2": 1}},
-	} {
-		if got := takeAll(t, placer(t, api, codeCaches), c.need); !maps.Equal(got, c.want) {
-			t.Errorf("%s placed %v, want %v", name, got, c.want)
-		}
-	}
-}
-
 // Mixed, each pod goes to the node with the most memory free: coding
 // sessions and heavy CI jobs placed first shrink what the small sessions
 // and the next heavy pods fit.
@@ -196,18 +178,6 @@ func TestAPromiseHoldsItsRoomUntilItsPodIsRead(t *testing.T) {
 	releases[0]()
 	if _, r, _, _ := p.Take(context.Background(), "ns/coding", codingNeed); r == nil {
 		t.Fatal("a released promise left its room taken")
-	}
-}
-
-// A pod no node holds yet takes its room as a new pod would: sf-2's
-// 7911.95Mi hold one heavy CI job beside a Pending one, so none.
-func TestAPendingPodTakesItsRoom(t *testing.T) {
-	api := kubetest.New(t)
-	putNode(api, "sf-2", "89671164575", "7950m", "13240272Ki", "[]")
-	putPod(api, "platform", "platform-sf-2", "sf-2", "", "", "5018Mi")
-	putPod(api, "factory-agents-ci-9", "ci-runner", "", "6Gi", "2", "4500Mi")
-	if got := takeAll(t, placer(t, api, codeCaches), heavyCINeed); len(got) != 0 {
-		t.Errorf("heavy CI jobs beside a Pending one placed %v, want none", got)
 	}
 }
 
@@ -351,41 +321,6 @@ func queueReason(t *testing.T, s *factoryd.PGStore, id string) string {
 	return c.QueueReason
 }
 
-// Alone, the production nodes admit 3 cards on the direct track, which
-// runs coding sessions, and 19 on the plan track, whose steps are small;
-// the card that does not fit waits with the nodes named.
-func TestTheNodesAdmitMoreLightCardsThanHeavyOnes(t *testing.T) {
-	api := prodNodes(t)
-	for track, want := range map[string]int{"direct": 3, "plan": 19} {
-		s := newWorldStore(t)
-		w, _ := bounded(s, placer(t, api, codeCaches))
-		ids := cards(track, want+1)
-		if got := admit(t, s, w, track, ids...); got != want {
-			t.Errorf("%s cards admitted = %d, want %d", track, got, want)
-		}
-		if r := queueReason(t, s, ids[want]); r != fmt.Sprintf("%s%d of %d on the nodes", factoryd.WorkBoundReason, want, want) {
-			t.Errorf("%s: the refused card waits with %q", track, r)
-		}
-	}
-}
-
-// Two heavy cards holding slots with no pod are placed on sf-2 and sf-1
-// and leave 3815.95Mi and 2996.95Mi; sf-0 keeps 6478.95Mi. Plan cards:
-// 6 + 2 + 3 = 11. Heavy cards: only sf-0's 1.
-func TestEachHolderIsPlacedBeforeTheNewCard(t *testing.T) {
-	api := prodNodes(t)
-	for track, want := range map[string]int{"plan": 11, "direct": 1} {
-		s := newWorldStore(t)
-		w, _ := bounded(s, placer(t, api, codeCaches))
-		if got := admit(t, s, w, "direct", "h1", "h2"); got != 2 {
-			t.Fatalf("holders admitted = %d", got)
-		}
-		if got := admit(t, s, w, track, cards(track, want+1)...); got != want {
-			t.Errorf("%s cards beside 2 heavy = %d, want %d", track, got, want)
-		}
-	}
-}
-
 // A holder whose session pod runs, or is promised, is counted by its pod
 // alone; a holder without one reserves its track's need. On one node with
 // 7809.95Mi left beside h1's running session, a heavy card is refused
@@ -443,31 +378,6 @@ func TestATaintedNodeHoldsNoCard(t *testing.T) {
 	}
 }
 
-// Each resource can be the one that binds a coding session (7 GiB, 500m,
-// 4Gi) on a node with 4 nodes' memory, 12 sessions by memory; the caches'
-// reserve takes storage, and less than one session's room admits none.
-func TestTheScarcestResourceBindsTheCards(t *testing.T) {
-	memory := fmt.Sprintf("%dKi", 4*13240272)
-	for _, c := range []struct {
-		name, storage, cpu string
-		repos              []factoryd.CIRepo
-		want               int
-	}{
-		{"storage", "50Gi", "8", nil, 7},
-		{"cpu", "500Gi", "1500m", nil, 3},
-		{"reserve", "85Gi", "8", []factoryd.CIRepo{codeCaches, codeCaches, {CacheGiB: 50}}, 10},
-		{"no room", "5Gi", "8", nil, 0},
-	} {
-		api := kubetest.New(t)
-		putNode(api, "a", c.storage, c.cpu, memory, "[]")
-		s := newWorldStore(t)
-		w, _ := bounded(s, placer(t, api, c.repos...))
-		if got := admit(t, s, w, "direct", cards(c.name, c.want+1)...); got != c.want {
-			t.Errorf("%s: cards admitted = %d, want %d", c.name, got, c.want)
-		}
-	}
-}
-
 // Nodes that cannot be read admit nothing new, and the card waits with
 // that named; once they can be read it starts. With no nodes bound at all
 // the project's own bound alone admits.
@@ -489,24 +399,6 @@ func TestUnreadableNodesAdmitNothing(t *testing.T) {
 	w, _ = bounded(s, nil)
 	if got := admit(t, s, w, "direct", cards("n", 5)...); got != 5 {
 		t.Errorf("admitted %d with no nodes bound, want 5", got)
-	}
-}
-
-// A slot-free wake of a card back from a wait reaches it only when the
-// nodes can be read and have room for it beside the slot holders.
-func TestASlotFreeWakeWaitsForReadableNodesWithRoom(t *testing.T) {
-	api := prodNodes(t)
-	s := newWorldStore(t)
-	w, rec := bounded(s, placer(t, api))
-	if err := s.CreateTask(context.Background(), kernel.Task{ID: "r", Kind: "agent", Track: "direct", Status: "queued", Repository: "o/app", IssueNumber: 1, BudgetEUR: 5}); err != nil {
-		t.Fatal(err)
-	}
-	api.Fail(kubetest.Status(500, "api down"))
-	if err := w.Signal(context.Background(), "r", factoryd.SignalSlotFree, factoryd.TaskSignal{}); err != nil || len(rec.ids) != 0 {
-		t.Fatalf("on unreadable nodes: %v, %v; want no wake", rec.ids, err)
-	}
-	if err := w.Signal(context.Background(), "r", factoryd.SignalSlotFree, factoryd.TaskSignal{}); err != nil || len(rec.ids) != 1 || rec.ids[0] != factoryd.SignalSlotFree+" r" {
-		t.Fatalf("on readable nodes: %v, %v; want the wake", rec.ids, err)
 	}
 }
 

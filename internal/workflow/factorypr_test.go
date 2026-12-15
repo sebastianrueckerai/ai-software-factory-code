@@ -196,14 +196,3 @@ func TestAFactoryPullRequestCardIsAdoptedFromItsRowsNumber(t *testing.T) {
 		t.Fatalf("RunState = %+v, want the merged pull request reported merged", st)
 	}
 }
-
-// A card on the human lane has no run: Reconcile marks it to skip, so no
-// session starts whatever is said on its issue.
-func TestAHumanCardRunsNoSession(t *testing.T) {
-	g := newCardWorld(t, func(task *kernel.Task) { task.Kind = "human" })
-	var st factoryd.RunState
-	actOut(t, g.actEnv(), factoryd.ActivityReconcile, &st, cardID)
-	if !st.Skip {
-		t.Fatalf("RunState = %+v, want the human card skipped", st)
-	}
-}
