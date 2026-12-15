@@ -1,0 +1,57 @@
+package planning_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+)
+
+// A human card waiting on a person goes to the agents as one agent card: a go
+// whose filing fails files nothing and frees the claim, the next go files the
+// card, and a third is refused, so a second go never files a second card.
+func TestGoFilesOneAgentCardAndOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.depsLabels()
+	w.runner.Routines = w.pg
+	is := w.f.AddIssue(repo, "alice", "Check the DNS", "Look at the record.")
+	w.create(kernel.Task{ID: "t-human", Kind: "human", Status: "waiting-human", Track: "direct", Process: "spec", Repository: repo,
+		IssueNumber: is.Number, Author: "alice", Objective: "Check the DNS\n\nLook at the record.", BudgetEUR: 2})
+	const create = "POST /api/v1/repos/linkshort/linkshort/issues"
+	w.f.Fail(create, http.StatusInternalServerError, `{"message":"down"}`)
+	if _, err := w.runner.Go(ctx, "t-human", "alice"); err == nil || errors.As(err, new(factoryd.ErrNoGo)) {
+		t.Fatalf("first go: %v, want it stopped by Forgejo", err)
+	}
+	if w.f.Issue(repo, is.Number+1) != nil {
+		t.Fatal("the failed go filed an issue")
+	}
+	w.f.Unhandle(create)
+	n, err := w.runner.Go(ctx, "t-human", "alice")
+	if err != nil || n != is.Number+1 {
+		t.Fatalf("second go = %d, %v; want issue #%d", n, err, is.Number+1)
+	}
+	if w.f.Issue(repo, n) == nil {
+		t.Fatalf("issue #%d does not exist", n)
+	}
+	queued, err := w.pg.ListTasksByStatus(ctx, "queued")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agent []kernel.Task
+	for _, c := range queued {
+		if c.Repository == repo {
+			agent = append(agent, c)
+		}
+	}
+	if len(agent) != 1 || agent[0].Kind != "agent" || agent[0].IssueNumber != n {
+		t.Fatalf("queued cards %+v, want the one agent card on #%d", agent, n)
+	}
+	var no factoryd.ErrNoGo
+	if _, err := w.runner.Go(ctx, "t-human", "alice"); !errors.As(err, &no) || w.f.Issue(repo, n+1) != nil {
+		t.Fatalf("third go: %v, issue #%d filed %v; want refused, no second card", err, n+1, w.f.Issue(repo, n+1) != nil)
+	}
+}

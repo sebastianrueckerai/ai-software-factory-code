@@ -2,9 +2,7 @@ package planning_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -30,33 +28,12 @@ func (w *world) depsLabels() {
 	}
 }
 
-// depsTimeline is task id's timeline, one decoded step per line.
-func (w *world) depsTimeline(id string) []map[string]any {
-	w.t.Helper()
-	b, err := w.objects.Get(context.Background(), "sessions/"+id+"/timeline.jsonl")
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	var out []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		if line == "" {
-			continue
-		}
-		var e map[string]any
-		if err := json.Unmarshal([]byte(line), &e); err != nil {
-			w.t.Fatalf("timeline line %q: %v", line, err)
-		}
-		out = append(out, e)
-	}
-	return out
-}
-
 // depsSteps are task id's dependency steps: the wait with its issues, the
 // end with whether it carries the wait's start.
 func (w *world) depsSteps(id string) []string {
 	w.t.Helper()
 	var out []string
-	for _, e := range w.depsTimeline(id) {
+	for _, e := range w.timeline(id) {
 		switch e["step"] {
 		case "dependencies_wait":
 			out = append(out, fmt.Sprintf("dependencies_wait %v", e["on"]))
@@ -130,13 +107,6 @@ func retryWorld(t *testing.T, tweak ...func(*kernel.Task)) *world {
 	return w
 }
 
-func (w *world) putTimeline(id, lines string) {
-	w.t.Helper()
-	if err := w.objects.Put(context.Background(), "sessions/"+id+"/timeline.jsonl", []byte(lines)); err != nil {
-		w.t.Fatal(err)
-	}
-}
-
 // issueCommentsOn are the bodies of the comments on issue n of linkshort.
 func (w *world) issueCommentsOn(n int64) []string {
 	var out []string
@@ -158,18 +128,6 @@ func (w *world) cardsByKey() map[string]kernel.Task {
 		out[c.PlanKey] = c
 	}
 	return out
-}
-
-// withCompletion rebuilds the runner with the completion that ends a card,
-// over a LiteLLM that holds no keys.
-func (w *world) withCompletion() {
-	w.t.Helper()
-	c := &factoryd.Completion{Store: w.pg, Forgejo: w.fj, LiteLLM: litellmKeys(w.t)}
-	r, err := factoryd.NewRunner(w.cfg, w.pg, w.kubeC, w.fj, c, w.objects, &factoryd.SupervisorModel{})
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	w.runner = r
 }
 
 // healWorkflows are the recording workflows with the runs a heal pass lists:

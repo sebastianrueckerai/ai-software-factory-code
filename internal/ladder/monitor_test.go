@@ -248,3 +248,45 @@ func TestTheWakePassClimbsADueOpenCaseOnce(t *testing.T) {
 		t.Fatalf("the case at the human = %s, want it kept there", got.Status)
 	}
 }
+
+// A rung's step past its due is handed up once by the wake pass and its case climbs past that rung,
+// so a stuck check-in does not keep its card waiting; a step not yet due is left in progress.
+func TestTheWakePassHandsUpAStepPastItsDueOnce(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	w.task("t-stuck", "running")
+	w.task("t-busy", "running")
+	stuck := w.openCase(factoryd.CaseOther, "t-stuck", "the stop")
+	busy := w.openCase(factoryd.CaseOther, "t-busy", "the stop")
+	past, later := time.Now().Add(-time.Minute), time.Now().Add(time.Hour)
+	for c, due := range map[int64]*time.Time{stuck.ID: &past, busy.ID: &later} {
+		if _, err := w.pg.StartRungStep(ctx, factoryd.CaseStep{CaseID: c, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepInProgress, DueAt: due}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := m.WakeCases(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var handedUp int
+	for _, s := range w.steps(stuck.ID) {
+		if s.Rung == 1 && s.Outcome == factoryd.StepHandedUp {
+			handedUp++
+		}
+		if s.Rung == 1 && s.Outcome == factoryd.StepInProgress {
+			t.Fatalf("the stuck case's rung 1 step is still in progress: %+v", s)
+		}
+	}
+	if handedUp != 1 {
+		t.Fatalf("the stuck case holds %d handed-up rung 1 steps after two passes, want 1", handedUp)
+	}
+	if c := w.caseByID(stuck.ID); c.OwnerRung < 2 {
+		t.Fatalf("the stuck case is owned by rung %d, want it climbed past rung 1", c.OwnerRung)
+	}
+	steps := w.steps(busy.ID)
+	if len(steps) != 1 || steps[0].Outcome != factoryd.StepInProgress || w.caseByID(busy.ID).OwnerRung != 1 {
+		t.Fatalf("the case not yet due = %+v, want its one step in progress at rung 1", steps)
+	}
+}

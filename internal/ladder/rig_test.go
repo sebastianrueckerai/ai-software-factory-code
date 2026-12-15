@@ -293,7 +293,8 @@ func (w *world) build(pg *factoryd.PGStore, kube *kube.InClusterKube) *factoryd.
 	w.t.Helper()
 	supervisor := &factoryd.SupervisorModel{GatewayURL: w.gw.URL, Token: "gw-token",
 		Budget: worker.TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384}}
-	runner, err := factoryd.NewRunner(w.cfg, pg, kube, w.f, &factoryd.Completion{Store: pg, Forgejo: w.f, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: liteHub(w.t).URL, MasterKey: "mk", HTTP: liteHub(w.t).Client()}}, w.obj, supervisor)
+	hub := liteHub(w.t)
+	runner, err := factoryd.NewRunner(w.cfg, pg, kube, w.f, &factoryd.Completion{Store: pg, Forgejo: w.f, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: hub.URL, MasterKey: "mk", HTTP: hub.Client()}}, w.obj, supervisor)
 	if err != nil {
 		w.t.Fatal(err)
 	}

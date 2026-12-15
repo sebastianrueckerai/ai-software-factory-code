@@ -36,7 +36,7 @@ func questAsked(t *testing.T, w *world, confirmation bool) []string {
 func TestRequestPlanAsksTheQuestionsCleanedOnceAndWaits(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
-	p := questPlan()
+	p := testPlan()
 	p.Questions = questQuestions()
 	p.Questions[0].Text = "How often, per https://user:pass@host/y?"
 	p.Questions[0].Choices = []string{"30 seconds", "60 seconds", "5 minutes"}

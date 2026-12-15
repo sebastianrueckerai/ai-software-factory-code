@@ -150,7 +150,7 @@ func TestReportSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 	ctx := context.Background()
 	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Source: kernel.SourceWebhook,
 		Repository: repo, IssueNumber: 1, Status: "queued", BudgetEUR: 2, SpentEUR: 1.9, Process: "spec"})
-	if err := w.objects.Put(ctx, "sessions/t-plan/timeline.jsonl", []byte("")); err != nil {
+	if err := w.objects.Put(ctx, "sessions/t-plan/timeline.jsonl", nil); err != nil {
 		t.Fatal(err)
 	}
 	var res factoryd.PlanResult

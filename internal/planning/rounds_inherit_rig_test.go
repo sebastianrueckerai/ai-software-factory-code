@@ -5,9 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // roundsContinuing is a world whose plan t-plan filed the foundation, the
@@ -26,11 +24,11 @@ func roundsContinuing(t *testing.T, ceiling float64) *world {
 		part["cards"] = append([]any{cards[0], ui}, append(cards[1:], roundsCardMap(t, roundsIntegration()))...)
 	}
 	w := roundsWorldWith(t, nil, edit)
-	if _, err := w.roundsRequest(1); err != nil {
+	if _, err := w.requestPlan("t-plan", 1); err != nil {
 		w.t.Fatal(err)
 	}
 	w.roundsConfirm(1)
-	ref, err := w.roundsRequest(1)
+	ref, err := w.requestPlan("t-plan", 1)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -45,7 +43,7 @@ func roundsContinuing(t *testing.T, ceiling float64) *world {
 		w.t.Fatal(err)
 	}
 	w.roundsMergeByKeys([]string{"foundation", "integration"})
-	w.roundsSet("t-plan", "running")
+	w.setStatus("t-plan", "running")
 	if err := w.runner.Timeline().Append(context.Background(), "t-plan", roundsReplanStep,
 		map[string]any{"origin": kernel.ReplanCut, "card": "t-plan", "work": "the half", "revision": 1}); err != nil {
 		w.t.Fatal(err)
@@ -92,14 +90,13 @@ func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 				{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
 			},
 		})
-	g := roundsNewGateway([]string{`{"several": false}`}, nil, 0)
-	w.roundsWithCompletionSupervisor(&factoryd.SupervisorModel{GatewayURL: g.srv.URL, Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+	w.withGateway()
 	res, err := w.roundsFile(roundsStepReplan, a)
 	if err != nil || res.Revision != 2 || len(res.Findings) != 0 {
 		w.t.Fatalf("the replan's filing: %+v, %v; want revision 2", res, err)
 	}
 	w.roundsConfirm(2)
-	ref, err := w.roundsRequest(2)
+	ref, err := w.requestPlan("t-plan", 2)
 	if err != nil {
 		w.t.Fatal(err)
 	}
