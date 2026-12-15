@@ -23,7 +23,7 @@ func (w *world) plancMerge(key, file, text string) string {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.plancSet(w.plancCards()[key].ID, "status = 'done', plan_revision = 1, merge_commit = $2, finished_at = now()", pr.MergeCommit)
+	w.exec(`UPDATE tasks SET status = 'done', plan_revision = 1, merge_commit = $2, finished_at = now() WHERE id = $1`, w.plancCards()[key].ID, pr.MergeCommit)
 	return pr.MergeCommit
 }
 
@@ -70,13 +70,13 @@ func (w *world) plancRevertCards() []string {
 func plancDrop(t *testing.T, cites bool, takeOff ...string) (*world, factoryd.PlanResult) {
 	t.Helper()
 	w := plancWorld(t)
-	if ref := w.plancFiled(plancPlan()); len(ref.Filed) != 4 {
+	if ref := w.plancFiled(testPlan()); len(ref.Filed) != 4 {
 		t.Fatalf("the children: %+v", ref)
 	}
 	w.plancMerge("links-api", "api.go", "package api\n")
 	w.plancMerge("integration", "acceptance/links_test.go", "package acceptance\n")
 	w.plancReplan(1, "the api is wrong", map[string]any{"off_main": len(takeOff) > 0})
-	p := plancPlan()
+	p := testPlan()
 	if !cites {
 		p.Criteria[0].ID, p.Criteria[0].Replaces = "links_crud_2", "links_crud"
 		for _, c := range p.Cards {
@@ -103,7 +103,7 @@ func plancDrop(t *testing.T, cites bool, takeOff ...string) (*world, factoryd.Pl
 		t.Fatal(err)
 	}
 	if res.Revision == 2 {
-		w.plancConfirm(2)
+		w.confirmSpec(plancTask, 2)
 	}
 	return w, res
 }
@@ -122,7 +122,7 @@ func plancTakeOffAPI(t *testing.T) *world {
 // plancFileRevision2 runs RequestPlan of revision 2 and wants its 4 cards filed.
 func (w *world) plancFileRevision2() {
 	w.t.Helper()
-	if ref, err := w.plancRequest(2); err != nil || len(ref.Filed) != 4 || len(ref.Refused) != 0 {
+	if ref, err := w.requestPlan(plancTask, 2); err != nil || len(ref.Filed) != 4 || len(ref.Refused) != 0 {
 		w.t.Fatalf("the filing of revision 2: %+v, %v", ref, err)
 	}
 }

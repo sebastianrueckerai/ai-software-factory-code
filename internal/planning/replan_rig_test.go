@@ -1,7 +1,6 @@
 package planning_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -66,11 +65,8 @@ func replanBase(t *testing.T) *replanFx {
 	x := &replanFx{world: w, wf: &replanWorkflows{workflows: w.wf}}
 	x.world.cfg.Workflows = x.wf
 	x.withCompletion()
-	x.exec(`DELETE FROM holds; DELETE FROM plan_drafts`)
 	x.tl = &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
-	for i, name := range []string{factoryd.LabelAgent, "plan", "state/queued", "state/running", "state/done", "state/failed", "state/waiting-human", "state/closed"} {
-		w.f.Repo(repo).Labels = append(w.f.Repo(repo).Labels, forgetest.Label{ID: int64(100 + i), Name: name})
-	}
+	w.ensureLabels(policy.Tracks{})
 	for _, title := range []string{"the plan", "api", "ui", "api work", "db", "docs", "ops", "fix"} {
 		w.f.AddIssue(repo, "alice", title, "", factoryd.LabelAgent)
 	}
@@ -107,33 +103,9 @@ func replanWorld(t *testing.T, status string, revisions int) *replanFx {
 		}
 	}
 	for _, id := range []string{"p", "c", "s", "d"} {
-		x.putTimeline(id, nil)
+		x.putTimeline(id, "")
 	}
 	return x
-}
-
-func (x *replanFx) putTimeline(id string, body []byte) {
-	x.t.Helper()
-	if err := x.objects.Put(context.Background(), "sessions/"+id+"/timeline.jsonl", body); err != nil {
-		x.t.Fatal(err)
-	}
-}
-
-// replanLines are task id's timeline lines of step, oldest first.
-func (x *replanFx) lines(id, step string) []map[string]any {
-	x.t.Helper()
-	raw, err := x.objects.Get(context.Background(), "sessions/"+id+"/timeline.jsonl")
-	if err != nil {
-		x.t.Fatal(err)
-	}
-	var out []map[string]any
-	for _, l := range bytes.Split(raw, []byte("\n")) {
-		var m map[string]any
-		if json.Unmarshal(l, &m) == nil && m["step"] == step {
-			out = append(out, m)
-		}
-	}
-	return out
 }
 
 // deps are the ids task id waits on, sorted.
@@ -160,20 +132,12 @@ func (x *replanFx) child(id, work string) factoryd.ReplanChildResult {
 	return out
 }
 
-// exec runs a statement over the tasks table, for a state the tests cannot reach through an activity.
-func (x *replanFx) exec(query string, args ...any) {
-	x.t.Helper()
-	if _, err := x.pg.DB().ExecContext(context.Background(), query, args...); err != nil {
-		x.t.Fatal(err)
-	}
-}
-
 // steps are plan id's replan steps, oldest first, their times checked to be
 // set and then zeroed so a step compares by value.
 func (x *replanFx) steps(id string) []factoryd.ReplanStep {
 	x.t.Helper()
 	var out []factoryd.ReplanStep
-	for _, m := range x.lines(id, "replan") {
+	for _, m := range x.stepsOf(id, "replan") {
 		raw, _ := json.Marshal(m)
 		var s factoryd.ReplanStep
 		if err := json.Unmarshal(raw, &s); err != nil {
@@ -193,12 +157,6 @@ func replanCallAt(calls []string, prefix string) int {
 	return slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
 }
 
-// setStatus puts task id in status, with the finish time a final one needs.
-func (x *replanFx) setStatus(id, status string) {
-	x.t.Helper()
-	x.exec(`UPDATE tasks SET status = $2, finished_at = CASE WHEN $2 IN ('done', 'failed', 'closed', 'merged') THEN now() ELSE NULL END WHERE id = $1`, id, status)
-}
-
 // startedAt has card id start against plan revision n.
 func (x *replanFx) startedAt(id string, n int) {
 	x.t.Helper()
@@ -211,7 +169,7 @@ func (x *replanFx) card(id, key string, issue int64, status string, revision int
 	x.world.create(kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p", Repository: repo,
 		PlanKey: key, IssueNumber: issue, Status: "queued", PlanRevision: revision})
 	x.setStatus(id, status)
-	x.putTimeline(id, nil)
+	x.putTimeline(id, "")
 }
 
 // startCards has c start against revision 1 and adds w (issue 5, waiting for a person, started, s waiting on it too),
@@ -231,7 +189,7 @@ func (x *replanFx) startCards() {
 // finalReason is the reason of card id's one final step, "" for none.
 func (x *replanFx) finalReason(id string) (state, reason string) {
 	x.t.Helper()
-	ls := x.lines(id, "final")
+	ls := x.stepsOf(id, "final")
 	if len(ls) != 1 {
 		return "", ""
 	}

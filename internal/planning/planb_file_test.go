@@ -20,7 +20,7 @@ func TestRequestPlanRefusesACycleAndTheNextSessionGetsItAsAFinding(t *testing.T)
 		p.Cards[1].DependsOn = []string{"redirects"}
 		n := w.planbAdd(plan.ID, p, "")
 		for range 2 {
-			if ref := w.planbRequest(plan.ID, n); !slices.Equal(ref.Refused, []string{cycle}) || len(ref.Filed) != 0 || ref.Revision != n {
+			if ref := w.mustRequest(plan.ID, n); !slices.Equal(ref.Refused, []string{cycle}) || len(ref.Filed) != 0 || ref.Revision != n {
 				t.Fatalf("ref %+v", ref)
 			}
 		}

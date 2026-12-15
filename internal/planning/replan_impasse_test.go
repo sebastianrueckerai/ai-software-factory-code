@@ -34,7 +34,7 @@ func TestImpassePassSendsAFailedCardWithLiveDependentsToItsPlanner(t *testing.T)
 	if got := x.wf.reopened(); len(got) != 1 || got[0] != (replanReopen{ID: "p"}) {
 		t.Fatalf("reopens %+v, want the plan's", got)
 	}
-	if n := len(x.lines("c", "impasse")); n != 1 {
+	if n := len(x.stepsOf("c", "impasse")); n != 1 {
 		t.Fatalf("the child's impasse steps: %d, want 1", n)
 	}
 }
@@ -59,8 +59,8 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 			if _, err := w.pg.AddPlanRevision(ctx, "p", json.RawMessage(`{"outline":["the next part"],"cards":[{"key":"links-api","role":"feature"}]}`), "sha-1"); err != nil {
 				t.Fatal(err)
 			}
-			x.putTimeline("p", nil)
-			x.putTimeline("c", nil)
+			x.putTimeline("p", "")
+			x.putTimeline("c", "")
 			x.runner.ImpassePass(ctx)
 			if got := x.steps("p"); len(got) != 0 {
 				t.Fatalf("the plan's replan steps %+v, want no cut for a leaf nobody waits on", got)

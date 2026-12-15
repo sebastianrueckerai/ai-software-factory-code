@@ -1,8 +1,11 @@
 package planning_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 
 	"context"
 	"fmt"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -24,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 const (
@@ -118,7 +123,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { pg.Close() })
 	if _, err := pg.DB().ExecContext(ctx, `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, releases, projects, roll_requests,
-		policy_versions, policy_activations, merge_queue, task_deps, queue_pauses, plan_drafts, plan_questions, approval_requests, image_parks RESTART IDENTITY CASCADE`); err != nil {
+		policy_versions, policy_activations, merge_queue, task_deps, queue_pauses, plan_drafts, plan_questions, plan_revisions, plan_catches, plan_proofs, criteria_verdicts, holds, approval_requests, image_parks RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	files, err := policy.ReadDir("../policy/testdata/tree")
@@ -221,4 +226,130 @@ func (w *world) task(id string) kernel.Task {
 		w.t.Fatalf("Task(%s) = %v, %v", id, ok, err)
 	}
 	return t
+}
+
+// timeline reads task id's timeline rows in order; none for a timeline not yet written.
+func (w *world) timeline(id string) []map[string]any {
+	w.t.Helper()
+	b, err := w.objects.Get(context.Background(), "sessions/"+id+"/timeline.jsonl")
+	if err != nil {
+		return nil
+	}
+	var out []map[string]any
+	for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+		var m map[string]any
+		if json.Unmarshal(line, &m) == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// stepsOf are task id's timeline rows whose step is one of names.
+func (w *world) stepsOf(id string, names ...string) []map[string]any {
+	w.t.Helper()
+	var out []map[string]any
+	for _, m := range w.timeline(id) {
+		if s, _ := m["step"].(string); slices.Contains(names, s) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// confirmSpec has a human confirm the spec of revision n of plan task id, as the answer does.
+func (w *world) confirmSpec(id string, n int) {
+	w.t.Helper()
+	ctx := context.Background()
+	idx, _, err := w.pg.PutPlanConfirmation(ctx, id, n, factoryd.PlanQuestion{Text: "Confirmation of the spec"})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.pg.AnswerPlanQuestion(ctx, id, n, idx, factoryd.DecisionConfirm, "", "alice"); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// ensureLabels creates the labels factoryd keeps on every project's repository for tracks.
+func (w *world) ensureLabels(tracks policy.Tracks) {
+	w.t.Helper()
+	if _, err := w.fj.EnsureLabels(context.Background(), "linkshort", "linkshort", factoryd.ProjectIssueLabels(tracks)); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// withCompletion rebuilds the runner with the completion that ends a card.
+func (w *world) withCompletion() {
+	w.t.Helper()
+	c := &factoryd.Completion{Store: w.pg, Forgejo: w.fj, LiteLLM: litellmKeys(w.t)}
+	r, err := factoryd.NewRunner(w.cfg, w.pg, w.kubeC, w.fj, c, w.objects, &factoryd.SupervisorModel{})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.runner = r
+}
+
+// requestPlan runs RequestPlan of revision n of task id under the version in force.
+func (w *world) requestPlan(id string, n int) (factoryd.PlanRef, error) {
+	var ref factoryd.PlanRef
+	err := w.activity(factoryd.ActivityRequestPlan, &ref, id, n, w.version.ID)
+	return ref, err
+}
+
+func (w *world) mustRequest(id string, n int) factoryd.PlanRef {
+	w.t.Helper()
+	ref, err := w.requestPlan(id, n)
+	if err != nil {
+		w.t.Fatalf("RequestPlan: %v", err)
+	}
+	return ref
+}
+
+// withGateway rebuilds the runner with the completion that ends a card and a model gateway that answers "several: false".
+func (w *world) withGateway() {
+	w.t.Helper()
+	done := &factoryd.Completion{Store: w.pg, Forgejo: w.fj, LiteLLM: litellmKeys(w.t)}
+	gw := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Stream bool `json:"stream"`
+			Tools  []struct {
+				Function struct{ Name string } `json:"function"`
+			} `json:"tools"`
+		}
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		tool := ""
+		if len(body.Tools) > 0 {
+			tool = body.Tools[0].Function.Name
+		}
+		fakemodel.Answer(rw, body.Stream, 1, tool, map[string]any{"several": false}, "")
+	}))
+	w.t.Cleanup(gw.Close)
+	r, err := factoryd.NewRunner(w.cfg, w.pg, w.kubeC, w.fj, done, w.objects,
+		&factoryd.SupervisorModel{GatewayURL: gw.URL, Budget: worker.TokenBudget{AnswerTokens: w.cfg.AnswerTokens, HeadroomTokens: w.cfg.HeadroomTokens}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.runner = r
+}
+
+// exec runs a statement over the store, for a state the tests cannot reach through an activity.
+func (w *world) exec(query string, args ...any) {
+	w.t.Helper()
+	if _, err := w.pg.DB().ExecContext(context.Background(), query, args...); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// setStatus puts task id in status, with the finish time a final one needs.
+func (w *world) setStatus(id, status string) {
+	w.t.Helper()
+	w.exec(`UPDATE tasks SET status = $2, finished_at = CASE WHEN $2 IN ('done', 'failed', 'closed', 'merged') THEN now() ELSE NULL END WHERE id = $1`, id, status)
+}
+
+// putTimeline replaces task id's timeline with lines.
+func (w *world) putTimeline(id, lines string) {
+	w.t.Helper()
+	if err := w.objects.Put(context.Background(), "sessions/"+id+"/timeline.jsonl", []byte(lines)); err != nil {
+		w.t.Fatal(err)
+	}
 }

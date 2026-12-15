@@ -16,8 +16,8 @@ func TestFilePartRefileOfTheNewestRevisionIsANoopEvenWhenItsHashDrifted(t *testi
 	ctx := context.Background()
 	w := newWorld(t)
 	questTask(w)
-	amend := questRenamed(questPlan(), "links_crud")
-	if res, err := questFile(w, questPlan()); err != nil || res.Revision != 1 {
+	amend := questRenamed(testPlan(), "links_crud")
+	if res, err := questFile(w, testPlan()); err != nil || res.Revision != 1 {
 		t.Fatalf("revision 1: %+v (%v)", res, err)
 	}
 	if res, err := questFile(w, amend); err != nil || len(res.Findings) != 0 || res.Revision != 2 {

@@ -3,19 +3,13 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-)
-
-const (
-	humanConfirmButton = "made with Confirm the plan on the plan's card."
-	belowFullAutoWord  = "below full auto is the human's"
-	offMainWord        = "takes merged work off main"
 )
 
 // planWorld is the world with project linkshort at autonomy (a project at
@@ -27,9 +21,6 @@ func planWorld(t *testing.T, autonomy string, takeOff []string, kind factoryd.Ca
 	t.Helper()
 	ctx := context.Background()
 	w := newWorld(t)
-	if _, err := w.pg.DB().ExecContext(ctx, `DELETE FROM plan_proofs`); err != nil {
-		t.Fatal(err)
-	}
 	name, p, ok := w.version.Tree.ProjectOf(repo)
 	if !ok {
 		t.Fatalf("no project for %s", repo)
@@ -66,51 +57,45 @@ func planWorld(t *testing.T, autonomy string, takeOff []string, kind factoryd.Ca
 	return w, c
 }
 
-// Act asks the guard for a plan's ask: refused for rung 1 at every level and
-// for rung 2 below full auto or on a revision that takes work off main, each
-// naming the human's press. At full auto on a revision that takes nothing
-// off main rung 2 passes. A question follows the same rule.
-func TestActAsksThePlanAnswerGuard(t *testing.T) {
+// The rule for who answers a plan's questions: rung 1 never; rung 2 only at
+// full auto, and a confirmation not on a revision that takes work off main.
+func TestPlanAnswerRefusal(t *testing.T) {
 	for _, c := range []struct {
-		name, autonomy string
-		kind           factoryd.CaseKind
-		rung           int
-		takeOff        []string
-		want           string
+		name       string
+		rung       int
+		autonomy   string
+		confirming bool
+		off        bool
+		refused    bool
 	}{
-		{"confirmation at full auto", policy.AutonomyFullAuto, factoryd.CasePlanConfirmation, 2, nil, ""},
-		{"confirmation taking work off main", policy.AutonomyFullAuto, factoryd.CasePlanConfirmation, 2, []string{"api"}, offMainWord},
-		{"confirmation at autonomous", policy.AutonomyAutonomous, factoryd.CasePlanConfirmation, 2, nil, humanConfirmButton},
-		{"confirmation at assisted", policy.AutonomyAssisted, factoryd.CasePlanConfirmation, 2, nil, humanConfirmButton},
-		{"question at full auto", policy.AutonomyFullAuto, factoryd.CasePlanQuestion, 2, nil, ""},
-		{"question at autonomous", policy.AutonomyAutonomous, factoryd.CasePlanQuestion, 2, nil, belowFullAutoWord},
-		{"rung 1's confirmation at full auto", policy.AutonomyFullAuto, factoryd.CasePlanConfirmation, 1, nil, "The check-in decides no plan answer"},
-		{"rung 1's question at full auto", policy.AutonomyFullAuto, factoryd.CasePlanQuestion, 1, nil, "The check-in decides no plan answer"},
+		{"confirmation at full auto", 2, policy.AutonomyFullAuto, true, false, false},
+		{"confirmation taking work off main", 2, policy.AutonomyFullAuto, true, true, true},
+		{"confirmation at autonomous", 2, policy.AutonomyAutonomous, true, false, true},
+		{"confirmation at assisted", 2, policy.AutonomyAssisted, true, false, true},
+		{"question at full auto", 2, policy.AutonomyFullAuto, false, false, false},
+		{"question at autonomous", 2, policy.AutonomyAutonomous, false, false, true},
+		{"rung 1's confirmation at full auto", 1, policy.AutonomyFullAuto, true, false, true},
+		{"rung 1's question at full auto", 1, policy.AutonomyFullAuto, false, false, true},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			w, k := planWorld(t, c.autonomy, c.takeOff, c.kind)
-			by := kernel.ChatUser
-			if c.rung != 2 {
-				by = kernel.CheckinDecider
-				if _, err := w.pg.AppendCaseStep(context.Background(), factoryd.CaseStep{CaseID: k.ID, Rung: 1, Actor: by}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			before, _ := w.pg.CaseSteps(context.Background(), k.ID)
-			_, err := w.runner.Act(context.Background(), factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: by, Rung: c.rung,
-				Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "x"}})
-			steps, _ := w.pg.CaseSteps(context.Background(), k.ID)
-			still := w.case_(k.ID).Status
-			if c.want == "" {
-				if err != nil || len(steps) != len(before)+1 || steps[len(before)].Rung != 2 || still != factoryd.CaseAtHuman {
-					t.Errorf("Act = %v, steps %+v, case %s; want the note recorded after the check-in's step, the case left at the human", err, steps, still)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), c.want) || len(steps) != len(before) {
-				t.Errorf("Act = %v, steps %+v; want the refusal with %q and nothing recorded", err, steps, c.want)
-			}
-		})
+		if got := factoryd.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off) != ""; got != c.refused {
+			t.Errorf("%s: refused = %v, want %v", c.name, got, c.refused)
+		}
+	}
+}
+
+// The wiring: Act reads the revision's take-off from the store and refuses a
+// rung-2 confirmation of a revision that takes work off main, even at full
+// auto, recording nothing and leaving the case at the human.
+func TestActRefusesAPlanConfirmationThatTakesWorkOffMain(t *testing.T) {
+	ctx := context.Background()
+	w, k := planWorld(t, policy.AutonomyFullAuto, []string{"api"}, factoryd.CasePlanConfirmation)
+	before, _ := w.pg.CaseSteps(ctx, k.ID)
+	_, err := w.runner.Act(ctx, factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
+		Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "x"}})
+	steps, _ := w.pg.CaseSteps(ctx, k.ID)
+	var refused factoryd.ErrActRefused
+	if !errors.As(err, &refused) || len(steps) != len(before) || w.case_(k.ID).Status != factoryd.CaseAtHuman {
+		t.Errorf("Act = %v, %d steps after %d, case %s; want a refusal, nothing recorded, the case at the human", err, len(steps), len(before), w.case_(k.ID).Status)
 	}
 }
 

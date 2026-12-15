@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -156,9 +154,7 @@ func (w *world) planbCard(t kernel.Task) kernel.Task {
 	if !ok {
 		w.t.Fatal("no process spec")
 	}
-	if _, err := w.fj.EnsureLabels(context.Background(), "linkshort", "linkshort", factoryd.ProjectIssueLabels(proc.Tracks)); err != nil {
-		w.t.Fatal(err)
-	}
+	w.ensureLabels(proc.Tracks)
 	is := w.f.AddIssue(repo, t.Author, "Link shortener", "Build a link shortener.")
 	t.Kind, t.Process, t.Repository, t.IssueNumber, t.AuthorWriter, t.Priority = "agent", "spec", repo, is.Number, true, 2
 	if t.Objective == "" {
@@ -168,17 +164,6 @@ func (w *world) planbCard(t kernel.Task) kernel.Task {
 		t.BudgetEUR = 5
 	}
 	return w.create(t)
-}
-
-// planbConfirmSpec has a human confirm the spec of revision n of plan task id,
-// as the answer does: a plan whose spec reads alike asks no question again.
-func (w *world) planbConfirmSpec(id string, n int) {
-	if _, _, err := w.pg.PutPlanConfirmation(context.Background(), id, n, factoryd.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {
-		w.t.Error(err)
-	}
-	if err := w.pg.AnswerPlanQuestion(context.Background(), id, n, 1, factoryd.DecisionConfirm, "", "alice"); err != nil {
-		w.t.Error(err)
-	}
 }
 
 // planbEarlier stores an earlier revision of plan task id whose spec a human
@@ -195,33 +180,13 @@ func (w *world) planbEarlier(id string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.planbConfirmSpec(id, n)
-}
-
-// planbSteps are the timeline steps of task id with the given names, in order.
-func (w *world) planbSteps(id string, names ...string) []map[string]any {
-	w.t.Helper()
-	b, err := w.objects.Get(context.Background(), "sessions/"+id+"/timeline.jsonl")
-	if err != nil {
-		return nil
-	}
-	var out []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		var e map[string]any
-		if json.Unmarshal([]byte(line), &e) != nil {
-			continue
-		}
-		if s, _ := e["step"].(string); slices.Contains(names, s) {
-			out = append(out, e)
-		}
-	}
-	return out
+	w.confirmSpec(id, n)
 }
 
 // planbFinal is the final step of task id as "state: reason".
 func (w *world) planbFinal(id string) string {
 	w.t.Helper()
-	steps := w.planbSteps(id, "final")
+	steps := w.stepsOf(id, "final")
 	if len(steps) == 0 {
 		return ""
 	}
@@ -233,7 +198,7 @@ func (w *world) planbFinal(id string) string {
 func (w *world) planbPlanSteps(id string) []string {
 	w.t.Helper()
 	var out []string
-	for _, e := range w.planbSteps(id, "children_created", "plan_revision", "plan_invalid", "plan_refused", "approval_requested") {
+	for _, e := range w.stepsOf(id, "children_created", "plan_revision", "plan_invalid", "plan_refused", "approval_requested") {
 		switch e["step"] {
 		case "children_created":
 			out = append(out, fmt.Sprintf("children_created %v", e["issues"]))
@@ -286,16 +251,6 @@ func (w *world) planbAdd(id string, plan factoryd.Plan, sha string) int {
 		w.t.Fatal(err)
 	}
 	return n
-}
-
-// planbRequest runs RequestPlan of revision n of task id under the world's policy.
-func (w *world) planbRequest(id string, n int) factoryd.PlanRef {
-	w.t.Helper()
-	var ref factoryd.PlanRef
-	if err := w.activity(factoryd.ActivityRequestPlan, &ref, id, n, w.version.ID); err != nil {
-		w.t.Fatalf("RequestPlan: %v", err)
-	}
-	return ref
 }
 
 // raiseAt has the console's extend raise the card's session cap by n, d into the run.
