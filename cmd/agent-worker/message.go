@@ -134,7 +134,7 @@ func newPushGate() *pushGate { return &pushGate{token: make(chan pushCred, 1)} }
 // pushRetryEvery paces the push request's re-asks inside its one window:
 // factoryd's tap answers every ask, so one transient failure on its side
 // costs an interval, not the push.
-var pushRetryEvery = 5 * time.Second
+const pushRetryEvery = 5 * time.Second
 
 // take hands cred to the waiting ask; false when none waits.
 func (g *pushGate) take(cred pushCred) bool {
