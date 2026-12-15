@@ -27,7 +27,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -73,11 +72,7 @@ func newGateRig(t *testing.T, cluster bool) *gateRig { return newGateRigIn(t, cl
 func newGateRigIn(t *testing.T, cluster bool, full string) *gateRig {
 	t.Helper()
 	ctx := context.Background()
-	pg, err := factoryd.OpenStore(ctx, schematest.DSN(t, "chainchecks"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pg.Close() })
+	pg := openStore(t)
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)

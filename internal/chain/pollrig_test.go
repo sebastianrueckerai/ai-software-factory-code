@@ -14,7 +14,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -95,14 +94,7 @@ func newPollRig(t *testing.T, repositories ...string) *pollRig {
 	f.AddToken(pollProjectsToken, "factory-projects")
 	f.AddToken(actionsToken, f.BotUser)
 	f.AddToken(configToken, f.BotUser)
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "chainrecord"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, chain_runs, alerts, plan_revisions CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t)
 	r := &pollRig{t: t, forge: f, store: s, projects: &pollProjects{}, endErr: map[string]error{}, wf: &signals{},
 		clock: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
 	r.tree.Projects = map[string]policy.ProjectConfig{}
@@ -339,25 +331,11 @@ func (f *faults) ChainHead(ctx context.Context, repository string) (int64, error
 	return f.PGStore.ChainHead(ctx, repository)
 }
 
-func (f *faults) ChainCovered(ctx context.Context, repository string) (map[string]int64, error) {
-	if err := f.err("ChainCovered"); err != nil {
-		return nil, err
-	}
-	return f.PGStore.ChainCovered(ctx, repository)
-}
-
 func (f *faults) MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string]int64, error) {
 	if err := f.err("MergedCardCommits"); err != nil {
 		return nil, err
 	}
 	return f.PGStore.MergedCardCommits(ctx, repository, shas)
-}
-
-func (f *faults) UncarriedMerged(ctx context.Context, repository string) ([]kernel.Task, error) {
-	if err := f.err("UncarriedMerged"); err != nil {
-		return nil, err
-	}
-	return f.PGStore.UncarriedMerged(ctx, repository)
 }
 
 func (f *faults) RecordChainRun(ctx context.Context, repository string, pr int64, sha string, run, index int64, status string) error {
@@ -386,53 +364,4 @@ func (f *faults) RecordChainGreen(ctx context.Context, repository, sha string, r
 		return err
 	}
 	return f.PGStore.RecordChainGreen(ctx, repository, sha, run, index)
-}
-
-func (f *faults) UnmappedChainRuns(ctx context.Context) (map[string][]int64, error) {
-	if err := f.err("UnmappedChainRuns"); err != nil {
-		return nil, err
-	}
-	return f.PGStore.UnmappedChainRuns(ctx)
-}
-
-func (f *faults) SetChainRunIndex(ctx context.Context, repository string, runID, index int64) error {
-	if err := f.err("SetChainRunIndex"); err != nil {
-		return err
-	}
-	return f.PGStore.SetChainRunIndex(ctx, repository, runID, index)
-}
-
-func (f *faults) UnsettledChainCommits(ctx context.Context, repository string, shas []string) (map[string]bool, error) {
-	if err := f.err("UnsettledChainCommits"); err != nil {
-		return nil, err
-	}
-	return f.PGStore.UnsettledChainCommits(ctx, repository, shas)
-}
-
-func (f *faults) RefreshChainStatus(ctx context.Context, repository, sha, status string) error {
-	if err := f.err("RefreshChainStatus"); err != nil {
-		return err
-	}
-	return f.PGStore.RefreshChainStatus(ctx, repository, sha, status)
-}
-
-func (f *faults) HeldPlanCards(ctx context.Context, repository string) ([]kernel.Task, error) {
-	if err := f.err("HeldPlanCards"); err != nil {
-		return nil, err
-	}
-	return f.PGStore.HeldPlanCards(ctx, repository)
-}
-
-func (f *faults) InsertAlert(ctx context.Context, a factoryd.Alert) (int64, error) {
-	if err := f.err("InsertAlert"); err != nil {
-		return 0, err
-	}
-	return f.PGStore.InsertAlert(ctx, a)
-}
-
-func (f *faults) ResolveChainUncarried(ctx context.Context, repository string, standing []string) error {
-	if err := f.err("ResolveChainUncarried"); err != nil {
-		return err
-	}
-	return f.PGStore.ResolveChainUncarried(ctx, repository, standing)
 }

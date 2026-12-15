@@ -19,7 +19,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -44,12 +43,14 @@ type verdictRig struct {
 	logs     *syncBuffer
 	front    *proxy
 	projects map[string]policy.ProjectConfig
+	clockMu  sync.Mutex
+	skew     time.Duration
 }
 
 // bound is every test project's stall bound. The poller's clock is the
-// real one, as the head row's stamps are Postgres's: a test waits the
-// bound out (past).
-const bound = 400 * time.Millisecond
+// real one, as the head row's stamps are Postgres's: a test moves the
+// clock past the bound (past).
+const bound = time.Hour
 
 // project is a seed project of repository whose agents code, its stall
 // bound bound, requiring contexts requires.
@@ -69,15 +70,7 @@ func noAgents(c policy.ProjectConfig) policy.ProjectConfig {
 // one initial commit on main.
 func newVerdictRig(t *testing.T, projects map[string]policy.ProjectConfig) *verdictRig {
 	t.Helper()
-	ctx := t.Context()
-	s, err := factoryd.OpenStore(ctx, schematest.DSN(t, "chainverdict"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE tasks, chain_runs, alerts, intake_events, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t)
 	f := forgetest.New(t)
 	f.AddUser(ciUser, "ci-pw")
 	f.AddToken(verdictCIToken, ciUser)
@@ -100,7 +93,7 @@ func newVerdictRig(t *testing.T, projects map[string]policy.ProjectConfig) *verd
 	r.configure()
 	r.poller = &factoryd.ChainPoller{Forgejo: r.client, Store: s, Projects: s, Workflows: r.flows,
 		Policy: func() policy.Version { return r.version },
-		End:    func(context.Context, string, int64) error { return nil }, Now: time.Now}
+		End:    func(context.Context, string, int64) error { return nil }, Now: r.now}
 	prev := log.Writer()
 	log.SetOutput(r.logs)
 	t.Cleanup(func() { log.SetOutput(prev) })
@@ -147,8 +140,19 @@ func (r *verdictRig) status(repository, sha, context, state, description string)
 	}
 }
 
-// past waits the stall bound out.
-func past() { time.Sleep(bound + 150*time.Millisecond) }
+// past moves the poller's clock two bounds on.
+func (r *verdictRig) past() {
+	r.clockMu.Lock()
+	r.skew += 2 * bound
+	r.clockMu.Unlock()
+}
+
+// now is the real time plus every past.
+func (r *verdictRig) now() time.Time {
+	r.clockMu.Lock()
+	defer r.clockMu.Unlock()
+	return time.Now().Add(r.skew)
+}
 
 // tick polls once.
 func (r *verdictRig) tick() {

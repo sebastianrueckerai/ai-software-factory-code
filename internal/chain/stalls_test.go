@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -49,7 +48,7 @@ func TestAStallRerunsOnceThenAsks(t *testing.T) {
 	sha := r.push(verdictDemo)
 	run := r.run(verdictDemo, sha, "cancelled")
 	r.tick()
-	past()
+	r.past()
 	r.tick()
 	if got := r.reruns(); !slices.Equal(got, []string{rerunPath(run)}) || len(r.stallCards()) != 0 {
 		t.Fatalf("reruns %q, stall cards %d; want the run re-run and no card", got, len(r.stallCards()))
@@ -58,18 +57,18 @@ func TestAStallRerunsOnceThenAsks(t *testing.T) {
 		t.Fatalf("ladder %+v, %v; want the re-run stamped", l, err)
 	}
 	// the re-run ends cancelled again
-	r.forge.Edit(func() { run.Status, run.Stopped = "cancelled", time.Now() })
+	r.forge.Edit(func() { run.Status, run.Stopped = "cancelled", r.now() })
 	r.tick()
 	if len(r.reruns()) != 1 || len(r.stallCards()) != 0 {
 		t.Fatalf("within the bound: reruns %q, stall cards %d; want nothing new", r.reruns(), len(r.stallCards()))
 	}
-	past()
+	r.past()
 	r.tick()
 	cards := r.stallCards()
 	if len(cards) != 1 || cards[0].SHA != sha || !strings.Contains(cards[0].Objective, "CI run 1 cancelled ("+public+"/sf/demo/actions/runs/1)") {
 		t.Fatalf("stall cards %+v, want one naming the cancelled run", cards)
 	}
-	past()
+	r.past()
 	r.tick()
 	if len(r.reruns()) != 1 || len(r.stallCards()) != 1 || len(r.cards(verdictDemo, kernel.SourceChainRepair)) != 0 {
 		t.Fatalf("a later tick: reruns %q, stall cards %d; want nothing new and no repair", r.reruns(), len(r.stallCards()))
@@ -84,16 +83,16 @@ func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
 	run := r.run(verdictDemo, sha, "cancelled")
 	r.fail("POST", rerunPath(run), 404, `{"message":"Not Found"}`)
 	r.tick()
-	past()
+	r.past()
 	r.tick()
 	first := r.stallCards()[0]
 	if err := r.store.DismissChainStall(t.Context(), verdictDemo, sha, "sebastian"); err != nil {
 		t.Fatal(err)
 	}
 	r.finish(first.ID)
-	past()
+	r.past()
 	r.tick()
-	restarted := &factoryd.ChainPoller{Forgejo: r.client, Store: r.store, Projects: r.store, Workflows: r.flows, Policy: r.poller.Policy, End: r.poller.End}
+	restarted := &factoryd.ChainPoller{Forgejo: r.client, Store: r.store, Projects: r.store, Workflows: r.flows, Policy: r.poller.Policy, End: r.poller.End, Now: r.now}
 	if err := restarted.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +106,7 @@ func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
 	if err := restarted.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	past()
+	r.past()
 	if err := restarted.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +127,7 @@ func TestAGreenHeadClosesTheStallCard(t *testing.T) {
 	sha := r.push(verdictDemo)
 	r.run(verdictDemo, sha, "success")
 	r.tick()
-	past()
+	r.past()
 	r.tick()
 	card := r.stallCards()[0]
 	r.status(verdictDemo, sha, "factory/roll", "success", "")
