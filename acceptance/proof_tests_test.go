@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	workerharness "github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -108,20 +109,11 @@ func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *stubObje
 			_, _ = w.Write([]byte(`{"keys":[],"total_pages":0}`))
 		}
 	}))
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc",
-		SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test", FactoryNamespace: "factory",
-		GatewayURL: "http://gateway.factory.svc.cluster.local:8081", GitBaseURL: proofGitBase,
-		Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor:    factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:        func() policy.Version { return version },
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil },
-		Leases:        &acceptanceLeases{}, Gates: &factoryd.GateWatch{}, Workflows: &acceptanceWorkflows{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Timeline:    &factoryd.Timeline{Objects: objects, Events: s, Store: s},
-	}
+	cfg := factorydtest.Config(func() policy.Version { return version })
+	cfg.GitBaseURL = proofGitBase
+	cfg.ChecksPoll = time.Millisecond
+	cfg.Workflows = &acceptanceWorkflows{}
+	cfg.Timeline = &factoryd.Timeline{Objects: objects, Events: s, Store: s}
 	forgejo := &forge.Forgejo{BaseURL: fj, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	completion := &factoryd.Completion{Store: s, Forgejo: forgejo,
 		LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm, MasterKey: "mk"}}

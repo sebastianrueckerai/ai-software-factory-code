@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	gwhdr "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -163,20 +164,11 @@ func newLedgerRunner(t *testing.T, ledger *accLedger, forgejoURL, gatewayURL str
 			_, _ = w.Write([]byte(`{"keys":[],"total_pages":0}`))
 		}
 	}))
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc",
-		SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test", FactoryNamespace: "factory",
-		GatewayURL: "http://gateway.factory.svc.cluster.local:8081", GitBaseURL: "http://forgejo.forgejo.svc.cluster.local:3000",
-		Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor:    factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:        func() policy.Version { return version },
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil },
-		Leases:        &acceptanceLeases{}, Gates: &factoryd.GateWatch{}, Workflows: &acceptanceWorkflows{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Timeline:    &factoryd.Timeline{Objects: objects, Events: ledger, Store: ledger},
-	}
+	cfg := factorydtest.Config(func() policy.Version { return version })
+	cfg.GitBaseURL = "http://forgejo.forgejo.svc.cluster.local:3000"
+	cfg.ChecksPoll = time.Millisecond
+	cfg.Workflows = &acceptanceWorkflows{}
+	cfg.Timeline = &factoryd.Timeline{Objects: objects, Events: ledger, Store: ledger}
 	forgejo := &forge.Forgejo{BaseURL: fj, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	completion := &factoryd.Completion{Store: ledger, Forgejo: forgejo,
 		LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm, MasterKey: "mk"}}

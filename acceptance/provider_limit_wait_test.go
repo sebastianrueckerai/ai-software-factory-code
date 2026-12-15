@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -72,29 +73,19 @@ func plWaitEnv(t *testing.T, store *factoryd.PGStore, objects *stubObjects, star
 	current := plWaitPolicy(false)
 	versions := map[int64]policy.Version{current.ID: current}
 	forgejo := &forge.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test",
-		PullSecret: "forgejo-registry", FactoryNamespace: "factory",
-		GatewayURL: "http://factory-gateway.factory.svc.cluster.local:8081", GitBaseURL: "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy: func() policy.Version {
-			mu.Lock()
-			defer mu.Unlock()
-			return current
-		},
-		PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			v, ok := versions[id]
-			return v, ok, nil
-		},
-		Leases:      &acceptanceLeases{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Workflows:   &acceptanceWorkflows{},
+	cfg := factorydtest.Config(func() policy.Version {
+		mu.Lock()
+		defer mu.Unlock()
+		return current
+	})
+	cfg.ChecksPoll = time.Millisecond
+	cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		v, ok := versions[id]
+		return v, ok, nil
 	}
+	cfg.Workflows = &acceptanceWorkflows{}
 	gates := &factoryd.GateWatch{Store: store, Bound: factoryd.PinnedBound(cfg.Policy, cfg.PolicyVersion)}
 	cfg.Gates = gates
 	completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm.URL, MasterKey: "mk"}}
