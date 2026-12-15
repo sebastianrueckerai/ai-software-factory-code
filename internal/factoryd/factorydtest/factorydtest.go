@@ -17,7 +17,8 @@ import (
 // the test ends.
 func Store(t testing.TB, name string) *factoryd.PGStore {
 	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.Empty(t, name))
+	dsn, _ := schematest.Empty(t, name)
+	s, err := factoryd.OpenStore(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

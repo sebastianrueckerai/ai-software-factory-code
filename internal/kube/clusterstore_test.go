@@ -1,40 +1,21 @@
 package kube_test
 
 import (
-	"context"
 	"database/sql"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-var (
-	dbOnce sync.Once
-	testDB *sql.DB
-	dbErr  error
-)
-
-// pgStore is the kube store on this package's database, migrated once,
-// its cards, incidents and deaths emptied for each test.
-func pgStore(t *testing.T) *kube.KubeStore {
+// pgStore is the kube store on this package's emptied database, and the
+// database.
+func pgStore(t *testing.T) (*kube.KubeStore, *sql.DB) {
 	t.Helper()
-	dbOnce.Do(func() {
-		if testDB, dbErr = sql.Open("pgx", schematest.DSN(t, "kube")); dbErr == nil {
-			dbErr = schema.Migrate(context.Background(), testDB)
-		}
-	})
-	if dbErr != nil {
-		t.Fatal(dbErr)
-	}
-	if _, err := testDB.ExecContext(context.Background(), `TRUNCATE tasks, platform_incidents, pod_deaths CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
-	return kube.NewKubeStore(testDB)
+	_, db := schematest.Empty(t, "kube")
+	return kube.NewKubeStore(db), db
 }
 
 func keys(in []kube.PlatformIncident) []string {
@@ -49,8 +30,9 @@ func keys(in []kube.PlatformIncident) []string {
 // newest boot, and the CI and gate deaths past it; every session's death
 // stays, since cluster_facts answers it.
 func TestThePruneKeepsEachNodesNewestBootAndTheSessionsDeaths(t *testing.T) {
-	s, ctx := pgStore(t), t.Context()
-	if _, err := testDB.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, track) VALUES ('t1', 5, 0, 'running', 'o/app', 'direct')`); err != nil {
+	s, db := pgStore(t)
+	ctx := t.Context()
+	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, track) VALUES ('t1', 5, 0, 'running', 'o/app', 'direct')`); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()

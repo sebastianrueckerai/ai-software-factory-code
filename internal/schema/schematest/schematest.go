@@ -116,9 +116,10 @@ func DSN(t testing.TB, name string) string {
 // Empty is DSN's database made migrated, as a copy of a template the run
 // migrates once for every package, and emptied at each call: every table
 // the migrations left empty is truncated, every other gets back the rows
-// they seeded, and every sequence restarts. A test that alters the schema
-// restores it.
-func Empty(t testing.TB, name string) string {
+// they seeded, and every sequence restarts. It answers the DSN and a pool
+// on it that the binary shares, which no test closes. A test that alters
+// the schema restores it.
+func Empty(t testing.TB, name string) (string, *sql.DB) {
 	t.Helper()
 	c := create(t, packageDir(t), name, true)
 	if _, err := c.db.Exec(`DO $$ DECLARE r record; filled boolean; names text := ''; BEGIN
@@ -135,7 +136,7 @@ func Empty(t testing.TB, name string) string {
 	if sum := c.seed.read(t, c.db); sum != c.seed.sum {
 		c.seed.restore(t, c.db)
 	}
-	return c.dsn
+	return c.dsn, c.db
 }
 
 // seeded reads the tables the migrations filled in db, and their rows.

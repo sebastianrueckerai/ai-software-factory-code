@@ -63,11 +63,7 @@ func TestDSNIsEmptyAgainInTheNextRunOfItsTest(t *testing.T) {
 // gives the rows the migrations seeded back.
 func TestEmptyCopiesOneMigratedTemplate(t *testing.T) {
 	open := func(name string) *sql.DB {
-		db, err := sql.Open("pgx", schematest.Empty(t, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { db.Close() })
+		_, db := schematest.Empty(t, name)
 		return db
 	}
 	read := func(db *sql.DB, query string) (s string) {
