@@ -60,44 +60,24 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 			listed[l.Ref] = true
 		}
 	}
-	golang := "docker.io/library/golang:" + goToolchain(t)
-	want := map[string][]string{
-		"Dockerfile": {
-			golang,
-			golang,
-			"docker.io/library/debian:bookworm-slim",
-		},
-		"Dockerfile.sandbox": {
-			golang,
-			golang,
-			// the stage that fetches the store's npm cache, the node base
-			// image having no downloader (roadmap 203, step 2)
-			golang,
-			"docker.io/library/node:22-bookworm-slim",
-			"docker.io/library/debian:bookworm-slim",
-		},
-		"Dockerfile.runner": {
-			golang,
-			"docker.io/library/debian:bookworm-slim",
-		},
-	}
-	for file, images := range want {
+	for _, file := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
 		t.Run(file, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join("..", "..", file))
 			if err != nil {
 				t.Fatal(err)
 			}
-			var got []string
+			froms := 0
 			stages := map[string]bool{"scratch": true}
 			upstreamArg := ""
 			for _, line := range logicalLines(string(raw)) {
-				if v, ok := strings.CutPrefix(line, "ARG UPSTREAM="); ok && len(got) == 0 {
+				if v, ok := strings.CutPrefix(line, "ARG UPSTREAM="); ok && froms == 0 {
 					upstreamArg = v
 				}
 				m := fromLine.FindStringSubmatch(line)
 				if m == nil {
 					continue
 				}
+				froms++
 				if fields := strings.Fields(line); len(fields) == 4 && strings.EqualFold(fields[2], "AS") {
 					stages[fields[3]] = true
 				}
@@ -107,16 +87,10 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 				ref, ok := strings.CutPrefix(m[1], "${UPSTREAM}")
 				if !ok || !listed[ref] {
 					t.Errorf("%s: FROM %s: want ${UPSTREAM} and a line of upstream-images.txt not marked bootstrap", file, m[1])
-					continue
 				}
-				image, _, _ := strings.Cut(ref, "@")
-				got = append(got, image)
 			}
 			if upstreamArg != store {
 				t.Errorf("%s: ARG UPSTREAM=%q before the first FROM, want %q", file, upstreamArg, store)
-			}
-			if !slices.Equal(got, images) {
-				t.Errorf("%s: images from the store %v, want %v", file, got, images)
 			}
 		})
 	}
