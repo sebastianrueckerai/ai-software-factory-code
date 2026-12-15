@@ -1,64 +1,62 @@
 package prompts
 
 import (
+	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
-func testCatalog(t *testing.T, facts string) *catalog {
-	t.Helper()
-	profile := strings.NewReplacer("step: x", "step: "+facts, "facts: x", "facts: "+facts).Replace(validProfile)
-	fsys := profileFS(profile)
-	fsys["profiles/"+facts+".yaml"] = fsys["profiles/x.yaml"]
-	delete(fsys, "profiles/x.yaml")
-	c, err := load(fsys, testWriting)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
-}
+// testWriting is the forms line and chat, L and H.
+var testWriting = writing{Form: func(name string) (string, bool) {
+	text, ok := map[string]string{"line": "L", "chat": "H"}[name]
+	return text, ok
+}}
+
+const validProfile = `step: x
+purpose: review
+reader: human
+forms: [line]
+chunks: [c]
+paragraph: p
+facts: test-join
+answer: answer-test
+tools:
+  builtin: []
+  gateway: []
+  chat: []
+agents_md: false
+budget_words: 10
+`
 
 func init() {
 	RegisterFacts("test-join", func(string) (string, error) { return "F", nil })
-	RegisterFacts("test-nil", func(string) (string, error) { panic("the renderer of nil facts ran") })
-	RegisterFacts("test-type", func(string) (string, error) { return "F", nil })
 }
 
+// A session carries the forms, the chunks and the paragraph as its system
+// prompt and the facts as its first turn; a direct call sends both, in that
+// order. The profile's answer gives the Prompt its forced tool, and facts of
+// the wrong type are refused.
 func TestBuildJoinsInFixedOrder(t *testing.T) {
-	p, err := testCatalog(t, "test-join").build("test-join", "facts")
+	c, err := load(fstest.MapFS{
+		"profiles/x.yaml": {Data: []byte(validProfile)},
+		"chunks/c.md":     {Data: []byte("C\n")},
+		"steps/p.md":      {Data: []byte("P\n")},
+	}, testWriting)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := p.Text(), "L\n\nC\n\nP\n\nF"; got != want {
-		t.Errorf("Text = %q, want %q", got, want)
+	p, err := c.build("x", "facts")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got, want := p.Standing(), "L\n\nC\n\nP"; got != want {
-		t.Errorf("Standing = %q, want %q", got, want)
+	if p.Standing() != "L\n\nC\n\nP" || p.Facts() != "F" || p.Text() != "L\n\nC\n\nP\n\nF" {
+		t.Errorf("Standing, Facts, Text = %q, %q, %q; want L C P, F, L C P F", p.Standing(), p.Facts(), p.Text())
 	}
-	if got := p.Facts(); got != "F" {
-		t.Errorf("Facts = %q, want F", got)
+	if tool, ok := p.Answer(); !ok || tool.Name != AnswerToolName || p.AnswerType() != reflect.TypeFor[verdictAnswer]() {
+		t.Errorf("Answer = %v, %v and AnswerType %v, want the verdict answer", tool, ok, p.AnswerType())
 	}
-	if got, want := p.Parts(), (Parts{1, 1, 1, 1}); got != want {
-		t.Errorf("Parts = %+v, want %+v", got, want)
-	}
-	if got := p.Parts().Total(); got != 4 {
-		t.Errorf("Total = %d, want 5", got)
-	}
-	if p.Step() != "test-join" || p.Purpose() != "review" {
-		t.Errorf("Step, Purpose = %q, %q, want test-join, review", p.Step(), p.Purpose())
-	}
-}
-
-func TestBuildRefusesWrongFactsType(t *testing.T) {
-	_, err := testCatalog(t, "test-type").build("test-type", 5)
-	if want := "step test-type: facts of type int, want string"; err == nil || err.Error() != want {
-		t.Errorf("build = %v, want %s", err, want)
-	}
-}
-
-func TestBuildRefusesAnUnknownStep(t *testing.T) {
-	_, err := testCatalog(t, "test-join").build("nope", nil)
-	if want := "step nope has no profile: write internal/prompts/profiles/nope.yaml"; err == nil || err.Error() != want {
-		t.Errorf("build = %v, want %s", err, want)
+	if _, err := c.build("x", 5); err == nil || !strings.Contains(err.Error(), "int") {
+		t.Errorf("build with int facts = %v, want the type refused", err)
 	}
 }

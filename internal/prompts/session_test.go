@@ -3,6 +3,7 @@ package prompts
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -60,9 +61,10 @@ func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 	}
 }
 
-// A project's change reaches the session's permissions: a removed tool is denied, a skill
-// added opens no tool, and a change the step cannot take is refused.
-func TestSessionConfigTakesTheStepChange(t *testing.T) {
+// A project's change to a harness step reaches the session's permissions: a
+// removed tool is denied and an added skill opens no tool. A change the step
+// cannot take is refused, naming what is wrong.
+func TestAStepChangeReachesThePermissionsOrIsRefused(t *testing.T) {
 	permission := func(step string, change policy.StepChange) map[string]any {
 		t.Helper()
 		cfg, err := SessionConfig(step, change)
@@ -81,7 +83,19 @@ func TestSessionConfigTakesTheStepChange(t *testing.T) {
 	if got := permission("planner-spec", policy.StepChange{AddSkills: []string{"planner/code-reading"}}); !reflect.DeepEqual(got, base) {
 		t.Errorf("a skill opened or closed a tool: %v, want %v", got, base)
 	}
-	if _, err := SessionConfig("planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}); err == nil {
-		t.Error("SessionConfig with a tool the step lacks: want the refusal")
+	for name, tc := range map[string]struct {
+		step   string
+		change policy.StepChange
+		want   string
+	}{
+		"no harness":     {"project-agent", policy.StepChange{AddSkills: []string{"project-agent/escalate"}}, "is no harness session"},
+		"foreign tool":   {"planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}, "remove_tools names edit"},
+		"no tool left":   {"planner-spec", policy.StepChange{RemoveTools: []string{"glob", "grep", "outline", "read", "uses"}}, "takes every built-in tool"},
+		"no file":        {"coding-card", policy.StepChange{AddSkills: []string{"coding/nope"}}, "has no file skills/coding/nope.md"},
+		"same base name": {"coding-card", policy.StepChange{AddSkills: []string{"coding/code-reading", "planner/code-reading"}}, "share the base name code-reading"},
+	} {
+		if _, err := SessionConfig(tc.step, tc.change); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: SessionConfig = %v, want %q", name, err, tc.want)
+		}
 	}
 }
