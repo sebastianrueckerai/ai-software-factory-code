@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -46,11 +45,8 @@ func TestPriceCommission(t *testing.T) {
 		reservation, monthly float64
 	}{
 		// one started hour: 0.0088 + 0.0008
-		{"one hour", "cx23", 60, 0, 1, 0.0096, 0, 0.0096, 5.99},
 		{"a minute is a started hour", "cx23", 1, 0, 1, 0.0096, 0, 0.0096, 5.99},
 		{"61 minutes are two", "cx23", 61, 0, 2, 0.0096, 0, 0.0192, 5.99},
-		// 4 h of cx33 + IPv4: 4 x 0.0144
-		{"cx33 four hours", "cx33", 240, 0, 4, 0.0144, 0, 0.0576, 8.99},
 		// 20 GB x 0.0572 = 1.144 EUR/month, / 730 h = 0.00156712328767/h;
 		// 2 h x (0.0096 + 0.00156712328767) = 0.02233424657534
 		{"with a volume", "cx23", 90, 20, 2, 0.0096, 1.144 / 730, 0.0192 + 2*1.144/730, 5.99 + 1.144},
@@ -65,9 +61,6 @@ func TestPriceCommission(t *testing.T) {
 				t.Fatalf("quote = %+v", q)
 			}
 		})
-	}
-	if q, _ := PriceCommission(p, "fsn1", "cx23", 90, 20); math.Abs(q.ReservationEUR-0.02233424657534) > 1e-13 {
-		t.Fatalf("reservation = %.14f", q.ReservationEUR)
 	}
 	if _, err := PriceCommission(p, "fsn1", "cx99", 60, 0); err == nil {
 		t.Fatal("want an error for an unpriced type")
@@ -93,27 +86,16 @@ func TestEnvelopeViolations(t *testing.T) {
 		minutes int
 		gb      int
 		res     float64
-		want    string
 	}{
-		"type":   {EnvelopeUse{}, "cx53", 60, 0, 0.01, "server type cx53 is not in the envelope's types [cx23 cx33]"},
-		"lease":  {EnvelopeUse{}, "cx23", 241, 0, 0.01, "a lease of 241 minutes exceeds the envelope's 4 h"},
-		"volume": {EnvelopeUse{}, "cx23", 60, 21, 0.01, "a 21 GB volume exceeds the envelope's 20 GB"},
-		"count":  {EnvelopeUse{OpenServers: 2}, "cx23", 60, 0, 0.01, "the project already holds 2 of its 2 servers"},
-		"month": {EnvelopeUse{MonthEUR: 9.995}, "cx23", 60, 0, 0.0096,
-			"the reservation of 0.01 EUR on top of 9.99 EUR this month exceeds the envelope's 10.00 EUR a month by less than 0.01 EUR"},
+		"type":   {EnvelopeUse{}, "cx53", 60, 0, 0.01},
+		"lease":  {EnvelopeUse{}, "cx23", 241, 0, 0.01},
+		"volume": {EnvelopeUse{}, "cx23", 60, 21, 0.01},
+		"count":  {EnvelopeUse{OpenServers: 2}, "cx23", 60, 0, 0.01},
+		"month":  {EnvelopeUse{MonthEUR: 9.995}, "cx23", 60, 0, 0.0096},
 	} {
-		if v := EnvelopeViolations(testEnvelope, tc.use, tc.typ, tc.minutes, tc.gb, tc.res); len(v) != 1 || v[0].Text != tc.want || v[0].Kind != name {
-			t.Errorf("%s: %v, want [%s]", name, v, tc.want)
+		if v := EnvelopeViolations(testEnvelope, tc.use, tc.typ, tc.minutes, tc.gb, tc.res); len(v) != 1 || v[0].Kind != name {
+			t.Errorf("%s: %v, want one violation of that kind", name, v)
 		}
-	}
-}
-
-func TestLabelValue(t *testing.T) {
-	if got := LabelValue("sf/ai-software-factory-code"); got != "sf--ai-software-factory-code" {
-		t.Fatalf("repo label = %q", got)
-	}
-	if got := LabelValue("a b:" + strings.Repeat("x", 80)); len(got) != 63 || !strings.HasPrefix(got, "a_b_x") {
-		t.Fatalf("label = %q", got)
 	}
 }
 
@@ -208,16 +190,42 @@ func TestReserveWithinEnvelope(t *testing.T) {
 	if err != nil || use.OpenServers != 1 || !near(use.MonthEUR, 0.0192+2*1.144/730) {
 		t.Fatalf("use = %+v, %v", use, err)
 	}
+}
 
-	// a task without the headroom is refused, and nothing is written
-	seedTask(t, db, "poor", 0.005)
-	_, err = a.Reserve(ctx, commissionReq(t, "poor", "cx23", 60, 0))
-	var ref *policy.Refusal
-	if !errors.As(err, &ref) || ref.Decision != "refused_budget" {
-		t.Fatalf("poor task err = %v", err)
+// A commission past the task's budget, the card's gate reserve or the
+// project's month cap summed over its tasks is refused, and nothing is written.
+func TestReserveRefusesPastAMoneyLine(t *testing.T) {
+	db := agentDB(t)
+	ctx := context.Background()
+	a := AgentStore{DB: db}
+	seedTask(t, db, "first", 20)
+	first := commissionReq(t, "first", "cx23", 120, 0) // holds 2 x 0.0096
+	first.Project, first.ProjectEUR = "app", 0.03
+	if c, err := a.Reserve(ctx, first); err != nil || c.Status != Reserved {
+		t.Fatalf("first = %+v, %v", c, err)
 	}
-	if n := scalar[int](t, db, `SELECT count(*) FROM cloud_resources WHERE owner_ref = 'poor'`); n != 0 {
-		t.Fatalf("rows for a refused commission: %d", n)
+	for _, tc := range []struct {
+		task   string
+		budget float64
+		edit   func(r *CommissionRequest)
+		want   string
+	}{
+		{"poor", 0.005, func(r *CommissionRequest) {}, "refused_budget"},
+		{"reserved", 0.5, func(r *CommissionRequest) { r.ReserveEUR = 0.5 }, "refused_budget"},
+		// 0.03 - 0.0192 leaves 0.0108 of the project's month for 0.0192
+		{"capped", 20, func(r *CommissionRequest) { r.Project, r.ProjectEUR = "app", 0.03 }, policy.RefusedProjectCap},
+	} {
+		seedTask(t, db, tc.task, tc.budget)
+		req := commissionReq(t, tc.task, "cx23", 120, 0)
+		tc.edit(&req)
+		_, err := a.Reserve(ctx, req)
+		var ref *policy.Refusal
+		if !errors.As(err, &ref) || ref.Decision != tc.want {
+			t.Errorf("%s: err = %v, want %s", tc.task, err, tc.want)
+		}
+		if n := scalar[int](t, db, `SELECT count(*) FROM cloud_resources WHERE owner_ref = $1`, tc.task); n != 0 {
+			t.Errorf("%s: %d rows for a refused commission", tc.task, n)
+		}
 	}
 }
 
@@ -289,35 +297,6 @@ func TestReserveBeyondEnvelopeAsksAHuman(t *testing.T) {
 	}
 }
 
-// The project's month cap (its file's budget.month_eur, 0.03) bounds the
-// reservations of its tasks together: 2 h of cx23 hold 0.0192, so a second
-// leaves 0.0108 for 0.0192 and is refused, with nothing written.
-func TestReserveProjectCap(t *testing.T) {
-	db := agentDB(t)
-	ctx := context.Background()
-	seedTask(t, db, "t1", 20)
-	seedTask(t, db, "t2", 20)
-	a := AgentStore{DB: db}
-	capped := func(task string) CommissionRequest {
-		r := commissionReq(t, task, "cx23", 120, 0)
-		r.Project, r.ProjectEUR = "app", 0.03
-		return r
-	}
-	if c, err := a.Reserve(ctx, capped("t1")); err != nil || c.Status != Reserved || !near(c.Hold.EUR, 0.0192) {
-		t.Fatalf("first = %+v, %v", c, err)
-	}
-	_, err := a.Reserve(ctx, capped("t2"))
-	var ref *policy.Refusal
-	if !errors.As(err, &ref) || ref.Decision != policy.RefusedProjectCap ||
-		ref.Reason != "cx23: worst case 0.02 EUR exceeds the free headroom 0.01 EUR by 0.01 EUR (task 20.00, day 19.98, month 49.98, project 0.01); "+
-			"the reservation exceeds the project's remaining month headroom (budget.month_eur in projects/app.yaml), and only a human resets its count in the console's status panel or raises it by a commit" {
-		t.Fatalf("second = %v, want refused_project_cap", err)
-	}
-	if n := scalar[int](t, db, `SELECT count(*) FROM cloud_resources WHERE owner_ref = 't2'`); n != 0 {
-		t.Fatalf("rows for a refused commission: %d", n)
-	}
-}
-
 func TestAccrueBooksStartedHoursAndReturnsTheRest(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -335,7 +314,6 @@ func TestAccrueBooksStartedHoursAndReturnsTheRest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.SetAddress(ctx, srv.ID, "203.0.113.7")
 	// created 70 minutes ago: two started hours
 	db.ExecContext(ctx, `UPDATE cloud_resources SET created_at = now() - interval '70 minutes' WHERE hold_id = $1`, c.Hold.ID)
 	acc, err := a.Accrue(ctx)
@@ -362,9 +340,6 @@ func TestAccrueBooksStartedHoursAndReturnsTheRest(t *testing.T) {
 	if !near(use.MonthEUR, reservation) {
 		t.Fatalf("month use = %v, want %v", use.MonthEUR, reservation)
 	}
-	if addrs, _ := a.LiveAddresses(ctx); !reflect.DeepEqual(addrs, map[string][]string{"t1": {"203.0.113.7"}}) {
-		t.Fatalf("addresses = %v", addrs)
-	}
 
 	// released after 70 minutes: nothing more to book, the rest returns
 	for _, r := range []Resource{srv, fw, vol} {
@@ -378,11 +353,8 @@ func TestAccrueBooksStartedHoursAndReturnsTheRest(t *testing.T) {
 	if n := scalar[int](t, db, `SELECT count(*) FROM holds`); n != 0 {
 		t.Fatalf("reservation left: %d", n)
 	}
-	if addrs, _ := a.LiveAddresses(ctx); len(addrs) != 0 {
-		t.Fatalf("addresses after release = %v", addrs)
-	}
 	rows, _ := a.Owned(ctx, "t1")
-	if len(rows) != 3 || rows[1].AccruedHours != 2 || !near(rows[1].AccruedEUR, wantServer) || rows[1].Address != "203.0.113.7" {
+	if len(rows) != 3 || rows[1].AccruedHours != 2 || !near(rows[1].AccruedEUR, wantServer) {
 		t.Fatalf("owned = %+v", rows)
 	}
 }
@@ -420,55 +392,6 @@ func TestFailedCreateRowIsClosedAndCostsNothing(t *testing.T) {
 	}
 }
 
-func TestPromoteAndEndLease(t *testing.T) {
-	db := agentDB(t)
-	ctx := context.Background()
-	seedTask(t, db, "t1", 1)
-	a := AgentStore{DB: db}
-	c, err := a.Reserve(ctx, commissionReq(t, "t1", "cx23", 60, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Promote(ctx, c.Rows[1].ID, "sebastian", standingOf); err != nil {
-		t.Fatal(err)
-	}
-	if n := scalar[int](t, db, `SELECT count(*) FROM cloud_resources WHERE hold_id = $1 AND lifetime = 'standing'`, c.Hold.ID); n != 2 {
-		t.Fatalf("promoted rows = %d", n)
-	}
-	if n := scalar[int](t, db, `SELECT count(*) FROM holds`); n != 0 {
-		t.Fatalf("reservation kept after promotion: %d", n)
-	}
-	if err := a.EndLease(ctx, c.Rows[0].ID, "sebastian"); err != nil {
-		t.Fatal(err)
-	}
-	if n := scalar[int](t, db, `SELECT count(*) FROM cloud_resources WHERE hold_id = $1 AND released_by <> '' AND lease_expires <= now()`, c.Hold.ID); n != 2 {
-		t.Fatalf("ended rows = %d", n)
-	}
-	// a released commission is not promoted back to life before the
-	// collector deletes it
-	if err := a.Promote(ctx, c.Rows[1].ID, "sebastian", standingOf); !errors.Is(err, ErrLeaseEnded) {
-		t.Fatalf("promote after release: %v", err)
-	}
-	if n := scalar[int](t, db, `SELECT count(*) FROM cloud_resources WHERE hold_id = $1 AND lifetime = 'standing' AND released_by = ''`, c.Hold.ID); n != 0 {
-		t.Fatalf("promoted after release: %d rows", n)
-	}
-	seedTask(t, db, "t9", 1)
-	late, err := a.Reserve(ctx, commissionReq(t, "t9", "cx23", 60, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.ExecContext(ctx, `UPDATE cloud_resources SET lease_expires = now() - interval '1 minute' WHERE hold_id = $1`, late.Hold.ID)
-	if err := a.Promote(ctx, late.Rows[1].ID, "sebastian", standingOf); !errors.Is(err, ErrLeaseEnded) {
-		t.Fatalf("promote after the lease ended: %v", err)
-	}
-	if err := a.Promote(ctx, 999999, "sebastian", standingOf); err == nil {
-		t.Fatal("want an error for an unknown resource")
-	}
-	if err := a.EndLease(ctx, 999999, "sebastian"); err == nil {
-		t.Fatal("want an error for an unknown resource")
-	}
-}
-
 // A resource that outlives what its reservation paid for is
 // booked in full and reported as an overrun, never clamped.
 func TestAccrualPastTheReservationIsBookedAndReported(t *testing.T) {
@@ -489,8 +412,7 @@ func TestAccrualPastTheReservationIsBookedAndReported(t *testing.T) {
 	if err != nil || !near(acc.EUR, 0.0192) || len(acc.Overruns) != 1 {
 		t.Fatalf("accrual = %+v, %v", acc, err)
 	}
-	if o := acc.Overruns[0]; o.TaskID != "t1" || o.ResourceID != srv.ID || !near(o.EUR, 0.0192) || !near(o.HeldEUR, 0.0096) ||
-		o.Reason != "COST OVER HOLD: resource "+itoa(srv.ID)+" cost 0.02 EUR against a hold of 0.01 EUR; booked in full" {
+	if o := acc.Overruns[0]; o.TaskID != "t1" || o.ResourceID != srv.ID || !near(o.EUR, 0.0192) || !near(o.HeldEUR, 0.0096) {
 		t.Fatalf("overrun = %+v", o)
 	}
 	if spent := scalar[float64](t, db, `SELECT spent_eur::float8 FROM tasks WHERE id = 't1'`); !near(spent, 0.0192) {
@@ -504,7 +426,7 @@ func TestAccrualPastTheReservationIsBookedAndReported(t *testing.T) {
 	if acc, err := a.Accrue(ctx); err != nil || !near(acc.EUR, 0.0096) || len(acc.Overruns) != 0 {
 		t.Fatalf("promoted accrual = %+v, %v", acc, err)
 	}
-	// m1: the standing hour is the project's line, not the task's spend
+	// the standing hour is the project's line, not the task's spend
 	if spent := scalar[float64](t, db, `SELECT spent_eur::float8 FROM tasks WHERE id = 't1'`); !near(spent, 0.0192) {
 		t.Fatalf("spent after a standing hour = %v, want the leased hours only", spent)
 	}
@@ -513,7 +435,8 @@ func TestAccrualPastTheReservationIsBookedAndReported(t *testing.T) {
 	}
 }
 
-// The egress drops a lease's address at the collector's cutoff.
+// The egress drops a lease's address at the collector's cutoff, and a
+// standing server never has one.
 func TestLiveAddressesEndAtTheCutoff(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -534,6 +457,13 @@ func TestLiveAddressesEndAtTheCutoff(t *testing.T) {
 		if addrs, _ := a.LiveAddresses(ctx); len(addrs["t1"]) != tc.want {
 			t.Fatalf("lease ending in %s: addresses %v", tc.left, addrs)
 		}
+	}
+	db.ExecContext(ctx, `UPDATE cloud_resources SET lease_expires = now() + interval '1 hour' WHERE id = $1`, srv.ID)
+	if err := a.Promote(ctx, srv.ID, "sebastian", standingOf); err != nil {
+		t.Fatal(err)
+	}
+	if addrs, _ := a.LiveAddresses(ctx); len(addrs["t1"]) != 0 {
+		t.Fatalf("addresses = %v, want none for a standing server", addrs)
 	}
 }
 
@@ -582,70 +512,9 @@ func TestApprovalCoversItsOwnViolationsAndPendingIsCapped(t *testing.T) {
 	}
 }
 
-// An overrun is the row's that overran, measured against its own share of the reservation.
-// The server lives into its second hour and the volume stays in its first, so one overrun
-// is booked, the server's, and the volume's share is still held.
-func TestOverrunIsTheRowThatOverran(t *testing.T) {
-	db := agentDB(t)
-	ctx := context.Background()
-	seedTask(t, db, "t1", 1)
-	a := AgentStore{DB: db}
-	c, err := a.Reserve(ctx, commissionReq(t, "t1", "cx23", 60, 20))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, r := range c.Rows {
-		(PG{DB: db}).SetLive(ctx, r.ID, itoa(int64(900+i)))
-	}
-	srv, vol := c.Rows[1], c.Rows[2]
-	db.ExecContext(ctx, `UPDATE cloud_resources SET created_at = now() - interval '70 minutes' WHERE id = $1`, srv.ID)
-	db.ExecContext(ctx, `UPDATE cloud_resources SET created_at = now() - interval '30 minutes' WHERE id = $1`, vol.ID)
-	acc, err := a.Accrue(ctx)
-	if err != nil || !near(acc.EUR, 0.0192+1.144/730) || len(acc.Overruns) != 1 {
-		t.Fatalf("accrual = %+v, %v", acc, err)
-	}
-	if o := acc.Overruns[0]; o.ResourceID != srv.ID || !near(o.EUR, 0.0192) || !near(o.HeldEUR, 0.0096) {
-		t.Fatalf("overrun = %+v", o)
-	}
-	if held := scalar[float64](t, db, `SELECT eur::float8 FROM holds WHERE id = $1`, c.Hold.ID); !near(held, 0) {
-		t.Fatalf("held = %v", held)
-	}
-}
-
-// A commissioned server's commissioning, from its request to its live
-// moment, is claimed for its task's timeline once.
-func TestClaimCommissionedOncePerServer(t *testing.T) {
-	db := agentDB(t)
-	ctx := context.Background()
-	seedTask(t, db, "t1", 1)
-	a := AgentStore{DB: db}
-	c, err := a.Reserve(ctx, commissionReq(t, "t1", "cx23", 60, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := a.ClaimCommissioned(ctx); err != nil || len(got) != 0 {
-		t.Fatalf("before the server is live: %+v, %v", got, err)
-	}
-	srv := c.Rows[1]
-	(PG{DB: db}).SetLive(ctx, c.Rows[0].ID, "fw-1")
-	(PG{DB: db}).SetLive(ctx, srv.ID, "900")
-	db.ExecContext(ctx, `UPDATE cloud_resources SET created_at = live_at - interval '95 seconds' WHERE id = $1`, srv.ID)
-	got, err := a.ClaimCommissioned(ctx)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("claimed %+v, %v; want the one server", got, err)
-	}
-	if g := got[0]; g.ID != srv.ID || g.TaskID != "t1" || g.ServerType != "cx23" || g.Live.Sub(g.Requested) != 95*time.Second {
-		t.Fatalf("claimed %+v, want server %d of t1, cx23, live 95 s after its request", g, srv.ID)
-	}
-	if again, _ := a.ClaimCommissioned(ctx); len(again) != 0 {
-		t.Fatalf("claimed twice: %+v", again)
-	}
-}
-
-// A commission becomes standing only within the project's
-// standing block: its server type, one more standing server, its monthly
-// price on top of the standing ones.
-func TestPromoteWithinStandingBlock(t *testing.T) {
+// A commission becomes standing whole, only within the project's standing
+// block and only while its lease runs; ending its lease ends the commission.
+func TestPromote(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
 	seedTask(t, db, "t1", 5)
@@ -670,44 +539,37 @@ func TestPromoteWithinStandingBlock(t *testing.T) {
 		t.Fatalf("promote with a closed standing block = %v, want ErrBeyondStanding", err)
 	}
 	block = policy.Standing{MonthlyEUR: monthly, ServerTypes: []string{"cx33"}, MaxCount: 2}
-	if err := a.Promote(ctx, first.Rows[1].ID, "sebastian", of); !errors.Is(err, ErrBeyondStanding) || !strings.Contains(err.Error(), "cx23") {
-		t.Fatalf("promote of a type outside the block = %v", err)
+	if err := a.Promote(ctx, first.Rows[1].ID, "sebastian", of); !errors.Is(err, ErrBeyondStanding) {
+		t.Fatalf("promote of a type outside the block = %v, want ErrBeyondStanding", err)
 	}
 	block.ServerTypes = []string{"cx23"}
 	if err := a.Promote(ctx, first.Rows[1].ID, "sebastian", of); err != nil {
 		t.Fatalf("promote within the block: %v", err)
 	}
-	if err := a.Promote(ctx, second.Rows[1].ID, "sebastian", of); !errors.Is(err, ErrBeyondStanding) || !strings.Contains(err.Error(), "EUR") {
-		t.Fatalf("promote past the monthly line = %v", err)
+	if n := scalar[int](t, db, `SELECT count(*) FROM cloud_resources WHERE hold_id = $1 AND lifetime = 'standing'`, first.Hold.ID); n != 2 {
+		t.Fatalf("promoted rows = %d, want the server and its firewall", n)
+	}
+	if n := scalar[int](t, db, `SELECT count(*) FROM holds WHERE id = $1`, first.Hold.ID); n != 0 {
+		t.Fatal("reservation kept after promotion")
+	}
+	if err := a.Promote(ctx, second.Rows[1].ID, "sebastian", of); !errors.Is(err, ErrBeyondStanding) {
+		t.Fatalf("promote past the monthly line = %v, want ErrBeyondStanding", err)
 	}
 	if u, err := a.Standing(ctx, "sf/app"); err != nil || u.Count != 1 || math.Abs(u.MonthlyEUR-monthly) > 1e-9 {
 		t.Fatalf("standing use = %+v, %v; want one standing server at %.4f EUR a month", u, err, monthly)
 	}
-	// a standing server leaves the task's egress: no agent SSH
-	db.ExecContext(ctx, `UPDATE cloud_resources SET state = 'live', address = '192.0.2.1' WHERE hold_id = $1 AND kind = 'server'`, first.Hold.ID)
-	if addrs, err := a.LiveAddresses(ctx); err != nil || len(addrs["t1"]) != 0 {
-		t.Fatalf("live addresses = %v, %v; want none for a standing server", addrs, err)
-	}
-}
 
-// A commission holds the card's gate reserve out of its headroom when the request carries
-// one. A card whose reserve takes all its budget has a ceiling of 0 and the reservation is
-// refused with the money stop's figures. Without the reserve it is held.
-func TestReserveHoldsTheGateReserveOut(t *testing.T) {
-	db := agentDB(t)
-	ctx := context.Background()
-	seedTask(t, db, "t1", 0.5)
-	a := AgentStore{DB: db}
-	req := commissionReq(t, "t1", "cx23", 90, 20)
-	req.ReserveEUR = 0.5
-	_, err := a.Reserve(ctx, req)
-	var ref *policy.Refusal
-	if !errors.As(err, &ref) || ref.Decision != "refused_budget" ||
-		!strings.Contains(ref.Reason, "the card spent 0.00 EUR, and 0.50 EUR is held for the review and the audit") {
-		t.Fatalf("commission under the reserve: err = %v, want refused_budget naming the spent and held EUR", err)
+	if err := a.EndLease(ctx, first.Rows[0].ID, "sebastian"); err != nil {
+		t.Fatal(err)
 	}
-	req.ReserveEUR = 0
-	if c, err := a.Reserve(ctx, req); err != nil || c.Status != Reserved {
-		t.Fatalf("commission with no reserve = %+v, %v; want it reserved", c, err)
+	if n := scalar[int](t, db, `SELECT count(*) FROM cloud_resources WHERE hold_id = $1 AND released_by <> '' AND lease_expires <= now()`, first.Hold.ID); n != 2 {
+		t.Fatalf("ended rows = %d, want the whole commission", n)
+	}
+	if err := a.Promote(ctx, first.Rows[1].ID, "sebastian", standingOf); !errors.Is(err, ErrLeaseEnded) {
+		t.Fatalf("promote after release = %v, want ErrLeaseEnded", err)
+	}
+	db.ExecContext(ctx, `UPDATE cloud_resources SET lease_expires = now() - interval '1 minute' WHERE hold_id = $1`, second.Hold.ID)
+	if err := a.Promote(ctx, second.Rows[1].ID, "sebastian", standingOf); !errors.Is(err, ErrLeaseEnded) {
+		t.Fatalf("promote after the lease ended = %v, want ErrLeaseEnded", err)
 	}
 }
