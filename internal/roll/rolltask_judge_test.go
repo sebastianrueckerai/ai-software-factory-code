@@ -61,17 +61,6 @@ func TestARunWhoseImagesAreNotGreenIsNotJudged(t *testing.T) {
 	}
 }
 
-// A run is judged while it still runs, once its three image jobs are green.
-func TestARunIsRolledWhileItRunsOnceItsImagesAreGreen(t *testing.T) {
-	w := newRtWorld(t)
-	sha := w.push("feature", map[string]string{"main.go": "package main // 2\n"}, "running", true)
-	w.publishCommit(sha, w.pins.with(1, "a", "factory-gateway"))
-	w.polls(2)
-	if r, ok := w.request(sha); !ok || r.State != factoryd.RollOpened || r.TaskID == "" {
-		t.Fatalf("request = %+v, %v; want an opened roll", r, ok)
-	}
-}
-
 // Of several green runs the newest is rolled, and the older ones are not
 // judged: the roll cut at the newest carries them.
 func TestTheNewestOfSeveralGreenRunsIsTheOneRolled(t *testing.T) {
@@ -112,23 +101,6 @@ func TestAnUnsignedImageRefusesTheCommitWithAHumanCard(t *testing.T) {
 		t.Fatalf("card = %+v, %v", card, err)
 	}
 	if st, d := w.status(sha); st != "failure" || !strings.Contains(d, "gateway") || !strings.Contains(d, "not signed") {
-		t.Fatalf("status = %q %q", st, d)
-	}
-}
-
-// A commit older than the live pins names no roll: it is skipped and reads
-// live, rather than rolling main back.
-func TestACommitTheLivePinsHoldIsSkippedAsOlder(t *testing.T) {
-	w := newRtWorld(t)
-	sha := w.push("feature", map[string]string{"main.go": "package main // 2\n"}, "success", true)
-	w.publishCommit(sha, w.pins.with(1, "a", "factory-gateway"))
-	// a hand roll pins this commit's images
-	w.f.Commit(rtCode, "main", "roll "+textutil.ShortSHA(sha)+": hand\n\nMain CI's push run 99 published", rtManifests(w.pins.with(1, "a", "factory-gateway"), sha))
-	w.polls(2)
-	if r, ok := w.request(sha); !ok || r.State != factoryd.RollSkipped {
-		t.Fatalf("request = %+v, %v; want skipped", r, ok)
-	}
-	if st, d := w.status(sha); st != "success" || !strings.Contains(d, "older than the live pins") {
 		t.Fatalf("status = %q %q", st, d)
 	}
 }

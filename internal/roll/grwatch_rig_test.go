@@ -132,7 +132,6 @@ type grWatch struct {
 	c       *forge.Forgejo
 	api     *kubetest.Server
 	s       *factoryd.PGStore
-	w       *factoryd.RollWatcher
 	reader  func(name string) map[string]grPoint
 	logs    *bytes.Buffer
 	turn    chan struct{}

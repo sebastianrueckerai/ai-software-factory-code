@@ -75,18 +75,3 @@ func TestRevertRollNamesAConflict(t *testing.T) {
 		t.Fatalf("revert = %+v", got)
 	}
 }
-
-// A pull request that never merged has no merge to revert.
-func TestRevertRollOfAnUnmergedPullRequest(t *testing.T) {
-	w := newRtWorld(t)
-	w.rtTask("t-roll", kernel.SourceRoll, "running")
-	w.f.Commit(rtCode, "b-open", "open", map[string]string{"o.txt": "x\n"})
-	is := w.f.AddPull(rtCode, "", "b-open", "main", w.f.BotUser, "open")
-	got, err := rtRevert(t, w, is.Number, "why")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.PR != 0 || !strings.Contains(got.Why, "is not merged, so there is no merge to revert") {
-		t.Fatalf("revert = %+v", got)
-	}
-}

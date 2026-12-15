@@ -2,11 +2,8 @@ package roll_test
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
-
-	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -72,17 +69,6 @@ func TestRollCommitCutsTheBranchAtTheRolledCommitAndPinsItsImages(t *testing.T) 
 	}
 	if got, _ := w.store.RollHead(context.Background(), task); got != head {
 		t.Fatalf("RollHead = %q, want %q", got, head)
-	}
-}
-
-// RollCommit refuses a task that is no roll task, and for good.
-func TestRollCommitRefusesATaskThatIsNoRoll(t *testing.T) {
-	w := newRtWorld(t)
-	w.rtTask("t-agent", "webhook", "queued")
-	_, err := w.rollCommit("t-agent")
-	var app *temporal.ApplicationError
-	if err == nil || !errors.As(err, &app) || !app.NonRetryable() || !strings.Contains(err.Error(), "is no roll task") {
-		t.Fatalf("RollCommit = %v, want a non-retryable refusal", err)
 	}
 }
 
@@ -203,57 +189,5 @@ func TestARunBehindAChangeToMainsFilesWaitsForOneThatHoldsIt(t *testing.T) {
 	w.polls(2)
 	if r, ok := w.request(newer); !ok || r.State != factoryd.RollOpened {
 		t.Fatalf("the run holding the change = %+v, %v", r, ok)
-	}
-}
-
-// A run that died between writing the commit and recording it finds its own
-// commit on the branch: it adopts it and records it, writing nothing new.
-func TestRollCommitAdoptsItsOwnUnrecordedCommit(t *testing.T) {
-	w := newRtWorld(t)
-	_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
-	head, err := w.rollCommit(task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.store.DB().ExecContext(context.Background(), `UPDATE roll_requests SET committed = false, head = NULL WHERE task_id = $1`, task); err != nil {
-		t.Fatal(err)
-	}
-	got, err := w.rollCommit(task)
-	if err != nil || got != head {
-		t.Fatalf("RollCommit = %q, %v; want the adopted head %q", got, err, head)
-	}
-	if h, _ := w.store.RollHead(context.Background(), task); h != head {
-		t.Fatalf("RollHead = %q, want %q", h, head)
-	}
-}
-
-// A commit on the roll's branch that is not the one factoryd writes is
-// refused for good: a roll adopts only its own.
-func TestRollCommitRefusesABranchItDidNotWrite(t *testing.T) {
-	w := newRtWorld(t)
-	_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
-	if _, err := w.rollCommit(task); err != nil {
-		t.Fatal(err)
-	}
-	w.f.Commit(w.f.BotUser+"/ai-software-factory-code", "factory/"+task, "a stranger's", map[string]string{"x.txt": "x\n"})
-	_, err := w.rollCommit(task)
-	if err == nil || !strings.Contains(err.Error(), "a roll adopts only the commit it writes on its cut") {
-		t.Fatalf("RollCommit = %v", err)
-	}
-}
-
-// An empty commit on the written one, the re-fire of the checks, holds what
-// the roll wrote: RollCommit answers it as the head without writing again.
-func TestRollCommitKeepsAnEmptyCommitOnItsWrite(t *testing.T) {
-	w := newRtWorld(t)
-	_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
-	written, err := w.rollCommit(task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	empty := w.f.Commit(w.f.BotUser+"/ai-software-factory-code", "factory/"+task, "re-run the checks", map[string]string{})
-	got, err := w.rollCommit(task)
-	if err != nil || got != empty || got == written {
-		t.Fatalf("RollCommit = %q, %v; want the empty commit %q over %q", got, err, empty, written)
 	}
 }

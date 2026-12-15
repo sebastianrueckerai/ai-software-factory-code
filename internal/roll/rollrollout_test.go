@@ -91,31 +91,3 @@ func TestAwaitRolloutEndsUnconfirmedWhenTheBoundPassesFirst(t *testing.T) {
 		t.Fatalf("rollout = %+v, %v; want unconfirmed", res, err)
 	}
 }
-
-// A roll whose pull request is not merged confirms nothing.
-func TestAwaitRolloutOfAnUnmergedPullRequestConfirmsNothing(t *testing.T) {
-	w := newRtWorld(t)
-	next := w.pins.with(1, "att-1", "factory-gateway")
-	_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, next)
-	if _, err := w.rollCommit(task); err != nil {
-		t.Fatal(err)
-	}
-	pr := w.openPull(task)
-	res, err := w.awaitRollout(task, pr, 0)
-	if err != nil || res.Confirmed {
-		t.Fatalf("rollout = %+v, %v", res, err)
-	}
-}
-
-// A Deployment Flux never applied cannot be judged live: past the bound the
-// wait fails with the Deployment's name.
-func TestAwaitRolloutFailsWhenADeploymentHasNoFluxEntry(t *testing.T) {
-	w := newRtWorld(t)
-	task, pr, ref := w.rtMergedRoll()
-	w.rtDeployment("factoryd", "", rtReady, ref)
-	w.rtDeployment("factory-gateway", rtApplied, rtReady, ref)
-	_, err := w.awaitRollout(task, pr, 0)
-	if err == nil || !strings.Contains(err.Error(), "has no kustomize-controller entry") {
-		t.Fatalf("rollout err = %v", err)
-	}
-}

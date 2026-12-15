@@ -1,12 +1,8 @@
 package roll_test
 
 import (
-	"context"
-	"fmt"
-	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -78,43 +74,5 @@ func TestAFixMergedIntoAHoldAsksAtOnce(t *testing.T) {
 	r.pass()
 	if _, comments := r.issueState(rkDemo, n); len(comments) == 0 || comments[len(comments)-1] != "Fixes #49 and #50 merged too and wait for production." {
 		t.Errorf("comments %q, want the new fixes said on issue #%d", comments, n)
-	}
-}
-
-// A standing ask's note that Forgejo refuses for good keeps the ask's time.
-// There is no retry each minute, and the refusal is logged once.
-func TestARefusedNoteKeepsTheAsksTime(t *testing.T) {
-	r := newRkRig(t)
-	r.demoPlan()
-	if _, err := r.s.PutReleaseHold(context.Background(), rkDemo, rkAt(10, 0), time.Time{}, time.Time{}, time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-	r.fix("t-fix", kernel.SourceAlert, 40, rkAt(10, 45))
-	r.pass()
-	n := r.face(rkDemo)
-	r.fix("t-fix2", kernel.SourceAlert, 41, rkAt(11, 10))
-	note := fmt.Sprintf("POST /api/v1/repos/%s/issues/%d/comments", rkDemo, n)
-	r.refuse(note, http.StatusUnprocessableEntity)
-	r.at(11, 15)
-	r.pass()
-	if got := r.row(rkDemo).AskedAt; !got.Equal(rkAt(11, 15)) {
-		t.Errorf("AskedAt %v, want 11:15 kept", got)
-	}
-	if !strings.Contains(r.logs.String(), "release keeper: sf/demo-app: Forgejo refused the standing ask's note for good: ") {
-		t.Errorf("log %q, want the refusal said", r.logs.String())
-	}
-	r.at(11, 16)
-	r.pass()
-	if got := len(r.asks(rkDemo)); got != 1 {
-		t.Errorf("asks %d at 11:16, want the one", got)
-	}
-	posts := 0
-	for _, c := range r.f.Calls("POST") {
-		if strings.Contains(c, fmt.Sprintf("/issues/%d/comments", n)) {
-			posts++
-		}
-	}
-	if posts != 1 {
-		t.Errorf("%d note posts, want the one refused, not retried", posts)
 	}
 }

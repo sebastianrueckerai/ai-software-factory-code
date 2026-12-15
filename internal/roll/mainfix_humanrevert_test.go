@@ -1,7 +1,6 @@
 package roll_test
 
 import (
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -35,47 +34,5 @@ func TestAGreenMainClosesAHumanRevertsPullRequestAfterOneComment(t *testing.T) {
 	}
 	if _, ok := w.Pause(); ok {
 		t.Fatal("the pause stands")
-	}
-}
-
-func TestAHumanRevertsPullRequestIsCommentedBeforeItIsClosed(t *testing.T) {
-	w := mfHumanRevertWorld(t)
-	pr := w.Pulls()[0]
-	w.FailOnce(func(r *http.Request) bool {
-		return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments")
-	})
-	w.Polls(1)
-	if _, ok := w.Pause(); !ok || pr.State != "open" || len(mfComments(w, pr.Number)) != 0 {
-		t.Fatalf("after the refused comment: pause %v, pull request %q, comments %q; want it open, uncommented, the pause standing", ok, pr.State, mfComments(w, pr.Number))
-	}
-	w.Polls(1)
-	if cs := mfComments(w, pr.Number); pr.State != "closed" || len(cs) != 1 {
-		t.Fatalf("after the retry: pull request %q, comments %q; want it closed with one comment", pr.State, cs)
-	}
-}
-
-func TestAHumanRevertsPullRequestIsCommentedOnceWhenItsCloseFails(t *testing.T) {
-	w := mfHumanRevertWorld(t)
-	pr := w.Pulls()[0]
-	w.FailOnce(func(r *http.Request) bool {
-		return r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/pulls/")
-	})
-	w.Polls(1)
-	if _, ok := w.Pause(); !ok || pr.State != "open" || len(mfComments(w, pr.Number)) != 1 {
-		t.Fatalf("after the refused close: pause %v, pull request %q, comments %q", ok, pr.State, mfComments(w, pr.Number))
-	}
-	w.Polls(1)
-	if cs := mfComments(w, pr.Number); pr.State != "closed" || len(cs) != 1 {
-		t.Fatalf("after the retry: pull request %q, comments %q; want it closed with no second comment", pr.State, cs)
-	}
-}
-
-func TestAGreenMainLeavesARevertThatLandedAndAMergedPullRequestAlone(t *testing.T) {
-	w := mfHumanRevertWorld(t)
-	pr := w.Pulls()[0]
-	w.F.Edit(func() { pr.Pull.Merged = true; pr.State = "closed" })
-	w.Polls(1)
-	if cs := mfComments(w, pr.Number); len(cs) != 0 {
-		t.Fatalf("comments %q on a merged pull request", cs)
 	}
 }

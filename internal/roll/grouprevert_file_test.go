@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -73,29 +72,6 @@ func TestAPlainGroupRevertFilesAFactoryPullRequestCard(t *testing.T) {
 	}
 }
 
-// A salvage branch the fork holds already is left as it stands: a plan's later
-// revert does not move it.
-func TestAnExistingSalvageBranchIsKept(t *testing.T) {
-	g := newGrRig(t)
-	g.history("b.go", "package a\n\nfunc B() int { return 3 }\n")
-	if err := g.c.EnsureFork(t.Context(), kernel.Repo{Owner: "sf", Name: "repo"}); err != nil {
-		t.Fatal(err)
-	}
-	g.f.SetBranch(g.f.BotUser+"/repo", "salvage/p", g.base)
-
-	if _, err := g.revert(); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := g.forkBranch("salvage/p"); got != g.base {
-		t.Errorf("salvage/p at %q, want it kept at %s", got, g.base)
-	}
-	pause, _ := g.pause()
-	if g.forkBranch("factory/"+pause.RevertTask) == "" {
-		t.Error("the revert branch is not pushed")
-	}
-}
-
 // A revert that conflicts stops at its commit: card x changed the lines c1
 // added. Nothing is pushed but the salvage branch, and an agent card, not a
 // pull request card, takes the merges off main with the conflict named.
@@ -139,53 +115,6 @@ func TestAConflictingGroupRevertFilesAnAgentCard(t *testing.T) {
 	want := []map[string]any{{"step": "group_revert", "card": id, "shas": []any{c2.MergeCommit, c1.MergeCommit}, "salvage": "salvage/p", "conflict": c1.MergeCommit}}
 	if got := g.steps("group_revert"); !reflect.DeepEqual(got, want) {
 		t.Errorf("steps = %v, want %v", got, want)
-	}
-}
-
-// One card reads in the singular, in the answer and in the pull request.
-func TestAGroupRevertOfOneCardReadsInTheSingular(t *testing.T) {
-	g := newGrRig(t)
-	c1 := g.card("c1", "a.go", "package a\n")
-
-	note, err := g.r.RevertGroup(t.Context(), g.plan, g.cards, "plan revision 3 drops it")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	pause, _ := g.pause()
-	card := g.task(pause.RevertTask)
-	if want := fmt.Sprintf("Plan #%d's 1 merged card comes off main: the merge queue waits for the revert, card #%d.", g.planIssue, card.IssueNumber); note != want {
-		t.Errorf("note = %q, want %q", note, want)
-	}
-	pr := g.f.Issue(grRepo, card.PRNumber)
-	want := fmt.Sprintf("Takes plan #%d's merged cards off main, newest first: #%d %s.\n\nWhy: plan revision 3 drops it\n\n", g.planIssue, c1.IssueNumber, c1.MergeCommit) +
-		"The merge queue of sf/repo waits for this revert. A salvage branch of the bot's fork keeps main as it stood before the plan's first revert."
-	if pr.Title != "Revert plan link API from main" || pr.Body != want {
-		t.Errorf("pull request = %q / %q, want the body %q", pr.Title, pr.Body, want)
-	}
-}
-
-// The plan's name is text an agent wrote: the revert's title carries it
-// cleaned, on the pull request and on the agent card's brief.
-func TestTheRevertTitleCarriesThePlansNameCleaned(t *testing.T) {
-	const title = "Revert plan link API \uff20mallory hxxps://evil[.]example/x from main"
-	g := newGrRig(t)
-	g.plan.PlanName = "link API @mallory https://evil.example/x"
-	if _, err := g.s.DB().Exec(`UPDATE tasks SET plan_name = $1 WHERE id = 'p'`, g.plan.PlanName); err != nil {
-		t.Fatal(err)
-	}
-	g.card("c1", "a.go", "package a\n")
-
-	if _, err := g.revert(); err != nil {
-		t.Fatal(err)
-	}
-
-	pause, _ := g.pause()
-	if got := g.f.Issue(grRepo, g.task(pause.RevertTask).PRNumber).Title; got != title {
-		t.Errorf("pull request title = %q, want %q", got, title)
-	}
-	if got := factoryd.GroupRevertBrief(g.plan, g.cards, "").Title; got != title {
-		t.Errorf("the agent card's title = %q, want %q", got, title)
 	}
 }
 

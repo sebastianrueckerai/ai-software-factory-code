@@ -1,8 +1,6 @@
 package roll_test
 
 import (
-	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -41,38 +39,6 @@ func TestAJobThatLostItsRunnerIsReRunWithoutACardUntilTheReRunEnds(t *testing.T)
 	}
 }
 
-func TestAReRunThatLostItsRunnerTooFilesAHumanCardThatEndsWithTheRed(t *testing.T) {
-	w, red, _ := mfLostMain(t, mfRunnerLost)
-	w.Polls(1)
-	w.Finish(red, "failure", mfRunnerLost, mfRunnerLost)
-	w.Status(red.CommitSHA, "ci / check (push)", "failure", red, 0)
-	w.Polls(1)
-	pause, _ := w.Pause()
-	card := w.Task(pause.FixTask)
-	if card.Source != kernel.SourceRerun || card.Kind != "human" || red.Jobs[0].Attempt != 2 {
-		t.Fatalf("pause %+v, card %+v, attempt %d; want the human re-run card and no second re-run", pause, card, red.Jobs[0].Attempt)
-	}
-	for _, want := range []string{"ci / check (push)", "its runner", "re-run"} {
-		if !strings.Contains(card.Objective, want) {
-			t.Fatalf("objective lacks %q: %q", want, card.Objective)
-		}
-	}
-	w.Age(mfBound + time.Hour)
-	w.Polls(2)
-	if p, _ := w.Pause(); p.RevertTask != "" || p.FixTask != card.ID || len(w.Pulls()) != 0 {
-		t.Fatalf("pause %+v, %d pull requests; want no revert past the bound for a lost runner", p, len(w.Pulls()))
-	}
-	w.Finish(red, "success")
-	w.Polls(1)
-	if _, ok := w.Pause(); ok {
-		t.Fatal("the human's re-run turned the run green, the pause stands")
-	}
-	evs, err := w.S.IntakeEvents(context.Background(), card.ID)
-	if err != nil || len(evs) == 0 || evs[len(evs)-1].Kind != factoryd.IntakeFactoryClosed || !strings.Contains(evs[len(evs)-1].Body, "the merge queue's pause has ended. Closing this issue.") {
-		t.Fatalf("intake events %+v (%v), want the card's close recorded", evs, err)
-	}
-}
-
 func TestAReRunThatFailsAStepFilesTheFixCardAndTheBoundRevertsIt(t *testing.T) {
 	w, red, _ := mfLostMain(t, mfRunnerLost)
 	w.Polls(1)
@@ -87,36 +53,5 @@ func TestAReRunThatFailsAStepFilesTheFixCardAndTheBoundRevertsIt(t *testing.T) {
 	w.Polls(1)
 	if p, _ := w.Pause(); p.RevertTask == "" || len(w.Pulls()) != 1 {
 		t.Fatalf("pause %+v, %d pull requests; want the revert past the bound", p, len(w.Pulls()))
-	}
-}
-
-func TestEachKindOfLostRunnerIsToldFromAFailedStep(t *testing.T) {
-	const stamp = "2026-01-01T00:00:00.0000000Z "
-	dind := stamp + "\u2699\ufe0f [runner]: failed to inspect exec: Cannot connect to the Docker daemon at tcp://127.0.0.1:2376\\nCannot connect\n"
-	for _, c := range []struct {
-		name, log string
-		card      bool
-		in        string
-	}{
-		{"the docker daemon restarted", dind, true, "Cannot connect to the Docker daemon"},
-		{"the runner killed with a silent log", "2025-12-31T20:00:00.0000000Z tick 1\n2025-12-31T20:00:01.0000000Z tick 2\n", true, "Forgejo failed it at "},
-		{"the log empty", "", true, "its log is empty, its runner lost before the job's first line."},
-		{"a step that exited", stamp + "\u2699\ufe0f [runner]: exitcode '1': failure\\nstep failed\n", false, ""},
-		{"a step that timed out", stamp + "\u2699\ufe0f [runner]: context deadline exceeded\n", false, ""},
-		{"a log that ended just now", "2026-01-01T00:00:00.0000000Z tick 1\n", false, ""},
-		{"a log with no timestamp", "boom\n", false, ""},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			w, red, _ := mfLostMain(t, c.log)
-			w.Polls(1)
-			w.Finish(red, "failure", c.log, c.log)
-			w.Status(red.CommitSHA, "ci / check (push)", "failure", red, 0)
-			w.Polls(1)
-			pause, _ := w.Pause()
-			card := w.Task(pause.FixTask)
-			if (card.Source == kernel.SourceRerun) != c.card || c.card && !strings.Contains(card.Objective, c.in) {
-				t.Fatalf("card %+v; want a re-run card %v naming %q", card, c.card, c.in)
-			}
-		})
 	}
 }

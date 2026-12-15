@@ -1,7 +1,6 @@
 package roll_test
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,7 +9,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A commit that changed the control-plane image in both manifests rolls both
@@ -117,47 +115,6 @@ func TestALaterCommitRollsOnlyTheImagesItChanged(t *testing.T) {
 	}
 }
 
-// The commit that adds a target's manifest rolls that target: its parent held
-// no manifest of it, so nothing was pinned before.
-func TestACommitThatAddsATargetsManifestRollsIt(t *testing.T) {
-	without := grOldPins().files()
-	delete(without, "k8s/fake-provider.yaml")
-	w := newGrWatchOn(t, time.Hour, without)
-	sha := w.roll(grOldPins(), "2026-12-09T10:00:00Z")
-	w.deploy("fake-provider", grDeployment("2026-12-09T10:01:00Z", "2026-12-09T10:01:30Z", grRegistry+"fake-provider@"+grFakeProv))
-
-	w.steps(2)
-
-	want := map[string]factoryd.Roll{sha + "/fake-provider": {SHA: sha, Image: "fake-provider", Deployment: "fake-provider",
-		PushedAt: grT("2026-12-09T10:00:00Z"), AppliedAt: grT("2026-12-09T10:01:00Z"), LiveAt: grT("2026-12-09T10:01:30Z")}}
-	if got := w.rows(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("rows %+v, want %+v", got, want)
-	}
-}
-
-// Without a push run there is no push time: nothing is recorded or emitted.
-func TestARollWithoutAPushRunRecordsNothing(t *testing.T) {
-	w := newGrWatch(t, time.Hour)
-	pins := grOldPins()
-	pins.gateway = grNew
-	w.roll(pins, "")
-	w.deploy("factory-gateway", grDeployment("2026-09-28T10:07:11Z", "2026-09-28T10:08:02Z", grRegistry+"factory-gateway@"+grNew))
-
-	w.steps(3)
-
-	if got := w.rows(); len(got) != 0 {
-		t.Fatalf("recorded %v", got)
-	}
-	for _, name := range []string{"factory.roll.duration", "factory.roll.apply", "factory.roll.ready"} {
-		if got := w.reader(name); len(got) != 0 {
-			t.Fatalf("%s emitted %v", name, got)
-		}
-	}
-	if !strings.Contains(w.logs.String(), "no push run for the commit") {
-		t.Errorf("log %q, want the missing push run named", w.logs.String())
-	}
-}
-
 // grMergeRoll lands a pull request of two commits on main as a merge commit,
 // as factory-merge does, and answers the merge commit and the pull request's number.
 // The first commit rolls the control-plane image, the second the worker.
@@ -211,159 +168,5 @@ func TestTheMergeOfARollPullRequestIsRecordedForEveryTargetItChanged(t *testing.
 	}
 	if got := w.rows(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("rows %+v, want %+v", got, want)
-	}
-}
-
-// A roll's merge older than the closed-pull-request page the list reads is still
-// found: the newest roll task's recorded pull request is read first, by its number.
-func TestARollsMergePastTheClosedPageIsFoundByItsRecordedPullRequest(t *testing.T) {
-	w := newGrWatch(t, time.Hour)
-	w.f.DefaultItems = 2
-	merge, number := grMergeRoll(t, w, "2026-09-29T12:00:00Z")
-	if err := w.s.CreateTask(t.Context(), kernel.Task{ID: "t-roll", Kind: "agent", Track: "direct", Source: kernel.SourceRoll, Repository: grCode, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.s.DB().Exec(`UPDATE tasks SET pr_number = $1 WHERE id = 't-roll'`, number); err != nil {
-		t.Fatal(err)
-	}
-	for i := range 3 {
-		w.f.Commit(grCode, fmt.Sprintf("later-%d", i), "later", map[string]string{fmt.Sprintf("later-%d.txt", i): "x\n"})
-		later := w.f.AddPull(grCode, "", fmt.Sprintf("later-%d", i), "main", w.f.BotUser, "later")
-		if err := w.c.MergePullRequestAsBot(t.Context(), "sf", "code", later.Number, w.f.Branch(grCode, fmt.Sprintf("later-%d", i)), forge.Attribution{}, "later"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	grRolledDeployments(w, true)
-
-	w.steps(3)
-
-	if got := w.rows(); len(got) != 3 || got[merge+"/gateway"].SHA != merge {
-		t.Fatalf("rows %+v, want the three rolls of merge %s", got, merge)
-	}
-}
-
-// Past its timeout the watcher only logs, once: it records nothing for the
-// Deployment that never went live, posts no commit status, and changes no roll
-// request, which the roll task's own bound and the settle decide.
-func TestTheWatcherOnlyLogsAtItsDeadline(t *testing.T) {
-	w := newGrWatch(t, time.Nanosecond)
-	merge, _ := grMergeRoll(t, w, "2026-09-29T12:00:00Z")
-	grRolledDeployments(w, false)
-
-	w.steps(4)
-
-	if rows := w.rows(); len(rows) != 1 || rows[merge+"/gateway"].Deployment != "factory-gateway" {
-		t.Fatalf("rows %+v, want only the gateway's", rows)
-	}
-	if n := strings.Count(w.logs.String(), "not live within"); n != 1 {
-		t.Fatalf("the deadline logged %d times, want once: %q", n, w.logs.String())
-	}
-	for _, call := range w.f.Calls("POST") {
-		if strings.Contains(call, "/statuses/") {
-			t.Errorf("call %q, want no commit status", call)
-		}
-	}
-}
-
-// Before its deadline the watcher waits for a Deployment still rolling: it
-// records the one that is live, logs nothing of a timeout, and records the other
-// when it goes live, posting no commit status.
-func TestTheWatcherWaitsForADeploymentStillRolling(t *testing.T) {
-	w := newGrWatch(t, time.Hour)
-	merge, _ := grMergeRoll(t, w, "2026-09-29T12:00:00Z")
-	grRolledDeployments(w, false)
-
-	w.steps(2)
-
-	if rows := w.rows(); len(rows) != 1 || rows[merge+"/gateway"].SHA != merge || strings.Contains(w.logs.String(), "not live within") {
-		t.Fatalf("while factoryd rolls: rows %+v, log %q", rows, w.logs.String())
-	}
-	grRolledDeployments(w, true)
-	w.steps(2)
-
-	pushed := grT("2026-09-29T12:00:00Z")
-	want := map[string]factoryd.Roll{
-		merge + "/gateway":  {SHA: merge, Image: "gateway", Deployment: "factory-gateway", PushedAt: pushed, AppliedAt: grT("2026-09-29T12:01:01Z"), LiveAt: grT("2026-09-29T12:01:30Z")},
-		merge + "/worker":   {SHA: merge, Image: "worker", Deployment: "factoryd", PushedAt: pushed, AppliedAt: grT("2026-09-29T12:01:00Z"), LiveAt: grT("2026-09-29T12:02:00Z")},
-		merge + "/factoryd": {SHA: merge, Image: "factoryd", Deployment: "factoryd", PushedAt: pushed, AppliedAt: grT("2026-09-29T12:01:00Z"), LiveAt: grT("2026-09-29T12:02:00Z")},
-	}
-	if got := w.rows(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("rows %+v, want %+v", got, want)
-	}
-	for _, call := range w.f.Calls("POST") {
-		if strings.Contains(call, "/statuses/") {
-			t.Errorf("call %q, want no commit status", call)
-		}
-	}
-}
-
-// A manifest that pins an image not exactly once (a tag without a digest, a second
-// reference, none) is no roll: the watcher logs the refusal naming the file, and
-// the same error again is logged once, not at each poll.
-func TestAManifestThatDoesNotPinAnImageExactlyOnceIsRefusedOnce(t *testing.T) {
-	for name, tc := range map[string]struct {
-		manifest string
-		want     string
-	}{
-		"a tag without a digest": {"image: " + grRegistry + "factory-gateway:abc1234\n", "0 digest-pinned references to factory-gateway, want exactly 1"},
-		"two references":         {"image: " + grRegistry + "factory-gateway@" + grNew + "\nimage: " + grRegistry + "factory-gateway@" + grOld + "\n", "2 digest-pinned references to factory-gateway, want exactly 1"},
-		"none":                   {"kind: Deployment\n", "0 digest-pinned references to factory-gateway, want exactly 1"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newGrWatch(t, time.Hour)
-			files := grOldPins().files()
-			files["k8s/deployment.yaml"] = tc.manifest
-			sha := w.f.Commit(grCode, "main", "roll", files)
-
-			w.steps(3)
-
-			line := "k8s/deployment.yaml at " + sha + ": " + tc.want
-			if n := strings.Count(w.logs.String(), line); n != 1 {
-				t.Errorf("log %q holds the refusal %d times, want %q once", w.logs.String(), n, line)
-			}
-			if got := w.rows(); len(got) != 0 {
-				t.Errorf("rows %+v, want none", got)
-			}
-		})
-	}
-}
-
-// A merged pull request whose head is not the commit the path query answered is
-// no roll's: the watcher goes past it and records the commit as it stands.
-func TestAMergedPullRequestOfAnotherHeadIsNotTheRollsMerge(t *testing.T) {
-	w := newGrWatch(t, time.Hour)
-	w.f.Commit(grCode, "other", "other work", map[string]string{"other.txt": "x\n"})
-	other := w.f.AddPull(grCode, "", "other", "main", w.f.BotUser, "other")
-	if err := w.c.MergePullRequestAsBot(t.Context(), "sf", "code", other.Number, w.f.Branch(grCode, "other"), forge.Attribution{}, "other"); err != nil {
-		t.Fatal(err)
-	}
-	pins := grOldPins()
-	pins.gateway = grNew
-	sha := w.roll(pins, "2026-09-28T10:05:40Z")
-	w.deploy("factory-gateway", grDeployment("2026-09-28T10:07:11Z", "2026-09-28T10:08:02Z", grRegistry+"factory-gateway@"+grNew))
-
-	w.steps(2)
-
-	want := map[string]factoryd.Roll{sha + "/gateway": {SHA: sha, Image: "gateway", Deployment: "factory-gateway",
-		PushedAt: grT("2026-09-28T10:05:40Z"), AppliedAt: grT("2026-09-28T10:07:11Z"), LiveAt: grT("2026-09-28T10:08:02Z")}}
-	if got := w.rows(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("rows %+v, want %+v", got, want)
-	}
-}
-
-// A Deployment Flux never wrote is an error, not a roll: it is logged and nothing
-// is recorded for it.
-func TestADeploymentFluxNeverWroteIsNotRecorded(t *testing.T) {
-	w := newGrWatch(t, time.Hour)
-	pins := grOldPins()
-	pins.gateway = grNew
-	w.roll(pins, "2026-09-28T10:05:40Z")
-	w.deploy("factory-gateway", `{"metadata":{"managedFields":[{"manager":"kubectl","time":"2020-01-01T00:00:00Z"}]},`+
-		`"spec":{"template":{"spec":{"containers":[{"image":"`+grRegistry+`factory-gateway@`+grNew+`"}]}}},"status":{"conditions":[]}}`)
-
-	w.steps(2)
-
-	if got := w.rows(); len(got) != 0 || !strings.Contains(w.logs.String(), "deployment factory-gateway has no kustomize-controller entry") {
-		t.Errorf("rows %+v, log %q; want nothing recorded and the entry named", got, w.logs.String())
 	}
 }

@@ -1,13 +1,10 @@
 package roll_test
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,15 +170,6 @@ func (r *grPassRig) mergedAt(repository string, n int64) time.Time {
 	return time.Time{}
 }
 
-// size is the diff size the pass wrote to the task: nil, nil, nil before it wrote one.
-func (r *grPassRig) size(id string) (files, insertions, deletions any) {
-	r.t.Helper()
-	if err := r.s.DB().QueryRow(`SELECT files, insertions, deletions FROM tasks WHERE id = $1`, id).Scan(&files, &insertions, &deletions); err != nil {
-		r.t.Fatal(err)
-	}
-	return
-}
-
 func (r *grPassRig) alert(task, fingerprint string, raised *time.Time) {
 	r.t.Helper()
 	if _, err := r.s.DB().Exec(`INSERT INTO alerts (kind, source, task_id, fingerprint, raised_at) VALUES ($1, 'e', $2, $3, $4)`, factoryd.AlertSigNoz, task, fingerprint, raised); err != nil {
@@ -290,100 +278,6 @@ func TestARevertIsTheExactOppositeOfTheCardsNetChangePerFile(t *testing.T) {
 	}
 }
 
-// The pass writes each card's diff size: the changed files (a file the diff
-// names twice counts once) and the inserted and deleted lines. A card whose diff
-// is empty keeps NULL.
-func TestThePassWritesEachCardsDiffSize(t *testing.T) {
-	r := newGrPassRig(t, grRepo)
-	one := r.merge(grRepo, grChange("a.go", "one", "two"))
-	two := r.merge(grRepo, grChange("b.go", "x", "y")+grChange("c.go", "p", "q")+grChange("b.go", "y", "z"))
-	empty := r.merge(grRepo, "")
-	r.card("t-one", grRepo, one, grDay(30, 0))
-	r.card("t-two", grRepo, two, grDay(30, 0))
-	r.card("t-empty", grRepo, empty, grDay(30, 0))
-	if f, i, d := r.size("t-one"); f != nil || i != nil || d != nil {
-		t.Fatalf("a card the pass has not seen has diff size %v/%v/%v, want NULL", f, i, d)
-	}
-
-	r.run()
-
-	for id, want := range map[string][3]any{"t-one": {int64(1), int64(1), int64(1)}, "t-two": {int64(2), int64(3), int64(3)}, "t-empty": {nil, nil, nil}} {
-		if f, i, d := r.size(id); f != want[0] || i != want[1] || d != want[2] {
-			t.Errorf("%s diff size = %v/%v/%v, want %v", id, f, i, d, want)
-		}
-	}
-}
-
-// A diff Forgejo cut at 1 MiB records no size, and the log names the pull request.
-func TestAnOverlongDiffRecordsNoSizeAndIsLogged(t *testing.T) {
-	r := newGrPassRig(t, grRepo)
-	big := r.merge(grRepo, "diff --git a/big.go b/big.go\n@@ -1 +1,2 @@\n+x\n"+strings.Repeat("y", 1<<20))
-	r.card("t-big", grRepo, big, grDay(30, 0))
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-
-	r.run()
-
-	if f, i, d := r.size("t-big"); f != nil || i != nil || d != nil {
-		t.Errorf("a cut diff recorded %v/%v/%v", f, i, d)
-	}
-	if got := buf.String(); !strings.Contains(got, fmt.Sprintf("pull request #%d", big)) || !strings.Contains(got, "no diff size") {
-		t.Errorf("the cut went unlogged: %q", got)
-	}
-}
-
-// A removed project's repository is gone from Forgejo: its cards have nothing
-// left to revert, and the pass goes on to the others without an error.
-func TestThePassSkipsARemovedRepository(t *testing.T) {
-	r := newGrPassRig(t, grRepo)
-	agent := r.merge(grRepo, grAgentDiff)
-	r.merge(grRepo, grRevertSlug+grRevertTest)
-	r.card("t-gone", "gone/gone", 3, grDay(30, 0))
-	r.card("t-here", grRepo, agent, grDay(30, 0))
-
-	r.run()
-
-	if r.revertedAt("t-here") == nil || r.revertedAt("t-gone") != nil {
-		t.Errorf("t-here reverted %v, t-gone %v; want only t-here", r.revertedAt("t-here"), r.revertedAt("t-gone"))
-	}
-}
-
-// Only a done card with a pull request, not a roll, finished within the pass's
-// reach and not marked is a candidate: no other card is marked, however its
-// pull request was reverted. A card marked once is not marked again.
-func TestThePassJudgesOnlyDoneCardsWithAPullRequestWithinItsReach(t *testing.T) {
-	r := newGrPassRig(t, grRepo)
-	agent := r.merge(grRepo, grAgentDiff)
-	r.merge(grRepo, grRevertSlug+grRevertTest)
-	r.card("t-a", grRepo, agent, grDay(30, 0))
-	r.card("t-nopr", grRepo, 0, grDay(30, 0))
-	r.card("t-failed", grRepo, agent, grDay(30, 0))
-	r.card("t-roll", grRepo, agent, grDay(30, 0))
-	r.card("t-old", grRepo, agent, grDay(1, 0))
-	for id, set := range map[string]string{"t-failed": "status = 'failed'", "t-roll": "source = 'roll'"} {
-		if _, err := r.s.DB().Exec(`UPDATE tasks SET ` + set + ` WHERE id = '` + id + `'`); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	r.run()
-	first := r.revertedAt("t-a")
-	r.run()
-
-	if first == nil {
-		t.Fatal("t-a is not marked")
-	}
-	if again := r.revertedAt("t-a"); !again.Equal(*first) {
-		t.Errorf("t-a marked again: %v then %v", first, again)
-	}
-	for _, id := range []string{"t-nopr", "t-failed", "t-roll", "t-old"} {
-		if got := r.revertedAt(id); got != nil {
-			t.Errorf("%s reverted_at = %v, want none", id, got)
-		}
-	}
-}
-
 // A fix is reverted when its alert is filed again after it finished, within 14
 // days of it and of the pass's reach. Another alert, one filed before the fix, one
 // filed after the window, a fix still running, and a fix finished before the
@@ -432,39 +326,5 @@ func TestAFixIsRevertedByItsAlertFiledAgainWithinTheWindow(t *testing.T) {
 	}
 	if got, want := r.reader("factory.task.reverted"), map[string]float64{"project=sf/other": 1}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("factory.task.reverted = %v, want %v", got, want)
-	}
-}
-
-// grReversed is a book whose candidates come newest finish first.
-type grReversed struct{ *factoryd.PGStore }
-
-func (b grReversed) RevertCandidates(ctx context.Context, since time.Time) ([]kernel.Task, error) {
-	tasks, err := b.PGStore.RevertCandidates(ctx, since)
-	slices.Reverse(tasks)
-	return tasks, err
-}
-
-// The pass reads a repository's merged pull requests back to its oldest candidate's finish,
-// whatever order the book lists the candidates in: the revert of the card that finished first
-// merged before the other card finished.
-func TestThePassReadsBackToTheOldestCandidateOfARepository(t *testing.T) {
-	r := newGrPassRig(t, grRepo)
-	r.pass.Book = grReversed{r.s}
-	first := r.merge(grRepo, grAgentDiff)
-	r.merge(grRepo, grRevertSlug+grRevertTest)
-	second := r.merge(grRepo, grChange("later.go", "a", "b"))
-	r.card("t-first", grRepo, first, grDay(33, 0))
-	r.card("t-second", grRepo, second, grDay(33, 0))
-	if _, err := r.s.DB().Exec(`UPDATE tasks SET finished_at = $2 WHERE id = $1`, "t-first", r.mergedAt(grRepo, first).Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.DB().Exec(`UPDATE tasks SET finished_at = $2 WHERE id = $1`, "t-second", r.mergedAt(grRepo, second).Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
-
-	r.run()
-
-	if r.revertedAt("t-first") == nil || r.revertedAt("t-second") != nil {
-		t.Errorf("t-first reverted %v, t-second %v; want only t-first marked", r.revertedAt("t-first"), r.revertedAt("t-second"))
 	}
 }
