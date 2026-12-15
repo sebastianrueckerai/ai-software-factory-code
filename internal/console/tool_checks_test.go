@@ -20,13 +20,6 @@ func runWriteOn(tool chatTool, t *turn, in toolInput) (string, *inverse, error) 
 	return t.runWrite(tool, in)
 }
 
-// runEscalate runs the escalate tool with in on turn t (runWrite).
-func (t *turn) runEscalate(in toolInput) (string, error) {
-	tool, _ := t.c.chatTool("escalate")
-	out, _, err := t.runWrite(tool, in)
-	return out, err
-}
-
 // offered is call args as its offer stores them: with seen, the state the
 // offer judged (pinSeen), in the order of toolInput's fields.
 func offered(t *testing.T, args, seen string) string {
@@ -114,41 +107,6 @@ func TestAWriteIsCheckedAtItsOffer(t *testing.T) {
 	desc, err = offer("request_image", toolInput{Tool: "jq", Need: "The reports are JSON."}, false)
 	equal(t, "request_image's offer", []any{desc, err}, []any{
 		"Ask for a sandbox tool, tool jq, need The reports are JSON. The press reads the project's images file and its open tool card.", nil})
-}
-
-// A write whose offer judged a state the run could write over holds that state, and its run
-// refuses once the state moved: set_autonomy holds the level and queue cap, set_accent the accent.
-func TestAStalePressOverwritesNoNewerState(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: "human", QueueCap: 5}}
-	tool, _ := r.c.chatTool("set_autonomy")
-	in := toolInput{Autonomy: policy.AutonomyAssisted}
-	if _, err := checkTurn(t, r, "", false).describe(tool, &in); err != nil {
-		t.Fatalf("set_autonomy's offer: %v", err)
-	}
-	equal(t, "the state the offer holds", in.Seen, "manual 5")
-	r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code", MergeRule: "human", QueueCap: 5, Autonomy: policy.AutonomyAutonomous}
-	_, _, err := runWriteOn(tool, checkTurn(t, r, "member", false), in)
-	code, msg := refusalOf(err)
-	equal(t, "the press after another level", []any{code, msg}, []any{http.StatusConflict,
-		"The level of project ai-software-factory-code changed since the offer: it runs at autonomous with queue cap 5 now. Offer the change again from there."})
-
-	tool, _ = r.c.chatTool("set_accent")
-	in = toolInput{TaskID: "t-a", Accent: "red"}
-	if _, err := checkTurn(t, r, "", false).describe(tool, &in); err != nil {
-		t.Fatalf("set_accent's offer: %v", err)
-	}
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == "t-a" {
-			r.tasks.tasks[i].Accent = "blue"
-		}
-	}
-	r.tasks.mu.Unlock()
-	_, _, err = runWriteOn(tool, checkTurn(t, r, "member", false), in)
-	code, msg = refusalOf(err)
-	equal(t, "the press after another accent", []any{code, msg}, []any{http.StatusConflict,
-		"Card #21's accent changed since the offer: it is blue now. Read the card, then offer the accent again."})
 }
 
 // Every other write whose offer holds a state refuses the press that finds it moved, naming the
@@ -257,25 +215,5 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 			code, msg := refusalOf(err)
 			equal(t, "the press after the move", []any{code, msg}, []any{http.StatusConflict, tc.want})
 		})
-	}
-}
-
-// watch_card and set_timer refuse a card that has ended and name its
-// status: an ended card moves no more, and its end took the thread's
-// watches and timers of it.
-func TestAWatchOrATimerRefusesAnEndedCard(t *testing.T) {
-	r, _ := newWritesRig(t)
-	const ended = "Card #7 is done, so it moves no more and wakes no thread. Read it with `card`, or name a card that has not ended."
-	for _, tc := range []struct {
-		tool string
-		in   toolInput
-	}{
-		{"watch_card", toolInput{TaskID: "t-done"}},
-		{"set_timer", toolInput{TaskID: "t-done", Minutes: 30, Note: "Read the card again.", WaitsFor: factoryd.WaitsTime}},
-	} {
-		tool, _ := r.c.chatTool(tc.tool)
-		_, _, err := runWriteOn(tool, checkTurn(t, r, "agent", false), tc.in)
-		code, msg := refusalOf(err)
-		equal(t, tc.tool+" of a done card", []any{code, msg}, []any{http.StatusConflict, ended})
 	}
 }

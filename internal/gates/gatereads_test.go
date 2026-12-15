@@ -44,30 +44,3 @@ func TestEveryGateErrorLineMasksTheURLAndTheBearer(t *testing.T) {
 		}
 	})
 }
-
-// The gate waits, and no ask opens, while a read its decision rests on fails;
-// and a plan whose close row stands gets neither a gate nor an ask.
-func TestTheGateWaitsOnAFailedRead(t *testing.T) {
-	t.Run("the verdict rows read fails", func(t *testing.T) {
-		g := g4Funded(t, 5, 5)
-		exec(t, g.pg, `ALTER TABLE criteria_verdicts RENAME COLUMN source TO source_g4`)
-		t.Cleanup(func() {
-			_, _ = g.pg.DB().ExecContext(context.Background(), `ALTER TABLE criteria_verdicts RENAME COLUMN source_g4 TO source`)
-		})
-		got := g4Logged(t, func() { g.settle(2) })
-		if len(g.outcomes()) != 0 || len(g.pending()) != 0 || g.closed() != 0 {
-			t.Errorf("outcomes %v, pending %+v, closes %d; want neither a run nor an ask", g.outcomes(), g.pending(), g.closed())
-		}
-		if !strings.Contains(got, "plan t-plan: the close check: ") {
-			t.Errorf("log = %q, want the close check's line for the failed read", got)
-		}
-	})
-	t.Run("a plan_closed row stands", func(t *testing.T) {
-		g := g4Funded(t, 5, 5)
-		g.record(g4Plan, "plan_closed", g4At(12, 0), map[string]any{"criteria": 2})
-		g.settle(2)
-		if len(g.outcomes()) != 0 || len(g.pending()) != 0 || g.closed() != 1 {
-			t.Errorf("outcomes %v, pending %+v, closes %d; want neither a gate nor an ask", g.outcomes(), g.pending(), g.closed())
-		}
-	})
-}

@@ -1,7 +1,6 @@
 package forgetest
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -114,16 +113,6 @@ func (f *Forgejo) Repo(full string) *Repo {
 	return f.repos[full]
 }
 
-// ActionSecret is the Actions secret name of the repository full.
-func (f *Forgejo) ActionSecret(full, name string) string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if r := f.repos[full]; r != nil {
-		return r.Secrets[name]
-	}
-	return ""
-}
-
 // Commit commits files on branch of full, on top of its head (a new
 // branch starts from the default branch's head), and answers the commit.
 func (f *Forgejo) Commit(full, branch, message string, files map[string]string) string {
@@ -133,27 +122,6 @@ func (f *Forgejo) Commit(full, branch, message string, files map[string]string) 
 	if err != nil {
 		f.fatalf("%v", err)
 	}
-	return sha
-}
-
-// CommitSymlink commits a symbolic link at path to target on branch of
-// full, on top of its head, and answers the commit.
-func (f *Forgejo) CommitSymlink(full, branch, message, path, target string) string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	r := f.repos[full]
-	parent := f.git.branch(full, branch)
-	if parent == "" {
-		parent = f.git.branch(full, r.DefaultBranch)
-	}
-	sha, err := f.git.write(full, parent, []change{{Path: path, Content: []byte(target), Mode: "120000"}}, message, "", "")
-	if err == nil {
-		err = f.git.setRef(full, "refs/heads/"+branch, sha)
-	}
-	if err != nil {
-		f.fatalf("%v", err)
-	}
-	f.refreshPulls()
 	return sha
 }
 
@@ -790,9 +758,6 @@ func cmpOr(a, b string) string {
 	}
 	return b
 }
-
-// b64 is s in standard base64.
-func b64(s []byte) string { return base64.StdEncoding.EncodeToString(s) }
 
 var _ = json.Marshal
 

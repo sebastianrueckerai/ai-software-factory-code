@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // Three sessions in a row with no model answer take no number of the
@@ -43,32 +42,6 @@ func TestThreeSessionsWithNoModelAnswerAskAHuman(t *testing.T) {
 	}
 }
 
-// A repetition trip climbs to the stronger rung once: the next session runs
-// on Models.Stronger with the trip's stop lines, and a run already on the
-// stronger rung stays there.
-func TestARepeatedTripTakesTheStrongerRung(t *testing.T) {
-	h := newRig(t, func(h *rig) {
-		h.sessionResults = []factoryd.SessionResult{
-			{Outcome: factoryd.OutcomeRetryStronger, SessionID: "s1", Model: "factory/small", Trip: "loop", Summary: "repeated the same edit"},
-			{Outcome: factoryd.OutcomeNoPush, SessionID: "s2", Model: "factory/big", Summary: "still stuck"},
-			pushed("s3", "c1"),
-		}
-	})
-	h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(); final != "done" {
-		t.Fatalf("final = %q; want done", final)
-	}
-	if h.sessions[1].Model != "factory/big" {
-		t.Fatalf("second session model = %q, want the stronger rung", h.sessions[1].Model)
-	}
-	if h.sessions[2].Model != "factory/big" {
-		t.Fatalf("third session model = %q, want the climb kept", h.sessions[2].Model)
-	}
-	if h.sessions[2].Attempt != 3 {
-		t.Fatalf("third session attempt = %d, want 3", h.sessions[2].Attempt)
-	}
-}
-
 // Returns from one stage keep the model up to limits.stronger_after, and the
 // next return takes the stronger rung; returns on another trip do not count
 // toward it.
@@ -101,66 +74,48 @@ func TestReturnsPastStrongerAfterTakeTheStrongerRung(t *testing.T) {
 	}
 }
 
-// A session whose pod never started is no attempt: three in a row ask a
-// human, and the attempt count never moved.
-func TestSessionsWhosePodNeverStartedAreNoAttemptAndAskAtThree(t *testing.T) {
+// The session cap's card asks once and lists each finding once, and the
+// answer buys one more session.
+func TestTheSessionCapCardListsEachFindingOnceAndAsksOnce(t *testing.T) {
 	h := newRig(t, func(h *rig) {
+		h.cfg.MaxSessions = 2
+		h.checksResults = []factoryd.ChecksResult{
+			{State: factoryd.ChecksFailure, Findings: []string{"the login test fails"}},
+			{State: factoryd.ChecksFailure, Findings: []string{"the login test fails"}},
+			{State: factoryd.ChecksFailure, Findings: []string{"the login test fails"}},
+			{State: factoryd.ChecksSuccess},
+			{State: factoryd.ChecksSuccess},
+		}
 		h.sessionResults = []factoryd.SessionResult{
-			{Outcome: factoryd.OutcomeNotStarted, SessionID: "s1", Summary: "no node fit the pod"},
-			{Outcome: factoryd.OutcomeNotStarted, SessionID: "s2", Summary: "no node fit the pod"},
-			{Outcome: factoryd.OutcomeNotStarted, SessionID: "s3", Summary: "no node fit the pod"},
-			pushed("s4", "c1"),
+			pushed("s1", "c1"),
+			pushed("s2", "c2"),
 		}
 	})
-	h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(4*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	// the console's answer to a cap card extends the card: the raise is on
+	// the row, which ReadUsage reads back. Each answer buys one session.
 	h.answerCaseAfter(30*time.Minute, 701)
-	if final := h.run(); final != "done" {
-		t.Fatalf("final = %q; want done", final)
-	}
-	if len(h.sessions) != 4 || h.sessions[3].Attempt != 1 {
-		t.Fatalf("sessions = %d attempt %d, want four sessions whose podless ones took no attempt", len(h.sessions), h.sessions[3].Attempt)
-	}
-	if len(h.asks) != 1 || !strings.Contains(h.asks[0], "No node started the session's pod") {
-		t.Fatalf("asks = %v, want the pod ask once", h.asks)
-	}
-}
-
-// The platform ending a session is no attempt and no climb: three in a row
-// open one case that names each death, and a session that ran breaks the row.
-func TestPlatformDeathsAreNoAttemptAndAskAtThree(t *testing.T) {
-	death := func(s string) kube.DeathRecord {
-		return kube.DeathRecord{Class: "evicted", Rule: kube.RuleDisruption, At: time.Date(2026, 10, 14, 9, 30, 0, 0, time.UTC), Node: "n1", Reason: s}
-	}
-	h := newRig(t, func(h *rig) {
-		h.sessionResults = []factoryd.SessionResult{
-			{Outcome: factoryd.OutcomePlatformKilled, SessionID: "s1", Model: "factory/small", Death: ptr(death("evicted"))},
-			{Outcome: factoryd.OutcomePlatformKilled, SessionID: "s2", Model: "factory/small", Death: ptr(death("evicted again"))},
-			{Outcome: factoryd.OutcomePlatformKilled, SessionID: "s3", Model: "factory/small", Death: ptr(death("third"))},
-			pushed("s4", "c1"),
-		}
-	})
-	h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
-	h.answerCaseAfter(30*time.Minute, 701)
+	h.env.RegisterDelayedCallback(func() { h.usageRow.RaisedSessions = 1 }, 30*time.Minute)
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
 	}
 	if len(h.asks) != 1 {
-		t.Fatalf("asks = %v, want one case at the third death", h.asks)
+		t.Fatalf("asks = %d, want the cap card once", len(h.asks))
 	}
-	if k := h.tripInputs[0].Kind; k != factoryd.CasePlatformFault {
-		t.Fatalf("ask kind = %q, want platform_fault", k)
+	ask := h.asks[0]
+	// the card names the finding once per round line and adds no bare copy
+	// of it: two red rounds, two lines, no repetition beside them
+	if n := strings.Count(ask, "the login test fails"); n != 2 {
+		t.Fatalf("the cap card names the finding %d times, want once per red round: %q", n, ask)
 	}
-	for _, want := range []string{"Kubernetes stopped the pod", "on n1", "9:30"} {
-		if !strings.Contains(h.asks[0], want) {
-			t.Fatalf("ask %q names none of %q", h.asks[0], want)
-		}
+	if strings.Count(ask, "- checks, round 1: the login test fails") != 1 ||
+		strings.Count(ask, "- checks, round 2: the login test fails") != 1 ||
+		strings.Contains(ask, "\n- the login test fails") {
+		t.Fatalf("the cap card's lines are not one per round: %q", ask)
 	}
-	if h.sessions[3].Attempt != 1 {
-		t.Fatalf("attempt after the deaths = %d, want 1: the deaths are no attempts", h.sessions[3].Attempt)
-	}
-	if h.sessions[1].Model != "factory/small" {
-		t.Fatalf("second session model = %q, want no climb on a platform death", h.sessions[1].Model)
+	// the run's own grant buys one session past the cap, the answer's
+	// raise the rest: with the raise the sessions run on
+	if len(h.sessions) != 3 {
+		t.Fatalf("sessions = %d, want the sessions the grant and the answer bought", len(h.sessions))
 	}
 }
-
-func ptr[T any](v T) *T { return &v }

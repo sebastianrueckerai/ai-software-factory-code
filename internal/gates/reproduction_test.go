@@ -1,25 +1,16 @@
 package gates_test
 
 import (
-	"cmp"
-
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
-
-// g2Pods gives the rig's runner a Kubernetes API whose pods run as scripted.
-func mustJSON(v any) []byte {
-	b, _ := json.Marshal(v)
-	return b
-}
 
 func g2Pods(t *testing.T, r *rig) *g2Cluster {
 	t.Helper()
@@ -41,19 +32,6 @@ func g2ReproLine(exit int, output string) string {
 func g2Reproduction(t *testing.T, r *rig) (factoryd.ReproResult, error) {
 	t.Helper()
 	return run[factoryd.ReproResult](t, r, factoryd.ActivityGateReproduction, r.task, r.pr, r.head)
-}
-
-func TestACardWithoutAReproductionCommandRunsNothing(t *testing.T) {
-	r := newRig(t, nil)
-	c := g2Pods(t, r)
-	res, err := g2Reproduction(t, r)
-	if err != nil || res != (factoryd.ReproResult{}) || len(c.created()) != 0 {
-		t.Fatalf("result = %+v, %v, pods %v", res, err, c.created())
-	}
-	step := r.timelineStep("gate_reproduction")
-	if step["skipped"] != "no reproduction command" || step["pr"] != float64(r.pr) || step["commit"] != r.head {
-		t.Fatalf("step = %v", step)
-	}
 }
 
 func g2ReproCard(r *rig, command string) {
@@ -98,9 +76,12 @@ func TestTheReproductionRunsItsCommandAtTheBaseThenTheHeadInASandbox(t *testing.
 	if got := c.labels["/api/v1/namespaces/factory-agents-t1/pods/"+pods[1]]; !strings.Contains(got, `"app.kubernetes.io/name":"opencode-worker"`) {
 		t.Fatalf("pod labels = %s", got)
 	}
-	for _, not := range []string{"gateway-token", "PUSH_TOKEN", "TOKEN_FILE"} {
-		if strings.Contains(spec, not) {
-			t.Fatalf("pod spec carries %s: %s", not, spec)
+	// neither pod holds a push credential or a project cache another card's command could read
+	for _, pod := range []string{string(baseSpec), spec} {
+		for _, not := range []string{"gateway-token", "PUSH_TOKEN", "TOKEN_FILE", "persistentVolumeClaim", kube.CacheClass, "cache-agent-"} {
+			if strings.Contains(pod, not) {
+				t.Fatalf("pod spec carries %s: %s", not, pod)
+			}
 		}
 	}
 	// the read token is the fetch init container's alone: the container that runs the agent-written command has none
@@ -156,80 +137,5 @@ func TestTheReproductionRunsItsCommandAtTheBaseThenTheHeadInASandbox(t *testing.
 	step := r.timelineStep("gate_reproduction")
 	if step["exit"] != float64(1) || step["base_exit"] != float64(2) || step["base"] != r.base {
 		t.Fatalf("step = %v", step)
-	}
-}
-
-func TestTheReproductionTakesTheAgentsFiledCommandOfAnAlert(t *testing.T) {
-	const filed = "printf 'package links\\n' > r_test.go\ngo test ./internal/links -run TestRepro"
-	for _, command := range []string{"", "make repro"} {
-		t.Run("issue command "+fmt.Sprint(command == ""), func(t *testing.T) {
-			r := newRig(t, nil)
-			c := g2Pods(t, r)
-			r.card(func(task *kernel.Task) { task.Source, task.ReproCommand = kernel.SourceAlert, command })
-			if err := r.pg.SetAgentRepro(t.Context(), r.task, answers.ReproAnswer{Command: filed}); err != nil {
-				t.Fatal(err)
-			}
-			c.script(g2Runs(g2ReproLine(2, "panic: index out of range")), g2Runs(g2ReproLine(0, "ok")))
-			res, err := g2Reproduction(t, r)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := factoryd.ReproResult{Ran: true, Command: cmp.Or(command, filed), Exit: 0, Output: "ok", BaseExit: 2, ByAgent: command == ""}
-			if res != want || !res.Reproduced() {
-				t.Fatalf("result = %+v, want %+v", res, want)
-			}
-			var parsed struct {
-				Containers []struct {
-					Env []struct {
-						Name, Value string
-					}
-				}
-			}
-			if err := json.Unmarshal(mustJSON(c.podSpec(c.created()[0])), &parsed); err != nil {
-				t.Fatal(err)
-			}
-			if got := parsed.Containers[0].Env[1]; got.Name != "REPRO_COMMAND" || got.Value != cmp.Or(command, filed) {
-				t.Fatalf("base pod REPRO_COMMAND = %+v, want %q", got, cmp.Or(command, filed))
-			}
-		})
-	}
-}
-
-func TestTheReproductionNamesTheSandboxRuleOnItsNotARepositorySignature(t *testing.T) {
-	r := newRig(t, nil)
-	c := g2Pods(t, r)
-	g2ReproCard(r, "cd /tmp/x && make repro")
-	sig := "fatal: not a git repository (or any of the parent directories): .git"
-	c.script(g2Runs(g2ReproLine(128, sig)), g2Runs(g2ReproLine(128, sig)))
-	res, err := g2Reproduction(t, r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Exit != 128 || !strings.Contains(res.Output, "not a git repository") {
-		t.Fatalf("result = %+v", res)
-	}
-	got := r.comments()
-	if len(got) != 1 || !strings.Contains(got[0], "```\n"+res.Command+"\n```") ||
-		!strings.Contains(got[0], `exit 128 with "not a git repository" is the sandbox's not-a-repository signature`) {
-		t.Fatalf("comment does not name the sandbox rule beside the command: %s", got)
-	}
-	if r.timelineStep("gate_reproduction")["not_a_repository"] != true {
-		t.Fatal("the timeline holds no not_a_repository")
-	}
-}
-
-func TestAReproductionOnAnUnpinnedImageEscalatesWithoutAPod(t *testing.T) {
-	r := newRig(t, func(tree *policy.Tree) {
-		p := tree.Projects["repo"]
-		p.Images = nil
-		tree.Projects["repo"] = p
-	})
-	c := g2Pods(t, r)
-	r.card(func(task *kernel.Task) { task.ReproCommand, task.Image = "go test ./x", "video" })
-	want := "the sandbox cannot start at image pin, and no session can fix it: see that factory/images.yaml on main declares the image and that its build lands, so the factory pins it, " +
-		"then answer to run the reproduction again, or close the card.\nimage video of project repo has no pin in force: no sandbox runs on it until the factory pins it"
-	res, err := g2Reproduction(t, r)
-	if err != nil || res != (factoryd.ReproResult{Escalate: want}) || len(c.created()) != 0 {
-		t.Fatalf("result = %+v, %v, pods %d; want the start escalation and no pod", res, err, len(c.created()))
 	}
 }

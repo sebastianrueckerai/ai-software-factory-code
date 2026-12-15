@@ -30,12 +30,6 @@ func fakeCapture(t *testing.T, id string, v policy.Version, day string) ([]agent
 	return spans, rec
 }
 
-func captureError(t *testing.T, id string) error {
-	t.Helper()
-	_, _, err := runFake(t, id, loopPolicy(), "Wed Nov 04 2026")
-	return err
-}
-
 func runFake(t *testing.T, id string, v policy.Version, day string) ([]agentdoc.Span, agentdoc.Recorded, error) {
 	t.Helper()
 	fixture, err := filepath.Abs(filepath.Join("testdata", "opencode-serve.sse"))

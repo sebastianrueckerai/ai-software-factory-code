@@ -66,8 +66,7 @@ type fakeKube struct {
 	tokenTaken  chan struct{}                  // closed when a worker endpoint took a push token
 	gate        chan struct{}                  // closed by a test to let a log go on past gateLogs
 	gate2       chan struct{}                  // closed by a test to let a log go on past gate2Logs
-	takeToken   sync.Once
-	nextLogs    []string // the log bodies the next created pods take at their creation, in order
+	nextLogs    []string                       // the log bodies the next created pods take at their creation, in order
 }
 
 // hangLogs in a pod's log body holds the stream there until the reader's
@@ -590,20 +589,6 @@ func (r holdReader) Read([]byte) (int, error) {
 	}
 }
 
-// scriptPods assigns log bodies to the pods created from index start on,
-// in creation order, and unblocks their log streams.
-func (k *fakeKube) scriptPods(start int, bodies ...string) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	for i, body := range bodies {
-		idx := start + i
-		if idx >= len(k.podOrder) {
-			break
-		}
-		k.podOrder[idx].script(body)
-	}
-}
-
 // script assigns p's log body and unblocks its log streams.
 func (p *fakePod) script(body string) {
 	// the worker ends every line it prints
@@ -616,10 +601,6 @@ func (p *fakePod) script(body string) {
 	default:
 		close(p.logsReady)
 	}
-}
-
-func (k *fakeKube) podAt(i int) *fakePod {
-	return k.podOrder[i]
 }
 
 func (k *fakeKube) PersistentVolumes(ctx context.Context) ([]kube.PersistentVolume, error) {

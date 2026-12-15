@@ -136,14 +136,6 @@ func (c *Cloud) Fail(route string, status int, code, message string) {
 	c.faults = append(c.faults, fault{route: route, status: status, code: code, message: message})
 }
 
-// Throttle answers the next request of route 429 rate_limit_exceeded with
-// the Retry-After header.
-func (c *Cloud) Throttle(route, retryAfter string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.faults = append(c.faults, fault{route: route, status: http.StatusTooManyRequests, code: "rate_limit_exceeded", message: "limit of 3600 requests per hour reached", retryAfter: retryAfter})
-}
-
 // HoldDeletes keeps each server deleted from now on in status deleting,
 // still listed and still holding its firewalls, until FinishDeletes.
 func (c *Cloud) HoldDeletes(hold bool) {

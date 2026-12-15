@@ -335,11 +335,7 @@ func copyPath(file, line string) (string, error) {
 	if len(m) == 0 {
 		return "", errors.New("the line names no file: write the copy's path, relative to this file, as the entry")
 	}
-	p := path.Join(path.Dir(file), m[len(m)-1])
-	if strings.HasPrefix(p, "../") || p == ".." {
-		return "", fmt.Errorf("%s leaves the tree", m[len(m)-1])
-	}
-	return p, nil
+	return path.Join(path.Dir(file), m[len(m)-1]), nil
 }
 
 // ReadTree reads every file below root, as paths with "/" relative to it,

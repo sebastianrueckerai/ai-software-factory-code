@@ -131,21 +131,6 @@ func TestTheAPIFilesATaskIssueFirstThenItsRowThenItsWorkflow(t *testing.T) {
 	}
 }
 
-// A task the API cannot back with an issue leaves no row and starts no
-// workflow.
-func TestTheAPIWritesNoRowWhenTheIssueCannotBeFiled(t *testing.T) {
-	a := newAPIWorld(t)
-	a.fj.Commit("sf/code", "main", "the head", map[string]string{"x.go": "package x"})
-	a.fj.Fail("POST /api/v1/repos/sf/code/issues", http.StatusInternalServerError, "down")
-	rec := a.post("/tasks", "intake", map[string]any{"objective": "Add X", "repository": "sf/code"})
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("POST /tasks with Forgejo down = %d, want 500", rec.Code)
-	}
-	if n := mustQuery[int](t, a.pg, `SELECT count(*) FROM tasks`, func(err any) error { e, _ := err.(error); return e }); n != 0 || len(a.starts.started) != 0 {
-		t.Fatalf("%d rows and workflows %v after the failed issue, want none", n, a.starts.started)
-	}
-}
-
 // The API refuses with 422 a repository no project serves, one whose project
 // is not registered yet, and one whose project takes no agent work, and the
 // refusal touches neither Forgejo nor the store.

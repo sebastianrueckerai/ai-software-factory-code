@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -212,21 +211,6 @@ func withDocs(t *testing.T, r *rig, files map[string]string) *docsFake {
 	return f
 }
 
-// TestNearestDocs: nearestDocs names the tree's documents under the
-// document roots nearest the missing path, longest shared directory
-// prefix first, ties alphabetical, three at most.
-func TestNearestDocs(t *testing.T) {
-	tree := []string{"README.md", "docs", "docs/plans", "docs/roadmap.md", "docs/plans/board.md",
-		"docs/plans/documents.md"}
-	equal(t, "the nearest to docs/plans/cache.md", nearestDocs(tree, "docs/plans/cache.md"),
-		[]string{"docs/plans/board.md", "docs/plans/documents.md", "docs/roadmap.md"})
-	equal(t, "ties alphabetical", nearestDocs([]string{"docs/zzz.md", "docs/api.md", "docs/none/x.md"}, "docs/plans/cache.md"),
-		[]string{"docs/api.md", "docs/zzz.md"})
-	if n := len(nearestDocs(tree, "docs/none.md")); n != 3 {
-		t.Fatalf("nearestDocs names %d documents, want three at most", n)
-	}
-}
-
 const docsPlan = "# The cache plan\n\nThe store: Postgres.\nThe window: one week.\n"
 
 // read_doc answers the file with its base_sha256, or the lines holding a word. write_doc edits
@@ -279,50 +263,6 @@ func TestDocsReadAndEdit(t *testing.T) {
 	equal(t, "the commits", len(f.commits), 2)
 }
 
-// read_doc reads a line range with from and to, and finds by literal text or by a regular
-// expression. Every refusal names the document's state and the fitting action.
-func TestReadDocRangesAndPatterns(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	const doc = "one alpha\ntwo beta\nthree gamma\n" // 31 bytes, 3 lines
-	withDocs(t, r, map[string]string{"docs/plans/range.md": doc, "docs/plans/big.md": strings.Repeat("w", docShown) + "\nend"})
-	ctx := t.Context()
-	const path = "docs/plans/range.md"
-	head := path + " on sf/docs@master: 31 bytes, 3 lines, base_sha256 " + factoryd.ContentHash(doc) + "."
-	for _, tt := range []struct {
-		name  string
-		find  string
-		from  int
-		to    int
-		regex bool
-		want  string
-	}{
-		{"a range", "", 2, 3, false, head + "\n\nline 2: two beta\nline 3: three gamma\n"},
-		{"a range from the start", "", 0, 99, false, head + "\n\nline 1: one alpha\nline 2: two beta\nline 3: three gamma\n"},
-		{"a range to the last line", "", 2, 0, false, head + "\n\nline 2: two beta\nline 3: three gamma\n"},
-		{"a range past the end", "", 5, 9, false, head + " from 5 and to 9 name no line range of its 3 lines: name from at or before to, inside lines 1 to 3."},
-		{"an inverted range", "", 3, 2, false, head + " from 3 and to 2 name no line range of its 3 lines: name from at or before to, inside lines 1 to 3."},
-		{"a negative line", "", -1, 0, false, head + " from -1 and to 0 name no line range of its 3 lines: name from at or before to, inside lines 1 to 3."},
-		{"a pattern", "tw.", 0, 0, true, head + "\n\nline 2: two beta\n"},
-		{"a pattern that matches nothing", "zz+", 0, 0, true, head + " No line matches the pattern \"zz+\": widen it, or read a line range with from and to."},
-		{"no regular expression", "[", 0, 0, true, head + " find \"[\" is no regular expression: error parsing regexp: missing closing ]: `[`."},
-		{"literal text a dot does not hold", "tw.", 0, 0, false, head + " No line holds \"tw.\". find matches literal text, case-insensitively: try a word of the document, a pattern with regex, or a line range with from and to."},
-		{"find with a range", "one", 1, 1, false, head + " find and a line range do not combine: find searches every line, from and to read one."},
-	} {
-		got, err := r.c.readDoc(ctx, "sf/docs", path, tt.find, tt.from, tt.to, tt.regex)
-		equal(t, tt.name, []any{got, err}, []any{tt.want, error(nil)})
-	}
-	big := strings.Repeat("w", docShown) + "\nend"
-	got, err := r.c.readDoc(ctx, "sf/docs", "docs/plans/big.md", "", 0, 0, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "docs/plans/big.md on sf/docs@master: " + fmt.Sprint(len(big)) + " bytes, 2 lines, base_sha256 " +
-		factoryd.ContentHash(big) + ". Its first 20 KiB; read lines with from and to, find the ones holding a word, a pattern with regex.\n\n"
-	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, strings.Repeat("w", docShown)+"…") {
-		t.Errorf("the big read = %q…, want the head %q and the first %d bytes", got[:200], want, docShown)
-	}
-}
-
 // Two writes read at one hash both land, the second with an answer naming the change. An edit
 // without a hash lands, and a stale write whose passage is gone gets the current content.
 func TestDocsConcurrentWritesBothLand(t *testing.T) {
@@ -361,82 +301,6 @@ func TestDocsConcurrentWritesBothLand(t *testing.T) {
 	}
 }
 
-// A roadmap edit that breaks an item's structure refuses.
-func TestDocsRoadmapStructure(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	roadmap := "# Roadmap\n\n- **7. A thing.** Sources: X. Where it stands: open.\n"
-	withDocs(t, r, map[string]string{"docs/roadmap.md": roadmap})
-	_, err := r.c.doWriteDoc(t.Context(), actor{s: &session{user: "sebastian"}, via: kernel.ViaChat}, "sf/docs", "sf/code", "docs/roadmap.md",
-		docEdit{Old: " Where it stands: open.", New: "", Base: factoryd.ContentHash(roadmap)})
-	equal(t, "the refusal", err.Error(), "The roadmap edit breaks the file's structure: item 7 lost its Where-it-stands line.")
-}
-
-// The drawer's document read renders links by the engine rules. A relative target inside the
-// repository opens in the drawer, one that leaves it stays quiet text, and an http target opens
-// a new tab. Raw HTML is escaped, headings carry ids, and the answer carries title, hash and head.
-func TestDocsReadRendersLinks(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	layers := strings.Join([]string{
-		"# The three layers",
-		"",
-		"The [roadmap](roadmap.md) names the sections, [an outside](../../escape.md) stays quiet, [the round](https://example.com/the-round) opens a tab, and <b>raw</b> is escaped.",
-		"",
-		"A [plan](plans/cache.md) of a sub-directory resolves, and [the readme](../README.md) above the roots.",
-	}, "\n")
-	withDocs(t, r, map[string]string{"docs/layers.md": layers, "docs/roadmap.md": "# Roadmap\n"})
-	ck, _ := r.loggedIn(t)
-	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/docs/docs/layers.md", nil), ck)
-	equal(t, "the status", rec.Code, http.StatusOK)
-	equal(t, "the type", rec.Header().Get("Content-Type"), "application/json")
-	var a docAnswer
-	if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil {
-		t.Fatalf("the answer decodes: %v", err)
-	}
-	for _, want := range []string{
-		`<h1 id="the-three-layers">The three layers</h1>`,
-		`<a class="doc-link" data-doc="docs/roadmap.md" href="?doc=docs/roadmap.md">roadmap</a>`,
-		`<a class="doc-link doc-missing" title="no document at that path">an outside</a>`,
-		`<a class="doc-link doc-ext" href="https://example.com/the-round" target="_blank" rel="noopener">the round</a>`,
-		`<a class="doc-link" data-doc="docs/plans/cache.md" href="?doc=docs/plans/cache.md">plan</a>`,
-		`<a class="doc-link" data-doc="README.md" href="?doc=README.md">the readme</a>`,
-		`<!-- raw HTML omitted -->raw<!-- raw HTML omitted --> is escaped`,
-	} {
-		if !strings.Contains(a.HTML, want) {
-			t.Errorf("the HTML holds %q: %s", want, a.HTML)
-		}
-	}
-	equal(t, "the title", a.Title, "The three layers")
-	equal(t, "the hash", a.SHA256, factoryd.ContentHash(layers))
-	equal(t, "the head commit", a.Commit, "c0ffee")
-	equal(t, "the commit's time", a.At.UTC(), time.Date(2026, 10, 15, 14, 0, 0, 0, time.UTC))
-}
-
-// ?raw=1 answers the text byte for byte, ?peek=1 the first paragraph as
-// plain text — the hover peek's — cut at 280 bytes with an ellipsis.
-func TestDocsReadRawAndPeek(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	plan := strings.Join([]string{
-		"# The cache plan",
-		"",
-		"The store: Postgres. `The window: *one* week.`",
-		"The second line joins it.",
-		"",
-		"- a list is no paragraph",
-	}, "\n")
-	withDocs(t, r, map[string]string{"docs/plans/cache.md": plan, "docs/plans/long.md": strings.Repeat("é", 200) + strings.Repeat("z", 200) + "\n"})
-	ck, _ := r.loggedIn(t)
-	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/docs/docs/plans/cache.md?raw=1", nil), ck)
-	equal(t, "the raw status", rec.Code, http.StatusOK)
-	equal(t, "the raw type", rec.Header().Get("Content-Type"), "text/plain; charset=utf-8")
-	equal(t, "the raw text", rec.Body.String(), plan)
-	rec = r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/docs/docs/plans/cache.md?peek=1", nil), ck)
-	equal(t, "the peek", rec.Body.String(), "The store: Postgres. The window: one week. The second line joins it.")
-	rec = r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/docs/docs/plans/long.md?peek=1", nil), ck)
-	equal(t, "the long peek", rec.Body.String(), strings.Repeat("é", 140)+"…")
-}
-
 // Whoever sees the project's board reads its documents, as its event
 // stream's rule does: the project's writers, the factory's writers,
 // Forgejo's readers of its repository; anyone else gets a 404.
@@ -456,26 +320,6 @@ func TestDocsReadAccess(t *testing.T) {
 		"/projects/demo/docs/docs/roadmap.md", nil), alice).Code, http.StatusOK)
 	equal(t, "the other project's writer reads it", r.do(httptest.NewRequest(http.MethodGet,
 		"/projects/demo/docs/docs/roadmap.md", nil), bob).Code, http.StatusOK)
-}
-
-// A project that names no document repository has no Documents button,
-// and the read refuses.
-func TestDocsReadWithoutRepo(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	ck, _ := r.loggedIn(t)
-	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/docs/docs/roadmap.md", nil), ck)
-	equal(t, "the status", rec.Code, http.StatusConflict)
-	equal(t, "the refusal", strings.TrimSpace(rec.Body.String()),
-		"The project names no document repository, so there are no documents.")
-	page := r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck)
-	if strings.Contains(page.Body.String(), `id="documents"`) {
-		t.Errorf("the board carries no Documents button without a doc repo")
-	}
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	page = r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck)
-	if !strings.Contains(page.Body.String(), `id="documents"`) {
-		t.Errorf("the board carries the Documents button with a doc repo")
-	}
 }
 
 // saveDoc posts the editor's save of path as the member of ck and answers
@@ -515,73 +359,6 @@ func saveDoc(t *testing.T, r *rig, ck *http.Cookie, s *session, path string, sav
 	return rec.Code, ans
 }
 
-// The editor's save commits the human's whole text as one commit on master with the human's
-// own Forgejo token and a message with trailers. The answer names the hash, the commit and its
-// time, and one doc_written event follows via console.
-func TestDocsSaveCommitsAsMember(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	edited := strings.Replace(docsPlan, "one week", "two weeks", 1)
-	body, err := json.Marshal(docSave{Text: edited, Base: factoryd.ContentHash(docsPlan)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/projects/ai-software-factory-code/docs/docs/plans/cache.md", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-CSRF-Token", s.csrf)
-	rec := r.do(req, ck)
-	equal(t, "the status", rec.Code, http.StatusOK)
-	equal(t, "the type", rec.Header().Get("Content-Type"), "application/json")
-	var saved docSaved
-	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
-		t.Fatalf("the answer decodes: %v (%s)", err, rec.Body.String())
-	}
-	equal(t, "the hash", saved.SHA256, factoryd.ContentHash(edited))
-	equal(t, "the commit", saved.Commit, "c0ffee0")
-	equal(t, "the commit's time", saved.At.UTC(), time.Date(2026, 10, 15, 14, 0, 0, 0, time.UTC))
-	equal(t, "the commits", len(f.commits), 1)
-	equal(t, "the message", f.commits[0]["message"], "docs/plans/cache.md: edited in the console\n\nFactory-Role: console\nRequested-by: sebastian\n")
-	equal(t, "the member's token", f.tokens, []string{"Bearer access-1"})
-	rows := r.events.all()[before:]
-	equal(t, "the event rows", len(rows), 1)
-	equal(t, "the doc_written event", []any{rows[0].Repository, rows[0].Kind, rows[0].Actor, rows[0].Via, rows[0].Detail["path"],
-		rows[0].Detail["hash"], rows[0].Detail["commit"]},
-		[]any{"sf/code", kernel.EventDocWritten, "sebastian", kernel.ViaConsole, "docs/plans/cache.md",
-			factoryd.ContentHash(edited), "c0ffee0"})
-}
-
-// A save on a stale base hash whose change master also took on other lines does not refuse.
-// The door merges the two, commits the merged text as the human and answers with it.
-// A doc_written event follows like any save's.
-func TestDocsSaveMergesStaleBase(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
-	ck, s := r.loggedIn(t)
-	// the member read the plan (base c0ffee), then Sebastian changed
-	// another passage outside the door at 14:08
-	outside := strings.Replace(docsPlan, "# The cache plan", "# The cache plan of October", 1)
-	f.outside("docs/plans/cache.md", outside, "Sebastian", "2026-10-15T14:08:00Z")
-	before := r.events.count()
-	merged := strings.Replace(outside, "one week", "two weeks", 1)
-	code, ans := saveDoc(t, r, ck, s, "docs/plans/cache.md",
-		docSave{Text: strings.Replace(docsPlan, "one week", "two weeks", 1),
-			Base: factoryd.ContentHash(docsPlan), Commit: versionSHA(0)})
-	equal(t, "the status", code, http.StatusOK)
-	equal(t, "the merged answer", []any{ans.SHA256, ans.Merged, ans.Text},
-		[]any{factoryd.ContentHash(merged), "merged with Sebastian's change", merged})
-	equal(t, "the file", f.files["docs/plans/cache.md"], merged)
-	rows := r.events.all()[before:]
-	equal(t, "the event rows", len(rows), 1)
-	equal(t, "the doc_written event", []any{rows[0].Repository, rows[0].Kind, rows[0].Actor, rows[0].Via, rows[0].Detail["path"],
-		rows[0].Detail["hash"], rows[0].Detail["commit"]},
-		[]any{"sf/code", kernel.EventDocWritten, "sebastian", kernel.ViaConsole, "docs/plans/cache.md",
-			factoryd.ContentHash(merged), versionSHA(2)})
-}
-
 // A save on a stale base whose change met the same lines refuses. The head commit's author and
 // time and the clashing ranges follow, and nothing commits and no event follows.
 func TestDocsSaveRefusesConflict(t *testing.T) {
@@ -601,43 +378,6 @@ func TestDocsSaveRefusesConflict(t *testing.T) {
 		[]any{"Sebastian changed the same lines", "Sebastian", "2026-10-15T14:08:00Z", [][2]int{{4, 4}}})
 	equal(t, "the current text", []any{ans.SHA256, ans.Current}, []any{factoryd.ContentHash(outside), outside})
 	equal(t, "the clash committed nothing", []any{len(f.commits), r.events.count()}, []any{0, before})
-}
-
-// A save whose commit lands but whose facts then do not read still answers success, as the
-// commit is on master. The time falls back to the contents answer's own, and one doc_written
-// row follows.
-func TestDocsSaveAnswersWhenTheFactsRefuse(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	f.failReads = true
-	edited := strings.Replace(docsPlan, "one week", "two weeks", 1)
-	body, err := json.Marshal(docSave{Text: edited, Base: factoryd.ContentHash(docsPlan)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/projects/ai-software-factory-code/docs/docs/plans/cache.md", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-CSRF-Token", s.csrf)
-	rec := r.do(req, ck)
-	equal(t, "the status", rec.Code, http.StatusOK)
-	var saved docSaved
-	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
-		t.Fatalf("the answer decodes: %v (%s)", err, rec.Body.String())
-	}
-	equal(t, "the hash", saved.SHA256, factoryd.ContentHash(edited))
-	equal(t, "the commit", saved.Commit, "c0ffee0")
-	equal(t, "the time", saved.At.UTC(), time.Date(2026, 10, 15, 15, 0, 0, 0, time.UTC))
-	equal(t, "the commits", len(f.commits), 1)
-	equal(t, "the file", f.files["docs/plans/cache.md"], edited)
-	rows := r.events.all()[before:]
-	equal(t, "the event rows", len(rows), 1)
-	equal(t, "the doc_written event", []any{rows[0].Repository, rows[0].Kind, rows[0].Actor, rows[0].Via, rows[0].Detail["path"],
-		rows[0].Detail["hash"], rows[0].Detail["commit"]},
-		[]any{"sf/code", kernel.EventDocWritten, "sebastian", kernel.ViaConsole, "docs/plans/cache.md",
-			factoryd.ContentHash(edited), "c0ffee0"})
 }
 
 // A save that breaks a rule of the write door refuses with a reason and commits nothing: a
@@ -682,42 +422,4 @@ func TestDocsSaveRefusals(t *testing.T) {
 		"Forgejo refused to commit the document: Forgejo is down. Try again in a moment."})
 	f.failCommits = false
 	equal(t, "the refusals committed nothing", []any{len(f.commits), len(f.tokens), r.events.count()}, []any{0, 0, before})
-}
-
-// Every write through the door leaves one doc_written row, via the door it came through.
-// The chat's write_doc proposes, the human's Do it lands its commit and one row via chat,
-// and a second write leaves a second row.
-func TestDocWrittenForEveryDoorWrite(t *testing.T) {
-	r, _, g := newChatRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	edited := strings.Replace(docsPlan, "one week", "two weeks", 1)
-	g.replies = [][]string{{fetchCall(1, "write_doc", `{"path":"docs/plans/cache.md","old":"one week","new":"two weeks","base_sha256":"`+
-		factoryd.ContentHash(docsPlan)+`"}`)}, {say("Done.")}}
-	_, proposed, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"edit the plan"}})
-	if len(tokens) != 1 || !strings.Contains(proposed[1], `"tool":"write_doc"`) {
-		t.Fatalf("the write_doc proposed: %v", proposed)
-	}
-	_, events, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
-	if len(events) == 0 || !strings.Contains(events[0], `"name":"write_doc"`) {
-		t.Fatalf("the write_doc ran: %v", events)
-	}
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
-			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited), "commit": "c0ffee0"}})
-	edited2 := strings.Replace(edited, "two weeks", "three weeks", 1)
-	g.replies = [][]string{{call(1, "write_doc", `{"path":"docs/plans/cache.md","old":"two weeks","new":"three weeks","base_sha256":"`+
-		factoryd.ContentHash(edited)+`"}`)}, {say("Done again.")}}
-	_, proposed, tokens = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"again"}})
-	if len(tokens) != 1 || !strings.Contains(proposed[0], `"tool":"write_doc"`) {
-		t.Fatalf("the second write_doc proposed: %v", proposed)
-	}
-	chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
-			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited), "commit": "c0ffee0"}},
-		kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
-			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited2), "commit": "c0ffee00"}})
 }

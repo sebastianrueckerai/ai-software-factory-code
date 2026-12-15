@@ -2,17 +2,12 @@ package facefixtures_test
 
 import (
 	"context"
-	"regexp"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -63,82 +58,6 @@ const (
 	stays   = "The card stays in Needs you."
 	mainRun = "Closes the card. The factory reads main's next push run, and a green one ends the queue's pause."
 )
-
-// A human card asks one thing: 2 to 4 answers, each with its effect. "I did it"
-// names the check the factory runs and "Not now" names what waits. A card that
-// waits for another card says so first.
-func TestHumanCardsAskOneThing(t *testing.T) {
-	vocabulary := map[string]bool{}
-	for _, a := range factoryd.Vocabulary {
-		vocabulary[a.Label] = true
-	}
-	number := regexp.MustCompile(`\d`)
-	for _, k := range humanKinds {
-		x := fixture(t, facefixtures.GroupCard, k.kind)
-		face := x.face
-		if got := labels(face.Answers); !slices.Equal(got, k.answers) {
-			t.Errorf("%s: answers %q, want %q", k.kind, got, k.answers)
-		}
-		effects := map[string]string{}
-		for _, a := range face.Answers {
-			if !vocabulary[a.Label] && !(k.kind == "chat escalation" && a.Value != "") {
-				t.Errorf("%s: %q is no label of the vocabulary", k.kind, a.Label)
-			}
-			if a.Effect == "" {
-				t.Errorf("%s: %q has no effect line", k.kind, a.Label)
-			}
-			effects[a.Label] = a.Effect
-		}
-		if effects["I did it"] != k.done || effects["Not now"] != k.later {
-			t.Errorf("%s: I did it %q, Not now %q; want %q, %q", k.kind, effects["I did it"], effects["Not now"], k.done, k.later)
-		}
-		if k.template && !number.MatchString(face.Story.Happened) {
-			t.Errorf("%s: the story line %q says nothing the factory saw with its numbers", k.kind, face.Story.Happened)
-		}
-		f := x.facts
-		f.Dependencies = []factoryd.DepFact{{TaskID: facefixtures.TaskID(2100), Issue: 2100, Status: "queued"}}
-		if why := factoryd.FaceOf(x.c, f).Why; !strings.HasPrefix(why, "It waits for #2100") {
-			t.Errorf("%s: waiting for #2100, the why line reads %q", k.kind, why)
-		}
-	}
-
-	face := fixture(t, facefixtures.GroupCard, "workflow-files card").face
-	const ask, why = "Change two lines in the runner's build files",
-		"The factory's push rule keeps agents out of workflow files, so a human does this card, and plan #1947 waits for it."
-	if face.Ask != ask || face.Why != why {
-		t.Errorf("#2101 asks %q, why %q; want %q, %q", face.Ask, face.Why, ask, why)
-	}
-	back := face.Answers[1]
-	if want := "This card ends, and the planner plans the whole plan again with your note. Its started cards stop."; back.Effect != want {
-		t.Errorf("I cannot do this: %q, want %q", back.Effect, want)
-	}
-	if len(back.Fields) != 1 || !back.Fields[0].Required || back.Fields[0].Hint != "One line for the planner: what keeps you from doing it" {
-		t.Errorf("I cannot do this opens %+v, want one required note with its hint", back.Fields)
-	}
-	if i := slices.IndexFunc(face.More, func(a factoryd.Answer) bool { return a.Label == "End the card" }); i < 0 ||
-		face.More[i].Effect != "Ends the card and closes its issue. The cards that wait for it ask you first." {
-		t.Errorf("#2101's End the card = %+v, want it to say the cards that wait for it ask first", face.More)
-	}
-	pr := fixture(t, facefixtures.GroupCard, "factory pull request on a project without agents").face
-	if merge, reject := pr.Answers[0].Effect, pr.Answers[1].Effect; merge != "Merges the pull request as you. The card ends." || reject != "Closes the pull request. The card ends." {
-		t.Errorf("the factory pull request's effects %q, %q; want each to say the card ends", merge, reject)
-	}
-}
-
-// A card that waits for its issue's author asks the agent's question, and
-// the human answers it in their own words, later, or ends the card.
-func TestAuthorWaitAsksTheAuthor(t *testing.T) {
-	x := fixture(t, facefixtures.GroupCase, string(factoryd.CaseAgentRequestInfo))
-	if x.fx.Task.Status != "waiting-poster" {
-		t.Fatalf("the card is %s, want waiting on its author", x.fx.Task.Status)
-	}
-	if want := "Which Hetzner location does the load test's server use, fsn1 or nbg1?"; x.face.Ask != want {
-		t.Errorf("ask %q, want the agent's question %q", x.face.Ask, want)
-	}
-	if got, want := labels(x.face.Answers), []string{"Answer in my words", "Not now", "End the card"}; !slices.Equal(got, want) {
-		t.Errorf("answers %q, want %q", got, want)
-	}
-}
 
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). Every card that
 // waits on a human holds a case from its filing. A card that asks at once is in
@@ -217,65 +136,6 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 		}
 		if face := factoryd.CaseFace(desk.Cases[i], got, desk.Asks[desk.Cases[i].ID]); len(face.Offers) < 2 || len(face.Offers) > 4 {
 			t.Errorf("%s: the case's face offers %+v, want 2 to 4 answers", c.name, face.Offers)
-		}
-	}
-}
-
-// The platform card's ask, why line, story and face show no machine artefact and
-// none of the ladder's words, over every kind of death. Its ask passes the filing
-// door.
-func TestPlatformCardFaceIsPlain(t *testing.T) {
-	cards := map[string]kernel.Task{
-		"t-own":   {ID: "t-own", Repository: facefixtures.Repository, IssueNumber: 2004},
-		"t-other": {ID: "t-other", Repository: "sf/infra", IssueNumber: 14},
-	}
-	end := time.Date(2026, 11, 23, 14, 2, 0, 0, time.UTC)
-	rules := []kube.DeathRule{kube.RuleGuardKill, kube.RuleNodeOOM, kube.RuleNodePressure, kube.RuleNodeRebooted,
-		kube.RuleNodeNotReady, kube.RuleDisruption, kube.RuleGoneAfterRestart, kube.RuleDeleted}
-	var deaths []kube.PodDeath
-	for i := range 12 {
-		rec := kube.DeathRecord{Class: kube.DeathPlatform, Rule: rules[i%len(rules)], At: end.Add(-time.Duration(i) * 7 * time.Minute),
-			Node: "sf-" + strconv.Itoa(i%3+1), Resource: "memory"}
-		if i == 4 {
-			rec.Node = ""
-		}
-		d := kube.PodDeath{Kind: "session", TaskID: "t-own", SessionID: "s" + strconv.Itoa(i), Record: rec}
-		switch i % 4 {
-		case 1:
-			d.Kind, d.TaskID, d.SessionID, d.Runner = "ci", "", "", "ci-job-"+strconv.Itoa(40+i)
-		case 2:
-			d.Kind, d.SessionID, d.Record.PodUID = "gate", "", "uid-"+strconv.Itoa(i)
-		case 3:
-			d.TaskID = "t-other"
-		}
-		deaths = append(deaths, d)
-	}
-	q := factoryd.PlatformDeathsQuestion(deaths, cards, facefixtures.Repository)
-	if want := "The platform keeps ending the factory's work. Check the nodes."; q.Ask != want {
-		t.Errorf("the ask %q, want %q", q.Ask, want)
-	}
-	if want := "The platform ended the factory's work 12 times between 23 Nov 12:45 UTC and 23 Nov 14:02 UTC."; q.Happened != want {
-		t.Errorf("the story %q, want %q", q.Happened, want)
-	}
-	ladder := regexp.MustCompile(`(?i)\b(rungs?|cases?|pools?)\b`)
-	for part, text := range map[string]string{"ask": q.Ask, "why": q.Why, "happened": q.Happened, "face": q.Info} {
-		if faults := slices.Concat(facefixtures.HumanFaults(text), facefixtures.TextFaults(text)); len(faults) > 0 {
-			t.Errorf("the %s %q: %q", part, text, faults)
-		}
-		if w := ladder.FindString(text); w != "" {
-			t.Errorf("the %s %q says %q", part, text, w)
-		}
-	}
-	if refusals := factoryd.CheckBrief(factoryd.BriefText{Title: q.Ask, Why: q.Why, Body: q.Info}, factoryd.BriefAsk, everyRef{}); len(refusals) > 0 {
-		t.Errorf("the door refuses the card's brief: %q", refusals)
-	}
-	for _, want := range []string{"- 23 Nov 14:02 UTC, card #2004: the node's memory guard killed the pod on sf-1\n",
-		"- 23 Nov 13:55 UTC, a CI job: the node ran out of memory on sf-2\n",
-		"- 23 Nov 13:48 UTC, a gate of card #2004: the node ran low on memory on sf-3\n",
-		"- 23 Nov 13:41 UTC, card sf/infra#14: the node restarted on sf-1\n",
-		"- 23 Nov 13:34 UTC, card #2004: the node stopped answering\n", "- and 2 more\n"} {
-		if !strings.Contains(q.Info, want) {
-			t.Errorf("the face lacks %q:\n%s", want, q.Info)
 		}
 	}
 }

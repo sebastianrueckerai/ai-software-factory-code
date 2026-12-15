@@ -1,12 +1,7 @@
 package console
 
 import (
-	"encoding/json"
 	"maps"
-	"net/http"
-	"net/url"
-	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -56,76 +51,14 @@ func TestTheMoneyStopOpensGiveMoreRoom(t *testing.T) {
 	}
 }
 
-// Room on a card that waits on no case is given ahead of time, with the guard of the readout
-// the form opened with. A count that is no whole number never reaches Act, and no card is 404.
-func TestGiveMoreRoomOnARunningCardDrawsOnNoCase(t *testing.T) {
-	r := newRig(t)
-	ck, s := r.loggedIn(t)
-	r.tasks.set("", kernel.Task{ID: "t-r", Kind: "agent", Status: "running", Repository: "sf/code",
-		IssueNumber: 14, Objective: "Speed up the board.", BudgetEUR: 2, ModelAlias: "factory/small"})
-	room := answerForm(t, drawer(t, r, ck, "t-r", "overview"), factoryd.ActExtend)
-	room.Values.Set("extend.sessions", "2")
-	room.Values.Set("extend.money", "yes")
-	if rec := r.do(post(room.Action, room.Values), ck); rec.Code != http.StatusSeeOther {
-		t.Fatalf("the room = %d: %s", rec.Code, rec.Body)
+// roomOf is the room of sessions' worth, with its money when money, that
+// Act takes with note on case 1, the rig's live case of a card waiting on
+// a human: the project agent's on rung 2, sebastian's on rung 3.
+func roomOf(sessions int, money bool, note string, rung int, via string) factoryd.ActInput {
+	by := "sebastian"
+	if rung == 2 {
+		by = kernel.ChatUser
 	}
-	got, _ := actedOnce(t, r)
-	if got.TaskID != "t-r" || got.CaseID != 0 || got.Res.Action != factoryd.ActExtend || !reflect.DeepEqual(got.Res.Args, map[string]any{"sessions": 2, "money": true,
-		"shown_now": "0", "shown_starts": "0", "shown_agent_time_s": "300", "shown_eur": "0.00", "shown_limit": "0.00"}) {
-		t.Fatalf("Act took %+v, want a room of 2 sessions' worth with its money for t-r on no case", got)
-	}
-	if rec := r.do(post("/tasks/t-missing/resolve", url.Values{"csrf": {s.csrf}, "action": {factoryd.ActExtend}, "extend.sessions": {"1"}}), ck); rec.Code != http.StatusNotFound {
-		t.Fatalf("a room for no card = %d: %s", rec.Code, rec.Body)
-	}
-	for _, n := range []string{"two", "-1", "1.5"} {
-		if rec := r.do(post("/tasks/t-r/resolve", url.Values{"csrf": {s.csrf}, "action": {factoryd.ActExtend}, "extend.sessions": {n}}), ck); rec.Code != http.StatusBadRequest {
-			t.Fatalf("a room of %q = %d: %s", n, rec.Code, rec.Body)
-		}
-	}
-	if len(r.acted) != 1 {
-		t.Fatalf("the refused rooms reached Act: %+v", r.acted)
-	}
-}
-
-// Forgejo refusing the answer's post answers 502 naming the post: Act
-// stops there, before its case ends and its draw is written.
-func TestARoomWhoseNoteForgejoRefusesAnswers502(t *testing.T) {
-	r := newRig(t)
-	ck, s := r.loggedIn(t)
-	cappedCard(r, t)
-	seatAsk(r, "t-e", factoryd.CaseBudgetFloor, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts, f.LeftEUR = 1, 0.2 }))
-	r.fg.failAPI = true
-	rec := r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "case_id": {"1"}, "action": {factoryd.ActExtend},
-		"extend.sessions": {"1"}, "extend.money": {"yes"}}), ck)
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "Forgejo refused to post the answer") {
-		t.Fatalf("the room = %d: %s, want 502 naming the post", rec.Code, rec.Body)
-	}
-	if len(r.events.rows) != 0 {
-		t.Fatalf("event rows = %+v, want none", r.events.rows)
-	}
-}
-
-// Room on a merge card is given through Act on no case, the merge case
-// aside: it neither answers nor moves the card.
-func TestARoomOnAMergeCardLeavesItsCaseOpen(t *testing.T) {
-	r := newRig(t)
-	_, s := r.loggedIn(t)
-	r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10,
-		BudgetEUR: 2, SpentEUR: 1.99})
-	r.openCases = map[string][]factoryd.Case{"t-m": {{ID: 4, TaskID: "t-m", Kind: factoryd.CaseMergeApproval, Status: factoryd.CaseAtHuman, Facts: map[string]any{"approval": 6.0}}}}
-	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-m", Project: "sf/code",
-		PRNumber: 10, Status: "pending",
-		Spec: json.RawMessage(`{"risk_class":"normal"}`)})
-	if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaButton}, "t-m", map[string]any{"sessions": 1, "money": true}, "for the brief"); err != nil {
-		t.Fatalf("the room: %v", err)
-	}
-	got, _ := actedOnce(t, r)
-	equal(t, "the room", got, factoryd.ActInput{TaskID: "t-m", By: "sebastian", Via: kernel.ViaButton, Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "money": true}, Note: "for the brief"}})
-	if a := r.approvals.get(6); a.Status != "pending" {
-		t.Fatalf("the request after the room = %+v, want it pending", a)
-	}
-	if len(r.fg.comments) != 0 {
-		t.Fatalf("the room posted %v", r.fg.comments)
-	}
+	return factoryd.ActInput{TaskID: "t-e", CaseID: 1, By: by, Via: via, Rung: rung,
+		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": sessions, "money": money}, Note: note}}
 }

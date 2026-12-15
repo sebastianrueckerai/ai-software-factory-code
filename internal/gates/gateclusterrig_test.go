@@ -121,12 +121,6 @@ func (g *g4Rig) record(id, kind string, at time.Time, detail map[string]any) {
 	}
 }
 
-// setStatus moves card id to status; an ended card ends at finished.
-func (g *g4Rig) setStatus(id, status string, finished time.Time) {
-	g.t.Helper()
-	exec(g.t, g.pg, `UPDATE tasks SET status = $2, finished_at = CASE WHEN $2 IN ('done', 'failed', 'closed', 'merged') THEN $3::timestamptz END WHERE id = $1`, id, status, finished)
-}
-
 // revert marks card id reverted at at.
 func (g *g4Rig) revert(id string, at time.Time) {
 	g.t.Helper()
@@ -212,14 +206,6 @@ func (g *g4Rig) pending() []factoryd.ApprovalRequest {
 	return out
 }
 
-const g4Gap = "criteria not met once every card of the plan ended: "
-
-// planTimeline is plan t-plan's timeline, one JSON line per step.
-func (g *g4Rig) planTimeline() string {
-	b, _ := g.objects.Get(g.t.Context(), "sessions/"+g4Plan+"/timeline.jsonl")
-	return string(b)
-}
-
 // gateRuns are the details of the outcome records (not the starts) of the criteria gate on plan t-plan, oldest first.
 func (g *g4Rig) gateRuns() []map[string]any {
 	g.t.Helper()
@@ -243,30 +229,10 @@ func (g *g4Rig) gateRuns() []map[string]any {
 	return out
 }
 
-// mainHead is main's head.
-func (g *g4Rig) mainHead() string { return g.fj.Branch(repoFull, "main") }
-
 // base files the foundation card merged and the integration card in status, with the plan done.
 func (g *g4Rig) base(status string, withPR bool) {
 	g.t.Helper()
 	g.card("card-foundation", "foundation", "done", g4At(9, 0))
 	g.merged("card-foundation", "h1", g4At(9, 0))
 	g.integ(status, withPR)
-}
-
-// timelineStep is the last step named step of plan id's timeline.
-func (g *g4Rig) timelineStep(id, step string) map[string]any {
-	g.t.Helper()
-	b, _ := g.objects.Get(g.t.Context(), "sessions/"+id+"/timeline.jsonl")
-	var last map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		var m map[string]any
-		if err := jsonUnmarshal(line, &m); err == nil && m["step"] == step {
-			last = m
-		}
-	}
-	if last == nil {
-		g.t.Fatalf("no %s step on %s's timeline: %s", step, id, b)
-	}
-	return last
 }

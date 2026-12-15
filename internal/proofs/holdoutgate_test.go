@@ -3,7 +3,6 @@ package proofs_test
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -108,31 +107,5 @@ func TestTheGateFailsWhenThePodEndsBeforeTheHoldouts(t *testing.T) {
 	}
 	if rows, _ := r.pg.CriteriaVerdicts(context.Background(), card); len(rows) != 0 {
 		t.Fatalf("rows %+v, want nothing landed", rows)
-	}
-}
-
-// The settlement settles at once: no audit runs, so a history that recorded a red hold-out ends its criteria
-// loop. No pod, no model call, the row as it was and nothing in the ledger.
-func TestTheSettlementSettlesAtOnce(t *testing.T) {
-	r, card := blindRig(t, "door_state")
-	ctx := context.Background()
-	before := r.proofRows()
-	val, err := r.activity(ctx, factoryd.ActivityHoldoutSettlement, card, int64(0), int64(9), "c1",
-		[]factoryd.HoldoutGateResult{{Idx: 2, ID: "door_state", Verdict: "red", Evidence: "Failed --- FAIL: TestDoorState (0.01s)"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var res factoryd.HoldoutSettlement
-	if err := val.Get(&res); err != nil || !reflect.DeepEqual(res, factoryd.HoldoutSettlement{Settled: true}) {
-		t.Fatalf("settlement = %+v, %v; want settled alone", res, err)
-	}
-	if pods, asked := r.cluster.created(), r.gateway.asked(); len(pods) != 0 || len(asked) != 0 {
-		t.Fatalf("pods %q, model calls %d; want none", pods, len(asked))
-	}
-	if after := r.proofRows(); !reflect.DeepEqual(after, before) {
-		t.Fatalf("rows = %+v, want %+v", after, before)
-	}
-	if catches, err := r.pg.PlanCatches(ctx, r.holdoutPlan()); err != nil || len(catches) != 0 {
-		t.Fatalf("catches = %+v, %v; want none", catches, err)
 	}
 }

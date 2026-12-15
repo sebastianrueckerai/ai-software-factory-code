@@ -2,7 +2,6 @@ package digest_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -68,11 +67,6 @@ func exec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
 	if _, err := s.DB().ExecContext(t.Context(), q, args...); err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
-}
-
-func queryRow(t *testing.T, db *sql.DB, q string, args ...any) *sql.Row {
-	t.Helper()
-	return db.QueryRowContext(t.Context(), q, args...)
 }
 
 func mustJSON(v any) json.RawMessage {

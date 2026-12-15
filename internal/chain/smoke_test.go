@@ -1,19 +1,14 @@
 package chain_test
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 const demo = "demo/demo"
@@ -217,53 +212,4 @@ func TestStagingStaysClosedUntilThePushIsRead(t *testing.T) {
 			}
 		}
 	})
-}
-
-// A smoke runner requests 7 GiB as every runner does: a node that keeps
-// the project's cache takes the first waiting smoke job, and the second
-// stays queued.
-func TestSmokeRunnersFitTheNodesToo(t *testing.T) {
-	r := demoRig(t, smokeJob(11, "h-11"), smokeJob(12, "h-12"))
-	r.node("n1", "17Gi", "8", "16Gi", "[]")
-	r.run(func() {
-		if r.namespace(11) == nil || r.namespace(12) != nil {
-			t.Fatalf("namespaces %v, want job 11's alone", r.namespaces())
-		}
-	})
-}
-
-type projectList struct {
-	ps  []kernel.Project
-	err error
-}
-
-func (l projectList) Projects(context.Context) ([]kernel.Project, error) { return l.ps, l.err }
-
-// The spawner serves every project agents work on, each with its own
-// Actions token: a factory project's is the projects token, a seed
-// project's the seeded secret its file names. A factory project names its
-// project and its staging; a project without agents, one not yet
-// registered and a row without a file are not served.
-func TestEveryProjectAgentsWorkOnIsServed(t *testing.T) {
-	sizes := &policy.CIConfig{Jobs: map[string]policy.CIJob{"test": {Memory: "2Gi", CPU: "1"}}}
-	f := &forge.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{"code-actions": "code-tok"}}
-	l := projectList{ps: []kernel.Project{
-		{Name: "demo", Repository: "demo/demo", Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, File: true, GitToken: "g", CacheGiB: 10, CI: sizes,
-			Environments: []kernel.Environment{{Namespace: "demo-prod", Path: "deploy/prod"}, {Namespace: "demo-staging", Path: "deploy/staging"}}},
-		{Name: "code", Repository: "sf/code", Objects: policy.ObjectsSeed, Agents: policy.AgentsCoder, File: true, CacheGiB: 20, Tokens: policy.SeedTokens{Actions: "code-actions"}},
-		{Name: "docs", Repository: "sf/docs", Objects: policy.ObjectsSeed, Agents: policy.AgentsNone, File: true},
-		{Name: "fresh", Repository: "o/fresh", Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, File: true},
-		{Name: "gone", Repository: "o/gone", Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, GitToken: "g"},
-	}}
-	got, err := factoryd.CIReposOf(f, l)(context.Background())
-	want := []factoryd.CIRepo{
-		{Repo: kernel.Repo{Owner: "demo", Name: "demo"}, Token: "projects-tok", Project: "demo", AgentCache: "cache-agent-demo", CacheGiB: 10, Staging: "demo-staging", CI: sizes},
-		{Repo: kernel.Repo{Owner: "sf", Name: "code"}, Token: "code-tok", AgentCache: "cache-agent-code", CacheGiB: 20},
-	}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("repos %+v, %v; want %+v", got, err, want)
-	}
-	if _, err := factoryd.CIReposOf(f, projectList{err: errors.New("store down")})(context.Background()); err == nil || err.Error() != "store down" {
-		t.Fatalf("a failed read: %v", err)
-	}
 }

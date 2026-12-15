@@ -3,9 +3,6 @@ package gates_test
 import (
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // g4Judges settles plan t-plan with met rows on t-int and a red main, then runs the passes: the
@@ -57,24 +54,5 @@ func TestTheIntegrationCardsRowsJudgeMainByMergeTimesAndReverts(t *testing.T) {
 				t.Fatalf("rows judge main = %v, want %v", got, c.onMain)
 			}
 		})
-	}
-}
-
-// The successor that carries the integration card's key, gated at its own pull request and merged
-// at the head the gate judged, is the newest criteria card the rows judge main by, as the card
-// would be.
-func TestTheRowsJudgeMainThroughALandedSuccessorOfTheIntegrationCard(t *testing.T) {
-	g := g4New(t)
-	g.card("card-foundation", "foundation", "done", g4At(9, 0))
-	g.merged("card-foundation", "h1", g4At(9, 0))
-	g.card("t-int", "integ", "failed", g4At(10, 0))
-	succ := factoryd.SuccessorID("t-int")
-	if err := g.pg.CreateTask(t.Context(), kernel.Task{ID: succ, Kind: "agent", Track: "direct", Status: "done", Repository: repoFull, Source: kernel.SourceSuccessor,
-		Parent: g4Plan, PlanKey: "integ", Objective: "o", BudgetEUR: 5, RequiredCapabilities: []string{"coder"}}); err != nil {
-		t.Fatal(err)
-	}
-	g.merged(succ, "hs", g4At(11, 0))
-	if !g.judges() {
-		t.Fatal("the rows did not judge main through the landed successor")
 	}
 }

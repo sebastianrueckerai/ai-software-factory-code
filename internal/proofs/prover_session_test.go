@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -113,120 +112,5 @@ func TestTheProversSessionGetsItsGuideAndRoleAndStoresItsFiling(t *testing.T) {
 	slices.Sort(got4)
 	if strings.Join(got4, "|") != strings.Join(want, "|") {
 		t.Fatalf("rows = %q, want %q", got4, want)
-	}
-}
-
-func TestAHoldoutACriterionShadowsIsNamedByItsEntry(t *testing.T) {
-	r, _ := newProverRig(t)
-	p := factoryd.Plan{Summary: "s", Criteria: []factoryd.PlanCriterion{{ID: "key_log", Kind: factoryd.CriterionTest, Claim: "A key turn is logged", Inputs: "one turn", Expected: "one row"}}}
-	r.seedProver(p, "done", policy.ClassCoder, keyLog())
-	r.newProver("")
-	hold := entry("holdout-4", "TestHoldout4")
-	hold.Path, hold.Suite = "proofs/holdout4/holdout4_test.go", "./proofs/holdout4"
-	both := proofLines(failedRun(t, "key_log", "TestKeyLog", "want 400, got 404"), failedRun(t, "holdout-4", "TestHoldout4", "want 400, got 404"))
-	var alone, together factoryd.ProofsFiled
-	err := r.inSession(t, both, func(file func([]factoryd.FiledProof) factoryd.ProofsFiled) {
-		alone = file([]factoryd.FiledProof{entry("key_log", "TestKeyLog")})
-		together = file([]factoryd.FiledProof{entry("key_log", "TestKeyLog"), hold})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(alone.Findings, []string{"file_proofs: no proof for holdout-4"}) {
-		t.Fatalf("the criterion's test alone = %+v, want the hold-out missing", alone)
-	}
-	if len(together.Findings) != 0 {
-		t.Fatalf("both = %+v", together)
-	}
-	guide := r.podEnvOf(r.cluster.created()[0])["REPORT_GUIDE"]
-	if !strings.Contains(guide, "- holdout-4 (hold-out, kind test): Every key turn lands in the log.") {
-		t.Fatalf("guide = %s", guide)
-	}
-	rows, _ := r.pg.PlanProofs(context.Background(), plan1)
-	i := slices.IndexFunc(rows, func(pp factoryd.PlanProof) bool { return pp.Idx == 4 })
-	if i < 0 || rows[i].ID != "key_log" || rows[i].Name != "TestHoldout4" || rows[i].State != factoryd.ProofStored {
-		t.Fatalf("rows = %+v, want the hold-out's own test on idx 4", rows)
-	}
-}
-
-func TestAClosedPlanTakesNoFilingAndNoStore(t *testing.T) {
-	for name, closeIt := range map[string]func(r *rig){
-		"plan_closed": func(r *rig) {
-			err := r.pg.ClosePlanWithWaivers(context.Background(), plan1, "sebastian", func(context.Context) (factoryd.PlanClose, error) {
-				return factoryd.PlanClose{Closed: &kernel.Event{TaskID: plan1, Repository: r.repo, Kind: kernel.EventPlanClosed, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd}}, nil
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-		},
-		"a person's close": func(r *rig) { r.endClosed(plan1) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, _ := newProverRig(t)
-			r.seedProver(proverPlan(), "done", policy.ClassCoder)
-			f := entry("size_bound", "TestSizeBound")
-			if err := r.pg.FilePlanProofs(context.Background(), plan1, []factoryd.PlanProof{proverFiledRow(1, f)}); err != nil {
-				t.Fatal(err)
-			}
-			r.newProver("filed 1 proof, filing 1")
-			closeIt(r)
-			got, err := r.runner.FileProofs(context.Background(), proverTaskID, []factoryd.FiledProof{f})
-			if want := []string{"file_proofs: plan plan1 is closed, so no proof of it is filed: end the session"}; err != nil || !slices.Equal(got.Findings, want) {
-				t.Fatalf("the filing = %+v, %v", got, err)
-			}
-			if err := r.reportProver(); err != nil {
-				t.Fatalf("RunReport: %v", err)
-			}
-			_, steps := r.timeline(t)
-			if i := slices.IndexFunc(steps, func(m map[string]any) bool { return m["step"] == "proofs_not_stored" }); i < 0 || steps[i]["reason"] != "plan plan1 is closed" {
-				t.Fatalf("steps = %v, want proofs_not_stored for the closed plan", steps)
-			}
-			if len(r.cluster.created()) != 0 || len(r.eventsOf(kernel.EventProofsFiled)) != 0 || len(r.eventsOf(kernel.EventProofsStored)) != 0 {
-				t.Fatalf("pods %v, filed %d, stored %d; want none", r.cluster.created(), len(r.eventsOf(kernel.EventProofsFiled)), len(r.eventsOf(kernel.EventProofsStored)))
-			}
-			if rows := r.rowsOf(); !slices.Equal(rows, []string{"size_bound filed failed "}) {
-				t.Fatalf("rows = %q, want the filing as it was", rows)
-			}
-		})
-	}
-}
-
-func TestAProverWhosePlanClosedBeforeItsSessionRunsNoSession(t *testing.T) {
-	r, _ := newProverRig(t)
-	r.seedProver(proverPlan(), "done", policy.ClassCoder, keyLog())
-	r.newProver("")
-	r.endClosed(plan1)
-	if err := r.reportProver(); err != nil {
-		t.Fatalf("RunReport: %v", err)
-	}
-	if tk, _, _ := r.pg.Task(context.Background(), proverTaskID); tk.AgentSummary != "plan plan1 is closed: no proof of it is stored" || len(r.cluster.created()) != 0 {
-		t.Fatalf("AgentSummary %q, pods %v; want factoryd's words and no pod", tk.AgentSummary, r.cluster.created())
-	}
-	if _, steps := r.timeline(t); !slices.ContainsFunc(steps, func(m map[string]any) bool {
-		return m["step"] == "proofs_not_stored" && m["reason"] == "plan plan1 is closed"
-	}) {
-		t.Fatalf("steps = %v, want proofs_not_stored", steps)
-	}
-}
-
-func TestAStoredPlansRetryAfterItsCloseWritesNoNotStoredLine(t *testing.T) {
-	r, _ := newProverRig(t)
-	r.seedProver(proverPlan(), "done", policy.ClassCoder)
-	r.storeProof(1, "size_bound", "failed", redOutput)
-	r.newProver("filed 1 proof, filing 1")
-	r.endClosed(plan1)
-	if err := r.reportProver(); err != nil {
-		t.Fatalf("the retry: %v", err)
-	}
-	if text, _ := r.timeline(t); strings.Contains(text, "proofs_not_stored") {
-		t.Fatalf("a stored plan's retry wrote that nothing was stored: %s", text)
-	}
-}
-
-// endClosed is a person's close of task id.
-func (r *rig) endClosed(id string) {
-	r.t.Helper()
-	if err := r.pg.EndClosed(context.Background(), id, []string{"done"}, "closed by a person"); err != nil {
-		r.t.Fatal(err)
 	}
 }

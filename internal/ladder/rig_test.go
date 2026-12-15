@@ -28,9 +28,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
-// at is a Monday 05:40 Berlin, before the day's clock.
-var at = time.Date(2026, 10, 12, 5, 40, 0, 0, time.UTC)
-
 const (
 	codeProject = "ai-software-factory-code"
 	demoProject = "demo-app"
@@ -380,14 +377,6 @@ func (w *world) task(id, status string, change ...func(*kernel.Task)) kernel.Tas
 		w.t.Fatal(err)
 	}
 	return task
-}
-
-// caseRow is a case's columns as the store holds them.
-type caseRow struct {
-	id     int64
-	taskID string
-	kind   factoryd.CaseKind
-	status string
 }
 
 func (w *world) openCase(kind factoryd.CaseKind, taskID, problem string) factoryd.Case {

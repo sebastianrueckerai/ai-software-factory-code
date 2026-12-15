@@ -218,12 +218,6 @@ func (r *rkRig) closePlan(repository, id string, at time.Time) {
 	}
 }
 
-// fix is a merged fixing card of demoRepo.
-func (r *rkRig) fix(id, source string, issue int64, merged time.Time) {
-	r.t.Helper()
-	r.task(kernel.Task{ID: id, Source: source, IssueNumber: issue, Repository: rkDemo, Status: "merged", MergeCommit: "f" + id, FinishedAt: &merged})
-}
-
 func (r *rkRig) at(h, m int) { r.now = rkAt(h, m) }
 
 func (r *rkRig) pass() {
@@ -299,26 +293,6 @@ func (r *rkRig) card(repository string) (kernel.Task, factoryd.HumanQuestion) {
 	return card, q
 }
 
-func (r *rkRig) hasCard(repository string) bool {
-	_, ok, err := r.s.ChainCard(context.Background(), repository, kernel.SourceProductionHeld)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	return ok
-}
-
-// face gives the ask card the issue its face is filed as: a standing ask
-// that has one hears of each fix there. It answers the issue's number.
-func (r *rkRig) face(repository string) int64 {
-	r.t.Helper()
-	card, _ := r.card(repository)
-	is := r.f.AddIssue(repository, r.f.BotUser, "Production is held", "body")
-	if _, err := r.s.DB().Exec(`UPDATE tasks SET issue_number = $2, status = 'waiting-human' WHERE id = $1`, card.ID, is.Number); err != nil {
-		r.t.Fatal(err)
-	}
-	return is.Number
-}
-
 // standingAsk is an ask card of repository with its issue open, as the
 // hold's face leaves it, created at created.
 func (r *rkRig) standingAsk(repository string, created time.Time) int64 {
@@ -375,11 +349,6 @@ func (r *rkRig) reruns(repository string) []int64 {
 	return out
 }
 
-// refuse makes Forgejo answer status to the requests of pattern.
-func (r *rkRig) refuse(pattern string, status int) {
-	r.f.Fail(pattern, status, `{"message":"refused"}`)
-}
-
 // endedHold is a hold of demoRepo since 10:00 whose plan closed: its promote
 // job told held at told, ask standing on its issue, at 18:00. Run 21 and run
 // 22 have the jobs checks and promote. It answers the ask's issue.
@@ -425,42 +394,6 @@ const (
 	rkPlanLine = "- plan #12: 2 of 4 cards merged; waits on #45 (failed), #46 (queued)."
 )
 
-// closedAsk is a hold ask of demoRepo that closed at closed.
-func (r *rkRig) closedAsk(id string, asked, closed time.Time) {
-	r.t.Helper()
-	r.task(kernel.Task{ID: id, Kind: "human", Source: kernel.SourceProductionHeld, Status: "closed", Repository: rkDemo, FinishedAt: &closed})
-	if _, err := r.s.DB().Exec(`UPDATE tasks SET created_at = $2 WHERE id = $1`, id, asked); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
-// factoryCloses are the words of factoryd's closes of card id that had no
-// issue.
-func (r *rkRig) factoryCloses(id string) []string {
-	r.t.Helper()
-	rows, err := r.s.IntakeEvents(context.Background(), id)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	var out []string
-	for _, e := range rows {
-		if e.Kind == factoryd.IntakeFactoryClosed && e.CommentID == 0 {
-			out = append(out, e.Body)
-		}
-	}
-	return out
-}
-
-// taskOf reads card id.
-func (r *rkRig) taskOf(id string) kernel.Task {
-	r.t.Helper()
-	t, ok, err := r.s.Task(context.Background(), id)
-	if err != nil || !ok {
-		r.t.Fatalf("task %s: %v, found %v", id, err, ok)
-	}
-	return t
-}
-
 // rkEventIs compares the fact an event states: its place, kind, who, when
 // and detail, not the row's id.
 func rkEventIs(got, want kernel.Event) bool {
@@ -472,56 +405,5 @@ func (r *rkRig) reopenPlan(id string) {
 	r.t.Helper()
 	if _, err := r.s.DB().Exec(`DELETE FROM events WHERE task_id = $1 AND kind = 'plan_closed'`, id); err != nil {
 		r.t.Fatal(err)
-	}
-}
-
-// withdrawn are the question_withdrawn rows of card id and the withdrawn
-// cases of it, as their reasons.
-func (r *rkRig) withdrawn(id string) (rows []kernel.Event, reasons []string) {
-	r.t.Helper()
-	ctx := context.Background()
-	rows, err := r.s.TaskEventsOfKind(ctx, id, kernel.EventQuestionWithdrawn, 100)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	cases, err := r.s.CasesOf(ctx, id)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	for _, c := range cases {
-		if c.Status == factoryd.CaseWithdrawn && c.Resolution != nil {
-			reasons = append(reasons, c.Resolution.Reason)
-		}
-	}
-	return rows, reasons
-}
-
-// openCase opens a case on card id, as the filed ask has.
-func (r *rkRig) openCase(id string) {
-	r.t.Helper()
-	if _, _, err := r.s.OpenCase(context.Background(), factoryd.Case{TaskID: id, Repository: rkDemo, Kind: factoryd.CaseOther, StateKey: "k", Problem: "Production is held."}); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
-// refuseFacts makes the database refuse every production_released row, as a
-// store that fails the fact's write; allowFacts takes it back.
-func (r *rkRig) refuseFacts() {
-	r.t.Helper()
-	for _, q := range []string{
-		`CREATE OR REPLACE FUNCTION rk_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused production_released'; END $$`,
-		`DROP TRIGGER IF EXISTS rk_refuse ON events`,
-		`CREATE TRIGGER rk_refuse BEFORE INSERT ON events FOR EACH ROW WHEN (NEW.kind = 'production_released') EXECUTE FUNCTION rk_refuse()`,
-	} {
-		if _, err := r.s.DB().Exec(q); err != nil {
-			r.t.Fatal(err)
-		}
-	}
-	r.t.Cleanup(r.allowFacts)
-}
-
-func (r *rkRig) allowFacts() {
-	if _, err := r.s.DB().Exec(`DROP TRIGGER IF EXISTS rk_refuse ON events`); err != nil {
-		r.t.Error(err)
 	}
 }

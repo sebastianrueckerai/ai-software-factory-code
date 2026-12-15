@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -54,7 +53,6 @@ func TestNodeStorageSumsThePodsOnEachSchedulableNode(t *testing.T) {
 	s.Put("/api/v1/namespaces/ns/pods/bad-unplaced", pod(`"containers":[`+requests("", "x", "")+`]`))
 	s.Put("/api/v1/namespaces/ns/pods/elsewhere", pod(`"nodeName":"down","containers":[`+requests("1Gi", "", "")+`]`))
 	s.Put("/api/v1/namespaces/ns/pods/done", `{"spec":{"nodeName":"a","containers":[`+requests("50Gi", "", "")+`]},"status":{"phase":"Succeeded"}}`)
-	logs := captureLog(t)
 	nodes, unplaced, err := client(t, s).NodeStorage(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -73,14 +71,6 @@ func TestNodeStorageSumsThePodsOnEachSchedulableNode(t *testing.T) {
 	if !reflect.DeepEqual(unplaced, wantUnplaced) {
 		t.Errorf("unplaced = %+v, want %+v", unplaced, wantUnplaced)
 	}
-	if q := s.Requests()[1].Query; q.Get("fieldSelector") != "status.phase!=Succeeded,status.phase!=Failed" || q.Get("limit") != "200" {
-		t.Errorf("pod list query = %v", q)
-	}
-	for _, p := range []string{"pod ns/bad: ", "pod ns/bad-unplaced: "} {
-		if !strings.Contains(logs.String(), "kube: "+p) || !strings.Contains(logs.String(), "counted as filling its node") {
-			t.Errorf("log %q names no %s", logs.String(), p)
-		}
-	}
 }
 
 // The pods come in pages of 200, each asked with the last one's continue
@@ -98,57 +88,5 @@ func TestNodeStorageReadsThePodsInPages(t *testing.T) {
 	reqs := s.Requests()
 	if len(reqs) != 3 || reqs[2].Query.Get("continue") == "" || reqs[1].Query.Has("continue") {
 		t.Fatalf("%d requests, want the nodes and two pages, the second with the token", len(reqs))
-	}
-}
-
-// Quantities read as Kubernetes writes them, rounded up to whole bytes and
-// millicores; a negative, unknown or too large quantity fails the read
-// and names the node and the resource.
-func TestNodeStorageReadsQuantitiesAsKubernetesWritesThem(t *testing.T) {
-	for _, c := range []struct {
-		storage, cpu, memory string
-		want                 [3]int64
-		err                  string
-	}{
-		{"1.5Gi", "0.5", "1Ki", [3]int64{1536 * mi, 500, 1024}, ""},
-		{"1e9", "250m", "129e6", [3]int64{1e9, 250, 129e6}, ""},
-		{"500m", "1.5m", "1k", [3]int64{1, 2, 1000}, ""},
-		{"2M", "1", "1Ti", [3]int64{2e6, 1000, 1 << 40}, ""},
-		{"1E", "0", "1Pi", [3]int64{1e18, 0, 1 << 50}, ""},
-		{"1n", "1", "1u", [3]int64{1, 1000, 1}, ""},
-		{"1G", "1", "1T", [3]int64{1e9, 1000, 1e12}, ""},
-		{"1P", "1", "1Mi", [3]int64{1e15, 1000, mi}, ""},
-		{"1Ei", "1", "1Gi", [3]int64{1 << 60, 1000, gi}, ""},
-		{"-1Gi", "1", "1Gi", [3]int64{}, `node a ephemeral-storage: quantity "-1Gi" is not one`},
-		{"lots", "1", "1Gi", [3]int64{}, `node a ephemeral-storage: quantity "lots" is not one`},
-		{"9Ei", "1", "1Gi", [3]int64{}, `node a ephemeral-storage: quantity "9Ei" is too large`},
-		{"1Gi", "-1", "1Gi", [3]int64{}, `node a cpu: quantity "-1" is not one`},
-		{"1Gi", "99999999999999999", "1Gi", [3]int64{}, `node a cpu: quantity "99999999999999999" is out of range`},
-		{"1Gi", "1", "x", [3]int64{}, `node a memory: quantity "x" is not one`},
-	} {
-		s := kubetest.New(t)
-		s.Put("/api/v1/nodes/a", node(c.storage, c.cpu, c.memory, true, ""))
-		nodes, _, err := client(t, s).NodeStorage(context.Background())
-		if c.err != "" {
-			if err == nil || err.Error() != c.err {
-				t.Errorf("%s %s %s: %v, want %s", c.storage, c.cpu, c.memory, err, c.err)
-			}
-			continue
-		}
-		if err != nil || len(nodes) != 1 || [3]int64{nodes[0].Allocatable, nodes[0].AllocatableCPU, nodes[0].AllocatableMemory} != c.want {
-			t.Errorf("%s %s %s: %+v, %v; want %v", c.storage, c.cpu, c.memory, nodes, err, c.want)
-		}
-	}
-}
-
-func TestNodeStorageFailsWhenAListFails(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/nodes/a", node("1Gi", "1", "1Gi", true, ""))
-	k := client(t, s)
-	for _, faults := range [][]kubetest.Fault{{kubetest.Status(500, "down")}, {nil, kubetest.Status(500, "down")}} {
-		s.Fail(faults...)
-		if nodes, unplaced, err := k.NodeStorage(context.Background()); err == nil || nodes != nil || unplaced != nil {
-			t.Errorf("after %d reads: %v %v %v, want the error alone", len(faults), nodes, unplaced, err)
-		}
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -14,12 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
-	"go.temporal.io/sdk/converter"
-	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -302,67 +298,7 @@ func (w *mfWorld) Fork() string {
 	return w.F.BotUser + "/ai-software-factory-code"
 }
 
-// Write commits content to path on main and answers the commit.
-func (w *mfWorld) Write(path, content string) string {
-	return w.F.Commit(mfRepo, "main", "write "+path, map[string]string{path: content})
-}
-
-// mfStore lets a test run code or fail a call at the roller's store.
-type mfStore struct {
-	factoryd.RollerStore
-	onCreateTask       func(t kernel.Task) error
-	onSetQueuePauseRev func() error
-	onQueuePause       func() (bool, error)
-	onTask             func(id string) error
-	onPauseQueue       func(p factoryd.QueuePause) error
-}
-
-func (s *mfStore) CreateTask(ctx context.Context, t kernel.Task) error {
-	if s.onCreateTask != nil {
-		if err := s.onCreateTask(t); err != nil {
-			return err
-		}
-	}
-	return s.RollerStore.CreateTask(ctx, t)
-}
-
-func (s *mfStore) SetQueuePauseRevert(ctx context.Context, project, taskID string) error {
-	if s.onSetQueuePauseRev != nil {
-		if err := s.onSetQueuePauseRev(); err != nil {
-			return err
-		}
-	}
-	return s.RollerStore.SetQueuePauseRevert(ctx, project, taskID)
-}
-
-// Hook puts the roller's store behind an mfStore.
-func (w *mfWorld) Hook() *mfStore {
-	h := &mfStore{RollerStore: w.Roller.Store}
-	w.Roller.Store = h
-	return h
-}
-
-// FixPull files a pull request of a fix card on the forge and sets it on the card.
-func (w *mfWorld) FixPull(fix kernel.Task, merged bool) *forgetest.Issue {
-	w.t.Helper()
-	w.F.Commit(mfRepo, "fix-"+fix.ID, "fix", map[string]string{"fix.txt": "fix"})
-	pr := w.F.AddPull(mfRepo, mfRepo, "fix-"+fix.ID, "main", w.F.BotUser, "the fix")
-	if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2 WHERE id = $1`, fix.ID, pr.Number); err != nil {
-		w.t.Fatal(err)
-	}
-	w.F.Edit(func() { pr.Pull.Merged = merged; pr.Pull.MergeCommit = mfC1 })
-	return pr
-}
-
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
-
-// Age moves the pause's start back by d.
-func (w *mfWorld) Age(d time.Duration) {
-	w.t.Helper()
-	if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE queue_pauses SET since = since - $1::interval`, fmt.Sprintf("%d seconds", int(d.Seconds()))); err != nil {
-		w.t.Fatal(err)
-	}
-}
 
 // Finish ends run and its first job in status, as a re-run's end does.
 func (w *mfWorld) Finish(run *forgetest.Run, status string, logs ...string) {
@@ -379,106 +315,3 @@ func (w *mfWorld) Finish(run *forgetest.Run, status string, logs ...string) {
 const mfRunnerLost = "2026-01-01T00:00:00.0000000Z #31 building\n" +
 	"2026-01-01T00:00:30.0000000Z \u2699\ufe0f [runner]: context canceled\\nGet \"https://127.0.0.1:2376/containers/6e2d/archive\": context canceled\n" +
 	"2026-01-01T00:00:31.0000000Z \U0001F3C1  Job failed\n"
-
-func (s *mfStore) QueuePause(ctx context.Context, project string) (factoryd.QueuePause, bool, error) {
-	if s.onQueuePause != nil {
-		if hide, err := s.onQueuePause(); err != nil || hide {
-			return factoryd.QueuePause{}, false, err
-		}
-	}
-	return s.RollerStore.QueuePause(ctx, project)
-}
-
-func (s *mfStore) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
-	if s.onTask != nil {
-		if err := s.onTask(id); err != nil {
-			return kernel.Task{}, false, err
-		}
-	}
-	return s.RollerStore.Task(ctx, id)
-}
-
-type mfTransport struct {
-	next  http.RoundTripper
-	fails func(*http.Request) bool
-}
-
-func (t mfTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if t.fails(r) {
-		return nil, errors.New("connection reset")
-	}
-	return t.next.RoundTrip(r)
-}
-
-// FailOnce makes the first request that match accepts fail at the network.
-func (w *mfWorld) FailOnce(match func(*http.Request) bool) {
-	done := false
-	w.Client.HTTP = &http.Client{Transport: mfTransport{next: http.DefaultTransport, fails: func(r *http.Request) bool {
-		if done || !match(r) {
-			return false
-		}
-		done = true
-		return true
-	}}}
-}
-
-// HumanRevert files a human-lane revert card with an open pull request.
-func (w *mfWorld) HumanRevert() (kernel.Task, *forgetest.Issue) {
-	w.t.Helper()
-	rev := w.Card(kernel.Task{Source: kernel.SourceRevert, Kind: "human", Status: "waiting-human"})
-	w.F.Commit(mfRepo, "rev-"+rev.ID, "revert", map[string]string{"r.txt": "r"})
-	pr := w.F.AddPull(mfRepo, mfRepo, "rev-"+rev.ID, "main", w.F.BotUser, "Revert")
-	if _, err := w.S.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2 WHERE id = $1`, rev.ID, pr.Number); err != nil {
-		w.t.Fatal(err)
-	}
-	return w.Task(rev.ID), pr
-}
-
-func (s *mfStore) PauseQueue(ctx context.Context, p factoryd.QueuePause) (bool, error) {
-	if s.onPauseQueue != nil {
-		if err := s.onPauseQueue(p); err != nil {
-			return false, err
-		}
-	}
-	return s.RollerStore.PauseQueue(ctx, p)
-}
-
-type mfNoLeases struct{}
-
-func (mfNoLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (mfNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
-// Runner is the gates' runner over the world's store and forge.
-func (w *mfWorld) Runner() *factoryd.Runner {
-	w.t.Helper()
-	v := w.Policy
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd",
-		RegistryHost: "store.test", GatewayURL: "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL: "http://forgejo-http.forgejo.svc.cluster.local:3000", Models: factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24}, Leases: mfNoLeases{}, Gates: &factoryd.GateWatch{},
-		Policy: func() policy.Version { return v }, PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows: w.WF, LastFailure: func(context.Context, string, string) (string, error) { return "", nil }, Timeline: w.Roller.Timeline,
-	}
-	r, err := factoryd.NewRunner(cfg, w.S, nil, w.Client, nil, cfg.Timeline.Objects, &factoryd.SupervisorModel{})
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return r
-}
-
-// Activity runs the runner's activity name and decodes its answer into out.
-func (w *mfWorld) Activity(r *factoryd.Runner, name string, out any, args ...any) error {
-	var ts testsuite.WorkflowTestSuite
-	env := ts.NewTestActivityEnvironment()
-	env.SetTestTimeout(30 * time.Second)
-	r.RegisterActivities(env)
-	val, err := env.ExecuteActivity(name, args...)
-	if err != nil {
-		return err
-	}
-	return val.(converter.EncodedValue).Get(out)
-}

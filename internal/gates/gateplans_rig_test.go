@@ -2,9 +2,7 @@ package gates_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -101,29 +99,6 @@ func g3Put(r *rig, id, source, by string, rows ...factoryd.CriterionVerdict) {
 	}
 }
 
-// g3Rows are card id's verdict rows by criterion, then source.
-func g3Rows(r *rig, id string) []factoryd.CriterionVerdict {
-	r.t.Helper()
-	rows, err := r.pg.CriteriaVerdicts(r.t.Context(), id)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	slices.SortFunc(rows, func(a, b factoryd.CriterionVerdict) int {
-		return cmpStr(a.Criterion+"/"+a.Source, b.Criterion+"/"+b.Source)
-	})
-	return rows
-}
-
-func cmpStr(a, b string) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
-}
-
 // g3Setup is the criteria plan with its foundation card done and its integration card in
 // status; a done integration card is merged.
 func g3Setup(t *testing.T, status string) *rig {
@@ -172,121 +147,4 @@ func g3Count(r *rig, id, kind string) int {
 func g3Timeline(r *rig, id string) string {
 	b, _ := r.objects.Get(r.t.Context(), "sessions/"+id+"/timeline.jsonl")
 	return string(b)
-}
-
-// g3Unmerge removes the records of card id's merge.
-func g3Unmerge(r *rig, id string) {
-	r.t.Helper()
-	exec(r.t, r.pg, `UPDATE tasks SET merge_commit = '' WHERE id = $1`, id)
-	exec(r.t, r.pg, `DELETE FROM events WHERE task_id = $1 AND kind = $2`, id, kernel.EventPullRequestMerged)
-}
-
-// g3Dues are the details of the plan's delta catches of kind kind.
-func g3Catches(r *rig, kind string) []string {
-	r.t.Helper()
-	cs, err := r.pg.PlanCatches(r.t.Context(), g3Plan)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	var out []string
-	for _, c := range cs {
-		if c.Kind == kind {
-			out = append(out, c.Detail)
-		}
-	}
-	return out
-}
-
-// nowish is a time a day ago.
-func (r *rig) nowish() time.Time { return time.Now().Add(-24 * time.Hour) }
-
-// g3Set moves task id to status, ending it when the status is final.
-func g3Set(r *rig, id, status string) {
-	r.t.Helper()
-	if slices.Contains(factoryd.FinalStatuses, status) {
-		exec(r.t, r.pg, `UPDATE tasks SET status = $1, finished_at = COALESCE(finished_at, now()) WHERE id = $2`, status, id)
-		return
-	}
-	exec(r.t, r.pg, `UPDATE tasks SET status = $1 WHERE id = $2`, status, id)
-}
-
-// g3Revision is the plan's newest revision number.
-func g3Revision(r *rig) int {
-	r.t.Helper()
-	rev, ok, err := r.pg.PlanRevision(r.t.Context(), g3Plan, 0)
-	if err != nil || !ok {
-		r.t.Fatalf("plan revision: %v %v", ok, err)
-	}
-	return rev.Revision
-}
-
-// g3SeedNoCriteria replaces the tasks by plan t-plan without criteria, its issue open, and
-// one card per status named card-1, card-2, ...
-func g3SeedNoCriteria(r *rig, statuses ...string) {
-	r.t.Helper()
-	g3Seed(r, factoryd.Plan{Summary: "the plan"}, "done")
-	for i, status := range statuses {
-		g3Card(r, fmt.Sprintf("card-%d", i+1), fmt.Sprintf("card-%d", i+1), status)
-	}
-}
-
-// g3TL appends a timeline step of the plan over the rig's object store.
-func g3TL(r *rig, step string, detail map[string]any) {
-	r.t.Helper()
-	tl := factoryd.Timeline{Objects: r.objects}
-	if err := tl.Append(r.t.Context(), g3Plan, step, detail); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
-// g3RunsOnMain records a criteria gate run on main's head that met ids, for the plan as it
-// stands: started, then ran.
-func g3RunsOnMain(r *rig, met []string) {
-	r.t.Helper()
-	mark := g3Mark(r)
-	g3Event(r, g3Plan, kernel.EventCriteriaGateRun, r.nowish().Add(-time.Hour), map[string]any{"task": "t-int", "outcome": "started", "attempt": 1, "cards": mark})
-	detail := map[string]any{"task": "t-int", "pr": int64(0), "commit": "m1", "outcome": "ran", "attempt": 1, "cards": mark}
-	if met != nil {
-		detail["met"] = strings.Join(met, " ")
-	}
-	g3Event(r, g3Plan, kernel.EventCriteriaGateRun, r.nowish().Add(-30*time.Minute), detail)
-}
-
-// g3json marshals p.
-func g3json(t *testing.T, p factoryd.Plan) []byte {
-	t.Helper()
-	b, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
-// g3IssueComments are the bodies of the comments on issue n, oldest first.
-func g3IssueComments(r *rig, n int64) []string {
-	r.t.Helper()
-	var out []string
-	for _, c := range r.fj.Issue(repoFull, n).Comments {
-		out = append(out, c.Body)
-	}
-	return out
-}
-
-// g3Backdate moves task id's events of kind two minutes back, so the minute pass reads them.
-func g3Backdate(r *rig, id, kind string) {
-	r.t.Helper()
-	exec(r.t, r.pg, `UPDATE events SET at = now() - interval '2 minutes' WHERE task_id = $1 AND kind = $2`, id, kind)
-}
-
-// unmarshalInto reads plan JSON into p.
-func unmarshalInto(b []byte, p *factoryd.Plan) error { return jsonUnmarshal(string(b), p) }
-
-// mustTask is task id, which must exist.
-func mustTask(t *testing.T, r *rig, id string) kernel.Task {
-	t.Helper()
-	tk, ok, err := r.pg.Task(r.t.Context(), id)
-	if err != nil || !ok {
-		t.Fatalf("task %s: %v %v", id, ok, err)
-	}
-	return tk
 }

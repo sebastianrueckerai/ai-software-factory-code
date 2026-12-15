@@ -71,10 +71,14 @@ func TestRegistrationObjects(t *testing.T) {
 		}
 	}
 
-	// each file secret is generated once per namespace, never alike
+	// each file secret is generated once per namespace, never alike, and kept
 	st, pr := r.secret(t, "demo-staging", "demo-write-token")["token"], r.secret(t, "demo-prod", "demo-write-token")["token"]
 	if len(st) != 64 || len(pr) != 64 || st == pr {
 		t.Errorf("generated tokens staging %q, prod %q", st, pr)
+	}
+	r.register(t)
+	if got := r.secret(t, "demo-staging", "demo-write-token")["token"]; got != st {
+		t.Errorf("generated token %q after a second registration, was %q", got, st)
 	}
 
 	git := r.secret(t, "flux-system", "demo-app-git")
@@ -93,52 +97,11 @@ func TestRegistrationObjects(t *testing.T) {
 	}
 }
 
-// A second registration changes no cluster object.
-func TestRegistrationObjectsStayPut(t *testing.T) {
-	r := newCluster(t, "cluster", clusterDemoFile("demo-write-token/token", ""))
-	r.register(t)
-	before := r.secret(t, "demo-staging", "demo-write-token")["token"]
-	r.register(t)
-	if got := r.secret(t, "demo-staging", "demo-write-token")["token"]; got != before {
-		t.Errorf("generated token %q after the second run, was %q", got, before)
-	}
-}
-
-// A deploy key or DEPLOY_KEY that went missing is made anew, both halves.
-func TestDeployKeyHeals(t *testing.T) {
-	r := newCluster(t, "cluster", clusterDemoFile("", ""))
-	p := r.register(t)
-	repo := r.forge.Repo("demo-app/demo-app")
-	old := repo.Secrets["DEPLOY_KEY"]
-	if len(repo.Keys) != 1 || old == "" {
-		t.Fatalf("after registration: keys %v, DEPLOY_KEY %q", repo.Keys, old)
-	}
-	delete(repo.Secrets, "DEPLOY_KEY")
-	clusterLogs.Reset()
-	if err := r.reg.Reconcile(t.Context(), p); err != nil {
-		t.Fatal(err)
-	}
-	clusterContains(t, "log", clusterLogs.String(), "deploy key: updated")
-	if len(repo.Keys) != 1 || repo.Secrets["DEPLOY_KEY"] == "" || repo.Secrets["DEPLOY_KEY"] == old {
-		t.Errorf("keys %v, DEPLOY_KEY unchanged: %v", repo.Keys, repo.Secrets["DEPLOY_KEY"] == old)
-	}
-
-	// the key without its secret's partner: the public half goes too
-	repo.Keys = nil
-	clusterLogs.Reset()
-	if err := r.reg.Reconcile(t.Context(), p); err != nil {
-		t.Fatal(err)
-	}
-	clusterContains(t, "log", clusterLogs.String(), "deploy key: updated")
-	if len(repo.Keys) != 1 || repo.Keys[0].Title != "factory-roll" || repo.Keys[0].ReadOnly {
-		t.Errorf("keys = %+v", repo.Keys)
-	}
-}
-
-// A project file's egress hosts are all its namespaces reach outside the
-// cluster, on 443 only, by name. The DNS rule gets a visibility rule that
-// still allows every lookup.
-func TestProjectEgressReachesOnlyTheFilesHosts(t *testing.T) {
+// A project's namespaces reach outside the cluster only the file's egress
+// hosts, on 443, by name; the DNS rule allows every lookup. Staging admits on
+// 8080 only the project's smoke runners, by the project label of their
+// namespace; production admits none.
+func TestAProjectsNetworkReachesOnlyItsHostsAndAdmitsOnlyItsSmokeRunners(t *testing.T) {
 	r := newCluster(t, "cluster", clusterDemoFile("", "egress: [api.example.com, hooks.example.org]\n"))
 	r.register(t)
 	for _, ns := range []string{"demo-staging", "demo-prod"} {
@@ -151,24 +114,13 @@ func TestProjectEgressReachesOnlyTheFilesHosts(t *testing.T) {
 			t.Errorf("%s egress reaches %s: %s", ns, want, b)
 		}
 	}
-}
-
-// A file with namespaces and no environments gets the namespaces' objects
-// and no Flux source, secret or Kustomization.
-func TestRegistrationWithoutEnvironmentsMakesNoFluxObjects(t *testing.T) {
-	file := strings.Replace(clusterDemoFile("", ""), "environments:\n  - {namespace: demo-staging, path: deploy/staging, hostname: demo-staging.example.org}\n  - {namespace: demo-prod, path: deploy/prod}\n", "", 1)
-	r := newCluster(t, "cluster", file)
-	r.register(t)
-	if _, ok := r.kube.Object("/api/v1/namespaces/demo-prod"); !ok {
-		t.Error("no namespace demo-prod")
+	const rule = `{"fromEndpoints":[{"matchLabels":{"app.kubernetes.io/name":"ci-runner","factory.ai/ci-role":"smoke","k8s:io.cilium.k8s.namespace.labels.factory.ai/ci-project":"demo-app"}}],"toPorts":[{"ports":[{"port":"8080","protocol":"TCP"}]}]}`
+	staging := r.specJSON(t, "/apis/cilium.io/v2/namespaces/demo-staging/ciliumnetworkpolicies/project")
+	prod := r.specJSON(t, "/apis/cilium.io/v2/namespaces/demo-prod/ciliumnetworkpolicies/project")
+	if !strings.Contains(staging, `"ingress":[`) || !strings.HasSuffix(staging, rule+`]}`) {
+		t.Errorf("staging ingress does not end in the smoke runners' rule:\n%s", staging)
 	}
-	for _, path := range []string{
-		"/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/demo-app",
-		"/api/v1/namespaces/flux-system/secrets/demo-app-git",
-		"/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/demo-prod/kustomizations/demo-app",
-	} {
-		if _, ok := r.kube.Object(path); ok {
-			t.Errorf("%s exists", path)
-		}
+	if strings.Contains(prod, "ci-runner") {
+		t.Errorf("production admits a CI runner:\n%s", prod)
 	}
 }

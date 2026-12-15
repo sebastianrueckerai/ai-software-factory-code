@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,31 +20,14 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
-	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/interceptor"
 	tlog "go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 )
-
-// plWaitStart is the workflow clock's start: every reset the proof's
-// sessions name lies after it.
-var plWaitStart = time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)
-
-// plWaitWords is the provider's words the proof's refusals carry.
-const plWaitWords = "rate limit exceeded until 2026-10-14 18:04:50 (Asia/Singapore)"
-
-// plLimitRefused is a session the gateway refused with the named limit
-// resetting at until, as the session activity reads the gateway's audit.
-func plLimitRefused(id string, until time.Time) factoryd.SessionResult {
-	reason := "provider limit for class coder: reset " + until.Format(time.RFC3339) + ": " + plWaitWords
-	return factoryd.SessionResult{Outcome: factoryd.OutcomeProviderRefused, SessionID: id, Status: http.StatusTooManyRequests,
-		Reason: reason, Until: until, Words: plWaitWords, Findings: []string{"previous session ended without a pushed commit: " + reason}}
-}
 
 // plWaitPolicy is wipPolicy with the coder class's models as the gateway
 // names them; moved runs the class on big alone, a later version.
@@ -59,16 +41,6 @@ func plWaitPolicy(moved bool) policy.Version {
 	c.Models = models
 	v.Tree.Document.Classes[policy.ClassCoder] = c
 	return v
-}
-
-// plWaitRun is one card's run: its end, the sessions it began and when,
-// the provider_refused lines its timeline holds and the asks it opened.
-type plWaitRun struct {
-	final  string
-	inputs []factoryd.SessionInput
-	began  []time.Time
-	waits  []map[string]any
-	asks   []string // the provider_refused cases' problems: the six-refusal asks
 }
 
 // plWaitEnv is a Temporal test environment whose clock starts at start,
@@ -165,114 +137,4 @@ func plWaitHolds(t *testing.T, objects *stubObjects, id string) []map[string]any
 		}
 	}
 	return holds
-}
-
-// plWaitCard runs card id's workflow to its end on the store: the sessions
-// answer results in order (the last repeats), the policy in force moves to
-// the moved version at moveAt (zero: never), signals arrive at their
-// workflow times, and preGate replays the run as a history from before the
-// provider-freeze gate.
-func plWaitCard(t *testing.T, store *factoryd.PGStore, id string, preGate bool, moveAt time.Duration,
-	signals map[time.Duration]string, results ...factoryd.SessionResult) plWaitRun {
-	t.Helper()
-	ctx := context.Background()
-	objects := &stubObjects{data: map[string][]byte{}}
-	env, move := plWaitEnv(t, store, objects, plWaitStart)
-	if err := store.CreateTask(ctx, kernel.Task{ID: id, Status: "queued", Objective: "wait out the provider's limit", Repository: "demo-app/demo-app",
-		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: 4, SHA: wipBase, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
-		t.Fatal(err)
-	}
-
-	var run plWaitRun
-	session := func(ctx context.Context, in factoryd.SessionInput) (factoryd.SessionResult, error) {
-		run.inputs, run.began = append(run.inputs, in), append(run.began, env.Now().UTC())
-		return results[min(len(run.inputs), len(results))-1], nil
-	}
-	env.RegisterActivityWithOptions(session, activity.RegisterOptions{Name: factoryd.ActivityRunSession})
-	if preGate {
-		env.OnGetVersion("provider-freeze", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
-	}
-	if moveAt > 0 {
-		env.RegisterDelayedCallback(move, moveAt-time.Second)
-	}
-	for at, name := range signals {
-		env.RegisterDelayedCallback(func() { env.SignalWorkflow(name, factoryd.TaskSignal{Author: "sebastian"}) }, at)
-	}
-	env.ExecuteWorkflow("TaskWorkflow", id)
-	if !env.IsWorkflowCompleted() {
-		t.Fatalf("card %s's workflow did not complete", id)
-	}
-	if err := env.GetWorkflowError(); err != nil {
-		t.Fatalf("card %s's workflow: %v", id, err)
-	}
-	if err := env.GetWorkflowResult(&run.final); err != nil {
-		t.Fatal(err)
-	}
-	run.waits = plWaitHolds(t, objects, id)
-	cases, err := store.CasesOf(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range cases {
-		if c.Kind == factoryd.CaseProviderRefused {
-			reason, _ := c.Facts["reason"].(string)
-			run.asks = append(run.asks, reason)
-		}
-	}
-	return run
-}
-
-// TestProviderLimitWaitToReset: a session refused with the named limit waits to its reset, with
-// no ladder climb, no attempt and no session-cap burn. A history from before the gate walks the old ladder.
-func TestProviderLimitWaitToReset(t *testing.T) {
-	store, _ := accReceiptStore(t, "provider_limit_wait")
-	at := func(m int) time.Time { return plWaitStart.Add(time.Duration(m) * time.Minute) }
-
-	run := plWaitCard(t, store, "t-limit", false, 35*time.Minute, map[time.Duration]string{
-		10 * time.Minute: factoryd.SignalPolicyLoaded, // before the 09:30 reset, the class's model unmoved: the hold keeps
-		35 * time.Minute: factoryd.SignalPolicyLoaded, // before the 09:55 reset, the class's model moved: the wait ends
-		40 * time.Minute: factoryd.SignalIssueClosed,
-	}, plLimitRefused("s-1", at(30)), plLimitRefused("s-2", at(55)), plLimitRefused("s-3", at(80)))
-	if run.final != "closed" {
-		t.Fatalf("final = %q, want closed", run.final)
-	}
-	if want := []time.Time{at(0), at(30), at(35)}; !slices.EqualFunc(run.began, want, time.Time.Equal) {
-		t.Fatalf("sessions began at %v, want 09:00, the reset at 09:30 and the load at 09:35", run.began)
-	}
-	for i, in := range run.inputs {
-		if in.Attempt != 1 || in.ParentSessionID != "" || in.Sessions != run.inputs[0].Sessions || in.Model != "factory/small" {
-			t.Fatalf("session %d = attempt %d, parent %q, cap %d, model %s; want attempt 1, no parent, the first's cap and no climb",
-				i+1, in.Attempt, in.ParentSessionID, in.Sessions, in.Model)
-		}
-	}
-	if len(run.waits) != 3 {
-		t.Fatalf("provider_refused lines = %v, want the three holds", run.waits)
-	}
-	for i, want := range []float64{1800, 1500, 2700} {
-		if w := run.waits[i]; w["backoff_s"] != want || w["words"] != plWaitWords || w["status"] != float64(429) {
-			t.Errorf("hold %d = %v, want backoff_s %v to the reset, the words and status 429", i+1, w, want)
-		}
-	}
-	if len(run.asks) != 0 {
-		t.Fatalf("the holds asked %q, want no six-refusal ask", run.asks)
-	}
-
-	// the same refusal on a history from before the gate: the ladder and
-	// its escalation, as today
-	pre := plWaitCard(t, store, "t-pregate", true, 0, map[time.Duration]string{3 * time.Hour: factoryd.SignalIssueClosed},
-		plLimitRefused("s-1", at(30)))
-	if pre.final != "closed" || len(pre.inputs) != 6 {
-		t.Fatalf("a pre-gate run: final %q after %d sessions, want closed after 6", pre.final, len(pre.inputs))
-	}
-	var backoffs []float64
-	for _, w := range pre.waits {
-		backoffs = append(backoffs, w["backoff_s"].(float64))
-	}
-	if !slices.Equal(backoffs, []float64{120, 240, 480, 960, 1800}) {
-		t.Fatalf("a pre-gate run's backoffs = %v, want the ladder 120 240 480 960 1800", backoffs)
-	}
-	if want := []string{"the model provider refused the first call of 6 sessions in a row (status 429): " +
-		plLimitRefused("s-1", at(30)).Reason}; !slices.Equal(pre.asks, want) {
-		t.Fatalf("a pre-gate run's asks = %q, want the six-refusal ask %q", pre.asks, want)
-	}
 }

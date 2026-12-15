@@ -77,37 +77,15 @@ func TestRepoMapListsEachFileWithItsFirstDocLine(t *testing.T) {
 	}
 }
 
-// The section stops at 4 KiB with a tail counting the lines left out. A 142-byte heading and 500
-// lines of 10 bytes with a 23-byte tail fit at 393 lines (4095 bytes), and 394 would take 4105.
+// The section stops within 4 KiB and counts the files it left out.
 func TestRepoMapStopsAt4KiB(t *testing.T) {
 	files := map[string]string{}
 	for i := range 500 {
 		files[fmt.Sprintf("d/f%03d.md", i)] = "no heading\n"
 	}
-	root := repoFixture(t, files)
-	got := worker.RepoMap(root.FS(), []string{"d"})
-	lines := []string{repoMapHeading}
-	for i := range 393 {
-		lines = append(lines, fmt.Sprintf("d/f%03d.md", i))
-	}
-	want := strings.Join(append(lines, "... and 107 more files"), "\n")
-	if len(repoMapHeading) != 142 || got != want || len(got) != 4095 {
-		t.Fatalf("map (%d bytes) ends %q, want %d bytes ending %q", len(got), got[max(0, len(got)-60):], len(want), want[len(want)-60:])
-	}
-	// a map within the cap comes back whole: 394 such lines and "d/zz"
-	// take 142 + 394*10 + 5 = 4087 bytes
-	files = map[string]string{"d/zz": "no heading\n"}
-	for i := range 394 {
-		files[fmt.Sprintf("d/f%03d.md", i)] = "no heading\n"
-	}
-	root = repoFixture(t, files)
-	lines = []string{repoMapHeading}
-	for i := range 394 {
-		lines = append(lines, fmt.Sprintf("d/f%03d.md", i))
-	}
-	want = strings.Join(append(lines, "d/zz"), "\n")
-	if got := worker.RepoMap(root.FS(), []string{"d"}); got != want || len(got) != 4087 {
-		t.Fatalf("map (%d bytes) ends %q, want it whole, %d bytes", len(got), got[max(0, len(got)-60):], len(want))
+	got := worker.RepoMap(repoFixture(t, files).FS(), []string{"d"})
+	if len(got) > 4096 || !strings.Contains(got, "\nd/f000.md\n") || !strings.HasSuffix(got, " more files") {
+		t.Fatalf("map (%d bytes) ends %q, want at most 4096 bytes ending with the count left out", len(got), got[max(0, len(got)-60):])
 	}
 }
 

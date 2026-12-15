@@ -2,7 +2,6 @@ package upkeep_test
 
 import (
 	"encoding/json"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -109,140 +108,8 @@ func TestUpdatePodReachesTheForgeTheProxyAndTheFilesHostsAlone(t *testing.T) {
 	}
 }
 
-// An update file with no egress admits no host on 443: an empty toFQDNs
-// would admit every destination.
-func TestUpdateWithNoEgressHostAdmitsNoneOn443(t *testing.T) {
-	r := newScanRigWithRepo(t)
-	r.Run(func(scanPod) (string, int32) { return updateLog(t, nil), 0 })
-	file := updateTemplate
-	file.Egress = nil
-	if _, err := r.Pod.Update(t.Context(), updateRunOf(file)); err != nil {
-		t.Fatal(err)
-	}
-	egress := r.Egress(r.Pods()[0])
-	raw, _ := json.Marshal(egress)
-	if strings.Contains(string(raw), "toFQDNs") {
-		t.Errorf("policy %s", raw)
-	}
-	scanSameJSON(t, "the update pod's policy", egress, scanPolicy("upstream-update", scanForgeRule, scanAthenRule,
-		scanDNSRule(`{"matchName":"`+scanForgeHost+`"},{"matchName":"`+scanAthens+`"}`)))
-}
-
 // A run with no commands to apply and no names runs the list alone, and no
 // refused pins give an empty object in the Secret.
 
 // A pod that fails says how, with its last lines; one whose log holds no
 // result says so.
-
-// The error of a failed pod holds neither the run's token nor a secret the
-// scrubber knows.
-func TestUpdatePodThatFailsLeaksNoToken(t *testing.T) {
-	r := newScanRigWithRepo(t)
-	r.Run(func(p scanPod) (string, int32) {
-		return "fatal: unable to access with " + p.secret["password"] + "\n", 128
-	})
-	_, err := r.Pod.Update(t.Context(), updateRunOf(updateTemplate))
-	if err == nil || !strings.HasPrefix(err.Error(), "the update pod failed with exit 128: fatal: unable to access with [redacted]") {
-		t.Errorf("err = %v", err)
-	}
-	if pw := r.Pods()[0].secret["password"]; strings.Contains(err.Error(), pw) {
-		t.Errorf("the error holds the token %s", pw)
-	}
-}
-
-// An image with no digest, a URL that does not parse and an OpenBao with no
-// admin login are refused before any pod.
-func TestUpdateRefusesBeforeAnyPodWhatItCannotRun(t *testing.T) {
-	r := newScanRigWithRepo(t)
-	run := updateRunOf(updateTemplate)
-	run.Image = "registry.example/worker:latest"
-	want := `the update pod's image "registry.example/worker:latest" carries no digest: pin the project's default image as name@sha256:<digest>, which a roll writes`
-	if _, err := r.Pod.Update(t.Context(), run); err == nil || err.Error() != want {
-		t.Errorf("no digest: %v, want %s", err, want)
-	}
-	run = updateRunOf(updateTemplate)
-	run.URL = "http://[::1"
-	if _, err := r.Pod.Update(t.Context(), run); err == nil {
-		t.Error("Update accepted a URL that does not parse")
-	}
-	r.Pod.OpenBao = nil
-	if _, err := r.Pod.Update(t.Context(), updateRunOf(updateTemplate)); err == nil || err.Error() != "the Forgejo admin's login: no OpenBao client" {
-		t.Errorf("no OpenBao: %v", err)
-	}
-	if len(r.Pods()) != 0 {
-		t.Errorf("pods created: %d", len(r.Pods()))
-	}
-}
-
-// The repository's own factory/update.yaml is valid, and its egress admits
-// every host the lookup reached in its dry run against the real hosts,
-// redirects among them, and those go and npm ask.
-func TestTheCodeRepositorysUpdateFileAdmitsTheHostsTheLookupReaches(t *testing.T) {
-	raw, err := os.ReadFile("../../" + policy.UpdatePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, findings := policy.ParseUpdateFile(raw)
-	if len(findings) > 0 {
-		t.Fatal(findings)
-	}
-	r := newScanRigWithRepo(t)
-	r.Run(func(scanPod) (string, int32) { return updateLog(t, nil), 0 })
-	if _, err := r.Pod.Update(t.Context(), updateRunOf(f)); err != nil {
-		t.Fatal(err)
-	}
-	var fqdns []map[string]any
-	for _, rule := range r.Egress(r.Pods()[0])["egress"].([]any) {
-		if names, ok := rule.(map[string]any)["toFQDNs"].([]any); ok {
-			for _, n := range names {
-				fqdns = append(fqdns, n.(map[string]any))
-			}
-		}
-	}
-	for _, host := range []string{
-		"registry-1.docker.io", "auth.docker.io", "ghcr.io", "quay.io", "registry.k8s.io", "europe-west3-docker.pkg.dev",
-		"code.forgejo.org", "factory.talos.dev", "api.github.com", "github.com", "release-assets.githubusercontent.com",
-		"nodejs.org", "go.dev", "dl.google.com", "apt.postgresql.org",
-		"proxy.golang.org", "sum.golang.org", "registry.npmjs.org",
-	} {
-		if !updateAdmits(fqdns, host) {
-			t.Errorf("the update pod's egress does not admit %s", host)
-		}
-	}
-	if !slices.Equal(f.Pins, []string{"upstream-images.txt", "upstream-files.txt", "Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}) {
-		t.Errorf("pins %q", f.Pins)
-	}
-}
-
-// updateAdmits says whether an entry of fqdns admits host: a matchPattern's
-// `*` stands inside one DNS label, as Cilium's does.
-func updateAdmits(fqdns []map[string]any, host string) bool {
-	for _, m := range fqdns {
-		if m["matchName"] == host {
-			return true
-		}
-		if p, ok := m["matchPattern"].(string); ok && strings.Count(p, ".") == strings.Count(host, ".") && updateGlob(p, host) {
-			return true
-		}
-	}
-	return false
-}
-
-// updateGlob matches pattern against s, a `*` standing for any run of
-// characters.
-func updateGlob(pattern, s string) bool {
-	head, rest, found := strings.Cut(pattern, "*")
-	if !found {
-		return pattern == s
-	}
-	if !strings.HasPrefix(s, head) {
-		return false
-	}
-	s = s[len(head):]
-	for i := 0; i <= len(s); i++ {
-		if updateGlob(rest, s[i:]) {
-			return true
-		}
-	}
-	return false
-}

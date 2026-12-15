@@ -110,32 +110,3 @@ func TestImagerFilesOneRemovalCardForAnUnusedImage(t *testing.T) {
 		}
 	})
 }
-
-// The removal card's id is on the image's row before the card is filed: a
-// filing that failed files at the next day's check under that id, once.
-func TestImagerFilesTheRemovalCardUnderItsRowsID(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerBothImages, Edit: imagerBothPinned}, func(r *imagerRig) {
-		t := r.T
-		r.SavePin(factoryd.ImagePinRow{Project: "demo-app", Image: "browser", Key: imagerKeyBrowser, Digest: imagerSHA('b'),
-			Since: r.Start.Add(-31 * imagerDay), Retained: true})
-		r.Forge.FailTimes("POST /api/v1/repos/demo-app/demo-app/issues", 1, 500, `{"message":"boom"}`)
-		r.Pass()
-		row, _ := r.Pin("demo-app", "browser")
-		id := row.RemovalTask
-		if _, ok := r.Card(id); id == "" || ok || len(r.Issues()) != 0 {
-			t.Fatalf("row %+v; want the card's id on the row, no card, no issue", row)
-		}
-		imagerAt(r, imagerDay-time.Minute)
-		r.Pass()
-		if len(r.Issues()) != 0 {
-			t.Fatalf("the check ran again within the day")
-		}
-		imagerAt(r, imagerDay)
-		r.Pass()
-		row, _ = r.Pin("demo-app", "browser")
-		card, ok := r.Card(id)
-		if !ok || card.Source != kernel.SourceImageRemoval || len(r.Issues()) != 1 || row.RemovalTask != id {
-			t.Fatalf("card %+v, issues %d, row %+v; want the one card under %s", card, len(r.Issues()), row, id)
-		}
-	})
-}

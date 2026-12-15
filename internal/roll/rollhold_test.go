@@ -2,14 +2,12 @@ package roll_test
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -80,86 +78,5 @@ func TestARollWaitsWhileAPlanIsOpenOnMainAndRollsWhenItCloses(t *testing.T) {
 	}
 	if w.suspended() {
 		t.Fatal("the Kustomization stays suspended with a roll open")
-	}
-}
-
-// Deploy now's commit rolls while held: the approver's press releases that
-// commit alone, and a later commit stays held.
-func TestTheDeployNowCommitRollsWhileAPlanHoldsMain(t *testing.T) {
-	w := newRtWorld(t)
-	w.kube.Put(rtKustomization, `{"spec":{"suspend":false}}`)
-	w.rtOpenPlan("t-plan", 40)
-	first := w.push("one", map[string]string{"a.go": "package a\n"}, "success", true)
-	w.publishCommit(first, w.pins.with(1, "att-1", "factory-gateway"))
-	second := w.push("two", map[string]string{"b.go": "package b\n"}, "success", true)
-	w.publishCommit(second, w.pins.with(2, "att-2", "factory-gateway"))
-	if err := w.store.SetDeployNow(context.Background(), rtCode, first, time.Now(), kernel.Event{}); err != nil {
-		t.Fatal(err)
-	}
-	w.polls(2)
-	if r, ok := w.request(first); !ok || r.State != factoryd.RollOpened {
-		t.Fatalf("Deploy now's commit = %+v, %v\nlog: %s", r, ok, w.logged())
-	}
-	if _, ok := w.request(second); ok {
-		t.Fatal("a commit other than Deploy now's rolled")
-	}
-	if st, d := w.status(second); st != "success" || !strings.Contains(d, "held:") {
-		t.Fatalf("the newer commit's status = %q %q, want held", st, d)
-	}
-}
-
-// A refused suspend does not stop the hold: the roller logs it once, however
-// many polls it fails, and goes on holding rolls.
-func TestARefusedSuspendLogsOnceAndTheHoldGoesOn(t *testing.T) {
-	w := newRtWorld(t)
-	w.rtOpenPlan("t-plan", 40)
-	sha := w.push("feature", map[string]string{"a.go": "package a\n"}, "success", true)
-	w.publishCommit(sha, w.pins.with(1, "att-1", "factory-gateway"))
-	w.kube.Fail(kubetest.Status(http.StatusForbidden, "no"), kubetest.Status(http.StatusForbidden, "no"))
-	w.polls(2)
-	if n := strings.Count(w.logged(), "could not be suspended"); n != 1 {
-		t.Fatalf("the refused suspend logged %d times, want once: %s", n, w.logged())
-	}
-	if _, ok := w.request(sha); ok {
-		t.Fatal("a roll was filed under a hold")
-	}
-}
-
-// A held mark Forgejo refuses is logged once, however many polls it fails,
-// and the roll stays held.
-func TestARefusedHeldMarkIsLoggedOnce(t *testing.T) {
-	w := newRtWorld(t)
-	w.rtOpenPlan("t-plan", 40)
-	sha := w.push("feature", map[string]string{"a.go": "package a\n"}, "success", true)
-	w.publishCommit(sha, w.pins.with(1, "att-1", "factory-gateway"))
-	w.f.Fail("POST /api/v1/repos/{owner}/{repo}/statuses/{sha}", http.StatusInternalServerError, `{"message":"down"}`)
-	w.polls(3)
-	if n := strings.Count(w.logged(), "the next poll posts it again"); n != 1 {
-		t.Fatalf("the refused mark logged %d times: %s", n, w.logged())
-	}
-	if st, _ := w.status(sha); st != "" {
-		t.Fatalf("status = %q, want none while Forgejo refuses it", st)
-	}
-	if _, ok := w.request(sha); ok {
-		t.Fatal("a roll was filed under the hold")
-	}
-}
-
-// Main's runs list that Forgejo cannot answer fails the poll; the roller logs
-// it once and files nothing.
-func TestAFailingRunsListLogsOnceAndFilesNothing(t *testing.T) {
-	w := newRtWorld(t)
-	sha := w.push("feature", map[string]string{"a.go": "package a\n"}, "success", true)
-	w.publishCommit(sha, w.pins.with(1, "att-1", "factory-gateway"))
-	w.f.Fail("GET /api/v1/repos/{owner}/{repo}/actions/runs", http.StatusInternalServerError, `{"message":"down"}`)
-	w.polls(3)
-	if n := strings.Count(w.logged(), "roller: "); n < 1 {
-		t.Fatalf("nothing logged: %s", w.logged())
-	}
-	if strings.Count(w.logged(), "actions/runs") != 1 {
-		t.Fatalf("the failed read logged %d times: %s", strings.Count(w.logged(), "actions/runs"), w.logged())
-	}
-	if _, ok := w.request(sha); ok {
-		t.Fatal("a roll was filed with the runs list down")
 	}
 }

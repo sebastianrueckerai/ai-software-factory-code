@@ -163,23 +163,12 @@ const checkinCallCapStop = "check-in call cap reached"
 const checkinTimeCapStop = "check-in time cap reached"
 
 // checkinCapStop is a cap stop's reason: stop, then the cap the check-in
-// ran with, which the stop's question names (checkinCapOf).
+// ran with.
 func checkinCapStop(stop, cap string) string { return stop + " after " + cap }
 
 // CheckinTimeCapStop is the reason of a check-in stopped at its time cap.
 func CheckinTimeCapStop(timeCap time.Duration) string {
 	return checkinCapStop(checkinTimeCapStop, timeCap.String())
-}
-
-// checkinCapOf is the cap a cap stop's reason names after stop, "" for a
-// reason that names none.
-func checkinCapOf(reason, stop string) string {
-	_, rest, ok := strings.Cut(reason, stop+" after ")
-	if !ok {
-		return ""
-	}
-	cap, _, _ := strings.Cut(rest, "\n")
-	return cap
 }
 
 // The session cap's card holds at most maxCard bytes of

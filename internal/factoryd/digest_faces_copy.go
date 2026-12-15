@@ -831,14 +831,6 @@ func uncheckedGates(f Facts) string {
 	return ""
 }
 
-// agentWords are the agent's words after lead as one sentence, "" for none.
-func agentWords(lead, words string) string {
-	if words = strings.Join(strings.Fields(words), " "); words == "" {
-		return ""
-	}
-	return endSentence(lead + words)
-}
-
 // checkFailedLine names how the check of the last session failed.
 func checkFailedLine(f Facts) string {
 	switch factString(f.Case, "reason_kind") {

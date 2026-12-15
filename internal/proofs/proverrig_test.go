@@ -47,12 +47,6 @@ func (w *workflowLog) Reopen(_ context.Context, id, _ string, _ factoryd.TaskSig
 	return nil
 }
 
-func (w *workflowLog) reopens() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return append([]string(nil), w.reopened...)
-}
-
 func (w *workflowLog) starts() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -102,9 +96,6 @@ func (c *cluster) podPath(n int) string {
 	}
 	return ""
 }
-
-// pending is a pod that waits to run until release.
-func pending() podScript { return podScript{status: `{"phase":"Pending"}`} }
 
 // release runs the nth pod with log as its log.
 func (c *cluster) release(n int, log string) {
@@ -175,9 +166,6 @@ func fitLines(t *testing.T) string {
 	return proofLines(failedRun(t, "size_bound", "TestSizeBound", "want 400, got 404"), failedRun(t, "door", "TestDoor", "want 400, got 404"),
 		calm, failedRun(t, "holdout-4", "TestKeyLog", "want 400, got 404"))
 }
-
-// redOutput is a failed run's output as a row keeps it.
-const redOutput = "Failed\nwant 400, got 404"
 
 // seedProver files p as plan1's revision 1 with rows. The plan task has
 // status and the required capability caps.

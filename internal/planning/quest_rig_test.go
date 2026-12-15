@@ -3,11 +3,10 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"maps"
+
 	"net/http"
 	"net/http/httptest"
-	"slices"
+
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
@@ -140,19 +139,6 @@ func questFile(w *world, p factoryd.Plan) (factoryd.PlanResult, error) {
 	return res, nil
 }
 
-// questFileUpTo files the spec and criteria parts of p and returns, for the
-// cards step, the part ready to file.
-func questFileUpTo(w *world, p factoryd.Plan) json.RawMessage {
-	w.t.Helper()
-	parts := questParts(w.t, p)
-	for _, step := range []string{"planner-spec", "planner-criteria"} {
-		if res, err := w.runner.FilePart(context.Background(), "t-plan", step, parts[step]); err != nil || len(res.Findings) > 0 {
-			w.t.Fatalf("%s: %+v (%v)", step, res, err)
-		}
-	}
-	return parts["planner-cards"]
-}
-
 // questFiled files p as revision 1 of t-plan and runs RequestPlan on it.
 func questRequest(w *world, p factoryd.Plan) factoryd.PlanRef {
 	w.t.Helper()
@@ -167,15 +153,6 @@ func questRequest(w *world, p factoryd.Plan) factoryd.PlanRef {
 	return ref
 }
 
-func questJSON(t *testing.T, p factoryd.Plan) json.RawMessage {
-	t.Helper()
-	b, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 // questClean empties the approval requests, which the shared rig's truncate
 // leaves, so a test finds only its own.
 func questClean(w *world) {
@@ -183,82 +160,6 @@ func questClean(w *world) {
 	if _, err := w.pg.DB().ExecContext(context.Background(), `TRUNCATE approval_requests RESTART IDENTITY`); err != nil {
 		w.t.Fatal(err)
 	}
-}
-
-// questFileCards files the cards part of p alone, the step a refusal of the
-// cards part leaves the run at.
-func questFileCards(w *world, p factoryd.Plan) (factoryd.PlanResult, error) {
-	w.t.Helper()
-	questRun(w)
-	return w.runner.FilePart(context.Background(), "t-plan", "planner-cards", questParts(w.t, p)["planner-cards"])
-}
-
-// questFiled files p as revision 1 of plan t-plan, asks its confirmation,
-// has a human confirm it and requests the revision again, so its cards file;
-// it returns the second request's reference.
-func questFiled(w *world, p factoryd.Plan) factoryd.PlanRef {
-	w.t.Helper()
-	questTask(w)
-	if res, err := questFile(w, p); err != nil || len(res.Findings) > 0 || res.Revision != 1 {
-		w.t.Fatalf("filing: %+v (%v)", res, err)
-	}
-	if ref := questRequestRevision(w, 1); ref.Filed != nil {
-		w.t.Fatalf("the first request filed %+v", ref)
-	}
-	qs, err := w.pg.PlanQuestions(context.Background(), "t-plan", 1)
-	if err != nil || len(qs) == 0 {
-		w.t.Fatalf("questions %+v (%v)", qs, err)
-	}
-	if err := w.pg.AnswerPlanQuestion(context.Background(), "t-plan", 1, len(qs), factoryd.DecisionConfirm, "", "alice"); err != nil {
-		w.t.Fatal(err)
-	}
-	return questRequestRevision(w, 1)
-}
-
-func questRequestRevision(w *world, revision int) factoryd.PlanRef {
-	w.t.Helper()
-	var ref factoryd.PlanRef
-	if err := w.activity(factoryd.ActivityRequestPlan, &ref, "t-plan", revision, int64(7)); err != nil {
-		w.t.Fatal(err)
-	}
-	return ref
-}
-
-// questSetCard sets card id's status and plan revision, as its sessions do.
-func questSetCard(w *world, id, status string, revision int) {
-	w.t.Helper()
-	fin := ""
-	if slices.Contains([]string{"done", "failed", "closed", "merged"}, status) {
-		fin = ", finished_at = now()"
-	}
-	if _, err := w.pg.DB().ExecContext(context.Background(), `UPDATE tasks SET status = $2, plan_revision = $3`+fin+` WHERE id = $1`, id, status, revision); err != nil {
-		w.t.Fatal(err)
-	}
-}
-
-// questPins pins the images of project linkshort for the runner of w.
-func questPins(w *world, pins map[string]policy.ImagePin) {
-	w.t.Helper()
-	v := w.version
-	name, c, ok := v.ProjectOf("linkshort/linkshort")
-	if !ok {
-		w.t.Fatal("the fixture has no project linkshort/linkshort")
-	}
-	c.Images = pins
-	v.Projects = maps.Clone(v.Projects)
-	v.Projects[name] = c
-	w.cfg.Policy = func() policy.Version { return v }
-	w.build()
-}
-
-// questAmend files p as the next revision of t-plan and returns the result.
-func questAmend(w *world, p factoryd.Plan) factoryd.PlanResult {
-	w.t.Helper()
-	res, err := questFile(w, p)
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return res
 }
 
 // questRun puts a waiting plan t-plan back to running, as the planner's
@@ -296,53 +197,4 @@ func questBuild(w *world) {
 		w.t.Fatal(err)
 	}
 	w.runner = r
-}
-
-// questConfirmFirst requests revision 1, has a human confirm it and
-// requests it again, so its cards file; it fails when the confirmation was
-// never asked.
-func questConfirmFirst(w *world) {
-	w.t.Helper()
-	questConfirmFile(w, 1)
-}
-
-// questConfirmFile requests revision, has a human confirm it and requests
-// it again, so its cards file.
-func questConfirmFile(w *world, revision int) factoryd.PlanRef {
-	w.t.Helper()
-	if ref := questRequestRevision(w, revision); len(ref.Filed) != 0 {
-		w.t.Fatalf("revision %d filed before its confirmation: %+v", revision, ref)
-	}
-	qs, err := w.pg.PlanQuestions(context.Background(), "t-plan", revision)
-	if err != nil || len(qs) == 0 {
-		w.t.Fatalf("revision %d's questions %+v (%v)", revision, qs, err)
-	}
-	if err := w.pg.AnswerPlanQuestion(context.Background(), "t-plan", revision, len(qs), factoryd.DecisionConfirm, "", "alice"); err != nil {
-		w.t.Fatal(err)
-	}
-	ref := questRequestRevision(w, revision)
-	if len(ref.Filed) == 0 {
-		w.t.Fatalf("revision %d's confirmed request filed nothing: %+v", revision, ref)
-	}
-	return ref
-}
-
-func questWaiting(w *world, id string, number int64, summaries ...string) {
-	w.t.Helper()
-	questClean(w)
-	w.create(kernel.Task{ID: id, Status: "waiting-human", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: policy.TrackPlan, IssueNumber: number})
-	for i, s := range summaries {
-		if _, err := w.pg.AddPlanRevision(context.Background(), id, json.RawMessage(fmt.Sprintf(`{"summary": %q}`, s)), fmt.Sprintf("%s-sha-%d", id, i+1)); err != nil {
-			w.t.Fatal(err)
-		}
-	}
-}
-
-func questOpen(t *testing.T, w *world, id string, revision int) int {
-	t.Helper()
-	open, err := w.pg.OpenPlanQuestions(context.Background(), id, revision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return open
 }

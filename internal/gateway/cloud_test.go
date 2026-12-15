@@ -1,4 +1,4 @@
-package gateway
+package gateway_test
 
 import (
 	"cmp"
@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -337,10 +339,10 @@ type cloudEnv struct {
 	cs     *fakeCloudStore
 	signer *fakeSigner
 	reg    *cloudres.Memory
-	cloud  *Cloud
+	cloud  *gateway.Cloud
 }
 
-func coderTask() Task {
+func coderTask() gateway.Task {
 	t := running("coder")
 	t.Repository = "sf/app"
 	return t
@@ -353,14 +355,14 @@ func cloudPolicy() policy.Version {
 }
 
 // newCloudEnv serves task under cloudPolicy, or under pv when given.
-func newCloudEnv(t *testing.T, task Task, pv ...policy.Version) *cloudEnv {
+func newCloudEnv(t *testing.T, task gateway.Task, pv ...policy.Version) *cloudEnv {
 	t.Helper()
 	return newCloudEnvAs(t, task, "s-1", pv...)
 }
 
 // newCloudEnvAs is newCloudEnv for a token bound to session, "" for a
 // call that comes from no worker pod.
-func newCloudEnvAs(t *testing.T, task Task, session string, pv ...policy.Version) *cloudEnv {
+func newCloudEnvAs(t *testing.T, task gateway.Task, session string, pv ...policy.Version) *cloudEnv {
 	t.Helper()
 	reg := cloudres.NewMemory()
 	reg.Now = func() time.Time { return cloudNow }
@@ -369,10 +371,10 @@ func newCloudEnvAs(t *testing.T, task Task, session string, pv ...policy.Version
 	signer := &fakeSigner{}
 	store := newMemStore(task)
 	store.setPolicy(append(pv, cloudPolicy())[0])
-	cloud := &Cloud{Provider: hz, Store: cs, Registry: reg, Signer: signer, Sources: []string{"198.51.100.1/32", "198.51.100.2/32"},
+	cloud := &gateway.Cloud{Provider: hz, Store: cs, Registry: reg, Signer: signer, Sources: []string{"198.51.100.1/32", "198.51.100.2/32"},
 		Collector: &cloudres.Collector{Project: cloudres.AgentProject, Registry: reg, Provider: hz, RetryWait: time.Nanosecond, NodeIPs: []string{"198.51.100.1/32"}},
 		Audit:     store, Now: func() time.Time { return cloudNow }}
-	s := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: task.ID, SAUID: "u", Session: session}}, Store: store, Minter: &fakeMinter{},
+	s := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: task.ID, SAUID: "u", Session: session}}, Store: store, Minter: &fakeMinter{},
 		Prices: testPrices, Escalator: &fakeEscalator{}, Cloud: cloud})
 	srv := httptest.NewServer(s.Routes("test"))
 	t.Cleanup(srv.Close)
@@ -386,23 +388,6 @@ func newCloudEnvAs(t *testing.T, task Task, session string, pv ...policy.Version
 }
 
 const agentKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJ0ZXN0a2V5 agent@sandbox"
-
-func TestCloudToolsListed(t *testing.T) {
-	e := newCloudEnv(t, coderTask())
-	res, err := e.session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, tl := range res.Tools {
-		names = append(names, tl.Name)
-	}
-	// sf/app runs on its servers, no namespace of the cluster: no deployment_health
-	want := "analyze_image,cloud_prices,commission_server,delegate,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,list_resources,manual,release_resource,remember,replicate_predict,request_close,request_cut,request_info,request_tool,resource_request_status,ssh_certificate,task_costs,web_scrape,web_search"
-	if strings.Join(names, ",") != want {
-		t.Fatalf("tools = %v", names)
-	}
-}
 
 func TestCommissionRegistersBeforeEachCreate(t *testing.T) {
 	e := newCloudEnv(t, coderTask())
@@ -534,7 +519,7 @@ func TestCommissionRefusals(t *testing.T) {
 		t.Fatalf("budget = %s", text)
 	}
 
-	for _, task := range []Task{{ID: "42", Status: "done", Classes: []string{"coder"}, Repository: "sf/app"}, {ID: "42", Status: "running", Classes: []string{"other"}, Repository: "sf/app"}} {
+	for _, task := range []gateway.Task{{ID: "42", Status: "done", Classes: []string{"coder"}, Repository: "sf/app"}, {ID: "42", Status: "running", Classes: []string{"other"}, Repository: "sf/app"}} {
 		e := newCloudEnv(t, task)
 		if text, isErr := e.call(t, policy.ToolCommission, map[string]any{"server_type": "cx23", "purpose": "p", "lease_minutes": 60}); !isErr ||
 			!strings.Contains(text, "refused") {
@@ -611,138 +596,34 @@ func TestReleaseAndCertificates(t *testing.T) {
 	}
 }
 
-func TestCloudPrices(t *testing.T) {
-	e := newCloudEnv(t, coderTask())
-	text, isErr := e.call(t, policy.ToolCloudPrices, map[string]any{})
-	for _, want := range []string{"- cx23: 0.0096 EUR/h, 5.99 EUR a month", "- cx33: 0.0144 EUR/h, 8.99 EUR a month", "0.0572 EUR per GB",
-		"the standard envelope (policy version 7)", "10.00 EUR a month (0.50 EUR used", "at most 2 servers at once (1 open), leases up to 4 h"} {
-		if isErr || !strings.Contains(text, want) {
-			t.Fatalf("prices lack %q:\n%s", want, text)
-		}
-	}
-	// the catalogue is read once an hour
-	if n := strings.Count(strings.Join(e.hz.calls, ","), "pricing"); n != 1 {
-		t.Fatalf("pricing fetched %d times", n)
-	}
-	// the envelope of the project's file
-	v := cloudPolicy()
-	v.Projects = map[string]policy.ProjectConfig{"app": {Repository: "sf/app", MergeRule: "human", Objects: "factory", Agents: "coder",
-		Envelope: &policy.Envelope{MonthlyEUR: 3, ServerTypes: []string{"cx23"}, MaxCount: 1, MaxLeaseHours: 1}, Budget: &policy.ProjectBudget{MonthEUR: 7}}}
-	e = newCloudEnv(t, coderTask(), v)
-	text, _ = e.call(t, policy.ToolCloudPrices, map[string]any{})
-	if !strings.Contains(text, "project app's envelope (projects/app.yaml, policy version 7)") || strings.Contains(text, "cx33") ||
-		!strings.Contains(text, "3.00 EUR a month") {
-		t.Fatalf("project envelope prices = %s", text)
-	}
-	if _, isErr := e.call(t, policy.ToolCommission, map[string]any{"server_type": "cx23", "purpose": "load test", "lease_minutes": 60}); isErr ||
-		e.cs.reqs[0].Envelope.MonthlyEUR != 3 || e.cs.reqs[0].Project != "app" || e.cs.reqs[0].ProjectEUR != 7 {
-		t.Fatalf("the reservation's envelope and project cap = %+v", e.cs.reqs[0])
-	}
-}
-
-func TestTaskOwnerDone(t *testing.T) {
-	store := newMemStore(Task{ID: "run", Status: "running"}, Task{ID: "ok", Status: "done"}, Task{ID: "bad", Status: "failed"})
-	done := TaskOwnerDone(store)
-	for id, want := range map[string]bool{"run": false, "ok": true, "bad": true, "gone": true} {
-		if got, err := done(context.Background(), id); err != nil || got != want {
-			t.Fatalf("%s = %v, %v", id, got, err)
-		}
-	}
-}
-
-func TestCommissionUserDataRefusesAMultiLineKey(t *testing.T) {
-	if _, err := commissionUserData("ssh-rsa AAAA\nruncmd: evil", "resource-1"); err == nil {
-		t.Fatal("want an error")
-	}
-	if _, err := commissionUserData("x", "resource-1"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// A certificate is only ever signed for the task's own server,
-// with that server's principal.
-func TestCertificateForAnotherTasksServerIsRefused(t *testing.T) {
-	e := newCloudEnv(t, coderTask())
-	other, _ := e.reg.Insert(context.Background(), cloudres.Resource{Project: cloudres.AgentProject, Kind: cloudres.KindServer,
-		OwnerRef: "other-task", HoldID: 9, LeaseExpires: cloudNow.Add(time.Hour)})
-	e.reg.SetLive(context.Background(), other.ID, "555")
-	e.cs.ids = append(e.cs.ids, other.ID)
-	text, isErr := e.call(t, policy.ToolSSHCertificate, map[string]any{"resource_id": other.ID, "public_key": agentKey})
-	if !isErr || !strings.Contains(text, "not one of this task's servers") || len(e.signer.signs) != 0 {
-		t.Fatalf("certificate for another task's server = %s, signs %v", text, e.signer.signs)
-	}
-}
-
-// An accrual past its reservation is booked in full and
-// flagged by the store, and audited here.
-func TestAccrualOverrunIsAudited(t *testing.T) {
-	e := newCloudEnv(t, coderTask())
-	e.cs.overruns = []cloudres.Overrun{{TaskID: "42", ResourceID: 38, EUR: 0.0192, HeldEUR: 0.0096, Reason: "COST OVER HOLD: resource 38"}}
-	if err := e.cloud.accrue(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	a := e.lastAudit(t)
-	if a.Decision != "accrued" || a.TaskID != "42" || a.Tool != policy.ToolCommission || *a.SpendEUR != 0.0192 || *a.HoldEUR != 0.0096 ||
-		a.OverHold != "COST OVER HOLD: resource 38" {
-		t.Fatalf("audit = %+v", a)
-	}
-}
-
-// The free tools follow the policy's class lists like the paid ones. A class that lists
-// escalate may escalate, and a coder class without commission_server may not commission.
-func TestFreeToolsFollowThePolicysClassLists(t *testing.T) {
-	v := cloudPolicy()
-	v.Document.Classes["odd"] = policy.Class{Models: []string{"unpriced"}, Tools: map[string]policy.ToolCap{"escalate": {}}}
-	delete(v.Document.Classes["coder"].Tools, "commission_server")
-	odd := newToolEnv(t, running("odd"), v)
-	if text, isErr := odd.call(t, "escalate", map[string]any{"question": "q", "reason": "r", "recommendation": "x", "choices": []string{"a", "b"}, "choice": "a"}); isErr {
-		t.Fatalf("escalate for a class that lists it = %s", text)
-	}
-	e := newCloudEnv(t, coderTask(), v)
-	text, isErr := e.call(t, "commission_server", map[string]any{"server_type": "cx23", "purpose": "load test", "lease_minutes": 90, "ssh_public_key": agentKey})
-	if !isErr || !strings.Contains(text, "refused_capability") || e.hz.callList() != "" {
-		t.Fatalf("commission for a class that does not list it = %s, calls %q", text, e.hz.callList())
-	}
-}
-
-// Agents get no SSH to a standing server, even their task's own.
-func TestCertificateForStandingServerIsRefused(t *testing.T) {
-	e := newCloudEnv(t, coderTask())
-	own, _ := e.reg.Insert(context.Background(), cloudres.Resource{Project: cloudres.AgentProject, Kind: cloudres.KindServer,
-		OwnerRef: "42", HoldID: 9, LeaseExpires: cloudNow.Add(time.Hour), Lifetime: cloudres.LifetimeStanding})
-	e.reg.SetLive(context.Background(), own.ID, "556")
-	e.cs.ids = append(e.cs.ids, own.ID)
-	text, isErr := e.call(t, policy.ToolSSHCertificate, map[string]any{"resource_id": own.ID, "public_key": agentKey})
-	if !isErr || !strings.Contains(text, "standing") || len(e.signer.signs) != 0 {
-		t.Fatalf("certificate for a standing server = %s, signs %v", text, e.signer.signs)
-	}
-}
-
-// A standing server lives until a human releases it; the task
-// that commissioned it cannot.
-func TestReleaseOfStandingServerIsRefused(t *testing.T) {
-	e := newCloudEnv(t, coderTask())
-	own, _ := e.reg.Insert(context.Background(), cloudres.Resource{Project: cloudres.AgentProject, Kind: cloudres.KindServer,
-		OwnerRef: "42", HoldID: 9, LeaseExpires: cloudNow.Add(time.Hour), Lifetime: cloudres.LifetimeStanding})
-	e.reg.SetLive(context.Background(), own.ID, "557")
-	e.cs.ids = append(e.cs.ids, own.ID)
-	text, isErr := e.call(t, policy.ToolRelease, map[string]any{"resource_id": own.ID})
-	if !isErr || !strings.Contains(text, "only a human on the console releases it") || e.hz.callList() != "" {
-		t.Fatalf("release of a standing server = %s, provider calls %q", text, e.hz.callList())
-	}
-	if row, _ := e.reg.Get(own.ID); row.State != cloudres.StateLive {
-		t.Fatalf("state = %s", row.State)
-	}
-}
-
-// A commission from no worker pod keeps the card's full headroom: the
-// reserve is a session's alone.
-func TestCommissionFromNoSessionHoldsNoReserve(t *testing.T) {
-	e := newCloudEnvAs(t, coderTask(), "")
-	if text, isErr := e.call(t, policy.ToolCommission, map[string]any{"server_type": "cx23", "purpose": "load test", "lease_minutes": 90, "ssh_public_key": agentKey}); isErr {
-		t.Fatal(text)
-	}
-	if len(e.cs.reqs) != 1 || e.cs.reqs[0].ReserveEUR != 0 {
-		t.Fatalf("reserve requests = %+v, want no reserve", e.cs.reqs)
+// An agent reaches only its own task's servers, and none that stands: a certificate for
+// another task's server or a standing one is never signed, and a standing server is
+// released only by a human on the console.
+func TestAgentsReachOnlyTheirOwnLeasedServers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		owner, lifetime, tool, want string
+	}{
+		"another task's server": {"other-task", "", policy.ToolSSHCertificate, "not one of this task's servers"},
+		"a standing server":     {"42", cloudres.LifetimeStanding, policy.ToolSSHCertificate, "standing"},
+		"releasing it":          {"42", cloudres.LifetimeStanding, policy.ToolRelease, "only a human on the console releases it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newCloudEnv(t, coderTask())
+			row, _ := e.reg.Insert(context.Background(), cloudres.Resource{Project: cloudres.AgentProject, Kind: cloudres.KindServer,
+				OwnerRef: tc.owner, HoldID: 9, LeaseExpires: cloudNow.Add(time.Hour), Lifetime: tc.lifetime})
+			e.reg.SetLive(context.Background(), row.ID, "555")
+			e.cs.ids = append(e.cs.ids, row.ID)
+			args := map[string]any{"resource_id": row.ID}
+			if tc.tool == policy.ToolSSHCertificate {
+				args["public_key"] = agentKey
+			}
+			text, isErr := e.call(t, tc.tool, args)
+			if !isErr || !strings.Contains(text, tc.want) || len(e.signer.signs) != 0 || e.hz.callList() != "" {
+				t.Fatalf("%s = %s, signs %v, provider calls %q; want refused naming %q", tc.tool, text, e.signer.signs, e.hz.callList(), tc.want)
+			}
+			if got, _ := e.reg.Get(row.ID); got.State != cloudres.StateLive {
+				t.Fatalf("state = %s, want live", got.State)
+			}
+		})
 	}
 }

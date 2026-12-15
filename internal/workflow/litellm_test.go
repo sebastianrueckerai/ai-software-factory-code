@@ -59,24 +59,3 @@ func TestBlockTaskKeysSparesTheSlotKey(t *testing.T) {
 		}
 	}
 }
-
-// The proxy budget backstop reads spend, max and its reset period.
-func TestProxyBudgetReadsSpendMaxAndReset(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/user/info", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"user_info": map[string]any{
-			"spend": 91.5, "max_budget": 150, "t2d": "24h",
-		}})
-	})
-	lite := httptest.NewServer(mux)
-	t.Cleanup(lite.Close)
-	l := &factoryd.LiteLLMAdmin{BaseURL: lite.URL, MasterKey: "mk"}
-
-	b, err := l.ProxyBudget(context.Background())
-	if err != nil {
-		t.Fatalf("ProxyBudget: %v", err)
-	}
-	if b.SpendUSD != 91.5 || b.MaxUSD != 150 {
-		t.Fatalf("backstop = %+v, want the gateway's spend and max", b)
-	}
-}

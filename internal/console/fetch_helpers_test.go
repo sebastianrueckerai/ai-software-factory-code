@@ -32,18 +32,6 @@ func withFetches(nameArgs []string) []string {
 	return append(out, nameArgs...)
 }
 
-// inIndex is true when tool_schema's description of the request's tools
-// indexes name.
-func inIndex(tools []any, name string) bool {
-	for _, tool := range tools {
-		f := tool.(map[string]any)["function"].(map[string]any)
-		if f["name"] == ToolSchemaName {
-			return slices.ContainsFunc(strings.Split(f["description"].(string), "\n")[1:], func(l string) bool { return strings.HasPrefix(l, name+": ") })
-		}
-	}
-	return false
-}
-
 // schemaResult is the result of a tool_schema call for name in project's
 // chat: the tool's function JSON, marked (needs OK) as that chat's confirm
 // list decides.
@@ -60,22 +48,6 @@ func schemaResult(t *testing.T, r *rig, project, name string) string {
 		t.Fatal(err)
 	}
 	return string(b)
-}
-
-// seedFetch stores an earlier turn of login's thread in which the agent
-// fetched the schemas of names, for a human whose access no longer lets the
-// turn offer the tools, or a test that needs every schema in the list.
-func seedFetch(t *testing.T, chat *fakeChat, repository, login string, names ...string) {
-	t.Helper()
-	var calls []factoryd.ChatToolCall
-	for i, name := range names {
-		calls = append(calls, factoryd.ChatToolCall{ID: fmt.Sprintf("call_%d", i), Name: ToolSchemaName, Arguments: fmt.Sprintf(`{"name":%q}`, name), Result: "{}"})
-	}
-	for _, m := range []factoryd.ChatMessage{{Role: "user", Content: "earlier"}, {Role: "assistant", Content: "fetched", ToolCalls: calls}} {
-		if _, err := chat.AddChatMessage(t.Context(), repository, login, m); err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 // schemaEvent is the stream's tool line of a tool_schema call for name in

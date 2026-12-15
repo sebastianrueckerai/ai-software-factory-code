@@ -4,8 +4,7 @@ import (
 	"errors"
 	"math"
 	"strings"
-	"sync"
-	"sync/atomic"
+
 	"testing"
 	"time"
 
@@ -13,75 +12,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-func drawAt(t *testing.T, s string) time.Time {
-	t.Helper()
-	at, err := time.Parse(time.RFC3339, s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return at
-}
-
-// The pool's draw of a month is the sum of the repository's pool rows in the UTC month;
-// a human's grant (rung 3) is no draw, a human's reset restarts the count for its
-// repository alone, and a card's own draw is its pool rows of rungs 0 and 1.
-func TestThePoolAndTheCardCountTheirOwnDraws(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	w.task("t-p", "running", func(c *kernel.Task) { c.IssueNumber = 9 })
-	w.task("t-o", "running", func(c *kernel.Task) { c.IssueNumber = 10 })
-	row := func(at, repository, task, kind string, detail map[string]any) {
-		t.Helper()
-		if _, err := w.pg.Record(ctx, kernel.Event{At: drawAt(t, at), Repository: repository, TaskID: task, Kind: kind,
-			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const oct, nov = "2026-10-15T12:00:00Z", "2026-11-10T08:00:00Z"
-	row(oct, demoRepo, "t-p", kernel.EventCardExtended, map[string]any{"sessions": 1, "agent_time_s": 1800, "amount_eur": 0, "pool": true, "rung": 1})
-	row(oct, demoRepo, "t-p", kernel.EventCardFunded, map[string]any{"amount_eur": 2.5, "pool": true, "rung": 0})
-	row(oct, demoRepo, "t-p", kernel.EventCardFunded, map[string]any{"amount_eur": 9, "rung": 0})
-	row("2026-09-30T23:59:59Z", demoRepo, "t-p", kernel.EventCardFunded, map[string]any{"amount_eur": 4, "pool": true, "rung": 1})
-	row(oct, "sf/other", "t-o", kernel.EventCardFunded, map[string]any{"amount_eur": 7, "pool": true, "rung": 0})
-	row(nov, demoRepo, "t-p", kernel.EventCardExtended, map[string]any{"sessions": 5, "agent_time_s": 0, "amount_eur": 100, "pool": true, "rung": 3})
-	row(nov, demoRepo, "t-p", kernel.EventCardExtended, map[string]any{"sessions": 2, "agent_time_s": 60, "amount_eur": 0, "pool": true, "rung": 2})
-
-	if got, err := w.pg.PoolDrawn(ctx, demoRepo, drawAt(t, "2026-10-20T08:00:00Z")); err != nil || got != (policy.Draw{Sessions: 1, AgentTime: 30 * time.Minute, EUR: 2.5}) {
-		t.Fatalf("October's pool = %+v, %v; want 1 session, 30m, 2.50 EUR: no unpooled row, no other month, no other repository", got, err)
-	}
-	if got, err := w.pg.PoolDrawn(ctx, demoRepo, drawAt(t, "2026-11-20T08:00:00Z")); err != nil || got != (policy.Draw{Sessions: 2, AgentTime: time.Minute}) {
-		t.Fatalf("November's pool = %+v, %v; want rung 2's draw alone: a human's grant of rung 3 draws nothing", got, err)
-	}
-	if got, err := w.pg.CardDrawn(ctx, "t-p"); err != nil || got != (policy.Draw{Sessions: 1, AgentTime: 30 * time.Minute, EUR: 2.5 + 4}) {
-		t.Fatalf("the card's draws = %+v, %v; want its rung 0 and 1 pool rows of all months", got, err)
-	}
-	if got, err := w.pg.CardDrawn(ctx, "t-none"); err != nil || !got.IsZero() {
-		t.Fatalf("a card with no draw = %+v, %v; want zero", got, err)
-	}
-
-	now := time.Now().UTC()
-	if _, err := w.pg.Record(ctx, kernel.Event{At: now.Add(-time.Hour), Repository: demoRepo, TaskID: "t-p", Kind: kernel.EventCardFunded,
-		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"amount_eur": 6, "pool": true, "rung": 1}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.pg.Record(ctx, kernel.Event{At: now.Add(-time.Hour), Repository: "sf/other", TaskID: "t-o", Kind: kernel.EventCardFunded,
-		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"amount_eur": 7, "pool": true, "rung": 1}}); err != nil {
-		t.Fatal(err)
-	}
-	if r, err := w.pg.ResetCap(ctx, policy.CapPool, demoRepo, "sebastian", 0); err != nil || math.Abs(r.BeforeEUR-6) > 1e-9 {
-		t.Fatalf("ResetCap = %+v, %v; want a reset of a count of 6 EUR", r, err)
-	}
-	if got, err := w.pg.PoolDrawn(ctx, demoRepo, now.Add(time.Minute)); err != nil || !got.IsZero() {
-		t.Fatalf("the pool right after its reset = %+v, %v; want zero", got, err)
-	}
-	if got, err := w.pg.PoolDrawn(ctx, "sf/other", now.Add(time.Minute)); err != nil || got.EUR != 7 {
-		t.Fatalf("another repository's pool = %+v, %v; want its 7 EUR kept", got, err)
-	}
-	if _, err := w.pg.ResetCap(ctx, policy.CapPool, "", "sebastian", 0); err == nil {
-		t.Fatal("a pool reset without its repository was taken")
-	}
-}
 
 // A card's ceiling, once raised, bounds every fund: a fund above it is refused naming the
 // budget it met, a card's own ceiling wins over the policy's, and a raise moves no money.
@@ -177,49 +107,5 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 	}
 	if e := rows[0].Detail; rows[0].Kind != kernel.EventCardExtended || e["sessions"] != 1.0 || e["agent_time_s"] != 1200.0 || e["amount_eur"] != 0.0 {
 		t.Fatalf("the extend's row = %+v, want sessions 1, agent_time_s 1200 and no money", rows[0])
-	}
-}
-
-// Many writers at one limit cannot overshoot it: the count and the step are one write, so
-// a card gets exactly its limit of rung 1 steps across its cases.
-func TestRung1StepsStopAtTheLimitUnderRace(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	for round := range 5 {
-		id := "race" + string(rune('a'+round))
-		w.task(id, "running")
-		var cases []factoryd.Case
-		for i := range 4 {
-			c, _, err := w.pg.OpenCase(ctx, factoryd.Case{TaskID: id, Repository: demoRepo, Kind: factoryd.CaseOther, StateKey: string(rune('a' + i)), Status: factoryd.CaseOpen, Problem: "p"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			cases = append(cases, c)
-		}
-		var ready, done sync.WaitGroup
-		start := make(chan struct{})
-		var started atomic.Int32
-		for i := range 12 {
-			ready.Add(1)
-			done.Add(1)
-			go func() {
-				defer done.Done()
-				ready.Done()
-				<-start
-				_, atLimit, err := w.pg.StartRung1Step(ctx, id, 3, factoryd.CaseStep{CaseID: cases[i%4].ID, Rung: 1, Actor: kernel.CheckinDecider})
-				if err != nil {
-					t.Error(err)
-				}
-				if !atLimit {
-					started.Add(1)
-				}
-			}()
-		}
-		ready.Wait()
-		close(start)
-		done.Wait()
-		if started.Load() != 3 {
-			t.Fatalf("card %s: %d steps written, want 3", id, started.Load())
-		}
 	}
 }

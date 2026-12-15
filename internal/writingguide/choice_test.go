@@ -1,6 +1,8 @@
-package writingguide
+package writingguide_test
 
 import (
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
+
 	"strings"
 	"testing"
 )
@@ -19,8 +21,8 @@ func TestChoiceFaults(t *testing.T) {
 		"":                                               false,
 		strings.Repeat("Send the pins to the agent ", 3): false,
 	} {
-		if got := len(ChoiceFaults(choice)) == 0; got != want {
-			t.Errorf("ChoiceFaults(%q) = %v, want it to pass: %v", choice, ChoiceFaults(choice), want)
+		if got := len(writingguide.ChoiceFaults(choice)) == 0; got != want {
+			t.Errorf("writingguide.ChoiceFaults(%q) = %v, want it to pass: %v", choice, writingguide.ChoiceFaults(choice), want)
 		}
 	}
 }

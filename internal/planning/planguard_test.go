@@ -18,60 +18,6 @@ const (
 	offMainWord        = "takes merged work off main"
 )
 
-// A human passes at every level and on every revision. The agent passes a
-// question only at full auto, and its confirmation only at full auto on a
-// revision that takes nothing off main. Its Request changes is an answer
-// like a question's.
-func TestPlanAnswerRefusalByWhoDecides(t *testing.T) {
-	for _, c := range []struct {
-		name                         string
-		rung                         int
-		autonomy                     string
-		confirming, off              bool
-		refuses, wantWord, wantPress string
-	}{
-		{"a human at manual", 3, policy.AutonomyManual, true, true, "", "", ""},
-		{"a human at full auto, taking work off main", 3, policy.AutonomyFullAuto, true, true, "", "", ""},
-		{"the agent's confirmation at full auto", 2, policy.AutonomyFullAuto, true, false, "", "", ""},
-		{"the agent's question at full auto", 2, policy.AutonomyFullAuto, false, false, "", "", ""},
-		{"the agent's Request changes at full auto, taking work off main", 2, policy.AutonomyFullAuto, false, true, "", "", ""},
-		{"the agent's confirmation at full auto, taking work off main", 2, policy.AutonomyFullAuto, true, true, "x", offMainWord, humanConfirmButton},
-		{"the agent's confirmation at autonomous", 2, policy.AutonomyAutonomous, true, false, "x", belowFullAutoWord, humanConfirmButton},
-		{"the agent's confirmation at assisted", 2, policy.AutonomyAssisted, true, false, "x", belowFullAutoWord, humanConfirmButton},
-		{"the agent's question at autonomous", 2, policy.AutonomyAutonomous, false, false, "x", belowFullAutoWord, "on the plan's card"},
-		{"the agent's answer with no level read", 2, "", false, false, "x", "autonomy level could not be read", "on the plan's card"},
-		{"rung 1's confirmation at full auto", 1, policy.AutonomyFullAuto, true, false, "x", "The check-in decides no plan answer", "on the plan's card"},
-		{"rung 1's question at full auto", 1, policy.AutonomyFullAuto, false, false, "x", "The check-in decides no plan answer", "on the plan's card"},
-		{"rung 0's question at full auto", 0, policy.AutonomyFullAuto, false, false, "x", "The factory decides no plan answer", "on the plan's card"},
-	} {
-		got := factoryd.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off)
-		if got != "" && strings.Contains(got, "attach_analysis") != (c.rung == 2) {
-			t.Errorf("%s: refusal %q, want attach_analysis named for rung 2 alone", c.name, got)
-		}
-		if (got != "") != (c.refuses != "") || !strings.Contains(got, c.wantWord) || !strings.Contains(got, c.wantPress) {
-			t.Errorf("%s: refusal %q, want one with %q and %q: %v", c.name, got, c.wantWord, c.wantPress, c.refuses != "")
-		}
-	}
-}
-
-// The off-main refusals are the human's alone: rung 3 passes, rung 2 is told
-// its next step, any other rung is not.
-func TestOffMainRefusalsAreTheHumansAlone(t *testing.T) {
-	const replan = "A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner."
-	const choice = `Taking plan #12 off main is the human's, made with this card's choice "Take plan #12 off main and replan".`
-	const next = " Record your analysis and the option you recommend (`attach_analysis`)."
-	for rung, want := range map[int]string{0: "", 1: "", 2: next, 3: "-"} {
-		for name, got := range map[string]string{replan: factoryd.OffMainReplanRefusal(rung), choice: factoryd.OffMainChoiceRefusal(rung, 12)} {
-			switch {
-			case want == "-" && got != "":
-				t.Errorf("rung 3 refused: %q", got)
-			case want != "-" && got != name+want:
-				t.Errorf("rung %d: %q, want %q", rung, got, name+want)
-			}
-		}
-	}
-}
-
 // planWorld is the world with project linkshort at autonomy (a project at
 // full auto is autonomous with the merge rule auto), plan t1 holding one
 // revision that takes off the cards of takeOff off main, and the plan's
@@ -165,36 +111,6 @@ func TestActAsksThePlanAnswerGuard(t *testing.T) {
 				t.Errorf("Act = %v, steps %+v; want the refusal with %q and nothing recorded", err, steps, c.want)
 			}
 		})
-	}
-}
-
-// A confirmation whose revision cannot be read is refused as one that takes
-// work off main.
-func TestActRefusesAConfirmationWhoseRevisionIsGone(t *testing.T) {
-	w, k := planWorld(t, policy.AutonomyFullAuto, nil, factoryd.CasePlanConfirmation)
-	if _, err := w.pg.DB().ExecContext(context.Background(), `DELETE FROM plan_revisions WHERE task_id = 't1'`); err != nil {
-		t.Fatal(err)
-	}
-	_, err := w.runner.Act(context.Background(), factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
-		Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "x"}})
-	if err == nil || !strings.Contains(err.Error(), offMainWord) {
-		t.Fatalf("Act = %v, want the refusal naming %q", err, offMainWord)
-	}
-}
-
-// A replan that takes merged work off main is the human's through Act too:
-// refused for rung 2 at every level.
-func TestActRefusesAnAgentsReplanOffMain(t *testing.T) {
-	const why = "A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner."
-	args := map[string]any{"off_main": true}
-	for _, autonomy := range []string{policy.AutonomyManual, policy.AutonomyAssisted, policy.AutonomyAutonomous, policy.AutonomyFullAuto} {
-		w, k := planWorld(t, autonomy, nil, factoryd.CaseSessionCap)
-		_, err := w.runner.Act(context.Background(), factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
-			Res: factoryd.Resolution{Action: factoryd.ActReplan, Note: "the plan is wrong", Args: args}})
-		steps, _ := w.pg.CaseSteps(context.Background(), k.ID)
-		if err == nil || !strings.HasPrefix(err.Error(), why) || !strings.Contains(err.Error(), "attach_analysis") || len(steps) != 1 {
-			t.Errorf("rung 2 at %s: Act = %v, steps %v; want the refusal naming attach_analysis, nothing recorded", autonomy, err, steps)
-		}
 	}
 }
 

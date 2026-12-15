@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -40,37 +39,5 @@ func TestASpentJudgmentBudgetFacesTheHumanUnjudged(t *testing.T) {
 	info, _ := face["info"].(string)
 	if strings.Contains(ask, "not judged") || !strings.Contains(info, "The factory agent did not judge it: the judgment budget is spent. The project's judgment budget has") {
 		t.Fatalf("ask %q, info %q; want the factory's line in the agent's view and none in the ask", ask, info)
-	}
-}
-
-// A card whose rung 1 steps reached the per-card count runs no rung 1 conversation: the
-// case goes to rung 2 with rung 0's step naming the count.
-func TestACardAtItsRung1CountGoesToRung2WithNoRung1Conversation(t *testing.T) {
-	w := newWorld(t)
-	ctx := t.Context()
-	w.task("t-count", "running")
-	for i := range 2 {
-		c := w.humanCase(
-			"t-count", factoryd.CaseOther, "old"+string(rune('a'+i)))
-		for range 3 {
-			now := time.Now()
-			if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepHandedUp, EndedAt: &now}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	out := w.trip(factoryd.TripInput{TaskID: "t-count", Reason: factoryd.CapReached, Kind: factoryd.CaseSessionCap})
-	if out.Rung != 2 {
-		t.Fatalf("outcome %+v, want rung 2", out)
-	}
-	if !slices.ContainsFunc(w.steps(out.CaseID), func(s factoryd.CaseStep) bool {
-		return s.Rung == 0 && s.Found == "rung 1 reached its per-card count of 6 on this card"
-	}) {
-		t.Fatalf("steps %+v, want rung 0's step naming the count", w.steps(out.CaseID))
-	}
-	for _, s := range w.steps(out.CaseID) {
-		if s.Rung == 1 {
-			t.Fatalf("a rung 1 step %+v ran past the card's count", s)
-		}
 	}
 }

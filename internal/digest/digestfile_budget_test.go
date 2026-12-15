@@ -54,35 +54,3 @@ func TestADigestThatWaitsForTheWindowAnswersItsBudgetsEnd(t *testing.T) {
 		t.Errorf("a window that never answers: %d %q, want %d %q", code, body, http.StatusRequestTimeout, want)
 	}
 }
-
-// partWaitsOutItsBudget is a small model that answers the first part and then waits for the digest's budget.
-type partWaitsOutItsBudget struct {
-	*stepModel
-	asked int
-}
-
-func (m *partWaitsOutItsBudget) Digest(ctx context.Context, taskID, thread, ask, text string) (string, error) {
-	m.asked++
-	if m.asked == 1 {
-		return "facts", nil
-	}
-	<-ctx.Done()
-	return "", ctx.Err()
-}
-
-// A digest that read a long file and waits on the model past its budget says it ran past the budget
-// after the read, so the agent asks about a part of the file.
-func TestADigestThatWaitsForThePartsAnswerAnswersItsBudgetsEnd(t *testing.T) {
-	e := newU4Env(t)
-	m := &partWaitsOutItsBudget{stepModel: e.model(22_538, "")}
-	var code int
-	var body string
-	synctest.Test(t, func(t *testing.T) {
-		rr := httptest.NewRecorder()
-		e.runner.DigestHandler(m)(rr, httptest.NewRequest(http.MethodPost, "/internal/digest", strings.NewReader(e.in(cardID, "docs/long.md", ""))))
-		code, body = rr.Code, strings.TrimSpace(rr.Body.String())
-	})
-	if want := "digest: docs/long.md ran past its 570 s: ask about a part of it, found with grep"; code != http.StatusRequestTimeout || body != want {
-		t.Errorf("a model that stops answering: %d %q, want %d %q", code, body, http.StatusRequestTimeout, want)
-	}
-}

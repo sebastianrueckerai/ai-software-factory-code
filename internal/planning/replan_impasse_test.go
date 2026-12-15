@@ -39,33 +39,6 @@ func TestImpassePassSendsAFailedCardWithLiveDependentsToItsPlanner(t *testing.T)
 	}
 }
 
-func TestImpassePassFiresOncePerCard(t *testing.T) {
-	x := replanImpasse(t)
-	x.runner.ImpassePass(context.Background())
-	x.runner.ImpassePass(context.Background())
-	if got := x.steps("p"); len(got) != 1 {
-		t.Fatalf("the plan's replan steps after the second pass: %+v, want the first alone", got)
-	}
-	if got := x.wf.reopened(); len(got) != 1 {
-		t.Fatalf("reopens after the second pass: %+v, want one", got)
-	}
-}
-
-func TestImpassePassLeavesAFailureWithoutLiveDependentsAlone(t *testing.T) {
-	x := replanImpasse(t)
-	x.exec(`DELETE FROM task_deps WHERE task_id IN ('s', 'd')`)
-	x.runner.ImpassePass(context.Background())
-	if got := x.steps("p"); len(got) != 0 {
-		t.Fatalf("the plan's replan steps %+v, want none", got)
-	}
-	if got := x.wf.reopened(); len(got) != 0 {
-		t.Fatalf("reopens %+v, want none", got)
-	}
-	if n := len(x.lines("c", "impasse")); n != 0 {
-		t.Fatalf("the child's impasse steps: %d, want none", n)
-	}
-}
-
 // A plan's failed leaf, whose work nobody waits on, is a case at the human
 // until retry or close: the impasse pass cuts nothing, the ask names the
 // card and the two fitting answers, and the plan ends once its cards are

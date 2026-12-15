@@ -124,53 +124,9 @@ func newGatewayFake(t *testing.T) *gatewayFake {
 	return g
 }
 
-// answer queues the answer tool's arguments for the conversation's next
-// calls, in order.
-func (g *gatewayFake) answer(args ...string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for _, a := range args {
-		g.replies = append(g.replies, gwReply{args: a, tool: "answer"})
-	}
-}
-
-// text queues plain content: an answer outside the tool, refused by the
-// rung's parse.
-func (g *gatewayFake) text(texts ...string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for _, s := range texts {
-		g.replies = append(g.replies, gwReply{text: s})
-	}
-}
-
-// refused queues a gateway refusal with its decision, the model named on
-// the fake's side only.
-func (g *gatewayFake) refused(status int, decision, message string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.replies = append(g.replies, gwReply{status: status, decision: decision, message: message})
-}
-
 // asked is every call of the chat route so far, oldest first.
 func (g *gatewayFake) asked() []call {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]call(nil), g.calls...)
-}
-
-// toolCall queues one call of an evidence tool the conversation runs.
-func (g *gatewayFake) toolCall(tool string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.replies = append(g.replies, gwReply{args: "{}", tool: tool})
-}
-
-// slow makes every queued reply take d to answer.
-func (g *gatewayFake) slow(d time.Duration) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for i := range g.replies {
-		g.replies[i].delay = d
-	}
 }

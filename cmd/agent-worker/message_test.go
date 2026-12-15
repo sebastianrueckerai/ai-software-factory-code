@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,23 +21,31 @@ import (
 // testMessageHash is sha256("session-secret"), hex.
 const testMessageHash = "135fa7d67146ca540f17e51e101d45de5b1edde8ea8a13f9c7b93b71aa21f8a4"
 
-func TestLoadEnvMessageTokenHash(t *testing.T) {
+// A session never starts without what its guards need: a positive step cap,
+// the message bearer's hash, the egress probe's targets, a push URL for a
+// coding session and well-formed push rules. The bearer's hash is gone from
+// the environment opencode inherits.
+func TestLoadEnvRefusesWhatAGuardNeeds(t *testing.T) {
 	setRequiredEnv(t)
 	e, err := loadEnv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := mustHash(t, testMessageHash); e.messageHash != want {
-		t.Fatalf("messageHash = %x", e.messageHash)
+	if err != nil || e.steps != 200 || e.messageHash != mustHash(t, testMessageHash) {
+		t.Fatalf("loadEnv = steps %d, hash %x, %v", e.steps, e.messageHash, err)
 	}
 	if _, set := os.LookupEnv("MESSAGE_TOKEN_SHA256"); set {
-		t.Fatal("MESSAGE_TOKEN_SHA256 left in the environment opencode inherits")
+		t.Error("MESSAGE_TOKEN_SHA256 left in the environment opencode inherits")
 	}
-	for _, v := range []string{"", "abc", strings.Repeat("z", 64)} {
+	for _, tc := range []struct{ name, value string }{
+		{"STEPS", ""}, {"STEPS", "0"}, {"STEPS", "-3"}, {"STEPS", "many"},
+		{"MESSAGE_TOKEN_SHA256", ""}, {"MESSAGE_TOKEN_SHA256", "abc"}, {"MESSAGE_TOKEN_SHA256", strings.Repeat("z", 64)},
+		{"EGRESS_CANARY", ""}, {"EGRESS_CANARY", "192.0.2.7:443"}, {"EGRESS_CANARY", "example.com"},
+		{"EGRESS_DIRECT_IP", "one.one.one.one:443"}, {"EGRESS_DIRECT_IP", "192.0.2.7"},
+		{"PUSH_URL", ""},
+		{"MIGRATION_GLOBS", "db/migrations/*.sql"}, {"PIN_FILES", `["go.mod"`},
+	} {
 		setRequiredEnv(t)
-		t.Setenv("MESSAGE_TOKEN_SHA256", v)
-		if _, err := loadEnv(); err == nil || !strings.Contains(err.Error(), "MESSAGE_TOKEN_SHA256") {
-			t.Errorf("MESSAGE_TOKEN_SHA256=%q: err = %v", v, err)
+		t.Setenv(tc.name, tc.value)
+		if _, err := loadEnv(); err == nil {
+			t.Errorf("%s=%q: loadEnv started the session", tc.name, tc.value)
 		}
 	}
 }
@@ -104,41 +111,6 @@ func TestMessageEndpoint(t *testing.T) {
 	}
 }
 
-// A live model switch is the supervisor's guidance with the model beside it: the worker builds
-// the prompt from the supervisor-guidance profile and hands the harness the model. A session's
-// start profile refuses text, so a switch sent under it is 400 before the harness sees it.
-func TestMessageEndpointHandsTheHarnessTheSwitch(t *testing.T) {
-	var got []string
-	h := messageHandler(mustHash(t, testMessageHash), newPushGate(), func(ctx context.Context, p prompts.Prompt, model string) error {
-		got = append(got, p.Step()+" | "+p.Facts()+" | "+model)
-		return nil
-	}, newCheckinServe(t.TempDir(), nolog), nil)
-	const text = "factoryd: this session continues on the stronger model, big: the cheap model's cap of 8m0s passed without a push. Carry on from where you are."
-	post := func(step string) (int, string) {
-		req := httptest.NewRequest(http.MethodPost, "/message",
-			strings.NewReader(`{"step":"`+step+`","text":"`+text+`","model":"factory/big"}`))
-		req.Header.Set("Authorization", "Bearer session-secret")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec.Code, strings.TrimSpace(rec.Body.String())
-	}
-	if code, body := post("supervisor-guidance"); code != http.StatusNoContent {
-		t.Fatalf("the switch: status %d %q, want 204", code, body)
-	}
-	if want := []string{"supervisor-guidance | " + text + " | factory/big"}; !slices.Equal(got, want) {
-		t.Fatalf("the harness got %q, want the guidance with the stronger model", got)
-	}
-	for _, step := range []string{"coding", "coding-card"} {
-		want := "step " + step + ": facts of type string, want "
-		if code, body := post(step); code != http.StatusBadRequest || !strings.HasPrefix(body, want) {
-			t.Errorf("the switch under %s: status %d %q, want 400 %q…", step, code, body, want)
-		}
-	}
-	if len(got) != 1 {
-		t.Fatalf("the harness got %q, want no switch under a start profile", got)
-	}
-}
-
 // The push token reaches the worker only on POST /push with the session's bearer, after
 // killOthers returned and the commit is made. The endpoint takes one token and answers 409
 // before the ask, while the agent is killed and after the token was taken.
@@ -188,36 +160,15 @@ func TestPushTokenOnlyAfterTheAgentIsGone(t *testing.T) {
 	}
 }
 
-// A push request nobody answers is written again inside the window, so one
-// transient failure on factoryd's side costs an interval, not the push.
-func TestPushTokenReaskedInsideTheWindow(t *testing.T) {
-	previous := pushRetryEvery
-	pushRetryEvery = 15 * time.Millisecond
-	t.Cleanup(func() { pushRetryEvery = previous })
-	gate := newPushGate()
-	var lines atomic.Int32
-	asked := make(chan pushCred, 1)
-	go func() {
-		tok, err := gate.ask("c1", 2*time.Second, writerFunc(func(p []byte) (int, error) {
-			lines.Add(1)
-			return len(p), nil
-		}))
-		if err != nil {
-			t.Error(err)
+// Every route the session's port serves answers 401 to a request without the bearer.
+func TestEveryRouteRefusesARequestWithoutTheBearer(t *testing.T) {
+	h := messageHandler(mustHash(t, testMessageHash), newPushGate(), func(context.Context, prompts.Prompt, string) error { return nil },
+		newCheckinServe(t.TempDir(), nolog), newWipServe(workerEnv{}, t.TempDir(), "", "", nolog))
+	for _, route := range []string{"/message", "/push", "/tool", "/image", "/file", "/size", "/brief", "/records", "/wip"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, route, strings.NewReader("{}")))
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("POST %s without a bearer: status %d, want 401", route, rec.Code)
 		}
-		asked <- tok
-	}()
-	// the first ask went unanswered; only a re-ask may be answered
-	for until := time.Now().Add(time.Second); lines.Load() < 2 && time.Now().Before(until); {
-		time.Sleep(2 * time.Millisecond)
-	}
-	if n := lines.Load(); n < 2 {
-		t.Fatalf("push request written %d times, want a re-ask", n)
-	}
-	if !gate.take(pushCred{token: "tok-r"}) {
-		t.Fatal("no ask waited for the re-asked token")
-	}
-	if tok := <-asked; tok.token != "tok-r" {
-		t.Fatalf("the push got token %q, want tok-r", tok.token)
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -598,20 +597,6 @@ type AccDocCommit struct {
 
 // accDocSHA is version v's commit sha.
 func accDocSHA(v int) string { return "c0ffee" + strings.Repeat("0", v) }
-
-// Files answers a copy of master's files by path.
-func (d *AccDocs) Files() map[string]string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return maps.Clone(d.files)
-}
-
-// Commits answers the commits the fake landed, oldest first.
-func (d *AccDocs) Commits() []AccDocCommit {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Clone(d.commits)
-}
 
 // serve answers one call of sf/docs's API: a file's contents — master's,
 // or the version a commit names — a path's head commit, and a change of
@@ -1306,14 +1291,6 @@ func (a *AcceptanceRig) Acted() []factoryd.ActInput {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.acted)
-}
-
-// accWholeCents reports whether eur is money this rig stores: finite and
-// whole cents, the unit the production money path carries end to end
-// (pool.go's poolCents; FundCard's integer sum catches an overflow no
-// single amount makes).
-func accWholeCents(eur float64) bool {
-	return !math.IsNaN(eur) && !math.IsInf(eur, 0) && eur == math.Round(eur*100)/100
 }
 
 // AttachAnalysis mirrors PGStore.AttachAnalysis for the rig's asks: the

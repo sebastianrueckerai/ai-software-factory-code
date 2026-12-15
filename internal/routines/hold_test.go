@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -29,9 +27,11 @@ func TestAHoldRoutineHoldsWhileItsCardIsOpen(t *testing.T) {
 	if res.Outcome != "held" || res.TaskID != "" {
 		t.Fatalf("the next run %+v, want it held with no card", res)
 	}
-	if runs := w.runs(codeProject, "weekly-bump"); len(runs) != 2 || runs[1].Outcome != "held" ||
-		runs[1].Note != "held: "+factoryd.CardName(card, 0)+" is still open" || runs[1].Ended.IsZero() {
-		t.Fatalf("the run rows %+v, want run 2 held naming the card", runs)
+	if runs := w.runs(codeProject, "weekly-bump"); len(runs) != 2 || runs[1].Outcome != "held" || runs[1].Ended.IsZero() {
+		t.Fatalf("the run rows %+v, want run 2 held and ended", runs)
+	}
+	if w.oneCard().ID != card.ID {
+		t.Fatal("the held run filed a card")
 	}
 
 	// the card ends: the run after files
@@ -53,31 +53,5 @@ func TestAHoldRoutineHoldsWhileItsCardIsOpen(t *testing.T) {
 	}
 	if cards := w.taskRows(); len(cards) != 2 {
 		t.Fatalf("%d cards, want both runs' cards", len(cards))
-	}
-}
-
-// A bump's run stays in flight while its loop works: its card ended final,
-// so the run holds a later one naming the units the loop still tries.
-func TestAHeldRunNamesTheUnitsTheLoopStillTries(t *testing.T) {
-	w := newWorld(t, bumpAsHuman(t), nil)
-	ctx := t.Context()
-	bump := kernel.Task{ID: "t-bump", Kind: "agent", Status: "closed", Repository: "sf/" + codeProject,
-		Source: kernel.SourceBump, Track: policy.TrackDirect, FinishedAt: &at, Objective: "Move go to 1.26.11"}
-	if err := w.pg.CreateTask(ctx, bump); err != nil {
-		t.Fatal(err)
-	}
-	run, began, err := w.pg.BeginRoutineRun(ctx, factoryd.RoutineRun{Project: codeProject, Routine: "weekly-bump", Due: at, Trigger: "cron"}, true)
-	if err != nil || !began {
-		t.Fatalf("the bump's run: %+v %v %v", run, began, err)
-	}
-	if err := w.pg.RoutineRunFiled(ctx, codeProject, "weekly-bump", run.Run, bump.ID, 71, ""); err != nil {
-		t.Fatal(err)
-	}
-	res, err := w.run(codeProject, "weekly-bump", "cron", at.Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Outcome != "held" || res.Note != "held: run 1 still tries the units of “Move go to 1.26.11” alone" {
-		t.Fatalf("the run %+v, want it held naming the loop's units", res)
 	}
 }

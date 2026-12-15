@@ -1,60 +1,46 @@
-package sealed
+package sealed_test
 
 import (
 	"errors"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
 )
 
 var testMaster = []byte("0123456789abcdef0123456789abcdef")
 
-// Sealing is AES-256-GCM with a fresh nonce per value and the row's identity as additional data. Two
-// seals of one value differ and both open, and a value does not open under another identity, label or master key.
+// Sealing is AES-256-GCM with a fresh nonce per value and the row's identity as additional data.
+// Two seals of one value differ and both open; a value does not open under another identity,
+// label or master key, and what is not a sealed value is ErrSealed, never a plain-text fallback.
 func TestSealOpen(t *testing.T) {
 	const label = "test-label"
-	a, err := Seal(testMaster, label, "the-token", "row-a")
+	a, err := sealed.Seal(testMaster, label, "the-token", "row-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := Seal(testMaster, label, "the-token", "row-a")
+	b, err := sealed.Seal(testMaster, label, "the-token", "row-a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a == b || a == "the-token" || b == "the-token" {
 		t.Fatalf("two seals of one token are %q and %q: the nonce is not random, or the token is stored in clear", a, b)
 	}
-	for _, sealed := range []string{a, b} {
-		if got, err := Open(testMaster, label, sealed, "row-a"); err != nil || got != "the-token" {
-			t.Fatalf("Open(%q) = %q, %v; want the-token", sealed, got, err)
+	for _, s := range []string{a, b} {
+		if got, err := sealed.Open(testMaster, label, s, "row-a"); err != nil || got != "the-token" {
+			t.Fatalf("Open(%q) = %q, %v; want the-token", s, got, err)
 		}
 	}
-	for name, err := range map[string]error{
-		"another identity": func() error { _, err := Open(testMaster, label, a, "row-b"); return err }(),
-		"another label":    func() error { _, err := Open(testMaster, "other-label", a, "row-a"); return err }(),
-		"another master": func() error {
-			other := append([]byte(nil), testMaster...)
-			other[len(other)-1] ^= 1
-			_, err := Open(other, label, a, "row-a")
-			return err
-		}(),
+	other := append([]byte(nil), testMaster...)
+	other[len(other)-1] ^= 1
+	for name, open := range map[string]func() (string, error){
+		"another identity": func() (string, error) { return sealed.Open(testMaster, label, a, "row-b") },
+		"another label":    func() (string, error) { return sealed.Open(testMaster, "other-label", a, "row-a") },
+		"another master":   func() (string, error) { return sealed.Open(other, label, a, "row-a") },
+		"plain text":       func() (string, error) { return sealed.Open(testMaster, label, "the-token", "row-a") },
+		"too short":        func() (string, error) { return sealed.Open(testMaster, label, "c2hvcnQ", "row-a") },
 	} {
-		if !errors.Is(err, ErrSealed) {
-			t.Errorf("%s: Open = %v, want ErrSealed", name, err)
-		}
-	}
-	if got, err := Seal(testMaster, label, "", "row-a"); err != nil || got != "" {
-		t.Fatalf(`the empty value seals to %q, %v; want ""`, got, err)
-	}
-	if got, err := Open(testMaster, label, "", "row-a"); err != nil || got != "" {
-		t.Fatalf(`the empty value opens to %q, %v; want ""`, got, err)
-	}
-}
-
-// A stored value that is not a sealed value of this key is ErrSealed,
-// never a plain-text fallback.
-func TestOpenRefusesWhatIsNotSealed(t *testing.T) {
-	for _, stored := range []string{"the-token", "not base64url!", "short", "c2hvcnQ"} {
-		if _, err := Open(testMaster, "test-label", stored, "row-a"); !errors.Is(err, ErrSealed) {
-			t.Errorf("Open(%q) = %v, want ErrSealed", stored, err)
+		if got, err := open(); !errors.Is(err, sealed.ErrSealed) || got != "" {
+			t.Errorf("%s: Open = %q, %v; want ErrSealed", name, got, err)
 		}
 	}
 }

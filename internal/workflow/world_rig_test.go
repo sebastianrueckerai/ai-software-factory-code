@@ -2,10 +2,7 @@ package workflow_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -71,16 +68,6 @@ func mustExec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
 	if _, err := s.DB().ExecContext(t.Context(), q, args...); err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
-}
-
-func mustQuery[T any](t *testing.T, db *factoryd.PGStore, q string, scan func(any) error, args ...any) T {
-	t.Helper()
-	var out T
-	row := db.DB().QueryRowContext(t.Context(), q, args...)
-	if err := scan(row.Scan(&out)); err != nil {
-		t.Fatalf("%s: %v", q, err)
-	}
-	return out
 }
 
 // newWorld builds the world on the testdata tree with project app on sf/app;
@@ -178,47 +165,11 @@ func newCardWorld(t *testing.T, change func(*kernel.Task)) *workflowWorld {
 	return g
 }
 
-// at is m minutes into the card's life.
-func (g *workflowWorld) at(m int) time.Time { return g.start.Add(time.Duration(m) * time.Minute) }
-
 // task stores card t.
 func (w *world) task(t kernel.Task) {
 	w.t.Helper()
 	if err := w.pg.CreateTask(w.t.Context(), t); err != nil {
 		w.t.Fatal(err)
-	}
-}
-
-// line appends a timeline line of step to the card at minute m, as the
-// timeline's writer does.
-func (g *workflowWorld) line(m int, step string, detail map[string]any) {
-	g.t.Helper()
-	g.lineOf(cardID, g.at(m), step, detail)
-}
-
-// lineOf appends a timeline line of step to card id's timeline at time at.
-func (w *world) lineOf(id string, at time.Time, step string, detail map[string]any) {
-	w.t.Helper()
-	entry := map[string]any{}
-	for k, v := range detail {
-		entry[k] = v
-	}
-	entry["time"] = at
-	entry["step"] = step
-	b, err := json.Marshal(entry)
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	key := "sessions/" + id + "/timeline.jsonl"
-	prev, _ := w.store.Object(key)
-	w.store.Put(key, append(append(prev, b...), '\n'))
-}
-
-// event records an event of the card at minute m.
-func (g *workflowWorld) event(m int, kind, actor string, detail map[string]any) {
-	g.t.Helper()
-	if _, err := g.pg.Record(g.t.Context(), kernel.Event{At: g.at(m), Repository: "sf/app", TaskID: cardID, IssueNumber: 1900, Kind: kind, Actor: actor, Detail: detail}); err != nil {
-		g.t.Fatal(err)
 	}
 }
 
@@ -231,24 +182,6 @@ func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, err
 }
 
 type noWorkflows struct{ factoryd.Workflows }
-
-// liteFake stands a fake LiteLLM admin whose calls a test can read.
-type liteFake struct {
-	srv    *httptest.Server
-	block  []string
-	budget map[string]struct {
-		Spend float64
-		Max   float64
-	}
-}
-
-func newLiteFake(t *testing.T) *liteFake {
-	l := &liteFake{budget: map[string]struct{ Spend, Max float64 }{}}
-	mux := http.NewServeMux()
-	l.srv = httptest.NewServer(mux)
-	t.Cleanup(l.srv.Close)
-	return l
-}
 
 // actEnv builds a test activity environment with the world's runner's
 // activities registered.
@@ -281,17 +214,6 @@ func actOut[T any](t *testing.T, env *testsuite.TestActivityEnvironment, name st
 	}
 }
 
-// runActErr executes the named activity and returns its error, for tests
-// that read the failure itself.
-func (g *workflowWorld) runActErr(name string, args ...any) (struct{}, error) {
-	g.t.Helper()
-	var suite testsuite.WorkflowTestSuite
-	env := suite.NewTestActivityEnvironment()
-	g.r.RegisterActivities(env)
-	_, err := env.ExecuteActivity(name, args...)
-	return struct{}{}, err
-}
-
 // kubeFake answers the Kube calls the activities make: every namespace
 // operation succeeds, so a healed end cleans up without a cluster.
 type kubeFake struct {
@@ -304,4 +226,15 @@ func (kubeFake) DeleteNamespace(context.Context, string) error { return nil }
 
 func (kubeFake) PersistentVolumes(context.Context) ([]kube.PersistentVolume, error) {
 	return nil, nil
+}
+
+// runActErr executes the named activity and returns its error, for tests
+// that read the failure itself.
+func (g *workflowWorld) runActErr(name string, args ...any) (struct{}, error) {
+	g.t.Helper()
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestActivityEnvironment()
+	g.r.RegisterActivities(env)
+	_, err := env.ExecuteActivity(name, args...)
+	return struct{}{}, err
 }

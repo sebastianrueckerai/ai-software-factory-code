@@ -106,16 +106,6 @@ func (fl *faulty) set(code int, fault func(r *http.Request) bool) {
 	fl.code, fl.fault = code, fault
 }
 
-// on matches requests of method whose path ends in suffix.
-func on(method, suffix string) func(r *http.Request) bool {
-	return func(r *http.Request) bool {
-		return r.Method == method && len(r.URL.Path) >= len(suffix) && r.URL.Path[len(r.URL.Path)-len(suffix):] == suffix
-	}
-}
-
-// any matches every request.
-func anyRequest(*http.Request) bool { return true }
-
 // ask is the question card id asks now: its newest ask row's.
 func ask(t *testing.T, s *factoryd.PGStore, id string) factoryd.HumanQuestion {
 	t.Helper()
@@ -141,22 +131,6 @@ func events(t *testing.T, s *factoryd.PGStore, id, kind string) []kernel.Event {
 	}
 	slices.Reverse(evs)
 	return evs
-}
-
-// intake are card id's intake rows of kind, their bodies in order.
-func intake(t *testing.T, s *factoryd.PGStore, id, kind string) []string {
-	t.Helper()
-	rows, err := s.IntakeEvents(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, r := range rows {
-		if r.Kind == kind {
-			out = append(out, r.Body)
-		}
-	}
-	return out
 }
 
 // comments are the bodies of issue n's comments on f's repository repo.
@@ -224,14 +198,6 @@ func projects(t *testing.T, s *factoryd.PGStore, names ...string) policy.Version
 		t.Fatal(err)
 	}
 	return v
-}
-
-// record stores event e.
-func record(t *testing.T, s *factoryd.PGStore, e kernel.Event) {
-	t.Helper()
-	if _, err := s.Record(context.Background(), e); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // waiting are the cards waiting on a human.

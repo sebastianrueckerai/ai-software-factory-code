@@ -176,20 +176,6 @@ func clusterEventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// putSecret makes the cluster's Secret ns/name of type typ (empty: Opaque).
-func (r *clusterRig) putSecret(ns, name, typ string, labels, data map[string]string) {
-	enc := map[string]string{}
-	for k, v := range data {
-		enc[k] = base64.StdEncoding.EncodeToString([]byte(v))
-	}
-	obj := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": name, "namespace": ns, "labels": labels}, "data": enc}
-	if typ != "" {
-		obj["type"] = typ
-	}
-	b, _ := json.Marshal(obj)
-	r.kube.Put("/api/v1/namespaces/"+ns+"/secrets/"+name, string(b))
-}
-
 // specJSON is the spec of the object at path as sorted JSON.
 func (r *clusterRig) specJSON(t *testing.T, path string) string {
 	t.Helper()
@@ -200,17 +186,6 @@ func (r *clusterRig) specJSON(t *testing.T, path string) string {
 	return string(b)
 }
 
-// puts counts the Forgejo writes to the Actions secret name.
-func (r *clusterRig) puts(name string) int {
-	n := 0
-	for _, q := range r.forge.Requests() {
-		if q.Method == "PUT" && strings.HasSuffix(q.Path, "/actions/secrets/"+name) {
-			n++
-		}
-	}
-	return n
-}
-
 func clusterContains(t *testing.T, what, got string, want ...string) {
 	t.Helper()
 	for _, w := range want {
@@ -218,14 +193,4 @@ func clusterContains(t *testing.T, what, got string, want ...string) {
 			t.Errorf("%s lacks %s: %s", what, w, got)
 		}
 	}
-}
-
-// clusterProject is demo-app's row with its file.
-func clusterProject(t *testing.T, r *clusterRig) kernel.Project {
-	t.Helper()
-	p, ok, err := r.store.Project(t.Context(), "demo-app")
-	if err != nil || !ok {
-		t.Fatalf("Project: %v %v", ok, err)
-	}
-	return p
 }

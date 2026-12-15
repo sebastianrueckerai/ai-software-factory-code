@@ -837,11 +837,6 @@ func staleDuration(d time.Duration) string {
 	return fmt.Sprintf("%d h %d min", m/60, m%60)
 }
 
-// staleQuiet starts the reason of a stale sweep's ask. Nothing writes one,
-// but a card's open ask may still carry it, so the question and the case
-// read it.
-const staleQuiet = "The card was quiet for "
-
 // newestStepAt is taskID's newest timeline step's time, the card's own
 // work as the sweep reads it; an unreadable timeline, or one whose lines
 // carry no time, leaves the zero time.

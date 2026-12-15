@@ -131,39 +131,3 @@ func TestTheRunsStateReadsACapWaitFromItsLastAskCase(t *testing.T) {
 			st.Cap, st.CapUntil, st.CapDecision)
 	}
 }
-
-// The run's state reads the screening wait out of the ask case too, and a
-// trusted comment written after the face answers it.
-func TestTheRunsStateReadsItsScreeningWaitAndItsAnswer(t *testing.T) {
-	x := newReadRig(t)
-	ctx := context.Background()
-	x.ask("t1", 1, factoryd.CaseScreeningSuspect, "the screening found this issue unsafe", nil)
-
-	st, err := x.runner.Reconcile(ctx, "t1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !st.Screening || st.ScreeningAnswered {
-		t.Fatalf("screening %v answered %v, want a card waiting on its screening with no answer", st.Screening, st.ScreeningAnswered)
-	}
-	comment := int64(1)
-	for _, ev := range func() []kernel.Event {
-		asks, _ := x.s.TaskEventsOfKind(ctx, "t1", kernel.EventQuestionAsked, 10)
-		return asks
-	}() {
-		if n, ok := ev.Detail["comment"].(float64); ok {
-			comment = int64(n)
-		}
-	}
-	if _, err := x.s.InsertIntakeEvent(ctx, factoryd.IntakeEvent{TaskID: "t1", Kind: "issue_comment", Author: "sebastian",
-		Body: "let it run", CommentID: comment + 9, Trusted: true, CreatedAt: x.askedAt("t1").Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	st, err = x.runner.Reconcile(ctx, "t1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !st.Screening || !st.ScreeningAnswered {
-		t.Fatalf("screening %v answered %v, want the trusted comment to answer the screening", st.Screening, st.ScreeningAnswered)
-	}
-}

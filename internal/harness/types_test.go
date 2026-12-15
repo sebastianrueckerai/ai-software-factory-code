@@ -1,45 +1,31 @@
-package harness
+package harness_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 )
 
-func TestEventJSONRoundTrip(t *testing.T) {
-	in := Event{
-		Time:   time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC),
-		Kind:   EventToolCall,
-		Detail: map[string]any{"tool": "bash", "exit_code": float64(0)},
-	}
-	data, err := json.Marshal(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out Event
-	if err := json.Unmarshal(data, &out); err != nil {
-		t.Fatal(err)
-	}
-	if !out.Time.Equal(in.Time) || out.Kind != in.Kind {
-		t.Fatalf("round trip = %+v, want %+v", out, in)
-	}
-	if out.Detail["tool"] != "bash" {
-		t.Fatalf("detail = %v", out.Detail)
-	}
-}
-
-func TestTaskBriefOmitsEmptyFields(t *testing.T) {
-	data, err := json.Marshal(TaskBrief{Objective: "fix", Repository: "factory", SHA: "abc"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{"issue_url", "findings", "artifacts"} {
-		if _, ok := raw[key]; ok {
-			t.Fatalf("key %q present, want omitted", key)
+// The worker's stdout lines are the whole transport between any harness
+// adapter and factoryd: an event with its detail, the result and the push
+// request come out of a line as the worker wrote them.
+func TestWorkerLinesCarryEventsAndTheResult(t *testing.T) {
+	for _, in := range []harness.WorkerEnvelope{
+		{Type: "event", Event: &harness.Event{Time: time.Date(2026, 9, 24, 12, 0, 0, 123, time.UTC), Kind: harness.EventToolCall,
+			Detail: map[string]any{"tool": "bash", "exit_code": float64(0)}}},
+		{Type: "result", Result: &harness.Result{Success: false, Summary: "start failed: clone: 502", Step: "clone", Transient: true}},
+		{Type: "push", Push: &harness.PushRequest{Commit: "3f786850e387550fdab836ed7e6dc881de23001b", Own: 2}},
+	} {
+		line, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out harness.WorkerEnvelope
+		if err := json.Unmarshal(line, &out); err != nil || !reflect.DeepEqual(out, in) {
+			t.Errorf("%s line %s read back as %+v, %v", in.Type, line, out, err)
 		}
 	}
 }

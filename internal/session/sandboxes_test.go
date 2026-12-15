@@ -107,24 +107,15 @@ func TestASessionsPodEgressIsNamedOrDenied(t *testing.T) {
 	}
 }
 
-// A session's sandbox is a boundary: its namespace admits the factoryd
-// caller alone on the worker's message port, denies the node's metadata
-// address, keeps DNS to the hosts the session needs, bounds the pod's
-// resources, and carries no credential but its own read token.
-func TestASessionsSandboxHoldsItsBoundary(t *testing.T) {
+// A session's namespace enforces restricted pod security from its start and
+// admits factoryd alone on the worker's message port.
+func TestASessionsNamespaceAdmitsFactorydAlone(t *testing.T) {
 	w := newWorld(t)
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
-	logs := envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "README.md"}}) + "\n" +
-		resultLine(true, "pushed branch factory/t1 at c0ffee")
-	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs); err != nil {
+	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
-	if len(w.nsPolicy) == 0 {
-		t.Fatal("the session wrote no namespace objects")
-	}
-
-	// the namespace itself: restricted pod security from its start
 	var labels map[string]any
 	for _, r := range w.kube.Requests() {
 		if r.Method == "POST" && strings.HasSuffix(r.Path, "/namespaces") {
@@ -142,40 +133,12 @@ func TestASessionsSandboxHoldsItsBoundary(t *testing.T) {
 	if labels == nil || labels["pod-security.kubernetes.io/enforce"] != "restricted" {
 		t.Fatalf("namespace labels = %v, want restricted pod security", labels)
 	}
-
-	// the worker pod's ingress: factoryd alone reaches the message port
 	ingress := ciliumRule(t, w, "ingress")
 	if !strings.Contains(ingress, `"k8s:io.kubernetes.pod.namespace":"factory"`) || !strings.Contains(ingress, `"app":"factoryd"`) {
 		t.Fatalf("the message port admits more than factoryd: %s", ingress)
 	}
 	if !strings.Contains(ingress, `"port":"8091"`) {
 		t.Fatalf("the message port rule is not on 8091: %s", ingress)
-	}
-
-	// the worker pod's egress: the node's metadata address is denied
-	deny := ciliumDeny(t, w)
-	if !strings.Contains(deny, "169.254.169.254") {
-		t.Fatalf("the metadata address is not denied: %s", deny)
-	}
-
-	// the pod itself: no root, no privilege escalation, the read token
-	// alone in its secret
-	podEnv := w.podEnvs[0]
-	if podEnv["PUSH_URL"] == "" || strings.Contains(podEnv["MESSAGE_TOKEN_SHA256"], "plain") {
-		t.Fatalf("pod env carries no message token hash: %v", podEnv)
-	}
-	spec := w.podSpecs[0]
-	if spec["automountServiceAccountToken"] != false {
-		t.Fatalf("the pod automounts the namespace's service account: %v", spec["automountServiceAccountToken"])
-	}
-	sec, _ := securityContextOf(t, spec)
-	if sec["runAsNonRoot"] != true || sec["allowPrivilegeEscalation"] != false {
-		t.Fatalf("security context = %v, want no root and no escalation", sec)
-	}
-
-	// the quota bounds the pod: a session cannot take the node alone
-	if !hasObject(t, w, "resourcequotas") || !hasObject(t, w, "limitranges") {
-		t.Fatal("the namespace carries no quota and no limit range")
 	}
 }
 

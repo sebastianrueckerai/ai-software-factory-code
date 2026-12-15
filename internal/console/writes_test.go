@@ -2,7 +2,6 @@ package console
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,7 +9,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -171,389 +169,6 @@ func TestClosingAMergedCard(t *testing.T) {
 	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-mg", detail: map[string]any{"note": ""}})
 }
 
-// Edit proposes, and Do it rewrites the issue's title and body and stores the why line and summary
-// on the card. A brief that CheckBrief refuses comes back as the tool's refusal. A running card
-// refuses a new title.
-func TestChatEdit(t *testing.T) {
-	r, g := newWritesRig(t)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
-	before := r.events.count()
-	args := `{"task_id":"t-m","title":"Fix the cache eviction","why":"So the board loads at once.","summary":"The cache keeps its entries. A test reads them back."}`
-	was, _, _ := r.tasks.Task(t.Context(), "t-m")
-	held := `{"task_id":"t-m","title":"Fix the cache eviction","summary":"The cache keeps its entries. A test reads them back.","why":"So the board loads at once.","seen":"` + briefSeen(was) + `"}`
-	proposed, done, _ := proposeAndDo(t, r, g, "edit", args)
-	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + held + `,"description":"Edit a card, #5 t-m \"Fix the cache. It drops entries.\", title Fix the cache eviction, why So the board loads at once., summary The cache keeps its entries. A test reads them back.","expires":"EXPIRES","id":"TOKEN","tool":"edit"}`,
-		`done {}`})
-	equal(t, "Do it", done, ran("edit", held, "Edited #5. The card's next session reads the edit."))
-	equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/5 {"body":"Why: So the board loads at once.\n\nSummary: ` +
-		`The cache keeps its entries. A test reads them back.\n\n---\n\nIt drops entries.","title":"Fix the cache eviction"}`})
-	k, _, _ := r.tasks.Task(t.Context(), "t-m")
-	equal(t, "the brief", []string{k.Objective, k.Why, k.Summary},
-		[]string{"Fix the cache eviction\n\nIt drops entries.", "So the board loads at once.", "The cache keeps its entries. A test reads them back."})
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardEdited, Detail: map[string]any{
-			"title": "Fix the cache eviction", "why": "So the board loads at once.", "summary": "The cache keeps its entries. A test reads them back."}})
-
-	code, msg := refused(t, r, "edit", toolInput{TaskID: "t-m", Title: "Fix the cacheStore eviction"})
-	equal(t, "a refused brief", []any{code, msg}, []any{http.StatusBadRequest,
-		`The title names "cacheStore". A title uses plain words. Move "cacheStore" to the text.`})
-	code, msg = refused(t, r, "edit", toolInput{TaskID: "t-r", Title: "Faster"})
-	equal(t, "edit of a running card's title", []any{code, msg}, []any{http.StatusConflict,
-		"Card #11 runs a session, which keeps the title and the body it started with. Edit them after the session ends. The why line and the summary can change now."})
-	code, msg = refused(t, r, "edit", toolInput{TaskID: "t-m", Body: " \n"})
-	equal(t, "edit of nothing", []any{code, msg}, []any{http.StatusBadRequest, "a title, a why line, a summary or a body is required"})
-}
-
-// A body alone replaces the issue's text under its why line and summary:
-// the objective keeps the title Forgejo answers, and the row counts the
-// body's bytes.
-func TestEditBody(t *testing.T) {
-	r, _ := newWritesRig(t)
-	_, s := r.loggedIn(t)
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == "t-m" {
-			r.tasks.tasks[i].Why, r.tasks.tasks[i].Summary = "So the board loads at once.", "The cache keeps its entries."
-		}
-	}
-	r.tasks.mu.Unlock()
-	before := r.events.count()
-	note, err := r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-m", factoryd.BriefText{Body: "Entries vanish under load."})
-	equal(t, "doEdit", []any{note, err}, []any{"Edited #5. The card's next session reads the edit.", nil})
-	equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/5 {"body":"Why: So the board loads at once.\n\n` +
-		`Summary: The cache keeps its entries.\n\n---\n\nEntries vanish under load."}`})
-	k, _, _ := r.tasks.Task(t.Context(), "t-m")
-	equal(t, "the objective", k.Objective, "Fix the cache\n\nEntries vanish under load.")
-	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardEdited, repo: "sf/code", taskID: "t-m", detail: map[string]any{"body_bytes": 26}})
-}
-
-// A running card takes a why line and a summary, which its next session reads. A new title or body
-// waits for the session's end.
-func TestEditOfARunningCard(t *testing.T) {
-	r, _ := newWritesRig(t)
-	_, s := r.loggedIn(t)
-	k, _, _ := r.tasks.Task(t.Context(), "t-r")
-	a := actor{s: s, via: kernel.ViaButton}
-	note, err := r.c.doEdit(t.Context(), a, "t-r", factoryd.BriefText{Title: factoryd.CardTitle(k), Why: "So the board loads at once.",
-		Summary: "The board reads one query. A test times it."})
-	equal(t, "the why line and summary", []any{note, err}, []any{"Edited #11. The card's next session reads the edit.", nil})
-	k, _, _ = r.tasks.Task(t.Context(), "t-r")
-	equal(t, "stored", []string{k.Why, k.Summary}, []string{"So the board loads at once.", "The board reads one query. A test times it."})
-	equal(t, "the patches", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/11 {"body":"Why: So the board loads at once.\n\n` +
-		`Summary: The board reads one query. A test times it.\n\n---\n\nIt drops entries."}`})
-	for _, edit := range []factoryd.BriefText{{Title: "Speed up the board at once"}, {Body: "It reads one query."}} {
-		_, err := r.c.doEdit(t.Context(), a, "t-r", edit)
-		var no *refusal
-		if !errors.As(err, &no) || no.status != http.StatusConflict || !strings.HasPrefix(no.msg, "Card #11 runs a session, which keeps the title and the body") {
-			t.Errorf("edit %+v of a running card = %v, want 409", edit, err)
-		}
-	}
-}
-
-// A card filed before the rules keeps its long title and takes a why line and a summary. An edit is
-// checked on the fields it changes, and the card's unchecked mark stays.
-func TestEditOfABriefFiledBeforeTheRules(t *testing.T) {
-	r, _ := newWritesRig(t)
-	_, s := r.loggedIn(t)
-	const old = "The two reproducible manifests name the proofs trees: the red goes green and the merge records the six verdicts"
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if k := &r.tasks.tasks[i]; k.ID == "t-m" || k.ID == "t-r" {
-			k.Objective, k.BriefUnchecked = old+"\n\nThe body.", true
-		}
-	}
-	r.tasks.mu.Unlock()
-	for _, id := range []string{"t-m", "t-r"} {
-		_, err := r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, id, factoryd.BriefText{Title: old,
-			Why: "So the proofs run on the merge.", Summary: "Two manifests name the proofs trees. A test builds both."})
-		k, _, _ := r.tasks.Task(t.Context(), id)
-		if err != nil || k.Why != "So the proofs run on the merge." || k.Summary != "Two manifests name the proofs trees. A test builds both." || !k.BriefUnchecked {
-			t.Errorf("%s (%s): doEdit = %v, stored %q, %q, unchecked %v", id, k.Status, err, k.Why, k.Summary, k.BriefUnchecked)
-		}
-	}
-	head := `{"body":"Why: So the proofs run on the merge.\n\nSummary: Two manifests name the proofs trees. A test builds both.\n\n---\n\nIt drops entries."}`
-	equal(t, "the patches", r.fg.patched, []string{"/api/v1/repos/sf/code/issues/5 " + head, "/api/v1/repos/sf/code/issues/11 " + head})
-}
-
-// The probe for the unchecked mark reads the whole brief on its own: a
-// link in the stored summary that cannot be checked keeps the mark and
-// never fails the edit of the why line.
-func TestEditKeepsTheMarkWhenItsProbeCannotRead(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	_, s := r.loggedIn(t)
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if k := &r.tasks.tasks[i]; k.ID == "t-m" {
-			k.Summary, k.BriefUnchecked = "This part of [Phase B](docs/plan.md#phase-b) waits.", true
-		}
-	}
-	r.tasks.mu.Unlock()
-	note, err := r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-m", factoryd.BriefText{Why: "So the board loads at once."})
-	equal(t, "doEdit", []any{note, err}, []any{"Edited #5. The card's next session reads the edit.", nil})
-	k, _, _ := r.tasks.Task(t.Context(), "t-m")
-	equal(t, "stored", []any{k.Why, k.BriefUnchecked}, []any{"So the board loads at once.", true})
-}
-
-// A card whose repository is no owner/name has no issue to resolve #N
-// against: the edit says so, and no retry is offered.
-func TestEditOfACardInAMalformedRepository(t *testing.T) {
-	r, _ := newWritesRig(t)
-	_, s := r.loggedIn(t)
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if k := &r.tasks.tasks[i]; k.ID == "t-m" {
-			k.Repository = "code"
-		}
-	}
-	r.tasks.mu.Unlock()
-	_, err := r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-m", factoryd.BriefText{Why: "So the board loads as #999 asked."})
-	var no *refusal
-	if !errors.As(err, &no) || no.msg != `The brief's references cannot be checked: the card's repository "code" is no owner/name.` {
-		t.Fatalf("doEdit in a malformed repository = %v", err)
-	}
-}
-
-// The edit door resolves a brief's card and document references and refuses a heading or issue that
-// does not exist. A missing docs token answers 503, an unreadable document repository answers 502,
-// and nothing is stored.
-func TestEditResolvesTheBriefsReferences(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	withDocs(t, r, map[string]string{"docs/plan.md": "# The plan\n\n## Phase B\n\nThe reader first.\n"})
-	_, s := r.loggedIn(t)
-	edit := func(summary string) (string, error) {
-		return r.c.doEdit(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-m",
-			factoryd.BriefText{Why: "So the board loads at once.", Summary: summary})
-	}
-	if note, err := edit("It changes [the board](internal/console/board.go), see [the goals](#2-goals)."); err != nil {
-		t.Fatalf("a link to code and one inside the text = %q, %v", note, err)
-	}
-	const passes = "This part of [Phase B](docs/plan.md#phase-b) waits for #11."
-	if note, err := edit(passes); err != nil {
-		t.Fatalf("a brief whose references resolve = %q, %v", note, err)
-	}
-	for _, c := range []struct{ summary, want string }{
-		{"It follows [the goals](docs/plan.md#goals).", "The document docs/plan.md has no heading goals."},
-		{"It follows [the goals](docs/goals.md).", "There is no document docs/goals.md."},
-		{"Like #999 did.", "#999 is no card or pull request of this project."},
-	} {
-		_, err := edit(c.summary)
-		var no *refusal
-		if !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != c.want {
-			t.Errorf("summary %q = %v, want 400 %q", c.summary, err, c.want)
-		}
-	}
-	const again = "This part of [Phase B](docs/plan.md#phase-b) still waits for #11."
-	token := r.c.cfg.DocsToken
-	r.c.cfg.DocsToken = ""
-	_, err := edit(again)
-	var no *refusal
-	if !errors.As(err, &no) || no.status != http.StatusServiceUnavailable || no.msg != "The brief's links cannot be checked: the console has no access "+
-		"to the project's document repository, as no docs token is set (FORGEJO_DOCS_TOKEN). A human who runs the factory must set it." {
-		t.Errorf("a console with no docs token = %v, want 503 naming the token and who sets it", err)
-	}
-	r.c.cfg.DocsToken = token
-	r.c.cfg.ForgejoURL = "http://127.0.0.1:1"
-	_, err = edit(again)
-	if !errors.As(err, &no) || no.status != http.StatusBadGateway || !strings.HasPrefix(no.msg, "The brief's references could not be checked: the documents could not be read") {
-		t.Errorf("an unreadable document repository = %v, want 502 naming the documents", err)
-	}
-	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Summary != passes {
-		t.Fatalf("a refused brief stored the summary %q", k.Summary)
-	}
-}
-
-// give_room proposes on a card at its session cap, and Do it gives its live case the room through
-// Act. The human's answer is the note on the issue, and Act's grant row names the comment.
-func TestChatGiveRoom(t *testing.T) {
-	r, g := newWritesRig(t)
-	r.openCases = map[string][]factoryd.Case{"t-cap": {{ID: 1, TaskID: "t-cap", Kind: factoryd.CaseSessionCap, Status: factoryd.CaseAtHuman}}}
-	// at the cap, with no start left, the room now is 0 and 2 more aim at 2
-	// on the ahead-of-time row: 2 starts, 2 x 14 - 18 = 10 minutes (600 s)
-	// and 2 x 1.20 - 2.10 = 0.30 EUR, a budget of 6.30 under the 7.00 limit
-	f := aheadRow()
-	f.Kind, f.SessionCap = factoryd.CaseSessionCap, 3
-	r.roomFacts = map[string]factoryd.CaseFacts{"t-cap": f}
-	before := r.events.count()
-	args := `{"task_id":"t-cap","sessions":2,"money":true,"text":"Trim to 1 MB first."}`
-	stored := `{"task_id":"t-cap","text":"Trim to 1 MB first.","sessions":2,"money":true,` +
-		`"shown":{"shown_agent_time_s":"600","shown_eur":"0.30","shown_limit":"0.00","shown_now":"0","shown_starts":"2"}}`
-	proposed, done, _ := proposeAndDo(t, r, g, "give_room", args)
-	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + stored + `,"description":"Give a card more room, #14 t-cap \"Trim the logs.\", 2 sessions' worth (10 min, 0.30 EUR and 2 more sessions to start), text Trim to 1 MB first.","expires":"EXPIRES","id":"TOKEN","tool":"give_room"}`,
-		`done {}`})
-	equal(t, "Do it", done, ran("give_room", stored, "Case 1 took extend."))
-	got, posts := actedOnce(t, r)
-	equal(t, "the room", []any{got, posts}, []any{factoryd.ActInput{TaskID: "t-cap", CaseID: 1, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 2, "money": true, "shown_now": "0", "shown_starts": "2",
-			"shown_agent_time_s": "600", "shown_eur": "0.30", "shown_limit": "0.00"}, Note: "Trim to 1 MB first."}}, true})
-	equal(t, "the comment", r.fg.comments["/api/v1/repos/sf/code/issues/14/comments"], "Trim to 1 MB first.")
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-cap", IssueNumber: 14, Kind: kernel.EventSessionGranted,
-			Detail: map[string]any{"action": factoryd.ActExtend, "case_id": int64(1), "answer": "Trim to 1 MB first.", "comment": int64(1)}})
-}
-
-// give_room, answer and a comment on a card waiting for an answer carry at most factoryd.MaxAnswer
-// bytes. A comment on a backlog card or on a plan waiting on its approvers keeps the 64 KiB bound.
-func TestChatAnswerTextsBoundedAtMaxAnswer(t *testing.T) {
-	r, _ := newWritesRig(t)
-	long := strings.Repeat("x", 4001)
-	for _, tc := range []struct{ tool, id string }{{"give_room", "t-cap"}, {"answer", "t-e"}, {"comment", "t-e"}} {
-		code, msg := refused(t, r, tc.tool, toolInput{TaskID: tc.id, Text: long})
-		equal(t, tc.tool+" on "+tc.id, []any{code, msg}, []any{http.StatusBadRequest, "An answer of 1 to 4000 bytes is required, and this one has 4001."})
-	}
-	equal(t, "the comments", len(r.fg.comments), 0)
-	_, s := r.loggedIn(t)
-	a := actor{s: s, repository: "sf/code", via: kernel.ViaChat}
-	for _, id := range []string{"t-m", "t-plan"} {
-		if _, _, err := r.c.doComment(t.Context(), a, id, long); err != nil {
-			t.Errorf("comment on %s: %v", id, err)
-		}
-	}
-	equal(t, "the comments", len(r.fg.comments), 2)
-}
-
-// set_dependency proposes, and Do it stores the edge, makes the issue depend on the other and
-// offers an undo. A started card, a process without the dependencies block and a cycle refuse.
-// Remove takes the edge off.
-func TestChatSetDependency(t *testing.T) {
-	r, g := newWritesRig(t)
-	withPlan(r)
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	args := `{"task_id":"t-b","depends_on":"t-a"}`
-	proposed, done, _ := proposeAndDo(t, r, g, "set_dependency", args)
-	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"Set a dependency, #22 t-b \"Add the web UI.\", depends on #21 t-a \"Add the API.\"","expires":"EXPIRES","id":"TOKEN","tool":"set_dependency"}`,
-		`done {}`})
-	set := "#22 depends on #21 now."
-	equal(t, "Do it", done, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_dependency","result":"` + set + `"}`,
-		`applied {"result":"` + set + `","tool":"set_dependency","undo":"TOKEN"}`, `done {}`})
-	equal(t, "the stored edges", r.tasks.deps, map[string][]string{"t-b": {"t-a"}})
-	equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#22 on #21"})
-	row := func(removed bool) kernel.Event {
-		return kernel.Event{Repository: "sf/code", TaskID: "t-b", IssueNumber: 22, Kind: kernel.EventDependencySet,
-			Detail: map[string]any{"depends_on": "t-a", "removed": removed}}
-	}
-	chatRows(t, r.events, before, "sebastian", row(false))
-
-	r.tasks.setHold("t-k1", &kernel.CardHold{Reason: "after #32", Release: "t-k2", By: "sebastian"})
-	for _, tc := range []struct {
-		in   toolInput
-		code int
-		want string
-	}{
-		{toolInput{TaskID: "t-k2", DependsOn: "t-k1"}, http.StatusConflict, "#31 already waits on #32, through its dependencies or a hold, so #32 cannot depend on #31."},
-		{toolInput{TaskID: "t-r", DependsOn: "t-a"}, http.StatusConflict,
-			"Card #11 runs an agent session, not a card that has not started: send it a message, which reaches its session, and its pull request comes when the session ends."},
-		{toolInput{TaskID: "t-m", DependsOn: "t-a"}, http.StatusConflict, "Process maintenance has no dependencies block: its cards do not wait on others."},
-		{toolInput{TaskID: "t-a", DependsOn: "t-b"}, http.StatusConflict, "#22 already waits on #21, through its dependencies or a hold, so #21 cannot depend on #22."},
-		{toolInput{TaskID: "t-b", DependsOn: "t-a"}, http.StatusConflict, "#22 already depends on #21."},
-		{toolInput{TaskID: "t-a", DependsOn: "t-done"}, http.StatusConflict,
-			"Card #7 is done, not a card that is not final: a new card continues the work."},
-		{toolInput{TaskID: "t-a", DependsOn: "t-m", Remove: true}, http.StatusConflict, "#21 does not depend on #5."},
-		{toolInput{TaskID: "t-a", DependsOn: "t-a"}, http.StatusBadRequest, "a card cannot depend on itself"},
-		{toolInput{TaskID: "t-k1", DependsOn: "t-d"}, http.StatusConflict,
-			"#31 is in plan #30 and #33 is in no plan. A dependency joins cards of one plan only: to keep #31 from starting until #33 is merged or done, `hold_card` holds #31 with #33 as its release card."},
-		{toolInput{TaskID: "t-d", DependsOn: "t-k1"}, http.StatusConflict,
-			"#33 is in no plan and #31 is in plan #30. A dependency joins cards of one plan only: to keep #33 from starting until #31 is merged or done, `hold_card` holds #33 with #31 as its release card."},
-		{toolInput{TaskID: "t-d2", DependsOn: "t-d"}, http.StatusConflict,
-			"#34 is in no plan and #33 is in no plan. A dependency joins cards of one plan only: to keep #34 from starting until #33 is merged or done, `hold_card` holds #34 with #33 as its release card."},
-	} {
-		code, msg := refused(t, r, "set_dependency", tc.in)
-		equal(t, "set_dependency "+tc.in.TaskID+" on "+tc.in.DependsOn, []any{code, msg}, []any{tc.code, tc.want})
-	}
-
-	args = `{"task_id":"t-b","depends_on":"t-a","remove":true}`
-	proposed, done, undo := proposeAndDo(t, r, g, "set_dependency", args)
-	equal(t, "removal's proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"Set a dependency, #22 t-b \"Add the web UI.\", no longer depends on #21 t-a \"Add the API.\"","expires":"EXPIRES","id":"TOKEN","tool":"set_dependency"}`,
-		`done {}`})
-	gone := "#22 no longer depends on #21."
-	equal(t, "removal's Do it", done, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_dependency","result":"` + gone + `"}`,
-		`applied {"result":"` + gone + `","tool":"set_dependency","undo":"TOKEN"}`, `done {}`})
-	equal(t, "the stored edges", r.tasks.deps, map[string][]string{"t-b": {}})
-	equal(t, "the issue dependencies", r.issueDeps, []string{})
-	chatRows(t, r.events, before, "sebastian", row(false), row(true))
-
-	_, events, _ := chatPost(t, r, ck, s, chatPath+"/undo/"+undo[0], nil)
-	equal(t, "the removal's undo", events, []string{`tool {"arguments":{},"duration_ms":0,"name":"undo set_dependency","result":"` + set + `"}`,
-		`applied {"result":"` + set + `","tool":"set_dependency"}`, `done {}`})
-	equal(t, "the stored edges", r.tasks.deps, map[string][]string{"t-b": {"t-a"}})
-	equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#22 on #21"})
-	chatRows(t, r.events, before, "sebastian", row(false), row(true), row(false))
-}
-
-// set_dependency between two cards of one plan succeeds, and an edge
-// across groups already in the store can still be removed.
-func TestChatSetDependencyInsideAPlan(t *testing.T) {
-	r, g := newWritesRig(t)
-	withPlan(r)
-	args := `{"task_id":"t-k2","depends_on":"t-k1"}`
-	_, done, _ := proposeAndDo(t, r, g, "set_dependency", args)
-	set := "#32 depends on #31 now."
-	equal(t, "Do it", done, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_dependency","result":"` + set + `"}`,
-		`applied {"result":"` + set + `","tool":"set_dependency","undo":"TOKEN"}`, `done {}`})
-
-	r.tasks.deps = map[string][]string{"t-k1": {"t-d"}}
-	args = `{"task_id":"t-k1","depends_on":"t-d","remove":true}`
-	_, done, _ = proposeAndDo(t, r, g, "set_dependency", args)
-	gone := "#31 no longer depends on #33."
-	equal(t, "removal", done, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_dependency","result":"` + gone + `"}`,
-		`applied {"result":"` + gone + `","tool":"set_dependency","undo":"TOKEN"}`, `done {}`})
-}
-
-// set_dependency between a plan's card and the successor that carries
-// another key of that plan joins two cards of one plan.
-func TestChatSetDependencyOnAPlanCardsSuccessor(t *testing.T) {
-	r, g := newWritesRig(t)
-	withPlan(r)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-ks", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
-		Process: "spec", Repository: "sf/code", IssueNumber: 35, Objective: "Add the first link, carried on.", Source: kernel.SourceSuccessor,
-		Parent: "t-pl", PlanKey: "first"}})
-	r.tasks.mu.Unlock()
-	args := `{"task_id":"t-k2","depends_on":"t-ks"}`
-	_, done, _ := proposeAndDo(t, r, g, "set_dependency", args)
-	set := "#32 depends on #35 now."
-	equal(t, "Do it", done, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_dependency","result":"` + set + `"}`,
-		`applied {"result":"` + set + `","tool":"set_dependency","undo":"TOKEN"}`, `done {}`})
-}
-
-// new_card takes a track with its one-line reason and a size. Do it files the issue with the
-// track's label and a size line, and the card_filed row records track and reason.
-func TestChatNewCardSize(t *testing.T) {
-	r, g := newWritesRig(t)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
-	before := r.events.count()
-	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.","acceptance":["The hits count"],"track":"direct","track_reason":"one small change"}`
-	proposed, done, _ := proposeAndDo(t, r, g, "new_card", args)
-	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"File a card, title Cache metrics, why The board needs it., body Count hits., track direct, track_reason one small change, summary It builds what the title names. A test checks it., acceptance The hits count","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
-		`done {}`})
-	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The hits count")
-	equal(t, "the issue's labels", fmt.Sprint(r.fg.issues[0]["labels"]), "[1]")
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
-		Detail: map[string]any{"track": "direct", "reason": "one small change", "title": "Cache metrics", "thread": int64(1)}})
-}
-
-// A new_card call without a size files: the sizing step sizes the card
-// before its first session.
-func TestChatNewCardFilesWithoutASize(t *testing.T) {
-	r, g := newWritesRig(t)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
-	before := r.events.count()
-	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.","acceptance":["The hits count"],"track":"direct","track_reason":"one small change"}`
-	_, done, _ := proposeAndDo(t, r, g, "new_card", args)
-	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The hits count")
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
-		Detail: map[string]any{"track": "direct", "reason": "one small change", "title": "Cache metrics", "thread": int64(1)}})
-}
-
 // new_card files nothing without a track or a reason, and both the proposal and the run refuse such
 // a call. A plan track on a process that has none is the project's refusal.
 func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
@@ -590,120 +205,6 @@ func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	equal(t, "the issues filed", len(r.fg.issues), 0)
 }
 
-// new_card with carry_pr files the issue with a Carries line that puts the head in the agent's
-// clone. A brief that asks for a pull request's commits without carry_pr is refused at the proposal
-// and at the run.
-func TestChatNewCardCarriesAPullRequest(t *testing.T) {
-	r, g := newWritesRig(t)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
-	r.fg.setPull("/api/v1/repos/sf/code/pulls/9", "open", false)
-	before := r.events.count()
-	args := `{"title":"Re-land the feed fix","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Carry pull request #9 to green checks.","acceptance":["The checks are green"],"track":"direct","track_reason":"the fix is known","carry_pr":9}`
-	proposed, done, _ := proposeAndDo(t, r, g, "new_card", args)
-	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"File a card, title Re-land the feed fix, why The board needs it., body Carry pull request #9 to green checks., track direct, track_reason the fix is known, summary It builds what the title names. A test checks it., carries #9, acceptance The checks are green","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
-		`done {}`})
-	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Carry pull request #9 to green checks.\n\nAcceptance:\n- The checks are green\n\n```card\ncarry_pr: 9\n```")
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
-		Detail: map[string]any{"track": "direct", "reason": "the fix is known", "title": "Re-land the feed fix", "carry": int64(9), "thread": int64(1)}})
-
-	ck, s := r.loggedIn(t)
-
-	// carry_pr names an open pull request of the project: one merged, one
-	// closed, a number that is an issue and one that is not there are
-	// refused at the proposal, the first naming an action the agent has
-	r.fg.setPull("/api/v1/repos/sf/code/pulls/10", "closed", true)
-	r.fg.setPull("/api/v1/repos/sf/code/pulls/11", "closed", false)
-	for _, tc := range []struct {
-		carry int64
-		why   string
-	}{
-		{10, "Pull request #10 of sf/code is merged, so its commits are on main already. Leave `carry_pr` out."},
-		{11, "Pull request #11 of sf/code is closed. Ask the human to reopen it, or file the card without `carry_pr`."},
-		{12, "#12 of sf/code is an issue, not a pull request. Name an open pull request of sf/code in `carry_pr`, or leave `carry_pr` out."},
-		{912, "sf/code has no pull request #912. Name an open pull request of sf/code in `carry_pr`, or leave `carry_pr` out."},
-	} {
-		args := fmt.Sprintf(`{"title":"Re-land the feed fix","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Carry the pull request to green checks.","track":"direct","track_reason":"the fix is known","carry_pr":%d}`, tc.carry)
-		g.replies = [][]string{{call(1, "new_card", args)}, {say("Refused.")}}
-		_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"re-land the feed fix"}})
-		equal(t, fmt.Sprintf("the proposal carrying #%d", tc.carry), events, []string{
-			`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + tc.why + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
-	}
-}
-
-// A card's relative link resolves against the document repository's whole tree, and a link to no
-// file or to several is refused. Without a document repository or docs token nothing is checked,
-// and Do it files the card marked unchecked.
-func TestChatNewCardRefusesALinkToNoDocument(t *testing.T) {
-	// eight entries, four pages of two: README.md, docs, docs/README.md,
-	// docs/notes.md, docs/plans, the plan, guide, then guide/notes.md
-	docs := map[string]string{"docs/plans/2026-10-14-lane-collapse.md": "# Lane collapse\n", "README.md": "# Read me\n", "docs/README.md": "# Docs\n",
-		"docs/notes.md": "# Notes\n", "guide/notes.md": "# Guide notes\n"}
-	r, g := newWritesRig(t)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs"}
-	f := withDocs(t, r, docs)
-	args := `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](../plans/2026-10-14-lane-collapse.md) as [the readme](README.md) says.","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written"}`
-	_, done, _ := proposeAndDo(t, r, g, "new_card", args)
-	equal(t, "a link to the plan and to the root's README.md", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-
-	f.treeRefs = nil
-	const none = "There is no document ../plans/2026-10-15-none.md."
-	code, msg := refused(t, r, "new_card", toolInput{Title: "Collapse the lanes", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.", Body: "Builds [the plan](../plans/2026-10-15-none.md).", Track: policy.TrackDirect, TrackReason: "the plan is written"})
-	equal(t, "a link to no file", []any{code, msg}, []any{http.StatusBadRequest, none})
-	equal(t, "the tree's pages, after the first at its sha", f.treeRefs, []string{"HEAD page 1", "c0ffee page 2", "c0ffee page 3", "c0ffee page 4"})
-	code, msg = refused(t, r, "new_card", toolInput{Title: "Collapse the lanes by [the plan](../plans/2026-10-15-none.md)", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.", Body: "Collapse.", Track: policy.TrackDirect, TrackReason: "the plan is written"})
-	equal(t, "a link to no file in the title", []any{code, msg}, []any{http.StatusBadRequest, none})
-	code, msg = refused(t, r, "new_card", toolInput{Title: "Collapse the lanes", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.", Body: "Read [the notes](notes.md).", Track: policy.TrackDirect, TrackReason: "the plan is written"})
-	equal(t, "a link to two files", []any{code, msg}, []any{http.StatusBadRequest,
-		"The link notes.md matches 2 files of the document repository (docs/notes.md, guide/notes.md): name one path from the repository's root."})
-
-	ck, s := r.loggedIn(t)
-	args = `{"body":"Builds [the plan](../plans/2026-10-15-none.md).","title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"the plan is written"}`
-	inAcceptance := `{"acceptance":["The lanes follow [the plan](../plans/2026-10-15-none.md)"],"body":"Collapse the lanes.","title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"the plan is written"}`
-	g.replies = [][]string{{call(1, "new_card", args, "new_card", inAcceptance)}, {say("Refused.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"collapse the lanes"}})
-	equal(t, "the proposals of a link to no file, in the body and in an acceptance item", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + none + cardKept + `"}`,
-		`tool {"arguments":` + inAcceptance + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + none + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
-
-	r, g = newWritesRig(t)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
-	withDocs(t, r, docs)
-	args = `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](../plans/2026-10-15-none.md).","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written"}`
-	_, done, _ = proposeAndDo(t, r, g, "new_card", args)
-	equal(t, "a project without a document repository", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-
-	in := toolInput{Title: "Collapse the lanes", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.",
-		Body: "Builds [the plan](../plans/2026-10-15-none.md).", Acceptance: []string{"The board shows no lanes"}, Track: policy.TrackDirect, TrackReason: "the plan is written"}
-	for _, tt := range []struct {
-		name   string
-		seat   func(r *rig, f *docsFake)
-		status int
-		msg    string
-	}{
-		{"a console without the docs token", func(r *rig, _ *docsFake) { r.c.cfg.DocsToken = "" }, http.StatusServiceUnavailable,
-			"The brief's links cannot be checked: the console has no access to the project's document repository, as no docs token is set (FORGEJO_DOCS_TOKEN). " +
-				"A human who runs the factory must set it."},
-		{"a docs outage", func(_ *rig, f *docsFake) { f.failTree = true }, http.StatusBadGateway,
-			"The brief's references could not be checked: the documents could not be read, "},
-	} {
-		r, _ := newWritesRig(t)
-		r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs"}
-		tt.seat(r, withDocs(t, r, docs))
-		if code, msg := refused(t, r, "new_card", in); code != tt.status || !strings.HasPrefix(msg, tt.msg) {
-			t.Errorf("%s: the agent's try = %d %q, want %d %q", tt.name, code, msg, tt.status, tt.msg)
-		}
-		before := r.events.count()
-		note, err := runTool(t, r, "new_card", "member", in)
-		equal(t, tt.name+": the human's Do it", []any{note, fmt.Sprint(err)}, []any{"Filed sf/code#41 on track direct.", "<nil>"})
-		if rows := r.events.all()[before:]; len(rows) != 1 || rows[0].Detail["brief_unchecked"] != true {
-			t.Errorf("%s: the human's Do it recorded %+v, want one card_filed row marked unchecked", tt.name, rows)
-		}
-	}
-}
-
 // set_autonomy without a queue cap keeps the project's cap, and its proposal names it. With a cap
 // it names the new one. Each proposal carries the level and cap it was offered on.
 func TestChatSetAutonomyKeepsTheCap(t *testing.T) {
@@ -717,75 +218,6 @@ func TestChatSetAutonomyKeepsTheCap(t *testing.T) {
 		`proposal {"arguments":{"autonomy":"assisted","seen":"manual 5"},"description":"Set the autonomy level, autonomy assisted, queue cap 5 stays","expires":"EXPIRES","id":"TOKEN","tool":"set_autonomy"}`,
 		`proposal {"arguments":{"autonomy":"assisted","queue_cap":3,"seen":"manual 5"},"description":"Set the autonomy level, autonomy assisted, queue cap 3","expires":"EXPIRES","id":"TOKEN","tool":"set_autonomy"}`,
 		`done {}`})
-}
-
-// set_pool is always confirmed and changes the project file's escalation pool as the approver's
-// merged pull request. A top-up of money the file does not set refuses at the proposal, before any
-// write.
-func TestChatSetPool(t *testing.T) {
-	r, g := newWritesRig(t)
-	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: "human"}}
-	infra := withInfra(t, r)
-	head := "# the code project\nrepository: sf/code\nmerge_rule: human\nautonomy: assisted\nbudget:\n  month_eur: 10\n  task_max_eur: 4\nescalation:\n  pool:\n    eur: 20\n"
-	infra.files = map[string]string{"factory/projects/ai-software-factory-code.yaml": head}
-	next := 25.0
-	r.c.cfg.PolicyReload = func(context.Context) error {
-		r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code", MergeRule: "human",
-			Budget: &policy.ProjectBudget{MonthEUR: 10}, Escalation: &policy.Escalation{Pool: policy.Draw{EUR: next}}}
-		return nil
-	}
-	args := `{"action":"set","eur":25,"reason":"the findings cost money"}`
-	_, done, _ := proposeAndDo(t, r, g, "set_pool", args)
-	equal(t, "set", done, ran("set_pool", args,
-		"The pool of ai-software-factory-code is 25.00 EUR now, was 20.00 EUR: sf/infra#12 carries the change and the policy in force holds it."))
-	if got, _ := infra.contents[len(infra.contents)-1].body["message"].(string); !strings.HasPrefix(got, "Project ai-software-factory-code: escalation pool 25.00 EUR\n") || !strings.Contains(got, "Factory-Role: chat\n") {
-		t.Errorf("the commit's message = %q", got)
-	}
-	rows := r.events.all()
-	e := rows[len(rows)-1]
-	equal(t, "the event", []any{e.Kind, e.Actor}, []any{kernel.EventPoolChanged, "sebastian"})
-	equal(t, "the event's detail", e.Detail, map[string]any{"action": "set", "from_eur": 20.0, "confirmed_eur": 25.0, "to_eur": 25.0,
-		"reason": "the findings cost money", "pr": "sf/infra#12"})
-
-	// a top-up grows the standing pool and keeps the file's other caps
-	infra.files["factory/projects/ai-software-factory-code.yaml"] = strings.Replace(head, "eur: 20", "eur: 25", 1)
-	next = 30.0
-	args = `{"action":"top_up","eur":5,"reason":"a second finding"}`
-	_, done, _ = proposeAndDo(t, r, g, "set_pool", args)
-	equal(t, "top up", done, ran("set_pool", args,
-		"The pool of ai-software-factory-code is 30.00 EUR now, was 25.00 EUR: sf/infra#12 carries the change and the policy in force holds it."))
-	if got, _ := infra.contents[len(infra.contents)-1].body["message"].(string); !strings.HasPrefix(got, "Project ai-software-factory-code: escalation pool +5.00 EUR\n") {
-		t.Errorf("the top-up's message = %q", got)
-	}
-	rows = r.events.all()
-	equal(t, "the top-up's detail", rows[len(rows)-1].Detail, map[string]any{"action": "top_up", "from_eur": 25.0, "confirmed_eur": 5.0, "to_eur": 30.0,
-		"reason": "a second finding", "pr": "sf/infra#12"})
-
-	// a top-up of money the file does not set refuses at the proposal,
-	// before anything writes: the pool's money is the policy's
-	infra.files["factory/projects/ai-software-factory-code.yaml"] = "# the code project\nrepository: sf/code\nmerge_rule: human\n"
-	args = `{"action":"top_up","eur":5,"reason":"no money of its own"}`
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "set_pool", args)}, {say("Refused.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"top the pool up"}})
-	equal(t, "the refusal", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_pool","result":"Refused: projects/ai-software-factory-code.yaml sets no escalation.pool.eur, so the pool's money is the policy's: set the pool instead of a top-up"}`,
-		`text {"text":"Refused."}`, `done {}`})
-	args = `{"action":"set","eur":25,"reason":"no bounds"}`
-
-	// a project file of no YAML — an empty one, or one of whitespace
-	// alone — refuses at the proposal too, not a panic
-	for _, empty := range []string{"", " \n\t "} {
-		infra.files["factory/projects/ai-software-factory-code.yaml"] = empty
-		g.replies = [][]string{{call(1, "set_pool", args)}, {say("Refused.")}}
-		_, events, _ = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"set the pool"}})
-		equal(t, "the empty file's refusal", events, []string{
-			`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_pool","result":"Refused: projects/ai-software-factory-code.yaml holds no YAML the pool can read: a policy PR corrects it"}`,
-			`text {"text":"Refused."}`, `done {}`})
-	}
-	if len(infra.contents) != 2 || len(infra.pulls) != 2 || len(infra.merges) != 2 {
-		t.Fatalf("the refusals aside, %d commits, %d pull requests, %d merges", len(infra.contents), len(infra.pulls), len(infra.merges))
-	}
 }
 
 // set_pool is an approver's: a writer of the project's code who approves
@@ -818,159 +250,12 @@ func poolChatRig(t *testing.T, standing, used float64) (*rig, *chatGateway, *inf
 	return r, g, infra
 }
 
-// mustPolicy is the rig's policy in force.
-func mustPolicy(t *testing.T, r *rig) policy.Version {
-	t.Helper()
-	v, ok, err := r.ledger.CurrentPolicy(t.Context())
-	if err != nil || !ok {
-		t.Fatalf("CurrentPolicy = %v, %v", ok, err)
-	}
-	return v
-}
-
 // poolReload lands EUR e as the loaded policy's pool.
 func poolChatReload(r *rig, e float64) {
 	r.c.cfg.PolicyReload = func(context.Context) error {
 		r.ledger.files["ai-software-factory-code"].Escalation.Pool.EUR = e
 		return nil
 	}
-}
-
-// A pool proposal is the human's to confirm: the turn captures the change and writes nothing until
-// they press Do it. Their corrected amount reaches the guarded writer as their own action, and the
-// row names them.
-func TestPoolProposal(t *testing.T) {
-	r, g, infra := poolChatRig(t, 8, 3)
-	poolChatReload(r, 12)
-	ck, s := r.loggedIn(t)
-	args := `{"action":"set","eur":10,"reason":"Allow two small verified follow-ups"}`
-	g.replies = [][]string{{fetchCall(1, "set_pool", args)}}
-	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool for the findings"}})
-	equal(t, "the proposal", events, []string{
-		schemaEvent(t, r, "ai-software-factory-code", "set_pool"),
-		`proposal {"arguments":{"action":"set","eur":10,"reason":"Allow two small verified follow-ups"},` +
-			`"description":"Set the pool, the pool stands at 8.00 EUR, set it at 10.00 EUR, reason Allow two small verified follow-ups, it would stand at 10.00 EUR",` +
-			`"expires":"EXPIRES","id":"TOKEN","pool":{"action":"set","eur":10,"from_eur":8,"to_eur":10,"reason":"Allow two small verified follow-ups"},` +
-			`"tool":"set_pool"}`,
-		`done {}`})
-	if len(tokens) != 1 {
-		t.Fatalf("the turn proposed %v", tokens)
-	}
-	if len(infra.contents) != 0 || len(infra.pulls) != 0 || len(infra.merges) != 0 {
-		t.Fatalf("nothing writes before the confirmation: %d commits, %d pull requests, %d merges", len(infra.contents), len(infra.pulls), len(infra.merges))
-	}
-	_, done, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+tokens[0], `{"correction":{"eur":12}}`)
-	equal(t, "the corrected Do it", done, ran("set_pool", `{"action":"set","eur":12,"reason":"Allow two small verified follow-ups"}`,
-		"The pool of ai-software-factory-code is 12.00 EUR now, was 8.00 EUR: sf/infra#12 carries the change and the policy in force holds it."))
-	if got, _ := infra.contents[0].body["message"].(string); !strings.HasPrefix(got, "Project ai-software-factory-code: escalation pool 12.00 EUR\n") {
-		t.Errorf("the commit's message = %q", got)
-	}
-	var content string
-	if files, ok := infra.contents[0].body["files"].([]any); ok {
-		if f, ok := files[0].(map[string]any); ok {
-			content, _ = f["content"].(string)
-		}
-	}
-	if raw, err := base64.StdEncoding.DecodeString(content); err != nil || !strings.Contains(string(raw), "\n    eur: 12\n") {
-		t.Errorf("the project file the guarded writer committed holds %q (err %v)", content, err)
-	}
-	rows := r.events.all()
-	e := rows[len(rows)-1]
-	equal(t, "the event", []any{e.Kind, e.Actor}, []any{kernel.EventPoolChanged, "sebastian"})
-	equal(t, "the event's detail", e.Detail, map[string]any{"action": "set", "from_eur": 8.0, "confirmed_eur": 12.0, "to_eur": 12.0,
-		"reason": "Allow two small verified follow-ups", "pr": "sf/infra#12"})
-
-	// the typed pool press's outcomes: each refusal is a real HTTP status
-	// with its exact wording and no refused write; a valid stale press
-	// consumes the token and its replay is 404; pending 503 and repair 500
-	// identify the already-merged PR, consume once and replay 404 with no
-	// second PR
-	head := "# the code project\nrepository: sf/code\nmerge_rule: human\nautonomy: assisted\nbudget:\n  month_eur: 10\n  task_max_eur: 4\nescalation:\n  pool:\n    eur: 12\n"
-	tableHead := "# the code project\nrepository: sf/code\nmerge_rule: human\nautonomy: assisted\nbudget:\n  month_eur: 10\n  task_max_eur: 4\nescalation:\n  pool:\n    eur: 8\n"
-	infra.mu.Lock()
-	infra.files["factory/projects/ai-software-factory-code.yaml"] = head
-	infra.shas = map[string]string{"factory/projects/ai-software-factory-code.yaml": "blob1"}
-	infra.mu.Unlock()
-	r.ledger.files["ai-software-factory-code"].Escalation.Pool.EUR = 12
-	poolChatReload(r, 12)
-	seedFetch(t, r.chat, "sf/code", "sebastian", "set_pool")
-	for _, row := range []struct {
-		name   string
-		seat   func(*testing.T)
-		code   int
-		body   string
-		writes int // commits added by this press alone
-	}{
-		{"stale source 409", func(t *testing.T) {
-			infra.mu.Lock()
-			infra.shas["factory/projects/ai-software-factory-code.yaml"] = "blob2"
-			infra.mu.Unlock()
-		}, http.StatusConflict,
-			"projects/ai-software-factory-code.yaml changed since the change was proposed (its blob is now blob2): read it again and propose the change anew",
-			0},
-		{"candidate refusal 422", func(t *testing.T) {
-			infra.mu.Lock()
-			infra.shas["factory/projects/ai-software-factory-code.yaml"] = "blob1"
-			infra.mu.Unlock()
-			r.c.cfg.CheckChange = func(context.Context, map[string][]byte) ([]string, error) {
-				return []string{"escalation: card_draw.eur 4 is above pool.eur 3"}, nil
-			}
-		}, http.StatusUnprocessableEntity,
-			"The project file would not load: escalation: card_draw.eur 4 is above pool.eur 3",
-			0},
-		{"unreadable block 409", func(t *testing.T) {
-			r.c.cfg.CheckChange = func(context.Context, map[string][]byte) ([]string, error) { return nil, nil }
-			infra.mu.Lock()
-			infra.files["factory/projects/ai-software-factory-code.yaml"] = "# a broken block\nescalation: always\n"
-			infra.mu.Unlock()
-		}, http.StatusConflict,
-			"projects/ai-software-factory-code.yaml holds an escalation block the pool cannot read: a policy PR corrects it",
-			0},
-		{"pending 503", func(t *testing.T) {
-			r.c.cfg.PolicyReload = func(context.Context) error { return nil }
-		}, http.StatusServiceUnavailable,
-			"The pool change is merged as sf/infra#12, but the policy in force still holds the pool of ai-software-factory-code at 8.00 EUR: the loader picks the merge up on its next poll. The change is recorded, and the pool stays 8.00 EUR until the policy holds 12.00 EUR.",
-			1},
-		{"repair 500", func(t *testing.T) {
-			r.c.cfg.PolicyReload = func(context.Context) error {
-				r.ledger.files["ai-software-factory-code"].Escalation.Pool.EUR = 12
-				return nil
-			}
-			r.events.fail = errors.New("the events store is down")
-		}, http.StatusInternalServerError,
-			"The pool change is merged as sf/infra#12, but its record could not be written: the events store is down. The change stands, so do not repeat it. The missing record: set from 8.00 EUR, confirmed 12.00 EUR, to 12.00 EUR, reason \"Allow two small verified follow-ups\".",
-			1},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			infra.mu.Lock()
-			infra.files["factory/projects/ai-software-factory-code.yaml"] = tableHead
-			infra.shas = map[string]string{"factory/projects/ai-software-factory-code.yaml": "blob1"}
-			infra.mu.Unlock()
-			r.ledger.files["ai-software-factory-code"].Escalation.Pool.EUR = 8
-			r.c.cfg.CheckChange = func(context.Context, map[string][]byte) ([]string, error) { return nil, nil }
-			g.replies = [][]string{{call(1, "set_pool", `{"action":"set","eur":10,"reason":"Allow two small verified follow-ups"}`)}}
-			_, _, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool for the findings"}})
-			row.seat(t)
-			// a landed press commits, opens and merges one pull request;
-			// a refused press touches nothing
-			before, pullsBefore, mergesBefore := len(infra.contents), len(infra.pulls), len(infra.merges)
-			if code, body, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+tokens[0], `{"correction":{"eur":12}}`); code != row.code || body[0] != row.body {
-				t.Fatalf("%s = %d %q, want %d %q", row.name, code, body, row.code, row.body)
-			}
-			if got, prs, mrg := len(infra.contents)-before, len(infra.pulls)-pullsBefore, len(infra.merges)-mergesBefore; got != row.writes || prs != row.writes || mrg != row.writes {
-				t.Fatalf("%s wrote %d commits, %d pull requests, %d merges, want %d each", row.name, got, prs, mrg, row.writes)
-			}
-			pressed, pulls, merges := len(infra.contents), len(infra.pulls), len(infra.merges)
-			if code, _, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil); code != http.StatusNotFound {
-				t.Fatalf("%s replay = %d, want 404", row.name, code)
-			}
-			if len(infra.contents) != pressed || len(infra.pulls) != pulls || len(infra.merges) != merges {
-				t.Fatalf("%s replay wrote again: %d commits, %d pull requests, %d merges, want %d, %d, %d",
-					row.name, len(infra.contents), len(infra.pulls), len(infra.merges), pressed, pulls, merges)
-			}
-		})
-	}
-	r.events.fail = nil
 }
 
 // bindFailChat fails the current-conversation read of the Chat it wraps,
@@ -1141,354 +426,6 @@ func TestPoolProposalAccess(t *testing.T) {
 	}
 }
 
-// A corrected top-up grows the standing pool by the corrected amount, and a project file that moved
-// answers 409 with the attempt spent. An ask's bound pool choice runs the same captured change on
-// one press, with no second proposal and no model turn.
-func TestPoolProposalTopUp(t *testing.T) {
-	r, g, infra := poolChatRig(t, 10, 3)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
-	poolChatReload(r, 14)
-	ck, s := r.loggedIn(t)
-	args := `{"action":"top_up","eur":5,"reason":"a second finding"}`
-	g.replies = [][]string{{fetchCall(1, "set_pool", args)}}
-	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"top the pool up"}})
-	equal(t, "the proposal", events, []string{
-		schemaEvent(t, r, "ai-software-factory-code", "set_pool"),
-		`proposal {"arguments":` + args + `,` +
-			`"description":"Set the pool, the pool stands at 10.00 EUR, top it up by 5.00 EUR, reason a second finding, it would stand at 15.00 EUR",` +
-			`"expires":"EXPIRES","id":"TOKEN","pool":{"action":"top_up","eur":5,"from_eur":10,"to_eur":15,"reason":"a second finding"},` +
-			`"tool":"set_pool"}`,
-		`done {}`})
-	_, done, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+tokens[0], `{"correction":{"eur":4}}`)
-	equal(t, "the corrected top-up", done, ran("set_pool", `{"action":"top_up","eur":4,"reason":"a second finding"}`,
-		"The pool of ai-software-factory-code is 14.00 EUR now, was 10.00 EUR: sf/infra#12 carries the change and the policy in force holds it."))
-	rows := r.events.all()
-	e := rows[len(rows)-1]
-	equal(t, "the event's detail", e.Detail, map[string]any{"action": "top_up", "from_eur": 10.0, "confirmed_eur": 4.0, "to_eur": 14.0,
-		"reason": "a second finding", "pr": "sf/infra#12"})
-	if pl := r.c.ProjectPool(t.Context(), mustPolicy(t, r), kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, time.Now()); pl.Drawn != (policy.Draw{EUR: 3}) || pl.Pool.EUR != 14 {
-		t.Errorf("the pool after the top-up = %+v, want 3 EUR drawn of 14", pl)
-	}
-
-	// a project file that moved since the proposal refuses without a
-	// write and consumes the token
-	g.replies = [][]string{{call(1, "set_pool", args)}}
-	_, _, tokens = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"top the pool up again"}})
-	infra.shas = map[string]string{"factory/projects/ai-software-factory-code.yaml": "blob2"}
-	if code, body, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+tokens[0], `{"correction":{"eur":4}}`); code != http.StatusConflict ||
-		body[0] != "projects/ai-software-factory-code.yaml changed since the change was proposed (its blob is now blob2): read it again and propose the change anew" {
-		t.Fatalf("the changed file's Do it = %d %q, want 409", code, body)
-	}
-	if len(infra.contents) != 1 || len(infra.pulls) != 1 || len(infra.merges) != 1 {
-		t.Fatalf("the stale proposal wrote: %d commits, %d pull requests, %d merges", len(infra.contents), len(infra.pulls), len(infra.merges))
-	}
-	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil); code != http.StatusNotFound {
-		t.Fatalf("the stale attempt's replay = %d, want 404", code)
-	}
-
-	// the ask-bound pool choice carries the offer's capture: one press
-	// of it confirms the change in the original conversation, as the
-	// member's own session, and the row names them
-	bound := `{"ask":"Top the escalation pool up by 4 EUR?","choices":["top it up by 4 EUR","hold"],"tool":"set_pool","args":{"action":"top_up","eur":4,"reason":"a second finding"},"choice":"top it up by 4 EUR"}`
-	askRow := func() (id int64, token string) {
-		t.Helper()
-		rows, err := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range rows {
-			if m.Kind == factoryd.MessageAsk {
-				id, token = m.ID, m.Proposal
-			}
-		}
-		if id == 0 || token == "" {
-			t.Fatalf("no bound ask row among %d rows", len(rows))
-		}
-		return
-	}
-	g.replies = [][]string{{call(1, "ask", bound)}}
-	_, events, _ = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the top-up for my press"}})
-	equal(t, "the bound ask", events, []string{
-		`tool {"arguments":` + bound + `,"duration_ms":0,"name":"ask","result":"Asked the human. This turn ends. Pressing “top it up by 4 EUR” runs Set the pool, the pool stands at 10.00 EUR, top it up by 4.00 EUR, reason a second finding, it would stand at 14.00 EUR. If another press or a message in this thread answers the ask first, nothing runs."}`,
-		`done {}`})
-	ask, token := askRow()
-	if p, ok := r.chat.proposal(token); !ok || p.Choice != "top it up by 4 EUR" || p.Login != "sebastian" || p.Conversation != 1 ||
-		p.Pool == nil || p.Pool.Action != poolTopUp || p.Pool.Reason != "a second finding" ||
-		p.Pool.Source != "blob2" || p.Pool.From != 1000 || p.Pool.EUR != 4 {
-		t.Fatalf("the ask binding's capture = %+v", p)
-	}
-	g.replies = nil
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
-	if code != http.StatusOK {
-		t.Fatalf("the bound press = %d: %v", code, events)
-	}
-	const landed = "The pool of ai-software-factory-code is 14.00 EUR now, was 10.00 EUR: sf/infra#12 carries the change and the policy in force holds it."
-	equal(t, "the one-click confirmation", events, []string{
-		`tool {"arguments":{"action":"top_up","eur":4,"reason":"a second finding"},"duration_ms":0,"name":"set_pool","result":"` + landed + `"}`,
-		`applied {"result":"` + landed + `","tool":"set_pool"}`, `done {}`})
-	if n := len(g.calls()); n != 3 {
-		t.Fatalf("%d model calls, want the offers' alone: the press confirmed the change in code", n)
-	}
-	if got, _ := infra.contents[1].body["message"].(string); !strings.HasPrefix(got, "Project ai-software-factory-code: escalation pool +4.00 EUR\n") {
-		t.Errorf("the press's commit message = %q", got)
-	}
-	rows = r.events.all()
-	e = rows[len(rows)-1]
-	equal(t, "the press's row", []any{e.Kind, e.Actor}, []any{kernel.EventPoolChanged, "sebastian"})
-	equal(t, "the press's detail", e.Detail, map[string]any{"action": "top_up", "from_eur": 10.0, "confirmed_eur": 4.0, "to_eur": 14.0,
-		"reason": "a second finding", "pr": "sf/infra#12"})
-
-	// a bound offer whose file moved since the offer refuses its press,
-	// nothing written and nothing rebased onto the moved file: the
-	// refusal lands as the press's do- row with its 409, which the human
-	// sees and the agent's turn reads at once; the binding is spent, and
-	// a second press hears the ask is answered
-	refusedPress := func(blob string) {
-		t.Helper()
-		refused := "Refused: projects/ai-software-factory-code.yaml changed since the change was proposed (its blob is now " + blob +
-			"): read it again and propose the change anew"
-		code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
-		if code != http.StatusOK {
-			t.Fatalf("the refused bound press = %d: %v", code, events)
-		}
-		equal(t, "the refused bound press", events, []string{
-			`tool {"arguments":{"action":"top_up","eur":4,"reason":"a second finding"},"duration_ms":0,"name":"set_pool","result":"` + refused + `"}`,
-			`text {"text":"The file moved: I read it again."}`, `done {}`})
-		if len(infra.contents) != 2 || len(infra.pulls) != 2 || len(infra.merges) != 2 {
-			t.Fatalf("the refused bound press wrote: %d commits, %d pull requests, %d merges", len(infra.contents), len(infra.pulls), len(infra.merges))
-		}
-		rows, _ := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 100)
-		do := rows[len(rows)-2].ToolCalls
-		if len(do) != 1 || do[0].ID != "do-"+token[:12] || do[0].Result != refused || do[0].Status != http.StatusConflict {
-			t.Fatalf("the refused press's row = %+v", do)
-		}
-		calls := g.calls()
-		got := messages(t, calls[len(calls)-1])
-		if last := got[len(got)-1]; last["role"] != "tool" || last["content"] != refused {
-			t.Fatalf("the agent read %+v, want the refused press", last)
-		}
-		code, events, _ = chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
-		equal(t, "the refused attempt's replay", []any{code, events}, []any{http.StatusOK, []string{
-			`note {"text":"This ask is closed: the answer “top it up by 4 EUR” came after it. If you want another answer, write it in this thread."}`, `done {}`}})
-	}
-	g.replies = [][]string{{call(1, "ask", bound)}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the top-up once more"}})
-	ask, token = askRow()
-	infra.shas = map[string]string{"factory/projects/ai-software-factory-code.yaml": "blob3"}
-	g.replies = [][]string{{say("The file moved: I read it again.")}}
-	refusedPress("blob3")
-
-	// a file that moves in the press's own gap, after its offer check
-	// read it and before the writer's locked recheck, refuses the same
-	// way: nothing is rebased onto the moved file and nothing written
-	g.replies = [][]string{{call(1, "ask", bound)}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the top-up once more, between the check and the write"}})
-	ask, token = askRow()
-	infra.mu.Lock()
-	guard := len(infra.reads)
-	infra.shaOnRead = func(n int) string {
-		if n > guard+1 {
-			return "blob4"
-		}
-		return ""
-	}
-	infra.mu.Unlock()
-	g.replies = [][]string{{say("The file moved: I read it again.")}}
-	refusedPress("blob4")
-}
-
-// A rung on new_card reaches the issue as a Rung line with its reason
-// (roadmap 222, item 5); a rung without a reason is refused.
-func TestChatNewCardRung(t *testing.T) {
-	r, g := newWritesRig(t)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
-	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.\n\nAcceptance:\n- The metrics work","track":"direct","track_reason":"small and clear","rung":"frontier","rung_reason":"touches the queue"}`
-	_, done, _ := proposeAndDo(t, r, g, "new_card", args)
-	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The metrics work\n\n```card\nrung: frontier\nrung_reason: touches the queue\n```")
-	if _, _, err := r.c.doFileCard(t.Context(), actor{}, "code", factoryd.BriefText{Title: "x", Body: "y"}, 1, "direct", "", "", "cheap", "", "", 0, 0, 0, nil); err == nil {
-		t.Fatal("a rung without a reason was filed")
-	}
-}
-
-// Close of a failed card with an issue closes the issue alone: intake ends
-// the card, so CloseCard is not called.
-func TestCloseAFailedCardWithAnIssue(t *testing.T) {
-	r, g := newWritesRig(t)
-	args := `{"task_id":"t-f"}`
-	_, done, _ := proposeAndDo(t, r, g, "close", args)
-	equal(t, "Do it", done, ran("close", args, "Closed #31; factoryd ends the card."))
-	equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/31 {"state":"closed"}`})
-	equal(t, "CloseCard", r.closed, []string(nil))
-}
-
-// A done plan's small card offers no Close. Its close hands the note to factoryd, which waives each
-// open criterion. The issue hears the closing words and closes, and a close that factoryd refuses
-// closes nothing.
-func TestCloseADonePlan(t *testing.T) {
-	r, g := newWritesRig(t)
-	r.tasks.mu.Lock()
-	crit := factoryd.Plan{Round: 2, Criteria: []factoryd.PlanCriterion{{ID: "k1", Kind: factoryd.CriterionInvariant}, {ID: "k2", Kind: factoryd.CriterionInvariant}, {ID: "k3", Kind: factoryd.CriterionInvariant}},
-		Cards: []factoryd.PlanCard{{Key: "int", Role: kernel.RoleIntegration}}}
-	critJSON, err := json.Marshal(crit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-br", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 50,
-			Objective: "Build the stats."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 51,
-			Objective: "Build the links."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-one", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 53,
-			Objective: "Build the one."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-cl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 54,
-			Objective: "Build the closed one."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-fp", Kind: "agent", Status: "failed", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 56,
-			Objective: "Build the failed one."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-cc", Kind: "agent", Status: "closed", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 59,
-			Objective: "Build the closed one with criteria open."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-cc-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-cc", PlanKey: "int", Repository: "sf/code", IssueNumber: 61,
-			Objective: "Integrate."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-fp-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-fp", PlanKey: "int", Repository: "sf/code", IssueNumber: 57,
-			Objective: "Integrate."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-cl-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-cl", PlanKey: "int", Repository: "sf/code", IssueNumber: 58,
-			Objective: "Integrate."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-lr-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-lr", PlanKey: "int", Repository: "sf/code", IssueNumber: 52,
-			Objective: "Integrate."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-one-int", Kind: "agent", Status: "merged", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-one", PlanKey: "int", Repository: "sf/code", IssueNumber: 55,
-			Objective: "Integrate."}})
-	if r.tasks.plans == nil {
-		r.tasks.plans = map[string][]factoryd.PlanRevision{}
-	}
-	one := crit
-	one.Criteria = crit.Criteria[:1]
-	oneJSON, _ := json.Marshal(one)
-	r.tasks.plans["t-br"] = []factoryd.PlanRevision{{TaskID: "t-br", Revision: 1, Plan: json.RawMessage(`{"round": 1, "outline": ["the console"]}`)}}
-	r.tasks.plans["t-lr"] = []factoryd.PlanRevision{{TaskID: "t-lr", Revision: 1, Plan: critJSON}}
-	r.tasks.plans["t-one"] = []factoryd.PlanRevision{{TaskID: "t-one", Revision: 1, Plan: oneJSON}}
-	r.tasks.plans["t-fp"] = []factoryd.PlanRevision{{TaskID: "t-fp", Revision: 1, Plan: oneJSON}}
-	r.tasks.plans["t-cc"] = []factoryd.PlanRevision{{TaskID: "t-cc", Revision: 1, Plan: oneJSON}}
-	r.tasks.plans["t-cl"] = []factoryd.PlanRevision{{TaskID: "t-cl", Revision: 1, Plan: oneJSON}}
-	r.tasks.criteria = map[string][]factoryd.CriterionVerdict{
-		"t-lr-int":  {{Criterion: "k1", Verdict: "met", Source: "review", Kind: factoryd.CriterionInvariant}},
-		"t-one-int": {{Criterion: "k1", Verdict: "unmet", Source: "review", Kind: factoryd.CriterionInvariant}},
-		"t-fp-int":  {{Criterion: "k1", Verdict: "unmet", Source: "review", Kind: factoryd.CriterionInvariant}},
-		"t-cl-int":  {{Criterion: "k1", Verdict: "unmet", Source: "review", Kind: factoryd.CriterionInvariant}},
-		"t-cc-int":  {{Criterion: "k1", Verdict: "unmet", Source: "review", Kind: factoryd.CriterionInvariant}},
-	}
-	r.tasks.planClosed = map[string]time.Time{"t-cl": time.Now()}
-	r.tasks.mu.Unlock()
-	// each integration card merged at the head its criteria gate judged
-	r.events.mu.Lock()
-	for _, id := range []string{"t-lr-int", "t-one-int", "t-fp-int", "t-cl-int", "t-cc-int"} {
-		r.events.rows = append(r.events.rows,
-			kernel.Event{TaskID: id, Kind: kernel.EventCriteriaJudged, Detail: map[string]any{"head": "h-" + id}},
-			kernel.Event{TaskID: id, Kind: kernel.EventPullRequestMerged, Detail: map[string]any{"by": factoryd.MergeUser, "head": "h-" + id}})
-	}
-	r.events.mu.Unlock()
-	var closes []string
-	closeErr := error(nil)
-	decide := func(id, note string, approver bool) (int, error) {
-		open := map[string]int{"t-lr": 2, "t-one": 1}[id]
-		switch {
-		case closeErr != nil:
-			return 0, closeErr
-		case open > 0 && !approver:
-			return 0, factoryd.ErrNotApprover
-		case open > 0 && strings.TrimSpace(note) == "":
-			return 0, factoryd.ErrNoReason
-		}
-		return open, nil
-	}
-	r.c.cfg.CheckClosePlan = func(_ context.Context, id, _, note string, approver bool) error {
-		_, err := decide(id, note, approver)
-		return err
-	}
-	r.c.cfg.CloseHeldPlan = func(_ context.Context, id, by, note string, approver bool) (int, string, bool, error) {
-		open, err := decide(id, note, approver)
-		if err != nil {
-			return 0, "", false, err
-		}
-		closes = append(closes, fmt.Sprintf("%s by %s: %d waived with %q", id, by, open, note))
-		return open, factoryd.PlanCloseWords(by, note, true), true, nil
-	}
-	ck, s := r.loggedIn(t)
-	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck).Body.String()
-	// a done plan's small card offers no Close: the close is the chat's
-	// and the POST's, with the note that waives
-	for _, id := range []string{"t-br", "t-cl", "t-fp", "t-cc", "t-lr", "t-one"} {
-		if face := faceOf(t, body, id); strings.Contains(face, "/close") || strings.Contains(face, "<form") {
-			t.Errorf("the finished plan %s's small card offers a Close:\n%s", id, face)
-		}
-	}
-	equal(t, "the action that fits a done plan", fitting(kernel.Task{Status: "done", Track: policy.TrackPlan}, capFacts{}),
-		"`close` with a note ends a plan that still holds production, and a new card continues the work")
-	equal(t, "the same as a human reads it", factoryd.ForHuman(fitting(kernel.Task{Status: "done", Track: policy.TrackPlan}, capFacts{})),
-		"“End the card” with a note ends a plan that still holds production, and a new card continues the work")
-	if strings.Contains(body, `role="alert"`) && strings.Contains(body, "the criteria of") {
-		t.Errorf("the board shows a problem for a plan's criteria")
-	}
-
-	rec := r.do(post("/tasks/t-br/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
-	equal(t, "the button", rec.Code, http.StatusSeeOther)
-	equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/50 {"state":"closed"}`})
-	equal(t, "the closing words", r.fg.comments["/api/v1/repos/sf/code/issues/50/comments"], "closed by sebastian; its merged cards stay on main")
-	equal(t, "CloseCard", r.closed, []string(nil))
-	equal(t, "the plan close", closes, []string{`t-br by sebastian: 0 waived with ""`})
-
-	closes = nil
-	code, msg := refused(t, r, "close", toolInput{TaskID: "t-lr"})
-	equal(t, "close without a note", []any{code, msg, closes, len(r.fg.patched)},
-		[]any{http.StatusBadRequest, "Plan #51 has open criteria, and Close waives each with your note as the reason: write the note and close again.", []string(nil), 1})
-	args := `{"task_id":"t-lr","note":"The cards moved to the rebuild."}`
-	_, done, _ := proposeAndDo(t, r, g, "close", args)
-	equal(t, "Do it", done, ran("close", args, "Closed plan #51: its open criteria are waived, and its merged cards stay on main."))
-	equal(t, "the waivers", closes, []string{`t-lr by sebastian: 2 waived with "The cards moved to the rebuild."`})
-	equal(t, "the closing words", r.fg.comments["/api/v1/repos/sf/code/issues/51/comments"],
-		"closed by sebastian: The cards moved to the rebuild; its merged cards stay on main")
-	equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/50 {"state":"closed"}`, `/api/v1/repos/sf/code/issues/51 {"state":"closed"}`})
-
-	for _, tc := range []struct {
-		name string
-		err  error
-		code int
-		want string
-	}{
-		{"a note too long", factoryd.ErrNoteTooLong, http.StatusBadRequest, "The note of a plan's Close is at most 2000 bytes, as it becomes each waiver's reason: shorten it."},
-		{"a plan closed already", factoryd.ErrPlanClosed, http.StatusConflict, "Plan #51 is closed already: reload the board."},
-		{"a plan no longer at rest", factoryd.ErrNotDonePlan, http.StatusConflict, "Plan #51 is no longer at rest, so Close no longer fits: reload the board."},
-		{"a terminal error", errors.New("plan t-lr has no integration card (type: terminal, retryable: false)"), http.StatusInternalServerError,
-			"The plan could not be closed: plan t-lr has no integration card. Reload the board and press Close again, or ask an approver."},
-	} {
-		closeErr = tc.err
-		code, msg := refused(t, r, "close", toolInput{TaskID: "t-lr", Note: "again"})
-		equal(t, tc.name, []any{code, msg}, []any{tc.code, tc.want})
-	}
-	// the sweep's finishing step posts the words between factoryd's write
-	// and the console's post: the issue carries them once
-	closeErr = nil
-	r.c.cfg.CheckClosePlan = func(context.Context, string, string, string, bool) error { return nil }
-	const issue53 = "/api/v1/repos/sf/code/issues/53/comments"
-	words := "closed by sebastian: swept first; its merged cards stay on main"
-	r.c.cfg.CloseHeldPlan = func(_ context.Context, id, by, note string, _ bool) (int, string, bool, error) {
-		r.fg.mu.Lock()
-		r.fg.posted[issue53] = append(r.fg.posted[issue53], words)
-		r.fg.mu.Unlock()
-		return 1, factoryd.PlanCloseWords(by, note, true), true, nil
-	}
-	rec = r.do(post("/tasks/t-one/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "close.note": {"swept first"}}), ck)
-	equal(t, "the press after the sweep", rec.Code, http.StatusSeeOther)
-	equal(t, "the words once", r.fg.commentBodies(issue53), []string{words})
-	r.c.cfg.CloseHeldPlan = func(context.Context, string, string, string, bool) (int, string, bool, error) {
-		return 0, "", false, closeErr
-	}
-	closeErr = leakyError()
-	code, msg = refused(t, r, "close", toolInput{TaskID: "t-lr", Note: "again"})
-	equal(t, "a failed waiver", code, http.StatusInternalServerError)
-	maskedLeak(t, "the waiver's refusal", msg)
-	equal(t, "patched after the failures", len(r.fg.patched), 3)
-}
-
 // A writer who is no approver cannot close a plan with open criteria: the
 // refusal names the role and the action that fits, and nothing closes.
 func TestCloseADonePlanNeedsAnApprover(t *testing.T) {
@@ -1514,136 +451,6 @@ func TestCloseADonePlanNeedsAnApprover(t *testing.T) {
 	equal(t, "a refused Close writes nothing, its dependencies stay", writesOf(r.fg), []string(nil))
 }
 
-// The answer to a plan's Close says its merged cards stay on main only when
-// the plan holds a merge.
-func TestClosePlanAnswerNamesMergedCardsOnlyWhenThereAreSome(t *testing.T) {
-	r, g := newWritesRig(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-nm", Kind: "agent", Status: "failed", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 70, Objective: "Never merged."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-mm", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 71, Objective: "Merged."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-mm-card", Kind: "agent", Status: "done", MergeCommit: "abc", Source: kernel.SourcePlan, Parent: "t-mm", PlanKey: "a", Repository: "sf/code", IssueNumber: 72, Objective: "A card."}})
-	r.tasks.mu.Unlock()
-	r.c.cfg.CheckClosePlan = func(context.Context, string, string, string, bool) error { return nil }
-	r.c.cfg.CloseHeldPlan = func(_ context.Context, id, by, note string, _ bool) (int, string, bool, error) {
-		return 0, factoryd.PlanCloseWords(by, note, id == "t-mm"), id == "t-mm", nil
-	}
-	for id, want := range map[string]string{"t-nm": "Closed plan #70.", "t-mm": "Closed plan #71: its merged cards stay on main."} {
-		args := `{"task_id":"` + id + `"}`
-		_, done, _ := proposeAndDo(t, r, g, "close", args)
-		equal(t, id, done, ran("close", args, want))
-	}
-}
-
-// No small card offers Close, but the opened card carries it. A card at its session cap answers
-// with a grant. A stopped card's opened card answers from its case, the words riding the note.
-func TestCardFaceCloseAndGrant(t *testing.T) {
-	r, _ := newWritesRig(t)
-	ck, s := r.loggedIn(t)
-	seatAsk(r, "t-cap", factoryd.CaseSessionCap, roomyFacts(nil))
-	seatAsk(r, "t-e", factoryd.CaseOther, roomyFacts(nil))
-	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck).Body.String()
-	for _, id := range []string{"t-plan", "t-e", "t-cap", "t-a", "t-r", "t-done", "t-f"} {
-		if face := faceOf(t, body, id); strings.Contains(face, "/close") || strings.Contains(face, `value="close"`) {
-			t.Errorf("the small card of %s offers Close:\n%s", id, face)
-		}
-	}
-	if extend := answerForm(t, drawer(t, r, ck, "t-cap", "overview"), factoryd.ActExtend); extend.Action != "/tasks/t-cap/resolve" || extend.Label != "Give more room" {
-		t.Errorf("the capped card's answer = %+v, want it to extend", extend)
-	}
-	if note := answerForm(t, drawer(t, r, ck, "t-e", "overview"), factoryd.ActNote); note.Action != "/tasks/t-e/resolve" || note.Label != "Not now" || !note.Values.Has("note.note") {
-		t.Errorf("the question's answer = %+v, want its case's Not now with the note for the words", note)
-	}
-	before := r.events.count()
-	rec := r.do(post("/tasks/t-cap/answer", url.Values{"csrf": {s.csrf}, "answer": {"Trim to 1 MB first."}}), ck)
-	equal(t, "the grant", rec.Code, http.StatusSeeOther)
-	equal(t, "the comment", r.fg.comments["/api/v1/repos/sf/code/issues/14/comments"], "Trim to 1 MB first.")
-	checkRows(t, r.events, before, wantRow{kind: kernel.EventSessionGranted, repo: "sf/code", taskID: "t-cap",
-		detail: map[string]any{"action": factoryd.ActExtend, "case_id": int64(1), "answer": "Trim to 1 MB first.", "comment": int64(1)}})
-}
-
-// A card without an issue closes through factoryd's CloseCard alone
-// (roadmap 170), by the chat and the close POST, each close answer
-// recorded first: one card_closed row each, no Forgejo call.
-func TestCloseACardWithoutAnIssue(t *testing.T) {
-	r, g := newWritesRig(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", Objective: "Tidy the docs."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-nf", Kind: "agent", Status: "failed", Repository: "sf/code", Objective: "Write it up."}})
-	r.tasks.mu.Unlock()
-	before := r.events.count()
-	args := `{"task_id":"t-n"}`
-	_, done, _ := proposeAndDo(t, r, g, "close", args)
-	equal(t, "Do it", done, ran("close", args, "Closed card t-n."))
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-n", Kind: kernel.EventCardClosed, Detail: map[string]any{"note": ""}})
-
-	ck, s := r.loggedIn(t)
-	before = r.events.count()
-	rec := r.do(post("/tasks/t-nf/resolve", url.Values{"action": {factoryd.ActClose}, "close.note": {"Moved to the local plan."},
-		"csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
-	equal(t, "the button", rec.Code, http.StatusSeeOther)
-	checkRows(t, r.events, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-nf", detail: map[string]any{"note": "Moved to the local plan."}})
-	equal(t, "the close answers", r.closeAnswers, []string{`t-n by sebastian "" after []`, `t-nf by sebastian "Moved to the local plan." after []`})
-	equal(t, "CloseCard", r.closed, []string{"t-n by sebastian", "t-nf by sebastian"})
-	equal(t, "Forgejo", writesOf(r.fg), []string(nil))
-}
-
-// A card without an issue waiting on a human (a report task after six
-// provider refusals) offers no answer, which has no issue to go on: Close
-// ends it, and the answer's refusal is the real Act's.
-func TestAWaitingCardWithoutAnIssueOffersClose(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-nw", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
-			Objective: "Write it up."}, Escalation: "the model provider refused the first call of 6 sessions in a row (status 429): busy"},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-nf", Kind: "agent", Status: "failed", Repository: "sf/code", Objective: "Write it up."}})
-	r.tasks.mu.Unlock()
-	ck, _ := r.loggedIn(t)
-	if esc := escalationOf(t, r, ck, "t-nw"); strings.Contains(esc, `action="/tasks/t-nw/answer"`) || !strings.Contains(esc, `name="action" value="close"`) {
-		t.Errorf("the waiting card without an issue =\n%s\nwant Close and no answer form", esc)
-	}
-	ra := newRealRunner(t, policy.AutonomyManual)
-	ra.seed(t, kernel.Task{ID: "t-nw", Kind: "agent", Status: "waiting-human", Track: policy.TrackDirect, BudgetEUR: 5, Objective: "Write it up."})
-	ra.seed(t, kernel.Task{ID: "t-nf", Kind: "agent", Status: "failed", Track: policy.TrackDirect, BudgetEUR: 5, Objective: "Write it up."})
-	ra.wire(r, "t-nw", false)
-	// a waiting card with no case waits on the heal pass; the failed card
-	// meets the real Act's gate, which names a card with no issue by its
-	// title, and the chat's door adds the task id its tools take
-	for id, want := range map[string]string{"t-nw": "this card waits with no open ask: the factory opens one within a minute",
-		"t-nf": "no ask is open on card “Write it up.” (t-nf), so `continue` has nothing to answer, and the human may take `replan` and `close`"} {
-		code, msg := refused(t, r, "answer", toolInput{TaskID: id, Text: "go on"})
-		equal(t, "answer "+id, []any{code, msg}, []any{http.StatusConflict, want})
-	}
-}
-
-// A write on a card of a project without agents is judged by Forgejo's writers of its repository,
-// as on any project. The console's writer lists name only the agents' projects and the factory's
-// own.
-func TestWritesOnAProjectWithoutAgents(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.c.cfg.Writers = func(context.Context) (string, map[string][]string, error) {
-		return "sf/code", map[string][]string{"sf/code": {"sebastian"}}, nil
-	}
-	r.repoWriters["sf/infra"] = []string{"sebastian"}
-	r.forgetWriters()
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human",
-		Repository: "sf/infra", IssueNumber: 5, Objective: "The configuration was rejected."}})
-	r.tasks.mu.Unlock()
-	ck, s := r.loggedIn(t)
-	answer := func() int {
-		return r.do(post("/tasks/t-h/answer", url.Values{"csrf": {s.csrf}, "answer": {"fixed in infra"}, "project": {"ai-software-factory-infra"}}), ck).Code
-	}
-	equal(t, "answer on sf/infra", answer(), http.StatusSeeOther)
-	equal(t, "the comment", r.fg.comments["/api/v1/repos/sf/infra/issues/5/comments"], "fixed in infra")
-	r.repoWriters["sf/infra"] = nil
-	r.forgetWriters()
-	equal(t, "answer by a non-writer of sf/infra", answer(), http.StatusForbidden)
-}
-
 func dependsOn(numbers ...int64) []map[string]any {
 	var out []map[string]any
 	for _, n := range numbers {
@@ -1652,134 +459,122 @@ func dependsOn(numbers ...int64) []map[string]any {
 	return out
 }
 
-const depsPath = "/api/v1/repos/sf/code/issues/31/dependencies"
-
-// Close removes the issues the card's issue depends on, which Forgejo refuses to close it over,
-// then closes it. The note is the human's words, a blank line and a sentence naming the removed
-// dependencies.
-func TestCloseRemovesTheCardsOwnDependencies(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.fg.deps = map[string][]map[string]any{depsPath: dependsOn(7, 9)}
+// A tool no confirm names runs at once with its undo token, and the stream
+// carries the turn's events in order. The undo restores the old state once.
+// The conversation keeps every call with its result, so the next turn replays.
+func TestChatAppliedWithUndo(t *testing.T) {
+	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-f/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "close.note": {"Not needed."}, "project": {"ai-software-factory-code"}}), ck)
-	equal(t, "the button", rec.Code, http.StatusSeeOther)
-	equal(t, "the removals", r.fg.deleted, []string{depsPath + " 7", depsPath + " 9"})
-	equal(t, "the note", r.fg.comments["/api/v1/repos/sf/code/issues/31/comments"], "Not needed.\n\nIt no longer waits on #7 and #9.")
-	equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/31 {"state":"closed"}`})
-	equal(t, "the order", writesOf(r.fg), []string{"DELETE " + depsPath, "DELETE " + depsPath, "POST /api/v1/repos/sf/code/issues/31/comments", "PATCH /api/v1/repos/sf/code/issues/31"})
-}
-
-// One dependency and no note: the note is the sentence alone, naming that dependency.
-func TestCloseNamesASingleDependency(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.fg.deps = map[string][]map[string]any{depsPath: dependsOn(7)}
-	ck, s := r.loggedIn(t)
-	r.do(post("/tasks/t-f/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
-	equal(t, "the note", r.fg.comments["/api/v1/repos/sf/code/issues/31/comments"], "It no longer waits on #7.")
-}
-
-// A failed removal refuses the close with Forgejo's reason, scrubbed, and
-// closes nothing.
-func TestCloseRefusedWhenARemovalFails(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.fg.deps = map[string][]map[string]any{depsPath: dependsOn(7)}
-	r.fg.failDeps = "no push to https://user:pass@git.example/x with Authorization: Bearer abcdef0123456789"
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-f/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
-	equal(t, "the status", rec.Code, http.StatusBadGateway)
-	for _, leak := range []string{"user:pass", "abcdef0123456789"} {
-		if strings.Contains(rec.Body.String(), leak) {
-			t.Errorf("the refusal %q leaks %q", rec.Body, leak)
+	before := r.events.count()
+	g.replies = [][]string{
+		{say("Let me look."), fetchCall(1, "board", "{}")},
+		{say("Setting it."), fetchCall(3, "set_accent", `{"task_id":"t-m","accent":"blue"}`)},
+		{say("Done.")},
+	}
+	sent := time.Now()
+	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"mark #5 blue"}})
+	answered := time.Now()
+	if len(events) != 9 {
+		t.Fatalf("stream length = %d, want 9; events: %v", len(events), events)
+	}
+	equal(t, "stream text before board", events[0], `text {"text":"Let me look."}`)
+	equal(t, "the board's fetch", events[1], schemaEvent(t, r, "ai-software-factory-code", "board"))
+	if !strings.HasPrefix(events[2], `tool {"arguments":{},"duration_ms":0,"name":"board","result":"`+defaultPoolRead()+`.\nOpen cards:\nNeeds you (2):`) {
+		t.Errorf("board tool line prefix mismatch: %s", events[2])
+	}
+	equal(t, "stream after board", events[3:], []string{
+		`text {"text":"Setting it."}`,
+		schemaEvent(t, r, "ai-software-factory-code", "set_accent"),
+		`tool {"arguments":{"task_id":"t-m","accent":"blue"},"duration_ms":0,"name":"set_accent","result":"The accent of #5 is set."}`,
+		`applied {"result":"The accent of #5 is set.","tool":"set_accent","undo":"TOKEN"}`,
+		`text {"text":"Done."}`, `done {}`})
+	accentSet := func(accent string) kernel.Event {
+		return kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventAccentSet, Detail: map[string]any{"accent": accent}}
+	}
+	chatRows(t, r.events, before, "sebastian", accentSet("blue"))
+	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "blue" {
+		t.Fatalf("accent = %q", k.Accent)
+	}
+	chat.mu.Lock()
+	undos := 0
+	for _, p := range chat.proposals {
+		if p.Token != tokens[0] {
+			continue
+		}
+		undos++
+		if p.Kind != "undo" || p.ExpiresAt.Before(sent.Add(30*time.Minute)) || p.ExpiresAt.After(answered.Add(30*time.Minute)) {
+			t.Errorf("the undo row = %s expiring %v, want an undo for 30 minutes from the call", p.Kind, p.ExpiresAt)
 		}
 	}
-	if !strings.HasPrefix(rec.Body.String(), "Forgejo refused to remove #31's dependency on sf/code#7: ") {
-		t.Errorf("the refusal = %q", rec.Body)
+	chat.mu.Unlock()
+	if undos != 1 {
+		t.Fatalf("undo rows under the token = %d, want 1", undos)
 	}
-	equal(t, "the writes", writesOf(r.fg), []string{"DELETE " + depsPath})
-}
-
-// A removal Forgejo refuses for good (a 404 permission check) names the edge
-// and the fitting action, not "try again".
-func TestCloseRefusedForGoodNamesTheEdge(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.fg.deps = map[string][]map[string]any{depsPath: dependsOn(7)}
-	r.fg.failDeps, r.fg.depsStatus = "not found", http.StatusNotFound
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-f/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
-	equal(t, "the refusal", []any{rec.Code, strings.TrimSpace(rec.Body.String())}, []any{http.StatusBadGateway,
-		"Forgejo refused to remove #31's dependency on sf/code#7: not found. Remove that dependency in Forgejo, then press Close again."})
-	equal(t, "the patches", r.fg.patched, []string(nil))
-}
-
-// An edge Forgejo keeps despite the removal leaves its 412 on the close:
-// the refusal carries Forgejo's own reason, and the close answer recorded
-// ahead of the close is deleted, so no later close reads it.
-func TestCloseRefusalNamesForgejosReason(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.fg.deps = map[string][]map[string]any{depsPath: dependsOn(7)}
-	r.fg.depsStay = true
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-f/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
-	equal(t, "the refusal", []any{rec.Code, strings.TrimSpace(rec.Body.String())}, []any{http.StatusBadGateway,
-		"Forgejo refused to close the issue: cannot close this issue because it still has open dependencies. Try again in a moment."})
-	equal(t, "the close answers", len(r.closeAnswers), 1)
-	equal(t, "the dropped close answers", r.dropped, []int64{1})
-}
-
-// A plan's Close takes the plan issue's own dependencies off first, and a removal that fails
-// refuses before any write. Otherwise the words come first, then the sentence naming the removed
-// edges, then the close.
-func TestClosePlanRemovesItsOwnDependencies(t *testing.T) {
-	r, _ := newWritesRig(t)
-	const plan = "/api/v1/repos/sf/code/issues/60/dependencies"
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-dep", Kind: "agent", Status: "failed", Track: policy.TrackPlan,
-		Repository: "sf/code", IssueNumber: 60, Objective: "Build the dependent."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-shut", Kind: "agent", Status: "closed", Track: policy.TrackPlan,
-			Repository: "sf/code", IssueNumber: 62, Objective: "Already closed."}})
-	r.tasks.mu.Unlock()
-	var closes int
-	r.c.cfg.CheckClosePlan = func(context.Context, string, string, string, bool) error { return nil }
-	r.c.cfg.CloseHeldPlan = func(_ context.Context, _, by, note string, _ bool) (int, string, bool, error) {
-		closes++
-		return 0, factoryd.PlanCloseWords(by, note, false), false, nil
+	_, events, _ = chatPost(t, r, ck, s, chatPath+"/undo/"+tokens[0], nil)
+	equal(t, "undo", events, []string{`tool {"arguments":{},"duration_ms":0,"name":"undo set_accent","result":"The accent of #5 is back to \"\"."}`,
+		`applied {"result":"The accent of #5 is back to \"\".","tool":"set_accent"}`, `done {}`})
+	chatRows(t, r.events, before, "sebastian", accentSet("blue"), accentSet(""))
+	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "" {
+		t.Fatalf("accent after the undo = %q", k.Accent)
 	}
-	r.fg.deps = map[string][]map[string]any{plan: dependsOn(7)}
-	r.fg.failDeps = "no push"
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-dep/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
-	equal(t, "a refused removal", []any{rec.Code, closes}, []any{http.StatusBadGateway, 0})
-	r.fg.failDeps = ""
-	rec = r.do(post("/tasks/t-dep/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
-	equal(t, "the button", rec.Code, http.StatusSeeOther)
-	equal(t, "the order", writesOf(r.fg), []string{"DELETE " + plan, "DELETE " + plan, "POST /api/v1/repos/sf/code/issues/60/comments",
-		"POST /api/v1/repos/sf/code/issues/60/comments", "PATCH /api/v1/repos/sf/code/issues/60"})
-	equal(t, "the comments", r.fg.commentBodies("/api/v1/repos/sf/code/issues/60/comments"),
-		[]string{"closed by sebastian", "It no longer waits on #7."})
-	equal(t, "closes", closes, 1)
+	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/undo/"+tokens[0], nil); code != http.StatusNotFound {
+		t.Fatalf("a second undo = %d, want 404", code)
+	}
+	chatRows(t, r.events, before, "sebastian", accentSet("blue"), accentSet(""))
 
-	// a closed plan's issue is closed already: its dependencies stay
-	r.fg.deleted = nil
-	r.fg.deps = map[string][]map[string]any{"/api/v1/repos/sf/code/issues/62/dependencies": dependsOn(7)}
-	r.do(post("/tasks/t-shut/resolve", url.Values{"action": {factoryd.ActClose}, "csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck)
-	// (the fake refuses the PATCH over an open dependency whatever the issue's
-	// state; only the removal is under test)
-	equal(t, "the removals on a closed plan", r.fg.deleted, []string(nil))
-}
-
-// By hand: the agent's close in a human's turn goes out as its decider,
-// factory-chat: the dependency's removal, the note and the close each carry
-// the project agent's token.
-func TestTheAgentsCloseGoesOutAsTheChatBot(t *testing.T) {
-	r, _ := newWritesRig(t)
-	r.fg.deps = map[string][]map[string]any{depsPath: dependsOn(7)}
-	_, s := r.loggedIn(t)
-	r.fg.calls = nil
-	a := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent"}
-	if _, err := r.c.doClose(t.Context(), a, "t-f", "Not needed."); err != nil {
+	g.replies = [][]string{{say("Fine.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"and now?"}})
+	msgs := messages(t, g.calls()[3])
+	var shape []string
+	for _, m := range msgs[1:] {
+		line := fmt.Sprintf("%v %q", m["role"], m["content"])
+		if calls, ok := m["tool_calls"].([]any); ok {
+			f := calls[0].(map[string]any)["function"].(map[string]any)
+			line += fmt.Sprintf(" calls %v %v %v", calls[0].(map[string]any)["id"], f["name"], f["arguments"])
+		}
+		if id, ok := m["tool_call_id"]; ok {
+			line = fmt.Sprintf("tool %v %q", id, m["content"])
+		}
+		shape = append(shape, line)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10)
+	if err != nil {
 		t.Fatal(err)
 	}
-	writes := slices.DeleteFunc(slices.Clone(r.fg.calls), func(s string) bool { return strings.HasPrefix(s, "GET ") })
-	equal(t, "the writes", writes, []string{"DELETE " + depsPath + " Bearer chat-token",
-		"POST /api/v1/repos/sf/code/issues/31/comments Bearer chat-token", "PATCH /api/v1/repos/sf/code/issues/31 Bearer chat-token"})
+	read := rows[1].ToolCalls[1].ReadAt.UTC().Format("2006-01-02 15:04 UTC")
+	equal(t, "the next turn's conversation", shape, []string{
+		`user "mark #5 blue"`,
+		fmt.Sprintf(`assistant %q calls call_1 tool_schema {"name":"board"}`, earlier("Let me look.")),
+		`tool call_1 "[fetched in an earlier turn: the schema stands in your tool list]"`,
+		`tool call_2 "[read at ` + read + `, 0 min ago, in an earlier turn: its result is left out, as the project may have changed since; call board again for the present]"`,
+		fmt.Sprintf(`assistant %q calls call_3 tool_schema {"name":"set_accent"}`, earlier("Setting it.")),
+		`tool call_3 "[fetched in an earlier turn: the schema stands in your tool list]"`,
+		`tool call_4 "The accent of #5 is set. The human may undo it."`,
+		fmt.Sprintf("assistant %q", earlier("Done.")),
+		fmt.Sprintf("assistant %q", earlier(`Undo of set_accent: The accent of #5 is back to "".`)),
+		`user "and now?"`,
+	})
+	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck)
+	var answer chatGetAnswer
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	got := answer.Messages
+	var roles []string
+	for _, m := range got {
+		roles = append(roles, m.Role+" "+m.Content+fmt.Sprint(len(m.ToolCalls)))
+	}
+	equal(t, "GET", roles, []string{"user mark #5 blue0", "assistant Let me look.2", "assistant Setting it.2", "assistant Done.0",
+		"assistant Undo of set_accent: The accent of #5 is back to \"\".0", "user and now?0", "assistant Fine.0"})
+	equal(t, "the set_accent's fetch", []string{got[2].ToolCalls[0].Name, got[2].ToolCalls[0].Arguments}, []string{ToolSchemaName, `{"name":"set_accent"}`})
+	stored := got[2].ToolCalls[1:]
+	if stored[0].ReadAt.Before(time.Now().Add(-time.Minute)) {
+		t.Errorf("the stored call's ReadAt = %v, want a fresh read", stored[0].ReadAt)
+	}
+	if stored[0].At.Before(time.Now().Add(-time.Minute)) || stored[0].At.After(time.Now()) {
+		t.Errorf("the stored call's at = %v, want the turn's time", stored[0].At)
+	}
+	stored[0].ReadAt, stored[0].At, stored[0].Ms = time.Time{}, time.Time{}, 0
+	equal(t, "the stored call", stored, []factoryd.ChatToolCall{{ID: "call_4", Name: "set_accent",
+		Arguments: `{"task_id":"t-m","accent":"blue"}`, Result: "The accent of #5 is set. The human may undo it."}})
 }

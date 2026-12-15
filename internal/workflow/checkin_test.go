@@ -11,36 +11,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A healed run whose head the gates already judged is not judged again:
-// verify returns the head it adopted and the stages run on it.
-func TestVerifyReturnsTheAdoptedHead(t *testing.T) {
-	h := newRig(t, func(h *rig) {
-		h.state = factoryd.RunState{Status: "in-review", PR: factoryd.PullRequest{Number: 9}, Head: "c1"}
-		h.branchHead = "c2"
-		moved := false
-		h.policyErr = func() error {
-			if moved {
-				return nil
-			}
-			moved = true
-			return temporal.NewNonRetryableApplicationError("pull request #9's head moved to c2 after its checks passed on c1", "head-moved", nil)
-		}
-	})
-	h.signalAfter(2*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(); final != "done" {
-		t.Fatalf("final = %q; want done on the adopted head", final)
-	}
-	if len(h.sessions) != 0 {
-		t.Fatalf("sessions = %d, want none: the adopted head needed no session", len(h.sessions))
-	}
-	if len(h.policies) != 2 {
-		t.Fatalf("policy gates = %d, want every gate run again on c2", len(h.policies))
-	}
-	if len(h.checksRead) != 1 || h.checksRead[0] != "c2" {
-		t.Fatalf("checks = %v, want them read on the adopted head c2 only", h.checksRead)
-	}
-}
-
 // A run restarted at a check-in stop with the kept mark asks at the second
 // equal stop, so the card does not loop its stop silently.
 func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
@@ -79,5 +49,35 @@ func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 	}
 	if !strings.Contains(second.asks[len(second.asks)-1], factoryd.DeadlockAskMark) {
 		t.Fatalf("ask = %q, want the deadlock ask's mark", second.asks[len(second.asks)-1])
+	}
+}
+
+// A healed run whose head the gates already judged is not judged again:
+// verify returns the head it adopted and the stages run on it.
+func TestVerifyReturnsTheAdoptedHead(t *testing.T) {
+	h := newRig(t, func(h *rig) {
+		h.state = factoryd.RunState{Status: "in-review", PR: factoryd.PullRequest{Number: 9}, Head: "c1"}
+		h.branchHead = "c2"
+		moved := false
+		h.policyErr = func() error {
+			if moved {
+				return nil
+			}
+			moved = true
+			return temporal.NewNonRetryableApplicationError("pull request #9's head moved to c2 after its checks passed on c1", "head-moved", nil)
+		}
+	})
+	h.signalAfter(2*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done on the adopted head", final)
+	}
+	if len(h.sessions) != 0 {
+		t.Fatalf("sessions = %d, want none: the adopted head needed no session", len(h.sessions))
+	}
+	if len(h.policies) != 2 {
+		t.Fatalf("policy gates = %d, want every gate run again on c2", len(h.policies))
+	}
+	if len(h.checksRead) != 1 || h.checksRead[0] != "c2" {
+		t.Fatalf("checks = %v, want them read on the adopted head c2 only", h.checksRead)
 	}
 }

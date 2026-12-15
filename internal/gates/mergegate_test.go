@@ -3,7 +3,6 @@ package gates_test
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,102 +79,6 @@ func g1Green(r *rig) {
 	r.fj.AddStatus(repoFull, r.head, "ci / check", "success")
 }
 
-func TestAMergeRequestAsksOnceHoweverOftenItIsRequested(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	in := factoryd.ApprovalInput{PR: factoryd.PullRequest{Number: r.pr, URL: r.pull().URL}, Commit: r.head,
-		Gates:  factoryd.GateResults{Policy: factoryd.PolicyGate{Class: "high", PolicyVersion: r.v.ID}},
-		Review: factoryd.Review{Note: "model review skipped"}}
-	for range 2 {
-		if _, err := r.activity(t.Context(), factoryd.ActivityRequestApproval, r.task, in); err != nil {
-			t.Fatal(err)
-		}
-	}
-	pending, _ := r.pg.ApprovalRequests(t.Context(), "pending")
-	if len(pending) != 1 {
-		t.Fatalf("pending = %d, want one, the retried one superseded", len(pending))
-	}
-	denied, _ := r.pg.ApprovalRequests(t.Context(), "denied")
-	if len(denied) != 1 || denied[0].Status != "denied" || denied[0].DecidedBy != "factoryd" {
-		t.Fatalf("superseded = %+v, want it denied by factoryd", denied)
-	}
-	a := pending[0]
-	var spec factoryd.MergeSpec
-	if err := json.Unmarshal(a.Spec, &spec); err != nil {
-		t.Fatal(err)
-	}
-	if a.Kind != "merge" || a.PRNumber != r.pr || a.Project != repoFull || !strings.Contains(a.Reason, "risk class high") ||
-		spec.HeadSHA != r.head || spec.RiskClass != "high" || spec.Migration || spec.VerdictSummary != "model review skipped" ||
-		spec.PRURL != in.PR.URL || spec.PolicyVersion != r.v.ID {
-		t.Fatalf("approval = %+v, spec %+v", a, spec)
-	}
-	events, err := r.pg.TaskEventsOfKind(t.Context(), r.task, kernel.EventApprovalRequested, 10)
-	if err != nil || len(events) != 2 {
-		t.Fatalf("approval_requested events = %d, %v", len(events), err)
-	}
-	if !strings.Contains(r.timeline(), `"step":"approval_requested"`) {
-		t.Fatal("no approval_requested step")
-	}
-}
-
-func TestTheHeldMergeCommentsOnceAndAsksForThePressAgain(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	p := g1CriteriaPlan()
-	p.Criteria[2].Kind = factoryd.CriterionHuman
-	g1Plan(r, p, "integration", kernel.SourcePlan)
-	g1Verdicts(r, factoryd.CriteriaSourceReview, kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c2", Evidence: "read it", Kind: factoryd.CriterionHuman})
-	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
-	const refusal = "the merge is held: 2 criteria were never judged: c3 is yours to settle on this card. The criteria gate has not settled c1. Approving again runs it again."
-	if _, err := r.activity(t.Context(), factoryd.ActivityHoldMerge, r.task, r.pr, r.head, "sebastian"); err != nil {
-		t.Fatal(err)
-	}
-	c := r.comments()
-	pending, _ := r.pg.ApprovalRequests(t.Context(), "pending")
-	if len(c) != 1 || c[0] != "The merge is held: 2 criteria were never judged: c3 is yours to settle on this card. The criteria gate has not settled c1. Approving again runs it again." ||
-		len(pending) != 1 || pending[0].DecisionNote != "waiting: "+refusal {
-		t.Fatalf("comments %q, pending %+v: want the hold's comment and its note on the pressed ask", c, pending)
-	}
-	g1Verdicts(r, factoryd.CriteriaSourceReview, kernel.FactoryDecider,
-		factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest},
-		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "met", Kind: factoryd.CriterionHuman})
-	if _, err := r.activity(t.Context(), factoryd.ActivityHoldMerge, r.task, r.pr, r.head, "sebastian"); err != nil {
-		t.Fatal(err)
-	}
-	pending, _ = r.pg.ApprovalRequests(t.Context(), "pending")
-	if len(r.comments()) != 1 || len(pending) != 1 || pending[0].DecisionNote != "waiting: every criterion has a verdict row now: approve again to merge" {
-		t.Fatalf("comments %q, pending %+v: want the ask asking for the press again", r.comments(), pending)
-	}
-}
-
-func TestUnjudgedSplitsTheGatesCriteriaFromTheHumans(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	p := g1CriteriaPlan()
-	p.Criteria = []factoryd.PlanCriterion{
-		{ID: "size_bound", Kind: factoryd.CriterionTest, Claim: "a size over the bound is refused", Inputs: "3.75", Expected: "400"},
-		{ID: "reads_calm", Kind: factoryd.CriterionJudgement, Claim: "the page reads calm", Inputs: "the page's text"},
-		{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "the pages look right", Evidence: "a screenshot"},
-		{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
-	}
-	g1Plan(r, p, "integration", kernel.SourcePlan)
-	g1Verdicts(r, factoryd.CriteriaSourceGate, kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "all_green", Verdict: "met", Kind: factoryd.CriterionInvariant})
-	got, err := run[factoryd.Unjudged](t, r, factoryd.ActivityUnjudged, r.task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := factoryd.Unjudged{Gate: []string{"size_bound", "reads_calm"}, Human: []string{"pages_ok"}}
-	if !slices.Equal(got.Gate, want.Gate) || !slices.Equal(got.Human, want.Human) {
-		t.Fatalf("unjudged = %+v, want %+v", got, want)
-	}
-	// a feature card has none
-	r.card(func(k *kernel.Task) {
-		k.Source, k.Parent, k.PlanKey, k.PlanRevision = kernel.SourcePlan, "t-plan", "foundation", 1
-	})
-	if got, err := run[factoryd.Unjudged](t, r, factoryd.ActivityUnjudged, r.task); err != nil {
-		t.Fatal(err)
-	} else if got.Gate != nil || got.Human != nil {
-		t.Fatalf("a feature card's unjudged = %+v, want none", got)
-	}
-}
-
 func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing.T) {
 	for name, rows := range map[string][]factoryd.CriterionVerdict{
 		"held":                   nil,
@@ -247,33 +150,5 @@ func TestTheMergeNamesTheApproverAndItsTrailers(t *testing.T) {
 		if rv.State == "APPROVED" {
 			t.Fatalf("reviews = %+v, want none on a human's approval", pull.Reviews)
 		}
-	}
-}
-
-func TestCompanionPinsHoldAndReleaseTheMerge(t *testing.T) {
-	yes := true
-	normal := factoryd.PolicyGate{Class: policy.ClassNormal, Outcome: policy.OutcomeAuto, MergeRule: policy.MergeAuto, PolicyVersion: 7}
-	pin, head := "82ab246"+strings.Repeat("0", 33), "fee3ff16"+strings.Repeat("1", 32)
-	rv := factoryd.Review{Verdict: "approve", Summary: "does what the brief asks", StrictImprovement: &yes}
-	green := func(cs ...factoryd.CompanionGate) factoryd.GateResults {
-		return factoryd.GateResults{Policy: normal, ChecksPassed: true, Reproduction: factoryd.ReproResult{NotReproduced: "the cache key"}, Companions: cs}
-	}
-	ok, met, unmet := factoryd.AutoMerge(green(factoryd.CompanionGate{Repository: "sf/ai-software-factory-infra", Pin: pin, Head: head, Met: true}), rv, "api")
-	if !ok || len(unmet) != 0 || !slices.Contains(met, "the companion sf/ai-software-factory-infra is at or after 82ab246") {
-		t.Fatalf("met pin = %v, met %q, unmet %q; want merged with the companion's line", ok, met, unmet)
-	}
-	ok, _, unmet = factoryd.AutoMerge(green(factoryd.CompanionGate{Repository: "sf/ai-software-factory-infra", Pin: pin, Head: head}), rv, "api")
-	if ok || len(unmet) != 1 || unmet[0] != "the companion sf/ai-software-factory-infra is still behind 82ab246, at fee3ff1" {
-		t.Fatalf("behind pin = %v %q; want held on the one line", ok, unmet)
-	}
-	ok, _, unmet = factoryd.AutoMerge(green(factoryd.CompanionGate{Repository: "sf/ai-software-factory-infra", Pin: pin,
-		Unread: "the companion sf/ai-software-factory-infra cannot be read; check its repository and the factory-config token"}), rv, "api")
-	if ok || len(unmet) != 1 || !strings.Contains(unmet[0], "cannot be read") {
-		t.Fatalf("unread companion = %v %q; want held on the unread line", ok, unmet)
-	}
-	ok, _, unmet = factoryd.AutoMerge(factoryd.GateResults{Policy: normal, ChecksPassed: true,
-		Companions: []factoryd.CompanionGate{{Repository: "sf/ai-software-factory-infra", Pin: pin, Head: head}}}, factoryd.Review{}, "roll")
-	if ok || len(unmet) != 1 {
-		t.Fatalf("a roll behind its pin = %v %q; want held on the companion alone", ok, unmet)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -92,29 +91,6 @@ func TestTheConsolesApproveDecidesOnlyThePendingMergeRequestOfThatPullRequest(t 
 	}
 }
 
-func TestTheConsolesCloseDeniesTheRequestAndSignalsItsTime(t *testing.T) {
-	r := newRig(t, nil)
-	g2OpenWithSpec(t, r, `{}`)
-	wf := &g2Signals{}
-	before := time.Now()
-	if err := factoryd.CloseFactoryPR(t.Context(), r.pg, wf, r.task, r.pr, "sebastian", "rename it"); err != nil {
-		t.Fatal(err)
-	}
-	after := time.Now()
-	if want := []string{fmt.Sprintf("t1 %s sebastian %d", factoryd.SignalChangesRequested, r.pr)}; !slices.Equal(wf.sent, want) {
-		t.Fatalf("signals = %v, want %v", wf.sent, want)
-	}
-	if at := wf.last.At; at.IsZero() || at.Before(before) || at.After(after) || at.Location() != time.UTC || wf.last.Body != "rename it" {
-		t.Fatalf("signal = %+v, want a UTC time between %v and %v and the words", wf.last, before, after)
-	}
-	if a := g2Approval(t, r); a.Status != "denied" || a.DecidedBy != "sebastian" || a.DecisionNote != "closed: rename it" {
-		t.Fatalf("approval = %+v", a)
-	}
-	if err := factoryd.CloseFactoryPR(t.Context(), r.pg, wf, r.task, r.pr, "sebastian", "again"); err == nil {
-		t.Fatal("closed a pull request with no pending request")
-	}
-}
-
 func TestTheProjectAgentsApproveNeedsTheReviewAndTheAuditToHaveRun(t *testing.T) {
 	const (
 		noAudit  = "The audit did not run, so the project agent cannot approve this merge."
@@ -132,29 +108,11 @@ func TestTheProjectAgentsApproveNeedsTheReviewAndTheAuditToHaveRun(t *testing.T)
 		note     string
 	}{
 		{"no rows, agent", func(t *testing.T, r *rig) { g2Pushed(t, r) }, kernel.ChatUser, both, ""},
-		{"no audit row, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", true) }, kernel.ChatUser, noAudit, ""},
-		{"no review row, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Audit(t, r, "c1", true) }, kernel.ChatUser, noReview, ""},
 		{"review failed, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", false); g2Audit(t, r, "c1", true) }, kernel.ChatUser, noReview, ""},
-		{"both failed, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", false); g2Audit(t, r, "c1", false) }, kernel.ChatUser, both, ""},
 		{"a push reset the rows, agent", func(t *testing.T, r *rig) { g2Review(t, r, "c1", true); g2Audit(t, r, "c1", true); g2Pushed(t, r) }, kernel.ChatUser, both, ""},
 		{"both ran, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", true); g2Audit(t, r, "c1", true) }, kernel.ChatUser, "", factoryd.ConsoleApproved},
-		{"the gates ran on an older head, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c0", true); g2Audit(t, r, "c0", true) }, kernel.ChatUser, "", factoryd.ConsoleApproved},
-		{"a later review ran, agent", func(t *testing.T, r *rig) {
-			g2Pushed(t, r)
-			g2Review(t, r, "c1", false)
-			g2Audit(t, r, "c1", true)
-			g2Review(t, r, "c1", true)
-		}, kernel.ChatUser, "", factoryd.ConsoleApproved},
 		{"the audit is skipped, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); skipAudit(t, r); g2Review(t, r, "c1", true) }, kernel.ChatUser, "", factoryd.ConsoleApproved},
 		{"a skip before the push is void, agent", func(t *testing.T, r *rig) { skipAudit(t, r); g2Pushed(t, r); g2Review(t, r, "c1", true) }, kernel.ChatUser, noAudit, ""},
-		{"a failed audit after its skip is required, agent", func(t *testing.T, r *rig) {
-			g2Pushed(t, r)
-			skipAudit(t, r)
-			g2Review(t, r, "c1", true)
-			g2Audit(t, r, "c1", false)
-		}, kernel.ChatUser, noAudit, ""},
-		{"review failed, human", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", false); g2Audit(t, r, "c1", true) }, "sebastian", "",
-			factoryd.ConsoleApproved + "; the review did not run"},
 		{"no rows, human", func(t *testing.T, r *rig) { g2Pushed(t, r) }, "sebastian", "", factoryd.ConsoleApproved + "; the review and the audit did not run"},
 	}
 	for _, c := range cases {

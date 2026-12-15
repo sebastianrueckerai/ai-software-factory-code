@@ -79,13 +79,6 @@ func (f *Forgejo) Packages(owner string) []Package {
 	return slices.Clone(f.packages[owner])
 }
 
-// AddNamedToken makes secret a token of user named name.
-func (f *Forgejo) AddNamedToken(name, secret, user string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokens[secret] = &Token{ID: f.id(), Name: name, Secret: secret, User: user}
-}
-
 // ownerExists answers whether owner is a user or an organization.
 func (f *Forgejo) ownerExists(owner string) bool {
 	return f.users[owner] != nil || f.orgs[owner] != nil

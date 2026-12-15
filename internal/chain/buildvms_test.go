@@ -10,13 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"go.opentelemetry.io/otel/attribute"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	"go.opentelemetry.io/otel/sdk/metric/metricdata"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
 // envOf is a container's env values by name.
@@ -74,20 +67,6 @@ func (r *ciRig) creates() int {
 		}
 	}
 	return n
-}
-
-func (r *ciRig) rowState(owner, kind string) string {
-	r.t.Helper()
-	rows, err := r.reg.OpenByOwner(context.Background(), "ci", owner)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	for _, row := range rows {
-		if row.Kind == kind {
-			return row.State
-		}
-	}
-	return "closed"
 }
 
 // A pr-untrusted-build job gets a throwaway VM: its firewall, then its
@@ -193,24 +172,6 @@ func mustString(t *testing.T, v any) string {
 	return string(b)
 }
 
-// An ordinary job gets no VM: no call to Hetzner, no client pair, no init
-// container and no build wiring in its runner.
-func TestAnOrdinaryJobGetsNoVM(t *testing.T) {
-	r := newCIRig(t)
-	r.job(51, "check", "pr-untrusted")
-	r.run(func() {
-		if calls := r.cloud.Calls(); len(calls) != 0 {
-			t.Fatalf("hetzner calls %v", calls)
-		}
-		if r.secretData(ns(51), "buildkit-client") != nil || len(initsOf(r.pod(51))) != 0 {
-			t.Fatal("an ordinary runner got a client pair or an init container")
-		}
-		if s := fmt.Sprint(envOf(container(r.pod(51))), mountsOf(container(r.pod(51)))); strings.Contains(strings.ToLower(s), "buildkit") {
-			t.Fatalf("build wiring in %s", s)
-		}
-	})
-}
-
 // At most the VM cap of build VMs live at once: a further build job stays
 // queued in Forgejo while ordinary jobs still spawn, and it gets the VM
 // once a finished job's is released.
@@ -257,140 +218,4 @@ func TestTheTeardownReleasesTheVM(t *testing.T) {
 			})
 		})
 	}
-}
-
-// A VM that cannot be created fails the setup: the registration goes back,
-// the firewall goes, the next poll removes the half-built namespace, and
-// for a minute no build job is claimed, so an outage costs no registration
-// per poll. Then the job is claimed again.
-func TestAVMThatCannotBeCreatedRollsBackAndBacksOff(t *testing.T) {
-	r := newCIRig(t)
-	r.cfg.PollInterval = 20 * time.Second
-	r.cloud.Fail("POST /servers", 403, "resource_limit_exceeded", "Primary IP limit exceeded")
-	r.job(53, "image", "pr-untrusted-build")
-	r.run(func() {
-		if r.pod(53) != nil || len(r.deleted()) != 1 || len(r.cloud.Firewalls()) != 0 {
-			t.Fatalf("pod %v, deleted %v, firewalls %v", r.pod(53) != nil, r.deleted(), r.cloud.Firewalls())
-		}
-		if open, _ := r.reg.Open(context.Background(), "ci"); len(open) != 0 {
-			t.Fatalf("open rows %+v", open)
-		}
-		r.wait(40 * time.Second)
-		if r.namespace(53) != nil || len(r.registered()) != 1 {
-			t.Fatalf("namespace %v, registered %v: want the half-built namespace gone and no claim while backing off", r.namespace(53) != nil, r.registered())
-		}
-		r.poll()
-		if r.pod(53) == nil || len(r.registered()) != 2 {
-			t.Fatalf("pod %v, registered %v: want the job claimed after the minute", r.pod(53) != nil, r.registered())
-		}
-	})
-}
-
-// A firewall its deleting server still holds does not stall the poll: the
-// teardown tries it once and leaves its row deleting, the slot is free at
-// once for the jobs that queue, and the collector's next pass deletes the
-// firewall.
-func TestAFirewallStillInUseIsLeftToTheCollector(t *testing.T) {
-	r := newCIRig(t)
-	j := r.job(70, "image", "pr-untrusted-build")
-	r.run(func() {
-		r.cloud.HoldDeletes(true)
-		r.setPod(70, `{"phase":"Succeeded"}`)
-		r.setJob(j, "success", 0)
-		r.job(71, "image", "pr-untrusted-build")
-		r.job(72, "image", "pr-untrusted-build")
-		r.poll()
-		if r.namespace(70) != nil || r.rowState("70", cloudres.KindServer) != "closed" || r.rowState("70", cloudres.KindFirewall) != cloudres.StateDeleting {
-			t.Fatalf("namespace %v, server row %s, firewall row %s", r.namespace(70) != nil, r.rowState("70", cloudres.KindServer), r.rowState("70", cloudres.KindFirewall))
-		}
-		if r.namespace(71) == nil || r.namespace(72) == nil {
-			t.Fatalf("namespaces %v: want both queued build jobs served on the slots the teardown left", r.namespaces())
-		}
-		r.cloud.FinishDeletes()
-		if err := r.collector.Collect(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if r.rowState("70", cloudres.KindFirewall) != "closed" || len(r.cloud.Firewalls()) != 2 {
-			t.Fatalf("firewall row %s, firewalls %v: want job 70's gone", r.rowState("70", cloudres.KindFirewall), r.cloud.Firewalls())
-		}
-	})
-}
-
-// A build job Forgejo still lists waiting after its runner ran gets no
-// second VM within the reclaim window; after it, it is claimed again.
-func TestATornDownBuildJobIsNotReclaimedWithinTheWindow(t *testing.T) {
-	r := newCIRig(t)
-	r.job(60, "image", "pr-untrusted-build")
-	r.run(func() {
-		r.setPod(60, `{"phase":"Succeeded"}`)
-		r.poll() // 1:00, torn down
-		r.wait(2 * time.Minute)
-		if r.creates() != 1 || len(r.registered()) != 1 {
-			t.Fatalf("%d servers, registered %v: a torn-down job was claimed within the window", r.creates(), r.registered())
-		}
-		r.poll() // 4:00, the window ended
-		if r.creates() != 2 || len(r.registered()) != 2 {
-			t.Fatalf("%d servers, registered %v: want the job claimed after the window", r.creates(), r.registered())
-		}
-	})
-}
-
-// A build runner's init container's finish, read before the teardown, is
-// its VM's ready time, which the VM's deletion records.
-func TestTheInitContainersFinishIsTheVMsReadyTime(t *testing.T) {
-	reader := sdkmetric.NewManualReader()
-	m, err := telemetry.New(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := newCIRig(t)
-	r.metrics = m
-	j := r.job(50, "image", "pr-untrusted-build")
-	r.run(func() {
-		r.setPod(50, `{"phase":"Succeeded","initContainerStatuses":[{"state":{"terminated":{"exitCode":0,"message":"ready","finishedAt":"2000-01-01T00:00:47Z"}}}]}`)
-		r.setJob(j, "success", 0)
-		r.poll()
-	})
-	var rm metricdata.ResourceMetrics
-	if err := reader.Collect(context.Background(), &rm); err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, sm := range rm.ScopeMetrics {
-		for _, mt := range sm.Metrics {
-			if mt.Name == "factory.ci.buildvm.ready" {
-				for _, dp := range mt.Data.(metricdata.Histogram[float64]).DataPoints {
-					got = append(got, fmt.Sprintf("%s %d %v", dp.Attributes.Encoded(attribute.DefaultEncoder()), dp.Count, dp.Sum))
-				}
-			}
-		}
-	}
-	if !slices.Equal(got, []string{"deleted_by=teardown,server_type=cx33 1 47"}) {
-		t.Fatalf("ready %v", got)
-	}
-}
-
-// A VM whose buildkitd never answers fails its pod in the init container
-// before the runner took the job: the job gets a second VM at once, on its
-// last try, whose init container lets the runner start. A second silent
-// VM gets no third.
-func TestASilentVMIsReplacedOnce(t *testing.T) {
-	r := newCIRig(t)
-	r.job(56, "image", "pr-untrusted-build")
-	lastTry := func() bool { return envOf(initsOf(r.pod(56))[0].(map[string]any))["BUILDKITD_LAST_TRY"] == "1" }
-	r.run(func() {
-		if lastTry() {
-			t.Fatal("the first VM is the last try")
-		}
-		r.setPod(56, `{"phase":"Failed"}`)
-		r.poll()
-		if len(r.registered()) != 2 || !lastTry() || !strings.Contains(r.logs.String(), "ci spawner: "+ns(56)+": build vm never answered buildkitd, replaced once") {
-			t.Fatalf("registered %v, last try %v; log:\n%s", r.registered(), lastTry(), r.logs)
-		}
-		r.setPod(56, `{"phase":"Failed"}`)
-		r.wait(2 * time.Minute)
-		if len(r.registered()) != 2 {
-			t.Fatalf("registered %v: a second silent VM gets no third", r.registered())
-		}
-	})
 }

@@ -109,12 +109,6 @@ func (r *monthRig) refuse(reason string, at time.Time) {
 	r.call(policy.RefusedMonthCap, reason, "small", at)
 }
 
-// reset stores a human's reset of the month's count at time at.
-func (r *monthRig) reset(login string, at time.Time) {
-	r.t.Helper()
-	exec(r.t, r.s, `INSERT INTO cap_resets (cap, login, at, before_eur) VALUES ('month', $1, $2, 0)`, login, at)
-}
-
 // check runs one pass of the alarm and returns its error.
 func (r *monthRig) check() error {
 	r.t.Helper()
@@ -173,21 +167,4 @@ func (r *monthRig) issueCount() int { return issues(r.f, capRepo) }
 func (r *monthRig) issueText(n int64) string {
 	is := r.f.Issue(capRepo, n)
 	return is.Title + "\n\n" + is.Body
-}
-
-// wantAsked fails unless card c's one question_asked row is the factory's own, by and from the
-// month cap, and its ask is the title of the card's issue.
-func (r *monthRig) wantAsked(c kernel.Task) {
-	r.t.Helper()
-	rows := events(r.t, r.s, c.ID, kernel.EventQuestionAsked)
-	if len(rows) != 1 {
-		r.t.Fatalf("card %s has %d question_asked rows, want 1", c.ID, len(rows))
-	}
-	d := rows[0].Detail
-	if rows[0].Via != kernel.ViaFactoryd || d["by"] != kernel.SourceMonthCap || d["source"] != kernel.SourceMonthCap || d["ask"] != r.f.Issue(capRepo, c.IssueNumber).Title {
-		r.t.Fatalf("question_asked row = %+v, want the month cap's ask %q", rows[0], r.f.Issue(capRepo, c.IssueNumber).Title)
-	}
-	if q := ask(r.t, r.s, c.ID); q.Ask != d["ask"] {
-		r.t.Fatalf("the card's anchored ask = %q, want %q", q.Ask, d["ask"])
-	}
 }

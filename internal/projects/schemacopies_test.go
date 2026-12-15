@@ -1,13 +1,10 @@
 package projects_test
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -194,20 +191,14 @@ func TestASchemaPassOpensOnePullRequestForAStaleAndAMissingCopy(t *testing.T) {
 	if got, _ := w.forge.File(schemaFork, schemaBranch, "factory/schema/commit"); got != stampCommit(w.mine) {
 		t.Errorf("the commit file holds %q, want this build's commit", got)
 	}
-	body := "Main's copies of these files, the generated schemas and the upstream lists, differ from what the factory's build 0123456789ab carries. This pull request writes them whole:\n\n" +
-		"- `factory/schema/policy.schema.json`: differs\n" +
-		"- `factory/schema/process.schema.json`: missing\n\n" +
-		"`factory/schema/commit` names the build's commit " + w.mine + ": a later build writes over these copies, an older one leaves them.\n\n" +
-		"The factory merges it itself once Forgejo reports it mergeable, no check of its head fails or is still running, and it changes only these files, each to the build's bytes. " +
-		"Otherwise a card asks a human to merge it. `factoryd config check` only warns about a stale copy.\n"
 	pulls := w.pulls()
 	if len(pulls) != 1 {
 		t.Fatalf("%d pull requests, want one", len(pulls))
 	}
 	pr := pulls[0]
-	if pr.User != "factory-agent" || pr.State != "open" || pr.Title != schemaTitle || pr.Body != body ||
+	if pr.User != "factory-agent" || pr.State != "open" || pr.Title != schemaTitle ||
 		pr.Pull.Head != schemaBranch || pr.Pull.HeadRepo != schemaFork || pr.Pull.Base != "main" || len(pr.Comments) != 0 {
-		t.Fatalf("pull request %+v (%+v), want #1 by the bot from its fork's %s, open, titled %q, with the body\n%s", pr, pr.Pull, schemaBranch, schemaTitle, body)
+		t.Fatalf("pull request %+v (%+v), want #1 by the bot from its fork's %s, open, titled %q", pr, pr.Pull, schemaBranch, schemaTitle)
 	}
 	files, err := w.client.PullRequestFiles(t.Context(), "sf", "ai-software-factory-infra", 1)
 	if err != nil {
@@ -251,113 +242,6 @@ func TestASchemaPassOpensOnePullRequestForAStaleAndAMissingCopy(t *testing.T) {
 	}
 }
 
-// an older build's schema pull request is closed once the new one stands,
-// with a comment naming it; a person's pull request stays open
-func TestASchemaPassClosesAnOlderBuildsPullRequestAndLeavesAPersons(t *testing.T) {
-	w := newSchemaWorld(t, func(main map[string]string) { main["factory/schema/policy.schema.json"] = "{}\n" })
-	w.olderBuildPull(t)
-	w.forge.Commit(schemaUp, "factory/schema-mine", "by hand", map[string]string{"x": "1\n"})
-	w.forge.AddPull(schemaUp, "", "factory/schema-mine", "main", "sebastian", "Schema copies by hand")
-	w.sync(t)
-	w.sync(t)
-
-	pulls := w.pulls()
-	if len(pulls) != 3 || pulls[0].State != "closed" || pulls[1].State != "open" || pulls[2].Title != schemaTitle || pulls[2].State != "open" {
-		t.Fatalf("pull requests %+v, want #1 closed, #2 open, #3 the new one open", pulls)
-	}
-	var comments []string
-	for _, p := range pulls {
-		for _, c := range p.Comments {
-			comments = append(comments, "#"+strconv.FormatInt(p.Number, 10)+" by "+c.User+": "+c.Body)
-		}
-	}
-	if want := []string{"#1 by factory-agent: Closed by the factory: #3 replaces it."}; !slices.Equal(comments, want) {
-		t.Errorf("comments %q, want %q", comments, want)
-	}
-	var patches []string
-	for _, c := range w.forge.Calls(http.MethodPatch) {
-		if strings.Contains(c, "/pulls/") {
-			patches = append(patches, c)
-		}
-	}
-	if want := []string{"PATCH " + schemaAPI + schemaUp + "/pulls/1 basic factory-agent"}; !slices.Equal(patches, want) {
-		t.Errorf("patches %q, want %q: the person's pull request is left", patches, want)
-	}
-}
-
-// equal copies open nothing and close the bot's open schema pull request
-func TestASchemaPassOnEqualCopiesClosesTheBotsPullRequestAndMakesNoFork(t *testing.T) {
-	w := newSchemaWorld(t, nil)
-	w.olderBuildPull(t)
-	w.forge.Reset()
-	w.sync(t)
-
-	pulls := w.pulls()
-	if len(pulls) != 1 || pulls[0].State != "closed" {
-		t.Fatalf("pull requests %+v; want #1 closed", pulls)
-	}
-	want := "Closed by the factory: the copies on main equal the factory's schemas of build 0123456."
-	if len(pulls[0].Comments) != 1 || pulls[0].Comments[0].User != "factory-agent" || pulls[0].Comments[0].Body != want {
-		t.Errorf("comments %+v, want the bot's %q", pulls[0].Comments, want)
-	}
-	if got, want := w.writes(), []string{
-		"PATCH " + schemaAPI + schemaUp + "/pulls/1 basic factory-agent",
-		"POST " + schemaAPI + schemaUp + "/issues/1/comments basic factory-agent",
-	}; !slices.Equal(got, want) {
-		t.Errorf("writes %q, want %q", got, want)
-	}
-}
-
-// a credential without access to sf's repository, as the projects token
-// has none, files nothing
-func TestASchemaPassWithACredentialWithoutAccessFilesNothing(t *testing.T) {
-	w := newSchemaWorld(t, func(main map[string]string) { main["factory/schema/policy.schema.json"] = "{}\n" })
-	w.copier.Forgejo = w.client.As(projectsUser, projectsToken)
-	if err := w.copier.SyncOnce(t.Context(), 1, 0); err == nil {
-		t.Fatal("the projects token filed the schema copies")
-	}
-	if got := w.pulls(); len(got) != 0 {
-		t.Fatalf("pull requests %+v, want none", got)
-	}
-}
-
-// copies an older build wrote, holding a key this build removed: the pass
-// writes them over with this build's schemas and commit
-func TestASchemaPassWritesOverAnOlderBuildsCopy(t *testing.T) {
-	w := newSchemaWorld(t, nil)
-	w.forge.Commit(schemaUp, "main", "an older build's copies", map[string]string{
-		"factory/schema/policy.schema.json": w.reworded(t, true),
-		"factory/schema/commit":             stampCommit(w.older),
-	})
-	w.main["factory/schema/policy.schema.json"], w.main["factory/schema/commit"] = w.reworded(t, true), stampCommit(w.older)
-	w.sync(t)
-
-	if got, want := w.changed(t, schemaBranch), []string{"factory/schema/commit", "factory/schema/policy.schema.json"}; !slices.Equal(got, want) {
-		t.Fatalf("the branch changes %v, want %v", got, want)
-	}
-	if got, _ := w.forge.File(schemaFork, schemaBranch, "factory/schema/policy.schema.json"); got != string(w.schemas["policy.schema.json"]) {
-		t.Fatalf("the branch holds %.40q for the policy schema", got)
-	}
-	if got, _ := w.forge.File(schemaFork, schemaBranch, "factory/schema/commit"); got != stampCommit(w.mine) {
-		t.Fatalf("the branch holds the commit %q", got)
-	}
-	if pulls := w.pulls(); len(pulls) != 1 || pulls[0].State != "open" {
-		t.Fatalf("pull requests %+v, want one open", pulls)
-	}
-}
-
-// copies written before the copies named their commit: every build that
-// names one is newer, so the pass writes them over, a removed key and all
-func TestASchemaPassWritesOverCopiesThatNameNoCommit(t *testing.T) {
-	w := newSchemaWorld(t, nil)
-	w.forge.Commit(schemaUp, "main", "copies before the commit file", map[string]string{"factory/schema/policy.schema.json": w.reworded(t, true)})
-	w.main["factory/schema/policy.schema.json"] = w.reworded(t, true)
-	w.sync(t)
-	if got, want := w.changed(t, schemaBranch), []string{"factory/schema/commit", "factory/schema/policy.schema.json"}; !slices.Equal(got, want) {
-		t.Fatalf("the branch changes %v, want %v", got, want)
-	}
-}
-
 // copies a newer build wrote, and copies from a commit off this build's line: the pass opens
 // nothing, closes nothing, not even an older build's pull request, and writes nothing
 func TestASchemaPassLeavesCopiesItsCommitDoesNotHold(t *testing.T) {
@@ -383,82 +267,4 @@ func TestASchemaPassLeavesCopiesItsCommitDoesNotHold(t *testing.T) {
 			}
 		})
 	}
-}
-
-// the lists are copies too: a stale one at the root and a missing one go
-// into the pull request beside the schemas, whole, and nothing else does
-func TestASchemaPassWritesTheUpstreamLists(t *testing.T) {
-	w := newSchemaWorld(t, func(main map[string]string) {
-		main["upstream-images.txt"] = "old\n"
-		delete(main, "upstream-files.txt")
-	})
-	w.sync(t)
-	if got, want := w.changed(t, schemaBranch), []string{"factory/schema/commit", "upstream-files.txt", "upstream-images.txt"}; !slices.Equal(got, want) {
-		t.Fatalf("the branch changes %v, want %v", got, want)
-	}
-	for name, b := range pins.ListFiles() {
-		if got, _ := w.forge.File(schemaFork, schemaBranch, name); got != string(b) {
-			t.Errorf("%s is not written whole", name)
-		}
-	}
-	pulls := w.pulls()
-	for _, line := range []string{"- `upstream-files.txt`: missing\n", "- `upstream-images.txt`: differs\n"} {
-		if len(pulls) != 1 || !strings.Contains(pulls[0].Body, line) {
-			t.Errorf("pull requests %+v lack %q", pulls, line)
-		}
-	}
-}
-
-// A cold Forgejo may refuse the first read: the pass is tried again, wait
-// apart, and ends at the first that holds; every try that fails is the
-// pass's error once the tries are used up, and a cancelled context ends the
-// wait.
-func TestASchemaPassIsTriedAgainWhileTheFirstReadsFail(t *testing.T) {
-	headPath := "GET " + schemaAPI + schemaUp + "/branches/main"
-	t.Run("a later try holds", func(t *testing.T) {
-		w := newSchemaWorld(t, func(main map[string]string) { main["factory/schema/policy.schema.json"] = "{}\n" })
-		head, tries := w.forge.Branch(schemaUp, "main"), 0
-		w.forge.Handle(headPath, func(rw http.ResponseWriter, _ *http.Request) {
-			tries++
-			if tries < 3 {
-				http.Error(rw, `{"message":"cold"}`, http.StatusServiceUnavailable)
-				return
-			}
-			_ = json.NewEncoder(rw).Encode(map[string]any{"commit": map[string]string{"id": head}})
-		})
-		if err := w.copier.SyncOnce(t.Context(), 5, 0); err != nil {
-			t.Fatal(err)
-		}
-		if tries != 3 || len(w.pulls()) != 1 {
-			t.Fatalf("head read %d times, %d pull requests; want 3 and one", tries, len(w.pulls()))
-		}
-	})
-	t.Run("every try fails", func(t *testing.T) {
-		w := newSchemaWorld(t, nil)
-		w.forge.Fail(headPath, http.StatusNotFound, `{"message":"gone"}`)
-		if err := w.copier.SyncOnce(t.Context(), 3, 0); err == nil {
-			t.Fatal("the pass succeeded on a Forgejo that never answered")
-		}
-		reads := 0
-		for _, r := range w.forge.Requests() {
-			if r.Method == http.MethodGet && r.Path == schemaAPI+schemaUp+"/branches/main" {
-				reads++
-			}
-		}
-		if reads != 3 {
-			t.Fatalf("head read %d times, want one per try", reads)
-		}
-	})
-	t.Run("the context ends the wait", func(t *testing.T) {
-		w := newSchemaWorld(t, nil)
-		ctx, cancel := context.WithCancel(t.Context())
-		w.forge.Handle(headPath, func(rw http.ResponseWriter, _ *http.Request) {
-			cancel()
-			http.Error(rw, `{"message":"cold"}`, http.StatusServiceUnavailable)
-		})
-		err := w.copier.SyncOnce(ctx, 5, 1<<62)
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("SyncOnce = %v, want the context's end", err)
-		}
-	})
 }

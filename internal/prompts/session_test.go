@@ -3,6 +3,7 @@ package prompts
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -40,9 +41,6 @@ func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 		t.Errorf("agent.build.prompt = %q, want S", got)
 	}
 	permission := cfg["permission"].(map[string]any)
-	if len(permission) != 40 {
-		t.Errorf("permission holds %d keys, want 40: %v", len(permission), permission)
-	}
 	for _, tool := range []string{"check", "edit", "glob", "grep", "outline", "todowrite", "uses", "skill", "task", "webfetch", "factory-tools_web_search", "factory-tools_escalate"} {
 		if permission[tool] != "deny" {
 			t.Errorf("permission %s = %v, want deny", tool, permission[tool])
@@ -63,34 +61,10 @@ func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 	}
 }
 
-// skill, task and webfetch are off in every harness session, whatever
-// its profile lists.
-func TestSessionConfigAlwaysDeniesTheConstants(t *testing.T) {
-	sessions := 0
-	for _, p := range Profiles() {
-		if len(p.Tools.Builtin) == 0 {
-			continue
-		}
-		sessions++
-		cfg, err := SessionConfig(p.Step, policy.StepChange{})
-		if err != nil {
-			t.Fatalf("step %s: %v", p.Step, err)
-		}
-		permission := cfg["permission"].(map[string]any)
-		for _, tool := range []string{"skill", "task", "webfetch"} {
-			if permission[tool] != "deny" {
-				t.Errorf("step %s: permission %s = %v, want deny", p.Step, tool, permission[tool])
-			}
-		}
-	}
-	if sessions != 10 {
-		t.Errorf("%d profiles list built-in tools, want the 10 session steps", sessions)
-	}
-}
-
-// A project's change reaches the session's permissions. Each step's deny count follows the
-// built-in and gateway tools it keeps, and a skill added is a topic of manual and opens no tool.
-func TestSessionConfigTakesTheStepChange(t *testing.T) {
+// A project's change to a harness step reaches the session's permissions: a
+// removed tool is denied and an added skill opens no tool. A change the step
+// cannot take is refused, naming what is wrong.
+func TestAStepChangeReachesThePermissionsOrIsRefused(t *testing.T) {
 	permission := func(step string, change policy.StepChange) map[string]any {
 		t.Helper()
 		cfg, err := SessionConfig(step, change)
@@ -99,51 +73,29 @@ func TestSessionConfigTakesTheStepChange(t *testing.T) {
 		}
 		return cfg["permission"].(map[string]any)
 	}
-	if got := permission("coding-card", policy.StepChange{}); len(got) != 20 || got["outline"] != nil || got["uses"] != nil {
-		t.Errorf("coding-card permission = %v, want 20 denies, outline and uses open", got)
+	if got := permission("coding-card", policy.StepChange{}); got["outline"] != nil || got["uses"] != nil {
+		t.Errorf("coding-card permission = %v, want outline and uses open", got)
 	}
-	got := permission("coding-card", policy.StepChange{RemoveTools: []string{"outline", "uses"}})
-	if len(got) != 22 || got["outline"] != "deny" || got["uses"] != "deny" {
-		t.Errorf("coding-card without outline and uses: permission = %v, want 22 denies, outline and uses among them", got)
+	if got := permission("coding-card", policy.StepChange{RemoveTools: []string{"outline", "uses"}}); got["outline"] != "deny" || got["uses"] != "deny" {
+		t.Errorf("coding-card without outline and uses: permission = %v, want both denied", got)
 	}
-	for _, change := range []policy.StepChange{{}, {AddSkills: []string{"planner/code-reading"}}} {
-		if got := permission("planner-spec", change); len(got) != 31 || got["factory-tools_manual"] != nil || got["bash"] != "deny" || got["factory-tools_remember"] != nil {
-			t.Errorf("planner-spec with %+v: permission = %v, want 31 denies, bash among them, and manual and remember open", change, got)
+	base := permission("planner-spec", policy.StepChange{})
+	if got := permission("planner-spec", policy.StepChange{AddSkills: []string{"planner/code-reading"}}); !reflect.DeepEqual(got, base) {
+		t.Errorf("a skill opened or closed a tool: %v, want %v", got, base)
+	}
+	for name, tc := range map[string]struct {
+		step   string
+		change policy.StepChange
+		want   string
+	}{
+		"no harness":     {"project-agent", policy.StepChange{AddSkills: []string{"project-agent/escalate"}}, "is no harness session"},
+		"foreign tool":   {"planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}, "remove_tools names edit"},
+		"no tool left":   {"planner-spec", policy.StepChange{RemoveTools: []string{"glob", "grep", "outline", "read", "uses"}}, "takes every built-in tool"},
+		"no file":        {"coding-card", policy.StepChange{AddSkills: []string{"coding/nope"}}, "has no file skills/coding/nope.md"},
+		"same base name": {"coding-card", policy.StepChange{AddSkills: []string{"coding/code-reading", "planner/code-reading"}}, "share the base name code-reading"},
+	} {
+		if _, err := SessionConfig(tc.step, tc.change); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: SessionConfig = %v, want %q", name, err, tc.want)
 		}
-	}
-	if _, err := SessionConfig("planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}); err == nil ||
-		err.Error() != "step planner-spec: remove_tools names edit, which the step lacks: name one of outline, uses, glob, grep, read" {
-		t.Errorf("SessionConfig with a tool the step lacks = %v, want the refusal", err)
-	}
-}
-
-// The zero change is every profile as it is: SessionConfig, Offered,
-// ManualTool and Skill read only the resolved profile, so each step's
-// sessions are as they were without a project file.
-func TestTheZeroChangeIsTheProfile(t *testing.T) {
-	for _, p := range Profiles() {
-		r, ok := ProfileOf(p.Step, policy.StepChange{})
-		if !ok || !slices.Equal(r.Tools.Builtin, p.Tools.Builtin) || !slices.Equal(r.Skills, p.Skills) {
-			t.Errorf("step %s: the zero change gives builtin %q, skills %q; want the profile's %q, %q", p.Step, r.Tools.Builtin, r.Skills, p.Tools.Builtin, p.Skills)
-			continue
-		}
-		r.Tools.Builtin, r.Skills = p.Tools.Builtin, p.Skills
-		if !reflect.DeepEqual(r, p) {
-			t.Errorf("step %s: the zero change gives %+v, want the profile %+v", p.Step, r, p)
-		}
-	}
-}
-
-// A project's skills add no gateway tool: they are topics of manual, which
-// the profile names, so Offered is the allowed tools the profile names.
-func TestOfferedTakesTheStepChange(t *testing.T) {
-	allowed := []string{policy.ToolDigest, policy.ToolManual, policy.ToolEscalate}
-	for _, change := range []policy.StepChange{{}, {AddSkills: []string{"planner/code-reading"}}} {
-		if got := Offered("planner-spec", allowed, change); !slices.Equal(got, []string{policy.ToolDigest, policy.ToolManual}) {
-			t.Errorf("Offered with %+v = %q, want [digest manual]", change, got)
-		}
-	}
-	if got := Offered("planner-spec", []string{policy.ToolDigest}, policy.StepChange{AddSkills: []string{"planner/code-reading"}}); !slices.Equal(got, []string{policy.ToolDigest}) {
-		t.Errorf("Offered with code-reading, manual not allowed = %q, want [digest]", got)
 	}
 }

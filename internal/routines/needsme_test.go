@@ -1,13 +1,10 @@
 package routines_test
 
 import (
-	"context"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -31,18 +28,15 @@ func TestTheNeedsMeToggleDecidesWhatARunFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := w.oneCard()
-	if card.Kind != "agent" || card.Status != "queued" || card.Source != kernel.SourceRoutine || card.IssueNumber == 0 {
-		t.Fatalf("the flipped bump's run filed %+v (%+v), want an agent card on an issue", res, card)
+	if card.Kind != "agent" || card.Status != "queued" || card.Source != kernel.SourceRoutine || card.Track != "direct" ||
+		card.BudgetEUR != 2 || card.IssueNumber == 0 || res.TaskID != card.ID {
+		t.Fatalf("the flipped bump's run filed %+v (%+v), want an agent card on an issue, on the direct track at the default budget", res, card)
 	}
-	if first := strings.SplitN(card.Objective, "\n\n", 2)[0]; first != "Update the fixed versions of outside software every week" {
-		t.Errorf("the card's title %q, want the routine's", first)
+	if !slices.Equal(w.wf.started, []string{card.ID}) {
+		t.Errorf("the runs started %+v, want the card's", w.wf.started)
 	}
-	issues := w.fj.Repo("sf/" + codeProject).Issues
-	if len(issues) != 1 || !slices.Equal(issues[0].Labels, []string{"routine", "state/queued"}) {
-		t.Fatalf("the issue %+v, want the one issue labelled routine and state/queued", issues)
-	}
-	if !strings.HasSuffix(issues[0].Body, factoryd.RoutineProvenance+"weekly-bump · run 1") {
-		t.Errorf("the issue does not name the routine and run:\n%s", issues[0].Body)
+	if runs := w.runs(codeProject, "weekly-bump"); len(runs) != 1 || runs[0].TaskID != card.ID || !runs[0].Ended.IsZero() {
+		t.Fatalf("the run rows %+v, want run 1 open with its card", runs)
 	}
 	if ev := w.events(); len(ev) != 1 || ev[0].detail["poke"] == nil {
 		t.Fatalf("the run's events %+v, want the poke the inbox hears", ev)
@@ -91,31 +85,6 @@ func (w *world) closeCards() {
 	w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE status NOT IN ('done', 'closed', 'failed', 'merged')`)
 }
 
-// failFirstTaskInsert fails every task row's insert, by a trigger: the
-// store write a crash loses. stopFailingTaskInsert ends it.
-func (w *world) failFirstTaskInsert() {
-	w.t.Helper()
-	w.exec(`CREATE OR REPLACE FUNCTION routines_fail_task_insert() RETURNS trigger AS $$
-		BEGIN
-			RAISE EXCEPTION 'the row is lost';
-		END $$ LANGUAGE plpgsql`)
-	w.exec(`CREATE TRIGGER routines_fail_one_task BEFORE INSERT ON tasks
-		FOR EACH ROW EXECUTE FUNCTION routines_fail_task_insert()`)
-	w.t.Cleanup(w.stopFailingTaskInsert)
-}
-
-// stopFailingTaskInsert takes the failing trigger back; it runs in a
-// cleanup, whose test context is gone.
-func (w *world) stopFailingTaskInsert() {
-	w.t.Helper()
-	db := w.pg.DB()
-	for _, q := range []string{`DROP TRIGGER IF EXISTS routines_fail_one_task ON tasks`, `DROP FUNCTION IF EXISTS routines_fail_task_insert()`, `DROP FUNCTION IF EXISTS routines_fail_one_task_insert() CASCADE`} {
-		if _, err := db.ExecContext(context.Background(), q); err != nil {
-			w.t.Error(err)
-		}
-	}
-}
-
 // cardRow is a task's row as its columns hold it.
 type cardRow struct {
 	id, kind, status, source, author string
@@ -143,26 +112,4 @@ func (w *world) taskRows() []cardRow {
 		w.t.Fatal(err)
 	}
 	return out
-}
-
-// A routine that files a pull request ignores the toggle: the pass runs
-// over every project and the factory's routine pokes no inbox.
-func TestAPullRequestRoutineIgnoresTheToggle(t *testing.T) {
-	w := newWorld(t, fixtureTree(t), nil)
-	svc := w.routines(&fakeSchedules{})
-	w.templatePass()
-	if err := svc.NeedsMe(t.Context(), "", "template-pass", func() *bool { b := false; return &b }(), "sebastian"); err != nil {
-		t.Fatal(err)
-	}
-	w.cards = 2
-	res, err := w.run("", "template-pass", "cron", at)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Outcome != "filed" || res.Note != "2 cards" || w.passes != 1 {
-		t.Fatalf("the pass ran %+v (%d passes, %v), want one pass filing 2 cards", res, w.passes, err)
-	}
-	if ev := w.events(); len(ev) != 0 {
-		t.Fatalf("the factory's routine recorded %+v, want no event", ev)
-	}
 }

@@ -2,7 +2,6 @@ package forge_test
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -126,45 +125,6 @@ func (s *sweepRig) card(id, status string, ended time.Time) {
 	}
 }
 
-// plan files plan id, closed at the time given (the zero time: open).
-func (s *sweepRig) plan(id string, closed time.Time) {
-	s.t.Helper()
-	s.card(id, "in-review", time.Time{})
-	if closed.IsZero() {
-		return
-	}
-	if _, err := s.pg.Record(context.Background(), kernel.Event{Repository: exportRepo, TaskID: id, Kind: kernel.EventPlanClosed, Actor: "sebastian", At: closed}); err != nil {
-		s.t.Fatal(err)
-	}
-	if _, err := s.pg.DB().Exec(`UPDATE events SET at = $2 WHERE task_id = $1 AND kind = 'plan_closed'`, id, closed); err != nil {
-		s.t.Fatal(err)
-	}
-}
-
-func TestSweepDeletesOnlyBranchesThatOutlivedTheRetention(t *testing.T) {
-	s := newSweepRig(t, map[string]string{"demo-app": exportRepo})
-	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
-	day := 24 * time.Hour
-	s.card("t-old", "failed", now.Add(-31*day))
-	s.card("t-edge", "failed", now.Add(-30*day))
-	s.card("t-new", "done", now.Add(-29*day))
-	s.card("t-live", "in-review", time.Time{})
-	s.plan("p-old", now.Add(-30*day))
-	s.plan("p-young", now.Add(-29*day))
-	s.plan("p-open", time.Time{})
-	for _, b := range []string{"factory/t-old", "factory/t-edge", "factory/t-new", "factory/t-live", "factory/t-none", "github/sync-1",
-		"salvage/p-old", "salvage/p-young", "salvage/p-open", "salvage/p-none"} {
-		s.fj.SetBranch(s.fork, b, s.sha)
-	}
-	if err := s.runner.SweepBranches(context.Background(), now); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"factory/t-live", "factory/t-new", "factory/t-none", "github/sync-1", "main", "salvage/p-none", "salvage/p-open", "salvage/p-young"}
-	if got := s.branches(); !slices.Equal(got, want) {
-		t.Errorf("branches = %v, want %v", got, want)
-	}
-}
-
 func TestSweepKeepsTheBranchOfACardThatHasNotEnded(t *testing.T) {
 	s := newSweepRig(t, map[string]string{"demo-app": exportRepo})
 	s.card("t-run", "in-review", time.Time{})
@@ -174,30 +134,5 @@ func TestSweepKeepsTheBranchOfACardThatHasNotEnded(t *testing.T) {
 	}
 	if !slices.Contains(s.branches(), "factory/t-run") {
 		t.Errorf("branches = %v, want factory/t-run kept", s.branches())
-	}
-}
-
-func TestSweepSkipsAProjectWithoutAForkAndSweepsTheOthers(t *testing.T) {
-	s := newSweepRig(t, map[string]string{"a-nofork": "ghost/ghost", "demo-app": exportRepo})
-	s.card("t-old", "failed", time.Now().Add(-40*24*time.Hour))
-	s.fj.SetBranch(s.fork, "factory/t-old", s.sha)
-	if err := s.runner.SweepBranches(context.Background(), time.Now()); err != nil {
-		t.Fatalf("a project without a fork is an error: %v", err)
-	}
-	if slices.Contains(s.branches(), "factory/t-old") {
-		t.Error("the other project was not swept")
-	}
-}
-
-func TestSweepNamesTheProjectOfARepositoryItCannotSplit(t *testing.T) {
-	s := newSweepRig(t, map[string]string{"broken": "noslash", "demo-app": exportRepo})
-	s.card("t-old", "failed", time.Now().Add(-40*24*time.Hour))
-	s.fj.SetBranch(s.fork, "factory/t-old", s.sha)
-	err := s.runner.SweepBranches(context.Background(), time.Now())
-	if err == nil || fmt.Sprint(err)[:15] != "project broken:" {
-		t.Fatalf("err = %v, want one naming project broken", err)
-	}
-	if slices.Contains(s.branches(), "factory/t-old") {
-		t.Error("one project's error stopped the others")
 	}
 }

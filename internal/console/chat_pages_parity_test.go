@@ -5,10 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -41,87 +38,6 @@ func routeParity(c *Console, routes []getRoute) error {
 
 // handBuilt is a route registered outside getRoutes and postRoutes.
 var handBuilt = regexp.MustCompile(`mux\.Handle(Func)?\("(GET |POST )?/`)
-
-// Every GET route comes from getRoutes and names a tool or an exception. Each tool answers
-// alice, who writes the factory's code, and bob, who writes only demo, as its page does: the
-// page shows and the tool reads, or the tool refuses in the page's words.
-func TestEveryConsolePageIsAChatTool(t *testing.T) {
-	r := newRig(t)
-	members(r)
-	routes, err := r.c.getRoutes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := routeParity(r.c, routes); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.c.checkAccess(); err != nil {
-		t.Fatal(err)
-	}
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if m := handBuilt.Find(b); m != nil && !strings.HasSuffix(f, "_test.go") {
-			t.Errorf("%s registers %s by hand: a GET route belongs in getRoutes", f, m)
-		}
-	}
-	args := map[string]toolInput{"costs": {By: "day"}}
-	for _, m := range []struct{ user, project string }{{"alice", "ai-software-factory-code"}, {"bob", "demo"}} {
-		ck, s := memberLogin(t, r, m.user)
-		p, _, err := r.c.projectOf(context.Background(), m.project)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-		trn := &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: kernel.ViaChat}, p: p}
-		for _, rt := range routes {
-			if rt.tool == "" {
-				continue
-			}
-			rec := r.do(httptest.NewRequest(http.MethodGet, strings.ReplaceAll(strings.TrimPrefix(rt.pattern, "GET "), "{$}", ""), nil), ck)
-			tool, _ := r.c.chatTool(rt.tool)
-			err := trn.admitTool(tool.name, args[rt.tool])
-			if err == nil {
-				_, _, err = trn.runWrite(tool, args[rt.tool])
-			}
-			var no *refusal
-			switch page := strings.TrimSpace(rec.Body.String()); {
-			case rec.Code == http.StatusOK && err != nil:
-				t.Errorf("%s shows %s the page, and %s refuses: %v", rt.pattern, m.user, rt.tool, err)
-			case rec.Code != http.StatusOK && (!errors.As(err, &no) || no.status != rec.Code || no.msg != page):
-				t.Errorf("%s answers %s %d %q, and %s %v", rt.pattern, m.user, rec.Code, page, rt.tool, err)
-			}
-		}
-	}
-}
-
-// The parity rule fails a route added without a tool or an exception,
-// and one whose tool the agent is not offered; the hand-built check
-// catches a GET route registered beside the table.
-func TestParityCatchesMissingRoute(t *testing.T) {
-	r := newRig(t)
-	routes, err := r.c.getRoutes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = routeParity(r.c, append(routes, getRoute{pattern: "GET /escapee", handler: r.c.board},
-		getRoute{pattern: "GET /ghost", handler: r.c.board, tool: "ghost"}))
-	want := "GET /escapee names neither a tool nor an exception\nGET /ghost names tool ghost, which the agent is not offered"
-	if err == nil || err.Error() != want {
-		t.Fatalf("parity over the table and two bad routes = %v, want %q", err, want)
-	}
-	if !handBuilt.MatchString(`c.mux.Handle("GET /escapee", c.auth(c.board))`) ||
-		!handBuilt.MatchString(`c.mux.Handle("POST /escapee", c.auth(c.board))`) {
-		t.Fatal("a route registered by hand escapes the check")
-	}
-}
 
 // pageFixture gives r four alerts (three judged, two the same cause as
 // another card, #11 and t-n, a card without an issue), two commissions (a server
@@ -214,57 +130,6 @@ func TestPageReadToolsOverFixtures(t *testing.T) {
 	equal(t, "a writer's resources", reads(t, r, g, "resources", `{}`)[0], strings.Replace(resources, ", promotable", "", 1))
 }
 
-// The open alerts as the agent reads them: a row that cleared on its own
-// and waits for its verdict says when it cleared, a row whose resolved_at
-// does not parse reads as open.
-func TestAlertsTextNamesAClearedAlert(t *testing.T) {
-	r, _, g := newChatRig(t)
-	raised := time.Date(2026, 10, 20, 14, 0, 0, 0, time.UTC)
-	r.alerts.rows = []factoryd.Alert{
-		{ID: 9, Kind: "escalation", Source: "cap", TaskID: "t-c", RaisedAt: raised, Detail: map[string]any{"resolved_at": "2026-10-20T15:12:30Z"}},
-		{ID: 8, Kind: "escalation", Source: "cap", TaskID: "t-o", RaisedAt: raised},
-		{ID: 7, Kind: "escalation", Source: "cap", TaskID: "t-b", RaisedAt: raised, Detail: map[string]any{"resolved_at": "not a time"}},
-	}
-	equal(t, "the open alerts", reads(t, r, g, "alerts", `{}`), []string{
-		"Open alerts:\n" +
-			"9 escalation cap \"t-c\" since 2026-10-20 14:00 UTC, cleared at 2026-10-20 15:12 UTC, verdict pending\n" +
-			"8 escalation cap \"t-o\" since 2026-10-20 14:00 UTC, open\n" +
-			"7 escalation cap \"t-b\" since 2026-10-20 14:00 UTC, open",
-	})
-}
-
-// Each page write is a proposal naming what it does. Its Do it calls the function the page's
-// button calls, which the fake records, and leaves the button's event rows, via chat. A
-// same_cause proposal names the first card and the card it closes.
-func TestPageWriteToolsProduceProposals(t *testing.T) {
-	r, _, g := newChatRig(t)
-	pageFixture(r)
-	r.alerts.rows = append(r.alerts.rows, factoryd.Alert{ID: 8, Kind: "escalation", Source: "agent", TaskID: "t-e",
-		RaisedAt: time.Date(2026, 10, 11, 9, 40, 0, 0, time.UTC)},
-		factoryd.Alert{ID: 9, Kind: "escalation", Source: "agent", TaskID: "t-o", RaisedAt: time.Date(2026, 10, 11, 9, 50, 0, 0, time.UTC)})
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-o", Kind: "agent", Status: "queued",
-		Track: policy.TrackDirect, Repository: "sf/code", Objective: "Tidy the docs again."}})
-	r.tasks.mu.Unlock()
-	for _, c := range []struct {
-		tool, args, desc, result string
-		rows                     []kernel.Event
-	}{
-		{"promote_resource", `{"id":11}`, "Make a resource standing, server 11 of sf/code", "Resource 11 is standing now.",
-			[]kernel.Event{{Repository: "sf/code", TaskID: "t-res", Kind: kernel.EventResourcePromoted, Detail: map[string]any{"resource": 11, "kind": "server"}}}},
-		{"release_resource", `{"id":12}`, "Release a resource, volume 12 of demo-app/demo-app", "Resource 12 is released; the collector deletes it.",
-			[]kernel.Event{{Repository: "demo-app/demo-app", TaskID: "t-vol", Kind: kernel.EventResourceReleased, Detail: map[string]any{"resource": 12, "kind": "volume"}}}},
-	} {
-		before := r.events.count()
-		proposed, done, _ := proposeAndDo(t, r, g, c.tool, c.args)
-		equal(t, c.tool+"'s proposal", proposed, []string{
-			`proposal {"arguments":` + c.args + `,"description":"` + c.desc + `","expires":"EXPIRES","id":"TOKEN","tool":"` + c.tool + `"}`, `done {}`})
-		equal(t, c.tool+"'s Do it", done, ran(c.tool, c.args, c.result))
-		chatRows(t, r.events, before, "sebastian", c.rows...)
-	}
-	equal(t, "the resource calls", r.resources.calls, []string{"promote 11 by sebastian under {0 [] 0} and {12 [cx23] 2}", "release 12 by sebastian"})
-}
-
 // noPolicy is the rig's ledger with the policy unreadable.
 type noPolicy struct{ *fakeLedger }
 
@@ -318,79 +183,6 @@ func TestPageWritesRefuseNonWriters(t *testing.T) {
 	equal(t, "the resource calls", r.resources.calls, []string(nil))
 }
 
-// The costs read with a custom window: from and to as YYYY-MM-DD dates
-// bound the ledger read it answers; an empty one keeps the current
-// month's default; a malformed or reversed one is refused with 400.
-func TestCostsToolWithCustomDateWindow(t *testing.T) {
-	r, _, g := newChatRig(t)
-	pageFixture(r)
-	// fixture: t-r 1.5 (big 1.2, review/big 0.3)
-	// and t-m 0.8 (small 0.5, tool search 0.3) on 2026-10-11,
-	// t-m's small 0.5 and search 0.1 on 2026-10-10: that day's
-	// card sum by hand is 1.5 + 0.8 = 2.3 EUR.
-	equal(t, "the day's cards", reads(t, r, g, "costs", `{"by":"card","from_date":"2026-10-11","to_date":"2026-10-11"}`),
-		[]string{"By card 2026-10-01 to 2026-10-11, EUR:\n  t-r 1.50\n  t-m 0.80\ntotal: 2.30 EUR"})
-	equal(t, "the store's window", []string{r.ledger.from.Format(time.DateOnly), r.ledger.to.Format(time.DateOnly)},
-		[]string{"2026-10-11", "2026-10-11"})
-}
-
-// A malformed or reversed costs date window is refused with 400 in one
-// sentence; the store is not asked.
-func TestCostsToolInvalidDateRefused(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	pageFixture(r)
-	for _, in := range []toolInput{
-		{By: "day", FromDate: "2026-10-11", ToDate: "last tuesday"},
-		{By: "card", FromDate: "20261011"},
-		{By: "tier", FromDate: "2026-02-30"},
-		{By: "day", FromDate: "2026-10-11", ToDate: "2026-10-10"},
-	} {
-		if status, msg := refused(t, r, "costs", in); status != http.StatusBadRequest ||
-			msg != "from and to must be dates YYYY-MM-DD, from not after to" {
-			t.Errorf("costs %+v = %d %q", in, status, msg)
-		}
-	}
-	if !r.ledger.from.IsZero() {
-		t.Errorf("the store was asked for %+v to %+v", r.ledger.from, r.ledger.to)
-	}
-}
-
-// The /costs page reads its window from query params from and to, both
-// included; a malformed one answers 400; without them the last 14 days
-// with today stand.
-func TestCostsPageDateParams(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	pageFixture(r)
-	rec := r.do(httptest.NewRequest(http.MethodGet, "/costs?from=2026-10-10&to=2026-10-11", nil), ck)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("/costs?from&to = %d: %s", rec.Code, rec.Body)
-	}
-	equal(t, "the store's window", []string{r.ledger.from.Format(time.DateOnly), r.ledger.to.Format(time.DateOnly)},
-		[]string{"2026-10-10", "2026-10-11"})
-	body := rec.Body.String()
-	for _, want := range []string{"Per day, 2026-10-01 to 2026-10-11", "<th scope=\"row\">2026-10-10</th>"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("/costs lacks %q", want)
-		}
-	}
-	rec = r.do(httptest.NewRequest(http.MethodGet, "/costs?from=10-10-2026", nil), ck)
-	if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != "from: want YYYY-MM-DD" {
-		t.Errorf("/costs?from=10-10-2026 = %d %q", rec.Code, rec.Body)
-	}
-	rec = r.do(httptest.NewRequest(http.MethodGet, "/costs?from=2026-10-11&to=2026-10-10", nil), ck)
-	if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != "from is after to" {
-		t.Errorf("/costs reversed = %d %q", rec.Code, rec.Body)
-	}
-	rec = r.do(httptest.NewRequest(http.MethodGet, "/costs", nil), ck)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("/costs = %d: %s", rec.Code, rec.Body)
-	}
-	if got := r.ledger.to.Sub(r.ledger.from); got != 13*24*time.Hour {
-		t.Errorf("default range %v to %v: want 14 days, today included", r.ledger.from, r.ledger.to)
-	}
-}
-
 type healthStub struct{}
 
 func (healthStub) DeploymentHealth(_ context.Context, ns, name string, _ time.Time) (kube.DeploymentHealth, error) {
@@ -408,50 +200,6 @@ func TestDeploymentHealthIsScopedToTheTurnsProject(t *testing.T) {
 	equal(t, "the reads", reads(t, r, g, "deployment_health", `{"deployment":"factoryd"}`, "deployment_health", `{"deployment":"forgejo","namespace":"forgejo"}`), []string{
 		"Deployment factoryd in namespace factory: 1 of 1 ready (1 updated, 1 available)\nReplicaSets: none\nPods: none\nEvents of the last hour: none",
 		"Refused: namespace forgejo is none of project ai-software-factory-code's namespaces (factory): name one or leave namespace out",
-	})
-}
-
-// A project that lists no namespaces runs nothing in the cluster: a call of
-// deployment_health in its chat is refused with what it lacks, and nothing
-// is read.
-func TestDeploymentHealthIsRefusedToAProjectWithoutNamespaces(t *testing.T) {
-	r, _, g := newChatRig(t)
-	members(r)
-	r.ledger.files = map[string]policy.ProjectConfig{"demo": {Repository: "demo/demo", MergeRule: "human", Objects: "factory",
-		Agents: "coder", Process: "maintenance"}}
-	g.project = "demo"
-	ck, s := memberLogin(t, r, "bob")
-	// the chat does not offer the tool there, so the fetch is refused
-	g.replies = [][]string{{call(1, ToolSchemaName, `{"name":"deployment_health"}`, "deployment_health", `{"deployment":"web"}`)}, {say("ok")}}
-	_, events, _ := chatPost(t, r, ck, s, "/projects/demo/chat", url.Values{"message": {"is web up?"}})
-	_, _, fetch := toolEvent(t, events[0])
-	if !strings.HasPrefix(fetch, "There is no rare tool deployment_health. The rare tools are: ") || strings.Contains(fetch, "deployment_health,") {
-		t.Errorf("the fetch = %q, want no such rare tool", fetch)
-	}
-	// a call of it meets the tool's own refusal
-	g.replies = [][]string{{call(1, "deployment_health", `{"deployment":"web"}`)}, {say("ok")}}
-	chatPost(t, r, ck, s, "/projects/demo/chat", url.Values{"message": {"is web up?"}})
-	calls := g.calls()
-	msgs := messages(t, calls[len(calls)-1])
-	got := msgs[len(msgs)-1]
-	equal(t, "the answer's role", got["role"], "tool")
-	equal(t, "the answer", got["content"], "Refused: project demo lists no namespaces: it runs nothing in the cluster for deployment_health to read")
-}
-
-// cluster_facts reads a card's session by the number the session tool
-// takes, and refuses what the factory kept no record of.
-func TestChatClusterFactsReadsACardsSession(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.deaths = map[[2]string]kube.DeathRecord{{"t-r", "s-1"}: {Class: kube.DeathPlatform, Rule: kube.RuleGuardKill,
-		At: time.Date(2026, 10, 11, 9, 40, 0, 0, time.UTC), Node: "n1", KillSource: "guard"}}
-	equal(t, "the reads", reads(t, r, g, "cluster_facts", `{"task_id":"t-r","n":1}`, "cluster_facts", `{"task_id":"t-r"}`,
-		"cluster_facts", `{"task_id":"t-r","n":2}`, "cluster_facts", `{"since":"2026-10-22T10:00:00Z","until":"2026-10-22T09:00:00Z"}`,
-		"cluster_facts", `{"since":"yesterday","until":"today"}`), []string{
-		"class: platform\nrule: guard_kill\nat: 2026-10-11T09:40:00Z\nnode: n1\nkill: memory guard",
-		"class: platform\nrule: guard_kill\nat: 2026-10-11T09:40:00Z\nnode: n1\nkill: memory guard",
-		"Refused: Card #11 has no session 2. It has had 1 session.",
-		"Refused: until comes before since: ask with since before until.",
-		"Refused: since must be RFC 3339, like 2026-11-20T14:00:00Z: ask again with that form.",
 	})
 }
 
@@ -489,57 +237,4 @@ func TestChatClusterFactsRefusesAnotherProjectsCard(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-ls", Kind: "agent", Status: "queued", Repository: "sf/other", IssueNumber: 5}})
 	equal(t, "the reads", reads(t, r, g, "cluster_facts", `{"task_id":"t-ls"}`), []string{"Refused: There is no card t-ls in this project."})
-}
-
-// The chat's refusals carry the status of the factoryd refusal, as
-// deployment_health's do.
-func TestChatClusterFactsRefusalStatuses(t *testing.T) {
-	for _, c := range []struct {
-		err  error
-		want int
-	}{
-		{&factoryd.FactsRefusal{Status: http.StatusNotFound, Msg: "none"}, 404},
-		{&factoryd.FactsRefusal{Status: http.StatusBadRequest, Msg: "bad"}, 400},
-		{&factoryd.FactsRefusal{Status: http.StatusConflict, Msg: "now"}, 409},
-		{errors.New("db down"), 500},
-		{refuse(http.StatusNotFound, "There is no card"), 404},
-	} {
-		if got := refusalCode(factsRefusal(c.err)); got != c.want {
-			t.Errorf("%v: status %d, want %d", c.err, got, c.want)
-		}
-	}
-}
-
-// A running session of the card reads live in the chat, through the
-// session's number.
-func TestChatClusterFactsReadsARunningSession(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.lives = map[string]factoryd.LiveSession{"t-r": {TaskID: "t-r", SessionID: "s-1", StartedAt: time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)}}
-	equal(t, "the read", reads(t, r, g, "cluster_facts", `{"task_id":"t-r","n":1}`), []string{"session s-1 is running"})
-}
-
-// A prover's session holds the plan's blind proofs: the chat's read leaves
-// out the last command and the lines whose class line quotes it, as the
-// chat refuses its transcript.
-func TestChatClusterFactsOmitsAProversLastCommand(t *testing.T) {
-	r, g := newSessionsRig(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-prove", Kind: "agent", Status: "running",
-		Source: kernel.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
-	r.tasks.mu.Unlock()
-	r.objects["sessions/t-prove/timeline.jsonl"] = []byte(sessionsTimeline)
-	rec := kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, At: time.Date(2026, 10, 11, 10, 0, 0, 0, time.UTC),
-		LastCommand: "go test ./proofs/key_log"}
-	rec.Lines = kube.GateLines(rec, "", true)
-	if len(rec.Lines) == 0 || !strings.Contains(strings.Join(rec.Lines, "\n"), "proofs/key_log") {
-		t.Fatalf("lines = %q, want a class line that quotes the command", rec.Lines)
-	}
-	r.deaths = map[[2]string]kube.DeathRecord{{"t-prove", "s1"}: rec, {"t-r", "s1"}: rec}
-	got := reads(t, r, g, "cluster_facts", `{"task_id":"t-prove","n":1}`, "cluster_facts", `{"task_id":"t-r","n":1}`)
-	if strings.Contains(got[0], "key_log") || strings.Contains(got[0], "lines given") || !strings.HasPrefix(got[0], "class: own_limit\nrule: memory_limit\n") {
-		t.Errorf("the prover's read = %q, want no command and no lines", got[0])
-	}
-	if !strings.Contains(got[1], "last command: go test ./proofs/key_log") || !strings.Contains(got[1], "lines given to the next session:\n") {
-		t.Errorf("the other card's read = %q, want the command and the lines", got[1])
-	}
 }

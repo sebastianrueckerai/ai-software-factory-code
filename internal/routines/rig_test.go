@@ -367,3 +367,22 @@ type noLeases struct{}
 func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
 
 func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) { return nil, nil }
+
+// bumpAsHuman is the fixture tree with the weekly bump filed for a person:
+// the routine the run rules are tested on.
+func bumpAsHuman(t *testing.T) policy.Tree {
+	t.Helper()
+	tr := fixtureTree(t)
+	bump, _ := tr.Routine(codeProject, "weekly-bump")
+	bump.Files = policy.FilesHuman
+	return withRoutines(tr, codeProject, bump, mustRoutine(t, tr, codeProject, "audit"))
+}
+
+func mustRoutine(t *testing.T, tr policy.Tree, project, name string) policy.Routine {
+	t.Helper()
+	rt, ok := tr.Routine(project, name)
+	if !ok {
+		t.Fatalf("no routine %s/%s", project, name)
+	}
+	return rt
+}

@@ -99,12 +99,12 @@ func runCheck(t *testing.T, suite, name string) []struct {
 // is no alternation: a proof entry whose name holds a pipe runs no test, so a pipe never
 // fans a run across tests.
 func TestSlashIsSubtestNotAlternation(t *testing.T) {
-	for _, tc := range runCheck(t, "./internal/console", "TestRefusalNamesTheCount/one") {
-		if tc.Name != "TestRefusalNamesTheCount" && !strings.HasPrefix(tc.Name, "TestRefusalNamesTheCount/") {
+	for _, tc := range runCheck(t, "./proofs/sample", "TestSampleWithSubtests/one") {
+		if tc.Name != "TestSampleWithSubtests" && !strings.HasPrefix(tc.Name, "TestSampleWithSubtests/") {
 			t.Errorf("the slashed name ran another test: %+v", tc)
 		}
 	}
-	if piped := runCheck(t, "./internal/console", "TestACompoundHoldoutClaimRendersWhole|TestPlanCardHoldoutsSettleWithTheConfirmation"); len(piped) != 0 {
+	if piped := runCheck(t, "./proofs/sample", "TestSamplePlainA|TestSamplePlainB"); len(piped) != 0 {
 		t.Errorf("the piped name ran %d tests, want none: %+v", len(piped), piped)
 	}
 }

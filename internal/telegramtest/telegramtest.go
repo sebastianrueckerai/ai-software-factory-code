@@ -87,13 +87,6 @@ func New(t testing.TB) *Server {
 // Close stops the server; a call after it fails at the connection.
 func (s *Server) Close() { s.srv.Close() }
 
-// SetBotName sets the username getMe answers.
-func (s *Server) SetBotName(name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.username = name
-}
-
 // RefuseChat makes every sendMessage to chat answer with r.
 func (s *Server) RefuseChat(chat string, r Refusal) {
 	s.mu.Lock()

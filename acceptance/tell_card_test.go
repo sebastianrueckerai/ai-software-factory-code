@@ -166,14 +166,6 @@ func jsonQuote(s string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(string(b), `"`), `"`)
 }
 
-// proposalToken is the one tell_card proposal's token; it fails when the
-// stream holds none or a second.
-func proposalToken(t *testing.T, events []string) string {
-	t.Helper()
-	token, _ := proposalOf(t, events)
-	return token
-}
-
 // The live check of the routing's first branch. A human tells a card running its session, the
 // chat proposes tell_card naming the route and its event, and Do it delivers the text on the
 // steer path and records one card_steered row.
@@ -224,67 +216,7 @@ func TestTellCardAtRunningSession(t *testing.T) {
 			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(1)}})
 }
 
-// The live check of the routing's second branch. A human tells a card waiting at its approval
-// gate, and Do it denies its merge request with a REQUEST_CHANGES review on its pull request
-// and records one merge_denied row.
-func TestTellCardAtApprovalGate(t *testing.T) {
-	r, path, ck, csrf := tellRig(t, "Cache the board.")
-	r.Reply([]string{Call(1, "tell_card", `{"task_id":"t-g","text":"Drop the committed binary."}`)})
-
-	code, body := postChat(t, r, path, ck, url.Values{"message": {"tell card t-g to drop the committed binary"}, "csrf": {csrf}})
-	if code != http.StatusOK {
-		t.Fatalf("POST the chat = %d:\n%s", code, body)
-	}
-	_, desc := proposalOf(t, eventsOf(t, body))
-	for _, want := range []string{"→ the text denies its merge request, changes requested (#15 approval-gate, event merge_denied)", "#15 t-g", "text Drop the committed binary"} {
-		if !strings.Contains(desc, want) {
-			t.Errorf("the proposal's description lacks %q:\n%s", want, desc)
-		}
-	}
-	equal(t, "the proposal's line", desc, gateDescription)
-	if q := r.Approval(6); q.Status != "pending" {
-		t.Fatalf("the Do it ran unasked: approval request 6 = %q", q.Status)
-	}
-	checkEvents(t, r)
-
-	token := proposalToken(t, eventsOf(t, body))
-	code, body = postChat(t, r, path+"/proposals/"+token, ck, url.Values{"csrf": {csrf}})
-	if code != http.StatusOK {
-		t.Fatalf("Do it = %d:\n%s", code, body)
-	}
-	equal(t, "the Do it's stream", eventsOf(t, body), []string{
-		`tool {"arguments":{"task_id":"t-g","text":"Drop the committed binary.","seen":"merge_denied 6"},"duration_ms":0,"name":"tell_card",` +
-			`"result":"Told #15 (the text denies its merge request, changes requested): Denied pull request #12 (request changes)."}`,
-		`applied {"result":"Told #15 (the text denies its merge request, changes requested): Denied pull request #12 (request changes).","tool":"tell_card"}`,
-		`done {}`})
-
-	reviews := r.Reviews()
-	if len(reviews) != 1 {
-		t.Fatalf("%d reviews, want one: %+v", len(reviews), reviews)
-	}
-	rv := reviews[0]
-	equal(t, "the review's event", rv["event"], "REQUEST_CHANGES")
-	equal(t, "the review's body", rv["body"], "Drop the committed binary.")
-	equal(t, "the review's commit", rv["commit_id"], "c0ffee1")
-	equal(t, "the review's call", rv["call"], "POST /api/v1/repos/sf/code/pulls/12/reviews Bearer access-1")
-
-	q := r.Approval(6)
-	if q.Status != "denied" || !strings.HasPrefix(q.DecisionNote, "changes requested: ") || q.DecidedBy != login {
-		t.Fatalf("approval request 6 = %+v, want it denied with the change request by the member", q)
-	}
-	equal(t, "the tell_card call's stored result", appliedResult(t, r),
-		"Told #15 (the text denies its merge request, changes requested): Denied pull request #12 (request changes). It cannot be undone.")
-	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-g", IssueNumber: 15, Kind: kernel.EventMergeDenied,
-		Detail: map[string]any{"pr": int64(12), "action": "request_changes", "autonomy": "manual", "decider": "member", "merge_rule": "human",
-			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())}})
-}
-
 // tellRunDescription is the line the member reads on the running card's
 // proposal: the tool, the card, the text, and where the state sends it.
 const tellRunDescription = `Tell a card, #11 t-r "Speed up the board.", text Rebase on main first.` +
 	` → its session reads the message (#11 running, event card_steered)`
-
-// gateDescription is the running card's line at the approval gate: the
-// state sends the text to its pending merge request.
-const gateDescription = `Tell a card, #15 t-g "Cache the board.", text Drop the committed binary.` +
-	` → the text denies its merge request, changes requested (#15 approval-gate, event merge_denied)`

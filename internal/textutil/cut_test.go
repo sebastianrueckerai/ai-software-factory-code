@@ -1,6 +1,10 @@
-package textutil
+package textutil_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+)
 
 func TestTruncateAndTailCutOnACharacterBoundary(t *testing.T) {
 	for _, c := range []struct {
@@ -17,11 +21,11 @@ func TestTruncateAndTailCutOnACharacterBoundary(t *testing.T) {
 		{"aé", 1, "a…", "…"},
 		{"aé", 3, "aé", "aé"},
 	} {
-		if got := Truncate(c.s, c.n); got != c.head {
-			t.Errorf("Truncate(%q, %d) = %q, want %q", c.s, c.n, got, c.head)
+		if got := textutil.Truncate(c.s, c.n); got != c.head {
+			t.Errorf("textutil.Truncate(%q, %d) = %q, want %q", c.s, c.n, got, c.head)
 		}
-		if got := Tail(c.s, c.n); got != c.tail {
-			t.Errorf("Tail(%q, %d) = %q, want %q", c.s, c.n, got, c.tail)
+		if got := textutil.Tail(c.s, c.n); got != c.tail {
+			t.Errorf("textutil.Tail(%q, %d) = %q, want %q", c.s, c.n, got, c.tail)
 		}
 	}
 }

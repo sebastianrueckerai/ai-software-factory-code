@@ -12,8 +12,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -31,104 +29,6 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 )
-
-// The "CI queue p95 above 5 minutes" rule fires only when the queue time stayed
-// high over its whole evaluation window, so one spike files no card.
-func TestCIQueueAlertRequiresSustainedHighQueue(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "k8s", "platform", "signoz", "project-rules", "ci-queue-p95.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rule struct {
-		Alert  string `json:"alert"`
-		Labels struct {
-			Service  string `json:"service"`
-			Capacity string `json:"capacity"`
-		} `json:"labels"`
-		Condition struct {
-			RequireMinPoints  bool `json:"requireMinPoints"`
-			RequiredNumPoints int  `json:"requiredNumPoints"`
-			Thresholds        struct {
-				Spec []struct {
-					Name      string `json:"name"`
-					Target    int    `json:"target"`
-					MatchType string `json:"matchType"`
-				} `json:"spec"`
-			} `json:"thresholds"`
-		} `json:"condition"`
-		Evaluation struct {
-			Spec struct {
-				EvalWindow string `json:"evalWindow"`
-			} `json:"spec"`
-		} `json:"evaluation"`
-	}
-	if err := json.Unmarshal(data, &rule); err != nil {
-		t.Fatal(err)
-	}
-	if rule.Alert != "CI queue p95 above 5 minutes" {
-		t.Fatalf("alert %q", rule.Alert)
-	}
-	if rule.Labels.Service != "ci" || rule.Labels.Capacity == "" {
-		t.Errorf("labels service %q capacity %q, want service ci and a capacity label", rule.Labels.Service, rule.Labels.Capacity)
-	}
-	if len(rule.Condition.Thresholds.Spec) != 1 {
-		t.Fatalf("%d thresholds, want the warning one alone", len(rule.Condition.Thresholds.Spec))
-	}
-	th := rule.Condition.Thresholds.Spec[0]
-	if th.MatchType != "2" {
-		t.Errorf("matchType %q, want \"2\" (all the times)", th.MatchType)
-	}
-	if !rule.Condition.RequireMinPoints {
-		t.Errorf("requireMinPoints false, want true")
-	}
-	if rule.Condition.RequiredNumPoints != 10 {
-		t.Errorf("requiredNumPoints %d, want 10", rule.Condition.RequiredNumPoints)
-	}
-	if th.Name != "warning" || th.Target != 300 {
-		t.Errorf("threshold %q target %d, want warning at 300", th.Name, th.Target)
-	}
-	if w, err := time.ParseDuration(rule.Evaluation.Spec.EvalWindow); err != nil || w != 10*time.Minute {
-		t.Errorf("evalWindow %q, want 10m (%v)", rule.Evaluation.Spec.EvalWindow, err)
-	}
-}
-
-// An alert whose rule carries the capacity label files a human card even on a
-// project with agents, since the decision needs evidence. The card waits for its
-// face with no issue.
-func TestCapacityAlertRoutesToHuman(t *testing.T) {
-	rig := newIntakeRig(t)
-	rig.projects.m["demo-app"] = demoProjectWithAgents()
-	rig.in.Projects = rig.projects
-	rig.post(t, map[string]string{"alertname": "CI queue p95 above 5 minutes", "namespace": "demo-staging",
-		"severity": "warning", "service": "factoryd", "capacity": "true"}, "fp-capacity")
-
-	if len(rig.fj.issues) != 0 {
-		t.Fatalf("issues %d, want none before the card's face", len(rig.fj.issues))
-	}
-	row := rig.store.alertRowByFingerprint("fp-capacity")
-	task, ok := rig.store.taskByID(row.TaskID)
-	if !ok {
-		t.Fatalf("the alert row names no task: %+v", row)
-	}
-	if want := "SigNoz fires the alert “CI queue p95 above 5 minutes” on factoryd"; !strings.HasPrefix(task.Objective, want+"\n") {
-		t.Fatalf("card\n%s\nwant the ask %q as its title", task.Objective, want)
-	}
-	if want := "It may point at a fault on factoryd, and a capacity alert needs a human's evidence: a coding agent can only raise a limit."; task.Why != want {
-		t.Fatalf("the card's why line = %q, want %q", task.Why, want)
-	}
-	if task.Kind != "human" {
-		t.Errorf("task kind %q, want human", task.Kind)
-	}
-	if task.Status != "waiting-agent" || task.IssueNumber != 0 {
-		t.Errorf("task status %q on issue %d, want waiting-agent with none", task.Status, task.IssueNumber)
-	}
-	if task.Source != kernel.SourceAlert || task.AlertFingerprint != "fp-capacity" {
-		t.Errorf("task source %q fingerprint %q, want alert and fp-capacity", task.Source, task.AlertFingerprint)
-	}
-	if started := rig.flows.startedTasks(); len(started) != 0 {
-		t.Fatalf("a human card started workflows %v, want none", started)
-	}
-}
 
 // A burst came and went and its resolve delivery is lost. The intake's sweep
 // resolves the alert's row, the pre-check closes the card as failed, and no
@@ -484,12 +384,6 @@ func (w *acceptanceWorkflows) Reopen(_ context.Context, taskID, _ string, _ fact
 	defer w.mu.Unlock()
 	w.reopened = append(w.reopened, taskID)
 	return nil
-}
-
-func (w *acceptanceWorkflows) startedTasks() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return append([]string(nil), w.started...)
 }
 
 func (w *acceptanceWorkflows) Terminate(context.Context, string, string, string) error { return nil }

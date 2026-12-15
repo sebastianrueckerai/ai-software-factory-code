@@ -100,42 +100,22 @@ func TestAnAgentsChangeToAForbiddenPathIsForbidden(t *testing.T) {
 	}
 }
 
-func TestThePolicyGateCountsAPathTheDiffParserMissesFromTheFileList(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	g1Pull(r, map[string]string{"README.md": "x\n"})
-	g1Serve(r, "diff --git garbled\n@@ -0,0 +1 @@\n+x\n", `{"filename":".forgejo/workflows/z.yml","additions":1}`)
-	g, err := g1Policy(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g.Class != "forbidden" || g.Lines != 1 {
-		t.Fatalf("gate = %+v", g)
-	}
-}
-
-func TestThePolicyGateReadsAQuotedPathOfTheDiff(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	g1Pull(r, map[string]string{"README.md": "x\n"})
-	g1Serve(r, "diff --git \"a/.forgejo/workflows/a\\\"b.yml\" \"b/.forgejo/workflows/a\\\"b.yml\"\nnew file mode 100644\n--- /dev/null\n+++ \"b/.forgejo/workflows/a\\\"b.yml\"\n@@ -0,0 +1 @@\n+on: push\n",
-		`{"filename":".forgejo/workflows/a\"b.yml","additions":1,"status":"added"}`)
-	g, err := g1Policy(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g.Class != "forbidden" || !slices.Equal(g.Paths, []string{`.forgejo/workflows/a"b.yml`}) || g.Lines != 1 {
-		t.Fatalf("gate = %+v", g)
-	}
-}
-
+// A path the diff names in a way the parser could miss still counts: a rename out of a guarded
+// directory by its old path, a quoted path by its unquoted name.
 func TestARenameOutOfAGuardedDirectoryCountsTheOldPath(t *testing.T) {
-	for name, tc := range map[string]struct{ diff, old string }{
-		"to the root":    {"diff --git a/.forgejo/workflows/ci.yml b/ci.yml\nsimilarity index 100%\nrename from .forgejo/workflows/ci.yml\nrename to ci.yml\n", ".forgejo/workflows/ci.yml"},
-		"to another dir": {"diff --git a/.forgejo/workflows/x.yml b/docs/x.yml\nsimilarity index 100%\nrename from .forgejo/workflows/x.yml\nrename to docs/x.yml\n", ".forgejo/workflows/x.yml"},
+	for name, tc := range map[string]struct {
+		diff, old string
+		files     []string
+	}{
+		"to the root":    {"diff --git a/.forgejo/workflows/ci.yml b/ci.yml\nsimilarity index 100%\nrename from .forgejo/workflows/ci.yml\nrename to ci.yml\n", ".forgejo/workflows/ci.yml", nil},
+		"to another dir": {"diff --git a/.forgejo/workflows/x.yml b/docs/x.yml\nsimilarity index 100%\nrename from .forgejo/workflows/x.yml\nrename to docs/x.yml\n", ".forgejo/workflows/x.yml", nil},
+		"a quoted path": {"diff --git \"a/.forgejo/workflows/a\\\"b.yml\" \"b/.forgejo/workflows/a\\\"b.yml\"\nnew file mode 100644\n--- /dev/null\n+++ \"b/.forgejo/workflows/a\\\"b.yml\"\n@@ -0,0 +1 @@\n+on: push\n",
+			`.forgejo/workflows/a"b.yml`, []string{`{"filename":".forgejo/workflows/a\"b.yml","additions":1,"status":"added"}`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, g1Classes(0))
 			g1Pull(r, map[string]string{"README.md": "x\n"})
-			g1Serve(r, tc.diff)
+			g1Serve(r, tc.diff, tc.files...)
 			g, err := g1Policy(r)
 			if err != nil {
 				t.Fatal(err)
@@ -174,19 +154,5 @@ func TestADiffPastTheReadBoundIsUnreadAndNeedsAHuman(t *testing.T) {
 		factoryd.Review{Verdict: "approve", StrictImprovement: &strict}, "api")
 	if ok || !slices.Equal(unmet, []string{g1Unread(210000)}) {
 		t.Fatalf("AutoMerge = %t, unmet %q", ok, unmet)
-	}
-}
-
-func TestADiffPastTheReadBoundCountsTheFileList(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	g1Pull(r, map[string]string{"README.md": "x\n"})
-	g1Serve(r, strings.Repeat("d", 8<<20+1), `{"filename":"a/pg/x_test.go","additions":300,"deletions":2}`, `{"filename":"a/pg/pg.go","additions":50}`)
-	g, err := g1Policy(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g.Class != "normal" || g.Lines != 352 || g.Insertions != 350 || g.Deletions != 2 || g.Files != 2 || g.Unread != g1Unread(352) ||
-		!slices.Equal(g.OutsideK8s, []string{"a/pg/x_test.go", "a/pg/pg.go"}) {
-		t.Fatalf("gate = %+v", g)
 	}
 }

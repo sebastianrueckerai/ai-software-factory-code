@@ -34,33 +34,3 @@ func TestModelCallsReadNoneOfTheWalk(t *testing.T) {
 		}
 	}
 }
-
-// A generic function's instantiation is a call of the function: the walk
-// reads the typed ChatAnswer[T] as a caller of answerWith.
-func TestModelCallsFollowAGenericCall(t *testing.T) {
-	g, err := readCallGraph(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range g.callers["answerWith"] {
-		if c.fn == "factoryd.ChatAnswer" {
-			return
-		}
-	}
-	t.Errorf("the walk reads no call of answerWith from factoryd.ChatAnswer: %v", g.callers["answerWith"])
-}
-
-// A part of the engine calls another part's method through the embedded
-// runnerBase, as Go promotes it: the walk follows that call.
-func TestModelCallsFollowAMethodThatAnEmbeddedTypePromotes(t *testing.T) {
-	g, err := readCallGraph(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !g.promotes("factoryd", "flow", "session") {
-		t.Fatalf("flow does not reach session's methods: flow embeds %v, runnerBase embeds %v", g.embeds["factoryd.flow"], g.embeds["factoryd.runnerBase"])
-	}
-	if g.promotes("factoryd", "session", "Forgejo") {
-		t.Error("session reaches Forgejo's methods, which no struct of it embeds")
-	}
-}

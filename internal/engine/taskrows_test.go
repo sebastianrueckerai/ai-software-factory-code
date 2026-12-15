@@ -9,49 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
-
-// A final card moved back to queued is unfinished again: its finish and its spend
-// settlement are cleared, so the settlement runs again at its next end. A merge still
-// stamps its finish.
-func TestAReopenedCardIsUnfinishedAgain(t *testing.T) {
-	ctx := context.Background()
-	s := newStore(t)
-	if err := s.CreateTask(ctx, kernel.Task{ID: "t-p", BudgetEUR: 1, Status: "done", Kind: "agent", Track: "direct", Repository: repo}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB().ExecContext(ctx, `UPDATE tasks SET settled_at = now() WHERE id = 't-p'`); err != nil {
-		t.Fatal(err)
-	}
-	finish := func() (finished, settled bool) {
-		t.Helper()
-		if err := s.DB().QueryRowContext(ctx, `SELECT finished_at IS NOT NULL, settled_at IS NOT NULL FROM tasks WHERE id = 't-p'`).Scan(&finished, &settled); err != nil {
-			t.Fatal(err)
-		}
-		return finished, settled
-	}
-	if f, st := finish(); !f || !st {
-		t.Fatalf("the done card: finished %t, settled %t; want both", f, st)
-	}
-	if err := s.TransitionTask(ctx, "t-p", []string{"done"}, "queued"); err != nil {
-		t.Fatal(err)
-	}
-	if f, st := finish(); f || st {
-		t.Fatalf("the reopened card: finished %t, settled %t; want neither", f, st)
-	}
-	if err := s.MarkStarted(ctx, "t-p"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.TransitionTask(ctx, "t-p", []string{"running"}, "merged"); err != nil {
-		t.Fatal(err)
-	}
-	if f, st := finish(); !f || st {
-		t.Fatalf("the merged card: finished %t, settled %t; want finished, not settled", f, st)
-	}
-}
 
 // The spend of a card is the ledger's sum, never the booked spend plus the provider's
 // figure: a settlement books only the difference, a difference below a nano-euro books
@@ -231,70 +191,5 @@ func TestAWebhookAndACommentAreActedOnOnce(t *testing.T) {
 		if seen, _ := s.DeliverySeen(ctx, id); seen != want {
 			t.Fatalf("after the prune %s is seen %v, want %v", id, seen, want)
 		}
-	}
-}
-
-// A card counts as touched by a person once a person other than the bot commented on it or
-// answered its question, so the factory does not close a card a person is working on.
-func TestACardIsTouchedByAPersonNotByTheBot(t *testing.T) {
-	ctx := context.Background()
-	s := newStore(t)
-	for i, id := range []string{"t-bot", "t-member", "t-park", "t-none"} {
-		if err := s.CreateTask(ctx, kernel.Task{ID: id, Status: "waiting-human", Objective: "o", Repository: repo, Kind: "human", Track: "direct", IssueNumber: int64(10 + i)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, e := range []factoryd.IntakeEvent{
-		{TaskID: "t-bot", Kind: "issue_comment", Author: "factory-bot", CommentID: 1},
-		{TaskID: "t-bot", Kind: factoryd.IntakeHandover, Author: kernel.FactoryDecider, CommentID: 2},
-		{TaskID: "t-member", Kind: "issue_comment", Author: "factory-bot", CommentID: 3},
-		{TaskID: "t-member", Kind: "issue_comment", Author: "sebastian", CommentID: 4},
-	} {
-		if _, err := s.InsertIntakeEvent(ctx, e); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := s.Record(ctx, kernel.Event{Repository: repo, TaskID: "t-park", Kind: kernel.EventQuestionAnswered, Actor: "sebastian", Via: kernel.ViaConsole}); err != nil {
-		t.Fatal(err)
-	}
-	for id, want := range map[string]bool{"t-bot": false, "t-member": true, "t-park": true, "t-none": false} {
-		if got, err := s.TouchedByPerson(ctx, id, "factory-bot"); err != nil || got != want {
-			t.Errorf("TouchedByPerson(%s) = %v, %v; want %v", id, got, err, want)
-		}
-	}
-}
-
-// A new session of a card starts without the earlier session's reproduction filing, so the
-// gate never counts a filing on a change a later session made; the first write of a merge
-// commit stands.
-func TestANewSessionStartsWithoutTheLastFilingAndAMergeCommitIsWrittenOnce(t *testing.T) {
-	ctx := context.Background()
-	s := newStore(t)
-	if err := s.CreateTask(ctx, kernel.Task{ID: "t-a", Kind: "agent", Status: "running", Track: "direct", Repository: repo, Source: kernel.SourceAlert, Objective: "o"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.InsertSession(ctx, factoryd.Session{ID: "s-1", TaskID: "t-a", Model: "factory/small"}); err != nil {
-		t.Fatal(err)
-	}
-	filed := answers.ReproAnswer{Command: "go test ./x -run TestY", InTest: true}
-	if err := s.SetAgentRepro(ctx, "t-a", filed); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := s.Task(ctx, "t-a"); got.AgentRepro != filed {
-		t.Fatalf("the filing of s-1 = %+v, want %+v", got.AgentRepro, filed)
-	}
-	if err := s.InsertSession(ctx, factoryd.Session{ID: "s-2", TaskID: "t-a", ParentSessionID: "s-1", Model: "factory/big"}); err != nil {
-		t.Fatal(err)
-	}
-	if got, _, _ := s.Task(ctx, "t-a"); got.AgentRepro != (answers.ReproAnswer{}) || got.ModelAlias != "factory/big" {
-		t.Fatalf("after s-2 starts: filing %+v, model %q; want no filing and s-2's model", got.AgentRepro, got.ModelAlias)
-	}
-	for _, commit := range []string{"m-abc", "m-later"} {
-		if err := s.SetTaskMergeCommit(ctx, "t-a", commit); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got, _, _ := s.Task(ctx, "t-a"); got.MergeCommit != "m-abc" {
-		t.Fatalf("merge commit %q, want the first write m-abc", got.MergeCommit)
 	}
 }

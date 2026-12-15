@@ -136,13 +136,6 @@ func (x *replanFx) lines(id, step string) []map[string]any {
 	return out
 }
 
-func (x *replanFx) append(id, step string, detail map[string]any) {
-	x.t.Helper()
-	if err := x.tl.Append(context.Background(), id, step, detail); err != nil {
-		x.t.Fatal(err)
-	}
-}
-
 // deps are the ids task id waits on, sorted.
 func (x *replanFx) deps(id string) []string {
 	x.t.Helper()
@@ -153,16 +146,6 @@ func (x *replanFx) deps(id string) []string {
 	out := make([]string, 0, len(ds))
 	for _, d := range ds {
 		out = append(out, d.TaskID)
-	}
-	slices.Sort(out)
-	return out
-}
-
-// issueDeps are the issue numbers issue n of the repository waits on, sorted.
-func (x *replanFx) issueDeps(n int64) []int64 {
-	var out []int64
-	for _, d := range x.f.Issue(repo, n).DependsOn {
-		out = append(out, d.Number)
 	}
 	slices.Sort(out)
 	return out
@@ -205,41 +188,15 @@ func (x *replanFx) steps(id string) []factoryd.ReplanStep {
 	return out
 }
 
-// closePlan records the close of plan id, as a person's close or the criteria's does.
-func (x *replanFx) closePlan(id string) {
-	x.t.Helper()
-	if _, err := x.pg.Record(context.Background(), kernel.Event{Repository: repo, TaskID: id, Kind: kernel.EventPlanClosed,
-		Actor: "sebastian", Via: kernel.ViaFactoryd}); err != nil {
-		x.t.Fatal(err)
-	}
-}
-
 // callAt is the index of the first call of calls that starts with prefix, -1 for none.
 func replanCallAt(calls []string, prefix string) int {
 	return slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
-}
-
-// tryChild is ReplanChild's activity with its error returned.
-func (x *replanFx) tryChild(id, work string) (factoryd.ReplanChildResult, error) {
-	var out factoryd.ReplanChildResult
-	err := x.activity(factoryd.ActivityReplanChild, &out, id, work)
-	return out, err
 }
 
 // setStatus puts task id in status, with the finish time a final one needs.
 func (x *replanFx) setStatus(id, status string) {
 	x.t.Helper()
 	x.exec(`UPDATE tasks SET status = $2, finished_at = CASE WHEN $2 IN ('done', 'failed', 'closed', 'merged') THEN now() ELSE NULL END WHERE id = $1`, id, status)
-}
-
-// revisions stores plan p's revisions, oldest first.
-func (x *replanFx) revisions(plans ...string) {
-	x.t.Helper()
-	for i, plan := range plans {
-		if _, err := x.pg.AddPlanRevision(context.Background(), "p", json.RawMessage(plan), fmt.Sprint("rev-", i+1)); err != nil {
-			x.t.Fatal(err)
-		}
-	}
 }
 
 // startedAt has card id start against plan revision n.
@@ -255,15 +212,6 @@ func (x *replanFx) card(id, key string, issue int64, status string, revision int
 		PlanKey: key, IssueNumber: issue, Status: "queued", PlanRevision: revision})
 	x.setStatus(id, status)
 	x.putTimeline(id, nil)
-}
-
-func (x *replanFx) stopped() factoryd.ReplanWait {
-	x.t.Helper()
-	var out factoryd.ReplanWait
-	if err := x.activity(factoryd.ActivityReplanStopped, &out, "p"); err != nil {
-		x.t.Fatalf("ReplanStopped: %v", err)
-	}
-	return out
 }
 
 // startCards has c start against revision 1 and adds w (issue 5, waiting for a person, started, s waiting on it too),
@@ -297,48 +245,11 @@ func (x *replanFx) replan(id string, ask factoryd.ReplanAsk) (string, error) {
 	return x.runner.Replan(context.Background(), id, ask)
 }
 
-// pending is plan p in status with revision 2, c started, and a cut's replan pending on its timeline, the plan's issue closed.
-func replanPending(t *testing.T, status string) *replanFx {
-	t.Helper()
-	x := replanWorld(t, status, 2)
-	x.startedAt("c", 1)
-	x.append("p", "replan", map[string]any{"origin": kernel.ReplanCut, "card": "c", "stops": []string{"c"}, "revision": 2})
-	x.f.Close(repo, 1, "alice")
-	return x
-}
-
-// screening gives card id a screening_suspect case at a person with its face on the issue.
-func (x *replanFx) screening(id string) {
+// closePlan records the close of plan id, as a person's close or the criteria's does.
+func (x *replanFx) closePlan(id string) {
 	x.t.Helper()
-	ctx := context.Background()
-	c, _, err := x.pg.OpenCase(ctx, factoryd.Case{TaskID: id, Kind: factoryd.CaseScreeningSuspect, Problem: "the screening found this issue unsafe"})
-	if err != nil {
+	if _, err := x.pg.Record(context.Background(), kernel.Event{Repository: repo, TaskID: id, Kind: kernel.EventPlanClosed,
+		Actor: "sebastian", Via: kernel.ViaFactoryd}); err != nil {
 		x.t.Fatal(err)
 	}
-	if _, err := x.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: "rule", Found: "nothing a rule decides", Outcome: factoryd.StepHandedUp}); err != nil {
-		x.t.Fatal(err)
-	}
-	if err := x.pg.ToHuman(ctx, c.ID); err != nil {
-		x.t.Fatal(err)
-	}
-	if _, err := x.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 3, Actor: kernel.FactoryDecider, CommentID: 606, Outcome: factoryd.StepHandedUp}); err != nil {
-		x.t.Fatal(err)
-	}
-}
-
-// humanCase opens kind's case on task id and hands it to a person.
-func (x *replanFx) humanCase(id string, kind factoryd.CaseKind, problem string) factoryd.Case {
-	x.t.Helper()
-	ctx := context.Background()
-	c, _, err := x.pg.OpenCase(ctx, factoryd.Case{TaskID: id, Kind: kind, Problem: problem})
-	if err != nil {
-		x.t.Fatal(err)
-	}
-	if _, err := x.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: "rule", Found: "nothing a rule decides", Outcome: factoryd.StepHandedUp}); err != nil {
-		x.t.Fatal(err)
-	}
-	if err := x.pg.ToHuman(ctx, c.ID); err != nil {
-		x.t.Fatal(err)
-	}
-	return c
 }

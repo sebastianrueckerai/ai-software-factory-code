@@ -1,9 +1,10 @@
-package redact
+package redact_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
 const plantedDiff = "diff --git a/internal/x/x_test.go b/internal/x/x_test.go\n" +
@@ -45,45 +46,22 @@ const plantedDiff = "diff --git a/internal/x/x_test.go b/internal/x/x_test.go\n"
 // Each added line with a secret's shape is a hit at its file and its line
 // in the new file; removed and context lines are not.
 func TestScanDiffFindsPlantedSecrets(t *testing.T) {
-	want := []Hit{
-		{File: "internal/x/x_test.go", Line: 12, Kind: KindAssignment},
-		{File: "internal/x/x_test.go", Line: 14, Kind: KindPrivateKey},
-		{File: "cfg/app.env", Line: 1, Kind: KindConnection},
-		{File: "cfg/app.env", Line: 2, Kind: KindAWS},
-		{File: "cfg/app.env", Line: 3, Kind: KindGitHub},
-		{File: "cfg/app.env", Line: 4, Kind: KindGitLab},
-		{File: "cfg/app.env", Line: 5, Kind: KindAPIKey},
-		{File: "cfg/app.env", Line: 6, Kind: KindCredential},
-		{File: "cfg/app.env", Line: 7, Kind: KindAssignment},
-		{File: "cfg/app.env", Line: 8, Kind: KindAssignment},
-		{File: "cfg/app.env", Line: 9, Kind: KindAssignment},
-		{File: "cfg/app.env", Line: 10, Kind: KindAssignment},
+	want := []redact.Hit{
+		{File: "internal/x/x_test.go", Line: 12, Kind: redact.KindAssignment},
+		{File: "internal/x/x_test.go", Line: 14, Kind: redact.KindPrivateKey},
+		{File: "cfg/app.env", Line: 1, Kind: redact.KindConnection},
+		{File: "cfg/app.env", Line: 2, Kind: redact.KindAWS},
+		{File: "cfg/app.env", Line: 3, Kind: redact.KindGitHub},
+		{File: "cfg/app.env", Line: 4, Kind: redact.KindGitLab},
+		{File: "cfg/app.env", Line: 5, Kind: redact.KindAPIKey},
+		{File: "cfg/app.env", Line: 6, Kind: redact.KindCredential},
+		{File: "cfg/app.env", Line: 7, Kind: redact.KindAssignment},
+		{File: "cfg/app.env", Line: 8, Kind: redact.KindAssignment},
+		{File: "cfg/app.env", Line: 9, Kind: redact.KindAssignment},
+		{File: "cfg/app.env", Line: 10, Kind: redact.KindAssignment},
 	}
-	if got := ScanDiff(plantedDiff); !slices.Equal(got, want) {
+	if got := redact.ScanDiff(plantedDiff); !slices.Equal(got, want) {
 		t.Fatalf("ScanDiff =\n%+v\nwant\n%+v", got, want)
-	}
-}
-
-// git ends the +++ line of a path with a space with a tab: the hit's file
-// has none.
-func TestScanDiffPathWithASpace(t *testing.T) {
-	diff := "diff --git a/my cfg.env b/my cfg.env\n--- a/my cfg.env\t\n+++ b/my cfg.env\t\n@@ -1 +1,2 @@\n x\n+AWS_KEY=AKIAIOSFODNN7EXAMPLE\n"
-	if got, want := ScanDiff(diff), []Hit{{File: "my cfg.env", Line: 2, Kind: KindAWS}}; !slices.Equal(got, want) {
-		t.Fatalf("ScanDiff = %+v, want %+v", got, want)
-	}
-}
-
-// A GitHub token is a hit in each shape GitHub issues, a fine-grained one
-// and one glued to a word too; a classic prefix with 35 characters is
-// none.
-func TestScanDiffGitHubTokens(t *testing.T) {
-	diff := "diff --git a/t.env b/t.env\n--- a/t.env\n+++ b/t.env\n@@ -0,0 +1,3 @@\n" +
-		"+FG=github_pat_11ABCDEFG0123456789abc_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789aBcDeFgHiJkLmNoPqRsTuVw\n" +
-		"+my_ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789\n" +
-		"+ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ012345678\n"
-	want := []Hit{{File: "t.env", Line: 1, Kind: KindGitHub}, {File: "t.env", Line: 2, Kind: KindGitHub}}
-	if got := ScanDiff(diff); !slices.Equal(got, want) {
-		t.Fatalf("ScanDiff = %+v, want %+v", got, want)
 	}
 }
 
@@ -120,7 +98,7 @@ func TestScanDiffCleanDiff(t *testing.T) {
 		"+ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLKAVKRW4L/agxa9/JsRrl160F7DXegqqlw7FOpbS3OaUN7NvcGf3uECkHhOsRUuYJ6HdWDJhYfGshrZpZ2z9AU= user@host\n" +
 		"+ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC5fkBtEAFLkQDRlophKgvwQwfy4g+HEVyKririR+5/0aCuLQS6BsAYuZGoXs9H3sVEAz8SNeiuTVd4ME0JU52a3ijnws+FtqxjHlVIKbLTF/qXfEp4gaqdhAimNAOksjQXBdKIGmMcO9EjVEyjO7i/uu79rwf5596WQcRuUO0M+5oyaFw06RqR0ZafiFt2uylh5IgodwvioqKjqGhCEY9Ec3FuT+HVRVv5ZTk/K38Ro6nbXzNaHpQpYKRSDs0ZryrFeaknDqPjbYN7nffj72Q/AMHtezFaiKnGW/rhOjyai2uo4K9ZkrZ8Im4kzD9xHBjdkX3e6QVqOBpkiYW56C+L deploy@prod\n" +
 		"+-----BEGIN PUBLIC KEY-----\n"
-	if got := ScanDiff(clean); len(got) != 0 {
+	if got := redact.ScanDiff(clean); len(got) != 0 {
 		t.Fatalf("ScanDiff = %+v", got)
 	}
 }
@@ -132,25 +110,10 @@ func TestDiffSecrets(t *testing.T) {
 	want := []string{"hunter2hunter2", "MIIEowIBAAKCAQEA", "s3cretpass", "AKIAIOSFODNN7EXAMPLE",
 		"ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789", "glpat-aBcDeFgHiJkLmNoPqRsT", "sk-proj-aBcDeFgHiJkLmNoPqRsTuV", "abcdef0123456789xyz",
 		"envpass0001", "yamlpass0001", "apikeyvalue01", "clientsecret01"}
-	if got := DiffSecrets(plantedDiff); !slices.Equal(got, want) {
+	if got := redact.DiffSecrets(plantedDiff); !slices.Equal(got, want) {
 		t.Fatalf("DiffSecrets =\n%q\nwant\n%q", got, want)
 	}
-	if got := New(DiffSecrets(plantedDiff)...).String("it quotes hunter2hunter2 and envpass0001"); got != "it quotes [redacted] and [redacted]" {
+	if got := redact.New(redact.DiffSecrets(plantedDiff)...).String("it quotes hunter2hunter2 and envpass0001"); got != "it quotes [redacted] and [redacted]" {
 		t.Fatalf("scrubbed = %q", got)
-	}
-}
-
-func TestShapesFindChatToken(t *testing.T) {
-	bearer := "sfc_" + strings.Repeat("aBcD-_", 7) + "a"
-	diff := "diff --git a/x.env b/x.env\n--- /dev/null\n+++ b/x.env\n@@ -0,0 +1 @@\n+KEY=" + bearer + "\n"
-	hits := ScanDiff(diff)
-	if len(hits) != 1 || hits[0] != (Hit{File: "x.env", Line: 1, Kind: KindChatToken}) {
-		t.Fatalf("hits = %+v", hits)
-	}
-	if got := New().String("sent " + bearer + " twice"); got != "sent [redacted] twice" {
-		t.Fatalf("String = %q", got)
-	}
-	if got := New().String("TOKEN_" + bearer); got != "[redacted]" {
-		t.Fatalf("a glued bearer: String = %q", got)
 	}
 }

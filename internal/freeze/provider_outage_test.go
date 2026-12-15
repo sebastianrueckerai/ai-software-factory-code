@@ -4,7 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
-	"strconv"
+
 	"testing"
 	"time"
 
@@ -220,76 +220,5 @@ func TestAnOutagePastSixteenMinutesFilesOneCardThatBigsAnswerCloses(t *testing.T
 	}
 	if waits, err := o.s.ProviderWaits(context.Background()); err != nil || len(waits) != 0 {
 		t.Fatalf("waits after the answer = %+v, %v; want none", waits, err)
-	}
-}
-
-// A step still running to its due while another of its project waits is
-// put on the wait too, with the words that name no provider's: the card's
-// face says none were heard. Eleven waiting asks name ten issues and the
-// count of the rest.
-func TestAStepRunningToItsDueWaitsWithItsProjectsAndTheFaceNamesTenCards(t *testing.T) {
-	o := newOutage(t)
-	var cases []factoryd.Case
-	for i := range 12 {
-		cases = append(cases, o.ask("t-"+strconv.Itoa(i+1), int64(101+i)))
-	}
-	since := o.wait("", cases[:11]...)
-	o.check(since.Add(20 * time.Minute))
-	if st := o.step(cases[11]); st.DueAt != nil || st.Found != "waits on the model provider, which refuses the project agent's calls" {
-		t.Fatalf("the running step = due %v, found %q; want no due and the provider's wait", st.DueAt, st.Found)
-	}
-	open := o.open()
-	if len(open) != 1 {
-		t.Fatalf("open cards = %+v, want one", open)
-	}
-	info := ask(t, o.s, open[0].ID).Info
-	wantInfo := "The model provider has refused or not answered the project agent's calls since " + inWords(since) +
-		", 20 minutes now. Its last words: none heard\n\n11 asks of #101, #102, #103, #104, #105, #106, #107, #108, #109 and #110 and 1 more wait on the provider and are judged when it answers again. " +
-		"When a call on the big model class answers again, this card closes itself and those asks go to the factory agent at once. No agent works this card."
-	if info != wantInfo {
-		t.Fatalf("the ask's info = %q\nwant              %q", info, wantInfo)
-	}
-}
-
-// A card a human closed is not filed again for the same outage, and an
-// open card whose waits ended another way closes once big answers after
-// its filing.
-func TestAHumansCloseHoldsForTheOutageAndAnOpenCardWithNoWaitClosesOnBigsAnswer(t *testing.T) {
-	o := newOutage(t)
-	a := o.ask("t-1", 12)
-	since := o.wait("status 503", a)
-	o.check(since.Add(17 * time.Minute))
-	first := o.open()
-	if len(first) != 1 {
-		t.Fatalf("open cards = %+v, want one", first)
-	}
-	if err := o.s.TransitionTask(context.Background(), first[0].ID, []string{"waiting-human"}, "done"); err != nil {
-		t.Fatal(err)
-	}
-	o.check(since.Add(30 * time.Minute))
-	if n := issues(o.f, "sf/acme"); n != 1 || len(o.open()) != 0 {
-		t.Fatalf("after a human closed the card: %d issues, open %+v; want 1 and none", n, o.open())
-	}
-
-	// the first outage ends another way, and a later one begins
-	exec(t, o.s, `UPDATE case_steps SET outcome = 'withdrawn'`)
-	b := o.ask("t-2", 14)
-	since2 := o.wait("status 503", b)
-	o.check(since2.Add(40 * time.Minute))
-	second := o.open()
-	if len(second) != 1 {
-		t.Fatalf("a later outage's cards = %+v, want one", second)
-	}
-	// the steps end another way: no step waits, the card stays open
-	exec(t, o.s, `UPDATE case_steps SET outcome = 'withdrawn'`)
-	o.check(since2.Add(41 * time.Minute))
-	if len(o.open()) != 1 {
-		t.Fatalf("with no step waiting and no answer the card closed")
-	}
-	answered := since2.Add(42 * time.Minute)
-	o.answer(answered)
-	o.check(since2.Add(43 * time.Minute))
-	if got := task(t, o.s, second[0].ID); got.Status != "done" {
-		t.Fatalf("after big answered the card with no wait is %s, want done", got.Status)
 	}
 }

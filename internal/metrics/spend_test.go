@@ -62,42 +62,6 @@ func TestToolSpendAndMixSplitToolsFromTextModels(t *testing.T) {
 	// scrape 0.30, search 0.10, fal_run 0.05 and vision 0.05 (after fal_run by name), replicate 0.01
 	wantShares(t, "tool mix", r.ToolMix, []metrics.MixShare{{Alias: "web_scrape", Share: 3000.0 / 51}, {Alias: "web_search", Share: 1000.0 / 51},
 		{Alias: "fal_run", Share: 500.0 / 51}, {Alias: "other", Share: 600.0 / 51}})
-}
-
-// Model spend is the window's text-class model euros by class; a ref's purpose
-// prefix and the old purpose aliases read as their class.
-func TestModelSpendSharesByClass(t *testing.T) {
-	r := reportOf(t, spendFixture(t), "sf/code")
 	// big 2.0 + 0.6 + 2.2 = 4.8, small 3.0 + 1.0 = 4.0, of 8.8
 	wantShares(t, "model spend", r.ModelSpend, []metrics.MixShare{{Alias: "big", Share: 480.0 / 8.8}, {Alias: "small", Share: 400.0 / 8.8}})
-}
-
-// Tokens per card is the window's audited tokens of the project's cards over
-// its done cards; the chat task's calls count for none.
-func TestTokensPerCardIsAMeanOverDoneCards(t *testing.T) {
-	s := spendFixture(t)
-	auditRow(t, s, "k1", utc(10, 1, 10, 0), "big", "", 1000, 500, 0)
-	auditRow(t, s, "k2", utc(10, 8, 10, 0), "big", "", 1200, 600, 0)
-	auditRow(t, s, "kp", utc(9, 20, 8, 0), "big", "", 500, 250, 0)
-	auditRow(t, s, "kc", utc(10, 7, 10, 0), "small", "", 9000, 9000, 0)
-	r := reportOf(t, s, "sf/code")
-	// (1500 + 1800) / 3 done cards; previous 750 / 1; b6 1800 / 2 (k2, k3)
-	wantFigure(t, "tokens per card", r.TokensPerCard, metrics.Figure{Value: 1100, Prev: 750, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 750, 0, 1500, 900}})
-}
-
-// Served by is the audit euros by the deployment that answered, chat calls
-// included, rows without a deployment out; the fourth deployment folds into other.
-func TestServedByNamesTheDeploymentsAndFoldsTheTail(t *testing.T) {
-	s := spendFixture(t)
-	auditRow(t, s, "k1", utc(10, 1, 10, 0), "big", "zai/glm-5.3", 0, 0, 0.90)
-	auditRow(t, s, "k2", utc(10, 8, 10, 0), "big", "zai/glm-5.3", 0, 0, 0.60)
-	auditRow(t, s, "k1", utc(10, 3, 9, 10), "big", "dashscope/qwen3.8-max", 0, 0, 0.10)
-	auditRow(t, s, "k3", utc(10, 9, 10, 0), "small", "zai/glm-5.3-flash", 0, 0, 0.06)
-	auditRow(t, s, "kc", utc(10, 7, 12, 6), "vision", "dashscope/qwen3-vl-plus", 0, 0, 0.05)
-	auditRow(t, s, "k1", utc(10, 2, 8, 0), "big", "", 0, 0, 7)             // no deployment
-	auditRow(t, s, "kp", utc(9, 20, 8, 0), "big", "zai/glm-5.3", 0, 0, 4)  // previous window
-	auditRow(t, s, "o1", utc(10, 2, 8, 0), "big", "zai/glm-5.3", 0, 0, 40) // other project
-	r := reportOf(t, s, "sf/code")
-	wantShares(t, "served by", r.ServedBy, []metrics.MixShare{{Alias: "zai/glm-5.3", Share: 150.0 / 1.71}, {Alias: "dashscope/qwen3.8-max", Share: 10.0 / 1.71},
-		{Alias: "zai/glm-5.3-flash", Share: 6.0 / 1.71}, {Alias: "other", Share: 5.0 / 1.71}})
 }

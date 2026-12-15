@@ -53,10 +53,6 @@ func FactoryStack() policy.ImageSpec {
 	}
 }
 
-// sandboxIncidental are the image's packages that are no tool the agent
-// is told about.
-var sandboxIncidental = []string{"ca-certificates", "tzdata", "xz-utils", "libc6-dev", "libpq5", "postgresql-common", "postgresql-client-common"}
-
 // SandboxFacts is the brief's statement of what the sandbox has and
 // reaches: the factory's image for a nil m, else the base's tools, m's and
 // m's registries. The names are those the sandbox's egress policy and DNS

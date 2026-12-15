@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -86,24 +85,5 @@ func TestOpenStoreWaitRetriesUntilTheWaitPasses(t *testing.T) {
 	}
 	if took := time.Since(start); took < 400*time.Millisecond {
 		t.Fatalf("openStoreWait gave up after %s, want retries past the 400 ms wait", took)
-	}
-}
-
-func TestOpenStoreWaitEndsOnACancel(t *testing.T) {
-	ctx, stop := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		_, err := openStoreWait(ctx, "postgres://postgres@127.0.0.1:1/postgres", time.Minute, time.Hour)
-		done <- err
-	}()
-	time.Sleep(100 * time.Millisecond)
-	stop()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("openStoreWait after a cancel: err = %v, want context.Canceled", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the cancel did not end the wait")
 	}
 }

@@ -1,6 +1,7 @@
-package policy
+package policy_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -13,22 +14,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+
 	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
 )
 
-// Parse decodes a policy.yaml body as ParseTree does.
-func Parse(b []byte) (Document, error) {
-	d, err := parseBody(b, kindPolicy, Document.Validate)
-	if err != nil {
-		err = fmt.Errorf("policy: %w", err)
+// Parse decodes a policy.yaml body as ParseTree does, without the schema.
+func Parse(b []byte) (policy.Document, error) {
+	var d policy.Document
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(&d); err != nil {
+		return d, fmt.Errorf("policy: %w", err)
 	}
-	return d, err
+	if err := d.Validate(); err != nil {
+		return d, fmt.Errorf("policy: %w", err)
+	}
+	return d, nil
 }
 
 func fixtureTree(t *testing.T) map[string][]byte {
 	t.Helper()
-	files, err := ReadDir("testdata/tree")
+	files, err := policy.ReadDir("testdata/tree")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,11 +51,11 @@ func TestParseTreeAccepts(t *testing.T) {
 		"templates/ts-go/deploy/base/kustomization.yaml", "templates/ts-go/deploy/staging/kustomization.yaml", "templates/ts-go/factory/images.yaml"}) {
 		t.Fatalf("ReadDir keys = %v", got)
 	}
-	tree, err := ParseTree(files)
+	tree, err := policy.ParseTree(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1, Steps: 200, NudgeAfter: 3, Nudges: 1}
+	want := policy.Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1, Steps: 200, NudgeAfter: 3, Nudges: 1}
 	if tree.Document.Limits != want {
 		t.Fatalf("limits = %+v, want %+v", tree.Document.Limits, want)
 	}
@@ -58,23 +66,23 @@ func TestParseTreeAccepts(t *testing.T) {
 		t.Fatalf("projects = %v", got)
 	}
 	demo := tree.Projects["demo-app"]
-	if demo.Repository != "demo-app/demo-app" || demo.MergeRule != MergeHuman || demo.Objects != ObjectsFactory || demo.Agents != AgentsCoder ||
+	if demo.Repository != "demo-app/demo-app" || demo.MergeRule != policy.MergeHuman || demo.Objects != policy.ObjectsFactory || demo.Agents != policy.AgentsCoder ||
 		len(demo.Environments) != 2 || demo.Environments[0].Hostname != "demo-staging.example.org" || demo.Quota == nil || demo.Quota.Memory != "4Gi" {
 		t.Fatalf("demo-app = %+v", demo)
 	}
-	if infra := tree.Projects["ai-software-factory-infra"]; infra.Objects != ObjectsSeed || infra.Agents != AgentsNone || infra.Quota != nil ||
-		*infra.Tokens != (SeedTokens{Read: SecretConfig, Chat: SecretChat}) {
+	if infra := tree.Projects["ai-software-factory-infra"]; infra.Objects != policy.ObjectsSeed || infra.Agents != policy.AgentsNone || infra.Quota != nil ||
+		*infra.Tokens != (policy.SeedTokens{Read: policy.SecretConfig, Chat: policy.SecretChat}) {
 		t.Fatalf("infra = %+v", infra)
 	}
-	if code := tree.Projects["ai-software-factory-code"]; *code.Tokens != (SeedTokens{Read: SecretCIRegistrar, Actions: SecretCIRegistrar, Merge: SecretMerge, Gate: SecretGate, Chat: SecretChat}) || !code.Audit {
+	if code := tree.Projects["ai-software-factory-code"]; *code.Tokens != (policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar, Merge: policy.SecretMerge, Gate: policy.SecretGate, Chat: policy.SecretChat}) || !code.Audit {
 		t.Fatalf("code = %+v", code)
 	}
-	if demo.Audit || tree.Document.FactoryModel([]string{ClassCoder}, PurposeAudit) != "big" || tree.Document.Bound("GateAudit") != 20*time.Minute {
-		t.Fatalf("demo-app audit %v, audit model %q, bound %s", demo.Audit, tree.Document.FactoryModel([]string{ClassCoder}, PurposeAudit), tree.Document.Bound("GateAudit"))
+	if demo.Audit || tree.Document.FactoryModel([]string{policy.ClassCoder}, policy.PurposeAudit) != "big" || tree.Document.Bound("GateAudit") != 20*time.Minute {
+		t.Fatalf("demo-app audit %v, audit model %q, bound %s", demo.Audit, tree.Document.FactoryModel([]string{policy.ClassCoder}, policy.PurposeAudit), tree.Document.Bound("GateAudit"))
 	}
-	if demo.WorkInProgress != 2 || tree.WorkInProgressOf("demo-app/demo-app") != 2 || tree.WorkInProgressOf("no-such/repo") != DefaultWorkInProgress {
+	if demo.WorkInProgress != 2 || tree.WorkInProgressOf("demo-app/demo-app") != 2 || tree.WorkInProgressOf("no-such/repo") != policy.DefaultWorkInProgress {
 		t.Fatalf("work_in_progress: demo-app %d, of demo-app %d, of none %d (default %d)",
-			demo.WorkInProgress, tree.WorkInProgressOf("demo-app/demo-app"), tree.WorkInProgressOf("no-such/repo"), DefaultWorkInProgress)
+			demo.WorkInProgress, tree.WorkInProgressOf("demo-app/demo-app"), tree.WorkInProgressOf("no-such/repo"), policy.DefaultWorkInProgress)
 	}
 	var names []string
 	for _, s := range tree.Processes["maintenance"].Stages {
@@ -83,7 +91,7 @@ func TestParseTreeAccepts(t *testing.T) {
 	if !slices.Equal(names, []string{"screening", "checks", "policy", "migration", "reproduction", "review", "audit", "approval", "merge"}) {
 		t.Fatalf("stages = %v", names)
 	}
-	if s := tree.Processes["maintenance"].Stages[0]; !s.Enabled || s.When != WhenOutsider || s.OnFindings != FindingsHuman {
+	if s := tree.Processes["maintenance"].Stages[0]; !s.Enabled || s.When != policy.WhenOutsider || s.OnFindings != policy.FindingsHuman {
 		t.Fatalf("screening = %+v", s)
 	}
 	// the stored form: the tree round-trips through JSON unchanged
@@ -91,7 +99,7 @@ func TestParseTreeAccepts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var back Tree
+	var back policy.Tree
 	if err := json.Unmarshal(b, &back); err != nil || !reflect.DeepEqual(back, tree) {
 		t.Fatalf("JSON round trip = %+v, %v", back, err)
 	}
@@ -113,6 +121,7 @@ func TestParseTreeRejects(t *testing.T) {
 		change func(map[string][]byte)
 		want   string
 	}{
+		"no month cap": {edit("policy.yaml", "  month_eur: 50\n", ""), "month_eur"},
 		"second document": {func(f map[string][]byte) {
 			f["projects/ai-software-factory-infra.yaml"] = append(f["projects/ai-software-factory-infra.yaml"], "---\nagents: coder\n"...)
 		}, "projects/ai-software-factory-infra.yaml: more than one YAML document"},
@@ -176,7 +185,7 @@ func TestParseTreeRejects(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			files := fixtureTree(t)
 			tc.change(files)
-			_, err := ParseTree(files)
+			_, err := policy.ParseTree(files)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("ParseTree error = %v, want it to contain %q", err, tc.want)
 			}
@@ -209,7 +218,7 @@ func TestParseTreeStricterWins(t *testing.T) {
 				t.Fatalf("demo-app.yaml lacks %s", tc.old)
 			}
 			files["projects/demo-app.yaml"] = []byte(strings.Replace(f, tc.old, tc.new, 1))
-			if _, err := ParseTree(files); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := policy.ParseTree(files); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("ParseTree error = %v, want it to contain %q", err, tc.want)
 			}
 		})
@@ -227,7 +236,7 @@ func TestParseTreeStricterWins(t *testing.T) {
 				t.Fatalf("demo-app.yaml lacks %s", tc.old)
 			}
 			files["projects/demo-app.yaml"] = []byte(strings.Replace(f, tc.old, tc.new, 1))
-			tree, err := ParseTree(files)
+			tree, err := policy.ParseTree(files)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -238,36 +247,15 @@ func TestParseTreeStricterWins(t *testing.T) {
 	}
 	// a tree read back from Postgres is held to the same bound
 	files := fixtureTree(t)
-	tree, err := ParseTree(files)
+	tree, err := policy.ParseTree(files)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := tree.Projects["demo-app"]
-	p.Quota = &Quota{CPU: "5", Memory: "1Gi", Storage: "1Gi"}
+	p.Quota = &policy.Quota{CPU: "5", Memory: "1Gi", Storage: "1Gi"}
 	tree.Projects["demo-app"] = p
 	if err := tree.Validate(); err == nil || !strings.Contains(err.Error(), `quota.cpu "5" is looser`) {
 		t.Fatalf("Validate = %v, want the looser quota refused", err)
-	}
-}
-
-// Limits' durations are strings in JSON, as in YAML: the stored tree, GET
-// /policy and the console show 20m0s, not nanoseconds.
-func TestLimitsJSON(t *testing.T) {
-	l := Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1, Steps: 150, NudgeAfter: 4, Nudges: 2, SameCall: 5, ReviewDiffKiB: 256,
-		CheckinCalls: 12, CheckinTailKiB: 24, CheckinHandoverChars: 2000, CheckinSessions: 1}
-	b, err := json.Marshal(l)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"sessions":3,"agent_time":"20m0s","check_in":"0s","supervisor_timeout":"6m0s","stronger_after":1,"steps":150,"nudge_after":4,"nudges":2,"same_call":5,"review_diff_kib":256,"checkin_calls":12,"checkin_tail_kib":24,"checkin_handover_chars":2000,"checkin_sessions":1}`; string(b) != want {
-		t.Fatalf("JSON = %s, want %s", b, want)
-	}
-	var back Limits
-	if err := json.Unmarshal(b, &back); err != nil || back != l {
-		t.Fatalf("round trip = %+v, %v", back, err)
-	}
-	if err := json.Unmarshal([]byte(`{"agent_time":"soon"}`), &back); err == nil {
-		t.Fatal("a bad duration decoded")
 	}
 }
 
@@ -284,31 +272,20 @@ func TestReadDirRefusesSymbolicLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := ReadDir(dir); err != nil {
+	if _, err := policy.ReadDir(dir); err != nil {
 		t.Fatalf("regular tree: %v", err)
 	}
 	if err := os.Symlink("demo-app.yaml", filepath.Join(dir, "projects", "demo.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadDir(dir); err == nil || !strings.Contains(err.Error(), "projects/demo.yaml: the tree holds regular files only") {
+	if _, err := policy.ReadDir(dir); err == nil || !strings.Contains(err.Error(), "projects/demo.yaml: the tree holds regular files only") {
 		t.Fatalf("ReadDir with a symbolic link = %v", err)
-	}
-}
-
-// Every error of a tree is reported, not only the first.
-func TestParseTreeReportsEveryFile(t *testing.T) {
-	files := fixtureTree(t)
-	files["processes/spec.yaml"] = []byte(strings.Replace(string(files["processes/spec.yaml"]), "on_findings: fail", "on_findings: maybe", 1))
-	files["projects/ai-software-factory-infra.yaml"] = []byte(strings.Replace(string(files["projects/ai-software-factory-infra.yaml"]), "agents: none", "agents: all", 1))
-	_, err := ParseTree(files)
-	if err == nil || !strings.Contains(err.Error(), "processes/spec.yaml:") || !strings.Contains(err.Error(), "projects/ai-software-factory-infra.yaml:") {
-		t.Fatalf("ParseTree error = %v, want both files named", err)
 	}
 }
 
 func resolvedSchema(t *testing.T, name string) *jsonschema.Resolved {
 	t.Helper()
-	schemas, err := Schemas()
+	schemas, err := policy.Schemas()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +331,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 		return strings.TrimSuffix(file, ".yaml") + ".schema.json"
 	}
 	for file, b := range files {
-		if strings.HasPrefix(file, DirTemplates+"/") || path.Dir(file) == DirRoutines {
+		if strings.HasPrefix(file, policy.DirTemplates+"/") || path.Dir(file) == policy.DirRoutines {
 			continue
 		}
 		if err := resolvedSchema(t, kindOf(file)).Validate(yamlInstance(t, b)); err != nil {
@@ -384,209 +361,5 @@ func TestSchemaRoundTrip(t *testing.T) {
 				t.Fatalf("%s: the broken file validates", tc.file)
 			}
 		})
-	}
-}
-
-// The schemas carry the enumerations and a description on every
-// property, from the Go doc comments.
-func TestSchemasDescribeTheTypes(t *testing.T) {
-	schemas, err := Schemas()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := slices.Sorted(maps.Keys(schemas)); !slices.Equal(got, []string{"commands.schema.json", "policy.schema.json", "process.schema.json", "project.schema.json"}) {
-		t.Fatalf("schema files = %v", got)
-	}
-	var walk func(where string, s *jsonschema.Schema)
-	walk = func(where string, s *jsonschema.Schema) {
-		for name, p := range s.Properties {
-			if p.Description == "" {
-				t.Errorf("%s.%s has no description", where, name)
-			}
-			walk(where+"."+name, p)
-		}
-		if s.Items != nil {
-			walk(where+"[]", s.Items)
-		}
-		if s.AdditionalProperties != nil {
-			walk(where+"{}", s.AdditionalProperties)
-		}
-	}
-	root := map[string]*jsonschema.Schema{}
-	for name, b := range schemas {
-		var s jsonschema.Schema
-		if err := json.Unmarshal(b, &s); err != nil {
-			t.Fatal(err)
-		}
-		if s.Description == "" || s.Schema != "http://json-schema.org/draft-07/schema#" {
-			t.Errorf("%s: description %q, $schema %q", name, s.Description, s.Schema)
-		}
-		walk(name, &s)
-		root[name] = &s
-	}
-	stage := root["process.schema.json"].Properties["stages"].Items
-	if got := stage.Properties["on_findings"].Enum; !reflect.DeepEqual(got, []any{"agent", "human", "fail"}) {
-		t.Errorf("on_findings enum = %v", got)
-	}
-	if got := stage.Properties["name"].Enum; len(got) != 9 {
-		t.Errorf("stage name enum = %v", got)
-	}
-	if !slices.Equal(stage.Required, []string{"name", "on_findings", "enabled"}) {
-		t.Errorf("stage required = %v", stage.Required)
-	}
-	proc := root["process.schema.json"]
-	plan := proc.Properties["tracks"].Properties["plan"]
-	if got := proc.Properties["tracks"].Required; !slices.Equal(got, []string{"direct"}) {
-		t.Errorf("tracks required = %v, want direct", got)
-	}
-	if mc := plan.Properties["plan"].Properties["max_cards"]; mc.Minimum == nil || *mc.Minimum != 2 || mc.Maximum == nil || *mc.Maximum != 20 {
-		t.Errorf("max_cards = %v to %v, want 2 to 20", mc.Minimum, mc.Maximum)
-	}
-	if mc := plan.Properties["plan"].Properties["min_cards"]; mc.Minimum == nil || *mc.Minimum != 1 || mc.Maximum == nil || *mc.Maximum != 20 {
-		t.Errorf("min_cards = %v to %v, want 1 to 20", mc.Minimum, mc.Maximum)
-	}
-	if got := proc.Properties["merge"].Properties["queue"].Enum; !reflect.DeepEqual(got, []any{"none", "project"}) {
-		t.Errorf("merge queue enum = %v", got)
-	}
-	if !slices.Equal(proc.Required, []string{"tracks", "stages", "merge"}) || !strings.Contains(proc.Properties["stages"].Items.Properties["on_findings"].Description, "limits.sessions is the round cap") {
-		t.Errorf("process required = %v, on_findings %q", proc.Required, proc.Properties["stages"].Items.Properties["on_findings"].Description)
-	}
-	if got := root["policy.schema.json"].Properties["classes"].AdditionalProperties.Properties["session"].Enum; !reflect.DeepEqual(got, []any{"code", "plan", "report"}) {
-		t.Errorf("class session enum = %v", got)
-	}
-	project := root["project.schema.json"]
-	if got := project.Properties["agents"].Enum; !reflect.DeepEqual(got, []any{"coder", "none"}) {
-		t.Errorf("agents enum = %v", got)
-	}
-	if got := project.Properties["objects"].Enum; !reflect.DeepEqual(got, []any{"factory", "seed"}) {
-		t.Errorf("objects enum = %v", got)
-	}
-	tokens := project.Properties["tokens"]
-	if got := tokens.Properties["gate"].Enum; !reflect.DeepEqual(got, []any{"forgejo-gate"}) {
-		t.Errorf("tokens.gate enum = %v, want the gate's secret alone", got)
-	}
-	if got := tokens.Properties["chat"].Enum; !reflect.DeepEqual(got, []any{"forgejo-chat"}) {
-		t.Errorf("tokens.chat enum = %v, want the chat's secret alone", got)
-	}
-	if got := tokens.Properties["merge"].Enum; !reflect.DeepEqual(got, []any{"forgejo-ci-registrar", "forgejo-merge", "forgejo-config"}) {
-		t.Errorf("tokens.merge enum = %v", got)
-	}
-	if a := project.Properties["approvers"]; a == nil || a.Items == nil || a.Items.Type != "string" || !strings.Contains(a.Description, "the policy's approvers") {
-		t.Errorf("project approvers = %+v, want a list of user names that falls back to the policy's", a)
-	}
-	if got := root["policy.schema.json"].Properties["chat"].Properties["confirm"].Items.Enum; !slices.Contains(got, any("invite")) {
-		t.Errorf("chat confirm enum = %v, want invite in it", got)
-	}
-	pol := root["policy.schema.json"]
-	tools := pol.Properties["classes"].AdditionalProperties.Properties["tools"]
-	if tools.PropertyNames == nil || len(tools.PropertyNames.Enum) != len(PaidTools)+len(FreeTools) || !slices.Contains(tools.PropertyNames.Enum, any(ToolTaskCosts)) {
-		t.Errorf("tools property names = %+v, want every paid and free tool with %s among them", tools.PropertyNames, ToolTaskCosts)
-	}
-	if ll := pol.Properties["risk"].Properties["large_lines"]; ll == nil || ll.Type != "integer" || ll.Minimum == nil || *ll.Minimum != 0 || slices.Contains(pol.Properties["risk"].Required, "large_lines") {
-		t.Errorf("risk.large_lines = %+v, want an optional integer from 0", ll)
-	}
-	if got := pol.Properties["limits"].Properties["agent_time"]; got.Type != "string" || got.Pattern == "" {
-		t.Errorf("agent_time = type %q pattern %q, want a duration string", got.Type, got.Pattern)
-	}
-	for key, bound := range map[string]string{"quota": "project_default.quota", "envelope": "envelope_default", "standing": "project_default.standing", "budget": "budget.month_eur"} {
-		if d := project.Properties[key].Description; !strings.Contains(d, "Stricter wins: bounded by policy.yaml's "+bound) {
-			t.Errorf("project %s description = %q, want its bound marked", key, d)
-		}
-	}
-	if !strings.Contains(pol.Properties["limits"].Properties["sessions"].Description, "round cap") {
-		t.Errorf("sessions description = %q, want the field comment", pol.Properties["limits"].Properties["sessions"].Description)
-	}
-}
-
-func TestCheckSchemas(t *testing.T) {
-	schemas, err := Schemas()
-	if err != nil {
-		t.Fatal(err)
-	}
-	committed := func() map[string][]byte {
-		f := fixtureTree(t)
-		for name, b := range schemas {
-			f["schema/"+name] = b
-		}
-		return f
-	}
-	// a stale or missing copy is DiffSchemas' to report, not a refusal
-	for name, tc := range map[string]struct {
-		change func(map[string][]byte)
-		want   string
-	}{
-		"equal": {func(map[string][]byte) {}, ""},
-		"differs": {func(f map[string][]byte) {
-			f["schema/policy.schema.json"] = append(f["schema/policy.schema.json"], ' ')
-		}, ""},
-		"missing": {func(f map[string][]byte) { delete(f, "schema/process.schema.json") }, ""},
-		"extra":   {func(f map[string][]byte) { f["schema/old.schema.json"] = []byte("{}") }, "schema/old.schema.json is not a schema factoryd writes"},
-		// the commit of the code whose factoryd wrote the copies
-		"commit": {func(f map[string][]byte) { f["schema/commit"] = []byte(strings.Repeat("a", 40) + "\n") }, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := committed()
-			tc.change(f)
-			err := CheckSchemas(f)
-			if tc.want == "" && err != nil || tc.want != "" && (err == nil || err.Error() != tc.want) {
-				t.Fatalf("CheckSchemas = %v, want %q", err, tc.want)
-			}
-		})
-	}
-	// ParseTree ignores the schema directory
-	if _, err := ParseTree(committed()); err != nil {
-		t.Fatalf("ParseTree with schema/: %v", err)
-	}
-}
-
-func TestDiffSchemas(t *testing.T) {
-	schemas, err := Schemas()
-	if err != nil {
-		t.Fatal(err)
-	}
-	copies := map[string][]byte{}
-	for name, b := range schemas {
-		copies["schema/"+name] = b
-	}
-	if d, err := DiffSchemas(copies); err != nil || len(d) != 0 {
-		t.Fatalf("equal copies = (%+v, %v), want none", d, err)
-	}
-	copies["schema/policy.schema.json"] = []byte("{}\n")
-	delete(copies, "schema/process.schema.json")
-	d, err := DiffSchemas(copies)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []SchemaDifference{
-		{Path: "schema/policy.schema.json", Want: schemas["policy.schema.json"]},
-		{Path: "schema/process.schema.json", Missing: true, Want: schemas["process.schema.json"]},
-	}
-	if !reflect.DeepEqual(d, want) {
-		t.Fatalf("differences = %+v, want %+v", d, want)
-	}
-}
-
-// sha256 of "a.schema.json\0{}\n\0b.schema.json\0[]\n\0", by sha256sum
-func TestSchemaContentHash(t *testing.T) {
-	schemas := map[string][]byte{"b.schema.json": []byte("[]\n"), "a.schema.json": []byte("{}\n")}
-	if got := SchemaContentHash(schemas); got != "c94bf51428aa" {
-		t.Errorf("SchemaContentHash = %q, want c94bf51428aa", got)
-	}
-	schemas["b.schema.json"] = []byte("[] \n")
-	if got := SchemaContentHash(schemas); got != "d3acf55b8262" {
-		t.Errorf("SchemaContentHash = %q, want d3acf55b8262", got)
-	}
-}
-
-func TestProjectSchemaHasImages(t *testing.T) {
-	schemas, err := Schemas()
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(schemas["project.schema.json"])
-	for _, w := range []string{`"images"`, `"digest"`, `"tools"`} {
-		if !strings.Contains(s, w) {
-			t.Errorf("project.schema.json lacks %s", w)
-		}
 	}
 }

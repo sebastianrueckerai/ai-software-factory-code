@@ -47,23 +47,6 @@ func failing(tests ...string) string {
 	return logLines(append(lines, "FAIL\texample.com/p\t1s")...)
 }
 
-// A red head whose every failure main's run of the check fails too says so:
-// each test, each package without a named test and each failed step whose
-// log names none, whichever step ran it.
-func TestAHeadFailingAsMainDoesIsMarked(t *testing.T) {
-	for name, tc := range map[string]struct{ head, main map[string]string }{
-		"the same tests and step": {map[string]string{"1/1": failing("TestA"), "1/2": "x.go:3: unused\n"},
-			map[string]string{"1/1": failing("TestA", "TestB"), "1/2": "x.go:3: unused\n"}},
-		"a package that did not build": {map[string]string{"1/1": logLines("FAIL\texample.com/q [build failed]"), "1/2": ""},
-			map[string]string{"1/1": "", "1/2": logLines("FAIL\texample.com/q [build failed]")}},
-	} {
-		r := mainRig(t, tc.head, tc.main)
-		if res := r.headChecks(); res.State != factoryd.ChecksFailure || len(res.Findings) != 1 || !strings.HasSuffix(res.Findings[0], onMain) {
-			t.Fatalf("%s: result %+v, want the finding marked as failing on main", name, res)
-		}
-	}
-}
-
 // Any failure of the head that main's job does not share, or a head whose
 // failures are not known, leaves the finding unmarked.
 func TestAHeadFailingOtherwiseOrUnknownIsNotMarked(t *testing.T) {

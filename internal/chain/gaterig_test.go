@@ -1,7 +1,6 @@
 package chain_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -205,18 +204,6 @@ func (r *gateRig) requests(method, path string) int {
 	return n
 }
 
-// await waits until cond holds, at most 20 s.
-func await(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	end := time.Now().Add(20 * time.Second)
-	for !cond() {
-		if time.Now().After(end) {
-			t.Fatalf("waited 20s for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
 // activity runs activity name on the runner, the activity's context a child
 // of ctx.
 func (r *gateRig) activity(ctx context.Context, name string, args ...any) (converter.EncodedValue, error) {
@@ -270,11 +257,6 @@ func (r *gateRig) after(n int, method, path string, fn func()) {
 // rerunPath is the path of the rerun of job id.
 func (r *gateRig) rerunPath(id int64) string {
 	return fmt.Sprintf("/api/v1/repos/%s/actions/jobs/%d/rerun", r.repo, id)
-}
-
-// statusPath is the path of the combined status of the card's head.
-func (r *gateRig) statusPath() string {
-	return "/api/v1/repos/" + r.repo + "/commits/" + r.head + "/status"
 }
 
 // uuid is the registration UUID of the rig's n-th runner.
@@ -347,16 +329,4 @@ func logLines(lines ...string) string {
 		fmt.Fprintf(&b, "2026-11-10T10:48:4%d.1723690Z %s\n", i%10, l)
 	}
 	return b.String()
-}
-
-// stall answers a job log with its lines, then holds the answer open
-// until the client goes.
-func stall(lines string) http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
-		bw := bufio.NewWriter(w)
-		_, _ = bw.WriteString(lines)
-		_ = bw.Flush()
-		w.(http.Flusher).Flush()
-		<-req.Context().Done()
-	}
 }

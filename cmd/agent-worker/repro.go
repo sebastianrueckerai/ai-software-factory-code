@@ -27,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/procgroup"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -451,7 +452,7 @@ func overlayTests(w workerEnv, scratch, sha, pkg, dir string) error {
 		return err
 	}
 	defer root.Close()
-	entries, err := fs.ReadDir(root.FS(), pkg)
+	entries, err := fs.ReadDir(inroot.FS(root), pkg)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -663,7 +664,7 @@ func declaringDirs(root *os.Root, name string) ([]string, error) {
 	decl := []byte("\nfunc " + name + "(")
 	var dirs []string
 	found := map[string]bool{}
-	err := fs.WalkDir(root.FS(), ".", func(file string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(inroot.FS(root), ".", func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -722,7 +723,7 @@ func collect(run *harness.ProofRun, own string) {
 		line, _ = json.Marshal(harness.WorkerEnvelope{Type: "proof", Proof: run})
 	}
 	room := maxProofLine - len(line)
-	entries, _ := fs.ReadDir(root.FS(), "artifacts")
+	entries, _ := fs.ReadDir(inroot.FS(root), "artifacts")
 	dropped := 0
 	for _, d := range entries {
 		if !d.Type().IsRegular() {
@@ -772,7 +773,7 @@ func cutArtifact(b []byte) []byte {
 // openRegular opens name in root with flag, a regular file: a FIFO there
 // blocks neither a read nor a write.
 func openRegular(root *os.Root, name string, flag int) (*os.File, error) {
-	f, err := root.OpenFile(name, flag|syscall.O_NONBLOCK, 0o600)
+	f, err := inroot.Open(root, name, flag|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -840,11 +841,14 @@ func writeRegular(dir, name, content string) error {
 	if err := tree.MkdirAll(filepath.Dir(name), 0o750); err != nil {
 		return err
 	}
-	f, err := openRegular(tree, name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	// truncated past the open's check, so a refused file outside keeps its bytes
+	f, err := openRegular(tree, name, os.O_WRONLY|os.O_CREATE)
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString(content)
+	if err = f.Truncate(0); err == nil {
+		_, err = f.WriteString(content)
+	}
 	return errors.Join(err, f.Close())
 }
 

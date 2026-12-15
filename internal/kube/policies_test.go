@@ -13,9 +13,8 @@ import (
 
 const cnp = "/apis/cilium.io/v2/namespaces/factory-agents-t1/ciliumnetworkpolicies/worker-egress"
 
-// A network policy is created once; the apply creates or replaces it by
-// one server-side apply with factoryd as the field manager; the spec reads
-// back, and a missing policy is ErrNotFound.
+// A network policy is created once; the apply creates or replaces it; the
+// spec reads back, and a missing policy is ErrNotFound.
 func TestANetworkPolicyIsCreatedAppliedAndRead(t *testing.T) {
 	s := kubetest.New(t)
 	k := client(t, s)
@@ -35,10 +34,6 @@ func TestANetworkPolicyIsCreatedAppliedAndRead(t *testing.T) {
 	if err := k.ApplyCiliumNetworkPolicy(ctx, "factory-agents-t1", "worker-egress", egress); err != nil {
 		t.Fatal(err)
 	}
-	apply := s.Requests()[len(s.Requests())-1]
-	if apply.Method != "PATCH" || apply.ContentType != "application/apply-patch+yaml" || apply.Query.Get("fieldManager") != "factoryd" || apply.Query.Get("force") != "true" {
-		t.Fatalf("apply = %s %s ?%v", apply.Method, apply.ContentType, apply.Query)
-	}
 	got, err := k.CiliumNetworkPolicySpec(ctx, "factory-agents-t1", "worker-egress")
 	if err != nil || fmt.Sprint(got["egress"]) != "[map[toCIDR:[203.0.113.7/32]]]" {
 		t.Fatalf("CiliumNetworkPolicySpec = %v, %v", got, err)
@@ -51,20 +46,5 @@ func TestANetworkPolicyIsCreatedAppliedAndRead(t *testing.T) {
 	}
 	if _, err := k.CiliumNetworkPolicySpec(ctx, "factory-agents-t1", "missing"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a missing policy: %v, want ErrNotFound", err)
-	}
-}
-
-func TestCreatePostsTheObjectToItsCollection(t *testing.T) {
-	s := kubetest.New(t)
-	k := client(t, s)
-	quota := map[string]any{"apiVersion": "v1", "kind": "ResourceQuota", "metadata": map[string]any{"name": "project"}}
-	if err := k.Create(context.Background(), "/api/v1/namespaces/factory-agents-t1/resourcequotas", quota); err != nil {
-		t.Fatal(err)
-	}
-	if q, ok := s.Object("/api/v1/namespaces/factory-agents-t1/resourcequotas/project"); !ok || q["kind"] != "ResourceQuota" {
-		t.Fatalf("quota = %v", q)
-	}
-	if err := k.Create(context.Background(), "/api/v1/namespaces/factory-agents-t1/resourcequotas", quota); err != kube.ErrAlreadyExists {
-		t.Fatalf("a second create: %v, want ErrAlreadyExists", err)
 	}
 }

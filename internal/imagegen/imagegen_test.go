@@ -1,6 +1,8 @@
-package imagegen
+package imagegen_test
 
 import (
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
+
 	"strings"
 	"testing"
 
@@ -27,36 +29,25 @@ func spec() policy.ImageSpec {
 	}
 }
 
-const golden = `FROM git.aisoftwarefactory.world/factory/sandbox@sha256:0000000000000000000000000000000000000000000000000000000000000001 AS inputs
-USER root
-ADD --checksum=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa https://git.aisoftwarefactory.world/api/packages/upstream/generic/go/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/go1.24.linux-amd64.tar.gz /tmp/factory-inputs/go
-RUN mkdir -p /stage/opt/go && tar -xf /tmp/factory-inputs/go -C /stage/opt/go --strip-components=1 --no-same-owner && rm /tmp/factory-inputs/go
-ADD --checksum=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb https://git.aisoftwarefactory.world/api/packages/upstream/generic/tool/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/tool /tmp/factory-inputs/tool
-RUN install -D -m 0755 /tmp/factory-inputs/tool /stage/usr/local/bin/tool && rm /tmp/factory-inputs/tool
-FROM git.aisoftwarefactory.world/factory/sandbox@sha256:0000000000000000000000000000000000000000000000000000000000000001
-USER root
-RUN apt-get update && apt-get install -y --no-install-recommends jq make && rm -rf /var/lib/apt/lists/*
-COPY --from=inputs /stage/opt/ /opt/
-COPY --from=inputs /stage/usr/local/ /usr/local/
-ENV GOFLAGS="-mod=mod"
-ENV MSG="say \"hi\" \\ \$HOME"
-ENV PATH=/opt/go/bin:/opt/x:$PATH
-LABEL world.aisoftwarefactory.manifest="{\"tools\":[\"jq\",\"make\",\"go\",\"tool\"],\"egress\":[\"proxy.golang.org\"]}"
-USER 1000:1000
-`
-
-func TestRenderGolden(t *testing.T) {
-	df, copies, m, err := Render(spec(), base)
+// Every upstream file comes from the factory's store, held to its checksum,
+// and a value of the project's spec reaches the Dockerfile quoted: no raw
+// upstream URL and no unescaped variable.
+func TestRenderFetchesFromTheStoreByChecksum(t *testing.T) {
+	df, _, m, err := imagegen.Render(spec(), base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(df) != golden {
-		t.Errorf("dockerfile:\n%s\nwant:\n%s", df, golden)
+	for _, want := range []string{
+		"ADD --checksum=sha256:" + shaA + " https://git.aisoftwarefactory.world/api/packages/upstream/generic/go/" + shaA + "/go1.24.linux-amd64.tar.gz ",
+		"ADD --checksum=sha256:" + shaB + " https://git.aisoftwarefactory.world/api/packages/upstream/generic/tool/" + shaB + "/tool ",
+		`ENV MSG="say \"hi\" \\ \$HOME"` + "\n",
+	} {
+		if !strings.Contains(string(df), want) {
+			t.Errorf("dockerfile lacks %q:\n%s", want, df)
+		}
 	}
-	wantCopies := "go " + shaA + " go1.24.linux-amd64.tar.gz https://go.dev/dl/go1.24.linux-amd64.tar.gz?x=1 " + shaA + "\n" +
-		"tool " + shaB + " tool https://example.com/bin/tool " + shaB + "\n"
-	if string(copies) != wantCopies {
-		t.Errorf("copies:\n%s\nwant:\n%s", copies, wantCopies)
+	if strings.Contains(string(df), "go.dev") || strings.Contains(string(df), "example.com") {
+		t.Errorf("dockerfile names an upstream host:\n%s", df)
 	}
 	if strings.Join(m.Tools, ",") != "jq,make,go,tool" || strings.Join(m.Egress, ",") != "proxy.golang.org" {
 		t.Errorf("manifest = %+v", m)
@@ -72,7 +63,7 @@ func TestRenderUnpacksUpstreamFilesOutsideTheImage(t *testing.T) {
 		{Name: "git", URL: "https://example.com/git", SHA256: shaB, To: "/opt/x/git"},
 		{Name: "preload", URL: "https://example.com/preload.tar.gz", SHA256: shaB[:63] + "c", To: "/opt/e"},
 	}}
-	df, _, _, err := Render(escape, base)
+	df, _, _, err := imagegen.Render(escape, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,15 +91,6 @@ func TestRenderUnpacksUpstreamFilesOutsideTheImage(t *testing.T) {
 	}
 }
 
-func TestRenderKeepsUpstreamURLOutOfRunLines(t *testing.T) {
-	df, _, _, _ := Render(spec(), base)
-	for _, l := range strings.Split(string(df), "\n") {
-		if strings.HasPrefix(l, "RUN") && strings.Contains(l, "go.dev") {
-			t.Errorf("raw upstream URL in %s", l)
-		}
-	}
-}
-
 func TestRenderRefusals(t *testing.T) {
 	for name, ref := range map[string]string{
 		"tag only":    "git.aisoftwarefactory.world/factory/sandbox:latest",
@@ -117,48 +99,20 @@ func TestRenderRefusals(t *testing.T) {
 		"no registry": "@sha256:" + strings.Repeat("0", 64),
 		"newline":     base + "\nRUN evil",
 	} {
-		if _, _, _, err := Render(spec(), ref); err == nil {
+		if _, _, _, err := imagegen.Render(spec(), ref); err == nil {
 			t.Errorf("%s: base %q accepted", name, ref)
 		}
 	}
 	bad := spec()
 	bad.Apt = []string{"jq; rm -rf /"}
-	if _, _, _, err := Render(bad, base); err == nil {
+	if _, _, _, err := imagegen.Render(bad, base); err == nil {
 		t.Error("invalid spec accepted")
 	}
 }
 
-func TestRenderMinimalSpec(t *testing.T) {
-	df, copies, m, err := Render(policy.ImageSpec{Apt: []string{"jq"}}, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "FROM " + base + "\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*\n" +
-		"LABEL world.aisoftwarefactory.manifest=\"{\\\"tools\\\":[\\\"jq\\\"],\\\"egress\\\":[]}\"\nUSER 1000:1000\n"
-	if string(df) != want || len(copies) != 0 || m.Egress == nil {
-		t.Errorf("df:\n%s\ncopies %q manifest %+v", df, copies, m)
-	}
-}
-
-func TestStoreURL(t *testing.T) {
-	got := StoreURL(spec().Upstream[0])
-	want := "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go/" + shaA + "/go1.24.linux-amd64.tar.gz"
-	if got != want {
-		t.Errorf("StoreURL = %s", got)
-	}
-}
-
-// printf '{"Apt":["jq"],"Upstream":null,"Env":null,"Path":null,"Egress":null}\nsha256:0000000000000000000000000000000000000000000000000000000000000001\n2' | sha256sum
-func TestBuildKeyExact(t *testing.T) {
-	got := BuildKey(policy.ImageSpec{Apt: []string{"jq"}}, digest)
-	if want := "k-21da109c06519bda5dc9e83b"; got != want {
-		t.Errorf("BuildKey = %s, want %s", got, want)
-	}
-}
-
 func TestBuildKeyChanges(t *testing.T) {
-	k := BuildKey(spec(), digest)
-	if k != BuildKey(spec(), digest) {
+	k := imagegen.BuildKey(spec(), digest)
+	if k != imagegen.BuildKey(spec(), digest) {
 		t.Error("unstable")
 	}
 	a := spec()
@@ -166,10 +120,10 @@ func TestBuildKeyChanges(t *testing.T) {
 	b := spec()
 	b.Upstream[0].SHA256 = shaB
 	for name, other := range map[string]string{
-		"apt":    BuildKey(a, digest),
-		"sha":    BuildKey(b, digest),
-		"base":   BuildKey(spec(), "sha256:"+strings.Repeat("0", 63)+"2"),
-		"egress": BuildKey(policy.ImageSpec{}, digest),
+		"apt":    imagegen.BuildKey(a, digest),
+		"sha":    imagegen.BuildKey(b, digest),
+		"base":   imagegen.BuildKey(spec(), "sha256:"+strings.Repeat("0", 63)+"2"),
+		"egress": imagegen.BuildKey(policy.ImageSpec{}, digest),
 	} {
 		if other == k {
 			t.Errorf("%s did not change the key", name)

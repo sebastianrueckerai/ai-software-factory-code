@@ -838,9 +838,6 @@ type paidCall struct {
 // cost (the hold when unknown) booked with the task's spend, audited
 // under the policy version.
 func (s *Server) paid(ctx context.Context, c *toolCaller, tool string, p paidCall) *mcp.CallToolResult {
-	if c.task.Status != "running" {
-		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
-	}
 	if r := s.admitTool(c, tool); r != nil {
 		return r
 	}

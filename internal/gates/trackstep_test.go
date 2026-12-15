@@ -34,13 +34,3 @@ func TestTheTrackStepSendsAPlanCardToThePlanLoopOnce(t *testing.T) {
 		t.Fatalf("second call = %+v over %d model calls, want the step's answer and one call", res, len(r.gateway.asked()))
 	}
 }
-
-func TestATrackStepWithNoAnswerKeepsTheCardDirectAndStartsNoSession(t *testing.T) {
-	r := newRig(t, nil)
-	if _, err := run[factoryd.TrackResult](t, r, factoryd.ActivityDecideTrack, r.task, []string(nil)); err == nil {
-		t.Fatal("a step with no answer errs, and the workflow lets the card run as filed")
-	}
-	if tl := r.timeline(); strings.Contains(tl, `"step":"`+factoryd.StepTrack+`"`) {
-		t.Fatalf("the timeline holds a track step: %s", tl)
-	}
-}

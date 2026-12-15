@@ -2,7 +2,6 @@ package messenger_test
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,13 +10,15 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-// No ask wakes the agent: the Waker reads none of a factory card's, a month
-// cap's, a chat budget's, a plan's or factoryd's own human card's. Each climbs
-// to rung 2 on its own or reaches the human. The cursor stays where the
+// No ask and no approval row wakes the agent: the Waker reads none of a
+// factory card's, a month cap's, a chat budget's, a plan's or factoryd's own
+// human card's asks, nor a merge's, a plan's or the criteria's approvals.
+// Each reaches rung 2 or the human on its own. The cursor stays where the
 // Waker's own rows leave it.
-func TestNoAskWakesTheAgent(t *testing.T) {
+func TestNoAskAndNoApprovalWakesTheAgent(t *testing.T) {
 	r := wakeNewRig(t, "wake", nil)
 	before := wakeCursorOf(t, r.s, "sf/wake")
+	var events []kernel.Event
 	for _, detail := range []map[string]any{
 		{"ask": "3 rolls failed since the last one merged. Retry the roll?", "source": kernel.SourceRollFailed},
 		{"ask": "The month cap is reached. Raise it?", "source": kernel.SourceMonthCap},
@@ -29,45 +30,61 @@ func TestNoAskWakesTheAgent(t *testing.T) {
 		{"ask": "3 rolls failed since the last one merged. Retry the roll?", "source": kernel.SourceRollFailed, "held": true},
 		{"ask": "Use a replica?", "comment": 27247},
 	} {
-		if _, err := r.s.Record(t.Context(), kernel.Event{Repository: "sf/wake", TaskID: "t-ask", Kind: kernel.EventQuestionAsked, Via: kernel.ViaFactoryd, Detail: detail}); err != nil {
+		events = append(events, kernel.Event{Repository: "sf/wake", TaskID: "t-ask", Kind: kernel.EventQuestionAsked, Via: kernel.ViaFactoryd, Detail: detail})
+	}
+	for i, kind := range []string{factoryd.ApprovalMerge, factoryd.ApprovalPlan, factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun} {
+		events = append(events, kernel.Event{Repository: "sf/wake", TaskID: "t-plan", IssueNumber: 50, Kind: kernel.EventApprovalRequested,
+			Via: kernel.ViaFactoryd, Detail: map[string]any{"approval": int64(i + 3), "kind": kind}})
+	}
+	for _, e := range events {
+		if _, err := r.s.Record(t.Context(), e); err != nil {
 			t.Fatal(err)
 		}
 		r.drain(t)
 		if calls := r.starter.recorded(); len(calls) != 0 || wakeCursorOf(t, r.s, "sf/wake") != before {
-			t.Fatalf("%v: wakes %+v, cursor %d; want none and the cursor at %d", detail, calls, wakeCursorOf(t, r.s, "sf/wake"), before)
+			t.Fatalf("%s %v: wakes %+v, cursor %d; want none and the cursor at %d", e.Kind, e.Detail, calls, wakeCursorOf(t, r.s, "sf/wake"), before)
 		}
 	}
 }
 
-// A wake that fails leaves the cursor behind and cools the project down a
-// minute; inside the cooldown no new start, after it the same cause starts.
-func TestAFailedTurnRetriesAfterTheCooldown(t *testing.T) {
+// The Waker starts no turn faster than its gaps: a second wake inside ten
+// seconds of the last one waits, and a wake that fails leaves the cursor
+// behind and cools the project down a minute before the same cause starts.
+func TestTheWakerStartsNoTurnInsideItsGaps(t *testing.T) {
 	r := wakeNewRig(t, "wake", nil)
-	r.starter.setErr(errors.New("the wake did not run"))
-	id := wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
+	wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)
-	if calls := r.starter.recorded(); len(calls) != 1 {
-		t.Fatalf("%d starts, want the one failed start", len(calls))
+	capped := wakeCursorOf(t, r.s, "sf/wake")
+	second := wakeClimb(t, r.s, "sf/wake", "t-2", "Fund the build?")
+	r.drain(t)
+	if calls := r.starter.recorded(); len(calls) != 1 || wakeCursorOf(t, r.s, "sf/wake") != capped {
+		t.Fatalf("inside the turn gap: wakes %+v, cursor %d; want 1 and the cursor at %d", calls, wakeCursorOf(t, r.s, "sf/wake"), capped)
 	}
-	if got := wakeCursorOf(t, r.s, "sf/wake"); got >= id {
-		t.Fatalf("the cursor moved to %d past the unhandled event %d", got, id)
+	r.advance(11 * time.Second)
+	r.drain(t)
+	if calls := r.starter.recorded(); len(calls) != 2 || !strings.Contains(calls[1].text, "Fund the build?") || wakeCursorOf(t, r.s, "sf/wake") < second {
+		t.Fatalf("after the turn gap: wakes %+v, want the second", calls)
 	}
-	if keys := wakeKeys(t, r.s, "sf/wake"); !slices.Contains(keys, "cooldown") {
-		t.Fatalf("no cooldown mark among %v", keys)
+
+	r.advance(11 * time.Second)
+	r.starter.setErr(errors.New("the wake did not run"))
+	third := wakeClimb(t, r.s, "sf/wake", "t-3", "Raise the day cap?")
+	r.drain(t)
+	if calls := r.starter.recorded(); len(calls) != 3 {
+		t.Fatalf("%d starts, want the failed third", len(calls))
+	}
+	if got := wakeCursorOf(t, r.s, "sf/wake"); got >= third {
+		t.Fatalf("the cursor moved to %d past the unhandled event %d", got, third)
 	}
 	r.advance(30 * time.Second)
 	r.drain(t)
-	if calls := r.starter.recorded(); len(calls) != 1 {
-		t.Fatalf("%d starts inside the cooldown, want 1", len(calls))
+	if calls := r.starter.recorded(); len(calls) != 3 {
+		t.Fatalf("%d starts inside the cooldown, want 3", len(calls))
 	}
 	r.advance(31 * time.Second)
 	r.starter.setErr(nil)
 	r.drain(t)
-	calls := r.starter.recorded()
-	if len(calls) != 2 || !strings.Contains(calls[1].text, "Raise the month cap?") {
+	if calls := r.starter.recorded(); len(calls) != 4 || !strings.Contains(calls[3].text, "Raise the day cap?") || wakeCursorOf(t, r.s, "sf/wake") < third {
 		t.Fatalf("the retry after the cooldown = %+v", calls)
-	}
-	if got := wakeCursorOf(t, r.s, "sf/wake"); got < id {
-		t.Fatalf("the cursor %d stayed behind the event %d", got, id)
 	}
 }

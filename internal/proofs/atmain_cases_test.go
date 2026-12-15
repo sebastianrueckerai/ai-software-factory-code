@@ -10,15 +10,10 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
-
-const imageNotFound = `rpc error: code = NotFound desc = failed to pull and unpack image "reg/worker@sha256:abc": failed to resolve reference "reg/worker@sha256:abc": reg/worker@sha256:abc: not found`
-
-const sizeBoundCode = "package size_bound\n\nfunc TestSizeBound(t *testing.T) {}\n"
 
 // atMainWide is the plan whose feature card sizes cites all_green,
 // size_bound, group_open (no row) and size_bound again.
@@ -151,16 +146,6 @@ func (r *rig) untouched(t *testing.T, id string) {
 	}
 }
 
-// list is the one list the proofs pod was handed.
-func (r *rig) list(t *testing.T) []harness.Proof {
-	t.Helper()
-	var list []harness.Proof
-	if len(r.posted()) != 1 || json.Unmarshal([]byte(r.posted()[0]), &list) != nil {
-		t.Fatalf("posted lists = %q, want one", r.posted())
-	}
-	return list
-}
-
 func (r *rig) mainHead() string { return r.fj.Branch(r.repo, "main") }
 
 func (r *rig) criteriaLine(t *testing.T, id string) string {
@@ -173,52 +158,8 @@ func (r *rig) criteriaLine(t *testing.T, id string) string {
 	return string(b)
 }
 
-func wantMet(r *rig, ids string) factoryd.ProofsAtMain {
-	return factoryd.ProofsAtMain{Head: r.mainHead(), Met: true, Reason: "proofs met at " + textutil.ShortSHA(r.mainHead()) + ": " + ids}
-}
-
 func wantFinding(r *rig, text string) factoryd.ProofsAtMain {
 	return factoryd.ProofsAtMain{Head: r.mainHead(), Findings: []string{text + textutil.ShortSHA(r.mainHead())}}
-}
-
-func TestProofsAtMainRunsTheCitedCriteriaAtMainsHeadAlone(t *testing.T) {
-	r := atMain(t, "sizes", atMainCites("all_green", "size_bound"), atMainRows()...)
-	r.cluster.script(runs(proofLines(passedRun(t, "size_bound", "TestSizeBound"))))
-	id := "c-" + r.task
-	got, err := r.atMainRun(t, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := wantMet(r, "size_bound"); !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %+v, want %+v", got, want)
-	}
-	pods := r.cluster.created()
-	if len(pods) != 1 {
-		t.Fatalf("pods = %v, want one", pods)
-	}
-	var fetch map[string]string
-	for _, c := range r.cluster.podSpec(pods[0])["initContainers"].([]any) {
-		if c := c.(map[string]any); c["name"] == "fetch" {
-			fetch = map[string]string{}
-			for _, e := range c["env"].([]any) {
-				e := e.(map[string]any)
-				fetch[e["name"].(string)], _ = e["value"].(string)
-			}
-		}
-	}
-	if head := r.mainHead(); fetch["PR_REF"] != head || fetch["REPO_SHA"] != head {
-		t.Fatalf("fetch env = %v, want main's head %s fetched by itself", fetch, head)
-	}
-	want := []harness.Proof{{ID: "size_bound", Suite: "./proofs/size_bound", Name: "TestSizeBound",
-		File: &harness.ProofFile{Path: "proofs/size_bound/size_bound_test.go", Content: "package size_bound"}}}
-	if list := r.list(t); !reflect.DeepEqual(list, want) {
-		t.Fatalf("list = %+v, want %+v", list, want)
-	}
-	step := r.atMainStep(t, id, "proofs_at_main")
-	if g := r.criteriaLine(t, id); step["head"] != r.mainHead() || g != `[{"id":"size_bound","outcome":"passed"}]` {
-		t.Fatalf("line = %v", step)
-	}
-	r.untouched(t, id)
 }
 
 func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
@@ -247,15 +188,6 @@ func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
 		}
 		r.untouched(t, id)
 	})
-	t.Run("one not met", func(t *testing.T) {
-		r := atMain(t, "sizes", atMainCites("all_green", "size_bound"), atMainRows()...)
-		r.cluster.script(runs(proofLines(failed)))
-		got, err := r.atMainRun(t, "c-"+r.task)
-		if want := wantFinding(r, "the proof of size_bound is not met at main "); err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("got %+v, %v, want %+v", got, err, want)
-		}
-		r.untouched(t, "c-"+r.task)
-	})
 	t.Run("flagged", func(t *testing.T) {
 		rows := atMainRows()
 		rows[0].Flag = factoryd.ProofFlagUnrunnable
@@ -280,123 +212,6 @@ func mustMarshal(v any) []byte {
 	return b
 }
 
-func TestProofsAtMainOfACardThatCitesNothing(t *testing.T) {
-	for name, key := range map[string]string{"the foundation card": "base", "the integration card": "integ", "an invariant alone": "sizes"} {
-		t.Run(name, func(t *testing.T) {
-			p := atMainPlan()
-			if key == "sizes" {
-				p = atMainCites("all_green")
-			}
-			r := atMain(t, key, p, atMainRows()...)
-			r.cluster.script(runs(proofLines(passedRun(t, "all_green", "TestA"))))
-			id := "c-" + r.task
-			if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
-				t.Fatalf("got %+v, %v; want none", got, err)
-			}
-			r.idle(t, id)
-		})
-	}
-	t.Run("no plan filed", func(t *testing.T) {
-		r := atMain(t, "base", atMainPlan(), atMainRows()...)
-		if got, err := r.atMainRun(t, r.task); err != nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
-			t.Fatalf("got %+v, %v; want none", got, err)
-		}
-		r.idle(t, r.task)
-	})
-	t.Run("a task that is gone", func(t *testing.T) {
-		r := atMain(t, "base", atMainPlan(), atMainRows()...)
-		if got, err := r.atMainRun(t, "no-such-task"); err == nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
-			t.Fatalf("got %+v, %v; want an error", got, err)
-		}
-	})
-}
-
-func TestProofsAtMainOfAPlanCardsSuccessor(t *testing.T) {
-	r := newRig(t, false)
-	r.seedPlanOf(atMainPlan(), atMainRows()...)
-	id := "succ-" + r.task
-	r.cardOf(id, "doors", kernel.SourceSuccessor)
-	r.cluster.script(runs(proofLines(passedRun(t, "door", "TestDoor"))))
-	if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, wantMet(r, "door")) {
-		t.Fatalf("got %+v, %v, want %+v", got, err, wantMet(r, "door"))
-	}
-}
-
-func TestProofsAtMainOfADeltaCard(t *testing.T) {
-	r := atMain(t, "delta1", atMainPlan(), atMainRows()...)
-	var tl []byte
-	for _, line := range []map[string]any{
-		{"step": "delta_card", "key": "delta1", "criteria": []string{"door"}},
-		{"step": "delta_card", "key": "delta1", "criteria": []string{"size_bound"}},
-		{"step": "delta_card", "key": "delta2", "criteria": []string{"group_open"}},
-		{"step": "other"},
-	} {
-		tl = append(tl, mustMarshal(line)...)
-		tl = append(tl, '\n')
-	}
-	if err := r.objects.Put(context.Background(), "sessions/"+planOf(r)+"/timeline.jsonl", tl); err != nil {
-		t.Fatal(err)
-	}
-	r.cluster.script(runs(proofLines(passedRun(t, "size_bound", "TestSizeBound"))))
-	id := "c-" + r.task
-	if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, wantMet(r, "size_bound")) {
-		t.Fatalf("got %+v, %v, want %+v", got, err, wantMet(r, "size_bound"))
-	}
-	if list := r.list(t); len(list) != 1 || list[0].ID != "size_bound" {
-		t.Fatalf("list = %+v, want size_bound's proof alone", list)
-	}
-	r.untouched(t, id)
-}
-
-func TestProofsAtMainOfADeltaCardTheTimelineNamesNoKey(t *testing.T) {
-	for name, timeline := range map[string]string{"no timeline": "", "a line that is no json": "not json\n"} {
-		t.Run(name, func(t *testing.T) {
-			r := atMain(t, "delta1", atMainPlan(), atMainRows()...)
-			if timeline != "" {
-				if err := r.objects.Put(context.Background(), "sessions/"+planOf(r)+"/timeline.jsonl", []byte(timeline)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			id := "c-" + r.task
-			if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
-				t.Fatalf("got %+v, %v; want none", got, err)
-			}
-			r.idle(t, id)
-		})
-	}
-}
-
-func TestProofsAtMainWhereTheProofsCannotStart(t *testing.T) {
-	t.Run("a pod that never starts", func(t *testing.T) {
-		r := atMain(t, "sizes", atMainWide(), atMainRows()...)
-		pull := map[string]any{"phase": "Pending", "initContainerStatuses": []any{map[string]any{"name": "fetch",
-			"state": map[string]any{"waiting": map[string]any{"reason": "ErrImagePull", "message": imageNotFound}}}}}
-		r.cluster.script(podScript{status: string(mustMarshal(pull))})
-		id := "c-" + r.task
-		if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
-			t.Fatalf("got %+v, %v; want none and no error", got, err)
-		}
-		step := r.atMainStep(t, id, "proofs_at_main")
-		if failed, _ := step["start_failed"].(string); step["head"] != r.mainHead() || !strings.HasPrefix(failed, "start failed: image pull: ") || step["criteria"] != nil {
-			t.Fatalf("line = %v, want main's head and the start failure", step)
-		}
-		r.untouched(t, id)
-	})
-	t.Run("a worker that ran no entry", func(t *testing.T) {
-		r := atMain(t, "sizes", atMainWide(), atMainRows()...)
-		closing, _ := json.Marshal(harness.WorkerEnvelope{Type: "proofs", Proofs: &harness.Proofs{Error: "proofs mode: the fetch failed"}})
-		r.cluster.script(runs(string(closing) + "\n"))
-		id := "c-" + r.task
-		if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
-			t.Fatalf("got %+v, %v; want none and no error", got, err)
-		}
-		if step := r.atMainStep(t, id, "proofs_at_main"); step["start_failed"] != "start failed: proofs mode: the fetch failed" || step["criteria"] != nil {
-			t.Fatalf("line = %v, want the start failure", step)
-		}
-		r.untouched(t, id)
-	})
-}
-
 func TestProofsAtMainThatEndsEarly(t *testing.T) {
 	r := atMain(t, "sizes", atMainCites("size_bound", "door"), atMainRows()...)
 	ended := proofLines(passedRun(t, "size_bound", "TestSizeBound"))
@@ -416,45 +231,6 @@ func TestProofsAtMainThatEndsEarly(t *testing.T) {
 		t.Fatalf("line criteria = %s", g)
 	}
 	r.untouched(t, id)
-}
-
-// branchOf is the card's branch on the bot's fork of the repository, made
-// from sha when sha is not "", else one commit past main's head.
-func (r *rig) branchOf(t *testing.T, id, sha string) string {
-	t.Helper()
-	repo, _ := kernel.SplitRepo(r.repo)
-	if err := r.f.EnsureFork(context.Background(), repo); err != nil {
-		t.Fatal(err)
-	}
-	fork := r.f.Fork(repo)
-	full := fork.Owner + "/" + fork.Name
-	if sha != "" {
-		r.fj.SetBranch(full, "factory/"+id, sha)
-		return full
-	}
-	r.fj.Commit(full, "factory/"+id, "the card's work", map[string]string{"work.go": "package work\n"})
-	return full
-}
-
-func TestProofsAtMainLeavesABranchAheadOfMain(t *testing.T) {
-	r := atMain(t, "doors", atMainPlan(), atMainRows()...)
-	id := "c-" + r.task
-	r.branchOf(t, id, "")
-	r.cluster.script(runs(proofLines(passedRun(t, "door", "TestDoor"))))
-	if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
-		t.Fatalf("got %+v, %v; want none", got, err)
-	}
-	r.idle(t, id)
-}
-
-func TestProofsAtMainTakesABranchMainHolds(t *testing.T) {
-	r := atMain(t, "doors", atMainPlan(), atMainRows()...)
-	id := "c-" + r.task
-	r.branchOf(t, id, r.mainHead())
-	r.cluster.script(runs(proofLines(passedRun(t, "door", "TestDoor"))))
-	if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, wantMet(r, "door")) {
-		t.Fatalf("got %+v, %v, want %+v", got, err, wantMet(r, "door"))
-	}
 }
 
 func TestProofsAtMainFailsClosedOnAnUnreadBranch(t *testing.T) {

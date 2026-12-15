@@ -39,7 +39,6 @@ var (
 	grOld, grNew       = grDigest("0"), grDigest("1")
 	grRunner           = grDigest("2")
 	grWorkerOld        = grDigest("3")
-	grWorkerNew        = grDigest("4")
 	grBase, grFakeProv = grDigest("5"), grDigest("6")
 )
 
@@ -132,7 +131,6 @@ type grWatch struct {
 	c       *forge.Forgejo
 	api     *kubetest.Server
 	s       *factoryd.PGStore
-	w       *factoryd.RollWatcher
 	reader  func(name string) map[string]grPoint
 	logs    *bytes.Buffer
 	turn    chan struct{}

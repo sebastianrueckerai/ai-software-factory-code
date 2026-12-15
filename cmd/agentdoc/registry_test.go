@@ -18,11 +18,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
 // The registry is hand-maintained; this keeps its shape honest: every
 // entry has exactly one driver, every capture the drivers know has its
-// page, and no entry ships without its descriptive lines.
+// page, no entry ships without its descriptive lines, and every agent names
+// the registered steps its request is built from, or sends no text of ours.
 func TestRegistryShape(t *testing.T) {
 	ids := make([]string, 0, len(registry))
 	for _, a := range registry {
@@ -60,6 +62,20 @@ func TestRegistryShape(t *testing.T) {
 	for _, id := range slices.Concat(factoryd.AgentDocDirectIDs(), console.AgentDocConsoleIDs()) {
 		if a := agentByID(id); a == nil || a.Capture == nil {
 			t.Errorf("the direct capture %s has no page", id)
+		}
+	}
+	registered := map[string]bool{}
+	for _, r := range prompts.Registered() {
+		registered[r.Step] = true
+	}
+	for _, a := range registry {
+		if len(a.Steps) == 0 && !a.NoPrompt {
+			t.Errorf("%s names no step: list the profiles its request is built from, or mark it NoPrompt", a.ID)
+		}
+		for _, step := range a.Steps {
+			if !registered[step] {
+				t.Errorf("%s names step %s, which no code registers", a.ID, step)
+			}
 		}
 	}
 }
@@ -227,13 +243,4 @@ func stackOf(t *testing.T, a Agent) map[string]bool {
 		t.Fatalf("%s: capture: %v", a.ID, err)
 	}
 	return rec.funcs
-}
-
-func TestRegistryHasNoReviewBehaviours(t *testing.T) {
-	if agentByID("review-behaviours") != nil {
-		t.Fatal("the registry lists review-behaviours")
-	}
-	if slices.Contains(captureSites, "factoryd.agentDocBehaviours") {
-		t.Fatal("captureSites lists the behaviours capture")
-	}
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -151,28 +150,6 @@ func reportWorld(t *testing.T) *world {
 	runner.SetTestEndpoints(worker.Port(), gitBase)
 	return &world{t: t, pg: pg, runner: runner, kube: kube, fj: fj, worker: worker, flows: flows,
 		gw: gw, sup: gw.sup, s3: s3, store: store}
-}
-
-// reportAudit opens the gateway's store on the rig's database, where the
-// gateway writes the model-call rows a report session's end reads. A
-// test opens it before its run and seeds it mid-run: a pool that a
-// synctest bubble opens keeps its connection inside the bubble.
-func reportAudit(t *testing.T) *gateway.PGStore {
-	t.Helper()
-	gs, err := gateway.OpenStore(context.Background(), schematest.DSN(t, "session"))
-	if err != nil {
-		t.Fatalf("gateway.OpenStore: %v", err)
-	}
-	return gs
-}
-
-// reportCall seeds one model-call row on the task, as the gateway's
-// proxy writes it.
-func reportCall(t *testing.T, gs *gateway.PGStore, row gateway.AuditRow) {
-	t.Helper()
-	if err := gs.InsertAudit(context.Background(), row); err != nil {
-		t.Fatalf("InsertAudit: %v", err)
-	}
 }
 
 // reportFinishedLine is the worker's word that its work ended, with its
@@ -327,26 +304,6 @@ func reportAwaitChild(w *world, parent, summary string) {
 		}
 		if i > 10000 {
 			w.t.Fatalf("the screening opened no report task on %s", parent)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
-// reportAwaitStatus runs run until the task stands in status, as a
-// screening's wait sees its reopened report task.
-func reportAwaitStatus(w *world, taskID, status string) {
-	w.t.Helper()
-	ctx := context.Background()
-	for i := 0; ; i++ {
-		got, ok, err := w.pg.Task(ctx, taskID)
-		if err != nil {
-			w.t.Fatalf("Task %s: %v", taskID, err)
-		}
-		if ok && got.Status == status {
-			return
-		}
-		if i > 10000 {
-			w.t.Fatalf("task %s never stood %s: it stands %q (present %v, closed for %q)", taskID, status, got.Status, ok, got.ClosingReason)
 		}
 		time.Sleep(time.Millisecond)
 	}

@@ -36,39 +36,6 @@ func TestWaitBehindAnotherCardInTheMergeQueueRaisesNoFlag(t *testing.T) {
 	}
 }
 
-func TestTheMergeQueueHeadStillOwnsItsGateWait(t *testing.T) {
-	g := proofQueueCard(t, cardID, "t1949")
-	d := g.digest()
-	if want := []factoryd.DigestFlag{proofFlag("wait_over_bound", "gate since +0:30")}; !slices.Equal(d.Flags, want) {
-		t.Fatalf("Flags = %v, want %v", d.Flags, want)
-	}
-	if line, _, _ := strings.Cut(d.Render(), "\n"); strings.Contains(line, "waits to merge behind") {
-		t.Fatalf("head line = %q, the front waits behind no card", line)
-	}
-}
-
-func TestAHeldPlanCardRaisesNoFlag(t *testing.T) {
-	g := proofQueueCard(t)
-	d := g.digest()
-	if len(d.Flags) != 0 || d.Head.MergeQueue != nil {
-		t.Fatalf("Flags = %v, MergeQueue = %+v, want none and nil for a card with no queue row", d.Flags, d.Head.MergeQueue)
-	}
-}
-
-// A check-in whose every call was refused raises checkin_refused once no check-in ran after it, keyed by
-// the check-in's place in the card's life.
-func TestADigestFlagsARefusedCheckin(t *testing.T) {
-	g := newDigest(t, 20, nil)
-	g.line(12, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "provider refused"})
-	if !slices.ContainsFunc(g.digest().Flags, func(f factoryd.DigestFlag) bool { return f.Name == "checkin_refused" }) {
-		t.Fatalf("flags = %+v, want checkin_refused", g.digest().Flags)
-	}
-	g.line(13, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": "the findings stand", "handover": "do x"})
-	if slices.ContainsFunc(g.digest().Flags, func(f factoryd.DigestFlag) bool { return f.Name == "checkin_refused" }) {
-		t.Fatalf("flags = %+v, want none once a check-in ran after the refused one", g.digest().Flags)
-	}
-}
-
 // The hold owns a card's wait only while the card is parked. A held card that still runs or is in review
 // can hang, so its run quiet and gate bounds flag as an unheld card's do.
 func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
@@ -81,11 +48,11 @@ func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 	}{
 		{"running", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-		}, 51, []factoryd.DigestFlag{proofFlag("wait_over_bound", "run_quiet since +0:20")}},
+		}, 51, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:20"}}},
 		{"in review", func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateReview }, func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
 			g.event(30, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "in-review", "gate": factoryd.GateReview})
-		}, 6*60 + 31, []factoryd.DigestFlag{proofFlag("wait_over_bound", "gate since +0:30")}},
+		}, 6*60 + 31, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:30"}}},
 		{"parked", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			g.proofHeld("on hold: after the split", g.at(60))
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})

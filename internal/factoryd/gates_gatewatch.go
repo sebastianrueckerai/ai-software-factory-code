@@ -90,21 +90,6 @@ var activityGates = map[string]string{
 // agent that could run over.
 var unboundActivities = []string{ActivityAwaitRoom}
 
-// defaultBoundActivities are the activities policy.BoundActivities does
-// not name: RunPlan and Explore take a session's bound, SizeCard and ThinIssue a
-// supervisor call's, one with a policy.DefaultBounds entry that entry,
-// and the rest the policy's default bound. Naming one in BoundActivities would change the
-// configuration tree's schema, which only an infra commit follows.
-var defaultBoundActivities = []string{ActivityDependencies, ActivityRunPlan, ActivityExplore, ActivityRequestPlan,
-	ActivityEnterQueue, ActivityAdmitResume, ActivitySyncWithMain, ActivityLeaveQueue, ActivityWithdrawApproval, ActivityBranchHead, ActivityChangeSet, ActivityScreenAnswer,
-	ActivityAwaitRollout, ActivityWatchRoll, ActivityRevertRoll, ActivityProviderWait, ActivityOpenPlanQuestions,
-	ActivityAlertPreCheck, ActivityFunding, ActivitySessionAnswered, ActivityCapResume, ActivityLimitResume, ActivityHeadChecks, ActivitySetGate, ActivityDropTrip,
-	ActivityWithdrawQuestion, ActivityRoutineRun, ActivityRoutineRunFailed, ActivityBumpRed, ActivityBumpTrial, ActivityBumpAdapt, ActivityBumpCard, ActivityBumpClose, ActivityBumpReport, ActivityHoldoutSettlement, ActivityParkForTool, ActivityImageArrived, ActivityLeaveImagePark,
-	ActivityBecomePlan, ActivitySizeCard, ActivityDecideTrack, ActivityThinIssue, ActivityReplanChild, ActivityReplanStopped, ActivitySupersedeApproval, ActivityReadUsage,
-	ActivitySuccessor, ActivityUnjudged, ActivityHoldMerge, ActivityEndCase, ActivityCaseState, ActivityOpenTrip, ActivityRecordGrant, ActivityAuditDraw,
-	ActivityAgentDraw, ActivityRecordNotRun, ActivityRunningTime,
-	ActivityFollowChecks, ActivityFollowLand, ActivityFollowJudge, ActivityFollowEnd, ActivityFollowAsk, ActivityFollowPR, ActivityFollowClose, ActivityFollowReturn, ActivityFollowFail}
-
 // GateStore is what GateWatch writes.
 type GateStore interface {
 	SetGate(ctx context.Context, id, gate string, since time.Time) error

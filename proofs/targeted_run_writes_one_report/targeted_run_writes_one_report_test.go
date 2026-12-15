@@ -59,7 +59,7 @@ func TestTargetedRunWritesOneReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkLock, proofsLock, _ := strings.Cut(string(paths), "\n")
-	cmd := exec.Command("flock", proofsLock, "env", "CHECK_LOCK="+checkLock, "bash", "check", "test", "./internal/console", "TestACompoundHoldoutClaimRendersWhole")
+	cmd := exec.Command("flock", proofsLock, "env", "CHECK_LOCK="+checkLock, "bash", "check", "test", "./proofs/sample", "TestSamplePlainA")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "CHECK_REPORT="+report)
 	var run bytes.Buffer
@@ -86,12 +86,12 @@ func TestTargetedRunWritesOneReport(t *testing.T) {
 	for _, s := range parsed.Suites {
 		for _, tc := range s.Testcases {
 			cases = append(cases, tc.Name+" in "+tc.Classname)
-			if !strings.HasSuffix(tc.Classname, "/internal/console") {
+			if !strings.HasSuffix(tc.Classname, "/proofs/sample") {
 				t.Errorf("the report holds a test of another suite: %+v", tc)
 			}
 		}
 	}
-	if len(cases) != 1 || !strings.HasPrefix(cases[0], "TestACompoundHoldoutClaimRendersWhole in ") {
-		t.Errorf("the report holds %d testcases, want the one TestACompoundHoldoutClaimRendersWhole: %+v", len(cases), cases)
+	if len(cases) != 1 || !strings.HasPrefix(cases[0], "TestSamplePlainA in ") {
+		t.Errorf("the report holds %d testcases, want the one TestSamplePlainA: %+v", len(cases), cases)
 	}
 }

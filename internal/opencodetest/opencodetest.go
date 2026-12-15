@@ -43,11 +43,6 @@ func oversizeHead(session string) string {
 	return "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_2mib\",\"sessionID\":\"" + session + "\",\"type\":\"text\",\"text\":\""
 }
 
-// OversizeLen is the size of the line the oversize mode streams.
-func OversizeLen(session string) int {
-	return len(oversizeHead(session)) + oversizeFill + len(oversizeTail)
-}
-
 func writeOversizeLine(w io.Writer, session string) {
 	fmt.Fprint(w, oversizeHead(session))
 	chunk := strings.Repeat("x", 64<<10)

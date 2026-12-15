@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/mock"
-	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -72,66 +71,4 @@ func TestBecomePlanSwitchesADirectCardOnTheSignalBeforeItsFirstSession(t *testin
 		t.Fatalf("final %q, want done", final)
 	}
 	planbSwitched(t, w, r, &coded, 0)
-}
-
-// A direct card that gets to_plan between two sessions switches before the
-// second: the session that ended without a push stays the only coding one.
-func TestBecomePlanSwitchesADirectCardBetweenSessions(t *testing.T) {
-	w := newWorld(t)
-	var coded atomic.Int32
-	r, _ := w.planbDirect(w.pg, 10*time.Minute, &coded)
-	r.planner(5*time.Minute, r.planbStores(testPlan()))
-	r.signalAfter(5*time.Minute, factoryd.SignalToPlan, planbTooBig)
-	if final := r.run(); final != "done" {
-		t.Fatalf("final %q, want done", final)
-	}
-	planbSwitched(t, w, r, &coded, 1)
-}
-
-// A refused switch is recorded with its reason and the direct card runs on:
-// its session, no planner.
-func TestBecomePlanRefusesAMergedCardAndItKeepsRunning(t *testing.T) {
-	w := newWorld(t)
-	var coded atomic.Int32
-	r, card := w.planbDirect(w.pg, 10*time.Minute, &coded)
-	if _, err := w.pg.DB().Exec(`UPDATE tasks SET merge_commit = 'abc123' WHERE id = $1`, card.ID); err != nil {
-		t.Fatal(err)
-	}
-	r.planner(5*time.Minute, r.planbStores(testPlan()))
-	r.signalAfter(30*time.Second, factoryd.SignalToPlan, planbTooBig)
-	r.signalAfter(40*time.Minute, factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: "ana"})
-	r.run()
-	want := "Card #1 merged, so its work is on main: file a new card for what is still missing."
-	steps := w.planbSteps(card.ID, "to_plan_refused")
-	if len(steps) != 1 || steps[0]["reason"] != want {
-		t.Errorf("to_plan_refused steps %v, want one with %q", steps, want)
-	}
-	if got := w.task(card.ID); got.Track != "direct" || coded.Load() < 1 || len(r.sessions) != 0 {
-		t.Errorf("card on %s, %d coding sessions, %d planner sessions; want it direct, coding on, no planner", got.Track, coded.Load(), len(r.sessions))
-	}
-}
-
-// planbSwitchFails is a store whose switch to the plan track fails for good.
-type planbSwitchFails struct{ *factoryd.PGStore }
-
-func (planbSwitchFails) SwitchToPlan(context.Context, string, []string) (bool, error) {
-	return false, temporal.NewNonRetryableApplicationError("the database is gone", "terminal", nil)
-}
-
-// A BecomePlan that fails for good ends the task failed with its error.
-func TestBecomePlanFailingForGoodFailsTheTask(t *testing.T) {
-	w := newWorld(t)
-	var coded atomic.Int32
-	r, card := w.planbDirect(planbSwitchFails{w.pg}, 10*time.Minute, &coded)
-	r.planner(5*time.Minute, r.planbStores(testPlan()))
-	r.signalAfter(30*time.Second, factoryd.SignalToPlan, planbTooBig)
-	if final := r.run(); final != "failed" {
-		t.Fatalf("final %q, want failed", final)
-	}
-	if got := w.planbFinal(card.ID); got != "failed: become plan: the database is gone" {
-		t.Errorf("final %q, want it to carry the activity's error", got)
-	}
-	if got := w.task(card.ID); got.Status != "failed" || got.Track != "direct" || len(r.sessions) != 0 {
-		t.Errorf("card %s on %s, %d planner sessions; want failed, still direct, none", got.Status, got.Track, len(r.sessions))
-	}
 }

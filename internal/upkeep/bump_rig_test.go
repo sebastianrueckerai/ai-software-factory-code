@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -17,10 +16,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"go.temporal.io/sdk/activity"
-	"go.temporal.io/sdk/temporal"
-	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -456,12 +451,6 @@ func bumpRuns(t *testing.T, b *bumpRig) []factoryd.RoutineRun {
 	return runs
 }
 
-// bumpTerminal says err is one the run does not retry.
-func bumpTerminal(err error) bool {
-	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.NonRetryable()
-}
-
 // bumpField is key of each of secrets.
 func bumpField(secrets []map[string]string, key string) []string {
 	var out []string
@@ -469,20 +458,6 @@ func bumpField(secrets []map[string]string, key string) []string {
 		out = append(out, s[key])
 	}
 	return out
-}
-
-// runInActivity runs the weekly bump's run at due as the activity RoutineRun,
-// which the runner's waits need.
-func (b *bumpRig) runInActivity(due time.Time) (factoryd.RoutineRunResult, error) {
-	var ts testsuite.WorkflowTestSuite
-	env := ts.NewTestActivityEnvironment()
-	env.RegisterActivityWithOptions(b.runner.RoutineRun, activity.RegisterOptions{Name: factoryd.ActivityRoutineRun})
-	val, err := env.ExecuteActivity(factoryd.ActivityRoutineRun, factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: due})
-	var res factoryd.RoutineRunResult
-	if err == nil {
-		err = val.Get(&res)
-	}
-	return res, err
 }
 
 // bumpEvents are the events of kind on card id.

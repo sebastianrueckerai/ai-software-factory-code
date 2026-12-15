@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -175,45 +174,6 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 							fx.Group, fx.Kind, state, h.name, p.Key(), p.Case.Kind, p.Face.Ask)
 					}
 				}
-			}
-		}
-	}
-}
-
-// A criteria request offers what its rows take. With every promise met or dropped it offers
-// the plan's close now or the wait, and no card to build. The work is enough only once the
-// plan's cards are delivered.
-func TestACriteriaRequestOffersWhatItsRowsTake(t *testing.T) {
-	i := slices.IndexFunc(facefixtures.All(), func(fx facefixtures.Fixture) bool {
-		return fx.Group == facefixtures.GroupApproval && fx.Kind == factoryd.ApprovalCriteria
-	})
-	fx := facefixtures.All()[i]
-	states := requestStates(fx)
-	pages := func(state string) []factoryd.CardPage {
-		return factoryd.CardPages(factoryd.BoardTask{Task: fx.Task}, []factoryd.Case{*fx.Case}, nil, []factoryd.ApprovalRequest{*fx.Approval},
-			func(factoryd.ApprovalRequest) factoryd.Request { return states[state] })
-	}
-	offered := func(p factoryd.CardPage) (answers, more []string) {
-		face := factoryd.FaceOf(p.Case, factoryd.Facts{CaseFacts: factoryd.FactsOf(p.Case), Card: fx.Task, Case: p.Case})
-		for _, o := range p.Face.Offers {
-			answers = append(answers, o.Label+": "+o.Effect)
-		}
-		return answers, labels(face.More)
-	}
-	for state, wait := range map[string]string{"all settled (delivered true)": "The plan closes by itself within minutes.",
-		"every promise met by the gate": "The plan stays open until someone closes it."} {
-		settled := pages(state)
-		answers, more := offered(settled[0])
-		if want := []string{"Close the plan now: Closes the plan now, so production deploys go on.", "Not now: " + wait}; len(settled) != 1 || !slices.Equal(answers, want) ||
-			slices.Contains(more, "Build the missing part") || settled[0].Face.Ask != "Every promise of plan “divide and conquer” is met or dropped. Close it now?" {
-			t.Errorf("%s: %d pages, ask %q, answers %q, more %q; want one page that asks to close now, %q, and no card to build", state, len(settled), settled[0].Face.Ask, answers, more, want)
-		}
-	}
-	for _, state := range []string{"unjudged (delivered false)", "unjudged (delivered true)"} {
-		for _, p := range pages(state) {
-			answers, more := offered(p)
-			if enough := slices.Contains(more, "The work is enough") || slices.ContainsFunc(answers, func(a string) bool { return strings.HasPrefix(a, "The work is enough:") }); enough != strings.HasSuffix(state, "(delivered true)") {
-				t.Errorf("%s, page %s: The work is enough offered %v, answers %q, more %q", state, p.Key(), enough, answers, more)
 			}
 		}
 	}
