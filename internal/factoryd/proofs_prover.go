@@ -283,7 +283,7 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 		return ProofsFiled{}, err
 	}
 	switch {
-	case t.Source != kernel.SourceProver || t.Parent == "":
+	case t.Source != kernel.SourceProver:
 		return ProofsFiled{Findings: []string{"file_proofs: the task is no plan's prover"}}, nil
 	case t.Status != "running":
 		return ProofsFiled{Findings: []string{"file_proofs: the task is " + t.Status + ", not running"}}, nil
