@@ -435,8 +435,8 @@ func TestAccrualPastTheReservationIsBookedAndReported(t *testing.T) {
 	}
 }
 
-// The egress drops a lease's address at the collector's cutoff, and a
-// standing server never has one.
+// The egress admits a lease's address once it is recorded, drops it at the
+// collector's cutoff, and a standing server never has one.
 func TestLiveAddressesEndAtTheCutoff(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -448,6 +448,9 @@ func TestLiveAddressesEndAtTheCutoff(t *testing.T) {
 	}
 	srv := c.Rows[1]
 	(cloudres.PG{DB: db}).SetLive(ctx, srv.ID, "900")
+	if addrs, _ := a.LiveAddresses(ctx); len(addrs["t1"]) != 0 {
+		t.Fatalf("addresses = %v, want none before the server's address is recorded", addrs)
+	}
 	a.SetAddress(ctx, srv.ID, "203.0.113.7")
 	for _, tc := range []struct {
 		left string
