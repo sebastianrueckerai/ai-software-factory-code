@@ -151,8 +151,6 @@ type world struct {
 	kube  *kube.InClusterKube
 	r     *factoryd.Runner
 	flows *flows
-	tree  policy.Tree
-	v     policy.Version
 }
 
 // newStore is the package's one Postgres database, emptied: its tables are
@@ -190,9 +188,16 @@ func bounded(store factoryd.Store, wip int, f factoryd.Workflows, now func() tim
 		Policy: func() policy.Tree { return demoTree(wip, budget) }, Now: now}
 }
 
+// bench is the work bound's own world: the store and the flows' fake,
+// no runner.
+func bench(t *testing.T) *world {
+	t.Helper()
+	return &world{t: t, pg: newStore(t), flows: &flows{}}
+}
+
 // newWorld builds the world on the demo project at the bound; change edits
-// the tree before it is recorded and the runner's configuration after.
-func newWorld(t *testing.T, wip int, change func(*policy.Tree, *factoryd.RunnerConfig)) *world {
+// the runner's configuration.
+func newWorld(t *testing.T, wip int, change func(*factoryd.RunnerConfig)) *world {
 	t.Helper()
 	pg := newStore(t)
 	tree := engineTree(t)
@@ -238,13 +243,11 @@ func newWorld(t *testing.T, wip int, change func(*policy.Tree, *factoryd.RunnerC
 		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
 	}
 	if change != nil {
-		change(&tree, &cfg)
+		change(&cfg)
 	}
-	v, _, err = pg.RecordPolicy(t.Context(), "engine-1", tree)
-	if err != nil {
+	if v, _, err = pg.RecordPolicy(t.Context(), "engine-1", tree); err != nil {
 		t.Fatal(err)
 	}
-	w.v, w.tree = v, tree
 	w.f = &forge.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
 	cfg.Workflows = bounded(pg, wip, w.flows, nil, tree.Projects["demo"].Budget)
 	hub := liteHub(t)

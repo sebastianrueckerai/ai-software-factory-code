@@ -8,7 +8,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // leaseBook answers the runner's lease reads with the addresses its map
@@ -31,7 +30,7 @@ func (l *leaseBook) LiveAddresses(context.Context) (map[string][]string, error) 
 func TestAdmitLeasesKeepsTheEgressInStepWithTheRegistry(t *testing.T) {
 	ctx := context.Background()
 	leases := &leaseBook{addr: map[string][]string{"t1": {"203.0.113.7"}}}
-	w := newWorld(t, 1, func(_ *policy.Tree, cfg *factoryd.RunnerConfig) {
+	w := newWorld(t, 1, func(cfg *factoryd.RunnerConfig) {
 		cfg.Leases = leases
 	})
 	if err := w.kube.CreateNamespace(ctx, "factory-agents-t1", map[string]string{"factory.ai/task": "t1"}); err != nil {
