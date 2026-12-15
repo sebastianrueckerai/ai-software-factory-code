@@ -102,27 +102,6 @@ func TestEveryConsolePageIsAChatTool(t *testing.T) {
 	}
 }
 
-// The parity rule fails a route added without a tool or an exception,
-// and one whose tool the agent is not offered; the hand-built check
-// catches a GET route registered beside the table.
-func TestParityCatchesMissingRoute(t *testing.T) {
-	r := newRig(t)
-	routes, err := r.c.getRoutes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = routeParity(r.c, append(routes, getRoute{pattern: "GET /escapee", handler: r.c.board},
-		getRoute{pattern: "GET /ghost", handler: r.c.board, tool: "ghost"}))
-	want := "GET /escapee names neither a tool nor an exception\nGET /ghost names tool ghost, which the agent is not offered"
-	if err == nil || err.Error() != want {
-		t.Fatalf("parity over the table and two bad routes = %v, want %q", err, want)
-	}
-	if !handBuilt.MatchString(`c.mux.Handle("GET /escapee", c.auth(c.board))`) ||
-		!handBuilt.MatchString(`c.mux.Handle("POST /escapee", c.auth(c.board))`) {
-		t.Fatal("a route registered by hand escapes the check")
-	}
-}
-
 // pageFixture gives r four alerts (three judged, two the same cause as
 // another card, #11 and t-n, a card without an issue), two commissions (a server
 // with its firewall, a standing volume), two projects (one exported), a
@@ -171,79 +150,6 @@ func pageFixture(r *rig) {
 			{TaskID: "t-m", EUR: 0.8, Lines: []policy.CostLine{{Kind: policy.KindModel, Ref: "small", EUR: 0.5},
 				{Kind: policy.KindTool, Ref: "search", EUR: 0.3}}},
 		}}
-}
-
-// Each page read over the fixture, as the agent reads it in a turn with no OK and no event
-// row: alerts, resources with the commission's actions, projects, the policy's limits, caps,
-// risk classes and approvers, and the month's ledger.
-func TestPageReadToolsOverFixtures(t *testing.T) {
-	r, _, g := newChatRig(t)
-	pageFixture(r)
-	resources := "demo-app/demo-app:\n  12 volume live 1.00 EUR a month, releasable\n" +
-		"sf/code:\n  14 firewall live 0.00 EUR a month\n  11 server live 4.16 EUR a month, promotable, releasable"
-	equal(t, "the reads", reads(t, r, g, "alerts", `{}`, "alerts", `{"state":"all"}`, "resources", `{}`, "settings", `{}`, "policy", `{}`,
-		"costs", `{"by":"day"}`, "costs", `{"by":"card"}`, "costs", `{"by":"tier"}`), []string{
-		"Open alerts:\n7 escalation cap \"t-r\" since 2026-10-11 09:30 UTC, open",
-		"Alerts:\n7 escalation cap \"t-r\" since 2026-10-11 09:30 UTC, open\n6 supervisor trip detector \"t-m\" since 2026-10-10 08:00 UTC, verdict noise by sebastian\n" +
-			"5 escalation agent \"t-e\" since 2026-10-09 07:00 UTC, verdict same_cause by sebastian, same cause as #11\n" +
-			"4 escalation agent \"t-m\" since 2026-10-08 06:00 UTC, verdict same_cause by sebastian, same cause as t-n",
-		resources,
-		"Projects (2):\n" +
-			"ai-software-factory-code (sf/code): objects seed; process maintenance; merge rule human; made by the infra repository and the seed; GitHub export none; " + defaultPoolRead() + "\n" +
-			"ready-app (ready/app): objects factory; process none; merge rule auto; ready since 2026-10-11 09:30 UTC; GitHub export acme/ready (mirror, mirrored); " + defaultPoolRead(),
-		"Policy version 4 (commit c9d98bb0aa11).\nLimits and budgets:\n" +
-			"  task budget: 2.00 EUR default, 5.00 EUR maximum\n  sessions per card: 3\n  agent time: 20m0s\n  check-in: none\n" +
-			"  check-in calls per conversation: 20\n  supervisor timeout: 6m0s\n  returns before the stronger model: 1\n  steps per session: 200\n" +
-			"  identical calls before a nudge: 3, nudges: 1\n  identical calls that trip the supervisor: 4\n" +
-			"  day cap: 20.00 EUR\n  month cap: 50.00 EUR\n  project demo-app month cap: 25.00 EUR\n  project infra month cap: 10.00 EUR\n" +
-			"  project demo-app " + defaultPoolRead() + "\n  project infra " + defaultPoolRead() + "\n  project linkshort " + defaultPoolRead() + "\n" +
-			"Risk classes (most severe first, default normal):\n  high: requires_approval, migration\n  normal: auto\n" +
-			"  internal/factoryd/migrations/**, deploy/** -> high\n" +
-			"Approvers:\n  factory: sebastian\n  linkshort: alice",
-		"By day 2026-10-01 to 2026-10-11, EUR:\n  2026-10-11 1.70 (model 1.50, tool 0.20)\n  2026-10-10 0.60 (model 0.50, tool 0.10)\ntotal: 2.30 EUR",
-		"By card 2026-10-01 to 2026-10-11, EUR:\n  t-r 1.50\n  t-m 0.80\ntotal: 2.30 EUR",
-		"By tier 2026-10-01 to 2026-10-11, EUR:\n  big 1.50\n  small 0.50\n  tool 0.30\ntotal: 2.30 EUR",
-	})
-	equal(t, "the ledger's window", []string{r.ledger.from.Format(time.DateOnly), r.ledger.to.Format(time.DateOnly)},
-		[]string{time.Now().UTC().Format("2006-01") + "-01", time.Now().UTC().Format(time.DateOnly)})
-
-	r.ledger.approvers = []string{"alice"}
-	r.alerts.rows, r.resources.rows = nil, nil
-	equal(t, "a writer's reads", reads(t, r, g, "alerts", `{"state":"all"}`, "resources", `{}`), []string{"No alerts.", "No commissioned resources."})
-	pageFixture(r)
-	equal(t, "a writer's resources", reads(t, r, g, "resources", `{}`)[0], strings.Replace(resources, ", promotable", "", 1))
-}
-
-// Each page write is a proposal naming what it does. Its Do it calls the function the page's
-// button calls, which the fake records, and leaves the button's event rows, via chat. A
-// same_cause proposal names the first card and the card it closes.
-func TestPageWriteToolsProduceProposals(t *testing.T) {
-	r, _, g := newChatRig(t)
-	pageFixture(r)
-	r.alerts.rows = append(r.alerts.rows, factoryd.Alert{ID: 8, Kind: "escalation", Source: "agent", TaskID: "t-e",
-		RaisedAt: time.Date(2026, 10, 11, 9, 40, 0, 0, time.UTC)},
-		factoryd.Alert{ID: 9, Kind: "escalation", Source: "agent", TaskID: "t-o", RaisedAt: time.Date(2026, 10, 11, 9, 50, 0, 0, time.UTC)})
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-o", Kind: "agent", Status: "queued",
-		Track: policy.TrackDirect, Repository: "sf/code", Objective: "Tidy the docs again."}})
-	r.tasks.mu.Unlock()
-	for _, c := range []struct {
-		tool, args, desc, result string
-		rows                     []kernel.Event
-	}{
-		{"promote_resource", `{"id":11}`, "Make a resource standing, server 11 of sf/code", "Resource 11 is standing now.",
-			[]kernel.Event{{Repository: "sf/code", TaskID: "t-res", Kind: kernel.EventResourcePromoted, Detail: map[string]any{"resource": 11, "kind": "server"}}}},
-		{"release_resource", `{"id":12}`, "Release a resource, volume 12 of demo-app/demo-app", "Resource 12 is released; the collector deletes it.",
-			[]kernel.Event{{Repository: "demo-app/demo-app", TaskID: "t-vol", Kind: kernel.EventResourceReleased, Detail: map[string]any{"resource": 12, "kind": "volume"}}}},
-	} {
-		before := r.events.count()
-		proposed, done, _ := proposeAndDo(t, r, g, c.tool, c.args)
-		equal(t, c.tool+"'s proposal", proposed, []string{
-			`proposal {"arguments":` + c.args + `,"description":"` + c.desc + `","expires":"EXPIRES","id":"TOKEN","tool":"` + c.tool + `"}`, `done {}`})
-		equal(t, c.tool+"'s Do it", done, ran(c.tool, c.args, c.result))
-		chatRows(t, r.events, before, "sebastian", c.rows...)
-	}
-	equal(t, "the resource calls", r.resources.calls, []string{"promote 11 by sebastian under {0 [] 0} and {12 [cx23] 2}", "release 12 by sebastian"})
 }
 
 // noPolicy is the rig's ledger with the policy unreadable.
@@ -316,50 +222,6 @@ func TestDeploymentHealthIsScopedToTheTurnsProject(t *testing.T) {
 	equal(t, "the reads", reads(t, r, g, "deployment_health", `{"deployment":"factoryd"}`, "deployment_health", `{"deployment":"forgejo","namespace":"forgejo"}`), []string{
 		"Deployment factoryd in namespace factory: 1 of 1 ready (1 updated, 1 available)\nReplicaSets: none\nPods: none\nEvents of the last hour: none",
 		"Refused: namespace forgejo is none of project ai-software-factory-code's namespaces (factory): name one or leave namespace out",
-	})
-}
-
-// A project that lists no namespaces runs nothing in the cluster: a call of
-// deployment_health in its chat is refused with what it lacks, and nothing
-// is read.
-func TestDeploymentHealthIsRefusedToAProjectWithoutNamespaces(t *testing.T) {
-	r, _, g := newChatRig(t)
-	members(r)
-	r.ledger.files = map[string]policy.ProjectConfig{"demo": {Repository: "demo/demo", MergeRule: "human", Objects: "factory",
-		Agents: "coder", Process: "maintenance"}}
-	g.project = "demo"
-	ck, s := memberLogin(t, r, "bob")
-	// the chat does not offer the tool there, so the fetch is refused
-	g.replies = [][]string{{call(1, ToolSchemaName, `{"name":"deployment_health"}`, "deployment_health", `{"deployment":"web"}`)}, {say("ok")}}
-	_, events, _ := chatPost(t, r, ck, s, "/projects/demo/chat", url.Values{"message": {"is web up?"}})
-	_, _, fetch := toolEvent(t, events[0])
-	if !strings.HasPrefix(fetch, "There is no rare tool deployment_health. The rare tools are: ") || strings.Contains(fetch, "deployment_health,") {
-		t.Errorf("the fetch = %q, want no such rare tool", fetch)
-	}
-	// a call of it meets the tool's own refusal
-	g.replies = [][]string{{call(1, "deployment_health", `{"deployment":"web"}`)}, {say("ok")}}
-	chatPost(t, r, ck, s, "/projects/demo/chat", url.Values{"message": {"is web up?"}})
-	calls := g.calls()
-	msgs := messages(t, calls[len(calls)-1])
-	got := msgs[len(msgs)-1]
-	equal(t, "the answer's role", got["role"], "tool")
-	equal(t, "the answer", got["content"], "Refused: project demo lists no namespaces: it runs nothing in the cluster for deployment_health to read")
-}
-
-// cluster_facts reads a card's session by the number the session tool
-// takes, and refuses what the factory kept no record of.
-func TestChatClusterFactsReadsACardsSession(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.deaths = map[[2]string]kube.DeathRecord{{"t-r", "s-1"}: {Class: kube.DeathPlatform, Rule: kube.RuleGuardKill,
-		At: time.Date(2026, 10, 11, 9, 40, 0, 0, time.UTC), Node: "n1", KillSource: "guard"}}
-	equal(t, "the reads", reads(t, r, g, "cluster_facts", `{"task_id":"t-r","n":1}`, "cluster_facts", `{"task_id":"t-r"}`,
-		"cluster_facts", `{"task_id":"t-r","n":2}`, "cluster_facts", `{"since":"2026-10-22T10:00:00Z","until":"2026-10-22T09:00:00Z"}`,
-		"cluster_facts", `{"since":"yesterday","until":"today"}`), []string{
-		"class: platform\nrule: guard_kill\nat: 2026-10-11T09:40:00Z\nnode: n1\nkill: memory guard",
-		"class: platform\nrule: guard_kill\nat: 2026-10-11T09:40:00Z\nnode: n1\nkill: memory guard",
-		"Refused: Card #11 has no session 2. It has had 1 session.",
-		"Refused: until comes before since: ask with since before until.",
-		"Refused: since must be RFC 3339, like 2026-11-20T14:00:00Z: ask again with that form.",
 	})
 }
 

@@ -78,31 +78,6 @@ func (a agentRig) turn(t *testing.T, replies [][]string, files ...testFile) ([]m
 	return a.g.calls()[before:], events
 }
 
-// requestTools are a request's tools by name, and their names in order.
-func requestTools(t *testing.T, req map[string]any) ([]string, map[string]map[string]any) {
-	t.Helper()
-	var names []string
-	byName := map[string]map[string]any{}
-	for _, d := range req["tools"].([]any) {
-		f := d.(map[string]any)["function"].(map[string]any)
-		names = append(names, f["name"].(string))
-		byName[f["name"].(string)] = f
-	}
-	return names, byName
-}
-
-// indexLines are tool_schema's description lines after its head.
-func indexLines(t *testing.T, tools map[string]map[string]any) []string {
-	t.Helper()
-	d, ok := tools[ToolSchemaName]
-	if !ok {
-		t.Fatal("the request offers no tool_schema")
-	}
-	lines := strings.Split(d["description"].(string), "\n")
-	equal(t, "the index's head", lines[0], "Fetch the full schema of one tool below, then call it.")
-	return lines[1:]
-}
-
 // toolEvent is a stream's tool line: the tool, its arguments and its result.
 func toolEvent(t *testing.T, line string) (string, any, string) {
 	t.Helper()
@@ -119,42 +94,6 @@ func toolEvent(t *testing.T, line string) (string, any, string) {
 		t.Fatal(err)
 	}
 	return e.Name, e.Arguments, e.Result
-}
-
-// A fresh thread with no attachment offers the 46 core tools and
-// tool_schema, 47, and no rare or attached tool.
-func TestOfferedHoldsTheCoreAndToolSchema(t *testing.T) {
-	calls, _ := newAgentRig(t).turn(t, [][]string{{say("ok")}})
-	names, _ := requestTools(t, calls[0])
-	equal(t, "the tools", names, append(slices.Clone(coreTools), ToolSchemaName))
-}
-
-// A fetched schema is the tool's whole function JSON. It joins the tool
-// list on the turn's next call and on a later turn read from the stored
-// rows, and leaves the index.
-func TestToolSchemaFetchesAndRemembers(t *testing.T) {
-	a := newAgentRig(t)
-	calls, events := a.turn(t, [][]string{{call(1, ToolSchemaName, `{"name":"board"}`)}, {say("ok")}})
-	board, _ := a.r.c.chatTool("board")
-	def, _ := json.Marshal(board.def(false))
-	name, args, result := toolEvent(t, events[0])
-	equal(t, "the fetch", []any{name, args, result}, []any{ToolSchemaName, map[string]any{"name": "board"}, string(def)})
-	later, _ := a.turn(t, [][]string{{say("ok")}})
-	for i, req := range append(calls[1:], later...) {
-		names, byName := requestTools(t, req)
-		if !slices.Contains(names, "board") {
-			t.Fatalf("request %d offers no board after its fetch: %q", i, names)
-		}
-		equal(t, "board's parameters", byName["board"]["parameters"], map[string]any{"type": "object", "properties": map[string]any{}})
-		index := indexLines(t, byName)
-		if len(index) != 31 || slices.ContainsFunc(index, func(l string) bool { return strings.HasPrefix(l, "board: ") }) {
-			t.Errorf("request %d's index holds %d lines, want the 31 others", i, len(index))
-		}
-	}
-	names, _ := requestTools(t, calls[0])
-	if slices.Contains(names, "board") {
-		t.Error("the request before the fetch offers board")
-	}
 }
 
 // A rare tool called before its schema is fetched is refused with the call

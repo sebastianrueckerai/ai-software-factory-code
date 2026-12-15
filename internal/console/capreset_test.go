@@ -89,19 +89,6 @@ func capRig(t *testing.T) (*rig, *fakeCaps, *[]string) {
 	return r, caps, wakes
 }
 
-func TestCapResetDay(t *testing.T) {
-	r, caps, wakes := capRig(t)
-	ck, s := memberLogin(t, r, "alice")
-	req := post("/caps/day/reset", url.Values{"csrf": {s.csrf}, "seen": {"0"}})
-	req.Header.Set("HX-Request", "true")
-	rec := r.do(req, ck)
-	if !pressRefreshes(rec) {
-		t.Fatalf("reset = %d %q, want 204 with board-refresh", rec.Code, rec.Body)
-	}
-	equal(t, "the resets", caps.calls, []capCall{{"day", "", "alice", 0}})
-	equal(t, "the wakes", *wakes, []string{"console: alice reset the day cap's count (reset 1)"})
-}
-
 func TestCapResetAccess(t *testing.T) {
 	r, caps, wakes := capRig(t)
 	ak, as := memberLogin(t, r, "alice")

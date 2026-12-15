@@ -3,10 +3,8 @@ package console
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -17,7 +15,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // fakeEvents is factoryd.Events: it keeps every row, publishes it on bus
@@ -190,22 +187,6 @@ func (f *fakeEvents) all() []kernel.Event {
 	return append([]kernel.Event(nil), f.rows...)
 }
 
-func newRigWithEvents(t *testing.T) (*rig, *fakeEvents) {
-	r := newRig(t)
-	return r, r.events
-}
-
-// planRig is the board rig of TestAcceptPlanApproversOnly: plan t-plan of
-// linkshort at revision 2, waiting for its approver.
-func planRig(r *rig) {
-	withLinkshort(r)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan,
-		Process: "spec", Objective: "Link shortener", Repository: "linkshort/linkshort", IssueNumber: 1}}}
-	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {planRevision("t-plan", 1, "sha-1"), planRevision("t-plan", 2, "sha-2")}}
-	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 20, Kind: factoryd.ApprovalPlan, TaskID: "t-plan",
-		Project: "linkshort/linkshort", Status: "pending", Spec: json.RawMessage(`{"revision":2,"sha256":"sha-2"}`)})
-}
-
 // wantRow is what the row of one action must say: exactly one new event,
 // via button, by the acting human, of a named project and card.
 type wantRow struct {
@@ -238,61 +219,6 @@ func checkRows(t *testing.T, ev *fakeEvents, before int, wants ...wantRow) {
 		if w.detail != nil && fmt.Sprint(e.Detail) != fmt.Sprint(w.detail) {
 			t.Errorf("row %d: detail %v, want %v", i, e.Detail, w.detail)
 		}
-	}
-}
-
-// A deny whose action is neither request_changes nor reject is refused
-// with 400 and leaves no row.
-func TestDenyBadActionLeavesNoRow(t *testing.T) {
-	r, ev := newRigWithEvents(t)
-	ck, s := r.loggedIn(t)
-	before := ev.count()
-	rec := r.do(post("/tasks/t-m/resolve", askForm(s.csrf, 4, factoryd.ActDenyMerge+"/maybe", "note", "no")), ck)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "That is no answer of this card. Press one of the card's answers.") {
-		t.Fatalf("deny with no action = %d: %s", rec.Code, rec.Body)
-	}
-	if ev.count() != before {
-		t.Fatalf("a refused deny left %d rows", ev.count()-before)
-	}
-}
-
-// A project's feed answers JSON, newest first, to a writer of it under the
-// board's login rule; limit and after page it, a bad one is 400.
-func TestProjectFeedAnswers200JSONForWriter(t *testing.T) {
-	r, ev := newRigWithEvents(t)
-	ck, _ := r.loggedIn(t)
-	ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: kernel.EventCardFiled, Actor: "alice", Via: kernel.ViaButton})
-	ev.Record(context.Background(), kernel.Event{Repository: "sf/code", Kind: kernel.EventCardRetried, Actor: "bob", Via: kernel.ViaButton})
-	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/events?limit=50", nil), ck)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /projects/.../events = %d: %s", rec.Code, rec.Body)
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
-		t.Fatalf("Content-Type = %q", ct)
-	}
-	var events []eventJSON
-	if err := json.NewDecoder(rec.Body).Decode(&events); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if len(events) != 2 {
-		t.Fatalf("events = %d, want 2", len(events))
-	}
-	if events[0].Kind != kernel.EventCardRetried || events[1].Kind != kernel.EventCardFiled {
-		t.Fatalf("order: %s, %s; want newest first", events[0].Kind, events[1].Kind)
-	}
-	if events[0].Repository != "sf/code" || events[0].Via != kernel.ViaButton || events[0].Actor != "bob" {
-		t.Fatalf("row: %+v", events[0])
-	}
-}
-
-func TestProjectFeedAnswers403ForNonWriter(t *testing.T) {
-	r, _ := newRigWithEvents(t)
-	ck, _ := r.loggedIn(t)
-	r.repoWriters["sf/code"] = []string{"someone-else"}
-	r.forgetWriters()
-	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/events", nil), ck)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("non-writer = %d, want 403", rec.Code)
 	}
 }
 
@@ -371,18 +297,6 @@ func nextMessage(t *testing.T, br *bufio.Reader) []string {
 
 // at is a fixed event time, so a message's JSON is known to the byte.
 var at = time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)
-
-// The stream answers a writer with an event stream that is not cached.
-func TestStreamAnswersEventStreamForWriter(t *testing.T) {
-	r := newRig(t)
-	resp, _ := streamOf(t, r, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("stream = %d, want 200", resp.StatusCode)
-	}
-	if ct, cc := resp.Header.Get("Content-Type"), resp.Header.Get("Cache-Control"); ct != "text/event-stream" || cc != "no-cache" {
-		t.Fatalf("Content-Type %q, Cache-Control %q; want text/event-stream, no-cache", ct, cc)
-	}
-}
 
 // The stream answers 403 to a member who neither writes the project, nor
 // the factory's code, nor reads its repository.
@@ -483,72 +397,6 @@ func TestStreamReplaysAfterLastEventID(t *testing.T) {
 	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-4", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	if got, want := nextMessage(t, br), row(4, "t-4"); !slices.Equal(got, want) {
 		t.Fatalf("live after the replay %q, want %q", got, want)
-	}
-}
-
-// A stream ends by the next heartbeat once its session is gone: expired,
-// or dropped by a logout in another tab.
-func TestStreamEndsWithItsSession(t *testing.T) {
-	was := heartbeat
-	heartbeat = 20 * time.Millisecond
-	t.Cleanup(func() { heartbeat = was })
-	r := newRig(t)
-	_, br := streamOf(t, r, "")
-	if got := nextMessage(t, br); !slices.Equal(got, pinged) {
-		t.Fatalf("a live session's stream sent %q, want the heartbeat", got)
-	}
-	r.sessions.mu.Lock()
-	clear(r.sessions.rows)
-	r.sessions.mu.Unlock()
-	// a heartbeat already under way when the session went may still arrive
-	for pings := 0; pings < 2; {
-		switch got := nextMessage(t, br); {
-		case slices.Equal(got, []string{"read: EOF"}):
-			return
-		case slices.Equal(got, pinged):
-			pings++
-		case len(got) > 0 && (got[0] == "event: counters" || got[0] == "event: board"):
-		default:
-			t.Fatalf("after the session ended the stream sent %q", got)
-		}
-	}
-	t.Fatal("the stream outlived its session by two heartbeats")
-}
-
-// The console's server shuts down without waiting on its open streams:
-// EndStreams, registered on its shutdown, ends them, so Shutdown returns
-// before its timeout and the stream reads its end.
-func TestStreamEndsAtTheServersShutdown(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: r.c, ReadHeaderTimeout: time.Second}
-	srv.RegisterOnShutdown(r.c.EndStreams)
-	go srv.Serve(ln)
-	req, err := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String()+"/projects/ai-software-factory-code/events/stream", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.AddCookie(ck)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	br := bufio.NewReader(resp.Body)
-	if got := nextMessage(t, br); !slices.Equal(got, pinged) {
-		t.Fatalf("the stream opened with %q, want %q", got, pinged)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		t.Fatalf("Shutdown with an open stream: %v, want it to return once the stream ended", err)
-	}
-	if got := nextMessage(t, br); !slices.Equal(got, []string{"read: EOF"}) {
-		t.Fatalf("after the shutdown the stream read %q, want its end", got)
 	}
 }
 

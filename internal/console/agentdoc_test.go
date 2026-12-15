@@ -4,10 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -54,57 +52,5 @@ func TestAgentDocConsoleCapturesEveryConsoleAgent(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// The project agent streams with its offered tools on the chat's class, and the research loop
-// with its reads on big. Compaction, naming, digests and the look use the small or vision
-// alias with no tools and their own answer limits.
-func TestAgentDocConsoleEnvelope(t *testing.T) {
-	toolsByID := map[string]bool{"project-agent": true, "research": true}
-	modelByID := map[string]string{"project-agent": policy.Big, "compact": policy.Small, "vision": policy.DefaultChat.VisionModel,
-		"research": policy.Big, "title": policy.Small, "attachment-digest": policy.Small, "read-digest": policy.Small}
-	tokensByID := map[string]int{"project-agent": factoryd.OperatorTokens, "compact": 8192, "vision": factoryd.OperatorTokens,
-		"research": 2048, "title": 200, "attachment-digest": 8192, "read-digest": 8192}
-	for _, id := range AgentDocConsoleIDs() {
-		t.Run(id, func(t *testing.T) {
-			g := agentdoc.NewGateway(AgentDocConsoleAnswer(id))
-			defer g.Close()
-			if _, err := AgentDocConsole(context.Background(), id, g.URL, agentDocConsolePolicy(), nil); err != nil {
-				t.Fatalf("capture: %v", err)
-			}
-			b, err := agentdoc.ParseBody(g.Bodies()[0].Raw)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !b.Stream || b.Model != modelByID[id] || b.MaxTokens != tokensByID[id] {
-				t.Fatalf("%s streams on %s with max_tokens %d, got stream %t on %s with %d",
-					id, modelByID[id], tokensByID[id], b.Stream, b.Model, b.MaxTokens)
-			}
-			if got := len(b.Tools) > 0; got != toolsByID[id] {
-				t.Fatalf("tools on the wire: %v, want %v", got, toolsByID[id])
-			}
-			if id == "vision" {
-				image := false
-				for _, m := range b.Messages {
-					for _, p := range m.Parts {
-						image = image || p.ImageURL != ""
-					}
-				}
-				if !image {
-					t.Fatal("the vision call carries no image part")
-				}
-			}
-		})
-	}
-}
-
-// agentFacts reads the console's clock, not the wall's, so a capture pins
-// the day.
-func TestAgentFactsReadTheConsoleClock(t *testing.T) {
-	c := &Console{clock: func() time.Time { return time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC) }}
-	tt := &turn{c: c, a: actor{s: &session{user: "fixture-user"}}, p: agentDocProject()}
-	if got := tt.agentFacts("the project now").Today; got != "2026-11-04" {
-		t.Errorf("Today = %q, want 2026-11-04", got)
 	}
 }

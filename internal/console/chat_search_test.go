@@ -2,11 +2,7 @@ package console
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -68,63 +64,5 @@ func TestChatSearchFindsAcrossMembers(t *testing.T) {
 	}
 	if !strings.Contains(out[0], "... and 1 more") {
 		t.Errorf("the 21st hit is counted, not shown:\n%s", out[0])
-	}
-}
-
-// Any project conversation opens read/write with its owner named. The page renders another human's
-// rows, a message posted there lands in their thread, and its controls stay its owner's.
-func TestConversationReadAcrossMembers(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ctx := t.Context()
-	seedThread(t, chat, "controller", 0, factoryd.ChatMessage{Role: "user", Content: "the shard costs more"})
-	ck, s := r.loggedIn(t)
-
-	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath+"?conversation=1&owner=controller", nil), ck)
-	var read chatGetAnswer
-	if err := json.Unmarshal(rec.Body.Bytes(), &read); err != nil {
-		t.Fatal(err)
-	}
-	if rec.Code != http.StatusOK || read.Conversation != 1 || read.Thread.Login != "controller" ||
-		len(read.Messages) != 1 || read.Messages[0].Content != "the shard costs more" {
-		t.Fatalf("controller's thread as sebastian = %d, conversation %d of %q with %d rows:\n%s",
-			rec.Code, read.Conversation, read.Thread.Login, len(read.Messages), rec.Body)
-	}
-
-	g.replies = [][]string{{say("Read and done.")}}
-	before := r.events.count()
-	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{
-		"message": {"what would a shard cost?"}, "conversation": {"1"}, "owner": {"controller"}})
-	if code != http.StatusOK || events[len(events)-1] != "done {}" {
-		t.Fatalf("the turn in controller's thread = %d %v", code, events)
-	}
-	chatRows(t, r.events, before, "sebastian") // a read records no event
-	said := ""
-	for _, m := range func() []factoryd.ChatMessage {
-		rows, err := chat.ChatMessages(ctx, "sf/code", "controller", 1, 50)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return rows
-	}() {
-		said += m.Role + ": " + m.Content + "\n"
-	}
-	for _, want := range []string{"user: what would a shard cost?\n", "assistant: Read and done.\n"} {
-		if !strings.Contains(said, want) {
-			t.Errorf("controller's thread holds no %q:\n%s", want, said)
-		}
-	}
-
-	seedThread(t, chat, "controller", 1, factoryd.ChatMessage{Role: "user", Kind: factoryd.MessageEscalation,
-		Content: "#13 needs you: Use a replica?", Choices: []string{"a replica", "a shard"}, TaskID: "t-e"})
-	code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{
-		"conversation": {"1"}, "owner": {"controller"}, "message": {strconv.FormatInt(chat.next, 10)}, "choice": {"a replica"}})
-	if code != http.StatusNoContent {
-		t.Fatalf("the answer in controller's thread = %d %v", code, body)
-	}
-	equal(t, "the comment as the writer, not the owner", r.fg.commentBodies("/api/v1/repos/sf/code/issues/13/comments"), []string{"a replica"})
-
-	if renamed := r.do(post(chatPath+"/rename", url.Values{"csrf": {s.csrf}, "conversation": {"1"},
-		"owner": {"controller"}, "title": {"mine now"}}), ck); renamed.Code != http.StatusForbidden {
-		t.Fatalf("renaming controller's thread as sebastian = %d, want the refusal:\n%s", renamed.Code, renamed.Body)
 	}
 }

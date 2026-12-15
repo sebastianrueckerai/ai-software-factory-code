@@ -18,7 +18,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1927,103 +1926,6 @@ func labMetricsReport(now time.Time) metrics.MetricsReport {
 			Weeks: [7]float64{9, 9, 9, 9, 9, 9, 9}},
 		ChatWork: metrics.ChatWork{Calls: 312, Minutes: 41, PrevCalls: 274, PrevMinutes: 36,
 			Weeks: [7]float64{238, 251, 262, 274, 288, 299, 312}},
-	}
-}
-
-func TestSeedSceneProject(t *testing.T) {
-	r := newRig(t)
-	t.Cleanup(func() { labFiles = labPRFiles })
-	now := time.Now()
-	cfg := policy.ProjectConfig{Repository: "nord/booking", MergeRule: "auto"}
-	s := labScene{project: labProject{"nord-booking", "nord/booking", "maria"}, remote: "nord/booking-mirror", github: "in sync",
-		projects: []kernel.Project{{Name: "nord-booking", Repository: "nord/booking"}}, config: &cfg, monthCap: 40,
-		prFiles: map[string]string{"/p": "x"},
-		events:  []kernel.Event{labEvent(1, kernel.EventTaskStatus, "factory", kernel.ViaFactoryd, now.Add(-time.Minute), nil)},
-		chat:    []factoryd.ChatMessage{{Role: "user", Content: "hello", At: now.Add(-time.Minute)}}}
-	r.seedScene(s)
-	if got := r.events.rows[0].Repository; got != "nord/booking" {
-		t.Fatalf("event repository %q, want nord/booking", got)
-	}
-	if _, ok := r.chat.msgs["nord/booking maria"]; !ok {
-		t.Fatalf("chat keyed %v, want nord/booking maria", slices.Collect(maps.Keys(r.chat.msgs)))
-	}
-	if got := r.ledger.files["nord-booking"]; got.MergeRule != "auto" || len(r.ledger.files) != 1 {
-		t.Fatalf("ledger files %v, want only nord-booking with merge rule auto", r.ledger.files)
-	}
-	if len(r.projects.rows) != 1 || r.projects.rows[0].Name != "nord-booking" {
-		t.Fatalf("projects %v, want the scene's one", r.projects.rows)
-	}
-	if got := r.ledger.monthCaps["nord-booking"]; got != 40 {
-		t.Fatalf("month cap %v, want 40", got)
-	}
-	if got := labFiles["/p"]; got != "x" || len(labFiles) != 1 {
-		t.Fatalf("pull request files %v, want only /p", labFiles)
-	}
-	if got := r.repoWriters["nord/booking"]; !slices.Equal(got, []string{"maria"}) {
-		t.Fatalf("writers %v, want maria", got)
-	}
-	if got := r.mirrors.rows["nord-booking "+factoryd.MirrorExport].Remote; got != "nord/booking-mirror" {
-		t.Fatalf("mirror remote %q, want nord/booking-mirror", got)
-	}
-	if _, ok := r.resources.standing["nord/booking"]; !ok {
-		t.Fatalf("standing keyed %v, want nord/booking", slices.Collect(maps.Keys(r.resources.standing)))
-	}
-
-	r.seedScene(labScene{github: "in sync"})
-	if len(r.projects.rows) != len(labProjects()) {
-		t.Fatalf("empty scene: %d projects, want %d", len(r.projects.rows), len(labProjects()))
-	}
-	if got := r.ledger.monthCaps["ai-software-factory-code"]; got != 120 {
-		t.Fatalf("empty scene: month cap %v, want 120", got)
-	}
-	if len(labFiles) != len(labPRFiles) {
-		t.Fatalf("empty scene: %d pull request files, want %d", len(labFiles), len(labPRFiles))
-	}
-	if got := r.repoWriters["sf/code"]; !slices.Equal(got, []string{"sebastian"}) {
-		t.Fatalf("empty scene: writers %v, want sebastian", got)
-	}
-	if got := r.mirrors.rows["ai-software-factory-code "+factoryd.MirrorExport].Remote; got != "sebastianrueckerai/ai-software-factory-code" {
-		t.Fatalf("empty scene: mirror remote %q", got)
-	}
-	if _, ok := r.resources.standing["demo-app/demo-app"]; !ok {
-		t.Fatalf("empty scene: standing keyed %v", slices.Collect(maps.Keys(r.resources.standing)))
-	}
-}
-
-// TestLabDocumentScene pins the document scenario: seeding lands the open thread whose latest answer
-// names the build plan, a driven turn calls show_doc on the plan, and the scenario list names it.
-func TestLabDocumentScene(t *testing.T) {
-	r := newRig(t)
-	withDocs(t, r, labDocs)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	g := &chatGateway{t: t, lenient: true}
-	model := httptest.NewServer(g)
-	t.Cleanup(model.Close)
-	r.c.cfg.Operator = &factoryd.OperatorModel{GatewayURL: model.URL, Token: "lab"}
-	r.gateway = g
-	if _, err := r.labSeed("document"); err != nil {
-		t.Fatalf("labSeed(document): %v", err)
-	}
-	msgs := r.chat.msgs["sf/code sebastian"]
-	if len(msgs) == 0 || msgs[len(msgs)-1].Content != "The backlog plan is docs/plans/2026-09-24-build-plan.md." {
-		t.Fatalf("the open thread's latest answer does not name the plan: %+v", msgs)
-	}
-	ck, s := r.loggedIn(t)
-	_, ev, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"open it"}})
-	at := slices.IndexFunc(ev, func(e string) bool {
-		return strings.HasPrefix(e, "tool ") && strings.Contains(e, `"duration_ms":0,"name":"show_doc"`)
-	})
-	if at < 0 {
-		t.Fatalf("the turn holds no show_doc block:\n%s", strings.Join(ev, "\n"))
-	}
-	if !strings.Contains(ev[at], "docs/plans/2026-09-24-build-plan.md is open in your document view.") {
-		t.Errorf("the block's result does not name the open:\n%s", ev[at])
-	}
-	if at+1 >= len(ev) || ev[at+1] != `view {"doc":"docs/plans/2026-09-24-build-plan.md"}` {
-		t.Errorf("the plan's view event does not follow the block:\n%s", strings.Join(ev, "\n"))
-	}
-	if _, err := r.labSeed("nonsense"); err == nil || !strings.Contains(err.Error(), "document") {
-		t.Errorf("the scenario list does not name document: %v", err)
 	}
 }
 

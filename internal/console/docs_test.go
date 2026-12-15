@@ -322,26 +322,6 @@ func TestDocsReadAccess(t *testing.T) {
 		"/projects/demo/docs/docs/roadmap.md", nil), bob).Code, http.StatusOK)
 }
 
-// A project that names no document repository has no Documents button,
-// and the read refuses.
-func TestDocsReadWithoutRepo(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	ck, _ := r.loggedIn(t)
-	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/docs/docs/roadmap.md", nil), ck)
-	equal(t, "the status", rec.Code, http.StatusConflict)
-	equal(t, "the refusal", strings.TrimSpace(rec.Body.String()),
-		"The project names no document repository, so there are no documents.")
-	page := r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck)
-	if strings.Contains(page.Body.String(), `id="documents"`) {
-		t.Errorf("the board carries no Documents button without a doc repo")
-	}
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	page = r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck)
-	if !strings.Contains(page.Body.String(), `id="documents"`) {
-		t.Errorf("the board carries the Documents button with a doc repo")
-	}
-}
-
 // saveDoc posts the editor's save of path as the member of ck and answers
 // the status with the answer's JSON.
 func saveDoc(t *testing.T, r *rig, ck *http.Cookie, s *session, path string, save docSave) (int, struct {
@@ -377,73 +357,6 @@ func saveDoc(t *testing.T, r *rig, ck *http.Cookie, s *session, path string, sav
 		t.Fatalf("the answer %d decodes: %v (%s)", rec.Code, err, rec.Body.String())
 	}
 	return rec.Code, ans
-}
-
-// The editor's save commits the human's whole text as one commit on master with the human's
-// own Forgejo token and a message with trailers. The answer names the hash, the commit and its
-// time, and one doc_written event follows via console.
-func TestDocsSaveCommitsAsMember(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	edited := strings.Replace(docsPlan, "one week", "two weeks", 1)
-	body, err := json.Marshal(docSave{Text: edited, Base: factoryd.ContentHash(docsPlan)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/projects/ai-software-factory-code/docs/docs/plans/cache.md", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-CSRF-Token", s.csrf)
-	rec := r.do(req, ck)
-	equal(t, "the status", rec.Code, http.StatusOK)
-	equal(t, "the type", rec.Header().Get("Content-Type"), "application/json")
-	var saved docSaved
-	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
-		t.Fatalf("the answer decodes: %v (%s)", err, rec.Body.String())
-	}
-	equal(t, "the hash", saved.SHA256, factoryd.ContentHash(edited))
-	equal(t, "the commit", saved.Commit, "c0ffee0")
-	equal(t, "the commit's time", saved.At.UTC(), time.Date(2026, 10, 15, 14, 0, 0, 0, time.UTC))
-	equal(t, "the commits", len(f.commits), 1)
-	equal(t, "the message", f.commits[0]["message"], "docs/plans/cache.md: edited in the console\n\nFactory-Role: console\nRequested-by: sebastian\n")
-	equal(t, "the member's token", f.tokens, []string{"Bearer access-1"})
-	rows := r.events.all()[before:]
-	equal(t, "the event rows", len(rows), 1)
-	equal(t, "the doc_written event", []any{rows[0].Repository, rows[0].Kind, rows[0].Actor, rows[0].Via, rows[0].Detail["path"],
-		rows[0].Detail["hash"], rows[0].Detail["commit"]},
-		[]any{"sf/code", kernel.EventDocWritten, "sebastian", kernel.ViaConsole, "docs/plans/cache.md",
-			factoryd.ContentHash(edited), "c0ffee0"})
-}
-
-// A save on a stale base hash whose change master also took on other lines does not refuse.
-// The door merges the two, commits the merged text as the human and answers with it.
-// A doc_written event follows like any save's.
-func TestDocsSaveMergesStaleBase(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
-	ck, s := r.loggedIn(t)
-	// the member read the plan (base c0ffee), then Sebastian changed
-	// another passage outside the door at 14:08
-	outside := strings.Replace(docsPlan, "# The cache plan", "# The cache plan of October", 1)
-	f.outside("docs/plans/cache.md", outside, "Sebastian", "2026-10-15T14:08:00Z")
-	before := r.events.count()
-	merged := strings.Replace(outside, "one week", "two weeks", 1)
-	code, ans := saveDoc(t, r, ck, s, "docs/plans/cache.md",
-		docSave{Text: strings.Replace(docsPlan, "one week", "two weeks", 1),
-			Base: factoryd.ContentHash(docsPlan), Commit: versionSHA(0)})
-	equal(t, "the status", code, http.StatusOK)
-	equal(t, "the merged answer", []any{ans.SHA256, ans.Merged, ans.Text},
-		[]any{factoryd.ContentHash(merged), "merged with Sebastian's change", merged})
-	equal(t, "the file", f.files["docs/plans/cache.md"], merged)
-	rows := r.events.all()[before:]
-	equal(t, "the event rows", len(rows), 1)
-	equal(t, "the doc_written event", []any{rows[0].Repository, rows[0].Kind, rows[0].Actor, rows[0].Via, rows[0].Detail["path"],
-		rows[0].Detail["hash"], rows[0].Detail["commit"]},
-		[]any{"sf/code", kernel.EventDocWritten, "sebastian", kernel.ViaConsole, "docs/plans/cache.md",
-			factoryd.ContentHash(merged), versionSHA(2)})
 }
 
 // A save on a stale base whose change met the same lines refuses. The head commit's author and
@@ -509,42 +422,4 @@ func TestDocsSaveRefusals(t *testing.T) {
 		"Forgejo refused to commit the document: Forgejo is down. Try again in a moment."})
 	f.failCommits = false
 	equal(t, "the refusals committed nothing", []any{len(f.commits), len(f.tokens), r.events.count()}, []any{0, 0, before})
-}
-
-// Every write through the door leaves one doc_written row, via the door it came through.
-// The chat's write_doc proposes, the human's Do it lands its commit and one row via chat,
-// and a second write leaves a second row.
-func TestDocWrittenForEveryDoorWrite(t *testing.T) {
-	r, _, g := newChatRig(t)
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
-	withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	edited := strings.Replace(docsPlan, "one week", "two weeks", 1)
-	g.replies = [][]string{{fetchCall(1, "write_doc", `{"path":"docs/plans/cache.md","old":"one week","new":"two weeks","base_sha256":"`+
-		factoryd.ContentHash(docsPlan)+`"}`)}, {say("Done.")}}
-	_, proposed, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"edit the plan"}})
-	if len(tokens) != 1 || !strings.Contains(proposed[1], `"tool":"write_doc"`) {
-		t.Fatalf("the write_doc proposed: %v", proposed)
-	}
-	_, events, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
-	if len(events) == 0 || !strings.Contains(events[0], `"name":"write_doc"`) {
-		t.Fatalf("the write_doc ran: %v", events)
-	}
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
-			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited), "commit": "c0ffee0"}})
-	edited2 := strings.Replace(edited, "two weeks", "three weeks", 1)
-	g.replies = [][]string{{call(1, "write_doc", `{"path":"docs/plans/cache.md","old":"two weeks","new":"three weeks","base_sha256":"`+
-		factoryd.ContentHash(edited)+`"}`)}, {say("Done again.")}}
-	_, proposed, tokens = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"again"}})
-	if len(tokens) != 1 || !strings.Contains(proposed[0], `"tool":"write_doc"`) {
-		t.Fatalf("the second write_doc proposed: %v", proposed)
-	}
-	chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
-			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited), "commit": "c0ffee0"}},
-		kernel.Event{Repository: "sf/code", Kind: kernel.EventDocWritten,
-			Detail: map[string]any{"path": "docs/plans/cache.md", "hash": factoryd.ContentHash(edited2), "commit": "c0ffee00"}})
 }

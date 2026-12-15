@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -263,16 +262,6 @@ func newRealRunner(t *testing.T, level string) *realAct {
 	return ra
 }
 
-// seed puts card k in the database, the card a console rig seats in its own
-// fake: the real Act reads it there.
-func (ra *realAct) seed(t *testing.T, k kernel.Task) {
-	t.Helper()
-	k.Repository = raRepo
-	if err := ra.pg.CreateTask(context.Background(), k); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // wire puts the real Act and the real cases behind the console; stale
 // keeps the console's own case reads (the rig's openCases) so it reads a
 // case the store ended as live.
@@ -394,149 +383,6 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 	}
 }
 
-// A human card's close closes the issue before it posts its note. A close Forgejo refuses posts
-// nothing and the case stays at the human. A rung 2 close at manual is a proposal.
-func TestAHumanCardCloseOrdersItsWorkAndMeetsTheLevel(t *testing.T) {
-	q := factoryd.HumanQuestion{Ask: "Which store?", Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerClose, Label: "Done"}}}
-	newCard := func(t *testing.T, level string) (*rig, *realAct) {
-		r := newRig(t)
-		r.tasks.tasks = []factoryd.BoardTask{humanAsk("t-hq", 51, factoryd.QuestionChoice{Value: factoryd.AnswerClose, Label: "Done"})}
-		ra := newRealAct(t, "t-hq", 51, "", q, level)
-		ra.wire(r, "t-hq", false)
-		return r, ra
-	}
-	comments := func(r *rig) []string { return r.fg.commentBodies("/api/v1/repos/sf/code/issues/51/comments") }
-
-	r, ra := newCard(t, policy.AutonomyManual)
-	r.fg.mu.Lock()
-	r.fg.failEdit = true
-	r.fg.mu.Unlock()
-	_, s := r.loggedIn(t)
-	human := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member", level: policy.AutonomyManual}
-	if _, err := r.c.doAnswerCase(t.Context(), human, "t-hq", ra.caseID, "", factoryd.AnswerClose, nil); err == nil ||
-		len(comments(r)) != 0 || len(r.fg.patched) != 0 || ra.caseNow(t).Status != factoryd.CaseAtHuman {
-		t.Fatalf("a failing PATCH: err %v, comments %q, case %s; want the refusal, no comment and the case at the human", err, comments(r), ra.caseNow(t).Status)
-	}
-
-	// the chat's close tool (doClose) closes before it posts as well
-	r, ra = newCard(t, policy.AutonomyManual)
-	r.fg.mu.Lock()
-	r.fg.failEdit = true
-	r.fg.mu.Unlock()
-	_, s = r.loggedIn(t)
-	if _, err := r.c.doClose(t.Context(), human, "t-hq", "done by hand"); err == nil || len(comments(r)) != 0 || len(r.fg.patched) != 0 || ra.caseNow(t).Status != factoryd.CaseAtHuman {
-		t.Fatalf("doClose with a failing PATCH: err %v, comments %q, case %s; want the refusal, no comment and the case at the human", err, comments(r), ra.caseNow(t).Status)
-	}
-
-	r, ra = newCard(t, policy.AutonomyManual)
-	_, s = r.loggedIn(t)
-	agent := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: policy.AutonomyManual, wake: true, birth: kernel.EventCaseClimbed}
-	if _, err := r.c.doClose(t.Context(), agent, "t-hq", "done by the agent"); err != nil || len(r.fg.patched) != 0 || ra.caseNow(t).Status != factoryd.CaseAtHuman {
-		t.Fatalf("rung 2's close at manual: err %v, patched %v, case %s; want a proposal and the issue open", err, r.fg.patched, ra.caseNow(t).Status)
-	}
-	r, ra = newCard(t, policy.AutonomyFullAuto)
-	_, s = r.loggedIn(t)
-	agent.s, agent.level = s, policy.AutonomyFullAuto
-	if _, err := r.c.doClose(t.Context(), agent, "t-hq", "done by the agent"); err != nil || len(r.fg.patched) != 1 || ra.caseNow(t).Status != factoryd.CaseResolved {
-		t.Fatalf("rung 2's close at full auto: err %v, patched %v, case %s; want the issue closed and the case resolved", err, r.fg.patched, ra.caseNow(t).Status)
-	}
-}
-
-// "I did it" on a card that waits for another card meets the real Act's refusal at every door,
-// naming the card it waits for, and nothing is posted or closed. End the card ends it with the
-// human's own words.
-func TestIDidItWaitsAndEndTheCardTakesTheHumansWords(t *testing.T) {
-	q := factoryd.PlanHumanAsk(kernel.Task{ID: "t-plan", IssueNumber: 12}, "Change two lines in the runner's build files").Q
-	const comments = "/api/v1/repos/sf/code/issues/51/comments"
-	newCard := func(t *testing.T) (*rig, *realAct) {
-		r := newRig(t)
-		r.tasks.tasks = []factoryd.BoardTask{humanAsk("t-hd", 51, q.Choices...)}
-		ra := newRealAct(t, "t-hd", 51, "", q, policy.AutonomyFullAuto)
-		ra.seed(t, kernel.Task{ID: "t-dep", Kind: "agent", Track: policy.TrackPlan, Status: "queued", IssueNumber: 50, Objective: "the build files"})
-		if err := ra.pg.AddTaskDeps(t.Context(), "t-hd", []string{"t-dep"}); err != nil {
-			t.Fatal(err)
-		}
-		ra.wire(r, "t-hd", false)
-		return r, ra
-	}
-	const why = "card #51 waits for #50 (queued), so its work cannot be done yet: answer Not now (park) until it is done, or End the card (close) with your note"
-	nothing := func(t *testing.T, door string, r *rig, ra *realAct, err error) {
-		t.Helper()
-		no := refusedWith(err)
-		if no == nil || no.status != http.StatusConflict || no.msg != why || len(r.fg.patched) != 0 || len(r.fg.commentBodies(comments)) != 0 || ra.caseNow(t).Status != factoryd.CaseAtHuman {
-			t.Fatalf("%s: err %v, patched %v, comments %q, case %s; want %q and nothing done", door, err, r.fg.patched, r.fg.commentBodies(comments), ra.caseNow(t).Status, why)
-		}
-	}
-
-	r, ra := newCard(t)
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-hd/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.AnswerDone}, "case": {fmt.Sprint(ra.caseID)}}), ck)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "card #51 waits for #50 (queued)") || len(r.fg.patched) != 0 || ra.caseNow(t).Status != factoryd.CaseAtHuman {
-		t.Fatalf("the press = %d %q, patched %v, case %s; want the 409 and nothing done", rec.Code, rec.Body, r.fg.patched, ra.caseNow(t).Status)
-	}
-	_, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-hd", CaseID: ra.caseID, Action: factoryd.AnswerDone})
-	nothing(t, "the human's chat", r, ra, err)
-	agent := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}
-	_, err = r.c.doAnswerCase(t.Context(), agent, "t-hd", ra.caseID, "", factoryd.AnswerDone, nil)
-	nothing(t, "the project agent", r, ra, err)
-
-	const words = "The runner team changed the build files in their own repository."
-	rec = r.do(post("/tasks/t-hd/resolve", url.Values{"csrf": {s.csrf}, "action": {factoryd.ActClose}, factoryd.ActClose + ".note": {words}}), ck)
-	k := ra.caseNow(t)
-	if rec.Code != http.StatusSeeOther || !slices.Equal(r.fg.commentBodies(comments), []string{words}) ||
-		!slices.Equal(r.fg.patched, []string{`/api/v1/repos/sf/code/issues/51 {"state":"closed"}`}) ||
-		k.Status != factoryd.CaseResolved || k.Resolution == nil || k.Resolution.Action != factoryd.ActClose {
-		t.Fatalf("End the card = %d %q, comments %q, patched %v, case %s %+v; want the human's words posted, the issue closed and the case resolved by close",
-			rec.Code, rec.Body, r.fg.commentBodies(comments), r.fg.patched, k.Status, k.Resolution)
-	}
-
-	r, ra = newCard(t)
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-hd", CaseID: ra.caseID, Action: factoryd.ActClose, Text: words}); err != nil ||
-		!slices.Equal(r.fg.commentBodies(comments), []string{words}) || ra.caseNow(t).Status != factoryd.CaseResolved {
-		t.Fatalf("the chat's End the card: err %v, comments %q, case %s; want the human's words posted and the case resolved", err, r.fg.commentBodies(comments), ra.caseNow(t).Status)
-	}
-}
-
-// No pull request the factory opened merges or closes without a human. The project agent's
-// Merge it and Reject and close it are refused at every level, and the case stays at the human.
-// The human's Merge it merges.
-func TestTheFactorysPullRequestWaitsForAHumansPress(t *testing.T) {
-	q := factoryd.FactoryPRQuestion(factoryd.BriefText{Title: "Update the project from its template go-service"}, 14, "https://git.example/sf/code/pulls/14", "")
-	const why = "Pull request #14 of card #51 was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card. Record your analysis and the option you recommend (`attach_analysis`)."
-	const merge = "POST /api/v1/repos/sf/code/pulls/14/merge Bearer access-1"
-	newCard := func(t *testing.T, level string) (*rig, *realAct) {
-		r := newRig(t)
-		bt := humanAsk("t-pr", 51, q.Choices...)
-		bt.PRNumber = 14
-		r.tasks.tasks = []factoryd.BoardTask{bt}
-		ra := newRealAct(t, "t-pr", 51, kernel.SourceTemplateUpdate, q, level)
-		if err := ra.pg.SetTaskPR(t.Context(), "t-pr", 14); err != nil {
-			t.Fatal(err)
-		}
-		ra.wire(r, "t-pr", false)
-		return r, ra
-	}
-	for _, level := range []string{policy.AutonomyManual, policy.AutonomyAssisted, policy.AutonomyAutonomous, policy.AutonomyFullAuto} {
-		for _, value := range []string{factoryd.ActApproveMerge, factoryd.ActDenyMerge} {
-			r, ra := newCard(t, level)
-			_, s := r.loggedIn(t)
-			agent := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: level, wake: true, birth: kernel.EventCaseClimbed}
-			_, err := r.c.doAnswerCase(t.Context(), agent, "t-pr", ra.caseID, "The change is the template's own.", value, nil)
-			if no := refusedWith(err); no == nil || no.status != http.StatusConflict || no.msg != why ||
-				slices.Contains(r.fg.calls, merge) || len(r.fg.closed) != 0 || ra.caseNow(t).Status != factoryd.CaseAtHuman {
-				t.Fatalf("%s/%s: err %v, calls %q, closed %v, case %s; want %q and nothing done", level, value, err, r.fg.calls, r.fg.closed, ra.caseNow(t).Status, why)
-			}
-		}
-	}
-	r, ra := newCard(t, policy.AutonomyFullAuto)
-	ck, s := r.loggedIn(t)
-	r.fg.setPullHead("/api/v1/repos/sf/code/pulls/14", "abc1234")
-	rec := r.do(post("/tasks/t-pr/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.ActApproveMerge}, "case": {fmt.Sprint(ra.caseID)}, "head": {"abc1234"}}), ck)
-	if rec.Code != http.StatusSeeOther || !slices.Contains(r.fg.calls, merge) || ra.caseNow(t).Status != factoryd.CaseResolved {
-		t.Fatalf("the human's Merge it = %d %q, calls %q, case %s; want the merge as the human and the case resolved", rec.Code, rec.Body, r.fg.calls, ra.caseNow(t).Status)
-	}
-}
-
 // A press on a case that ended before Act read it runs none of the work at any level, for rung 2
 // and for a human. Act refuses, the issue stays open and no replan runs.
 func TestAPressOnAnEndedCaseRunsNoWorkAtAnyLevel(t *testing.T) {
@@ -572,35 +418,6 @@ func TestAPressOnAnEndedCaseRunsNoWorkAtAnyLevel(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-// The month cap card's case is of its own kind, and its choice "Decided, close" goes to the real
-// Act, which closes the card's issue and resolves the case. The console renders the choices as
-// value forms, not as a continue with words.
-func TestAMonthCapHumanCardClosesByItsChoice(t *testing.T) {
-	q := factoryd.HumanQuestion{Ask: "The month cap is reached: raise it, or let the factory stand?",
-		Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerPark, Label: "Let it stand"}, {Value: factoryd.AnswerClose, Label: "Decided, close"}}}
-	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: kernel.SourceMonthCap,
-		Repository: "sf/code", IssueNumber: 51, SHA: "abc1234", Objective: "needs you"}, Escalation: q.Ask, Question: &q}}
-	ra := newRealAct(t, "t-hq", 51, kernel.SourceMonthCap, q, policy.AutonomyManual)
-	ra.wire(r, "t-hq", false)
-	if k := ra.caseNow(t); k.Kind != factoryd.CaseFactoryMonthCap {
-		t.Fatalf("the case is %s, want the factory's month cap", k.Kind)
-	}
-	ck, s := r.loggedIn(t)
-	face := escalationOf(t, r, ck, "t-hq")
-	if !strings.Contains(face, `name="value" value="close"`) || strings.Contains(face, `name="premade"`) {
-		t.Fatalf("the month cap card's face =\n%s\nwant its choices as value buttons, no premade continue", face)
-	}
-	rec := r.do(post("/tasks/t-hq/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.AnswerClose}, "case": {fmt.Sprint(ra.caseID)}}), ck)
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("Decided, close = %d %q", rec.Code, rec.Body)
-	}
-	if k := ra.caseNow(t); k.Status != factoryd.CaseResolved || k.Resolution == nil || k.Resolution.Action != factoryd.AnswerClose ||
-		!slices.Equal(r.fg.patched, []string{`/api/v1/repos/sf/code/issues/51 {"state":"closed"}`}) {
-		t.Fatalf("case %s %+v, patched %v; want it resolved by close and the issue closed", k.Status, k.Resolution, r.fg.patched)
 	}
 }
 

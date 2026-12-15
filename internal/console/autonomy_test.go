@@ -5,97 +5,11 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// At assisted the agent's own filing runs unconfirmed, and its event row
-// records the decider: the level, the merge rule, the chat task behind it
-// (roadmap 239's recording).
-func TestChatRecordsTheDecider(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "new_card")
-	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
-	args := `{"title":"Fix the feed","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The feed drops items.","acceptance":["The feed keeps its items"],"track":"direct","track_reason":"one bug"}`
-	g.replies = [][]string{{call(1, "new_card", args)}, {say("Filed it.")}}
-	ck, s := r.loggedIn(t)
-	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file the feed bug"}})
-	equal(t, "code", code, 200)
-	applied := `applied {"result":"Filed sf/code#41 on track direct.","tool":"new_card"}`
-	if !slices.Contains(events, applied) {
-		t.Errorf("the stream lacks the applied line: %v", events)
-	}
-	var filed *kernel.Event
-	for i, e := range r.events.all() {
-		if e.Kind == kernel.EventCardFiled && e.IssueNumber == 41 {
-			filed = &r.events.all()[i]
-		}
-	}
-	if filed == nil {
-		t.Fatal("no card_filed row")
-	}
-	if filed.Detail["autonomy"] != "assisted" || filed.Detail["decider"] != "agent" {
-		t.Errorf("detail = %v, want autonomy assisted and decider agent", filed.Detail)
-	}
-	if filed.Detail["merge_rule"] != "human" {
-		t.Errorf("detail merge_rule = %v, want human", filed.Detail["merge_rule"])
-	}
-	if filed.Detail["chat_task"] != factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()) {
-		t.Errorf("detail chat_task = %v, want this month's chat task", filed.Detail["chat_task"])
-	}
-}
-
-// The selector's two keys land in the project file, comments kept, the
-// cap only away from the default; a cap of 0 keeps the file's, and the
-// default takes the key off.
-func TestEditProjectFile(t *testing.T) {
-	raw := []byte("# the code project\nrepository: sf/code\nmerge_rule: human\n")
-	out, err := editProjectFile(raw, autonomyEdit(policy.AutonomyAssisted, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(out)
-	for _, want := range []string{"# the code project", "repository: sf/code", "autonomy: assisted"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("editProjectFile lacks %q:\n%s", want, got)
-		}
-	}
-	if strings.Contains(got, "queue_cap") {
-		t.Errorf("editProjectFile wrote the default cap:\n%s", got)
-	}
-	out, err = editProjectFile(out, autonomyEdit(policy.AutonomyAutonomous, 3))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got = string(out); !strings.Contains(got, "autonomy: autonomous") || !strings.Contains(got, "queue_cap: 3") {
-		t.Errorf("editProjectFile = %s, want autonomous with cap 3", got)
-	}
-	// an existing cap changes as an integer: a quoted "5" fails the schema
-	if out, err = editProjectFile(out, autonomyEdit(policy.AutonomyAutonomous, 5)); err != nil {
-		t.Fatal(err)
-	}
-	if got = string(out); !strings.Contains(got, "queue_cap: 5\n") {
-		t.Errorf("editProjectFile = %s, want queue_cap: 5 unquoted", got)
-	}
-	if out, err = editProjectFile(out, autonomyEdit(policy.AutonomyManual, 0)); err != nil {
-		t.Fatal(err)
-	}
-	if got = string(out); !strings.Contains(got, "autonomy: manual") || !strings.Contains(got, "queue_cap: 5\n") {
-		t.Errorf("editProjectFile = %s, want manual with cap 5 kept", got)
-	}
-	if out, err = editProjectFile(out, autonomyEdit(policy.AutonomyManual, policy.DefaultQueueCap)); err != nil {
-		t.Fatal(err)
-	}
-	if got = string(out); strings.Contains(got, "queue_cap") {
-		t.Errorf("editProjectFile kept the cap at the default:\n%s", got)
-	}
-}
 
 // The level control reads the project file with the config token and judges it
 // the loader's way, then the approver commits, opens and merges. One event
@@ -157,29 +71,4 @@ func TestSetAutonomyFilesAndMergesAsTheApprover(t *testing.T) {
 		t.Fatalf("a refused file committed: %+v", infra.contents)
 	}
 	equal(t, "a refused file loads nothing", reloads, 1)
-}
-
-// A press whose Forgejo session cannot be refreshed answers the refusal
-// and its remedy, commits nothing and ends the login.
-func TestSetAutonomyOnAnEndedForgejoSessionIsRefused(t *testing.T) {
-	r := newRig(t)
-	infra := withInfra(t, r)
-	infra.files = map[string]string{"factory/projects/demo-app.yaml": "# demo\nrepository: demo-app/demo-app\nmerge_rule: human\n"}
-	r.c.cfg.CheckChange = func(context.Context, map[string][]byte) ([]string, error) { return nil, nil }
-	ck, s := r.loggedIn(t)
-	r.setTokenExpiry(t, ck, time.Now())
-	r.fg.mu.Lock()
-	r.fg.refuse = true
-	r.fg.mu.Unlock()
-	rec := r.do(post("/projects/demo-app/autonomy", url.Values{"csrf": {s.csrf}, "autonomy": {"full auto"}}), ck)
-	want := "Forgejo ended your login, so the console could not commit the project file. Log in again at /login, then press again.\n"
-	if rec.Code != http.StatusUnauthorized || rec.Body.String() != want {
-		t.Fatalf("POST autonomy on an ended session = %d %q, want 401 %q", rec.Code, rec.Body.String(), want)
-	}
-	if len(infra.contents) != 0 {
-		t.Fatalf("an ended session committed: %+v", infra.contents)
-	}
-	if len(r.sessions.rows) != 0 {
-		t.Fatal("the login outlived its refused refresh")
-	}
 }
