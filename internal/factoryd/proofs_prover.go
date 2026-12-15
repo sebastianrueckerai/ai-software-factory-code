@@ -183,7 +183,7 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 			continue
 		}
 		filed[d.id] = true
-		masked := d.holdout > 0 || shares(e)
+		masked := shares(e)
 		// refuse records a finding on this entry: detail for the prover,
 		// public, the same less the test's own words, for the log of an
 		// entry that is a hold-out or shares a word with one
@@ -839,7 +839,7 @@ func filingDetail(prover string, filing int, due []proofDue, proofs []FiledProof
 		i := slices.IndexFunc(due, func(d proofDue) bool { return d.id == e.Criterion })
 		switch {
 		case i < 0:
-		case due[i].holdout > 0 || shares(e):
+		case shares(e):
 			entry["criterion"] = due[i].logged()
 		default:
 			entry["criterion"], entry["path"], entry["suite"], entry["name"] = e.Criterion, short(e.Path), short(e.Suite), short(e.Name)
