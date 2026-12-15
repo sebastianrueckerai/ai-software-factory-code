@@ -44,7 +44,6 @@ fires, work done twice, a hold that never frees), or a later agent session in wh
 | Entry point | Behaviour | What breaks when it is wrong | Test |
 |---|---|---|---|
 | `RoutineRunWorkflow` | A schedule's run is due at the time the schedule set on it, typed or untyped, the dedupe key of the run, and its activity runs once. | 2 and 3: every scheduled run meets the first one's row and the routine never runs again. | `workflow_test.go` |
-| replay | A history of a run recorded before the bump's loop, whose result holds no loop, replays and ends as it ran. | 5: the replay of an open history breaks. | `workflow_replay_test.go` |
 
 ## Held by the old tests
 

@@ -11,7 +11,6 @@ import (
 // files, writes and pokes nothing.
 func TestARunIsBegunOncePerDue(t *testing.T) {
 	w := newWorld(t, bumpAsHuman(t), nil)
-	w.templatePass()
 	in := factoryd.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at}
 	first, err := w.r.RoutineRun(t.Context(), in)
 	if err != nil {

@@ -198,10 +198,6 @@ type world struct {
 	v    policy.Version
 	r    *factoryd.Runner
 	wf   *fakeWorkflows
-	// passes, cards and passErr are what TemplatePass answers.
-	passes  int
-	cards   int
-	passErr error
 }
 
 // newWorld is a world over tr; change edits the tree before it is recorded.
@@ -274,15 +270,6 @@ func (w *world) repo() {
 	}
 }
 
-// templatePass counts the passes and answers cards.
-func (w *world) templatePass() {
-	w.t.Helper()
-	w.r.TemplatePass = func(context.Context) (int, error) {
-		w.passes++
-		return w.cards, w.passErr
-	}
-}
-
 // routines is the factory's routines service over the store, the fake
 // schedules and the recorded workflow starts.
 func (w *world) routines(sched *fakeSchedules) *factoryd.Routines {
@@ -295,38 +282,25 @@ func (w *world) run(project, routine, trigger string, when time.Time) (factoryd.
 	return w.r.RoutineRun(w.t.Context(), factoryd.RoutineRunInput{Project: project, Routine: routine, Trigger: trigger, Due: when})
 }
 
-// events are the routine_ran events oldest first.
-func (w *world) events() []eventRow { return w.eventRows(kernel.EventRoutineRan) }
-
-// eventRow is an event's row of one kind.
-type eventRow struct {
-	kind    string
-	taskID  string
-	detail  map[string]any
-	repo    string
-	issueNo int64
-}
-
-// eventRows are the events of kind oldest first.
-func (w *world) eventRows(kind string) []eventRow {
+// events are the details of the routine_ran events, oldest first.
+func (w *world) events() []map[string]any {
 	w.t.Helper()
-	rows, err := w.pg.DB().QueryContext(w.t.Context(),
-		`SELECT kind, coalesce(task_id, ''), coalesce(issue_number, 0), coalesce(repository, ''), detail FROM events WHERE kind = $1 ORDER BY id`, kind)
+	rows, err := w.pg.DB().QueryContext(w.t.Context(), `SELECT detail FROM events WHERE kind = $1 ORDER BY id`, kernel.EventRoutineRan)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	defer rows.Close()
-	var out []eventRow
+	var out []map[string]any
 	for rows.Next() {
-		var e eventRow
-		var detail []byte
-		if err := rows.Scan(&e.kind, &e.taskID, &e.issueNo, &e.repo, &detail); err != nil {
+		var raw []byte
+		var detail map[string]any
+		if err := rows.Scan(&raw); err != nil {
 			w.t.Fatal(err)
 		}
-		if err := json.Unmarshal(detail, &e.detail); err != nil {
+		if err := json.Unmarshal(raw, &detail); err != nil {
 			w.t.Fatal(err)
 		}
-		out = append(out, e)
+		out = append(out, detail)
 	}
 	if err := rows.Err(); err != nil {
 		w.t.Fatal(err)
