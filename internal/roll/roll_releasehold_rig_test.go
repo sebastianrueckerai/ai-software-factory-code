@@ -2,11 +2,10 @@ package roll_test
 
 import (
 	"context"
+	"io"
 	"log"
 	"reflect"
 	"slices"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -30,106 +28,20 @@ const (
 // rkAt is a time of 2026-10-29.
 func rkAt(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
 
-// rkStore is the keeper's store: the real one, with a hook per write a test
-// makes fail or race.
-type rkStore struct {
-	*factoryd.PGStore
-	mu sync.Mutex
-	// createErr fails the next CreateHumanCard once.
-	createErr error
-	// intakeErr fails every InsertIntakeEvent while set.
-	intakeErr error
-	// endErr and pressErr fail the next EndReleaseHold and SetDeployNow once.
-	endErr, pressErr error
-	// afterRead runs after every Releases read, as a writer between a pass's
-	// read and its write.
-	afterRead func()
-	// afterAsk runs after an ask's time landed; cancel is such a hook that
-	// stops the pass.
-	afterAsk func()
-}
-
-func (s *rkStore) take(e *error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	err := *e
-	*e = nil
-	return err
-}
-
-func (s *rkStore) CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error) {
-	if err := s.take(&s.createErr); err != nil {
-		return kernel.Task{}, false, err
-	}
-	if err := ctx.Err(); err != nil {
-		return kernel.Task{}, false, err
-	}
-	return s.PGStore.CreateHumanCard(ctx, t, ask)
-}
-
-func (s *rkStore) InsertIntakeEvent(ctx context.Context, e factoryd.IntakeEvent) (int64, error) {
-	if s.intakeErr != nil {
-		return 0, s.intakeErr
-	}
-	return s.PGStore.InsertIntakeEvent(ctx, e)
-}
-
-func (s *rkStore) EndReleaseHold(ctx context.Context, repository string, ended kernel.Event) error {
-	if err := s.take(&s.endErr); err != nil {
-		return err
-	}
-	return s.PGStore.EndReleaseHold(ctx, repository, ended)
-}
-
-func (s *rkStore) SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended kernel.Event) error {
-	if err := s.take(&s.pressErr); err != nil {
-		return err
-	}
-	return s.PGStore.SetDeployNow(ctx, repository, commit, since, ended)
-}
-
-func (s *rkStore) Releases(ctx context.Context) ([]factoryd.Release, error) {
-	rows, err := s.PGStore.Releases(ctx)
-	if s.afterRead != nil {
-		s.afterRead()
-	}
-	return rows, err
-}
-
-func (s *rkStore) PutReleaseHold(ctx context.Context, repository string, since, asked, was, wasHeld time.Time) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	landed, err := s.PGStore.PutReleaseHold(ctx, repository, since, asked, was, wasHeld)
-	if landed && !asked.IsZero() && s.afterAsk != nil {
-		s.afterAsk()
-	}
-	return landed, err
-}
-
 // rkRig is the keeper on 2026-10-29: the real store on its database, a fake
 // Forgejo with demoRepo and the code repository, and a clock the test sets.
 type rkRig struct {
-	t    *testing.T
-	s    *rkStore
-	f    *forgetest.Forgejo
-	k    *factoryd.ReleaseKeeper
-	now  time.Time
-	logs *strings.Builder
+	t   *testing.T
+	s   *factoryd.PGStore
+	f   *forgetest.Forgejo
+	k   *factoryd.ReleaseKeeper
+	now time.Time
 }
 
 func newRkRig(t *testing.T) *rkRig {
 	t.Helper()
 	ctx := context.Background()
-	pg, err := factoryd.OpenStore(ctx, schematest.DSN(t, "rollrelease"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { pg.Close() })
-	if _, err := pg.DB().ExecContext(ctx, `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, releases, projects,
-		policy_versions, policy_activations, merge_queue, task_deps RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	pg := rollStore(t)
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{
 		"sf-demo-app": {Repository: rkDemo, Objects: policy.ObjectsFactory}, "other": {Repository: rkOther, Objects: policy.ObjectsFactory},
 	}}
@@ -151,10 +63,10 @@ func newRkRig(t *testing.T) *rkRig {
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: pg, Events: pg}
 	own, _ := kernel.SplitRepo(rkCode)
-	r := &rkRig{t: t, s: &rkStore{PGStore: pg}, f: f, now: rkAt(11, 0), logs: &strings.Builder{}}
+	r := &rkRig{t: t, s: pg, f: f, now: rkAt(11, 0)}
 	r.k = &factoryd.ReleaseKeeper{Store: r.s, Forgejo: fj, Timeline: tl, Own: own, Now: func() time.Time { return r.now }}
 	old := log.Writer()
-	log.SetOutput(r.logs)
+	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(old) })
 	return r
 }

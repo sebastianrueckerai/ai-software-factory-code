@@ -2,9 +2,7 @@ package roll_test
 
 import (
 	"context"
-	"fmt"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -15,7 +13,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -25,18 +22,12 @@ const (
 	grRepo          = "sf/repo"
 )
 
-var grDatabases atomic.Int32
-
 // grStore is a PGStore on a database of its own that knows the projects
 // given, each by name and repository, and the policy tree it holds.
 func grStore(t *testing.T, projects map[string]string) (*factoryd.PGStore, policy.Tree) {
 	t.Helper()
 	ctx := context.Background()
-	s, err := factoryd.OpenStore(ctx, schematest.Scratch(t, fmt.Sprintf("gr%d", grDatabases.Add(1))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s := rollStore(t)
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)

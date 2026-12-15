@@ -23,7 +23,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -106,15 +105,7 @@ type mfWorld struct {
 
 func mfNewWorld(t *testing.T) *mfWorld {
 	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "roll"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, alerts, policy_versions,
-		policy_activations, holds, task_deps, queue_pauses, roll_requests, rolls, releases, merge_queue, project_rolls RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := rollStore(t)
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)

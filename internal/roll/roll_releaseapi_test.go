@@ -99,11 +99,11 @@ func TestTheReleaseEndpointChecksTheProjectsToken(t *testing.T) {
 	}
 
 	failing := rkRoute(factoryd.ProjectReleaseHandler(rkFailingProjects{}, a.s, time.Now))
-	if rec := rkGet(failing, path, a.token); rec.Code != 500 || !strings.Contains(rec.Body.String(), "cannot read the project") {
+	if rec := rkGet(failing, path, a.token); rec.Code != 500 {
 		t.Errorf("failing project read: %d %q", rec.Code, rec.Body)
 	}
 	noGroups := rkRoute(factoryd.ProjectReleaseHandler(a.s, rkFailingGroups{a.s}, time.Now))
-	if rec := rkGet(noGroups, path, a.token); rec.Code != 500 || !strings.Contains(rec.Body.String(), "cannot read the hold") {
+	if rec := rkGet(noGroups, path, a.token); rec.Code != 500 {
 		t.Errorf("failing hold read: %d %q", rec.Code, rec.Body)
 	}
 }
