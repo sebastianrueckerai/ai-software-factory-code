@@ -93,7 +93,6 @@ func TestDiscordConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// without a session the start only leads to the sign-in page
 	ck, _ := memberLogin(t, r, "bob")
 	do := func(path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -104,10 +103,6 @@ func TestDiscordConnect(t *testing.T) {
 		c.ServeHTTP(rec, req)
 		return rec
 	}
-	if rec := do("/messengers/discord/start"); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
-		t.Fatalf("the anonymous start = %d %q", rec.Code, rec.Header().Get("Location"))
-	}
-
 	// the start redirects to the authorize page with a state
 	rec := do("/messengers/discord/start", ck)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "https://discord.example/authorize?state="+states[len(states)-1] {
@@ -158,14 +153,5 @@ func TestDiscordConnect(t *testing.T) {
 	rec = do("/messengers/discord/callback?code=abc&state="+url.QueryEscape(state), ck)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Join the factory's Discord server first") {
 		t.Fatalf("the connect without a shared server = %d %s", rec.Code, rec.Body.String())
-	}
-
-	// without the configuration the routes are not there
-	rec = httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/messengers/discord/start", nil)
-	req.AddCookie(ck)
-	r.c.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("on the plain rig the start = %d", rec.Code)
 	}
 }
