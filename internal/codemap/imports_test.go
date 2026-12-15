@@ -1,4 +1,4 @@
-package codemap
+package codemap_test
 
 import (
 	"os/exec"
