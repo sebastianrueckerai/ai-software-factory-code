@@ -73,3 +73,45 @@ func TestTheTableOffersTheFactsActions(t *testing.T) {
 func has(list []string, name string) bool {
 	return slices.Contains(list, name)
 }
+
+// TestTheDoorRefusesMoneyBelowItsRungAndAMergeApprovedOrUnreviewed: rung 0
+// draws no money, rung 1 raises no spend limit, and rung 2 approves a merge
+// neither a second time nor while a gate's review is unread. The same
+// answer passes where its rung may take it.
+func TestTheDoorRefusesMoneyBelowItsRungAndAMergeApprovedOrUnreviewed(t *testing.T) {
+	// 0.50 EUR left prices one session at the card's 1.00 EUR average, so the extend draws money.
+	poor := doorFacts()
+	poor.LeftEUR = 0.5
+	// A ceiling at the budget leaves no room under it: that same draw raises the limit.
+	capped := poor
+	capped.CeilingEUR = capped.BudgetEUR
+	merge := doorFacts()
+	merge.Kind, merge.Autonomy = factoryd.CaseMergeApproval, policy.AutonomyFullAuto
+	approved := merge
+	approved.ApprovedOn = 41
+	unread := merge
+	unread.UnreadGates = []string{"review"}
+
+	extend := factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1}}
+	approve := factoryd.Resolution{Action: factoryd.ActApproveMerge}
+	for _, tc := range []struct {
+		name     string
+		f        factoryd.CaseFacts
+		rung     int
+		res      factoryd.Resolution
+		wantFree bool
+	}{
+		{"rung 0 draws money", poor, 0, extend, false},
+		{"rung 1 draws money under the limit", poor, 1, extend, true},
+		{"rung 1 raises the limit", capped, 1, extend, false},
+		{"rung 2 raises the limit", capped, 2, extend, true},
+		{"rung 2 approves a merge not approved before", merge, 2, approve, true},
+		{"rung 2 approves a merge it approved already", approved, 2, approve, false},
+		{"rung 2 approves a merge with a gate unread", unread, 2, approve, false},
+	} {
+		got := factoryd.ActRefusal(tc.f, factoryd.ActInput{TaskID: "t-door", Rung: tc.rung, Res: tc.res}, "t-door")
+		if (got == "") != tc.wantFree {
+			t.Errorf("%s: refusal = %q, want it taken: %v", tc.name, got, tc.wantFree)
+		}
+	}
+}
