@@ -963,6 +963,8 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		return "", refuse(http.StatusConflict, stale.Error())
 	case errors.Is(err, factoryd.ErrAnswered):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d is answered already.", idx, t.IssueNumber))
+	case errors.Is(err, factoryd.ErrNoPlanWaiting):
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d waits for no answers now: it was answered already, or it moved on. Reload the board.", t.IssueNumber))
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no question %d.", t.IssueNumber, revision, idx))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
@@ -1119,6 +1121,8 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		return "", refuse(http.StatusConflict, stale.Error())
 	case errors.Is(err, factoryd.ErrAnswered):
 		return "", refuse(http.StatusConflict, "One of those questions is answered already.")
+	case errors.Is(err, factoryd.ErrNoPlanWaiting):
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d waits for no answers now: it was answered already, or it moved on. Reload the board.", t.IssueNumber))
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no such question.", t.IssueNumber, revision))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
