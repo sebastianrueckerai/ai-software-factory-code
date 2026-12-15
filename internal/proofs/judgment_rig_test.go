@@ -47,28 +47,12 @@ func judgedRig(t *testing.T, status string, criteria []factoryd.PlanProof, holdo
 	ctx := context.Background()
 	r := newRig(t, false)
 	closeOtherPlans(t)
-	for i := int64(0); i < r.n; i++ {
-		r.fj.AddIssue(r.repo, r.fj.BotUser, "earlier", "an issue that keeps the plan's number unique in the shared database")
-	}
-	issue := r.fj.AddIssue(r.repo, r.fj.BotUser, "plan", "the plan", "plan", "state/"+status)
-	id := planOf(r)
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: status, Repository: r.repo, IssueNumber: issue.Number,
-		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 5}); err != nil {
+	r.seedPlan(judgedPlan(), status, holdouts...)
+	r.cardOf("c-"+r.task, "sizes", "running")
+	if err := r.pg.FilePlanProofs(ctx, r.plan(), append(slices.Clone(criteria), holdouts...)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.pg.AddPlanRevision(ctx, id, mustMarshal(judgedPlan()), "sha1"); err != nil {
-		t.Fatal(err)
-	}
-	r.cardOf("c-"+r.task, "sizes", kernel.SourcePlan)
-	if len(holdouts) > 0 {
-		if _, err := r.pg.PutPlanProofs(ctx, id, 1, holdouts); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := r.pg.FilePlanProofs(ctx, id, append(slices.Clone(criteria), holdouts...)); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.pg.StorePlanProofs(ctx, id); err != nil {
+	if err := r.pg.StorePlanProofs(ctx, r.plan()); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -101,7 +85,7 @@ func (r *rig) pass() { r.runner.CriteriaPass(context.Background()) }
 // judgedOf is the plan's rows as "id judgment blocker flag".
 func (r *rig) judgedOf(t *testing.T) []string {
 	t.Helper()
-	rows, err := r.pg.PlanProofs(context.Background(), planOf(r))
+	rows, err := r.pg.PlanProofs(context.Background(), r.plan())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +99,7 @@ func (r *rig) judgedOf(t *testing.T) []string {
 // judgedEvents are the plan's proofs_judged events.
 func (r *rig) judgedEvents(t *testing.T) []kernel.Event {
 	t.Helper()
-	events, err := r.pg.TaskEventsOfKind(context.Background(), planOf(r), kernel.EventProofsJudged, 50)
+	events, err := r.pg.TaskEventsOfKind(context.Background(), r.plan(), kernel.EventProofsJudged, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +114,7 @@ func detailJSON(e kernel.Event) string {
 
 func (r *rig) planTask(t *testing.T) kernel.Task {
 	t.Helper()
-	p, ok, err := r.pg.Task(context.Background(), planOf(r))
+	p, ok, err := r.pg.Task(context.Background(), r.plan())
 	if err != nil || !ok {
 		t.Fatalf("the plan: %v, %v", ok, err)
 	}
@@ -144,7 +128,7 @@ func (r *rig) flagCases(t *testing.T, flag string) []factoryd.Case {
 	if err := r.monitor().Pass(ctx); err != nil {
 		t.Fatalf("monitor pass: %v", err)
 	}
-	cases, err := r.pg.CasesOf(ctx, planOf(r))
+	cases, err := r.pg.CasesOf(ctx, r.plan())
 	if err != nil {
 		t.Fatal(err)
 	}

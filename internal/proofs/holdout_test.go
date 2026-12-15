@@ -1,7 +1,6 @@
 package proofs_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func holdoutCriteriaPlan() factoryd.Plan {
@@ -21,68 +19,21 @@ func holdoutCriteriaPlan() factoryd.Plan {
 		Criteria: []factoryd.PlanCriterion{{ID: "green_login", Kind: factoryd.CriterionTest, Claim: "a login answers 200", Inputs: "POST /login", Expected: "200"}}}
 }
 
-// planRig is a running plan task on a revision of p whose issue exists.
-func planRig(t *testing.T, p factoryd.Plan) *rig {
-	t.Helper()
-	r := newRig(t, false)
-	ctx := context.Background()
-	// the store outlives the rig and holds one task per issue number: take the number of the rig
-	var issue int64
-	for issue < r.n {
-		issue = r.fj.AddIssue(r.repo, r.fj.BotUser, "the plan", "body").Number
-	}
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: r.holdoutPlan(), Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo,
-		IssueNumber: issue, Process: "maintenance", RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2}); err != nil {
-		t.Fatal(err)
-	}
-	b, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.pg.AddPlanRevision(ctx, r.holdoutPlan(), b, "sha1"); err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
 // requestPlan asks revision 1 of the plan, which proposes the round's hold-outs.
 func (r *rig) requestPlan() error {
 	r.t.Helper()
-	_, err := r.activity(context.Background(), factoryd.ActivityRequestPlan, r.holdoutPlan(), 1, int64(0))
+	_, err := r.activity(context.Background(), factoryd.ActivityRequestPlan, r.plan(), 1, int64(0))
 	return err
 }
 
 func (r *rig) proofRows() []factoryd.PlanProof {
 	r.t.Helper()
-	rows, err := r.pg.PlanProofs(context.Background(), r.holdoutPlan())
+	rows, err := r.pg.PlanProofs(context.Background(), r.plan())
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	return rows
 }
-
-// timelineLine is the last line of the plan task's timeline of step.
-func (r *rig) timelineLine(task, step string) map[string]any {
-	r.t.Helper()
-	body, err := r.objects.Get(context.Background(), "sessions/"+task+"/timeline.jsonl")
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	var last map[string]any
-	for _, line := range bytes.Split(bytes.TrimSpace(body), []byte("\n")) {
-		var m map[string]any
-		if json.Unmarshal(line, &m) == nil && m["step"] == step {
-			last = m
-		}
-	}
-	if last == nil {
-		r.t.Fatalf("the timeline has no %s step:\n%s", step, body)
-	}
-	return last
-}
-
-// holdoutPlan is the id of the rig's plan task, apart from the other rigs' in the shared store.
-func (r *rig) holdoutPlan() string { return "plan-" + r.task }
 
 func holdoutJSON(id, claim, inputs, expected string) string {
 	b, _ := json.Marshal(map[string]string{"id": id, "claim": claim, "inputs": inputs, "expected": expected})
@@ -96,7 +47,8 @@ const doorClaim = "The door stays shut until a key that fits turns the lock"
 // The confirmation round runs in one model call: the model proposes claims beside the plan's criteria and
 // past failures. A compound claim is an ask and is refused. No code is drafted and nothing runs.
 func TestARoundProposesClaimsWithoutCode(t *testing.T) {
-	r := planRig(t, holdoutCriteriaPlan())
+	r := newRig(t, false)
+	r.seedPlan(holdoutCriteriaPlan(), "running")
 	ctx := context.Background()
 	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "r1", Kind: "agent", Track: "direct", Status: "done", Repository: r.repo, Source: kernel.SourceRevert, IssueNumber: 5000 + r.n,
 		Objective: "the slug broke on BAD000\nsecond line"}); err != nil {
@@ -129,7 +81,7 @@ func TestARoundProposesClaimsWithoutCode(t *testing.T) {
 	if strings.Contains(asked[0], "second line") {
 		t.Fatalf("the proposal call holds more than the past failure's first line: %s", asked[0])
 	}
-	step := r.timelineLine(r.holdoutPlan(), "holdouts_proposed")
+	step := r.step(r.plan(), "holdouts_proposed")
 	if step["round"] != float64(1) || !slices.Equal(anySlice(step["holdouts"]), []string{"holdout-1"}) {
 		t.Fatalf("holdouts_proposed = %v, want round 1 and holdout-1", step)
 	}
@@ -154,9 +106,10 @@ func TestTheConfirmingAnswerWaitsForTheHoldoutDecisions(t *testing.T) {
 		{Text: "How long are the results kept?", Choices: []string{"7 days", "30 days"}, Recommended: "30 days", Grounds: "a month covers a billing cycle",
 			Changes: []string{"The results go after a week.", "The results stay a month."}},
 	}
-	r := planRig(t, p)
+	r := newRig(t, false)
+	r.seedPlan(p, "running")
 	ctx := context.Background()
-	if _, err := r.pg.PutPlanProofs(ctx, r.holdoutPlan(), 0,
+	if _, err := r.pg.PutPlanProofs(ctx, r.plan(), 0,
 		[]factoryd.PlanProof{{Idx: 1, Round: 0, ID: "old_gap", Origin: factoryd.ProofOriginHoldout, State: factoryd.ProofProposed}}); err != nil {
 		t.Fatal(err)
 	}
@@ -165,26 +118,26 @@ func TestTheConfirmingAnswerWaitsForTheHoldoutDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	wf := &signalLog{}
-	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.holdoutPlan(), 1, 1, "", "60 seconds", "alice"); err != nil {
+	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 1, "", "60 seconds", "alice"); err != nil {
 		t.Fatalf("a normal answer waits on nothing: %v", err)
 	}
-	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.holdoutPlan(), 1, 3, factoryd.DecisionConfirm, "", "sebastian"); !errors.Is(err, factoryd.ErrHoldoutsOpen) {
+	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 3, factoryd.DecisionConfirm, "", "sebastian"); !errors.Is(err, factoryd.ErrHoldoutsOpen) {
 		t.Fatalf("the confirming answer: %v", err)
 	}
-	if err := factoryd.DecideHoldout(ctx, r.pg, r.holdoutPlan(), 1, 2, "okay", "sebastian"); err != nil {
+	if err := factoryd.DecideHoldout(ctx, r.pg, r.plan(), 1, 2, "okay", "sebastian"); err != nil {
 		t.Fatal(err)
 	}
-	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.holdoutPlan(), 1, 3, factoryd.DecisionConfirm, "", "sebastian"); err != nil {
+	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 3, factoryd.DecisionConfirm, "", "sebastian"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(wf.got, []string{r.holdoutPlan() + " plan_answered alice revision 1 index 1", r.holdoutPlan() + " plan_answered sebastian revision 1 index 3"}) {
+	if !slices.Equal(wf.got, []string{r.plan() + " plan_answered alice revision 1 index 1", r.plan() + " plan_answered sebastian revision 1 index 3"}) {
 		t.Fatalf("signals %q", wf.got)
 	}
 	rows := r.proofRows()
 	if len(rows) != 2 || rows[0].ID != "old_gap" || rows[0].State != factoryd.ProofDropped || rows[1].ID != "door_state" || rows[1].State != factoryd.ProofOkayed {
 		t.Fatalf("rows = %+v, want the round's okayed and the old round swept", rows)
 	}
-	if open, _ := r.pg.UndecidedProofs(ctx, r.holdoutPlan(), 1); open != 0 {
+	if open, _ := r.pg.UndecidedProofs(ctx, r.plan(), 1); open != 0 {
 		t.Fatalf("round 1 holds %d undecided", open)
 	}
 }
