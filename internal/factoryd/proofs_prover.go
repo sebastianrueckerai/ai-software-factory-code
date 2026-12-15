@@ -200,7 +200,7 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 		first, _, _ := strings.Cut(p, "/")
 		_, workflows := kernel.WorkflowDir(first)
 		switch other, taken := paths[p]; {
-		case path.IsAbs(p) || p == "." || p == ".." || strings.HasPrefix(p, "../"):
+		case path.IsAbs(p) || strings.HasPrefix(p, "../"):
 			refuse("path "+quote(e.Path)+": "+inside, "path: "+inside)
 		case workflows:
 			refuse("path "+quote(e.Path)+": closed to agents, the template owns it", "path: closed to agents, the template owns it")

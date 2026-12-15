@@ -377,6 +377,7 @@ func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 			return f
 		},
 			`file_proofs: key_log: path "proofs/x/../size_bound/size_bound_test.go" is size_bound's too`),
+		"two dots": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Path = ".."; return f }, path+`"..": `+noTest),
 		"a file that is no test": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
 			f[0].Path = "proofs/size_bound/notes.md"
 			return f
