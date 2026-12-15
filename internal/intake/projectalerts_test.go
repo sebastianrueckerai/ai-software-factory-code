@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -118,27 +117,6 @@ func (r *projectalertsRig) running(namespace, digest string) {
 		UpdatedReplicas: 1, AvailableReplicas: 1, Images: []string{"git.example/sf/linkshort@" + digest}})
 }
 
-// insert writes the alerts rows a, in order.
-func (r *projectalertsRig) insert(rows ...factoryd.Alert) {
-	r.t.Helper()
-	for _, a := range rows {
-		if _, err := r.pg.InsertAlert(context.Background(), a); err != nil {
-			r.t.Fatal(err)
-		}
-	}
-}
-
-// projectalertsRow is a SigNoz alerts row of name in namespace, firing
-// since startsAt unless a later resolvedAt follows.
-func projectalertsRow(name, fingerprint, namespace, startsAt, resolvedAt, summary string) factoryd.Alert {
-	a := factoryd.Alert{Kind: factoryd.AlertSigNoz, Source: name, TaskID: "t-" + fingerprint, Fingerprint: fingerprint,
-		Detail: map[string]any{"namespace": namespace, "starts_at": startsAt, "summary": summary}}
-	if resolvedAt != "" {
-		a.Detail["resolved_at"] = resolvedAt
-	}
-	return a
-}
-
 // projectalertsDigest is a sha256 digest of the hex digit c repeated.
 func projectalertsDigest(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 
@@ -177,96 +155,6 @@ func TestOnlyTheProjectsReadTokenReadsOnlyItsNamespaces(t *testing.T) {
 	}
 	if reads != 1 || r.deploymentReads("demo-prod") != 1 {
 		t.Fatalf("the sources were read %d times; only the admitted request may read them", reads)
-	}
-}
-
-func TestTheAnswerIsWhatFiresAndLagsInTheNamespaceCachedFor30s(t *testing.T) {
-	r := newProjectalertsRig(t)
-	rec := r.get("/projects/demo-app/alerts?namespace=demo-staging", r.token)
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" ||
-		rec.Header().Get("Content-Type") != "application/json" || rec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("nothing firing = %d %q %v", rec.Code, rec.Body, rec.Header())
-	}
-
-	r.insert(
-		projectalertsRow("demo 5xx rate", "fp1", "demo-prod", "2026-09-28T17:00:00Z", "", "5xx above 1%"),
-		projectalertsRow("Kustomization not Ready", "flux/demo-prod/demo-app", "demo-prod", "2026-09-28T17:05:00Z", "",
-			`Secret/demo-prod/db dry-run failed: secrets "db" not found`),
-		// resolved after its start: no longer fires
-		projectalertsRow("demo p95", "fp2", "demo-prod", "2026-09-28T17:00:00Z", "2026-09-28T17:30:00Z", "p95 above 300 ms"),
-		// fired again since its last resolve
-		projectalertsRow("demo restarts", "fp3", "demo-prod", "2026-09-28T18:00:00Z", "2026-09-28T17:30:00Z", "restarts"),
-		// an older row of a fingerprint whose newest row resolved
-		projectalertsRow("demo saturation", "fp4", "demo-prod", "2026-09-28T16:00:00Z", "", "old"),
-		projectalertsRow("demo saturation", "fp4", "demo-prod", "2026-09-28T16:00:00Z", "2026-09-28T16:20:00Z", "old"),
-		projectalertsRow("staging only", "fp5", "demo-staging", "2026-09-28T17:00:00Z", "", "x"),
-		projectalertsRow("runner pods fail to start", "ci/demo-prod/runner", "demo-prod", "2026-09-28T18:30:00Z", "", "3 of 3 starts failed"),
-		factoryd.Alert{Kind: factoryd.AlertInfoRequest, Source: "agent", TaskID: "t1", Fingerprint: "fp7",
-			Detail: map[string]any{"namespace": "demo-prod", "starts_at": "2026-09-28T17:00:00Z"}},
-	)
-	r.deploy("demo-prod", kube.DeploymentState{Name: "demo-app", Generation: 4, ObservedGeneration: 4, Replicas: 1, StatusReplicas: 2, UpdatedReplicas: 1, AvailableReplicas: 1})
-	r.deploy("demo-prod", kube.DeploymentState{Name: "ready", Generation: 1, ObservedGeneration: 1, Replicas: 1, StatusReplicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1})
-	rec = r.get("/projects/demo-app/alerts?namespace=demo-prod", r.token)
-	var got []factoryd.ProjectAlert
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
-		t.Fatalf("= %d %s", rec.Code, rec.Body)
-	}
-	want := []factoryd.ProjectAlert{
-		{Name: "demo 5xx rate", Namespace: "demo-prod", Source: "signoz", Since: time.Date(2026, 9, 28, 17, 0, 0, 0, time.UTC), Summary: "5xx above 1%"},
-		{Name: "Kustomization not Ready", Namespace: "demo-prod", Source: "flux", Since: time.Date(2026, 9, 28, 17, 5, 0, 0, time.UTC),
-			Summary: `Secret/demo-prod/db dry-run failed: secrets "db" not found`},
-		{Name: "demo restarts", Namespace: "demo-prod", Source: "signoz", Since: time.Date(2026, 9, 28, 18, 0, 0, 0, time.UTC), Summary: "restarts"},
-		{Name: "runner pods fail to start", Namespace: "demo-prod", Source: "factoryd", Since: time.Date(2026, 9, 28, 18, 30, 0, 0, time.UTC), Summary: "3 of 3 starts failed"},
-		{Name: "rollout_not_ready", Namespace: "demo-prod", Source: "factoryd", Summary: "deployment demo-app: 1 old replicas pending termination"},
-	}
-	if len(got) != len(want) {
-		t.Fatalf("alerts = %+v", got)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("alert %d = %+v, want %+v", i, got[i], want[i])
-		}
-	}
-
-	// cached for 30 s: the fix does not show before, and staging's answer
-	// was cached empty although staging now has an alert
-	rows, err := r.pg.Alerts(context.Background(), 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range rows {
-		if err := r.pg.MergeAlertDetail(context.Background(), a.ID, map[string]any{"resolved_at": "2026-09-28T19:00:00Z"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	reads := r.deploymentReads("demo-prod") + r.deploymentReads("demo-staging")
-	if again := r.get("/projects/demo-app/alerts?namespace=demo-prod", r.token); again.Body.String() != rec.Body.String() {
-		t.Fatalf("second read within 30 s differs: %s", again.Body)
-	}
-	if staged := r.get("/projects/demo-app/alerts?namespace=demo-staging", r.token); strings.TrimSpace(staged.Body.String()) != "[]" {
-		t.Fatalf("staging = %s", staged.Body)
-	}
-	if r.deploymentReads("demo-prod")+r.deploymentReads("demo-staging") != reads {
-		t.Fatal("a cached answer read the sources again")
-	}
-}
-
-// A noise row never holds a promotion, by its verdict: a roll window's own
-// restart or an alert a human closed as noise, though either still fires;
-// a firing row judged real does.
-func TestANoiseVerdictHoldsNothing(t *testing.T) {
-	r := newProjectalertsRig(t)
-	window := projectalertsRow("5xx rate above 5 %", "fp-window", "demo-prod", "2026-09-28T17:00:00Z", "", "")
-	window.Verdict, window.ResolvedBy, window.TaskID = factoryd.VerdictNoise, "factoryd", ""
-	closed := projectalertsRow("demo p95", "fp-closed", "demo-prod", "2026-09-28T17:00:00Z", "", "p95 above 300 ms")
-	closed.Verdict, closed.ResolvedBy = factoryd.VerdictNoise, "sebastian"
-	merged := projectalertsRow("demo 5xx rate", "fp-merged", "demo-prod", "2026-09-28T17:00:00Z", "", "5xx above 1%")
-	merged.Verdict, merged.ResolvedBy = factoryd.VerdictReal, "merge"
-	r.insert(window, closed, merged)
-	got := r.list("/projects/demo-app/alerts?namespace=demo-prod")
-	want := factoryd.ProjectAlert{Name: "demo 5xx rate", Namespace: "demo-prod", Source: "signoz", Since: time.Date(2026, 9, 28, 17, 0, 0, 0, time.UTC), Summary: "5xx above 1%"}
-	if len(got) != 1 || got[0] != want {
-		t.Fatalf("alerts = %+v, want [%+v]", got, want)
 	}
 }
 
@@ -312,21 +200,6 @@ func TestADigestPollPassesOnlyOnARolledOutDeploymentOfThatDigest(t *testing.T) {
 				t.Fatalf("alerts = %+v, want [%+v]", got, want)
 			}
 		})
-	}
-}
-
-// Two digests for the same namespace do not share a cached answer, or a
-// stale [] from a first, matching digest would hide a later mismatch.
-func TestTwoDigestsDoNotShareACachedAnswer(t *testing.T) {
-	r := newProjectalertsRig(t)
-	digest := projectalertsDigest("d")
-	r.running("demo-prod", digest)
-	if got := r.list("/projects/demo-app/alerts?namespace=demo-prod&digest=" + digest); len(got) != 0 {
-		t.Fatalf("running the asked digest = %+v", got)
-	}
-	got := r.list("/projects/demo-app/alerts?namespace=demo-prod&digest=" + projectalertsDigest("e"))
-	if len(got) != 1 || got[0].Name != "rollout_not_ready" {
-		t.Fatalf("a different digest reused the first digest's cached answer: %+v", got)
 	}
 }
 

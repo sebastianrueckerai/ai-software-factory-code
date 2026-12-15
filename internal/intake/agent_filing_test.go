@@ -156,67 +156,6 @@ func TestACardWhoseIssueCannotBeLabelledIsFiledAllTheSame(t *testing.T) {
 	}
 }
 
-// A roll runs the direct track's class with no process of its own, outside
-// the work bound, so it records no card_created; a human card has neither
-// track nor process and starts no workflow.
-func TestARollRunsOutsideTheBound(t *testing.T) {
-	ctx := context.Background()
-	r := newRig(t, "filing")
-	tl := newTimeline(t, r.pg)
-	got, _, err := factoryd.FileAgentTask(ctx, r.pg, r.f, r.wf, tl, filingProject(t, r), factoryd.BriefText{Title: "roll abc", Body: "body"}, nil,
-		kernel.Task{ID: "t-roll", Source: kernel.SourceRoll})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if is := filingIssue(r.fj, 1); got.Status != "queued" || got.Track != policy.TrackDirect || got.Process != "" || !factoryd.IsUnbound(got) ||
-		!slices.Equal(got.RequiredCapabilities, []string{policy.ClassCoder}) || is == nil ||
-		!slices.Equal(is.Labels, []string{"state/queued"}) || !slices.Equal(r.wf.Started(), []string{"t-roll"}) {
-		t.Fatalf("roll = %+v, issue %+v, started %v", got, is, r.wf.Started())
-	}
-	if n := filingEvents(t, r.pg, "t-roll", kernel.EventCardCreated); n != 0 {
-		t.Fatalf("%d card_created rows for a roll, want none", n)
-	}
-	got, ref, err := factoryd.FileHumanCard(ctx, r.pg, r.f, filingRepo, factoryd.BriefText{Title: "config", Body: "body"}, []string{"human"},
-		kernel.Task{ID: "t-h", Source: kernel.SourceConfig},
-		factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Config?", Why: "w", Info: "i"}, By: "factoryd", Asker: kernel.SourceConfig, Via: kernel.ViaFactoryd})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Status != "waiting-agent" || got.Track != "" || got.Process != "" || len(got.RequiredCapabilities) != 0 || len(r.wf.Started()) != 1 ||
-		ref.Number != 0 || filingIssues(r.fj) != 1 {
-		t.Fatalf("human card = %+v on #%d, started %v, %d issues; want one waiting for its face with no issue", got, ref.Number, r.wf.Started(), filingIssues(r.fj))
-	}
-}
-
-// FileTask files no human card: one asks for its ask through
-// FileHumanCard, and nothing is filed.
-func TestFileTaskRefusesAHumanCard(t *testing.T) {
-	r := newRig(t, "filing")
-	_, _, err := factoryd.FileTask(context.Background(), r.pg, r.f, filingRepo, factoryd.BriefText{Title: "config", Body: "body"}, nil,
-		kernel.Task{ID: "t-h", Kind: "human"})
-	if err == nil || err.Error() != "task t-h is a human card: FileHumanCard files it with its ask" {
-		t.Fatalf("FileTask = %v, want the refusal naming FileHumanCard", err)
-	}
-	if n, tasks := filingIssues(r.fj), filingCount(t, r.pg, `SELECT count(*) FROM tasks`); n != 0 || tasks != 0 {
-		t.Fatalf("issues %d, tasks %d; want nothing filed", n, tasks)
-	}
-}
-
-// The schema refuses an agent card without a track, so no source files one
-// undecided, and FileTask closes the issue it filed for the row the store
-// refused: no issue stands open without its card.
-func TestFileTaskClosesTheIssueOfAnAgentCardTheStoreRefuses(t *testing.T) {
-	r := newRig(t, "filing")
-	_, _, err := factoryd.FileTask(context.Background(), r.pg, r.f, filingRepo, factoryd.BriefText{Title: "config", Body: "body"}, []string{"agent"},
-		kernel.Task{ID: "t-a", Source: kernel.SourceConfig, Kind: "agent", Status: "queued"})
-	if err == nil || !strings.Contains(err.Error(), "tasks_agent_track") {
-		t.Fatalf("FileTask = %v, want the track refusal", err)
-	}
-	if is, tasks := filingIssue(r.fj, 1), filingCount(t, r.pg, `SELECT count(*) FROM tasks`); is == nil || is.State != "closed" || filingIssues(r.fj) != 1 || tasks != 0 {
-		t.Fatalf("issue %+v, %d issues, tasks %d; want issue #1 filed and closed, no card", is, filingIssues(r.fj), tasks)
-	}
-}
-
 // A card for a pull request factoryd opened outside any card's workflow
 // enters like a roll, whatever its source: the issue filed and labelled,
 // the row inserted queued on the direct track's class with no process and

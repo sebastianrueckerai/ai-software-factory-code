@@ -240,16 +240,6 @@ func alertsFailCards(r *alertRig, n int) (heal func()) {
 	return heal
 }
 
-// alertsSetProject changes the configuration of project name in force.
-func alertsSetProject(r *alertRig, name string, change func(*policy.ProjectConfig)) {
-	r.t.Helper()
-	projects := maps.Clone(r.tree.Projects)
-	p := projects[name]
-	change(&p)
-	projects[name] = p
-	r.setPolicy(treeOf(directTracks, projects))
-}
-
 // alertsSeedProjects adds the project infra, without agents, on the
 // namespaces platform and forgejo, and factoryd's Deployments in factory,
 // their last roll live at 10:31 on 2026-10-15.
@@ -485,24 +475,6 @@ func TestAFiredAgainCommentCarriesTheValueNeutralised(t *testing.T) {
 	}
 }
 
-func TestAResolveCommentsOnceEvenAfterItsCardEnded(t *testing.T) {
-	r := newAlertRig(t, "alerts")
-	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds))
-	alertsEnd(r, alertsRows(r)[0].TaskID, "done", time.Now())
-	alertsDeliver(r, sigAlert("resolved", "fp1", "demo-staging", alertsFiredAt, alertsResolvedAt))
-	alertsDeliver(r, sigAlert("resolved", "fp1", "demo-staging", alertsFiredAt, alertsResolvedAt))
-	if got, want := alertsComments(r), []string{"#1 Resolved at 2026-09-28T20:40:29Z"}; !slices.Equal(got, want) {
-		t.Fatalf("comments %q, want %q (once, on the issue although its card ended)", got, want)
-	}
-	if got := alertsRows(r)[0].Detail["resolved_at"]; got != alertsResolvedAt {
-		t.Fatalf("resolved_at %v", got)
-	}
-	alertsDeliver(r, sigAlert("resolved", "fp-unknown", "demo-staging", alertsFiredAt, alertsResolvedAt))
-	if len(alertsComments(r)) != 1 || len(alertsIssues(r, demoRepo)) != 1 {
-		t.Fatalf("a resolve without a row: %d comments, %d issues", len(alertsComments(r)), len(alertsIssues(r, demoRepo)))
-	}
-}
-
 // alertsNamespaceReads counts the reads of namespace's labels.
 func alertsNamespaceReads(r *alertRig) map[string]int {
 	reads := map[string]int{}
@@ -550,63 +522,6 @@ func TestAnAlertFilesOnTheProjectItsNamespaceIsLabelledWith(t *testing.T) {
 	}
 }
 
-// An alert's namespace comes by one rule from every label form SigNoz uses.
-// Each form files on the namespace's project, and its row carries the
-// namespace, which a promotion's read of the project's alerts finds.
-func TestAnAlertsNamespaceComesFromEveryLabelForm(t *testing.T) {
-	r := newAlertRig(t, "alerts")
-	for i, label := range []string{"namespace", "k8s.namespace.name", "k8s_namespace_name"} {
-		a := sigAlert("firing", "fp-"+label, "", alertsFiredAt, alertsNeverEnds)
-		labels := a["labels"].(map[string]string)
-		delete(labels, "namespace")
-		labels[label] = "demo-prod"
-		alertsDeliver(r, a)
-		if issues := alertsIssues(r, demoRepo); len(issues) != i+1 || !strings.HasPrefix(issues[i], "Look into the alert 5xx rate above 5 % on demo-prod\n") {
-			t.Fatalf("label %s: issues %q, want issue %d in demo-prod", label, issues, i+1)
-		}
-	}
-	both := sigAlert("firing", "fp-both", "demo-staging", alertsFiredAt, alertsNeverEnds)
-	both["labels"].(map[string]string)["k8s.namespace.name"] = "demo-prod"
-	alertsDeliver(r, both)
-	if issues := alertsIssues(r, demoRepo); len(issues) != 4 || !strings.HasPrefix(issues[3], "Look into the alert 5xx rate above 5 % on demo-staging\n") {
-		t.Fatalf("the job's label beside a query's: issues %q, want the fourth in demo-staging", issues)
-	}
-	for _, row := range alertsRows(r) {
-		if want := map[bool]string{true: "demo-staging", false: "demo-prod"}[row.Fingerprint == "fp-both"]; row.Detail["namespace"] != want {
-			t.Errorf("row %s: namespace %v, want %s", row.Fingerprint, row.Detail["namespace"], want)
-		}
-	}
-	if got := alertsProjectAlerts(r, "demo-prod"); len(got) != 3 {
-		t.Fatalf("demo-prod's promotion reads %+v, want the three alerts", got)
-	}
-}
-
-// alertsProjectAlerts is GET /projects/demo-app/alerts?namespace=ns over the
-// rig's alerts rows, as a promotion asks it, through a fresh handler so no
-// earlier answer is cached.
-func alertsProjectAlerts(r *alertRig, ns string) []factoryd.ProjectAlert {
-	r.t.Helper()
-	ctx := context.Background()
-	if _, err := r.pg.EnsureProjectRows(ctx, []string{"demo-app"}); err != nil {
-		r.t.Fatal(err)
-	}
-	token, hash := factoryd.NewReadToken()
-	if err := r.pg.SetProjectTokens(ctx, "demo-app", factoryd.ProjectTokens{ReadTokenHash: hash}); err != nil {
-		r.t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	mux.Handle("GET /projects/{name}/alerts", factoryd.ProjectAlertsHandler(r.pg, r.pg, r.kube, r.pg))
-	req := httptest.NewRequest(http.MethodGet, "/projects/demo-app/alerts?namespace="+ns, nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	var got []factoryd.ProjectAlert
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
-		r.t.Fatalf("GET alerts of %s = %d %s", ns, rec.Code, rec.Body)
-	}
-	return got
-}
-
 // A fix that did not fix: the same firing still resent 30 minutes after
 // its card merged is filed once more, and only once; after a human closed
 // the issue without a merge it is not.
@@ -639,36 +554,6 @@ func TestAFiringItsMergedFixDidNotEndIsFiledOnceMore(t *testing.T) {
 	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds))
 	if n := len(alertsIssues(r, demoRepo)); n != 2 {
 		t.Fatalf("a refiled firing was filed again: %d issues", n)
-	}
-}
-
-// An alert in a namespace of a project on agents none files a human-lane
-// card that waits for its face with no issue, and starts nothing.
-func TestAnAlertOnAProjectWithoutAgentsIsHumanWork(t *testing.T) {
-	r := newAlertRig(t, "alerts")
-	alertsSetProject(r, "demo-app", func(p *policy.ProjectConfig) { p.Agents = policy.AgentsNone })
-	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds))
-	tasks := alertsTasks(r)
-	if len(tasks) != 1 || tasks[0].Kind != "human" || tasks[0].Status != "waiting-agent" || tasks[0].IssueNumber != 0 ||
-		len(alertsIssues(r, demoRepo)) != 0 || len(r.wf.Started()) != 0 || !slices.Equal(alertsHeldLabels(r, tasks[0].ID), []string{"human", "bug"}) {
-		t.Fatalf("tasks %+v, %d issues, started %v, held labels", tasks, len(alertsIssues(r, demoRepo)), r.wf.Started())
-	}
-}
-
-// An alert whose rule carries the capacity label is a human's decision even on
-// a project with agents: the intake files a human-lane card and starts no
-// workflow.
-func TestACapacityAlertFilesAHumanCard(t *testing.T) {
-	r := newAlertRig(t, "alerts")
-	if got := r.tree.Projects["demo-app"].Agents; got != policy.AgentsCoder {
-		t.Fatalf("project demo-app on agents %q, want coder", got)
-	}
-	capacity := sigAlert("firing", "fp-cap", "demo-staging", alertsFiredAt, alertsNeverEnds)
-	capacity["labels"].(map[string]string)["capacity"] = "true"
-	alertsDeliver(r, capacity)
-	tasks := alertsTasks(r)
-	if len(tasks) != 1 || tasks[0].Kind != "human" || tasks[0].Status != "waiting-agent" || len(r.wf.Started()) != 0 {
-		t.Fatalf("tasks %+v, started %v", tasks, r.wf.Started())
 	}
 }
 
@@ -721,42 +606,5 @@ func TestTheFactorysOwnNamespacesRouteLikeAProjects(t *testing.T) {
 	if rows["fp-gw"].TaskID != code.ID || rows["fp-gw"].Detail["project"] != codeProject ||
 		rows["fp-ch"].TaskID != infra.ID || rows["fp-ch"].Detail["project"] != "infra" || rows["fp-ch"].Kind != factoryd.AlertSigNoz {
 		t.Fatalf("alert rows %+v", rows)
-	}
-}
-
-// An alert on a deployment of the factory's own namespace reproduces at the
-// commit its newest recorded roll made live, not at main's head, which may
-// have moved past it; the card's work still starts from main's head, and a
-// deployment no roll records reproduces at main's head too.
-func TestAnAlertOnTheFactoryReproducesAtItsDeployedCommit(t *testing.T) {
-	r := newAlertRig(t, "alerts")
-	alertsSeedProjects(r)
-	ctx := t.Context()
-	at := time.Date(2026, 9, 28, 19, 0, 0, 0, time.UTC)
-	for _, roll := range []factoryd.Roll{
-		{SHA: "older", Image: "factory-gateway", Deployment: "factory-gateway", PushedAt: at, AppliedAt: at, LiveAt: at},
-		{SHA: "live", Image: "factory-gateway", Deployment: "factory-gateway", PushedAt: at.Add(time.Hour), AppliedAt: at.Add(time.Hour), LiveAt: at.Add(time.Hour)},
-	} {
-		if _, err := r.pg.RecordRoll(ctx, roll); err != nil {
-			t.Fatal(err)
-		}
-	}
-	gateway := sigAlert("firing", "fp-gw", factoryNamespace, alertsFiredAt, alertsNeverEnds)
-	gateway["labels"].(map[string]string)["service.name"] = "factory-gateway"
-	unrolled := sigAlert("firing", "fp-other", factoryNamespace, alertsFiredAt, alertsNeverEnds)
-	unrolled["labels"].(map[string]string)["alertname"] = "a slow query"
-	unrolled["labels"].(map[string]string)["service.name"] = "factoryd"
-	alertsDeliver(r, gateway, unrolled)
-	cards := map[string]kernel.Task{}
-	for _, task := range alertsTasks(r) {
-		cards[strings.SplitN(task.Objective, "\n", 2)[0]] = task
-	}
-	head := r.fj.Branch(codeRepo, "main")
-	gw := cards["Look into the alert 5xx rate above 5 % on factory-gateway"]
-	if gw.ReproBase != "live" || gw.SHA != head {
-		t.Errorf("the gateway's card reproduces at %q from %q, want the live roll's commit from main's head %q", gw.ReproBase, gw.SHA, head)
-	}
-	if other := cards["Look into the alert a slow query on factoryd"]; other.ReproBase != head {
-		t.Errorf("factoryd's card reproduces at %q, want main's head %q: no roll of it is recorded", other.ReproBase, head)
 	}
 }

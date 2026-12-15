@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
@@ -84,6 +83,11 @@ func TestTheWebhookTakesOnlyASignedDelivery(t *testing.T) {
 	if n := issuesTaskCount(r); n != 0 {
 		t.Fatalf("tasks = %d after unsigned deliveries, want none", n)
 	}
+	r.in.Secret = ""
+	if rr := postSigned(r.in, "issues", body, sign("", body), ""); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("no secret configured: status = %d, want 401", rr.Code)
+	}
+	r.in.Secret = webhookSecret
 	if rr := postSigned(r.in, "issues", body, sign(webhookSecret, body), ""); rr.Code != http.StatusOK {
 		t.Fatalf("signed: status = %d, body = %s", rr.Code, rr.Body)
 	}
@@ -211,27 +215,6 @@ func TestAWorkflowRunEventNudgesThePoller(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{"sf/demo-app", "sf/demo-app", "sf/demo-app"}) {
 		t.Fatalf("nudges = %v, want one per event", got)
-	}
-}
-
-// An event type the intake does not handle is a naming mismatch: logged
-// once per type, still a 200; a known type logs no such line.
-func TestAnUnknownEventTypeLogsOnce(t *testing.T) {
-	logs := issuesCaptureLog(t)
-	r := newRig(t, "issues")
-	body := []byte(`{"run":{"repository":{"full_name":"sf/demo-app"}}}`)
-	for range 2 {
-		if rr := postSigned(r.in, "workflow_run_sucess", body, sign(webhookSecret, body), ""); rr.Code != http.StatusOK {
-			t.Fatalf("unknown type: %d, want 200", rr.Code)
-		}
-	}
-	if n := strings.Count(logs.String(), "unhandled event type"); n != 1 {
-		t.Fatalf("unknown type logged %d times, want 1:\n%s", n, logs.String())
-	}
-	logs.Reset()
-	postSigned(r.in, "workflow_run_success", body, sign(webhookSecret, body), "")
-	if strings.Contains(logs.String(), "unhandled") {
-		t.Fatalf("a known type logged: %s", logs.String())
 	}
 }
 

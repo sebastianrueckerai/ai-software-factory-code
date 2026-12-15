@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -284,19 +283,6 @@ func issuePayload(action string, n int64, poster, title, body string, labels ...
 			"user": map[string]string{"login": poster}, "labels": lbls},
 		"repository": map[string]any{"full_name": codeRepo, "default_branch": "main"},
 		"sender":     map[string]string{"login": poster},
-	}
-}
-
-// eventually polls cond until it holds, for at most a bound no loaded
-// runner reaches.
-func eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("never happened: %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 

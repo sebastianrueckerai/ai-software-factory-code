@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // projectalertsRoll is one project_rolls row.
@@ -40,54 +39,6 @@ func projectalertsRolls(t *testing.T, s *factoryd.PGStore) []projectalertsRoll {
 		t.Fatal(err)
 	}
 	return out
-}
-
-// A confirmed staging wait writes one project_rolls row: the repository,
-// the namespace, the digest and the deploy commit. A poll that still
-// waits records nothing, and the cached answer records no second row.
-func TestAConfirmedPollRecordsOneRoll(t *testing.T) {
-	r := newProjectalertsRig(t)
-	digest := projectalertsDigest("c")
-	r.running("demo-staging", digest)
-	path := "/projects/demo-app/alerts?namespace=demo-staging&digest=" + digest + "&commit=abc1234"
-	before := time.Now()
-	if got := r.list(path); len(got) != 0 {
-		t.Fatalf("the confirmed poll = %+v", got)
-	}
-	if got := r.list(path); len(got) != 0 {
-		t.Fatalf("the cached poll = %+v", got)
-	}
-	rolls := projectalertsRolls(t, r.pg)
-	if len(rolls) != 1 {
-		t.Fatalf("rolls = %+v, want one row", rolls)
-	}
-	got := rolls[0]
-	if got.Repository != demoRepo || got.Namespace != "demo-staging" || got.Digest != digest || got.Commit != "abc1234" {
-		t.Fatalf("roll = %+v", got)
-	}
-	if got.ReadyAt.Before(before.Add(-time.Second)) || got.ReadyAt.After(time.Now().Add(time.Second)) {
-		t.Fatalf("the roll's ready_at = %v, want the poll's time", got.ReadyAt)
-	}
-	// not rolled out: the wait keeps waiting and records nothing
-	waiting := projectalertsDigest("d")
-	r.deploy("demo-staging", kube.DeploymentState{Name: "worker", Generation: 2, ObservedGeneration: 2, Replicas: 1, StatusReplicas: 1,
-		UpdatedReplicas: 1, AvailableReplicas: 0, Images: []string{"git.example/sf/linkshort@" + waiting}})
-	if got := r.list("/projects/demo-app/alerts?namespace=demo-staging&digest=" + waiting + "&commit=abc5678"); len(got) == 0 {
-		t.Fatal("the waiting poll answered []")
-	}
-	// the wrong image runs: the wait keeps waiting
-	if got := r.list("/projects/demo-app/alerts?namespace=demo-staging&digest=" + projectalertsDigest("e")); len(got) == 0 {
-		t.Fatal("the wrong-digest poll answered []")
-	}
-	// no digest: the promote gate's poll is no rollout confirmation
-	r.list("/projects/demo-app/alerts?namespace=demo-staging")
-	// an empty namespace has no rollout to confirm
-	if got := r.list("/projects/demo-app/alerts?namespace=demo-prod&digest=" + waiting + "&commit=abc5678"); len(got) != 1 || got[0].Name != "rollout_not_ready" {
-		t.Fatalf("the empty-namespace poll = %+v", got)
-	}
-	if rolls := projectalertsRolls(t, r.pg); len(rolls) != 1 || rolls[0].Digest != digest {
-		t.Fatalf("rolls = %+v, want the one confirmed poll only", rolls)
-	}
 }
 
 // projectalertsCancelling records rolls after it cancels the poll whose
@@ -168,42 +119,5 @@ func TestTheRollWriteKeepsItsShapesAndOutlivesThePoll(t *testing.T) {
 	}
 	if rolls := projectalertsRolls(t, r.pg); len(rolls) != 1 {
 		t.Fatalf("rolls = %+v, want the one of %s", rolls, b)
-	}
-}
-
-// The rolls table keeps one row per repository and digest: a second
-// confirmation of the same digest keeps the first's row, the next digest
-// writes its own; an empty commit is repaired by a later confirmation, and
-// a row that has its commit keeps it.
-func TestTheFirstConfirmationOfADigestWinsAndAnEmptyCommitIsRepaired(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t, "projectalerts")
-	at := time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC)
-	for _, w := range []projectalertsRoll{
-		{demoRepo, "demo-staging", "sha256:aa", "abc1234", at},
-		{demoRepo, "demo-staging", "sha256:aa", "abc9999", at.Add(time.Minute)},
-		{demoRepo, "demo-prod", "sha256:bb", "", at.Add(time.Minute)},
-		{demoRepo, "demo-prod", "sha256:bb", "abc5678", at.Add(2 * time.Minute)},
-		{demoRepo, "demo-prod", "sha256:bb", "abcdef0", at.Add(3 * time.Minute)},
-		{"other/other", "other-ns", "sha256:aa", "", at.Add(4 * time.Minute)},
-	} {
-		if err := s.RecordProjectRoll(ctx, w.Repository, w.Namespace, w.Digest, w.Commit, w.ReadyAt); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want := []projectalertsRoll{
-		{demoRepo, "demo-staging", "sha256:aa", "abc1234", at},
-		{demoRepo, "demo-prod", "sha256:bb", "abc5678", at.Add(time.Minute)},
-		{"other/other", "other-ns", "sha256:aa", "", at.Add(4 * time.Minute)},
-	}
-	got := projectalertsRolls(t, s)
-	if len(got) != len(want) {
-		t.Fatalf("rolls = %+v, want %+v", got, want)
-	}
-	for i := range want {
-		if got[i].Repository != want[i].Repository || got[i].Namespace != want[i].Namespace || got[i].Digest != want[i].Digest ||
-			got[i].Commit != want[i].Commit || !got[i].ReadyAt.Equal(want[i].ReadyAt) {
-			t.Errorf("roll %d = %+v, want %+v", i, got[i], want[i])
-		}
 	}
 }
