@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
 // pageFixture is one captured request, hand-built: a system message a
@@ -58,10 +60,24 @@ func TestPageFailsOnRot(t *testing.T) {
 	}
 }
 
+// Every registered step's fixture prompt stays within its profile's budget_words, so a
+// prompt grows only with its budget in the same commit.
+func TestEveryStepFitsItsBudget(t *testing.T) {
+	for _, r := range prompts.Registered() {
+		p, err := prompts.Build(r.Step, r.Fixture)
+		if err != nil {
+			t.Fatalf("step %s: %v", r.Step, err)
+		}
+		if profile, _ := prompts.ProfileOf(r.Step, policy.StepChange{}); p.Parts().Total() > profile.BudgetWords {
+			t.Errorf("step %s: its fixture prompt holds %d words, over budget_words %d", r.Step, p.Parts().Total(), profile.BudgetWords)
+		}
+	}
+}
+
 // Every agent's real capture crosses the fake gateway and renders its page against this
 // repository's symbols. Every name in backticks in an agent's prompt is a tool, a field or a
 // value of that agent's request, as the code that builds it defines it, and the page refuses any
-// other name. The naming call's page carries its builder, its permalink, its fixture and its raw twin.
+// other name, and its tools stay within the budget_tool_words of its steps. The naming call's page carries its builder, its permalink, its fixture and its raw twin.
 func TestEveryPromptNameIsOnTheWire(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -86,6 +102,14 @@ func TestEveryPromptNameIsOnTheWire(t *testing.T) {
 		md, failures := page(a, "localsha", "policyhash", syms, recs[0], spans)
 		if len(failures) != 0 {
 			t.Errorf("%s: %v", a.ID, failures)
+		}
+		if b, err := agentdoc.ParseBody(recs[0].Raw); err == nil {
+			_, words := wireWords(a, b, 0)
+			for _, step := range a.Steps {
+				if p, _ := prompts.ProfileOf(step, policy.StepChange{}); p.BudgetToolWords > 0 && words > p.BudgetToolWords {
+					t.Errorf("%s: its tools hold %d words, over budget_tool_words %d of step %s", a.ID, words, p.BudgetToolWords, step)
+				}
+			}
 		}
 		if a.ID != "title" {
 			continue
