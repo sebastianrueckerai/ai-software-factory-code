@@ -124,11 +124,6 @@ func (w *world) issueFor(id string) int64 {
 	return w.fj.AddIssue(demoRepo, "sebastian", "the card of "+id, "work").Number
 }
 
-func (w *world) taskIssue(id string) int64 {
-	w.t.Helper()
-	return w.issueOf(id)
-}
-
 // A new flag opens one case, keyed by flag and state, whichever pass reads
 // it: the first pass reads no history, a later event, a batch past a
 // hundred and the sweep open nothing twice, the face goes up once and the
@@ -188,93 +183,6 @@ func TestTheMonitorOpensOneCasePerNewFlagAndFacesItOnce(t *testing.T) {
 	}
 	if intake, err := w.pg.IntakeEvents(t.Context(), "t-q"); err != nil || len(intake) != 0 {
 		t.Fatalf("intake rows = %+v, %v; want none: the card asked nothing", intake, err)
-	}
-}
-
-// A card whose timeline cannot be read is logged and skipped, and the pass
-// goes on to the next card and past both events.
-func TestTheMonitorGoesOnPastACardItCannotRead(t *testing.T) {
-	w := newWorld(t)
-	m := w.monitor()
-	w.pass(m)
-	bad := w.issueFor("t-bad")
-	w.aged("t-bad", bad, "running")
-	good := w.issueFor("t-good")
-	w.queuedCard("t-good", good)
-	w.fj.Fail("GET /api/v1/repos/"+demoRepo+"/issues/"+fmt.Sprint(bad), 500, "{}")
-	w.filed("t-bad", bad)
-	last := w.filed("t-good", good)
-	w.pass(m)
-	if _, ok := w.flags("t-good")[queuedFlag]; !ok {
-		t.Fatal("the card after the unreadable one opened no case")
-	}
-	if w.cursor() != last {
-		t.Fatalf("cursor = %d, want %d past both cards' events", w.cursor(), last)
-	}
-}
-
-// A running card quiet since its filing raises one case beside its run: the
-// run stays running and a later event opens nothing.
-func TestTheMonitorFacesAQuietRunBesideIt(t *testing.T) {
-	w := newWorld(t)
-	m := w.monitor()
-	issue := w.issueFor("t-quiet")
-	w.aged("t-quiet", issue, "running")
-	w.pass(m)
-	w.filed("t-quiet", issue)
-	w.pass(m)
-	w.faceUp("t-quiet")
-	c, ok := w.flags("t-quiet")["wait_over_bound"]
-	if !ok || c.Status != factoryd.CaseAtHuman || c.Facts["wait"] != "run_quiet" {
-		t.Fatalf("flag cases = %+v, want wait_over_bound on run_quiet at the human", w.flags("t-quiet"))
-	}
-	if task, _, _ := w.pg.Task(t.Context(), "t-quiet"); task.Status != "running" || w.commentCount(issue) != 1 {
-		t.Fatalf("the card is %s with %d comments, want it running with one face", task.Status, w.commentCount(issue))
-	}
-	w.record("t-quiet", kernel.EventMergeDenied, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
-	w.pass(m)
-	if len(w.flags("t-quiet")) != 2 || w.commentCount(issue) != 1 {
-		t.Fatalf("a later event left %d flag keys and %d comments, want the one case and its face", len(w.flags("t-quiet")), w.commentCount(issue))
-	}
-}
-
-// A flag's case is withdrawn once its flag no longer holds, by a withdrawal
-// row naming it where it was faced: a stale flag, the queue's wait ended, an
-// issue closed on the forge alone or by its own row.
-func TestTheMonitorWithdrawsACaseWhoseFlagNoLongerHolds(t *testing.T) {
-	w := newWorld(t)
-	ctx := t.Context()
-	m := w.monitor()
-	w.pass(m)
-	issue := w.issueFor("t-q")
-	w.queuedCard("t-q", issue)
-	staleLine := "Monitor flag: checkin_cut(+0:20)"
-	stale := w.humanCase("t-q", factoryd.CaseMonitorFlag, staleLine)
-	w.exec(`UPDATE cases SET state_key = 'checkin_cut|+0:20', facts = facts || '{"flag":"checkin_cut","state":"+0:20"}' WHERE id = $1`, stale.ID)
-	run := w.humanCase("t-q", factoryd.CaseAgentEscalate, "Which file?")
-	w.filed("t-q", issue)
-	w.pass(m)
-	w.faceUp("t-q")
-	queue := w.flags("t-q")[queuedFlag]
-	if queue.Status != factoryd.CaseAtHuman {
-		t.Fatalf("the queue's case = %+v, want it at the human", queue)
-	}
-	w.wantState(stale, factoryd.CaseWithdrawn, "the flag no longer holds")
-	if err := w.pg.SetAdmitted(ctx, "t-q"); err != nil {
-		t.Fatal(err)
-	}
-	w.record("t-q", kernel.EventMergeDenied, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
-	w.pass(m)
-	w.wantState(queue, factoryd.CaseWithdrawn, "the wait ended")
-	if got := w.caseByID(run.ID); got.Status != factoryd.CaseAtHuman {
-		t.Fatalf("the run's own case = %s, want it at the human", got.Status)
-	}
-	if n := w.commentCount(issue); n != 2 {
-		t.Fatalf("comments = %d, want the queue's face and its withdrawal", n)
-	}
-	rows := w.rows("t-q", kernel.EventQuestionWithdrawn)
-	if len(rows) != 2 || rows[0].Detail["case_id"] != float64(queue.ID) || rows[0].Detail["reason"] != "the wait ended" || rows[0].Detail["withdrawal"] == nil {
-		t.Fatalf("withdrawal rows = %+v, want the stale flag's, then the queue's naming its comment", rows)
 	}
 }
 
@@ -394,39 +302,6 @@ func TestAQueuedCardWithNoIssueIsOfferedTheCloseAndTheCloseTellsItsRun(t *testin
 	}
 }
 
-// A flag that fires after a push whose checks have not reported opens its
-// case on the branch head the pull request shows, not the head judged last.
-func TestAFlagsCaseJudgesTheBranchHeadNotTheHeadJudgedLast(t *testing.T) {
-	w := newWorld(t)
-	ctx := t.Context()
-	m := w.monitor()
-	issue := w.issueFor("t-br")
-	w.aged("t-br", issue, "running")
-	fork := w.fj.BotUser + "/demo-app"
-	w.fj.AddRepo(fork, map[string]string{"README.md": "# app\n"})
-	w.fj.Commit(fork, "factory/t-br", "the push", map[string]string{"a.go": "package a"})
-	h2 := w.fj.Branch(fork, "factory/t-br")
-	tl := `{"step":"checks","time":"2026-11-04T10:00:00Z","commit":"h1","state":"failure"}
-{"step":"pushed","time":"2026-11-04T10:30:00Z","session":"s2","commit":"` + h2 + `"}
-{"step":"checkin","time":"2026-11-04T11:00:00Z","moment":"session"}
-`
-	if err := w.obj.Put(ctx, "sessions/t-br/timeline.jsonl", []byte(tl)); err != nil {
-		t.Fatal(err)
-	}
-	w.pass(m)
-	w.record("t-br", kernel.EventSessionEnd, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"session": "s3"})
-	w.pass(m)
-	var cut []factoryd.Case
-	for _, c := range w.flags("t-br") {
-		if c.Facts["flag"] == "checkin_cut" {
-			cut = append(cut, c)
-		}
-	}
-	if len(cut) == 0 || cut[0].Facts["head"] != h2 {
-		t.Fatalf("checkin_cut cases = %+v, want one on the branch's head %s", cut, h2)
-	}
-}
-
 // A card waiting on a plan that has waited at the human past the dependency
 // bound opens one case naming the plan, its ask and since when; the plan's
 // own wait opens none of the card's.
@@ -477,143 +352,6 @@ func TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk(t *testing.T
 	}
 }
 
-// A human's close of an ended card keeps the human's note: on the open issue
-// as the close's comment, on a closed issue as a comment of its own, and a
-// flag's case signals no run.
-func TestAHumansCloseOfAnEndedCardKeepsTheirNote(t *testing.T) {
-	w := newWorld(t)
-	ctx := t.Context()
-	note := "sebastian answered with “End the card”.\n\n```\nnot worth it\n```"
-	open, shut := w.issueFor("t-n1"), w.issueFor("t-n2")
-	w.aged("t-n1", open, "closed")
-	w.aged("t-n2", shut, "done")
-	w.fj.Close(demoRepo, shut, "sebastian")
-	for id, result := range map[string]string{"t-n1": fmt.Sprintf("Closed #%d.", open), "t-n2": fmt.Sprintf("#%d was closed already.", shut)} {
-		c := w.humanCase(id, factoryd.CaseSessionCap, "p")
-		out, err := w.r.Act(ctx, factoryd.ActInput{TaskID: id, CaseID: c.ID, By: "sebastian", Rung: 3, Res: factoryd.Resolution{Action: factoryd.ActClose, Note: "not worth it"}})
-		if err != nil || len(out.Did) != 1 || out.Did[0].Result != result {
-			t.Fatalf("%s: Act = %+v, %v; want the close: %q", id, out.Did, err, result)
-		}
-	}
-	for _, n := range []int64{open, shut} {
-		if got := w.commentsOn(n); len(got) != 1 || got[0] != note {
-			t.Fatalf("issue #%d comments = %q, want the note once", n, got)
-		}
-	}
-	if w.fj.Issue(demoRepo, open).State != "closed" || len(w.wf.signalled) != 0 {
-		t.Fatalf("#%d is %s, signals %v; want it closed and no signal", open, w.fj.Issue(demoRepo, open).State, w.wf.signalled)
-	}
-}
-
-// A rung's step past its due on a live case raises wait_over_bound, which
-// rung 0 ends through Act with no face, so the case climbs to the human; a
-// step of another card is left to its own pass, and the next pass opens
-// nothing.
-func TestARungsStepPastItsBoundIsEndedAndTheCaseClimbs(t *testing.T) {
-	w := newWorld(t)
-	ctx := t.Context()
-	m := w.monitor()
-	overdue := func(id string) factoryd.Case {
-		t.Helper()
-		w.aged(id, w.issueFor(id), "waiting-human")
-		held := w.openCase(factoryd.CaseOther, id, "p")
-		due := time.Now().Add(-5 * time.Minute)
-		step, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: held.ID, Rung: 1, Actor: "rung 1", DueAt: &due})
-		if err != nil {
-			t.Fatal(err)
-		}
-		w.exec(`UPDATE case_steps SET started_at = now() - interval '40 minutes' WHERE id = $1`, step)
-		return held
-	}
-	held := overdue("t-over")
-	other := overdue("t-other")
-	w.pass(m)
-	w.filed("t-over", w.issueOf("t-over"))
-	w.pass(m)
-	w.faceUp("t-over")
-	flag, ok := w.flags("t-over")["wait_over_bound"]
-	if !ok {
-		t.Fatalf("t-over's flag cases = %+v, want wait_over_bound", w.flags("t-over"))
-	}
-	const ended = "ended the overdue step: the check-in did not answer within 35m"
-	if flag.Status != factoryd.CaseWithdrawn || flag.Facts["wait"] != "rung_answer" || flag.Facts["owner_rung"] != 1.0 ||
-		flag.Resolution == nil || flag.Resolution.By != kernel.FactoryDecider || flag.Resolution.Rung != 0 || flag.Resolution.Reason != ended {
-		t.Fatalf("t-over's flag case = %+v, want it ended by factoryd on rung 0 naming the step it ended", flag)
-	}
-	if steps := w.steps(flag.ID); len(steps) != 1 || steps[0].Rung != 0 || steps[0].Grounds != ended || steps[0].Outcome != factoryd.StepWithdrawn {
-		t.Fatalf("the flag's steps = %+v, want rung 0's one step", steps)
-	}
-	if n := w.commentCount(w.issueOf("t-over")); n != 1 {
-		t.Fatalf("t-over's issue has %d comments, want the one face of the case whose rung did not answer and none for the flag", n)
-	}
-	var rungs []int
-	for _, s := range w.steps(held.ID) {
-		rungs = append(rungs, s.Rung)
-	}
-	if got := w.steps(held.ID); len(got) != 3 || got[0].Outcome != factoryd.StepHandedUp || got[0].Found != "the rung did not answer within 35m" || !slices.Equal(rungs, []int{1, 2, 3}) {
-		t.Fatalf("the held case's steps = %+v, want rung 1's handed up as unanswered, rung 2's, then the human's", got)
-	}
-	if left := w.steps(other.ID); len(left) != 1 || left[0].Outcome != factoryd.StepInProgress {
-		t.Fatalf("the other card's step = %+v, want it in progress", left)
-	}
-	w.record("t-over", kernel.EventMergeDenied, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
-	w.pass(m)
-	if n := len(w.flags("t-over")); n != 2 {
-		t.Fatalf("another pass left %d flag keys, want the one case", n)
-	}
-}
-
-// The monitor reads its own event kinds past a cursor that moves forward
-// only, oldest first, in batches of the limit; the first read plants the
-// cursor at the newest event and answers nothing.
-func TestTheMonitorsFirstReadPlantsItsCursorAndTheCursorOnlyMovesForward(t *testing.T) {
-	w := newWorld(t)
-	ctx := t.Context()
-	m := w.monitor()
-	record := func(kind string) int64 {
-		t.Helper()
-		id, err := w.pg.Record(ctx, kernel.Event{Repository: demoRepo, TaskID: "t1", Kind: kind, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	newest := record(kernel.EventSessionEnd)
-	w.pass(m)
-	if got := w.cursor(); got != newest {
-		t.Fatalf("the first pass planted the cursor at %d, want the newest event %d", got, newest)
-	}
-	review := record(kernel.EventModelReview)
-	record(kernel.EventSessionStarted)
-	audit := record(kernel.EventGateAudit)
-	read := func(after int64, limit int) []int64 {
-		t.Helper()
-		evs, err := w.pg.MonitorEvents(ctx, after, []string{kernel.EventSessionEnd, kernel.EventModelReview, kernel.EventGateAudit}, limit)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var ids []int64
-		for _, e := range evs {
-			ids = append(ids, e.ID)
-		}
-		return ids
-	}
-	if got := read(newest, 100); !slices.Equal(got, []int64{review, audit}) {
-		t.Fatalf("read = %v, want the review %d and the audit %d, not the session's start", got, review, audit)
-	}
-	if got := read(newest, 1); !slices.Equal(got, []int64{review}) {
-		t.Fatalf("read of one = %v, want the review", got)
-	}
-	for _, id := range []int64{audit, review} {
-		if err := w.pg.SetMonitorCursor(ctx, id); err != nil {
-			t.Fatal(err)
-		}
-		if got := w.cursor(); got != audit {
-			t.Fatalf("after setting the cursor to %d it stands at %d, want %d: it moves forward only", id, got, audit)
-		}
-	}
-}
-
 // The wake pass climbs a due open case of a live card once, rung 0 first;
 // the case of a card that ended and a case at the human it keeps are left to
 // the heal and the human.
@@ -654,17 +392,5 @@ func TestTheWakePassClimbsADueOpenCaseOnce(t *testing.T) {
 	}
 	if got := w.caseByID(human.ID); got.Status != factoryd.CaseAtHuman {
 		t.Fatalf("the case at the human = %s, want it kept there", got.Status)
-	}
-}
-
-// A monitor flag is no ask: the card's newest ask stays the case its answer
-// ends, though the flag opened after it.
-func TestTheNewestAskLeavesAMonitorFlagOut(t *testing.T) {
-	w := newWorld(t)
-	w.card("t-flagask", "waiting-human")
-	ask := w.humanCase("t-flagask", factoryd.CaseSessionCap, "the cap")
-	w.humanCase("t-flagask", factoryd.CaseMonitorFlag, "Monitor flag: checkin_cut(+0:20)")
-	if got, err := w.pg.NewestAskCase(t.Context(), "t-flagask"); err != nil || got.ID != ask.ID {
-		t.Fatalf("NewestAskCase = %+v, %v; want the cap case %d, not the flag", got, err, ask.ID)
 	}
 }

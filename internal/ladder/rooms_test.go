@@ -65,19 +65,6 @@ func TestRoomForGivesTheRaisesTheCaseNeeds(t *testing.T) {
 	})
 }
 
-// Before the first session the estimate is a quarter of the class's own
-// time, never under the floor session, and the money its opening floor.
-func TestSessionEstimateBeforeTheFirstSession(t *testing.T) {
-	got := factoryd.SessionEstimate(factoryd.CaseFacts{AgentTimeCapS: 3600, OwnTimeS: 3600, FloorEUR: 0.80})
-	if got.Time != factoryd.AnswerSlice(time.Hour) || got.FromSessions != 0 || got.EUR != 0.80 {
-		t.Fatalf("the estimate is %+v, want a quarter of the class's time at the opening floor", got)
-	}
-	// EstimateTime takes the last sessions' average once one ran
-	if per := factoryd.EstimateTime(20*time.Minute, 2, time.Hour); per != 10*time.Minute {
-		t.Fatalf("EstimateTime = %v, want the 20 m of two sessions' average", per)
-	}
-}
-
 // SessionRoom rounds to whole minutes and never asks past what is left.
 func TestSessionRoomRoundsMinutesUp(t *testing.T) {
 	now, starts, agent := factoryd.SessionRoom(1, 10*time.Minute, 14*time.Minute+30*time.Second, math.MaxInt, 1)

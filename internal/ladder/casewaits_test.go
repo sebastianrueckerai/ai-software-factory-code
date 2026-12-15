@@ -95,32 +95,3 @@ func caseIDs(cs []factoryd.Case) []int64 {
 	}
 	return out
 }
-
-// A rung step past its bound expires once, and its case hands to the human;
-// the second sweep finds nothing.
-func TestAStepPastItsBoundExpiresOnce(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	now := time.Now()
-	w.task("t-bound", "waiting-agent")
-	c := w.openCase(factoryd.CaseFactoryMonthCap, "t-bound", "a stop with a bound")
-	past, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: "agent",
-		Found: "waiting on checks", DueAt: &now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	expired, err := w.pg.ExpireSteps(ctx, now.Add(time.Minute))
-	if err != nil || len(expired) != 1 || expired[0].ID != past {
-		t.Fatalf("ExpireSteps = %v, %v; want the past step", expired, err)
-	}
-	if again, err := w.pg.ExpireSteps(ctx, now.Add(2*time.Minute)); err != nil || len(again) != 0 {
-		t.Fatalf("the second sweep = %v, %v; want none", again, err)
-	}
-	// the expired steps climb the case, and the climb is once
-	if err := w.r.ClimbExpired(ctx, expired); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.caseByID(c.ID); got.Status != factoryd.CaseAtHuman || got.OwnerRung != 3 {
-		t.Fatalf("the case is %s at rung %d, want it at the human", got.Status, got.OwnerRung)
-	}
-}

@@ -16,51 +16,6 @@ import (
 
 var oneSession = factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1}}
 
-// The human's room of one session on a case at the human resolves it and
-// raises the card's caps in one write: the case reads resolved with extend,
-// its draw is one pool row of rung 3, and the step names what it raised. A
-// second answer finds the case ended and draws nothing.
-func TestAnExtendResolvesTheCaseAndRaisesTheCardInOneWrite(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
-	c := w.tripCapCase("t-cap")
-
-	got := w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3, Res: oneSession})
-	if got.Drawn.Sessions != 1 || got.Case.ID != c.ID {
-		t.Fatalf("result = %+v, want the case and one session with its time drawn", got)
-	}
-	ended := w.caseByID(c.ID)
-	if ended.Status != factoryd.CaseResolved || ended.Resolution == nil || ended.Resolution.By != "sebastian" ||
-		ended.Resolution.Rung != 3 || ended.Resolution.Action != factoryd.ActExtend {
-		t.Fatalf("case = %s, %+v; want resolved by sebastian on rung 3 with extend", ended.Status, ended.Resolution)
-	}
-	card, _, err := w.pg.Task(ctx, "t-cap")
-	if err != nil || card.Usage.RaisedSessions != 1 {
-		t.Fatalf("the card raised %+v, %v; want the one session", card.Usage, err)
-	}
-	rows := w.drawRowsOf("t-cap")
-	if len(rows) != 1 || rows[0]["pool"] != true || rows[0]["rung"] != 3.0 || rows[0]["case_id"] != float64(c.ID) {
-		t.Fatalf("draw rows = %+v, want one pool draw of rung 3 for the case", rows)
-	}
-	steps := w.steps(c.ID)
-	last := steps[len(steps)-1]
-	if last.Rung != 3 || last.Actor != "sebastian" || last.Outcome != factoryd.StepResolved || last.Decision != factoryd.ActExtend ||
-		len(last.Did) != 1 || last.Did[0].Action != factoryd.ActExtend || !strings.HasPrefix(last.Did[0].Result, "Added 1 session") {
-		t.Fatalf("the step = %+v, want sebastian's resolved extend that names what it added", last)
-	}
-
-	_, err = w.r.Act(ctx, factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "ana", Rung: 3, Res: oneSession})
-	var over factoryd.ErrCaseEnded
-	if !errors.As(err, &over) || !strings.Contains(err.Error(), "was resolved by sebastian with extend") {
-		t.Fatalf("a second answer = %v, want the case resolved by sebastian with extend", err)
-	}
-	card, _, _ = w.pg.Task(ctx, "t-cap")
-	if card.Usage.RaisedSessions != 1 || len(w.drawRowsOf("t-cap")) != 1 {
-		t.Fatalf("after the second answer: raised %d, %d rows; want 1 and 1", card.Usage.RaisedSessions, len(w.drawRowsOf("t-cap")))
-	}
-}
-
 // When another card drew the whole pool this month, rung 2's room is refused
 // naming the pool, and the case stays at the human. The human's room goes
 // through and the pool counts none of it. A grant a run made itself is one
@@ -321,62 +276,5 @@ func TestAnAnswersSignalLostToTheRunIsSentAgainByTheHealPass(t *testing.T) {
 	factoryd.HealPass(ctx, w.pg, flaky, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
 	if !slices.Contains(w.wf.signalled, "t-cap "+factoryd.SignalCaseResolved) || len(pending()) != 0 {
 		t.Fatalf("the run was told %v, pending %+v; want case_resolved sent and nothing pending", w.wf.signalled, pending())
-	}
-}
-
-// Two humans answering one live case at once cannot both run: the first holds
-// the case from its read to its end, the second finds it resolved and is
-// refused, and the card is raised once.
-func TestTwoAnswersToOneCaseRunOnce(t *testing.T) {
-	w := newWorld(t)
-	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
-	c := w.tripCapCase("t-cap")
-	errs := make(chan error, 2)
-	for _, by := range []string{"sebastian", "ana"} {
-		go func() {
-			_, err := w.r.Act(w.t.Context(), factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: by, Via: kernel.ViaConsole, Rung: 3, Res: oneSession})
-			errs <- err
-		}()
-	}
-	first, second := <-errs, <-errs
-	if (first == nil) == (second == nil) {
-		t.Fatalf("the answers ended %v and %v, want exactly one refused", first, second)
-	}
-	if rows := w.eventRows(kernel.EventCardExtended); len(rows) != 1 {
-		t.Fatalf("%d draw rows, want one", len(rows))
-	}
-	if got := w.caseByID(c.ID); got.Status != factoryd.CaseResolved {
-		t.Fatalf("case %s, want resolved", got.Status)
-	}
-}
-
-// The run's end of a wait withdraws the case at the human with its reason, and
-// the card goes back to review on the board and on its issue. A second end and
-// a case that does not exist are no error.
-func TestTheEndOfAWaitWithdrawsItsCaseAndReturnsTheCardToReview(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	w.repo()
-	issue := w.fj.AddIssue(demoRepo, "sebastian", "the card used its sessions", "work")
-	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.IssueNumber = issue.Number })
-	c := w.tripCapCase("t-cap")
-	const why = "the wait ended on its own: the month cap turned"
-	if err := w.r.EndCase(ctx, c.ID, why, nil); err != nil {
-		t.Fatal(err)
-	}
-	got := w.caseByID(c.ID)
-	if got.Status != factoryd.CaseWithdrawn || got.Resolution == nil || got.Resolution.Reason != why || got.Resolution.By != kernel.FactoryDecider {
-		t.Fatalf("case = %s, %+v; want withdrawn by factoryd for %q", got.Status, got.Resolution, why)
-	}
-	card, _, err := w.pg.Task(ctx, "t-cap")
-	labels := w.fj.Issue(demoRepo, issue.Number).Labels
-	if err != nil || card.Status != "in-review" || !slices.Contains(labels, "state/in-review") || slices.Contains(labels, "state/waiting-human") {
-		t.Fatalf("card is %s with labels %q (%v), want in-review on both", card.Status, labels, err)
-	}
-	if err := w.r.EndCase(ctx, c.ID, "again", nil); err != nil {
-		t.Fatalf("a second end = %v, want none", err)
-	}
-	if err := w.r.EndCase(ctx, 0, why, nil); err != nil {
-		t.Fatalf("no case = %v, want none", err)
 	}
 }

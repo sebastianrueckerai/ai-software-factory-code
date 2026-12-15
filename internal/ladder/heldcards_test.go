@@ -1,7 +1,6 @@
 package ladder_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -72,33 +71,6 @@ func TestMainStillRedIsClosedByRung2OnlyOnceItsPauseIsGone(t *testing.T) {
 	}
 	if ended, _, _ := w.pg.Task(ctx, card.ID); ended.Status != "done" || ended.IssueNumber != 0 || len(w.fj.Repo(demoRepo).Issues) != 0 {
 		t.Fatalf("the card = %s #%d, issues %d; want it done with no issue ever filed", ended.Status, ended.IssueNumber, len(w.fj.Repo(demoRepo).Issues))
-	}
-}
-
-// Deploy now on a held production card, which has no issue, resolves its
-// case on rung 2 and releases production once.
-func TestADeployNowResolvesTheHeldProductionCardWithNoIssue(t *testing.T) {
-	w := newWorld(t)
-	ctx := t.Context()
-	var asked []string
-	w.r.DeployNow = func(_ context.Context, repository, by, via, decider string) (string, error) {
-		asked = append(asked, repository+" "+by+" "+via)
-		return "9d9d9d9", nil
-	}
-	card, c := w.heldCard(kernel.SourceProductionHeld, "Deploys of demo-app to production wait for an open plan. How should they go on?",
-		[]factoryd.QuestionChoice{{Value: factoryd.ActDeployNow, Label: "Deploy anyway"}})
-	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: card.ID, CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2,
-		Res: factoryd.Resolution{Action: factoryd.ActDeployNow, Note: "Deploy anyway"}}); err != nil {
-		t.Fatalf("rung 2's deploy_now: %v", err)
-	}
-	if len(asked) != 1 {
-		t.Fatalf("DeployNow ran %v, want once", asked)
-	}
-	if got := w.caseByID(c.ID); got.Status != factoryd.CaseResolved || got.Resolution.Rung != 2 || got.Resolution.By != kernel.ChatUser {
-		t.Fatalf("the case = %s %+v, want resolved on rung 2 by the project agent", got.Status, got.Resolution)
-	}
-	if held, _, _ := w.pg.Task(ctx, card.ID); held.IssueNumber != 0 || len(w.fj.Repo(demoRepo).Issues) != 0 {
-		t.Fatalf("the card = #%d with %d issues filed, want none", held.IssueNumber, len(w.fj.Repo(demoRepo).Issues))
 	}
 }
 

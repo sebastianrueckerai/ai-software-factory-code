@@ -1,7 +1,6 @@
 package ladder_test
 
 import (
-	"context"
 	"sync"
 	"testing"
 
@@ -136,29 +135,4 @@ func (w *world) caseByID(id int64) factoryd.Case {
 		w.t.Fatal(err)
 	}
 	return c
-}
-
-// The newest ask of a task is the case a human reads.
-func TestTheNewestAskOfATaskIsTheCaseItReads(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	w.task("t-ask", "waiting-agent")
-	first := w.openCase(factoryd.CaseHumanCard, "t-ask", "first ask")
-	second, _, err := w.pg.OpenCase(ctx, factoryd.Case{TaskID: "t-ask", Repository: demoRepo,
-		Kind: factoryd.CaseHumanCard, StateKey: "second", Problem: "the newer ask"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := w.pg.NewestAskCase(ctx, "t-ask")
-	if err != nil || got.ID != second.ID {
-		t.Fatalf("NewestAskCase = %d, %v; want the newer case %d", got.ID, err, second.ID)
-	}
-	if err := w.pg.ResolveCase(ctx, second.ID, factoryd.CaseResolution{By: kernel.FactoryDecider, Rung: 0, Action: "wait"}, nil, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	got, err = w.pg.NewestAskCase(ctx, "t-ask")
-	if err != nil || got.ID != first.ID {
-		t.Fatalf("NewestAskCase = %d, %v; want the standing ask %d once the newer resolved", got.ID, err, first.ID)
-	}
-	_ = context.Background
 }

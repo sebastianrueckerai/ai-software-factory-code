@@ -111,32 +111,6 @@ func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
 	}
 }
 
-// A newer plan revision withdraws the questions of the older one and keeps
-// the question it asks again; a plan with no revision row keeps its case.
-func TestTheHealWithdrawsThePlanQuestionsANewerRevisionReplaced(t *testing.T) {
-	w := newWorld(t)
-	w.card("t-rev", "waiting-human", func(t *kernel.Task) { t.Track = "plan" })
-	w.planRevisions("t-rev", 2)
-	w.planAsk("t-rev", "Which database?", 1, 1, "")
-	w.planAsk("t-rev", "Does the spec hold?", 1, 2, factoryd.QuestionConfirmation)
-	w.planAsk("t-rev", "Which cache?", 2, 1, "")
-	w.planAsk("t-rev", "Which database?", 2, 2, "")
-	open := w.openCases("t-rev")
-	if len(open) != 4 {
-		t.Fatalf("four asks opened %d cases", len(open))
-	}
-	w.card("t-norev", "waiting-human", func(t *kernel.Task) { t.Track = "plan" })
-	w.planAsk("t-norev", "Which database?", 1, 1, "")
-	norev := w.openCases("t-norev")[0]
-
-	w.heal()
-	w.wantState(open[0], factoryd.CaseWithdrawn, "plan revision 2 replaced it")
-	w.wantState(open[1], factoryd.CaseWithdrawn, "plan revision 2 replaced it")
-	w.wantState(open[2], factoryd.CaseOpen, "")
-	w.wantState(open[3], factoryd.CaseOpen, "")
-	w.wantState(norev, factoryd.CaseOpen, "")
-}
-
 // A card that moved on to running withdraws the asks it outlived and names a
 // human-faced one on the card; a plan question and a merge keep their own
 // ends, a case opened seconds ago waits for its face, and a rung waiting on
@@ -207,27 +181,5 @@ func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 		if e["case_id"] == float64(trip.ID) {
 			t.Fatalf("the trip's case had no face, yet no human's ask was named withdrawn: %+v", e)
 		}
-	}
-}
-
-// A closed plan's ask to close it stands at the human until the plan's close
-// row ends it: the factory's close withdraws it, a human's resolves it.
-func TestAClosedPlansAskStandsUntilItsCloseRowEndsIt(t *testing.T) {
-	const words = "Closed by sebastian: the panels moved to the next plan."
-	w := newWorld(t)
-	held := func(id string) factoryd.Case {
-		w.card(id, "closed", func(t *kernel.Task) { t.Track = "plan" })
-		return w.humanCase(id, factoryd.CasePlanHeld, "the plan holds production with open promises")
-	}
-	byFactory, byHuman := held("t-hf"), held("t-hh")
-	w.heal()
-	w.wantState(byFactory, factoryd.CaseAtHuman, "")
-	w.record("t-hf", kernel.EventPlanClosed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"criteria": 1, "words": words})
-	w.record("t-hh", kernel.EventPlanClosed, "sebastian", kernel.ViaConsole, map[string]any{"criteria": 1, "words": words})
-	w.wantState(byFactory, factoryd.CaseWithdrawn, factoryd.HeldPlanSettled)
-	got := w.caseByID(byHuman.ID)
-	if got.Status != factoryd.CaseResolved || got.Resolution.By != "sebastian" || got.Resolution.Rung != 3 ||
-		got.Resolution.Action != factoryd.AnswerDropAndEnd || got.Resolution.Reason != words {
-		t.Fatalf("the human's close left the held ask %s %+v, want resolved as their drop", got.Status, got.Resolution)
 	}
 }

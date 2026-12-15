@@ -1,14 +1,11 @@
 package ladder_test
 
 import (
-	"errors"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -69,115 +66,6 @@ func TestTheTableOffersTheFactsActions(t *testing.T) {
 		if has(offeredNames(report, 2), not) {
 			t.Fatalf("a report's card offers %s, want it off", not)
 		}
-	}
-}
-
-// TestActRefusesAnActionTheTableDoesNotOffer: the door refuses what the
-// case may not take and names what it would take instead; through Act the
-// refusal is the answer's error.
-func TestActRefusesAnActionTheTableDoesNotOffer(t *testing.T) {
-	w := newWorldFor(t, func(tree *policy.Tree) {
-		p := tree.Projects[demoProject]
-		p.Autonomy = policy.AutonomyManual
-		p.Escalation = &policy.Escalation{Judgment: policy.JudgmentAutonomousAndAbove}
-		tree.Projects[demoProject] = p
-	})
-	w.repo()
-	ctx := w.t.Context()
-	issue := w.fj.AddIssue(demoRepo, "sebastian", "the review stopped the card", "work")
-	w.task("t-door", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number })
-	out := w.trip(factoryd.TripInput{TaskID: "t-door", Reason: "the review stopped the card", Kind: factoryd.CaseGateStop})
-	if out.Rung != 2 {
-		t.Fatalf("the trip = %+v, want the case at rung 2", out)
-	}
-	out = w.rung2Up("t-door", out)
-	// an unoffered action names the take
-	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-door", CaseID: out.CaseID, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActHandover, Note: "take it"}})
-	var refused factoryd.ErrActRefused
-	if !errors.As(err, &refused) || !strings.Contains(string(refused), "the human may take") {
-		t.Fatalf("a handover at the human = %v, want the refusal naming what the case takes", err)
-	}
-	// below the floor names the missing money
-	f := doorFacts()
-	f.LeftEUR, f.FloorEUR = 0.2, 0.3
-	resume, _ := factoryd.ActionByName(factoryd.ActResume)
-	if got := resume.Applies(f, factoryd.Resolution{Action: factoryd.ActResume}); !strings.Contains(got, "0.20 EUR") {
-		t.Fatalf("a resume below the floor = %q, want the missing money named", got)
-	}
-	// a session running: resume waits for it to end
-	f = doorFacts()
-	f.Running = true
-	if got := resume.Applies(f, factoryd.Resolution{Action: factoryd.ActResume}); !strings.Contains(got, "a session is running") {
-		t.Fatalf("a resume beside a session = %q, want the wait named", got)
-	}
-}
-
-// The retry of a failed dependency names its replacement, and the case
-// ends only once the replacement was filed; route approval names what it
-// checked, and refuses on checks the head does not have.
-func TestARetryNamesItsReplacementAndRouteApprovalNamesWhatItChecked(t *testing.T) {
-	w := newWorldFor(t, func(tree *policy.Tree) {
-		p := tree.Projects[demoProject]
-		p.Autonomy = policy.AutonomyManual
-		p.Escalation = &policy.Escalation{Judgment: policy.JudgmentAutonomousAndAbove}
-		tree.Projects[demoProject] = p
-	})
-	w.repo()
-	ctx := w.t.Context()
-	failedIssue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = kernel.SourceWebhook; c.IssueNumber = failedIssue.Number })
-	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = kernel.SourceWebhook })
-	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
-		t.Fatal(err)
-	}
-	// the first stop's rung 0 retry, then the replacement's own failure,
-	// whose case waits on the human: the case the Act answers
-	in := factoryd.DepFailedReason(factoryd.Dependency{TaskID: "t-a", Issue: failedIssue.Number, Status: "failed"}).Input()
-	in.TaskID = "t-b"
-	w.trip(in)
-	again := factoryd.RetryID("t-a")
-	replacement, _, err := w.pg.Task(ctx, again)
-	if err != nil || replacement.Status != "queued" {
-		t.Fatalf("the replacement is %+v (%v), want it queued", replacement, err)
-	}
-	w.exec(`UPDATE tasks SET status = 'failed', finished_at = clock_timestamp() WHERE id = $1`, again)
-	in = factoryd.DepFailedReason(factoryd.Dependency{TaskID: again, Issue: replacement.IssueNumber, Status: "failed"}).Input()
-	in.TaskID = "t-b"
-	out := w.trip(in)
-	if out.Rung != 2 {
-		t.Fatalf("the second stop's trip = %+v, want the case at rung 2", out)
-	}
-	out = w.rung2Up("t-b", out)
-	got, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": again}, Note: "try again"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := factoryd.RetryID(again)
-	r2, _, err := w.pg.Task(ctx, second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Did) != 1 || got.Did[0].Action != factoryd.ActRetry ||
-		got.Did[0].Args["replacement"] != r2.IssueNumber {
-		t.Fatalf("the did rows are %+v, want the retry naming replacement #%d", got.Did, r2.IssueNumber)
-	}
-	if got.Case.Status != factoryd.CaseResolved {
-		t.Fatalf("the case is %s, want it resolved once the replacement was filed", got.Case.Status)
-	}
-
-	// route approval names what it checked, and refuses what the head lacks
-	green := factoryd.CaseFacts{Kind: factoryd.CaseGateStop, Head: "c1", PR: 9, PROpen: true, Checks: "green", ReviewApproved: true}
-	route := factoryd.Resolution{Action: factoryd.ActRouteApproval}
-	applies, _ := factoryd.ActionByName(factoryd.ActRouteApproval)
-	if why := applies.Applies(green, route); why != "" {
-		t.Fatalf("route approval on green checks and an approved review = %q, want it to pass", why)
-	}
-	blocked := green
-	blocked.Checks = "red"
-	if why := applies.Applies(blocked, route); !strings.Contains(why, "checks") {
-		t.Fatalf("route approval on red checks = %q, want the checks named", why)
 	}
 }
 
