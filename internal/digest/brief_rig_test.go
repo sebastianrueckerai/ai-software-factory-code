@@ -185,7 +185,7 @@ func briefLabelGateway(g *digestWorld, choice string) {
 		}
 		tr.Document.Labels[policy.PurposeSeveralAsks] = policy.LabelStep{}
 	})
-	g.r = briefRunner(g, noWorkflows{}, &factoryd.SupervisorModel{GatewayURL: srv.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+	g.r = briefRunner(g, g.runnerConfig().Workflows, &factoryd.SupervisorModel{GatewayURL: srv.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 }
 
 const briefSecret = "u6-webhook-secret"

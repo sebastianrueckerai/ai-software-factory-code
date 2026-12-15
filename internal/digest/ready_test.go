@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -13,7 +14,7 @@ import (
 // admission took and that have not ended: an admitted card, a finished one,
 // a human's card, a roll and another project's card count none.
 func TestAFilingIsRefusedWithoutAcceptanceOrAtTheQueueCap(t *testing.T) {
-	s := newStore(t)
+	s := factorydtest.Store(t, "digest")
 	ctx := t.Context()
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{"p": {Repository: "o/r", WorkInProgress: 2, QueueCap: 3}}}
 	const body = "body\n\nAcceptance:\n- TestA\n"

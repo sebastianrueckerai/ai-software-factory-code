@@ -3,13 +3,15 @@ package chain_test
 import (
 	"context"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 )
 
 // The head row holds the commit's newest verdict: an older run never
 // unseats it, and the verdict it already carries leaves its time alone.
 func TestTheHeadRowHoldsTheNewestVerdictAndKeepsItsTime(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t)
+	s := factorydtest.Store(t, "chain")
 	if _, _, ok, err := s.ChainHeadRow(ctx, codeRepo); err != nil || ok {
 		t.Fatalf("ChainHeadRow of no row = %v, %v; want none", ok, err)
 	}

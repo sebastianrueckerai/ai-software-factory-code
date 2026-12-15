@@ -18,8 +18,8 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -34,15 +34,6 @@ const (
 	gateProjectsUser  = "factory-projects"
 	gateProjectsToken = "projects-tok"
 )
-
-type noWorkflows struct{ factoryd.Workflows }
-
-type noLeases struct{}
-
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
 
 var cards atomic.Int64
 
@@ -72,7 +63,7 @@ func newGateRig(t *testing.T, cluster bool) *gateRig { return newGateRigIn(t, cl
 func newGateRigIn(t *testing.T, cluster bool, full string) *gateRig {
 	t.Helper()
 	ctx := context.Background()
-	pg := openStore(t)
+	pg := factorydtest.Store(t, "chain")
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)
@@ -97,27 +88,8 @@ func newGateRigIn(t *testing.T, cluster bool, full string) *gateRig {
 	obj := &objects.S3{Endpoint: store.URL, Region: store.Region, Bucket: store.Bucket, AccessKey: store.AccessKey, SecretKey: store.SecretKey}
 	r := &gateRig{t: t, pg: pg, fj: fj, objects: obj, head: head, repo: full, n: cards.Add(1),
 		f: &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword, ProjectsToken: gateProjectsToken}}
-	r.cfg = factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows:            noWorkflows{},
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-		ChecksPoll:           20 * time.Millisecond,
-	}
+	r.cfg = factorydtest.Config(func() policy.Version { return v })
+	r.cfg.ChecksPoll = 20 * time.Millisecond
 	if cluster {
 		r.cfg.Cluster = pg
 	}

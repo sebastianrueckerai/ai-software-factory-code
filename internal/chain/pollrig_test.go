@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -94,7 +95,7 @@ func newPollRig(t *testing.T, repositories ...string) *pollRig {
 	f.AddToken(pollProjectsToken, "factory-projects")
 	f.AddToken(actionsToken, f.BotUser)
 	f.AddToken(configToken, f.BotUser)
-	s := pgStore(t)
+	s := factorydtest.Store(t, "chain")
 	r := &pollRig{t: t, forge: f, store: s, projects: &pollProjects{}, endErr: map[string]error{}, wf: &signals{},
 		clock: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
 	r.tree.Projects = map[string]policy.ProjectConfig{}
