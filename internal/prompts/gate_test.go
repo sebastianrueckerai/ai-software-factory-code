@@ -24,29 +24,18 @@ agents_md: false
 budget_words: 9
 `
 
-// gateFS is skillFS with two skills that gate tools: escalate gates
-// escalate and request_info, delegate gates delegate.
-func gateFS(profile string) map[string]string {
-	return map[string]string{
-		"profiles/s.yaml":            profile,
+// The first call of a gated tool in a session answers with its skill's
+// text instead of running; a tool no skill gates, or whose skill the
+// project removed, runs.
+func TestGateHandsOutTheSkillOfTheTool(t *testing.T) {
+	c, err := load(mapFS(map[string]string{
+		"profiles/s.yaml":            gateProfile,
 		"chunks/s.md":                "S\n",
 		"steps/s.md":                 "P\n",
 		"skills/coding/debugging.md": "when an error does not name its cause\n\nThe body.\n",
 		"skills/coding/escalate.md":  "before escalate or request_info\n\nAsk one question.\n",
 		"skills/coding/delegate.md":  "before delegate\n\nOne card, one behaviour.\n",
-	}
-}
-
-func loadGate(t *testing.T, files map[string]string) (*catalog, error) {
-	t.Helper()
-	return load(mapFS(files), testWriting)
-}
-
-// The first call of a gated tool in a session answers with its skill's
-// text instead of running; a tool no skill gates, or whose skill the
-// project removed, runs.
-func TestGateHandsOutTheSkillOfTheTool(t *testing.T) {
-	c, err := loadGate(t, gateFS(gateProfile))
+	}), testWriting)
 	if err != nil {
 		t.Fatal(err)
 	}
