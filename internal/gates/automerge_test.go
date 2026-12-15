@@ -70,6 +70,12 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 			g.Audit = clear
 		}, false,
 			[]string{"risk class runner needs a human's approval"}},
+		{"reproduction fails at the head", "api", func(g *factoryd.GateResults) { g.Reproduction = factoryd.ReproResult{Ran: true, Exit: 1, BaseExit: 1} }, false,
+			[]string{"the reproduction exited 1 at the head"}},
+		{"a large change", "api", func(g *factoryd.GateResults) {
+			g.Policy.Class, g.Policy.Lines, g.Policy.LargeLines = policy.ClassLarge, 101, 100
+		}, false,
+			[]string{"large change: 101 lines over 100; approve it, or deny it (requesting changes sends it back to the agent)"}},
 		{"unreproduced at the base", "api", func(g *factoryd.GateResults) { g.Reproduction = factoryd.ReproResult{Ran: true, Exit: 0, BaseExit: 0} }, false,
 			[]string{"not reproduced at base: the reproduction exited 0 before the fix, and the agent recorded no fault it fixed"}},
 	} {
