@@ -7,20 +7,16 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Every human card of the census, and a bare chat question, holds a case from its filing. A card that asks
 // at once is in Needs you with its case at the human, and each case's face offers 2 to 4 answers.
 func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 	ctx := context.Background()
-	s, err := factoryd.OpenStore(ctx, schematest.DSN(t, "factoryd_human_face"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s := factorydtest.Store(t, "facefixtures")
 	type filed struct {
 		name string
 		card kernel.Task

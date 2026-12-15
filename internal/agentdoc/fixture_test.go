@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -29,9 +30,6 @@ var fixtureStart = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 func fixtureAt(m int) time.Time { return fixtureStart.Add(time.Duration(m) * time.Minute) }
 
-// fixtureReset empties the tables the export tests fill.
-const fixtureReset = `TRUNCATE tasks, events, audit, approval_requests, cases, chat_conversations, chat_messages CASCADE`
-
 type fixtureSeed struct {
 	store   *factoryd.PGStore
 	objects *objects.S3
@@ -41,7 +39,7 @@ type fixtureSeed struct {
 func newFixtureSeed(t *testing.T, id string, issue int64) fixtureSeed {
 	t.Helper()
 	ctx := context.Background()
-	s := pgStore(t, "fixture", fixtureReset)
+	s := factorydtest.Store(t, "agentdoc")
 	if err := s.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", BudgetEUR: 5, Status: "running", Repository: "sf/r", IssueNumber: issue,
 		Track: "direct", Source: "webhook", CreatedAt: fixtureStart, Objective: "Filter the divide panels by repository."}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -294,9 +292,10 @@ func TestExportFixtureRefusesWhatLooksPersonal(t *testing.T) {
 // read-write store; a write or a schema change through it fails.
 func TestExportFixtureRunsReadOnly(t *testing.T) {
 	ctx := context.Background()
+	dsn, _ := schematest.Empty(t, "agentdoc")
 	g := newFixtureSeed(t, "t-ro", 1470)
 	g.session(t, "t-ro", 1, 1, 11, "pushed", "1111111", "done")
-	ro, err := factoryd.OpenStoreReadOnly(ctx, schematest.DSN(t, "fixture"))
+	ro, err := factoryd.OpenStoreReadOnly(ctx, dsn)
 	if err != nil {
 		t.Fatalf("OpenStoreReadOnly: %v", err)
 	}
