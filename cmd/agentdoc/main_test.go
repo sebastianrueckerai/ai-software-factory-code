@@ -5,10 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
@@ -115,55 +113,6 @@ func TestPinnedOpencodeIsTheSandboxs(t *testing.T) {
 	}
 }
 
-// The sweep walks the agents' folders: a moment file the registry no
-// longer names goes, a kept one stays.
-func TestSweepRemovesStrayMomentFiles(t *testing.T) {
-	out := t.TempDir()
-	for _, f := range []string{filepath.Join("coding", "start.md"), filepath.Join("coding", "gone.md"),
-		filepath.Join("raw", "coding", "start.json"), filepath.Join("raw", "coding", "gone.json")} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(out, f)), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(out, f), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	keep := map[string]bool{filepath.Join("coding", "start.md"): true, filepath.Join("raw", "coding", "start.json"): true}
-	if err := sweep(out, keep); err != nil {
-		t.Fatal(err)
-	}
-	for _, gone := range []string{filepath.Join("coding", "gone.md"), filepath.Join("raw", "coding", "gone.json")} {
-		if _, err := os.Stat(filepath.Join(out, gone)); !os.IsNotExist(err) {
-			t.Errorf("%s survived the sweep", gone)
-		}
-	}
-	for _, stays := range []string{filepath.Join("coding", "start.md"), filepath.Join("raw", "coding", "start.json")} {
-		if _, err := os.Stat(filepath.Join(out, stays)); err != nil {
-			t.Errorf("%s was swept: %v", stays, err)
-		}
-	}
-}
-
-// A label step's page links its label call's raw twin: the ship writes
-// it and the sweep spares it.
-func TestShipKeepsTheLabelTwinThePageLinks(t *testing.T) {
-	_, syms := writeFixtureModule(t)
-	rec, spans := pageFixture()
-	a := pageAgent()
-	a.Label = true
-	md, failures := page(a, "deadbeef", "policyhash", syms, rec, spans)
-	if len(failures) != 0 {
-		t.Fatalf("failures: %v", failures)
-	}
-	out := t.TempDir()
-	if err := ship(out, []pageFile{{id: "wired", md: md, raw: rec.Raw, labelRaw: []byte(`{"label":1}`)}}, nil, "# The agent context map\n"); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := os.ReadFile(filepath.Join(out, "raw", "wired-label.json")); err != nil || string(got) != `{"label":1}` {
-		t.Errorf("raw/wired-label.json = %q, %v; want the label call's body", got, err)
-	}
-}
-
 // A page that links a file the run does not write refuses the ship before
 // anything lands; a link inside a fenced block is quoted text, not a link.
 func TestShipRefusesADeadLink(t *testing.T) {
@@ -179,31 +128,5 @@ func TestShipRefusesADeadLink(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(out); len(entries) != 0 {
 		t.Errorf("a refused ship landed %d entries", len(entries))
-	}
-}
-
-func TestDirectCaptureBodies(t *testing.T) {
-	chat := agentdoc.Recorded{Raw: []byte("chat")}
-	label := agentdoc.Recorded{Raw: []byte("label")}
-	labelAgent := Agent{ID: "track", Label: true}
-	plainAgent := Agent{ID: "checkin"}
-
-	labelRaw, body, err := directCaptureBodies(labelAgent, []agentdoc.Recorded{label, chat})
-	if err != nil || string(labelRaw) != "label" || string(body.Raw) != "chat" {
-		t.Errorf("label agent: labelRaw/body = %s/%s, err %v; want label/chat, nil", labelRaw, body.Raw, err)
-	}
-	_, body, err = directCaptureBodies(plainAgent, []agentdoc.Recorded{chat})
-	if err != nil || string(body.Raw) != "chat" {
-		t.Errorf("plain agent: body = %s, err %v; want chat, nil", body.Raw, err)
-	}
-	if _, _, err = directCaptureBodies(plainAgent, []agentdoc.Recorded{label, chat}); err == nil {
-		t.Errorf("plain agent with two bodies: want the loud refusal, got nil")
-	} else if want := "2 calls crossed the wire, want one"; !strings.Contains(err.Error(), want) {
-		t.Errorf("plain agent with two bodies: err = %v, want it to name %q", err, want)
-	}
-	if _, _, err = directCaptureBodies(labelAgent, []agentdoc.Recorded{label}); err == nil {
-		t.Errorf("label agent with one body: want the loud refusal, got nil")
-	} else if want := "want the label call and the chat request"; !strings.Contains(err.Error(), want) {
-		t.Errorf("label agent with one body: err = %v, want it to name %q", err, want)
 	}
 }

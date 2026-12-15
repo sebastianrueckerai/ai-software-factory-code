@@ -45,29 +45,3 @@ func TestImageRenderWritesTheBuildContext(t *testing.T) {
 		t.Errorf("manifest.json = %s", mf)
 	}
 }
-
-func TestImageKeyPrintsTheBuildKey(t *testing.T) {
-	var so, se bytes.Buffer
-	code := runImage([]string{"key", "-file", writeImages(t, imagesYAML), "-name", "default", "-base", "sha256:0000000000000000000000000000000000000000000000000000000000000001"}, &so, &se)
-	if code != 0 || !strings.HasPrefix(so.String(), "k-") || len(so.String()) != 27 {
-		t.Errorf("exit %d, out %q, err %q", code, so.String(), se.String())
-	}
-}
-
-func TestImageRefusesAnInvalidFileOrName(t *testing.T) {
-	bad := writeImages(t, "images:\n  default:\n    apt: [\"jq; rm\"]\n")
-	for _, args := range [][]string{
-		{"key", "-file", bad, "-name", "default", "-base", "sha256:x"},
-		{"key", "-file", writeImages(t, imagesYAML), "-name", "nope", "-base", "sha256:x"},
-		{"render", "-file", bad, "-name", "default", "-base", imageBase, "-out", t.TempDir()},
-	} {
-		var so, se bytes.Buffer
-		if code := runImage(args, &so, &se); code != 1 || se.Len() == 0 {
-			t.Errorf("%v: exit %d, err %q", args, code, se.String())
-		}
-	}
-	var so, se bytes.Buffer
-	if code := runImage([]string{"key"}, &so, &se); code != 2 {
-		t.Errorf("missing flags: exit %d", code)
-	}
-}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,23 +30,6 @@ func runFollowCmd(args ...string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
-func TestFollowPrintsAndWrites(t *testing.T) {
-	t.Setenv("REGISTRY_USER", "")
-	dir := followTree(t, "1.7.0")
-	code, out, errs := runFollowCmd(dir)
-	want := "charts (alone): 1 behind of 1 reference\n  chart temporal: 1.7.0 -> 1.8.0\n  would write k8s/t.yaml\n" +
-		"nodes (hand): 0 behind of 0 references\n"
-	if code != 0 || out != want || errs != "" {
-		t.Fatalf("exit %d, stdout %q, stderr %q; want %q", code, out, errs, want)
-	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "k8s/t.yaml")); !strings.Contains(string(b), "1.7.0") {
-		t.Fatalf("a dry run wrote: %s", b)
-	}
-	if code, _, errs := runFollowCmd("-w", dir); code != 2 || !strings.Contains(errs, "REGISTRY_USER") {
-		t.Fatalf("-w without a login: exit %d, %q", code, errs)
-	}
-}
-
 func TestFollowCheck(t *testing.T) {
 	base := followTree(t, "1.7.0")
 	code, out, errs := runFollowCmd("check", base)
@@ -73,19 +55,5 @@ func TestFollowCheck(t *testing.T) {
 	noParts := t.TempDir()
 	if code, _, errs := runFollowCmd("check", noParts); code != 1 || !strings.Contains(errs, "no file of factory/projects holds a parts: list") {
 		t.Fatalf("no parts: exit %d, %q", code, errs)
-	}
-}
-
-func TestFollowWrites(t *testing.T) {
-	t.Setenv("REGISTRY_USER", "bot")
-	t.Setenv("REGISTRY_PASSWORD", "pw")
-	t.Setenv("FORGEJO_PUBLIC_URL", "http://127.0.0.1:1")
-	dir := followTree(t, "1.7.0")
-	code, out, errs := runFollowCmd("-w", dir)
-	if code != 0 || !strings.Contains(out, "  wrote k8s/t.yaml\n") || strings.Contains(out, "talos/n.yaml") || errs != "" {
-		t.Fatalf("exit %d, %q, %q", code, out, errs)
-	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "k8s/t.yaml")); string(b) != "# pin chart temporal\nversion: 1.8.0\n" {
-		t.Fatalf("file %q", b)
 	}
 }

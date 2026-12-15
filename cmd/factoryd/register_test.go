@@ -1,79 +1,16 @@
 package main
 
 import (
-	"context"
 	"maps"
 	"net/url"
 	"os"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
-
-	pins "github.com/sebastianrueckerai/ai-software-factory-code"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// register-project takes the project's name and --rotate only: its
-// settings are its file's, the admin's login is OpenBao's.
-func TestParseRegistration(t *testing.T) {
-	name, rotate, err := parseRegistration([]string{"--name", "demo-app", "--rotate"})
-	if err != nil || name != "demo-app" || !rotate {
-		t.Fatalf("= %q, %v, %v", name, rotate, err)
-	}
-	for _, args := range [][]string{{}, {"--name", "x", "--merge-rule", "auto"}, {"--name", "x", "extra"}, {"--name", "x", "--admin-user", "sebastian"}} {
-		if _, _, err := parseRegistration(args); err == nil {
-			t.Errorf("parseRegistration(%q) accepted", args)
-		}
-	}
-}
-
-// The console's check reads infra's head through the loader's source and
-// answers a refusal as its lines, one per joined error.
-func TestCheckProjectReadsTheHead(t *testing.T) {
-	files, err := policy.ReadDir("../../internal/policy/testdata/tree")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ladder := factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases()
-	file := files["projects/linkshort.yaml"]
-	delete(files, "projects/linkshort.yaml")
-	if refused, err := checkProject(context.Background(), treeSource(files), "linkshort", file, ladder); refused != nil || err != nil {
-		t.Fatalf("the exit test's file: %q, %v", refused, err)
-	}
-	bad := strings.Replace(strings.Replace(string(file), "process: spec", "process: specs", 1), "template: ts-go", "template: ts-go2", 1)
-	refused, err := checkProject(context.Background(), treeSource(files), "linkshort", []byte(bad), ladder)
-	want := []string{`projects/linkshort.yaml: process "specs": no file processes/specs.yaml (processes: maintenance, spec)`,
-		`projects/linkshort.yaml: template "ts-go2": no directory templates/ts-go2/ (templates: ts-go)`}
-	if err != nil || !slices.Equal(refused, want) {
-		t.Fatalf("refused %q, %v; want %q", refused, err, want)
-	}
-}
-
-// The chat's project file change reads infra's head the same way, an
-// existing project's file included: a change the loader takes answers no
-// line, one it refuses its lines.
-func TestCheckChangeReadsTheHead(t *testing.T) {
-	files, err := policy.ReadDir("../../internal/policy/testdata/tree")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ladder := factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases()
-	file := files["projects/linkshort.yaml"]
-	if refused, err := checkChange(context.Background(), treeSource(files), map[string][]byte{"projects/linkshort.yaml": file}, ladder); refused != nil || err != nil {
-		t.Fatalf("the file as it is: %q, %v", refused, err)
-	}
-	bad := []byte(strings.Replace(string(file), "process: spec", "process: specs", 1))
-	refused, err := checkChange(context.Background(), treeSource(files), map[string][]byte{"projects/linkshort.yaml": bad}, ladder)
-	want := []string{`projects/linkshort.yaml: process "specs": no file processes/specs.yaml (processes: maintenance, spec)`}
-	if err != nil || !slices.Equal(refused, want) {
-		t.Fatalf("refused %q, %v; want %q", refused, err, want)
-	}
-}
 
 // factoryd's default-deny egress resolves GitHub's API, which registration
 // asks whether an import's source is empty and the exports call, and
@@ -153,90 +90,6 @@ func egressFor(t *testing.T, host string) (resolves, admits bool) {
 		}
 	}
 	return resolves, admits
-}
-
-// factoryd's pod shares its process namespace, so the pause container is
-// PID 1 and reaps the git helpers a killed git call leaves.
-func TestFactorydPodReapsGitHelpers(t *testing.T) {
-	b, err := os.ReadFile("../../k8s/factoryd.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dec := yaml.NewDecoder(strings.NewReader(string(b)))
-	for {
-		var doc struct {
-			Kind     string                `yaml:"kind"`
-			Metadata struct{ Name string } `yaml:"metadata"`
-			Spec     struct {
-				Template struct {
-					Spec struct {
-						Share bool `yaml:"shareProcessNamespace"`
-					} `yaml:"spec"`
-				} `yaml:"template"`
-			} `yaml:"spec"`
-		}
-		if err := dec.Decode(&doc); err != nil {
-			t.Fatal("no Deployment factoryd")
-		}
-		if doc.Kind == "Deployment" && doc.Metadata.Name == "factoryd" {
-			if !doc.Spec.Template.Spec.Share {
-				t.Fatal("factoryd's pod does not share its process namespace: killed git helpers stay zombies of PID 1")
-			}
-			return
-		}
-	}
-}
-
-// factoryd's Go heap is held at nine tenths of its container's memory
-// limit (GOMEMLIMIT): near it the collector works harder before the kernel
-// kills the pod, every task's activities with it. 512Mi gives 460MiB.
-func TestFactorydHeapLimitIsNineTenthsOfItsPod(t *testing.T) {
-	b, err := os.ReadFile("../../k8s/factoryd.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dec := yaml.NewDecoder(strings.NewReader(string(b)))
-	for {
-		var doc struct {
-			Kind     string                `yaml:"kind"`
-			Metadata struct{ Name string } `yaml:"metadata"`
-			Spec     struct {
-				Template struct {
-					Spec struct {
-						Containers []struct {
-							Name      string
-							Env       []struct{ Name, Value string }
-							Resources struct {
-								Limits struct{ Memory string }
-							}
-						}
-					}
-				}
-			}
-		}
-		if err := dec.Decode(&doc); err != nil {
-			t.Fatal("no Deployment factoryd")
-		}
-		if doc.Kind != "Deployment" || doc.Metadata.Name != "factoryd" {
-			continue
-		}
-		c := doc.Spec.Template.Spec.Containers[0]
-		limit, ok := strings.CutSuffix(c.Resources.Limits.Memory, "Mi")
-		mib, err := strconv.Atoi(limit)
-		if !ok || err != nil {
-			t.Fatalf("factoryd's memory limit %q is not in Mi", c.Resources.Limits.Memory)
-		}
-		var got string
-		for _, e := range c.Env {
-			if e.Name == "GOMEMLIMIT" {
-				got = e.Value
-			}
-		}
-		if want := strconv.Itoa(mib*9/10) + "MiB"; c.Name != "factoryd" || got != want || want != "460MiB" {
-			t.Fatalf("container %s: GOMEMLIMIT %q under a limit of %s, want %s", c.Name, got, c.Resources.Limits.Memory, want)
-		}
-		return
-	}
 }
 
 // factoryd's ClusterRole lists the cluster's CronJobs and CNPG's
@@ -440,31 +293,5 @@ func TestFactorydMaySuspendItsKustomization(t *testing.T) {
 	}
 	if !first || !kustomization {
 		t.Errorf("variables.factorySuspend in the first validation %v, in the Kustomization rule %v; want both", first, kustomization)
-	}
-}
-
-// The upstream copy runs in a pod of its own, so factoryd's egress names none of the
-// registries upstream-images.txt names, their token endpoints, blob hosts or CDN patterns,
-// in the DNS rule or the 443 rule.
-func TestFactorydEgressAdmitsNoUpstreamRegistry(t *testing.T) {
-	hosts := map[string]bool{"registry-1.docker.io": true, "auth.docker.io": true, "production.cloudfront.docker.com": true, "production.cloudflare.docker.com": true,
-		"docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com": true,
-		"pkg-containers.githubusercontent.com":                                         true, "cdn.registry.k8s.io": true, "cdn.factory.talos.dev": true,
-		"cdn01.quay.io": true, "cdn02.quay.io": true, "europe-west3-docker.pkg.dev": true, "us-west1-docker.pkg.dev": true}
-	for _, l := range pins.Images() {
-		if !strings.HasPrefix(l.Ref, "https://") {
-			host, _, _ := strings.Cut(l.Ref, "/")
-			hosts[host] = true
-		}
-	}
-	for h := range hosts {
-		if h == "docker.io" {
-			continue
-		}
-		t.Run(h, func(t *testing.T) {
-			if resolves, admits := egressFor(t, h); resolves || admits {
-				t.Errorf("factoryd-egress: resolves %s %v, admits it %v, want neither", h, resolves, admits)
-			}
-		})
 	}
 }

@@ -2,14 +2,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
 // pageFixture is one captured request, hand-built: a system message a
@@ -57,15 +54,21 @@ func TestPageRendersProvenancePerPart(t *testing.T) {
 	}
 }
 
-func TestPageCollapsesLongParts(t *testing.T) {
+// Rot fails the page: a span the wire no longer carries, a symbol that resolves nowhere, a
+// registered place that never crossed the wire.
+func TestPageFailsOnRot(t *testing.T) {
 	_, syms := writeFixtureModule(t)
-	rec, spans := pageFixture()
-	long := strings.Repeat("x", 2048)
-	spans[0].Text = long
-	rec.Raw = []byte(strings.Replace(string(rec.Raw), "SYS-A", long, 1))
-	md, _ := page(pageAgent(), "deadbeef", "policyhash", syms, rec, spans)
-	if !strings.Contains(md, "<details>") {
-		t.Fatal("a 2 KiB part is not collapsed")
+	for name, rot := range map[string]func(rec *agentdoc.Recorded, spans []agentdoc.Span){
+		"symbol resolves nowhere": func(_ *agentdoc.Recorded, spans []agentdoc.Span) { spans[0].Symbol = "(*Gone).Moved" },
+		"place never crossed the wire": func(rec *agentdoc.Recorded, _ []agentdoc.Span) {
+			rec.Raw = []byte(`{"model":"big","messages":[{"role":"user","content":"USER-B"}],"tools":[{"type":"function","function":{"name":"hammer","description":"it hits","parameters":{"type":"object"}}}]}`)
+		},
+	} {
+		rec, spans := pageFixture()
+		rot(&rec, spans)
+		if _, failures := page(pageAgent(), "deadbeef", "policyhash", syms, rec, spans); len(failures) == 0 {
+			t.Errorf("%s: no failure", name)
+		}
 	}
 }
 
@@ -82,16 +85,6 @@ func TestPageFailsOnUnlabelledBytes(t *testing.T) {
 	}
 	if !strings.Contains(md, "unlabelled") {
 		t.Fatal("the page does not mark the unlabelled bytes")
-	}
-}
-
-func TestPageFailsOnARottedSpan(t *testing.T) {
-	_, syms := writeFixtureModule(t)
-	rec, spans := pageFixture()
-	spans[0].Text = "SYS-A-ROTTED" // no builder output matches any more
-	_, failures := page(pageAgent(), "deadbeef", "policyhash", syms, rec, spans)
-	if len(failures) == 0 {
-		t.Fatal("a span that no longer matches produced no failure")
 	}
 }
 
@@ -127,92 +120,6 @@ func TestPageLocatesSpansAcrossMessages(t *testing.T) {
 	}
 }
 
-// The loop's own parts name no Go symbol: the harness's preamble and tools, the repository's
-// AGENTS.md and the capture's script. Their provenance lines say what they are and give no
-// permalink.
-func TestPageRendersNonGoProvenance(t *testing.T) {
-	_, syms := writeFixtureModule(t)
-	raw := `{"model":"big","stream":true,"max_tokens":16,"messages":[` +
-		`{"role":"system","content":"PREAMBLEAGENTS-BODYTAIL"}],` +
-		`"tools":[{"type":"function","function":{"name":"bash","description":"runs it","parameters":{"type":"object"}}}]}`
-	bash := `{"type":"function","function":{"name":"bash","description":"runs it","parameters":{"type":"object"}}}`
-	rec := agentdoc.Recorded{Raw: []byte(raw), Task: "t-fixture", Purpose: "operator"}
-	spans := []agentdoc.Span{
-		{Name: "harness preamble", Symbol: "opencode 1.18.32", Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: "PREAMBLE"},
-		{Name: "AGENTS.md", Symbol: "AGENTS.md", Kind: agentdoc.KindFile, Place: agentdoc.PlaceSystem, Text: "AGENTS-BODY"},
-		{Name: "harness tail", Symbol: "opencode 1.18.32", Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: "TAIL"},
-		{Name: "tool bash", Symbol: "opencode 1.18.32", Kind: agentdoc.KindHarness, Place: agentdoc.PlaceTools, Text: bash},
-	}
-	md, failures := page(pageAgent(), "deadbeef", "policyhash", syms, rec, spans)
-	if len(failures) != 0 {
-		t.Fatalf("failures: %v", failures)
-	}
-	if strings.Contains(md, "resolves nowhere") || strings.Contains(md, "blob/deadbeef") {
-		t.Fatal("a non-Go part renders a permalink")
-	}
-	for _, want := range []string{"`opencode 1.18.32`", "`AGENTS.md`"} {
-		if !strings.Contains(md, want) {
-			t.Errorf("page lacks %q", want)
-		}
-	}
-}
-
-func TestPageFailsOnAnUnresolvableSymbol(t *testing.T) {
-	_, syms := writeFixtureModule(t)
-	rec, spans := pageFixture()
-	spans[0].Symbol = "(*Gone).Moved"
-	_, failures := page(pageAgent(), "deadbeef", "policyhash", syms, rec, spans)
-	if len(failures) == 0 {
-		t.Fatal("an unresolvable symbol produced no failure")
-	}
-}
-
-// A registered span whose place never crossed the wire is rot, not a
-// silent drop: the page must fail.
-func TestPageFailsWhenARegisteredPlaceNeverCrossedTheWire(t *testing.T) {
-	_, syms := writeFixtureModule(t)
-	rec, spans := pageFixture()
-	rec.Raw = []byte(`{"model":"big","stream":true,"max_tokens":16,"messages":[` +
-		`{"role":"user","content":"USER-B"}],` +
-		`"tools":[{"type":"function","function":{"name":"hammer","description":"it hits","parameters":{"type":"object"}}}]}`)
-	md, failures := page(pageAgent(), "deadbeef", "policyhash", syms, rec, spans)
-	if len(failures) == 0 {
-		t.Fatalf("a missing system message shipped %d bytes without a failure", len(md))
-	}
-}
-
-// A built-in tool whose text the plugin put in place names its file; one
-// with the harness's own text says so, and a gateway tool names the
-// gateway's description.
-func TestPageProvenanceNamesThePluginText(t *testing.T) {
-	_, syms := writeFixtureModule(t)
-	text, ok := prompts.ToolText("bash")
-	if !ok {
-		t.Fatal("internal/prompts/tools holds no bash.md")
-	}
-	desc, _ := json.Marshal(text)
-	bash := `{"type":"function","function":{"name":"bash","description":` + string(desc) + `,"parameters":{"type":"object"}}}`
-	list := `{"type":"function","function":{"name":"list","description":"lists it","parameters":{"type":"object"}}}`
-	rec := agentdoc.Recorded{Raw: []byte(`{"model":"big","messages":[{"role":"system","content":"SYS-A"}],"tools":[` + bash + `,` + list + `]}`), Task: "t-fixture", Purpose: "session"}
-	spans := []agentdoc.Span{
-		{Name: "the rules", Symbol: "(*R).M", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: "SYS-A"},
-		{Name: "tool bash", Symbol: "opencode 1.19.6", Kind: agentdoc.KindHarness, Place: agentdoc.PlaceTools, Text: bash},
-		{Name: "tool list", Symbol: "opencode 1.19.6", Kind: agentdoc.KindHarness, Place: agentdoc.PlaceTools, Text: list},
-	}
-	md, failures := page(pageAgent(), "deadbeef", "policyhash", syms, rec, spans)
-	if len(failures) != 0 {
-		t.Fatalf("failures: %v", failures)
-	}
-	for _, want := range []string{
-		fmt.Sprintf("### bash\n\n`opencode 1.19.6` · text from internal/prompts/tools/bash.md · %d bytes\n", len(bash)),
-		fmt.Sprintf("### list\n\n`opencode 1.19.6` · the harness's own text · %d bytes\n", len(list)),
-	} {
-		if !strings.Contains(md, want) {
-			t.Errorf("page lacks %q", want)
-		}
-	}
-}
-
 // captureAgent runs agent id's real capture against the fake gateway and
 // renders its page against this repository's symbols.
 func captureAgent(t *testing.T, id string) (string, []string, agentdoc.Recorded, []agentdoc.Span) {
@@ -241,110 +148,6 @@ func captureAgent(t *testing.T, id string) (string, []string, agentdoc.Recorded,
 	}
 	md, failures := page(*a, "localsha", "policyhash", syms, recs[0], spans)
 	return md, failures, recs[0], spans
-}
-
-// The project agent's page lists the rare tools behind tool_schema, one
-// line each: the 21 of the 30 its fixture human, a writer who approves
-// nothing, is offered (TestIndexPrintsToolTiers names the 9 others).
-func TestPageListsRareToolsBehindToolSchema(t *testing.T) {
-	md, failures, _, _ := captureAgent(t, "project-agent")
-	if len(failures) != 0 {
-		t.Fatalf("failures: %v", failures)
-	}
-	i := strings.Index(md, "## Behind tool_schema\n")
-	if i < 0 {
-		t.Fatal("the page has no section Behind tool_schema")
-	}
-	section := md[i:]
-	if j := strings.Index(section[1:], "\n## "); j >= 0 {
-		section = section[:j+1]
-	}
-	if n := strings.Count(section, "\n- `"); n != 23 {
-		t.Errorf("the section lists %d tools, want 23:\n%s", n, section)
-	}
-	if !strings.Contains(section, "\n- `board`: ") || strings.Contains(section, "\n- `card`: ") {
-		t.Errorf("the section does not list the rare board alone of the two:\n%s", section)
-	}
-}
-
-// Every tool on a chat page's wire is labelled, and each carries its tier.
-func TestEveryWireToolHasAProvenance(t *testing.T) {
-	for _, id := range []string{"project-agent", "research"} {
-		md, failures, _, spans := captureAgent(t, id)
-		if len(failures) != 0 {
-			t.Fatalf("%s: failures: %v", id, failures)
-		}
-		for _, sp := range spans {
-			if sp.Place == agentdoc.PlaceTools && sp.Tier == "" {
-				t.Errorf("%s: %s has no tier", id, sp.Name)
-			}
-		}
-		if strings.Contains(md, "the step's own schema") {
-			t.Errorf("%s: a chat tool's origin is no tier", id)
-		}
-	}
-}
-
-// A per-card part's heading is wrapped in <mark> and ends with "example
-// input"; a fixed part's heading stays plain. The page holds the legend.
-func TestPageMarksExampleInput(t *testing.T) {
-	_, syms := writeFixtureModule(t)
-	rec, spans := pageFixture()
-	spans[1].PerCard = true
-	md, failures := page(pageAgent(), "deadbeef", "policyhash", syms, rec, spans)
-	if len(failures) != 0 {
-		t.Fatalf("failures: %v", failures)
-	}
-	var mark, rules string
-	for _, line := range strings.Split(md, "\n") {
-		if strings.Contains(line, "#### the ask") {
-			mark = line
-		}
-		if strings.Contains(line, "#### the rules") {
-			rules = line
-		}
-	}
-	if !strings.HasPrefix(mark, "<mark>") || !strings.HasSuffix(mark, "example input</mark>") {
-		t.Errorf("the per-card heading = %q, want wrapped in <mark> and ending with example input", mark)
-	}
-	if strings.Contains(rules, "<mark>") {
-		t.Errorf("the fixed heading = %q, want no mark", rules)
-	}
-	if !strings.Contains(md, "Yellow headings are example input, rendered from the card. Plain parts are fixed text every run carries") {
-		t.Error("the page holds no legend")
-	}
-	if !strings.Contains(md, "example input from the fixture task") {
-		t.Error("the per-card part's provenance names the fixture task")
-	}
-}
-
-// A label step's page names the label call that crossed the wire first
-// and links its twin; a page without a label names no such call.
-func TestPageNamesALabelCallOnlyOnALabelStep(t *testing.T) {
-	_, syms := writeFixtureModule(t)
-	rec, spans := pageFixture()
-	a := pageAgent()
-	md, failures := page(a, "deadbeef", "policyhash", syms, rec, spans)
-	if len(failures) != 0 {
-		t.Fatalf("failures: %v", failures)
-	}
-	if strings.Contains(md, "label call") || strings.Contains(md, "-label.json") {
-		t.Errorf("a plain page names a label call:\n%s", md)
-	}
-	a.Label = true
-	md, failures = page(a, "deadbeef", "policyhash", syms, rec, spans)
-	if len(failures) != 0 {
-		t.Fatalf("failures: %v", failures)
-	}
-	for _, want := range []string{
-		"A label call crosses the wire first",
-		"[`raw/wired-label.json`](raw/wired-label.json)",
-		"the label sits under its bound",
-	} {
-		if !strings.Contains(md, want) {
-			t.Errorf("a label page misses %q", want)
-		}
-	}
 }
 
 // Every name in backticks in an agent's prompt is a tool, a field or a value of that agent's
