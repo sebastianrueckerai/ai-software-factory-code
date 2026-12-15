@@ -311,113 +311,120 @@ func raHeldRig(t *testing.T, q factoryd.HumanQuestion) (*rig, *[]replanCall, *[]
 	return r, replans, deploys
 }
 
-// Every choice of a human card meets the real Act at manual, assisted and full auto, for rung 2
-// and for a human. A human's pick runs its work. Rung 2's pick below full auto is a proposal, and
-// at full auto it runs, except Deploy anyway and the take-off of a plan's merged work.
+// Every choice of a human card meets the real Act: a human's pick runs its work. Rung 2's
+// pick below full auto is a proposal, and at full auto the held production's picks run,
+// except the take-off of a plan's merged work, which stays the human's. Whether a level
+// lets rung 2 act is the ladder's; here each value meets the console's wiring once.
 func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 	type setup struct {
 		task, source string
 		issue        int64
 		q            factoryd.HumanQuestion
-		values       []string
 	}
-	held, stall := raHeldQuestion(), factoryd.HumanQuestion{Ask: "Main's run is stuck.", Choices: []factoryd.QuestionChoice{
-		{Value: factoryd.AnswerRerunAgain, Label: "Re-run again"}, {Value: factoryd.AnswerCheckAgain, Label: "Check again"}, {Value: factoryd.AnswerDismiss, Label: "Dismiss"}}}
-	plain := factoryd.HumanQuestion{Ask: "Wait?", Choices: []factoryd.QuestionChoice{
-		{Value: factoryd.AnswerPark, Label: "Park"}, {Value: factoryd.AnswerKeepWaiting, Label: "Keep waiting"}, {Value: factoryd.AnswerClose, Label: "Done"}}}
-	for _, su := range []setup{
-		{"t-hq", kernel.SourceProductionHeld, 51, held, []string{factoryd.AnswerClose, factoryd.ActDeployNow, factoryd.AnswerReplanOnTop + ":t-pl", factoryd.AnswerTakeOffMain + ":t-pl"}},
-		{"t-st", kernel.SourceChainStall, 61, stall, []string{factoryd.AnswerRerunAgain, factoryd.AnswerCheckAgain, factoryd.AnswerDismiss}},
-		{"t-hq", "", 51, plain, []string{factoryd.AnswerPark, factoryd.AnswerKeepWaiting, factoryd.AnswerClose}},
-	} {
-		for _, value := range su.values {
-			for _, caller := range []string{"member", "agent"} {
-				for _, level := range []string{policy.AutonomyManual, policy.AutonomyAssisted, policy.AutonomyFullAuto} {
-					t.Run(su.task+"/"+value+"/"+caller+"/"+level, func(t *testing.T) {
-						var r *rig
-						var replans *[]replanCall
-						var deploys *[]deployCall
-						switch su.source {
-						case kernel.SourceProductionHeld:
-							r, replans, deploys = raHeldRig(t, su.q)
-						default:
-							r = newRig(t)
-							replans, deploys = &[]replanCall{}, &[]deployCall{}
-							bt := factoryd.BoardTask{Task: kernel.Task{ID: su.task, Kind: "human", Status: "waiting-human", Source: su.source,
-								Repository: "sf/code", IssueNumber: su.issue, SHA: "abc1234", Objective: "needs you"}, Escalation: su.q.Ask, Question: &su.q}
-							r.tasks.tasks = append(r.tasks.tasks, bt)
-						}
-						ra := newRealAct(t, su.task, su.issue, su.source, su.q, level)
-						ra.wire(r, su.task, false)
-						_, s := r.loggedIn(t)
-						a := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member", level: level}
-						if caller == "agent" {
-							a = actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: level, wake: true, birth: kernel.EventCaseClimbed}
-						}
-						said, err := r.c.doAnswerCase(t.Context(), a, su.task, ra.caseID, "", value, nil)
-						work := len(r.fg.patched) + len(*replans) + len(*deploys) + len(r.reran) + len(r.dismissed)
-						k := ra.caseNow(t)
-						pre, _ := ra.face(t, su.task)["preselected"].(map[string]any)
-						keeps := value == factoryd.AnswerRerunAgain || value == factoryd.AnswerPark || value == factoryd.AnswerKeepWaiting
-						switch {
-						case caller == "agent" && level == policy.AutonomyFullAuto && strings.HasPrefix(value, factoryd.AnswerTakeOffMain):
-							if err == nil || !strings.Contains(err.Error(), "Taking plan #12 off main is the human's, made with this card's choice \"Take plan #12 off main and replan\".") || work != 0 || k.Status != factoryd.CaseAtHuman {
-								t.Fatalf("err %v, work %d, case %s; want the agent's take-off refused at full auto and no work", err, work, k.Status)
-							}
-						case caller == "agent" && level != policy.AutonomyFullAuto:
-							if err != nil || work != 0 || k.Status != factoryd.CaseAtHuman || pre["action"] != value || !strings.HasPrefix(said, "Proposed "+value) {
-								t.Fatalf("err %v, work %d, case %s, preselected %v, said %q; want a proposal and no work", err, work, k.Status, pre, said)
-							}
-						default:
-							if err != nil || (k.Status == factoryd.CaseResolved) == keeps || pre != nil {
-								t.Fatalf("err %v, case %s, preselected %v; want the answer accepted, the case ended unless the card keeps waiting", err, k.Status, pre)
-							}
-							if value != factoryd.AnswerPark && value != factoryd.AnswerKeepWaiting && work == 0 {
-								t.Fatalf("no work ran for %s", value)
-							}
-						}
-					})
+	held := setup{"t-hq", kernel.SourceProductionHeld, 51, raHeldQuestion()}
+	stall := setup{"t-st", kernel.SourceChainStall, 61, factoryd.HumanQuestion{Ask: "Main's run is stuck.", Choices: []factoryd.QuestionChoice{
+		{Value: factoryd.AnswerRerunAgain, Label: "Re-run again"}, {Value: factoryd.AnswerCheckAgain, Label: "Check again"}, {Value: factoryd.AnswerDismiss, Label: "Dismiss"}}}}
+	plain := setup{"t-hq", "", 51, factoryd.HumanQuestion{Ask: "Wait?", Choices: []factoryd.QuestionChoice{
+		{Value: factoryd.AnswerPark, Label: "Park"}, {Value: factoryd.AnswerKeepWaiting, Label: "Keep waiting"}, {Value: factoryd.AnswerClose, Label: "Done"}}}}
+	offMain := factoryd.AnswerTakeOffMain + ":t-pl"
+	type press struct {
+		su            setup
+		value, caller string
+		level         string
+	}
+	var presses []press
+	for _, su := range []setup{held, stall, plain} {
+		for _, c := range su.q.Choices {
+			presses = append(presses, press{su, c.Value, "member", policy.AutonomyManual})
+		}
+	}
+	presses = append(presses, press{held, factoryd.AnswerClose, "agent", policy.AutonomyAssisted})
+	for _, c := range held.q.Choices {
+		presses = append(presses, press{held, c.Value, "agent", policy.AutonomyFullAuto})
+	}
+	for _, p := range presses {
+		su, value, caller, level := p.su, p.value, p.caller, p.level
+		t.Run(su.task+"/"+value+"/"+caller+"/"+level, func(t *testing.T) {
+			var r *rig
+			var replans *[]replanCall
+			var deploys *[]deployCall
+			switch su.source {
+			case kernel.SourceProductionHeld:
+				r, replans, deploys = raHeldRig(t, su.q)
+			default:
+				r = newRig(t)
+				replans, deploys = &[]replanCall{}, &[]deployCall{}
+				bt := factoryd.BoardTask{Task: kernel.Task{ID: su.task, Kind: "human", Status: "waiting-human", Source: su.source,
+					Repository: "sf/code", IssueNumber: su.issue, SHA: "abc1234", Objective: "needs you"}, Escalation: su.q.Ask, Question: &su.q}
+				r.tasks.tasks = append(r.tasks.tasks, bt)
+			}
+			ra := newRealAct(t, su.task, su.issue, su.source, su.q, level)
+			ra.wire(r, su.task, false)
+			_, s := r.loggedIn(t)
+			a := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member", level: level}
+			if caller == "agent" {
+				a = actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: level, wake: true, birth: kernel.EventCaseClimbed}
+			}
+			said, err := r.c.doAnswerCase(t.Context(), a, su.task, ra.caseID, "", value, nil)
+			work := len(r.fg.patched) + len(*replans) + len(*deploys) + len(r.reran) + len(r.dismissed)
+			k := ra.caseNow(t)
+			pre, _ := ra.face(t, su.task)["preselected"].(map[string]any)
+			keeps := value == factoryd.AnswerRerunAgain || value == factoryd.AnswerPark || value == factoryd.AnswerKeepWaiting
+			switch {
+			case caller == "agent" && level == policy.AutonomyFullAuto && value == offMain:
+				if err == nil || !strings.Contains(err.Error(), "Taking plan #12 off main is the human's, made with this card's choice \"Take plan #12 off main and replan\".") || work != 0 || k.Status != factoryd.CaseAtHuman {
+					t.Fatalf("err %v, work %d, case %s; want the agent's take-off refused at full auto and no work", err, work, k.Status)
+				}
+			case caller == "agent" && level != policy.AutonomyFullAuto:
+				if err != nil || work != 0 || k.Status != factoryd.CaseAtHuman || pre["action"] != value || !strings.HasPrefix(said, "Proposed "+value) {
+					t.Fatalf("err %v, work %d, case %s, preselected %v, said %q; want a proposal and no work", err, work, k.Status, pre, said)
+				}
+			default:
+				if err != nil || (k.Status == factoryd.CaseResolved) == keeps || pre != nil {
+					t.Fatalf("err %v, case %s, preselected %v; want the answer accepted, the case ended unless the card keeps waiting", err, k.Status, pre)
+				}
+				if value != factoryd.AnswerPark && value != factoryd.AnswerKeepWaiting && work == 0 {
+					t.Fatalf("no work ran for %s", value)
 				}
 			}
-		}
+		})
 	}
 }
 
-// A press on a case that ended before Act read it runs none of the work at any level, for rung 2
-// and for a human. Act refuses, the issue stays open and no replan runs.
-func TestAPressOnAnEndedCaseRunsNoWorkAtAnyLevel(t *testing.T) {
-	for _, end := range []string{"resolved", "withdrawn"} {
-		for _, value := range []string{factoryd.AnswerClose, factoryd.AnswerReplanOnTop + ":t-pl"} {
-			for _, caller := range []string{"member", "agent"} {
-				for _, level := range []string{policy.AutonomyManual, policy.AutonomyAssisted, policy.AutonomyFullAuto} {
-					t.Run(end+"/"+value+"/"+caller+"/"+level, func(t *testing.T) {
-						q := raHeldQuestion()
-						r, replans, _ := raHeldRig(t, q)
-						ra := newRealAct(t, "t-hq", 51, kernel.SourceProductionHeld, q, level)
-						ctx := context.Background()
-						if end == "resolved" {
-							if _, err := ra.pg.Record(ctx, kernel.Event{Repository: raRepo, TaskID: "t-hq", IssueNumber: 51, Kind: kernel.EventQuestionAnswered,
-								Actor: "sebastian", Via: "webhook", Detail: map[string]any{"answer": "done by hand", "comment": 77}}); err != nil {
-								t.Fatal(err)
-							}
-						} else if err := ra.pg.WithdrawCase(ctx, ra.caseID, "card ended closed"); err != nil {
-							t.Fatal(err)
-						}
-						ra.wire(r, "t-hq", true)
-						_, s := r.loggedIn(t)
-						a := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member", level: level}
-						if caller == "agent" {
-							a = actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: level, wake: true, birth: kernel.EventCaseClimbed}
-						}
-						_, err := r.c.doAnswerCase(t.Context(), a, "t-hq", ra.caseID, "", value, nil)
-						no := refusedWith(err)
-						if no == nil || no.status != http.StatusConflict || len(r.fg.patched) != 0 || len(*replans) != 0 {
-							t.Fatalf("err %v, patched %v, replans %v; want the 409 and no work", err, r.fg.patched, *replans)
-						}
-					})
+// A press on a case that ended before Act read it runs none of the work, for a human and
+// for rung 2 at full auto. Act refuses, the issue stays open and no replan runs.
+func TestAPressOnAnEndedCaseRunsNoWork(t *testing.T) {
+	for _, tc := range []struct{ end, value, caller, level string }{
+		{"resolved", factoryd.AnswerClose, "member", policy.AutonomyManual},
+		{"resolved", factoryd.AnswerReplanOnTop + ":t-pl", "agent", policy.AutonomyFullAuto},
+		{"withdrawn", factoryd.AnswerReplanOnTop + ":t-pl", "member", policy.AutonomyManual},
+		{"withdrawn", factoryd.AnswerClose, "agent", policy.AutonomyFullAuto},
+	} {
+		t.Run(tc.end+"/"+tc.value+"/"+tc.caller, func(t *testing.T) {
+			q := raHeldQuestion()
+			r, replans, _ := raHeldRig(t, q)
+			ra := newRealAct(t, "t-hq", 51, kernel.SourceProductionHeld, q, tc.level)
+			ctx := context.Background()
+			if tc.end == "resolved" {
+				if _, err := ra.pg.Record(ctx, kernel.Event{Repository: raRepo, TaskID: "t-hq", IssueNumber: 51, Kind: kernel.EventQuestionAnswered,
+					Actor: "sebastian", Via: "webhook", Detail: map[string]any{"answer": "done by hand", "comment": 77}}); err != nil {
+					t.Fatal(err)
 				}
+			} else if err := ra.pg.WithdrawCase(ctx, ra.caseID, "card ended closed"); err != nil {
+				t.Fatal(err)
 			}
-		}
+			ra.wire(r, "t-hq", true)
+			_, s := r.loggedIn(t)
+			a := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member", level: tc.level}
+			if tc.caller == "agent" {
+				a = actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: tc.level, wake: true, birth: kernel.EventCaseClimbed}
+			}
+			_, err := r.c.doAnswerCase(t.Context(), a, "t-hq", ra.caseID, "", tc.value, nil)
+			no := refusedWith(err)
+			if no == nil || no.status != http.StatusConflict || len(r.fg.patched) != 0 || len(*replans) != 0 {
+				t.Fatalf("err %v, patched %v, replans %v; want the 409 and no work", err, r.fg.patched, *replans)
+			}
+		})
 	}
 }
 
