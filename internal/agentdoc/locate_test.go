@@ -1,7 +1,9 @@
-package agentdoc
+package agentdoc_test
 
 import (
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 )
 
 // Every byte of a request is claimed by a span or marked unlabelled, a
@@ -10,13 +12,13 @@ import (
 // instead of guessing.
 func TestLocate(t *testing.T) {
 	shared := "the chat form text"
-	spans := []Span{
+	spans := []agentdoc.Span{
 		{Name: "statement", Symbol: "factoryd.checkinStatement", Kind: "builder", Text: "head\n" + shared + "\ntail"},
 		{Name: "chat form", Symbol: "writingguide.Form", Kind: "builder", Text: shared},
 		{Name: "tools line", Symbol: "factoryd.toolsLine", Kind: "builder", Text: "Factory tools: factory-tools."},
 	}
 	s := "head\n" + shared + "\ntail\nFactory tools: factory-tools.\nwords nobody claims"
-	claims, err := Locate(s, spans)
+	claims, err := agentdoc.Locate(s, spans)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func TestLocate(t *testing.T) {
 		t.Errorf("the form nests inside the statement, got %v", claims[0].Within)
 	}
 	for name, s := range map[string]string{"absent": "something else", "twice": shared + " " + shared} {
-		if _, err := Locate(s, spans[1:2]); err == nil {
+		if _, err := agentdoc.Locate(s, spans[1:2]); err == nil {
 			t.Errorf("%s span: Locate = nil, want the refusal", name)
 		}
 	}
