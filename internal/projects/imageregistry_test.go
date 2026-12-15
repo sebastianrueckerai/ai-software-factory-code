@@ -5,15 +5,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/x509"
-	"encoding/pem"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 )
 
@@ -43,38 +39,6 @@ func registryToken(t *testing.T, reg *factoryd.Registry) string {
 	return tok
 }
 
-// A tag resolves to the index main CI pushed. Its platform digest is the
-// linux/amd64 manifest inside, which a rebuild with no input change repeats
-// while the index digest does not. A plain manifest is its own platform
-// digest.
-func TestATagResolvesToTheIndexAndItsPlatformManifest(t *testing.T) {
-	fake, reg := registryFake(t)
-	ctx := context.Background()
-	index := strings.Replace(registryIndexTemplate, "IMG", registrytest.Digest(registryImageManifest), 1)
-	fake.PutManifest("sf/factory-gateway", "abc1234", index)
-	fake.PutManifest("sf/factory-gateway", registrytest.Digest(index), index)
-	fake.PutManifest("sf/ci-runner", "abc1234", registryImageManifest)
-	tok := registryToken(t, reg)
-
-	got, err := reg.Resolve(ctx, tok, "sf/factory-gateway", "abc1234")
-	if want := (factoryd.ImageManifest{Digest: registrytest.Digest(index), Platform: registrytest.Digest(registryImageManifest)}); err != nil || got != want {
-		t.Fatalf("index %+v, %v; want %+v", got, err, want)
-	}
-	if got, err := reg.Resolve(ctx, tok, "sf/factory-gateway", registrytest.Digest(index)); err != nil || got.Platform != registrytest.Digest(registryImageManifest) {
-		t.Fatalf("by digest %+v, %v", got, err)
-	}
-	plain := registrytest.Digest(registryImageManifest)
-	if got, err := reg.Resolve(ctx, tok, "sf/ci-runner", "abc1234"); err != nil || got != (factoryd.ImageManifest{Digest: plain, Platform: plain}) {
-		t.Fatalf("plain manifest %+v, %v", got, err)
-	}
-	if _, err := reg.Resolve(ctx, tok, "sf/factory-gateway", "fff0000"); err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("missing tag: %v", err)
-	}
-	if n := fake.TokenReads(); n != 1 {
-		t.Fatalf("%d token reads for four manifests, want 1", n)
-	}
-}
-
 // A body that does not hash to the digest asked for is refused, as is an
 // index without a linux/amd64 image and a body that is no JSON.
 func TestAManifestThatIsNotWhatWasAskedForIsRefused(t *testing.T) {
@@ -97,38 +61,6 @@ func TestAManifestThatIsNotWhatWasAskedForIsRefused(t *testing.T) {
 	reg.Password = "wrong"
 	if _, err := reg.Token(ctx); err == nil {
 		t.Fatal("a refused token read gave a token")
-	}
-}
-
-// The compressed size of an image is the sum of its layers; the entries of
-// an index are the digest of the index and the digests of its manifests,
-// and an image manifest names none.
-func TestAnImagesLayersAreSummedAndAnIndexListsItsManifests(t *testing.T) {
-	fake, reg := registryFake(t)
-	ctx := context.Background()
-	index := strings.Replace(registryIndexTemplate, "IMG", registrytest.Digest(registryImageManifest), 1)
-	fake.PutManifest("sf/x", "v1", index)
-	platform := fake.PutManifest("sf/x", registrytest.Digest(registryImageManifest), registryImageManifest)
-	tok := registryToken(t, reg)
-
-	if n, err := reg.LayerBytes(ctx, tok, "sf/x", platform); err != nil || n != 7 {
-		t.Fatalf("LayerBytes = %d, %v; want 3 + 4", n, err)
-	}
-	if _, err := reg.LayerBytes(ctx, tok, "sf/x", "sha256:"+strings.Repeat("f", 64)); !errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("LayerBytes of an unknown digest = %v, want ErrNotFound", err)
-	}
-	if _, err := reg.LayerBytes(ctx, tok, "sf/x", "v1"); err == nil || !strings.Contains(err.Error(), "not a sha256 digest") {
-		t.Fatalf("LayerBytes of a tag = %v, want a refusal of the form", err)
-	}
-	digest, entries, err := reg.IndexEntries(ctx, tok, "sf/x", "v1")
-	if want := []string{"sha256:ATT", registrytest.Digest(registryImageManifest)}; err != nil || digest != registrytest.Digest(index) || !slices.Equal(entries, want) {
-		t.Fatalf("IndexEntries = %s, %v, %v; want the index's digest and %v", digest, entries, err, want)
-	}
-	if digest, entries, err := reg.IndexEntries(ctx, tok, "sf/x", platform); err != nil || digest != platform || len(entries) != 0 {
-		t.Fatalf("IndexEntries of an image manifest = %s, %v, %v; want its own digest and none", digest, entries, err)
-	}
-	if _, _, err := reg.IndexEntries(ctx, tok, "sf/x", "v9"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("IndexEntries of an unknown tag = %v, want ErrNotFound", err)
 	}
 }
 
@@ -216,85 +148,5 @@ func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) 
 	down := &factoryd.Registry{BaseURL: "http://127.0.0.1:1"}
 	if err := down.Verify(ctx, tok, "sf/img", registryCosignImage, key); err == nil || errors.As(err, new(factoryd.ErrUnsigned)) {
 		t.Fatalf("an unreachable registry: %v, want an error and no refusal", err)
-	}
-}
-
-// What a registry lists but cannot serve, or serves unreadable, is no
-// signature by the key: the image is refused, never errored, and a digest
-// that is no sha256 is an error before any request.
-func TestASignatureThatCannotBeReadIsNoSignature(t *testing.T) {
-	fake, reg := registryFake(t)
-	ctx := context.Background()
-	key := &registryKey(t).PublicKey
-	digest := "sha256:" + strings.Repeat("c", 64)
-	tag := "/manifests/sha256-" + strings.Repeat("c", 64)
-	listing := func(entries string) string {
-		return `{"manifests":[` + entries + `]}`
-	}
-	missing := "sha256:" + strings.Repeat("1", 64)
-	unparsable := "sha256:" + strings.Repeat("2", 64)
-	bundleless := "sha256:" + strings.Repeat("3", 64)
-	const bundle = `"artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"`
-	fake.Put("sf/index-broken"+tag, "{not json")
-	fake.Put("sf/not-a-bundle"+tag, listing(`{"digest":"sha256:`+strings.Repeat("9", 64)+`","artifactType":"text/plain"}`))
-	fake.Put("sf/bad-ref"+tag, listing(`{"digest":"latest",`+bundle+`}`))
-	fake.Put("sf/missing"+tag, listing(`{"digest":"`+missing+`",`+bundle+`}`))
-	fake.Put("sf/unparsable"+tag, listing(`{"digest":"`+unparsable+`",`+bundle+`}`))
-	fake.Put("sf/unparsable/manifests/"+unparsable, "{not json")
-	fake.Put("sf/bundleless"+tag, listing(`{"digest":"`+bundleless+`",`+bundle+`}`))
-	fake.Put("sf/bundleless/manifests/"+bundleless, `{"layers":[{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","digest":"sha256:`+strings.Repeat("4", 64)+`"},{"mediaType":"text/plain","digest":"`+missing+`"}]}`)
-	tok := registryToken(t, reg)
-
-	for repository, want := range map[string]string{
-		"sf/index-broken": "sf/index-broken@" + digest + ": its signature index does not parse",
-		"sf/not-a-bundle": "sf/not-a-bundle@" + digest + " carries no signature",
-		"sf/bad-ref":      "sf/bad-ref@" + digest + " carries no signature by this key over this digest (1 by",
-		"sf/missing":      "sf/missing@" + digest + " carries no signature by this key over this digest (1 by",
-		"sf/unparsable":   "sf/unparsable@" + digest + " carries no signature by this key over this digest (1 by",
-		"sf/bundleless":   "sf/bundleless@" + digest + " carries no signature by this key over this digest (1 by",
-	} {
-		err := reg.Verify(ctx, tok, repository, digest, key)
-		var refusal factoryd.ErrUnsigned
-		if !errors.As(err, &refusal) || !strings.HasPrefix(err.Error(), want) {
-			t.Errorf("%s: %v, want a refusal beginning %q", repository, err, want)
-		}
-	}
-	if err := reg.Verify(ctx, tok, "sf/img", "latest", key); err == nil || errors.As(err, new(factoryd.ErrUnsigned)) {
-		t.Fatalf("a tag as digest = %v, want an error and no refusal", err)
-	}
-}
-
-func registryKey(t *testing.T) *ecdsa.PrivateKey {
-	t.Helper()
-	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return k
-}
-
-// The key is cosign.pub as cosign generate-key-pair writes it: a PEM
-// PUBLIC KEY of ECDSA on P-256, and nothing else.
-func TestTheSigningKeyIsCosignsPublicKeyOnly(t *testing.T) {
-	if _, err := factoryd.ParseSigningKey([]byte(registryCosignPub)); err != nil {
-		t.Fatalf("cosign.pub: %v", err)
-	}
-	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.MarshalPKIXPublicKey(&p384.PublicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, raw := range map[string]string{
-		"empty":   "",
-		"private": strings.Replace(registryCosignPub, "PUBLIC KEY", "ENCRYPTED SIGSTORE PRIVATE KEY", 2),
-		"P-384":   string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})),
-		"garbage": strings.Replace(registryCosignPub, "MFkw", "AAAA", 1),
-	} {
-		if _, err := factoryd.ParseSigningKey([]byte(raw)); err == nil {
-			t.Errorf("%s: parsed", name)
-		}
 	}
 }

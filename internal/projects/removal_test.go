@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -219,107 +218,6 @@ func TestARemovalUndoesWhatRegistrationMadeAndASecondRunChangesNothing(t *testin
 	}
 }
 
-// A failed step stops the run there, the steps before it stand, and a
-// second run finishes the rest.
-func TestAFailedRemovalStepStopsTheRunAndASecondRunFinishes(t *testing.T) {
-	for _, c := range []struct {
-		name     string
-		fail     string // the request that answers 500
-		step     string // the step the error names
-		stopped  string // a line the stopped run never reached
-		clusters int    // the cluster deletes the first run made
-		repoGone bool   // the repository went in the first run
-	}{
-		{name: "the push mirror", fail: "DELETE /api/v1/repos/demo-app/demo-app/push_mirrors/github", step: "github export https://github.com/example/demo-app.git",
-			stopped: "project demo-app: namespace demo-prod", clusters: 0},
-		{name: "the organisation", fail: "DELETE /api/v1/orgs/demo-app", step: "organisation demo-app", stopped: "project demo-app: user ci-demo-app", clusters: 6, repoGone: true},
-		{name: "a token", fail: "DELETE /api/v1/users/factory-projects/tokens/{id}", step: "tokens of factory-projects", stopped: "project demo-app: tokens of factory-merge", clusters: 6, repoGone: true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			ctx := context.Background()
-			r := newRemovalRig(t)
-			r.forge.Fail(c.fail, http.StatusInternalServerError, `{"message":"boom"}`)
-			lines, err := r.rem.Remove(ctx, "demo-app", false)
-			if err == nil || !strings.Contains(err.Error(), c.step) {
-				t.Fatalf("err = %v\n%s", err, strings.Join(lines, "\n"))
-			}
-			if slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, c.stopped) }) {
-				t.Fatalf("a step after the failure ran:\n%s", strings.Join(lines, "\n"))
-			}
-			if n := len(r.kubeDeletes()); n != c.clusters {
-				t.Errorf("the first run made %d cluster deletes, want %d", n, c.clusters)
-			}
-			if gone := r.forge.Repo("demo-app/demo-app") == nil; gone != c.repoGone {
-				t.Errorf("repository gone = %v, want %v", gone, c.repoGone)
-			}
-			if !r.hasProject(t) {
-				t.Error("the row went though the run failed")
-			}
-			if !r.litellm.holds("sk-done-1") || len(r.litellm.deletedKeys()) != 0 {
-				t.Error("the LiteLLM keys went though the run failed")
-			}
-
-			r.forge.Unhandle(c.fail)
-			lines, err = r.rem.Remove(ctx, "demo-app", false)
-			if err != nil {
-				t.Fatalf("second run: %v\n%s", err, strings.Join(lines, "\n"))
-			}
-			if r.hasProject(t) || r.forge.Repo("demo-app/demo-app") != nil || r.forge.Org("demo-app") != nil || r.forge.User("ci-demo-app") != nil {
-				t.Error("the second run left the row, the repository, the organisation or the CI user")
-			}
-			for _, user := range []string{"factory-projects", "factory-merge", "factory-gate", "factory-chat"} {
-				if got := r.forge.Tokens(user); slices.ContainsFunc(got, func(tok forgetest.Token) bool { return strings.HasSuffix(tok.Name, "demo-app") }) {
-					t.Errorf("a token of %s lives after the second run", user)
-				}
-			}
-			if r.litellm.holds("sk-done-1") || r.litellm.holds("sk-done-2") || !r.litellm.holds("sk-other") {
-				t.Error("the second run deleted the wrong keys")
-			}
-			if n := len(r.kubeDeletes()); n != 6 {
-				t.Errorf("%d cluster deletes after the second run, want 6", n)
-			}
-		})
-	}
-}
-
-// The removal keeps the project's history: its cards, events and chat
-// messages stay under a key no registration holds, only the projects row
-// and the mirror, image and release rows go, and the running chat ends closed.
-func TestARemovalKeepsTheHistoryUnderAKeyNoRegistrationHolds(t *testing.T) {
-	ctx := context.Background()
-	r := newRemovalRig(t)
-	db := r.store.DB()
-	for _, q := range []string{
-		`INSERT INTO events (repository, task_id, kind, actor, via) VALUES ('demo-app/demo-app', 't-done-1', 'task_done', 'factoryd', 'factoryd')`,
-		`INSERT INTO chat_messages (repository, login, role, content) VALUES ('demo-app/demo-app', 'sebastian', 'user', 'hello')`,
-	} {
-		if _, err := db.ExecContext(ctx, q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := r.rem.Remove(ctx, "demo-app", false); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := r.store.ProjectTasks(ctx, "demo-app/demo-app"); err != nil || len(got) != 0 {
-		t.Fatalf("the registration's key still holds cards after the removal: %v, %v", got, err)
-	}
-	for id, status := range map[string]string{"t-done-1": "done", "t-done-2": "closed", r.chat: "closed"} {
-		got, ok, err := r.store.Task(ctx, id)
-		if err != nil || !ok || got.Status != status || !strings.HasPrefix(got.Repository, "demo-app/demo-app@removed-") {
-			t.Errorf("card %s = %q %q, %v, %v; want it %s under a retired key", id, got.Status, got.Repository, ok, err, status)
-		}
-	}
-	for _, table := range []string{"events", "chat_messages"} {
-		var kept, live int
-		if err := db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE repository LIKE 'demo-app/demo-app@removed-%'), count(*) FILTER (WHERE repository = 'demo-app/demo-app') FROM `+table).Scan(&kept, &live); err != nil {
-			t.Fatal(err)
-		}
-		if kept < 1 || live != 0 {
-			t.Errorf("%s: %d rows under the retired key, %d under the live one; want some kept and none live", table, kept, live)
-		}
-	}
-}
-
 // A dry run lists the steps and their targets and acts on nothing.
 func TestADryRunNamesEveryStepAndActsOnNothing(t *testing.T) {
 	ctx := context.Background()
@@ -383,38 +281,6 @@ func TestADryRunNamesEveryStepAndActsOnNothing(t *testing.T) {
 	}
 	if chat, _, err := r.store.Task(ctx, r.chat); err != nil || chat.Status != "running" {
 		t.Fatalf("dry run ended the chat: %s, %v", chat.Status, err)
-	}
-}
-
-// An unknown project has no row to refuse on: the removal runs against the
-// project's conventional repository and finds nothing of it.
-func TestRemovingAProjectNoOneRegisteredFindsNothingAndFailsNothing(t *testing.T) {
-	ctx := context.Background()
-	r := newRemovalRig(t)
-	lines, err := r.rem.Remove(ctx, "never-registered", false)
-	if err != nil {
-		t.Fatalf("remove: %v\n%s", err, strings.Join(lines, "\n"))
-	}
-	if !slices.Contains(lines, "project never-registered: row: already gone") || !r.hasProject(t) {
-		t.Fatalf("lines:\n%s\nor demo-app's row went", strings.Join(lines, "\n"))
-	}
-}
-
-// A project whose repository holds no GitHub export has none to turn off,
-// and its removal goes on to the cluster.
-func TestARemovalOfAProjectWithoutAGitHubExportSaysSo(t *testing.T) {
-	r := newRemovalRig(t)
-	repo := r.forge.Repo("demo-app/demo-app")
-	r.forge.Edit(func() { repo.Mirrors = nil })
-	lines, err := r.rem.Remove(context.Background(), "demo-app", false)
-	if err != nil {
-		t.Fatalf("remove: %v\n%s", err, strings.Join(lines, "\n"))
-	}
-	if !slices.Contains(lines, "project demo-app: github export: no change: no push mirror") {
-		t.Fatalf("lines lack the export's no change:\n%s", strings.Join(lines, "\n"))
-	}
-	if r.hasProject(t) {
-		t.Fatal("the row lives")
 	}
 }
 

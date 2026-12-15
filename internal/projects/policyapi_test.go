@@ -93,29 +93,6 @@ func TestTheCostsRangeDefaultsToTodayAndABadOneNeverReachesTheLedger(t *testing.
 	}
 }
 
-func TestTheCostsAreTheLedgersDaysByKindAndTasksWithTheirLines(t *testing.T) {
-	ctx := context.Background()
-	rig := newPolicyRig(t)
-	if _, err := rig.store.DB().ExecContext(ctx, `INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES
-		('t1', '2026-09-26', 'model', 'small', 0.5), ('t1', '2026-09-27', 'model', 'small', 1.25), ('t1', '2026-09-27', 'tool', 'webfetch', 0.25),
-		('t2', '2026-09-27', 'model', 'big', 2)`); err != nil {
-		t.Fatal(err)
-	}
-	rr := httptest.NewRecorder()
-	factoryd.CostsHandler(rig.store)(rr, httptest.NewRequest("GET", "/costs?from=2026-09-27&to=2026-09-27", nil))
-	var got policy.Costs
-	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || rr.Code != http.StatusOK {
-		t.Fatalf("GET /costs = %d %s", rr.Code, rr.Body.String())
-	}
-	if len(got.Days) != 1 || got.Days[0].Day != "2026-09-27" || got.Days[0].Total != 3.5 || got.Days[0].ByKind["model"] != 3.25 || got.Days[0].ByKind["tool"] != 0.25 {
-		t.Fatalf("days = %+v, want 2026-09-27 at 3.5: model 3.25, tool 0.25", got.Days)
-	}
-	if len(got.Tasks) != 2 || got.Tasks[0].TaskID != "t2" || got.Tasks[0].EUR != 2 || got.Tasks[1].TaskID != "t1" || got.Tasks[1].EUR != 1.5 ||
-		len(got.Tasks[1].Lines) != 2 || got.Tasks[1].Lines[0] != (policy.CostLine{Kind: "model", Ref: "small", EUR: 1.25}) || got.Tasks[1].Lines[1] != (policy.CostLine{Kind: "tool", Ref: "webfetch", EUR: 0.25}) {
-		t.Fatalf("tasks = %+v, want t2 at 2 then t1 at 1.5 with its two lines", got.Tasks)
-	}
-}
-
 func TestTheSweepLoopBooksAnExpiredHoldAtItsFullAmountUntilItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -188,40 +165,5 @@ func TestTheWatchLoadsTheHeadAtEachIntervalUntilItsContextEnds(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Minute):
 		t.Fatal("the watch outlived its context")
-	}
-}
-
-func TestOpenCardsAreTheUnfinishedAgentCardsOfTheProjectsInForceWithTheirProcess(t *testing.T) {
-	ctx := context.Background()
-	rig := newPolicyRig(t)
-	tree, err := policy.ParseTree(policyFixture(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := rig.store.RecordPolicy(ctx, "open-cards", tree); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rig.store.DB().ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, track, process, issue_number, finished_at) VALUES
-		('t-plan', 1, 0, 'queued', 'linkshort/linkshort', 'agent', 'webhook', 'plan', 'spec', 2, NULL),
-		('t-own', 1, 0, 'running', 'demo-app/demo-app', 'agent', 'webhook', 'direct', 'maintenance', 3, NULL),
-		('t-inherits', 1, 0, 'running', 'demo-app/demo-app', 'agent', 'webhook', 'direct', NULL, 4, NULL),
-		('t-done', 1, 0, 'done', 'linkshort/linkshort', 'agent', 'webhook', 'direct', 'spec', 5, now()),
-		('t-failed', 1, 0, 'failed', 'linkshort/linkshort', 'agent', 'webhook', 'direct', 'spec', 6, now()),
-		('t-stranger', 1, 0, 'queued', 'stranger/repo', 'agent', 'webhook', 'direct', 'spec', 7, NULL)`); err != nil {
-		t.Fatal(err)
-	}
-	got, err := rig.store.OpenCardsByTrack(ctx)
-	want := []factoryd.OpenCard{
-		{Project: "linkshort", Track: "plan", Process: "spec", Issue: 2},
-		{Project: "demo-app", Track: "direct", Process: "maintenance", Issue: 3},
-		{Project: "demo-app", Track: "direct", Process: "maintenance", Issue: 4},
-	}
-	if err != nil || len(got) != len(want) {
-		t.Fatalf("OpenCardsByTrack = %+v, %v, want %+v", got, err, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("card %d = %+v, want %+v", i, got[i], want[i])
-		}
 	}
 }

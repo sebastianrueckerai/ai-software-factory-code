@@ -11,7 +11,6 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -49,14 +48,6 @@ func templateStage15Main() map[string]string {
 		"deploy/base/kustomization.yaml": "resources: []\n", "deploy/staging/kustomization.yaml": "namespace: demo-staging\n",
 		"AGENTS.md": "# demo-app, our own words\n", "cmd/server/main.go": "package main // ours\n",
 	}
-}
-
-// templateEqualMain is a main equal to the render, whose deploy/smoke.sh is
-// its own.
-func templateEqualMain() map[string]string {
-	main := templateStage15Main()
-	main[templateCI], main["deploy/smoke.sh"] = templateRenderedCI, "curl demo-app && authenticated_write\n"
-	return main
 }
 
 // templateBody is the description of a template update pull request that
@@ -108,12 +99,6 @@ type templateFaults struct {
 }
 
 type templateFault struct{ method, path string }
-
-func (f *templateFaults) failNext(method, path string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.faults = append(f.faults, templateFault{method, path})
-}
 
 func (f *templateFaults) take(r *http.Request) bool {
 	f.mu.Lock()
@@ -277,36 +262,6 @@ func (r *templateRig) branchGone() bool {
 
 // state is the state of issue or pull request n of the project.
 func (r *templateRig) state(n int64) string { return r.fj.Issue(templateRepo, n).State }
-
-// comments are the bodies of the comments of issue or pull request n, each
-// after its author.
-func (r *templateRig) comments(n int64) []string {
-	var out []string
-	for _, c := range r.fj.Issue(templateRepo, n).Comments {
-		out = append(out, c.User+": "+c.Body)
-	}
-	return out
-}
-
-// merge merges pull request n as an approver does; Forgejo keeps its branch.
-func (r *templateRig) merge(n int64) {
-	r.t.Helper()
-	req, err := http.NewRequest(http.MethodPost, r.fj.URL+"/api/v1/repos/"+templateRepo+"/pulls/"+strconv.FormatInt(n, 10)+"/merge", strings.NewReader(`{"Do":"merge"}`))
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	req.SetBasicAuth(r.fj.BotUser, r.fj.BotPassword)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		b, _ := io.ReadAll(resp.Body)
-		r.t.Fatalf("merge of #%d: %s %s", n, resp.Status, b)
-	}
-}
 
 func newTemplateRepo(t *testing.T, f *forgetest.Forgejo, full string, files map[string]string) {
 	t.Helper()

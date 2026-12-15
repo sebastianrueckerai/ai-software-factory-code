@@ -104,18 +104,6 @@ func (r *importRig) backdate(ago time.Duration) {
 	r.forge.Edit(func() { repo.CreatedAt = time.Now().Add(-ago) })
 }
 
-// setRow writes the import row's state as a start of factoryd leaves it, with
-// the copy started at started.
-func (r *importRig) setRow(t *testing.T, state string, started time.Time) {
-	t.Helper()
-	if err := r.store.SetMirrorState(t.Context(), "demo-app", factoryd.MirrorImport, state, "", started); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// stamp is a time as the rows say it.
-func stamp(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC") }
-
 // wantCommit fails unless main's head is one commit of message that adds
 // exactly the template's paths added, none of its others.
 func (r *importRig) wantCommit(t *testing.T, message string, added ...string) string {
