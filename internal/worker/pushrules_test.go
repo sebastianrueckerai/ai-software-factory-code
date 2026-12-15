@@ -69,7 +69,7 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 	}
-	g.commit(t, "base", map[string]string{"README.md": "# repo\n", ".forgejo/pr.yml": "on: push\n", "internal/x/migrations/20261201090000_init.sql": "select 1;\n"})
+	g.commit(t, "base", map[string]string{"README.md": "# repo\n", ".forgejo/pr.yml": "on: push\n", "internal/x/migrations/20261201090000_init.sql": "select 1;\n", "pins.txt": "golang:1.26\n"})
 	base := g.commit(t, "base2", nil)
 	if out, err := g.run(nil, "branch", "agent", "main"); err != nil {
 		t.Fatalf("branch: %v: %s", err, out)
@@ -100,6 +100,15 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 		t.Fatalf("a named migration: %v", err)
 	}
 
+	// the agent changes a pin its card adapts the code to: refused
+	pinned := g.commit(t, "pin", map[string]string{"pins.txt": "golang:1.25\n"})
+	if err := worker.RefusePinChange(g, []string{"pins.txt"}, dir, base, "", pinned); !errors.Is(err, worker.ErrPushRefused) {
+		t.Fatalf("a changed pin: %v, want the push refused", err)
+	}
+	if out, err := g.run(nil, "reset", "--hard", "HEAD~1"); err != nil {
+		t.Fatalf("reset: %v: %s", err, out)
+	}
+
 	// the bases: the agent's fork point with main's head
 	mainHead := base
 	bases := worker.ReadMainBases(g, dir, base, mainHead, "agent")
@@ -123,11 +132,15 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 	if out, err := g.run(nil, "checkout", "main"); err != nil {
 		t.Fatalf("checkout main: %v: %s", err, out)
 	}
-	mainHead = g.commit(t, "main moved", map[string]string{"docs/notes.md": "main's note\n"})
+	mainHead = g.commit(t, "main moved", map[string]string{"docs/notes.md": "main's note\n", "pins.txt": "golang:1.27\n"})
 	if out, err := g.run(nil, "checkout", "agent"); err != nil {
 		t.Fatalf("checkout agent: %v: %s", err, out)
 	}
-	head = g.commit(t, "the same note", map[string]string{"docs/notes.md": "main's note\n"})
+	head = g.commit(t, "the same note", map[string]string{"docs/notes.md": "main's note\n", "pins.txt": "golang:1.27\n"})
+	// main's own pin move, carried by the agent's pull of main, passes
+	if err := worker.RefusePinChange(g, []string{"pins.txt"}, dir, base, mainHead, head); err != nil {
+		t.Fatalf("main's pin move carried: %v", err)
+	}
 	tree, err := g.run(nil, "rev-parse", "HEAD^{tree}")
 	if err != nil {
 		t.Fatal(err)
