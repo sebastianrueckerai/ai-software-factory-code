@@ -210,7 +210,7 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 		case taken:
 			f := proofFinding{text: fmt.Sprintf("file_proofs: %s: path %s is %s's too", d.id, quote(e.Path), other.id)}
 			f.logged = f.text
-			if masked || other.holdout > 0 {
+			if masked {
 				f.logged = fmt.Sprintf("file_proofs: %s: path is %s's too", d.logged(), other.logged())
 			}
 			out = append(out, f)
