@@ -26,4 +26,4 @@ or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 | IncidentSweep.Run | a pass records kills, restarts, boots and nodes not ready once, and a second overlapping pass adds nothing | 2 | incidents_test.go |
 | IncidentSweep.Run | a failing source is in the pass's error and the other sources are still recorded | 2 | incidents_test.go |
 | PruneClusterFacts | the prune keeps each node's newest boot and every session's death | 2 | clusterstore_test.go |
-| the session cache and its rights | On a real API server carrying k8s/factoryd.yaml's RBAC and admission policy, a project's cache path is shared across its namespaces, factoryd's rights on the cache stop where the policy puts them, and a task pod without limits is refused. | 4 | cache_k3s_test.go (skipped without a cluster) |
+| the session cache and its rights | On a real API server carrying k8s/factoryd.yaml's RBAC and admission policy, factoryd's rights on the cache stop where the policy puts them (a bound cache volume stays, a released one goes), and a task pod without limits is refused. | 4 | cache_apiserver_test.go |
