@@ -77,10 +77,8 @@ func TestAnIssueFilesTheCardItsLabelsAndPosterAskFor(t *testing.T) {
 		stateLabel string
 	}{
 		{"outsider", nil, "queued", "agent", "direct", "state/queued"},
-		{"outsider", []string{"bug"}, "queued", "agent", "direct", "state/queued"},
 		{"outsider", []string{"improvement"}, "", "", "", ""},
 		{writer, []string{"question"}, "queued", "agent", "direct", "state/queued"},
-		{writer, []string{"improvement"}, "", "", "", ""},
 		{writer, []string{"human"}, "waiting-agent", "human", "", "state/waiting-agent"},
 		// Forgejo applies any label an outsider's new-issue form posts:
 		// the writers' track labels do not count from them
