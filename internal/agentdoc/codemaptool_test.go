@@ -1,16 +1,12 @@
 package agentdoc_test
 
 import (
-	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -18,13 +14,9 @@ import (
 // codemapDriver loads the baked codemap plugin under node, calls one tool
 // once in the directory it is given, and runs the tool.definition hook
 // over the schema opencode builds from a plain args object: every key
-// required. The tool's 60 s timer fires after CODEMAP_TEST_TIMEOUT_MS
-// where that is set.
+// required.
 const codemapDriver = `import { pathToFileURL } from "node:url"
 const [plugin, dir, name, args] = process.argv.slice(2)
-const fast = Number(process.env.CODEMAP_TEST_TIMEOUT_MS) || null
-const later = globalThis.setTimeout
-globalThis.setTimeout = (fn, ms, ...rest) => later(fn, ms === 60000 && fast ? fast : ms, ...rest)
 const hooks = await (await import(pathToFileURL(plugin))).default({ directory: dir, worktree: dir })
 const tool = hooks.tool[name]
 const schema = { description: tool.description, jsonSchema: { type: "object", properties: tool.args, required: Object.keys(tool.args) } }
@@ -48,42 +40,17 @@ type codemapRun struct {
 // runCodemapTool calls the plugin's tool name with args in a fresh
 // directory, a stub codemap first on PATH that prints its directory and
 // its arguments, says what is wrong on its error output for exit 2, and
-// exits with exit; with CODEMAP_SLEEP in env it writes its pid there and
-// sleeps instead.
-func runCodemapTool(t *testing.T, name, args string, exit int, env ...string) (codemapRun, string) {
+// exits with exit.
+func runCodemapTool(t *testing.T, name, args string, exit int) (codemapRun, string) {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	bake := t.TempDir()
-	if err := factoryd.AgentDocBake(filepath.Join("..", ".."), bake); err != nil {
-		t.Fatal(err)
-	}
 	bin, dir := t.TempDir(), t.TempDir()
-	stub := "#!/usr/bin/env bash\n[ -n \"$CODEMAP_SLEEP\" ] && { echo $$ > \"$CODEMAP_SLEEP\"; exec sleep 30; }\n" +
+	stub := "#!/usr/bin/env bash\n" +
 		"echo \"in $PWD\"\necho \"$*\"\n[ \"$CODEMAP_EXIT\" = 2 ] && echo 'flag provided but not defined: -x' >&2\nexit \"$CODEMAP_EXIT\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "codemap"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	driver := filepath.Join(t.TempDir(), "driver.mjs")
-	if err := os.WriteFile(driver, []byte(codemapDriver), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(node, driver, filepath.Join(bake, "plugins", "codemap.js"), dir, name, args)
-	cmd.Env = append(os.Environ(), append([]string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "CODEMAP_EXIT=" + strconv.Itoa(exit)}, env...)...)
-	out, err := cmd.Output()
-	if err != nil {
-		stderr := ""
-		if e, ok := err.(*exec.ExitError); ok {
-			stderr = string(e.Stderr)
-		}
-		t.Fatalf("node: %v\n%s", err, stderr)
-	}
 	var run codemapRun
-	if err := json.Unmarshal(out, &run); err != nil {
-		t.Fatalf("the driver's line %q: %v", out, err)
-	}
+	runPlugin(t, "codemap.js", codemapDriver, &run, []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "CODEMAP_EXIT=" + strconv.Itoa(exit)}, dir, name, args)
 	return run, dir
 }
 
