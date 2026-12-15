@@ -210,7 +210,12 @@ func (f *flaky) ConfirmFactoryClose(ctx context.Context, id string, issue int64)
 // store's own time stamps (intake rows) are near.
 func newRig(t *testing.T, repos ...string) *rig {
 	t.Helper()
-	s := pgStore(t)
+	return rigOn(t, pgStore(t), repos...)
+}
+
+// rigOn is newRig over store s.
+func rigOn(t *testing.T, s *factoryd.PGStore, repos ...string) *rig {
+	t.Helper()
 	f, _ := newForge(t, repos...)
 	fl, fj := withFaults(t, f)
 	base := runBase

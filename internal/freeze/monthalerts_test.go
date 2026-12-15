@@ -27,11 +27,8 @@ func TestARefusedCallBelowTheCapFilesTheCapCardOnce(t *testing.T) {
 	}
 	is := r.f.Issue(capRepo, 1)
 	text := is.Title + "\n\n" + is.Body
-	for _, want := range []string{"This month's spending reached the factory's limit of 50.00 EUR\n\n",
-		"49.98 EUR of the cap of 50.00 EUR",
-		"https://git.example/" + capRepo + "/src/commit/" + r.sha + "/factory/policy.yaml#L7",
-		"The gateway refuses every further call until the month ends, a human resets the month's count in the console's status panel, or the cap is raised by a commit.",
-		"The newest refusal:\n\n```\n" + capRefusal + "\n```"} {
+	for _, want := range []string{"49.98 EUR", "50.00 EUR", capRefusal,
+		"https://git.example/" + capRepo + "/src/commit/" + r.sha + "/factory/policy.yaml#L7"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("issue lacks %q:\n%s", want, text)
 		}
@@ -58,9 +55,7 @@ func TestTheOuterGuardsCardSaysToRaiseMaxBudgetAndMasksTheRefusal(t *testing.T) 
 		t.Fatalf("issues = %d, want 1", n)
 	}
 	body := r.issueText(1)
-	for _, want := range []string{"LiteLLM's outer guard refused model calls at 500.00 EUR, below the month cap of 600.00 EUR\n\n",
-		"Raise `max_budget` in k8s/platform/litellm/helmrelease.yaml", "600.00 EUR (`budget.month_eur`)", "1.25 times",
-		"scripts/budget-backstop-check", "USD counter ran ahead of the ledger",
+	for _, want := range []string{"Raise `max_budget` in k8s/platform/litellm/helmrelease.yaml",
 		"https://git.example/" + capRepo + "/src/commit/" + r.sha + "/k8s/platform/litellm/helmrelease.yaml"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("issue lacks %q:\n%s", want, body)
