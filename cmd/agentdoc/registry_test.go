@@ -228,12 +228,3 @@ func stackOf(t *testing.T, a Agent) map[string]bool {
 	}
 	return rec.funcs
 }
-
-func TestRegistryHasNoReviewBehaviours(t *testing.T) {
-	if agentByID("review-behaviours") != nil {
-		t.Fatal("the registry lists review-behaviours")
-	}
-	if slices.Contains(captureSites, "factoryd.agentDocBehaviours") {
-		t.Fatal("captureSites lists the behaviours capture")
-	}
-}

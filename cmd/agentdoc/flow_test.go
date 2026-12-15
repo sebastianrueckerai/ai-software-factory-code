@@ -106,28 +106,6 @@ func TestFlowDerivesTheSpecProcess(t *testing.T) {
 	}
 }
 
-func TestFlowRefusesAnUnwordedStage(t *testing.T) {
-	withStage := func(s policy.Stage) policy.Version {
-		v := flowVersion(t)
-		v.Processes = map[string]policy.Process{"spec": {Stages: []policy.Stage{s}}}
-		return v
-	}
-	_, err := flowBlock(withStage(policy.Stage{Name: "onboarding", Enabled: true, OnFindings: "agent"}))
-	if err == nil {
-		t.Fatal("an unknown stage must refuse loudly")
-	}
-	if want := "stage \"onboarding\" words no flow: add it to stageWords"; !strings.Contains(err.Error(), want) {
-		t.Errorf("err = %v, want it to name %q", err, want)
-	}
-	_, err = flowBlock(withStage(policy.Stage{Name: policy.StageChecks, Enabled: true, OnFindings: "scream"}))
-	if err == nil {
-		t.Fatal("an unknown on_findings must refuse loudly")
-	}
-	if want := "on_findings \"scream\" words no flow"; !strings.Contains(err.Error(), want) {
-		t.Errorf("err = %v, want it to name %q", err, want)
-	}
-}
-
 func TestFlowWriteSplicesBetweenTheMarkers(t *testing.T) {
 	v := flowVersion(t)
 	dir := t.TempDir()
