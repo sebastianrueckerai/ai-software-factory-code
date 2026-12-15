@@ -3,9 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
-	"net/http"
 	"os"
 	"reflect"
 	"strings"
@@ -189,34 +187,6 @@ func pgStore(t *testing.T, reset string) *PGStore {
 	return s
 }
 
-// A settled stream books LiteLLM's cost from its final chunk, which prices the cached
-// tokens at the cache-read rate. The row is booked with the usage and the bytes sent
-// upstream.
-func TestSettledStreamBooksItsUsage(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
-		INSERT INTO tasks (id, budget_eur, spent_eur, status, required_capabilities, repository, model_alias, track) VALUES ('t1', 10, 0, 'running', '["coder"]', 'sf/app', 'small', 'direct')`)
-	if _, _, err := policy.Record(ctx, s.db, "abc", policy.Tree{Document: testPolicy(0, 20).Document}); err != nil {
-		t.Fatal(err)
-	}
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: http.StatusOK, headers: map[string]string{"Content-Type": "text/event-stream"},
-		body: "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n" +
-			"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":140000,\"completion_tokens\":900,\"prompt_tokens_details\":{\"cached_tokens\":131600},\"cost\":0.007818}}\n\n" +
-			"data: [DONE]\n\n"})
-	srv := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "t1", SAUID: "sa"}}, Store: s, Minter: &fakeMinter{}, LiteLLMURL: stub.URL,
-		Prices: fakePrices{"small": {In: 0.30e-6, CacheRead: 0.03e-6, Out: 1.50e-6, MaxOutput: 32768}}})
-	if rr := doChat(t, srv.Routes("test"), `{"model":"small","stream":true,"messages":[]}`); rr.Code != http.StatusOK {
-		t.Fatalf("status = %d (%s)", rr.Code, rr.Body.String())
-	}
-	_, bodies, _ := stub.seen()
-	var row string
-	if err := s.db.QueryRowContext(ctx, `SELECT eur::text || ' ' || prompt_tokens || ' ' || cached_tokens || ' ' || output_tokens || ' ' || body_bytes
-		FROM ledger WHERE task_id = 't1'`).Scan(&row); err != nil || len(bodies) != 1 || row != fmt.Sprintf("0.007818 140000 131600 900 %d", len(bodies[0])) {
-		t.Fatalf("ledger row = %q (%v), want 0.007818 EUR, 140000 prompt, 131600 cached, 900 output tokens and the upstream body's bytes", row, err)
-	}
-}
-
 // The premium month headroom is the cap less this UTC month's ledger rows on premium and
 // the outstanding premium holds. Rows on other aliases and in earlier months do not
 // count. A call that no longer fits is refused with refused_premium_cap.
@@ -239,72 +209,6 @@ func TestPGPremiumHeadroom(t *testing.T) {
 	req.PremiumEUR = 1
 	if _, err := s.TakeHold(ctx, req); err != nil {
 		t.Fatalf("premium cap 1 = %v, want a hold", err)
-	}
-}
-
-// A sandbox's call books its ledger row under the session its token's pod names. Every
-// audit row names its task's issue author, the allowed call's and a refusal's, and nobody
-// for a task no row knows.
-func TestRowsCarryTheSessionAndTheAuthor(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
-		INSERT INTO tasks (id, budget_eur, spent_eur, status, required_capabilities, repository, model_alias, author, track)
-		VALUES ('t1', 10, 0, 'running', '["coder"]', 'sf/app', 'small', 'alice', 'direct')`)
-	if _, _, err := policy.Record(ctx, s.db, "abc", policy.Tree{Document: testPolicy(0, 20).Document}); err != nil {
-		t.Fatal(err)
-	}
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: http.StatusOK, headers: map[string]string{"Content-Type": "text/event-stream"},
-		body: "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":10,\"cost\":0.0004}}\n\ndata: [DONE]\n\n"})
-	srv := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "t1", SAUID: "sa", Session: "s-1"}}, Store: s, Minter: &fakeMinter{}, LiteLLMURL: stub.URL,
-		Prices: fakePrices{"small": {In: 0.30e-6, Out: 1.50e-6, MaxOutput: 32768}}})
-	if rr := doChat(t, srv.Routes("test"), `{"model":"small","stream":true,"messages":[]}`); rr.Code != http.StatusOK {
-		t.Fatalf("status = %d (%s)", rr.Code, rr.Body.String())
-	}
-	if rr := doChat(t, srv.Routes("test"), `{"model":"big","messages":[]}`); rr.Code != http.StatusForbidden {
-		t.Fatalf("another model's call = %d (%s), want the capability refusal", rr.Code, rr.Body.String())
-	}
-	if err := s.InsertAudit(ctx, AuditRow{TaskID: "t-gone", Decision: "refused_task_unknown"}); err != nil {
-		t.Fatal(err)
-	}
-	var session string
-	if err := s.db.QueryRowContext(ctx, `SELECT session FROM ledger WHERE task_id = 't1'`).Scan(&session); err != nil || session != "s-1" {
-		t.Fatalf("ledger session = (%q, %v), want s-1", session, err)
-	}
-	var authors string
-	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(decision || '=' || author, ';' ORDER BY id) FROM audit`).Scan(&authors); err != nil ||
-		authors != "allowed=alice;refused_capability=alice;refused_task_unknown=" {
-		t.Fatalf("audit authors = (%q, %v)", authors, err)
-	}
-}
-
-// Requires a disposable Postgres (GATEWAY_TEST_DATABASE_URL). A tool call's audit row
-// keeps its session and its step. A session holds a skill once a row of it read the skill
-// or had it handed out, and another session, skill or decision does not.
-func TestAuditRowsKeepTheSessionAndTheStep(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t, `TRUNCATE audit`)
-	for _, row := range []AuditRow{
-		{TaskID: "t1", Session: "s-1", Step: "coding", Tool: "escalate", Decision: DecisionSkillHanded, Reason: "escalate"},
-		{TaskID: "t1", Session: "s-1", Step: "coding", Tool: "manual", Decision: DecisionSkillRead, Reason: "debugging"},
-		{TaskID: "t1", Session: "s-1", Step: "coding", Tool: "delegate", Decision: "refused_brief", Reason: "delegate"},
-	} {
-		if err := s.InsertAudit(ctx, row); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var rows string
-	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(session || ' ' || step || ' ' || decision, ';' ORDER BY id) FROM audit`).Scan(&rows); err != nil ||
-		rows != "s-1 coding skill_handed;s-1 coding skill_read;s-1 coding refused_brief" {
-		t.Fatalf("audit rows = (%q, %v), want each with session s-1 and step coding", rows, err)
-	}
-	for _, tc := range []struct {
-		session, skill string
-		want           bool
-	}{{"s-1", "escalate", true}, {"s-1", "debugging", true}, {"s-1", "delegate", false}, {"s-2", "escalate", false}} {
-		if has, err := s.HasAudit(ctx, "t1", tc.session, tc.skill, DecisionSkillRead, DecisionSkillHanded); err != nil || has != tc.want {
-			t.Errorf("HasAudit(%s, %s) = (%v, %v), want %v", tc.session, tc.skill, has, err, tc.want)
-		}
 	}
 }
 

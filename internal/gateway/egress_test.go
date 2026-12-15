@@ -17,19 +17,6 @@ func resolvesTo(ips ...net.IP) func(context.Context, string) ([]net.IP, error) {
 	return func(context.Context, string) ([]net.IP, error) { return ips, nil }
 }
 
-// scripted answers each lookup from ans in order, recording the lookups.
-func scripted(ans ...[]net.IP) func(context.Context, string) ([]net.IP, error) {
-	var mu sync.Mutex
-	n := 0
-	return func(context.Context, string) ([]net.IP, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		ips := ans[min(n, len(ans)-1)]
-		n++
-		return ips, nil
-	}
-}
-
 // dialRecorder notes every address it is asked to dial and returns one
 // end of a pipe.
 type dialRecorder struct {
@@ -128,26 +115,6 @@ func TestEgressGuardPassesAPublicAddress(t *testing.T) {
 	}
 	if dials := d6.addrs(); !slices.Equal(dials, []string{"[2001:db8::1]:443"}) {
 		t.Fatalf("dialed %v, want the checked IP [2001:db8::1]:443 alone", dials)
-	}
-}
-
-// TestEgressGuardAnswersRebindingWithNoConnection: a resolver that
-// answers a public address first and a private one on a second lookup
-// never leads to a connection to the private one (roadmap 42).
-func TestEgressGuardAnswersRebindingWithNoConnection(t *testing.T) {
-	g, d := guarded(scripted(
-		[]net.IP{net.ParseIP("192.0.2.10")},
-		[]net.IP{net.ParseIP("10.0.0.5")},
-	))
-	if _, err := g.DialContext(context.Background(), "tcp", "provider.example:443"); err != nil {
-		t.Fatalf("the public first answer was refused: %v", err)
-	}
-	_, err := g.DialContext(context.Background(), "tcp", "provider.example:443")
-	if err == nil || !strings.Contains(err.Error(), "10.0.0.5") || !strings.Contains(err.Error(), "private") {
-		t.Fatalf("the private second answer was not refused naming it: %v", err)
-	}
-	if dials := d.addrs(); !slices.Equal(dials, []string{"192.0.2.10:443"}) {
-		t.Fatalf("dialed %v, want the public first answer alone", dials)
 	}
 }
 

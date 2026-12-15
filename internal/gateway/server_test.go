@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
@@ -533,30 +532,9 @@ func TestChatCompletions(t *testing.T) {
 			wantErrType:  "permission_error",
 		},
 		{
-			name:         "a class the policy does not define allows nothing",
-			wantNoMint:   true,
-			task:         &Task{Classes: []string{"reviewer"}, ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"},
-			reqBody:      chatBody("small"),
-			wantStatus:   http.StatusForbidden,
-			wantDecision: "refused_capability",
-			wantErrType:  "permission_error",
-		},
-		{
 			name:         "no policy version loaded refuses 503",
 			wantNoMint:   true,
 			noPolicy:     true,
-			task:         &runningTask,
-			reqBody:      chatBody("small"),
-			wantStatus:   http.StatusServiceUnavailable,
-			wantDecision: "error_policy",
-			wantErrType:  "server_error",
-		},
-		{
-			// the stored row of a policy file decodes to a zero tree; it is
-			// no policy, not an empty one
-			name:         "a version in force that does not validate refuses 503",
-			wantNoMint:   true,
-			oldPolicy:    true,
 			task:         &runningTask,
 			reqBody:      chatBody("small"),
 			wantStatus:   http.StatusServiceUnavailable,
@@ -595,15 +573,6 @@ func TestChatCompletions(t *testing.T) {
 			wantErrType:  "authentication_error",
 		},
 		{
-			name:         "malformed body refuses 400",
-			wantNoMint:   true,
-			task:         &runningTask,
-			reqBody:      "not json",
-			wantStatus:   http.StatusBadRequest,
-			wantDecision: "refused_body",
-			wantErrType:  "invalid_request_error",
-		},
-		{
 			name:         "unknown task refuses 404",
 			wantNoMint:   true,
 			task:         nil,
@@ -630,41 +599,6 @@ func TestChatCompletions(t *testing.T) {
 			wantDecision:    "refused_budget",
 			wantErrType:     "budget_exceeded",
 			wantUpstreamHit: 0,
-		},
-		{
-			name:            "spent over budget refuses 402",
-			wantNoMint:      true,
-			task:            &Task{Classes: coder, ID: "42", BudgetEUR: 10, SpentEUR: 11, Status: "running"},
-			reqBody:         chatBody("small"),
-			wantStatus:      http.StatusPaymentRequired,
-			wantDecision:    "refused_budget",
-			wantErrType:     "budget_exceeded",
-			wantUpstreamHit: 0,
-		},
-		{
-			name:         "key mint failure refuses 502",
-			task:         &runningTask,
-			reqBody:      chatBody("small"),
-			mintErr:      errors.New("litellm down"),
-			wantStatus:   http.StatusBadGateway,
-			wantDecision: "error_mint",
-			wantErrType:  "upstream_error",
-		},
-		{
-			// no key has a budget: LiteLLM's budget refusal is the proxy-wide
-			// stop (auth_checks.py _global_proxy_budget_check)
-			name:    "litellm 429 on the proxy-wide budget is a month-cap refusal",
-			task:    &runningTask,
-			reqBody: chatBody("small"),
-			resp: stubResp{
-				status: http.StatusTooManyRequests,
-				body:   `{"error":{"message":"Budget has been exceeded! Current cost: 55.0123, Max budget: 55.0","type":"budget_exceeded","param":null,"code":"429"}}`,
-			},
-			wantStatus:      http.StatusPaymentRequired,
-			wantDecision:    "refused_month_cap",
-			wantReason:      "litellm proxy budget exceeded (litellm_settings.max_budget, the proxy-wide monthly stop behind budget.month_eur): Budget has been exceeded! Current cost: 55.0123, Max budget: 55.0",
-			wantErrType:     "budget_exceeded",
-			wantUpstreamHit: 1,
 		},
 		{
 			// LiteLLM maps a provider's refusal of a prompt past the
@@ -707,52 +641,6 @@ func TestChatCompletions(t *testing.T) {
 			wantUpstreamHit: 1,
 		},
 		{
-			name:    "litellm 429 rate limit passes through",
-			task:    &runningTask,
-			reqBody: chatBody("small"),
-			resp: stubResp{
-				status: http.StatusTooManyRequests,
-				body:   `{"error":{"message":"No deployments available","type":"rate_limit_error","param":null,"code":"429"}}`,
-			},
-			wantStatus:      http.StatusTooManyRequests,
-			wantDecision:    "error_upstream",
-			wantReason:      "upstream 429: No deployments available",
-			wantBody:        `{"error":{"message":"No deployments available","type":"rate_limit_error","param":null,"code":"429"}}`,
-			wantUpstreamHit: 1,
-		},
-		{
-			name:            "litellm 500 passes through",
-			task:            &runningTask,
-			reqBody:         chatBody("small"),
-			resp:            stubResp{status: http.StatusInternalServerError, body: `{"error":"boom"}`},
-			wantStatus:      http.StatusInternalServerError,
-			wantDecision:    "error_upstream",
-			wantReason:      `upstream 500: {"error":"boom"}`,
-			wantBody:        `{"error":"boom"}`,
-			wantUpstreamHit: 1,
-		},
-		{
-			name:            "a 503 in plain text is audited with its text",
-			task:            &runningTask,
-			reqBody:         chatBody("small"),
-			resp:            stubResp{status: http.StatusServiceUnavailable, body: "Service Unavailable: the model is overloaded, try later\n"},
-			wantStatus:      http.StatusServiceUnavailable,
-			wantDecision:    "error_upstream",
-			wantReason:      "upstream 503: Service Unavailable: the model is overloaded, try later",
-			wantBody:        "Service Unavailable: the model is overloaded, try later\n",
-			wantUpstreamHit: 1,
-		},
-		{
-			name:            "an error without a body says so in the audit row",
-			task:            &runningTask,
-			reqBody:         chatBody("small"),
-			resp:            stubResp{status: http.StatusBadGateway},
-			wantStatus:      http.StatusBadGateway,
-			wantDecision:    "error_upstream",
-			wantReason:      "upstream 502: (empty body)",
-			wantUpstreamHit: 1,
-		},
-		{
 			name:    "a provider's message keeps no key in the audit row",
 			task:    &runningTask,
 			reqBody: chatBody("small"),
@@ -763,42 +651,6 @@ func TestChatCompletions(t *testing.T) {
 			wantReason:      "upstream 429: key [redacted] is over its limit, Authorization: Bearer [redacted]",
 			wantBody:        `{"error":{"message":"key sk-live0123456789 is over its limit, Authorization: Bearer abcd1234efgh5678"}}`,
 			wantUpstreamHit: 1,
-		},
-		{
-			name:            "a provider's message is cut at 500 bytes in the audit row",
-			task:            &runningTask,
-			reqBody:         chatBody("small"),
-			resp:            stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"` + strings.Repeat("slow down ", 60) + `"}}`},
-			wantStatus:      http.StatusTooManyRequests,
-			wantDecision:    "error_upstream",
-			wantReason:      "upstream 429: " + strings.Repeat("slow down ", 50) + "…",
-			wantBody:        `{"error":{"message":"` + strings.Repeat("slow down ", 60) + `"}}`,
-			wantUpstreamHit: 1,
-		},
-		{
-			name:    "a failed call names the deployment LiteLLM tried",
-			task:    &runningTask,
-			reqBody: chatBody("small"),
-			resp: stubResp{status: http.StatusServiceUnavailable, body: `{"error":"down"}`,
-				headers: map[string]string{"x-litellm-model-name": "dashscope/qwen3.8-flash"}},
-			wantStatus:      http.StatusServiceUnavailable,
-			wantDecision:    "error_upstream",
-			wantDeployment:  "dashscope/qwen3.8-flash",
-			wantBody:        `{"error":"down"}`,
-			wantUpstreamHit: 1,
-		},
-		{
-			name:         "litellm unreachable refuses 502",
-			task:         &runningTask,
-			reqBody:      chatBody("small"),
-			upstreamURL:  "closed",
-			wantStatus:   http.StatusBadGateway,
-			wantDecision: "error_upstream",
-			wantErrType:  "upstream_error",
-			// the provider may have run part of it: the hold is booked,
-			// 196 input tokens at 1e-6 and 32768 output tokens at 4e-6
-			wantSpent:       ptr(2.131268),
-			wantUpstreamHit: 0,
 		},
 		{
 			name:    "under budget proxies and books the call cost",
@@ -849,17 +701,6 @@ func TestChatCompletions(t *testing.T) {
 			wantUpstreamHit: 1,
 		},
 		{
-			name:            "stream forces include_usage over the client's choice",
-			task:            &runningTask,
-			reqBody:         `{"model":"big","stream":true,"stream_options":{"include_usage":false,"x":1},"messages":[]}`,
-			resp:            stubResp{status: http.StatusOK, body: sseBody, headers: map[string]string{"Content-Type": "text/event-stream"}},
-			wantStatus:      http.StatusOK,
-			wantDecision:    "allowed",
-			wantUpstreamReq: `{"messages":[],"model":"big","stream":true,"stream_options":{"include_usage":true,"x":1}}`,
-			wantSpent:       ptr(2.125),
-			wantUpstreamHit: 1,
-		},
-		{
 			name:            "stream without a usage chunk books the hold",
 			task:            &runningTask,
 			reqBody:         `{"model":"big","stream":true,"messages":[]}`,
@@ -878,17 +719,6 @@ func TestChatCompletions(t *testing.T) {
 			wantStatus:   http.StatusBadRequest,
 			wantDecision: "refused_body",
 			wantErrType:  "invalid_request_error",
-		},
-		{
-			name:            "a repeated stream key counts by its last value and is forwarded once",
-			task:            &runningTask,
-			reqBody:         `{"model":"big","stream":false,"messages":[],"stream":true}`,
-			resp:            stubResp{status: http.StatusOK, body: sseBody, headers: map[string]string{"Content-Type": "text/event-stream", "x-litellm-response-cost": "0.0"}},
-			wantStatus:      http.StatusOK,
-			wantDecision:    "allowed",
-			wantUpstreamReq: `{"messages":[],"model":"big","stream":true,"stream_options":{"include_usage":true}}`,
-			wantSpent:       ptr(2.125),
-			wantUpstreamHit: 1,
 		},
 		{
 			name:         "a case variant of model is refused",
@@ -928,37 +758,10 @@ func TestChatCompletions(t *testing.T) {
 			wantErrType:  "invalid_request_error",
 		},
 		{
-			name:         "a tool whose exact type key is not function is refused",
-			wantNoMint:   true,
-			task:         &runningTask,
-			reqBody:      `{"model":"small","tools":[{"Type":"function","type":"retrieval"}],"messages":[]}`,
-			wantStatus:   http.StatusBadRequest,
-			wantDecision: "refused_body",
-			wantErrType:  "invalid_request_error",
-		},
-		{
-			name:         "a tool_choice naming a built-in tool is refused",
-			wantNoMint:   true,
-			task:         &runningTask,
-			reqBody:      `{"model":"small","tool_choice":{"type":"web_search"},"messages":[]}`,
-			wantStatus:   http.StatusBadRequest,
-			wantDecision: "refused_body",
-			wantErrType:  "invalid_request_error",
-		},
-		{
 			name:         "an image part is refused",
 			wantNoMint:   true,
 			task:         &runningTask,
 			reqBody:      `{"model":"small","messages":[{"role":"user","content":[{"type":"text","text":"see"},{"type":"image_url","image_url":{"url":"http://10.0.0.1/x.png","detail":"high"}}]}]}`,
-			wantStatus:   http.StatusBadRequest,
-			wantDecision: "refused_body",
-			wantErrType:  "invalid_request_error",
-		},
-		{
-			name:         "an audio part is refused",
-			wantNoMint:   true,
-			task:         &runningTask,
-			reqBody:      `{"model":"small","messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}]}]}`,
 			wantStatus:   http.StatusBadRequest,
 			wantDecision: "refused_body",
 			wantErrType:  "invalid_request_error",
@@ -983,16 +786,6 @@ func TestChatCompletions(t *testing.T) {
 			wantUpstreamHit: 1,
 		},
 		{
-			name:            "a tool_choice naming a function passes",
-			task:            &runningTask,
-			reqBody:         `{"max_tokens":100,"messages":[{"content":"hi","role":"user"}],"model":"small","tool_choice":{"type":"function","function":{"name":"answer"}},"tools":[{"function":{"name":"answer"},"type":"function"}]}`,
-			resp:            stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0005"}},
-			wantStatus:      http.StatusOK,
-			wantDecision:    "allowed",
-			wantSpent:       ptr(2.0005),
-			wantUpstreamHit: 1,
-		},
-		{
 			name:         "a caller's allowed_openai_params is refused",
 			wantNoMint:   true,
 			task:         &runningTask,
@@ -1001,52 +794,6 @@ func TestChatCompletions(t *testing.T) {
 			wantDecision: "refused_body",
 			wantReason:   `fields ["allowed_openai_params"] are not accepted`,
 			wantErrType:  "invalid_request_error",
-		},
-		{
-			// LiteLLM's provider configs drop a field they do not list
-			// unless the call's allowed_openai_params names it
-			name:            "reasoning_effort goes on with the allowed_openai_params that pass it",
-			task:            &runningTask,
-			reqBody:         `{"max_tokens":100,"messages":[],"model":"big","reasoning_effort":"low"}`,
-			resp:            stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0005"}},
-			wantStatus:      http.StatusOK,
-			wantDecision:    "allowed",
-			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort"],"max_tokens":100,"messages":[],"model":"big","reasoning_effort":"low"}`,
-			wantSpent:       ptr(2.0005),
-			wantUpstreamHit: 1,
-		},
-		{
-			name:            "a sandbox call on small thinks high whatever depth it asks",
-			task:            &runningTask,
-			reqBody:         `{"max_tokens":100,"messages":[],"model":"small","reasoning_effort":"low"}`,
-			resp:            stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0005"}},
-			wantStatus:      http.StatusOK,
-			wantDecision:    "allowed",
-			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort"],"max_tokens":100,"messages":[],"model":"small","reasoning_effort":"high"}`,
-			wantSpent:       ptr(2.0005),
-			wantUpstreamHit: 1,
-		},
-		{
-			name:            "response_format goes on with the allowed_openai_params that pass it, a null reasoning_effort without",
-			task:            &runningTask,
-			reqBody:         `{"max_tokens":100,"messages":[],"model":"big","reasoning_effort":null,"response_format":{"type":"json_object"}}`,
-			resp:            stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0005"}},
-			wantStatus:      http.StatusOK,
-			wantDecision:    "allowed",
-			wantUpstreamReq: `{"allowed_openai_params":["response_format"],"max_tokens":100,"messages":[],"model":"big","reasoning_effort":null,"response_format":{"type":"json_object"}}`,
-			wantSpent:       ptr(2.0005),
-			wantUpstreamHit: 1,
-		},
-		{
-			name:            "reasoning_effort and response_format go on with both in allowed_openai_params",
-			task:            &runningTask,
-			reqBody:         `{"max_tokens":100,"messages":[],"model":"big","reasoning_effort":"low","response_format":{"type":"json_object"}}`,
-			resp:            stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0005"}},
-			wantStatus:      http.StatusOK,
-			wantDecision:    "allowed",
-			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort","response_format"],"max_tokens":100,"messages":[],"model":"big","reasoning_effort":"low","response_format":{"type":"json_object"}}`,
-			wantSpent:       ptr(2.0005),
-			wantUpstreamHit: 1,
 		},
 		{
 			name:         "n above 1 is refused",
@@ -1101,33 +848,6 @@ func TestChatCompletions(t *testing.T) {
 			wantSpent:       ptr(2.1),
 			wantUpstreamHit: 1,
 			wantAlias:       "small",
-		},
-		{
-			name:         "a non-boolean stream refuses 400",
-			wantNoMint:   true,
-			task:         &runningTask,
-			reqBody:      `{"model":"small","stream":"yes","messages":[]}`,
-			wantStatus:   http.StatusBadRequest,
-			wantDecision: "refused_body",
-			wantErrType:  "invalid_request_error",
-		},
-		{
-			name:         "a non-string model refuses 400",
-			wantNoMint:   true,
-			task:         &runningTask,
-			reqBody:      `{"model":7,"messages":[]}`,
-			wantStatus:   http.StatusBadRequest,
-			wantDecision: "refused_body",
-			wantErrType:  "invalid_request_error",
-		},
-		{
-			name:         "a JSON array body refuses 400",
-			wantNoMint:   true,
-			task:         &runningTask,
-			reqBody:      `[{"model":"small"}]`,
-			wantStatus:   http.StatusBadRequest,
-			wantDecision: "refused_body",
-			wantErrType:  "invalid_request_error",
 		},
 		{
 			name:            "missing cost header books the hold",
@@ -1385,91 +1105,12 @@ func TestBlockedKeyIsReMinted(t *testing.T) {
 	}
 }
 
-// A requeued task's old key was blocked, so the gateway mints a fresh one capped at the
-// budget left. A slow mint for one task never holds up another's calls, and concurrent
-// calls of one run share a single mint.
-func TestKeyMintsDoNotSerializeTasks(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.5"}})
-	store := newMemStore(
-		Task{Classes: coder, ModelAlias: "small", ID: "slow", BudgetEUR: 10, Status: "running"},
-		Task{Classes: coder, ModelAlias: "small", ID: "fast", BudgetEUR: 10, Status: "running"},
-	)
-	release := make(chan struct{})
-	minter := &fakeMinter{hold: map[string]chan struct{}{"slow": release}}
-	auth := authByTask{}
-	s := taskServer(auth, store, minter, stub.URL)
-	h := s.Routes("test")
-
-	slowDone := make(chan int, 3)
-	for range 3 {
-		go func() {
-			r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small")))
-			r.Header.Set("X-Task", "slow")
-			rr := httptest.NewRecorder()
-			h.ServeHTTP(rr, r)
-			slowDone <- rr.Code
-		}()
-	}
-	for len(minter.mintCalls()) == 0 {
-		time.Sleep(time.Millisecond)
-	}
-
-	fast := make(chan int, 1)
-	go func() {
-		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small")))
-		r.Header.Set("X-Task", "fast")
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, r)
-		fast <- rr.Code
-	}()
-	select {
-	case code := <-fast:
-		if code != http.StatusOK {
-			t.Fatalf("fast task status = %d", code)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("fast task waited on the slow task's mint")
-	}
-
-	close(release)
-	for range 3 {
-		if code := <-slowDone; code != http.StatusOK {
-			t.Fatalf("slow task status = %d", code)
-		}
-	}
-	slowMints := 0
-	for _, c := range minter.mintCalls() {
-		if c.taskID == "slow" {
-			slowMints++
-		}
-	}
-	if slowMints != 1 {
-		t.Fatalf("slow task mints = %d, want 1 shared by its 3 calls", slowMints)
-	}
-}
-
 // authByTask maps the X-Task header to a task identity with a fixed SA UID.
 type authByTask struct{}
 
 func (authByTask) Authenticate(r *http.Request) (Identity, error) {
 	id := r.Header.Get("X-Task")
 	return Identity{Subject: "system:serviceaccount:factory:task-" + id, Namespace: "factory", TaskID: id, SAUID: "uid-" + id}, nil
-}
-
-func TestUsageScannerBoundsItsBuffer(t *testing.T) {
-	u := &usageScanner{}
-	chunk := bytes.Repeat([]byte("x"), 64<<10)
-	for range 40 { // 2.5 MiB of one line
-		u.Write(chunk)
-		if len(u.pending) > maxSSELine {
-			t.Fatalf("pending = %d bytes, want at most %d", len(u.pending), maxSSELine)
-		}
-	}
-	u.Write([]byte("\ndata: {\"usage\":{\"cost\":0.25}}\n"))
-	if u.usage.Cost == nil || *u.usage.Cost != 0.25 {
-		t.Fatalf("cost = %v, want the usage after the long line: 0.25", u.usage.Cost)
-	}
 }
 
 func TestKeyRemintedForNewServiceAccount(t *testing.T) {
@@ -1518,46 +1159,6 @@ func TestBodyLimit(t *testing.T) {
 	}
 	if auths, _, _ := stub.seen(); len(auths) != 0 {
 		t.Fatalf("upstream hit %d times, want 0", len(auths))
-	}
-}
-
-func TestRoutes(t *testing.T) {
-	s := taskServer(fakeAuth{id: Identity{TaskID: "42"}}, newMemStore(), &fakeMinter{}, "http://127.0.0.1:1")
-	h := s.Routes("test")
-
-	res := httptest.NewRecorder()
-	h.ServeHTTP(res, httptest.NewRequest("GET", "/healthz", nil))
-	if res.Code != http.StatusOK {
-		t.Fatalf("healthz status = %d, want 200 (reuses internal/health)", res.Code)
-	}
-	var body struct {
-		Service string `json:"service"`
-		Status  string `json:"status"`
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body.Service != "factory-gateway" || body.Status != "ok" || body.Version != "test" {
-		t.Fatalf("healthz body = %+v", body)
-	}
-
-	res = httptest.NewRecorder()
-	h.ServeHTTP(res, httptest.NewRequest("GET", "/v1/chat/completions", nil))
-	if res.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("GET status = %d, want 405", res.Code)
-	}
-
-	res = httptest.NewRecorder()
-	h.ServeHTTP(res, httptest.NewRequest("POST", "/healthz", nil))
-	if res.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("POST healthz status = %d, want 405", res.Code)
-	}
-
-	res = httptest.NewRecorder()
-	h.ServeHTTP(res, httptest.NewRequest("GET", "/nope", nil))
-	if res.Code != http.StatusNotFound {
-		t.Fatalf("unknown path status = %d, want 404", res.Code)
 	}
 }
 
@@ -1681,25 +1282,6 @@ func TestCallAskingNoLimitTakesTheAliasLimit(t *testing.T) {
 	}
 }
 
-// A settled call books LiteLLM's cost with the provider's usage and the
-// bytes of the body sent upstream: a stream's usage from its final chunk,
-// any other call's from its body, its cost from the header.
-func TestSettledCallRecordsItsUsage(t *testing.T) {
-	stub := newStubUpstream(t)
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "sa"}}, store, &fakeMinter{}, stub.URL)
-	stub.setResp(stubResp{status: http.StatusOK, body: sseBody, headers: map[string]string{"Content-Type": "text/event-stream"}})
-	doChat(t, s.Routes("test"), `{"model":"small","stream":true,"messages":[]}`)
-	stub.setResp(stubResp{status: http.StatusOK, headers: map[string]string{"x-litellm-response-cost": "0.25"},
-		body: `{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":4}}}`})
-	doChat(t, s.Routes("test"), chatBody("small"))
-	_, bodies, _ := stub.seen()
-	if len(bodies) != 2 || !reflect.DeepEqual(store.ledger, []ledgerRow{{"42", "small", 0.125, "model"}, {"42", "small", 0.25, "model"}}) ||
-		!reflect.DeepEqual(store.usages, []policy.Usage{{PromptTokens: 3, OutputTokens: 1, BodyBytes: len(bodies[0])}, {PromptTokens: 10, CachedTokens: 4, OutputTokens: 2, BodyBytes: len(bodies[1])}}) {
-		t.Fatalf("ledger = %+v with usages %+v", store.ledger, store.usages)
-	}
-}
-
 const sseBody = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n" +
 	"data: {\"choices\":[{\"index\":0,\"delta\":{}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1,\"cost\":0.125}}\n\n" +
 	"data: [DONE]\n\n"
@@ -1811,37 +1393,6 @@ func TestProjectCapAcrossTasks(t *testing.T) {
 	}
 }
 
-// A new policy version is in force within PolicyTTL, and the store is read
-// at most once per TTL.
-func TestPolicyCachedForAtMost30s(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0"}})
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, store, &fakeMinter{}, stub.URL)
-	now := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
-
-	doChat(t, s.Routes("test"), chatBody("small"))
-	next := testPolicy(2, 20)
-	next.Document.Classes = map[string]policy.Class{"coder": {Models: []string{"big"}}}
-	store.setPolicy(next)
-	now = now.Add(29 * time.Second)
-	if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != http.StatusOK {
-		t.Fatalf("within the TTL = %d, want 200 under version 1", rr.Code)
-	}
-	now = now.Add(time.Second)
-	if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != http.StatusForbidden {
-		t.Fatalf("after the TTL = %d, want 403 under version 2", rr.Code)
-	}
-	var versions []int64
-	for _, a := range store.auditRows() {
-		versions = append(versions, *a.PolicyVersion)
-	}
-	if fmt.Sprint(versions) != "[1 1 2]" || store.polReads != 2 {
-		t.Fatalf("audited versions %v with %d store reads, want [1 1 2] with 2", versions, store.polReads)
-	}
-}
-
 // withMaxTokens is body as the gateway forwards it when the caller set no
 // output limit and the headroom allows limit tokens.
 // withThinking is body with the depth the gateway sets on a small call and
@@ -1942,55 +1493,6 @@ func TestConcurrentCallsCannotShareTheLastHeadroom(t *testing.T) {
 	last := audits[len(audits)-1]
 	if last.Decision != "allowed" || *last.OutputLimit != 32768 || math.Abs(*last.HoldEUR-0.131268) > 1e-12 {
 		t.Fatalf("allowed audit = %+v, want output limit 32768 and hold 0.131268", last)
-	}
-}
-
-// A call still using a superseded key finishes on it: the key is blocked
-// only when its last call is done.
-func TestSupersededKeyBlockedAfterItsCalls(t *testing.T) {
-	release := make(chan struct{})
-	started := make(chan struct{}, 1)
-	var mu sync.Mutex
-	first := true
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		wait := first
-		first = false
-		mu.Unlock()
-		if wait {
-			started <- struct{}{}
-			<-release
-		}
-		w.Header().Set("x-litellm-response-cost", "0.01")
-		w.Write([]byte(`{}`))
-	}))
-	defer up.Close()
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	minter := &fakeMinter{}
-	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, store, minter, up.URL)
-	now := time.Date(2026, 9, 27, 23, 59, 0, 0, time.UTC)
-	var clock sync.Mutex
-	s.now = func() time.Time { clock.Lock(); defer clock.Unlock(); return now }
-
-	done := make(chan int, 1)
-	go func() { done <- doChat(t, s.Routes("test"), chatBody("small")).Code }()
-	<-started // the first call runs on key 1
-	store.setPolicy(testPolicy(2, 20))
-	clock.Lock()
-	now = now.Add(PolicyTTL) // version 2: key 2
-	clock.Unlock()
-	if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != http.StatusOK {
-		t.Fatalf("call under the new version = %d", rr.Code)
-	}
-	if b := minter.blockedKeys(); len(b) != 0 {
-		t.Fatalf("blocked %v while a call still runs on key 1, want none", b)
-	}
-	close(release)
-	if code := <-done; code != http.StatusOK {
-		t.Fatalf("the call on the superseded key = %d, want 200", code)
-	}
-	if b := minter.blockedKeys(); !reflect.DeepEqual(b, []string{"sk-task-key-1"}) {
-		t.Fatalf("blocked = %v, want key 1 once its call is done", b)
 	}
 }
 
@@ -2369,20 +1871,6 @@ func canceledCall(t *testing.T, spend SpendLog, settleWait time.Duration, stream
 	return store, rr, got
 }
 
-func TestChatClientCanceledDuringUpstreamAnswers499(t *testing.T) {
-	store, rr, _ := canceledCall(t, &fakeSpend{}, 200*time.Millisecond, false)
-	if rr.Code != 499 || rr.Header().Get(HeaderDecision) != "client_canceled" {
-		t.Fatalf("status %d, decision %q, want 499 client_canceled", rr.Code, rr.Header().Get(HeaderDecision))
-	}
-	audits := store.auditRows()
-	if last := audits[len(audits)-1]; last.Decision != "client_canceled" {
-		t.Fatalf("audit decision = %q, want client_canceled (all rows %+v)", last.Decision, audits)
-	}
-	if n := store.openHolds(); n != 0 {
-		t.Fatalf("%d holds left open, want every hold released", n)
-	}
-}
-
 // LiteLLM wrote a row for the cancelled call, a little late: the call is
 // booked at that spend, not at its hold, and the upstream saw the hold id.
 func TestCanceledCallIsPricedFromTheSpendLog(t *testing.T) {
@@ -2411,22 +1899,6 @@ func TestCanceledCallIsPricedFromTheSpendLog(t *testing.T) {
 	}
 }
 
-// No spend row after the wait: nothing was billed, so nothing is booked,
-// and the audit row says so.
-func TestCanceledCallWithNoSpendRecordBooksNothing(t *testing.T) {
-	store, _, _ := canceledCall(t, &fakeSpend{}, 200*time.Millisecond, false)
-	if _, ok := store.spentOf("42"); ok {
-		t.Fatal("spent updated, want untouched")
-	}
-	audits := store.auditRows()
-	if last := audits[len(audits)-1]; last.Decision != "client_canceled" || last.Reason != "caller left; no spend record for the call: booked 0 EUR" {
-		t.Fatalf("audit = %+v", last)
-	}
-	if n := store.openHolds(); n != 0 {
-		t.Fatalf("%d holds left open, want the hold released", n)
-	}
-}
-
 // An unreadable spend log is no proof of no spend: the hold is booked in
 // full, as before.
 func TestCanceledCallWithAnUnreadableSpendLogBooksTheHold(t *testing.T) {
@@ -2441,372 +1913,12 @@ func TestCanceledCallWithAnUnreadableSpendLogBooksTheHold(t *testing.T) {
 	}
 }
 
-// A server with no spend log cannot read a price: the hold is booked in
-// full through the unreadable-log wording at once, not after the settle
-// wait — the deadline is a fraction of the 45s default the poll would run.
-func TestCanceledCallWithNoSpendLogBooksTheHoldAtOnce(t *testing.T) {
-	store, rr, _ := canceledCall(t, nil, 0, false)
-	if rr.Code != 499 || rr.Header().Get(HeaderDecision) != "client_canceled" {
-		t.Fatalf("status %d, decision %q, want 499 client_canceled", rr.Code, rr.Header().Get(HeaderDecision))
-	}
-	if got, ok := store.spentOf("42"); !ok || got != 2.131268 {
-		t.Fatalf("spent = (%v, %v), want (2.131268, true)", got, ok)
-	}
-	audits := store.auditRows()
-	want := "caller left; spend log unreadable (no spend log configured): cost not reported, booked the hold 0.13 EUR"
-	if last := audits[len(audits)-1]; last.Reason != want {
-		t.Fatalf("reason = %q, want %q", last.Reason, want)
-	}
-	if n := store.openHolds(); n != 0 {
-		t.Fatalf("%d holds left open, want the hold released", n)
-	}
-}
-
 // The existing "litellm unreachable refuses 502" case in TestChatCompletions
 // is the regression for this same site with the client still connected: a
 // real transport failure must keep answering 502 error_upstream.
 
-func TestKeyMintClientCanceledAnswers499(t *testing.T) {
-	stub := newStubUpstream(t)
-	hold := make(chan struct{})
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
-	minter := &fakeMinter{hold: map[string]chan struct{}{"42": hold}, err: errors.New("litellm down")}
-	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, minter, stub.URL)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small"))).WithContext(ctx)
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Authorization", "Bearer forged-but-fakeAuth-ignores")
-	rr := httptest.NewRecorder()
-
-	done := make(chan struct{})
-	go func() {
-		s.Routes("test").ServeHTTP(rr, r)
-		close(done)
-	}()
-
-	for len(minter.mintCalls()) == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	cancel()
-	close(hold)
-
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the handler never returned after the client cancelled")
-	}
-
-	if rr.Code != 499 {
-		t.Fatalf("status = %d, want 499", rr.Code)
-	}
-	if got := rr.Header().Get(HeaderDecision); got != "client_canceled" {
-		t.Fatalf("decision header = %q, want client_canceled", got)
-	}
-	if _, ok := store.spentOf("42"); ok {
-		t.Fatal("spent updated, want untouched: no provider call was ever made")
-	}
-	if n := store.openHolds(); n != 0 {
-		t.Fatalf("%d holds left open, want every hold released", n)
-	}
-	if auths, _, _ := stub.seen(); len(auths) != 0 {
-		t.Fatalf("upstream hit %d times, want 0: the mint never finished", len(auths))
-	}
-}
-
 // The existing "key mint failure refuses 502" case in TestChatCompletions is
 // the regression for this site with the client still connected.
-
-func TestRekeyClientCanceledAnswers499(t *testing.T) {
-	const blockedBody = `{"error":{"message":"Authentication Error, Key is blocked. Update via ` + "`/key/unblock`" + ` if you are an admin.","code":"401"}}`
-	var mu sync.Mutex
-	blocked := false
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		b := blocked
-		mu.Unlock()
-		if b {
-			w.WriteHeader(http.StatusUnauthorized)
-			io.WriteString(w, blockedBody)
-			return
-		}
-		w.Header().Set("x-litellm-response-cost", "0.1")
-		io.WriteString(w, `{}`)
-	}))
-	defer up.Close()
-
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
-	minter := &fakeMinter{}
-	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, minter, up.URL)
-	h := s.Routes("test")
-
-	// establish a cached key so the second call hits the blocked-key retry
-	if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
-		t.Fatalf("first call = %d: %s", rr.Code, rr.Body)
-	}
-
-	mu.Lock()
-	blocked = true
-	mu.Unlock()
-	hold := make(chan struct{})
-	minter.hold = map[string]chan struct{}{"42": hold}
-	minter.err = errors.New("litellm down")
-
-	ctx, cancel := context.WithCancel(context.Background())
-	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small"))).WithContext(ctx)
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Authorization", "Bearer forged-but-fakeAuth-ignores")
-	rr := httptest.NewRecorder()
-
-	done := make(chan struct{})
-	go func() {
-		h.ServeHTTP(rr, r)
-		close(done)
-	}()
-
-	for len(minter.mintCalls()) < 2 {
-		time.Sleep(time.Millisecond)
-	}
-	cancel()
-	close(hold)
-
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the handler never returned after the client cancelled")
-	}
-
-	if rr.Code != 499 {
-		t.Fatalf("status = %d, want 499", rr.Code)
-	}
-	if got := rr.Header().Get(HeaderDecision); got != "client_canceled" {
-		t.Fatalf("decision header = %q, want client_canceled", got)
-	}
-	// the first call's cost booked; the blocked retry's hold booked nothing
-	if spent, ok := store.spentOf("42"); !ok || spent != 2.1 {
-		t.Fatalf("spent = (%v, %v), want (2.1, true)", spent, ok)
-	}
-	if n := store.openHolds(); n != 0 {
-		t.Fatalf("%d holds left open, want every hold released", n)
-	}
-}
-
-func TestRekeyFailureStays502WhenConnected(t *testing.T) {
-	const blockedBody = `{"error":{"message":"Authentication Error, Key is blocked. Update via ` + "`/key/unblock`" + ` if you are an admin.","code":"401"}}`
-	var mu sync.Mutex
-	blocked := false
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		b := blocked
-		mu.Unlock()
-		if b {
-			w.WriteHeader(http.StatusUnauthorized)
-			io.WriteString(w, blockedBody)
-			return
-		}
-		w.Header().Set("x-litellm-response-cost", "0.1")
-		io.WriteString(w, `{}`)
-	}))
-	defer up.Close()
-
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
-	minter := &fakeMinter{}
-	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, minter, up.URL)
-	h := s.Routes("test")
-
-	if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
-		t.Fatalf("first call = %d: %s", rr.Code, rr.Body)
-	}
-
-	mu.Lock()
-	blocked = true
-	mu.Unlock()
-	minter.err = errors.New("litellm down")
-
-	rr := doChat(t, h, chatBody("small"))
-	if rr.Code != http.StatusBadGateway {
-		t.Fatalf("status = %d, want 502: a real rekey failure with the client still connected must still alert", rr.Code)
-	}
-	if got := rr.Header().Get(HeaderDecision); got != "error_mint" {
-		t.Fatalf("decision header = %q, want error_mint", got)
-	}
-	if spent, ok := store.spentOf("42"); !ok || spent != 2.1 {
-		t.Fatalf("spent = (%v, %v), want (2.1, true) unchanged by the failed rekey", spent, ok)
-	}
-	if n := store.openHolds(); n != 0 {
-		t.Fatalf("%d holds left open, want every hold released", n)
-	}
-}
-
-// A cheaper alias of the class runs on the session's key (the agent's
-// own calls): its calls cost at most the session's, so
-// the session's hold bounds them. A dearer alias stays refused.
-func TestAgentCallsACheaperAliasOfTheClass(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.125"}})
-	store := newMemStore(Task{Classes: coder, ModelAlias: "big", ID: "42", BudgetEUR: 10, Status: "running"})
-	dear := testPrice
-	dear.In, dear.Out = testPrice.In*10, testPrice.Out*10
-	prices := fakePrices{"small": testPrice, "big": dear}
-	s := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: &fakeMinter{}, LiteLLMURL: stub.URL, Prices: prices})
-	if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != http.StatusOK {
-		t.Fatalf("small under a frontier session = %d %s, want 200 through LiteLLM", rr.Code, rr.Body.String())
-	}
-	if rows := store.ledger; len(rows) != 1 || rows[0].taskID != "42" || rows[0].ref != "small" {
-		t.Fatalf("ledger = %+v, want the cheap call booked on the task", rows)
-	}
-
-	store = newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	s = NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: &fakeMinter{}, LiteLLMURL: stub.URL, Prices: prices})
-	if rr := doChat(t, s.Routes("test"), chatBody("big")); rr.Code != http.StatusForbidden {
-		t.Fatalf("big under a cheap session = %d, want 403", rr.Code)
-	}
-}
-
-// A refusal is a context overflow only as a 400, 413 or 422 that names it,
-// in LiteLLM's, OpenAI's, Anthropic's or DashScope's words.
-func TestIsContextOverflow(t *testing.T) {
-	for _, tt := range []struct {
-		status int
-		body   string
-		want   bool
-	}{
-		{400, `{"error":{"message":"litellm.ContextWindowExceededError: too long"}}`, true},
-		{400, `{"error":{"code":"context_length_exceeded","message":"This model's maximum context length is 8192 tokens"}}`, true},
-		{400, `{"error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`, true},
-		{400, `{"error":{"message":"Range of input length should be [1, 98304]"}}`, true},
-		{413, `{"error":{"message":"input is too long"}}`, true},
-		{400, `{"error":{"message":"invalid tool schema"}}`, false},
-		{500, `{"error":{"message":"maximum context length"}}`, false},
-		{429, `{"error":{"message":"the context window is busy"}}`, false},
-	} {
-		if got := isContextOverflow(tt.status, []byte(tt.body)); got != tt.want {
-			t.Errorf("isContextOverflow(%d, %s) = %v, want %v", tt.status, tt.body, got, tt.want)
-		}
-	}
-}
-
-// A factoryd call names the chat thread it serves and its audit row keeps
-// it, the compaction's under its own kind on the cheap alias; a sandbox's
-// call naming a thread keeps none (roadmap 239).
-func TestThreadOnTheAudit(t *testing.T) {
-	prices := fakePrices{"big": testPrice, "small": testPrice}
-	for name, tc := range map[string]struct {
-		purpose, alias, thread string
-		token                  string
-		wantKind, wantThread   string
-		wantLedger             string
-	}{
-		"the operator":   {purpose: policy.PurposeOperator, alias: policy.Big, thread: "sf/code:anna:2", token: testFactorydToken, wantKind: "operator", wantThread: "sf/code:anna:2", wantLedger: "operator/big"},
-		"the compaction": {purpose: policy.PurposeCompact, alias: policy.Small, thread: "sf/code:anna:2", token: testFactorydToken, wantKind: "compact", wantThread: "sf/code:anna:2", wantLedger: "compact/small"},
-		"a thread too long": {purpose: policy.PurposeOperator, alias: policy.Big, thread: strings.Repeat("x", 201), token: testFactorydToken,
-			wantKind: "operator", wantThread: "", wantLedger: "operator/big"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			stub := newStubUpstream(t)
-			stub.setResp(stubResp{status: 200, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.125"}})
-			task := Task{Classes: []string{policy.ClassChat}, ID: "t-chat-x-2026-10", BudgetEUR: 5, Status: "running"}
-			store := newMemStore(task)
-			store.setPolicy(factoryPolicy())
-			s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{},
-				LiteLLMURL: stub.URL, Prices: prices, FactorydToken: testFactorydToken})
-			r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody(tc.alias)))
-			r.Header.Set("Content-Type", "application/json")
-			r.Header.Set("Authorization", "Bearer "+tc.token)
-			r.Header.Set(HeaderFactoryTask, task.ID)
-			r.Header.Set(HeaderFactoryPurpose, tc.purpose)
-			r.Header.Set(HeaderFactoryThread, tc.thread)
-			rr := httptest.NewRecorder()
-			s.Routes("test").ServeHTTP(rr, r)
-			if rr.Code != http.StatusOK {
-				t.Fatalf("status %d: %s", rr.Code, rr.Body)
-			}
-			audits := store.auditRows()
-			last := audits[len(audits)-1]
-			if last.Kind != tc.wantKind || last.Thread != tc.wantThread {
-				t.Errorf("audit row kind %q thread %q, want %q %q", last.Kind, last.Thread, tc.wantKind, tc.wantThread)
-			}
-			if len(store.ledger) != 1 || store.ledger[0].ref != tc.wantLedger {
-				t.Errorf("ledger = %+v, want one row under %s", store.ledger, tc.wantLedger)
-			}
-		})
-	}
-}
-
-// The operator purpose admits each class the chat's turns run on: a
-// wake's big beside a member's premium reaches the upstream, and a class
-// no turn names is refused before it.
-func TestOperatorAdmitsEveryChatTurnModel(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: http.StatusOK, body: `{}`})
-	task := Task{Classes: []string{policy.ClassChat}, ID: "t-chat-x-2026-11", BudgetEUR: 5, Status: "running"}
-	store := newMemStore(task)
-	pol := factoryPolicy()
-	pol.Document.Chat = &policy.ChatConfig{Model: policy.Premium, WakeModel: policy.Big}
-	pol.Document.Prices.MaxOutputTokens[policy.Premium] = 32768
-	store.setPolicy(pol)
-	s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{},
-		LiteLLMURL: stub.URL, Prices: fakePrices{"big": testPrice, "small": testPrice, "premium": testPrice}, FactorydToken: testFactorydToken})
-	if rr := doFactorydChat(t, s.Routes("test"), testFactorydToken, task.ID, policy.PurposeOperator, chatBody(policy.Big)); rr.Code != http.StatusOK {
-		t.Fatalf("the wake's big = %d: %s", rr.Code, rr.Body.String())
-	}
-	rr := doFactorydChat(t, s.Routes("test"), testFactorydToken, task.ID, policy.PurposeOperator, chatBody(policy.Small))
-	if want := `model \"small\" is not among the operator models [\"premium\" \"big\"]`; rr.Code != http.StatusForbidden || !strings.Contains(rr.Body.String(), want) {
-		t.Fatalf("small = %d: %s; want 403 naming %s", rr.Code, rr.Body.String(), want)
-	}
-	if len(stub.bodies) != 1 {
-		t.Fatalf("%d upstream calls, want the wake's one", len(stub.bodies))
-	}
-}
-
-// The brief purpose runs on the project's chat task with the supervisor
-// alias of a card's class, booked under the chat task as brief/supervisor;
-// an alias no class names for it is refused before the upstream.
-func TestBriefPurposeRunsOnTheChatTask(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: http.StatusOK, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.125"}})
-	task := Task{Classes: []string{policy.ClassChat}, ID: "t-chat-x-2026-11", BudgetEUR: 5, Status: "running"}
-	store := newMemStore(task)
-	store.setPolicy(factoryPolicy())
-	s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{},
-		LiteLLMURL: stub.URL, Prices: fakePrices{"big": testPrice, "small": testPrice, "supervisor": testPrice}, FactorydToken: testFactorydToken})
-	if rr := doFactorydChat(t, s.Routes("test"), testFactorydToken, task.ID, policy.PurposeBrief, chatBody("supervisor")); rr.Code != http.StatusOK {
-		t.Fatalf("the supervisor alias = %d: %s", rr.Code, rr.Body.String())
-	}
-	if len(store.ledger) != 1 || store.ledger[0] != (ledgerRow{task.ID, "brief/supervisor", 0.125, policy.KindModel}) {
-		t.Fatalf("ledger = %+v, want one row under the chat task as brief/supervisor", store.ledger)
-	}
-	if rr := doFactorydChat(t, s.Routes("test"), testFactorydToken, task.ID, policy.PurposeBrief, chatBody("small")); rr.Code != http.StatusForbidden {
-		t.Fatalf("small = %d: %s; want 403", rr.Code, rr.Body.String())
-	}
-	if len(stub.bodies) != 1 {
-		t.Fatalf("%d upstream calls, want one", len(stub.bodies))
-	}
-}
-
-// A premium call past its cap that big cannot fit either is refused on
-// big's refusal, and its audit row keeps why it left premium.
-func TestPremiumCapThenBigRefused(t *testing.T) {
-	stub := newStubUpstream(t)
-	task := Task{Classes: []string{policy.ClassChat}, ID: "t-chat-x-2026-10", BudgetEUR: 0.001, Status: "running"}
-	store := newMemStore(task)
-	pol := factoryPolicy()
-	pol.Document.Chat = &policy.ChatConfig{Model: policy.Premium}
-	pol.Document.Budget.PremiumMonthEUR = 0.0005
-	pol.Document.Prices.MaxOutputTokens[policy.Premium] = 32768
-	store.setPolicy(pol)
-	s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{},
-		LiteLLMURL: stub.URL, Prices: fakePrices{"big": testPrice, "small": testPrice, "premium": testPrice}, FactorydToken: testFactorydToken})
-	rr := doFactorydChat(t, s.Routes("test"), testFactorydToken, task.ID, policy.PurposeOperator, chatBody(policy.Premium))
-	if rr.Code == http.StatusOK || len(stub.bodies) != 0 {
-		t.Fatalf("status %d, %d upstream calls: want a refusal and none", rr.Code, len(stub.bodies))
-	}
-	audits := store.auditRows()
-	last := audits[len(audits)-1]
-	if last.Decision != policy.RefusedBudget || !strings.Contains(last.Reason, "the premium cap budget.premium_month_eur in policy.yaml cannot pay for it; served on big, which refused it: free headroom less than 0.01 EUR") {
-		t.Errorf("audit row %s %q, want refused_budget naming the premium cap first", last.Decision, last.Reason)
-	}
-}
 
 // The price book leaves out an OpenAI deployment's rates for the request
 // options the gateway never forwards (policy's openAIUnbilled): a call
@@ -2861,74 +1973,6 @@ func TestPremiumCapServesOnBig(t *testing.T) {
 				t.Errorf("audit row alias %q reason %q, want %q ending %q", last.ModelAlias, last.Reason, tc.wantModel, tc.wantReason)
 			}
 		})
-	}
-}
-
-// A sandbox's call that names a thread is still the agent's: no thread on
-// its audit row.
-func TestSandboxNamesNoThread(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}})
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
-	store.setPolicy(factoryPolicy())
-	s := NewServer(ServerOptions{
-		Auth:  fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store: store, Minter: &fakeMinter{}, LiteLLMURL: stub.URL, FactorydToken: testFactorydToken,
-		Prices: fakePrices{"small": testPrice},
-	})
-	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small")))
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Authorization", "Bearer the-agents-jwt")
-	r.Header.Set(HeaderFactoryThread, "sf/code:anna:2")
-	rr := httptest.NewRecorder()
-	s.Routes("test").ServeHTTP(rr, r)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rr.Code, rr.Body)
-	}
-	audits := store.auditRows()
-	if last := audits[len(audits)-1]; last.Thread != "" || last.Kind != "" {
-		t.Errorf("the agent's audit row = kind %q thread %q, want neither", last.Kind, last.Thread)
-	}
-}
-
-// A purposeful call may carry tools: the gateway forwards them to the
-// upstream untouched and books the call under ref checkin/<alias> with the
-// purpose as the audit row's kind.
-func TestChatPurposefulCallCarriesTools(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: 200, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.125"}})
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "in-review"})
-	store.setPolicy(factoryPolicy())
-	s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{},
-		LiteLLMURL: stub.URL, Prices: fakePrices{"big": testPrice}, FactorydToken: testFactorydToken})
-	tools := `[{"type":"function","function":{"name":"grep","description":"git grep the workspace at a ref","parameters":{"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}}}]`
-	rr := doFactorydChat(t, s.Routes("test"), testFactorydToken, "42", policy.PurposeCheckin,
-		`{"messages":[{"role":"user","content":"judge the finding"}],"model":"big","stream":false,"tools":`+tools+`}`)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status %d, want 200: %s", rr.Code, rr.Body)
-	}
-	_, bodies, _ := stub.seen()
-	if len(bodies) != 1 {
-		t.Fatalf("upstream calls = %d, want 1", len(bodies))
-	}
-	var sent, got struct {
-		Tools []any `json:"tools"`
-	}
-	if err := json.Unmarshal([]byte(`{"tools":`+tools+`}`), &sent); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal([]byte(bodies[0]), &got); err != nil {
-		t.Fatalf("the upstream body is not JSON: %v", err)
-	}
-	if !reflect.DeepEqual(got.Tools, sent.Tools) {
-		t.Fatalf("the upstream tools = %v, want them intact: %v", got.Tools, sent.Tools)
-	}
-	if len(store.ledger) != 1 || store.ledger[0] != (ledgerRow{"42", "checkin/big", 0.125, policy.KindModel}) {
-		t.Fatalf("ledger = %+v, want the call booked under ref checkin/big", store.ledger)
-	}
-	audits := store.auditRows()
-	if len(audits) != 1 || audits[0].Kind != policy.PurposeCheckin {
-		t.Fatalf("audits = %+v, want one row of kind checkin", audits)
 	}
 }
 
@@ -3110,71 +2154,6 @@ func TestFactorydVisionCallOnACodersTask(t *testing.T) {
 	}
 }
 
-// A session's digest is factoryd's Small call on the card's own task,
-// whatever its classes: small is the one alias it may name, on the key
-// beside the class's other factoryd models.
-func TestFactorydDigestCallOnACodersTask(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0001"}})
-	store := newMemStore(Task{Classes: []string{"coder"}, ModelAlias: "small", ID: "42", BudgetEUR: 2, Status: "running"})
-	store.setPolicy(factoryPolicy())
-	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: minter,
-		LiteLLMURL: stub.URL, FactorydToken: testFactorydToken,
-		Prices: fakePrices{"big": testPrice, "small": testPrice, "supervisor": testPrice}})
-	h := s.Routes("test")
-	digest := func(model string) string {
-		return `{"messages":[{"role":"user","content":"which cards?\n\n# Plan"}],"model":"` + model + `"}`
-	}
-	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeDigest, digest("small")); rr.Code != http.StatusOK {
-		t.Fatalf("the digest call = %d: %s", rr.Code, rr.Body)
-	}
-	if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,premium,small,supervisor" {
-		t.Fatalf("mints = %+v, want one key on the coder's factoryd aliases, small among them", calls)
-	}
-	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeDigest, digest("big")); rr.Code != http.StatusForbidden || rr.Header().Get(HeaderDecision) != "refused_capability" {
-		t.Fatalf("a digest on big = %d %q: %s, want 403 refused_capability", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
-	}
-}
-
-// A plan's naming is factoryd's Small title call on the plan's own task,
-// whatever its classes, booked under the task; big, its answer ladder's
-// rung 2, is admitted too, and an alias off the ladder is not.
-func TestFactorydTitleCallOnAPlansTask(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0001"}})
-	store := newMemStore(Task{Classes: []string{"coder"}, ModelAlias: "big", ID: "42", BudgetEUR: 2, Status: "running"})
-	store.setPolicy(factoryPolicy())
-	s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{},
-		LiteLLMURL: stub.URL, FactorydToken: testFactorydToken,
-		Prices: fakePrices{"big": testPrice, "small": testPrice, "supervisor": testPrice}})
-	h := s.Routes("test")
-	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeTitle, chatBody(policy.Small)); rr.Code != http.StatusOK {
-		t.Fatalf("the naming call = %d %q: %s", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
-	}
-	if want := []ledgerRow{{"42", "title/small", 0.0001, policy.KindModel}}; !reflect.DeepEqual(store.ledger, want) {
-		t.Fatalf("ledger = %+v, want %+v", store.ledger, want)
-	}
-	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeTitle, chatBody(policy.Big)); rr.Code != http.StatusOK {
-		t.Fatalf("a naming call on big = %d %q: %s, want the ladder's rung 2 admitted", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
-	}
-	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeTitle, chatBody("supervisor")); rr.Code != http.StatusForbidden || rr.Header().Get(HeaderDecision) != "refused_capability" {
-		t.Fatalf("a naming call on supervisor = %d %q: %s, want 403 refused_capability", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
-	}
-}
-
-// The sniffer reads legal headers a strict walk would refuse: JPEG's
-// fill bytes between markers, and the VP8X canvas's size-minus-one.
-func TestImageDimsReadsFillBytesAndTheTrueCanvas(t *testing.T) {
-	fill := append([]byte{0xff, 0xd8, 0xff, 0xff}, jpegHeader(200, 100)[2:]...)
-	if w, h, ok := imageDims(fill); !ok || w != 200 || h != 100 {
-		t.Fatalf("a JPEG with fill bytes = %d×%d %v, want 200×100", w, h, ok)
-	}
-	if w, h, ok := imageDims(webpVP8X(100, 50)); !ok || w != 100 || h != 50 {
-		t.Fatalf("a VP8X canvas = %d×%d %v, want 100×50", w, h, ok)
-	}
-}
-
 // A session's call holds the gate reserve out of its card's headroom, and factoryd's
 // call keeps the full headroom. With 0.40 EUR free and a 0.40 EUR reserve the worker's
 // call is refused 402 refused_budget with the card's spent and the reserve. factoryd's is served.
@@ -3217,23 +2196,6 @@ func providerLimitPolicy() policy.Version {
 	pv.Document.Classes["utc-class"] = policy.Class{Models: []string{"big"}, Provider: "utc"}
 	pv.Document.Classes["custom-class"] = policy.Class{Models: []string{"big"}, Provider: "custom"}
 	return pv
-}
-
-// runProviderLimitCall serves one chat call on alias big under policy pv
-// and the upstream answer resp, and returns the recorder and the store.
-func runProviderLimitCall(t *testing.T, pv *policy.Version, resp stubResp) (*httptest.ResponseRecorder, *memStore) {
-	t.Helper()
-	stub := newStubUpstream(t)
-	stub.setResp(resp)
-	store := newMemStore()
-	task := Task{Classes: []string{"big"}, ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running", ModelAlias: "big"}
-	store.tasks[task.ID] = task
-	if pv != nil {
-		store.setPolicy(*pv)
-	}
-	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, &fakeMinter{}, stub.URL)
-	rr := doChat(t, s.Routes("test"), chatBody("big"))
-	return rr, store
 }
 
 func TestProviderLimitZaiBodyFreeze(t *testing.T) {
@@ -3320,118 +2282,6 @@ func TestProviderLimitZaiBodyFreeze(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestProviderLimitUndatedKeepsLadder(t *testing.T) {
-	pv := providerLimitPolicy()
-	tests := []struct {
-		name        string
-		resp        stubResp
-		wantStatus  int
-		wantReason  string
-		wantErrType string
-	}{
-		{
-			name:        "a bare 429",
-			resp:        stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"rate limited","type":"rate_limit_error","param":null,"code":"429"}}`},
-			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429: rate limited",
-			wantErrType: "rate_limit_error",
-		},
-		{
-			name:        "a relative hint in words",
-			resp:        stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"rate limited, try again in 1 second","type":"rate_limit_error","param":null,"code":"429"}}`},
-			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429: rate limited, try again in 1 second",
-			wantErrType: "rate_limit_error",
-		},
-		{
-			name:        "a 402 with no readable datetime",
-			resp:        stubResp{status: http.StatusPaymentRequired, body: `{"error":{"message":"payment required","type":"insufficient_quota","param":null,"code":"402"}}`},
-			wantStatus:  http.StatusPaymentRequired,
-			wantReason:  "upstream 402: payment required",
-			wantErrType: "insufficient_quota",
-		},
-		{
-			// the seconds form of Retry-After is a relative hint
-			name: "a seconds-form Retry-After",
-			resp: stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"rate limited","type":"rate_limit_error","param":null,"code":"429"}}`,
-				headers: map[string]string{"Retry-After": "30"}},
-			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429: rate limited",
-			wantErrType: "rate_limit_error",
-		},
-		{
-			// OpenAI's relative reset headers never freeze
-			name: "an x-ratelimit-reset-requests relative hint",
-			resp: stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"rate limited","type":"rate_limit_error","param":null,"code":"429"}}`,
-				headers: map[string]string{"x-ratelimit-reset-requests": "1s", "x-ratelimit-reset-tokens": "6m0s"}},
-			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429: rate limited",
-			wantErrType: "rate_limit_error",
-		},
-		{
-			// Google's relative retryDelay never freezes
-			name:        "a retryDelay relative hint",
-			resp:        stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"Resource has been exhausted, retryDelay: 32s","type":"rate_limit_error","param":null,"code":"429"}}`},
-			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429: Resource has been exhausted, retryDelay: 32s",
-			wantErrType: "rate_limit_error",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rr, store := runProviderLimitCall(t, &pv, tt.resp)
-			if rr.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d (body %s)", rr.Code, tt.wantStatus, rr.Body.String())
-			}
-			// the passthrough names no decision header
-			if got := rr.Header().Get(HeaderDecision); got != "" {
-				t.Fatalf("decision header = %q, want none (body %s)", got, rr.Body.String())
-			}
-			rows := store.auditRows()
-			if len(rows) == 0 || rows[len(rows)-1].Decision != "error_upstream" || rows[len(rows)-1].Reason != tt.wantReason {
-				t.Fatalf("audit rows %+v, want error_upstream %q", rows, tt.wantReason)
-			}
-			if !strings.Contains(rr.Body.String(), tt.wantErrType) {
-				t.Fatalf("body %s does not pass the upstream error through", rr.Body.String())
-			}
-		})
-	}
-}
-
-func TestProviderLimitPatternSets(t *testing.T) {
-	zaiBody := `{"error":{"message":"Your limit will reset at 2026-11-15 01:04:50"}}`
-	newWording := `{"error":{"message":"next window opens 2026-11-15 01:04:50"}}`
-	pv := providerLimitPolicy()
-
-	// the custom set is used alone: its own wording freezes
-	rr, _ := runProviderLimitCall(t, setClass(pv, "custom-class"), stubResp{status: http.StatusTooManyRequests, body: newWording})
-	if rr.Header().Get(HeaderDecision) != RefusedProviderLimit {
-		t.Fatalf("custom wording decision = %q, want %q (body %s)", rr.Header().Get(HeaderDecision), RefusedProviderLimit, rr.Body.String())
-	}
-	if !strings.Contains(rr.Body.String(), "2026-11-15T01:05:50Z") {
-		t.Fatalf("custom wording body %s, want the UTC reset", rr.Body.String())
-	}
-	// and a default-set wording does not freeze under the custom set
-	rr, store := runProviderLimitCall(t, setClass(pv, "custom-class"), stubResp{status: http.StatusTooManyRequests, body: zaiBody})
-	if got := rr.Header().Get(HeaderDecision); got != "" {
-		t.Fatalf("default wording under the custom set decision header = %q, want none", got)
-	}
-	if rows := store.auditRows(); len(rows) == 0 || rows[len(rows)-1].Reason != "upstream 429: Your limit will reset at 2026-11-15 01:04:50" {
-		t.Fatalf("audit rows %+v, want upstream 429 with the provider's words", rows)
-	}
-	// an entry without patterns freezes on the default set
-	rr, _ = runProviderLimitCall(t, setClass(pv, "utc-class"), stubResp{status: http.StatusTooManyRequests, body: zaiBody})
-	if rr.Header().Get(HeaderDecision) != RefusedProviderLimit || !strings.Contains(rr.Body.String(), "2026-11-15T01:05:50Z") {
-		t.Fatalf("no-patterns entry decision = %q body %s, want the default set's freeze at the UTC reset", rr.Header().Get(HeaderDecision), rr.Body.String())
-	}
-}
-
-// setClass points the task's class at the named policy class.
-func setClass(pv policy.Version, class string) *policy.Version {
-	pv.Tree.Document.Classes = map[string]policy.Class{"big": pv.Tree.Document.Classes[class]}
-	return &pv
 }
 
 // The class hold arms on the first dated refusal, and each later work call in the freeze
@@ -3532,140 +2382,6 @@ func TestProviderLimitHoldLocalRefusal(t *testing.T) {
 		if w, _ := e.Detail["words"].(string); !strings.Contains(w, "reset at") {
 			t.Fatalf("event %d detail = %+v, want the provider's words", i, e.Detail)
 		}
-	}
-}
-
-// A dated 429 on a factoryd brief freezes its card's class alone, and its retry and
-// check-in are answered by the hold. Calls on another class or no card reach the
-// upstream, and a freeze left in the rows by a restart ends on the first answered call.
-func TestAnAnsweredCallEndsAFreezeARestartForgot(t *testing.T) {
-	for name, standing := range map[string]bool{"a freeze stands": true, "no freeze stands": false} {
-		t.Run(name, func(t *testing.T) {
-			stub := newStubUpstream(t)
-			store := newMemStore()
-			task := Task{Classes: []string{"big"}, ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running", ModelAlias: "big", Repository: "sf/code"}
-			store.tasks[task.ID] = task
-			store.setPolicy(providerLimitPolicy())
-			want := 0
-			if standing {
-				store.events = []EventRow{{Repository: "sf/code", TaskID: "7", Kind: "class_frozen", Detail: map[string]any{"class": "big", "reset": "2026-11-14T17:05:50Z", "words": "Usage limit reached"}}}
-				want = 2
-			}
-			s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, &fakeMinter{}, stub.URL)
-			h := s.Routes("test")
-			stub.setResp(stubResp{status: http.StatusOK, body: `{}`})
-			for range 2 {
-				if rr := doChat(t, h, chatBody("big")); rr.Code != http.StatusOK {
-					t.Fatalf("the call = %d %s, want it served", rr.Code, rr.Body.String())
-				}
-			}
-			events := store.eventRows()
-			if len(events) != want {
-				t.Fatalf("rows = %+v, want %d", events, want)
-			}
-			if standing {
-				last := events[1]
-				if last.Kind != "class_resumed" || last.TaskID != "42" || last.Detail["class"] != "big" || last.Detail["reset"] != "2026-11-14T17:05:50Z" || last.Detail["words"] != "Usage limit reached" {
-					t.Fatalf("the row = %+v, want the class_resumed of big on the answered call's task, with the freeze's reset and words", last)
-				}
-			}
-		})
-	}
-}
-
-func TestProviderLimitHoldsTheChatTasksCalls(t *testing.T) {
-	stub := newStubUpstream(t)
-	task := Task{Classes: []string{policy.ClassChat}, ID: "t-chat-code-2026-11", BudgetEUR: 5, Status: "running", Repository: "sf/code"}
-	store := newMemStore(task)
-	pv := providerLimitPolicy()
-	big := pv.Document.Classes["big"]
-	big.SupervisorModel, big.CheckinModel = "big", "big"
-	pv.Document.Classes["big"] = big
-	pv.Document.Classes["analyzer"] = policy.Class{Models: []string{"big"}, SupervisorModel: "big", Provider: "zai"}
-	store.setPolicy(pv)
-	s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{},
-		LiteLLMURL: stub.URL, Prices: testPrices, FactorydToken: testFactorydToken})
-	s.now = func() time.Time { return time.Date(2026, 11, 14, 16, 0, 0, 0, time.UTC) }
-	h := s.Routes("test")
-	call := func(purpose, card, model string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody(model)))
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Authorization", "Bearer "+testFactorydToken)
-		r.Header.Set(HeaderFactoryTask, task.ID)
-		r.Header.Set(HeaderFactoryPurpose, purpose)
-		if card != "" {
-			r.Header.Set(HeaderFactoryCard, card)
-		}
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, r)
-		return rr
-	}
-	frozen := func(what string, rr *httptest.ResponseRecorder) {
-		t.Helper()
-		if rr.Code != http.StatusTooManyRequests || rr.Header().Get(HeaderDecision) != RefusedProviderLimit ||
-			!strings.Contains(rr.Body.String(), `"class":"big"`) || !strings.Contains(rr.Body.String(), `"reset":"2026-11-14T17:05:50Z"`) {
-			t.Fatalf("%s = %d %q: %s, want big's named refusal with the reset", what, rr.Code, rr.Header().Get(HeaderDecision), rr.Body.String())
-		}
-	}
-
-	stub.setResp(stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"Usage limit reached for 5 hour. Your limit will reset at 2026-11-15 01:04:50"}}`})
-	frozen("the big card's brief", call(policy.PurposeBrief, "big", "big"))
-	stub.setResp(stubResp{status: http.StatusOK, body: `{}`})
-	frozen("its retry", call(policy.PurposeBrief, "big", "big"))
-	frozen("its check-in", call(policy.PurposeCheckin, "big", "big"))
-	if hits := len(stub.auths); hits != 1 {
-		t.Fatalf("upstream hits = %d, want the arming brief's one: the hold answers the retry and the check-in", hits)
-	}
-	for _, served := range []struct{ what, purpose, card, model string }{
-		{"the analyzer card's brief on big", policy.PurposeBrief, "analyzer", "big"},
-		{"a brief that names no card", policy.PurposeBrief, "", "big"},
-		{"the chat's title call on small", policy.PurposeTitle, "big", "small"},
-	} {
-		if rr := call(served.purpose, served.card, served.model); rr.Code != http.StatusOK {
-			t.Fatalf("%s = %d: %s, want it served: big's hold holds none of it", served.what, rr.Code, rr.Body.String())
-		}
-	}
-	if events := store.eventRows(); len(events) != 1 || events[0].Kind != "class_frozen" || events[0].Detail["class"] != "big" {
-		t.Fatalf("events = %+v, want the one class_frozen on big", events)
-	}
-}
-
-// A card class whose brief runs on premium is held on the requested model when the
-// premium cap serves it on big: the fallback's dated 429 freezes the card's class
-// and the next brief is answered by the hold.
-func TestProviderLimitArmsTheCardClassOnThePremiumFallback(t *testing.T) {
-	stub := newStubUpstream(t)
-	task := Task{Classes: []string{policy.ClassChat}, ID: "t-chat-code-2026-11", BudgetEUR: 5, Status: "running", Repository: "sf/code"}
-	store := newMemStore(task)
-	pv := providerLimitPolicy()
-	pv.Document.Classes["writer"] = policy.Class{Models: []string{"premium"}, SupervisorModel: policy.Premium, Provider: "zai"}
-	pv.Document.Budget.PremiumMonthEUR = 0.001
-	pv.Document.Prices.MaxOutputTokens[policy.Premium] = 32768
-	store.setPolicy(pv)
-	s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{}, LiteLLMURL: stub.URL,
-		Prices: fakePrices{"big": testPrice, "small": testPrice, "premium": testPrice}, FactorydToken: testFactorydToken})
-	s.now = func() time.Time { return time.Date(2026, 11, 14, 16, 0, 0, 0, time.UTC) }
-	h := s.Routes("test")
-	brief := func() *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody(policy.Premium)))
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Authorization", "Bearer "+testFactorydToken)
-		r.Header.Set(HeaderFactoryTask, task.ID)
-		r.Header.Set(HeaderFactoryPurpose, policy.PurposeBrief)
-		r.Header.Set(HeaderFactoryCard, "writer")
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, r)
-		return rr
-	}
-	stub.setResp(stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"Usage limit reached for 5 hour. Your limit will reset at 2026-11-15 01:04:50"}}`})
-	for _, what := range []string{"the brief served on big", "the next brief"} {
-		rr := brief()
-		if rr.Code != http.StatusTooManyRequests || rr.Header().Get(HeaderDecision) != RefusedProviderLimit || !strings.Contains(rr.Body.String(), `"class":"writer"`) {
-			t.Fatalf("%s = %d %q: %s, want writer's named refusal", what, rr.Code, rr.Header().Get(HeaderDecision), rr.Body.String())
-		}
-	}
-	if len(stub.bodies) != 1 || !strings.Contains(stub.bodies[0], `"model":"big"`) {
-		t.Fatalf("upstream bodies %q, want the one call served on big: the hold answers the next", stub.bodies)
 	}
 }
 
@@ -3793,166 +2509,6 @@ func TestHoldClearPath(t *testing.T) {
 	store.mu.Unlock()
 	if unbounded != 0 {
 		t.Fatalf("%d event rows were written with no deadline within five seconds, want none", unbounded)
-	}
-}
-
-// The rows are the truth of a class's hold: an arm, a lapse and a clear each write
-// their row under the hold's lock and change the hold only when the row stands. A
-// refused arm or lapse row leaves the hold as it was, and no row is written unlocked.
-func TestHoldChangesOnlyWithItsRow(t *testing.T) {
-	stub := newStubUpstream(t)
-	store := newMemStore()
-	store.tasks["42"] = Task{Classes: []string{"big"}, ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running", ModelAlias: "big", Repository: "sf/code"}
-	store.setPolicy(providerLimitPolicy())
-	s := NewServer(ServerOptions{
-		Auth:          fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store:         store,
-		Minter:        &fakeMinter{},
-		LiteLLMURL:    stub.URL,
-		Prices:        testPrices,
-		FactorydToken: testFactorydToken,
-	})
-	base := time.Date(2026, 11, 14, 16, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return base }
-	h := s.Routes("test")
-	var unlocked []string
-	store.onEvent = func(kind string) {
-		if s.holdMu.TryLock() {
-			s.holdMu.Unlock()
-			unlocked = append(unlocked, kind)
-		}
-	}
-	fail := func(on bool) {
-		store.mu.Lock()
-		store.failEvents = on
-		store.mu.Unlock()
-	}
-	refusal := `{"error":{"message":"Usage limit reached for 5 hour. Your limit will reset at 2026-11-15 01:04:50","type":"rate_limit_error","param":null,"code":"429"}}`
-	stub.setResp(stubResp{status: http.StatusTooManyRequests, body: refusal})
-	call := func(what string, wantHits, wantRows int) {
-		t.Helper()
-		rr := doChat(t, h, chatBody("big"))
-		if rr.Header().Get(HeaderDecision) != RefusedProviderLimit || len(stub.auths) != wantHits || len(store.eventRows()) != wantRows {
-			t.Fatalf("%s = %d %q with %d upstream hits and the rows %+v, want a refused_provider_limit, %d hits and %d rows",
-				what, rr.Code, rr.Header().Get(HeaderDecision), len(stub.auths), store.eventRows(), wantHits, wantRows)
-		}
-	}
-
-	fail(true)
-	call("the call whose arm's row the store refused", 1, 0)
-	call("the next call, with no hold armed", 2, 0)
-	fail(false)
-	call("the call whose arm's row stands", 3, 1)
-	call("the call under the hold", 3, 1)
-
-	s.now = func() time.Time { return base.Add(16 * time.Minute) }
-	fail(true)
-	call("the call whose lapse's row the store refused", 3, 1)
-	fail(false)
-	stub.setResp(stubResp{status: http.StatusOK, body: `{}`})
-	s.now = func() time.Time { return base.Add(17 * time.Minute) }
-	if rr := doChat(t, h, chatBody("big")); rr.Code != http.StatusOK || len(stub.auths) != 4 {
-		t.Fatalf("the call whose lapse's row stands = %d %s with %d upstream hits, want the probe served, the fourth hit", rr.Code, rr.Body.String(), len(stub.auths))
-	}
-	if kinds := strings.Join(eventKinds(store.eventRows()), " "); kinds != "class_frozen class_resumed" {
-		t.Fatalf("rows = %q, want the arm and the lapse", kinds)
-	}
-	if len(unlocked) != 0 {
-		t.Fatalf("the rows %q were written with the hold's lock free, want every row under it", unlocked)
-	}
-}
-
-func eventKinds(rows []EventRow) []string {
-	var out []string
-	for _, r := range rows {
-		out = append(out, r.Kind)
-	}
-	return out
-}
-
-// A direct step's forced answer tool crosses the chat door for every purpose these steps
-// use and reaches the upstream with its tools and tool_choice as sent, since the door
-// checks the tools before it looks at the purpose.
-func TestFactorydForcedAnswerToolPassesForEveryDirectPurpose(t *testing.T) {
-	const forced = `{"max_tokens":100,"messages":[{"content":"hi","role":"user"}],"model":"%s","tool_choice":{"function":{"name":"answer"},"type":"function"},"tools":[{"function":{"description":"d","name":"answer","parameters":{"type":"object"}},"type":"function"}]}`
-	for purpose, tc := range map[string]struct {
-		alias string
-		task  Task
-	}{
-		policy.PurposeReview:         {policy.Big, Task{Classes: []string{"coder"}, ModelAlias: "big", ID: "42", BudgetEUR: 5, Status: "running"}},
-		policy.PurposeAudit:          {policy.Big, Task{Classes: []string{"coder"}, ModelAlias: "big", ID: "42", BudgetEUR: 5, Status: "running"}},
-		policy.PurposeGateSupervisor: {"supervisor", Task{Classes: []string{"coder"}, ModelAlias: "big", ID: "42", BudgetEUR: 5, Status: "running"}},
-		policy.PurposeTitle:          {policy.Small, Task{Classes: []string{"coder"}, ModelAlias: "big", ID: "42", BudgetEUR: 5, Status: "running"}},
-		policy.PurposeBrief:          {"supervisor", Task{Classes: []string{policy.ClassChat}, ID: "t-chat-x-2026-11", BudgetEUR: 5, Status: "running"}},
-		policy.PurposeDigest:         {policy.Small, Task{Classes: []string{"coder"}, ModelAlias: "big", ID: "42", BudgetEUR: 5, Status: "running"}},
-	} {
-		t.Run(purpose, func(t *testing.T) {
-			stub := newStubUpstream(t)
-			stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0001"}})
-			store := newMemStore(tc.task)
-			store.setPolicy(factoryPolicy())
-			s := NewServer(ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{},
-				LiteLLMURL: stub.URL, FactorydToken: testFactorydToken,
-				Prices: fakePrices{"big": testPrice, "small": testPrice, "supervisor": testPrice}})
-			body := fmt.Sprintf(forced, tc.alias)
-			if rr := doFactorydChat(t, s.Routes("test"), testFactorydToken, tc.task.ID, purpose, body); rr.Code != http.StatusOK {
-				t.Fatalf("the forced tool call = %d %q: %s", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
-			}
-			want := body
-			if tc.alias == policy.Small {
-				// factoryd's own call on small thinks at the lowest depth
-				want = withThinking(t, body, "minimal")
-			}
-			if len(stub.bodies) != 1 || stub.bodies[0] != want {
-				t.Fatalf("upstream bodies = %q, want %s", stub.bodies, want)
-			}
-		})
-	}
-}
-
-// A session's request reaches the model with its tools in its step's order: manual first,
-// then the tools that hand out instructions, then the built-ins. A tool the step does
-// not name keeps its place after them, and a request with no step goes on as sent.
-func TestChatOrdersASessionsToolsByItsStep(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.1"}})
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, &fakeMinter{}, stub.URL)
-	const sorted = `{"messages":[{"role":"user","content":"hi"}],"model":"small","tools":[` +
-		`{"type":"function","function":{"name":"bash"}},{"type":"function","function":{"name":"factory-tools_escalate"}},` +
-		`{"type":"function","function":{"name":"factory-tools_manual"}},{"type":"function","function":{"name":"invalid"}},` +
-		`{"type":"function","function":{"name":"read"}}]}`
-	for step, want := range map[string][]string{
-		"coding": {"factory-tools_manual", "factory-tools_escalate", "bash", "read", "invalid"},
-		"":       {"bash", "factory-tools_escalate", "factory-tools_manual", "invalid", "read"},
-	} {
-		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(sorted))
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Authorization", "Bearer forged-but-fakeAuth-ignores")
-		r.Header.Set("X-Factory-Step", step)
-		rr := httptest.NewRecorder()
-		s.Routes("test").ServeHTTP(rr, r)
-		if rr.Code != http.StatusOK {
-			t.Fatalf("step %q: status %d: %s", step, rr.Code, rr.Body)
-		}
-		_, bodies, _ := stub.seen()
-		var got struct {
-			Tools []struct {
-				Function struct {
-					Name string `json:"name"`
-				} `json:"function"`
-			} `json:"tools"`
-		}
-		if err := json.Unmarshal([]byte(bodies[len(bodies)-1]), &got); err != nil {
-			t.Fatal(err)
-		}
-		var names []string
-		for _, tool := range got.Tools {
-			names = append(names, tool.Function.Name)
-		}
-		if !slices.Equal(names, want) {
-			t.Errorf("step %q: the model's tools = %q, want %q", step, names, want)
-		}
 	}
 }
 

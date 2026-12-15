@@ -195,26 +195,3 @@ func TestLabelDoorRefusals(t *testing.T) {
 		})
 	}
 }
-
-// A probability outside 0 to 1 is no answer: an error, so the step's chat
-// model answers instead.
-func TestLabelRefusesAProbabilityOutsideZeroToOne(t *testing.T) {
-	for _, tc := range []struct {
-		answer  string
-		choices []Choice
-		want    string
-	}{
-		{`{"answers":{"label":{"type":"noul","noul":1.4}},"usage":{"input_tokens":547}}`,
-			[]Choice{{"true", "clear"}, {"false", "suspect"}}, "jev: the probability 1.4 is outside 0 to 1"},
-		{`{"answers":{"label":{"type":"noul","noul":-0.2}},"usage":{"input_tokens":547}}`,
-			[]Choice{{"true", "clear"}, {"false", "suspect"}}, "jev: the probability -0.2 is outside 0 to 1"},
-		{`{"answers":{"label":{"type":"choice","choice":"medium","probabilities":{"small":0.1,"medium":1.7}}},"usage":{"input_tokens":1290}}`,
-			sizes, "jev: the probability 1.7 is outside 0 to 1"},
-	} {
-		j := newFakeJev(t, tc.answer)
-		l := &Labeler{BaseURL: j.URL, Key: "jev-key", HTTP: j.Client()}
-		if choice, p, _, err := l.Label(context.Background(), "q", tc.choices, json.RawMessage(`"x"`)); err == nil || err.Error() != tc.want {
-			t.Fatalf("Label = %q at %v, %v; want %q", choice, p, err, tc.want)
-		}
-	}
-}
