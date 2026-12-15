@@ -1214,11 +1214,6 @@ func (t *taskRun) askedAgainCase(c *CaseSignal) bool {
 // call the gateway must refuse, so none is granted.
 const BudgetRefused = "the remaining budget cannot fund a call"
 
-// BudgetRefusal reports whether why, a refusal of SessionFunded, is one
-// a raise of the budget answers: a cap and a model
-// that cannot be priced refuse too, and no raise helps there.
-func BudgetRefusal(why string) bool { return strings.HasPrefix(why, BudgetRefused) }
-
 // providerRefusals is how many sessions in a row the provider may refuse
 // before a human hears of it, with providerRefused opening the reason.
 const (

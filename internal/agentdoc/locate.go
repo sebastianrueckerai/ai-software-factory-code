@@ -100,12 +100,6 @@ func Locate(s string, spans []Span) ([]Claim, error) {
 	return locate([]byte(s), spans)
 }
 
-// LocateRaw is Locate over the raw request body, where structured parts (a
-// tool schema json.Marshal wrote inside the body) match byte for byte.
-func LocateRaw(raw []byte, spans []Span) ([]Claim, error) {
-	return locate(raw, spans)
-}
-
 func locate(b []byte, spans []Span) ([]Claim, error) {
 	type hit struct {
 		span  Span

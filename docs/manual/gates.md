@@ -849,8 +849,8 @@ next session starts from the pushed head.
 Changing `TaskWorkflow`: a running workflow can wait days for its
 reviewer and replays on the new code, so every change to the commands it
 issues is gated with `workflow.GetVersion` (see the version constants in
-`internal/factoryd/workflow.go`), and `TestWorkflowReplaysLiveHistories`
-replays histories recorded on the cluster (`internal/factoryd/testdata`).
+`internal/factoryd/workflow.go`), and `TestLiveHistoriesReplayUnchanged`
+replays histories recorded on the cluster (`internal/factoryd/workflow/testdata/live`).
 `GET /tasks/{id}/timeline` serves `sessions/<id>/timeline.jsonl`.
 
 The events (`internal/factoryd/events.go`) are timeline lines of step

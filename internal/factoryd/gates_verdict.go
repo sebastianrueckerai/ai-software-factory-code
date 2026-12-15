@@ -1252,10 +1252,6 @@ func openCriteria(p Plan, rows []CriterionVerdict) []PlanCriterion {
 	return open
 }
 
-// OpenCriteria are the criteria of p that stand neither met nor waived on
-// the integration card's rows.
-func OpenCriteria(p Plan, rows []CriterionVerdict) []PlanCriterion { return openCriteria(p, rows) }
-
 // neverJudged are the plan's criteria no verdict row holds, from any
 // source: a judgement that never happened, which an unmet row is not.
 func neverJudged(p Plan, rows []CriterionVerdict) []PlanCriterion {

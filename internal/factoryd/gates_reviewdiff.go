@@ -265,9 +265,6 @@ func newNameIndex(parts [][]forge.FileDiff) *nameIndex {
 // knows a name it does not see is defined elsewhere in the diff.
 func (n *nameIndex) Others(i int) string { return n.list(i) }
 
-// All lists the names of every part.
-func (n *nameIndex) All() string { return n.list(-1) }
-
 func (n *nameIndex) list(skip int) string {
 	var lines []string
 	for _, s := range nameShapes {
