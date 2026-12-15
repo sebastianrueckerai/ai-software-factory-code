@@ -15,7 +15,7 @@ import (
 func TestDivideConquerLineBounds(t *testing.T) {
 	t.Parallel()
 	const name = "cards over line bound"
-	s, _ := divideStore(t)
+	s, db := accStore(t, "acceptance_divide")
 	card := func(id string, issue int64) { accCard(t, s, id, "sf/code", "", issue) }
 	// t-esc crosses on two heads: 301 lines (281 + 20) over the bound 300,
 	// then 350; the first head's retry answers id 0
@@ -48,7 +48,7 @@ func TestDivideConquerLineBounds(t *testing.T) {
 	accCard(t, s, "t-afar", "sf/other", "", 59)
 	accReading(t, s, "t-afar", "sf/other", "o1", 300, 400, 50, 59, accDay(4))
 
-	rig := newDivideRig(t, s)
+	rig := newDivideRig(t, s, db)
 	dc := rig.report()
 	// merge-gate readings in the window: h1, h2, h3, h4, h5 (the retry of h1 and the
 	// review-gate h10 add none); h5 has no bound, so 4 measure; only t-esc
@@ -72,7 +72,7 @@ func TestDivideConquerLineBounds(t *testing.T) {
 // window's terminal results, and the real session producer's replay adds none.
 func TestDivideConquerSessions(t *testing.T) {
 	t.Parallel()
-	s, _ := divideStore(t)
+	s, db := accStore(t, "acceptance_divide")
 	merged := func(id string, issue int64, at time.Time) {
 		accCard(t, s, id, "sf/code", "h-"+id, issue)
 		accMerged(t, s, id, "sf/code", at)
@@ -124,7 +124,7 @@ func TestDivideConquerSessions(t *testing.T) {
 	}
 	end("sp1", string(factoryd.OutcomePushed), "s0", 1, 64, accDay(-1))
 
-	rig := newDivideRig(t, s)
+	rig := newDivideRig(t, s, db)
 	dc := rig.report()
 	// window cards s1 s2 m1 s3 hold 1+3+2+1 = 7 starts: 7/4 = 1.75; the
 	// window before holds s0's 4. By week s0 is 4, s1 is 1, and s2 m1 s3

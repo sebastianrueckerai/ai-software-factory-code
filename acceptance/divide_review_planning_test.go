@@ -12,9 +12,9 @@ import (
 // It runs the Runner's ModelReview against a fake Forgejo and gateway and counts only genuine answers.
 func TestDivideConquerReviewCoverage(t *testing.T) {
 	t.Parallel()
-	s, db := divideStore(t)
+	s, db := accStore(t, "acceptance_divide")
 	accDriveReviews(t, s, db)
-	rig := newDivideRig(t, s)
+	rig := newDivideRig(t, s, db)
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	span := accSpan(today.AddDate(0, 0, -6), today)
 	dc := rig.reportAt(span).DivideConquer
@@ -31,7 +31,7 @@ func TestDivideConquerReviewCoverage(t *testing.T) {
 // their fact payloads and asserts rounds, refiled cards and unknown buckets for every name.
 func TestDivideConquerPlanning(t *testing.T) {
 	t.Parallel()
-	s, _ := divideStore(t)
+	s, db := accStore(t, "acceptance_divide")
 	filing := func(plan string, revision int, origin string, card int64, key string, round int, at time.Time) {
 		extra := map[string]any{}
 		if round > 0 {
@@ -93,7 +93,7 @@ func TestDivideConquerPlanning(t *testing.T) {
 		Event("sf/other", 85, map[string]any{"round": 5}), accDay(3))
 	accClosed(t, s, "t-plan-5", "sf/other", accDay(3))
 
-	rig := newDivideRig(t, s)
+	rig := newDivideRig(t, s, db)
 	dc := rig.report()
 	named := func(name string, value, prev float64, weeks [7]float64) metrics.NamedFigure {
 		return metrics.NamedFigure{Name: name, Figure: accFig(value, prev, weeks)}

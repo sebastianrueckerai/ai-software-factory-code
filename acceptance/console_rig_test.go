@@ -1,8 +1,16 @@
 package acceptance
 
+// The console acceptance rig: the console's real handler over a real
+// PostgreSQL store for its sessions, cards, events and chat, with the
+// loaded policy, the code project and the configuration repository as
+// fakes a test sets, and the operator gateway scripted — so a test
+// exercises a chat action end to end through the console's HTTP surface,
+// as a human does.
+
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -13,7 +21,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -26,71 +33,23 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The acceptance harness: a console over stand-in stores — Forgejo, the
-// task state, approvals, events, the chat's store and the operator
-// gateway — so a test exercises a chat action end-to-end through the
-// console's HTTP surface, as a human does. It is the console test rig's
-// shape kept to what one tell of a card reads and writes.
-
 const accProjectName = "ai-software-factory-" + "code"
 
-// AcceptanceRig is the harness: the console's handler plus the stores it
-// stands on, each recording what the actions did.
-// openQuestion is a thread's stored open question (card #1345): its
-// text and whether a reply has passed it once.
-type openQuestion struct {
-	text    string
-	carried bool
-}
-
-// openQKey is a thread's open-question key in a fake's map.
-func openQKey(repository, login string, conversation int64) string {
-	return repository + " " + login + " " + strconv.FormatInt(conversation, 10)
-}
-
-// openQOf reads a thread's open question.
-func openQOf(qs map[string]openQuestion, repository, login string, conversation int64) (string, bool) {
-	q, ok := qs[openQKey(repository, login, conversation)]
-	return q.text, ok && q.carried
-}
-
-// putOpenQ stores a thread's open question, or removes it when text is
-// empty, and answers the map to keep.
-func putOpenQ(qs map[string]openQuestion, repository, login string, conversation int64, text string, carried bool) map[string]openQuestion {
-	k := openQKey(repository, login, conversation)
-	if text == "" {
-		delete(qs, k)
-		return qs
-	}
-	if qs == nil {
-		qs = map[string]openQuestion{}
-	}
-	qs[k] = openQuestion{text, carried}
-	return qs
-}
-
+// AcceptanceRig is the harness: the console's handler, the store it
+// stands on, and the fakes a test turns.
 type AcceptanceRig struct {
-	t *testing.T
-	c *console.Console
+	t     *testing.T
+	c     *console.Console
+	store *factoryd.PGStore
+	db    *sql.DB
 
 	mu        sync.Mutex
-	tasks     []factoryd.BoardTask
-	approvals []factoryd.ApprovalRequest
-	events    []kernel.Event
-	msgs      []accMessage
-	openQ     map[string]openQuestion
-	atts      []factoryd.ChatAttachment
-	proposals []*accProposal
-	sessions  map[string]factoryd.ConsoleSession
-	timelines *stubObjects // the sessions' timelines: a test seeds the steps
-	commentN  int64
 	tokenN    int
+	commentN  int64
 	challenge string // the PKCE challenge /login sent Forgejo
 	replies   [][]string
-	steered   []string // "task user: text" per steer call
-	bus       *factoryd.EventBus
+	steered   []string           // "task user: text" per steer call
 	chat      *policy.ChatConfig // the chat block the policy in force names
-	intake    map[string]bool    // the repositories' closed intake switches
 	// The configuration repository's fake (the pool-policy rig): infra
 	// main's files by path under factory/, the branches' changes, the
 	// guarded commits, pull requests and merges it landed with its counted
@@ -110,7 +69,7 @@ type AcceptanceRig struct {
 	pool     *policy.Escalation
 	// The pool-funding seams: the login the fake Forgejo answers
 	// (LoginAs), the repositories' writers (anna writes the code project
-	// too) and the autonomy the loaded policy holds (SetLoadedAutonomy).
+	// too), the autonomy, merge rule and approvers the loaded policy holds.
 	user      string
 	writers   map[string][]string
 	autonomy  string
@@ -118,56 +77,46 @@ type AcceptanceRig struct {
 	approvers []string
 }
 
-// accMessage is one conversation row with the human it belongs to.
-type accMessage struct {
-	factoryd.ChatMessage
-	Repository, Login string
-}
-
-// accProposal is one stored proposal or undo, used once at most.
-type accProposal struct {
-	factoryd.ChatProposal
-	used time.Time
-}
-
 // NewAcceptanceRig builds the rig: logged out, with the code project's
-// cards #5 t-m queued, #11 t-r running its session with pull
-// request #9 and #13 t-e waiting on an answer, and no event recorded.
-// steer wires the steer stub: every text handed to a task's session is
-// recorded as "task user: text". It answers the rig and the project's
-// chat path.
+// cards #5 t-m queued, #11 t-r running its session with pull request #9
+// and #13 t-e waiting on an answer. steer wires the steer stub: every text
+// handed to a task's session is recorded as "task user: text". It answers
+// the rig and the project's chat path.
 func NewAcceptanceRig(t *testing.T, steer bool) (*AcceptanceRig, string) {
 	t.Helper()
-	return newAcceptanceRig(t, steer, nil)
+	store, db := accStore(t, "acceptance_console")
+	for _, k := range []kernel.Task{
+		{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
+			Repository: "sf/code", IssueNumber: 5, BudgetEUR: 3, Source: "api",
+			Objective: "Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n"},
+		{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect, Source: "api",
+			Process: "maintenance", Repository: "sf/code", IssueNumber: 11, PRNumber: 9, BudgetEUR: 3, Objective: "Speed up the board."},
+		{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, BudgetEUR: 3, Source: "api",
+			Track: policy.TrackDirect, Objective: "Use a replica?"},
+	} {
+		if err := store.CreateTask(context.Background(), k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return newAcceptanceRig(t, store, db, steer, nil)
 }
 
-// NewMetricsRig builds the rig with figures wired as the console's
-// Figures port: the metrics page of a logged-in human reads the port a
-// test hands it.
-func NewMetricsRig(t *testing.T, figures console.Metrics) (*AcceptanceRig, string) {
+// NewMetricsRig builds the rig over store, its Figures port too: the
+// metrics page of a logged-in human reads the figures store computes.
+func NewMetricsRig(t *testing.T, store *factoryd.PGStore, db *sql.DB) (*AcceptanceRig, string) {
 	t.Helper()
-	a, _ := newAcceptanceRig(t, false, func(cfg *console.Config) { cfg.Figures = figures })
+	a, _ := newAcceptanceRig(t, store, db, false, func(cfg *console.Config) { cfg.Figures = store })
 	return a, "/projects/" + accProjectName + "/metrics"
 }
 
-// newAcceptanceRig is the rig's builder; ports, when not nil, seats a
-// test's own ports in the console's configuration before it is built.
-func newAcceptanceRig(t *testing.T, steer bool, ports func(*console.Config)) (*AcceptanceRig, string) {
+// newAcceptanceRig is the rig's builder over store and its database;
+// ports, when not nil, seats a test's own ports in the console's
+// configuration before it is built.
+func newAcceptanceRig(t *testing.T, store *factoryd.PGStore, db *sql.DB, steer bool, ports func(*console.Config)) (*AcceptanceRig, string) {
 	t.Helper()
-	a := &AcceptanceRig{t: t, sessions: map[string]factoryd.ConsoleSession{}, bus: factoryd.NewEventBus(),
-		timelines: &stubObjects{}, prNext: 100, // the counted pull numbers, 101 first
+	a := &AcceptanceRig{t: t, store: store, db: db, prNext: 100, // the counted pull numbers, 101 first
 		user: "sebastian", writers: map[string][]string{"sf/code": {"sebastian", "anna"}},
-		mergeRule: policy.MergeHuman,
-	}
-	a.tasks = []factoryd.BoardTask{
-		{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
-			Repository: "sf/code", IssueNumber: 5, BudgetEUR: 3, SpentEUR: 0.4,
-			Objective: "Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n"}},
-		{Task: kernel.Task{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect,
-			Process: "maintenance", Repository: "sf/code", IssueNumber: 11, PRNumber: 9, Objective: "Speed up the board."}},
-		{Task: kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13,
-			Objective: "Use a replica?"}},
-	}
+		mergeRule: policy.MergeHuman}
 	fg := httptest.NewServer(http.HandlerFunc(a.serveForgejo))
 	t.Cleanup(fg.Close)
 	a.forgejo = fg.URL
@@ -177,8 +126,9 @@ func newAcceptanceRig(t *testing.T, steer bool, ports func(*console.Config)) (*A
 	cfg := console.Config{
 		PublicURL: "https://console.example", ForgejoURL: fg.URL, ForgejoPublicURL: "https://git.example",
 		ClientID: "cid", ClientSecret: "csecret", SessionKey: []byte("0123456789abcdef0123456789abcdef"),
-		Sessions: a, Tasks: a, Timelines: a.timelines, Policies: a, Costs: a, Approvals: a, Events: a, Chat: a, Projects: a, Receipts: a,
-		Bus: a.bus,
+		Sessions: store, Tasks: store, Timelines: &stubObjects{}, Policies: a, Costs: store, Approvals: store,
+		Events: store, Chat: store, Projects: a, Receipts: store, PoolDrawn: store.PoolDrawn,
+		Bus: factoryd.NewEventBus(),
 		Writers: func(context.Context) (string, map[string][]string, error) {
 			a.mu.Lock()
 			defer a.mu.Unlock()
@@ -214,8 +164,11 @@ func newAcceptanceRig(t *testing.T, steer bool, ports func(*console.Config)) (*A
 			return nil
 		}
 	}
-	cardReads(&cfg, a)
-	cfg.Act, cfg.PoolDrawn = a.Act, a.PoolDrawn
+	cardReads(&cfg, store)
+	cfg.Act = func(context.Context, factoryd.ActInput) (factoryd.ActResult, error) {
+		t.Errorf("an unexpected Act")
+		return factoryd.ActResult{}, nil
+	}
 	if ports != nil {
 		ports(&cfg)
 	}
@@ -374,23 +327,28 @@ func (a *AcceptanceRig) Steered() []string {
 	return slices.Clone(a.steered)
 }
 
-// Events answers the event spine's rows, oldest first.
+// Events answers the code project's event rows, oldest first.
 func (a *AcceptanceRig) Events() []kernel.Event {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Clone(a.events)
+	a.t.Helper()
+	rows, err := a.store.ProjectEvents(context.Background(), "sf/code", 0, 1000)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	slices.Reverse(rows)
+	return rows
 }
 
 // ToolCalls answers the conversation's tool-call rows of repository for
 // login, oldest first.
 func (a *AcceptanceRig) ToolCalls(repository, login string) []factoryd.ChatToolCall {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.t.Helper()
+	msgs, err := a.store.ChatMessages(context.Background(), repository, login, 0, 1000)
+	if err != nil {
+		a.t.Fatal(err)
+	}
 	var out []factoryd.ChatToolCall
-	for _, m := range a.msgs {
-		if m.Repository == repository && m.Login == login {
-			out = append(out, m.ToolCalls...)
-		}
+	for _, m := range msgs {
+		out = append(out, m.ToolCalls...)
 	}
 	return out
 }
@@ -526,214 +484,13 @@ func (a *AcceptanceRig) serveForgejo(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Sessions: the logins in memory, sealed as the store keeps them.
-
-func (a *AcceptanceRig) SaveConsoleSession(_ context.Context, sess factoryd.ConsoleSession) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.sessions[sess.IDHash] = sess
-	return nil
-}
-
-func (a *AcceptanceRig) ConsoleSessionByHash(_ context.Context, hash string) (factoryd.ConsoleSession, bool, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	row, ok := a.sessions[hash]
-	if !ok || time.Now().After(row.ExpiresAt) {
-		delete(a.sessions, hash)
-		return factoryd.ConsoleSession{}, false, nil
+// ExpireProposal moves the proposal named by token into the past, the
+// store's own expiry: the press that would answer it finds nothing.
+func (a *AcceptanceRig) ExpireProposal(token string) {
+	a.t.Helper()
+	if _, err := a.db.Exec(`UPDATE chat_proposals SET expires_at = now() - interval '1 second' WHERE token = $1`, token); err != nil {
+		a.t.Fatal(err)
 	}
-	return row, true, nil
-}
-
-func (a *AcceptanceRig) DeleteConsoleSession(_ context.Context, hash string) error {
-	return nil
-}
-
-func (a *AcceptanceRig) TouchConsoleSession(_ context.Context, hash string, seenAt time.Time) (bool, error) {
-	return false, nil
-}
-
-func (a *AcceptanceRig) UpdateConsoleSessionTokens(_ context.Context, login, access, refresh string, expiry time.Time) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for hash, row := range a.sessions {
-		if row.Login == login {
-			row.Access, row.Refresh, row.TokenExpiry = access, refresh, expiry
-			a.sessions[hash] = row
-		}
-	}
-	return nil
-}
-
-func (a *AcceptanceRig) PurgeConsoleSessions(_ context.Context, at time.Time) (int64, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var n int64
-	for hash, row := range a.sessions {
-		if row.ExpiresAt.Before(at) {
-			delete(a.sessions, hash)
-			n++
-		}
-	}
-	return n, nil
-}
-
-// Tasks: the board's cards in memory.
-
-func (a *AcceptanceRig) Task(_ context.Context, id string) (kernel.Task, bool, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, t := range a.tasks {
-		if t.ID == id {
-			return t.Task, true, nil
-		}
-	}
-	return kernel.Task{}, false, nil
-}
-
-func (a *AcceptanceRig) ParentEnds(_ context.Context, ids []string) (map[string]time.Time, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) TaskStatuses(_ context.Context, ids []string) (map[string]string, error) {
-	return nil, nil
-}
-
-// TaskByIssue mirrors PGStore.TaskByIssue: the live card first, the
-// newest one among the rest.
-func (a *AcceptanceRig) TaskByIssue(_ context.Context, repository string, issue int64) (kernel.Task, bool, error) {
-	return kernel.Task{}, false, nil
-}
-
-func (a *AcceptanceRig) BoardTasks(_ context.Context, repository string) ([]factoryd.BoardTask, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	cards := slices.DeleteFunc(slices.Clone(a.tasks), func(t factoryd.BoardTask) bool {
-		return t.Repository != repository || t.Kind == factoryd.KindChat || kernel.Final(t.Status)
-	})
-	factoryd.SortBoardTasks(cards)
-	return cards, nil
-}
-
-// ChainFacts: the rig's cards ride no chain.
-func (a *AcceptanceRig) ChainFacts(context.Context, string, int64) (factoryd.ChainFacts, error) {
-	return factoryd.ChainFacts{}, nil
-}
-
-// ProjectImageParks: the rig's cards wait for no image.
-func (a *AcceptanceRig) ProjectImageParks(context.Context, string) ([]factoryd.ImagePark, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) FinishedTasks(_ context.Context, q factoryd.FinishedQuery) ([]factoryd.BoardTask, int, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	page, rest := factoryd.FinishedPage(a.tasks, q)
-	return page, rest, nil
-}
-
-func (a *AcceptanceRig) BoardTask(_ context.Context, id string) (factoryd.BoardTask, bool, error) {
-	return factoryd.BoardTask{}, false, nil
-}
-
-// MergeReceipt is the task's stored receipt (the Receipts seam): the row
-// a test seeds, none for a task without one.
-func (a *AcceptanceRig) MergeReceipt(_ context.Context, taskID string) (factoryd.MergeReceipt, bool, error) {
-	return factoryd.MergeReceipt{}, false, nil
-}
-
-// PlanRevision answers the seated revisions of plan id, the newest when n
-// is 0, as the fakeTasks the internal rig reads does.
-func (a *AcceptanceRig) PlanRevision(_ context.Context, id string, n int) (factoryd.PlanRevision, bool, error) {
-	return factoryd.PlanRevision{}, false, nil
-}
-
-// PlanQuestions answers the seated questions of plan id's revision, keyed
-// "task revision" as the internal rig's fake holds them.
-func (a *AcceptanceRig) PlanQuestions(_ context.Context, id string, revision int) ([]factoryd.PlanQuestion, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) PlanProofs(context.Context, string) ([]factoryd.PlanProof, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) PlanCards(context.Context, string) ([]kernel.Task, error) { return nil, nil }
-func (a *AcceptanceRig) PlanDelivered(context.Context, string) (bool, kernel.Task, error) {
-	return true, kernel.Task{}, nil
-}
-func (a *AcceptanceRig) CriteriaVerdicts(context.Context, string) ([]factoryd.CriterionVerdict, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) Dependencies(_ context.Context, id string) ([]factoryd.Dependency, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) Dependents(context.Context, string) ([]factoryd.Dependency, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) RollCarries(context.Context, string) ([]kernel.Task, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) SetBrief(context.Context, string, string, string, bool) error { return nil }
-func (a *AcceptanceRig) MarkChatFiled(context.Context, string, int64, string) error   { return nil }
-
-func (a *AcceptanceRig) SetTaskAccent(context.Context, string, string) error { return nil }
-
-func (a *AcceptanceRig) SetObjective(context.Context, string, string) error { return nil }
-
-func (a *AcceptanceRig) RaiseTaskBudget(_ context.Context, id string, eur float64) (float64, float64, error) {
-	return 0, 0, nil
-}
-
-// Act is the room's door, which no test here walks.
-func (a *AcceptanceRig) Act(context.Context, factoryd.ActInput) (factoryd.ActResult, error) {
-	a.t.Errorf("an unexpected Act")
-	return factoryd.ActResult{}, nil
-}
-
-// toInt reads a number from an event detail or an answer's args: float64
-// after a JSON trip, int or int64 when built in process.
-func toInt(v any) (int, bool) {
-	switch n := v.(type) {
-	case float64:
-		return int(n), true
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	}
-	return 0, false
-}
-
-func (a *AcceptanceRig) AddTaskDeps(_ context.Context, id string, deps []string) error {
-	return nil
-}
-
-func (a *AcceptanceRig) RemoveTaskDeps(_ context.Context, id string, deps []string) error {
-	return nil
-}
-
-// Approvals: the approval_requests table in memory.
-
-func (a *AcceptanceRig) ApprovalRequests(_ context.Context, status string) ([]factoryd.ApprovalRequest, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var out []factoryd.ApprovalRequest
-	for _, q := range a.approvals {
-		if q.Status == status {
-			out = append(out, q)
-		}
-	}
-	return out, nil
-}
-
-func (a *AcceptanceRig) DecideApproval(_ context.Context, id int64, kind, status, by, note string) error {
-	return nil
 }
 
 // SetLoadedMergeRule installs the merge rule the policy in force holds
@@ -771,378 +528,7 @@ func (a *AcceptanceRig) AddProjectWriter(login string) {
 	a.writers["sf/code"] = append(a.writers["sf/code"], login)
 }
 
-// ExpireProposal moves the proposal named by token into the past, the
-// store's own expiry: the press that would answer it finds nothing.
-func (a *AcceptanceRig) ExpireProposal(token string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, p := range a.proposals {
-		if p.Token == token {
-			p.ExpiresAt = time.Now().Add(-time.Second)
-		}
-	}
-}
-
-// Events: the event spine in memory.
-
-// appendEventLocked stores e on the event spine with a.mu held, so a
-// write and its audit row commit as one. It answers the stored row.
-func (a *AcceptanceRig) appendEventLocked(e kernel.Event) (kernel.Event, error) {
-	e.ID = int64(len(a.events) + 1)
-	if e.At.IsZero() {
-		e.At = time.Now()
-	}
-	a.events = append(a.events, e)
-	return e, nil
-}
-
-func (a *AcceptanceRig) Record(_ context.Context, e kernel.Event) (int64, error) {
-	if e.Repository == "" || e.Kind == "" {
-		return 0, fmt.Errorf("event: repository and kind are required")
-	}
-	a.mu.Lock()
-	stored, err := a.appendEventLocked(e)
-	a.mu.Unlock()
-	if err != nil {
-		return 0, err
-	}
-	a.bus.Publish(stored)
-	return stored.ID, nil
-}
-
-// PoolDrawn mirrors PGStore.PoolDrawn: the pool draws of repository's
-// cards in the UTC calendar month of month, every rung's but a human's,
-// in three parts.
-func (a *AcceptanceRig) PoolDrawn(_ context.Context, repository string, month time.Time) (policy.Draw, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	month = month.UTC()
-	from := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
-	until := from.AddDate(0, 1, 0)
-	var d policy.Draw
-	for _, e := range a.events {
-		if e.Repository != repository || e.Kind != kernel.EventCardFunded && e.Kind != kernel.EventCardExtended ||
-			e.Detail["pool"] != true || e.At.Before(from) || !e.At.Before(until) {
-			continue
-		}
-		if rung, ok := toInt(e.Detail["rung"]); ok && rung == 3 {
-			continue
-		}
-		sessions, _ := toInt(e.Detail["sessions"])
-		seconds, _ := toInt(e.Detail["agent_time_s"])
-		eur, _ := e.Detail["amount_eur"].(float64)
-		d = d.Plus(policy.Draw{Sessions: sessions, AgentTime: time.Duration(seconds) * time.Second, EUR: eur})
-	}
-	return d, nil
-}
-
-func (a *AcceptanceRig) ProjectEvents(_ context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) FiledPR(_ context.Context, name string) (int64, bool, error) {
-	return 0, false, nil
-}
-
-func (a *AcceptanceRig) TaskEvents(_ context.Context, id string, limit int) ([]kernel.Event, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]kernel.Event, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) TaskEventsOfKind(_ context.Context, id, kind string, limit int) ([]kernel.Event, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var out []kernel.Event
-	for i := len(a.events) - 1; i >= 0 && len(out) < limit; i-- {
-		if a.events[i].TaskID == id && a.events[i].Kind == kind {
-			out = append(out, a.events[i])
-		}
-	}
-	return out, nil
-}
-
-func (a *AcceptanceRig) ClosedAsks(context.Context, []string) (map[string]factoryd.ClosedAsk, error) {
-	return map[string]factoryd.ClosedAsk{}, nil
-}
-
-func (a *AcceptanceRig) NewestTaskEvents(_ context.Context, tasks []string) (map[string]kernel.Event, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := map[string]kernel.Event{}
-	for i := len(a.events) - 1; i >= 0; i-- {
-		e := a.events[i]
-		if slices.Contains(tasks, e.TaskID) {
-			if _, ok := out[e.TaskID]; !ok {
-				out[e.TaskID] = e
-			}
-		}
-	}
-	return out, nil
-}
-
-// Chat: the conversations, proposals and spend in memory.
-
-func (a *AcceptanceRig) EnsureChatTask(_ context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error) {
-	id := factoryd.ChatTaskID(name, time.Time{}, at)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for i := range a.tasks {
-		if a.tasks[i].ID == id {
-			a.tasks[i].BudgetEUR = max(a.tasks[i].BudgetEUR, budget)
-			return a.tasks[i].Task, nil
-		}
-	}
-	t := kernel.Task{ID: id, Kind: factoryd.KindChat, Status: "running", BudgetEUR: budget, Repository: repository}
-	a.tasks = append(a.tasks, factoryd.BoardTask{Task: t})
-	return t, nil
-}
-
-func (a *AcceptanceRig) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, _ factoryd.PokeDelivery) (int64, error) {
-	return a.AddChatMessage(ctx, repository, login, m)
-}
-
-func (a *AcceptanceRig) AddChatMessage(_ context.Context, repository, login string, m factoryd.ChatMessage) (int64, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	m.ID = a.nextID()
-	m.At = time.Now()
-	m.Conversation = 1
-	a.msgs = append(a.msgs, accMessage{ChatMessage: m, Repository: repository, Login: login})
-	if q := factoryd.OpenedQuestion(m); q != "" {
-		a.openQ = putOpenQ(a.openQ, repository, login, m.Conversation, q, false)
-	}
-	return m.ID, nil
-}
-
-func (a *AcceptanceRig) ChatOpenQuestion(_ context.Context, repository, login string, conversation int64) (string, bool, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	q, passed := openQOf(a.openQ, repository, login, conversation)
-	return q, passed, nil
-}
-
-func (a *AcceptanceRig) PutChatQuestion(_ context.Context, repository, login string, conversation int64, question string, carried bool) error {
-	return nil
-}
-
-// nextID is one past the highest message id; a.mu held.
-func (a *AcceptanceRig) nextID() int64 {
-	var n int64
-	for _, m := range a.msgs {
-		n = max(n, m.ID)
-	}
-	return n + 1
-}
-
-func (a *AcceptanceRig) AddChatAttachment(_ context.Context, _ string, _ string, at factoryd.ChatAttachment) (factoryd.ChatAttachment, error) {
-	return factoryd.ChatAttachment{}, nil
-}
-
-func (a *AcceptanceRig) ChatAttachments(_ context.Context, _ string, _ string, _ int64) ([]factoryd.ChatAttachment, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Clone(a.atts), nil
-}
-
-func (a *AcceptanceRig) ChatAttachmentByID(_ context.Context, _ string, id int64) (factoryd.ChatAttachment, bool, error) {
-	return factoryd.ChatAttachment{}, false, nil
-}
-
-func (a *AcceptanceRig) ChatMessages(_ context.Context, repository, login string, _ int64, limit int) ([]factoryd.ChatMessage, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var all []factoryd.ChatMessage
-	for _, m := range a.msgs {
-		if m.Repository == repository && m.Login == login {
-			all = append(all, m.ChatMessage)
-		}
-	}
-	return all[max(0, len(all)-limit):], nil
-}
-
-func (a *AcceptanceRig) ChatRequestsBefore(_ context.Context, repository, login string, conversation, before int64) ([]factoryd.ChatMessage, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) ChatMessagesAfter(_ context.Context, repository, login string, _, after int64, limit int) ([]factoryd.ChatMessage, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) ChatAsks(_ context.Context, repository, login string) ([]factoryd.ChatAsk, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) CurrentConversation(context.Context, string, string) (int64, error) {
-	return 1, nil
-}
-
-func (a *AcceptanceRig) NewConversation(context.Context, string, string) (int64, error) {
-	return 1, nil
-}
-
-func (a *AcceptanceRig) SideConversation(context.Context, string, string, string) (int64, error) {
-	return 2, nil
-}
-
-func (a *AcceptanceRig) Conversations(context.Context, string, string) ([]factoryd.ChatConversation, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) ProjectConversations(context.Context, string) ([]factoryd.ChatConversation, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) ProposalStates(_ context.Context, _, _ string, tokens []string, now time.Time) ([]factoryd.ProposalState, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) ProjectMonthSpend(context.Context, string, time.Time) (factoryd.ProjectSpend, error) {
-	return factoryd.ProjectSpend{}, nil
-}
-
-func (a *AcceptanceRig) TaskSpendSince(context.Context, string, time.Time) (float64, error) {
-	return 0, nil
-}
-
-// BudgetStoppedThreads are the humans of repository whose one thread
-// ends on the chat budget's stop, as the store's query reads them.
-func (a *AcceptanceRig) BudgetStoppedThreads(_ context.Context, repository string) ([]factoryd.ChatConversation, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) PutProposal(_ context.Context, p factoryd.ChatProposal) error {
-	if (p.Kind == "ask") != p.ExpiresAt.IsZero() {
-		return factoryd.ErrProposalExpiry
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.proposals = append(a.proposals, &accProposal{ChatProposal: p})
-	return nil
-}
-
-func (a *AcceptanceRig) ReadProposal(_ context.Context, kind, token, repository, login string, now time.Time) (factoryd.ChatProposal, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, p := range a.proposals {
-		if p.Kind != kind || p.Token != token || p.Repository != repository {
-			continue
-		}
-		switch {
-		case p.Login != login:
-			return factoryd.ChatProposal{}, factoryd.ErrOthersProposal
-		case !p.used.IsZero():
-			return factoryd.ChatProposal{}, factoryd.ErrUsedProposal
-		case !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt):
-			return factoryd.ChatProposal{}, factoryd.ErrNoProposal
-		}
-		return p.ChatProposal, nil
-	}
-	return factoryd.ChatProposal{}, factoryd.ErrNoProposal
-}
-
-func (a *AcceptanceRig) TakeProposal(_ context.Context, kind, token, repository, login string, now time.Time) (factoryd.ChatProposal, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, p := range a.proposals {
-		if p.Kind != kind || p.Token != token || p.Repository != repository || !p.used.IsZero() || !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt) {
-			continue
-		}
-		if p.Login != login {
-			return factoryd.ChatProposal{}, factoryd.ErrOthersProposal
-		}
-		p.used = now
-		return p.ChatProposal, nil
-	}
-	return factoryd.ChatProposal{}, factoryd.ErrNoProposal
-}
-
-func (a *AcceptanceRig) PurgeProposals(_ context.Context, before time.Time) (int64, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	n := len(a.proposals)
-	a.proposals = slices.DeleteFunc(a.proposals, func(p *accProposal) bool {
-		return !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo") ||
-			askDead(a.rowsOf(p.Repository, p.Login), p.ChatProposal)
-	})
-	return int64(n - len(a.proposals)), nil
-}
-
-func (a *AcceptanceRig) LiveAskBinds(_ context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	rows := threadRows(a.rowsOf(repository, login), conversation)
-	var binds []factoryd.ChatProposal
-	for _, p := range a.proposals {
-		if p.Repository == repository && p.Login == login && p.Conversation == conversation && askLive(rows, p.ChatProposal, p.used, now) {
-			binds = append(binds, p.ChatProposal)
-		}
-	}
-	return binds, nil
-}
-
-func (a *AcceptanceRig) OpenChatAsks(_ context.Context, repository, login string) ([]factoryd.ChatMessage, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return openAsks(a.rowsOf(repository, login)), nil
-}
-
-// rowsOf are login's rows on repository, every thread's, oldest first,
-// a.mu held.
-func (a *AcceptanceRig) rowsOf(repository, login string) []factoryd.ChatMessage {
-	var rows []factoryd.ChatMessage
-	for _, m := range a.msgs {
-		if m.Repository == repository && m.Login == login {
-			rows = append(rows, m.ChatMessage)
-		}
-	}
-	return rows
-}
-
-// threadRows are the rows of thread n among rows.
-func threadRows(rows []factoryd.ChatMessage, n int64) []factoryd.ChatMessage {
-	var out []factoryd.ChatMessage
-	for _, m := range rows {
-		if m.Conversation == n {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
-// openAsks are the open ask rows (factoryd.AskOpen) of rows, one human's
-// rows of every thread, oldest first, as the store's OpenChatAsks reads.
-func openAsks(rows []factoryd.ChatMessage) []factoryd.ChatMessage {
-	var out []factoryd.ChatMessage
-	for _, m := range rows {
-		thread := threadRows(rows, m.Conversation)
-		if m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, slices.IndexFunc(thread, func(n factoryd.ChatMessage) bool { return n.ID == m.ID })) {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
-// askLive says ask binding p, used at used, is live at now in its thread's
-// rows, as the store's LiveAskBinds reads it: untaken, within an expiry
-// the rule before stored, and named by an open ask.
-func askLive(rows []factoryd.ChatMessage, p factoryd.ChatProposal, used, now time.Time) bool {
-	i := slices.IndexFunc(rows, func(m factoryd.ChatMessage) bool { return m.Kind == factoryd.MessageAsk && m.Proposal == p.Token })
-	return p.Kind == "ask" && used.IsZero() && (p.ExpiresAt.IsZero() || !p.ExpiresAt.Before(now)) && i >= 0 && factoryd.AskOpen(rows, i)
-}
-
-// askDead says ask binding p is the binding of a closed ask among rows,
-// one human's rows of every thread, which the store's purge deletes.
-func askDead(rows []factoryd.ChatMessage, p factoryd.ChatProposal) bool {
-	thread := threadRows(rows, p.Conversation)
-	i := slices.IndexFunc(thread, func(m factoryd.ChatMessage) bool { return m.Kind == factoryd.MessageAsk && m.Proposal == p.Token })
-	return p.Kind == "ask" && i >= 0 && !factoryd.AskOpen(thread, i)
-}
-
 // Projects: the code project, a coder of maintenance, and no others.
-
 func (a *AcceptanceRig) Projects(ctx context.Context) ([]kernel.Project, error) {
 	v, _, _ := a.CurrentPolicy(ctx)
 	return []kernel.Project{{Name: accProjectName, Repository: "sf/code", MergeRule: "human", Objects: policy.ObjectsSeed,
@@ -1151,9 +537,8 @@ func (a *AcceptanceRig) Projects(ctx context.Context) ([]kernel.Project, error) 
 		Tokens:     policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar, Merge: policy.SecretMerge}}}, nil
 }
 
-// Policies and Costs: the shipped default policy with the maintenance
-// process, no ledger rows.
-
+// CurrentPolicy is the policy in force: the shipped default with the
+// maintenance process, and the code project's hold a test set.
 func (a *AcceptanceRig) CurrentPolicy(context.Context) (policy.Version, bool, error) {
 	a.mu.Lock()
 	chat, pool, autonomy, mergeRule, approvers := a.chat, a.pool, a.autonomy, a.mergeRule, a.approvers
@@ -1170,16 +555,13 @@ func (a *AcceptanceRig) CurrentPolicy(context.Context) (policy.Version, bool, er
 		"maintenance": {Tracks: policy.Tracks{Direct: policy.Track{Class: "coder"}},
 			Stages: stages, Merge: policy.Merge{Queue: "none"}},
 	}
-	projects := map[string]policy.ProjectConfig{accProjectName: {Repository: "sf/code", MergeRule: mergeRule, Objects: policy.ObjectsSeed, Agents: "coder", Process: "maintenance"}}
-
 	// the loaded policy's own hold of the code project: its autonomy (an
 	// empty one is manual) and, when a reload activated it, its pool
-	code := projects[accProjectName]
-	code.Autonomy = autonomy
+	code := policy.ProjectConfig{Repository: "sf/code", MergeRule: mergeRule, Objects: policy.ObjectsSeed, Agents: "coder",
+		Process: "maintenance", Autonomy: autonomy}
 	if pool != nil {
 		code.Budget, code.Escalation = &policy.ProjectBudget{MonthEUR: 600, TaskMaxEUR: 5}, pool
 	}
-	projects[accProjectName] = code
 	return policy.Version{ID: 4, Commit: "c9d98bb0aa11", LoadedAt: time.Now(), ActivatedAt: time.Now(),
 			Tree: policy.Tree{
 				Document: policy.Document{Version: 1, Chat: chat,
@@ -1188,140 +570,7 @@ func (a *AcceptanceRig) CurrentPolicy(context.Context) (policy.Version, bool, er
 					Limits:          policy.Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1},
 					Approvers:       approvers,
 					EnvelopeDefault: policy.Envelope{MonthlyEUR: 10, ServerTypes: []string{"cx23"}, MaxCount: 2, MaxLeaseHours: 4, VolumeMaxGB: 20}},
-				Projects:  projects,
+				Projects:  map[string]policy.ProjectConfig{accProjectName: code},
 				Processes: processes}},
 		true, nil
 }
-
-func (a *AcceptanceRig) Costs(context.Context, time.Time, time.Time) (policy.Costs, error) {
-	return policy.Costs{}, nil
-}
-
-func (a *AcceptanceRig) Enforced(context.Context, time.Time) (policy.Enforced, error) {
-	return policy.Enforced{}, nil
-}
-
-func (a *AcceptanceRig) ModelCalls(context.Context, string) ([]policy.ModelCall, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) CallTotals(context.Context, []string) (map[string]policy.CallTotals, error) {
-	return nil, nil
-}
-
-// Timelines: the package's in-memory object store, so a card's face
-// reads the timeline a test seeds and none otherwise.
-
-func (a *AcceptanceRig) CountAdmitted(_ context.Context, repository string) (int, error) {
-	return 0, nil
-}
-
-func (a *AcceptanceRig) CountQueue(_ context.Context, repository string) (int, error) {
-	return 0, nil
-}
-
-// RoadmapHolder answers none: the acceptance rig holds no roadmap pull.
-func (a *AcceptanceRig) IntakeRefusals(context.Context, string, int64) ([]factoryd.IntakeRefusal, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) RoadmapHolder(context.Context, string, int, int64) (kernel.Task, bool, error) {
-	return kernel.Task{}, false, nil
-}
-
-func (a *AcceptanceRig) Conversation(_ context.Context, _, _ string, n int64) (factoryd.ChatConversation, bool, error) {
-	return factoryd.ChatConversation{Number: n, State: factoryd.ThreadActive, Current: true}, true, nil
-}
-
-func (a *AcceptanceRig) OpenConversation(context.Context, string, string, int64) error { return nil }
-
-func (a *AcceptanceRig) RenameConversation(context.Context, string, string, int64, string) (bool, error) {
-	return true, nil
-}
-
-func (a *AcceptanceRig) ModelTitle(context.Context, string, string, int64, string, string) (bool, error) {
-	return true, nil
-}
-
-func (a *AcceptanceRig) MarkSeen(context.Context, string, string, int64) error { return nil }
-
-func (a *AcceptanceRig) MarkCleared(context.Context, string, string, int64) error { return nil }
-
-func (a *AcceptanceRig) EnsureInbox(context.Context, string, string) (int64, error) { return 0, nil }
-
-func (a *AcceptanceRig) EnsureCardThread(context.Context, string, string, string) (int64, error) {
-	return 0, nil
-}
-
-func (a *AcceptanceRig) CardThreadFor(context.Context, string, string) (string, int64, bool, error) {
-	return "", 0, false, nil
-}
-
-func (a *AcceptanceRig) CardThreads(context.Context, string, []string) (map[string]factoryd.CardThread, error) {
-	return map[string]factoryd.CardThread{}, nil
-}
-
-func (a *AcceptanceRig) AddChatWatch(context.Context, string, string, int64, string) error {
-	return nil
-}
-
-func (a *AcceptanceRig) RemoveChatWatch(context.Context, string, string, string) (bool, error) {
-	return true, nil
-}
-
-func (a *AcceptanceRig) AddChatTimer(context.Context, string, string, int64, time.Time, string, string, string) (string, error) {
-	return "", nil
-}
-
-func (a *AcceptanceRig) DropHumanTimers(context.Context, string, string, int64) error {
-	return nil
-}
-
-func (a *AcceptanceRig) ArchiveConversation(context.Context, string, string, int64, bool) (bool, error) {
-	return true, nil
-}
-
-func (a *AcceptanceRig) SetChatIntake(_ context.Context, repository string, closed bool, _ string, _ time.Time) error {
-	return nil
-}
-
-func (a *AcceptanceRig) ChatIntakeClosed(_ context.Context, repository string) (bool, error) {
-	return false, nil
-}
-
-func (a *AcceptanceRig) ChatIntake(_ context.Context, repository string) (factoryd.IntakeRow, bool, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	closed, ok := a.intake[repository]
-	return factoryd.IntakeRow{Closed: closed}, ok, nil
-}
-
-func (a *AcceptanceRig) DeleteConversation(context.Context, string, string, int64) (int64, []int64, error) {
-	return 0, nil, nil
-}
-
-func (a *AcceptanceRig) AbandonChatMessage(context.Context, string, string, int64, int64) ([]int64, error) {
-	return nil, nil
-}
-
-func (a *AcceptanceRig) StartQueued(_ context.Context, _, _ string, id int64) (int64, error) {
-	return 0, nil
-}
-
-func (a *AcceptanceRig) RequeueChatMessage(_ context.Context, _, _ string, id int64) error {
-	return nil
-}
-
-func (a *AcceptanceRig) SaveSummary(context.Context, string, string, int64, factoryd.ThreadSummary) error {
-	return nil
-}
-
-func (a *AcceptanceRig) ThreadTokens(context.Context, string, time.Time) (int, error) { return 0, nil }
-
-func (a *AcceptanceRig) ThreadTotals(context.Context, string) (int, float64, error) { return 0, 0, nil }
-
-func (s *AcceptanceRig) PlanClosed(context.Context, string) (time.Time, bool, error) {
-	return time.Time{}, false, nil
-}
-
-func (s *AcceptanceRig) PlanMerged(context.Context, string) (bool, error) { return false, nil }

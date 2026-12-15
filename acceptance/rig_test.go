@@ -1,7 +1,6 @@
 package acceptance
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -84,7 +83,7 @@ func pressPoolRaw(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, 
 // tool block of the write that happened before the stream opened, the
 // applied line and done — the tool's name, arguments and result whole,
 // its duration a number the test never pins to zero.
-func landedPress(t *testing.T, what, body, args, words string) {
+func landedPress(t *testing.T, what, body, name, args, words string) {
 	t.Helper()
 	var kinds []string
 	var tool struct {
@@ -113,18 +112,18 @@ func landedPress(t *testing.T, what, body, args, words string) {
 		kinds = append(kinds, strings.TrimPrefix(line[0], "event: "))
 	}
 	equal(t, what+"'s events", kinds, []string{"tool", "applied", "done"})
-	var want, got bytes.Buffer
-	if err := json.Compact(&want, []byte(args)); err != nil {
+	var want, got map[string]any
+	if err := json.Unmarshal([]byte(args), &want); err != nil {
 		t.Fatalf("the expected arguments %s: %v", args, err)
 	}
-	if err := json.Compact(&got, tool.Arguments); err != nil {
+	if err := json.Unmarshal(tool.Arguments, &got); err != nil {
 		t.Fatalf("the tool block's arguments %s: %v", tool.Arguments, err)
 	}
-	if tool.Name != "set_pool" || tool.Result != words || tool.DurationMS == nil || *tool.DurationMS < 0 || want.String() != got.String() {
-		t.Fatalf("%s's tool block = %s %s %v (arguments %s), want set_pool on %s answering %s",
-			what, tool.Name, tool.Result, tool.DurationMS, got.String(), args, words)
+	if tool.Name != name || tool.Result != words || tool.DurationMS == nil || *tool.DurationMS < 0 || !reflect.DeepEqual(want, got) {
+		t.Fatalf("%s's tool block = %s %s %v (arguments %s), want %s on %s answering %s",
+			what, tool.Name, tool.Result, tool.DurationMS, tool.Arguments, name, args, words)
 	}
-	equal(t, what+"'s applied line", applied, map[string]string{"tool": "set_pool", "result": words})
+	equal(t, what+"'s applied line", applied, map[string]string{"tool": name, "result": words})
 }
 
 // poolWrites answers the writes the fake saw: commits, pull requests and
@@ -148,7 +147,7 @@ func accDatabase(t *testing.T, prefix string) string {
 // accReceiptStore opens the real store on a database of the test's own
 // (accDatabase), and a plain database handle on the same DSN, to read
 // the seeded records back as anyone can.
-func accReceiptStore(t *testing.T, name string) (*factoryd.PGStore, *sql.DB) {
+func accStore(t *testing.T, name string) (*factoryd.PGStore, *sql.DB) {
 	t.Helper()
 	dsn := accDatabase(t, name)
 	s, err := factoryd.OpenStore(context.Background(), dsn)

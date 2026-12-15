@@ -183,7 +183,7 @@ func TestPoolConfirmationAccess(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("the owner's corrected Do it = %d:\n%s", code, body)
 	}
-	landedPress(t, "the owner's corrected Do it", body, `{"action":"set","eur":12,"reason":"Allow two small verified follow-ups"}`,
+	landedPress(t, "the owner's corrected Do it", body, "set_pool", `{"action":"set","eur":12,"reason":"Allow two small verified follow-ups"}`,
 		"The pool of "+accProjectName+" is 12.00 EUR now, was 10.00 EUR: sf/infra#101 carries the change and the policy in force holds it.")
 	commits := r.InfraCommits()
 	equal(t, "the commits", len(commits), 1)

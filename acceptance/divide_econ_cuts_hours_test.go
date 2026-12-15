@@ -44,7 +44,7 @@ func accEconCard(t *testing.T, s *factoryd.PGStore, db *sql.DB, id string, lines
 // bookings defeat a budget-based or one-phase reading. Odd cards stay out.
 func TestDivideConquerEconomics(t *testing.T) {
 	t.Parallel()
-	s, db := divideStore(t)
+	s, db := accStore(t, "acceptance_divide")
 	// five cards, 22 EUR over 1100 merged changed lines is 0.0200 EUR.
 	// The fit over (lines, euros) (100, 3) (300, 5) (200, 5) (400, 7)
 	// (100, 2): means 220 and 4.4, slope 960/68000, intercept
@@ -85,7 +85,7 @@ func TestDivideConquerEconomics(t *testing.T) {
 	}
 	accMerged(t, s, "t-econ-nl", "sf/code", accDay(9))
 
-	rig := newDivideRig(t, s)
+	rig := newDivideRig(t, s, db)
 	dc := rig.report()
 	same(t, "eur_per_merged_line", dc.EurPerMergedLine, accFig(0.02, 0.01, [7]float64{0, 0, 0, 0, 0.01, 0.02, 0}))
 	if fit := dc.FixedEurPerCard; !fit.Available || fit.Cards != 5 || math.Abs(fit.EUR-22.0/17) > 1e-9 {
@@ -119,7 +119,7 @@ func TestDivideConquerEconomics(t *testing.T) {
 // 2 / 1 after the late closure lands.
 func TestDivideConquerCuts(t *testing.T) {
 	t.Parallel()
-	s, _ := divideStore(t)
+	s, db := accStore(t, "acceptance_divide")
 	cut := func(plan, card string, issue int64, at time.Time) int64 {
 		return accRecord(t, s, metrics.CutFact{Plan: plan, Card: card, Issue: issue,
 			Group: plan, Revision: 2, Into: []int64{71, 72}, Session: 5, Spent: 1.5}.Event("sf/code", issue), at)
@@ -156,7 +156,7 @@ func TestDivideConquerCuts(t *testing.T) {
 	accClosed(t, s, "t-cut-d", "sf/code", accDay(4))
 	accClosed(t, s, "t-cut-p", "sf/code", accDay(-1).Add(2*time.Hour))
 
-	rig := newDivideRig(t, s)
+	rig := newDivideRig(t, s, db)
 	want := func(dc metrics.DivideConquer) {
 		t.Helper()
 		same(t, "cuts", dc.Cuts, accFig(2, 1, [7]float64{0, 0, 0, 0, 1, 2, 0}))
@@ -175,7 +175,7 @@ func TestDivideConquerCuts(t *testing.T) {
 // open groups and groups no merge covers are counted apart.
 func TestDivideConquerGroupHours(t *testing.T) {
 	t.Parallel()
-	s, _ := divideStore(t)
+	s, db := accStore(t, "acceptance_divide")
 	group := func(plan, repository string, issue int64) {
 		accPlan(t, s, plan, repository, issue)
 		accPlanChild(t, s, plan+"-c", plan, repository, issue+100)
@@ -208,7 +208,7 @@ func TestDivideConquerGroupHours(t *testing.T) {
 	accMerged(t, s, "t-group-6-c", "sf/code", accDay(-9))
 	accClosed(t, s, "t-group-6", "sf/code", accDay(-9).Add(2*time.Hour))
 
-	rig := newDivideRig(t, s)
+	rig := newDivideRig(t, s, db)
 	dc := rig.report()
 	// the mean of 4 and 8 hours is 6: 21600000 milliseconds
 	same(t, "group_open_milliseconds", dc.GroupOpenMillis, accFig(21.6e6, 7.2e6, [7]float64{0, 0, 0, 7.2e6, 0, 21.6e6, 0}))
@@ -226,7 +226,7 @@ func TestDivideConquerGroupHours(t *testing.T) {
 // is clipped to the sooner of the report's as-of and the window's end.
 func TestDivideConquerProductionHold(t *testing.T) {
 	t.Parallel()
-	s, db := divideStore(t)
+	s, db := accStore(t, "acceptance_divide")
 	hold := func(repository string, since, until time.Time, roundedHours float64) {
 		accRecord(t, s, metrics.HoldIntervalFact{Repository: repository,
 			HeldSince: since, How: "closed", Hours: roundedHours}.Event(), until)
@@ -250,7 +250,7 @@ func TestDivideConquerProductionHold(t *testing.T) {
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail: map[string]any{"how": "closed", "held_since": "not a time", "hours": 7}}, accDay(7))
 
-	rig := newDivideRig(t, s)
+	rig := newDivideRig(t, s, db)
 	dc := rig.report()
 	same(t, "hold_wait_milliseconds", dc.HoldWaitMillis, accFig(13.5e6, 86.4e6, [7]float64{0, 0, 0, 0, 86.4e6, 13.5e6, 0}))
 	same(t, "hold_wait_hours", dc.HoldWaitHours, accFig(3.75, 24, [7]float64{0, 0, 0, 0, 24, 3.75, 0}))

@@ -51,7 +51,7 @@ func TestPoolDoesNotLiftSpendCaps(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("the top-up's Do it = %d:\n%s", code, body)
 	}
-	landedPress(t, "the top-up's Do it", body, topUp,
+	landedPress(t, "the top-up's Do it", body, "set_pool", topUp,
 		"The pool of "+accProjectName+" is 11.00 EUR now, was 10.00 EUR: sf/infra#101 carries the change and the policy in force holds it.")
 
 	// the one write the top-up made: only escalation.pool.eur moved, from

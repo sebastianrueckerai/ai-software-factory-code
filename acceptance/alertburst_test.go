@@ -288,7 +288,7 @@ func newIntakeRig(t *testing.T) *intakeRig {
 		w.WriteHeader(http.StatusNotImplemented)
 	}))
 	t.Cleanup(litellm.Close)
-	store, _ := accReceiptStore(t, "acceptance_alert_burst")
+	store, _ := accStore(t, "acceptance_alert_burst")
 	r := &intakeRig{store: store, fj: fj, objects: &stubObjects{data: map[string][]byte{}},
 		flows: &acceptanceWorkflows{}, gateway: quiet, litellm: litellm}
 	r.ns = acceptanceNamespaces{"demo-staging": "demo-app", "demo-prod": "demo-app"}

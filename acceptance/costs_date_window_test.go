@@ -5,14 +5,12 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 )
 
 // TestCostsSpendPerCardToday asks the agent, through the chat, for the spend per card today, over the
 // store's own ledger. The costs tool sums that day's rows per card and leaves the day before out.
 func TestCostsSpendPerCardToday(t *testing.T) {
-	store, db := accReceiptStore(t, "acceptance_costs")
+	r, path := NewAcceptanceRig(t, false)
 	// 2026-10-10: t-m 0.5 + 0.1; 2026-10-11: t-r 1.2 + 0.3 = 1.50 and
 	// t-m 0.6 + 0.2 = 0.80, the day's total 2.30
 	for _, row := range []struct {
@@ -26,12 +24,11 @@ func TestCostsSpendPerCardToday(t *testing.T) {
 		{"t-m", "2026-10-11", "model", "small", 0.6},
 		{"t-m", "2026-10-11", "tool", "search", 0.2},
 	} {
-		if _, err := db.Exec(`INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ($1, $2, $3, $4, $5)`,
+		if _, err := r.db.Exec(`INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ($1, $2, $3, $4, $5)`,
 			row.task, row.day, row.kind, row.ref, row.eur); err != nil {
 			t.Fatal(err)
 		}
 	}
-	r, path := newAcceptanceRig(t, false, func(cfg *console.Config) { cfg.Costs = store })
 	ck, csrf := r.Login(t)
 	r.Reply([]string{fetchCall(1, "costs", `{"by":"card","from_date":"2026-10-11","to_date":"2026-10-11"}`)},
 		[]string{Say("Today: t-r 1.50, t-m 0.80, 2.30 EUR.")})

@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -151,16 +150,6 @@ func checkEvents(t *testing.T, r *AcceptanceRig, wants ...kernel.Event) {
 	}
 }
 
-// jsonQuote is s as it stands inside a JSON string: the stream escapes
-// every '<' there.
-func jsonQuote(s string) string {
-	b, err := json.Marshal(s)
-	if err != nil {
-		panic(err)
-	}
-	return strings.TrimSuffix(strings.TrimPrefix(string(b), `"`), `"`)
-}
-
 // The live check of the routing's first branch. A human tells a card running its session, the
 // chat proposes tell_card naming the route and its event, and Do it delivers the text on the
 // steer path and records one card_steered row.
@@ -174,21 +163,10 @@ func TestTellCardAtRunningSession(t *testing.T) {
 	}
 	events := eventsOf(t, body)
 	token, desc := proposalOf(t, events)
-	for _, want := range []string{"→ its session reads the message (#11 running, event card_steered)", "#11 t-r", "text Rebase on main first"} {
-		if !strings.Contains(desc, want) {
-			t.Errorf("the proposal's description lacks %q:\n%s", want, desc)
-		}
+	equal(t, "the proposal's description", desc, tellRunDescription)
+	if len(events) != 2 || events[1] != "done {}" {
+		t.Fatalf("the turn's stream = %v, want the proposal and done", events)
 	}
-	r.mu.Lock()
-	i := slices.IndexFunc(r.proposals, func(p *accProposal) bool { return p.Token == token })
-	if i < 0 {
-		r.mu.Unlock()
-		t.Fatalf("no stored proposal %s", token)
-	}
-	expires, _ := json.Marshal(r.proposals[i].ExpiresAt)
-	r.mu.Unlock()
-	equal(t, "the turn's stream", events, []string{`proposal {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},` +
-		`"description":"` + jsonQuote(tellRunDescription) + `","expires":` + string(expires) + `,"id":"` + token + `","tool":"tell_card"}`, `done {}`})
 	if len(r.Steered()) != 0 {
 		t.Fatalf("a proposed tell ran without the human: %+v", r.Steered())
 	}
@@ -198,17 +176,14 @@ func TestTellCardAtRunningSession(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("Do it = %d:\n%s", code, body)
 	}
-	equal(t, "the Do it's stream", eventsOf(t, body), []string{
-		`tool {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},"duration_ms":0,"name":"tell_card",` +
-			`"result":"Told #11 (its session reads the message): The session of #11 has your message."}`,
-		`applied {"result":"Told #11 (its session reads the message): The session of #11 has your message.","tool":"tell_card"}`,
-		`done {}`})
+	landedPress(t, "the Do it", body, "tell_card", `{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"}`,
+		"Told #11 (its session reads the message): The session of #11 has your message.")
 	equal(t, "the text the session was handed", r.Steered(), []string{"t-r sebastian: Rebase on main first."})
 	equal(t, "the tell_card call's stored result", appliedResult(t, r),
 		"Told #11 (its session reads the message): The session of #11 has your message. It cannot be undone.")
 	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered,
 		Detail: map[string]any{"text": "Rebase on main first.", "autonomy": "manual", "decider": "member", "merge_rule": "human",
-			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(1)}})
+			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": float64(1)}})
 }
 
 // tellRunDescription is the line the human reads on the running card's

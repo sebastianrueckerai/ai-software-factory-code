@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
@@ -41,18 +40,18 @@ func accDay(n int) time.Time {
 // accQuery is the window's own query on the metrics path.
 const accQuery = "?from=2026-09-28&to=2026-10-11"
 
-// divideRig is a logged-in human on a console whose Figures port is
-// figures.
+// divideRig is a logged-in human on a console whose figures are a real
+// store's.
 type divideRig struct {
 	t  *testing.T
 	a  *AcceptanceRig
 	ck *http.Cookie
 }
 
-// newDivideRig logs a human into the console over figures.
-func newDivideRig(t *testing.T, figures console.Metrics) *divideRig {
+// newDivideRig logs a human into the console over s's figures.
+func newDivideRig(t *testing.T, s *factoryd.PGStore, db *sql.DB) *divideRig {
 	t.Helper()
-	a, _ := NewMetricsRig(t, figures)
+	a, _ := NewMetricsRig(t, s, db)
 	ck, _ := a.Login(t)
 	return &divideRig{t: t, a: a, ck: ck}
 }
@@ -155,24 +154,6 @@ func holds(t *testing.T, body string, want, masked []string) {
 			t.Errorf("page renders %q", m)
 		}
 	}
-}
-
-// divideStore answers a real PostgreSQL of the test's own (accDatabase),
-// so every test's fixtures stand alone.
-func divideStore(t *testing.T) (*factoryd.PGStore, *sql.DB) {
-	t.Helper()
-	dsn := accDatabase(t, "acceptance_divide")
-	s, err := factoryd.OpenStore(context.Background(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return s, db
 }
 
 // accRecord records e at at, answering its id (0 when an identity holds
