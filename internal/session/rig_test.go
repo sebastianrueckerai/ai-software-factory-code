@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -302,29 +303,19 @@ func (w *world) task(task kernel.Task) kernel.Task {
 	return task
 }
 
-// run drives one RunSession to its end through the Temporal test
-// activity environment, in a synctest bubble: the session's production
-// waits pass without real time. The pod's log is staged in parts: the
-// pod starts with parts[0] in its log, and a test reveals the rest with
-// moreLog as the session runs.
+// run drives one RunSession to its end with no hooks.
 func (w *world) run(in factoryd.SessionInput, parts ...string) (factoryd.SessionResult, error) {
-	var res factoryd.SessionResult
-	var err error
-	synctest.Test(w.t, func(t *testing.T) {
-		done := make(chan struct{})
-		defer close(done)
-		go w.runPod(t, done, in.TaskID, parts)
-		var suite testsuite.WorkflowTestSuite
-		suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
-		env := suite.NewTestActivityEnvironment()
-		w.runner.RegisterActivities(env)
-		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, in)
-		if execErr == nil {
-			execErr = val.Get(&res)
-		}
-		err = execErr
-	})
-	return res, err
+	return w.runWith(in, parts, nil, nil)
+}
+
+// actEnv is a Temporal test activity environment with the runner's
+// activities registered.
+func (w *world) actEnv() *testsuite.TestActivityEnvironment {
+	var suite testsuite.WorkflowTestSuite
+	suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	env := suite.NewTestActivityEnvironment()
+	w.runner.RegisterActivities(env)
+	return env
 }
 
 // runPod starts the session's pod as its namespace appears and serves its
@@ -368,9 +359,12 @@ func podEnvOf(t *testing.T, kc *kubetest.Server, podPath string) map[string]stri
 	if !ok {
 		t.Fatalf("no pod at %s", podPath)
 	}
+	return envOf(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
+}
+
+// envOf is a container's environment: a value, or a secret's name and key.
+func envOf(container map[string]any) map[string]string {
 	env := map[string]string{}
-	spec := pod["spec"].(map[string]any)
-	container := spec["containers"].([]any)[0].(map[string]any)
 	for _, e := range container["env"].([]any) {
 		entry := e.(map[string]any)
 		if v, ok := entry["value"].(string); ok {
@@ -549,35 +543,11 @@ func commands(from, n int) string {
 // fake and writes what the session's next tick reads. An error of do fails
 // the run.
 func (w *world) drive(in factoryd.SessionInput, do func() error, parts ...string) (factoryd.SessionResult, error) {
-	var res factoryd.SessionResult
-	var err error
-	synctest.Test(w.t, func(t *testing.T) {
-		done := make(chan struct{})
-		defer close(done)
-		go w.runPod(t, done, in.TaskID, parts)
-		fed := make(chan error, 1)
-		go func() {
-			defer func() {
-				if p := recover(); p != nil {
-					fed <- fmt.Errorf("the session's keeper failed: %v", p)
-				}
-			}()
-			fed <- do()
-		}()
-		var suite testsuite.WorkflowTestSuite
-		suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
-		env := suite.NewTestActivityEnvironment()
-		w.runner.RegisterActivities(env)
-		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, in)
-		doErr := <-fed
-		if execErr == nil {
-			execErr = val.Get(&res)
-		}
-		if doErr != nil {
-			execErr = doErr
-		}
-		err = execErr
-	})
+	var doErr error
+	res, err := w.runWith(in, parts, nil, func(<-chan struct{}) { doErr = do() })
+	if doErr != nil {
+		err = doErr
+	}
 	return res, err
 }
 
@@ -599,4 +569,68 @@ func waitNote(w *world, part string, from int) (int, error) {
 		time.Sleep(tick)
 	}
 	return 0, fmt.Errorf("no message holding %q reached the worker", part)
+}
+
+// runWith drives one RunSession to its end through the Temporal test
+// activity environment, in a synctest bubble: the session's production
+// waits pass without real time. The pod starts with parts[0] in its log,
+// and a test reveals the rest with moreLog. setup sees the environment
+// before the activity starts, and mid
+// runs in its own goroutine while the session runs, so a test stages the
+// cluster's or the pod's next state as the session waits for it. mid sees
+// done, which closes when the run has ended, and returns when it does.
+func (w *world) runWith(in factoryd.SessionInput, parts []string,
+	setup func(*testsuite.TestActivityEnvironment), mid func(done <-chan struct{})) (factoryd.SessionResult, error) {
+	var res factoryd.SessionResult
+	var err error
+	synctest.Test(w.t, func(t *testing.T) {
+		done := make(chan struct{})
+		var helpers sync.WaitGroup
+		helpers.Add(2)
+		go func() {
+			defer helpers.Done()
+			w.runPod(t, done, in.TaskID, parts)
+		}()
+		if mid != nil {
+			go func() {
+				defer helpers.Done()
+				mid(done)
+			}()
+		} else {
+			helpers.Done()
+		}
+		defer helpers.Wait()
+		defer close(done)
+		env := w.actEnv()
+		// the activity's deadline is the session's wall-clock ceiling: a
+		// run whose production waits are bubble seconds outlives the
+		// environment's short default, so give every run a day of it
+		env.SetTestTimeout(24 * time.Hour)
+		if setup != nil {
+			setup(env)
+		}
+		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, in)
+		if execErr == nil {
+			execErr = val.Get(&res)
+		}
+		err = execErr
+	})
+	return res, err
+}
+
+// pollFor waits for cond on the bubble's clock, which passes while every
+// goroutine of the run waits. It returns false when the run ended first, so
+// the test reports the run's own error.
+func pollFor(done <-chan struct{}, cond func() bool) bool {
+	for {
+		if cond() {
+			return true
+		}
+		select {
+		case <-done:
+			return false
+		default:
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

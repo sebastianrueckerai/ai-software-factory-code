@@ -3,7 +3,6 @@ package session_test
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -30,15 +28,11 @@ func checkinTask(t *testing.T, w *world) kernel.Task {
 
 // checkinAnswer is one scripted answer of the check-in's conversation: its
 // final answer as text, or its final answer in the answer tool's
-// arguments, or one tool call. Raw answers a body of the gateway's wire
-// format verbatim, header adds response headers beside it.
+// arguments, or one tool call.
 type checkinAnswer struct {
-	text   string
-	tool   string
-	args   map[string]any
-	raw    string
-	header http.Header
-	delay  time.Duration
+	text string
+	tool string
+	args map[string]any
 }
 
 func answerText(s string) checkinAnswer { return checkinAnswer{text: s} }
@@ -51,18 +45,13 @@ func answerTool(name string, args map[string]any) checkinAnswer {
 	return checkinAnswer{tool: name, args: args}
 }
 
-// checkScript scripts the check-in's conversations in order and keeps what
-// the gateway received: every call's opening statement, its tools and
-// whether it forced one tool.
+// checkScript scripts the check-in's conversations in order and keeps
+// every call's last message.
 type checkScript struct {
 	mu      sync.Mutex
 	answers []checkinAnswer
 	calls   int
-	inputs  []string   // each call's last message, the statement and the conversation
-	tools   [][]string // each call's tool names, in posted order
-	forced  []bool     // whether the call forced one tool
-	bodies  [][]byte   // each call's request body verbatim
-	cards   []string   // each call's X-Factory-Card header
+	inputs  []string // each call's last message, the statement and the conversation
 }
 
 // taken is the number of calls the gateway took of the script.
@@ -83,42 +72,23 @@ func (s *checkScript) text(call int) string {
 func (s *checkScript) start(w *world) {
 	w.gw.answer = func(ww http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Messages   []struct{ Content string }                 `json:"messages"`
-			Tools      []struct{ Function struct{ Name string } } `json:"tools"`
-			ToolChoice map[string]any                             `json:"tool_choice"`
+			Messages []struct{ Content string } `json:"messages"`
 		}
-		raw, _ := io.ReadAll(r.Body)
-		if err := json.Unmarshal(raw, &body); err != nil {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(ww, err.Error(), http.StatusBadRequest)
 			return
 		}
 		s.mu.Lock()
 		s.calls++
 		s.inputs = append(s.inputs, body.Messages[len(body.Messages)-1].Content)
-		var names []string
-		for _, tool := range body.Tools {
-			names = append(names, tool.Function.Name)
-		}
-		s.tools = append(s.tools, names)
-		s.forced = append(s.forced, body.ToolChoice != nil)
-		s.cards = append(s.cards, r.Header.Get(gateway.HeaderFactoryCard))
-		s.bodies = append(s.bodies, raw)
 		s.mu.Unlock()
 		if s.calls > len(s.answers) {
 			http.Error(ww, `{"error":{"message":"no answer scripted"}}`, http.StatusInternalServerError)
 			return
 		}
 		ans := s.answers[s.calls-1]
-		if ans.delay > 0 {
-			time.Sleep(ans.delay)
-		}
-		for k, v := range ans.header {
-			ww.Header()[k] = v
-		}
 		ww.Header().Set("Content-Type", "application/json")
 		switch {
-		case ans.raw != "":
-			_, _ = io.WriteString(ww, ans.raw)
 		case ans.tool != "":
 			fakemodel.Answer(ww, false, s.calls, ans.tool, ans.args, "")
 		default:

@@ -34,7 +34,6 @@ type world struct {
 	tree     policy.Tree
 	v        policy.Version
 	r        *factoryd.Runner
-	tl       *factoryd.Timeline
 	recorded int
 }
 
@@ -97,7 +96,6 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 	if w.r, err = factoryd.NewRunner(cfg, w.pg, kubeFake{}, w.f, comp, w.objects, &factoryd.SupervisorModel{}); err != nil {
 		t.Fatal(err)
 	}
-	w.tl = &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
 	return w
 }
 
@@ -144,17 +142,11 @@ type workflowWorld struct {
 	start time.Time
 }
 
-// bareWorld stands the clock at a minute before now, with no card yet.
-func bareWorld(t *testing.T) *workflowWorld {
-	t.Helper()
-	return &workflowWorld{world: newWorld(t, nil), start: time.Now().UTC().Truncate(time.Minute).Add(-30 * time.Minute)}
-}
-
-// newCardWorld is a bareWorld with the running card cardID; change edits the
-// card before it is stored.
+// newCardWorld stands the clock half an hour before now with the running card
+// cardID; change edits the card before it is stored.
 func newCardWorld(t *testing.T, change func(*kernel.Task)) *workflowWorld {
 	t.Helper()
-	g := bareWorld(t)
+	g := &workflowWorld{world: newWorld(t, nil), start: time.Now().UTC().Truncate(time.Minute).Add(-30 * time.Minute)}
 	card := kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: "webhook", Status: "running", Track: policy.TrackDirect, BudgetEUR: 5, CreatedAt: g.start}
 	if change != nil {
 		change(&card)
@@ -226,15 +218,4 @@ func (kubeFake) DeleteNamespace(context.Context, string) error { return nil }
 
 func (kubeFake) PersistentVolumes(context.Context) ([]kube.PersistentVolume, error) {
 	return nil, nil
-}
-
-// runActErr executes the named activity and returns its error, for tests
-// that read the failure itself.
-func (g *workflowWorld) runActErr(name string, args ...any) (struct{}, error) {
-	g.t.Helper()
-	var suite testsuite.WorkflowTestSuite
-	env := suite.NewTestActivityEnvironment()
-	g.r.RegisterActivities(env)
-	_, err := env.ExecuteActivity(name, args...)
-	return struct{}{}, err
 }

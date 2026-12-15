@@ -52,9 +52,8 @@ func rigStages() []policy.Stage {
 
 // rig is a TaskWorkflow over stubbed activities.
 type rig struct {
-	t      *testing.T
-	env    *testsuite.TestWorkflowEnvironment
-	taskID string
+	t   *testing.T
+	env *testsuite.TestWorkflowEnvironment
 
 	// cfg and taskCfg are what Config and the TaskConfig stub answer.
 	cfg     factoryd.WorkflowConfig
@@ -65,93 +64,45 @@ type rig struct {
 	usageRow kernel.TaskUsage
 
 	// what the stubs recorded, in order
-	sessions      []factoryd.SessionInput
-	sessionAt     []time.Time
-	states        []string
-	gatesSet      []string
-	rooms         int
-	prsOpened     []string
-	checksRead    []string
-	follows       []bool
-	headChecks    []string
-	recorded      []string
-	finals        [][2]string
-	finishedAt    time.Time
-	successors    []factoryd.SuccessorInput
-	reruns        []string
-	askedBy       []string
-	merges        []string
-	mergeFails    []string
-	syncs         []string
-	enterQueue    int
-	leaves        []string
-	parked        []string
-	arrived       []string
-	left          []string
-	providerHolds []factoryd.ProviderWait
-	admitSince    []time.Time
-	reports       []string
-	plans         []string
-	screened      int
-	judged        []string
-	answered      []string
-	reviews       []string
-	reviewAt      []time.Time
-	audits        []string
-	criterias     []string
-	repros        []string
-	policies      []string
-	asks          []string
-	asksAt        []time.Time
-	asksChoices   [][]string
-	tripInputs    []factoryd.TripInput
-	caseIDs       []int64
-	ended         []string
-	dropTrips     []factoryd.GateTrip
-	autoNotes     []string
-	deps          func(now time.Time) factoryd.DepState // Dependencies' answer, empty by default
-	supervised    []factoryd.GateSupervision
-	infoAsked     []string
-	closed        int
-	usageRows     []kernel.TaskUsage
-	rollouts      int
-	watches       int
-	reverts       []string
-	rollCuts      int
-	proofsAtMain  []string
-	explored      []string
-	alertChecks   int
-	fundingCalls  int
-	fundingSeen   []factoryd.Funding
+	sessions     []factoryd.SessionInput
+	states       []string
+	rooms        int
+	prsOpened    []string
+	checksRead   []string
+	recorded     []string
+	finals       [][2]string
+	successors   []factoryd.SuccessorInput
+	reruns       int
+	merges       []string
+	enterQueue   int
+	leaves       []string
+	admitSince   []time.Time
+	screened     int
+	judged       []string
+	policies     []string
+	asks         []string
+	tripInputs   []factoryd.TripInput
+	rollouts     int
+	reverts      []string
+	rollCuts     int
+	fundingCalls int
 
 	// stub answers a test sets
 	sessionResults    []factoryd.SessionResult // RunSession's answers, the last repeating
-	sessionErr        error
 	funding           []factoryd.Funding       // Funding's answers, the last repeating
-	mergeResults      []factoryd.MergeResult   // Merge's answers, the last repeating
 	rolloutResults    []factoryd.RolloutResult // AwaitRollout's answers, the last repeating
-	rollCommits       []string                 // RollCommit's cuts, the last repeating
 	admitResults      []factoryd.ResumeSlot    // AdmitResume's answers, the last repeating
-	parkResults       []factoryd.ToolPark      // ParkForTool's answers, the last repeating
-	holdChecks        <-chan struct{}          // when set, WaitChecks blocks until it closes
-	reviewResults     []factoryd.Review        // ModelReview's answers, the last repeating
 	screenResults     []factoryd.ScreenResult  // Screen's answers, the last repeating
-	answerScreens     []factoryd.ScreenResult  // ScreenAnswer's answers, the last repeating
 	policyErr         func() error             // GatePolicy's error, asked once per call
-	capResume         *factoryd.CapResumed     // CapResume's answer
 	sessionUnanswered bool                     // SessionAnswered's read, false (answered) by default
 	checksResults     []factoryd.ChecksResult  // WaitChecks's answers, the last repeating
-	supervisorAnswer  *factoryd.GateDecision
-	rungZero          func(n int, in factoryd.TripInput) *factoryd.Resolution
-	rungOne           bool
 	branchHead        string
-	changeSet         func(head string) (string, error)
 }
 
 // newRig builds the rig; change edits its stubs before the run.
 func newRig(t *testing.T, change func(*rig)) *rig {
 	t.Helper()
-	h := &rig{t: t, taskID: "t1", cfg: rigConfig()}
+	h := &rig{t: t, cfg: rigConfig()}
 	var suite testsuite.WorkflowTestSuite
 	suite.SetLogger(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(os.Stderr, nil))))
 	h.env = suite.NewTestWorkflowEnvironment()
@@ -180,16 +131,9 @@ func (h *rig) stubs() map[string]any {
 			h.states = append(h.states, state)
 			return nil
 		},
-		factoryd.ActivitySetGate: func(_ context.Context, _, gate string, _ time.Time) error {
-			h.gatesSet = append(h.gatesSet, gate)
-			return nil
-		},
+		factoryd.ActivitySetGate: func(context.Context, string, string, time.Time) error { return nil },
 		factoryd.ActivityRunSession: func(_ context.Context, in factoryd.SessionInput) (factoryd.SessionResult, error) {
 			h.sessions = append(h.sessions, in)
-			h.sessionAt = append(h.sessionAt, h.env.Now())
-			if h.sessionErr != nil {
-				return factoryd.SessionResult{}, h.sessionErr
-			}
 			if len(h.sessionResults) == 0 {
 				return factoryd.SessionResult{Outcome: factoryd.OutcomePushed, SessionID: "s1", Commit: "c1"}, nil
 			}
@@ -200,24 +144,17 @@ func (h *rig) stubs() map[string]any {
 			h.prsOpened = append(h.prsOpened, sha)
 			return factoryd.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil
 		},
-		factoryd.ActivityWaitChecks: func(_ context.Context, _, sha string, follow bool) (factoryd.ChecksResult, error) {
+		factoryd.ActivityWaitChecks: func(_ context.Context, _, sha string, _ bool) (factoryd.ChecksResult, error) {
 			h.checksRead = append(h.checksRead, sha)
-			h.follows = append(h.follows, follow)
-			if h.holdChecks != nil {
-				<-h.holdChecks
-			}
 			if len(h.checksResults) == 0 {
 				return factoryd.ChecksResult{State: factoryd.ChecksSuccess}, nil
 			}
 			return h.checksResults[min(len(h.checksRead), len(h.checksResults))-1], nil
 		},
-		factoryd.ActivityHeadChecks: func(_ context.Context, _, sha string) (factoryd.ChecksResult, error) {
-			h.headChecks = append(h.headChecks, sha)
+		factoryd.ActivityHeadChecks: func(context.Context, string, string) (factoryd.ChecksResult, error) {
 			return factoryd.ChecksResult{State: factoryd.ChecksSuccess}, nil
 		},
-		factoryd.ActivityPullRequestMerged: func(_ context.Context, _ string, number int64) (bool, error) {
-			return false, nil
-		},
+		factoryd.ActivityPullRequestMerged: func(context.Context, string, int64) (bool, error) { return false, nil },
 		factoryd.ActivityRecordStep: func(_ context.Context, _, step string, _ map[string]any) error {
 			h.recorded = append(h.recorded, step)
 			return nil
@@ -226,12 +163,11 @@ func (h *rig) stubs() map[string]any {
 		factoryd.ActivityHoldMerge: func(context.Context, string, int64, string, string) error { return nil },
 		factoryd.ActivityFinish: func(_ context.Context, _, final, reason string) error {
 			h.finals = append(h.finals, [2]string{final, reason})
-			h.finishedAt = h.env.Now()
 			return nil
 		},
 		factoryd.ActivityReconcile: func(context.Context, string) (factoryd.RunState, error) { return h.state, nil },
 		factoryd.ActivityRecordUsage: func(_ context.Context, _ string, u kernel.TaskUsage) error {
-			h.usageRow, h.usageRows = u, append(h.usageRows, u)
+			h.usageRow = u
 			return nil
 		},
 		factoryd.ActivityReadUsage: func(context.Context, string) (kernel.TaskUsage, error) { return h.usageRow, nil },
@@ -239,7 +175,7 @@ func (h *rig) stubs() map[string]any {
 			h.successors = append(h.successors, in)
 			return "#41", nil
 		},
-		factoryd.ActivityGatePolicy: func(_ context.Context, _ string, _ int64, _ string, _ int64) (factoryd.PolicyGate, error) {
+		factoryd.ActivityGatePolicy: func(context.Context, string, int64, string, int64) (factoryd.PolicyGate, error) {
 			h.policies = append(h.policies, "policy")
 			if h.policyErr != nil {
 				if err := h.policyErr(); err != nil {
@@ -249,27 +185,20 @@ func (h *rig) stubs() map[string]any {
 			return factoryd.PolicyGate{}, nil
 		},
 		factoryd.ActivityGateMigration: func(context.Context, string, int64, []string) error { return nil },
-		factoryd.ActivityGateReproduction: func(_ context.Context, _ string, _ int64, _ string) (factoryd.ReproResult, error) {
-			h.repros = append(h.repros, "repro")
+		factoryd.ActivityGateReproduction: func(context.Context, string, int64, string) (factoryd.ReproResult, error) {
 			return factoryd.ReproResult{}, nil
 		},
-		factoryd.ActivityGateCriteria: func(_ context.Context, _ string, _ int64, _, _ string) (factoryd.CriteriaResult, error) {
-			h.criterias = append(h.criterias, "criteria")
+		factoryd.ActivityGateCriteria: func(context.Context, string, int64, string, string) (factoryd.CriteriaResult, error) {
 			return factoryd.CriteriaResult{}, nil
 		},
 		factoryd.ActivityHoldoutSettlement: func(context.Context, string, int64, int64, string, []factoryd.HoldoutGateResult) (factoryd.HoldoutSettlement, error) {
 			return factoryd.HoldoutSettlement{Settled: true}, nil
 		},
-		factoryd.ActivityModelReview: func(_ context.Context, _ string, _ factoryd.PullRequest, _ string, _ factoryd.GateResults, _ []factoryd.Review, _ int) (factoryd.Review, error) {
-			h.reviews = append(h.reviews, "review")
-			h.reviewAt = append(h.reviewAt, h.env.Now())
-			if len(h.reviewResults) == 0 {
-				return factoryd.Review{}, nil
-			}
-			return h.reviewResults[min(len(h.reviews), len(h.reviewResults))-1], nil
+		factoryd.ActivityModelReview: func(context.Context, string, factoryd.PullRequest, string, factoryd.GateResults, []factoryd.Review, int) (factoryd.Review, error) {
+			return factoryd.Review{}, nil
 		},
 		factoryd.ActivityGateCompanion: func(context.Context, string) ([]factoryd.CompanionGate, error) { return nil, nil },
-		factoryd.ActivityScreen: func(_ context.Context, _ string) (factoryd.ScreenResult, error) {
+		factoryd.ActivityScreen: func(context.Context, string) (factoryd.ScreenResult, error) {
 			h.screened++
 			if len(h.screenResults) == 0 {
 				return factoryd.ScreenResult{}, nil
@@ -280,78 +209,41 @@ func (h *rig) stubs() map[string]any {
 			h.judged = append(h.judged, verdict)
 			return nil
 		},
-		factoryd.ActivityScreenAnswer: func(_ context.Context, _, text, _ string, _, _ int64) (factoryd.ScreenResult, error) {
-			h.answered = append(h.answered, text)
-			if len(h.answerScreens) == 0 {
-				return factoryd.ScreenResult{}, nil
-			}
-			return h.answerScreens[min(len(h.answered), len(h.answerScreens))-1], nil
+		factoryd.ActivityScreenAnswer: func(context.Context, string, string, string, int64, int64) (factoryd.ScreenResult, error) {
+			return factoryd.ScreenResult{}, nil
 		},
 		factoryd.ActivitySizeCard:    func(context.Context, string, []string) (map[string]any, error) { return map[string]any{}, nil },
 		factoryd.ActivityDecideTrack: func(context.Context, string, []string) (map[string]any, error) { return map[string]any{}, nil },
 		factoryd.ActivityThinIssue:   func(context.Context, string) (string, error) { return "", nil },
-		factoryd.ActivityExplore: func(_ context.Context, _, model string, _ int64, _ time.Duration) (bool, error) {
-			h.explored = append(h.explored, model)
-			return false, nil
-		},
-		factoryd.ActivityRunReport: func(_ context.Context, _, model string, _ int64, _ []string, _ bool) (factoryd.ReportResult, error) {
-			h.reports = append(h.reports, model)
+		factoryd.ActivityExplore:     func(context.Context, string, string, int64, time.Duration) (bool, error) { return false, nil },
+		factoryd.ActivityRunReport: func(context.Context, string, string, int64, []string, bool) (factoryd.ReportResult, error) {
 			return factoryd.ReportResult{}, nil
 		},
-		factoryd.ActivityRequestApproval: func(_ context.Context, _ string, in factoryd.ApprovalInput) error {
-			h.askedBy = append(h.askedBy, fmt.Sprintf("%d %s human=%v", in.PR.Number, in.Commit, len(in.WhyHuman) > 0))
-			return nil
-		},
+		factoryd.ActivityRequestApproval: func(context.Context, string, factoryd.ApprovalInput) error { return nil },
 		factoryd.ActivityMerge: func(_ context.Context, _ string, pr int64, commit, approver, _ string, _ []string) (factoryd.MergeResult, error) {
 			h.merges = append(h.merges, fmt.Sprintf("%d %s %s", pr, commit, approver))
-			if len(h.mergeResults) == 0 {
-				return factoryd.MergeResult{Merged: true}, nil
-			}
-			return h.mergeResults[min(len(h.merges), len(h.mergeResults))-1], nil
+			return factoryd.MergeResult{Merged: true}, nil
 		},
-		factoryd.ActivityReportMergeFailure: func(_ context.Context, _, _ int64, _, _, reason string) error {
-			h.mergeFails = append(h.mergeFails, reason)
-			return nil
-		},
+		factoryd.ActivityReportMergeFailure:          func(context.Context, string, int64, string, string, string) error { return nil },
 		factoryd.ActivityReportMergeRetriesExhausted: func(context.Context, string, int64, string, string) error { return nil },
-		factoryd.ActivitySuperviseGate: func(_ context.Context, _ string, in factoryd.GateSupervision) (factoryd.GateDecision, error) {
-			h.supervised = append(h.supervised, in)
-			if h.supervisorAnswer != nil {
-				return *h.supervisorAnswer, nil
-			}
+		factoryd.ActivitySuperviseGate: func(context.Context, string, factoryd.GateSupervision) (factoryd.GateDecision, error) {
 			return factoryd.GateDecision{}, nil
 		},
-		factoryd.ActivityDropTrip: func(_ context.Context, _ string, trip factoryd.GateTrip) error {
-			h.dropTrips = append(h.dropTrips, trip)
-			return nil
-		},
-		factoryd.ActivityWithdrawQuestion: func(context.Context, string, string, int64, string, int64) (int64, error) { return 0, nil },
-		factoryd.ActivityAutoMergeNote: func(_ context.Context, _, pr int64, commit string, _ factoryd.GateResults, _ factoryd.Review) error {
-			h.autoNotes = append(h.autoNotes, fmt.Sprintf("%d %s", pr, commit))
-			return nil
-		},
-		factoryd.ActivityRequestInfo: func(_ context.Context, _, reason string) (int64, error) {
-			h.infoAsked = append(h.infoAsked, reason)
-			return 651, nil
-		},
-		factoryd.ActivityCloseNotReproduced: func(context.Context, string) error { h.closed++; return nil },
-		factoryd.ActivityRollCommit: func(_ context.Context, _ string) (string, error) {
-			h.rollCuts++
-			if len(h.rollCommits) > 0 {
-				return h.rollCommits[min(h.rollCuts, len(h.rollCommits))-1], nil
-			}
-			return "c1", nil
-		},
-		factoryd.ActivityRerunChecks: func(_ context.Context, _, sha string) (string, error) {
-			h.reruns = append(h.reruns, sha)
-			return fmt.Sprintf("c%d", len(h.reruns)+1), nil
+		factoryd.ActivityDropTrip:           func(context.Context, string, factoryd.GateTrip) error { return nil },
+		factoryd.ActivityWithdrawQuestion:   func(context.Context, string, string, int64, string, int64) (int64, error) { return 0, nil },
+		factoryd.ActivityAutoMergeNote:      func(context.Context, string, int64, string, factoryd.GateResults, factoryd.Review) error { return nil },
+		factoryd.ActivityRequestInfo:        func(context.Context, string, string) (int64, error) { return 651, nil },
+		factoryd.ActivityCloseNotReproduced: func(context.Context, string) error { return nil },
+		factoryd.ActivityRollCommit:         func(context.Context, string) (string, error) { h.rollCuts++; return "c1", nil },
+		factoryd.ActivityRerunChecks: func(context.Context, string, string) (string, error) {
+			h.reruns++
+			return fmt.Sprintf("c%d", h.reruns+1), nil
 		},
 		factoryd.ActivityBumpRed: func(context.Context, string, []factoryd.FailedCheck) error { return nil },
-		factoryd.ActivityGateAudit: func(_ context.Context, _ factoryd.PullRequest, _ string, _ factoryd.GateResults, _ int) (factoryd.AuditResult, error) {
-			h.audits = append(h.audits, "audit")
+		factoryd.ActivityGateAudit: func(context.Context, factoryd.PullRequest, string, factoryd.GateResults, int) (factoryd.AuditResult, error) {
 			return factoryd.AuditResult{}, nil
 		},
-		factoryd.ActivityTaskConfig: func(_ context.Context, _ string, _ int64) (factoryd.TaskConfig, error) {
+		factoryd.ActivityTaskConfig: func(context.Context, string, int64) (factoryd.TaskConfig, error) {
 			if h.taskCfg != nil {
 				return *h.taskCfg, nil
 			}
@@ -360,18 +252,10 @@ func (h *rig) stubs() map[string]any {
 		},
 		factoryd.ActivityBranchHead: func(context.Context, string) (string, error) { return h.branchHead, nil },
 		factoryd.ActivityChangeSet: func(_ context.Context, _, head string) (string, error) {
-			if h.changeSet != nil {
-				return h.changeSet(head)
-			}
 			return "the change set of " + head, nil
 		},
-		factoryd.ActivityDependencies: func(context.Context, string) (factoryd.DepState, error) {
-			if h.deps != nil {
-				return h.deps(h.env.Now()), nil
-			}
-			return factoryd.DepState{}, nil
-		},
-		factoryd.ActivityEnterQueue: func(_ context.Context, _ string) (int, error) { h.enterQueue++; return 0, nil },
+		factoryd.ActivityDependencies: func(context.Context, string) (factoryd.DepState, error) { return factoryd.DepState{}, nil },
+		factoryd.ActivityEnterQueue:   func(context.Context, string) (int, error) { h.enterQueue++; return 0, nil },
 		factoryd.ActivityAdmitResume: func(_ context.Context, _ string, since time.Time) (factoryd.ResumeSlot, error) {
 			h.admitSince = append(h.admitSince, since)
 			if len(h.admitResults) == 0 {
@@ -379,9 +263,8 @@ func (h *rig) stubs() map[string]any {
 			}
 			return h.admitResults[min(len(h.admitSince), len(h.admitResults))-1], nil
 		},
-		factoryd.ActivitySyncWithMain: func(_ context.Context, _ string, pr int64, from string) (factoryd.SyncResult, error) {
-			h.syncs = append(h.syncs, fmt.Sprintf("%d %s", pr, from))
-			// main holds where it was: the turn is clean
+		// main holds where it was: the turn is clean
+		factoryd.ActivitySyncWithMain: func(_ context.Context, _ string, _ int64, from string) (factoryd.SyncResult, error) {
 			return factoryd.SyncResult{To: from}, nil
 		},
 		factoryd.ActivityLeaveQueue: func(_ context.Context, _, why string) error {
@@ -389,9 +272,8 @@ func (h *rig) stubs() map[string]any {
 			return nil
 		},
 		factoryd.ActivityRecordNotRun:     func(context.Context, string, string, int64, string, int, string) error { return nil },
-		factoryd.ActivityWithdrawApproval: func(_ context.Context, _ string) error { return nil },
-		factoryd.ActivityRunPlan: func(_ context.Context, _ string, model string, _ int64, _ []string, _, _ time.Duration, _ []string, _ []int64, _ time.Duration, _ bool) (factoryd.PlanResult, error) {
-			h.plans = append(h.plans, model)
+		factoryd.ActivityWithdrawApproval: func(context.Context, string) error { return nil },
+		factoryd.ActivityRunPlan: func(context.Context, string, string, int64, []string, time.Duration, time.Duration, []string, []int64, time.Duration, bool) (factoryd.PlanResult, error) {
 			return factoryd.PlanResult{}, nil
 		},
 		factoryd.ActivityRunningTime: func(_ context.Context, _ string, since time.Time) (time.Duration, error) {
@@ -399,52 +281,37 @@ func (h *rig) stubs() map[string]any {
 		},
 		factoryd.ActivityRequestPlan:       func(context.Context, string, int, int64) (factoryd.PlanRef, error) { return factoryd.PlanRef{}, nil },
 		factoryd.ActivityOpenPlanQuestions: func(context.Context, string, int) (int, error) { return 0, nil },
-		factoryd.ActivityAwaitRollout: func(_ context.Context, _ string, _ int64, _ time.Duration) (factoryd.RolloutResult, error) {
+		factoryd.ActivityAwaitRollout: func(context.Context, string, int64, time.Duration) (factoryd.RolloutResult, error) {
 			h.rollouts++
 			if len(h.rolloutResults) == 0 {
 				return factoryd.RolloutResult{Confirmed: true, Live: []string{"factoryd"}}, nil
 			}
 			return h.rolloutResults[min(h.rollouts, len(h.rolloutResults))-1], nil
 		},
-		factoryd.ActivityWatchRoll: func(_ context.Context, _ string, _ time.Time, _ time.Duration) (factoryd.RollWatched, error) {
-			h.watches++
+		factoryd.ActivityWatchRoll: func(context.Context, string, time.Time, time.Duration) (factoryd.RollWatched, error) {
 			return factoryd.RollWatched{}, nil
 		},
 		factoryd.ActivityRevertRoll: func(_ context.Context, _ string, _ int64, why string) (factoryd.RollReverted, error) {
 			h.reverts = append(h.reverts, why)
 			return factoryd.RollReverted{PR: 77}, nil
 		},
-		factoryd.ActivityProviderWait: func(_ context.Context, _ string, w factoryd.ProviderWait) error {
-			h.providerHolds = append(h.providerHolds, w)
-			return nil
-		},
-		factoryd.ActivityAlertPreCheck: func(context.Context, string) (bool, error) {
-			h.alertChecks++
-			return true, nil
-		},
-		factoryd.ActivityFunding: func(_ context.Context, _, model string) (factoryd.Funding, error) {
+		factoryd.ActivityProviderWait:  func(context.Context, string, factoryd.ProviderWait) error { return nil },
+		factoryd.ActivityAlertPreCheck: func(context.Context, string) (bool, error) { return true, nil },
+		factoryd.ActivityFunding: func(context.Context, string, string) (factoryd.Funding, error) {
 			h.fundingCalls++
-			f := factoryd.Funding{}
-			if len(h.funding) > 0 {
-				f = h.funding[min(h.fundingCalls, len(h.funding))-1]
+			if len(h.funding) == 0 {
+				return factoryd.Funding{}, nil
 			}
-			h.fundingSeen = append(h.fundingSeen, f)
-			return f, nil
+			return h.funding[min(h.fundingCalls, len(h.funding))-1], nil
 		},
 		factoryd.ActivitySessionAnswered: func(context.Context, factoryd.SessionAnswerInput) (bool, error) {
 			return !h.sessionUnanswered, nil
 		},
 		factoryd.ActivityCapResume: func(_ context.Context, in factoryd.CapCheck) (factoryd.CapResumed, error) {
-			if h.capResume != nil {
-				return *h.capResume, nil
-			}
 			return factoryd.CapResumed{Resume: in.Turned}, nil
 		},
 		factoryd.ActivityLimitResume: func(context.Context, string, string) (bool, error) { return false, nil },
-		factoryd.ActivityEndCase: func(_ context.Context, caseID int64, reason string, _ kernel.Moments) error {
-			h.ended = append(h.ended, fmt.Sprintf("%d %s", caseID, reason))
-			return nil
-		},
+		factoryd.ActivityEndCase:     func(context.Context, int64, string, kernel.Moments) error { return nil },
 		factoryd.ActivityCaseState:   func(context.Context, int64) (factoryd.CaseState, error) { return factoryd.CaseState{}, nil },
 		factoryd.ActivityRecordGrant: func(context.Context, string, string, policy.Draw, string) error { return nil },
 		factoryd.ActivityAuditDraw:   func(context.Context, string, policy.Draw, string) error { return nil },
@@ -455,50 +322,27 @@ func (h *rig) stubs() map[string]any {
 				return factoryd.TripOutcome{}, fmt.Errorf("the stop %s names no case kind", in.Reason)
 			}
 			n := len(h.tripInputs)
-			if h.rungZero != nil {
-				if res := h.rungZero(n, in); res != nil {
-					h.caseIDs = append(h.caseIDs, int64(700+n))
-					return factoryd.TripOutcome{CaseID: int64(700 + n), Resolution: res}, nil
-				}
-			}
-			h.caseIDs = append(h.caseIDs, int64(700+n))
-			if h.rungOne {
-				return factoryd.TripOutcome{CaseID: int64(700 + n), Rung: 1}, nil
-			}
 			h.asks = append(h.asks, in.Reason)
-			h.asksAt = append(h.asksAt, h.env.Now())
-			h.asksChoices = append(h.asksChoices, in.Choices)
 			return factoryd.TripOutcome{CaseID: int64(700 + n), Comment: int64(600 + n), Rung: 3}, nil
 		},
-		factoryd.ActivityParkForTool: func(_ context.Context, _, tool, need string) (factoryd.ToolPark, error) {
-			h.parked = append(h.parked, fmt.Sprintf("%s %s", tool, need))
-			if len(h.parkResults) > 0 {
-				return h.parkResults[min(len(h.parked), len(h.parkResults))-1], nil
-			}
-			return factoryd.ToolPark{Park: factoryd.ImagePark{Task: h.taskID, Tool: tool, Need: need}}, nil
+		factoryd.ActivityParkForTool: func(_ context.Context, taskID, tool, need string) (factoryd.ToolPark, error) {
+			return factoryd.ToolPark{Park: factoryd.ImagePark{Task: taskID, Tool: tool, Need: need}}, nil
 		},
 		factoryd.ActivityImageArrived: func(_ context.Context, _, image, tool string) (string, error) {
-			h.arrived = append(h.arrived, fmt.Sprintf("%s %s", image, tool))
 			return "the image " + image + " is ready for " + tool, nil
 		},
-		factoryd.ActivityLeaveImagePark: func(_ context.Context, _, toolTask string) error {
-			h.left = append(h.left, toolTask)
-			return nil
-		},
-		factoryd.ActivityBecomePlan: func(_ context.Context, _ string, _ factoryd.PlanSwitch) (factoryd.PlanSwitchResult, error) {
+		factoryd.ActivityLeaveImagePark: func(context.Context, string, string) error { return nil },
+		factoryd.ActivityBecomePlan: func(context.Context, string, factoryd.PlanSwitch) (factoryd.PlanSwitchResult, error) {
 			return factoryd.PlanSwitchResult{}, nil
 		},
-		factoryd.ActivityReplanChild: func(_ context.Context, _, _ string) (factoryd.ReplanChildResult, error) {
+		factoryd.ActivityReplanChild: func(context.Context, string, string) (factoryd.ReplanChildResult, error) {
 			return factoryd.ReplanChildResult{}, nil
 		},
 		factoryd.ActivityReplanStopped: func(context.Context, string) (factoryd.ReplanWait, error) {
 			return factoryd.ReplanWait{Stopped: true}, nil
 		},
-		factoryd.ActivitySupersedeApproval: func(_ context.Context, _, _ string) error { return nil },
-		factoryd.ActivityProofsAtMain: func(_ context.Context, taskID string) (factoryd.ProofsAtMain, error) {
-			h.proofsAtMain = append(h.proofsAtMain, taskID)
-			return factoryd.ProofsAtMain{}, nil
-		},
+		factoryd.ActivitySupersedeApproval: func(context.Context, string, string) error { return nil },
+		factoryd.ActivityProofsAtMain:      func(context.Context, string) (factoryd.ProofsAtMain, error) { return factoryd.ProofsAtMain{}, nil },
 	}
 }
 
@@ -509,7 +353,7 @@ func (h *rig) signalAfter(d time.Duration, name string, sig factoryd.TaskSignal)
 
 func (h *rig) run() string {
 	h.t.Helper()
-	h.env.ExecuteWorkflow("TaskWorkflow", h.taskID)
+	h.env.ExecuteWorkflow("TaskWorkflow", "t1")
 	if !h.env.IsWorkflowCompleted() {
 		h.t.Fatal("workflow did not complete")
 	}
@@ -530,7 +374,7 @@ func (h *rig) run() string {
 // the mock's own run timeout ends: a card parked at an ask nobody answers
 // is the state the test asserts on, through what the stubs recorded.
 func (h *rig) runLoose() string {
-	h.env.ExecuteWorkflow("TaskWorkflow", h.taskID)
+	h.env.ExecuteWorkflow("TaskWorkflow", "t1")
 	var final string
 	_ = h.env.GetWorkflowResult(&final)
 	return final
