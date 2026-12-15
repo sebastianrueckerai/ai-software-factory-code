@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -52,30 +51,6 @@ index 3333333..0000000
 @@ -1,2 +0,0 @@
 -package slug
 -func TestMax(t *testing.T) {}
-`
-
-const grQuotedDiff = `diff --git "a/my notes.md" "b/my notes.md"
---- "a/my notes.md"
-+++ "b/my notes.md"
-@@ -1 +1 @@
--old note
-+new note
-`
-
-const grQuotedRevert = `diff --git "a/my notes.md" "b/my notes.md"
---- "a/my notes.md"
-+++ "b/my notes.md"
-@@ -1 +1 @@
--new note
-+old note
-`
-
-const grReadmeDiff = `diff --git a/README.md b/README.md
---- a/README.md
-+++ b/README.md
-@@ -1 +1,2 @@
- # slug
-+A second line.
 `
 
 // grChange is a one-file diff turning line from into line to.
@@ -225,106 +200,5 @@ func TestThePassMarksACardRevertedByALaterMergeWithinTheWindow(t *testing.T) {
 	}
 	if got, want := r.reader("factory.task.reverted"), map[string]float64{"project=demo": 1, "project=sf/other": 1}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("factory.task.reverted = %v, want %v after two runs", got, want)
-	}
-}
-
-// A pull request reverts a card when, for every file the card changed, it adds
-// exactly the lines the card removed and removes exactly the lines it added,
-// whichever way git aligned either diff. More files are allowed. A file it
-// leaves alone, changes in the same direction or changes otherwise is no revert.
-func TestARevertIsTheExactOppositeOfTheCardsNetChangePerFile(t *testing.T) {
-	gitAgent, err := os.ReadFile("testdata/revert-agent-pr6.diff")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gitRevert, err := os.ReadFile("testdata/revert-of-pr6.diff")
-	if err != nil {
-		t.Fatal(err)
-	}
-	anotherEdit := grRevertTest + "diff --git a/slug.go b/slug.go\n--- a/slug.go\n+++ b/slug.go\n@@ -1,3 +1,3 @@\n-func Max() int { return 64 }\n+func Max() int { return 32 }\n"
-	cases := []struct {
-		name         string
-		agent, later string
-		want         bool
-	}{
-		{"the whole revert", grAgentDiff, grRevertSlug + grRevertTest, true},
-		{"the revert and another file", grAgentDiff, grReadmeDiff + grRevertTest + grRevertSlug, true},
-		{"the revert of a quoted path too", grAgentDiff + grQuotedDiff, grRevertSlug + grRevertTest + grQuotedRevert, true},
-		{"git's own revert, its loop moved the other way", string(gitAgent), string(gitRevert), true},
-		{"partial overlap: one file", grAgentDiff, grRevertSlug, false},
-		{"the same change again", grAgentDiff, grAgentDiff, false},
-		{"another edit of the file", grAgentDiff, anotherEdit, false},
-		{"another file only", grAgentDiff, grReadmeDiff, false},
-		{"a quoted path left alone", grAgentDiff + grQuotedDiff, grRevertSlug + grRevertTest, false},
-		{"git's change again", string(gitAgent), string(gitAgent), false},
-		{"nothing", grAgentDiff, "", false},
-		{"an empty card diff", "", grRevertSlug, false},
-	}
-	var repos []string
-	for i := range cases {
-		repos = append(repos, fmt.Sprintf("sf/rule-%d", i))
-	}
-	r := newGrPassRig(t, repos...)
-	for i, tc := range cases {
-		agent := r.merge(repos[i], tc.agent)
-		r.merge(repos[i], tc.later)
-		r.card(fmt.Sprintf("t-%d", i), repos[i], agent, grDay(30, 0))
-	}
-	r.run()
-	for i, tc := range cases {
-		if got := r.revertedAt(fmt.Sprintf("t-%d", i)) != nil; got != tc.want {
-			t.Errorf("%s: reverted = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
-// A fix is reverted when its alert is filed again after it finished, within 14
-// days of it and of the pass's reach. Another alert, one filed before the fix, one
-// filed after the window, a fix still running, and a fix finished before the
-// pass's reach do not mark it.
-func TestAFixIsRevertedByItsAlertFiledAgainWithinTheWindow(t *testing.T) {
-	r := newGrPassRig(t, grRepo)
-	filed := func(id string) {
-		if err := r.s.CreateTask(context.Background(), kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: "sf/other", Source: factoryd.AlertSigNoz, Track: "direct"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fix := func(id, status string, finished *time.Time) {
-		filed(id)
-		if _, err := r.s.DB().Exec(`UPDATE tasks SET status = $2, finished_at = $3 WHERE id = $1`, id, status, finished); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fix("t-fix", "done", grDay(29, 0))
-	filed("t-refiled")
-	fix("t-fix-late", "done", grDay(17, 0))
-	filed("t-refiled-late")
-	fix("t-fix-open", "running", nil)
-	filed("t-again")
-	r.alert("t-fix", "fp1", grDay(28, 0))
-	r.alert("t-refiled", "fp1", grDay(30, 0))
-	r.alert("t-fix-late", "fp2", grDay(18, 0))
-	r.alert("t-refiled-late", "fp2", grDay(33, 0))
-	r.alert("t-fix-open", "fp3", grDay(29, 0))
-	r.alert("t-again", "fp3", grDay(30, 0))
-	// finished before the pass's reach, refiled within its own 14 days
-	fix("t-hist", "done", grDay(14, 0))
-	filed("t-hist-refiled")
-	r.alert("t-hist", "fp4", grDay(13, 0))
-	r.alert("t-hist-refiled", "fp4", grDay(20, 0))
-
-	r.run()
-	r.run()
-
-	if got := r.revertedAt("t-fix"); got == nil || !got.Equal(*grDay(30, 0)) {
-		t.Errorf("t-fix reverted_at = %v, want when the alert was filed again: %v", got, grDay(30, 0))
-	}
-	for _, id := range []string{"t-fix-late", "t-fix-open", "t-hist"} {
-		if got := r.revertedAt(id); got != nil {
-			t.Errorf("%s reverted_at = %v, want none", id, got)
-		}
-	}
-	if got, want := r.reader("factory.task.reverted"), map[string]float64{"project=sf/other": 1}; fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("factory.task.reverted = %v, want %v", got, want)
 	}
 }

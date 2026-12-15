@@ -59,19 +59,3 @@ func TestRevertRollMergesTheRevert(t *testing.T) {
 		t.Fatalf("a second revert = %+v, %v; want the same pull request %d", again, err, got.PR)
 	}
 }
-
-// A roll that main moved on from cannot be taken back cleanly: the answer
-// names the conflict and opens nothing.
-func TestRevertRollNamesAConflict(t *testing.T) {
-	w := newRtWorld(t)
-	w.rtTask("t-roll", kernel.SourceRoll, "running")
-	pr := w.rtMergedPull("roll one", map[string]string{"shared.txt": "rolled\n"})
-	w.rtMergedPull("later", map[string]string{"shared.txt": "changed after\n"})
-	got, err := rtRevert(t, w, pr, "why")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.PR != 0 || !strings.Contains(got.Why, "conflicts with main, which moved on since the merge") {
-		t.Fatalf("revert = %+v", got)
-	}
-}

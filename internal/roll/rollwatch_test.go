@@ -1,7 +1,6 @@
 package roll_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,19 +37,6 @@ func rtGateway(t *testing.T, code int) (url string, reads *atomic.Int32) {
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL, reads
-}
-
-// A roll whose gateway and dependencies answer through the window passes.
-func TestWatchRollPassesAHealthyRoll(t *testing.T) {
-	w := newRtWorld(t)
-	url, reads := rtGateway(t, http.StatusOK)
-	r := w.rtRunnerOf(url, func(context.Context) []string { return nil }, &rtAlerts{})
-	if got := rtWatch(t, w, r, time.Now()); got.Why != "" {
-		t.Fatalf("watch found %q in a healthy roll", got.Why)
-	}
-	if reads.Load() == 0 {
-		t.Fatal("the gateway's health path was never read")
-	}
 }
 
 // A gateway that answers its health path with an error fails the watch

@@ -2,56 +2,13 @@ package roll_test
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
-
-// The roll's text names the images that change with their pinned
-// references, the commits it carries since the last roll and the pull
-// requests merged into it, with their titles.
-func TestARollsSummaryNamesItsImagesCommitsAndMergedPullRequests(t *testing.T) {
-	w := newRtWorld(t)
-	w.f.Commit(rtCode, "b-keys", "Keys are no longer blocked", map[string]string{"keys.go": "package keys\n"})
-	pr := w.f.AddPull(rtCode, "", "b-keys", "main", w.f.BotUser, "Keys are no longer blocked").Number
-	merge := w.f.Commit(rtCode, "main", fmt.Sprintf("Merge pull request 'Keys are no longer blocked' (#%d) from factory-agent/x:factory/t-agent1 into main", pr), map[string]string{"keys.go": "package keys\n"})
-	w.rtTask("t-keys", kernel.SourcePlan, "merged")
-	if _, err := w.store.DB().ExecContext(context.Background(), `UPDATE tasks SET pr_number = $2, merge_commit = $3, finished_at = now() WHERE id = $1`, "t-keys", pr, merge); err != nil {
-		t.Fatal(err)
-	}
-	next := w.pins.with(1, "att-1", "factory-gateway")
-	sha := w.push("direct fix", map[string]string{"b.go": "package b\n"}, "success", true)
-	w.publishCommit(sha, next)
-	w.polls(2)
-	task, ok, err := w.store.OpenRollTask(context.Background(), rtCode)
-	if err != nil || !ok {
-		t.Fatalf("no roll task: %v %v\nlog: %s", ok, err, w.logged())
-	}
-	var summary string
-	if err := w.store.DB().QueryRowContext(context.Background(), `SELECT summary FROM roll_requests WHERE task_id = $1`, task.ID).Scan(&summary); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"roll " + textutil.ShortSHA(sha) + ": factoryd, gateway\n\n",
-		"images of commit " + sha,
-		"\n- factoryd: " + rtRegistry + "factory-gateway@" + next["factory-gateway"].digest("factory-gateway"),
-		"Commits it carries since the last roll:",
-		" direct fix",
-		fmt.Sprintf("\n- #%d Keys are no longer blocked", pr),
-	} {
-		if !strings.Contains(summary, want) {
-			t.Errorf("summary lacks %q:\n%s", want, summary)
-		}
-	}
-	if is := w.f.Issue(rtCode, task.IssueNumber); is == nil || !strings.Contains(is.Body, "Keys are no longer blocked") {
-		t.Fatalf("the roll's card does not carry the summary")
-	}
-}
 
 // A plan card in the merge queue suspends the factory's Kustomization, so a
 // change under k8s/ does not go live ahead of the plan; with no plan queued

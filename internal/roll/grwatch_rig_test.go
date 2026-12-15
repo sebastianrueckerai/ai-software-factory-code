@@ -39,7 +39,6 @@ var (
 	grOld, grNew       = grDigest("0"), grDigest("1")
 	grRunner           = grDigest("2")
 	grWorkerOld        = grDigest("3")
-	grWorkerNew        = grDigest("4")
 	grBase, grFakeProv = grDigest("5"), grDigest("6")
 )
 

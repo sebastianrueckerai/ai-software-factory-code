@@ -247,17 +247,6 @@ func (g *grRig) forkBranch(branch string) string {
 	return g.f.Branch(g.f.BotUser+"/repo", branch)
 }
 
-// pauseFor stands a pause of plan p's revert card id of cards on sf/repo, begun since ago.
-func (g *grRig) pauseFor(id string, ago time.Duration, cards ...string) factoryd.QueuePause {
-	g.t.Helper()
-	p := factoryd.QueuePause{Project: grRepo, Since: time.Now().Add(-ago), Plan: "p", Reverts: cards, RevertTask: id}
-	if ok, err := g.s.PauseQueueForRevert(context.Background(), p); err != nil || !ok {
-		g.t.Fatalf("pause: %t, %v", ok, err)
-	}
-	got, _ := g.pause()
-	return got
-}
-
 // grKube is the pod's client on a fake API server that holds nothing.
 func grKube(t *testing.T) *kube.InClusterKube {
 	t.Helper()

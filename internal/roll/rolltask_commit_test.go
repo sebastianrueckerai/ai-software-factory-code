@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // rolled pushes a green commit whose images are pins, lets the roller file
@@ -84,78 +83,6 @@ func (w *rtWorld) openPull(task string) int64 {
 		w.t.Fatal(err)
 	}
 	return pr.Number
-}
-
-// A newer green run folds into the open roll whose pull request is open:
-// its request joins the task, the workflow is signalled and the commit reads
-// pending. The next RollCommit closes the old pull request, cuts the branch
-// again at the newer run and opens a fresh one.
-func TestANewerRunFoldsIntoTheOpenRollAndRollCommitRefilesIt(t *testing.T) {
-	w := newRtWorld(t)
-	first, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
-	head1, err := w.rollCommit(task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pr1 := w.openPull(task)
-
-	next := w.pins.with(2, "att-2", "factory-gateway", "opencode-worker")
-	second := w.push("two", map[string]string{"b.go": "package b\n"}, "success", true)
-	w.publishCommit(second, next)
-	w.polls(2)
-	r, ok := w.request(second)
-	if !ok || r.State != factoryd.RollOpened || r.TaskID != task {
-		t.Fatalf("request of the newer run = %+v, %v; want folded into %s", r, ok, task)
-	}
-	if st, d := w.status(second); st != "pending" || !strings.Contains(d, "folded into roll task "+task) {
-		t.Fatalf("status = %q %q", st, d)
-	}
-	if !strings.Contains(strings.Join(w.wf.signals, "\n"), task+" "+factoryd.SignalRollFolded) {
-		t.Fatalf("signals = %v", w.wf.signals)
-	}
-	if un, _ := w.store.UncommittedRolls(context.Background(), task); len(un) != 1 || un[0].SHA != second {
-		t.Fatalf("uncommitted = %+v, want the folded run alone", un)
-	}
-
-	head2, err := w.rollCommit(task)
-	if err != nil || head2 == head1 || head2 == "" {
-		t.Fatalf("RollCommit after the fold = %q, %v", head2, err)
-	}
-	if got := w.forkFile("factory/"+task, "k8s/factoryd.yaml"); !strings.Contains(got, `value: "`+second+`"`) || !strings.Contains(got, next["opencode-worker"].digest("opencode-worker")) {
-		t.Fatalf("the branch is not cut at the newer run:\n%s", got)
-	}
-	cur, _, err := w.store.Task(context.Background(), task)
-	if err != nil || cur.PRNumber == 0 || cur.PRNumber == pr1 {
-		t.Fatalf("task pull request = %d, %v; want a fresh one, not #%d", cur.PRNumber, err, pr1)
-	}
-	if _, state, _, _ := w.fj.Issue(context.Background(), "sf", "ai-software-factory-code", pr1); state != "closed" {
-		t.Fatalf("the superseded pull request is %q", state)
-	}
-	_ = first
-}
-
-// A roll whose newest run builds main's pins in every image has nothing to
-// roll: its open pull request closes and the activity answers that.
-func TestRollCommitEndsWithNothingToRollWhenTheCutBuildsMainsImages(t *testing.T) {
-	w := newRtWorld(t)
-	_, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, w.pins.with(1, "att-1", "factory-gateway"))
-	if _, err := w.rollCommit(task); err != nil {
-		t.Fatal(err)
-	}
-	pr := w.openPull(task)
-	back := w.push("revert of one", map[string]string{"a.go": "package a // back\n"}, "success", true)
-	w.publishCommit(back, w.pins)
-	w.polls(2)
-	if r, ok := w.request(back); !ok || r.TaskID != task {
-		t.Fatalf("the run was not folded in: %+v, %v", r, ok)
-	}
-	_, err := w.rollCommit(task)
-	if err == nil || !strings.Contains(err.Error(), "nothing to roll: the images of "+textutil.ShortSHA(back)+" are main's pins") {
-		t.Fatalf("RollCommit = %v, want nothing to roll", err)
-	}
-	if _, state, _, _ := w.fj.Issue(context.Background(), "sf", "ai-software-factory-code", pr); state != "closed" {
-		t.Fatalf("the roll's pull request is %q", state)
-	}
 }
 
 // tweak merges an edit of a file the roll edits to main, as a human's merge

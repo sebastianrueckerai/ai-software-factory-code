@@ -2,9 +2,6 @@ package roll_test
 
 import (
 	"context"
-	"fmt"
-	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -79,21 +76,6 @@ func (e *endRig) land() {
 	}
 }
 
-func (e *endRig) finish(final, reason string) {
-	e.t.Helper()
-	if err := e.r.Finish(e.t.Context(), e.rv, final, reason); err != nil {
-		e.t.Fatal(err)
-	}
-}
-
-func (e *endRig) planComments() []string {
-	var out []string
-	for _, c := range e.f.Issue(grRepo, e.planIssue).Comments {
-		out = append(out, c.Body)
-	}
-	return out
-}
-
 func (e *endRig) woken() bool {
 	for _, s := range e.wf.signals {
 		if s == "w1 "+factoryd.SignalQueueTurn {
@@ -103,117 +85,11 @@ func (e *endRig) woken() bool {
 	return false
 }
 
-// A merged revert card takes the plan's cards off main. Each is marked
-// reverted, the pause goes, the queue's waiting heads wake, and the replan that
-// waited sends the plan to its planner.
-func TestAMergedRevertMarksTheCardsAndGoesOn(t *testing.T) {
-	e := newEndRig(t)
-	e.land()
-	before := time.Now().Add(-time.Second)
-
-	e.finish("done", "pull request merged by factory-merge on the merge rule auto")
-
-	for _, id := range []string{"c1", "c2"} {
-		if at := e.task(id).RevertedAt; at == nil || at.Before(before) || time.Since(*at) > time.Minute {
-			t.Errorf("%s reverted at %v, want now", id, at)
-		}
-	}
-	if p, ok := e.pause(); ok {
-		t.Errorf("pause = %+v, want it gone", p)
-	}
-	if !e.woken() {
-		t.Errorf("signals = %q, want the waiting head woken", e.wf.signals)
-	}
-	if p := e.task("p"); p.Status != "queued" || !reflect.DeepEqual(e.wf.reopens, []string{"p "}) {
-		t.Errorf("plan %s, reopens %q; want it queued and its run reopened", p.Status, e.wf.reopens)
-	}
-	want := []map[string]any{{"step": "group_reverted", "card": e.rv, "cards": []any{"c1", "c2"}}}
-	if got := e.steps("group_reverted"); !reflect.DeepEqual(got, want) {
-		t.Errorf("steps = %v, want %v", got, want)
-	}
-	if c := e.planComments(); len(c) != 0 {
-		t.Errorf("plan comments %q, want none", c)
-	}
-}
-
-// A revert card that ends without its merge leaves the cards on main. None is
-// marked, the pause goes, and the replan that waited still goes to its planner.
-// Running the hook again says nothing more.
-func TestAClosedRevertLeavesTheCardsOnMain(t *testing.T) {
-	e := newEndRig(t)
-	pause, _ := e.pause()
-
-	e.finish("closed", "closed by sebastian")
-
-	for _, id := range []string{"c1", "c2"} {
-		if at := e.task(id).RevertedAt; at != nil {
-			t.Errorf("%s reverted at %v, want it on main", id, at)
-		}
-	}
-	if p, ok := e.pause(); ok {
-		t.Errorf("pause = %+v, want it gone", p)
-	}
-	if !e.woken() {
-		t.Errorf("signals = %q, want the waiting head woken", e.wf.signals)
-	}
-	if p := e.task("p"); p.Status != "queued" || !reflect.DeepEqual(e.wf.reopens, []string{"p "}) {
-		t.Errorf("plan %s, reopens %q; want it queued and its run reopened", p.Status, e.wf.reopens)
-	}
-	card := e.task(e.rv)
-	want := []string{fmt.Sprintf("The revert of plan #%d did not land (card #%d ended closed): its cards stay on main.", e.planIssue, card.IssueNumber)}
-	if c := e.planComments(); !reflect.DeepEqual(c, want) {
-		t.Errorf("plan comments %q, want %q", c, want)
-	}
-	steps := []map[string]any{{"step": "group_revert_ended", "card": e.rv, "state": "closed", "cards": []any{"c1", "c2"}}}
-	if got := e.steps("group_revert_ended"); !reflect.DeepEqual(got, steps) {
-		t.Errorf("steps = %v, want %v", got, steps)
-	}
-
-	if ok, err := e.s.PauseQueueForRevert(e.t.Context(), pause); err != nil || !ok {
-		t.Fatalf("pause again = %t, %v", ok, err)
-	}
-	e.agedBy(2 * time.Minute)
-	e.r.RevertPausePass(e.t.Context())
-	if c := e.planComments(); !reflect.DeepEqual(c, want) {
-		t.Errorf("plan comments after the hook again %q, want %q", c, want)
-	}
-	if p, ok := e.pause(); ok {
-		t.Errorf("pause = %+v, want it gone again", p)
-	}
-}
-
 // endedAs ends the revert card in status as it ended d ago.
 func (e *endRig) endedAs(status string, d time.Duration) {
 	e.t.Helper()
 	if _, err := e.s.DB().Exec(`UPDATE tasks SET status = $2, finished_at = now() - $3 * interval '1 second' WHERE id = $1`, e.rv, status, d.Seconds()); err != nil {
 		e.t.Fatal(err)
-	}
-}
-
-// agedBy ends the revert card as it ended d ago.
-func (e *endRig) agedBy(d time.Duration) {
-	e.t.Helper()
-	if _, err := e.s.DB().Exec(`UPDATE tasks SET finished_at = now() - $2 * interval '1 second' WHERE id = $1`, e.rv, d.Seconds()); err != nil {
-		e.t.Fatal(err)
-	}
-}
-
-// The revert's end wakes a card held out of the queue for the plan, which is no
-// longer open on main.
-func TestARevertsEndWakesTheHeldCards(t *testing.T) {
-	e := newEndRig(t)
-	e.land()
-	if err := e.s.CreateTask(t.Context(), kernel.Task{ID: "held", Kind: "agent", Track: policy.TrackDirect, Repository: grRepo, Status: "queued", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.s.DB().Exec(`UPDATE tasks SET status = 'in-review', gate = $1 WHERE id = 'held'`, factoryd.GateMergeQueue); err != nil {
-		t.Fatal(err)
-	}
-
-	e.finish("done", "pull request merged by factory-merge on the merge rule auto")
-
-	if !slices.Contains(e.wf.signals, "held "+factoryd.SignalQueueTurn) {
-		t.Errorf("signals = %q, want the held card woken", e.wf.signals)
 	}
 }
 

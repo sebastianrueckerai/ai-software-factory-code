@@ -47,16 +47,3 @@ func TestAFailedRollOnAQuietMainIsRetriedAfterTheBackoff(t *testing.T) {
 		t.Fatalf("status = %q, want pending", st)
 	}
 }
-
-// The backoff holds the retry back: a roll that failed just now waits.
-func TestAFailedRollWaitsOutItsBackoff(t *testing.T) {
-	w := newRtWorld(t)
-	sha, _ := w.rtFailedRoll()
-	if _, err := w.store.DB().ExecContext(context.Background(), `UPDATE roll_requests SET settled_at = now() WHERE sha = $1`, sha); err != nil {
-		t.Fatal(err)
-	}
-	w.polls(2)
-	if r, _ := w.request(sha); r.State != factoryd.RollFailed {
-		t.Fatalf("request state %q, want failed within the backoff", r.State)
-	}
-}

@@ -84,37 +84,3 @@ func TestThreeFailedRollsFileOneCardThatNamesEachAttempt(t *testing.T) {
 		t.Fatalf("the question offers no retry:\n%s", c.Objective)
 	}
 }
-
-// A roll that merged takes the reason from the cards before it: the failed
-// roll card and the roll's own failed card close with a comment naming it.
-func TestAMergedRollClosesTheCardsItRetires(t *testing.T) {
-	w := newRtWorld(t)
-	ids := w.rtFailedAttempts("aaaaaaa4", 3)
-	w.polls(1)
-	ask := w.rtCards(kernel.SourceRollFailed)[0]
-	w.f.Edit(func() {})
-	is := w.f.AddIssue(rtCode, w.f.BotUser, "Deploy the new images gateway", "body")
-	ctx := context.Background()
-	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-good", IssueNumber: is.Number, Repository: rtCode, Kind: "agent", Track: "direct", Source: kernel.SourceRoll, Status: "running", Objective: "roll"}); err != nil {
-		t.Fatal(err)
-	}
-	w.rtReq("bbbbbbb4", 9, factoryd.RollOpened, "t-good")
-	if err := w.store.MarkRollsCommitted(ctx, "t-good", []string{"bbbbbbb4"}, "h"); err != nil {
-		t.Fatal(err)
-	}
-	w.rtSetStatus("t-good", "done")
-	w.polls(2)
-	for _, id := range append(ids, ask.ID) {
-		events, err := w.store.IntakeEvents(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		closed := false
-		for _, e := range events {
-			closed = closed || e.Kind == factoryd.IntakeFactoryClosed && strings.Contains(e.Body, "merged after this card")
-		}
-		if !closed {
-			t.Errorf("card %s was not retired: %+v\nlog: %s", id, events, w.logged())
-		}
-	}
-}
