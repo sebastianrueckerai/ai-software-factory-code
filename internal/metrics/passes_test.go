@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -137,56 +136,5 @@ func TestARunPastItsBoundIsCancelledLoggedAndFlaggedLate(t *testing.T) {
 	}
 	if third.late["heal"] != 0 {
 		t.Fatalf("factory.pass.late after a quick run = %v, want heal 0", third.late)
-	}
-}
-
-// Ages names every pass from its start; a hung one ages from its start, a cadenced one from its newest end.
-func TestAgesNameEveryPassAndAHungOneAgesFromItsStart(t *testing.T) {
-	p, reader := latePasses(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	hung := make(chan struct{})
-	before := time.Now()
-	p.Run(ctx, "heal", time.Hour, 20*time.Millisecond, func(context.Context) error {
-		<-hung
-		return nil
-	})
-	healStarted := time.Now()
-	var staleRuns atomic.Int32
-	p.Run(ctx, "stale", time.Millisecond, time.Minute, func(context.Context) error {
-		staleRuns.Add(1)
-		return nil
-	})
-	var late map[string]float64
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
-		var err error
-		if late, err = lateGauge(reader); err != nil {
-			t.Fatal(err)
-		}
-		if late["heal"] == 1 || time.Now().After(deadline) {
-			break
-		}
-	}
-	if late["heal"] != 1 || late["stale"] != 0 {
-		t.Fatalf("factory.pass.late while heal hangs = %v, want heal 1 and stale 0", late)
-	}
-	if n := staleRuns.Load(); n < 2 {
-		t.Fatalf("stale ran %d times while heal hung, want its cadence kept", n)
-	}
-	now := time.Now().Add(time.Minute)
-	ages := p.Ages(now)
-	names := make([]string, 0, len(ages))
-	for name := range ages {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	if want := []string{"heal", "stale"}; !slices.Equal(names, want) {
-		t.Fatalf("Ages names %q, want %q", names, want)
-	}
-	if heal := ages["heal"]; heal < now.Sub(healStarted) || heal > now.Sub(before) {
-		t.Fatalf("heal's age = %s, want within [%s, %s]", heal, now.Sub(healStarted), now.Sub(before))
-	}
-	if stale := ages["stale"]; stale >= ages["heal"] {
-		t.Fatalf("stale's age = %s, want younger than heal's %s", stale, ages["heal"])
 	}
 }

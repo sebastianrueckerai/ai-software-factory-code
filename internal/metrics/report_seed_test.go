@@ -109,20 +109,9 @@ func merged(t *testing.T, s *factoryd.PGStore, repo, task string, at time.Time) 
 	event(t, s, repo, task, kernel.EventPullRequestMerged, kernel.ViaFactoryd, at, nil)
 }
 
-func status(t *testing.T, s *factoryd.PGStore, repo, task string, at time.Time, to string) {
-	t.Helper()
-	event(t, s, repo, task, kernel.EventTaskStatus, kernel.ViaFactoryd, at, map[string]any{"status": to})
-}
-
 func ledgerRow(t *testing.T, s *factoryd.PGStore, task, day, kind, ref string, eur float64) {
 	t.Helper()
 	exec(t, s, `INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ($1, $2, $3, $4, $5)`, task, day, kind, ref, eur)
-}
-
-func auditRow(t *testing.T, s *factoryd.PGStore, task string, at time.Time, alias, deployment string, prompt, output int, eur float64) {
-	t.Helper()
-	exec(t, s, `INSERT INTO audit (ts, task_id, decision, reason, model_alias, deployment, prompt_tokens, output_tokens, call_cost_eur) VALUES ($1, $2, 'call', '', $3, $4, $5, $6, $7)`,
-		at, task, alias, deployment, prompt, output, eur)
 }
 
 func alertRow(t *testing.T, s *factoryd.PGStore, kind, task string, at time.Time, fingerprint string) {
@@ -171,6 +160,5 @@ func wantShares(t *testing.T, name string, got, want []metrics.MixShare) {
 }
 
 const (
-	hour   = float64(time.Hour / time.Millisecond)
 	minute = float64(time.Minute / time.Millisecond)
 )

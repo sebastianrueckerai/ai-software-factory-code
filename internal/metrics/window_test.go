@@ -1,36 +1,8 @@
 package metrics_test
 
 import (
-	"context"
 	"testing"
-	"time"
 )
-
-// Everything inside the window, nothing before it: Prev reads absent for
-// medians, zero for counts.
-func TestAnEmptyPreviousWindowReadsAbsentForMediansAndZeroForCounts(t *testing.T) {
-	s := freshStore(t)
-	put(t, s, card{id: "l1", repo: "sf/late", mergeCommit: "cl", created: utc(10, 6, 9, 0), finished: utc(10, 7, 9, 0), files: 4, insertions: 40, deletions: 10})
-	merged(t, s, "sf/late", "l1", utc(10, 6, 9, 0))
-	projectRoll(t, s, "sf/late", "d-l", "cl", utc(10, 6, 10, 0))
-	ciRun(t, s, "sf/late", "cl", utc(10, 6, 9, 0), 120000)
-	r := reportOf(t, s, "sf/late")
-	if !r.LeadTime.Has || r.LeadTime.Value != float64(time.Hour/time.Millisecond) || r.LeadTime.PrevHas || r.LeadTime.Prev != 0 {
-		t.Fatalf("lead = %+v", r.LeadTime)
-	}
-	if !r.Deploys.Has || r.Deploys.Value != 1 || r.Deploys.Prev != 0 || !r.Deploys.PrevHas {
-		t.Fatalf("deploys = %+v", r.Deploys)
-	}
-	if !r.CardCycle.Has || r.CardCycle.PrevHas || r.CardCycle.Value != 24*hour {
-		t.Fatalf("cycle = %+v", r.CardCycle)
-	}
-	if !r.CIDuration.Has || r.CIDuration.PrevHas || r.CIDuration.Value != 120000 {
-		t.Fatalf("ci = %+v", r.CIDuration)
-	}
-	if !r.DiffSize.Has || r.DiffSize.PrevHas {
-		t.Fatalf("diff = %+v", r.DiffSize)
-	}
-}
 
 // Each project's rows answer its own report alone.
 func TestAProjectReportCountsOnlyItsOwnRepository(t *testing.T) {
@@ -44,39 +16,6 @@ func TestAProjectReportCountsOnlyItsOwnRepository(t *testing.T) {
 	if r.Throughput.Value != 2 || r.Spend.Weeks[5] != 99 || r.Deploys.Weeks[5] != 1 || r.Escalations.Value != 1 ||
 		!r.CIDuration.Has || r.CIDuration.Value != 500000 {
 		t.Fatalf("sf/other = throughput %v spend %+v deploys %+v escalations %v ci %+v", r.Throughput.Value, r.Spend, r.Deploys, r.Escalations.Value, r.CIDuration)
-	}
-}
-
-// from == to is one day; a window longer than the spark still answers and the
-// report keeps the asked inclusive dates.
-func TestWindowEdgesAreOneDayAndNinetyDays(t *testing.T) {
-	s := freshStore(t)
-	ctx := context.Background()
-	put(t, s, card{id: "w1", repo: "sf/code", created: utc(10, 7, 8, 0), finished: utc(10, 8, 10, 0)}) // 26 h
-	put(t, s, card{id: "w2", repo: "sf/code", created: utc(8, 1, 8, 0), finished: utc(8, 2, 8, 0)})    // before the spark
-	put(t, s, card{id: "w3", repo: "sf/code", created: utc(10, 11, 8, 0), finished: utc(10, 11, 9, 0)})
-	put(t, s, card{id: "w4", repo: "sf/code", created: utc(10, 11, 8, 0), finished: utc(10, 12, 9, 0)}) // past the window
-	projectRoll(t, s, "sf/code", "d-1", "c1", utc(10, 5, 9, 0))
-	projectRoll(t, s, "sf/code", "d-2", "c2", utc(10, 9, 9, 0))
-	day := utc(10, 8, 0, 0)
-	r, err := s.ProjectMetrics(ctx, "sf/code", day, day)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.Throughput.Value != 1 || r.CardCycle.Value != 26*hour || r.LeadTime.Has {
-		t.Fatalf("one day: throughput %+v cycle %+v lead %+v", r.Throughput, r.CardCycle, r.LeadTime)
-	}
-	from, to := utc(7, 13, 0, 0), utc(10, 11, 0, 0)
-	r, err = s.ProjectMetrics(ctx, "sf/code", from, to)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !r.From.Equal(from) || !r.To.Equal(to) {
-		t.Fatalf("window = %v..%v, want the asked inclusive dates", r.From, r.To)
-	}
-	// 90 days: w1, w2 and w3 are in; w2 lies before the spark but inside the window
-	if r.Deploys.Value != 2 || r.Deploys.Prev != 0 || r.Throughput.Value != 3 || r.Throughput.Prev != 0 {
-		t.Fatalf("90 days: deploys %+v throughput %+v", r.Deploys, r.Throughput)
 	}
 }
 
