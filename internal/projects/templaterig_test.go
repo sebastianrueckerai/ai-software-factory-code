@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -112,7 +113,7 @@ func newTemplateCardRig(t *testing.T, main map[string]string) *templateRig {
 
 func (r *templateRig) withCards() {
 	r.t.Helper()
-	r.pg = pgStore(r.t)
+	r.pg = factorydtest.Store(r.t, "projects")
 	s3 := objectstest.New(r.t)
 	r.reg.Cards, r.reg.Workflows = r.pg, r.wf
 	r.reg.Timeline = &factoryd.Timeline{Objects: &objects.S3{Endpoint: s3.URL, Region: s3.Region, Bucket: s3.Bucket, AccessKey: s3.AccessKey, SecretKey: s3.SecretKey}}

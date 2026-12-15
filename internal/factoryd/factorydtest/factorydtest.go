@@ -13,8 +13,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Store is the store on schematest.Empty's database of name, closed when
-// the test ends.
+// Store is the store on schematest.Empty's database of name, with a seal
+// key set, closed when the test ends.
 func Store(t testing.TB, name string) *factoryd.PGStore {
 	t.Helper()
 	dsn, _ := schematest.Empty(t, name)
@@ -23,6 +23,7 @@ func Store(t testing.TB, name string) *factoryd.PGStore {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
+	s.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
 	return s
 }
 

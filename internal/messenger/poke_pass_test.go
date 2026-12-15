@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -39,7 +40,7 @@ type pokeRig struct {
 
 func newPokeRig(t *testing.T, tree policy.Tree) *pokeRig {
 	t.Helper()
-	s := pgStore(t)
+	s := factorydtest.Store(t, "messenger")
 	line := newPokeLine()
 	return &pokeRig{t: t, s: s, line: line, ctx: t.Context(),
 		p: &factoryd.Poker{Store: s, Current: func() policy.Version { return policy.Version{Tree: tree} }, Line: line}}

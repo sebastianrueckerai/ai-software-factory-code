@@ -6,13 +6,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 )
 
 // No row is an open intake; a close holds who closed it and when, and a
 // later switch replaces both.
 func TestTheIntakeSwitchIsOpenUntilClosedAndKeepsWhoSetIt(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t)
+	s := factorydtest.Store(t, "intake")
 	state := func(repo string) (bool, factoryd.IntakeRow, bool) {
 		t.Helper()
 		closed, err := s.ChatIntakeClosed(ctx, repo)

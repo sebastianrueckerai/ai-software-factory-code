@@ -2,6 +2,8 @@ package metrics_test
 
 import (
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 )
 
 // Each project's rows answer its own report alone.
@@ -23,7 +25,7 @@ func TestAProjectReportCountsOnlyItsOwnRepository(t *testing.T) {
 // the spark start opens bucket 0, a fact just before To closes bucket 6, and a
 // fact at To belongs to none.
 func TestWeekBucketsEndWhereTheWindowEnds(t *testing.T) {
-	s := freshStore(t)
+	s := factorydtest.Store(t, "metrics")
 	projectRoll(t, s, "sf/buckets", "e-0", "ce-0", utc(8, 24, 0, 0))
 	projectRoll(t, s, "sf/buckets", "e-6", "ce-6", utc(10, 11, 23, 59))
 	projectRoll(t, s, "sf/buckets", "e-x", "ce-x", utc(10, 12, 0, 0))

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
@@ -22,7 +23,7 @@ func factRecord(t *testing.T, s *factoryd.PGStore, e kernel.Event) int64 {
 // A production hold is one events row, whichever retry records it first: a retry of the same
 // hold keeps the first row, and the next hold is a row of its own.
 func TestAHoldIsOneRowWhicheverRetryRecordsItFirst(t *testing.T) {
-	s := pgStore(t, `TRUNCATE events CASCADE`)
+	s := factorydtest.Store(t, "metrics")
 	hold := metrics.HoldIntervalFact{Repository: "sf/code", HeldSince: time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC),
 		How: "closed", Hours: 3.5}
 	if id := factRecord(t, s, hold.Event()); id == 0 {

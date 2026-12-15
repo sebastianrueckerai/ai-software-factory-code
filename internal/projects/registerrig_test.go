@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -90,7 +91,7 @@ func newRegisterRig(t *testing.T, file string) *registerRig {
 	}
 	delete(files, "projects/linkshort.yaml")
 	r := &registerRig{kv: &registerKV{data: map[string]string{"username": "forgejo-admin", "password": "admin-pw"}}, log: &syncLog{}, files: files}
-	r.store = pgStore(t)
+	r.store = factorydtest.Store(t, "projects")
 	var fj *forge.Forgejo
 	r.forge, fj = newForge(t)
 	for _, bot := range []string{"factory-merge", "factory-gate", "factory-chat"} {

@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -100,7 +101,7 @@ type policyRig struct {
 
 func newPolicyRig(t *testing.T) *policyRig {
 	t.Helper()
-	store := pgStore(t)
+	store := factorydtest.Store(t, "projects")
 	forge, fj := newForge(t)
 	forge.AddUser("sf", "sf-pw")
 	forge.AddUser("config-reader", "reader-pw")

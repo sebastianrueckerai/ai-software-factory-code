@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
@@ -13,7 +14,7 @@ const killLockHolders = `SELECT pg_terminate_backend(pid) FROM pg_locks
 	AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
 
 func TestASecondWorkLockWaitsUntilTheFirstReleases(t *testing.T) {
-	db := pgStore(t, "").DB()
+	db := factorydtest.Store(t, "metrics").DB()
 	ctx := context.Background()
 	first, err := metrics.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() { t.Error("the first waited on a free lock") })
 	if err != nil {
@@ -52,7 +53,7 @@ func TestASecondWorkLockWaitsUntilTheFirstReleases(t *testing.T) {
 }
 
 func TestKeepReportsALostWorkLockConnection(t *testing.T) {
-	db := pgStore(t, "").DB()
+	db := factorydtest.Store(t, "metrics").DB()
 	l, err := metrics.AcquireWorkLock(context.Background(), db, 20*time.Millisecond, func() {})
 	if err != nil {
 		t.Fatal(err)

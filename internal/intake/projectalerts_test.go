@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -32,7 +33,7 @@ type projectalertsRig struct {
 func newProjectalertsRig(t *testing.T, rolls ...factoryd.ProjectRollRecorder) *projectalertsRig {
 	t.Helper()
 	ctx := context.Background()
-	pg := pgStore(t)
+	pg := factorydtest.Store(t, "intake")
 	demo := seedProject(demoRepo)
 	demo.Namespaces = []string{"demo-staging", "demo-prod"}
 	other := seedProject("other/other")

@@ -16,7 +16,7 @@ import (
 // no read in progress is refused, and a project whose judgment budget is
 // spent opens no read.
 func TestAWakeReplyIsReadOnceMoreOnlyWhenItWouldReachTheHuman(t *testing.T) {
-	s, ctx := pgStore(t), context.Background()
+	s, ctx := factorydtest.Store(t, "messenger"), context.Background()
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)

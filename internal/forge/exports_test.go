@@ -78,7 +78,6 @@ func newExportRig(t *testing.T) *exportRig {
 	gh := forgetest.NewGitHub(t)
 	gh.AddToken(exportToken, "u")
 	pg := factorydtest.Store(t, "forge")
-	pg.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
 	newRepo(t, fj, exportRepo, map[string]string{"README.md": "demo\n"})
 	fj.Grant(exportRepo, projectsUser, "admin")
 	gh.AddRepo(exportRemote, map[string]string{"README.md": "demo\n"})

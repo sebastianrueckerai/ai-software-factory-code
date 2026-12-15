@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
@@ -12,7 +13,7 @@ import (
 // to the roll of its merge commit, a roll without a commit counts as a deploy
 // only.
 func TestDeploysCountPerWeekAndLeadTimeRunsFromTheMerge(t *testing.T) {
-	s := freshStore(t)
+	s := factorydtest.Store(t, "metrics")
 	lead := func(id string, month, day, mins int) {
 		merge := utc(month, day, 9, 0)
 		put(t, s, card{id: id, repo: "sf/code", mergeCommit: "mc-" + id, created: merge, finished: merge})

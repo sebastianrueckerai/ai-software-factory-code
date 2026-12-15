@@ -56,14 +56,6 @@ var directTracks = policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}
 // budget is a policy budget whose default differs from the deployed one.
 var budget = policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
 
-// pgStore is the package's emptied store, its seal key set.
-func pgStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	s := factorydtest.Store(t, "intake")
-	s.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
-	return s
-}
-
 // newForge is a fake Forgejo holding the code repository, the bot a writer
 // of it, writer a writer, reader a reader, and the seeded tokens' users;
 // and the bot's client of it.
@@ -197,7 +189,7 @@ type rig struct {
 // newRig is a rig on this package's emptied database.
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	pg := pgStore(t)
+	pg := factorydtest.Store(t, "intake")
 	fj, f := newForge(t)
 	r := &rig{t: t, fj: fj, f: f, pg: pg, wf: &workflows{}}
 	r.setPolicy(treeOf(directTracks, map[string]policy.ProjectConfig{codeProject: seedProject(codeRepo)}))

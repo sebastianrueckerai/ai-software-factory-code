@@ -9,19 +9,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 )
 
-func newMirrorStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	pg := factorydtest.Store(t, "forge")
-	pg.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
-	return pg
-}
-
 func exportRow(project, remote, token string) factoryd.Mirror {
 	return factoryd.Mirror{Project: project, Direction: factoryd.MirrorExport, Remote: remote, Username: "u", Token: token, State: "created"}
 }
 
 func TestMirrorTokenIsSealedAtRestAndBoundToItsProject(t *testing.T) {
-	ctx, pg := context.Background(), newMirrorStore(t)
+	ctx, pg := context.Background(), factorydtest.Store(t, "forge")
 	const token = "ghp_s3aledAtRest"
 	if err := pg.PutMirror(ctx, exportRow("demo-app", "acme/app", token)); err != nil {
 		t.Fatal(err)
