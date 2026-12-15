@@ -17,12 +17,12 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -116,7 +116,17 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := factorydtest.Store(t, "upkeep")
+	// pools of the test's own: the bubble owns the connections it opens
+	dsn, _ := schematest.Empty(t, "upkeep")
+	store, err := factoryd.OpenStore(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	fake := forgetest.New(t)
 	fake.AddOrg("sf", fake.AdminUser)
@@ -141,7 +151,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 
 	reg := registrytest.New(t)
 	signals := &imagerSignals{}
-	r := &imagerRig{T: t, Ctx: context.Background(), Forge: fake, Registry: reg, Store: store, DB: store.DB(), Signals: signals,
+	r := &imagerRig{T: t, Ctx: context.Background(), Forge: fake, Registry: reg, Store: store, DB: db, Signals: signals,
 		Key: key, paths: map[string]bool{}}
 	for p := range main {
 		r.paths[p] = true

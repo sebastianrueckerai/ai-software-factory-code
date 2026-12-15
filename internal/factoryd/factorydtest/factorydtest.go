@@ -5,6 +5,8 @@ package factorydtest
 
 import (
 	"context"
+	"database/sql"
+	"sync"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
@@ -13,16 +15,27 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
+var (
+	mu     sync.Mutex
+	stores = map[*sql.DB]*factoryd.PGStore{}
+)
+
 // Store is the store on schematest.Empty's database of name, with a seal
-// key set, closed when the test ends.
+// key set. The binary opens it once per database, since an open runs the
+// migration check; no test closes it.
 func Store(t testing.TB, name string) *factoryd.PGStore {
 	t.Helper()
-	dsn, _ := schematest.Empty(t, name)
-	s, err := factoryd.OpenStore(context.Background(), dsn)
-	if err != nil {
-		t.Fatal(err)
+	dsn, db := schematest.Empty(t, name)
+	mu.Lock()
+	defer mu.Unlock()
+	s := stores[db]
+	if s == nil {
+		var err error
+		if s, err = factoryd.OpenStore(context.Background(), dsn); err != nil {
+			t.Fatal(err)
+		}
+		stores[db] = s
 	}
-	t.Cleanup(func() { s.Close() })
 	s.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
 	return s
 }

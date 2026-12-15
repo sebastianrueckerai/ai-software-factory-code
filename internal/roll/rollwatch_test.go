@@ -17,8 +17,13 @@ const rtWatchWindow = 60 * time.Millisecond
 
 func rtWatch(t *testing.T, w *rtWorld, r *factoryd.Runner, from time.Time) factoryd.RollWatched {
 	t.Helper()
+	return rtWatchFor(t, r, from, rtWatchWindow)
+}
+
+func rtWatchFor(t *testing.T, r *factoryd.Runner, from time.Time, window time.Duration) factoryd.RollWatched {
+	t.Helper()
 	var got factoryd.RollWatched
-	if err := rtActivity(t, r, factoryd.ActivityWatchRoll, &got, "t-roll", from, rtWatchWindow); err != nil {
+	if err := rtActivity(t, r, factoryd.ActivityWatchRoll, &got, "t-roll", from, window); err != nil {
 		t.Fatalf("WatchRoll: %v", err)
 	}
 	return got
@@ -40,12 +45,13 @@ func rtGateway(t *testing.T, code int) (url string, reads *atomic.Int32) {
 }
 
 // A gateway that answers its health path with an error fails the watch
-// after two reads in a row.
+// after two reads in a row. The window holds both reads after the
+// activity environment's start.
 func TestWatchRollFindsAGatewayThatDoesNotAnswer(t *testing.T) {
 	w := newRtWorld(t)
 	url, reads := rtGateway(t, http.StatusServiceUnavailable)
 	r := w.rtRunnerOf(url, nil, nil)
-	got := rtWatch(t, w, r, time.Now())
+	got := rtWatchFor(t, r, time.Now(), time.Second)
 	if !strings.Contains(got.Why, "the gateway answers its health path with 503") {
 		t.Fatalf("watch found %q", got.Why)
 	}

@@ -2,7 +2,6 @@ package schema_test
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -13,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
@@ -73,21 +71,10 @@ func factorydConstants(t *testing.T) (kinds func(pattern string) map[string]stri
 // Every migration that adds a kind rewrites the whole check, so after all migrations every
 // kind, verdict, state and status that factoryd names is accepted.
 func TestKindChecksAccept(t *testing.T) {
-	db, err := sql.Open("pgx", schematest.DSN(t, "schema_kinds"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	_, db := schematest.Empty(t, "schema_kinds")
 	ctx := context.Background()
 	kindConstants := factorydConstants(t)
-	if err := schema.Migrate(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `DELETE FROM alerts; DELETE FROM approval_requests; DELETE FROM roll_requests`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, status, track) VALUES ('kinds-verdicts', 5, 'running', 'direct') ON CONFLICT (id) DO NOTHING;
-		DELETE FROM criteria_verdicts WHERE task_id = 'kinds-verdicts'`); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, status, track) VALUES ('kinds-verdicts', 5, 'running', 'direct')`); err != nil {
 		t.Fatal(err)
 	}
 	for name, kind := range kindConstants(`^Alert[A-Z]`) {
@@ -141,9 +128,6 @@ func TestKindChecksAccept(t *testing.T) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO criteria_verdicts (task_id, criterion_id, kind, verdict, source) VALUES ('kinds-verdicts', $1, 'test', 'met', $1)`, source); err != nil {
 			t.Errorf("criteria verdict source %s (%q): %v", name, source, err)
 		}
-	}
-	if _, err := db.ExecContext(ctx, `DELETE FROM plan_proofs WHERE task_id = 'kinds-proofs'`); err != nil {
-		t.Fatal(err)
 	}
 	n := 0
 	proof := func(kind, name, value, origin, state, flag string) {
