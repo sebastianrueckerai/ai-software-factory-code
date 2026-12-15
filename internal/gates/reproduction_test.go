@@ -12,9 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
-func g2Pods(t *testing.T, r *rig) *g2Cluster {
+func g2Pods(t *testing.T, r *rig) *podCluster {
 	t.Helper()
-	c := g2NewCluster(t)
+	c := newPodCluster(t)
 	runner, err := factoryd.NewRunner(r.cfg, r.pg, c.kube, r.f, &factoryd.Completion{Store: r.pg, Forgejo: r.f, LiteLLM: r.gateway.litellm()}, r.objects, r.gateway.supervisor())
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +43,7 @@ func TestTheReproductionRunsItsCommandAtTheBaseThenTheHeadInASandbox(t *testing.
 	c := g2Pods(t, r)
 	const command = "go test ./internal/x -run TestY"
 	g2ReproCard(r, command)
-	c.script(g2Runs(g2ReproLine(2, "--- FAIL: TestY at the base")), g2Runs("agent-worker: fetching\n"+g2ReproLine(1, "--- FAIL: TestY\nFAIL")))
+	c.script(podRuns(g2ReproLine(2, "--- FAIL: TestY at the base")), podRuns("agent-worker: fetching\n"+g2ReproLine(1, "--- FAIL: TestY\nFAIL")))
 	res, err := g2Reproduction(t, r)
 	if err != nil {
 		t.Fatal(err)

@@ -14,36 +14,36 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
-// cluster is a fake API server behind the runner's Kubernetes client. A
+// podCluster is a fake API server behind the runner's Kubernetes client. A
 // pod the runner creates goes to the phase and the log the next script
 // names; with no script left it runs and its log ends at once.
-type g2Cluster struct {
+type podCluster struct {
 	api  *kubetest.Server
 	kube *kube.InClusterKube
 
 	mu      sync.Mutex
-	scripts []g2PodScript
+	scripts []podScript
 	pods    []string          // the pods created, by name
 	labels  map[string]string // the labels of each pod, by path
 	// listsFail is how many listings of a task's pods the API server still answers with a 500
 	listsFail int
 }
 
-// g2PodScript is what becomes of one pod: its status object and its log.
-type g2PodScript struct {
+// podScript is what becomes of one pod: its status object and its log.
+type podScript struct {
 	status string
 	log    string
 	refuse string // the API server's refusal to create the pod, with its message
 }
 
-// runs is a script of a pod that runs, with log as its log.
-func g2Runs(log string) g2PodScript {
-	return g2PodScript{status: `{"phase":"Running","podIP":"127.0.0.1"}`, log: log}
+// podRuns is a script of a pod that runs, with log as its log.
+func podRuns(log string) podScript {
+	return podScript{status: `{"phase":"Running","podIP":"127.0.0.1"}`, log: log}
 }
 
-func g2NewCluster(t *testing.T) *g2Cluster {
+func newPodCluster(t *testing.T) *podCluster {
 	t.Helper()
-	c := &g2Cluster{api: kubetest.New(t), labels: map[string]string{}}
+	c := &podCluster{api: kubetest.New(t), labels: map[string]string{}}
 	old := kube.SaDirForTest(c.api.Dir)
 	t.Cleanup(func() { kube.SaDirForTest(old) })
 	t.Setenv("KUBERNETES_SERVICE_HOST", c.api.Host)
@@ -54,27 +54,33 @@ func g2NewCluster(t *testing.T) *g2Cluster {
 	}
 	tr := k.HTTP.Transport.(*http.Transport).Clone()
 	tr.DisableKeepAlives = true
-	k.HTTP.Transport = &g2PodPlacer{next: tr, c: c}
+	k.HTTP.Transport = &podPlacer{next: tr, c: c}
 	c.kube = k
 	return c
 }
 
 // script queues what becomes of the next pods created, one script each.
-func (c *g2Cluster) script(s ...g2PodScript) {
+func (c *podCluster) script(s ...podScript) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.scripts = append(c.scripts, s...)
 }
 
 // created is the names of the pods created so far.
-func (c *g2Cluster) created() []string {
+func (c *podCluster) created() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]string(nil), c.pods...)
 }
 
+// spec is the JSON of the spec the runner posted for the n-th pod created.
+func (c *podCluster) spec(n int) string {
+	b, _ := json.Marshal(c.podSpec(c.created()[n]))
+	return string(b)
+}
+
 // podSpec is the spec the runner posted for pod name.
-func (c *g2Cluster) podSpec(name string) map[string]any {
+func (c *podCluster) podSpec(name string) map[string]any {
 	for _, rq := range c.api.Requests() {
 		if rq.Method != http.MethodPost || !strings.HasSuffix(rq.Path, "/pods") {
 			continue
@@ -88,15 +94,15 @@ func (c *g2Cluster) podSpec(name string) map[string]any {
 }
 
 // podPlacer is the scheduler: a pod created gets its script's status and log.
-type g2PodPlacer struct {
+type podPlacer struct {
 	next http.RoundTripper
-	c    *g2Cluster
+	c    *podCluster
 }
 
-var g2PodsPath = regexp.MustCompile(`^/api/v1/namespaces/([^/]+)/pods$`)
+var podsPath = regexp.MustCompile(`^/api/v1/namespaces/([^/]+)/pods$`)
 
-func (p *g2PodPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.Method == http.MethodGet && g2PodsPath.MatchString(req.URL.Path) && strings.Contains(req.URL.Query().Get("labelSelector"), "factory.ai/task=") {
+func (p *podPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodGet && podsPath.MatchString(req.URL.Path) && strings.Contains(req.URL.Query().Get("labelSelector"), "factory.ai/task=") {
 		p.c.mu.Lock()
 		fail := p.c.listsFail > 0
 		if fail {
@@ -109,7 +115,7 @@ func (p *g2PodPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
 				Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 		}
 	}
-	if req.Method == http.MethodPost && g2PodsPath.MatchString(req.URL.Path) {
+	if req.Method == http.MethodPost && podsPath.MatchString(req.URL.Path) {
 		p.c.mu.Lock()
 		refused := len(p.c.scripts) > 0 && p.c.scripts[0].refuse != ""
 		var message string
@@ -127,7 +133,7 @@ func (p *g2PodPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil || req.Method != http.MethodPost || resp.StatusCode != http.StatusCreated {
 		return resp, err
 	}
-	m := g2PodsPath.FindStringSubmatch(req.URL.Path)
+	m := podsPath.FindStringSubmatch(req.URL.Path)
 	if m == nil {
 		return resp, err
 	}
@@ -144,20 +150,20 @@ func (p *g2PodPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
 	p.c.mu.Lock()
 	defer p.c.mu.Unlock()
 	p.c.pods = append(p.c.pods, body.Metadata.Name)
-	s := g2Runs("")
+	s := podRuns("")
 	if len(p.c.scripts) > 0 {
 		s, p.c.scripts = p.c.scripts[0], p.c.scripts[1:]
 	}
 	path := req.URL.Path + "/" + body.Metadata.Name
 	labels, _ := json.Marshal(body.Metadata.Labels)
 	p.c.labels[path] = string(labels)
-	p.c.api.Put(path, g2PodObject(body.Metadata.Name, string(labels), s.status))
+	p.c.api.Put(path, podObject(body.Metadata.Name, string(labels), s.status))
 	p.c.api.SetLog(path, s.log)
 	return resp, nil
 }
 
 // podObject is a pod's object with its labels, so a selector finds it.
-func g2PodObject(name, labels, status string) string {
+func podObject(name, labels, status string) string {
 	return `{"metadata":{"name":"` + name + `","labels":` + labels + `},"status":` + status + `}`
 }
 

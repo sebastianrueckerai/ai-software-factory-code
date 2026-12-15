@@ -20,7 +20,7 @@ const gateRigPlan = "plan1"
 // the integration card ("integ") of the plan task plan1.
 type gateRig struct {
 	*rig
-	cluster *proofsCluster
+	cluster *podCluster
 	worker  *proofsWorker
 }
 
@@ -78,7 +78,7 @@ func gateRigBase(t *testing.T, withProver bool, change func(*factoryd.RunnerConf
 		r.tree.Projects = map[string]policy.ProjectConfig{"repo": {Repository: repoFull, Objects: policy.ObjectsFactory}}
 		r.record()
 	}
-	g := &gateRig{rig: r, cluster: newProofsCluster(t)}
+	g := &gateRig{rig: r, cluster: newPodCluster(t)}
 	r.cfg.Cluster = r.pg
 	if change != nil {
 		change(&r.cfg)
