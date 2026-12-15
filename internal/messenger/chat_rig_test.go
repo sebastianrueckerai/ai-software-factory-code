@@ -13,9 +13,3 @@ func chatStoreOf(t *testing.T, name string) *factoryd.PGStore {
 	s.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
 	return s
 }
-
-// chatWithConversation is m in thread n.
-func chatWithConversation(m factoryd.ChatMessage, n int64) factoryd.ChatMessage {
-	m.Conversation = n
-	return m
-}

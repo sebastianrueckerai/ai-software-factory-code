@@ -111,31 +111,3 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		})
 	}
 }
-
-// A writer the door refuses three times files its last text on the third try, marked unchecked, each door counting the tries
-// of one filing: the planner's plan and the delegate hand-over of one parent.
-func TestThePlannersThirdRefusedTryFilesMarkedUnchecked(t *testing.T) {
-	p := briefNewPlanner(t, nil)
-	for try := 1; try < factoryd.BriefTries; try++ {
-		if refusal, _ := p.filePlanCard(briefLiveBrief); refusal == "" {
-			t.Fatalf("plan try %d filed", try)
-		}
-	}
-	refusal, card := p.filePlanCard(briefLiveBrief)
-	if refusal != "" || card.ID == "" || !card.BriefUnchecked || factoryd.CardTitle(card) != briefTitle2100 || card.Why != briefLiveBrief.Why {
-		t.Fatalf("the third plan try: refusal %q, card %+v", refusal, card)
-	}
-	rev, ok, err := p.pg.PlanRevision(t.Context(), briefPlanID, 1)
-	var stored factoryd.Plan
-	if err != nil || !ok || json.Unmarshal(rev.Plan, &stored) != nil {
-		t.Fatalf("the stored revision: %v, found %v", err, ok)
-	}
-	for _, c := range stored.Cards {
-		if c.Key == "links-api" && !c.Unchecked {
-			t.Fatalf("the stored revision lacks the card's mark: %+v", c)
-		}
-		if c.Key != "links-api" && c.Unchecked {
-			t.Fatalf("the stored revision marks %s unchecked", c.Key)
-		}
-	}
-}

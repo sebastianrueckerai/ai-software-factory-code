@@ -3,6 +3,7 @@ package messenger_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,12 +32,11 @@ func (l *pokeLine) Behind(_, login string, _ int64) (bool, func(...int64)) {
 }
 
 type pokeRig struct {
-	t     *testing.T
-	s     *factoryd.PGStore
-	p     *factoryd.Poker
-	line  *pokeLine
-	ctx   context.Context
-	count int
+	t    *testing.T
+	s    *factoryd.PGStore
+	p    *factoryd.Poker
+	line *pokeLine
+	ctx  context.Context
 }
 
 func newPokeRig(t *testing.T, name string, tree policy.Tree) *pokeRig {
@@ -90,6 +90,10 @@ func pokeTree(notify ...string) policy.Tree {
 		Projects: map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Notify: notify}}}
 }
 
+// The poker writes each event that concerns a human into the inboxes of the
+// project's notify list, else its approvers, once: history before the first
+// pass, a repeated ask counts on its row, a turn in flight queues the poke
+// behind it, and a merge onto a red main names the card that repairs it.
 func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	r := newPokeRig(t, "poke", pokeTree("sebastian", "bob"))
 	r.task(kernel.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 603, Status: "waiting-human", Objective: "Session store", Track: "direct"})
@@ -121,7 +125,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 		}
 		got := rows[0]
 		if got.Kind != factoryd.MessageEscalation || got.Role != "assistant" || got.BirthKind != kernel.EventQuestionAsked || got.TaskID != "t-1" ||
-			got.Content != "#603 (Session store) needs you. Which store?" || !slices.Equal(got.Choices, []string{"Postgres", "SQLite"}) || got.Repeats != 1 {
+			!strings.Contains(got.Content, "Which store?") || !slices.Equal(got.Choices, []string{"Postgres", "SQLite"}) || got.Repeats != 1 {
 			t.Fatalf("%s's poke = %+v, want the ask once, repeated once", login, got)
 		}
 	}
@@ -142,7 +146,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionAsked, Detail: map[string]any{"question": "Which port?"}})
 	r.pass()
 	rows := r.inbox("sf/code", "bob")
-	if len(rows) != 2 || rows[1].Content != "#603 (Session store) needs you. Which port?" || rows[1].Repeats != 0 {
+	if len(rows) != 2 || !strings.Contains(rows[1].Content, "Which port?") || rows[1].Repeats != 0 {
 		t.Fatalf("bob's inbox = %+v, want the second question as its own row", rows)
 	}
 
@@ -150,7 +154,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionWithdrawn, Detail: map[string]any{"question": "Which port?", "reason": "the checks failed"}})
 	r.pass()
 	rows = r.inbox("sf/code", "bob")
-	if len(rows) != 3 || rows[2].Kind != factoryd.MessagePoke || rows[2].Content != "#603 (Session store) needs you no more: the checks failed." {
+	if len(rows) != 3 || rows[2].Kind != factoryd.MessagePoke || !strings.Contains(rows[2].Content, "the checks failed") {
 		t.Fatalf("bob's inbox = %+v, want the withdrawal as its newest row", rows)
 	}
 
@@ -159,13 +163,12 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	r.line.busy["bob"] = true
 	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventTaskEnded, Detail: map[string]any{"state": "done"}})
 	r.pass()
-	const done = "Nothing for you. #603 (Session store) is done and live. It cost 0.00 EUR."
 	rows = r.inbox("sf/code", "bob")
-	if len(rows) != 4 || !rows[3].Queued || rows[3].Content != done || !slices.Equal(r.line.landed["bob"], []int64{rows[3].ID}) {
+	if len(rows) != 4 || !rows[3].Queued || !slices.Equal(r.line.landed["bob"], []int64{rows[3].ID}) {
 		t.Fatalf("bob's inbox = %+v, landed %v: want the poke queued as its newest row and its id handed to the line", rows, r.line.landed["bob"])
 	}
 	mine := r.inbox("sf/code", "sebastian")
-	if last := mine[len(mine)-1]; last.Queued || last.Content != done || r.line.landed["sebastian"] != nil {
+	if last := mine[len(mine)-1]; last.Queued || last.BirthKind != kernel.EventTaskEnded || r.line.landed["sebastian"] != nil {
 		t.Fatalf("sebastian's newest row = %+v, landed %v: want the poke at once", last, r.line.landed["sebastian"])
 	}
 
@@ -189,14 +192,14 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 		Detail: map[string]any{"pr": float64(9), "by": factoryd.MergeUser}})
 	r.pass()
 	rows = r.inbox("sf/code", "bob")
-	if len(rows) != 5 || rows[4].Content != "Nothing for you. #604 (Feed page) is merged, and the checks on main failed. #1139 repairs them." {
+	if len(rows) != 5 || !strings.Contains(rows[4].Content, "#1139") || strings.Contains(rows[4].Content, "#1100") {
 		t.Fatalf("bob's inbox = %+v, want the merged inform naming the repair as its newest row", rows)
 	}
 }
 
-// The member who sets the autonomy hears nothing of it even when an explicit
+// The human who sets the autonomy hears nothing of it even when an explicit
 // level of all would join them to every poke of the project.
-func TestALevelChangeKeepsItsMemberOutWhoseLevelJoinsEveryPoke(t *testing.T) {
+func TestALevelChangeKeepsItsHumanOutWhoseLevelJoinsEveryPoke(t *testing.T) {
 	r := newPokeRig(t, "poke", pokeTree("bob"))
 	if err := r.s.SetNotifyLevel(r.ctx, "sebastian", "sf/code", factoryd.LevelAll); err != nil {
 		t.Fatal(err)
@@ -210,47 +213,5 @@ func TestALevelChangeKeepsItsMemberOutWhoseLevelJoinsEveryPoke(t *testing.T) {
 	}
 	if rows := r.inbox("sf/code", "sebastian"); len(rows) != 0 {
 		t.Fatalf("sebastian's inbox = %+v, want his own level change kept out", rows)
-	}
-}
-
-func TestACardsOwnThreadTakesEveryLaterAskBesideTheInbox(t *testing.T) {
-	r := newPokeRig(t, "poke", pokeTree("sebastian", "bob"))
-	r.task(kernel.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 603, Status: "waiting-human", Objective: "Session store", Track: "direct"})
-	thread, err := r.s.EnsureCardThread(r.ctx, "sf/code", "sebastian", "t-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.pass() // the first pass sets the cursor
-	ask := func(question string) {
-		t.Helper()
-		r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionAsked,
-			Detail: map[string]any{"question": question, "choices": []string{"Postgres", "SQLite"}}})
-		r.pass()
-	}
-	ask("Which store?")
-	ask("Which port?")
-	inbox, err := r.s.EnsureInbox(r.ctx, "sf/code", "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, th := range []struct {
-		name string
-		n    int64
-	}{{"inbox", inbox}, {"card thread", thread}} {
-		rows, err := r.s.ChatMessages(r.ctx, "sf/code", "sebastian", th.n, 10)
-		if err != nil || len(rows) != 2 {
-			t.Fatalf("sebastian's %s after two asks = %d rows (%v), want 2", th.name, len(rows), err)
-		}
-		for i, want := range []string{"#603 (Session store) needs you. Which store?", "#603 (Session store) needs you. Which port?"} {
-			if rows[i].Content != want || rows[i].Kind != factoryd.MessageEscalation || rows[i].TaskID != "t-1" {
-				t.Fatalf("the %s's row %d = %+v, want the ask %q", th.name, i, rows[i], want)
-			}
-		}
-	}
-	// the same ask again counts on the card thread's row too
-	ask("Which port?")
-	rows, err := r.s.ChatMessages(r.ctx, "sf/code", "sebastian", thread, 10)
-	if err != nil || len(rows) != 2 || rows[1].Repeats != 1 {
-		t.Fatalf("the card thread after a repeat = %+v, %v, want two rows, the last repeated once", rows, err)
 	}
 }

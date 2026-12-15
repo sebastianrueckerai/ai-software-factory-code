@@ -38,7 +38,7 @@ func TestADigestIsQuietInsideTheFreeze(t *testing.T) {
 		g := proofFreeze(t, 620)
 		g.line(300, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "class frozen"})
 		g.line(610, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "overloaded"})
-		if want := []factoryd.DigestFlag{proofFlag("checkin_refused", "+10:10")}; !slices.Equal(g.digest().Flags, want) {
+		if want := []factoryd.DigestFlag{{Name: "checkin_refused", Detail: "+10:10"}}; !slices.Equal(g.digest().Flags, want) {
 			t.Fatalf("Flags = %v, want the check-in outside the freeze to flag: %v", g.digest().Flags, want)
 		}
 	})

@@ -1,4 +1,4 @@
-package follow
+package follow_test
 
 import (
 	"maps"
@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -13,12 +14,12 @@ import (
 // of the infra tree, a marker above each, and a frozen copy of the lists.
 // The expectations are read off those lists by hand.
 func TestSnapshotOfTheRealForms(t *testing.T) {
-	files, err := ReadTree("testdata/tree")
+	files, err := follow.ReadTree("testdata/tree")
 	if err != nil {
 		t.Fatal(err)
 	}
 	parts := []policy.Part{{Name: "all", Lane: policy.LaneAlone, Paths: []string{"k8s", "clusters", ".forgejo", "factory", "scripts"}}}
-	res, err := Run(files, parts, store)
+	res, err := follow.Run(files, parts, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,16 +59,16 @@ func TestSnapshotOfTheRealForms(t *testing.T) {
 	for p, b := range res[0].Changes {
 		next[p] = b
 	}
-	again, err := Run(next, parts, store)
+	again, err := follow.Run(next, parts, store)
 	if err != nil || again[0].Behind() != 0 || len(again[0].Changes) != 0 {
 		t.Fatalf("a second run: %+v, %v; want nothing behind", again, err)
 	}
 
-	behind, err := Check(files, files, parts)
+	behind, err := follow.Check(files, files, parts)
 	if err != nil || behind != 18 {
 		t.Fatalf("check of an untouched tree: %d, %v; want 18 behind (offline, the derived image's digest is not judged)", behind, err)
 	}
-	behind, err = Check(next, files, parts)
+	behind, err = follow.Check(next, files, parts)
 	if err != nil || behind != 0 {
 		t.Fatalf("check of the followed tree against the old: %d, %v; want 0", behind, err)
 	}

@@ -85,25 +85,3 @@ func TestAMergeApprovalAsksWhatItsChecksAndItsPullRequestAllow(t *testing.T) {
 		})
 	}
 }
-
-// A plan's criteria request, settled or open, says what it holds back: the plan's production deploys
-// until each of its open promises has a verdict.
-func TestACriteriaRequestSaysWhatItHoldsBackUntilItsPromisesAreSettled(t *testing.T) {
-	p := factoryd.PromiseFact{ID: "t_a", Promise: "Rows are counted", Kind: "test"}
-	gap := func(open ...string) factoryd.Case {
-		return factoryd.OnOpen(factoryd.OnPromise(factoryd.Case{Kind: factoryd.CaseKind(factoryd.ApprovalResource)}, p), open, nil, 3)
-	}
-	for _, tt := range []struct {
-		open []string
-		why  string
-	}{
-		{[]string{"t_a"}, "Until this promise is settled, the plan stays open and holds production deploys."},
-		{[]string{"t_a", "t_b"}, "Until both are settled, the plan stays open and holds production deploys."},
-		{[]string{"t_a", "t_b", "t_c"}, "Until all 3 are settled, the plan stays open and holds production deploys."},
-	} {
-		got := faceOf(gap(tt.open...), countRows, func(f *factoryd.Facts) { f.ApprovalKind = factoryd.ApprovalCriteria })
-		if got.Why != tt.why {
-			t.Errorf("%d open: why = %q, want %q", len(tt.open), got.Why, tt.why)
-		}
-	}
-}

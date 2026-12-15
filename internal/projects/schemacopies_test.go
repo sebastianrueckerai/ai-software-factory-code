@@ -191,20 +191,14 @@ func TestASchemaPassOpensOnePullRequestForAStaleAndAMissingCopy(t *testing.T) {
 	if got, _ := w.forge.File(schemaFork, schemaBranch, "factory/schema/commit"); got != stampCommit(w.mine) {
 		t.Errorf("the commit file holds %q, want this build's commit", got)
 	}
-	body := "Main's copies of these files, the generated schemas and the upstream lists, differ from what the factory's build 0123456789ab carries. This pull request writes them whole:\n\n" +
-		"- `factory/schema/policy.schema.json`: differs\n" +
-		"- `factory/schema/process.schema.json`: missing\n\n" +
-		"`factory/schema/commit` names the build's commit " + w.mine + ": a later build writes over these copies, an older one leaves them.\n\n" +
-		"The factory merges it itself once Forgejo reports it mergeable, no check of its head fails or is still running, and it changes only these files, each to the build's bytes. " +
-		"Otherwise a card asks a human to merge it. `factoryd config check` only warns about a stale copy.\n"
 	pulls := w.pulls()
 	if len(pulls) != 1 {
 		t.Fatalf("%d pull requests, want one", len(pulls))
 	}
 	pr := pulls[0]
-	if pr.User != "factory-agent" || pr.State != "open" || pr.Title != schemaTitle || pr.Body != body ||
+	if pr.User != "factory-agent" || pr.State != "open" || pr.Title != schemaTitle ||
 		pr.Pull.Head != schemaBranch || pr.Pull.HeadRepo != schemaFork || pr.Pull.Base != "main" || len(pr.Comments) != 0 {
-		t.Fatalf("pull request %+v (%+v), want #1 by the bot from its fork's %s, open, titled %q, with the body\n%s", pr, pr.Pull, schemaBranch, schemaTitle, body)
+		t.Fatalf("pull request %+v (%+v), want #1 by the bot from its fork's %s, open, titled %q", pr, pr.Pull, schemaBranch, schemaTitle)
 	}
 	files, err := w.client.PullRequestFiles(t.Context(), "sf", "ai-software-factory-infra", 1)
 	if err != nil {

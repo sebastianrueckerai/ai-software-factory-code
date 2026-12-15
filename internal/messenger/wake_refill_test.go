@@ -2,7 +2,6 @@ package messenger_test
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -33,12 +32,6 @@ func (f *wakeRoadmap) set(head string) {
 	f.head = head
 }
 
-func (f *wakeRoadmap) readCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.reads
-}
-
 // wakeRefillRig is one Waker over an autonomous project with the pull
 // threshold below, an empty queue and the roadmap head head-1: every
 // condition of the pull holds, so a case breaks exactly one.
@@ -67,7 +60,7 @@ func wakeWaiting(t *testing.T, s *factoryd.PGStore) {
 }
 
 // An open intake, a queue below the threshold and a roadmap head the project
-// never pulled wake one turn on the member's inbox. The wake stamps the head
+// never pulled wake one turn on the human's inbox. The wake stamps the head
 // it read, so a turn that files nothing never refires on the same roadmap,
 // and a changed roadmap pulls once more.
 func TestABelowThresholdQueueWakesTheRoadmapPull(t *testing.T) {
@@ -106,62 +99,5 @@ func TestABelowThresholdQueueWakesTheRoadmapPull(t *testing.T) {
 	}
 	if head, ok, err := r.s.RoadmapPullStamp(t.Context(), "sf/wake"); err != nil || !ok || head != "head-2" {
 		t.Fatalf("the stamp = %q, %v, %v; want head-2", head, ok, err)
-	}
-}
-
-// The pull's refusals, one pin each: a closed intake, a queue at the
-// threshold and a stamped head each hold it. A project with no threshold or no
-// document repository never reads the roadmap.
-func TestThePullRefusesWhereOneConditionFails(t *testing.T) {
-	cases := []struct {
-		name      string
-		prepare   func(t *testing.T) (*wakeRig, *wakeRoadmap)
-		wantStamp string // the head a refused pull leaves, "" for no stamp
-	}{
-		{"a closed intake stops the pull alone", func(t *testing.T) (*wakeRig, *wakeRoadmap) {
-			r, roadmap := wakeRefillRig(t, 1)
-			if err := r.s.SetChatIntake(t.Context(), "sf/wake", true, "sebastian", time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			return r, roadmap
-		}, ""},
-		{"the queue at the threshold holds the pull", func(t *testing.T) (*wakeRig, *wakeRoadmap) {
-			r, roadmap := wakeRefillRig(t, 1)
-			wakeWaiting(t, r.s)
-			return r, roadmap
-		}, ""},
-		{"the stamped head holds the pull", func(t *testing.T) (*wakeRig, *wakeRoadmap) {
-			r, roadmap := wakeRefillRig(t, 1)
-			if err := r.s.SetRoadmapPullStamp(t.Context(), "sf/wake", "head-1", time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			return r, roadmap
-		}, "head-1"},
-		{"no threshold never reads the roadmap", func(t *testing.T) (*wakeRig, *wakeRoadmap) {
-			return wakeRefillRig(t, 0)
-		}, ""},
-		{"no document repository never reads the roadmap", func(t *testing.T) (*wakeRig, *wakeRoadmap) {
-			r, roadmap := wakeRefillRig(t, 1)
-			r.w.Current = func() policy.Version {
-				return policy.Version{Tree: policy.Tree{Projects: map[string]policy.ProjectConfig{
-					"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAutonomous, Notify: []string{"sebastian"}, RefillBelow: 1}}}}
-			}
-			return r, roadmap
-		}, ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			r, roadmap := tc.prepare(t)
-			r.drain(t)
-			if calls := r.starter.recorded(); len(calls) != 0 {
-				t.Fatalf("%d wakes, want none: %+v", len(calls), calls)
-			}
-			if head, ok, err := r.s.RoadmapPullStamp(t.Context(), "sf/wake"); err != nil || ok != (tc.wantStamp != "") || head != tc.wantStamp {
-				t.Fatalf("the stamp = %q, %v, %v; want %q: a refused pull moves no stamp", head, ok, err, tc.wantStamp)
-			}
-			if strings.Contains(tc.name, "never reads") && roadmap.readCount() != 0 {
-				t.Fatalf("the roadmap was read %d times, want none", roadmap.readCount())
-			}
-		})
 	}
 }

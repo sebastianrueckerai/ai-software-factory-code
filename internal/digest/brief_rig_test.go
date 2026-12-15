@@ -257,14 +257,6 @@ func briefNewIntake(t *testing.T) *briefIntake {
 	return i
 }
 
-// open has user open an issue with title and body on sf/app, as Forgejo's issues webhook delivers it, and answers the
-// status of the intake's answer and the issue's number.
-func (i *briefIntake) open(user, title, body string) (int, int64) {
-	i.t.Helper()
-	n := i.fj.AddIssue("sf/app", user, title, body, "agent").Number
-	return i.deliver(n, user, title, body), n
-}
-
 // deliver posts the opened webhook of issue n.
 func (i *briefIntake) deliver(n int64, user, title, body string) int {
 	i.t.Helper()

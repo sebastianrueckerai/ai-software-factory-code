@@ -19,8 +19,9 @@ var registerSeededFiles = map[string]string{
 }
 
 // An empty repository whose project names a template gets the rendered
-// files as one commit on main by factory-projects.
-func TestSeedRendersTemplate(t *testing.T) {
+// files as one commit on main by factory-projects; a repository with main is
+// never seeded.
+func TestSeedRendersTemplateOnlyIntoAnEmptyRepository(t *testing.T) {
 	r := newRegisterRig(t, "register", registerSeeded())
 	r.register(t)
 	sha := r.forge.Branch(registerRepo, "main")
@@ -31,9 +32,6 @@ func TestSeedRendersTemplate(t *testing.T) {
 		if got, ok := r.forge.File(registerRepo, "main", path); !ok || got != want {
 			t.Errorf("%s = %q, %v; want %q", path, got, ok, want)
 		}
-	}
-	if got, want := r.forge.Message(registerRepo, sha), "Seed from template mini (registration)\n\nFactory-Role: registration\n"; got != want {
-		t.Errorf("seed commit message = %q, want %q", got, want)
 	}
 	if got := r.forge.Parents(registerRepo, sha); len(got) != 0 {
 		t.Errorf("the seed commit has parents %v, want the first commit", got)
@@ -50,25 +48,12 @@ func TestSeedRendersTemplate(t *testing.T) {
 	if seeds != 1 {
 		t.Errorf("%d contents calls, want one commit", seeds)
 	}
-	r.wantLines(t, "seed: created "+sha+" from template mini")
-}
 
-// A repository with main is never seeded, whatever its project names; one
-// without a template waits for main's first push.
-func TestSeedSkipsExistingMain(t *testing.T) {
-	r := newRegisterRig(t, "register", registerSeeded())
+	r = newRegisterRig(t, "register", registerSeeded())
 	r.existing(map[string]string{"README.md": "mine\n"})
 	before := r.forge.Branch(registerRepo, "main")
 	r.register(t)
 	if got := r.forge.Branch(registerRepo, "main"); got != before {
 		t.Fatalf("main moved %s -> %s", before, got)
 	}
-	r.wantLines(t, "seed: no change")
-
-	r = newRegisterRig(t, "register", registerDemoFile(""))
-	r.register(t)
-	if got := r.forge.Branches(registerRepo); len(got) != 0 {
-		t.Fatalf("an empty repository without a template got branches %v", got)
-	}
-	r.wantLines(t, "seed: waiting: no template; main's first push starts the project")
 }

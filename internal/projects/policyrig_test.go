@@ -77,16 +77,6 @@ func policyTreeFiles(doc string) map[string][]byte {
 	}
 }
 
-// policyTree is policyTreeFiles(doc) parsed.
-func policyTree(t *testing.T, doc string) policy.Tree {
-	t.Helper()
-	tree, err := policy.ParseTree(policyTreeFiles(doc))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tree
-}
-
 // policyFixture is the policy package's fixture tree.
 func policyFixture(t *testing.T) map[string][]byte {
 	t.Helper()
@@ -95,11 +85,6 @@ func policyFixture(t *testing.T) map[string][]byte {
 		t.Fatal(err)
 	}
 	return files
-}
-
-// policyLadder is the model ladder the checks hold every class against.
-func policyLadder() []string {
-	return factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases()
 }
 
 // policyRig is the infrastructure repository on a fake Forgejo, its

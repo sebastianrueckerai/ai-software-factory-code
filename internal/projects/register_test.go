@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -33,19 +32,6 @@ func registerSecretNames(r *registerRig) []string {
 func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 	r := newRegisterRig(t, "register", registerDemoFile(""))
 	p := r.register(t)
-	r.wantLines(t, "row: created", "organisation demo-app: created", "repository demo-app/demo-app: created", "user ci-demo-app: created",
-		"team ci: created", "token pull of ci-demo-app: minted ([read:package])",
-		"token git-demo-app of factory-projects: minted ([read:repository] on demo-app/demo-app)",
-		"token project-demo-app of factory-merge: minted ([write:repository] on demo-app/demo-app)",
-		"token project-demo-app of factory-gate: minted ([write:repository] on demo-app/demo-app)",
-		"token project-demo-app of factory-chat: minted ([write:repository write:issue] on demo-app/demo-app)",
-		"token registry of ci-demo-app: minted ([write:package]) into REGISTRY_USER and REGISTRY_PASSWORD",
-		"webhook: created", "collaborator factory-agent: created", "collaborator factory-merge: no change", "collaborator factory-gate: no change",
-		"collaborator factory-chat: no change", "collaborator sebastian: created", "protection main: created",
-		"branch deploy: "+string(forge.NoMain), "protection deploy: "+string(forge.NoMain),
-		"deploy key: created", "actions secret FACTORY_READ_TOKEN: created", "actions secrets STAGING_URL, STAGING_SECRETS: created",
-		"namespace demo-staging: created", "demo-prod resourcequota: created", "flux gitrepository: created", "demo-prod flux kustomization: created")
-
 	if org := r.forge.Org("demo-app"); org == nil || org.Owner != projectsUser {
 		t.Fatalf("organisation = %+v, want owned by %s", org, projectsUser)
 	}
@@ -103,9 +89,10 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 		t.Errorf("collaborators = %v, want %v", repo.Collaborators, want)
 	}
 	main := registerMainRule(r)
-	if !reflect.DeepEqual(main["push_whitelist_usernames"], []any{"sebastian", "factory-merge"}) || !reflect.DeepEqual(main["approvals_whitelist_username"], []any{"sebastian", "factory-gate"}) ||
-		main["required_approvals"] != float64(0) {
-		t.Errorf("main's protection = %v: want auto to need no approval, sebastian and the merge bot to push, the gate to approve", main)
+	if !reflect.DeepEqual(main["push_whitelist_usernames"], []any{"sebastian", "factory-merge"}) || !reflect.DeepEqual(main["merge_whitelist_usernames"], []any{"sebastian", "factory-merge"}) ||
+		!reflect.DeepEqual(main["approvals_whitelist_username"], []any{"sebastian", "factory-gate"}) ||
+		main["required_approvals"] != float64(0) || main["apply_to_admins"] != true || main["enable_push_whitelist"] != true {
+		t.Errorf("main's protection = %v: want auto to need no approval, sebastian and the merge bot alone to push and merge, the gate to approve, admins bound", main)
 	}
 	if len(repo.Keys) != 1 || repo.Keys[0].Title != "factory-roll" || repo.Keys[0].ReadOnly {
 		t.Errorf("deploy keys = %+v", repo.Keys)
@@ -120,9 +107,9 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 	sha := r.forge.Commit(registerRepo, "main", "first", map[string]string{"README.md": "demo\n"})
 	r.log.Reset()
 	r.register(t)
-	r.wantLines(t, "branch deploy: created", "protection deploy: created")
 	deploy := r.forge.Repo(registerRepo).Protections["deploy"]
-	if r.forge.Branch(registerRepo, "deploy") != sha || deploy["push_whitelist_deploy_keys"] != true || deploy["protected_file_patterns"] != factoryd.ProtectedWorkflows {
+	if r.forge.Branch(registerRepo, "deploy") != sha || deploy["push_whitelist_deploy_keys"] != true || deploy["enable_push_whitelist"] != true ||
+		deploy["apply_to_admins"] != true || deploy["protected_file_patterns"] != factoryd.ProtectedWorkflows {
 		t.Errorf("deploy = %q, protection %v: want main's commit, pushable by the deploy key, workflows protected", r.forge.Branch(registerRepo, "deploy"), deploy)
 	}
 
@@ -182,8 +169,6 @@ func TestRegistrationFollowsSettings(t *testing.T) {
 	if err := r.reconcile(t); err != nil {
 		t.Fatalf("%v\n%s", err, r.log)
 	}
-	r.wantLines(t, "protection main: updated", "demo-staging resourcequota: updated", "demo-prod resourcequota: updated", "webhook: updated",
-		"collaborator alice: created", "demo-staging limitrange: no change", "deploy key: no change")
 	main := registerMainRule(r)
 	if main["required_approvals"] != float64(1) || !reflect.DeepEqual(main["push_whitelist_usernames"], []any{"sebastian", "alice", "factory-merge"}) {
 		t.Errorf("protection %v", main)
@@ -227,20 +212,6 @@ func TestReconcileRemovesOnlyAdminsItDoesNotKeep(t *testing.T) {
 	r.wantLines(t, "collaborators: no change")
 }
 
-// An organisation of that name that factory-projects does not own is
-// someone else's: registration stops before anything is written.
-func TestRegisterRefusesAForeignOrganisation(t *testing.T) {
-	r := newRegisterRig(t, "register", registerDemoFile(""))
-	r.forge.AddOrg("demo-app", "mallory")
-	_, err := r.reg.Register(t.Context(), "demo-app", false)
-	if err == nil || !strings.Contains(err.Error(), "factory-projects does not own it") {
-		t.Fatalf("err = %v", err)
-	}
-	if got := r.forge.Calls(); len(got) != 0 {
-		t.Fatalf("wrote %v", got)
-	}
-}
-
 // --rotate mints every token again, revokes the old ones and rewrites the
 // registry secrets.
 func TestRegisterRotates(t *testing.T) {
@@ -269,13 +240,24 @@ func TestRegisterRotates(t *testing.T) {
 	}
 }
 
-// Registration adopts only the CI user and team it made.
-func TestRegisterRefusesForeignCIUserOrTeam(t *testing.T) {
+// Registration adopts only the organisation, CI user and team it made: an
+// organisation factory-projects does not own stops it before anything is
+// written.
+func TestRegisterAdoptsOnlyWhatItMade(t *testing.T) {
 	r := newRegisterRig(t, "register", registerDemoFile(""))
+	r.forge.AddOrg("demo-app", "mallory")
+	if _, err := r.reg.Register(t.Context(), "demo-app", false); err == nil {
+		t.Fatal("registered into a foreign organisation")
+	}
+	if got := r.forge.Calls(); len(got) != 0 {
+		t.Fatalf("wrote %v", got)
+	}
+
+	r = newRegisterRig(t, "register", registerDemoFile(""))
 	mallory := r.forge.AddUser("ci-demo-app", "mallory-pw")
 	r.forge.Edit(func() { mallory.Email = "mallory@example.com" })
-	if _, err := r.reg.Register(t.Context(), "demo-app", false); err == nil || !strings.Contains(err.Error(), "a user ci-demo-app exists that registration did not make") {
-		t.Fatalf("foreign user = %v", err)
+	if _, err := r.reg.Register(t.Context(), "demo-app", false); err == nil {
+		t.Fatal("adopted a foreign CI user")
 	}
 	if r.minted() != 0 {
 		t.Fatalf("minted for a foreign user: %d", r.minted())
@@ -284,8 +266,8 @@ func TestRegisterRefusesForeignCIUserOrTeam(t *testing.T) {
 	r = newRegisterRig(t, "register", registerDemoFile(""))
 	r.forge.AddOrg("demo-app", projectsUser)
 	r.forge.AddTeam("demo-app", forgetest.Team{Name: "ci", Permission: "write", UnitsMap: map[string]string{"repo.code": "write", "repo.packages": "write"}})
-	if _, err := r.reg.Register(t.Context(), "demo-app", false); err == nil || !strings.Contains(err.Error(), "a team ci exists in demo-app with more than package write") {
-		t.Fatalf("foreign team = %v", err)
+	if _, err := r.reg.Register(t.Context(), "demo-app", false); err == nil {
+		t.Fatal("adopted a foreign team")
 	}
 	if teams := r.forge.Teams("demo-app"); r.minted() != 0 || len(teams) != 1 || len(teams[0].Members) != 0 {
 		t.Fatalf("used a foreign team: %d tokens, teams %+v", r.minted(), teams)

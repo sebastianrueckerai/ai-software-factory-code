@@ -9,7 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A member's effective level joins them to a project's recipients, and the poke transaction
+// A human's effective level joins them to a project's recipients, and the poke transaction
 // writes one outbox row per connection whose level passes the row's level. A repeat or a
 // project with messengers false writes none, and a queued row's outbox row follows its landing id.
 func TestAPokeWritesOneOutboxRowPerConnectionWhoseLevelPassesIt(t *testing.T) {

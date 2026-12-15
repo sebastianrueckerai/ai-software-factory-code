@@ -71,10 +71,14 @@ func TestRegistrationObjects(t *testing.T) {
 		}
 	}
 
-	// each file secret is generated once per namespace, never alike
+	// each file secret is generated once per namespace, never alike, and kept
 	st, pr := r.secret(t, "demo-staging", "demo-write-token")["token"], r.secret(t, "demo-prod", "demo-write-token")["token"]
 	if len(st) != 64 || len(pr) != 64 || st == pr {
 		t.Errorf("generated tokens staging %q, prod %q", st, pr)
+	}
+	r.register(t)
+	if got := r.secret(t, "demo-staging", "demo-write-token")["token"]; got != st {
+		t.Errorf("generated token %q after a second registration, was %q", got, st)
 	}
 
 	git := r.secret(t, "flux-system", "demo-app-git")
@@ -93,21 +97,11 @@ func TestRegistrationObjects(t *testing.T) {
 	}
 }
 
-// A second registration changes no cluster object.
-func TestRegistrationObjectsStayPut(t *testing.T) {
-	r := newCluster(t, "cluster", clusterDemoFile("demo-write-token/token", ""))
-	r.register(t)
-	before := r.secret(t, "demo-staging", "demo-write-token")["token"]
-	r.register(t)
-	if got := r.secret(t, "demo-staging", "demo-write-token")["token"]; got != before {
-		t.Errorf("generated token %q after the second run, was %q", got, before)
-	}
-}
-
-// A project file's egress hosts are all its namespaces reach outside the
-// cluster, on 443 only, by name. The DNS rule gets a visibility rule that
-// still allows every lookup.
-func TestProjectEgressReachesOnlyTheFilesHosts(t *testing.T) {
+// A project's namespaces reach outside the cluster only the file's egress
+// hosts, on 443, by name; the DNS rule allows every lookup. Staging admits on
+// 8080 only the project's smoke runners, by the project label of their
+// namespace; production admits none.
+func TestAProjectsNetworkReachesOnlyItsHostsAndAdmitsOnlyItsSmokeRunners(t *testing.T) {
 	r := newCluster(t, "cluster", clusterDemoFile("", "egress: [api.example.com, hooks.example.org]\n"))
 	r.register(t)
 	for _, ns := range []string{"demo-staging", "demo-prod"} {
@@ -119,5 +113,14 @@ func TestProjectEgressReachesOnlyTheFilesHosts(t *testing.T) {
 		if want := "world"; strings.Contains(string(b), want) {
 			t.Errorf("%s egress reaches %s: %s", ns, want, b)
 		}
+	}
+	const rule = `{"fromEndpoints":[{"matchLabels":{"app.kubernetes.io/name":"ci-runner","factory.ai/ci-role":"smoke","k8s:io.cilium.k8s.namespace.labels.factory.ai/ci-project":"demo-app"}}],"toPorts":[{"ports":[{"port":"8080","protocol":"TCP"}]}]}`
+	staging := r.specJSON(t, "/apis/cilium.io/v2/namespaces/demo-staging/ciliumnetworkpolicies/project")
+	prod := r.specJSON(t, "/apis/cilium.io/v2/namespaces/demo-prod/ciliumnetworkpolicies/project")
+	if !strings.Contains(staging, `"ingress":[`) || !strings.HasSuffix(staging, rule+`]}`) {
+		t.Errorf("staging ingress does not end in the smoke runners' rule:\n%s", staging)
+	}
+	if strings.Contains(prod, "ci-runner") {
+		t.Errorf("production admits a CI runner:\n%s", prod)
 	}
 }

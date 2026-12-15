@@ -10,6 +10,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
+// sha256 of each lowercased text, by sha256sum.
+const (
+	findingA = "metricDivideReplans lacks e.repository = $1"
+	findingB = "metricDividePlansByRounds lacks e.repository = $1"
+	idA      = "d13e822977d1"
+)
+
 // ladderCase stores case c of the card, opened an hour before its filing unless c says when, with
 // its steps in order, and answers its id.
 func (g *digestWorld) ladderCase(c factoryd.Case, steps ...factoryd.CaseStep) int64 {
@@ -26,54 +33,60 @@ func (g *digestWorld) ladderCase(c factoryd.Case, steps ...factoryd.CaseStep) in
 	return id
 }
 
-func TestADigestFlagsAFindingConfirmedTwice(t *testing.T) {
-	g := newDigest(t, 45, nil)
-	g.line(10, "model_review", map[string]any{"verdict": "concerns", "findings": []string{findingA, findingB}, "round": 1})
-	g.line(12, "checkin", map[string]any{"round": 1, "decision": factoryd.CheckHandover,
-		"verdicts": map[string]factoryd.CheckVerdict{findingA: {State: factoryd.CheckConfirmed}, findingB: {State: factoryd.CheckConfirmed}},
-		"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.CheckHandover}})
-	g.line(30, "checkin", map[string]any{"round": 1, "decision": factoryd.RungHandUp,
-		"verdicts": map[string]factoryd.CheckVerdict{findingA: {State: factoryd.CheckConfirmed}, findingB: {State: factoryd.CheckDropped}},
-		"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.RungHandUp}})
-	d := g.digest()
-	if want := []factoryd.DigestFlag{{Name: "finding_confirmed_twice", Detail: idA}}; !slices.Equal(d.Flags, want) {
-		t.Fatalf("Flags = %v, want %v", d.Flags, want)
-	}
-	if s := d.Steps[3]; s.Outcome != "confirmed "+idA+", dropped "+idB+", hand_up" || !slices.Equal(s.Findings, []string{idA}) {
-		t.Fatalf("second check-in = %+v, want A confirmed and B dropped, findings [A]", s)
-	}
-}
-
-// k1's answer at minute 10 was tried by the session at 11 that ran; k3's
-// at 30 by the sessions at 31 and 41, whose agent never ran, which judge
-// no answer.
-func TestADigestFlagsAnswerChangedNothing(t *testing.T) {
-	g := newDigest(t, 55, nil)
-	resolved, later := g.at(10), g.at(30)
-	g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseResolved, ResolvedAt: &resolved})
-	g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseWithdrawn})
-	g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseAtHuman, OpenedAt: g.at(30)},
-		factoryd.CaseStep{Rung: 2, Outcome: factoryd.StepHandedUp})
-	g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseOpen})
-	g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseResolved, ResolvedAt: &later})
-	g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseOpen, OpenedAt: g.at(50)})
-	g.session(11, 20, 1, "escalate")
-	g.spend(g.at(12), 0.05)
-	g.session(31, 40, 2, string(factoryd.OutcomeNotStarted))
-	g.session(41, 45, 3, "escalate")
-	g.refusedCall(g.at(42), policy.RefusedProjectCap)
-	if got, want := g.digest().Flags, []factoryd.DigestFlag{{Name: "answer_changed_nothing", Detail: "k1"}}; !slices.Equal(got, want) {
-		t.Fatalf("Flags = %v, want %v", got, want)
-	}
-}
-
-func TestADigestFlagsTheOtherPatterns(t *testing.T) {
+// A card's digest raises each flag on the shape of its life the flag names
+// and none on the near miss beside it: the monitor opens a case for each
+// flag, so a missed flag leaves a stuck card unseen and a false one asks a
+// human for nothing.
+func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 	handedUp := func(rung int) factoryd.CaseStep { return factoryd.CaseStep{Rung: rung, Outcome: factoryd.StepHandedUp} }
 	for _, tc := range []struct {
 		name   string
 		change func(*kernel.Task)
 		seed   func(g *digestWorld) []factoryd.DigestFlag
 	}{
+		{"a finding confirmed by two check-ins", nil, func(g *digestWorld) []factoryd.DigestFlag {
+			g.line(10, "model_review", map[string]any{"verdict": "concerns", "findings": []string{findingA, findingB}, "round": 1})
+			g.line(12, "checkin", map[string]any{"round": 1, "decision": factoryd.CheckHandover,
+				"verdicts": map[string]factoryd.CheckVerdict{findingA: {State: factoryd.CheckConfirmed}, findingB: {State: factoryd.CheckConfirmed}},
+				"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.CheckHandover}})
+			g.line(14, "checkin", map[string]any{"round": 1, "decision": factoryd.RungHandUp,
+				"verdicts": map[string]factoryd.CheckVerdict{findingA: {State: factoryd.CheckConfirmed}, findingB: {State: factoryd.CheckDropped}},
+				"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.RungHandUp}})
+			return []factoryd.DigestFlag{{Name: "finding_confirmed_twice", Detail: idA}}
+		}},
+		// k1's answer at minute 10 was tried by the session at 11 that ran and the same
+		// state came back; k3's at 30 only by sessions whose agent never ran, which judge
+		// no answer
+		{"an answer that changed nothing", nil, func(g *digestWorld) []factoryd.DigestFlag {
+			resolved, later := g.at(10), g.at(30)
+			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseResolved, ResolvedAt: &resolved})
+			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseWithdrawn})
+			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseAtHuman, OpenedAt: g.at(30)},
+				factoryd.CaseStep{Rung: 2, Outcome: factoryd.StepHandedUp})
+			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseOpen})
+			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseResolved, ResolvedAt: &later})
+			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseOpen, OpenedAt: g.at(50)})
+			g.session(11, 20, 1, "escalate")
+			g.spend(g.at(12), 0.05)
+			g.session(31, 40, 2, string(factoryd.OutcomeNotStarted))
+			g.session(41, 45, 3, "escalate")
+			g.refusedCall(g.at(42), policy.RefusedProjectCap)
+			return []factoryd.DigestFlag{{Name: "answer_changed_nothing", Detail: "k1"}}
+		}},
+		{"three sessions without a push, the policy's bound", nil, func(g *digestWorld) []factoryd.DigestFlag {
+			for i := range 3 {
+				g.session(5+10*i, 10+10*i, i+1, "no_push")
+				g.spend(g.at(6+10*i), 0.05)
+			}
+			return []factoryd.DigestFlag{{Name: "session_no_push", Detail: "session 1"}}
+		}},
+		{"two sessions without a push", nil, func(g *digestWorld) []factoryd.DigestFlag {
+			for i := range 2 {
+				g.session(5+10*i, 10+10*i, i+1, "no_push")
+				g.spend(g.at(6+10*i), 0.05)
+			}
+			return nil
+		}},
 		{"a check-in cut before its decision", nil, func(g *digestWorld) []factoryd.DigestFlag {
 			g.line(10, "checkin", map[string]any{"round": 1, "record": factoryd.CheckInRecord{Moment: factoryd.CheckInGate, ToolCalls: 3}})
 			return []factoryd.DigestFlag{{Name: "checkin_cut", Detail: "+0:10"}}
