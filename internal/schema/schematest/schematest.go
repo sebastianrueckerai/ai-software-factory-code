@@ -70,17 +70,22 @@ func databaseName(dir, name string) string {
 	return dbPrefix + name + "_" + hash
 }
 
-// callerDir is the directory of the test file skip frames up.
-func callerDir(skip int) string {
-	_, file, _, _ := runtime.Caller(skip + 1)
-	return filepath.Dir(file)
+// packageDir is the directory of the package under test: go test runs
+// each package's binary there, so a helper package gets its caller's.
+func packageDir(t testing.TB) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // Scratch is DSN for a database the test drops at its end, for a test
 // binary that makes many: a server holds only so many.
 func Scratch(t testing.TB, name string) string {
 	t.Helper()
-	dir := callerDir(1)
+	dir := packageDir(t)
 	dsn := create(t, dir, name, false).dsn
 	t.Cleanup(func() {
 		mu.Lock()
@@ -99,13 +104,13 @@ func Scratch(t testing.TB, name string) string {
 	return dsn
 }
 
-// DSN is database factory_test_<name>_<hash of the caller's directory>, dropped and created empty at its
+// DSN is database factory_test_<name>_<hash of the package directory>, dropped and created empty at its
 // first use in the test binary, and again when the test of that first use
 // runs once more (go test -count). The test fails without
 // FACTORYD_TEST_DATABASE_URL.
 func DSN(t testing.TB, name string) string {
 	t.Helper()
-	return create(t, callerDir(1), name, false).dsn
+	return create(t, packageDir(t), name, false).dsn
 }
 
 // Empty is DSN's database made migrated, as a copy of a template the run
@@ -115,7 +120,7 @@ func DSN(t testing.TB, name string) string {
 // restores it.
 func Empty(t testing.TB, name string) string {
 	t.Helper()
-	c := create(t, callerDir(1), name, true)
+	c := create(t, packageDir(t), name, true)
 	if _, err := c.db.Exec(`DO $$ DECLARE r record; filled boolean; names text := ''; BEGIN
 		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> ALL ('{` + strings.Join(c.seed.tables, ",") + `}') LOOP
 			EXECUTE format('SELECT EXISTS (SELECT FROM %I)', r.tablename) INTO filled;

@@ -3,23 +3,19 @@ package forge_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os/exec"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
-
-var exportRigs atomic.Int32
 
 const (
 	exportProject = "demo-app"
@@ -78,15 +74,10 @@ type exportRig struct {
 
 func newExportRig(t *testing.T) *exportRig {
 	t.Helper()
-	ctx := context.Background()
 	fj, f := newForge(t)
 	gh := forgetest.NewGitHub(t)
 	gh.AddToken(exportToken, "u")
-	pg, err := factoryd.OpenStore(ctx, schematest.Scratch(t, fmt.Sprintf("ex%d", exportRigs.Add(1))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pg.Close() })
+	pg := factorydtest.Store(t, "forge")
 	pg.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
 	newRepo(t, fj, exportRepo, map[string]string{"README.md": "demo\n"})
 	fj.Grant(exportRepo, projectsUser, "admin")

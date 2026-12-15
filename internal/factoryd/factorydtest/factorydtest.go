@@ -1,0 +1,63 @@
+// Package factorydtest is the test kit of the rigs that build the engine:
+// the store on the package's emptied database and the RunnerConfig they
+// share.
+package factorydtest
+
+import (
+	"context"
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+)
+
+// Store is the store on schematest.Empty's database of name, closed when
+// the test ends.
+func Store(t testing.TB, name string) *factoryd.PGStore {
+	t.Helper()
+	s, err := factoryd.OpenStore(context.Background(), schematest.Empty(t, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+// Config is a RunnerConfig that factoryd.NewRunner takes, with inForce as
+// the policy in force and the version of every id, no leases, no gate
+// waits, no last failure, and workflows a rig sets when its runner starts
+// or signals one. A rig edits what it needs before NewRunner.
+func Config(inForce func() policy.Version) factoryd.RunnerConfig {
+	return factoryd.RunnerConfig{
+		AgentNamespacePrefix: "factory-agents-",
+		WorkerImage:          "reg/worker@sha256:abc",
+		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
+		RegistryHost:         "store.test",
+		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
+		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
+		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
+		AnswerTokens:         8192,
+		HeadroomTokens:       16384,
+		EgressCanary:         "example.com:443",
+		EgressDirectIP:       "192.0.2.7:443",
+		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
+		Leases:               noLeases{},
+		Gates:                &factoryd.GateWatch{},
+		Policy:               inForce,
+		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) {
+			return inForce(), true, nil
+		},
+		Workflows:   noWorkflows{},
+		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
+	}
+}
+
+type noLeases struct{}
+
+func (noLeases) LiveAddresses(context.Context) (map[string][]string, error)         { return nil, nil }
+func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) { return nil, nil }
+
+// noWorkflows fails a test that reaches it with a nil-interface panic.
+type noWorkflows struct{ factoryd.Workflows }
