@@ -21,7 +21,7 @@ func Check(files, base map[string][]byte, parts []policy.Part) (int, error) {
 	}
 	var baseValues map[string]string
 	if base != nil {
-		baseValues = Values(base)
+		baseValues = values(base)
 	}
 	var errs []error
 	behind := 0

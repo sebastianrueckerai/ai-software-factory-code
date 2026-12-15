@@ -223,10 +223,10 @@ func Run(files map[string][]byte, parts []policy.Part, store Store) ([]Result, e
 	return results, nil
 }
 
-// Values are the values the markers of files stand over, by marker ID: the
+// values are the values the markers of files stand over, by marker ID: the
 // line below it, or for a copy the sha256 of the file. It reads no list,
 // so a tree whose lists are older answers too.
-func Values(files map[string][]byte) map[string]string {
+func values(files map[string][]byte) map[string]string {
 	out := map[string]string{}
 	count := map[string]int{}
 	for file, b := range files {
