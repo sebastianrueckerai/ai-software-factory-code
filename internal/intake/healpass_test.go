@@ -288,3 +288,49 @@ func TestTheHealPassTakesInTheIssuesTheWebhooksMissed(t *testing.T) {
 		t.Errorf("labels of the wish no writer labelled %q, want improvement alone", got)
 	}
 }
+
+// A non-writer's close of a live card's issue is recorded once, keyed by
+// the close's time, as an untrusted event that signals nothing and writes
+// nothing to the issue: two heal passes make one permission read and one
+// note. A reopen and a second close by the same user count again.
+func TestTheHealPassRecordsAnUntrustedCloseOnce(t *testing.T) {
+	r := newRig(t, "events")
+	issue := eventsIssue(r)
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "running", IssueNumber: issue})
+	first := forgetest.Event{Type: "close", User: "mallory", CreatedAt: eventsAt(8, 0)}
+	eventsTimeline(r, issue, first)
+	pass := func(step string, wantReads, wantNotes int) {
+		t.Helper()
+		before := len(r.fj.Requests())
+		eventsResync(t, r, "t1")
+		var reads int
+		for _, q := range r.fj.Requests()[before:] {
+			if strings.HasSuffix(q.Path, "/assignees") {
+				reads++
+			}
+			if q.Method == http.MethodPost || q.Method == http.MethodPatch {
+				t.Fatalf("%s: %s %s, want no write to the issue", step, q.Method, q.Path)
+			}
+		}
+		notes := eventsRows(t, r, "t1", kernel.EventIssueClosedWithoutWriteAccess)
+		if reads != wantReads || len(notes) != wantNotes || notes[0].Actor != "mallory" {
+			t.Fatalf("%s: %d permission reads, %d notes in all; want %d reads this pass and %d notes", step, reads, len(notes), wantReads, wantNotes)
+		}
+		if got := eventsSignals(r); len(got) != 0 {
+			t.Fatalf("%s: signals %q, want none", step, got)
+		}
+	}
+	pass("first pass", 1, 1)
+	pass("second pass", 0, 1)
+	eventsTimeline(r, issue, first, forgetest.Event{Type: "reopen", User: writer, CreatedAt: eventsAt(9, 0)},
+		forgetest.Event{Type: "close", User: "mallory", CreatedAt: eventsAt(10, 0)})
+	pass("after a reopen and a second close", 1, 2)
+	pass("the pass after", 0, 2)
+	var kinds []string
+	for _, e := range eventsRecorded(t, r, "t1") {
+		kinds = append(kinds, fmt.Sprintf("%s trusted=%v signalled=%v", e.Kind, e.Trusted, e.Signalled))
+	}
+	if want := []string{"untrusted_close trusted=false signalled=false", "untrusted_close trusted=false signalled=false"}; !slices.Equal(kinds, want) {
+		t.Fatalf("intake events %q, want %q", kinds, want)
+	}
+}

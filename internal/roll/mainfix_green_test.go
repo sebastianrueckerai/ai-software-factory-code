@@ -2,6 +2,7 @@ package roll_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,5 +39,20 @@ func TestAGreenRunEndsThePauseAndWakesTheQueueHead(t *testing.T) {
 	}
 	if is := w.Issue(fix.IssueNumber); is.State != "open" || len(is.Comments) != 0 {
 		t.Fatalf("the fix card's issue %q has %d comments: the card ends with its merge", is.State, len(is.Comments))
+	}
+}
+
+func TestAGreenRunEndsAnAgentRevertThatDidNotMerge(t *testing.T) {
+	w := mfNewWorld(t)
+	bad := w.Commit("bad")
+	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
+	fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "closed"})
+	rev := w.Card(kernel.Task{Source: kernel.SourceRevert, Status: "running"})
+	w.PauseOf(red, bad, time.Now().Add(-3*time.Hour), fix.ID, rev.ID)
+	w.Run("success", w.Commit("fixed"), mfJob("check", "success", 1, "ok"))
+	w.Polls(1)
+	is := w.Issue(rev.IssueNumber)
+	if is.State != "closed" || len(is.Comments) != 1 || !strings.Contains(is.Comments[0].Body, ": main is green without this revert. Closing this issue.") {
+		t.Fatalf("revert issue %q, comments %+v", is.State, is.Comments)
 	}
 }

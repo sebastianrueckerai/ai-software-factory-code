@@ -237,3 +237,14 @@ func (kubeFake) DeleteNamespace(context.Context, string) error { return nil }
 func (kubeFake) PersistentVolumes(context.Context) ([]kube.PersistentVolume, error) {
 	return nil, nil
 }
+
+// runActErr executes the named activity and returns its error, for tests
+// that read the failure itself.
+func (g *workflowWorld) runActErr(name string, args ...any) (struct{}, error) {
+	g.t.Helper()
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestActivityEnvironment()
+	g.r.RegisterActivities(env)
+	_, err := env.ExecuteActivity(name, args...)
+	return struct{}{}, err
+}

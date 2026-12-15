@@ -166,3 +166,28 @@ func TestChatRetryKeepsTheTurnsOwnRows(t *testing.T) {
 	equal(t, "the retry", contents(t, calls[2]), []string{"user b1", "assistant " + earlier("b2"), "user c1", "assistant Let me look.",
 		"tool " + schemaResult(t, r, "ai-software-factory-code", "board"), "tool " + boardText})
 }
+
+// A piece whose answer comes back empty is folded in halves, in order: the second
+// half folds over the first's summary. The model can spend its answer budget
+// before its text, and less material leaves room for the text.
+func TestChatCompactionHalvesAnEmptySummariser(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	seedTurns(t, chat, "a", "b", "c")
+	g.summaries = []string{"", "half one folded", "both folded"}
+	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"/compact"}})
+	equal(t, "the fold", []any{code, compactedRows(t, events)}, []any{200, []int{2}})
+	equal(t, "the compaction calls", len(g.compacts), 3)
+	equal(t, "the whole piece", messages(t, g.compacts[0])[1]["content"],
+		"The summary so far:\n(none yet)\n\nThe turns after it:\nthe human: a1\nthe agent: a2\n")
+	equal(t, "the first half", messages(t, g.compacts[1])[1]["content"],
+		"The summary so far:\n(none yet)\n\nThe turns after it:\nthe human: a1\n")
+	equal(t, "the second half over the first's summary", messages(t, g.compacts[2])[1]["content"],
+		"The summary so far:\nhalf one folded\n\nThe turns after it:\nthe agent: a2\n")
+	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck)
+	var got chatGetAnswer
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the saved summary", got.Thread.Summary, "both folded")
+}
