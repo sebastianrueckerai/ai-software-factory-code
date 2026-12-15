@@ -618,13 +618,15 @@ func testCommissionWithAVolumeEnds(t *testing.T, refusal *hcloud.APIError) {
 	}
 }
 
-func TestReleaseServersFirstAndClosesNeverCreatedRows(t *testing.T) {
+func TestReleaseServersFirstAndClosesNeverCreatedOrGoneRows(t *testing.T) {
 	h := newHarness()
 	h.col.RetryWait = time.Millisecond
 	f := h.create(t, cloudres.KindFirewall, "5", 200, time.Hour)
 	s := h.create(t, cloudres.KindServer, "5", 100, time.Hour)
 	v := h.create(t, cloudres.KindVolume, "5", 400, time.Hour)
 	h.prov.volumes[400] = hcloud.Volume{ID: 400, Labels: v.Labels, Server: ptr(100)}
+	gone := h.create(t, cloudres.KindVolume, "5", 401, time.Hour)
+	delete(h.prov.volumes, 401)
 	never, _ := h.reg.Insert(context.Background(), cloudres.Resource{Project: "ci", Kind: cloudres.KindServer, OwnerRef: "5", LeaseExpires: t0.Add(time.Hour)})
 	byLabel, _ := h.reg.Insert(context.Background(), cloudres.Resource{Project: "ci", Kind: cloudres.KindFirewall, OwnerRef: "5", LeaseExpires: t0.Add(time.Hour)})
 	h.prov.firewalls[201] = hcloud.Firewall{ID: 201, Labels: byLabel.Labels} // created, id never recorded
@@ -635,7 +637,7 @@ func TestReleaseServersFirstAndClosesNeverCreatedRows(t *testing.T) {
 	if strings.Join(h.prov.deleted, ",") != "server/100,volume/400,firewall/200,firewall/201" {
 		t.Fatalf("deleted = %v", h.prov.deleted)
 	}
-	for _, id := range []int64{f.ID, s.ID, v.ID, never.ID, byLabel.ID} {
+	for _, id := range []int64{f.ID, s.ID, v.ID, gone.ID, never.ID, byLabel.ID} {
 		if h.state(t, id) != cloudres.StateDeleted {
 			t.Fatalf("row %d = %s", id, h.state(t, id))
 		}
