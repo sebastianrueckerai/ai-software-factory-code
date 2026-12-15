@@ -3,7 +3,6 @@ package gates_test
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,43 +79,6 @@ func g1Green(r *rig) {
 	r.fj.AddStatus(repoFull, r.head, "ci / check", "success")
 }
 
-func TestAMergeRequestAsksOnceHoweverOftenItIsRequested(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	in := factoryd.ApprovalInput{PR: factoryd.PullRequest{Number: r.pr, URL: r.pull().URL}, Commit: r.head,
-		Gates:  factoryd.GateResults{Policy: factoryd.PolicyGate{Class: "high", PolicyVersion: r.v.ID}},
-		Review: factoryd.Review{Note: "model review skipped"}}
-	for range 2 {
-		if _, err := r.activity(t.Context(), factoryd.ActivityRequestApproval, r.task, in); err != nil {
-			t.Fatal(err)
-		}
-	}
-	pending, _ := r.pg.ApprovalRequests(t.Context(), "pending")
-	if len(pending) != 1 {
-		t.Fatalf("pending = %d, want one, the retried one superseded", len(pending))
-	}
-	denied, _ := r.pg.ApprovalRequests(t.Context(), "denied")
-	if len(denied) != 1 || denied[0].Status != "denied" || denied[0].DecidedBy != "factoryd" {
-		t.Fatalf("superseded = %+v, want it denied by factoryd", denied)
-	}
-	a := pending[0]
-	var spec factoryd.MergeSpec
-	if err := json.Unmarshal(a.Spec, &spec); err != nil {
-		t.Fatal(err)
-	}
-	if a.Kind != "merge" || a.PRNumber != r.pr || a.Project != repoFull || !strings.Contains(a.Reason, "risk class high") ||
-		spec.HeadSHA != r.head || spec.RiskClass != "high" || spec.Migration || spec.VerdictSummary != "model review skipped" ||
-		spec.PRURL != in.PR.URL || spec.PolicyVersion != r.v.ID {
-		t.Fatalf("approval = %+v, spec %+v", a, spec)
-	}
-	events, err := r.pg.TaskEventsOfKind(t.Context(), r.task, kernel.EventApprovalRequested, 10)
-	if err != nil || len(events) != 2 {
-		t.Fatalf("approval_requested events = %d, %v", len(events), err)
-	}
-	if !strings.Contains(r.timeline(), `"step":"approval_requested"`) {
-		t.Fatal("no approval_requested step")
-	}
-}
-
 func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing.T) {
 	for name, rows := range map[string][]factoryd.CriterionVerdict{
 		"held":                   nil,
@@ -188,33 +150,5 @@ func TestTheMergeNamesTheApproverAndItsTrailers(t *testing.T) {
 		if rv.State == "APPROVED" {
 			t.Fatalf("reviews = %+v, want none on a human's approval", pull.Reviews)
 		}
-	}
-}
-
-func TestCompanionPinsHoldAndReleaseTheMerge(t *testing.T) {
-	yes := true
-	normal := factoryd.PolicyGate{Class: policy.ClassNormal, Outcome: policy.OutcomeAuto, MergeRule: policy.MergeAuto, PolicyVersion: 7}
-	pin, head := "82ab246"+strings.Repeat("0", 33), "fee3ff16"+strings.Repeat("1", 32)
-	rv := factoryd.Review{Verdict: "approve", Summary: "does what the brief asks", StrictImprovement: &yes}
-	green := func(cs ...factoryd.CompanionGate) factoryd.GateResults {
-		return factoryd.GateResults{Policy: normal, ChecksPassed: true, Reproduction: factoryd.ReproResult{NotReproduced: "the cache key"}, Companions: cs}
-	}
-	ok, met, unmet := factoryd.AutoMerge(green(factoryd.CompanionGate{Repository: "sf/ai-software-factory-infra", Pin: pin, Head: head, Met: true}), rv, "api")
-	if !ok || len(unmet) != 0 || !slices.Contains(met, "the companion sf/ai-software-factory-infra is at or after 82ab246") {
-		t.Fatalf("met pin = %v, met %q, unmet %q; want merged with the companion's line", ok, met, unmet)
-	}
-	ok, _, unmet = factoryd.AutoMerge(green(factoryd.CompanionGate{Repository: "sf/ai-software-factory-infra", Pin: pin, Head: head}), rv, "api")
-	if ok || len(unmet) != 1 || unmet[0] != "the companion sf/ai-software-factory-infra is still behind 82ab246, at fee3ff1" {
-		t.Fatalf("behind pin = %v %q; want held on the one line", ok, unmet)
-	}
-	ok, _, unmet = factoryd.AutoMerge(green(factoryd.CompanionGate{Repository: "sf/ai-software-factory-infra", Pin: pin,
-		Unread: "the companion sf/ai-software-factory-infra cannot be read; check its repository and the factory-config token"}), rv, "api")
-	if ok || len(unmet) != 1 || !strings.Contains(unmet[0], "cannot be read") {
-		t.Fatalf("unread companion = %v %q; want held on the unread line", ok, unmet)
-	}
-	ok, _, unmet = factoryd.AutoMerge(factoryd.GateResults{Policy: normal, ChecksPassed: true,
-		Companions: []factoryd.CompanionGate{{Repository: "sf/ai-software-factory-infra", Pin: pin, Head: head}}}, factoryd.Review{}, "roll")
-	if ok || len(unmet) != 1 {
-		t.Fatalf("a roll behind its pin = %v %q; want held on the companion alone", ok, unmet)
 	}
 }

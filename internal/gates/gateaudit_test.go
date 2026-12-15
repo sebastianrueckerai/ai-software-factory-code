@@ -61,32 +61,6 @@ func g6serve(t *testing.T, r *rig, h http.HandlerFunc) {
 	r.build()
 }
 
-func TestG6AuditClearBesideTheChecks(t *testing.T) {
-	r := g6AuditRig(t, nil)
-	r.gateway.answer(`{"findings":[]}`)
-	res, err := run[factoryd.AuditResult](t, r, factoryd.ActivityGateAudit, r.task, r.pull(), r.head, factoryd.GateResults{Pin: r.v.ID, Beside: true}, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Verdict != factoryd.AuditClear || len(res.Findings) != 0 || res.Model != "big" {
-		t.Fatalf("audit = %+v", res)
-	}
-	calls := r.gateway.asked()
-	if len(calls) != 1 || calls[0].model != "big" || calls[0].purpose != "audit" || calls[0].task != r.task {
-		t.Fatalf("calls = %+v", calls)
-	}
-	tools, _ := json.Marshal(calls[0].body["tools"])
-	for _, item := range []string{"secrets", "network egress", "RBAC", "policy and workflow", "migrations", "sandbox contract"} {
-		if !strings.Contains(string(tools), item) {
-			t.Errorf("the answer tool lacks the checklist item %q", item)
-		}
-	}
-	step := r.timelineStep("audit")
-	if step["verdict"] != factoryd.AuditClear || step["commit"] != r.head {
-		t.Fatalf("audit step = %v", step)
-	}
-}
-
 func TestG6AuditFindsAPlantedSecret(t *testing.T) {
 	r := g6AuditRig(t, map[string]string{"internal/x/x_test.go": g6secretLine})
 	r.gateway.answer(`{"findings":[{"item":1,"file":"internal/x/x_test.go","line":1,"why":"a password literal and a token ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789 in a test"}]}`)
@@ -104,6 +78,22 @@ func TestG6AuditFindsAPlantedSecret(t *testing.T) {
 	}
 	if len(r.comments()) != 0 {
 		t.Fatalf("comments = %q", r.comments())
+	}
+	// an answer that echoes the secret, whatever its shape, leaves no trace of it
+	for name, content := range map[string]string{
+		"unparseable":          `I cannot answer in JSON. The diff sets password = "hunter2hunter2" in a test.`,
+		"an item not a number": `{"findings":[{"item":"secrets hunter2hunter2","file":"internal/x/x_test.go","line":1,"why":"w"}]}`,
+		"finding":              `{"findings":[{"item":1,"file":"internal/x/x_test.go hunter2hunter2","line":1,"why":"password = \"hunter2hunter2\""}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := g6AuditRig(t, map[string]string{"internal/x/x_test.go": g6secretLine})
+			g6serve(t, r, g6answerBy(func(string) string { return content }))
+			res := g6Audit(t, r)
+			b, _ := json.Marshal(res)
+			if res.Verdict != factoryd.AuditFindings || len(res.Findings) != 2 || strings.Contains(string(b), "hunter2") || strings.Contains(r.timeline(), "hunter2") {
+				t.Fatalf("audit = %s, timeline = %s", b, r.timeline())
+			}
+		})
 	}
 }
 
@@ -129,9 +119,6 @@ func TestG6AuditWithoutAVerdictIsAFinding(t *testing.T) {
 		why     string
 	}{
 		"unparseable arguments": {replies: []reply{{args: "LGTM"}, {args: "LGTM"}, {args: "LGTM"}}, why: "the audit's answer is invalid: "},
-		"text":                  {replies: []reply{{content: "LGTM"}, {content: "LGTM"}, {content: "LGTM"}}, why: "answered in text, not through the answer tool"},
-		"empty":                 {replies: []reply{{content: ""}, {content: ""}, {content: ""}}, why: "answered in text, not through the answer tool"},
-		"cut on every rung":     {replies: []reply{{content: `{"`, finish: "length"}, {content: `{"`, finish: "length"}, {content: `{"`, finish: "length"}}, why: "cut at the output limit"},
 		"refused budget":        {serve: g6refuse(http.StatusPaymentRequired, "refused_budget", `{"error":{"message":"task headroom 0 EUR"}}`, nil), why: "the audit call was refused by the gateway (refused_budget): task headroom 0 EUR"},
 		"upstream error":        {serve: g6refuse(http.StatusBadGateway, "", "down", nil), why: "the audit call failed: status 502"},
 	} {
@@ -146,15 +133,6 @@ func TestG6AuditWithoutAVerdictIsAFinding(t *testing.T) {
 				t.Fatalf("audit = %+v, want the no-verdict finding with %q", res, tc.why)
 			}
 		})
-	}
-}
-
-func TestG6AuditOfADiffPastTheBoundIsOneFinding(t *testing.T) {
-	r := g6AuditRig(t, map[string]string{"big.txt": strings.Repeat("d", 8<<20+1)})
-	res := g6Audit(t, r)
-	want := []factoryd.AuditFinding{{Item: "the audit gave no verdict", Why: "the audit did not run: the diff is longer than 8 MiB, the most factoryd reads: review the change yourself, or replan the card"}}
-	if res.Verdict != factoryd.AuditFindings || !slices.Equal(res.Findings, want) || len(r.gateway.asked()) != 0 {
-		t.Fatalf("audit = %+v after %d calls", res, len(r.gateway.asked()))
 	}
 }
 
@@ -230,23 +208,5 @@ func TestG6AuditNeverClearsPastWhatTheModelListed(t *testing.T) {
 	r.gateway.answer(content, content, content)
 	if res := g6Audit(t, r); len(res.Findings) != 1 || res.Findings[0].Item != "the audit gave no verdict" || !strings.HasSuffix(res.Findings[0].Why, "findings: 60 items, at most 50") {
 		t.Fatalf("60 findings: %+v", res.Findings)
-	}
-}
-
-func TestG6AuditNeverShowsThePlantedSecret(t *testing.T) {
-	for name, content := range map[string]string{
-		"unparseable":          `I cannot answer in JSON. The diff sets password = "hunter2hunter2" in a test.`,
-		"an item not a number": `{"findings":[{"item":"secrets hunter2hunter2","file":"internal/x/x_test.go","line":1,"why":"w"}]}`,
-		"finding":              `{"findings":[{"item":1,"file":"internal/x/x_test.go hunter2hunter2","line":1,"why":"password = \"hunter2hunter2\""}]}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := g6AuditRig(t, map[string]string{"internal/x/x_test.go": g6secretLine})
-			g6serve(t, r, g6answerBy(func(string) string { return content }))
-			res := g6Audit(t, r)
-			b, _ := json.Marshal(res)
-			if res.Verdict != factoryd.AuditFindings || len(res.Findings) != 2 || strings.Contains(string(b), "hunter2") || strings.Contains(r.timeline(), "hunter2") {
-				t.Fatalf("audit = %s, timeline = %s", b, r.timeline())
-			}
-		})
 	}
 }

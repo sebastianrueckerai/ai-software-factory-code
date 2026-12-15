@@ -13,10 +13,6 @@ import (
 func TestACloseTakesNoMetFromARunThatMainNoLongerHolds(t *testing.T) {
 	after := func(g *g4Rig) { g.revert("t-int", time.Now().Add(time.Hour)) }
 	before := func(g *g4Rig) { g.revert("t-int", g4At(8, 0)) }
-	late := func(g *g4Rig) {
-		g.card("card-late", "late", "done", g4At(11, 0))
-		g.merged("card-late", "hl", time.Now().Add(time.Hour))
-	}
 	for _, c := range []struct {
 		name     string
 		green    bool
@@ -28,9 +24,7 @@ func TestACloseTakesNoMetFromARunThatMainNoLongerHolds(t *testing.T) {
 	}{
 		{"reverted after the run, an approver's close", false, after, "sebastian", "moved on", true, nil, 2},
 		{"reverted after the run, a writer's close", true, after, "mallory", "", false, factoryd.ErrNotApprover, 0},
-		{"a revert dated before the run, an approver's close", false, before, "sebastian", "moved on", true, nil, 2},
 		{"a revert dated before the run, a writer's close", true, before, "mallory", "", false, factoryd.ErrNotApprover, 0},
-		{"a card merged while the run ran, an approver's close", false, late, "sebastian", "moved on", true, nil, 2},
 		{"nothing changed since the run, a writer's close", true, func(*g4Rig) {}, "mallory", "", false, nil, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {

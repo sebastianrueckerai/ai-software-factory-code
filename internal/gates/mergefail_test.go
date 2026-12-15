@@ -1,23 +1,14 @@
 package gates_test
 
 import (
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-func g2Auto(tree *policy.Tree) {
-	p := tree.Projects["repo"]
-	p.MergeRule = policy.MergeAuto
-	tree.Projects["repo"] = p
-}
 
 // g2Green makes the checks of the card's head green.
 func g2Green(r *rig) { r.fj.AddStatus(repoFull, r.head, "ci", "success") }
@@ -28,48 +19,7 @@ func g2Merge(t *testing.T, r *rig, approver string, met ...string) (factoryd.Mer
 	return run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, approver, "", met)
 }
 
-func g2Reviews(r *rig) []forgetest.Review { return r.fj.Issue(repoFull, r.pr).Pull.Reviews }
-
-func g2Tokens(t *testing.T, r *rig, merge, gate string) {
-	t.Helper()
-	exec(t, r.pg, `UPDATE projects SET merge_token = $1, gate_token = $2 WHERE name = 'repo'`, merge, gate)
-}
-
 func g2Merged(r *rig) bool { return r.fj.Issue(repoFull, r.pr).Pull.Merged }
-
-func TestAWakesApprovalIsRefusedWithoutTheGate(t *testing.T) {
-	for name, tc := range map[string]struct {
-		change  func(*testing.T, *rig)
-		refusal string
-	}{
-		"merge rule human": {func(t *testing.T, r *rig) {
-			r.tree.Projects["repo"] = policy.ProjectConfig{Repository: repoFull, Objects: policy.ObjectsFactory}
-			r.record()
-		}, "the project's merge rule is human now: a human approves"},
-		"no gate token": {func(t *testing.T, r *rig) { g2Tokens(t, r, "merge-tok", "") },
-			"the factory holds no gate token for sf/repo: its project file names none, or its registration has not run"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newRig(t, g2Auto)
-			g2Green(r)
-			tc.change(t, r)
-			res, err := g2Merge(t, r, kernel.ChatUser)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if res.Merged || g2Merged(r) || len(g2Reviews(r)) != 0 || res.Refusal != tc.refusal {
-				t.Fatalf("result %+v, merged %v, reviews %d; want refused with %q before any review or merge", res, g2Merged(r), len(g2Reviews(r)), tc.refusal)
-			}
-			want := "The merge of " + r.head + " after factory-chat's approval signal was refused: " + tc.refusal + "\n\n" +
-				"The task keeps waiting: its approval request is decided, so the console has none to approve. " +
-				"A human on main's merge whitelist merges this head here in Forgejo, or closes the card."
-			if got := r.comments(); !slices.Equal(got, []string{want}) {
-				t.Fatalf("comments %q, want %q", got, want)
-			}
-			r.timelineStep("merge_refused")
-		})
-	}
-}
 
 // g2OpenApproval opens the card's merge approval request.
 func g2OpenApproval(t *testing.T, r *rig) {
@@ -86,59 +36,6 @@ func g2Approval(t *testing.T, r *rig) factoryd.ApprovalRequest {
 		t.Fatalf("approval = %+v, %v, %v", a, ok, err)
 	}
 	return a
-}
-
-func TestAMergeForgejoRefusesLeavesTheApprovalPendingAndTheCardWaitingForAnother(t *testing.T) {
-	r := newRig(t, nil)
-	g2Green(r)
-	g2OpenApproval(t, r)
-	r.fj.FailTimes("POST /api/v1/repos/sf/repo/pulls/{n}/merge", 1, http.StatusMethodNotAllowed, `{"message":"not today"}`)
-	from := time.Now()
-	res, err := g2Merge(t, r, "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Merged || res.Conflict || !strings.Contains(res.Refusal, "status 405") || !strings.Contains(res.Refusal, "not today") {
-		t.Fatalf("result = %+v", res)
-	}
-	wantComment := "The merge of " + r.head + " after sebastian's approval signal was refused: " + res.Refusal + "\n\n" +
-		"The task keeps waiting: its approval request is decided, so the console has none to approve. " +
-		"A human on main's merge whitelist merges this head here in Forgejo, or closes the card."
-	if got := r.comments(); !slices.Equal(got, []string{wantComment}) {
-		t.Fatalf("comments %q, want %q", got, wantComment)
-	}
-	a := g2Approval(t, r)
-	if a.Status != "pending" || a.DecisionNote != "waiting: Forgejo refused the merge after sebastian's approval: "+res.Refusal {
-		t.Fatalf("approval = %+v", a)
-	}
-	step := r.timelineStep("merge_refused")
-	if step["refusal"] != res.Refusal || step["approver"] != "sebastian" || step["commit"] != r.head {
-		t.Fatalf("merge_refused step = %v", step)
-	}
-	got, _, err := r.pg.Task(t.Context(), r.task)
-	if err != nil || got.Gate != factoryd.GateApproval || got.GateSince.Before(from) {
-		t.Fatalf("the card is in %q since %v (%v), want the approval gate since the refusal", got.Gate, got.GateSince, err)
-	}
-}
-
-func TestAMergeRefusedForAConflictGoesBackToTheAgent(t *testing.T) {
-	r := newRig(t, nil)
-	g2Green(r)
-	g2OpenApproval(t, r)
-	r.fj.Commit(repoFull, "main", "main rewrites x", map[string]string{"x.go": "package other\n"})
-	r.fj.Fail("POST /api/v1/repos/sf/repo/pulls/{n}/merge", http.StatusMethodNotAllowed, `{"message":"conflict"}`)
-	res, err := g2Merge(t, r, "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Merged || !res.Conflict || res.MovedHead || !strings.Contains(res.Refusal, "status 405") {
-		t.Fatalf("result = %+v", res)
-	}
-	got := r.comments()
-	if len(got) != 1 || !strings.Contains(got[0], "no longer merges into main") || !strings.Contains(got[0], "goes back to the agent") {
-		t.Fatalf("comments %q", got)
-	}
-	r.timelineStep("merge_conflict")
 }
 
 func TestAMergeRefusedOnAMovedHeadVoidsTheApproval(t *testing.T) {

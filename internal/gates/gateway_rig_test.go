@@ -136,25 +136,11 @@ func (g *gatewayFake) reply(rs ...reply) {
 	g.replies = append(g.replies, rs...)
 }
 
-// label queues the label door's answers.
-func (g *gatewayFake) label(answers ...string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.labels = append(g.labels, answers...)
-}
-
 // asked is every call of the chat route so far.
 func (g *gatewayFake) asked() []call {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]call(nil), g.calls...)
-}
-
-// labelCalls is every call of the label door so far.
-func (g *gatewayFake) labelCalls() []gateway.LabelIn {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return append([]gateway.LabelIn(nil), g.labeled...)
 }
 
 func (g *gatewayFake) supervisor() *factoryd.SupervisorModel {
