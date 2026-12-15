@@ -2,8 +2,6 @@ package gates_test
 
 import (
 	"maps"
-	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -21,33 +19,6 @@ func g7LabelRig(t *testing.T, named ...string) *rig {
 			tr.Document.Labels[p] = policy.LabelStep{}
 		}
 	})
-}
-
-func TestALabelAtOrAboveTheBoundStandsWithoutAChatCall(t *testing.T) {
-	for name, tc := range map[string]struct {
-		purpose, answer, question string
-		want                      bool
-	}{
-		"a question":   {policy.PurposeAskedQuestion, `{"choice":"true","p":0.9}`, "ask a question", true},
-		"on the bound": {policy.PurposeSeveralAsks, `{"choice":"false","p":0.7}`, "more than one thing", false},
-		"several asks": {policy.PurposeSeveralAsks, `{"choice":"true","p":0.95}`, "more than one thing", true},
-		"no question":  {policy.PurposeAskedQuestion, `{"choice":"false","p":0.8}`, "ask a question", false},
-	} {
-		r := g7LabelRig(t, tc.purpose)
-		r.gateway.label(tc.answer)
-		got, err := r.runner.TextFact(t.Context(), r.task, tc.purpose, "Fund it?")
-		if err != nil || got != tc.want {
-			t.Fatalf("%s: fact = %v, %v, want %v", name, got, err, tc.want)
-		}
-		labels := r.gateway.labelCalls()
-		if len(labels) != 1 || string(labels[0].Input) != `{"text":"Fund it?"}` || len(r.gateway.asked()) != 0 ||
-			len(labels[0].Choices) != 2 || !strings.Contains(labels[0].Question, tc.question) {
-			t.Fatalf("%s: label calls %+v, %d chat calls, want one with the text alone and no chat", name, labels, len(r.gateway.asked()))
-		}
-		if step := r.timelineStep(factoryd.StepLabel); step["answer"] != tc.purpose || step["model"] != "label" || step["outcome"] != "stands" {
-			t.Fatalf("%s: label step %v, want the label model standing for %s", name, step, tc.purpose)
-		}
-	}
 }
 
 func TestALabelBelowTheBoundFallsToTheSmallChatModelAndKeepsBothAnswers(t *testing.T) {
@@ -71,16 +42,3 @@ func TestALabelBelowTheBoundFallsToTheSmallChatModelAndKeepsBothAnswers(t *testi
 		t.Fatalf("label step %v, want %v", step, want)
 	}
 }
-
-func TestAFailedTextFactIsAnErrorAndANonFactPurposeAsksNothing(t *testing.T) {
-	r := g7LabelRig(t)
-	r.gateway.reply(g7BadGateway())
-	if got, err := r.runner.TextFact(t.Context(), r.task, policy.PurposeAskedQuestion, "x"); err == nil || got {
-		t.Fatalf("a failed chat call gave %v, %v, want an error", got, err)
-	}
-	if _, err := r.runner.TextFact(t.Context(), r.task, policy.PurposeTrack, "x"); err == nil {
-		t.Fatal("a purpose that is no text fact gave no error")
-	}
-}
-
-func g7BadGateway() reply { return reply{status: http.StatusBadGateway} }

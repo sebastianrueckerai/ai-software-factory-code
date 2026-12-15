@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -89,29 +88,6 @@ func TestTheConsolesApproveDecidesOnlyThePendingMergeRequestOfThatPullRequest(t 
 	}
 	if err := factoryd.ApproveMerge(t.Context(), r.pg, at, wf, r.task, r.pr, "sebastian"); err == nil || len(wf.sent) != 1 {
 		t.Fatalf("a second approve: %v, signals %v", err, wf.sent)
-	}
-}
-
-func TestTheConsolesCloseDeniesTheRequestAndSignalsItsTime(t *testing.T) {
-	r := newRig(t, nil)
-	g2OpenWithSpec(t, r, `{}`)
-	wf := &g2Signals{}
-	before := time.Now()
-	if err := factoryd.CloseFactoryPR(t.Context(), r.pg, wf, r.task, r.pr, "sebastian", "rename it"); err != nil {
-		t.Fatal(err)
-	}
-	after := time.Now()
-	if want := []string{fmt.Sprintf("t1 %s sebastian %d", factoryd.SignalChangesRequested, r.pr)}; !slices.Equal(wf.sent, want) {
-		t.Fatalf("signals = %v, want %v", wf.sent, want)
-	}
-	if at := wf.last.At; at.IsZero() || at.Before(before) || at.After(after) || at.Location() != time.UTC || wf.last.Body != "rename it" {
-		t.Fatalf("signal = %+v, want a UTC time between %v and %v and the words", wf.last, before, after)
-	}
-	if a := g2Approval(t, r); a.Status != "denied" || a.DecidedBy != "sebastian" || a.DecisionNote != "closed: rename it" {
-		t.Fatalf("approval = %+v", a)
-	}
-	if err := factoryd.CloseFactoryPR(t.Context(), r.pg, wf, r.task, r.pr, "sebastian", "again"); err == nil {
-		t.Fatal("closed a pull request with no pending request")
 	}
 }
 

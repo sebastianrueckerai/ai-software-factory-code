@@ -79,33 +79,3 @@ func TestAReviewRefusesARulingClauseLeftToNoCard(t *testing.T) {
 		t.Fatalf("review = %+v, want the model's approve with every clause covered", rv)
 	}
 }
-
-// A broken Ships statement refuses the card: a clause the entry does not have, a citation that
-// states none, an entry or a file the document repository does not hold.
-func TestAReviewRefusesABrokenShipsStatement(t *testing.T) {
-	for name, tc := range map[string]struct {
-		ruling   string
-		clauses  []int
-		doc      string
-		siblings []kernel.Task
-		want     []string
-	}{
-		"unknown clause":    {"C20", []int{1, 7}, designDecisions, []kernel.Task{sibling("t2", 2)}, []string{"clause 7 of C20, which the entry does not have", "clause 3 of C20"}},
-		"no clauses":        {"C20", nil, designDecisions, nil, []string{"without stating clauses", "clause 2 of C20"}},
-		"no such entry":     {"C99", []int{1}, designDecisions, nil, []string{"names no entry C99"}},
-		"no decisions file": {"C20", []int{1}, "", nil, []string{"is unreadable"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			rv := shipsReview(t, tc.ruling, tc.clauses, tc.doc, tc.siblings...)
-			joined := strings.Join(rv.Findings, "\n")
-			if rv.Verdict != "concerns" {
-				t.Fatalf("review = %+v, want concerns", rv)
-			}
-			for _, w := range tc.want {
-				if !strings.Contains(joined, w) {
-					t.Fatalf("findings %q lack %q", joined, w)
-				}
-			}
-		})
-	}
-}

@@ -181,22 +181,6 @@ func g3Unmerge(r *rig, id string) {
 	exec(r.t, r.pg, `DELETE FROM events WHERE task_id = $1 AND kind = $2`, id, kernel.EventPullRequestMerged)
 }
 
-// g3Dues are the details of the plan's delta catches of kind kind.
-func g3Catches(r *rig, kind string) []string {
-	r.t.Helper()
-	cs, err := r.pg.PlanCatches(r.t.Context(), g3Plan)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	var out []string
-	for _, c := range cs {
-		if c.Kind == kind {
-			out = append(out, c.Detail)
-		}
-	}
-	return out
-}
-
 // nowish is a time a day ago.
 func (r *rig) nowish() time.Time { return time.Now().Add(-24 * time.Hour) }
 
@@ -208,16 +192,6 @@ func g3Set(r *rig, id, status string) {
 		return
 	}
 	exec(r.t, r.pg, `UPDATE tasks SET status = $1 WHERE id = $2`, status, id)
-}
-
-// g3Revision is the plan's newest revision number.
-func g3Revision(r *rig) int {
-	r.t.Helper()
-	rev, ok, err := r.pg.PlanRevision(r.t.Context(), g3Plan, 0)
-	if err != nil || !ok {
-		r.t.Fatalf("plan revision: %v %v", ok, err)
-	}
-	return rev.Revision
 }
 
 // g3SeedNoCriteria replaces the tasks by plan t-plan without criteria, its issue open, and
@@ -252,16 +226,6 @@ func g3RunsOnMain(r *rig, met []string) {
 	g3Event(r, g3Plan, kernel.EventCriteriaGateRun, r.nowish().Add(-30*time.Minute), detail)
 }
 
-// g3json marshals p.
-func g3json(t *testing.T, p factoryd.Plan) []byte {
-	t.Helper()
-	b, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 // g3IssueComments are the bodies of the comments on issue n, oldest first.
 func g3IssueComments(r *rig, n int64) []string {
 	r.t.Helper()
@@ -272,21 +236,5 @@ func g3IssueComments(r *rig, n int64) []string {
 	return out
 }
 
-// g3Backdate moves task id's events of kind two minutes back, so the minute pass reads them.
-func g3Backdate(r *rig, id, kind string) {
-	r.t.Helper()
-	exec(r.t, r.pg, `UPDATE events SET at = now() - interval '2 minutes' WHERE task_id = $1 AND kind = $2`, id, kind)
-}
-
 // unmarshalInto reads plan JSON into p.
 func unmarshalInto(b []byte, p *factoryd.Plan) error { return jsonUnmarshal(string(b), p) }
-
-// mustTask is task id, which must exist.
-func mustTask(t *testing.T, r *rig, id string) kernel.Task {
-	t.Helper()
-	tk, ok, err := r.pg.Task(r.t.Context(), id)
-	if err != nil || !ok {
-		t.Fatalf("task %s: %v %v", id, ok, err)
-	}
-	return tk
-}

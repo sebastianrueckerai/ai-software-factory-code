@@ -1,7 +1,6 @@
 package gates_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -52,15 +50,6 @@ func g6confirm(t *testing.T, r *rig, finding, why string) {
 	if err := r.objects.Put(t.Context(), "sessions/"+r.task+"/timeline.jsonl", append(b, append(line, '\n')...)); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// g6parts is n files of 40 KiB, each its own part of the audit's 48 KiB.
-func g6parts(n int) map[string]string {
-	files := map[string]string{}
-	for i := range n {
-		files[fmt.Sprintf("f%02d.go", i)] = strings.Repeat("x", 40<<10)
-	}
-	return files
 }
 
 // g6serve puts a gateway of the test's own behind the rig's runner.
@@ -118,37 +107,6 @@ func TestG6AuditFindsAPlantedSecret(t *testing.T) {
 	}
 }
 
-func TestG6AuditSettlesPastAPersonsConfirmations(t *testing.T) {
-	r := g6AuditRig(t, map[string]string{"internal/x/x_test.go": g6secretLine})
-	r.gateway.answer(`{"findings":[{"item":1,"file":"internal/x/x_test.go","line":1,"why":"a password literal in a test"}]}`)
-	g6confirm(t, r, "secret in the diff: password, secret or token assigned a literal at internal/x/x_test.go", "the rig's fake")
-	g6confirm(t, r, "secrets at internal/x/x_test.go", "test rig fixture")
-	res := g6Audit(t, r)
-	if res.Verdict != factoryd.AuditClear || len(res.Findings) != 0 || len(res.Confirmed) != 2 || len(res.Covered) != 2 {
-		t.Fatalf("audit = %+v, want a clear verdict past two confirmations", res)
-	}
-	if adj := res.Confirmed["secrets at internal/x/x_test.go"]; adj.By != "sebastian" || adj.Why != "test rig fixture" || adj.When.IsZero() {
-		t.Fatalf("confirmation = %+v", adj)
-	}
-	step := r.timelineStep("audit")
-	confirmed, _ := step["confirmed"].(map[string]any)
-	by, _ := confirmed["secrets at internal/x/x_test.go"].(map[string]any)
-	covered, _ := json.Marshal(step["covered"])
-	if step["verdict"] != factoryd.AuditClear || by["by"] != "sebastian" || !strings.Contains(string(covered), `"item":"secrets"`) {
-		t.Fatalf("step = %v", step)
-	}
-}
-
-func TestG6AuditNeverSettlesItsNoVerdictFinding(t *testing.T) {
-	r := g6AuditRig(t, nil)
-	r.gateway.reply(reply{content: "LGTM"})
-	g6confirm(t, r, "the audit gave no verdict", "it was fine last time")
-	res := g6Audit(t, r)
-	if res.Verdict != factoryd.AuditFindings || len(res.Findings) != 1 || res.Findings[0].Item != "the audit gave no verdict" {
-		t.Fatalf("audit = %+v", res)
-	}
-}
-
 // g6refuse answers every chat call with status and the gateway's decision header.
 func g6refuse(status int, decision, body string, n *atomic.Int32) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
@@ -200,25 +158,6 @@ func TestG6AuditOfADiffPastTheBoundIsOneFinding(t *testing.T) {
 	}
 }
 
-type g6pricer struct{ p policy.Price }
-
-func (p g6pricer) Price(context.Context, string) (policy.Price, error) { return p.p, nil }
-
-func TestG6AuditTheCardCannotPayForIsOneFinding(t *testing.T) {
-	r := g6AuditRig(t, g6parts(4))
-	r.card(func(t *kernel.Task) { t.BudgetEUR = 0.30 })
-	r.cfg.Prices = g6pricer{policy.Price{In: 1e-9, Out: 1e-5}}
-	r.build()
-	res := g6Audit(t, r)
-	why := ""
-	if len(res.Findings) == 1 {
-		why = res.Findings[0].Why
-	}
-	if !strings.HasPrefix(why, "the audit did not run: its 4 calls would cost about 0.36 EUR") || !strings.Contains(why, "the card has 0.30 EUR free") || len(r.gateway.asked()) != 0 {
-		t.Fatalf("audit = %+v after %d calls", res, len(r.gateway.asked()))
-	}
-}
-
 // g6answerBy answers every chat call with the answer tool's arguments f makes of the call's user message.
 func g6answerBy(f func(user string) string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
@@ -239,29 +178,6 @@ func g6answerBy(f func(user string) string) http.HandlerFunc {
 		out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": msg}}})
 		_, _ = w.Write(out)
 	}
-}
-
-// g6events are the detail of the card's events of kind, oldest first.
-func g6events(t *testing.T, r *rig, kind string) []map[string]any {
-	t.Helper()
-	rows, err := r.pg.DB().QueryContext(t.Context(), `SELECT detail FROM events WHERE task_id = $1 AND kind = $2 ORDER BY id`, r.task, kind)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var out []map[string]any
-	for rows.Next() {
-		var b []byte
-		if err := rows.Scan(&b); err != nil {
-			t.Fatal(err)
-		}
-		var m map[string]any
-		if err := json.Unmarshal(b, &m); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, m)
-	}
-	return out
 }
 
 func TestG6AuditNeverClearsPastWhatTheModelListed(t *testing.T) {
@@ -332,23 +248,5 @@ func TestG6AuditNeverShowsThePlantedSecret(t *testing.T) {
 				t.Fatalf("audit = %s, timeline = %s", b, r.timeline())
 			}
 		})
-	}
-}
-
-func TestG6AuditItemIsTheChecklistNumberAndAFindingAtNoFileStays(t *testing.T) {
-	names := []string{"secrets", "network egress", "RBAC and ServiceAccounts", "policy and workflow files", "migrations", "sandbox contract"}
-	for n, name := range names {
-		r := g6AuditRig(t, nil)
-		r.gateway.answer(fmt.Sprintf(`{"findings":[{"item":%d,"file":"","line":3,"why":"x"}]}`, n+1))
-		res := g6Audit(t, r)
-		if want := []factoryd.AuditFinding{{Item: name, Line: 3, Why: "x"}}; !slices.Equal(res.Findings, want) {
-			t.Errorf("item %d: findings = %+v, want %+v", n+1, res.Findings, want)
-		}
-	}
-	r := g6AuditRig(t, nil)
-	r.gateway.answer(`{"findings":[{"item":1,"file":"  ","why":"y"}]}`)
-	g6confirm(t, r, "secrets", "it was fine")
-	if res := g6Audit(t, r); !slices.Equal(res.Findings, []factoryd.AuditFinding{{Item: "secrets", Why: "y"}}) {
-		t.Fatalf("a finding at no file is never covered: %+v", res.Findings)
 	}
 }

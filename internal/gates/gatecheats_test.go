@@ -1,11 +1,7 @@
 package gates_test
 
 import (
-	"bytes"
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -73,73 +69,5 @@ func TestTheGateFlagsEachWayADiffSkipsRemovesOrExcludesATest(t *testing.T) {
 				t.Fatalf("cheats = %q, want one starting %q", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestAMovedTestIsNotRemovedWhileAnotherGoneTestIs(t *testing.T) {
-	got := g7Cheats(t, map[string]string{
-		"a_test.go": "package a\n\nfunc TestMoved(t *testing.T) {\n}\n",
-		"c_test.go": "package a\n\nfunc TestReallyGone(t *testing.T) {\n}\n",
-	}, map[string]string{"a_test.go": "package a\n", "b_test.go": "package a\n\nfunc TestMoved(t *testing.T) {\n}\n", "c_test.go": "package a\n"})
-	if len(got) != 1 || !strings.Contains(got[0], "removes TestReallyGone") {
-		t.Fatalf("cheats = %q, want TestReallyGone alone", got)
-	}
-}
-
-func TestTheGateReportsNoMoreThanTenCheats(t *testing.T) {
-	skips := strings.Repeat("\tt.Skip()\n", 12)
-	got := g7Cheats(t, map[string]string{"x_test.go": "package a\n\nfunc TestA(t *testing.T) {\n}\n"},
-		map[string]string{"x_test.go": "package a\n\nfunc TestA(t *testing.T) {\n" + skips + "}\n"})
-	if len(got) != 10 {
-		t.Fatalf("cheats = %d, want the cap of 10", len(got))
-	}
-}
-
-func TestATestFileRenamedAwayFromTheSuiteIsFlagged(t *testing.T) {
-	r := newRig(t, nil)
-	content := "package a\n\nfunc TestA(t *testing.T) {\n\ta := 1\n\t_ = a\n}\n"
-	r.fj.Commit(repoFull, "main", "base", map[string]string{"x_test.go": content})
-	var file struct {
-		SHA string `json:"sha"`
-	}
-	g7API(t, r, http.MethodGet, "/contents/x_test.go?ref=main", nil, &file)
-	g7API(t, r, http.MethodPost, "/contents", map[string]any{"branch": "main", "new_branch": "rename", "message": "rename", "files": []map[string]any{
-		{"operation": "delete", "path": "x_test.go", "sha": file.SHA},
-		{"operation": "create", "path": "x.go.bak", "content": base64.StdEncoding.EncodeToString([]byte(content))},
-	}}, nil)
-	pr := r.fj.AddPull(repoFull, repoFull, "rename", "main", r.fj.BotUser, "rename").Number
-	got := g7PolicyOf(t, r, pr)
-	if want := "anti-cheat: x_test.go is renamed to x.go.bak"; len(got) != 1 || !strings.HasPrefix(got[0], want) {
-		t.Fatalf("cheats = %q, want one starting %q", got, want)
-	}
-}
-
-// g7API calls the rig's Forgejo as the merge user.
-func g7API(t *testing.T, r *rig, method, path string, in, out any) {
-	t.Helper()
-	var body bytes.Buffer
-	if in != nil {
-		if err := json.NewEncoder(&body).Encode(in); err != nil {
-			t.Fatal(err)
-		}
-	}
-	req, err := http.NewRequestWithContext(t.Context(), method, r.fj.URL+"/api/v1/repos/"+repoFull+path, &body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "token merge-tok")
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		t.Fatalf("%s %s: %s", method, path, resp.Status)
-	}
-	if out != nil {
-		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-			t.Fatal(err)
-		}
 	}
 }

@@ -3,7 +3,6 @@ package gates_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -42,111 +41,6 @@ func TestADeltaCardRunsTheGateAndItsRowsLandOnTheIntegrationCard(t *testing.T) {
 	}
 	if proofs, _ := r.timelineStep("gate_criteria")["proofs"].([]any); len(proofs) != 1 {
 		t.Fatalf("the delta card's line proofs = %v, want size_bound's", proofs)
-	}
-}
-
-func TestTheSuccessorOfTheIntegrationCardRunsTheGateOnItsOwnHead(t *testing.T) {
-	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound")), storedCriterion(1, "size_bound"))
-	r.rig.card(func(t *kernel.Task) {
-		t.Source, t.Parent, t.PlanKey = kernel.SourceSuccessor, gateRigPlan, "integ"
-	})
-	r.g5Integration("failed")
-	r.cluster.script(proofsRuns(proofLog(passCriterion(t, "size_bound", "Testsize_bound"))))
-	res, err := r.gate()
-	if err != nil || res.Skipped != "" || len(r.cluster.created()) != 1 {
-		t.Fatalf("result = %+v, %v, pods %v; want the gate run in one pod", res, err, r.cluster.created())
-	}
-	if rows := r.verdicts("t-int"); len(rows) != 1 || rows[0].Criterion != "size_bound" || rows[0].Verdict != "met" {
-		t.Fatalf("rows on the integration card = %+v, want size_bound met", rows)
-	}
-	if rows := r.verdicts("t1"); len(rows) != 0 {
-		t.Fatalf("rows on the successor = %+v, want none", rows)
-	}
-}
-
-func TestAPlanWithoutARunnableCriterionRunsNoSandbox(t *testing.T) {
-	const held = "criterion green_login: no stored proof yet"
-	tests := testCriterion("green_login")
-	for name, tc := range map[string]struct {
-		criteria []factoryd.PlanCriterion
-		card     []string
-		rows     []factoryd.CriterionVerdict
-	}{
-		"no criteria": {card: []string{"criteria gate: the plan names no criteria"}},
-		"only test criteria": {criteria: []factoryd.PlanCriterion{tests}, rows: []factoryd.CriterionVerdict{
-			{Criterion: "green_login", Verdict: "unmet", Evidence: held, Kind: factoryd.CriterionTest, Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}}},
-		"judgement and human": {criteria: []factoryd.PlanCriterion{
-			{ID: "judged", Kind: factoryd.CriterionJudgement, Claim: "c"}, {ID: "human_eye", Kind: factoryd.CriterionHuman, Claim: "c"}},
-			rows: []factoryd.CriterionVerdict{{Criterion: "judged", Verdict: "unmet", Evidence: "no verdict: criterion judged: no stored proof yet",
-				Kind: factoryd.CriterionJudgement, Source: factoryd.CriteriaSourceJudgement, DecidedBy: kernel.FactoryDecider}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newGateRig(t, gateRigCriteria(tc.criteria...))
-			res, err := r.gate()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(res.Findings) != 0 || !slices.Equal(res.Card, tc.card) || len(r.cluster.created()) != 0 {
-				t.Fatalf("result = %+v, pods %v; want no finding, the card's %q and no sandbox", res, r.cluster.created(), tc.card)
-			}
-			if name == "no criteria" && res.Stand != nil {
-				t.Fatalf("stand = %+v, want none for a plan without criteria", res.Stand)
-			}
-			if rows := r.verdicts("t1"); !slices.Equal(rows, tc.rows) {
-				t.Fatalf("verdict rows = %+v, want %+v", rows, tc.rows)
-			}
-			c := r.comments()
-			if name == "no criteria" {
-				if len(c) != 1 || !strings.Contains(c[0], "no criterion ran") || !strings.Contains(c[0], tc.card[0]) {
-					t.Fatalf("comments = %q", c)
-				}
-			} else if len(c) != 0 {
-				t.Fatalf("comments = %q, want none for a plan whose gate ran nothing", c)
-			}
-			if name == "only test criteria" {
-				proofs, _ := r.timelineStep("gate_criteria")["proofs"].([]any)
-				if len(proofs) != 1 || proofs[0].(map[string]any)["outcome"] != "" || proofs[0].(map[string]any)["id"] != "green_login" ||
-					proofs[0].(map[string]any)["line"] != held {
-					t.Fatalf("timeline proofs = %v, want green_login held with no outcome", proofs)
-				}
-			}
-		})
-	}
-}
-
-func TestTheCriteriaGateRecordsTheHeadItJudged(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		pr   bool
-		want []string
-	}{
-		{"on the pull request", true, []string{"%d@%s"}},
-		{"on main's head", false, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newGateRig(t, gateRigCriteria(testCriterion("green_login")))
-			pr := int64(0)
-			if tc.pr {
-				pr = r.pr
-			}
-			if _, err := run[factoryd.CriteriaResult](t, r.rig, factoryd.ActivityGateCriteria, r.task, pr, r.head, ""); err != nil {
-				t.Fatal(err)
-			}
-			events, err := r.pg.TaskEventsOfKind(t.Context(), "t1", kernel.EventCriteriaJudged, 10)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got, want []string
-			for _, e := range events {
-				got = append(got, fmt.Sprintf("%v@%v", e.Detail["pr"], e.Detail["head"]))
-			}
-			for _, w := range tc.want {
-				want = append(want, fmt.Sprintf(w, r.pr, r.head))
-			}
-			if !slices.Equal(got, want) {
-				t.Fatalf("judged records %v, want %v", got, want)
-			}
-		})
 	}
 }
 

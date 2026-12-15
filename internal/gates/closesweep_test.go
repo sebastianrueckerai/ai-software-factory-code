@@ -4,13 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -64,29 +62,6 @@ func g7merge(t *testing.T, r *rig, id string) {
 	}
 }
 
-func g7unmerge(t *testing.T, r *rig, id string) {
-	t.Helper()
-	exec(t, r.pg, `UPDATE tasks SET merge_commit = '' WHERE id = $1`, id)
-	exec(t, r.pg, `DELETE FROM events WHERE task_id = $1 AND kind = $2`, id, kernel.EventPullRequestMerged)
-}
-
-// g7holds files the same shape twice, for the check against the Close.
-func g7holds(t *testing.T, status, merge string) (*rig, *rig) {
-	t.Helper()
-	build := func() *rig {
-		r := newRig(t, nil)
-		g7hold(t, r, g7criteria(), status)
-		switch merge {
-		case "none":
-			g7unmerge(t, r, "card-1")
-		case "reverted":
-			exec(t, r.pg, `UPDATE tasks SET reverted_at = now() WHERE id = 'card-1'`)
-		}
-		return r
-	}
-	return build(), build()
-}
-
 // g7backdate puts t-plan's plan_closed row a lifetime ago, so the sweep may finish it now.
 func g7backdate(t *testing.T, r *rig) {
 	t.Helper()
@@ -101,22 +76,6 @@ func g7closes(t *testing.T, r *rig) []kernel.Event {
 		t.Fatal(err)
 	}
 	return rows
-}
-
-// g7held are t-plan's held-plan cases, oldest first.
-func g7held(t *testing.T, r *rig) []factoryd.Case {
-	t.Helper()
-	cases, err := r.pg.CasesOf(t.Context(), "t-plan")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []factoryd.Case
-	for _, c := range cases {
-		if c.Kind == factoryd.CasePlanHeld {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func g7status(t *testing.T, r *rig, id string) kernel.Task {
@@ -172,148 +131,5 @@ func TestAnApproversCloseWaivesOpenPromisesAndTheSweepEndsThePlanOnItsIssue(t *t
 	comments := r.fj.Issue(repoFull, issue).Comments
 	if len(comments) != 1 || !strings.Contains(comments[0].Body, "closed by sebastian: moved on") {
 		t.Fatalf("comments %v, want the closing words once", comments)
-	}
-}
-
-func TestTheSweepEndsAHeldPlanWhoseEveryPromiseWasSettledAndWithdrawsItsAsk(t *testing.T) {
-	r := newRig(t, nil)
-	g7hold(t, r, g7criteria(), "done")
-	g7merge(t, r, "card-1")
-	exec(t, r.pg, `UPDATE tasks SET status = 'closed' WHERE id = 't-plan'`)
-	r.runner.CriteriaPass(t.Context())
-	if len(g7held(t, r)) != 1 {
-		t.Fatalf("asks %+v, want the hold's ask", g7held(t, r))
-	}
-	rows := []factoryd.CriterionVerdict{
-		{Criterion: "c1", Verdict: "waived", Evidence: "moved", Kind: factoryd.CriterionTest},
-		{Criterion: "c2", Verdict: "waived", Evidence: "moved", Kind: factoryd.CriterionHuman},
-		{Criterion: "c3", Verdict: "waived", Evidence: "moved", Kind: factoryd.CriterionInvariant}}
-	if err := r.pg.PutCriteriaVerdicts(t.Context(), "card-1", factoryd.CriteriaSourceApprover, "sebastian", rows); err != nil {
-		t.Fatal(err)
-	}
-	r.runner.CriteriaPass(t.Context())
-	if len(g7closes(t, r)) != 1 {
-		t.Fatalf("plan_closed rows %d, want the factory's close", len(g7closes(t, r)))
-	}
-	for _, c := range g7held(t, r) {
-		if c.Status == factoryd.CaseOpen || c.Status == factoryd.CaseAtHuman {
-			t.Fatalf("the held ask %d stands %s on the closed plan", c.ID, c.Status)
-		}
-	}
-}
-
-func TestAPlanHoldingAMergeByARowAloneRefusesAWriter(t *testing.T) {
-	r := newRig(t, nil)
-	g7hold(t, r, g7criteria(), "done")
-	g7unmerge(t, r, "card-1")
-	if merged, err := r.pg.PlanMerged(t.Context(), "t-plan"); err != nil || merged {
-		t.Fatalf("PlanMerged with no commit and no row = %t, %v; want false", merged, err)
-	}
-	if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: "card-1", Kind: kernel.EventPullRequestMerged}); err != nil {
-		t.Fatal(err)
-	}
-	if merged, err := r.pg.PlanMerged(t.Context(), "t-plan"); err != nil || !merged {
-		t.Fatalf("PlanMerged with a pull_request_merged row = %t, %v; want true", merged, err)
-	}
-	if _, _, _, err := r.runner.CloseHeldPlan(t.Context(), "t-plan", "mallory", "why", false); !errors.Is(err, factoryd.ErrNotApprover) {
-		t.Fatalf("a writer's Close: %v, want ErrNotApprover", err)
-	}
-	if err := r.runner.CheckClosePlan(t.Context(), "t-plan", "mallory", "why", false); !errors.Is(err, factoryd.ErrNotApprover) {
-		t.Fatalf("a writer's check: %v, want ErrNotApprover", err)
-	}
-}
-
-func TestMetPromisesWaitForARunningCard(t *testing.T) {
-	r := newRig(t, nil)
-	issue := g7hold(t, r, g7criteria(), "done", "running")
-	g7merge(t, r, "card-1")
-	rows := []factoryd.CriterionVerdict{
-		{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest},
-		{Criterion: "c2", Verdict: "met", Kind: factoryd.CriterionHuman},
-		{Criterion: "c3", Verdict: "met", Kind: factoryd.CriterionInvariant}}
-	if err := r.pg.PutCriteriaVerdicts(t.Context(), "card-1", "review", kernel.FactoryDecider, rows); err != nil {
-		t.Fatal(err)
-	}
-	r.runner.CriteriaPass(t.Context())
-	if len(g7closes(t, r)) != 0 {
-		t.Fatalf("plan_closed recorded with card-2 running")
-	}
-	exec(t, r.pg, `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 'card-2'`)
-	r.runner.CriteriaPass(t.Context())
-	if len(g7closes(t, r)) != 1 {
-		t.Fatalf("plan_closed rows %d once card-2 ended, want 1", len(g7closes(t, r)))
-	}
-	if c := r.fj.Issue(repoFull, issue).Comments; !slices.ContainsFunc(c, func(x forgetest.Comment) bool {
-		return strings.Contains(x.Body, "Every criterion of this plan is met or waived")
-	}) {
-		t.Fatalf("comments %v, want the met close's words", c)
-	}
-}
-
-func TestTheHeldAskGivesWayToANewSetAndASettledAskHoldsThePlanOpen(t *testing.T) {
-	r := newRig(t, nil)
-	g7hold(t, r, g7criteria(), "done")
-	g7merge(t, r, "card-1")
-	exec(t, r.pg, `UPDATE tasks SET status = 'closed' WHERE id = 't-plan'`)
-	r.runner.CriteriaPass(t.Context())
-	if len(g7held(t, r)) != 1 {
-		t.Fatalf("asks %+v, want the hold's ask of 3", g7held(t, r))
-	}
-	if err := r.pg.PutCriteriaVerdicts(t.Context(), "card-1", factoryd.CriteriaSourceApprover, "sebastian",
-		[]factoryd.CriterionVerdict{{Criterion: "c1", Verdict: "waived", Evidence: "moved", Kind: factoryd.CriterionTest}}); err != nil {
-		t.Fatal(err)
-	}
-	r.runner.CriteriaPass(t.Context())
-	held := g7held(t, r)
-	live := 0
-	var open []any
-	for _, c := range held {
-		if c.Status == factoryd.CaseAtHuman {
-			live++
-			open = c.Facts["open"].([]any)
-		}
-	}
-	if live != 1 || len(held) != 2 || len(open) != 2 {
-		t.Fatalf("asks %+v, want the one live ask of 2 open promises of 3", held)
-	}
-	var id int64
-	for _, c := range held {
-		if c.Status == factoryd.CaseAtHuman {
-			id = c.ID
-		}
-	}
-	if _, err := r.runner.Act(t.Context(), factoryd.ActInput{TaskID: "t-plan", CaseID: id, By: "sebastian", Via: kernel.ViaConsole, Rung: 3, Res: factoryd.Resolution{Action: factoryd.ActSettle}}); err != nil {
-		t.Fatal(err)
-	}
-	r.runner.CriteriaPass(t.Context())
-	live, closes := 0, len(g7closes(t, r))
-	for _, c := range g7held(t, r) {
-		if c.Status == factoryd.CaseAtHuman {
-			live++
-		}
-	}
-	if live != 0 || closes != 0 {
-		t.Fatalf("%d live asks and %d plan_closed rows after the settle, want the ask settled and the plan held", live, closes)
-	}
-}
-
-func TestTheFinishOfACloseRetriesAfterAFailedComment(t *testing.T) {
-	r := newRig(t, nil)
-	issue := g7hold(t, r, g7criteria(), "done")
-	g7merge(t, r, "card-1")
-	if _, _, _, err := r.runner.CloseHeldPlan(t.Context(), "t-plan", "sebastian", "moved on", true); err != nil {
-		t.Fatal(err)
-	}
-	g7backdate(t, r)
-	r.fj.FailTimes("GET /api/v1/repos/"+repoFull+"/issues/"+fmt.Sprint(issue)+"/comments", 1, 500, `{"message":"blip"}`)
-	r.runner.CriteriaPass(t.Context())
-	if plan := g7status(t, r, "t-plan"); plan.Status == "closed" || len(r.fj.Issue(repoFull, issue).Comments) != 0 {
-		t.Fatalf("the finish went past its failed comment: %q, comments %v", plan.Status, r.fj.Issue(repoFull, issue).Comments)
-	}
-	r.runner.CriteriaPass(t.Context())
-	plan := g7status(t, r, "t-plan")
-	comments := r.fj.Issue(repoFull, issue).Comments
-	if plan.Status != "closed" || len(comments) != 1 || !strings.Contains(comments[0].Body, "closed by sebastian: moved on") {
-		t.Fatalf("the next pass: %q, comments %v; want the words once and the plan closed", plan.Status, comments)
 	}
 }

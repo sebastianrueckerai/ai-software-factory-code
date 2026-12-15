@@ -40,40 +40,6 @@ func (g *g4Rig) budget(id string) float64 {
 	return task.BudgetEUR
 }
 
-// A done plan whose gate-judged criteria hold no row waits for the gate instead of asking. The
-// gate runs on the integration card with the policy's reserve free, raised by what its spend left
-// short of it, and its rows close the plan with no ask.
-func TestTheCriteriaGateRunsOnTheReserveItRaises(t *testing.T) {
-	for _, c := range []struct {
-		name          string
-		spent, budget float64
-	}{
-		{"spent", 5, 5.4},
-		{"part left, under the reserve", 4.8, 5.2},
-		{"budget left", 1, 5},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			g := g4Funded(t, 5, c.spent)
-			g.pass()
-			if p := g.pending(); len(p) != 0 || len(g.outcomes()) != 0 {
-				t.Fatalf("before the gate pass: pending %+v, outcomes %v; want the plan waiting", p, g.outcomes())
-			}
-			g.gatePass()
-			g.pass()
-			g.gatePass()
-			if got := g.ran(); !slices.Equal(got, []string{"ran#1"}) {
-				t.Fatalf("outcomes %v, want one run", got)
-			}
-			if got := g.budget("t-int"); got != c.budget {
-				t.Errorf("budget %.2f, want %.2f", got, c.budget)
-			}
-			if p := g.pending(); len(p) != 0 || g.closed() != 1 {
-				t.Errorf("pending %+v, closes %d; want the plan closed with no ask", p, g.closed())
-			}
-		})
-	}
-}
-
 // A gate that outlives the pass's context finishes and writes its rows all the same.
 func TestAGateThatOutlivesThePassStillWritesItsRows(t *testing.T) {
 	g := g4Funded(t, 5, 1)

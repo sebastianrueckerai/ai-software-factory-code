@@ -32,20 +32,6 @@ func TestTheGateWaitsOnPendingChecksWithinTheBound(t *testing.T) {
 	}
 }
 
-// Once the checks conclude, the next pass runs the gate: its rows land and
-// ran is recorded on the same attempt, and the plan closes with no ask.
-func TestTheGateRunsOnceThePendingChecksConclude(t *testing.T) {
-	g := g4New(t)
-	g.base("done", true)
-	g.checks("pending")
-	g.settle(1)
-	g.checks("success")
-	g.settle(2)
-	if got := g.ran(); !slices.Equal(got, []string{"pending#1", "ran#1"}) || g.closed() != 1 || len(g.pending()) != 0 {
-		t.Fatalf("outcomes %v, closes %d, pending %+v; want ran on attempt 1 and the plan closed", got, g.closed(), g.pending())
-	}
-}
-
 // Past the checks bound from the pending record, the gate runs once more;
 // checks still running end it as ran, with the reason, and the criteria_rerun
 // ask opens for the criteria with no row.

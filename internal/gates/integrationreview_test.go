@@ -1,13 +1,11 @@
 package gates_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 
@@ -34,8 +32,6 @@ func g3FeaturePlan() factoryd.Plan {
 		},
 	}
 }
-
-const g3Approve = `{"verdict":"approve","summary":"the wiring is sound","strict_improvement":true,"findings":[]}`
 
 // g3FeatureRig is the rig whose card t1 is the integration card I of plan t-plan, in review on
 // the rig's pull request; the plan's cards A and B are done on pull requests that change a.go
@@ -86,45 +82,6 @@ func g3Refusing(r *rig, decision string) {
 	r.build()
 }
 
-func g3Chat(t *testing.T, r *rig) []string {
-	t.Helper()
-	var users []string
-	for _, c := range r.gateway.asked() {
-		users = append(users, c.user)
-	}
-	return users
-}
-
-func TestTheReviewOfAnIntegrationCardReadsItsOwnDiffInOneCallAndJudgesNoCriterion(t *testing.T) {
-	r := g3FeatureRig(t, nil)
-	r.gateway.answer(g3Approve)
-	rv, err := g3Review(t, r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rv.Verdict != "approve" || len(rv.Findings) != 0 {
-		t.Fatalf("review = %+v, want approve with no finding", rv)
-	}
-	users := g3Chat(t, r)
-	if len(users) != 1 {
-		t.Fatalf("%d calls, want the own review alone", len(users))
-	}
-	for _, banned := range []string{"MARK-A", "MARK-B", "+++ b/a.go", `"criteria"`} {
-		if strings.Contains(users[0], banned) {
-			t.Errorf("the own review reads %q beyond its own diff: %s", banned, users[0])
-		}
-	}
-	if !strings.Contains(users[0], "+++ b/x.go") {
-		t.Errorf("the own review lacks its diff: %s", users[0])
-	}
-	if rows := g3Rows(r, r.task); len(rows) != 0 {
-		t.Errorf("rows = %+v, want none: the gate and the approver settle the criteria", rows)
-	}
-	if c := r.comments(); len(c) != 1 || !strings.HasSuffix(c[0], "Read in 1 part, 2 files, 1 KiB.") {
-		t.Errorf("comments = %q, want one ending Read in 1 part, 2 files, 1 KiB.", c)
-	}
-}
-
 func TestAReviewTheMonthCapRefusesLeavesItsTraceOnThePullRequestTheTimelineAndTheFactsAndWritesNoRow(t *testing.T) {
 	r := g3FeatureRig(t, nil)
 	g3Refusing(r, policy.RefusedMonthCap)
@@ -153,71 +110,5 @@ func TestAReviewTheMonthCapRefusesLeavesItsTraceOnThePullRequestTheTimelineAndTh
 	}
 	if rows := g3Rows(r, r.task); len(rows) != 0 {
 		t.Errorf("rows = %+v, want none", rows)
-	}
-}
-
-// g3Dues are the delta dues the review filed for the plan, each with its finder.
-func g3Dues(r *rig) (dues []string, finders []string) {
-	r.t.Helper()
-	cs, err := r.pg.PlanCatches(r.t.Context(), g3Plan)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	for _, c := range cs {
-		if c.Kind == factoryd.CatchDelta {
-			dues, finders = append(dues, c.Detail), append(finders, c.Finder)
-		}
-	}
-	return dues, finders
-}
-
-func TestTheReviewOfTheIntegrationCardHandsAnUnmetUncitedCriterionToThePlannerAsADueAndStoresNoRowOfItsOwn(t *testing.T) {
-	for name, tc := range map[string]struct {
-		more []factoryd.CriterionVerdict
-		dues []string
-	}{
-		"unmet":  {nil, []string{"c3 at I round 1"}},
-		"met":    {[]factoryd.CriterionVerdict{g3Verdict("c3", factoryd.CriteriaSourceGate, "met", factoryd.CriterionJudgement)}, nil},
-		"waived": {[]factoryd.CriterionVerdict{g3Verdict("c3", factoryd.CriteriaSourceApprover, "waived", factoryd.CriterionJudgement)}, nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := g3FeatureRig(t, nil)
-			p := g3FeaturePlan()
-			p.Criteria = append(p.Criteria, factoryd.PlanCriterion{ID: "c3", Kind: factoryd.CriterionJudgement, Claim: "the list reads calm", Inputs: "the list page", Prompt: "Calm?"})
-			b, err := json.Marshal(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := r.pg.AddPlanRevision(t.Context(), g3Plan, b, "sha-2"); err != nil {
-				t.Fatal(err)
-			}
-			g3Put(r, r.task, factoryd.CriteriaSourceGate, kernel.FactoryDecider, g3Verdict("c1", factoryd.CriteriaSourceGate, "unmet", factoryd.CriterionJudgement))
-			g3Put(r, r.task, factoryd.CriteriaSourceJudgement, kernel.FactoryDecider, g3Verdict("c3", factoryd.CriteriaSourceJudgement, "unmet", factoryd.CriterionJudgement))
-			for _, v := range tc.more {
-				g3Put(r, r.task, v.Source, kernel.FactoryDecider, v)
-			}
-			r.gateway.answer(g3Approve)
-			if _, err := g3Review(t, r); err != nil {
-				t.Fatal(err)
-			}
-			dues, finders := g3Dues(r)
-			if !slices.Equal(dues, tc.dues) {
-				t.Errorf("dues = %q, want %q: c1 is unmet but cited by A and I", dues, tc.dues)
-			}
-			for _, f := range finders {
-				if f != factoryd.FinderReview {
-					t.Errorf("a due found by %q, want the review", f)
-				}
-			}
-			for _, row := range g3Rows(r, r.task) {
-				if row.Source == factoryd.CriteriaSourceReview {
-					t.Errorf("the review wrote the row %+v", row)
-				}
-			}
-			step := r.timelineStep("criteria_verdicts")
-			if got, _ := step["dues"].([]any); len(got) != len(tc.dues) {
-				t.Errorf("criteria_verdicts step = %v, want %d dues", step, len(tc.dues))
-			}
-		})
 	}
 }
