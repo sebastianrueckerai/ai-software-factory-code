@@ -120,9 +120,7 @@ func TestTokenStaysOutOfEnvAndGitConfig(t *testing.T) {
 		{"init", "-q", "-b", "main", src},
 		{"-C", src, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"},
 	} {
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
+		gitRun(t, args...)
 	}
 
 	e, err := loadEnv()
@@ -163,14 +161,7 @@ func TestTokenStaysOutOfEnvAndGitConfig(t *testing.T) {
 func TestCloneModeClones(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	run := func(args ...string) string { return gitRun(t, args...) }
 	backend := filepath.Join(run("--exec-path"), "git-http-backend")
 	if _, err := os.Stat(backend); err != nil {
 		t.Fatalf("git-http-backend: %v", err)
@@ -273,7 +264,7 @@ func TestCloneModeClones(t *testing.T) {
 func TestSessionStartFailureLeavesAResult(t *testing.T) {
 	const cloneErr = "git clone -q http://forgejo/sf/repo.git /workspace/repo: exit status 128: fatal: repository 'http://forgejo/sf/repo.git/' not found"
 	const cloneDown = "git clone -q http://forgejo/sf/repo.git /workspace/repo: exit status 128: fatal: unable to access 'http://forgejo/sf/repo.git/': The requested URL returned error: 502"
-	huge := strings.Repeat("\x01", 2<<20)
+	huge := strings.Repeat("\x01", 256<<10)
 	closed := closedSandbox(t)
 	open := closed
 	open.directIP = listening(t)
@@ -296,9 +287,9 @@ func TestSessionStartFailureLeavesAResult(t *testing.T) {
 		"clone, Forgejo down": {taskID: "t1", probe: closed, fetchFailed: cloneDown, step: "clone", transient: true,
 			want: "start failed: clone: " + cloneDown},
 		"prepare repo": {taskID: "t1", probe: closed, step: "prepare repo", want: "start failed: prepare repo: open WS/repo/.git/info/exclude: no such file or directory"},
-		// "clone: " and 2 MiB, cut at 16 KiB
+		// "clone: " and 256 KiB, cut at 16 KiB; uncut, its JSON line would pass 1 MiB
 		"huge clone error": {taskID: "t1", probe: closed, fetchFailed: huge, step: "clone",
-			want: "start failed: clone: " + huge[:16384-7] + "… (cut from 2097159 bytes)"},
+			want: "start failed: clone: " + huge[:16384-7] + "… (cut from 262151 bytes)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			setRequiredEnv(t)
@@ -336,14 +327,7 @@ func TestSessionStartFailureLeavesAResult(t *testing.T) {
 func TestCommitAndPushSquashesOnTheStart(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	run := func(args ...string) string { return gitRun(t, args...) }
 	remote := filepath.Join(t.TempDir(), "remote.git")
 	fork := filepath.Join(t.TempDir(), "fork.git")
 	seed := t.TempDir()
@@ -453,14 +437,7 @@ func TestCommitAndPushSquashesOnTheStart(t *testing.T) {
 func TestCommitAndPushKeepsPulledMainOutOfTheChange(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	run := func(args ...string) string { return gitRun(t, args...) }
 	human := []string{"-c", "user.name=Human", "-c", "user.email=h@h"}
 	agentID := []string{"-c", "user.name=mallory", "-c", "user.email=m@m"}
 	seed := t.TempDir()
@@ -667,14 +644,7 @@ func TestCommitAndPushRestoresMainAnAgentResetBehindTheStart(t *testing.T) {
 func TestCommitAndPushLeavesScratchReproTestsOut(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	run := func(args ...string) string { return gitRun(t, args...) }
 	seed := t.TempDir()
 	run("init", "-q", "-b", "main", seed)
 	os.MkdirAll(filepath.Join(seed, "internal", "x"), 0o755)
@@ -744,14 +714,7 @@ func TestCommitAndPushIgnoresAgentPlantedGitPrograms(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	run := func(args ...string) string { return gitRun(t, args...) }
 	backend := filepath.Join(run("--exec-path"), "git-http-backend")
 	if _, err := os.Stat(backend); err != nil {
 		t.Fatalf("git-http-backend: %v", err)
@@ -1043,14 +1006,7 @@ func changedSession(t *testing.T) (dir string, e workerEnv, base, mainHead, fork
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	run := func(args ...string) string { return gitRun(t, args...) }
 	seed, remote := t.TempDir(), filepath.Join(t.TempDir(), "remote.git")
 	fork = filepath.Join(t.TempDir(), "fork.git")
 	run("init", "-q", "-b", "main", seed)
@@ -1100,14 +1056,7 @@ func TestCheckpointCarriesTheCardDiffAcrossSessions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
-			run := func(args ...string) string {
-				t.Helper()
-				out, err := exec.Command("git", args...).CombinedOutput()
-				if err != nil {
-					t.Fatalf("git %v: %v: %s", args, err, out)
-				}
-				return strings.TrimSpace(string(out))
-			}
+			run := func(args ...string) string { return gitRun(t, args...) }
 			commit := []string{"-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "c"}
 			seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
 			run("init", "-q", "-b", "main", seed)

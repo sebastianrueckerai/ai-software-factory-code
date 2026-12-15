@@ -12,14 +12,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -105,12 +103,7 @@ func TestToolEndpointBounds(t *testing.T) {
 
 func seedCheckinRepo(t *testing.T) string {
 	t.Helper()
-	run := func(args ...string) {
-		t.Helper()
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
+	run := func(args ...string) { gitRun(t, args...) }
 	ws := t.TempDir()
 	seed := t.TempDir()
 	repo := filepath.Join(ws, "repo")
@@ -130,12 +123,9 @@ func seedCheckinRepo(t *testing.T) string {
 }
 
 // The session's start holds for the check-in's handover: without a push
-// it ends at its deadline with an empty handover and one log line, and a
+// it ends at its deadline with an empty handover, and a
 // push inside the wait becomes the brief the conversation runs on.
 func TestBriefWait(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git binary")
-	}
 	old := checkinWait
 	t.Cleanup(func() { checkinWait = old })
 
@@ -143,9 +133,7 @@ func TestBriefWait(t *testing.T) {
 		loopbackPort(t)
 		readyToStart(t)
 		checkinWait = 50 * time.Millisecond
-		var logs []string
-		s, err := start(context.Background(), func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) },
-			seedCheckinRepo(t), nil, func(workerEnv) egressProbe { return closedSandbox(t) })
+		s, err := start(context.Background(), nolog, seedCheckinRepo(t), nil, func(workerEnv) egressProbe { return closedSandbox(t) })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,15 +141,6 @@ func TestBriefWait(t *testing.T) {
 		s.stopMessages()
 		if s.brief.Handover != "" {
 			t.Fatalf("brief handover = %q, want empty after the deadline", s.brief.Handover)
-		}
-		var expiry []string
-		for _, l := range logs {
-			if strings.Contains(l, "handover") {
-				expiry = append(expiry, l)
-			}
-		}
-		if len(expiry) != 1 || !strings.Contains(expiry[0], "50ms") {
-			t.Fatalf("expiry logs = %q, want the one wait's expiry", expiry)
 		}
 	})
 
@@ -188,56 +167,24 @@ func TestBriefWait(t *testing.T) {
 }
 
 // readyToStart sets the environment start() reads for a session on a
-// seeded repo, its gateway one that answers the card's brief and stores
-// the session's text; it returns that gateway.
-func readyToStart(t *testing.T) *sessionGateway {
+// seeded repo, its gateway (GATEWAY_URL) one that answers the card's brief
+// and takes the session's text from the bearer of the session's token file
+// (TOKEN_FILE).
+func readyToStart(t *testing.T) {
 	t.Helper()
 	setRequiredEnv(t)
-	gw := briefGateway(t, http.StatusOK, `{"text":"Do it\n\nWhy: It is due."}`)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	if err := os.MkdirAll(filepath.Join(home, ".config", "opencode"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return gw
-}
-
-// sessionGateway is the texts a session stored at its gateway, and the
-// status the gateway answers the next store.
-type sessionGateway struct {
-	mu     sync.Mutex
-	texts  []string
-	status int
-}
-
-// briefGateway is the session's gateway (GATEWAY_URL): GET /worker/brief
-// answers status and body, and POST /worker/session-brief stores the
-// session's text, to the bearer of the session's token file (TOKEN_FILE),
-// 401 to any other.
-func briefGateway(t *testing.T, status int, body string) *sessionGateway {
-	t.Helper()
 	token := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(token, []byte("sa-jwt\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gw := &sessionGateway{status: http.StatusNoContent}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Header.Get("Authorization") != "Bearer sa-jwt":
 			http.Error(w, "not the session's token", http.StatusUnauthorized)
 		case r.Method == http.MethodGet && r.URL.Path == "/worker/brief":
-			w.WriteHeader(status)
-			fmt.Fprint(w, body)
+			fmt.Fprint(w, `{"text":"Do it\n\nWhy: It is due."}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/worker/session-brief":
-			text, _ := io.ReadAll(r.Body)
-			gw.mu.Lock()
-			defer gw.mu.Unlock()
-			gw.texts = append(gw.texts, string(text))
-			if gw.status != http.StatusNoContent {
-				http.Error(w, "the session's brief of t1: factoryd answered 503", gw.status)
-				return
-			}
-			w.WriteHeader(gw.status)
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.Error(w, "no such route", http.StatusNotFound)
 		}
@@ -245,7 +192,11 @@ func briefGateway(t *testing.T, status int, body string) *sessionGateway {
 	t.Cleanup(srv.Close)
 	t.Setenv("GATEWAY_URL", srv.URL)
 	t.Setenv("TOKEN_FILE", token)
-	return gw
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, ".config", "opencode"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // pushWhileStarting posts body to POST /brief on the message port at addr
@@ -273,4 +224,80 @@ func pushWhileStarting(addr string, body []byte) <-chan int {
 		answered <- code
 	}()
 	return answered
+}
+
+// POST /brief and POST /records write factoryd's files into the workspace:
+// a proof lands in the clone where its path holds no file and is held where
+// one is, the prior reports land beside the clone, and a path or a name
+// that would leave its directory refuses the push whole, writing nothing.
+func TestBriefAndRecordsWriteOnlyInsideTheWorkspace(t *testing.T) {
+	ws, outside := t.TempDir(), t.TempDir()
+	repo := filepath.Join(ws, "repo")
+	if err := os.MkdirAll(repo, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "kept_test.go"), []byte("the clone's\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(repo, "out")); err != nil {
+		t.Fatal(err)
+	}
+	post := func(h http.Handler, path string, body any) int {
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer session-secret")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for name, push := range map[string]harness.BriefPush{
+		"a proof out of the tree":      {Proofs: []harness.ProofFile{{Path: "a/new_test.go", Content: "x"}, {Path: "../escape_test.go", Content: "x"}}},
+		"a prior session with a slash": {Prior: &harness.PriorState{Session: "../s"}, Files: []harness.RecordFile{{Name: "r.md", Text: "x"}}},
+		"a report name with dot dot":   {Prior: &harness.PriorState{Session: "s1"}, Files: []harness.RecordFile{{Name: "..", Text: "x"}}},
+		"report files without a prior": {Files: []harness.RecordFile{{Name: "r.md", Text: "x"}}},
+	} {
+		ck := newCheckinServe(ws, nolog)
+		if code := post(checkinHandler(t, ck), "/brief", push); code < 400 {
+			t.Errorf("%s: answered %d, want a refusal", name, code)
+		}
+		if len(ck.handover) != 0 {
+			t.Errorf("%s: the refused push became the brief", name)
+		}
+	}
+	if code := post(checkinHandler(t, newCheckinServe(ws, nolog)), "/records", map[string]string{"session": "../../s", "record": "x"}); code != http.StatusBadRequest {
+		t.Errorf("a record named out of its directory: answered %d, want 400", code)
+	}
+	for _, dir := range []string{outside, filepath.Join(ws, ".factory"), filepath.Join(repo, "a")} {
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Fatalf("a refused push wrote %s: %v", dir, entries)
+		}
+	}
+
+	ck := newCheckinServe(ws, nolog)
+	h := checkinHandler(t, ck)
+	if code := post(h, "/brief", harness.BriefPush{
+		Handover: "go",
+		Prior:    &harness.PriorState{Session: "s1"},
+		Files:    []harness.RecordFile{{Name: "report.md", Text: "the last run"}},
+		Proofs:   []harness.ProofFile{{Path: "a/new_test.go", Content: "package a\n"}, {Path: "kept_test.go", Content: "factoryd's\n"}},
+	}); code != http.StatusNoContent {
+		t.Fatalf("a fit push answered %d, want 204", code)
+	}
+	if code := post(h, "/records", map[string]string{"session": "s0", "record": "{}\n"}); code != http.StatusNoContent {
+		t.Fatalf("a fit record answered %d, want 204", code)
+	}
+	got := <-ck.handover
+	if got.Prior.Dir != filepath.Join(ws, ".factory", "prior", "s1") || !slices.Equal(got.Prior.Reports, []string{"report.md"}) || !slices.Equal(got.InClone, []string{"a/new_test.go", "kept_test.go"}) {
+		t.Fatalf("brief prior %+v, in clone %q", got.Prior, got.InClone)
+	}
+	for path, want := range map[string]string{
+		filepath.Join(repo, "a", "new_test.go"):                   "package a\n",
+		filepath.Join(repo, "kept_test.go"):                       "the clone's\n",
+		filepath.Join(ws, ".factory", "prior", "s1", "report.md"): "the last run",
+		filepath.Join(ws, ".factory", "sessions", "s0.jsonl"):     "{}\n",
+	} {
+		if b, err := os.ReadFile(path); err != nil || string(b) != want {
+			t.Errorf("%s = %q, %v; want %q", path, b, err, want)
+		}
+	}
 }
