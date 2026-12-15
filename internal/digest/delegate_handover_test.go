@@ -82,11 +82,24 @@ func TestADelegateFilesAChildCardBehindItsCaller(t *testing.T) {
 	}
 }
 
-// A caller that is not running hands nothing over.
-func TestADelegateOfACallerThatIsNotRunningIsRefused(t *testing.T) {
+// A caller that is not running hands nothing over, and neither does one whose project's queue is at its cap: an agent
+// that delegates in a loop fills no more than the cap.
+func TestADelegateOfACallerThatIsNotRunningOrAtTheQueueCapIsRefused(t *testing.T) {
+	ask := `{"task_id":"t-parent","title":"Add the index","why":"` + briefDelegateWhy + `","summary":"` + briefDelegateSummary +
+		`","brief":"In store.go add an index on tasks.rung.","acceptance":["TestX passes"]}`
 	d := briefNewDelegation(t, func(c *kernel.Task) { c.Status = "done" })
-	if code, body := d.post(`{"task_id":"t-parent","title":"x","brief":"y","acceptance":["a"]}`); code != http.StatusConflict {
+	if code, body := d.post(ask); code != http.StatusConflict {
 		t.Fatalf("a done parent: %d %q", code, body)
+	}
+	d = briefNewDelegation(t, nil)
+	d.setTree(func(tr *policy.Tree) {
+		app := tr.Projects["app"]
+		app.QueueCap = 1
+		tr.Projects["app"] = app
+	})
+	d.task(kernel.Task{ID: "t-queued", Kind: "agent", Repository: "sf/app", Status: "queued", Track: policy.TrackDirect, Objective: "q"})
+	if code, body := d.post(ask); code != http.StatusConflict || !strings.Contains(body, "ready check") {
+		t.Fatalf("a full queue: %d %q", code, body)
 	}
 	if started := d.wf.Started(); len(started) != 0 {
 		t.Fatalf("a refusal started workflows %v", started)
