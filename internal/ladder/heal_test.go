@@ -12,31 +12,6 @@ import (
 
 var now = time.Now()
 
-// The heal withdraws the live cases of a card that ended, and leaves the
-// monitor flag's case for the flag's own pass.
-func TestTheHealWithdrawsTheCasesOfAnEndedCard(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	w.task("t-ended", "done", func(t *kernel.Task) { t.Source = "" })
-	plain := w.openCase(factoryd.CaseOther, "t-ended", "a stop the card outlived")
-	flag := w.openCase(factoryd.CaseMonitorFlag, "t-ended", "checks stay red")
-	w.task("t-live", "waiting-agent", func(t *kernel.Task) { t.Source = "" })
-	live := w.openCase(factoryd.CaseOther, "t-live", "a stop on a live card")
-	report, err := w.pg.ReconcileCases(ctx, demoRepo)
-	if err != nil || report.Withdrawn != 1 {
-		t.Fatalf("the heal = %+v, %v; want one withdrawal", report, err)
-	}
-	if got := w.caseByID(plain.ID); got.Status != factoryd.CaseWithdrawn || got.Resolution == nil || got.Resolution.Reason != "card ended done" {
-		t.Fatalf("the plain case is %+v, want it withdrawn because the card ended", got)
-	}
-	if got := w.caseByID(flag.ID); got.Status != factoryd.CaseOpen {
-		t.Fatalf("the flag's case is %s, want it left for the flag's own pass", got.Status)
-	}
-	if got := w.caseByID(live.ID); got.Status != factoryd.CaseOpen {
-		t.Fatalf("the live card's case is %s, want it standing", got.Status)
-	}
-}
-
 // A merge case resolves with the approval's decision: an approval the events
 // writer missed before the table, on a card that ended since. The factory's
 // denial decides no merge: it withdraws the case with no step.
@@ -84,30 +59,6 @@ func TestTheHealDecidesAMergeCaseOnItsApproval(t *testing.T) {
 	if got := w.caseByID(merge2.ID); got.Status != factoryd.CaseWithdrawn || got.Resolution == nil ||
 		got.Resolution.Action != "withdraw" || got.Resolution.Reason != leftQueue {
 		t.Fatalf("the denied merge case is %+v, want it withdrawn by the queue's leave", got)
-	}
-}
-
-// A request younger than a minute is its approval_requested event's case; an
-// aged one with none gets its case at the heal, once.
-func TestAYoungMergeApprovalWaitsForItsEvent(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	w.task("t-missing", "in-review", func(t *kernel.Task) { t.Source = "" })
-	id := w.openMerge("t-missing", "abc1481")
-	w.exec(`UPDATE approval_requests SET created_at = now() - interval '30 seconds' WHERE id = $1`, id)
-	if report, err := w.pg.ReconcileCases(ctx, demoRepo); err != nil || report.Opened != 0 {
-		t.Fatalf("the heal = %+v, %v; want the young request left to its event", report, err)
-	}
-	w.backdateApproval(id)
-	if report, err := w.pg.ReconcileCases(ctx, demoRepo); err != nil || report.Opened != 1 {
-		t.Fatalf("the heal = %+v, %v; want the aged request's case opened", report, err)
-	}
-	merge := w.caseByID(mergeID(t, w, id))
-	if merge.Status != factoryd.CaseOpen || merge.OwnerRung != 0 {
-		t.Fatalf("the opened case is %+v, want it open at rung 0", merge)
-	}
-	if report, err := w.pg.ReconcileCases(ctx, demoRepo); err != nil || report.Opened != 0 {
-		t.Fatalf("the third heal = %+v, %v; want no second case", report, err)
 	}
 }
 

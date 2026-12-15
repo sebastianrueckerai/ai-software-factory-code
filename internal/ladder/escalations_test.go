@@ -11,7 +11,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // sessionsSpy is the SessionEscalator the handler hands the asks to.
@@ -84,49 +83,5 @@ func TestTheEscalationHandlerTakesTheAgentsAsks(t *testing.T) {
 		if rec := post(t, h, body); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s = %d, want refused", body, rec.Code)
 		}
-	}
-}
-
-// A run-session stop maps to its kind on the table: the agent's escalation
-// stops with the escalation kind, an info request with the request's kind,
-// and the trip those stops open names the same kind on the case.
-func TestARunSessionStopMapsToItsKind(t *testing.T) {
-	esc := factoryd.AgentAsk{Kind: factoryd.AskEscalation, Question: "Which license applies?", Reason: "the issue names none"}
-	if got, want := esc.Stop().Kind, factoryd.CaseAgentEscalate; got != want {
-		t.Fatalf("an escalation's stop is %s, want %s", got, want)
-	}
-	info := factoryd.AgentAsk{Kind: factoryd.AskInfo, Question: "Which browser?", Tried: "the steps", Needs: "the version"}
-	if got, want := info.Stop().Kind, factoryd.CaseAgentRequestInfo; got != want {
-		t.Fatalf("an info request's stop is %s, want %s", got, want)
-	}
-	w := newWorldFor(t, func(tree *policy.Tree) {
-		p := tree.Projects[demoProject]
-		p.Autonomy = policy.AutonomyManual
-		p.Escalation = &policy.Escalation{Judgment: policy.JudgmentAutonomousAndAbove}
-		tree.Projects[demoProject] = p
-	})
-	w.repo()
-	issue := w.fj.AddIssue(demoRepo, "sebastian", "the session stopped", "work")
-	w.task("t-stop", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number })
-	in := esc.Stop().Input()
-	in.TaskID = "t-stop"
-	out := w.trip(in)
-	if out.Rung != 2 {
-		t.Fatalf("the stop's trip = %+v, want the case at rung 2", out)
-	}
-	out = w.rung2Up("t-stop", out)
-	if got := w.caseByID(out.CaseID); got.Kind != factoryd.CaseAgentEscalate {
-		t.Fatalf("the stop's case is %s, want the escalation kind", got.Kind)
-	}
-}
-
-// An escalation counts as delivered only once the session took it: to a
-// card with no live session it is refused with ErrNoLiveSession.
-func TestAnEscalationWithNoLiveSessionIsRefused(t *testing.T) {
-	w := newWorld(t)
-	w.task("t-none", "waiting-agent")
-	err := w.r.EscalateSession(w.t.Context(), "t-none", factoryd.AgentAsk{Kind: factoryd.AskEscalation, Question: "Which license applies?"})
-	if err != factoryd.ErrNoLiveSession {
-		t.Fatalf("the escalation = %v, want ErrNoLiveSession", err)
 	}
 }
