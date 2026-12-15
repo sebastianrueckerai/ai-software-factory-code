@@ -74,7 +74,7 @@ func newProverRig(t *testing.T) (*rig, *workflowLog) {
 func TestThePassOpensTheProverOnceTheFoundationIsDone(t *testing.T) {
 	r, wf := newProverRig(t)
 	ctx := context.Background()
-	closeOtherPlans(t)
+	r.watch()
 	r.seedPlan(filingPlan(), "done")
 	base := "c-base-" + r.task
 	r.cardOf(base, "base", "running")

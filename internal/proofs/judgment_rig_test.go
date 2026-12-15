@@ -1,8 +1,6 @@
 package proofs_test
 
 import (
-	"database/sql"
-
 	"cmp"
 	"context"
 	"encoding/json"
@@ -12,7 +10,6 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -46,7 +43,7 @@ func judgedRig(t *testing.T, status string, criteria []factoryd.PlanProof, holdo
 	t.Helper()
 	ctx := context.Background()
 	r := newRig(t, false)
-	closeOtherPlans(t)
+	r.watch()
 	r.seedPlan(judgedPlan(), status, holdouts...)
 	r.cardOf("c-"+r.task, "sizes", "running")
 	if err := r.pg.FilePlanProofs(ctx, r.plan(), append(slices.Clone(criteria), holdouts...)); err != nil {
@@ -62,20 +59,12 @@ func (r *rig) monitor() *factoryd.Monitor {
 	return &factoryd.Monitor{Store: r.pg, Runner: r.runner, Policy: func() policy.Tree { return r.cfg.Policy().Tree }}
 }
 
-// closeOtherPlans makes the plans and cases earlier tests of the package
-// left in the shared database inert, so the passes read the rig's plan
-// alone and no leftover case asks the model.
-func closeOtherPlans(t *testing.T) {
-	t.Helper()
-	db, err := sql.Open("pgx", schematest.DSN(t, "proofs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, q := range []string{`UPDATE cases SET status = 'withdrawn' WHERE status NOT IN ('resolved', 'withdrawn')`, `UPDATE tasks SET track = 'direct' WHERE track = 'plan'`, `INSERT INTO monitor_cursor (event_id) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM monitor_cursor)`, `UPDATE monitor_cursor SET event_id = (SELECT coalesce(max(id), 0) FROM events)`} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
+// watch plants the monitor's cursor at the newest event, as its first read
+// does: the events after it may raise a flag.
+func (r *rig) watch() {
+	r.t.Helper()
+	if _, err := r.pg.MonitorEvents(context.Background(), 0, nil, 1); err != nil {
+		r.t.Fatal(err)
 	}
 }
 

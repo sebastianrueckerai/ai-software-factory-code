@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -16,52 +15,17 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const repoFull = "sf/repo"
-
-type noWorkflows struct{ factoryd.Workflows }
-
-type noLeases struct{}
-
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
-var (
-	sharedOnce  sync.Once
-	sharedStore *factoryd.PGStore
-	sharedErr   error
-)
-
-// newStore is the package's one Postgres database, emptied: the tables that hold a row are
-// truncated, the migrations stay.
-func newStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	sharedOnce.Do(func() {
-		sharedStore, sharedErr = factoryd.OpenStore(context.Background(), schematest.DSN(t, "gates"))
-	})
-	if sharedErr != nil {
-		t.Fatal(sharedErr)
-	}
-	s := sharedStore
-	exec(t, s, `DO $$ DECLARE r record; filled boolean; BEGIN
-		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '%migration%' LOOP
-			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO filled;
-			IF filled THEN EXECUTE format('TRUNCATE %I RESTART IDENTITY CASCADE', r.tablename); END IF;
-		END LOOP; END $$`)
-	return s
-}
 
 func exec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
 	t.Helper()
@@ -104,7 +68,7 @@ func newRig(t *testing.T, change func(*policy.Tree)) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{t: t, pg: newStore(t), fj: forgetest.New(t), gateway: newGatewayFake(t), task: "t1"}
+	r := &rig{t: t, pg: factorydtest.Store(t, "gates"), fj: forgetest.New(t), gateway: newGatewayFake(t), task: "t1"}
 	if r.tree, err = policy.ParseTree(files); err != nil {
 		t.Fatal(err)
 	}
@@ -133,27 +97,8 @@ func newRig(t *testing.T, change func(*policy.Tree)) *rig {
 	o := objectstest.New(t)
 	r.objects = &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey}
 	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword}
-	r.cfg = factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return r.v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return r.v, true, nil },
-		Workflows:            noWorkflows{},
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-		ChecksPoll:           20 * time.Millisecond,
-	}
+	r.cfg = factorydtest.Config(func() policy.Version { return r.v })
+	r.cfg.ChecksPoll = 20 * time.Millisecond
 	r.build()
 	r.card(nil)
 	return r
