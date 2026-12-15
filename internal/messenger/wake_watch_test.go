@@ -15,7 +15,7 @@ import (
 // again. A manual project's watched card wakes nobody while its cursor still
 // moves.
 func TestAWatchedCardsMoveWakesItsThread(t *testing.T) {
-	r := wakeNewRig(t, "wake", map[string]policy.ProjectConfig{
+	r := wakeNewRig(t, map[string]policy.ProjectConfig{
 		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
 		"manual":    {Repository: "sf/manual", Autonomy: policy.AutonomyManual, Notify: []string{"sebastian"}},
 	})
@@ -78,7 +78,7 @@ func TestAWatchedCardsMoveWakesItsThread(t *testing.T) {
 // gone. The same pass wakes nobody again, a timer not yet due wakes nobody,
 // and a row added later wakes when due.
 func TestADueTimerFiresOnceOnItsThread(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
+	r := wakeNewRig(t, nil)
 	conv, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")
 	if err != nil {
 		t.Fatal(err)

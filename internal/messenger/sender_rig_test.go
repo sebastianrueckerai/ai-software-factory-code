@@ -24,18 +24,15 @@ type deliverRig struct {
 	s   *factoryd.PGStore
 	tg  *telegramtest.Server
 	dc  *discordtest.Server
-	// tree is the policy the rig recorded.
-	tree policy.Tree
 }
 
-func newDeliverRig(t *testing.T, name string) *deliverRig {
+func newDeliverRig(t *testing.T) *deliverRig {
 	t.Helper()
 	r := &deliverRig{t: t, ctx: context.Background(), tg: telegramtest.New(t), dc: discordtest.New(t)}
-	r.s = pgStore(t, name, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_proposals, tasks, events, projects CASCADE`)
+	r.s = pgStore(t)
 	tree := policy.Tree{Document: policy.Document{Approvers: []string{"anna"}},
 		Projects: map[string]policy.ProjectConfig{"demo": {Repository: "sf/code"}, "other": {Repository: "sf/other"}}}
-	r.tree = tree
-	if _, _, err := policy.Record(r.ctx, r.s.DB(), name+"-test", tree); err != nil {
+	if _, _, err := policy.Record(r.ctx, r.s.DB(), "deliver-test", tree); err != nil {
 		t.Fatal(err)
 	}
 	r.exec(`INSERT INTO projects (name) VALUES ('demo'), ('other')`)

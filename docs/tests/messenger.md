@@ -32,3 +32,4 @@ The messenger carries the factory's words to humans and their answers back: the 
 | `Waker.Pass` | A wake whose venue is gone drops its watch and is not retried. | 3: a dead watch retried forever and blocking the cursor | `wake_venue_test.go` |
 | `Waker.Pass` | A watched card's move wakes one turn on the watching thread, at most once a minute. | 3: the watcher never hears of the move, or hears it in a loop | `wake_watch_test.go` |
 | `Waker.Pass` | A due timer fires once on its thread with its note. | 3: a timer never fires or fires twice | `wake_watch_test.go` |
+| `OpenWakeReply`, `ReadWakeReply` | A wake turn's reply opens one case; a first read that would reach the human is read once more, on premium, and the second read ends the case; a read with none in progress is refused; a spent judgment budget opens no read. | 2 and 4: a reply read on premium in a loop, or read with no money left | `wakereply_test.go` |

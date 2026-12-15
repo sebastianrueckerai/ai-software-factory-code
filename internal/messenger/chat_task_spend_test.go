@@ -15,7 +15,7 @@ import (
 // The next month files a new task and closes the last one. A raise of the policy's budget reaches
 // the running task at its next ensure; a policy below a funded budget leaves the fund standing.
 func TestAChatTaskIsFiledOncePerMonthAndItsBudgetNeverFalls(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat"), context.Background()
+	s, ctx := pgStore(t), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	got, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, oct)
 	if err != nil {
@@ -83,7 +83,7 @@ func TestAChatTaskIsFiledOncePerMonthAndItsBudgetNeverFalls(t *testing.T) {
 // the chat's as its own line; another project's rows and another month's
 // stay out. A task's spend since a time sums its rows from that time on.
 func TestASpendSumsTheLedgerRowsOfItsTasksAndItsTime(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat"), context.Background()
+	s, ctx := pgStore(t), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	chat, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, oct)
 	if err != nil {
@@ -139,7 +139,7 @@ func TestASpendSumsTheLedgerRowsOfItsTasksAndItsTime(t *testing.T) {
 // chat's booking before the reset is not counted, the card's after it is, and another project
 // without a reset counts whole.
 func TestAProjectsMonthSpendCountsFromItsNewestReset(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat"), context.Background()
+	s, ctx := pgStore(t), context.Background()
 	now := time.Now().UTC()
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	chat, err := s.EnsureChatTask(ctx, "a", "a", 50, month)

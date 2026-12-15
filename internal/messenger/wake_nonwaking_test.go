@@ -16,7 +16,7 @@ import (
 // Each reaches rung 2 or the human on its own. The cursor stays where the
 // Waker's own rows leave it.
 func TestNoAskAndNoApprovalWakesTheAgent(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
+	r := wakeNewRig(t, nil)
 	before := wakeCursorOf(t, r.s, "sf/wake")
 	var events []kernel.Event
 	for _, detail := range []map[string]any{
@@ -51,7 +51,7 @@ func TestNoAskAndNoApprovalWakesTheAgent(t *testing.T) {
 // seconds of the last one waits, and a wake that fails leaves the cursor
 // behind and cools the project down a minute before the same cause starts.
 func TestTheWakerStartsNoTurnInsideItsGaps(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
+	r := wakeNewRig(t, nil)
 	wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)
 	capped := wakeCursorOf(t, r.s, "sf/wake")
