@@ -40,7 +40,7 @@ func TestPoolDoesNotLiftSpendCaps(t *testing.T) {
 
 	// the confirmed Top up of EUR 1 through the console's own surface,
 	// on the same project file the gateway's policy version reads
-	r, _, path := NewAcceptanceRig(t, false, nil)
+	r, path := NewAcceptanceRig(t, false)
 	ck, csrf := r.Login(t)
 	r.PutInfraFile(accInfraFile, gwPoolHead)
 	topUp := `{"action":"top_up","eur":1,"reason":"the findings cost money"}`

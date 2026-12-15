@@ -23,7 +23,7 @@ import (
 // before any stream, its pull request named and the old pool alone in
 // force.
 
-// poolOffer has the member ask and the agent call set_pool with args,
+// poolOffer has the human ask and the agent call set_pool with args,
 // and answers the proposal whole: its token, the description it carries
 // and the preview of the change it captured — nothing but the proposal
 // on the stream, nothing written.
@@ -79,9 +79,9 @@ func poolChangedRows(r *AcceptanceRig) []kernel.Event {
 // spending the owner's token. A correction may override only the amount, and the owner's press lands.
 func TestPoolConfirmationAccess(t *testing.T) {
 	// the writer seated before any login: the console reads the writers
-	// list once per login, so bob is a member of the repository from the
-	// first read — a member without the approvers' authority
-	r, _, path := NewAcceptanceRig(t, false, nil)
+	// list once per login, so bob writes the repository from the
+	// first read — a writer without the approvers' authority
+	r, path := NewAcceptanceRig(t, false)
 	r.PutInfraFile(accInfraFile, accPoolHead)
 	r.AddProjectWriter("bob")
 	ck, csrf := r.Login(t)
@@ -104,7 +104,7 @@ func TestPoolConfirmationAccess(t *testing.T) {
 	equal(t, "the writes the non-approver's offer made", poolWrites(r), 0)
 	ck, csrf = r.LoginAs(t, "sebastian")
 
-	// full autonomy still proposes: the member's press alone runs a pool
+	// full autonomy still proposes: the human's press alone runs a pool
 	// change
 	r.SetLoadedAutonomy(policy.AutonomyAutonomous)
 	r.SetLoadedMergeRule(policy.MergeAuto)
@@ -125,14 +125,14 @@ func TestPoolConfirmationAccess(t *testing.T) {
 	_, _, _ = poolOffer(t, r, path, ck, csrf, args)
 	equal(t, "the writes the full-auto custom-confirm offer made", poolWrites(r), 0)
 
-	// the wrong member's press refuses and spends nothing: the owner's
+	// the wrong human's press refuses and spends nothing: the owner's
 	// token survives it
 	ak, acsrf := r.LoginAs(t, "anna")
 	code, body := pressPoolRaw(t, r, path, ak, acsrf, held, "")
 	if code != http.StatusForbidden || strings.TrimSpace(body) != "It is another human's." {
 		t.Fatalf("anna's press of sebastian's proposal = %d:\n%s", code, body)
 	}
-	equal(t, "the writes the wrong member's press made", poolWrites(r), 0)
+	equal(t, "the writes the wrong human's press made", poolWrites(r), 0)
 	ck, csrf = r.LoginAs(t, "sebastian")
 
 	// the correction is the amount alone: an override of the actor, the

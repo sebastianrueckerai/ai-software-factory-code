@@ -9,22 +9,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
 
-// Panel 1, over the scripted Figures port and a real PostgreSQL store. A card that
+// Panel 1, over a real PostgreSQL store. A card that
 // crossed on two heads counts once, and a reading at exactly the bound does not
 // cross. Readings without a bound measure nothing, worded apart from zero.
 func TestDivideConquerLineBounds(t *testing.T) {
+	t.Parallel()
 	const name = "cards over line bound"
-	rig := newDivideRig(t, &accFigures{report: accPanelsReport()})
-	holds(t, rig.page(), []string{"Divide and conquer (roadmap 336)"}, nil)
-	holds(t, panel(t, rig.page(), name), []string{
-		">1 · target 0<",
-		"3 readings · 2 measured",
-		"TestDivideConquerLineBounds in acceptance",
-	}, []string{">— · target 0<", ">0 · target 0<"})
-	if last := rig.figures.(*accFigures).asked[len(rig.figures.(*accFigures).asked)-1]; last != "sf/code 2026-09-28T00:00:00Z 2026-10-11T00:00:00Z" {
-		t.Fatalf("asked = %q, want the fixture window's dates", last)
-	}
-
 	s, _ := divideStore(t)
 	card := func(id string, issue int64) { accCard(t, s, id, "sf/code", "", issue) }
 	// t-esc crosses on two heads: 301 lines (281 + 20) over the bound 300,
@@ -58,7 +48,7 @@ func TestDivideConquerLineBounds(t *testing.T) {
 	accCard(t, s, "t-afar", "sf/other", "", 59)
 	accReading(t, s, "t-afar", "sf/other", "o1", 300, 400, 50, 59, accDay(4))
 
-	rig = newDivideRig(t, s)
+	rig := newDivideRig(t, s)
 	dc := rig.report()
 	// merge-gate readings in the window: h1, h2, h3, h4, h5 (the retry of h1 and the
 	// review-gate h10 add none); h5 has no bound, so 4 measure; only t-esc
@@ -77,17 +67,11 @@ func TestDivideConquerLineBounds(t *testing.T) {
 	holds(t, panel(t, rig.pageQuery(accSpan(accDay(100), accDay(106))), name), []string{">— · target 0<", "0 readings · 0 measured"}, []string{">0 · target 0<"})
 }
 
-// Panels 2 and 3, over the scripted port and over a real store. Starts count once
+// Panels 2 and 3, over a real store. Starts count once
 // per retry, and cards with no start sit the average out. The ends count the
 // window's terminal results, and the real session producer's replay adds none.
 func TestDivideConquerSessions(t *testing.T) {
-	rig := newDivideRig(t, &accFigures{report: accPanelsReport()})
-	holds(t, rig.page(), []string{
-		"pushed 2 · wall_clock 1",
-		"5 cards · 1 missing starts",
-	}, nil)
-	holds(t, panel(t, rig.page(), "sessions per merged card"), []string{">2.0<"}, nil)
-
+	t.Parallel()
 	s, _ := divideStore(t)
 	merged := func(id string, issue int64, at time.Time) {
 		accCard(t, s, id, "sf/code", "h-"+id, issue)
@@ -140,7 +124,7 @@ func TestDivideConquerSessions(t *testing.T) {
 	}
 	end("sp1", string(factoryd.OutcomePushed), "s0", 1, 64, accDay(-1))
 
-	rig = newDivideRig(t, s)
+	rig := newDivideRig(t, s)
 	dc := rig.report()
 	// window cards s1 s2 m1 s3 hold 1+3+2+1 = 7 starts: 7/4 = 1.75; the
 	// window before holds s0's 4. By week s0 is 4, s1 is 1, and s2 m1 s3

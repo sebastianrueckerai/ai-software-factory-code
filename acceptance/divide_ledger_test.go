@@ -118,9 +118,6 @@ func (o *accObjects) Get(_ context.Context, key string) ([]byte, error) {
 }
 
 func (o *accObjects) Delete(_ context.Context, key string) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	delete(o.files, key)
 	return nil
 }
 

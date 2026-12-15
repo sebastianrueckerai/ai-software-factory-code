@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,7 +42,7 @@ const accPoolHead = accPoolBase + "    eur: 10\n"
 // money moved, the comment and every other key stand.
 const accPoolLanded = accPoolBase + "    eur: 12\n"
 
-// proposePool has the member ask and the agent call set_pool with args;
+// proposePool has the human ask and the agent call set_pool with args;
 // it answers the proposal's token.
 func proposePool(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, csrf, args string) string {
 	t.Helper()
@@ -176,7 +177,7 @@ func agentCall(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, csr
 	return eventsOf(t, body)
 }
 
-// lastToolRow answers the last tool row the member's chat stored.
+// lastToolRow answers the last tool row the human's chat stored.
 func lastToolRow(t *testing.T, r *AcceptanceRig, login, tool string) factoryd.ChatToolCall {
 	t.Helper()
 	rows := r.ToolCalls("sf/code", login)
@@ -352,3 +353,10 @@ func poolToken(t *testing.T, events []string) string {
 
 // accDatabases counts the databases this process made.
 var accDatabases atomic.Int64
+
+func equal(t *testing.T, what string, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s =\n%#v\nwant\n%#v", what, got, want)
+	}
+}
