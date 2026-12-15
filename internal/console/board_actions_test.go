@@ -2,6 +2,7 @@ package console
 
 import (
 	"encoding/json"
+	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -23,12 +24,16 @@ func roomyFacts(over func(*factoryd.CaseFacts)) map[string]any {
 	return m
 }
 
-// seatAsk seats the live ask of card id: a case of kind at the human with facts.
-func seatAsk(r *rig, id string, kind factoryd.CaseKind, facts map[string]any) {
-	if r.openCases == nil {
-		r.openCases = map[string][]factoryd.Case{}
+// seatAsk replaces the live ask of card id with a case of kind at the human with facts.
+func seatAsk(t testing.TB, r *rig, id string, kind factoryd.CaseKind, facts map[string]any) factoryd.Case {
+	t.Helper()
+	if _, err := r.pg.DB().Exec(`DELETE FROM case_steps WHERE case_id IN (SELECT id FROM cases WHERE task_id = $1 AND NOT facts ? 'approval')`, id); err != nil {
+		t.Fatal(err)
 	}
-	r.openCases[id] = []factoryd.Case{{ID: 1, TaskID: id, Kind: kind, Status: factoryd.CaseAtHuman, Facts: facts}}
+	if _, err := r.pg.DB().Exec(`DELETE FROM cases WHERE task_id = $1 AND NOT facts ? 'approval'`, id); err != nil {
+		t.Fatal(err)
+	}
+	return r.seat(t, factoryd.Case{TaskID: id, Kind: kind, Facts: facts}, true)
 }
 
 // boardFixtureInfo and boardFixtureSource fill what the export's shape does

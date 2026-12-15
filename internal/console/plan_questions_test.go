@@ -3,6 +3,7 @@ package console
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -63,11 +64,10 @@ func planGuardRig(t *testing.T, confirmation bool, takeOff ...string) (*rig, *tu
 	if confirmation {
 		qs = []factoryd.PlanQuestion{{Kind: factoryd.QuestionConfirmation, Text: "Does the plan match the spec?"}}
 	}
-	r.tasks.mu.Lock()
-	r.tasks.tasks[slices.IndexFunc(r.tasks.tasks, func(k factoryd.BoardTask) bool { return k.ID == "t-p" })].Status = "waiting-human"
-	r.tasks.questions = map[string][]factoryd.PlanQuestion{"t-p 1": qs}
-	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-p": {{TaskID: "t-p", Revision: 1, Plan: plan, SHA256: "5e1f"}}}
-	r.tasks.mu.Unlock()
+	r.patch(t, "t-p", `status = 'waiting-human'`)
+	r.rewritePlan(t, "t-p", 1, plan)
+	r.questions(t, "t-p", 1, qs...)
+	r.request(t, factoryd.ApprovalRequest{ID: 40, Kind: factoryd.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: "pending"})
 	_, s := r.loggedIn(t)
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
@@ -183,5 +183,26 @@ func TestAPlanButtonPressPassesTheGuard(t *testing.T) {
 	}
 	if _, err := r.c.doRequestChanges(t.Context(), a, "t-p", "split the API card"); err != nil {
 		t.Errorf("the Request changes button: %v", err)
+	}
+}
+
+// A second press of a plan's answer, after the first decided the plan's
+// request, is refused in words a human reads: no task id, no store text.
+func TestASecondPlanAnswerPressIsRefusedInWords(t *testing.T) {
+	r, trn, _ := planGuardRig(t, false)
+	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/answer", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, trn.a.s))
+	a := button(req)
+	if _, err := r.c.doAnswerPlanQuestion(t.Context(), a, "t-p", 1, 1, "", "30 seconds"); err != nil {
+		t.Fatalf("the first press: %v", err)
+	}
+	if _, err := r.c.doAnswerPlanQuestion(t.Context(), a, "t-p", 1, 2, "", "30 days"); err != nil {
+		t.Fatalf("the second question: %v", err)
+	}
+	_, err := r.c.doAnswerPlanQuestion(t.Context(), a, "t-p", 1, 1, "", "60 seconds")
+	var no *refusal
+	const want = "Plan #20 waits for no answers now: it was answered already, or it moved on. Reload the board."
+	if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != want {
+		t.Errorf("a press after the plan was answered = %v, want 409 %q", err, want)
 	}
 }

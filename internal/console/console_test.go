@@ -465,563 +465,6 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// fakeTasks is the board's task store. read is called, with the mutex held,
-// on every Task read; a test may set it to change the rows while a request
-// runs (item 141: factoryd ends an accepted plan and files its cards seconds
-// after the console's first read of it).
-type fakeTasks struct {
-	mu    sync.Mutex
-	tasks []factoryd.BoardTask
-	// offBoard are cards the store holds beside a test's own: the card of
-	// the rig's pending merge request, which every request has
-	offBoard []factoryd.BoardTask
-	// marked are the issues MarkChatFiled was asked for, "repo#n why"
-	marked []string
-	// byIssue are the TaskByIssue reads, "repo#n"
-	byIssue []string
-	plans   map[string][]factoryd.PlanRevision // by task, oldest first
-	// questions are the plans' questions by "task revision"
-	questions map[string][]factoryd.PlanQuestion
-	// proofs are the plans' proof rows by task, idx order
-	proofs map[string][]factoryd.PlanProof
-	// mergedRows are the cards with a pull_request_merged row, which merges
-	// a card without a merge commit
-	mergedRows map[string]bool
-	// planClosed are the plans that hold a plan_closed row
-	planClosed map[string]time.Time
-	// criteria are the criteria verdict rows by task
-	criteria map[string][]factoryd.CriterionVerdict
-	deps     map[string][]string // the tasks a task depends on
-	carries  map[string][]string // the cards a roll task carries
-	// roadmap names, by "repository item", the card that builds a roadmap
-	// item (the roadmap pull of 2026-11-01)
-	roadmap  map[string]kernel.Task
-	refusals map[string][]factoryd.IntakeRefusal
-	chain    map[string]factoryd.ChainFacts
-	read     func(s *fakeTasks, id string)
-	// boardReads are the BoardTask reads, by id
-	boardReads []string
-	// parks are the open image parks, every project's
-	parks []factoryd.ImagePark
-}
-
-// ProjectImageParks are the parks of project's cards.
-func (s *fakeTasks) ProjectImageParks(_ context.Context, project string) ([]factoryd.ImagePark, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []factoryd.ImagePark
-	for _, p := range s.parks {
-		if p.Project == project {
-			out = append(out, p)
-		}
-	}
-	return out, nil
-}
-
-// Dependencies are the tasks task id depends on, those not done first.
-func (s *fakeTasks) Dependencies(_ context.Context, id string) ([]factoryd.Dependency, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var open, done []factoryd.Dependency
-	for _, t := range s.tasks {
-		d := factoryd.Dependency{TaskID: t.ID, Issue: t.IssueNumber, Key: t.PlanKey, Status: t.Status}
-		switch {
-		case !slices.Contains(s.deps[id], t.ID):
-		case t.Status == "done":
-			done = append(done, d)
-		default:
-			open = append(open, d)
-		}
-	}
-	return append(open, done...), nil
-}
-
-// stored are the store's cards: the test's, and those of offBoard the test
-// names none of. The caller holds the lock.
-func (s *fakeTasks) stored() []factoryd.BoardTask {
-	out := slices.Clone(s.tasks)
-	for _, t := range s.offBoard {
-		if !slices.ContainsFunc(s.tasks, func(o factoryd.BoardTask) bool { return o.ID == t.ID }) {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-func (s *fakeTasks) TaskStatuses(_ context.Context, ids []string) (map[string]string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := map[string]string{}
-	for _, id := range ids {
-		for _, t := range s.stored() {
-			if t.ID == id {
-				out[id] = t.Status
-			}
-		}
-	}
-	return out, nil
-}
-
-func (s *fakeTasks) ParentEnds(_ context.Context, ids []string) (map[string]time.Time, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tasks := s.stored()
-	out := map[string]time.Time{}
-	for _, t := range tasks {
-		if !slices.Contains(ids, t.ID) || t.Parent == "" {
-			continue
-		}
-		for _, p := range tasks {
-			if p.ID == t.Parent && kernel.Final(p.Status) && p.FinishedAt != nil {
-				out[t.ID] = *p.FinishedAt
-			}
-		}
-	}
-	return out, nil
-}
-
-func (s *fakeTasks) Dependents(_ context.Context, id string) ([]factoryd.Dependency, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []factoryd.Dependency
-	for _, t := range s.tasks {
-		if slices.Contains(s.deps[t.ID], id) {
-			out = append(out, factoryd.Dependency{TaskID: t.ID, Issue: t.IssueNumber, Key: t.PlanKey, Status: t.Status})
-		}
-	}
-	return out, nil
-}
-
-func (s *fakeTasks) CountAdmitted(_ context.Context, repository string) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	n := 0
-	for _, bt := range s.tasks {
-		t := bt.Task
-		if t.Repository != repository || t.Kind != "agent" || factoryd.IsUnbound(t) {
-			continue
-		}
-		if slices.Contains([]string{"running", "closing"}, t.Status) || (t.Status == "in-review" && t.Gate != factoryd.GateApproval) ||
-			(t.Status == "queued" && t.AdmittedAt != nil) {
-			n++
-		}
-	}
-	return n, nil
-}
-
-// RoadmapHolder names the card that builds repository's roadmap item.
-func (s *fakeTasks) RoadmapHolder(_ context.Context, repository string, item int, refile int64) (kernel.Task, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	holder, ok := s.roadmap[fmt.Sprintf("%s %d", repository, item)]
-	if ok && refile > 0 && holder.IssueNumber == refile && (holder.Status == "closed" || holder.Status == "failed") {
-		return kernel.Task{}, false, nil
-	}
-	return holder, ok, nil
-}
-
-func (s *fakeTasks) IntakeRefusals(_ context.Context, repository string, issue int64) ([]factoryd.IntakeRefusal, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.refusals[fmt.Sprintf("%s %d", repository, issue)], nil
-}
-
-func (s *fakeTasks) CountQueue(_ context.Context, repository string) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	n := 0
-	for _, bt := range s.tasks {
-		t := bt.Task
-		if t.Repository == repository && t.Kind == "agent" && !factoryd.IsUnbound(t) && t.Status == "queued" && t.AdmittedAt == nil {
-			n++
-		}
-	}
-	return n, nil
-}
-
-func (s *fakeTasks) PlanRevision(_ context.Context, id string, n int) (factoryd.PlanRevision, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	revs := s.plans[id]
-	for i := len(revs) - 1; i >= 0; i-- {
-		if n == 0 || revs[i].Revision == n {
-			return revs[i], true, nil
-		}
-	}
-	return factoryd.PlanRevision{}, false, nil
-}
-
-func (s *fakeTasks) PlanQuestions(_ context.Context, id string, revision int) ([]factoryd.PlanQuestion, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.questions[fmt.Sprintf("%s %d", id, revision)]), nil
-}
-
-func (s *fakeTasks) PlanProofs(_ context.Context, id string) ([]factoryd.PlanProof, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.proofs[id]), nil
-}
-
-// answer is factoryd.AnswerPlanQuestion on the fake's questions: the
-// confirmation is decided, a real question answered, either once; a
-// confirmation the round's hold-outs wait on is refused, as the store
-// refuses it (UndecidedProofs, ErrHoldoutsOpen).
-func (s *fakeTasks) answer(id string, revision, idx int, decision, answer, by string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	qs := s.questions[fmt.Sprintf("%s %d", id, revision)]
-	switch {
-	case idx < 1 || idx > len(qs):
-		return kernel.ErrNotFound
-	}
-	q := &qs[idx-1]
-	confirming := q.Kind == factoryd.QuestionConfirmation
-	switch {
-	case !confirming && decision != "":
-		return factoryd.ErrDecisionReserved
-	case confirming && decision != factoryd.DecisionConfirm && decision != factoryd.DecisionRevise:
-		return factoryd.ErrDecisionRequired
-	case confirming && decision == factoryd.DecisionRevise && strings.TrimSpace(answer) == "":
-		return factoryd.ErrReviseWords
-	case confirming && s.undecidedProofs(id, revision) > 0:
-		return factoryd.ErrHoldoutsOpen
-	case q.Answered():
-		return factoryd.ErrAnswered
-	}
-	q.Answer, q.Decision, q.AnsweredBy = answer, decision, by
-	return nil
-}
-
-// undecidedProofs is the store's UndecidedProofs on the fake's rows: how
-// many of round's hold-outs wait for the human's okay or drop.
-func (s *fakeTasks) undecidedProofs(id string, round int) int {
-	n := 0
-	for _, p := range s.proofs[id] {
-		if p.Origin == factoryd.ProofOriginHoldout && p.Round == round && p.State == factoryd.ProofProposed {
-			n++
-		}
-	}
-	return n
-}
-
-// decide is factoryd.DecideHoldout on the fake's hold-outs: the round's
-// confirmation unanswered, the row's state taking the verb.
-func (s *fakeTasks) decide(id string, round, idx int, verb, by string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, q := range s.questions[fmt.Sprintf("%s %d", id, round)] {
-		if q.Kind == factoryd.QuestionConfirmation && q.Decision != "" {
-			return factoryd.ErrAnswered
-		}
-	}
-	state := map[string]string{"okay": factoryd.ProofOkayed, "drop": factoryd.ProofDropped}[verb]
-	if state == "" {
-		return fmt.Errorf("%w: %s", factoryd.ErrHoldoutClick, verb)
-	}
-	holds := false
-	for i, p := range s.proofs[id] {
-		if p.Idx != idx || p.Origin != factoryd.ProofOriginHoldout {
-			continue
-		}
-		holds = true
-		if p.Round == round && p.State == factoryd.ProofProposed {
-			s.proofs[id][i].State = state
-			return nil
-		}
-	}
-	if holds {
-		return factoryd.ErrHoldoutClick
-	}
-	return factoryd.ErrNoHoldout
-}
-
-func (s *fakeTasks) CriteriaVerdicts(_ context.Context, taskID string) ([]factoryd.CriterionVerdict, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.criteria[taskID], nil
-}
-
-func (s *fakeTasks) PlanCards(_ context.Context, plan string) ([]kernel.Task, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []kernel.Task
-	for _, t := range s.tasks {
-		if t.Parent == plan && t.Source == kernel.SourcePlan {
-			out = append(out, t.Task)
-		}
-	}
-	return out, nil
-}
-
-// PlanDelivered mirrors factoryd.PlanDelivered: a plan card counts
-// delivered when it is done, merged or closed, or its successor — the row
-// factoryd.SuccessorID names, whatever source it filed under — is.
-func (s *fakeTasks) PlanDelivered(_ context.Context, plan string) (bool, kernel.Task, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var open kernel.Task
-	for _, t := range s.tasks {
-		if t.Parent != plan || t.Source != kernel.SourcePlan {
-			continue
-		}
-		c := t.Task
-		for seen := map[string]bool{}; c.Status != "done" && c.Status != "merged"; {
-			if seen[c.ID] {
-				break
-			}
-			seen[c.ID] = true
-			next, ok := s.taskByIDSansHook(factoryd.SuccessorID(c.ID))
-			if !ok {
-				break
-			}
-			c = next
-		}
-		if c.Status != "done" && c.Status != "merged" && c.Status != "closed" {
-			if open.ID == "" {
-				open = t.Task
-			}
-		}
-	}
-	return open.ID == "", open, nil
-}
-
-// taskByIDSansHook finds a task without the read hook, for fakes that
-// read others' tasks themselves.
-func (s *fakeTasks) taskByIDSansHook(id string) (kernel.Task, bool) {
-	for _, t := range s.tasks {
-		if t.ID == id {
-			return t.Task, true
-		}
-	}
-	return kernel.Task{}, false
-}
-
-func (s *fakeTasks) Task(_ context.Context, id string) (kernel.Task, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.read != nil {
-		s.read(s, id)
-	}
-	for _, t := range s.stored() {
-		if t.ID == id {
-			return t.Task, true, nil
-		}
-	}
-	return kernel.Task{}, false, nil
-}
-
-func (s *fakeTasks) RollCarries(_ context.Context, id string) ([]kernel.Task, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []kernel.Task
-	for _, t := range s.tasks {
-		if slices.Contains(s.carries[id], t.ID) {
-			out = append(out, t.Task)
-		}
-	}
-	return out, nil
-}
-
-// TaskByIssue mirrors PGStore.TaskByIssue: the live card first, the
-// newest one among the rest.
-func (s *fakeTasks) TaskByIssue(_ context.Context, repository string, issue int64) (kernel.Task, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.byIssue = append(s.byIssue, fmt.Sprintf("%s#%d", repository, issue))
-	var held []kernel.Task
-	for _, t := range s.tasks {
-		if t.Repository == repository && t.IssueNumber == issue {
-			held = append(held, t.Task)
-		}
-	}
-	slices.SortFunc(held, factoryd.IssueCardOrder)
-	if len(held) == 0 {
-		return kernel.Task{}, false, nil
-	}
-	return held[0], true, nil
-}
-
-// BoardTasks lists repository's open cards, as the store does, in its
-// order: a chat task and a helper task are none, every final card is
-// gone, and each card holds its live helpers.
-func (s *fakeTasks) BoardTasks(_ context.Context, repository string) ([]factoryd.BoardTask, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	cards := slices.DeleteFunc(slices.Clone(s.tasks), func(t factoryd.BoardTask) bool {
-		return t.Repository != repository || t.Kind == factoryd.KindChat || kernel.Final(t.Status) || factoryd.IsReport(t.Task)
-	})
-	for i := range cards {
-		cards[i].Helpers = factoryd.HelpersOf(s.tasks, cards[i].ID)
-	}
-	factoryd.SortBoardTasks(cards)
-	return cards, nil
-}
-
-func (s *fakeTasks) FinishedTasks(_ context.Context, q factoryd.FinishedQuery) ([]factoryd.BoardTask, int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	page, rest := factoryd.FinishedPage(s.tasks, q)
-	return page, rest, nil
-}
-
-// setHold puts hold h on card id, as the store takes one, on a card that
-// has not started; nil ends the hold that holds it. False: the card took
-// none, or no hold held it.
-func (s *fakeTasks) setHold(id string, h *kernel.CardHold) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := slices.IndexFunc(s.tasks, func(t factoryd.BoardTask) bool { return t.ID == id })
-	if i < 0 || h != nil && !factoryd.IsHoldable(s.tasks[i].Task) || h == nil && !s.tasks[i].Held() {
-		return false
-	}
-	s.tasks[i].Hold = h
-	if h == nil {
-		s.tasks[i].HoldView = factoryd.HoldView{}
-	}
-	return true
-}
-
-func (s *fakeTasks) BoardTask(_ context.Context, id string) (factoryd.BoardTask, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.boardReads = append(s.boardReads, id)
-	all := s.stored()
-	i := slices.IndexFunc(all, func(t factoryd.BoardTask) bool { return t.ID == id })
-	if i < 0 {
-		return factoryd.BoardTask{}, false, nil
-	}
-	bt := all[i]
-	bt.Helpers = factoryd.HelpersOf(s.tasks, id)
-	return bt, true, nil
-}
-
-// set replaces the tasks; the escalated ones carry reason. ChainLive is
-// DeployLive over the set, as the store reads the column: a card whose
-// change no green chain covers is not live, done or not.
-// ChainFacts reads the chain rows the test seeded for repository's pull
-// request pr, with the chain's acting cards from the task set, newest
-// first as the store's ChainCard reads them.
-func (s *fakeTasks) ChainFacts(_ context.Context, repository string, pr int64) (factoryd.ChainFacts, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f := s.chain[fmt.Sprintf("%s %d", repository, pr)]
-	for _, actor := range []struct {
-		source string
-		into   **kernel.Task
-	}{{kernel.SourceChainStall, &f.Stall}, {kernel.SourceChainRepair, &f.Repair}} {
-		newest := -1
-		for i, t := range s.tasks {
-			if t.Repository == repository && t.Source == actor.source && (newest < 0 || t.CreatedAt.After(s.tasks[newest].CreatedAt)) {
-				newest = i
-			}
-		}
-		if newest >= 0 {
-			*actor.into = &s.tasks[newest].Task
-		}
-	}
-	return f, nil
-}
-
-func (s *fakeTasks) set(reason string, tasks ...kernel.Task) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.tasks = nil
-	for _, t := range tasks {
-		b := factoryd.BoardTask{Task: t}
-		if t.Status == "waiting-human" {
-			b.Escalation = reason
-		}
-		s.tasks = append(s.tasks, b)
-	}
-	for i := range s.tasks {
-		s.tasks[i].ChainLive = factoryd.DeployLive(s.tasks, s.tasks[i])
-	}
-}
-
-// SetBrief stores task id's why line, summary and unchecked mark.
-func (s *fakeTasks) SetBrief(_ context.Context, id, why, summary string, unchecked bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range s.tasks {
-		if s.tasks[i].ID == id {
-			s.tasks[i].Why, s.tasks[i].Summary, s.tasks[i].BriefUnchecked = why, summary, unchecked
-			return nil
-		}
-	}
-	return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
-}
-
-// MarkChatFiled notes the issue whose card a chat filing marks.
-func (s *fakeTasks) MarkChatFiled(_ context.Context, repository string, issue int64, why string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.marked = append(s.marked, fmt.Sprintf("%s#%d %s", repository, issue, why))
-	return nil
-}
-
-// SetObjective stores task id's objective.
-func (s *fakeTasks) SetObjective(_ context.Context, id, objective string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range s.tasks {
-		if s.tasks[i].ID == id {
-			s.tasks[i].Objective = objective
-			return nil
-		}
-	}
-	return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
-}
-
-// RaiseTaskBudget raises task id's budget by eur, as the store's one
-// statement does, and answers the budget before and after.
-func (s *fakeTasks) RaiseTaskBudget(_ context.Context, id string, eur float64) (float64, float64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range s.tasks {
-		if s.tasks[i].ID == id {
-			from := s.tasks[i].BudgetEUR
-			s.tasks[i].BudgetEUR += eur
-			return from, s.tasks[i].BudgetEUR, nil
-		}
-	}
-	return 0, 0, fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
-}
-
-func (s *fakeTasks) AddTaskDeps(_ context.Context, id string, dependsOn []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.deps == nil {
-		s.deps = map[string][]string{}
-	}
-	for _, d := range dependsOn {
-		if !slices.Contains(s.deps[id], d) {
-			s.deps[id] = append(s.deps[id], d)
-		}
-	}
-	return nil
-}
-
-func (s *fakeTasks) RemoveTaskDeps(_ context.Context, id string, dependsOn []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.deps[id] = slices.DeleteFunc(s.deps[id], func(d string) bool { return slices.Contains(dependsOn, d) })
-	return nil
-}
-
-// SetTaskAccent stores task id's accent colour; "" removes it.
-func (s *fakeTasks) SetTaskAccent(_ context.Context, id, accent string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range s.tasks {
-		if s.tasks[i].ID == id {
-			s.tasks[i].Accent = accent
-			return nil
-		}
-	}
-	return fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
-}
-
 // fakeWriters are each project's writers by repository, the factory's own
 // sf/code among them (Config.Writers).
 type fakeWriters struct {
@@ -1247,7 +690,6 @@ type rig struct {
 	c          *Console
 	pg         *factoryd.PGStore
 	fg         *fakeForgejo
-	tasks      *fakeTasks
 	writers    *fakeWriters
 	objects    fakeObjects
 	ledger     *fakeLedger
@@ -1261,19 +703,9 @@ type rig struct {
 	// lives are the running sessions by task id
 	lives map[string]factoryd.LiveSession
 	// cardSteps are card_step's answers by task id, step 1 first, and
-	// boardDigests the board digests by repository; openCases are the
-	// open cases by task id, endedCases the cases that ended, and
-	// caseSteps their steps by case id
+	// boardDigests the board digests by repository
 	cardSteps    map[string][]string
 	boardDigests map[string]factoryd.BoardDigest
-	openCases    map[string][]factoryd.Case
-	endedCases   []factoryd.Case
-	caseSteps    map[int64][]factoryd.CaseStep
-	// stopKinds are the kinds of the stops the code that words them names,
-	// by task id: a waiting card's case is of its stop's kind, else other
-	stopKinds map[string]factoryd.CaseKind
-	// caseAsks are the newest ask of each case by id
-	caseAsks map[int64]factoryd.CaseAsk
 	// roomFacts are the room facts RoomFacts answers by card, in place of
 	// its live ask's stored facts, else its record's
 	roomFacts map[string]factoryd.CaseFacts
@@ -1366,146 +798,6 @@ func (r *rig) forgetWriters() {
 	r.c.mu.Unlock()
 }
 
-// liveCasesOf are card taskID's live cases: its own, and its pending
-// requests' cases, at the human, where none of its own holds the request.
-func (r *rig) liveCasesOf(ctx context.Context, taskID string) ([]factoryd.Case, error) {
-	base, err := r.ownCasesOf(ctx, taskID)
-	for _, q := range r.requestCases(ctx, taskID) {
-		if !slices.ContainsFunc(base, func(k factoryd.Case) bool { return factoryd.RequestAnswers(q.req, k) }) {
-			base = append(base, q.c)
-		}
-	}
-	return base, err
-}
-
-// ownCasesOf are the cases the rig holds for a task: those a test seats, else
-// the one live case of a card waiting on a human, of the kind its stop
-// opens in production.
-func (r *rig) ownCasesOf(ctx context.Context, taskID string) ([]factoryd.Case, error) {
-	if r.openCases != nil {
-		return r.openCases[taskID], nil
-	}
-	// a card waiting on a human has its live case, as after the
-	// cases' heal, unless the test seats cases of its own
-	k, ok, _ := r.tasks.Task(ctx, taskID)
-	if !ok || k.Status != "waiting-human" {
-		return nil, nil
-	}
-	// the case's problem is the card's question, as caseFromAsk sets it
-	bt, _, _ := r.tasks.BoardTask(ctx, taskID)
-	problem, _, _ := strings.Cut(strings.TrimPrefix(bt.Escalation, factoryd.AgentAsks), "\n")
-	if bt.Question != nil {
-		problem = bt.Question.Ask
-	}
-	key := ""
-	if k.Track == policy.TrackPlan {
-		if open := r.tasks.planCases(taskID); len(open) > 0 {
-			return open, nil
-		}
-		// a plan's case is its first open question, keyed on the newest
-		// revision as caseFromAsk keys it
-		if rev, ok, _ := r.tasks.PlanRevision(ctx, taskID, 0); ok {
-			key = fmt.Sprintf("rig@r%d", rev.Revision)
-			qs, _ := r.tasks.PlanQuestions(ctx, taskID, rev.Revision)
-			if i := slices.IndexFunc(qs, func(q factoryd.PlanQuestion) bool { return !q.Answered() }); i >= 0 {
-				problem = qs[i].Text
-			}
-		}
-	}
-	kind, facts := factoryd.CaseOther, map[string]any(nil)
-	var money *factoryd.CaseMoney
-	switch {
-	case k.Kind == "human":
-		// the question rides on its case, as the ask that opens it stores it
-		kind = factoryd.CaseHumanCard
-		if q := bt.Question; q != nil {
-			facts = factoryd.HumanAsk{Q: *q, Asker: "agent", Via: kernel.ViaChat}.Event(k).Detail
-		}
-	case k.Track == policy.TrackPlan:
-		kind = factoryd.CasePlanQuestion
-	case strings.HasPrefix(bt.Escalation, factoryd.AgentAsks):
-		// an agent's question opens its own kind, its reason, its typed
-		// question and its offered answers the case's facts, on a card with
-		// room for a session
-		kind, facts = factoryd.CaseAgentEscalate, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts = 1 })
-		facts["reason"], facts["choices"], facts[factoryd.FactAsked] = bt.Escalation, bt.Choices, factoryd.AskFacts{Question: problem}
-	default:
-		// any other stop opens the kind its code names, on the card's
-		// facts, as the trip opens it
-		v, _ := r.c.inForce(ctx)
-		trip, err := factoryd.TripCase(k, factoryd.CardFacts(k, v, ""), factoryd.TripInput{TaskID: k.ID, Reason: bt.Escalation, Choices: bt.Choices,
-			Kind: cmp.Or(r.stopKinds[taskID], factoryd.CaseOther)}, func(s string) string { return s })
-		if err != nil {
-			return nil, err
-		}
-		kind, facts, money = trip.Kind, trip.Facts, trip.Money
-	}
-	return []factoryd.Case{{ID: 1, TaskID: taskID, Kind: kind, StateKey: key, Status: factoryd.CaseAtHuman, Problem: problem, CommentID: bt.QuestionComment, Facts: facts, Money: money}}, nil
-}
-
-// planCases are the cases of a plan's newest revision at the human, one for
-// each unanswered question, as the asks open them.
-func (s *fakeTasks) planCases(id string) []factoryd.Case {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	revision := 0
-	for key := range s.questions {
-		var task string
-		var n int
-		if _, err := fmt.Sscanf(key, "%s %d", &task, &n); err == nil && task == id {
-			revision = max(revision, n)
-		}
-	}
-	var out []factoryd.Case
-	for i, q := range s.questions[fmt.Sprintf("%s %d", id, revision)] {
-		if q.Answered() {
-			continue
-		}
-		kind := factoryd.CasePlanQuestion
-		if q.Kind == factoryd.QuestionConfirmation {
-			kind = factoryd.CasePlanConfirmation
-		}
-		out = append(out, factoryd.Case{ID: int64(500 + i), TaskID: id, Kind: kind, Status: factoryd.CaseAtHuman, Problem: q.Text,
-			Facts: map[string]any{"revision": float64(revision), "index": float64(i + 1), "question": q.Text, "choices": anySlice(q.Choices),
-				"recommended": q.Recommended, "grounds": q.Grounds}})
-	}
-	return out
-}
-
-func anySlice(in []string) []any {
-	out := make([]any, len(in))
-	for i, s := range in {
-		out[i] = s
-	}
-	return out
-}
-
-// requestCase is a pending approval request of a task and the case that
-// carries it, as the store opens one for each.
-type requestCase struct {
-	req factoryd.ApprovalRequest
-	c   factoryd.Case
-}
-
-func (r *rig) requestCases(_ context.Context, taskID string) []requestCase {
-	pending, _ := r.pg.ApprovalRequests(context.Background(), "pending")
-	var out []requestCase
-	for _, q := range pending {
-		kind := map[string]factoryd.CaseKind{factoryd.ApprovalMerge: factoryd.CaseMergeApproval,
-			factoryd.ApprovalCriteria: factoryd.CasePlanCriteria, factoryd.ApprovalCriteriaRerun: factoryd.CasePlanCriteria}[q.Kind]
-		if q.TaskID == taskID && kind != "" {
-			// the case the request opens, as openRequestCase opens it
-			k, err := factoryd.RequestCase(q)
-			if err != nil {
-				k = factoryd.Case{TaskID: taskID, Repository: q.Project, Kind: kind, Facts: map[string]any{"approval": q.ID}}
-			}
-			k.ID, k.Status, k.OpenedAt = 7000+q.ID, factoryd.CaseAtHuman, q.CreatedAt
-			out = append(out, requestCase{q, k})
-		}
-	}
-	return out
-}
-
 func newRig(t *testing.T) *rig {
 	fg := newFakeForgejo(t)
 	reader := sdkmetric.NewManualReader()
@@ -1514,8 +806,7 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	repoWriters := map[string][]string{"sf/code": {"sebastian"}, "demo-app/demo-app": {"sebastian"}, "linkshort/linkshort": {"sebastian"}}
-	reviewed := factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}}
-	r := &rig{fg: fg, tasks: &fakeTasks{offBoard: []factoryd.BoardTask{reviewed}}, stopKinds: map[string]factoryd.CaseKind{}, writers: &fakeWriters{by: repoWriters}, objects: fakeObjects{}, ledger: &fakeLedger{files: map[string]policy.ProjectConfig{}, processes: testProcesses()},
+	r := &rig{fg: fg, writers: &fakeWriters{by: repoWriters}, objects: fakeObjects{}, ledger: &fakeLedger{files: map[string]policy.ProjectConfig{}, processes: testProcesses()},
 		resources: &fakeResources{}, projects: &fakeProjects{rows: projectRows()}, metrics: reader,
 		figures:     &fakeFigures{report: metricsFiguresReport()},
 		mirrors:     &fakeMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]forge.PushMirror{}},
@@ -1526,6 +817,7 @@ func newRig(t *testing.T) *rig {
 		t:           t}
 	r.events = rigEvents{PGStore: r.pg, t: t, bus: factoryd.NewEventBus()}
 	r.pg.SetBus(r.events.bus)
+	r.cards(t, reviewedCard())
 	for _, q := range []factoryd.ApprovalRequest{
 		{ID: 3, Kind: "resource", TaskID: "t-res", Project: "sf/code", Status: "pending", MonthlyEUR: &monthly,
 			Reason: "load test (beyond the envelope: a lease of 300 minutes exceeds the envelope's 4 h)",
@@ -1547,13 +839,13 @@ func newRig(t *testing.T) *rig {
 		r.request(t, q)
 	}
 	r.chatTokens = &fakeChatTokens{}
-	r.chat = &fakeChat{tasks: r.tasks, chatTokens: r.chatTokens}
+	r.chat = &fakeChat{pg: r.pg, chatTokens: r.chatTokens}
 	c, err := New(Config{
 		Metrics:   metrics,
 		PublicURL: "https://console.example", ForgejoURL: fg.srv.URL, ForgejoPublicURL: "https://git.example",
 		ClientID: "cid", ClientSecret: "csecret", SessionKey: []byte("0123456789abcdef0123456789abcdef"),
 		Sessions: r.pg, Facts: fakeFacts{},
-		Tasks: r.tasks, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.ledger, Dependencies: r.pg, Receipts: r.pg,
+		Tasks: r.pg, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.ledger, Dependencies: r.pg, Receipts: r.pg,
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
 		Approvals: r.pg, Resources: r.resources, Alerts: r.pg,
 		DeploymentHealth: func(ctx context.Context, p kernel.Project, deployment, namespace string) (string, error) {
@@ -1564,12 +856,12 @@ func newRig(t *testing.T) *rig {
 		},
 		Projects: r.projects, Events: r.pg, Figures: r.figures, Bus: r.events.bus, Chat: r.chat, ChatTokens: r.chatTokens, Mirrors: r.mirrors, Routines: r.routines,
 		CardDigest: func(ctx context.Context, taskID string) (factoryd.CardDigest, error) {
-			k, _, err := r.tasks.Task(ctx, taskID)
+			k, _, err := r.pg.Task(ctx, taskID)
 			return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,
 				Status: k.Status, Gate: k.Gate}}, err
 		},
 		CardStep: func(ctx context.Context, taskID string, n int, cardRead string, _ factoryd.TranscriptPointer) (string, error) {
-			k, _, err := r.tasks.Task(ctx, taskID)
+			k, _, err := r.pg.Task(ctx, taskID)
 			if err != nil {
 				return "", err
 			}
@@ -1585,67 +877,7 @@ func newRig(t *testing.T) *rig {
 		SessionBriefs: func(_ context.Context, taskID string) ([]factoryd.SessionBrief, error) {
 			return r.briefs[taskID], nil
 		},
-		OpenCasesOf: r.liveCasesOf,
-		CaseByID: func(ctx context.Context, id int64) (factoryd.Case, error) {
-			all := slices.Clone(r.endedCases)
-			for _, open := range r.openCases {
-				all = append(all, open...)
-			}
-			pending, _ := r.pg.ApprovalRequests(ctx, "pending")
-			for _, a := range pending {
-				for _, q := range r.requestCases(ctx, a.TaskID) {
-					all = append(all, q.c)
-				}
-			}
-			if i := slices.IndexFunc(all, func(k factoryd.Case) bool { return k.ID == id }); i >= 0 {
-				return all[i], nil
-			}
-			return factoryd.Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
-		},
-		CaseDesk: func(ctx context.Context, repository string) (factoryd.CaseDesk, error) {
-			// the desk reads every case of the repository, a final card's
-			// too (a plan's wait beside its done plan)
-			r.tasks.mu.Lock()
-			tasks := slices.DeleteFunc(slices.Clone(r.tasks.tasks), func(t factoryd.BoardTask) bool {
-				return t.Repository != repository
-			})
-			r.tasks.mu.Unlock()
-			d := factoryd.CaseDesk{Asks: map[int64]factoryd.CaseAsk{}}
-			for id, ask := range r.caseAsks {
-				d.Asks[id] = ask
-			}
-			// a pending merge request's case is on the desk, its card on the board or not
-			pending, _ := r.pg.ApprovalRequests(ctx, "pending")
-			for _, a := range pending {
-				if a.Project == repository && a.Kind == factoryd.ApprovalMerge && !slices.ContainsFunc(tasks, func(bt factoryd.BoardTask) bool { return bt.ID == a.TaskID }) {
-					tasks = append(tasks, factoryd.BoardTask{Task: kernel.Task{ID: a.TaskID, Repository: repository}})
-				}
-			}
-			for _, bt := range tasks {
-				open, _ := r.ownCasesOf(ctx, bt.ID)
-				for _, q := range r.requestCases(ctx, bt.ID) {
-					if q.c.Kind == factoryd.CaseMergeApproval && !slices.ContainsFunc(open, func(k factoryd.Case) bool { return factoryd.RequestAnswers(q.req, k) }) {
-						open = append(open, q.c)
-					}
-				}
-				for _, k := range open {
-					d.Cases = append(d.Cases, k)
-				}
-			}
-			return d, err
-		},
-		// the newest of the cases OpenCasesOf answers that an answer on
-		// the card ends, as the store reads it
-		NewestAskCase: func(ctx context.Context, taskID string) (factoryd.Case, error) {
-			open, err := r.c.cfg.OpenCasesOf(ctx, taskID)
-			var newest factoryd.Case
-			for _, k := range open {
-				if factoryd.AnsweredOnCard(k.Kind) && k.ID > newest.ID {
-					newest = k
-				}
-			}
-			return newest, err
-		},
+		OpenCasesOf: r.pg.OpenCasesOf, CaseByID: r.pg.CaseByID, CaseDesk: r.pg.CaseDesk, NewestAskCase: r.pg.NewestAskCase,
 		Act: func(ctx context.Context, in factoryd.ActInput) (factoryd.ActResult, error) {
 			r.acted = append(r.acted, in)
 			out := factoryd.ActResult{Text: fmt.Sprintf("Case %d took %s.", in.CaseID, in.Res.Action)}
@@ -1684,7 +916,7 @@ func newRig(t *testing.T) *rig {
 			}
 			// the answer's row, as Act records it: a grant of sessions is
 			// session_granted, a human card's choice names its value
-			k, _, _ := r.tasks.Task(ctx, in.TaskID)
+			k, _, _ := r.pg.Task(ctx, in.TaskID)
 			detail := map[string]any{"action": in.Res.Action, "case_id": in.CaseID, "answer": cmp.Or(in.Res.Note, in.Res.Action)}
 			if out.Comment != 0 {
 				detail["comment"] = out.Comment
@@ -1716,7 +948,7 @@ func newRig(t *testing.T) *rig {
 			v, _, err := r.ledger.CurrentPolicy(ctx)
 			return factoryd.CardFacts(t, v, ""), err
 		},
-		CaseSteps: func(_ context.Context, caseID int64) ([]factoryd.CaseStep, error) { return r.caseSteps[caseID], nil },
+		CaseSteps: r.pg.CaseSteps,
 		ChatToken: func(kernel.Project) string { return r.chatToken },
 		GitHubSync: func(_ context.Context, project, by string) (string, error) {
 			if r.syncGate != nil {
@@ -1757,38 +989,13 @@ func newRig(t *testing.T) *rig {
 			return r.signalErr
 		},
 		AnswerPlan: func(ctx context.Context, taskID string, revision, idx int, decision, answer, by string) error {
-			if newest, _, _ := r.tasks.PlanRevision(ctx, taskID, 0); newest.Revision != revision {
-				return factoryd.ErrStalePlan{Newest: newest.Revision}
-			}
-			if err := r.tasks.answer(taskID, revision, idx, decision, answer, by); err != nil {
-				return err
-			}
-			fg.mu.Lock()
-			defer fg.mu.Unlock()
-			fg.calls = append(fg.calls, fmt.Sprintf("SIGNAL plan_answered %s %d %d by %s", taskID, revision, idx, by))
-			return nil
+			return factoryd.AnswerPlan(ctx, r.pg, rigWorkflows{fg: fg}, taskID, revision, idx, decision, answer, by)
 		},
 		AnswerPlanQuestions: func(ctx context.Context, taskID string, revision int, answers []factoryd.PlanAnswer, by string) error {
-			if newest, _, _ := r.tasks.PlanRevision(ctx, taskID, 0); newest.Revision != revision {
-				return factoryd.ErrStalePlan{Newest: newest.Revision}
-			}
-			for _, a := range answers {
-				if err := r.tasks.answer(taskID, revision, a.Idx, a.Decision, a.Text, by); err != nil {
-					return err
-				}
-			}
-			fg.mu.Lock()
-			defer fg.mu.Unlock()
-			for _, a := range answers {
-				fg.calls = append(fg.calls, fmt.Sprintf("SIGNAL plan_answered %s %d %d by %s", taskID, revision, a.Idx, by))
-			}
-			return nil
+			return factoryd.AnswerPlanQuestions(ctx, r.pg, rigWorkflows{fg: fg}, taskID, revision, answers, by)
 		},
 		DecideHoldout: func(ctx context.Context, taskID string, revision, idx int, verb, by string) error {
-			if newest, _, _ := r.tasks.PlanRevision(ctx, taskID, 0); newest.Revision != revision {
-				return factoryd.ErrStalePlan{Newest: newest.Revision}
-			}
-			if err := r.tasks.decide(taskID, revision, idx, verb, by); err != nil {
+			if err := factoryd.DecideHoldout(ctx, r.pg, taskID, revision, idx, verb, by); err != nil {
 				return err
 			}
 			fg.mu.Lock()
@@ -1832,13 +1039,16 @@ func newRig(t *testing.T) *rig {
 			r.handed = append(r.handed, taskID+" by "+by)
 			return 16, r.goErr
 		},
-		HoldCard: func(_ context.Context, taskID, release, reason, by string) (factoryd.HoldResult, error) {
+		HoldCard: func(ctx context.Context, taskID, release, reason, by string) (factoryd.HoldResult, error) {
 			r.holdCalls = append(r.holdCalls, taskID+"|"+release+"|"+reason+"|"+by)
-			held := r.tasks.setHold(taskID, &kernel.CardHold{Reason: reason, Release: release, By: by})
+			held, err := r.pg.SetCardHold(ctx, taskID, kernel.CardHold{Reason: reason, Release: release, By: by, At: time.Now()})
+			if err != nil {
+				return factoryd.HoldResult{}, err
+			}
 			return factoryd.HoldResult{Held: held, Stopped: held && r.holdStopped}, r.holdErr
 		},
-		ReleaseCardHold: func(_ context.Context, taskID string) (bool, error) {
-			return r.tasks.setHold(taskID, nil), nil
+		ReleaseCardHold: func(ctx context.Context, taskID string) (bool, error) {
+			return r.pg.EndCardHold(ctx, taskID, "")
 		},
 		RequestImage: func(_ context.Context, repository, tool, need, image, by string, admit func(string) error) (factoryd.ImageAsk, error) {
 			r.imageAsks = append(r.imageAsks, repository+": "+tool+" | "+need+" | "+image+", by "+by)
@@ -2187,23 +1397,24 @@ func (r *rig) setTokenExpiry(t *testing.T, ck *http.Cookie, at time.Time) {
 
 // askForm is the press of answer key on the case of approval request id, as
 // its card's ask posts it; fields are the answer's fields, name then value.
-func askForm(csrf string, request int64, key string, fields ...string) url.Values {
-	v := url.Values{"csrf": {csrf}, "case_id": {strconv.FormatInt(7000+request, 10)}, "action": {key}}
+func (r *rig) askForm(t testing.TB, csrf string, request int64, key string, fields ...string) url.Values {
+	t.Helper()
+	var id int64
+	if err := r.pg.DB().QueryRowContext(context.Background(), `SELECT id FROM cases WHERE (facts->>'approval')::bigint = $1 ORDER BY id DESC LIMIT 1`, request).Scan(&id); err != nil {
+		t.Fatalf("the case of request %d: %v", request, err)
+	}
+	v := url.Values{"csrf": {csrf}, "case_id": {strconv.FormatInt(id, 10)}, "action": {key}}
 	for i := 0; i+1 < len(fields); i += 2 {
 		v.Set(key+"."+fields[i], fields[i+1])
 	}
 	return v
 }
 
-// withRequestCards files the cards of the rig's two pending requests: the
-// resource request's t-res and the merge request's t-m, whose opened
-// cards decide them.
-func withRequestCards(r *rig) {
-	r.tasks.mu.Lock()
-	defer r.tasks.mu.Unlock()
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 21}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}})
+// withRequestCards files the card of the rig's resource request, t-res; the
+// merge request's t-m is the rig's own.
+func withRequestCards(t testing.TB, r *rig) {
+	t.Helper()
+	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 21}})
 }
 
 // serverState counts the entries of every map the console holds.
@@ -2264,24 +1475,6 @@ func TestResponsesCarryHSTS(t *testing.T) {
 	if got := rec.Header().Get("Strict-Transport-Security"); got != "max-age=31536000; includeSubDomains" {
 		t.Fatalf("Strict-Transport-Security = %q", got)
 	}
-}
-
-func (s *fakeTasks) PlanClosed(_ context.Context, plan string) (time.Time, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	at, closed := s.planClosed[plan]
-	return at, closed, nil
-}
-
-func (s *fakeTasks) PlanMerged(_ context.Context, plan string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, t := range s.tasks {
-		if t.Parent == plan && t.Source == kernel.SourcePlan && t.PlanKey != "" && t.RevertedAt == nil && (t.MergeCommit != "" || s.mergedRows[t.ID]) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // rigCluster is the cluster store of the rig: the death records of

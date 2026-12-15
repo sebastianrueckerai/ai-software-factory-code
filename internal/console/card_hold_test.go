@@ -16,7 +16,7 @@ import (
 
 // holdOf is card id's hold as the board's store holds it, nil for none.
 func holdOf(r *rig, id string) *kernel.CardHold {
-	k, _, _ := r.tasks.Task(context.Background(), id)
+	k, _, _ := r.pg.Task(context.Background(), id)
 	return k.Hold
 }
 
@@ -25,10 +25,10 @@ func holdOf(r *rig, id string) *kernel.CardHold {
 // The human's typed line then releases the hold and closes the other held card.
 func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	withPlan(r)
+	withPlan(t, r)
 	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
-	r.tasks.setHold("t-k1", &kernel.CardHold{Reason: "after #33", Release: "t-d", By: "sebastian"})
-	r.tasks.setHold("t-d2", &kernel.CardHold{Reason: "after the review", By: "sebastian"})
+	r.hold(t, "t-k1", kernel.CardHold{Reason: "after #33", Release: "t-d", By: "sebastian"})
+	r.hold(t, "t-d2", kernel.CardHold{Reason: "after the review", By: "sebastian"})
 	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 	equal(t, "the wake's results", results, map[string]string{
 		"release_hold": "Refused: This turn runs on no line the human typed, so it releases no hold: only the human ends one. Give them the choice with ask, its press bound to release_hold, or let them press “Release the hold” on the opened card.",
 		"hold_card":    "Refused: This turn runs on no line the human typed, so it sets no hold: a hold is the human's own. Give them the choice with ask, its press bound to hold_card, or let them press “Put on hold” on the opened card.",
-		"close":        "Refused: Card #31 is on hold: after #33. Only the human releases, starts or closes a held card, and this turn runs on no line the human typed, so it takes no close: ask the human with ask, or let them close it on its card.",
+		"close":        "Refused: Card #31 is on hold until #33 is merged or done: after #33. Only the human releases, starts or closes a held card, and this turn runs on no line the human typed, so it takes no close: ask the human with ask, or let them close it on its card.",
 	})
 	if h := holdOf(r, "t-k1"); h == nil || holdOf(r, "t-k2") != nil || len(r.fg.patched) != 0 || r.events.count() != before {
 		t.Fatalf("the wake changed something: t-k1's hold %+v, t-k2's %+v, patches %v, %d rows", h, holdOf(r, "t-k2"), r.fg.patched, r.events.count()-before)
@@ -79,11 +79,9 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 
 // startedCards adds a running card #50, a card #51 queued to resume and a
 // card #52 whose hold the store keeps, all of plan-less project sf/code.
-func startedCards(r *rig) {
+func startedCards(t testing.TB, r *rig) {
 	then := time.Now().Add(-time.Hour)
-	r.tasks.mu.Lock()
-	defer r.tasks.mu.Unlock()
-	r.tasks.tasks = append(r.tasks.tasks,
+	r.cards(t,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 50, Objective: "Add the cache."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 51,
 			Objective: "Add the index.", AdmittedAt: &then, ResumedAt: &then, Hold: &kernel.CardHold{Reason: "out of the way", By: "sebastian"}}})
@@ -93,8 +91,8 @@ func startedCards(r *rig) {
 // write timeout the press still answers.
 func TestAHoldPressOutlivesTheWriteTimeout(t *testing.T) {
 	r, _ := newWritesRig(t)
-	withPlan(r)
-	startedCards(r)
+	withPlan(t, r)
+	startedCards(t, r)
 	r.holdStopped = true
 	ck, s := r.loggedIn(t)
 	hold := r.c.cfg.HoldCard

@@ -62,7 +62,7 @@ func planTasks() []factoryd.BoardTask {
 			Repository: "linkshort/linkshort", IssueNumber: 1}},
 		{Task: child("t-c2", 2, "queued")},
 		{Task: child("t-c3", 3, "queued")},
-		{Task: child("t-c4", 4, "waiting-deps"), WaitingOn: "#3, #5"},
+		{Task: child("t-c4", 4, "waiting-deps"), WaitingOn: "#3, #5", Dependencies: []factoryd.DepFact{{TaskID: "t-c3"}, {TaskID: "t-c5"}}},
 		{Task: child("t-c5", 5, "done")},
 		{Task: kernel.Task{ID: "t-spec2", Kind: "agent", Status: "queued", Track: "plan", Process: "spec", Objective: "Another spec",
 			Repository: "linkshort/linkshort", IssueNumber: 6}},
@@ -95,7 +95,7 @@ func failedCard() factoryd.BoardTask {
 func TestRetryFilesTheReplacement(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
-	r.tasks.tasks = append(planTasks(), failedCard())
+	r.cards(t, append(planTasks(), failedCard())...)
 	r.repoWriters["linkshort/linkshort"] = append(r.repoWriters["linkshort/linkshort"], "alice")
 	r.forgetWriters()
 	ck, s := r.loggedIn(t)
@@ -136,7 +136,7 @@ func TestGoHandsTheWaitingCardOver(t *testing.T) {
 	waiting := humanAsk("t-wait", 15, factoryd.QuestionChoice{Value: "go", Label: "Have the factory do it"}, factoryd.QuestionChoice{Value: "close", Label: "Done"})
 	waiting.Objective, waiting.Source = "Bump the weekly numbers.", kernel.SourceRoutine
 	nogo := humanAsk("t-nogo", 17, factoryd.QuestionChoice{Value: "close", Label: "Done"})
-	r.tasks.tasks = append(planTasks(), waiting, nogo)
+	r.cards(t, planTasks()...)
 	ck, s := r.loggedIn(t)
 	hand := func(id, csrf string) *httptest.ResponseRecorder {
 		req := post("/tasks/"+id+"/answer", url.Values{"csrf": {csrf}, "value": {"go"}})
@@ -172,10 +172,10 @@ func TestGoHandsTheWaitingCardOver(t *testing.T) {
 	if !slices.Equal(r.handed, []string{"t-wait by sebastian"}) {
 		t.Errorf("GoCard calls %v", r.handed)
 	}
-	if got := r.fg.comments["/api/v1/repos/sf/code/issues/15/comments"]; got != "The factory runs it as #16." {
+	if got := r.fg.comments["/api/v1/repos/"+raRepo+"/issues/15/comments"]; got != "The factory runs it as #16." {
 		t.Errorf("the close note = %q", got)
 	}
-	if !slices.Equal(r.fg.patched, []string{`/api/v1/repos/sf/code/issues/15 {"state":"closed"}`}) {
+	if !slices.Equal(r.fg.patched, []string{"/api/v1/repos/" + raRepo + "/issues/15 {\"state\":\"closed\"}"}) {
 		t.Errorf("the issue stays open: %v", r.fg.patched)
 	}
 	if k := ra.caseNow(t); k.Status != factoryd.CaseResolved || k.Resolution == nil || k.Resolution.Action != factoryd.AnswerGo {

@@ -2,6 +2,7 @@ package console
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,7 +17,7 @@ import (
 // closes with the choice.
 func TestChatAnswerRow(t *testing.T) {
 	r, chat, _ := newChatRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code",
+	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code",
 		IssueNumber: 14, Objective: "needs you: which store?"},
 		Question: &factoryd.HumanQuestion{Ask: "Which store?", Choices: []factoryd.QuestionChoice{{Value: "say:Postgres", Label: "Postgres"}, {Value: "say:SQLite", Label: "SQLite"}}}})
 	ck, s := r.loggedIn(t)
@@ -45,6 +46,10 @@ func TestChatAnswerRow(t *testing.T) {
 		return out
 	}
 
+	ask13, err := r.pg.NewestAskCase(ctx, "t-e")
+	if err != nil {
+		t.Fatal(err)
+	}
 	e13 := escalation("t-e", "#13 needs you: Use a replica?", "Yes", "No")
 	code, body := answer(e13, "Maybe")
 	equal(t, "a choice it does not offer", []any{code, body}, []any{http.StatusBadRequest, "the choice is none of the escalation's: press one of its buttons."})
@@ -66,7 +71,7 @@ func TestChatAnswerRow(t *testing.T) {
 	equal(t, "the inbox", said(), []string{
 		"assistant escalation: #13 needs you: Use a replica?",
 		"user : Yes",
-		"assistant poke: Case 1 took continue.",
+		fmt.Sprintf("assistant poke: Case %d took continue.", ask13.ID),
 		"user : No",
 		"assistant poke: #13 is answered already: question answered by sebastian.",
 		"assistant escalation: #14 needs you: which store?",

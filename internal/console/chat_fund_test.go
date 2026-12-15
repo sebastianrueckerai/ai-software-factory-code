@@ -30,13 +30,7 @@ func crumbsChat(t *testing.T, r *rig) kernel.Task {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == task.ID {
-			r.tasks.tasks[i].SpentEUR = 14.96
-		}
-	}
-	r.tasks.mu.Unlock()
+	r.patch(t, task.ID, `spent_eur = $2`, 14.96)
 	task.SpentEUR = 14.96
 	return task
 }
@@ -191,7 +185,7 @@ func TestChatFundRaisesTheChatBudget(t *testing.T) {
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("fund = %d: %s", rec.Code, rec.Body)
 	}
-	task, _, _ := r.tasks.Task(t.Context(), chat.ID)
+	task, _, _ := r.pg.Task(t.Context(), chat.ID)
 	if task.BudgetEUR != 16.5 || task.SpentEUR != 14.96 {
 		t.Fatalf("budget_eur = %v, spent_eur = %v; want 16.5 (15 raised by 1.5) with the spend kept", task.BudgetEUR, task.SpentEUR)
 	}
@@ -225,13 +219,13 @@ func TestChatFundRefusesWhatIsNoRaise(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.name == "no chat task" {
-				r.tasks.set("")
+				r.set(t, "")
 			}
 			rec := r.do(post("/projects/ai-software-factory-code/chat/fund", tt.form), ck)
 			if rec.Code != tt.code || !strings.Contains(rec.Body.String(), tt.answer) {
 				t.Fatalf("fund = %d: %s, want %d with %q", rec.Code, rec.Body, tt.code, tt.answer)
 			}
-			if task, ok, _ := r.tasks.Task(t.Context(), chat.ID); ok && task.BudgetEUR != 15 {
+			if task, ok, _ := r.pg.Task(t.Context(), chat.ID); ok && task.BudgetEUR != 15 {
 				t.Fatalf("a refused raise moved budget_eur to %v", task.BudgetEUR)
 			}
 			if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {

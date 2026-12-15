@@ -39,10 +39,13 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.tasks.plans = map[string][]factoryd.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 1, Plan: raw, CreatedAt: planned}}}
 	note := kernel.Task{ID: "t-note", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 60, Objective: "Note the plan",
 		Why: "It follows #40.", CreatedAt: planned}
-	r.tasks.tasks = append(tasks, factoryd.BoardTask{Task: note})
+	r.replaceCards(t, append(tasks, factoryd.BoardTask{Task: note})...)
+	r.plan(t, plan.ID, raw, "5e1f")
+	if _, err := r.pg.DB().Exec(`UPDATE plan_revisions SET created_at = $2 WHERE task_id = $1`, plan.ID, planned); err != nil {
+		t.Fatal(err)
+	}
 
 	const state = `<span class="st st-running"><i class="dot" aria-hidden="true"></i>3 of 8 cards done</span>`
 	if body := r.do(httptest.NewRequest(http.MethodGet, "/?project="+labCodeProject.Name, nil), ck).Body.String(); !strings.Contains(body, `<b class="n">2</b> working`) {
@@ -59,10 +62,8 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 		t.Errorf("a reference to the plan does not read 3 of 8 cards done:\n%s", ref)
 	}
 
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].Parent == plan.ID {
-			r.tasks.tasks[i].Status, r.tasks.tasks[i].FinishedAt = "done", &planned
-		}
+	if _, err := r.pg.DB().Exec(`UPDATE tasks SET status = 'done', finished_at = $2 WHERE parent_task = $1`, plan.ID, planned); err != nil {
+		t.Fatal(err)
 	}
 	body := r.do(httptest.NewRequest(http.MethodGet, "/?project="+labCodeProject.Name, nil), ck).Body.String()
 	if face := faceOf(t, body, "t-plan"); !strings.Contains(face, "final d-done") || !strings.Contains(face, `<span class="it st">done</span>`) {
@@ -88,7 +89,7 @@ func TestFinishedCardsOfferNothing(t *testing.T) {
 	failed.Source, failed.Parent, failed.PlanKey = kernel.SourcePlan, "t-plan", "c2"
 	plan := card("t-plan", 40, "running")
 	plan.Track, plan.FinishedAt = policy.TrackPlan, nil
-	r.tasks.tasks = []factoryd.BoardTask{plan, card("t-done", 41, "done"), failed, card("t-closed", 43, "closed")}
+	r.replaceCards(t, plan, card("t-done", 41, "done"), failed, card("t-closed", 43, "closed"))
 	if opened := drawer(t, r, ck, "t-fail", "overview"); !strings.Contains(otherActionsOf(t, opened), "Try the failed card again") {
 		t.Fatalf("the failed card's opened card does not offer its retry:\n%s", opened)
 	}
@@ -115,9 +116,9 @@ func TestFindingsPassTheFaceScrubber(t *testing.T) {
 			f.Findings, f.AuditFindings, f.AuditConfirmable, f.FindingOrder, f.FindingTexts[id] = append(f.Findings, id), append(f.AuditFindings, id), append(f.AuditConfirmable, id), append(f.FindingOrder, id), text
 		}
 	})
-	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41,
-		Objective: "Import a snapshot back", BudgetEUR: 2, CreatedAt: time.Now()}, AskCase: 1}}
-	seatAsk(r, "t-f", factoryd.CaseSessionCap, facts)
+	r.replaceCards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41,
+		Objective: "Import a snapshot back", BudgetEUR: 2, CreatedAt: time.Now()}})
+	seatAsk(t, r, "t-f", factoryd.CaseSessionCap, facts)
 	opened := drawer(t, r, ck, "t-f", "overview")
 	if !strings.Contains(opened, "<h4>The 2 open findings</h4>") {
 		t.Fatalf("the opened card lists no findings:\n%s", opened)

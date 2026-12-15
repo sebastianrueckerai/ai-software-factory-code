@@ -41,7 +41,7 @@ func members(r *rig) {
 		Agents: "coder", Process: "maintenance", Approvers: []string{"bob"}}}
 	r.projects.rows = append(r.projects.rows, kernel.Project{Name: "demo", Repository: "demo/demo", MergeRule: "human",
 		Objects: "factory", Agents: "coder", File: true, GitToken: "t", Process: "maintenance", Tracks: testProcesses()["maintenance"].Tracks})
-	r.tasks.set("", kernel.Task{ID: "t-c", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
+	r.set(r.t, "", kernel.Task{ID: "t-c", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 		Repository: "sf/code", IssueNumber: 5, Objective: "Fix the cache."})
 }
 

@@ -25,17 +25,11 @@ import (
 // block. #21, #22 and #5 t-m are cards of plan t-pl; withPlan adds it.
 func newWritesRig(t *testing.T) (*rig, *chatGateway) {
 	r, _, g := newChatRig(t)
-	r.stopKinds["t-cap"] = factoryd.CaseSessionCap
-	r.tasks.mu.Lock()
-	defer r.tasks.mu.Unlock()
-	for i, bt := range r.tasks.tasks {
-		if bt.ID == "t-m" {
-			r.tasks.tasks[i].Source, r.tasks.tasks[i].Parent = kernel.SourcePlan, "t-pl"
-		}
-	}
-	r.tasks.tasks = append(r.tasks.tasks,
+	r.cards(t,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
+			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-cap", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14,
-			Objective: "Trim the logs.", Usage: kernel.TaskUsage{Attempts: 3}},
+			Objective: "Trim the logs.", Usage: kernel.TaskUsage{Attempts: 3}}, AskKind: factoryd.CaseSessionCap,
 			Escalation: "the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed"},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 7,
 			Objective: "Add the schema."}},
@@ -47,18 +41,24 @@ func newWritesRig(t *testing.T) (*rig, *chatGateway) {
 			Repository: "sf/code", IssueNumber: 22, Objective: "Add the web UI.", Source: kernel.SourcePlan, Parent: "t-pl"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 40, Objective: "Plan the shortener."}})
+	r.patch(t, "t-m", `source = $2, parent_task = $3`, kernel.SourcePlan, "t-pl")
 	return r, g
 }
 
 // withPlan adds plan #30 t-pl, whose cards are also #31 t-k1 and #32
 // t-k2, and #33 t-d, a direct card of no plan. They sit apart from the
 // rig so the queue holds no more cards than the cards it already counts.
-func withPlan(r *rig) {
-	r.tasks.mu.Lock()
-	defer r.tasks.mu.Unlock()
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
-			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}},
+func withPlan(t testing.TB, r *rig) {
+	t.Helper()
+	if _, ok, err := r.pg.Task(t.Context(), "t-pl"); err != nil {
+		t.Fatal(err)
+	} else if ok {
+		r.patch(t, "t-pl", `status = 'waiting-human', finished_at = NULL`)
+	} else {
+		r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
+			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}})
+	}
+	r.cards(t,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-k1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
 			Repository: "sf/code", IssueNumber: 31, Objective: "Add the first link.", Source: kernel.SourcePlan, Parent: "t-pl"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-k2", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
@@ -146,10 +146,8 @@ func TestChatClose(t *testing.T) {
 // is commented on the issue first and the issue stays as it is.
 func TestClosingAMergedCard(t *testing.T) {
 	r, g := newWritesRig(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-mg", Kind: "agent", Status: "merged", Repository: "sf/code",
+	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-mg", Kind: "agent", Status: "merged", Repository: "sf/code",
 		IssueNumber: 9, PRNumber: 19, Objective: "Add the feed."}})
-	r.tasks.mu.Unlock()
 	before := r.events.count()
 	args := `{"task_id":"t-mg","note":"The chain cannot carry it."}`
 	_, done, _ := proposeAndDo(t, r, g, "close", args)
@@ -374,10 +372,8 @@ func TestPoolProposalAccess(t *testing.T) {
 func TestCloseADonePlanNeedsAnApprover(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.ledger.approvers = []string{"alice"}
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan,
+	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan,
 		Repository: "sf/code", IssueNumber: 51, Objective: "Build the links."}})
-	r.tasks.mu.Unlock()
 	r.fg.deps = map[string][]map[string]any{"/api/v1/repos/sf/code/issues/51/dependencies": dependsOn(7)}
 	var approvers []bool
 	r.c.cfg.CheckClosePlan = func(_ context.Context, _, _, _ string, approver bool) error {
@@ -435,7 +431,7 @@ func TestChatAppliedWithUndo(t *testing.T) {
 		return kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventAccentSet, Detail: map[string]any{"accent": accent}}
 	}
 	chatRows(t, r.events, before, "sebastian", accentSet("blue"))
-	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "blue" {
+	if k, _, _ := r.pg.Task(t.Context(), "t-m"); k.Accent != "blue" {
 		t.Fatalf("accent = %q", k.Accent)
 	}
 	chat.mu.Lock()
@@ -457,7 +453,7 @@ func TestChatAppliedWithUndo(t *testing.T) {
 	equal(t, "undo", events, []string{`tool {"arguments":{},"duration_ms":0,"name":"undo set_accent","result":"The accent of #5 is back to \"\"."}`,
 		`applied {"result":"The accent of #5 is back to \"\".","tool":"set_accent"}`, `done {}`})
 	chatRows(t, r.events, before, "sebastian", accentSet("blue"), accentSet(""))
-	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "" {
+	if k, _, _ := r.pg.Task(t.Context(), "t-m"); k.Accent != "" {
 		t.Fatalf("accent after the undo = %q", k.Accent)
 	}
 	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/undo/"+tokens[0], nil); code != http.StatusNotFound {

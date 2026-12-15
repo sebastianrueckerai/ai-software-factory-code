@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -26,7 +27,7 @@ func TestAccessTableRefusesEveryRouteAndTool(t *testing.T) {
 	r.forgetWriters()
 	r.routines.views = []factoryd.RoutineView{weeklyBump()}
 	// the card of the pending resource request 3, which its door's refusal names
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 21}})
+	withRequestCards(t, r)
 	type who struct {
 		name string
 		ck   *http.Cookie
@@ -256,18 +257,14 @@ func TestEveryWriteToolHasItsCheck(t *testing.T) {
 // changes. A case's other actions leave out what the writer may not press.
 func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 	r := newRig(t)
-	withRequestCards(r)
-	k, err := factoryd.RequestCase(r.approval(t, 4))
-	if err != nil {
-		t.Fatal(err)
-	}
-	k.ID, k.Status = 90, factoryd.CaseAtHuman
-	r.openCases = map[string][]factoryd.Case{"t-m": {k}, "t-g": {{ID: 91, TaskID: "t-g", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman,
-		Facts: roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = factoryd.CaseGateStop, "review", 1 })}}}
-	r.tasks.tasks = append(r.tasks.tasks,
+	withRequestCards(t, r)
+	r.cards(t,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 22, BudgetEUR: 2}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 23}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
+	merge := r.ownCase(t, "t-m", factoryd.CaseMergeApproval)
+	gate := seatAsk(t, r, "t-g", factoryd.CaseGateStop,
+		roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = factoryd.CaseGateStop, "review", 1 }))
 	r.fg.user, r.repoWriters["sf/code"] = "alice", []string{"sebastian", "alice"}
 	r.forgetWriters()
 	ck, s := r.loggedIn(t)
@@ -281,12 +278,12 @@ func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 		id   string
 		form url.Values
 	}{
-		{"t-m", url.Values{"case_id": {"90"}, "action": {factoryd.ActApproveMerge}}},
+		{"t-m", url.Values{"case_id": {strconv.FormatInt(merge.ID, 10)}, "action": {factoryd.ActApproveMerge}}},
 		{"t-f", url.Values{"action": {factoryd.ActRetry}}},
 		{"t-run", url.Values{"action": {factoryd.ActReplan}, "replan.note": {"cut it smaller"}}},
 		{"t-run", url.Values{"action": {factoryd.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
-		{"t-g", url.Values{"case_id": {"91"}, "action": {factoryd.ActReplan}, "replan.note": {"cut it smaller"}}},
-		{"t-g", url.Values{"case_id": {"91"}, "action": {factoryd.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
+		{"t-g", url.Values{"case_id": {strconv.FormatInt(gate.ID, 10)}, "action": {factoryd.ActReplan}, "replan.note": {"cut it smaller"}}},
+		{"t-g", url.Values{"case_id": {strconv.FormatInt(gate.ID, 10)}, "action": {factoryd.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
 	} {
 		tc.form.Set("csrf", s.csrf)
 		if rec := r.do(post("/tasks/"+tc.id+"/resolve", tc.form), ck); rec.Code != http.StatusForbidden {
@@ -300,7 +297,7 @@ func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 		strings.Contains(more, `data-answer="extend"`) {
 		t.Errorf("the case's other actions offer a writer an approver's action:\n%s", more)
 	}
-	if k, _, _ := r.tasks.Task(t.Context(), "t-run"); k.BudgetEUR != 2 || k.Status != "running" {
+	if k, _, _ := r.pg.Task(t.Context(), "t-run"); k.BudgetEUR != 2 || k.Status != "running" {
 		t.Errorf("t-run = %s with %.2f EUR, want running with 2.00", k.Status, k.BudgetEUR)
 	}
 }

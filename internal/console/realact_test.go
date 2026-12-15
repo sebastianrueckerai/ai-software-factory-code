@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -181,20 +182,22 @@ func newRealRunner(t *testing.T, level string) *realAct {
 	return ra
 }
 
-// wire puts the real Act and the real cases behind the console; stale
-// keeps the console's own case reads (the rig's openCases) so it reads a
-// case the store ended as live.
+// wire puts the real Act behind the console; stale makes the console read
+// the case the store ended as live.
 func (ra *realAct) wire(r *rig, id string, stale bool) {
+	if !slices.ContainsFunc(r.projects.rows, func(p kernel.Project) bool { return p.Repository == raRepo }) {
+		withLinkshort(r)
+	}
+	if _, ok, _ := r.pg.Task(context.Background(), "t-pl"); ok {
+		r.patch(r.t, "t-pl", `repository = $2`, raRepo)
+	}
 	r.c.cfg.Act = ra.runner.Act
 	ra.runner.DeployNow = r.c.cfg.DeployNow
 	if stale {
-		r.openCases = map[string][]factoryd.Case{id: {{ID: ra.caseID, TaskID: id, Kind: factoryd.CaseHumanCard, Status: factoryd.CaseAtHuman}}}
-		return
+		r.c.cfg.OpenCasesOf = func(context.Context, string) ([]factoryd.Case, error) {
+			return []factoryd.Case{{ID: ra.caseID, TaskID: id, Kind: factoryd.CaseHumanCard, Status: factoryd.CaseAtHuman}}, nil
+		}
 	}
-	r.c.cfg.OpenCasesOf = ra.pg.OpenCasesOf
-	r.c.cfg.NewestAskCase = ra.pg.NewestAskCase
-	r.c.cfg.CaseByID = ra.pg.CaseByID
-	r.c.cfg.CaseSteps = ra.pg.CaseSteps
 }
 
 func (ra *realAct) caseNow(t *testing.T) factoryd.Case {
@@ -221,12 +224,9 @@ func raHeldQuestion() factoryd.HumanQuestion {
 		{Value: factoryd.AnswerTakeOffMain + ":t-pl", Label: "Take plan #12 off main and replan"}}}
 }
 
-// held is holdAskRig with card t-hq #51 held-production asking q
+// raHeldRig is holdAskRig, its replans and deploys in the order its tests read them.
 func raHeldRig(t *testing.T, q factoryd.HumanQuestion) (*rig, *[]replanCall, *[]deployCall) {
 	r, _, deploys, replans := holdAskRig(t)
-	bt := factoryd.BoardTask{Task: kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: kernel.SourceProductionHeld,
-		Repository: "sf/code", IssueNumber: 51, Objective: "needs you: production is held"}, Escalation: q.Ask, Question: &q}
-	r.tasks.tasks = append(r.tasks.tasks, bt)
 	return r, replans, deploys
 }
 
@@ -273,16 +273,13 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 			default:
 				r = newRig(t)
 				replans, deploys = &[]replanCall{}, &[]deployCall{}
-				bt := factoryd.BoardTask{Task: kernel.Task{ID: su.task, Kind: "human", Status: "waiting-human", Source: su.source,
-					Repository: "sf/code", IssueNumber: su.issue, SHA: "abc1234", Objective: "needs you"}, Escalation: su.q.Ask, Question: &su.q}
-				r.tasks.tasks = append(r.tasks.tasks, bt)
 			}
 			ra := newRealAct(t, su.task, su.issue, su.source, su.q, level)
 			ra.wire(r, su.task, false)
 			_, s := r.loggedIn(t)
-			a := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member", level: level}
+			a := actor{s: s, repository: raRepo, via: kernel.ViaButton, decider: "member", level: level}
 			if caller == "agent" {
-				a = actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: level, wake: true, birth: kernel.EventCaseClimbed}
+				a = actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: level, wake: true, birth: kernel.EventCaseClimbed}
 			}
 			said, err := r.c.doAnswerCase(t.Context(), a, su.task, ra.caseID, "", value, nil)
 			work := len(r.fg.patched) + len(*replans) + len(*deploys) + len(r.reran) + len(r.dismissed)
@@ -334,9 +331,9 @@ func TestAPressOnAnEndedCaseRunsNoWork(t *testing.T) {
 			}
 			ra.wire(r, "t-hq", true)
 			_, s := r.loggedIn(t)
-			a := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member", level: tc.level}
+			a := actor{s: s, repository: raRepo, via: kernel.ViaButton, decider: "member", level: tc.level}
 			if tc.caller == "agent" {
-				a = actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: tc.level, wake: true, birth: kernel.EventCaseClimbed}
+				a = actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: tc.level, wake: true, birth: kernel.EventCaseClimbed}
 			}
 			_, err := r.c.doAnswerCase(t.Context(), a, "t-hq", ra.caseID, "", tc.value, nil)
 			no := refusedWith(err)

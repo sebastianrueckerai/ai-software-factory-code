@@ -53,10 +53,9 @@ func holdAskRig(t *testing.T) (*rig, rigEvents, *[]deployCall, *[]replanCall) {
 		}
 		return "The planner replans on top of what is merged.", nil
 	}
-	r.tasks.tasks = []factoryd.BoardTask{holdAsk(),
-		{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
-			Repository: "sf/code", IssueNumber: 12, Objective: "A plan."}},
-	}
+	r.replaceCards(t, holdAsk(),
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
+			Repository: "sf/code", IssueNumber: 12, Objective: "A plan."}})
 	return r, r.events, deploys, replans
 }
 

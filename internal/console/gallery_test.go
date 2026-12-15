@@ -441,7 +441,8 @@ var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 // endedHumanCard says card id of r's store is a human card that ended: the
 // board holds no small card of it, and its opened card alone shows it.
 func endedHumanCard(r *rig, id string) bool {
-	return slices.ContainsFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == id && b.Kind == "human" && kernel.Final(b.Status) })
+	k, ok, err := r.pg.Task(context.Background(), id)
+	return err == nil && ok && k.Kind == "human" && kernel.Final(k.Status)
 }
 
 // boardItems are the board's columns that show the items whose attr is

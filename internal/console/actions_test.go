@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -173,7 +174,7 @@ func TestMergeApproverReadsTheClass(t *testing.T) {
 		}
 		r.request(t, q)
 		r.fg.calls = nil
-		return r, r.do(post("/tasks/t-m/resolve", askForm(s.csrf, 4, factoryd.ActApproveMerge)), ck)
+		return r, r.do(post("/tasks/t-m/resolve", r.askForm(t, s.csrf, 4, factoryd.ActApproveMerge)), ck)
 	}
 	r, rec := approve(t, "controller", "prompts")
 	if want := fmt.Sprintf(refused, 9); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), want) || slices.ContainsFunc(r.fg.calls, func(c string) bool {
@@ -213,7 +214,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 	factoryRig := func(t *testing.T, source string) *rig {
 		t.Helper()
 		r := newRig(t)
-		r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 9, Source: source})
+		r.set(t, "", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 9, Source: source})
 		q := r.approval(t, 4)
 		q.Spec = json.RawMessage(`{"risk_class":"high","head_sha":"abc123","factory":true}`)
 		r.request(t, q)
@@ -277,7 +278,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 func overruleCard(t *testing.T) *rig {
 	t.Helper()
 	r := fundRig(t)
-	seatAsk(r, "t-e", factoryd.CaseFindingsRepeated, roomyFacts(func(f *factoryd.CaseFacts) {
+	seatAsk(t, r, "t-e", factoryd.CaseFindingsRepeated, roomyFacts(func(f *factoryd.CaseFacts) {
 		f.Head, f.PR, f.PROpen, f.Checks = "a1b2c3d", 9, true, "red"
 		f.Findings, f.ReviewFindings = []string{"c1", "r1", "r2"}, []string{"r1", "r2"}
 		f.FindingTexts = map[string]string{"c1": "checks: TestFlag failed", "r1": "rename the flag", "r2": "the flag lacks a test"}
@@ -302,7 +303,7 @@ func TestAFacePressAnswersAsItsAnswer(t *testing.T) {
 		t.Helper()
 		r := overruleCard(t)
 		ck, s := r.loggedIn(t)
-		return r, r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "case_id": {"1"}, "action": {action}, action + ".note": {note}}), ck)
+		return r, r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(r.ownCase(t, "t-e", factoryd.CaseFindingsRepeated).ID, 10)}, "action": {action}, action + ".note": {note}}), ck)
 	}
 	r, rec := press(t, factoryd.ActReverify+"/overrule", "the spec names the flag")
 	if rec.Code != http.StatusSeeOther {

@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -110,8 +112,16 @@ func (r *rig) request(t testing.TB, q factoryd.ApprovalRequest) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.pg.Record(ctx, kernel.Event{Repository: q.Project, TaskID: q.TaskID, IssueNumber: card.IssueNumber,
+		if _, err := r.pg.Record(ctx, kernel.Event{Repository: q.Project, TaskID: q.TaskID, IssueNumber: card.IssueNumber, At: q.CreatedAt,
 			Kind: kernel.EventApprovalRequested, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: row}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE cases SET status = 'at_human', owner_rung = 3, next_wake_at = NULL WHERE facts->>'approval' = $1::bigint::text AND status = 'open'`, id); err != nil {
+		t.Fatal(err)
+	}
+	if !q.CreatedAt.IsZero() {
+		if _, err := db.ExecContext(ctx, `UPDATE cases SET opened_at = $2 WHERE facts->>'approval' = $1::bigint::text`, id, q.CreatedAt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -165,13 +175,38 @@ func (r *rig) alerts(t testing.TB, rows ...factoryd.Alert) {
 // a human, which opens its case at the human (ask).
 func (r *rig) cards(t testing.TB, bts ...factoryd.BoardTask) {
 	t.Helper()
+	r.writeCards(t, bts...)
+	for _, bt := range bts {
+		if bt.Status == "waiting-human" && bt.Track != policy.TrackPlan {
+			r.ask(t, bt)
+		}
+	}
+}
+
+// writeCards is cards without the asks.
+func (r *rig) writeCards(t testing.TB, bts ...factoryd.BoardTask) {
+	t.Helper()
 	ctx := context.Background()
+	bts = parentsFirst(r.withParents(t, bts))
 	for _, bt := range bts {
 		k := bt.Task
+		if k.Kind == "agent" && k.Track == "" {
+			k.Track = policy.TrackDirect
+		}
+		if k.ID == "t-m" {
+			if _, err := r.pg.DB().ExecContext(ctx, `DELETE FROM tasks WHERE id = 't-m'`); err != nil {
+				t.Fatalf("card t-m: %v", err)
+			}
+		}
 		if err := r.pg.CreateTask(ctx, k); err != nil {
-			t.Fatalf("card %s: %v", k.ID, err)
+			t.Fatalf("card %s (%s %s parent %q): %v", k.ID, k.Source, k.Status, k.Parent, err)
 		}
 		u := k.Usage
+		if k.HeldEUR > 0 {
+			if _, err := r.pg.DB().ExecContext(ctx, `INSERT INTO holds (task_id, kind, ref, eur, expires_at) VALUES ($1, 'model', 'small', $2, now() + interval '1 hour')`, k.ID, k.HeldEUR); err != nil {
+				t.Fatalf("card %s: %v", k.ID, err)
+			}
+		}
 		var hold struct {
 			at                  *time.Time
 			by, reason, release string
@@ -183,7 +218,7 @@ func (r *rig) cards(t testing.TB, bts ...factoryd.BoardTask) {
 		if _, err := r.pg.DB().ExecContext(ctx, `UPDATE tasks SET gate = COALESCE(NULLIF($2, ''), gate), gate_since = COALESCE($3, gate_since),
 			admitted_at = $4, finished_at = COALESCE($5, finished_at), model_alias = $6, resumed_at = $7,
 			agent_time_ns = $8, attempts = $9, extra_time_ns = $10, retry_time_ns = $11, extra_attempts = $12, poster_attempts = $13,
-			last_uncounted = $14, proof_lines = $15, plan_name = NULLIF($16, ''), merge_commit = NULLIF($17, ''), accent = NULLIF($18, ''),
+			last_uncounted = $14, proof_lines = $15, plan_name = NULLIF($16, ''), merge_commit = $17, accent = NULLIF($18, ''),
 			hold_at = $19, hold_by = $20, hold_reason = $21, hold_release = NULLIF($22, ''), agent_summary = $23
 			WHERE id = $1`, k.ID, k.Gate, k.GateSince, k.AdmittedAt, k.FinishedAt, k.ModelAlias, k.ResumedAt,
 			int64(u.AgentTime), u.Attempts, int64(u.ExtraTime), int64(u.RetryTime), u.ExtraAttempts, u.PosterAttempts,
@@ -191,17 +226,16 @@ func (r *rig) cards(t testing.TB, bts ...factoryd.BoardTask) {
 			hold.at, hold.by, hold.reason, hold.release, k.AgentSummary); err != nil {
 			t.Fatalf("card %s: %v", k.ID, err)
 		}
-		if len(bt.Dependencies) > 0 {
-			var on []string
-			for _, d := range bt.Dependencies {
-				on = append(on, d.TaskID)
-			}
-			if err := r.pg.AddTaskDeps(ctx, k.ID, on); err != nil {
-				t.Fatalf("card %s: %v", k.ID, err)
-			}
+	}
+	for _, bt := range bts {
+		var on []string
+		for _, d := range bt.Dependencies {
+			on = append(on, d.TaskID)
 		}
-		if k.Status == "waiting-human" && k.Track != policy.TrackPlan {
-			r.ask(t, bt)
+		if len(on) > 0 {
+			if err := r.pg.AddTaskDeps(ctx, bt.ID, on); err != nil {
+				t.Fatalf("card %s: %v", bt.ID, err)
+			}
 		}
 	}
 }
@@ -234,7 +268,7 @@ func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
 		if bt.QuestionComment != 0 {
 			detail["comment"] = bt.QuestionComment
 		}
-		if _, err := r.pg.Record(ctx, kernel.Event{Repository: k.Repository, TaskID: k.ID, IssueNumber: k.IssueNumber,
+		if _, err := r.pg.Record(ctx, kernel.Event{Repository: k.Repository, TaskID: k.ID, IssueNumber: k.IssueNumber, At: bt.EscalatedAt,
 			Kind: kernel.EventQuestionAsked, Actor: "agent", Via: kernel.ViaChat, Detail: detail}); err != nil {
 			t.Fatalf("card %s: %v", k.ID, err)
 		}
@@ -264,13 +298,74 @@ func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
 	return id
 }
 
-// replaceCards empties the tasks and writes bts.
+// reviewedCard is the card of the rig's pending merge request, which a
+// test's own t-m replaces.
+func reviewedCard() factoryd.BoardTask {
+	return factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}}
+}
+
+// replaceCards empties the tasks, their cases and their events, which the
+// approval requests' rows outlive, and writes bts, the rig's t-m among them
+// unless bts name one.
 func (r *rig) replaceCards(t testing.TB, bts ...factoryd.BoardTask) {
 	t.Helper()
-	if _, err := r.pg.DB().Exec(`TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
+	for _, stmt := range []string{
+		`TRUNCATE tasks CASCADE`,
+		`DELETE FROM cases WHERE NOT facts ? 'approval'`,
+		`DELETE FROM events WHERE kind <> 'approval_requested'`,
+	} {
+		if _, err := r.pg.DB().Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
 	}
-	r.cards(t, bts...)
+	r.cards(t, withReviewed(bts)...)
+}
+
+// withReviewed is bts with the rig's t-m, unless bts hold a t-m or a card of
+// its issue.
+func withReviewed(bts []factoryd.BoardTask) []factoryd.BoardTask {
+	m := reviewedCard()
+	if slices.ContainsFunc(bts, func(b factoryd.BoardTask) bool {
+		return b.ID == m.ID || b.Repository == m.Repository && b.IssueNumber == m.IssueNumber
+	}) {
+		return bts
+	}
+	return append([]factoryd.BoardTask{m}, bts...)
+}
+
+// parentsFirst orders bts so a card follows its parent, the rest as given.
+func parentsFirst(bts []factoryd.BoardTask) []factoryd.BoardTask {
+	var out []factoryd.BoardTask
+	pending := slices.Clone(bts)
+	for len(pending) > 0 {
+		n := len(pending)
+		for i := 0; i < len(pending); {
+			p := pending[i].Parent
+			if p == "" || !slices.ContainsFunc(pending, func(b factoryd.BoardTask) bool { return b.ID == p }) {
+				out = append(out, pending[i])
+				pending = slices.Delete(pending, i, i+1)
+				continue
+			}
+			i++
+		}
+		if len(pending) == n {
+			return append(out, pending...)
+		}
+	}
+	return out
+}
+
+// rigWorkflows are the workflows of the rig: a signal is a call in fg.
+type rigWorkflows struct {
+	factoryd.Workflows
+	fg *fakeForgejo
+}
+
+func (w rigWorkflows) Signal(_ context.Context, taskID, name string, sig factoryd.TaskSignal) error {
+	w.fg.mu.Lock()
+	defer w.fg.mu.Unlock()
+	w.fg.calls = append(w.fg.calls, fmt.Sprintf("SIGNAL %s %s %d %d by %s", name, taskID, sig.Revision, sig.Index, sig.Author))
+	return nil
 }
 
 // set writes tasks as cards, those waiting on a human stopped for reason.
@@ -305,4 +400,192 @@ func (r *rig) boardTask(t testing.TB, id string) factoryd.BoardTask {
 		t.Fatal(err)
 	}
 	return bt
+}
+
+// seat opens case c as its task's gates open one, at the human when atHuman,
+// and answers the stored case.
+func (r *rig) seat(t testing.TB, c factoryd.Case, atHuman bool) factoryd.Case {
+	t.Helper()
+	ctx := context.Background()
+	if c.Repository == "" {
+		card, _, err := r.pg.Task(ctx, c.TaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Repository = card.Repository
+	}
+	c.ID, c.Status = 0, ""
+	got, _, err := r.pg.OpenCase(ctx, c)
+	if err != nil {
+		t.Fatalf("case of %s: %v", c.TaskID, err)
+	}
+	if atHuman {
+		if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'at_human', owner_rung = 3, next_wake_at = NULL WHERE id = $1`, got.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got, err = r.pg.CaseByID(ctx, got.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return got
+}
+
+// patch sets columns of card id by SQL: the states the store's methods reach
+// only through a run.
+func (r *rig) patch(t testing.TB, id, set string, args ...any) {
+	t.Helper()
+	if _, err := r.pg.DB().ExecContext(context.Background(), `UPDATE tasks SET `+set+` WHERE id = $1`, append([]any{id}, args...)...); err != nil {
+		t.Fatalf("patch %s: %v", id, err)
+	}
+}
+
+// ownCase is the live case of kind of card id.
+func (r *rig) ownCase(t testing.TB, id string, kind factoryd.CaseKind) factoryd.Case {
+	t.Helper()
+	cs, err := r.pg.OpenCasesOf(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cs {
+		if c.Kind == kind {
+			return c
+		}
+	}
+	t.Fatalf("card %s holds no live %s case: %+v", id, kind, cs)
+	return factoryd.Case{}
+}
+
+// hold puts card id on hold as its human's press does.
+func (r *rig) hold(t testing.TB, id string, h kernel.CardHold) {
+	t.Helper()
+	held, err := r.pg.SetCardHold(context.Background(), id, kernel.CardHold{Reason: h.Reason, Release: h.Release, By: h.By, At: cmp.Or(h.At, time.Now())})
+	if err != nil || !held {
+		t.Fatalf("hold %s: held %v, %v", id, held, err)
+	}
+}
+
+// plan files revision plan of card id and answers its number.
+func (r *rig) plan(t testing.TB, id string, plan json.RawMessage, sha string) int {
+	t.Helper()
+	n, err := r.pg.AddPlanRevision(context.Background(), id, plan, sha)
+	if err != nil {
+		t.Fatalf("plan of %s: %v", id, err)
+	}
+	return n
+}
+
+// endCases ends every live case of card id as its answer does.
+func (r *rig) endCases(t testing.TB, id string) {
+	t.Helper()
+	if _, err := r.pg.DB().ExecContext(context.Background(), `UPDATE cases SET status = 'resolved', resolved_at = now() WHERE task_id = $1 AND status IN ('open', 'at_human')`, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// rewritePlan replaces the plan of revision n of card id.
+func (r *rig) rewritePlan(t testing.TB, id string, n int, plan json.RawMessage) {
+	t.Helper()
+	if _, err := r.pg.DB().ExecContext(context.Background(), `UPDATE plan_revisions SET plan = $3 WHERE task_id = $1 AND revision = $2`, id, n, []byte(plan)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// questions files qs as the questions of revision n of plan id: the planner's
+// first, then the confirmation, each as the plan's filing stores it.
+func (r *rig) questions(t testing.TB, id string, n int, qs ...factoryd.PlanQuestion) {
+	t.Helper()
+	ctx := context.Background()
+	var asked []factoryd.PlanQuestion
+	for _, q := range qs {
+		if q.Kind != factoryd.QuestionConfirmation {
+			asked = append(asked, q)
+		}
+	}
+	if len(asked) > 0 {
+		if _, err := r.pg.PutPlanQuestions(ctx, id, n, asked); err != nil {
+			t.Fatalf("questions of %s: %v", id, err)
+		}
+	}
+	for _, q := range qs {
+		if q.Kind == factoryd.QuestionConfirmation {
+			if _, _, err := r.pg.PutPlanConfirmation(ctx, id, n, q); err != nil {
+				t.Fatalf("confirmation of %s: %v", id, err)
+			}
+		}
+	}
+}
+
+// drop deletes card id with the rows that hang on it.
+func (r *rig) drop(t testing.TB, id string) {
+	t.Helper()
+	if _, err := r.pg.DB().ExecContext(context.Background(), `DELETE FROM tasks WHERE id = $1`, id); err != nil {
+		t.Fatalf("drop %s: %v", id, err)
+	}
+}
+
+// allCards are the stored cards of every project, as the board reads them.
+func (r *rig) allCards(t testing.TB) []factoryd.BoardTask {
+	t.Helper()
+	rows, err := r.pg.DB().QueryContext(context.Background(), `SELECT id FROM tasks ORDER BY created_at, id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var out []factoryd.BoardTask
+	for _, id := range ids {
+		out = append(out, r.boardTask(t, id))
+	}
+	return out
+}
+
+// plansOf are the plans of every revision of card id, oldest first.
+func (r *rig) plansOf(t testing.TB, id string) []json.RawMessage {
+	t.Helper()
+	rows, err := r.pg.DB().QueryContext(context.Background(), `SELECT plan FROM plan_revisions WHERE task_id = $1 ORDER BY revision`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var b []byte
+		if err := rows.Scan(&b); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// withParents is bts with, for each parent a card names that neither bts
+// nor the store holds, a long-finished card of that id: the store refuses a
+// card whose parent it does not hold.
+func (r *rig) withParents(t testing.TB, bts []factoryd.BoardTask) []factoryd.BoardTask {
+	var stubs []factoryd.BoardTask
+	for _, bt := range bts {
+		p := bt.Parent
+		if p == "" || slices.ContainsFunc(bts, func(b factoryd.BoardTask) bool { return b.ID == p }) ||
+			slices.ContainsFunc(stubs, func(b factoryd.BoardTask) bool { return b.ID == p }) {
+			continue
+		}
+		if _, ok, err := r.pg.Task(context.Background(), p); err != nil {
+			t.Fatal(err)
+		} else if ok {
+			continue
+		}
+		long := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+		stubs = append(stubs, factoryd.BoardTask{Task: kernel.Task{ID: p, Kind: "agent", Status: "done", Track: policy.TrackDirect,
+			Repository: bt.Repository, IssueNumber: 900000 + int64(len(stubs)), Objective: "the parent of " + bt.ID, CreatedAt: long, FinishedAt: &long}})
+	}
+	return append(stubs, bts...)
 }

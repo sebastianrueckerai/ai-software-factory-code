@@ -99,13 +99,10 @@ func TestLab(t *testing.T) {
 		if i < 0 {
 			return factoryd.ErrNoCriterion
 		}
-		r.tasks.mu.Lock()
-		defer r.tasks.mu.Unlock()
-		for _, t := range r.tasks.tasks {
+		for _, t := range r.allCards(r.t) {
 			if t.Parent == id && t.PlanKey == "integration" {
-				r.tasks.criteria[t.ID] = append(r.tasks.criteria[t.ID], factoryd.CriterionVerdict{Criterion: cid, Verdict: verdict,
-					Evidence: reason, Kind: p.Criteria[i].Kind, Source: factoryd.CriteriaSourceApprover, DecidedBy: by})
-				return nil
+				return r.pg.PutCriteriaVerdicts(ctx, t.ID, factoryd.CriteriaSourceApprover, by, []factoryd.CriterionVerdict{{Criterion: cid, Verdict: verdict,
+					Evidence: reason, Kind: p.Criteria[i].Kind}})
 			}
 		}
 		return kernel.ErrNotFound
@@ -833,11 +830,8 @@ func (r *rig) seedScene(s labScene) string {
 		labFiles = labPRFiles
 	}
 	labObjects.Unlock()
-	r.tasks.mu.Lock()
-	r.tasks.tasks, r.tasks.chain, r.tasks.deps, r.tasks.plans, r.tasks.questions = s.tasks, s.chain, s.deps, s.plans, s.questions
-	r.tasks.criteria = s.criteria
-	r.tasks.mu.Unlock()
-	r.openCases, r.caseSteps, r.caseAsks, r.briefs, r.roomFacts = s.cases, s.steps, s.asks, s.briefs, s.room
+	askRows := r.seedStore(s)
+	r.briefs, r.roomFacts = s.briefs, s.room
 	// the lab's intake: an issue filed on the repository is the card after
 	// the scene's highest, in the lane its labels ask for
 	var highest int64
@@ -869,9 +863,7 @@ func (r *rig) seedScene(s labScene) string {
 		default:
 			t.Status, t.Track, t.TrackOpen = "queued", track, open
 		}
-		r.tasks.mu.Lock()
-		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: t})
-		r.tasks.mu.Unlock()
+		r.cards(r.t, factoryd.BoardTask{Task: t})
 		return highest
 	}
 	r.fg.mu.Unlock()
@@ -882,6 +874,14 @@ func (r *rig) seedScene(s labScene) string {
 	}
 	for _, q := range s.approvals {
 		r.request(r.t, q)
+	}
+	for key, qs := range s.questions {
+		id, _, _ := strings.Cut(key, " ")
+		waiting := slices.ContainsFunc(s.tasks, func(b factoryd.BoardTask) bool { return b.ID == id && b.Status == "waiting-human" })
+		filed := slices.ContainsFunc(s.approvals, func(q factoryd.ApprovalRequest) bool { return q.TaskID == id && q.Kind == factoryd.ApprovalPlan })
+		if len(qs) > 0 && waiting && !filed {
+			r.request(r.t, factoryd.ApprovalRequest{ID: 9000 + int64(len(s.approvals)), Kind: factoryd.ApprovalPlan, TaskID: id, Project: repository, Status: "pending"})
+		}
 	}
 	labObjects.Lock()
 	clear(r.objects)
@@ -901,6 +901,7 @@ func (r *rig) seedScene(s labScene) string {
 			panic(err)
 		}
 	}
+	askRows()
 	r.chat.mu.Lock()
 	r.chat.msgs, r.chat.started, r.chat.proposals, r.chat.next = map[string][]factoryd.ChatMessage{}, nil, nil, int64(len(s.chat))
 	r.chat.titles, r.chat.seen, r.chat.cleared, r.chat.summaries, r.chat.compacts =
@@ -1687,7 +1688,7 @@ func criteriaScene(now time.Time) labScene {
 	slices.Sort(marks)
 	ran := labEvent(1344, kernel.EventCriteriaGateRun, "factoryd", kernel.ViaFactoryd, now.Add(-5*time.Minute),
 		map[string]any{"task": integ.ID, "pr": 0, "cards": "rev 0 " + strings.Join(marks, " "), "outcome": "ran"})
-	return withRequestCases(labScene{
+	return (labScene{
 		tasks:  []factoryd.BoardTask{{Task: plan}, {Task: found}, {Task: integ}},
 		events: []kernel.Event{ran},
 		plans:  map[string][]factoryd.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 0, Plan: planJSON, SHA256: "sha-lab", CreatedAt: now.Add(-30 * time.Hour)}}},
@@ -1705,27 +1706,12 @@ func criteriaScene(now time.Time) labScene {
 	})
 }
 
-// withRequestCases is scene s with the case each of its pending requests
-// opens, as openRequestCase opens it, so its card asks on its pages.
-func withRequestCases(s labScene) labScene {
-	s.cases = map[string][]factoryd.Case{}
-	for _, a := range s.approvals {
-		k, err := factoryd.RequestCase(a)
-		if err != nil {
-			panic(err)
-		}
-		k.ID, k.Status = 7000+a.ID, factoryd.CaseAtHuman
-		s.cases[a.TaskID] = append(s.cases[a.TaskID], k)
-	}
-	return s
-}
-
 // humanScene is humanRig's board, pages_ok's artifact one unbroken line
 // of 300 characters, its human promises each asking on its page.
 func humanScene(time.Time) labScene {
 	s := humanBoard()
 	s.objects[factoryd.ArtifactKey("t-int", "pages_ok")] = pagesOK(strings.Repeat("smallmediumlarge", 19)[:300])
-	return withRequestCases(s)
+	return s
 }
 
 // historyScene is the idle board after a busy week: 320 more cards
@@ -2157,4 +2143,178 @@ func roomChatScene(now time.Time) labScene {
 	s.room = map[string]factoryd.CaseFacts{chat.ID: {BudgetEUR: chat.BudgetEUR, SpentEUR: chat.SpentEUR, LeftEUR: chat.Left(), MonthLeftEUR: 120 - s.spend}}
 	s.drawer = k.ID
 	return s
+}
+
+// seedStore replaces the store's cards, plans, questions, criteria, chain
+// rows and cases with scene s's. A case keeps the id the scene gives it.
+func (r *rig) seedStore(s labScene) (askRows func()) {
+	t := r.t
+	ctx := context.Background()
+	for _, stmt := range []string{`TRUNCATE tasks CASCADE`, `DELETE FROM cases`, `TRUNCATE chain_runs`,
+		`DELETE FROM events WHERE kind IN ('question_asked', 'analysis_attached')`} {
+		if _, err := r.pg.DB().ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	bts := withReviewed(s.tasks)
+	r.writeCards(t, bts...)
+	for id, on := range s.deps {
+		if err := r.pg.AddTaskDeps(ctx, id, on); err != nil {
+			t.Fatalf("deps of %s: %v", id, err)
+		}
+	}
+	for id, revs := range s.plans {
+		for _, rev := range revs {
+			r.plan(t, id, rev.Plan, rev.SHA256)
+		}
+	}
+	for key, qs := range s.questions {
+		id, rev, _ := strings.Cut(key, " ")
+		n, err := strconv.Atoi(rev)
+		if err != nil {
+			t.Fatalf("questions %q: %v", key, err)
+		}
+		r.questions(t, id, n, qs...)
+	}
+	for id, rows := range s.criteria {
+		for _, source := range []string{factoryd.CriteriaSourceReview, factoryd.CriteriaSourceApprover} {
+			var of []factoryd.CriterionVerdict
+			for _, v := range rows {
+				if cmp.Or(v.Source, factoryd.CriteriaSourceReview) == source {
+					of = append(of, v)
+				}
+			}
+			if len(of) > 0 {
+				if err := r.pg.PutCriteriaVerdicts(ctx, id, source, of[0].DecidedBy, of); err != nil {
+					t.Fatalf("criteria of %s: %v", id, err)
+				}
+			}
+		}
+	}
+	for key, f := range s.chain {
+		repository, n, _ := strings.Cut(key, " ")
+		pr, err := strconv.ParseInt(n, 10, 64)
+		if err != nil {
+			t.Fatalf("chain %q: %v", key, err)
+		}
+		r.chainRows(t, repository, pr, f)
+	}
+	for _, cs := range s.cases {
+		for _, c := range cs {
+			r.seatAt(t, c)
+		}
+	}
+	for id, steps := range s.steps {
+		for _, st := range steps {
+			st.CaseID = id
+			if _, err := r.pg.AppendCaseStep(ctx, st); err != nil {
+				t.Fatalf("step of case %d: %v", id, err)
+			}
+		}
+	}
+	for _, bt := range bts {
+		if bt.Status == "waiting-human" && bt.Track != policy.TrackPlan && len(s.cases[bt.ID]) == 0 && bt.Question == nil && bt.Kind == "human" {
+			r.ask(t, bt)
+		}
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `SELECT setval('cases_id_seq', GREATEST((SELECT max(id) FROM cases), 1))`); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		var asked []factoryd.Case
+		for _, cs := range s.cases {
+			asked = append(asked, cs...)
+		}
+		slices.SortFunc(asked, func(a, b factoryd.Case) int { return s.asks[a.ID].At.Compare(s.asks[b.ID].At) })
+		for _, c := range asked {
+			r.askRow(t, c, s.asks[c.ID])
+		}
+	}
+}
+
+// chainRows writes the chain rows of pull request pr as facts f says.
+func (r *rig) chainRows(t testing.TB, repository string, pr int64, f factoryd.ChainFacts) {
+	t.Helper()
+	ctx := context.Background()
+	if err := r.pg.RecordChainRun(ctx, repository, pr, "carry-sha", f.CarryRun, f.CarryRun, f.CarryStatus); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE chain_runs SET updated_at = $3 WHERE repository = $1 AND pr_number = $2`, repository, pr, f.CarryAt); err != nil {
+		t.Fatal(err)
+	}
+	if f.HeadRun == 0 {
+		return
+	}
+	if err := r.pg.RecordChainHead(ctx, repository, "head-sha", f.HeadRun, f.HeadRun, f.HeadStatus); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE chain_runs SET updated_at = $2, rerun_at = $3, dismissed_at = $4 WHERE repository = $1 AND pr_number = 0`, repository, f.HeadAt,
+		nullTime(f.RerunAt), nullTime(map[bool]time.Time{true: f.HeadAt}[f.Dismissed])); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func nullTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+// seatAt seats scene case c at the id the scene gives it, with the card
+// editor's edit.
+func (r *rig) seatAt(t testing.TB, c factoryd.Case) {
+	t.Helper()
+	ctx := context.Background()
+	atHuman := c.Status == factoryd.CaseAtHuman
+	want := c.ID
+	db := r.pg.DB()
+	if _, err := db.ExecContext(ctx, `SELECT setval('cases_id_seq', $1, false)`, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.seat(t, c, atHuman); got.ID != want {
+		t.Fatalf("case %d opened as %d", want, got.ID)
+	}
+	if !c.OpenedAt.IsZero() {
+		if _, err := db.ExecContext(ctx, `UPDATE cases SET opened_at = $2 WHERE id = $1`, want, c.OpenedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.Edit != nil {
+		edit, _ := json.Marshal(c.Edit)
+		if _, err := db.ExecContext(ctx, `UPDATE cases SET edit = $2 WHERE id = $1`, want, edit); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// askRow records the ask row of case c, and the analysis attached to it.
+func (r *rig) askRow(t testing.TB, c factoryd.Case, ask factoryd.CaseAsk) {
+	t.Helper()
+	ctx := context.Background()
+	want := c.ID
+	if ask.At.IsZero() && ask.Detail == nil {
+		return
+	}
+	detail := maps.Clone(ask.Detail)
+	if detail == nil {
+		detail = map[string]any{}
+	}
+	detail["case_id"] = want
+	card, _, err := r.pg.Task(ctx, c.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.pg.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: card.IssueNumber, At: ask.At,
+		Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail})
+	if err != nil || id == 0 {
+		t.Fatalf("ask of case %d: %v", want, err)
+	}
+	if ask.Analysis != "" {
+		if _, err := r.pg.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, At: ask.At,
+			Kind: kernel.EventAnalysisAttached, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
+			Detail: map[string]any{"case_id": want, "found": strings.TrimPrefix(ask.Analysis, "The project agent found: ")}}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

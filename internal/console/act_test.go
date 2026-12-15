@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,15 +20,13 @@ import (
 )
 
 // caseCard files agent card t-e on sf/code, waiting on a human for the
-// agent's ask on #13, with its live cases: 5, at the human, and the merge
-// case 9, which its own door answers.
-func caseCard(r *rig) {
-	r.tasks.set(factoryd.AgentAsks+"Use a replica?", kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
+// agent's ask on #13, with its live cases: the ask's, at the human, and a
+// merge case, which its own door answers.
+func caseCard(t testing.TB, r *rig) {
+	t.Helper()
+	r.set(t, factoryd.AgentAsks+"Use a replica?", kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
 		IssueNumber: 13, BudgetEUR: 2})
-	r.openCases = map[string][]factoryd.Case{"t-e": {
-		{ID: 5, TaskID: "t-e", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman},
-		{ID: 9, TaskID: "t-e", Kind: factoryd.CaseMergeApproval, Status: factoryd.CaseOpen},
-	}}
+	r.seat(t, factoryd.Case{TaskID: "t-e", Kind: factoryd.CaseMergeApproval}, false)
 }
 
 // actedOnce is the rig's one Act call with its Post dropped, so it
@@ -65,8 +64,10 @@ func TestWordsAloneRaiseNoSpendLimit(t *testing.T) {
 	for limit, money := range map[float64]bool{4.5: false, 5: true} {
 		r := newRig(t)
 		ck, s := r.loggedIn(t)
-		caseCard(r)
-		r.openCases["t-e"][0].Kind = factoryd.CaseSessionCap
+		caseCard(t, r)
+		if _, err := r.pg.DB().Exec(`UPDATE cases SET kind = 'session_cap' WHERE task_id = 't-e' AND status = 'at_human'`); err != nil {
+			t.Fatal(err)
+		}
 		r.roomFacts = map[string]factoryd.CaseFacts{"t-e": {Kind: factoryd.CaseSessionCap, Attempts: 3, SessionCap: 3, AgentTimeS: 42 * 60, AgentTimeCapS: 60 * 60,
 			SpentEUR: 3.6, BudgetEUR: 4.1, LeftEUR: 0.5, FloorEUR: 0.3, CeilingEUR: limit, MonthLeftEUR: 50}}
 		if rec := r.do(post("/tasks/t-e/answer", url.Values{"csrf": {s.csrf}, "answer": {"use the replica"}}), ck); rec.Code != http.StatusSeeOther {
@@ -102,7 +103,6 @@ func roomRig(t *testing.T, level string, cards ...roomCard) (*rig, *realAct, map
 	r := newRig(t)
 	ra := newRealRunner(t, level)
 	cases := map[string]int64{}
-	var tasks []kernel.Task
 	for _, k := range cards {
 		card := k.task
 		card.Kind, card.Track, card.Process, card.Objective = "agent", policy.TrackDirect, "maintenance", "Speed up the board."
@@ -113,7 +113,6 @@ func roomRig(t *testing.T, level string, cards ...roomCard) (*rig, *realAct, map
 		if _, err := ra.pg.DB().ExecContext(ctx, `UPDATE tasks SET attempts = $2, agent_time_ns = $3 WHERE id = $1`, card.ID, k.attempts, int64(k.agentTime)); err != nil {
 			t.Fatal(err)
 		}
-		tasks = append(tasks, card)
 		if k.stop == "" {
 			continue
 		}
@@ -132,7 +131,6 @@ func roomRig(t *testing.T, level string, cards ...roomCard) (*rig, *realAct, map
 		}
 		cases[card.ID] = c.ID
 	}
-	r.tasks.set("", tasks...)
 	ra.wire(r, "", false)
 	return r, ra, cases
 }
@@ -157,15 +155,15 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 		acts int
 	}{{"alice", 0}, {"sebastian", 2}} {
 		r := newRig(t)
-		r.openCases = map[string][]factoryd.Case{"t-g": {{ID: 91, TaskID: "t-g", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman,
-			Facts: roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = factoryd.CaseGateStop, "review", 1 })}}}
-		r.tasks.tasks = append(r.tasks.tasks,
-			factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
+		r.replaceCards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
+		gateFacts := roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = factoryd.CaseGateStop, "review", 1 })
+		seated := seatAsk(t, r, "t-g", factoryd.CaseGateStop, gateFacts)
 		r.fg.user, r.repoWriters["sf/code"] = tc.who, []string{"sebastian", "alice"}
 		r.forgetWriters()
 		ck, s := r.loggedIn(t)
-		press := r.do(post("/tasks/t-g/resolve", url.Values{"csrf": {s.csrf}, "case_id": {"91"}, "action": {factoryd.ActExtend},
+		press := r.do(post("/tasks/t-g/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(seated.ID, 10)}, "action": {factoryd.ActExtend},
 			"extend.sessions": {"1"}, "extend.money": {"yes"}}), ck)
+		again := seatAsk(t, r, "t-g", factoryd.CaseGateStop, gateFacts)
 		_, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-g", Sessions: 1, Money: true, Text: "Go on"})
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		trn := &turn{c: r.c, r: req.WithContext(context.WithValue(req.Context(), ctxKey{}, s)),
@@ -184,9 +182,9 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 		if len(r.acted) != tc.acts {
 			t.Fatalf("%s: Act took %+v, want %d answers", tc.who, r.acted, tc.acts)
 		}
-		for _, in := range r.acted {
-			if in.Rung != 3 || in.CaseID != 91 || in.Res.Action != factoryd.ActExtend || in.Res.Args["sessions"] != 1 || in.Res.Args["money"] != true {
-				t.Errorf("%s: Act took %+v, want the human's room of 1 session's worth with its money on case 91", tc.who, in)
+		for i, in := range r.acted {
+			if in.Rung != 3 || in.CaseID != []int64{seated.ID, again.ID}[i] || in.Res.Action != factoryd.ActExtend || in.Res.Args["sessions"] != 1 || in.Res.Args["money"] != true {
+				t.Errorf("%s: Act took %+v, want the human's room of 1 session's worth with its money on its case", tc.who, in)
 			}
 		}
 	}

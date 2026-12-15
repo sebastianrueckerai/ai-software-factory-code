@@ -28,16 +28,13 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 		{Key: "foundation", Role: "foundation", Title: "Foundation"},
 		{Key: "links-api", Role: "feature", Title: "Links API"},
 	}})
-	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
+	r.replaceCards(t,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
 			Repository: "sf/code", IssueNumber: 3}},
-		{Task: kernel.Task{ID: "t-card", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
-			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "links-api", PlanRevision: 1, PRNumber: 9}},
-	}
-	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {
-		{TaskID: "t-plan", Revision: 1, Plan: both, SHA256: "sha-1"},
-		{TaskID: "t-plan", Revision: 2, Plan: foundation, SHA256: "sha-2"},
-	}}
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-card", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "links-api", PlanRevision: 1, PRNumber: 9}})
+	r.plan(t, "t-plan", both, "sha-1")
+	r.plan(t, "t-plan", foundation, "sha-2")
 	r.request(t, factoryd.ApprovalRequest{ID: 31, Kind: factoryd.ApprovalMerge, TaskID: "t-card",
 		Project: "sf/code", PRNumber: 9, Status: "pending", Spec: json.RawMessage(`{"head_sha":"b7e04c19d2a3"}`)})
 	var merged []string
@@ -46,7 +43,7 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 		return nil
 	}
 	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-card/resolve", askForm(s.csrf, 31, factoryd.ActApproveMerge)), ck)
+	rec := r.do(post("/tasks/t-card/resolve", r.askForm(t, s.csrf, 31, factoryd.ActApproveMerge)), ck)
 	want := "The plan's revision 2 drops the card links-api, so it cannot merge, and “Send it back” is its answer."
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) {
 		t.Fatalf("a dropped card's approve = %d %q", rec.Code, rec.Body.String())
@@ -56,8 +53,8 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 	}
 
 	// revision 2 keeps the card verbatim: the approve goes through
-	r.tasks.plans["t-plan"][1].Plan = kept
-	rec = r.do(post("/tasks/t-card/resolve", askForm(s.csrf, 31, factoryd.ActApproveMerge)), ck)
+	r.rewritePlan(t, "t-plan", 2, kept)
+	rec = r.do(post("/tasks/t-card/resolve", r.askForm(t, s.csrf, 31, factoryd.ActApproveMerge)), ck)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("a kept card's approve = %d %q", rec.Code, rec.Body.String())
 	}
@@ -66,8 +63,8 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 	}
 
 	// a revision that cannot be read refuses, and names what to do
-	r.tasks.plans["t-plan"][0].Plan = json.RawMessage(`{"cards":`)
-	rec = r.do(post("/tasks/t-card/resolve", askForm(s.csrf, 31, factoryd.ActApproveMerge)), ck)
+	r.rewritePlan(t, "t-plan", 1, json.RawMessage(`{"cards":"none"}`))
+	rec = r.do(post("/tasks/t-card/resolve", r.askForm(t, s.csrf, 31, factoryd.ActApproveMerge)), ck)
 	if want := "The plan's revisions could not be read. Press the answer again, and if it fails again, send the plan back to the planner."; rec.Code != http.StatusInternalServerError ||
 		!strings.Contains(rec.Body.String(), want) {
 		t.Fatalf("an unreadable revision's approve = %d %q", rec.Code, rec.Body.String())

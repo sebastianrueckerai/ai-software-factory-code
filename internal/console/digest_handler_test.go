@@ -23,14 +23,17 @@ func TestCardLifeFoldReadsTheDigestAndTheOpenCases(t *testing.T) {
 			{N: 3, At: at.Add(2 * time.Hour), Kind: "handover", Outcome: "Fix the vet finding first.", Count: 1},
 		}}, nil
 	}
-	r.openCases = map[string][]factoryd.Case{"t-c": {
-		{ID: 4, TaskID: "t-c", Kind: factoryd.CaseGateStop},
-		{ID: 9, TaskID: "t-c", Kind: factoryd.CaseSessionCap},
-		{ID: 11, TaskID: "t-c", Kind: factoryd.CaseBudgetFloor},
-	}}
-	r.caseSteps = map[int64][]factoryd.CaseStep{
-		4: {{Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepHandedUp, Found: "the review & the tests disagree"}},
-		9: {{Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}, {Rung: 3, Actor: "sebastian", Outcome: factoryd.StepInProgress}},
+	gate := r.seat(t, factoryd.Case{TaskID: "t-c", Kind: factoryd.CaseGateStop}, false)
+	cap := r.seat(t, factoryd.Case{TaskID: "t-c", Kind: factoryd.CaseSessionCap}, false)
+	r.seat(t, factoryd.Case{TaskID: "t-c", Kind: factoryd.CaseBudgetFloor}, false)
+	for _, st := range []factoryd.CaseStep{
+		{CaseID: gate.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepHandedUp, Found: "the review & the tests disagree"},
+		{CaseID: cap.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp},
+		{CaseID: cap.ID, Rung: 3, Actor: "sebastian", Outcome: factoryd.StepInProgress},
+	} {
+		if _, err := r.pg.AppendCaseStep(t.Context(), st); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ak, _ := memberLogin(t, r, "alice")
 	rec := getPage(r, ak, "/tasks/t-c/digest")

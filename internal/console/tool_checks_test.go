@@ -6,8 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -113,19 +114,8 @@ func TestAWriteIsCheckedAtItsOffer(t *testing.T) {
 // change and the fitting action. The tools are edit, hold_card, release_hold, tell_card,
 // routine_write, routine_delete, github_export and answer.
 func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
-	change := func(r *rig, id string, f func(*kernel.Task)) {
-		r.tasks.mu.Lock()
-		defer r.tasks.mu.Unlock()
-		for i := range r.tasks.tasks {
-			if r.tasks.tasks[i].ID == id {
-				f(&r.tasks.tasks[i].Task)
-			}
-		}
-	}
 	ask := func(id factoryd.CaseKind) func(r *rig) {
-		return func(r *rig) {
-			r.openCases = map[string][]factoryd.Case{"t-e": {{ID: 5, TaskID: "t-e", Kind: id, Status: factoryd.CaseAtHuman}}}
-		}
+		return func(r *rig) { seatAsk(r.t, r, "t-e", id, nil) }
 	}
 	nightly := policy.Routine{Name: "nightly", Title: "Nightly check", Why: "The build breaks at night.", Files: policy.FilesReport,
 		Schedule: []policy.Trigger{{Cron: "0 6 * * *"}}}
@@ -155,25 +145,25 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 		want    string
 	}{
 		{"edit", nil, "edit", toolInput{TaskID: "t-a", Summary: "The endpoints and their tests."}, "",
-			func(r *rig) { change(r, "t-a", func(k *kernel.Task) { k.Objective = "Add the API and its tests." }) },
+			func(r *rig) { r.patch(r.t, "t-a", `objective = $2`, "Add the API and its tests.") },
 			"Card #21's brief changed since the offer. Read the card, then offer the edit again."},
 		{"hold_card after another hold", nil, "hold_card", toolInput{TaskID: "t-a", Reason: "The schema waits."}, "none",
 			func(r *rig) {
-				r.tasks.setHold("t-a", &kernel.CardHold{Reason: "The schema is late.", By: "ada", At: time.Now()})
+				r.hold(r.t, "t-a", kernel.CardHold{Reason: "The schema is late.", By: "ada"})
 			},
 			"Card #21's hold changed since the offer: it is held now for “The schema is late.”" + holdMoved},
 		{"release_hold after another hold",
 			func(r *rig) {
-				r.tasks.setHold("t-a", &kernel.CardHold{Reason: "The schema waits.", By: "ada", At: time.Now()})
+				r.hold(r.t, "t-a", kernel.CardHold{Reason: "The schema waits.", By: "ada"})
 			},
 			"release_hold", toolInput{TaskID: "t-a"}, "",
 			func(r *rig) {
-				r.tasks.setHold("t-a", &kernel.CardHold{Reason: "The schema is late.", By: "ada", At: time.Now()})
+				r.hold(r.t, "t-a", kernel.CardHold{Reason: "The schema is late.", By: "ada"})
 			},
 			"Card #21's hold changed since the offer: it is held now for “The schema is late.”" + holdMoved},
 		{"tell_card after the card ran", ask(factoryd.CaseAgentEscalate), "tell_card", toolInput{TaskID: "t-e", Text: "Use one replica."},
-			kernel.EventQuestionAnswered + " 5",
-			func(r *rig) { change(r, "t-e", func(k *kernel.Task) { k.Status = "running" }) },
+			kernel.EventQuestionAnswered + " {ask}",
+			func(r *rig) { r.patch(r.t, "t-e", `status = $2`, "running") },
 			"Card #13 runs an agent session now, or waits on another request or question, so the text would go elsewhere than the offer said. Offer tell_card again."},
 		{"routine_write after the file changed", withRoutine, "routine_write",
 			toolInput{Name: nightly.Name, Title: nightly.Title, Why: nightly.Why, Files: nightly.Files, Schedule: nightly.Schedule}, heldRoutine(nightly),
@@ -183,13 +173,11 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 		{"github_export after another export", export("acme/old", factoryd.ModeMirror), "github_export", toolInput{Remote: "acme/app"}, "acme/old mirror",
 			export("acme/new", factoryd.ModePullRequests),
 			"The export of ai-software-factory-code changed since the offer: it exports to acme/new in mode pull_requests now. Read the projects page, then offer the export again."},
-		{"answer after another ask", ask(factoryd.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "5",
-			func(r *rig) {
-				r.openCases["t-e"] = append(r.openCases["t-e"], factoryd.Case{ID: 12, TaskID: "t-e", Kind: factoryd.CaseFindingsRepeated, Status: factoryd.CaseAtHuman})
-			},
+		{"answer after another ask", ask(factoryd.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "{ask}",
+			func(r *rig) { r.seat(r.t, factoryd.Case{TaskID: "t-e", Kind: factoryd.CaseFindingsRepeated}, true) },
 			"Card #13 asks another question since the offer: “The review keeps raising the same findings. How should the card go on?”. Read the card, then offer the answer again."},
-		{"answer after the ask ended", ask(factoryd.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "5",
-			func(r *rig) { r.openCases["t-e"] = nil },
+		{"answer after the ask ended", ask(factoryd.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "{ask}",
+			func(r *rig) { r.endCases(r.t, "t-e") },
 			"Card #13 asks nothing since the offer. Read the card, then offer the action its state needs."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -208,7 +196,11 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 				t.Fatalf("%s's offer: %v", tc.tool, err)
 			}
 			if tc.seen != "" {
-				equal(t, "the state the offer holds", tc.in.Seen, tc.seen)
+				c, err := r.pg.NewestAskCase(t.Context(), "t-e")
+				if err != nil {
+					t.Fatal(err)
+				}
+				equal(t, "the state the offer holds", tc.in.Seen, strings.ReplaceAll(tc.seen, "{ask}", strconv.FormatInt(c.ID, 10)))
 			}
 			tc.move(r)
 			_, _, err := runWriteOn(tool, sturn("member"), tc.in)

@@ -54,10 +54,9 @@ func pageFixture(t *testing.T, r *rig) {
 		factoryd.Alert{ID: 4, Kind: "escalation", Source: "agent", TaskID: "t-m", RaisedAt: time.Date(2026, 10, 8, 6, 0, 0, 0, time.UTC),
 			Verdict: factoryd.VerdictSameCause, ResolvedBy: "sebastian", Detail: map[string]any{"same_as": "t-n"}},
 	)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued",
+	r.drop(t, "t-n")
+	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued",
 		Track: policy.TrackDirect, Repository: "sf/code", Objective: "Tidy the docs."}})
-	r.tasks.mu.Unlock()
 	r.resources.rows = []cloudres.Resource{
 		{ID: 14, Kind: cloudres.KindFirewall, Repo: "sf/code", OwnerRef: "t-res", State: cloudres.StateLive, HoldID: 7,
 			Lifetime: cloudres.LifetimeLease, LeaseExpires: time.Now().Add(time.Hour)},
@@ -158,7 +157,7 @@ func TestChatClusterFactsWindowNeedsTheFactorysAccess(t *testing.T) {
 	members(r)
 	r.ledger.files = map[string]policy.ProjectConfig{"demo": {Repository: "demo/demo", MergeRule: "human", Objects: "factory",
 		Agents: "coder", Process: "maintenance"}}
-	r.tasks.set("", kernel.Task{ID: "t-dm", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
+	r.set(t, "", kernel.Task{ID: "t-dm", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "maintenance",
 		Repository: "demo/demo", IssueNumber: 3, Objective: "Fix the login."})
 	r.objects["sessions/t-dm/timeline.jsonl"] = []byte(readsTimeline)
 	r.deaths = map[[2]string]kube.DeathRecord{{"t-dm", "s-1"}: {Class: kube.DeathPlatform, Rule: kube.RuleGuardKill,
