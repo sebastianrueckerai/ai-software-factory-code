@@ -188,37 +188,6 @@ func TestAWakeTurnRecordsItsReadsAndBooksItsOwnCost(t *testing.T) {
 	}
 }
 
-// A rung 2 answer in a wake turn (built as StartWake builds it) records the
-// turn's reads on its step: Act gets them with the answer and the turn notes
-// the case it ended. A human's answer carries none.
-func TestRungTwoAnswerCarriesTheWakeTurnsReads(t *testing.T) {
-	r := newRig(t)
-	caseCard(r)
-	p, ok, err := r.c.projectOf(t.Context(), "ai-software-factory-code")
-	if err != nil || !ok {
-		t.Fatalf("project: %v %v", ok, err)
-	}
-	trn, err := r.c.wakeTurn(t.Context(), p, "sebastian", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	task, _, _ := r.c.cfg.Tasks.Task(t.Context(), "t-e")
-	trn.noteRead("card_facts", `{"task_id":"13"}`, 10)
-	a := trn.a
-	a.decider = "agent"
-	if _, err := r.c.callActWork(t.Context(), a, task, 5, factoryd.Resolution{Action: factoryd.ActSuccessor, Note: "x"}, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	a.decider = "member"
-	if _, err := r.c.callActWork(t.Context(), a, task, 5, factoryd.Resolution{Action: factoryd.ActNote, Note: "y"}, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	reads := []factoryd.CaseRead{{Tool: "card_facts", Args: `{"task_id":"13"}`, Bytes: 10}}
-	if len(r.acted) != 2 || r.acted[0].Rung != 2 || !reflect.DeepEqual(r.acted[0].Read, reads) || r.acted[1].Rung != 3 || r.acted[1].Read != nil {
-		t.Fatalf("Act calls = %+v, want the agent's with the reads on rung 2 and the human's with none", r.acted)
-	}
-}
-
 // Only the Waker's answer on a case, and its room for the card's live case, skip
 // the chat's confirm list. A human's turn or a refill's resume proposes them, as
 // do the Waker's answer with no case and its other tools.
@@ -383,87 +352,6 @@ func TestAHeldHumanCardTakesOnlyRungTwosAnswerBeforeItsFace(t *testing.T) {
 	if len(r.acted) != 1 || r.acted[0].Rung != 2 || r.acted[0].Res.Action != factoryd.AnswerCheckAgain || len(r.closed) != 1 ||
 		!strings.HasPrefix(r.closed[0], "t-stall by ") || len(r.fg.patched) != 0 {
 		t.Fatalf("Act calls %+v, closed %v, patched %v; want rung 2's check_again closing the card with no forge call", r.acted, r.closed, r.fg.patched)
-	}
-}
-
-// Every model call the turn makes counts, not only the main stream. A wake whose
-// first call is refused for its context compacts the thread and answers on a
-// third, and the case's rung 2 step gets the cost of both.
-func TestAWakeTurnBooksItsCompactionCallToo(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, n := range []string{"a", "b", "c"} {
-		for _, m := range []factoryd.ChatMessage{{Role: "user", Content: n + "1"}, {Role: "assistant", Content: n + "2"}} {
-			m.Conversation = conv
-			if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	var booked []float64
-	r.c.cfg.AddStepCost = func(_ context.Context, id int64, rung int, eur float64) error {
-		booked = append(booked, eur)
-		return nil
-	}
-	g.compactCosts = []float64{0.2}
-	g.replies = [][]string{{refuseContext}, {say("Looked."), usage(0.1)}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, 7); err != nil {
-		t.Fatalf("StartWake: %v", err)
-	}
-	if len(booked) != 1 || booked[0] < 0.299 || booked[0] > 0.301 {
-		t.Fatalf("booked %v, want 0.30 EUR: the compaction's 0.20 and the answer's 0.10", booked)
-	}
-}
-
-// threadOf is the thread header of inbox conversation conv of login.
-func threadOf(login string, conv int64) string {
-	return "sf/code:" + login + ":" + strconv.FormatInt(conv, 10)
-}
-
-// Two wake turns at once, on two threads, each case gets only its own turn's
-// cost: 0.40 EUR for case 7 and 0.10 EUR for case 8.
-func TestTwoWakeTurnsAtOnceBookTheirOwnCosts(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	a, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := chat.EnsureInbox(t.Context(), "sf/code", "morgan")
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.threadReplies = map[string][][]string{
-		threadOf("sebastian", a): {{say("A looked."), usage(0.4)}},
-		threadOf("morgan", b):    {{say("B looked."), usage(0.1)}},
-	}
-	var mu sync.Mutex
-	booked := map[int64]float64{}
-	r.c.cfg.AddStepCost = func(_ context.Context, id int64, _ int, eur float64) error {
-		mu.Lock()
-		defer mu.Unlock()
-		booked[id] += eur
-		return nil
-	}
-	var wg sync.WaitGroup
-	for _, w := range []struct {
-		login string
-		conv  int64
-		id    int64
-	}{{"sebastian", a, 7}, {"morgan", b, 8}} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", w.login, w.conv, kernel.EventCaseClimbed, "Wake.", nil, w.id); err != nil {
-				t.Errorf("StartWake: %v", err)
-			}
-		}()
-	}
-	wg.Wait()
-	if len(booked) != 2 || booked[7] < 0.399 || booked[7] > 0.401 || booked[8] < 0.099 || booked[8] > 0.101 {
-		t.Fatalf("booked %v, want 0.40 on case 7 and 0.10 on case 8", booked)
 	}
 }
 

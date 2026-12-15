@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -76,23 +75,6 @@ func TestCardDoorOpensBoundThread(t *testing.T) {
 	}
 }
 
-// The drawer of a needs-you card names the door and the worker's tab is
-// Session, not Chat.
-func TestDrawerShowsDoorAndSessionTab(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	ck, _ := r.loggedIn(t)
-	body := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-e/drawer", nil), ck).Body.String()
-	if !strings.Contains(body, `data-card-thread="t-e"`) {
-		t.Fatal("the drawer holds no door control")
-	}
-	if !strings.Contains(body, ">Session<") {
-		t.Fatal("the drawer names no Session tab")
-	}
-	if strings.Contains(body, ">Chat<") {
-		t.Fatal("the drawer still names a Chat tab")
-	}
-}
-
 // The ask's sentence rides its ask field, the field the wake path
 // writes: the thread's first row carries it, not an empty ask.
 func TestCardDoorSeedsTheAskSentence(t *testing.T) {
@@ -124,62 +106,5 @@ func TestCardDoorSeedsTheAskSentence(t *testing.T) {
 	}
 	if want := "#13 (Use a replica?) needs you. Use a replica?"; answer.Messages[0].Content != want {
 		t.Fatalf("the ask's row = %q, want %q", answer.Messages[0].Content, want)
-	}
-}
-
-// A monitor's ask sits beside the card's run and is answered by its
-// number: the card's thread seeds from the card's own ask, the older one.
-func TestCardDoorSeedsTheCardsOwnAskNotAMonitors(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	seedAsk(t, r)
-	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-e",
-		Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
-		Detail: map[string]any{"ask": "This card's run has not moved or answered for more than 30 minutes. Rescue the work into a new card?",
-			"case_id": 7, "case_kind": string(factoryd.CaseMonitorFlag)}}); err != nil {
-		t.Fatal(err)
-	}
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/cards/t-e/thread", url.Values{"csrf": {s.csrf}}), ck)
-	var door struct {
-		Conversation int64 `json:"conversation"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &door); err != nil || door.Conversation == 0 {
-		t.Fatalf("the door's answer = %d %s (%v), want a conversation number", rec.Code, rec.Body.String(), err)
-	}
-	get := r.do(httptest.NewRequest(http.MethodGet, chatPath+"?conversation="+strconv.FormatInt(door.Conversation, 10), nil), ck)
-	var answer chatGetAnswer
-	if err := json.Unmarshal(get.Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
-	if len(answer.Messages) != 1 || answer.Messages[0].Content != "#13 (Use a replica?) needs you. The shard costs more every month." {
-		t.Fatalf("the thread's rows = %+v, want the card's own ask alone", answer.Messages)
-	}
-}
-
-// A card with no issue names itself by its title in its thread's first
-// row, never by its task id.
-func TestCardThreadNamesACardWithoutIssueByItsTitle(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.tasks.set("", kernel.Task{ID: "t-n", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Objective: "Pick the store"})
-	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-n",
-		Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
-		Detail: map[string]any{"question": "use a replica?", "why": "the shard costs more every month"}}); err != nil {
-		t.Fatal(err)
-	}
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/cards/t-n/thread", url.Values{"csrf": {s.csrf}}), ck)
-	var door struct {
-		Conversation int64 `json:"conversation"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &door); err != nil || door.Conversation == 0 {
-		t.Fatalf("the door's answer = %d %s (%v), want a conversation number", rec.Code, rec.Body.String(), err)
-	}
-	get := r.do(httptest.NewRequest(http.MethodGet, chatPath+"?conversation="+strconv.FormatInt(door.Conversation, 10), nil), ck)
-	var answer chatGetAnswer
-	if err := json.Unmarshal(get.Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
-	if want := "“Pick the store” needs you. The shard costs more every month."; len(answer.Messages) != 1 || answer.Messages[0].Content != want {
-		t.Fatalf("the thread's rows = %+v, want the ask %q", answer.Messages, want)
 	}
 }

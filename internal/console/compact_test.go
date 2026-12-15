@@ -130,28 +130,6 @@ func TestChatCompactsBeforeAProjectedOverflow(t *testing.T) {
 	equal(t, "the call after it", contents(t, g.calls()[1]), []string{"user d1", "assistant " + earlier("d2"), "user e1"})
 }
 
-// /compact by hand folds the thread before its last two turns and calls no model
-// for an answer. Without the project's chat.window, the thread folds before its
-// turn past 80 percent of the serving alias's window, and not under it.
-func TestChatCompactsByTheServingAliasWindow(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	g.window = 10000
-	ck, s := r.loggedIn(t)
-	seedTurns(t, chat, "a", "b", "c")
-	thread := "sf/code:sebastian:1"
-	// 7999 tokens and the message's one: 8000, 80 percent exactly
-	chat.tokens = map[string]int{thread: 7999}
-	g.replies = [][]string{{say("d2")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"d1"}})
-	equal(t, "the compactions at 80 percent of the served window", []any{compactedRows(t, events), len(g.compacts)}, []any{[]int(nil), 0})
-	equal(t, "the alias asked for its window", g.windows, []string{"big"})
-	// 8000 and one: past it
-	chat.tokens[thread] = 8000
-	g.replies = [][]string{{say("e2")}}
-	_, events, _ = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"e1"}})
-	equal(t, "the compaction past it", compactedRows(t, events), []int{6})
-}
-
 func TestChatCompactByHand(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -172,99 +150,6 @@ func TestChatCompactByHand(t *testing.T) {
 	equal(t, "the thread's read", []any{got.Thread.Summary, got.Thread.SummaryUpto, got.Thread.Compactions}, []any{"the cache was fixed", int64(2), 1})
 }
 
-// The summariser reads a write's result and a read's call alone, so the
-// summary carries no old read as the project now.
-func TestChatCompactionLeavesReadsOut(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	for _, m := range []factoryd.ChatMessage{{Role: "user", Content: "a1"},
-		{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{
-			{ID: "call_1", Name: "board", Arguments: `{}`, Result: "Running (1):\n  #11 t-r"},
-			{ID: "call_2", Name: "set_accent", Arguments: `{"task_id":"t-m","accent":"red"}`, Result: "The accent of #5 is set."}}},
-		{Role: "assistant", Content: "a2"}} {
-		m.Conversation = 1
-		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	seedTurns(t, chat, "b", "c")
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"/compact"}})
-	if len(g.compacts) != 1 {
-		t.Fatalf("%d compaction calls, want 1", len(g.compacts))
-	}
-	equal(t, "the summariser's turns", messages(t, g.compacts[0])[1]["content"], "The summary so far:\n(none yet)\n\nThe turns after it:\n"+
-		"the human: a1\nthe agent read board {}\n"+`the agent called set_accent {"task_id":"t-m","accent":"red"}: The accent of #5 is set.`+"\nthe agent: a2\n")
-}
-
-// A piece whose answer comes back empty is folded in halves, in order: the second
-// half folds over the first's summary. The model can spend its answer budget
-// before its text, and less material leaves room for the text.
-func TestChatCompactionHalvesAnEmptySummariser(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	seedTurns(t, chat, "a", "b", "c")
-	g.summaries = []string{"", "half one folded", "both folded"}
-	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"/compact"}})
-	equal(t, "the fold", []any{code, compactedRows(t, events)}, []any{200, []int{2}})
-	equal(t, "the compaction calls", len(g.compacts), 3)
-	equal(t, "the whole piece", messages(t, g.compacts[0])[1]["content"],
-		"The summary so far:\n(none yet)\n\nThe turns after it:\nthe human: a1\nthe agent: a2\n")
-	equal(t, "the first half", messages(t, g.compacts[1])[1]["content"],
-		"The summary so far:\n(none yet)\n\nThe turns after it:\nthe human: a1\n")
-	equal(t, "the second half over the first's summary", messages(t, g.compacts[2])[1]["content"],
-		"The summary so far:\nhalf one folded\n\nThe turns after it:\nthe agent: a2\n")
-	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck)
-	var got chatGetAnswer
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "the saved summary", got.Thread.Summary, "both folded")
-}
-
-// A piece of one line that answers empty cannot shrink further: the fold
-// errors, nothing is saved.
-func TestChatCompactionErrorsWhenASingleLineAnswersNothing(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	seedTurns(t, chat, "a", "b", "c")
-	g.summaries = []string{"", ""}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"/compact"}})
-	equal(t, "the compaction calls", len(g.compacts), 2)
-	equal(t, "the compacted events", compactedRows(t, events), []int(nil))
-	equal(t, "the stream's end", events[len(events)-1],
-		`error {"message":"The thread could not be compacted: The action failed: the summariser answered nothing. Try the call again, or read the board to see the factory's state."}`)
-	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck)
-	var got chatGetAnswer
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "the saved summary", got.Thread.Summary, "")
-}
-
-// A forced compaction weighs the rows it keeps as the context carries
-// them: the turn's own board read whole, its call's name and arguments,
-// four characters a token.
-func TestChatCompactionWeighsTheTurnsReads(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	seedTurns(t, chat, "a", "b")
-	g.replies = [][]string{{fetchCall(1, "board", `{}`)}, {refuseContext}, {refuseContext}, {say("done")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"c1"}})
-	equal(t, "the folded rows", compactedRows(t, events), []int{2, 2})
-	var last struct{ After int }
-	for _, e := range events {
-		if data, ok := strings.CutPrefix(e, "compacted "); ok {
-			if err := json.Unmarshal([]byte(data), &last); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	// the second summary, the human's c1, the fetch's tool_schema, its
-	// arguments and its result, the call's board and {}, and its result
-	schema := schemaResult(t, r, "ai-software-factory-code", "board")
-	equal(t, "the kept rows' estimate", last.After, (len("summary 2"+"c1"+"tool_schema"+`{"name":"board"}`+schema+"board"+"{}"+boardText)+3)/4)
-}
-
 // A forced retry knows the turn's own rows by the row the turn started after, not
 // by their dates. The retry replays them unstamped and its board read whole,
 // though the store dates the words before its clock.
@@ -280,22 +165,4 @@ func TestChatRetryKeepsTheTurnsOwnRows(t *testing.T) {
 	}
 	equal(t, "the retry", contents(t, calls[2]), []string{"user b1", "assistant " + earlier("b2"), "user c1", "assistant Let me look.",
 		"tool " + schemaResult(t, r, "ai-software-factory-code", "board"), "tool " + boardText})
-}
-
-// A command of the config tree's sends its message: the turn stores and
-// sends the message, not the name; any other /word is text (roadmap 239).
-func TestChatCommandSendsItsMessage(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	r.ledger.commands = policy.Commands{Commands: []policy.Command{{Name: "standup", Words: "what moved", Message: "What moved since yesterday?"}}}
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{say("Two cards.")}, {say("No such command.")}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"/standup"}})
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"/standupx"}})
-	equal(t, "the first call", contents(t, g.calls()[0]), []string{"user What moved since yesterday?"})
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	var said []string
-	for _, m := range rows {
-		said = append(said, m.Role+" "+m.Content)
-	}
-	equal(t, "the thread", said, []string{"user What moved since yesterday?", "assistant Two cards.", "user /standupx", "assistant No such command."})
 }

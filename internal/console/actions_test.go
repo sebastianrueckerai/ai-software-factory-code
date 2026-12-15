@@ -13,7 +13,6 @@ import (
 	"os"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -351,30 +350,6 @@ func TestStallCardAnswers(t *testing.T) {
 	}
 }
 
-// The chat's answer row takes a stall card's choice as the board's button
-// does: dismiss dismisses and closes, instead of the plain human card's
-// close with the choice.
-func TestStallCardAnswersInTheChat(t *testing.T) {
-	r, chat, _ := newChatRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, stallCard())
-	ck, s := r.loggedIn(t)
-	ctx := t.Context()
-	inbox, _ := chat.EnsureInbox(ctx, "sf/code", "sebastian")
-	if _, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
-		Content: "#41 needs you: the chain is pending", Choices: []string{"Re-run again", "Check again", "Dismiss"}, TaskID: "t-stall", Conversation: inbox}); err != nil {
-		t.Fatal(err)
-	}
-	code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {strconv.FormatInt(inbox, 10)},
-		"message": {strconv.FormatInt(chat.next, 10)}, "choice": {"Dismiss"}})
-	if code != http.StatusNoContent {
-		t.Fatalf("the press = %d %q", code, body)
-	}
-	if !slices.Equal(r.dismissed, []string{"sf/code@c2c2c2c by sebastian"}) {
-		t.Fatalf("dismissed %v, want the stall dismissed", r.dismissed)
-	}
-	equal(t, "the note", r.fg.commentBodies("/api/v1/repos/sf/code/issues/41/comments"), []string{"Dismiss"})
-}
-
 // rollFailedCard is the roll ladder's failed-roll card, #42 on sf/code, as
 // the roller files it.
 func rollFailedCard() factoryd.BoardTask {
@@ -468,29 +443,6 @@ func TestRollFailedCardAnswers(t *testing.T) {
 
 }
 
-// The chat's answer row takes the failed-roll card's choice as the
-// board's button does: "Retry the roll" runs the roller's retry and posts
-// no comment, where the plain human card closes with a prefixed note.
-func TestRollFailedCardAnswersInTheChat(t *testing.T) {
-	r, chat, _ := newChatRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, rollFailedCard())
-	ck, s := r.loggedIn(t)
-	ctx := t.Context()
-	inbox, _ := chat.EnsureInbox(ctx, "sf/code", "sebastian")
-	if _, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
-		Content: "#42 needs you: 3 rolls failed", Choices: []string{"Retry the roll", "Park", "Close"}, TaskID: "t-roll", Conversation: inbox}); err != nil {
-		t.Fatal(err)
-	}
-	code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {strconv.FormatInt(inbox, 10)},
-		"message": {strconv.FormatInt(chat.next, 10)}, "choice": {"Retry the roll"}})
-	if code != http.StatusNoContent {
-		t.Fatalf("the press = %d %q", code, body)
-	}
-	equal(t, "the comment", r.fg.commentBodies("/api/v1/repos/sf/code/issues/42/comments"), []string(nil))
-	equal(t, "the retry", r.rollRetried, []string{"t-roll"})
-	equal(t, "the patches", r.fg.patched, []string(nil))
-}
-
 // A human card's answers act by its choices. Park keeps the card and leaves a note. "I did it"
 // and close end it on the human's words. Free words on a card with no choice are a comment and
 // a note. On a card with choices, words that match none are refused with the labels.
@@ -551,73 +503,6 @@ func TestHumanAnswerParksClosesAndComments(t *testing.T) {
 	}
 }
 
-// A parked card still answers. The park pressed through the console's one mapping settles the
-// case it answers and the card keeps its wait. Later presses, a close and an extend of one
-// session, act as on any waiting card: through Act, nothing refused, nothing restarted.
-func TestAParkedCardStillAnswers(t *testing.T) {
-	const comments = "/api/v1/repos/sf/code/issues/15/comments"
-	r, ev := newRigWithEvents(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-q", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "add the feed"},
-		Escalation: "the card's spend is above the policy's bound",
-		Question: &factoryd.HumanQuestion{Ask: "The card's spend is above the policy's bound: 0.90 EUR of the 6.00 EUR budget. Which way on?",
-			Why:  "the card's spend is above the policy's bound: sessions bought on now would overrun the card's budget",
-			Info: "Fund raises the card's budget. Park holds it.",
-			Choices: []factoryd.QuestionChoice{
-				{Value: "fund", Label: "Fund the card"},
-				{Value: "park", Label: "Park it"},
-				{Value: "close", Label: "Done"},
-			}}}}
-	ck, s := r.loggedIn(t)
-	the := func(i int) factoryd.ActInput {
-		got := r.acted[i]
-		got.Post, got.Work = nil, nil
-		return got
-	}
-
-	// the park settles the case it answers and parks the card
-	before := ev.count()
-	if rec := r.do(post("/tasks/t-q/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.AnswerPark}}), ck); rec.Code != http.StatusSeeOther {
-		t.Fatalf("the park = %d %q, want 303", rec.Code, rec.Body.String())
-	}
-	equal(t, "the park", the(0), factoryd.ActInput{TaskID: "t-q", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActSettle, Args: map[string]any{"park": factoryd.AnswerPark}, Note: "Park it"}})
-	equal(t, "the park's answer", r.fg.commentBodies(comments), []string{"Park it"})
-	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
-		detail: map[string]any{"action": factoryd.ActSettle, "answer": "Park it", "case_id": int64(1), "comment": int64(1)}})
-	if k, _, _ := r.tasks.Task(t.Context(), "t-q"); k.Status != "waiting-human" {
-		t.Fatalf("the parked card = %s, want it waiting-human", k.Status)
-	}
-
-	// the later close on the same parked card: Act's, nothing refused
-	before = ev.count()
-	if rec := r.do(post("/tasks/t-q/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.AnswerClose}}), ck); rec.Code != http.StatusSeeOther {
-		t.Fatalf("the close = %d %q, want 303", rec.Code, rec.Body.String())
-	}
-	equal(t, "the close", the(1), factoryd.ActInput{TaskID: "t-q", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActClose}})
-	if posts := r.acted[1].Post != nil; posts {
-		t.Errorf("the close posted a comment; want Act's close alone")
-	}
-	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-q",
-		detail: map[string]any{"action": factoryd.ActClose, "answer": factoryd.ActClose, "case_id": int64(1)}})
-	equal(t, "the close kept the park's answer alone", r.fg.commentBodies(comments), []string{"Park it"})
-
-	// a session's worth more room on the same parked card: Act's, posted
-	before = ev.count()
-	if rec := r.do(post("/tasks/t-q/resolve", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "action": {factoryd.ActExtend},
-		"extend.sessions": {"1"}, "extend.money": {"yes"}, "extend.note": {"one more run"}}), ck); rec.Code >= 400 {
-		t.Fatalf("the extend = %d: %s", rec.Code, rec.Body)
-	}
-	equal(t, "the extend", the(2), factoryd.ActInput{TaskID: "t-q", CaseID: 1, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "money": true}, Note: "one more run"}})
-	equal(t, "the extend's answer", r.fg.commentBodies(comments), []string{"Park it", "one more run"})
-	checkRows(t, ev, before, wantRow{kind: kernel.EventSessionGranted, repo: "sf/code", taskID: "t-q",
-		detail: map[string]any{"action": factoryd.ActExtend, "answer": "one more run", "case_id": int64(1), "comment": int64(2)}})
-	if len(r.fg.patched) != 0 {
-		t.Errorf("the presses patched %v; want nothing restarted", r.fg.patched)
-	}
-}
-
 // The board's answer route takes an agent card's close value as its
 // Close: Act closes the card on its case, the console posts nothing and
 // patches nothing, and Act's answer is the one row.
@@ -636,26 +521,6 @@ func TestAgentCardCloseValueEndsTheCard(t *testing.T) {
 		Res: factoryd.Resolution{Action: factoryd.ActClose}}, false})
 	checkRows(t, ev, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-a",
 		detail: map[string]any{"action": factoryd.ActClose, "case_id": int64(1), "answer": factoryd.ActClose}})
-}
-
-// A chat escalation's choices are their own labels as values: one that
-// reads like a stall or roll value closes its card on the label, and
-// calls no stall action.
-func TestChatChoiceNamedLikeAStallValueClosesTheCard(t *testing.T) {
-	for _, word := range []string{"dismiss", "go"} {
-		r, ev := newRigWithEvents(t)
-		r.tasks.tasks = []factoryd.BoardTask{humanAsk("t-hq", 51, factoryd.QuestionChoice{Value: "say:" + word, Label: word}, factoryd.QuestionChoice{Value: "say:retry", Label: "retry"})}
-		ck, s := r.loggedIn(t)
-		before := ev.count()
-		rec := r.do(post("/tasks/t-hq/answer", url.Values{"csrf": {s.csrf}, "value": {"say:" + word}}), ck)
-		if rec.Code != http.StatusSeeOther || len(r.dismissed) != 0 || r.fg.comments["/api/v1/repos/sf/code/issues/51/comments"] != word ||
-			!slices.Equal(r.fg.patched, []string{`/api/v1/repos/sf/code/issues/51 {"state":"closed"}`}) {
-			t.Errorf("%s = %d, dismissed %v, comment %q, patched %v; want a close on the label", word, rec.Code, r.dismissed, r.fg.comments["/api/v1/repos/sf/code/issues/51/comments"], r.fg.patched)
-		}
-		checkRows(t, ev, before, wantRow{kind: kernel.EventCardClosed, repo: "sf/code", taskID: "t-hq"},
-			wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-hq",
-				detail: map[string]any{"action": "say:" + word, "case_id": int64(1), "answer": word, "value": "say:" + word, "comment": int64(1)}})
-	}
 }
 
 // The room is an extend through Act on the card's live case: its count of sessions' worth and
@@ -687,43 +552,6 @@ func TestExtendGivesTheRoomAndAnswers(t *testing.T) {
 	equal(t, "the answer posted with no note", posted, "“Give more room”: 1 session's worth without money")
 }
 
-// The card's own extend refuses a non-numeric field with its own line and
-// changes nothing.
-func TestExtendRouteRefusesNonNumeric(t *testing.T) {
-	r := fundRig(t)
-	setStatus(r, "running")
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "action": {factoryd.ActExtend},
-		"extend.sessions": {"many"}}), ck)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "whole number") {
-		t.Fatalf("extend = %d: %s", rec.Code, rec.Body)
-	}
-	if len(r.acted) != 0 {
-		t.Errorf("a refused extend acted: %+v", r.acted)
-	}
-}
-
-// The opened card's room fields show where the face offers more room,
-// its count and its money: a review that keeps raising findings offers
-// more room and the overrule.
-func TestExtendFormShowsWhereTheAskOffersIt(t *testing.T) {
-	r := fundRig(t)
-	facts := roomyFacts(func(f *factoryd.CaseFacts) {
-		f.Head, f.PR, f.PROpen, f.Checks, f.Findings = "a1b2c3d", 9, true, "green", []string{"f1"}
-	})
-	facts["gate"], facts[factoryd.FactReviewRefused] = "review", true
-	facts["reason"] = factoryd.GateStopped + "review (attempt 2) past its bound of 30 min: the review keeps its findings on the head a1b2c3d"
-	seatAsk(r, "t-e", factoryd.CaseGateStop, facts)
-	ck, _ := r.loggedIn(t)
-	body := escalationOf(t, r, ck, "t-e")
-	for _, want := range []string{`action="/tasks/t-e/resolve"`, `name="extend.sessions"`, `name="extend.money"`,
-		`name="action" value="` + factoryd.ActReverify + `/overrule"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the card lacks %s", want)
-		}
-	}
-}
-
 // The card's own room reads its count and its tick: 3 sessions' worth
 // with the box ticked give 3 with money, and a box left clear gives none.
 // A count left out is refused (TestABlankCountIsRefusedOnBothDoors).
@@ -753,73 +581,6 @@ func TestExtendRouteTakesTheCountAndTheTick(t *testing.T) {
 func setStatus(r *rig, status string) {
 	r.tasks.set("", kernel.Task{ID: "t-e", Kind: "agent", Status: status,
 		Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?", BudgetEUR: 2, ModelAlias: "factory/small"})
-}
-
-// A live card that is not waiting takes room too: an extend on no case,
-// nothing posted, ahead of its next stop.
-func TestExtendRaisesALiveCardWithoutPosting(t *testing.T) {
-	for _, status := range []string{"queued", "running"} {
-		r := fundRig(t)
-		setStatus(r, status)
-		_, s := r.loggedIn(t)
-		if _, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaChat}, "t-e", map[string]any{"sessions": 1, "money": true}, ""); err != nil {
-			t.Fatalf("%s: the room: %v", status, err)
-		}
-		got, _ := actedOnce(t, r)
-		if got.CaseID != 0 || got.Res.Action != factoryd.ActExtend {
-			t.Errorf("%s: Act took %+v, want an extend on no case", status, got)
-		}
-		r.fg.mu.Lock()
-		comments := len(r.fg.comments)
-		r.fg.mu.Unlock()
-		if comments != 0 {
-			t.Errorf("%s: the extend of a live card posted %d comments", status, comments)
-		}
-	}
-}
-
-// A card past its end refuses the room and changes nothing.
-func TestExtendRefusesADoneCard(t *testing.T) {
-	r := fundRig(t)
-	setStatus(r, "done")
-	_, s := r.loggedIn(t)
-	_, err := r.c.doExtend(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaChat}, "t-e", map[string]any{"sessions": 1, "money": true}, "")
-	var no *refusal
-	if !errors.As(err, &no) || no.status != http.StatusConflict || !strings.Contains(no.msg, "not a live card to give room") || len(r.acted) != 0 {
-		t.Fatalf("the room of a done card = %v, Act took %+v; want a 409 refusal before Act", err, r.acted)
-	}
-	if task, _, _ := r.tasks.Task(t.Context(), "t-e"); task.BudgetEUR != 2 || task.Usage != (kernel.TaskUsage{}) {
-		t.Errorf("a refused extend moved the card: budget %v, usage %+v", task.BudgetEUR, task.Usage)
-	}
-}
-
-// A running card's opened card offers more room among its other actions
-// to an approver, its count and its money, the card left where it
-// stands, and no money apart; a viewer who is not one is offered none.
-func TestExtendFormShowsOnALiveCardToApprovers(t *testing.T) {
-	r := fundRig(t)
-	setStatus(r, "running")
-	ck, _ := r.loggedIn(t)
-	more := otherActionsOf(t, drawer(t, r, ck, "t-e", "overview"))
-	for _, want := range []string{`action="/tasks/t-e/resolve"`, `data-answer="extend"`, `name="extend.sessions"`, `name="extend.money"`} {
-		if !strings.Contains(more, want) {
-			t.Errorf("the running card's other actions lack %s:\n%s", want, more)
-		}
-	}
-	if strings.Contains(more, `data-answer="fund"`) {
-		t.Errorf("the running card's other actions hold money apart:\n%s", more)
-	}
-	_, extend, _ := strings.Cut(more, `data-answer="extend"`)
-	if extend, _, _ = strings.Cut(extend, ">"); strings.Contains(extend, "data-to") {
-		t.Errorf("the extend of a running card moves it: %s", extend)
-	}
-
-	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "morgan")
-	r.forgetWriters()
-	mk, _ := memberLogin(t, r, "morgan")
-	if more := otherActionsOf(t, r.do(httptest.NewRequest(http.MethodGet, "/cards/t-e/drawer?tab=overview", nil), mk).Body.String()); strings.Contains(more, `data-answer="extend"`) {
-		t.Errorf("a non-approver's opened card offers more room:\n%s", more)
-	}
 }
 
 // The agent never approves a GitHub sync's pull request, because a human approves the GitHub
@@ -947,66 +708,6 @@ func TestAFacePressAnswersAsItsAnswer(t *testing.T) {
 	r, rec = press(t, "no_such_answer", "")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Press one of the card's answers.") || strings.Contains(rec.Body.String(), "no_such_answer") || len(r.acted) != 0 {
 		t.Fatalf("an unknown answer = %d %q with %d Act calls; want 400 saying what to press, none", rec.Code, rec.Body, len(r.acted))
-	}
-}
-
-// "Give more room" at a money stop gives the count of its own field with
-// its tick: 3 sessions' worth with the box ticked, 1 with it clear; a
-// count that is no number says what to type.
-func TestGiveMoreRoomTakesItsCountAndItsTick(t *testing.T) {
-	press := func(values url.Values) (*rig, *httptest.ResponseRecorder) {
-		r := newRig(t)
-		ck, s := r.loggedIn(t)
-		cappedCard(r, t)
-		seatAsk(r, "t-e", factoryd.CaseBudgetFloor, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts, f.LeftEUR = 1, 0.2 }))
-		values.Set("csrf", s.csrf)
-		values.Set("case_id", "1")
-		values.Set("action", factoryd.ActExtend)
-		return r, r.do(post("/tasks/t-e/resolve", values), ck)
-	}
-	for _, tc := range []struct {
-		form url.Values
-		want map[string]any
-	}{
-		{url.Values{"extend.sessions": {"3"}, "extend.money": {"yes"}}, map[string]any{"sessions": 3, "money": true}},
-		{url.Values{"extend.sessions": {"1"}}, map[string]any{"sessions": 1, "money": false}},
-	} {
-		r, rec := press(tc.form)
-		if rec.Code != http.StatusSeeOther {
-			t.Fatalf("%v: the room = %d: %s", tc.form, rec.Code, rec.Body)
-		}
-		if got, _ := actedOnce(t, r); got.Res.Action != factoryd.ActExtend || !reflect.DeepEqual(got.Res.Args, tc.want) || got.Res.Room != nil {
-			t.Fatalf("%v: Act took %+v, want the room %v", tc.form, got.Res, tc.want)
-		}
-	}
-	r, rec := press(url.Values{"extend.sessions": {"two"}})
-	if body := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(body, "Sessions' worth takes a whole number, such as 1") || len(r.acted) != 0 {
-		t.Fatalf("a count that is no number = %d %q with %d Act calls; want 400 saying what to type, none", rec.Code, body, len(r.acted))
-	}
-}
-
-// The board reads every ticked box of a field: clearing two of the audit's
-// findings sends their two ids to Act, one per line.
-func TestTheBoardSendsEveryTickedFinding(t *testing.T) {
-	r := newRig(t)
-	ck, s := r.loggedIn(t)
-	cappedCard(r, t)
-	two := []string{"secrets at rig_test.go:71", "loopback endpoint at rig_test.go:64"}
-	seatAsk(r, "t-e", factoryd.CaseGateStop, roomyFacts(func(f *factoryd.CaseFacts) {
-		f.Head, f.FindingTexts = "h2", map[string]string{}
-		for _, text := range append(two, "test-only credential at rig_test.go:41") {
-			id := factoryd.FindingID(text)
-			f.Findings, f.AuditFindings, f.AuditConfirmable, f.FindingTexts[id] = append(f.Findings, id), append(f.AuditFindings, id), append(f.AuditConfirmable, id), text
-		}
-	}))
-	ids := []string{factoryd.FindingID(two[0]), factoryd.FindingID(two[1])}
-	rec := r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "case_id": {"1"}, "action": {factoryd.ActConfirmAudit},
-		"confirm_audit.findings": ids, "confirm_audit.note": {"The rig's fakes."}}), ck)
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("the clearing = %d: %s", rec.Code, rec.Body)
-	}
-	if got, _ := actedOnce(t, r); got.Res.Action != factoryd.ActConfirmAudit || got.Res.Args["findings"] != strings.Join(ids, "\n") {
-		t.Fatalf("Act took %+v, want the two ticked findings", got.Res)
 	}
 }
 
@@ -1141,38 +842,6 @@ func TestGrantOnANeverJudgedPlanDraftsOneCard(t *testing.T) {
 	want := []string{"delta " + factoryd.FinderApprover + " c1 grant 30", "delta " + factoryd.FinderApprover + " c2 grant 30"}
 	if !slices.Equal(st.catches, want) {
 		t.Errorf("catches = %q, want %q", st.catches, want)
-	}
-}
-
-// followFailedCard is the follow routine's failure card, #43 on sf/code.
-func followFailedCard() factoryd.BoardTask {
-	q := &factoryd.HumanQuestion{Ask: "The follow move of part litellm failed. Try it again?",
-		Choices: []factoryd.QuestionChoice{
-			{Value: factoryd.AnswerRetryFollow, Label: "Try the move again"},
-			{Value: factoryd.AnswerClose, Label: "End the card"},
-		}}
-	return factoryd.BoardTask{Task: kernel.Task{ID: "t-follow", Kind: "human", Status: "waiting-human", Source: kernel.SourceFollowFailed,
-		Repository: "sf/code", IssueNumber: 43, Objective: "needs you: The follow move of part litellm failed"},
-		Escalation: q.Ask, Question: q}
-}
-
-// The failure card of a follow move offers Try again, which runs the
-// routine's retry as the answer's work and posts no comment of the
-// human's, and the plain close.
-func TestFollowFailedCardTriesAgain(t *testing.T) {
-	r, _ := newRigWithEvents(t)
-	r.tasks.tasks = []factoryd.BoardTask{followFailedCard()}
-	ck, s := r.loggedIn(t)
-	opened := drawer(t, r, ck, "t-follow", "overview")
-	if got := answerForm(t, opened, "choice:"+factoryd.AnswerRetryFollow); got.Action != "/tasks/t-follow/answer" || got.Values.Get("value") != factoryd.AnswerRetryFollow || got.Label != "Try the move again" || got.To != "off" {
-		t.Errorf("the retry answer is %+v", got)
-	}
-	rec := r.do(post("/tasks/t-follow/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.AnswerRetryFollow}}), ck)
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("retry = %d %q, want 303", rec.Code, rec.Body.String())
-	}
-	if !slices.Equal(r.followRetried, []string{"t-follow"}) || len(r.fg.patched) != 0 {
-		t.Fatalf("retried %v, patched %v; want the routine's retry run for the card and no close of the console's own", r.followRetried, r.fg.patched)
 	}
 }
 

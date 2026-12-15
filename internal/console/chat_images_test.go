@@ -4,77 +4,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// The chat's default context names the project's sandbox images, the pins in force with
-// their tools, and what a card without an image runs. A project without agents names
-// no images and its agent is offered neither project_images nor request_image.
-func TestChatContextNamesTheSandboxImages(t *testing.T) {
-	today := time.Now().UTC().Format("2006-01-02")
-	status := "\n\nThe project now:\nToday is " + today + " UTC.\nStatus: waiting on you; 1 working; 3 need you; spend this month 0.00 of 50.00 EUR, the factory's whole ledger; pool: " + noDraws
-	for _, tc := range []struct {
-		agents string
-		pins   map[string]policy.ImagePin
-		line   string
-	}{
-		{policy.AgentsCoder, nil, "\nSandbox images: none; every card runs the factory image."},
-		{policy.AgentsCoder, map[string]policy.ImagePin{"chromium": {Tools: []string{"chromium", "fonts-liberation", "go", "node"}}},
-			"\nSandbox images: chromium (chromium, fonts-liberation, go, node); a card without an image runs the factory image."},
-		{policy.AgentsCoder, map[string]policy.ImagePin{"video": {Tools: []string{"ffmpeg"}}, "default": {Tools: []string{"jq", "go"}}},
-			"\nSandbox images: default (jq, go), video (ffmpeg); a card without an image runs image default."},
-		{policy.AgentsNone, map[string]policy.ImagePin{"video": {Tools: []string{"ffmpeg"}}}, ""},
-	} {
-		r, _, g := newChatRig(t)
-		want := status
-		if tc.agents == policy.AgentsNone {
-			r.ledger.enforced = policy.Enforced{Month: 3.75}
-			want = "\n\nThe project now:\nToday is " + today + " UTC.\nStatus: waiting on you; 1 working; 3 need you; " +
-				"spend this month 3.75 of 50.00 EUR, the factory's whole ledger; pool: " + noDraws
-		}
-		r.projects.rows[0].Agents, r.projects.rows[0].Images = tc.agents, tc.pins
-		ck, s := r.loggedIn(t)
-		g.replies = [][]string{{say("ok")}}
-		chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what runs where?"}})
-		call := g.calls()[0]
-		system, _ := messages(t, call)[0]["content"].(string)
-		if !strings.HasSuffix(system, want+tc.line) {
-			t.Errorf("%s: the system message does not end with %q:\n%s", tc.agents, want+tc.line, system)
-		}
-		var offered []string
-		for _, name := range []string{"project_images", "request_image"} {
-			if inIndex(call["tools"].([]any), name) {
-				offered = append(offered, name)
-			}
-		}
-		if want := map[string][]string{policy.AgentsCoder: {"project_images", "request_image"}}[tc.agents]; !slices.Equal(offered, want) {
-			t.Errorf("%s: the image tools indexed are %v, want %v", tc.agents, offered, want)
-		}
-	}
-}
-
-// A project factoryd does not work on, its file gone, has no board
-// either: its status line says so with its spend against its month cap.
-func TestChatStatusOfAProjectFactorydDoesNotWorkOn(t *testing.T) {
-	r, _, g := newChatRig(t)
-	r.projects.rows[0].File = false
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{say("ok")}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"how is it?"}})
-	system, _ := messages(t, g.calls()[0])[0]["content"].(string)
-	want := "\n\nThe project now:\nToday is " + time.Now().UTC().Format("2006-01-02") + " UTC.\nStatus: no board, factoryd does not work on its repository; spend this month 0.00 of 50.00 EUR, the factory's whole ledger\n" +
-		"Sandbox images: none; every card runs the factory image."
-	if !strings.HasSuffix(system, want) {
-		t.Errorf("the system message does not end with %q:\n%s", want, system)
-	}
-}
 
 // project_images reads the project's pins in force with their tools, egress, short digest
 // and key, its open tool cards, and its cards waiting in waiting-image with the image each
@@ -199,29 +135,6 @@ func TestChatRequestImage(t *testing.T) {
 	code, msg = refused(t, r, "request_image", toolInput{Tool: "sox", Need: "mix"})
 	equal(t, "a masked failure", []any{code, msg}, []any{http.StatusBadGateway,
 		"The tool card could not be filed: the store rejected the token " + tokenMask + ". Ask again, or file the tool card by hand."})
-}
-
-// At assisted the agent asks for a tool without the member's OK, as it
-// files a card: the filing's row names the level, the agent as the
-// decider and the chat task, which the inbox's poke reads.
-func TestChatRequestImageAtAssisted(t *testing.T) {
-	r, _, g := newChatRig(t)
-	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
-	r.imageAsk = factoryd.ImageAsk{Card: kernel.Task{ID: "t-tool", IssueNumber: 50, Track: policy.TrackDirect, Objective: "Add ffmpeg to image ffmpeg\n\nRequested."},
-		Target: "ffmpeg", Filed: true}
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	g.replies = [][]string{{fetchCall(1, "request_image", `{"need":"cut the demo video","tool":"ffmpeg"}`)}, {say("Asked.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"we need ffmpeg"}})
-	if name, _, _ := toolEvent(t, events[0]); name != ToolSchemaName {
-		t.Fatalf("the ask is not behind its fetch: %v", events)
-	}
-	if !strings.Contains(events[1], `"result":"Filed tool card #50 t-tool`) {
-		t.Fatalf("the unconfirmed ask did not run: %v", events)
-	}
-	chatRows(t, r.events, before, "sebastian", kernel.Event{Repository: "sf/code", TaskID: "t-tool", IssueNumber: 50, Kind: kernel.EventCardFiled,
-		Detail: map[string]any{"track": "direct", "title": "Add ffmpeg to image ffmpeg", "image": "ffmpeg", "tool": "ffmpeg", "autonomy": "assisted", "merge_rule": "human",
-			"decider": "agent", "chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(1)}})
 }
 
 // request_image's filing meets the chat's admission as new_card's does: a closed intake

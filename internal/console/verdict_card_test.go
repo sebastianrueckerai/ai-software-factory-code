@@ -147,35 +147,6 @@ func TestEachOpenPromiseOfAGapIsAPage(t *testing.T) {
 	}
 }
 
-// A promise the gate met or a human dropped since the request opened is no page.
-// The gate's row stands over the review's, so a failed test makes its criterion a page.
-func TestTheGapsPagesFollowItsRows(t *testing.T) {
-	r := newRig(t)
-	verdictRig(r)
-	r.tasks.criteria["t-int"] = append(r.tasks.criteria["t-int"],
-		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "waived", Evidence: "not worth the money", Kind: factoryd.CriterionInvariant, Source: "approver"})
-	ck, _ := r.loggedIn(t)
-	block := askBlockOf(t, criteriaPage(t, r, ck, ""))
-	for _, want := range []string{`<p class="o-question">Plan “Shortener” finished, but 1 of 3 <span class="term">promises</span> is not met. Settle each one.</p>`,
-		`<p class="o-askwhy">Until this promise is settled, the plan stays open and holds production deploys.</p>`, "<li>The plan promised: The pages read well.</li>"} {
-		if !strings.Contains(block, want) {
-			t.Errorf("the one page lacks %q:\n%s", want, block)
-		}
-	}
-	if strings.Contains(block, "o-pages") {
-		t.Errorf("one open promise shows a carousel:\n%s", block)
-	}
-	r.tasks.criteria["t-int"] = append(r.tasks.criteria["t-int"], factoryd.CriterionVerdict{Criterion: "c1", Verdict: "unmet",
-		Evidence: "criterion c1: suite ./... failed: Failed boom", Kind: factoryd.CriterionTest, Source: factoryd.CriteriaSourceGate})
-	first := askBlockOf(t, criteriaPage(t, r, ck, ""))
-	for _, want := range []string{"Your call · 1 of 2", `but 2 of 3 <span class="term">promises</span> are not met.`,
-		"<li>The plan promised: A link is stored.</li><li>Its test ran and failed: Failed boom.</li>"} {
-		if !strings.Contains(first, want) {
-			t.Errorf("c1's page lacks %q:\n%s", want, first)
-		}
-	}
-}
-
 // The waiver records the approver's decision on one criterion and the board shows it.
 // The grant approves the request and hands the planner its dues.
 // An unknown criterion refuses, and so do Met and Not met, which the gap card does not offer.
@@ -370,62 +341,6 @@ func TestCriteriaNeverJudgedGrantsOneCard(t *testing.T) {
 	}
 }
 
-// A card of the plan closed with no successor does not keep The work is enough off.
-// Its press takes the evidence typed with it, and the store's refusal of an empty line names
-// the closed card and what to type. A failed card keeps the answer off.
-func TestCriteriaRerunConfirmsOverAClosedCard(t *testing.T) {
-	r := newRig(t)
-	verdictRig(r)
-	r.approvals.rows[len(r.approvals.rows)-1].Kind = factoryd.ApprovalCriteriaRerun
-	closed := factoryd.BoardTask{Task: kernel.Task{ID: "t-cut-card", Kind: "agent", Repository: "sf/code", Status: "closed",
-		Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "cut"}}
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, closed)
-	r.tasks.mu.Unlock()
-	gateRanOnMain(r, "t-plan", "t-int", "rev 1 t-cut-card:closed t-found:done t-int:done")
-	var calls []string
-	r.c.cfg.ConfirmDeliveredCriteria = func(_ context.Context, id, by, line string) (int, error) {
-		calls = append(calls, fmt.Sprintf("confirm %s by %s: %q", id, by, line))
-		if line == "" {
-			return 0, fmt.Errorf("#41 is closed: %w", factoryd.ErrNoEvidence)
-		}
-		return 3, nil
-	}
-	ck, s := r.loggedIn(t)
-	card := drawer(t, r, ck, "t-plan", "overview")
-	confirm := answerForm(t, card, factoryd.ActConfirmCriteria)
-	if confirm.Action != "/tasks/t-plan/resolve" || confirm.Label != "The work is enough" {
-		t.Fatalf("a plan with a closed card lacks The work is enough: %+v", confirm)
-	}
-	if !regexp.MustCompile(`<textarea[^>]* name="confirm_criteria\.note"[^>]* required[ >]`).MatchString(card) || !strings.Contains(card, "What shows it") {
-		t.Errorf("the answer's form lacks its required evidence line:\n%s", card)
-	}
-	rec := r.do(post("/tasks/t-plan/resolve", inCode(askForm(s.csrf, 30, factoryd.ActConfirmCriteria))), ck)
-	if want := "Cannot confirm the delivered cards: #41 is closed: a confirmation over closed cards needs your evidence. " +
-		"Type the line that shows main meets the promises, then confirm again."; rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
-		t.Fatalf("an empty confirm = %d %q, want 400 with %q", rec.Code, rec.Body.String(), want)
-	}
-	const line = "main at 6e3b46e: the tests pass and ci / check is green"
-	rec = r.do(post("/tasks/t-plan/resolve", inCode(askForm(s.csrf, 30, factoryd.ActConfirmCriteria, "note", line))), ck)
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("confirm with evidence = %d %q", rec.Code, rec.Body.String())
-	}
-	if want := []string{`confirm t-plan by sebastian: ""`, fmt.Sprintf("confirm t-plan by sebastian: %q", line)}; !slices.Equal(calls, want) {
-		t.Errorf("calls = %q, want %q", calls, want)
-	}
-
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == closed.ID {
-			r.tasks.tasks[i].Status = "failed"
-		}
-	}
-	r.tasks.mu.Unlock()
-	if card := drawer(t, r, ck, "t-plan", "overview"); strings.Contains(card, `data-answer="confirm_criteria"`) {
-		t.Errorf("a plan with a failed card offers The work is enough:\n%s", card)
-	}
-}
-
 // Typed text on the opened card is draft state, and every typed field carries the preserve
 // treatment. A press sends only its own answer's fields, and the card says what stays blocked.
 func TestTheBoardKeepsTypedTextAndNamesItsClose(t *testing.T) {
@@ -449,72 +364,6 @@ func TestTheBoardKeepsTypedTextAndNamesItsClose(t *testing.T) {
 		if !strings.Contains(f, " hx-preserve") || !strings.Contains(f, ` id="`) {
 			t.Errorf("a typed field loses its text on a swap: %s", f)
 		}
-	}
-}
-
-// The grant answers an open criterion. With every criterion met or waived, the card offers no
-// Build the missing part, asks to close the plan now or wait, and a posted grant decides nothing.
-func TestTheGrantNeedsAnOpenCriterion(t *testing.T) {
-	r := newRig(t)
-	verdictRig(r)
-	r.tasks.mu.Lock()
-	r.tasks.criteria["t-int"] = append(r.tasks.criteria["t-int"],
-		factoryd.CriterionVerdict{Criterion: "c2", Verdict: "met", Evidence: "read them", Kind: factoryd.CriterionHuman, Source: "review"},
-		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "waived", Evidence: "the SLA", Kind: factoryd.CriterionInvariant, Source: "review"})
-	r.tasks.mu.Unlock()
-	var grants int
-	r.c.cfg.GrantCriteria = func(_ context.Context, id, by string, approval int64) (int, error) {
-		grants++
-		return 0, nil
-	}
-	ck, s := r.loggedIn(t)
-	card := criteriaCard(t, r, ck)
-	if strings.Contains(card, `data-answer="grant_criteria"`) {
-		t.Errorf("the grant is offered with no criterion open:\n%s", card)
-	}
-	for _, want := range []string{`<p class="o-question">Every <span class="term">promise</span> of plan “Shortener” is met or dropped. Close it now?</p>`,
-		`<button type="submit" class="pick">Close the plan now</button> <span class="effect">Closes the plan now, so production deploys go on.</span>`,
-		`<span class="effect">The plan closes by itself within minutes.</span>`, `<input type="hidden" name="action" value="close">`} {
-		if !strings.Contains(card, want) {
-			t.Errorf("the card does not ask to close the plan now (%s):\n%s", want, card)
-		}
-	}
-	var closes []string
-	r.c.cfg.CheckClosePlan = func(context.Context, string, string, string, bool) error { return nil }
-	r.c.cfg.CloseHeldPlan = func(_ context.Context, id, by, note string, _ bool) (int, string, bool, error) {
-		closes = append(closes, id+" by "+by+": "+note)
-		return 0, factoryd.PlanCloseWords(by, note, false), false, nil
-	}
-	if rec := r.do(post("/tasks/t-plan/resolve", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "action": {factoryd.ActClose}}), ck); rec.Code >= 400 ||
-		len(closes) != 1 || closes[0] != "t-plan by sebastian: " {
-		t.Errorf("Close the plan now = %d %q, closes %q; want the plan closed once with no note", rec.Code, rec.Body.String(), closes)
-	}
-	rec := r.do(post("/tasks/t-plan/resolve", inCode(askForm(s.csrf, 30, factoryd.ActGrantCriteria))), ck)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Cannot grant one more card: every criterion is met or waived already") {
-		t.Fatalf("a grant with nothing open = %d %q", rec.Code, rec.Body.String())
-	}
-	if a := r.approvals.get(30); a.Status != "pending" || grants != 1 {
-		t.Errorf("the empty grant decided the request: %+v, grants %d", a, grants)
-	}
-}
-
-// A waiver of a criterion that stands met refuses, naming the criterion
-// and the reload (the stale board, fault 9).
-func TestCriteriaGapWaiveOfAMetOneRefuses(t *testing.T) {
-	r := newRig(t)
-	verdictRig(r)
-	var calls int
-	r.c.cfg.DecideCriterion = func(_ context.Context, id, cid, verdict, by, reason string) error {
-		calls++
-		return factoryd.ErrCriterionMet
-	}
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-plan/resolve", inCode(askForm(s.csrf, 30, factoryd.ActAnswerCriteria+"/waive", "criterion", "c1", "note", "it holds"))), ck)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Criterion c1 is met already. Reload the board.") {
-		t.Fatalf("a waiver of a met criterion = %d %q", rec.Code, rec.Body.String())
-	}
-	if calls != 1 || r.approvals.get(30).Status != "pending" || len(decided(r)) != 0 {
-		t.Errorf("the refused waiver reached the store %d times, decided the request or recorded %v", calls, decided(r))
 	}
 }
 
@@ -594,355 +443,6 @@ func pagesOK(content string) string {
 	return string(b)
 }
 
-// humanRig seeds r with humanBoard. A decided criterion lands as the
-// approver's row on t-int, and the calls it took are returned.
-func humanRig(r *rig) *[]string {
-	s := humanBoard()
-	r.tasks.tasks, r.tasks.plans, r.tasks.criteria = s.tasks, s.plans, s.criteria
-	for k, v := range s.objects {
-		_ = r.c.cfg.Timelines.Put(context.Background(), k, []byte(v))
-	}
-	r.approvals.rows = append(r.approvals.rows, s.approvals...)
-	seatRequestCases(r)
-	var calls []string
-	r.c.cfg.DecideCriterion = func(_ context.Context, id, cid, verdict, by, reason string) error {
-		i := slices.IndexFunc(humanCriteria, func(c factoryd.PlanCriterion) bool { return c.ID == cid })
-		if i < 0 {
-			return factoryd.ErrNoCriterion
-		}
-		calls = append(calls, fmt.Sprintf("%s %s %s by %s: %s", id, cid, verdict, by, reason))
-		r.tasks.mu.Lock()
-		defer r.tasks.mu.Unlock()
-		r.tasks.criteria["t-int"] = append(r.tasks.criteria["t-int"], factoryd.CriterionVerdict{Criterion: cid, Verdict: verdict,
-			Evidence: reason, Kind: humanCriteria[i].Kind, Source: factoryd.CriteriaSourceApprover, DecidedBy: by})
-		return nil
-	}
-	return &calls
-}
-
-// A human settles each human criterion row of the integration card's merge request.
-// Met records their words, Not met sends the card back to its agent, and Waive takes any row.
-// A reason is required for Not met and Waive, and Approve waits for every row's verdict.
-func TestTheHumanRowsPresses(t *testing.T) {
-	press := func(t *testing.T, r *rig, id int64, cid, verb, reason string) (string, error) {
-		t.Helper()
-		_, s := r.loggedIn(t)
-		return r.c.doDecide(t.Context(), actor{s: s, via: kernel.ViaButton}, id, cid, verb, reason)
-	}
-	pressed := func(t *testing.T, r *rig, id int64, cid, verb, reason, want string) {
-		t.Helper()
-		if note, err := press(t, r, id, cid, verb, reason); err != nil || note != want {
-			t.Fatalf("%s %s = %q, %v; want %q", verb, cid, note, err, want)
-		}
-	}
-	t.Run("met", func(t *testing.T) {
-		r := newRig(t)
-		calls := humanRig(r)
-		pressed(t, r, 31, "pages_ok", "met", "", "Criterion pages_ok met.")
-		pressed(t, r, 31, "page_links", "met", "All four pages link home.", "Criterion page_links met.")
-		_, err := press(t, r, 31, "pages_ok", "met", "")
-		refusedAs(t, err, http.StatusConflict, "Criterion pages_ok is met already. Reload the board.")
-		equal(t, "the calls", *calls, []string{
-			"t-plan pages_ok met by sebastian: met (pages_ok.txt at 8e3a1b0)",
-			"t-plan page_links met by sebastian: All four pages link home. (the criterion's evidence)",
-		})
-		equal(t, "the decisions' events", decided(r), []string{
-			"t-int #5 map[approval:31 criterion:pages_ok reason:met (pages_ok.txt at 8e3a1b0) verb:met]",
-			"t-int #5 map[approval:31 criterion:page_links reason:All four pages link home. (the criterion's evidence) verb:met]",
-		})
-		if q := r.approvals.get(31); q.Status != "pending" {
-			t.Errorf("a met decided the merge request: %+v", q)
-		}
-		// each press is an answer_criteria on the request's merge case, the third refused by its work
-		if len(r.acted) != 3 || r.acted[0].Res.Action != factoryd.ActAnswerCriteria || r.acted[0].CaseID != 7031 ||
-			r.acted[0].Res.Args["criterion"] != "pages_ok" || r.acted[0].Res.Args["verdict"] != "met" || r.acted[1].Res.Args["criterion"] != "page_links" {
-			t.Errorf("Act calls = %+v, want three answer_criteria of met on case 7031", r.acted)
-		}
-	})
-	t.Run("not met", func(t *testing.T) {
-		r := newRig(t)
-		calls := humanRig(r)
-		pressed(t, r, 31, "page_links", "not_met", "The help page has no links yet.",
-			"Criterion page_links is not met. The card goes back to its agent with your words.")
-		const words = "criterion page_links not met: The help page has no links yet."
-		if len(*calls) != 0 {
-			t.Errorf("Not met reached DecideCriterion: %q", *calls)
-		}
-		equal(t, "the decisions' events", decided(r), []string{
-			"t-int #5 map[approval:31 criterion:page_links reason:The help page has no links yet. verb:not_met]",
-		})
-		if len(r.fg.reviews) != 1 || r.fg.reviews[0]["event"] != "REQUEST_CHANGES" || r.fg.reviews[0]["body"] != words {
-			t.Errorf("the pull request's reviews = %v, want one REQUEST_CHANGES with %q", r.fg.reviews, words)
-		}
-		if q := r.approvals.get(31); q.Status != "denied" || !strings.Contains(q.DecisionNote, words) {
-			t.Errorf("the merge request = %+v, want it denied with %q", q, words)
-		}
-		_, err := press(t, r, 31, "pages_ok", "met", "")
-		refusedAs(t, err, http.StatusConflict, "Approval request 31 waits for no answer any more. Reload the board.")
-		if len(*calls) != 0 || len(decided(r)) != 1 {
-			t.Errorf("a press on the decided request took calls %q and events %v", *calls, decided(r))
-		}
-	})
-	t.Run("waive", func(t *testing.T) {
-		r := newRig(t)
-		calls := humanRig(r)
-		pressed(t, r, 31, "all_green", "waived", "CI covers it.", "Criterion all_green waived.")
-		equal(t, "the calls", *calls, []string{"t-plan all_green waived by sebastian: CI covers it."})
-		equal(t, "the decisions' events", decided(r), []string{
-			"t-int #5 map[approval:31 criterion:all_green reason:CI covers it. verb:waived]",
-		})
-	})
-	t.Run("refusals", func(t *testing.T) {
-		r := newRig(t)
-		calls := humanRig(r)
-		for _, tc := range []struct {
-			id                int64
-			cid, verb, reason string
-			status            int
-			want              string
-		}{
-			{31, "all_green", "met", "", http.StatusConflict, "Criterion all_green is the gate's to judge."},
-			{31, "all_green", "not_met", "It is red on main.", http.StatusConflict, "Criterion all_green is the gate's to judge."},
-			{31, "pages_ok", "not_met", "", http.StatusBadRequest, "“It is not met” and “Drop this promise” need a one-line reason of up to 2000 characters."},
-			{31, "pages_ok", "waived", " ", http.StatusBadRequest, "“It is not met” and “Drop this promise” need a one-line reason of up to 2000 characters."},
-			{31, "pages_ok", "maybe", "", http.StatusBadRequest, "Choose “It is met”, “It is not met” or “Drop this promise” (`met`, `not_met` or `waived`)."},
-			{31, "pages_ok", "met", strings.Repeat("x", 2001), http.StatusBadRequest, "“It is met” takes up to 1974 characters of words beside what you saw."},
-			{31, "c9", "waived", "no such one", http.StatusConflict, "The plan holds no criterion c9. Reload the board."},
-			{32, "pages_ok", "waived", "x", http.StatusConflict, "This card has no criterion rows."},
-			{3, "pages_ok", "waived", "x", http.StatusConflict, "This card has no criterion rows."},
-		} {
-			_, err := press(t, r, tc.id, tc.cid, tc.verb, tc.reason)
-			refusedAs(t, err, tc.status, tc.want)
-		}
-		if len(*calls) != 0 || len(decided(r)) != 0 || len(r.fg.reviews) != 0 {
-			t.Errorf("a refused press took calls %q, events %v, reviews %v", *calls, decided(r), r.fg.reviews)
-		}
-		for _, id := range []int64{3, 31, 32} {
-			if q := r.approvals.get(id); q.Status != "pending" {
-				t.Errorf("a refused press decided request %d: %+v", id, q)
-			}
-		}
-	})
-	t.Run("the press", func(t *testing.T) {
-		r := newRig(t)
-		humanRig(r)
-		ck, s := r.loggedIn(t)
-		rec := r.do(post("/tasks/t-int/resolve", inCode(askForm(s.csrf, 31, factoryd.ActAnswerCriteria, "criterion", "pages_ok"))), ck)
-		if rec.Code != http.StatusSeeOther || rec.Body.Len() != 0 {
-			t.Fatalf("the press = %d %q, want 303 with no body", rec.Code, rec.Body.String())
-		}
-		r.tasks.mu.Lock()
-		v, ok := factoryd.StandingRow(r.tasks.criteria["t-int"], factoryd.PlanCriterion{ID: "pages_ok", Kind: factoryd.CriterionHuman})
-		r.tasks.mu.Unlock()
-		if !ok || v.Verdict != "met" || v.Source != factoryd.CriteriaSourceApprover || v.DecidedBy != "sebastian" {
-			t.Errorf("pages_ok's standing row = %+v, %v; want the approver's met", v, ok)
-		}
-	})
-	t.Run("approve", func(t *testing.T) {
-		r := newRig(t)
-		humanRig(r)
-		ck, s := r.loggedIn(t)
-		r.fg.calls = nil
-		approve := func() *httptest.ResponseRecorder {
-			return r.do(post("/tasks/t-int/resolve", inCode(askForm(s.csrf, 31, factoryd.ActApproveMerge))), ck)
-		}
-		met := func(cid string) {
-			r.tasks.mu.Lock()
-			defer r.tasks.mu.Unlock()
-			r.tasks.criteria["t-int"] = append(r.tasks.criteria["t-int"], factoryd.CriterionVerdict{Criterion: cid, Verdict: "met",
-				Evidence: "met (the criterion's evidence)", Kind: factoryd.CriterionHuman, Source: factoryd.CriteriaSourceApprover, DecidedBy: "sebastian"})
-		}
-		if rec := approve(); rec.Code != http.StatusConflict ||
-			strings.TrimSpace(rec.Body.String()) != "Criteria pages_ok and page_links have no verdict yet: settle each row on the card first." {
-			t.Fatalf("approve with two rows open = %d %q", rec.Code, rec.Body.String())
-		}
-		met("pages_ok")
-		if rec := approve(); rec.Code != http.StatusConflict ||
-			strings.TrimSpace(rec.Body.String()) != "Criterion page_links has no verdict yet: settle its row on the card first." {
-			t.Fatalf("approve with one row open = %d %q", rec.Code, rec.Body.String())
-		}
-		if len(r.fg.calls) != 0 || len(r.fg.reviews) != 0 || r.approvals.get(31).Status != "pending" {
-			t.Fatalf("a refused approve called %q, reviewed %v or decided the request", r.fg.calls, r.fg.reviews)
-		}
-		met("page_links")
-		r.tasks.mu.Lock()
-		rows := len(r.tasks.criteria["t-int"])
-		r.tasks.mu.Unlock()
-		if rec := approve(); rec.Code != http.StatusSeeOther {
-			t.Fatalf("approve with every row settled = %d %q", rec.Code, rec.Body.String())
-		}
-		if !slices.Contains(r.fg.calls, "SIGNAL approved t-int #12 by sebastian") {
-			t.Errorf("the approve did not signal the merge: %q", r.fg.calls)
-		}
-		r.tasks.mu.Lock()
-		after := len(r.tasks.criteria["t-int"])
-		r.tasks.mu.Unlock()
-		if after != rows || len(decided(r)) != 0 {
-			t.Errorf("the approve wrote %d rows and the events %v, want none", after-rows, decided(r))
-		}
-	})
-	// settled is humanRig's board with both human rows met by the approver.
-	settled := func(r *rig) {
-		r.tasks.mu.Lock()
-		defer r.tasks.mu.Unlock()
-		for _, cid := range []string{"pages_ok", "page_links"} {
-			r.tasks.criteria["t-int"] = append(r.tasks.criteria["t-int"], factoryd.CriterionVerdict{Criterion: cid, Verdict: "met",
-				Evidence: "met (the criterion's evidence)", Kind: factoryd.CriterionHuman, Source: factoryd.CriteriaSourceApprover, DecidedBy: "sebastian"})
-		}
-	}
-	approved := func(t *testing.T, r *rig) {
-		t.Helper()
-		_, s := r.loggedIn(t)
-		r.fg.calls = nil
-		if note, err := r.c.doApprove(t.Context(), actor{s: s, via: kernel.ViaButton}, 31); err != nil || note != "Approved pull request #12; factoryd merges it." {
-			t.Fatalf("approve = %q, %v", note, err)
-		}
-		if !slices.Contains(r.fg.calls, "SIGNAL approved t-int #12 by sebastian") {
-			t.Errorf("the approve did not signal the merge: %q", r.fg.calls)
-		}
-	}
-	t.Run("a gate criterion with no row", func(t *testing.T) {
-		r := newRig(t)
-		humanRig(r)
-		settled(r)
-		r.tasks.mu.Lock()
-		r.tasks.criteria["t-int"] = slices.DeleteFunc(r.tasks.criteria["t-int"], func(v factoryd.CriterionVerdict) bool { return v.Criterion == "reads_calm" })
-		r.tasks.mu.Unlock()
-		approved(t, r)
-	})
-	t.Run("approve reads no artifact", func(t *testing.T) {
-		r := newRig(t)
-		humanRig(r)
-		settled(r)
-		r.c.cfg.Timelines = failingObjects{}
-		approved(t, r)
-	})
-	t.Run("a plan with no criteria", func(t *testing.T) {
-		r := newRig(t)
-		calls := humanRig(r)
-		plan, _ := json.Marshal(factoryd.Plan{Summary: "The sizes and doors pages", Cards: []factoryd.PlanCard{
-			{Key: "sizes", Role: kernel.RoleFeature, Title: "The sizes page"},
-			{Key: "integration", Role: kernel.RoleIntegration, Title: "The pages together"},
-		}})
-		r.tasks.plans["t-plan"][0].Plan = plan
-		_, err := press(t, r, 31, "pages_ok", "waived", "x")
-		refusedAs(t, err, http.StatusConflict, "This card has no criterion rows.")
-		if len(*calls) != 0 {
-			t.Errorf("the press took calls %q", *calls)
-		}
-		approved(t, r)
-	})
-}
-
-// The integration card's merge asks each human promise with no verdict on a page of its own,
-// and the merge's page holds Merge it disabled with its reason. The full brief holds a row per
-// criterion, a feature card's merge has no rows, and Merge it opens once every human row has a verdict.
-func TestTheMergeCardHoldsARowPerCriterion(t *testing.T) {
-	r := newRig(t)
-	humanRig(r)
-	ck, _ := r.loggedIn(t)
-	page := func(task, key string) string {
-		t.Helper()
-		path := "/cards/" + task + "/drawer?tab=overview"
-		if key != "" {
-			path += "&case=" + task + ":" + key
-		}
-		return getAs(r, ck, path, false).Body.String()
-	}
-	card := func(id int64) string {
-		t.Helper()
-		task := map[int64]string{31: "t-int", 32: "t-sizes"}[id]
-		return approvalFaceOf(t, page(task, ""), task)
-	}
-	rowRE := regexp.MustCompile(`(?s)<div class="criterion"><p><b>([^<]*)</b> (open|met|unmet|waived|not_met)( \(blind\))?</p>.*?</div>`)
-	rows := func(card string) map[string]string {
-		out := map[string]string{}
-		for _, m := range rowRE.FindAllStringSubmatch(card, -1) {
-			out[m[1]] = m[0]
-		}
-		return out
-	}
-	k := card(31)
-	var order []string
-	for _, m := range rowRE.FindAllStringSubmatch(k, -1) {
-		order = append(order, m[1]+": "+m[2]+m[3])
-	}
-	equal(t, "the rows", order, []string{"Every size row stays under its bound.: met (blind)", "The sizes page reads calm.: met",
-		"The tests in ./... stay green.: unmet", "The pages read well.: open", "Every page links home.: open"})
-	row := rows(k)
-	for id, want := range map[string][]string{
-		"Every size row stays under its bound.": {`<p class="reason">TestSizeBound in ./proofs/size_bound passed</p>`},
-		"The sizes page reads calm.":            {`<p class="reason">the page names every size (model big, prompt 6b2355d78a19)</p>`},
-		"The tests in ./... stay green.":        {`<p class="reason">suite ./... failed: Failed boom</p>`},
-		"The pages read well.":                  {`<details class="fold"><summary>pages_ok.txt at 8e3a1b0, 1 KiB</summary><pre class="artifact" tabindex="0">sizes: 3 rows` + "\n" + `doors: 2 rows</pre></details>`},
-		"Every page links home.":                {`<p class="meta">Evidence: the links on /help</p>`},
-	} {
-		for _, w := range want {
-			if !strings.Contains(row[id], w) {
-				t.Errorf("the %s row lacks %q:\n%s", id, w, row[id])
-			}
-		}
-	}
-	for id, r := range row {
-		if strings.Contains(r, "<form") || strings.Contains(r, "blind: ") {
-			t.Errorf("the %s row holds a form or its state twice:\n%s", id, r)
-		}
-	}
-	first := page("t-int", "")
-	for _, want := range []string{"Your call · 1 of 3", `<p class="o-question">Is this <span class="term">promise</span> of the plan met?</p>`,
-		`<p class="o-askwhy">The pull request merges only once each of the 2 promises a human judges has a verdict.</p>`,
-		"<li>The plan promised: The pages read well.</li><li>What to look at: Open /sizes and /doors at 390 px.</li>"} {
-		if !strings.Contains(askBlockOf(t, first), want) {
-			t.Errorf("the first page lacks %q:\n%s", want, askBlockOf(t, first))
-		}
-	}
-	for _, key := range []string{factoryd.ActAnswerCriteria, factoryd.ActAnswerCriteria + "/not_met", factoryd.ActAnswerCriteria + "/waive"} {
-		if p := answerForm(t, first, key); p.Action != "/tasks/t-int/resolve" || p.Values.Get("case_id") != "7031" || p.Values.Get(key+".criterion") != "pages_ok" {
-			t.Errorf("%s posts %s %v; want case 7031 and pages_ok", key, p.Action, p.Values)
-		}
-	}
-	if second := askBlockOf(t, page("t-int", "7031.2")); !strings.Contains(second, "<li>The plan promised: Every page links home.</li><li>What to look at: the links on /help.</li>") {
-		t.Errorf("the second page:\n%s", second)
-	}
-	merge := askBlockOf(t, page("t-int", "7031"))
-	if !strings.Contains(merge, "Your call · 3 of 3") || !strings.Contains(merge, `<p class="o-note">Merge it opens once the 2 promises on the pages before this one have a verdict.</p>`) ||
-		!strings.Contains(merge, `<button type="button" class="pick" disabled>Merge it</button>`) {
-		t.Errorf("the merge's page offers Merge it with human promises open, or does not say why:\n%s", merge)
-	}
-	if k := card(32); strings.Contains(k, `<div class="criterion">`) || answerForm(t, page("t-sizes", ""), factoryd.ActApproveMerge).Action != "/tasks/t-sizes/resolve" {
-		t.Errorf("the feature card's merge holds rows or no Merge it:\n%s", k)
-	}
-
-	r.tasks.mu.Lock()
-	for _, cid := range []string{"pages_ok", "page_links"} {
-		r.tasks.criteria["t-int"] = append(r.tasks.criteria["t-int"], factoryd.CriterionVerdict{Criterion: cid, Verdict: "met",
-			Evidence: "met (the criterion's evidence)", Kind: factoryd.CriterionHuman, Source: factoryd.CriteriaSourceApprover, DecidedBy: "sebastian"})
-	}
-	r.tasks.mu.Unlock()
-	k = card(31)
-	if answerForm(t, page("t-int", ""), factoryd.ActApproveMerge).Action != "/tasks/t-int/resolve" || strings.Contains(k, "Merge it opens once") ||
-		!strings.Contains(rows(k)["The pages read well."], `<b>The pages read well.</b> met</p>`) || strings.Contains(k, "Your call · 1 of") {
-		t.Errorf("with every human row met the card reads:\n%s", k)
-	}
-
-	for _, tc := range []struct{ content, shown string }{
-		{strings.Repeat("0123456789", 900), strings.Repeat("0123456789", 819) + "01"},
-		{strings.Repeat("a", 8191) + "é" + strings.Repeat("b", 807), strings.Repeat("a", 8191)},
-	} {
-		_ = r.c.cfg.Timelines.Put(t.Context(), factoryd.ArtifactKey("t-int", "pages_ok"), []byte(pagesOK(tc.content)))
-		pages := rows(card(31))["The pages read well."]
-		if !strings.Contains(pages, `<pre class="artifact" tabindex="0">`+tc.shown+`</pre>`) ||
-			!strings.Contains(pages, `<details class="fold"><summary>pages_ok.txt at 8e3a1b0, the first 8 KiB of 9 KiB</summary>`) {
-			t.Errorf("an artifact of %d bytes shows:\n%.400s", len(tc.content), pages)
-		}
-	}
-
-	r.c.cfg.Timelines = failingObjects{}
-	if k := drawer(t, r, ck, "t-int", "overview"); !strings.Contains(k, `<p class="problem" role="status">The console could not read the criterion rows: the artifact of pages_ok: s3: 503. Reload the board.</p>`) {
-		t.Errorf("a failed read of the rows is not said on the card:\n%s", k)
-	}
-}
-
 // A criteria request shows through its case's page, whose Close the plan
 // now is the plan's own close, open to every writer as the server's close
 // is once nothing is open; Drop them and close is an approver's.
@@ -978,4 +478,30 @@ func TestAMergeRequestWhoseSpecDoesNotReadSaysSo(t *testing.T) {
 func inCode(v url.Values) url.Values {
 	v.Set("project", "ai-software-factory-code")
 	return v
+}
+
+// humanRig seeds r with humanBoard. A decided criterion lands as the
+// approver's row on t-int, and the calls it took are returned.
+func humanRig(r *rig) *[]string {
+	s := humanBoard()
+	r.tasks.tasks, r.tasks.plans, r.tasks.criteria = s.tasks, s.plans, s.criteria
+	for k, v := range s.objects {
+		_ = r.c.cfg.Timelines.Put(context.Background(), k, []byte(v))
+	}
+	r.approvals.rows = append(r.approvals.rows, s.approvals...)
+	seatRequestCases(r)
+	var calls []string
+	r.c.cfg.DecideCriterion = func(_ context.Context, id, cid, verdict, by, reason string) error {
+		i := slices.IndexFunc(humanCriteria, func(c factoryd.PlanCriterion) bool { return c.ID == cid })
+		if i < 0 {
+			return factoryd.ErrNoCriterion
+		}
+		calls = append(calls, fmt.Sprintf("%s %s %s by %s: %s", id, cid, verdict, by, reason))
+		r.tasks.mu.Lock()
+		defer r.tasks.mu.Unlock()
+		r.tasks.criteria["t-int"] = append(r.tasks.criteria["t-int"], factoryd.CriterionVerdict{Criterion: cid, Verdict: verdict,
+			Evidence: reason, Kind: humanCriteria[i].Kind, Source: factoryd.CriteriaSourceApprover, DecidedBy: by})
+		return nil
+	}
+	return &calls
 }

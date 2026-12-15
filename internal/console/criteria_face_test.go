@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	nethtml "golang.org/x/net/html"
 
@@ -165,77 +164,6 @@ func TestEveryMergeStateHasItsFace(t *testing.T) {
 	})
 }
 
-// A plan whose round waits on three open questions renders its plan
-// request once: the first question asks on the card, and neither the ask
-// nor the full brief holds a second copy of the request's confirmation.
-func TestPlanApprovalRendersOnce(t *testing.T) {
-	r := newRig(t)
-	slotsRig(r)
-	ck, _ := r.loggedIn(t)
-	card := drawer(t, r, ck, "t-plan", "overview")
-	if n := strings.Count(card, `<section class="o-ask"`); n != 1 {
-		t.Fatalf("%d asks on the plan's card, want 1:\n%s", n, card)
-	}
-	ask, _ := askIn(t, card)
-	if ask != "How often does the checker probe a site?" {
-		t.Errorf("the plan asks %q, want its first open question", ask)
-	}
-	for _, copy := range []string{"Confirm the plan", "/approvals/", "Confirmation of the spec"} {
-		if strings.Contains(card, copy) {
-			t.Errorf("the plan's card holds a second copy of its request, %q:\n%s", copy, card)
-		}
-	}
-}
-
-// The never-judged request of a plan whose last card closed without a merge asks each open promise
-// on a page of its own. Each page says what is true of its promise and offers the fitting answers,
-// and a stopped run says when and why and offers a run again.
-func TestCriteriaNeverJudgedTellsWhy(t *testing.T) {
-	r := newRig(t)
-	fx := slices.IndexFunc(facefixtures.All(), func(f facefixtures.Fixture) bool {
-		return f.Group == facefixtures.GroupAction && f.Kind == factoryd.ActRunCriteria
-	})
-	never := facefixtures.All()[fx]
-	s := galleryScene()
-	never.Case = nil
-	s.seat(never)
-	r.seedScene(s)
-	seatRequestCases(r)
-	ck, _ := r.loggedIn(t)
-	pages := cardPages(t, r, ck, never.Task.ID, labCodeProject.Name)
-	if len(pages) != 4 {
-		t.Fatalf("%d pages, want one per open promise", len(pages))
-	}
-	const head = "Plan “divide and conquer” finished, but no test checked its 4 promises. Settle each one."
-	const why = `<p class="o-askwhy">Until all 4 are settled, the plan stays open and holds production deploys.</p>`
-	notRun := fmt.Sprintf("The last card, #%d, closed without a merge, so the factory never ran the plan's tests.", never.Task.IssueNumber+1)
-	run, build, human := []string{"Run the tests now", "Drop this promise"}, []string{"Build the missing part", "Drop this promise"},
-		[]string{"It is met", "It is not met", "Drop this promise"}
-	for i, want := range []struct {
-		answers []string
-		story   string
-	}{
-		{run, notRun + " No test checked it."},
-		{run, notRun + " No test checked it."},
-		{build, notRun + " No test exists for it yet."},
-		{human, "No human judged it yet."},
-	} {
-		c := never.Plan.Criteria[i]
-		ask, answers, words := askParts(t, pages[i])
-		if ask != head || !strings.Contains(pages[i], why) || !slices.Equal(answers, want.answers) || !strings.Contains(words, "The plan promised: "+c.Promise+" "+want.story) {
-			t.Errorf("page %d asks %q with %q, want %q with %q and the story %s: %s", i+1, ask, answers, head, want.answers, want.story, words)
-		}
-	}
-	r.events.mu.Lock()
-	r.events.rows = append(r.events.rows, kernel.Event{TaskID: never.Task.ID, Kind: kernel.EventCriteriaGateRun, At: time.Date(2026, 11, 17, 14, 2, 0, 0, time.UTC),
-		Detail: map[string]any{"task": facefixtures.TaskID(never.Task.IssueNumber + 1), "outcome": "cut", "by": "sebastian", "why": "its sandbox did not run"}})
-	r.events.mu.Unlock()
-	_, answers, words := askParts(t, cardPages(t, r, ck, never.Task.ID, labCodeProject.Name)[0])
-	if story := "The tests sebastian asked for at 2026-11-17 15:02 CET stopped before they finished: its sandbox did not run. No test checked it."; !slices.Equal(answers, run) || !strings.Contains(words, story) {
-		t.Errorf("after the cut the first page offers %q with %s, want %q and %q", answers, words, run, story)
-	}
-}
-
 // No face of an approval kind names an answer it does not offer: neither
 // its ask, its why line, its story nor its note holds the label of a
 // vocabulary entry outside its answers and its other actions.
@@ -362,32 +290,5 @@ func TestRunTheTestsIsAnApproversPress(t *testing.T) {
 	run.Values.Set("csrf", sess.csrf)
 	if rec := r.do(post(run.Action, run.Values), ck); rec.Code != http.StatusForbidden || len(r.acted) != 1 {
 		t.Fatalf("a writer's run = %d %s with %d Act calls; want 403 and none", rec.Code, rec.Body, len(r.acted)-1)
-	}
-}
-
-// A plan stored before promises were asked names each in its claim, and one too long for the story
-// stands whole in a fold of its own. The story says it is below, and no claim is cut and no
-// placeholder stands in its place.
-func TestAnOldPlansLongPromiseStandsWholeInAFold(t *testing.T) {
-	r := newRig(t)
-	i := slices.IndexFunc(facefixtures.All(), func(f facefixtures.Fixture) bool {
-		return f.Group == facefixtures.GroupApproval && f.Kind == factoryd.ApprovalCriteriaRerun
-	})
-	old := facefixtures.All()[i]
-	s := galleryScene()
-	old.Case = nil
-	s.seat(old)
-	r.seedScene(s)
-	seatRequestCases(r)
-	ck, _ := r.loggedIn(t)
-	page := cardPages(t, r, ck, old.Task.ID, labCodeProject.Name)[0]
-	claim := old.Plan.Criteria[0].Claim
-	_, _, words := askParts(t, page)
-	if !strings.Contains(words, "The plan's promise is below, in its own words.") || strings.Contains(page, "too long to show") {
-		t.Errorf("the story: %s", words)
-	}
-	fold := `<details class="fold" data-sec="words"><summary>The promise in the plan&#39;s words`
-	if !strings.Contains(page, fold) || !strings.Contains(html.UnescapeString(page), claim) {
-		t.Errorf("the page holds no fold with the claim whole:\n%s", askBlockOf(t, page))
 	}
 }

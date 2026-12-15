@@ -307,45 +307,6 @@ func TestChatThreadsByNumber(t *testing.T) {
 	}
 }
 
-// The inbox (roadmap 239): the list makes it and pins it first; a poke in
-// it counts unread; reading another thread leaves its badge, and opening
-// it clears it.
-func TestChatInboxBadge(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{say("first reply")}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hello"}})
-	list := func() []factoryd.ChatConversation {
-		t.Helper()
-		rec := r.do(httptest.NewRequest(http.MethodGet, chatPath+"/conversations", nil), ck)
-		var out []factoryd.ChatConversation
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-			t.Fatal(rec.Code, err)
-		}
-		return out
-	}
-	unread := func(l []factoryd.ChatConversation) map[int64]int64 {
-		out := map[int64]int64{}
-		for _, c := range l {
-			out[c.Number] = c.Unread
-		}
-		return out
-	}
-	first := list()
-	if len(first) != 2 || !first[0].Inbox || first[0].Number != 2 {
-		t.Fatalf("the list = %+v, want the inbox 2 first, then thread 1", first)
-	}
-	poke := factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#7 failed: Feed page.", Conversation: 2}
-	if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", poke); err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "the unread turns after the poke", unread(list()), map[int64]int64{1: 1, 2: 1})
-	r.do(httptest.NewRequest(http.MethodGet, chatPath+"?conversation=1", nil), ck)
-	equal(t, "the unread turns after thread 1 was read", unread(list()), map[int64]int64{1: 0, 2: 1})
-	r.do(httptest.NewRequest(http.MethodGet, chatPath+"?conversation=2", nil), ck)
-	equal(t, "the unread turns after the inbox was read", unread(list()), map[int64]int64{1: 0, 2: 0})
-}
-
 // Reading the inbox, its rows and all, never makes it the human's current
 // thread: their own thread 1 stays current, and the answer says the inbox
 // is not.
@@ -374,58 +335,6 @@ func TestChatGetOfTheInboxLeavesTheCurrentThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "the current thread", cur, int64(1))
-}
-
-// The conversations JSON carries each thread's waits_you, the tab title's
-// count: the distinct cards with an open ask or poke row on the thread. Settled
-// rows never count, and the badge's own split stays asks-only.
-func TestSettleCounts(t *testing.T) {
-	r, chat, _ := newChatRig(t)
-	ck, _ := r.loggedIn(t)
-	ctx := t.Context()
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-open", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 15, Objective: "Which port?"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-both", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 17, Objective: "Merge the bump"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 18, Objective: "Done card"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-week", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 19, Objective: "Weekly bump"}})
-	r.tasks.mu.Unlock()
-	inbox, _ := chat.EnsureInbox(ctx, "sf/code", "sebastian")
-	done, _ := chat.NewConversation(ctx, "sf/code", "sebastian")
-	say := func(m factoryd.ChatMessage) {
-		t.Helper()
-		if _, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "#15 needs you: Which port?",
-		Choices: []string{"8080", "80"}, TaskID: "t-open", Conversation: inbox})
-	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "#17 needs you: merge PR #21?",
-		Choices: []string{"Merge it"}, TaskID: "t-both", Conversation: inbox})
-	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#17 waits for you: the weekly bump.", TaskID: "t-both", Conversation: inbox})
-	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: "#18 needs you: merge PR #22?",
-		Choices: []string{"Merge it"}, TaskID: "t-done", Conversation: done})
-	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: "#18 is done: the cap line.", TaskID: "t-done", Conversation: done})
-	week, _ := chat.NewConversation(ctx, "sf/code", "sebastian")
-	say(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, BirthKind: kernel.EventRoutineRan,
-		Content: "#19 needs you: Update the fixed versions of outside software every week.", TaskID: "t-week", Conversation: week})
-	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath+"/conversations", nil), ck)
-	var list []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
-		t.Fatal(rec.Code, err)
-	}
-	waits := map[int64][2]float64{}
-	num := func(th map[string]any, key string) float64 {
-		if v, ok := th[key]; ok {
-			return v.(float64)
-		}
-		return 0
-	}
-	for _, th := range list {
-		waits[int64(th["number"].(float64))] = [2]float64{num(th, "needs_you"), num(th, "waits_you")}
-	}
-	equal(t, "the threads' needs_you and waits_you", waits, map[int64][2]float64{
-		inbox: {2, 2}, done: {0, 0}, week: {0, 1}})
 }
 
 // Archive hides a thread and keeps its rows, and restore brings it back. Delete

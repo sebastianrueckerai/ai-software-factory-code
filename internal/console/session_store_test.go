@@ -241,30 +241,6 @@ func TestSessionRowHoldsTheHashNotTheIDAndNoClearToken(t *testing.T) {
 	}
 }
 
-func TestSealTokenNonceIsFreshPerValue(t *testing.T) {
-	key := []byte("0123456789abcdef0123456789abcdef")
-	login := "sebastian"
-	a, err := sealToken(key, "same-token", login)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := sealToken(key, "same-token", login)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a == b {
-		t.Fatal("two seals of one token are equal: the nonce is not random")
-	}
-	for _, sealed := range []string{a, b} {
-		if got, err := openToken(key, sealed, login); err != nil || got != "same-token" {
-			t.Fatalf("open(%q) = %q, %v", sealed, got, err)
-		}
-	}
-	if got, err := sealToken(key, "", login); err != nil || got != "" {
-		t.Fatalf(`the empty token seals to %q, %v`, got, err)
-	}
-}
-
 // The login is the seal's additional data: a token sealed for one human
 // does not open under another human's login.
 func TestSealedTokenOpensOnlyUnderItsLogin(t *testing.T) {

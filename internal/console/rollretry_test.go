@@ -125,45 +125,6 @@ func TestRetryTheRollResetsTheLadderThroughAct(t *testing.T) {
 	}
 }
 
-// The chat's answer tool runs the same retry.
-func TestTheChatsRetryTheRollResetsTheLadder(t *testing.T) {
-	r, ra, calls := rollRetryRig(t)
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-hq", CaseID: ra.caseID, Action: factoryd.AnswerRetryRoll}); err != nil {
-		t.Fatalf("the chat's retry: %v", err)
-	}
-	if n := failedRolls(t, ra); n != 0 {
-		t.Fatalf("%d failed rolls left, want none", n)
-	}
-	wantRetryCalls(t, calls(), retryComment)
-	if k := ra.caseNow(t); k.Status != factoryd.CaseResolved || k.Resolution == nil || k.Resolution.Action != factoryd.AnswerRetryRoll {
-		t.Fatalf("case %s %+v, want it resolved as retry", k.Status, k.Resolution)
-	}
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-hq", CaseID: ra.caseID, Action: factoryd.AnswerRetryRoll}); err == nil {
-		t.Fatal("a second retry on the ended case was accepted")
-	}
-}
-
-// With a plan open on the repository, the retry's comment says the roll
-// starts once no plan is open on main.
-func TestRetryTheRollWhileAPlanIsOpenSaysWhen(t *testing.T) {
-	r, ra, calls := rollRetryRig(t)
-	ctx := context.Background()
-	if err := ra.pg.CreateTask(ctx, kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 40, Track: policy.TrackPlan}); err != nil {
-		t.Fatal(err)
-	}
-	if err := ra.pg.CreateTask(ctx, kernel.Task{ID: "t-c1", Kind: "agent", Status: "merged", Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "a", Track: policy.TrackDirect,
-		Repository: "sf/code", IssueNumber: 41}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ra.pg.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-c1", IssueNumber: 41, Kind: "pull_request_merged", Actor: "factory-merge", Via: kernel.ViaFactoryd}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-hq", CaseID: ra.caseID, Action: factoryd.AnswerRetryRoll}); err != nil {
-		t.Fatal(err)
-	}
-	wantRetryCalls(t, calls(), retryHeld)
-}
-
 // A retry that fails names its error scrubbed: URL userinfo and a bearer
 // value never reach the human.
 func TestRetryTheRollFailureIsScrubbed(t *testing.T) {

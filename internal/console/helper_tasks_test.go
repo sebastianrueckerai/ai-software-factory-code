@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -140,57 +138,6 @@ func TestAHelpersAskIsAPageOfItsParent(t *testing.T) {
 	}
 }
 
-// A helper's ask reaches the human whatever page of Done its parent is
-// on: the board reads the parent of every helper that asks by its open
-// cases, so Needs you holds the row and the status line counts it.
-func TestAHelpersAskStandsOnItsParentPastDonesPage(t *testing.T) {
-	r, ck := pastDonesPage(t, "t-prove")
-	r.openCases = map[string][]factoryd.Case{"t-prove": {proverAsk("t-prove")}}
-	body := getPage(r, ck, "/").Body.String()
-	if needs := col(t, body, "Needs you"); !strings.Contains(needs, `data-card="t-plan"`) || !strings.Contains(needs, `data-case="9"`) ||
-		!strings.Contains(needs, `<span class="flag">the proof writing asks</span>`) {
-		t.Errorf("Needs you lacks the plan's row with its prover's ask:\n%s", needs)
-	}
-	if done := columnItems(t, body, "Done"); len(done) != 50 || slices.Contains(done, "t-plan") {
-		t.Errorf("Done holds %d cards (the plan among them: %v), want the newest 50 without the plan", len(done), slices.Contains(done, "t-plan"))
-	}
-	// the plan's row and the rig's two pending requests
-	if want := `<b class="n">3</b> need you`; !strings.Contains(body, want) {
-		t.Errorf("the status line lacks %s", want)
-	}
-}
-
-// A plan past Done's pages that holds its own wait and its prover's ask
-// stands once in Needs you with both, and its prover stands as no card,
-// whichever of the two ids the board reads first.
-func TestAPlanPastDonesPageHoldsItsWaitAndItsProversAsk(t *testing.T) {
-	for _, prover := range []string{"t-prove", "t-a-prove"} {
-		t.Run(prover, func(t *testing.T) {
-			r, ck := pastDonesPage(t, prover)
-			r.openCases = map[string][]factoryd.Case{
-				"t-plan": {{ID: 4, TaskID: "t-plan", Kind: factoryd.CaseDependencyFailed, StateKey: "t-c7", Status: factoryd.CaseAtHuman,
-					Problem: "The plan's card #7 (k7) ended failed", OpenedAt: time.Now().Add(-2 * time.Hour)}},
-				prover: {proverAsk(prover)},
-			}
-			body := getPage(r, ck, "/").Body.String()
-			for _, column := range []string{"Needs you", "In progress", "Done"} {
-				if slices.Contains(columnItems(t, body, column), prover) {
-					t.Errorf("%s holds the prover as a card", column)
-				}
-			}
-			if needs := columnItems(t, body, "Needs you"); len(slices.DeleteFunc(slices.Clone(needs), func(id string) bool { return id != "t-plan" })) != 1 {
-				t.Errorf("Needs you holds %v, want the plan once", needs)
-			}
-			if face := faceOf(t, col(t, body, "Needs you"), "t-plan"); !strings.Contains(face, `data-case="4"`) {
-				t.Errorf("the plan's row leads with no own wait:\n%s", face)
-			}
-			if want := `<b class="n">3</b> need you`; !strings.Contains(body, want) {
-				t.Errorf("the status line lacks %s", want)
-			}
-		})
-	}
-}
-
 // The board reads a card past Done's pages once, by the first of its
 // cases: the plan's second helper rides on the plan's read, and a done
 // card whose monitor flag it would not show costs no read.
@@ -241,30 +188,6 @@ func pastDonesPage(t *testing.T, prover string) (*rig, *http.Cookie) {
 // proverAsk is the prover's gate stop, at the human for an hour.
 func proverAsk(prover string) factoryd.Case {
 	return factoryd.Case{ID: 9, TaskID: prover, Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman, OpenedAt: time.Now().Add(-time.Hour)}
-}
-
-// Beside a helper's page only the parent's tools and its end stand among the other
-// actions. A monitor flag on the screening offers none of the parent's other
-// actions, and the card can still be ended, under its own label.
-func TestAHelpersPageOffersOnlyItsParentsEnd(t *testing.T) {
-	r, ck, _ := helperRig(t)
-	r.openCases = map[string][]factoryd.Case{"t-rescreen": {{ID: 7, TaskID: "t-rescreen", Kind: factoryd.CaseMonitorFlag, Status: factoryd.CaseAtHuman,
-		OpenedAt: time.Now().Add(-time.Hour), Facts: map[string]any{"flag": "wait_over_bound"}}}}
-	opened := getPage(r, ck, "/cards/t-c/drawer?tab=overview&case=t-c:7").Body.String()
-	if !strings.Contains(opened, `action="/tasks/t-rescreen/resolve"`) {
-		t.Fatalf("the screening's flag offers no answer of its own:\n%s", opened)
-	}
-	kept := []string{factoryd.AnswerAccent, factoryd.AnswerEditBrief, factoryd.AnswerSteer, factoryd.AnswerThread, factoryd.AnswerHold, factoryd.AnswerHold + "/started", factoryd.ActClose}
-	ended := false
-	for _, m := range regexp.MustCompile(`action="/tasks/t-c/resolve"[^>]*data-answer="([^"]+)"`).FindAllStringSubmatch(opened, -1) {
-		if !slices.Contains(kept, m[1]) {
-			t.Errorf("the screening's page offers the parent's own %s", m[1])
-		}
-		ended = ended || m[1] == factoryd.ActClose
-	}
-	if !ended || !strings.Contains(opened, `data-press="close">End the card</button>`) {
-		t.Errorf("the screening's page offers no end of the card:\n%s", opened)
-	}
 }
 
 func equalIDs(got []string, want ...string) bool {

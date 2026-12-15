@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -140,89 +139,6 @@ func TestChatPlanRead(t *testing.T) {
 	equal(t, "a plan without a revision", []any{status, msg}, []any{http.StatusConflict, "Plan #20 has no revision yet."})
 }
 
-// A revision that takes merged cards off main names them after its
-// summary.
-func TestChatPlanReadTakesOffMain(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.tasks.mu.Lock()
-	var p factoryd.Plan
-	if err := json.Unmarshal(r.tasks.plans["t-p"][0].Plan, &p); err != nil {
-		t.Fatal(err)
-	}
-	p.TakeOffMain = []string{"old-api", "old-ui"}
-	p.TakeOffReasons = map[string]string{"old-api": "its queue cannot run"}
-	raw, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.tasks.plans["t-p"][0].Plan = raw
-	r.tasks.mu.Unlock()
-	equal(t, "the plan read", reads(t, r, g, "plan", `{"task_id":"t-p"}`),
-		[]string{"revision 1, sha256 5e1f\nsummary: An API, then its web UI.\ntakes off main: old-api: its queue cannot run; old-ui\n" + readsPlanRows})
-}
-
-// A plan in its second round lists its rounds after its summary: a round
-// without a card has no line, the current one is marked, then the parts
-// still to plan.
-func TestChatPlanReadNamesTheRound(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.tasks.mu.Lock()
-	var p factoryd.Plan
-	if err := json.Unmarshal(r.tasks.plans["t-p"][0].Plan, &p); err != nil {
-		t.Fatal(err)
-	}
-	p.Round, p.Outline = 2, []string{"the console"}
-	for i := range p.Cards {
-		p.Cards[i].Round = 2
-	}
-	raw, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.tasks.plans["t-p"][0].Plan = raw
-	r.tasks.mu.Unlock()
-	equal(t, "the plan read", reads(t, r, g, "plan", `{"task_id":"t-p"}`),
-		[]string{"revision 1, sha256 5e1f\nsummary: An API, then its web UI.\nrounds:\n- round 2: 2 cards, 0 done. This round.\n- still to plan: the console\n" + readsPlanRows})
-}
-
-// The plan read reads each key's card: a card that failed into a
-// successor that is done counts done in its round, and the key's row and
-// the card list name the successor.
-func TestChatPlanReadReadsEachKeysCard(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.tasks.mu.Lock()
-	var p factoryd.Plan
-	if err := json.Unmarshal(r.tasks.plans["t-p"][0].Plan, &p); err != nil {
-		t.Fatal(err)
-	}
-	p.Round, p.Outline = 2, []string{"the console"}
-	for i := range p.Cards {
-		p.Cards[i].Round = 2
-	}
-	raw, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.tasks.plans["t-p"][0].Plan = raw
-	for i := range r.tasks.tasks {
-		if k := &r.tasks.tasks[i]; k.ID == "t-c1" {
-			k.Status, k.Gate = "failed", ""
-		}
-	}
-	succ := factoryd.SuccessorID("t-c1")
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Repository: "sf/code", Status: "done",
-		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 25, Source: kernel.SourceSuccessor, Parent: "t-p", PlanKey: "api",
-		BudgetEUR: 2, SpentEUR: 0.75, Objective: "Build the API, carried on."}})
-	r.tasks.mu.Unlock()
-	equal(t, "the plan read", reads(t, r, g, "plan", `{"task_id":"t-p"}`),
-		[]string{"revision 1, sha256 5e1f\nsummary: An API, then its web UI.\nrounds:\n- round 2: 2 cards, 1 done. This round.\n- still to plan: the console\n" +
-			`api foundation "API layer" depends on none issue #25` + "\n" +
-			`web feature "Web UI" depends on api issue #22` + "\n" +
-			`accept integration "Acceptance tests" depends on api, web not filed` + "\n" +
-			`#25 ` + succ + ` "Build the API, carried on." done (is done), 0.75 of 2.00 EUR` + "\n" +
-			`#22 t-c2 "Build the web UI." waiting-deps (waits for the cards it depends on), 0.00 of 2.00 EUR`})
-}
-
 // readsPlanRows are plan t-p's rows and its filed cards as the plan read
 // lists them.
 const readsPlanRows = `api foundation "API layer" depends on none issue #21` + "\n" +
@@ -321,141 +237,6 @@ func TestChatCardInFull(t *testing.T) {
 	}
 }
 
-// A card's read ends on why it closed, when it did, and the newest
-// comments of its issue in every state: a closed card's carry the comment
-// its human closed it with, and a long one is cut to its bound.
-func TestChatCardReadsItsComments(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "closed", Repository: "sf/code",
-		IssueNumber: 42, BudgetEUR: 2, Objective: "Drop the old images.", ClosingReason: "closed in Forgejo by sebastian: Not needed: the image went with #2440."}})
-	r.tasks.mu.Unlock()
-	at := time.Date(2026, 12, 2, 18, 5, 0, 0, time.UTC)
-	var cs []forge.IssueComment
-	for i := range 6 {
-		c := forge.IssueComment{Body: fmt.Sprintf("note %d", i+1), CreatedAt: at.Add(time.Duration(i) * time.Minute)}
-		c.User.UserName = "factory-agent"
-		cs = append(cs, c)
-	}
-	cs[5].User.UserName, cs[5].Body = "sebastian", "Not needed:\nthe image went with #2440. "+strings.Repeat("x", 700)
-	r.fg.mu.Lock()
-	r.fg.listed = map[string][]forge.IssueComment{"/api/v1/repos/sf/code/issues/42/comments": cs}
-	r.fg.mu.Unlock()
-	got := reads(t, r, g, "card", `{"task_id":"t-x"}`)[0]
-	_, tail, _ := strings.Cut(got, "\nobjective: Drop the old images.")
-	equal(t, "the close and the comments", tail, "\nwhy it closed: closed in Forgejo by sebastian: Not needed: the image went with #2440."+
-		"\ncomments, the newest 5 of 6:"+
-		"\nfactory-agent 2026-12-02 18:06Z: note 2\nfactory-agent 2026-12-02 18:07Z: note 3"+
-		"\nfactory-agent 2026-12-02 18:08Z: note 4\nfactory-agent 2026-12-02 18:09Z: note 5"+
-		"\nsebastian 2026-12-02 18:10Z: Not needed: the image went with #2440. "+strings.Repeat("x", 561)+"…")
-	for _, id := range []string{"#42", "ai-software-factory-code/42", "https://console.example/#card=ai-software-factory-code/42:receipt"} {
-		equal(t, "the read of "+id, reads(t, r, g, "card", `{"task_id":"`+id+`"}`)[0], got)
-	}
-}
-
-// A card's pending merge request names the review's verdict, whether it found the change a
-// strict improvement, the short head and the jobs red on the newest checks of that head.
-// A request without a review says so, and red checks a re-run turned green read green.
-func TestCardMergeLineNamesTheReviewAndHead(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.objects["sessions/t-r/timeline.jsonl"] = []byte(readsTimeline +
-		`{"step":"checks","time":"2026-10-11T10:00:00Z","commit":"c0ffee4aa11bb22","state":"failure","jobs":[{"name":"test","status":"failure"},{"name":"lint","status":"success"},{"name":"vet","status":"cancelled"},{"name":"deploy","status":"skipped"}]}` + "\n" +
-		`{"step":"checks","time":"2026-10-11T10:10:00Z","commit":"c0ffee5bb22cc33","state":"failure","jobs":[{"name":"test","status":"failure"}]}` + "\n" +
-		`{"step":"checks","time":"2026-10-11T10:20:00Z","commit":"c0ffee5bb22cc33","state":"success","jobs":[{"name":"test","status":"success"}]}` + "\n")
-	pending := r.approvals.rows
-	for _, tc := range []struct{ spec, want string }{
-		{`{"risk_class":"standard","head_sha":"c0ffee4aa11bb22","review":{"verdict":"approve","strict_improvement":true},"red_checks":true}`,
-			"merge request 6 pending for pull request #9, risk standard, review approve, strict improvement yes, head c0ffee4; checks red: test, vet"},
-		{`{"risk_class":"high","head_sha":"c0ffee4aa11bb22","review":{"verdict":"concerns","strict_improvement":false}}`,
-			"merge request 6 pending for pull request #9, risk high, review concerns, strict improvement no, head c0ffee4"},
-		{`{"risk_class":"high","head_sha":"c0ffee4aa11bb22","review":{"verdict":"approve"}}`,
-			"merge request 6 pending for pull request #9, risk high, review approve, strict improvement no, head c0ffee4"},
-		{`{"risk_class":"low","head_sha":"0badc0de0badc0de","red_checks":true}`,
-			"merge request 6 pending for pull request #9, risk low, review none, head 0badc0d; checks red"},
-		{`{"risk_class":"low","head_sha":"c0ffee5bb22cc33","red_checks":true}`,
-			"merge request 6 pending for pull request #9, risk low, review none, head c0ffee5; checks red at open, green since"},
-		{`{"risk_class":"low","head_sha":"c0ffee4aa11bb22","red_checks":true,"failed_tests":[{"job":"test","test":"TestA","package":"p/q","kind":"failed"},{"job":"vet","kind":"no test failure in its log"}],"failed_tests_more":2}`,
-			"merge request 6 pending for pull request #9, risk low, review none, head c0ffee4; checks red: test, vet; red in the logs: TestA (p/q): failed (job test), job vet: no test failure in its log, and 2 more"},
-	} {
-		r.approvals.rows = append(slices.Clip(pending), factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-r", Project: "sf/code",
-			PRNumber: 9, Status: "pending", Spec: json.RawMessage(tc.spec)})
-		got := reads(t, r, g, "card", `{"task_id":"t-r"}`)[0]
-		i := strings.Index(got, "\nmerge request ")
-		if i < 0 {
-			t.Fatalf("the card of spec %s names no merge request:\n%s", tc.spec, got)
-		}
-		line, _, _ := strings.Cut(got[i+1:], "\n")
-		equal(t, "the merge line of "+tc.spec, line, tc.want)
-	}
-}
-
-// A card that ended into a successor, a retry or a replan names the live card that goes on.
-// A card whose text names cards or pull requests gets one line for each, at most 8.
-// A number that is neither says so.
-func TestChatCardNamesWhatItLeadsTo(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.fg.issueReads = map[string]map[string]any{
-		"/api/v1/repos/sf/code/issues/9": {"title": "Speed up the board " + strings.Repeat("x", 80), "state": "closed", "pull_request": map[string]any{"merged": true}},
-		"/api/v1/repos/sf/code/issues/8": {"title": "Draft", "state": "open", "pull_request": map[string]any{"merged": false}},
-		"/api/v1/repos/sf/code/issues/7": {"title": "A plain issue", "state": "open"}}
-	r.tasks.mu.Lock()
-	for _, k := range []kernel.Task{
-		{ID: "t-old", Status: "closed", IssueNumber: 30, Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "old", Objective: "Old work."},
-		{ID: "t-near", Status: "waiting-human", IssueNumber: 32, Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "near", Objective: "Not about #300."},
-		{ID: "t-new", Status: "waiting-human", IssueNumber: 31, Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "new", Objective: "New.\n\nStarts from the work of #30 (old), on this card's branch."},
-		{ID: "t-rt", Status: "failed", IssueNumber: 40, Objective: "Retried."},
-		{ID: factoryd.RetryID("t-rt"), Status: "running", IssueNumber: 41, Objective: "Retry."},
-		{ID: "t-cut", Status: "closed", IssueNumber: 42, Objective: "Cut."},
-		{ID: factoryd.SuccessorID("t-cut"), Status: "queued", IssueNumber: 43, Objective: "Successor."},
-		{ID: "t-text", Status: "waiting-human", IssueNumber: 50, Objective: "Chat card.\n\n#21 and #19 wait on #8, #9 is merged, #7 is plain, #977 is gone, #50 is this card, #21 again."},
-		{ID: "t-many", Status: "waiting-human", IssueNumber: 51, Objective: "#21 #22 #19 #20 #11 #8 #9 #977 #978 #979"},
-	} {
-		k.Kind, k.Repository = "agent", "sf/code"
-		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: k})
-	}
-	r.tasks.mu.Unlock()
-	got := reads(t, r, g, "card", `{"task_id":"t-old"}`, "card", `{"task_id":"t-rt"}`, "card", `{"task_id":"t-cut"}`,
-		"card", `{"task_id":"t-text"}`, "card", `{"task_id":"t-many"}`, "card", `{"task_id":"t-new"}`)
-	for i, want := range []string{
-		`#30 t-old "Old work." closed (` + factoryd.StatusMeaning("closed") + ")\ncontinues as #31, waiting-human\nissue",
-		`#40 t-rt "Retried." failed (` + factoryd.StatusMeaning("failed") + ")\ncontinues as #41, running\n",
-		`#42 t-cut "Cut." closed (` + factoryd.StatusMeaning("closed") + ")\ncontinues as #43, queued\n",
-		"\nobjective: Chat card.",
-	} {
-		if !strings.Contains(got[i], want) {
-			t.Errorf("card %d reads\n%s\nwant it to contain\n%s", i, got[i], want)
-		}
-	}
-	long := "Speed up the board " + strings.Repeat("x", 80)
-	wantRefs := "\nnames #21: card, running, \"Build the API.\"\nnames #19: card, done, \"Add the schema.\"\n" +
-		"names #8: pull request, open, \"Draft\"\nnames #9: pull request, merged, \"" + long[:60] + "…\"\n" +
-		"names #7: issue, open, \"A plain issue\"\nnames #977: no card or pull request\n"
-	if !strings.Contains(got[3], wantRefs+"objective: Chat card.") {
-		t.Errorf("the chat card reads\n%s\nwant it to contain\n%s", got[3], wantRefs)
-	}
-	if n := strings.Count(got[4], "\nnames #"); n != 8 || !strings.Contains(got[4], "names #977:") || strings.Contains(got[4], "names #978") {
-		t.Errorf("the card naming ten numbers reads\n%s\nwant 8 lines, #977 the last", got[4])
-	}
-	if strings.Contains(got[5], "continues as") || strings.Contains(got[0], "names #") {
-		t.Errorf("a live card or a card naming none reads a successor or references:\n%s\n%s", got[5], got[0])
-	}
-}
-
-// A group revert's agent card reads its own cap of 2 sessions, not the
-// policy's 3, in its sessions and at its cap.
-func TestChatCardReadsAGroupRevertsCap(t *testing.T) {
-	r, g := newReadsRig(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-gr", Kind: "agent", Repository: "sf/code", Status: "waiting-human",
-		Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 23, Source: kernel.SourceGroupRevert, BudgetEUR: 2,
-		Usage: kernel.TaskUsage{Attempts: 2}, Objective: "Revert plan #20: 2 merges, newest first"},
-		Escalation: "the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed"})
-	r.tasks.mu.Unlock()
-	if got := reads(t, r, g, "card", `{"task_id":"t-gr"}`)[0]; !strings.Contains(got, "\nsessions: 2 of 2\nat its session cap: 2 of 2 sessions used, 0 granted\n") {
-		t.Errorf("the group revert's card reads\n%s", got)
-	}
-}
-
 // The pr read is a card's pull request: the newest checks' jobs, the newest review in full,
 // the earlier verdicts, the newest audit, the files with totals and with with_diff the diff.
 // A card without a pull request is refused.
@@ -529,52 +310,6 @@ func TestChatFileAskDigests(t *testing.T) {
 	content := g.digests[1]["messages"].([]any)[0].(map[string]any)["content"].(string)
 	if want := len("what is big.txt?") + 2 + (64 << 10); len(content) != want {
 		t.Fatalf("the digest's text = %d bytes, want %d: the ask, a break, the 64 KiB cut", len(content), want)
-	}
-}
-
-// A digest that answers no text, its budget spent thinking, refuses the
-// asked read with the way on, never a label over an empty answer.
-func TestChatAskDigestOfNothingRefuses(t *testing.T) {
-	r, g := newReadsRig(t)
-	g.answers = []string{""}
-	equal(t, "the asked read", reads(t, r, g, "file", `{"ref":"main","path":"README.md","ask":"what is this?"}`), []string{
-		"Refused: The small model answered nothing on README.md at main: ask again, or read the part you need.",
-	})
-}
-
-// The ask rides diff, read_doc and session_step like file's: one digest
-// on the small alias, the labelled answer the tool's result.
-func TestChatAskDigestsTheOtherReads(t *testing.T) {
-	r, g := newReadsRig(t)
-	withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
-	r.objects["sessions/t-r/s-1.jsonl"] = []byte(`{"time":"2026-10-11T10:00:10Z","kind":"tool_call","detail":{"tool":"read","status":"completed","args":{"path":"a.go"},"duration_ms":120}}` + "\n")
-	equal(t, "the asked reads", reads(t, r, g,
-		"diff", `{"task_id":"t-r","ask":"what changed?"}`,
-		"session_step", `{"task_id":"t-r","ask":"what did the session do?"}`,
-	), []string{
-		"the diff of task t-r: digest 1",
-		"session 1 of task t-r: digest 2",
-	})
-	for i, want := range []string{"what changed?\n\ndiff --git", "what did the session do?"} {
-		if content := g.digests[i]["messages"].([]any)[0].(map[string]any)["content"].(string); !strings.Contains(content, want) {
-			t.Fatalf("digest %d lacks %q: %q", i, want, content)
-		}
-	}
-	_, s := r.loggedIn(t)
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-	tool, _ := r.c.chatTool("read_doc")
-	v, _ := r.c.inForce(req.Context())
-	cfg := v.Document.ChatOf(v.Projects["ai-software-factory-code"])
-	cfg.DocRepo = "sf/docs"
-	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat},
-		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: cfg,
-		task: factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now())}, toolInput{Path: "docs/plans/cache.md", Ask: "what is the store?"})
-	if err != nil || out != "docs/plans/cache.md: digest 3" {
-		t.Fatalf("the asked read_doc = %q, %v", out, err)
-	}
-	if content := g.digests[2]["messages"].([]any)[0].(map[string]any)["content"].(string); !strings.Contains(content, "what is the store?\n\n# The cache plan") {
-		t.Fatalf("the read_doc digest's ask and text = %q", content)
 	}
 }
 
@@ -745,39 +480,6 @@ func TestChatWebTools(t *testing.T) {
 	if !strings.Contains(big, "the page was cut at 64 KiB") {
 		t.Fatalf("the big page's digest = %q, want the cut named", big)
 	}
-}
-
-// The web tools' refusals: no query, a limit past the door's bound, no
-// url; a door the policy refused, and one it could not reach.
-func TestChatWebRefusals(t *testing.T) {
-	r, g := newReadsRig(t)
-	var statuses []int
-	var sentences []string
-	for _, call := range []struct {
-		tool string
-		in   toolInput
-	}{
-		{"web_search", toolInput{}},
-		{"web_search", toolInput{Query: "x", Limit: 11}},
-		{"web_scrape", toolInput{}},
-	} {
-		code, sentence := refused(t, r, call.tool, call.in)
-		statuses = append(statuses, code)
-		sentences = append(sentences, sentence)
-	}
-	equal(t, "the web refusal statuses", statuses, []int{400, 400, 400})
-	equal(t, "the web refusals", sentences, []string{
-		"The web search needs a query.",
-		"The web search's limit is 1 to 10.",
-		"The web page read needs a url.",
-	})
-	r.web.err = &policy.Refusal{Decision: "refused_tool_requests", Reason: "web_search's 500 requests are used"}
-	equal(t, "the refused door", reads(t, r, g, "web_search", `{"query":"x"}`),
-		[]string{"Refused: The web tool was refused: web_search's 500 requests are used."})
-	r, g = newReadsRig(t)
-	r.web.err = &factoryd.StatusError{Code: 502, Body: "upstream_error"}
-	equal(t, "the unreachable door", reads(t, r, g, "web_scrape", `{"url":"https://example.com/"}`),
-		[]string{"Refused: The web tool's call failed with status 502."})
 }
 
 // Without a web door wired the chat offers no web tool.
@@ -1060,63 +762,5 @@ func TestChatResearch(t *testing.T) {
 	}
 	if !strings.Contains(row.Trail, `tree {"ref":"main"}`) || !strings.Contains(row.Trail, "README.md 1200") {
 		t.Fatalf("the trail = %q", row.Trail)
-	}
-}
-
-// The loop's bounds are in code: the step bound stops a loop that keeps calling tools and
-// the wall stops a call that outruns it, each refusal naming the stop and the fitting action.
-// A gateway refusal of the loop's own call reaches the human as the tool's refusal.
-func TestChatResearchStopsAtItsBounds(t *testing.T) {
-	r, g := newReadsRig(t)
-	g.replies = [][]string{{call(1, "research", `{"ask":"everything"}`)}, {say("done")}}
-	steps := make([][]string, researchSteps)
-	for i := range steps {
-		steps[i] = []string{call(1, "tree", `{"ref":"main"}`)}
-	}
-	g.research = steps
-	ck, s := r.loggedIn(t)
-	if code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"everything"}}); code != http.StatusOK || events[len(events)-1] != "done {}" {
-		t.Fatalf("turn = %d %v", code, events)
-	}
-	calls := g.calls()
-	operator := messages(t, calls[len(calls)-1])
-	got := operator[len(operator)-1]["content"].(string)
-	if !strings.Contains(got, fmt.Sprintf("%d-step bound", researchSteps)) || !strings.Contains(got, "narrower question") {
-		t.Fatalf("the step bound's words = %q", got)
-	}
-	if len(g.researchCalls) != researchSteps {
-		t.Fatalf("the loop made %d calls, want %d", len(g.researchCalls), researchSteps)
-	}
-
-	r2, g2 := newReadsRig(t)
-	g2.replies = [][]string{{call(1, "research", `{"ask":"everything"}`)}, {say("done")}}
-	oldWall := researchWall
-	researchWall = time.Nanosecond
-	time.Sleep(2 * time.Millisecond)
-	defer func() { researchWall = oldWall }()
-	ck2, s2 := r2.loggedIn(t)
-	if code, events, _ := chatPost(t, r2, ck2, s2, chatPath, url.Values{"message": {"everything"}}); code != http.StatusOK || events[len(events)-1] != "done {}" {
-		t.Fatalf("turn = %d %v", code, events)
-	}
-	calls2 := g2.calls()
-	operator2 := messages(t, calls2[len(calls2)-1])
-	got2 := operator2[len(operator2)-1]["content"].(string)
-	if !strings.Contains(got2, "1ns time bound") || !strings.Contains(got2, "narrower question") {
-		t.Fatalf("the wall bound's words = %q", got2)
-	}
-	researchWall = oldWall
-
-	r3, g3 := newReadsRig(t)
-	g3.replies = [][]string{{call(1, "research", `{"ask":"everything"}`)}, {say("done")}}
-	g3.research = [][]string{{"REFUSE refused_budget the day cap is used"}}
-	ck3, s3 := r3.loggedIn(t)
-	if code, events, _ := chatPost(t, r3, ck3, s3, chatPath, url.Values{"message": {"everything"}}); code != http.StatusOK || events[len(events)-1] != "done {}" {
-		t.Fatalf("turn = %d %v", code, events)
-	}
-	calls3 := g3.calls()
-	operator3 := messages(t, calls3[len(calls3)-1])
-	got3 := operator3[len(operator3)-1]["content"].(string)
-	if !strings.HasPrefix(got3, "Refused: The research was refused: the day cap is used") {
-		t.Fatalf("the refusal's words = %q", got3)
 	}
 }

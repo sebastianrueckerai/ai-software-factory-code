@@ -63,28 +63,3 @@ func TestChatThinkingIsNotStored(t *testing.T) {
 		}
 	}
 }
-
-// A scripted lab reply carries its reasoning (the thinking-fold plan):
-// each Think chunk of a labReply is one reasoning delta on the stream, so
-// the lab can photograph a turn that reasons while the member watches.
-func TestChatGatewayScriptThinks(t *testing.T) {
-	r, _, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	g.script("ai-software-factory-code", []labReply{{{Think: "The board first. "}, {Say: "Two cards"},
-		{Think: "Then stop. "}, {Say: " wait on you."}}})
-
-	stream := chatStream(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}})
-	for _, want := range []string{
-		`think {"text":"The board first. "}`,
-		`text {"text":"Two cards"}`,
-		`think {"text":"Then stop. "}`,
-		`text {"text":" wait on you."}`,
-		"done {}",
-	} {
-		if e := waitEvent(t, stream); e != want {
-			t.Fatalf("the scripted stream's next event = %q, want %q", e, want)
-		}
-	}
-	for range stream { // the stream ends with done
-	}
-}

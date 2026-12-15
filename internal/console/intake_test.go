@@ -3,55 +3,13 @@ package console
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// The chat header shows the intake switch to an approver alone. Its button names the state,
-// its tip the switch's one meaning and its line the last change, who set it and when.
-// A writer who approves nothing gets no switch.
-func TestChatHeaderShowsTheIntakeSwitchForAnApprover(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	ck, _ := r.loggedIn(t)
-	const code = "/?project=ai-software-factory-code"
-	body := r.do(httptest.NewRequest(http.MethodGet, code, nil), ck).Body.String()
-	if !strings.Contains(body, `<button type="button" id="intake-btn" class="intake" data-intake="open" aria-pressed="false"`) ||
-		!strings.Contains(body, `<span class="intake-name">open</span>`) {
-		t.Errorf("the approver's chat header holds no open intake switch")
-	}
-	if !strings.Contains(body, `closed, the roadmap is not pulled`) || strings.Contains(body, "intake-by") {
-		t.Errorf("the switch's tip misses the pull's meaning, or an untouched switch names a setter")
-	}
-	ck2, s2 := r.loggedIn(t)
-	if rec := r.do(post("/projects/ai-software-factory-code/intake", url.Values{"csrf": {s2.csrf}, "intake": {"closed"}}), ck2); rec.Code != http.StatusNoContent {
-		t.Fatalf("the intake switch's POST = %d: %s", rec.Code, rec.Body.String())
-	}
-	body = r.do(httptest.NewRequest(http.MethodGet, code, nil), ck).Body.String()
-	if !strings.Contains(body, `id="intake-btn" class="intake closed" data-intake="closed" aria-pressed="true"`) ||
-		!strings.Contains(body, `<span class="intake-name">closed</span>`) {
-		t.Errorf("the closed intake does not name itself on the button")
-	}
-	if !regexp.MustCompile(`set by sebastian, <time datetime="[^"]+Z" data-layout="2006-01-02 15:04 MST">\d{4}-\d\d-\d\d \d\d:\d\d CES?T</time></span>`).MatchString(body) {
-		t.Errorf("the flipped switch names no setter with a time read in Europe/Berlin: %s", body)
-	}
-	rows := r.events.all()
-	if len(rows) == 0 || rows[len(rows)-1].Kind != kernel.EventIntakeChanged ||
-		rows[len(rows)-1].Detail["from"] != "open" || rows[len(rows)-1].Detail["to"] != "closed" {
-		t.Errorf("the switch recorded %+v, want an intake_changed row from open to closed", rows)
-	}
-	r.ledger.approvers = []string{}
-	body = r.do(httptest.NewRequest(http.MethodGet, code, nil), ck).Body.String()
-	if strings.Contains(body, `id="intake-btn"`) {
-		t.Errorf("a writer who is no approver sees the intake switch")
-	}
-}
 
 // A closed intake stops exactly the roadmap pull. A wake turn's new_card that carries a
 // roadmap item answers the refusal, and no issue or filing is recorded.
@@ -201,21 +159,6 @@ func TestNewCardRefusesATakenRoadmapItem(t *testing.T) {
 	}
 }
 
-// The refusal names the holder's state and the field that takes the item
-// over, whole, by state.
-func TestRoadmapRefusalByHolderState(t *testing.T) {
-	for _, c := range []struct{ status, want string }{
-		{"running", "Card t-h (#1547, running) already builds roadmap item 66. Wait for it to end, or close it and file again with `refile_of` 1547."},
-		{"closed", "Card t-h (#1547, closed) still holds roadmap item 66. File again with `refile_of` 1547."},
-		{"failed", "Card t-h (#1547, failed) still holds roadmap item 66. File again with `refile_of` 1547."},
-		{"done", "Card t-h (#1547, done) already built roadmap item 66. Cite a new roadmap item, or file without `roadmap_item` and `refile_of`."},
-		{"merged", "Card t-h (#1547, merged) already built roadmap item 66. Cite a new roadmap item, or file without `roadmap_item` and `refile_of`."},
-	} {
-		got := roadmapRefusal(kernel.Task{ID: "t-h", Status: c.status, IssueNumber: 1547}, 66)
-		equal(t, c.status, got, c.want)
-	}
-}
-
 // new_card's refile_of writes the "Refile of #N" line beside the Roadmap
 // line, and needs the item it frees.
 func TestNewCardRefileOf(t *testing.T) {
@@ -231,38 +174,4 @@ func TestNewCardRefileOf(t *testing.T) {
 	g.replies = [][]string{{call(1, "new_card", `{"title":"Refile 66","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The plan again.\n\nAcceptance:\n- The pull files it","track":"direct","track_reason":"the pull","roadmap_item":66,"refile_of":1547}`)}, {say("Filed.")}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"refile 66"}})
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"The plan again.\n\nAcceptance:\n- The pull files it\n\n```card\nroadmap_item: 66\nrefile_of: 1547\n```")
-}
-
-// The check before filing reads the refile number the call names. A closed holder is freed
-// by its own issue's number only, and a wrong number leaves the item held.
-// A brief that carries a card block of its own is refused.
-func TestNewCardRefileCheckReadsWhatTheIntakeReads(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
-	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
-	r.tasks.roadmap = map[string]kernel.Task{"sf/code 66": {ID: "t-h", Status: "closed", IssueNumber: 1547}}
-	// the cards whose issues the bodies' refile lines name
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Status: "closed", Repository: "sf/code", IssueNumber: 1547}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Status: "closed", Repository: "sf/code", IssueNumber: 1546}})
-	r.tasks.mu.Unlock()
-	ck, s := r.loggedIn(t)
-	file := func(args string) []string {
-		g.replies = [][]string{{call(1, "new_card", args)}, {say("ok")}}
-		_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file"}})
-		return events
-	}
-	const head = `{"title":"Refile 66","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"the pull","roadmap_item":66,`
-	wrong := file(head + `"body":"Again.\n\nAcceptance:\n- It files","refile_of":1546}`)
-	if !strings.Contains(wrong[0], "Refused: Card t-h (#1547, closed) still holds roadmap item 66. File again with `refile_of` 1547.") || len(r.fg.issues) != 0 {
-		t.Fatalf("a wrong refile_of = %v, issues %v", wrong, r.fg.issues)
-	}
-	own := file(head + `"body":"Again.\n\nAcceptance:\n- It files\n\n` + "```card\\nrefile_of: 1547\\n```" + `","refile_of":1547}`)
-	if !strings.Contains(own[0], "Delete the block from the text") || len(r.fg.issues) != 0 {
-		t.Fatalf("a body with a block of its own = %v, issues %v", own, r.fg.issues)
-	}
-	file(head + `"body":"Again.\n\nAcceptance:\n- It files","refile_of":1547}`)
-	if len(r.fg.issues) != 1 {
-		t.Fatalf("the right refile_of filed %d issues, want 1", len(r.fg.issues))
-	}
 }

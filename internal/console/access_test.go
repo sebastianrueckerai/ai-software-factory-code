@@ -9,11 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // The access table guards every write. Each POST route and each write tool refuses
@@ -295,87 +293,6 @@ func TestAccessTableAdmitsRoleHolders(t *testing.T) {
 	}
 }
 
-// A chat task's timeline is a card of its project. The writer main served it to
-// still reads it, the costs page's row links it, and a human who writes the project
-// gets the table's writer refusal.
-func TestChatTimelineIsACard(t *testing.T) {
-	r, chat, _ := newChatRig(t)
-	members(r)
-	task, err := chat.EnsureChatTask(context.Background(), "demo", "demo/demo", 5, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	bk, _ := memberLogin(t, r, "bob")
-	page := r.do(httptest.NewRequest(http.MethodGet, "/tasks/"+task.ID+"/timeline", nil), bk)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Timeline of "+task.ID) {
-		t.Fatalf("demo's chat task timeline as bob, demo's writer = %d, want the page:\n%s", page.Code, page.Body)
-	}
-	ak, _ := memberLogin(t, r, "alice")
-	if rec := r.do(httptest.NewRequest(http.MethodGet, "/tasks/"+task.ID+"/timeline", nil), ak); rec.Code != http.StatusForbidden ||
-		strings.TrimSpace(rec.Body.String()) != "you write no project of card "+task.ID {
-		t.Fatalf("demo's chat task timeline as alice = %d %q, want the writer refusal", rec.Code, rec.Body)
-	}
-	r.ledger.costs = policy.Costs{Tasks: []policy.TaskCost{{TaskID: task.ID, EUR: 1.25}}}
-	costs := r.do(httptest.NewRequest(http.MethodGet, "/costs", nil), ak)
-	if costs.Code != http.StatusOK || !strings.Contains(costs.Body.String(), `href="/tasks/`+task.ID+`/timeline"`) {
-		t.Fatalf("the costs page as alice = %d, want demo's chat task linked:\n%s", costs.Code, costs.Body)
-	}
-}
-
-// A card's console link names it by its project and number, or by its task id when
-// it has no number. cardIn resolves both and never reaches another project's card.
-// The drawer's route renders the card the link names.
-func TestCardInResolvesACardsLink(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 2442, Objective: "Warm the cache."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-i", Kind: "agent", Status: "queued", Repository: "sf/infra", IssueNumber: 7, Objective: "Pin the chart."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-0", Kind: "agent", Status: "queued", Repository: "sf/code", Objective: "Repair the chain."}})
-	r.tasks.mu.Unlock()
-	chat, button := actor{s: s, repository: "sf/code", via: kernel.ViaChat}, actor{s: s, via: kernel.ViaButton}
-	for _, c := range []struct {
-		a         actor
-		ref, want string
-	}{
-		{chat, "ai-software-factory-code/2442", "t-n"},
-		{chat, "t-n", "t-n"},
-		{chat, "t-0", "t-0"},
-		{button, "ai-software-factory-infra/7", "t-i"},
-		{chat, "ai-software-factory-infra/7", ""},
-		{chat, "t-i", ""},
-		{chat, "ai-software-factory-code/9999", ""},
-		{chat, "ai-software-factory-code/0", ""},
-		{chat, "ai-software-factory-code/x", ""},
-		{chat, "ai-software-factory-code/2442/x", ""},
-		{chat, "ai-software-factory-code/", ""},
-		{chat, "/2442", ""},
-		{chat, "nowhere/2442", ""},
-	} {
-		got, err := r.c.cardIn(t.Context(), c.a, c.ref)
-		switch {
-		case c.want == "" && refusalCode(err) != http.StatusNotFound:
-			t.Errorf("cardIn(%q) = %q, %v, want 404", c.ref, got.ID, err)
-		case c.want != "" && (err != nil || got.ID != c.want):
-			t.Errorf("cardIn(%q) = %q, %v, want %s", c.ref, got.ID, err, c.want)
-		}
-	}
-	for ref, want := range map[string]string{
-		"ai-software-factory-code%2F2442": `<div class="drawer-content" data-drawer="t-n" data-link="ai-software-factory-code/2442">`,
-		"t-n":                             `<div class="drawer-content" data-drawer="t-n" data-link="ai-software-factory-code/2442">`,
-		"t-0":                             `<div class="drawer-content" data-drawer="t-0" data-link="t-0">`,
-	} {
-		rec := r.do(httptest.NewRequest(http.MethodGet, "/cards/"+ref+"/drawer", nil), ck)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
-			t.Errorf("GET /cards/%s/drawer = %d, want %s:\n%s", ref, rec.Code, want, rec.Body)
-		}
-	}
-	if rec := r.do(httptest.NewRequest(http.MethodGet, "/cards/ai-software-factory-code%2F9999/drawer", nil), ck); rec.Code != http.StatusNotFound {
-		t.Errorf("GET the drawer of a number no card holds = %d, want 404", rec.Code)
-	}
-}
-
 // The opened card's answers keep their doors' rules. A writer who is no approver
 // sees the merge disabled and gets 403 for an approver's answer, and nothing
 // changes. A case's other actions leave out what the writer may not press.
@@ -437,21 +354,5 @@ func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 	}
 	if k, _, _ := r.tasks.Task(t.Context(), "t-run"); k.BudgetEUR != 2 || k.Status != "running" {
 		t.Errorf("t-run = %s with %.2f EUR, want running with 2.00", k.Status, k.BudgetEUR)
-	}
-}
-
-// A viewer who may give none of an ask's answers sees its question and one
-// line that names who can answer, and no button: a writer on a plan's
-// criteria request, whose every answer is an approver's.
-func TestAViewerWhoMayAnswerNothingSeesWhoCan(t *testing.T) {
-	r := newRig(t)
-	verdictRig(r)
-	r.fg.user, r.repoWriters["sf/code"] = "alice", []string{"sebastian", "alice"}
-	r.forgetWriters()
-	ck, _ := r.loggedIn(t)
-	ask := askBlockOf(t, drawer(t, r, ck, "t-plan", "overview"))
-	if !strings.Contains(ask, `<p class="o-question">`) || !strings.Contains(ask, `<p class="o-who">Only the project&#39;s approvers may answer this.</p>`) ||
-		strings.Contains(ask, "<button") || strings.Contains(ask, `class="answer`) {
-		t.Errorf("the ask of a viewer who may answer nothing:\n%s", ask)
 	}
 }

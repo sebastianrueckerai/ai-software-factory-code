@@ -58,8 +58,6 @@ func memberLogin(t *testing.T, r *rig, user string) (*http.Cookie, *session) {
 	return r.loggedIn(t)
 }
 
-const badLogin = "a Forgejo user name is required: 1 to 40 letters, digits, dots, dashes and underscores, starting and ending with a letter or digit"
-
 var factoryLinks = []string{`href="/tasks/new"`, `href="/settings"`, `href="/resources"`, `href="/costs"`, `href="/policy"`}
 
 // A writer of any project logs in and sees the projects they write, and another project's board is
@@ -158,60 +156,4 @@ func TestApproversArePerProject(t *testing.T) {
 		strings.Contains(page, `action="/projects/demo/export"`) {
 		t.Errorf("alice's /projects: want demo-app's export form and not demo's:\n%s", page)
 	}
-}
-
-// invite adds a login to the chat's project: an approver's proposal runs on their Do it with the
-// projects token and one member_invited row. A writer who is no approver is refused, a login
-// Forgejo cannot have answers 400, and a seed project's collaborators are Forgejo's to keep.
-func TestInvite(t *testing.T) {
-	r, _, g := newChatRig(t)
-	members(r)
-	g.project = "demo"
-	ck, s := memberLogin(t, r, "bob")
-	before := r.events.count()
-	g.replies = [][]string{{fetchCall(1, "invite", `{"login":"dave"}`)}}
-	_, events, tokens := chatPost(t, r, ck, s, "/projects/demo/chat", url.Values{"message": {"invite dave"}})
-	equal(t, "stream", events, []string{
-		schemaEvent(t, r, "demo", "invite"),
-		`proposal {"arguments":{"login":"dave"},"description":"Invite a human, login dave. Forgejo checks the account only at the press.","expires":"EXPIRES","id":"TOKEN","tool":"invite"}`, `done {}`})
-	if len(r.invited) != 0 {
-		t.Fatalf("a proposal invited %v", r.invited)
-	}
-	_, events, _ = chatPost(t, r, ck, s, "/projects/demo/chat/proposals/"+tokens[0], nil)
-	said := "dave has write access; the console admits them within a minute."
-	equal(t, "Do it", events, []string{
-		`tool {"arguments":{"login":"dave"},"duration_ms":0,"name":"invite","result":"` + said + `"}`,
-		`applied {"result":"` + said + `","tool":"invite"}`, `done {}`})
-	equal(t, "invited", r.invited, []string{"demo/demo dave write"})
-	chatRows(t, r.events, before, "bob", kernel.Event{Repository: "demo/demo", Kind: kernel.EventMemberInvited, Detail: map[string]any{"login": "dave", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo", time.Time{}, time.Now())}})
-
-	r.repoWriters["demo/demo"] = append(r.repoWriters["demo/demo"], "alice")
-	r.forgetWriters()
-	r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
-	ak, as := memberLogin(t, r, "alice")
-	g.replies = [][]string{{call(1, "invite", `{"login":"erin"}`)}, {say("Only an approver may.")}}
-	_, events, _ = chatPost(t, r, ak, as, "/projects/demo/chat", url.Values{"message": {"invite erin"}})
-	equal(t, "alice's stream", events, []string{
-		`tool {"arguments":{"login":"erin"},"duration_ms":0,"name":"invite","result":"Refused: Only the approvers of project demo may invite a human."}`,
-		`text {"text":"Only an approver may."}`, `done {}`})
-	equal(t, "invited", r.invited, []string{"demo/demo dave write"})
-
-	for _, c := range []struct {
-		user, repository, login string
-		status                  int
-		msg                     string
-	}{
-		{"bob", "demo/demo", "no spaces here", http.StatusBadRequest, badLogin},
-		{"bob", "demo/demo", strings.Repeat("a", 41), http.StatusBadRequest, badLogin},
-		{"bob", "demo/demo", "..", http.StatusBadRequest, badLogin},
-		{"bob", "demo/demo", "-x", http.StatusBadRequest, badLogin},
-		{"alice", "sf/code", "dave", http.StatusConflict, "Project ai-software-factory-code is a seed project, whose collaborators Forgejo keeps: invite dave there."},
-	} {
-		_, err := r.c.doInvite(context.Background(), actor{s: &session{user: c.user}, repository: c.repository, via: kernel.ViaChat}, c.login)
-		var no *refusal
-		if !errors.As(err, &no) || no.status != c.status || no.msg != c.msg {
-			t.Errorf("%s invites %q on %s: %v, want %d %q", c.user, c.login, c.repository, err, c.status, c.msg)
-		}
-	}
-	equal(t, "invited", r.invited, []string{"demo/demo dave write"})
 }

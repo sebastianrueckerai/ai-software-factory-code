@@ -30,12 +30,6 @@ func agentSkill(t *testing.T, name string) string {
 	return body
 }
 
-func manualIndex(t *testing.T, trn *turn) string {
-	t.Helper()
-	res, _, _ := trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{}`})
-	return res
-}
-
 // instructed stores in login's current thread one assistant row that read
 // the manuals of skills, as a thread that already holds their instructions.
 func instructed(t *testing.T, chat *fakeChat, repository, login string, skills ...string) {

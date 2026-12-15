@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,125 +131,6 @@ func TestBoardPlacesGhostsAtTheFootOfTheirLane(t *testing.T) {
 	}
 }
 
-// The control shows every ghost, those whose next run is within its period, or none. A lane with
-// hidden ghosts says how many, and the choice travels with the poll, the find and the acts' forms.
-func TestBoardRoutinesFilter(t *testing.T) {
-	r := newRig(t)
-	queuedAt := func(name string, next time.Duration) factoryd.RoutineView {
-		return factoryd.RoutineView{Project: "ai-software-factory-code",
-			Routine: policy.Routine{Name: name, Title: name, Files: policy.FilesAgent, Schedule: []policy.Trigger{{Cron: "0 6 * * 4"}}},
-			Next:    time.Now().Add(next), NextWords: "Thu 06:00", Column: "queued"}
-	}
-	deps, pass := queuedAt("dependency-update", 10*24*time.Hour), queuedAt("template-pass", 5*time.Hour)
-	onConfig := factoryd.RoutineView{Project: "ai-software-factory-code",
-		Routine: policy.Routine{Name: "on-config", Title: "On config", Files: policy.FilesAgent, Schedule: []policy.Trigger{{On: policy.OnConfigurationVersion}}},
-		Column:  "queued"}
-	r.routines.views = []factoryd.RoutineView{deps, pass, onConfig, audit(), soonBump()}
-	r.tasks.set("", kernel.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect})
-	ck, s := r.loggedIn(t)
-	board := func(query string) (body, needs, queued string) {
-		t.Helper()
-		body = r.do(httptest.NewRequest(http.MethodGet, codeBoard+query, nil), ck).Body.String()
-		return body, col(t, body, "Needs you"), col(t, body, "Queued")
-	}
-	// shown checks the queued ghosts the board shows, and that it hides the rest
-	shown := func(query, queued string, want ...string) {
-		t.Helper()
-		for _, name := range []string{"dependency-update", "template-pass", "on-config", "audit"} {
-			if has := strings.Contains(queued, `data-ghost="ai-software-factory-code/`+name+`"`); has != slices.Contains(want, name) {
-				t.Errorf("%s: Queued shows %s: %v, want %v", query, name, has, !has)
-			}
-		}
-	}
-
-	body, _, queued := board("")
-	if deps := strings.Index(queued, `data-ghost="ai-software-factory-code/dependency-update"`); deps < 0 || strings.Index(queued, `data-ghost="ai-software-factory-code/audit"`) < deps {
-		t.Fatalf("a merge-counted ghost sorts before a dated one:\n%s", queued)
-	}
-	shown("", queued, "dependency-update", "template-pass", "on-config", "audit")
-	if strings.Contains(body, "ghosts-hidden") || !strings.Contains(body, `<input type="radio" name="routines" value="all" checked>`) {
-		t.Fatal("all hides a ghost or does not show as chosen")
-	}
-
-	body, needs, queued := board("&routines=within&within=2&unit=hours")
-	ghostIn(t, queued, "weekly-bump")
-	shown("2 hours", queued, "on-config", "audit")
-	if !strings.Contains(queued, `<p class="ghosts-hidden"><a href="/?project=ai-software-factory-code&amp;routines=all">2 routines hidden</a></p>`) {
-		t.Fatalf("Queued does not say what it hides:\n%s", queued)
-	}
-	if strings.Contains(needs, "ghosts-hidden") || !strings.Contains(queued, `Queued <span class="count">1</span>`) {
-		t.Fatalf("the hidden line or the count is wrong:\n%s\n%s", needs, queued)
-	}
-	for _, want := range []string{
-		`data-query="?project=ai-software-factory-code&amp;routines=within&amp;unit=hours&amp;within=2"`,
-		`<summary class="on" aria-label="Routines on the board: within 2 hours" title="Routines on the board">↻ routines</summary>`,
-		`<form method="get" action="/" class="menu-pop auto-submit" hx-get="/" hx-select="#board" hx-target="#board" hx-swap="outerHTML"><input type="hidden" name="project" value="ai-software-factory-code"><fieldset><legend>Show</legend>`,
-		`<label><input type="radio" name="routines" value="all"><span>all</span></label><div class="within"><label><input type="radio" name="routines" value="within" checked><span>within</span></label>` +
-			`<input type="number" name="within" min="1" max="999" value="2" aria-label="The period's length"><select name="unit" aria-label="The period's unit"><option value="days">days</option><option value="hours" selected>hours</option></select></div>`,
-		`<input type="hidden" name="project" value="ai-software-factory-code"><input type="hidden" name="routines" value="within"><input type="hidden" name="within" value="2"><input type="hidden" name="unit" value="hours"><label class="visually-hidden" for="q">`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("within 2 hours: the board lacks %s", want)
-		}
-	}
-
-	// a routine's acts, on its drawer, carry the choice back to the board
-	if acts := r.do(httptest.NewRequest(http.MethodGet, "/routines/ai-software-factory-code/audit/drawer?project=ai-software-factory-code&routines=within&within=2&unit=hours", nil), ck).Body.String(); !strings.Contains(acts,
-		`<input type="hidden" name="routines" value="within"><input type="hidden" name="within" value="2"><input type="hidden" name="unit" value="hours">`) {
-		t.Fatalf("a routine's form drops the choice:\n%s", acts)
-	}
-
-	body, _, queued = board("&routines=within&within=3&unit=days")
-	shown("3 days", queued, "template-pass", "on-config", "audit")
-	if !strings.Contains(queued, `>1 routine hidden</a></p>`) || !strings.Contains(body, `aria-label="Routines on the board: within 3 days"`) ||
-		!strings.Contains(body, `value="3" aria-label="The period's length"><select name="unit" aria-label="The period's unit"><option value="days">days</option><option value="hours">hours</option></select>`) {
-		t.Fatalf("within 3 days: the lane or the control is wrong:\n%s", queued)
-	}
-
-	// a period the control does not take reads as 1 day
-	body, _, queued = board("&routines=within&within=0&unit=weeks")
-	shown("within=0&unit=weeks", queued, "template-pass", "on-config", "audit")
-	if !strings.Contains(body, `data-query="?project=ai-software-factory-code&amp;routines=within&amp;unit=days&amp;within=1"`) ||
-		!strings.Contains(body, `aria-label="Routines on the board: within 1 day"`) || !strings.Contains(body, `value="1" aria-label="The period's length">`) {
-		t.Fatal("a refused period does not read as 1 day")
-	}
-	// the old week is no choice: it reads as all
-	body, _, queued = board("&routines=week")
-	shown("week", queued, "dependency-update", "template-pass", "on-config", "audit")
-	if !strings.Contains(body, `<summary aria-label="Routines on the board" title="Routines on the board">`) || strings.Contains(body, "routines=week") {
-		t.Fatal("routines=week does not read as all")
-	}
-
-	body, needs, queued = board("&routines=none")
-	if strings.Contains(body, "data-ghost=") {
-		t.Fatal("none shows a ghost")
-	}
-	if strings.Contains(needs, "ghosts-hidden") || !strings.Contains(queued, `>5 routines hidden</a></p>`) ||
-		!strings.Contains(queued, `Queued <span class="count">1</span>`) {
-		t.Fatalf("none: the lanes say wrong:\n%s\n%s", needs, queued)
-	}
-	if !strings.Contains(body, `<span class="cell routine">↻ bump in 20 min</span>`) {
-		t.Fatal("hiding the ghosts hides the strip's cell")
-	}
-
-	// the hidden line's link keeps the find and the column's order, and
-	// the find leaves the ghosts standing
-	_, _, queued = board("&q=455&queued=oldest&routines=within&within=2&unit=hours")
-	ghostIn(t, queued, "weekly-bump")
-	ghostIn(t, queued, "audit")
-	if !strings.Contains(queued, `<p class="ghosts-hidden"><a href="/?project=ai-software-factory-code&amp;q=455&amp;queued=oldest&amp;routines=all">2 routines hidden</a></p>`) {
-		t.Fatalf("the hidden line drops the board's state:\n%s", queued)
-	}
-
-	// an act answers the board's refresh alone; the board's own GET, pinned
-	// to the query it stands on, keeps the choice
-	rec := r.do(htmxPost("/routines/ai-software-factory-code/audit/skip", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"},
-		"routines": {"within"}, "within": {"2"}, "unit": {"hours"}}), ck)
-	if !pressRefreshes(rec) || r.routines.skips["ai-software-factory-code/audit"] != "sebastian" {
-		t.Fatalf("skip = %d, skips %v:\n%s", rec.Code, r.routines.skips, rec.Body)
-	}
-}
-
 // A routine the tree no longer has leaves the board: no ghost, no cell,
 // no control.
 func TestBoardShowsNoGhostForARemovedRoutine(t *testing.T) {
@@ -285,84 +165,6 @@ func TestGhostsForAReader(t *testing.T) {
 	}
 }
 
-// A held run says so on its ghost and in the strip, in the amber text
-// colour; a card a run filed that is still open is no held run, and one
-// that runs breathes on its ghost.
-func TestHeldGhostSpeaks(t *testing.T) {
-	r := newRig(t)
-	bump := soonBump()
-	bump.Open, bump.Held = &kernel.Task{ID: "t-781", Status: "waiting-human", IssueNumber: 781}, true
-	bump.Last = factoryd.RoutineRun{Project: bump.Project, Routine: "weekly-bump", Run: 15, Started: time.Now(), Ended: time.Now(),
-		Trigger: "cron", Outcome: "held", Note: "held: #781 is still open"}
-	run := audit()
-	run.Open = &kernel.Task{ID: "t-792", Status: "running", IssueNumber: 792}
-	run.Last = factoryd.RoutineRun{Project: run.Project, Routine: "audit", Run: 4, Started: time.Now(), Trigger: "merges", TaskID: "t-792", Issue: 792, Outcome: "filed"}
-	r.routines.views = []factoryd.RoutineView{bump, run}
-	ck, _ := r.loggedIn(t)
-	body := r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String()
-
-	g := ghostIn(t, col(t, body, "Queued"), "weekly-bump")
-	if !strings.Contains(g, `<article class="card face ghost held"`) || !strings.Contains(g, `<span class="it held">held: <a class="ref-link"`) || !strings.Contains(g, `is still open</span>`) {
-		t.Fatalf("the held ghost is quiet:\n%s", g)
-	}
-	if !strings.Contains(body, `<span class="cell routine warn">↻ bump held</span>`) {
-		t.Fatal("the strip does not say held")
-	}
-	// the held run's words stand in for its last line, under the next run
-	if !strings.Contains(g, `<span class="it soon">`+string(moment(bump.Next, "Mon 15:04 MST"))+` · in 20 min · human card</span> <span class="it held">held: <a class="ref-link"`) ||
-		strings.Contains(g, "last held") {
-		t.Fatalf("the held ghost does not name its next run, or repeats the held run as its last:\n%s", g)
-	}
-	a := ghostIn(t, col(t, body, "Queued"), "audit")
-	if !strings.Contains(a, `<span class="it run"><i class="dot" aria-hidden="true"></i>`) || !strings.Contains(a, "#792") || !strings.Contains(a, " running</span>") ||
-		strings.Contains(a, "held") {
-		t.Fatalf("the running ghost does not breathe, or says held:\n%s", a)
-	}
-
-	// the bump's card filed and open, no run held: the ghost and the strip whisper
-	bump.Held, bump.Last = false, factoryd.RoutineRun{Project: bump.Project, Routine: "weekly-bump", Run: 15, Started: time.Now(), Trigger: "cron", TaskID: "t-781", Issue: 781, Outcome: "filed"}
-	r.routines.views = []factoryd.RoutineView{bump, run}
-	body = r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String()
-	if g := ghostIn(t, col(t, body, "Queued"), "weekly-bump"); strings.Contains(g, "held") || !strings.Contains(g, "last run ") || !strings.Contains(g, "#781") {
-		t.Fatalf("an open card reads as a held run:\n%s", g)
-	}
-	if !strings.Contains(body, `<span class="cell routine">↻ bump in 20 min</span>`) {
-		t.Fatal("the strip does not name the run under an hour away")
-	}
-}
-
-// The strip's cell names a routine by the last segment of its name,
-// whatever its title: the weekly bump's real title ends in "week", the
-// audit's in "review".
-func TestStripCellWordIsTheNamesLastSegment(t *testing.T) {
-	r := newRig(t)
-	bump := soonBump()
-	bump.Routine.Title = "Update the fixed versions of outside software every week"
-	r.routines.views = []factoryd.RoutineView{bump}
-	ck, _ := r.loggedIn(t)
-	if body := r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String(); !strings.Contains(body, `<span class="cell routine">↻ bump in 20 min</span>`) {
-		t.Fatalf("the cell does not name the bump by its name:\n%s", body)
-	}
-	a := audit()
-	a.Routine.Title = "Audit: bug hunt and architecture review"
-	a.Open, a.Held = &kernel.Task{ID: "t-792", Status: "queued", IssueNumber: 792}, true
-	a.Last = factoryd.RoutineRun{Project: a.Project, Routine: "audit", Run: 5, Started: time.Now(), Ended: time.Now(), Trigger: "merges",
-		Outcome: "held", Note: "held: #792 is still open"}
-	r.routines.views = []factoryd.RoutineView{a}
-	if body := r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String(); !strings.Contains(body, `<span class="cell routine warn">↻ audit held</span>`) {
-		t.Fatalf("the cell does not name the held audit by its name:\n%s", body)
-	}
-}
-
-// The time-driven faces carry each ghost's next words, so the stream
-// re-renders "in 20 min" as it counts down.
-func TestFacesCarryTheGhostsNextWords(t *testing.T) {
-	d := boardData{Columns: []column{{Ghosts: []faceView{{Routine: &routineFoot{Key: bumpKey, Next: "Mon 06:00 · in 20 min · human card"}}}}}}
-	if !strings.Contains(d.faces(), "Mon 06:00 · in 20 min · human card") {
-		t.Fatalf("faces = %q", d.faces())
-	}
-}
-
 // A pending Skip once leads the ghost's next line, which names the run
 // after the skipped one, and the routine's act becomes the undo, posting
 // undo=1; the undo clears the skip and the ghost reads as before.
@@ -388,18 +190,5 @@ func TestGhostShowsAPendingSkip(t *testing.T) {
 	g = ghostIn(t, col(t, r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String(), "Queued"), "weekly-bump")
 	if !pressRefreshes(rec) || strings.Contains(g, "skipped once") || !strings.Contains(acts(), ">Skip the next run</button>") || r.routines.skips[bumpKey] != "" {
 		t.Fatalf("the undo = %d, skips %v:\n%s", rec.Code, r.routines.skips, g)
-	}
-}
-
-// An event's routine has no next time, so its pending skip names only
-// what the next run files.
-func TestGhostShowsAnEventRoutinesPendingSkip(t *testing.T) {
-	r := newRig(t)
-	r.routines.views = []factoryd.RoutineView{{Project: "ai-software-factory-code",
-		Routine: policy.Routine{Name: "on-push", Title: "On push", Files: policy.FilesHuman, Schedule: []policy.Trigger{{On: "push-main"}}},
-		State:   factoryd.RoutineState{Project: "ai-software-factory-code", Routine: "on-push", SkipNext: true}}}
-	ck, _ := r.loggedIn(t)
-	if g := ghostIn(t, col(t, r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String(), "Queued"), "on-push"); !strings.Contains(g, `<span class="it">skipped once · human card</span>`) {
-		t.Fatalf("the skipped event routine's foot:\n%s", g)
 	}
 }

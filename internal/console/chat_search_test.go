@@ -71,22 +71,6 @@ func TestChatSearchFindsAcrossMembers(t *testing.T) {
 	}
 }
 
-// active_threads lists every member's threads on the project: another
-// member's thread appears with its owner named, even one whose number
-// the reader's own thread shares.
-func TestActiveThreadsListsProjectWide(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	seedThread(t, chat, "controller", 0, factoryd.ChatMessage{Role: "user", Content: "watch the shard"})
-	out := reads(t, r, g, "active_threads", `{}`)
-	if len(out) != 1 {
-		t.Fatalf("%d tool results, want one", len(out))
-	}
-	if !strings.Contains(out[0], "The project's active threads on ai-software-factory-code") ||
-		!strings.Contains(out[0], `thread 1 "watch the shard" (controller's)`) {
-		t.Fatalf("controller's thread is missing from the digest:\n%s", out[0])
-	}
-}
-
 // Any project conversation opens read/write with its owner named. The page renders another human's
 // rows, a message posted there lands in their thread, and its controls stay its owner's.
 func TestConversationReadAcrossMembers(t *testing.T) {

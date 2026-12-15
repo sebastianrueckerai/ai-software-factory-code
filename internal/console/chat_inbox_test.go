@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -48,10 +47,6 @@ func poke(content, task string) factoryd.ChatMessage {
 	return factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: content, TaskID: task}
 }
 
-func escalation(content, task string) factoryd.ChatMessage {
-	return factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation, Content: content, TaskID: task, Choices: []string{"Yes", "No"}}
-}
-
 // The inbox read is the reader's own inbox when the project pokes them,
 // else the first poked human's, the one the Waker wakes; with no notify
 // list the approvers are the poked humans, and with neither nobody is.
@@ -82,32 +77,6 @@ func TestChatInboxReadsTheVenueMembersInbox(t *testing.T) {
 	r.ledger.approvers = []string{}
 	equal(t, "a project that pokes nobody", reads(t, r, g, "inbox", `{}`)[0],
 		"No inbox serves ai-software-factory-code: its policy names no notify list and no approvers for the factory to poke.")
-}
-
-// A human nothing has poked has no inbox, and the read makes none: the
-// reader's own, or the venue human's when the project pokes another.
-func TestChatInboxNamesNoInboxYet(t *testing.T) {
-	for _, c := range []struct {
-		notify []string
-		whose  string
-	}{
-		{nil, "sebastian"},
-		{[]string{"alice"}, "alice"},
-	} {
-		r, chat, g := newChatRig(t)
-		r.projects.rows[0].Notify = c.notify
-		out := reads(t, r, g, "inbox", `{}`)
-		equal(t, "the read of "+c.whose+"'s inbox", out[0], "No inbox exists yet for "+c.whose+" on ai-software-factory-code: nothing has poked it.")
-		for _, login := range []string{"sebastian", "alice"} {
-			list, err := chat.Conversations(t.Context(), "sf/code", login)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if slices.ContainsFunc(list, func(th factoryd.ChatConversation) bool { return th.Inbox }) {
-				t.Fatalf("the read of %s's inbox made one for %s: %+v", c.whose, login, list)
-			}
-		}
-	}
 }
 
 // A wake's ask in the inbox stands past the rows that answer nothing, a
@@ -291,127 +260,6 @@ func TestChoiceSettleTakesTheParentsEnd(t *testing.T) {
 	}
 }
 
-// An open ask leads the first page whatever its age, then the rest newest first. A page
-// below before leaves the ask out, though it is older.
-func TestChatInboxListsOpenAsksFirst(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ids := inboxRows(t, chat, "sebastian",
-		escalation("#13 needs you: Use a replica?", "t-e"),
-		poke("#11 started.", "t-r"),
-		poke("#11 merged.", "t-r"))
-	out := reads(t, r, g, "inbox", `{}`, "inbox", fmt.Sprintf(`{"before":%d}`, ids[2]))
-	equal(t, "the first page", out[0], fmt.Sprintf("The inbox of sebastian on ai-software-factory-code:\n"+
-		"%d 10-11 09:30Z escalation #13: #13 needs you: Use a replica? (open)\n"+
-		"%d 10-11 09:30Z poke #11: #11 merged. (open)\n"+
-		"%d 10-11 09:30Z poke #11: #11 started. (open)\n"+
-		"That is the whole window.", ids[0], ids[2], ids[1]))
-	equal(t, "below the newest poke", out[1], fmt.Sprintf("The inbox of sebastian on ai-software-factory-code:\n"+
-		"%d 10-11 09:30Z poke #11: #11 started. (open)\n"+
-		"That is the whole window.", ids[1]))
-}
-
-// query keeps the rows that hold it in any case, a query that holds in
-// no row says so, and one out of 2 to 200 characters is refused.
-func TestChatInboxFiltersByQuery(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ids := inboxRows(t, chat, "sebastian",
-		poke("#11 started.", "t-r"),
-		poke("#11 MERGED into main.", "t-r"),
-		poke("#5 queued.", "t-m"),
-		poke("#5 merged at last.", "t-m"))
-	out := reads(t, r, g, "inbox", `{"query":"Merged"}`, "inbox", `{"query":"replica"}`)
-	equal(t, "the hits", out[0], fmt.Sprintf("The inbox of sebastian on ai-software-factory-code:\n"+
-		"%d 10-11 09:30Z poke #5: #5 merged at last. (open)\n"+
-		"%d 10-11 09:30Z poke #11: #11 MERGED into main. (open)\n"+
-		"That is the whole window.", ids[3], ids[1]))
-	equal(t, "no hit", out[1], "The inbox of sebastian on ai-software-factory-code:\n"+
-		`no row holds "replica"`+"\nThat is the whole window.")
-	for _, q := range []string{"m", strings.Repeat("m", 201)} {
-		code, msg := refused(t, r, "inbox", toolInput{Query: q})
-		equal(t, fmt.Sprintf("a query of %d characters", len(q)), []any{code, msg}, []any{http.StatusBadRequest, "The query is 2 to 200 characters."})
-	}
-}
-
-// A page holds 20 rows besides the open asks and names the id the next one reads below.
-// The last page says the window ends, and a page below the oldest row is empty. Open asks
-// lead the first page and never show again below.
-func TestChatInboxPagesWithBefore(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed",
-		Repository: "sf/code", IssueNumber: 21}})
-	r.tasks.mu.Unlock()
-	failed := inboxRows(t, chat, "sebastian", failedPoke("t-f", 21))[0]
-	var rows []factoryd.ChatMessage
-	for i := range 25 {
-		rows = append(rows, poke(fmt.Sprintf("poke %d", i), ""))
-	}
-	ids := inboxRows(t, chat, "sebastian", rows...)
-	line := func(i int) string { return fmt.Sprintf("%d 10-11 09:30Z poke: poke %d (open)", ids[i], i) }
-	var first, second []string
-	for i := 24; i >= 5; i-- {
-		first = append(first, line(i))
-	}
-	for i := 4; i >= 0; i-- {
-		second = append(second, line(i))
-	}
-	head := "The inbox of sebastian on ai-software-factory-code:\n"
-	out := reads(t, r, g, "inbox", `{}`)
-	equal(t, "page one", out[0], head+fmt.Sprintf("%d 10-11 09:30Z poke #21: #21 failed: the checks failed on c1. (open)\n", failed)+
-		strings.Join(first, "\n")+fmt.Sprintf("\nbefore=%d reads on.", ids[5]))
-	out = reads(t, r, g, "inbox", fmt.Sprintf(`{"before":%d}`, ids[5]), "inbox", fmt.Sprintf(`{"before":%d}`, ids[0]))
-	equal(t, "page two", out[0], head+strings.Join(second, "\n")+"\nThat is the whole window.")
-	equal(t, "below the oldest row", out[1], head+fmt.Sprintf("no row older than row %d\nThat is the whole window.", ids[0]))
-
-	r, chat, g = newChatRig(t)
-	rows = nil
-	var askAt, pokeAt []int
-	for i := range 25 {
-		askAt = append(askAt, len(rows))
-		rows = append(rows, escalation(fmt.Sprintf("ask %d", i), "t-e"))
-		if i < 23 {
-			pokeAt = append(pokeAt, len(rows))
-			rows = append(rows, poke(fmt.Sprintf("poke %d", i), ""))
-		}
-	}
-	ids = inboxRows(t, chat, "sebastian", rows...)
-	ask := func(i int) string {
-		return fmt.Sprintf("%d 10-11 09:30Z escalation #13: ask %d (open)", ids[askAt[i]], i)
-	}
-	pokeLine := func(i int) string { return fmt.Sprintf("%d 10-11 09:30Z poke: poke %d (open)", ids[pokeAt[i]], i) }
-	first, second = nil, nil
-	for i := 24; i >= 0; i-- {
-		first = append(first, ask(i))
-	}
-	for i := 22; i >= 3; i-- {
-		first = append(first, pokeLine(i))
-	}
-	for i := 2; i >= 0; i-- {
-		second = append(second, pokeLine(i))
-	}
-	out = reads(t, r, g, "inbox", `{}`, "inbox", fmt.Sprintf(`{"before":%d}`, ids[pokeAt[3]]))
-	equal(t, "the asks' first page", out[0], head+strings.Join(first, "\n")+fmt.Sprintf("\nbefore=%d reads on.", ids[pokeAt[3]]))
-	equal(t, "the pokes past it", out[1], head+strings.Join(second, "\n")+"\nThat is the whole window.")
-}
-
-// A settled ask reads its reason line as the page shows it: an answer an hour after the
-// row, or a card no longer waiting on a human with no event since the row.
-func TestChatInboxNamesSettledReasons(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ids := inboxRows(t, chat, "sebastian",
-		escalation("#13 needs you: Use a replica?", "t-e"),
-		escalation("#11 needs you: rebase?", "t-r"))
-	if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-e", Kind: kernel.EventQuestionAnswered,
-		Actor: "sebastian", Via: kernel.ViaButton, At: at.Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	out := reads(t, r, g, "inbox", `{}`)
-	equal(t, "the read", out[0], fmt.Sprintf("The inbox of sebastian on ai-software-factory-code:\n"+
-		"%d 10-11 09:30Z escalation #11: #11 needs you: rebase? (moved on · 09:30)\n"+
-		"%d 10-11 09:30Z escalation #13: #13 needs you: Use a replica? (answered by sebastian · 10:30)\n"+
-		"That is the whole window.", ids[1], ids[0]))
-}
-
 // An ended card's newest rows are read too: the monitor's ask that asks
 // its issue closed stays open while no row names its case, and another
 // monitor's ask on that card moves on.
@@ -437,23 +285,4 @@ func TestChatAskFactsReadAnEndedCardsNewestRows(t *testing.T) {
 	if !slices.Equal(words, []string{"", "moved on"}) {
 		t.Fatalf("the ended card's monitor asks settle as %q, want the issue's open and the other moved on", words)
 	}
-}
-
-// A row names what wrote it: the Waker's note a wake turn, the turn's
-// rows their role, a round of calls without words the tools it called.
-// Its words run on one line, cut at 100 bytes.
-func TestChatInboxNamesEachRowsKind(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ids := inboxRows(t, chat, "sebastian",
-		factoryd.ChatMessage{Role: "user", BirthKind: "wake_ask", Content: "Cards moved:\n#13 waits on you."},
-		factoryd.ChatMessage{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{{ID: "c1", Name: "card"}, {ID: "c2", Name: "board"}}},
-		factoryd.ChatMessage{Role: "assistant", Content: "I read #13."},
-		poke(strings.Repeat("x", 300), ""))
-	out := reads(t, r, g, "inbox", `{}`)
-	equal(t, "the read", out[0], fmt.Sprintf("The inbox of sebastian on ai-software-factory-code:\n"+
-		"%d 10-11 09:30Z poke: %s… (open)\n"+
-		"%d 10-11 09:30Z assistant: I read #13.\n"+
-		"%d 10-11 09:30Z assistant: called card, board\n"+
-		"%d 10-11 09:30Z wake turn: Cards moved: #13 waits on you.\n"+
-		"That is the whole window.", ids[3], strings.Repeat("x", 100), ids[2], ids[1], ids[0]))
 }

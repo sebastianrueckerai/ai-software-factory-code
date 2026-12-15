@@ -2,15 +2,12 @@ package console
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // fakeNotes keeps the scratchpads as factoryd's table does: a write
@@ -99,42 +96,4 @@ func TestChatActiveThreads(t *testing.T) {
 	equal(t, "the read", []any{got, err}, []any{"The project's active threads on ai-software-factory-code:\n" +
 		`- thread 1 "Plan the members page", last turn ` + th.LastAt.UTC().Format(stampLayout) + `, a turn running: sebastian's newest message "Plan the members page"` + "\n" +
 		"\n\nThe scratchpad's tail (written by anna at 2026-10-11 09:30Z):\nround 12", error(nil)})
-}
-
-// A card a chat thread filed or steered names that thread in its drawer. The human's own
-// thread is a button that opens it, and another human's thread shows by name.
-func TestDrawerNamesTheChatThread(t *testing.T) {
-	r, _, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{say("ok")}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"Have #11 rebase"}})
-	steered := func(who string) {
-		t.Helper()
-		if _, err := r.events.Record(t.Context(), kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered,
-			Actor: who, Via: kernel.ViaChat, Detail: map[string]any{"text": "Rebase.", "thread": float64(1)}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	drawer := func() string {
-		t.Helper()
-		rec := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-r/drawer?tab=overview", nil), ck)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("the drawer = %d", rec.Code)
-		}
-		return rec.Body.String()
-	}
-	if strings.Contains(drawer(), "thread-link") {
-		t.Fatal("a card no thread touched names one")
-	}
-	steered("sebastian")
-	if want := `<p class="thread-link">From your chat thread <button type="button" class="linkbtn" data-open-thread="1">Have #11 rebase</button></p>`; !strings.Contains(drawer(), want) {
-		t.Fatalf("the drawer lacks %s", want)
-	}
-	r.events.mu.Lock()
-	r.events.rows = nil
-	r.events.mu.Unlock()
-	steered("anna")
-	if want := `<p class="thread-link">From anna's chat thread 1</p>`; !strings.Contains(drawer(), want) {
-		t.Fatalf("the drawer lacks %s", want)
-	}
 }

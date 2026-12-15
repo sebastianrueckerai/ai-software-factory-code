@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,7 +20,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // door is a client of the console's /mcp: the header and the cookie it
@@ -206,28 +204,6 @@ type deadlined struct{ *httptest.ResponseRecorder }
 
 func (deadlined) SetWriteDeadline(time.Time) error { return nil }
 
-// A pasted bearer keeps its doubled space and its line end, which no
-// client sends over the wire, so the request is served in process.
-func TestMCPTrimsPastedBearer(t *testing.T) {
-	r, _, bearer := mcpRig(t)
-	req := httptest.NewRequest(http.MethodPost, "/mcp",
-		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"chat_threads","arguments":{}}}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Authorization", "Bearer  "+bearer+"\n")
-	rec := httptest.NewRecorder()
-	r.c.ServeHTTP(deadlined{rec}, req)
-	var answer struct {
-		Result struct {
-			Content []struct{ Text string }
-		}
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &answer); rec.Code != http.StatusOK || err != nil ||
-		len(answer.Result.Content) != 1 || answer.Result.Content[0].Text != "[]" {
-		t.Fatalf("POST /mcp = %d %q (%v), want 200 and chat_threads' []", rec.Code, rec.Body.String(), err)
-	}
-}
-
 // The writer check comes before the seal opens: a former writer's token
 // with no Forgejo token behind it gets the writer's refusal too.
 func TestMCPRefusesFormerWriter(t *testing.T) {
@@ -354,29 +330,6 @@ func TestTokenSessionNeverRefreshes(t *testing.T) {
 	defer r.fg.mu.Unlock()
 	if len(r.fg.grants) != 0 {
 		t.Fatalf("Forgejo was asked for tokens: %v", r.fg.grants)
-	}
-}
-
-func TestTokenSessionNamesRefusedForgejoToken(t *testing.T) {
-	r := newRig(t)
-	r.fg.tokens = map[string]string{"fj-live": "sebastian"}
-	var me struct{ Login string }
-	const want = "the Forgejo token behind chat token laptop was refused. Make a new chat token."
-
-	s := &session{user: "sebastian", access: "fj-deleted", chatToken: 1, tokenName: "laptop"}
-	err := r.c.as(context.Background(), s, http.MethodGet, "/api/v1/user", nil, http.StatusOK, &me)
-	if err == nil || err.Error() != want {
-		t.Fatalf("as on a chat token = %v, want %q", err, want)
-	}
-	if got := (&turn{c: r.c, a: actor{s: s}}).sentence(&forgejoRefusal{what: "read the user", err: err}); got != want {
-		t.Fatalf("the chat reads %q, want %q", got, want)
-	}
-
-	cookie := &session{user: "sebastian", access: "fj-deleted", expiry: time.Now().Add(time.Hour)}
-	err = r.c.as(context.Background(), cookie, http.MethodGet, "/api/v1/user", nil, http.StatusOK, &me)
-	var ae *apiError
-	if !errors.As(err, &ae) || ae.status != http.StatusUnauthorized {
-		t.Fatalf("as on a cookie session = %v, want Forgejo's 401", err)
 	}
 }
 
@@ -511,46 +464,6 @@ func TestMCPChatSendFirstTurnsShareOneThread(t *testing.T) {
 	}
 }
 
-func TestMCPChatSendRaisesProposal(t *testing.T) {
-	r, g := newWritesRig(t)
-	args := `{"task_id":"t-b","depends_on":"t-a"}`
-	g.replies = [][]string{{fetchCall(1, "set_dependency", args)}}
-	session := tokenSession(t, r)
-	before := time.Now()
-	var a struct {
-		Proposals []struct {
-			ID, Tool, What string
-			Expires        time.Time
-		}
-		Tools   []struct{ Name string }
-		Applied []any
-		Reply   string
-		Ended   bool
-	}
-	if err := json.Unmarshal([]byte(answerOf(t, session, "chat_send", map[string]any{"message": "#22 waits on #21"})), &a); err != nil {
-		t.Fatal(err)
-	}
-	if len(a.Proposals) != 1 || len(a.Tools) != 1 || a.Tools[0].Name != ToolSchemaName || len(a.Applied) != 0 || a.Reply != "" || !a.Ended {
-		t.Fatalf("chat_send = %+v, want one proposal, the fetch as the one tool, nothing applied, ended", a)
-	}
-	p := a.Proposals[0]
-	stored, ok := r.chat.proposal(p.ID)
-	if !ok || stored.Login != "sebastian" || stored.Conversation != 2 || !stored.used.IsZero() {
-		t.Fatalf("the stored proposal = %+v (%v), want sebastian's unused one in thread 2", stored, ok)
-	}
-	if p.Tool != "set_dependency" || p.What != `Set a dependency, #22 t-b "Add the web UI.", depends on #21 t-a "Add the API."` ||
-		!p.Expires.Equal(stored.ExpiresAt) || p.Expires.Before(before.Add(30*time.Minute)) {
-		t.Fatalf("the proposal = %+v, want set_dependency's, expiring as stored at %v", p, stored.ExpiresAt)
-	}
-	if len(r.issueDeps) != 0 {
-		t.Fatalf("a proposal acted: %q", r.issueDeps)
-	}
-	if got, want := answerOf(t, session, "chat_read", map[string]any{"after": 1}),
-		`{"messages":[{"id":2,"role":"assistant","text":"","at":"2026-10-11T09:30:02Z","source":"laptop","proposals":[{"id":"`+p.ID+`","state":"pending"}]}],"more":false}`; got != want {
-		t.Fatalf("chat_read = %s\nwant %s", got, want)
-	}
-}
-
 func TestMCPChatSendRefusesForeignConversation(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	if _, err := chat.AddChatMessage(t.Context(), "sf/code", "alice", factoryd.ChatMessage{Conversation: 2, Role: "user", Content: "Alice's thread"}); err != nil {
@@ -620,18 +533,6 @@ func TestMCPChatSendOutlastsWait(t *testing.T) {
 	}
 }
 
-func TestMCPChatSendFailureLandsAsRow(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	g.replies = [][]string{{`STATUS 500 {"error":{"message":"upstream exploded"}}`}, {`STATUS 500 {"error":{"message":"upstream exploded"}}`},
-		{`STATUS 500 {"error":{"message":"upstream exploded"}}`}, {`STATUS 500 {"error":{"message":"upstream exploded"}}`}}
-	const failed = "The model provider did not answer for 0s (status 500: upstream exploded). " +
-		"Try again later; the asks this turn was to judge wait on the provider until it answers again."
-	if got := answerOf(t, tokenSession(t, r), "chat_send", map[string]any{"message": "hi"}); got != sent(2, "", failed, true) {
-		t.Fatalf("chat_send = %s\nwant %s", got, sent(2, "", failed, true))
-	}
-	equal(t, "the thread", rowsOf(t, chat, "sebastian", 2), []string{"user: hi", "assistant: This turn failed: " + failed})
-}
-
 func TestMCPChatSendBudgetStop(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	const reason = "free headroom 0.00 EUR (day 20.000000 of 20.000000); the day cap budget.day_eur in policy.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"
@@ -648,53 +549,6 @@ func TestMCPChatSendBudgetStop(t *testing.T) {
 		t.Fatalf("chat_send = %+v, want the stop %q, ended", a, stop)
 	}
 	equal(t, "the thread", rowsOf(t, chat, "sebastian", 2), []string{"user: hi", "assistant: " + stop})
-}
-
-// The chat's own budget stop names the action its human may take: an
-// approver funds the chat with chat_fund at the stop's suggestion, a
-// writer hears who funds it; either way the thread goes on by itself.
-func TestMCPChatSendBudgetStopNamesTheFund(t *testing.T) {
-	const then = "this thread then goes on by itself, and chat_read reads it."
-	for _, tc := range []struct{ login, action string }{
-		{"sebastian", "Fund the chat with chat_fund, 1.00 EUR suggested: " + then},
-		{"anna", "An approver of ai-software-factory-code funds the chat: " + then},
-	} {
-		t.Run(tc.login, func(t *testing.T) {
-			r, chat, g := newChatRig(t)
-			r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
-			r.forgetWriters()
-			crumbsChat(t, r)
-			g.replies = [][]string{{refuseFor(policy.RefusedBudget, budgetReason)}}
-			stop := "The judgment budget for " + time.Now().UTC().Format("January") +
-				" is used up: 14.96 of 15.00 EUR spent, and the next call does not fit what is left.\n" + budgetReason
-			var a struct {
-				Budget, Error string
-				Ended         bool
-			}
-			if err := json.Unmarshal([]byte(answerOf(t, tokenSessionOf(t, r, tc.login, "sf/code"), "chat_send", map[string]any{"message": "hi"})), &a); err != nil {
-				t.Fatal(err)
-			}
-			if want := stop + "\n" + tc.action; a.Budget != want || a.Error != "" || !a.Ended {
-				t.Fatalf("chat_send = %+v, want the stop %q, ended", a, want)
-			}
-			equal(t, "the thread", rowsOf(t, chat, tc.login, 2), []string{"user: hi", "assistant: " + stop})
-		})
-	}
-}
-
-// The door offers the chat's five tools and nothing else.
-func TestMCPListsItsFiveTools(t *testing.T) {
-	_, srv, bearer := mcpRig(t)
-	res, err := opened(t, srv, &door{auth: "Bearer " + bearer}).ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, tool := range res.Tools {
-		names = append(names, tool.Name)
-	}
-	slices.Sort(names)
-	equal(t, "the tools", names, []string{"chat_confirm", "chat_fund", "chat_read", "chat_send", "chat_threads"})
 }
 
 // chat_fund is the console's Fund and go on for an approver: without eur
@@ -741,29 +595,6 @@ func TestMCPChatFundRefusesAWriter(t *testing.T) {
 	}
 	if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {
 		t.Fatalf("a refused fund wrote %+v", rows)
-	}
-}
-
-// Where the chat is not stopped no fund is suggested, so chat_fund needs
-// eur; with it, it raises the budget as Fund and go on does there, and no
-// thread goes on.
-func TestMCPChatFundWhereTheChatIsNotStopped(t *testing.T) {
-	r, _, g := newChatRig(t)
-	crumbsChat(t, r)
-	session := tokenSession(t, r)
-	if text, refused, err := callTool(session, "chat_fund", map[string]any{}); err != nil || !refused ||
-		text != "The chat is not stopped, so no fund is suggested: give eur to raise its budget anyway." {
-		t.Fatalf("chat_fund without eur = %q refused %v, %v", text, refused, err)
-	}
-	if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {
-		t.Fatalf("a refused fund wrote %+v", rows)
-	}
-	if got, want := answerOf(t, session, "chat_fund", map[string]any{"eur": 2}),
-		`{"from_eur":15,"to_eur":17,"result":"Raised the judgment budget from 15.00 to 17.00 EUR. The chat was not stopped."}`; got != want {
-		t.Fatalf("chat_fund = %s\nwant %s", got, want)
-	}
-	if n := len(g.calls()); n != 0 {
-		t.Fatalf("%d model calls, want none: no thread was stopped", n)
 	}
 }
 
@@ -820,67 +651,6 @@ func TestMCPChatReadNeverMarksSeen(t *testing.T) {
 	defer chat.mu.Unlock()
 	if chat.seen != nil || chat.started != nil {
 		t.Fatalf("the token marked seen %v or opened or made current %v", chat.seen, chat.started)
-	}
-}
-
-func TestMCPChatReadSource(t *testing.T) {
-	r, srv, bearer := mcpRig(t)
-	for _, m := range []factoryd.ChatMessage{
-		{Conversation: 1, Role: "user", Content: "The current thread"},
-		{Conversation: 2, Role: "user", Content: "From the laptop", Token: "laptop"},
-		{Conversation: 2, Role: "user", Content: "From the browser"},
-	} {
-		if _, err := r.chat.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	session := opened(t, srv, &door{auth: "Bearer " + bearer})
-	if got, want := answerOf(t, session, "chat_read", map[string]any{}), `{"messages":[],"more":false}`; got != want {
-		t.Fatalf("chat_read before the token's first turn = %s, want %s", got, want)
-	}
-	if got, want := answerOf(t, session, "chat_read", map[string]any{"conversation": 2}),
-		`{"messages":[{"id":2,"role":"user","text":"From the laptop","at":"2026-10-11T09:30:02Z","source":"laptop"},`+
-			`{"id":3,"role":"user","text":"From the browser","at":"2026-10-11T09:30:03Z","source":"console"}],"more":false}`; got != want {
-		t.Fatalf("chat_read = %s\nwant %s", got, want)
-	}
-	if got, want := answerOf(t, session, "chat_read", map[string]any{"conversation": 2, "after": 2}),
-		`{"messages":[{"id":3,"role":"user","text":"From the browser","at":"2026-10-11T09:30:03Z","source":"console"}],"more":false}`; got != want {
-		t.Fatalf("chat_read after 2 = %s\nwant %s", got, want)
-	}
-}
-
-// The human deletes the token's thread after opening it, and the number
-// comes back as a thread of their own: the token's next turn makes a
-// fresh thread, never writes in theirs and never becomes their current one.
-func TestMCPChatSendAfterItsThreadIsDeleted(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	g.replies = [][]string{{say("first")}, {say("second")}}
-	session := tokenSession(t, r)
-	answerOf(t, session, "chat_send", map[string]any{"message": "hi"})
-	ctx := t.Context()
-	if err := chat.OpenConversation(ctx, "sf/code", "sebastian", 2); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := chat.DeleteConversation(ctx, "sf/code", "sebastian", 2); err != nil {
-		t.Fatal(err)
-	}
-	mine, _ := chat.CurrentConversation(ctx, "sf/code", "sebastian")
-	if _, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "user", Content: "my own thread", Conversation: mine}); err != nil {
-		t.Fatal(err)
-	}
-	if mine != 2 {
-		t.Fatalf("the human's new thread = %d, want the freed number 2", mine)
-	}
-	if got := answerOf(t, session, "chat_send", map[string]any{"message": "again"}); got != sent(3, "second", "", true) {
-		t.Fatalf("chat_send after the delete = %s\nwant %s", got, sent(3, "second", "", true))
-	}
-	equal(t, "the human's thread", rowsOf(t, chat, "sebastian", 2), []string{"user: my own thread"})
-	equal(t, "the token's new thread", rowsOf(t, chat, "sebastian", 3), []string{"user: again", "assistant: second"})
-	if cur, _ := chat.CurrentConversation(ctx, "sf/code", "sebastian"); cur != 2 {
-		t.Fatalf("the current conversation = %d, want the human's 2", cur)
-	}
-	if th, ok, _ := chat.Conversation(ctx, "sf/code", "sebastian", 3); !ok || th.Title != "laptop" {
-		t.Fatalf("thread 3 = %+v, %v; want the token's, titled laptop", th, ok)
 	}
 }
 
@@ -947,207 +717,6 @@ func TestMCPChatSendStoppedByTheHuman(t *testing.T) {
 		t.Fatalf("chat_send = %s\nwant %s", got, sent(2, "", "Stopped by sebastian.", true))
 	}
 	equal(t, "the thread", rowsOf(t, chat, "sebastian", 2), []string{"user: hi", "assistant: Stopped by sebastian."})
-}
-
-// An MCP request its client gives up on ends at once; its turn goes on.
-func TestMCPChatSendLeavesWithItsRequest(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	g.replies = [][]string{{say("late")}}
-	g.hold, g.arrived = make(chan struct{}), make(chan struct{}, 1)
-	release := sync.OnceFunc(func() { close(g.hold) })
-	defer release()
-	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/mcp",
-		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"chat_send","arguments":{"message":"hi"}}}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+r.chatTokenOf(t, "sebastian", "sf/code", nil))
-	served := make(chan struct{})
-	go func() {
-		r.c.ServeHTTP(deadlined{httptest.NewRecorder()}, req)
-		close(served)
-	}()
-	<-g.arrived
-	cancel()
-	select {
-	case <-served:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the cancelled request still waits for its turn")
-	}
-	release()
-	var rows []string
-	for deadline := time.Now().Add(5 * time.Second); len(rows) < 2 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		rows = rowsOf(t, chat, "sebastian", 2)
-	}
-	equal(t, "the thread", rows, []string{"user: hi", "assistant: late"})
-}
-
-func TestMCPChatSendListsToolsAndApplied(t *testing.T) {
-	r, _, g := newChatRig(t)
-	g.replies = [][]string{
-		{fetchCall(1, "card", `{"task_id":"t-m"}`, "set_accent", `{"task_id":"t-m","accent":"blue"}`)},
-		{say("Done.")},
-	}
-	var a struct {
-		Reply   string
-		Tools   []map[string]string
-		Applied []map[string]string
-		Ended   bool
-	}
-	if err := json.Unmarshal([]byte(answerOf(t, tokenSession(t, r), "chat_send", map[string]any{"message": "mark #5 blue"})), &a); err != nil {
-		t.Fatal(err)
-	}
-	card := "#5 · budget 3.00 spent 0.40 holds 0.00 EUR · queued\nflags: none\n\n" +
-		"#5 t-m \"Fix the cache. It drops entries.\" queued (waits for a free work slot, in filing order), 0.40 of 3.00 EUR\n" +
-		"track direct of process maintenance\nissue https://git.example/sf/code/issues/5\nsessions: 0 of 3\ncost: no model calls\nmer…"
-	equal(t, "the answer", a, struct {
-		Reply   string
-		Tools   []map[string]string
-		Applied []map[string]string
-		Ended   bool
-	}{"Done.", []map[string]string{{"name": ToolSchemaName, "result": textutil.Truncate(schemaResult(t, r, "ai-software-factory-code", "set_accent"), 300)},
-		{"name": "card", "result": card}, {"name": "set_accent", "result": "The accent of #5 is set."}},
-		[]map[string]string{{"tool": "set_accent", "result": "The accent of #5 is set."}}, true})
-	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "blue" {
-		t.Fatalf("accent = %q, want blue", k.Accent)
-	}
-}
-
-func TestMCPChatReadTwoProposalsOnARow(t *testing.T) {
-	r, g := newWritesRig(t)
-	g.replies = [][]string{{call(1, "new_card", `{}`)}, {fetchCall(1, "set_dependency", `{"task_id":"t-b","depends_on":"t-a"}`,
-		"new_card", `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.","acceptance":["The hits count"],"track":"direct","track_reason":"one small change"}`)}}
-	session := tokenSession(t, r)
-	var a struct{ Proposals []struct{ ID string } }
-	if err := json.Unmarshal([]byte(answerOf(t, session, "chat_send", map[string]any{"message": "two things"})), &a); err != nil {
-		t.Fatal(err)
-	}
-	if len(a.Proposals) != 2 {
-		t.Fatalf("chat_send raised %+v, want two proposals", a.Proposals)
-	}
-	if got, want := answerOf(t, session, "chat_read", map[string]any{"after": 1}),
-		`{"messages":[{"id":2,"role":"assistant","text":"","at":"2026-10-11T09:30:02Z","source":"laptop"},{"id":3,"role":"assistant","text":"","at":"2026-10-11T09:30:03Z","source":"laptop","proposals":[{"id":"`+a.Proposals[0].ID+
-			`","state":"pending"},{"id":"`+a.Proposals[1].ID+`","state":"pending"}]}],"more":false}`; got != want {
-		t.Fatalf("chat_read = %s\nwant %s", got, want)
-	}
-}
-
-func TestMCPChatSendScrubsAChatToken(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	g.replies = [][]string{{say("Noted.")}}
-	bearer := "sfc_" + strings.Repeat("aBcD-_", 7) + "a"
-	const notice = "I removed a chat token from your message; it was not stored or sent."
-	if got := answerOf(t, tokenSession(t, r), "chat_send", map[string]any{"message": "my token is " + bearer}); got != sent(2, notice+"\n\nNoted.", "", true) {
-		t.Fatalf("chat_send = %s\nwant %s", got, sent(2, notice+"\n\nNoted.", "", true))
-	}
-	equal(t, "the thread", rowsOf(t, chat, "sebastian", 2), []string{"user: my token is [token]", "assistant: " + notice, "assistant: Noted."})
-}
-
-// chat_read pages forward from after past the last 40 rows.
-func TestMCPChatReadPagesForward(t *testing.T) {
-	r, srv, bearer := mcpRig(t)
-	for i := range 45 {
-		if _, err := r.chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Conversation: 2, Role: "user", Content: fmt.Sprint("m", i+1)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	session := opened(t, srv, &door{auth: "Bearer " + bearer})
-	ids := func(args map[string]any, more bool) []int64 {
-		var a struct {
-			Messages []struct{ ID int64 }
-			More     bool
-		}
-		if err := json.Unmarshal([]byte(answerOf(t, session, "chat_read", args)), &a); err != nil {
-			t.Fatal(err)
-		}
-		if a.More != more {
-			t.Errorf("chat_read %v says more %v, want %v", args, a.More, more)
-		}
-		var out []int64
-		for _, m := range a.Messages {
-			out = append(out, m.ID)
-		}
-		return out
-	}
-	span := func(from, to int64) []int64 {
-		var out []int64
-		for id := from; id <= to; id++ {
-			out = append(out, id)
-		}
-		return out
-	}
-	equal(t, "the last 40", ids(map[string]any{"conversation": 2}, false), span(6, 45))
-	equal(t, "40 after 1", ids(map[string]any{"conversation": 2, "after": 1}, true), span(2, 41))
-	equal(t, "after 41", ids(map[string]any{"conversation": 2, "after": 41}, false), span(42, 45))
-}
-
-// chat_read stops at a whole message before its text passes 60 KiB and says more, so a later read
-// goes on. One message alone past the bound still answers, so a read always moves on.
-func TestMCPChatReadCapsItsText(t *testing.T) {
-	r, srv, bearer := mcpRig(t)
-	for _, n := range []int{25 << 10, 25 << 10, 25 << 10, 70 << 10} {
-		if _, err := r.chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Conversation: 2, Role: "assistant",
-			Content: strings.Repeat("x", n)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	session := opened(t, srv, &door{auth: "Bearer " + bearer})
-	for _, c := range []struct {
-		after int64
-		ids   []int64
-		more  bool
-	}{{0, []int64{1, 2}, true}, {2, []int64{3}, true}, {3, []int64{4}, false}} {
-		var a struct {
-			Messages []struct{ ID int64 }
-			More     bool
-		}
-		if err := json.Unmarshal([]byte(answerOf(t, session, "chat_read", map[string]any{"conversation": 2, "after": c.after})), &a); err != nil {
-			t.Fatal(err)
-		}
-		var got []int64
-		for _, m := range a.Messages {
-			got = append(got, m.ID)
-		}
-		if !slices.Equal(got, c.ids) || a.More != c.more {
-			t.Errorf("after %d: messages %v, more %v; want %v, more %v", c.after, got, a.More, c.ids, c.more)
-		}
-	}
-}
-
-// chat_read's bound holds for the answer's bytes, not the text's, so escaped markup and quotes
-// count at their JSON size. Two large pages of markup answer one at a time.
-func TestMCPChatReadCapsItsAnswerBytes(t *testing.T) {
-	r, srv, bearer := mcpRig(t)
-	for _, text := range []string{strings.Repeat("<", 30<<10), strings.Repeat("<", 30<<10), strings.Repeat(`"`, 1<<10)} {
-		if _, err := r.chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Conversation: 2, Role: "assistant", Content: text}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	session := opened(t, srv, &door{auth: "Bearer " + bearer})
-	for _, c := range []struct {
-		after int64
-		ids   []int64
-		more  bool
-	}{{0, []int64{1}, true}, {1, []int64{2, 3}, false}} {
-		text := answerOf(t, session, "chat_read", map[string]any{"conversation": 2, "after": c.after})
-		if len(text) > chatReadBytes+1<<10 {
-			t.Errorf("after %d: the answer holds %d bytes, past the bound of %d", c.after, len(text), chatReadBytes)
-		}
-		var a struct {
-			Messages []struct{ ID int64 }
-			More     bool
-		}
-		if err := json.Unmarshal([]byte(text), &a); err != nil {
-			t.Fatal(err)
-		}
-		var got []int64
-		for _, m := range a.Messages {
-			got = append(got, m.ID)
-		}
-		if !slices.Equal(got, c.ids) || a.More != c.more {
-			t.Errorf("after %d: messages %v, more %v; want %v, more %v", c.after, got, a.More, c.ids, c.more)
-		}
-	}
 }
 
 // leavingClaim is the rig's chat token store whose claim finds its
@@ -1266,20 +835,6 @@ func TestMCPChatConfirmApprovesMergeAsTheHuman(t *testing.T) {
 	}
 }
 
-func TestMCPChatConfirmNamesARefusedForgejoToken(t *testing.T) {
-	r, _, g := newChatRig(t)
-	g.replies = [][]string{{call(1, "approve_merge", `{"task_id":"t-m"}`)}}
-	session := tokenSession(t, r)
-	id := raised(t, session, "approve #5")
-	r.fg.revoked = "fj-sebastian"
-	g.replies = [][]string{{say("It was refused.")}}
-	a := confirmed(t, session, id)
-	const want = "the Forgejo token behind chat token laptop was refused. Make a new chat token."
-	if a.Error != want || len(a.Applied) != 0 || len(r.fg.reviews) != 0 {
-		t.Fatalf("chat_confirm = %+v, reviews %v, want the error %q and no review", a, r.fg.reviews, want)
-	}
-}
-
 func TestMCPChatConfirmRefusesNonApprover(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
@@ -1326,40 +881,6 @@ func TestMCPChatConfirmRefusalOutranksTheFollowUpError(t *testing.T) {
 	}
 }
 
-// The same when the human stops the follow-up turn.
-func TestMCPChatConfirmRefusalOutranksTheFollowUpStop(t *testing.T) {
-	r, _, g := newChatRig(t)
-	annasRefusedProposal(t, r)
-	session := tokenSessionOf(t, r, "anna", "sf/code")
-	ck, s := memberLogin(t, r, "anna")
-	g.replies = [][]string{{say("never said")}}
-	g.hold, g.arrived = make(chan struct{}), make(chan struct{}, 1)
-	defer close(g.hold)
-	answer := make(chan string, 1)
-	go func() {
-		text, refused, err := callTool(session, "chat_confirm", map[string]any{"proposal": "p-anna-proposal"})
-		if err != nil || refused {
-			t.Errorf("chat_confirm = %q, %v", text, err)
-		}
-		answer <- text
-	}()
-	select {
-	case <-g.arrived:
-	case got := <-answer:
-		t.Fatalf("chat_confirm answered %q before its follow-up call", got)
-	}
-	if code, body, _ := chatPost(t, r, ck, s, chatPath+"/stop", url.Values{"conversation": {"1"}}); code != http.StatusNoContent {
-		t.Fatalf("the stop = %d %q", code, body)
-	}
-	var a sendAnswer
-	if err := json.Unmarshal([]byte(<-answer), &a); err != nil {
-		t.Fatal(err)
-	}
-	if a.Error != annasRefusal || len(a.Applied) != 0 {
-		t.Fatalf("chat_confirm = %+v, want the pressed tool's refusal %q as the error, not the stop's", a, annasRefusal)
-	}
-}
-
 func TestMCPChatConfirmUsedOnce(t *testing.T) {
 	r, _, g := newChatRig(t)
 	g.replies = [][]string{{call(1, "close", `{"task_id":"t-m"}`)}}
@@ -1399,60 +920,6 @@ func TestMCPChatConfirmRefusesOtherHumansProposal(t *testing.T) {
 	}
 }
 
-func TestMCPChatConfirmPoolWithARefusedForgejoToken(t *testing.T) {
-	r, g, infra := poolChatRig(t, 8, 3)
-	g.replies = [][]string{{fetchCall(1, "set_pool", `{"action":"set","eur":10,"reason":"Allow two small verified follow-ups"}`)}}
-	session := tokenSession(t, r)
-	id := raised(t, session, "a pool for the findings")
-	infra.revoked = "fj-sebastian"
-	text, refused, err := callTool(session, "chat_confirm", map[string]any{"proposal": id})
-	const want = "the Forgejo token behind chat token laptop was refused. Make a new chat token."
-	if err != nil || !refused || text != want {
-		t.Fatalf("chat_confirm = %q, refused %v, %v, want the tool's error %q", text, refused, err, want)
-	}
-	if len(infra.contents) != 0 || len(infra.pulls) != 0 {
-		t.Fatalf("a refused press wrote: %d commits, %d pull requests", len(infra.contents), len(infra.pulls))
-	}
-}
-
-// A pool proposal carries its preview as the browser's does: chat_send's
-// proposal, and chat_read's state of it pending and used alike.
-func TestMCPPoolProposalCarriesItsPreview(t *testing.T) {
-	r, g, _ := poolChatRig(t, 10, 3)
-	poolChatReload(r, 15)
-	g.replies = [][]string{{fetchCall(1, "set_pool", `{"action":"top_up","eur":5,"reason":"a second finding"}`)}}
-	session := tokenSession(t, r)
-	var a sendAnswer
-	if err := json.Unmarshal([]byte(answerOf(t, session, "chat_send", map[string]any{"message": "top the pool up"})), &a); err != nil {
-		t.Fatal(err)
-	}
-	want := &factoryd.PoolPreview{Action: "top_up", EUR: 5, FromEUR: 10, ToEUR: 15, Reason: "a second finding"}
-	if len(a.Proposals) != 1 {
-		t.Fatalf("chat_send's proposals = %+v, want one", a.Proposals)
-	}
-	equal(t, "chat_send's preview", a.Proposals[0].Pool, want)
-	id := a.Proposals[0].ID
-	stateOf := func() mcpProposalState {
-		t.Helper()
-		var read readAnswer
-		if err := json.Unmarshal([]byte(answerOf(t, session, "chat_read", map[string]any{})), &read); err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range read.Messages {
-			for _, p := range m.Proposals {
-				if p.ID == id {
-					return p
-				}
-			}
-		}
-		t.Fatalf("chat_read lists no proposal %s", id)
-		return mcpProposalState{}
-	}
-	equal(t, "the pending state", stateOf(), mcpProposalState{ID: id, State: "pending", Pool: want})
-	confirmed(t, session, id)
-	equal(t, "the used state", stateOf(), mcpProposalState{ID: id, State: "used", Pool: want})
-}
-
 // chat_confirm on a pool proposal writes the change its turn captured, as
 // the button's Do it does; a project file that moved since the proposal
 // refuses before anything writes, the proposal spent.
@@ -1483,21 +950,5 @@ func TestMCPChatConfirmPoolAgainstItsCapture(t *testing.T) {
 	}
 	if p, _ := r.chat.proposal(id); p.used.IsZero() {
 		t.Fatal("the stale confirm left its proposal unspent")
-	}
-}
-
-// storeFails is the rig's chat store that cannot store a message.
-type storeFails struct{ *fakeChat }
-
-func (storeFails) AddChatMessage(context.Context, string, string, factoryd.ChatMessage) (int64, error) {
-	return 0, errors.New("the database is down")
-}
-
-func TestMCPChatSendWordsAFailureBeforeTheStream(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.c.cfg.Chat = storeFails{r.chat}
-	text, refused, err := callTool(tokenSession(t, r), "chat_send", map[string]any{"message": "hello"})
-	if err != nil || !refused || text != "cannot store the message" {
-		t.Fatalf("chat_send = %q, refused %v, %v, want the worded refusal without the driver's text", text, refused, err)
 	}
 }

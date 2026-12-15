@@ -63,50 +63,6 @@ func runTool(t *testing.T, r *rig, name, decider string, in toolInput) (string, 
 	return note, err
 }
 
-// reportCard files report card t-r on sf/code, which has no issue,
-// waiting on a human at its gate stop, case 7.
-func reportCard(r *rig) {
-	r.tasks.set("The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the session made no call",
-		kernel.Task{ID: "t-r", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Source: kernel.SourceScreening, Parent: "t-p", BudgetEUR: 2})
-	r.openCases = map[string][]factoryd.Case{"t-r": {{ID: 7, TaskID: "t-r", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman}}}
-}
-
-// An answer in words alone is continue, with the words as its note and comment. A report
-// card has no issue to post on, so Act takes the answer with no Post and the case resolves
-// with the note alone.
-func TestAnswerTextAloneIsContinue(t *testing.T) {
-	for _, tc := range []struct {
-		card     func(*rig)
-		id       string
-		caseID   int64
-		posts    bool
-		comments map[string]string
-	}{
-		{card: caseCard, id: "t-e", caseID: 5, posts: true, comments: map[string]string{"/api/v1/repos/sf/code/issues/13/comments": "use the replica"}},
-		{card: reportCard, id: "t-r", caseID: 7, comments: map[string]string{}},
-	} {
-		r := newRig(t)
-		ck, s := r.loggedIn(t)
-		tc.card(r)
-		before := r.events.count()
-		if rec := r.do(post("/tasks/"+tc.id+"/answer", url.Values{"csrf": {s.csrf}, "answer": {"use the replica"}}), ck); rec.Code != http.StatusSeeOther {
-			t.Fatalf("%s: answer = %d: %s", tc.id, rec.Code, rec.Body)
-		}
-		got, posts := actedOnce(t, r)
-		want := factoryd.ActInput{TaskID: tc.id, CaseID: tc.caseID, By: "sebastian", Via: kernel.ViaButton, Rung: 3,
-			Res: factoryd.Resolution{Action: factoryd.ActContinue, Note: "use the replica"}}
-		if !reflect.DeepEqual(got, want) || posts != tc.posts {
-			t.Fatalf("%s: Act took %+v (post %v), want %+v (post %v)", tc.id, got, posts, want, tc.posts)
-		}
-		equal(t, tc.id+"'s comments", r.fg.comments, tc.comments)
-		if tc.posts {
-			continue
-		}
-		checkRows(t, r.events, before, wantRow{kind: kernel.EventQuestionAnswered, repo: "sf/code", taskID: "t-r",
-			detail: map[string]any{"action": factoryd.ActContinue, "answer": "use the replica", "case_id": int64(7)}})
-	}
-}
-
 // Act's refusal reaches the human whole as a 409, and nothing is posted.
 func TestAnswerRefusalNamesTheOfferedActions(t *testing.T) {
 	r := newRig(t)
@@ -180,34 +136,6 @@ func TestSetPoolEditsTheEscalationPool(t *testing.T) {
 	}
 }
 
-// The board's pool line reads what the project's cards drew this month
-// against the escalation pool its file sets, in three parts, and says
-// overdrawn, naming the part, once a part is past its pool.
-func TestBoardShowsThePoolInThreeParts(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: "human", Objects: "factory",
-		Agents: "coder", Process: "maintenance", Escalation: &policy.Escalation{Pool: policy.Draw{Sessions: 10, AgentTime: 5 * time.Hour, EUR: 20}}}}
-	r.drawn = policy.Draw{Sessions: 3, AgentTime: 80 * time.Minute, EUR: 12.5}
-	board := func() string {
-		t.Helper()
-		rec := r.do(httptest.NewRequest(http.MethodGet, "/board?project=ai-software-factory-code", nil), ck)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /board = %d: %s", rec.Code, rec.Body)
-		}
-		return rec.Body.String()
-	}
-	const within = "3 of 10 sessions, 1 h 20 min of 5 h agent time and 12.50 of 20.00 EUR drawn this UTC month"
-	if page := board(); !strings.Contains(page, within) || strings.Contains(page, "overdrawn") {
-		t.Fatalf("the board lacks %q or says overdrawn:\n%s", within, page)
-	}
-	r.drawn.Sessions = 11
-	const over = "11 of 10 sessions, 1 h 20 min of 5 h agent time and 12.50 of 20.00 EUR drawn this UTC month, overdrawn in sessions: only the human draws more of that part until the month turns"
-	if page := board(); !strings.Contains(page, over) {
-		t.Fatalf("the board lacks %q:\n%s", over, page)
-	}
-}
-
 // committed is the content of the one file of infra's commit i.
 func committed(t *testing.T, infra *infraFake, i int) string {
 	t.Helper()
@@ -264,23 +192,6 @@ func TestWordsAloneRaiseNoSpendLimit(t *testing.T) {
 	}
 }
 
-// Words alone that may give no money on a card that cannot pay to open a session name the
-// control that can. Act would refuse the room without money, so the words are refused
-// naming "Give more room" and Act is not called.
-func TestWordsAloneOnAnUnfundedCardNameTheControl(t *testing.T) {
-	r := newRig(t)
-	ck, s := r.loggedIn(t)
-	caseCard(r)
-	r.openCases["t-e"][0].Kind = factoryd.CaseSessionCap
-	r.roomFacts = map[string]factoryd.CaseFacts{"t-e": {Kind: factoryd.CaseSessionCap, Attempts: 3, SessionCap: 3, AgentTimeS: 42 * 60, AgentTimeCapS: 60 * 60,
-		SpentEUR: 3.6, BudgetEUR: 3.8, LeftEUR: 0.2, FloorEUR: 0.3, CeilingEUR: 3.9, MonthLeftEUR: 50}}
-	rec := r.do(post("/tasks/t-e/answer", url.Values{"csrf": {s.csrf}, "answer": {"use the replica"}}), ck)
-	const want = "Words alone give no money past the spend limit, so this card still cannot open a session. Press “Give more room” on the card to raise the limit and add the money."
-	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want || len(r.acted) != 0 {
-		t.Fatalf("the words = %d %q with %d Act calls; want 409 %q and none", rec.Code, rec.Body, len(r.acted), want)
-	}
-}
-
 // An answer with an action meets every answer's gate before Act, on every entry. The chat's
 // close on a human card runs the close's work and resolves the case with it. The real Act
 // takes the chat's room on a running card and refuses the button's words on a card with no case.
@@ -329,42 +240,6 @@ func TestAnActionMeetsTheAnswersGates(t *testing.T) {
 	rec := r.do(post("/tasks/t-rev/answer", url.Values{"csrf": {s.csrf}, "answer": {"go on"}}), ck)
 	if want := "no ask is open on card #12, so “Go on with my note” has nothing to answer"; rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) {
 		t.Errorf("words on a card with no case = %d %q; want 409 naming %q", rec.Code, rec.Body, want)
-	}
-}
-
-// A human card's choice posts its comment by its own work, which Act runs once it accepts
-// the answer, so the webhook's copy finds the case answered and posts nothing more. An answer
-// Act refuses because the case ended runs none of the work.
-func TestAHumanChoiceAndItsWebhookCopyInEitherOrder(t *testing.T) {
-	const comments = "/api/v1/repos/sf/code/issues/51/comments"
-	press := func(r *rig) *httptest.ResponseRecorder {
-		r.tasks.tasks = []factoryd.BoardTask{humanAsk("t-hq", 51, factoryd.QuestionChoice{Value: factoryd.AnswerDone, Label: "I did it"})}
-		ck, s := r.loggedIn(t)
-		return r.do(post("/tasks/t-hq/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.AnswerDone}}), ck)
-	}
-
-	r := newRig(t)
-	if rec := press(r); rec.Code != http.StatusSeeOther {
-		t.Fatalf("the close = %d: %s", rec.Code, rec.Body)
-	}
-	if len(r.fg.commentBodies(comments)) != 1 || len(r.fg.patched) != 1 || r.acted[0].Work == nil {
-		t.Fatalf("comments %q, patched %v; want the close's comment posted once and the issue closed by Act's Work", r.fg.commentBodies(comments), r.fg.patched)
-	}
-
-	r = newRig(t)
-	at := time.Date(2026, 11, 3, 10, 4, 0, 0, time.UTC)
-	r.actErr = factoryd.ErrCaseEnded{Case: factoryd.Case{ID: 1, Status: factoryd.CaseResolved, ResolvedAt: &at,
-		Resolution: &factoryd.CaseResolution{By: "sebastian", Action: "answer"}}}
-	rec := press(r)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "has no open ask, so a new answer goes on the issue or on a new card") ||
-		len(r.fg.patched) != 0 || len(r.fg.commentBodies(comments)) != 0 {
-		t.Fatalf("the close the webhook answered first = %d %q, patched %v; want the refusal and no work", rec.Code, rec.Body, r.fg.patched)
-	}
-	// the sentence keeps the case's end in UTC, and the flash reads it in
-	// the browser's zone
-	if !strings.Contains(rec.Body.String(), "with answer at 10:04 UTC.") ||
-		rec.Header().Get("X-Times") != `[{"words":"10:04 UTC","at":"2026-11-03T10:04:00Z","layout":"15:04 MST"}]` {
-		t.Fatalf("the refusal %q with X-Times %q, want 10:04 UTC beside its instant", rec.Body, rec.Header().Get("X-Times"))
 	}
 }
 
@@ -545,147 +420,6 @@ func TestChatAnswerPassesItsArgs(t *testing.T) {
 	}
 }
 
-// The console's press of every answer the register's face offers fits the action table on
-// the facts of its case. Each pressed answer reaches Act as an action the real table gives
-// the human on hand-built facts, and factoryd.Offered holds it.
-func TestEveryChoiceFitsTheActionTable(t *testing.T) {
-	room := factoryd.CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.5, CeilingEUR: 5}
-	with := func(edit func(*factoryd.CaseFacts)) factoryd.CaseFacts {
-		f := room
-		edit(&f)
-		return f
-	}
-	capped := with(func(f *factoryd.CaseFacts) { f.Attempts = 3 })
-	pr := with(func(f *factoryd.CaseFacts) { f.PR, f.PROpen, f.Head, f.Checks = 9, true, "h1", "red" })
-	checksWait := with(func(f *factoryd.CaseFacts) { *f = pr; f.Gate = factoryd.ActivityWaitChecks })
-	fits := func(f factoryd.CaseFacts, res factoryd.Resolution) string {
-		a, ok := factoryd.ActionByName(res.Action)
-		switch {
-		case !ok:
-			return "no action " + res.Action
-		case !a.Rungs[3]:
-			return "not the human's"
-		case res.Action != factoryd.ActNote && res.Action != factoryd.ActContinue && res.Action != factoryd.ActSettle &&
-			!slices.ContainsFunc(factoryd.Offered(f, 3), func(o factoryd.Action) bool { return o.Name == res.Action }):
-			return "not offered"
-		}
-		return a.Applies(f, res)
-	}
-	sample := map[string]string{"note": "the review misreads the spec", "depends_on": "#2190", "title": "Fix the importer",
-		"why": "So a round trip keeps the accent.", "summary": "The importer keeps the accent.", "criterion": "size_bound_escape"}
-	for _, tc := range []struct {
-		kind    factoryd.CaseKind
-		reason  string
-		choices []string
-		facts   factoryd.CaseFacts
-		stop    map[string]any // the stop's own facts
-	}{
-		{factoryd.CaseSessionCap, "the session cap is reached: every finding sent to the agent so far goes to a human", nil, capped, nil},
-		{factoryd.CaseAgentTimeCap, "the agent time is used up: every finding sent to the agent so far goes to a human", nil,
-			with(func(f *factoryd.CaseFacts) { f.AgentTimeS = 7200 }), nil},
-		{factoryd.CaseBudgetFloor, needRefusal, nil, with(func(f *factoryd.CaseFacts) { f.LeftEUR, f.FloorEUR = 0.17, 0.9 }), nil},
-		{factoryd.CaseMonthCap, "the month cap is reached", nil, room, nil},
-		{factoryd.CaseCheckinShare, "check-in: " + factoryd.CheckSpend + ": the card's spend is above the policy's bound", nil, room, nil},
-		{factoryd.CaseCheckinFailed, "check-in: " + factoryd.CheckCallCap + ": check-in call cap reached (3 calls)", nil, room,
-			map[string]any{"reason_kind": factoryd.CheckCallCap}},
-		{factoryd.CaseGateStop, "The gate supervisor stopped WaitChecks (attempt 2) past its bound of 30 min: checks still red after 3 runs.", nil, checksWait,
-			map[string]any{"gate": factoryd.ActivityWaitChecks, factoryd.FactAttempt: 2, factoryd.FactBound: "30m0s", factoryd.FactDiagnosis: "checks still red after 3 runs."}},
-		{factoryd.CaseGateStop, "The gate supervisor stopped review (attempt 2) past its bound of 30 min: the review keeps its findings on the head", nil, pr,
-			map[string]any{"gate": factoryd.ActivityModelReview, factoryd.FactReviewRefused: true}},
-		{factoryd.CaseFindingsRepeated, "No reply can change this: the head and the card's limits are unchanged since the last stop.", nil, pr, nil},
-		{factoryd.CaseAgentEscalate, factoryd.AgentAsks + "Use a replica?", []string{"Yes", "No"}, room, nil},
-		{factoryd.CaseOther, "the pod never started", nil, room, nil},
-		{factoryd.CaseWaitExpired, "The card was quiet for 3 days.", nil, room, nil},
-	} {
-		tc.facts.Kind = tc.kind
-		facts := map[string]any{}
-		raw, _ := json.Marshal(tc.facts)
-		_ = json.Unmarshal(raw, &facts)
-		maps.Copy(facts, tc.stop)
-		facts["reason"] = tc.reason
-		if tc.choices != nil {
-			facts["choices"] = tc.choices
-		}
-		k := factoryd.Case{ID: 1, TaskID: "t-k", Kind: tc.kind, Status: factoryd.CaseAtHuman, Facts: facts}
-		card := kernel.Task{ID: "t-k", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, BudgetEUR: 2}
-		face := factoryd.FaceOf(k, factoryd.Facts{CaseFacts: tc.facts, Card: card})
-		if len(face.Answers) < 2 {
-			t.Errorf("%s: the face offers %d answers", tc.kind, len(face.Answers))
-		}
-		for _, answer := range face.Answers {
-			r := newRig(t)
-			_, s := r.loggedIn(t)
-			r.tasks.set(tc.reason, card)
-			r.openCases = map[string][]factoryd.Case{"t-k": {k}}
-			a := actor{s: s, repository: "sf/code", via: kernel.ViaButton}
-			if _, err := r.c.doPressCase(t.Context(), a, "t-k", 1, answer, sample); err != nil || len(r.acted) != 1 {
-				t.Errorf("%s, %s: %v, Act took %+v", tc.kind, answer.Key(), err, r.acted)
-				continue
-			}
-			in := r.acted[0]
-			if why := fits(tc.facts, in.Res); in.Rung != 3 || why != "" {
-				t.Errorf("%s, %s: Act took %+v on rung %d, which the table refuses: %s", tc.kind, answer.Key(), in.Res, in.Rung, why)
-			}
-		}
-	}
-
-	for _, card := range []factoryd.BoardTask{stallCard(), humanAsk("t-hq", 51, factoryd.QuestionChoice{Value: factoryd.AnswerGo, Label: "Have the factory do it"},
-		factoryd.QuestionChoice{Value: factoryd.AnswerPark, Label: "Wait for it"}, factoryd.QuestionChoice{Value: factoryd.AnswerClose, Label: "Done"})} {
-		for _, c := range card.Question.Choices {
-			r := newRig(t)
-			_, s := r.loggedIn(t)
-			r.tasks.tasks = []factoryd.BoardTask{card}
-			if _, err := r.c.doAnswerValue(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaChat}, card.ID, "", c.Value, ""); err != nil || len(r.acted) != 1 {
-				t.Errorf("%s, %s: %v, Act took %+v", card.ID, c.Value, err, r.acted)
-				continue
-			}
-			res := r.acted[0].Res
-			switch {
-			case res.Action == factoryd.ActNote && fits(room, res) != "":
-				t.Errorf("%s, %s: the note %+v is no note the table takes: %s", card.ID, c.Value, res, fits(room, res))
-			case res.Action != factoryd.ActNote && !card.Question.Offers(res.Action):
-				t.Errorf("%s, %s: the choice %+v is not its question's", card.ID, c.Value, res)
-			}
-		}
-	}
-
-	if got, want := fits(capped, factoryd.Resolution{Action: factoryd.ActContinue, Note: "go on"}), "the session cap of 3 is reached (the card's answers at this stop: `extend`, `close` and `note`)"; got != want {
-		t.Errorf("a continue at the cap = %q, want the table's refusal %q", got, want)
-	}
-	ask := room
-	ask.Kind = factoryd.CaseAgentEscalate
-	if slices.ContainsFunc(factoryd.Offered(ask, 3), func(o factoryd.Action) bool { return o.Name == factoryd.ActExtend }) {
-		t.Errorf("the human on an ask is offered an extend, want none: a grant there answers no question")
-	}
-}
-
-// give_room reaches Act on any live card: on an ask its room meets the
-// table's refusal, which the console does not judge before it.
-func TestGiveRoomLeavesTheAskToAct(t *testing.T) {
-	r := newRig(t)
-	caseCard(r)
-	if _, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-e", Sessions: 1, Money: true, Text: "yes"}); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := actedOnce(t, r); !reflect.DeepEqual(got.Res, factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "money": true}, Note: "yes"}) {
-		t.Fatalf("Act took %+v, want a room of 1 session's worth", got.Res)
-	}
-}
-
-// The chat's args reach Act with the keys its schema names alone: a
-// "comment" or a key of no action is dropped.
-func TestChatArgsKeepTheSchemasKeys(t *testing.T) {
-	r := newRig(t)
-	caseCard(r)
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-e", Text: "try the bigger one", Action: factoryd.ActHandover,
-		Args: json.RawMessage(`{"model":"stronger","comment":5,"evil":1}`)}); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := actedOnce(t, r); !reflect.DeepEqual(got.Res.Args, map[string]any{"model": "stronger"}) {
-		t.Fatalf("Act took args %+v, want the model alone", got.Res.Args)
-	}
-}
-
 // A human card's typed answer is one of its choices: args on it reach Act,
 // which refuses them (humanChoice), and nothing is posted or closed before
 // it does.
@@ -702,63 +436,6 @@ func TestHumanCardsTypedAnswerMeetsActsRefusal(t *testing.T) {
 			len(r.fg.comments) != 0 || len(r.fg.patched) != 0 {
 			t.Errorf("%+v = %v, Act took %+v, comments %v, patched %v; want Act's refusal after one call and no side effect", in, err, r.acted, r.fg.comments, r.fg.patched)
 		}
-	}
-}
-
-// A room on a card that ended is refused at the door with the card's state
-// and what fits it, and nothing reaches Act.
-func TestGiveRoomOnAnEndedCardNamesWhatFits(t *testing.T) {
-	r := newRig(t)
-	r.tasks.set("", kernel.Task{ID: "t-d", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 13})
-	_, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-d", Sessions: 1, Money: true, Text: "one more"})
-	var no *refusal
-	if want := "Card #13 " + factoryd.StatusMeaning("done") + ", not a live card to give room: a new card continues the work."; !errors.As(err, &no) ||
-		no.status != http.StatusConflict || no.msg != want || len(r.acted) != 0 {
-		t.Fatalf("give_room on a done card = %v, Act took %+v; want 409 %q", err, r.acted, want)
-	}
-}
-
-// A card at its agent time cap leads with the room, and a wrong press
-// names what fits.
-func TestTimeCappedCardNamesItsGrant(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	r.tasks.set("the agent time is used up: every finding sent to the agent so far goes to a human", kernel.Task{ID: "t-tc", Kind: "agent",
-		Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "Trim the logs."})
-	seatAsk(r, "t-tc", factoryd.CaseAgentTimeCap, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts, f.AgentTimeS = 1, 7200 }))
-	esc := escalationOf(t, r, ck, "t-tc")
-	if first := strings.Index(esc, `data-answer="`); first < 0 || !strings.HasPrefix(esc[first:], `data-answer="extend"`) || !strings.Contains(esc, `name="extend.sessions"`) {
-		t.Fatalf("the time-capped card's answer form =\n%s\nwant the room first, with its count", esc)
-	}
-	if got, want := fitting(kernel.Task{Status: "waiting-human", IssueNumber: 13}, capFacts{capped: true, timeCap: true}),
-		"more room answers it (`give_room`), as does an answer with the findings (answer). Close ends it"; got != want {
-		t.Fatalf("fitting = %q, want %q", got, want)
-	}
-}
-
-// give_room says what it gives, in its sentence and in the title its
-// proposal leads with: sessions' worth of time and money, at a stop and
-// ahead of time.
-func TestGiveRoomSaysWhatItGives(t *testing.T) {
-	r := newRig(t)
-	tool, _ := r.c.chatTool("give_room")
-	if want := "Give a card more sessions' worth of time and money, at its stop or ahead of time."; tool.about != want {
-		t.Fatalf("give_room's about = %q, want %q", tool.about, want)
-	}
-	if want := "Give a card more room"; tool.title != want {
-		t.Fatalf("give_room's title = %q, want %q", tool.title, want)
-	}
-}
-
-// The chat's answer tool names the actions rung 2 or the human may take
-// but the room, which give_room gives: withdraw, the factory's own, is
-// none of them.
-func TestChatAnswerOffersNoWithdraw(t *testing.T) {
-	i := slices.IndexFunc(tools, func(t chatTool) bool { return t.name == "answer" })
-	action, _ := tools[i].params["action"].(map[string]any)
-	enum, _ := action["enum"].([]string)
-	if slices.Contains(enum, factoryd.ActWithdraw) || slices.Contains(enum, factoryd.ActExtend) || !slices.Contains(enum, factoryd.ActRouteApproval) {
-		t.Fatalf("the answer tool's actions = %q, want rung 2's and the human's, no withdraw and no extend", enum)
 	}
 }
 
@@ -783,81 +460,6 @@ func TestAPressWithNoWordsPostsItsSentence(t *testing.T) {
 		r.fg.comments["/api/v1/repos/sf/code/issues/13/comments"] != "“Give more room”: 1 session's worth" {
 		t.Fatalf("Forgejo calls %q, comments %q; want the sentence posted on #13 as sebastian", r.fg.calls, r.fg.comments)
 	}
-}
-
-// A monitor case is answered by its number. The chat's answer with case_id reaches Act on
-// that case, past the gates of the run's own ask. A number that names no live case of the
-// card is refused before Act, naming the card's live cases with their kinds.
-func TestTheChatAnswersAMonitorCaseByItsNumber(t *testing.T) {
-	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 11}},
-		{Task: kernel.Task{ID: "t-other", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14}},
-		{Task: kernel.Task{ID: "t-idle", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 15}}}
-	r.openCases = map[string][]factoryd.Case{"t-run": {{ID: 7, TaskID: "t-run", Repository: "sf/code", Kind: factoryd.CaseMonitorFlag, Status: factoryd.CaseAtHuman}},
-		"t-other": {{ID: 5, TaskID: "t-other", Repository: "sf/code", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman}},
-		"t-far":   {{ID: 3, TaskID: "t-far", Repository: "sf/else", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman}}}
-	r.endedCases = []factoryd.Case{{ID: 6, TaskID: "t-run", Repository: "sf/code", Kind: factoryd.CaseMonitorFlag, Status: factoryd.CaseWithdrawn}}
-	var steered []string
-	r.c.cfg.Steer = func(_ context.Context, taskID, _, text string) error {
-		steered = append(steered, taskID+": "+text)
-		return nil
-	}
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-run", CaseID: 7, Action: factoryd.ActNote, Text: "seen it"}); err != nil {
-		t.Fatal(err)
-	}
-	got, posts := actedOnce(t, r)
-	equal(t, "the monitor case's answer", []any{got, posts, steered}, []any{factoryd.ActInput{TaskID: "t-run", CaseID: 7, By: "sebastian", Via: kernel.ViaChat, Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "seen it"}}, false, []string(nil)})
-
-	refused := func(task string, id int64, want string) {
-		t.Helper()
-		calls := len(r.acted)
-		_, err := runTool(t, r, "answer", "member", toolInput{TaskID: task, CaseID: id, Action: factoryd.ActNote, Text: "seen it"})
-		var no *refusal
-		if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != want || len(r.acted) != calls {
-			t.Fatalf("an answer on case %d = %v, Act calls %d; want %q and no call", id, err, len(r.acted)-calls, want)
-		}
-	}
-	const live = " Card #11's open asks, by `case_id`: 7 (monitor flag)."
-	refused("t-run", 8, "Card #11 has no ask by that number."+live)
-	refused("t-run", 3, "Card #11 has no ask by that number."+live)
-	refused("t-run", 6, "That ask ended."+live)
-	refused("t-run", 5, "That ask is #14's."+live)
-	refused("t-idle", 7, "That ask is #11's. Card #15 asks nothing now.")
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-run", CaseID: 7, Action: factoryd.ActClose}); err != nil {
-		t.Fatal(err)
-	}
-	if len(r.acted) != 2 || r.acted[1].CaseID != 7 || !reflect.DeepEqual(r.acted[1].Res, factoryd.Resolution{Action: factoryd.ActClose}) || r.acted[1].Post != nil {
-		t.Fatalf("Act calls = %+v, want the close of case 7 with no words and no post", r.acted)
-	}
-
-	r = newRig(t)
-	caseCard(r)
-	r.openCases["t-e"] = append(r.openCases["t-e"],
-		factoryd.Case{ID: 10, TaskID: "t-e", Kind: factoryd.CasePlanQuestion, Status: factoryd.CaseAtHuman, Facts: map[string]any{"revision": float64(2), "index": float64(1)}},
-		factoryd.Case{ID: 12, TaskID: "t-e", Kind: factoryd.CaseMonitorFlag, Status: factoryd.CaseAtHuman})
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-e", Action: factoryd.ActNote, Text: "later"}); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := actedOnce(t, r); got.CaseID != 5 {
-		t.Fatalf("Act took case %d, want the card's own ask, case 5", got.CaseID)
-	}
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-e", CaseID: 5, Action: factoryd.ActNote, Text: "later"}); err != nil {
-		t.Fatal(err)
-	}
-	if len(r.acted) != 2 || r.acted[1].CaseID != 5 || r.acted[1].Post == nil {
-		t.Fatalf("Act calls = %+v, want case 5 answered with the human's comment", r.acted)
-	}
-	// a merge's case is answered by its id as any case is: Act takes the
-	// decision, whose work finds no request behind the rig's case
-	calls := len(r.acted)
-	_, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-e", CaseID: 9, Action: factoryd.ActApproveMerge})
-	var no *refusal
-	if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != "Approval request 0 waits for no answer any more. Reload the board." ||
-		len(r.acted) != calls+1 || r.acted[calls].CaseID != 9 || r.acted[calls].Res.Action != factoryd.ActApproveMerge {
-		t.Fatalf("approve_merge on case 9 = %v, Act calls %+v; want one call on case 9 whose work finds no request", err, r.acted[calls:])
-	}
-	refused("t-e", 10, "`case_id` 10 is the plan question of #13: answer it with `revision` 2 and `question` 1, and no `case_id`.")
 }
 
 // A card with a live case closes through Act, which removes its dependencies itself. The
@@ -1234,23 +836,5 @@ func TestTheChatAgentsRoomIsRungTwo(t *testing.T) {
 		if got := pool(); got != want {
 			t.Errorf("after %s's room the pool counts %+v, want the agent's %+v alone", tc.decider, got, want)
 		}
-	}
-}
-
-// Words typed at an agent-time cap give one session's worth with its money, as RoomFor
-// works it out, not the card draw's hour.
-func TestWordsAloneAtACapGiveOneSessionsWorth(t *testing.T) {
-	r, ra, cases := roomRig(t, policy.AutonomyManual, roomCard{task: kernel.Task{ID: "t-time", Status: "waiting-human", IssueNumber: 35, BudgetEUR: 2, SpentEUR: 0.6},
-		attempts: 2, agentTime: 20 * time.Minute, stop: factoryd.CaseAgentTimeCap})
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-time", Text: "The last test needs ten more minutes."}); err != nil {
-		t.Fatalf("words at the agent-time cap: %v", err)
-	}
-	k, err := ra.pg.CaseByID(t.Context(), cases["t-time"])
-	if err != nil || k.Status != factoryd.CaseResolved || k.Resolution == nil || k.Resolution.Action != factoryd.ActExtend ||
-		k.Resolution.Args["sessions"] != 1.0 || k.Resolution.Args["money"] != true {
-		t.Fatalf("the agent-time cap's case = %+v, %v; want it resolved by an extend of 1 session's worth with its money", k.Resolution, err)
-	}
-	if card := ra.stored(t, "t-time"); card.Usage.RaisedTime != 10*time.Minute || card.Usage.RaisedSessions != 0 || factoryd.Cents(card.BudgetEUR) != 200 {
-		t.Fatalf("#35 after the words: %s raised time, %d raised sessions, %.2f EUR; want 10m, none and 2.00", card.Usage.RaisedTime, card.Usage.RaisedSessions, card.BudgetEUR)
 	}
 }

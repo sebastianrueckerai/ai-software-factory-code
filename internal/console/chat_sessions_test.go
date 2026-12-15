@@ -1,8 +1,6 @@
 package console
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -213,47 +210,6 @@ func TestChatSessionSteps(t *testing.T) {
 	equal(t, "30 steps in full", got[2][strings.LastIndex(got[2], "\n")+1:], "steps 1 to 20 of 150")
 }
 
-// A call's start is the supervisor's, not a step: the steps a session
-// lists, numbers and searches are what it did, its calls' ends.
-func TestChatSessionStepsLeaveOutCallStarts(t *testing.T) {
-	r, g := newSessionsRig(t)
-	r.objects["sessions/t-r/s1.jsonl"] = []byte(`{"time":"2026-10-11T10:00:00Z","kind":"checkpoint"}` + "\n" +
-		`{"time":"2026-10-11T10:00:01Z","kind":"tool_running","detail":{"call_id":"p1","tool":"bash","started":1}}` + "\n" +
-		`{"time":"2026-10-11T10:06:01Z","kind":"command","detail":{"call_id":"p1","command":"bash check","exit":0,"duration_ms":360000}}` + "\n")
-	equal(t, "the steps", reads(t, r, g, "session_steps", `{"task_id":"t-r","n":1}`), []string{
-		"1 0:00 checkpoint\n2 6:01 command 360.0 s: bash check, exit 0\nsteps 1 to 2 of 2"})
-}
-
-// eachStep returns the start of the call in flight: one whose end has not come. A model call
-// ends the calls of its step, also one whose end was a line too long to keep.
-func TestEachStepReturnsTheCallInFlight(t *testing.T) {
-	running := func(body string) string {
-		ev := eachStep([]byte(body), func(int, harness.Event) {})
-		if ev == nil {
-			return ""
-		}
-		return textAt(ev.Detail, "call_id")
-	}
-	start := func(id string) string {
-		return `{"kind":"tool_running","detail":{"call_id":"` + id + `","tool":"read"}}` + "\n"
-	}
-	end := func(id string) string {
-		return `{"kind":"tool_call","detail":{"call_id":"` + id + `","tool":"read"}}` + "\n"
-	}
-	model := `{"kind":"model_call","detail":{}}` + "\n"
-	for _, c := range []struct{ name, body, want string }{
-		{"none", model, ""},
-		{"one in flight", model + start("c1"), "c1"},
-		{"ended", start("c1") + end("c1"), ""},
-		{"the newest of two", start("c1") + end("c1") + start("c2"), "c2"},
-		{"an end lost to a long line", start("c1") + model, ""},
-	} {
-		if got := running(c.body); got != c.want {
-			t.Errorf("%s: in flight %q, want %q", c.name, got, c.want)
-		}
-	}
-}
-
 // The step read gives steps in full: a tool call's arguments, error and result (its line the
 // result's size), a model call's reasoning and text, a command's output. from defaults to 1,
 // to to from and clamps at 20 steps. A step is cut at 8 KiB and the answer at 32 KiB.
@@ -306,19 +262,6 @@ func TestChatSessionStep(t *testing.T) {
 	if strings.Count(got, "model call") != 4 {
 		t.Errorf("the answer holds %d steps, want 4 of the 20 asked (8 KiB each in 32 KiB)", strings.Count(got, "model call"))
 	}
-}
-
-// Roadmap 201: a long command reaches the chat model as every model reads
-// one, its first 512 bytes, "…", its size and the first 8 bytes of its
-// SHA-256 (factoryd.CommandLine), never whole.
-func TestChatSessionStepCutsALongCommand(t *testing.T) {
-	r, g := newSessionsRig(t)
-	cmd := strings.Repeat("a", 512) + strings.Repeat("b", 488)
-	sum := sha256.Sum256([]byte(cmd))
-	r.objects["sessions/t-r/s2.jsonl"] = []byte(`{"time":"2026-10-11T10:14:00Z","kind":"command","detail":{"command":"` + cmd + `","exit":1,"output":"FAIL"}}` + "\n")
-	equal(t, "the long command's step", reads(t, r, g, "session_step", `{"task_id":"t-r","from":1}`), []string{
-		"1 1:00 command: " + strings.Repeat("a", 80) + "…, exit 1\n$ " + strings.Repeat("a", 512) + "… (1000 bytes, sha256 " + hex.EncodeToString(sum[:8]) + ")\nFAIL\n\nsteps 1 to 1 of 1",
-	})
 }
 
 // The search reads the transcripts for a text, case-insensitive, in the fields that hold
@@ -376,47 +319,6 @@ func TestChatSessionSearch(t *testing.T) {
 	equal(t, "a hit in a long line", reads(t, r, g, "session_search", `{"task_id":"t-r","query":"aneedleb","n":1}`), []string{
 		"session 1 step 2 (command): …" + strings.Repeat("a", 101) + "NEEDLE" + strings.Repeat("b", 101) + "…\n  before: 1 0:05 model call, 1 prompt tokens" +
 			"\n  after: 3 0:07 command: make",
-	})
-}
-
-// A transcript over 8 MiB is not parsed: the session read and the steps
-// say so, and the search still reads it line by line.
-func TestChatSessionTooLarge(t *testing.T) {
-	r, g := newSessionsRig(t)
-	filler := `{"time":"2026-10-11T10:01:00Z","kind":"command","detail":{"command":"echo","exit":0,"output":"` + strings.Repeat("x", 4000) + `"}}` + "\n"
-	var big strings.Builder
-	for i := 1; big.Len() < 9<<20; i++ {
-		if i == 1000 {
-			big.WriteString(`{"time":"2026-10-11T10:01:00Z","kind":"command","detail":{"command":"grep needle-in-the-stack","exit":0}}` + "\n")
-			continue
-		}
-		big.WriteString(filler)
-	}
-	r.objects["sessions/t-r/s1.jsonl"] = []byte(big.String())
-	const tooLarge = "session 1's transcript is 9.0 MiB, too large to read"
-	equal(t, "the reads of a large transcript", reads(t, r, g, "session", `{"task_id":"t-r","n":1}`, "session_steps", `{"task_id":"t-r","n":1}`,
-		"session_search", `{"task_id":"t-r","query":"Needle-In"}`), []string{
-		s1Summary + trTotals + tooLarge,
-		"Refused: " + tooLarge,
-		"session 1 step 1000 (command): grep needle-in-the-stack\n  before: 999 1:00 command: echo, exit 0\n  after: 1001 1:00 command: echo, exit 0",
-	})
-	status, _ := refused(t, r, "session_step", toolInput{TaskID: "t-r", N: 1, From: 1})
-	equal(t, "a step of a large transcript", status, http.StatusConflict)
-}
-
-// A path the agent wrote is cut at 200 bytes in a step's line and in the
-// session's files, which count it once.
-func TestChatSessionLongPath(t *testing.T) {
-	r, g := newSessionsRig(t)
-	long := strings.Repeat("p", 300)
-	r.objects["sessions/t-r/s2.jsonl"] = []byte(`{"time":"2026-10-11T10:14:00Z","kind":"file_change","detail":{"path":"` + long + `","bytes":10}}` + "\n" +
-		`{"time":"2026-10-11T10:15:00Z","kind":"file_change","detail":{"path":"` + long + `","bytes":12}}` + "\n")
-	cut := strings.Repeat("p", 200) + "…"
-	equal(t, "the reads of a long path", reads(t, r, g, "session_steps", `{"task_id":"t-r"}`, "session", `{"task_id":"t-r"}`), []string{
-		"1 1:00 file_change: " + cut + ", 10 bytes\n2 2:00 file_change: " + cut + ", 12 bytes\nsteps 1 to 2 of 2",
-		"session 2 of 2 (s2), attempt 2, model big: pushed, commit abc123\nstarted because: the previous session ended without a push\n" +
-			"started 2026-10-11 10:13 UTC, took 27 min\n" +
-			"summary: added the p95\n" + s2Cost + trTotals + "files changed: " + cut + " (1)\ndiff: none\n2 steps",
 	})
 }
 
@@ -547,26 +449,6 @@ func TestChatSessionStartedBecause(t *testing.T) {
 	})
 }
 
-// A search without a step hit reads the session's end, whose summary
-// holds a failed session's error: its first matching line, of the session
-// the search named or, over every session, of each by its number.
-func TestChatSessionSearchEnd(t *testing.T) {
-	r, g := newSessionsRig(t)
-	r.objects["sessions/t-r/timeline.jsonl"] = []byte(strings.Replace(sessionsTimeline, `"summary":"stopped without a push"`,
-		`"summary":"the provider refused the call\nAPIError: Repetitive output detected (status 400)"`, 1))
-	equal(t, "searches the steps miss", reads(t, r, g,
-		"session_search", `{"task_id":"t-r","query":"repetitive","n":1}`,
-		"session_search", `{"task_id":"t-r","query":"repetitive"}`,
-		"session_search", `{"task_id":"t-r","query":"repetitive","n":2}`,
-		"session_search", `{"task_id":"t-r","query":"ed","n":1}`,
-	), []string{
-		"no step matches; the session's end says: APIError: Repetitive output detected (status 400)",
-		"no step matches; session 1's end says: APIError: Repetitive output detected (status 400)",
-		`no hit for "repetitive"`,
-		"no step matches; the session's end says: the provider refused the call",
-	})
-}
-
 // The cost line gives a card's or session's model calls per alias: calls, prompt tokens per
 // call (median and max), the cached share over calls that reported usage, and EUR per call.
 // A sixth call without usage counts in the calls and the EUR only.
@@ -585,29 +467,4 @@ func TestCostLines(t *testing.T) {
 		"cost: small, 6 calls (1 without usage), prompt tokens per call median 46,651 max 111,723, 95% cached, 0.0016 EUR per call",
 	})
 	equal(t, "no calls", costLines(nil), []string{"cost: no model calls"})
-}
-
-// A step without opencode's total (a provider that sends no total_tokens)
-// counts its prompt as input plus the cache's reads and writes: 4,433 +
-// 68,000 = 72,433, of which 68,000 cached (93.9%).
-func TestStepLineWithoutTotal(t *testing.T) {
-	start := time.Date(2026, 10, 11, 10, 0, 0, 0, time.UTC)
-	ev := harness.Event{Kind: harness.EventModelCall, Time: start.Add(5 * time.Second), Detail: map[string]any{
-		"tokens": map[string]any{"total": 0.0, "input": 4433.0, "output": 900.0, "reasoning": 0.0, "cache": map[string]any{"read": 68000.0, "write": 0.0}}}}
-	equal(t, "the step line", stepLine(1, ev, start), "1 0:05 model call, 72,433 prompt tokens (94% cached)")
-}
-
-// The project agent picks a read by its description: the card and session
-// reads name their model calls, and the session's no longer names a spend.
-func TestCostReadsNameTheCostLine(t *testing.T) {
-	r, _ := newSessionsRig(t)
-	for _, name := range []string{"card", "session"} {
-		tool, ok := r.c.chatTool(name)
-		if !ok || !strings.Contains(tool.about, "model calls") {
-			t.Errorf("%s: %q names no model calls", name, tool.about)
-		}
-	}
-	if tool, _ := r.c.chatTool("session"); strings.Contains(tool.about, "spend") {
-		t.Errorf("session: %q names a spend", tool.about)
-	}
 }

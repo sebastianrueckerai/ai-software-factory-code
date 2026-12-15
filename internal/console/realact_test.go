@@ -604,65 +604,6 @@ func TestAMonthCapHumanCardClosesByItsChoice(t *testing.T) {
 	}
 }
 
-// The chat's answer by case number on a month cap human card routes by the
-// card's kind, so its close closes the issue and resolves the case.
-func TestTheChatClosesAMonthCapCardByItsCase(t *testing.T) {
-	q := factoryd.HumanQuestion{Ask: "The month cap is reached: raise it, or let the factory stand?",
-		Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerPark, Label: "Let it stand"}, {Value: factoryd.AnswerClose, Label: "Decided, close"}}}
-	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: kernel.SourceMonthCap,
-		Repository: "sf/code", IssueNumber: 51, SHA: "abc1234", Objective: "needs you"}, Escalation: q.Ask, Question: &q}}
-	ra := newRealAct(t, "t-hq", 51, kernel.SourceMonthCap, q, policy.AutonomyManual)
-	ra.wire(r, "t-hq", false)
-	if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-hq", CaseID: ra.caseID, Action: factoryd.AnswerClose}); err != nil {
-		t.Fatalf("the chat's close by case number: %v", err)
-	}
-	if k := ra.caseNow(t); k.Status != factoryd.CaseResolved || !slices.Equal(r.fg.patched, []string{`/api/v1/repos/sf/code/issues/51 {"state":"closed"}`}) {
-		t.Fatalf("case %s, patched %v; want it resolved and the issue closed", k.Status, r.fg.patched)
-	}
-}
-
-// Free words on a card whose question offers choices meet Act's one refusal, naming the choices,
-// on the button and in the chat. Nothing is posted and no event is written.
-func TestFreeWordsOnAChoiceCardMeetActsRefusal(t *testing.T) {
-	held := raHeldQuestion()
-	stall := factoryd.HumanQuestion{Ask: "Main's run is stuck.", Choices: []factoryd.QuestionChoice{
-		{Value: factoryd.AnswerRerunAgain, Label: "Re-run again"}, {Value: factoryd.AnswerCheckAgain, Label: "Check again"}, {Value: factoryd.AnswerDismiss, Label: "Dismiss"}}}
-	roll := factoryd.HumanQuestion{Ask: "The roll failed.", Choices: []factoryd.QuestionChoice{
-		{Value: factoryd.AnswerRetryRoll, Label: "Retry the roll"}, {Value: factoryd.AnswerPark, Label: "Park"}, {Value: factoryd.AnswerClose, Label: "Close"}}}
-	plain := factoryd.HumanQuestion{Ask: "Which store?", Choices: []factoryd.QuestionChoice{{Value: factoryd.AnswerClose, Label: "Done"}}}
-	for _, su := range []struct {
-		source string
-		q      factoryd.HumanQuestion
-	}{{kernel.SourceProductionHeld, held}, {kernel.SourceChainStall, stall}, {kernel.SourceRollFailed, roll}, {kernel.SourceRoutine, plain}} {
-		t.Run(su.source, func(t *testing.T) {
-			r, ev := newRigWithEvents(t)
-			q := su.q
-			r.tasks.tasks = []factoryd.BoardTask{{Task: kernel.Task{ID: "t-hq", Kind: "human", Status: "waiting-human", Source: su.source,
-				Repository: "sf/code", IssueNumber: 51, SHA: "abc1234", Objective: "needs you"}, Escalation: q.Ask, Question: &q}}
-			ra := newRealAct(t, "t-hq", 51, su.source, q, policy.AutonomyManual)
-			ra.wire(r, "t-hq", false)
-			var choices []string
-			for _, c := range q.Choices {
-				choices = append(choices, c.Label+" ("+c.Value+")")
-			}
-			want := "card #51 takes one of its choices, with your note beside it: " + strings.Join(choices, ", ")
-			ck, s := r.loggedIn(t)
-			before := ev.count()
-			rec := r.do(post("/tasks/t-hq/answer", url.Values{"csrf": {s.csrf}, "answer": {"retry it next week"}}), ck)
-			if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
-				t.Errorf("the button's words = %d %q, want 409 %q", rec.Code, rec.Body, want)
-			}
-			if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-hq", Text: "retry it next week"}); err == nil || err.Error() != want {
-				t.Errorf("the chat's words = %v, want %q", err, want)
-			}
-			if k := ra.caseNow(t); k.Status != factoryd.CaseAtHuman || len(r.fg.patched) != 0 || len(r.fg.commentBodies("/api/v1/repos/sf/code/issues/51/comments")) != 0 || ev.count() != before {
-				t.Errorf("case %s, patched %v, comments %v, %d events written; want it waiting, nothing posted and no event", k.Status, r.fg.patched, r.fg.commentBodies("/api/v1/repos/sf/code/issues/51/comments"), ev.count()-before)
-			}
-		})
-	}
-}
-
 func (raWorkflows) Terminate(context.Context, string, string, string) error { return nil }
 
 func (raWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }

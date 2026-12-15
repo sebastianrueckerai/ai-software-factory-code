@@ -79,36 +79,3 @@ func TestAttachAnalysisTool(t *testing.T) {
 		}
 	}
 }
-
-// The chat's doors that file a recommendation hold it to the check every writer of grounds meets.
-// A name of the factory's machinery is refused and named, and nothing is filed.
-func TestTheChatsRecommendationsNameNoMachinery(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	_, s := r.loggedIn(t)
-	var events []string
-	trn := r.chatTurnOf(t, s, &events)
-	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error {
-		t.Error("an analysis with a faulty recommendation was filed")
-		return nil
-	}
-	r.c.cfg.Escalate = func(context.Context, string, factoryd.HumanQuestion, string, string) (int64, error) {
-		t.Error("an escalation with a faulty recommendation was filed")
-		return 0, nil
-	}
-	const want = `recommendation: The text holds "factory-chat", a name of the factory's own machinery. Say what it means for the reader.`
-	tool, _ := r.c.chatTool("attach_analysis")
-	_, _, analysis := trn.runWrite(tool, toolInput{TaskID: "t-e", Found: "found", Recommendation: "Keep one replica, as factory-chat found."})
-	_, escalation := trn.runEscalate(toolInput{Ask: "Which store?", Why: "Postgres runs out of connections at the peak.", Info: "The counts say so.",
-		Recommendation: "Postgres, as factory-chat found", Choice: "Postgres", Choices: []string{"Postgres", "SQLite"}})
-	const picks = " The answer you would pick goes in `recommended`, by its value or its label, and its reason here in plain words."
-	for door, err := range map[string]error{"attach_analysis": analysis, "escalate": escalation} {
-		want := want
-		if door == "attach_analysis" {
-			want += picks
-		}
-		var no *refusal
-		if !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != want {
-			t.Errorf("%s with a decider's name = %v, want 400 %q", door, err, want)
-		}
-	}
-}

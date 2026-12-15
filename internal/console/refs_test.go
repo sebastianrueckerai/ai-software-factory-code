@@ -1,13 +1,9 @@
 package console
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"html/template"
-	"log"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -113,29 +109,6 @@ func TestLinkRefsReadsOnlyWhatTheBoardLacks(t *testing.T) {
 	equal(t, "Forgejo's reads of a render of 80 cards", issueReads(r), []string{"/api/v1/repos/sf/code/issues/99", "/api/v1/repos/sf/code/issues/40"})
 }
 
-// A read that fails leaves the rest of the render's numbers the board
-// lacks unread and plain, and a lasting fault logs once, not once per
-// render.
-func TestLinkRefsAfterAReadFails(t *testing.T) {
-	r, ctx, v := refsRig(t)
-	var logs bytes.Buffer
-	log.SetOutput(&logs)
-	defer log.SetOutput(os.Stderr)
-	equal(t, "before the fault", r.c.linkRefs(ctx, v, "sf/code", "See #7."), template.HTML("See "+ref(7, "https://git.example/sf/code/issues/7", true, "Fix the cache, open")+"."))
-	r.fg.mu.Lock()
-	r.fg.failAPI = true
-	r.fg.mu.Unlock()
-	equal(t, "at the fault", r.c.linkRefs(ctx, v, "sf/code", "See #8, #9 and #12."), template.HTML("See #8, #9 and "+ref(12, "#card=ai-software-factory-code/12", false, "Add the login page, done")+"."))
-	equal(t, "after the fault", r.c.linkRefs(ctx, v, "sf/code", "See #10."), template.HTML("See #10."))
-	equal(t, "the store's reads", cardReads(r), []string{"sf/code#7", "sf/code#8"})
-	equal(t, "Forgejo's reads", issueReads(r), []string{"/api/v1/repos/sf/code/issues/7", "/api/v1/repos/sf/code/issues/8"})
-	again := &boardView{byID: v.byID}
-	equal(t, "the next render", r.c.linkRefs(ctx, again, "sf/code", "See #8."), template.HTML("See #8."))
-	if n := strings.Count(logs.String(), "console: the references of sf/code:"); n != 1 {
-		t.Fatalf("the fault logged %d times over two renders, want once:\n%s", n, logs.String())
-	}
-}
-
 // A live card answers its number before a final one of the same issue,
 // as the store's TaskByIssue does.
 func TestLinkRefsTakesTheLiveCard(t *testing.T) {
@@ -161,18 +134,6 @@ func TestLinkRefsOpensDocumentsInTheDrawer(t *testing.T) {
 	equal(t, "the links", r.c.linkRefs(ctx, v, "sf/code", text), template.HTML(want))
 }
 
-// A project with no document repository has no document to open, and
-// documents the console cannot reach read as none: the link keeps its
-// words, and the numbers of the render still resolve.
-func TestLinkRefsWithoutDocuments(t *testing.T) {
-	r, ctx, v := refsRig(t)
-	equal(t, "no documents", r.c.linkRefs(ctx, v, "sf/code", "See [the plan](docs/plan.md)."), template.HTML("See the plan."))
-	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs"}
-	unreachable := &boardView{byID: v.byID}
-	equal(t, "documents without a token", r.c.linkRefs(ctx, unreachable, "sf/code", "See [the plan](docs/plan.md) and #7."),
-		template.HTML("See the plan and "+ref(7, "https://git.example/sf/code/issues/7", true, "Fix the cache, open")+"."))
-}
-
 // A CI run and a commit named in words link to their pages on the forge,
 // in the card's repository; a run or a hash without its word stays text.
 func TestLinkRefsLinksRunsAndCommits(t *testing.T) {
@@ -186,113 +147,4 @@ func TestLinkRefsLinksRunsAndCommits(t *testing.T) {
 	equal(t, "a word of the letters a to f beside a hash", r.c.linkRefs(ctx, v, "sf/code", "The commit defaced the page, and commit deface1 mends it."),
 		template.HTML(`The commit defaced the page, and `+
 			`<a class="ref-link" href="https://git.example/sf/code/commit/deface1" target="_blank" rel="noopener">commit deface1</a> mends it.`))
-}
-
-// A commit the view holds whole is linked by its whole hash, and the text
-// keeps the short one: a card's merge commit, a case's fact and the head of
-// a pending merge request.
-func TestLinkRefsLinksACommitByItsWholeHash(t *testing.T) {
-	r, ctx, v := refsRig(t)
-	const merged, head, fact = "3c9a1e0f5b6d7c8e9f0a1b2c3d4e5f6a7b8c9d0e", "7eaf7c7000000000000000000000000000000001", "50f5db9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2"
-	done := v.byID["t-12"]
-	done.MergeCommit = merged
-	v.byID["t-12"] = done
-	v.cases.byCard = map[string][]factoryd.Case{"t-12": {{ID: 1, TaskID: "t-12", Facts: map[string]any{"commit": fact, "run": 3384}}}}
-	v.pending = []factoryd.ApprovalRequest{{ID: 4, Spec: json.RawMessage(`{"head_sha":"` + head + `"}`)}}
-	link := func(sha string) string {
-		return `<a class="ref-link" href="https://git.example/sf/code/commit/` + sha + `" target="_blank" rel="noopener">commit ` + sha[:7] + `</a>`
-	}
-	equal(t, "three commits the view holds and one it does not",
-		r.c.linkRefs(ctx, v, "sf/code", "Main is red at commit 3c9a1e0. Merges commit 7eaf7c7 as you. The roll of commit 50f5db9 failed, not commit 1234567."),
-		template.HTML("Main is red at "+link(merged)+". Merges "+link(head)+" as you. The roll of "+link(fact)+" failed, not "+link("1234567")+"."))
-}
-
-// The first use of each term on a face is marked, whole words only, in any case and in the
-// plural. A later use, and a use inside a link, code or a reference's title, stay plain.
-func TestExplainTermsMarksFirstUseOnly(t *testing.T) {
-	seen := map[string]int{}
-	equal(t, "the ask", explainTerms("The Session stopped &amp; two sessions ran past the session cap.", seen),
-		template.HTML(`The <span class="term">Session</span> stopped &amp; two sessions ran past the <span class="term">session cap</span>.`))
-	equal(t, "a story line of the same face", explainTerms("A session starts. The criteria hold, two check-ins ran and the gateway passed the gate.", seen),
-		template.HTML(`A session starts. The <span class="term">criteria</span> hold, two <span class="term">check-ins</span> ran and the <span class="term">gateway</span> passed the <span class="term">gate</span>.`))
-	equal(t, "the order of first use", glosses(seen), []gloss{{"session", factoryd.Terms["session"]}, {"session cap", factoryd.Terms["session cap"]},
-		{"criterion", factoryd.Terms["criterion"]}, {"check-in", factoryd.Terms["check-in"]}, {"gateway", factoryd.Terms["gateway"]}, {"gate", factoryd.Terms["gate"]}})
-	equal(t, "words that only hold a term", explainTerms("An obsession gated the sessional replanning.", nil),
-		template.HTML("An obsession gated the sessional replanning."))
-	equal(t, "links, code and a reference's title", explainTerms(`<a href="#card=t-1">session</a>, <code>session</code>, <span class="ref-of">(Store the session, done)</span>, then a session.`, nil),
-		template.HTML(`<a href="#card=t-1">session</a>, <code>session</code>, <span class="ref-of">(Store the session, done)</span>, then a <span class="term">session</span>.`))
-}
-
-// The words the faces use for a plan's criteria and for the factory's own
-// parts are marked: "promise", not the verb, and "planner".
-func TestExplainTermsMarksTheWordsTheFacesUse(t *testing.T) {
-	seen := map[string]int{}
-	equal(t, "an effect line", explainTerms("Send it back to the planner. 4 promises are not met, as the plan promised. SigNoz fired on factoryd.", seen),
-		template.HTML(`Send it back to the <span class="term">planner</span>. 4 <span class="term">promises</span> are not met, as the plan promised. `+
-			`<span class="term">SigNoz</span> fired on <span class="term">factoryd</span>.`))
-	equal(t, "their sentences", glosses(seen), []gloss{{"planner", factoryd.Terms["planner"]}, {"promise", factoryd.Terms["promise"]},
-		{"signoz", factoryd.Terms["signoz"]}, {"factoryd", factoryd.Terms["factoryd"]}})
-}
-
-// explainTerms runs over linkRefs's output without breaking its tags and
-// leaves the target's title alone, and over its own output without a
-// change.
-func TestExplainTermsComposesWithLinkRefs(t *testing.T) {
-	r, ctx, v := refsRig(t)
-	v.byID["t-12"] = kernel.Task{ID: "t-12", Repository: "sf/code", IssueNumber: 12, Status: "done", Objective: "Keep the session in a cookie"}
-	seen := map[string]int{}
-	once := r.c.factoryText(ctx, v, "sf/code", "The check-in waits for #12 & `the proof`. Then the check-in ends.", seen)
-	want := template.HTML(`The <span class="term">check-in</span> waits for ` + ref(12, "#card=ai-software-factory-code/12", false, "Keep the session in a cookie, done") +
-		` &amp; <code>the proof</code>. Then the check-in ends.`)
-	equal(t, "linked, then marked", once, want)
-	equal(t, "the face's terms", glosses(seen), []gloss{{"check-in", factoryd.Terms["check-in"]}})
-	again := map[string]int{}
-	equal(t, "marked twice", explainTerms(once, again), want)
-	equal(t, "the terms a second pass reads", glosses(again), []gloss{{"check-in", factoryd.Terms["check-in"]}})
-}
-
-// A card's own text takes linkRefs alone, and only the text the factory composes takes
-// factoryText. factoryText cannot tell the two apart, so the door a caller picks is the rule.
-func TestFactoryWordsOnlyInFactoryText(t *testing.T) {
-	r, ctx, v := refsRig(t)
-	product := "Store the session in a cookie and add a payment gateway."
-	equal(t, "a card's summary", r.c.linkRefs(ctx, v, "sf/code", product), template.HTML(product))
-	seen := map[string]int{}
-	equal(t, "the factory's story line", r.c.factoryText(ctx, v, "sf/code", "The last session ran out of money.", seen),
-		template.HTML(`The last <span class="term">session</span> ran out of money.`))
-	equal(t, "the same sentence as the factory's", r.c.factoryText(ctx, v, "sf/code", product, nil),
-		template.HTML(`Store the <span class="term">session</span> in a cookie and add a payment <span class="term">gateway</span>.`))
-}
-
-// The opened card's fold "What these words mean" lists the face's terms
-// in the order of first use, closed, and a face that used none has no
-// fold.
-func TestGlossesFold(t *testing.T) {
-	r := newRig(t)
-	seen := map[string]int{}
-	explainTerms("The hold-out waits for the merge queue.", seen)
-	var b bytes.Buffer
-	if err := r.c.tmpl.ExecuteTemplate(&b, "glosses", glosses(seen)); err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "the fold", b.String(), `<details class="fold glosses"><summary>What these words mean</summary><dl>`+
-		`<dt>hold-out</dt><dd>`+template.HTMLEscapeString(factoryd.Terms["hold-out"])+`</dd>`+
-		`<dt>merge queue</dt><dd>`+template.HTMLEscapeString(factoryd.Terms["merge queue"])+`</dd></dl></details>`)
-	b.Reset()
-	if err := r.c.tmpl.ExecuteTemplate(&b, "glosses", glosses(map[string]int{})); err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "no terms", b.String(), "")
-}
-
-// Every term's sentence stands alone: it uses no other term a reader
-// would need explained in turn.
-func TestEveryGlossStandsAlone(t *testing.T) {
-	for term, s := range factoryd.Terms {
-		for _, m := range termPattern.FindAllStringSubmatchIndex(s, -1) {
-			if other := termAt(m); other != term {
-				t.Errorf("%q: its sentence uses the term %q", term, other)
-			}
-		}
-	}
 }

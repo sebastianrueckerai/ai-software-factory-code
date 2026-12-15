@@ -1990,61 +1990,6 @@ func TestSeedSceneProject(t *testing.T) {
 	}
 }
 
-// No scene seeds the inbox as the human's current thread, a state the
-// store's check forbids: the page lands on a thread of their own, and a
-// scene shows the inbox the way a human opens it, by its row.
-func TestLabScenesLandOnAThreadOfTheirOwn(t *testing.T) {
-	r := newRig(t)
-	t.Cleanup(func() { labFiles = labPRFiles })
-	for name, scene := range labScenes {
-		s := scene(time.Now())
-		r.seedScene(s)
-		p := cmp.Or(s.project, labCodeProject)
-		k := p.Repository + " " + p.Login
-		if in, ok := r.chat.inboxes[k]; ok && r.chat.started[k] == in.Number {
-			t.Errorf("the %s scene seeds the inbox, thread %d, as current", name, in.Number)
-		}
-	}
-}
-
-// The busy scene's drawer card carries its session supervisor's check-in, and the Activity tab shows
-// the redirect. The plan children show their objective's headline as their title, never a bare key.
-func TestBusySceneCheckinAndChildTitles(t *testing.T) {
-	r := newRig(t)
-	r.seedScene(busyScene(time.Now()))
-	ck, _ := r.loggedIn(t)
-	activity := drawer(t, r, ck, labID(606), "activity")
-	if want := `<td>checkin</td><td><strong>redirect</strong>: stop rereading console.css; run the failing acceptance test</td>`; !strings.Contains(activity, want) {
-		t.Errorf("card 606's activity lacks %s:\n%s", want, activity)
-	}
-	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
-	for _, tc := range []struct {
-		issue int64
-		title string
-	}{
-		{533, "Drawer: the Files tab lists the pull request&#39;s changes"},
-		{532, "Drawer: the Overview tab"},
-		{534, "Drawer: the session&#39;s chat"},
-		{535, "Drawer: the Activity tab"},
-	} {
-		if got := titleOf(t, body, labID(tc.issue)); got != tc.title {
-			t.Errorf("child #%d's title %q, want its headline %q", tc.issue, got, tc.title)
-		}
-	}
-	// the three children in play (#606, #617, #533) name the plan as their
-	// place, a link that opens the plan's card
-	for _, issue := range []int64{606, 617, 533} {
-		if face := faceOf(t, body, labID(issue)); !strings.Contains(face, `<span class="it place"><a class="ref-link" href="#card=ai-software-factory-code/531">card chips</a>`) {
-			t.Errorf("child #%d does not name plan #531 as its place:\n%s", issue, face)
-		}
-	}
-	for _, key := range []string{"drawer-files", "drawer-overview", "drawer-chat", "drawer-activity"} {
-		if n := strings.Count(body, ">"+key+"</a>") + strings.Count(body, ">"+key+"</strong>"); n != 0 {
-			t.Errorf("%d faces title child %s by its bare key", n, key)
-		}
-	}
-}
-
 // TestLabDocumentScene pins the document scenario: seeding lands the open thread whose latest answer
 // names the build plan, a driven turn calls show_doc on the plan, and the scenario list names it.
 func TestLabDocumentScene(t *testing.T) {

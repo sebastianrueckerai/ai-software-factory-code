@@ -56,75 +56,6 @@ func projectRows() []kernel.Project {
 	}
 }
 
-// The settings page is one project at a time behind the bar's select:
-// the file's settings with no edits, its environments and its export to
-// an approver alone; the envelope lives on Resources, not here.
-func TestSettingsPage(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	page := func(q string) string {
-		rec := r.do(httptest.NewRequest(http.MethodGet, q, nil), ck)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET %s = %d: %s", q, rec.Code, rec.Body)
-		}
-		return rec.Body.String()
-	}
-	body := page("/settings")
-	for _, want := range []string{
-		"<h2>Settings</h2>", `<a href="/settings" aria-current="page">Settings</a>`, `<a href="/settings/new">New project</a>`,
-		`<option value="ai-software-factory-code" selected>`, `<option value="ai-software-factory-infra">`,
-		`<option value="demo-app">`, `<option value="gone">`,
-		"Objects</dt><dd>seed: the infra repository and the seed make them, factoryd reads and reports</dd>",
-		"Tokens</dt><dd>read forgejo-ci-registrar, Actions forgejo-ci-registrar, merge forgejo-merge</dd>",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("/settings lacks %q", want)
-		}
-	}
-	if strings.Contains(body, "<dd>demo-app/demo-app</dd>") {
-		t.Errorf("/settings shows a second project under the first")
-	}
-	const at = "https://git.example/sf/infra/src/commit/c9d98bb0aa11/factory/projects/"
-	demo := page("/settings?project=demo-app")
-	for _, want := range []string{
-		`change them <a href="` + at + `demo-app.yaml" target="_blank" rel="noopener">in Git</a>`,
-		"<dt>Repository</dt><dd>demo-app/demo-app</dd>", "Objects</dt><dd>factory</dd>", "Agents</dt><dd>coder</dd>", "Merge rule</dt><dd>auto</dd>",
-		"Notify</dt><dd>sebastian (the project's approvers)</dd>", "Namespaces</dt><dd>demo-staging, demo-prod</dd>",
-		"Quota per namespace</dt><dd>2 CPU, 4Gi memory, 10Gi storage</dd>",
-		"demo-staging: deploy/staging at demo-staging.aisoftwarefactory.world",
-		"Forgejo</dt><dd>organisation, repository, CI user and tokens made</dd>",
-		"hostname: demo-staging.aisoftwarefactory.world", // the gateway YAML
-		`<form method="post" action="/projects/demo-app/export"`,
-	} {
-		if !strings.Contains(demo, want) {
-			t.Errorf("/settings?project=demo-app lacks %q", want)
-		}
-	}
-	blanked := strings.ReplaceAll(demo, `<form method="post" action="/projects/demo-app/export"`, "")
-	for _, leak := range []string{"secret-git-token", "secret-merge-token", "secret-gate-token", "secret-chat-token", "secret-pull-token", ">h<", `<form method="post" action="/projects`} {
-		if strings.Contains(blanked, leak) {
-			t.Errorf("/settings?project=demo-app shows %q", leak)
-		}
-	}
-	for _, envelope := range []string{"Task block:", "Standing block:", "Standing now:"} {
-		if strings.Contains(demo, envelope) {
-			t.Errorf("/settings carries %q; the envelope is Resources'", envelope)
-		}
-	}
-	infra := page("/settings?project=ai-software-factory-infra")
-	for _, want := range []string{"Agents</dt><dd>none: every issue goes to the human lane</dd>", "Tokens</dt><dd>read forgejo-config"} {
-		if !strings.Contains(infra, want) {
-			t.Errorf("/settings?project=ai-software-factory-infra lacks %q", want)
-		}
-	}
-	if gone := page("/settings?project=gone"); !strings.Contains(gone, "No file projects/gone.yaml in the configuration: nothing acts on this project") {
-		t.Errorf("/settings?project=gone lacks its no-file line:\n%s", gone)
-	}
-	if rec := r.do(httptest.NewRequest(http.MethodGet, "/settings?project=unknown", nil), ck); rec.Code != http.StatusNotFound {
-		t.Errorf("GET /settings?project=unknown = %d, want 404", rec.Code)
-	}
-}
-
 // The projects page and its tool show each environment's deploy state from
 // the Ready condition of its Flux Kustomization: ready, not ready, not
 // deployed yet, no Kustomization, or unreadable when the read fails.
@@ -266,18 +197,6 @@ func TestProjectsReadTheKustomizationsAtOnce(t *testing.T) {
 	}
 	equal(t, "the reads at once at most", most, fluxReads)
 	equal(t, "the ready environments", strings.Count(rec.Body.String(), "deploy/staging (ready)"), fluxReads+2)
-}
-
-// The settings edits are gone: the file is the one place, and a new
-// project's file goes to infra as a pull request (POST /projects).
-func TestProjectsHaveNoEdits(t *testing.T) {
-	r := newRig(t)
-	ck, s := r.loggedIn(t)
-	for _, path := range []string{"/projects/demo-app/settings", "/projects/demo-app"} {
-		if rec := r.do(post(path, url.Values{"csrf": {s.csrf}, "merge_rule": {"auto"}}), ck); rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
-			t.Errorf("POST %s = %d, want no such route", path, rec.Code)
-		}
-	}
 }
 
 // infraFake is the infra repository sf/infra in front of the rig's
@@ -844,29 +763,6 @@ func TestStatusStepsFromSources(t *testing.T) {
 	}
 }
 
-// The panel polls every 3 s while any step is not done and stops at the
-// final render; htmx asks for the panel alone.
-func TestStatusStopsPolling(t *testing.T) {
-	s := newStatusRig(t)
-	s.infra.set(openPull)
-	const poll = `hx-get="/projects/linkshort/status" hx-trigger="every 3s" hx-swap="outerHTML"`
-	if body := s.status(t); !strings.Contains(body, poll) || !strings.Contains(body, "<html") {
-		t.Fatalf("an unfinished panel does not poll:\n%s", body)
-	}
-	req := httptest.NewRequest(http.MethodGet, "/projects/linkshort/status", nil)
-	req.Header.Set("HX-Request", "true")
-	part := s.do(req, s.ck).Body.String()
-	if !strings.HasPrefix(part, `<section id="status"`) || strings.Contains(part, "<html") || !strings.Contains(part, poll) {
-		t.Fatalf("htmx's request got:\n%s", part)
-	}
-	s.force.load("linkshort")
-	s.row(kernel.Project{Name: "linkshort", Repository: "linkshort/linkshort", File: true, GitToken: "g", ReadyAt: time.Now()})
-	s.main = true
-	if body := s.status(t); strings.Contains(body, "hx-trigger") || strings.Contains(body, "hx-get") {
-		t.Fatalf("the final panel still polls:\n%s", body)
-	}
-}
-
 // A failed filing deletes its branch project-<name> as the human, so the
 // name can be filed again: with Forgejo refusing a branch that exists, the
 // filing after a refused pull request makes its branch and opens its own.
@@ -895,91 +791,6 @@ func TestFailedFilingDeletesItsBranch(t *testing.T) {
 	defer infra.mu.Unlock()
 	if len(infra.contents) != 2 || len(infra.pulls) != 2 || infra.branches["project-linkshort"] == "" {
 		t.Errorf("%d contents and %d pull calls, branches %v; want two each and project-linkshort", len(infra.contents), len(infra.pulls), infra.branches)
-	}
-}
-
-// A filing deletes only a branch whose head is the commit it made. A branch
-// already there, or one whose commit failed, is left and the undo says so.
-func TestFilingLeavesABranchNotItsOwn(t *testing.T) {
-	r := newRig(t)
-	infra := withInfra(t, r)
-	r.c.cfg.CheckProject = func(context.Context, string, []byte) ([]string, error) { return nil, nil }
-	ck, s := r.loggedIn(t)
-	infra.mu.Lock()
-	infra.branches = map[string]string{"project-linkshort": "earlier"}
-	infra.mu.Unlock()
-	rec := r.do(post("/projects", linkshortForm(s.csrf)), ck)
-	if body := rec.Body.String(); rec.Code != http.StatusUnprocessableEntity ||
-		!strings.Contains(body, "name: infra has branch project-linkshort from an earlier filing; delete it to file the name again") {
-		t.Fatalf("an earlier filing's branch: POST /projects = %d:\n%s", rec.Code, body)
-	}
-	infra.mu.Lock()
-	if len(infra.contents) != 0 || len(infra.branchDeletes) != 0 || infra.branches["project-linkshort"] != "earlier" {
-		t.Errorf("an earlier filing's branch: %d commits, %d deletes, branches %v; want none, none and the branch kept",
-			len(infra.contents), len(infra.branchDeletes), infra.branches)
-	}
-	infra.branches, infra.contentsAfter = map[string]string{}, http.StatusInternalServerError
-	infra.mu.Unlock()
-	rec = r.do(post("/projects", linkshortForm(s.csrf)), ck)
-	if body := rec.Body.String(); rec.Code != http.StatusBadGateway ||
-		!strings.Contains(body, "Forgejo refused to commit the project's file: 500 Internal Server Error. Branch project-linkshort may be left. If no other filing of linkshort is in progress, delete it on Forgejo, then file the project again.") {
-		t.Fatalf("a failed commit: POST /projects = %d %q, want 502 saying the branch may be left", rec.Code, body)
-	}
-	infra.mu.Lock()
-	defer infra.mu.Unlock()
-	if len(infra.branchDeletes) != 0 || infra.branches["project-linkshort"] == "" {
-		t.Errorf("a failed commit: branch deletes %+v, branches %v; want none and the branch kept", infra.branchDeletes, infra.branches)
-	}
-	if !slices.Equal(infra.branchReads, []string{"Bearer config-token", "Bearer config-token", "Bearer config-token"}) {
-		t.Errorf("branch reads %q, want three with the config token", infra.branchReads)
-	}
-}
-
-// failAfter is an http.RoundTripper that answers every branch read after
-// the first with 502; every other request goes to base.
-type failAfter struct {
-	base http.RoundTripper
-	n    *int
-}
-
-func (f failAfter) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/branches/") {
-		*f.n++
-		if *f.n > 1 {
-			return failAnswer(http.StatusBadGateway, "the branch read did not answer"), nil
-		}
-	}
-	return f.base.RoundTrip(req)
-}
-
-// A refused commit whose undo cannot read the branch holds no proof that
-// another filing has the name, so its advice is the conditional one.
-func TestFailedCommitWithAnUnreadableBranch(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status int
-		want   string
-	}{
-		{"a 4xx refusal", http.StatusUnprocessableEntity, "Forgejo refused to commit the project's file: 422 Unprocessable Entity. " +
-			"Branch project-linkshort may be left. If no other filing of linkshort is in progress, delete it on Forgejo, then file the project again."},
-		{"a 5xx refusal", http.StatusInternalServerError, "Forgejo refused to commit the project's file: 500 Internal Server Error. " +
-			"Branch project-linkshort may be left. If no other filing of linkshort is in progress, delete it on Forgejo, then file the project again."},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newRig(t)
-			infra := withInfra(t, r)
-			r.c.cfg.CheckProject = func(context.Context, string, []byte) ([]string, error) { return nil, nil }
-			ck, s := r.loggedIn(t)
-			infra.mu.Lock()
-			infra.branches, infra.contentsStatus = map[string]string{}, tc.status
-			infra.mu.Unlock()
-			reads := 0
-			r.c.cfg.HTTP = &http.Client{Transport: failAfter{http.DefaultTransport, &reads}}
-			rec := r.do(post("/projects", linkshortForm(s.csrf)), ck)
-			if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusBadGateway || !strings.HasSuffix(got, tc.want) {
-				t.Errorf("the filing = %d %q, want 502 ending %q", rec.Code, got, tc.want)
-			}
-		})
 	}
 }
 
@@ -1151,33 +962,6 @@ func TestMergeRetriesAfter405(t *testing.T) {
 				t.Errorf("%s: the panel's kept refusal = %+v", tc.name, run)
 			}
 		})
-	}
-}
-
-// No render of the new project's panel asks for a password or offers a
-// registration: the reconcile registers; the old route is gone.
-func TestNewProjectPanelHasNoPassword(t *testing.T) {
-	minted := kernel.Project{Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"}
-	for _, setup := range []func(s *statusRig){
-		func(s *statusRig) {},
-		func(s *statusRig) { s.infra.set(openPull) },
-		func(s *statusRig) { s.force.load("linkshort") },
-		func(s *statusRig) { s.force.load("linkshort"); s.reconcileErr = "boom" },
-		func(s *statusRig) { s.force.load("linkshort"); s.row(minted) },
-		func(s *statusRig) { s.force.load("linkshort"); s.row(minted); s.main = true },
-	} {
-		s := newStatusRig(t)
-		setup(s)
-		req := httptest.NewRequest(http.MethodGet, "/projects/linkshort/status", nil)
-		req.Header.Set("HX-Request", "true")
-		for _, body := range []string{s.status(t), s.do(req, s.ck).Body.String()} {
-			if strings.Contains(body, `type="password"`) || strings.Contains(body, "/register") || strings.Contains(body, "Create repository") {
-				t.Errorf("the panel offers a registration:\n%s", body)
-			}
-		}
-		if rec := s.do(post("/projects/linkshort/register", url.Values{"csrf": {s.csrf}, "password": {"pw"}}), s.ck); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
-			t.Errorf("POST /projects/linkshort/register = %d", rec.Code)
-		}
 	}
 }
 

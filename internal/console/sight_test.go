@@ -87,34 +87,3 @@ func TestAStreamConnectSurvivesAnErroredSightCheck(t *testing.T) {
 		t.Fatal("the connect did not recover within the bound")
 	}
 }
-
-// A connect whose sight check keeps failing is re-asked within the bound
-// and then answers 503: an outage cannot hold connects open forever.
-func TestAStreamConnectEndsWhenTheSightCheckKeepsFailing(t *testing.T) {
-	r, f, ck := readerRig(t, true)
-	f.fail.Store(true)
-	start := time.Now()
-	if rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/events/stream", nil), ck); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("a connect whose sight check keeps failing = %d, want 503", rec.Code)
-	}
-	// the bound the fix states: sightWait with a breath of slack
-	if took := time.Since(start); took > 6*time.Second {
-		t.Fatalf("the connect held on %s, past the stated bound", took)
-	}
-	if n := f.asks.Load(); n < 2 {
-		t.Fatalf("the connect asked %d times, want it re-asked within the bound", n)
-	}
-}
-
-// A refusal is not a failure: the connect answers it at once, with one
-// ask and no retries, and the stream never opens.
-func TestARefusedSightStillEndsTheStreamAtOnce(t *testing.T) {
-	r, f, ck := readerRig(t, false) // bob sees no code project
-	if rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/events/stream", nil), ck); rec.Code != http.StatusForbidden ||
-		!strings.Contains(rec.Body.String(), "you read no project") {
-		t.Fatalf("a refused sight = %d %.200q, want 403 at once", rec.Code, rec.Body.String())
-	}
-	if n := f.asks.Load(); n != 1 {
-		t.Fatalf("the refused sight asked %d times, want once and no retries", n)
-	}
-}

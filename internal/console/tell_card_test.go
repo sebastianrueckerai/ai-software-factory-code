@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"slices"
 	"strings"
 	"testing"
 
@@ -155,75 +153,4 @@ func TestTellCardWaitingHuman(t *testing.T) {
 	chatRows(t, r.events, before, "sebastian",
 		kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: kernel.EventQuestionAnswered,
 			Detail: map[string]any{"action": factoryd.ActContinue, "answer": "a shard", "case_id": int64(1), "comment": int64(1)}})
-}
-
-// A tell at a card in no telling state is refused 409 naming the states
-// the routing knows and the action that fits the card's state; nothing
-// is written.
-func TestTellCardWrongState(t *testing.T) {
-	for _, tc := range []struct{ name, task, want string }{
-		{"queued", "t-m", "Card #5 t-m is queued (waits for a free work slot, in filing order), not " +
-			"a card running a session, at its approval gate or waiting on a human: nothing to do until it starts."},
-		{"done", "t-x", "Card #9 t-x is done (is done), not " +
-			"a card running a session, at its approval gate or waiting on a human: a new card continues the work."},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r, _, before := tellRig(t)
-			out, status, msg := toldRefused(t, r, toolInput{TaskID: tc.task, Text: "Start now."})
-			if out != "" || status != http.StatusConflict {
-				t.Fatalf("a tell at a %s card = %q, %d %q, want a 409 refusal", tc.name, out, status, msg)
-			}
-			equal(t, "the refusal", msg, tc.want)
-			chatRows(t, r.events, before, "sebastian")
-		})
-	}
-}
-
-// A card in review whose gates still run holds no pending merge request,
-// so no branch fits it either: 409 names the approval gate as the state
-// it would take with one.
-func TestTellCardGateWithoutARequest(t *testing.T) {
-	r, _, _ := tellRig(t)
-	r.approvals.mu.Lock()
-	for i := range r.approvals.rows {
-		if r.approvals.rows[i].ID == 6 {
-			r.approvals.rows[i].Status = "approved"
-		}
-	}
-	r.approvals.mu.Unlock()
-	out, status, msg := toldRefused(t, r, toolInput{TaskID: "t-g", Text: "Merge it now."})
-	if out != "" || status != http.StatusConflict {
-		t.Fatalf("a tell at an in-review card without a request = %q, %d %q, want a 409 refusal", out, status, msg)
-	}
-	want := "Card #15 t-g is in-review (passes the gates after its session), not " +
-		"a card running a session, at its approval gate or waiting on a human: its gates run, and there is nothing to do until they end."
-	equal(t, "the refusal", msg, want)
-}
-
-// tell_card needs the member's OK by default, which its sentence
-// carries, and the manual's factory topic names its routes.
-func TestTellCardIsAChatTool(t *testing.T) {
-	if !slices.Contains(policy.DefaultChat.Confirm, "tell_card") {
-		t.Fatalf("DefaultChat.Confirm = %v, want tell_card", policy.DefaultChat.Confirm)
-	}
-	r, _, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "manual", `{"topic":"factory"}`)}, {say("read it.")}}
-	if code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"how does the factory work?"}}); code != http.StatusOK ||
-		events[len(events)-1] != "done {}" {
-		t.Fatalf("turn = %d %v", code, events)
-	}
-	var about any
-	for _, d := range g.calls()[0]["tools"].([]any) {
-		if f := d.(map[string]any)["function"].(map[string]any); f["name"] == "tell_card" {
-			about = f["description"]
-		}
-	}
-	equal(t, "tell_card's sentence", about, "Tell a card one text, routed by its state to its session, merge request or question (needs OK).")
-	msgs := messages(t, g.calls()[1])
-	sys, _ := msgs[len(msgs)-1]["content"].(string)
-	if want := "\n  tell_card routes by the card's state: to its running session as a message, at its pending merge request as changes requested (deny_merge), " +
-		"to the question it waits on as the answer (answer).\n"; !strings.Contains(sys, want) {
-		t.Errorf("the manual lacks %q:\n%s", want, sys)
-	}
 }

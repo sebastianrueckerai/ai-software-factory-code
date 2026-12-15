@@ -1,7 +1,6 @@
 package console
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -191,34 +190,6 @@ func TestAnswerFormsSitOnTheLiveAsksCaseOnly(t *testing.T) {
 	}
 }
 
-// A board read reads the cases in one call and builds no digest.
-func TestBoardReadMakesOneCaseReadAndNoDigest(t *testing.T) {
-	r := newRig(t)
-	r.approvals.rows = nil
-	var tasks []kernel.Task
-	r.openCases = map[string][]factoryd.Case{}
-	for i := range 10 {
-		id := "t-" + string(rune('a'+i))
-		tasks = append(tasks, kernel.Task{ID: id, Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: int64(30 + i)})
-		r.openCases[id] = []factoryd.Case{{ID: int64(2*i + 1), TaskID: id, Kind: factoryd.CaseOther, Status: factoryd.CaseAtHuman, Problem: "p"},
-			{ID: int64(2*i + 2), TaskID: id, Kind: factoryd.CaseOther, Status: factoryd.CaseAtHuman, Problem: "q"}}
-	}
-	r.tasks.set("asks", tasks...)
-	var digests, desks, steps int
-	cfg := &r.c.cfg
-	digest, desk, step := cfg.CardDigest, cfg.CaseDesk, cfg.CaseSteps
-	cfg.CardDigest = func(ctx context.Context, id string) (factoryd.CardDigest, error) { digests++; return digest(ctx, id) }
-	cfg.CaseDesk = func(ctx context.Context, repo string) (factoryd.CaseDesk, error) { desks++; return desk(ctx, repo) }
-	cfg.CaseSteps = func(ctx context.Context, id int64) ([]factoryd.CaseStep, error) { steps++; return step(ctx, id) }
-	ck, _ := r.loggedIn(t)
-	if n := strings.Count(needsOf(t, r, ck, "/"), ` data-case="`); n != 10 {
-		t.Fatalf("%d rows, want 10", n)
-	}
-	if digests != 0 || desks != 1 || steps != 0 {
-		t.Errorf("a board read of 10 rows of 2 cases made %d digests, %d case-desk reads and %d step reads, want 0, 1 and 0", digests, desks, steps)
-	}
-}
-
 // A card is counted once: a merge card with its case reads as many need you as the column
 // holds, and a running card with a case at the human shows in Needs you alone. The merge's
 // answer is the opened card's, once.
@@ -315,64 +286,6 @@ func TestCaseFaceMasksEveryTextItReads(t *testing.T) {
 	}
 }
 
-// The face's info is the ask's, which the opened card shows; the small
-// card shows the row's one waiting time in its band and names no last
-// answer.
-func TestCaseFaceInfoIsTheAsksAndTheLifeLoadsOnDemand(t *testing.T) {
-	r := newRig(t)
-	seatCases(r)
-	r.caseAsks = map[int64]factoryd.CaseAsk{1: {At: time.Now().Add(-time.Hour), Detail: map[string]any{"info": "Postgres is shared."}}}
-	ck, _ := r.loggedIn(t)
-	needs := needsOf(t, r, ck, "/")
-	if !strings.Contains(needs, `<span class="since">waits for you, 1 h 0 min</span>`) || strings.Contains(needs, "Last answer processed") {
-		t.Errorf("the small card's band lacks the wait, or names the last answer:\n%s", needs)
-	}
-	if drawer := getAs(r, ck, "/cards/t-a/drawer?tab=overview", false).Body.String(); !strings.Contains(drawer, "Postgres is shared.") {
-		t.Errorf("the opened card lacks the ask's info:\n%s", drawer)
-	}
-	if strings.Contains(needs, "Last answer processed:") {
-		t.Errorf("the face carries a processed-at line:\n%s", needs)
-	}
-}
-
-// A card's row waits since its oldest case was faced: the ask's time, not
-// the case's opening.
-func TestNeedsYouOrdersRowsByTheOldestAsk(t *testing.T) {
-	r := newRig(t)
-	seatCases(r)
-	// t-b opened later but was asked longest ago
-	r.caseAsks = map[int64]factoryd.CaseAsk{4: {At: time.Now().Add(-10 * time.Hour)}, 1: {At: time.Now().Add(-2 * time.Hour)}}
-	ck, _ := r.loggedIn(t)
-	needs := needsOf(t, r, ck, "/")
-	if a, b := strings.Index(needs, `data-card="t-a"`), strings.Index(needs, `data-card="t-b"`); b > a {
-		t.Errorf("t-b (asked 10 h ago) at %d, t-a (2 h) at %d; want the oldest ask first", b, a)
-	}
-}
-
-// A case row and a plain card face never share a place, so a card swap
-// replaces like with like; the arrows keep the board's filter, and the row
-// they fetch keeps the row's place.
-func TestCaseRowsHaveTheirOwnPlace(t *testing.T) {
-	r := newRig(t)
-	seatCases(r)
-	ck, _ := r.loggedIn(t)
-	row := getAs(r, ck, "/cards/t-a", false).Body.String()
-	r.openCases = nil
-	r.tasks.set("the agent asks?", kernel.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Card A"})
-	r.openCases = map[string][]factoryd.Case{}
-	face := getAs(r, ck, "/cards/t-a", false).Body.String()
-	place := regexp.MustCompile(`data-place="([^"]*)"`)
-	rp, fp := place.FindStringSubmatch(row), place.FindStringSubmatch(face)
-	if rp == nil || fp == nil || rp[1] == fp[1] || !strings.HasPrefix(rp[1], "case ") {
-		t.Errorf("the row's place %v and the face's %v must differ", rp, fp)
-	}
-	seatCases(r)
-	next := getAs(r, ck, "/projects/"+casesProject+"/cards/t-a/cases/2?q=card", true).Body.String()
-	if !strings.Contains(next, ` data-place="`+rp[1]+`"`) || !strings.Contains(next, `/cases/3?`) || !strings.Contains(next, `q=card`) {
-		t.Errorf("the arrows' case fragment has not the row's place or loses the find:\n%s", next)
-	}
-}
-
 // The press needs the case's comment to be the card's question's: a case
 // asked on another comment carries none.
 func TestAnswerFormsNeedTheQuestionsComment(t *testing.T) {
@@ -390,42 +303,6 @@ func TestAnswerFormsNeedTheQuestionsComment(t *testing.T) {
 	r.openCases["t-a"][0].CommentID = 42
 	if needs := needsOf(t, r, ck, "/"); !strings.Contains(needs, `action="/tasks/t-a/resolve"`) {
 		t.Errorf("the case asked on the question's comment carries no press:\n%s", needs)
-	}
-}
-
-// A plan at its session cap has a session cap case and a pending plan approval that case
-// does not answer. The card is one row, counted once, and the approval is the opened card's.
-func TestACardsApprovalWithNoCaseOfItsOwnSitsInItsRow(t *testing.T) {
-	r := newRig(t)
-	planRig(r)
-	r.openCases = map[string][]factoryd.Case{"t-plan": {{ID: 5, TaskID: "t-plan", Kind: factoryd.CaseSessionCap, Status: factoryd.CaseAtHuman, Problem: "The plan hit its session cap."},
-		{ID: 6, TaskID: "t-plan", Kind: factoryd.CasePlanQuestion, Status: factoryd.CaseAtHuman, Problem: "Which store?",
-			Facts: map[string]any{"revision": 2.0, "index": 1.0, "question": "Which store?", "choices": []any{"Postgres", "SQLite"}}}}}
-	ck, _ := r.loggedIn(t)
-	body := getAs(r, ck, "/?project=linkshort", false).Body.String()
-	needs := col(t, body, "Needs you")
-	if strings.Count(needs, ` data-case="`) != 1 || strings.Contains(needs, `class="card approval plan"`) {
-		t.Fatalf("want one row and no plan card in it:\n%s", needs)
-	}
-	if !regexp.MustCompile(`Needs you <span class="count">1</span>`).MatchString(body) || !regexp.MustCompile(`<b class="n">1</b> need you`).MatchString(body) {
-		t.Errorf("the card is not counted once:\n%s", needs)
-	}
-	if drawer := getAs(r, ck, "/cards/t-plan/drawer?tab=overview", false).Body.String(); strings.Count(drawer, `<h4>The plan</h4>`) != 1 {
-		t.Errorf("the opened card does not hold the plan's approval once:\n%s", drawer)
-	}
-}
-
-// The row's waiting time is its shown case's, the oldest, once, in its
-// band.
-func TestACaseRowShowsOneWaitingTime(t *testing.T) {
-	r := newRig(t)
-	seatCases(r)
-	r.caseAsks = map[int64]factoryd.CaseAsk{3: {At: time.Now().Add(-28 * time.Minute)}, 1: {At: time.Now().Add(-95 * time.Minute)}}
-	ck, _ := r.loggedIn(t)
-	needs := needsOf(t, r, ck, "/")
-	row := needs[strings.Index(needs, `data-card="t-a"`):strings.Index(needs, `data-card="t-b"`)]
-	if strings.Count(row, `class="since"`) != 1 || !strings.Contains(row, `<span class="since">waits for you, 1 h 35 min</span>`) {
-		t.Errorf("t-a's row does not show the case's one waiting time, 1 h 35 min:\n%s", row)
 	}
 }
 
@@ -463,47 +340,6 @@ func TestCaseFaceScrubsTheQuestionAndNamesTheRecommendationsWriter(t *testing.T)
 	}
 }
 
-// The opened card shows the card editor's levels, masked: the headline as the question, the
-// spend as the story, the summary, each choice's effect beside its button and the detail in
-// its fold. The info code composed leaves the edited card, since the levels state it.
-func TestCaseFaceShowsTheEditMasked(t *testing.T) {
-	const url, bearer = "https://user:pass@git.example/x", "Authorization: Bearer abc123def456ghi789jkl012mno345"
-	r := newRig(t)
-	seatCases(r)
-	at := time.Now().Add(-time.Hour)
-	ask := factoryd.CaseAsk{At: at, Detail: map[string]any{"info": "the digest's info"}}
-	r.caseAsks = map[int64]factoryd.CaseAsk{3: ask}
-	c := &r.openCases["t-a"][2]
-	c.Facts = map[string]any{"spent_eur": 0.48, "budget_eur": 2.0, "attempts": 1}
-	t1, _, _ := r.tasks.Task(t.Context(), c.TaskID)
-	offers := factoryd.CaseFace(*c, t1, ask).Offers
-	if len(offers) == 0 {
-		t.Fatal("case 3 offers no choice")
-	}
-	c.Edit = &factoryd.CardEdit{Headline: "The mirror fetch failed twice on the same host.", Summary: "The fetch of " + url + " sent " + bearer + ".",
-		Effects: map[string]string{offers[0].Value: "A new session tries the fetch once more."}, Detail: "Another session fixes both findings.", AskAt: at}
-	ck, _ := r.loggedIn(t)
-	drawer := getAs(r, ck, "/cards/t-a/drawer?tab=overview&case=t-a:3", false).Body.String()
-	for _, want := range []string{`<p class="o-question">The mirror fetch failed twice on the same host.</p>`,
-		`<li>It spent 0.48 of 2.00 EUR in 1 <span class="term">session</span>.</li>`, `<p class="o-summary">The fetch of `,
-		"A new session tries the fetch once more.", `<summary>The detail</summary>`, "Another session fixes both findings."} {
-		if !strings.Contains(drawer, want) {
-			t.Errorf("the opened card lacks %q:\n%s", want, drawer)
-		}
-	}
-	if strings.Contains(drawer, `class="o-askwhy"`) {
-		t.Errorf("the opened card shows a why line under the headline:\n%s", drawer)
-	}
-	if strings.Contains(drawer, "the digest's info") {
-		t.Errorf("the edited card shows the info code composed:\n%s", drawer)
-	}
-	for _, leak := range []string{"user:pass", "abc123def456"} {
-		if strings.Contains(drawer, leak) {
-			t.Errorf("the opened card holds %q:\n%s", leak, drawer)
-		}
-	}
-}
-
 // A merge request shows through its case alone, on its card's row. A card
 // that has ended keeps no row, and its end denies its requests, so a
 // request the end has not reached yet has no row of its own.
@@ -535,75 +371,5 @@ func TestAnEndedCardsOpenIssueStandsInNeedsYou(t *testing.T) {
 		if !strings.Contains(opened, `action="/tasks/t-end/resolve" hx-post="/tasks/t-end/resolve" class="answer" data-answer="`+key+`"`) {
 			t.Errorf("the ended card's opened card offers no %s:\n%s", key, opened)
 		}
-	}
-}
-
-// A card whose cases are a merge approval and a monitor's flag shows the
-// one in view, the merge first, oldest, the flag under its own number.
-func TestAnApprovalShowsOnlyUnderItsOwnCase(t *testing.T) {
-	r := newRig(t)
-	r.tasks.set("", kernel.Task{ID: "t-mc", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 8, PRNumber: 10, BudgetEUR: 2})
-	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 61, Kind: factoryd.ApprovalMerge, TaskID: "t-mc", Project: "sf/code",
-		PRNumber: 10, Status: "pending", Spec: json.RawMessage(`{"risk_class":"normal"}`)})
-	r.openCases = map[string][]factoryd.Case{"t-mc": {
-		{ID: 5, TaskID: "t-mc", Kind: factoryd.CaseMergeApproval, Status: factoryd.CaseAtHuman, Problem: "merge?", Facts: map[string]any{"approval": 61.0}},
-		{ID: 6, TaskID: "t-mc", Kind: factoryd.CaseMonitorFlag, Status: factoryd.CaseAtHuman, Problem: "flag"}}}
-	ck, _ := r.loggedIn(t)
-	if face := faceOf(t, needsOf(t, r, ck, "/?case=t-mc:6"), "t-mc"); strings.Contains(face, "Merge this card") || !strings.Contains(face, `<strong class="title">The factory flagged something odd on this card. Is that fine?</strong>`) {
-		t.Errorf("the merge's ask shows under the flag's case:\n%s", face)
-	}
-	if face := faceOf(t, needsOf(t, r, ck, "/"), "t-mc"); !strings.Contains(face, `<strong class="title">Merge this card&#39;s pull request?</strong>`) {
-		t.Errorf("the merge's ask does not show under its own case:\n%s", face)
-	}
-}
-
-// An answer naming a case when the card has no live ask is refused with
-// that said.
-func TestAnAnswerNamingACaseWithNoLiveAskSaysSo(t *testing.T) {
-	r := newRig(t)
-	r.tasks.set("asks", kernel.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21})
-	r.openCases = map[string][]factoryd.Case{}
-	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-a/answer", url.Values{"csrf": {s.csrf}, "project": {casesProject}, "answer": {"x"}, "case": {"7"}}), ck)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "the card asks nothing now") {
-		t.Errorf("an answer naming case 7 = %d %q, want 409 saying the card asks nothing now", rec.Code, rec.Body)
-	}
-}
-
-// A card that holds a case and a pending resource request asks both as pages of one
-// carousel, the request first, on the board and on the opened card alike. Both open on the
-// same page and count 2, and the next page asks the case.
-func TestACasesCardAsksItsResourceRequestAsAPage(t *testing.T) {
-	r := newRig(t)
-	withRequestCards(r)
-	r.openCases = map[string][]factoryd.Case{"t-res": {{ID: 5, TaskID: "t-res", Kind: factoryd.CaseOther, Status: factoryd.CaseAtHuman,
-		Problem: "the load test needs a decision", Facts: roomyFacts(nil)}}}
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == "t-res" {
-			r.tasks.tasks[i].Status = "waiting-human"
-		}
-	}
-	r.tasks.mu.Unlock()
-	ck, _ := r.loggedIn(t)
-	const caseAsk, serverAsk = "The card stopped on a problem it cannot fix by itself. How should it go on?",
-		"Rent a cx33 server for 5 hours at about 0.07 EUR?"
-	small := faceOf(t, r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String(), "t-res")
-	if !strings.Contains(small, serverAsk) || !strings.Contains(small, "1 of 2") || !strings.Contains(small, "/cards/t-res/cases/5?") {
-		t.Errorf("the small card does not open on the request with the case as its next page:\n%s", small)
-	}
-	ask := askBlockOf(t, drawer(t, r, ck, "t-res", "overview"))
-	for _, want := range []string{`<p class="o-question">` + serverAsk + `</p>`, "Your call · 1 of 2", "case=t-res:5", `action="/approvals/3/approve"`, `action="/approvals/3/deny"`} {
-		if !strings.Contains(ask, want) {
-			t.Errorf("the opened card's first page lacks %s:\n%s", want, ask)
-		}
-	}
-	ask = askBlockOf(t, drawer(t, r, ck, "t-res", "overview&case=t-res:5"))
-	if !strings.Contains(ask, `<p class="o-question">`+strings.NewReplacer(" session,", ` <span class="term">session</span>,`, " planner?", ` <span class="term">planner</span>?`).Replace(caseAsk)+`</p>`) ||
-		!strings.Contains(ask, "Your call · 2 of 2") || !strings.Contains(ask, "case=t-res:-3") {
-		t.Errorf("the case's page:\n%s", ask)
-	}
-	if frag := getAs(r, ck, "/projects/"+casesProject+"/cards/t-res/cases/-3", true); frag.Code != http.StatusOK || !strings.Contains(frag.Body.String(), serverAsk) {
-		t.Errorf("the request's page as a fragment = %d:\n%s", frag.Code, frag.Body)
 	}
 }

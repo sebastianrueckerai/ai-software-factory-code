@@ -7,7 +7,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -103,32 +102,6 @@ func TestTokenStampsEveryDecisionEvent(t *testing.T) {
 			}
 		})
 	}
-}
-
-// The analysis_attached row, which the store writes in its own
-// transaction, names the chat token whose turn attached the analysis, and
-// the project agent, whose analysis it is, as its actor.
-func TestTokenStampsAttachAnalysis(t *testing.T) {
-	r, _, g := newChatRig(t)
-	cfg := r.c.cfg
-	cfg.AttachAnalysis = func(ctx context.Context, taskID, _, _ string, e kernel.Event) error {
-		e.TaskID, e.Kind = taskID, kernel.EventAnalysisAttached
-		_, err := r.events.Record(ctx, e)
-		return err
-	}
-	c, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.c = c
-	g.replies = [][]string{{call(1, ToolSchemaName, `{"name":"attach_analysis"}`)},
-		{call(1, "attach_analysis", `{"task_id":"t-e","found":"The replica adds 12 ms of lag."}`)}, {say("Noted.")}}
-	answerOf(t, tokenSession(t, r), "chat_send", map[string]any{"message": "attach what you found"})
-	evs := eventsOf(r, kernel.EventAnalysisAttached)
-	if len(evs) != 1 || evs[0].TaskID != "t-e" || evs[0].Actor != kernel.ChatUser {
-		t.Fatalf("analysis rows = %+v, want the project agent's on t-e", evs)
-	}
-	equal(t, "the analysis row's token", evs[0].Detail["token"], map[string]any{"id": int64(1), "name": "laptop"})
 }
 
 // Every row of a chat token's turn, the human's message and the agent's

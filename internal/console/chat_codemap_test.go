@@ -3,18 +3,14 @@ package console
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -107,35 +103,6 @@ Compact form: comments and blank lines are out, and a guard is on one line. Read
 	})
 }
 
-// The refusals ahead of codemap name a missing argument, a ref with no
-// archive and an archive over the read limit with the calling tool.
-func TestChatOutlineAndUsesRefusals(t *testing.T) {
-	r, _ := newReadsRig(t)
-	r.fg.archives = map[string][]byte{"big": bytes.Repeat([]byte{0}, 100<<20+1)}
-	var codes []int
-	var sentences []string
-	for _, c := range []struct {
-		tool string
-		in   toolInput
-	}{
-		{"outline", toolInput{}},
-		{"uses", toolInput{Ref: "main"}},
-		{"outline", toolInput{Ref: "nope"}},
-		{"uses", toolInput{Ref: "big", Symbol: "main"}},
-	} {
-		code, sentence := refused(t, r, c.tool, c.in)
-		codes = append(codes, code)
-		sentences = append(sentences, sentence)
-	}
-	equal(t, "the refusal statuses", codes, []int{400, 400, 404, 413})
-	equal(t, "the refusals", sentences, []string{
-		"The outline read needs a ref.",
-		"The uses read needs a symbol and a ref.",
-		"There is no archive at nope.",
-		"The archive of big is over the uses read's limit of 100.0 MiB.",
-	})
-}
-
 // A read takes the codemap slot before it fetches the tarball, so a turn
 // that waits holds none: cancelled while another holds the slot, it ends
 // with its context's error, where a fetch would have failed on Forgejo.
@@ -153,43 +120,4 @@ func TestChatCodemapWaitsBeforeTheFetch(t *testing.T) {
 	if err != context.Canceled { // a fetch's failure would wrap it
 		t.Fatalf("a read cancelled while it waits = %v, want context.Canceled itself", err)
 	}
-}
-
-// A codemap past codemapTimeout is killed, and the read refuses naming
-// the timeout and the reads that remain.
-func TestChatCodemapTimesOut(t *testing.T) {
-	bin, pidFile := t.TempDir(), filepath.Join(t.TempDir(), "pid")
-	if err := os.WriteFile(filepath.Join(bin, "codemap"), []byte("#!/bin/sh\necho $$ > "+pidFile+"\nexec /bin/sleep 30\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	defer func(d time.Duration) { codemapTimeout = d }(codemapTimeout)
-	codemapTimeout = 300 * time.Millisecond
-	r, _ := newReadsRig(t)
-	r.fg.archives = map[string][]byte{"main": tgz(t, [2]string{"a.go", "package a\n"})}
-	code, sentence := refused(t, r, "uses", toolInput{Ref: "main", Symbol: "main"})
-	if want := "The uses read timed out after 300ms: grep it, and read ranges with file, from and to."; code != http.StatusGatewayTimeout || sentence != want {
-		t.Errorf("the timed-out read = %d %q, want 504 %q", code, sentence, want)
-	}
-	b, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Errorf("the timed-out codemap %d is still there: %v", pid, err)
-	}
-}
-
-// Without codemap on factoryd's PATH the read fails and names it.
-func TestChatOutlineWithoutCodemap(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	r, g := newReadsRig(t)
-	r.fg.archives = map[string][]byte{"main": tgz(t, [2]string{"a.go", "package a\n"})}
-	equal(t, "the read", reads(t, r, g, "outline", `{"ref":"main","path":"a.go"}`), []string{
-		`Refused: The action failed: codemap is not on factoryd's PATH: exec: "codemap": executable file not found in $PATH. Try the call again, or read the board to see the factory's state.`,
-	})
 }

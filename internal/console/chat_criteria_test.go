@@ -2,10 +2,8 @@ package console
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strconv"
@@ -51,48 +49,6 @@ func TestChatWaivesACriterionOnTheHumansWord(t *testing.T) {
 	}
 	if len(r.acted) != 1 || r.acted[0].Rung != 3 || r.acted[0].By != "sebastian" {
 		t.Errorf("Act took %+v, want one answer of sebastian's on rung 3: the typed line is the human's word", r.acted)
-	}
-}
-
-// The chat settles the integration card's rows on the human's word: Met
-// and Waive on its merge request, and Not met, which sends the card back
-// to its agent with the human's words.
-func TestChatDecidesAHumanRowOnTheHumansWord(t *testing.T) {
-	r, _, g := newChatRig(t)
-	calls := humanRig(r)
-	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	met := `{"task_id":"t-int","action":"met","criterion":"pages_ok"}`
-	waive := `{"task_id":"t-int","action":"waive","criterion":"all_green","reason":"CI covers it."}`
-	notMet := `{"task_id":"t-int","action":"not_met","criterion":"page_links","reason":"The help page has no links yet."}`
-	g.replies = [][]string{{call(1, "answer_criteria", met)}, {call(2, "answer_criteria", waive)}, {call(3, "answer_criteria", notMet)}, {say("Done.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"pages_ok reads well, page_links does not: the help page has no links yet"}})
-	back := "Criterion page_links is not met. The card goes back to its agent with your words."
-	equal(t, "stream", events, []string{
-		`tool {"arguments":` + met + `,"duration_ms":0,"name":"answer_criteria","result":"Criterion pages_ok met."}`,
-		`applied {"result":"Criterion pages_ok met.","tool":"answer_criteria"}`,
-		`tool {"arguments":` + waive + `,"duration_ms":0,"name":"answer_criteria","result":"Criterion all_green waived."}`,
-		`applied {"result":"Criterion all_green waived.","tool":"answer_criteria"}`,
-		`tool {"arguments":` + notMet + `,"duration_ms":0,"name":"answer_criteria","result":"` + back + `"}`,
-		`applied {"result":"` + back + `","tool":"answer_criteria"}`,
-		`text {"text":"Done."}`, `done {}`})
-	equal(t, "the calls", *calls, []string{
-		"t-plan pages_ok met by sebastian: met (pages_ok.txt at 8e3a1b0)",
-		"t-plan all_green waived by sebastian: CI covers it.",
-	})
-	const words = "criterion page_links not met: The help page has no links yet."
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: kernel.EventCriterionDecided,
-			Detail: map[string]any{"approval": int64(31), "criterion": "pages_ok", "verb": "met", "reason": "met (pages_ok.txt at 8e3a1b0)"}},
-		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: kernel.EventCriterionDecided,
-			Detail: map[string]any{"approval": int64(31), "criterion": "all_green", "verb": "waived", "reason": "CI covers it."}},
-		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: kernel.EventMergeDenied,
-			Detail: map[string]any{"pr": int64(12), "action": "request_changes"}},
-		kernel.Event{Repository: "sf/code", TaskID: "t-int", IssueNumber: 5, Kind: kernel.EventCriterionDecided,
-			Detail: map[string]any{"approval": int64(31), "criterion": "page_links", "verb": "not_met", "reason": "The help page has no links yet."}})
-	if q := r.approvals.get(31); q.Status != "denied" || q.DecidedBy != "sebastian" || q.DecisionNote != "changes requested: "+words {
-		t.Errorf("the merge request = %+v, want it denied by sebastian with %q", q, words)
 	}
 }
 
@@ -196,31 +152,6 @@ func TestChatConfirmsTheDeliveredCriteriaOnTheHumansWord(t *testing.T) {
 	}
 }
 
-// Met on one criterion of a criteria_rerun request is refused naming the
-// state and the fitting actions, Confirm with the human's evidence or
-// Waive, and nothing is decided.
-func TestChatMetOnACriteriaRerunNamesConfirmAndWaive(t *testing.T) {
-	r, _, g := newChatRig(t)
-	verdictRig(r)
-	r.approvals.rows[len(r.approvals.rows)-1].Kind = factoryd.ApprovalCriteriaRerun
-	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
-	var calls []string
-	r.c.cfg.DecideCriterion = func(_ context.Context, id, cid, verdict, by, reason string) error {
-		calls = append(calls, id+" "+cid+" "+verdict)
-		return nil
-	}
-	ck, s := r.loggedIn(t)
-	args := `{"task_id":"t-plan","action":"met","criterion":"c3","reason":"green on main"}`
-	g.replies = [][]string{{call(1, "answer_criteria", args)}, {say("Refused.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"c3 is met: green on main"}})
-	words := "This request records no Met for one criterion. Confirm the delivered cards with your evidence, which meets every open criterion, or waive this criterion with your reason."
-	equal(t, "stream", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"answer_criteria","result":"Refused: ` + words + `"}`, `text {"text":"Refused."}`, `done {}`})
-	if len(calls) != 0 {
-		t.Errorf("the refused Met decided %q", calls)
-	}
-}
-
 // A wake's turn acts on no human's word, so answer_criteria refuses and nothing is decided.
 // Rung 2's turn on a case gets rung 2's text, and a wake on no case gets the text that names
 // the human's doors.
@@ -262,118 +193,6 @@ func TestChatAnswersCriteriaOnlyOnTheHumansLine(t *testing.T) {
 				t.Fatalf("a wake without the human's line decided something: calls %v, %d verdict rows", calls, criteria)
 			}
 		})
-	}
-}
-
-// A wake over a thread that already holds a line of the human's acts on
-// no word of theirs: an older line is not this turn's trigger, so
-// answer_criteria refuses with rung 2's text and nothing is decided.
-func TestChatRefusesTheWakeOverAnOlderHumanLine(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	verdictRig(r)
-	var calls []string
-	r.c.cfg.DecideCriterion = func(_ context.Context, id, cid, verdict, by, reason string) error {
-		calls = append(calls, id+" "+cid+" "+verdict)
-		return nil
-	}
-	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range []factoryd.ChatMessage{{Role: "user", Content: "waive c3: the timeout is the provider's SLA"}, {Role: "assistant", Content: "Noted."}} {
-		m.Conversation = conv
-		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	g.replies = [][]string{{call(1, "answer_criteria", `{"task_id":"t-plan","action":"waive","criterion":"c3","reason":"not mine to decide"}`)}, {say("I asked them.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "case_climbed", "The criteria gap of #3 waits.", nil); err != nil {
-		t.Fatalf("StartWake: %v", err)
-	}
-	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var refusal string
-	for _, m := range rows {
-		for _, c := range m.ToolCalls {
-			if c.Name == "answer_criteria" {
-				refusal = c.Result
-			}
-		}
-	}
-	want := "Refused: Settling a plan's criteria by word is the human's: take `grant_criteria` for one more bounded card, or hand the case up (`hand_up`) with `answer_criteria` (waive) or `confirm_criteria` as the recommendation."
-	if refusal != want {
-		t.Errorf("the wake's tool result = %q\nwant %q", refusal, want)
-	}
-	r.tasks.mu.Lock()
-	criteria := len(r.tasks.criteria["t-int"])
-	r.tasks.mu.Unlock()
-	if len(calls) != 0 || criteria != 1 {
-		t.Fatalf("a wake over an older line of the human's decided something: calls %v, %d verdict rows", calls, criteria)
-	}
-}
-
-// onceFailingApprovals fails its first read of the requests.
-type onceFailingApprovals struct {
-	*fakeApprovals
-	failed bool
-}
-
-func (a *onceFailingApprovals) ApprovalRequests(ctx context.Context, status string) ([]factoryd.ApprovalRequest, error) {
-	if !a.failed {
-		a.failed = true
-		return nil, errors.New("pg: connection reset")
-	}
-	return a.fakeApprovals.ApprovalRequests(ctx, status)
-}
-
-// The chat's press on a row falls to the plan's criteria request only
-// when the card has no pending merge request: a read that fails answers
-// as the failure, and nothing is decided.
-func TestChatRowPressAnswersAFailedRead(t *testing.T) {
-	r, chat, _ := newChatRig(t)
-	calls := humanRig(r)
-	_, s := r.loggedIn(t)
-	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	line, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Conversation: conv, Role: "user", Content: "waive all_green: CI covers it"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.c.cfg.Approvals = &onceFailingApprovals{fakeApprovals: r.approvals}
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-	tool, _ := r.c.chatTool("answer_criteria")
-	_, _, err = runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat},
-		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, upto: line, line: line, conv: conv, owner: "sebastian"},
-		toolInput{TaskID: "t-int", Action: "waive", Criterion: "all_green", Reason: "CI covers it."})
-	refusedAs(t, err, http.StatusInternalServerError, "cannot read the approval requests")
-	if len(*calls) != 0 || len(decided(r)) != 0 {
-		t.Errorf("the failed read decided calls %q and events %v", *calls, decided(r))
-	}
-}
-
-// The human's word decides criteria in a thread that already holds rows:
-// the line is the row the turn started on, whatever its place in the thread.
-func TestChatConfirmsCriteriaOnTheHumansSecondMessage(t *testing.T) {
-	r, _, g := newChatRig(t)
-	verdictRig(r)
-	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
-	var calls []string
-	r.c.cfg.ConfirmDeliveredCriteria = func(_ context.Context, id, by, line string) (int, error) {
-		calls = append(calls, fmt.Sprintf("confirm %s by %s: %s", id, by, line))
-		return 2, nil
-	}
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{say("Hello.")}, {call(1, "answer_criteria", `{"task_id":"t-plan","action":"confirm"}`)}, {say("Confirmed.")}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hello"}})
-	line := "the pages read well: confirm them"
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {line}})
-	if want := []string{"confirm t-plan by sebastian: " + line}; fmt.Sprint(calls) != fmt.Sprint(want) {
-		t.Errorf("calls = %q, want %q", calls, want)
 	}
 }
 

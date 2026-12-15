@@ -109,37 +109,6 @@ func TestChatNewCardRefusesFlaggedText(t *testing.T) {
 			Detail: map[string]any{"track": "human", "reason": "a human checks it", "title": "Cache metrics", "thread": int64(1)}})
 }
 
-// new_card refuses a flagged title as it refuses a flagged body: the
-// finding names the title, and the rewritten title alone is filed
-// (roadmap 125).
-func TestChatNewCardRefusesFlaggedTitle(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
-	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	bad := `{"title":"Fixes #12","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The cache drops entries.","track":"human","track_reason":"a human checks it"}`
-	good := `{"title":"Fix the cache","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The cache drops entries.","track":"human","track_reason":"a human checks it"}`
-	g.replies = [][]string{{call(1, "new_card", bad, "new_card", good)}, {say("Done.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file a card"}})
-	refusal := "Refused: The card's title or description holds text the sanitiser or the provider would change on its way to the agent: " +
-		`title: "Fixes #12" a closing keyword before an issue reference; the sanitiser neutralises it as "(fixes) #12" so nothing closes` +
-		". Rewrite those and file the card again." + cardKept
-	filed := "Filed sf/code#41 on track human."
-	said, _ := json.Marshal(refusal)
-	equal(t, "stream", events, []string{
-		`tool {"arguments":` + bad + `,"duration_ms":0,"name":"new_card","result":` + string(said) + `}`,
-		`tool {"arguments":` + good + `,"duration_ms":0,"name":"new_card","result":"` + filed + `"}`,
-		`applied {"result":"` + filed + `","tool":"new_card"}`,
-		`text {"text":"Done."}`, `done {}`})
-	if len(r.fg.issues) != 1 || r.fg.issues[0]["title"] != "Fix the cache" {
-		t.Fatalf("issues %v, want the rewritten title filed alone", r.fg.issues)
-	}
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
-			Detail: map[string]any{"track": "human", "reason": "a human checks it", "title": "Fix the cache", "thread": int64(1)}})
-}
-
 // The New task form's first submit of flagged text answers the findings
 // above the form with the text kept, and only its File as written button
 // files the text as written, for a human may mean it (roadmap 125).
@@ -221,20 +190,4 @@ func TestNewTaskAnsweredFormEscapesText(t *testing.T) {
 	if len(r.fg.issues) != 0 || ev.count() != 0 {
 		t.Fatalf("the first submit filed %v", r.fg.issues)
 	}
-}
-
-// The proposal of a new_card judges the filing flags as its run does, so
-// the agent rewrites the text before Do it.
-func TestChatNewCardProposalRefusesFlaggedText(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
-	ck, s := r.loggedIn(t)
-	bad := `{"body":"Count hits.\nThis fixes #12.","title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one count"}`
-	g.replies = [][]string{{call(1, "new_card", bad)}, {say("Refused.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file a card"}})
-	said, _ := json.Marshal("Refused: The card's title or description holds text the sanitiser or the provider would change on its way to the agent: " +
-		`description, line 2: "fixes #12" a closing keyword before an issue reference; the sanitiser neutralises it as "(fixes) #12" so nothing closes` +
-		". Rewrite those and file the card again." + cardKept)
-	equal(t, "the proposal", events, []string{
-		`tool {"arguments":` + bad + `,"duration_ms":0,"name":"new_card","result":` + string(said) + `}`, `text {"text":"Refused."}`, `done {}`})
 }

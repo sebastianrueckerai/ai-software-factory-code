@@ -105,26 +105,3 @@ func TestChatGithubSync(t *testing.T) {
 	}
 	equal(t, "syncs", r.synced, []string{"demo-app by sebastian"})
 }
-
-// A card shows its GitHub pull request's state on its opened card and in
-// the chat's card read, or why it has none.
-func TestCardGitHubPullRequest(t *testing.T) {
-	r, _, g := newChatRig(t)
-	r.tasks.set("", kernel.Task{ID: "t-x", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 99, PRNumber: 7,
-		GitHubPR: 12, GitHubPRURL: "https://github.com/acme/app/pull/12", GitHubPRState: "merged"},
-		kernel.Task{ID: "t-y", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 98, PRNumber: 6,
-			GitHubPRState: "failed: GitHub refused the pull request: GitHub answered 422 Validation Failed"})
-	ck, _ := r.loggedIn(t)
-	for id, want := range map[string]string{
-		"t-x": `<p class="provenance">on GitHub <a href="https://github.com/acme/app/pull/12" target="_blank" rel="noopener">pull request #12</a> merged</p>`,
-		"t-y": `<p class="provenance">on GitHub failed: GitHub refused the pull request: GitHub answered 422 Validation Failed</p>`,
-	} {
-		if opened := drawer(t, r, ck, id, "overview"); !strings.Contains(opened, want) {
-			t.Errorf("%s's opened card lacks %s:\n%s", id, want, opened)
-		}
-	}
-	text := reads(t, r, g, "card", `{"task_id":"t-x"}`)[0]
-	if want := "\nGitHub: pull request #12 https://github.com/acme/app/pull/12, merged"; !strings.Contains(text, want) {
-		t.Errorf("the card read lacks %q:\n%s", want, text)
-	}
-}

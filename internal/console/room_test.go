@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -148,49 +147,6 @@ func roomIn(t *testing.T, page string) roomShown {
 	return out
 }
 
-// tableHead is the header row of a room's table: a blank corner, then
-// left, adds and then.
-var tableHead = []string{"", "left", "adds", "then"}
-
-// The readout follows the count and the tick: for each count, the starts, minutes
-// and money beyond the card's room, and the budget. Without the money the row says
-// it is left out, and one session's worth goes beside the count again.
-func TestTheReadoutFollowsTheCount(t *testing.T) {
-	r, _ := aheadRig(t)
-	ck, _ := r.loggedIn(t)
-	month := "The project has 50.00 EUR left this month."
-	for _, tc := range []struct {
-		sessions, money string
-		rows            [][]string
-		notes           []string
-		guard           url.Values
-	}{
-		{"2", "yes", [][]string{{"Agent time", "18 min", "24 min", "42 min"}, {"Money", "2.00 EUR", "1.60 EUR", "3.60 EUR"}},
-			[]string{"It may also start 2 more sessions.", month},
-			url.Values{"extend.shown_now": {"1"}, "extend.shown_starts": {"2"}, "extend.shown_agent_time_s": {"1440"}, "extend.shown_eur": {"1.60"}, "extend.shown_limit": {"0.00"}}},
-		{"1", "yes", [][]string{{"Agent time", "18 min", "10 min", "28 min"}, {"Money", "2.00 EUR", "0.40 EUR", "2.40 EUR"}},
-			[]string{"It may also start 1 more session.", month},
-			url.Values{"extend.shown_now": {"1"}, "extend.shown_starts": {"1"}, "extend.shown_agent_time_s": {"600"}, "extend.shown_eur": {"0.40"}, "extend.shown_limit": {"0.00"}}},
-		{"1", "", [][]string{{"Agent time", "18 min", "10 min", "28 min"}, {"Money", "2.00 EUR", "left out", "2.00 EUR"}},
-			[]string{"It may also start 1 more session.", month},
-			url.Values{"extend.shown_now": {"1"}, "extend.shown_starts": {"1"}, "extend.shown_agent_time_s": {"600"}, "extend.shown_eur": {"0.00"}, "extend.shown_limit": {"0.00"}}},
-	} {
-		body, guard := readout(t, r, ck, "t-run", tc.sessions, tc.money)
-		got := roomIn(t, body)
-		want := roomShown{Each: "Each is about 14 min and 1.20 EUR, from its 3 sessions so far.", EachID: "f-t-each", Head: tableHead, Rows: tc.rows, RowHeads: true,
-			Notes: tc.notes, Tick: "f-t-money", Ticked: tc.money == "yes"}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("the readout at %s with money %q shows\n%+v\nwant\n%+v\n%s", tc.sessions, tc.money, got, want, body)
-		}
-		if !strings.Contains(body, `id="f-t-each" hx-swap-oob="true"`) {
-			t.Errorf("the readout at %s sets no new line beside the count:\n%s", tc.sessions, body)
-		}
-		if guard.Encode() != tc.guard.Encode() {
-			t.Errorf("the readout at %s with money %q guards %v, want %v", tc.sessions, tc.money, guard, tc.guard)
-		}
-	}
-}
-
 // pressRoom posts the room of sessions with its money and guard on card
 // id, as the opened card's form sends it.
 func pressRoom(t *testing.T, r *rig, ck *http.Cookie, csrf, id, sessions string, guard url.Values) *httptest.ResponseRecorder {
@@ -246,46 +202,6 @@ func TestAPressAfterTheCardRanOnIsRefused(t *testing.T) {
 	}
 	if card := ra.stored(t, "t-run"); card.Usage.RaisedSessions != 2 || card.Usage.RaisedTime != 57*time.Minute || factoryd.Cents(card.BudgetEUR) != 640 {
 		t.Fatalf("#32 after the second press: %d raised sessions, %s raised time, %.2f EUR; want 2, 57m and 6.40", card.Usage.RaisedSessions, card.Usage.RaisedTime, card.BudgetEUR)
-	}
-}
-
-// A running card's other actions hold "Give more room" opened at 1 session's
-// worth, with the money ticked since the card lacks it. The form shows the readout
-// and its guard, five count buttons with one chosen, and no "Add money".
-func TestTheOpenedCardOffersRoomAheadOfTime(t *testing.T) {
-	r, _ := aheadRig(t)
-	ck, _ := r.loggedIn(t)
-	body := drawer(t, r, ck, "t-run", "overview")
-	if strings.Contains(body, "Add money") {
-		t.Errorf("the opened card still offers Add money:\n%s", body)
-	}
-	more := otherActionsOf(t, body)
-	got := roomIn(t, more)
-	want := roomShown{Legend: "Sessions' worth", Chosen: "1", Counts: []string{"1", "2", "3", "4", "5"}, Each: "Each is about 14 min and 1.20 EUR, from its 3 sessions so far.",
-		EachID: "f-t-run-extend-each", Head: tableHead, Rows: [][]string{{"Agent time", "18 min", "10 min", "28 min"}, {"Money", "2.00 EUR", "0.40 EUR", "2.40 EUR"}}, RowHeads: true,
-		Notes: []string{"It may also start 1 more session.", "The project has 50.00 EUR left this month."}, Tick: "f-t-run-extend-money", Ticked: true}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("the other actions' room shows\n%+v\nwant\n%+v\n%s", got, want, more)
-	}
-	send := answerForm(t, body, factoryd.ActExtend)
-	wantPost := url.Values{"action": {factoryd.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}, "extend.shown_now": {"1"}, "extend.shown_starts": {"1"},
-		"extend.shown_agent_time_s": {"600"}, "extend.shown_eur": {"0.40"}, "extend.shown_limit": {"0.00"}}
-	for k, v := range wantPost {
-		if got := send.Values[k]; strings.Join(got, ",") != strings.Join(v, ",") {
-			t.Errorf("the room's form posts %s = %v, want %v", k, got, v)
-		}
-	}
-	if send.Label != "Give more room" {
-		t.Errorf("the room's label = %q, want Give more room", send.Label)
-	}
-	for _, w := range []string{`Gives the card more <span class="term">sessions</span>&#39; worth, and it goes on.`, `hx-disabled-elt="find .send"`,
-		`<input type="radio" name="extend.sessions" value="1" checked required>`, `hx-get="/tasks/t-run/room?at=f-t-run-extend"`} {
-		if !strings.Contains(more, w) {
-			t.Errorf("the room's form lacks %q:\n%s", w, more)
-		}
-	}
-	if strings.Contains(more, `type="number"`) {
-		t.Errorf("the room's form still types its count:\n%s", more)
 	}
 }
 
@@ -346,34 +262,6 @@ func TestASecondPressOnOneReadoutIsRefused(t *testing.T) {
 	}
 }
 
-// A count left blank or left out is refused with the range on the card's
-// own door and on a case's, never filled in, as one sentence, and Act
-// takes nothing.
-func TestABlankCountIsRefusedOnBothDoors(t *testing.T) {
-	for _, form := range []url.Values{{"extend.sessions": {""}, "extend.money": {"yes"}}, {"extend.money": {"yes"}}} {
-		for _, onCase := range []bool{false, true} {
-			r := fundRig(t)
-			setStatus(r, "running")
-			if onCase {
-				cappedCard(r, t)
-				seatAsk(r, "t-e", factoryd.CaseSessionCap, roomyFacts(nil))
-			}
-			ck, s := r.loggedIn(t)
-			f := url.Values{"csrf": {s.csrf}, "action": {factoryd.ActExtend}}
-			for k, v := range form {
-				f[k] = v
-			}
-			if onCase {
-				f.Set("case_id", "1")
-			}
-			rec := r.do(post("/tasks/t-e/resolve", f), ck)
-			if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != "A room counts 1 to 5 sessions' worth." || len(r.acted) != 0 {
-				t.Errorf("%v on a case %v = %d %q with %d Act calls; want 400 with the range and none", form, onCase, rec.Code, rec.Body, len(r.acted))
-			}
-		}
-	}
-}
-
 // The readout shows the refusal a press would meet. A card whose money cannot open
 // a session refuses a room without its money, and a blank count is refused by the
 // range. The refusal stands in place of the table, and the tick can be set again.
@@ -431,40 +319,6 @@ func roomyCard(r *rig, f factoryd.CaseFacts) {
 func enoughForOne() factoryd.CaseFacts {
 	return factoryd.CaseFacts{Attempts: 3, AgentTimeS: 42 * 60, SpentEUR: 3.6, FloorEUR: 0.5, BudgetEUR: 6.9, LeftEUR: 3.3, CeilingEUR: 20,
 		SessionCap: 4, AgentTimeCapS: 60 * 60, MonthLeftEUR: 50, Running: true}
-}
-
-// The money tick follows the count until the human touches it, and is set when
-// the card lacks money for the count. Once the human touched the box, the readout
-// keeps it as posted.
-func TestTheTickFollowsTheCountUntilTouched(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	roomyCard(r, enoughForOne())
-	month := "The project has 50.00 EUR left this month."
-	at1 := [][]string{{"Agent time", "18 min", "10 min", "28 min"}, {"Money", "3.30 EUR", "enough", "3.30 EUR"}}
-	at3 := [][]string{{"Agent time", "18 min", "38 min", "56 min"}, {"Money", "3.30 EUR", "1.50 EUR", "4.80 EUR"}}
-	for _, tc := range []struct {
-		sessions, money, touched string
-		rows                     [][]string
-		starts                   string
-		ticked                   bool
-	}{
-		{"1", "", "no", at1, "It may also start 1 more session.", false},
-		{"3", "", "no", at3, "It may also start 3 more sessions.", true},
-		{"3", "", "yes", [][]string{at3[0], {"Money", "3.30 EUR", "left out", "3.30 EUR"}}, "It may also start 3 more sessions.", false},
-		{"1", "yes", "yes", at1, "It may also start 1 more session.", true},
-	} {
-		q := url.Values{"at": {"f-t"}, "extend.sessions": {tc.sessions}, "extend.money": {tc.money}, "extend.money_touched": {tc.touched}}
-		body, _ := readoutOn(t, r, ck, "t-ahead", q)
-		got := roomIn(t, body)
-		if !reflect.DeepEqual(got.Rows, tc.rows) || got.Ticked != tc.ticked || !slices.Equal(got.Notes, []string{tc.starts, month}) {
-			t.Errorf("at %s, money %q, touched %q: rows %q, ticked %v, notes %q; want %q, %v, %q", tc.sessions, tc.money, tc.touched, got.Rows, got.Ticked, got.Notes,
-				tc.rows, tc.ticked, []string{tc.starts, month})
-		}
-		if want := `<input type="hidden" name="extend.money_touched" value="` + tc.touched + `">`; !strings.Contains(body, want) {
-			t.Errorf("at %s, touched %q: the readout does not carry %s:\n%s", tc.sessions, tc.touched, want, body)
-		}
-	}
 }
 
 // The readout stands the refusal a press meets in place of its figures. A month
@@ -573,23 +427,5 @@ func TestAnUntouchedBoxWeighsMoneyThatBecameShort(t *testing.T) {
 	}
 	if card := ra.stored(t, "t-short"); card.Usage.RaisedSessions != 2 || card.Usage.RaisedTime != 50*time.Minute || factoryd.Cents(card.BudgetEUR) != 640 {
 		t.Fatalf("#35 after the cleared press: %d raised sessions, %s raised time, %.2f EUR; want 2, 50m and 6.40", card.Usage.RaisedSessions, card.Usage.RaisedTime, card.BudgetEUR)
-	}
-}
-
-// A room the guard refuses says the last draw's time in the reader's zone:
-// a summer draw at 10:30 UTC reads 12:30 CEST, in the font of its sentence.
-func TestARoomsRefusalReadsInTheReadersZone(t *testing.T) {
-	drew := time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC)
-	f := factoryd.CaseFacts{Kind: factoryd.CaseSessionCap, FloorEUR: 1, LeftEUR: 0.2, SessionCap: 3, Attempts: 1, AgentTimeS: 100, AgentTimeCapS: 1200,
-		SessionLeastS: 300, LastDrawAt: &drew, MonthLeftEUR: 100}
-	v := readoutOf(f, func(field string) string {
-		if strings.HasSuffix(field, "sessions") {
-			return "1"
-		}
-		return ""
-	}, "f", roomField)
-	want := `The last draw at <time datetime="2026-07-01T10:30:00Z" data-layout="15:04 MST">12:30 CEST</time> bought nothing`
-	if !strings.HasPrefix(string(v.Why), want) {
-		t.Errorf("the room's why %s, want it to open %s", v.Why, want)
 	}
 }

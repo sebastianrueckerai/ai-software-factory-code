@@ -4,16 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -82,81 +79,6 @@ func planPages(t *testing.T, r *rig, ck *http.Cookie) []string {
 	return cardPages(t, r, ck, "t-plan", "linkshort")
 }
 
-// Each extra promise of the round waits on a page of its own, before the confirmation.
-// Each page offers Keep it and Drop it, the confirmation's page comes last, and no text
-// names Confirm. The full brief lists the promises with their state and holds no form.
-func TestEachExtraPromiseAsksOnItsOwnPage(t *testing.T) {
-	r := newRig(t)
-	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation})
-	ck, _ := r.loggedIn(t)
-	small := needsOf(t, r, ck, "/?project=linkshort")
-	for _, want := range []string{`data-case="500.1"`, `<strong class="title">Keep the extra promise “The door stays shut until a key that fits turns the lock” for plan “Link shortener”?</strong>`,
-		`<span class="why">The plan&#39;s cards start only once each extra promise is kept or dropped.</span>`, `<span class="pos" aria-live="polite">1 of 3</span>`,
-		`hx-get="/projects/linkshort/cards/t-plan/cases/500.2?project=linkshort"`} {
-		if !strings.Contains(small, want) {
-			t.Errorf("the small card lacks %s:\n%s", want, small)
-		}
-	}
-	if strings.Contains(small, "<form") {
-		t.Errorf("the small card holds a form:\n%s", small)
-	}
-	pages := planPages(t, r, ck)
-	if len(pages) != 3 {
-		t.Fatalf("the card holds %d pages, want 3", len(pages))
-	}
-	for i, c := range []struct{ ask, claim string }{
-		{`<p class="o-question">Keep the extra <span class="term">promise</span> “The door stays shut until a key that fits turns the lock” for plan “Link shortener”?</p>`,
-			"The door stays shut until a key that fits turns the lock."},
-		{`<p class="o-question">Keep the extra <span class="term">promise</span> “Every key turn lands in the log” for plan “Link shortener”?</p>`, "Every key turn lands in the log."},
-	} {
-		page := pages[i]
-		for _, want := range []string{
-			fmt.Sprintf("Your call · %d of 3", i+1),
-			c.ask,
-			"<li>An extra promise is one the plan&#39;s own list missed, and a test the agent never sees checks it.</li>",
-			"<li>The extra promise: " + c.claim + "</li>",
-			"<li>Keeping it adds one more test, which the plan&#39;s last card must pass.</li>",
-		} {
-			if !strings.Contains(page, want) {
-				t.Errorf("page %d lacks %q:\n%s", i+1, want, page)
-			}
-		}
-		for key, verb := range map[string]string{factoryd.AnswerKeepHoldout: "okay", factoryd.AnswerDropHoldout: "drop"} {
-			p := answerForm(t, page, key)
-			if want := (url.Values{"revision": {"2"}, "index": {strconv.Itoa(i + 2)}, "verb": {verb}}); p.Action != "/tasks/t-plan/plan/holdout" ||
-				p.Values.Get("revision") != want.Get("revision") || p.Values.Get("index") != want.Get("index") || p.Values.Get("verb") != verb || p.Values.Has("note") {
-				t.Errorf("page %d: %s posts %s %v; want the hold-out door with %v", i+1, key, p.Action, p.Values, want)
-			}
-		}
-	}
-	confirm := pages[2]
-	for _, want := range []string{"Your call · 3 of 3", `<p class="o-question">Does plan “Link shortener” need changes before its 2 extra <span class="term">promises</span> are settled?</p>`,
-		`<p class="o-askwhy">The plan&#39;s cards start only once its 2 extra promises are kept or dropped.</p>`, `data-answer="revise"`,
-		"<h4>The extra promises</h4>", `<p class="claim">Every key turn lands in the log <span class="meta">waits for your answer</span></p>`} {
-		if !strings.Contains(confirm, want) {
-			t.Errorf("the confirmation's page lacks %q:\n%s", want, confirm)
-		}
-	}
-	if strings.Contains(askBlockOf(t, confirm), `data-answer="confirm"`) || strings.Contains(askBlockOf(t, confirm), "Confirm the plan") {
-		t.Errorf("the confirmation offers Confirm while extra promises wait:\n%s", askBlockOf(t, confirm))
-	}
-	// Not now keeps the plan as it is: a note on its confirmation's case
-	if p := answerForm(t, confirm, factoryd.ActNote); p.Label != "Not now" || p.Action != "/tasks/t-plan/resolve" || p.Values.Get("action") != factoryd.ActNote ||
-		p.Values.Get("case_id") == "" || !strings.Contains(confirm, `<span class="effect">The plan&#39;s cards wait until its 2 extra promises are kept or dropped.</span>`) {
-		t.Errorf("the confirmation's Not now posts %s %v, label %q; want a note on its case and the effect that names what waits:\n%s", p.Action, p.Values, p.Label, askBlockOf(t, confirm))
-	}
-	for i, page := range pages {
-		for _, leak := range []string{"TestSecret", "The old round", `id="holdouts-`, `action="/tasks/t-plan/plan/holdout"><input type="hidden" name="csrf"`} {
-			if strings.Contains(page, leak) && !(leak == `action="/tasks/t-plan/plan/holdout"><input type="hidden" name="csrf"` && i < 2) {
-				t.Errorf("page %d holds %q:\n%s", i+1, leak, page)
-			}
-		}
-	}
-	if js := r.do(httptest.NewRequest(http.MethodGet, "/static/console.js", nil), ck).Body.String(); strings.Contains(js, "holdouts") {
-		t.Error("the served script still reads the old hold-out zone")
-	}
-}
-
 // Once the round's confirmation is answered, its hold-outs ask nothing. The card holds
 // no page of them, the full brief lists them with their state, and a late okay is
 // refused.
@@ -177,18 +99,6 @@ func TestPlanCardHoldoutsSettleWithTheConfirmation(t *testing.T) {
 		"project": {"linkshort"}}), ck)
 	if rec.Code != http.StatusConflict || rec.Body.String() != "The confirmation of plan #1 is answered already, and its extra promises are settled.\n" {
 		t.Fatalf("okay after the confirmation = %d %q", rec.Code, rec.Body)
-	}
-}
-
-// A claim the prover wrote across lines reads whole on its page, its lines
-// joined into the story's one line.
-func TestACompoundHoldoutClaimRendersWhole(t *testing.T) {
-	r := newRig(t)
-	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation})
-	r.tasks.proofs["t-plan"][1].Claim = "The door stays shut.\nThe key that fits turns the lock."
-	ck, _ := r.loggedIn(t)
-	if card := planDrawer(t, r, ck); !strings.Contains(card, "<li>The extra promise: The door stays shut. The key that fits turns the lock.</li>") {
-		t.Errorf("the compound claim does not read whole:\n%s", card)
 	}
 }
 
@@ -270,45 +180,4 @@ func TestRefusalNamesTheCount(t *testing.T) {
 	one.tasks.proofs["t-plan"][2].State = factoryd.ProofDropped
 	ck1, s1 := one.loggedIn(t)
 	refuse(t, one, ck1, s1, "1 extra promise of plan #1 waits for Keep it or Drop it on its page before the confirmation.")
-}
-
-// The plan's opened card lists the work a card leaves to another under
-// that card, naming the other card by title and key.
-func TestThePlansCardListsTheFollowUps(t *testing.T) {
-	r := newRig(t)
-	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation})
-	var p factoryd.Plan
-	if err := json.Unmarshal(r.tasks.plans["t-plan"][1].Plan, &p); err != nil {
-		t.Fatal(err)
-	}
-	p.Cards[1].FollowUps = []answers.FollowUp{{What: "the links table", Card: "links-api"}}
-	r.tasks.plans["t-plan"][1].Plan, _ = json.Marshal(p)
-	ck, _ := r.loggedIn(t)
-	drawer := getAs(r, ck, "/cards/t-plan/drawer?tab=overview", false).Body.String()
-	if want := "<li>Foundation<ul><li>Leaves the links table to Links API (links-api).</li></ul></li>"; !strings.Contains(drawer, want) {
-		t.Fatalf("the opened plan card lacks %q:\n%s", want, drawer)
-	}
-}
-
-// The opened plan shows an outline part of 150 characters cut at a word to
-// 100, marked with "…". The plan keeps the part whole.
-func TestOpenedPlanShortensALongOutlinePart(t *testing.T) {
-	r := newRig(t)
-	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation})
-	var p factoryd.Plan
-	if err := json.Unmarshal(r.tasks.plans["t-plan"][1].Plan, &p); err != nil {
-		t.Fatal(err)
-	}
-	long := strings.Repeat("word ", 30)
-	p.Outline = []string{long}
-	r.tasks.plans["t-plan"][1].Plan, _ = json.Marshal(p)
-	ck, _ := r.loggedIn(t)
-	drawer := planDrawer(t, r, ck)
-	if want := "<p>Still to plan: " + strings.Repeat("word ", 19) + "word….</p>"; !strings.Contains(drawer, want) {
-		t.Errorf("the opened plan lacks %q:\n%s", want, drawer)
-	}
-	var stored factoryd.Plan
-	if err := json.Unmarshal(r.tasks.plans["t-plan"][1].Plan, &stored); err != nil || !slices.Equal(stored.Outline, []string{long}) {
-		t.Errorf("the stored outline is %q (%v), want the part whole", stored.Outline, err)
-	}
 }

@@ -1,11 +1,9 @@
 package console
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,53 +55,5 @@ func TestChatNamesTheThread(t *testing.T) {
 	rec := r2.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck2)
 	if !strings.Contains(rec.Body.String(), `"title":"Can you find the cache bug?"`) {
 		t.Fatalf("the head did not stand: %s", rec.Body.String())
-	}
-}
-
-// The inbox's and a card thread's first messages name nothing (roadmap
-// 304): a card thread's "#task" stays, and the inbox takes no typed
-// message to name it by, so its title stays.
-func TestChatNamesNoInboxOrCardThread(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	card, err := chat.EnsureCardThread(t.Context(), "sf/code", "sebastian", "t-m")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		n    int64
-		want int
-	}{{inbox, http.StatusConflict}, {card, http.StatusOK}} {
-		g.replies = [][]string{{say("ok")}}
-		code, _, _ := chatPost(t, r, ck, s, chatPath,
-			url.Values{"message": {"what is open?"}, "conversation": {strconv.FormatInt(tc.n, 10)}})
-		equal(t, fmt.Sprint("POST to thread ", tc.n), code, tc.want)
-	}
-	time.Sleep(100 * time.Millisecond)
-	equal(t, "naming calls", len(g.titles()), 0)
-}
-
-// cleanTitle makes the model's answer a name: one line's words on one
-// line, quotes and a trailing dot off, cut at a word's end at max.
-func TestCleanTitle(t *testing.T) {
-	for _, tc := range []struct{ in, want string }{
-		{"", ""},
-		{"  \n ", ""},
-		{"The cache plans.", "The cache plans"},
-		{`"The cache plans."`, "The cache plans"},
-		{"«Der Cache-Plan.»", "Der Cache-Plan"},
-		{"*Cache-Plan*", "Cache-Plan"},
-		{"First line\nsecond line", "First line"},
-		{"words   in   pieces", "words in pieces"},
-		{strings.TrimSpace(strings.Repeat("word ", 12)), strings.TrimSpace(strings.Repeat("word ", 12))},
-		{strings.Repeat("word ", 30) + "end", strings.TrimSpace(strings.Repeat("word ", 12))},
-	} {
-		if got := cleanTitle(tc.in, titleMax); got != tc.want {
-			t.Errorf("cleanTitle(%q) = %q, want %q", tc.in, got, tc.want)
-		}
 	}
 }

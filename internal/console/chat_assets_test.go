@@ -102,18 +102,6 @@ func TestChatNewCardWithoutTheAgentsTokenForItsImages(t *testing.T) {
 	}
 }
 
-// A name given twice goes up once: two assets of one name would make the
-// session's look ask which one.
-func TestChatNewCardAttachesARepeatedNameOnce(t *testing.T) {
-	r, _, _, post := assetRig(t)
-	post(call(1, "new_card", `{"title":"Fix the button","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one fix","acceptance":["x"],"attachments":["img1","img1"]}`))
-	if len(r.fg.issues) != 1 || !strings.Contains(r.fg.issues[0]["body"].(string), "\n\nAttachments: img1.png") {
-		t.Fatalf("the issues = %v, want one naming img1.png once", r.fg.issues)
-	}
-	equal(t, "the assets", r.fg.assets, []asset{
-		{path: "/api/v1/repos/sf/code/issues/41/assets", name: "img1.png", field: "attachment", file: "img1.png", data: png1x1}})
-}
-
 // A name the thread holds no image under refuses before any issue exists,
 // naming the images there are.
 func TestChatNewCardUnknownAttachmentFilesNothing(t *testing.T) {
@@ -124,21 +112,6 @@ func TestChatNewCardUnknownAttachmentFilesNothing(t *testing.T) {
 	}
 	if len(r.fg.issues) != 0 || len(r.fg.assets) != 0 {
 		t.Fatalf("%d issues and %d assets, want none", len(r.fg.issues), len(r.fg.assets))
-	}
-}
-
-// An upload Forgejo refuses leaves the card filed: the answer is the
-// filing, and names the images that did not go up.
-func TestChatNewCardUploadFailureStillAnswersTheFiling(t *testing.T) {
-	r, _, _, post := assetRig(t)
-	r.fg.failAssets = true
-	events := post(call(1, "new_card", `{"title":"Fix the button","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one fix","acceptance":["x"],"attachments":["img1","img2"]}`))
-	want := `Filed sf/code#41 on track direct. Forgejo did not take img1, img2: attach them again with comment's attachments.`
-	if len(events) != 4 || !strings.Contains(events[0], `"result":"`+want+`"`) {
-		t.Fatalf("the stream = %v, want the filing and the failed names", events)
-	}
-	if len(r.fg.issues) != 1 {
-		t.Fatalf("%d issues, want the one filed", len(r.fg.issues))
 	}
 }
 

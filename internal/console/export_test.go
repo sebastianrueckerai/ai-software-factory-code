@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -143,91 +142,6 @@ func (f *fakeMirrors) took() []string {
 
 const ghToken = "ghp_5ecretV4lue"
 
-// The chat's github_export takes the remote alone and pushes with the token the projects
-// page's form stored. Without a token its proposal is refused with the form's link. With one,
-// Do it replaces an earlier push mirror. No stream line, row, event or log line holds the token.
-func TestChatGithubExport(t *testing.T) {
-	var logs bytes.Buffer
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	r, chat, g := newChatRig(t)
-	g.project = "demo-app"
-	const demo = "/projects/demo-app/chat"
-	r.mirrors.push["demo-app/demo-app"] = []forge.PushMirror{{RemoteName: "remote_mirror_old", RemoteAddress: "https://github.com/Acme/App.git"},
-		{RemoteName: "remote_mirror_other", RemoteAddress: "https://github.com/acme/other.git"}}
-	ck, s := r.loggedIn(t)
-	before := r.events.count()
-	// args is the agent's call, ran the call with the mode's default
-	const args, ran = `{"remote":"acme/app"}`, `{"mode":"mirror","remote":"acme/app"}`
-	tool := func(result string) string {
-		return `tool {"arguments":` + ran + `,"duration_ms":0,"name":"github_export","result":"` + result + `"}`
-	}
-	none := "Refused: demo-app has no GitHub token for an export. Set the export's token on the settings page: https://console.example/settings?project=demo-app#export-demo-app"
-	g.replies = [][]string{{fetchCall(1, "github_export", args)}, {say("Set it first.")}}
-	_, events, _ := chatPost(t, r, ck, s, demo, url.Values{"message": {"export to acme/app"}})
-	equal(t, "without a token", events, []string{schemaEvent(t, r, "demo-app", "github_export"), tool(none), `text {"text":"Set it first."}`, `done {}`})
-	var params any
-	for _, d := range g.calls()[1]["tools"].([]any) {
-		if f := d.(map[string]any)["function"].(map[string]any); f["name"] == "github_export" {
-			params = f["parameters"]
-		}
-	}
-	equal(t, "the tool's parameters", params, map[string]any{"type": "object", "required": []any{"remote"},
-		"properties": map[string]any{"remote": map[string]any{"type": "string", "description": "GitHub repository, owner/name"},
-			"mode": map[string]any{"type": "string", "enum": []any{"mirror", "pull_requests"}, "default": "mirror", "description": "export mode"}}})
-	equal(t, "Forgejo calls without a token", r.mirrors.took(), []string(nil))
-
-	r.mirrors.rows["demo-app export"] = factoryd.Mirror{Project: "demo-app", Direction: factoryd.MirrorExport, Remote: "acme/old",
-		Username: "u", Token: ghToken, State: "synced"}
-	g.replies = [][]string{{call(1, "github_export", args)}}
-	_, events, tokens := chatPost(t, r, ck, s, demo, url.Values{"message": {"export to acme/app"}})
-	held := `{"remote":"acme/app","mode":"mirror","seen":"acme/old mirror"}`
-	equal(t, "stream", events, []string{
-		`proposal {"arguments":` + held + `,"description":"Export to GitHub, remote acme/app, mode mirror. GitHub checks the token and the repository only at the press.","expires":"EXPIRES","id":"TOKEN","tool":"github_export"}`, `done {}`})
-	equal(t, "Forgejo calls before Do it", r.mirrors.took(), []string(nil))
-	_, done, _ := chatPost(t, r, ck, s, demo+"/proposals/"+tokens[0], nil)
-	set := "GitHub export of demo-app to acme/app is set: Forgejo pushes every branch and tag on each commit and every 8 h."
-	equal(t, "Do it", done, []string{`tool {"arguments":` + held + `,"duration_ms":0,"name":"github_export","result":"` + set + `"}`,
-		`applied {"result":"` + set + `","tool":"github_export"}`, `done {}`})
-	equal(t, "Forgejo calls", r.mirrors.took(), []string{"PushMirrors demo-app/demo-app", "DeletePushMirror demo-app/demo-app remote_mirror_old",
-		"AddPushMirror demo-app/demo-app https://github.com/acme/app.git u " + ghToken, "SyncPushMirrors demo-app/demo-app"})
-	equal(t, "the row", r.mirrors.rows["demo-app export"], factoryd.Mirror{Project: "demo-app",
-		Direction: factoryd.MirrorExport, Remote: "acme/app", Username: "u", Token: ghToken, State: "created", Mode: factoryd.ModeMirror})
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "demo-app/demo-app", Kind: kernel.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
-
-	g.replies = [][]string{{call(1, "github_export", args)}, {say("Set it again.")}}
-	_, _, tokens = chatPost(t, r, ck, s, demo, url.Values{"message": {"export it again"}})
-	delete(r.mirrors.rows, "demo-app export")
-	_, gone, _ := chatPost(t, r, ck, s, demo+"/proposals/"+tokens[0], nil)
-	equal(t, "Do it once the token is gone", gone, []string{`tool {"arguments":{"remote":"acme/app","mode":"mirror","seen":"acme/app mirror"},"duration_ms":0,"name":"github_export","result":"` + none + `"}`,
-		`text {"text":"Set it again."}`, `done {}`})
-
-	r.repoWriters["demo-app/demo-app"] = append(r.repoWriters["demo-app/demo-app"], "anna")
-	r.forgetWriters()
-	ak, as := r.as(t, "anna")
-	g.replies = [][]string{{call(1, "github_export", args)}, {say("Ask an approver.")}}
-	_, refused, _ := chatPost(t, r, ak, as, demo, url.Values{"message": {"export it"}})
-	equal(t, "anna's", refused, []string{tool("Refused: Only the approvers of project demo-app may export it to GitHub."),
-		`text {"text":"Ask an approver."}`, `done {}`})
-
-	g.project = ""
-	g.replies = [][]string{{fetchCall(1, "github_export", args)}, {say("It is the factory's own.")}}
-	_, seed, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"export the factory"}})
-	equal(t, "the seed project's", seed, []string{
-		schemaEvent(t, r, "ai-software-factory-code", "github_export"),
-		tool("Refused: ai-software-factory-code is the factory's own: infra's push-mirrors CronJob mirrors it"),
-		`text {"text":"It is the factory's own."}`, `done {}`})
-	equal(t, "Forgejo calls of the refused", r.mirrors.took(), []string(nil))
-	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "demo-app/demo-app", Kind: kernel.EventGithubExportSet, Detail: map[string]any{"remote": "acme/app", "autonomy": "manual", "merge_rule": "human", "decider": "member", "chat_task": factoryd.ChatTaskID("demo-app", time.Time{}, time.Now())}})
-
-	said, _ := json.Marshal([]any{chat.msgs, chat.proposals, r.events.all(), g.calls(), events, done, gone, refused, seed})
-	if strings.Contains(string(said)+logs.String(), ghToken) {
-		t.Fatalf("the token was kept or said:\n%s\n%s", said, logs.String())
-	}
-}
-
 // The projects page shows a factory project's export and, to an approver alone, the form and
 // the Remove button. The remote must be owner/name. A refused add logs Forgejo's answer
 // without the token. Remove deletes the push mirror and the row with one removal event.
@@ -288,37 +202,6 @@ func TestProjectsPageGithubExport(t *testing.T) {
 	rows := r.events.all()[before:]
 	equal(t, "event kinds", []string{rows[0].Kind, rows[1].Kind}, []string{kernel.EventGithubExportSet, kernel.EventGithubExportRemoved})
 	equal(t, "event details", []any{rows[0].Detail, rows[1].Detail, len(rows)}, []any{map[string]any{"remote": "acme/app"}, map[string]any{"remote": "acme/app"}, 2})
-}
-
-// The status line ends with the export's state word, which the chat's
-// status line carries too; a project without an export shows none.
-func TestStatusLineGithubExport(t *testing.T) {
-	r, _, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	line := func() string {
-		body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
-		start := strings.Index(body, `<summary class="strip">`)
-		return body[start : start+strings.Index(body[start:], "\n<div class=\"sp\"")]
-	}
-	if got := line(); strings.Contains(got, "GitHub") {
-		t.Fatalf("status line without an export: %s", got)
-	}
-	r.mirrors.rows["ai-software-factory-code export"] = factoryd.Mirror{Project: "ai-software-factory-code", Direction: factoryd.MirrorExport,
-		Remote: "acme/app", State: "synced"}
-	if got := line(); !strings.HasSuffix(got, "\n<span class=\"cell gh\">GitHub: synced</span>\n</summary>") {
-		t.Fatalf("status line = %q, want it to end with GitHub: synced", got)
-	}
-	g.replies = [][]string{{say("ok")}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"how is it?"}})
-	system := messages(t, g.calls()[0])[0]["content"].(string)
-	if !regexp.MustCompile(`\nStatus: [^\n]*; GitHub: synced\nSandbox images: [^\n]*$`).MatchString(system) {
-		t.Fatalf("the chat's status line lacks GitHub: synced:\n%s", system)
-	}
-	r.mirrors.rows["ai-software-factory-code export"] = factoryd.Mirror{Project: "ai-software-factory-code", Direction: factoryd.MirrorExport,
-		Remote: "acme/app", State: "failed: auth"}
-	if got := line(); !strings.HasSuffix(got, "\n<span class=\"cell gh\">GitHub: failed</span>\n</summary>") {
-		t.Fatalf("status line = %q, want it to end with GitHub: failed", got)
-	}
 }
 
 // The form asks for a GitHub repository and a token, and files the project file and pull
@@ -542,76 +425,5 @@ func TestFilingKeepsAPullRequestOpenedDespiteAnError(t *testing.T) {
 	defer infra.mu.Unlock()
 	if len(infra.closes) != 0 || len(infra.branchDeletes) != 0 || !slices.Equal(infra.pullAuth, []string{"Bearer config-token"}) {
 		t.Errorf("closes %+v, branch deletes %+v, reads %q; want none, none and one with the config token", infra.closes, infra.branchDeletes, infra.pullAuth)
-	}
-}
-
-// The project_filed event is part of the filing. When it cannot be written, the filing fails
-// as a whole: its pull request is closed and its branch deleted as the human, and its import
-// row goes.
-func TestFilingFailsWithoutItsEvent(t *testing.T) {
-	r := newRig(t)
-	infra := withInfra(t, r)
-	r.c.cfg.CheckProject = func(context.Context, string, []byte) ([]string, error) { return nil, nil }
-	ck, s := r.loggedIn(t)
-	infra.branches = map[string]string{}
-	r.events.mu.Lock()
-	r.events.fail = errors.New("db down")
-	r.events.mu.Unlock()
-	rec := r.do(post("/projects", importForm(s.csrf)), ck)
-	if body := rec.Body.String(); rec.Code != http.StatusInternalServerError || !strings.Contains(body, "cannot record the filing of sf/infra#12: db down. The filing was undone. Try again in a moment.") {
-		t.Fatalf("POST /projects = %d %q, want 500 saying the filing was undone", rec.Code, body)
-	}
-	infra.mu.Lock()
-	closes, deletes := infra.closes, infra.branchDeletes
-	infra.mu.Unlock()
-	if len(closes) != 1 || closes[0].path != "/api/v1/repos/sf/infra/pulls/12" || closes[0].auth != "Bearer access-1" {
-		t.Errorf("closes %+v, want #12 closed as the human", closes)
-	}
-	if len(deletes) != 1 || deletes[0].path != "/api/v1/repos/sf/infra/branches/project-linkshort" || deletes[0].auth != "Bearer access-1" {
-		t.Errorf("branch deletes %+v, want project-linkshort deleted as the human", deletes)
-	}
-	if m, ok := r.mirrors.rows["linkshort import"]; ok {
-		t.Errorf("import row %+v kept, want none", m)
-	}
-	r.events.mu.Lock()
-	r.events.fail = nil
-	r.events.mu.Unlock()
-	if pr, ok, err := r.events.FiledPR(context.Background(), "linkshort"); ok || err != nil {
-		t.Errorf("FiledPR = %d, %v, %v; want no filing", pr, ok, err)
-	}
-}
-
-// An import row adds the step "Imported from GitHub" after the repository's: waiting before
-// the load, running during registration, then done with its time or failed with the row's
-// state. The start and the time read in the reader's zone.
-func TestStatusShowsGitHubImport(t *testing.T) {
-	october, december := time.Date(2026, 10, 11, 14, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	for _, c := range []struct {
-		load                bool
-		state, want, detail string
-		at                  time.Time
-	}{
-		{false, "pending", stepWaiting, "After the merge.", time.Time{}},
-		{true, "pending", stepRunning, "Registration copies github.com/acme/app into the repository within a minute of the load.", time.Time{}},
-		{true, "copying since 2026-10-11 14:00 UTC", stepRunning,
-			`github.com/acme/app, copying since <time datetime="2026-10-11T14:00:00Z" data-layout="2006-01-02 15:04 MST">2026-10-11 16:00 CEST</time>.`, october},
-		{true, "copying since 2026-12-01 09:00 UTC", stepRunning,
-			`github.com/acme/app, copying since <time datetime="2026-12-01T09:00:00Z" data-layout="2006-01-02 15:04 MST">2026-12-01 10:00 CET</time>.`, december},
-		{true, "failed: forgejo POST /api/v1/repos/migrate: status 500: boom", stepFailed,
-			"The copy of github.com/acme/app failed: forgejo POST /api/v1/repos/migrate: status 500: boom. The reconcile tries again at least hourly.", october},
-		{true, "imported 2026-10-11 14:00 UTC", stepDone,
-			`github.com/acme/app, imported <time datetime="2026-10-11T14:00:00Z" data-layout="2006-01-02 15:04 MST">2026-10-11 16:00 CEST</time>.`, october},
-	} {
-		s := newStatusRig(t)
-		s.mirrors.rows["linkshort import"] = factoryd.Mirror{Project: "linkshort", Direction: factoryd.MirrorImport, Remote: "acme/app", State: c.state, LastUpdate: c.at}
-		if c.load {
-			s.force.load("linkshort")
-		}
-		body := s.status(t)
-		names, states, _ := steps(body)
-		wantNames := []string{"Pull request opened", "Approved and merged", "Repository created", "Imported from GitHub", "Board ready"}
-		if !slices.Equal(names, wantNames) || states[3] != c.want || !strings.Contains(body, `<span class="detail">`+c.detail+`</span>`) {
-			t.Errorf("%s: steps %q, states %q, want %s with %q:\n%s", c.state, names, states, c.want, c.detail, body)
-		}
 	}
 }

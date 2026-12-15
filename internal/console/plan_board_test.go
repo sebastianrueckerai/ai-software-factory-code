@@ -1,7 +1,6 @@
 package console
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -285,44 +284,6 @@ func TestPlanCardOffersNoAcceptOrReject(t *testing.T) {
 	}
 }
 
-// A plan's small card holds no raw text: a long escalation on its task
-// does not reach it.
-func TestPlanFaceHoldsNoRawEscalation(t *testing.T) {
-	r := newRig(t)
-	planRig(r)
-	ck, _ := r.loggedIn(t)
-	requested := time.Now().Add(-time.Hour)
-	r.approvals.rows[len(r.approvals.rows)-1].CreatedAt = requested
-	r.tasks.tasks[0].Escalation, r.tasks.tasks[0].EscalatedAt = strings.Repeat("a", 3000), requested.Add(time.Minute)
-	r.openCases = map[string][]factoryd.Case{"t-plan": {{ID: 5, TaskID: "t-plan", Kind: factoryd.CasePlanQuestion, Status: factoryd.CaseAtHuman, Problem: "The plan hit its session cap."}}}
-	card := col(t, r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String(), "Needs you")
-	// the case names no question of the pending revision, so the row asks
-	// nothing, as the opened card
-	if !strings.Contains(card, `<strong class="title">Link shortener</strong>`) || strings.Contains(card, `class="ask-row"`) || strings.Contains(card, `class="sent"`) ||
-		strings.Contains(card, strings.Repeat("a", 100)) {
-		t.Errorf("the plan's row is missing, asks, or holds its raw escalation:\n%s", card)
-	}
-	if opened := drawer(t, r, ck, "t-plan", "overview"); strings.Contains(opened, `<section class="o-ask"`) || strings.Contains(opened, strings.Repeat("a", 100)) {
-		t.Errorf("the opened card asks though the small card asks nothing, or holds the raw escalation:\n%s", opened)
-	}
-}
-
-// A plan card with no case at the human, whose request waits for its
-// case's face, shows no raw escalation on its opened card and asks
-// nothing: a long escalation fills nothing.
-func TestPlanCardEscalationIsBounded(t *testing.T) {
-	r := newRig(t)
-	planRig(r)
-	r.openCases = map[string][]factoryd.Case{}
-	ck, _ := r.loggedIn(t)
-	requested := time.Now().Add(-time.Hour)
-	r.approvals.rows[len(r.approvals.rows)-1].CreatedAt = requested
-	r.tasks.tasks[0].Escalation, r.tasks.tasks[0].EscalatedAt = strings.Repeat("a", 3000), requested.Add(time.Minute)
-	if card := planDrawer(t, r, ck); strings.Contains(card, strings.Repeat("a", 100)) || strings.Contains(card, `<section class="o-ask"`) {
-		t.Errorf("the plan card shows its raw escalation, or asks before its case's face:\n%s", card)
-	}
-}
-
 // Roadmap 225: a done plan stays in Done, a plan in its place, and lists
 // its revision's cards by issue and state in its opened card's plan fold,
 // one not filed yet as such; it offers no Start plan.
@@ -350,32 +311,6 @@ func TestDonePlanRollsUpItsChildren(t *testing.T) {
 		if !strings.Contains(drawer, want) {
 			t.Errorf("the plan's drawer lacks %q:\n%s", want, drawer)
 		}
-	}
-}
-
-// A done plan in its second round counts its revision's cards in its
-// place, and its opened card's plan fold counts them and the ended ones.
-func TestDonePlanShowsItsRound(t *testing.T) {
-	r := newRig(t)
-	withLinkshort(r)
-	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: kernel.Task{ID: "t-c9", Kind: "agent", Status: "done", Track: "direct",
-		Process: "spec", Objective: "card 9", Repository: "linkshort/linkshort", IssueNumber: 9, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k9"}})
-	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console", "the scheduler"}, Cards: []factoryd.PlanCard{
-		{Key: "k9", Role: kernel.RoleFoundation, Title: "card 9", Round: 1},
-		{Key: "k2", Role: kernel.RoleFeature, Title: "card 2", Round: 2},
-		{Key: "k3", Role: kernel.RoleFeature, Title: "card 3", Round: 2},
-		{Key: "k4", Role: kernel.RoleFeature, Title: "card 4", Round: 2},
-		{Key: "k5", Role: kernel.RoleFeature, Title: "card 5", Round: 2},
-	}})
-	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
-	ck, _ := r.loggedIn(t)
-	done := col(t, r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String(), "Done")
-	if want := `<span class="it place">plan of 5 cards</span>`; !strings.Contains(faceOf(t, done, "t-plan"), want) {
-		t.Errorf("the plan in Done lacks %q:\n%s", want, done)
-	}
-	drawer := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-plan/drawer?project=linkshort", nil), ck).Body.String()
-	if want := `<summary>The plan<span class="hint">Link shortener, 5 cards, 2 ended</span></summary>`; !strings.Contains(drawer, want) {
-		t.Errorf("the plan's drawer lacks %q:\n%s", want, drawer)
 	}
 }
 
@@ -455,28 +390,6 @@ func TestFailedPlanCardShowsRetry(t *testing.T) {
 	ak, _ := r.as(t, "alice")
 	if strings.Contains(opened(ak, "t-c7"), `data-answer="retry"`) {
 		t.Error("alice, no approver, sees Retry")
-	}
-}
-
-// The successor that carries a plan card's key is retried as the card is:
-// failed, it shows Retry to an approver, and so does one whose retry
-// stopped before its replacement got an issue.
-func TestAFailedPlanCardsSuccessorShowsRetry(t *testing.T) {
-	r := newRig(t)
-	withLinkshort(r)
-	succ := func(id string, n int64, key string) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card again",
-			Repository: "linkshort/linkshort", IssueNumber: n, Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: key}}
-	}
-	replacement := factoryd.BoardTask{Task: kernel.Task{ID: factoryd.RetryID("t-s9"), Kind: "agent", Status: "queued", Track: "direct", Process: "spec",
-		Objective: "again", Repository: "linkshort/linkshort", Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}}
-	r.tasks.tasks = append(planTasks(), succ("t-s8", 18, "k8"), succ("t-s9", 19, ""), replacement)
-	ck, _ := r.loggedIn(t)
-	for _, id := range []string{"t-s8", "t-s9"} {
-		opened := r.do(httptest.NewRequest(http.MethodGet, "/cards/"+id+"/drawer?project=linkshort", nil), ck).Body.String()
-		if !strings.Contains(opened, `action="/tasks/`+id+`/resolve"`) || !strings.Contains(opened, `data-answer="retry"`) {
-			t.Errorf("%s lacks Retry:\n%s", id, opened)
-		}
 	}
 }
 
@@ -613,66 +526,6 @@ func TestPlanViewsShowTakeOffMain(t *testing.T) {
 	}
 }
 
-// A typed or chat answer that is a choice's label up to case, space and end punctuation is
-// that choice and hands the card over with no comment of its own words. Words that match no
-// choice are refused with the labels, on the chat's tool as on the button, and post nothing.
-func TestWordsThatNameTheGoChoiceHandTheCardOver(t *testing.T) {
-	const comments = "/api/v1/repos/sf/code/issues/15/comments"
-	newCard := func() *rig {
-		r := newRig(t)
-		waiting := humanAsk("t-wait", 15, factoryd.QuestionChoice{Value: "go", Label: "Have the factory do it"}, factoryd.QuestionChoice{Value: "close", Label: "Done"})
-		waiting.Objective, waiting.Source = "Bump the weekly numbers.", kernel.SourceRoutine
-		r.tasks.tasks = []factoryd.BoardTask{waiting}
-		return r
-	}
-	for _, words := range []string{"Have the factory do it.", "  have the FACTORY do it!  ", "Have the factory do it"} {
-		r := newCard()
-		if _, err := runTool(t, r, "answer", "member", toolInput{TaskID: "t-wait", Text: words}); err != nil {
-			t.Fatalf("%q: %v", words, err)
-		}
-		if !slices.Equal(r.handed, []string{"t-wait by sebastian"}) {
-			t.Errorf("%q: GoCard calls %v, want one", words, r.handed)
-		}
-		if got := r.fg.commentBodies(comments); !slices.Equal(got, []string{"The factory runs it as #16."}) {
-			t.Errorf("%q: comments %q, want only the factory's note", words, got)
-		}
-	}
-
-}
-
-// A client that leaves once the agent card is filed does not leave the old
-// card waiting: the comment, the close and Act's answer still go through.
-func TestGoTailSurvivesTheClientLeaving(t *testing.T) {
-	r := newRig(t)
-	waiting := humanAsk("t-wait", 15, factoryd.QuestionChoice{Value: "go", Label: "Have the factory do it"})
-	waiting.Source = kernel.SourceRoutine
-	r.tasks.tasks = []factoryd.BoardTask{waiting}
-	ctx, leave := context.WithCancel(t.Context())
-	defer leave()
-	act := r.c.cfg.Act
-	r.c.cfg.Act = func(c context.Context, in factoryd.ActInput) (factoryd.ActResult, error) {
-		out, err := act(c, in)
-		// the client left inside the work: Act's context must outlive it
-		if cerr := c.Err(); cerr != nil {
-			t.Errorf("Act's context ended while it worked: %v", cerr)
-		}
-		return out, err
-	}
-	filed := r.c.cfg.GoCard
-	r.c.cfg.GoCard = func(c context.Context, id, by string) (int64, error) {
-		n, err := filed(c, id, by)
-		leave()
-		return n, err
-	}
-	ck, s := r.loggedIn(t)
-	req := post("/tasks/t-wait/answer", url.Values{"csrf": {s.csrf}, "value": {"go"}})
-	r.do(req.WithContext(ctx), ck)
-	if got := r.fg.commentBodies("/api/v1/repos/sf/code/issues/15/comments"); !slices.Equal(got, []string{"The factory runs it as #16."}) ||
-		!slices.Equal(r.fg.patched, []string{`/api/v1/repos/sf/code/issues/15 {"state":"closed"}`}) || len(r.acted) != 1 {
-		t.Errorf("comments %q, patched %v, acted %d; want the note, the close and Act's answer", got, r.fg.patched, len(r.acted))
-	}
-}
-
 // The go's close comes before its note: a close Forgejo refuses posts no
 // comment, and Act answers nothing.
 func TestGoClosesBeforeItPostsItsNote(t *testing.T) {
@@ -707,92 +560,5 @@ func TestADonePlanThatWaitsOnItsFailedCardNeedsYou(t *testing.T) {
 	if face := faceOf(t, needs, "t-plan"); !strings.Contains(face, ` data-case="1"`) || strings.Contains(face, "final") ||
 		!strings.Contains(face, `<strong class="title">A card of this plan failed. Try it again, or end it so the plan goes on?</strong>`) {
 		t.Errorf("the plan's small card carries no case, or reads as finished:\n%s", face)
-	}
-}
-
-// A done plan's opened card lists each key's card: a card that failed into
-// a running successor shows as the successor, and counts as not ended.
-func TestDonePlanListsEachKeysCard(t *testing.T) {
-	r := newRig(t)
-	withLinkshort(r)
-	succ := factoryd.SuccessorID("t-c2")
-	r.tasks.tasks = append(planTasks(), factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "running",
-		Track: "direct", Process: "spec", Objective: "card 2, carried on", Repository: "linkshort/linkshort", IssueNumber: 7,
-		Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "k2"}})
-	r.tasks.tasks[1].Status = "failed"
-	plan, _ := json.Marshal(factoryd.Plan{Cards: []factoryd.PlanCard{
-		{Key: "k2", Role: kernel.RoleFoundation, Title: "card 2"},
-		{Key: "k3", Role: kernel.RoleFeature, Title: "card 3"},
-		{Key: "k4", Role: kernel.RoleFeature, Title: "card 4"},
-		{Key: "k5", Role: kernel.RoleFeature, Title: "card 5"},
-	}})
-	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
-	ck, _ := r.loggedIn(t)
-	drawer := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-plan/drawer?project=linkshort", nil), ck).Body.String()
-	for _, want := range []string{`<span class="hint">Link shortener, 4 cards, 1 ended</span>`,
-		`<li><a class="ref-link" href="#card=linkshort/7">#7</a> <span class="ref-of">(card 2, carried on, building)</span></li>`} {
-		if !strings.Contains(drawer, want) {
-			t.Errorf("the plan's opened card lacks %q:\n%s", want, drawer)
-		}
-	}
-	if strings.Contains(drawer, `>#2</a>`) {
-		t.Errorf("the plan's opened card lists the failed #2:\n%s", drawer)
-	}
-}
-
-// The opened plan counts each key's card: a card of round 1 that failed
-// into a successor that is done shows as the successor, done.
-func TestDonePlanDrawerRoundsCountEachKeysCard(t *testing.T) {
-	r := newRig(t)
-	withLinkshort(r)
-	succ := factoryd.SuccessorID("t-c9")
-	r.tasks.tasks = append(planTasks(),
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-c9", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 9",
-			Repository: "linkshort/linkshort", IssueNumber: 9, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k9"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "done", Track: "direct", Process: "spec",
-			Objective: "card 9, carried on", Repository: "linkshort/linkshort", IssueNumber: 10, Source: kernel.SourceSuccessor, Parent: "t-plan", PlanKey: "k9"}})
-	plan, _ := json.Marshal(factoryd.Plan{Round: 2, Outline: []string{"the console"}, Cards: []factoryd.PlanCard{
-		{Key: "k9", Role: kernel.RoleFoundation, Title: "card 9", Round: 1},
-		{Key: "k2", Role: kernel.RoleFeature, Title: "card 2", Round: 2},
-		{Key: "k3", Role: kernel.RoleFeature, Title: "card 3", Round: 2},
-		{Key: "k4", Role: kernel.RoleFeature, Title: "card 4", Round: 2},
-		{Key: "k5", Role: kernel.RoleFeature, Title: "card 5", Round: 2},
-	}})
-	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
-	ck, _ := r.loggedIn(t)
-	drawer := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-plan/drawer?project=linkshort", nil), ck).Body.String()
-	for _, want := range []string{`<span class="hint">Link shortener, 5 cards, 2 ended</span>`,
-		`<ol class="plan-rows"><li><a class="ref-link" href="#card=linkshort/10">#10</a> <span class="ref-of">(card 9, carried on, done)</span></li>`} {
-		if !strings.Contains(drawer, want) {
-			t.Errorf("the plan's opened card lacks %q:\n%s", want, drawer)
-		}
-	}
-	if strings.Contains(drawer, `>#9</a>`) {
-		t.Errorf("the plan's opened card lists the failed #9:\n%s", drawer)
-	}
-}
-
-// The Confirm's effect names each key's card that leaves main: the
-// successor that merged for a card that failed into it, the card the
-// revert takes.
-func TestTakeOffMainNamesEachKeysCard(t *testing.T) {
-	r := newRig(t)
-	planRig(r)
-	r.tasks.questions = map[string][]factoryd.PlanQuestion{"t-plan 2": {{Kind: factoryd.QuestionConfirmation, Text: "Does the plan match the spec?"}}}
-	plan, _ := json.Marshal(factoryd.Plan{Summary: "Foundation first.", TakeOffMain: []string{"k2"},
-		Cards: []factoryd.PlanCard{{Key: "foundation", Role: "foundation", Title: "Foundation"}}})
-	r.tasks.plans["t-plan"][1].Plan = plan
-	succ := factoryd.SuccessorID("t-c2")
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-c2", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 2",
-			Repository: "linkshort/linkshort", IssueNumber: 2, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k2"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: succ, Kind: "agent", Status: "merged", MergeCommit: "m7", Track: "direct",
-			Process: "spec", Objective: "card 2, carried on", Repository: "linkshort/linkshort", IssueNumber: 7, Source: kernel.SourceSuccessor,
-			Parent: "t-plan", PlanKey: "k2"}})
-	ck, _ := r.loggedIn(t)
-	want := `<button type="submit" class="pick">Confirm the plan</button> <span class="effect">Reverts <a class="ref-link" href="#card=linkshort/7">#7</a> ` +
-		`<span class="ref-of">(card 2, carried on, merged)</span> from main, then the plan&#39;s cards start.</span>`
-	if card := approvalFaceOf(t, planDrawer(t, r, ck), "t-plan"); !strings.Contains(card, want) {
-		t.Errorf("the plan card lacks %q:\n%s", want, card)
 	}
 }

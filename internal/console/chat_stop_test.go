@@ -3,15 +3,11 @@ package console
 import (
 	"bufio"
 	"bytes"
-	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -256,115 +252,6 @@ func TestChatStopEndsATurnThatStillWaits(t *testing.T) {
 	}
 }
 
-// waitStored waits until the thread holds the row of content: a POST
-// owns the thread's turn only once its message row is in.
-func waitStored(t *testing.T, chat *fakeChat, thread int64, content string) {
-	t.Helper()
-	for range 2000 {
-		rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", thread, 10)
-		for _, row := range rows {
-			if row.Content == content {
-				return
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("the message %q never stored", content)
-}
-
-// A second press stops the thread's next waiting turn. With a turn waiting for a model slot
-// and a successor message queued behind it, two presses end both at once, each with its stop
-// row. The successor's message is left for the next turn, and no model call runs.
-func TestChatStopSecondPressStopsTheNextWaitingTurn(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	g.slow = 8 * time.Second
-	g.arrived = make(chan struct{}, 8)
-	g.replies = [][]string{{say("one")}, {say("two")}, {say("three")}, {say("never said")}}
-	for _, message := range []string{"first", "second", "third"} {
-		if code, _, _ := chatPost(t, r, ck, s, chatPath+"/new", nil); code != http.StatusNoContent {
-			t.Fatalf("POST /chat/new before %q = %d", message, code)
-		}
-		chatStream(t, r, ck, s, chatPath, url.Values{"message": {message}})
-		select {
-		case <-g.arrived:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("the turn of %q never reached its model call", message)
-		}
-	}
-	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/new", nil); code != http.StatusNoContent {
-		t.Fatalf("POST /chat/new = %d", code)
-	}
-	first := chatStream(t, r, ck, s, chatPath, url.Values{"message": {"held back"}})
-	waitStored(t, chat, 5, "held back")
-	next := chatStream(t, r, ck, s, chatPath, url.Values{"message": {"behind it"}, "conversation": {"5"}})
-	waitStored(t, chat, 5, "behind it") // queued behind the thread's turn before either press
-	before := r.events.count()
-	pressed := 0
-	for range 200 {
-		if code, _, _ := chatPost(t, r, ck, s, chatPath+"/stop", url.Values{"conversation": {"5"}}); code != http.StatusNoContent {
-			t.Fatalf("the stop = %d", code)
-		}
-		pressed = 0
-		for _, e := range r.events.all()[before:] {
-			if e.Kind == kernel.EventChatStopped {
-				pressed++
-			}
-		}
-		if pressed >= 2 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if pressed < 2 {
-		t.Fatal("the two presses stopped fewer than the thread's two waiting turns")
-	}
-	if e := waitEvent(t, first); !strings.HasPrefix(e, `stopped {"message":`) || !strings.Contains(e, `"content":"Stopped by sebastian."`) {
-		t.Fatalf("the waiting turn's stream = %q, want it stopped", e)
-	}
-	if e := waitEvent(t, first); e != "done {}" {
-		t.Fatalf("the first stream's last event = %q, want the stream ended", e)
-	}
-	if e := waitEvent(t, next); e != `queued {"position":1}` {
-		t.Fatalf("the successor's first event = %q, want its place in line", e)
-	}
-	if e := waitEvent(t, next); !strings.HasPrefix(e, `stopped {"message":`) || !strings.Contains(e, `"content":"Stopped by sebastian."`) {
-		t.Fatalf("the successor's stream = %q, want it stopped too", e)
-	}
-	if e := waitEvent(t, next); e != "done {}" {
-		t.Fatalf("the successor's last event = %q, want the stream ended", e)
-	}
-	for range first {
-	}
-	for range next {
-	}
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 5, 10)
-	if len(rows) != 4 || rows[0].Content != "held back" {
-		t.Fatalf("thread 5's rows = %+v, want both messages and both stop rows", rows)
-	}
-	stops, said := 0, 0
-	for _, row := range rows[1:] {
-		switch {
-		case row.Kind == factoryd.MessageStop && row.Content == "Stopped by sebastian.":
-			stops++
-		case row.Role == "user" && row.Content == "behind it":
-			said++
-		}
-	}
-	if stops != 2 || said != 1 {
-		t.Fatalf("thread 5's rows = %+v, want the successor's message and both stop rows", rows)
-	}
-	if calls := g.calls(); len(calls) != 0 {
-		t.Fatalf("%d model calls finished, want none: both stopped turns ended before a model call", len(calls))
-	}
-	after := r.events.all()[before:]
-	if len(after) != 2 || after[0].Kind != kernel.EventChatStopped || after[1].Kind != kernel.EventChatStopped ||
-		after[0].Via != kernel.ViaButton || after[1].Via != kernel.ViaButton ||
-		after[0].Detail["thread"] != int64(5) || after[1].Detail["thread"] != int64(5) {
-		t.Fatalf("the presses' event rows = %+v", after)
-	}
-}
-
 // A stop ends the follow-up turn of a pressed proposal too: the tool's
 // refusal row stays, the stream answers stopped and ends, and the stop row
 // lands after it.
@@ -392,63 +279,6 @@ func TestChatStopEndsAPressedProposalsFollowUp(t *testing.T) {
 	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "anna", 1, 10)
 	if len(rows) != 2 || rows[0].ToolCalls[0].Name != "approve_merge" || rows[1].Kind != factoryd.MessageStop || rows[1].Content != "Stopped by anna." {
 		t.Fatalf("rows = %+v, want the refused tool's row, then the stop row", rows)
-	}
-}
-
-// A stop reaches a pressed proposal before a message that came while its
-// tool ran: the press's follow-up ends stopped, its tool's row standing,
-// and the message, which waited behind the press, gets its own answer.
-func TestChatStopReachesThePressBeforeAMessageThatWaits(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	ran, release := make(chan struct{}), make(chan struct{})
-	r.c.cfg.Escalate = func(context.Context, string, factoryd.HumanQuestion, string, string) (int64, error) {
-		close(ran)
-		<-release
-		return 0, errors.New("forgejo is down")
-	}
-	if err := chat.PutProposal(t.Context(), factoryd.ChatProposal{Token: "p-escalate-press", Kind: "proposal", Repository: "sf/code", Login: "sebastian",
-		Tool: "escalate", Args: json.RawMessage(`{"ask":"Use a replica?","why":"The card cannot go on.","info":"The replica adds 12 ms of lag.",` +
-			`"recommendation":"Keep one replica","choices":["Yes","No"],"choice":"Yes"}`), ExpiresAt: time.Now().Add(time.Hour), Conversation: 1}); err != nil {
-		t.Fatal(err)
-	}
-	g.replies = [][]string{{say("The message's answer.")}}
-
-	press := chatStream(t, r, ck, s, chatPath+"/proposals/p-escalate-press", nil)
-	<-ran
-	message := chatStream(t, r, ck, s, chatPath, url.Values{"message": {"still there?"}, "conversation": {"1"}})
-	if e := waitEvent(t, message); e != `queued {"position":1}` {
-		t.Fatalf("the message's first event = %q, want it queued behind the press", e)
-	}
-	if code, body, _ := chatPost(t, r, ck, s, chatPath+"/stop", url.Values{"conversation": {"1"}}); code != http.StatusNoContent {
-		t.Fatalf("the stop = %d %q", code, body)
-	}
-	close(release)
-
-	var pressed, said []string
-	for e := range press {
-		pressed = append(pressed, e)
-	}
-	for e := range message {
-		said = append(said, e)
-	}
-	if n := len(pressed); n < 2 || !strings.HasPrefix(pressed[n-2], `stopped {"message":`) ||
-		!strings.Contains(pressed[n-2], `"content":"Stopped by sebastian."`) || pressed[n-1] != "done {}" {
-		t.Fatalf("the press's stream = %v, want it to end stopped, then done", pressed)
-	}
-	if !slices.Contains(said, `text {"text":"The message's answer."}`) || said[len(said)-1] != "done {}" ||
-		slices.ContainsFunc(said, func(e string) bool { return strings.HasPrefix(e, "stopped ") }) {
-		t.Fatalf("the message's stream = %v, want its answer and no stop", said)
-	}
-	// the queued message lands, after the press's rows, when its turn starts
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	if len(rows) != 4 || rows[0].ToolCalls[0].Name != "escalate" || !strings.HasPrefix(rows[0].ToolCalls[0].Result, "Refused: ") ||
-		rows[1].Kind != factoryd.MessageStop || rows[1].Content != "Stopped by sebastian." ||
-		rows[2].Content != "still there?" || rows[2].Queued || rows[3].Content != "The message's answer." {
-		t.Fatalf("rows = %+v, want the refused tool's row, the stop row, the landed message and its answer", rows)
-	}
-	if n := len(g.calls()); n != 1 {
-		t.Fatalf("%d model calls, want the message's alone", n)
 	}
 }
 

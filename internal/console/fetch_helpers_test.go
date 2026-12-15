@@ -32,18 +32,6 @@ func withFetches(nameArgs []string) []string {
 	return append(out, nameArgs...)
 }
 
-// inIndex is true when tool_schema's description of the request's tools
-// indexes name.
-func inIndex(tools []any, name string) bool {
-	for _, tool := range tools {
-		f := tool.(map[string]any)["function"].(map[string]any)
-		if f["name"] == ToolSchemaName {
-			return slices.ContainsFunc(strings.Split(f["description"].(string), "\n")[1:], func(l string) bool { return strings.HasPrefix(l, name+": ") })
-		}
-	}
-	return false
-}
-
 // schemaResult is the result of a tool_schema call for name in project's
 // chat: the tool's function JSON, marked (needs OK) as that chat's confirm
 // list decides.
