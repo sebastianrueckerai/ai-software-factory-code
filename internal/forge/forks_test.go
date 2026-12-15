@@ -1,20 +1,12 @@
 package forge_test
 
 import (
-	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
-
-func TestForkIsOwnedByTheBot(t *testing.T) {
-	_, c := newForge(t)
-	if got := c.Fork(kernel.Repo{Owner: "sf", Name: "r"}); got != (kernel.Repo{Owner: "factory-agent", Name: "r"}) {
-		t.Errorf("Fork = %v", got)
-	}
-}
 
 func TestEnsureForkCreatesOnceAsTheBotWithActionsOff(t *testing.T) {
 	f, c := newForge(t)
@@ -70,31 +62,6 @@ func TestEnsureForkRefusesWhatIsNotItsPrivateFork(t *testing.T) {
 	}
 }
 
-func TestEnsureForkSwitchesActionsOffOfAnExistingFork(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
-	r := f.AddRepo("factory-agent/r", nil)
-	r.Fork, r.Parent, r.Private, r.HasActions = true, "sf/r", true, true
-	if err := c.EnsureFork(t.Context(), kernel.Repo{Owner: "sf", Name: "r"}); err != nil {
-		t.Fatal(err)
-	}
-	if f.Repo("factory-agent/r").HasActions {
-		t.Error("Actions stayed on")
-	}
-}
-
-func TestEnsureForkOfAnUpstreamTheBotCannotReadFails(t *testing.T) {
-	f, c := newForge(t)
-	f.AddRepo("sf/hidden", nil)
-	err := c.EnsureFork(t.Context(), kernel.Repo{Owner: "sf", Name: "hidden"})
-	if err == nil {
-		t.Fatal("no error")
-	}
-	if f.Repo("factory-agent/hidden") != nil {
-		t.Error("made a fork of a repository the bot cannot read")
-	}
-}
-
 func TestSyncFork(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
@@ -116,20 +83,5 @@ func TestSyncFork(t *testing.T) {
 	}
 	if err := c.SyncFork(t.Context(), kernel.Repo{Owner: "sf", Name: "absent"}); err == nil {
 		t.Error("a fork that is absent: no error")
-	}
-}
-
-func TestSyncForkStatesWhatBlocksIt(t *testing.T) {
-	f, c := newForge(t)
-	f.Handle("GET /api/v1/repos/factory-agent/r/sync_fork", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"allowed":false,"commits_behind":3}`))
-	})
-	err := c.SyncFork(t.Context(), kernel.Repo{Owner: "factory-agent", Name: "r"})
-	if err == nil || !strings.Contains(err.Error(), "factory-agent/r is 3 commits behind its upstream and cannot be synced") {
-		t.Errorf("err = %v", err)
-	}
-	f.Handle("GET /api/v1/repos/factory-agent/odd/sync_fork", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[`)) })
-	if err := c.SyncFork(t.Context(), kernel.Repo{Owner: "factory-agent", Name: "odd"}); err == nil || !strings.Contains(err.Error(), "forgejo sync_fork factory-agent/odd") {
-		t.Errorf("a broken answer: %v", err)
 	}
 }

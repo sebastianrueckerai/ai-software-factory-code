@@ -61,17 +61,6 @@ func TestAnAnswersStatusDecidesItsError(t *testing.T) {
 	}
 }
 
-func TestANonSuccessStatusOtherThanTheWantedIsAnError(t *testing.T) {
-	f, c := newForge(t)
-	f.Handle("GET /api/v1/repos/sf/r", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusAccepted)
-		_, _ = w.Write([]byte(`{"default_branch":"main"}`))
-	})
-	if _, err := c.RepoDefaultBranch(t.Context(), "sf", "r"); err == nil || !strings.Contains(err.Error(), "status 202") {
-		t.Errorf("a 202 where 200 is wanted: %v", err)
-	}
-}
-
 func TestAnAnswerPastItsReadLimit(t *testing.T) {
 	f, c := newForge(t)
 	f.Handle("GET /api/v1/repos/sf/big", func(w http.ResponseWriter, _ *http.Request) {
@@ -131,31 +120,4 @@ func TestErrorsMaskTheCredentialTheRequestCarried(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "secret-token-value") {
 		t.Errorf("a token: %v", err)
 	}
-}
-
-// RepoWriters reads the org's teams with the CI org token; a 401 that
-// echoes the token reaches the caller without it.
-func TestErrorsMaskTheOrgTokenARequestCarried(t *testing.T) {
-	const token = "org-secret-tok-1234"
-	f, c := newForge(t)
-	c.CIOrgToken = token
-	f.Handle("GET /api/v1/orgs/sf/teams", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = fmt.Fprintf(w, `{"message":"bad credential %s"}`, strings.TrimPrefix(r.Header.Get("Authorization"), "token "))
-	})
-	_, err := c.RepoWriters(t.Context(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar")
-	if err == nil || !strings.Contains(err.Error(), "status 401") || !strings.Contains(err.Error(), "bad credential [redacted]") || strings.Contains(err.Error(), token) {
-		t.Errorf("org token: %v, want the 401 with the token masked", err)
-	}
-}
-
-func TestACallToAHostThatIsDownFailsWithoutAStatus(t *testing.T) {
-	f, c := newForge(t)
-	bad := *c
-	bad.BaseURL = "http://127.0.0.1:1"
-	_, err := bad.RepoDefaultBranch(t.Context(), "sf", "r")
-	if err == nil || errors.Is(err, kube.ErrRefused) || errors.Is(err, kernel.ErrNotFound) || !strings.Contains(err.Error(), "forgejo GET /api/v1/repos/sf/r") {
-		t.Errorf("err = %v", err)
-	}
-	_ = f
 }

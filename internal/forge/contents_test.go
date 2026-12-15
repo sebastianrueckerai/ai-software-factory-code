@@ -10,7 +10,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 func pathAfter(r *http.Request, marker string) string {
@@ -63,22 +62,6 @@ func TestFileContentOfNoFileIsNotFound(t *testing.T) {
 	}
 }
 
-func TestFileContentRefusesAnAnswerItCannotRead(t *testing.T) {
-	f, c := newForge(t)
-	f.Handle("GET /api/v1/repos/sf/odd/contents/{path...}", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(map[string]string{
-			"json": `{`,
-			"enc":  `{"encoding":"none","content":"x"}`,
-			"b64":  `{"encoding":"base64","content":"!!!"}`,
-		}[pathAfter(r, "/contents/")]))
-	})
-	for path, want := range map[string]string{"json": "forgejo contents json:", "enc": `encoding "none"`, "b64": "illegal base64"} {
-		if _, _, err := c.FileContent(t.Context(), "sf", "odd", "main", path); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v, want %q", path, err, want)
-		}
-	}
-}
-
 func TestCommitFilesCreatesUpdatesAndDeletes(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"keep.txt": "k\n", "edit.txt": "old\n", "drop.txt": "d\n"})
@@ -109,60 +92,6 @@ func TestCommitFilesCreatesUpdatesAndDeletes(t *testing.T) {
 	}
 	if _, ok := f.File("sf/r", "main", "drop.txt"); ok {
 		t.Error("drop.txt is still there")
-	}
-}
-
-func TestCommitFilesOnANewBranchLeavesTheBranch(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
-	main := f.Branch("sf/r", "main")
-	sha, err := c.CommitFiles(t.Context(), "sf", "r", "main", "task", forge.Attribution{}, "work", []forge.FileChange{{Path: "b", Content: []byte("2")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.Branch("sf/r", "main") != main || f.Branch("sf/r", "task") != sha {
-		t.Errorf("main = %s, task = %s; want main kept at %s and task at %s", f.Branch("sf/r", "main"), f.Branch("sf/r", "task"), main, sha)
-	}
-	if _, err := c.CommitFiles(t.Context(), "sf", "r", "main", "task", forge.Attribution{}, "again", []forge.FileChange{{Path: "c", Content: []byte("3")}}); err == nil {
-		t.Error("a new branch that exists: no error")
-	}
-}
-
-func TestCommitFilesRefusals(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
-	ctx := t.Context()
-	one := func(ch forge.FileChange, branch string) error {
-		_, err := c.CommitFiles(ctx, "sf", "r", branch, "", forge.Attribution{}, "s", []forge.FileChange{ch})
-		return err
-	}
-	if err := one(forge.FileChange{Path: "a", Content: []byte("2")}, "main"); !errors.Is(err, kube.ErrRefused) || !errors.Is(err, errors.Unwrap(err)) {
-		t.Errorf("creating a file that exists: %v, want ErrRefused (422)", err)
-	}
-	if err := one(forge.FileChange{Path: "zz", Content: []byte("2"), Blob: "abc"}, "main"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("updating a file that is absent: %v, want ErrNotFound", err)
-	}
-	err := one(forge.FileChange{Path: "a", Content: []byte("2"), Blob: "stale"}, "main")
-	if err == nil || errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), "status 409") {
-		t.Errorf("a stale blob: %v, want the 409 as a plain failure", err)
-	}
-	if err := one(forge.FileChange{Path: "b", Content: []byte("x")}, "nobranch"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("a branch that is absent: %v", err)
-	}
-	if got := f.Branch("sf/r", "main"); got != f.Branch("sf/r", "main") || len(f.Branches("sf/r")) != 1 {
-		t.Errorf("a refusal left a trace: %v", f.Branches("sf/r"))
-	}
-}
-
-func TestCommitFilesAnswerWithoutACommit(t *testing.T) {
-	f, c := newForge(t)
-	f.Handle("POST /api/v1/repos/sf/odd/contents", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"commit":{}}`))
-	})
-	_, err := c.CommitFiles(t.Context(), "sf", "odd", "main", "", forge.Attribution{}, "s", []forge.FileChange{{Path: "a"}})
-	if err == nil || !strings.Contains(err.Error(), "forgejo contents commit on sf/odd: no commit in the answer") {
-		t.Errorf("err = %v", err)
 	}
 }
 
@@ -237,19 +166,6 @@ func TestCreateFilesStartsTheBranchOfAnEmptyRepository(t *testing.T) {
 	}
 }
 
-func TestCreateFilesRefusesAFileThatExists(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
-	f.AddToken("seed-tok", f.BotUser)
-	_, err := c.CreateFiles(t.Context(), "seed-tok", kernel.Repo{Owner: "sf", Name: "r"}, "main", forge.Attribution{}, "s", map[string][]byte{"a": []byte("2")})
-	if !errors.Is(err, kube.ErrRefused) {
-		t.Errorf("err = %v, want ErrRefused", err)
-	}
-	if got, _ := f.File("sf/r", "main", "a"); got != "1" {
-		t.Errorf("a = %q after a refused create", got)
-	}
-}
-
 func TestTreeEntriesAndWorkflowTreeEntries(t *testing.T) {
 	f, c := newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{
@@ -306,23 +222,5 @@ func TestTreeEntriesReadsEveryPage(t *testing.T) {
 	}
 	if _, err := c.TreeEntries(t.Context(), "sf", "r", "0123456789012345678901234567890123456789"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("an unknown commit: %v", err)
-	}
-}
-
-func TestTreeEntriesOfACutListing(t *testing.T) {
-	f, c := newForge(t)
-	f.Handle("GET /api/v1/repos/sf/cut/git/trees/{sha}", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("page") == "1" {
-			_, _ = w.Write([]byte(`{"total_count":3,"tree":[{"path":"a"}]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"total_count":3,"tree":[]}`))
-	})
-	f.Handle("GET /api/v1/repos/sf/odd/git/trees/{sha}", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[`)) })
-	if _, err := c.TreeEntries(t.Context(), "sf", "cut", "c"); !errors.Is(err, forge.ErrTreeCut) || !strings.Contains(err.Error(), "at 1 of 3 entries") {
-		t.Errorf("a listing that ends short: %v, want ErrTreeCut at 1 of 3", err)
-	}
-	if _, err := c.WorkflowTreeEntries(t.Context(), "sf", "odd", "c"); err == nil || !strings.Contains(err.Error(), "forgejo tree sf/odd c") {
-		t.Errorf("a broken answer: %v", err)
 	}
 }

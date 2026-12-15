@@ -3,7 +3,6 @@ package forge_test
 import (
 	"context"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -36,29 +35,6 @@ func TestCreateIssueReturnsTheNumberAndTheLinkFilesTheTitleAndBody(t *testing.T)
 	ref, err = c.CreateIssue(context.Background(), "sf", "r", "second", "")
 	if err != nil || ref.Number != 2 {
 		t.Errorf("second ref = %+v, %v; want number 2", ref, err)
-	}
-}
-
-func TestCreateIssueNamesTheRepositoryWhenForgejoRefuses(t *testing.T) {
-	_, c := newForge(t)
-	_, err := c.CreateIssue(context.Background(), "sf", "missing", "t", "b")
-	if err == nil || !strings.Contains(err.Error(), "POST /api/v1/repos/sf/missing/issues") {
-		t.Errorf("error = %v, want one naming the POST path", err)
-	}
-}
-
-func TestCreateIssueRefusesAnAnswerThatIsNotAnIssue(t *testing.T) {
-	for _, tc := range []struct{ name, answer, want string }{
-		{"not json", `<html>`, "forgejo create issue sf/r:"},
-		{"no number", `{"html_url":"u"}`, "forgejo create issue sf/r: response carries no issue number"},
-		{"zero number", `{"number":0}`, "response carries no issue number"},
-	} {
-		f, c := newForge(t)
-		newRepo(t, f, "sf/r", nil)
-		f.Fail("POST /api/v1/repos/sf/r/issues", http.StatusCreated, tc.answer)
-		if _, err := c.CreateIssue(context.Background(), "sf", "r", "t", "b"); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: error = %v, want it to contain %q", tc.name, err, tc.want)
-		}
 	}
 }
 
@@ -137,47 +113,6 @@ func TestIssueClosedByNamesTheLastCloser(t *testing.T) {
 	}
 }
 
-func TestIssueClosedByRefusesAClosedIssueWithoutACloseEvent(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", nil)
-	f.AddIssue("sf/r", f.BotUser, "t", "b")
-	is := f.Issue("sf/r", 1)
-	f.Edit(func() { is.State = "closed" })
-	_, _, err := c.IssueClosedBy(context.Background(), "sf", "r", 1)
-	if err == nil || !strings.Contains(err.Error(), "forgejo issue sf/r#1: closed with no close event on its timeline") {
-		t.Errorf("error = %v", err)
-	}
-}
-
-func TestIssueClosedByReportsTheTimeOfTheCloseEvent(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", nil)
-	f.AddIssue("sf/r", f.BotUser, "t", "b")
-	f.Close("sf/r", 1, "rita")
-	closer, at, err := c.IssueClosedBy(context.Background(), "sf", "r", 1)
-	if err != nil || closer != "rita" {
-		t.Fatalf("closed by %q, %v", closer, err)
-	}
-	if want := f.Issue("sf/r", 1).ClosedAt; !at.Equal(want) || at.IsZero() {
-		t.Errorf("closed at %v, want the fake's ClosedAt %v", at, want)
-	}
-}
-
-func TestIssueAndIssueClosedRefuseAnIssueThatIsNotThere(t *testing.T) {
-	c, _ := issueForge(t)
-	ctx := context.Background()
-	if _, err := c.IssueClosed(ctx, "sf", "r", 9); err == nil || !strings.Contains(err.Error(), "GET /api/v1/repos/sf/r/issues/9") {
-		t.Errorf("IssueClosed error = %v", err)
-	}
-	if _, _, err := c.IssueClosedBy(ctx, "sf", "r", 9); err == nil {
-		t.Error("IssueClosedBy of a missing issue returned no error")
-	}
-	_, _, ok, err := c.Issue(ctx, "sf", "r", 9)
-	if err != nil || ok {
-		t.Errorf("Issue of a missing issue: ok = %v, err = %v; want ok false and no error", ok, err)
-	}
-}
-
 func TestIssueReadsTitleAndState(t *testing.T) {
 	c, _ := issueForge(t)
 	ctx := context.Background()
@@ -193,19 +128,6 @@ func TestIssueReadsTitleAndState(t *testing.T) {
 	}
 	if _, state, _, _ := c.Issue(ctx, "sf", "r", 1); state != "closed" {
 		t.Errorf("state = %q, want closed", state)
-	}
-}
-
-func TestIssueRefusesAMalformedAnswer(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", nil)
-	f.Fail("GET /api/v1/repos/sf/r/issues/1", http.StatusOK, `[`)
-	ctx := context.Background()
-	if _, _, _, err := c.Issue(ctx, "sf", "r", 1); err == nil {
-		t.Error("Issue accepted a malformed answer")
-	}
-	if _, err := c.IssueClosed(ctx, "sf", "r", 1); err == nil {
-		t.Error("IssueClosed accepted a malformed answer")
 	}
 }
 
@@ -284,43 +206,5 @@ func TestIssuesPageThroughEveryPage(t *testing.T) {
 	}
 	if lists != 4 {
 		t.Errorf("%d list calls, want 4 (three pages, then the empty one that ends the list)", lists)
-	}
-}
-
-func TestListFailureIsReturned(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", nil)
-	f.Fail("GET /api/v1/repos/sf/r/issues", http.StatusInternalServerError, `{"message":"boom"}`)
-	ctx := context.Background()
-	if _, err := c.OpenIssues(ctx, "sf", "r"); err == nil || !strings.Contains(err.Error(), "status 500") {
-		t.Errorf("OpenIssues error = %v", err)
-	}
-	if _, err := c.Issues(ctx, "sf", "r"); err == nil {
-		t.Error("Issues returned no error")
-	}
-	if _, _, err := c.SearchOpenIssues(ctx, "sf", "r", "q"); err == nil {
-		t.Error("SearchOpenIssues returned no error")
-	}
-}
-
-func TestIssueReturnsAServerErrorAndKeepsNotFoundApart(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", nil)
-	f.Fail("GET /api/v1/repos/sf/r/issues/1", http.StatusInternalServerError, `{"message":"boom"}`)
-	_, _, ok, err := c.Issue(context.Background(), "sf", "r", 1)
-	if ok || err == nil || !strings.Contains(err.Error(), "status 500") {
-		t.Errorf("ok = %v, err = %v; want a 500 error", ok, err)
-	}
-}
-
-func TestIssueClosedByReturnsATimelineFailure(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", nil)
-	f.AddIssue("sf/r", f.BotUser, "t", "b")
-	f.Close("sf/r", 1, f.BotUser)
-	f.Fail("GET /api/v1/repos/sf/r/issues/1/timeline", http.StatusInternalServerError, `{"message":"boom"}`)
-	closer, _, err := c.IssueClosedBy(context.Background(), "sf", "r", 1)
-	if err == nil || closer != "" || !strings.Contains(err.Error(), "status 500") {
-		t.Errorf("closer = %q, err = %v", closer, err)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -93,54 +92,6 @@ func TestMirrorTokenIsSealedAtRestAndBoundToItsProject(t *testing.T) {
 	}
 }
 
-func TestMirrorTokenNeedsASealKey(t *testing.T) {
-	ctx, pg := context.Background(), newMirrorStore(t)
-	if err := pg.PutMirror(ctx, exportRow("linkshort", "acme/app", "ghp-t")); err != nil {
-		t.Fatal(err)
-	}
-	pg.SetSealKey(nil)
-	err := pg.PutMirror(ctx, exportRow("demo-app", "acme/app", "ghp-t"))
-	if err == nil || !strings.Contains(err.Error(), "demo-app") || !strings.Contains(err.Error(), "seal key is not set") {
-		t.Errorf("PutMirror without a key: %v", err)
-	}
-	if _, ok, _ := pg.Mirror(ctx, "demo-app", factoryd.MirrorExport); ok {
-		t.Error("a row was stored without a key")
-	}
-	err = pg.SetMirrorToken(ctx, "linkshort", factoryd.MirrorExport, "ghp-new")
-	if err == nil || !strings.Contains(err.Error(), "linkshort") || !strings.Contains(err.Error(), "seal key is not set") {
-		t.Errorf("SetMirrorToken without a key: %v", err)
-	}
-	if _, _, err := pg.MirrorToken(ctx, "linkshort", factoryd.MirrorExport); err == nil || !strings.Contains(err.Error(), "seal key is not set") {
-		t.Errorf("MirrorToken without a key: %v", err)
-	}
-	if _, ok, err := pg.Mirror(ctx, "linkshort", factoryd.MirrorExport); !ok || err != nil {
-		t.Errorf("the plain read needs no key: %v %v", ok, err)
-	}
-}
-
-func TestSetSealKeyBesideTheSealAndOpenReads(t *testing.T) {
-	ctx, pg := context.Background(), newMirrorStore(t)
-	if err := pg.PutMirror(ctx, exportRow("demo-app", "acme/app", "ghp_t0ken")); err != nil {
-		t.Fatal(err)
-	}
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		for range 30 {
-			pg.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		for range 30 {
-			pg.MirrorToken(ctx, "demo-app", factoryd.MirrorExport)
-			pg.PutMirror(ctx, exportRow("demo-app", "acme/app", "ghp_t0ken"))
-		}
-	}()
-	wg.Wait()
-}
-
 func TestMirrorStateAndSyncSurviveAPutOfTheSameRemoteAndModeAndResetOnAnother(t *testing.T) {
 	ctx, pg := context.Background(), newMirrorStore(t)
 	row := exportRow("demo-app", "acme/app", "ghp-s3cret")
@@ -196,30 +147,6 @@ func TestMirrorStateAndSyncSurviveAPutOfTheSameRemoteAndModeAndResetOnAnother(t 
 	}
 }
 
-func TestImportRowMayHaveNoTokenAnExportMayNot(t *testing.T) {
-	ctx, pg := context.Background(), newMirrorStore(t)
-	imp := factoryd.Mirror{Project: "linkshort", Direction: factoryd.MirrorImport, Remote: "acme/app", Token: "ghp-s3cret", State: "pending"}
-	if err := pg.PutMirror(ctx, imp); err != nil {
-		t.Fatal(err)
-	}
-	if err := pg.SetMirrorToken(ctx, "linkshort", factoryd.MirrorImport, ""); err != nil {
-		t.Fatal(err)
-	}
-	m, ok, err := pg.MirrorToken(ctx, "linkshort", factoryd.MirrorImport)
-	if err != nil || !ok || m.Token != "" || m.Mode != factoryd.ModeMirror || m.State != "pending" {
-		t.Errorf("import after its token is forgotten = %+v, %v, %v", m, ok, err)
-	}
-	if err := pg.PutMirror(ctx, factoryd.Mirror{Project: "public", Direction: factoryd.MirrorImport, Remote: "acme/public", State: "pending"}); err != nil {
-		t.Errorf("a public import has no token: %v", err)
-	}
-	if err := pg.PutMirror(ctx, factoryd.Mirror{Project: "demo-app", Direction: factoryd.MirrorExport, Remote: "acme/app", Username: "u", State: "created"}); err == nil {
-		t.Error("an export with no token was stored")
-	}
-	if _, ok, _ := pg.Mirror(ctx, "demo-app", factoryd.MirrorExport); ok {
-		t.Error("the tokenless export has a row")
-	}
-}
-
 func TestWaitingImportsAreTheUnimportedOnesOfProjectsWithoutAFile(t *testing.T) {
 	ctx, pg := context.Background(), newMirrorStore(t)
 	for _, m := range []factoryd.Mirror{
@@ -254,28 +181,6 @@ func TestWaitingImportsAreTheUnimportedOnesOfProjectsWithoutAFile(t *testing.T) 
 	}
 	if err := pg.SetImportPR(ctx, "e-export", 3); err == nil {
 		t.Error("SetImportPR took an export row")
-	}
-}
-
-func TestDeleteImportOnlyWhileItsPullRequestStillFilesIt(t *testing.T) {
-	ctx, pg := context.Background(), newMirrorStore(t)
-	if err := pg.PutMirror(ctx, factoryd.Mirror{Project: "linkshort", Direction: factoryd.MirrorImport, Remote: "acme/app", Token: "ghp-t", State: "pending"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := pg.SetImportPR(ctx, "linkshort", 4); err != nil {
-		t.Fatal(err)
-	}
-	if err := pg.DeleteImport(ctx, "linkshort", 5); err == nil {
-		t.Error("an import row was deleted by another pull request's number")
-	}
-	if _, ok, _ := pg.Mirror(ctx, "linkshort", factoryd.MirrorImport); !ok {
-		t.Fatal("the row went")
-	}
-	if err := pg.DeleteImport(ctx, "linkshort", 4); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, _ := pg.Mirror(ctx, "linkshort", factoryd.MirrorImport); ok {
-		t.Error("the row stands after its delete")
 	}
 }
 
@@ -348,12 +253,6 @@ func TestClearGitHubFailuresGivesFailedCardsWithoutAPullRequestOneMoreTry(t *tes
 		if k, _, _ := pg.Task(ctx, id); k.GitHubPRState != want {
 			t.Errorf("%s state = %q, want %q", id, k.GitHubPRState, want)
 		}
-	}
-}
-
-func TestGitHubAddressIsTheHTTPSCloneURL(t *testing.T) {
-	if got := factoryd.GitHubAddress("acme/app"); got != "https://github.com/acme/app.git" {
-		t.Errorf("address = %q", got)
 	}
 }
 

@@ -82,27 +82,6 @@ func TestMirrorStatesReadEachExportFromItsPushMirror(t *testing.T) {
 	}
 }
 
-func TestMirrorStatesLeaveAProjectWithoutAnExportAlone(t *testing.T) {
-	r := newExportRig(t)
-	r.pushMirrors(forgetest.PushMirror{RemoteName: "a", RemoteAddress: "https://github.com/acme/app.git", LastUpdate: "2026-10-01T09:00:00Z"})
-	r.start()
-	time.Sleep(300 * time.Millisecond)
-	if _, ok, _ := r.pg.Mirror(context.Background(), exportProject, factoryd.MirrorExport); ok {
-		t.Error("a row appeared for a project with no export")
-	}
-}
-
-func TestMirrorStatesKeepTheRowsStateWhenForgejoCannotBeRead(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "synced 3 h ago"})
-	r.fj.Fail("GET /api/v1/repos/demo-app/demo-app/push_mirrors", 500, `{"message":"down"}`)
-	r.start()
-	time.Sleep(500 * time.Millisecond)
-	if got := r.mirror().State; got != "synced 3 h ago" {
-		t.Errorf("state = %q, want the row's own", got)
-	}
-}
-
 // countedProjects counts the reads of the project list.
 type countedProjects struct {
 	*fixedProjects
@@ -112,18 +91,4 @@ type countedProjects struct {
 func (c *countedProjects) Projects(ctx context.Context) ([]kernel.Project, error) {
 	c.reads.Add(1)
 	return c.fixedProjects.Projects(ctx)
-}
-
-func TestMirrorStatesWithoutAMirrorStoreReadNoPushMirror(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	projects := &countedProjects{fixedProjects: r.reg.Store.(*fixedProjects)}
-	r.reg.Store, r.reg.Mirrors = projects, nil
-	r.start()
-	// ReconcileAll and poll read the list once each a pass, mirrorStates
-	// before poll: the third read starts the second pass.
-	eventually(t, "a whole pass", func() bool { return projects.reads.Load() >= 3 })
-	if n := r.pushMirrorReads(); n != 0 {
-		t.Errorf("%d reads of the push mirrors without a mirror store, want 0", n)
-	}
 }

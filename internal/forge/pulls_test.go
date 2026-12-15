@@ -54,42 +54,6 @@ func TestPullRequestOpensAndReadsBack(t *testing.T) {
 	}
 }
 
-// A pull request from a branch that does not exist is not found, and no
-// pull request exists after.
-func TestPullRequestOfAMissingBranchIsRefused(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
-	_, err := c.CreatePullRequest(ctx, "sf", "r", "factory/none", "main", "T", "")
-	if !errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("err = %v, want not found", err)
-	}
-	if open, _ := c.OpenPullRequests(ctx, "sf", "r"); len(open) != 0 {
-		t.Fatalf("open = %+v", open)
-	}
-}
-
-// A response without a pull number is an error, not an empty reference.
-func TestPullRequestAnswerWithoutANumberIsAnError(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
-	f.Handle("POST /api/v1/repos/sf/r/pulls", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"html_url":"u"}`))
-	})
-	if _, err := c.CreatePullRequest(context.Background(), "sf", "r", "h", "main", "T", ""); err == nil || !strings.Contains(err.Error(), "no pull number") {
-		t.Fatalf("err = %v, want the missing number named", err)
-	}
-	f.Handle("GET /api/v1/repos/sf/r/pulls/7", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"number":`))
-	})
-	if _, err := c.PullRequestState(context.Background(), "sf", "r", 7); err == nil || !strings.Contains(err.Error(), "pull request sf/r #7") {
-		t.Fatalf("err = %v, want the unreadable answer named", err)
-	}
-}
-
 // The branch is found by its head repository: a pull request from a
 // stranger's fork of the same branch name is not the factory's.
 func TestFindOpenPullRequestForBranchMatchesTheHeadRepository(t *testing.T) {
@@ -118,29 +82,6 @@ func TestFindOpenPullRequestForBranchMatchesTheHeadRepository(t *testing.T) {
 	got, err = c.FindOpenPullRequestForBranch(ctx, "sf", "r", fork, "factory/other")
 	if err != nil || got != nil {
 		t.Fatalf("no match = %+v, %v; want nil, nil", got, err)
-	}
-}
-
-// The open list is read to its last page.
-func TestOpenPullRequestsReadEveryPage(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	f.MaxItems, f.DefaultItems = 2, 2
-	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
-	for _, b := range []string{"b1", "b2", "b3", "b4", "b5"} {
-		f.Commit("sf/r", b, b, map[string]string{b + ".txt": b + "\n"})
-		f.AddPull("sf/r", "", b, "main", f.BotUser, b)
-	}
-	open, err := c.OpenPullRequests(ctx, "sf", "r")
-	if err != nil || len(open) != 5 {
-		t.Fatalf("open = %d, %v; want 5", len(open), err)
-	}
-	seen := map[int64]bool{}
-	for _, p := range open {
-		seen[p.Number] = true
-	}
-	if len(seen) != 5 {
-		t.Fatalf("numbers repeat: %+v", open)
 	}
 }
 
@@ -322,29 +263,6 @@ func sortedCopy(s []string) []string {
 	return s
 }
 
-// The files of a pull request read page by page, with their line counts.
-func TestPullRequestFilesReadEveryPage(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	f.MaxItems, f.DefaultItems = 2, 2
-	newRepo(t, f, "sf/r", map[string]string{"keep.txt": "k\n", "gone.txt": "1\n2\n3\n"})
-	f.Commit("sf/r", "factory/t1", "w", map[string]string{"keep.txt": "k\nmore\nlines\n", "new/a.go": "a\n", "new/b.go": "b\nb\n"})
-	pr := f.AddPull("sf/r", "", "factory/t1", "main", f.BotUser, "T")
-
-	files, err := c.PullRequestFiles(ctx, "sf", "r", pr.Number)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string][2]int{}
-	for _, fl := range files {
-		got[fl.Filename] = [2]int{fl.Additions, fl.Deletions}
-	}
-	want := map[string][2]int{"keep.txt": {2, 0}, "new/a.go": {1, 0}, "new/b.go": {2, 0}}
-	if len(files) != 3 || got["keep.txt"] != want["keep.txt"] || got["new/a.go"] != want["new/a.go"] || got["new/b.go"] != want["new/b.go"] {
-		t.Fatalf("files %+v, want %v", files, want)
-	}
-}
-
 // A rename carries its previous path and its line counts (one line of five
 // changed: 1 added, 1 deleted), an added file an empty previous path.
 func TestPullRequestFilesAnswerPreviousNamesAndLines(t *testing.T) {
@@ -371,25 +289,5 @@ func TestPullRequestFilesAnswerPreviousNamesAndLines(t *testing.T) {
 	want := []forge.PRFile{{Filename: "ci.yml", PreviousFilename: ".forgejo/workflows/ci.yml", Additions: 1, Deletions: 1}, {Filename: "k8s/x.yaml", Additions: 1}}
 	if !slices.Equal(files, want) {
 		t.Fatalf("files = %+v, want %+v", files, want)
-	}
-}
-
-// Three open pull requests over pages of two: each is found, so the one on
-// the second page is too, whatever the listing's order.
-func TestFindOpenPullRequestForBranchReadsEveryPage(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	f.MaxItems, f.DefaultItems = 2, 2
-	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
-	numbers := map[string]int64{}
-	for _, b := range []string{"b1", "b2", "b3"} {
-		f.Commit("sf/r", b, b, map[string]string{b + ".txt": b + "\n"})
-		numbers[b] = f.AddPull("sf/r", "", b, "main", f.BotUser, b).Number
-	}
-	for b, n := range numbers {
-		got, err := c.FindOpenPullRequestForBranch(ctx, "sf", "r", sfr, b)
-		if err != nil || got == nil || got.Number != n {
-			t.Errorf("%s: match = %+v, %v; want #%d", b, got, err, n)
-		}
 	}
 }

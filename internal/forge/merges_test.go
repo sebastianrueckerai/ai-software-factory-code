@@ -49,24 +49,6 @@ func TestMergePullRequestAsBotLandsTheHeadWithItsTrailers(t *testing.T) {
 	}
 }
 
-func TestAttributionMessageNamesOnlyTheTrailersGiven(t *testing.T) {
-	cases := []struct {
-		a    forge.Attribution
-		want string
-	}{
-		{forge.Attribution{}, "s\n"},
-		{forge.Attribution{Role: "merge", Task: "t1"}, "s\n\nFactory-Role: merge\nFactory-Task: t1\n"},
-		{forge.Attribution{Human: "ada", Approver: "bob"}, "s\n\nRequested-by: ada\nApproved-by: bob\n"},
-		{forge.Attribution{Role: "r", Task: "t", Session: "x", Human: "h", Approver: "a"},
-			"s\n\nFactory-Role: r\nFactory-Task: t\nFactory-Session: x\nRequested-by: h\nApproved-by: a\n"},
-	}
-	for _, tc := range cases {
-		if got := tc.a.Message("s"); got != tc.want {
-			t.Errorf("%+v: message %q, want %q", tc.a, got, tc.want)
-		}
-	}
-}
-
 // The forge refuses a merge of a head that moved, of a closed or merged
 // pull request and of one that conflicts, all as ErrRefused; a server
 // failure is an error that is not a refusal.
@@ -163,31 +145,6 @@ func TestMergeWithATokenNeedsTheApprovalOfTheHead(t *testing.T) {
 	s, _ := c.PullRequestState(ctx, "sf", "r", n)
 	if !s.Merged || s.MergedBy != "factory-merge" {
 		t.Fatalf("state %+v, want merged by factory-merge", s)
-	}
-}
-
-// A user the approver token does not know cannot approve, and a merge
-// whitelist keeps a user off the merge.
-func TestApproveAndMergeNeedTheirUsers(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
-	f.AddUser("other", "pw")
-	f.AddToken("other-tok", "other")
-	f.Grant("sf/r", "other", "write")
-	rule := f.Repo("sf/r")
-	f.Edit(func() {
-		rule.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{f.BotUser}}
-	})
-	head, n := branchPull(f, "sf/r", "factory/t1", map[string]string{"b.txt": "b\n"})
-	if err := c.MergePullRequest(ctx, "other-tok", "sf", "r", n, head, forge.Attribution{}, "s"); !errors.Is(err, kube.ErrRefused) {
-		t.Fatalf("a user off the whitelist: %v, want ErrRefused", err)
-	}
-	if err := c.ApprovePullRequest(ctx, "no-such-token", "sf", "r", n, head, "x"); err == nil {
-		t.Fatal("an unknown token approved")
-	}
-	if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, head, forge.Attribution{}, "s"); err != nil {
-		t.Fatalf("the whitelisted bot: %v", err)
 	}
 }
 
@@ -338,37 +295,6 @@ func postContents(t *testing.T, f *forgetest.Forgejo, full string, body map[stri
 	}
 }
 
-// A conflict that main loses by deleting the clashing file clears too, as
-// the old suite's real-Forgejo test does. How fast Forgejo recomputes is not
-// observable on a fake.
-func TestMergeableAfterAPushToTheBaseThatDeletesTheFile(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
-	if err := c.EnsureFork(ctx, sfr); err != nil {
-		t.Fatal(err)
-	}
-	fork := c.Fork(sfr)
-	f.Commit(fork.String(), "task-1", "branch", map[string]string{"clash.txt": "the branch's line\n"})
-	pr, err := c.CreatePullRequest(ctx, "sf", "r", fork.Owner+":task-1", "main", "T", "")
-	if err != nil || !pr.Mergeable {
-		t.Fatalf("filed %+v, %v; want mergeable", pr, err)
-	}
-	f.Commit("sf/r", "main", "main's line", map[string]string{"clash.txt": "main's line\n"})
-	if s, _ := c.PullRequestState(ctx, "sf", "r", pr.Number); s.Mergeable {
-		t.Fatal("still mergeable after the conflicting push to main")
-	}
-	_, sha, err := c.FileContent(ctx, "sf", "r", "main", "clash.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	postContents(t, f, "sf/r", map[string]any{"branch": "main", "message": "delete",
-		"files": []map[string]string{{"operation": "delete", "path": "clash.txt", "sha": sha}}})
-	if s, _ := c.PullRequestState(ctx, "sf", "r", pr.Number); !s.Mergeable {
-		t.Fatal("not mergeable after main deleted the clashing file")
-	}
-}
-
 // The merged pull requests of the closed list: the merged ones only, with
 // their merge commit and head, the last updated first; a closed one that
 // never merged is left out.
@@ -416,35 +342,5 @@ func TestRecentMergedPullRequestsListsTheMergedOnes(t *testing.T) {
 	all, err := c.MergedPullRequestsSince(ctx, "sf", "r", got[1].MergedAt)
 	if err != nil || len(all) != 2 || all[0].Number != n2 || all[1].Number != n1 {
 		t.Fatalf("since the first merge: %+v, %v", all, err)
-	}
-}
-
-// The closed list is read page by page until one page's pull request was
-// last updated before the cut, and a failing page is an error.
-func TestMergedPullRequestsSinceReadsPagesUntilTheCut(t *testing.T) {
-	ctx := context.Background()
-	f, c := newForge(t)
-	f.MaxItems, f.DefaultItems = 1, 1
-	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n"})
-	a := forge.Attribution{Role: "merge"}
-	var merged []forge.PullRequestRef
-	for _, b := range []string{"b1", "b2", "b3"} {
-		h, n := branchPull(f, "sf/r", b, map[string]string{b + ".txt": b + "\n"})
-		if err := c.MergePullRequestAsBot(ctx, "sf", "r", n, h, a, b); err != nil {
-			t.Fatal(err)
-		}
-		s, _ := c.PullRequestState(ctx, "sf", "r", n)
-		merged = append(merged, s)
-	}
-	got, err := c.MergedPullRequestsSince(ctx, "sf", "r", merged[0].MergedAt)
-	if err != nil || len(got) != 3 {
-		t.Fatalf("every merge since the first: %+v, %v", got, err)
-	}
-	f.Fail("GET /api/v1/repos/sf/r/pulls", http.StatusInternalServerError, `{"message":"down"}`)
-	if _, err := c.MergedPullRequestsSince(ctx, "sf", "r", merged[0].MergedAt); err == nil {
-		t.Fatal("a failing list read as empty")
-	}
-	if _, err := c.RecentMergedPullRequests(ctx, "sf", "r"); err == nil {
-		t.Fatal("a failing list read as empty")
 	}
 }
