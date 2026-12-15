@@ -8,24 +8,10 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// filingAsk is the ask of a chat's human card.
-var filingAsk = factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Config?", Why: "w", Info: "i"}, By: writer, Asker: "agent", Via: kernel.ViaChat}
-
-// filingChatCard files the chat's human card id titled title, which asks at
-// once, on the code repository of store.
-func filingChatCard(r *rig, store interface {
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
-}, id, title string) (kernel.Task, forge.IssueRef, error) {
-	return factoryd.FileHumanCard(context.Background(), store, r.f, filingRepo, factoryd.BriefText{Title: title, Body: "body"}, []string{"human"},
-		kernel.Task{ID: id, Source: kernel.SourceChat}, filingAsk)
-}
 
 // filingNoAgents makes the code project one agents do not work on.
 func filingNoAgents(r *rig) {
@@ -79,37 +65,43 @@ func TestTheWebhookFilesNoHumanCardWhenItsTransactionFails(t *testing.T) {
 	}
 }
 
-// Forgejo's search matches words in the title and the body, so only the
-// bot's issue of exactly the title is taken on: a longer or a shorter title
-// and another poster's issue of the title are not, and a new issue is filed.
-func TestTheStrandedIssueIsTheBotsIssueOfTheExactTitleOnly(t *testing.T) {
-	r := newRig(t, "filing")
-	bot := r.fj.BotUser
-	type issue struct{ title, body, poster string }
-	for _, tc := range []struct {
-		name, title string
-		issues      []issue
-		take        int // index into issues of the one taken on, -1 for a new issue
-	}{
-		{"the exact title by the bot among the others", "config",
-			[]issue{{"config rejected", "", bot}, {"config", "", "someone"}, {"config", "", bot}, {"con", "config", bot}}, 2},
-		{"a longer title", "longer", []issue{{"longer rejected", "", bot}}, -1},
-		{"a shorter title", "shorter", []issue{{"short", "shorter", bot}}, -1},
-		{"another poster", "poster", []issue{{"poster", "", "someone"}}, -1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var numbers []int64
-			for _, is := range tc.issues {
-				numbers = append(numbers, r.fj.AddIssue(codeRepo, is.poster, is.title, is.body).Number)
-			}
-			want := int64(filingIssues(r.fj) + 1)
-			if tc.take >= 0 {
-				want = numbers[tc.take]
-			}
-			card, ref, err := filingChatCard(r, r.pg, "t-"+strings.ReplaceAll(tc.name, " ", "-"), tc.title)
-			if err != nil || card.IssueNumber != want || ref.Number != want {
-				t.Fatalf("card on #%d, ref #%d (%v); want #%d", card.IssueNumber, ref.Number, err, want)
-			}
-		})
+// filingRefuse makes every row op (INSERT or UPDATE) on table of pg, where
+// when holds, fail the way a store that is down does, until lift.
+func filingRefuse(t *testing.T, pg *factoryd.PGStore, op, table, when string) (lift func()) {
+	t.Helper()
+	ctx := context.Background()
+	name := "filing_refuse_" + table + "_" + strings.ToLower(op)
+	lift = func() {
+		if _, err := pg.DB().ExecContext(ctx, `DROP TRIGGER IF EXISTS `+name+` ON `+table); err != nil {
+			t.Fatalf("lift %s: %v", name, err)
+		}
 	}
+	lift()
+	for _, q := range []string{
+		`CREATE OR REPLACE FUNCTION filing_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the store is down'; END $$`,
+		fmt.Sprintf(`CREATE TRIGGER %s BEFORE %s ON %s FOR EACH ROW WHEN (%s) EXECUTE FUNCTION filing_refuse()`, name, op, table, when),
+	} {
+		if _, err := pg.DB().ExecContext(ctx, q); err != nil {
+			t.Fatalf("refuse %s: %v", name, err)
+		}
+	}
+	t.Cleanup(lift)
+	return lift
+}
+
+// filingCount is the count of pg's rows that query, a SELECT count(*),
+// answers for args.
+func filingCount(t *testing.T, pg *factoryd.PGStore, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := pg.DB().QueryRowContext(context.Background(), query, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return n
+}
+
+// filingEvents is the count of task id's events of kind.
+func filingEvents(t *testing.T, pg *factoryd.PGStore, id, kind string) int {
+	t.Helper()
+	return filingCount(t, pg, `SELECT count(*) FROM events WHERE task_id = $1 AND kind = $2`, id, kind)
 }

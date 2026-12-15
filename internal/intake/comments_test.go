@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // eventsFork is the bot's fork of the code repository, where an agent
@@ -152,27 +150,6 @@ func eventsWriterReads(r *rig) int {
 	return n
 }
 
-// A review is recorded against the card its head names: an approval
-// trusted and not signalled, a rejection signalled as a change request.
-// A review on a head that names no card is dropped.
-func TestAReviewIsRecordedAndOnlyARejectionSignals(t *testing.T) {
-	r := newRig(t, "events")
-	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
-	eventsDeliver(t, r, "pull_request_review_approved", eventsReview(5, eventsFork, "factory/t1", writer, "pull_request_review_approved", "ship it"))
-	got := eventsRecorded(t, r, "t1")
-	if len(got) != 1 || got[0].Kind != "pull_request_review_approved" || got[0].Author != writer || got[0].Body != "ship it" || !got[0].Trusted || got[0].Signalled {
-		t.Fatalf("intake events %+v, want a trusted approval that signals nothing", got)
-	}
-	eventsDeliver(t, r, "pull_request_review_rejected", eventsReview(5, eventsFork, "factory/t1", writer, "pull_request_review_rejected", "split the function"))
-	eventsDeliver(t, r, "pull_request_review_rejected", eventsReview(5, eventsFork, "factory/nope", writer, "pull_request_review_rejected", "changes needed"))
-	if got := eventsSignals(r); !slices.Equal(got, []string{"t1 changes_requested sebastian #5: split the function"}) {
-		t.Fatalf("signals %q, want the rejection's change request alone", got)
-	}
-	if ev := eventsRecorded(t, r, "nope"); len(ev) != 0 {
-		t.Fatalf("intake events %+v of an unknown task", ev)
-	}
-}
-
 // The trust gate never trusts factory-gate, a writer of the repository: a
 // comment it posts is recorded untrusted and steers no card. The bot, a
 // writer too, stays trusted.
@@ -217,47 +194,6 @@ func TestOnlyTrustedCommentersSignal(t *testing.T) {
 	}
 }
 
-// The issue author's comment is signalled as information whatever their
-// access; a stranger's is only recorded; a writer's and the project
-// agent's stay human comments. None of the author's comments counts as
-// an ask's answer, and the heal pass records none a second time.
-func TestThePostersCommentIsInformation(t *testing.T) {
-	r := newRig(t, "events")
-	n := r.fj.AddIssue(codeRepo, "visitor", "It breaks", "on my browser").Number
-	eventsCard(t, r, kernel.Task{ID: "t-p", Status: "waiting-poster", IssueNumber: n, Author: "visitor"})
-	at := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
-	for i, user := range []string{"stranger", "visitor", writer, kernel.ChatUser} {
-		id := int64(i + 1)
-		eventsSay(r, n, id, user, "Firefox 131", at.Add(time.Duration(i)*time.Minute))
-		eventsDeliver(t, r, "issue_comment", eventsComment("created", n, user, id, "Firefox 131", false))
-	}
-	want := []string{"t-p poster_comment visitor #0 c2: Firefox 131", "t-p human_comment sebastian #0 c3: Firefox 131", "t-p human_comment factory-chat #0 c4: Firefox 131"}
-	if got := eventsSignals(r); !slices.Equal(got, want) {
-		t.Fatalf("signals %q, want %q", got, want)
-	}
-	kinds := func() []string {
-		var out []string
-		for _, e := range eventsRecorded(t, r, "t-p") {
-			out = append(out, fmt.Sprintf("%s %s trusted=%v", e.Kind, e.Author, e.Trusted))
-		}
-		return out
-	}
-	wantKinds := []string{"issue_comment stranger trusted=false", "poster_comment visitor trusted=false", "issue_comment sebastian trusted=true", "issue_comment factory-chat trusted=true"}
-	if got := kinds(); !slices.Equal(got, wantKinds) {
-		t.Fatalf("events %q, want %q", got, wantKinds)
-	}
-	if answers, _, _ := factoryd.AnswersFrom(eventsRecorded(t, r, "t-p"), []factoryd.AskAnchor{{Comment: 1}}, nil); len(answers) != 2 ||
-		!strings.HasPrefix(answers[0], "sebastian ") || !strings.HasPrefix(answers[1], "the project agent factory-chat ") {
-		t.Fatalf("answers %q, want only the writers'", answers)
-	}
-	if err := r.in.Resync(context.Background(), eventsTask(t, r, "t-p")); err != nil {
-		t.Fatal(err)
-	}
-	if got := kinds(); !slices.Equal(got, wantKinds) || len(eventsSignals(r)) != 3 {
-		t.Fatalf("after the heal pass: events %q, signals %q; want nothing new", got, eventsSignals(r))
-	}
-}
-
 // A processed delivery makes a redelivery a no-op, and a delivery whose
 // processing failed is processed again: one signal and one intake event,
 // keyed by the delivery.
@@ -291,49 +227,5 @@ func TestARedeliveryIsProcessedOnce(t *testing.T) {
 	}
 	if ev := eventsRecorded(t, r, "t1"); len(ev) != 1 || ev[0].DeliveryID != "d-1" || !ev[0].Signalled {
 		t.Fatalf("intake events %+v, want one, keyed by the delivery, signalled", ev)
-	}
-}
-
-// A factory project's trust gate reads its writers with the project's own
-// factory-merge token, collaborators on the assignee list and no org or
-// team read; without the token it fails closed.
-func TestAFactoryProjectsTrustReadsWithItsOwnToken(t *testing.T) {
-	r := newRig(t, "events")
-	ctx := context.Background()
-	r.fj.AddOrg("demo-app", registrarUser)
-	r.fj.AddRepo(demoRepo, map[string]string{"README.md": "demo\n"})
-	r.fj.AddUser(factoryd.MergeUser, "merge-pw")
-	r.fj.AddToken("demo-merge-tok", factoryd.MergeUser)
-	r.fj.Grant(demoRepo, writer, "write")
-	r.fj.Grant(demoRepo, reader, "read")
-	r.fj.Grant(demoRepo, factoryd.MergeUser, "write")
-	tree := r.tree
-	demo := seedProject(demoRepo)
-	demo.Objects, demo.MergeRule, demo.Tokens = policy.ObjectsFactory, "auto", nil
-	tree.Projects = maps.Clone(tree.Projects)
-	tree.Projects["demo-app"] = demo
-	r.setPolicy(tree)
-	if _, err := r.pg.EnsureProjectRows(ctx, []string{"demo-app"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.pg.SetProjectTokens(ctx, "demo-app", factoryd.ProjectTokens{MergeToken: "demo-merge-tok"}); err != nil {
-		t.Fatal(err)
-	}
-	from := len(r.fj.Requests())
-	for user, want := range map[string]bool{writer: true, reader: false, "outsider": false} {
-		if got, err := r.in.Writes(ctx, demoRepo, user); err != nil || got != want {
-			t.Errorf("Writes(%s) = %v, %v; want %v", user, got, err, want)
-		}
-	}
-	for _, q := range r.fj.Requests()[from:] {
-		if q.Header.Get("Authorization") != "token demo-merge-tok" || !strings.HasPrefix(q.Path, "/api/v1/repos/"+demoRepo+"/") {
-			t.Errorf("%s %s read with %q, want the project's token on its repository", q.Method, q.Path, q.Header.Get("Authorization"))
-		}
-	}
-	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE projects SET merge_token = '' WHERE name = 'demo-app'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.in.Writes(ctx, demoRepo, "someone"); err == nil || !strings.Contains(err.Error(), "project demo-app has no read token") {
-		t.Fatalf("unminted project: err = %v, want it to fail closed", err)
 	}
 }

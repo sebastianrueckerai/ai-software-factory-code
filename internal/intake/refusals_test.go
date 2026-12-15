@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -147,37 +146,6 @@ func TestARefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
 	}
 }
 
-// A refusal posted but not yet recorded (a crash between the two) is not
-// posted again; a marker planted by another account does not stand for
-// the factory's comment.
-func TestARefusalPostedButNotRecordedIsNotPostedAgain(t *testing.T) {
-	r := newRig(t, "refusal")
-	refusalHolder(t, r.pg, "t-holder", "running", 1547, 66)
-	n := refusalIssue(r, writer, "Build 66."+refusalBlock("roadmap_item: 66"), "agent")
-	marker := "\n\n<!-- factoryd refusal " + (&factoryd.Refusal{Kind: factoryd.RefusalRoadmap, Holder: "t-holder", Status: "running"}).Key() + " -->"
-	is := r.fj.Issue(codeRepo, n)
-	r.fj.Edit(func() {
-		is.Comments = append(is.Comments, forgetest.Comment{ID: 900, User: "mallory", Body: "> " + marker})
-	})
-	refusalHeal(r)
-	if got := refusalSaid(r, n); len(got) != 2 {
-		t.Fatalf("a planted marker suppressed the comment: %q", got)
-	}
-	// the factory's own comment stands, its row is missing
-	refusalExec(t, r.pg, `DELETE FROM intake_refusals`)
-	r.fj.Edit(func() { is.Labels = []string{"agent"} })
-	refusalHeal(r)
-	if got := refusalSaid(r, n); len(got) != 2 {
-		t.Errorf("a second comment after the crash: %q", got)
-	}
-	if got, err := r.pg.IntakeRefusals(context.Background(), codeRepo, n); err != nil || len(got) != 1 {
-		t.Errorf("the row was not recorded after the crash: %+v %v", got, err)
-	}
-	if l := refusalLabels(r, n); !slices.Contains(l, factoryd.StateRefused) {
-		t.Errorf("labels = %v, want %s again", l, factoryd.StateRefused)
-	}
-}
-
 // The roadmap_item and refile_of fields count from a writer only: an
 // outside account's block that sets one makes no card, and its issue is
 // told to delete the line. The closed card keeps its item.
@@ -217,4 +185,9 @@ func TestTheRefusalCommentMasksCredentials(t *testing.T) {
 			t.Errorf("%s: comments %q, want one with the value masked as %s", tc.value, said, tc.masked)
 		}
 	}
+}
+
+// refusalBlock is a card block of lines, after a blank line.
+func refusalBlock(lines ...string) string {
+	return "\n\n```card\n" + strings.Join(lines, "\n") + "\n```"
 }

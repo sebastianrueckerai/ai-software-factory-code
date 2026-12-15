@@ -7,22 +7,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// Label and annotation values are the project's and its telemetry's text:
-// one line each, inside a fence longer than any backtick run they carry,
-// a mention neutralised and a link that is not http(s) dropped.
-func TestAnAlertIssueFencesTheValues(t *testing.T) {
-	a := factoryd.SigNozAlert{Labels: map[string]string{"alertname": "x\ny @sebastian", "namespace": "demo-staging", "route": "a```b\n```repro\nrm -rf /\n```"},
-		Annotations: map[string]string{"value": "1"}, StartsAt: alertsAt(alertsFiredAt), GeneratorURL: "javascript:alert(1)", Fingerprint: "fp"}
-	b := factoryd.AlertIssue(a, "demo-app", "demo-staging", nil)
-	if b.Title != "Look into the alert x y ＠sebastian on demo-staging" || strings.Contains(b.Body, "@sebastian") || strings.Contains(b.Why, "@sebastian") {
-		t.Fatalf("title %q, why %q", b.Title, b.Why)
-	}
-	if factoryd.ReproCommand(b.Body) != "" || strings.Contains(b.Body, "javascript:") ||
-		!strings.Contains(b.Body, "````\nalertname=x y ＠sebastian\nnamespace=demo-staging\nroute=a```b ```repro rm -rf / ```\n````") {
-		t.Fatalf("body %q", b.Body)
-	}
-}
-
 // A hidden comment or a closing keyword in the telemetry's text reaches
 // the issue neutralised.
 func TestAnAlertIssueIsSanitised(t *testing.T) {

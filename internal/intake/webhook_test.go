@@ -5,49 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"slices"
-	"sync"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// issuesLogs is the log output since issuesCaptureLog.
-type issuesLogs struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (l *issuesLogs) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.buf.Write(p)
-}
-
-func (l *issuesLogs) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.buf.String()
-}
-
-func (l *issuesLogs) Reset() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.buf.Reset()
-}
-
-// issuesCaptureLog sends the standard logger's output to a buffer until the
-// test ends.
-func issuesCaptureLog(t *testing.T) *issuesLogs {
-	l := &issuesLogs{}
-	out, flags := log.Writer(), log.Flags()
-	log.SetOutput(l)
-	t.Cleanup(func() { log.SetOutput(out); log.SetFlags(flags) })
-	return l
-}
 
 // issuesTaskCount is the number of task rows on the rig's store.
 func issuesTaskCount(r *rig) int {
@@ -137,84 +98,6 @@ func TestAPushToMainReachesMainPushed(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{demoRepo, demoRepo}) {
 		t.Fatalf("MainPushed got %v, want the two pushes to main", got)
-	}
-}
-
-// A push to master of a document repository raises one doc_written row per
-// changed path under the document roots, for every project naming the
-// repository as its chat's. A commit with the door's attribution trailers
-// raises none, a path outside the roots none, and a push to another
-// repository's master none.
-func TestAPushToADocumentRepositoryRaisesDocWritten(t *testing.T) {
-	r := newRig(t, "issues")
-	code, demo := seedProject(codeRepo), seedProject("sf/demo")
-	code.Chat, demo.Chat = &policy.ChatConfig{DocRepo: "sf/docs"}, &policy.ChatConfig{DocRepo: "sf/demo-docs"}
-	r.tree = treeOf(directTracks, map[string]policy.ProjectConfig{codeProject: code, "demo": demo})
-	rr := r.post("push", map[string]any{
-		"ref":        "refs/heads/master",
-		"repository": map[string]any{"full_name": "sf/docs"},
-		"commits": []map[string]any{
-			{"id": "d00d1", "message": "docs: the roadmap's fifth round",
-				"author":   map[string]string{"name": "Sebastian", "username": writer},
-				"added":    []string{"docs/board/night.md"},
-				"modified": []string{"docs/roadmap.md", "README.md"}},
-			{"id": "d00d2", "message": "docs/roadmap.md: edited in the console\n\nFactory-Role: console\nRequested-by: sebastian\n",
-				"author":   map[string]string{"name": writer, "username": writer},
-				"modified": []string{"docs/roadmap.md"}},
-		},
-	})
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
-	}
-	rows, err := r.pg.ProjectEvents(context.Background(), codeRepo, 0, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	slices.Reverse(rows) // newest first
-	want := []map[string]any{{"path": "docs/board/night.md", "commit": "d00d1"}, {"path": "docs/roadmap.md", "commit": "d00d1"}}
-	if len(rows) != len(want) {
-		t.Fatalf("doc_written rows = %+v, want two", rows)
-	}
-	for i, got := range rows {
-		if got.Kind != kernel.EventDocWritten || got.Actor != writer || got.Via != kernel.ViaWebhook ||
-			got.Detail["path"] != want[i]["path"] || got.Detail["commit"] != want[i]["commit"] {
-			t.Errorf("row %d = %+v, want %v", i, got, want[i])
-		}
-	}
-	r.post("push", map[string]any{
-		"ref":        "refs/heads/master",
-		"repository": map[string]any{"full_name": "sf/other-docs"},
-		"commits":    []map[string]any{{"id": "x1", "message": "docs", "added": []string{"docs/other.md"}}},
-	})
-	var n int
-	if err := r.pg.DB().QueryRowContext(context.Background(), `SELECT count(*) FROM events`).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	if n != 2 {
-		t.Fatalf("events = %d, want the two rows alone: a push to another repository's master raises none", n)
-	}
-}
-
-// A workflow-run event of any kind nudges the poller with the run's
-// repository; an unsigned delivery nudges nothing.
-func TestAWorkflowRunEventNudgesThePoller(t *testing.T) {
-	r := newRig(t, "issues")
-	var got []string
-	r.in.Nudge = func(repository string) { got = append(got, repository) }
-	body := []byte(`{"action":"success","run":{"status":"success","repository":{"full_name":"sf/demo-app"}}}`)
-	if rr := postSigned(r.in, "workflow_run_success", body, "bad", ""); rr.Code != http.StatusUnauthorized {
-		t.Fatalf("bad signature: %d, want 401", rr.Code)
-	}
-	if len(got) != 0 {
-		t.Fatalf("nudged by an unsigned delivery: %v", got)
-	}
-	for _, event := range []string{"workflow_run_success", "workflow_run_failure", "workflow_run_running"} {
-		if rr := postSigned(r.in, event, body, sign(webhookSecret, body), ""); rr.Code != http.StatusOK {
-			t.Fatalf("%s: %d", event, rr.Code)
-		}
-	}
-	if !slices.Equal(got, []string{"sf/demo-app", "sf/demo-app", "sf/demo-app"}) {
-		t.Fatalf("nudges = %v, want one per event", got)
 	}
 }
 

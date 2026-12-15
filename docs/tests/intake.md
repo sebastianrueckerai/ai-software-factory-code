@@ -1,11 +1,28 @@
 # The behaviours of intake that count
 
-The list holds the rows added after the suite was merged. The rest of the part's rows come with the pruning round.
+The intake part is the factory's door for signals from outside: Forgejo's webhook, issues and
+comments from anyone, pull request events, SigNoz alerts and the project alerts, with the heal
+pass that re-reads Forgejo for what a lost webhook missed. Everything it reads comes from outside
+and is checked at this door: who sent it, who may steer a card, what a card may ask for. Its
+production files are `internal/factoryd/intake*.go` and the rule files of `k8s/alerts`. The
+damage column is the measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no
+end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 
-Before the list: agent_filing_test.go, alertfiling_test.go, alertissue_test.go, alertpasses_test.go, alertrules_test.go, alertstore_test.go, alertsweep_test.go, alertwindow_test.go, cardblock_test.go, chat_filings_test.go, clearedcard_test.go, clearedclose_test.go, closes_test.go, comments_test.go, doc_test.go, healpass_test.go, helpers_test.go, human_filing_test.go, human_lane_test.go, intakeswitch_test.go, issue_cards_test.go, projectalerts_test.go, pullrequests_test.go, refusals_test.go, repro_test.go, rolls_test.go, signozclient_test.go, signozqueries_test.go, webhook_test.go
-
-## The spine's rows
-
-| Entry point | Behaviour | What breaks when it is wrong | Test file |
+| Entry point | Behaviour | Damage | Test |
 | --- | --- | --- | --- |
-| the SigNoz rules | Every rule file of k8s/alerts that fires on a condition holding at every step of its window sees the whole window, and the restart rules count each start once. | 6: a roll's new ReplicaSet files a bug card for a restart that was a deploy | `alertrules_test.go` |
+| the Forgejo webhook | only a signed delivery of a bounded body is taken; a redelivery is processed once, a failed one again | 4,5 | `webhook_test.go`, `comments_test.go` |
+| the Forgejo webhook | a push to main reaches MainPushed, and its failure fails the delivery | 3 | `webhook_test.go` |
+| issues | an issue files the card its labels and poster ask for, its budget the block's capped by the track's, and an unreadable block files none | 1,6 | `issue_cards_test.go` |
+| issues | an outsider's roadmap and refile fields are refused, a refused issue is told once, the refusal comment masks credentials, and a repro command may not leave the workspace | 4 | `refusals_test.go`, `repro_test.go` |
+| issues | a human card and its ask land in one transaction, and a failed one is filed whole on redelivery | 2 | `human_filing_test.go` |
+| the intake switch | the switch is open until closed, and keeps who set it | 6 | `intakeswitch_test.go` |
+| comments | only a writer's comment steers a card, and the gate's user is never trusted | 4 | `comments_test.go` |
+| closes | an issue's close ends or signals its card only from a writer or the bot's recorded close | 4 | `closes_test.go` |
+| pull requests | a new push withdraws the merge approval; only a head on the bot's fork is the card's pull request, and its merge records the commit | 4 | `pullrequests_test.go` |
+| the heal pass | what lost webhooks missed is signalled once and issues they missed are taken in; a non-writer's close is recorded once and signals nothing | 3,5 | `healpass_test.go` |
+| the alert webhook | only its basic auth is taken; a firing files one bug issue and an agent card per fingerprint, a firing again is a comment, and the issue is sanitised | 1,4 | `alertfiling_test.go`, `alertissue_test.go` |
+| the alert window | a restart rule firing inside a roll is held, a resolve inside the window is the roll's noise, and a firing past the window files | 1,6 | `alertwindow_test.go` |
+| the alert sweep | a filing that failed after its row was accepted is finished by the sweep | 2 | `alertsweep_test.go` |
+| the SigNoz rules | a rule that fires on a condition held over its window sees the whole window, and the restart rules count each start once, so a roll's new ReplicaSet files no bug card | 6 | `alertrules_test.go` |
+| SigNoz, the project alerts | a promotion's poll passes only on a finished rollout of its digest, and a source that cannot be read is an error, never an empty list; a project's read token reads only its namespaces, and a kernel line query takes only its own UID | 4 | `projectalerts_test.go`, `signozclient_test.go`, `signozqueries_test.go` |
+| the roll write | only a digest and a commit of the right shape reach the table, and the write outlives the poll | 2,4 | `rolls_test.go` |
