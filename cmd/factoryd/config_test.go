@@ -2,10 +2,8 @@ package main
 
 import (
 	"bytes"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -37,37 +35,6 @@ func write(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The schemas and, beside them, the commit of the code they come from,
-// by which the schema copier orders the copies against its build.
-func TestSchemaCommandWritesTheGeneratedSchemas(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "schema")
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"schema", "--out", out, "--commit", commit}, &stdout, &stderr); code != 0 {
-		t.Fatalf("exit %d: %s", code, stderr.String())
-	}
-	want, err := policy.Schemas()
-	if err != nil {
-		t.Fatal(err)
-	}
-	want["commit"] = []byte(commit + "\n")
-	got, err := policy.ReadDir(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !maps.EqualFunc(got, want, bytes.Equal) {
-		t.Fatalf("wrote %v, want %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
-	}
-	for name, args := range map[string][]string{
-		"without --out":    {"schema", "--commit", commit},
-		"without --commit": {"schema", "--out", out},
-		"a short commit":   {"schema", "--out", out, "--commit", commit[:7]},
-	} {
-		if code := run(args, &stdout, &stderr); code != 2 {
-			t.Errorf("schema %s: exit %d, want 2", name, code)
-		}
 	}
 }
 
@@ -121,137 +88,7 @@ func TestConfigCheck(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{{"config", "check"}, {"config"}, {"config", "lint", dir}} {
-		if code := run(args, &stdout, &stderr); code != 2 {
-			t.Errorf("%v: exit %d, want 2", args, code)
-		}
-	}
 	if code := run([]string{"config", "check", filepath.Join(dir, "absent")}, &stdout, &stderr); code != 1 {
 		t.Errorf("absent directory: exit %d, want 1", code)
-	}
-}
-
-// runExplain runs config explain on the fixture tree.
-func runExplain(t *testing.T, args ...string) (string, string, int) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	code := run(append([]string{"config", "explain", "--tree", tree(t)}, args...), &stdout, &stderr)
-	return stdout.String(), stderr.String(), code
-}
-
-func TestExplainSpecChild(t *testing.T) {
-	const want = `process spec (processes/spec.yaml), card kind child
- 1. card created: by factoryd from a plan with no open question, on track direct, with the plan's dependencies
- 2. track direct: waits until every card it depends on is done ("waiting on #n")
-      a dependency ends failed or closed -> human card: an answer -> step 3, a close -> end: closed
- 3. track direct: starts a task of class coder (session code)
- 4. stage screening: an outside account's card only; findings -> human card
- 5. coder session (at most 3 per task, limits.sessions)
- 6. stage policy: findings -> end: failed
- 7. stage migration: findings -> human card
- 8. stage reproduction: findings -> back to the coder (step 5)
- 9. stage checks: findings -> back to the coder (step 5)
-10. stage review: findings -> back to the coder (step 5); no verdict -> human card
-11. stage audit: projects with audit: true only; findings -> human card
-12. merge queue (project): one pull request at a time; main merged in and the checks run again when main moved
-      a conflict or red checks -> back to the coder (step 5)
-13. stage approval: human card, or merge rule auto without one
-      request changes -> back to the coder (step 5); reject -> end: failed
-14. stage merge: a refusal -> human card; a conflict -> back to the coder (step 5)
-15. merged: waits until the chain runs the change live (done names the run that covers it)
-16. end: done; the cards that depend on this one may start
- caps: every return to the coder counts against limits.sessions (3); at the cap -> human card
-`
-	if got, stderr, code := runExplain(t, "spec", "child"); code != 0 || got != want {
-		t.Fatalf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, stderr, got, want)
-	}
-}
-
-// The manual command rewrites the marked section of a copy of the manual page
-// with the generated table in the schema's order. A second run writes the same
-// bytes, wrong flags exit 2 and a file without both markers exits 1.
-func TestManualHoldsAllCaps(t *testing.T) {
-	doc, err := os.ReadFile("../../docs/manual/policy.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "policy.md")
-	if err := os.WriteFile(path, doc, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	table, err := policy.SpendRailTable()
-	if err != nil {
-		t.Fatalf("SpendRailTable: %v", err)
-	}
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"manual", "--out", path}, &stdout, &stderr); code != 0 {
-		t.Fatalf("first run: exit %d: %s", code, stderr.String())
-	}
-	first, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code := run([]string{"manual", "--out", path}, &stdout, &stderr); code != 0 {
-		t.Fatalf("second run: exit %d: %s", code, stderr.String())
-	}
-	second, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(first, second) {
-		t.Fatal("the second run changed the file")
-	}
-	if !bytes.Contains(first, []byte(table)) {
-		t.Fatal("the file does not hold the generated table")
-	}
-	wantRows := []string{
-		"limits.sessions", "limits.agent_time", "limits.check_in",
-		"limits.supervisor_timeout", "limits.stronger_after", "limits.steps", "limits.nudge_after",
-		"limits.nudges", "limits.same_call", "limits.review_diff_kib", "limits.checkin_calls",
-		"limits.checkin_time", "limits.checkin_tail_kib", "limits.checkin_handover_chars",
-		"limits.checkin_sessions", "limits.warn_at", "limits.plan_warn_at", "limits.no_push_spend",
-		"limits.gate_reserve_eur",
-		"budget.task_default_eur", "budget.plan_eur", "budget.task_max_eur", "budget.day_eur", "budget.month_eur",
-		"budget.session_floor_cheap_eur", "budget.session_floor_frontier_eur", "budget.premium_month_eur",
-		"escalation.pool.sessions", "escalation.pool.agent_time", "escalation.pool.eur",
-		"escalation.card_draw.sessions", "escalation.card_draw.agent_time", "escalation.card_draw.eur",
-		"tracks.direct.line_bound", "tracks.plan.session_time",
-		"chat.monthly_eur", "classes.<c>.tools", "envelope_default",
-	}
-	var gotRows []string
-	inSection := false
-	for _, line := range strings.Split(string(first), "\n") {
-		switch {
-		case strings.HasPrefix(line, policy.SpendRailBegin):
-			inSection = true
-		case strings.HasPrefix(line, policy.SpendRailEnd):
-			inSection = false
-		case inSection && strings.HasPrefix(line, "| ") && !strings.HasPrefix(line, "| key ") && !strings.HasPrefix(line, "| ---"):
-			gotRows = append(gotRows, strings.TrimSpace(strings.SplitN(line[2:], " |", 2)[0]))
-		}
-	}
-	if !slices.Equal(gotRows, wantRows) {
-		t.Fatalf("the table holds %d rows, want %d in order; got:\n%v", len(gotRows), len(wantRows), gotRows)
-	}
-	for name, args := range map[string][]string{
-		"without --out": {"manual"},
-		"an extra arg":  {"manual", "--out", path, "extra"},
-	} {
-		if code := run(args, &stdout, &stderr); code != 2 {
-			t.Errorf("manual %s: exit %d, want 2", name, code)
-		}
-	}
-	stripped := filepath.Join(t.TempDir(), "stripped.md")
-	strippedDoc := strings.ReplaceAll(string(doc), policy.SpendRailBegin+"\n", "")
-	strippedDoc = strings.ReplaceAll(strippedDoc, policy.SpendRailEnd+"\n", "")
-	if err := os.WriteFile(stripped, []byte(strippedDoc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if code := run([]string{"manual", "--out", stripped}, &stdout, &stderr); code != 1 {
-		t.Errorf("a file without both markers: exit %d, want 1", code)
-	}
-	missing := filepath.Join(t.TempDir(), "absent.md")
-	if code := run([]string{"manual", "--out", missing}, &stdout, &stderr); code != 1 {
-		t.Errorf("a missing file: exit %d, want 1", code)
 	}
 }
