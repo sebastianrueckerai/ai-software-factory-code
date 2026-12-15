@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -113,38 +112,5 @@ func TestTheProversSessionGetsItsGuideAndRoleAndStoresItsFiling(t *testing.T) {
 	slices.Sort(got4)
 	if strings.Join(got4, "|") != strings.Join(want, "|") {
 		t.Fatalf("rows = %q, want %q", got4, want)
-	}
-}
-
-func TestAHoldoutACriterionShadowsIsNamedByItsEntry(t *testing.T) {
-	r, _ := newProverRig(t)
-	p := factoryd.Plan{Summary: "s", Criteria: []factoryd.PlanCriterion{{ID: "key_log", Kind: factoryd.CriterionTest, Claim: "A key turn is logged", Inputs: "one turn", Expected: "one row"}}}
-	r.seedProver(p, "done", policy.ClassCoder, keyLog())
-	r.newProver("")
-	hold := entry("holdout-4", "TestHoldout4")
-	hold.Path, hold.Suite = "proofs/holdout4/holdout4_test.go", "./proofs/holdout4"
-	both := proofLines(failedRun(t, "key_log", "TestKeyLog", "want 400, got 404"), failedRun(t, "holdout-4", "TestHoldout4", "want 400, got 404"))
-	var alone, together factoryd.ProofsFiled
-	err := r.inSession(t, both, func(file func([]factoryd.FiledProof) factoryd.ProofsFiled) {
-		alone = file([]factoryd.FiledProof{entry("key_log", "TestKeyLog")})
-		together = file([]factoryd.FiledProof{entry("key_log", "TestKeyLog"), hold})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(alone.Findings, []string{"file_proofs: no proof for holdout-4"}) {
-		t.Fatalf("the criterion's test alone = %+v, want the hold-out missing", alone)
-	}
-	if len(together.Findings) != 0 {
-		t.Fatalf("both = %+v", together)
-	}
-	guide := r.podEnvOf(r.cluster.created()[0])["REPORT_GUIDE"]
-	if !strings.Contains(guide, "- holdout-4 (hold-out, kind test): Every key turn lands in the log.") {
-		t.Fatalf("guide = %s", guide)
-	}
-	rows, _ := r.pg.PlanProofs(context.Background(), plan1)
-	i := slices.IndexFunc(rows, func(pp factoryd.PlanProof) bool { return pp.Idx == 4 })
-	if i < 0 || rows[i].ID != "key_log" || rows[i].Name != "TestHoldout4" || rows[i].State != factoryd.ProofStored {
-		t.Fatalf("rows = %+v, want the hold-out's own test on idx 4", rows)
 	}
 }

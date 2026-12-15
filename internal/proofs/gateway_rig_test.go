@@ -77,13 +77,6 @@ func (g *gatewayFake) asked() []string {
 	return append([]string(nil), g.calls...)
 }
 
-// lastMessages are the last message of each call: a repair call ends in the refusal.
-func (g *gatewayFake) lastMessages() []string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return append([]string(nil), g.lasts...)
-}
-
 func (g *gatewayFake) supervisor() *factoryd.SupervisorModel {
 	return &factoryd.SupervisorModel{GatewayURL: g.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
 }

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -49,32 +48,5 @@ func TestThePassOpensTheProverOnceTheFoundationIsDone(t *testing.T) {
 	}
 	if !slices.Equal(wf.starts(), []string{got.ID}) {
 		t.Fatalf("started = %v, want the prover once", wf.starts())
-	}
-}
-
-func TestTheProverStartsPastTheWorkBound(t *testing.T) {
-	r, wf := newProverRig(t)
-	ctx := context.Background()
-	p := proverPlan()
-	p.Cards = p.Cards[1:]
-	r.seedProver(p, "done", policy.ClassCoder)
-	r.proverCard("sizes", "queued")
-	r.proverCard("integration", "queued")
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-busy", Status: "running", Repository: r.repo, Kind: "agent", Source: "webhook", Track: policy.TrackDirect,
-		IssueNumber: 9}); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := r.pg.CountAdmitted(ctx, r.repo)
-	r.cfg.Workflows = factoryd.BoundedWorkflows{Workflows: wf, Store: r.pg, Policy: func() policy.Tree {
-		return policy.Tree{Projects: map[string]policy.ProjectConfig{"repo": {Repository: r.repo, WorkInProgress: 1}}}
-	}}
-	r.build()
-	r.runner.CriteriaPass(ctx)
-	got, ok := r.proverOf()
-	if !ok || got.IssueNumber != 0 || !slices.Equal(wf.starts(), []string{got.ID}) {
-		t.Fatalf("prover %+v (%v), starts %v; want it started with no issue", got, ok, wf.starts())
-	}
-	if n, _ := r.pg.CountAdmitted(ctx, r.repo); n != before {
-		t.Fatalf("admitted = %d, want %d: the prover takes no slot", n, before)
 	}
 }

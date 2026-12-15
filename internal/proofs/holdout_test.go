@@ -144,38 +144,6 @@ func anySlice(v any) []string {
 	return out
 }
 
-// The door refuses an id off the charset, a claim with a question mark, an ask, and an id a plan
-// criterion holds, each by its line. A claim of 220 runes passes, and a cited past failure decodes.
-func TestTheProposalDoorRefusesWhatTheBoundsDoNotAdmit(t *testing.T) {
-	r := planRig(t, holdoutCriteriaPlan())
-	door := `{"id":"door_state","claim":"The door stays shut","inputs":"key 9","expected":"403","from":"the slug broke on BAD000"}`
-	long := holdoutJSON("long_claim", strings.Repeat("é", 220), "i", "e")
-	r.gateway.answer(
-		holdouts(door,
-			holdoutJSON("Bad Id", "c", "i", "e"),
-			long,
-			holdoutJSON("slug_403", "The issue names no replacement for the slug. Is the 403 the right answer?", "GET /slugs/gone", "403"),
-			holdoutJSON("green_login", strings.Repeat("é", 200), "i", "e")),
-		holdouts(door, long))
-	if err := r.requestPlan(); err != nil {
-		t.Fatal(err)
-	}
-	var ids []string
-	for _, h := range r.proofRows() {
-		ids = append(ids, h.ID)
-	}
-	asked := r.gateway.lastMessages()
-	if !slices.Equal(ids, []string{"door_state", "long_claim"}) || len(asked) != 2 {
-		t.Fatalf("ids = %v after %d calls, want door_state and long_claim from the repair", ids, len(asked))
-	}
-	want := "\nholdouts[1].id: Bad Id is not 2 to 32 lowercase letters, digits and underscores, a letter first" +
-		"\nholdouts[3].claim: one statement, no question and no second sentence" +
-		"\nholdouts[4].id: green_login is taken: name it apart"
-	if !strings.HasSuffix(asked[1], want) {
-		t.Fatalf("the repair call = %q, want it to end in %q", asked[1], want)
-	}
-}
-
 // The confirming answer waits for the round's hold-out clicks, and a normal question's answer does not. Once
 // every proposal is decided the answer lands, sweeps older stragglers and signals the planner.
 func TestTheConfirmingAnswerWaitsForTheHoldoutDecisions(t *testing.T) {

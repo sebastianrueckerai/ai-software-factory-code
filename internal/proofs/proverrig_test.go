@@ -167,9 +167,6 @@ func fitLines(t *testing.T) string {
 		calm, failedRun(t, "holdout-4", "TestKeyLog", "want 400, got 404"))
 }
 
-// redOutput is a failed run's output as a row keeps it.
-const redOutput = "Failed\nwant 400, got 404"
-
 // seedProver files p as plan1's revision 1 with rows. The plan task has
 // status and the required capability caps.
 func (r *rig) seedProver(p factoryd.Plan, status, caps string, rows ...factoryd.PlanProof) {

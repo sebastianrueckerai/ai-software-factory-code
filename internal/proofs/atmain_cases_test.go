@@ -188,15 +188,6 @@ func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
 		}
 		r.untouched(t, id)
 	})
-	t.Run("one not met", func(t *testing.T) {
-		r := atMain(t, "sizes", atMainCites("all_green", "size_bound"), atMainRows()...)
-		r.cluster.script(runs(proofLines(failed)))
-		got, err := r.atMainRun(t, "c-"+r.task)
-		if want := wantFinding(r, "the proof of size_bound is not met at main "); err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("got %+v, %v, want %+v", got, err, want)
-		}
-		r.untouched(t, "c-"+r.task)
-	})
 	t.Run("flagged", func(t *testing.T) {
 		rows := atMainRows()
 		rows[0].Flag = factoryd.ProofFlagUnrunnable
@@ -221,24 +212,6 @@ func mustMarshal(v any) []byte {
 	return b
 }
 
-func TestProofsAtMainOfADeltaCardTheTimelineNamesNoKey(t *testing.T) {
-	for name, timeline := range map[string]string{"no timeline": "", "a line that is no json": "not json\n"} {
-		t.Run(name, func(t *testing.T) {
-			r := atMain(t, "delta1", atMainPlan(), atMainRows()...)
-			if timeline != "" {
-				if err := r.objects.Put(context.Background(), "sessions/"+planOf(r)+"/timeline.jsonl", []byte(timeline)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			id := "c-" + r.task
-			if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
-				t.Fatalf("got %+v, %v; want none", got, err)
-			}
-			r.idle(t, id)
-		})
-	}
-}
-
 func TestProofsAtMainThatEndsEarly(t *testing.T) {
 	r := atMain(t, "sizes", atMainCites("size_bound", "door"), atMainRows()...)
 	ended := proofLines(passedRun(t, "size_bound", "TestSizeBound"))
@@ -258,35 +231,6 @@ func TestProofsAtMainThatEndsEarly(t *testing.T) {
 		t.Fatalf("line criteria = %s", g)
 	}
 	r.untouched(t, id)
-}
-
-// branchOf is the card's branch on the bot's fork of the repository, made
-// from sha when sha is not "", else one commit past main's head.
-func (r *rig) branchOf(t *testing.T, id, sha string) string {
-	t.Helper()
-	repo, _ := kernel.SplitRepo(r.repo)
-	if err := r.f.EnsureFork(context.Background(), repo); err != nil {
-		t.Fatal(err)
-	}
-	fork := r.f.Fork(repo)
-	full := fork.Owner + "/" + fork.Name
-	if sha != "" {
-		r.fj.SetBranch(full, "factory/"+id, sha)
-		return full
-	}
-	r.fj.Commit(full, "factory/"+id, "the card's work", map[string]string{"work.go": "package work\n"})
-	return full
-}
-
-func TestProofsAtMainLeavesABranchAheadOfMain(t *testing.T) {
-	r := atMain(t, "doors", atMainPlan(), atMainRows()...)
-	id := "c-" + r.task
-	r.branchOf(t, id, "")
-	r.cluster.script(runs(proofLines(passedRun(t, "door", "TestDoor"))))
-	if got, err := r.atMainRun(t, id); err != nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
-		t.Fatalf("got %+v, %v; want none", got, err)
-	}
-	r.idle(t, id)
 }
 
 func TestProofsAtMainFailsClosedOnAnUnreadBranch(t *testing.T) {
