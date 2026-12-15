@@ -1,6 +1,7 @@
 package metrics_test
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"testing"
@@ -24,8 +25,7 @@ func utc(m, day, hour, min int) time.Time {
 // freshStore is a store with every table the report reads emptied.
 func freshStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
-	s := pgStore(t, `TRUNCATE events, alerts, ledger, audit, project_rolls, ci_runs, rolls, chat_messages, tasks CASCADE`)
-	return s
+	return pgStore(t, `TRUNCATE events, alerts, ledger, audit, project_rolls, ci_runs, rolls, chat_messages, tasks CASCADE`)
 }
 
 func exec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
@@ -47,30 +47,20 @@ func reportOf(t *testing.T, s *factoryd.PGStore, repo string) metrics.MetricsRep
 // card is one task of a fixture; zero fields take the common default: a done
 // agent card of the webhook, direct track.
 type card struct {
-	id, repo, kind, source, status string
-	fingerprint, sha, mergeCommit  string
-	created, finished, reverted    time.Time
-	files, insertions, deletions   int
+	id, repo, kind, status string
+	mergeCommit            string
+	created, finished      time.Time
 }
 
 func put(t *testing.T, s *factoryd.PGStore, c card) {
 	t.Helper()
 	ctx := context.Background()
-	if c.kind == "" {
-		c.kind = "agent"
-	}
-	if c.source == "" {
-		c.source = "webhook"
-	}
-	if c.status == "" {
-		c.status = "done"
-	}
-	track := policy.TrackDirect
-	if c.kind == "chat" {
+	kind, track := cmp.Or(c.kind, "agent"), policy.TrackDirect
+	if kind == "chat" {
 		track = ""
 	}
-	if err := s.InsertTask(ctx, kernel.Task{ID: c.id, Repository: c.repo, Kind: c.kind, Source: c.source, Status: c.status,
-		Track: track, BudgetEUR: 1, AlertFingerprint: c.fingerprint, SHA: c.sha, CreatedAt: c.created, Objective: "work " + c.id}, ""); err != nil {
+	if err := s.InsertTask(ctx, kernel.Task{ID: c.id, Repository: c.repo, Kind: kind, Source: "webhook", Status: cmp.Or(c.status, "done"),
+		Track: track, BudgetEUR: 1, CreatedAt: c.created, Objective: "work " + c.id}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !c.finished.IsZero() {
@@ -81,32 +71,13 @@ func put(t *testing.T, s *factoryd.PGStore, c card) {
 			t.Fatal(err)
 		}
 	}
-	if !c.reverted.IsZero() {
-		if _, err := s.MarkReverted(ctx, c.id, c.reverted); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if c.files > 0 {
-		if err := s.SetDiffSize(ctx, c.id, c.files, c.insertions, c.deletions); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// event records a factoryd or human event of the repository at at.
-func event(t *testing.T, s *factoryd.PGStore, repo, task, kind, via string, at time.Time, detail map[string]any) {
-	t.Helper()
-	if detail == nil {
-		detail = map[string]any{}
-	}
-	if _, err := s.Record(context.Background(), kernel.Event{Repository: repo, TaskID: task, Kind: kind, Actor: "x", Via: via, At: at, Detail: detail}); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func merged(t *testing.T, s *factoryd.PGStore, repo, task string, at time.Time) {
 	t.Helper()
-	event(t, s, repo, task, kernel.EventPullRequestMerged, kernel.ViaFactoryd, at, nil)
+	if _, err := s.Record(context.Background(), kernel.Event{Repository: repo, TaskID: task, Kind: kernel.EventPullRequestMerged, Actor: "x", Via: kernel.ViaFactoryd, At: at, Detail: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func ledgerRow(t *testing.T, s *factoryd.PGStore, task, day, kind, ref string, eur float64) {
@@ -114,9 +85,9 @@ func ledgerRow(t *testing.T, s *factoryd.PGStore, task, day, kind, ref string, e
 	exec(t, s, `INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ($1, $2, $3, $4, $5)`, task, day, kind, ref, eur)
 }
 
-func alertRow(t *testing.T, s *factoryd.PGStore, kind, task string, at time.Time, fingerprint string) {
+func alertRow(t *testing.T, s *factoryd.PGStore, kind, task string, at time.Time) {
 	t.Helper()
-	exec(t, s, `INSERT INTO alerts (kind, source, task_id, raised_at, fingerprint) VALUES ($1, 'x', $2, $3, $4)`, kind, task, at, fingerprint)
+	exec(t, s, `INSERT INTO alerts (kind, source, task_id, raised_at, fingerprint) VALUES ($1, 'x', $2, $3, '')`, kind, task, at)
 }
 
 func projectRoll(t *testing.T, s *factoryd.PGStore, repo, digest, commit string, ready time.Time) {
@@ -159,6 +130,4 @@ func wantShares(t *testing.T, name string, got, want []metrics.MixShare) {
 	}
 }
 
-const (
-	minute = float64(time.Minute / time.Millisecond)
-)
+const minute = float64(time.Minute / time.Millisecond)
