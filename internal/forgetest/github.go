@@ -138,21 +138,6 @@ func (g *GitHub) Branch(full, branch string) string {
 	return g.git.branch(full, branch)
 }
 
-// Orphan commits files as a new history with no parent, and answers it.
-func (g *GitHub) Orphan(full, message string, files map[string]string) string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	var cs []change
-	for _, p := range sortedKeys(files) {
-		cs = append(cs, change{Path: p, Content: []byte(files[p])})
-	}
-	sha, err := g.git.write(full, "", cs, message, "", "")
-	if err != nil {
-		g.t.Fatalf("forgetest: %v", err)
-	}
-	return sha
-}
-
 // Handle answers the requests that pattern matches with h, in place of
 // the fake. The request is recorded first.
 func (g *GitHub) Handle(pattern string, h http.HandlerFunc) {

@@ -153,14 +153,6 @@ func (r *Registry) PutManifest(repository, reference, body string) string {
 	return Digest(body)
 }
 
-// TokenReads is how many times the token endpoint was asked, refused or
-// not.
-func (r *Registry) TokenReads() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.tokenReads
-}
-
 // Sign stores what cosign attaches to repository@digest when it signs it
 // with key, as Forgejo serves it: the index under the tag sha256-<hex> of
 // the digest, the signature manifest, and the bundle, whose DSSE envelope

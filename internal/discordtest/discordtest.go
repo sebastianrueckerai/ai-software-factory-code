@@ -92,13 +92,6 @@ func (s *Server) RefuseChannel(channel string, r Refusal) {
 	s.refuse[channel] = r
 }
 
-// RefuseDM makes the opening of a DM channel answer with r (nil: it opens).
-func (s *Server) RefuseDM(r *Refusal) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.refuseDM = r
-}
-
 // RefuseAll makes every call answer with r (nil: they answer as usual).
 func (s *Server) RefuseAll(r *Refusal) {
 	s.mu.Lock()

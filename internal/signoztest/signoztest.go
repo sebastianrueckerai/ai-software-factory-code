@@ -1,12 +1,9 @@
 // Package signoztest is a fake SigNoz over HTTP for tests: the email and
 // password login of its v2 sessions API, the Alertmanager list of firing
 // alerts, and the v5 query_range of raw log rows and of a scalar count of
-// error spans, each behind the bearer the login hands out, and scripted
-// faults. A client under test logs in and reads through its real code.
-//
-// A log query matches a row by the window of its timestamp alone: its
-// filter expression is recorded in Requests, not evaluated. A span query
-// matches the "service.name = '<name>'" of its filter.
+// error spans (both empty), each behind the bearer the login hands out, and
+// scripted faults. A client under test logs in and reads through its real
+// code.
 package signoztest
 
 import (
@@ -17,7 +14,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -33,8 +29,6 @@ type Server struct {
 	token    string
 	logins   int
 	alerts   []Alert
-	logs     []LogRow
-	spans    map[string][]Spans
 	requests []Request
 	faults   []Fault
 }
@@ -71,26 +65,10 @@ type Alert struct {
 	State string `json:"-"`
 }
 
-// LogRow is one log line: its node is the resource k8s.node.name, its seq
-// the number attribute seq.
-type LogRow struct {
-	Timestamp time.Time
-	Body      string
-	Node      string
-	Seq       int64
-}
-
-// Spans is the count of a service's error spans of one operation and
-// status message.
-type Spans struct {
-	Name, Status string
-	Count        int
-}
-
 // New starts a server that the test's end stops, with one account and one
 // organization.
 func New(t testing.TB) *Server {
-	s := &Server{Email: "factoryd@signoz.test", Password: "signoz-pw", OrgID: "org-1", spans: map[string][]Spans{}}
+	s := &Server{Email: "factoryd@signoz.test", Password: "signoz-pw", OrgID: "org-1"}
 	srv := httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL
@@ -102,36 +80,6 @@ func (s *Server) SetAlerts(alerts ...Alert) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.alerts = alerts
-}
-
-// AddLogs adds rows to the stored log lines.
-func (s *Server) AddLogs(rows ...LogRow) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.logs = append(s.logs, rows...)
-}
-
-// SetSpans makes rows the error spans of service, in the order a query
-// answers them.
-func (s *Server) SetSpans(service string, rows ...Spans) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.spans[service] = rows
-}
-
-// Expire ends the session the last login opened, so the next bearer
-// request is answered 401.
-func (s *Server) Expire() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.token = ""
-}
-
-// Logins is how many logins succeeded.
-func (s *Server) Logins() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.logins
 }
 
 // Fail answers the next requests with the faults, one each, in order; a
@@ -226,17 +174,13 @@ func (s *Server) authorized(w http.ResponseWriter, r *http.Request) bool {
 	return ok
 }
 
-var service = regexp.MustCompile(`service\.name = '([^']*)'`)
-
 func (s *Server) query(w http.ResponseWriter, body []byte) {
 	var q struct {
-		Start, End     int64
 		RequestType    string `json:"requestType"`
 		CompositeQuery struct {
 			Queries []struct {
 				Spec struct {
 					Signal string
-					Filter struct{ Expression string }
 				}
 			}
 		} `json:"compositeQuery"`
@@ -251,23 +195,9 @@ func (s *Server) query(w http.ResponseWriter, body []byte) {
 	switch {
 	case spec.Signal == "logs" && q.RequestType == "raw":
 		rows := []any{}
-		for _, l := range s.logs {
-			ms := l.Timestamp.UnixMilli()
-			if ms < q.Start || ms > q.End {
-				continue
-			}
-			rows = append(rows, map[string]any{"timestamp": l.Timestamp, "data": map[string]any{
-				"body": l.Body, "attributes_number": map[string]float64{"seq": float64(l.Seq)}, "resources_string": map[string]string{"k8s.node.name": l.Node}}})
-		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]any{"type": "raw", "data": map[string]any{"results": []any{map[string]any{"queryName": "A", "rows": rows}}}}})
 	case spec.Signal == "traces" && q.RequestType == "scalar":
-		m := service.FindStringSubmatch(spec.Filter.Expression)
 		data := [][]any{}
-		if m != nil {
-			for _, sp := range s.spans[m[1]] {
-				data = append(data, []any{sp.Name, sp.Status, sp.Count})
-			}
-		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]any{"type": "scalar", "data": map[string]any{"results": []any{map[string]any{"queryName": "A", "data": data}}}}})
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"status": "error", "error": "unsupported query " + spec.Signal + "/" + q.RequestType})

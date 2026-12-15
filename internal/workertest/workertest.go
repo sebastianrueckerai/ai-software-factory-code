@@ -22,20 +22,15 @@ import (
 // Server is the fake worker endpoint of one runner.
 type Server struct {
 	mu     sync.Mutex
-	status int
 	posts  []string
 	steps  []string
-	models []string
 	briefs []string
-	proofs []string
 	tools  []string
-	auth   []string
 	srv    *httptest.Server
 
 	onPush func()
 	onTool func(name string, args map[string]any) (int, string)
 	onWip  func() (string, []byte)
-	seen   chan struct{}
 	t      testing.TB
 }
 
@@ -43,7 +38,6 @@ type Server struct {
 type post struct {
 	Step     string         `json:"step"`
 	Text     string         `json:"text"`
-	Model    string         `json:"model"`
 	Token    string         `json:"token"`
 	Session  string         `json:"session"`
 	Record   string         `json:"record"`
@@ -55,7 +49,7 @@ type post struct {
 // New starts the fake. Its port is the one a test gives the runner with
 // SetTestEndpoints.
 func New(t testing.TB) *Server {
-	s := &Server{status: http.StatusNoContent, seen: make(chan struct{}, 1<<10), t: t}
+	s := &Server{t: t}
 	s.srv = httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
 	// No keep-alives: a session in a synctest bubble cannot carry a
 	// connection's idle reader in an IO wait across a bubble wait.
@@ -70,13 +64,6 @@ func (s *Server) Port() int {
 	_, port, _ := strings.Cut(s.srv.Listener.Addr().String(), ":")
 	n, _ := strconv.Atoi(port)
 	return n
-}
-
-// Answer makes code the answer of every later post that no hook takes.
-func (s *Server) Answer(code int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.status = code
 }
 
 // OnPush runs run at every POST /push before the answer.
@@ -105,10 +92,6 @@ func (s *Server) OnWip(answer func() (string, []byte)) {
 	s.onWip = answer
 }
 
-// MessageSeen carries one signal per POST /message: a test that waits on
-// it observes the worker's messages by synchronization, not by polling.
-func (s *Server) MessageSeen() <-chan struct{} { return s.seen }
-
 // Posts is every request as "METHOD /path" with its token, session,
 // record, handover and name joined to the message's text.
 func (s *Server) Posts() []string {
@@ -117,32 +100,18 @@ func (s *Server) Posts() []string {
 	return append([]string(nil), s.posts...)
 }
 
-// Steps and Models are the prompt step and the model of the messages, in
-// order.
+// Steps is the prompt step of the messages, in order.
 func (s *Server) Steps() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.steps...)
 }
 
-func (s *Server) Models() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string(nil), s.models...)
-}
-
-// Briefs and Proofs are the raw bodies of the brief pushes and the proof
-// lists.
+// Briefs is the raw body of the brief pushes.
 func (s *Server) Briefs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.briefs...)
-}
-
-func (s *Server) Proofs() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string(nil), s.proofs...)
 }
 
 // Tools is every workspace ask as the tool's name with its JSON arguments.
@@ -150,13 +119,6 @@ func (s *Server) Tools() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.tools...)
-}
-
-// Auths is the Authorization header of every request.
-func (s *Server) Auths() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string(nil), s.auth...)
 }
 
 func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
@@ -172,22 +134,13 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	s.mu.Lock()
-	s.auth = append(s.auth, req.Header.Get("Authorization"))
 	s.posts = append(s.posts, req.Method+" "+req.URL.Path+" "+in.Text+in.Token+in.Session+in.Record+in.Handover+in.Name)
 	switch req.URL.Path {
 	case "/brief":
 		s.briefs = append(s.briefs, string(b))
-	case "/proofs":
-		s.proofs = append(s.proofs, string(b))
 	case "/message":
 		s.steps = append(s.steps, in.Step)
-		s.models = append(s.models, in.Model)
-		select {
-		case s.seen <- struct{}{}:
-		default:
-		}
 	}
-	status := s.status
 	onTool := s.onTool
 	onPush := s.onPush
 	onWip := s.onWip
@@ -220,5 +173,5 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write(bundle)
 		return
 	}
-	w.WriteHeader(status)
+	w.WriteHeader(http.StatusNoContent)
 }
