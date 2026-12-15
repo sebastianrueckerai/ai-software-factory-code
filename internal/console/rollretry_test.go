@@ -1,5 +1,3 @@
 package console
 
-import ()
-
 const ()

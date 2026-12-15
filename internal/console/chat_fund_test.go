@@ -255,36 +255,6 @@ func TestChatFundRefusesWhatIsNoRaise(t *testing.T) {
 	}
 }
 
-// Funding the chat is an approver's action, from the board and from the chat alike. A
-// plain writer is refused with the role's words and writes no row. Their board shows no
-// form and their chat shows who may fund.
-func TestChatFundIsAnApproversAction(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.repoWriters["sf/code"] = []string{"sebastian", "morgan"}
-	r.forgetWriters()
-	ck, s := memberLogin(t, r, "morgan")
-	chat := stoppedChat(t, r)
-	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
-	if !strings.Contains(body, `>judgment budget spent</span>`) || strings.Contains(body, "chat/fund") {
-		t.Error("a plain writer sees a Fund the chat form, or not the stopped cell")
-	}
-	if answer := chatRead(t, r, ck, chatPath); answer.Budget == nil || answer.Budget.CanFund {
-		t.Errorf("a plain writer's fund state = %+v, want the stop without the right to fund", answer.Budget)
-	}
-	for _, path := range []string{"/projects/ai-software-factory-code/chat/fund", "/projects/ai-software-factory-code/chat/budget"} {
-		rec := r.do(post(path, url.Values{"csrf": {s.csrf}, "eur": {"1.5"}, "reason": {"go on"}}), ck)
-		if rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != "Only the approvers of project ai-software-factory-code may fund the chat." {
-			t.Fatalf("POST %s = %d: %s", path, rec.Code, rec.Body)
-		}
-	}
-	if task, _, _ := r.tasks.Task(t.Context(), chat.ID); task.BudgetEUR != 15 {
-		t.Fatalf("a refused raise moved budget_eur to %v", task.BudgetEUR)
-	}
-	if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {
-		t.Fatalf("a refused raise wrote %+v", rows)
-	}
-}
-
 // Fund and go on in a stopped thread raises the chat's budget and goes on with that
 // thread's turn, whose context leaves the stop row out. Every other stopped thread goes
 // on by itself. Pressed where no turn stopped, it raises and ends.

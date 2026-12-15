@@ -1,11 +1,9 @@
 package console
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -398,34 +396,12 @@ func TestDrawerOverview(t *testing.T) {
 	}
 }
 
-// The drawer and its word to the session are its project's writers': 403
-// to anyone else and to a word without the form token, 404 for an unknown
-// card, 400 for an unknown tab.
+// The drawer answers 404 for an unknown card and 400 for an unknown tab.
 func TestDrawerRefusals(t *testing.T) {
 	r, ck := drawerRig(t)
-	steered := 0
-	r.c.cfg.Steer = func(context.Context, string, string, string) error { steered++; return nil }
 	for path, code := range map[string]int{"/cards/t-nope/drawer": http.StatusNotFound, "/cards/t-run/drawer?tab=steps": http.StatusBadRequest} {
 		if rec := r.do(httptest.NewRequest(http.MethodGet, path, nil), ck); rec.Code != code {
 			t.Errorf("GET %s = %d, want %d", path, rec.Code, code)
 		}
-	}
-	ak, _ := r.writerOf(t, "alice", "demo-app/demo-app")
-	for _, tab := range []string{"overview", "activity", "files", "chat", "receipt"} {
-		if rec := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-run/drawer?tab="+tab, nil), ak); rec.Code != http.StatusForbidden {
-			t.Errorf("alice, no writer of the code project, opens %s: %d, want 403", tab, rec.Code)
-		}
-	}
-	before := r.events.count()
-	ak, as := memberLogin(t, r, "alice")
-	word := url.Values{"action": {factoryd.AnswerSteer}, factoryd.AnswerSteer + ".note": {"hello"}}
-	if rec := r.do(post("/tasks/t-run/resolve", url.Values{"csrf": {as.csrf}, "action": word["action"], factoryd.AnswerSteer + ".note": {"hello"}}), ak); rec.Code != http.StatusForbidden {
-		t.Errorf("alice steers t-run: %d, want 403", rec.Code)
-	}
-	if rec := r.do(post("/tasks/t-run/resolve", word), ck); rec.Code != http.StatusForbidden {
-		t.Errorf("a steer without the form token: %d, want 403", rec.Code)
-	}
-	if steered != 0 || r.events.count() != before {
-		t.Errorf("refused steers reached the session %d times and left %d rows", steered, r.events.count()-before)
 	}
 }

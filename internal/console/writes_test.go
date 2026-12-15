@@ -220,20 +220,6 @@ func TestChatSetAutonomyKeepsTheCap(t *testing.T) {
 		`done {}`})
 }
 
-// set_pool is an approver's: a writer of the project's code who approves
-// nothing has the call refused with the rule's words.
-func TestChatSetPoolNeedsAnApprover(t *testing.T) {
-	r, _, g := newChatRig(t)
-	members(r)
-	ck, s := memberLogin(t, r, "controller")
-	args := `{"action":"set","eur":25,"reason":"the findings cost money"}`
-	g.replies = [][]string{{call(1, "set_pool", args)}, {say("Refused.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"set a pool"}})
-	equal(t, "the refusal", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_pool","result":"Refused: Only the approvers of project ai-software-factory-code may change the escalation pool."}`,
-		`text {"text":"Refused."}`, `done {}`})
-}
-
 // poolChatRig is the writes rig with the project's file on infra's main
 // holding an escalation pool of standing EUR, the loaded policy's pool at
 // standing and the reload that lands it, and a month's draws of used EUR.

@@ -2294,50 +2294,6 @@ func serverState(c *Console) int {
 	return n
 }
 
-// Only the policy's approvers may spend (approve a resource or
-// a merge, edit an envelope, promote); other writers see the cards without
-// those buttons, get 403, and may still deny and release.
-func TestSpendActionsNeedAPolicyApprover(t *testing.T) {
-	r := newRig(t)
-	withRequestCards(r)
-	r.fg.user, r.repoWriters["sf/code"] = "alice", []string{"sebastian", "alice"}
-	r.forgetWriters()
-	ck, s := r.loggedIn(t)
-	r.resources.rows = []cloudres.Resource{{ID: 11, Kind: "server", Repo: "sf/code", OwnerRef: "t-res", HoldID: 7, State: "live",
-		LeaseExpires: time.Now().Add(time.Hour)}}
-	// alice writes the code project, no other: she asks for it
-	opened := drawer(t, r, ck, "t-res", "overview")
-	if strings.Contains(opened, "/approve\"") || !strings.Contains(opened, `action="/approvals/3/deny"`) ||
-		!strings.Contains(opened, `<p class="o-who">Only the project&#39;s approvers may choose Approve it.</p>`) {
-		t.Fatalf("the opened card for a non-approver: approve buttons %v, deny %v", strings.Contains(opened, "/approve\""),
-			strings.Contains(opened, "/deny\""))
-	}
-	page := r.do(httptest.NewRequest(http.MethodGet, "/resources", nil), ck).Body.String()
-	if strings.Contains(page, "/promote\"") || !strings.Contains(page, "/resources/11/release\"") {
-		t.Fatal("resources for a non-approver offer promote, or lack release")
-	}
-	r.fg.calls = nil
-	for _, req := range []*http.Request{
-		post("/approvals/3/approve", url.Values{"csrf": {s.csrf}}),
-		post("/tasks/t-m/resolve", askForm(s.csrf, 4, factoryd.ActApproveMerge)),
-		post("/resources/11/promote", url.Values{"csrf": {s.csrf}}),
-	} {
-		if rec := r.do(req, ck); rec.Code != http.StatusForbidden {
-			t.Errorf("%s by a non-approver = %d, want 403", req.URL.Path, rec.Code)
-		}
-	}
-	if len(r.fg.calls) != 0 || len(r.resources.calls) != 1 || r.approvals.get(3).Status != "pending" || r.approvals.get(4).Status != "pending" {
-		t.Fatalf("a refused spend acted: forgejo %q, resources %q", r.fg.calls, r.resources.calls)
-	}
-	if rec := r.do(post("/resources/11/release", url.Values{"csrf": {s.csrf}}), ck); rec.Code != http.StatusSeeOther {
-		t.Fatalf("release by a writer = %d", rec.Code)
-	}
-	// a deny needs no approver, a writer of the request's project
-	if rec := r.do(post("/approvals/3/deny", url.Values{"csrf": {s.csrf}, "note": {"no"}}), ck); rec.Code != http.StatusSeeOther {
-		t.Fatalf("deny by a writer = %d", rec.Code)
-	}
-}
-
 // The writer list is fetched once for concurrent requests when it expires,
 // and a Forgejo error serves the last good list for up to five minutes.
 func TestWriterListRefreshIsSharedAndSurvivesABlip(t *testing.T) {

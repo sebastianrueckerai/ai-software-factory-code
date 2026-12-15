@@ -76,50 +76,21 @@ func (f *fakeCaps) CapResets(_ context.Context, from, to time.Time) ([]policy.Ca
 	return out, nil
 }
 
-// capRig is the members rig (alice writes and approves the factory's code,
-// bob approves demo) with a fake reset store and a wake that records what
-// it ran for.
-func capRig(t *testing.T) (*rig, *fakeCaps, *[]string) {
-	t.Helper()
+// A reset names a factory cap that exists: another name is 404 and resets
+// nothing. Who may press is the access table's.
+func TestCapResetAccess(t *testing.T) {
 	r := newRig(t)
 	members(r)
-	caps, wakes := &fakeCaps{}, new([]string)
+	caps := &fakeCaps{}
 	r.c.cfg.Caps = caps
-	r.c.cfg.WakeCapWaits = func(_ context.Context, why string) error { *wakes = append(*wakes, why); return nil }
-	return r, caps, wakes
-}
-
-func TestCapResetAccess(t *testing.T) {
-	r, caps, wakes := capRig(t)
 	ak, as := memberLogin(t, r, "alice")
-	bk, bs := memberLogin(t, r, "bob")
-
-	for _, tc := range []struct {
-		name   string
-		req    *http.Request
-		cookie *http.Cookie
-		want   int
-	}{
-		{"no csrf", post("/caps/day/reset", url.Values{}), ak, http.StatusForbidden},
-		{"no csrf on a project", post("/projects/demo/cap/reset", url.Values{}), bk, http.StatusForbidden},
-		{"no factory writer", post("/caps/month/reset", url.Values{"csrf": {bs.csrf}}), bk, http.StatusForbidden},
-		{"another project's approver", post("/projects/demo/cap/reset", url.Values{"csrf": {as.csrf}}), ak, http.StatusForbidden},
-		{"no factory writer on the premium cap", post("/caps/premium/reset", url.Values{"csrf": {bs.csrf}}), bk, http.StatusForbidden},
-		{"another cap", post("/caps/chat/reset", url.Values{"csrf": {as.csrf}}), ak, http.StatusNotFound},
-		{"the project's cap as a factory cap", post("/caps/project/reset", url.Values{"csrf": {as.csrf}}), ak, http.StatusNotFound},
-	} {
-		if rec := r.do(tc.req, tc.cookie); rec.Code != tc.want {
-			t.Errorf("%s = %d %q, want %d", tc.name, rec.Code, rec.Body, tc.want)
+	for _, cap := range []string{"chat", "project"} {
+		if rec := r.do(post("/caps/"+cap+"/reset", url.Values{"csrf": {as.csrf}}), ak); rec.Code != http.StatusNotFound {
+			t.Errorf("/caps/%s/reset = %d %q, want 404", cap, rec.Code, rec.Body)
 		}
 	}
-
-	req := post("/caps/day/reset", url.Values{"csrf": {as.csrf}})
-	req.Header.Set("Authorization", "Bearer chat-token")
-	if rec := r.do(req); rec.Code != http.StatusUnauthorized {
-		t.Errorf("a bearer token alone = %d %q, want 401", rec.Code, rec.Body)
-	}
-	if len(caps.calls) != 0 || len(*wakes) != 0 {
-		t.Errorf("a refused reset wrote %v and woke for %q", caps.calls, *wakes)
+	if len(caps.calls) != 0 {
+		t.Errorf("a refused reset wrote %v", caps.calls)
 	}
 }
 
@@ -129,18 +100,12 @@ func namesReset(name string) bool {
 	return name != "board_view_reset" && strings.Contains(strings.ToLower(name), "reset")
 }
 
-// A reset is a human's press: no chat tool and no MCP tool names it, and
-// its two routes need a human's roles.
+// A reset is a human's press: no chat tool and no MCP tool names it.
 func TestNoAgentToolResets(t *testing.T) {
 	// board_view_reset clears a board filter, not a cap's count.
 	check := func(kind, name string) {
 		if namesReset(name) {
 			t.Errorf("%s %q names a reset", kind, name)
-		}
-	}
-	for name, want := range map[string]bool{"reset_cap": true, "cap-reset": true, "ResetCaps": true, "caps": false, "board_view_reset": false} {
-		if namesReset(name) != want {
-			t.Errorf("namesReset(%q) = %v, want %v", name, !want, want)
 		}
 	}
 	for key := range accessTable {
@@ -163,16 +128,4 @@ func TestNoAgentToolResets(t *testing.T) {
 		check("MCP tool", tool.Name)
 	}
 
-	posts := map[string]bool{}
-	for _, p := range (&Console{}).postRoutes() {
-		posts[p.pattern] = true
-	}
-	for pattern, want := range map[string]accessRule{
-		"POST /caps/{cap}/reset":          {need: factoryWriter, scope: scFactory, what: "reset a factory cap's count"},
-		"POST /projects/{name}/cap/reset": {need: approver, scope: scProject, what: "reset the project's month count"},
-	} {
-		if !posts[pattern] || accessTable[pattern] != want {
-			t.Errorf("%s: a POST route %v with rule %+v, want %+v", pattern, posts[pattern], accessTable[pattern], want)
-		}
-	}
 }

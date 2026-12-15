@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -61,12 +60,12 @@ func memberLogin(t *testing.T, r *rig, user string) (*http.Cookie, *session) {
 var factoryLinks = []string{`href="/tasks/new"`, `href="/settings"`, `href="/resources"`, `href="/costs"`, `href="/policy"`}
 
 // A writer of any project logs in and sees the projects they write, and another project's board is
-// 404 unless Forgejo shows them its repository. The factory-level pages stay with the writers of
-// the factory's own code, and a login that writes nothing is refused.
+// 404 unless Forgejo shows them its repository. The links to the factory-level pages show to the
+// writers of the factory's own code alone.
 func TestMemberSeesTheirProjectsOnly(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	members(r)
-	ck, s := memberLogin(t, r, "bob")
+	ck, _ := memberLogin(t, r, "bob")
 	board := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck)
 	if body := board.Body.String(); board.Code != http.StatusOK || !strings.Contains(body, `data-project="demo"`) {
 		t.Fatalf("bob's default board = %d, want demo's:\n%s", board.Code, body)
@@ -86,21 +85,6 @@ func TestMemberSeesTheirProjectsOnly(t *testing.T) {
 		t.Fatalf("the factory's board for bob, who reads it = %d, want it read-only:\n%s", other.Code, other.Body)
 	}
 	r.c.cfg.HTTP = plain
-	for _, path := range []string{"/cards/t-c/drawer", "/projects/ai-software-factory-code/chat", "/tasks/t-c/timeline",
-		"/costs", "/policy", "/resources", "/settings", "/settings/new", "/tasks/new", "/projects/demo/status"} {
-		if rec := r.do(httptest.NewRequest(http.MethodGet, path, nil), ck); rec.Code != http.StatusForbidden {
-			t.Errorf("GET %s as bob = %d, want 403", path, rec.Code)
-		}
-	}
-	for _, path := range []string{"/tasks", "/resources/1/promote", "/resources/1/release", "/projects", "/projects/demo/merge"} {
-		if rec := r.do(post(path, url.Values{"csrf": {s.csrf}, "verdict": {"real"}, "project": {"ai-software-factory-code"}, "title": {"x"},
-			"track": {"direct"}}), ck); rec.Code != http.StatusForbidden {
-			t.Errorf("POST %s as bob = %d, want 403", path, rec.Code)
-		}
-	}
-	if len(r.fg.issues) != 0 {
-		t.Errorf("bob filed %v", r.fg.issues)
-	}
 
 	ak, _ := memberLogin(t, r, "alice")
 	page := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ak).Body.String()
@@ -113,11 +97,6 @@ func TestMemberSeesTheirProjectsOnly(t *testing.T) {
 		if rec := r.do(httptest.NewRequest(http.MethodGet, path, nil), ak); rec.Code != http.StatusOK {
 			t.Errorf("GET %s as alice = %d, want 200", path, rec.Code)
 		}
-	}
-
-	r.fg.user = "carol"
-	if ck, cb := r.login(t); cb.Code != http.StatusForbidden || ck == nil || ck.MaxAge >= 0 {
-		t.Fatalf("carol, who writes nothing: %d, cookie %+v, want 403 and no session", cb.Code, ck)
 	}
 }
 

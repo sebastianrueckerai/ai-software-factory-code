@@ -1,7 +1,5 @@
 package console
 
-import ()
-
 // cardKept ends a refusal of a chat's new_card call, which keeps the card.
 const cardKept = " The card is kept. A call without `title` and `body` retries it with the fields you send laid over it."
 

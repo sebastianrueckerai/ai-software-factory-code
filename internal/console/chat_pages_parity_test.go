@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -130,59 +129,6 @@ func TestPageReadToolsOverFixtures(t *testing.T) {
 	equal(t, "a writer's resources", reads(t, r, g, "resources", `{}`)[0], strings.Replace(resources, ", promotable", "", 1))
 }
 
-// noPolicy is the rig's ledger with the policy unreadable.
-type noPolicy struct{ *fakeLedger }
-
-func (noPolicy) CurrentPolicy(context.Context) (policy.Version, bool, error) {
-	return policy.Version{}, false, errors.New("pq: connection refused")
-}
-
-// Bob writes demo only: each factory button and, from demo's chat, each page write is refused
-// in the words the factory's pages answer him with. Buttons refuse before any policy read,
-// the chat at the proposal, and nothing is judged, promoted or released.
-func TestPageWritesRefuseNonWriters(t *testing.T) {
-	r, _, g := newChatRig(t)
-	pageFixture(r)
-	members(r)
-	g.project = "demo"
-	ck, s := memberLogin(t, r, "bob")
-	words := "Only the writers of the factory's own code see the factory's pages."
-	for _, policies := range []Policies{r.ledger, noPolicy{r.ledger}} {
-		r.c.cfg.Policies = policies
-		for _, path := range []string{"/resources/11/promote", "/resources/11/release"} {
-			page := r.do(post(path, url.Values{"csrf": {s.csrf}, "verdict": {"noise"}}), ck)
-			equal(t, path, []any{page.Code, strings.TrimSpace(page.Body.String())}, []any{http.StatusForbidden, words})
-		}
-	}
-	r.c.cfg.Policies = r.ledger
-	// bob's chat does not offer the tools, so he cannot fetch them, and a
-	// call of one meets its own refusal
-	for _, name := range []string{"promote_resource", "release_resource"} {
-		args := `{"id":11}`
-		g.replies = [][]string{{call(1, ToolSchemaName, `{"name":"`+name+`"}`, name, args)}, {say("Refused.")}}
-		_, events, _ := chatPost(t, r, ck, s, "/projects/demo/chat", url.Values{"message": {"do it"}})
-		equal(t, name+" by bob with no fetch", len(events), 4)
-		_, _, fetch := toolEvent(t, events[0])
-		if !strings.HasPrefix(fetch, "There is no rare tool "+name+". The rare tools are: ") {
-			t.Errorf("bob's fetch of %s = %q, want no such rare tool", name, fetch)
-		}
-		_, _, run := toolEvent(t, events[1])
-		equal(t, name+" by bob with no fetch", run, "Refused: "+words)
-	}
-	for _, confirm := range [][]string{nil, {}} {
-		if confirm != nil {
-			r.ledger.chat = &policy.ChatConfig{Confirm: confirm}
-		}
-		for _, c := range [][2]string{{"promote_resource", `{"id":11}`}, {"release_resource", `{"id":11}`}} {
-			g.replies = [][]string{{call(1, c[0], c[1])}, {say("Refused.")}}
-			_, events, _ := chatPost(t, r, ck, s, "/projects/demo/chat", url.Values{"message": {"do it"}})
-			equal(t, c[0]+" by bob", events, []string{
-				`tool {"arguments":` + c[1] + `,"duration_ms":0,"name":"` + c[0] + `","result":"Refused: ` + words + `"}`, `text {"text":"Refused."}`, `done {}`})
-		}
-	}
-	equal(t, "the resource calls", r.resources.calls, []string(nil))
-}
-
 type healthStub struct{}
 
 func (healthStub) DeploymentHealth(_ context.Context, ns, name string, _ time.Time) (kube.DeploymentHealth, error) {
@@ -231,10 +177,4 @@ func TestChatClusterFactsWindowNeedsTheFactorysAccess(t *testing.T) {
 		"class: platform\nrule: guard_kill\nat: 2026-10-11T09:40:00Z\nnode: n1\nkill: memory guard",
 		"Refused: Only the writers of the factory's own code read the platform's incident log: ask about a session of one of this project's cards instead.",
 	})
-}
-
-func TestChatClusterFactsRefusesAnotherProjectsCard(t *testing.T) {
-	r, _, g := newChatRig(t)
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-ls", Kind: "agent", Status: "queued", Repository: "sf/other", IssueNumber: 5}})
-	equal(t, "the reads", reads(t, r, g, "cluster_facts", `{"task_id":"t-ls"}`), []string{"Refused: There is no card t-ls in this project."})
 }

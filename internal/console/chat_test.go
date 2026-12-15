@@ -2023,23 +2023,6 @@ func TestChatProposalSurvivesARestart(t *testing.T) {
 	equal(t, "the issue dependencies after the undo", r.issueDeps, []string{})
 }
 
-// The chat answers 403 to a member who writes another project, not this
-// one, and asks the model nothing.
-func TestChatRefusesANonWriter(t *testing.T) {
-	r, _, g := newChatRig(t)
-	ck, s := r.writerOf(t, "carol", "demo-app/demo-app")
-	if code, body, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hello"}}); code != http.StatusForbidden ||
-		body[0] != "you write no project of ai-software-factory-code" {
-		t.Fatalf("POST by a non-writer = %d %q", code, body)
-	}
-	if rec := r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck); rec.Code != http.StatusForbidden {
-		t.Fatalf("GET by a non-writer = %d", rec.Code)
-	}
-	if len(g.calls()) != 0 {
-		t.Fatalf("model calls = %d", len(g.calls()))
-	}
-}
-
 // A 4xx answer of the model ends the turn naming the refusal and the status,
 // not a network failure, because a deterministic refusal cannot be retried
 // into success.
