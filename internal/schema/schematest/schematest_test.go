@@ -57,6 +57,44 @@ func TestDSNIsEmptyAgainInTheNextRunOfItsTest(t *testing.T) {
 	}
 }
 
+// Empty's databases are copies of one migrated template: a second one
+// holds the same tables and the same migration records, stamped when the
+// template was migrated. A call empties what the test before wrote and
+// gives the rows the migrations seeded back.
+func TestEmptyCopiesOneMigratedTemplate(t *testing.T) {
+	open := func(name string) *sql.DB {
+		db, err := sql.Open("pgx", schematest.Empty(t, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		return db
+	}
+	read := func(db *sql.DB, query string) (s string) {
+		if err := db.QueryRow(query).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	const shape = `SELECT (SELECT string_agg(tablename, ',' ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public')
+		|| (SELECT string_agg(name || applied_at::text, ',' ORDER BY name) FROM schema_migrations)`
+	const state = `SELECT concat_ws(';', (SELECT count(*) FROM tasks), (SELECT json_agg(c) FROM freeze_cursor c),
+		(SELECT string_agg(name, ',' ORDER BY name) FROM projects))`
+	first, second := open("schematest_first"), open("schematest_second")
+	if a, b := read(first, shape), read(second, shape); a != b || !strings.Contains(a, "tasks") {
+		t.Fatalf("the copies differ or miss the tasks table:\n%.300s\n%.300s", a, b)
+	}
+	seeded := read(first, state)
+	if _, err := first.Exec(`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, track) VALUES ('t1', 5, 0, 'running', 'o/app', 'direct');
+		UPDATE freeze_cursor SET cursor = cursor + 7; DELETE FROM projects`); err != nil {
+		t.Fatal(err)
+	}
+	open("schematest_first")
+	if got := read(first, state); got != seeded || !strings.HasPrefix(got, "0;") {
+		t.Fatalf("after Empty: %s, want %s", got, seeded)
+	}
+}
+
 // A database's name carries the hash of its package directory, and a long name gives way to
 // Postgres's 63 bytes, not the hash.
 func TestDatabaseNameKeepsThePackageHash(t *testing.T) {
