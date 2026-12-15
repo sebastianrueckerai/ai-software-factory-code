@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -456,4 +457,124 @@ func dependsOn(numbers ...int64) []map[string]any {
 		out = append(out, map[string]any{"number": n, "state": "open", "repository": map[string]any{"owner": "sf", "name": "code"}})
 	}
 	return out
+}
+
+// A tool no confirm names runs at once with its undo token, and the stream
+// carries the turn's events in order. The undo restores the old state once.
+// The conversation keeps every call with its result, so the next turn replays.
+func TestChatAppliedWithUndo(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	before := r.events.count()
+	g.replies = [][]string{
+		{say("Let me look."), fetchCall(1, "board", "{}")},
+		{say("Setting it."), fetchCall(3, "set_accent", `{"task_id":"t-m","accent":"blue"}`)},
+		{say("Done.")},
+	}
+	sent := time.Now()
+	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"mark #5 blue"}})
+	answered := time.Now()
+	if len(events) != 9 {
+		t.Fatalf("stream length = %d, want 9; events: %v", len(events), events)
+	}
+	equal(t, "stream text before board", events[0], `text {"text":"Let me look."}`)
+	equal(t, "the board's fetch", events[1], schemaEvent(t, r, "ai-software-factory-code", "board"))
+	if !strings.HasPrefix(events[2], `tool {"arguments":{},"duration_ms":0,"name":"board","result":"`+defaultPoolRead()+`.\nOpen cards:\nNeeds you (2):`) {
+		t.Errorf("board tool line prefix mismatch: %s", events[2])
+	}
+	equal(t, "stream after board", events[3:], []string{
+		`text {"text":"Setting it."}`,
+		schemaEvent(t, r, "ai-software-factory-code", "set_accent"),
+		`tool {"arguments":{"task_id":"t-m","accent":"blue"},"duration_ms":0,"name":"set_accent","result":"The accent of #5 is set."}`,
+		`applied {"result":"The accent of #5 is set.","tool":"set_accent","undo":"TOKEN"}`,
+		`text {"text":"Done."}`, `done {}`})
+	accentSet := func(accent string) kernel.Event {
+		return kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventAccentSet, Detail: map[string]any{"accent": accent}}
+	}
+	chatRows(t, r.events, before, "sebastian", accentSet("blue"))
+	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "blue" {
+		t.Fatalf("accent = %q", k.Accent)
+	}
+	chat.mu.Lock()
+	undos := 0
+	for _, p := range chat.proposals {
+		if p.Token != tokens[0] {
+			continue
+		}
+		undos++
+		if p.Kind != "undo" || p.ExpiresAt.Before(sent.Add(30*time.Minute)) || p.ExpiresAt.After(answered.Add(30*time.Minute)) {
+			t.Errorf("the undo row = %s expiring %v, want an undo for 30 minutes from the call", p.Kind, p.ExpiresAt)
+		}
+	}
+	chat.mu.Unlock()
+	if undos != 1 {
+		t.Fatalf("undo rows under the token = %d, want 1", undos)
+	}
+	_, events, _ = chatPost(t, r, ck, s, chatPath+"/undo/"+tokens[0], nil)
+	equal(t, "undo", events, []string{`tool {"arguments":{},"duration_ms":0,"name":"undo set_accent","result":"The accent of #5 is back to \"\"."}`,
+		`applied {"result":"The accent of #5 is back to \"\".","tool":"set_accent"}`, `done {}`})
+	chatRows(t, r.events, before, "sebastian", accentSet("blue"), accentSet(""))
+	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "" {
+		t.Fatalf("accent after the undo = %q", k.Accent)
+	}
+	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/undo/"+tokens[0], nil); code != http.StatusNotFound {
+		t.Fatalf("a second undo = %d, want 404", code)
+	}
+	chatRows(t, r.events, before, "sebastian", accentSet("blue"), accentSet(""))
+
+	g.replies = [][]string{{say("Fine.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"and now?"}})
+	msgs := messages(t, g.calls()[3])
+	var shape []string
+	for _, m := range msgs[1:] {
+		line := fmt.Sprintf("%v %q", m["role"], m["content"])
+		if calls, ok := m["tool_calls"].([]any); ok {
+			f := calls[0].(map[string]any)["function"].(map[string]any)
+			line += fmt.Sprintf(" calls %v %v %v", calls[0].(map[string]any)["id"], f["name"], f["arguments"])
+		}
+		if id, ok := m["tool_call_id"]; ok {
+			line = fmt.Sprintf("tool %v %q", id, m["content"])
+		}
+		shape = append(shape, line)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := rows[1].ToolCalls[1].ReadAt.UTC().Format("2006-01-02 15:04 UTC")
+	equal(t, "the next turn's conversation", shape, []string{
+		`user "mark #5 blue"`,
+		fmt.Sprintf(`assistant %q calls call_1 tool_schema {"name":"board"}`, earlier("Let me look.")),
+		`tool call_1 "[fetched in an earlier turn: the schema stands in your tool list]"`,
+		`tool call_2 "[read at ` + read + `, 0 min ago, in an earlier turn: its result is left out, as the project may have changed since; call board again for the present]"`,
+		fmt.Sprintf(`assistant %q calls call_3 tool_schema {"name":"set_accent"}`, earlier("Setting it.")),
+		`tool call_3 "[fetched in an earlier turn: the schema stands in your tool list]"`,
+		`tool call_4 "The accent of #5 is set. The human may undo it."`,
+		fmt.Sprintf("assistant %q", earlier("Done.")),
+		fmt.Sprintf("assistant %q", earlier(`Undo of set_accent: The accent of #5 is back to "".`)),
+		`user "and now?"`,
+	})
+	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck)
+	var answer chatGetAnswer
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	got := answer.Messages
+	var roles []string
+	for _, m := range got {
+		roles = append(roles, m.Role+" "+m.Content+fmt.Sprint(len(m.ToolCalls)))
+	}
+	equal(t, "GET", roles, []string{"user mark #5 blue0", "assistant Let me look.2", "assistant Setting it.2", "assistant Done.0",
+		"assistant Undo of set_accent: The accent of #5 is back to \"\".0", "user and now?0", "assistant Fine.0"})
+	equal(t, "the set_accent's fetch", []string{got[2].ToolCalls[0].Name, got[2].ToolCalls[0].Arguments}, []string{ToolSchemaName, `{"name":"set_accent"}`})
+	stored := got[2].ToolCalls[1:]
+	if stored[0].ReadAt.Before(time.Now().Add(-time.Minute)) {
+		t.Errorf("the stored call's ReadAt = %v, want a fresh read", stored[0].ReadAt)
+	}
+	if stored[0].At.Before(time.Now().Add(-time.Minute)) || stored[0].At.After(time.Now()) {
+		t.Errorf("the stored call's at = %v, want the turn's time", stored[0].At)
+	}
+	stored[0].ReadAt, stored[0].At, stored[0].Ms = time.Time{}, time.Time{}, 0
+	equal(t, "the stored call", stored, []factoryd.ChatToolCall{{ID: "call_4", Name: "set_accent",
+		Arguments: `{"task_id":"t-m","accent":"blue"}`, Result: "The accent of #5 is set. The human may undo it."}})
 }

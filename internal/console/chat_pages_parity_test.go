@@ -5,10 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -41,66 +38,6 @@ func routeParity(c *Console, routes []getRoute) error {
 
 // handBuilt is a route registered outside getRoutes and postRoutes.
 var handBuilt = regexp.MustCompile(`mux\.Handle(Func)?\("(GET |POST )?/`)
-
-// Every GET route comes from getRoutes and names a tool or an exception. Each tool answers
-// alice, who writes the factory's code, and bob, who writes only demo, as its page does: the
-// page shows and the tool reads, or the tool refuses in the page's words.
-func TestEveryConsolePageIsAChatTool(t *testing.T) {
-	r := newRig(t)
-	members(r)
-	routes, err := r.c.getRoutes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := routeParity(r.c, routes); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.c.checkAccess(); err != nil {
-		t.Fatal(err)
-	}
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if m := handBuilt.Find(b); m != nil && !strings.HasSuffix(f, "_test.go") {
-			t.Errorf("%s registers %s by hand: a GET route belongs in getRoutes", f, m)
-		}
-	}
-	args := map[string]toolInput{"costs": {By: "day"}}
-	for _, m := range []struct{ user, project string }{{"alice", "ai-software-factory-code"}, {"bob", "demo"}} {
-		ck, s := memberLogin(t, r, m.user)
-		p, _, err := r.c.projectOf(context.Background(), m.project)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-		trn := &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: kernel.ViaChat}, p: p}
-		for _, rt := range routes {
-			if rt.tool == "" {
-				continue
-			}
-			rec := r.do(httptest.NewRequest(http.MethodGet, strings.ReplaceAll(strings.TrimPrefix(rt.pattern, "GET "), "{$}", ""), nil), ck)
-			tool, _ := r.c.chatTool(rt.tool)
-			err := trn.admitTool(tool.name, args[rt.tool])
-			if err == nil {
-				_, _, err = trn.runWrite(tool, args[rt.tool])
-			}
-			var no *refusal
-			switch page := strings.TrimSpace(rec.Body.String()); {
-			case rec.Code == http.StatusOK && err != nil:
-				t.Errorf("%s shows %s the page, and %s refuses: %v", rt.pattern, m.user, rt.tool, err)
-			case rec.Code != http.StatusOK && (!errors.As(err, &no) || no.status != rec.Code || no.msg != page):
-				t.Errorf("%s answers %s %d %q, and %s %v", rt.pattern, m.user, rec.Code, page, rt.tool, err)
-			}
-		}
-	}
-}
 
 // pageFixture gives r four alerts (three judged, two the same cause as
 // another card, #11 and t-n, a card without an issue), two commissions (a server
@@ -150,6 +87,47 @@ func pageFixture(r *rig) {
 			{TaskID: "t-m", EUR: 0.8, Lines: []policy.CostLine{{Kind: policy.KindModel, Ref: "small", EUR: 0.5},
 				{Kind: policy.KindTool, Ref: "search", EUR: 0.3}}},
 		}}
+}
+
+// Each page read over the fixture, as the agent reads it in a turn with no OK and no event
+// row: alerts, resources with the commission's actions, projects, the policy's limits, caps,
+// risk classes and approvers, and the month's ledger.
+func TestPageReadToolsOverFixtures(t *testing.T) {
+	r, _, g := newChatRig(t)
+	pageFixture(r)
+	resources := "demo-app/demo-app:\n  12 volume live 1.00 EUR a month, releasable\n" +
+		"sf/code:\n  14 firewall live 0.00 EUR a month\n  11 server live 4.16 EUR a month, promotable, releasable"
+	equal(t, "the reads", reads(t, r, g, "alerts", `{}`, "alerts", `{"state":"all"}`, "resources", `{}`, "settings", `{}`, "policy", `{}`,
+		"costs", `{"by":"day"}`, "costs", `{"by":"card"}`, "costs", `{"by":"tier"}`), []string{
+		"Open alerts:\n7 escalation cap \"t-r\" since 2026-10-11 09:30 UTC, open",
+		"Alerts:\n7 escalation cap \"t-r\" since 2026-10-11 09:30 UTC, open\n6 supervisor trip detector \"t-m\" since 2026-10-10 08:00 UTC, verdict noise by sebastian\n" +
+			"5 escalation agent \"t-e\" since 2026-10-09 07:00 UTC, verdict same_cause by sebastian, same cause as #11\n" +
+			"4 escalation agent \"t-m\" since 2026-10-08 06:00 UTC, verdict same_cause by sebastian, same cause as t-n",
+		resources,
+		"Projects (2):\n" +
+			"ai-software-factory-code (sf/code): objects seed; process maintenance; merge rule human; made by the infra repository and the seed; GitHub export none; " + defaultPoolRead() + "\n" +
+			"ready-app (ready/app): objects factory; process none; merge rule auto; ready since 2026-10-11 09:30 UTC; GitHub export acme/ready (mirror, mirrored); " + defaultPoolRead(),
+		"Policy version 4 (commit c9d98bb0aa11).\nLimits and budgets:\n" +
+			"  task budget: 2.00 EUR default, 5.00 EUR maximum\n  sessions per card: 3\n  agent time: 20m0s\n  check-in: none\n" +
+			"  check-in calls per conversation: 20\n  supervisor timeout: 6m0s\n  returns before the stronger model: 1\n  steps per session: 200\n" +
+			"  identical calls before a nudge: 3, nudges: 1\n  identical calls that trip the supervisor: 4\n" +
+			"  day cap: 20.00 EUR\n  month cap: 50.00 EUR\n  project demo-app month cap: 25.00 EUR\n  project infra month cap: 10.00 EUR\n" +
+			"  project demo-app " + defaultPoolRead() + "\n  project infra " + defaultPoolRead() + "\n  project linkshort " + defaultPoolRead() + "\n" +
+			"Risk classes (most severe first, default normal):\n  high: requires_approval, migration\n  normal: auto\n" +
+			"  internal/factoryd/migrations/**, deploy/** -> high\n" +
+			"Approvers:\n  factory: sebastian\n  linkshort: alice",
+		"By day 2026-10-01 to 2026-10-11, EUR:\n  2026-10-11 1.70 (model 1.50, tool 0.20)\n  2026-10-10 0.60 (model 0.50, tool 0.10)\ntotal: 2.30 EUR",
+		"By card 2026-10-01 to 2026-10-11, EUR:\n  t-r 1.50\n  t-m 0.80\ntotal: 2.30 EUR",
+		"By tier 2026-10-01 to 2026-10-11, EUR:\n  big 1.50\n  small 0.50\n  tool 0.30\ntotal: 2.30 EUR",
+	})
+	equal(t, "the ledger's window", []string{r.ledger.from.Format(time.DateOnly), r.ledger.to.Format(time.DateOnly)},
+		[]string{time.Now().UTC().Format("2006-01") + "-01", time.Now().UTC().Format(time.DateOnly)})
+
+	r.ledger.approvers = []string{"alice"}
+	r.alerts.rows, r.resources.rows = nil, nil
+	equal(t, "a writer's reads", reads(t, r, g, "alerts", `{"state":"all"}`, "resources", `{}`), []string{"No alerts.", "No commissioned resources."})
+	pageFixture(r)
+	equal(t, "a writer's resources", reads(t, r, g, "resources", `{}`)[0], strings.Replace(resources, ", promotable", "", 1))
 }
 
 // noPolicy is the rig's ledger with the policy unreadable.

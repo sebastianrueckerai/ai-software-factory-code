@@ -5,11 +5,51 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
+
+// At assisted the agent's own filing runs unconfirmed, and its event row
+// records the decider: the level, the merge rule, the chat task behind it
+// (roadmap 239's recording).
+func TestChatRecordsTheDecider(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card")
+	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
+	args := `{"title":"Fix the feed","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The feed drops items.","acceptance":["The feed keeps its items"],"track":"direct","track_reason":"one bug"}`
+	g.replies = [][]string{{call(1, "new_card", args)}, {say("Filed it.")}}
+	ck, s := r.loggedIn(t)
+	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file the feed bug"}})
+	equal(t, "code", code, 200)
+	applied := `applied {"result":"Filed sf/code#41 on track direct.","tool":"new_card"}`
+	if !slices.Contains(events, applied) {
+		t.Errorf("the stream lacks the applied line: %v", events)
+	}
+	var filed *kernel.Event
+	for i, e := range r.events.all() {
+		if e.Kind == kernel.EventCardFiled && e.IssueNumber == 41 {
+			filed = &r.events.all()[i]
+		}
+	}
+	if filed == nil {
+		t.Fatal("no card_filed row")
+	}
+	if filed.Detail["autonomy"] != "assisted" || filed.Detail["decider"] != "agent" {
+		t.Errorf("detail = %v, want autonomy assisted and decider agent", filed.Detail)
+	}
+	if filed.Detail["merge_rule"] != "human" {
+		t.Errorf("detail merge_rule = %v, want human", filed.Detail["merge_rule"])
+	}
+	if filed.Detail["chat_task"] != factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()) {
+		t.Errorf("detail chat_task = %v, want this month's chat task", filed.Detail["chat_task"])
+	}
+}
 
 // The level control reads the project file with the config token and judges it
 // the loader's way, then the approver commits, opens and merges. One event
