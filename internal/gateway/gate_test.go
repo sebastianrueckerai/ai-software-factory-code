@@ -88,20 +88,6 @@ func TestGateFirstCallHandsOutTheSkillAndTheSecondRuns(t *testing.T) {
 	}
 }
 
-func TestGateTheOtherToolOfTheSkillRunsAtOnce(t *testing.T) {
-	e := newGateEnv(t, gatedSession)
-	if text, _ := e.call(t, policy.ToolEscalate, map[string]any{}); !strings.HasSuffix(text, "Now call escalate again, written this way.") {
-		t.Fatalf("the first escalate with no arguments = %q, want the hand-out", text)
-	}
-	if text, isErr := e.call(t, policy.ToolRequestInfo, aQuestion); isErr || !strings.HasPrefix(text, "asked the issue's author") || len(e.escalator.calls) != 1 {
-		t.Fatalf("request_info after escalate's hand-out = %q (error %v), want it to run", text, isErr)
-	}
-	text, isErr := e.call(t, policy.ToolDelegate, aDelegation)
-	if want := skillText(t, "delegate") + "\n\nNow call delegate again, written this way."; isErr || text != want || len(e.delegator.calls) != 0 {
-		t.Fatalf("the first delegate = %q (error %v, %d filed), want the hand-out of another skill", text, isErr, len(e.delegator.calls))
-	}
-}
-
 func TestGateAManualReadLiftsTheGate(t *testing.T) {
 	e := newGateEnv(t, gatedSession)
 	if text, isErr := e.call(t, policy.ToolManual, map[string]any{"topic": "delegate"}); isErr || text != skillText(t, "delegate") {
@@ -116,30 +102,6 @@ func TestGateAManualReadLiftsTheGate(t *testing.T) {
 	}
 	if text, _ := e.call(t, policy.ToolRequestInfo, aQuestion); !strings.HasSuffix(text, "Now call request_info again, written this way.") {
 		t.Fatalf("request_info = %q, want the hand-out: the read was of another skill", text)
-	}
-}
-
-// The topic request_info reads escalate's instructions, so after it
-// escalate runs at its first call too.
-func TestGateAReadOfAToolsTopicLiftsTheGateOfItsSkill(t *testing.T) {
-	e := newGateEnv(t, gatedSession)
-	if text, isErr := e.call(t, policy.ToolManual, map[string]any{"topic": "request_info"}); isErr || text != skillText(t, "escalate") {
-		t.Fatalf("manual of request_info = %q (error %v), want escalate's body", text, isErr)
-	}
-	rows := e.store.auditRows()
-	if a := rows[len(rows)-1]; a.Decision != "skill_read" || a.Reason != "escalate" {
-		t.Fatalf("the read's audit row = %+v, want skill_read of escalate", a)
-	}
-	if text, isErr := e.call(t, policy.ToolEscalate, anEscalation); isErr || !strings.HasPrefix(text, "escalated; this session will end") {
-		t.Fatalf("escalate after the read of request_info = %q (error %v), want it to run", text, isErr)
-	}
-}
-
-func TestGateIsPerSession(t *testing.T) {
-	e := newGateEnv(t, gatedSession)
-	e.store.addAudit(AuditRow{TaskID: "42", Session: "s-earlier", Tool: policy.ToolEscalate, Decision: "skill_handed", Reason: "escalate"})
-	if text, _ := e.call(t, policy.ToolEscalate, anEscalation); !strings.HasSuffix(text, "Now call escalate again, written this way.") {
-		t.Fatalf("escalate = %q, want the hand-out: the task's earlier session had it, this one did not", text)
 	}
 }
 

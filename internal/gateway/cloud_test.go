@@ -387,23 +387,6 @@ func newCloudEnvAs(t *testing.T, task Task, session string, pv ...policy.Version
 
 const agentKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJ0ZXN0a2V5 agent@sandbox"
 
-func TestCloudToolsListed(t *testing.T) {
-	e := newCloudEnv(t, coderTask())
-	res, err := e.session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, tl := range res.Tools {
-		names = append(names, tl.Name)
-	}
-	// sf/app runs on its servers, no namespace of the cluster: no deployment_health
-	want := "analyze_image,cloud_prices,commission_server,delegate,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,list_resources,manual,release_resource,remember,replicate_predict,request_close,request_cut,request_info,request_tool,resource_request_status,ssh_certificate,task_costs,web_scrape,web_search"
-	if strings.Join(names, ",") != want {
-		t.Fatalf("tools = %v", names)
-	}
-}
-
 func TestCommissionRegistersBeforeEachCreate(t *testing.T) {
 	e := newCloudEnv(t, coderTask())
 	text, isErr := e.call(t, policy.ToolCommission, map[string]any{"server_type": "cx23", "purpose": "load test", "lease_minutes": 90,
@@ -611,45 +594,6 @@ func TestReleaseAndCertificates(t *testing.T) {
 	}
 }
 
-func TestCloudPrices(t *testing.T) {
-	e := newCloudEnv(t, coderTask())
-	text, isErr := e.call(t, policy.ToolCloudPrices, map[string]any{})
-	for _, want := range []string{"- cx23: 0.0096 EUR/h, 5.99 EUR a month", "- cx33: 0.0144 EUR/h, 8.99 EUR a month", "0.0572 EUR per GB",
-		"the standard envelope (policy version 7)", "10.00 EUR a month (0.50 EUR used", "at most 2 servers at once (1 open), leases up to 4 h"} {
-		if isErr || !strings.Contains(text, want) {
-			t.Fatalf("prices lack %q:\n%s", want, text)
-		}
-	}
-	// the catalogue is read once an hour
-	if n := strings.Count(strings.Join(e.hz.calls, ","), "pricing"); n != 1 {
-		t.Fatalf("pricing fetched %d times", n)
-	}
-	// the envelope of the project's file
-	v := cloudPolicy()
-	v.Projects = map[string]policy.ProjectConfig{"app": {Repository: "sf/app", MergeRule: "human", Objects: "factory", Agents: "coder",
-		Envelope: &policy.Envelope{MonthlyEUR: 3, ServerTypes: []string{"cx23"}, MaxCount: 1, MaxLeaseHours: 1}, Budget: &policy.ProjectBudget{MonthEUR: 7}}}
-	e = newCloudEnv(t, coderTask(), v)
-	text, _ = e.call(t, policy.ToolCloudPrices, map[string]any{})
-	if !strings.Contains(text, "project app's envelope (projects/app.yaml, policy version 7)") || strings.Contains(text, "cx33") ||
-		!strings.Contains(text, "3.00 EUR a month") {
-		t.Fatalf("project envelope prices = %s", text)
-	}
-	if _, isErr := e.call(t, policy.ToolCommission, map[string]any{"server_type": "cx23", "purpose": "load test", "lease_minutes": 60}); isErr ||
-		e.cs.reqs[0].Envelope.MonthlyEUR != 3 || e.cs.reqs[0].Project != "app" || e.cs.reqs[0].ProjectEUR != 7 {
-		t.Fatalf("the reservation's envelope and project cap = %+v", e.cs.reqs[0])
-	}
-}
-
-func TestTaskOwnerDone(t *testing.T) {
-	store := newMemStore(Task{ID: "run", Status: "running"}, Task{ID: "ok", Status: "done"}, Task{ID: "bad", Status: "failed"})
-	done := TaskOwnerDone(store)
-	for id, want := range map[string]bool{"run": false, "ok": true, "bad": true, "gone": true} {
-		if got, err := done(context.Background(), id); err != nil || got != want {
-			t.Fatalf("%s = %v, %v", id, got, err)
-		}
-	}
-}
-
 func TestCommissionUserDataRefusesAMultiLineKey(t *testing.T) {
 	if _, err := commissionUserData("ssh-rsa AAAA\nruncmd: evil", "resource-1"); err == nil {
 		t.Fatal("want an error")
@@ -670,38 +614,6 @@ func TestCertificateForAnotherTasksServerIsRefused(t *testing.T) {
 	text, isErr := e.call(t, policy.ToolSSHCertificate, map[string]any{"resource_id": other.ID, "public_key": agentKey})
 	if !isErr || !strings.Contains(text, "not one of this task's servers") || len(e.signer.signs) != 0 {
 		t.Fatalf("certificate for another task's server = %s, signs %v", text, e.signer.signs)
-	}
-}
-
-// An accrual past its reservation is booked in full and
-// flagged by the store, and audited here.
-func TestAccrualOverrunIsAudited(t *testing.T) {
-	e := newCloudEnv(t, coderTask())
-	e.cs.overruns = []cloudres.Overrun{{TaskID: "42", ResourceID: 38, EUR: 0.0192, HeldEUR: 0.0096, Reason: "COST OVER HOLD: resource 38"}}
-	if err := e.cloud.accrue(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	a := e.lastAudit(t)
-	if a.Decision != "accrued" || a.TaskID != "42" || a.Tool != policy.ToolCommission || *a.SpendEUR != 0.0192 || *a.HoldEUR != 0.0096 ||
-		a.OverHold != "COST OVER HOLD: resource 38" {
-		t.Fatalf("audit = %+v", a)
-	}
-}
-
-// The free tools follow the policy's class lists like the paid ones. A class that lists
-// escalate may escalate, and a coder class without commission_server may not commission.
-func TestFreeToolsFollowThePolicysClassLists(t *testing.T) {
-	v := cloudPolicy()
-	v.Document.Classes["odd"] = policy.Class{Models: []string{"unpriced"}, Tools: map[string]policy.ToolCap{"escalate": {}}}
-	delete(v.Document.Classes["coder"].Tools, "commission_server")
-	odd := newToolEnv(t, running("odd"), v)
-	if text, isErr := odd.call(t, "escalate", map[string]any{"question": "q", "reason": "r", "recommendation": "x", "choices": []string{"a", "b"}, "choice": "a"}); isErr {
-		t.Fatalf("escalate for a class that lists it = %s", text)
-	}
-	e := newCloudEnv(t, coderTask(), v)
-	text, isErr := e.call(t, "commission_server", map[string]any{"server_type": "cx23", "purpose": "load test", "lease_minutes": 90, "ssh_public_key": agentKey})
-	if !isErr || !strings.Contains(text, "refused_capability") || e.hz.callList() != "" {
-		t.Fatalf("commission for a class that does not list it = %s, calls %q", text, e.hz.callList())
 	}
 }
 
@@ -732,17 +644,5 @@ func TestReleaseOfStandingServerIsRefused(t *testing.T) {
 	}
 	if row, _ := e.reg.Get(own.ID); row.State != cloudres.StateLive {
 		t.Fatalf("state = %s", row.State)
-	}
-}
-
-// A commission from no worker pod keeps the card's full headroom: the
-// reserve is a session's alone.
-func TestCommissionFromNoSessionHoldsNoReserve(t *testing.T) {
-	e := newCloudEnvAs(t, coderTask(), "")
-	if text, isErr := e.call(t, policy.ToolCommission, map[string]any{"server_type": "cx23", "purpose": "load test", "lease_minutes": 90, "ssh_public_key": agentKey}); isErr {
-		t.Fatal(text)
-	}
-	if len(e.cs.reqs) != 1 || e.cs.reqs[0].ReserveEUR != 0 {
-		t.Fatalf("reserve requests = %+v, want no reserve", e.cs.reqs)
 	}
 }

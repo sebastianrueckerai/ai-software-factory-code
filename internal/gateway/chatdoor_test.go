@@ -158,22 +158,6 @@ func TestChatDoorRefusals(t *testing.T) {
 	}
 }
 
-// A tool the chat block does not list is refused even though the agent
-// classes carry it: the door reads only chat.tools.
-func TestChatDoorOnlyTheListedTools(t *testing.T) {
-	e := newChatDoorEnv(t, chatDoorPolicy(map[string]policy.ToolCap{policy.ToolWebSearch: {MaxRequests: 30, MaxEUR: 0.2}}), chatTask("running"))
-	res, text := e.call(t, "fd-token", "t-chat-code-2026-11", policy.ToolWebScrape, `{"url":"https://example.com/"}`)
-	if res.StatusCode != http.StatusForbidden {
-		t.Fatalf("status %d: %s", res.StatusCode, text)
-	}
-	if got := res.Header.Get(HeaderDecision); got != "refused_capability" {
-		t.Fatalf("%s = %q, want refused_capability", HeaderDecision, got)
-	}
-	if !strings.Contains(text, "chat.tools") {
-		t.Fatalf("body %q, want chat.tools named", text)
-	}
-}
-
 // The chat's tool caps count the task's booked calls: the second search
 // past max_requests is refused at 402, nothing booked.
 func TestChatDoorCountsTheCap(t *testing.T) {

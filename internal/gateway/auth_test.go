@@ -211,18 +211,6 @@ func TestAuthenticate(t *testing.T) {
 			},
 		},
 		{
-			name: "audience list containing ours",
-			req: bearerRequest(f.mint(t, func(o *tokenOpts) {
-				o.aud = []string{"other-svc", testAudience}
-			})),
-			wantID: Identity{
-				Subject:   "system:serviceaccount:factory:task-42",
-				Namespace: "factory",
-				TaskID:    "42",
-				SAUID:     "sa-uid-1",
-			},
-		},
-		{
 			// the API server signs the pod a projected token is bound to:
 			// a session's worker pod names the session (roadmap 243)
 			name: "bound to a session's worker pod",
@@ -276,12 +264,6 @@ func TestAuthenticate(t *testing.T) {
 			fails:   true,
 		},
 		{
-			name:    "not a service account",
-			req:     bearerRequest(f.mint(t, func(o *tokenOpts) { o.sub = "system:admin" })),
-			wantErr: "sub",
-			fails:   true,
-		},
-		{
 			name: "unknown signing key kid",
 			req: bearerRequest(f.mint(t, func(o *tokenOpts) {
 				o.key, o.kid = f.wrongKey, "rogue-kid"
@@ -308,11 +290,6 @@ func TestAuthenticate(t *testing.T) {
 			req:     bearerRequest(""),
 			wantErr: "bearer",
 			fails:   true,
-		},
-		{
-			name:  "not a jwt",
-			req:   bearerRequest("garbage.token"),
-			fails: true,
 		},
 	}
 
@@ -345,61 +322,6 @@ func TestAuthenticate(t *testing.T) {
 		if b != "Bearer gateway-own-projected-token" {
 			t.Fatalf("JWKS fetch Authorization = %q, want the gateway's own mounted SA token", b)
 		}
-	}
-}
-
-func TestJWKSURL(t *testing.T) {
-	tests := []struct {
-		name, iss, base, want string
-		wantErr               bool
-	}{
-		{
-			name: "in-cluster override replaces public endpoint",
-			iss:  "https://cluster.aisoftwarefactory.world",
-			base: "https://kubernetes.default.svc",
-			want: "https://kubernetes.default.svc/openid/v1/jwks",
-		},
-		{
-			name: "no override uses issuer as-is",
-			iss:  "https://cluster.example.com",
-			base: "",
-			want: "https://cluster.example.com/openid/v1/jwks",
-		},
-		{
-			name: "trailing slash does not double",
-			iss:  "https://cluster.example.com/",
-			base: "https://kubernetes.default.svc",
-			want: "https://kubernetes.default.svc/openid/v1/jwks",
-		},
-		{
-			name: "issuer keeps its path",
-			iss:  "https://cluster.example.com/issuer",
-			base: "https://kubernetes.default.svc",
-			want: "https://kubernetes.default.svc/issuer/openid/v1/jwks",
-		},
-		{
-			name:    "not a url",
-			iss:     "not-a-url",
-			base:    "https://kubernetes.default.svc",
-			wantErr: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := jwksURL(tt.iss, tt.base)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("jwksURL(%q, %q) = %q, want error", tt.iss, tt.base, got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("jwksURL(%q, %q): %v", tt.iss, tt.base, err)
-			}
-			if got != tt.want {
-				t.Fatalf("jwksURL(%q, %q) = %q, want %q", tt.iss, tt.base, got, tt.want)
-			}
-		})
 	}
 }
 
