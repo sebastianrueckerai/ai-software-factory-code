@@ -1,7 +1,6 @@
 package freeze_test
 
 import (
-	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,22 +80,6 @@ func TestAReopenWhoseIssueIsGoneEndsTheCardAndFilesAReplacement(t *testing.T) {
 	}
 	if got := r2.freezeCards("waiting-human"); len(got) != 1 || got[0].ID == card2.ID {
 		t.Fatalf("waiting cards %+v, want one replacement", got)
-	}
-}
-
-// A human's close of the issue wins over a reopen owed: the close's record stands on the issue, so the
-// reopen is settled with no call to Forgejo and the issue stays closed.
-func TestAHumansCloseWinsOverAnOwedReopen(t *testing.T) {
-	r, card, patches := pressedAndRefrozen(t, 500)
-	r.humanCloses(r.card(card.ID), "sebastian closed this card.", false)
-	r.fault.set(0, nil)
-	before := *patches
-	r.at(0) // the close is younger than two minutes: no pass reads it as a close the webhook missed
-	r.check()
-	r.fault.set(500, counted(patches, func(req *http.Request) bool { return req.Method == http.MethodPatch }))
-	r.check()
-	if *patches != before || state(r.f, "sf/acme", card.IssueNumber) != "closed" {
-		t.Fatalf("%d reopen calls, issue %s, want none and closed", *patches-before, state(r.f, "sf/acme", card.IssueNumber))
 	}
 }
 

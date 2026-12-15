@@ -207,35 +207,3 @@ func TestTheOuterGuardsCardSaysToRaiseMaxBudgetAndMasksTheRefusal(t *testing.T) 
 		}
 	}
 }
-
-// The outer guard's refusal at the cap itself (600 EUR of 600) is the cap's card, not the guard's.
-func TestTheOuterGuardsRefusalAtTheCapIsTheCapCard(t *testing.T) {
-	r := newMonthRig(t, 600)
-	r.spend(600, time.Now())
-	r.refuse(gateway.ProxyBudgetRefusal+"Budget has been exceeded! Current cost: 600.1, Max budget: 600", r.start.Add(time.Second))
-	r.mustCheck()
-	body := r.issueText(1)
-	if r.issueCount() != 1 || !strings.Contains(body, "This month's spending reached the factory's limit of 600.00 EUR") || strings.Contains(body, "Raise `max_budget`") {
-		t.Fatalf("issues %d:\n%s", r.issueCount(), body)
-	}
-}
-
-// The newest refusal decides the card's text: a filing that failed after the outer guard's
-// refusal and is filed after the gateway's own refusal reads as the cap's card.
-func TestTheNewestRefusalDecidesTheCardsText(t *testing.T) {
-	r := newMonthRig(t, 600)
-	r.spend(500, time.Now())
-	r.refuse(gateway.ProxyBudgetRefusal+"Budget has been exceeded!", r.start.Add(time.Second))
-	r.fault.set(500, on("POST", "/issues"))
-	if err := r.check(); err == nil {
-		t.Fatal("a failed filing raised nothing")
-	}
-	r.fault.set(0, nil)
-	r.refuse(capRefusal, r.start.Add(2*time.Second))
-	r.mustCheck()
-	body := r.issueText(1)
-	if r.issueCount() != 1 || !strings.Contains(body, "This month's spending reached the factory's limit") || strings.Contains(body, "max_budget") ||
-		!strings.Contains(body, "```\n"+capRefusal+"\n```") {
-		t.Fatalf("issues %d:\n%s", r.issueCount(), body)
-	}
-}

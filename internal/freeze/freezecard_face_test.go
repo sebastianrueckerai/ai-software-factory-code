@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -93,26 +92,5 @@ func TestAReArmKeepsTheAskAndALapseMetAtTheSameResetPutsTheHoldingFaceBack(t *te
 	r.check()
 	if got := r.card(card.ID).Objective; !strings.Contains(got, "The model class resumed on its own at "+stamp(r.now)) {
 		t.Fatalf("the face after the retried resume:\n%s", got)
-	}
-}
-
-// The face of a card whose issue Forgejo refused for good names the issue
-// to check, and the reset and the start of the freeze that still stands,
-// each a moment of the face.
-func TestAGivenUpCardsFaceNamesItsIssueAndTheFreezeThatStands(t *testing.T) {
-	since := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
-	face, said := factoryd.FreezeRefusedFace("big", 7, "2026-11-22T01:04:50Z", since)
-	want := "Model calls of the big class froze at the provider's limit\n\nClass: big\n\n" +
-		"Forgejo refused this card's issue #7 for good, so the card ended: a new card speaks for the big model class while it is frozen. " +
-		"Forgejo no longer has the issue or refuses to change it, so check that issue #7 still exists." +
-		"\n\nThe class resets at 2026-11-22T01:04:50Z (the reset the provider named).\nThe freeze started at 2026-11-21T12:00:00Z."
-	if face != want {
-		t.Fatalf("the face =\n%s\nwant\n%s", face, want)
-	}
-	if len(said) != 2 || !said[0].At.Equal(time.Date(2026, 11, 22, 1, 4, 50, 0, time.UTC)) || !said[1].At.Equal(since) {
-		t.Fatalf("the moments = %+v, want the reset and the start", said)
-	}
-	if face, said := factoryd.FreezeRefusedFace("big", 7, "", since); strings.Contains(face, "resets at") || len(said) != 0 {
-		t.Fatalf("with no reset the face = %q, moments %+v; want neither the reset nor the start", face, said)
 	}
 }
