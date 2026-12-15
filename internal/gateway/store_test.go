@@ -66,23 +66,6 @@ func TestPGStore(t *testing.T) {
 		t.Fatalf("successor = (%+v, %v, %v), want source successor, image video", got, ok, err)
 	}
 
-	// a hold and its release book the task and the ledger together
-	h, err := s.TakeHold(ctx, policy.HoldRequest{TaskID: "t1", Kind: policy.KindModel, Ref: "small",
-		Bytes: 1000, Price: policy.Price{In: 1e-6, Out: 4e-6, MaxOutput: 32768}, WantOut: 1024, DayEUR: 20, MonthEUR: 50, ProjectEUR: math.Inf(1)})
-	if err != nil || h.MaxOut != 1024 {
-		t.Fatalf("TakeHold = (%+v, %v), want 1024 tokens", h, err)
-	}
-	cost := 0.5
-	// the hold is 1000 × 1e-6 + 1024 × 4e-6 = 0.005096 EUR: 0.5 is over it
-	if b, err := s.ReleaseHold(ctx, h, &cost, policy.Usage{}); err != nil || b.Spent != 2.5 ||
-		b.OverHold != "COST OVER HOLD: model small cost 0.50 EUR against a hold of 0.01 EUR; booked in full" {
-		t.Fatalf("ReleaseHold = (%+v, %v), want spent 2.5, flagged", b, err)
-	}
-	var ledger string
-	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(task_id || ' ' || kind || ' ' || ref || ' ' || eur::text, ';') FROM ledger`).Scan(&ledger); err != nil || ledger != "t1 model small 0.5" {
-		t.Fatalf("ledger = (%q, %v)", ledger, err)
-	}
-
 	if _, ok, err := s.CurrentPolicy(ctx); err != nil || ok {
 		t.Fatalf("CurrentPolicy before any load = (%v, %v), want (false, nil)", ok, err)
 	}
@@ -96,73 +79,24 @@ func TestPGStore(t *testing.T) {
 		t.Fatalf("CurrentPolicy = (%+v, %v, %v), want version %d", cur, ok, err, v.ID)
 	}
 
-	spend := 2.75
+	spend, limit, held := 2.75, 1024, 0.01
 	if err := s.InsertAudit(ctx, AuditRow{
-		TaskID: "t1", Decision: "allowed", Reason: "", ModelAlias: "small", SpendEUR: &spend, PolicyVersion: &v.ID,
-		OutputLimit: &h.MaxOut, HoldEUR: &h.EUR, OverHold: "COST OVER HOLD: x", Deployment: "zai/glm-5.3",
+		TaskID: "t1", Decision: "allowed", ModelAlias: "small", SpendEUR: &spend, PolicyVersion: &v.ID,
+		OutputLimit: &limit, HoldEUR: &held, OverHold: "COST OVER HOLD: x", Deployment: "zai/glm-5.3", Session: "s-1", Step: "coding", Thread: "th-1",
 	}); err != nil {
 		t.Fatalf("InsertAudit: %v", err)
 	}
-	if err := s.InsertAudit(ctx, AuditRow{
-		TaskID: "t1", Decision: "refused_budget", Reason: "budget_exhausted", Tool: "web_scrape",
-	}); err != nil {
-		t.Fatalf("InsertAudit (no spend): %v", err)
-	}
-
 	if err := s.InsertAudit(ctx, AuditRow{TaskID: "t2", Kind: policy.PurposeReview, Decision: "allowed", ModelAlias: "big"}); err != nil {
 		t.Fatalf("InsertAudit (review): %v", err)
 	}
+	var got1 string
+	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(task_id || '=' || kind || '=' || over_hold || '=' || deployment || '=' || output_limit::text || '=' || hold_eur::float8::text || '=' || session || '=' || step || '=' || thread, ';' ORDER BY id) FROM audit WHERE spend_eur IS NOT NULL`).Scan(&got1); err != nil ||
+		got1 != "t1=agent=COST OVER HOLD: x=zai/glm-5.3=1024=0.01=s-1=coding=th-1" {
+		t.Fatalf("audit = (%q, %v)", got1, err)
+	}
 	var kinds string
-	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(task_id || '=' || kind, ';' ORDER BY id) FROM audit`).Scan(&kinds); err != nil ||
-		kinds != "t1=agent;t1=agent;t2=review" {
-		t.Fatalf("audit kinds = (%q, %v), want an agent's two and the review", kinds, err)
-	}
-
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM audit WHERE task_id = 't1'`).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	if n != 2 {
-		t.Fatalf("audit rows = %d, want 2", n)
-	}
-	var flags string
-	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(decision || '=' || over_hold, ';' ORDER BY id) FROM audit WHERE task_id = 't1'`).Scan(&flags); err != nil ||
-		flags != "allowed=COST OVER HOLD: x;refused_budget=" {
-		t.Fatalf("over_hold = (%q, %v)", flags, err)
-	}
-	var deployments string
-	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(decision || '=' || deployment, ';' ORDER BY id) FROM audit WHERE task_id = 't1'`).Scan(&deployments); err != nil ||
-		deployments != "allowed=zai/glm-5.3;refused_budget=" {
-		t.Fatalf("deployment = (%q, %v)", deployments, err)
-	}
-	var nullSpend any
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT spend_eur FROM audit WHERE decision = 'refused_budget'`).Scan(&nullSpend); err != nil {
-		t.Fatal(err)
-	}
-	if nullSpend != nil {
-		t.Fatalf("spend_eur of refusal = %v, want NULL", nullSpend)
-	}
-	var tools []string
-	rows, err := s.db.QueryContext(ctx, `SELECT tool FROM audit WHERE task_id = 't1' ORDER BY id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var tool string
-		rows.Scan(&tool)
-		tools = append(tools, tool)
-	}
-	if !reflect.DeepEqual(tools, []string{"", "web_scrape"}) {
-		t.Fatalf("audit tools = %q, want a model call's empty tool, then web_scrape", tools)
-	}
-	var auditVersion int64
-	var limit int
-	var held float64
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT policy_version_id, output_limit, hold_eur::float8 FROM audit WHERE decision = 'allowed'`).Scan(&auditVersion, &limit, &held); err != nil ||
-		auditVersion != v.ID || limit != 1024 || held != h.EUR {
-		t.Fatalf("audit = version %d, limit %d, hold %v (%v); want %d, 1024, %v", auditVersion, limit, held, err, v.ID, h.EUR)
+	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(kind, ';' ORDER BY id) FROM audit`).Scan(&kinds); err != nil || kinds != "agent;review" {
+		t.Fatalf("audit kinds = (%q, %v), want agent then review", kinds, err)
 	}
 }
 

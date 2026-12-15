@@ -158,8 +158,8 @@ func TestLabelDoorBooksTheCall(t *testing.T) {
 		t.Fatalf("ledger = %+v, want one tool row track/label at 1290 tokens times 0.05 EUR per million, 0.0000645 EUR", ledger)
 	}
 	rows := e.store.auditRows()
-	if last := rows[len(rows)-1]; last.Tool != "track/label" || last.Decision != "allowed" {
-		t.Fatalf("last audit row = %+v, want an allowed track/label", last)
+	if last := rows[len(rows)-1]; last.Tool != "track/label" || last.Decision != "allowed" || last.HoldEUR == nil || *last.HoldEUR <= 0 {
+		t.Fatalf("last audit row = %+v, want an allowed track/label holding a worst case above zero", last)
 	}
 }
 

@@ -2672,3 +2672,52 @@ func (f *flightStub) counts() (seen, most int) {
 	defer f.mu.Unlock()
 	return f.seen, f.most
 }
+
+// A call still using a superseded key finishes on it: the key is blocked
+// only when its last call is done.
+func TestSupersededKeyBlockedAfterItsCalls(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	var mu sync.Mutex
+	first := true
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		wait := first
+		first = false
+		mu.Unlock()
+		if wait {
+			started <- struct{}{}
+			<-release
+		}
+		w.Header().Set("x-litellm-response-cost", "0.01")
+		w.Write([]byte(`{}`))
+	}))
+	defer up.Close()
+	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
+	minter := &fakeMinter{}
+	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, store, minter, up.URL)
+	now := time.Date(2026, 9, 27, 23, 59, 0, 0, time.UTC)
+	var clock sync.Mutex
+	s.now = func() time.Time { clock.Lock(); defer clock.Unlock(); return now }
+
+	done := make(chan int, 1)
+	go func() { done <- doChat(t, s.Routes("test"), chatBody("small")).Code }()
+	<-started // the first call runs on key 1
+	store.setPolicy(testPolicy(2, 20))
+	clock.Lock()
+	now = now.Add(PolicyTTL) // version 2: key 2
+	clock.Unlock()
+	if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != http.StatusOK {
+		t.Fatalf("call under the new version = %d", rr.Code)
+	}
+	if b := minter.blockedKeys(); len(b) != 0 {
+		t.Fatalf("blocked %v while a call still runs on key 1, want none", b)
+	}
+	close(release)
+	if code := <-done; code != http.StatusOK {
+		t.Fatalf("the call on the superseded key = %d, want 200", code)
+	}
+	if b := minter.blockedKeys(); !reflect.DeepEqual(b, []string{"sk-task-key-1"}) {
+		t.Fatalf("blocked = %v, want key 1 once its call is done", b)
+	}
+}
