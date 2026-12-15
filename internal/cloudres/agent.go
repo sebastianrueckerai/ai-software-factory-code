@@ -508,8 +508,6 @@ func (a AgentStore) accrueRow(ctx context.Context, id int64) (float64, *Overrun,
 	eur := float64(due-accrued) * price
 	var held float64
 	err = tx.QueryRowContext(ctx, `SELECT eur::float8 FROM holds WHERE id = $1`, hold).Scan(&held)
-	// promotion to standing drops the reservation: nothing to overrun
-	reserved := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, nil, err
 	}
@@ -540,7 +538,7 @@ func (a AgentStore) accrueRow(ctx context.Context, id int64) (float64, *Overrun,
 	if err := tx.Commit(); err != nil {
 		return 0, nil, err
 	}
-	if standing || !reserved {
+	if standing {
 		return eur, nil, nil
 	}
 	if reason := policy.OverHold(owner, "resource "+strconv.FormatInt(id, 10), eur, held); reason != "" {

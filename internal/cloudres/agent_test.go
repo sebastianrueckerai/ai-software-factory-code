@@ -349,7 +349,8 @@ func TestAccrueBooksStartedHoursAndReturnsTheRest(t *testing.T) {
 
 // A create that failed leaves its requested row; the collector closes it
 // (vanished, no provider id), and accrual books nothing for it and drops
-// the reservation.
+// the reservation. A create that lands after that is deleted, booked and
+// reported as an overrun: nothing was reserved for it.
 func TestFailedCreateRowIsClosedAndCostsNothing(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -375,6 +376,19 @@ func TestFailedCreateRowIsClosedAndCostsNothing(t *testing.T) {
 	}
 	if spent := scalar[float64](t, db, `SELECT spent_eur::float8 FROM tasks WHERE id = 't1'`); spent != 0 {
 		t.Fatalf("spent = %v", spent)
+	}
+
+	srv := c.Rows[1]
+	col.Provider.(*fakeProvider).servers[700] = hcloud.Server{ID: 700, Labels: srv.Labels}
+	if err := col.Collect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	acc, err := a.Accrue(ctx)
+	if err != nil || !near(acc.EUR, 0.0096) || len(acc.Overruns) != 1 {
+		t.Fatalf("late create accrued %+v, %v; want its one hour, 0.0096, reported", acc, err)
+	}
+	if o := acc.Overruns[0]; o.ResourceID != srv.ID || !near(o.EUR, 0.0096) || o.HeldEUR != 0 {
+		t.Fatalf("overrun = %+v", o)
 	}
 }
 
