@@ -35,28 +35,27 @@ func TestACaseOpensOnceOnItsKey(t *testing.T) {
 	if err != nil || !opened || other.ID == a.ID {
 		t.Fatalf("OpenCase of another kind = %d, %v, %v; want a second case", other.ID, opened, err)
 	}
-	// the race: both trips take the one case
-	var first, second factoryd.Case
+	// the race: two trips on a new key open one case between them
+	racing := factoryd.Case{TaskID: "t-cap", Repository: demoRepo, Kind: factoryd.CaseSessionCap, StateKey: "raced", Problem: "the same stop"}
+	var raced [2]factoryd.Case
+	var opens [2]bool
 	var wg sync.WaitGroup
-	race := func(out *factoryd.Case) {
-		defer wg.Done()
-		c, opened, err := w.pg.OpenCase(ctx, capped)
-		if err != nil {
-			t.Errorf("the raced OpenCase: %v", err)
-			return
-		}
-		*out = c
-		_ = opened
+	for i := range raced {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var err error
+			if raced[i], opens[i], err = w.pg.OpenCase(ctx, racing); err != nil {
+				t.Errorf("the raced OpenCase: %v", err)
+			}
+		}()
 	}
-	wg.Add(2)
-	go race(&first)
-	go race(&second)
 	wg.Wait()
-	if first.ID != second.ID || first.ID != a.ID {
-		t.Fatalf("the race opened %d and %d, want the standing %d", first.ID, second.ID, a.ID)
+	if raced[0].ID == 0 || raced[0].ID != raced[1].ID || opens[0] == opens[1] {
+		t.Fatalf("the race gave cases %d and %d, opened %v; want one case, opened by one trip", raced[0].ID, raced[1].ID, opens)
 	}
-	if n := len(w.openCases("t-cap")); n != 2 {
-		t.Fatalf("%d live cases on the card, want the two kinds", n)
+	if n := len(w.openCases("t-cap")); n != 3 {
+		t.Fatalf("%d live cases on the card, want the three keys", n)
 	}
 }
 

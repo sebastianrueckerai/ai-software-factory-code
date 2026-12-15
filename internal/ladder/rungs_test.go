@@ -5,16 +5,14 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A dependency stop retries its failed card once: rung 0 files the
-// replacement, the failed card's issue closes and the case resolves before
-// the human is asked. The replacement's own failure hands the case up: no
-// second retry.
-func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
+// depWorld is a manual-autonomy project with a failed card t-a on a filed
+// issue and t-b waiting on it.
+func depWorld(t *testing.T) (*world, *forgetest.Issue) {
 	w := newWorldFor(t, func(tree *policy.Tree) {
 		p := tree.Projects[demoProject]
 		p.Autonomy = policy.AutonomyManual
@@ -22,16 +20,30 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 		tree.Projects[demoProject] = p
 	})
 	w.repo()
-	ctx := w.t.Context()
 	failed := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "the card's work")
 	w.task("t-a", "failed", func(c *kernel.Task) { c.Source = kernel.SourceWebhook; c.IssueNumber = failed.Number })
 	w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = kernel.SourceWebhook })
-	if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
+	if err := w.pg.AddTaskDeps(w.t.Context(), "t-b", []string{"t-a"}); err != nil {
 		t.Fatal(err)
 	}
-	in := factoryd.DepFailedReason(factoryd.Dependency{TaskID: "t-a", Issue: failed.Number, Status: "failed"}).Input()
+	return w, failed
+}
+
+// depStop trips t-b on its failed dependency dep.
+func (w *world) depStop(dep string, issue int64) factoryd.TripOutcome {
+	in := factoryd.DepFailedReason(factoryd.Dependency{TaskID: dep, Issue: issue, Status: "failed"}).Input()
 	in.TaskID = "t-b"
-	out := w.trip(in)
+	return w.trip(in)
+}
+
+// A dependency stop retries its failed card once: rung 0 files the
+// replacement, the failed card's issue closes and the case resolves before
+// the human is asked. The replacement's own failure hands the case up: no
+// second retry.
+func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
+	w, failed := depWorld(t)
+	ctx := w.t.Context()
+	out := w.depStop("t-a", failed.Number)
 	if out.Resolution == nil || out.Resolution.Action != factoryd.ActRetry {
 		t.Fatalf("the trip = %+v, want rung 0's retry", out)
 	}
@@ -58,9 +70,7 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 
 	// the replacement fails too: the stop hands up, no second retry
 	w.exec(`UPDATE tasks SET status = 'failed', finished_at = clock_timestamp() WHERE id = $1`, again)
-	in = factoryd.DepFailedReason(factoryd.Dependency{TaskID: again, Issue: card.IssueNumber, Status: "failed"}).Input()
-	in.TaskID = "t-b"
-	out = w.trip(in)
+	out = w.depStop(again, card.IssueNumber)
 	if out.Rung != 2 || out.Resolution != nil {
 		t.Fatalf("the second trip = %+v, want the case handed to rung 2", out)
 	}
@@ -76,8 +86,3 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 		t.Fatalf("rung 0's step is %q on %q, want no resolver fits", step.Outcome, step.Found)
 	}
 }
-
-var (
-	_ = policy.AutonomyManual
-	_ = objects.ObjectStore(nil)
-)
