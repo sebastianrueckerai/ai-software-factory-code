@@ -60,7 +60,8 @@ func TestDSNIsEmptyAgainInTheNextRunOfItsTest(t *testing.T) {
 // Empty's databases are copies of one migrated template: a second one
 // holds the same tables and the same migration records, stamped when the
 // template was migrated. A call empties what the test before wrote and
-// gives the rows the migrations seeded back.
+// gives the rows the migrations seeded back. The next run keeps the copy
+// while its schema is the template's, and copies afresh once it is not.
 func TestEmptyCopiesOneMigratedTemplate(t *testing.T) {
 	open := func(name string) *sql.DB {
 		_, db := schematest.Empty(t, name)
@@ -88,6 +89,22 @@ func TestEmptyCopiesOneMigratedTemplate(t *testing.T) {
 	open("schematest_first")
 	if got := read(first, state); got != seeded || !strings.HasPrefix(got, "0;") {
 		t.Fatalf("after Empty: %s, want %s", got, seeded)
+	}
+	const oid = `SELECT oid::text FROM pg_database WHERE datname = current_database()`
+	copied := read(first, oid)
+	if _, err := first.Exec(`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, track) VALUES ('t2', 5, 0, 'running', 'o/app', 'direct')`); err != nil {
+		t.Fatal(err)
+	}
+	_, next := schematest.Empty(&run{t, t.Name()}, "schematest_first")
+	if got, at := read(next, state), read(next, oid); at != copied || got != seeded {
+		t.Fatalf("the next run: database %s with %s, want %s kept with %s", at, got, copied, seeded)
+	}
+	if _, err := next.Exec(`ALTER TABLE tasks ADD COLUMN schematest_extra int`); err != nil {
+		t.Fatal(err)
+	}
+	_, last := schematest.Empty(&run{t, t.Name()}, "schematest_first")
+	if at, extra := read(last, oid), read(last, `SELECT count(*)::text FROM information_schema.columns WHERE column_name = 'schematest_extra'`); at == copied || extra != "0" {
+		t.Fatalf("after a schema change: database %s (was %s), %s extra columns", at, copied, extra)
 	}
 }
 
@@ -134,7 +151,7 @@ func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() }) // after the drops below
 	ended := exec.Command("true")
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
@@ -155,7 +172,11 @@ func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		t.Cleanup(func() { db.Exec(`DROP DATABASE IF EXISTS "` + name + `"`) })
+		t.Cleanup(func() {
+			if _, err := db.Exec(`DROP DATABASE IF EXISTS "` + name + `"`); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 	child := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1")
 	child.Env = append(os.Environ(), "SCHEMATEST_SWEEP_CHILD=1")

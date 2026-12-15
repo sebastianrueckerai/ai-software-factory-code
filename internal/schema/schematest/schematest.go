@@ -214,17 +214,18 @@ func create(t testing.TB, dir, name string, migrated bool) taken {
 	}
 	defer db.Close()
 	sweep.Do(func() { dropOrphans(t, db) })
-	dbName := databaseName(dir, name)
-	if _, err := db.Exec(`DROP DATABASE IF EXISTS "` + dbName + `" WITH (FORCE)`); err != nil {
-		t.Fatal(err)
-	}
+	dbName, owner := databaseName(dir, name), strconv.Itoa(os.Getpid())
 	if migrated {
-		fromTemplate(t, db, *u, dbName)
-	} else if _, err := db.Exec(`CREATE DATABASE "` + dbName + `"`); err != nil {
-		t.Fatal(err)
+		owner += " " + fromTemplate(t, db, *u, dbName)
+	} else {
+		for _, stmt := range []string{`DROP DATABASE IF EXISTS "` + dbName + `" WITH (FORCE)`, `CREATE DATABASE "` + dbName + `"`} {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatalf("%s: %v", stmt, err)
+			}
+		}
 	}
 	for _, stmt := range []string{
-		`COMMENT ON DATABASE "` + dbName + `" IS '` + strconv.Itoa(os.Getpid()) + `'`,
+		`COMMENT ON DATABASE "` + dbName + `" IS '` + owner + `'`,
 		// No test outlives a crash of the server: commits need not wait for the disk.
 		`ALTER DATABASE "` + dbName + `" SET synchronous_commit = off`,
 	} {
@@ -238,19 +239,28 @@ func create(t testing.TB, dir, name string, migrated bool) taken {
 		if c.db, err = sql.Open("pgx", c.dsn); err != nil {
 			t.Fatal(err)
 		}
-		c.seed = seeded(t, c.db)
+		c.seed = tmpl.seed
 	}
 	fresh[name] = c
 	return c
 }
 
-// fromTemplate creates database name as a copy of the template of the
-// migrations on disk, building the template first when the server lacks
-// it. It works under a lock of the server, so the package binaries of a
-// run build the template once, and drops the templates of other
-// migrations that no run used for templateIdle and the half-built ones of
-// a killed run.
-func fromTemplate(t testing.TB, db *sql.DB, server url.URL, name string) {
+// tmpl is the migrated template as the binary first read it: its name,
+// the rows its migrations seeded and a fingerprint of its schema.
+var tmpl struct {
+	name, schema string
+	seed         seed
+}
+
+// fromTemplate makes database name a copy of the template of the
+// migrations on disk and answers the template's name. It builds the
+// template when the server lacks it, and keeps a copy that an earlier run
+// left when the copy's process is gone and its schema is the template's:
+// a DROP DATABASE waits for the server's disk. It works under a lock of
+// the server, so the package binaries of a run build the template once,
+// and drops the templates and copies of other migrations that no run used
+// for templateIdle, and the half-built template of a killed run.
+func fromTemplate(t testing.TB, db *sql.DB, server url.URL, name string) string {
 	t.Helper()
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
@@ -261,23 +271,44 @@ func fromTemplate(t testing.TB, db *sql.DB, server url.URL, name string) {
 	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtext('schematest-template'))`); err != nil {
 		t.Fatal(err)
 	}
+	exec := func(stmt string) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	open := func(name string) *sql.DB {
+		t.Helper()
+		server.Path = "/" + name
+		d, err := sql.Open("pgx", server.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
 	tpl := templatePrefix + migrationsHash(t)
-	rows, err := conn.QueryContext(ctx, `SELECT datname, coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE starts_with(datname, $1)`, templatePrefix)
+	rows, err := conn.QueryContext(ctx, `SELECT datname, coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database
+		WHERE starts_with(datname, $1) OR starts_with(datname, $2)`, templatePrefix, dbPrefix)
 	if err != nil {
 		t.Fatal(err)
 	}
-	built := false
+	built, kept := false, ""
 	var stale []string
 	for rows.Next() {
-		var d, used string
-		if err := rows.Scan(&d, &used); err != nil {
+		var d, comment string
+		if err := rows.Scan(&d, &comment); err != nil {
 			t.Fatal(err)
 		}
-		at, err := strconv.ParseInt(used, 10, 64)
+		owner, from, copied := strings.Cut(comment, " ")
+		at, err := strconv.ParseInt(comment, 10, 64)
 		switch {
 		case d == tpl:
 			built = true
-		case err != nil || time.Since(time.Unix(at, 0)) > templateIdle:
+		case copied && d == name && from == tpl && gone(owner):
+			kept = d
+		case copied && from != tpl && gone(owner):
+			stale = append(stale, d)
+		case strings.HasPrefix(d, templatePrefix) && (err != nil || time.Since(time.Unix(at, 0)) > templateIdle):
 			stale = append(stale, d)
 		}
 	}
@@ -286,37 +317,57 @@ func fromTemplate(t testing.TB, db *sql.DB, server url.URL, name string) {
 	}
 	_ = rows.Close() // rows.Err above holds any error of the read
 	for _, d := range stale {
-		if _, err := conn.ExecContext(ctx, `DROP DATABASE IF EXISTS "`+d+`" WITH (FORCE)`); err != nil {
-			t.Fatal(err)
-		}
+		exec(`DROP DATABASE IF EXISTS "` + d + `" WITH (FORCE)`)
 	}
 	if !built {
 		build := tpl + "_build"
-		if _, err := conn.ExecContext(ctx, `CREATE DATABASE "`+build+`"`); err != nil {
-			t.Fatal(err)
-		}
-		server.Path = "/" + build
-		bdb, err := sql.Open("pgx", server.String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = schema.Migrate(ctx, bdb)
+		exec(`CREATE DATABASE "` + build + `"`)
+		bdb := open(build)
+		err := schema.Migrate(ctx, bdb)
 		bdb.Close() // #nosec G104 -- the rename below waits for the database's sessions to end
 		if err != nil {
 			t.Fatalf("migrate the template: %v", err)
 		}
-		if _, err := conn.ExecContext(ctx, `ALTER DATABASE "`+build+`" RENAME TO "`+tpl+`"`); err != nil {
-			t.Fatal(err)
+		exec(`ALTER DATABASE "` + build + `" RENAME TO "` + tpl + `"`)
+	}
+	if tmpl.name != tpl {
+		tdb := open(tpl)
+		tmpl.name, tmpl.schema, tmpl.seed = tpl, fingerprint(t, tdb), seeded(t, tdb)
+		tdb.Close() // #nosec G104 -- a copy needs the template without sessions
+	}
+	exec(`COMMENT ON DATABASE "` + tpl + `" IS '` + strconv.FormatInt(time.Now().Unix(), 10) + `'`)
+	if kept != "" {
+		kdb := open(kept)
+		same := fingerprint(t, kdb) == tmpl.schema
+		kdb.Close() // #nosec G104 -- read only
+		if same {
+			return tpl
 		}
 	}
-	for _, stmt := range []string{
-		`CREATE DATABASE "` + name + `" TEMPLATE "` + tpl + `"`,
-		`COMMENT ON DATABASE "` + tpl + `" IS '` + strconv.FormatInt(time.Now().Unix(), 10) + `'`,
-	} {
-		if _, err := conn.ExecContext(ctx, stmt); err != nil {
-			t.Fatalf("%s: %v", stmt, err)
-		}
+	exec(`DROP DATABASE IF EXISTS "` + name + `" WITH (FORCE)`)
+	exec(`CREATE DATABASE "` + name + `" TEMPLATE "` + tpl + `"`)
+	return tpl
+}
+
+// gone reports whether the process of pid has ended, or is this one.
+func gone(pid string) bool {
+	n, err := strconv.Atoi(pid)
+	return err == nil && n > 0 && (n == os.Getpid() || syscall.Kill(n, 0) == syscall.ESRCH)
+}
+
+// fingerprint is a hash of db's schema: its columns, constraints and
+// indexes.
+func fingerprint(t testing.TB, db *sql.DB) string {
+	t.Helper()
+	var sum string
+	if err := db.QueryRow(`SELECT md5(coalesce(string_agg(x, ',' ORDER BY x), '')) FROM (
+		SELECT table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '') AS x
+			FROM information_schema.columns WHERE table_schema = 'public'
+		UNION ALL SELECT conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+		UNION ALL SELECT indexdef FROM pg_indexes WHERE schemaname = 'public') s`).Scan(&sum); err != nil {
+		t.Fatal(err)
 	}
+	return sum
 }
 
 // migrationsHash is a hash of the migrations' files on disk.
