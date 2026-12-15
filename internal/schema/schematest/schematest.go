@@ -99,6 +99,7 @@ func DSN(t testing.TB, name string) string {
 func Empty(t testing.TB, name string) (string, *sql.DB) {
 	t.Helper()
 	c := create(t, packageDir(t), name, true)
+	// #nosec G202 -- the names are the test database's own tables, read from its catalog
 	if _, err := c.db.Exec(`DO $$ DECLARE r record; filled boolean; names text := ''; BEGIN
 		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> ALL ('{` + strings.Join(c.seed.tables, ",") + `}') LOOP
 			EXECUTE format('SELECT EXISTS (SELECT FROM %I)', r.tablename) INTO filled;
@@ -174,6 +175,7 @@ func (s seed) restore(t testing.TB, db *sql.DB) {
 		t.Fatal(err)
 	}
 	for i, table := range s.tables {
+		// #nosec G202 -- a table of the test database's own catalog
 		if _, err := tx.Exec(`INSERT INTO "`+table+`" SELECT * FROM json_populate_recordset(NULL::"`+table+`", $1)`, s.rows[i]); err != nil {
 			t.Fatalf("restore %s: %v", table, err)
 		}
@@ -381,7 +383,7 @@ func migrationsHash(t testing.TB) string {
 			if err != nil || d.IsDir() {
 				return err
 			}
-			b, err := os.ReadFile(p) // #nosec G304 -- a file of this repository's migrations
+			b, err := os.ReadFile(p) // #nosec G304 G122 -- a file of this repository's migrations
 			if err != nil {
 				return err
 			}
