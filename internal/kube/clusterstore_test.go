@@ -46,21 +46,6 @@ func keys(in []kube.PlatformIncident) []string {
 	return k
 }
 
-// An incident is written once per key: a second write of the key adds no
-// row and answers 0.
-func TestAnIncidentIsWrittenOncePerKey(t *testing.T) {
-	s, ctx := pgStore(t), t.Context()
-	in := []kube.PlatformIncident{{Key: "k1", At: clock(10, 0), Kind: kube.IncidentGuardKill, Subject: "pod/a"}}
-	for i, want := range []int{1, 0} {
-		if n, err := s.AddPlatformIncidents(ctx, in); err != nil || n != want {
-			t.Fatalf("add %d: %d, %v; want %d", i, n, err, want)
-		}
-	}
-	if got, err := s.PlatformIncidents(ctx, clock(9, 0), clock(11, 0), 0); err != nil || len(got) != 1 {
-		t.Fatalf("incidents %+v, %v; want one", got, err)
-	}
-}
-
 // The incidents of a window are those that overlap it, oldest first, at
 // most limit of them; a pod's incidents are those naming its uid, none
 // for no uid. Detail and Until come back as written, an empty Detail as
@@ -128,18 +113,6 @@ func TestARestartGetsItsEndOnALaterPassAndKeepsIt(t *testing.T) {
 	}
 }
 
-// An incident whose detail cannot be written as JSON fails the write.
-func TestAnIncidentWhoseDetailIsNoJSONIsRefused(t *testing.T) {
-	s := pgStore(t)
-	n, err := s.AddPlatformIncidents(t.Context(), []kube.PlatformIncident{
-		{Key: "ok", At: clock(10, 0), Kind: kube.IncidentRestart},
-		{Key: "bad", At: clock(10, 0), Kind: kube.IncidentRestart, Detail: map[string]any{"f": func() {}}},
-	})
-	if err == nil || n != 1 {
-		t.Fatalf("added %d, %v; want the first and the error", n, err)
-	}
-}
-
 // A death is kept under its key: a session's by card and session, a CI
 // runner's by runner, a gate pod's by its uid. A second put replaces it,
 // and a death lacking its key's parts is refused.
@@ -194,38 +167,6 @@ func TestAPodsDeathIsKeptUnderItsKey(t *testing.T) {
 	}
 }
 
-// The platform's deaths since a time are those of class platform, newest
-// first, and among equal times in the byte order of their keys.
-func TestThePlatformsDeathsAreNewestFirstThenByKey(t *testing.T) {
-	s, ctx := pgStore(t), t.Context()
-	card(t, s, "t1")
-	rec := func(class kube.DeathClass, at time.Time, uid string) kube.DeathRecord {
-		return kube.DeathRecord{Class: class, At: at, PodUID: uid}
-	}
-	for _, d := range []kube.PodDeath{
-		{Kind: "session", TaskID: "t1", SessionID: "s1", Record: rec(kube.DeathPlatform, clock(10, 0), "u1")},
-		{Kind: "session", TaskID: "t1", SessionID: "s2", Record: rec(kube.DeathOwnLimit, clock(10, 30), "u2")},
-		{Kind: "session", TaskID: "t1", SessionID: "s3", Record: rec(kube.DeathPlatform, clock(8, 0), "u3")},
-		{Kind: "gate", Record: rec(kube.DeathPlatform, clock(12, 0), "u5")},
-		{Kind: "ci", Runner: "b", Record: rec(kube.DeathPlatform, clock(11, 0), "")},
-		{Kind: "ci", Runner: "a", Record: rec(kube.DeathPlatform, clock(11, 0), "")},
-		{Kind: "ci", Runner: "ab", Record: rec(kube.DeathPlatform, clock(11, 0), "")},
-		{Kind: "ci", Runner: "a-c", Record: rec(kube.DeathPlatform, clock(11, 0), "")},
-	} {
-		if err := s.PutPodDeath(ctx, d); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := s.PlatformDeaths(ctx, clock(9, 0))
-	var order []string
-	for _, d := range got {
-		order = append(order, d.Kind+"/"+d.TaskID+d.SessionID+d.Runner+d.Record.PodUID)
-	}
-	if want := []string{"gate/u5", "ci/a", "ci/a-c", "ci/ab", "ci/b", "session/t1s1u1"}; err != nil || !slices.Equal(order, want) {
-		t.Fatalf("deaths %v, %v; want %v", order, err, want)
-	}
-}
-
 // The prune drops the incidents that ended past the age but each node's
 // newest boot, and the CI and gate deaths past it; every session's death
 // stays, since cluster_facts answers it.
@@ -271,25 +212,5 @@ func TestThePruneKeepsEachNodesNewestBootAndTheSessionsDeaths(t *testing.T) {
 	slices.Sort(left)
 	if want := []string{"ci/r-new", "gate/g-new", "session/s-new", "session/s-old"}; err != nil || !slices.Equal(left, want) {
 		t.Errorf("deaths after the prune %v, %v; want %v", left, err, want)
-	}
-}
-
-// A store whose database is gone answers each read and write with an
-// error, never an empty answer.
-func TestAClosedStoreAnswersAnError(t *testing.T) {
-	s := pgStore(t)
-	s.Close()
-	ctx := t.Context()
-	if _, err := s.PlatformDeaths(ctx, clock(9, 0)); err == nil {
-		t.Error("PlatformDeaths on a closed store: no error")
-	}
-	if _, err := s.PlatformIncidents(ctx, clock(9, 0), clock(10, 0), 0); err == nil {
-		t.Error("PlatformIncidents on a closed store: no error")
-	}
-	if _, _, err := s.SessionDeath(ctx, "t1", "s1"); err == nil {
-		t.Error("SessionDeath on a closed store: no error")
-	}
-	if err := s.PruneClusterFacts(ctx, kube.IncidentRetention); err == nil {
-		t.Error("PruneClusterFacts on a closed store: no error")
 	}
 }

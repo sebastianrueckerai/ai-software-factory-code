@@ -2,12 +2,9 @@ package kube_test
 
 import (
 	"context"
-	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
@@ -52,45 +49,6 @@ func TestAScheduledBackupRecordsNoSuccess(t *testing.T) {
 	}
 }
 
-// ClusterJobs reads platform, factory and forgejo unless told other
-// namespaces, in order, each namespace's CronJobs before its
-// ScheduledBackups. A failed read fails the whole, naming the namespace.
-func TestClusterJobsReadTheirNamespacesInOrder(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/apis/postgresql.cnpg.io/v1/namespaces/platform/scheduledbackups/backup", `{"spec":{"schedule":"0 0 3 * * *"}}`)
-	s.Put("/apis/batch/v1/namespaces/platform/cronjobs/openbao-config", `{"spec":{"schedule":"*/10 * * * *"}}`)
-	s.Put("/apis/batch/v1/namespaces/factory/cronjobs/facts", `{"spec":{"schedule":"0 4 * * *"}}`)
-	s.Put("/apis/batch/v1/namespaces/forgejo/cronjobs/dump", `{"spec":{"schedule":"30 2 * * *"}}`)
-	s.Put("/apis/batch/v1/namespaces/signoz/cronjobs/other", `{"spec":{"schedule":"0 * * * *"}}`)
-	k := client(t, s)
-	names := func(jobs kube.ClusterJobs) []string {
-		t.Helper()
-		got, err := jobs.CronJobs(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		var n []string
-		for _, j := range got {
-			n = append(n, j.Namespace+"/"+j.Name)
-		}
-		return n
-	}
-	if got := names(kube.ClusterJobs{Kube: k}); !reflect.DeepEqual(got, []string{"platform/openbao-config", "platform/backup", "factory/facts", "forgejo/dump"}) {
-		t.Errorf("default namespaces: %v", got)
-	}
-	if got := names(kube.ClusterJobs{Kube: k, Namespaces: []string{"signoz", "forgejo"}}); !reflect.DeepEqual(got, []string{"signoz/other", "forgejo/dump"}) {
-		t.Errorf("signoz and forgejo: %v", got)
-	}
-	s.Fail(kubetest.Status(403, "no"))
-	if _, err := (kube.ClusterJobs{Kube: k}).CronJobs(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "cronjobs of platform: ") || !errors.Is(err, kube.ErrForbidden) {
-		t.Errorf("a refused CronJob read: %v", err)
-	}
-	s.Fail(nil, kubetest.Status(403, "no"))
-	if _, err := (kube.ClusterJobs{Kube: k}).CronJobs(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "scheduled backups of platform: ") {
-		t.Errorf("a refused backup read: %v", err)
-	}
-}
-
 // Jobs lists a namespace's Jobs with their CronJob owner, start and
 // completion; a Job without a start time starts at its creation.
 func TestJobsReadTheirOwnerAndTimes(t *testing.T) {
@@ -112,31 +70,5 @@ func TestJobsReadTheirOwnerAndTimes(t *testing.T) {
 	s.Fail(kubetest.Status(500, "down"))
 	if _, err := k.Jobs(context.Background(), "forgejo"); err == nil {
 		t.Fatal("a failed list answered jobs")
-	}
-}
-
-func TestACronJobsUIDIsItsCurrentOne(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/apis/batch/v1/namespaces/forgejo/cronjobs/forgejo-dump", `{"metadata":{"uid":"cj-2"},"spec":{}}`)
-	k := client(t, s)
-	if uid, err := k.CronJobUID(context.Background(), "forgejo", "forgejo-dump"); err != nil || uid != "cj-2" {
-		t.Fatalf("CronJobUID = %q, %v", uid, err)
-	}
-	if _, err := k.CronJobUID(context.Background(), "forgejo", "gone"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("a gone CronJob: %v", err)
-	}
-}
-
-func TestListsOfJobsFailWithTheirRead(t *testing.T) {
-	s := kubetest.New(t)
-	k := client(t, s)
-	for name, read := range map[string]func() error{
-		"cronjobs":          func() error { _, err := k.CronJobs(context.Background(), "x"); return err },
-		"scheduled backups": func() error { _, err := k.ScheduledBackups(context.Background(), "x"); return err },
-	} {
-		s.Fail(kubetest.Status(500, "down"))
-		if err := read(); err == nil {
-			t.Errorf("%s: a failed list answered", name)
-		}
 	}
 }

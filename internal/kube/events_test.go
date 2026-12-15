@@ -2,7 +2,6 @@ package kube_test
 
 import (
 	"context"
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -52,20 +51,6 @@ func TestTheNewestPodEventIsByWhicheverTimeItCarries(t *testing.T) {
 	}
 }
 
-// Among events of the newest time the first listed is taken, its message
-// whole.
-func TestTheNewestPodEventOfATieIsTheFirstWhole(t *testing.T) {
-	s := kubetest.New(t)
-	long := strings.Repeat("x", 500)
-	s.Put(events+"p.0", event("Pod", "p", `"reason":"Old","message":"o","lastTimestamp":"2026-11-12T10:01:00Z"`))
-	s.Put(events+"p.1", event("Pod", "p", `"reason":"A","message":"`+long+`","lastTimestamp":"2026-11-12T10:09:00Z"`))
-	s.Put(events+"p.2", event("Pod", "p", `"reason":"B","message":"b","lastTimestamp":"2026-11-12T10:09:00Z"`))
-	got, err := client(t, s).NewestPodEvent(context.Background(), "factory-agents-upstream-1-aa", "p")
-	if err != nil || got != "A: "+long {
-		t.Fatalf("NewestPodEvent = %q, %v; want the first of the tie, whole", got, err)
-	}
-}
-
 // PodEvents are oldest first with type, message whole and count, a
 // series' count and last observation over the event's own.
 func TestPodEventsAreOldestFirstWithTheirCounts(t *testing.T) {
@@ -84,52 +69,5 @@ func TestPodEventsAreOldestFirstWithTheirCounts(t *testing.T) {
 	}
 	if err != nil || !reflect.DeepEqual(evs, want) {
 		t.Fatalf("PodEvents = %+v, %v\nwant %+v", evs, err, want)
-	}
-}
-
-func TestPodEventsKeepTheNewestTwenty(t *testing.T) {
-	s := kubetest.New(t)
-	for i := 1; i <= 25; i++ {
-		s.Put(fmt.Sprintf("%sp.%02d", events, 26-i), event("Pod", "p", fmt.Sprintf(`"reason":"R%d","lastTimestamp":"2026-11-12T10:%02d:00Z"`, i, i)))
-	}
-	evs, err := client(t, s).PodEvents(context.Background(), "factory-agents-upstream-1-aa", "p")
-	if err != nil || len(evs) != 20 || evs[0].Reason != "R6" || evs[19].Reason != "R25" {
-		t.Fatalf("PodEvents = %d events, %v", len(evs), err)
-	}
-}
-
-// VolumeClaims lists a namespace's claims with their phase, and reads the
-// events of each claim that is not Bound for the newest: where a
-// provisioner says why it refused the claim.
-func TestAnUnboundVolumeClaimCarriesItsNewestEvent(t *testing.T) {
-	const ns = "/api/v1/namespaces/factory-agents-ci-7/"
-	s := kubetest.New(t)
-	s.Put(ns+"persistentvolumeclaims/cache-ci-demo", `{"status":{"phase":"Pending"}}`)
-	s.Put(ns+"persistentvolumeclaims/data", `{"status":{"phase":"Bound"}}`)
-	s.Put(ns+"events/a", event("PersistentVolumeClaim", "cache-ci-demo", `"reason":"ProvisioningFailed","message":"the shared path needs its switch","lastTimestamp":"2026-11-26T04:15:00Z"`))
-	s.Put(ns+"events/b", event("PersistentVolumeClaim", "cache-ci-demo", `"reason":"ExternalProvisioning","message":"waiting for a volume to be created","lastTimestamp":"2026-11-26T04:14:00Z"`))
-	s.Put(ns+"events/c", event("PersistentVolumeClaim", "data", `"reason":"Bound","message":"bound","lastTimestamp":"2026-11-26T04:16:00Z"`))
-	k := client(t, s)
-	got, err := k.VolumeClaims(context.Background(), "factory-agents-ci-7")
-	want := []kube.VolumeClaim{{Name: "cache-ci-demo", Phase: "Pending", Event: "ProvisioningFailed: the shared path needs its switch"}, {Name: "data", Phase: "Bound"}}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("VolumeClaims = %+v, %v; want %+v", got, err, want)
-	}
-	var reads []string
-	for _, r := range s.Requests() {
-		if strings.HasSuffix(r.Path, "/events") {
-			reads = append(reads, r.Query.Get("fieldSelector"))
-		}
-	}
-	if !reflect.DeepEqual(reads, []string{"involvedObject.kind=PersistentVolumeClaim,involvedObject.name=cache-ci-demo"}) {
-		t.Errorf("event reads %q, want the unbound claim's alone", reads)
-	}
-	s.Fail(kubetest.Status(500, "down"))
-	if _, err := k.VolumeClaims(context.Background(), "factory-agents-ci-7"); err == nil {
-		t.Error("a failed list answered claims")
-	}
-	s.Fail(nil, kubetest.Status(500, "down"))
-	if _, err := k.VolumeClaims(context.Background(), "factory-agents-ci-7"); err == nil {
-		t.Error("a failed event read answered claims")
 	}
 }

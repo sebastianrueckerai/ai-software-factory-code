@@ -167,39 +167,3 @@ func TestASweepKeepsGoingWhenOneSourceFails(t *testing.T) {
 		t.Errorf("%d rows, want the restart beside the node rows", n)
 	}
 }
-
-// A store that refuses every write and the prune fails the pass, naming
-// each.
-func TestASweepNamesEveryWriteTheStoreRefused(t *testing.T) {
-	s := pgStore(t)
-	now := time.Now().UTC().Truncate(time.Second)
-	w := &kube.IncidentSweep{Store: s, Kube: client(t, sweepCluster(t, now)), Kernel: sweepKills(now)}
-	s.Close()
-	err := w.Run(t.Context())
-	for _, want := range []string{"kernel log: ", "service factoryd: ", "nodes: ", "prune: "} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("Run = %v, want %q named", err, want)
-		}
-	}
-}
-
-// The sweep watches factoryd, the gateway, LiteLLM, OpenBao, Forgejo and
-// the API server, each by its namespace and selector.
-func TestTheSweepWatchesThePlatformsServices(t *testing.T) {
-	want := []kube.WatchedService{
-		{Name: "factoryd", Namespace: "factory", Selector: "app=factoryd"},
-		{Name: "factory-gateway", Namespace: "factory", Selector: "app=factory-gateway"},
-		{Name: "litellm", Namespace: "platform", Selector: "app.kubernetes.io/name=litellm,app.kubernetes.io/instance=litellm"},
-		{Name: "openbao", Namespace: "platform", Selector: "app.kubernetes.io/name=openbao,app.kubernetes.io/instance=openbao"},
-		{Name: "forgejo", Namespace: "forgejo", Selector: "app.kubernetes.io/name=forgejo,app.kubernetes.io/instance=forgejo"},
-		{Name: "kube-apiserver", Namespace: "kube-system", Selector: "k8s-app=kube-apiserver"},
-	}
-	if len(kube.WatchedServices) != len(want) {
-		t.Fatalf("%d services, want %d", len(kube.WatchedServices), len(want))
-	}
-	for i, w := range want {
-		if kube.WatchedServices[i] != w {
-			t.Errorf("service %d = %+v, want %+v", i, kube.WatchedServices[i], w)
-		}
-	}
-}

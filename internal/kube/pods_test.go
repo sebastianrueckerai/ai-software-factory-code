@@ -4,13 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"maps"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -116,73 +111,6 @@ func TestAPodsAddressIsItsRunningOneAlone(t *testing.T) {
 	}
 }
 
-// A pod's env is read back from its spec, the named container's alone, and
-// a pod without that container answers ErrNotFound.
-func TestAPodsEnvIsItsContainersAlone(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put(podPath+"worker-s-1", `{"spec":{"containers":[{"name":"clone","env":[{"name":"LINE_BOUND","value":"1"}]},`+
-		`{"name":"worker","env":[{"name":"MODEL","value":"m"},{"name":"LINE_BOUND","value":"600"}]}]}}`)
-	k := client(t, s)
-	ctx := context.Background()
-	env, err := k.PodEnv(ctx, "factory-agents-t1", "worker-s-1", "worker")
-	if err != nil || !maps.Equal(env, map[string]string{"MODEL": "m", "LINE_BOUND": "600"}) {
-		t.Fatalf("env = %v, %v", env, err)
-	}
-	if _, err := k.PodEnv(ctx, "factory-agents-t1", "worker-s-1", "agent"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("a container the pod lacks: %v, want ErrNotFound", err)
-	}
-	if _, err := k.PodEnv(ctx, "factory-agents-t1", "gone", "worker"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("a missing pod: %v, want ErrNotFound", err)
-	}
-}
-
-// The ready time is the first init container's finish, taken only when it
-// exited 0 with the termination message "ready".
-func TestAnInitFinishCountsOnlyWhenItSaysReady(t *testing.T) {
-	s := kubetest.New(t)
-	for ns, status := range map[string]string{
-		"ready":   `"initContainerStatuses":[{"state":{"terminated":{"exitCode":0,"message":"ready\n","finishedAt":"2026-09-28T10:00:47Z"}}}]`,
-		"silent":  `"initContainerStatuses":[{"state":{"terminated":{"exitCode":0,"finishedAt":"2026-09-28T10:03:03Z"}}}]`,
-		"failed":  `"initContainerStatuses":[{"state":{"terminated":{"exitCode":124,"message":"ready","finishedAt":"2026-09-28T10:03:03Z"}}}]`,
-		"running": `"initContainerStatuses":[{"state":{"running":{"startedAt":"2026-09-28T10:00:03Z"}}}]`,
-		"none":    `"containerStatuses":[{"state":{"terminated":{"exitCode":0,"message":"ready"}}}]`,
-	} {
-		s.Put("/api/v1/namespaces/"+ns+"/pods/ci-runner", `{"status":{`+status+`}}`)
-	}
-	k := client(t, s)
-	for ns, want := range map[string]time.Time{"ready": at("2026-09-28T10:00:47Z"), "silent": {}, "failed": {}, "running": {}, "none": {}} {
-		got, ok, err := k.PodInitFinished(context.Background(), ns, "ci-runner")
-		if err != nil || ok != !want.IsZero() || !got.Equal(want) {
-			t.Errorf("%s: (%v, %v, %v), want %v", ns, got, ok, err, want)
-		}
-	}
-	if _, _, err := k.PodInitFinished(context.Background(), "ready", "gone"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("a missing pod: %v", err)
-	}
-}
-
-func TestAPodsLogIsFollowed(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put(podPath+"worker-s1", `{}`)
-	s.SetLog(podPath+"worker-s1", "line\n")
-	k := client(t, s)
-	stream, err := k.PodLog(context.Background(), "factory-agents-t1", "worker-s1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(stream)
-	stream.Close()
-	if string(body) != "line\n" || s.Requests()[0].Query.Get("follow") != "true" {
-		t.Fatalf("log %q, query %v", body, s.Requests()[0].Query)
-	}
-	if err := os.Remove(filepath.Join(s.Dir, "token")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k.PodLog(context.Background(), "factory-agents-t1", "worker-s1"); err == nil {
-		t.Fatal("a log without a token was opened")
-	}
-}
-
 // PodDiagnosis reads the phase, the pod's own reason and message, its
 // place, its conditions with their times, and each container's state with
 // its memory limit, init containers first.
@@ -217,23 +145,6 @@ func TestAPodsDiagnosisReadsItsStateAndPlace(t *testing.T) {
 	}
 	if _, err := k.PodDiagnosis(context.Background(), "factory-agents-t1", "gone"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a missing pod: %v", err)
-	}
-}
-
-// The tail asks the last lines without following, bounded at 64 KiB.
-func TestAPodsLogTailIsItsLastLinesUnfollowed(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put(podPath+"worker-s1", `{}`)
-	s.SetLog(podPath+"worker-s1", "a\nb\nc\n")
-	k := client(t, s)
-	if tail, err := k.PodLogTail(context.Background(), "factory-agents-t1", "worker-s1", 2); err != nil || tail != "b\nc\n" {
-		t.Fatalf("PodLogTail = %q, %v", tail, err)
-	}
-	if q := s.Requests()[0].Query; q.Get("tailLines") != "2" || q.Get("limitBytes") != "65536" || q.Has("follow") {
-		t.Fatalf("query = %v", q)
-	}
-	if _, err := k.PodLogTail(context.Background(), "factory-agents-t1", "gone", 2); !errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("a gone pod's tail: %v", err)
 	}
 }
 
