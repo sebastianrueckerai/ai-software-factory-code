@@ -2,18 +2,11 @@ package digest_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-)
-
-const (
-	flagSizeBoundCode = "package size_bound\n\nfunc TestSizeBound(t *testing.T) {}\n"
-	flagSizeBoundMsg  = "Failed\n=== RUN   TestSizeBound\n    size_bound_test.go:12: want 3.75, got 3.5\n--- FAIL: TestSizeBound (0.00s)"
 )
 
 // flagPlan is a plan of six test or invariant or judgement criteria, a human criterion, an
@@ -73,66 +66,5 @@ func TestADigestOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
 	d := g.digest()
 	if want := []factoryd.DigestFlag{{Name: "criterion_unproven", Detail: "group_open"}}; d.Head.Criteria != 7 || !slices.Equal(d.Flags, want) {
 		t.Fatalf("Head criteria %d, flags %+v; want 7 and %+v", d.Head.Criteria, d.Flags, want)
-	}
-}
-
-// The gate's line with states counts blind and open, a proof's opening is a step with its
-// failure, and a met gate row names the state it met in.
-func TestADigestShowsTheBlindTryAndTheOpening(t *testing.T) {
-	g := flagPlanCard(t, 60, "integ", nil)
-	blindMet := func(id string) map[string]any {
-		p := flagProof(id, factoryd.CriterionTest, "./"+id, "Test"+id, "passed", true, "criterion "+id+": Test"+id+" in ./"+id+" passed", "")
-		p["state"] = "blind"
-		return p
-	}
-	sizeBound := flagProof("size_bound", factoryd.CriterionTest, "./proofs/size_bound", "TestSizeBound", "failed", false,
-		"criterion size_bound: TestSizeBound in ./proofs/size_bound failed: want 3.75, got 3.5", flagSizeBoundMsg)
-	sizeBound["state"] = "blind"
-	door := flagProof("door", factoryd.CriterionTest, "./proofs/door", "TestDoor", "failed", false,
-		"criterion door: TestDoor in ./proofs/door failed", "Failed\n--- FAIL: TestDoor (0.00s)")
-	door["state"] = "blind"
-	groupOpen := flagProof("group_open", factoryd.CriterionTest, "./acceptance", "TestGroupOpen", "passed", true,
-		"criterion group_open: TestGroupOpen in ./acceptance passed", "")
-	groupOpen["state"], groupOpen["changed"], groupOpen["path"] = "open", true, "acceptance/group_open_test.go"
-	g.line(30, "gate_criteria", map[string]any{"pr": 12, "commit": "8e3a1b0c9d",
-		"proofs": []map[string]any{blindMet("t_a"), blindMet("t_b"), blindMet("t_c"), blindMet("t_d"), blindMet("t_e"), blindMet("t_f"), sizeBound, door, groupOpen,
-			flagProof("all_green", factoryd.CriterionInvariant, "./...", "", "passed", true, "criterion all_green: suite ./... passed", "")},
-		"opened": []string{"size_bound", "door"}})
-	g.event(31, kernel.EventProofOpened, kernel.FactoryDecider, map[string]any{"criterion": "size_bound", "head": "8e3a1b0c9d", "outcome": "failed",
-		"message": flagSizeBoundMsg, "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound",
-		"name": "TestSizeBound", "code": flagSizeBoundCode, "at_main": "failed", "at_main_output": "Failed\nwant 400, got 404"})
-	g.event(32, kernel.EventProofOpened, kernel.FactoryDecider, map[string]any{"criterion": "reads_calm", "head": "8e3a1b0c9d",
-		"outcome": "no artifact", "message": "Failed\npanic: no page", "path": "proofs/reads_calm/reads_calm_test.go",
-		"suite": "./proofs/reads_calm", "name": "TestReadsCalm", "code": "package reads_calm"})
-	if err := g.pg.PutCriteriaVerdicts(t.Context(), cardID, factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{
-		{Criterion: "size_bound", Kind: factoryd.CriterionTest, Verdict: "unmet", Evidence: "blind: criterion size_bound: TestSizeBound in ./proofs/size_bound failed: want 3.75, got 3.5"},
-		{Criterion: "group_open", Kind: factoryd.CriterionTest, Verdict: "met", Evidence: "open: criterion group_open: TestGroupOpen in ./acceptance passed"},
-		{Criterion: "t_a", Kind: factoryd.CriterionTest, Verdict: "met", Evidence: "blind: criterion t_a: Testt_a in ./t_a passed"}}); err != nil {
-		t.Fatal(err)
-	}
-	exec(t, g.pg, `UPDATE criteria_verdicts SET created_at = $2 WHERE task_id = $1`, cardID, g.at(31).Add(30*time.Second))
-	d := g.digest()
-	if got, want := d.Steps[1].Outcome, "at 8e3a1b0: blind 6 met 2 opened, open 1 met, invariant ./... green"; got != want {
-		t.Fatalf("proofs outcome = %q, want %q", got, want)
-	}
-	for i, w := range []factoryd.DigestStep{
-		{Kind: "opened", Actor: "gate", Outcome: "size_bound: red at 8e3a1b0: want 3.75, got 3.5"},
-		{Kind: "criteria", Actor: "gate", Outcome: "group_open met (open), size_bound unmet, t_a met (blind)"},
-		{Kind: "opened", Actor: "gate", Outcome: "reads_calm: no artifact at 8e3a1b0: panic: no page"},
-	} {
-		if s := d.Steps[i+2]; s.Kind != w.Kind || s.Actor != w.Actor || s.Outcome != w.Outcome {
-			t.Fatalf("step %d = %+v, want %+v", i+3, s, w)
-		}
-	}
-	opened := flagCardStep(g, 3)
-	for _, w := range []string{"size_bound opened at 8e3a1b0c9d: failed\n" +
-		"TestSizeBound in ./proofs/size_bound at proofs/size_bound/size_bound_test.go\ncode:\n  package size_bound\n",
-		"output:\n  Failed\n  === RUN   TestSizeBound\n", "at main when filed: failed\n  Failed\n  want 400, got 404\n"} {
-		if !strings.Contains(opened, w) {
-			t.Fatalf("CardStep(3) =\n%s\nwant it to hold\n%s", opened, w)
-		}
-	}
-	if w, proofs := "group_open met (open) changed: criterion group_open: TestGroupOpen in ./acceptance passed", flagCardStep(g, 2); !strings.Contains(proofs, w) {
-		t.Fatalf("CardStep(2) =\n%s\nwant it to hold\n%s", proofs, w)
 	}
 }

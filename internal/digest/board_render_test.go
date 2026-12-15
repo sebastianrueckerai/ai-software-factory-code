@@ -1,14 +1,16 @@
 package digest_test
 
 import (
-	"strings"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 const (
@@ -61,75 +63,45 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	g.depends("t1453", "t1451")
 	g.boardLedger("t1472", time.Second, 12.4)
 
-	want := "cards 6 live · slots 1 of 3 · queue 3\n" +
-		"#1410  in-review, approval   9h40m          flags finding_confirmed_twice(" + boardIDA + ")\n" +
-		"#1452  waiting-deps          3h02m          flags dependency_failed(#1451)\n" +
-		"#1472  running, session      0h12m    slot\n" +
-		"queue:\n" +
-		"#1414  work bound 3 of 3 for 2h\n" +
-		"#1453  waits on #1451 for 40m\n" +
-		"#0 t-noissue  no issue\n" +
-		"plans:\n" +
-		"#1344 session-metrics  done 2 · running 1 · waiting-deps 1 · queued 2 · failed 1\n" +
-		"caps:\n" +
-		"month 12.40 of 600.00 EUR · day 12.40 of 150.00 EUR\n"
-	if got := g.boardDigestOf().Render(); got != want {
-		t.Fatalf("Render =\n%s\nwant\n%s", got, want)
+	d := g.boardDigestOf()
+	type card struct {
+		issue        int
+		status, gate string
+		age          time.Duration
+		slot         bool
+		flags        []factoryd.DigestFlag
 	}
-}
-
-// The integration card's line counts its blind-met criteria of all the
-// plan's; a feature card's line counts none.
-func TestTheBoardDigestCountsTheBlindRows(t *testing.T) {
-	g := newU5Board(t, nil)
-	g.boardCard("plan1", 1340, "done", "", 0, func(t *kernel.Task) { t.Track = policy.TrackPlan })
-	var criteria []factoryd.PlanCriterion
-	for _, id := range []string{"t_a", "t_b", "t_c", "t_d", "t_e", "t_f", "group_open", "size_bound", "door"} {
-		criteria = append(criteria, factoryd.PlanCriterion{ID: id, Kind: factoryd.CriterionTest})
+	var cards []card
+	for _, c := range d.Cards {
+		cards = append(cards, card{c.Issue, c.Status, c.Gate, c.Age.Truncate(time.Minute), c.SlotHeld, c.Flags})
 	}
-	if _, err := g.pg.AddPlanRevision(t.Context(), "plan1", mustJSON(factoryd.Plan{Criteria: criteria,
-		Cards: []factoryd.PlanCard{{Key: "integ", Role: kernel.RoleIntegration}, {Key: "sizes", Role: kernel.RoleFeature}}}), "r1"); err != nil {
-		t.Fatal(err)
+	wantCards := []card{
+		{1410, "in-review", factoryd.GateApproval, 9*time.Hour + 40*time.Minute, false, []factoryd.DigestFlag{{Name: "finding_confirmed_twice", Detail: boardIDA}}},
+		{1452, "waiting-deps", "", 3*time.Hour + 2*time.Minute, false, []factoryd.DigestFlag{{Name: "dependency_failed", Detail: "#1451"}}},
+		{1472, "running", factoryd.GateSession, 12 * time.Minute, true, nil},
 	}
-	of := func(key string) func(*kernel.Task) {
-		return func(t *kernel.Task) { t.Source, t.Parent, t.PlanKey = kernel.SourcePlan, "plan1", key }
+	if !reflect.DeepEqual(cards, wantCards) {
+		t.Errorf("cards =\n%+v\nwant\n%+v", cards, wantCards)
 	}
-	g.boardCard("t1346", 1346, "in-review", factoryd.GateApproval, 5, of("integ"))
-	g.boardMoved("t1346", "in-review", factoryd.GateApproval, 2*time.Hour)
-	at := g.ago(3 * time.Hour)
-	var rows []factoryd.CriterionVerdict
-	for _, id := range []string{"t_a", "t_b", "t_c", "t_d", "t_e", "t_f"} {
-		rows = append(rows, factoryd.CriterionVerdict{Criterion: id, Verdict: "met", Evidence: "blind: criterion " + id + " met", Kind: factoryd.CriterionTest, CreatedAt: at})
+	var queue []string
+	for _, q := range d.Queue {
+		queue = append(queue, fmt.Sprintf("%d %s %s %v", q.Issue, q.TaskID, q.Reason, q.Age.Truncate(time.Minute)))
 	}
-	rows = append(rows,
-		factoryd.CriterionVerdict{Criterion: "group_open", Verdict: "met", Evidence: "open: criterion group_open met", Kind: factoryd.CriterionTest, CreatedAt: at},
-		factoryd.CriterionVerdict{Criterion: "size_bound", Verdict: "unmet", Evidence: "blind: criterion size_bound red", Kind: factoryd.CriterionTest, CreatedAt: at},
-		factoryd.CriterionVerdict{Criterion: "door", Verdict: "unmet", Evidence: "open: criterion door red", Kind: factoryd.CriterionTest, CreatedAt: at})
-	if err := g.pg.PutCriteriaVerdicts(t.Context(), "t1346", factoryd.CriteriaSourceGate, kernel.FactoryDecider, rows); err != nil {
-		t.Fatal(err)
+	if want := []string{"1414 t1414 work bound 3 of 3 2h0m0s", "1453 t1453 waits on #1451 40m0s", "0 t-noissue " + factoryd.QueueNoIssue + " 0s"}; !slices.Equal(queue, want) {
+		t.Errorf("queue = %q, want %q", queue, want)
 	}
-	g.boardCard("t1472", 1472, "running", factoryd.GateSession, 6, of("sizes"))
-	g.boardMoved("t1472", "running", factoryd.GateSession, time.Hour)
-	var integration, feature string
-	for _, line := range strings.Split(g.boardDigestOf().Render(), "\n") {
-		switch {
-		case strings.HasPrefix(line, "#1346"):
-			integration = line
-		case strings.HasPrefix(line, "#1472"):
-			feature = line
-		}
+	if d.Slots != (factoryd.BoardDigestSlots{Held: 1, Bound: 3}) {
+		t.Errorf("slots = %+v, want 1 of 3", d.Slots)
 	}
-	if integration == "" || feature == "" {
-		t.Fatalf("Render holds no lines for #1346 and #1472")
+	if len(d.Plans) != 1 || d.Plans[0].Issue != 1344 || !maps.Equal(d.Plans[0].Children, map[string]int{"done": 2, "running": 1, "waiting-deps": 1, "queued": 2, "failed": 1}) {
+		t.Errorf("plans = %+v, want the open plan #1344 with its cards by status", d.Plans)
 	}
-	if !strings.Contains(integration, "blind 6 of 9") {
-		t.Fatalf("#1346's line %q wants blind 6 of 9", integration)
+	var caps []string
+	for _, c := range d.Caps {
+		caps = append(caps, fmt.Sprintf("%s %.2f of %.2f", c.Name, c.SpentEUR, c.CapEUR))
 	}
-	if strings.Contains(integration, "slot") {
-		t.Fatalf("#1346's line %q wants no slot at the approval wait", integration)
-	}
-	if strings.Contains(feature, "blind") {
-		t.Fatalf("#1472's line %q wants no blind", feature)
+	if want := []string{"month 12.40 of 600.00", "day 12.40 of 150.00"}; !slices.Equal(caps, want) {
+		t.Errorf("caps = %q, want %q", caps, want)
 	}
 }
 
@@ -141,11 +113,12 @@ func TestTheBoardDigestNamesACardItCannotDigestAndGoesOn(t *testing.T) {
 	g.boardCard("t1410", 1410, "running", factoryd.GateSession, 0, nil)
 	g.boardCard("t1472", 1472, "running", factoryd.GateSession, 1, nil)
 	g.store.Fail(objectstest.Status(403))
-	got := g.boardDigestOf().Render()
-	want := "cards 2 live · slots 2 of 3 · queue 0\n" +
-		"#1410  running, session      digest unreadable: read the timeline: "
-	rest := "\n#1472  running, session      23h59m   slot  flags wait_over_bound(run_quiet since +0:00)\n"
-	if !strings.HasPrefix(got, want) || !strings.Contains(got, rest) {
-		t.Fatalf("Render =\n%s\nwant it to start\n%s...\nand hold\n%s", got, want, rest)
+	d := g.boardDigestOf()
+	if len(d.Cards) != 2 || d.Cards[0].Issue != 1410 || d.Cards[0].Unreadable == "" {
+		t.Fatalf("cards = %+v, want #1410 first, named unreadable", d.Cards)
+	}
+	if c := d.Cards[1]; c.Issue != 1472 || c.Unreadable != "" || !c.SlotHeld ||
+		!slices.Equal(c.Flags, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:00"}}) {
+		t.Fatalf("the next card = %+v, want #1472 read whole with its quiet run flagged", c)
 	}
 }

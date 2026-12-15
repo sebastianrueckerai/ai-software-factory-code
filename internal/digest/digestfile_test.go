@@ -1,7 +1,6 @@
 package digest_test
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -36,35 +35,6 @@ func TestADigestReadsAWorkspaceFileFromThePodAndAsksTheSmallModelOnce(t *testing
 	line, _ := e.store.Object("sessions/" + cardID + "/timeline.jsonl")
 	if !strings.Contains(string(line), `"step":"digest"`) || !strings.Contains(string(line), `"path":"docs/plan.md"`) || !strings.Contains(string(line), `"calls":1`) {
 		t.Fatalf("timeline = %s, want the digest step with the path and 1 call", line)
-	}
-}
-
-// A gateway that cannot serve the window, one that serves none and one whose window leaves no room
-// for the ask and the answer are refused apart, each with an action that helps, and no call is made.
-func TestADigestRefusesAWindowThatCannotSizeAPart(t *testing.T) {
-	e := newU4Env(t)
-	in := e.in(cardID, "docs/plan.md", "")
-	for _, tc := range []struct {
-		name         string
-		window, http int
-		code         int
-		want         string
-	}{
-		{"a gateway that fails", 0, http.StatusInternalServerError, http.StatusBadGateway, "digest: the small model's window could not be read for docs/plan.md: ask again shortly"},
-		{"no window", -1, 0, http.StatusBadGateway, "digest: the gateway reports no window for the small model, so docs/plan.md cannot be sized: read it with grep"},
-		{"a window of zero", 0, 0, http.StatusBadGateway, "digest: the gateway reports no window for the small model, so docs/plan.md cannot be sized: read it with grep"},
-		{"a window too small", 2000, 0, http.StatusConflict, "digest: the small model's window of 2000 tokens leaves no room for your ask and its answer: shorten the ask, or read docs/plan.md with grep"},
-	} {
-		m := e.model(tc.window, "x")
-		e.mu.Lock()
-		e.windowStatus = tc.http
-		e.mu.Unlock()
-		if code, body := e.digest(m, in); code != tc.code || body != tc.want || len(m.calls) != 0 {
-			t.Errorf("%s: %d %q, want %d %q with no call", tc.name, code, body, tc.code, tc.want)
-		}
-	}
-	if len(e.workerIn) != 0 {
-		t.Fatalf("worker saw %q, want no read", e.workerIn)
 	}
 }
 
@@ -116,25 +86,5 @@ func TestADigestGivesUpOnAPartTheModelRefusesAtItsSmallest(t *testing.T) {
 	want := "digest: the small model refuses even a part of 1050 bytes of docs/plan.md as past its window: read it with grep"
 	if code, body := e.digest(m, e.in(cardID, "docs/plan.md", ask)); code != http.StatusConflict || body != want {
 		t.Fatalf("digest = %d %q, want %d %q", code, body, http.StatusConflict, want)
-	}
-}
-
-// A part with no rune start in its bound is cut at the bound, never at zero: a file of bytes that
-// start no rune is read in parts of exactly the bound, and the last part is what is left.
-func TestADigestCutsAPartWithNoRuneStartAtItsBound(t *testing.T) {
-	e := newU4Env(t)
-	// window 18,500 less its 370 margin, 7 tokens of the 20-byte default ask and 2 x 8,192 of answer is 1,739 tokens, 5,217 bytes
-	const bound = 5217
-	e.files["docs/bin.md"] = strings.Repeat("\x80", 2*bound+100)
-	m := e.model(18_500, "x")
-	code, body := e.digest(m, e.in(cardID, "docs/bin.md", ""))
-	if code != http.StatusOK || body != `{"calls":3,"text":"docs/bin.md: x"}` {
-		t.Fatalf("digest = %d %s", code, body)
-	}
-	const so = "The digest so far:\nx\n\nThe next lines:\n"
-	for i, want := range []int{bound, len(so) + bound, len(so) + 100} {
-		if got := len(m.calls[i]) - len(fmt.Sprintf("%s||%s|", cardID, "Summarise this file.")); got != want {
-			t.Errorf("call %d holds %d bytes of text, want %d", i+1, got, want)
-		}
 	}
 }

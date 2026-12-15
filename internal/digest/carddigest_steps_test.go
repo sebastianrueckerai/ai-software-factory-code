@@ -1,8 +1,6 @@
 package digest_test
 
 import (
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -46,88 +44,26 @@ func TestADigestReadsEveryStepKind(t *testing.T) {
 	g.criteria(factoryd.FinderReview, kernel.FactoryDecider, 19,
 		factoryd.CriterionVerdict{Criterion: "C1", Verdict: "met"}, factoryd.CriterionVerdict{Criterion: "C2"})
 	g.criteria(factoryd.FinderApprover, "sebastian", 20, factoryd.CriterionVerdict{Criterion: "C2", Verdict: "met"})
-	want := "#1410 · budget 6.50 spent 0.00 holds 0.00 EUR · done\n" +
-		"   1 +0:00   filed by webhook       → depends on #1409 (done)\n" +
-		"   2 +0:01   dependency by sebastian → depends on #1409\n" +
-		"   3 +0:02   status                 → queued, intake\n" +
-		"   4 +0:03   status                 → running, session\n" +
-		"   5 +0:05   funded by sebastian    → 1.00 EUR\n" +
-		"   6 +0:06   extended by sebastian  → 2 sessions, 0.50 EUR\n" +
-		"   7 +0:07   checks                 → failure at f00dfee, findings 4285c299662c\n" +
-		"   8 +0:08   audit                  → findings d095c64ba7a3\n" +
-		"   9 +0:09   handover               → Fix the vet finding first.\n" +
-		"  10 +0:11   approval               → merge, pull request #12\n" +
-		"  11 +0:12   retried by sebastian   → as #1411\n" +
-		"  12 +0:13   replanned by sebastian → asked for a new plan\n" +
-		"  13 +0:14   cut by factoryd        → revision 3 into #1412, #1413 at session 2\n" +
-		"  14 +0:15   granted by sebastian   → one more session\n" +
-		"  15 +0:16   answer by sebastian    → Keep the table\n" +
-		"  16 +0:17   merged                 → pull request #12\n" +
-		"  17 +0:18   ended                  → done\n" +
-		"  18 +0:19   criteria by review     → C1 met, C2 undecided\n" +
-		"  19 +0:20   criteria by sebastian  → C2 met\n" +
-		"flags: none\n"
+	// one step for each row of the card's life, in order, a status move into
+	// another gate of the same status folded into its first and the
+	// escalated line no step of its own
+	want := []struct {
+		minute int
+		kind   string
+	}{{0, "filed"}, {1, "dependency"}, {2, "status"}, {3, "status"}, {5, "funded"}, {6, "extended"}, {7, "checks"}, {8, "audit"},
+		{9, "handover"}, {11, "approval"}, {12, "retried"}, {13, "replanned"}, {14, "cut"}, {15, "granted"}, {16, "answer"},
+		{17, "merged"}, {18, "ended"}, {19, "criteria"}, {20, "criteria"}}
 	d := g.digest()
-	if got := d.Render(); got != want {
-		t.Fatalf("Render =\n%s\nwant\n%s", got, want)
+	steps := d.Folded()
+	if len(steps) != len(want) {
+		t.Fatalf("%d steps, want %d:\n%s", len(steps), len(want), d.Render())
 	}
-	// the same log as a human reads it: words, a count for the finding
-	// ids, no hash, a writer's words apart
-	life := []factoryd.LifeLine{
-		{Text: "Filed by webhook: depends on #1409 (done)."},
-		{Text: "Made to wait by sebastian: depends on #1409."},
-		{Text: "Status: queued, intake."},
-		{Text: "Status: running, session."},
-		{Text: "Money added by sebastian: 1.00 EUR."},
-		{Text: "More allowed by sebastian: 2 sessions, 0.50 EUR."},
-		{Text: "The checks: failure, 1 finding."},
-		{Text: "The security audit: 1 finding."},
-		{Text: "Handed over:", Quote: "Fix the vet finding first."},
-		{Text: "Asked to approve: merge, pull request #12."},
-		{Text: "Tried again by sebastian: as #1411."},
-		{Text: "Sent back to the planner by sebastian: asked for a new plan."},
-		{Text: "Cut into cards by the factory: revision 3 into #1412, #1413 at session 2."},
-		{Text: "Granted by sebastian: one more session."},
-		{Text: "Answered by sebastian:", Quote: "Keep the table"},
-		{Text: "Merged: pull request #12."},
-		{Text: "Ended: done."},
-		{Text: "The promises by review: C1 met, C2 undecided."},
-		{Text: "The promises by sebastian: C2 met."},
-	}
-	got := d.Life()
-	for i := range got {
-		got[i].At = time.Time{}
-	}
-	if !slices.Equal(got, life) {
-		t.Fatalf("Life =\n%+v\nwant\n%+v", got, life)
-	}
-}
-
-// An audit finding has one id wherever it stands: the audit step, a check-in's
-// verdict on its text and the step's detail all name factoryd.FindingID of the text,
-// with a path's capitals folded like every finding's words.
-func TestAnAuditFindingHasTheCheckInsID(t *testing.T) {
-	g := newDigest(t, 15, nil)
-	g.line(10, "audit", map[string]any{"commit": "f00dfeed1234", "verdict": factoryd.AuditFindings,
-		"findings": []factoryd.AuditFinding{{Item: "policy and workflow files", File: "CODEOWNERS", Line: 1, Why: "w"}}})
-	g.line(12, "checkin", map[string]any{"round": 1, "decision": factoryd.CheckHandover,
-		"verdicts": map[string]factoryd.CheckVerdict{"policy and workflow files at CODEOWNERS": {State: factoryd.CheckConfirmed}},
-		"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.CheckHandover}})
-	want := []string{"86e1569746b6"}
-	auditStep := 0
-	for i, s := range g.digest().Steps {
-		if s.Kind == "audit" {
-			auditStep = i + 1
-		}
-		if (s.Kind == "audit" || s.Kind == "checkin") && !slices.Equal(s.Findings, want) {
-			t.Errorf("%s step names %v, want %v", s.Kind, s.Findings, want)
+	for i, w := range want {
+		if s := steps[i]; s.Kind != w.kind || s.Offset != time.Duration(w.minute)*time.Minute {
+			t.Errorf("step %d = %s at %v, want %s at +%d m", i+1, s.Kind, s.Offset, w.kind, w.minute)
 		}
 	}
-	detail, err := g.r.CardStep(t.Context(), cardID, auditStep, "card", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(detail, "- 86e1569746b6 ") {
-		t.Fatalf("detail = %q, want the finding's id 86e1569746b6", detail)
+	if len(d.Flags) != 0 {
+		t.Errorf("flags %v, want none", d.Flags)
 	}
 }

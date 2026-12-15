@@ -107,25 +107,3 @@ func (b *boardBoard) boardLedger(id string, ago time.Duration, eur float64) {
 	exec(b.t, b.pg, `INSERT INTO ledger (task_id, kind, ref, eur, created_at, day) VALUES ($1, 'model', 'small', $2, $3, ($3::timestamptz AT TIME ZONE 'UTC')::date)`,
 		id, eur, b.ago(ago))
 }
-
-// boardProverPlan is a plan owing three proofs of its own: two test criteria, a judgement and an
-// invariant, of which the invariant needs none.
-func boardProverPlan() factoryd.Plan {
-	return factoryd.Plan{
-		Spec:    &factoryd.Spec{Outcome: "Sizes over the bound are refused, and every key turn is logged.", Glossary: []string{"bound: the largest size a request may name"}},
-		Summary: "s",
-		Criteria: []factoryd.PlanCriterion{
-			{ID: "size_bound", Kind: factoryd.CriterionTest, Claim: "A size over the bound is refused", Inputs: "POST /api/sizes with 3.75 against a bound of 3.5",
-				Expected: "400 and no row in the store"},
-			{ID: "door", Kind: factoryd.CriterionTest, Claim: "A door opens for its key", Inputs: "POST /doors/1/open with key 7", Expected: "200"},
-			{ID: "reads_calm", Kind: factoryd.CriterionJudgement, Claim: "The sizes page reads calm", Inputs: "the sizes page with three sizes",
-				Prompt: "Does the page read calm? Answer met or unmet."},
-			{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
-		},
-		Cards: []factoryd.PlanCard{
-			{Key: "foundation", Role: kernel.RoleFoundation, Title: "t", Brief: "Lay out internal/server.New, the Store interface in internal/store and the user a handler reads from auth.User."},
-			{Key: "sizes", Role: kernel.RoleFeature, Title: "t", Brief: "b"},
-			{Key: "integration", Role: kernel.RoleIntegration, Title: "t", Brief: "b"},
-		},
-	}
-}
