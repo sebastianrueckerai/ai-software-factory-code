@@ -356,7 +356,7 @@ type Store interface {
 	// Free is the task's own headroom and its outstanding holds, and the
 	// free task, day, month and project headroom under r's caps: the
 	// figures the gateway fits the task's next call into (policy.ReadFree).
-	Free(ctx context.Context, r policy.HoldRequest) (policy.TaskFree, policy.Free, error)
+	Free(ctx context.Context, r policy.HoldRequest, at time.Time) (policy.TaskFree, policy.Free, error)
 	// CalibrateEstimate is model call r calibrated for an estimate of calls
 	// not yet made, and the ref's mean output (policy.CalibrateEstimate).
 	CalibrateEstimate(ctx context.Context, r policy.HoldRequest) (policy.HoldRequest, int, error)

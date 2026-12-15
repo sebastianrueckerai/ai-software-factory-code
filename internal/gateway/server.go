@@ -563,7 +563,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		// factoryd call keeps the full headroom
 		req.ReserveEUR = pv.Document.Limits.GateReserve()
 	}
-	hold, err := s.opts.Store.TakeHold(ctx, req)
+	hold, err := s.opts.Store.TakeHold(ctx, req, s.now())
 	var refusal *policy.Refusal
 	var note string
 	if errors.As(err, &refusal) && refusal.Decision == policy.RefusedPremiumCap {
@@ -577,7 +577,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Ref, req.PremiumEUR = policy.LedgerRef(purpose, policy.Big), 0
-		hold, err = s.opts.Store.TakeHold(ctx, req)
+		hold, err = s.opts.Store.TakeHold(ctx, req, s.now())
 	}
 	if errors.As(err, &refusal) {
 		reason := refusal.Reason

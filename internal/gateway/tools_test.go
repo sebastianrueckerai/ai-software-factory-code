@@ -329,19 +329,24 @@ func near6(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 // tools/list shows only what the task's classes may call, from the same
 // check that decides a call: a hidden tool called anyway is refused and
-// audited like any tool the class lacks.
+// audited like any tool the class lacks. One gateway serves the classes one
+// after the other, and each gets its own list.
 func TestMCPListsOnlyTheClassTools(t *testing.T) {
 	pv := toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2})
 	pv.Document.Classes["reader"] = policy.Class{Models: []string{"small"}, Tools: map[string]policy.ToolCap{
 		policy.ToolWebSearch: {MaxRequests: 3, MaxEUR: 0.1}, policy.ToolRequestInfo: {}}}
+	e := newToolEnv(t, running(), pv)
 	for _, tc := range []struct {
 		classes []string
 		want    string
 	}{
 		{[]string{"reader"}, "request_info,web_search"},
 		{[]string{"odd"}, ""},
+		{[]string{"reader"}, "request_info,web_search"},
 	} {
-		e := newToolEnv(t, running(tc.classes...), pv)
+		e.store.mu.Lock()
+		e.store.tasks["42"] = running(tc.classes...)
+		e.store.mu.Unlock()
 		res, err := e.session.ListTools(context.Background(), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -389,50 +394,46 @@ func TestWebScrapeBooksCredits(t *testing.T) {
 	}
 }
 
-// A paid tool call is refused before the provider runs when the class lacks the tool, the card
-// used its calls or euros, a task, day or project headroom cannot pay its worst case, or the
-// task is not running. Each refusal is named and tells the agent not to retry.
+// A paid tool call is refused before the provider runs when the class lacks the tool, the task's
+// headroom cannot pay its worst case, the task is not running, or the store refuses the hold (its
+// caps on the tool, the day and the project). Each refusal is named, audited, and tells the agent
+// not to retry.
 func TestToolRefusals(t *testing.T) {
 	scrape := map[string]any{"url": "https://example.com"}
-	linkshort := running("coder")
-	linkshort.Repository = "linkshort/linkshort"
-	capped := toolPolicy(policy.ToolCap{MaxRequests: 10, MaxEUR: 0.2})
-	capped.Projects = map[string]policy.ProjectConfig{"linkshort": {Repository: "linkshort/linkshort", Budget: &policy.ProjectBudget{MonthEUR: 0.002}}}
+	pv := toolPolicy(policy.ToolCap{MaxRequests: 10, MaxEUR: 0.2})
 	for name, tc := range map[string]struct {
-		task   gateway.Task
-		pv     policy.Version
-		day    float64 // today's spend before the calls; the day cap is 20
-		before int     // calls that pass first
-		want   string
+		task    gateway.Task
+		pv      policy.Version
+		refusal *policy.Refusal // the store's
+		want    string
 	}{
-		"class without the tool": {task: running("odd"), pv: toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}), want: "refused_capability"},
-		"requests used": {task: running("coder"), pv: toolPolicy(policy.ToolCap{MaxRequests: 1, MaxEUR: 0.2}), before: 1,
-			want: "refused by policy (refused_tool_requests): web_scrape: 1 of 1 calls used on this card: go on without it. The tool did not run. Do not retry this call."},
-		"euros used":       {task: running("coder"), pv: toolPolicy(policy.ToolCap{MaxRequests: 10, MaxEUR: 0.012}), before: 2, want: "refused_tool_eur"},
-		"day spent":        {task: running("coder"), pv: toolPolicy(policy.ToolCap{MaxRequests: 10, MaxEUR: 0.2}), day: 19.998, want: "refused_day_cap"},
-		"budget spent":     {task: gateway.Task{ID: "42", BudgetEUR: 0.004, Status: "running", Classes: []string{"coder"}}, pv: toolPolicy(policy.ToolCap{MaxRequests: 10, MaxEUR: 0.2}), want: "refused_budget"},
-		"project spent":    {task: linkshort, pv: capped, want: "the project's remaining month headroom (budget.month_eur in projects/linkshort.yaml)"},
-		"task not running": {task: gateway.Task{ID: "42", BudgetEUR: 1, Status: "waiting-human", Classes: []string{"coder"}}, pv: toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}), want: "refused_task_status"},
+		"class without the tool": {task: running("odd"), pv: pv, want: "refused_capability"},
+		"budget spent":           {task: gateway.Task{ID: "42", BudgetEUR: 0.004, Status: "running", Classes: []string{"coder"}}, pv: pv, want: "refused_budget"},
+		"task not running":       {task: gateway.Task{ID: "42", BudgetEUR: 1, Status: "waiting-human", Classes: []string{"coder"}}, pv: pv, want: "refused_task_status"},
+		"the store refuses": {task: running("coder"), pv: pv, refusal: &policy.Refusal{Decision: policy.RefusedProjectCap, Reason: "the project cap is spent"},
+			want: "refused by policy (refused_project_cap): the project cap is spent. The tool did not run. Do not retry this call."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newToolEnv(t, tc.task, tc.pv)
-			e.store.mu.Lock()
-			e.store.day = tc.day
-			e.store.mu.Unlock()
-			for range tc.before {
-				if text, isErr := e.call(t, policy.ToolWebScrape, scrape); isErr {
-					t.Fatalf("an earlier call = %q", text)
-				}
+			if tc.refusal != nil {
+				e.store.mu.Lock()
+				e.store.refuse = func(policy.HoldRequest) error { return tc.refusal }
+				e.store.mu.Unlock()
 			}
 			text, isErr := e.call(t, policy.ToolWebScrape, scrape)
 			if !isErr || !strings.Contains(text, tc.want) || !strings.Contains(text, "Do not retry") {
 				t.Fatalf("call = %q, want a refusal naming %q", text, tc.want)
 			}
-			if n := e.providers.called("POST /v2/scrape"); n != tc.before {
-				t.Fatalf("firecrawl called %d times, want %d", n, tc.before)
+			if n := e.providers.called("POST /v2/scrape"); n != 0 {
+				t.Fatalf("firecrawl called %d times, want none", n)
 			}
 			if a := e.lastAudit(t); a.Tool != policy.ToolWebScrape || !strings.HasPrefix(a.Decision, "refused_") {
 				t.Fatalf("audit = %+v, want the refusal", a)
+			}
+			if tc.refusal != nil {
+				if r := e.store.reqs[0]; r.Kind != policy.KindTool || r.Ref != policy.ToolWebScrape || r.Cap != (policy.ToolCap{MaxRequests: 10, MaxEUR: 0.2}) {
+					t.Fatalf("hold request = %+v, want web_scrape's hold under the class's cap", r)
+				}
 			}
 		})
 	}
@@ -495,8 +496,7 @@ func TestEscalateToHuman(t *testing.T) {
 }
 
 // An endpoint that returns more than the bound anyway books that real cost against the
-// smaller hold, loudly audited. A fal cap then refuses the next call, where booking the hold
-// would have left it inside the cap.
+// smaller hold, loudly audited: the cap's count reads the real cost, not the hold.
 func TestFalOverBoundResponseBooksTheRealCost(t *testing.T) {
 	pv := toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2})
 	pv.Document.Classes["coder"].Tools[policy.ToolFal] = policy.ToolCap{MaxRequests: 5, MaxEUR: 0.3}
@@ -513,9 +513,6 @@ func TestFalOverBoundResponseBooksTheRealCost(t *testing.T) {
 	if a.Decision != "allowed" || a.OverHold != "COST OVER HOLD: tool fal_run cost 0.25 EUR against a hold of 0.10 EUR; booked in full" ||
 		!near6(*a.HoldEUR, 0.1) || !near6(*a.SpendEUR, 0.25) {
 		t.Fatalf("audit = %+v", a)
-	}
-	if text, isErr := e.call(t, policy.ToolFal, map[string]any{"endpoint": "fal-ai/flux/dev", "input": map[string]any{"prompt": "x", "image_size": "square"}}); !isErr || !strings.Contains(text, "refused_tool_eur") {
-		t.Fatalf("next call = %q, want refused_tool_eur (0.25 used + 0.10 > 0.3)", text)
 	}
 }
 

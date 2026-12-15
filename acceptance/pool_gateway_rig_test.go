@@ -251,7 +251,7 @@ func (s *accGatewayStore) InsertEvent(_ context.Context, row factorygateway.Even
 	return nil
 }
 
-func (s *accGatewayStore) TakeHold(_ context.Context, r policy.HoldRequest) (policy.Hold, error) {
+func (s *accGatewayStore) TakeHold(_ context.Context, r policy.HoldRequest, _ time.Time) (policy.Hold, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[r.TaskID]

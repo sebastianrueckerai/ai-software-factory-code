@@ -90,6 +90,7 @@ func newRigIn(t *testing.T, cluster bool, full string) *rig {
 		f: &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword, ProjectsToken: projectsToken}}
 	r.cfg = factorydtest.Config(func() policy.Version { return v })
 	r.cfg.ChecksPoll = 20 * time.Millisecond
+	r.cfg.StartPoll = 20 * time.Millisecond
 	if cluster {
 		r.cfg.Cluster = pg
 	}

@@ -329,10 +329,10 @@ func offeredText(names []string) string {
 // a hand_up), a reason_kind outside the closed enum (code sets rung 1's
 // from the case kind, whatever the answer names), a verdict on an id
 // the facts do not hold, a finding without one or a null one, a verdict
-// outside the check-in's three or without its evidence, a model outside
-// handoverModels or left out of a handover, a draw whose count is no
-// whole number from 1 to MaxRoomSessions or that leaves its money out, and
-// an extend with no draw. A verdict the rung composed as one string — the verdict
+// outside the check-in's three or without its evidence, a draw whose count
+// is no whole number from 1 to MaxRoomSessions or that leaves its money
+// out, an extend with no draw, and a session's action the action table
+// refuses on f (a handover's model among them). A verdict the rung composed as one string — the verdict
 // alone, with its evidence after a separator, or the JSON encoding of
 // the object itself — reads as that object. The refusal names what the
 // answer broke, for runRung's one re-ask.
@@ -438,12 +438,6 @@ func ParseRungAnswer(f CaseFacts, rung int, text string) (RungAnswer, error) {
 			return RungAnswer{}, fmt.Errorf("the recommended action %q is not an action for the rungs above: they answer with %s", *j.Recommendation.Action, offeredText(recommendable(f, rung, RungHandUp)))
 		}
 		return RungAnswer{}, fmt.Errorf("the recommended action %q is not offered at this rung: the rung answers with %s", *j.Recommendation.Action, offeredText(offered))
-	}
-	if j.Model != nil && enumCheck("model", *j.Model, handoverModels) != nil {
-		return RungAnswer{}, fmt.Errorf("model %q is not one of %s", *j.Model, textutil.AndList(handoverModels))
-	}
-	if *j.Decision == ActHandover && j.Model == nil {
-		return RungAnswer{}, errors.New("a handover leaves model out; it names the model of the next session: " + textutil.AndList(handoverModels))
 	}
 	var draw *RungDraw
 	switch d := j.Draw; {
