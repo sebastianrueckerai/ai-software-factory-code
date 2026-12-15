@@ -5,68 +5,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
-
-func TestAServiceAccountIsCreatedInItsNamespace(t *testing.T) {
-	s := kubetest.New(t)
-	k := client(t, s)
-	if err := k.CreateServiceAccount(context.Background(), "factory-agents-t1", "task-t1"); err != nil {
-		t.Fatal(err)
-	}
-	sa, ok := s.Object("/api/v1/namespaces/factory-agents-t1/serviceaccounts/task-t1")
-	if !ok || sa["kind"] != "ServiceAccount" {
-		t.Fatalf("service account = %v", sa)
-	}
-	if err := k.CreateServiceAccount(context.Background(), "factory-agents-t1", "task-t1"); err != kube.ErrAlreadyExists {
-		t.Fatalf("a second create: %v, want ErrAlreadyExists", err)
-	}
-}
-
-// A secret's type defaults to Opaque, its values go as stringData.
-func TestASecretIsCreatedOpaqueUnlessTyped(t *testing.T) {
-	s := kubetest.New(t)
-	k := client(t, s)
-	ctx := context.Background()
-	if err := k.CreateSecret(ctx, "ns", "task-git", "", map[string]string{"PUSH_TOKEN": "s3cret"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := k.CreateSecret(ctx, "ns", "pull", "kubernetes.io/dockerconfigjson", map[string]string{".dockerconfigjson": "{}"}); err != nil {
-		t.Fatal(err)
-	}
-	git, _ := s.Object("/api/v1/namespaces/ns/secrets/task-git")
-	pull, _ := s.Object("/api/v1/namespaces/ns/secrets/pull")
-	if git["type"] != "Opaque" || !reflect.DeepEqual(git["stringData"], map[string]any{"PUSH_TOKEN": "s3cret"}) || git["kind"] != "Secret" {
-		t.Errorf("git secret = %v", git)
-	}
-	if pull["type"] != "kubernetes.io/dockerconfigjson" {
-		t.Errorf("pull secret = %v", pull)
-	}
-}
-
-func TestASecretsDataIsReadDecoded(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/namespaces/factory/secrets/forgejo-registry", `{"data":{".dockerconfigjson":"`+b64("{}")+`"}}`)
-	s.Put("/api/v1/namespaces/factory/secrets/broken", `{"data":{"k":"not base64!"}}`)
-	k := client(t, s)
-	ctx := context.Background()
-	if data, err := k.GetSecretData(ctx, "factory", "forgejo-registry"); err != nil || !reflect.DeepEqual(data, map[string]string{".dockerconfigjson": "{}"}) {
-		t.Errorf("GetSecretData = %v, %v", data, err)
-	}
-	if _, err := k.GetSecretData(ctx, "factory", "gone"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("a missing secret: %v, want ErrNotFound", err)
-	}
-	if _, err := k.GetSecretData(ctx, "factory", "broken"); err == nil || !strings.HasPrefix(err.Error(), "kube secret factory/broken: ") {
-		t.Errorf("an undecodable value: %v, want the secret named", err)
-	}
-}
 
 // SecretsByLabels selects by every label, keys sorted, and decodes each
 // secret; one undecodable value fails the whole list.

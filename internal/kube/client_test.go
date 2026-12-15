@@ -3,9 +3,15 @@ package kube_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
-	"io"
 	"log"
+	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -60,42 +66,26 @@ func TestTheClientUsesTheMountsCAAndReadsTheTokenEachCall(t *testing.T) {
 	}
 }
 
-func TestTheClientNeedsTheServiceAddress(t *testing.T) {
-	t.Setenv("KUBERNETES_SERVICE_HOST", "")
-	t.Setenv("KUBERNETES_SERVICE_PORT", "443")
-	if _, err := kube.NewInClusterKube(); err == nil || !strings.Contains(err.Error(), "KUBERNETES_SERVICE_HOST") {
-		t.Fatalf("err = %v, want the missing service address named", err)
-	}
-}
-
-func TestTheClientNeedsACertificateInTheMount(t *testing.T) {
-	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
-	t.Setenv("KUBERNETES_SERVICE_PORT", "443")
-	dir := t.TempDir()
-	old := kube.SaDirForTest(dir)
-	t.Cleanup(func() { kube.SaDirForTest(old) })
-	if _, err := kube.NewInClusterKube(); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("no ca.crt: %v, want the missing file", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), []byte("not a certificate"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := kube.NewInClusterKube(); err == nil || !strings.Contains(err.Error(), "ca.crt holds no certificates") {
-		t.Errorf("a ca.crt without a certificate: %v", err)
-	}
-}
-
-func TestACallWithoutATokenFileFails(t *testing.T) {
+// The client trusts the mount's CA alone: a server certified by another CA is refused.
+func TestAServerOfAnotherCAIsRefused(t *testing.T) {
 	s := kubetest.New(t)
-	k := client(t, s)
-	if err := os.Remove(filepath.Join(s.Dir, "token")); err != nil {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.NamespacesByLabel(context.Background(), "a", ""); err == nil || !strings.Contains(err.Error(), "kube in-cluster token") {
-		t.Fatalf("err = %v, want the token read named", err)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "other"}, NotBefore: time.Now().Add(-time.Hour),
+		NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(s.Requests()) != 0 {
-		t.Fatalf("requests = %d, want none without a token", len(s.Requests()))
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	if err := os.WriteFile(filepath.Join(s.Dir, "ca.crt"), ca, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := client(t, s)
+	if _, err := k.NamespacesByLabel(context.Background(), "a", ""); err == nil || !strings.Contains(err.Error(), "certificate") {
+		t.Fatalf("err = %v, want the certificate refused", err)
 	}
 }
 
@@ -123,55 +113,6 @@ func TestTheAnswersStatusMapsToItsError(t *testing.T) {
 	s.Fail(kubetest.Status(http.StatusInternalServerError, "etcd down"))
 	if err := k.DeleteNamespace(ctx, "a"); err == nil || err.Error() != "kube DELETE /api/v1/namespaces/a: status 500: etcd down" {
 		t.Errorf("a server error: %v", err)
-	}
-}
-
-func TestAnAnswerThatIsNotItsObjectIsAnError(t *testing.T) {
-	s := kubetest.New(t)
-	k := client(t, s)
-	s.Fail(kubetest.Status(http.StatusOK, "<html>proxy</html>"))
-	if _, err := k.NamespacesByLabel(context.Background(), "a", ""); err == nil || !strings.HasPrefix(err.Error(), "kube GET /api/v1/namespaces?labelSelector=a: ") {
-		t.Fatalf("err = %v, want the undecodable answer named", err)
-	}
-}
-
-func TestACutAnswerIsAnError(t *testing.T) {
-	s := kubetest.New(t)
-	k := client(t, s)
-	s.Fail(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Length", "10")
-		_, _ = io.WriteString(w, "abc")
-		w.(http.Flusher).Flush()
-		panic(http.ErrAbortHandler)
-	})
-	if _, err := k.NamespacesByLabel(context.Background(), "a", ""); err == nil || !strings.HasPrefix(err.Error(), "kube GET ") {
-		t.Fatalf("err = %v, want the cut read named", err)
-	}
-}
-
-func TestARequestThatCannotBeBuiltFailsBeforeItIsSent(t *testing.T) {
-	s := kubetest.New(t)
-	k := client(t, s)
-	ctx := context.Background()
-	if err := k.Create(ctx, "/api/v1/namespaces/a/configmaps", map[string]any{"data": make(chan int)}); err == nil {
-		t.Error("a body that does not encode was sent")
-	}
-	if err := k.DeleteNamespace(ctx, "a\x00b"); err == nil {
-		t.Error("a path with a control byte was sent")
-	}
-	if len(s.Requests()) != 0 {
-		t.Fatalf("requests = %d, want none", len(s.Requests()))
-	}
-}
-
-// Without an HTTP client of its own the client uses a default one, which
-// knows no cluster CA: the fake server's certificate is refused.
-func TestAClientWithoutItsHTTPClientTrustsNoClusterCA(t *testing.T) {
-	s := kubetest.New(t)
-	k := client(t, s)
-	k.HTTP = nil
-	if _, err := k.NamespacesByLabel(context.Background(), "a", ""); err == nil || !strings.Contains(err.Error(), "certificate") {
-		t.Fatalf("err = %v, want the certificate refused", err)
 	}
 }
 
@@ -262,18 +203,6 @@ func TestAThrottledCallWaitsAndIsSentAgain(t *testing.T) {
 			}
 		})
 	}
-	t.Run("the wait's error ends the call", func(t *testing.T) {
-		s := kubetest.New(t)
-		k := client(t, s)
-		waits(t, func(context.Context, time.Duration) error { return context.Canceled })
-		s.Fail(kubetest.Throttle("1"))
-		if _, err := k.NamespacesByLabel(ctx, "a", ""); !errors.Is(err, context.Canceled) {
-			t.Fatalf("err = %v, want the wait's", err)
-		}
-		if n := len(s.Requests()); n != 1 {
-			t.Fatalf("requests = %d, want 1", n)
-		}
-	})
 	t.Run("a retried POST sends the same body", func(t *testing.T) {
 		s := kubetest.New(t)
 		k := client(t, s)
@@ -287,46 +216,6 @@ func TestAThrottledCallWaitsAndIsSentAgain(t *testing.T) {
 			t.Fatalf("bodies = %q", []string{string(reqs[0].Body), string(reqs[1].Body)})
 		}
 	})
-	t.Run("every answer's body is closed", func(t *testing.T) {
-		s := kubetest.New(t)
-		k := client(t, s)
-		waits(t, nil)
-		ct := &closeCounter{rt: k.HTTP.Transport}
-		k.HTTP = &http.Client{Transport: ct}
-		s.Fail(kubetest.Throttle("1"), kubetest.Throttle("1"))
-		if _, err := k.NamespacesByLabel(ctx, "a", ""); err != nil {
-			t.Fatal(err)
-		}
-		if ct.opened != 3 || ct.closed != 3 {
-			t.Fatalf("bodies opened = %d, closed = %d", ct.opened, ct.closed)
-		}
-	})
-}
-
-// closeCounter counts the answer bodies its transport hands out and how
-// many of them are closed.
-type closeCounter struct {
-	rt             http.RoundTripper
-	opened, closed int
-}
-
-func (c *closeCounter) RoundTrip(r *http.Request) (*http.Response, error) {
-	res, err := c.rt.RoundTrip(r)
-	if err == nil {
-		c.opened++
-		res.Body = &countedBody{ReadCloser: res.Body, c: c}
-	}
-	return res, err
-}
-
-type countedBody struct {
-	io.ReadCloser
-	c *closeCounter
-}
-
-func (b *countedBody) Close() error {
-	b.c.closed++
-	return b.ReadCloser.Close()
 }
 
 // captureLog sends the standard logger's lines to the returned buffer

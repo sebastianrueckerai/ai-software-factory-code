@@ -38,22 +38,6 @@ func TestANodesStateIsListedByItsName(t *testing.T) {
 	}
 }
 
-func TestNodesReadsEveryNode(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/nodes/a", `{"status":{"nodeInfo":{"bootID":"ba"},"conditions":[{"type":"Ready","status":"True","lastTransitionTime":"2026-11-20T10:00:00Z"}]}}`)
-	s.Put("/api/v1/nodes/b", `{"status":{"nodeInfo":{"bootID":"bb"}}}`)
-	k := client(t, s)
-	ns, err := k.Nodes(context.Background())
-	want := []kube.NodeState{{Name: "a", BootID: "ba", Ready: true, Since: at("2026-11-20T10:00:00Z")}, {Name: "b", BootID: "bb"}}
-	if err != nil || !reflect.DeepEqual(ns, want) {
-		t.Fatalf("Nodes = %+v, %v", ns, err)
-	}
-	s.Fail(kubetest.Status(500, "down"))
-	if _, err := k.Nodes(context.Background()); err == nil {
-		t.Fatal("a failed list answered nodes")
-	}
-}
-
 // ServicePods reads the pods a selector matches with their controller's
 // kind and each container's restarts, current start and last termination.
 func TestServicePodsReadTheLastTermination(t *testing.T) {

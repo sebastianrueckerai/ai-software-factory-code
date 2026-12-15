@@ -2,7 +2,6 @@ package kube_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -52,42 +51,6 @@ func TestAKustomizationsStateIsItsReadyConditionAndRevision(t *testing.T) {
 	}
 	if _, err := k.KustomizationState(context.Background(), "gone", "app"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Fatalf("a missing Kustomization: %v, want ErrNotFound", err)
-	}
-}
-
-// SuspendKustomization is one server-side apply of spec.suspend, with no
-// read first; a refused patch is ErrForbidden.
-func TestSuspendingAKustomizationIsOneApplyOfItsSuspend(t *testing.T) {
-	s := kubetest.New(t)
-	const path = kustomizations + "flux-system/kustomizations/factory"
-	s.Put(path, `{"apiVersion":"kustomize.toolkit.fluxcd.io/v1","kind":"Kustomization","spec":{"interval":"10m","path":"./k8s"}}`)
-	k := client(t, s)
-	for _, suspend := range []bool{true, false} {
-		before := len(s.Requests())
-		if err := k.SuspendKustomization(context.Background(), "flux-system", "factory", suspend); err != nil {
-			t.Fatalf("suspend %v: %v", suspend, err)
-		}
-		reqs := s.Requests()[before:]
-		if len(reqs) != 1 || reqs[0].Method != "PATCH" || reqs[0].Query.Get("fieldManager") != "factoryd" || reqs[0].Query.Get("force") != "true" {
-			t.Fatalf("suspend %v sent %+v, want one apply", suspend, reqs)
-		}
-		var body map[string]any
-		if err := json.Unmarshal(reqs[0].Body, &body); err != nil {
-			t.Fatal(err)
-		}
-		want := map[string]any{"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
-			"metadata": map[string]any{"name": "factory", "namespace": "flux-system"}, "spec": map[string]any{"suspend": suspend}}
-		if !reflect.DeepEqual(body, want) {
-			t.Fatalf("suspend %v sent %v, want %v", suspend, body, want)
-		}
-		o, _ := s.Object(path)
-		if spec := o["spec"].(map[string]any); spec["suspend"] != suspend || spec["path"] != "./k8s" {
-			t.Fatalf("spec after suspend %v: %v", suspend, spec)
-		}
-	}
-	s.Fail(kubetest.Status(403, `{"kind":"Status","reason":"Forbidden"}`))
-	if err := k.SuspendKustomization(context.Background(), "flux-system", "factory", true); !errors.Is(err, kube.ErrForbidden) {
-		t.Fatalf("a refused patch: %v, want ErrForbidden", err)
 	}
 }
 

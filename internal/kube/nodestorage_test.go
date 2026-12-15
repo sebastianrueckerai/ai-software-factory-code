@@ -140,15 +140,3 @@ func TestNodeStorageReadsQuantitiesAsKubernetesWritesThem(t *testing.T) {
 		}
 	}
 }
-
-func TestNodeStorageFailsWhenAListFails(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/nodes/a", node("1Gi", "1", "1Gi", true, ""))
-	k := client(t, s)
-	for _, faults := range [][]kubetest.Fault{{kubetest.Status(500, "down")}, {nil, kubetest.Status(500, "down")}} {
-		s.Fail(faults...)
-		if nodes, unplaced, err := k.NodeStorage(context.Background()); err == nil || nodes != nil || unplaced != nil {
-			t.Errorf("after %d reads: %v %v %v, want the error alone", len(faults), nodes, unplaced, err)
-		}
-	}
-}

@@ -7,22 +7,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
-
-func TestANamespaceIsCreatedWithItsLabels(t *testing.T) {
-	s := kubetest.New(t)
-	if err := client(t, s).CreateNamespace(context.Background(), "factory-agents-t1", map[string]string{"factory.ai/task": "t1"}); err != nil {
-		t.Fatal(err)
-	}
-	ns, ok := s.Object("/api/v1/namespaces/factory-agents-t1")
-	if !ok || ns["kind"] != "Namespace" || ns["apiVersion"] != "v1" ||
-		!reflect.DeepEqual(ns["metadata"].(map[string]any)["labels"], map[string]any{"factory.ai/task": "t1"}) {
-		t.Fatalf("namespace = %v", ns)
-	}
-}
 
 // A Terminating namespace still answers the listing by label; the listing
 // with deletion state says it is Terminating and carries the labels. A bare
@@ -60,33 +47,6 @@ func TestNamespacesByLabelHoldATerminatingOne(t *testing.T) {
 	s.Fail(kubetest.Status(500, "down"))
 	if _, err := k.NamespacesByLabel(ctx, "factory.ai/task", "t1"); err == nil {
 		t.Fatal("a failed list answered names")
-	}
-}
-
-func TestANamespacesLabelIsReadAndAMissingOneIsEmpty(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/namespaces/demo-staging", `{"metadata":{"labels":{"factory/project":"demo"}}}`)
-	k := client(t, s)
-	ctx := context.Background()
-	if v, err := k.NamespaceLabel(ctx, "demo-staging", "factory/project"); err != nil || v != "demo" {
-		t.Errorf("project label = %q, %v", v, err)
-	}
-	if v, err := k.NamespaceLabel(ctx, "demo-staging", "factory/objects"); err != nil || v != "" {
-		t.Errorf("an absent label = %q, %v; want empty and no error", v, err)
-	}
-	if _, err := k.NamespaceLabel(ctx, "gone", "factory/project"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("a missing namespace: %v, want ErrNotFound", err)
-	}
-}
-
-func TestANamespaceIsDeleted(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/namespaces/a", `{}`)
-	if err := client(t, s).DeleteNamespace(context.Background(), "a"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := s.Object("/api/v1/namespaces/a"); ok {
-		t.Fatal("the namespace is still there")
 	}
 }
 

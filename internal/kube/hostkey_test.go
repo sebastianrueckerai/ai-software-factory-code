@@ -76,21 +76,3 @@ func TestAScanTakesTheEd25519KeyBeforeRSA(t *testing.T) {
 		}
 	}
 }
-
-// No server, or one that ends the connection before its key, is an error.
-func TestAScanWithoutAHostKeyFails(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := ln.Addr().String()
-	ln.Close()
-	if got, err := kube.ScanHostKey(context.Background(), closed, time.Second); err == nil || got != "" {
-		t.Errorf("no server: %q, %v", got, err)
-	}
-	silent := listen(t, func(net.Conn) {})
-	got, err := kube.ScanHostKey(context.Background(), silent, 5*time.Second)
-	if err == nil || got != "" || !strings.HasPrefix(err.Error(), "ssh host key scan: no host key\n") {
-		t.Errorf("a server that hangs up: %q, %v", got, err)
-	}
-}

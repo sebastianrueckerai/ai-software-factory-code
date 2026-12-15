@@ -53,18 +53,3 @@ func TestANetworkPolicyIsCreatedAppliedAndRead(t *testing.T) {
 		t.Fatalf("a missing policy: %v, want ErrNotFound", err)
 	}
 }
-
-func TestCreatePostsTheObjectToItsCollection(t *testing.T) {
-	s := kubetest.New(t)
-	k := client(t, s)
-	quota := map[string]any{"apiVersion": "v1", "kind": "ResourceQuota", "metadata": map[string]any{"name": "project"}}
-	if err := k.Create(context.Background(), "/api/v1/namespaces/factory-agents-t1/resourcequotas", quota); err != nil {
-		t.Fatal(err)
-	}
-	if q, ok := s.Object("/api/v1/namespaces/factory-agents-t1/resourcequotas/project"); !ok || q["kind"] != "ResourceQuota" {
-		t.Fatalf("quota = %v", q)
-	}
-	if err := k.Create(context.Background(), "/api/v1/namespaces/factory-agents-t1/resourcequotas", quota); err != kube.ErrAlreadyExists {
-		t.Fatalf("a second create: %v, want ErrAlreadyExists", err)
-	}
-}

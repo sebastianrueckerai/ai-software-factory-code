@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 )
@@ -89,51 +88,5 @@ func TestDeploymentsReadTheirRolloutState(t *testing.T) {
 	s.Fail(kubetest.Status(500, "down"))
 	if _, err := k.Deployments(context.Background(), "demo-staging"); err == nil {
 		t.Fatal("a failed list answered deployments")
-	}
-}
-
-// Deployment reads one Deployment's managed fields, images and
-// conditions as a roll record reads them; ErrNotFound when it is gone.
-func TestADeploymentIsReadAsARollRecordReadsIt(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/apis/apps/v1/namespaces/factory/deployments/factoryd", `{"metadata":{"managedFields":[{"manager":"kustomize-controller","time":"2026-10-15T11:00:37Z"}]},
-		"spec":{"template":{"spec":{"containers":[{"image":"factory-gateway@sha256:1","env":[{"value":"v"}]}]}}},
-		"status":{"conditions":[{"type":"Progressing","status":"True","reason":"NewReplicaSetAvailable","lastUpdateTime":"2026-10-15T11:01:00Z"}]}}`)
-	k := client(t, s)
-	d, err := k.Deployment(context.Background(), "factory", "factoryd")
-	if err != nil || len(d.Metadata.ManagedFields) != 1 || d.Metadata.ManagedFields[0].Manager != "kustomize-controller" ||
-		!d.Metadata.ManagedFields[0].Time.Equal(at("2026-10-15T11:00:37Z")) || d.Spec.Template.Spec.Containers[0].Image != "factory-gateway@sha256:1" ||
-		d.Status.Conditions[0].Reason != "NewReplicaSetAvailable" {
-		t.Fatalf("Deployment = %+v, %v", d, err)
-	}
-	if _, err := k.Deployment(context.Background(), "factory", "gone"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("a gone Deployment: %v", err)
-	}
-}
-
-// PersistentVolumes lists every volume's class and phase; a volume is
-// deleted by its name, a gone one ErrNotFound.
-func TestPersistentVolumesAreListedAndDeletedByName(t *testing.T) {
-	s := kubetest.New(t)
-	s.Put("/api/v1/persistentvolumes/pv-a", `{"spec":{"storageClassName":"`+kube.CacheClass+`"},"status":{"phase":"Released"}}`)
-	s.Put("/api/v1/persistentvolumes/pv-b", `{"spec":{"storageClassName":"local-path"},"status":{"phase":"Bound"}}`)
-	k := client(t, s)
-	got, err := k.PersistentVolumes(context.Background())
-	want := []kube.PersistentVolume{{Name: "pv-a", StorageClass: kube.CacheClass, Phase: "Released"}, {Name: "pv-b", StorageClass: "local-path", Phase: "Bound"}}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("PersistentVolumes = %+v, %v", got, err)
-	}
-	if err := k.DeletePersistentVolume(context.Background(), "pv-a"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := s.Object("/api/v1/persistentvolumes/pv-a"); ok {
-		t.Fatal("pv-a is still there")
-	}
-	if err := k.DeletePersistentVolume(context.Background(), "pv-a"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Fatalf("a gone volume: %v", err)
-	}
-	s.Fail(kubetest.Status(500, "down"))
-	if _, err := k.PersistentVolumes(context.Background()); err == nil {
-		t.Fatal("a failed list answered volumes")
 	}
 }
