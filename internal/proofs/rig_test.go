@@ -122,6 +122,7 @@ func newRigIn(t *testing.T, cluster bool, full string) *rig {
 		Workflows:            noWorkflows{},
 		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
 		ChecksPoll:           20 * time.Millisecond,
+		StartPoll:            20 * time.Millisecond,
 	}
 	if cluster {
 		r.cfg.Cluster = pg
