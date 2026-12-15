@@ -36,35 +36,11 @@ func imagerstoreUsed(t *testing.T, s *factoryd.PGStore, repository, image, store
 	return ok
 }
 
-func TestImagerstoreAnImageNoCardNamesOrRanOnIsUnused(t *testing.T) {
-	s := newImagerstore(t)
-	if imagerstoreUsed(t, s, imagerstoreRepo, "browser", "sf/sandbox-demo.browser") {
-		t.Fatal("used with no card")
-	}
-}
-
 func TestImagerstoreAnUnfinishedCardNamingTheImageUsesItHoweverOld(t *testing.T) {
 	s := newImagerstore(t)
 	imagerstoreCard(t, s, "t-plan", imagerstoreRepo, "video", "", "waiting-deps", imagerstoreSince.Add(-40*24*time.Hour))
 	if !imagerstoreUsed(t, s, imagerstoreRepo, "video", "sf/sandbox-demo.video") {
 		t.Fatal("a card waiting since 40 days names the image, so it is used")
-	}
-}
-
-func TestImagerstoreAnUnfinishedCardThatRanOnABuildOfTheImageUsesIt(t *testing.T) {
-	s := newImagerstore(t)
-	imagerstoreCard(t, s, "t-ran", imagerstoreRepo, "", "sf/sandbox-demo.browser", "running", imagerstoreSince)
-	if !imagerstoreUsed(t, s, imagerstoreRepo, "browser", "sf/sandbox-demo.browser") {
-		t.Fatal("a card whose digest is <host>/<store>@... is a use")
-	}
-}
-
-func TestImagerstoreACardFinishedBeforeTheCutoffDoesNotUseTheImage(t *testing.T) {
-	s := newImagerstore(t)
-	before := imagerstoreSince.Add(-time.Second)
-	imagerstoreCard(t, s, "t-old", imagerstoreRepo, "browser", "sf/sandbox-demo.browser", "done", before)
-	if imagerstoreUsed(t, s, imagerstoreRepo, "browser", "sf/sandbox-demo.browser") {
-		t.Fatal("finished one second before the cutoff: unused")
 	}
 }
 

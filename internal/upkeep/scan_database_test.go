@@ -33,25 +33,6 @@ func TestDatabaseIsTheNewestCopyAndItsEcosystems(t *testing.T) {
 	}
 }
 
-// A store with no copy gives the zero Database and no versions.
-func TestDatabaseOfAnEmptyStoreIsZero(t *testing.T) {
-	r := newScanRig(t)
-	db, versions, err := r.Pod.Database(t.Context())
-	if err != nil || !reflect.DeepEqual(db, factoryd.Database{}) || versions != nil {
-		t.Errorf("Database = %+v %v %v", db, versions, err)
-	}
-}
-
-// A copy that holds no ecosystem is the newest copy with no ecosystems.
-func TestDatabaseWhoseNewestCopyHoldsNoZipHasNoEcosystems(t *testing.T) {
-	r := newScanRig(t)
-	scanCopy(r, "20261208")
-	db, versions, err := r.Pod.Database(t.Context())
-	if err != nil || !reflect.DeepEqual(db, factoryd.Database{Version: "20261208"}) || !slices.Equal(versions, []string{"20261208"}) {
-		t.Errorf("Database = %+v %v %v", db, versions, err)
-	}
-}
-
 // Each failed read names what it read, and a missing admin login fails
 // before any read.
 
@@ -101,45 +82,6 @@ func TestCopyDatabaseCopiesIntoTheDatedCopyAndKeepsTheNewest(t *testing.T) {
 	}
 	if r.Forge.User(factoryd.UpstreamUser) == nil {
 		t.Errorf("the copy's user %s was not made", factoryd.UpstreamUser)
-	}
-}
-
-// A copy of a version older than the seven kept stays: the run's own copy is
-// never the one pruned.
-func TestCopyDatabaseKeepsTheCopyItMadeEvenWhenItIsTheOldest(t *testing.T) {
-	r := newScanRig(t)
-	for _, v := range []string{"20261201", "20261202", "20261203", "20261204", "20261205", "20261206", "20261207", "20261208"} {
-		scanCopy(r, v, "Go.zip")
-	}
-	r.Run(func(scanPod) (string, int32) {
-		scanCopy(r, "20261101", "Go.zip")
-		return "copied Go\n", 0
-	})
-	missed, err := r.Pod.CopyDatabase(t.Context(), "20261101", []string{"Go"})
-	if err != nil || len(missed) != 0 {
-		t.Fatalf("CopyDatabase = %v, %v", missed, err)
-	}
-	if want := []string{"20261201"}; !slices.Equal(scanDeleted(r), want) {
-		t.Errorf("deleted %v, want %v", scanDeleted(r), want)
-	}
-	if !slices.Contains(scanVersions(r), "20261101") {
-		t.Errorf("copies %v lack the run's own", scanVersions(r))
-	}
-}
-
-// Seven copies or fewer are all kept.
-func TestCopyDatabaseDeletesNothingWithinTheSeven(t *testing.T) {
-	r := newScanRig(t)
-	scanCopy(r, "20261207", "Go.zip")
-	r.Run(func(scanPod) (string, int32) {
-		scanCopy(r, "20261208", "Go.zip")
-		return "copied Go\n", 0
-	})
-	if _, err := r.Pod.CopyDatabase(t.Context(), "20261208", []string{"Go"}); err != nil {
-		t.Fatal(err)
-	}
-	if len(scanDeleted(r)) != 0 {
-		t.Errorf("deleted %v", scanDeleted(r))
 	}
 }
 

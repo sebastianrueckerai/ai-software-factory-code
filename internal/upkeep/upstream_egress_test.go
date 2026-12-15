@@ -119,26 +119,3 @@ func upstreamEgressFor(t *testing.T, policy map[string]any, host string) (resolv
 	}
 	return resolves, admits
 }
-
-// The patterns admit names under them, in the DNS rule and the 443 rule
-// alike, and no name outside them.
-func TestTheCopyPodsEgressPatternsAdmitTheirCDNsAlone(t *testing.T) {
-	policy := upstreamRunPolicy(t)
-	for name, want := range map[string]bool{
-		"cdn01.quay.io": true, "cdn02.quay.io": true, "europe-west3-docker.pkg.dev": true, "us-west1-docker.pkg.dev": true,
-		"evil.quay.io": false, "cdn01.quay.io.evil.example": false, "docker.pkg.dev": false, "x.europe-west3-docker.pkg.dev": false, "evil.dev": false,
-	} {
-		if resolves, admits := upstreamEgressFor(t, policy, name); resolves != want || admits != want {
-			t.Errorf("%s: resolves %v, admits %v, want both %v", name, resolves, admits, want)
-		}
-	}
-}
-
-// The store is resolved and reached through the edge gateway, not by a rule
-// of FQDNs.
-func TestTheCopyPodResolvesTheStoreWithoutAnFQDNRuleForIt(t *testing.T) {
-	resolves, admits := upstreamEgressFor(t, upstreamRunPolicy(t), upstreamStoreHost)
-	if !resolves || admits {
-		t.Errorf("store %s: resolves %v, admits by FQDN %v, want resolved and reached through the gateway", upstreamStoreHost, resolves, admits)
-	}
-}

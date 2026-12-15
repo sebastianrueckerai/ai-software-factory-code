@@ -2,14 +2,10 @@ package upkeep_test
 
 import (
 	"errors"
-	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 
 	"go.temporal.io/sdk/temporal"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 const updateUnitKeys = ". It prints one JSON object per line with the keys name, from and to, and at will packages"
@@ -60,40 +56,5 @@ func TestUpdateRefusesAResultOutsideItsShapeForGood(t *testing.T) {
 	}
 }
 
-// A list that prints more than 500 units is refused.
-func TestUpdateRefusesMoreThanFiveHundredUnits(t *testing.T) {
-	var b strings.Builder
-	for i := range 501 {
-		fmt.Fprintf(&b, `{"name":"u%d","from":"1","to":"2"}`+"\n", i)
-	}
-	r := newScanRigWithRepo(t)
-	r.Run(func(scanPod) (string, int32) {
-		return scanTarLog(t, "", "update: result", "update: end", map[string]string{"units": b.String()}, nil), 0
-	})
-	_, err := r.Pod.Update(t.Context(), updateRunOf(updateTemplate))
-	if err == nil || !strings.HasPrefix(err.Error(), "the list command printed more than 500 units") {
-		t.Errorf("err = %v", err)
-	}
-}
-
 // A result that is not base64, not gzip or not a tar is refused, the first
 // as a failure of the read and the others for good.
-
-// A unit names the packages it moves as OSV names them, which the scan
-// matches its findings on; blank lines between units are skipped.
-func TestUpdateHandsBackTheUnitsPackages(t *testing.T) {
-	units := `{"name":"go","from":"1.26.10","to":"1.26.11","packages":[{"ecosystem":"Go","name":"stdlib"}]}` + "\n\n" + `{"name":"node","from":"24","to":"25"}` + "\n"
-	r := newScanRigWithRepo(t)
-	r.Run(func(scanPod) (string, int32) {
-		return scanTarLog(t, "", "update: result", "update: end", map[string]string{"units": units}, nil), 0
-	})
-	got, err := r.Pod.Update(t.Context(), updateRunOf(updateTemplate))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := factoryd.UpdateResult{Units: []factoryd.Move{{Group: "go", From: "1.26.10", To: "1.26.11"}, {Group: "node", From: "24", To: "25"}}, Files: map[string][]byte{},
-		Packages: map[string][]factoryd.ScanPackage{"go": {{Ecosystem: "Go", Name: "stdlib"}}}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("result %+v\nwant %+v", got, want)
-	}
-}

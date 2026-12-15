@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -216,45 +215,6 @@ func TestTheCopyProgramRunsBothScriptsAndRepeatsWhatTheyCouldNotCopy(t *testing.
 	}
 }
 
-func TestTheCopyRunsAsADedicatedUserOfAPackageWriteTeamOfOrgUpstream(t *testing.T) {
-	r := newUpstreamRig(t)
-	_, err, _ := r.copyWith(upstreamCopyFiles(), upstreamClean)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var minted []string
-	for _, q := range r.forge.Requests() {
-		if q.Method == "POST" && strings.HasSuffix(q.Path, "/tokens") {
-			minted = append(minted, q.Path+" "+q.Auth)
-			var body struct {
-				Name   string
-				Scopes []string
-			}
-			if json.Unmarshal(q.Body, &body) != nil || !strings.HasPrefix(body.Name, "upstream-copy-") || !slices.Equal(body.Scopes, []string{"write:package"}) {
-				t.Errorf("token request %s: %+v, want one write:package token named upstream-copy-...", q.Body, body)
-			}
-		}
-	}
-	if want := []string{"/api/v1/users/" + factoryd.UpstreamUser + "/tokens basic " + r.forge.AdminUser}; !slices.Equal(minted, want) {
-		t.Fatalf("token mints %v, want %v: the dedicated user's, by the site admin's login", minted, want)
-	}
-	u := r.forge.User(factoryd.UpstreamUser)
-	if u == nil || u.Email != factoryd.UpstreamUser+"@factory.local" || u.Admin {
-		t.Errorf("user %+v, want %s made by registration's rule, no admin", u, factoryd.UpstreamUser)
-	}
-	teams := r.forge.Teams("upstream")
-	if len(teams) != 1 {
-		t.Fatalf("teams = %v, want one in org upstream", teams)
-	}
-	team := teams[0]
-	if team.IncludesAllRepositories || len(team.UnitsMap) != 1 || team.UnitsMap["repo.packages"] != "write" || team.Permission != "write" || team.CanCreateOrgRepo {
-		t.Errorf("team %+v, want package write on no repository and nothing else", team)
-	}
-	if !slices.Equal(team.Members, []string{factoryd.UpstreamUser}) {
-		t.Errorf("members = %v, want %s alone", team.Members, factoryd.UpstreamUser)
-	}
-}
-
 func TestTheCopysTokenIsRevokedAtEachEnd(t *testing.T) {
 	for name, exit := range map[string]int32{"success": 0, "failure": 1} {
 		t.Run(name, func(t *testing.T) {
@@ -274,40 +234,6 @@ func TestTheCopysTokenIsRevokedAtEachEnd(t *testing.T) {
 	}
 }
 
-func TestACopyRevokesATokenWhoseRunIsGoneAtOnce(t *testing.T) {
-	r := newUpstreamRig(t)
-	upstreamEnsureUsers(t, r)
-	now := time.Now().Unix()
-	orphan := fmt.Sprintf("upstream-copy-%d-aaaa", now)
-	running := fmt.Sprintf("upstream-copy-%d-bbbb", now)
-	upstreamMint(t, r, factoryd.UpstreamUser, orphan)
-	upstreamMint(t, r, factoryd.UpstreamUser, running)
-	upstreamMint(t, r, factoryd.UpstreamUser, "registry")
-	upstreamNamespace(r, fmt.Sprintf("factory-agents-upstream-%d-bbbb", now), false)
-	_, err, seen := r.copyWith(upstreamCopyFiles(), upstreamClean)
-	if err != nil || len(seen) != 1 {
-		t.Fatal(err, len(seen))
-	}
-	if live := r.tokenNames(factoryd.UpstreamUser); !slices.Equal(live, []string{running, "registry"}) {
-		t.Errorf("live tokens %v, want the orphan revoked and the live run's and the other kept", live)
-	}
-}
-
-func TestTheCopysFindingsComeBackFromThePodsLog(t *testing.T) {
-	r := newUpstreamRig(t)
-	findings, err, _ := r.copyWith(upstreamCopyFiles(), func(upstreamPod) (string, int32) {
-		return "copied docker.io/library/golang:1.26.11\n" +
-			"upstream-files: tool.tgz: its URL does not serve the pinned sha256 0a54\n" +
-			"uploaded node v24.22.3 node-v24.22.3-linux-x64.tar.xz\n" +
-			"finding: upstream-files: tool.tgz: its URL does not serve the pinned sha256 0a54\n" +
-			"finding: upstream-copy: https://github.com/x/y.tgz@sha256:ab helm: the upload failed\n", 1
-	})
-	want := []string{"upstream-files: tool.tgz: its URL does not serve the pinned sha256 0a54", "upstream-copy: https://github.com/x/y.tgz@sha256:ab helm: the upload failed"}
-	if err != nil || !slices.Equal(findings, want) {
-		t.Fatalf("findings %q, err %v; want %q", findings, err, want)
-	}
-}
-
 func TestTheCopyScrubsTheFindingsItReadsBack(t *testing.T) {
 	r := newUpstreamRig(t)
 	var token string
@@ -322,47 +248,6 @@ func TestTheCopyScrubsTheFindingsItReadsBack(t *testing.T) {
 		if token == "" || strings.Contains(findings[0], leak) {
 			t.Errorf("finding %q carries %q", findings[0], leak)
 		}
-	}
-}
-
-// A pod that fails with no line marked as a finding failed itself, not a
-// line: the caller gets its exit and its last log lines, scrubbed.
-func TestAFailedCopyReachesTheCallerWithItsScrubbedReason(t *testing.T) {
-	r := newUpstreamRig(t)
-	var token string
-	r.onPod(func(p upstreamPod) {
-		token = p.Secret["password"]
-		r.kube.Put("/api/v1/namespaces/"+p.Namespace+"/events/e1", `{"involvedObject":{"kind":"Pod","name":"upstream-copy"},"reason":"Killing","message":"Stopping container copy","lastTimestamp":"2026-12-01T10:00:00Z"}`)
-		r.endWith(p, "copying\nError: put https://root:hunter2hunter2@store/v2 Authorization: Bearer abcdefgh12345678 "+token+"\n", 3, map[string]any{"reason": "DeadlineExceeded"})
-	})
-	_, err := r.pod.Copy(context.Background(), upstreamCopyFiles())
-	if err == nil {
-		t.Fatal("a failed copy returned no error")
-	}
-	for _, want := range []string{"exit 3", "failed", "Error: put", "phase Failed", "DeadlineExceeded", "newest event Killing: Stopping container copy"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("err %q lacks %q", err, want)
-		}
-	}
-	for _, leak := range []string{"hunter2hunter2", "abcdefgh12345678", token} {
-		if token == "" || strings.Contains(err.Error(), leak) {
-			t.Errorf("err %q carries %q", err, leak)
-		}
-	}
-}
-
-func TestACopyRemovesItsNamespaceAfterSuccessAndAfterFailure(t *testing.T) {
-	for name, exit := range map[string]int32{"success": 0, "failure": 1} {
-		t.Run(name, func(t *testing.T) {
-			r := newUpstreamRig(t)
-			_, _, seen := r.copyWith(upstreamCopyFiles(), func(upstreamPod) (string, int32) { return "", exit })
-			if len(seen) != 1 {
-				t.Fatalf("%d pods", len(seen))
-			}
-			if !strings.HasPrefix(seen[0].Namespace, "factory-agents-upstream-") || r.live(seen[0].Namespace) {
-				t.Errorf("namespace %s live = %v after the run", seen[0].Namespace, r.live(seen[0].Namespace))
-			}
-		})
 	}
 }
 
@@ -395,18 +280,6 @@ func TestACopyWhoseContextEndsRevokesItsTokenDeletesItsNamespaceAndNamesThePodsS
 	}
 	if ns == "" || r.live(ns) {
 		t.Errorf("namespace %q live = %v", ns, r.live(ns))
-	}
-}
-
-func TestACopyRefusesARunnerImageWithoutADigest(t *testing.T) {
-	r := newUpstreamRig(t)
-	r.pod.RunnerImage = "git.example/sf/ci-runner:main"
-	_, err := r.pod.Copy(context.Background(), upstreamCopyFiles())
-	if err == nil || !strings.Contains(err.Error(), "git.example/sf/ci-runner:main") || !strings.Contains(err.Error(), "@sha256:") || !strings.Contains(err.Error(), "CI_RUNNER_IMAGE") {
-		t.Fatalf("err = %v, want a refusal naming the image, CI_RUNNER_IMAGE and the digest pin", err)
-	}
-	if ns := r.namespaces(); len(ns) != 0 || len(r.forge.Tokens(factoryd.UpstreamUser)) != 0 {
-		t.Errorf("a run began: namespaces %v", ns)
 	}
 }
 

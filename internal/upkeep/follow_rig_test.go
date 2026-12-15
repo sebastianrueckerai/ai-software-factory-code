@@ -397,26 +397,6 @@ func (r *followRig) mustRun(trigger string) factoryd.RoutineRunResult {
 	return res
 }
 
-func followLitellmTarget() map[string][]byte {
-	return map[string][]byte{followLitellm: []byte(followLitellmAt("1.108.17", "d"))}
-}
-
-func followCacheTarget() map[string][]byte {
-	return map[string][]byte{followCache: []byte(followRegistryAt("8"))}
-}
-
-func (r *followRig) setModelArgs(args string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.modelArgs = args
-}
-
-func (r *followRig) modelCalls() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.models)
-}
-
 func (m *followMoves) fail(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

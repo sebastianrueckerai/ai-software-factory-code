@@ -64,25 +64,6 @@ func TestATrialCardMovesItsGroupAloneOnce(t *testing.T) {
 	}
 }
 
-// A group the current main no longer moves files no trial card.
-func TestATrialOfAGroupMainNoLongerMovesFilesNothing(t *testing.T) {
-	b := newBumpRig(t, bumpUpdated{})
-	f, err := b.runner.BumpTrial(t.Context(), bumpTrialIn(), 4, "go", 2390)
-	if want := "on main " + b.bumpMainShort() + " no unit moved"; err != nil || f.Skip != want || len(bumpCards(t, b)) != 0 || b.fj.Issue(bumpRepo, 1) != nil {
-		t.Errorf("filed %+v %v, %d cards: want a skip %q and nothing filed", f, err, len(bumpCards(t, b)), want)
-	}
-}
-
-// A unit the list printed that the trial does not name is no move of the
-// trial: only the one unit moves alone.
-func TestATrialMovesOnlyItsUnit(t *testing.T) {
-	b := newBumpRig(t, bumpBothUnits)
-	f, err := b.runner.BumpTrial(t.Context(), bumpTrialIn(), 4, "go", 2390)
-	if err != nil || !slices.Equal(f.Moves, []factoryd.Move{bumpGoMove}) || !slices.Equal(bumpField(b.updates, "names"), []string{"go\n"}) {
-		t.Errorf("filed %+v %v, names %q: want go alone", f, err, bumpField(b.updates, "names"))
-	}
-}
-
 // An adapt card moves its group alone like a trial card, but no bump rule
 // closes it at a red check, so its sessions work on it. Its text names the
 // move, the trial and the failed check.

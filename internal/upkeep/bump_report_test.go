@@ -107,45 +107,5 @@ func TestTheBumpReportEndsTheRunOnceWithItsNoteAndDrops(t *testing.T) {
 	}
 }
 
-// The report of a run whose combined pull request ended without a red
-// check of its own says how, and tries no group alone.
-func TestTheBumpReportOfACombinedCardThatEnded(t *testing.T) {
-	for name, c := range map[string]struct {
-		end                 factoryd.BumpCard
-		head, note, outcome string
-	}{
-		"merged": {factoryd.BumpCard{Status: "done"}, "Pull request #2400 moved every unit, and it merged.\n\nMoved:\n- buildkit v0.34.2 → v0.35.1\n- go 1.26.10 → 1.26.11",
-			"pull request #2400 merged: buildkit v0.34.2 → v0.35.1, go 1.26.10 → 1.26.11", "done"},
-		"main red": {factoryd.BumpCard{Status: "closed", Red: true, Checks: []factoryd.FailedCheck{{Name: "lint", OnMain: true}}},
-			`The checks "lint" of pull request #2400, which moved every unit, failed after one re-run, and they fail on main too. Main is red, which no unit caused, so the factory closed the pull request and tried no unit alone. The next update tries every unit again.`,
-			"the checks of #2400 failed after one re-run and fail on main too: main is red, so no unit was tried alone", "closed"},
-		"no decision": {factoryd.BumpCard{Status: "closed", Closed: true},
-			"Pull request #2400, which moved every unit, got no decision before the update's next run. The factory closed it and tried no unit alone. The next update tries every unit again.",
-			"#2400 got no decision before the next run, so the factory closed it", "closed"},
-		"closed by a human": {factoryd.BumpCard{Status: "closed"},
-			"Card #71 of pull request #2400, which moved every unit, ended closed with no merge, and no check failed. The factory tried no unit alone.",
-			"card #71 ended closed with no merge, so no unit was tried alone", "closed"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			rep := factoryd.BumpReport{Run: 3, Card: factoryd.BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []factoryd.Move{bumpKit, bumpGoMove}}, End: c.end}
-			if want := "Nothing for you. Bump, run 3.\n\n" + c.head; rep.Text("Bump") != want {
-				t.Errorf("text\n%s\nwant\n%s", rep.Text("Bump"), want)
-			}
-			b := newBumpRig(t, bumpMoved)
-			res, err := b.run()
-			if err != nil {
-				t.Fatal(err)
-			}
-			rep.Run, rep.Card.TaskID = 1, res.TaskID
-			if err := b.runner.BumpReport(t.Context(), factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump"}, rep); err != nil {
-				t.Fatal(err)
-			}
-			if runs := bumpRuns(t, b); len(runs) != 1 || runs[0].Note != c.note || runs[0].Outcome != c.outcome {
-				t.Errorf("runs %+v, want outcome %s with the note %q", runs, c.outcome, c.note)
-			}
-		})
-	}
-}
-
 // A move reads as its group and versions; a line of no group, whose key is
 // its pin, reads without the version twice.

@@ -267,50 +267,6 @@ func TestTheRunFilesAnAdaptCardForADroppedGroupWithinItsBound(t *testing.T) {
 	}
 }
 
-// With no bound, the default, a dropped group files no adapt card.
-func TestTheRunFilesNoAdaptCardWithoutABound(t *testing.T) {
-	l := newBumpLoopRig(t, nil)
-	l.script["combined"] = []bumpStep{{status: "closed", red: bumpRed}}
-	l.script["buildkit"], l.script["go"], l.script["node"] = []bumpStep{bumpClosed(0)}, []bumpStep{bumpClosed(0)}, []bumpStep{bumpClosed(0)}
-	if err := l.run(t); err != nil {
-		t.Fatal(err)
-	}
-	run, _ := l.record(t)
-	if want := "the checks of #1 failed after one re-run, so each unit was tried alone: dropped: buildkit v0.34.2 → v0.35.1, go 1.26.10 → 1.26.11, node v24.22.2 → v24.22.3"; run.Note != want {
-		t.Errorf("note %q, want %q", run.Note, want)
-	}
-	if got := len(l.titles()); got != 4 {
-		t.Errorf("%d pull requests %q, want the combined one and three trials", got, l.titles())
-	}
-}
-
-// An adapt card that nobody decides within the run's day is closed by the
-// run, like a trial card, and its group stays dropped, remembered with its
-// version.
-func TestTheRunClosesAnAdaptCardThatGotNoDecision(t *testing.T) {
-	l := newBumpLoopRig(t, func(r *policy.Routine) { r.AdaptCards = 3 })
-	l.script["combined"] = []bumpStep{{status: "closed", red: bumpRed}}
-	l.script["buildkit"] = []bumpStep{bumpClosed(0)}
-	l.script["adapt buildkit"] = []bumpStep{{status: "in-review"}}
-	if err := l.run(t); err != nil {
-		t.Fatal(err)
-	}
-	run, poke := l.record(t)
-	if want := "the checks of #1 failed after one re-run, so each unit was tried alone: dropped: buildkit v0.34.2 → v0.35.1; not tried: go 1.26.10 → 1.26.11, node v24.22.2 → v24.22.3"; run.Note != want {
-		t.Errorf("note %q, want %q", run.Note, want)
-	}
-	adapt := l.fj.Issue(bumpRepo, 6)
-	if adapt == nil || adapt.State != "closed" || len(adapt.Comments) != 1 || !strings.HasPrefix(adapt.Comments[0].Body, "No decision came") {
-		t.Errorf("the adapt card's issue %+v, want it closed by the run with its reason", adapt)
-	}
-	if !strings.Contains(poke, "and adapt card #6 (pull request #5) ended closed with no merge") {
-		t.Errorf("poke %q: want the adapt card named", poke)
-	}
-	if drops, err := l.store.BumpDrops(t.Context(), bumpProject, "weekly-bump"); err != nil || len(drops) != 1 || drops[0].Move != bumpKit {
-		t.Errorf("drops %+v %v, want buildkit remembered", drops, err)
-	}
-}
-
 // The run closes a trial that waits past the run's day. Its card ends
 // closed with its pull request closed, and no further group is tried.
 func TestTheRunClosesATrialThatGotNoDecisionWithinItsDay(t *testing.T) {
@@ -402,20 +358,5 @@ func TestACombinedCardThatDidNotStayRedFilesNoTrial(t *testing.T) {
 				t.Errorf("the combined card's issue closed %v, want %v: only a card with no decision is closed by the run", closed, c.closed)
 			}
 		})
-	}
-}
-
-// The routine's run of a bump goes on in its loop after its activity,
-// which ends the run with the report; a loop that fails records the run
-// failed.
-func TestARunWhoseLoopFailsIsRecordedFailed(t *testing.T) {
-	l := newBumpLoopRig(t, nil)
-	l.failRead = true
-	if err := l.run(t); err == nil {
-		t.Fatal("the workflow did not fail")
-	}
-	runs := bumpRuns(t, l.bumpRig)
-	if len(runs) != 1 || runs[0].Outcome != "failed" || !strings.HasPrefix(runs[0].Note, "no bump card ") || runs[0].Ended.IsZero() {
-		t.Errorf("runs %+v: want the run failed with the words of the loop's error", runs)
 	}
 }

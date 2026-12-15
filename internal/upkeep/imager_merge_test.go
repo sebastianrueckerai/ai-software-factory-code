@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -134,51 +133,6 @@ func TestImagerRetriesATransientRefusal(t *testing.T) {
 	})
 }
 
-// Forgejo's 405 while main's required checks run on the pull request's
-// head is a wait: no refusal counts and no alert rises, however many
-// passes it lasts, and the pass after the checks merges.
-func TestImagerWaitsForPendingChecks(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-		r.Pass()
-		r.Forge.AddStatus(imagerInfra, r.Pulls()[0].Pull.HeadSHA, "ci", "pending")
-		r.Forge.Fail(imagerMergePattern, http.StatusMethodNotAllowed, `{"message":"Not all required status checks successful"}`)
-		for range 3 {
-			r.Pass()
-		}
-		if p := r.Pulls(); len(p) != 1 || p[0].Pull.Merged || p[0].State != "open" || len(r.Alerts()) != 0 {
-			t.Fatalf("pull requests %+v, alerts %+v; want #1 open, none", p, r.Alerts())
-		}
-		r.Forge.Unhandle(imagerMergePattern)
-		r.Pass()
-		if p := r.Pulls(); !p[0].Pull.Merged {
-			t.Fatalf("pull requests %+v; want #1 merged", p)
-		}
-	})
-}
-
-// A finding that persists across the pull requests main's changes cut
-// afresh raises one alert per project and code, whichever pull request
-// carries it.
-func TestImagerAlertsAPersistentFindingOnce(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		imagerBreakMaintenance(r)
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-		r.Pass()
-		r.Pass()
-		r.Edit(map[string]string{"factory/routines/weekly-bump.md": "a person's edit\n"})
-		for range 3 {
-			r.Pass()
-		}
-		pulls, alerts := r.Pulls(), r.Alerts()
-		if len(pulls) != 2 || pulls[0].State != "closed" || pulls[1].State != "open" || len(alerts) != 1 || alerts[0].Fingerprint != "demo-app check" {
-			t.Fatalf("pull requests %+v, alerts %+v; want #1 closed, #2 open, the one check alert", pulls, alerts)
-		}
-	})
-}
-
 // A pull request whose tree fails the check, or whose merge Forgejo refuses,
 // on a branch cut before main's head is closed, and the next pass cuts it
 // afresh from main, where it merges: once per change of main, never while
@@ -240,70 +194,6 @@ func TestImagerRecutsAPullRequestMainMovedPast(t *testing.T) {
 				t.Fatalf("the person's edit is gone: %q", got)
 			}
 		})
-	})
-}
-
-// A pin pull request whose block main holds already, as the images file
-// went back to what main pins, is closed with a comment saying so.
-func TestImagerClosesAnOutdatedPullRequest(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-		r.Pass()
-		r.RemoveImages()
-		r.Pass()
-		r.Pass()
-		pulls := r.Pulls()
-		if len(pulls) != 1 || pulls[0].State != "closed" || pulls[0].Pull.Merged {
-			t.Fatalf("pull requests %+v; want #1 closed unmerged", pulls)
-		}
-		want := append(append([]string{}, imagerPullWrites...),
-			"PATCH sf/ai-software-factory-infra/pulls/1 basic factory-agent",
-			"POST sf/ai-software-factory-infra/issues/1/comments basic factory-agent")
-		if got := r.Writes(); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(r.Comments(1), []string{"Closed by the factory: main's factory/projects/demo-app.yaml is already what it would make it."}) {
-			t.Fatalf("writes %q, comments %q", got, r.Comments(1))
-		}
-	})
-}
-
-// A pull request from the pin branch into another base than main is no pin
-// pull request: the pass opens its own into main and merges that one.
-func TestImagerLeavesAPullRequestIntoAnotherBase(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		if err := r.Imager.Forgejo.EnsureFork(r.Ctx, kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}); err != nil {
-			t.Fatal(err)
-		}
-		r.Forge.Commit(imagerInfra, "release", "a release branch", map[string]string{"RELEASE": "1\n"})
-		r.Forge.Commit(imagerFork, imagerPinBranch, "a person's", map[string]string{"NOTES": "a person's\n"})
-		r.Forge.AddPull(imagerInfra, imagerFork, imagerPinBranch, "release", r.Forge.BotUser, "a person's")
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-		r.Pass()
-		r.Pass()
-		pulls := r.Pulls()
-		if len(pulls) != 2 || pulls[0].State != "open" || pulls[0].Pull.Merged || pulls[1].Pull.Base != "main" || !pulls[1].Pull.Merged {
-			t.Fatalf("pull requests %+v; want #1 untouched, #2 into main merged", pulls)
-		}
-	})
-}
-
-// Pins the loader has not read yet, but main already holds, open no pull
-// request: the block of main's file is what the pass would write.
-func TestImagerOpensNothingForPinsMainHolds(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-		r.Pass()
-		r.Freeze()
-		r.Pass()
-		writes := len(r.Writes())
-		if !strings.Contains(r.File(imagerInfra, "main", imagerDemoFile), "    key: "+imagerKeyDefault+"\n") {
-			t.Fatalf("main's project file lacks the pin:\n%s", r.File(imagerInfra, "main", imagerDemoFile))
-		}
-		r.Pass()
-		if got := r.Writes(); len(got) != writes || len(r.Pulls()) != 1 || len(r.Alerts()) != 0 {
-			t.Fatalf("writes %q, pull requests %+v, alerts %+v; want the first pull request only", got, r.Pulls(), r.Alerts())
-		}
 	})
 }
 

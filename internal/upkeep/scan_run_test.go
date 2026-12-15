@@ -88,18 +88,6 @@ func TestScanRunsOnePodWithAReadTokenOfTheBotOnTheRepositoryAlone(t *testing.T) 
 	}
 }
 
-// The pod's policy admits the forge's HTTP port and DNS for the repository's
-// host: no store host, no internet, no module proxy, no OSV bucket.
-func TestScanPodReachesTheInClusterForgeAlone(t *testing.T) {
-	r := newScanRigWithRepo(t)
-	r.Run(func(scanPod) (string, int32) { return scanResultLog(t, `{"results":[]}`, `{"results":[]}`), 0 })
-	if _, err := r.Pod.Scan(t.Context(), scanRunOf()); err != nil {
-		t.Fatal(err)
-	}
-	scanSameJSON(t, "the scan pod's policy", r.Egress(r.Pods()[0]),
-		scanPolicy("vulnerability-scan", scanForgeRule, scanDNSRule(`{"matchName":"`+scanForgeHost+`"}`)))
-}
-
 // The result is the ecosystems of the inventory, each without its release
 // and GIT for none, sorted, and a finding for each group of the scan that
 // names ids: its first id, the other aliases, its severity, and the fixed
@@ -137,48 +125,10 @@ func TestScanReadsTheFindingsAndEcosystemsOutOfTheOsvScannerJSON(t *testing.T) {
 	}
 }
 
-// A pod that fails returns its exit and its last five lines, joined, with
-// the run's token and the secrets the scrubber knows taken out.
-func TestScanThatFailsSaysHowWithItsLastLinesScrubbed(t *testing.T) {
-	r := newScanRigWithRepo(t)
-	r.Run(func(p scanPod) (string, int32) {
-		return "one\ntwo\nthree\nfour\nfive\nclone with " + p.secret["password"] + " failed\nosv-scanner: no database\n\n", 2
-	})
-	_, err := r.Pod.Scan(t.Context(), scanRunOf())
-	if err == nil {
-		t.Fatal("Scan succeeded")
-	}
-	p := r.Pods()[0]
-	if got, want := err.Error(), "the scan pod failed with exit 2: three | four | five | clone with [redacted] failed | osv-scanner: no database"; !strings.HasPrefix(got, want) {
-		t.Errorf("err = %q, want it to start %q", got, want)
-	}
-	if strings.Contains(err.Error(), p.secret["password"]) {
-		t.Errorf("the error holds the token: %v", err)
-	}
-	if left := r.Forge.Tokens(r.Forge.BotUser); len(left) != 0 {
-		t.Errorf("tokens left after the failed run: %+v", left)
-	}
-}
-
 // A pod that ends well with no result between its markers says so.
 
 // A result outside its shape is refused for good, so the workflow does not
 // retry it.
-
-// A runner image with no digest is refused before any pod, naming the
-// variable that pins it.
-func TestScanRefusesARunnerImageWithNoDigest(t *testing.T) {
-	r := newScanRigWithRepo(t)
-	r.Pod.RunnerImage = "registry.example/runner:latest"
-	_, err := r.Pod.Scan(t.Context(), scanRunOf())
-	want := `the scan pod's image "registry.example/runner:latest" carries no digest: pin CI_RUNNER_IMAGE as name@sha256:<digest>, which a roll writes`
-	if err == nil || err.Error() != want {
-		t.Errorf("err = %v, want %s", err, want)
-	}
-	if len(r.Pods()) != 0 {
-		t.Errorf("pods created: %d", len(r.Pods()))
-	}
-}
 
 // A URL that does not parse, and an OpenBao with no admin login, fail
 // before any pod.

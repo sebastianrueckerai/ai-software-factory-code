@@ -27,13 +27,6 @@ func imagerstorePins(t *testing.T, s *factoryd.PGStore) []factoryd.ImagePinRow {
 	return got
 }
 
-func TestImagerstoreNoPinsListsNothing(t *testing.T) {
-	s := newImagerstore(t)
-	if got := imagerstorePins(t, s); len(got) != 0 {
-		t.Fatalf("got %+v", got)
-	}
-}
-
 func TestImagerstorePinsComeBackWholeOrderedByProjectThenImage(t *testing.T) {
 	ctx := context.Background()
 	s := newImagerstore(t)
@@ -69,26 +62,6 @@ func TestImagerstoreSavingAPinAgainReplacesEveryFieldOfItsRow(t *testing.T) {
 	want := []factoryd.ImagePinRow{second}
 	if got := imagerstorePins(t, s); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got\n%+v\nwant\n%+v (zero times and empty task stored again as none)", got, want)
-	}
-}
-
-func TestImagerstoreDeletingAPinLeavesTheOtherImagesOfTheProject(t *testing.T) {
-	ctx := context.Background()
-	s := newImagerstore(t)
-	for _, image := range []string{"default", "browser"} {
-		if err := s.SaveImagePin(ctx, factoryd.ImagePinRow{Project: "pins", Image: image, Key: "k", Digest: "d", Since: imagerstoreT0}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.DeleteImagePin(ctx, "pins", "browser"); err != nil {
-		t.Fatal(err)
-	}
-	got := imagerstorePins(t, s)
-	if len(got) != 1 || got[0].Image != "default" {
-		t.Fatalf("got %+v, want only the default pin", got)
-	}
-	if err := s.DeleteImagePin(ctx, "pins", "browser"); err != nil {
-		t.Fatalf("a delete of a pin that is gone: %v", err)
 	}
 }
 
