@@ -11,8 +11,8 @@ import (
 
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -21,7 +21,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const repo = "demo/demo"
@@ -153,28 +152,6 @@ type world struct {
 	flows *flows
 }
 
-// newStore is the package's one Postgres database, emptied: its tables are
-// truncated, its migrations stay.
-func newStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	var (
-		store *factoryd.PGStore
-		err   error
-	)
-	store, err = factoryd.OpenStore(context.Background(), schematest.DSN(t, "engine"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DB().ExecContext(t.Context(), `DO $$ DECLARE r record; filled boolean; BEGIN
-		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '%migration%' LOOP
-			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO filled;
-			IF filled THEN EXECUTE format('TRUNCATE %I RESTART IDENTITY CASCADE', r.tablename); END IF;
-		END LOOP; END $$`); err != nil {
-		t.Fatal(err)
-	}
-	return store
-}
-
 // demoTree is the policy tree of the tests: the demo project's repository
 // at the work bound.
 func demoTree(wip int, budget *policy.ProjectBudget) policy.Tree {
@@ -192,14 +169,14 @@ func bounded(store factoryd.Store, wip int, f factoryd.Workflows, now func() tim
 // no runner.
 func bench(t *testing.T) *world {
 	t.Helper()
-	return &world{t: t, pg: newStore(t), flows: &flows{}}
+	return &world{t: t, pg: factorydtest.Store(t, "engine"), flows: &flows{}}
 }
 
 // newWorld builds the world on the demo project at the bound; change edits
 // the runner's configuration.
 func newWorld(t *testing.T, wip int, change func(*factoryd.RunnerConfig)) *world {
 	t.Helper()
-	pg := newStore(t)
+	pg := factorydtest.Store(t, "engine")
 	tree := engineTree(t)
 	demo := tree.Projects["demo"]
 	demo.WorkInProgress = wip
@@ -221,27 +198,7 @@ func newWorld(t *testing.T, wip int, change func(*factoryd.RunnerConfig)) *world
 		t.Fatal(err)
 	}
 	var v policy.Version
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return v },
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) {
-			return v, true, nil
-		},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-	}
+	cfg := factorydtest.Config(func() policy.Version { return v })
 	if change != nil {
 		change(&cfg)
 	}
@@ -283,8 +240,3 @@ func (w *world) runAct(name string, args ...any) error {
 	_, err := w.actEnv().ExecuteActivity(name, args...)
 	return err
 }
-
-type noLeases struct{}
-
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) { return nil, nil }
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error)         { return nil, nil }

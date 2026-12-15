@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -16,7 +17,7 @@ import (
 // ceiling.
 func TestAFundedCardRaisesAndRecordsOrNothing(t *testing.T) {
 	ctx := context.Background()
-	s := newStore(t)
+	s := factorydtest.Store(t, "engine")
 	if err := s.CreateTask(ctx, kernel.Task{ID: "t-c", BudgetEUR: 2, Status: "waiting-human", Repository: repo, IssueNumber: 7, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
