@@ -938,7 +938,7 @@ func (r *rig) seedScene(s labScene) string {
 			}
 		}
 	}
-	r.figures.SetMetrics(s.metrics)
+	r.c.cfg.Figures = labFigures(s.metrics)
 	r.c.cfg.Hold = func(_ context.Context, repository string) (factoryd.Hold, error) {
 		if repository != project.Repository {
 			return factoryd.Hold{}, nil
@@ -2340,6 +2340,13 @@ func (r *rig) seedChat(s labScene, project labProject) {
 	}
 	r.spend(t, repository, now, s.spend-s.chatSpend, false)
 	r.spend(t, repository, now, s.chatSpend, true)
+}
+
+// labFigures is the lab's metrics report, the one a scene sets.
+type labFigures metrics.MetricsReport
+
+func (f labFigures) ProjectMetrics(context.Context, string, time.Time, time.Time) (metrics.MetricsReport, error) {
+	return metrics.MetricsReport(f), nil
 }
 
 // labCaps are the lab's cap resets: those a scene seeds and those pressed.

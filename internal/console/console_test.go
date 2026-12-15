@@ -657,7 +657,6 @@ type rig struct {
 	infra    *infraFake
 	mirrors  *fakeMirrors
 	routines *fakeRoutines
-	figures  *fakeFigures
 	// repoWriters are the writers of each project's repository, the
 	// writer lists' map (writers.by)
 	repoWriters map[string][]string
@@ -746,7 +745,6 @@ func newRig(t *testing.T) *rig {
 	repoWriters := map[string][]string{"sf/code": {"sebastian"}, "demo-app/demo-app": {"sebastian"}, "linkshort/linkshort": {"sebastian"}}
 	r := &rig{fg: fg, writers: &fakeWriters{by: repoWriters}, objects: fakeObjects{}, ledger: &fakeLedger{files: map[string]policy.ProjectConfig{}, processes: testProcesses()},
 		resources: &fakeResources{}, projects: &fakeProjects{rows: projectRows()}, metrics: reader,
-		figures:     &fakeFigures{report: metricsFiguresReport()},
 		mirrors:     &fakeMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]forge.PushMirror{}},
 		routines:    &fakeRoutines{},
 		repoWriters: repoWriters,
@@ -790,7 +788,7 @@ func newRig(t *testing.T) *rig {
 		ClusterFacts: func(ctx context.Context, taskID, sessionID string, since, until time.Time, hideCommand bool) (string, error) {
 			return factoryd.ClusterFactsReader{Store: rigCluster{r: r}, Live: rigLive{r}}.Text(ctx, taskID, sessionID, since, until, time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC), hideCommand)
 		},
-		Projects: r.projects, Events: r.pg, Figures: r.figures, Bus: r.events.bus, Chat: r.pg, ChatTokens: r.pg, Mirrors: r.mirrors, Routines: r.routines,
+		Projects: r.projects, Events: r.pg, Figures: r.pg, Bus: r.events.bus, Chat: r.pg, ChatTokens: r.pg, Mirrors: r.mirrors, Routines: r.routines,
 		CardDigest: func(ctx context.Context, taskID string) (factoryd.CardDigest, error) {
 			k, _, err := r.pg.Task(ctx, taskID)
 			return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,

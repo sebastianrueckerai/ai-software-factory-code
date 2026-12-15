@@ -5,42 +5,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// fakeFigures is the metrics seam: it answers the report it was seeded
-// with and records the windows it was asked for.
-type fakeFigures struct {
-	report metrics.MetricsReport
-	asked  []string // "repository from to" per ProjectMetrics
-	fail   error
-}
-
-func (f *fakeFigures) ProjectMetrics(_ context.Context, repository string, from, to time.Time) (metrics.MetricsReport, error) {
-	f.asked = append(f.asked, repository+" "+from.Format(time.RFC3339)+" "+to.Format(time.RFC3339))
-	if f.fail != nil {
-		return metrics.MetricsReport{}, f.fail
-	}
-	return f.report, nil
-}
-
-// SetMetrics answers the figures the lab's scene seeds.
-func (f *fakeFigures) SetMetrics(m metrics.MetricsReport) { f.report = m }
-
-// metricsFiguresReport is one report the seam answers whole: every figure
-// carries a value that survives the JSON round trip.
-func metricsFiguresReport() metrics.MetricsReport {
-	return metrics.MetricsReport{
-		Repository: "sf/code",
-		From:       time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC),
-		To:         time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC),
-		Deploys:    metrics.Figure{Value: 2, Prev: 2, Has: true, PrevHas: true, Weeks: [7]float64{1, 0, 0, 1, 1, 0, 2}},
-		LeadTime:   metrics.Figure{Value: 3570000, Has: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 3570000}},
-	}
-}
 
 // metricsBodyKeys are the fields the metrics JSON has carried since the
 // deck first shipped; the divide-and-conquer block adds to them, it
@@ -50,9 +23,23 @@ var metricsBodyKeys = []string{"repository", "from", "to", "deploys", "lead_time
 	"interventions", "escalations", "escalated_share", "cases_per_card", "cases_by_rung", "human_wait", "case_money", "human_blocked", "review_acceptance", "self_deploys", "diff_size",
 	"chat_tool_work", "ci_duration", "session_time"}
 
+// metricsWorld gives the code project one card done today, k1, with its
+// ledger rows of today: big 1.20 and the tool web_search 0.30, the
+// factory's only spend. It answers today, midnight UTC.
+func metricsWorld(t *testing.T, r *rig) time.Time {
+	now := time.Now().UTC()
+	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "k1", Kind: "agent", Status: "done", Track: policy.TrackDirect, Repository: "sf/code",
+		IssueNumber: 31, Objective: "Ship k1.", CreatedAt: now.Add(-26 * time.Hour), FinishedAt: &now}})
+	r.book(t, "k1", now, policy.KindModel, "big", 1.2, policy.Usage{PromptTokens: 1000, OutputTokens: 200})
+	r.book(t, "k1", now, policy.KindTool, "web_search", 0.3, policy.Usage{})
+	return now.Truncate(24 * time.Hour)
+}
+
+// The metrics JSON is the store's report of the project over the default
+// window, the last 28 UTC days to today, every key carried.
 func TestProjectMetricsJSON(t *testing.T) {
 	r := newRig(t)
-	r.figures.report = metricsFiguresReport()
+	today := metricsWorld(t, r)
 	ck, _ := r.loggedIn(t)
 	rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/metrics?format=json", nil), ck)
 	if rec.Code != http.StatusOK {
@@ -70,24 +57,53 @@ func TestProjectMetricsJSON(t *testing.T) {
 			t.Errorf("body lacks %s", key)
 		}
 	}
-	if body["repository"] != "sf/code" {
-		t.Errorf("repository = %v", body["repository"])
+	equal(t, "the window", []any{body["repository"], body["from"], body["to"]},
+		[]any{"sf/code", today.AddDate(0, 0, -27).Format(time.RFC3339), today.Format(time.RFC3339)})
+	report, err := r.pg.ProjectMetrics(context.Background(), "sf/code", today.AddDate(0, 0, -27), today)
+	if err != nil {
+		t.Fatal(err)
 	}
-	deploys, ok := body["deploys"].(map[string]any)
-	if !ok {
-		t.Fatalf("deploys = %v", body["deploys"])
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if v, ok := deploys["value"].(float64); !ok || v != 2 {
-		t.Errorf("deploys.value = %v", deploys["value"])
+	var want map[string]any
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
 	}
-	weeks, ok := deploys["weeks"].([]any)
-	if !ok || len(weeks) != 7 || weeks[6] != float64(2) {
-		t.Errorf("deploys.weeks = %v", deploys["weeks"])
+	figure := func(key string) any { m, _ := body[key].(map[string]any); return m["value"] }
+	equal(t, "spend and tools this week", []any{figure("spend"), figure("tool_spend")}, []any{1.5, 0.3})
+	if !reflect.DeepEqual(body, want) {
+		t.Errorf("body\n%v\nwant the store's report\n%v", body, want)
 	}
-	today := time.Now().UTC()
-	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
-	wantAsk := "sf/code " + today.AddDate(0, 0, -27).Format(time.RFC3339) + " " + today.Format(time.RFC3339)
-	if len(r.figures.asked) != 1 || r.figures.asked[0] != wantAsk {
-		t.Fatalf("asked = %v, want %q", r.figures.asked, wantAsk)
+}
+
+// The metrics and costs pages read the same ledger as the board: k1's
+// 1.50 EUR of today is the board's month spend, the metrics page's spend
+// this week (its 0.30 the tools'), and the costs page's today.
+func TestMetricsAndCostsPagesReadTheBoardsLedger(t *testing.T) {
+	r := newRig(t)
+	metricsWorld(t, r)
+	ck, _ := r.loggedIn(t)
+	get := func(path string) string {
+		t.Helper()
+		rec := r.do(httptest.NewRequest(http.MethodGet, path, nil), ck)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", path, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	for path, want := range map[string][]string{
+		"/": {`<a href="/costs"><span><b class="n">1.50</b> <span class="of">/ 50.00 EUR</span>`},
+		"/projects/ai-software-factory-code/metrics": {`>spend / week</span><span class="mval">1.50 EUR</span>`,
+			`>tools / week</span><span class="mval">0.30 EUR</span>`},
+		"/costs": {`Today (UTC): <strong>1.50 EUR</strong>`},
+	} {
+		body := get(path)
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s lacks %s", path, w)
+			}
+		}
 	}
 }
