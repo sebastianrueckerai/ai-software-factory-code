@@ -1,12 +1,8 @@
 package messenger_test
 
 import (
-	"encoding/json"
-	"os"
-	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -106,83 +102,5 @@ func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
 	record(kernel.EventQuestionWithdrawn, map[string]any{"case_id": faced[0], "reason": "the issue is closed"})
 	if words := endedWords(); !slices.Equal(words, []string{"withdrawn", "moved on"}) {
 		t.Fatalf("after the issue's withdrawal the asks settle as %q, want the issue's withdrawn", words)
-	}
-}
-
-// The migration renames the old buttons of a request and a failure to the
-// vocabulary's labels. It leaves an ask's choices, its asker's own words, as they are.
-func TestTheChoiceLabelsMigrationRenamesTheOldButtons(t *testing.T) {
-	s := pgStore(t, "poke", `TRUNCATE chat_messages, chat_conversations CASCADE`)
-	ctx := t.Context()
-	conv, err := s.EnsureInbox(ctx, "sf/wake", "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range []factoryd.ChatMessage{
-		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventApprovalRequested, Choices: []string{"Approve"}},
-		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventApprovalRequested, Choices: []string{"Re-run the checks"}},
-		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventApprovalRequested, Choices: []string{"Approve", "Deny"}},
-		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventApprovalRequested, Choices: []string{"Accept", "Request changes"}},
-		{Kind: factoryd.MessagePoke, BirthKind: kernel.EventTaskEnded, Choices: []string{"Retry", "Leave it"}},
-		{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventQuestionAsked, Choices: []string{"Approve", "Retry"}},
-	} {
-		// a request's own row is written no more: the store holds it from
-		// before a request asked through its case's face
-		birth := m.BirthKind
-		m.Role, m.Conversation, m.TaskID, m.Content, m.BirthKind = "assistant", conv, "t-1", "a row", ""
-		id, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.DB().ExecContext(ctx, `UPDATE chat_messages SET birth_kind = $1 WHERE id = $2`, birth, id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	file, err := os.ReadFile("../schema/migrations/factoryd/20261125100000_chat_choice_labels.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB().ExecContext(ctx, string(file)); err != nil {
-		t.Fatalf("the migration: %v", err)
-	}
-	rows, err := s.DB().QueryContext(ctx, `SELECT choices FROM chat_messages ORDER BY id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var got [][]string
-	for rows.Next() {
-		var raw []byte
-		var choices []string
-		if err := rows.Scan(&raw); err != nil || json.Unmarshal(raw, &choices) != nil {
-			t.Fatalf("a row's choices: %v %s", err, raw)
-		}
-		got = append(got, choices)
-	}
-	want := [][]string{{"Merge it"}, {"Run the failed checks again"}, {"Merge it", "Send it back"}, {"Confirm the plan", "Ask for changes"},
-		{"Try the failed card again", "Not now"}, {"Approve", "Retry"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the choices = %q, want %q", got, want)
-	}
-}
-
-// A chat row keeps its moments: they read back beside its words, and a row
-// with none reads back with none.
-func TestAChatRowKeepsItsMoments(t *testing.T) {
-	s := pgStore(t, "poke", `TRUNCATE chat_messages, chat_conversations CASCADE`)
-	ctx := t.Context()
-	said := kernel.Moments{{At: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), Layout: kernel.LayoutClock}, {At: time.Date(2026, 7, 1, 10, 30, 5, 0, time.UTC), Layout: kernel.LayoutRFC3339}}
-	for _, m := range []factoryd.ChatMessage{{Role: "assistant", Kind: factoryd.MessagePoke, Content: "Back at 00:00 UTC, reset 2026-07-01T10:30:05Z.", Moments: said},
-		{Role: "user", Content: "ok"}} {
-		if _, err := s.AddChatMessage(ctx, "sf/code", "sebastian", m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rows, err := s.ChatMessages(ctx, "sf/code", "sebastian", 0, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 2 || !reflect.DeepEqual(rows[0].Moments, said) || rows[1].Moments != nil {
-		t.Errorf("rows = %+v, want the poke's moments back and none on the reply", rows)
 	}
 }

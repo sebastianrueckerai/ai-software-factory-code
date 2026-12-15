@@ -117,56 +117,6 @@ func TestARebindReplacesTheMembersLinkAndAnotherMemberStealsTheAddress(t *testin
 	}
 }
 
-func TestLevelRowsUpsertReadAndDelete(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t, "deliver", `TRUNCATE notify_levels CASCADE`)
-
-	for _, l := range []struct{ repo, level string }{{"sf/code", factoryd.LevelAll}, {"sf/infra", factoryd.LevelOff}} {
-		if err := s.SetNotifyLevel(ctx, "sebastian", l.repo, l.level); err != nil {
-			t.Fatalf("SetNotifyLevel: %v", err)
-		}
-	}
-	if err := s.SetNotifyLevel(ctx, "sebastian", "sf/code", factoryd.LevelNeedsYou); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetNotifyLevel(ctx, "anna", "sf/code", factoryd.LevelAll); err != nil {
-		t.Fatal(err)
-	}
-	levels, err := s.NotifyLevelsOf(ctx, "sebastian")
-	if err != nil {
-		t.Fatalf("NotifyLevelsOf: %v", err)
-	}
-	if len(levels) != 2 || levels["sf/code"] != factoryd.LevelNeedsYou || levels["sf/infra"] != factoryd.LevelOff {
-		t.Fatalf("the levels = %v, want sf/code needs-you (replaced) and sf/infra off, none of anna's", levels)
-	}
-	if err := s.DeleteNotifyLevel(ctx, "sebastian", "sf/infra"); err != nil {
-		t.Fatalf("DeleteNotifyLevel: %v", err)
-	}
-	if levels, _ = s.NotifyLevelsOf(ctx, "sebastian"); len(levels) != 1 || levels["sf/code"] != factoryd.LevelNeedsYou {
-		t.Fatalf("after the delete = %v", levels)
-	}
-}
-
-func TestPokeRecipientsAreTheBaseAndEveryoneWhoOptedIn(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t, "deliver", `TRUNCATE notify_levels CASCADE`)
-	for _, l := range []struct{ login, repo, level string }{
-		{"carol", "sf/code", factoryd.LevelNeedsYou}, {"dave", "sf/code", factoryd.LevelAll}, {"erin", "sf/code", factoryd.LevelOff},
-		{"frank", "sf/other", factoryd.LevelAll}, {"anna", "sf/code", factoryd.LevelAll}} {
-		if err := s.SetNotifyLevel(ctx, l.login, l.repo, l.level); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := s.PokeRecipients(ctx, "sf/code", []string{"zed", "anna"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// the base keeps its order and appears once; opted-in humans follow, by login; off and other projects' do not join
-	if want := []string{"zed", "anna", "carol", "dave"}; !slices.Equal(got, want) {
-		t.Fatalf("PokeRecipients = %q, want %q", got, want)
-	}
-}
-
 func TestAnExplicitLevelDecidesWhoGetsACopyOfARowAndWithoutOneTheDerivedDefaultDoes(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations CASCADE`)

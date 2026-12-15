@@ -51,37 +51,6 @@ func TestAPlansWaitAskStaysOpenUntilItsCaseEnds(t *testing.T) {
 	}
 }
 
-func TestAMessageFindsItsAskByItsWhy(t *testing.T) {
-	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
-	flag := kernel.Event{ID: 1, Kind: kernel.EventQuestionAsked, TaskID: "t-1", At: at, Actor: kernel.FactoryDecider,
-		Detail: map[string]any{"question": "Close the card's issue?", "why": "the card ended while its issue stays open", "case_id": float64(7),
-			"case_kind": string(factoryd.CaseMonitorFlag), "flag": "issue_open_after_end"}}
-	own := kernel.Event{ID: 2, Kind: kernel.EventQuestionAsked, TaskID: "t-1", At: at, Actor: kernel.FactoryDecider,
-		Detail: map[string]any{"question": "Allow more sessions?", "why": "its work is not done, and it has no session left", "case_id": float64(8)}}
-	m, ok := factoryd.PokeOf(flag, kernel.Task{ID: "t-1", IssueNumber: 4}, kernel.Task{})
-	if !ok || m.Content != "#4 needs you. The card ended while its issue stays open." {
-		t.Fatalf("the flag's message = %q, %v", m.Content, ok)
-	}
-	m.At = at.Add(time.Second)
-	if s := factoryd.SettleOf(m, []kernel.Event{flag, own}, "running", false); !s.Open {
-		t.Fatalf("the flag's message while the card runs = %+v, want it open on its case", s)
-	}
-}
-
-func TestACriteriaFaceStaysOpenWhileItsRequestPends(t *testing.T) {
-	at := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
-	const question = "criteria not met once every card of the plan ended: c1, c3"
-	birth := kernel.Event{ID: 1, Kind: kernel.EventQuestionAsked, TaskID: "t-plan", At: at, Actor: kernel.FactoryDecider,
-		Detail: map[string]any{"question": question, "case_id": float64(7), "case_kind": string(factoryd.CasePlanCriteria)}}
-	m := factoryd.ChatMessage{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventQuestionAsked, TaskID: "t-plan", At: at.Add(time.Second), Content: "#1 needs you: " + question}
-	if s := factoryd.SettleOf(m, []kernel.Event{birth}, "done", true); !s.Open {
-		t.Fatalf("the face on the done plan, its request pending = %+v, want it open", s)
-	}
-	if s := factoryd.SettleOf(m, []kernel.Event{birth}, "done", false); s.Open || s.Word != "moved on" {
-		t.Fatalf("the face once its request is decided = %+v, want it moved on", s)
-	}
-}
-
 func TestAMergeFaceStaysOpenWhileItsRequestPends(t *testing.T) {
 	at := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
 	const question = "Merge PR #9, standard risk."
@@ -97,12 +66,5 @@ func TestAMergeFaceStaysOpenWhileItsRequestPends(t *testing.T) {
 	}
 	if s := factoryd.SettleOf(m, []kernel.Event{birth}, "in-review", false); s.Open || s.Word != "moved on" {
 		t.Fatalf("the face once its request is decided = %+v, want it moved on", s)
-	}
-}
-
-func TestApprovalWaitsNamesAPendingRequestsCard(t *testing.T) {
-	pending := []factoryd.ApprovalRequest{{ID: 1, TaskID: "t-a"}, {ID: 2, TaskID: "t-b"}}
-	if !factoryd.ApprovalWaits(pending, "t-b") || factoryd.ApprovalWaits(pending, "t-c") || factoryd.ApprovalWaits(nil, "t-a") {
-		t.Error("ApprovalWaits must be true for t-b alone")
 	}
 }

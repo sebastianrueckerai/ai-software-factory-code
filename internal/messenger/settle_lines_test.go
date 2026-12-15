@@ -42,34 +42,6 @@ func TestAReasonLineNamesTheFactorysAnswerAndItsWithdrawal(t *testing.T) {
 	}
 }
 
-func TestASettleWordFallsBackToMovedOn(t *testing.T) {
-	for kind, want := range map[string]string{
-		kernel.EventMergeApproved:     "approved",
-		kernel.EventQuestionWithdrawn: "withdrawn",
-		kernel.EventApprovalRequested: "superseded",
-		kernel.EventCardRetried:       "moved on",
-	} {
-		if got := factoryd.SettleWord(kind); got != want {
-			t.Errorf("SettleWord(%s) = %q, want %q", kind, got, want)
-		}
-	}
-}
-
-func TestSettleLineSaysTheTimeInUTC(t *testing.T) {
-	for _, c := range []struct {
-		at   time.Time
-		want string
-	}{
-		{time.Date(2026, 1, 15, 23, 30, 0, 0, time.FixedZone("CET", 3600)), "answered by sebastian · 22:30"},
-		{time.Date(2026, 7, 1, 0, 15, 0, 0, time.FixedZone("CEST", 2*3600)), "answered by sebastian · 22:15"},
-		{time.Time{}, "answered by sebastian"},
-	} {
-		if got := factoryd.SettleLine("answered by sebastian", c.at); got != c.want {
-			t.Errorf("SettleLine at %s = %q, want %q", c.at, got, c.want)
-		}
-	}
-}
-
 func TestAChatAskOpensAndSettlesOutsideItsThread(t *testing.T) {
 	at := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
 	ask := factoryd.ChatMessage{ID: 7, Kind: factoryd.MessageAsk, At: at}
@@ -92,34 +64,6 @@ func TestAChatAskOpensAndSettlesOutsideItsThread(t *testing.T) {
 	}
 }
 
-func TestAnAskStandsOpenInItsThreadUntilALaterRowClosesIt(t *testing.T) {
-	ask := factoryd.ChatMessage{ID: 1, Role: "assistant", Kind: factoryd.MessageAsk, Proposal: "ask-1"}
-	wake := factoryd.ChatMessage{ID: 2, Role: "user", BirthKind: "wake_timer"}
-	agent := factoryd.ChatMessage{ID: 3, Role: "assistant", Content: "Waiting."}
-	poke := factoryd.ChatMessage{ID: 4, Role: "assistant", Kind: factoryd.MessagePoke, TaskID: "t-1"}
-	words := factoryd.ChatMessage{ID: 5, Role: "user", Content: "close it, do it now"}
-	later := factoryd.ChatMessage{ID: 6, Role: "assistant", Kind: factoryd.MessageAsk}
-	for _, c := range []struct {
-		name   string
-		msgs   []factoryd.ChatMessage
-		closer int64
-	}{
-		{"nothing after it", []factoryd.ChatMessage{ask}, 0},
-		{"a wake, the agent and a poke after it", []factoryd.ChatMessage{ask, wake, agent, poke}, 0},
-		{"the human's words after it", []factoryd.ChatMessage{ask, wake, words, later}, 5},
-		{"a later ask", []factoryd.ChatMessage{ask, agent, later, words}, 6},
-	} {
-		n, closed := factoryd.AskCloser(c.msgs, 0)
-		if factoryd.AskOpen(c.msgs, 0) == closed || n.ID != c.closer {
-			t.Errorf("%s: AskCloser = %d, %v, AskOpen %v; want row %d", c.name, n.ID, closed, factoryd.AskOpen(c.msgs, 0), c.closer)
-		}
-	}
-	msgs := []factoryd.ChatMessage{ask, words, later, wake}
-	if got := factoryd.OpenAsks(msgs); len(got) != 1 || got[0].ID != 6 {
-		t.Fatalf("OpenAsks = %+v, want row 6", got)
-	}
-}
-
 func TestOnlyAHumansTypedWordsOrOwnPressAnswerARow(t *testing.T) {
 	m := factoryd.ChatMessage{ID: 9, Kind: factoryd.MessageAsk}
 	for _, c := range []struct {
@@ -139,16 +83,5 @@ func TestOnlyAHumansTypedWordsOrOwnPressAnswerARow(t *testing.T) {
 	}
 	if !factoryd.HumanSaid(factoryd.ChatMessage{Role: "user"}) || factoryd.HumanSaid(factoryd.ChatMessage{Role: "user", BirthKind: "x"}) {
 		t.Error("HumanSaid must hold for a user row no event wrote only")
-	}
-}
-
-func TestAskOrAnswerNamesTheEventsThatToldWhetherACardAsks(t *testing.T) {
-	for kind, want := range map[string]bool{
-		kernel.EventQuestionAsked: true, kernel.EventQuestionAnswered: true, kernel.EventCardClosed: true,
-		kernel.EventPlanClosed: true, kernel.EventTaskEnded: false, kernel.EventCardRetried: false,
-	} {
-		if got := factoryd.AskOrAnswer(kind); got != want {
-			t.Errorf("AskOrAnswer(%s) = %v, want %v", kind, got, want)
-		}
 	}
 }

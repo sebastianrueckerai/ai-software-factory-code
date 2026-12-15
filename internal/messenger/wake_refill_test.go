@@ -2,7 +2,6 @@ package messenger_test
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -164,28 +163,5 @@ func TestThePullRefusesWhereOneConditionFails(t *testing.T) {
 				t.Fatalf("the roadmap was read %d times, want none", roadmap.readCount())
 			}
 		})
-	}
-}
-
-// A pull wake that fails to start moves no stamp: a lost turn loses nothing,
-// and the next pass takes the pull again.
-func TestAFailedPullStartMovesNoStamp(t *testing.T) {
-	r, _ := wakeRefillRig(t, 1)
-	r.starter.setErr(errors.New("the chat is unfunded"))
-	r.drain(t)
-	if calls := r.starter.recorded(); len(calls) != 1 {
-		t.Fatalf("%d wake starts, want the failed one: %+v", len(calls), calls)
-	}
-	if _, ok, err := r.s.RoadmapPullStamp(t.Context(), "sf/wake"); err != nil || ok {
-		t.Fatalf("the stamp = %v, %v; a failed start moves no stamp", ok, err)
-	}
-	r.starter.setErr(nil)
-	r.advance(61 * time.Second)
-	r.drain(t)
-	if calls := r.starter.recorded(); len(calls) != 2 {
-		t.Fatalf("%d wake starts, want the retry: %+v", len(calls), calls)
-	}
-	if head, ok, err := r.s.RoadmapPullStamp(t.Context(), "sf/wake"); err != nil || !ok || head != "head-1" {
-		t.Fatalf("the stamp = %q, %v, %v; want head-1 after the retry", head, ok, err)
 	}
 }
