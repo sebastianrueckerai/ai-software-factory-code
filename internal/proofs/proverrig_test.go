@@ -47,12 +47,6 @@ func (w *workflowLog) Reopen(_ context.Context, id, _ string, _ factoryd.TaskSig
 	return nil
 }
 
-func (w *workflowLog) reopens() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return append([]string(nil), w.reopened...)
-}
-
 func (w *workflowLog) starts() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -102,9 +96,6 @@ func (c *cluster) podPath(n int) string {
 	}
 	return ""
 }
-
-// pending is a pod that waits to run until release.
-func pending() podScript { return podScript{status: `{"phase":"Pending"}`} }
 
 // release runs the nth pod with log as its log.
 func (c *cluster) release(n int, log string) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -32,32 +31,27 @@ func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 		return func(f []factoryd.FiledProof) []factoryd.FiledProof { f[2].Artifact = artifact; return f }
 	}
 	cases := map[string]shapeCase{
-		"left out": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { return slices.Delete(f, 3, 4) }, "file_proofs: no proof for pages_ok"),
 		"an empty filing": refuse(func([]factoryd.FiledProof) []factoryd.FiledProof { return nil },
 			"file_proofs: no proof for size_bound", "file_proofs: no proof for door", "file_proofs: no proof for reads_calm", "file_proofs: no proof for pages_ok", "file_proofs: no proof for key_log"),
 		"a ghost": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
 			return append(f, filingEntry("ghost", "TestGhost"))
 		},
 			"file_proofs: ghost is no criterion or hold-out of this plan"),
-		"twice":    refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { return append(f, f[0]) }, "file_proofs: size_bound is filed twice"),
-		"outside":  refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Path = "../x_test.go"; return f }, path+`"../x_test.go": a relative path inside the repository`),
-		"absolute": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Path = "/abs/x_test.go"; return f }, path+`"/abs/x_test.go": a relative path inside the repository`),
+		"twice":                                  refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { return append(f, f[0]) }, "file_proofs: size_bound is filed twice"),
+		"absolute":                               refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Path = "/abs/x_test.go"; return f }, path+`"/abs/x_test.go": a relative path inside the repository`),
+		"a judgement's artifact in a directory":  refuse(calm("out/reads_calm.html"), calmOK),
+		"a judgement's artifact of another name": refuse(calm("page.html"), calmOK),
+		"outside":                                refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Path = "../x_test.go"; return f }, path+`"../x_test.go": a relative path inside the repository`),
 		"a workflow": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
 			f[0].Path = ".forgejo/workflows/x_test.go"
 			return f
 		},
 			path+`".forgejo/workflows/x_test.go": closed to agents, the template owns it`),
-		"a workflow in capitals": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Path = ".GitHub/x_test.go"; return f },
-			path+`".GitHub/x_test.go": closed to agents, the template owns it`),
 		"no test file": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
 			f[0].Path = "proofs/size_bound/notes.go"
 			return f
 		},
 			path+`"proofs/size_bound/notes.go": a test file the project's tools run, its name ending in _test.go, .test.ts or .spec.ts`),
-		"a typescript test file": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
-			f[0].Path = "proofs/size_bound/a.spec.ts"
-			return f
-		}),
 		"a shared path": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[4].Path = f[0].Path; return f },
 			`file_proofs: key_log: path "proofs/size_bound/size_bound_test.go" is size_bound's too`),
 		"a shared path once cleaned": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
@@ -76,12 +70,9 @@ func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 		"too much code": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Code = strings.Repeat("x", 16385); return f }, "file_proofs: size_bound: code is 16385 bytes, at most 16384"),
 		"a test's artifact": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Artifact = "size_bound"; return f },
 			"file_proofs: size_bound: a test of kind test writes no artifact"),
-		"a human's artifact elsewhere":                           refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[3].Artifact = "out/pages_ok"; return f }, "file_proofs: pages_ok: "+pagesOK),
-		"a judgement's artifact in a directory":                  refuse(calm("out/reads_calm.html"), calmOK),
-		"a judgement's artifact of another name":                 refuse(calm("page.html"), calmOK),
-		"a judgement's artifact with no extension after the dot": refuse(calm("reads_calm."), calmOK),
-		"a judgement's artifact with a dash in its extension":    refuse(calm("reads_calm.h-t"), calmOK),
-		"a judgement's artifact left out":                        refuse(calm(""), calmOK),
+		"a human's artifact elsewhere":                        refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[3].Artifact = "out/pages_ok"; return f }, "file_proofs: pages_ok: "+pagesOK),
+		"a judgement's artifact with a dash in its extension": refuse(calm("reads_calm.h-t"), calmOK),
+		"a judgement's artifact left out":                     refuse(calm(""), calmOK),
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

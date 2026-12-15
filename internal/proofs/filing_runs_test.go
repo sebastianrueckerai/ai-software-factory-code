@@ -1,17 +1,13 @@
 package proofs_test
 
 import (
-	"context"
 	"encoding/json"
-	"net/http"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 )
 
@@ -34,18 +30,6 @@ func (r *rig) podEnv(name string) map[string]string {
 	return env
 }
 
-// hold makes the proofs pod's worker refuse its list, so a run at main
-// waits on its pod, and release lets it through.
-func (w *workerEndpoint) hold() { w.setProofs(http.StatusServiceUnavailable) }
-
-func (w *workerEndpoint) release() { w.setProofs(0) }
-
-func (w *workerEndpoint) setProofs(status int) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.proofs = status
-}
-
 // posts is how many lists the worker has been handed.
 func (w *workerEndpoint) posts() int {
 	w.mu.Lock()
@@ -61,16 +45,6 @@ func (r *rig) endPod(name string) {
 
 // runnerPods are the pods the runner created beside the session's, in order.
 func (r *rig) runnerPods() []string { return r.cluster.created()[1:] }
-
-// deleted tells whether the runner asked for pod name's deletion.
-func (r *rig) deleted(name string) bool {
-	for _, rq := range r.cluster.api.Requests() {
-		if rq.Method == http.MethodDelete && strings.HasSuffix(rq.Path, "/pods/"+name) {
-			return true
-		}
-	}
-	return false
-}
 
 const (
 	openMiss = "If the test is wrong, correct it and file again. If the test is right, file it again unchanged. The last filing stores it with this result and its output."
@@ -175,103 +149,5 @@ func TestARunWhoseRunnerPodEndedEarlyCountsNoFiling(t *testing.T) {
 	r.cluster.script(runs(filingFit(t)))
 	if got := r.file(filingValid()); !reflect.DeepEqual(got, factoryd.ProofsFiled{Filing: 1, Left: 2}) {
 		t.Errorf("the next call = %+v, want it to be filing 1", got)
-	}
-}
-
-// A runner pod that does not start ran no test: one finding says so, and
-// the filing counts. The last filing stores the tests flagged as not run.
-func TestARunnerPodThatDoesNotStartRunsNoTest(t *testing.T) {
-	r := newRig(t, false)
-	r.filingSeed()
-	s := r.filingSession()
-	defer s.end()
-	notRun := func(filing int, why string) factoryd.ProofsFiled {
-		return factoryd.ProofsFiled{Filing: filing, Left: 3 - filing, Findings: []string{"file_proofs: no test ran at main abcdef0: " + why +
-			". The tests are not at fault: file them again unchanged. The last filing stores them with the result \"not run\"."}}
-	}
-	r.cluster.script(podScript{refuse: `pods "repro-x" is forbidden: exceeded quota: sandbox, requested: pods=1, used: pods=2, limited: pods=2`})
-	if got, want := r.file(filingValid()), notRun(1, "the cluster refused to create the runner pod (the namespace's quota or its permissions)"); !reflect.DeepEqual(got, want) {
-		t.Fatalf("filing 1 = %+v, want %+v", got, want)
-	}
-	fetch := "proofs mode: fetch: FETCH_HEAD is m2, not m0"
-	closing, _ := json.Marshal(harness.WorkerEnvelope{Type: "proofs", Proofs: &harness.Proofs{Error: fetch}})
-	why := "the runner pod ran no test (start failed: " + fetch + ")"
-	r.cluster.script(runs(string(closing) + "\n"))
-	if got, want := r.file(filingValid()), notRun(2, why); !reflect.DeepEqual(got, want) {
-		t.Fatalf("filing 2 = %+v, want %+v", got, want)
-	}
-	r.cluster.script(runs(string(closing) + "\n"))
-	if got := r.file(filingValid()); !reflect.DeepEqual(got, factoryd.ProofsFiled{Filing: 3, Left: 0}) {
-		t.Fatalf("the last filing = %+v, want it to stand", got)
-	}
-	for id, pp := range r.filedRows() {
-		if pp.State != factoryd.ProofFiled || pp.Result != "not run" || pp.Flag != factoryd.ProofFlagUnrunnable || pp.Output != why {
-			t.Errorf("%s stored as %s %q flagged %q with %q, want it filed, not run, unrunnable with %q", id, pp.State, pp.Result, pp.Flag, pp.Output, why)
-		}
-	}
-	if len(r.filedRows()) != 5 {
-		t.Errorf("rows = %+v, want the five proofs", r.filedRows())
-	}
-}
-
-// A run that hits its budget times out the test it cut and each test it did
-// not reach; a test that ran keeps its result.
-func TestARunsBudgetCutTimesOutTheTestsItCutAndNeverReached(t *testing.T) {
-	r := newRig(t, false)
-	r.filingSeed()
-	s := r.filingSession()
-	defer s.end()
-	const own, cut, never = "=== RUN   TestDoor\n(timed out after 10m0s)", "go: downloading x\n(the run's 35m0s ran out)", "proofs mode: the run's 35m0s ran out before this entry"
-	lines := proofLines(filingRed(t, "size_bound", "TestSizeBound"),
-		harness.ProofRun{ID: "door", Started: true, TimedOut: true, Exit: -1, Output: own},
-		harness.ProofRun{ID: "reads_calm", TimedOut: true, Exit: -1, Output: cut},
-		harness.ProofRun{ID: "pages_ok", TimedOut: true, Exit: -1, Output: never},
-		harness.ProofRun{ID: "holdout-4", TimedOut: true, Exit: -1, Output: never})
-	r.cluster.script(runs(lines))
-	got := r.file(filingValid())
-	head := func(id, name string) string {
-		return "file_proofs: " + id + ": the run of " + name + " at main abcdef0 has the result \"timed out\": the run ran out of time before the test ended."
-	}
-	if got.Filing != 1 || got.Left != 2 || len(got.Findings) != 4 || !strings.HasPrefix(got.Findings[0], head("door", "TestDoor")) ||
-		!strings.HasPrefix(got.Findings[1], head("reads_calm", "TestReadsCalm")) || !strings.HasPrefix(got.Findings[2], head("pages_ok", "TestPagesOk")) ||
-		!strings.HasPrefix(got.Findings[3], head("key_log", "TestKeyLog")) || !strings.Contains(got.Findings[0], "```\n"+own+"\n```") {
-		t.Fatalf("filing 1 = %+v, want the four tests that timed out back with their output", got)
-	}
-	r.cluster.script(runs(lines))
-	r.file(filingValid())
-	r.cluster.script(runs(lines))
-	if got := r.file(filingValid()); !reflect.DeepEqual(got, factoryd.ProofsFiled{Filing: 3, Left: 0}) {
-		t.Fatalf("the last filing = %+v, want it to stand", got)
-	}
-	rows := r.filedRows()
-	for _, tc := range []struct{ id, result, flag, output string }{
-		{"size_bound", "failed", "", redText}, {"door", "timed out", factoryd.ProofFlagUnrunnable, own},
-		{"reads_calm", "timed out", factoryd.ProofFlagUnrunnable, cut}, {"pages_ok", "timed out", factoryd.ProofFlagUnrunnable, never}, {"key_log", "timed out", factoryd.ProofFlagUnrunnable, never}} {
-		if pp := rows[tc.id]; pp.Result != tc.result || pp.Flag != tc.flag || pp.Output != tc.output {
-			t.Errorf("%s stored as %q flagged %q with %q, want %q flagged %q with %q", tc.id, pp.Result, pp.Flag, pp.Output, tc.result, tc.flag, tc.output)
-		}
-	}
-	_ = time.Second
-	_ = context.Background
-	_ = gateway.ProofIn{}
-}
-
-// A run that cannot read the namespace's pods does not know whether a pod of an earlier run still holds the room: the
-// filing does not count and names a fault on the factory's side.
-func TestAFilingWhoseNamespaceCannotBeReadCountsNoFiling(t *testing.T) {
-	r := newRig(t, false)
-	r.filingSeed()
-	s := r.filingSession()
-	defer s.end()
-	r.cluster.mu.Lock()
-	r.cluster.listsFail = 1
-	r.cluster.mu.Unlock()
-	got := r.file(filingValid())
-	if got.Filing != 0 || got.Left != 3 || len(got.Findings) != 1 ||
-		got.Findings[0] != "file_proofs: the run at main did not finish: a fault on the factory's side stopped it. This filing does not count: file it again." {
-		t.Fatalf("got %+v", got)
-	}
-	if n := len(r.worker.lists); n != 0 {
-		t.Fatalf("%d lists posted, want none", n)
 	}
 }

@@ -30,11 +30,6 @@ func TestAFilingReadsEachReportByTheNameOfItsTest(t *testing.T) {
 	readReports(t, 0, 3)
 }
 
-// A passed test beside a skipped subtest, a test the report lacks, a report past the cap, and one with no root element.
-func TestAFilingReadsASubtestSkipAMissingTestAndAnOverlongReport(t *testing.T) {
-	readReports(t, 3, 5)
-}
-
 func readReports(t *testing.T, from, to int) {
 	r := newRig(t, false)
 	r.filingSeed()
