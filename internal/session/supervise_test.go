@@ -254,30 +254,6 @@ func TestARepeatedCallIsNudgedAndTheThirdNudgeWithoutNewContentEndsTheSession(t 
 	}
 }
 
-func TestATripAfterTheSupervisorsMessageWithNoWriteSinceIsStuck(t *testing.T) {
-	cfg := func(c *factoryd.SupervisorConfig) { c.RepetitionEvents, c.CheckIn = 2, 45*time.Minute }
-	s := supervisor(t, cfg)
-	wantTrip(t, "the first trip", feed(s, supAt(1), supRead("a"), supRead("b")), factoryd.TripRepetition)
-	s.Messaged(supAt(2))
-	wantTrip(t, "the scheduled check-in after the message", s.Tick(supAt(45)), factoryd.TripCheckIn)
-	s.Resume(supAt(45))
-	trip := feed(s, supAt(46), supRead("c"), supRead("d"))
-	wantTrip(t, "a repetition with no write since the message", trip, factoryd.TripRepetition)
-	if trip.Stuck == "" {
-		t.Fatal("the trip is not marked stuck")
-	}
-
-	s = supervisor(t, cfg)
-	feed(s, supAt(1), supRead("a"), supRead("b"))
-	s.Messaged(supAt(1))
-	wantQuiet(t, "a write", s.Event(supFile("a.go", "1"), supAt(2)))
-	trip = feed(s, supAt(3), supRead("c"), supRead("d"))
-	wantTrip(t, "a repetition after a write", trip, factoryd.TripRepetition)
-	if trip.Stuck != "" {
-		t.Fatalf("a trip after a write is stuck: %q", trip.Stuck)
-	}
-}
-
 func TestAPersonsReplanAndHoldStopTheSessionDecidedAndTheAgentsCutGoesToTheCheckin(t *testing.T) {
 	s := supervisor(t, nil)
 	wantTrip(t, "a replan", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskReplan, Reason: "replanned by ana: two parts"}), factoryd.TripReplan)

@@ -51,22 +51,6 @@ func answerTool(name string, args map[string]any) checkinAnswer {
 	return checkinAnswer{tool: name, args: args}
 }
 
-// cutAnswer answers a tool call cut at its limit: its arguments arrive
-// malformed, finish_reason names the length and the header the limit.
-func cutAnswer(limit string) checkinAnswer {
-	h := http.Header{}
-	h.Set(gateway.HeaderOutputLimit, limit)
-	return checkinAnswer{raw: `{"choices":[{"message":{"content":null,"tool_calls":[{"function":{"name":"answer","arguments":"{\"decision\":\"hand"}}]},"finish_reason":"length"}],"usage":{"cost":0.01}}`, header: h}
-}
-
-// malformedAnswer answers one malformed tool call whose arguments carry
-// secret and end inside the excerpt's cut.
-func malformedAnswer(tool string) checkinAnswer {
-	const token = "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0"
-	return checkinAnswer{tool: tool,
-		raw: `{"choices":[{"message":{"content":null,"tool_calls":[{"function":{"name":"` + tool + `","arguments":"{\"path\":\"https://user:pass@host/x ` + token + `"}}]},"finish_reason":"tool_calls"}],"usage":{"cost":0.01}}`}
-}
-
 // checkScript scripts the check-in's conversations in order and keeps what
 // the gateway received: every call's opening statement, its tools and
 // whether it forced one tool.
@@ -144,29 +128,6 @@ func (s *checkScript) decisionEnum(t *testing.T, call int) []string {
 	for _, tool := range body.Tools {
 		if tool.Function.Name == factoryd.CheckinAnswerTool {
 			return tool.Function.Parameters.Properties["decision"].Enum
-		}
-	}
-	t.Fatalf("call %d posts no answer tool:\n%s", call, s.posted(call))
-	return nil
-}
-
-// answerSchema is the answer tool's schema as the call posted it.
-func (s *checkScript) answerSchema(t *testing.T, call int) map[string]any {
-	t.Helper()
-	var body struct {
-		Tools []struct {
-			Function struct {
-				Name       string         `json:"name"`
-				Parameters map[string]any `json:"parameters"`
-			} `json:"function"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(s.posted(call), &body); err != nil {
-		t.Fatalf("the call's body is not JSON: %v", err)
-	}
-	for _, tool := range body.Tools {
-		if tool.Function.Name == factoryd.CheckinAnswerTool {
-			return tool.Function.Parameters
 		}
 	}
 	t.Fatalf("call %d posts no answer tool:\n%s", call, s.posted(call))
@@ -322,16 +283,4 @@ func waitBrief(w *world) error {
 func changeLine() string {
 	return envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "a.go"},
 		Time: time.Now()}) + "\n"
-}
-
-// waitPod waits for the session's pod to start, so a keeper may stage its
-// log.
-func waitPod(w *world) error {
-	for i := 0; i < 3000; i++ {
-		if len(w.podsOf("factory-agents-t1")) > 0 {
-			return nil
-		}
-		time.Sleep(time.Millisecond)
-	}
-	return fmt.Errorf("the session's pod never started")
 }
