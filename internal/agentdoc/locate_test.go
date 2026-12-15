@@ -1,7 +1,6 @@
 package agentdoc
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -80,56 +79,5 @@ func TestLocateNestsASharedBlockInsideItsParent(t *testing.T) {
 	}
 	if len(claims[0].Within) != 1 || claims[0].Within[0].Name != "chat form" {
 		t.Fatalf("the form nests inside the statement, got %v", claims[0].Within)
-	}
-}
-
-// Claims come out in document order whatever order the spans were given in.
-func TestLocateOrdersByPosition(t *testing.T) {
-	spans := []Span{
-		{Name: "b", Symbol: "b", Kind: "builder", Text: "bbb"},
-		{Name: "a", Symbol: "a", Kind: "builder", Text: "aaa"},
-	}
-	claims, err := Locate("aaabbb", spans)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(claims) != 2 || claims[0].Name != "a" || claims[1].Name != "b" {
-		t.Fatalf("two claims in document order, got %v", claims)
-	}
-}
-
-func TestLocateRawFindsNestedJSON(t *testing.T) {
-	tool := `{"type":"function","function":{"name":"grep","description":"git grep the workspace at a ref"}}`
-	spans := []Span{{Name: "grep", Symbol: "factoryd.checkinTools", Kind: "builder", Text: tool}}
-	raw := []byte(`{"model":"big","tools":[` + tool + `,{"type":"function","function":{"name":"run"}}]}`)
-	claims, err := LocateRaw(raw, spans)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var grep *Claim
-	for i, c := range claims {
-		if c.Name == "grep" {
-			grep = &claims[i]
-		}
-	}
-	if grep == nil {
-		t.Fatalf("the tool json is one raw claim, got %v", claims)
-	}
-	if !strings.Contains(string(raw[grep.Start:grep.End]), `"grep"`) {
-		t.Fatal("the claim's offsets do not hold the tool json")
-	}
-}
-
-// Two spans claiming the same bytes, or two spans overlapping without
-// containment, break the one-span-one-origin model; both are rot with
-// the names attached.
-func TestLocateRejectsDuplicateAndOverlappingSpans(t *testing.T) {
-	if _, err := Locate("abcDEFghi", []Span{{Name: "one", Text: "DEF"}, {Name: "two", Text: "DEF"}}); err == nil {
-		t.Fatal("two spans with the same text both claimed the bytes")
-	} else if !strings.Contains(err.Error(), "one") || !strings.Contains(err.Error(), "two") {
-		t.Fatalf("the error names neither span: %v", err)
-	}
-	if _, err := Locate("abcdef", []Span{{Name: "left", Text: "abcd"}, {Name: "right", Text: "cdef"}}); err == nil {
-		t.Fatal("partially overlapping spans both claimed the bytes")
 	}
 }

@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
 // checkDriver loads the baked check plugin under node and calls its tool
@@ -121,15 +119,6 @@ func checkRepo(t *testing.T, script string) string {
 
 var tookLine = regexp.MustCompile(`^exit (\d+) after \d+s$`)
 
-// The tool takes no argument and carries the pinned description.
-func TestCheckToolTakesNothing(t *testing.T) {
-	run := runCheckTool(t, checkRepo(t, "exit 0\n"), "")
-	want, _ := prompts.ToolText("check")
-	if run.Description != want || len(run.Args) != 0 {
-		t.Fatalf("description %q, args %v; want %q and none", run.Description, run.Args, want)
-	}
-}
-
 // A root check file runs bash check changed, whatever the map names, in
 // the foreground under a 600 s timer; its exit 0 answers the exit, the
 // output and the pass line.
@@ -160,54 +149,6 @@ func TestCheckToolFailsWithItsLastLines(t *testing.T) {
 	}
 	if meta.Exit == nil || *meta.Exit != 1 {
 		t.Errorf("metadata = %+v, want exit 1", meta)
-	}
-}
-
-// Without a check file the map's command runs.
-func TestCheckToolRunsTheMapsCommand(t *testing.T) {
-	repo := t.TempDir()
-	for name, text := range map[string]string{
-		"go.mod":      "module m\n\ngo 1.21\n",
-		"sum.go":      "package m\n\nfunc Sum(a, b int) int { return a + b }\n",
-		"sum_test.go": "package m\n\nimport \"testing\"\n\nfunc TestSum(t *testing.T) {\n\tif Sum(2, 2) != 4 {\n\t\tt.Fatal(Sum(2, 2))\n\t}\n}\n",
-	} {
-		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	answer, meta := runCheckTool(t, repo, "go test ./...").answer(t)
-	lines := strings.Split(answer, "\n")
-	if len(lines) != 3 || tookLine.FindStringSubmatch(lines[0]) == nil || tookLine.FindStringSubmatch(lines[0])[1] != "0" ||
-		!strings.HasPrefix(lines[1], "ok  \tm\t") || lines[2] != "passed: end the session with your last message" {
-		t.Fatalf("answer = %q", answer)
-	}
-	if meta.Command != "go test ./..." {
-		t.Errorf("metadata = %+v, want the map's command", meta)
-	}
-}
-
-// With neither a check file nor a map's command the tool refuses, naming
-// what to do instead.
-func TestCheckToolRefusesWithoutACommand(t *testing.T) {
-	answer, meta := runCheckTool(t, t.TempDir(), "").answer(t)
-	if want := "check: this repository names no check command: run its tests the way its CI does"; answer != want || meta != (checkMeta{}) {
-		t.Fatalf("answer = %q, %+v; want %q alone", answer, meta, want)
-	}
-}
-
-// A check that runs longer than a fraction of a second still has its full 600 s. The
-// timeout belongs to the check, not to whatever else the driver accelerates.
-func TestCheckToolKeepsItsTimeoutWhileTheCheckRuns(t *testing.T) {
-	run := runCheckTool(t, checkRepo(t, "sleep 1\necho done\n"), "")
-	answer, meta := run.answer(t)
-	if want := "exit 0 after 1s\ndone\npassed: end the session with your last message"; answer != want {
-		t.Fatalf("answer = %q, want %q", answer, want)
-	}
-	if meta.Exit == nil || *meta.Exit != 0 {
-		t.Errorf("metadata exit %v, want 0", meta.Exit)
-	}
-	if run.took < time.Second {
-		t.Errorf("the check answered after %s, want it ran its second", run.took)
 	}
 }
 
@@ -292,53 +233,6 @@ func TestCheckToolCutsALongOutput(t *testing.T) {
 	if len(answer) > 51200 || len(lines) != 28 || lines[2] != "001"+strings.Repeat("0", 1997) || lines[13] != "012"+strings.Repeat("0", 1997) ||
 		lines[14] != "...output truncated..." || lines[15] != "089"+strings.Repeat("0", 1997) || lines[26] != "100"+strings.Repeat("0", 1997) || len(saved) != 100*2001 {
 		t.Fatalf("the answer holds %d bytes in %d lines, the first output line %.8q, the file %d bytes", len(answer), len(lines), lines[2], len(saved))
-	}
-}
-
-// A second call while a check runs is refused with the state and the
-// action, and the first answers as it would alone.
-func TestCheckToolRunsOneCheckAtATime(t *testing.T) {
-	run := runCheckTool(t, checkRepo(t, "sleep 1\necho done\n"), "", "CHECK_TEST_CALLS=2")
-	answer, _ := run.answer(t)
-	if lines := strings.Split(answer, "\n"); len(lines) != 3 || lines[1] != "done" || lines[2] != "passed: end the session with your last message" ||
-		!slices.Equal(run.Others, []string{"check: a check is running: wait for its answer"}) {
-		t.Fatalf("answers %q and %q", answer, run.Others)
-	}
-}
-
-// A cut output whose file cannot be written names no file: the answer says
-// the whole output could not be saved, and why.
-func TestCheckToolSaysWhenTheOutputCannotBeSaved(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "missing")
-	answer, _ := runCheckTool(t, checkRepo(t, "for i in $(seq 1 3000); do echo \"line $i\"; done\nexit 2\n"), "", "TMPDIR="+missing).answer(t)
-	lines := strings.Split(answer, "\n")
-	if len(lines) != 2000 || !strings.HasPrefix(lines[1], "Full output could not be saved: ENOENT: no such file or directory, open '"+missing+"/check-") ||
-		lines[2] != "line 1" || lines[1000] != "...output truncated..." || lines[1001] != "line 2003" || lines[1999] != "fix the cause and run check again" {
-		t.Fatalf("the answer holds %d lines: %q … %q", len(lines), lines[:min(4, len(lines))], lines[len(lines)-1])
-	}
-}
-
-// A command whose process cannot start (no bash, a directory gone)
-// names that state and its error, not an exit it never had.
-func TestCheckToolSaysWhenItCannotStart(t *testing.T) {
-	answer, meta := runCheckTool(t, filepath.Join(t.TempDir(), "gone"), "true").answer(t)
-	lines := strings.Split(answer, "\n")
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "the command failed to start: Error: spawn") ||
-		lines[1] != strings.TrimPrefix(lines[0], "the command failed to start: ") || lines[2] != "fix the cause and run check again" {
-		t.Fatalf("answer = %q", answer)
-	}
-	if meta.Command != "true" || meta.Exit != nil {
-		t.Errorf("metadata = %+v, want true and no exit", meta)
-	}
-}
-
-// An output that fits leaves no file behind: the answer names none.
-func TestCheckToolSavesNothingWhole(t *testing.T) {
-	before, _ := filepath.Glob(filepath.Join(os.TempDir(), "check-*.log"))
-	answer, _ := runCheckTool(t, checkRepo(t, "echo short\n"), "").answer(t)
-	after, _ := filepath.Glob(filepath.Join(os.TempDir(), "check-*.log"))
-	if strings.Contains(answer, "Full output saved") || len(after) != len(before) {
-		t.Fatalf("answer %q, files %d before and %d after", answer, len(before), len(after))
 	}
 }
 

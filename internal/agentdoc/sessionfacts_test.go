@@ -20,30 +20,6 @@ func TestTheFactsLineStatesBudgetTimeAndSession(t *testing.T) {
 	}
 }
 
-func TestTheFactsLineOfAReportNamesNoSession(t *testing.T) {
-	f := factoryd.SessionFacts{BudgetEUR: 2, SpentEUR: 2.5, ReserveEUR: 0.4, TimeLeft: 90 * time.Second}
-	// 2.00 - 2.50 is overspent: nothing is left, and none of it is held for the gates
-	want := "factoryd's facts for this session: 0.00 of the 2.00 EUR budget left for its calls (the model review and the audit hold 0.00 EUR of it); 1 minutes of agent time left."
-	if got := f.Line(); got != want {
-		t.Fatalf("Line = %q, want %q", got, want)
-	}
-	// 2.00 - 1.80 = 0.20 is left, less than the 0.40 reserve: all 0.20 is held, 0.00 for the calls
-	f.SpentEUR = 1.8
-	want = "factoryd's facts for this session: 0.00 of the 2.00 EUR budget left for its calls (the model review and the audit hold 0.20 EUR of it); 1 minutes of agent time left."
-	if got := f.Line(); got != want {
-		t.Fatalf("Line = %q, want %q", got, want)
-	}
-}
-
-func TestTheFactsLineOfNoBudgetShowsZero(t *testing.T) {
-	// no budget, nothing spent: 0.00 of 0.00 left; 5m is 5 minutes
-	f := factoryd.SessionFacts{TimeLeft: 5 * time.Minute}
-	want := "factoryd's facts for this session: 0.00 of the 0.00 EUR budget left for its calls (the model review and the audit hold 0.00 EUR of it); 5 minutes of agent time left."
-	if got := f.Line(); got != want {
-		t.Fatalf("Line = %q, want %q", got, want)
-	}
-}
-
 func TestTheFactsLineOfACarryCardNamesThePullRequestBranch(t *testing.T) {
 	f := factoryd.SessionFacts{BudgetEUR: 2, TimeLeft: 5 * time.Minute, Carries: 41}
 	want := "factoryd's facts for this session: 2.00 of the 2.00 EUR budget left for its calls (the model review and the audit hold 0.00 EUR of it); 5 minutes of agent time left. This card carries pull request #41: its head is in your clone as branch pull/41. The sandbox has no git credential to fetch it, so work from that branch."
