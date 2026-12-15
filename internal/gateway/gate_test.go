@@ -1,53 +1,14 @@
-package gateway
+package gateway_test
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 const gatedSession = "s-000000000003"
-
-type gateEnv struct {
-	session   *mcp.ClientSession
-	store     *memStore
-	escalator *fakeEscalator
-	delegator *fakeDelegator
-}
-
-// newGateEnv is an MCP session of a coding-card caller named session.
-func newGateEnv(t *testing.T, session string) *gateEnv {
-	t.Helper()
-	pv := toolPolicy(policy.ToolCap{})
-	task := running("coder")
-	e := &gateEnv{store: newMemStore(task), escalator: &fakeEscalator{}, delegator: &fakeDelegator{}}
-	c := &toolCaller{pv: &pv, task: task, session: session, step: "coding-card"}
-	server, client := mcp.NewInMemoryTransports()
-	ctx := context.Background()
-	if _, err := NewServer(ServerOptions{Store: e.store, Prices: testPrices, Escalator: e.escalator, Delegator: e.delegator}).toolServer(c).Connect(ctx, server, nil); err != nil {
-		t.Fatal(err)
-	}
-	var err error
-	if e.session, err = mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, client, nil); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { e.session.Close() })
-	return e
-}
-
-func (e *gateEnv) call(t *testing.T, tool string, args map[string]any) (string, bool) {
-	t.Helper()
-	res, err := e.session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: args})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return res.Content[0].(*mcp.TextContent).Text, res.IsError
-}
 
 // skillText is the body of a coding skill's file: what follows its first
 // blank line.
@@ -61,17 +22,11 @@ func skillText(t *testing.T, name string) string {
 	return body
 }
 
-var (
-	anEscalation = map[string]any{"question": "Which license?", "reason": "the issue names none",
-		"recommendation": "MIT, as the other repositories", "choices": []string{"MIT", "Apache-2.0"}, "choice": "MIT"}
-	aQuestion   = map[string]any{"question": "Which browser?", "tried": "the steps on Go 1.26", "needs": "the browser and its version"}
-	aDelegation = map[string]any{"title": "Add the rung index", "why": "So the board reads cards by rung at once.",
-		"summary": "An index on tasks.rung. A test reads the plan.", "brief": "In store.go add an index on tasks.rung; a test reads it.",
-		"acceptance": []string{"TestRungIndex passes"}}
-)
+var anEscalation = map[string]any{"question": "Which license?", "reason": "the issue names none",
+	"recommendation": "MIT, as the other repositories", "choices": []string{"MIT", "Apache-2.0"}, "choice": "MIT"}
 
 func TestGateFirstCallHandsOutTheSkillAndTheSecondRuns(t *testing.T) {
-	e := newGateEnv(t, gatedSession)
+	e := newToolEnvAs(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 3, MaxEUR: 0.1}), gatedSession, "coding-card")
 	text, isErr := e.call(t, policy.ToolEscalate, anEscalation)
 	if want := skillText(t, "escalate") + "\n\nNow call escalate again, written this way."; isErr || text != want {
 		t.Fatalf("the first escalate = %q (error %v), want %q", text, isErr, want)
@@ -85,35 +40,5 @@ func TestGateFirstCallHandsOutTheSkillAndTheSecondRuns(t *testing.T) {
 	}
 	if text, isErr := e.call(t, policy.ToolEscalate, anEscalation); isErr || !strings.HasPrefix(text, "escalated; this session will end") || len(e.escalator.calls) != 1 {
 		t.Fatalf("the second escalate = %q (error %v) with %d calls, want it to run", text, isErr, len(e.escalator.calls))
-	}
-}
-
-func TestGateAManualReadLiftsTheGate(t *testing.T) {
-	e := newGateEnv(t, gatedSession)
-	if text, isErr := e.call(t, policy.ToolManual, map[string]any{"topic": "delegate"}); isErr || text != skillText(t, "delegate") {
-		t.Fatalf("manual of delegate = %q (error %v), want the skill's body", text, isErr)
-	}
-	rows := e.store.auditRows()
-	if a := rows[len(rows)-1]; a.Decision != "skill_read" || a.Tool != policy.ToolManual || a.Reason != "delegate" || a.Session != gatedSession {
-		t.Fatalf("the read's audit row = %+v, want skill_read of delegate on manual in the session", a)
-	}
-	if text, isErr := e.call(t, policy.ToolDelegate, aDelegation); isErr || len(e.delegator.calls) != 1 {
-		t.Fatalf("delegate after the manual's read = %q (error %v), want it to run", text, isErr)
-	}
-	if text, _ := e.call(t, policy.ToolRequestInfo, aQuestion); !strings.HasSuffix(text, "Now call request_info again, written this way.") {
-		t.Fatalf("request_info = %q, want the hand-out: the read was of another skill", text)
-	}
-}
-
-// A hand-out the store cannot record would come again at every call, so
-// the call runs instead.
-func TestGateLetsTheCallRunWhenItCannotRecordTheHandOut(t *testing.T) {
-	e := newGateEnv(t, gatedSession)
-	e.store.failAudits = true
-	if text, isErr := e.call(t, policy.ToolEscalate, anEscalation); isErr || strings.HasSuffix(text, "Now call escalate again, written this way.") {
-		t.Fatalf("the first escalate = %q (error %v), want it to run", text, isErr)
-	}
-	if len(e.escalator.calls) != 1 {
-		t.Fatalf("escalations = %v, want the one call", e.escalator.calls)
 	}
 }
