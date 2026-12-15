@@ -12,7 +12,7 @@ import (
 // later switch replaces both.
 func TestTheIntakeSwitchIsOpenUntilClosedAndKeepsWhoSetIt(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "projectalerts")
+	s := pgStore(t)
 	state := func(repo string) (bool, factoryd.IntakeRow, bool) {
 		t.Helper()
 		closed, err := s.ChatIntakeClosed(ctx, repo)

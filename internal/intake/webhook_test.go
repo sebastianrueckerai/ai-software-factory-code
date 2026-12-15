@@ -24,7 +24,7 @@ func issuesTaskCount(r *rig) int {
 // signature, or a body that is not even JSON, is a 401 before any parse,
 // and files no card.
 func TestTheWebhookTakesOnlyASignedDelivery(t *testing.T) {
-	r := newRig(t, "issues")
+	r := newRig(t)
 	is := r.fj.AddIssue(codeRepo, writer, "Add X", "do the thing", "agent")
 	body := issuesJSON(t, issuePayload("opened", is.Number, writer, "Add X", "do the thing", "agent"))
 	for _, tc := range []struct {
@@ -59,7 +59,7 @@ func TestTheWebhookTakesOnlyASignedDelivery(t *testing.T) {
 
 // A body past 1 MiB fails at the read, before the signature is checked.
 func TestTheWebhookBoundsTheBody(t *testing.T) {
-	r := newRig(t, "issues")
+	r := newRig(t)
 	huge := bytes.Repeat([]byte("a"), (1<<20)+1)
 	if rr := postSigned(r.in, "issues", huge, sign(webhookSecret, huge), ""); rr.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want 413", rr.Code)
@@ -70,7 +70,7 @@ func TestTheWebhookBoundsTheBody(t *testing.T) {
 // branch does not, and MainPushed's failure fails the delivery. Without
 // MainPushed a push is a 200 that files nothing.
 func TestAPushToMainReachesMainPushed(t *testing.T) {
-	r := newRig(t, "issues")
+	r := newRig(t)
 	if rr := r.post("push", map[string]any{"ref": "refs/heads/main", "repository": map[string]any{"full_name": codeRepo}}); rr.Code != http.StatusOK || issuesTaskCount(r) != 0 {
 		t.Fatalf("push without MainPushed: status %d, %d cards; want 200 and none", rr.Code, issuesTaskCount(r))
 	}

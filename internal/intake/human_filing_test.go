@@ -37,7 +37,7 @@ func filingTouched(fj *forgetest.Forgejo, n int64) []string {
 // leaves neither row; the person's issue is not written to before the card
 // exists. The redelivery files the card whole and mirrors its state.
 func TestTheWebhookFilesNoHumanCardWhenItsTransactionFails(t *testing.T) {
-	r := newRig(t, "filing")
+	r := newRig(t)
 	filingNoAgents(r)
 	r.fj.AddIssue(codeRepo, writer, "Decide the colour", "red or blue", "human")
 	lift := filingRefuse(t, r.pg, "INSERT", "events", "NEW.kind = 'question_asked'")

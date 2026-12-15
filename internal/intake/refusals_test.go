@@ -99,7 +99,7 @@ func refusalCards(t *testing.T, s *factoryd.PGStore) int {
 // and the state/refused label, and later passes add none. Once the holder
 // closes, an edit with the refile line files the card.
 func TestARefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
-	r := newRig(t, "refusal")
+	r := newRig(t)
 	refusalHolder(t, r.pg, "t-holder", "running", 1547, 66)
 	body := "Build 66." + refusalBlock("roadmap_item: 66")
 	n := refusalIssue(r, writer, body, "agent")
@@ -151,7 +151,7 @@ func TestARefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
 // outside account's block that sets one makes no card, and its issue is
 // told to delete the line. The closed card keeps its item.
 func TestAnOutsidersRoadmapAndRefileFieldsAreRefused(t *testing.T) {
-	r := newRig(t, "refusal")
+	r := newRig(t)
 	refusalHolder(t, r.pg, "t-closed", "closed", 1547, 66)
 	n := refusalIssue(r, "outsider", "Build 66."+refusalBlock("roadmap_item: 66", "refile_of: 1547"))
 	refusalHeal(r)
@@ -173,7 +173,7 @@ func TestAnOutsidersRoadmapAndRefileFieldsAreRefused(t *testing.T) {
 // The comment is text a person reads: a credential in the refusal's
 // message is masked.
 func TestTheRefusalCommentMasksCredentials(t *testing.T) {
-	r := newRig(t, "refusal")
+	r := newRig(t)
 	for _, tc := range []struct{ value, masked, leak string }{
 		{"https://user:pass@host/x", "[redacted]@host", "user:pass"},
 		{"Authorization: Bearer abcdef0123456789abcdef", "Bearer [redacted]", "abcdef0123456789abcdef"},

@@ -11,7 +11,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -28,7 +28,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 )
 
@@ -57,36 +56,11 @@ var directTracks = policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}
 // budget is a policy budget whose default differs from the deployed one.
 var budget = policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
 
-// pgStore is a PGStore on this package's database db, every table of it
-// emptied but the migrations' bookkeeping.
-func pgStore(t *testing.T, db string) *factoryd.PGStore {
+// pgStore is the package's emptied store, its seal key set.
+func pgStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
-	ctx := context.Background()
-	s, err := factoryd.OpenStore(ctx, schematest.DSN(t, "intake_"+db))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s := factorydtest.Store(t, "intake")
 	s.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
-	rows, err := s.DB().QueryContext(ctx, `SELECT tablename FROM pg_tables WHERE schemaname = 'public'
-		AND tablename NOT IN ('schema_migrations', 'freeze_cursor', 'routine_merge_cursor')`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tables []string
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		tables = append(tables, `"`+n+`"`)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE `+strings.Join(tables, ", ")+` RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatalf("reset: %v", err)
-	}
 	return s
 }
 
@@ -220,10 +194,10 @@ type rig struct {
 	tree policy.Tree
 }
 
-// newRig is a rig on this package's database db.
-func newRig(t *testing.T, db string) *rig {
+// newRig is a rig on this package's emptied database.
+func newRig(t *testing.T) *rig {
 	t.Helper()
-	pg := pgStore(t, db)
+	pg := pgStore(t)
 	fj, f := newForge(t)
 	r := &rig{t: t, fj: fj, f: f, pg: pg, wf: &workflows{}}
 	r.setPolicy(treeOf(directTracks, map[string]policy.ProjectConfig{codeProject: seedProject(codeRepo)}))
@@ -332,10 +306,10 @@ type alertRig struct {
 	alerts *factoryd.AlertIntake
 }
 
-// newAlertRig is an alert rig on this package's database db.
-func newAlertRig(t *testing.T, db string) *alertRig {
+// newAlertRig is an alert rig on this package's emptied database.
+func newAlertRig(t *testing.T) *alertRig {
 	t.Helper()
-	r := newRig(t, db)
+	r := newRig(t)
 	r.fj.AddOrg("demo-app", registrarUser)
 	r.fj.AddRepo(demoRepo, map[string]string{"README.md": "demo\n"})
 	r.fj.Grant(demoRepo, r.fj.BotUser, "write")

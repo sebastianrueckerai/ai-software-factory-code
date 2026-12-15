@@ -32,7 +32,7 @@ type projectalertsRig struct {
 func newProjectalertsRig(t *testing.T, rolls ...factoryd.ProjectRollRecorder) *projectalertsRig {
 	t.Helper()
 	ctx := context.Background()
-	pg := pgStore(t, "projectalerts")
+	pg := pgStore(t)
 	demo := seedProject(demoRepo)
 	demo.Namespaces = []string{"demo-staging", "demo-prod"}
 	other := seedProject("other/other")

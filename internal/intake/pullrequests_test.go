@@ -42,7 +42,7 @@ func eventsMerged(r *rig, n int64, by string) {
 // signals nothing. Another approval kind, another card's approval, a
 // second push and a head that names no card change nothing.
 func TestASynchronizeWithdrawsTheMergeApproval(t *testing.T) {
-	r := newRig(t, "events")
+	r := newRig(t)
 	ctx := context.Background()
 	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
 	eventsCard(t, r, kernel.Task{ID: "t2", Status: "in-review"})
@@ -88,7 +88,7 @@ func TestASynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 // bot's own close is no signal. A human's merge records the merge commit
 // and the head it merged at.
 func TestAMergedPullRequestSignalsItsCard(t *testing.T) {
-	r := newRig(t, "events")
+	r := newRig(t)
 	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
 	for _, p := range []map[string]any{
 		eventsClosedPull(5, eventsFork, "factory/t1", writer, true),
