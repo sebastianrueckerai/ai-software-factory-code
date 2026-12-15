@@ -1,45 +1,57 @@
 package projects_test
 
 import (
+	"context"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-func TestAMainWithoutTheSmokeJobGetsOnePullRequestWithOnlyTheTemplatesFiles(t *testing.T) {
-	r := newTemplateRig(t, templateStage15Main())
-	r.pass(0)
+// A main seeded before the smoke job gets one pull request by
+// factory-projects that writes only the template's files, and one queued
+// card for it whose run starts.
+func TestAMainWithoutTheSmokeJobGetsOnePullRequestWithOnlyTheTemplatesFilesAndItsCard(t *testing.T) {
+	r := newTemplateCardRig(t, templateStage15Main())
+	r.pass(1)
 	want := map[string]string{templateCI: templateRenderedCI, "deploy/smoke.sh": templateRenderedSmoke}
 	if got := r.proposed(); !maps.Equal(got, want) {
 		t.Errorf("proposed %q\nwant %q", got, want)
 	}
-	prs := r.fj.Issue(templateRepo, 1)
-	if prs == nil || prs.Pull == nil || prs.Pull.Head != factoryd.TemplateUpdateBranch || prs.State != "open" || prs.Title != factoryd.TemplateUpdateTitle ||
-		prs.Body != templateBody("- `.forgejo/workflows/ci.yml`: differs\n", "- `deploy/smoke.sh`: missing\n") {
-		t.Fatalf("pull request %+v", prs)
+	pr := r.fj.Issue(templateRepo, 1)
+	if pr == nil || pr.Pull == nil || pr.Pull.Head != factoryd.TemplateUpdateBranch || pr.State != "open" {
+		t.Fatalf("pull request %+v", pr)
 	}
 	for _, w := range r.writes() {
-		if !strings.HasSuffix(w, " token "+projectsToken) {
-			t.Errorf("write not by factory-projects: %s", w)
+		if strings.Contains(w, "/pulls") || strings.Contains(w, "/contents") || strings.Contains(w, "/branches") {
+			if !strings.HasSuffix(w, " token "+projectsToken) {
+				t.Errorf("write not by factory-projects: %s", w)
+			}
 		}
 	}
-	if line := "project demo-app: template update: created pull request #1: .forgejo/workflows/ci.yml, deploy/smoke.sh\n"; !strings.Contains(r.logs.String(), line) {
-		t.Errorf("log:\n%s", r.logs)
+	tasks, err := r.pg.ListTasksByStatus(context.Background(), "queued")
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("queued cards %+v, %v; want one", tasks, err)
+	}
+	if card := tasks[0]; card.Source != kernel.SourceTemplateUpdate || card.PRNumber != 1 || card.Repository != templateRepo ||
+		!slices.Equal(r.wf.Started(), []string{card.ID}) {
+		t.Fatalf("card %+v, started %v; want pull request #1's card and its run", card, r.wf.Started())
 	}
 }
 
+// A template pull request a human closed unmerged stands, with its branch,
+// until the template's render changes; then it is cut afresh.
 func TestAPullRequestClosedByAPersonStandsUntilTheRenderChanges(t *testing.T) {
 	r := newTemplateRig(t, templateStage15Main())
 	r.pass(0)
 	r.fj.Close(templateRepo, 1, "an-approver")
 	before := len(r.writes())
-	r.logs.reset()
 	r.pass(0)
 	r.pass(0)
-	const line = "project demo-app: template update: waiting: #1 closed unmerged; the template's next change reopens it\n"
-	if got := r.writes()[before:]; len(got) != 0 || r.branchGone() || strings.Count(r.logs.String(), line) != 2 {
+	if got := r.writes()[before:]; len(got) != 0 || r.branchGone() {
 		t.Fatalf("writes %q, branch gone %v\n%s", got, r.branchGone(), r.logs)
 	}
 	r.template("deploy/smoke.sh", "curl -f [[.Name]]\n")

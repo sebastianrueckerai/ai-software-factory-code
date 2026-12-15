@@ -50,13 +50,6 @@ func templateStage15Main() map[string]string {
 	}
 }
 
-// templateBody is the description of a template update pull request that
-// lists lines.
-func templateBody(lines ...string) string {
-	return "Template ts-go, rendered for this project as registration seeds it, differs from main in these files:\n\n" + strings.Join(lines, "") +
-		"\nfactoryd keeps this pull request to the template every hour and closes it once main equals it. It is a card: factoryd filed one for it, whose gates an approver's approval passes and whose merge merges this pull request.\n"
-}
-
 // templateProjects lists the one project the pass runs on, which a test
 // changes between passes.
 type templateProjects struct {
@@ -267,10 +260,4 @@ func newTemplateRepo(t *testing.T, f *forgetest.Forgejo, full string, files map[
 	t.Helper()
 	f.AddRepo(full, files)
 	f.Grant(full, f.BotUser, "write")
-}
-
-func (l *templateLog) reset() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.buf.Reset()
 }

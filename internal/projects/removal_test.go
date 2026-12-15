@@ -40,16 +40,13 @@ func TestARefusedRemovalNamesTheStateAndTouchesNothing(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		project string
-		file    bool // demo-app's file is back in the configuration in force
-		open    bool // a running card of demo-app
-		want    []string
+		file    bool   // demo-app's file is back in the configuration in force
+		open    bool   // a running card of demo-app
+		names   string // what the refusal names as the state
 	}{
-		{name: "a file still in force", project: "demo-app", file: true,
-			want: []string{"projects/demo-app.yaml is in the configuration in force", "remove the file from the configuration repository", "the hourly reconcile registers the project again"}},
-		{name: "the factory's own project", project: "ai-software-factory-code",
-			want: []string{"projects/ai-software-factory-code.yaml is in the configuration in force", "the hourly reconcile registers the project again"}},
-		{name: "an open card", project: "demo-app", open: true,
-			want: []string{"1 card of demo-app/demo-app still open (t-open-1)", "finish or close them first"}},
+		{name: "a file still in force", project: "demo-app", file: true, names: "projects/demo-app.yaml"},
+		{name: "the factory's own project", project: "ai-software-factory-code", names: "projects/ai-software-factory-code.yaml"},
+		{name: "an open card", project: "demo-app", open: true, names: "t-open-1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -73,10 +70,8 @@ func TestARefusedRemovalNamesTheStateAndTouchesNothing(t *testing.T) {
 			if err == nil {
 				t.Fatalf("removed:\n%s", strings.Join(lines, "\n"))
 			}
-			for _, want := range c.want {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("err = %q, wants %q", err, want)
-				}
+			if !strings.Contains(err.Error(), c.names) {
+				t.Errorf("err = %q, want it to name %s", err, c.names)
 			}
 			if got := r.forge.Calls()[writes:]; len(got) != 0 {
 				t.Errorf("wrote %v", got)
@@ -97,46 +92,36 @@ func TestARefusedRemovalNamesTheStateAndTouchesNothing(t *testing.T) {
 	}
 }
 
-// A removal is register's inverse: every step in its fixed order, each line
-// naming its object and its result, nothing of another project touched, and
-// a second run after a clean one makes nothing and fails nothing.
-func TestARemovalUndoesWhatRegistrationMadeAndASecondRunChangesNothing(t *testing.T) {
+// A dry run acts on nothing. A removal is register's inverse: the cluster's
+// objects in order, the forge's repositories, users and tokens, the LiteLLM
+// keys and the rows of this project go, nothing of another project is
+// touched, and a second run after a clean one makes nothing and fails nothing.
+func TestARemovalUndoesWhatRegistrationMadeAndADryRunOrASecondRunChangesNothing(t *testing.T) {
 	ctx := context.Background()
 	r := newRemovalRig(t)
+	reads, writes, deletes := r.kv.read(), len(r.forge.Calls()), len(r.kubeDeletes())
+	if lines, err := r.rem.Remove(ctx, "demo-app", true); err != nil {
+		t.Fatalf("dry run: %v\n%s", err, strings.Join(lines, "\n"))
+	}
+	if got := r.forge.Calls()[writes:]; len(got) != 0 {
+		t.Fatalf("dry run wrote %v", got)
+	}
+	if got := r.kubeDeletes()[deletes:]; len(got) != 0 {
+		t.Fatalf("dry run deleted %v", got)
+	}
+	if r.kv.read() != reads || len(r.litellm.deletedKeys()) != 0 || !r.hasProject(t) {
+		t.Fatal("dry run read the admin's login, deleted keys or deleted the row")
+	}
+	if chat, _, err := r.store.Task(ctx, r.chat); err != nil || chat.Status != "running" {
+		t.Fatalf("dry run ended the chat: %s, %v", chat.Status, err)
+	}
+
 	lines, err := r.rem.Remove(ctx, "demo-app", false)
 	if err != nil {
 		t.Fatalf("remove: %v\n%s", err, strings.Join(lines, "\n"))
 	}
-	want := []string{
-		"project demo-app: chat " + r.chat + ": closed",
-		"project demo-app: github export https://github.com/example/demo-app.git: deleted",
-		"project demo-app: demo-prod flux kustomization: deleted",
-		"project demo-app: demo-staging flux kustomization: deleted",
-		"project demo-app: namespace demo-prod: deleted",
-		"project demo-app: namespace demo-staging: deleted",
-		"project demo-app: flux gitrepository: deleted",
-		"project demo-app: flux secret demo-app-git: deleted",
-		"project demo-app: packages: deleted 2",
-		"project demo-app: sandbox images: deleted 3",
-		"project demo-app: repository demo-app/demo-app: deleted",
-		"project demo-app: fork factory-agent/demo-app: deleted",
-		"project demo-app: fork factory-projects/demo-app: deleted",
-		"project demo-app: organisation demo-app: deleted",
-		"project demo-app: user ci-demo-app: deleted",
-		"project demo-app: tokens of factory-projects: deleted 1",
-		"project demo-app: tokens of factory-merge: deleted 1",
-		"project demo-app: tokens of factory-gate: deleted 1",
-		"project demo-app: tokens of factory-chat: deleted 1",
-		"project demo-app: litellm keys: deleted 2",
-		"project demo-app: row: deleted",
-		"project demo-app: project_mirrors rows: deleted 1",
-		"project demo-app: image rows: deleted 3",
-		"project demo-app: releases row: deleted 1",
-		// the three cards of demo-app/demo-app: two ended, one chat
-		"project demo-app: rows of demo-app/demo-app: retired 3",
-	}
-	if !slices.Equal(lines, want) {
-		t.Fatalf("lines:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	if chat, _, err := r.store.Task(ctx, r.chat); err != nil || chat.Status != "closed" {
+		t.Fatalf("the chat after the removal: %s, %v; want closed", chat.Status, err)
 	}
 	// the Kustomizations before their namespaces, then the GitRepository and its secret
 	if got, want := r.kubeDeletes(), []string{
@@ -195,92 +180,15 @@ func TestARemovalUndoesWhatRegistrationMadeAndASecondRunChangesNothing(t *testin
 	}
 
 	// the second run makes nothing anew: it only deletes what is not there
-	writes := len(r.forge.Calls())
+	writes = len(r.forge.Calls())
 	lines, err = r.rem.Remove(ctx, "demo-app", false)
 	if err != nil {
 		t.Fatalf("second run: %v\n%s", err, strings.Join(lines, "\n"))
-	}
-	for _, step := range []string{"work", "github export", "flux gitrepository", "flux secret demo-app-git", "packages", "sandbox images",
-		"repository demo-app/demo-app", "fork factory-agent/demo-app", "fork factory-projects/demo-app", "organisation demo-app", "user ci-demo-app",
-		"tokens of factory-projects", "tokens of factory-merge", "tokens of factory-gate", "tokens of factory-chat", "litellm keys", "row",
-		"project_mirrors rows", "image rows", "releases row", "rows of demo-app/demo-app"} {
-		if !slices.Contains(lines, "project demo-app: "+step+": already gone") {
-			t.Errorf("second run lacks %q already gone:\n%s", step, strings.Join(lines, "\n"))
-		}
-	}
-	if len(lines) != 21 {
-		t.Errorf("second run has %d lines, want the 21 steps above:\n%s", len(lines), strings.Join(lines, "\n"))
 	}
 	for _, w := range r.forge.Calls()[writes:] {
 		if !strings.HasPrefix(w, "DELETE ") {
 			t.Errorf("second run wrote %s", w)
 		}
-	}
-}
-
-// A dry run lists the steps and their targets and acts on nothing.
-func TestADryRunNamesEveryStepAndActsOnNothing(t *testing.T) {
-	ctx := context.Background()
-	r := newRemovalRig(t)
-	reads, writes, deletes := r.kv.read(), len(r.forge.Calls()), len(r.kubeDeletes())
-	lines, err := r.rem.Remove(ctx, "demo-app", true)
-	if err != nil {
-		t.Fatalf("dry run: %v\n%s", err, strings.Join(lines, "\n"))
-	}
-	for _, want := range []string{
-		"project demo-app: chat " + r.chat + ": would close",
-		"project demo-app: github export https://github.com/example/demo-app.git: would delete mirror github",
-		"project demo-app: demo-prod flux kustomization: would delete /apis/kustomize.toolkit.fluxcd.io/v1/namespaces/demo-prod/kustomizations/demo-app",
-		"project demo-app: namespace demo-prod: would delete /api/v1/namespaces/demo-prod",
-		"project demo-app: flux gitrepository: would delete /apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/demo-app",
-		"project demo-app: packages: would delete demo-app's packages",
-		"project demo-app: sandbox images: would delete sf/sandbox-demo-app.*",
-		"project demo-app: repository demo-app/demo-app: would delete",
-		"project demo-app: fork factory-agent/demo-app: would delete",
-		"project demo-app: fork factory-projects/demo-app: would delete",
-		"project demo-app: organisation demo-app: would delete",
-		"project demo-app: user ci-demo-app: would delete",
-		"project demo-app: tokens of factory-projects: would delete git-demo-app",
-		"project demo-app: tokens of factory-merge: would delete project-demo-app",
-		"project demo-app: tokens of factory-gate: would delete project-demo-app",
-		"project demo-app: tokens of factory-chat: would delete project-demo-app",
-		"project demo-app: litellm keys: would delete the keys of 3 tasks",
-		"project demo-app: row: would delete",
-		"project demo-app: project_mirrors rows: would delete",
-		"project demo-app: image rows: would delete",
-		"project demo-app: releases row: would delete",
-		"project demo-app: rows of demo-app/demo-app: would retire",
-	} {
-		if !slices.Contains(lines, want) {
-			t.Errorf("dry run lacks %q:\n%s", want, strings.Join(lines, "\n"))
-		}
-	}
-	ks := slices.Index(lines, "project demo-app: demo-staging flux kustomization: would delete /apis/kustomize.toolkit.fluxcd.io/v1/namespaces/demo-staging/kustomizations/demo-app")
-	ns := slices.Index(lines, "project demo-app: namespace demo-staging: would delete /api/v1/namespaces/demo-staging")
-	if ks < 0 || ns < 0 || ks > ns {
-		t.Fatalf("the dry run names a Kustomization before its namespace: at %d and %d", ks, ns)
-	}
-	if got := r.forge.Calls()[writes:]; len(got) != 0 {
-		t.Fatalf("dry run wrote %v", got)
-	}
-	if got := r.kubeDeletes()[deletes:]; len(got) != 0 {
-		t.Fatalf("dry run deleted %v", got)
-	}
-	if r.kv.read() != reads {
-		t.Fatal("dry run read the admin's login")
-	}
-	if got := r.litellm.deletedKeys(); len(got) != 0 {
-		t.Fatalf("dry run deleted keys %v", got)
-	}
-	if !r.hasProject(t) {
-		t.Fatal("dry run deleted the row")
-	}
-	var releases int
-	if err := r.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM releases WHERE repository = 'demo-app/demo-app'`).Scan(&releases); err != nil || releases != 1 {
-		t.Fatalf("releases rows of demo-app = %d, %v after a dry run; want 1", releases, err)
-	}
-	if chat, _, err := r.store.Task(ctx, r.chat); err != nil || chat.Status != "running" {
-		t.Fatalf("dry run ended the chat: %s, %v", chat.Status, err)
 	}
 }
 

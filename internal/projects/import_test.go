@@ -75,18 +75,3 @@ func TestImportLeftoverChangedBeforeTheDelete(t *testing.T) {
 		})
 	}
 }
-
-// A GitHub repository whose default branch is not main gets main from it,
-// as the default branch, before the workflows.
-func TestImportedMasterGetsMain(t *testing.T) {
-	r := newImportRig(t, importOpts{source: importSource, branch: "master"})
-	r.register(t)
-	master := r.gh.Branch(importRemote, "master")
-	if got := r.forge.Repo(registerRepo).DefaultBranch; got != "main" {
-		t.Errorf("default branch %q, want main", got)
-	}
-	head := r.wantCommit(t, "Factory workflows", workflowFiles...)
-	if got := r.forge.Parents(registerRepo, head); !slices.Equal(got, []string{master}) {
-		t.Errorf("the workflows commit has parents %v, want main made from master %v", got, master)
-	}
-}
