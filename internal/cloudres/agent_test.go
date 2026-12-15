@@ -467,8 +467,9 @@ func TestLiveAddressesEndAtTheCutoff(t *testing.T) {
 	}
 }
 
-// An approval covers only the ways it was beyond; a task has at
-// most MaxPendingRequests pending.
+// An approval covers only the ways it was beyond and is preferred over a
+// pending request that covers the same; a task has at most
+// MaxPendingRequests pending.
 func TestApprovalCoversItsOwnViolationsAndPendingIsCapped(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -509,6 +510,15 @@ func TestApprovalCoversItsOwnViolationsAndPendingIsCapped(t *testing.T) {
 	// a request a pending one covers is still answered with it at the cap
 	if r, err := a.Reserve(ctx, commissionReq(t, "t1", "cx33", 60, 0)); err != nil || r.Status != cloudres.Pending || r.ApprovalID != again.ApprovalID {
 		t.Fatalf("repeat = %+v, %v", r, err)
+	}
+	// once approved, it answers a request that a newer pending one covers too
+	db.ExecContext(ctx, `UPDATE approval_requests SET status = 'approved' WHERE id = $1`, again.ApprovalID)
+	newer, err := a.Reserve(ctx, commissionReq(t, "t1", "cx33", 400, 0))
+	if err != nil || newer.Status != cloudres.Pending || newer.ApprovalID <= again.ApprovalID {
+		t.Fatalf("newer = %+v, %v", newer, err)
+	}
+	if r, err := a.Reserve(ctx, commissionReq(t, "t1", "cx33", 60, 0)); err != nil || r.Status != cloudres.Reserved || r.ApprovalID != again.ApprovalID {
+		t.Fatalf("covered by the approval and the newer pending request = %+v, %v; want reserved on the approval", r, err)
 	}
 }
 
