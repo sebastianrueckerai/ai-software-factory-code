@@ -353,7 +353,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 // session's text, each: past the 150 s the gateway's call to factoryd may
 // take, so a gateway that holds either fails the start as a service that
 // may answer later does.
-var briefWait = 160 * time.Second
+const briefWait = 160 * time.Second
 
 // maxCard bounds the card's brief in the session's text, as an
 // environment variable once bounded the issue's text: the rest is the
