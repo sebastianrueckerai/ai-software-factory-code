@@ -70,16 +70,6 @@ func mustExec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
 	}
 }
 
-func mustQuery[T any](t *testing.T, db *factoryd.PGStore, q string, scan func(any) error, args ...any) T {
-	t.Helper()
-	var out T
-	row := db.DB().QueryRowContext(t.Context(), q, args...)
-	if err := scan(row.Scan(&out)); err != nil {
-		t.Fatalf("%s: %v", q, err)
-	}
-	return out
-}
-
 // newWorld builds the world on the testdata tree with project app on sf/app;
 // change edits the tree before its first record.
 func newWorld(t *testing.T, change func(*policy.Tree)) *world {

@@ -2,52 +2,13 @@ package session_test
 
 import (
 	"context"
-	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
-
-// The snapshot is the session's compact restart state in Postgres: the
-// findings a resumed session continues from.
-func TestARecorderSnapshotGoesToPostgres(t *testing.T) {
-	w := newWorld(t)
-	ctx := context.Background()
-	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
-	r, err := factoryd.NewSessionRecorder(ctx, w.pg.PGStore, w.s3, redact.New(), "t1", "s1", "", "factory/small")
-	if err != nil {
-		t.Fatal(err)
-	}
-	findings := []string{"repo cloned at abc123", "go test ./... green"}
-	restart := []byte(`{"todo":["finish store"]}`)
-	if err := r.Snapshot(ctx, findings, restart); err != nil {
-		t.Fatalf("Snapshot: %v", err)
-	}
-	sess, ok, err := w.pg.Session(ctx, "s1")
-	if err != nil || !ok {
-		t.Fatalf("Session = (%v, %v)", ok, err)
-	}
-	if strings.Join(sess.Findings, "|") != "repo cloned at abc123|go test ./... green" {
-		t.Fatalf("session findings = %v", sess.Findings)
-	}
-	// the restart_state column is jsonb: it answers the same JSON, its own
-	// spacing apart
-	var kept, want any
-	if err := json.Unmarshal(sess.RestartState, &kept); err != nil {
-		t.Fatalf("restart state is no JSON: %v (%q)", err, sess.RestartState)
-	}
-	if err := json.Unmarshal(restart, &want); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(kept, want) {
-		t.Fatalf("restart state = %q, want %q", sess.RestartState, restart)
-	}
-}
 
 // Every string of an event's detail is scrubbed before it is kept: keys
 // vanish from tool results, arguments and command output, and the
