@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -115,11 +116,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, dsn := upkeepStore(t)
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := factorydtest.Store(t, "upkeep")
 
 	fake := forgetest.New(t)
 	fake.AddOrg("sf", fake.AdminUser)
@@ -144,7 +141,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 
 	reg := registrytest.New(t)
 	signals := &imagerSignals{}
-	r := &imagerRig{T: t, Ctx: context.Background(), Forge: fake, Registry: reg, Store: store, DB: db, Signals: signals,
+	r := &imagerRig{T: t, Ctx: context.Background(), Forge: fake, Registry: reg, Store: store, DB: store.DB(), Signals: signals,
 		Key: key, paths: map[string]bool{}}
 	for p := range main {
 		r.paths[p] = true

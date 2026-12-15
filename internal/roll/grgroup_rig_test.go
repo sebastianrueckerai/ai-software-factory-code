@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -52,13 +52,6 @@ func (w *grWorkflows) Reopen(_ context.Context, id, signal string, _ factoryd.Ta
 	return nil
 }
 
-type grNoLeases struct{}
-
-func (grNoLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (grNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
 // grRig is plan p on sf/repo, whose merged cards c1 and c2 sit on main of a
 // fake Forgejo as merges of real git history, under a Runner on a real store.
 type grRig struct {
@@ -94,27 +87,9 @@ func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRi
 	g.objs = objectstest.New(t)
 	m, reader := grMetrics(t)
 	g.reader = func(name string) map[string]float64 { return grSums(t, reader, name) }
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               grNoLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows:            g.wf,
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-		Metrics:              m,
-	}
+	cfg := factorydtest.Config(func() policy.Version { return v })
+	cfg.Workflows = g.wf
+	cfg.Metrics = m
 	store := &objects.S3{Endpoint: g.objs.URL, Region: g.objs.Region, Bucket: g.objs.Bucket, AccessKey: g.objs.AccessKey, SecretKey: g.objs.SecretKey}
 	r, err := factoryd.NewRunner(cfg, wrap(g.s), grKube(t), g.c, &factoryd.Completion{Store: g.s, Forgejo: g.c, Metrics: m, LiteLLM: grLiteLLM(t)}, store, &factoryd.SupervisorModel{})
 	if err != nil {

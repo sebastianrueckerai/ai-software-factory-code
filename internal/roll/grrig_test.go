@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -27,7 +28,7 @@ const (
 func grStore(t *testing.T, projects map[string]string) (*factoryd.PGStore, policy.Tree) {
 	t.Helper()
 	ctx := context.Background()
-	s := rollStore(t)
+	s := factorydtest.Store(t, "roll")
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)

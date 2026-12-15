@@ -26,7 +26,7 @@ func Store(t testing.TB, name string) *factoryd.PGStore {
 }
 
 // Config is a RunnerConfig that factoryd.NewRunner takes, with inForce as
-// the policy in force and the version of every id, no leases, no gate
+// the policy in force and the one version known, no leases, no gate
 // waits, no last failure, and workflows a rig sets when its runner starts
 // or signals one. A rig edits what it needs before NewRunner.
 func Config(inForce func() policy.Version) factoryd.RunnerConfig {
@@ -46,8 +46,9 @@ func Config(inForce func() policy.Version) factoryd.RunnerConfig {
 		Leases:               noLeases{},
 		Gates:                &factoryd.GateWatch{},
 		Policy:               inForce,
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) {
-			return inForce(), true, nil
+		PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
+			v := inForce()
+			return v, id == v.ID, nil
 		},
 		Workflows:   noWorkflows{},
 		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
