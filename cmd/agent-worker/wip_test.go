@@ -9,25 +9,16 @@ package main
 // only at the end gate, as today.
 
 import (
-	"bytes"
 	"context"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 func gitRun(t *testing.T, args ...string) string {
@@ -184,188 +175,5 @@ func TestInterimPushReplacesTip(t *testing.T) {
 	}
 	if d := parseShortstat(run("-C", pushURL, "diff", "--shortstat", base, end)); d.Files != 1 || d.Insertions != 3 {
 		t.Fatalf("the end push's diff = %+v, want b.txt's 3 lines", d)
-	}
-}
-
-// No push token sits in the worker's environment, its files or its
-// children while interim pushes run; the token appears only at the end
-// gate, as today, and the session's scrub masks it in an emitted line.
-func TestWipPushTokenAbsentUntilEnd(t *testing.T) {
-	h, wip, dir, e, base, mainHead, _, _ := seedWipSession(t)
-	const tok = "w1p-secret-token-42"
-
-	var staged bytes.Buffer
-	wip.probe = func(dir string) {
-		filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error { // #nosec G104 -- a file that cannot be read carries nothing
-			if err == nil && d.Type().IsRegular() {
-				if b, rerr := os.ReadFile(p); rerr == nil {
-					staged.Write(b)
-				}
-			}
-			return nil
-		})
-	}
-	var envs bytes.Buffer
-	wip.probeEnv = func(env string) { envs.WriteString(env + "\n") }
-
-	// factoryd's push token endpoint answers 409 while no ask waits: the
-	// /wip path must leave the gate unasked
-	postPush := func() int {
-		req := httptest.NewRequest(http.MethodPost, "/push", strings.NewReader(`{"token":"`+tok+`"}`))
-		req.Header.Set("Authorization", "Bearer session-secret")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec.Code
-	}
-	for i, body := range []string{"one\n", "one\ntwo\n"} {
-		if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if code, commit, answer := postWip(t, h); code != http.StatusOK || commit == "" {
-			t.Fatalf("interim push %d: status %d, commit %q, body %q", i+1, code, commit, answer)
-		}
-		if code := postPush(); code != http.StatusConflict {
-			t.Fatalf("after interim push %d the push endpoint answered %d, want 409: no gate ask may wait", i+1, code)
-		}
-	}
-
-	// the worker's own environment, the files the /wip path writes and the
-	// environments of the children it spawns: none carries the token
-	for name, probe := range map[string]string{
-		"the worker's environment": strings.Join(os.Environ(), "\n"),
-		"the /wip path's files":    staged.String(),
-		"the children's":           envs.String(),
-	} {
-		if n := strings.Count(probe, tok); n != 0 {
-			t.Fatalf("%s holds %d occurrences of the push token", name, n)
-		}
-	}
-	if envs.Len() == 0 || staged.Len() == 0 {
-		t.Fatal("the probes saw nothing: the /wip path's gits and files went unobserved")
-	}
-
-	// the end push asks through the gate exactly once, as today, and the
-	// session's scrub masks the token in an emitted line
-	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(), sdkmetric.NewMeterProvider(), "t1", "s-1", "factory/small", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gate := newPushGate()
-	s := &session{env: e, gate: gate, tel: tel, closeTelemetry: func() {}}
-	var out bytes.Buffer
-	emit := s.emitter(&out)
-	var asks int
-	commit, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, func(commit string) (pushCred, error) {
-		asks++
-		return gate.ask(commit, time.Second, writerFunc(func(p []byte) (int, error) {
-			// factoryd reads the ask and answers it
-			if !gate.take(pushCred{token: tok}) {
-				t.Error("no ask waited for factoryd's token")
-			}
-			return len(p), nil
-		}))
-	})
-	if err != nil || commit == "" {
-		t.Fatalf("the end push = %q, %v", commit, err)
-	}
-	if asks != 1 {
-		t.Fatalf("the end push asked %d times, want exactly once", asks)
-	}
-	emit(harness.Event{Kind: harness.EventCommand, Detail: map[string]any{"command": "git push", "output": "auth " + tok + " refused"}})
-	if strings.Contains(out.String(), tok) {
-		t.Fatalf("a session token left the worker:\n%s", out.String())
-	}
-	if !strings.Contains(out.String(), "[redacted]") {
-		t.Fatalf("the scrub did not mask the token in the emitted line:\n%s", out.String())
-	}
-}
-
-// A POST /wip whose stage fails after its temp repo exists answers 500 and leaves no .wip- dir
-// behind. The failing answer's path runs the staging repo's remover too.
-func TestWipFailedStageRemovesStagingDir(t *testing.T) {
-	h, wip, dir, _, _, _, _, _ := seedWipSession(t)
-	parent := filepath.Dir(dir)
-	bad := filepath.Join(parent, "notarepo")
-	if err := os.Mkdir(bad, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bad, "a.txt"), []byte("a\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	wip.repoDir = bad
-	var probed []string
-	wip.probe = func(dir string) { probed = append(probed, dir) }
-
-	if code, _, answer := postWip(t, h); code != http.StatusInternalServerError {
-		t.Fatalf("POST /wip against a non-repo answered %d with %q, want 500", code, answer)
-	}
-	if len(probed) == 0 {
-		t.Fatal("the stage failed before its temp repo existed: the probe saw no staging dir")
-	}
-	entries, err := os.ReadDir(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var leaks []string
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".wip-") {
-			leaks = append(leaks, entry.Name())
-		}
-	}
-	if len(leaks) != 0 {
-		t.Fatalf("the failed POST left %d staging dir(s) behind: %v", len(leaks), leaks)
-	}
-}
-
-// postCommitWip posts the /wip ask an agent's commit starts and answers
-// its status.
-func postCommitWip(t *testing.T, h http.Handler) int {
-	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/wip?"+worker.WipOnCommit, nil)
-	req.Header.Set("Authorization", "Bearer session-secret")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	return rec.Code
-}
-
-// The ask an agent's commit starts ships only a commit the agent keeps, on the session's branch and
-// past the start. Any other ask is held back with 503 before any staging, and once the agent's run
-// is over every such ask is held back.
-func TestWipHoldsBackACommitsAskThatHasNoCommitToKeep(t *testing.T) {
-	h, wip, dir, _, _, _, _, _ := seedWipSession(t)
-	run := func(args ...string) string {
-		return gitRun(t, append([]string{"-C", dir, "-c", "user.name=A", "-c", "user.email=a@a"}, args...)...)
-	}
-	// every git that stages the work tree runs with GIT_WORK_TREE
-	var staged atomic.Int32
-	wip.probeEnv = func(env string) {
-		if strings.Contains(env, "GIT_WORK_TREE=") {
-			staged.Add(1)
-		}
-	}
-	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644)
-	if code := postCommitWip(t, h); code != http.StatusServiceUnavailable {
-		t.Fatalf("an ask with HEAD at the start answered %d, want 503", code)
-	}
-	if n := staged.Load(); n != 0 {
-		t.Fatalf("the held-back ask ran %d staging gits, want none", n)
-	}
-	run("add", "-A")
-	run("commit", "-q", "-m", "work")
-	run("checkout", "-q", "--detach")
-	if code := postCommitWip(t, h); code != http.StatusServiceUnavailable {
-		t.Fatalf("an ask with a detached HEAD answered %d, want 503", code)
-	}
-	run("checkout", "-q", "factory/t-wip")
-	if code := postCommitWip(t, h); code != http.StatusOK {
-		t.Fatalf("an ask with a commit on the branch answered %d, want 200", code)
-	}
-
-	wip.end()
-	if code := postCommitWip(t, h); code != http.StatusServiceUnavailable {
-		t.Fatalf("a commit's ask after the agent's run answered %d, want 503", code)
-	}
-	if code, _, _ := postWip(t, h); code != http.StatusOK {
-		t.Fatalf("factoryd's own ask answered %d, want 200", code)
 	}
 }

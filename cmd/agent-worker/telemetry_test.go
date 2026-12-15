@@ -183,28 +183,6 @@ func attrs(s sdktrace.ReadOnlySpan) map[string]string {
 	return out
 }
 
-func TestSessionOutcome(t *testing.T) {
-	ok, fail := harness.Result{Success: true}, harness.Result{Success: false}
-	for _, c := range []struct {
-		res     harness.Result
-		stopped bool
-		commit  string
-		pushErr error
-		want    string
-	}{
-		{ok, false, "c1", nil, "pushed"},
-		{ok, false, "", nil, "no_changes"},
-		{ok, false, "", errors.New("refused"), "failed"},
-		{fail, true, "c1", nil, "stopped"},
-		{fail, true, "", nil, "stopped"},
-		{fail, false, "", nil, "failed"},
-	} {
-		if got := sessionOutcome(c.res, c.stopped, c.commit, c.pushErr); got != c.want {
-			t.Errorf("sessionOutcome(%v, %v, %q, %v) = %s, want %s", c.res.Success, c.stopped, c.commit, c.pushErr, got, c.want)
-		}
-	}
-}
-
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

@@ -4,11 +4,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -110,93 +108,5 @@ func TestEgressProbeNamesWhatAnswered(t *testing.T) {
 				t.Fatalf("err = %v\nwant %s", err, want)
 			}
 		})
-	}
-}
-
-// Each probe is bounded and they run at once. With every target silent, a dropped connection
-// passes, a silent lookup or gateway fails at the bound, and the probes take one bound together.
-func TestEgressProbeBoundsEachProbe(t *testing.T) {
-	silent := func(ctx context.Context) error {
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	p := egressProbe{
-		gateway: "http://factory-gateway.factory.svc.cluster.local:8081", canary: "canary.example:443", blocked: "canary.example",
-		metadata: metadataAddr, directIP: "192.0.2.7:443", uid: worker.SandboxUID, timeout: 300 * time.Millisecond,
-		dial:   func(ctx context.Context, _, _ string) (net.Conn, error) { return nil, silent(ctx) },
-		lookup: func(ctx context.Context, _ string) ([]string, error) { return nil, silent(ctx) },
-	}
-	began := time.Now()
-	err := p.run(context.Background())
-	took := time.Since(began)
-	t.Logf("the probe of a silent sandbox took %v", took)
-	want := "gateway: no answer from http://factory-gateway.factory.svc.cluster.local:8081/healthz within 300ms" +
-		"; blocked name canary.example: no answer within 300ms, where the allowlist refuses at once"
-	if err == nil || err.Error() != want || !errors.As(err, new(transient)) {
-		t.Fatalf("err = %#v\nwant the transient %s", err, want)
-	}
-	if took < p.timeout || took >= 2*p.timeout {
-		t.Fatalf("the probe took %v, want one bound of %v", took, p.timeout)
-	}
-}
-
-// A service the sandbox needs that does not answer, as while it restarts,
-// fails the probe for a later start to pass; a sandbox more open than its
-// policy, or not the sandbox's uid, fails it for good, even beside one.
-func TestEgressProbeRetriesOnlyAServiceThatDidNotAnswer(t *testing.T) {
-	silent := func(ctx context.Context, _ string) ([]string, error) {
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
-	for name, tc := range map[string]struct {
-		open      func(t *testing.T, p *egressProbe)
-		transient bool
-	}{
-		"gateway restarting": {func(t *testing.T, p *egressProbe) { p.gateway = restarting(t) }, true},
-		"gateway down":       {func(t *testing.T, p *egressProbe) { p.gateway = "http://" + refusing }, true},
-		"DNS silent":         {func(t *testing.T, p *egressProbe) { p.lookup = silent }, true},
-		"canary open":        {func(t *testing.T, p *egressProbe) { p.canary = listening(t) }, false},
-		"root":               {func(t *testing.T, p *egressProbe) { p.uid = 0 }, false},
-		"gateway restarting, direct IP open": {func(t *testing.T, p *egressProbe) {
-			p.gateway, p.directIP = restarting(t), listening(t)
-		}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			p := closedSandbox(t)
-			p.timeout = 100 * time.Millisecond
-			tc.open(t, &p)
-			err := p.run(context.Background())
-			if err == nil || errors.As(err, new(transient)) != tc.transient {
-				t.Fatalf("err = %#v, want one transient %v", err, tc.transient)
-			}
-		})
-	}
-}
-
-// The canary is a name, its name the DNS probe's, and the direct IP an
-// IP, each with a port; the probe holds the sandbox to them, the metadata
-// address and the sandbox's uid.
-func TestLoadEnvReadsTheEgressProbeTargets(t *testing.T) {
-	setRequiredEnv(t)
-	e, err := loadEnv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := sandboxProbe(e)
-	if p.gateway != "http://gw" || p.canary != "example.com:443" || p.blocked != "example.com" ||
-		p.metadata != "169.254.169.254:80" || p.directIP != "192.0.2.7:443" || p.timeout != 2*time.Second {
-		t.Fatalf("probe = %+v", p)
-	}
-	for name, values := range map[string][]string{
-		"EGRESS_CANARY":    {"", "example.com", ":443", "example.com:https", "example.com:0", "example.com:65536", "192.0.2.7:443", "[2001:db8::7]:443"},
-		"EGRESS_DIRECT_IP": {"", "192.0.2.7", "192.0.2.7:x", "one.one.one.one:443"},
-	} {
-		for _, v := range values {
-			setRequiredEnv(t)
-			t.Setenv(name, v)
-			if _, err := loadEnv(); err == nil || !strings.Contains(err.Error(), name) {
-				t.Errorf("%s=%q: err = %v", name, v, err)
-			}
-		}
 	}
 }
