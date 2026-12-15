@@ -329,19 +329,24 @@ func near6(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 // tools/list shows only what the task's classes may call, from the same
 // check that decides a call: a hidden tool called anyway is refused and
-// audited like any tool the class lacks.
+// audited like any tool the class lacks. One gateway serves the classes one
+// after the other, and each gets its own list.
 func TestMCPListsOnlyTheClassTools(t *testing.T) {
 	pv := toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2})
 	pv.Document.Classes["reader"] = policy.Class{Models: []string{"small"}, Tools: map[string]policy.ToolCap{
 		policy.ToolWebSearch: {MaxRequests: 3, MaxEUR: 0.1}, policy.ToolRequestInfo: {}}}
+	e := newToolEnv(t, running(), pv)
 	for _, tc := range []struct {
 		classes []string
 		want    string
 	}{
 		{[]string{"reader"}, "request_info,web_search"},
 		{[]string{"odd"}, ""},
+		{[]string{"reader"}, "request_info,web_search"},
 	} {
-		e := newToolEnv(t, running(tc.classes...), pv)
+		e.store.mu.Lock()
+		e.store.tasks["42"] = running(tc.classes...)
+		e.store.mu.Unlock()
 		res, err := e.session.ListTools(context.Background(), nil)
 		if err != nil {
 			t.Fatal(err)

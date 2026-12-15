@@ -424,14 +424,18 @@ type toolCaller struct {
 
 type callerKey struct{}
 
+// callerOf is the caller mcpHandler put on the request's context.
+func callerOf(ctx context.Context) *toolCaller {
+	c, _ := ctx.Value(callerKey{}).(*toolCaller)
+	return c
+}
+
 // mcpHandler serves the MCP tools (streamable HTTP, stateless: every
 // request stands alone, so any gateway replica serves it) behind the same
 // task-JWT check and task lookup as the model path.
 func (s *Server) mcpHandler() http.Handler {
-	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		c, _ := r.Context().Value(callerKey{}).(*toolCaller)
-		return s.toolServer(c)
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	srv := s.toolServer()
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		pv, polErr := s.currentPolicy(ctx)
@@ -632,140 +636,154 @@ const (
 	maxChoicesBytes = 1 << 10
 )
 
-// toolServer is the MCP server of one request. Every tool is listed; a
-// call the task's classes, caps or headroom do not allow is refused with
-// the reason, as a tool error the agent reads.
-func (s *Server) toolServer(c *toolCaller) *mcp.Server {
+// toolServer is the MCP server every request shares: each handler reads
+// its caller from the request's context. A list holds what the caller's
+// classes allow; a call they, its caps or its headroom do not allow is
+// refused with the reason, as a tool error the agent reads.
+func (s *Server) toolServer() *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "factory-tools", Version: "1"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolWebScrape, Description: "A page holds the answer - changelog, docs, an error's explanation? Fetch it as markdown."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ScrapeIn) (*mcp.CallToolResult, any, error) {
-			return s.paid(ctx, c, policy.ToolWebScrape, s.scrape(c, in)), nil, nil
+			return s.paid(ctx, callerOf(ctx), policy.ToolWebScrape, s.scrape(callerOf(ctx), in)), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolWebSearch, Description: "Repository and module proxy do not settle a library's current behaviour? Search the web here."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in SearchIn) (*mcp.CallToolResult, any, error) {
-			return s.paid(ctx, c, policy.ToolWebSearch, s.search(c, in)), nil, nil
+			return s.paid(ctx, callerOf(ctx), policy.ToolWebSearch, s.search(callerOf(ctx), in)), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolReplicate, Description: "Run a Replicate model on an input and wait up to about a minute for its output. Paid and capped per task; a refusal names the cap."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ReplicateIn) (*mcp.CallToolResult, any, error) {
-			return s.paid(ctx, c, policy.ToolReplicate, s.replicate(c, in)), nil, nil
+			return s.paid(ctx, callerOf(ctx), policy.ToolReplicate, s.replicate(callerOf(ctx), in)), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolFal, Description: "Run a fal.ai endpoint on an input and return its output. Paid and capped per task; a refusal names the cap."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in FalIn) (*mcp.CallToolResult, any, error) {
-			return s.paid(ctx, c, policy.ToolFal, s.fal(c, in)), nil, nil
+			return s.paid(ctx, callerOf(ctx), policy.ToolFal, s.fal(callerOf(ctx), in)), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolEscalate, Description: "Decision or access you cannot settle yourself? Ask here with 2 to 5 choices. Your session ends. Higher levels answer, up to a human, and the card goes on.", InputSchema: escalateSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in EscalateIn) (*mcp.CallToolResult, any, error) {
-			return s.escalate(ctx, c, in), nil, nil
+			return s.escalate(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestInfo, Description: "Issue lacks a fact only its author knows? Ask the author here, do not guess. Say what you tried, what you need."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestInfoIn) (*mcp.CallToolResult, any, error) {
-			return s.requestInfo(ctx, c, in), nil, nil
+			return s.requestInfo(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestTool, Description: "Check needs a program the sandbox lacks? Name its Debian package and why. Your work is pushed, the sandbox's image gets the program, the card starts again."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestToolIn) (*mcp.CallToolResult, any, error) {
-			return s.requestTool(ctx, c, in), nil, nil
+			return s.requestTool(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestCut, Description: "You see more work than one card should carry? Say why, name 2 to 5 parts. Your work is pushed, the planner makes cards for the rest.", InputSchema: cutSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestCutIn) (*mcp.CallToolResult, any, error) {
-			return s.requestCut(ctx, c, in), nil, nil
+			return s.requestCut(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestClose, Description: "Card needs no change, because its fault is gone or its work is already on main? Say why, show the evidence. The check-in reads your record, then closes the card or tells you to go on."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestCloseIn) (*mcp.CallToolResult, any, error) {
-			return s.requestClose(ctx, c, in), nil, nil
+			return s.requestClose(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDelegate, Description: "Found work this card does not need, but someone should do? File it here as a new card, move on. A cheaper model builds it after your card merges.", InputSchema: delegateSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DelegateIn) (*mcp.CallToolResult, any, error) {
-			return s.delegate(ctx, c, in), nil, nil
+			return s.delegate(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolFileProofs, Description: "File one test per criterion and hold-out. The call runs each test at main, which takes minutes. A refusal names each finding: fix them and file again. The last passing filing stands.", InputSchema: proofsSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ProofsIn) (*mcp.CallToolResult, any, error) {
-			return s.fileProofs(ctx, c, in), nil, nil
+			return s.fileProofs(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.ScreeningAnswer](policy.ToolFileScreening, "File your verdict on the issue. A refusal names what to fix: file again. A stored verdict is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ScreeningAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolFileScreening, in), nil, nil
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileScreening, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.ReproAnswer](policy.ToolFileRepro, "Call it before you end when an alert filed this card, or when you fixed a fault no command shows. "+
 		"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The gate reads this session's last filing. Your session goes on."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolFileRepro, in), nil, nil
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileRepro, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.MapAnswer](policy.ToolFileMap, "File your map of the repository and the code memory. A refusal names what to fix: file again. A stored map is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.MapAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolFileMap, in), nil, nil
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileMap, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.Place](policy.ToolRemember, "You read a place of the code that the code memory in your brief lacks, and the card's work needs it? Add it here: path, range, excerpt and why. The next step reads it. Your session goes on. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.Place) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolRemember, in), nil, nil
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolRemember, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "File your spec, summary and questions. A refusal names what to fix: file again. A stored spec is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SpecAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolFileSpec, in), nil, nil
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileSpec, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "File the criteria of the spec. A refusal names what to fix: file again. Stored criteria are your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CriteriaAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolFileCriteria, in), nil, nil
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCriteria, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "File the cards of this round. A refusal names what to fix: file again. A stored round is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CardsAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolFileCards, in), nil, nil
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCards, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "File the plan again, changed. A refusal names what to fix: file again. A stored plan is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReplanAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolFileReplan, in), nil, nil
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileReplan, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.RevertAnswer](policy.ToolFileRevert, "File the merged cards whose work comes off main. A refusal names what to fix: file again. A stored list is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.RevertAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolFileRevert, in), nil, nil
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileRevert, in), nil, nil
 		})
-	manualTool := &mcp.Tool{Name: policy.ToolManual, Description: "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature.", InputSchema: &jsonschema.Schema{Type: "object"}}
-	if t, ok := prompts.ManualTool(c.step, c.change()); ok {
-		manualTool.Description = t.Description
-		if b, err := json.Marshal(t.Parameters); err == nil {
-			json.Unmarshal(b, manualTool.InputSchema) // #nosec G104 -- the bytes are a marshalled schema, which always parse
-		}
-	}
-	srv.AddTool(manualTool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	srv.AddTool(manualTool(nil), func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var in struct {
 			Topic string `json:"topic"`
 		}
 		json.Unmarshal(req.Params.Arguments, &in) // #nosec G104 -- a non-object answer is a call with no topic
-		return s.manualRead(c, in.Topic), nil
+		return s.manualRead(callerOf(ctx), in.Topic), nil
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolTaskCosts, Description: "Read the task's costs: budget, spent and remaining EUR, the number of model calls and their prompt, cached and output tokens. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in TaskCostsIn) (*mcp.CallToolResult, any, error) {
-			return s.taskCosts(ctx, c, in), nil, nil
+			return s.taskCosts(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDeploymentHealth, Description: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DeploymentHealthIn) (*mcp.CallToolResult, any, error) {
-			return s.deploymentHealth(ctx, c, in), nil, nil
+			return s.deploymentHealth(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolAnalyzeImage, Description: "Image in the issue or your work? Vision model describes it - say what to look for."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in AnalyzeImageIn) (*mcp.CallToolResult, any, error) {
-			return s.analyzeImage(ctx, c, in), nil, nil
+			return s.analyzeImage(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDigest, Description: "File too long to read whole? Ask one question about it here. Small model reads it - only the answer enters your context."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DigestIn) (*mcp.CallToolResult, any, error) {
-			return s.digest(ctx, c, in), nil, nil
+			return s.digest(ctx, callerOf(ctx), in), nil, nil
 		})
 	if s.opts.Cloud != nil {
-		s.addCloudTools(srv, c)
+		s.addCloudTools(srv)
 	}
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			c := callerOf(ctx)
 			if call, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok {
-				if res := s.gate(ctx, c, call.Name); res != nil {
+				if res := s.gate(ctx, callerOf(ctx), call.Name); res != nil {
 					return res, nil
 				}
 			}
 			res, err := next(ctx, method, req)
 			if list, ok := res.(*mcp.ListToolsResult); ok {
 				list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return !c.allows(t.Name) })
+				if i := slices.IndexFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == policy.ToolManual }); i >= 0 {
+					list.Tools[i] = manualTool(c)
+				}
 			}
 			return res, err
 		}
 	})
 	return srv
+}
+
+// manualTool is the manual tool as c's step lists it: its topics are the
+// step's. nil is the tool every server registers, before any caller.
+func manualTool(c *toolCaller) *mcp.Tool {
+	t := &mcp.Tool{Name: policy.ToolManual, Description: "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature.", InputSchema: &jsonschema.Schema{Type: "object"}}
+	if c == nil {
+		return t
+	}
+	if m, ok := prompts.ManualTool(c.step, c.change()); ok {
+		t.Description = m.Description
+		if b, err := json.Marshal(m.Parameters); err == nil {
+			json.Unmarshal(b, t.InputSchema) // #nosec G104 -- the bytes are a marshalled schema, which always parse
+		}
+	}
+	return t
 }
 
 // change is the project's change to the caller's step, without the tools

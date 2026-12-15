@@ -189,32 +189,32 @@ type RequestStatusIn struct {
 }
 
 // addCloudTools lists the commissioning tools on srv.
-func (s *Server) addCloudTools(srv *mcp.Server, c *toolCaller) {
+func (s *Server) addCloudTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolCloudPrices, Description: "Server types your project may commission, with EUR per hour and month (net, incl. IPv4), " +
 		"the volume price and its envelope (monthly cap, count, longest lease). Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ CloudPricesIn) (*mcp.CallToolResult, any, error) {
-			return s.cloudPrices(ctx, c), nil, nil
+			return s.cloudPrices(ctx, callerOf(ctx)), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolCommission, Description: "Commission a throwaway Debian 12 server for lease_minutes, reachable by SSH certificate from this sandbox only. Cost is reserved on the task budget; release it when done. Beyond the envelope it becomes a human approval request."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in CommissionIn) (*mcp.CallToolResult, any, error) {
-			return s.commission(ctx, c, in), nil, nil
+			return s.commission(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolListResources, Description: "List this task's commissioned resources: id, type, address, state, lease end, cost so far. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ CloudPricesIn) (*mcp.CallToolResult, any, error) {
-			return s.listResources(ctx, c), nil, nil
+			return s.listResources(ctx, callerOf(ctx)), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRelease, Description: "Delete a commissioned server now, with its firewall and volume; the unused reservation returns to the task. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ResourceIn) (*mcp.CallToolResult, any, error) {
-			return s.releaseResource(ctx, c, in), nil, nil
+			return s.releaseResource(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolSSHCertificate, Description: "Sign your SSH public key for a commissioned server: the certificate logs in as root on that server only, valid at most 30 minutes, " +
 		"never past the lease. Save it beside the private key as <key>-cert.pub. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in CertificateIn) (*mcp.CallToolResult, any, error) {
-			return s.sshCertificate(ctx, c, in), nil, nil
+			return s.sshCertificate(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestStatus, Description: "A resource approval request's status: pending, approved (then call commission_server again with the same arguments) or denied. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestStatusIn) (*mcp.CallToolResult, any, error) {
-			return s.requestStatus(ctx, c, in), nil, nil
+			return s.requestStatus(ctx, callerOf(ctx), in), nil, nil
 		})
 }
 
