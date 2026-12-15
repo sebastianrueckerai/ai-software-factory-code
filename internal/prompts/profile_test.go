@@ -83,4 +83,3 @@ func TestStepNameIsTheFileName(t *testing.T) {
 		t.Errorf("load = %v, want %s", err, want)
 	}
 }
-

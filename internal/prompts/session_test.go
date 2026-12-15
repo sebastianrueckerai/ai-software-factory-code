@@ -85,4 +85,3 @@ func TestSessionConfigTakesTheStepChange(t *testing.T) {
 		t.Error("SessionConfig with a tool the step lacks: want the refusal")
 	}
 }
-
