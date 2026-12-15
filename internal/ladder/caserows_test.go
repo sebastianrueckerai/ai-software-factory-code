@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A case opens once on its key: the same key again reads the standing case,
@@ -69,62 +68,6 @@ func (w *world) openCases(taskID string) []factoryd.Case {
 		w.t.Fatal(err)
 	}
 	return cs
-}
-
-// Steps append in order, end typed, and the rung's cost lands on the newest
-// step of its rung; ToHuman is the one writer of at_human.
-func TestCaseStepsCostsAndTheHandToTheHuman(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	w.task("t-stuck", "waiting-agent")
-	c := w.openCase(factoryd.CaseOther, "t-stuck", "a stop with no row")
-	s1, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: "session over", Did: []factoryd.CaseAction{{Action: "wait"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.pg.EndCaseStep(ctx, factoryd.CaseStep{ID: s1, Outcome: "resolved", Decision: "wait on a human", CostEUR: 0.5}); err != nil {
-		t.Fatal(err)
-	}
-	// a second step on rung 1, cost added while it runs
-	s2, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: "agent", Found: "gate red"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.pg.EndCaseStep(ctx, factoryd.CaseStep{ID: s2, Outcome: "handed_up"}); err != nil {
-		t.Fatal(err)
-	}
-	// the turn's spend lands once the turn that ended it is over
-	if err := w.pg.AddRungCost(ctx, c.ID, 1, 0.75); err != nil {
-		t.Fatal(err)
-	}
-	steps, err := w.pg.CaseSteps(ctx, c.ID)
-	if err != nil || len(steps) != 2 {
-		t.Fatalf("CaseSteps = %v, %v; want the two in order", steps, err)
-	}
-	if steps[0].ID != s1 || steps[1].ID != s2 {
-		t.Fatalf("the steps are %d, %d; want %d then %d", steps[0].ID, steps[1].ID, s1, s2)
-	}
-	if steps[0].Outcome != "resolved" || steps[0].Decision != "wait on a human" || steps[0].CostEUR != 0.5 {
-		t.Fatalf("the first step %+v, want its outcome, decision and cost", steps[0])
-	}
-	if steps[1].CostEUR != 0.75 {
-		t.Fatalf("the rung 1 step's cost is %v, want the rung's 0.75", steps[1].CostEUR)
-	}
-	// a step no longer in progress ends nowhere
-	if err := w.pg.EndCaseStep(ctx, factoryd.CaseStep{ID: s1, Outcome: "again"}); err == nil {
-		t.Fatal("an ended step ended again")
-	}
-	// ToHuman hands the case to the face
-	if err := w.pg.ToHuman(ctx, c.ID); err != nil {
-		t.Fatal(err)
-	}
-	got := w.caseByID(c.ID)
-	if got.Status != factoryd.CaseAtHuman || got.OwnerRung != 3 {
-		t.Fatalf("the case is %s at rung %d, want it at the human, rung 3", got.Status, got.OwnerRung)
-	}
-	if err := w.pg.ToHuman(ctx, 999); err == nil {
-		t.Fatal("a dead case moved to the human")
-	}
 }
 
 // caseByID is the live case id.

@@ -146,21 +146,6 @@ func (w *world) issueCommentsOn(n int64) []string {
 	return out
 }
 
-// retryMarkers counts the issues of linkshort that carry the marker of a
-// retry of card id.
-func (w *world) retryMarkers(id string) int {
-	n := 0
-	for i := int64(1); ; i++ {
-		is := w.f.Issue(repo, i)
-		if is == nil {
-			return n
-		}
-		if strings.Contains(is.Body, "<!-- factoryd retry of "+id+" -->") {
-			n++
-		}
-	}
-}
-
 // cardsByKey are the plan t-plan's cards by key.
 func (w *world) cardsByKey() map[string]kernel.Task {
 	w.t.Helper()

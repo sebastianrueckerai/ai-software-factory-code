@@ -3,7 +3,7 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
-	"slices"
+
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
@@ -187,60 +187,6 @@ func (w *world) roundsMergeFirstRound() {
 	}
 }
 
-// roundsAsk writes the replan step of a round on t-plan's timeline.
-func (w *world) roundsAsk(step map[string]any) {
-	w.t.Helper()
-	if err := w.runner.Timeline().Append(context.Background(), "t-plan", roundsReplanStep, step); err != nil {
-		w.t.Fatal(err)
-	}
-}
-
-// roundsStatsCard is the second round's feature card.
-func roundsStatsCard() answers.Card {
-	c := roundsCard("stats", "feature", "redirect_302", "redirects")
-	c.Directories = []string{"internal/stats"}
-	return c
-}
-
-// roundsReplanAnswer is the replan step's answer for a round whose new
-// cards are cards: the first round's spec and criteria again.
-func (w *world) roundsReplanAnswer(cards ...answers.Card) answers.ReplanAnswer {
-	w.t.Helper()
-	p, _ := w.roundsStored(0)
-	a := answers.ReplanAnswer{Spec: answers.SpecBody{Outcome: p.Spec.Outcome, Glossary: p.Spec.Glossary}, Summary: p.Summary, Cards: cards}
-	for _, c := range p.Criteria {
-		a.Criteria = append(a.Criteria, answers.Criterion{ID: c.ID, Kind: string(c.Kind), Promise: c.Promise, Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected, Suite: c.Suite, Name: c.Name})
-	}
-	return a
-}
-
-// roundsFileSecondRound files round 2, the stats and integration cards, as
-// its cards step.
-func (w *world) roundsFileSecondRound() factoryd.PlanResult {
-	w.t.Helper()
-	w.roundsAsk(map[string]any{"origin": kernel.ReplanRound, "revision": 1, "round": 2})
-	res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{Cards: []answers.Card{roundsStatsCard(), roundsIntegration()}})
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return res
-}
-
-// roundsSplitWorld is roundsWorld whose revision 1 is round one only: the
-// foundation, links-api and redirects, with the outline still naming two
-// parts to plan. Its confirmation is answered, so RequestPlan files.
-func roundsSplitWorld(t *testing.T) *world {
-	t.Helper()
-	edit := func(step string, part map[string]any) {
-		if step != roundsStepCards {
-			return
-		}
-		part["cards"] = part["cards"].([]any)[:3]
-	}
-	w := roundsWorldWith(t, nil, edit)
-	return w
-}
-
 // roundsConfirm answers revision's confirmation as the writers' confirm.
 func (w *world) roundsConfirm(revision int) {
 	w.t.Helper()
@@ -264,28 +210,6 @@ func (w *world) roundsRequest(revision int) (factoryd.PlanRef, error) {
 	return ref, err
 }
 
-// roundsFiled is roundsSplitWorld whose three cards the RequestPlan filed
-// (issues 2, 3 and 4) and merged, the plan card done: a plan between
-// rounds.
-func roundsFiled(t *testing.T) *world {
-	t.Helper()
-	w := roundsSplitWorld(t)
-	if _, err := w.roundsRequest(1); err != nil {
-		w.t.Fatal(err)
-	}
-	w.roundsConfirm(1)
-	ref, err := w.roundsRequest(1)
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	if !slices.Equal(ref.Filed, []int64{2, 3, 4}) {
-		w.t.Fatalf("the children: %+v", ref)
-	}
-	w.roundsMergeByKeys([]string{"foundation", "links-api", "redirects"})
-	w.roundsSet("t-plan", "done")
-	return w
-}
-
 // roundsMergeByKeys marks the plan's cards of keys done and merged: the
 // filing names each card's task after its key's hash, not its key.
 func (w *world) roundsMergeByKeys(keys []string) {
@@ -300,6 +224,3 @@ func (w *world) roundsMergeByKeys(keys []string) {
 
 // mustT is the test that built the current world, for helpers without one.
 var mustT *testing.T
-
-// roundsReplanStep is the planner's replan step in the run's path.
-const roundsStepRevert = "planner-revert"

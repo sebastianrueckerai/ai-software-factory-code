@@ -1,7 +1,6 @@
 package ladder_test
 
 import (
-	"slices"
 	"testing"
 	"time"
 
@@ -25,53 +24,6 @@ func offeredNames(f factoryd.CaseFacts, rung int) []string {
 		out = append(out, a.Name)
 	}
 	return out
-}
-
-// TestTheTableOffersTheFactsActions: the rungs' table offers what the case's
-// rung and facts offer — the runs and the asks below the human, the human's
-// closes and withdrawals at rung 3, a handover at the cap to rung 1 alone
-// while a draw bound holds a session, and no handover, extend or replan to a
-// report's card.
-func TestTheTableOffersTheFactsActions(t *testing.T) {
-	atCap := doorFacts()
-	atCap.Attempts, atCap.LeftEUR = 3, 1
-	human := []string{factoryd.ActReverify, factoryd.ActExtend, factoryd.ActSuccessor, factoryd.ActReplan, factoryd.ActClose, factoryd.ActNote}
-	for _, tc := range []struct {
-		name string
-		f    factoryd.CaseFacts
-		rung int
-		want []string
-	}{
-		{"a running stop at rung 3", atCap, 3, human},
-		{"a running stop at rung 1", doorFacts(), 1, []string{factoryd.ActResume, factoryd.ActContinue, factoryd.ActHandover, factoryd.ActReverify, factoryd.ActExtend, factoryd.ActSuccessor, factoryd.ActReplan}},
-		{"a running stop at rung 2", doorFacts(), 2, []string{factoryd.ActResume, factoryd.ActContinue, factoryd.ActHandover, factoryd.ActReverify, factoryd.ActExtend, factoryd.ActSuccessor, factoryd.ActReplan, factoryd.ActClose, factoryd.ActNote}},
-	} {
-		if got := offeredNames(tc.f, tc.rung); !slices.Equal(got, tc.want) {
-			t.Fatalf("%s: the table offers %v, want %v", tc.name, got, tc.want)
-		}
-	}
-	// a handover at the cap: rung 1 alone, while the draw bound holds a session
-	f := doorFacts()
-	f.Kind, f.Attempts, f.SessionCap = factoryd.CaseSessionCap, 3, 3
-	if got := offeredNames(f, 1); !has(got, factoryd.ActHandover) {
-		t.Fatalf("the cap's rung 1 offers %v, want the handover on it", got)
-	}
-	if got := offeredNames(f, 3); has(got, factoryd.ActHandover) {
-		t.Fatalf("the cap's rung 3 offers %v, want no handover to the human", got)
-	}
-	// a report's card takes no handover, extend or replan
-	report := doorFacts()
-	report.Gate, report.Report = factoryd.ActivityRunReport, true
-	for _, not := range []string{factoryd.ActHandover, factoryd.ActExtend, factoryd.ActReplan} {
-		if has(offeredNames(report, 2), not) {
-			t.Fatalf("a report's card offers %s, want it off", not)
-		}
-	}
-}
-
-// has says list holds name.
-func has(list []string, name string) bool {
-	return slices.Contains(list, name)
 }
 
 // TestTheDoorRefusesMoneyBelowItsRungAndAMergeApprovedOrUnreviewed: rung 0

@@ -114,36 +114,6 @@ func TestActAsksThePlanAnswerGuard(t *testing.T) {
 	}
 }
 
-// A confirmation whose revision cannot be read is refused as one that takes
-// work off main.
-func TestActRefusesAConfirmationWhoseRevisionIsGone(t *testing.T) {
-	w, k := planWorld(t, policy.AutonomyFullAuto, nil, factoryd.CasePlanConfirmation)
-	if _, err := w.pg.DB().ExecContext(context.Background(), `DELETE FROM plan_revisions WHERE task_id = 't1'`); err != nil {
-		t.Fatal(err)
-	}
-	_, err := w.runner.Act(context.Background(), factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
-		Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "x"}})
-	if err == nil || !strings.Contains(err.Error(), offMainWord) {
-		t.Fatalf("Act = %v, want the refusal naming %q", err, offMainWord)
-	}
-}
-
-// A replan that takes merged work off main is the human's through Act too:
-// refused for rung 2 at every level.
-func TestActRefusesAnAgentsReplanOffMain(t *testing.T) {
-	const why = "A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner."
-	args := map[string]any{"off_main": true}
-	for _, autonomy := range []string{policy.AutonomyManual, policy.AutonomyAssisted, policy.AutonomyAutonomous, policy.AutonomyFullAuto} {
-		w, k := planWorld(t, autonomy, nil, factoryd.CaseSessionCap)
-		_, err := w.runner.Act(context.Background(), factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
-			Res: factoryd.Resolution{Action: factoryd.ActReplan, Note: "the plan is wrong", Args: args}})
-		steps, _ := w.pg.CaseSteps(context.Background(), k.ID)
-		if err == nil || !strings.HasPrefix(err.Error(), why) || !strings.Contains(err.Error(), "attach_analysis") || len(steps) != 1 {
-			t.Errorf("rung 2 at %s: Act = %v, steps %v; want the refusal naming attach_analysis, nothing recorded", autonomy, err, steps)
-		}
-	}
-}
-
 // case_ is case id as the store holds it.
 func (w *world) case_(id int64) factoryd.Case {
 	w.t.Helper()

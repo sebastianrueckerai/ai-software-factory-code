@@ -206,13 +206,6 @@ func (f *flaky) ConfirmFactoryClose(ctx context.Context, id string, issue int64)
 	return f.PGStore.ConfirmFactoryClose(ctx, id, issue)
 }
 
-// fail makes the next n calls of store method op fail.
-func (r *rig) fail(op string, n int) {
-	r.flaky.mu.Lock()
-	defer r.flaky.mu.Unlock()
-	r.flaky.failing[op] = n
-}
-
 // newRig has repositories repos on the fake Forgejo. The clock starts at the real now, which the
 // store's own time stamps (intake rows) are near.
 func newRig(t *testing.T, repos ...string) *rig {
@@ -314,23 +307,6 @@ func (r *rig) freezeCards(status string) []kernel.Task {
 	return cards
 }
 
-// cardOf is the one freeze card of class on repository, whatever its status; it fails on none or two.
-func (r *rig) cardOf(repository, class string) kernel.Task {
-	r.t.Helper()
-	var found []kernel.Task
-	for _, status := range []string{"waiting-human", "done"} {
-		for _, c := range r.freezeCards(status) {
-			if c.Repository == repository && strings.Contains(c.Objective, "\nClass: "+class+"\n") {
-				found = append(found, c)
-			}
-		}
-	}
-	if len(found) != 1 {
-		r.t.Fatalf("%s's cards of class %s = %+v, want one", repository, class, found)
-	}
-	return found[0]
-}
-
 // card is card id's row now.
 func (r *rig) card(id string) kernel.Task { return task(r.t, r.s, id) }
 
@@ -358,32 +334,4 @@ func (r *rig) woken() []string {
 // asks is how many ask rows card id holds.
 func (r *rig) asks(id string) int {
 	return len(events(r.t, r.s, id, kernel.EventQuestionAsked))
-}
-
-// humanCloses is a human's close of c through the console: Forgejo closes the issue, the close is
-// recorded as factoryd's with note. With webhook the close's webhook then ends the row.
-func (r *rig) humanCloses(c kernel.Task, note string, webhook bool) {
-	r.t.Helper()
-	ctx := context.Background()
-	repo, err := kernel.SplitRepo(c.Repository)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	if err := r.fj.CommentOnce(ctx, repo.Owner, repo.Name, c.IssueNumber, note); err != nil {
-		r.t.Fatal(err)
-	}
-	r.f.Close(c.Repository, c.IssueNumber, "sebastian")
-	if _, err := r.s.InsertIntakeEvent(ctx, factoryd.IntakeEvent{TaskID: c.ID, Kind: factoryd.IntakeFactoryClosed, Author: "factoryd", CommentID: c.IssueNumber, Body: note}); err != nil {
-		r.t.Fatal(err)
-	}
-	if webhook {
-		if err := r.s.TransitionTask(ctx, c.ID, []string{"waiting-human"}, "done"); err != nil {
-			r.t.Fatal(err)
-		}
-	}
-}
-
-// backdate makes every intake row of card id older by d, as the store's clock moving on does.
-func (r *rig) backdate(id string, d time.Duration) {
-	exec(r.t, r.s, `UPDATE intake_events SET created_at = created_at - $2 * interval '1 second' WHERE task_id = $1`, id, d.Seconds())
 }

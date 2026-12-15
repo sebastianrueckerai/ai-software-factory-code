@@ -204,16 +204,6 @@ func (p planned) fileRoundOne() {
 	}
 }
 
-// pin runs the world with the project's images pinned as pins.
-func (w *world) pin(pins map[string]policy.ImagePin) {
-	w.t.Helper()
-	w.edit(func(v *policy.Version) {
-		name, c, _ := v.ProjectOf(repo)
-		c.Images = pins
-		v.Projects[name] = c
-	})
-}
-
 // timeline reads the task's timeline rows, in order.
 func (w *world) timeline(id string) []map[string]any {
 	w.t.Helper()

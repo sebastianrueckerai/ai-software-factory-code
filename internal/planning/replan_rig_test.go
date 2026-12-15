@@ -136,13 +136,6 @@ func (x *replanFx) lines(id, step string) []map[string]any {
 	return out
 }
 
-func (x *replanFx) append(id, step string, detail map[string]any) {
-	x.t.Helper()
-	if err := x.tl.Append(context.Background(), id, step, detail); err != nil {
-		x.t.Fatal(err)
-	}
-}
-
 // deps are the ids task id waits on, sorted.
 func (x *replanFx) deps(id string) []string {
 	x.t.Helper()
@@ -153,16 +146,6 @@ func (x *replanFx) deps(id string) []string {
 	out := make([]string, 0, len(ds))
 	for _, d := range ds {
 		out = append(out, d.TaskID)
-	}
-	slices.Sort(out)
-	return out
-}
-
-// issueDeps are the issue numbers issue n of the repository waits on, sorted.
-func (x *replanFx) issueDeps(n int64) []int64 {
-	var out []int64
-	for _, d := range x.f.Issue(repo, n).DependsOn {
-		out = append(out, d.Number)
 	}
 	slices.Sort(out)
 	return out
@@ -229,15 +212,6 @@ func (x *replanFx) card(id, key string, issue int64, status string, revision int
 		PlanKey: key, IssueNumber: issue, Status: "queued", PlanRevision: revision})
 	x.setStatus(id, status)
 	x.putTimeline(id, nil)
-}
-
-func (x *replanFx) stopped() factoryd.ReplanWait {
-	x.t.Helper()
-	var out factoryd.ReplanWait
-	if err := x.activity(factoryd.ActivityReplanStopped, &out, "p"); err != nil {
-		x.t.Fatalf("ReplanStopped: %v", err)
-	}
-	return out
 }
 
 // startCards has c start against revision 1 and adds w (issue 5, waiting for a person, started, s waiting on it too),

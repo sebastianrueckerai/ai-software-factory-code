@@ -298,28 +298,6 @@ func (w *world) planbRequest(id string, n int) factoryd.PlanRef {
 	return ref
 }
 
-// planbEvents are task id's events of kind, oldest first.
-func (w *world) planbEvents(id, kind string) []kernel.Event {
-	w.t.Helper()
-	evs, err := w.pg.TaskEventsOfKind(context.Background(), id, kind, 100)
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	slices.Reverse(evs)
-	return evs
-}
-
-// planbConfirm has alice confirm the spec question of revision n of plan task id.
-func (w *world) planbAnswerFirst(id string, n int, decision, answer string) {
-	w.t.Helper()
-	if _, _, err := w.pg.PutPlanConfirmation(context.Background(), id, n, factoryd.PlanQuestion{Text: fmt.Sprintf("Confirmation of revision %d", n)}); err != nil {
-		w.t.Fatal(err)
-	}
-	if err := w.pg.AnswerPlanQuestion(context.Background(), id, n, 1, decision, answer, "alice"); err != nil {
-		w.t.Fatal(err)
-	}
-}
-
 // raiseAt has the console's extend raise the card's session cap by n, d into the run.
 func (r *planbRun) raiseAt(d time.Duration, n int) {
 	r.env.RegisterDelayedCallback(func() { r.planbRaise(n) }, d)

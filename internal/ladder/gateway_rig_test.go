@@ -124,24 +124,6 @@ func newGatewayFake(t *testing.T) *gatewayFake {
 	return g
 }
 
-// answer queues the answer tool's arguments for the conversation's next
-// calls, in order.
-func (g *gatewayFake) answer(args ...string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for _, a := range args {
-		g.replies = append(g.replies, gwReply{args: a, tool: "answer"})
-	}
-}
-
-// refused queues a gateway refusal with its decision, the model named on
-// the fake's side only.
-func (g *gatewayFake) refused(status int, decision, message string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.replies = append(g.replies, gwReply{status: status, decision: decision, message: message})
-}
-
 // asked is every call of the chat route so far, oldest first.
 func (g *gatewayFake) asked() []call {
 	g.mu.Lock()

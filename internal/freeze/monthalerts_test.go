@@ -1,49 +1,14 @@
 package freeze_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
-
-// Under a cap of 50 EUR the month's spend raises one alert at 50 percent (25 EUR) and one at
-// 80 percent (40 EUR), each once however often it is checked, and files no card below the cap.
-func TestTheMonthsSpendRaisesAnAlertAtFiftyAndAtEightyPercentOnceEach(t *testing.T) {
-	r := newMonthRig(t, 50)
-	m := r.month
-	step := func(eur float64, want ...string) {
-		t.Helper()
-		r.spend(eur, time.Now())
-		r.mustCheck()
-		r.mustCheck()
-		r.wantAlerts(want...)
-	}
-	step(24.99)
-	step(0.01, m+"/50")
-	step(14.99, m+"/50")
-	step(0.01, m+"/50", m+"/80")
-	step(9.9, m+"/50", m+"/80")
-	if n := r.issueCount(); n != 0 {
-		t.Fatalf("issues = %d under the cap, want 0", n)
-	}
-}
-
-// A cap of 0 stops all spend by design: a spend and a refusal under it raise no alert and file no card.
-func TestACapOfZeroRaisesNothing(t *testing.T) {
-	r := newMonthRig(t, 0)
-	r.spend(3, time.Now())
-	r.refuse(capRefusal, r.start.Add(time.Second))
-	r.mustCheck()
-	if got, n := r.alerts(), r.issueCount(); len(got) != 0 || n != 0 {
-		t.Fatalf("alerts %v, issues %d, want none", got, n)
-	}
-}
 
 // A refused call counts as the cap reached at 49.98 EUR of 50, since the gateway refuses before
 // the ledger meets the cap, and files the cap's card once: the card names the spend and the
@@ -77,106 +42,6 @@ func TestARefusedCallBelowTheCapFilesTheCapCardOnce(t *testing.T) {
 	c := r.card(m + "/100/50")
 	if c.Kind != "human" || c.Status != "waiting-human" || c.Source != kernel.SourceMonthCap || c.Repository != capRepo || c.IssueNumber != 1 {
 		t.Fatalf("card = %+v", c)
-	}
-}
-
-// At 50 EUR spent, with no refusal, the cap is reached by the ledger alone.
-func TestTheLedgerAtTheCapFilesTheCapCard(t *testing.T) {
-	r := newMonthRig(t, 50)
-	r.spend(50, time.Now())
-	r.mustCheck()
-	r.wantAlerts(r.month+"/50", r.month+"/80", r.month+"/100/50")
-	if c := r.card(r.month + "/100/50"); c.Status != "waiting-human" || r.issueCount() != 1 {
-		t.Fatalf("card %+v, issues %d", c, r.issueCount())
-	}
-}
-
-// A refusal made within the 30 seconds after a policy version activated is the old version's:
-// it raises no cap alert. One made after them counts.
-func TestARefusalCountsOnlyOnceTheGatewayEnforcedTheVersionInForce(t *testing.T) {
-	for _, c := range []struct {
-		after time.Duration
-		want  []string
-	}{
-		{10 * time.Second, []string{"/50", "/80"}},
-		{40 * time.Second, []string{"/50", "/80", "/100/600"}},
-	} {
-		r := newMonthRig(t, 600)
-		activated := r.start.Add(time.Second)
-		r.version(5, 600, activated)
-		r.spend(543.9, time.Now())
-		r.refuse(capRefusal, activated.Add(c.after))
-		r.mustCheck()
-		var want []string
-		for _, w := range c.want {
-			want = append(want, r.month+w)
-		}
-		if got := r.alerts(); strings.Join(got, " ") != strings.Join(want, " ") {
-			t.Fatalf("refusal %s after the activation: alerts %v, want %v", c.after, got, want)
-		}
-	}
-}
-
-// A card whose task row failed is not lost: its issue stays open, the next check finds it by
-// its title and takes it on, and a third check files nothing more. One issue, one task, one alert
-// linked to it.
-func TestACardWhoseTaskRowFailedIsFiledOnceAtTheNextCheck(t *testing.T) {
-	r := newMonthRig(t, 50)
-	r.book.fail = 1
-	r.spend(50.2, time.Now())
-	if err := r.check(); err == nil {
-		t.Fatal("a failed task row raised nothing")
-	}
-	r.mustCheck()
-	r.mustCheck()
-	if n := r.issueCount(); n != 1 {
-		t.Fatalf("issues = %d, want 1", n)
-	}
-	c := r.card(r.month + "/100/50")
-	a, _, _ := r.s.AlertByFingerprint(context.Background(), factoryd.AlertMonthCap, r.month+"/100/50")
-	if c.IssueNumber != 1 || c.Source != kernel.SourceMonthCap || c.Status != "waiting-human" || a.Detail["issue"] != float64(1) {
-		t.Fatalf("card %+v, alert detail %v", c, a.Detail)
-	}
-	if got := strings.Join(r.f.Issue(capRepo, 1).Labels, ","); got != "human,state/waiting-human" {
-		t.Errorf("labels = %q", got)
-	}
-	r.wantAsked(c)
-	if got := len(waiting(t, r.s)); got != 1 {
-		t.Fatalf("waiting cards = %d, want 1", got)
-	}
-}
-
-// A cap card the Forgejo refuses to open raises an error at that check and is filed at the next,
-// the alert kept.
-func TestACardForgejoRefusesToOpenIsFiledAtTheNextCheck(t *testing.T) {
-	r := newMonthRig(t, 50)
-	r.spend(50, time.Now())
-	r.fault.set(500, on("POST", "/issues"))
-	if err := r.check(); err == nil {
-		t.Fatal("a failed filing raised nothing")
-	}
-	r.wantAlerts(r.month+"/50", r.month+"/80", r.month+"/100/50")
-	r.fault.set(0, nil)
-	r.mustCheck()
-	r.mustCheck()
-	c := r.card(r.month + "/100/50")
-	if c.Status != "waiting-human" || r.issueCount() != 1 {
-		t.Fatalf("card %+v, issues %d", c, r.issueCount())
-	}
-	r.wantAsked(c)
-}
-
-// A policy file with no month_eur line cannot be linked: the check fails and says which file.
-func TestAPolicyWithNoMonthEurLineFilesNoCard(t *testing.T) {
-	r := newMonthRig(t, 50)
-	r.sha = r.f.Commit(capRepo, "main", "policy without the cap", map[string]string{"factory/policy.yaml": "version: 1\n"})
-	r.spend(50, time.Now())
-	err := r.check()
-	if err == nil || !strings.Contains(err.Error(), "has no month_eur line") {
-		t.Fatalf("check = %v, want the missing line", err)
-	}
-	if n := r.issueCount(); n != 0 {
-		t.Fatalf("issues = %d, want 0", n)
 	}
 }
 

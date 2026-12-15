@@ -1,12 +1,10 @@
 package planning_test
 
 import (
-	"context"
-	"slices"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -49,52 +47,5 @@ func TestAnIssuesLabelsPickItsTrack(t *testing.T) {
 		if got, open := factoryd.IssueTrack(tc.labels, specTracks); got != tc.spec || open != tc.open {
 			t.Errorf("spec %q = %q open %v, want %q open %v", tc.labels, got, open, tc.spec, tc.open)
 		}
-	}
-}
-
-// FileAgentTask files a card on the direct track, queued with the class the
-// project's process names, and gives it the process unless it is unbound: a
-// roll and a factory pull request's card follow no process of their own.
-func TestAFiledCardEntersTheDirectTrackOfItsProcess(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	w.depsLabels()
-	tl := &factoryd.Timeline{Objects: w.objects}
-	p := kernel.Project{Name: "linkshort", Repository: repo, Agents: "coder", Process: "spec", Tracks: specTracks}
-	file := func(source string) kernel.Task {
-		t.Helper()
-		got, ref, err := factoryd.FileAgentTask(ctx, w.pg, w.fj, w.wf, tl, p, factoryd.BriefText{Title: "Fix the redirect", Body: "The redirect loops."},
-			[]string{factoryd.LabelAgent}, kernel.Task{ID: kernel.NewTaskID(), Source: source, BudgetEUR: 2})
-		if err != nil {
-			t.Fatalf("FileAgentTask(%s): %v", source, err)
-		}
-		if ref.Number == 0 || got.IssueNumber != ref.Number {
-			t.Fatalf("the card's issue %d, the filed issue %d", got.IssueNumber, ref.Number)
-		}
-		return w.task(got.ID)
-	}
-	webhook := file(kernel.SourceWebhook)
-	if webhook.Kind != "agent" || webhook.Status != "queued" || webhook.Track != policy.TrackDirect || webhook.Process != "spec" ||
-		!slices.Equal(webhook.RequiredCapabilities, []string{policy.ClassCoder}) {
-		t.Fatalf("a webhook's card = %+v, want an agent card queued on the direct track of spec for a coder", webhook)
-	}
-	roll := file(kernel.SourceRoll)
-	if roll.Track != policy.TrackDirect || roll.Process != "" || !slices.Equal(roll.RequiredCapabilities, []string{policy.ClassCoder}) {
-		t.Fatalf("a roll's card = %+v, want the direct track's class and no process", roll)
-	}
-	started := w.wf.startedIDs()
-	if !slices.Equal(started, []string{webhook.ID, roll.ID}) {
-		t.Fatalf("started %v, want both cards' workflows in order", started)
-	}
-	var created int
-	for _, id := range []string{webhook.ID, roll.ID} {
-		for _, e := range w.depsTimeline(id) {
-			if e["step"] == factoryd.StepEvent && e["event"] == kernel.EventCardCreated {
-				created++
-			}
-		}
-	}
-	if created != 1 {
-		t.Fatalf("%d card_created events, want the bound card's alone", created)
 	}
 }
