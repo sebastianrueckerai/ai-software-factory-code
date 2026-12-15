@@ -309,6 +309,16 @@ func TestAccrueBooksStartedHoursAndReturnsTheRest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// the live server reaches its task's timeline once
+	if cs, err := a.ClaimCommissioned(ctx); err != nil || len(cs) != 1 || cs[0].ID != srv.ID || cs[0].TaskID != "t1" || cs[0].ServerType != "cx23" {
+		t.Fatalf("claimed %+v, %v; want the server", cs, err)
+	}
+	if cs, _ := a.ClaimCommissioned(ctx); len(cs) != 0 {
+		t.Fatalf("claimed again %+v", cs)
+	}
+	if g, err := a.Group(ctx, c.Hold.ID); err != nil || len(g) != 3 {
+		t.Fatalf("group = %+v, %v; want the commission's three rows", g, err)
+	}
 	// created 70 minutes ago: two started hours
 	db.ExecContext(ctx, `UPDATE cloud_resources SET created_at = now() - interval '70 minutes' WHERE hold_id = $1`, c.Hold.ID)
 	acc, err := a.Accrue(ctx)
@@ -344,6 +354,9 @@ func TestAccrueBooksStartedHoursAndReturnsTheRest(t *testing.T) {
 	db.ExecContext(ctx, `UPDATE cloud_resources SET deleted_at = created_at + interval '70 minutes' WHERE hold_id = $1`, c.Hold.ID)
 	if acc, err := a.Accrue(ctx); err != nil || acc.EUR != 0 {
 		t.Fatalf("final pass %+v, %v", acc, err)
+	}
+	if g, _ := a.Group(ctx, c.Hold.ID); len(g) != 0 {
+		t.Fatalf("group after the release = %+v", g)
 	}
 	if n := scalar[int](t, db, `SELECT count(*) FROM holds`); n != 0 {
 		t.Fatalf("reservation left: %d", n)
