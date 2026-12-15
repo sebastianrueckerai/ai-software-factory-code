@@ -458,6 +458,40 @@ func TestAFilingsRefusalsOnTheTimelineNameAHoldoutByItsEntryAlone(t *testing.T) 
 	}
 }
 
+// An entry that shares only a suite, or only a name, with a hold-out is
+// logged as masked as the hold-out is: its refusal names neither word.
+func TestAnEntryThatSharesASuiteOrANameWithAHoldoutIsLoggedMasked(t *testing.T) {
+	r := newRig(t, false)
+	r.filingSeed()
+	v := filingValid()
+	hold, door, calm := v[4], v[1], v[2]
+	hold.Suite, hold.Name = "-race", "Test.*"
+	door.Suite = "-race"
+	calm.Name = "Test.*"
+	const name = "a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over"
+	got, err := r.runner.FileProofs(context.Background(), r.prover(), []factoryd.FiledProof{hold, door, calm, v[0], v[3]})
+	want := factoryd.ProofsFiled{Filing: 1, Left: 2, Findings: []string{
+		`file_proofs: key_log: suite "-race": a package path such as ./proofs/key_log`,
+		`file_proofs: key_log: name "Test.*": ` + name,
+		`file_proofs: door: suite "-race": a package path such as ./proofs/door`,
+		`file_proofs: reads_calm: name "Test.*": ` + name}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("filed = %+v, %v, want %+v", got, err, want)
+	}
+	events := r.filings()
+	if len(events) != 1 {
+		t.Fatalf("proofs_filed events = %d, want 1", len(events))
+	}
+	if got, want := filingJSON(t, events[0].Detail["refusals"]), `["file_proofs: holdout-4: suite: a package path inside the repository",`+
+		`"file_proofs: holdout-4: name: `+name+`","file_proofs: door: suite: a package path inside the repository",`+
+		`"file_proofs: reads_calm: name: `+name+`"]`; got != want {
+		t.Errorf("the refusals logged = %s, want %s", got, want)
+	}
+	if log := filingJSON(t, events[0].Detail); strings.Contains(log, "-race") || strings.Contains(log, "Test.*") {
+		t.Errorf("the timeline names the hold-out's suite or name: %s", log)
+	}
+}
+
 // Only a running prover files, and only while its plan takes proofs.
 func TestAFilingOfATaskThatIsNoRunningProverIsRefused(t *testing.T) {
 	ctx := context.Background()

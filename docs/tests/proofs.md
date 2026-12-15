@@ -13,8 +13,8 @@ measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end,
 | RunReport | the prover's session gets its guide (the criteria, the hold-outs, the foundation) and stores its filing's rows | 2 | prover_session_test.go |
 | FileProofs | each filing runs its tests at main: a test of kind test that passes there proves nothing and goes back to the prover, three filings are the most and the last stores its misfits flagged | 1 | filing_test.go |
 | FileProofs | a run's JUnit report is read by the name of the test the filing asked for; a broken, cut-off or oversized report is no report | 1 | filing_test.go |
-| FileProofs | a filing is refused for its shape before any test runs: a path outside the repository or under the workflows, a shared path, a flag for a suite, a pattern for a name, a missing proof or artifact | 4 | filing_test.go |
-| FileProofs | only a running prover of an open plan files; the refusals on the timeline name a hold-out by its entry alone | 4 | filing_test.go |
+| FileProofs | a filing is refused for its shape before any test runs: a path outside the repository or under the workflows, a shared path, a flag for a suite, a pattern for a name, a file that is no test, code past the size bound, a missing proof or artifact | 4 | filing_test.go |
+| FileProofs | only a running prover of an open plan files; the refusals on the timeline name a hold-out by its entry alone, and an entry that shares only its suite or only its name with a hold-out is masked as well | 4 | filing_test.go |
 | hold-outs | the confirmation round proposes hold-out claims without code in one model call; the confirming answer waits until a person decided every proposal | 6 | holdout_test.go |
 | GateCriteria | a hold-out the gate does not open stays stored, its dry verdict named by entry; a pod that ends before the hold-outs fails the gate and lands nothing | 2,4 | holdoutgate_test.go |
 | ProofsAtMain | a card closes only on a full pass at main; a criterion not met is named without its test, a pod that ends early or a flagged proof is not met, and an unread branch fails closed | 1 | atmain_test.go, atmain_cases_test.go |
