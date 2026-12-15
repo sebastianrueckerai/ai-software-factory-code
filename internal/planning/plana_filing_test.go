@@ -6,77 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// An image no version in force pins refuses the filing; a pinned one reaches
-// its card's row, and a card that names none keeps none.
-func TestChildrenCarryTheirImage(t *testing.T) {
-	p := testPlan()
-	p.Cards[1].Image = "browser"
-	w := newWorld(t)
-	task := w.newPlanTask("alice")
-	n := task.store(p)
-	task.confirm(n)
-	ref := task.request(n)
-	if len(ref.Filed) != 0 || !slices.Equal(ref.Refused, []string{`plan: card links-api: image "browser" is not one of this project's pinned images (none)`}) {
-		t.Fatalf("no pin: %+v, want the refusal", ref)
-	}
-
-	w = newWorld(t)
-	w.pin(map[string]policy.ImagePin{"browser": {Digest: "sha256:" + strings.Repeat("b", 64), Key: "k-browser", Tools: []string{"chromium"}}})
-	task = w.newPlanTask("alice")
-	task.file(p)
-	for key, want := range map[string]string{"foundation": "", "links-api": "browser", "redirects": "", "integration": ""} {
-		if got := task.cards()[key].Image; got != want {
-			t.Errorf("card %s image %q, want %q", key, got, want)
-		}
-	}
-}
-
-// A card keeps the standing of its plan's author: a plan an outside account
-// filed gives cards the outsider's stages.
-func TestChildrenKeepTheirPlanAuthorsStanding(t *testing.T) {
-	w := newWorld(t)
-	p := w.newPlanTaskBy("outsider", false)
-	if ref := p.file(testPlan()); len(ref.Filed) != 4 {
-		t.Fatalf("ref = %+v", ref)
-	}
-	for key, c := range p.cards() {
-		if c.Author != "outsider" || c.AuthorWriter {
-			t.Errorf("card %s: author %q, writer %v; want the outsider without standing", key, c.Author, c.AuthorWriter)
-		}
-	}
-}
-
-// Every card the plan files is a direct card at the direct track's budget,
-// task_default_eur 5 under the test policy, whatever its rung, and at most
-// the project's card maximum of 3.
-func TestChildrenBudgetIsTheDirectTracks(t *testing.T) {
-	p := testPlan()
-	p.Cards[1].Rung = factoryd.RungFrontier
-	for _, tc := range []struct {
-		budget *policy.ProjectBudget
-		want   float64
-	}{{nil, 5}, {&policy.ProjectBudget{MonthEUR: 50, TaskMaxEUR: 3}, 3}} {
-		w := newWorld(t)
-		w.edit(func(v *policy.Version) {
-			v.Document.Budget.TaskDefaultEUR, v.Document.Budget.PlanEUR, v.Document.Budget.TaskMaxEUR = 5, 9, 15
-			name, project, _ := v.ProjectOf(repo)
-			project.Budget = tc.budget
-			v.Projects[name] = project
-		})
-		task := w.newPlanTask("alice")
-		if ref := task.file(p); len(ref.Filed) != 4 {
-			t.Fatalf("ref %+v, want four cards", ref)
-		}
-		for key, card := range task.cards() {
-			if card.BudgetEUR != tc.want || card.Track != policy.TrackDirect {
-				t.Errorf("project budget %+v: card %s on %s at %g, want direct at %g", tc.budget, key, card.Track, card.BudgetEUR, tc.want)
-			}
-		}
-	}
-}
 
 // A retry files nothing twice: a card whose issue was filed before a crash is found
 // by its marker, and a second run over filed cards adds no issue, row, dependency

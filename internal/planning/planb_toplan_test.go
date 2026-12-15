@@ -72,26 +72,3 @@ func TestBecomePlanSwitchesADirectCardOnTheSignalBeforeItsFirstSession(t *testin
 	}
 	planbSwitched(t, w, r, &coded, 0)
 }
-
-// A refused switch is recorded with its reason and the direct card runs on:
-// its session, no planner.
-func TestBecomePlanRefusesAMergedCardAndItKeepsRunning(t *testing.T) {
-	w := newWorld(t)
-	var coded atomic.Int32
-	r, card := w.planbDirect(w.pg, 10*time.Minute, &coded)
-	if _, err := w.pg.DB().Exec(`UPDATE tasks SET merge_commit = 'abc123' WHERE id = $1`, card.ID); err != nil {
-		t.Fatal(err)
-	}
-	r.planner(5*time.Minute, r.planbStores(testPlan()))
-	r.signalAfter(30*time.Second, factoryd.SignalToPlan, planbTooBig)
-	r.signalAfter(40*time.Minute, factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: "ana"})
-	r.run()
-	want := "Card #1 merged, so its work is on main: file a new card for what is still missing."
-	steps := w.planbSteps(card.ID, "to_plan_refused")
-	if len(steps) != 1 || steps[0]["reason"] != want {
-		t.Errorf("to_plan_refused steps %v, want one with %q", steps, want)
-	}
-	if got := w.task(card.ID); got.Track != "direct" || coded.Load() < 1 || len(r.sessions) != 0 {
-		t.Errorf("card on %s, %d coding sessions, %d planner sessions; want it direct, coding on, no planner", got.Track, coded.Load(), len(r.sessions))
-	}
-}

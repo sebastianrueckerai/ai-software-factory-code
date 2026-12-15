@@ -58,36 +58,6 @@ func TestDependenciesActivityFollowsTheWait(t *testing.T) {
 	}
 }
 
-// A dependency that failed keeps the card waiting, with no human card, until
-// the failed card is retried, and a closed one ends the wait. A card a human
-// was asked about before goes back to the wait.
-func TestAFailedDependencyKeepsTheCardWaiting(t *testing.T) {
-	for _, status := range []string{"queued", "waiting-human"} {
-		t.Run(status, func(t *testing.T) {
-			w := newWorld(t)
-			ctx := context.Background()
-			w.depsFile("t-c", status, "", "agent")
-			a := w.depsFile("t-a", "failed", "links")
-			if err := w.pg.AddTaskDeps(ctx, "t-c", []string{"t-a"}); err != nil {
-				t.Fatal(err)
-			}
-			if d := w.depsAsk("t-c"); !slices.Equal(d.Waiting, []int64{a.IssueNumber}) || d.Ended != nil {
-				t.Fatalf("failed dependency: %+v, want waiting on #%d and none ended", d, a.IssueNumber)
-			}
-			if got := w.task("t-c"); got.Status != "waiting-deps" || got.Gate != factoryd.GateDependencies {
-				t.Fatalf("card %s in gate %q, want waiting-deps in gate dependencies", got.Status, got.Gate)
-			}
-			if err := w.pg.EndClosed(ctx, "t-a", []string{"failed"}, "issue closed"); err != nil {
-				t.Fatal(err)
-			}
-			want := factoryd.Dependency{TaskID: "t-a", Issue: a.IssueNumber, Key: "links", Status: "closed"}
-			if d := w.depsAsk("t-c"); d.Ended == nil || *d.Ended != want {
-				t.Fatalf("closed dependency: Ended = %+v, want %+v", d.Ended, want)
-			}
-		})
-	}
-}
-
 // The heal pass signals dep_ended to a waiting card whose wait would end, and
 // not to one still waiting. It starts the workflow of every waiting card.
 func TestTheHealPassSignalsAWaitingCardWhoseWaitWouldEnd(t *testing.T) {

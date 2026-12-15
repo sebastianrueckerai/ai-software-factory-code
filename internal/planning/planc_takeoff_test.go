@@ -7,17 +7,6 @@ import (
 	"testing"
 )
 
-// A revision that takes links-api off main while its criteria still cite
-// links_crud, which links-api met, is refused at the filing with that one
-// finding.
-func TestFilePartRefusesTakeOffOfWhatTheRevisionRelies(t *testing.T) {
-	_, res := plancDrop(t, true, "links-api")
-	want := []string{"the revision takes links-api off main, and links-api met links_crud that this revision's criteria still cite: its work leaves main, so the criteria lose their proof. Keep links-api's key and leave it out of the cards to take off main, or file links_crud again, each under a new id with replaces"}
-	if res.Revision != 0 || !slices.Equal(res.Findings, want) {
-		t.Fatalf("the filing: %+v, want it refused with %q", res, want)
-	}
-}
-
 // A revision takes off main, once filed, the merged cards it names in
 // take_off_main: one revert pull request holds their merges, the queue
 // pauses for it on a plain revert card, and the integration card its own

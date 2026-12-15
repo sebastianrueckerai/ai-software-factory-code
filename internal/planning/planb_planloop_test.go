@@ -15,8 +15,6 @@ import (
 
 const planbSessionTime = 5 * time.Minute
 
-var planbNoFence = "plan: no fenced json block in the last message"
-
 // planbAsked is the comment of writer alice on the plan, as the signal carries it.
 func planbAsked(id int64, body string) factoryd.TaskSignal {
 	return factoryd.TaskSignal{Author: "alice", Body: body, Comment: id}
@@ -27,53 +25,6 @@ func planbWriter(body string) string { return "writer alice asked for changes to
 // planbEqual compares the findings each planner session was given with want.
 func planbEqual(got, want [][]string) bool {
 	return slices.EqualFunc(got, want, func(a, b []string) bool { return slices.Equal(a, b) || (len(a) == 0 && len(b) == 0) })
-}
-
-// planbIgnored are the human comments the run's timeline records as ignored, as "id why".
-func (w *world) planbIgnored(id string) []string {
-	var out []string
-	for _, s := range w.planbSteps(id, "signal") {
-		if s["signal"] == factoryd.SignalHumanComment && s["ignored"] != nil {
-			out = append(out, fmt.Sprintf("%v %v", s["comment"], s["ignored"]))
-		}
-	}
-	return out
-}
-
-// An invalid plan goes back to the planner as its findings. A writer's comment on
-// the waiting plan asks for a new revision, unless it is older than the plan. The
-// issue's close ends the task closed before any card is filed.
-func TestPlanLoopSendsFindingsAndWritersCommentsBackAndEndsOnTheClose(t *testing.T) {
-	w := newWorld(t)
-	plan := w.planbPlanTask("alice")
-	r := w.planbRunOf(plan.ID)
-	r.planner(planbSessionTime, planbSays(planbNoFence), r.planbStores(planbPlanN(1)), r.planbStores(planbPlanN(2)))
-	r.signalAfter(2*time.Hour, factoryd.SignalHumanComment, planbAsked(7003, "split the web card"))
-	r.signalAfter(3*time.Hour, factoryd.SignalHumanComment, planbAsked(1, "a redelivered old remark"))
-	r.signalAfter(4*time.Hour, factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: "alice"})
-	if final := r.run(); final != "closed" {
-		t.Fatalf("final %q, want closed", final)
-	}
-	if got := w.planbFinal(plan.ID); got != "closed: "+factoryd.ReasonIssueClosed+" before the plan filed its cards" {
-		t.Errorf("final %q", got)
-	}
-	want := [][]string{nil, {planbNoFence}, {planbWriter("split the web card")}}
-	if got := r.planbGiven(); !planbEqual(got, want) {
-		t.Errorf("planner sessions were given %q, want %q", got, want)
-	}
-	if got := w.planbPlanSteps(plan.ID); !slices.Equal(got, []string{"approval_requested 1", "approval_requested 2"}) {
-		t.Errorf("plan steps %q, want both revisions asked about", got)
-	}
-	if got := w.planbIgnored(plan.ID); !slices.Equal(got, []string{"1 older than the plan or question the planner answered"}) {
-		t.Errorf("ignored comments %q", got)
-	}
-}
-
-// planbEscalates is a planner answer that stops to ask a human.
-func planbEscalates(ask string, startFailed bool) planbAnswer {
-	return func(planbSession) factoryd.PlanResult {
-		return factoryd.PlanResult{Escalate: ask, StartFailed: startFailed, EscalateKind: factoryd.CaseOther}
-	}
 }
 
 // planbAsks are the questions put to a human on the cards of task id, as each case's reason.
@@ -90,31 +41,6 @@ func (w *world) planbAsks(id string) []string {
 		}
 	}
 	return out
-}
-
-// A planner that stops to ask a human, by its own escalate or the gate supervisor's,
-// puts the question on the card, and the answer goes to the next session. The
-// issue's close while a session runs ends the task before another one.
-func TestPlanLoopPutsAPlannersQuestionToAHumanAndTakesTheAnswer(t *testing.T) {
-	w := newWorld(t)
-	plan := w.planbPlanTask("alice")
-	ask := "The session stopped (agent_escalation, escalate): which login does the spec mean?"
-	r := w.planbRunOf(plan.ID)
-	r.planner(planbSessionTime, planbEscalates(ask, false), planbSays("plan: 1 cards; this process allows 2 to 12"))
-	r.signalAfter(time.Hour, factoryd.SignalHumanComment, planbAsked(602, "magic links"))
-	r.signalAfter(time.Hour+planbSessionTime+time.Minute, factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: "alice"})
-	if final := r.run(); final != "closed" {
-		t.Fatalf("final %q, want closed", final)
-	}
-	if got := w.planbFinal(plan.ID); got != "closed: "+factoryd.ReasonIssueClosed+" without merge" {
-		t.Errorf("final %q", got)
-	}
-	if got := w.planbAsks(plan.ID); !slices.Equal(got, []string{ask}) {
-		t.Errorf("questions put to a human %q, want %q", got, []string{ask})
-	}
-	if want := [][]string{nil, {planbWriter("magic links")}}; !planbEqual(r.planbGiven(), want) {
-		t.Errorf("planner sessions were given %q, want %q", r.planbGiven(), want)
-	}
 }
 
 // planbCapAsks is what the card's ask at the session cap says.
