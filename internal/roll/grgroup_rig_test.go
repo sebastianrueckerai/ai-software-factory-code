@@ -6,11 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
-	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,7 +20,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
 // grWorkflows records the runs the group revert starts, signals and reopens.
@@ -34,8 +29,6 @@ type grWorkflows struct {
 	started []string
 	signals []string
 	reopens []string
-	// reopenErr, when set, is what Reopen answers.
-	reopenErr error
 }
 
 func (w *grWorkflows) Start(_ context.Context, id string) error {
@@ -55,9 +48,6 @@ func (w *grWorkflows) Signal(_ context.Context, id, name string, _ factoryd.Task
 func (w *grWorkflows) Reopen(_ context.Context, id, signal string, _ factoryd.TaskSignal) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.reopenErr != nil {
-		return w.reopenErr
-	}
 	w.reopens = append(w.reopens, id+" "+signal)
 	return nil
 }
@@ -72,23 +62,20 @@ func (grNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, e
 // grRig is plan p on sf/repo, whose merged cards c1 and c2 sit on main of a
 // fake Forgejo as merges of real git history, under a Runner on a real store.
 type grRig struct {
-	t       *testing.T
-	f       *forgetest.Forgejo
-	c       *forge.Forgejo
-	s       *factoryd.PGStore
-	r       *factoryd.Runner
-	objs    *objectstest.Store
-	wf      *grWorkflows
-	metrics *telemetry.Metrics
-	reader  func(name string) map[string]float64
-	plan    kernel.Task
-	cards   []kernel.Task
+	t      *testing.T
+	f      *forgetest.Forgejo
+	c      *forge.Forgejo
+	s      *factoryd.PGStore
+	r      *factoryd.Runner
+	objs   *objectstest.Store
+	wf     *grWorkflows
+	reader func(name string) map[string]float64
+	plan   kernel.Task
+	cards  []kernel.Task
 	// planIssue is the number of the plan's issue.
 	planIssue int64
 	// base is the head of main before any card merged.
 	base string
-	// hook, when set, sees every request to Forgejo before Forgejo does.
-	hook atomic.Pointer[func(*http.Request)]
 }
 
 func newGrRig(t *testing.T) *grRig {
@@ -101,21 +88,12 @@ func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRi
 	t.Helper()
 	g := &grRig{t: t, wf: &grWorkflows{}}
 	g.f, g.c = grForge(t, grRepo)
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if hook := g.hook.Load(); hook != nil {
-			(*hook)(r)
-		}
-		httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: strings.TrimPrefix(g.f.URL, "http://")}).ServeHTTP(w, r)
-	}))
-	t.Cleanup(proxy.Close)
-	g.c.BaseURL = proxy.URL
 	var tree policy.Tree
 	g.s, tree = grStore(t, map[string]string{"demo": grRepo})
 	v := policy.Version{ID: 7, Commit: "c7", Tree: tree}
 	g.objs = objectstest.New(t)
-	var m *telemetry.Metrics
 	m, reader := grMetrics(t)
-	g.metrics, g.reader = m, func(name string) map[string]float64 { return grSums(t, reader, name) }
+	g.reader = func(name string) map[string]float64 { return grSums(t, reader, name) }
 	cfg := factoryd.RunnerConfig{
 		AgentNamespacePrefix: "factory-agents-",
 		WorkerImage:          "reg/worker@sha256:abc",

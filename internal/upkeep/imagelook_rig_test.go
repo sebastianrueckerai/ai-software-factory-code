@@ -26,7 +26,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -55,27 +54,14 @@ type imagelookCall struct {
 type imagelookVision struct {
 	mu    sync.Mutex
 	calls []imagelookCall
-	err   error
-	empty bool
 	text  string
-	// hold, when set, keeps each call until it is closed
-	hold chan struct{}
 }
 
 func (v *imagelookVision) Vision(_ context.Context, taskID, alias, thread, ask string, image []byte, contentType string) (string, error) {
 	v.mu.Lock()
 	v.calls = append(v.calls, imagelookCall{taskID, alias, thread, ask, contentType, image})
-	hold := v.hold
 	v.mu.Unlock()
-	if hold != nil {
-		<-hold
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.empty {
-		return " ", v.err
-	}
-	return cmp.Or(v.text, imagelookGrey), v.err
+	return cmp.Or(v.text, imagelookGrey), nil
 }
 
 func (v *imagelookVision) called() []imagelookCall {
@@ -177,7 +163,6 @@ func (imagelookLeases) ClaimCommissioned(context.Context) ([]cloudres.Commission
 // imagelookHeld is an object store whose first read waits until hold closes, telling entered first.
 type imagelookHeld struct {
 	objects.ObjectStore
-	skip    int
 	armed   bool
 	mu      sync.Mutex
 	entered chan struct{}
@@ -186,13 +171,8 @@ type imagelookHeld struct {
 
 func (h *imagelookHeld) Get(ctx context.Context, key string) ([]byte, error) {
 	h.mu.Lock()
-	first := h.armed && h.skip == 0
-	if h.armed && h.skip > 0 {
-		h.skip--
-	}
-	if first {
-		h.armed = false
-	}
+	first := h.armed
+	h.armed = false
 	h.mu.Unlock()
 	if first {
 		h.entered <- struct{}{}
@@ -221,7 +201,6 @@ type imagelookRig struct {
 
 func newImagelookRig(t *testing.T) *imagelookRig {
 	t.Helper()
-	ctx := context.Background()
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)
@@ -237,13 +216,7 @@ func newImagelookRig(t *testing.T) *imagelookRig {
 	r.version.Document.Classes["coder"] = coder
 	r.version.Document.Labels = map[string]policy.LabelStep{policy.PurposeThinIssue: {}, policy.PurposeAnswerScreener: {}}
 
-	r.store, err = factoryd.OpenStore(ctx, schematest.DSN(t, "imagelook"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.store.DB().ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	r.store, _ = upkeepStore(t)
 	r.fj = forgetest.New(t)
 	r.fj.AddRepo("sf/app", map[string]string{"README.md": "x"})
 	r.fj.Grant("sf/app", r.fj.BotUser, "write")

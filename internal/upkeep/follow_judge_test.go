@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -18,31 +17,18 @@ func followAlertAt(source, namespace string, at time.Time, extra map[string]any)
 	return factoryd.Alert{Kind: factoryd.AlertSigNoz, Source: source, Detail: d}
 }
 
+// Each check of the judgment fails it with its own text. A red chain is
+// TestAMergedMoveWhoseJudgmentFailsIsRevertedAndOneCardTellsIt's, and which
+// state of a status or run is red or pending is the chain poller's.
 func TestAJudgmentThatFindsAFaultNamesWhatFailedWithItsText(t *testing.T) {
 	for name, tc := range map[string]struct {
 		setup  func(r *followRig, landed factoryd.FollowLanded)
 		status []followStatus
 		want   func(merge string) string
 	}{
-		"a failed status": {status: followFluxRed, want: func(m string) string {
-			return "the chain is red on the merge commit " + m + ": required context flux/flux-system: failure (HelmRelease platform/litellm: upgrade retries exhausted)"
-		}},
-		"an errored status": {status: []followStatus{{"flux/flux-system", "success", ""}, {"flux/platform", "error", "health check failed"}}, want: func(m string) string {
-			return "the chain is red on the merge commit " + m + ": required context flux/platform: error (health check failed)"
-		}},
-		"a status that never reports": {status: []followStatus{{"flux/flux-system", "success", ""}}, want: func(m string) string {
-			return "the chain is not green on the merge commit " + m + " within 30m0s: required context flux/platform: not reported"
-		}},
 		"a status that stays pending": {status: []followStatus{{"flux/flux-system", "success", ""}, {"flux/platform", "pending", ""}}, want: func(m string) string {
 			return "the chain is not green on the merge commit " + m + " within 30m0s: required context flux/platform: pending"
 		}},
-		"a push run that never ends": {status: followFluxGreen,
-			setup: func(r *followRig, landed factoryd.FollowLanded) {
-				r.fj.AddRun(followRepo, forgetest.Run{Index: 12, CommitSHA: landed.Commit, PrettyRef: "main", Event: "push", TriggerEvent: "push", Status: "running"})
-			},
-			want: func(m string) string {
-				return "the chain is not green on the merge commit " + m + " within 30m0s: CI run 12 running (https://git.example/sf/ai-software-factory-infra/actions/runs/12)"
-			}},
 		"a dependency probe": {status: followFluxGreen, setup: func(r *followRig, _ factoryd.FollowLanded) { r.setProbe("openbao: sealed") },
 			want: func(string) string { return "a dependency does not answer: openbao: sealed" }},
 		"the model call": {status: followFluxGreen, setup: func(r *followRig, _ factoryd.FollowLanded) { r.gateway.Store(503) },

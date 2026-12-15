@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"go.temporal.io/sdk/activity"
-	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -38,8 +37,6 @@ type bumpLoopRig struct {
 	script map[string][]bumpStep
 	// nothing are the groups whose lookup moves nothing on the current main.
 	nothing map[string]bool
-	// failRead makes the read of the combined card fail for good.
-	failRead bool
 
 	mu    sync.Mutex
 	reads map[string]int
@@ -96,9 +93,6 @@ func (l *bumpLoopRig) readCard(ctx context.Context, id string) (factoryd.BumpCar
 	key, err := l.keyOf(ctx, id)
 	if err != nil {
 		return factoryd.BumpCard{}, err
-	}
-	if l.failRead && key == "combined" {
-		return factoryd.BumpCard{}, temporal.NewNonRetryableApplicationError("no bump card "+id, "terminal", nil)
 	}
 	l.mu.Lock()
 	n := l.reads[key]

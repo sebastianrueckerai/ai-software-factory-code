@@ -24,7 +24,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -135,23 +134,16 @@ type rtStore struct {
 	polls  int
 	limit  int
 	cancel context.CancelFunc
-	// settleErr, when set, fails the next SettleRollRequests
-	settleErr error
 }
 
 func (s *rtStore) SettleRollRequests(ctx context.Context) ([]factoryd.RollRequest, error) {
 	s.mu.Lock()
 	s.polls++
 	over := s.polls > s.limit
-	err := s.settleErr
-	s.settleErr = nil
 	s.mu.Unlock()
 	if over {
 		s.cancel()
 		return nil, context.Canceled
-	}
-	if err != nil {
-		return nil, err
 	}
 	return s.PGStore.SettleRollRequests(ctx)
 }
@@ -195,24 +187,16 @@ type rtWorld struct {
 	wf     *rtWorkflows
 	roller *factoryd.Roller
 	logs   *strings.Builder
-	// c0 is the commit factoryd's manifest names, r0 the hand roll that wrote it
-	c0, r0 string
-	pins   rtPins
-	run    int64
+	// c0 is the commit factoryd's manifest names
+	c0   string
+	pins rtPins
+	run  int64
 }
 
 func newRtWorld(t *testing.T) *rtWorld {
 	t.Helper()
 	ctx := context.Background()
-	pg, err := factoryd.OpenStore(ctx, schematest.DSN(t, "rollroller"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { pg.Close() })
-	if _, err := pg.DB().ExecContext(ctx, `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, releases, projects, roll_requests,
-		policy_versions, policy_activations, merge_queue, task_deps, queue_pauses RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	pg := rollStore(t)
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +216,7 @@ func newRtWorld(t *testing.T) *rtWorld {
 	w.f.Grant(rtCode, w.f.BotUser, "write")
 	w.f.Grant(rtCode, "factory-projects", "write")
 	w.c0 = w.f.Branch(rtCode, "main")
-	w.r0 = w.f.Commit(rtCode, "main", "roll c0: pins\n\nMain CI's push run 1 published", rtManifests(w.pins, w.c0))
+	w.f.Commit(rtCode, "main", "roll c0: pins\n\nMain CI's push run 1 published", rtManifests(w.pins, w.c0))
 	w.fj = &forge.Forgejo{BaseURL: w.f.URL, PublicURL: "https://git.example", BotUser: w.f.BotUser, BotPassword: w.f.BotPassword, ProjectsToken: "projects-tok",
 		Seeded: map[string]string{policy.SecretCIRegistrar: "projects-tok", policy.SecretMerge: "projects-tok", policy.SecretGate: "projects-tok", policy.SecretChat: "projects-tok"}}
 

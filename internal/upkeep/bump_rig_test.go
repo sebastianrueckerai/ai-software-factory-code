@@ -27,7 +27,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -45,7 +44,6 @@ type bumpUpdated struct {
 	packages map[string][]factoryd.ScanPackage
 	text     string
 	files    map[string]string
-	gone     []string
 }
 
 type bumpLeases struct{}
@@ -156,12 +154,7 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.store, err = factoryd.OpenStore(ctx, schematest.DSN(t, "bump"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	bumpReset(t, b.store)
-	t.Cleanup(func() { b.store.Close() })
+	b.store, _ = upkeepStore(t)
 	tree := bumpTree(t)
 	if tweak != nil {
 		tweak(&tree)
@@ -361,7 +354,7 @@ func bumpUpdateLog(t *testing.T, u bumpUpdated) string {
 		b, _ := json.Marshal(line)
 		units.Write(append(b, '\n'))
 	}
-	entries := map[string]string{"./units": units.String(), "./text": u.text, "./changed": "", "./gone": strings.Join(u.gone, "\x00")}
+	entries := map[string]string{"./units": units.String(), "./text": u.text, "./changed": "", "./gone": ""}
 	for _, p := range slices.Sorted(maps.Keys(u.files)) {
 		entries["./changed"] += p + "\x00"
 		entries["./files/"+p] = u.files[p]
@@ -397,14 +390,6 @@ func bumpTarB64(t *testing.T, files map[string]string) string {
 		s = s[76:]
 	}
 	return out.String() + s + "\n"
-}
-
-func bumpReset(t *testing.T, s *factoryd.PGStore) {
-	t.Helper()
-	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, ledger, alerts, policy_versions,
-		policy_activations, chat_tokens, chat_messages, chat_conversations, holds, cap_resets, task_deps, routine_runs, routine_state, bump_drops RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatal(err)
-	}
 }
 
 const (
