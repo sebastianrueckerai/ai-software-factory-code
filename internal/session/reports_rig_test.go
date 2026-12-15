@@ -309,26 +309,6 @@ func reportAwaitChild(w *world, parent, summary string) {
 	}
 }
 
-// reportAwaitStatus runs run until the task stands in status, as a
-// screening's wait sees its reopened report task.
-func reportAwaitStatus(w *world, taskID, status string) {
-	w.t.Helper()
-	ctx := context.Background()
-	for i := 0; ; i++ {
-		got, ok, err := w.pg.Task(ctx, taskID)
-		if err != nil {
-			w.t.Fatalf("Task %s: %v", taskID, err)
-		}
-		if ok && got.Status == status {
-			return
-		}
-		if i > 10000 {
-			w.t.Fatalf("task %s never stood %s: it stands %q (present %v, closed for %q)", taskID, status, got.Status, ok, got.ClosingReason)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 // reportPodPath is the path of the session's pod as the fake Kubernetes
 // server received it, while the pod still stands.
 func reportPodPath(w *world, taskID string) string {

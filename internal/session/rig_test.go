@@ -13,6 +13,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"go.temporal.io/sdk/log"
+	"go.temporal.io/sdk/testsuite"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -29,8 +32,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/workertest"
-	"go.temporal.io/sdk/log"
-	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 )
@@ -95,9 +96,6 @@ stages:
 	if err != nil {
 		panic(err)
 	}
-	if editPolicy != nil {
-		editPolicy(&tree)
-	}
 	return policy.Version{ID: 7, Commit: "c7", Tree: tree}
 }
 
@@ -153,7 +151,7 @@ func (s rigStore) ProjectByRepository(_ context.Context, repository string) (ker
 		MergeRule: "human", Objects: "seed", Agents: "coder", File: true,
 		Tokens: policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar,
 			Merge: policy.SecretMerge, Gate: policy.SecretGate, Chat: policy.SecretChat},
-		Process: "maintenance", Tracks: policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}, Companions: projectCompanions}, true, nil
+		Process: "maintenance", Tracks: policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}}, true, nil
 }
 
 // world is the rig of one session test: the runner over a Postgres store,
@@ -544,4 +542,61 @@ func commands(from, n int) string {
 			Detail: map[string]any{"command": fmt.Sprint("ls ", i), "exit": 0}}))
 	}
 	return b.String()
+}
+
+// drive runs one RunSession to its end while do, inside the same synctest
+// bubble, keeps pace with it in fake time: it sleeps, polls the worker
+// fake and writes what the session's next tick reads. An error of do fails
+// the run.
+func (w *world) drive(in factoryd.SessionInput, do func() error, parts ...string) (factoryd.SessionResult, error) {
+	var res factoryd.SessionResult
+	var err error
+	synctest.Test(w.t, func(t *testing.T) {
+		done := make(chan struct{})
+		defer close(done)
+		go w.runPod(t, done, in.TaskID, parts)
+		fed := make(chan error, 1)
+		go func() {
+			defer func() {
+				if p := recover(); p != nil {
+					fed <- fmt.Errorf("the session's keeper failed: %v", p)
+				}
+			}()
+			fed <- do()
+		}()
+		var suite testsuite.WorkflowTestSuite
+		suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+		env := suite.NewTestActivityEnvironment()
+		w.runner.RegisterActivities(env)
+		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, in)
+		doErr := <-fed
+		if execErr == nil {
+			execErr = val.Get(&res)
+		}
+		if doErr != nil {
+			execErr = doErr
+		}
+		err = execErr
+	})
+	return res, err
+}
+
+// tick is the session loop's pace: the pinned policy's 300 s no-progress
+// detector over three.
+const tick = 15 * time.Second
+
+// waitNote polls the worker's posts in fake time until one from from on
+// holds part, and returns its index. The session's wall clock ends it long
+// before the polls do.
+func waitNote(w *world, part string, from int) (int, error) {
+	for i := 0; i < 200; i++ {
+		posts := w.worker.Posts()
+		for j := from; j < len(posts); j++ {
+			if strings.Contains(posts[j], part) {
+				return j, nil
+			}
+		}
+		time.Sleep(tick)
+	}
+	return 0, fmt.Errorf("no message holding %q reached the worker", part)
 }

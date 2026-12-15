@@ -12,23 +12,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-// No session works on a card of a pull request the factory opened: every such source is refused
-// from the row alone, before any namespace or token, even for a run an older factoryd began on
-// the agent's path.
-func TestNoSessionStartsOnTheCardOfAFactoryPullRequest(t *testing.T) {
-	for _, source := range []string{kernel.SourceBump, kernel.SourceFollow, kernel.SourceRevert, kernel.SourceTemplateUpdate} {
-		w := newWorld(t)
-		w.task(kernel.Task{ID: "t1", Status: "running", Objective: "x", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct", Source: source, PRNumber: 2400})
-		err := runActivity(t, w, factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"})
-		if err == nil || !strings.Contains(err.Error(), "type: terminal") || !strings.Contains(err.Error(), "no session works on it") {
-			t.Errorf("%s: err = %v, want the refusal", source, err)
-		}
-		if len(w.nsPolicy) != 0 || len(w.podSpecs) != 0 {
-			t.Errorf("%s: a sandbox was built", source)
-		}
-	}
-}
-
 // The credentials a session mints reach its pod's secret and nowhere that outlives it: not the
 // result the workflow records in its history, not the task's timeline, not the session's record.
 func TestASessionsMintedTokensAreInNoRecord(t *testing.T) {

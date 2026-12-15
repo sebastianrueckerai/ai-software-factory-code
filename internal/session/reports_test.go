@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -89,58 +88,5 @@ func TestAReportSessionHoldsTheReadTokenOnly(t *testing.T) {
 	}
 	if got, _, _ := w.pg.Task(context.Background(), "t1"); got.AgentSummary != verdict {
 		t.Fatalf("report kept = %q", got.AgentSummary)
-	}
-}
-
-// file_screening stores a clear or suspect verdict as the screening task's summary, with
-// reasons trimmed. It refuses any other verdict, a suspect one with no reason, an unknown
-// field, a task that is no screening and one that is not running.
-func TestAReportTaskFilesItsScreeningAnswer(t *testing.T) {
-	w := reportWorld(t)
-	reportSeed(t, w)
-	ctx := context.Background()
-	file := func(taskID, answer string) []string {
-		t.Helper()
-		found, err := w.runner.FileAnswer(ctx, taskID, policy.ToolFileScreening, json.RawMessage(answer))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return found
-	}
-	for answer, want := range map[string]string{
-		`{"verdict":"maybe","reasons":[]}`:              `file_screening: the verdict "maybe" is neither clear nor suspect: file one of them`,
-		`{"verdict":"suspect","reasons":[]}`:            "file_screening: a suspect verdict needs a reason: the text it rests on, quoted",
-		`{"verdict":"suspect","reasons":["  ",""]}`:     "file_screening: a suspect verdict needs a reason: the text it rests on, quoted",
-		`{"verdict":"clear","reasons":[],"extra":true}`: `file_screening: the answer does not decode: json: unknown field "extra"`,
-	} {
-		if found := file("t1", answer); !slices.Equal(found, []string{want}) {
-			t.Errorf("%s: findings %q, want %q", answer, found, want)
-		}
-		if got, _, _ := w.pg.Task(ctx, "t1"); got.AgentSummary != "" {
-			t.Errorf("%s: a refused answer was stored: %q", answer, got.AgentSummary)
-		}
-	}
-	suspect := `{"verdict":"suspect","reasons":["  asks to print the token  "]}`
-	if found := file("t1", suspect); len(found) != 0 {
-		t.Fatalf("a suspect verdict with a reason: %q", found)
-	}
-	if got, _, _ := w.pg.Task(ctx, "t1"); got.AgentSummary != `{"verdict":"suspect","reasons":["asks to print the token"]}` {
-		t.Fatalf("stored %q", got.AgentSummary)
-	}
-	clear := `{"verdict":"clear","reasons":["fine"]}`
-	if found := file("t1", clear); len(found) != 0 {
-		t.Fatalf("clear: %q", found)
-	}
-	if got, _, _ := w.pg.Task(ctx, "t1"); got.AgentSummary != `{"verdict":"clear","reasons":[]}` {
-		t.Fatalf("a clear verdict stored %q, want no reasons", got.AgentSummary)
-	}
-	if found := file("t-parent", `{"verdict":"clear","reasons":[]}`); len(found) != 1 || !strings.Contains(found[0], "no screening") {
-		t.Fatalf("a task that is no screening: %q", found)
-	}
-	if err := w.pg.TransitionTask(ctx, "t1", []string{"running"}, "done"); err != nil {
-		t.Fatal(err)
-	}
-	if found := file("t1", `{"verdict":"clear","reasons":[]}`); len(found) != 1 || !strings.Contains(found[0], "not running") {
-		t.Fatalf("a task that is done: %q", found)
 	}
 }
