@@ -379,6 +379,12 @@ func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 		"a pattern for a name": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Name = "Test.*|TestOther"; return f },
 			`file_proofs: size_bound: name "Test.*|TestOther": a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over`),
 		"a judgement's artifact left out": refuse(calm(""), calmOK),
+		"code of the size bound":          refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Code = strings.Repeat("a", 16<<10); return f }),
+		"code a byte past the size bound": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[0].Code = strings.Repeat("a", 16<<10+1)
+			return f
+		},
+			"file_proofs: size_bound: code is 16385 bytes, at most 16384"),
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
