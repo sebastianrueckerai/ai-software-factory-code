@@ -38,7 +38,7 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 		{TaskID: "t-plan", Revision: 1, Plan: both, SHA256: "sha-1"},
 		{TaskID: "t-plan", Revision: 2, Plan: foundation, SHA256: "sha-2"},
 	}}
-	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 31, Kind: factoryd.ApprovalMerge, TaskID: "t-card",
+	r.request(t, factoryd.ApprovalRequest{ID: 31, Kind: factoryd.ApprovalMerge, TaskID: "t-card",
 		Project: "sf/code", PRNumber: 9, Status: "pending", Spec: json.RawMessage(`{"head_sha":"b7e04c19d2a3"}`)})
 	var merged []string
 	r.c.cfg.ApproveMerge = func(_ context.Context, id string, pr int64, by string) error {

@@ -83,9 +83,8 @@ func TestChatAnswerRow(t *testing.T) {
 func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	r, _ := newReadsRig(t)
 	r.ledger.approvers = []string{"alice"}
-	r.approvals.rows = append(r.approvals.rows,
-		factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-e", Project: "sf/code", PRNumber: 9, Status: "pending",
-			Spec: json.RawMessage(`{"risk_class":"low","head_sha":"abc"}`)})
+	r.request(t, factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-e", Project: "sf/code", PRNumber: 9, Status: "pending",
+		Spec: json.RawMessage(`{"risk_class":"low","head_sha":"abc"}`)})
 	ck, s := r.loggedIn(t)
 	ctx := t.Context()
 	inbox, _ := r.chat.EnsureInbox(ctx, "sf/code", "sebastian")
@@ -116,5 +115,5 @@ func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	equal(t, "the notes", notes, []string{
 		"The answer did not land: Only the approvers of project ai-software-factory-code may authorize spend.",
 	})
-	equal(t, "the request", r.approvals.rows[len(r.approvals.rows)-1].Status, "pending")
+	equal(t, "the request", r.approval(t, 6).Status, "pending")
 }

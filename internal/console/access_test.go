@@ -257,7 +257,7 @@ func TestEveryWriteToolHasItsCheck(t *testing.T) {
 func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 	r := newRig(t)
 	withRequestCards(r)
-	k, err := factoryd.RequestCase(r.approvals.get(4))
+	k, err := factoryd.RequestCase(r.approval(t, 4))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,8 +293,8 @@ func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 			t.Errorf("%s by a writer on %s = %d, want 403: %s", tc.form.Get("action"), tc.id, rec.Code, rec.Body)
 		}
 	}
-	if r.approvals.get(4).Status != "pending" || r.events.count() != before || len(r.acted) != 0 {
-		t.Errorf("a refused press acted: request %s, %d rows, Act %+v", r.approvals.get(4).Status, r.events.count()-before, r.acted)
+	if r.approval(t, 4).Status != "pending" || r.events.count() != before || len(r.acted) != 0 {
+		t.Errorf("a refused press acted: request %s, %d rows, Act %+v", r.approval(t, 4).Status, r.events.count()-before, r.acted)
 	}
 	if more := otherActionsOf(t, drawer(t, r, ck, "t-g", "overview")); strings.Contains(more, `data-answer="replan"`) ||
 		strings.Contains(more, `data-answer="extend"`) {

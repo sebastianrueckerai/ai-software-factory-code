@@ -151,7 +151,7 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 		chat.mu.Lock()
 		proposals := len(chat.proposals)
 		chat.mu.Unlock()
-		if q := r.approvals.get(4); proposals != want || q.Status != "pending" || len(r.fg.reviews) != 0 {
+		if q := r.approval(t, 4); proposals != want || q.Status != "pending" || len(r.fg.reviews) != 0 {
 			t.Fatalf("%d proposals, request 4 %s, reviews %v: want %d proposals, the request pending, no review", proposals, q.Status, r.fg.reviews, want)
 		}
 	}
@@ -174,7 +174,7 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 		[]string{call(1, "approve_merge", `{"task_id":"t-m"}`)}, []string{say("Approved #5.")})
 	equal(t, "the inbox wake's call at merge rule auto", calls, []wakeCall{
 		{name: "approve_merge", result: "Approved pull request #9; factoryd merges it. It cannot be undone."}})
-	if q := r.approvals.get(4); q.Status != "approved" || q.DecidedBy != kernel.ChatUser {
+	if q := r.approval(t, 4); q.Status != "approved" || q.DecidedBy != kernel.ChatUser {
 		t.Fatalf("request 4 %s by %s, want approved by %s", q.Status, q.DecidedBy, kernel.ChatUser)
 	}
 }

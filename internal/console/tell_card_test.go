@@ -29,10 +29,8 @@ func tellRig(t *testing.T) (*rig, *chatGateway, int) {
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "done",
 		Repository: "sf/code", IssueNumber: 9, Objective: "Done work."}})
 	r.tasks.mu.Unlock()
-	r.approvals.mu.Lock()
-	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-g",
+	r.request(t, factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-g",
 		Project: "sf/code", PRNumber: 12, Status: "pending", Spec: json.RawMessage(`{"head_sha":"c0ffee1","risk_class":"low"}`)})
-	r.approvals.mu.Unlock()
 	return r, g, r.events.count()
 }
 

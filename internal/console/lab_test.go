@@ -875,9 +875,14 @@ func (r *rig) seedScene(s labScene) string {
 		return highest
 	}
 	r.fg.mu.Unlock()
-	r.approvals.mu.Lock()
-	r.approvals.rows = s.approvals
-	r.approvals.mu.Unlock()
+	for _, stmt := range []string{`DELETE FROM cases WHERE facts ? 'approval'`, `DELETE FROM events WHERE kind = 'approval_requested'`, `TRUNCATE approval_requests`} {
+		if _, err := r.pg.DB().Exec(stmt); err != nil {
+			panic(err)
+		}
+	}
+	for _, q := range s.approvals {
+		r.request(r.t, q)
+	}
 	labObjects.Lock()
 	clear(r.objects)
 	for k, v := range s.objects {

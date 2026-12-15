@@ -1059,68 +1059,6 @@ func (o fakeObjects) Put(_ context.Context, k string, b []byte) error { o[k] = b
 func (o fakeObjects) Get(_ context.Context, k string) ([]byte, error) { return o[k], nil }
 func (o fakeObjects) Delete(_ context.Context, k string) error        { delete(o, k); return nil }
 
-// fakeApprovals is the approval_requests table.
-type fakeApprovals struct {
-	mu   sync.Mutex
-	rows []factoryd.ApprovalRequest
-	// left records, by request id, whether its decision left the case to Act
-	left map[int64]bool
-}
-
-func (a *fakeApprovals) ApprovalRequests(_ context.Context, status string) ([]factoryd.ApprovalRequest, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var out []factoryd.ApprovalRequest
-	for _, r := range a.rows {
-		if r.Status == status {
-			out = append(out, r)
-		}
-	}
-	return out, nil
-}
-
-func (a *fakeApprovals) DecideApproval(ctx context.Context, id int64, kind, status, by, note string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.left == nil {
-		a.left = map[int64]bool{}
-	}
-	a.left[id] = factoryd.CaseLeftToAct(ctx)
-	for i, r := range a.rows {
-		if r.ID == id && r.Kind == kind && r.Status == "pending" {
-			a.rows[i].Status, a.rows[i].DecidedBy, a.rows[i].DecisionNote = status, by, note
-			return nil
-		}
-	}
-	return kernel.ErrNotFound
-}
-
-// approveMerge decides task taskID's pending merge request of pull
-// request pr approved by by, as factoryd's ApproveMerge does before it
-// signals the workflow.
-func (a *fakeApprovals) approveMerge(taskID string, pr int64, by string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for i, q := range a.rows {
-		if q.Kind == factoryd.ApprovalMerge && q.TaskID == taskID && q.PRNumber == pr && q.Status == "pending" {
-			a.rows[i].Status, a.rows[i].DecidedBy = "approved", by
-			return nil
-		}
-	}
-	return fmt.Errorf("task %s has no pending merge approval for pull request #%d", taskID, pr)
-}
-
-func (a *fakeApprovals) get(id int64) factoryd.ApprovalRequest {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, r := range a.rows {
-		if r.ID == id {
-			return r
-		}
-	}
-	return factoryd.ApprovalRequest{}
-}
-
 // fakeResources is cloudres.AgentStore: it records the calls.
 type fakeResources struct {
 	rows     []cloudres.Resource
@@ -1314,6 +1252,7 @@ func (l *fakeLedger) CurrentPolicy(context.Context) (policy.Version, bool, error
 }
 
 type rig struct {
+	t          *testing.T
 	c          *Console
 	pg         *factoryd.PGStore
 	fg         *fakeForgejo
@@ -1321,7 +1260,6 @@ type rig struct {
 	writers    *fakeWriters
 	objects    fakeObjects
 	ledger     *fakeLedger
-	approvals  *fakeApprovals
 	resources  *fakeResources
 	alerts     *fakeAlerts
 	projects   *fakeProjects
@@ -1573,7 +1511,7 @@ type requestCase struct {
 }
 
 func (r *rig) requestCases(_ context.Context, taskID string) []requestCase {
-	pending, _ := r.approvals.ApprovalRequests(context.Background(), "pending")
+	pending, _ := r.pg.ApprovalRequests(context.Background(), "pending")
 	var out []requestCase
 	for _, q := range pending {
 		kind := map[string]factoryd.CaseKind{factoryd.ApprovalMerge: factoryd.CaseMergeApproval,
@@ -1601,24 +1539,6 @@ func newRig(t *testing.T) *rig {
 	repoWriters := map[string][]string{"sf/code": {"sebastian"}, "demo-app/demo-app": {"sebastian"}, "linkshort/linkshort": {"sebastian"}}
 	reviewed := factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}}
 	r := &rig{fg: fg, tasks: &fakeTasks{offBoard: []factoryd.BoardTask{reviewed}}, stopKinds: map[string]factoryd.CaseKind{}, writers: &fakeWriters{by: repoWriters}, objects: fakeObjects{}, ledger: &fakeLedger{files: map[string]policy.ProjectConfig{}, processes: testProcesses()},
-		approvals: &fakeApprovals{rows: []factoryd.ApprovalRequest{
-			{ID: 3, Kind: "resource", TaskID: "t-res", Project: "sf/code", Status: "pending", MonthlyEUR: &monthly,
-				Reason: "load test (beyond the envelope: a lease of 300 minutes exceeds the envelope's 4 h)",
-				Spec: json.RawMessage(`{"server_type":"cx33","purpose":"load test","lease_minutes":300,"volume_gb":0,"location":"fsn1",` +
-					`"reservation_eur":0.072,"hourly_eur":0.0144,"beyond_envelope":["a lease of 300 minutes exceeds the envelope's 4 h"]}`)},
-			{ID: 4, Kind: "merge", TaskID: "t-m", Project: "sf/code", PRNumber: 9, Status: "pending",
-				Spec: json.RawMessage(`{"risk_class":"high","migration":true,"migrations":["internal/factoryd/migrations/0018_x.sql"],` +
-					`"verdict_summary":"adds the column safely","review":{"verdict":"approve","summary":"adds the column safely",` +
-					`"verdicts":{"internal/api.go: the handler leaks the client":{"state":"dropped","why":"handler.go:40 closes it on every path","evidence":"grep finds the client closed in handler.go:40","round":1},` +
-					`"a follow-up files the docs":{"state":"remark","why":"a style preference"}}},"head_sha":"abc123",` +
-					`"failed_tests":[{"job":"test","test":"TestA","package":"p/q","kind":"failed"}],"recommendation":"Adds the column; merge it.","why_human":["the project's merge rule is human","risk class high is requires_approval"],` +
-					`"earlier_reviews":[{"verdict":"concerns","summary":"the column lacks a default","findings":["0018_x.sql: add a default"],` +
-					`"verdicts":{"0018_x.sql: add a default":{"state":"dropped","evidence":"main already held the default","round":1}}}],` +
-					`"audit":{"verdict":"findings","model":"big","deployment":"zai/glm-5.3","findings":[` +
-					`{"item":"secret in the diff: private key","file":"internal/x/x_test.go","line":14,"why":"an added line has the shape of a private key (pre-check)"},` +
-					`{"item":"the audit gave no verdict","why":"the answer is not one JSON object: EOF"}]}}`)},
-			{ID: 5, Kind: "merge", TaskID: "t-old", Project: "sf/code", PRNumber: 8, Status: "denied"},
-		}},
 		resources: &fakeResources{}, alerts: &fakeAlerts{}, projects: &fakeProjects{rows: projectRows()}, metrics: reader,
 		figures:     &fakeFigures{report: metricsFiguresReport()},
 		mirrors:     &fakeMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]forge.PushMirror{}},
@@ -1627,9 +1547,30 @@ func newRig(t *testing.T) *rig {
 		receipts:    &fakeReceipts{},
 		repoWriters: repoWriters,
 		chatToken:   "chat-token",
-		pg:          rigStore(t)}
+		pg:          rigStore(t),
+		t:           t}
 	r.events = rigEvents{PGStore: r.pg, t: t, bus: factoryd.NewEventBus()}
 	r.pg.SetBus(r.events.bus)
+	for _, q := range []factoryd.ApprovalRequest{
+		{ID: 3, Kind: "resource", TaskID: "t-res", Project: "sf/code", Status: "pending", MonthlyEUR: &monthly,
+			Reason: "load test (beyond the envelope: a lease of 300 minutes exceeds the envelope's 4 h)",
+			Spec: json.RawMessage(`{"server_type":"cx33","purpose":"load test","lease_minutes":300,"volume_gb":0,"location":"fsn1",` +
+				`"reservation_eur":0.072,"hourly_eur":0.0144,"beyond_envelope":["a lease of 300 minutes exceeds the envelope's 4 h"]}`)},
+		{ID: 4, Kind: "merge", TaskID: "t-m", Project: "sf/code", PRNumber: 9, Status: "pending",
+			Spec: json.RawMessage(`{"risk_class":"high","migration":true,"migrations":["internal/factoryd/migrations/0018_x.sql"],` +
+				`"verdict_summary":"adds the column safely","review":{"verdict":"approve","summary":"adds the column safely",` +
+				`"verdicts":{"internal/api.go: the handler leaks the client":{"state":"dropped","why":"handler.go:40 closes it on every path","evidence":"grep finds the client closed in handler.go:40","round":1},` +
+				`"a follow-up files the docs":{"state":"remark","why":"a style preference"}}},"head_sha":"abc123",` +
+				`"failed_tests":[{"job":"test","test":"TestA","package":"p/q","kind":"failed"}],"recommendation":"Adds the column; merge it.","why_human":["the project's merge rule is human","risk class high is requires_approval"],` +
+				`"earlier_reviews":[{"verdict":"concerns","summary":"the column lacks a default","findings":["0018_x.sql: add a default"],` +
+				`"verdicts":{"0018_x.sql: add a default":{"state":"dropped","evidence":"main already held the default","round":1}}}],` +
+				`"audit":{"verdict":"findings","model":"big","deployment":"zai/glm-5.3","findings":[` +
+				`{"item":"secret in the diff: private key","file":"internal/x/x_test.go","line":14,"why":"an added line has the shape of a private key (pre-check)"},` +
+				`{"item":"the audit gave no verdict","why":"the answer is not one JSON object: EOF"}]}}`)},
+		{ID: 5, Kind: "merge", TaskID: "t-old", Project: "sf/code", PRNumber: 8, Status: "denied"},
+	} {
+		r.request(t, q)
+	}
 	r.chatTokens = &fakeChatTokens{}
 	r.chat = &fakeChat{tasks: r.tasks, chatTokens: r.chatTokens}
 	c, err := New(Config{
@@ -1639,7 +1580,7 @@ func newRig(t *testing.T) *rig {
 		Sessions: r.pg, Facts: fakeFacts{},
 		Tasks: r.tasks, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.ledger, Dependencies: r.deps, Receipts: r.receipts,
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
-		Approvals: r.approvals, Resources: r.resources, Alerts: r.alerts,
+		Approvals: r.pg, Resources: r.resources, Alerts: r.alerts,
 		DeploymentHealth: func(ctx context.Context, p kernel.Project, deployment, namespace string) (string, error) {
 			return factoryd.DeploymentHealthText(ctx, healthStub{}, p, deployment, namespace, time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC))
 		},
@@ -1675,7 +1616,8 @@ func newRig(t *testing.T) *rig {
 			for _, open := range r.openCases {
 				all = append(all, open...)
 			}
-			for _, a := range r.approvals.rows {
+			pending, _ := r.pg.ApprovalRequests(ctx, "pending")
+			for _, a := range pending {
 				for _, q := range r.requestCases(ctx, a.TaskID) {
 					all = append(all, q.c)
 				}
@@ -1698,7 +1640,8 @@ func newRig(t *testing.T) *rig {
 				d.Asks[id] = ask
 			}
 			// a pending merge request's case is on the desk, its card on the board or not
-			for _, a := range r.approvals.rows {
+			pending, _ := r.pg.ApprovalRequests(ctx, "pending")
+			for _, a := range pending {
 				if a.Project == repository && a.Kind == factoryd.ApprovalMerge && !slices.ContainsFunc(tasks, func(bt factoryd.BoardTask) bool { return bt.ID == a.TaskID }) {
 					tasks = append(tasks, factoryd.BoardTask{Task: kernel.Task{ID: a.TaskID, Repository: repository}})
 				}
@@ -1815,7 +1758,16 @@ func newRig(t *testing.T) *rig {
 			if r.signalErr != nil {
 				return r.signalErr
 			}
-			return r.approvals.approveMerge(taskID, pr, approver)
+			pending, err := r.pg.ApprovalRequests(context.Background(), "pending")
+			if err != nil {
+				return err
+			}
+			for _, q := range pending {
+				if q.Kind == factoryd.ApprovalMerge && q.TaskID == taskID && q.PRNumber == pr {
+					return r.pg.DecideApproval(context.Background(), q.ID, q.Kind, "approved", approver, "")
+				}
+			}
+			return fmt.Errorf("task %s has no pending merge approval for pull request #%d", taskID, pr)
 		},
 		RerunChecks: func(_ context.Context, taskID string, pr int64, by string) error {
 			fg.mu.Lock()

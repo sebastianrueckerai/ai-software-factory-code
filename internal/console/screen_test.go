@@ -61,8 +61,11 @@ func screenRig(t *testing.T) (*rig, *http.Cookie) {
 		finished("t-done", "done", time.Minute), finished("t-fail", "failed", 2*time.Minute), finished("t-closed", "closed", 3*time.Minute),
 		{Task: kernel.Task{ID: "t-elsewhere", Kind: "agent", Status: "running", Repository: "demo-app/demo-app", Objective: "elsewhere", CreatedAt: now}},
 	}
-	r.approvals.rows[0].CreatedAt = now.Add(-time.Hour)
-	r.approvals.rows[1].CreatedAt = now.Add(-4 * time.Hour)
+	for id, at := range map[int64]time.Time{3: now.Add(-time.Hour), 4: now.Add(-4 * time.Hour)} {
+		q := r.approval(t, id)
+		q.CreatedAt = at
+		r.request(t, q)
+	}
 	return r, ck
 }
 

@@ -161,9 +161,17 @@ func TestMergeApproverReadsTheClass(t *testing.T) {
 	approve := func(t *testing.T, user, class string) (*rig, *httptest.ResponseRecorder) {
 		t.Helper()
 		r, ck, s := seat(t, user, false)
-		q := r.approvals.get(4)
-		q.Spec = json.RawMessage(strings.Replace(string(q.Spec), `"risk_class":"high"`, `"risk_class":"`+class+`"`, 1))
-		r.approvals.rows[slices.IndexFunc(r.approvals.rows, func(o factoryd.ApprovalRequest) bool { return o.ID == 4 })] = q
+		q := r.approval(t, 4)
+		var spec map[string]any
+		if err := json.Unmarshal(q.Spec, &spec); err != nil {
+			t.Fatal(err)
+		}
+		spec["risk_class"] = class
+		var err error
+		if q.Spec, err = json.Marshal(spec); err != nil {
+			t.Fatal(err)
+		}
+		r.request(t, q)
 		r.fg.calls = nil
 		return r, r.do(post("/tasks/t-m/resolve", askForm(s.csrf, 4, factoryd.ActApproveMerge)), ck)
 	}
@@ -206,7 +214,9 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 		t.Helper()
 		r := newRig(t)
 		r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 9, Source: source})
-		r.approvals.rows[1].Spec = json.RawMessage(`{"risk_class":"high","head_sha":"abc123","factory":true}`)
+		q := r.approval(t, 4)
+		q.Spec = json.RawMessage(`{"risk_class":"high","head_sha":"abc123","factory":true}`)
+		r.request(t, q)
 		return r
 	}
 	at := func(s *session, wake bool, decider string) actor {
@@ -240,7 +250,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 			if !errors.As(err, &no) || no.status != http.StatusForbidden || no.msg != "A human approves a factory pull request that carries GitHub commits: record what you found with `attach_analysis`." {
 				t.Fatalf("the agent's approval = %v, want 403 naming the human", err)
 			}
-			if q := r.approvals.get(4); q.Status != "pending" || len(r.fg.calls) != 0 {
+			if q := r.approval(t, 4); q.Status != "pending" || len(r.fg.calls) != 0 {
 				t.Fatalf("request 4 %s, calls %q: want it pending and no call", q.Status, r.fg.calls)
 			}
 		})

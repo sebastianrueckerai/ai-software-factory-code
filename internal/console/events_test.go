@@ -233,8 +233,9 @@ func TestStreamStopsRowsToAFormerWriter(t *testing.T) {
 }
 
 // A Record on the project reaches an open stream as one message: event
-// "event", the row's id, the feed's JSON of the row. A first connect
-// replays nothing (row 1), and another project's row (2) is not sent.
+// "event", the row's id, the feed's JSON of the row. The rig's two merge
+// requests hold rows 1 and 2; a first connect replays nothing (row 3), and
+// another project's row (4) is not sent.
 func TestStreamCarriesARecordedEvent(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
@@ -243,8 +244,8 @@ func TestStreamCarriesARecordedEvent(t *testing.T) {
 	r.events.Record(ctx, kernel.Event{Repository: "demo-app/demo-app", TaskID: "t-d", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: kernel.EventCardRetried, Actor: "alice",
 		Via: kernel.ViaButton, At: at, Detail: map[string]any{"replacement": 9}})
-	want := []string{"id: 3", "event: event",
-		`data: {"id":3,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,"kind":"card_retried","actor":"alice","via":"button","detail":{"replacement":9}}`}
+	want := []string{"id: 5", "event: event",
+		`data: {"id":5,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,"kind":"card_retried","actor":"alice","via":"button","detail":{"replacement":9}}`}
 	if got := nextMessage(t, br); !slices.Equal(got, want) {
 		t.Fatalf("message = %q, want %q", got, want)
 	}
@@ -258,19 +259,19 @@ func TestStreamReplaysAfterLastEventID(t *testing.T) {
 	for _, task := range []string{"t-1", "t-2", "t-3"} {
 		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: task, Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	}
-	_, br := streamOf(t, r, "1")
+	_, br := streamOf(t, r, "3") // after the rig's two request rows and t-1's
 	row := func(id int, task string) []string {
 		return []string{fmt.Sprintf("id: %d", id), "event: event", fmt.Sprintf(
 			`data: {"id":%d,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"%s","issue_number":0,"kind":"card_retried","actor":"alice","via":"button","detail":{}}`, id, task)}
 	}
-	for _, want := range [][]string{row(2, "t-2"), row(3, "t-3")} {
+	for _, want := range [][]string{row(4, "t-2"), row(5, "t-3")} {
 		if got := nextMessage(t, br); !slices.Equal(got, want) {
 			t.Fatalf("replayed %q, want %q", got, want)
 		}
 	}
-	r.events.bus.Publish(r.events.all()[2])
+	r.events.bus.Publish(r.events.all()[4])
 	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-4", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
-	if got, want := nextMessage(t, br), row(4, "t-4"); !slices.Equal(got, want) {
+	if got, want := nextMessage(t, br), row(6, "t-4"); !slices.Equal(got, want) {
 		t.Fatalf("live after the replay %q, want %q", got, want)
 	}
 }
