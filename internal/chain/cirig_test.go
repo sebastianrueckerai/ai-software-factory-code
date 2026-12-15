@@ -415,12 +415,6 @@ func (f *ciFaults) add(method, pattern string, status int, body string, times in
 	f.rules = append(f.rules, &ciFault{method: method, path: pattern, status: status, body: body, left: times})
 }
 
-func (f *ciFaults) clear() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.rules = nil
-}
-
 func (f *ciFaults) RoundTrip(req *http.Request) (*http.Response, error) {
 	f.mu.Lock()
 	var hit *ciFault

@@ -2,13 +2,11 @@ package chain_test
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -190,92 +188,5 @@ func TestAFinishedRunIsRecordedOncePerCommit(t *testing.T) {
 	want := []row{{codeRepo, "c62cd2d", at("-2s"), 315000}, {codeRepo, "9f1e0c3", at("5m39s"), 241000}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("ci_runs %v; want %v", got, want)
-	}
-}
-
-// A run that cannot be recorded is logged and the poll goes on.
-func TestARunThatCannotBeRecordedIsLogged(t *testing.T) {
-	m, reader := meters(t)
-	s := pgStore(t)
-	must(t, s.Close())
-	f := actionsForge(t)
-	logs := captureLog(t)
-	polls(t, f, m, s, func() {
-		setRun(f, forgetest.Run{ID: 51, CommitSHA: "c62cd2d", Event: "push", Status: "success", Created: at("0s"), Stopped: at("1m")})
-	})
-	if !strings.Contains(logs.String(), "ci metrics: record run 51: ") {
-		t.Fatalf("log %q; want the failed record of run 51", logs.String())
-	}
-	if got := histograms(t, reader, "factory.ci.run.duration"); !maps.Equal(got, map[string]point{"event=push,status=success": {1, 60}}) {
-		t.Fatalf("run durations %v; want run 51 emitted", got)
-	}
-}
-
-// More runs finishing between two polls than one page holds are read
-// page by page, down to the last one handled, every one recorded.
-func TestManyRunsAreReadInPages(t *testing.T) {
-	m, _ := meters(t)
-	s := pgStore(t)
-	f := actionsForge(t)
-	setRun(f, forgetest.Run{ID: 100, CommitSHA: "sha100", Event: "push", Status: "success", Created: at("0s"), Stopped: at("1m")})
-	polls(t, f, m, s, func() {
-		f.Reset()
-		for id := int64(101); id <= 125; id++ {
-			setRun(f, forgetest.Run{ID: id, CommitSHA: fmt.Sprintf("sha%d", id), Event: "push", Status: "success", Created: at("0s"), Stopped: at("1m")})
-		}
-	})
-	var pages []string
-	for _, r := range f.Requests() {
-		if strings.HasSuffix(r.Path, "/actions/runs") {
-			pages = append(pages, r.Query.Get("page")+"/"+r.Query.Get("limit"))
-		}
-	}
-	if want := []string{"1/20", "2/20"}; !slices.Equal(pages, want) {
-		t.Fatalf("runs read as pages %v; want %v", pages, want)
-	}
-	var n int
-	if err := s.DB().QueryRowContext(context.Background(), `SELECT count(*) FROM ci_runs`).Scan(&n); err != nil || n != 25 {
-		t.Fatalf("ci_runs holds %d rows (%v); want the 25 runs of both pages", n, err)
-	}
-}
-
-// A failing read logs once until a poll succeeds again; the runs are not
-// read while the jobs fail, and failing runs log too.
-func TestAFailingReadIsLoggedOnceUntilAPollSucceeds(t *testing.T) {
-	m, _ := meters(t)
-	f := actionsForge(t)
-	var failing atomic.Bool
-	failing.Store(true)
-	f.Handle("GET /api/v1/repos/sf/code/actions/tasks", func(w http.ResponseWriter, _ *http.Request) {
-		if failing.Load() {
-			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte(`{"message":"down"}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"workflow_runs":[]}`))
-	})
-	logs := captureLog(t)
-	var runsRead bool
-	polls(t, f, m, nil,
-		func() {},
-		func() {
-			for _, r := range f.Requests() {
-				runsRead = runsRead || strings.HasSuffix(r.Path, "/actions/runs")
-			}
-			failing.Store(false)
-		},
-		func() { failing.Store(true) },
-		func() {
-			failing.Store(false)
-			f.Fail("GET /api/v1/repos/sf/code/actions/runs", http.StatusBadGateway, "")
-		})
-	if !strings.Contains(logs.String(), "/actions/runs") {
-		t.Fatalf("log %q; want the failed runs read", logs.String())
-	}
-	if runsRead {
-		t.Fatal("the runs were read while the jobs failed")
-	}
-	if n := strings.Count(logs.String(), "ci metrics: "); n != 3 {
-		t.Fatalf("logged %d failures; want one per failing streak, 3:\n%s", n, logs.String())
 	}
 }

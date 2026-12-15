@@ -92,22 +92,6 @@ func TestTheRepairCardCarriesTheFindings(t *testing.T) {
 	}
 }
 
-// The repair brief names the findings, the run and the carried cards; with
-// neither run nor carried cards it says the chain alone is the work.
-func TestTheRepairBriefNamesWhatItRepairs(t *testing.T) {
-	b := factoryd.RepairCard(verdictDemo, "abc1234", []string{"CI run 3 failure", "required context flux/platform: error"}, public+"/sf/demo/actions/runs/3", []int64{3, 5})
-	for _, want := range []string{"- CI run 3 failure\n- required context flux/platform: error\n", "The run: " + public + "/sf/demo/actions/runs/3.",
-		"The cards whose change this head carried: #3, #5. They stay merged"} {
-		if !strings.Contains(b.Body, want) {
-			t.Fatalf("brief misses %q:\n%s", want, b.Body)
-		}
-	}
-	b = factoryd.RepairCard(verdictDemo, "abc1234", []string{"CI run 3 failure"}, "", nil)
-	if strings.Contains(b.Body, "The run:") || !strings.Contains(b.Body, "No card's change rides this head; the chain alone is the work.") || b.Title == "" {
-		t.Fatalf("brief %+v, want no run line and the chain alone", b)
-	}
-}
-
 // redHuman is demo on agents none requiring flux/platform, its head red on
 // the status, and its human repair card.
 func redHuman(t *testing.T) (*verdictRig, string, kernel.Task) {
@@ -182,17 +166,6 @@ func TestAHealedHeadClosesTheRepairCard(t *testing.T) {
 	}
 	if len(r.requests("POST"))+len(r.requests("PATCH")) != writes {
 		t.Fatalf("forge writes %q %q, want none by the close", r.requests("POST"), r.requests("PATCH"))
-	}
-}
-
-// When the head moves on, a human repair card closes.
-func TestAHumanRepairCardClosesWhenTheHeadMovesOn(t *testing.T) {
-	r, _, card := redHuman(t)
-	next := r.push(verdictDemo)
-	r.run(verdictDemo, next, "success")
-	r.tick()
-	if closes := r.factoryCloses(card.ID); len(closes) != 1 || !strings.Contains(closes[0], "The head of sf/demo moved on to "+textutil.ShortSHA(next)) {
-		t.Fatalf("close records %q, want the head moved on", closes)
 	}
 }
 

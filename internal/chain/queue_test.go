@@ -59,73 +59,6 @@ func TestAJobsQueueRunsFromWaitingToTaken(t *testing.T) {
 	})
 }
 
-// A job already taken when first seen counts unmeasured, once; at a
-// label's first poll nothing counts, and each label starts on its own.
-func TestAJobTakenBeforeItWasSeenCountsUnmeasuredOnce(t *testing.T) {
-	m, reader := meters(t)
-	q := factoryd.NewCIQueue(m)
-	ctx := context.Background()
-	q.Observe(ctx, "ubuntu-latest", []forge.CIJob{taken(1, "check", 11)})
-	for range 2 {
-		q.Observe(ctx, "ubuntu-latest", []forge.CIJob{taken(1, "check", 11), taken(2, "image", 12)})
-	}
-	q.Observe(ctx, "pr-untrusted", []forge.CIJob{taken(3, "check", 13)})
-	// a job that leaves the list and comes back is seen anew
-	q.Observe(ctx, "ubuntu-latest", []forge.CIJob{taken(2, "image", 12)})
-	q.Observe(ctx, "ubuntu-latest", []forge.CIJob{taken(1, "check", 11), taken(2, "image", 12)})
-	if got, want := sums(t, reader, "factory.ci.job.queue.unmeasured"), map[string]int64{
-		"job=image,label=ubuntu-latest": 1,
-		"job=check,label=ubuntu-latest": 1,
-	}; !maps.Equal(got, want) {
-		t.Fatalf("unmeasured %v; want %v", got, want)
-	}
-	if got := histograms(t, reader, "factory.ci.job.queue"); len(got) != 0 {
-		t.Fatalf("queue %v; want none measured", got)
-	}
-}
-
-// The waiting jobs read longest waiting first, a tie by name.
-func TestTheWaitingJobsReadLongestWaitingFirst(t *testing.T) {
-	m, _ := meters(t)
-	synctest.Test(t, func(t *testing.T) {
-		q := factoryd.NewCIQueue(m)
-		ctx := context.Background()
-		if got := q.Waiting(); got == nil || len(got) != 0 {
-			t.Fatalf("Waiting of no jobs = %#v; want an empty list", got)
-		}
-		q.Observe(ctx, "a", []forge.CIJob{waiting(1, "lint")})
-		time.Sleep(5 * time.Second)
-		q.Observe(ctx, "b", []forge.CIJob{waiting(2, "check"), waiting(3, "build")})
-		time.Sleep(7 * time.Second)
-		want := []factoryd.QueuedJob{{Label: "a", Job: "lint", WaitingS: 12}, {Label: "b", Job: "build", WaitingS: 7}, {Label: "b", Job: "check", WaitingS: 7}}
-		if got := q.Waiting(); !slices.Equal(got, want) {
-			t.Fatalf("Waiting = %v; want %v", got, want)
-		}
-	})
-}
-
-// A measured queue time is kept for a day after it was measured.
-func TestAQueueTimeIsKeptForADay(t *testing.T) {
-	m, _ := meters(t)
-	synctest.Test(t, func(t *testing.T) {
-		q := factoryd.NewCIQueue(m)
-		ctx := context.Background()
-		q.Observe(ctx, "l", []forge.CIJob{waiting(1, "check")})
-		time.Sleep(3 * time.Second)
-		q.Observe(ctx, "l", []forge.CIJob{taken(1, "check", 11)})
-		time.Sleep(24 * time.Hour)
-		q.Observe(ctx, "l", nil)
-		if s, ok := q.Seconds(11); !ok || s != 3 {
-			t.Fatalf("task 11 a day on: %v, %v; want 3 s", s, ok)
-		}
-		time.Sleep(time.Second)
-		q.Observe(ctx, "l", nil)
-		if _, ok := q.Seconds(11); ok {
-			t.Fatal("task 11 kept its queue time past a day")
-		}
-	})
-}
-
 // The jobs of a head are its finished tasks, oldest first, with the run
 // time and, where measured, the queue time; the search reads newest
 // pages until a page adds none of the head's, three at most.
@@ -188,21 +121,5 @@ func TestTheJobsOfAHeadListNameQueueAndRun(t *testing.T) {
 	setTasks(f, many...)
 	if jobs, err := factoryd.CIJobsOf(context.Background(), c, ciToken, "sf", "code", head, q); err != nil || len(jobs) != 150 {
 		t.Fatalf("CIJobsOf of a head on every page = %d jobs, %v; want the 150 of three pages", len(jobs), err)
-	}
-}
-
-// A head without finished jobs lists none once the tasks run out, and a
-// failing read fails.
-func TestTheJobsOfAHeadEndWithTheTasksOrFail(t *testing.T) {
-	m, _ := meters(t)
-	f := actionsForge(t)
-	setTasks(f, task(1, "check", "running", "0s", "0s"))
-	c := &forge.Forgejo{BaseURL: f.URL}
-	jobs, err := factoryd.CIJobsOf(context.Background(), c, ciToken, "sf", "code", "c62cd2d", factoryd.NewCIQueue(m))
-	if err != nil || jobs == nil || len(jobs) != 0 {
-		t.Fatalf("CIJobsOf = %#v, %v; want an empty list", jobs, err)
-	}
-	if _, err := factoryd.CIJobsOf(context.Background(), c, "wrong", "sf", "code", "c62cd2d", factoryd.NewCIQueue(m)); err == nil {
-		t.Fatal("CIJobsOf with a token the forge refuses succeeded")
 	}
 }

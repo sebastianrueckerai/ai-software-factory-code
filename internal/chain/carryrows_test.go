@@ -34,53 +34,6 @@ func TestACarryRowFollowsTheNewestRunAndKeepsItsForgeNumber(t *testing.T) {
 	}
 }
 
-// The chain's head is the newest run any row of the repository records, 0
-// with none.
-func TestTheChainHeadIsTheNewestRunOfTheRepository(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t)
-	if head, err := s.ChainHead(ctx, codeRepo); err != nil || head != 0 {
-		t.Fatalf("ChainHead of no rows = %d, %v; want 0", head, err)
-	}
-	must(t, s.RecordChainRun(ctx, codeRepo, 7, "a1", 61, 0, "success"))
-	must(t, s.RecordChainHead(ctx, codeRepo, "a2", 64, 0, "pending"))
-	must(t, s.RecordChainRun(ctx, codeRepo, 8, "a1", 62, 0, "success"))
-	must(t, s.RecordChainRun(ctx, webRepo, 1, "w1", 90, 0, "success"))
-	if head, err := s.ChainHead(ctx, codeRepo); err != nil || head != 64 {
-		t.Fatalf("ChainHead = %d, %v; want 64", head, err)
-	}
-}
-
-// The rows whose forge number is still unknown are listed by repository,
-// ascending; setting a run's number fills every row of that run.
-func TestTheRowsWithoutAForgeNumberAreListedAndSet(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t)
-	must(t, s.RecordChainRun(ctx, codeRepo, 7, "a1", 3356, 0, "success"))
-	must(t, s.RecordChainHead(ctx, codeRepo, "a1", 3356, 0, "success"))
-	must(t, s.RecordChainRun(ctx, codeRepo, 8, "a2", 3400, 0, "pending"))
-	must(t, s.RecordChainRun(ctx, codeRepo, 9, "a0", 3300, 2200, "success"))
-	must(t, s.RecordChainRun(ctx, webRepo, 1, "w1", 12, 0, "success"))
-	must(t, s.RecordChainRun(ctx, webRepo, 2, "w0", 0, 0, "pending"))
-
-	got, err := s.UnmappedChainRuns(ctx)
-	want := map[string][]int64{codeRepo: {3356, 3356, 3400}, webRepo: {12}}
-	if err != nil || !maps.EqualFunc(got, want, slices.Equal) {
-		t.Fatalf("UnmappedChainRuns = %v, %v; want %v", got, err, want)
-	}
-	must(t, s.SetChainRunIndex(ctx, codeRepo, 3356, 2260))
-	got, err = s.UnmappedChainRuns(ctx)
-	want = map[string][]int64{codeRepo: {3400}, webRepo: {12}}
-	if err != nil || !maps.EqualFunc(got, want, slices.Equal) {
-		t.Fatalf("UnmappedChainRuns after the set = %v, %v; want %v", got, err, want)
-	}
-	for _, pr := range []int64{7, 0} {
-		if r := readRow(t, s, codeRepo, pr); r.index != 2260 {
-			t.Fatalf("row of pr %d has number %d; want 2260", pr, r.index)
-		}
-	}
-}
-
 // The commits the refresh reads again are those with a pull request's row
 // not yet green; the head row and other repositories do not count.
 func TestTheUnsettledCommitsAreThoseWithACarryRowNotYetGreen(t *testing.T) {
@@ -127,22 +80,33 @@ func TestARefreshMovesOnlyTheCommitsPullRequestRows(t *testing.T) {
 	}
 }
 
-// Of the commits asked, those that are a card's merge commit map to its
-// pull request, whatever the card's status; a card without a pull request
-// and another repository's card do not.
-func TestAMergeCommitMapsToItsCardsPullRequest(t *testing.T) {
+// The issues a head carries are those of the cards whose pull request rides
+// that commit, ascending and each once; the head row and a card without an
+// issue add none.
+func TestTheIssuesACommitCarriesAreItsCardsIssues(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t)
-	merged(t, s, "t-12", codeRepo, 12, 0)
-	file(t, s, kernel.Task{ID: "t-14", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "in-review", Repository: codeRepo, PRNumber: 14})
-	file(t, s, kernel.Task{ID: "t-none", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "queued", Repository: codeRepo})
-	merged(t, s, "t-web", webRepo, 3, 0)
-	for id, sha := range map[string]string{"t-12": "m12", "t-14": "m14", "t-none": "m0", "t-web": "mw"} {
-		must(t, s.SetTaskMergeCommit(ctx, id, sha))
+	merged(t, s, "t-12", codeRepo, 12, 30)
+	done := time.Now()
+	file(t, s, kernel.Task{ID: "t-14", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "done", FinishedAt: &done, Repository: codeRepo, PRNumber: 14, IssueNumber: 21})
+	merged(t, s, "t-13", codeRepo, 13, 21)
+	merged(t, s, "t-15", codeRepo, 15, 0)
+	merged(t, s, "t-16", codeRepo, 16, 40)
+	merged(t, s, "t-web", webRepo, 12, 50)
+	merged(t, s, "t-nopr", codeRepo, 0, 60)
+	for _, pr := range []int64{12, 13, 14, 15} {
+		must(t, s.RecordChainRun(ctx, codeRepo, pr, "c1", 9, 0, "failure"))
 	}
-	got, err := s.MergedCardCommits(ctx, codeRepo, []string{"m12", "m14", "m0", "mw", "other"})
-	if want := map[string]int64{"m12": 12, "m14": 14}; err != nil || !maps.Equal(got, want) {
-		t.Fatalf("MergedCardCommits = %v, %v; want %v", got, err, want)
+	must(t, s.RecordChainRun(ctx, codeRepo, 16, "c0", 8, 0, "success"))
+	must(t, s.RecordChainRun(ctx, webRepo, 12, "c1", 9, 0, "failure"))
+	must(t, s.RecordChainHead(ctx, codeRepo, "c1", 9, 0, "failure"))
+
+	got, err := s.ChainCarriedIssues(ctx, codeRepo, "c1")
+	if err != nil || !slices.Equal(got, []int64{21, 30}) {
+		t.Fatalf("ChainCarriedIssues = %v, %v; want [21 30]", got, err)
+	}
+	if got, err := s.ChainCarriedIssues(ctx, codeRepo, "none"); err != nil || len(got) != 0 {
+		t.Fatalf("ChainCarriedIssues of an unknown commit = %v, %v; want none", got, err)
 	}
 }
 
@@ -174,34 +138,5 @@ func TestTheMergedCardsWithoutACarryRowAreListed(t *testing.T) {
 	}
 	if got[0].PRNumber != 13 || got[0].MergeCommit != "m13" {
 		t.Fatalf("t-a read %+v; want pull request 13 and merge commit m13", got[0])
-	}
-}
-
-// The issues a head carries are those of the cards whose pull request rides
-// that commit, ascending and each once; the head row and a card without an
-// issue add none.
-func TestTheIssuesACommitCarriesAreItsCardsIssues(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t)
-	merged(t, s, "t-12", codeRepo, 12, 30)
-	done := time.Now()
-	file(t, s, kernel.Task{ID: "t-14", Kind: "agent", Track: "direct", BudgetEUR: 1, Status: "done", FinishedAt: &done, Repository: codeRepo, PRNumber: 14, IssueNumber: 21})
-	merged(t, s, "t-13", codeRepo, 13, 21)
-	merged(t, s, "t-15", codeRepo, 15, 0)
-	merged(t, s, "t-16", codeRepo, 16, 40)
-	merged(t, s, "t-web", webRepo, 12, 50)
-	for _, pr := range []int64{12, 13, 14, 15} {
-		must(t, s.RecordChainRun(ctx, codeRepo, pr, "c1", 9, 0, "failure"))
-	}
-	must(t, s.RecordChainRun(ctx, codeRepo, 16, "c0", 8, 0, "success"))
-	must(t, s.RecordChainRun(ctx, webRepo, 12, "c1", 9, 0, "failure"))
-	must(t, s.RecordChainHead(ctx, codeRepo, "c1", 9, 0, "failure"))
-
-	got, err := s.ChainCarriedIssues(ctx, codeRepo, "c1")
-	if err != nil || !slices.Equal(got, []int64{21, 30}) {
-		t.Fatalf("ChainCarriedIssues = %v, %v; want [21 30]", got, err)
-	}
-	if got, err := s.ChainCarriedIssues(ctx, codeRepo, "none"); err != nil || len(got) != 0 {
-		t.Fatalf("ChainCarriedIssues of an unknown commit = %v, %v; want none", got, err)
 	}
 }

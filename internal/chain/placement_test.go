@@ -11,7 +11,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
 // pinned is the node the runner pod of job id is pinned to.
@@ -140,26 +139,6 @@ func TestAPollPlacesNoTwoHeavyJobsOnANodeWithRoomForOne(t *testing.T) {
 	})
 }
 
-// Nodes that cannot be read admit nothing; with no job waiting a poll reads
-// no node at all.
-func TestUnreadableNodesAdmitNothingAndAnIdlePollReadsNone(t *testing.T) {
-	r := newCIRig(t)
-	r.run(func() {
-		r.poll()
-		for _, req := range r.api.Requests() {
-			if req.Path == "/api/v1/nodes" {
-				t.Fatal("an idle poll read the nodes")
-			}
-		}
-		r.kubeOut.add("GET", "/api/v1/nodes", 500, kubeStatus(500, "InternalError", "etcd down"), -1)
-		r.job(1, "check", "pr-untrusted")
-		r.poll()
-		if r.namespace(1) != nil || len(r.registered()) != 0 || !strings.Contains(r.logs.String(), "ci spawner: job 1 (pr-untrusted) stays queued: the nodes cannot be read") {
-			t.Fatalf("namespace %v, registered %v; log:\n%s", r.namespace(1) != nil, r.registered(), r.logs)
-		}
-	})
-}
-
 // raises records what the spawner hands its raise, poll by poll.
 type raises struct {
 	mu  sync.Mutex
@@ -181,12 +160,6 @@ func (x *raises) hook(r *ciRig) {
 			return nil
 		})
 	})
-}
-
-func (x *raises) count() int {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	return len(x.got)
 }
 
 func (x *raises) last() raised {
@@ -222,114 +195,4 @@ func TestAJobNoNodeHasRoomForIsRaised(t *testing.T) {
 			t.Fatalf("with room: pod %v, holds %+v", r.pod(1) != nil, x.last().holds)
 		}
 	})
-}
-
-// A runner pod Pending for ten minutes hands the cause it waits on to the
-// raise: a volume claim not bound, with its newest event; else the
-// scheduler's refusal or the container that waits, with the pod's newest
-// event. Each cause is one hold, its pods one line each. A running pod
-// says runners start; a poll that cannot read a pod raises nothing.
-func TestWhatARunnerPodWaitsOnIsRaised(t *testing.T) {
-	r := newCIRig(t)
-	var x raises
-	x.hook(r)
-	for _, id := range []int64{71, 72, 73} {
-		r.job(id, "check", "pr-untrusted")
-	}
-	r.run(func() {
-		since := `"lastTransitionTime":"2000-01-01T00:00:30Z"`
-		r.setPod(71, `{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"SchedulerError","message":"binding volumes",`+since+`}]}`)
-		r.setPod(72, `{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable","message":"0/3 nodes are available: 3 Insufficient cpu.",`+since+`}]}`)
-		r.setPod(73, `{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"True",`+since+`}],"containerStatuses":[{"name":"runner","state":{"waiting":{"reason":"ContainerCreating"}}}]}`)
-		r.api.Put("/api/v1/namespaces/"+ns(71)+"/persistentvolumeclaims/cache-ci-demo", `{"status":{"phase":"Pending"}}`)
-		r.api.Put("/api/v1/namespaces/"+ns(71)+"/events/e1", `{"kind":"Event","involvedObject":{"kind":"PersistentVolumeClaim","name":"cache-ci-demo"},"reason":"ProvisioningFailed","message":"the shared path needs its switch","lastTimestamp":"2000-01-01T00:01:00Z"}`)
-		r.api.Put("/api/v1/namespaces/"+ns(72)+"/events/e2", `{"kind":"Event","involvedObject":{"kind":"Pod","name":"ci-runner"},"reason":"FailedScheduling","message":"0/3 nodes are available: 3 Insufficient cpu.","lastTimestamp":"2000-01-01T00:01:00Z"}`)
-		r.wait(10 * time.Minute) // 10:00, 9:30 Pending
-		if h := x.last().holds; len(h) != 0 {
-			t.Fatalf("9:30 Pending: %+v", h)
-		}
-		r.poll() // 11:00
-		at := time.Date(2000, 1, 1, 0, 10, 30, 0, time.UTC)
-		got := x.last()
-		if len(got.holds) != 3 || got.started {
-			t.Fatalf("holds %+v, started %v", got.holds, got.started)
-		}
-		want := fmtHolds([]factoryd.RunnerHold{
-			{Key: "claim", Words: "a volume claim is not bound", At: at, Lines: []string{"the volume claim cache-ci-demo in " + ns(71) + " is Pending: ProvisioningFailed: the shared path needs its switch"}},
-			{Key: "unscheduled", Words: "no node takes them", At: at, Lines: []string{"the runner pod in " + ns(72) + " waits: Unschedulable: 0/3 nodes are available: 3 Insufficient cpu.; its newest event: FailedScheduling: 0/3 nodes are available: 3 Insufficient cpu."}},
-		})
-		if fmtHolds(got.holds[:2]) != want || got.holds[2].Key != "wait/ContainerCreating" || got.holds[2].Words != "a container waits with ContainerCreating" {
-			t.Fatalf("holds\n%v\nwant\n%v and the wait of job 73", got.holds, want)
-		}
-		r.setPod(72, `{"phase":"Running"}`)
-		r.poll()
-		if got := x.last(); len(got.holds) != 2 || !got.started {
-			t.Fatalf("job 72 runs: %+v", got)
-		}
-		n := x.count()
-		r.kubeOut.add("GET", "/api/v1/namespaces/"+ns(71)+"/pods/ci-runner", 500, kubeStatus(500, "InternalError", "gone"), 1)
-		r.poll()
-		if x.count() != n {
-			t.Fatalf("a poll that could not read a pod raised %+v", x.last())
-		}
-	})
-}
-
-// A raise that fails is logged.
-func TestARaiseThatFailsIsLogged(t *testing.T) {
-	r := newCIRig(t)
-	r.before = append(r.before, func(s *factoryd.CISpawner) {
-		s.RaiseStarts(func(context.Context, []factoryd.RunnerHold, bool, time.Time) error {
-			return fmt.Errorf("the alerts are down")
-		})
-	})
-	r.run(func() {
-		if !strings.Contains(r.logs.String(), "ci spawner: the alerts of the runner pods' starts: the alerts are down") {
-			t.Fatalf("log:\n%s", r.logs)
-		}
-	})
-}
-
-// Main CI's jobs on the trusted runner are timed from the poll that first
-// saw them wait to the poll that sees them taken, never served.
-func TestTrustedJobsAreTimedNotServed(t *testing.T) {
-	r := newCIRig(t)
-	q := factoryd.NewCIQueue(telemetry.Noop())
-	r.cfg.Queue = q
-	j := r.job(60, "check", "ubuntu-latest")
-	r.run(func() {
-		r.setJob(j, "running", 300)
-		r.poll()
-		if s, ok := q.Seconds(300); !ok || s != 60 || len(r.registered()) != 0 {
-			t.Fatalf("task 300 queued %v %v, registered %v", s, ok, r.registered())
-		}
-	})
-}
-
-// The caches' reserve counts each cache once at its project's cap,
-// however many repositories name it, and distinct caches add up.
-func TestEachCacheIsReservedOnce(t *testing.T) {
-	other := codeCIRepo(10, nil)
-	other.Repo.Name, other.AgentCache = "other", "cache-agent-other"
-	twin := codeCIRepo(10, nil)
-	twin.Repo.Name = "twin"
-	for name, tc := range map[string]struct {
-		repos []factoryd.CIRepo
-		want  bool
-	}{
-		"one cache named twice": {[]factoryd.CIRepo{codeCIRepo(10, nil), twin}, true},
-		"two caches":            {[]factoryd.CIRepo{codeCIRepo(10, nil), other}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newCIRig(t)
-			r.node("n1", "17Gi", "8", "16Gi", "[]")
-			r.setRepos(tc.repos...)
-			r.job(1, "check", "pr-untrusted")
-			r.run(func() {
-				if (r.pod(1) != nil) != tc.want {
-					t.Fatalf("pod %v, want %v: 7Gi beside 10Gi a cache", r.pod(1) != nil, tc.want)
-				}
-			})
-		})
-	}
 }

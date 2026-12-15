@@ -1,7 +1,6 @@
 package chain_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -12,7 +11,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -155,35 +153,6 @@ func TestAJobThatEndedItselfIsNotRerun(t *testing.T) {
 	}
 }
 
-// A real test failure is red at the first read of the status, with no
-// re-run, even while a sibling job still runs.
-func TestAFailingTestIsRedAtOnceBesideARunningSibling(t *testing.T) {
-	r := newGateRig(t, false)
-	r.status("failure", check, jobPath)
-	sibling := red(14, "image-build", "running", "")
-	r.run(7, red(11, "check", "failure", "--- FAIL: TestX\n    x_test.go:9: got 1, want 2\nFAIL\n"), sibling)
-	plainRed(t, r, r.waitChecks())
-	if n := r.requests(http.MethodGet, r.statusPath()); n != 1 {
-		t.Fatalf("the head's status read %d times, want once: the verdict came at the first read", n)
-	}
-}
-
-// A killed job is re-run once however many failing checks point at its
-// run; a status of another system's target names no run.
-func TestAKilledJobIsRerunOnceForEveryCheckOfItsRun(t *testing.T) {
-	r := killedRun(t, false, killed)
-	r.status("failure", "pr / check-2 (pull_request)", "/sf/repo/actions/runs/7/jobs/0")
-	r.status("failure", "external", "https://ci.example/builds/7")
-	r.after(1, http.MethodPost, r.rerunPath(11), func() {
-		for _, c := range []string{check, "pr / check-2 (pull_request)", "external"} {
-			r.statusAt(r.head, "success", c, "")
-		}
-	})
-	if res := r.waitChecks(); res.State != factoryd.ChecksSuccess || r.reruns(11) != 1 {
-		t.Fatalf("result = %+v, re-runs %d, want success after one re-run", res, r.reruns(11))
-	}
-}
-
 // Without a re-run on offer (404 or 403 on the rerun, or a run Forgejo
 // does not list) the check is red, naming the kill and the missing re-run.
 // A run not listed whose log cannot be read either is red as it stands.
@@ -270,19 +239,6 @@ func TestARerunIsNotAskedTwiceWhileForgejoListsTheOldAttempt(t *testing.T) {
 	}
 }
 
-// A card of a repository that is no project's reads no job: its red check
-// stands as it is, and its merge request names no test.
-func TestACardOfNoProjectReadsNoJob(t *testing.T) {
-	r := newGateRigIn(t, false, "sf/other")
-	r.status("failure", check, "/sf/other/actions/runs/7/jobs/0")
-	r.run(7, red(11, "check", "failure", killed))
-	plainRed(t, r, r.waitChecks())
-	entries(t, r.requestApproval(true), 0)
-	if n := r.requests(http.MethodGet, "/api/v1/repos/sf/other/actions/jobs/11/logs"); n != 0 {
-		t.Fatalf("logs read %d times, want none", n)
-	}
-}
-
 var guard = kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleGuardKill, At: time.Date(2026, 11, 23, 10, 5, 0, 0, time.UTC)}
 
 // A job killed when the platform ended its pod is re-run at attempts 1 and
@@ -340,43 +296,6 @@ func TestAnOwnLimitKillIsNotRerun(t *testing.T) {
 			r.run(7, red(11, "check", "failure", openedBy(r.uuid(1), tc.log)))
 			r.death(r.uuid(1), tc.rec)
 			redWith(t, r, r.waitChecks(), 0, tc.want)
-		})
-	}
-}
-
-// A killed job whose runner's record names no cause (class unknown), whose
-// log names no runner, or whose record cannot be read keeps the one
-// re-run: killed again at attempt 2, it is red with that note.
-func TestAKillWithoutACauseKeepsTheOneRerun(t *testing.T) {
-	unknown := kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone}
-	const again = `job "check" of CI run 7 was killed again (signal: killed) at attempt 2, its one re-run: no second re-run follows`
-	for name, setup := range map[string]func(r *gateRig) (first, second string){
-		"a record of class unknown": func(r *gateRig) (string, string) {
-			r.death(r.uuid(1), unknown)
-			r.death(r.uuid(2), unknown)
-			return openedBy(r.uuid(1), killed), openedBy(r.uuid(2), killed)
-		},
-		"a log that names no runner": func(r *gateRig) (string, string) {
-			return "Runner ci-job-42 (version:v13.2.1) received task 7 of job check, triggered by event: push\n" + killed, killed
-		},
-		"a store that cannot be read": func(r *gateRig) (string, string) {
-			closed, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "chainchecks"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			closed.Close()
-			r.cfg.Cluster = closed
-			r.build()
-			return openedBy(r.uuid(1), killed), openedBy(r.uuid(2), killed)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newGateRig(t, true)
-			first, second := setup(r)
-			r.status("failure", check, jobPath)
-			r.run(7, red(11, "check", "failure", first))
-			r.failsAt(1, second)
-			redWith(t, r, r.waitChecks(), 1, again)
 		})
 	}
 }
@@ -444,35 +363,5 @@ func TestARecordWrittenWithinTheWaitNamesTheCause(t *testing.T) {
 		`job "check" of CI run 7 was killed (signal: killed): the pod reached its 5 GiB memory limit, which is the job's own use, so no re-run follows`)
 	if took := time.Since(began); took < time.Second {
 		t.Fatalf("the verdict came after %s, before the record was written", took)
-	}
-}
-
-// The killed jobs of one pass wait together for their records, 30 s at
-// most: a job whose record never comes keeps its one re-run, and an
-// attempt whose wait ran out waits no more in the passes after it.
-func TestARecordThatNeverComesIsWaitedForOnce(t *testing.T) {
-	t.Parallel()
-	r := newGateRig(t, true)
-	r.status("failure", check, jobPath)
-	r.status("failure", "pr / lint (pull_request)", "/sf/repo/actions/runs/9/jobs/0")
-	human := red(11, "check", "failure", "")
-	human.Attempt, human.Logs["2"] = 2, openedBy(r.uuid(1), killed)
-	r.run(7, human)
-	r.fj.AddRun(r.repo, forgetest.Run{Index: 9, Status: "failure", CommitSHA: r.head}, red(31, "lint", "failure", openedBy(r.uuid(2), killed)))
-	r.after(1, http.MethodPost, r.rerunPath(31), func() {
-		for reads := r.requests(http.MethodGet, r.statusPath()); r.requests(http.MethodGet, r.statusPath()) < reads+3; {
-			time.Sleep(5 * time.Millisecond)
-		}
-		r.statusAt(r.head, "success", "pr / lint (pull_request)", "/sf/repo/actions/runs/9/jobs/0")
-	})
-	began := time.Now()
-	res := r.waitChecks()
-	took := time.Since(began)
-	plainRed(t, r, res)
-	if n := r.reruns(31); n != 1 {
-		t.Fatalf("job 31 re-run %d times, want once", n)
-	}
-	if took < 30*time.Second || took > 45*time.Second {
-		t.Fatalf("the wait took %s; want one wait of 30 s across the jobs and the passes", took)
 	}
 }

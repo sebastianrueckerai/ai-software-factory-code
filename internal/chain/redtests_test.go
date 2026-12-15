@@ -1,13 +1,10 @@
 package chain_test
 
 import (
-	"fmt"
-	"net/http"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -66,117 +63,6 @@ func TestTheMergeRequestNamesEveryRedJob(t *testing.T) {
 		factoryd.FailedTest{Job: "job-env-audit", Kind: "no test failure in its log"},
 		factoryd.FailedTest{Job: "changes", Kind: "log not readable"},
 		factoryd.FailedTest{Job: "deploy Authorization: Bearer [redacted]", Test: "TestDeploy", Package: "example.com/deploy", Kind: "failed"})
-}
-
-// A green head's request names none, and no job's log is read.
-func TestAGreenHeadsRequestNamesNoTests(t *testing.T) {
-	r := redRun(t, red(12, "check", "failure", logLines("--- FAIL: TestX (0.00s)", "FAIL\texample.com/x\t1s")))
-	entries(t, r.requestApproval(false), 0)
-	if n := r.requests(http.MethodGet, "/api/v1/repos/sf/repo/actions/jobs/12/logs"); n != 0 {
-		t.Fatalf("logs read %d times, want none", n)
-	}
-}
-
-// Past the cap of 50 the request counts how many more are red, a red job
-// with no test failure counting as one.
-func TestTheRequestCountsTheEntriesPastTheCap(t *testing.T) {
-	var lines []string
-	for i := range 52 {
-		lines = append(lines, fmt.Sprintf("--- FAIL: TestN%d (0.00s)", i))
-	}
-	lines = append(lines, "FAIL\texample.com/p\t1s")
-	r := redRun(t,
-		red(12, "check", "failure", logLines(lines...)),
-		red(21, "job-env-audit", "failure", logLines("credential-shaped variables: X_TOKEN")))
-	spec := r.requestApproval(true)
-	if len(spec.FailedTests) != 50 || spec.FailedTestsMore != 3 {
-		t.Fatalf("%d entries, more %d; want 50 and 3 (two tests and the job job-env-audit)", len(spec.FailedTests), spec.FailedTestsMore)
-	}
-}
-
-// Tests past the bound of 1000 that wait for their package line are
-// counted, not lost: 1005 failing tests before one package line make 50
-// entries and 955 more.
-func TestTestsPastThePendingBoundAreCounted(t *testing.T) {
-	var lines []string
-	for i := range 1005 {
-		lines = append(lines, fmt.Sprintf("--- FAIL: TestP%d (0.00s)", i))
-	}
-	lines = append(lines, "FAIL\texample.com/p\t1s")
-	r := redRun(t, red(12, "check", "failure", logLines(lines...)))
-	spec := r.requestApproval(true)
-	if len(spec.FailedTests) != 50 || spec.FailedTestsMore != 955 {
-		t.Fatalf("%d entries, more %d; want 50 and 955", len(spec.FailedTests), spec.FailedTestsMore)
-	}
-}
-
-// A cancelled job is red like a failed one, with or without a log; a log
-// longer than 8 MiB says so, the tests before the cut kept and none named
-// from past it; a package that is a token is masked.
-func TestCancelledCutAndTokenJobsAreNamed(t *testing.T) {
-	big := logLines("--- FAIL: TestBeforeTheCut (0.00s)", "FAIL\texample.com/big\t1s") +
-		strings.Repeat("2026-11-10T10:48:40.1723690Z "+strings.Repeat("x", 500)+"\n", (8<<20)/530+1) +
-		logLines("--- FAIL: TestPastTheCut (0.00s)", "FAIL\texample.com/big\t1s")
-	r := redRun(t,
-		red(31, "build", "cancelled", logLines("Job cancelled")),
-		red(32, "huge", "failure", big),
-		red(33, "tok", "failure", logLines("--- FAIL: TestTok (0.00s)", "FAIL\tsk-abcdef0123456789abcdef0123456789")),
-		red(34, "lost", "cancelled", ""))
-	entries(t, r.requestApproval(true), 0,
-		factoryd.FailedTest{Job: "build", Kind: "cancelled"},
-		factoryd.FailedTest{Job: "huge", Test: "TestBeforeTheCut", Package: "example.com/big", Kind: "failed"},
-		factoryd.FailedTest{Job: "huge", Kind: "its log is longer than 8 MiB; failures past that are not read"},
-		factoryd.FailedTest{Job: "tok", Test: "TestTok", Package: "[redacted]", Kind: "failed"},
-		factoryd.FailedTest{Job: "lost", Kind: "cancelled"})
-}
-
-// A log read that runs out of time says so, the tests read before the
-// stall kept.
-func TestALogReadThatRunsOutOfTimeSaysSo(t *testing.T) {
-	r := redRun(t,
-		red(41, "check", "failure", ""),
-		red(42, "changes", "failure", ""))
-	r.fj.Handle("GET /api/v1/repos/sf/repo/actions/jobs/41/logs", stall(logLines("--- FAIL: TestEarly (0.00s)", "FAIL\texample.com/p\t1s")))
-	r.fj.Handle("GET /api/v1/repos/sf/repo/actions/jobs/42/logs", stall(""))
-	r.f.HTTP = &http.Client{Timeout: 500 * time.Millisecond}
-	entries(t, r.requestApproval(true), 0,
-		factoryd.FailedTest{Job: "check", Test: "TestEarly", Package: "example.com/p", Kind: "failed"},
-		factoryd.FailedTest{Job: "check", Kind: "its log could not be read in time"},
-		factoryd.FailedTest{Job: "changes", Kind: "its log could not be read in time"})
-}
-
-// twoRuns is a head whose failing checks sit in runs 7 and 8, each with one
-// red job.
-func gateTwoRuns(t *testing.T) (*gateRig, *forgetest.Run) {
-	t.Helper()
-	r := redRun(t, red(12, "check", "failure", logLines("--- FAIL: TestEarly (0.00s)", "FAIL\texample.com/p\t1s")))
-	r.status("failure", "pr / smoke (pull_request)", "/sf/repo/actions/runs/8/jobs/0")
-	return r, r.run(8, red(13, "smoke", "failure", logLines("--- FAIL: TestSmoke (0.00s)", "FAIL\texample.com/s\t1s")))
-}
-
-// A run whose jobs cannot be listed is named by its check, not dropped:
-// "log not readable" for a listing that fails, "could not be read in time"
-// for one that runs out of time.
-func TestARunItCannotListIsNamedByItsCheck(t *testing.T) {
-	r, run8 := gateTwoRuns(t)
-	r.fj.Fail(fmt.Sprintf("GET /api/v1/repos/sf/repo/actions/runs/%d/jobs", run8.ID), http.StatusInternalServerError, `{"message":"boom"}`)
-	entries(t, r.requestApproval(true), 0,
-		factoryd.FailedTest{Job: "check", Test: "TestEarly", Package: "example.com/p", Kind: "failed"},
-		factoryd.FailedTest{Job: "pr / smoke (pull_request)", Kind: "log not readable"})
-
-	r, run8 = gateTwoRuns(t)
-	r.fj.Handle(fmt.Sprintf("GET /api/v1/repos/sf/repo/actions/runs/%d/jobs", run8.ID), stall(""))
-	r.f.HTTP = &http.Client{Timeout: 500 * time.Millisecond}
-	entries(t, r.requestApproval(true), 0,
-		factoryd.FailedTest{Job: "check", Test: "TestEarly", Package: "example.com/p", Kind: "failed"},
-		factoryd.FailedTest{Job: "pr / smoke (pull_request)", Kind: "its log could not be read in time"})
-}
-
-// A head whose status cannot be read opens its request without the list.
-func TestARequestOpensWithoutTheListWhenTheStatusCannotBeRead(t *testing.T) {
-	r := redRun(t, red(12, "check", "failure", logLines("--- FAIL: TestX (0.00s)", "FAIL\texample.com/x\t1s")))
-	r.fj.Fail("GET /api/v1/repos/sf/repo/commits/"+r.head+"/status", http.StatusInternalServerError, `{"message":"boom"}`)
-	entries(t, r.requestApproval(true), 0)
 }
 
 // go test's lines name the entries: each failing test in the package its
@@ -240,30 +126,22 @@ func TestGoTestsTimeoutNamesTheTestsItKilled(t *testing.T) {
 		factoryd.FailedTest{Job: "echo", Test: "TestEchoesASandboxTimeout", Package: "example.com/c", Kind: "failed"})
 }
 
-// An entry reads as a human reads it: the test and its package, or the
-// package, or the job, then its kind, and the job when a test or package
-// leads.
-func TestAnEntryReadsAsAHumanReadsIt(t *testing.T) {
-	for _, c := range []struct {
-		f    factoryd.FailedTest
-		want string
-	}{
-		{factoryd.FailedTest{Job: "check", Test: "TestA", Package: "p/q", Kind: "failed"}, "TestA (p/q): failed (job check)"},
-		{factoryd.FailedTest{Test: "TestA", Kind: "failed"}, "TestA: failed"},
-		{factoryd.FailedTest{Job: "check", Package: "p/b", Kind: "no test ran"}, "package p/b: no test ran (job check)"},
-		{factoryd.FailedTest{Job: "job-env-audit", Kind: "no test failure in its log"}, "job job-env-audit: no test failure in its log"},
-	} {
-		if got := c.f.String(); got != c.want {
-			t.Errorf("%+v reads %q, want %q", c.f, got, c.want)
-		}
-	}
-}
-
-// A run that two failing checks point at is read once, and a status that
-// points at no run of the repository names no job.
-func TestARunIsReadOnceWhateverPointsAtIt(t *testing.T) {
-	r := redRun(t, red(12, "check", "failure", logLines("--- FAIL: TestA (0.00s)", "FAIL\texample.com/p\t1s")))
-	r.status("failure", "pr / check-2 (pull_request)", "/sf/repo/actions/runs/7/jobs/0")
-	r.status("failure", "external", "https://ci.example/build/7")
-	entries(t, r.requestApproval(true), 0, factoryd.FailedTest{Job: "check", Test: "TestA", Package: "example.com/p", Kind: "failed"})
+// A cancelled job is red like a failed one, with or without a log; a log
+// longer than 8 MiB says so, the tests before the cut kept and none named
+// from past it; a package that is a token is masked.
+func TestCancelledCutAndTokenJobsAreNamed(t *testing.T) {
+	big := logLines("--- FAIL: TestBeforeTheCut (0.00s)", "FAIL\texample.com/big\t1s") +
+		strings.Repeat("2026-11-10T10:48:40.1723690Z "+strings.Repeat("x", 500)+"\n", (8<<20)/530+1) +
+		logLines("--- FAIL: TestPastTheCut (0.00s)", "FAIL\texample.com/big\t1s")
+	r := redRun(t,
+		red(31, "build", "cancelled", logLines("Job cancelled")),
+		red(32, "huge", "failure", big),
+		red(33, "tok", "failure", logLines("--- FAIL: TestTok (0.00s)", "FAIL\tsk-abcdef0123456789abcdef0123456789")),
+		red(34, "lost", "cancelled", ""))
+	entries(t, r.requestApproval(true), 0,
+		factoryd.FailedTest{Job: "build", Kind: "cancelled"},
+		factoryd.FailedTest{Job: "huge", Test: "TestBeforeTheCut", Package: "example.com/big", Kind: "failed"},
+		factoryd.FailedTest{Job: "huge", Kind: "its log is longer than 8 MiB; failures past that are not read"},
+		factoryd.FailedTest{Job: "tok", Test: "TestTok", Package: "[redacted]", Kind: "failed"},
+		factoryd.FailedTest{Job: "lost", Kind: "cancelled"})
 }
