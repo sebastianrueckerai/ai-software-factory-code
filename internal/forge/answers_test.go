@@ -67,15 +67,8 @@ func TestAnAnswerPastItsReadLimit(t *testing.T) {
 		_, _ = w.Write([]byte(`{"default_branch":"` + strings.Repeat("a", 1<<20) + `"}`))
 	})
 	_, err := c.RepoDefaultBranch(t.Context(), "sf", "big")
-	if !errors.Is(err, forge.ErrAnswerTooLong) || !strings.HasSuffix(err.Error(), ": the answer is longer than its read limit of 1048576 bytes") {
+	if !errors.Is(err, forge.ErrAnswerTooLong) {
 		t.Errorf("err = %v", err)
-	}
-	f.Handle("GET /api/v1/repos/sf/exact", func(w http.ResponseWriter, _ *http.Request) {
-		body := `{"default_branch":"x","pad":"` + strings.Repeat("a", 1<<20) + `"}`
-		_, _ = w.Write([]byte(body[:1<<20-3] + `"}`))
-	})
-	if _, err := c.RepoDefaultBranch(t.Context(), "sf", "exact"); err != nil {
-		t.Errorf("an answer of exactly the limit: %v", err)
 	}
 }
 

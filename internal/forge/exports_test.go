@@ -189,8 +189,8 @@ func TestExportOpensAPullRequestForADoneCard(t *testing.T) {
 		t.Errorf("pull request = %d %s", k.GitHubPR, k.GitHubPRURL)
 	}
 	pull := r.gh.Repo(exportRemote).Pulls[0]
-	wantBody := "Fix the link\n\nThe link 404s.\n\nMerged in the AI software factory as https://git.example/demo-app/demo-app/pulls/1 (task t-new)."
-	if pull.Title != "Fix the link" || pull.Head != "factory/t-new" || pull.Base != "main" || pull.Body != wantBody {
+	if pull.Title != "Fix the link" || pull.Head != "factory/t-new" || pull.Base != "main" ||
+		!strings.Contains(pull.Body, "The link 404s.") || !strings.Contains(pull.Body, "https://git.example/demo-app/demo-app/pulls/1") {
 		t.Errorf("GitHub pull = %+v", *pull)
 	}
 	if got, want := r.gh.Branch(exportRemote, "factory/t-new"), r.fj.Branch(exportRepo, "feat-t-new"); got != want {

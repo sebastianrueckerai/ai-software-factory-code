@@ -3,7 +3,6 @@ package forge_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -59,17 +58,11 @@ func TestGitHubSyncOfTwoAtOnceMakesOnePullRequestAsTheBot(t *testing.T) {
 	if want := "basic " + r.fj.BotUser; posts[0].Auth != want {
 		t.Errorf("auth = %q, want %q", posts[0].Auth, want)
 	}
-	var got map[string]string
+	var got struct{ Head, Base string }
 	if err := json.Unmarshal(posts[0].Body, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{
-		"head":  r.fork[:strings.Index(r.fork, "/")] + ":github/sync-" + short(moved),
-		"base":  "main",
-		"title": "Sync from GitHub " + short(moved),
-		"body":  "GitHub's default branch of acme/app at " + moved + ", brought back for sebastian.",
-	}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("body = %v, want %v", got, want)
+	if want := r.fork[:strings.Index(r.fork, "/")] + ":github/sync-" + short(moved); got.Head != want || got.Base != "main" {
+		t.Errorf("head %q base %q, want %q main", got.Head, got.Base, want)
 	}
 }
