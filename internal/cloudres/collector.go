@@ -232,9 +232,6 @@ func (c *Collector) Collect(ctx context.Context) error {
 // created: the row's resource label names it, so the row takes its provider
 // id and ends now, and accrual bills its hours.
 func (c *Collector) adopt(ctx context.Context, p providerResource) error {
-	if p.labels["factory"] != c.Project {
-		return nil
-	}
 	id, err := strconv.ParseInt(p.labels["resource"], 10, 64)
 	if err != nil {
 		return nil
