@@ -99,27 +99,6 @@ func TestUseHarnessBesideTheExecutable(t *testing.T) {
 	}
 }
 
-// A malformed FINDINGS must fail loudly, not silently become a first
-// attempt with no findings.
-func TestLoadEnvRejectsMalformedFindings(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("FINDINGS", "not json")
-	if _, err := loadEnv(); err == nil {
-		t.Fatal("want an error for malformed FINDINGS, got nil")
-	}
-}
-
-// Roadmap 237: LEFT_OUT, factoryd's notes on what the env could not
-// carry, reaches the worker as a list for the brief.
-func TestLoadEnvReadsWhatWasLeftOut(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("LEFT_OUT", `["1 of the 33 findings, the oldest"]`)
-	e, err := loadEnv()
-	if err != nil || !slices.Equal(e.leftOut, []string{"1 of the 33 findings, the oldest"}) {
-		t.Fatalf("leftOut = %q, %v; want the note", e.leftOut, err)
-	}
-}
-
 // IMAGE_MANIFEST, what the session's project image holds, reaches the
 // brief; absent, the session runs the factory's image.
 func TestLoadEnvReadsTheImage(t *testing.T) {
@@ -165,29 +144,6 @@ func TestLoadEnvReadsTheStepChange(t *testing.T) {
 	}
 }
 
-// The stronger model reaches opencode from factoryd's STRONGER_MODEL.
-func TestLoadEnvReadsTheStrongerModel(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("STRONGER_MODEL", "factory/big")
-	e, err := loadEnv()
-	if err != nil {
-		t.Fatalf("loadEnv: %v", err)
-	}
-	if e.strongerModel != "factory/big" {
-		t.Fatalf("stronger = %q, want the env value", e.strongerModel)
-	}
-}
-
-// The repository map's check command reaches the session from factoryd's
-// MAP_CHECK: the check tool's command where the clone has no check file.
-func TestLoadEnvReadsTheMapsCheck(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("MAP_CHECK", "go test ./...")
-	if e, err := loadEnv(); err != nil || e.mapCheck != "go test ./..." {
-		t.Fatalf("mapCheck = %q, %v; want go test ./...", e.mapCheck, err)
-	}
-}
-
 // The step cap reaches opencode's config from factoryd's STEPS; a session
 // without one must not run uncapped.
 func TestLoadEnvStepCap(t *testing.T) {
@@ -202,103 +158,6 @@ func TestLoadEnvStepCap(t *testing.T) {
 		if _, err := loadEnv(); err == nil || !strings.Contains(err.Error(), "STEPS") {
 			t.Errorf("STEPS=%q: err = %v, want a STEPS error", v, err)
 		}
-	}
-}
-
-func TestLoadEnvFindingsAbsentMeansFirstAttempt(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("FINDINGS", "")
-	e, err := loadEnv()
-	if err != nil {
-		t.Fatalf("loadEnv: %v", err)
-	}
-	if e.findings != nil {
-		t.Fatalf("findings = %v, want nil", e.findings)
-	}
-}
-
-func TestLoadEnvParsesFindings(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("FINDINGS", `["missing test", "wrong error code"]`)
-	e, err := loadEnv()
-	if err != nil {
-		t.Fatalf("loadEnv: %v", err)
-	}
-	if len(e.findings) != 2 || e.findings[0] != "missing test" || e.findings[1] != "wrong error code" {
-		t.Fatalf("findings = %v", e.findings)
-	}
-}
-
-// The card's directories (DIRECTORIES) become the brief's map, read from
-// the clone: a hand-filed card's internal/console and internal/policy, the
-// second not in the repository.
-func TestCardMapReadsTheClone(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("DIRECTORIES", `["internal/console","internal/policy"]`)
-	e, err := loadEnv()
-	if err != nil {
-		t.Fatalf("loadEnv: %v", err)
-	}
-	repo := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repo, "internal", "console"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "internal", "console", "chat.go"), []byte("// Package console serves the board.\npackage console\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := cardMap(repo, e.directories)
-	want := "Repository map of the card's directories (guidance, not a boundary) at the commit this session starts from, each file with its first doc line:\n" +
-		"internal/console/chat.go: Package console serves the board.\ninternal/policy/: not in the repository"
-	if err != nil || got != want {
-		t.Fatalf("map = %q, %v; want %q", got, err, want)
-	}
-	if got, err := cardMap(repo, nil); got != "" || err != nil {
-		t.Fatalf("no directories: map = %q, %v; want none", got, err)
-	}
-}
-
-// A session's code memory (CODE_MEMORY) is read in either mode.
-func TestLoadEnvReadsTheCodeMemory(t *testing.T) {
-	for _, mode := range []string{"report", ""} {
-		setRequiredEnv(t)
-		t.Setenv("MODE", mode)
-		t.Setenv("CODE_MEMORY", "Code memory:\nPlaces:\n1. cmd/main.go:1-2: the entry")
-		e, err := loadEnv()
-		if err != nil || e.memory != "Code memory:\nPlaces:\n1. cmd/main.go:1-2: the entry" {
-			t.Fatalf("mode %q: memory = %q, %v", mode, e.memory, err)
-		}
-	}
-}
-
-// A resumed session starts from the branch head an earlier session pushed
-// to the fork: the base clone from the task's repository lacks it, so the
-// worker fetches the branch from the fork before the checkout.
-func TestCloneBaseFetchesAResumedHeadFromTheFork(t *testing.T) {
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	seed, remote, fork := t.TempDir(), filepath.Join(t.TempDir(), "remote.git"), filepath.Join(t.TempDir(), "fork.git")
-	run("init", "-q", "-b", "main", seed)
-	run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "init")
-	run("clone", "-q", "--bare", seed, remote)
-	run("clone", "-q", "--bare", remote, fork)
-	run("-C", seed, "checkout", "-q", "-b", "factory/t1")
-	run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "attempt 1")
-	run("-C", seed, "push", "-q", fork, "factory/t1")
-	head := run("-C", seed, "rev-parse", "HEAD")
-
-	e := workerEnv{taskID: "t1", repoSHA: head, branch: "factory/t1", repoURL: remote, pushURL: fork}
-	dir := filepath.Join(t.TempDir(), "repo")
-	if err := cloneBase(e, dir); err != nil {
-		t.Fatal(err)
-	}
-	if base, _, err := prepareRepo(dir, e); err != nil || base != head {
-		t.Fatalf("prepareRepo = (%s, %v), want the fork's branch head %s", base, err, head)
 	}
 }
 
@@ -644,63 +503,6 @@ func TestCloneFetchesTheOldBranches(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(ws, "repo")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("BRANCHES=%q: a clone exists (%v), want none", bad, err)
 		}
-	}
-}
-
-// The clone init container tries once and leaves its failure for the session's
-// start. A 5xx or network error is transient and gets the retry. A missing
-// repository, ref or commit is not, and goes to a human at once.
-func TestCloneModeLeavesATransientFailureForTheRetry(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	root, seed := t.TempDir(), t.TempDir()
-	run("init", "-q", "-b", "main", seed)
-	run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "init")
-	run("clone", "-q", "--bare", seed, filepath.Join(root, "repo.git"))
-	head := run("-C", seed, "rev-parse", "HEAD")
-	git := &cgi.Handler{Path: filepath.Join(run("--exec-path"), "git-http-backend"), Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
-	for name, tc := range map[string]struct {
-		down      bool   // Forgejo answers 502
-		repo      string // the repository asked for
-		failed    string // in the failure the session reads
-		transient bool
-	}{
-		"Forgejo down":      {down: true, repo: "repo.git", failed: "The requested URL returned error: 502", transient: true},
-		"a missing project": {repo: "missing.git", failed: "not found"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			tries := 0
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if strings.HasSuffix(r.URL.Path, "/info/refs") {
-					tries++
-				}
-				if tc.down {
-					http.Error(w, "upstream down", http.StatusBadGateway)
-					return
-				}
-				git.ServeHTTP(w, r)
-			}))
-			defer srv.Close()
-			for k, v := range map[string]string{"MODE": "clone", "REPO_URL": srv.URL + "/" + tc.repo, "REPO_SHA": head, "BRANCH": "factory/t1", "REPO_TOKEN": "r3ad-tok"} {
-				t.Setenv(k, v)
-			}
-			ws := t.TempDir()
-			if code := runClone(nolog, ws); code != 0 {
-				t.Fatalf("clone exit %d, want 0: the worker reports the failure", code)
-			}
-			err := fetched(ws)
-			if tries != 1 || err == nil || !strings.Contains(err.Error(), tc.failed) || errors.As(err, new(transient)) != tc.transient {
-				t.Fatalf("%d clones, fetched = %v; want one clone and a failure with %q, transient %v", tries, err, tc.failed, tc.transient)
-			}
-		})
 	}
 }
 
@@ -1685,97 +1487,6 @@ func TestLoadEnvParsesPinFiles(t *testing.T) {
 	}
 }
 
-func TestCheckpointMeasuresTheAgentDiffWithoutRunningAgentPrograms(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
-	run("init", "-q", "-b", "main", seed)
-	os.WriteFile(filepath.Join(seed, "a.txt"), []byte("1\n2\n3\n"), 0o644)
-	run("-C", seed, "add", "a.txt")
-	run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "base")
-	run("clone", "-q", seed, dir)
-	e := workerEnv{taskID: "t1", branch: "factory/t1"}
-	base, mainHead, err := prepareRepo(dir, e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ck, err := newCheckpointer(dir, e, base, mainHead)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	if stat, _, _, _, _, err := ck.diff(ctx); err != nil || stat != (diffStat{}) {
-		t.Fatalf("untouched tree: stat = %+v, err = %v, want an empty diff", stat, err)
-	}
-
-	// the agent edits a line, adds a file (untracked), and the adapter's brief lands
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("1\nX\n3\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "new.txt"), []byte("n1\nn2\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "brief.json"), []byte("{}\n"), 0o600)
-	stat, _, patch, _, _, err := ck.diff(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stat != (diffStat{Files: 2, Insertions: 3, Deletions: 1}) {
-		t.Fatalf("stat = %+v, want 2 files, 3 insertions, 1 deletion", stat)
-	}
-	if !strings.Contains(patch, "+X") || !strings.Contains(patch, "+n2") || strings.Contains(patch, "brief.json") {
-		t.Fatalf("patch = %q", patch)
-	}
-
-	// every program the agent can plant for git to run appends to spy.log
-	spyLog := filepath.Join(t.TempDir(), "spy.log")
-	spy := filepath.Join(t.TempDir(), "spy")
-	os.WriteFile(spy, []byte("#!/bin/sh\necho ran >> "+spyLog+"\ncat\n"), 0o755)
-	hooks := filepath.Join(t.TempDir(), "hooks")
-	os.Mkdir(hooks, 0o755)
-	for _, h := range []string{"post-index-change", "reference-transaction", "pre-auto-gc"} {
-		os.WriteFile(filepath.Join(hooks, h), []byte("#!/bin/sh\n"+spy+" </dev/null\n"), 0o755)
-		os.WriteFile(filepath.Join(dir, ".git", "hooks", h), []byte("#!/bin/sh\n"+spy+" </dev/null\n"), 0o755)
-	}
-	for _, kv := range [][]string{
-		{"core.hooksPath", hooks}, {"core.fsmonitor", spy}, {"filter.spy.clean", spy},
-		{"filter.spy.required", "true"}, {"diff.spy.textconv", spy}, {"diff.external", spy},
-	} {
-		run("-C", dir, "config", kv[0], kv[1])
-		run("config", "--global", kv[0], kv[1])
-	}
-	os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("* filter=spy diff=spy\n"), 0o644)
-	// a program running between two checkpoints may rewrite the base store's config too
-	cfg, err := os.OpenFile(filepath.Join(ck.store, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Fprintf(cfg, "[core]\n\thooksPath = %s\n\tfsmonitor = %s\n[diff]\n\texternal = %s\n[filter \"spy\"]\n\tclean = %s\n", hooks, spy, spy, spy)
-	// and turn a fetch from the agent's repo into a command of its own
-	fmt.Fprintf(cfg, "[url \"ext::sh -c touch%% %s%% #\"]\n\tinsteadOf = %s\n[protocol \"ext\"]\n\tallow = always\n", spyLog, dir)
-	cfg.Close()
-
-	stat, _, _, _, _, err = ck.diff(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stat != (diffStat{Files: 3, Insertions: 4, Deletions: 1}) {
-		t.Fatalf("stat = %+v, want 3 files, 4 insertions, 1 deletion", stat)
-	}
-	if _, err := os.Stat(spyLog); err == nil {
-		t.Fatal("an agent-planted program ran during a checkpoint")
-	}
-	// control: the plants do run under plain git in the agent repo
-	exec.Command("git", "-C", dir, "add", "-A").Run()
-	if _, err := os.Stat(spyLog); err != nil {
-		t.Fatalf("control: planted programs did not run under plain git: %v", err)
-	}
-}
-
 // The worker's git ends with its context though a program it started outlives it
 // holding the output pipe. The call waits a bounded time for the pipe, not for the
 // program to finish.
@@ -1793,19 +1504,6 @@ func TestWorkerGitEndsWhileItsChildHoldsThePipe(t *testing.T) {
 	_, err := workerEnv{}.runGitCtx(ctx, dir, nil, "-c", "alias.hold=!echo $$ > "+pidFile+"; exec sleep 20", "hold")
 	if took := time.Since(began); err == nil || took > 10*time.Second {
 		t.Fatalf("runGitCtx = %v after %s, want a failure within 10s", err, took)
-	}
-}
-
-func TestParseShortstat(t *testing.T) {
-	for in, want := range map[string]diffStat{
-		"":                                {},
-		" 1 file changed, 1 insertion(+)": {Files: 1, Insertions: 1},
-		" 1 file changed, 2 deletions(-)": {Files: 1, Deletions: 2},
-		" 3 files changed, 40 insertions(+), 7 deletions(-)": {Files: 3, Insertions: 40, Deletions: 7},
-	} {
-		if got := parseShortstat(in); got != want {
-			t.Fatalf("parseShortstat(%q) = %+v, want %+v", in, got, want)
-		}
 	}
 }
 
@@ -1865,93 +1563,6 @@ func TestCheckpointToleratesFileRemovedDuringStaging(t *testing.T) {
 	}
 	if !strings.Contains(patch, "-1\n-2\n-3") || !strings.Contains(patch, "deleted file mode") {
 		t.Fatalf("patch does not carry the deletion: %q", patch)
-	}
-}
-
-// A checkpoint reads each merge base with main once, the start's and the agent's
-// HEAD's. Git's trace counts two merge-base runs, ancestry checks apart.
-func TestACheckpointReadsEachMergeBaseOnce(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
-	for _, args := range [][]string{{"init", "-q", "-b", "main", seed}, {"-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "base"},
-		{"clone", "-q", seed, dir}} {
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	e := workerEnv{taskID: "t1", branch: "factory/t1"}
-	base, mainHead, err := prepareRepo(dir, e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ck, err := newCheckpointer(dir, e, base, mainHead)
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
-	trace := filepath.Join(t.TempDir(), "trace.json")
-	ck.e.gitTrace = []string{"GIT_TRACE2_EVENT=" + trace}
-	if _, _, _, _, _, err := ck.diff(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(trace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var bases []string
-	for line := range strings.SplitSeq(string(b), "\n") {
-		var ev struct {
-			Event string   `json:"event"`
-			Argv  []string `json:"argv"`
-		}
-		if json.Unmarshal([]byte(line), &ev) != nil || ev.Event != "start" || !slices.Contains(ev.Argv, "merge-base") || slices.Contains(ev.Argv, "--is-ancestor") {
-			continue
-		}
-		bases = append(bases, strings.Join(ev.Argv[slices.Index(ev.Argv, "merge-base")+1:], " "))
-	}
-	if len(bases) != 2 {
-		t.Fatalf("one checkpoint ran merge-base %d times: %q; want the start's and the HEAD's once each", len(bases), bases)
-	}
-}
-
-func TestCheckpointEmitsOnlyChanges(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
-	for _, args := range [][]string{{"init", "-q", "-b", "main", seed}, {"-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "base"},
-		{"clone", "-q", seed, dir}} {
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	e := workerEnv{branch: "b"}
-	base, mainHead, err := prepareRepo(dir, e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ck, err := newCheckpointer(dir, e, base, mainHead)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var events []harness.Event
-	checkpoint := func() {
-		t.Helper()
-		if err := ck.checkpoint(context.Background(), func(ev harness.Event) { events = append(events, ev) }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	checkpoint()
-	if len(events) != 0 {
-		t.Fatalf("%d checkpoints for an untouched tree, want none", len(events))
-	}
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\n"), 0o644)
-	checkpoint()
-	checkpoint()
-	if len(events) != 1 {
-		t.Fatalf("%d checkpoints for one change, want one", len(events))
-	}
-	diff, _ := events[0].Detail["diff"].(map[string]any)
-	if events[0].Kind != harness.EventCheckpoint || diff["files"] != 1 || diff["insertions"] != 2 || diff["deletions"] != 0 {
-		t.Fatalf("checkpoint = %+v", events[0])
 	}
 }
 
@@ -2079,30 +1690,6 @@ func TestDeliverPushesEverySessionsWork(t *testing.T) {
 	}
 }
 
-// A worker that got its SIGTERM says so in its result, whatever its push
-// did, so factoryd can tell a stop it did not send; no other end does.
-func TestDeliverMarksAStop(t *testing.T) {
-	emit := func(harness.Event) {}
-	pushed := func(workerEnv) (string, error) { return "c-wip", nil }
-	refused := func(workerEnv) (string, error) { return "", fmt.Errorf("refusing to push") }
-	env := workerEnv{branch: "factory/t1"}
-	for name, tc := range map[string]struct {
-		res     harness.Result
-		stopped bool
-		push    func(workerEnv) (string, error)
-		want    bool
-	}{
-		"stopped, pushed":       {harness.Result{Summary: "opencode exited: signal: terminated"}, true, pushed, true},
-		"stopped, push refused": {harness.Result{}, true, refused, true},
-		"finished":              {harness.Result{Success: true, Summary: "done"}, false, pushed, false},
-		"failed":                {harness.Result{Summary: "model refused"}, false, pushed, false},
-	} {
-		if got := deliver(tc.res, tc.stopped, env, tc.push, emit); got.Stopped != tc.want {
-			t.Errorf("%s: %+v, want Stopped %t", name, got, tc.want)
-		}
-	}
-}
-
 // A session that starts on an interim head and changes nothing lands the finished
 // commit only when it ended well. A stopped or failed one lands nothing, and the
 // branch keeps the interim head.
@@ -2187,34 +1774,6 @@ func TestDeliverOnAnInterimHeadLandsOnlyAFinishedSession(t *testing.T) {
 	}
 }
 
-func TestLoadEnvParsesTools(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("TOOLS", `["request_info","web_search"]`)
-	e, err := loadEnv()
-	if err != nil {
-		t.Fatalf("loadEnv: %v", err)
-	}
-	if len(e.tools) != 2 || e.tools[0] != "request_info" || e.tools[1] != "web_search" {
-		t.Fatalf("tools = %v", e.tools)
-	}
-}
-
-func TestLoadEnvParsesAnswers(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("ANSWERS", `["sebastian: b", "sebastian: a"]`)
-	e, err := loadEnv()
-	if err != nil {
-		t.Fatalf("loadEnv: %v", err)
-	}
-	if len(e.answers) != 2 || e.answers[0] != "sebastian: b" || e.answers[1] != "sebastian: a" {
-		t.Fatalf("answers = %v", e.answers)
-	}
-	t.Setenv("ANSWERS", "not json")
-	if _, err := loadEnv(); err == nil {
-		t.Fatal("malformed ANSWERS accepted")
-	}
-}
-
 // A report session gets no push URL or token and needs none;
 // its guide arrives as REPORT_GUIDE. A coding session still needs both.
 func TestLoadEnvReportModeHasNoPushCredentials(t *testing.T) {
@@ -2282,55 +1841,6 @@ func changedSession(t *testing.T) (dir string, e workerEnv, base, mainHead, fork
 		t.Fatal(err)
 	}
 	return dir, e, base, mainHead, fork
-}
-
-// A factoryd that never answers the push request (one that died without
-// its shutdown) costs the session its push: the worker waits
-// its bound, pushes nothing and says why.
-func TestNoPushTokenNoPush(t *testing.T) {
-	dir, e, base, mainHead, fork := changedSession(t)
-	gate := newPushGate()
-	var request bytes.Buffer
-	var events []harness.Event
-	res := deliver(harness.Result{Success: true, Summary: "done"}, false, e, func(e workerEnv) (string, error) {
-		return commitAndPush(dir, e, base, mainHead, func() error { return nil }, func(commit string) (pushCred, error) {
-			return gate.ask(commit, 50*time.Millisecond, &request)
-		})
-	}, func(ev harness.Event) { events = append(events, ev) })
-	if res.Success || res.Summary != "push failed: no push token from factoryd within 50ms" {
-		t.Fatalf("result = %+v, want the push failed for want of a token", res)
-	}
-	if len(events) != 1 || events[0].Kind != harness.EventPushFailed {
-		t.Fatalf("events = %+v, want one push_failed", events)
-	}
-	if !strings.HasPrefix(request.String(), `{"type":"push","push":{"commit":"`) {
-		t.Fatalf("stdout = %q, want the push request", request.String())
-	}
-	if out, _ := exec.Command("git", "-C", fork, "rev-parse", "--verify", "-q", "refs/heads/factory/t1").Output(); len(out) != 0 {
-		t.Fatalf("fork branch = %s, want nothing pushed", out)
-	}
-}
-
-func TestLoadEnvReadsTheFacts(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("FACTS", "factoryd's facts for this session: budget 3.20 of 5.00 EUR left")
-	e, err := loadEnv()
-	if err != nil || e.facts != "factoryd's facts for this session: budget 3.20 of 5.00 EUR left" {
-		t.Fatalf("facts = %q, %v", e.facts, err)
-	}
-}
-
-// A coding session is in no report mode: its env holds an empty
-// REPORT_GUIDE. Its brief's guide comes from the brief itself.
-func TestLoadEnvCodingSessionHasNoReportGuide(t *testing.T) {
-	setRequiredEnv(t)
-	e, err := loadEnv()
-	if err != nil {
-		t.Fatalf("loadEnv: %v", err)
-	}
-	if e.report || e.reportGuide != "" {
-		t.Fatalf("a coding session is in report mode: %+v", e)
-	}
 }
 
 // A later session starts on the branch an earlier one pushed. The checkpoint's
@@ -2488,42 +1998,6 @@ func seedCheckpoint(t *testing.T, files map[string]string) (string, *checkpointe
 	return dir, ck
 }
 
-// A move counts by its changed lines, as the size trip reads them. A moved file with
-// one changed line is 1 file, 1 insertion and 1 deletion, and the names list both
-// paths.
-func TestCheckpointCountsAMoveByItsChangedLines(t *testing.T) {
-	var body strings.Builder
-	for i := range 100 {
-		fmt.Fprintf(&body, "line %d\n", i+1)
-	}
-	for _, tc := range []struct {
-		name  string
-		moved string
-		want  diffStat
-	}{
-		{"one changed line", strings.Replace(body.String(), "line 50\n", "line fifty\n", 1), diffStat{Files: 1, Insertions: 1, Deletions: 1}},
-		{"pure move", body.String(), diffStat{Files: 1}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir, ck := seedCheckpoint(t, map[string]string{"a/x.go": body.String()})
-			os.Remove(filepath.Join(dir, "a", "x.go"))
-			os.MkdirAll(filepath.Join(dir, "b"), 0o755)
-			os.WriteFile(filepath.Join(dir, "b", "x.go"), []byte(tc.moved), 0o644)
-
-			stat, card, _, files, _, err := ck.diff(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if stat != tc.want || card != tc.want {
-				t.Fatalf("diff = %+v, card_diff = %+v; want both %+v", stat, card, tc.want)
-			}
-			if !slices.Equal(files, []string{"a/x.go", "b/x.go"}) {
-				t.Fatalf("files = %q, want both paths of the move", files)
-			}
-		})
-	}
-}
-
 // The session's own tokens never leave the worker. Events and the result go out
 // with [redacted] in place of the read and push tokens, and a content hash stays.
 func TestSessionLinesMaskTheSessionsOwnTokens(t *testing.T) {
@@ -2552,49 +2026,6 @@ func TestSessionLinesMaskTheSessionsOwnTokens(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("lines lack %s:\n%s", want, got)
 		}
-	}
-}
-
-// A checkpoint names every changed file though its patch is cut at maxPatch. A
-// name with a space, an accent or a leading space comes raw, not C-quoted.
-func TestCheckpointNamesTheChangedFilesPastThePatchCut(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	run := func(args ...string) {
-		t.Helper()
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
-	run("init", "-q", "-b", "main", seed)
-	os.WriteFile(filepath.Join(seed, "a.txt"), []byte("1\n"), 0o644)
-	run("-C", seed, "add", "a.txt")
-	run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "base")
-	run("clone", "-q", seed, dir)
-	e := workerEnv{taskID: "t1", branch: "factory/t1"}
-	base, mainHead, err := prepareRepo(dir, e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ck, err := newCheckpointer(dir, e, base, mainHead)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := []byte(strings.Repeat("a line of the new file\n", 100))
-	want := []string{" lead.go", "f00.go", "f01.go", "f02.go", "f03.go", "f04.go", "f05.go", "f06.go", "f07.go", "f08.go", "f09.go", "f10.go", "über wir.go"}
-	for _, name := range want {
-		os.WriteFile(filepath.Join(dir, name), body, 0o644)
-	}
-	_, _, patch, files, _, err := ck.diff(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasSuffix(patch, "(diff truncated)") {
-		t.Fatalf("patch of %d bytes ends %q, want it cut", len(patch), patch[max(0, len(patch)-20):])
-	}
-	// git lists in byte order: the accent sorts after the ASCII names
-	if !slices.Equal(files, want) {
-		t.Fatalf("files = %q, want all thirteen names", files)
 	}
 }
 

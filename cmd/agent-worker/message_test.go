@@ -221,3 +221,16 @@ func TestPushTokenReaskedInsideTheWindow(t *testing.T) {
 		t.Fatalf("the push got token %q, want tok-r", tok.token)
 	}
 }
+
+// Every route the session's port serves answers 401 to a request without the bearer.
+func TestEveryRouteRefusesARequestWithoutTheBearer(t *testing.T) {
+	h := messageHandler(mustHash(t, testMessageHash), newPushGate(), func(context.Context, prompts.Prompt, string) error { return nil },
+		newCheckinServe(t.TempDir(), nolog), newWipServe(workerEnv{}, t.TempDir(), "", "", nolog))
+	for _, route := range []string{"/message", "/push", "/tool", "/image", "/file", "/size", "/brief", "/records", "/wip"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, route, strings.NewReader("{}")))
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("POST %s without a bearer: status %d, want 401", route, rec.Code)
+		}
+	}
+}

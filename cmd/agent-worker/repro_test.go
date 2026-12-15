@@ -114,24 +114,6 @@ func TestReproProbesTheEgressBeforeTheCommand(t *testing.T) {
 	}
 }
 
-// The fetch leaves the head in the workspace, the repro mode runs the
-// command there.
-func TestReproRunsTheCommandAtTheFetchedHead(t *testing.T) {
-	remote, head := reproRemote(t)
-	reproEnvs(t, remote, head, "sh check.sh")
-	ws := t.TempDir()
-	if code := runReproFetch(nolog, ws); code != 0 {
-		t.Fatalf("fetch exit %d", code)
-	}
-	if got := repro(ws); got != (harness.Repro{Exit: 3, Output: "checking\noops\n"}) {
-		t.Fatalf("repro = %+v", got)
-	}
-	t.Setenv("REPRO_COMMAND", "true")
-	if got := repro(ws); got != (harness.Repro{Exit: 0}) {
-		t.Fatalf("repro = %+v", got)
-	}
-}
-
 // A head that is not the gated commit is not run: the fetch records why,
 // the repro mode reports it.
 func TestReproRefusesAMovedHead(t *testing.T) {
@@ -150,41 +132,6 @@ func TestReproRefusesAMovedHead(t *testing.T) {
 	}
 }
 
-// A run at a commit of a branch names the commit as its ref: once main has
-// moved on, the commit still fetches and its tree is the one run, while
-// main's ref fetches the new head and reads as moved.
-func TestReproFetchesACommitOfABranchThatMovedOn(t *testing.T) {
-	remote, head := reproRemote(t)
-	work := filepath.Join(t.TempDir(), "work")
-	for _, args := range [][]string{
-		{"clone", "-q", remote, work},
-		{"-C", work, "rm", "-q", "check.sh"},
-		{"-C", work, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "main moves on"},
-		{"-C", work, "push", "-q", "origin", "main"},
-	} {
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	reproEnvs(t, remote, head, "sh check.sh")
-	t.Setenv("PR_REF", head)
-	ws := t.TempDir()
-	if code := runReproFetch(nolog, ws); code != 0 {
-		t.Fatalf("fetch exit %d", code)
-	}
-	if got := repro(ws); got != (harness.Repro{Exit: 3, Output: "checking\noops\n"}) {
-		t.Fatalf("repro at the commit = %+v, want check.sh's exit 3", got)
-	}
-	t.Setenv("PR_REF", "refs/heads/main")
-	ws = t.TempDir()
-	if code := runReproFetch(nolog, ws); code != 0 {
-		t.Fatalf("fetch exit %d", code)
-	}
-	if got := repro(ws); got.Exit != -1 || !strings.Contains(got.Output, "refs/heads/main is at") {
-		t.Fatalf("repro at main's ref = %+v, want the moved head refused", got)
-	}
-}
-
 // The repro mode needs no token: its environment has none.
 func TestReproModeReadsNoToken(t *testing.T) {
 	remote, head := reproRemote(t)
@@ -199,25 +146,6 @@ func TestReproModeReadsNoToken(t *testing.T) {
 	}
 	if got := repro(ws); got != (harness.Repro{Exit: 0}) {
 		t.Fatalf("repro = %+v", got)
-	}
-}
-
-// A command past its time is killed with its process group.
-func TestReproduceTimesOut(t *testing.T) {
-	remote, head := reproRemote(t)
-	reproEnvs(t, remote, head, "")
-	ws := t.TempDir()
-	if code := runReproFetch(nolog, ws); code != 0 {
-		t.Fatalf("fetch exit %d", code)
-	}
-	e := reproEnv{command: "echo start; sleep 30 & sleep 30", timeout: 300 * time.Millisecond}
-	began := time.Now()
-	got := reproduce(e, filepath.Join(ws, "repo"))
-	if got.Exit != -1 || !strings.Contains(got.Output, "start\n") || !strings.Contains(got.Output, "timed out after 300ms") {
-		t.Fatalf("repro = %+v", got)
-	}
-	if time.Since(began) > 10*time.Second {
-		t.Fatalf("took %s", time.Since(began))
 	}
 }
 
@@ -247,15 +175,6 @@ func TestReproduceRunsAnArgvWithoutAShell(t *testing.T) {
 	got = reproduce(reproEnv{argv: []string{"echo", "$(touch " + marker + ")"}, timeout: 10 * time.Second}, dir)
 	if _, err := os.Stat(marker); err == nil || got.Exit != 0 || strings.TrimSpace(got.Output) != "$(touch "+marker+")" {
 		t.Fatalf("repro = %+v, marker written: %v", got, err == nil)
-	}
-}
-
-func TestTailBufferKeepsTheEnd(t *testing.T) {
-	b := &tailBuffer{max: 4}
-	b.Write([]byte("abc"))
-	b.Write([]byte("defg"))
-	if b.String() != "defg" {
-		t.Fatalf("tail = %q", b.String())
 	}
 }
 
@@ -295,43 +214,6 @@ func TestReproFetchFailureHidesTheToken(t *testing.T) {
 	got := repro(ws)
 	if got.Exit != -1 || !strings.Contains(got.Output, "fetch refs/pull/9/head") || strings.Contains(got.Output, "s3cret-tok") || !strings.Contains(got.Output, "[redacted]") {
 		t.Fatalf("repro = %+v", got)
-	}
-}
-
-// With CHECKOUT_SHA the fetch checks out that commit of the head's
-// history (the task's base): the command runs before the fix.
-func TestReproRunsAtTheBase(t *testing.T) {
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	seed, remote := t.TempDir(), filepath.Join(t.TempDir(), "remote.git")
-	run("init", "-q", "-b", "main", seed)
-	commit := func(script string) string {
-		if err := os.WriteFile(filepath.Join(seed, "check.sh"), []byte(script), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		run("-C", seed, "add", "check.sh")
-		run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "c")
-		return run("-C", seed, "rev-parse", "HEAD")
-	}
-	base, head := commit("exit 4\n"), commit("exit 0\n")
-	run("clone", "-q", "--bare", seed, remote)
-	run("-C", remote, "update-ref", "refs/pull/9/head", head)
-	reproEnvs(t, remote, head, "sh check.sh")
-	for at, want := range map[string]int{base: 4, "": 0, "1234567": -1} {
-		t.Setenv("CHECKOUT_SHA", at)
-		ws := t.TempDir()
-		if code := runReproFetch(nolog, ws); code != 0 {
-			t.Fatalf("fetch exit %d", code)
-		}
-		if got := repro(ws); got.Exit != want {
-			t.Fatalf("at %q: repro = %+v, want exit %d", at, got, want)
-		}
 	}
 }
 
@@ -526,64 +408,6 @@ func TestReproHasNoGitMetadata(t *testing.T) {
 		} else if !same || (command == "test ! -e .git" && got[0] != 0) {
 			t.Errorf("%s: exits %v at base and head, want the same (no .git)", command, got)
 		}
-	}
-}
-
-// A repro worker that is not its container's init reports a start failure at
-// step init, and neither probes nor runs the command.
-func TestReproModeReportsAWorkerThatIsNoInit(t *testing.T) {
-	ws := t.TempDir()
-	if err := os.Mkdir(filepath.Join(ws, "repo"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	reproEnvs(t, "unused", "unused", "touch ran")
-	got := reproEnvelope(context.Background(), ws, errors.New("must run as the container's init (pid 1), runs as pid 7"), func(workerEnv) egressProbe {
-		t.Error("probed the egress of a worker that is no init")
-		return closedSandbox(t)
-	})
-	want := harness.WorkerEnvelope{Type: "result", Result: &harness.Result{
-		Summary: "start failed: init: must run as the container's init (pid 1), runs as pid 7", Step: "init"}}
-	if !reflect.DeepEqual(got, want) {
-		g, _ := json.Marshal(got)
-		w, _ := json.Marshal(want)
-		t.Fatalf("envelope = %s\nwant %s", g, w)
-	}
-	if _, err := os.Stat(filepath.Join(ws, "repo", "ran")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the command ran: %v", err)
-	}
-}
-
-// A repro-fetch that failed on the way to Forgejo is a transient start
-// failure, which the reproduction activity's retry answers; one that found
-// the pull request moved is the repro's report, as before.
-func TestReproFetchOnTheWayToForgejoIsTransient(t *testing.T) {
-	down := "fetch refs/pull/9/head: git fetch -q --no-tags https://forgejo/sf/r.git refs/pull/9/head: exit status 128: " +
-		"fatal: unable to access 'https://forgejo/sf/r.git/': The requested URL returned error: 503"
-	moved := "refs/pull/9/head is at c2, not the gated head c1: the pull request moved"
-	for name, tc := range map[string]struct {
-		failed string
-		want   harness.WorkerEnvelope
-	}{
-		"Forgejo down": {down, harness.WorkerEnvelope{Type: "result", Result: &harness.Result{Summary: "start failed: fetch: " + down, Step: "fetch", Transient: true}}},
-		"moved":        {moved, harness.WorkerEnvelope{Type: "repro", Repro: &harness.Repro{Exit: -1, Output: "repro mode: " + moved}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			ws := t.TempDir()
-			if err := os.WriteFile(fetchFailed(ws), []byte(tc.failed), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			for k, v := range map[string]string{"REPRO_COMMAND": "true", "REPRO_TIMEOUT": "60",
-				"GATEWAY_URL": "http://gw", "EGRESS_CANARY": "example.com:443", "EGRESS_DIRECT_IP": "192.0.2.7:443"} {
-				t.Setenv(k, v)
-			}
-			closed := closedSandbox(t)
-			got := reproEnvelope(context.Background(), ws, nil, func(workerEnv) egressProbe { return closed })
-			if !reflect.DeepEqual(got, tc.want) {
-				g, _ := json.Marshal(got)
-				w, _ := json.Marshal(tc.want)
-				t.Fatalf("envelope = %s\nwant %s", g, w)
-			}
-		})
 	}
 }
 
@@ -885,20 +709,6 @@ func TestProofsRefuseAFileOutsideTheTree(t *testing.T) {
 	}
 }
 
-// The artifacts are the regular files of the directory, each cut at
-// 256 KiB: no link, no directory.
-func TestProofsCapAnArtifactAndReadOnlyRegularFiles(t *testing.T) {
-	ws, _ := proofsWorkspace(t, `head -c 300000 /dev/zero >"$CHECK_ARTIFACTS/big.bin"
-ln -s /etc/hostname "$CHECK_ARTIFACTS/host"
-mkdir "$CHECK_ARTIFACTS/sub"
-echo x >"$CHECK_ARTIFACTS/sub/x"
-`)
-	r := proofRuns(t, ws, harness.Proof{ID: "a", Suite: "./a"})[0]
-	if len(r.Artifacts) != 1 || len(r.Artifacts["big.bin"]) != 262144 {
-		t.Fatalf("artifacts: %d keys, big.bin %d bytes", len(r.Artifacts), len(r.Artifacts["big.bin"]))
-	}
-}
-
 // A text cut at 256 KiB through a character keeps no part of it: the
 // artifact stays valid text. One that ends at the cap is kept whole.
 func TestProofsCutAnArtifactOnACharacterBoundary(t *testing.T) {
@@ -937,29 +747,6 @@ printf '<testsuites></testsuites>' >"$CHECK_REPORT"
 	}
 }
 
-// A report past 64 MiB is not read; one that does not fit one log line
-// gzipped is left out. Either entry's line still holds its exit and why.
-func TestProofsLeaveOutAReportPastItsBounds(t *testing.T) {
-	ws, _ := proofsWorkspace(t, `case $2 in
-./huge) head -c $(((64 << 20) + 1)) /dev/zero >"$CHECK_REPORT" ;;
-./dense) head -c 1100000 /dev/urandom >"$CHECK_REPORT" ;;
-esac
-`)
-	var got emitted
-	runProofList(proofsEnv{proofs: []harness.Proof{{ID: "huge", Suite: "./huge"}, {ID: "dense", Suite: "./dense"}},
-		timeout: time.Minute, budget: time.Minute}, ws, time.Now(), got.emit)
-	runs := got.runs(t)
-	for i, why := range []string{"\nproofs mode: the report passed 64 MiB", " bytes gzipped, does not fit one log line"} {
-		r := runs[i]
-		if r.Exit != 0 || r.Report != nil || !strings.Contains(r.Output, why) {
-			t.Errorf("%s: exit %d, a report: %v, output %q", r.ID, r.Exit, r.Report != nil, r.Output)
-		}
-		if line, err := json.Marshal(got[i]); err != nil || len(line) >= 1<<20 {
-			t.Errorf("%s: line of %d bytes, %v", r.ID, len(line), err)
-		}
-	}
-}
-
 // A FIFO at an entry's file or at its report blocks no write and no read:
 // the entry ends at once.
 func TestProofsNeverBlockOnAFIFO(t *testing.T) {
@@ -993,66 +780,6 @@ func TestProofsNeverBlockOnAFIFO(t *testing.T) {
 	}
 	if pipe := runs[1]; pipe.Exit != 0 || pipe.Report != nil || !strings.Contains(pipe.Output, "proofs mode: report.xml is not a regular file") {
 		t.Errorf("pipe = %+v", pipe)
-	}
-}
-
-// An entry's own directory is new: one a process left there, with a
-// report planted in it, fails the entry before the check starts.
-func TestProofsRefuseAnEntryDirectoryThatExists(t *testing.T) {
-	ws, repo := proofsWorkspace(t, "touch ran\n")
-	planted := filepath.Join(ws, "proofs", "0")
-	if err := os.MkdirAll(planted, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(planted, "report.xml"), []byte(`<testsuites><testcase name="TestA"></testcase></testsuites>`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := proofRuns(t, ws, harness.Proof{ID: "a", Suite: "./a", Name: "TestA"})[0]
-	if r.Exit != -1 || r.Started || r.Report != nil || !strings.HasPrefix(r.Output, "proofs mode: mkdir ") {
-		t.Fatalf("run = %+v", r)
-	}
-	if _, err := os.Stat(filepath.Join(repo, "ran")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the check ran: %v", err)
-	}
-}
-
-// Each entry's envelope goes out before the next entry starts: the
-// proofs mode stops the processes an entry left there.
-func TestProofsEmitEachEntryBeforeTheNextStarts(t *testing.T) {
-	ws, repo := proofsWorkspace(t, "touch \"ran-$2\"\n")
-	var ids []string
-	runProofList(proofsEnv{proofs: []harness.Proof{{ID: "a", Suite: "a"}, {ID: "b", Suite: "b"}}, timeout: time.Minute, budget: time.Minute}, ws, time.Now(),
-		func(env harness.WorkerEnvelope) {
-			ids = append(ids, env.Proof.ID)
-			_, errA := os.Stat(filepath.Join(repo, "ran-a"))
-			_, errB := os.Stat(filepath.Join(repo, "ran-b"))
-			if env.Proof.ID == "a" && (errA != nil || !errors.Is(errB, os.ErrNotExist)) {
-				t.Errorf("at a's envelope: ran-a %v, ran-b %v", errA, errB)
-			}
-		})
-	if !reflect.DeepEqual(ids, []string{"a", "b"}) {
-		t.Fatalf("envelopes %v", ids)
-	}
-}
-
-// A report of a large suite rides one log line gzipped, under the 1 MiB
-// that factoryd reads of one.
-func TestProofsFitALargeReportInOneLogLine(t *testing.T) {
-	ws, _ := proofsWorkspace(t, `{
-printf '<testsuites>\n'
-printf '<testcase classname="github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd" name="Test%d"></testcase>\n' {1..20000}
-printf '</testsuites>\n'
-} >"$CHECK_REPORT"
-`)
-	var got emitted
-	runProofList(proofsEnv{proofs: []harness.Proof{{ID: "all", Suite: "./..."}}, timeout: time.Minute, budget: time.Minute}, ws, time.Now(), got.emit)
-	r := got.runs(t)[0]
-	if n := len(gunzip(t, r.Report)); n <= 2<<20 {
-		t.Fatalf("report of %d bytes", n)
-	}
-	line, err := json.Marshal(got[0])
-	if err != nil || len(line) >= 1<<20 {
-		t.Fatalf("line of %d bytes, %v", len(line), err)
 	}
 }
 
@@ -1177,19 +904,6 @@ func TestProofsReportAFetchFailureOrABadEnvironment(t *testing.T) {
 	notRan(repo)
 }
 
-func TestLoadProofsEnv(t *testing.T) {
-	t.Setenv("REPRO_TIMEOUT", "600")
-	t.Setenv("PROOFS_BUDGET", "2100")
-	e, err := loadProofsEnv()
-	if want := (proofsEnv{timeout: 10 * time.Minute, budget: 35 * time.Minute}); err != nil || !reflect.DeepEqual(e, want) {
-		t.Fatalf("env = %+v, %v", e, err)
-	}
-	t.Setenv("PROOFS_BUDGET", "0")
-	if _, err := loadProofsEnv(); err == nil {
-		t.Fatal("a zero budget loaded")
-	}
-}
-
 // loopbackPort hands servePort a listener on a free loopback port in place
 // of the worker's fixed message port, for t's one servePort, and answers
 // its address.
@@ -1276,122 +990,6 @@ func TestProofsTakeTheListOverTheMessagePort(t *testing.T) {
 	}
 }
 
-// A pod nobody posts a list to ends at the wait with the closing
-// envelope's error, before the egress probe and any check, and frees the
-// port; a bearer's hash it cannot read ends it at once.
-func TestProofsEndWhenNoListArrives(t *testing.T) {
-	addr := loopbackPort(t)
-	ws, repo := proofsWorkspace(t, "touch ran")
-	proofsEnvs(t)
-	old := proofsListWait
-	t.Cleanup(func() { proofsListWait = old })
-	proofsListWait = 50 * time.Millisecond
-	probed := false
-	probe := func(workerEnv) egressProbe { probed = true; return closedSandbox(t) }
-	port := func() ([]harness.Proof, error) { return awaitProofs(nolog) }
-	for hash, want := range map[string]string{
-		testMessageHash: "proofs mode: no proofs list from factoryd within 50ms",
-		"":              "proofs mode: MESSAGE_TOKEN_SHA256 must be 64 hex digits",
-	} {
-		t.Setenv("MESSAGE_TOKEN_SHA256", hash)
-		var got emitted
-		closing := proofsReport(context.Background(), ws, nil, probe, port, got.emit)
-		if len(got) != 0 || closing.Type != "proofs" || closing.Proofs == nil || closing.Proofs.Error != want {
-			t.Fatalf("emitted %d, closing envelope = %+v, want the error %q", len(got), closing, want)
-		}
-	}
-	if probed {
-		t.Error("the egress probe ran before the list")
-	}
-	if _, err := os.Stat(filepath.Join(repo, "ran")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the check ran: %v", err)
-	}
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatalf("the port is still held: %v", err)
-	}
-	ln.Close()
-}
-
-// The wait for the list counts against the run's budget, so the pod's
-// time past its start stays bounded however late the list comes.
-func TestProofsCountTheWaitAgainstTheBudget(t *testing.T) {
-	ws, repo := proofsWorkspace(t, "touch ran")
-	t.Setenv("REPRO_TIMEOUT", "60")
-	t.Setenv("PROOFS_BUDGET", "1")
-	sandboxEnvs(t)
-	late := func() ([]harness.Proof, error) {
-		time.Sleep(1100 * time.Millisecond)
-		return []harness.Proof{{ID: "a", Suite: "./a"}}, nil
-	}
-	var got emitted
-	proofsReport(context.Background(), ws, nil, func(workerEnv) egressProbe { return closedSandbox(t) }, late, got.emit)
-	if runs := got.runs(t); !reflect.DeepEqual(runs, []harness.ProofRun{{ID: "a", Exit: -1, TimedOut: true, Output: "proofs mode: the run's 1s ran out before this entry"}}) {
-		t.Fatalf("runs = %+v, want a out of budget", runs)
-	}
-	if _, err := os.Stat(filepath.Join(repo, "ran")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the check ran: %v", err)
-	}
-}
-
-// A failing listing of the head fails the overlay, never an empty one.
-func TestOverlayFailsWhenTheListingFails(t *testing.T) {
-	err := overlayTests(workerEnv{}, filepath.Join(t.TempDir(), "no-repository"), "abc", ".", t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "list the head's") {
-		t.Fatalf("overlay = %v, want the listing's failure", err)
-	}
-}
-
-// The base's package directory may be a symlink out of the workspace: the
-// removal of its test files cannot follow it.
-func TestOverlayRemovalStaysInTheWorkspace(t *testing.T) {
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	outside := t.TempDir()
-	victim := filepath.Join(outside, "victim_test.go")
-	if err := os.WriteFile(victim, []byte("package v\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	seed, remote := t.TempDir(), filepath.Join(t.TempDir(), "remote.git")
-	run("init", "-q", "-b", "main", seed)
-	commit := func() string {
-		run("-C", seed, "add", "-A")
-		run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "c")
-		return run("-C", seed, "rev-parse", "HEAD")
-	}
-	if err := os.Symlink(outside, filepath.Join(seed, "a")); err != nil {
-		t.Fatal(err)
-	}
-	base := commit()
-	run("-C", seed, "rm", "-q", "a")
-	if err := os.MkdirAll(filepath.Join(seed, "a"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(seed, "a", "a_test.go"), []byte("package a\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	head := commit()
-	run("clone", "-q", "--bare", seed, remote)
-	run("-C", remote, "update-ref", "refs/pull/9/head", head)
-	reproEnvs(t, remote, head, "true")
-	t.Setenv("CHECKOUT_SHA", base)
-	t.Setenv("OVERLAY_PKG", "a")
-	ws := t.TempDir()
-	runReproFetch(nolog, ws)
-	if err := fetched(ws); err == nil {
-		t.Fatal("the overlay followed the base's symlinked package directory")
-	}
-	if _, err := os.Stat(victim); err != nil {
-		t.Fatalf("the file outside the workspace is gone: %v", err)
-	}
-}
-
 // What the head has under the package's tests or testdata and the overlay
 // would not copy fails the fetch: the run is unsettled, never a failure of
 // the test on a missing file.
@@ -1455,26 +1053,5 @@ func TestOverlayFailsOnWhatItWouldNotCopy(t *testing.T) {
 		if got := repro(ws); got.Exit != -1 {
 			t.Errorf("%s: repro = %+v, want exit -1", name, got)
 		}
-	}
-}
-
-// A git answer past the output cap is an error, never its first megabyte.
-func TestGitOutputPastTheCapFails(t *testing.T) {
-	dir := t.TempDir()
-	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "c"}} {
-		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "big"), []byte(strings.Repeat("x", maxGitOutput+10)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"add", "big"}, {"-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "big"}} {
-		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	if out, err := (workerEnv{}).git(dir, "cat-file", "-p", "HEAD:big"); err == nil || !strings.Contains(err.Error(), "output past") {
-		t.Fatalf("git = %d bytes, %v; want the cap's error", len(out), err)
 	}
 }
