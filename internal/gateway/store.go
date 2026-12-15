@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
@@ -139,7 +140,7 @@ type Store interface {
 	CurrentPolicy(ctx context.Context) (policy.Version, bool, error)
 	// TakeHold admits a call into the free task and day headroom (see
 	// policy.TakeHold); a *policy.Refusal when it does not fit.
-	TakeHold(ctx context.Context, r policy.HoldRequest) (policy.Hold, error)
+	TakeHold(ctx context.Context, r policy.HoldRequest, at time.Time) (policy.Hold, error)
 	// ReleaseHold books the call's cost (nil = the hold) onto the task and
 	// the ledger, with the call's usage, and returns the task's spend.
 	ReleaseHold(ctx context.Context, h policy.Hold, cost *float64, u policy.Usage) (policy.Booking, error)
@@ -247,8 +248,8 @@ func (s *PGStore) CurrentPolicy(ctx context.Context) (policy.Version, bool, erro
 	return policy.Current(ctx, s.db)
 }
 
-func (s *PGStore) TakeHold(ctx context.Context, r policy.HoldRequest) (policy.Hold, error) {
-	return policy.TakeHold(ctx, s.db, r)
+func (s *PGStore) TakeHold(ctx context.Context, r policy.HoldRequest, at time.Time) (policy.Hold, error) {
+	return policy.TakeHold(ctx, s.db, r, at)
 }
 
 func (s *PGStore) ReleaseHold(ctx context.Context, h policy.Hold, cost *float64, u policy.Usage) (policy.Booking, error) {

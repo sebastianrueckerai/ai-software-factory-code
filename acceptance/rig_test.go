@@ -135,31 +135,26 @@ func poolWrites(r *AcceptanceRig) int {
 // accB64 is text as the console posts it in a file change.
 func accB64(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
 
-// accDatabase is a database of the test's own on the suite's throwaway
-// Postgres, its name prefix and the process's count: created empty and
-// dropped at the test's end, so no parallel test and no rerun under
-// -count meets its rows.
+// accDatabase is an emptied database of the test's own, its name prefix
+// and the process's count, so no parallel test and no rerun under -count
+// meets its rows.
 func accDatabase(t *testing.T, prefix string) string {
 	t.Helper()
-	return schematest.Scratch(t, fmt.Sprintf("%s_%d", prefix, accDatabases.Add(1)))
+	dsn, _ := schematest.Empty(t, fmt.Sprintf("%s_%d", prefix, accDatabases.Add(1)))
+	return dsn
 }
 
-// accReceiptStore opens the real store on a database of the test's own
+// accStore opens the real store on a database of the test's own
 // (accDatabase), and a plain database handle on the same DSN, to read
 // the seeded records back as anyone can.
 func accStore(t *testing.T, name string) (*factoryd.PGStore, *sql.DB) {
 	t.Helper()
-	dsn := accDatabase(t, name)
+	dsn, db := schematest.Empty(t, fmt.Sprintf("%s_%d", name, accDatabases.Add(1)))
 	s, err := factoryd.OpenStore(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
 	return s, db
 }
 

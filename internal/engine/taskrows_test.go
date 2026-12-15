@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -19,7 +20,7 @@ import (
 // card's own day and runs once, and a card the provider agrees with is settled with no row.
 func TestASettlementSetsASpendToTheLedgerAndRunsOnce(t *testing.T) {
 	ctx := context.Background()
-	s := newStore(t)
+	s := factorydtest.Store(t, "engine")
 	for _, tk := range []kernel.Task{
 		{ID: "pre-final", BudgetEUR: 2, SpentEUR: 0.5, Status: "done", Track: "direct"},
 		{ID: "pre-window", BudgetEUR: 2, SpentEUR: 0.5, Status: "done", Track: "direct"},
@@ -105,7 +106,7 @@ func TestASettlementSetsASpendToTheLedgerAndRunsOnce(t *testing.T) {
 // holder, a final card frees its issue, and another repository's number is another issue.
 func TestASecondCardOnAnIssueOrARoadmapItemIsRefusedNamingTheHolder(t *testing.T) {
 	ctx := context.Background()
-	s := newStore(t)
+	s := factorydtest.Store(t, "engine")
 	file := func(id string, issue int64, repository string, item int) error {
 		return s.CreateTask(ctx, kernel.Task{ID: id, Status: "queued", Repository: repository, Kind: "agent", Track: "direct", Objective: "o", IssueNumber: issue, RoadmapItem: item})
 	}
@@ -144,7 +145,7 @@ func TestASecondCardOnAnIssueOrARoadmapItemIsRefusedNamingTheHolder(t *testing.T
 // exclusive, and the change requests no session answered since are the agent's to read.
 func TestAWebhookAndACommentAreActedOnOnce(t *testing.T) {
 	ctx := context.Background()
-	s := newStore(t)
+	s := factorydtest.Store(t, "engine")
 	if err := s.CreateTask(ctx, kernel.Task{ID: "t1", Kind: "agent", Status: "running", Track: "direct", Repository: repo, Objective: "o", IssueNumber: 3}); err != nil {
 		t.Fatal(err)
 	}

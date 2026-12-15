@@ -14,8 +14,8 @@ import (
 
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -24,7 +24,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -173,39 +172,6 @@ func (p priceBook) Price(_ context.Context, alias string) (policy.Price, error) 
 	return policy.Price{}, nil
 }
 
-// noLeases reads no leased servers.
-type noLeases struct{}
-
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) {
-	return nil, nil
-}
-
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
-// newStore opens the store on its database and empties it.
-func newStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	s, err := factoryd.OpenStore(t.Context(), schematest.DSN(t, "ladder"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.DB().ExecContext(context.Background(), `DO $$ DECLARE r record; filled boolean; BEGIN
-		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '%migration%' LOOP
-			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO filled;
-			IF filled THEN EXECUTE format('TRUNCATE %I RESTART IDENTITY CASCADE', r.tablename); END IF;
-		END LOOP; END $$`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.DB().ExecContext(context.Background(), `INSERT INTO routine_merge_cursor (last_event_id)
-		SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM routine_merge_cursor)`); err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 // newWorld builds the world over the fixture tree; newWorldFor builds it
 // over a tree change first.
 func newWorld(t *testing.T) *world {
@@ -214,7 +180,7 @@ func newWorld(t *testing.T) *world {
 
 func newWorldFor(t *testing.T, change func(*policy.Tree)) *world {
 	t.Helper()
-	pg := newStore(t)
+	pg := factorydtest.Store(t, "ladder")
 	tree := ladderTree(t)
 	if change != nil {
 		change(&tree)
@@ -247,29 +213,10 @@ func newWorldFor(t *testing.T, change func(*policy.Tree)) *world {
 	w.v = v
 	w.f = &forge.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
 	w.gw = newGatewayFake(t)
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		Prices:               priceBook{"factory/small": {}, "factory/big": {}, "factory/supervisor": {}, "factory/operator": {}, "factory/pulse": {}},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24, WallClockCap: 6 * time.Hour},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return w.v },
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) {
-			return w.v, true, nil
-		},
-		Workflows:   w.wf,
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-	}
+	cfg := factorydtest.Config(func() policy.Version { return w.v })
+	cfg.Prices = priceBook{"factory/small": {}, "factory/big": {}, "factory/supervisor": {}, "factory/operator": {}, "factory/pulse": {}}
+	cfg.Supervisor = factoryd.SupervisorConfig{RepetitionEvents: 24, WallClockCap: 6 * time.Hour}
+	cfg.Workflows = w.wf
 	w.cfg = cfg
 	w.r = w.build(pg, kube)
 	return w

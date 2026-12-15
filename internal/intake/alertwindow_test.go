@@ -42,7 +42,7 @@ func alertsCodeIssues(r *alertRig) []string { return alertsIssues(r, codeRepo) }
 // the window files. Another rule files at once; a firing held by a roll
 // still running files once the window after it settled has closed.
 func TestTheRestartRuleFiringInsideARollIsHeld(t *testing.T) {
-	r := newAlertRig(t, "alerts")
+	r := newAlertRig(t)
 	rule := alertsRestartRule(t)
 	alertsDeployment(r, "factoryd", "2020-01-01T00:00:00Z", "2020-01-01T00:01:00Z")
 	alertsDeployment(r, "factory-gateway", "2026-09-28T12:00:00Z", "2026-09-28T12:01:30Z")

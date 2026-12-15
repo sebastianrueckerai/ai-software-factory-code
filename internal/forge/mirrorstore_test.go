@@ -2,34 +2,19 @@ package forge_test
 
 import (
 	"context"
-	"fmt"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 )
-
-var mirrorStores atomic.Int32
-
-func newMirrorStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	pg, err := factoryd.OpenStore(context.Background(), schematest.Scratch(t, fmt.Sprintf("mr%d", mirrorStores.Add(1))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pg.Close() })
-	pg.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
-	return pg
-}
 
 func exportRow(project, remote, token string) factoryd.Mirror {
 	return factoryd.Mirror{Project: project, Direction: factoryd.MirrorExport, Remote: remote, Username: "u", Token: token, State: "created"}
 }
 
 func TestMirrorTokenIsSealedAtRestAndBoundToItsProject(t *testing.T) {
-	ctx, pg := context.Background(), newMirrorStore(t)
+	ctx, pg := context.Background(), factorydtest.Store(t, "forge")
 	const token = "ghp_s3aledAtRest"
 	if err := pg.PutMirror(ctx, exportRow("demo-app", "acme/app", token)); err != nil {
 		t.Fatal(err)

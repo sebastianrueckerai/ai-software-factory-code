@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -128,7 +129,7 @@ func (r readReads) Task(ctx context.Context, id string) (kernel.Task, bool, erro
 // The brief of a plan's second card holds its place in the plan, the plan's outcome, its cards and what a human answered, and from
 // the card's own place the criteria its acceptance cites, the cards it depends on and what they delivered.
 func TestCardBriefOfAPlanChild(t *testing.T) {
-	s := newStore(t)
+	s := factorydtest.Store(t, "digest")
 	_, cards := readSeed(t, s)
 	got, err := s.CardBrief(t.Context(), cards[1].ID)
 	if err != nil {
@@ -176,7 +177,7 @@ func TestCardBriefOfAPlanChild(t *testing.T) {
 // A card of no plan reads no plan: a parent chain that holds no revision, one that ends at a card the store does not hold, and one
 // that turns on itself.
 func TestACardOfNoPlanReadsNoPlan(t *testing.T) {
-	s := newStore(t)
+	s := factorydtest.Store(t, "digest")
 	readCreate(t, s, kernel.Task{ID: "t-q", Track: policy.TrackDirect, Objective: "Q"}, kernel.Task{ID: "t-p", Track: policy.TrackDirect, Parent: "t-q", Objective: "P"})
 	for name, reads := range map[string]readReads{
 		"no revision": {PGStore: s},
@@ -193,7 +194,7 @@ func TestACardOfNoPlanReadsNoPlan(t *testing.T) {
 // The gateway's read of a session's brief answers the card's text as its agent reads it, and refuses a body that names no
 // card and a card the store does not hold.
 func TestTheBriefDoorAnswersTheAgentsText(t *testing.T) {
-	s := newStore(t)
+	s := factorydtest.Store(t, "digest")
 	_, cards := readSeed(t, s)
 	h := factoryd.CardBriefHandler(s)
 	rr := briefServe(h, http.MethodPost, "/internal/brief", `{"task_id":"`+cards[1].ID+`"}`)

@@ -62,6 +62,7 @@ type RunnerConfig struct {
 	AnswerTokens         int
 	HeadroomTokens       int
 	ChecksPoll           time.Duration
+	StartPoll            time.Duration // how often a pod's start, a worker's endpoint and a runner pod's end are read again; 0 is 2 s
 	// Bus receives a session_step event for each event of a running
 	// session, for the drawer's Session tab; nil publishes none.
 	Bus *EventBus
@@ -691,6 +692,9 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if cfg.CIQueue == nil {
 		cfg.CIQueue = NewCIQueue(cfg.Metrics)
 	}
+	if cfg.StartPoll <= 0 {
+		cfg.StartPoll = 2 * time.Second
+	}
 	if cfg.ChecksPoll <= 0 {
 		// each poll heartbeats: a terminal signal's cancel reaches the wait
 		// within one
@@ -702,7 +706,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		Checkin: &checkinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token}, endpointWait: checkinBriefWait,
 		objects: objects, timeline: cfg.Timeline, grace: workerTerminationGrace, askMargin: 5 * time.Second, stopWait: workerTerminationGrace + 5*time.Second, cheapCap: cheapAttemptCap, deathWait: deathWait, ciDeathWait: ciRecordWait, ciDeathPoll: ciRecordPoll,
-		startPoll: 2 * time.Second, startWait: sessionStartWait, roomPoll: roomPoll, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
+		startPoll: cfg.StartPoll, startWait: sessionStartWait, roomPoll: roomPoll, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
 		proofsWait: policy.ProofsCallWait, runnerStart: podStartWait})
 	return runner, nil
 }

@@ -17,8 +17,8 @@ import (
 	"go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -30,7 +30,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/workertest"
 
@@ -100,17 +99,6 @@ stages:
 	return policy.Version{ID: 7, Commit: "c7", Tree: tree}
 }
 
-// leaseBook answers the runner's lease reads: no task holds a server.
-type leaseBook struct{}
-
-func (leaseBook) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
-func (leaseBook) LiveAddresses(context.Context) (map[string][]string, error) {
-	return map[string][]string{}, nil
-}
-
 // flowBook answers the runner's workflow calls with their record alone.
 type flowBook struct {
 	starts []string
@@ -177,7 +165,7 @@ type world struct {
 	nsPolicy []kubetest.Request  // every write of the namespace's objects, up to the pod's creation
 }
 
-// newWorld builds the rig: one Postgres database (truncated), the fake
+// newWorld builds the rig: one Postgres database (emptied), the fake
 // Kubernetes server, the fake Forgejo with the task's repository and its
 // fork, the fake object store, the fake gateway and the runner over them.
 func newWorld(t *testing.T) *world { return newWorldStore(t, false) }
@@ -186,16 +174,7 @@ func newWorld(t *testing.T) *world { return newWorldStore(t, false) }
 // answers no project when noProject is set.
 func newWorldStore(t *testing.T, noProject bool) *world {
 	t.Helper()
-	ctx := context.Background()
-	raw, err := factoryd.OpenStore(ctx, schematest.DSN(t, "session"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	pg := &rigStore{PGStore: raw, noProject: noProject}
-	t.Cleanup(func() { pg.Close() })
-	if err := truncate(pg.PGStore); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	pg := &rigStore{PGStore: factorydtest.Store(t, "session"), noProject: noProject}
 	kc := kubetest.New(t)
 	seedPullSecret(t, kc)
 	fj := forgetest.New(t)
@@ -205,33 +184,16 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 		AccessKey: store.AccessKey, SecretKey: store.SecretKey, HTTP: store.Client()}
 	gw := newGateway(t)
 	flows := &flowBook{}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "store.test/factory/worker@sha256:abc",
-		SandboxBaseImage:     "store.test/factory/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		PullSecret:           "forgejo-registry",
-		FactoryNamespace:     "factory",
-		GatewayURL:           gw.url,
-		GitBaseURL:           gitBase,
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		ChecksPoll:           time.Millisecond,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:               policyVersion,
-		PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
-			v := policyVersion()
-			return v, id == v.ID, nil
-		},
-		Leases:      leaseBook{},
-		Gates:       &factoryd.GateWatch{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Workflows:   flows,
-		Timeline:    &factoryd.Timeline{Objects: s3, Store: pg, Events: pg},
-	}
+	cfg := factorydtest.Config(policyVersion)
+	cfg.WorkerImage = "store.test/factory/worker@sha256:abc"
+	cfg.SandboxBaseImage = "store.test/factory/sandbox-base@sha256:bcd"
+	cfg.PullSecret = "forgejo-registry"
+	cfg.FactoryNamespace = "factory"
+	cfg.GatewayURL = gw.url
+	cfg.GitBaseURL = gitBase
+	cfg.ChecksPoll = time.Millisecond
+	cfg.Workflows = flows
+	cfg.Timeline = &factoryd.Timeline{Objects: s3, Store: pg, Events: pg}
 	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 		&factoryd.Completion{Store: pg, Forgejo: &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 			LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: gw.litellm, MasterKey: "mk"}},
@@ -250,20 +212,6 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 	runner.SetTestEndpoints(worker.Port(), gitBase)
 	return &world{t: t, pg: pg, runner: runner, kube: kc, fj: fj, worker: worker, flows: flows,
 		gw: gw, sup: gw.sup, s3: s3, store: store}
-}
-
-// truncate empties every table of the rig's database but the migrations'.
-func truncate(pg *factoryd.PGStore) error {
-	var list string
-	if err := pg.DB().QueryRow(`SELECT string_agg(quote_ident(tablename), ', ') FROM pg_tables
-		WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`).Scan(&list); err != nil {
-		return err
-	}
-	if list == "" {
-		return nil
-	}
-	_, err := pg.DB().Exec("TRUNCATE " + list + " RESTART IDENTITY CASCADE")
-	return err
 }
 
 // nodeJSON is the rig's one node, big enough for any session pod a row

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -73,7 +74,7 @@ func wakeProject() map[string]policy.ProjectConfig {
 // cursor is seeded before any event lands: no history wakes.
 func wakeNewRig(t *testing.T, projects map[string]policy.ProjectConfig) *wakeRig {
 	t.Helper()
-	s := pgStore(t)
+	s := factorydtest.Store(t, "messenger")
 	if projects == nil {
 		projects = wakeProject()
 	}

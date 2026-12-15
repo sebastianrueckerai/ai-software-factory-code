@@ -92,7 +92,7 @@ func eventsMissed(t *testing.T, r *rig, closer string) (pr, issue int64) {
 // pass, while the workflow winds the card down, sends nothing twice and
 // reads no permission of an author already granted.
 func TestTheHealPassSignalsWhatTheWebhooksMissed(t *testing.T) {
-	r := newRig(t, "events")
+	r := newRig(t)
 	pr, _ := eventsMissed(t, r, writer)
 	eventsRecord(t, r, factoryd.IntakeEvent{TaskID: "t1", Kind: "issue_comment", Author: writer, Body: "answer: do X", CommentID: 80, Trusted: true})
 	reads := eventsWriterReads(r)
@@ -144,7 +144,7 @@ func TestTheHealPassSignalsWhatTheWebhooksMissed(t *testing.T) {
 // while one no writer added comes off. A project not yet registered and a
 // row without a file are not read.
 func TestTheHealPassTakesInTheIssuesTheWebhooksMissed(t *testing.T) {
-	r := newRig(t, "events")
+	r := newRig(t)
 	ctx := context.Background()
 	waiting := seedProject("waiting/waiting")
 	waiting.Objects = policy.ObjectsFactory
@@ -219,7 +219,7 @@ func TestTheHealPassTakesInTheIssuesTheWebhooksMissed(t *testing.T) {
 // nothing to the issue: two heal passes make one permission read and one
 // note. A reopen and a second close by the same user count again.
 func TestTheHealPassRecordsAnUntrustedCloseOnce(t *testing.T) {
-	r := newRig(t, "events")
+	r := newRig(t)
 	issue := eventsIssue(r)
 	eventsCard(t, r, kernel.Task{ID: "t1", Status: "running", IssueNumber: issue})
 	first := forgetest.Event{Type: "close", User: "mallory", CreatedAt: eventsAt(8, 0)}

@@ -16,8 +16,8 @@ import (
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -27,7 +27,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -36,13 +35,6 @@ const (
 	botUser      = "factory-agent"
 	projectToken = "projects-tok"
 )
-
-type noLeases struct{}
-
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
 
 // workflows records the starts and signals of the task workflows.
 type workflows struct {
@@ -112,20 +104,11 @@ type world struct {
 	runner  *factoryd.Runner
 }
 
-// newWorld is a world with an empty store. Every test of a package shares
-// one database and finds it truncated.
+// newWorld is a world with an empty store.
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	ctx := context.Background()
-	pg, err := factoryd.OpenStore(ctx, schematest.DSN(t, "planning"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { pg.Close() })
-	if _, err := pg.DB().ExecContext(ctx, `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, releases, projects, roll_requests,
-		policy_versions, policy_activations, merge_queue, task_deps, queue_pauses, plan_drafts, plan_questions, plan_revisions, plan_catches, plan_proofs, criteria_verdicts, holds, approval_requests, image_parks RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	pg := factorydtest.Store(t, "planning")
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)
@@ -156,17 +139,9 @@ func newWorld(t *testing.T) *world {
 	}
 	o := objectstest.New(t)
 	w.objects = &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}
-	w.cfg = factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd",
-		RegistryHost: "store.test", GatewayURL: "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL: "http://forgejo-http.forgejo.svc.cluster.local:3000", FactoryNamespace: "factory",
-		Models: factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}, AnswerTokens: 8192, HeadroomTokens: 16384,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443", Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases: noLeases{}, Gates: &factoryd.GateWatch{},
-		Policy:        func() policy.Version { return v },
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows:     w.wf, LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-	}
+	w.cfg = factorydtest.Config(func() policy.Version { return v })
+	w.cfg.FactoryNamespace = "factory"
+	w.cfg.Workflows = w.wf
 	w.build()
 	return w
 }

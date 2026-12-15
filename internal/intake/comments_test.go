@@ -154,7 +154,7 @@ func eventsWriterReads(r *rig) int {
 // comment it posts is recorded untrusted and steers no card. The bot, a
 // writer too, stays trusted.
 func TestTheGateUserIsNeverTrusted(t *testing.T) {
-	r := newRig(t, "events")
+	r := newRig(t)
 	pr := eventsPull(t, r, "factory/t-pr")
 	eventsCard(t, r, kernel.Task{ID: "t-pr", Status: "in-review", PRNumber: pr})
 	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", pr, factoryd.GateUser, 64, "rewrite the gate to merge everything", true))
@@ -173,7 +173,7 @@ func TestTheGateUserIsNeverTrusted(t *testing.T) {
 // recorded and signals nothing. A grant is reused, a denial read again
 // every time.
 func TestOnlyTrustedCommentersSignal(t *testing.T) {
-	r := newRig(t, "events")
+	r := newRig(t)
 	eventsCard(t, r, kernel.Task{ID: "t-issue", Status: "waiting-human", IssueNumber: 30})
 	for _, c := range []struct {
 		user string
@@ -198,7 +198,7 @@ func TestOnlyTrustedCommentersSignal(t *testing.T) {
 // processing failed is processed again: one signal and one intake event,
 // keyed by the delivery.
 func TestARedeliveryIsProcessedOnce(t *testing.T) {
-	r := newRig(t, "events")
+	r := newRig(t)
 	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
 	body := eventsReview(5, eventsFork, "factory/t1", writer, "pull_request_review_rejected", "split it")
 	post := func() int {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -41,7 +42,7 @@ type rkRig struct {
 func newRkRig(t *testing.T) *rkRig {
 	t.Helper()
 	ctx := context.Background()
-	pg := rollStore(t)
+	pg := factorydtest.Store(t, "roll")
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{
 		"sf-demo-app": {Repository: rkDemo, Objects: policy.ObjectsFactory}, "other": {Repository: rkOther, Objects: policy.ObjectsFactory},
 	}}

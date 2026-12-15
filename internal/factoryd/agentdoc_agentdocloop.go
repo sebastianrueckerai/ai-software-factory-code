@@ -459,7 +459,7 @@ func (s agentDocLoopStore) CurrentPolicy(ctx context.Context) (policy.Version, b
 	return s.v, true, nil
 }
 
-func (s agentDocLoopStore) TakeHold(ctx context.Context, r policy.HoldRequest) (policy.Hold, error) {
+func (s agentDocLoopStore) TakeHold(ctx context.Context, r policy.HoldRequest, _ time.Time) (policy.Hold, error) {
 	return policy.Hold{}, nil
 }
 

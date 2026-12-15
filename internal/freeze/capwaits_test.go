@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -59,7 +60,7 @@ func capCards(t *testing.T, s *factoryd.PGStore) {
 // and each card once. It signals no agent's ask, no answered or withdrawn wait and no ended
 // card. A failed signal leaves the others signalled and Wake failing, naming its card.
 func TestAWakeSignalsEveryCardAliveCapWaitHoldsOnce(t *testing.T) {
-	s := pgStore(t)
+	s := factorydtest.Store(t, "freeze")
 	capCards(t, s)
 	var sent []string
 	var broken string

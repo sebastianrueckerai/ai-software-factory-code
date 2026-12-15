@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
@@ -27,7 +28,7 @@ import (
 //
 // sf/other holds o1, done Oct 2 with 99 EUR.
 func world(t *testing.T) *factoryd.PGStore {
-	s := freshStore(t)
+	s := factorydtest.Store(t, "metrics")
 	put(t, s, card{id: "k1", repo: "sf/code", created: utc(9, 30, 8, 0), finished: utc(10, 2, 9, 0)})
 	put(t, s, card{id: "k2", repo: "sf/code", created: utc(10, 7, 8, 0), finished: utc(10, 8, 9, 0)})
 	put(t, s, card{id: "k3", repo: "sf/code", created: utc(10, 8, 5, 0), finished: utc(10, 9, 9, 0)})

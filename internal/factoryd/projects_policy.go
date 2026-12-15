@@ -732,7 +732,7 @@ func (s *projectsStore) Enforced(ctx context.Context, at time.Time) (policy.Enfo
 // and the month's with repository "", a project's with its repository,
 // when seen is the newest reset of the cap in its period, 0 for none.
 func (s *projectsStore) ResetCap(ctx context.Context, cap, repository, login string, seen int64) (policy.CapReset, error) {
-	return policy.ResetCap(ctx, s.db, cap, repository, login, seen)
+	return policy.ResetCap(ctx, s.db, cap, repository, login, seen, time.Now())
 }
 
 // CapResets are the resets with at in [from, to), newest first
@@ -757,8 +757,8 @@ func (s *projectsStore) ModelCalls(ctx context.Context, taskID string) ([]policy
 // Free is the headroom the gateway fits a task's next call into
 // (policy.ReadFree): the task's own and its outstanding holds, and the
 // free task, day, month and project headroom under r's caps.
-func (s *projectsStore) Free(ctx context.Context, r policy.HoldRequest) (policy.TaskFree, policy.Free, error) {
-	return policy.ReadFree(ctx, s.db, r)
+func (s *projectsStore) Free(ctx context.Context, r policy.HoldRequest, at time.Time) (policy.TaskFree, policy.Free, error) {
+	return policy.ReadFree(ctx, s.db, r, at)
 }
 
 // CalibrateEstimate is model call r calibrated for an estimate of calls

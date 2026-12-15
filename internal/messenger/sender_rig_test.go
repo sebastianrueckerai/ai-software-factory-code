@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/discordtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telegramtest"
 )
@@ -29,7 +30,7 @@ type deliverRig struct {
 func newDeliverRig(t *testing.T) *deliverRig {
 	t.Helper()
 	r := &deliverRig{t: t, ctx: context.Background(), tg: telegramtest.New(t), dc: discordtest.New(t)}
-	r.s = pgStore(t)
+	r.s = factorydtest.Store(t, "messenger")
 	tree := policy.Tree{Document: policy.Document{Approvers: []string{"anna"}},
 		Projects: map[string]policy.ProjectConfig{"demo": {Repository: "sf/code"}, "other": {Repository: "sf/other"}}}
 	if _, _, err := policy.Record(r.ctx, r.s.DB(), "deliver-test", tree); err != nil {

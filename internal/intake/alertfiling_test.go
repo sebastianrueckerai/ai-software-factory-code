@@ -228,7 +228,7 @@ func alertsSweep(r *alertRig, now string) {
 }
 
 func TestTheAlertWebhookTakesOnlyItsBasicAuth(t *testing.T) {
-	r := newAlertRig(t, "alerts")
+	r := newAlertRig(t)
 	for _, c := range []struct {
 		name, user, password string
 		configured           string
@@ -258,7 +258,7 @@ func TestTheAlertWebhookTakesOnlyItsBasicAuth(t *testing.T) {
 }
 
 func TestAFiringFilesABugIssueThatStartsAnAgentCard(t *testing.T) {
-	r := newAlertRig(t, "alerts")
+	r := newAlertRig(t)
 	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds))
 	issues := alertsIssues(r, demoRepo)
 	if len(issues) != 1 {
@@ -308,7 +308,7 @@ func TestAFiringFilesABugIssueThatStartsAnAgentCard(t *testing.T) {
 // while its card is open is a comment, and a firing after the card ended is a
 // new issue.
 func TestOneFingerprintFilesOneIssueAndAFiringAgainIsAComment(t *testing.T) {
-	r := newAlertRig(t, "alerts")
+	r := newAlertRig(t)
 	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds))
 	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds),
 		sigAlert("firing", "fp2", "demo-prod", alertsFiredAt, alertsNeverEnds))

@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -246,25 +247,15 @@ func newParkRig(t *testing.T) *parkRig {
 		defer policyMu.Unlock()
 		return current
 	}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test",
-		PullSecret: "forgejo-registry", FactoryNamespace: "factory",
-		GatewayURL: "http://factory-gateway.factory.svc.cluster.local:8081", GitBaseURL: "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:     inForce,
-		PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
-			policyMu.Lock()
-			defer policyMu.Unlock()
-			w, ok := versions[id]
-			return w, ok, nil
-		},
-		Leases: &acceptanceLeases{}, Gates: &factoryd.GateWatch{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Workflows:   workflows,
+	cfg := factorydtest.Config(inForce)
+	cfg.ChecksPoll = time.Millisecond
+	cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) {
+		policyMu.Lock()
+		defer policyMu.Unlock()
+		w, ok := versions[id]
+		return w, ok, nil
 	}
+	cfg.Workflows = workflows
 	completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm.URL, MasterKey: "mk"}}
 	runner, err := factoryd.NewRunner(cfg, store, &acceptanceKube{}, forgejo, completion, objects,
 		&factoryd.SupervisorModel{GatewayURL: quiet.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})

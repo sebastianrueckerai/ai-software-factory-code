@@ -74,7 +74,7 @@ func incidentsByKey(t *testing.T, s kube.ClusterStore, now time.Time) map[string
 // window and adds nothing, and a row the retention would prune at once is
 // never written.
 func TestASweepRecordsEachIncidentOnce(t *testing.T) {
-	s := pgStore(t)
+	s, _ := pgStore(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	api, kernel := sweepCluster(t, now), sweepKills(now)
 	rec := &written{ClusterStore: s}
@@ -145,7 +145,7 @@ func (w *written) AddPlatformIncidents(ctx context.Context, in []kube.PlatformIn
 // A source that fails is in the pass's error, and the other sources are
 // still recorded; a pass without a kernel source reads none.
 func TestASweepKeepsGoingWhenOneSourceFails(t *testing.T) {
-	s := pgStore(t)
+	s, _ := pgStore(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	api, kernel := sweepCluster(t, now), sweepKills(now)
 	kernel.err = errors.New("signoz is down")

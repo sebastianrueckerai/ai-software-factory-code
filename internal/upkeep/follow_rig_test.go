@@ -16,8 +16,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -145,13 +145,6 @@ func (a *followAlerts) set(rows ...factoryd.Alert) {
 	a.rows = rows
 }
 
-type followNoLeases struct{}
-
-func (followNoLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (followNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
 // followRig is the infra project's runner with its follow routine and the
 // parts litellm (alone), cache (human) and talos (hand), on a fake Forgejo
 // that holds the infra repository, a store of the outside files that a test
@@ -204,7 +197,7 @@ func newFollowRig(t *testing.T, files map[string]string) *followRig {
 
 	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword,
 		Seeded: map[string]string{policy.SecretGate: "gate-tok", policy.SecretMerge: "merge-tok", policy.SecretCIRegistrar: "actions-tok"}, HTTP: followClient()}
-	pg, _ := upkeepStore(t)
+	pg := factorydtest.Store(t, "upkeep")
 	r.pg = pg
 
 	tree := followTree(t)
@@ -217,27 +210,12 @@ func newFollowRig(t *testing.T, files map[string]string) *followRig {
 	}
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.OneShotClient()}, Store: pg, Events: pg}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           gw.URL,
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         512,
-		HeadroomTokens:       512,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               followNoLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows:            r.wf,
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-		Timeline:             tl,
-	}
+	cfg := factorydtest.Config(func() policy.Version { return v })
+	cfg.GatewayURL = gw.URL
+	cfg.AnswerTokens = 512
+	cfg.HeadroomTokens = 512
+	cfg.Workflows = r.wf
+	cfg.Timeline = tl
 	runner, err := factoryd.NewRunner(cfg, pg, nil, r.f, nil, tl.Objects, &factoryd.SupervisorModel{GatewayURL: gw.URL, HTTP: followClient(), Budget: worker.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}})
 	if err != nil {
 		t.Fatal(err)

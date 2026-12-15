@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -105,7 +106,7 @@ type mfWorld struct {
 
 func mfNewWorld(t *testing.T) *mfWorld {
 	t.Helper()
-	s := rollStore(t)
+	s := factorydtest.Store(t, "roll")
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)

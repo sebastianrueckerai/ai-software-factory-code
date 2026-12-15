@@ -7,14 +7,12 @@ import (
 	"errors"
 	"math"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
@@ -100,29 +98,11 @@ func TestEnvelopeViolations(t *testing.T) {
 	}
 }
 
-var (
-	dbOnce sync.Once
-	testDB *sql.DB
-	dbErr  error
-)
-
-// agentDB is the package's one Postgres database (FACTORYD_TEST_DATABASE_URL),
-// migrated once and wiped for each test.
+// agentDB is the package's emptied database.
 func agentDB(t *testing.T) *sql.DB {
 	t.Helper()
-	dbOnce.Do(func() {
-		if testDB, dbErr = sql.Open("pgx", schematest.DSN(t, "cloudres")); dbErr == nil {
-			dbErr = schema.Migrate(context.Background(), testDB)
-		}
-	})
-	if dbErr != nil {
-		t.Fatal(dbErr)
-	}
-	// the ledger is append-only by trigger; a test database is wiped whole
-	if _, err := testDB.ExecContext(context.Background(), `TRUNCATE tasks, ledger, holds, cloud_resources, approval_requests CASCADE`); err != nil {
-		t.Fatal(err)
-	}
-	return testDB
+	_, db := schematest.Empty(t, "cloudres")
+	return db
 }
 
 func seedTask(t *testing.T, db *sql.DB, id string, budget float64) {

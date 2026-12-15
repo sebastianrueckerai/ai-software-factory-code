@@ -23,12 +23,6 @@ func utc(m, day, hour, min int) time.Time {
 	return time.Date(2026, time.Month(m), day, hour, min, 0, 0, time.UTC)
 }
 
-// freshStore is a store with every table the report reads emptied.
-func freshStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	return pgStore(t, `TRUNCATE events, alerts, ledger, audit, project_rolls, ci_runs, rolls, chat_messages, cases, tasks CASCADE`)
-}
-
 func exec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
 	t.Helper()
 	if _, err := s.DB().ExecContext(context.Background(), q, args...); err != nil {

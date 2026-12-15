@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 var factsNow = time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
@@ -28,19 +28,6 @@ func client(t *testing.T, s *kubetest.Server) *kube.InClusterKube {
 		t.Fatal(err)
 	}
 	return k
-}
-
-func pgStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "session"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if err := truncate(s); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
-	return s
 }
 
 // card stores a running agent card of repository o/app.
@@ -81,7 +68,7 @@ func refusal(t *testing.T, err error) (int, string) {
 // service restarts and pod events it holds, the incidents on its node in
 // its life, and the lines given to the next session.
 func TestASessionsFactsHoldEveryFieldOfItsRecord(t *testing.T) {
-	s, api := pgStore(t), kubetest.New(t)
+	s, api := factorydtest.Store(t, "session"), kubetest.New(t)
 	card(t, s, "t1")
 	at := time.Date(2026, 11, 20, 10, 5, 0, 0, time.UTC)
 	started := at.Add(-30 * time.Minute)
@@ -136,7 +123,7 @@ func TestASessionsFactsHoldEveryFieldOfItsRecord(t *testing.T) {
 // missing, until comes first, it spans more than 24 hours, or it starts
 // before the 30 days the log keeps; the exact bounds are taken.
 func TestAWindowIsRefusedOutsideItsBounds(t *testing.T) {
-	r := factoryd.ClusterFactsReader{Store: pgStore(t)}
+	r := factoryd.ClusterFactsReader{Store: factorydtest.Store(t, "session")}
 	h := func(d time.Duration) time.Time { return factsNow.Add(d) }
 	for _, c := range []struct {
 		name         string

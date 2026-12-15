@@ -57,7 +57,7 @@ func eventsDeletes(r *rig) []string {
 // for its case's answer. The stored reason is the close answer, else the
 // close record.
 func TestClosingAnIssueEndsOrSignalsItsCard(t *testing.T) {
-	r := newRig(t, "events")
+	r := newRig(t)
 	ctx := context.Background()
 	for _, tc := range []struct {
 		id, kind, status, closer, after string

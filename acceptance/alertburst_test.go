@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -166,24 +166,9 @@ type cardDeps struct {
 func newCardDeps(t *testing.T, rig *intakeRig) *cardDeps {
 	t.Helper()
 	d := &cardDeps{}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test",
-		PullSecret: "forgejo-registry", FactoryNamespace: "factory",
-		GatewayURL:   "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:   "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:     acceptancePolicyVersion,
-		PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
-			v := acceptancePolicyVersion()
-			return v, id == v.ID, nil
-		},
-		Leases: &acceptanceLeases{}, Gates: &factoryd.GateWatch{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Workflows:   rig.flows,
-	}
+	cfg := factorydtest.Config(acceptancePolicyVersion)
+	cfg.ChecksPoll = time.Millisecond
+	cfg.Workflows = rig.flows
 	forgejo := rig.forgejoClient()
 	completion := &factoryd.Completion{Store: rig.store, Forgejo: forgejo, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: rig.litellm.URL, MasterKey: "mk"}}
 	runner, err := factoryd.NewRunner(cfg, rig.store, &acceptanceKube{}, forgejo, completion, rig.objects,
@@ -225,18 +210,6 @@ func acceptancePolicyVersion() policy.Version {
 
 func acceptanceBudget() policy.Budget {
 	return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
-}
-
-// acceptanceLeases leases nothing: no commissioned server joins a card's
-// sandbox egress here.
-type acceptanceLeases struct{}
-
-func (acceptanceLeases) LiveAddresses(context.Context) (map[string][]string, error) {
-	return map[string][]string{}, nil
-}
-
-func (acceptanceLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
 }
 
 // acceptanceKube stands where the cluster does: a card that never runs a

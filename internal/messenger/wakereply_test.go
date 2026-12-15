@@ -5,19 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-type noWorkflows struct{ factoryd.Workflows }
-
-type noLeases struct{}
-
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
 
 // A wake turn's reply opens one case; a first read that would reach the
 // human is read once more, on premium, and the second read ends the case
@@ -25,7 +16,7 @@ func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, err
 // no read in progress is refused, and a project whose judgment budget is
 // spent opens no read.
 func TestAWakeReplyIsReadOnceMoreOnlyWhenItWouldReachTheHuman(t *testing.T) {
-	s, ctx := pgStore(t), context.Background()
+	s, ctx := factorydtest.Store(t, "messenger"), context.Background()
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)
@@ -36,16 +27,7 @@ func TestAWakeReplyIsReadOnceMoreOnlyWhenItWouldReachTheHuman(t *testing.T) {
 	}
 	tree.Projects = map[string]policy.ProjectConfig{"wake-proj": {Repository: "sf/wake"}}
 	v := policy.Version{ID: 7, Commit: "c7", Tree: tree}
-	r, err := factoryd.NewRunner(factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd",
-		RegistryHost: "store.test", GatewayURL: "http://gateway.test", GitBaseURL: "http://git.test", Leases: noLeases{},
-		Models: factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}, AnswerTokens: 8192, HeadroomTokens: 16384,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443", Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Gates: &factoryd.GateWatch{}, Workflows: noWorkflows{},
-		Policy:        func() policy.Version { return v },
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		LastFailure:   func(context.Context, string, string) (string, error) { return "", nil },
-	}, s, nil, nil, nil, nil, &factoryd.SupervisorModel{})
+	r, err := factoryd.NewRunner(factorydtest.Config(func() policy.Version { return v }), s, nil, nil, nil, nil, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)
 	}

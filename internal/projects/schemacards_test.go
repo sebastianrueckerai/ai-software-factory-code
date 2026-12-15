@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -38,7 +39,7 @@ func newSchemaCardRig(t *testing.T) *schemaCardRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := pgStore(t)
+	store := factorydtest.Store(t, "projects")
 	if _, _, err := store.RecordPolicy(t.Context(), "c1", tree); err != nil {
 		t.Fatal(err)
 	}

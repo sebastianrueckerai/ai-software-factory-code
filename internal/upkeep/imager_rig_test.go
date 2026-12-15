@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -115,7 +116,13 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, dsn := upkeepStore(t)
+	// pools of the test's own: the bubble owns the connections it opens
+	dsn, _ := schematest.Empty(t, "upkeep")
+	store, err := factoryd.OpenStore(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)

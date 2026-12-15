@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -70,7 +71,7 @@ func noAgents(c policy.ProjectConfig) policy.ProjectConfig {
 // one initial commit on main.
 func newVerdictRig(t *testing.T, projects map[string]policy.ProjectConfig) *verdictRig {
 	t.Helper()
-	s := pgStore(t)
+	s := factorydtest.Store(t, "chain")
 	f := forgetest.New(t)
 	f.AddUser(ciUser, "ci-pw")
 	f.AddToken(verdictCIToken, ciUser)

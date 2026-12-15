@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -44,13 +44,6 @@ type bumpUpdated struct {
 	packages map[string][]factoryd.ScanPackage
 	text     string
 	files    map[string]string
-}
-
-type bumpLeases struct{}
-
-func (bumpLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (bumpLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
 }
 
 type bumpKV map[string]string
@@ -154,7 +147,7 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.store, _ = upkeepStore(t)
+	b.store = factorydtest.Store(t, "upkeep")
 	tree := bumpTree(t)
 	if tweak != nil {
 		tweak(&tree)
@@ -172,29 +165,9 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	}
 	objs := objectstest.New(t)
 	mem := &objects.S3{Endpoint: objs.URL, Region: objs.Region, Bucket: objs.Bucket, AccessKey: objs.AccessKey, SecretKey: objs.SecretKey}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:" + strings.Repeat("c", 64),
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               bumpLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               version,
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) {
-			return version(), true, nil
-		},
-		Workflows:   b.wf,
-		Timeline:    &factoryd.Timeline{Objects: mem, Store: b.store, Events: b.store},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-	}
+	cfg := factorydtest.Config(version)
+	cfg.Workflows = b.wf
+	cfg.Timeline = &factoryd.Timeline{Objects: mem, Store: b.store, Events: b.store}
 	b.runner, err = factoryd.NewRunner(cfg, b.store, kube, fg, nil, mem, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)

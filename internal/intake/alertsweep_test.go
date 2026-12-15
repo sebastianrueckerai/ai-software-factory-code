@@ -10,7 +10,7 @@ import (
 // 200 through every redelivery, since a 5xx makes SigNoz redeliver and
 // storm; the sweep finishes the filing under the row's card id.
 func TestAFilingThatFailsAfterItsRowIsAcceptedAndTheSweepFinishesIt(t *testing.T) {
-	r := newAlertRig(t, "alerts")
+	r := newAlertRig(t)
 	heal := alertsFailCards(r, 8)
 	for i := 1; i <= 8; i++ {
 		if rr := r.postAlerts(sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds)); rr.Code != http.StatusOK {

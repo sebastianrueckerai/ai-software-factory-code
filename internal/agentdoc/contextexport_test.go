@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -19,7 +20,7 @@ import (
 func newContextSeed(t *testing.T, objective string) *factoryd.FixtureExporter {
 	t.Helper()
 	ctx := context.Background()
-	s := pgStore(t, "fixture", fixtureReset)
+	s := factorydtest.Store(t, "agentdoc")
 	objects := objectStore(t)
 	tl := []byte(`{"step":"session_start","session":"s1","attempt":1}
 {"step":"checkin","decision":"message","detector":"repetition","trip":"60 tool calls without a file change","guidance":"Run bash check changed before you end the session.","record":{"moment":"session","session":"s1","parent_session":"s1","decision":"continue"}}

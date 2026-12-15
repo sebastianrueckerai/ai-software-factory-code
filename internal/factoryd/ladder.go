@@ -731,7 +731,7 @@ func (r *ladder) capRefusesJudgment(ctx context.Context, c Case, steps []CaseSte
 	if err != nil || n.unread != "" {
 		return nil, err
 	}
-	_, free, err := r.store.Free(ctx, n.req)
+	_, free, err := r.store.Free(ctx, n.req, r.Clock())
 	if err != nil {
 		log.Printf("case %d: the caps of the rungs' call on %s: %s", c.ID, chat.ID, r.scrub(err.Error()))
 		return nil, nil

@@ -273,15 +273,15 @@ func resets(cap, repository string) error {
 	return nil
 }
 
-// ResetCap restarts cap's count for login now, inside
-// the cap's current UTC period: the day's, the month's and the premium's
+// ResetCap restarts cap's count for login at at, inside
+// the cap's UTC period of at: the day's, the month's and the premium's
 // with repository "", a project's month cap and its pool with its
 // repository. The policy's cap stays. seen is
 // the id of the newest reset of the cap in the period the press saw, 0
 // for none: a newer one refuses the reset with *StaleResetError. Under
 // LockHeadroom, no hold and no other reset lands between the count the
 // reset ends and the reset.
-func ResetCap(ctx context.Context, db *sql.DB, cap, repository, login string, seen int64) (CapReset, error) {
+func ResetCap(ctx context.Context, db *sql.DB, cap, repository, login string, seen int64, at time.Time) (CapReset, error) {
 	if err := resets(cap, repository); err != nil {
 		return CapReset{}, fmt.Errorf("reset: %w", err)
 	}
@@ -294,7 +294,6 @@ func ResetCap(ctx context.Context, db *sql.DB, cap, repository, login string, se
 	if err := LockHeadroom(ctx, tx); err != nil {
 		return CapReset{}, err
 	}
-	at := time.Now()
 	newest, err := NewestCapReset(ctx, tx, cap, repository, at)
 	if err != nil {
 		return CapReset{}, err
