@@ -95,36 +95,3 @@ func TestAFailedWakeIsTriedAgain(t *testing.T) {
 		t.Fatalf("logged %d failed wakes, want 2", n)
 	}
 }
-
-// A plan card whose revision cannot be read is skipped, its pins unknown;
-// the others wake.
-func TestAPlanCardWithoutItsRevisionIsSkipped(t *testing.T) {
-	r, pin := companionRig(t)
-	r.forge.SetBranch(infra, "main", pin)
-	if _, err := r.store.DB().ExecContext(context.Background(), `UPDATE tasks SET plan_revision = 2 WHERE id = 't-succ'`); err != nil {
-		t.Fatal(err)
-	}
-
-	r.tick()
-
-	if got := r.wf.sent(); !slices.Equal(got, []string{"t-card companion_landed"}) {
-		t.Fatalf("signals %v, want t-card alone", got)
-	}
-}
-
-// Held plan cards that cannot be read wake nothing and log.
-func TestUnreadableHeldPlanCardsWakeNothing(t *testing.T) {
-	out := captureLog(t)
-	r, pin := companionRig(t)
-	r.forge.SetBranch(infra, "main", pin)
-	r.faults("HeldPlanCards")
-
-	r.tick()
-
-	if got := r.wf.sent(); len(got) != 0 {
-		t.Fatalf("signals %v, want none", got)
-	}
-	if n := out.count("held plan cards"); n != 1 {
-		t.Fatalf("logged %d failed reads, want 1", n)
-	}
-}

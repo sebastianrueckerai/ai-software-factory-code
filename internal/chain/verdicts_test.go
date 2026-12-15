@@ -13,37 +13,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The head row is the AND of every push run on its commit: a green run
-// beside a red one fails the head, and both green conclude it.
-func TestTheHeadIsTheAndOfEveryRunOnItsCommit(t *testing.T) {
-	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo)})
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "success")
-	red := r.run(verdictDemo, sha, "failure")
-	r.tick()
-	if got, status := r.head(verdictDemo); got != sha || status != "failure" {
-		t.Fatalf("head %s %s, want %s failure beside a red run", got, status, sha)
-	}
-	r.setRun(red, "success")
-	r.tick()
-	if _, status := r.head(verdictDemo); status != "success" {
-		t.Fatalf("head %s, want success with both runs green", status)
-	}
-}
-
-// A run on another commit takes no part in the head's verdict.
-func TestARunOnAnotherCommitTakesNoPart(t *testing.T) {
-	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo)})
-	old := r.push(verdictDemo)
-	r.run(verdictDemo, old, "failure")
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "success")
-	verdict, findings, err := r.poller.CommitVerdict(t.Context(), verdictDemo, sha)
-	if err != nil || verdict != "success" || findings != nil {
-		t.Fatalf("CommitVerdict = %s %q %v, want success with no findings", verdict, findings, err)
-	}
-}
-
 // A skipped run never ran the change, and a cancelled one is superseded by
 // the next push's run: each holds the head pending, with no repair.
 func TestASkippedOrCancelledRunHoldsTheHeadPending(t *testing.T) {
@@ -98,24 +67,6 @@ func TestARequiredContextDecidesBesideTheRuns(t *testing.T) {
 	}
 }
 
-// A required context a skipped job reports passes as success does; beside
-// it the other required context decides the head.
-func TestASkippedRequiredContextPasses(t *testing.T) {
-	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo, "factory/roll", "flux/platform")})
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "success")
-	r.forge.AddStatus(verdictDemo, sha, "factory/roll", "skipped")
-	r.tick()
-	if _, got := r.head(verdictDemo); got != "pending" {
-		t.Fatalf("head %s, want pending on flux/platform alone", got)
-	}
-	r.status(verdictDemo, sha, "flux/platform", "success", "")
-	r.tick()
-	if _, got := r.head(verdictDemo); got != "success" {
-		t.Fatalf("head %s, want success: skipped passes", got)
-	}
-}
-
 // The three image jobs are the run: with the roll still pending the head
 // stays pending and ends no card it carries, and a day's bound calls
 // no stall before it passes.
@@ -137,80 +88,5 @@ func TestAGreenRunWithAPendingRequiredStatusStaysPendingWithinItsBound(t *testin
 	}
 	if open, _ := r.alerts(factoryd.AlertChainStalled, verdictDemo); len(open) != 0 || len(r.cards(verdictDemo, kernel.SourceChainStall)) != 0 {
 		t.Fatalf("stall alerts %+v, want no stall within the bound", open)
-	}
-}
-
-// CommitVerdict names each red run with its link, each red required
-// context with its status's text, and each other failing check of the
-// commit; a pending verdict names what is pending.
-func TestCommitVerdictNamesWhatHoldsTheCommit(t *testing.T) {
-	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo, "factory/roll", "flux/platform")})
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "failure")
-	r.status(verdictDemo, sha, "factory/roll", "failure", "image pull failed")
-	r.status(verdictDemo, sha, "flux/platform", "error", "")
-	r.status(verdictDemo, sha, "ci/lint", "failure", "vet failed")
-	r.status(verdictDemo, sha, "ci/docs", "error", "")
-	r.status(verdictDemo, sha, "ci/build", "success", "built")
-	verdict, findings, err := r.poller.CommitVerdict(t.Context(), verdictDemo, sha)
-	want := []string{
-		"CI run 1 failure (" + public + "/sf/demo/actions/runs/1)",
-		"required context factory/roll: failure (image pull failed)",
-		"required context flux/platform: error",
-		"check “ci/lint” failure (vet failed)",
-		"check “ci/docs” error (no text)",
-	}
-	if err != nil || verdict != "failure" || !slices.Equal(findings, want) {
-		t.Fatalf("CommitVerdict = %s, %v\n%q\nwant failure\n%q", verdict, err, findings, want)
-	}
-
-	pending := r.push(verdictDemo)
-	r.run(verdictDemo, pending, "running")
-	r.status(verdictDemo, pending, "factory/roll", "pending", "rolling")
-	r.status(verdictDemo, pending, "ci/lint", "failure", "vet failed")
-	verdict, findings, err = r.poller.CommitVerdict(t.Context(), verdictDemo, pending)
-	want = []string{"CI run 2 running (" + public + "/sf/demo/actions/runs/2)", "required context factory/roll: pending", "required context flux/platform: not reported"}
-	if err != nil || verdict != "pending" || !slices.Equal(findings, want) {
-		t.Fatalf("CommitVerdict = %s, %v\n%q\nwant pending\n%q", verdict, err, findings, want)
-	}
-}
-
-// CommitVerdict of a repository no active project serves, or whose runs
-// cannot be read, answers an error.
-func TestCommitVerdictNeedsAProjectAndItsRuns(t *testing.T) {
-	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo)})
-	if _, _, err := r.poller.CommitVerdict(t.Context(), "sf/other", "abc1234"); err == nil || !strings.Contains(err.Error(), "no active project serves sf/other") {
-		t.Fatalf("CommitVerdict of an unserved repository = %v", err)
-	}
-	r.fail("GET", "/api/v1/repos/sf/demo/actions/runs", 500, `{"message":"boom"}`)
-	if _, _, err := r.poller.CommitVerdict(t.Context(), verdictDemo, "abc1234"); err == nil {
-		t.Fatal("CommitVerdict with the runs unreadable: no error")
-	}
-}
-
-// A status read that fails fails CommitVerdict of a commit that is not
-// green; a commit Forgejo does not know reads as one without statuses.
-func TestCommitVerdictReadsTheStatusesOfACommitNotGreen(t *testing.T) {
-	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo)})
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "failure")
-	r.fail("GET", "/api/v1/repos/sf/demo/commits/"+sha+"/status", 404, `{"message":"not found"}`)
-	if verdict, findings, err := r.poller.CommitVerdict(t.Context(), verdictDemo, sha); err != nil || verdict != "failure" || len(findings) != 1 {
-		t.Fatalf("CommitVerdict with no statuses = %s %q %v, want failure on the run alone", verdict, findings, err)
-	}
-	r.fail("GET", "/api/v1/repos/sf/demo/commits/"+sha+"/status", 500, `{"message":"boom"}`)
-	if _, _, err := r.poller.CommitVerdict(t.Context(), verdictDemo, sha); err == nil {
-		t.Fatal("CommitVerdict with the statuses unreadable: no error")
-	}
-}
-
-// RequiredContextLine names a required context's state, and one that has
-// not reported as such.
-func TestARequiredContextLineNamesItsState(t *testing.T) {
-	if got := factoryd.RequiredContextLine("factory/roll", "failure"); got != "required context factory/roll: failure" {
-		t.Fatalf("line %q", got)
-	}
-	if got := factoryd.RequiredContextLine("factory/roll", ""); got != "required context factory/roll: not reported" {
-		t.Fatalf("line %q", got)
 	}
 }

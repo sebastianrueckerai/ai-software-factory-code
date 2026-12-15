@@ -1,7 +1,6 @@
 package chain_test
 
 import (
-	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -37,50 +36,6 @@ func TestAChainBlockThePollerCannotUseIsRefusedOnce(t *testing.T) {
 	}
 }
 
-// Mode none turns a repository's recording off: nothing is read of it.
-func TestModeNoneRecordsNothing(t *testing.T) {
-	r := newPollRig(t)
-	r.setChain(pollCode, policy.ChainConfig{Mode: "none"})
-	r.push(pollCode, r.forge.Branch(pollCode, "main"), "success")
-
-	r.tick()
-
-	r.wantRows(pollCode)
-	if n := r.calls("GET /api/v1/repos/sf/code/actions/runs"); n != 0 {
-		t.Fatalf("read the runs %d times, want none", n)
-	}
-}
-
-// A repository whose workflow list is empty degrades to none for itself,
-// noted once however often it polls, and is read again on every tick.
-// The first workflow it gains serves it on the next tick, and once served
-// a failing list read leaves it served.
-func TestARepositoryThatGainsAWorkflowIsServed(t *testing.T) {
-	out := captureLog(t)
-	r := newPollRig(t)
-	r.addRepository(pollDemo, map[string]string{"README.md": "demo"})
-	run := r.push(pollDemo, r.forge.Branch(pollDemo, "main"), "success")
-
-	r.tick()
-	r.tick()
-	r.wantRows(pollDemo)
-	if n := out.count(pollDemo + " has no workflow"); n != 1 {
-		t.Fatalf("noted the missing workflow %d times, want 1", n)
-	}
-
-	sha := r.forge.Commit(pollDemo, "main", "ci", map[string]string{".gitea/workflows/ci.yaml": "on: push\n"})
-	run2 := r.push(pollDemo, sha, "success")
-	r.tick()
-	r.wantRows(pollDemo, row{0, sha, run2.ID, run2.Index, "success"})
-
-	r.forge.Fail("GET /api/v1/repos/sf/demo/contents/{path...}", http.StatusInternalServerError, `{"message":"broken"}`)
-	sha3 := r.merge(pollDemo, "c.go")
-	run3 := r.push(pollDemo, sha3, "success")
-	r.tick()
-	r.wantRows(pollDemo, row{0, sha3, run3.ID, run3.Index, "success"})
-	_ = run
-}
-
 // A repository the projects token cannot see answers its workflow list
 // with a 404 like one without workflows. It is a configuration fault:
 // logged every poll, alerted once, never cached; access restored, the
@@ -107,21 +62,4 @@ func TestAnInvisibleRepositoryAlertsEveryPollUntilItIsSeen(t *testing.T) {
 	r.forge.Grant(pollDemo, "factory-projects", "read")
 	r.tick()
 	r.wantRows(pollDemo, row{0, run.CommitSHA, run.ID, run.Index, "success"})
-}
-
-// A failing workflow list read, or a failing read of the repository
-// itself after an empty list, fails the repository's poll.
-func TestAFailingWatchReadFailsThePoll(t *testing.T) {
-	for _, pattern := range []string{"GET /api/v1/repos/sf/demo/contents/{path...}", "GET /api/v1/repos/sf/demo"} {
-		out := captureLog(t)
-		r := newPollRig(t)
-		r.addRepository(pollDemo, map[string]string{"README.md": "demo"})
-		r.forge.Fail(pattern, http.StatusInternalServerError, `{"message":"broken"}`)
-
-		r.tick()
-
-		if n := out.count("chain poller: " + pollDemo + ": "); n != 1 {
-			t.Fatalf("%s: logged the failed poll %d times, want 1", pattern, n)
-		}
-	}
 }

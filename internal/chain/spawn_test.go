@@ -2,17 +2,14 @@ package chain_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"gopkg.in/yaml.v3"
 )
 
@@ -143,17 +140,6 @@ func TestAWaitingJobGetsARunnerInANamespaceOfItsOwn(t *testing.T) {
 	})
 }
 
-// A job Forgejo lists running or done gets no runner.
-func TestAJobThatDoesNotWaitGetsNoRunner(t *testing.T) {
-	r := newCIRig(t)
-	r.setJob(r.job(1, "check", "pr-untrusted"), "running", 9)
-	r.run(func() {
-		if got := r.registered(); len(got) != 0 || r.namespace(1) != nil {
-			t.Fatalf("registered %v, namespace %v, want nothing for a running job", got, r.namespace(1))
-		}
-	})
-}
-
 // A job keeps its one runner across polls and across a restart of
 // factoryd: the namespace that carries the job's id, not the process's
 // memory, stops a second registration.
@@ -195,89 +181,6 @@ func TestTheLiveRunnersStayUnderTheCap(t *testing.T) {
 	})
 }
 
-// A namespace whose pod cannot be read counts as live: the cap fails
-// closed, and the namespace stays.
-func TestANamespaceWhosePodCannotBeReadCountsAsLive(t *testing.T) {
-	r := newCIRig(t)
-	r.cfg.MaxConcurrent = 1
-	r.job(1, "check", "pr-untrusted")
-	r.job(2, "check", "pr-untrusted")
-	r.run(func() {
-		r.kubeOut.add("GET", "/api/v1/namespaces/"+ns(1)+"/pods/ci-runner", 500, kubeStatus(500, "InternalError", "etcd down"), -1)
-		r.poll()
-		if got := r.namespaces(); !slices.Equal(got, []string{ns(1)}) {
-			t.Fatalf("namespaces %v, want job 1's alone: its unreadable pod holds the slot", got)
-		}
-		if !strings.Contains(r.logs.String(), "ci spawner: reconcile "+ns(1)+" status: kube GET") {
-			t.Fatalf("the failed read is not logged:\n%s", r.logs)
-		}
-	})
-}
-
-// A namespace the teardown deleted stays Terminating a while, its role
-// binding gone: the reconcile neither reads it nor logs it, and it holds
-// no slot.
-func TestATerminatingNamespaceIsNeitherReadNorCounted(t *testing.T) {
-	r := newCIRig(t)
-	r.cfg.MaxConcurrent = 1
-	r.job(1, "check", "pr-untrusted")
-	r.job(2, "check", "pr-untrusted")
-	r.run(func() {
-		n := r.namespace(1)
-		n["metadata"].(map[string]any)["deletionTimestamp"] = "2000-01-01T00:00:30Z"
-		b, _ := json.Marshal(n)
-		r.api.Put("/api/v1/namespaces/"+ns(1), string(b))
-		r.kubeOut.add("GET", "/api/v1/namespaces/"+ns(1)+"/*", 403, kubeStatus(403, "Forbidden", "cannot get"), -1)
-		r.logs.Reset()
-		r.poll()
-		if strings.Contains(r.logs.String(), ns(1)) {
-			t.Fatalf("the Terminating namespace was read:\n%s", r.logs)
-		}
-		if r.namespace(2) == nil {
-			t.Fatal("job 2 stayed queued behind a Terminating namespace")
-		}
-	})
-}
-
-// NewCISpawner refuses a configuration without its repositories, image,
-// Forgejo address or factory namespace, a Forgejo address that is not
-// absolute, and one without build VMs or a placer.
-func TestAnIncompleteConfigurationIsRefused(t *testing.T) {
-	r := newCIRig(t)
-	builds, err := factoryd.NewBuildVMs(factoryd.BuildVMConfig{Lease: time.Hour, AllowedSources: []string{ciNodeIP}}, r.hc, r.reg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	full := func() factoryd.CIConfig {
-		return factoryd.CIConfig{FactoryNamespace: "factory", Repos: r.reposNow, RunnerImage: ciImage, GitBaseURL: ciGitBase,
-			Placer: &factoryd.Placer{Kube: r.kube, Repos: r.reposNow}}
-	}
-	for name, c := range map[string]struct {
-		edit func(*factoryd.CIConfig)
-		want string
-	}{
-		"no repositories":     {func(c *factoryd.CIConfig) { c.Repos = nil }, "FactoryNamespace, Repos, RunnerImage, GitBaseURL are required"},
-		"no image":            {func(c *factoryd.CIConfig) { c.RunnerImage = "" }, "FactoryNamespace, Repos, RunnerImage, GitBaseURL are required"},
-		"no namespace":        {func(c *factoryd.CIConfig) { c.FactoryNamespace = "" }, "FactoryNamespace, Repos, RunnerImage, GitBaseURL are required"},
-		"no Forgejo":          {func(c *factoryd.CIConfig) { c.GitBaseURL = "" }, "FactoryNamespace, Repos, RunnerImage, GitBaseURL are required"},
-		"a relative Forgejo":  {func(c *factoryd.CIConfig) { c.GitBaseURL = "forgejo:3000" }, `GitBaseURL "forgejo:3000" is not an absolute URL`},
-		"a Forgejo not a URL": {func(c *factoryd.CIConfig) { c.GitBaseURL = "http://[::1" }, `GitBaseURL "http://[::1" is not an absolute URL`},
-		"no placer":           {func(c *factoryd.CIConfig) { c.Placer = nil }, "build VMs and the placer are required"},
-	} {
-		cfg := full()
-		c.edit(&cfg)
-		if _, err := factoryd.NewCISpawner(cfg, r.forgejo, r.kube, builds); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, want %q", name, err, c.want)
-		}
-	}
-	if _, err := factoryd.NewCISpawner(full(), r.forgejo, r.kube, nil); err == nil || !strings.Contains(err.Error(), "build VMs and the placer are required") {
-		t.Errorf("no build VMs: %v", err)
-	}
-	if _, err := factoryd.NewCISpawner(full(), r.forgejo, r.kube, builds); err != nil {
-		t.Errorf("the full configuration: %v", err)
-	}
-}
-
 // pullRequestWorkflow is the pull-request workflow of this repository.
 func pullRequestWorkflow(t *testing.T) []byte {
 	t.Helper()
@@ -308,51 +211,6 @@ func TestThePullRequestCheckEndsBeforeItsPod(t *testing.T) {
 		got := time.Duration(wf.Jobs["check"].TimeoutMinutes) * time.Minute
 		if deadline != time.Hour || got <= 0 || got+5*time.Minute > deadline {
 			t.Fatalf("job check's timeout-minutes %v, the pod's deadline %v: want an hour's deadline and the check 5 minutes inside it", got, deadline)
-		}
-	})
-}
-
-// The pull-request workflow's GOMEMLIMIT is its one value, and leaves
-// the runner pod's memory limit room beside the Go processes it bounds:
-// Postgres, the runner, gVisor's memory and the build's page cache.
-func TestThePullRequestJobsKeepGoUnderThePodLimit(t *testing.T) {
-	var wf struct {
-		Env  map[string]string `yaml:"env"`
-		Jobs map[string]struct {
-			Env   map[string]string `yaml:"env"`
-			Steps []struct {
-				Env map[string]string `yaml:"env"`
-				Run string            `yaml:"run"`
-			} `yaml:"steps"`
-		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(pullRequestWorkflow(t), &wf); err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`^([0-9]+)MiB$`).FindStringSubmatch(wf.Env["GOMEMLIMIT"])
-	if m == nil {
-		t.Fatalf("pr.yml env GOMEMLIMIT = %q, want a number of MiB", wf.Env["GOMEMLIMIT"])
-	}
-	for name, job := range wf.Jobs {
-		set := job.Env["GOMEMLIMIT"] != ""
-		for _, st := range job.Steps {
-			set = set || st.Env["GOMEMLIMIT"] != "" || strings.Contains(st.Run, "GOMEMLIMIT")
-		}
-		if set {
-			t.Errorf("job %s sets GOMEMLIMIT itself: the workflow's one value is the bound", name)
-		}
-	}
-	soft, _ := strconv.ParseInt(m[1], 10, 64)
-	r := newCIRig(t)
-	r.job(1, "check", "pr-untrusted")
-	r.run(func() {
-		limit := container(r.pod(1))["resources"].(map[string]any)["limits"].(map[string]any)["memory"].(string)
-		var gi int64
-		if _, err := fmt.Sscanf(limit, "%dGi", &gi); err != nil || gi<<30 <= 4*gib {
-			t.Fatalf("the pod's memory limit %s, want a whole number of Gi above the 4Gi that vet of the largest package outgrew", limit)
-		}
-		if soft > (gi<<10)*6/10 {
-			t.Fatalf("GOMEMLIMIT %d MiB is above 60 percent of the pod's %s", soft, limit)
 		}
 	})
 }

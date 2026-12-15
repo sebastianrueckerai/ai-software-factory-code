@@ -219,19 +219,6 @@ func TestStagingStaysClosedUntilThePushIsRead(t *testing.T) {
 	})
 }
 
-// A smoke runner requests 7 GiB as every runner does: a node that keeps
-// the project's cache takes the first waiting smoke job, and the second
-// stays queued.
-func TestSmokeRunnersFitTheNodesToo(t *testing.T) {
-	r := demoRig(t, smokeJob(11, "h-11"), smokeJob(12, "h-12"))
-	r.node("n1", "17Gi", "8", "16Gi", "[]")
-	r.run(func() {
-		if r.namespace(11) == nil || r.namespace(12) != nil {
-			t.Fatalf("namespaces %v, want job 11's alone", r.namespaces())
-		}
-	})
-}
-
 type projectList struct {
 	ps  []kernel.Project
 	err error

@@ -1,7 +1,6 @@
 package chain_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -347,16 +346,4 @@ func logLines(lines ...string) string {
 		fmt.Fprintf(&b, "2026-11-10T10:48:4%d.1723690Z %s\n", i%10, l)
 	}
 	return b.String()
-}
-
-// stall answers a job log with its lines, then holds the answer open
-// until the client goes.
-func stall(lines string) http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
-		bw := bufio.NewWriter(w)
-		_, _ = bw.WriteString(lines)
-		_ = bw.Flush()
-		w.(http.Flusher).Flush()
-		<-req.Context().Done()
-	}
 }

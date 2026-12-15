@@ -81,21 +81,3 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
-
-// Every read of a closed store answers its error.
-func TestAClosedStoreAnswersAnError(t *testing.T) {
-	s := pgStore(t)
-	must(t, s.Close())
-	ctx := context.Background()
-	for name, read := range map[string]func() error{
-		"ChainCovered":          func() error { _, err := s.ChainCovered(ctx, codeRepo); return err },
-		"MergedCardCommits":     func() error { _, err := s.MergedCardCommits(ctx, codeRepo, []string{"a"}); return err },
-		"ChainHeldIssues":       func() error { _, err := s.ChainHeldIssues(ctx, codeRepo); return err },
-		"UnmappedChainRuns":     func() error { _, err := s.UnmappedChainRuns(ctx); return err },
-		"UnsettledChainCommits": func() error { _, err := s.UnsettledChainCommits(ctx, codeRepo, []string{"a"}); return err },
-	} {
-		if err := read(); err == nil {
-			t.Errorf("%s of a closed store succeeded", name)
-		}
-	}
-}

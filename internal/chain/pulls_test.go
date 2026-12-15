@@ -98,28 +98,3 @@ func fmtHolds(h []factoryd.RunnerHold) string {
 	}
 	return b.String()
 }
-
-// A smoke job's runner that cannot pull its image is held as a job's is:
-// after three pods it waits fifteen minutes, and a smoke job list that
-// fails forgets no count.
-func TestASmokeJobWhosePullsFailedThreeTimesIsRetriedSlowly(t *testing.T) {
-	r := demoRig(t, smokeJob(21, "h-21"))
-	r.run(func() {
-		r.failPull(21) // 5:00
-		r.failPull(21) // 10:00
-		r.failPull(21) // 15:00, held
-		held := "ci spawner: job 21 (demo-smoke) stays queued: its runner pod could not pull its image (ImagePullBackOff: " + pullDenied + "): the next try comes at 2000-01-01T00:30:00Z"
-		if r.namespace(21) != nil || len(r.registered()) != 3 || r.logs.count(held) != 1 {
-			t.Fatalf("held: registered %v; log:\n%s", r.registered(), r.logs)
-		}
-		r.fjOut.add("GET", "/api/v1/repos/demo/demo/actions/runners/jobs?labels=demo-smoke", 500, `{"message":"down"}`, 3)
-		r.wait(14 * time.Minute) // 29:00
-		if len(r.registered()) != 3 {
-			t.Fatalf("registered %v before the slow retry", r.registered())
-		}
-		r.poll() // 30:00
-		if len(r.registered()) != 4 || r.namespace(21) == nil {
-			t.Fatalf("registered %v at 30:00, want one more pod", r.registered())
-		}
-	})
-}

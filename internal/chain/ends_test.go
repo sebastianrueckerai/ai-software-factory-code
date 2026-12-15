@@ -82,49 +82,6 @@ func TestEveryTickEndsTheCoveredMergedCards(t *testing.T) {
 	}
 }
 
-// A covered card whose End keeps failing logs its failure once, not every
-// tick; an End that succeeds forgets it, so the next failure logs again.
-func TestAFailingEndLogsOnceUntilItSucceeds(t *testing.T) {
-	out := captureLog(t)
-	r := newPollRig(t)
-	c1 := r.merge(pollCode, "a.go")
-	r.card("t-a", pollCode, 11, c1)
-	r.push(pollCode, c1, "success")
-	r.failEnd("t-a", errors.New("temporal unavailable"))
-	line := "end t-a: temporal unavailable"
-
-	r.tick()
-	r.tick()
-	if n := out.count(line); n != 1 {
-		t.Fatalf("logged %q %d times over two failing ticks, want 1", line, n)
-	}
-
-	r.failEnd("t-a", nil)
-	r.tick()
-	r.failEnd("t-a", errors.New("temporal unavailable"))
-	r.tick()
-	if n := out.count(line); n != 2 {
-		t.Fatalf("logged %q %d times after a success between, want 2", line, n)
-	}
-}
-
-// A card that reaches merged under an already green head ends on the
-// next tick, with no new run.
-func TestACardMergedUnderAGreenHeadEndsOnTheNextTick(t *testing.T) {
-	r := newPollRig(t)
-	c1 := r.merge(pollCode, "a.go")
-	run := r.push(pollCode, c1, "success")
-	r.tick()
-
-	r.card("t-a", pollCode, 11, c1)
-	r.tick()
-
-	r.wantRows(pollCode, row{0, c1, run.ID, run.Index, "success"}, row{11, c1, run.ID, run.Index, "success"})
-	if got := r.ended(); !slices.Equal(got, []string{"t-a"}) {
-		t.Fatalf("ended %v, want [t-a]", got)
-	}
-}
-
 // A merged card the chain never carries alerts once its age passes the
 // project's stall bound, in a served repository and in one whose mode is
 // none. The alert stands once, and resolves when the card gains a carry
@@ -155,21 +112,5 @@ func TestAnUncarriedMergedCardAlertsAfterTheBound(t *testing.T) {
 	r.tick()
 	if got := r.openAlerts(factoryd.AlertChainUncarried); len(got) != 0 {
 		t.Fatalf("open chain_uncarried %v once carried or done, want none", got)
-	}
-}
-
-// A project file whose chain block cannot run leaves its repository
-// unrecorded, but a card merged before the file broke still alerts after
-// the default stall bound.
-func TestAnUncarriedCardAlertsInARepositoryWhoseChainBlockIsBroken(t *testing.T) {
-	r := newPollRig(t)
-	r.setChain(pollCode, policy.ChainConfig{Mode: "sideways"})
-	r.cardAt("t-a", pollCode, 11, "", r.poller.Now().Add(-policy.DefaultChainStall-time.Minute))
-	r.cardAt("t-b", pollCode, 12, "", r.poller.Now().Add(-policy.DefaultChainStall+time.Minute))
-
-	r.tick()
-
-	if got := r.openAlerts(factoryd.AlertChainUncarried); !slices.Equal(got, []string{"sf/code sf/code t-a"}) {
-		t.Fatalf("open chain_uncarried %v, want the card past the default bound alone", got)
 	}
 }

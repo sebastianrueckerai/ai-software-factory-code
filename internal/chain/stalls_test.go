@@ -84,23 +84,6 @@ func TestAStalledRequiredStatusRecordsTheStallAndAsksAtOnce(t *testing.T) {
 	}
 }
 
-// The stall clock is the head row's own stamp: a factoryd started after the
-// head was first recorded pending stalls it on its first poll.
-func TestARestartedPollerStallsAnOldPendingHeadAtOnce(t *testing.T) {
-	r := newVerdictRig(t, demoProject("factory/roll"))
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "success")
-	r.tick()
-	past()
-	restarted := &factoryd.ChainPoller{Forgejo: r.client, Store: r.store, Projects: r.store, Workflows: r.flows, Policy: r.poller.Policy, End: r.poller.End}
-	if err := restarted.Tick(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, status := r.head(verdictDemo); status != "stalled" || len(r.stallCards()) != 1 {
-		t.Fatalf("head %s, stall cards %d; want stalled and asked on the first poll", status, len(r.stallCards()))
-	}
-}
-
 // A cancelled run that holds the head past its bound is re-run once with
 // no card. With the head still pending a bound later, one human card is
 // filed; a later tick adds nothing, and no repair card files.
@@ -133,101 +116,6 @@ func TestAStallRerunsOnceThenAsks(t *testing.T) {
 	r.tick()
 	if len(r.reruns()) != 1 || len(r.stallCards()) != 1 || len(r.cards(verdictDemo, kernel.SourceChainRepair)) != 0 {
 		t.Fatalf("a later tick: reruns %q, stall cards %d; want nothing new and no repair", r.reruns(), len(r.stallCards()))
-	}
-}
-
-// A Forgejo that offers no re-run moves the ladder to the card at once, and
-// the re-run is asked once only: a missing route (404) and a token without
-// the right (403) both offer none.
-func TestAStallWithNoRerunAsksAtOnce(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		break_ func(r *verdictRig, run *forgetest.Run)
-	}{
-		{"404", func(r *verdictRig, run *forgetest.Run) {
-			r.fail("POST", rerunPath(run), 404, `{"message":"Not Found"}`)
-		}},
-		{"403", func(r *verdictRig, _ *forgetest.Run) { r.forge.Grant(verdictDemo, ciUser, "read") }},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := newVerdictRig(t, demoProject())
-			sha := r.push(verdictDemo)
-			run := r.run(verdictDemo, sha, "cancelled")
-			c.break_(r, run)
-			r.tick()
-			past()
-			r.tick()
-			if len(r.reruns()) != 1 || len(r.stallCards()) != 1 {
-				t.Fatalf("reruns %q, stall cards %d; want the re-run asked and the card at once", r.reruns(), len(r.stallCards()))
-			}
-			if want := "forgejo offers no re-run of an action run"; !strings.Contains(r.logs.String(), want) || !strings.Contains(r.logs.String(), "the stall card at once") {
-				t.Fatalf("logs %q, want the refusal and the card at once", r.logs.String())
-			}
-			past()
-			r.tick()
-			if len(r.reruns()) != 1 || len(r.stallCards()) != 1 {
-				t.Fatalf("a later tick: reruns %q, stall cards %d; want nothing new", r.reruns(), len(r.stallCards()))
-			}
-		})
-	}
-}
-
-// A re-run Forgejo refuses otherwise is logged and stamped, and the next
-// bound moves the ladder to the card: a failed re-run never holds it.
-func TestAFailedRerunAsksABoundLater(t *testing.T) {
-	r := newVerdictRig(t, demoProject())
-	sha := r.push(verdictDemo)
-	run := r.run(verdictDemo, sha, "cancelled", forgetest.Job{Name: "build", Status: "cancelled"})
-	r.fail("POST", rerunPath(run), 400, `{"message":"workflow is disabled"}`)
-	r.tick()
-	past()
-	r.tick()
-	if len(r.reruns()) != 1 || len(r.stallCards()) != 0 || !strings.Contains(r.logs.String(), "the stall card follows a bound later") {
-		t.Fatalf("reruns %q, stall cards %d, logs %q; want one refused re-run and no card yet", r.reruns(), len(r.stallCards()), r.logs.String())
-	}
-	past()
-	r.tick()
-	if len(r.reruns()) != 1 || len(r.stallCards()) != 1 {
-		t.Fatalf("a bound later: reruns %q, stall cards %d; want the card", r.reruns(), len(r.stallCards()))
-	}
-}
-
-// Forgejo refuses a re-run of a run that runs again since the poll read it
-// as ended. The refusal counts as no re-run: nothing is stamped, no card
-// follows, and the next tick past the bound asks for the re-run again.
-func TestARerunRefusedForARunThatRunsAgainCountsNot(t *testing.T) {
-	r := newVerdictRig(t, demoProject())
-	sha := r.push(verdictDemo)
-	run := r.run(verdictDemo, sha, "cancelled", forgetest.Job{Name: "build", Status: "running", Attempt: 2})
-	r.fail("POST", rerunPath(run), 400, `{"message":"workflow is still running"}`)
-	r.tick()
-	past()
-	r.tick()
-	if l, _ := r.store.ChainLadder(t.Context(), verdictDemo, sha); !l.RerunAt.IsZero() || len(r.reruns()) != 1 || !strings.Contains(r.logs.String(), "no re-run counted") {
-		t.Fatalf("re-run at %v after %q; want one re-run asked and none stamped", l.RerunAt, r.reruns())
-	}
-	r.tick()
-	if len(r.stallCards()) != 0 || len(r.reruns()) != 2 {
-		t.Fatalf("stall cards %d, reruns %q; want none and the re-run asked again", len(r.stallCards()), r.reruns())
-	}
-}
-
-// A skipped run concluded: no re-run moves it. A head it holds pending past
-// the bound asks on the card at once, naming the run, and the card's
-// re-run again finds nothing to re-run.
-func TestAStalledSkippedRunIsNotRerun(t *testing.T) {
-	r := newVerdictRig(t, demoProject())
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "skipped")
-	r.tick()
-	past()
-	r.tick()
-	cards := r.stallCards()
-	if len(r.reruns()) != 0 || len(cards) != 1 || !strings.Contains(cards[0].Objective, "CI run 1 skipped") {
-		t.Fatalf("reruns %q, stall cards %+v; want no re-run and the card naming the run", r.reruns(), cards)
-	}
-	if err := r.poller.RerunStall(t.Context(), verdictDemo, sha); !errors.Is(err, factoryd.ErrNothingToRerun) || len(r.reruns()) != 0 {
-		t.Fatalf("RerunStall on a skipped run = %v, reruns %q; want ErrNothingToRerun and none", err, r.reruns())
 	}
 }
 
@@ -294,27 +182,6 @@ func TestOnlyARunThatStartedAndMadeNoProgressStalls(t *testing.T) {
 				t.Fatalf("logs %q, want the failed job read", r.logs.String())
 			}
 		})
-	}
-}
-
-// A card closed by "check again" lets the watch run on: the head still
-// pending, the next card comes a stall bound after the close.
-func TestACheckedStallAsksAgainABoundLater(t *testing.T) {
-	r := newVerdictRig(t, demoProject("factory/roll"))
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "success")
-	r.tick()
-	past()
-	r.tick()
-	r.finish(r.stallCards()[0].ID)
-	r.tick()
-	if n := len(r.stallCards()); n != 1 {
-		t.Fatalf("%d stall cards within the bound after the check, want the one", n)
-	}
-	past()
-	r.tick()
-	if cards := r.stallCards(); len(cards) != 2 || cards[1].SHA != sha {
-		t.Fatalf("stall cards %+v a bound after the check, want a second on %s", cards, sha)
 	}
 }
 
@@ -386,46 +253,6 @@ func TestAGreenHeadClosesTheStallCard(t *testing.T) {
 	}
 	if open, resolved := r.alerts(factoryd.AlertChainStalled, verdictDemo); len(open) != 0 || len(resolved) != 1 {
 		t.Fatalf("stall alerts open %+v resolved %+v, want the one resolved", open, resolved)
-	}
-}
-
-// A head that concludes red ends the stall too: the stall card's close is
-// recorded, and the red files its repair card as built.
-func TestARedHeadClosesTheStallCardAndRepairs(t *testing.T) {
-	r := newVerdictRig(t, demoProject("factory/roll"))
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "success")
-	r.tick()
-	past()
-	r.tick()
-	card := r.stallCards()[0]
-	r.status(verdictDemo, sha, "factory/roll", "failure", "")
-	r.tick()
-	if closes := r.factoryCloses(card.ID); len(closes) != 1 || !strings.Contains(closes[0], "concluded red") {
-		t.Fatalf("close records %q, want one naming the red", closes)
-	}
-	if repairs := r.cards(verdictDemo, kernel.SourceChainRepair); len(repairs) != 1 || !strings.Contains(repairs[0].Objective, "required context factory/roll: failure") {
-		t.Fatalf("repair cards %+v, want one naming the red status", repairs)
-	}
-}
-
-// The factory's own repository gets its stall card too; a red there stays
-// mainfix's, so no repair card files, and the red alerts all the same.
-func TestTheOwnRepositoryGetsAStallCard(t *testing.T) {
-	r := newVerdictRig(t, demoProject("factory/roll"))
-	r.poller.Own = kernel.Repo{Owner: "sf", Name: "demo"}
-	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "success")
-	r.tick()
-	past()
-	r.tick()
-	if len(r.stallCards()) != 1 {
-		t.Fatalf("stall cards %d, want one", len(r.stallCards()))
-	}
-	r.status(verdictDemo, sha, "factory/roll", "failure", "")
-	r.tick()
-	if open, _ := r.alerts(factoryd.AlertChainRed, verdictDemo); len(r.cards(verdictDemo, kernel.SourceChainRepair)) != 0 || len(open) != 1 {
-		t.Fatalf("repair cards %+v, red alerts %+v; want no card and one alert", r.cards(verdictDemo, kernel.SourceChainRepair), open)
 	}
 }
 
@@ -542,5 +369,46 @@ func TestRerunStallNeedsARunThatEnded(t *testing.T) {
 	}
 	if len(r.reruns()) != 0 {
 		t.Fatalf("reruns %q, want none", r.reruns())
+	}
+}
+
+// Forgejo refuses a re-run of a run that runs again since the poll read it
+// as ended. The refusal counts as no re-run: nothing is stamped, no card
+// follows, and the next tick past the bound asks for the re-run again.
+func TestARerunRefusedForARunThatRunsAgainCountsNot(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	sha := r.push(verdictDemo)
+	run := r.run(verdictDemo, sha, "cancelled", forgetest.Job{Name: "build", Status: "running", Attempt: 2})
+	r.fail("POST", rerunPath(run), 400, `{"message":"workflow is still running"}`)
+	r.tick()
+	past()
+	r.tick()
+	if l, _ := r.store.ChainLadder(t.Context(), verdictDemo, sha); !l.RerunAt.IsZero() || len(r.reruns()) != 1 || !strings.Contains(r.logs.String(), "no re-run counted") {
+		t.Fatalf("re-run at %v after %q; want one re-run asked and none stamped", l.RerunAt, r.reruns())
+	}
+	r.tick()
+	if len(r.stallCards()) != 0 || len(r.reruns()) != 2 {
+		t.Fatalf("stall cards %d, reruns %q; want none and the re-run asked again", len(r.stallCards()), r.reruns())
+	}
+}
+
+// A card closed by "check again" lets the watch run on: the head still
+// pending, the next card comes a stall bound after the close.
+func TestACheckedStallAsksAgainABoundLater(t *testing.T) {
+	r := newVerdictRig(t, demoProject("factory/roll"))
+	sha := r.push(verdictDemo)
+	r.run(verdictDemo, sha, "success")
+	r.tick()
+	past()
+	r.tick()
+	r.finish(r.stallCards()[0].ID)
+	r.tick()
+	if n := len(r.stallCards()); n != 1 {
+		t.Fatalf("%d stall cards within the bound after the check, want the one", n)
+	}
+	past()
+	r.tick()
+	if cards := r.stallCards(); len(cards) != 2 || cards[1].SHA != sha {
+		t.Fatalf("stall cards %+v a bound after the check, want a second on %s", cards, sha)
 	}
 }

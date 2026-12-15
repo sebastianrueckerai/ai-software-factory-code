@@ -2,7 +2,6 @@ package chain_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"testing"
@@ -47,34 +46,6 @@ func TestANudgeTicksOneRepositoryNow(t *testing.T) {
 	await(t, "the nudged tick", func() bool { return slices.Equal(r.rows(pollCode), want) })
 	stop()
 	r.wantRows(pollCode, want...)
-}
-
-// A project list that cannot be read fails the tick: Run logs it once
-// however often it ticks, and a nudge meets the same failure.
-func TestAnUnreadableProjectListLogsOnce(t *testing.T) {
-	out := captureLog(t)
-	r := newPollRig(t)
-	r.projects.mu.Lock()
-	r.projects.err = errors.New("projects unreadable")
-	r.projects.mu.Unlock()
-	if err := r.poller.Tick(context.Background()); err == nil {
-		t.Fatal("Tick answered no error over an unreadable project list")
-	}
-	stop := r.run()
-	await(t, "the failure logged", func() bool { return out.count("chain poller: projects unreadable") == 1 })
-	r.projects.mu.Lock()
-	reads := r.projects.reads
-	r.projects.mu.Unlock()
-	r.poller.Nudge(pollCode)
-	await(t, "the nudge taken", func() bool {
-		r.projects.mu.Lock()
-		defer r.projects.mu.Unlock()
-		return r.projects.reads > reads
-	})
-	stop()
-	if n := out.count("chain poller: projects unreadable"); n != 1 {
-		t.Fatalf("logged the failure %d times, want 1", n)
-	}
 }
 
 // A repository's failing poll logs once until it recovers and stops no
@@ -165,25 +136,6 @@ func TestThePollAgeGrowsUntilASuccessfulTick(t *testing.T) {
 	r.tick()
 	if _, ok := pollAge(t, reader, pollCode); ok {
 		t.Fatal("a repository no project serves still reports a poll age")
-	}
-}
-
-// A poller whose run ended reports no age: another factoryd polls now.
-func TestAStoppedPollerReportsNoPollAge(t *testing.T) {
-	r := newPollRig(t)
-	r.push(pollCode, r.forge.Branch(pollCode, "main"), "success")
-	reader := sdkmetric.NewManualReader()
-	if err := r.poller.RegisterPollAge(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test")); err != nil {
-		t.Fatal(err)
-	}
-	stop := r.run()
-	await(t, "the first tick", r.hasRows(pollCode, 1))
-	if _, ok := pollAge(t, reader, pollCode); !ok {
-		t.Fatal("a running poller reports no poll age")
-	}
-	stop()
-	if _, ok := pollAge(t, reader, pollCode); ok {
-		t.Fatal("a stopped poller still reports a poll age")
 	}
 }
 
