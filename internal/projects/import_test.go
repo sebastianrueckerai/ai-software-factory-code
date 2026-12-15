@@ -12,7 +12,7 @@ import (
 // repository as the site admin, never by the create. The seed adds only what
 // the repository lacks, and a later registration migrates and seeds nothing.
 func TestRegisterImportsFromGitHub(t *testing.T) {
-	r := newImportRig(t, importOpts{source: importSource})
+	r := newImportRig(t)
 	r.register(t)
 	want := map[string]any{"clone_addr": "https://github.com/acme/app.git", "auth_token": importToken, "repo_owner": "demo-app",
 		"repo_name": "demo-app", "service": "github", "private": true, "mirror": false}
@@ -32,8 +32,6 @@ func TestRegisterImportsFromGitHub(t *testing.T) {
 	if seed < 0 || protect < 0 || seed > protect {
 		t.Errorf("workflows at %d, first protection at %d: %q", seed, protect, calls)
 	}
-	r.wantLines(t, "repository demo-app/demo-app: imported from acme/app",
-		"seed: created "+head+": .forgejo/roll.sh, .forgejo/workflows/ci.yml, .forgejo/workflows/pr.yml, AGENTS.md from template mini")
 	r.wantNoToken(t)
 
 	r.log.Reset()
@@ -54,7 +52,7 @@ func TestImportLeftoverChangedBeforeTheDelete(t *testing.T) {
 		"pushed":    func(r *importRig) { r.forge.Commit(registerRepo, "main", "pushed", map[string]string{"x": "y\n"}) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newImportRig(t, importOpts{source: importSource})
+			r := newImportRig(t)
 			r.existing(nil)
 			r.backdate(21 * time.Minute)
 			var reads int

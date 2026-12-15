@@ -2,11 +2,7 @@ package projects_test
 
 import (
 	"context"
-	"fmt"
-	"io"
-	"log"
 	"maps"
-	"os"
 	"slices"
 	"sync"
 	"testing"
@@ -15,31 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// removalKV is OpenBao's KV: the Forgejo admin's login at factoryd.AdminSecret.
-type removalKV struct {
-	mu    sync.Mutex
-	reads int
-}
-
-func (k *removalKV) KV(_ context.Context, path string) (map[string]string, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.reads++
-	if path != factoryd.AdminSecret {
-		return nil, fmt.Errorf("no secret at %s", path)
-	}
-	return map[string]string{"username": "sebastian", "password": "admin-pw"}, nil
-}
-
-func (k *removalKV) read() int {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	return k.reads
-}
 
 // removalLiteLLM is LiteLLM's key store as removal reaches it: virtual keys
 // by the task they were minted for, deleted by task.
@@ -80,11 +52,7 @@ func (l *removalLiteLLM) deletedKeys() []string {
 // the configuration, with what its life left: the GitHub export, packages,
 // sandbox images, image and release rows, cards and their LiteLLM keys.
 type removalRig struct {
-	forge   *forgetest.Forgejo
-	kube    *kubetest.Server
-	files   map[string][]byte // the configuration with demo-app's file
-	store   *factoryd.PGStore
-	kv      *removalKV
+	*registerRig
 	litellm *removalLiteLLM
 	rem     *factoryd.Remover
 	chat    string // the id of demo-app's chat card
@@ -92,56 +60,15 @@ type removalRig struct {
 
 func newRemovalRig(t *testing.T) *removalRig {
 	t.Helper()
-	ctx := context.Background()
-	files, err := policy.ReadDir("../policy/testdata/tree")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tree, err := policy.ParseTree(files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := pgStore(t, "removal", "TRUNCATE projects, policy_activations, policy_versions, tasks, events, project_mirrors, image_pins, image_builds, releases CASCADE")
-	if _, _, err := store.RecordPolicy(ctx, "c1", tree); err != nil {
-		t.Fatal(err)
-	}
-	forge, fj := newForge(t)
-	forge.AddOrg("demo-app", projectsUser)
-	forge.AddRepo("demo-app/demo-app", map[string]string{"README.md": "demo\n"})
-	forge.AddOrg("sf", projectsUser)
-	forge.AddUser("sebastian", "admin-pw").Admin = true
-	for _, bot := range []string{"factory-merge", "factory-gate", "factory-chat"} {
-		forge.AddUser(bot, bot+"-pw")
-	}
-	kube, k := newKube(t)
-	kv := &removalKV{}
-	reg := &factoryd.Registrar{Forgejo: fj, Kube: k, Store: store, Policy: func() policy.Tree { return tree }, OpenBao: kv,
-		WebhookURL: "http://factoryd.factory.svc.cluster.local:8080/webhooks/forgejo", WebhookSecret: "hook-secret",
-		FactoryNamespace: "factory", PullSecret: "forgejo-registry", GitURL: "https://git.example", RegistryHost: "git.example",
-		ProjectsUser: projectsUser}
-	log.SetOutput(io.Discard)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	if _, err := reg.Register(ctx, "demo-app", false); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-
-	with := maps.Clone(files)
-
-	// the file leaves the configuration and factoryd loads that version:
-	// the row keeps its tokens, its file flag is gone
-	delete(files, "projects/demo-app.yaml")
-	gone, err := policy.ParseTree(files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := store.RecordPolicy(ctx, "c2", gone); err != nil {
-		t.Fatal(err)
-	}
-
+	reg := newRegisterRig(t, registerDemoFile(""))
+	reg.existing(map[string]string{"README.md": "demo\n"})
+	reg.forge.AddOrg("sf", projectsUser)
+	reg.register(t)
+	reg.record(t, "")
 	litellm := &removalLiteLLM{keys: map[string]string{"sk-done-1": "t-done-1", "sk-done-2": "t-done-2", "sk-other": "t-of-another-project"}}
-	r := &removalRig{files: with, forge: forge, kube: kube, store: store, kv: kv, litellm: litellm}
+	r := &removalRig{registerRig: reg, litellm: litellm}
 	r.seed(t)
-	r.rem = &factoryd.Remover{Forgejo: fj, Kube: k, Store: store, OpenBao: kv, LiteLLM: litellm, ProjectsUser: projectsUser}
+	r.rem = &factoryd.Remover{Forgejo: reg.reg.Forgejo, Kube: reg.kc, Store: reg.store, OpenBao: reg.kv, LiteLLM: litellm, ProjectsUser: projectsUser}
 	return r
 }
 

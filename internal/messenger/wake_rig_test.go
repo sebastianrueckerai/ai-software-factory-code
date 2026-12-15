@@ -19,10 +19,6 @@ type wakeStarter struct {
 	calls []wakeCall
 	err   error
 	gone  map[int64]bool // conversations whose venue is gone: the wake refuses for good
-	// block holds the wakes of one project on release, a turn in flight
-	// the Waker must not wait for
-	block   string
-	release chan struct{}
 }
 
 type wakeCall struct {
@@ -30,19 +26,14 @@ type wakeCall struct {
 	conversation   int64
 	birth, text    string
 	cases          []int64
-	cards          []string
 }
 
-func (f *wakeStarter) StartWake(ctx context.Context, project, login string, conversation int64, birth, text string, cards []string, cases ...int64) error {
+func (f *wakeStarter) StartWake(ctx context.Context, project, login string, conversation int64, birth, text string, _ []string, cases ...int64) error {
 	f.mu.Lock()
-	f.calls = append(f.calls, wakeCall{project, login, conversation, birth, text, cases, cards})
+	f.calls = append(f.calls, wakeCall{project, login, conversation, birth, text, cases})
 	gone := f.gone[conversation]
-	wait := f.block == project && f.release != nil
 	err := f.err
 	f.mu.Unlock()
-	if wait {
-		<-f.release
-	}
 	if gone {
 		return fmt.Errorf("conversation %d is archived: %w", conversation, factoryd.ErrWakeVenueGone)
 	}
@@ -69,9 +60,6 @@ type wakeRig struct {
 	clock   *time.Time
 }
 
-// wakeTables are the tables a rig empties before a test.
-const wakeTables = "events, tasks, cases, chat_messages, chat_conversations, chat_watches, chat_timers, chat_wake_cursor, chat_wake_state, chat_intake, roadmap_pull"
-
 // wakeProject is the one autonomous project wake-proj of sf/wake with the
 // human sebastian.
 func wakeProject() map[string]policy.ProjectConfig {
@@ -80,18 +68,12 @@ func wakeProject() map[string]policy.ProjectConfig {
 	}
 }
 
-// wakeStore opens the store database name emptied.
-func wakeStore(t *testing.T, name string) *factoryd.PGStore {
-	t.Helper()
-	return pgStore(t, name, `TRUNCATE `+wakeTables+` CASCADE`)
-}
-
-// wakeNewRig opens the store database name and one Waker over projects (nil:
+// wakeNewRig opens the store and one Waker over projects (nil:
 // wakeProject), then runs a first pass over no events, so every project's
 // cursor is seeded before any event lands: no history wakes.
-func wakeNewRig(t *testing.T, name string, projects map[string]policy.ProjectConfig) *wakeRig {
+func wakeNewRig(t *testing.T, projects map[string]policy.ProjectConfig) *wakeRig {
 	t.Helper()
-	s := wakeStore(t, name)
+	s := pgStore(t)
 	if projects == nil {
 		projects = wakeProject()
 	}

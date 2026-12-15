@@ -20,7 +20,7 @@ var monitorKinds = []string{kernel.EventTaskStatus, kernel.EventTaskEnded, kerne
 // first read answers nothing, and the cursor never moves back, so a board
 // event flags a card once and none is missed.
 func TestTheMonitorsReadAnswersItsKindsPastItsCursorOnce(t *testing.T) {
-	r := newPokeRig(t, "monitor", pokeTree("sebastian"))
+	r := newPokeRig(t, pokeTree("sebastian"))
 	ctx, s := r.ctx, r.s
 	record := func(kind string) int64 {
 		t.Helper()

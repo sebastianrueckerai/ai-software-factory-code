@@ -49,7 +49,7 @@ func deliverLinks(t *testing.T, s *factoryd.PGStore, login string) []factoryd.Me
 func TestAConnectCodeBindsAPrivateChatOnceAndOnlyWhileItLives(t *testing.T) {
 	ctx := context.Background()
 	api := telegramtest.New(t)
-	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`)
+	s := pgStore(t)
 	tg := &factoryd.Telegram{Token: "bot-key", BaseURL: api.URL, PublicURL: "https://console.example", Store: s}
 	bound := func(login string) []string {
 		t.Helper()
@@ -108,7 +108,7 @@ func TestAConnectCodeBindsAPrivateChatOnceAndOnlyWhileItLives(t *testing.T) {
 // client secret, even when the venue's own words or the URL carry them.
 func TestARefusedVenueCallNeverNamesItsSecrets(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links CASCADE`)
+	s := pgStore(t)
 	said := func(what string, err error, secrets ...string) {
 		t.Helper()
 		if err == nil {

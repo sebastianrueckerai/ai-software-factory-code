@@ -14,7 +14,7 @@ import (
 // set back, finds its mark standing. The same case handed to rung 2 again by a
 // row of its own wakes a second time.
 func TestAClimbedCaseWakesOneTurnOnceOnTheInbox(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
+	r := wakeNewRig(t, nil)
 	first := wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)
 	calls := r.starter.recorded()

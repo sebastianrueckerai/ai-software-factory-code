@@ -97,7 +97,16 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 		change(&w.tree)
 	}
 	w.record()
-	cfg := factoryd.RunnerConfig{
+	if w.r, err = factoryd.NewRunner(w.runnerConfig(), w.pg, nil, w.f, nil, w.objects, &factoryd.SupervisorModel{}); err != nil {
+		t.Fatal(err)
+	}
+	w.tl = &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
+	return w
+}
+
+// runnerConfig is the runner's configuration on the world's policy; it starts no workflow.
+func (w *world) runnerConfig() factoryd.RunnerConfig {
+	return factoryd.RunnerConfig{
 		AgentNamespacePrefix: "factory-agents-",
 		WorkerImage:          "reg/worker@sha256:abc",
 		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
@@ -117,11 +126,6 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 		Workflows:            noWorkflows{},
 		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
 	}
-	if w.r, err = factoryd.NewRunner(cfg, w.pg, nil, w.f, nil, w.objects, &factoryd.SupervisorModel{}); err != nil {
-		t.Fatal(err)
-	}
-	w.tl = &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
-	return w
 }
 
 // record puts the world's tree in force.

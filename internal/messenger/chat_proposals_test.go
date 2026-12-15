@@ -15,7 +15,7 @@ import (
 // until it expires: another human's take leaves it, another project's or
 // another kind's finds none and leaves it too.
 func TestAProposalIsTakenOnceByItsHumanOnItsProject(t *testing.T) {
-	s, ctx := chatStoreOf(t, "chat"), context.Background()
+	s, ctx := pgStore(t), context.Background()
 	now := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
 	p := factoryd.ChatProposal{Token: "tok-1", Kind: "proposal", Repository: "sf/code", Login: "anna", Tool: "new_card",
 		Args: json.RawMessage(`{"title": "Cache metrics", "track": "direct"}`), Description: "File a card, title Cache metrics, track direct",

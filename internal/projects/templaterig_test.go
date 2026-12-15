@@ -1,17 +1,10 @@
 package projects_test
 
 import (
-	"bytes"
 	"context"
-	"io"
 	"log"
 	"maps"
-	"net/http"
-	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
-	"slices"
-	"strings"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -64,75 +57,14 @@ func (s *templateProjects) Projects(context.Context) ([]kernel.Project, error) {
 	return []kernel.Project{s.p}, nil
 }
 
-// templateWorkflows records the cards whose workflow starts.
-type templateWorkflows struct {
-	factoryd.Workflows
-	mu      sync.Mutex
-	started []string
-}
-
-func (w *templateWorkflows) Start(_ context.Context, id string) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.started = append(w.started, id)
-	return nil
-}
-
-func (w *templateWorkflows) Started() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return slices.Clone(w.started)
-}
-
-// templateFaults forwards every request to Forgejo, and answers the next
-// request that matches a fault with 500 instead, once.
-type templateFaults struct {
-	mu     sync.Mutex
-	faults []templateFault
-}
-
-type templateFault struct{ method, path string }
-
-func (f *templateFaults) take(r *http.Request) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	i := slices.IndexFunc(f.faults, func(x templateFault) bool { return x.method == r.Method && strings.Contains(r.URL.Path, x.path) })
-	if i < 0 {
-		return false
-	}
-	f.faults = slices.Delete(f.faults, i, i+1)
-	return true
-}
-
-// templateLog is the log of a test, which the pass writes its line of each
-// project to.
-type templateLog struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (l *templateLog) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.buf.Write(p)
-}
-
-func (l *templateLog) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.buf.String()
-}
-
 type templateRig struct {
-	t      *testing.T
-	fj     *forgetest.Forgejo
-	faults *templateFaults
-	reg    *factoryd.Registrar
-	list   *templateProjects
-	pg     *factoryd.PGStore
-	wf     *templateWorkflows
-	logs   *templateLog
-	card   bool
+	t    *testing.T
+	fj   *forgetest.Forgejo
+	reg  *factoryd.Registrar
+	list *templateProjects
+	pg   *factoryd.PGStore
+	wf   *startRecorder
+	logs *syncLog
 }
 
 // newTemplateRig is demo-app, ready, on template ts-go, with main holding
@@ -143,22 +75,6 @@ func newTemplateRig(t *testing.T, main map[string]string) *templateRig {
 	fj, f := newForge(t)
 	newTemplateRepo(t, fj, templateRepo, main)
 	fj.Grant(templateRepo, projectsUser, "admin")
-	faults := &templateFaults{}
-	target, err := url.Parse(fj.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if faults.take(r) {
-			_, _ = io.Copy(io.Discard, r.Body)
-			http.Error(w, `{"message":"scripted failure"}`, http.StatusInternalServerError)
-			return
-		}
-		proxy.ServeHTTP(w, r)
-	}))
-	t.Cleanup(front.Close)
-	f.BaseURL = front.URL
 	p := kernel.Project{Name: "demo-app", Repository: templateRepo, MergeRule: "auto", Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, File: true,
 		Namespaces: []string{"demo-staging", "demo-prod"},
 		Environments: []kernel.Environment{
@@ -175,12 +91,11 @@ func newTemplateRig(t *testing.T, main map[string]string) *templateRig {
 			"AGENTS.md":                         "# [[.Name]]\n",
 			"cmd/server/main.go":                "package main\n",
 		}}
-	logs := &templateLog{}
+	logs := &syncLog{}
 	log.SetOutput(logs)
-	log.SetFlags(0)
-	t.Cleanup(func() { log.SetOutput(io.Discard) })
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	list := &templateProjects{p: p}
-	return &templateRig{t: t, fj: fj, faults: faults, list: list, logs: logs, wf: &templateWorkflows{},
+	return &templateRig{t: t, fj: fj, list: list, logs: logs, wf: &startRecorder{},
 		reg: &factoryd.Registrar{Forgejo: f, Store: list, RegistryHost: "git.aisoftwarefactory.world", ProjectsUser: projectsUser,
 			Policy: func() policy.Tree { return policy.Tree{} }}}
 }
@@ -197,14 +112,13 @@ func newTemplateCardRig(t *testing.T, main map[string]string) *templateRig {
 
 func (r *templateRig) withCards() {
 	r.t.Helper()
-	r.pg = pgStore(r.t, "template", "TRUNCATE tasks CASCADE")
+	r.pg = pgStore(r.t)
 	s3 := objectstest.New(r.t)
 	r.reg.Cards, r.reg.Workflows = r.pg, r.wf
 	r.reg.Timeline = &factoryd.Timeline{Objects: &objects.S3{Endpoint: s3.URL, Region: s3.Region, Bucket: s3.Bucket, AccessKey: s3.AccessKey, SecretKey: s3.SecretKey}}
 	if _, err := r.reg.Forgejo.EnsureLabels(context.Background(), "demo-app", "demo-app", factoryd.BootLabels); err != nil {
 		r.t.Fatal(err)
 	}
-	r.card = true
 }
 
 // project changes the project the pass runs on.

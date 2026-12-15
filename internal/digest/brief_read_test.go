@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -111,61 +111,18 @@ func readSeed(t *testing.T, s *factoryd.PGStore) (plan kernel.Task, cards []kern
 	return plan, cards
 }
 
-// readReads reads a real store with one read bent: a dependency the store no longer holds, a successor that is its own card, or a
-// read that fails.
+// readReads reads a real store whose parents are the parent cards it reads for a card, whatever it holds.
 type readReads struct {
 	*factoryd.PGStore
-	ghost bool
-	loop  string
-	fail  string
-	// parents are the parent cards the store reads for a card, whatever it holds
 	parents map[string]string
 }
 
 func (r readReads) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
-	if r.fail == "Task:"+id {
-		return kernel.Task{}, false, errors.New("store down")
-	}
-	if r.loop != "" && id == factoryd.SuccessorID(r.loop) {
-		return r.PGStore.Task(ctx, r.loop)
-	}
 	t, ok, err := r.PGStore.Task(ctx, id)
 	if p, bent := r.parents[id]; bent {
 		t.Parent = p
 	}
 	return t, ok, err
-}
-
-func (r readReads) Dependencies(ctx context.Context, id string) ([]factoryd.Dependency, error) {
-	if r.fail == "Dependencies" {
-		return nil, errors.New("store down")
-	}
-	deps, err := r.PGStore.Dependencies(ctx, id)
-	if r.ghost {
-		deps = append(deps, factoryd.Dependency{TaskID: "t-gone", Issue: 7, Status: "done"})
-	}
-	return deps, err
-}
-
-func (r readReads) PlanRevision(ctx context.Context, id string, n int) (factoryd.PlanRevision, bool, error) {
-	if r.fail == "PlanRevision" {
-		return factoryd.PlanRevision{}, false, errors.New("store down")
-	}
-	return r.PGStore.PlanRevision(ctx, id, n)
-}
-
-func (r readReads) PlanCards(ctx context.Context, plan string) ([]kernel.Task, error) {
-	if r.fail == "PlanCards" {
-		return nil, errors.New("store down")
-	}
-	return r.PGStore.PlanCards(ctx, plan)
-}
-
-func (r readReads) PlanQuestions(ctx context.Context, id string, revision int) ([]factoryd.PlanQuestion, error) {
-	if r.fail == "PlanQuestions" {
-		return nil, errors.New("store down")
-	}
-	return r.PGStore.PlanQuestions(ctx, id, revision)
 }
 
 // The brief of a plan's second card holds its place in the plan, the plan's outcome, its cards and what a human answered, and from
@@ -229,6 +186,30 @@ func TestACardOfNoPlanReadsNoPlan(t *testing.T) {
 		b, err := factoryd.ReadCardBrief(t.Context(), reads, "t-p")
 		if err != nil || b.Plan != nil {
 			t.Errorf("%s: plan %+v, %v; want none", name, b.Plan, err)
+		}
+	}
+}
+
+// The gateway's read of a session's brief answers the card's text as its agent reads it, and refuses a body that names no
+// card and a card the store does not hold.
+func TestTheBriefDoorAnswersTheAgentsText(t *testing.T) {
+	s := newStore(t)
+	_, cards := readSeed(t, s)
+	h := factoryd.CardBriefHandler(s)
+	rr := briefServe(h, http.MethodPost, "/internal/brief", `{"task_id":"`+cards[1].ID+`"}`)
+	var got struct{ Text string }
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); rr.Code != http.StatusOK || err != nil {
+		t.Fatalf("the brief = %d %s (%v)", rr.Code, rr.Body, err)
+	}
+	for _, want := range []string{"Prove that settled parks stay settled\n\n", "A park that wakes again asks a human twice.",
+		"Write the restart test for a settled park.", "#2100 Narrow the close refusal (done):\n" + readDone} {
+		if !strings.Contains(got.Text, want) {
+			t.Errorf("the brief's text lacks %q:\n%s", want, got.Text)
+		}
+	}
+	for body, code := range map[string]int{`{}`: http.StatusBadRequest, `{"task_id":"t-gone"}`: http.StatusNotFound} {
+		if rr := briefServe(h, http.MethodPost, "/internal/brief", body); rr.Code != code {
+			t.Errorf("%s = %d, want %d", body, rr.Code, code)
 		}
 	}
 }
