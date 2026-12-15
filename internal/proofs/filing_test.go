@@ -385,6 +385,8 @@ func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 			return f
 		},
 			"file_proofs: size_bound: code is 16385 bytes, at most 16384"),
+		"an artifact with a digit in its extension": refuse(calm("reads_calm.mp4")),
+		"an artifact with an empty extension":       refuse(calm("reads_calm."), calmOK),
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
