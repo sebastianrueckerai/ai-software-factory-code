@@ -182,8 +182,6 @@ func TestAGateRunsRowsAreRefusedOnceItsCardEndedUndelivered(t *testing.T) {
 	}
 }
 
-const g7PlanClosedBackfill = "factoryd/20261104100000_plan_closed_backfill.sql"
-
 // The backfill closes, quietly, each plan without criteria whose cards are all done or closed, and
 // a plan that kept its own close stays. Plans with a queued, failed or unfinished card, a newest
 // revision holding criteria, or no card yet stay open. A second run adds nothing.

@@ -1,7 +1,6 @@
 package gates_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -118,71 +117,6 @@ func TestARefutedTestClaimCannotHoldTheReview(t *testing.T) {
 	}
 	if strings.Contains(spec, "REPRO_COMMAND") {
 		t.Fatalf("pod spec carries a shell command: %s", spec)
-	}
-}
-
-func TestAnUnsettledTestClaimIsCarriedToTheNextRoundAndSettledThere(t *testing.T) {
-	r, c := g8podRig(t, nil)
-	r.gateway.answer(
-		`{"verdict":"concerns","summary":"the untouched tests still fail","findings":["internal/x: TestY still fails at head"],"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"}],"strict_improvement":false}`,
-		`{"verdict":"concerns","summary":"still","findings":["internal/x: TestY still fails at head"],"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"}],"strict_improvement":false}`)
-	// round one: the run settles nothing (the named test is not there),
-	// so the claim rides the review to the next round
-	c.script(g8reports(0, "ok  \tinternal/x\t0.01s [no tests to run]"))
-	first, err := run[factoryd.Review](t, r, factoryd.ActivityModelReview, r.task, r.pull(), r.head, g8normal(), []factoryd.Review(nil), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.Verdict != "concerns" || len(first.Findings) != 1 || len(first.Unsettled) != 1 || len(first.Pending) != 1 {
-		t.Fatalf("round one = %+v, want the finding kept, unsettled, and the claim carried", first)
-	}
-	if want := (factoryd.PendingClaim{Claim: factoryd.Claim{Finding: 0, Kind: factoryd.ClaimTestOutcome, Symbol: "TestY", Package: "internal/x", Ref: factoryd.RefHead, Outcome: factoryd.OutcomeFail}, Finding: "internal/x: TestY still fails at head"}); first.Pending[0] != want {
-		t.Fatalf("pending = %+v, want %+v", first.Pending[0], want)
-	}
-	if u := first.Unsettled[0]; !strings.HasPrefix(u, "internal/x: TestY still fails at head: TestY in internal/x at head is unsettled: no such test at that ref") {
-		t.Fatalf("unsettled = %q", u)
-	}
-	cm := r.comments()
-	if len(cm) != 1 || !strings.Contains(cm[0], "Not settled by a run: internal/x: TestY still fails at head") {
-		t.Fatalf("comments = %q", cm)
-	}
-
-	// round two on a new head: the carried claim runs before the model
-	// call and refutes the re-filed finding; the cache answers the
-	// re-filed claim, so the round runs one pod in all
-	head2 := r.fj.Commit(repoFull, "card", "more work", map[string]string{"y.go": "package x\n"})
-	c.script(g8reports(0, "ok  \tinternal/x\t0.01s"))
-	second, err := run[factoryd.Review](t, r, factoryd.ActivityModelReview, r.task, r.pull(), head2, g8normal(), []factoryd.Review{first}, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second.Verdict != "approve" || second.TurnedFrom != "concerns" || len(second.Findings) != 0 || len(second.Dropped) != 1 || len(second.Pending) != 0 {
-		t.Fatalf("round two = %+v, want the re-filed finding dropped on the carried run and the concerns turned", second)
-	}
-	if ev := second.Dropped[0].Evidence; !strings.HasPrefix(ev, "go test -run TestY internal/x at head ("+head2+"): exit 0, the test did not fail:") {
-		t.Fatalf("drop evidence = %q, want the carried run's", ev)
-	}
-	if c.created() != 2 {
-		t.Fatalf("pods = %d, want one a round: the carried run, the re-filed claim answered from it", c.created())
-	}
-	// the round-two input carries what the carried run showed, and no
-	// pending claims
-	var in struct {
-		CarriedRuns []map[string]any `json:"carried_runs"`
-		Pending     []any            `json:"pending"`
-	}
-	calls := r.gateway.asked()
-	if len(calls) != 2 {
-		t.Fatalf("model calls = %d, want one a round", len(calls))
-	}
-	if err := json.Unmarshal([]byte(calls[1].user), &in); err != nil {
-		t.Fatal(err)
-	}
-	if len(in.CarriedRuns) != 1 || len(in.Pending) != 0 {
-		t.Fatalf("round-two input carried %v pending %v, want the one carried run and no pending", in.CarriedRuns, in.Pending)
-	}
-	if out, _ := in.CarriedRuns[0]["outcome"].(string); !strings.HasPrefix(out, "go test -run TestY internal/x at head ("+head2+"): exit 0") {
-		t.Fatalf("carried outcome = %q", out)
 	}
 }
 

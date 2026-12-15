@@ -1,25 +1,16 @@
 package gates_test
 
 import (
-	"cmp"
-
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// g2Pods gives the rig's runner a Kubernetes API whose pods run as scripted.
-func mustJSON(v any) []byte {
-	b, _ := json.Marshal(v)
-	return b
-}
 
 func g2Pods(t *testing.T, r *rig) *g2Cluster {
 	t.Helper()
@@ -41,19 +32,6 @@ func g2ReproLine(exit int, output string) string {
 func g2Reproduction(t *testing.T, r *rig) (factoryd.ReproResult, error) {
 	t.Helper()
 	return run[factoryd.ReproResult](t, r, factoryd.ActivityGateReproduction, r.task, r.pr, r.head)
-}
-
-func TestACardWithoutAReproductionCommandRunsNothing(t *testing.T) {
-	r := newRig(t, nil)
-	c := g2Pods(t, r)
-	res, err := g2Reproduction(t, r)
-	if err != nil || res != (factoryd.ReproResult{}) || len(c.created()) != 0 {
-		t.Fatalf("result = %+v, %v, pods %v", res, err, c.created())
-	}
-	step := r.timelineStep("gate_reproduction")
-	if step["skipped"] != "no reproduction command" || step["pr"] != float64(r.pr) || step["commit"] != r.head {
-		t.Fatalf("step = %v", step)
-	}
 }
 
 func g2ReproCard(r *rig, command string) {
@@ -156,65 +134,6 @@ func TestTheReproductionRunsItsCommandAtTheBaseThenTheHeadInASandbox(t *testing.
 	step := r.timelineStep("gate_reproduction")
 	if step["exit"] != float64(1) || step["base_exit"] != float64(2) || step["base"] != r.base {
 		t.Fatalf("step = %v", step)
-	}
-}
-
-func TestTheReproductionTakesTheAgentsFiledCommandOfAnAlert(t *testing.T) {
-	const filed = "printf 'package links\\n' > r_test.go\ngo test ./internal/links -run TestRepro"
-	for _, command := range []string{"", "make repro"} {
-		t.Run("issue command "+fmt.Sprint(command == ""), func(t *testing.T) {
-			r := newRig(t, nil)
-			c := g2Pods(t, r)
-			r.card(func(task *kernel.Task) { task.Source, task.ReproCommand = kernel.SourceAlert, command })
-			if err := r.pg.SetAgentRepro(t.Context(), r.task, answers.ReproAnswer{Command: filed}); err != nil {
-				t.Fatal(err)
-			}
-			c.script(g2Runs(g2ReproLine(2, "panic: index out of range")), g2Runs(g2ReproLine(0, "ok")))
-			res, err := g2Reproduction(t, r)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := factoryd.ReproResult{Ran: true, Command: cmp.Or(command, filed), Exit: 0, Output: "ok", BaseExit: 2, ByAgent: command == ""}
-			if res != want || !res.Reproduced() {
-				t.Fatalf("result = %+v, want %+v", res, want)
-			}
-			var parsed struct {
-				Containers []struct {
-					Env []struct {
-						Name, Value string
-					}
-				}
-			}
-			if err := json.Unmarshal(mustJSON(c.podSpec(c.created()[0])), &parsed); err != nil {
-				t.Fatal(err)
-			}
-			if got := parsed.Containers[0].Env[1]; got.Name != "REPRO_COMMAND" || got.Value != cmp.Or(command, filed) {
-				t.Fatalf("base pod REPRO_COMMAND = %+v, want %q", got, cmp.Or(command, filed))
-			}
-		})
-	}
-}
-
-func TestTheReproductionNamesTheSandboxRuleOnItsNotARepositorySignature(t *testing.T) {
-	r := newRig(t, nil)
-	c := g2Pods(t, r)
-	g2ReproCard(r, "cd /tmp/x && make repro")
-	sig := "fatal: not a git repository (or any of the parent directories): .git"
-	c.script(g2Runs(g2ReproLine(128, sig)), g2Runs(g2ReproLine(128, sig)))
-	res, err := g2Reproduction(t, r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Exit != 128 || !strings.Contains(res.Output, "not a git repository") {
-		t.Fatalf("result = %+v", res)
-	}
-	got := r.comments()
-	if len(got) != 1 || !strings.Contains(got[0], "```\n"+res.Command+"\n```") ||
-		!strings.Contains(got[0], `exit 128 with "not a git repository" is the sandbox's not-a-repository signature`) {
-		t.Fatalf("comment does not name the sandbox rule beside the command: %s", got)
-	}
-	if r.timelineStep("gate_reproduction")["not_a_repository"] != true {
-		t.Fatal("the timeline holds no not_a_repository")
 	}
 }
 

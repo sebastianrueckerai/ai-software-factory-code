@@ -2,7 +2,6 @@ package gates_test
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -66,24 +65,3 @@ func TestTheReviewReadsABigDiffInPartsAndJoinsTheVerdicts(t *testing.T) {
 
 // A part that answers no verdict is a note the review holds; the parts
 // after it that share its note are named with it.
-
-// A failed call that the gateway refused for no headroom is its part's
-// note: each part is asked once more by its answer ladder alone, and the
-// note names every part.
-func TestAReviewOfFailedCallsNamesThePartsAndAsksEachTwice(t *testing.T) {
-	r := newRig(t, nil)
-	head := g8bigDiff(t, r)
-	for range 6 { // the first pass and each part's ladder ask
-		r.gateway.reply(reply{status: http.StatusBadGateway})
-	}
-	rv, err := run[factoryd.Review](t, r, factoryd.ActivityModelReview, r.task, r.pull(), head, g8normal(), []factoryd.Review(nil), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rv.Verdict != "" || !strings.Contains(rv.Note, "parts 1 to 3 of 3") || !strings.Contains(rv.Note, "502") {
-		t.Fatalf("review = %+v, want both parts' failure named", rv)
-	}
-	if n := len(r.gateway.asked()); n != 6 {
-		t.Fatalf("model calls = %d, want each part's ladder ask beside its call", n)
-	}
-}

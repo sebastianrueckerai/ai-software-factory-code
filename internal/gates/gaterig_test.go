@@ -164,10 +164,6 @@ func passCriterion(t *testing.T, id, name string) harness.ProofRun {
 	return harness.ProofRun{ID: id, Started: true, Report: proofGzip(t, proofJunit(`<testcase name="`+name+`"></testcase>`))}
 }
 
-func failCriterion(t *testing.T, id, name, message string) harness.ProofRun {
-	return harness.ProofRun{ID: id, Started: true, Exit: 1, Report: proofGzip(t, proofJunit(`<testcase name="`+name+`"><failure message="Failed">`+message+`</failure></testcase>`))}
-}
-
 // gateRigBuild makes the runner again over the rig's cluster, as a configuration change asks.
 func (g *gateRig) gateRigBuild() {
 	g.t.Helper()

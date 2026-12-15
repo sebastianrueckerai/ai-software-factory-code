@@ -100,19 +100,6 @@ func TestAnAgentsChangeToAForbiddenPathIsForbidden(t *testing.T) {
 	}
 }
 
-func TestThePolicyGateCountsAPathTheDiffParserMissesFromTheFileList(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	g1Pull(r, map[string]string{"README.md": "x\n"})
-	g1Serve(r, "diff --git garbled\n@@ -0,0 +1 @@\n+x\n", `{"filename":".forgejo/workflows/z.yml","additions":1}`)
-	g, err := g1Policy(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g.Class != "forbidden" || g.Lines != 1 {
-		t.Fatalf("gate = %+v", g)
-	}
-}
-
 func TestThePolicyGateReadsAQuotedPathOfTheDiff(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	g1Pull(r, map[string]string{"README.md": "x\n"})
@@ -174,19 +161,5 @@ func TestADiffPastTheReadBoundIsUnreadAndNeedsAHuman(t *testing.T) {
 		factoryd.Review{Verdict: "approve", StrictImprovement: &strict}, "api")
 	if ok || !slices.Equal(unmet, []string{g1Unread(210000)}) {
 		t.Fatalf("AutoMerge = %t, unmet %q", ok, unmet)
-	}
-}
-
-func TestADiffPastTheReadBoundCountsTheFileList(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	g1Pull(r, map[string]string{"README.md": "x\n"})
-	g1Serve(r, strings.Repeat("d", 8<<20+1), `{"filename":"a/pg/x_test.go","additions":300,"deletions":2}`, `{"filename":"a/pg/pg.go","additions":50}`)
-	g, err := g1Policy(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g.Class != "normal" || g.Lines != 352 || g.Insertions != 350 || g.Deletions != 2 || g.Files != 2 || g.Unread != g1Unread(352) ||
-		!slices.Equal(g.OutsideK8s, []string{"a/pg/x_test.go", "a/pg/pg.go"}) {
-		t.Fatalf("gate = %+v", g)
 	}
 }

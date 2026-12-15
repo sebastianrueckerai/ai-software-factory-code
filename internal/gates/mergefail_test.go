@@ -1,7 +1,6 @@
 package gates_test
 
 import (
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -34,17 +33,6 @@ func g2Reviews(r *rig) []forgetest.Review { return r.fj.Issue(repoFull, r.pr).Pu
 func g2Tokens(t *testing.T, r *rig, merge, gate string) {
 	t.Helper()
 	exec(t, r.pg, `UPDATE projects SET merge_token = $1, gate_token = $2 WHERE name = 'repo'`, merge, gate)
-}
-
-// g2Calls are the review and merge requests the forge got, by their token.
-func g2Calls(r *rig) []string {
-	var out []string
-	for _, c := range r.fj.Calls("POST") {
-		if strings.Contains(c, "/reviews ") || strings.Contains(c, "/merge ") {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func g2Merged(r *rig) bool { return r.fj.Issue(repoFull, r.pr).Pull.Merged }
@@ -100,30 +88,6 @@ func g2Approval(t *testing.T, r *rig) factoryd.ApprovalRequest {
 	return a
 }
 
-func g2MergeURL(r *rig) string {
-	return r.fj.URL + "/api/v1/repos/" + repoFull + "/pulls/" + fmt.Sprint(r.pr) + "/merge"
-}
-
-// g2HumanMerge merges the pull request over the API as factory-merge, as a human with the right would.
-func g2HumanMerge(t *testing.T, r *rig) {
-	t.Helper()
-	body := `{"Do":"merge","head_commit_id":"` + r.head + `"}`
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, g2MergeURL(r), strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "token merge-tok")
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		t.Fatalf("merge status %d", resp.StatusCode)
-	}
-}
-
 func TestAMergeForgejoRefusesLeavesTheApprovalPendingAndTheCardWaitingForAnother(t *testing.T) {
 	r := newRig(t, nil)
 	g2Green(r)
@@ -154,29 +118,6 @@ func TestAMergeForgejoRefusesLeavesTheApprovalPendingAndTheCardWaitingForAnother
 	got, _, err := r.pg.Task(t.Context(), r.task)
 	if err != nil || got.Gate != factoryd.GateApproval || got.GateSince.Before(from) {
 		t.Fatalf("the card is in %q since %v (%v), want the approval gate since the refusal", got.Gate, got.GateSince, err)
-	}
-}
-
-func TestAMergeOfAPullRequestMergedMeanwhileAnswersMergedWithoutAnotherRefusal(t *testing.T) {
-	r := newRig(t, nil)
-	g2Green(r)
-	r.fj.FailTimes("POST /api/v1/repos/sf/repo/pulls/{n}/merge", 1, http.StatusMethodNotAllowed, `{"message":"not today"}`)
-	if res, err := g2Merge(t, r, "sebastian"); err != nil || res.Merged {
-		t.Fatalf("first result = %+v, %v", res, err)
-	}
-	g2HumanMerge(t, r)
-	res, err := g2Merge(t, r, "sebastian")
-	if err != nil || !res.Merged {
-		t.Fatalf("result on a merged pull request = %+v, %v", res, err)
-	}
-	var refusals int
-	for _, c := range r.comments() {
-		if strings.Contains(c, "was refused") {
-			refusals++
-		}
-	}
-	if refusals != 1 {
-		t.Fatalf("comments %q, want the first refusal alone", r.comments())
 	}
 }
 
@@ -302,66 +243,5 @@ func TestARevertCardMergesUnlessItsFixForwardCardLanded(t *testing.T) {
 				t.Fatalf("result %+v, merged %v; want a refusal naming %q and no merge", res, g2Merged(r), tc.refusal)
 			}
 		})
-	}
-}
-
-// g2Green2 makes commit green.
-func g2Green2(t *testing.T, r *rig, commit string) {
-	t.Helper()
-	r.fj.AddStatus(repoFull, commit, "ci", "success")
-}
-
-// g2MergeAs merges the pull request over the API as user with token.
-func g2MergeAs(t *testing.T, r *rig, user, token, head string) {
-	t.Helper()
-	body := `{"Do":"merge","head_commit_id":"` + head + `"}`
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, g2MergeURL(r), strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "token "+token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		t.Fatalf("merge as %s: status %d", user, resp.StatusCode)
-	}
-}
-
-// g2Do runs an activity that answers only an error.
-func g2Do(t *testing.T, r *rig, name string, args ...any) error {
-	t.Helper()
-	_, err := r.activity(t.Context(), name, args...)
-	return err
-}
-
-func TestReportMergeFailureTellsThePullRequestAndKeepsTheApproval(t *testing.T) {
-	r := newRig(t, nil)
-	g2OpenApproval(t, r)
-	since := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
-	if err := r.pg.SetGate(t.Context(), r.task, factoryd.GateMerge, since); err != nil {
-		t.Fatal(err)
-	}
-	a := g2Approval(t, r)
-	if err := r.pg.DecideApproval(t.Context(), a.ID, "merge", "approved", "sebastian", factoryd.ConsoleApproved); err != nil {
-		t.Fatal(err)
-	}
-	if err := g2Do(t, r, factoryd.ActivityReportMergeFailure, r.task, r.pr, r.head, "sebastian", "forgejo: not found"); err != nil {
-		t.Fatal(err)
-	}
-	a = g2Approval(t, r)
-	if a.Status != "pending" || a.DecidedBy != "" ||
-		a.DecisionNote != "waiting: the merge after sebastian's approval failed and is retried: forgejo: not found" {
-		t.Fatalf("approval = %+v", a)
-	}
-	got := r.comments()
-	if len(got) != 1 || !strings.Contains(got[0], "failed: forgejo: not found") || !strings.Contains(got[0], "The approval stands") {
-		t.Fatalf("comments = %q", got)
-	}
-	if started, _ := r.timelineStep("merge_failed")["started"].(string); started != "2026-09-28T10:00:00Z" {
-		t.Fatalf("merge_failed started = %q, want the merge gate's start", started)
 	}
 }

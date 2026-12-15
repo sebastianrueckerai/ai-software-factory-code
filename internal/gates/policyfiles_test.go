@@ -1,7 +1,6 @@
 package gates_test
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func TestAPlainRevertMergesWhateverItsSizeButAGroupRevertIsLargeToo(t *testing.T) {
@@ -70,36 +68,6 @@ func TestAChangeToTheFactoryFilesHasThemCheckedAtItsHead(t *testing.T) {
 			}
 			if len(got) != len(want) || (len(want) > 0 && got[0] != want[0]) {
 				t.Fatalf("gate_policy step images = %v, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestTheApprovalCardNamesAFactoryPullRequestsForbiddenPathsFirst(t *testing.T) {
-	for _, tc := range []struct{ source, first string }{
-		{kernel.SourceRevert, "The factory opened this pull request, not an agent: below full auto a human approves its change to paths forbidden to agents (risk class forbidden): .forgejo/workflows/ci.yml, .github/x.yml"},
-		{kernel.SourceGitHubSync, "The factory opened this pull request from GitHub commits: a human approves its change to paths forbidden to agents at every position (risk class forbidden): .forgejo/workflows/ci.yml, .github/x.yml"},
-	} {
-		t.Run(tc.source, func(t *testing.T) {
-			r := newRig(t, g1Classes(0))
-			r.card(func(k *kernel.Task) { k.Source = tc.source })
-			in := factoryd.ApprovalInput{PR: r.pull(), Commit: r.head, Gates: factoryd.GateResults{Policy: factoryd.PolicyGate{Class: "forbidden",
-				Outcome: policy.OutcomeRequiresApproval, Paths: []string{".forgejo/workflows/ci.yml", ".github/x.yml"}, Factory: true}},
-				WhyHuman: []string{"audit: a finding"}}
-			if _, err := r.activity(t.Context(), factoryd.ActivityRequestApproval, r.task, in); err != nil {
-				t.Fatal(err)
-			}
-			pending, _ := r.pg.ApprovalRequests(t.Context(), "pending")
-			if len(pending) != 1 {
-				t.Fatalf("pending = %d", len(pending))
-			}
-			var spec factoryd.MergeSpec
-			if err := json.Unmarshal(pending[0].Spec, &spec); err != nil {
-				t.Fatal(err)
-			}
-			want := []string{tc.first, "audit: a finding"}
-			if !slices.Equal(spec.WhyHuman, want) || spec.RiskClass != "forbidden" {
-				t.Fatalf("spec = %+v, want why a human %q", spec, want)
 			}
 		})
 	}

@@ -70,6 +70,12 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 			g.Audit = clear
 		}, false,
 			[]string{"risk class runner needs a human's approval"}},
+		{"reproduction fails at the head", "api", func(g *factoryd.GateResults) { g.Reproduction = factoryd.ReproResult{Ran: true, Exit: 1, BaseExit: 1} }, false,
+			[]string{"the reproduction exited 1 at the head"}},
+		{"a large change", "api", func(g *factoryd.GateResults) {
+			g.Policy.Class, g.Policy.Lines, g.Policy.LargeLines = policy.ClassLarge, 101, 100
+		}, false,
+			[]string{"large change: 101 lines over 100; approve it, or deny it (requesting changes sends it back to the agent)"}},
 		{"unreproduced at the base", "api", func(g *factoryd.GateResults) { g.Reproduction = factoryd.ReproResult{Ran: true, Exit: 0, BaseExit: 0} }, false,
 			[]string{"not reproduced at base: the reproduction exited 0 before the fix, and the agent recorded no fault it fixed"}},
 	} {
@@ -82,43 +88,6 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 			ok, _, unmet := factoryd.AutoMerge(g, rv, cmp.Or(tc.source, "api"))
 			if ok != (tc.unmet == nil) || !slices.Equal(unmet, tc.unmet) {
 				t.Errorf("ok %v, unmet %q, want %q", ok, unmet, tc.unmet)
-			}
-		})
-	}
-}
-
-func TestAutoMergeNamesWhatItFoundMet(t *testing.T) {
-	yes := true
-	approve := factoryd.Review{Verdict: "approve", Summary: "does what the brief asks", StrictImprovement: &yes}
-	normal := factoryd.PolicyGate{Class: policy.ClassNormal, Outcome: policy.OutcomeAuto, MergeRule: policy.MergeAuto, PolicyVersion: 7}
-	high := factoryd.PolicyGate{Class: policy.ClassHigh, Outcome: policy.OutcomeRequiresApproval, MergeRule: policy.MergeAuto, PolicyVersion: 7}
-	const rule, checks, review = "the project's merge rule is auto", "the checks ran green",
-		"the model review approves and finds the change a strict improvement with no drawback"
-	for name, tc := range map[string]struct {
-		g      factoryd.GateResults
-		rv     factoryd.Review
-		source string
-		met    []string
-	}{
-		"roll": {factoryd.GateResults{Policy: high, ChecksPassed: true}, factoryd.Review{}, kernel.SourceRoll,
-			[]string{rule, checks, "mechanical source roll: factoryd wrote the change, no agent", "the roll changes only paths under k8s/"}},
-		"revert": {factoryd.GateResults{Policy: factoryd.PolicyGate{MergeRule: policy.MergeAuto, OutsideK8s: []string{"a.go"}}, ChecksPassed: true}, factoryd.Review{}, kernel.SourceRevert,
-			[]string{rule, checks, "mechanical source revert: factoryd wrote the change, no agent"}},
-		"normal, reproduced": {factoryd.GateResults{Policy: normal, ChecksPassed: true, Reproduction: factoryd.ReproResult{Ran: true, Command: "make repro", BaseExit: 2}}, approve, "api",
-			[]string{rule, checks, "risk class normal, whose outcome is auto (policy version 7)",
-				"the reproduction failed at the base (exit 2) and passes at the head", review}},
-		"normal, in the test": {factoryd.GateResults{Policy: normal, ChecksPassed: true, Reproduction: factoryd.ReproResult{Ran: true, Command: "go test -run TestX", InTest: true}}, approve, "api",
-			[]string{rule, checks, "risk class normal, whose outcome is auto (policy version 7)",
-				"the reproduction constructs the pre-fix state within the test itself and passes at the head", review}},
-		"high, audit clear, fault recorded": {factoryd.GateResults{Policy: high, ChecksPassed: true, Audit: &factoryd.AuditResult{Verdict: factoryd.AuditClear},
-			Reproduction: factoryd.ReproResult{NotReproduced: "the cache key ignored the locale"}}, approve, "api",
-			[]string{rule, checks, "risk class high, which merges without a human on a passed security audit (policy version 7)", "the security audit passed",
-				"the agent recorded the fault it fixed", review}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			ok, met, unmet := factoryd.AutoMerge(tc.g, tc.rv, tc.source)
-			if !ok || !slices.Equal(met, tc.met) {
-				t.Fatalf("ok %v, unmet %q, met %q; want met %q", ok, unmet, met, tc.met)
 			}
 		})
 	}

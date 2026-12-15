@@ -2,9 +2,7 @@ package gates_test
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -20,11 +18,6 @@ const (
 	g5lateJudged    = "Criterion judged has no stored proof: the prover filed before a later revision added it."
 	g5openAdvice    = " It is open now. Commit the test below at %s and make it pass: fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n"
 )
-
-// g5sizeBoundFail is the red JUnit report of TestSizeBound, whose message reads g5sizeBoundMsg.
-func g5sizeBoundFail() string {
-	return proofJunit(`<testcase name="TestSizeBound"><failure message="Failed">=== RUN   TestSizeBound&#xA;    size_bound_test.go:12: want 3.75, got 3.5&#xA;--- FAIL: TestSizeBound (0.00s)</failure></testcase>`)
-}
 
 // g5BlindPlan is a plan of four test criteria, an invariant and a judgement, whose claims the findings quote.
 func g5BlindPlan() factoryd.Plan {
@@ -56,15 +49,6 @@ func g5BlindRows() []factoryd.PlanProof {
 	}
 }
 
-// g5Finding is the builder's finding for an opened proof of label: why it opened, where to commit its test, its claim text, its code and its output.
-func g5Finding(label, why, path, text, name, suite, code, output string) string {
-	s := label + ": " + why + "." + fmt.Sprintf(g5openAdvice, path) + text + "\n" + name + " in " + suite + ":\n```\n" + strings.TrimRight(code, "\n") + "\n```"
-	if output != "" {
-		s += "\nIts output:\n```\n" + strings.TrimRight(output, "\n") + "\n```"
-	}
-	return s
-}
-
 // g5ProofOpened are the proof_opened events of card id, oldest first, by their details.
 func (g *gateRig) g5ProofOpened(id string) []map[string]any {
 	g.t.Helper()
@@ -78,13 +62,4 @@ func (g *gateRig) g5ProofOpened(id string) []map[string]any {
 		out = append(out, e.Detail)
 	}
 	return out
-}
-
-func (g *gateRig) g5proofRows() []factoryd.PlanProof {
-	g.t.Helper()
-	rows, err := g.pg.PlanProofs(g.t.Context(), gateRigPlan)
-	if err != nil {
-		g.t.Fatal(err)
-	}
-	return rows
 }

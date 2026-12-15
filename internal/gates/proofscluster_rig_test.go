@@ -76,20 +76,6 @@ func (c *proofsCluster) created() []string {
 	return append([]string(nil), c.pods...)
 }
 
-// podSpec is the spec the runner posted for pod name.
-func (c *proofsCluster) podSpec(name string) map[string]any {
-	for _, rq := range c.api.Requests() {
-		if rq.Method != http.MethodPost || !strings.HasSuffix(rq.Path, "/pods") {
-			continue
-		}
-		var o map[string]any
-		if json.Unmarshal(rq.Body, &o) == nil && o["metadata"].(map[string]any)["name"] == name {
-			return o["spec"].(map[string]any)
-		}
-	}
-	return nil
-}
-
 // proofsPodPlacer is the scheduler: a pod created gets its script's status and log.
 type proofsPodPlacer struct {
 	next http.RoundTripper

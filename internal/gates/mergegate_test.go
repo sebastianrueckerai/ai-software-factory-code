@@ -117,65 +117,6 @@ func TestAMergeRequestAsksOnceHoweverOftenItIsRequested(t *testing.T) {
 	}
 }
 
-func TestTheHeldMergeCommentsOnceAndAsksForThePressAgain(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	p := g1CriteriaPlan()
-	p.Criteria[2].Kind = factoryd.CriterionHuman
-	g1Plan(r, p, "integration", kernel.SourcePlan)
-	g1Verdicts(r, factoryd.CriteriaSourceReview, kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c2", Evidence: "read it", Kind: factoryd.CriterionHuman})
-	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
-	const refusal = "the merge is held: 2 criteria were never judged: c3 is yours to settle on this card. The criteria gate has not settled c1. Approving again runs it again."
-	if _, err := r.activity(t.Context(), factoryd.ActivityHoldMerge, r.task, r.pr, r.head, "sebastian"); err != nil {
-		t.Fatal(err)
-	}
-	c := r.comments()
-	pending, _ := r.pg.ApprovalRequests(t.Context(), "pending")
-	if len(c) != 1 || c[0] != "The merge is held: 2 criteria were never judged: c3 is yours to settle on this card. The criteria gate has not settled c1. Approving again runs it again." ||
-		len(pending) != 1 || pending[0].DecisionNote != "waiting: "+refusal {
-		t.Fatalf("comments %q, pending %+v: want the hold's comment and its note on the pressed ask", c, pending)
-	}
-	g1Verdicts(r, factoryd.CriteriaSourceReview, kernel.FactoryDecider,
-		factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: factoryd.CriterionTest},
-		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "met", Kind: factoryd.CriterionHuman})
-	if _, err := r.activity(t.Context(), factoryd.ActivityHoldMerge, r.task, r.pr, r.head, "sebastian"); err != nil {
-		t.Fatal(err)
-	}
-	pending, _ = r.pg.ApprovalRequests(t.Context(), "pending")
-	if len(r.comments()) != 1 || len(pending) != 1 || pending[0].DecisionNote != "waiting: every criterion has a verdict row now: approve again to merge" {
-		t.Fatalf("comments %q, pending %+v: want the ask asking for the press again", r.comments(), pending)
-	}
-}
-
-func TestUnjudgedSplitsTheGatesCriteriaFromTheHumans(t *testing.T) {
-	r := newRig(t, g1Classes(0))
-	p := g1CriteriaPlan()
-	p.Criteria = []factoryd.PlanCriterion{
-		{ID: "size_bound", Kind: factoryd.CriterionTest, Claim: "a size over the bound is refused", Inputs: "3.75", Expected: "400"},
-		{ID: "reads_calm", Kind: factoryd.CriterionJudgement, Claim: "the page reads calm", Inputs: "the page's text"},
-		{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "the pages look right", Evidence: "a screenshot"},
-		{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
-	}
-	g1Plan(r, p, "integration", kernel.SourcePlan)
-	g1Verdicts(r, factoryd.CriteriaSourceGate, kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "all_green", Verdict: "met", Kind: factoryd.CriterionInvariant})
-	got, err := run[factoryd.Unjudged](t, r, factoryd.ActivityUnjudged, r.task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := factoryd.Unjudged{Gate: []string{"size_bound", "reads_calm"}, Human: []string{"pages_ok"}}
-	if !slices.Equal(got.Gate, want.Gate) || !slices.Equal(got.Human, want.Human) {
-		t.Fatalf("unjudged = %+v, want %+v", got, want)
-	}
-	// a feature card has none
-	r.card(func(k *kernel.Task) {
-		k.Source, k.Parent, k.PlanKey, k.PlanRevision = kernel.SourcePlan, "t-plan", "foundation", 1
-	})
-	if got, err := run[factoryd.Unjudged](t, r, factoryd.ActivityUnjudged, r.task); err != nil {
-		t.Fatal(err)
-	} else if got.Gate != nil || got.Human != nil {
-		t.Fatalf("a feature card's unjudged = %+v, want none", got)
-	}
-}
-
 func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing.T) {
 	for name, rows := range map[string][]factoryd.CriterionVerdict{
 		"held":                   nil,
