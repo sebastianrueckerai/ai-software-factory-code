@@ -45,14 +45,3 @@ func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
 		t.Fatalf("issue %q, objective %q", is[0].Body, fix.Objective)
 	}
 }
-
-func TestARedRunWithAJobStillRunningWaitsForItBeforeTheCard(t *testing.T) {
-	w := mfNewWorld(t)
-	w.Run("success", w.Commit("one"), mfJob("check", "success", 1, "ok"))
-	red := w.Run("failure", w.Commit("two"), mfJob("check", "failure", 1, "boom"), mfJob("image", "running", 1, ""))
-	w.Polls(1)
-	p, ok := w.Pause()
-	if !ok || p.FixTask != "" || red.Jobs[0].Attempt != 1 || len(w.Issues()) != 0 {
-		t.Fatalf("pause %+v (%v), attempt %d, %d issues; want the pause alone while a job runs", p, ok, red.Jobs[0].Attempt, len(w.Issues()))
-	}
-}

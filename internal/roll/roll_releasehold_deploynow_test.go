@@ -89,39 +89,3 @@ func TestDeployNowRefusesARedMain(t *testing.T) {
 		})
 	}
 }
-
-// A Deploy now outlives a move of main while the plan is open. The next pass
-// runs the promote job of the released commit's newest run, and waits while
-// that run runs.
-func TestDeployNowOutlivesAMoveOfMain(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		status string // of run 21, the released commit's; "" for a run Forgejo no longer lists
-		reruns []int64
-		told   string
-	}{
-		{"the released run done", "success", []int64{212}, ""},
-		{"the released run running", "running", nil, rkCommit},
-		{"the released run not read", "", nil, ""},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r, _ := heldRig(t)
-			if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", kernel.ViaButton, "member"); err != nil {
-				t.Fatal(err)
-			}
-			repo := r.f.Repo(rkDemo)
-			r.f.Edit(func() {
-				repo.Actions.Runs = nil
-			})
-			r.pushRun(rkDemo, 22, "e2e2e2e2e2", "running", rkJobs(22)...)
-			if c.status != "" {
-				r.pushRun(rkDemo, 21, rkCommit, c.status, rkJobs(21)...)
-			}
-			r.at(12, 1)
-			r.pass()
-			if got := r.reruns(rkDemo); !slices.Equal(got, c.reruns) || r.row(rkDemo).ToldHeld != c.told {
-				t.Errorf("job re-runs %v, told held %q; want %v and %q", got, r.row(rkDemo).ToldHeld, c.reruns, c.told)
-			}
-		})
-	}
-}

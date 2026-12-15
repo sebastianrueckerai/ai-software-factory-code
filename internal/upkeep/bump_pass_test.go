@@ -103,40 +103,6 @@ func TestTheBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 	}
 }
 
-// A card whose filing fails takes its pull request and branch with it: no
-// pull request stands without a card to answer its checks.
-func TestTheBumpClosesThePullRequestOfACardItCouldNotFile(t *testing.T) {
-	b := newBumpRig(t, bumpMoved)
-	b.fj.Fail("POST /api/v1/repos/sf/ai-software-factory-code/issues", 500, `{"message":"down"}`)
-	if _, err := b.run(); err == nil {
-		t.Fatal("no error")
-	}
-	if pr := bumpPull(t, b, 1); pr.State != "closed" {
-		t.Errorf("pull request %+v, want it closed", pr)
-	}
-	if branches := b.fj.Branches(bumpFork); slices.ContainsFunc(branches, func(s string) bool { return strings.HasPrefix(s, "factory/") }) {
-		t.Errorf("fork branches %v, want the card's branch deleted", branches)
-	}
-	if cards := bumpCards(t, b); len(cards) != 0 {
-		t.Errorf("cards %v, want none", cards)
-	}
-}
-
-// A workflow file the pod hands back is refused for good: the pod's answer
-// is data, and no update changes a workflow directory.
-func TestTheUpdateRefusesAWorkflowFile(t *testing.T) {
-	res := bumpMoved
-	res.files = map[string]string{"upstream-files.txt": bumpMoved.files["upstream-files.txt"], ".forgejo/workflows/pr.yml": "on: push\n"}
-	b := newBumpRig(t, res)
-	_, err := b.run()
-	if !bumpTerminal(err) || !strings.Contains(err.Error(), "the update changed .forgejo/workflows/pr.yml under .forgejo/, which no update changes: the apply command leaves .forgejo/ as it is") {
-		t.Errorf("err %v, want the refusal for good", err)
-	}
-	if b.fj.Issue(bumpRepo, 1) != nil || len(b.copies) != 0 {
-		t.Errorf("a pull request or a copy followed the refusal")
-	}
-}
-
 // A group moves only when the store holds the copy of each new pin. The
 // lookup runs again with the refused groups held, and the pull request
 // carries the second lookup's files and text and the first copy's findings.

@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -172,23 +170,6 @@ func (r *upstreamRig) answer(fn func(upstreamPod) (log string, exit int32)) {
 	})
 }
 
-// namespaces are the namespaces of the runs so far, from the creates the
-// cluster received.
-func (r *upstreamRig) namespaces() []string {
-	var out []string
-	for _, q := range r.kube.Requests() {
-		if q.Method == "POST" && q.Path == "/api/v1/namespaces" {
-			var body struct {
-				Metadata struct{ Name string }
-			}
-			if json.Unmarshal(q.Body, &body) == nil {
-				out = append(out, body.Metadata.Name)
-			}
-		}
-	}
-	return out
-}
-
 // live is whether the cluster still holds the namespace.
 func (r *upstreamRig) live(ns string) bool {
 	_, ok := r.kube.Object("/api/v1/namespaces/" + ns)
@@ -259,13 +240,6 @@ func upstreamJSON(v any) string {
 	return string(raw)
 }
 
-func upstreamWrite(t *testing.T, dir, name, body string, mode os.FileMode) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), mode); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func upstreamAdmin(r *upstreamRig) forge.AdminAuth {
 	return forge.AdminAuth{User: r.forge.AdminUser, Password: r.forge.AdminPassword}
 }
@@ -283,17 +257,6 @@ func upstreamMint(t *testing.T, r *upstreamRig, user, name string) {
 	t.Helper()
 	if _, err := r.pod.Forgejo.AdminMintToken(context.Background(), upstreamAdmin(r), user, name, []string{"write:package"}, nil); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// upstreamRequireAdminLogin fails when a token call came with another login
-// than the site admin's.
-func upstreamRequireAdminLogin(t *testing.T, r *upstreamRig) {
-	t.Helper()
-	for _, q := range r.forge.Requests() {
-		if strings.Contains(q.Path, "/tokens") && q.Auth != "basic "+r.forge.AdminUser {
-			t.Errorf("%s %s with %q, want the site admin's login", q.Method, q.Path, q.Auth)
-		}
 	}
 }
 

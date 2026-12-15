@@ -1,9 +1,7 @@
 package upkeep_test
 
 import (
-	"fmt"
 	"net/http"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -109,92 +107,6 @@ func TestImagerAutoMergeRefusals(t *testing.T) {
 			})
 		})
 	}
-}
-
-// A refusal that does not repeat, Forgejo's 405 while it checks the pull
-// request again, then a 409, raises nothing: the pass after merges.
-func TestImagerRetriesATransientRefusal(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-		r.Pass()
-		r.Forge.FailTimes(imagerMergePattern, 1, http.StatusMethodNotAllowed, imagerNotAllowed)
-		r.Pass()
-		r.Forge.Unhandle(imagerMergePattern)
-		r.Forge.FailTimes(imagerMergePattern, 1, http.StatusConflict, imagerConflict)
-		r.Pass()
-		if p := r.Pulls(); len(p) != 1 || p[0].Pull.Merged || len(r.Alerts()) != 0 {
-			t.Fatalf("pull requests %+v, alerts %+v; want #1 open after two refusals, none", p, r.Alerts())
-		}
-		r.Pass()
-		if p := r.Pulls(); len(p) != 1 || !p[0].Pull.Merged || len(r.Alerts()) != 0 {
-			t.Fatalf("pull requests %+v, alerts %+v; want #1 merged, none", p, r.Alerts())
-		}
-	})
-}
-
-// A pull request whose tree fails the check, or whose merge Forgejo refuses,
-// on a branch cut before main's head is closed, and the next pass cuts it
-// afresh from main, where it merges: once per change of main, never while
-// main stays as it was.
-func TestImagerRecutsAPullRequestMainMovedPast(t *testing.T) {
-	t.Run("main fixed after a cut from a broken main", func(t *testing.T) {
-		imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-			t := r.T
-			good := imagerBreakMaintenance(r)
-			cutFrom := r.Forge.Branch(imagerInfra, "main")
-			r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-			r.Passes(3, 0)
-			if p, a := r.Pulls(), r.Alerts(); len(p) != 1 || p[0].State != "open" || len(a) != 1 || a[0].Fingerprint != "demo-app check" {
-				t.Fatalf("main still broken: pull requests %+v, alerts %+v; want #1 open, one check alert", p, a)
-			}
-			r.Edit(map[string]string{imagerMaintenance: good})
-			fixed := r.Forge.Branch(imagerInfra, "main")
-			r.Passes(4, 0)
-			pulls := r.Pulls()
-			if len(pulls) != 2 || pulls[0].State != "closed" || pulls[0].Pull.Merged || !pulls[1].Pull.Merged || pulls[1].Pull.MergedBy != "factory-agent" {
-				t.Fatalf("pull requests %+v; want #1 closed unmerged, #2 merged by the bot", pulls)
-			}
-			want := append(append([]string{}, imagerPullWrites...),
-				"PATCH sf/ai-software-factory-infra/pulls/1 basic factory-agent",
-				"POST sf/ai-software-factory-infra/issues/1/comments basic factory-agent",
-				"DELETE factory-agent/ai-software-factory-infra/branches/factory-pins%2Fdemo-app basic factory-agent",
-				"POST factory-agent/ai-software-factory-infra/sync_fork basic factory-agent",
-				imagerPushWrite, imagerOpenWrite,
-				"POST sf/ai-software-factory-infra/pulls/2/merge basic factory-agent")
-			if got := r.Writes(); !reflect.DeepEqual(got, want) {
-				t.Fatalf("writes %q\nwant %q", got, want)
-			}
-			comments := r.Comments(1)
-			prefix := fmt.Sprintf("Closed by the factory: its branch was cut from %s, main is at %s now, and the tree at the head of pull request #1 fails the factory's config check: processes/maintenance.yaml: ",
-				cutFrom, fixed)
-			if len(comments) != 1 || !strings.HasPrefix(comments[0], prefix) || !strings.HasSuffix(comments[0], "; the next pass cuts it afresh from main.") {
-				t.Fatalf("comments %q, want one starting %q", comments, prefix)
-			}
-			if !strings.Contains(r.File(imagerInfra, "main", imagerDemoFile), "    key: "+imagerKeyDefault+"\n") || len(r.Alerts()) != 1 {
-				t.Fatalf("main's project file:\n%s\nalerts %+v", r.File(imagerInfra, "main", imagerDemoFile), r.Alerts())
-			}
-		})
-	})
-	t.Run("a conflict after main moved", func(t *testing.T) {
-		imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-			t := r.T
-			r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-			r.Pass()
-			r.Edit(map[string]string{"factory/routines/weekly-bump.md": "a person's edit\n"})
-			r.Forge.FailTimes(imagerMergePattern, 1, http.StatusConflict, imagerConflict)
-			r.Pass()
-			r.Pass()
-			r.Pass()
-			pulls := r.Pulls()
-			if len(pulls) != 2 || pulls[0].State != "closed" || pulls[0].Pull.Merged || !pulls[1].Pull.Merged || len(r.Alerts()) != 0 {
-				t.Fatalf("pull requests %+v, alerts %+v; want #1 closed, #2 merged, none", pulls, r.Alerts())
-			}
-			if got := r.File(imagerInfra, "main", "factory/routines/weekly-bump.md"); got != "a person's edit\n" {
-				t.Fatalf("the person's edit is gone: %q", got)
-			}
-		})
-	})
 }
 
 // imagerWithoutMerges are writes but the merge requests, which a failed

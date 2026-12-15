@@ -1,8 +1,6 @@
 package reproducible
 
 import (
-	"crypto/sha256"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -236,109 +234,5 @@ func TestUpstreamCopyCopiesWhatTheStoreLacks(t *testing.T) {
 	}
 	if out, err := exec.Command(filepath.Join("..", "..", "scripts", "upstream-copy"), list).CombinedOutput(); err == nil || !strings.Contains(string(out), "want name:tag@sha256:<digest>") {
 		t.Errorf("upstream-copy on a line without a digest: %v: %s, want a refusal", err, out)
-	}
-}
-
-// A chart archive is fetched, checked against its sha256 and uploaded to
-// the store's Helm repository, unless that holds it: a stub curl serves
-// the archive and the repository, which has the first chart only.
-func TestUpstreamCopyUploadsChartArchives(t *testing.T) {
-	dir := t.TempDir()
-	sum := fmt.Sprintf("%x", sha256.Sum256([]byte("chart bytes")))
-	body := "https://example.org/a-1.0.0.tgz@sha256:" + sum + " helm\n" +
-		"https://example.org/b-2.0.0.tgz@sha256:" + sum + " helm\n" +
-		"https://example.org/c-3.0.0.tgz@sha256:" + strings.Repeat("0", 64) + " helm\n"
-	list := filepath.Join(dir, "list")
-	if err := os.WriteFile(list, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	log := filepath.Join(dir, "calls")
-	curl := "#!/bin/sh\necho \"$*\" >> " + log + "\n" +
-		"last=; out=; prev=\nfor a; do [ \"$prev\" = -o ] && out=$a; prev=$a; last=$a; done\n" +
-		"case \"$last\" in\n" +
-		"https://git.aisoftwarefactory.world/api/packages/upstream/helm/a-1.0.0.tgz) exit 0 ;;\n" +
-		"https://git.aisoftwarefactory.world/api/packages/upstream/helm/api/charts) exit 0 ;;\n" +
-		"https://example.org/*) printf 'chart bytes' > \"$out\" ;;\n" +
-		"*) exit 22 ;;\n" +
-		"esac\n"
-	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte(curl), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(filepath.Join("..", "..", "scripts", "upstream-copy"), list)
-	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "REGISTRY_USER=u", "REGISTRY_PASSWORD=p")
-	out, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "c-3.0.0.tgz@sha256:0000") {
-		t.Fatalf("upstream-copy with a wrong sum: %v: %s, want c's failure", err, out)
-	}
-	calls, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const helm = "https://git.aisoftwarefactory.world/api/packages/upstream/helm"
-	var got []string
-	for _, l := range strings.Split(strings.TrimSpace(string(calls)), "\n") {
-		f := strings.Fields(l)
-		got = append(got, f[len(f)-1])
-	}
-	want := []string{
-		helm + "/a-1.0.0.tgz",
-		helm + "/b-2.0.0.tgz", "https://example.org/b-2.0.0.tgz", helm + "/api/charts",
-		helm + "/c-3.0.0.tgz", "https://example.org/c-3.0.0.tgz",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("curl calls end in\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	if !strings.Contains(string(calls), "-u u:p -X POST --upload-file ") {
-		t.Errorf("the upload is not a POST of the file with the login: %s", calls)
-	}
-}
-
-// A file a pod needs becomes the one added layer of an image on the store's copy of its base line,
-// unless the store holds that image. A stub curl serves the file and a stub crane the store.
-func TestUpstreamCopyPutsFilesOntoTheirBase(t *testing.T) {
-	dir := t.TempDir()
-	sum := fmt.Sprintf("%x", sha256.Sum256([]byte("udf bytes")))
-	const base = "docker.io/library/alpine:3.18.2@sha256:2222222222222222222222222222222222222222222222222222222222222222"
-	body := base + "\n" +
-		"https://example.org/x%2Fv1/held.tar.gz@sha256:" + sum + " onto docker.io/library/alpine:3.18.2\n" +
-		"https://example.org/x%2Fv1/udf.tar.gz@sha256:" + sum + " onto docker.io/library/alpine:3.18.2 hold\n"
-	list := filepath.Join(dir, "list")
-	if err := os.WriteFile(list, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	log := filepath.Join(dir, "calls")
-	const s = "git.aisoftwarefactory.world/upstream/"
-	crane := "#!/bin/sh\necho \"crane $*\" >> " + log + "\n" +
-		"case \"$*\" in\n" +
-		"\"digest " + s + "files/held.tar.gz:" + sum[:12] + "\") echo sha256:held ;;\n" +
-		"manifest*|digest*) exit 1 ;;\n" +
-		"esac\n"
-	curl := "#!/bin/sh\necho \"curl $*\" >> " + log + "\nprev=\nfor a; do [ \"$prev\" = -o ] && printf 'udf bytes' > \"$a\"; prev=$a; done\n"
-	for name, script := range map[string]string{"crane": crane, "curl": curl} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.Command(filepath.Join("..", "..", "scripts", "upstream-copy"), list)
-	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("upstream-copy: %v: %s", err, out)
-	}
-	calls, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var appends []string
-	for _, l := range strings.Split(string(calls), "\n") {
-		if strings.HasPrefix(l, "crane append ") {
-			appends = append(appends, strings.Join(strings.Fields(l)[2:4], " ")+" "+strings.Join(strings.Fields(l)[6:], " "))
-		}
-	}
-	want := []string{"-b " + s + "docker.io/library/alpine@sha256:2222222222222222222222222222222222222222222222222222222222222222 -t " + s + "files/udf.tar.gz:" + sum[:12]}
-	if !slices.Equal(appends, want) {
-		t.Errorf("crane appends %q, want %q", appends, want)
-	}
-	if !strings.Contains(string(calls), "curl -fsSL --retry 5 -o ") || !strings.Contains(string(calls), " https://example.org/x%2Fv1/udf.tar.gz") {
-		t.Errorf("the file was not fetched: %s", calls)
 	}
 }

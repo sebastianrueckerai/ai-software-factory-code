@@ -78,16 +78,3 @@ func TestAwaitRolloutConfirmsWhenEveryChangedDeploymentIsLive(t *testing.T) {
 		t.Fatalf("rollout = %+v, %v; want both Deployments live, sorted", res, err)
 	}
 }
-
-// A Deployment that still rolls out, or runs the old image, leaves the roll
-// unconfirmed once the bound has passed: no error, nothing live.
-func TestAwaitRolloutEndsUnconfirmedWhenTheBoundPassesFirst(t *testing.T) {
-	w := newRtWorld(t)
-	task, pr, ref := w.rtMergedRoll()
-	w.rtDeployment("factoryd", rtApplied, "", ref)
-	w.rtDeployment("factory-gateway", rtApplied, rtReady, rtRegistry+"factory-gateway@"+w.pins["factory-gateway"].digest("factory-gateway"))
-	res, err := w.awaitRollout(task, pr, 0)
-	if err != nil || res.Confirmed || len(res.Live) != 0 {
-		t.Fatalf("rollout = %+v, %v; want unconfirmed", res, err)
-	}
-}

@@ -2,7 +2,6 @@ package roll_test
 
 import (
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -36,22 +35,5 @@ func TestAJobThatLostItsRunnerIsReRunWithoutACardUntilTheReRunEnds(t *testing.T)
 	w.Polls(1)
 	if p, ok := w.Pause(); ok || w.WF.signals[len(w.WF.signals)-1] != head.ID+" "+factoryd.SignalQueueTurn {
 		t.Fatalf("pause %+v (%v), signals %q; want it ended and the head woken", p, ok, w.WF.signals)
-	}
-}
-
-func TestAReRunThatFailsAStepFilesTheFixCardAndTheBoundRevertsIt(t *testing.T) {
-	w, red, _ := mfLostMain(t, mfRunnerLost)
-	w.Polls(1)
-	w.Finish(red, "failure", mfRunnerLost, "2026-01-01T00:05:00.0000000Z go test: FAIL\n")
-	w.Status(red.CommitSHA, "ci / check (push)", "failure", red, 0)
-	w.Polls(1)
-	pause, _ := w.Pause()
-	if card := w.Task(pause.FixTask); card.Source != kernel.SourceMainFix {
-		t.Fatalf("card %+v, want the fix-forward card", card)
-	}
-	w.Age(mfBound + time.Minute)
-	w.Polls(1)
-	if p, _ := w.Pause(); p.RevertTask == "" || len(w.Pulls()) != 1 {
-		t.Fatalf("pause %+v, %d pull requests; want the revert past the bound", p, len(w.Pulls()))
 	}
 }

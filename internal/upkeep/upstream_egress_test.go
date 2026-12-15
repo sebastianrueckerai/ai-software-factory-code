@@ -3,8 +3,6 @@ package upkeep_test
 import (
 	"encoding/json"
 	"reflect"
-	"regexp"
-	"strings"
 	"testing"
 )
 
@@ -76,46 +74,4 @@ func TestTheCopyPodsPolicyIsExactlyTheWrittenOne(t *testing.T) {
 	if got := upstreamRunPolicy(t); !reflect.DeepEqual(got, want) {
 		t.Errorf("the pod's policy\n%s\nis not the written one\n%s", upstreamJSON(got), upstreamJSON(want))
 	}
-}
-
-// upstreamEgressFor is whether the policy's DNS rule resolves host and an
-// FQDN rule admits it on 443/TCP alone, by matchName or matchPattern (Cilium's
-// `*` is the characters of one DNS label).
-func upstreamEgressFor(t *testing.T, policy map[string]any, host string) (resolves, admits bool) {
-	t.Helper()
-	type name struct{ MatchName, MatchPattern string }
-	type ports []struct {
-		Ports []struct{ Port, Protocol string }
-		Rules struct{ DNS []name }
-	}
-	var spec struct {
-		Egress []struct {
-			ToFQDNs []name
-			ToPorts ports
-		}
-	}
-	if err := json.Unmarshal([]byte(upstreamJSON(policy)), &spec); err != nil {
-		t.Fatal(err)
-	}
-	has := func(ns []name) bool {
-		for _, n := range ns {
-			if n.MatchName == host {
-				return true
-			}
-			if n.MatchPattern != "" && regexp.MustCompile("^"+strings.ReplaceAll(regexp.QuoteMeta(n.MatchPattern), `\*`, "[-a-zA-Z0-9_]*")+"$").MatchString(host) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, rule := range spec.Egress {
-		for _, p := range rule.ToPorts {
-			resolves = resolves || has(p.Rules.DNS)
-		}
-		if has(rule.ToFQDNs) {
-			admits = len(rule.ToPorts) == 1 && len(rule.ToPorts[0].Ports) == 1 &&
-				rule.ToPorts[0].Ports[0].Port == "443" && rule.ToPorts[0].Ports[0].Protocol == "TCP"
-		}
-	}
-	return resolves, admits
 }

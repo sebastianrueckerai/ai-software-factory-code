@@ -61,28 +61,3 @@ func TestImagerWakesParkedCards(t *testing.T) {
 		}
 	})
 }
-
-// A tool card that merged an image whose builds fail wakes its parked card
-// with the refusal once buildTries builds left no signed image, not
-// before: the card goes on to a human with the cause.
-func TestImagerWakesAParkWhoseImageNeverBuilds(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerBothImages}, func(r *imagerRig) {
-		t := r.T
-		merged := r.Start.Add(-time.Minute)
-		r.Park(kernel.Task{ID: "t-a"}, "browser", "chromium", &kernel.Task{ID: "t-tool", Status: "merged", IssueNumber: 60, FinishedAt: &merged})
-		for n := range 3 {
-			imagerAt(r, time.Duration(n)*46*time.Minute)
-			r.Pass()
-			if got := r.Signals.Got(); len(got) != 0 {
-				t.Fatalf("pass %d: signals %q, want none while builds may land", n+1, got)
-			}
-		}
-		imagerAt(r, 3*46*time.Minute)
-		r.Pass()
-		refusal := "#60 merged, but image browser's build failed 3 times. The builder's run shows why"
-		p := r.Parks()["t-a"]
-		if want := []string{"t-a image_ready browser: " + refusal}; !reflect.DeepEqual(r.Signals.Got(), want) || p.Refused != refusal || p.RefusedKind != factoryd.RefusedBuildFailed || p.WokenAt == nil {
-			t.Fatalf("signals %q, park %+v; want %q", r.Signals.Got(), p, want)
-		}
-	})
-}

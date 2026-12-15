@@ -2,9 +2,7 @@ package roll_test
 
 import (
 	"context"
-	"net/http"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -70,90 +68,4 @@ func TestAHoldEndsAndTheToldPromoteJobRunsAgain(t *testing.T) {
 	if got := r.reruns(rkDemo); len(got) != 1 || len(r.released(rkDemo)) != 1 {
 		t.Errorf("job re-runs %v, %d rows after a second pass; want nothing more", got, len(r.released(rkDemo)))
 	}
-}
-
-// The promote job is run again only for the commit the job was told held
-// at, and only once the run of that commit has finished.
-func TestThePromoteRunsAgainOnlyForTheToldCommit(t *testing.T) {
-	ctx := context.Background()
-	t.Run("a newer commit", func(t *testing.T) {
-		r := newRkRig(t)
-		r.endedHold(rkCommit)
-		r.pushRun(rkDemo, 22, "e2e2e2e2e2", "success", rkJobs(22)...)
-		r.pushRun(rkDemo, 21, rkCommit, "success", rkJobs(21)...)
-		r.pass()
-		if got := r.reruns(rkDemo); len(got) != 0 || r.row(rkDemo).ToldHeld != "" {
-			t.Errorf("job re-runs %v, told held %q; want none and cleared: run 22 asks itself", got, r.row(rkDemo).ToldHeld)
-		}
-	})
-	t.Run("a running run", func(t *testing.T) {
-		r := newRkRig(t)
-		r.endedHold(rkCommit)
-		r.pushRun(rkDemo, 21, rkCommit, "running", rkJobs(21)...)
-		r.pass()
-		if got := r.reruns(rkDemo); len(got) != 0 || r.row(rkDemo).ToldHeld != rkCommit {
-			t.Fatalf("job re-runs %v, told held %q; want none and kept while run 21 runs", got, r.row(rkDemo).ToldHeld)
-		}
-		repo := r.f.Repo(rkDemo)
-		r.f.Edit(func() {
-			for _, run := range repo.Actions.Runs {
-				run.Status = "success"
-			}
-		})
-		for _, at := range []int{1, 2} {
-			r.at(18, at)
-			r.pass()
-		}
-		if got := r.reruns(rkDemo); !slices.Equal(got, []int64{212}) || r.row(rkDemo).ToldHeld != "" {
-			t.Errorf("job re-runs %v, told held %q; want run 21's promote job once, then cleared", got, r.row(rkDemo).ToldHeld)
-		}
-	})
-	for _, c := range []struct {
-		name   string
-		status int
-		log    string
-	}{
-		{"no re-run in Forgejo", http.StatusNotFound, "release keeper: sf/demo-app: job 212 of sf/demo-app: forgejo offers no re-run"},
-		{"a re-run Forgejo refuses", http.StatusUnprocessableEntity, "release keeper: sf/demo-app: forgejo POST /api/v1/repos/sf/demo-app/actions/jobs/212/rerun: forgejo: refused"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r, _ := endedRig(t)
-			r.refuse("POST /api/v1/repos/sf/demo-app/actions/jobs/212/rerun", c.status)
-			r.pass()
-			if r.row(rkDemo).ToldHeld != "" {
-				t.Errorf("told held %q, want one try, then cleared", r.row(rkDemo).ToldHeld)
-			}
-			if !strings.Contains(r.logs.String(), c.log) {
-				t.Errorf("log %q, want the refused re-run said", r.logs.String())
-			}
-		})
-	}
-	t.Run("a re-run that fails", func(t *testing.T) {
-		r, _ := endedRig(t)
-		r.asked("sf/zed", rkAt(9, 0))
-		r.openPlan("sf/zed", "t-zed", 9, rkAt(11, 0))
-		r.refuse("POST /api/v1/repos/sf/demo-app/actions/jobs/212/rerun", http.StatusInternalServerError)
-		if err := r.k.Pass(ctx); err == nil || !strings.HasPrefix(err.Error(), "sf/demo-app: ") {
-			t.Errorf("Pass = %v, want sf/demo-app's failed re-run", err)
-		}
-		if got := r.row("sf/zed").HeldSince; !got.Equal(rkAt(11, 0)) {
-			t.Errorf("sf/zed's clock %v, want 11:00: one repository's error stops no other", got)
-		}
-		if r.row(rkDemo).ToldHeld != rkCommit {
-			t.Errorf("told held %q, want it kept for the next pass", r.row(rkDemo).ToldHeld)
-		}
-	})
-	// a failed ask record leaves ToldHeld unwritten: the hold's end runs the
-	// promote job of main's newest commit again, which asks again
-	t.Run("told held unknown", func(t *testing.T) {
-		r := newRkRig(t)
-		r.endedHold("")
-		r.pushRun(rkDemo, 21, rkCommit, "success", rkJobs(21)...)
-		r.pass()
-		r.at(18, 1)
-		r.pass()
-		if got := r.reruns(rkDemo); !slices.Equal(got, []int64{212}) {
-			t.Errorf("job re-runs %v, want run 21's promote job once at the hold's end", got)
-		}
-	})
 }

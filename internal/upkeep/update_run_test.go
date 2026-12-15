@@ -113,36 +113,3 @@ func TestUpdatePodReachesTheForgeTheProxyAndTheFilesHostsAlone(t *testing.T) {
 
 // A pod that fails says how, with its last lines; one whose log holds no
 // result says so.
-
-// updateAdmits says whether an entry of fqdns admits host: a matchPattern's
-// `*` stands inside one DNS label, as Cilium's does.
-func updateAdmits(fqdns []map[string]any, host string) bool {
-	for _, m := range fqdns {
-		if m["matchName"] == host {
-			return true
-		}
-		if p, ok := m["matchPattern"].(string); ok && strings.Count(p, ".") == strings.Count(host, ".") && updateGlob(p, host) {
-			return true
-		}
-	}
-	return false
-}
-
-// updateGlob matches pattern against s, a `*` standing for any run of
-// characters.
-func updateGlob(pattern, s string) bool {
-	head, rest, found := strings.Cut(pattern, "*")
-	if !found {
-		return pattern == s
-	}
-	if !strings.HasPrefix(s, head) {
-		return false
-	}
-	s = s[len(head):]
-	for i := 0; i <= len(s); i++ {
-		if updateGlob(rest, s[i:]) {
-			return true
-		}
-	}
-	return false
-}

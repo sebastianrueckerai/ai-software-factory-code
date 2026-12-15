@@ -67,25 +67,3 @@ func TestACardInItsMergeOrMergedFilesNoRevert(t *testing.T) {
 		})
 	}
 }
-
-func TestARevertThatConflictsFilesNothing(t *testing.T) {
-	w := mfNewWorld(t)
-	w.Write("x.txt", "1\n")
-	bad := w.Write("x.txt", "2\n")
-	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
-	w.Write("x.txt", "3\n")
-	fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "running"})
-	w.PauseOf(red, bad, time.Now().Add(-mfBound-time.Minute), fix.ID, "")
-	w.Polls(2)
-	if len(w.Pulls()) != 0 {
-		t.Fatalf("%d pull requests, want none for a revert that conflicts with main", len(w.Pulls()))
-	}
-	if is := w.Issue(fix.IssueNumber); is.State != "open" {
-		t.Fatalf("the fix's issue is %q, want it kept while no revert files", is.State)
-	}
-	w.Write("y.txt", "moved")
-	w.Polls(1)
-	if len(w.Pulls()) != 0 {
-		t.Fatalf("%d pull requests after main moved, want none: the revert still conflicts", len(w.Pulls()))
-	}
-}

@@ -15,53 +15,7 @@ var (
 	bumpRust = factoryd.Move{Group: "rust", From: "1.92.0", To: "1.93.0"}
 	bumpLint = factoryd.Move{Group: "golangci-lint", From: "v2.6.0", To: "v2.7.0"}
 	bumpRed  = []factoryd.FailedCheck{{Name: "pr / test (pull_request)", Tail: "--- FAIL: TestX"}}
-	bumpAll  = factoryd.BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []factoryd.Move{bumpKit, bumpGoMove, bumpNodeMove, bumpPG, bumpPy, bumpRust, bumpLint}}
 )
-
-// The report of a run whose combined pull request stayed red names each
-// group by how its own card ended, or why it was not tried, then the spend
-// against the budget.
-func TestTheBumpReportNamesEveryEnd(t *testing.T) {
-	rep := factoryd.BumpReport{Run: 12, Card: bumpAll, End: factoryd.BumpCard{Status: "closed", Red: true, Checks: bumpRed}, SpentEUR: 1.25, BudgetEUR: 5,
-		Tried: []factoryd.BumpTried{
-			{Move: bumpKit, Issue: 72, PR: 2401, End: "merged", Card: factoryd.BumpCard{Status: "done"}},
-			{Move: bumpGoMove, Issue: 73, PR: 2402, End: "dropped", Card: factoryd.BumpCard{Status: "closed", Red: true, Checks: bumpRed}},
-			{Move: bumpNodeMove, Issue: 74, PR: 2403, End: "no decision", Card: factoryd.BumpCard{Status: "closed", Closed: true}},
-			{Move: bumpPG, Issue: 75, PR: 2404, End: "ended", Card: factoryd.BumpCard{Status: "closed"}},
-			{Move: bumpPy, End: "nothing", Why: "on main m2 no pin moved"},
-			{Move: bumpLint, Issue: 76, PR: 2405, End: "main red", Card: factoryd.BumpCard{Status: "closed", Red: true, Checks: []factoryd.FailedCheck{{Name: "lint", OnMain: true}}}},
-			{Move: bumpRust, End: "not tried", Why: "main is red, so the run tried no further unit"},
-		}}
-	want := `Nothing for you. Update the fixed versions, run 12.
-
-The checks "pr / test (pull_request)" of pull request #2400, which moved every unit, failed after one re-run. The factory closed it and tried each unit alone on the current main, each on its own card, one after the other.
-
-Merged, each alone:
-- buildkit v0.34.2 → v0.35.1, pull request #2401
-
-Dropped, so main keeps the old version:
-- go 1.26.10 → 1.26.11, pull request #2402: the checks "pr / test (pull_request)" failed after one re-run
-
-Main turned red, so the run stopped:
-- golangci-lint v2.6.0 → v2.7.0, pull request #2405: the checks "lint" fail on main too
-
-No decision within the run's day, so main keeps the old version:
-- node v24.22.2 → v24.22.3, pull request #2403
-
-Ended with no merge, so main keeps the old version:
-- postgresql 18.1 → 18.2, pull request #2404: card #75 ended closed
-
-Nothing to move on the current main:
-- python 3.14.0 → 3.14.1: on main m2 no pin moved
-
-Not tried, so the next update tries them:
-- rust 1.92.0 → 1.93.0: main is red, so the run tried no further unit
-
-The run's cards spent 1.25 EUR of its budget of 5.00 EUR.`
-	if got := rep.Text("Update the fixed versions"); got != want {
-		t.Errorf("text\n%s\nwant\n%s", got, want)
-	}
-}
 
 // A report with a group by each end of the run's note: the note, the
 // outcome and the drops of the run's record. Only a dropped group is

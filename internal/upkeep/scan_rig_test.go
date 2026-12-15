@@ -7,14 +7,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -249,125 +245,4 @@ func scanSameJSON(t *testing.T, what string, got map[string]any, want string) {
 	}
 }
 
-// scanExec runs the pod's program on this machine as the pod would: its
-// Secret as files under a directory standing for the mount, its env, and
-// the secret directory, rewrites and extra env of the test. It returns the
-// program's stdout and exit.
-func scanExec(t *testing.T, p scanPod, rewrite func(string) string, env ...string) (string, int32) {
-	t.Helper()
-	in := t.TempDir()
-	for name, v := range p.secret {
-		if err := os.WriteFile(filepath.Join(in, name), []byte(v), 0o644); err != nil {
-			t.Errorf("the secret %s: %v", name, err)
-		}
-	}
-	cmd := p.container()["command"].([]any)
-	program := strings.ReplaceAll(cmd[2].(string), scanSecretDir, in)
-	if rewrite != nil {
-		program = rewrite(program)
-	}
-	c := exec.Command("bash", "-c", program)
-	c.Env = []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1"}
-	for _, e := range p.container()["env"].([]any) {
-		kv := e.(map[string]any)
-		c.Env = append(c.Env, kv["name"].(string)+"="+strings.ReplaceAll(kv["value"].(string), scanSecretDir, in))
-	}
-	c.Env = append(c.Env, env...)
-	var out, errs bytes.Buffer
-	c.Stdout, c.Stderr = &out, &errs
-	err := c.Run()
-	var ee *exec.ExitError
-	switch {
-	case err == nil:
-		return out.String(), 0
-	case errors.As(err, &ee):
-		return out.String() + errs.String(), int32(ee.ExitCode())
-	}
-	t.Errorf("the program: %v", err)
-	return "", -1
-}
-
-// scanNeed skips the test when a tool the programs call is missing.
-func scanNeed(t *testing.T, tools ...string) {
-	t.Helper()
-	for _, tool := range tools {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("no %s", tool)
-		}
-	}
-}
-
-// scanGit makes a repository of files with one commit and returns its path
-// and the commit.
-func scanGit(t *testing.T, files map[string]string) (dir, commit string) {
-	t.Helper()
-	dir = t.TempDir()
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example"}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("init", "-q")
-	for p, s := range files {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	git("add", "-A")
-	git("commit", "-q", "-m", "main")
-	return dir, git("rev-parse", "HEAD")
-}
-
-// scanCopy makes the store hold version with files.
-func scanCopy(r *scanRig, version string, files ...string) {
-	if len(files) == 0 {
-		r.Forge.AddPackage(scanOrg, "generic", scanPackage, version)
-	}
-	for _, f := range files {
-		r.Forge.AddPackageFile(scanOrg, "generic", scanPackage, version, f, "")
-	}
-}
-
-const (
-	scanListPattern  = "GET /api/v1/packages/" + scanOrg
-	scanFilesPattern = "GET /api/v1/packages/" + scanOrg + "/generic/" + scanPackage + "/{version}/files"
-)
-
-// scanDeleted are the versions the store was told to delete, oldest first.
-func scanDeleted(r *scanRig) []string {
-	var out []string
-	for _, c := range r.Forge.Calls(http.MethodDelete) {
-		if v, ok := strings.CutPrefix(strings.Fields(c)[1], "/api/v1/packages/"+scanOrg+"/generic/"+scanPackage+"/"); ok {
-			out = append(out, v)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-// scanVersions are the versions the store holds, oldest first.
-func scanVersions(r *scanRig) []string {
-	var out []string
-	for _, p := range r.Forge.Packages(scanOrg) {
-		out = append(out, p.Version)
-	}
-	slices.Sort(out)
-	return out
-}
-
-// scanDownloads are the package downloads the store served.
-func scanDownloads(r *scanRig) []string {
-	var out []string
-	for _, c := range r.Forge.Calls(http.MethodGet) {
-		if strings.HasPrefix(strings.Fields(c)[1], "/api/packages/") {
-			out = append(out, strings.Join(strings.Fields(c)[:2], " "))
-		}
-	}
-	return out
-}
+const ()

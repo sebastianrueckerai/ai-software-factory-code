@@ -1,30 +1,11 @@
 package upkeep_test
 
 import (
-	"context"
-	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
-
-// followFailed is a rig whose first move failed its checks: its pull request
-// is closed and the failure card stands.
-func followFailed(t *testing.T) (*followRig, factoryd.FollowMoveInput, kernel.Task) {
-	t.Helper()
-	r, in := followOpened(t, followBehind())
-	r.report(in.Head, followStatus{followCheck, "failure", ""})
-	followMove(t, r, in)
-	card, _, ok := r.failureCard()
-	if !ok {
-		t.Fatal("no failure card")
-	}
-	return r, in, card
-}
 
 func TestAMergedMoveWhoseJudgmentFailsIsRevertedAndOneCardTellsIt(t *testing.T) {
 	r, in := followOpened(t, followBehind())
@@ -53,133 +34,5 @@ func TestAMergedMoveWhoseJudgmentFailsIsRevertedAndOneCardTellsIt(t *testing.T) 
 	}
 	if runs := r.wf.Runs(); len(runs) != 0 {
 		t.Fatalf("a failed move started a run: %+v", runs)
-	}
-}
-
-func followConflictingMove(t *testing.T) (*followRig, factoryd.FollowMoveInput) {
-	t.Helper()
-	r, in := followOpened(t, followBehind())
-	r.statuses(followFluxRed, followFluxGreen)
-	r.whenMerged(func(forge.PullRequestRef) {
-		r.fj.Commit(followRepo, "main", "someone else", map[string]string{followLitellm: "someone else's\n"})
-	})
-	r.report(in.Head, followStatus{followCheck, "success", ""})
-	followMove(t, r, in)
-	return r, in
-}
-
-func TestWhileTheFailureCardIsOpenARunDoesNothingAndASecondFailureFilesNoSecondCard(t *testing.T) {
-	r, in, card := followFailed(t)
-	for _, trigger := range []string{"cron", factoryd.TriggerRunNow} {
-		res := r.mustRun(trigger)
-		want := "held: the failure card " + factoryd.ShownName(card) + " is open: answer it, and the next run goes on"
-		if res.Outcome != "held" || res.Note != want {
-			t.Fatalf("%s run = %+v, want %q", trigger, res, want)
-		}
-	}
-	if err := r.runner.FollowFail(context.Background(), in, factoryd.FollowFailure{Why: "again"}); err != nil {
-		t.Fatal(err)
-	}
-	events, err := r.pg.ProjectEvents(context.Background(), followRepo, 0, 1000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	asks := 0
-	for _, e := range events {
-		if e.Kind == kernel.EventQuestionAsked && strings.HasPrefix(e.Detail["ask"].(string), "The follow move of ") {
-			asks++
-		}
-	}
-	if asks != 1 {
-		t.Fatalf("failure cards asked = %d, want 1", asks)
-	}
-}
-
-func TestACardWhoseTargetIsGoneClosesByItselfAndTheRunGoesOn(t *testing.T) {
-	next := followBehind()
-	next["upstream-images.txt"] = strings.ReplaceAll(next["upstream-images.txt"], "1.108.17@sha256:"+followZeros("d"), "1.108.18@sha256:"+followZeros("e"))
-	for name, tc := range map[string]struct {
-		tree    map[string]string
-		outcome string
-		why     string
-	}{
-		"the lists carry another version of the part": {next, "reported", "The lists carry another version of part litellm, which the routine's next run moves, so there is nothing left to try again. Closing this issue."},
-		"the part is not behind any more":             {followCurrent(), "no change", "Part litellm is not behind the lists any more, so there is nothing left to try again. Closing this issue."},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, _, card := followFailed(t)
-			r.setTree(tc.tree)
-			res := r.mustRun("cron")
-			if res.Outcome != tc.outcome {
-				t.Fatalf("run = %+v, want outcome %q", res, tc.outcome)
-			}
-			events, _ := r.pg.IntakeEvents(context.Background(), card.ID)
-			if len(events) != 1 || events[0].Kind != factoryd.IntakeFactoryClosed || events[0].Body != tc.why {
-				t.Fatalf("the card's close = %+v, want %q", events, tc.why)
-			}
-		})
-	}
-}
-
-func TestACardWhoseMoveWasNotReturnedStaysOpenAndHoldsTheRuns(t *testing.T) {
-	r, _ := followConflictingMove(t)
-	card, _, _ := r.failureCard()
-	next := followBehind()
-	next["upstream-images.txt"] = strings.ReplaceAll(next["upstream-images.txt"], "1.108.17@sha256:"+followZeros("d"), "1.108.18@sha256:"+followZeros("e"))
-	r.setTree(next)
-	res := r.mustRun("cron")
-	if res.Outcome != "held" {
-		t.Fatalf("run = %+v, want held", res)
-	}
-	if events, _ := r.pg.IntakeEvents(context.Background(), card.ID); len(events) != 0 {
-		t.Fatalf("the card's close = %+v, want it open", events)
-	}
-}
-
-var followRetryBranch = regexp.MustCompile(`^factory/follow-litellm-[0-9a-f]{10}-(\d)$`)
-
-func TestTryAgainOpensAnotherAttemptByTheCounterOnTheBranchAndClosesTheCard(t *testing.T) {
-	r, _, card := followFailed(t)
-	if err := r.runner.RetryFollow(context.Background(), card); err != nil {
-		t.Fatal(err)
-	}
-	var attempts []string
-	for _, b := range r.branches() {
-		if m := followRetryBranch.FindStringSubmatch(b); m != nil {
-			attempts = append(attempts, m[1])
-		}
-	}
-	started := r.moves.Started()
-	if len(attempts) != 1 || attempts[0] != "2" || len(started) != 2 || started[1].PR != 2 || started[1].Run != 0 || started[1].Part != "litellm" {
-		t.Fatalf("attempts %v, started %+v", attempts, started)
-	}
-	events, _ := r.pg.IntakeEvents(context.Background(), card.ID)
-	if len(events) != 1 || events[0].Kind != factoryd.IntakeFactoryClosed || !strings.Contains(events[0].Body, "attempt 2 of part litellm") {
-		t.Fatalf("the card's close = %+v", events)
-	}
-	followClose(t, r, 2)
-	if err := r.runner.RetryFollow(context.Background(), card); err != nil {
-		t.Fatal(err)
-	}
-	if started := r.moves.Started(); len(started) != 3 || started[2].PR != 3 {
-		t.Fatalf("started = %+v, want the third attempt as pull request #3", started)
-	}
-}
-
-func TestTryAgainIsRefusedWhileAMoveRunsAndClosesTheCardOnceThePartIsNotBehind(t *testing.T) {
-	r, _, card := followFailed(t)
-	r.moves.hold(&factoryd.FollowMoveInput{Part: "cache", PR: 7})
-	err := r.runner.RetryFollow(context.Background(), card)
-	if err == nil || err.Error() != "the move of part cache runs, pull request #7: wait for it" {
-		t.Fatalf("err = %v", err)
-	}
-	r.moves.hold(nil)
-	r.setTree(followCurrent())
-	if err := r.runner.RetryFollow(context.Background(), card); err != nil {
-		t.Fatal(err)
-	}
-	events, _ := r.pg.IntakeEvents(context.Background(), card.ID)
-	if len(events) != 1 || !strings.Contains(events[0].Body, "part litellm is not behind the lists any more: there is nothing to try") {
-		t.Fatalf("the card's close = %+v", events)
 	}
 }

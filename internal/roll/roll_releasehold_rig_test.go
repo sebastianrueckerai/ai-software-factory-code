@@ -218,12 +218,6 @@ func (r *rkRig) closePlan(repository, id string, at time.Time) {
 	}
 }
 
-// fix is a merged fixing card of demoRepo.
-func (r *rkRig) fix(id, source string, issue int64, merged time.Time) {
-	r.t.Helper()
-	r.task(kernel.Task{ID: id, Source: source, IssueNumber: issue, Repository: rkDemo, Status: "merged", MergeCommit: "f" + id, FinishedAt: &merged})
-}
-
 func (r *rkRig) at(h, m int) { r.now = rkAt(h, m) }
 
 func (r *rkRig) pass() {
@@ -299,18 +293,6 @@ func (r *rkRig) card(repository string) (kernel.Task, factoryd.HumanQuestion) {
 	return card, q
 }
 
-// face gives the ask card the issue its face is filed as: a standing ask
-// that has one hears of each fix there. It answers the issue's number.
-func (r *rkRig) face(repository string) int64 {
-	r.t.Helper()
-	card, _ := r.card(repository)
-	is := r.f.AddIssue(repository, r.f.BotUser, "Production is held", "body")
-	if _, err := r.s.DB().Exec(`UPDATE tasks SET issue_number = $2, status = 'waiting-human' WHERE id = $1`, card.ID, is.Number); err != nil {
-		r.t.Fatal(err)
-	}
-	return is.Number
-}
-
 // standingAsk is an ask card of repository with its issue open, as the
 // hold's face leaves it, created at created.
 func (r *rkRig) standingAsk(repository string, created time.Time) int64 {
@@ -367,11 +349,6 @@ func (r *rkRig) reruns(repository string) []int64 {
 	return out
 }
 
-// refuse makes Forgejo answer status to the requests of pattern.
-func (r *rkRig) refuse(pattern string, status int) {
-	r.f.Fail(pattern, status, `{"message":"refused"}`)
-}
-
 // endedHold is a hold of demoRepo since 10:00 whose plan closed: its promote
 // job told held at told, ask standing on its issue, at 18:00. Run 21 and run
 // 22 have the jobs checks and promote. It answers the ask's issue.
@@ -416,23 +393,6 @@ const (
 	rkSince    = "Merged is not live: while a plan is open on main, no merge of sf-demo-app goes to production. Production has waited since 2026-10-29 10:00 UTC."
 	rkPlanLine = "- plan #12: 2 of 4 cards merged; waits on #45 (failed), #46 (queued)."
 )
-
-// factoryCloses are the words of factoryd's closes of card id that had no
-// issue.
-func (r *rkRig) factoryCloses(id string) []string {
-	r.t.Helper()
-	rows, err := r.s.IntakeEvents(context.Background(), id)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	var out []string
-	for _, e := range rows {
-		if e.Kind == factoryd.IntakeFactoryClosed && e.CommentID == 0 {
-			out = append(out, e.Body)
-		}
-	}
-	return out
-}
 
 // rkEventIs compares the fact an event states: its place, kind, who, when
 // and detail, not the row's id.
