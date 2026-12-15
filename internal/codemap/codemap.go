@@ -21,6 +21,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	ts "github.com/tree-sitter/go-tree-sitter"
 )
 
@@ -276,7 +277,7 @@ func Dir(ctx context.Context, root string) iter.Seq2[string, []byte] {
 			return
 		}
 		defer r.Close()
-		fsys := r.FS()
+		fsys := inroot.FS(r)
 		var o others
 		_ = fs.WalkDir(fsys, ".", func(p string, e fs.DirEntry, err error) error {
 			switch {

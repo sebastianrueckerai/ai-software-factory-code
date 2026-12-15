@@ -31,6 +31,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -386,8 +387,8 @@ func (c *checkinServe) read(path string, max int, dir string) ([]byte, int, erro
 }
 
 // open opens the regular file at path, absolute inside the workspace or
-// relative to the repo, through the workspace's os.Root: a symlink out of
-// it refuses at the open itself, so the agent cannot swap one in after a
+// relative to the repo, through inroot.Open on the workspace: a symlink out
+// of it refuses at the open itself, so the agent cannot swap one in after a
 // check. A FIFO or another non-regular file refuses without a read, a
 // directory with dir.
 func (c *checkinServe) open(path, dir string) (*os.File, int, error) {
@@ -405,7 +406,7 @@ func (c *checkinServe) open(path, dir string) (*os.File, int, error) {
 		return nil, http.StatusInternalServerError, err
 	}
 	defer root.Close() // #nosec G307 -- a read-only root's close failure is not worth an answer
-	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := inroot.Open(root, rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	switch {
 	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
 		return nil, http.StatusNotFound, fmt.Errorf("no file %s in the workspace", path)

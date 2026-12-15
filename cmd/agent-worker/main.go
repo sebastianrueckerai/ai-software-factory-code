@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -1076,7 +1077,7 @@ func cardMap(repoDir string, dirs []string) (string, error) {
 		return "", err
 	}
 	defer root.Close()
-	return worker.RepoMap(root.FS(), dirs), nil
+	return worker.RepoMap(inroot.FS(root), dirs), nil
 }
 
 const (

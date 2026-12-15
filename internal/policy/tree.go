@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"gopkg.in/yaml.v3"
 )
 
@@ -415,7 +416,7 @@ func ReadDir(dir string) (map[string][]byte, error) {
 		return nil, err
 	}
 	defer root.Close()
-	fsys := root.FS()
+	fsys := inroot.FS(root)
 	files := map[string][]byte{}
 	err = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		switch {
