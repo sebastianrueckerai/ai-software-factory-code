@@ -35,12 +35,8 @@ func TestFinishClosesEveryOpenAlertOfTheCardAndKeepsTheJudgedOnes(t *testing.T) 
 	if _, err := g.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertGateBound, Source: "WaitChecks", TaskID: "t2", BoundS: 600}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.runActErr(factoryd.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human"); err != nil {
-		t.Fatalf("Finish: %v", err)
-	}
-	if _, err := g.runActErr(factoryd.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human"); err != nil {
-		t.Fatalf("Finish: %v", err)
-	}
+	g.runAct(factoryd.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human")
+	g.runAct(factoryd.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human")
 
 	rows, err := g.pg.DB().QueryContext(ctx, `SELECT task_id, kind, COALESCE(verdict, ''), COALESCE(resolved_by, '') FROM alerts WHERE task_id = $1 OR task_id = 't2' ORDER BY task_id, kind, verdict`, cardID)
 	if err != nil {
