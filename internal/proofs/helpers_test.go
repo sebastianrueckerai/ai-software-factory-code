@@ -3,15 +3,11 @@ package proofs_test
 import (
 	"bytes"
 	"compress/gzip"
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func gz(t *testing.T, s string) []byte {
@@ -54,34 +50,3 @@ func proofLines(runs ...harness.ProofRun) string {
 
 // plan1 holds the plan the cards of a rig belong to.
 const plan1 = "plan1"
-
-// seedPlan files plan p with its rows under the plan task plan1.
-func (r *rig) seedPlan(p factoryd.Plan, rows ...factoryd.PlanProof) {
-	r.t.Helper()
-	ctx := context.Background()
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: plan1, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo}); err != nil {
-		r.t.Fatal(err)
-	}
-	b, err := json.Marshal(p)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	if _, err := r.pg.AddPlanRevision(ctx, plan1, b, "sha1"); err != nil {
-		r.t.Fatal(err)
-	}
-	if len(rows) > 0 {
-		if _, err := r.pg.PutPlanProofs(ctx, plan1, 1, rows); err != nil {
-			r.t.Fatal(err)
-		}
-	}
-}
-
-// card creates the card of plan1 with key, the rig's task.
-func (r *rig) card(key string) {
-	r.t.Helper()
-	ctx := context.Background()
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: "c-" + r.task, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo,
-		Source: kernel.SourcePlan, Parent: plan1, PlanKey: key, Objective: "card", BudgetEUR: 5}); err != nil {
-		r.t.Fatal(err)
-	}
-}

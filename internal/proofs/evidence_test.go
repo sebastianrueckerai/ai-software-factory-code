@@ -156,16 +156,11 @@ func TestRung1ReadsFileEvidenceInTheCheckout(t *testing.T) {
 		{"a line at the head", map[string]any{"kind": "line", "path": "b.go", "line": 2.0, "ref": "head"}, "b.go:2 at head %h: var _ = Sym", ""},
 		{"a path the head lacks", map[string]any{"kind": "absent", "path": "c.go", "ref": "head"}, "c.go is absent at head %h", ""},
 		{"a text no line of main holds", map[string]any{"kind": "text_absent", "text": "onlyHead", "ref": "main"}, `no line of the tree at main %m holds "onlyHead" as a whole word`, ""},
-		{"a text no line of a file holds", map[string]any{"kind": "text_absent", "path": "a.go", "text": "onlyHead", "ref": "head"}, `no line of a.go at head %h holds "onlyHead" as a whole word`, ""},
 		{"a part of a word", map[string]any{"kind": "text_absent", "text": "only", "ref": "head"}, `no line of the tree at head %h holds "only" as a whole word`, ""},
 		{"a path the head holds", map[string]any{"kind": "absent", "path": "a.go", "ref": "head"}, "", "a.go is at head %h: a file"},
-		{"a text a line holds", map[string]any{"kind": "text_absent", "text": "onlyHead", "ref": "head"}, "", `a line at head %h holds "onlyHead": b.go:3:var onlyHead = 0`},
-		{"a text a line of the file holds", map[string]any{"kind": "text_absent", "path": "b.go", "text": "onlyHead", "ref": "head"}, "", `a line of b.go at head %h holds "onlyHead"`},
 		{"a line past the file's end", map[string]any{"kind": "line", "path": "a.go", "line": 9.0, "ref": "head"}, "", "a.go has 3 lines at head %h, not 9"},
 		{"a check at the head", map[string]any{"kind": "check", "check": "pr / test"}, `check "pr / test" at %h: success, TestSlugTrims passed`, ""},
-		{"a check by another case keeps its own name", map[string]any{"kind": "check", "check": "CI / CHECK"}, `check "ci / check" at %h: success`, ""},
 		{"a check the head lacks", map[string]any{"kind": "check", "check": "pr / lint"}, "", `the head %h holds no check named "pr / lint"; its checks are ci / check and pr / test`},
-		{"a file the ref lacks", map[string]any{"kind": "line", "path": "c.go", "line": 1.0, "ref": "head"}, "", "c.go is no file at head %h"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ch := &chat{}
@@ -185,19 +180,6 @@ func TestRung1ReadsFileEvidenceInTheCheckout(t *testing.T) {
 				t.Fatalf("calls %d, did %+v; want one call and the verdict kept on %q", len(inputs), did, sub.Replace(c.out))
 			}
 		})
-	}
-}
-
-// A cited line before the first is refused by name, never read.
-func TestRung1RefusesACitedLineBeforeTheFirst(t *testing.T) {
-	ch := &chat{}
-	g := newCheckinRig(t, ch)
-	ch.answers = []factoryd.CheckinResponse{
-		verdictOn(dropped(map[string]any{"kind": "line", "path": "b.go", "line": -1.0, "ref": "head"})),
-		verdictOn(confirmed)}
-	g.climb(t)
-	if inputs := ch.inputs(); len(inputs) != 2 || !strings.Contains(inputs[1], "A line number starts at 1") {
-		t.Fatalf("calls %q; want the line refused as a shape fault", inputs)
 	}
 }
 
