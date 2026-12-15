@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -12,13 +11,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // checkDriver loads the baked check plugin under node and calls its tool
-// in the repository it is given, once, or CHECK_TEST_CALLS times at once,
-// the first call's answer the result. The check tool's 600 s timer fires
+// once in the repository it is given. The check tool's 600 s timer fires
 // after CHECK_TEST_TIMEOUT_MS only, the one test that provokes a timeout;
 // every other run keeps the real 600 s, and every delay asked is reported.
 const checkDriver = `import { pathToFileURL } from "node:url"
@@ -29,19 +25,14 @@ const later = globalThis.setTimeout
 globalThis.setTimeout = (fn, ms, ...rest) => { timers.push(ms); return later(fn, ms === 600000 && fast ? fast : ms, ...rest) }
 const hooks = await (await import(pathToFileURL(plugin))).default({})
 const tool = hooks.tool.check
-const calls = Array.from({ length: Number(process.env.CHECK_TEST_CALLS) || 1 }, () =>
-  tool.execute({}, { directory: repo, worktree: repo, abort: new AbortController().signal, metadata() {} }))
-const [result, ...others] = await Promise.all(calls)
-console.log(JSON.stringify({ result, others, timers, description: tool.description, args: tool.args }))
+const result = await tool.execute({}, { directory: repo, worktree: repo, abort: new AbortController().signal, metadata() {} })
+console.log(JSON.stringify({ result, timers }))
 `
 
 type checkRun struct {
-	Result      json.RawMessage `json:"result"`
-	Others      []string        `json:"others"`
-	Timers      []int           `json:"timers"`
-	Description string          `json:"description"`
-	Args        map[string]any  `json:"args"`
-	took        time.Duration
+	Result json.RawMessage `json:"result"`
+	Timers []int           `json:"timers"`
+	took   time.Duration
 }
 
 // answer is the text the model reads: a plain string, or the output of
@@ -76,33 +67,9 @@ type checkMeta struct {
 // start resolves for it from mapCheck, and env on top.
 func runCheckTool(t *testing.T, repo, mapCheck string, env ...string) checkRun {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	bake := t.TempDir()
-	if err := factoryd.AgentDocBake(filepath.Join("..", ".."), bake); err != nil {
-		t.Fatal(err)
-	}
-	driver := filepath.Join(t.TempDir(), "driver.mjs")
-	if err := os.WriteFile(driver, []byte(checkDriver), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(node, driver, filepath.Join(bake, "plugins", "check.js"), repo)
-	cmd.Env = append(append(os.Environ(), "CHECK_COMMAND="+checkCommandOf(repo, mapCheck)), env...)
-	start := time.Now()
-	out, err := cmd.Output()
-	if err != nil {
-		stderr := ""
-		if e, ok := err.(*exec.ExitError); ok {
-			stderr = string(e.Stderr)
-		}
-		t.Fatalf("node: %v\n%s", err, stderr)
-	}
 	var run checkRun
-	if err := json.Unmarshal(out, &run); err != nil {
-		t.Fatalf("the driver's line %q: %v", out, err)
-	}
+	start := time.Now()
+	runPlugin(t, "check.js", checkDriver, &run, append([]string{"CHECK_COMMAND=" + checkCommandOf(repo, mapCheck)}, env...), repo)
 	run.took = time.Since(start)
 	return run
 }

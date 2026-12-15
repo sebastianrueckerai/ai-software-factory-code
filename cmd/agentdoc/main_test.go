@@ -13,13 +13,8 @@ import (
 // no longer names go, everything else stays.
 func TestSweepRemovesStrayPages(t *testing.T) {
 	out := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(out, "raw"), 0o750); err != nil {
-		t.Fatal(err)
-	}
 	for _, f := range []string{"coding.md", "gone.md", filepath.Join("raw", "coding.json"), filepath.Join("raw", "gone.json"), "notes.txt"} {
-		if err := os.WriteFile(filepath.Join(out, f), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, out, f, "x")
 	}
 	keep := map[string]bool{"coding.md": true, "index.md": true, filepath.Join("raw", "coding.json"): true}
 	if err := sweep(out, keep); err != nil {

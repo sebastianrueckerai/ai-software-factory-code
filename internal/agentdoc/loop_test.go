@@ -114,15 +114,11 @@ envelope_default:
   volume_max_gb: 20
 `
 
-func loopPolicy() policy.Version { return loopPolicyFrom(nil, loopPolicyYAML) }
-
-func loopPolicyFrom(t *testing.T, yaml string) policy.Version {
-	tree, err := factoryd.CheckTree(map[string][]byte{"policy.yaml": []byte(yaml)},
+func loopPolicy(t *testing.T) policy.Version {
+	t.Helper()
+	tree, err := factoryd.CheckTree(map[string][]byte{"policy.yaml": []byte(loopPolicyYAML)},
 		factoryd.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big}.Aliases())
 	if err != nil {
-		if t == nil {
-			panic(err)
-		}
 		t.Fatal(err)
 	}
 	return policy.Version{Commit: "fixture", Tree: tree}
@@ -131,7 +127,7 @@ func loopPolicyFrom(t *testing.T, yaml string) policy.Version {
 // The responder's own turn is a writer's message the fake server never delivers; the pinned
 // binary's moment record holds it.
 func TestACaptureOfEveryModeTilesItsUserTurn(t *testing.T) {
-	v := loopPolicy()
+	v := loopPolicy(t)
 	for _, id := range slices.DeleteFunc(factoryd.AgentDocLoopIDs(), func(id string) bool { return id == "message-responder" }) {
 		t.Run(id, func(t *testing.T) {
 			spans, rec := fakeCapture(t, id, v, "Wed Nov 04 2026")
@@ -177,7 +173,7 @@ func loopText(m agentdoc.Message) string {
 }
 
 func TestACaptureIsTheSameBytesOnAnotherDay(t *testing.T) {
-	v := loopPolicy()
+	v := loopPolicy(t)
 	spansA, recA := fakeCapture(t, "coding", v, "Wed Nov 04 2026")
 	spansB, recB := fakeCapture(t, "coding", v, "Thu Nov 12 2026")
 	if !bytes.Equal(recA.Raw, recB.Raw) {
@@ -204,7 +200,7 @@ func TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool(t *testing.T) {
 	if bin == "" {
 		t.Skip("OPENCODE_RECORD_BIN not set")
 	}
-	v := loopPolicy()
+	v := loopPolicy(t)
 	for _, id := range factoryd.AgentDocLoopIDs() {
 		t.Run(id, func(t *testing.T) {
 			spans, rec, err := factoryd.AgentDocLoop(context.Background(), id, bin, repoBake(t), v)

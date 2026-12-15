@@ -12,56 +12,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// humanKinds are the 19 human card kinds of the census, by their fixtures,
-// with the answers each face offers, from the plan's answer table: a work
-// card's "I did it" and its way out where one can happen, and a template
-// kind's own answers, which say what the factory saw. done is the effect
-// of "I did it" and later the effect of "Not now", "" where the face has
-// none.
-var humanKinds = []struct {
-	kind        string
-	answers     []string
-	template    bool
-	done, later string
-}{
-	{"human issue", []string{"I did it", "Have the factory do it", "Not now"}, false, noCheck, stays},
-	{"reproduction-rule card", []string{"I did it", "Not now"}, false, noCheck, stays},
-	{"workflow-files card", []string{"I did it", "I cannot do this", "Not now"}, false,
-		"The factory does not check this. The card closes, and the plan goes on.", stays + " The plan waits for it."},
-	{"card moved to a human", []string{"I did it", "Not now"}, false, noCheck, stays},
-	{"factory pull request on a project without agents", []string{"Merge it", "Reject and close it"}, true, "", ""},
-	{"chat escalation", []string{"Move them to S3", "Not now"}, false, "", stays},
-	{"alert (human)", []string{"Noted", "Not now"}, true, "", stays},
-	{"alert that cleared (human)", []string{"Noted", "Not now"}, true, "", stays},
-	{"chain stall", []string{"Run the chain again", "Look again", "End the card"}, true, "", ""},
-	{"chain repair (human)", []string{"I did it", "Not now"}, true,
-		"Closes the card and lets the red at commit 3c9a1e0 stand. A red chain at a newer head files a new card.", stays},
-	{"roll refused", []string{"I did it", "Not now"}, true,
-		"Closes the card. The factory judges the images of main's next green run again.", stays + " The new images stay off the cluster until they are signed."},
-	{"roll failed", []string{"Try the roll again", "Not now", "End the card"}, true, "", stays + " Every card merged since the last roll waits for a green chain."},
-	{"rerun", []string{"I did it", "Not now"}, true, mainRun, stays + " The merge queue stays paused until a push run of main is green."},
-	{"still red", []string{"I did it", "Not now"}, true, mainRun, stays + " The merge queue stays paused until a push run of main is green."},
-	{"config rejected", []string{"I did it", "Not now"}, true,
-		"Closes the card. The factory checks each new commit of factory/, and a valid one takes effect within 30 seconds.", stays + " The configuration before it stays in force."},
-	{"month cap", []string{"Noted", "Not now"}, true, "", stays + " Every model call waits until a human resets the month's count in the console's status panel, the limit is raised by a commit, or the month ends."},
-	{"platform deaths", []string{"Noted", "Not now"}, true, "", stays},
-	{"provider outage", []string{"Noted", "Not now"}, true, "", stays + " The asks that wait on the provider come to you through this card alone, and are judged when it answers again."},
-	{"judgment budget", []string{"Add money to the chat", "Not now", "Noted"}, true, "", stays + " Every stopped card comes to you until the budget is raised or the month ends."},
-	{"production held", []string{"Not now", "Deploy now", "Send back to the planner", "Take the plan off main"}, true, "",
-		stays + " Production of code stays held while plan “empty commit fires gate” (#1947) is open on main."},
-	{"routine for a human", []string{"I did it", "Have the factory do it", "Not now"}, false, noCheck, stays},
-}
-
-// The effects of the human cards' answers that many kinds share.
-const (
-	noCheck = "The factory does not check this. The card closes."
-	stays   = "The card stays in Needs you."
-	mainRun = "Closes the card. The factory reads main's next push run, and a green one ends the queue's pause."
-)
-
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). Every card that
-// waits on a human holds a case from its filing. A card that asks at once is in
-// Needs you with its case at the human, and each case's face offers 2 to 4 answers.
+// Every human card of the census, and a bare chat question, holds a case from its filing. A card that asks
+// at once is in Needs you with its case at the human, and each case's face offers 2 to 4 answers.
 func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 	ctx := context.Background()
 	s, err := factoryd.OpenStore(ctx, schematest.DSN(t, "factoryd_human_face"))
@@ -76,8 +28,10 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 	}
 	var cards []filed
 	parents := map[string]bool{}
-	for _, k := range humanKinds {
-		fx := fixtureOf(t, facefixtures.GroupCard, k.kind)
+	for _, fx := range facefixtures.All() {
+		if fx.Group != facefixtures.GroupCard || fx.Human == nil {
+			continue
+		}
 		if p := fx.Task.Parent; p != "" && !parents[p] {
 			// the plan or the chat a card belongs to stands first
 			parents[p] = true
@@ -85,7 +39,7 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		cards = append(cards, filed{k.kind, fx.Task, func() error {
+		cards = append(cards, filed{fx.Kind, fx.Task, func() error {
 			_, _, err := s.CreateHumanCard(ctx, fx.Task, *fx.Human)
 			return err
 		}})
@@ -97,7 +51,7 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 		_, _, err := s.CreateHumanCard(ctx, bare, factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: kernel.ViaChat})
 		return err
 	}})
-	info := fixtureOf(t, facefixtures.GroupCase, string(factoryd.CaseAgentRequestInfo))
+	info := fixture(t, facefixtures.GroupCase, string(factoryd.CaseAgentRequestInfo)).fx
 	cards = append(cards, filed{"after request_info", info.Task, func() error {
 		if err := s.CreateTask(ctx, info.Task); err != nil {
 			return err
