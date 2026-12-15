@@ -142,28 +142,37 @@ func dropped(ev map[string]any) map[string]any {
 	return map[string]any{"verdict": "dropped", "evidence": ev, "why": "the evidence settles it"}
 }
 
-// Rung 1 reads a verdict's evidence in the card's checkout by the rules the pod reads the clone with. Each claim
-// of absence is refused by name when the ref holds what the evidence says is absent, and the refusal comes back
-// to the model with the claim's repair.
+// Rung 1 reads a verdict's evidence in the card's checkout by the rules the pod reads the clone with. A drop
+// whose evidence or why is not whole, and each claim of absence the ref contradicts, is refused by name, and the
+// refusal comes back to the model with the claim's repair.
 func TestRung1ReadsFileEvidenceInTheCheckout(t *testing.T) {
+	line := map[string]any{"kind": "line", "path": "b.go", "line": 2.0, "ref": "head"}
 	for _, c := range []struct {
-		name string
-		ev   map[string]any
+		name    string
+		verdict map[string]any
 		// out is the evidence the verdict keeps, or refusal the line the repair call ends in; %h and %m are the
 		// short commits of the head and of main.
 		out, refusal string
 	}{
-		{"a line at the head", map[string]any{"kind": "line", "path": "b.go", "line": 2.0, "ref": "head"}, "b.go:2 at head %h: var _ = Sym", ""},
-		{"a text no line of main holds", map[string]any{"kind": "text_absent", "text": "onlyHead", "ref": "main"}, `no line of the tree at main %m holds "onlyHead" as a whole word`, ""},
-		{"a path the head holds", map[string]any{"kind": "absent", "path": "a.go", "ref": "head"}, "", "a.go is at head %h: a file"},
-		{"a line past the file's end", map[string]any{"kind": "line", "path": "a.go", "line": 9.0, "ref": "head"}, "", "a.go has 3 lines at head %h, not 9"},
-		{"a check the head lacks", map[string]any{"kind": "check", "check": "pr / lint"}, "", `the head %h holds no check named "pr / lint"; its checks are ci / check and pr / test`},
+		{"a line at the head", dropped(line), "b.go:2 at head %h: var _ = Sym", ""},
+		{"a text no line of main holds", dropped(map[string]any{"kind": "text_absent", "text": "onlyHead", "ref": "main"}), `no line of the tree at main %m holds "onlyHead" as a whole word`, ""},
+		{"a path the head holds", dropped(map[string]any{"kind": "absent", "path": "a.go", "ref": "head"}), "", "a.go is at head %h: a file"},
+		{"a line past the file's end", dropped(map[string]any{"kind": "line", "path": "a.go", "line": 9.0, "ref": "head"}), "", "a.go has 3 lines at head %h, not 9"},
+		{"a check the head lacks", dropped(map[string]any{"kind": "check", "check": "pr / lint"}), "", `the head %h holds no check named "pr / lint"; its checks are ci / check and pr / test`},
+		{"no kind", dropped(map[string]any{"path": "b.go", "line": 2.0, "ref": "head"}), "", "`evidence` names the kind \"\""},
+		{"a line with no path", dropped(map[string]any{"kind": "line", "line": 2.0, "ref": "head"}), "", "`evidence` names no `path`"},
+		{"line 0", dropped(map[string]any{"kind": "line", "path": "b.go", "line": 0.0, "ref": "head"}), "", "`evidence` names `line` 0"},
+		{"a commit as the ref", dropped(map[string]any{"kind": "line", "path": "b.go", "line": 2.0, "ref": "abc1234"}), "", "`evidence` names `ref` \"abc1234\""},
+		{"a text_absent with no text", dropped(map[string]any{"kind": "text_absent", "ref": "main"}), "", "`evidence` names no `text`"},
+		{"a path outside the repository", dropped(map[string]any{"kind": "absent", "path": "../b.go", "ref": "head"}), "", `the ` + "`path`" + ` "../b.go", which is no path inside the repository`},
+		{"evidence that is not one object", map[string]any{"verdict": "dropped", "evidence": "b.go:2", "why": "it is there"}, "", "`evidence` is not one object"},
+		{"no why", map[string]any{"verdict": "dropped", "evidence": line}, "", "a dropped verdict needs its `why`"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ch := &chat{}
 			g := newCheckinRig(t, ch)
 			sub := strings.NewReplacer("%h", g.head[:7], "%m", g.main[:7])
-			ch.answers = []factoryd.CheckinResponse{verdictOn(dropped(c.ev)), verdictOn(confirmed)}
+			ch.answers = []factoryd.CheckinResponse{verdictOn(c.verdict), verdictOn(confirmed)}
 			steps := g.climb(t)
 			inputs := ch.inputs()
 			if c.refusal != "" {

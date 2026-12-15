@@ -23,7 +23,7 @@ func TestAStoredProofRowMeetsACarriedCriterionWithoutRunningItsNamedTest(t *test
 	row := factoryd.PlanProof{Idx: 1, Round: 1, Origin: factoryd.ProofOriginCriterion, Criterion: "door_open", ID: "door_open", State: factoryd.ProofStored,
 		Suite: "proofs/door", Name: "TestDoorHeld", Path: "proofs/door/door_test.go", Code: "package door\n"}
 	r := newGateRigIn(t, true, gateRigCriteria(g7DoorOpen()), row)
-	r.cluster.script(proofsRuns(proofLog(passCriterion(t, "door_open", "TestDoorHeld"))))
+	r.cluster.script(podRuns(proofLog(passCriterion(t, "door_open", "TestDoorHeld"))))
 	res, err := r.gate()
 	if err != nil || len(res.Findings) != 0 || len(res.Card) != 0 || res.Escalate != "" || res.Skipped != "" {
 		t.Fatalf("result = %+v, %v; want no finding, no card line and no ask", res, err)

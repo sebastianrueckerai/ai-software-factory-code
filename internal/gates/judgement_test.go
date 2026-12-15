@@ -57,7 +57,7 @@ func proofVerdictsOf(t *testing.T, g *gateRig, id string) []factoryd.CriterionVe
 
 func TestG6AJudgementWithoutAVerdictLeavesNoRow(t *testing.T) {
 	g := proofJudgeRig(t, proofJudged("calm", "Does it read calm?"))
-	g.cluster.script(proofsRuns(proofLog(
+	g.cluster.script(podRuns(proofLog(
 		passCriterion(t, "size_bound", "Testsize_bound"),
 		proofWrote(t, "calm", "calm.html", []byte(proofSizes)),
 	)))

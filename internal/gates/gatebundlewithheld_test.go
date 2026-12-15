@@ -20,7 +20,7 @@ func TestTheGateBundleWithholdsWhenTheTaskTokensAreUnreadable(t *testing.T) {
 	// a pod that never starts keeps the gate's runner pod named for the supervisor while
 	// the gate waits for it
 	g.g5commit(map[string]string{pp.Path: pp.Code})
-	g.cluster.script(proofsPodScript{status: `{"phase":"Pending"}`})
+	g.cluster.script(podScript{status: `{"phase":"Pending"}`})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan struct{})

@@ -17,16 +17,23 @@ const (
 	webRepo  = "acme/web"
 )
 
-// pgStore is a PGStore on this package's database, its cards, chain rows,
-// alerts and CI runs emptied.
-func pgStore(t *testing.T) *factoryd.PGStore {
+// openStore is a PGStore on this package's one database.
+func openStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "chainstore"))
+	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "chain"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, chain_runs, alerts, ci_runs CASCADE`); err != nil {
+	return s
+}
+
+// pgStore is openStore with the cards, chain rows, alerts, CI runs and
+// events emptied.
+func pgStore(t *testing.T) *factoryd.PGStore {
+	t.Helper()
+	s := openStore(t)
+	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, chain_runs, alerts, ci_runs, plan_revisions, intake_events, events CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	return s
