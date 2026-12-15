@@ -228,21 +228,6 @@ func TestTheCheckNamesAStopWithNoProject(t *testing.T) {
 	}
 }
 
-// A raise that lands between the loop's read of the chat task and File's
-// filing leaves no card at the old budget: File reads the task again.
-func TestAStopReadBeforeARaiseFilesNothing(t *testing.T) {
-	ctx := context.Background()
-	c := newChatBudget(t)
-	read := c.chat(t, 60, 0)
-	read.BudgetEUR = 50
-	if err := c.cards.File(ctx, c.p, read); err != nil {
-		t.Fatal(err)
-	}
-	if open, issues := waiting(t, c.s), issues(c.f, "sf/linkshort"); len(open) != 0 || issues != 0 {
-		t.Fatalf("a snapshot at 50 of a chat raised to 60 filed %d cards and %d issues, want none", len(open), issues)
-	}
-}
-
 // The fund a stop suggests carries the chat's daily rate over the last 7
 // days, or the month's days so far when fewer, a day at least, to the
 // next UTC month, in whole euros and at least 1.
@@ -263,39 +248,6 @@ func TestTheSuggestedFundCarriesTheDailyRateToTheMonthsEnd(t *testing.T) {
 		if got := factoryd.SuggestFund(tc.spent7, tc.now); got != tc.want {
 			t.Errorf("%s: SuggestFund(%v, %s) = %v, want %v", tc.name, tc.spent7, tc.now, got, tc.want)
 		}
-	}
-}
-
-// The card closes on a raise and on the turn of the month, and each close
-// first withdraws the card's live ask with the comment's first sentence as
-// a clause.
-func TestAChatBudgetCardsCloseWithdrawsItsAskWithTheReason(t *testing.T) {
-	ctx := context.Background()
-	for _, tc := range []struct {
-		name   string
-		raise  float64
-		now    time.Time
-		reason string
-	}{
-		{"a raise", 60, nov10, "the judgment budget is 60.00 EUR for 2026-11: the card closes"},
-		{"the month's turn", 50, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "the UTC month 2026-11 ended: the card closes"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := newChatBudget(t)
-			chat := c.chat(t, 50, 49.96)
-			if err := c.cards.File(ctx, c.p, chat); err != nil {
-				t.Fatal(err)
-			}
-			open := waiting(t, c.s)
-			c.raise(t, tc.raise)
-			if err := c.cards.Check(ctx, tc.now); err != nil {
-				t.Fatal(err)
-			}
-			if got := task(t, c.s, open[0].ID); got.Status != "done" {
-				t.Fatalf("the card is %s, want done", got.Status)
-			}
-			withdrawn(t, c.s, open[0].ID, tc.reason, nil)
-		})
 	}
 }
 

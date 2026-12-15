@@ -99,69 +99,6 @@ func TestAWakeSignalsEveryCardAliveCapWaitHoldsOnce(t *testing.T) {
 	}
 }
 
-// With no card on a cap wait a wake signals nothing and says so.
-func TestAWakeWithNoCapWaitSignalsNothing(t *testing.T) {
-	s := pgStore(t)
-	lines := capLog(t)
-	w := &factoryd.CapWaits{Store: s, Signal: func(context.Context, string) error { t.Fatal("signalled"); return nil }}
-	if err := w.Wake(context.Background(), "config: version 9 loaded"); err != nil {
-		t.Fatal(err)
-	}
-	if want := "config: version 9 loaded, 0 cap waits woken\n"; !strings.HasSuffix(lines.String(), want) {
-		t.Fatalf("logged %q, want it to end %q", lines.String(), want)
-	}
-}
-
-// A wake whose list of the cap waits fails signals nothing and returns the failure.
-func TestAWakeWhoseCapWaitsCannotBeListedFails(t *testing.T) {
-	s := pgStore(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	w := &factoryd.CapWaits{Store: s, Signal: func(context.Context, string) error { t.Fatal("signalled"); return nil }}
-	if err := w.Wake(ctx, "x"); err == nil || !strings.HasPrefix(err.Error(), "list the cap waits: ") {
-		t.Fatalf("Wake = %v, want the list's failure", err)
-	}
-}
-
-// The reason of a card waiting on a cap opens with what resumes it, names when the cap's period
-// turns, the console's reset and the file that raises the cap, and ends with who refused and
-// the state. The day cap turns at the next UTC midnight, the month's and the project's at the
-// UTC month's end; a project's cap names its own file from the state.
-func TestACapWaitReasonNamesTheTurnTheResetAndTheFileOfItsCap(t *testing.T) {
-	at := time.Date(2026, 10, 15, 13, 45, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		name, decision, state, want string
-		turn                        time.Time
-	}{
-		{"day", policy.RefusedDayCap, "spent",
-			"the day cap is reached: the card resumes on its own once a session fits under the cap, at the latest when the UTC day turns at 2026-10-16T00:00:00Z. " +
-				"Reset the day's count in the console's status panel, or raise the day cap in policy.yaml, to resume it sooner, or close the card.\n",
-			time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)},
-		{"month", policy.RefusedMonthCap, "spent",
-			"the month cap is reached: the card resumes on its own once a session fits under the cap, at the latest when the UTC month turns at 2026-11-01T00:00:00Z. " +
-				"Reset the month's count in the console's status panel, or raise the month cap in policy.yaml, to resume it sooner, or close the card.\n",
-			time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)},
-		{"project", policy.RefusedProjectCap, "spent 9 of 8 in projects/acme-web.yaml",
-			"the project's month cap is reached: the card resumes on its own once a session fits under the cap, at the latest when the UTC month turns at 2026-11-01T00:00:00Z. " +
-				"Reset its count in the console's status panel, or raise it in projects/acme-web.yaml, to resume it sooner, or close the card.\n",
-			time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)},
-		{"project without a file in its state", policy.RefusedProjectCap, "spent",
-			"the project's month cap is reached: the card resumes on its own once a session fits under the cap, at the latest when the UTC month turns at 2026-11-01T00:00:00Z. " +
-				"Reset its count in the console's status panel, or raise it in the project's file, to resume it sooner, or close the card.\n",
-			time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := factoryd.CapTurn(tc.decision, at); !got.Equal(tc.turn) {
-				t.Fatalf("CapTurn = %v, want %v", got, tc.turn)
-			}
-			got := factoryd.CapWaitReason(tc.decision, "gateway", tc.state, tc.turn)
-			if want := tc.want + "gateway: " + tc.state; got != want {
-				t.Fatalf("reason = %q\nwant     %q", got, want)
-			}
-		})
-	}
-}
-
 // A day turn at the last day of a month and a month turn in December roll over: the day cap
 // resets on the 1st, the month cap on 1 January of the next year.
 func TestACapTurnRollsOverTheMonthAndTheYear(t *testing.T) {

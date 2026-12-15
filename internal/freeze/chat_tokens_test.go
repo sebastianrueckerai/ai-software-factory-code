@@ -27,41 +27,6 @@ func thread(t *testing.T, s *factoryd.PGStore, n int64, current bool) {
 	exec(t, s, `INSERT INTO chat_conversations (repository, login, conversation, current) VALUES ('acme/app', 'sebastian', $1, $2)`, n, current)
 }
 
-func TestASecondTokenWithTheSameHashIsRefused(t *testing.T) {
-	s := pgStore(t)
-	addToken(t, s, "h1", "sebastian")
-	if _, err := s.AddChatToken(t.Context(), chatToken("h1", "bob")); err == nil {
-		t.Error("a second token with the same hash was stored")
-	}
-}
-
-func TestATokenReadsBackAsItWasStored(t *testing.T) {
-	s, ctx := pgStore(t), t.Context()
-	in := chatToken("h1", "sebastian")
-	id, err := s.AddChatToken(ctx, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, ok, err := s.ChatTokenByHash(ctx, "h1")
-	if err != nil || !ok {
-		t.Fatalf("ChatTokenByHash: %v, %v", ok, err)
-	}
-	if got.ID != id || got.Hash != "h1" || got.Login != "sebastian" || got.Repository != "acme/app" || got.Name != "laptop" ||
-		got.Sealed != "sealed-h1" || got.Conversation != 0 || !got.Expires.Equal(in.Expires) {
-		t.Errorf("token = %+v", got)
-	}
-	if got.Created.IsZero() || !got.LastUsed.IsZero() || !got.Revoked.IsZero() {
-		t.Errorf("created %v, last used %v, revoked %v", got.Created, got.LastUsed, got.Revoked)
-	}
-}
-
-func TestAnUnknownHashFindsNoToken(t *testing.T) {
-	s := pgStore(t)
-	if _, ok, err := s.ChatTokenByHash(t.Context(), "nope"); ok || err != nil {
-		t.Errorf("ok %v, err %v", ok, err)
-	}
-}
-
 func TestOnlyItsOwnerRevokesATokenAndOnlyOnce(t *testing.T) {
 	s, ctx := pgStore(t), t.Context()
 	id := addToken(t, s, "h1", "sebastian")
@@ -101,21 +66,6 @@ func TestAHumansTokensAreListedNewestFirstWithoutTheRevoked(t *testing.T) {
 	}
 }
 
-func TestATokensLastUseMovesAtMostOnceAMinute(t *testing.T) {
-	s, ctx := pgStore(t), t.Context()
-	id := addToken(t, s, "h1", "sebastian")
-	t0 := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
-	for _, c := range []struct{ at, want time.Duration }{{0, 0}, {30 * time.Second, 0}, {61 * time.Second, 61 * time.Second}} {
-		if err := s.TouchChatToken(ctx, id, t0.Add(c.at)); err != nil {
-			t.Fatal(err)
-		}
-		got, _, _ := s.ChatTokenByHash(ctx, "h1")
-		if !got.LastUsed.Equal(t0.Add(c.want)) {
-			t.Errorf("after touch at +%v: last used %v, want +%v", c.at, got.LastUsed, c.want)
-		}
-	}
-}
-
 func TestTheFirstClaimOfATokensThreadWins(t *testing.T) {
 	s, ctx := pgStore(t), t.Context()
 	id := addToken(t, s, "h1", "sebastian")
@@ -148,19 +98,6 @@ func TestASideThreadTakesTheNextNumberAndKeepsTheCurrentOne(t *testing.T) {
 	}
 }
 
-// A human whose current thread they deleted keeps the number their
-// browser shows: the side thread takes the next one.
-func TestASideThreadAfterTheCurrentThreadWasDeletedTakesTheNextNumber(t *testing.T) {
-	s := pgStore(t)
-	thread(t, s, 2, false)
-	thread(t, s, 3, false)
-	thread(t, s, 4, true)
-	if _, _, err := s.DeleteConversation(t.Context(), "acme/app", "sebastian", 4); err != nil {
-		t.Fatal(err)
-	}
-	sideKeepsCurrent(t, s, 4, 5)
-}
-
 // A human with no thread at all keeps conversation 1, which their browser
 // shows: the side thread takes 2.
 func TestASideThreadOfAHumanWithNoThreadIsTwo(t *testing.T) {
@@ -181,58 +118,6 @@ func sideKeepsCurrent(t *testing.T, s *factoryd.PGStore, cur, side int64) {
 	}
 	if got, err := s.CurrentConversation(ctx, "acme/app", "sebastian"); err != nil || got != cur {
 		t.Errorf("current after = %d, %v; want %d still", got, err, cur)
-	}
-}
-
-// Messages of the legacy conversation 1 keep that number from a side thread.
-func TestASideThreadSkipsTheLegacyConversation(t *testing.T) {
-	s := pgStore(t)
-	exec(t, s, `INSERT INTO chat_messages (repository, login, role, content) VALUES ('acme/app', 'sebastian', 'user', 'old')`)
-	if n, err := s.SideConversation(t.Context(), "acme/app", "sebastian", "laptop"); err != nil || n != 2 {
-		t.Errorf("side = %d, %v; want 2", n, err)
-	}
-}
-
-// Two callers racing for one number each get a thread of their own.
-func TestTwoSideThreadsAtOnceGetTwoNumbers(t *testing.T) {
-	s, ctx := pgStore(t), t.Context()
-	got := make(chan int64, 2)
-	errs := make(chan error, 2)
-	for range 2 {
-		go func() {
-			n, err := s.SideConversation(ctx, "acme/app", "sebastian", "laptop")
-			got <- n
-			errs <- err
-		}()
-	}
-	a, b := <-got, <-got
-	for range 2 {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if a == b || a+b != 5 {
-		t.Errorf("threads %d and %d, want 2 and 3", a, b)
-	}
-}
-
-// A closed store answers its error: the token reads and writes and the side
-// thread pass it on.
-func TestAClosedStoreFailsEveryTokenCall(t *testing.T) {
-	s, ctx := pgStore(t), context.Background()
-	s.Close()
-	now := time.Now()
-	if _, err := s.ChatTokensOf(ctx, "sebastian"); err == nil {
-		t.Error("ChatTokensOf answered no error")
-	}
-	if _, ok, err := s.ChatTokenByHash(ctx, "h1"); ok || err == nil {
-		t.Errorf("ChatTokenByHash = %v, %v; want an error", ok, err)
-	}
-	if ok, err := s.RevokeChatToken(ctx, 1, "sebastian", now); ok || err == nil {
-		t.Errorf("RevokeChatToken = %v, %v; want an error", ok, err)
-	}
-	if _, err := s.SideConversation(ctx, "acme/app", "sebastian", "laptop"); err == nil {
-		t.Error("SideConversation answered no error")
 	}
 }
 

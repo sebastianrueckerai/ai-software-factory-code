@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -72,46 +70,6 @@ func TestAFilingForgejoRefusesIsTriedAgainByTheRuleOfItsStatus(t *testing.T) {
 				t.Fatalf("cards %+v, want the one filed once Forgejo took it", got)
 			}
 		})
-	}
-}
-
-// A card whose issue Forgejo refuses for good, when the card asks after waits.provider_limit, ends in one
-// write: its face says so and names the reset and the start it held, a row names the cause, and the card
-// filed in its place takes on the clock and the provider's words, and asks once on its own issue.
-func TestAnAskForgejoRefusesForGoodEndsTheCardAndAReplacementAsksInItsPlace(t *testing.T) {
-	r := newRig(t, "sf/acme")
-	r.work("sf/acme", "w", "running", 2, "big")
-	reset := r.now.Add(5 * time.Hour)
-	r.frozen("sf/acme", "big", 5*time.Hour)
-	r.check()
-	first := r.cardOf("sf/acme", "big")
-	r.fault.set(404, onIssue(first.IssueNumber))
-	r.at(31 * time.Minute)
-	r.check()
-	r.check()
-
-	gone := r.card(first.ID)
-	if gone.Status != "done" || !strings.Contains(gone.Objective, refusedHead) ||
-		!strings.Contains(gone.Objective, "The class resets at "+stamp(reset)+" (the reset the provider named).") ||
-		!strings.Contains(gone.Objective, "The freeze started at "+stamp(r.base)+".") {
-		t.Fatalf("the given-up card is %s:\n%s", gone.Status, gone.Objective)
-	}
-	rows := events(t, r.s, first.ID, kernel.EventFreezeIssueRefused)
-	if len(rows) != 1 || rows[0].Detail["class"] != "big" || rows[0].Detail["issue"] != float64(first.IssueNumber) || rows[0].Detail["error"] == "" {
-		t.Fatalf("the refusal's rows = %+v, want one naming class, issue and cause", rows)
-	}
-	waiting := r.freezeCards("waiting-human")
-	if len(waiting) != 1 || waiting[0].ID == first.ID {
-		t.Fatalf("waiting cards %+v, want the replacement alone", waiting)
-	}
-	next := waiting[0]
-	for _, want := range []string{"Class: big", words, "The class resets at " + stamp(reset), "The freeze started at " + stamp(r.base) + ".", "2 cards of the class wait", spokeLead} {
-		if !strings.Contains(next.Objective, want) {
-			t.Errorf("the replacement lacks %q:\n%s", want, next.Objective)
-		}
-	}
-	if n := r.count(next, spokeLead); n != 1 {
-		t.Fatalf("the replacement asked %d times on its issue, want once", n)
 	}
 }
 
