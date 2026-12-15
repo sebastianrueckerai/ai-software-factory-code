@@ -175,9 +175,7 @@ func (r *rig) approval(t testing.TB, id int64) factoryd.ApprovalRequest {
 func (r *rig) alerts(t testing.TB, rows ...factoryd.Alert) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := r.pg.DB().ExecContext(ctx, `TRUNCATE alerts`); err != nil {
-		t.Fatal(err)
-	}
+	r.clear(t, false, "alerts")
 	for _, a := range rows {
 		id, err := r.pg.InsertAlert(ctx, a)
 		if err != nil {
@@ -330,8 +328,8 @@ func reviewedCard() factoryd.BoardTask {
 // unless bts name one.
 func (r *rig) replaceCards(t testing.TB, bts ...factoryd.BoardTask) {
 	t.Helper()
+	r.clear(t, false, "tasks")
 	for _, stmt := range []string{
-		`TRUNCATE tasks CASCADE`,
 		`DELETE FROM cases WHERE NOT facts ? 'approval'`,
 		`DELETE FROM events WHERE kind <> 'approval_requested'`,
 	} {
@@ -644,4 +642,23 @@ func (r *rig) sql(t testing.TB, query string, dest any, args ...any) {
 	if err != nil {
 		t.Fatalf("%s: %v", query, err)
 	}
+}
+
+// clear empties tables and every table that refers to them by a foreign
+// key, as TRUNCATE ... CASCADE does, by deletes in one transaction with the
+// foreign keys switched off: far cheaper than a truncate's new files. With
+// restart, their id sequences start at 1 again.
+func (r *rig) clear(t testing.TB, restart bool, tables ...string) {
+	t.Helper()
+	r.sql(t, fmt.Sprintf(`DO $$ DECLARE rel regclass; seq text; BEGIN
+		SET LOCAL session_replication_role = replica;
+		FOR rel IN WITH RECURSIVE c(oid) AS (SELECT unnest('{%s}'::text[])::regclass UNION
+			SELECT k.conrelid FROM pg_constraint k JOIN c ON k.confrelid = c.oid WHERE k.contype = 'f') SELECT oid FROM c LOOP
+			EXECUTE format('DELETE FROM %%s', rel);
+			IF %t THEN
+				FOR seq IN SELECT pg_get_serial_sequence(rel::text, a.attname) FROM pg_attribute a WHERE a.attrelid = rel AND a.attnum > 0 AND NOT a.attisdropped LOOP
+					IF seq IS NOT NULL THEN EXECUTE format('ALTER SEQUENCE %%s RESTART', seq); END IF;
+				END LOOP;
+			END IF;
+		END LOOP; END $$`, strings.Join(tables, ","), restart), nil)
 }

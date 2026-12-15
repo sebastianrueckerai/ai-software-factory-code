@@ -868,7 +868,8 @@ func (r *rig) seedScene(s labScene) string {
 		return highest
 	}
 	r.fg.mu.Unlock()
-	for _, stmt := range []string{`DELETE FROM cases WHERE facts ? 'approval'`, `DELETE FROM events WHERE kind = 'approval_requested'`, `TRUNCATE approval_requests`} {
+	r.clear(r.t, false, "approval_requests")
+	for _, stmt := range []string{`DELETE FROM cases WHERE facts ? 'approval'`, `DELETE FROM events WHERE kind = 'approval_requested'`} {
 		if _, err := r.pg.DB().Exec(stmt); err != nil {
 			panic(err)
 		}
@@ -893,9 +894,7 @@ func (r *rig) seedScene(s labScene) string {
 	// the store answers a card's newest event by its id: the rows go in
 	// oldest first
 	slices.SortStableFunc(s.events, func(a, b kernel.Event) int { return a.At.Compare(b.At) })
-	if _, err := r.pg.DB().Exec(`TRUNCATE events RESTART IDENTITY`); err != nil {
-		panic(err)
-	}
+	r.clear(r.t, true, "events")
 	for _, e := range s.events {
 		e.Repository = repository
 		if _, err := r.pg.Record(context.Background(), e); err != nil {
@@ -2109,7 +2108,8 @@ func roomChatScene(now time.Time) labScene {
 func (r *rig) seedStore(s labScene) (askRows func()) {
 	t := r.t
 	ctx := context.Background()
-	for _, stmt := range []string{`TRUNCATE tasks CASCADE`, `DELETE FROM cases`, `TRUNCATE chain_runs`,
+	r.clear(t, false, "tasks", "chain_runs")
+	for _, stmt := range []string{`DELETE FROM cases`,
 		`DELETE FROM events WHERE kind IN ('question_asked', 'analysis_attached')`} {
 		if _, err := r.pg.DB().ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
@@ -2285,7 +2285,7 @@ func (r *rig) seedChat(s labScene, project labProject) {
 	ctx := context.Background()
 	now := time.Now()
 	repository, login := project.Repository, project.Login
-	r.sql(t, `TRUNCATE chat_messages, chat_conversations, chat_seen, chat_proposals, chat_attachments, chat_open_questions, chat_tokens, chat_watches, chat_timers RESTART IDENTITY`, nil)
+	r.clear(t, true, "chat_messages", "chat_conversations", "chat_seen", "chat_proposals", "chat_attachments", "chat_open_questions", "chat_tokens", "chat_watches", "chat_timers")
 	for _, m := range s.chat {
 		m.Conversation = cmp.Or(m.Conversation, 1)
 		id, err := r.pg.AddChatMessage(ctx, repository, login, m)
