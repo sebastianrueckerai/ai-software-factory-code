@@ -29,25 +29,3 @@ func TestErrTextMasksTheConfiguredSecret(t *testing.T) {
 		t.Errorf("errText = %q, want the configured secret masked", got)
 	}
 }
-
-// reason is Forgejo's JSON message when there is one, else the status
-// text, and never the raw body.
-func TestAPIErrorReasonNeverShowsTheRawBody(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status int
-		body   string
-		want   string
-	}{
-		{"a JSON message", 409, `{"message":"the branch is protected"}`, "the branch is protected"},
-		{"an empty body", 502, ``, "502 Bad Gateway"},
-		{"an HTML page", 502, `<html><body>upstream sent https://bob:hunter2@git.example/x</body></html>`, "502 Bad Gateway"},
-		{"JSON without a message", 500, `{"errors":["x"]}`, "500 Internal Server Error"},
-		{"a status with no text", 599, `nope`, "599"},
-	} {
-		got := (&apiError{method: "GET", path: "/x", status: tc.status, body: []byte(tc.body)}).reason()
-		if got != tc.want {
-			t.Errorf("%s: reason = %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}

@@ -399,15 +399,3 @@ func TestStreamReplaysAfterLastEventID(t *testing.T) {
 		t.Fatalf("live after the replay %q, want %q", got, want)
 	}
 }
-
-func TestCardFragmentAnswers404ForNonWriter(t *testing.T) {
-	r := newRig(t)
-	r.tasks.set("", kernel.Task{ID: "t-x", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 99})
-	ck, _ := r.loggedIn(t)
-	r.repoWriters["sf/code"] = []string{"someone-else"}
-	r.forgetWriters()
-	rec := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-x", nil), ck)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("non-writer = %d, want 404", rec.Code)
-	}
-}

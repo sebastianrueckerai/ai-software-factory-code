@@ -23,21 +23,6 @@ func askedQuestions() []factoryd.PlanQuestion {
 	}
 }
 
-// batchAnswerRig is the reads rig with plan t-p #20 waiting on a human at
-// revision 1, whose two questions are open and which holds its pending
-// plan request.
-func batchAnswerRig(t *testing.T) (*rig, *chatGateway) {
-	t.Helper()
-	r, g := newReadsRig(t)
-	r.tasks.mu.Lock()
-	defer r.tasks.mu.Unlock()
-	r.tasks.tasks[slices.IndexFunc(r.tasks.tasks, func(k factoryd.BoardTask) bool { return k.ID == "t-p" })].Status = "waiting-human"
-	r.tasks.questions = map[string][]factoryd.PlanQuestion{"t-p 1": askedQuestions()}
-	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 30, Kind: factoryd.ApprovalPlan, TaskID: "t-p", Project: "sf/code",
-		Status: "pending", Spec: []byte(`{"revision":1,"sha256":"5e1f"}`)})
-	return r, g
-}
-
 // chatTurnOf is the member's turn on the chat project, as the route builds
 // it; its stream events land in events.
 func (r *rig) chatTurnOf(t *testing.T, s *session, events *[]string) *turn {

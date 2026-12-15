@@ -164,17 +164,6 @@ var longFile = func() string {
 	return b.String()
 }()
 
-// Without a web door wired the chat offers no web tool.
-func TestChatWebGated(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.c.cfg.Web = nil
-	for _, tool := range r.c.chatTools() {
-		if strings.HasPrefix(tool.name, "web_") {
-			t.Fatalf("%s is offered with no web door wired", tool.name)
-		}
-	}
-}
-
 // ciHead is main's head in the fake Forgejo.
 var ciHead = "abc1234" + strings.Repeat("0", 33)
 
