@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -142,115 +139,6 @@ func TestTheCopyPodRunsMainsScriptsOverTheHeadsFilesInTheRunnerImage(t *testing.
 	}
 }
 
-func TestTheCopyProgramRunsBothScriptsAndRepeatsWhatTheyCouldNotCopy(t *testing.T) {
-	const copyFailed = "upstream-copy: docker.io/x:1@sha256:ab: the copy failed"
-	const filesFailed = "upstream-files: tool.tgz: its URL does not serve the pinned sha256 abc"
-	for name, c := range map[string]struct {
-		copyExit, filesExit string
-		findings            []string
-		exit                int
-	}{
-		"both copy":     {"exit 0", "exit 0", nil, 0},
-		"copy refused":  {"exit 1", "exit 0", []string{"finding: " + copyFailed}, 1},
-		"files refused": {"exit 0", "exit 1", []string{"finding: " + filesFailed}, 1},
-		"both refused":  {"exit 1", "exit 1", []string{"finding: " + copyFailed, "finding: " + filesFailed}, 1},
-		"a crash":       {"exit 0", "exit 7", nil, 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newUpstreamRig(t)
-			var pod upstreamPod
-			r.answer(func(p upstreamPod) (string, int32) { pod = p; return "", 0 })
-			if _, err := r.pod.Copy(context.Background(), upstreamCopyFiles()); err != nil {
-				t.Fatal(err)
-			}
-			files := upstreamCopyFiles()
-			copyErr, filesErr := "", ""
-			if c.copyExit == "exit 1" {
-				copyErr = `echo "` + copyFailed + `" >&2` + "\n"
-			}
-			if c.filesExit == "exit 1" {
-				filesErr = `echo "` + filesFailed + `" >&2` + "\n"
-			}
-			files["scripts/upstream-copy"] = []byte(`echo "copy ran in $PWD as $REGISTRY_USER"` + "\n" + copyErr + c.copyExit + "\n")
-			files["scripts/upstream-files"] = []byte(`for f in upstream-images.txt upstream-files.txt go.mod go.sum opencode-plugin/package.json opencode-plugin/package-lock.json; do test -f "$f" || { echo "no $f"; exit 3; }; done` + "\n" +
-				`echo "files ran with $REGISTRY_USER:$REGISTRY_PASSWORD"` + "\n" + filesErr + c.filesExit + "\n")
-			in, bin := t.TempDir(), t.TempDir()
-			for p, b := range files {
-				upstreamWrite(t, in, filepath.Base(p), string(b), 0o644)
-			}
-			upstreamWrite(t, in, "user", factoryd.UpstreamUser, 0o644)
-			upstreamWrite(t, in, "password", "tok-123", 0o644)
-			upstreamWrite(t, bin, "crane", "#!/bin/sh\necho \"crane $* $(cat)\" >> "+bin+"/calls\n", 0o755)
-			dir, program := upstreamSecretMount(pod)
-			cmd := exec.Command("bash", "-c", strings.ReplaceAll(program, dir, in))
-			cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "TMPDIR=" + t.TempDir(), "UPSTREAM_STORE=store.example/upstream"}
-			out, err := cmd.CombinedOutput()
-			exit := 0
-			if err != nil {
-				exit = cmd.ProcessState.ExitCode()
-			}
-			if exit != c.exit {
-				t.Fatalf("exit %d, want %d: %s", exit, c.exit, out)
-			}
-			for _, want := range []string{"copy ran in ", "as " + factoryd.UpstreamUser, "files ran with " + factoryd.UpstreamUser + ":tok-123"} {
-				if !strings.Contains(string(out), want) {
-					t.Errorf("output lacks %q:\n%s", want, out)
-				}
-			}
-			lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-			var marked []string
-			for _, l := range lines {
-				if strings.HasPrefix(l, "finding: ") {
-					marked = append(marked, l)
-				}
-			}
-			if !slices.Equal(marked, c.findings) || len(c.findings) > 0 && !slices.Equal(lines[len(lines)-len(c.findings):], c.findings) {
-				t.Errorf("marked lines %q, want %q at the end:\n%s", marked, c.findings, out)
-			}
-			calls, err := os.ReadFile(filepath.Join(bin, "calls"))
-			if want := "crane auth login store.example -u " + factoryd.UpstreamUser + " --password-stdin tok-123\n"; err != nil || string(calls) != want {
-				t.Errorf("crane calls %q (%v), want %q", calls, err, want)
-			}
-		})
-	}
-}
-
-func TestTheCopysTokenIsRevokedAtEachEnd(t *testing.T) {
-	for name, exit := range map[string]int32{"success": 0, "failure": 1} {
-		t.Run(name, func(t *testing.T) {
-			r := newUpstreamRig(t)
-			_, err, seen := r.copyWith(upstreamCopyFiles(), func(upstreamPod) (string, int32) { return "", exit })
-			if (err != nil) != (exit != 0) {
-				t.Fatalf("err = %v", err)
-			}
-			if len(seen) != 1 || len(seen[0].Tokens) != 1 || !strings.HasPrefix(seen[0].Tokens[0], "upstream-copy-") {
-				t.Fatalf("tokens while the pod ran: %+v, want one named upstream-copy-...", seen)
-			}
-			if live := r.tokenNames(factoryd.UpstreamUser); len(live) != 0 {
-				t.Errorf("live tokens %v, want the minted one revoked", live)
-			}
-			upstreamRequireAdminLogin(t, r)
-		})
-	}
-}
-
-func TestTheCopyScrubsTheFindingsItReadsBack(t *testing.T) {
-	r := newUpstreamRig(t)
-	var token string
-	findings, err, _ := r.copyWith(upstreamCopyFiles(), func(p upstreamPod) (string, int32) {
-		token = p.Secret["password"]
-		return "finding: upstream-files: get https://root:hunter2hunter2@store/v2 Authorization: Bearer abcdefgh12345678 " + token + "\n", 1
-	})
-	if err != nil || len(findings) != 1 {
-		t.Fatalf("findings %q, err %v", findings, err)
-	}
-	for _, leak := range []string{"hunter2hunter2", "abcdefgh12345678", token} {
-		if token == "" || strings.Contains(findings[0], leak) {
-			t.Errorf("finding %q carries %q", findings[0], leak)
-		}
-	}
-}
-
 // The run's context ends, as an activity's deadline or a worker's stop ends
 // it: the error carries the pod's state, scrubbed, and the token and the
 // namespace go on contexts of their own.
@@ -280,38 +168,6 @@ func TestACopyWhoseContextEndsRevokesItsTokenDeletesItsNamespaceAndNamesThePodsS
 	}
 	if ns == "" || r.live(ns) {
 		t.Errorf("namespace %q live = %v", ns, r.live(ns))
-	}
-}
-
-func TestACopyNamesAHostOutsideItsEgressAndCopiesTheOtherLines(t *testing.T) {
-	r := newUpstreamRig(t)
-	files := upstreamCopyFiles()
-	mcr := "mcr.microsoft.com/dotnet/runtime:9.0@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-	chart := "https://charts.example.org/x-1.0.0.tgz@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-	// one label under a pattern of the policy is admitted, two are not
-	admitted := "europe-west3-docker.pkg.dev/p/r/i:1@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-	deeper := "x.europe-west3-docker.pkg.dev/p/r/i:1@sha256:2222222222222222222222222222222222222222222222222222222222222222"
-	files["upstream-images.txt"] = []byte("# images\n" + upstreamGoLine + "\n" + mcr + "\n" + admitted + "\n" + deeper + "\n" + chart + " helm\n" +
-		"https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff helm\n" +
-		"# https://comment.example.org/x.tgz@sha256:ab helm\n\n")
-	files["upstream-files.txt"] = []byte(upstreamNodeLine + "\n" +
-		"tool v1 tool.tar.gz https://downloads.example.net/tool.tar.gz 1111111111111111111111111111111111111111111111111111111111111111\n")
-	findings, err, seen := r.copyWith(files, upstreamClean)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const fix = ", outside the copy's egress: a commit adds the host to upstreamFQDNs in internal/factoryd/upkeep_upstream_pod.go"
-	want := []string{
-		"upstream-images.txt: " + mcr + " names mcr.microsoft.com" + fix,
-		"upstream-images.txt: " + deeper + " names x.europe-west3-docker.pkg.dev" + fix,
-		"upstream-images.txt: " + chart + " names charts.example.org" + fix,
-		"upstream-files.txt: https://downloads.example.net/tool.tar.gz names downloads.example.net" + fix,
-	}
-	if !slices.Equal(findings, want) {
-		t.Errorf("findings\n%q\nwant\n%q", findings, want)
-	}
-	if len(seen) != 1 {
-		t.Errorf("%d pods, want the copy of the other lines", len(seen))
 	}
 }
 

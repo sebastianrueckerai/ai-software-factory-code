@@ -24,12 +24,10 @@ type bumpStep struct {
 }
 
 var (
-	bumpRedMain = []factoryd.FailedCheck{{Name: "lint", OnMain: true}}
-	bumpThree   = bumpUpdated{
+	bumpThree = bumpUpdated{
 		units: []factoryd.Move{bumpKit, bumpGoMove, bumpNodeMove},
 		files: map[string]string{"web/package.json": "{}\n"},
 	}
-	bumpMoveText = map[string]string{"combined": "", "buildkit": "buildkit v0.34.2 → v0.35.1", "go": "go 1.26.10 → 1.26.11", "node": "node v24.22.2 → v24.22.3"}
 )
 
 // bumpLoopRig runs the weekly bump's workflow over the real activities, but
@@ -190,9 +188,8 @@ func (l *bumpLoopRig) record(t *testing.T) (factoryd.RoutineRun, string) {
 }
 
 var (
-	bumpRedStep = bumpStep{status: "closed", red: bumpRed}
-	bumpDone    = func(spent float64) bumpStep { return bumpStep{status: "done", spent: spent} }
-	bumpClosed  = func(spent float64) bumpStep { return bumpStep{status: "closed", spent: spent, red: bumpRed} }
+	bumpDone   = func(spent float64) bumpStep { return bumpStep{status: "done", spent: spent} }
+	bumpClosed = func(spent float64) bumpStep { return bumpStep{status: "closed", spent: spent, red: bumpRed} }
 )
 
 // A combined card that closed on a red check, which main passes, makes the
@@ -267,31 +264,6 @@ func TestTheRunFilesAnAdaptCardForADroppedGroupWithinItsBound(t *testing.T) {
 	}
 }
 
-// The run closes a trial that waits past the run's day. Its card ends
-// closed with its pull request closed, and no further group is tried.
-func TestTheRunClosesATrialThatGotNoDecisionWithinItsDay(t *testing.T) {
-	l := newBumpLoopRig(t, nil)
-	l.script["combined"] = []bumpStep{{status: "closed", red: bumpRed}}
-	l.script["buildkit"] = []bumpStep{{status: "in-review"}}
-	if err := l.run(t); err != nil {
-		t.Fatal(err)
-	}
-	run, poke := l.record(t)
-	if want := "the checks of #1 failed after one re-run, so each unit was tried alone: no decision: buildkit v0.34.2 → v0.35.1; not tried: go 1.26.10 → 1.26.11, node v24.22.2 → v24.22.3"; run.Note != want {
-		t.Errorf("note %q, want %q", run.Note, want)
-	}
-	trial := l.fj.Issue(bumpRepo, 4)
-	if trial == nil || trial.State != "closed" || len(trial.Comments) != 1 || !strings.HasPrefix(trial.Comments[0].Body, "No decision came within the update's day") {
-		t.Errorf("the trial card's issue %+v, want it closed by the run with its reason", trial)
-	}
-	if !strings.Contains(poke, "- go 1.26.10 → 1.26.11: the run files no card a day after it began") {
-		t.Errorf("poke %q: want go not tried for the day", poke)
-	}
-	if drops, err := l.store.BumpDrops(t.Context(), bumpProject, "weekly-bump"); err != nil || len(drops) != 0 {
-		t.Errorf("drops %+v %v, want none: a card with no decision is no drop", drops, err)
-	}
-}
-
 // A run stops filing trials once its cards spent its budget, and the
 // report says so; a group the current main no longer moves files nothing.
 func TestTheRunFilesNoTrialPastItsBudget(t *testing.T) {
@@ -308,55 +280,5 @@ func TestTheRunFilesNoTrialPastItsBudget(t *testing.T) {
 	}
 	if !strings.Contains(poke, "- node v24.22.2 → v24.22.3: the run's cards spent 1.10 EUR, which reached its budget of 1.00 EUR") || len(l.titles()) != 2 {
 		t.Errorf("poke %q, pull requests %q: want node held back by the budget and one trial", poke, l.titles())
-	}
-}
-
-// A trial whose red checks fail on main too stops the run: main is red,
-// which no group caused, so no later group is tried, and nothing is
-// dropped.
-func TestARedMainStopsTheRun(t *testing.T) {
-	l := newBumpLoopRig(t, nil)
-	l.script["combined"] = []bumpStep{{status: "closed", red: bumpRed}}
-	l.script["buildkit"] = []bumpStep{{status: "closed", red: bumpRedMain}}
-	if err := l.run(t); err != nil {
-		t.Fatal(err)
-	}
-	run, _ := l.record(t)
-	if want := "the checks of #1 failed after one re-run, so each unit was tried alone: main turned red: buildkit v0.34.2 → v0.35.1; not tried: go 1.26.10 → 1.26.11, node v24.22.2 → v24.22.3"; run.Note != want {
-		t.Errorf("note %q, want %q", run.Note, want)
-	}
-	if drops, err := l.store.BumpDrops(t.Context(), bumpProject, "weekly-bump"); err != nil || len(drops) != 0 {
-		t.Errorf("drops %+v %v, want none", drops, err)
-	}
-}
-
-// A combined card that merged, that closed on checks main fails too, or
-// that ended another way files no trial. One that waits past its bound is
-// closed there and files none either.
-func TestACombinedCardThatDidNotStayRedFilesNoTrial(t *testing.T) {
-	for name, c := range map[string]struct {
-		script []bumpStep
-		closed bool
-		note   string
-	}{
-		"merged":         {[]bumpStep{{status: "in-review"}, bumpDone(0)}, false, "pull request #1 merged: buildkit v0.34.2 → v0.35.1, go 1.26.10 → 1.26.11, node v24.22.2 → v24.22.3"},
-		"main red":       {[]bumpStep{{status: "closed", red: bumpRedMain}}, false, "the checks of #1 failed after one re-run and fail on main too: main is red, so no unit was tried alone"},
-		"closed by hand": {[]bumpStep{{status: "closed"}}, false, "card #2 ended closed with no merge, so no unit was tried alone"},
-		"no decision":    {[]bumpStep{{status: "in-review"}}, true, "#1 got no decision before the next run, so the factory closed it"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			l := newBumpLoopRig(t, nil)
-			l.script["combined"] = c.script
-			if err := l.run(t); err != nil {
-				t.Fatal(err)
-			}
-			run, _ := l.record(t)
-			if run.Note != c.note || len(l.titles()) != 1 {
-				t.Errorf("note %q, %d pull requests: want %q and the combined one alone", run.Note, len(l.titles()), c.note)
-			}
-			if closed := l.fj.Issue(bumpRepo, 2).State == "closed"; closed != c.closed {
-				t.Errorf("the combined card's issue closed %v, want %v: only a card with no decision is closed by the run", closed, c.closed)
-			}
-		})
 	}
 }

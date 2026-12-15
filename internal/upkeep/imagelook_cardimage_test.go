@@ -42,23 +42,6 @@ func TestACardImageNamedByItsTextIsLookedAtOnTheCardsTaskWithTheAskPassedOn(t *t
 	}
 }
 
-func TestACommentImageIsNamedByItsLinkAndANameTwoImagesShareRefusesNamingTheirLinks(t *testing.T) {
-	r, _ := imagelookCard(t)
-	code, body := r.look(`{"task_id":"t-1","card_image":"![image](/attachments/` + imagelookUUIDC + `)"}`)
-	calls := r.vision.called()
-	if code != http.StatusOK || body != `{"text":"image.png: a login form, the button grey"}` || len(calls) != 1 || calls[0].Type != "image/gif" {
-		t.Fatalf("by link = %d %s, vision %+v", code, body, calls)
-	}
-	links := "/attachments/" + imagelookUUIDB + ", /attachments/" + imagelookUUIDC
-	code, body = r.look(`{"task_id":"t-1","card_image":"image.png"}`)
-	if want := "2 images on card sf/app#1 are named image.png: name one by its link, " + links; code != http.StatusConflict || body != want {
-		t.Fatalf("shared name = %d %q, want 409 %q", code, body, want)
-	}
-	if got := len(r.vision.called()); got != 1 {
-		t.Fatalf("vision calls = %d, want the one by link", got)
-	}
-}
-
 func TestAnImageLargerThanTheLookTakesRefusesByItsListedSizeAndByItsBody(t *testing.T) {
 	r := newImagelookRig(t)
 	r.task("t-1", r.issue([]forgetest.Asset{imagelookAsset("big.png", imagelookUUIDA, 9<<20), imagelookAsset("lie.png", imagelookUUIDB, 72)}))

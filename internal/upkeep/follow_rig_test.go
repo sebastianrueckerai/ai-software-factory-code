@@ -14,10 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
-
-	"go.temporal.io/sdk/activity"
-	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -30,6 +28,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
+	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
 )
 
 const (
@@ -70,14 +71,6 @@ func followBehind() map[string]string {
 	files := followLists()
 	files[followLitellm] = followLitellmAt("1.102.4", "0")
 	files[followCache] = followRegistryAt("0")
-	return files
-}
-
-// followCurrent is the tree with nothing behind the lists.
-func followCurrent() map[string]string {
-	files := followLists()
-	files[followLitellm] = followLitellmAt("1.108.17", "d")
-	files[followCache] = followRegistryAt("8")
 	return files
 }
 
@@ -358,25 +351,6 @@ func (r *followRig) report(sha string, statuses ...followStatus) {
 	}
 }
 
-// lack makes the store answer 404 at path, answer makes it answer code,
-// restore ends both.
-func (r *followRig) lack(path string) { r.answer(path, http.StatusNotFound) }
-
-func (r *followRig) restore(path string) { r.fj.Unhandle(path) }
-
-func (r *followRig) answer(path string, code int) { r.fj.Fail(path, code, "") }
-
-// reads are the requests the store has had, as "METHOD path".
-func (r *followRig) reads() []string {
-	var out []string
-	for _, q := range r.fj.Requests() {
-		if strings.HasPrefix(q.Path, "/v2/upstream/") || strings.HasPrefix(q.Path, "/api/packages/upstream/") {
-			out = append(out, q.Method+" "+q.Path)
-		}
-	}
-	return out
-}
-
 func (r *followRig) setProbe(failing ...string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -401,12 +375,6 @@ func (m *followMoves) fail(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.failing = err
-}
-
-func (m *followMoves) hold(in *factoryd.FollowMoveInput) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.running = in
 }
 
 // lastRun is the newest run row of the follow routine.
@@ -497,33 +465,88 @@ func (r *followRig) statuses(move, back []followStatus) {
 	r.moveStatus, r.returnStatus = move, back
 }
 
-// setTree commits files on main: the tree that the forge archives for main from now on.
-func (r *followRig) setTree(files map[string]string) {
-	r.fj.Commit(followRepo, "main", "the lists move", files)
+// followJudgeFlow runs the judgment's activity under the timeout the move's
+// workflow gives it.
+func followJudgeFlow(ctx workflow.Context, in factoryd.FollowMoveInput, landed factoryd.FollowLanded) (factoryd.FollowVerdict, error) {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: 2 * time.Hour, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 1}})
+	var v factoryd.FollowVerdict
+	err := workflow.ExecuteActivity(ctx, factoryd.ActivityFollowJudge, in, landed).Get(ctx, &v)
+	return v, err
 }
 
-// runAsActivity is a run inside an activity, as Temporal runs it: the waits
-// of the pass need an activity's context.
-func (r *followRig) runAsActivity(t *testing.T, trigger string) factoryd.RoutineRunResult {
+// followBubble runs body in a bubble of fake time: the waits of a move cost
+// no real time.
+func followBubble(t *testing.T, body func(t *testing.T)) {
 	t.Helper()
-	var ts testsuite.WorkflowTestSuite
-	env := ts.NewTestActivityEnvironment()
-	env.RegisterActivityWithOptions(r.runner.RoutineRun, activity.RegisterOptions{Name: factoryd.ActivityRoutineRun})
-	val, err := env.ExecuteActivity(factoryd.ActivityRoutineRun, factoryd.RoutineRunInput{Project: followProject, Routine: "follow", Trigger: trigger, Due: time.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var res factoryd.RoutineRunResult
-	if err := val.Get(&res); err != nil {
-		t.Fatal(err)
-	}
-	return res
+	synctest.Test(t, body)
 }
 
-// whenMerged runs hook after each merge of a pull request, once Flux's
-// statuses stand on its merge commit.
-func (r *followRig) whenMerged(hook func(pr forge.PullRequestRef)) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.onMerge = hook
+func followEnv(r *followRig) *testsuite.TestWorkflowEnvironment {
+	var ts testsuite.WorkflowTestSuite
+	env := ts.NewTestWorkflowEnvironment()
+	env.SetTestTimeout(30 * 24 * time.Hour)
+	r.runner.RegisterActivities(env)
+	return env
+}
+
+// followMove runs the move's workflow for in to its end. A human's act runs
+// at 90 s of the workflow's time.
+func followMove(t *testing.T, r *followRig, in factoryd.FollowMoveInput, human ...func()) {
+	t.Helper()
+	followBubble(t, func(t *testing.T) {
+		env := followEnv(r)
+		for _, act := range human {
+			env.RegisterDelayedCallback(act, 90*time.Second)
+		}
+		env.RegisterWorkflowWithOptions(factoryd.FollowMoveWorkflow, workflow.RegisterOptions{Name: "FollowMove"})
+		env.ExecuteWorkflow("FollowMove", in)
+		if !env.IsWorkflowCompleted() || env.GetWorkflowError() != nil {
+			t.Fatalf("completed %v, err %v", env.IsWorkflowCompleted(), env.GetWorkflowError())
+		}
+	})
+}
+
+// followLand merges the move's pull request and answers the merge.
+func followLand(t *testing.T, r *followRig, in factoryd.FollowMoveInput) factoryd.FollowLanded {
+	t.Helper()
+	r.report(in.Head, followStatus{followCheck, "success", ""})
+	landed, err := r.runner.FollowLand(context.Background(), in)
+	if err != nil || landed.Why != "" {
+		t.Fatalf("landed = %+v, %v", landed, err)
+	}
+	return landed
+}
+
+// followJudge merges the move's pull request and judges the merge, both in
+// one bubble of fake time. during runs between them, once the merge stands.
+func followJudge(t *testing.T, r *followRig, in factoryd.FollowMoveInput, during func(landed factoryd.FollowLanded)) (v factoryd.FollowVerdict, landed factoryd.FollowLanded) {
+	t.Helper()
+	followBubble(t, func(t *testing.T) {
+		landed = followLand(t, r, in)
+		if during != nil {
+			during(landed)
+		}
+		env := followEnv(r)
+		env.RegisterWorkflow(followJudgeFlow)
+		env.ExecuteWorkflow(followJudgeFlow, in, landed)
+		if err := env.GetWorkflowError(); err != nil {
+			t.Fatal(err)
+		}
+		if err := env.GetWorkflowResult(&v); err != nil {
+			t.Fatal(err)
+		}
+	})
+	return v, landed
+}
+
+// followOpened is a rig whose first run opened the pull request of the move.
+func followOpened(t *testing.T, files map[string]string) (*followRig, factoryd.FollowMoveInput) {
+	t.Helper()
+	r := newFollowRig(t, files)
+	r.mustRun("cron")
+	started := r.moves.Started()
+	if len(started) != 1 {
+		t.Fatalf("the pass started %v", started)
+	}
+	return r, started[0]
 }

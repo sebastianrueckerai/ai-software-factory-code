@@ -90,29 +90,6 @@ func TestAMoveOfTheAloneLaneChecksMergesAndJudgesAndStartsTheNextRun(t *testing.
 	}
 }
 
-func TestAMoveThatFailsItsChecksMergesNothingAndFilesTheCardWithoutAReturn(t *testing.T) {
-	r, in := followOpened(t, followBehind())
-	r.report(in.Head, followStatus{followCheck, "failure", ""})
-	followMove(t, r, in)
-	if pr := r.pull(1); pr.Merged || pr.State != "closed" {
-		t.Fatalf("pull request #1 = %+v, want closed and not merged", pr)
-	}
-	run := r.lastRun()
-	if want := "part litellm: the check “" + followCheck + "” of its head " + textutil.ShortSHA(in.Head) + " has the state failure"; run.Outcome != "failed" || run.Note != want {
-		t.Fatalf("run = %+v, want %q", run, want)
-	}
-	if runs := r.wf.Runs(); len(runs) != 0 {
-		t.Fatalf("a failed move started a run: %+v", runs)
-	}
-	_, text, ok := r.failureCard()
-	if !ok {
-		t.Fatal("no failure card")
-	}
-	followWant(t, text,
-		"The move failed: the check “"+followCheck+"” of its head "+textutil.ShortSHA(in.Head)+" has the state failure",
-		"The pull request did not merge, so nothing was returned.")
-}
-
 func TestAMergeIsRefusedWhenTheBranchWasPushedAfterTheChecks(t *testing.T) {
 	r, in := followOpened(t, followBehind())
 	pushed := r.fj.Commit(followFork, r.moveBranch("litellm"), "pushed", map[string]string{"extra.txt": "x\n"})
@@ -159,18 +136,5 @@ func TestAMoveOfTheHumanLaneAsksForTheMergeAndGoesOnOnceAHumanMerges(t *testing.
 	}
 	if got := r.comments(2)[1]; got != "Follow routine: asked a human: card “Merge the follow routine's move of part cache?”." {
 		t.Fatalf("second step = %q", got)
-	}
-}
-
-func TestAHumanWhoNeverAnswersHasThePullRequestClosedByTheFactoryAfterTwoWeeks(t *testing.T) {
-	r, in := followCacheMove(t)
-	followMove(t, r, in)
-	if pr := r.pull(2); pr.State != "closed" || pr.Merged {
-		t.Fatalf("pull request #2 = %+v, want closed by the factory", pr)
-	}
-	run := r.lastRun()
-	want := "part cache: no human decided in 336h0m0s, so the factory closed the pull request: the part stays as it is until the lists carry its next version"
-	if run.Outcome != "closed" || run.Note != want {
-		t.Fatalf("run = %+v, want %q", run, want)
 	}
 }

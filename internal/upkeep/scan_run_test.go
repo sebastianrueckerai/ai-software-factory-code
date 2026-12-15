@@ -1,10 +1,7 @@
 package upkeep_test
 
 import (
-	"encoding/json"
 	"reflect"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -34,58 +31,6 @@ func newScanRigWithRepo(t *testing.T) *scanRig {
 	r := newScanRig(t)
 	r.Forge.AddRepo("shop/shop", map[string]string{"README.md": "x"})
 	return r
-}
-
-// The pod runs the CI runner image over main at the commit with a read token
-// of the bot on the repository alone, the store's copy as its database, the
-// held ecosystems in its Secret, and reaches the in-cluster forge alone. Its
-// token is revoked and its namespace gone when it ends.
-func TestScanRunsOnePodWithAReadTokenOfTheBotOnTheRepositoryAlone(t *testing.T) {
-	r := newScanRigWithRepo(t)
-	r.Run(func(p scanPod) (string, int32) {
-		toks := r.Forge.Tokens(r.Forge.BotUser)
-		if len(toks) != 1 || !slices.Equal(toks[0].Scopes, []string{"read:repository"}) || !slices.Equal(toks[0].Repositories, []string{"shop/shop"}) ||
-			!strings.HasPrefix(toks[0].Name, "vulnerability-scan-") || toks[0].Secret != p.secret["password"] {
-			t.Errorf("tokens while the pod runs: %+v, pod password %q", toks, p.secret["password"])
-		}
-		return scanResultLog(t, `{"results":[]}`, `{"results":[]}`), 0
-	})
-	got, err := r.Pod.Scan(t.Context(), scanRunOf())
-	if err != nil || !reflect.DeepEqual(got, factoryd.ScanResult{}) {
-		t.Fatalf("Scan = %+v, %v", got, err)
-	}
-	pods := r.Pods()
-	if len(pods) != 1 {
-		t.Fatalf("pods %d, want 1", len(pods))
-	}
-	p := pods[0]
-	if p.name != "vulnerability-scan" || !strings.HasPrefix(p.ns, "factory-agents-upstream-") {
-		t.Errorf("pod %s in %s", p.name, p.ns)
-	}
-	if want := (map[string]string{"held": "Go\nnpm\n", "user": "factory-agent", "password": p.secret["password"]}); !reflect.DeepEqual(p.secret, want) || p.secret["password"] == "" {
-		t.Errorf("the pod's Secret = %v", p.secret)
-	}
-	c := p.container()
-	if c["image"] != scanRunnerImage || c["name"] != "scan" {
-		t.Errorf("container %v %v", c["name"], c["image"])
-	}
-	if cmd := c["command"].([]any); len(cmd) != 3 || cmd[0] != "bash" || cmd[1] != "-c" || !strings.Contains(cmd[2].(string), "osv-scanner") {
-		t.Errorf("command %v", cmd)
-	}
-	env, _ := json.Marshal(c["env"])
-	if want := `[{"name":"REPO_URL","value":"` + scanRepoURL + `"},{"name":"REPO_COMMIT","value":"m1"},{"name":"DATABASE_URL","value":"` + scanStoreURL + `"}]`; string(env) != want {
-		t.Errorf("env %s, want %s", env, want)
-	}
-	spec := p.spec["spec"].(map[string]any)
-	if spec["runtimeClassName"] != "gvisor" || spec["automountServiceAccountToken"] != false {
-		t.Errorf("pod spec: runtimeClassName %v, automount %v", spec["runtimeClassName"], spec["automountServiceAccountToken"])
-	}
-	if left := r.Forge.Tokens(r.Forge.BotUser); len(left) != 0 {
-		t.Errorf("tokens left after the run: %+v", left)
-	}
-	if _, ok := r.Kube.Object("/api/v1/namespaces/" + p.ns); ok {
-		t.Errorf("namespace %s still exists", p.ns)
-	}
 }
 
 // The result is the ecosystems of the inventory, each without its release

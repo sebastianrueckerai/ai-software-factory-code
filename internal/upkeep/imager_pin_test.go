@@ -1,6 +1,9 @@
 package upkeep_test
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,14 +21,6 @@ const (
 )
 
 func imagerSHA(c byte) string { return "sha256:" + strings.Repeat(string(c), 64) }
-
-// imagerPinned is a project file edit that pins demo-app's default image at
-// its desired key, among comments, and an image images.yaml does not declare.
-func imagerPinned(main map[string]string) {
-	main[imagerDemoFile] = strings.Replace(main[imagerDemoFile], "merge_rule: human\n",
-		"merge_rule: human\n# the pins: factoryd's\nimages:\n  default:\n    digest: "+imagerSHA('d')+"\n    key: "+imagerKeyDefault+"\n    tools:\n      - jq\n"+
-			"  old:\n    digest: "+imagerSHA('e')+"\n    key: k-"+strings.Repeat("0", 24)+"\n    tools:\n      - make\n    egress:\n      - old.example.org\n", 1)
-}
 
 // imagerBothPinned pins demo-app's default and browser images at their
 // desired keys.
@@ -87,42 +82,23 @@ func TestImagerPinsReadyImagesThroughOnePullRequest(t *testing.T) {
 	})
 }
 
-// A pinned name images.yaml no longer declares leaves the block with every
-// other byte kept. Once the file is gone the whole block leaves, written in
-// place on the open pull request.
-func TestImagerDropsAnUndeclaredPin(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages, Edit: imagerPinned}, func(r *imagerRig) {
-		t := r.T
-		digest := imagerSHA('d')
-		before := r.File(imagerInfra, "main", imagerDemoFile)
-		r.Pass()
-
-		head, tail, _ := strings.Cut(before, "# the pins: factoryd's\nimages:\n")
-		_, tail, _ = strings.Cut(tail, "      - old.example.org\n")
-		if !strings.HasPrefix(tail, "objects: factory\n") {
-			t.Fatalf("the fixture moved: %q", tail)
-		}
-		want := head + "# the pins: factoryd's\nimages:\n  default:\n    digest: " + digest + "\n    key: " + imagerKeyDefault + "\n    tools:\n      - jq\n" + tail
-		if got := r.File(imagerFork, imagerPinBranch, imagerDemoFile); got != want {
-			t.Fatalf("the branch's project file:\n%s\nwant:\n%s", got, want)
-		}
-		if got := r.Dispatches(); len(got) != 0 {
-			t.Fatalf("dispatches %q: default is built", got)
-		}
-
-		r.RemoveImages()
-		r.Pass()
-		want = head + "# the pins: factoryd's\n" + tail
-		if got := r.File(imagerFork, imagerPinBranch, imagerDemoFile); got != want {
-			t.Fatalf("the branch without images.yaml:\n%s\nwant:\n%s", got, want)
-		}
-		writes := []string{imagerForkWrites, imagerForkPatch, imagerPushWrite, imagerOpenWrite, imagerPushWrite}
-		if pulls := r.Pulls(); len(pulls) != 1 || pulls[0].State != "open" || !reflect.DeepEqual(r.Writes(), writes) {
-			t.Fatalf("pull requests %+v, writes %q; want the one open, %q", pulls, r.Writes(), writes)
-		}
-		r.Pass()
-		if got := r.File(imagerInfra, "main", imagerDemoFile); got != want {
-			t.Fatalf("main after the merge:\n%s\nwant:\n%s", got, want)
-		}
-	})
+// An image the images key did not sign is never pinned: the pass builds it
+// again instead.
+func TestImagerPinsNoImageTheImagesKeyDidNotSign(t *testing.T) {
+	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, signer := range map[string]*ecdsa.PrivateKey{"unsigned": nil, "signed by another key": other} {
+		t.Run(name, func(t *testing.T) {
+			imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
+				t := r.T
+				r.Publish(imagerDefaultRepo, imagerKeyDefault, signer, 1000)
+				r.Pass()
+				if pulls, dispatches := r.Pulls(), r.Dispatches(); len(pulls) != 0 || len(dispatches) != 1 || dispatches[0]["key"] != imagerKeyDefault {
+					t.Fatalf("pull requests %+v, dispatches %q; want no pin and the build dispatched again", pulls, dispatches)
+				}
+			})
+		})
+	}
 }

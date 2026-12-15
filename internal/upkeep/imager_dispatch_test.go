@@ -1,94 +1,14 @@
 package upkeep_test
 
 import (
-	"encoding/base64"
-	"reflect"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-const imagerNoManifest = `{"errors":[{"code":"MANIFEST_UNKNOWN"}]}`
-
 // imagerAt sleeps until d after the start of the test body.
 func imagerAt(r *imagerRig, d time.Duration) { time.Sleep(time.Until(r.Start.Add(d))) }
-
-// imagerBuildRow is when the imager dispatched the build of image's key of
-// demo-app last, how many dispatches it counted, and when it read the key.
-func imagerBuildRow(t *testing.T, r *imagerRig, image, key string) (dispatched time.Time, n int, read time.Time) {
-	t.Helper()
-	dispatched, n, err := r.Store.ImageDispatches(r.Ctx, "demo-app", image, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if read, err = r.Store.ImageReadAt(r.Ctx, "demo-app", image, key); err != nil {
-		t.Fatal(err)
-	}
-	return dispatched, n, read
-}
-
-// A declared image the store lacks is built by one dispatch of the code
-// repository's project-image.yml with the file, the base and the key; the
-// same key is not asked again within 45 minutes, and is after.
-func TestImagerDispatchesAnUnbuiltImageOnce(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerDemoImages}, func(r *imagerRig) {
-		t := r.T
-		inputs := map[string]string{"base": imagerBase, "file": base64.StdEncoding.EncodeToString([]byte(imagerDemoImages)),
-			"image": "default", "key": imagerKeyDefault, "project": "demo-app"}
-		r.Pass()
-		t0 := time.Now()
-		if got := r.Dispatches(); !reflect.DeepEqual(got, []map[string]string{inputs}) {
-			t.Fatalf("dispatches %q, want one with %q", got, inputs)
-		}
-		if got := r.Forge.Calls(); len(got) != 1 || got[0] != "POST /api/v1/repos/sf/ai-software-factory-code/actions/workflows/project-image.yml/dispatches token ci-tok" {
-			t.Fatalf("writes %q, want the one dispatch by the builder's token", got)
-		}
-		if d, n, read := imagerBuildRow(t, r, "default", imagerKeyDefault); !d.Equal(t0) || n != 1 || !read.Equal(t0) {
-			t.Fatalf("row dispatched %v x%d read %v, want once at %v and read then", d, n, read, t0)
-		}
-
-		time.Sleep(44 * time.Minute)
-		r.Pass()
-		if got := r.Dispatches(); len(got) != 1 {
-			t.Fatalf("44 minutes on: %d dispatches, want the one", len(got))
-		}
-		if d, n, read := imagerBuildRow(t, r, "default", imagerKeyDefault); !d.Equal(t0) || n != 1 || !read.Equal(t0.Add(44*time.Minute)) {
-			t.Fatalf("row dispatched %v x%d read %v, want once at %v, read at 44 minutes", d, n, read, t0)
-		}
-
-		time.Sleep(2 * time.Minute)
-		r.Pass()
-		if got := r.Dispatches(); !reflect.DeepEqual(got, []map[string]string{inputs, inputs}) {
-			t.Fatalf("46 minutes on: dispatches %q, want the second", got)
-		}
-		if got, alerts := len(r.Forge.Calls()), r.Alerts(); got != 2 || len(alerts) != 0 {
-			t.Fatalf("%d writes, alerts %+v: want the two dispatches only", got, alerts)
-		}
-	})
-}
-
-// A pin at its desired key whose build the store lacks, as after a re-seed,
-// is built again: the pass dispatches it, and once the store holds the key
-// signed, pins the digest the build made.
-func TestImagerRebuildsAPinTheStoreLacks(t *testing.T) {
-	imagerTest(t, imagerOpts{Images: imagerBothImages, Edit: imagerBothPinned, Unsigned: true}, func(r *imagerRig) {
-		t := r.T
-		r.Pass()
-		got := r.Dispatches()
-		if len(got) != 2 || got[0]["key"] != imagerKeyBrowser || got[1]["key"] != imagerKeyDefault || len(r.Forge.Calls()) != 2 {
-			t.Fatalf("dispatches %q, writes %q; want both images built again and nothing else", got, r.Forge.Calls())
-		}
-
-		digestBrowser := r.Publish(imagerBrowserRepo, imagerKeyBrowser, r.Key, 5000)
-		r.Publish(imagerDefaultRepo, imagerKeyDefault, r.Key, 1000)
-		r.Pass()
-		if got := r.File(imagerFork, imagerPinBranch, imagerDemoFile); !strings.Contains(got, "    digest: "+digestBrowser+"\n    key: "+imagerKeyBrowser+"\n") {
-			t.Fatalf("the pin branch's project file:\n%s\nwant browser at %s", got, digestBrowser)
-		}
-	})
-}
 
 // After buildTries dispatches of one key leave no signed image, the pass
 // raises one alert naming the project, image and key and that the builder

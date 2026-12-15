@@ -84,12 +84,6 @@ func (v *imagelookVision) called() []imagelookCall {
 	return append([]imagelookCall(nil), v.calls...)
 }
 
-func (v *imagelookVision) set(f func(*imagelookVision)) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	f(v)
-}
-
 // imagelookGateway is the gateway's label door: it answers every label with choice at p 0.97
 // and keeps the requests.
 type imagelookGateway struct {
@@ -188,13 +182,6 @@ type imagelookHeld struct {
 	mu      sync.Mutex
 	entered chan struct{}
 	hold    chan struct{}
-}
-
-// arm holds the Get after skip others.
-func (h *imagelookHeld) arm(skip int) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.armed, h.skip = true, skip
 }
 
 func (h *imagelookHeld) Get(ctx context.Context, key string) ([]byte, error) {
@@ -371,17 +358,6 @@ func (r *imagelookRig) attachmentReads() []string {
 		}
 	}
 	return out
-}
-
-// issueReads counts the requests for issue n's own record.
-func (r *imagelookRig) issueReads(n int) int {
-	c := 0
-	for _, q := range r.fj.Requests() {
-		if q.Path == "/api/v1/repos/sf/app/issues/"+strconv.Itoa(n) {
-			c++
-		}
-	}
-	return c
 }
 
 // forgejoReads counts the requests Forgejo took.
