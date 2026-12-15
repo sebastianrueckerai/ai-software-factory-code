@@ -81,29 +81,6 @@ func packageDir(t testing.TB) string {
 	return dir
 }
 
-// Scratch is DSN for a database the test drops at its end, for a test
-// binary that makes many: a server holds only so many.
-func Scratch(t testing.TB, name string) string {
-	t.Helper()
-	dir := packageDir(t)
-	dsn := create(t, dir, name, false).dsn
-	t.Cleanup(func() {
-		mu.Lock()
-		delete(fresh, name)
-		mu.Unlock()
-		db, err := sql.Open("pgx", os.Getenv("FACTORYD_TEST_DATABASE_URL"))
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		defer db.Close()
-		if _, err := db.Exec(`DROP DATABASE IF EXISTS "` + databaseName(dir, name) + `" WITH (FORCE)`); err != nil {
-			t.Error(err)
-		}
-	})
-	return dsn
-}
-
 // DSN is database factory_test_<name>_<hash of the package directory>, dropped and created empty at its
 // first use in the test binary, and again when the test of that first use
 // runs once more (go test -count). The test fails without
