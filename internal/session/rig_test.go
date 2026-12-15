@@ -17,7 +17,6 @@ import (
 	"go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -98,17 +97,6 @@ stages:
 		panic(err)
 	}
 	return policy.Version{ID: 7, Commit: "c7", Tree: tree}
-}
-
-// leaseBook answers the runner's lease reads: no task holds a server.
-type leaseBook struct{}
-
-func (leaseBook) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
-func (leaseBook) LiveAddresses(context.Context) (map[string][]string, error) {
-	return map[string][]string{}, nil
 }
 
 // flowBook answers the runner's workflow calls with their record alone.
@@ -204,7 +192,6 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 	cfg.GatewayURL = gw.url
 	cfg.GitBaseURL = gitBase
 	cfg.ChecksPoll = time.Millisecond
-	cfg.Leases = leaseBook{}
 	cfg.Workflows = flows
 	cfg.Timeline = &factoryd.Timeline{Objects: s3, Store: pg, Events: pg}
 	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},

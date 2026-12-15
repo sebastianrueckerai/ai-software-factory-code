@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The console's Config literal in main.go must wire every function field it
@@ -44,11 +44,7 @@ func TestConsoleConfigWiresEveryFunctionField(t *testing.T) {
 // post-merge path needs is a method of its types. Requires FACTORYD_TEST_DATABASE_URL.
 func TestWiringBuildsThePollerAsMainDoes(t *testing.T) {
 	ctx := context.Background()
-	store, err := factoryd.OpenStore(ctx, schematest.DSN(t, "factoryd_wiring"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer store.Close()
+	store := factorydtest.Store(t, "factoryd_wiring")
 	end := func(context.Context, string, int64) error { // no card to end
 		t.Fatal("the tick ended a card on an empty fixture")
 		return nil
