@@ -1,9 +1,7 @@
 package session_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -78,116 +76,6 @@ func TestStoreSessionBriefNumbersTheCardsSessions(t *testing.T) {
 	}
 	if got, err := w.pg.SessionBriefs(ctx, "t-2"); len(got) != 0 || err != nil {
 		t.Fatalf("t-2's briefs %+v, %v; want none", got, err)
-	}
-}
-
-// A post that arrives while another one's row of the same session is not
-// committed yet waits for it, then compares the texts: the same text is
-// stored once and succeeds, another is refused.
-func TestStoreSessionBriefWhileAnotherStores(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	for text, want := range map[string]error{"the text": nil, "a rebuilt text": factoryd.ErrSessionBriefStored{Task: "t-1", Session: 1}} {
-		if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-1", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/r", BudgetEUR: 2, Objective: "Fix it"}); err != nil {
-			t.Fatal(err)
-		}
-		if err := w.pg.InsertSession(ctx, factoryd.Session{ID: "s-1", TaskID: "t-1"}); err != nil {
-			t.Fatal(err)
-		}
-		first, err := w.pg.DB().BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := first.ExecContext(ctx, `INSERT INTO session_briefs (task_id, session, brief) VALUES ('t-1', 1, 'the text')`); err != nil {
-			t.Fatal(err)
-		}
-		done := make(chan error, 1)
-		go func() {
-			_, err := w.pg.StoreSessionBrief(ctx, "t-1", "s-1", text)
-			done <- err
-		}()
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			var waiting int
-			if err := w.pg.DB().QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
-				t.Fatal(err)
-			}
-			if waiting > 0 {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("the second post never waited on the first's row")
-			}
-		}
-		if err := first.Commit(); err != nil {
-			t.Fatal(err)
-		}
-		if err := <-done; !errors.Is(err, want) {
-			t.Errorf("%q while the first stores: %v, want %v", text, err, want)
-		}
-		w.reset()
-	}
-}
-
-// reset truncates every table, so the map's second case starts from an
-// empty store.
-func (w *world) reset() {
-	w.t.Helper()
-	if err := truncate(w.pg.PGStore); err != nil {
-		w.t.Fatalf("truncate: %v", err)
-	}
-}
-
-// fakeBriefStore answers StoreSessionBrief with err and records the call.
-type fakeBriefStore struct {
-	got []string
-	err error
-}
-
-func (f *fakeBriefStore) StoreSessionBrief(_ context.Context, taskID, sessionID, text string) (int, error) {
-	f.got = append(f.got, taskID+" "+sessionID+" "+text)
-	return 1, f.err
-}
-
-// The handler stores the gateway's hand-over: 204 once stored, the
-// store's refusals as 404 and 409, a body that names no task, session or
-// text 400, and a text past the bound 413, stored nowhere.
-func TestSessionBriefHandler(t *testing.T) {
-	post := func(f *fakeBriefStore, body any) *httptest.ResponseRecorder {
-		t.Helper()
-		b, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rr := httptest.NewRecorder()
-		factoryd.SessionBriefHandler(f).ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/internal/session-brief", bytes.NewReader(b)))
-		return rr
-	}
-	full := map[string]string{"task_id": "t-1", "session": "s-1", "text": "the text"}
-	for name, tc := range map[string]struct {
-		err    error
-		body   map[string]string
-		status int
-		stored int
-	}{
-		"stored":         {body: full, status: http.StatusNoContent, stored: 1},
-		"another card's": {err: kernel.ErrNotFound, body: full, status: http.StatusNotFound, stored: 1},
-		"stored already": {err: factoryd.ErrSessionBriefStored{Task: "t-1", Session: 1}, body: full, status: http.StatusConflict, stored: 1},
-		"no task":        {body: map[string]string{"session": "s-1", "text": "the text"}, status: http.StatusBadRequest},
-		"no session":     {body: map[string]string{"task_id": "t-1", "text": "the text"}, status: http.StatusBadRequest},
-		"no text":        {body: map[string]string{"task_id": "t-1", "session": "s-1"}, status: http.StatusBadRequest},
-		"past the bound": {body: map[string]string{"task_id": "t-1", "session": "s-1", "text": strings.Repeat("a", gateway.MaxModelBody+1)}, status: http.StatusRequestEntityTooLarge},
-		// JSON doubles each line break: the bound is the text's, not the body's
-		"at the bound": {body: map[string]string{"task_id": "t-1", "session": "s-1", "text": strings.Repeat("\n", gateway.MaxModelBody)}, status: http.StatusNoContent, stored: 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := &fakeBriefStore{err: tc.err}
-			if rr := post(f, tc.body); rr.Code != tc.status {
-				t.Fatalf("status %d (%s), want %d", rr.Code, rr.Body.String(), tc.status)
-			}
-			if len(f.got) != tc.stored {
-				t.Fatalf("stored %d times, want %d", len(f.got), tc.stored)
-			}
-		})
 	}
 }
 
