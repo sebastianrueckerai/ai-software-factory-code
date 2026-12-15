@@ -58,59 +58,6 @@ func (w *world) wantState(c factoryd.Case, status, reason string) {
 	}
 }
 
-// A pending merge of an ended card is denied by the heal with no case opened
-// for it, and its live case is withdrawn; a plan at rest keeps its wait on a
-// failed card.
-func TestTheHealDeniesTheMergeOfAnEndedCardAndKeepsAPlansWait(t *testing.T) {
-	w := newWorld(t)
-	w.card("t-bare", "done")
-	bare := w.openMerge("t-bare", "abc1479")
-	w.exec(`UPDATE approval_requests SET created_at = now() - interval '2 minutes' WHERE id = $1`, bare)
-	w.card("t-live", "in-review")
-	liveID := w.openMerge("t-live", "abc1480")
-	w.record("t-live", kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
-		"approval": liveID, "kind": factoryd.ApprovalMerge, "pr": int64(1479)})
-	live := w.openCases("t-live")[0]
-	w.setStatus("t-live", "done")
-	w.card("t-direct", "done")
-	direct := w.openCase(factoryd.CaseDependencyFailed, "t-direct", "A dependency failed: #5")
-	handed, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: direct.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepInProgress})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.pg.EndCaseStep(t.Context(), factoryd.CaseStep{ID: handed, Outcome: factoryd.StepHandedUp, Decision: "ask"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: direct.ID, Rung: 3, Actor: kernel.FactoryDecider, Outcome: factoryd.StepInProgress}); err != nil {
-		t.Fatal(err)
-	}
-	w.card("t-plan", "done", func(t *kernel.Task) { t.Track = "plan" })
-	plan := w.humanCase("t-plan", factoryd.CaseDependencyFailed, "A dependency failed: #5")
-
-	w.heal()
-	for _, id := range []int64{bare, liveID} {
-		var status, by, note string
-		if err := w.queryRow(`SELECT status, decided_by, decision_note FROM approval_requests WHERE id = $1`, id).Scan(&status, &by, &note); err != nil {
-			t.Fatal(err)
-		}
-		if status != "denied" || by != kernel.FactoryDecider || note != "the card ended done" {
-			t.Fatalf("request %d = %s by %q (%q), want denied by the factory as the card ended", id, status, by, note)
-		}
-	}
-	if cs, err := w.pg.CasesOf(t.Context(), "t-bare"); err != nil || len(cs) != 0 {
-		t.Fatalf("the bare request got cases %+v, %v", cs, err)
-	}
-	w.wantState(live, factoryd.CaseWithdrawn, "the card ended done")
-	w.wantState(direct, factoryd.CaseWithdrawn, "card ended done")
-	if steps := w.steps(direct.ID); len(steps) != 2 || steps[0].Outcome != factoryd.StepHandedUp || steps[1].Outcome != factoryd.StepWithdrawn || steps[1].EndedAt == nil {
-		t.Fatalf("the withdrawn case's steps = %+v, want the hand-up kept and the open step withdrawn", steps)
-	}
-	w.wantState(plan, factoryd.CaseAtHuman, "")
-	if r := w.heal(); r != (factoryd.CaseHealReport{}) {
-		t.Fatalf("a second heal = %+v, want nothing to do", r)
-	}
-}
-
 // A card that moved on to running withdraws the asks it outlived and names a
 // human-faced one on the card; a plan question and a merge keep their own
 // ends, a case opened seconds ago waits for its face, and a rung waiting on

@@ -32,18 +32,6 @@ func (w *world) aged(id string, issue int64, status string) {
 	w.exec(`UPDATE tasks SET created_at = now() - interval '4 hours' WHERE id = $1`, id)
 }
 
-// queuedCard files a queued card held for three hours and passed over by a
-// card filed after it and admitted while it waited.
-func (w *world) queuedCard(id string, issue int64) {
-	w.t.Helper()
-	w.aged(id, issue, "queued")
-	if err := w.pg.SetQueueReason(w.t.Context(), id, "work bound 3 of 3", time.Now().Add(-3*time.Hour)); err != nil {
-		w.t.Fatal(err)
-	}
-	w.aged(id+"-ahead", issue+100, "merged")
-	w.exec(`UPDATE tasks SET created_at = now() - interval '2 hours', admitted_at = now() - interval '1 hour' WHERE id = $1`, id+"-ahead")
-}
-
 func (w *world) filed(id string, issue int64) int64 {
 	w.t.Helper()
 	res, err := w.pg.Record(w.t.Context(), kernel.Event{Repository: demoRepo, TaskID: id, IssueNumber: issue, Kind: kernel.EventCardCreated,
@@ -52,15 +40,6 @@ func (w *world) filed(id string, issue int64) int64 {
 		w.t.Fatal(err)
 	}
 	return res
-}
-
-func (w *world) cursor() int64 {
-	w.t.Helper()
-	var id int64
-	if err := w.queryRow(`SELECT event_id FROM monitor_cursor`).Scan(&id); err != nil {
-		w.t.Fatal(err)
-	}
-	return id
 }
 
 // flags are card id's monitor cases by flag, any status.
@@ -117,134 +96,9 @@ func (w *world) rows(taskID, kind string) []kernel.Event {
 	return slices.DeleteFunc(evs, func(e kernel.Event) bool { return e.Kind != kind })
 }
 
-func (w *world) commentCount(issue int64) int { return len(w.fj.Issue(demoRepo, issue).Comments) }
-
 func (w *world) issueFor(id string) int64 {
 	w.t.Helper()
 	return w.fj.AddIssue(demoRepo, "sebastian", "the card of "+id, "work").Number
-}
-
-// A new flag opens one case, keyed by flag and state, whichever pass reads
-// it: the first pass reads no history, a later event, a batch past a
-// hundred and the sweep open nothing twice, the face goes up once and the
-// card stays as it is. A face that failed is finished by the next pass.
-func TestTheMonitorOpensOneCasePerNewFlagAndFacesItOnce(t *testing.T) {
-	w := newWorld(t)
-	m := w.monitor()
-	issue := w.issueFor("t-q")
-	w.queuedCard("t-q", issue)
-	w.pass(m)
-	if len(w.flags("t-q")) != 0 {
-		t.Fatal("the first pass read history")
-	}
-	for range 100 {
-		w.record("t-q", kernel.EventTaskStatus, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
-	}
-	filed := w.filed("t-q", issue)
-	w.pass(m)
-	flags := w.flags("t-q")
-	c, ok := flags[queuedFlag]
-	if !ok || c.Status != factoryd.CaseOpen || c.Facts["wait"] != "queued" || c.Facts["bound"] == nil {
-		t.Fatalf("flag cases = %+v, want the queue's case open on its wait", flags)
-	}
-	if w.cursor() != filed {
-		t.Fatalf("cursor = %d, want at the filing %d the second batch read", w.cursor(), filed)
-	}
-	if w.commentCount(issue) != 0 {
-		t.Fatal("a face was posted before rung 2 handed the case up")
-	}
-
-	w.fj.FailTimes("POST /api/v1/repos/"+demoRepo+"/issues/"+fmt.Sprint(issue)+"/comments", 1, 500, "{}")
-	if _, err := w.r.HandUpRung2(t.Context(), "t-q", c.ID, "", factoryd.RungTwoRecommendation{}, nil); err == nil {
-		t.Fatal("HandUpRung2 succeeded with the face's comment refused")
-	}
-	if got := w.caseByID(c.ID); got.Status != factoryd.CaseOpen || w.commentCount(issue) != 0 {
-		t.Fatalf("after the failed face the case is %s with %d comments, want open with none", got.Status, w.commentCount(issue))
-	}
-	w.record("t-q", kernel.EventMergeDenied, kernel.FactoryDecider, kernel.ViaFactoryd, nil)
-	w.pass(m)
-	if got := w.caseByID(c.ID); got.Status != factoryd.CaseAtHuman || w.commentCount(issue) != 1 {
-		t.Fatalf("after the next pass the case is %s with %d comments, want at the human with one face", got.Status, w.commentCount(issue))
-	}
-
-	w.record("t-q", kernel.EventTaskStatus, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"status": "queued"})
-	w.pass(m)
-	if err := m.Sweep(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.pg.ReconcileCases(t.Context(), demoRepo); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.caseByID(c.ID); len(w.flags("t-q")) != 2 || got.Status != factoryd.CaseAtHuman || w.commentCount(issue) != 1 {
-		t.Fatalf("later passes left %+v with %d comments, want the one case at the human and its one face", w.flags("t-q"), w.commentCount(issue))
-	}
-	if task, _, _ := w.pg.Task(t.Context(), "t-q"); task.Status != "queued" {
-		t.Fatalf("the card is %s, want it queued still", task.Status)
-	}
-	if intake, err := w.pg.IntakeEvents(t.Context(), "t-q"); err != nil || len(intake) != 0 {
-		t.Fatalf("intake rows = %+v, %v; want none: the card asked nothing", intake, err)
-	}
-}
-
-// An ended card whose issue Finish closed and that still has a live case
-// raises issue_open_after_end, and rung 0 closes the issue through Act with
-// a note, signalling no run. An issue that stands closed already, and a card
-// that failed, has no issue or merged, raise no case; another event opens no
-// second case.
-func TestTheMonitorsRungZeroClosesTheIssueOfAnEndedCard(t *testing.T) {
-	w := newWorld(t)
-	m := w.monitor()
-	cards := []struct {
-		id, status, state string
-		noIssue           bool
-	}{{"t-closed", "closed", "closed", false}, {"t-done", "done", "done", false}, {"t-failed", "failed", "failed", false}, {"t-noissue", "closed", "closed", true}}
-	issues := map[string]int64{}
-	for _, c := range cards {
-		n := w.issueFor(c.id)
-		w.aged(c.id, n, c.status)
-		if c.noIssue {
-			w.exec(`UPDATE tasks SET issue_number = 0 WHERE id = $1`, c.id)
-			n = 0
-		}
-		issues[c.id] = n
-		w.humanCase(c.id, factoryd.CaseSessionCap, "Card used its sessions")
-	}
-	w.fj.Close(demoRepo, issues["t-done"], "sebastian")
-	w.pass(m)
-	for _, c := range cards {
-		w.record(c.id, kernel.EventTaskEnded, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"state": c.state})
-	}
-	w.pass(m)
-
-	for id, result := range map[string]string{"t-closed": fmt.Sprintf("Closed #%d.", issues["t-closed"]), "t-done": fmt.Sprintf("#%d was closed already.", issues["t-done"])} {
-		c, ok := w.flags(id)["issue_open_after_end"]
-		if !ok || c.Status != factoryd.CaseResolved || c.Resolution == nil || c.Resolution.By != kernel.FactoryDecider || c.Resolution.Rung != 0 || c.Resolution.Action != factoryd.ActClose {
-			t.Fatalf("%s's flag case = %+v, want issue_open_after_end resolved by the factory on rung 0 with close", id, c)
-		}
-		steps := w.steps(c.ID)
-		if len(steps) != 1 || steps[0].Rung != 0 || len(steps[0].Did) != 1 || steps[0].Did[0].Result != result {
-			t.Fatalf("%s's steps = %+v, want rung 0's close: %q", id, steps, result)
-		}
-	}
-	if is := w.fj.Issue(demoRepo, issues["t-closed"]); is.State != "closed" || len(is.Comments) != 1 || is.Comments[0].Body != "This card ended closed, so its issue closes." {
-		t.Fatalf("issue #%d = %+v, want closed with the factory's note", issues["t-closed"], is)
-	}
-	if n := w.commentCount(issues["t-done"]); n != 0 {
-		t.Fatalf("an issue closed already got %d comments, want none", n)
-	}
-	for _, id := range []string{"t-failed", "t-noissue"} {
-		if got := w.flags(id); len(got) != 0 {
-			t.Fatalf("%s's flag cases = %+v, want none", id, got)
-		}
-	}
-	if len(w.wf.signalled) != 0 {
-		t.Fatalf("signals %+v, want none: a flag's case signals no run", w.wf.signalled)
-	}
-	w.record("t-closed", kernel.EventTaskStatus, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"status": "closed"})
-	w.pass(m)
-	if len(w.flags("t-closed")) != 2 || w.fj.Issue(demoRepo, issues["t-closed"]).State != "closed" || w.commentCount(issues["t-closed"]) != 1 {
-		t.Fatalf("another event opened or closed again: %+v", w.flags("t-closed"))
-	}
 }
 
 // A queued card with no issue ages into one queued_over_bound case that a

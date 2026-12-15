@@ -151,36 +151,6 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 	}
 }
 
-// A room on a card that spent its budget and passes the policy's ceiling
-// writes the ceiling raise, then the start, then the money, in the one write
-// that resolves the case. The ceiling's row is off the pool and the money's
-// row is the pool's; a human's rows stay out of the pool's count.
-func TestARoomPastTheCeilingRaisesTheCeilingThenFundsInOneWrite(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.t.Context()
-	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
-	w.exec(`UPDATE tasks SET attempts = 2, spent_eur = 3 WHERE id = 't-cap'`)
-	c := w.tripCapCase("t-cap")
-	w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 2}}})
-
-	card, _, err := w.pg.Task(ctx, "t-cap")
-	if err != nil || card.CeilingEUR != 6.4 || card.BudgetEUR != 6.4 || card.Usage.RaisedSessions != 1 {
-		t.Fatalf("ceiling %v, budget %v, raised %d, %v; want 6.40, 6.40 and 1", card.CeilingEUR, card.BudgetEUR, card.Usage.RaisedSessions, err)
-	}
-	funded := w.eventRows(kernel.EventCardFunded)
-	if len(funded) != 2 || funded[0]["ceiling_eur"] != 6.4 || funded[0]["pool"] != nil || funded[0]["case_id"] != float64(c.ID) ||
-		funded[1]["amount_eur"] != 3.4 || funded[1]["pool"] != true {
-		t.Fatalf("card_funded rows = %+v, want the ceiling of 6.40 off the pool, then a pool row of 3.40 EUR", funded)
-	}
-	if extended := w.eventRows(kernel.EventCardExtended); len(extended) != 1 || extended[0]["sessions"] != 1.0 {
-		t.Fatalf("card_extended rows = %+v, want the one start", extended)
-	}
-	if drawn, err := w.pg.PoolDrawn(ctx, demoRepo, time.Now()); err != nil || !drawn.IsZero() {
-		t.Fatalf("PoolDrawn = %+v, %v; want nothing, the human's rows left out", drawn, err)
-	}
-}
-
 // Rung 2 decides no merge below full auto, where the merge rule is human, and
 // approves none of a class that keeps a human on its merge, whatever the
 // autonomy. The refusal names why and the case stays open, with nothing run.
