@@ -18,7 +18,6 @@ const (
 	deleteCall   = "DELETE /api/v1/repos/demo-app/demo-app basic forgejo-admin"
 	createCall   = "POST /api/v1/orgs/demo-app/repos basic forgejo-admin"
 	contentsCall = "POST /api/v1/repos/demo-app/demo-app/contents"
-	patchCall    = "PATCH /api/v1/repos/demo-app/demo-app token " + projectsToken
 	protectCall  = "POST /api/v1/repos/demo-app/demo-app/branch_protections token " + projectsToken
 	// registered is what a commit of registration's message ends with.
 	registered = "\n\nFactory-Role: registration\n"
@@ -40,25 +39,13 @@ type importRig struct {
 	gh *forgetest.GitHub
 }
 
-type importOpts struct {
-	source map[string]string // the GitHub repository's first commit, none when nil
-	branch string            // its default branch, main when empty
-	refuse bool              // GitHub does not know the row's token
-}
-
-func newImportRig(t *testing.T, o importOpts) *importRig {
+// newImportRig's GitHub repository holds importSource on main.
+func newImportRig(t *testing.T) *importRig {
 	t.Helper()
-	r := newRegisterRig(t, "import", registerSeeded())
-	r.exec(t, "TRUNCATE project_mirrors")
-	r.store.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
+	r := newRegisterRig(t, registerSeeded())
 	gh := forgetest.NewGitHub(t)
-	if !o.refuse {
-		gh.AddToken(importToken, "acme")
-	}
-	if o.branch == "" {
-		o.branch = "main"
-	}
-	gh.AddRepoOn(importRemote, o.branch, o.source)
+	gh.AddToken(importToken, "acme")
+	gh.AddRepoOn(importRemote, "main", importSource)
 	r.forge.MigrateFrom(gh)
 	r.reg.Mirrors = r.store
 	r.reg.GitHub = &forge.GitHub{API: gh.URL, Git: gh.URL, Forgejo: r.forge.URL}

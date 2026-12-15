@@ -37,8 +37,8 @@ func TestAMainWithoutTheSmokeJobGetsOnePullRequestWithOnlyTheTemplatesFilesAndIt
 		t.Fatalf("queued cards %+v, %v; want one", tasks, err)
 	}
 	if card := tasks[0]; card.Source != kernel.SourceTemplateUpdate || card.PRNumber != 1 || card.Repository != templateRepo ||
-		!slices.Equal(r.wf.Started(), []string{card.ID}) {
-		t.Fatalf("card %+v, started %v; want pull request #1's card and its run", card, r.wf.Started())
+		!slices.Equal(r.wf.ids(), []string{card.ID}) {
+		t.Fatalf("card %+v, started %v; want pull request #1's card and its run", card, r.wf.ids())
 	}
 }
 

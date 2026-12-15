@@ -1,12 +1,10 @@
 package projects_test
 
 import (
-	"context"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 
@@ -19,35 +17,12 @@ import (
 
 const schemaMergePath = "POST " + schemaAPI + schemaUp + "/pulls/{n}/merge"
 
-// schemaStarted records the cards whose workflow starts; the rest of
-// Temporal's Workflows is nil.
-type schemaStarted struct {
-	factoryd.Workflows
-	mu      sync.Mutex
-	started []string
-}
-
-func (w *schemaStarted) Start(_ context.Context, id string) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.started = append(w.started, id)
-	return nil
-}
-
-func (w *schemaStarted) ids() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return slices.Clone(w.started)
-}
-
 // schemaCardRig is a schema world whose copier files cards: its store holds
 // the project of the configuration repository, which has no agents.
 type schemaCardRig struct {
 	*schemaWorld
 	store *factoryd.PGStore
-	wf    *schemaStarted
-	tl    *factoryd.Timeline
-	cards *factoryd.Intake
+	wf    *startRecorder
 }
 
 var schemaBudget = policy.Budget{TaskDefaultEUR: 2, PlanEUR: 2, TaskMaxEUR: 5, DayEUR: 20, MonthEUR: 50}
@@ -63,7 +38,7 @@ func newSchemaCardRig(t *testing.T) *schemaCardRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := pgStore(t, "schema", "TRUNCATE projects, policy_activations, policy_versions, tasks, alerts, events, intake_events RESTART IDENTITY CASCADE")
+	store := pgStore(t)
 	if _, _, err := store.RecordPolicy(t.Context(), "c1", tree); err != nil {
 		t.Fatal(err)
 	}
@@ -71,14 +46,14 @@ func newSchemaCardRig(t *testing.T) *schemaCardRig {
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey,
 		HTTP: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}},
 		Store: store, Events: store}
-	wf := &schemaStarted{}
+	wf := &startRecorder{}
 	w.client.PublicURL = "https://git.example"
 	if _, err := w.client.EnsureLabels(t.Context(), "sf", "ai-software-factory-infra", factoryd.BootLabels); err != nil {
 		t.Fatal(err)
 	}
-	r := &schemaCardRig{schemaWorld: w, store: store, wf: wf, tl: tl,
-		cards: &factoryd.Intake{Store: store, Forgejo: w.client, Workflows: wf, BotUser: w.forge.BotUser, Timeline: tl}}
-	w.copier.Store, w.copier.Workflows, w.copier.Timeline, w.copier.Cards = store, wf, tl, r.cards
+	r := &schemaCardRig{schemaWorld: w, store: store, wf: wf}
+	w.copier.Store, w.copier.Workflows, w.copier.Timeline = store, wf, tl
+	w.copier.Cards = &factoryd.Intake{Store: store, Forgejo: w.client, Workflows: wf, BotUser: w.forge.BotUser, Timeline: tl}
 	w.copier.Budget = func() policy.Budget { return schemaBudget }
 	return r
 }

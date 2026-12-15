@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // kubeDeletes are the cluster's DELETE requests so far, as paths in order.
@@ -52,13 +51,7 @@ func TestARefusedRemovalNamesTheStateAndTouchesNothing(t *testing.T) {
 			ctx := context.Background()
 			r := newRemovalRig(t)
 			if c.file {
-				tree, err := policy.ParseTree(r.files)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, _, err := r.store.RecordPolicy(ctx, "c3", tree); err != nil {
-					t.Fatal(err)
-				}
+				r.record(t, registerDemoFile(""))
 			}
 			if c.open {
 				if err := r.store.InsertTask(ctx, kernel.Task{ID: "t-open-1", Repository: "demo-app/demo-app", Kind: "agent", Status: "running", Objective: "o", Track: "direct"}, ""); err != nil {

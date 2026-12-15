@@ -22,7 +22,7 @@ var registerSeededFiles = map[string]string{
 // files as one commit on main by factory-projects; a repository with main is
 // never seeded.
 func TestSeedRendersTemplateOnlyIntoAnEmptyRepository(t *testing.T) {
-	r := newRegisterRig(t, "register", registerSeeded())
+	r := newRegisterRig(t, registerSeeded())
 	r.register(t)
 	sha := r.forge.Branch(registerRepo, "main")
 	if sha == "" {
@@ -49,7 +49,7 @@ func TestSeedRendersTemplateOnlyIntoAnEmptyRepository(t *testing.T) {
 		t.Errorf("%d contents calls, want one commit", seeds)
 	}
 
-	r = newRegisterRig(t, "register", registerSeeded())
+	r = newRegisterRig(t, registerSeeded())
 	r.existing(map[string]string{"README.md": "mine\n"})
 	before := r.forge.Branch(registerRepo, "main")
 	r.register(t)
