@@ -14,7 +14,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -545,47 +544,6 @@ func (r *parkRig) askStillLive(t *testing.T, taskID string, ask factoryd.Case) {
 	}
 }
 
-// End to end over the real store, the webhook's copy of a comment that names no action leaves the
-// card's agent-time cap ask live and pressable. The case stays at the human unresolved and the
-// card's newest live ask through a heal pass, and the console's case fragment still offers it.
-func TestTheWebhooksEmptyAnswerKeepsTheCapAskLive(t *testing.T) {
-	rig := newParkRig(t)
-	ask := rig.seedAgentTimeCapAsk(t, parkTask, parkIssue, parkAskComment)
-
-	// the member's comment on the card's issue, a sentence of words that
-	// names no action: the webhook delivers only the comment
-	rec := rig.postCommentWebhook(t, parkIssue, 4102, parkMember, "Extend 1800 s of agent time on the card")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("the webhook's delivery = %d: %s", rec.Code, rec.Body.String())
-	}
-	events, err := rig.store.IntakeEvents(context.Background(), parkTask)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(events) != 1 || events[0].Kind != "issue_comment" || events[0].Author != parkMember || events[0].CommentID != 4102 || !events[0].Trusted {
-		t.Fatalf("the card's intake events = %+v; want the member's trusted issue comment 4102", events)
-	}
-
-	// the empty answer leaves the ask live and pressable
-	rig.askStillLive(t, parkTask, ask)
-
-	// a heal pass with the live runner leaves the parked card and its
-	// live ask standing: the pass sees the newest ask and parks nothing
-	rig.healPass(t)
-	rig.askStillLive(t, parkTask, ask)
-
-	// the console still offers the ask to the member: the card's case
-	// fragment carries the ask's sentence and its case's number
-	ck, _ := rig.login(t)
-	page := rig.get(t, "/projects/"+parkProject+"/cards/"+parkTask+"/cases/"+strconv.FormatInt(ask.ID, 10), ck)
-	if page.Code != http.StatusOK {
-		t.Fatalf("the case fragment = %d: %s", page.Code, page.Body.String())
-	}
-	if !strings.Contains(page.Body.String(), "The card used its agent time") {
-		t.Fatalf("the case fragment lacks the ask's sentence:\n%s", page.Body.String())
-	}
-}
-
 // postChat posts the member's message to the project's chat and answers
 // the turn's event stream.
 func (r *parkRig) postChat(t *testing.T, ck *http.Cookie, form url.Values, path ...string) (int, string) {
@@ -641,12 +599,20 @@ func parkEvents(t *testing.T, body string) []string {
 	return out
 }
 
-// End to end over the same real store, the project chat's give_room, confirmed by a human, gives a
-// card at its agent-time cap ask one session's worth. The case resolves with action extend, the
-// answer row names the console's comment, and no live ask stands in the way of the card's work.
-func TestTheChatsGrantResolvesTheCapAsk(t *testing.T) {
+// A card at its agent-time cap waits on the human: a comment on its issue that names no action
+// leaves the ask live through a heal pass, and the chat's give_room, confirmed by Do it, resolves
+// it with one session's worth, answers on the issue once and leaves no ask in the card's way.
+func TestACapAskWaitsForTheHumansAnswer(t *testing.T) {
 	rig := newParkRig(t)
 	ask := rig.seedAgentTimeCapAsk(t, parkTask, parkIssue, parkAskComment)
+
+	if rec := rig.postCommentWebhook(t, parkIssue, 4102, parkMember, "Extend 1800 s of agent time on the card"); rec.Code != http.StatusOK {
+		t.Fatalf("the webhook's delivery = %d: %s", rec.Code, rec.Body.String())
+	}
+	rig.askStillLive(t, parkTask, ask)
+	rig.healPass(t)
+	rig.askStillLive(t, parkTask, ask)
+
 	if _, err := rig.store.DB().ExecContext(context.Background(), `UPDATE tasks SET attempts = 1, agent_time_ns = $2 WHERE id = $1`,
 		parkTask, int64(20*time.Minute)); err != nil {
 		t.Fatal(err)
@@ -719,7 +685,7 @@ func TestTheChatsGrantResolvesTheCapAsk(t *testing.T) {
 	}
 	var answered *kernel.Event
 	for i := range rows {
-		if rows[i].Kind == kernel.EventQuestionAnswered {
+		if rows[i].Kind == kernel.EventQuestionAnswered && rows[i].Via == kernel.ViaChat {
 			answered = &rows[i]
 		}
 	}

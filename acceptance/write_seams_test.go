@@ -34,7 +34,6 @@ type writeSeams struct {
 	deps      map[string][]string
 	nextIssue int64
 	imageCard kernel.Task
-	redChecks bool
 }
 
 func newWriteSeams() *writeSeams {
@@ -400,22 +399,4 @@ func (r *AcceptanceRig) Writes() []string {
 		}
 	}
 	return out
-}
-
-func (w *writeSeams) seatResource(res cloudres.Resource) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.resources[res.ID] = res
-}
-
-func (w *writeSeams) seatImageCard(k kernel.Task) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.imageCard = k
-}
-
-func (w *writeSeams) seatMirror(m factoryd.Mirror) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.mirror = &m
 }
