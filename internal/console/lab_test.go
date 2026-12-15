@@ -985,7 +985,7 @@ func (r *rig) seedScene(s labScene) string {
 		return factoryd.Hold{Since: time.Now().Add(-7 * time.Hour), Groups: []factoryd.Group{
 			{Plan: "t-pl", Issue: 12, Name: "link shortener", Children: map[string]int{"merged": 2, "done": 1, "queued": 2}}}}, nil
 	}
-	r.alerts.rows = s.alerts
+	r.alerts(r.t, s.alerts...)
 	r.resources.rows = s.resources
 	r.resources.use = map[string]cloudres.EnvelopeUse{repository: {OpenServers: 1, MonthEUR: 0.43}}
 	standing := "demo-app/demo-app"

@@ -1118,15 +1118,6 @@ func (f *fakeResources) Commission(_ context.Context, id int64) (cloudres.Resour
 	return cloudres.Resource{}, false, nil
 }
 
-// fakeAlerts is the alerts table.
-type fakeAlerts struct {
-	rows []factoryd.Alert
-}
-
-func (a *fakeAlerts) Alerts(_ context.Context, limit int) ([]factoryd.Alert, error) {
-	return a.rows[:min(limit, len(a.rows))], nil
-}
-
 type fakeLedger struct {
 	mu        sync.Mutex
 	from, to  time.Time
@@ -1261,7 +1252,6 @@ type rig struct {
 	objects    fakeObjects
 	ledger     *fakeLedger
 	resources  *fakeResources
-	alerts     *fakeAlerts
 	projects   *fakeProjects
 	events     rigEvents
 	chat       *fakeChat
@@ -1297,8 +1287,6 @@ type rig struct {
 	infra    *infraFake
 	mirrors  *fakeMirrors
 	routines *fakeRoutines
-	deps     *fakeDeps
-	receipts *fakeReceipts
 	figures  *fakeFigures
 	// repoWriters are the writers of each project's repository, the
 	// writer lists' map (writers.by)
@@ -1350,17 +1338,6 @@ type rig struct {
 	// drawn is PoolDrawn's answer, drawnErr its failure
 	drawn    policy.Draw
 	drawnErr error
-}
-
-// fakeReceipts is the Receipts seam's fake: the stored receipts by task
-// id, none for a task the map holds no entry for.
-type fakeReceipts struct {
-	rows map[string]factoryd.MergeReceipt
-}
-
-func (f *fakeReceipts) MergeReceipt(_ context.Context, taskID string) (factoryd.MergeReceipt, bool, error) {
-	r, ok := f.rows[taskID]
-	return r, ok, nil
 }
 
 var monthly = 8.99
@@ -1539,12 +1516,10 @@ func newRig(t *testing.T) *rig {
 	repoWriters := map[string][]string{"sf/code": {"sebastian"}, "demo-app/demo-app": {"sebastian"}, "linkshort/linkshort": {"sebastian"}}
 	reviewed := factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}}
 	r := &rig{fg: fg, tasks: &fakeTasks{offBoard: []factoryd.BoardTask{reviewed}}, stopKinds: map[string]factoryd.CaseKind{}, writers: &fakeWriters{by: repoWriters}, objects: fakeObjects{}, ledger: &fakeLedger{files: map[string]policy.ProjectConfig{}, processes: testProcesses()},
-		resources: &fakeResources{}, alerts: &fakeAlerts{}, projects: &fakeProjects{rows: projectRows()}, metrics: reader,
+		resources: &fakeResources{}, projects: &fakeProjects{rows: projectRows()}, metrics: reader,
 		figures:     &fakeFigures{report: metricsFiguresReport()},
 		mirrors:     &fakeMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]forge.PushMirror{}},
 		routines:    &fakeRoutines{},
-		deps:        &fakeDeps{},
-		receipts:    &fakeReceipts{},
 		repoWriters: repoWriters,
 		chatToken:   "chat-token",
 		pg:          rigStore(t),
@@ -1578,9 +1553,9 @@ func newRig(t *testing.T) *rig {
 		PublicURL: "https://console.example", ForgejoURL: fg.srv.URL, ForgejoPublicURL: "https://git.example",
 		ClientID: "cid", ClientSecret: "csecret", SessionKey: []byte("0123456789abcdef0123456789abcdef"),
 		Sessions: r.pg, Facts: fakeFacts{},
-		Tasks: r.tasks, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.ledger, Dependencies: r.deps, Receipts: r.receipts,
+		Tasks: r.tasks, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.ledger, Dependencies: r.pg, Receipts: r.pg,
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
-		Approvals: r.pg, Resources: r.resources, Alerts: r.alerts,
+		Approvals: r.pg, Resources: r.resources, Alerts: r.pg,
 		DeploymentHealth: func(ctx context.Context, p kernel.Project, deployment, namespace string) (string, error) {
 			return factoryd.DeploymentHealthText(ctx, healthStub{}, p, deployment, namespace, time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC))
 		},

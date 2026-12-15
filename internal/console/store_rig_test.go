@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -133,4 +134,24 @@ func (r *rig) approval(t testing.TB, id int64) factoryd.ApprovalRequest {
 		}
 	}
 	return factoryd.ApprovalRequest{}
+}
+
+// alerts replaces the alerts table with rows, each at its id, its raise
+// and its resolve time.
+func (r *rig) alerts(t testing.TB, rows ...factoryd.Alert) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := r.pg.DB().ExecContext(ctx, `TRUNCATE alerts`); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range rows {
+		id, err := r.pg.InsertAlert(ctx, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.pg.DB().ExecContext(ctx, `UPDATE alerts SET id = $2, raised_at = COALESCE($3, raised_at), resolved_at = COALESCE($4, resolved_at) WHERE id = $1`,
+			id, a.ID, sql.NullTime{Time: a.RaisedAt, Valid: !a.RaisedAt.IsZero()}, a.ResolvedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

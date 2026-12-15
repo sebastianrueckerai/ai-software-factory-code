@@ -44,16 +44,16 @@ var handBuilt = regexp.MustCompile(`mux\.Handle(Func)?\("(GET |POST )?/`)
 // policy with two projects' caps and five ledger rows: t-m's small
 // 0.5 and search 0.1 on 2026-10-10, t-r's big 1.2 and
 // review/big 0.3 and t-m's search 0.2 on 2026-10-11.
-func pageFixture(r *rig) {
-	r.alerts.rows = []factoryd.Alert{
-		{ID: 7, Kind: "escalation", Source: "cap", TaskID: "t-r", RaisedAt: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)},
-		{ID: 6, Kind: factoryd.AlertSupervisorTrip, Source: "detector", TaskID: "t-m", RaisedAt: time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC),
+func pageFixture(t *testing.T, r *rig) {
+	r.alerts(t,
+		factoryd.Alert{ID: 7, Kind: "escalation", Source: "cap", TaskID: "t-r", RaisedAt: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)},
+		factoryd.Alert{ID: 6, Kind: factoryd.AlertSupervisorTrip, Source: "detector", TaskID: "t-m", RaisedAt: time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC),
 			Verdict: factoryd.VerdictNoise, ResolvedBy: "sebastian"},
-		{ID: 5, Kind: "escalation", Source: "agent", TaskID: "t-e", RaisedAt: time.Date(2026, 10, 9, 7, 0, 0, 0, time.UTC),
+		factoryd.Alert{ID: 5, Kind: "escalation", Source: "agent", TaskID: "t-e", RaisedAt: time.Date(2026, 10, 9, 7, 0, 0, 0, time.UTC),
 			Verdict: factoryd.VerdictSameCause, ResolvedBy: "sebastian", Detail: map[string]any{"same_as": "t-r"}},
-		{ID: 4, Kind: "escalation", Source: "agent", TaskID: "t-m", RaisedAt: time.Date(2026, 10, 8, 6, 0, 0, 0, time.UTC),
+		factoryd.Alert{ID: 4, Kind: "escalation", Source: "agent", TaskID: "t-m", RaisedAt: time.Date(2026, 10, 8, 6, 0, 0, 0, time.UTC),
 			Verdict: factoryd.VerdictSameCause, ResolvedBy: "sebastian", Detail: map[string]any{"same_as": "t-n"}},
-	}
+	)
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued",
 		Track: policy.TrackDirect, Repository: "sf/code", Objective: "Tidy the docs."}})
@@ -93,7 +93,7 @@ func pageFixture(r *rig) {
 // risk classes and approvers, and the month's ledger.
 func TestPageReadToolsOverFixtures(t *testing.T) {
 	r, _, g := newChatRig(t)
-	pageFixture(r)
+	pageFixture(t, r)
 	resources := "demo-app/demo-app:\n  12 volume live 1.00 EUR a month, releasable\n" +
 		"sf/code:\n  14 firewall live 0.00 EUR a month\n  11 server live 4.16 EUR a month, promotable, releasable"
 	equal(t, "the reads", reads(t, r, g, "alerts", `{}`, "alerts", `{"state":"all"}`, "resources", `{}`, "settings", `{}`, "policy", `{}`,
@@ -123,9 +123,10 @@ func TestPageReadToolsOverFixtures(t *testing.T) {
 		[]string{time.Now().UTC().Format("2006-01") + "-01", time.Now().UTC().Format(time.DateOnly)})
 
 	r.ledger.approvers = []string{"alice"}
-	r.alerts.rows, r.resources.rows = nil, nil
+	r.alerts(t)
+	r.resources.rows = nil
 	equal(t, "a writer's reads", reads(t, r, g, "alerts", `{"state":"all"}`, "resources", `{}`), []string{"No alerts.", "No commissioned resources."})
-	pageFixture(r)
+	pageFixture(t, r)
 	equal(t, "a writer's resources", reads(t, r, g, "resources", `{}`)[0], strings.Replace(resources, ", promotable", "", 1))
 }
 
