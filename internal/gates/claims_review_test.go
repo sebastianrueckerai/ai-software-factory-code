@@ -73,8 +73,8 @@ func TestARefutedTestClaimCannotHoldTheReview(t *testing.T) {
 			t.Fatalf("drop evidence = %q, want %s's run named", rv.Dropped[0].Evidence, name)
 		}
 	}
-	if c.created() != 4 {
-		t.Fatalf("pods = %d, want one settling run a kept claim", c.created())
+	if len(c.created()) != 4 {
+		t.Fatalf("pods = %d, want one settling run a kept claim", len(c.created()))
 	}
 	// a base claim's pod checks out the task's stamped base and overlays
 	// the claimed package's tests over it
@@ -126,7 +126,7 @@ func TestAReviewKeepsItsFindingsWhenTheSandboxCannotStart(t *testing.T) {
 	if strings.Contains(rv.Unsettled[0], "gw-token") {
 		t.Errorf("unsettled names the gateway token: %q", rv.Unsettled[0])
 	}
-	if c.created() != 0 {
-		t.Fatalf("pods = %d, want none without a sandbox", c.created())
+	if len(c.created()) != 0 {
+		t.Fatalf("pods = %d, want none without a sandbox", len(c.created()))
 	}
 }

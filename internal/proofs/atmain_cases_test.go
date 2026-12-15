@@ -1,7 +1,6 @@
 package proofs_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -40,41 +38,12 @@ func atMainHoldout() factoryd.PlanProof {
 		Expected: "three log rows", State: factoryd.ProofStored, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
 }
 
-// planOf is the plan task of rig r: the rigs of a package share one
-// database, so each files its own.
-func planOf(r *rig) string { return "plan-" + r.task }
-
-// seedPlanOf files plan p with its rows under the plan task of r.
-func (r *rig) seedPlanOf(p factoryd.Plan, rows ...factoryd.PlanProof) {
-	r.t.Helper()
-	ctx := context.Background()
-	id := planOf(r)
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo}); err != nil {
-		r.t.Fatal(err)
-	}
-	if _, err := r.pg.AddPlanRevision(ctx, id, mustMarshal(p), "sha1"); err != nil {
-		r.t.Fatal(err)
-	}
-	if _, err := r.pg.PutPlanProofs(ctx, id, 1, rows); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
-// cardOf creates the card of key under the plan of r as task id.
-func (r *rig) cardOf(id, key, source string) {
-	r.t.Helper()
-	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo,
-		Source: source, Parent: planOf(r), PlanKey: key, Objective: "card", BudgetEUR: 5}); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
 // atMain is a rig with plan p and rows, and the card c-<task> of key key.
 func atMain(t *testing.T, key string, p factoryd.Plan, rows ...factoryd.PlanProof) *rig {
 	t.Helper()
 	r := newRig(t, false)
-	r.seedPlanOf(p, append(rows, atMainHoldout())...)
-	r.cardOf("c-"+r.task, key, kernel.SourcePlan)
+	r.seedPlan(p, "running", append(rows, atMainHoldout())...)
+	r.cardOf("c-"+r.task, key, "running")
 	return r
 }
 
@@ -89,24 +58,6 @@ func (r *rig) atMainRun(t *testing.T, id string) (factoryd.ProofsAtMain, error) 
 	return got, err
 }
 
-// atMainStep is the line of step on the timeline of task id, nil when
-// there is none.
-func (r *rig) atMainStep(t *testing.T, id, step string) map[string]any {
-	t.Helper()
-	body, err := r.objects.Get(context.Background(), "sessions/"+id+"/timeline.jsonl")
-	if err != nil {
-		return nil
-	}
-	var last map[string]any
-	for _, line := range bytes.Split(bytes.TrimSpace(body), []byte("\n")) {
-		var m map[string]any
-		if json.Unmarshal(line, &m) == nil && m["step"] == step {
-			last = m
-		}
-	}
-	return last
-}
-
 // posted are the lists the proofs pod was handed.
 func (r *rig) posted() []string {
 	r.worker.mu.Lock()
@@ -117,8 +68,8 @@ func (r *rig) posted() []string {
 // idle: the run made no pod, no list and no line.
 func (r *rig) idle(t *testing.T, id string) {
 	t.Helper()
-	if n := len(r.cluster.created()); n != 0 || len(r.posted()) != 0 || r.atMainStep(t, id, "proofs_at_main") != nil {
-		t.Fatalf("pods %d, lists %q, line %v; want none", n, r.posted(), r.atMainStep(t, id, "proofs_at_main"))
+	if n := len(r.cluster.created()); n != 0 || len(r.posted()) != 0 || r.step(id, "proofs_at_main") != nil {
+		t.Fatalf("pods %d, lists %q, line %v; want none", n, r.posted(), r.step(id, "proofs_at_main"))
 	}
 }
 
@@ -127,7 +78,7 @@ func (r *rig) idle(t *testing.T, id string) {
 func (r *rig) untouched(t *testing.T, id string) {
 	t.Helper()
 	ctx := context.Background()
-	rows, err := r.pg.PlanProofs(ctx, planOf(r))
+	rows, err := r.pg.PlanProofs(ctx, r.plan())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +87,7 @@ func (r *rig) untouched(t *testing.T, id string) {
 			t.Fatalf("row %d is %s, want every row still stored", pp.Idx, pp.State)
 		}
 	}
-	for _, task := range []string{id, planOf(r)} {
+	for _, task := range []string{id, r.plan()} {
 		if events, err := r.pg.TaskEvents(ctx, task, 50); err != nil || len(events) != 0 {
 			t.Fatalf("events of %s = %+v, %v; want none", task, events, err)
 		}
@@ -150,7 +101,7 @@ func (r *rig) mainHead() string { return r.fj.Branch(r.repo, "main") }
 
 func (r *rig) criteriaLine(t *testing.T, id string) string {
 	t.Helper()
-	step := r.atMainStep(t, id, "proofs_at_main")
+	step := r.step(id, "proofs_at_main")
 	if step == nil {
 		t.Fatal("no proofs_at_main line")
 	}
@@ -179,7 +130,7 @@ func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
 		if g := r.criteriaLine(t, id); g != `[{"id":"size_bound","outcome":"failed"},{"id":"group_open","outcome":"no proof"}]` {
 			t.Fatalf("line criteria = %s", g)
 		}
-		for _, surface := range []string{string(mustMarshal(got)), string(mustMarshal(r.atMainStep(t, id, "proofs_at_main")))} {
+		for _, surface := range []string{string(mustMarshal(got)), string(mustMarshal(r.step(id, "proofs_at_main")))} {
 			for _, leak := range []string{"want 400", "TestSizeBound", "package", "proofs/size_bound", "key_log"} {
 				if strings.Contains(surface, leak) {
 					t.Fatalf("%s carries %q", surface, leak)
@@ -205,11 +156,6 @@ func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
 		}
 		r.untouched(t, id)
 	})
-}
-
-func mustMarshal(v any) []byte {
-	b, _ := json.Marshal(v)
-	return b
 }
 
 func TestProofsAtMainThatEndsEarly(t *testing.T) {

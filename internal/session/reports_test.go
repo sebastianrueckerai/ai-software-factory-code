@@ -40,7 +40,7 @@ func reportSeed(t *testing.T, w *world) kernel.Task {
 // report task, a request of its tool is refused, and a screening's verdict goes to the
 // card and nowhere on the issue.
 func TestAReportSessionHoldsTheReadTokenOnly(t *testing.T) {
-	w := reportWorld(t)
+	w := newWorld(t)
 	reportSeed(t, w)
 	// the filing's own shape: file_screening stores the answer as filed
 	verdict := `{"verdict":"clear","reasons":[]}`

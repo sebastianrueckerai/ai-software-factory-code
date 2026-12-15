@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -28,34 +29,17 @@ type readRig struct {
 
 func newReadRig(t *testing.T) *readRig {
 	t.Helper()
-	s := pgStore(t)
+	s := factorydtest.Store(t, "freeze")
 	f, fj := newForge(t, "sf/acme")
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{
 		"acme": {Repository: "sf/acme", WorkInProgress: 5}}}
 	tree.Document.Limits.AgentTime = time.Hour
 	v := policy.Version{ID: 1, Commit: "c1", Tree: tree}
 	tl := timeline(t, s)
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24, WallClockCap: time.Hour},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows:            liveWorkflows{},
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-		Timeline:             tl,
-	}
+	cfg := factorydtest.Config(func() policy.Version { return v })
+	cfg.Supervisor = factoryd.SupervisorConfig{RepetitionEvents: 24, WallClockCap: time.Hour}
+	cfg.Workflows = liveWorkflows{}
+	cfg.Timeline = tl
 	runner, err := factoryd.NewRunner(cfg, s, nil, fj, nil, tl.Objects, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)

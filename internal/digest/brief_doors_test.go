@@ -48,7 +48,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		file func(t *testing.T, b factoryd.BriefText) (string, kernel.Task)
 	}{
 		{"planner card", factoryd.BriefWork, func(t *testing.T, b factoryd.BriefText) (string, kernel.Task) {
-			return briefNewPlanner(t, nil).filePlanCard(b)
+			return briefNewPlanner(t).filePlanCard(b)
 		}},
 		{"delegate", factoryd.BriefWork, func(t *testing.T, b factoryd.BriefText) (string, kernel.Task) {
 			post, d := briefDelegateDoor(t)

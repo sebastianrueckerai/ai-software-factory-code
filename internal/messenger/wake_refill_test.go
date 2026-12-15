@@ -12,17 +12,15 @@ import (
 )
 
 // wakeRoadmap is the doc repository read the pull checks: the head of
-// docs/roadmap.md, movable by a test, and how often it was read.
+// docs/roadmap.md, movable by a test.
 type wakeRoadmap struct {
-	mu    sync.Mutex
-	head  string
-	reads int
+	mu   sync.Mutex
+	head string
 }
 
 func (f *wakeRoadmap) read(context.Context, string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.reads++
 	return f.head, nil
 }
 
@@ -40,7 +38,7 @@ func wakeRefillRig(t *testing.T, below int) (*wakeRig, *wakeRoadmap) {
 	projects := map[string]policy.ProjectConfig{
 		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAutonomous, Notify: []string{"sebastian"}, RefillBelow: below},
 	}
-	r := wakeNewRig(t, "wake", projects)
+	r := wakeNewRig(t, projects)
 	roadmap := &wakeRoadmap{head: "head-1"}
 	r.w.RoadmapHead = roadmap.read
 	r.w.Current = func() policy.Version {

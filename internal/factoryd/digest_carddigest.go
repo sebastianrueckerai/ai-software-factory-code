@@ -374,7 +374,7 @@ func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.
 			h.Plan, h.PlanName = int(p.IssueNumber), p.PlanName
 		}
 	}
-	own, _, err := r.store.Free(ctx, policy.HoldRequest{TaskID: t.ID, ProjectEUR: math.Inf(1)})
+	own, _, err := r.store.Free(ctx, policy.HoldRequest{TaskID: t.ID, ProjectEUR: math.Inf(1)}, r.Clock())
 	if err != nil {
 		return DigestHead{}, err
 	}

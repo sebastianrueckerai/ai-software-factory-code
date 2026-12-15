@@ -42,9 +42,7 @@ func TestAWakeActsAsTheChatBot(t *testing.T) {
 	r.fg.mu.Lock()
 	calls, grants := len(r.fg.calls), len(r.fg.grants)
 	r.fg.mu.Unlock()
-	r.sessions.mu.Lock()
-	reads, updates := r.sessions.reads, r.sessions.tokens
-	r.sessions.mu.Unlock()
+	spy := r.spySessions()
 	g.replies = [][]string{{call(1, "comment", `{"task_id":"t-m","text":"Looks right."}`)}, {say("Commented on #5.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
@@ -63,10 +61,10 @@ func TestAWakeActsAsTheChatBot(t *testing.T) {
 	if got := r.fg.commentBodies("/api/v1/repos/sf/code/issues/5/comments"); !slices.Equal(got, []string{"Looks right."}) {
 		t.Errorf("comments on #5 = %q", got)
 	}
-	r.sessions.mu.Lock()
-	defer r.sessions.mu.Unlock()
-	if granted != 0 || r.sessions.reads != reads || r.sessions.tokens != updates {
-		t.Errorf("the wake made %d token grants, %d session reads and %d token updates; want none", granted, r.sessions.reads-reads, r.sessions.tokens-updates)
+	spy.mu.Lock()
+	defer spy.mu.Unlock()
+	if granted != 0 || spy.reads != 0 || spy.tokens != 0 {
+		t.Errorf("the wake made %d token grants, %d session reads and %d token updates; want none", granted, spy.reads, spy.tokens)
 	}
 }
 
@@ -107,8 +105,9 @@ type wakeCall struct {
 // false on his own thread 1, at autonomous under merge rule rule, the
 // model answering replies, and answers the rig, its chat and the turn's
 // stored tool calls.
-func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies ...[]string) (*rig, *fakeChat, []wakeCall) {
+func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies ...[]string) (*rig, *factoryd.PGStore, []wakeCall) {
 	t.Helper()
+	rigStores.Delete(t.Name()) // each wake starts on an emptied store
 	r, chat, g := newChatRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAutonomous, MergeRule: rule}}
 	if setup != nil {
@@ -148,12 +147,11 @@ func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies 
 func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 	const refused = "Refused: A human approves merges on merge rule human: record what you found with `attach_analysis`."
 	merges := []string{call(1, "approve_merge", `{"task_id":"t-m"}`, "deny_merge", `{"task_id":"t-m","action":"reject","note":"The column breaks the index."}`)}
-	pending := func(t *testing.T, r *rig, chat *fakeChat, want int) {
+	pending := func(t *testing.T, r *rig, chat *factoryd.PGStore, want int) {
 		t.Helper()
-		chat.mu.Lock()
-		proposals := len(chat.proposals)
-		chat.mu.Unlock()
-		if q := r.approvals.get(4); proposals != want || q.Status != "pending" || len(r.fg.reviews) != 0 {
+		var proposals int
+		r.sql(t, `SELECT count(*) FROM chat_proposals`, &proposals)
+		if q := r.approval(t, 4); proposals != want || q.Status != "pending" || len(r.fg.reviews) != 0 {
 			t.Fatalf("%d proposals, request 4 %s, reviews %v: want %d proposals, the request pending, no review", proposals, q.Status, r.fg.reviews, want)
 		}
 	}
@@ -176,7 +174,7 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 		[]string{call(1, "approve_merge", `{"task_id":"t-m"}`)}, []string{say("Approved #5.")})
 	equal(t, "the inbox wake's call at merge rule auto", calls, []wakeCall{
 		{name: "approve_merge", result: "Approved pull request #9; factoryd merges it. It cannot be undone."}})
-	if q := r.approvals.get(4); q.Status != "approved" || q.DecidedBy != kernel.ChatUser {
+	if q := r.approval(t, 4); q.Status != "approved" || q.DecidedBy != kernel.ChatUser {
 		t.Fatalf("request 4 %s by %s, want approved by %s", q.Status, q.DecidedBy, kernel.ChatUser)
 	}
 }

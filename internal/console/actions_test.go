@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -161,11 +162,19 @@ func TestMergeApproverReadsTheClass(t *testing.T) {
 	approve := func(t *testing.T, user, class string) (*rig, *httptest.ResponseRecorder) {
 		t.Helper()
 		r, ck, s := seat(t, user, false)
-		q := r.approvals.get(4)
-		q.Spec = json.RawMessage(strings.Replace(string(q.Spec), `"risk_class":"high"`, `"risk_class":"`+class+`"`, 1))
-		r.approvals.rows[slices.IndexFunc(r.approvals.rows, func(o factoryd.ApprovalRequest) bool { return o.ID == 4 })] = q
+		q := r.approval(t, 4)
+		var spec map[string]any
+		if err := json.Unmarshal(q.Spec, &spec); err != nil {
+			t.Fatal(err)
+		}
+		spec["risk_class"] = class
+		var err error
+		if q.Spec, err = json.Marshal(spec); err != nil {
+			t.Fatal(err)
+		}
+		r.request(t, q)
 		r.fg.calls = nil
-		return r, r.do(post("/tasks/t-m/resolve", askForm(s.csrf, 4, factoryd.ActApproveMerge)), ck)
+		return r, r.do(post("/tasks/t-m/resolve", r.askForm(t, s.csrf, 4, factoryd.ActApproveMerge)), ck)
 	}
 	r, rec := approve(t, "controller", "prompts")
 	if want := fmt.Sprintf(refused, 9); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), want) || slices.ContainsFunc(r.fg.calls, func(c string) bool {
@@ -205,8 +214,10 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 	factoryRig := func(t *testing.T, source string) *rig {
 		t.Helper()
 		r := newRig(t)
-		r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 9, Source: source})
-		r.approvals.rows[1].Spec = json.RawMessage(`{"risk_class":"high","head_sha":"abc123","factory":true}`)
+		r.set(t, "", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 9, Source: source})
+		q := r.approval(t, 4)
+		q.Spec = json.RawMessage(`{"risk_class":"high","head_sha":"abc123","factory":true}`)
+		r.request(t, q)
 		return r
 	}
 	at := func(s *session, wake bool, decider string) actor {
@@ -240,7 +251,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 			if !errors.As(err, &no) || no.status != http.StatusForbidden || no.msg != "A human approves a factory pull request that carries GitHub commits: record what you found with `attach_analysis`." {
 				t.Fatalf("the agent's approval = %v, want 403 naming the human", err)
 			}
-			if q := r.approvals.get(4); q.Status != "pending" || len(r.fg.calls) != 0 {
+			if q := r.approval(t, 4); q.Status != "pending" || len(r.fg.calls) != 0 {
 				t.Fatalf("request 4 %s, calls %q: want it pending and no call", q.Status, r.fg.calls)
 			}
 		})
@@ -267,7 +278,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 func overruleCard(t *testing.T) *rig {
 	t.Helper()
 	r := fundRig(t)
-	seatAsk(r, "t-e", factoryd.CaseFindingsRepeated, roomyFacts(func(f *factoryd.CaseFacts) {
+	seatAsk(t, r, "t-e", factoryd.CaseFindingsRepeated, roomyFacts(func(f *factoryd.CaseFacts) {
 		f.Head, f.PR, f.PROpen, f.Checks = "a1b2c3d", 9, true, "red"
 		f.Findings, f.ReviewFindings = []string{"c1", "r1", "r2"}, []string{"r1", "r2"}
 		f.FindingTexts = map[string]string{"c1": "checks: TestFlag failed", "r1": "rename the flag", "r2": "the flag lacks a test"}
@@ -292,7 +303,7 @@ func TestAFacePressAnswersAsItsAnswer(t *testing.T) {
 		t.Helper()
 		r := overruleCard(t)
 		ck, s := r.loggedIn(t)
-		return r, r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "case_id": {"1"}, "action": {action}, action + ".note": {note}}), ck)
+		return r, r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(r.ownCase(t, "t-e", factoryd.CaseFindingsRepeated).ID, 10)}, "action": {action}, action + ".note": {note}}), ck)
 	}
 	r, rec := press(t, factoryd.ActReverify+"/overrule", "the spec names the flag")
 	if rec.Code != http.StatusSeeOther {

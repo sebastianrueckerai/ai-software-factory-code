@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -45,8 +44,6 @@ const (
 	imagerBrowserRepo = "sf/sandbox-demo-app.browser"
 )
 
-var imagerCount atomic.Int64
-
 // imagerRig is the imager under test with everything around it, built in a
 // synctest bubble: sf/ai-software-factory-infra holding the policy fixture
 // under factory/, demo-app/demo-app holding factory/images.yaml, the code
@@ -72,10 +69,11 @@ type imagerRig struct {
 	mu    sync.Mutex
 	paths map[string]bool
 	good  policy.Version
-	bumps int64
 	// frozen keeps the policy in force at the version loaded last, as when
 	// the loader has not read main's head yet.
 	frozen bool
+	// broken is set while BreakUsed holds the column renamed.
+	broken bool
 }
 
 // imagerOpts: Images is demo-app's factory/images.yaml ("" for none); Edit
@@ -96,7 +94,7 @@ func imagerTest(t *testing.T, o imagerOpts, body func(r *imagerRig)) {
 	r := newImagerRig(t, o)
 	synctest.Test(t, func(t *testing.T) {
 		r.T, r.Start = t, time.Now()
-		defer r.DB.Close() // its connections belong to the bubble
+		t.Cleanup(func() { r.DB.Close() }) // its connections belong to the bubble
 		body(r)
 	})
 }
@@ -118,11 +116,13 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dsn := schematest.Scratch(t, fmt.Sprintf("imager%d", imagerCount.Add(1)))
+	// pools of the test's own: the bubble owns the connections it opens
+	dsn, _ := schematest.Empty(t, "upkeep")
 	store, err := factoryd.OpenStore(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { store.Close() })
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -193,7 +193,7 @@ func (r *imagerRig) version() policy.Version {
 	defer r.mu.Unlock()
 	head := r.Forge.Branch(imagerInfra, "main")
 	if r.frozen || head == r.good.Commit {
-		return r.withBumps(r.good)
+		return r.good
 	}
 	files := map[string][]byte{}
 	for p := range r.paths {
@@ -206,20 +206,15 @@ func (r *imagerRig) version() policy.Version {
 		if r.good.Commit == "" {
 			r.T.Errorf("the tree on main fails its check: %v", err)
 		}
-		return r.withBumps(r.good)
+		return r.good
 	}
 	v, _, err := r.Store.RecordPolicy(r.Ctx, head, tree)
 	if err != nil {
 		r.T.Errorf("recording the policy: %v", err)
-		return r.withBumps(r.good)
+		return r.good
 	}
 	v.Commit = head
 	r.good = v
-	return r.withBumps(v)
-}
-
-func (r *imagerRig) withBumps(v policy.Version) policy.Version {
-	v.ID += r.bumps
 	return v
 }
 
@@ -543,12 +538,18 @@ func (r *imagerRig) Lists() int {
 }
 
 // BreakUsed makes the store's ImageUsed fail until FixUsed, by renaming the
-// column it reads in the test's own database.
+// column it reads; the test's end undoes it, as the database is shared.
 func (r *imagerRig) BreakUsed() {
 	r.T.Helper()
 	if _, err := r.DB.ExecContext(r.Ctx, `ALTER TABLE tasks RENAME COLUMN image_digest TO image_digest_broken`); err != nil {
 		r.T.Fatal(err)
 	}
+	r.broken = true
+	r.T.Cleanup(func() {
+		if r.broken {
+			r.FixUsed()
+		}
+	})
 }
 
 // FixUsed undoes BreakUsed.
@@ -557,4 +558,5 @@ func (r *imagerRig) FixUsed() {
 	if _, err := r.DB.ExecContext(r.Ctx, `ALTER TABLE tasks RENAME COLUMN image_digest_broken TO image_digest`); err != nil {
 		r.T.Fatal(err)
 	}
+	r.broken = false
 }

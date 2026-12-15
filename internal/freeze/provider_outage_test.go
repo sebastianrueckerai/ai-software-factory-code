@@ -8,21 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-type noWorkflows struct{ factoryd.Workflows }
-
-type noLeases struct{}
-
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
 
 // outage is the provider outage watcher on a runner over Postgres, the
 // fake Forgejo with the project acme on sf/acme, and a clock the test sets.
@@ -40,8 +31,7 @@ const rungAnswer = 35 * time.Minute
 
 func newOutage(t *testing.T) *outage {
 	t.Helper()
-	s := pgStore(t)
-	exec(t, s, `TRUNCATE audit RESTART IDENTITY`)
+	s := factorydtest.Store(t, "freeze")
 	projects(t, s, "acme")
 	f, fj := newForge(t, "sf/acme")
 	files, err := policy.ReadDir("../policy/testdata/tree")
@@ -55,27 +45,8 @@ func newOutage(t *testing.T) *outage {
 	tree.Projects = map[string]policy.ProjectConfig{"acme": {Repository: "sf/acme"}}
 	tree.Document.Waits.RungAnswer = rungAnswer
 	v := policy.Version{ID: 1, Commit: "c1", Tree: tree}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows:            noWorkflows{},
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-		Timeline:             timeline(t, s),
-	}
+	cfg := factorydtest.Config(func() policy.Version { return v })
+	cfg.Timeline = timeline(t, s)
 	runner, err := factoryd.NewRunner(cfg, s, nil, fj, nil, cfg.Timeline.Objects, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)

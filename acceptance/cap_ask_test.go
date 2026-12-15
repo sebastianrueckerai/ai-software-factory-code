@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -31,13 +32,13 @@ import (
 // The park-answer rig: everything the tests of a parked card's answers
 // drive, over one real PostgreSQL store. It stands up the whole factory
 // around a card the agent parked at the human with a live agent-time cap
-// ask: the signed webhook intake that carries a member's issue comment,
-// the console logged in as that member with the runner's own answer
+// ask: the signed webhook intake that carries a human's issue comment,
+// the console logged in as that human with the runner's own answer
 // paths, and the heal pass with the live runner. The rig's database is
 // its own per test; the policy in force names demo-app a factory project
 // whose registration ran (its projects row holds the tokens), so the
 // trust gate reads the project's assignees and collaborators off the
-// fake Forgejo and the member writes the code.
+// fake Forgejo and the human writes the code.
 
 const (
 	parkProject    = "demo-app"
@@ -53,11 +54,11 @@ const (
 	parkTimeCapReason = "the agent time is used up: every finding sent to the agent so far goes to a human"
 )
 
-// parkForgejo is the Forgejo the rig stands on: the member's OAuth login,
+// parkForgejo is the Forgejo the rig stands on: the human's OAuth login,
 // the project's assignees and collaborators (the trust gate's read), the
 // card's issue open with no comments, every comment the factory posts on
 // it recorded, and no branch of the card on the bot's fork. The writers of
-// the repository are the member.
+// the repository are the human.
 type parkForgejo struct {
 	mu       sync.Mutex
 	login    string // who answers the OAuth flow's /api/v1/user
@@ -173,7 +174,7 @@ func newParkRig(t *testing.T) *parkRig {
 	// ran, so its projects row holds the tokens and the trust gate reads
 	// its assignees and collaborators, not the org teams of a seed
 	v := acceptancePolicyVersion()
-	// the member approves the project: an extend is an approver's answer on
+	// the human approves the project: an extend is an approver's answer on
 	// every door, the chat's among them
 	v.Tree.Projects[parkProject] = policy.ProjectConfig{Repository: parkRepo, Process: "maintenance",
 		Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder, Approvers: []string{parkMember}}
@@ -246,25 +247,15 @@ func newParkRig(t *testing.T) *parkRig {
 		defer policyMu.Unlock()
 		return current
 	}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test",
-		PullSecret: "forgejo-registry", FactoryNamespace: "factory",
-		GatewayURL: "http://factory-gateway.factory.svc.cluster.local:8081", GitBaseURL: "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:     inForce,
-		PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
-			policyMu.Lock()
-			defer policyMu.Unlock()
-			w, ok := versions[id]
-			return w, ok, nil
-		},
-		Leases: &acceptanceLeases{}, Gates: &factoryd.GateWatch{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Workflows:   workflows,
+	cfg := factorydtest.Config(inForce)
+	cfg.ChecksPoll = time.Millisecond
+	cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) {
+		policyMu.Lock()
+		defer policyMu.Unlock()
+		w, ok := versions[id]
+		return w, ok, nil
 	}
+	cfg.Workflows = workflows
 	completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm.URL, MasterKey: "mk"}}
 	runner, err := factoryd.NewRunner(cfg, store, &acceptanceKube{}, forgejo, completion, objects,
 		&factoryd.SupervisorModel{GatewayURL: quiet.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
@@ -323,7 +314,7 @@ func newParkRig(t *testing.T) *parkRig {
 			return "", writers, nil
 		},
 	}
-	cardReads(&ccfg, nil, store)
+	cardReads(&ccfg, store)
 	// the store's own case reads and the runner's own answers and digests
 	ccfg.OpenCasesOf = store.OpenCasesOf
 	ccfg.CaseDesk = store.CaseDesk
@@ -443,7 +434,7 @@ func (r *parkRig) postCommentWebhook(t *testing.T, issue, comment int64, author,
 	return rec
 }
 
-// login walks the member through the console's OAuth flow against the
+// login walks the human through the console's OAuth flow against the
 // fake Forgejo and answers their session cookie and the board's form
 // token.
 func (r *parkRig) login(t *testing.T) (*http.Cookie, string) {
@@ -457,7 +448,7 @@ func (r *parkRig) login(t *testing.T) (*http.Cookie, string) {
 	return session, string(m[1])
 }
 
-// session walks the member through the console's OAuth flow against the
+// session walks the human through the console's OAuth flow against the
 // fake Forgejo and answers their session cookie.
 func (r *parkRig) session(t *testing.T) *http.Cookie {
 	t.Helper()
@@ -504,7 +495,7 @@ func (r *parkRig) Reply(replies ...[]string) {
 	r.replies = append(r.replies, replies...)
 }
 
-// get runs one GET on path as the member of ck and answers the recorder.
+// get runs one GET on path as the human of ck and answers the recorder.
 func (r *parkRig) get(t *testing.T, path string, ck *http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -544,7 +535,7 @@ func (r *parkRig) askStillLive(t *testing.T, taskID string, ask factoryd.Case) {
 	}
 }
 
-// postChat posts the member's message to the project's chat and answers
+// postChat posts the human's message to the project's chat and answers
 // the turn's event stream.
 func (r *parkRig) postChat(t *testing.T, ck *http.Cookie, form url.Values, path ...string) (int, string) {
 	t.Helper()

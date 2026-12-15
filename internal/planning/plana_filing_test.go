@@ -15,7 +15,7 @@ func TestRequestPlanFilesNothingTwice(t *testing.T) {
 	w := newWorld(t)
 	p := w.newPlanTask("alice")
 	n := p.store(testPlan())
-	p.confirm(n)
+	p.w.confirmSpec(p.id, n)
 	// links-api's issue (#3) is filed, then its labels fail
 	w.f.FailTimes("PUT /api/v1/repos/{owner}/{repo}/issues/3/labels", 1, 500, `{"message":"down"}`)
 	if err := w.activity(factoryd.ActivityRequestPlan, nil, p.id, n, int64(1)); err == nil {
@@ -24,13 +24,13 @@ func TestRequestPlanFilesNothingTwice(t *testing.T) {
 	if w.f.Issue(repo, 3) == nil || w.f.Issue(repo, 4) != nil {
 		t.Fatalf("after the crash issue #3 is %v and #4 is %v, want #3 filed and #4 not", w.f.Issue(repo, 3), w.f.Issue(repo, 4))
 	}
-	ref := p.request(n)
+	ref := w.mustRequest(p.id, n)
 	if !slices.Equal(ref.Filed, []int64{2, 3, 4, 5}) || w.f.Issue(repo, 6) != nil {
 		t.Fatalf("ref %+v, issue #6 %v", ref, w.f.Issue(repo, 6))
 	}
 	rows := len(p.cards())
 	calls := len(w.f.Requests())
-	if ref = p.request(n); !slices.Equal(ref.Filed, []int64{2, 3, 4, 5}) || w.f.Issue(repo, 6) != nil || len(p.cards()) != rows {
+	if ref = w.mustRequest(p.id, n); !slices.Equal(ref.Filed, []int64{2, 3, 4, 5}) || w.f.Issue(repo, 6) != nil || len(p.cards()) != rows {
 		t.Fatalf("again: ref %+v, issue #6 %v, cards %d (were %d)", ref, w.f.Issue(repo, 6), len(p.cards()), rows)
 	}
 	for _, r := range w.f.Requests()[calls:] {

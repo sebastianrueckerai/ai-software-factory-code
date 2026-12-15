@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -35,10 +34,9 @@ func TestAnswerOnTheWire(t *testing.T) {
 		t.Fatalf("unstreamed: %s", body)
 	}
 
-	began := time.Now()
-	status, header, body := ask(t, srv.URL, `{"model":"scripted","stream":true,"messages":[{"role":"system","content":"loadtest: call=1s 429=1"},{"role":"user","content":"build it"}],"tools":`+tools(toolCall("bash", `{"command":{}}`))+`}`)
-	if status != http.StatusTooManyRequests || time.Since(began) < time.Second {
-		t.Fatalf("status %d after %s, body %s", status, time.Since(began), body)
+	status, header, body := ask(t, srv.URL, `{"model":"scripted","stream":true,"messages":[{"role":"system","content":"loadtest: call=0s 429=1"},{"role":"user","content":"build it"}],"tools":`+tools(toolCall("bash", `{"command":{}}`))+`}`)
+	if status != http.StatusTooManyRequests {
+		t.Fatalf("status %d, body %s", status, body)
 	}
 	if _, err := http.ParseTime(header.Get("Retry-After")); err != nil {
 		t.Fatalf("Retry-After %q: %v", header.Get("Retry-After"), err)

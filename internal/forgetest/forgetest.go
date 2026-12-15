@@ -90,7 +90,6 @@ type Team struct {
 	Org                     string            `json:"-"`
 	Permission              string            `json:"permission"`
 	IncludesAllRepositories bool              `json:"includes_all_repositories"`
-	CanCreateOrgRepo        bool              `json:"can_create_org_repo"`
 	Units                   []string          `json:"units"`
 	UnitsMap                map[string]string `json:"units_map"`
 	Members                 []string          `json:"-"`

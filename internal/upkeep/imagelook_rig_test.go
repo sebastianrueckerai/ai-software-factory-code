@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -26,7 +26,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -55,27 +54,14 @@ type imagelookCall struct {
 type imagelookVision struct {
 	mu    sync.Mutex
 	calls []imagelookCall
-	err   error
-	empty bool
 	text  string
-	// hold, when set, keeps each call until it is closed
-	hold chan struct{}
 }
 
 func (v *imagelookVision) Vision(_ context.Context, taskID, alias, thread, ask string, image []byte, contentType string) (string, error) {
 	v.mu.Lock()
 	v.calls = append(v.calls, imagelookCall{taskID, alias, thread, ask, contentType, image})
-	hold := v.hold
 	v.mu.Unlock()
-	if hold != nil {
-		<-hold
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.empty {
-		return " ", v.err
-	}
-	return cmp.Or(v.text, imagelookGrey), v.err
+	return cmp.Or(v.text, imagelookGrey), nil
 }
 
 func (v *imagelookVision) called() []imagelookCall {
@@ -165,19 +151,9 @@ func (w *imagelookWorker) received() []string {
 	return append([]string(nil), w.in...)
 }
 
-type imagelookNoWorkflows struct{ factoryd.Workflows }
-
-type imagelookLeases struct{}
-
-func (imagelookLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (imagelookLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
 // imagelookHeld is an object store whose first read waits until hold closes, telling entered first.
 type imagelookHeld struct {
 	objects.ObjectStore
-	skip    int
 	armed   bool
 	mu      sync.Mutex
 	entered chan struct{}
@@ -186,13 +162,8 @@ type imagelookHeld struct {
 
 func (h *imagelookHeld) Get(ctx context.Context, key string) ([]byte, error) {
 	h.mu.Lock()
-	first := h.armed && h.skip == 0
-	if h.armed && h.skip > 0 {
-		h.skip--
-	}
-	if first {
-		h.armed = false
-	}
+	first := h.armed
+	h.armed = false
 	h.mu.Unlock()
 	if first {
 		h.entered <- struct{}{}
@@ -221,7 +192,6 @@ type imagelookRig struct {
 
 func newImagelookRig(t *testing.T) *imagelookRig {
 	t.Helper()
-	ctx := context.Background()
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
 		t.Fatal(err)
@@ -237,13 +207,7 @@ func newImagelookRig(t *testing.T) *imagelookRig {
 	r.version.Document.Classes["coder"] = coder
 	r.version.Document.Labels = map[string]policy.LabelStep{policy.PurposeThinIssue: {}, policy.PurposeAnswerScreener: {}}
 
-	r.store, err = factoryd.OpenStore(ctx, schematest.DSN(t, "imagelook"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.store.DB().ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	r.store = factorydtest.Store(t, "upkeep")
 	r.fj = forgetest.New(t)
 	r.fj.AddRepo("sf/app", map[string]string{"README.md": "x"})
 	r.fj.Grant("sf/app", r.fj.BotUser, "write")
@@ -263,27 +227,8 @@ func newImagelookRig(t *testing.T) *imagelookRig {
 	}
 	ks.Put("/api/v1/namespaces/factory-agents-x/pods/p1", `{"status":{"phase":"Running","podIP":"127.0.0.1"}}`)
 
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Gates:                &factoryd.GateWatch{},
-		Workflows:            imagelookNoWorkflows{},
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-		Leases:               imagelookLeases{},
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:               func() policy.Version { return r.version },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return r.version, true, nil },
-		Timeline:             r.tl,
-	}
+	cfg := factorydtest.Config(func() policy.Version { return r.version })
+	cfg.Timeline = r.tl
 	forgejo := &forge.Forgejo{BaseURL: r.fj.URL, BotUser: r.fj.BotUser, BotPassword: r.fj.BotPassword}
 	supervisor := &factoryd.SupervisorModel{GatewayURL: r.gw.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
 	r.runner, err = factoryd.NewRunner(cfg, r.store, kube, forgejo, nil, r.held, supervisor)

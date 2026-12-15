@@ -709,6 +709,7 @@ func TestNoImageReadsATestFile(t *testing.T) {
 		}
 	}
 	// No package outside tests imports a fake, so no image build lacks one.
+	// A fake may import a fake: no image carries either.
 	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
 	if err != nil {
 		t.Fatal(err)
@@ -719,6 +720,9 @@ func TestNoImageReadsATestFile(t *testing.T) {
 		err := filepath.WalkDir(filepath.Join("..", "..", tree), func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.Contains(path, "testdata") {
 				return err
+			}
+			if strings.HasSuffix(filepath.Base(filepath.Dir(path)), "test") {
+				return nil
 			}
 			raw, err := os.ReadFile(path)
 			if err != nil {

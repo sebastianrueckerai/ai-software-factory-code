@@ -77,12 +77,12 @@ func TestACardsCeilingBoundsEveryFundAndAGrantLeavesTheGateReserve(t *testing.T)
 			t.Fatalf("%s: budget = %v, %v; want %v", stage, card.BudgetEUR, err, wantBudget)
 		}
 		req := policy.HoldRequest{TaskID: "t-x", Kind: policy.KindModel, Ref: "small", Session: "s1", ReserveEUR: reserve, DayEUR: 20, MonthEUR: 50, ProjectEUR: math.Inf(1)}
-		_, session, err := w.pg.Free(ctx, req)
+		_, session, err := w.pg.Free(ctx, req, time.Now())
 		if err != nil || math.Abs(session.Task-wantCeiling) > 1e-9 || session.Reserve != reserve {
 			t.Fatalf("%s: the session's ceiling = %+v, %v; want %v with the reserve %v", stage, session, err, wantCeiling, reserve)
 		}
 		req.Session, req.ReserveEUR = "", 0
-		_, gates, err := w.pg.Free(ctx, req)
+		_, gates, err := w.pg.Free(ctx, req, time.Now())
 		if err != nil || math.Abs(gates.Task-(wantCeiling+reserve)) > 1e-9 {
 			t.Fatalf("%s: the gates' free = %+v, %v; want %v: the reserve stays whole", stage, gates, err, wantCeiling+reserve)
 		}

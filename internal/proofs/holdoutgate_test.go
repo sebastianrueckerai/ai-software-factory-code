@@ -23,32 +23,26 @@ func blindPlanOf(t *testing.T) factoryd.Plan {
 // blindRig is the integration card of a plan whose criterion green_login and hold-outs 2 to 1+n are stored.
 func blindRig(t *testing.T, holdouts ...string) (*rig, string) {
 	t.Helper()
-	r := planRig(t, blindPlanOf(t))
-	ctx := context.Background()
+	r := newRig(t, false)
 	rows := []factoryd.PlanProof{{Idx: 1, Round: 1, ID: "green_login", Origin: factoryd.ProofOriginCriterion, Criterion: "green_login", State: factoryd.ProofStored,
 		Suite: "proofs/green_login", Name: "TestLogin", Path: "proofs/green_login/green_login_test.go", Code: "package green_login"}}
 	for i, id := range holdouts {
 		rows = append(rows, factoryd.PlanProof{Idx: 2 + i, Round: 1, ID: id, Origin: factoryd.ProofOriginHoldout, State: factoryd.ProofStored,
 			Suite: "proofs/" + id, Name: "Test" + id, Path: "proofs/" + id + "/" + id + "_test.go", Code: "package " + id})
 	}
-	if _, err := r.pg.PutPlanProofs(ctx, r.holdoutPlan(), 1, rows); err != nil {
-		t.Fatal(err)
-	}
-	card := "c-" + r.holdoutPlan()
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: card, Kind: "agent", Track: "direct", Status: "running", Repository: r.repo, Source: kernel.SourcePlan,
-		Parent: r.holdoutPlan(), PlanKey: "integ", Objective: "card", BudgetEUR: 5}); err != nil {
-		t.Fatal(err)
-	}
+	r.seedPlan(blindPlanOf(t), "running", rows...)
+	card := "c-" + r.task
+	r.cardOf(card, "integ", "running")
 	return r, card
 }
 
-// gateCriteria runs the criteria gate on pull request pr of the card at the rig's head.
 // pull opens the rig's pull request from the card branch and returns its number.
 func (r *rig) pull() int64 {
 	r.t.Helper()
 	return r.fj.AddPull(r.repo, r.repo, "card", "main", r.fj.BotUser, "the card").Number
 }
 
+// gateCriteria runs the criteria gate on pull request pr of the card at the rig's head.
 func (r *rig) gateCriteria(card string, pr int64) (factoryd.CriteriaResult, error) {
 	r.t.Helper()
 	val, err := r.activity(context.Background(), factoryd.ActivityGateCriteria, card, pr, r.head, "")
@@ -76,7 +70,7 @@ func TestTheGateNamesTheDryVerdictOfEachHoldoutThatStaysStored(t *testing.T) {
 	if len(res.Findings) != 0 || res.Escalate != "" {
 		t.Fatalf("result = %+v, want no finding", res)
 	}
-	got := r.timelineLine(card, "gate_criteria")["holdouts"]
+	got := r.step(card, "gate_criteria")["holdouts"]
 	b, _ := json.Marshal(got)
 	if want := `[{"id":"holdout-2","verdict":"green"},{"id":"holdout-3","verdict":"unrunnable"},{"id":"holdout-4","verdict":"red"}]`; string(b) != want {
 		t.Fatalf("timeline holdouts = %s, want %s", b, want)

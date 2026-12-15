@@ -60,8 +60,10 @@ const goIndexOf2309 = `[{"version":"go1.27rc2","stable":false},{"version":"go1.2
 // #2309), cut to the lines of testdata/pass: the digests are the ones
 // #2309 pinned, a download's body stands for its file, and the PGDG
 // archive serves libpq5 19.0 as it did that evening.
+// Docker Hub answers golang's reads only with the anonymous token its
+// challenge names.
 func answersOf2309(t *testing.T) map[string]answer {
-	return map[string]answer{
+	answers := map[string]answer{
 		hub + "library/golang/tags/list?n=1000":                                                tagList("1.25-bookworm", "1.26.10", "1.26.10-bookworm", "1.26.11", "1.26.11-bookworm", "1.27.4", "1.27.4-bookworm", "1.27rc2"),
 		hub + "library/golang/manifests/1.26.11":                                               index("sha256:6327cb290853a5d13091c436b88259b4f35ff70e49b1f8d9e5d1dd1757e9c6ba"),
 		hub + "library/node/tags/list?n=1000":                                                  tagList("22-bookworm-slim", "22.22.0-bookworm-slim", "24-bookworm-slim"),
@@ -100,7 +102,14 @@ func answersOf2309(t *testing.T) map[string]answer {
 		"GET https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64.tar.gz":           {body: "opencode v1.19.6\n"},
 		"GET https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz":                                     {body: "node v24.22.3\n"},
 		"GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz":                                                      {body: "go1.26.11\n"},
+		"GET https://auth.docker.io/token?scope=repository%3Alibrary%2Fgolang%3Apull&service=registry.docker.io":  {body: `{"token":"golang-tok"}`},
 	}
+	for _, k := range []string{hub + "library/golang/tags/list?n=1000", hub + "library/golang/manifests/1.26.11"} {
+		a := answers[k]
+		a.token, a.challenge = "golang-tok", `Bearer realm="https://auth.docker.io/token",service="registry.docker.io"`
+		answers[k] = a
+	}
+	return answers
 }
 
 // Last week's files of testdata/pass/before become this week's of testdata/pass/after.

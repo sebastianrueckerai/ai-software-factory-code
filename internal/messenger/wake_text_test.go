@@ -11,7 +11,7 @@ import (
 // The marks and the cursor are rows, so a restart changes nothing: what one
 // Waker handled stays handled, and what it left blocked still starts.
 func TestTheMarksSurviveARestart(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
+	r := wakeNewRig(t, nil)
 	wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
 	r.drain(t)
 	wakeClimb(t, r.s, "sf/wake", "t-2", "Fund the build?")

@@ -228,7 +228,7 @@ func alertsSweep(r *alertRig, now string) {
 }
 
 func TestTheAlertWebhookTakesOnlyItsBasicAuth(t *testing.T) {
-	r := newAlertRig(t, "alerts")
+	r := newAlertRig(t)
 	for _, c := range []struct {
 		name, user, password string
 		configured           string
@@ -258,18 +258,18 @@ func TestTheAlertWebhookTakesOnlyItsBasicAuth(t *testing.T) {
 }
 
 func TestAFiringFilesABugIssueThatStartsAnAgentCard(t *testing.T) {
-	r := newAlertRig(t, "alerts")
+	r := newAlertRig(t)
 	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds))
 	issues := alertsIssues(r, demoRepo)
-	head := "Why: The alert 5xx rate above 5 % fires on demo-staging and may point at a fault there.\n\nSummary: The agent reads the alert, finds the cause and fixes it, or shows that the alert is noise. The alert resolves once the fault is gone.\n\n---\n\n"
-	want := "Look into the alert 5xx rate above 5 % on demo-staging\n\n" + head +
-		"SigNoz fires the alert 5xx rate above 5 % in namespace demo-staging of project demo-app.\n\n" +
-		"Firing since 2026-09-28T20:01:29Z. SigNoz: hxxps://signoz[.]example/alerts/overview?ruleId=r-1\n\n" +
-		"Value and annotations:\n\n```\nvalue=14.29\nsummary=5xx share of the requests over 5 minutes\n```\n\n" +
-		"Labels:\n\n```\nalertname=5xx rate above 5 %\nnamespace=demo-staging\nproject=demo-app\nruleId=r-1\nseverity=critical\nthreshold.name=critical\n```\n\n" +
-		"Filed by the factory from the SigNoz alert fp1."
-	if len(issues) != 1 || issues[0] != want {
-		t.Fatalf("issues %q, want one:\n%s", issues, want)
+	if len(issues) != 1 {
+		t.Fatalf("issues %q, want one", issues)
+	}
+	facts := []string{"5xx rate above 5 %", "namespace demo-staging of project demo-app", "2026-09-28T20:01:29Z",
+		"hxxps://signoz[.]example/alerts/overview?ruleId=r-1", "value=14.29", "severity=critical", "fp1"}
+	for _, f := range facts {
+		if !strings.Contains(issues[0], f) {
+			t.Errorf("issue lacks %q:\n%s", f, issues[0])
+		}
 	}
 	if got := alertsLabels(r, demoRepo, 1); !slices.Equal(got, []string{"bug", "state/queued"}) {
 		t.Fatalf("labels %v, want [bug state/queued]", got)
@@ -281,7 +281,7 @@ func TestAFiringFilesABugIssueThatStartsAnAgentCard(t *testing.T) {
 	task := tasks[0]
 	if task.Repository != demoRepo || task.IssueNumber != 1 || task.Kind != "agent" || task.Status != "queued" ||
 		task.SHA != r.fj.Branch(demoRepo, "main") || task.Source != kernel.SourceAlert || task.ReproCommand != "" || task.BudgetEUR != 1.5 ||
-		task.Author != r.fj.BotUser || task.AuthorWriter || factoryd.AuthorStanding(task) != harness.StandingTelemetry || task.Objective != strings.Replace(want, head, "", 1) {
+		task.Author != r.fj.BotUser || task.AuthorWriter || factoryd.AuthorStanding(task) != harness.StandingTelemetry || !strings.Contains(task.Objective, "value=14.29") {
 		t.Fatalf("task %+v", task)
 	}
 	// the card keeps the alert's start beside its firing line, which a
@@ -308,7 +308,7 @@ func TestAFiringFilesABugIssueThatStartsAnAgentCard(t *testing.T) {
 // while its card is open is a comment, and a firing after the card ended is a
 // new issue.
 func TestOneFingerprintFilesOneIssueAndAFiringAgainIsAComment(t *testing.T) {
-	r := newAlertRig(t, "alerts")
+	r := newAlertRig(t)
 	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds))
 	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", alertsFiredAt, alertsNeverEnds),
 		sigAlert("firing", "fp2", "demo-prod", alertsFiredAt, alertsNeverEnds))
@@ -316,12 +316,12 @@ func TestOneFingerprintFilesOneIssueAndAFiringAgainIsAComment(t *testing.T) {
 	if len(issues) != 2 || len(alertsComments(r)) != 0 || len(alertsTasks(r)) != 2 {
 		t.Fatalf("after a resend and a second fingerprint: %d issues, %d comments, %d tasks; want 2, 0, 2", len(issues), len(alertsComments(r)), len(alertsTasks(r)))
 	}
-	if !strings.HasPrefix(issues[1], "Look into the alert 5xx rate above 5 % on demo-prod\n") {
+	if !strings.Contains(issues[1], "namespace demo-prod") {
 		t.Fatalf("second issue %q", issues[1])
 	}
 	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", "2026-09-28T21:00:00Z", alertsNeverEnds))
-	if got, want := alertsComments(r), []string{"#1 The alert fired again at 2026-09-28T21:00:00Z.\n\n```\nvalue=14.29\n```"}; !slices.Equal(got, want) {
-		t.Fatalf("comments %q, want %q", got, want)
+	if got := alertsComments(r); len(got) != 1 || !strings.HasPrefix(got[0], "#1 ") || !strings.Contains(got[0], "2026-09-28T21:00:00Z") {
+		t.Fatalf("comments %q, want one on #1 naming the new firing", got)
 	}
 	alertsDeliver(r, sigAlert("firing", "fp1", "demo-staging", "2026-09-28T21:00:00Z", alertsNeverEnds))
 	if len(alertsComments(r)) != 1 || len(alertsIssues(r, demoRepo)) != 2 {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -18,7 +19,7 @@ import (
 // project's rows keep their key.
 func TestRetiringAProjectsRowsKeepsThemUnderAKeyNoRegistrationHolds(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t, "removal", "TRUNCATE tasks, events, cases, plan_revisions, approval_requests, routine_state CASCADE")
+	s := factorydtest.Store(t, "projects")
 	for _, tk := range []kernel.Task{
 		{ID: "t-old-plan", Repository: "sf/a", IssueNumber: 2, Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
 		{ID: "t-chat-a-2026-12", Repository: "sf/a", Kind: factoryd.KindChat, Status: "closed", Objective: "chat"},

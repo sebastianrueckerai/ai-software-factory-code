@@ -2,7 +2,8 @@ package projects_test
 
 import (
 	"context"
-	"database/sql"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log"
 	"maps"
@@ -12,20 +13,19 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // registerKV is OpenBao's KV: the Forgejo admin's login at factoryd.AdminSecret.
 type registerKV struct {
 	mu    sync.Mutex
 	data  map[string]string
-	err   error
 	reads int
 }
 
@@ -33,37 +33,16 @@ func (k *registerKV) KV(_ context.Context, path string) (map[string]string, erro
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.reads++
-	if k.err != nil {
-		return nil, k.err
-	}
 	if path != factoryd.AdminSecret {
 		return nil, fmt.Errorf("no secret at %s", path)
 	}
 	return maps.Clone(k.data), nil
 }
 
-// registerLog is factoryd's log while a rig lives.
-type registerLog struct {
-	mu sync.Mutex
-	b  strings.Builder
-}
-
-func (l *registerLog) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *registerLog) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
-}
-
-func (l *registerLog) Reset() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.b.Reset()
+func (k *registerKV) read() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.reads
 }
 
 // registerRig is a Registrar over a fake Forgejo with no organisation yet, a
@@ -71,13 +50,13 @@ func (l *registerLog) Reset() {
 type registerRig struct {
 	forge *forgetest.Forgejo
 	kube  *kubetest.Server
+	kc    *kube.InClusterKube
 	store *factoryd.PGStore
 	reg   *factoryd.Registrar
 	kv    *registerKV
-	log   *registerLog
+	log   *syncLog
 	files map[string][]byte
 	tree  policy.Tree
-	db    string
 	n     int
 }
 
@@ -98,10 +77,10 @@ secrets: [demo-write-token/token]
 ` + extra
 }
 
-// newRegisterRig records the fixture tree with demo-app's file as file, in db, and
+// newRegisterRig records the fixture tree with demo-app's file as file and
 // builds the Registrar over it. The fake Forgejo holds the site admin and
 // the factory's bots, and no organisation.
-func newRegisterRig(t *testing.T, db, file string) *registerRig {
+func newRegisterRig(t *testing.T, file string) *registerRig {
 	t.Helper()
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
@@ -111,18 +90,17 @@ func newRegisterRig(t *testing.T, db, file string) *registerRig {
 		files["templates/mini/"+path] = []byte(text)
 	}
 	delete(files, "projects/linkshort.yaml")
-	r := &registerRig{kv: &registerKV{data: map[string]string{"username": "forgejo-admin", "password": "admin-pw"}}, log: &registerLog{}, files: files, db: db}
-	r.store = pgStore(t, db, "TRUNCATE projects, policy_activations, policy_versions CASCADE")
+	r := &registerRig{kv: &registerKV{data: map[string]string{"username": "forgejo-admin", "password": "admin-pw"}}, log: &syncLog{}, files: files}
+	r.store = factorydtest.Store(t, "projects")
 	var fj *forge.Forgejo
 	r.forge, fj = newForge(t)
 	for _, bot := range []string{"factory-merge", "factory-gate", "factory-chat"} {
 		r.forge.AddUser(bot, bot+"-pw")
 	}
 	r.forge.AddUser("sebastian", "sebastian-pw")
-	var k *kube.InClusterKube
-	r.kube, k = newKube(t)
+	r.kube, r.kc = newKube(t)
 	r.record(t, file)
-	r.reg = &factoryd.Registrar{Forgejo: fj, Kube: k, Store: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,
+	r.reg = &factoryd.Registrar{Forgejo: fj, Kube: r.kc, Store: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,
 		WebhookURL: "http://factoryd.factory.svc.cluster.local:8080/webhooks/forgejo", WebhookSecret: "hook-secret",
 		FactoryNamespace: "factory", PullSecret: "forgejo-registry", GitURL: "https://git.example", RegistryHost: "git.example",
 		ProjectsUser: projectsUser,
@@ -132,10 +110,14 @@ func newRegisterRig(t *testing.T, db, file string) *registerRig {
 	return r
 }
 
-// record puts file in force as demo-app's file, as a new policy version.
+// record puts file in force as demo-app's file, as a new policy version;
+// an empty file takes demo-app's file out of the configuration.
 func (r *registerRig) record(t *testing.T, file string) {
 	t.Helper()
 	r.files["projects/demo-app.yaml"] = []byte(policy.Header("projects/demo-app.yaml") + "\n" + file)
+	if file == "" {
+		delete(r.files, "projects/demo-app.yaml")
+	}
 	tree, err := policy.ParseTree(r.files)
 	if err != nil {
 		t.Fatal(err)
@@ -184,24 +166,9 @@ func (r *registerRig) lines() []string {
 	return out
 }
 
-// wantLines fails for each of want that no log line has as its text.
-func (r *registerRig) wantLines(t *testing.T, want ...string) {
-	t.Helper()
-	have := r.lines()
-	for _, w := range want {
-		found := false
-		for _, l := range have {
-			if l == w {
-				found = true
-			}
-		}
-		if !found {
-			t.Errorf("log lacks %q:\n%s", w, r.log)
-		}
-	}
-}
-
-// wantSettled fails for a log line that says the reconcile changed anything.
+// wantSettled fails for a log line that says the reconcile changed anything:
+// the cluster's server-side apply writes every object, and the line says
+// whether it changed.
 func (r *registerRig) wantSettled(t *testing.T) {
 	t.Helper()
 	for _, l := range r.lines() {
@@ -223,19 +190,6 @@ var registerTemplate = map[string]string{
 	"deploy/base/kustomization.yaml":    "resources: []\n",
 }
 
-// exec runs a statement on the rig's database.
-func (r *registerRig) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	db, err := sql.Open("pgx", schematest.DSN(t, "projects_"+r.db))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // existing makes the organisation and the repository before registration
 // does, the repository holding files (empty without).
 func (r *registerRig) existing(files map[string]string) {
@@ -254,3 +208,43 @@ func (r *registerRig) minted() int {
 }
 
 const registerRepo = "demo-app/demo-app"
+
+// spec is the spec of the cluster object at path.
+func (r *registerRig) spec(t *testing.T, path string) map[string]any {
+	t.Helper()
+	o, ok := r.kube.Object(path)
+	if !ok {
+		t.Fatalf("no object at %s", path)
+	}
+	s, _ := o["spec"].(map[string]any)
+	return s
+}
+
+// specJSON is the spec of the object at path as sorted JSON.
+func (r *registerRig) specJSON(t *testing.T, path string) string {
+	t.Helper()
+	b, err := json.Marshal(r.spec(t, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// secret is the data of the cluster's Secret ns/name, decoded.
+func (r *registerRig) secret(t *testing.T, ns, name string) map[string]string {
+	t.Helper()
+	o, ok := r.kube.Object("/api/v1/namespaces/" + ns + "/secrets/" + name)
+	if !ok {
+		t.Fatalf("no secret %s/%s", ns, name)
+	}
+	out := map[string]string{}
+	data, _ := o["data"].(map[string]any)
+	for k, v := range data {
+		b, err := base64.StdEncoding.DecodeString(v.(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[k] = string(b)
+	}
+	return out
+}

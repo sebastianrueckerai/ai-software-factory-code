@@ -135,13 +135,13 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 			// the inbox is read, never answered: no model call runs
 			r.c.cfg.Operator = &factoryd.OperatorModel{}
 			ctx := context.Background()
-			inbox, err := r.chat.EnsureInbox(ctx, labCodeProject.Repository, labCodeProject.Login)
+			inbox, err := r.pg.EnsureInbox(ctx, labCodeProject.Repository, labCodeProject.Login)
 			if err != nil {
 				panic(err)
 			}
 			for _, m := range rows[birth] {
 				m.Conversation = inbox
-				if _, err := r.chat.AddChatMessage(ctx, labCodeProject.Repository, labCodeProject.Login, m); err != nil {
+				if _, err := r.pg.AddChatMessage(ctx, labCodeProject.Repository, labCodeProject.Login, m); err != nil {
 					panic(err)
 				}
 			}
@@ -441,7 +441,8 @@ var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 // endedHumanCard says card id of r's store is a human card that ended: the
 // board holds no small card of it, and its opened card alone shows it.
 func endedHumanCard(r *rig, id string) bool {
-	return slices.ContainsFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == id && b.Kind == "human" && kernel.Final(b.Status) })
+	k, ok, err := r.pg.Task(context.Background(), id)
+	return err == nil && ok && k.Kind == "human" && kernel.Final(k.Status)
 }
 
 // boardItems are the board's columns that show the items whose attr is

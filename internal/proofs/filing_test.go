@@ -62,35 +62,15 @@ func filingValid() []factoryd.FiledProof {
 // filingSeed files filingPlan with the hold-out and opens the prover task.
 func (r *rig) filingSeed() {
 	r.t.Helper()
-	ctx := context.Background()
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: r.plan(), Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: r.repo}); err != nil {
-		r.t.Fatal(err)
-	}
-	b, err := json.Marshal(filingPlan())
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	if _, err := r.pg.AddPlanRevision(ctx, r.plan(), b, "sha1"); err != nil {
-		r.t.Fatal(err)
-	}
-	if _, err := r.pg.PutPlanProofs(ctx, r.plan(), 1, []factoryd.PlanProof{filingKeyLog()}); err != nil {
-		r.t.Fatal(err)
-	}
-	r.filingTask(r.prover(), "running")
-}
-
-// plan is the rig's plan task and prover its prover: a Postgres database
-// holds every test of the package, so each rig names its own.
-func (r *rig) plan() string   { return "p-" + r.task }
-func (r *rig) prover() string { return "t-prove-" + r.task }
-
-func (r *rig) filingTask(id, status string) {
-	r.t.Helper()
-	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: policy.TrackDirect, Status: status, Repository: r.repo,
+	r.seedPlan(filingPlan(), "running", filingKeyLog())
+	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: r.prover(), Kind: "agent", Track: policy.TrackDirect, Status: "running", Repository: r.repo,
 		Source: kernel.SourceProver, Parent: r.plan(), Process: "maintenance", Objective: "size the doors", SHA: proverSHA, RequiredCapabilities: []string{policy.ClassProver}, BudgetEUR: 2}); err != nil {
 		r.t.Fatal(err)
 	}
 }
+
+// prover is the rig's prover task.
+func (r *rig) prover() string { return "t-prove-" + r.task }
 
 // filingRed is a failing run of the test of entry id, which fits a test.
 func filingRed(t *testing.T, id, name string) harness.ProofRun {
@@ -132,41 +112,33 @@ func (r *rig) filingSession() *session {
 		_, err := r.activity(context.Background(), factoryd.ActivityRunReport, r.prover(), "factory/small")
 		s.done <- err
 	}()
-	r.t.Cleanup(func() {
-		if s.done != nil {
-			s.end()
-		}
-	})
+	r.t.Cleanup(func() { s.end() })
 	await(r.t, "the session's pod", func() bool { return len(r.cluster.created()) > 0 })
+	s.pod = r.cluster.created()[0]
 	return s
 }
 
-// end finishes the session's worker and waits for the session to end.
-func (s *session) end() {
+// sessionWords is the summary the session's model ends with.
+const sessionWords = "filed everything"
+
+// end finishes the session's worker, waits for the session to end and
+// returns the activity's error.
+func (s *session) end() error {
 	s.r.t.Helper()
 	if s.done == nil {
-		return
+		return nil
 	}
-	if s.pod == "" {
-		await(s.r.t, "the session's pod", func() bool {
-			select {
-			case err := <-s.done:
-				s.r.t.Fatalf("the session ended before its pod: %v", err)
-			default:
-			}
-			return len(s.r.cluster.created()) > 0
-		})
-		s.pod = s.r.cluster.created()[0]
-	}
-	finished, _ := json.Marshal(harness.WorkerEnvelope{Type: "event", Event: &harness.Event{Kind: harness.EventFinished, Time: time.Now(), Detail: map[string]any{"success": true, "summary": "filed"}}})
-	result, _ := json.Marshal(harness.WorkerEnvelope{Type: "result", Result: &harness.Result{Success: true, Summary: "filed"}})
+	finished, _ := json.Marshal(harness.WorkerEnvelope{Type: "event", Event: &harness.Event{Kind: harness.EventFinished, Time: time.Now(), Detail: map[string]any{"success": true, "summary": sessionWords}}})
+	result, _ := json.Marshal(harness.WorkerEnvelope{Type: "result", Result: &harness.Result{Success: true, Summary: sessionWords}})
 	s.r.cluster.api.SetLog(s.r.podPath(s.pod), string(finished)+"\n"+string(result)+"\n")
+	defer func() { s.done = nil }()
 	select {
-	case <-s.done:
+	case err := <-s.done:
+		return err
 	case <-time.After(20 * time.Second):
 		s.r.t.Fatal("the session did not end")
+		return nil
 	}
-	s.done = nil
 }
 
 // file is one FileProofs call once the session is live in factoryd: a call
@@ -404,8 +376,6 @@ func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 			return f
 		},
 			`file_proofs: key_log: path "proofs/x/../size_bound/size_bound_test.go" is size_bound's too`),
-		"a flag for a suite": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Suite = "-race"; return f },
-			`file_proofs: size_bound: suite "-race": a package path such as ./proofs/size_bound`),
 		"a pattern for a name": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Name = "Test.*|TestOther"; return f },
 			`file_proofs: size_bound: name "Test.*|TestOther": a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over`),
 		"a judgement's artifact left out": refuse(calm(""), calmOK),

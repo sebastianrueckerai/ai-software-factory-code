@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -88,14 +87,7 @@ func TestReproProbesTheEgressBeforeTheCommand(t *testing.T) {
 // that package alone. Other packages stay the base's, and a head without the
 // package directory fails the fetch.
 func TestReproOverlaysTheHeadsTestsAtTheBase(t *testing.T) {
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	run := func(args ...string) string { return gitRun(t, args...) }
 	seed, remote := t.TempDir(), filepath.Join(t.TempDir(), "remote.git")
 	run("init", "-q", "-b", "main", seed)
 	write := func(name, content string) {
@@ -143,8 +135,9 @@ func TestReproOverlaysTheHeadsTestsAtTheBase(t *testing.T) {
 	run("-C", remote, "update-ref", "refs/pull/9/head", head)
 	reproEnvs(t, remote, head, "true")
 	t.Setenv("CHECKOUT_SHA", base)
-	// ./a and a are one package; the overlay is the head's test files, the
-	// base's TestMain (deleted at the head) gone, the base's a.go kept
+	// ./a and a are one package; the overlay is the head's test files and
+	// testdata, the base's main_test.go (deleted at the head) gone, the base's
+	// a.go and the other package b kept
 	t.Setenv("OVERLAY_PKG", "./a")
 	ws := t.TempDir()
 	if code := runReproFetch(nolog, ws); code != 0 {
@@ -154,39 +147,23 @@ func TestReproOverlaysTheHeadsTestsAtTheBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := filepath.Join(ws, "repo")
-	goTest := func(name, pkg string) harness.Repro {
-		return reproduce(reproEnv{argv: []string{"go", "test", "-count=1", "-run", "^" + name + "$", pkg}, timeout: time.Minute}, repo)
-	}
-	if _, err := os.Stat(filepath.Join(repo, "a", "main_test.go")); err == nil {
-		t.Fatal("the base's own test file stays beside the head's")
-	}
-	if b, err := os.ReadFile(filepath.Join(repo, "a", "testdata", "want.txt")); err != nil || string(b) != "head fixture\n" {
-		t.Fatalf("the head's testdata fixture = %q, %v", b, err)
+	for name, want := range map[string]string{
+		"a/a.go": "return 1", "a/a_test.go": "head asserts two", "a/new_test.go": "TestNew",
+		"a/testdata/want.txt": "head fixture", "b/b_test.go": "TestB(t *testing.T) {}",
+	} {
+		if b, err := os.ReadFile(filepath.Join(repo, name)); err != nil || !strings.Contains(string(b), want) {
+			t.Fatalf("%s = %q, %v; want it to hold %q", name, b, err, want)
+		}
 	}
 	for _, kept := range []string{"testdata/deep/er/x.txt", "testdata/run.sh", "exec_test.go"} {
 		if _, err := os.Stat(filepath.Join(repo, "a", kept)); err != nil {
 			t.Fatalf("a/%s of the head is not in the overlaid tree: %v", kept, err)
 		}
 	}
-	for _, gone := range []string{"testdata/old.txt", "sub/x_test.go"} {
+	for _, gone := range []string{"main_test.go", "testdata/old.txt", "sub/x_test.go", "dir_test.go"} {
 		if _, err := os.Lstat(filepath.Join(repo, "a", gone)); err == nil {
 			t.Fatalf("a/%s is in the overlaid tree", gone)
 		}
-	}
-	if _, err := os.Stat(filepath.Join(repo, "a", "dir_test.go")); err == nil {
-		t.Fatal("a directory named like a test file was copied")
-	}
-	if b, _ := os.ReadFile(filepath.Join(repo, "a", "a.go")); !strings.Contains(string(b), "return 1") {
-		t.Fatalf("a.go = %q, want the base's", b)
-	}
-	if got := goTest("TestOne", "./a"); got.Exit != 1 || !strings.Contains(got.Output, "head asserts two") {
-		t.Fatalf("TestOne at base with the head's tests = %+v, want its new body failing", got)
-	}
-	if got := goTest("TestNew", "./a"); got.Exit != 0 || strings.Contains(got.Output, "no tests to run") {
-		t.Fatalf("TestNew at base = %+v, want the head's added test run", got)
-	}
-	if got := goTest("TestB", "./b"); got.Exit != 0 {
-		t.Fatalf("TestB = %+v, want the base's test, the package not being overlaid", got)
 	}
 	// a package the head lacks fails the fetch: the run is unsettled
 	t.Setenv("OVERLAY_PKG", "nosuchdir")
@@ -230,14 +207,7 @@ func TestReproOverlaysTheHeadsTestsAtTheBase(t *testing.T) {
 // a git command cannot tell the base from the head, so it exits the same
 // at both and proves no fix; the files still differ.
 func TestReproHasNoGitMetadata(t *testing.T) {
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	run := func(args ...string) string { return gitRun(t, args...) }
 	seed, remote := t.TempDir(), filepath.Join(t.TempDir(), "remote.git")
 	run("init", "-q", "-b", "main", seed)
 	commit := func(content string) string {

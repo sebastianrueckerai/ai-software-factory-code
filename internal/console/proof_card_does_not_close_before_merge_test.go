@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"slices"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -22,22 +21,22 @@ func TestCardDoesNotCloseBeforeMerge(t *testing.T) {
 		{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration"},
 	}})
 	r := newRig(t)
-	r.tasks.tasks = []factoryd.BoardTask{
-		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
+	r.replaceCards(t,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
 			Repository: "sf/code", IssueNumber: 3}},
-		{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
-			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}},
-	}
-	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}}
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
+			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}})
+	r.plan(t, "t-plan", plan, "sha-1")
 	ck, s := r.loggedIn(t)
 	press := r.do(post("/tasks/t-int/resolve", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "action": {factoryd.ActClose}}), ck)
 	if press.Code != http.StatusConflict {
 		t.Errorf("the close press on the open criteria card: %d %q; want 409", press.Code, press.Body)
 	}
-	if i := slices.IndexFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == "t-int" }); i < 0 || r.tasks.tasks[i].Status != "in-review" {
-		t.Errorf("the criteria card did not stay open in review: %+v", r.tasks.tasks)
+	if k := r.task(t, "t-int"); k.Status != "in-review" {
+		t.Errorf("the criteria card did not stay open in review: %+v", k)
 	}
-	if n := len(r.tasks.criteria["t-int"]); n != 0 {
-		t.Errorf("the refused press recorded %d criteria verdicts: %+v", n, r.tasks.criteria["t-int"])
+	rows, err := r.pg.CriteriaVerdicts(t.Context(), "t-int")
+	if err != nil || len(rows) != 0 {
+		t.Errorf("the refused press recorded %d criteria verdicts: %+v, %v", len(rows), rows, err)
 	}
 }

@@ -3,15 +3,14 @@ package workflow_test
 import (
 	"context"
 	"fmt"
-	"sync"
 	"testing"
 
 	"time"
 
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -19,7 +18,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // world is a runner on its own Postgres database, an object store and a Forgejo
@@ -34,47 +32,14 @@ type world struct {
 	tree     policy.Tree
 	v        policy.Version
 	r        *factoryd.Runner
-	tl       *factoryd.Timeline
 	recorded int
-}
-
-var (
-	worldOnce  sync.Once
-	worldStore *factoryd.PGStore
-	worldErr   error
-)
-
-// newWorldStore is the package's one Postgres database, emptied: its tables are
-// truncated, its migrations stay.
-func newWorldStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	worldOnce.Do(func() {
-		worldStore, worldErr = factoryd.OpenStore(context.Background(), schematest.DSN(t, "workflow"))
-	})
-	if worldErr != nil {
-		t.Fatal(worldErr)
-	}
-	s := worldStore
-	mustExec(t, s, `DO $$ DECLARE r record; filled boolean; BEGIN
-		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '%migration%' LOOP
-			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO filled;
-			IF filled THEN EXECUTE format('TRUNCATE %I RESTART IDENTITY CASCADE', r.tablename); END IF;
-		END LOOP; END $$`)
-	return s
-}
-
-func mustExec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
-	t.Helper()
-	if _, err := s.DB().ExecContext(t.Context(), q, args...); err != nil {
-		t.Fatalf("%s: %v", q, err)
-	}
 }
 
 // newWorld builds the world on the testdata tree with project app on sf/app;
 // change edits the tree before its first record.
 func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 	t.Helper()
-	w := &world{t: t, pg: newWorldStore(t), store: objectstest.New(t), fj: forgetest.New(t)}
+	w := &world{t: t, pg: factorydtest.Store(t, "workflow"), store: objectstest.New(t), fj: forgetest.New(t)}
 
 	w.objects = &objects.S3{Endpoint: w.store.URL, Region: w.store.Region, Bucket: w.store.Bucket, AccessKey: w.store.AccessKey, SecretKey: w.store.SecretKey}
 	w.f = &forge.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
@@ -91,38 +56,18 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 		change(&w.tree)
 	}
 	w.record()
-	cfg := w.cfgWith(noWorkflows{})
+	cfg := w.config()
 	back := &callBack{}
 	comp := &factoryd.Completion{Store: w.pg, Forgejo: w.f, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: back.srv(t), MasterKey: "mk"}}
 	if w.r, err = factoryd.NewRunner(cfg, w.pg, kubeFake{}, w.f, comp, w.objects, &factoryd.SupervisorModel{}); err != nil {
 		t.Fatal(err)
 	}
-	w.tl = &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
 	return w
 }
 
-// cfgWith is the world's runner config with wf as its workflow client.
-func (w *world) cfgWith(wf factoryd.Workflows) factoryd.RunnerConfig {
-	return factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return w.v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return w.v, true, nil },
-		Workflows:            wf,
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-	}
+// config is the world's runner config on its policy.
+func (w *world) config() factoryd.RunnerConfig {
+	return factorydtest.Config(func() policy.Version { return w.v })
 }
 
 // record puts the world's tree in force.
@@ -144,17 +89,11 @@ type workflowWorld struct {
 	start time.Time
 }
 
-// bareWorld stands the clock at a minute before now, with no card yet.
-func bareWorld(t *testing.T) *workflowWorld {
-	t.Helper()
-	return &workflowWorld{world: newWorld(t, nil), start: time.Now().UTC().Truncate(time.Minute).Add(-30 * time.Minute)}
-}
-
-// newCardWorld is a bareWorld with the running card cardID; change edits the
-// card before it is stored.
+// newCardWorld stands the clock half an hour before now with the running card
+// cardID; change edits the card before it is stored.
 func newCardWorld(t *testing.T, change func(*kernel.Task)) *workflowWorld {
 	t.Helper()
-	g := bareWorld(t)
+	g := &workflowWorld{world: newWorld(t, nil), start: time.Now().UTC().Truncate(time.Minute).Add(-30 * time.Minute)}
 	card := kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: "webhook", Status: "running", Track: policy.TrackDirect, BudgetEUR: 5, CreatedAt: g.start}
 	if change != nil {
 		change(&card)
@@ -172,16 +111,6 @@ func (w *world) task(t kernel.Task) {
 		w.t.Fatal(err)
 	}
 }
-
-type noLeases struct{}
-
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
-type noWorkflows struct{ factoryd.Workflows }
 
 // actEnv builds a test activity environment with the world's runner's
 // activities registered.
@@ -226,15 +155,4 @@ func (kubeFake) DeleteNamespace(context.Context, string) error { return nil }
 
 func (kubeFake) PersistentVolumes(context.Context) ([]kube.PersistentVolume, error) {
 	return nil, nil
-}
-
-// runActErr executes the named activity and returns its error, for tests
-// that read the failure itself.
-func (g *workflowWorld) runActErr(name string, args ...any) (struct{}, error) {
-	g.t.Helper()
-	var suite testsuite.WorkflowTestSuite
-	env := suite.NewTestActivityEnvironment()
-	g.r.RegisterActivities(env)
-	_, err := env.ExecuteActivity(name, args...)
-	return struct{}{}, err
 }

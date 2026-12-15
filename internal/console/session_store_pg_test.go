@@ -1,10 +1,7 @@
 package console
 
-// The console's lookup path over the real Postgres store: the login of a
-// member is read, written and touched in console_sessions by factoryd's own
-// SQL, so the once-a-minute gate of last_seen is proved end to end and not
-// only through the fake (roadmap 164). These tests need a disposable
-// Postgres (FACTORYD_TEST_DATABASE_URL); without it schematest skips them.
+// A login over a restart of factoryd: the console_sessions row a first
+// Console wrote serves a second one over the same table (roadmap 164).
 
 import (
 	"context"
@@ -14,26 +11,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// pgStore is a factoryd.PGStore on its own database of the test server,
-// migrated by OpenStore and closed with the test.
-func pgStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "console_sessions_pg"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
-}
-
-// loginOf runs one member's OAuth login on c: /login, then the callback as
+// loginOf runs one human's OAuth login on c: /login, then the callback as
 // Forgejo answers it. The console's session store is whatever c.cfg holds —
 // the Postgres rows of these tests are written by the real newSession.
 func loginOf(t *testing.T, r *rig, c *Console) *http.Cookie {
@@ -72,7 +52,7 @@ func loginOf(t *testing.T, r *rig, c *Console) *http.Cookie {
 
 // getOn serves GET /tasks/t-1/timeline with ck on c and returns the status:
 // auth reads and touches the session first, then the handler answers 404 for
-// a card the fake store does not hold, so the answer says only whether the
+// a card the store does not hold, so the answer says only whether the
 // login served.
 func getOn(t *testing.T, c *Console, ck *http.Cookie) int {
 	t.Helper()
@@ -87,9 +67,8 @@ func getOn(t *testing.T, c *Console, ck *http.Cookie) int {
 // The cookie keeps working, the row holds the first login's sealed tokens, and
 // the restarted console's logout deletes the row.
 func TestLoginSurvivesARestartOverPostgres(t *testing.T) {
-	store := pgStore(t)
 	r := newRig(t)
-	r.c.cfg.Sessions = store
+	store := r.pg
 	ck := loginOf(t, r, r.c)
 	s := r.readSession(t, ck)
 	if s == nil {

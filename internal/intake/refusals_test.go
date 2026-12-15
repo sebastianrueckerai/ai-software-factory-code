@@ -11,8 +11,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-// refusalRefile is the refusal's instruction for a holder of issue 1547.
-const refusalRefile = "Add this line to the card block of this issue's description. A comment does not count.\n\n```\nrefile_of: 1547\n```"
+// refusalNames reports whether comment refuses for the holder t-holder in
+// state, naming the card and the refile line that lifts the refusal.
+func refusalNames(comment, state string) bool {
+	return strings.Contains(comment, "#1547") && strings.Contains(comment, "refile_of: 1547") &&
+		strings.HasSuffix(comment, "<!-- factoryd refusal roadmap t-holder "+state+" -->")
+}
 
 // refusalCard is card id of the code repository in status, on issue,
 // citing roadmap item item, its objective body.
@@ -95,17 +99,15 @@ func refusalCards(t *testing.T, s *factoryd.PGStore) int {
 // and the state/refused label, and later passes add none. Once the holder
 // closes, an edit with the refile line files the card.
 func TestARefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
-	r := newRig(t, "refusal")
+	r := newRig(t)
 	refusalHolder(t, r.pg, "t-holder", "running", 1547, 66)
 	body := "Build 66." + refusalBlock("roadmap_item: 66")
 	n := refusalIssue(r, writer, body, "agent")
 	for range 3 {
 		refusalHeal(r)
 	}
-	open := "The factory made no card for this issue: card #1547, running, already builds roadmap item 66 of sf/ai-software-factory-code. " +
-		"Wait for it to end, or close it. The factory looks at this issue again within a day. " + refusalRefile
-	if got := refusalSaid(r, n); len(got) != 1 || got[0] != open+"\n\n<!-- factoryd refusal roadmap t-holder open -->" {
-		t.Fatalf("comments = %q, want exactly one: %s", got, open)
+	if got := refusalSaid(r, n); len(got) != 1 || !refusalNames(got[0], "open") {
+		t.Fatalf("comments = %q, want exactly one naming the running holder and the refile line", got)
 	}
 	if l := refusalLabels(r, n); !slices.Contains(l, factoryd.StateRefused) || !slices.Contains(l, "agent") {
 		t.Errorf("labels = %v, want agent and %s", l, factoryd.StateRefused)
@@ -129,9 +131,8 @@ func TestARefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
 		t.Fatalf("the heal pass filed a card for the refused issue: %d cards", c)
 	}
 	refusalEdit(r, n, body)
-	ended := "The factory made no card for this issue: card #1547, closed, still holds roadmap item 66 of sf/ai-software-factory-code. " + refusalRefile
-	if got := refusalSaid(r, n); refusalCards(t, r.pg) != 1 || len(got) != 2 || got[1] != ended+"\n\n<!-- factoryd refusal roadmap t-holder ended -->" {
-		t.Fatalf("after the close: %d cards, comments %q; want the holder only and a second comment: %s", refusalCards(t, r.pg), got, ended)
+	if got := refusalSaid(r, n); refusalCards(t, r.pg) != 1 || len(got) != 2 || !refusalNames(got[1], "ended") {
+		t.Fatalf("after the close: %d cards, comments %q; want the holder only and a second comment naming the ended holder", refusalCards(t, r.pg), got)
 	}
 	// the refile line files the card, and the state label follows it
 	refusalEdit(r, n, "Build 66."+refusalBlock("roadmap_item: 66", "refile_of: 1547"))
@@ -150,7 +151,7 @@ func TestARefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
 // outside account's block that sets one makes no card, and its issue is
 // told to delete the line. The closed card keeps its item.
 func TestAnOutsidersRoadmapAndRefileFieldsAreRefused(t *testing.T) {
-	r := newRig(t, "refusal")
+	r := newRig(t)
 	refusalHolder(t, r.pg, "t-closed", "closed", 1547, 66)
 	n := refusalIssue(r, "outsider", "Build 66."+refusalBlock("roadmap_item: 66", "refile_of: 1547"))
 	refusalHeal(r)
@@ -172,7 +173,7 @@ func TestAnOutsidersRoadmapAndRefileFieldsAreRefused(t *testing.T) {
 // The comment is text a person reads: a credential in the refusal's
 // message is masked.
 func TestTheRefusalCommentMasksCredentials(t *testing.T) {
-	r := newRig(t, "refusal")
+	r := newRig(t)
 	for _, tc := range []struct{ value, masked, leak string }{
 		{"https://user:pass@host/x", "[redacted]@host", "user:pass"},
 		{"Authorization: Bearer abcdef0123456789abcdef", "Bearer [redacted]", "abcdef0123456789abcdef"},

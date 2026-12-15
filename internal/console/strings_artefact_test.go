@@ -98,9 +98,8 @@ func shownTexts(where, body string) []shownText {
 // writerTexts are the texts the scene's writers wrote, which the faces
 // show as written: each card's title, why line, summary and body, and
 // each string of its plan's revisions.
-func writerTexts(r *rig) []string {
-	r.tasks.mu.Lock()
-	defer r.tasks.mu.Unlock()
+func writerTexts(t testing.TB, r *rig) []string {
+	t.Helper()
 	var out []string
 	var walk func(any)
 	walk = func(v any) {
@@ -117,16 +116,16 @@ func writerTexts(r *rig) []string {
 			}
 		}
 	}
-	for _, bt := range r.tasks.tasks {
+	for _, bt := range r.allCards(t) {
 		out = append(out, factoryd.CardTitle(bt.Task), bt.Why, bt.Summary)
 		if _, body, ok := strings.Cut(bt.Objective, "\n"); ok {
 			for _, l := range strings.Split(body, "\n") {
 				out = append(out, strings.TrimSpace(strings.TrimLeft(l, "-* ")))
 			}
 		}
-		for _, rev := range r.tasks.plans[bt.ID] {
+		for _, rev := range r.plansOf(t, bt.ID) {
 			var plan any
-			_ = json.Unmarshal(rev.Plan, &plan)
+			_ = json.Unmarshal(rev, &plan)
 			walk(plan)
 		}
 	}
@@ -246,7 +245,7 @@ func galleryTexts(t *testing.T, e galleryEntry) []shownText {
 		texts = append(texts, shownTexts(name+" life", get("/tasks/"+target+"/digest"))...)
 		texts = append(texts, pressedRefusals(r, ck, s.csrf, name, opened)...)
 	}
-	writers := writerTexts(r)
+	writers := writerTexts(t, r)
 	for i, st := range texts {
 		for _, w := range writers {
 			st.Text = strings.ReplaceAll(st.Text, w, "…")

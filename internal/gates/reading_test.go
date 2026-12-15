@@ -74,7 +74,7 @@ func TestTheGateReadsEachRunByItsReportAndOnlyAPassMeetsItsCriterion(t *testing.
 		}
 	}
 	r := newGateRig(t, gateRigCriteria(criteria...))
-	r.cluster.script(proofsRuns(proofLog(runs...)))
+	r.cluster.script(podRuns(proofLog(runs...)))
 	res, err := r.gate()
 	if err != nil {
 		t.Fatal(err)

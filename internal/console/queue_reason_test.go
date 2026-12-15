@@ -5,9 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // A card's refusal keeps the time of its first refusal until the reason
@@ -15,11 +14,7 @@ import (
 // the board's age tells the human how long the card has really waited.
 func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 	ctx := context.Background()
-	pg, err := factoryd.OpenStore(ctx, schematest.DSN(t, "queue_reason"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pg.Close() })
+	pg := factorydtest.Store(t, "console")
 	if err := pg.CreateTask(ctx, kernel.Task{ID: "t-q", Repository: "linkshort/linkshort", Kind: "agent", Track: "direct", Status: "queued", Objective: "b", IssueNumber: 3}); err != nil {
 		t.Fatal(err)
 	}

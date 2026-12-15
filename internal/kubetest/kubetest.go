@@ -527,7 +527,7 @@ func (s *Server) list(w http.ResponseWriter, req *http.Request, r ref) {
 }
 
 // requirement is one term of a selector: key = value, key != value, or,
-// for labels, key exists or !key.
+// for labels, key exists.
 type requirement struct {
 	key, op, value string
 }
@@ -549,8 +549,6 @@ func selector(sel string, labels bool) (requirements, error) {
 			switch {
 			case ok:
 				r = requirement{k, "=", strings.TrimPrefix(v, "=")}
-			case labels && strings.HasPrefix(term, "!"):
-				r = requirement{term[1:], "!", ""}
 			case labels:
 				r = requirement{term, "exists", ""}
 			default:
@@ -588,10 +586,6 @@ func (rs requirements) matches(o map[string]any, labels bool) bool {
 			}
 		case "exists":
 			if !has {
-				return false
-			}
-		case "!":
-			if has {
 				return false
 			}
 		}

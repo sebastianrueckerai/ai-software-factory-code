@@ -26,17 +26,11 @@ const budgetReason = "free headroom 0.04 EUR (task 0.038793 of 15.000000) fits 0
 // left, so the spend never reaches the budget.
 func crumbsChat(t *testing.T, r *rig) kernel.Task {
 	t.Helper()
-	task, err := r.chat.EnsureChatTask(t.Context(), "ai-software-factory-code", "sf/code", 15, time.Now())
+	task, err := r.pg.EnsureChatTask(t.Context(), "ai-software-factory-code", "sf/code", 15, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == task.ID {
-			r.tasks.tasks[i].SpentEUR = 14.96
-		}
-	}
-	r.tasks.mu.Unlock()
+	r.patch(t, task.ID, `spent_eur = $2`, 14.96)
 	task.SpentEUR = 14.96
 	return task
 }
@@ -127,7 +121,7 @@ func TestChatBudgetStopIsARowAndOneAsk(t *testing.T) {
 // policy's monthly budget lifts a later stop too.
 func TestChatStopLiftsOnAFundOrAPolicyRaise(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	chat.now = time.Now
+	r.realChatClock(t)
 	ck, s := r.loggedIn(t)
 	crumbsChat(t, r)
 	g.replies = [][]string{{refuseFor(policy.RefusedBudget, budgetReason)}, {say("Two cards are open.")}, {refuseFor(policy.RefusedBudget, budgetReason)}}
@@ -173,47 +167,33 @@ func TestChatStopLiftsOnAFundOrAPolicyRaise(t *testing.T) {
 	}
 }
 
-// Fund the chat raises the budget by the stated amount and lands as one event row. It
-// works whether the chat stands stopped or still has money left.
+// Fund the chat raises the budget by the stated amount and lands as one event row, also
+// while the chat still has money left and the board offers no fund. The stopped chat's fund
+// is TestChatStopLiftsOnAFundOrAPolicyRaise's.
 func TestChatFundRaisesTheChatBudget(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		chat    func(*testing.T, *rig) kernel.Task
-		stopped bool
-	}{
-		{"stopped", stoppedChat, true},
-		{"with money left", crumbsChat, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newRig(t)
-			ck, s := r.loggedIn(t)
-			chat := tc.chat(t, r)
-			body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
-			for _, want := range []string{`>judgment budget spent</span>`, `action="/projects/ai-software-factory-code/chat/fund"`,
-				`name="eur"`, `name="reason"`, "Fund the chat", "the judgment budget is spent"} {
-				if strings.Contains(body, want) != tc.stopped {
-					t.Errorf("the board holds %s: %v, want %v", want, !tc.stopped, tc.stopped)
-				}
-			}
-			rec := r.do(post("/projects/ai-software-factory-code/chat/fund",
-				url.Values{"csrf": {s.csrf}, "eur": {"1.5"}, "reason": {"the month is young"}}), ck)
-			if rec.Code != http.StatusSeeOther {
-				t.Fatalf("fund = %d: %s", rec.Code, rec.Body)
-			}
-			task, _, _ := r.tasks.Task(t.Context(), chat.ID)
-			if task.BudgetEUR != 16.5 || task.SpentEUR != 14.96 {
-				t.Fatalf("budget_eur = %v, spent_eur = %v; want 16.5 (15 raised by 1.5) with the spend kept", task.BudgetEUR, task.SpentEUR)
-			}
-			rows := eventsOf(r, kernel.EventChatFunded)
-			if len(rows) != 1 || rows[0].TaskID != chat.ID || rows[0].Repository != "sf/code" || rows[0].Actor != "sebastian" ||
-				rows[0].Via != kernel.ViaButton || !reflect.DeepEqual(rows[0].Detail,
-				map[string]any{"from_eur": 15.0, "to_eur": 16.5, "amount_eur": 1.5, "reason": "the month is young"}) {
-				t.Fatalf("the raise's event rows: %+v", rows)
-			}
-			if body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String(); strings.Contains(body, `>judgment budget spent</span>`) {
-				t.Error("the board keeps the stopped chat's cell after the fund")
-			}
-		})
+	r := newRig(t)
+	ck, s := r.loggedIn(t)
+	chat := crumbsChat(t, r)
+	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
+	for _, cut := range []string{`>judgment budget spent</span>`, `action="/projects/ai-software-factory-code/chat/fund"`, "Fund the chat"} {
+		if strings.Contains(body, cut) {
+			t.Errorf("the board of a chat with money left holds %s", cut)
+		}
+	}
+	rec := r.do(post("/projects/ai-software-factory-code/chat/fund",
+		url.Values{"csrf": {s.csrf}, "eur": {"1.5"}, "reason": {"the month is young"}}), ck)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("fund = %d: %s", rec.Code, rec.Body)
+	}
+	task, _, _ := r.pg.Task(t.Context(), chat.ID)
+	if task.BudgetEUR != 16.5 || task.SpentEUR != 14.96 {
+		t.Fatalf("budget_eur = %v, spent_eur = %v; want 16.5 (15 raised by 1.5) with the spend kept", task.BudgetEUR, task.SpentEUR)
+	}
+	rows := eventsOf(r, kernel.EventChatFunded)
+	if len(rows) != 1 || rows[0].TaskID != chat.ID || rows[0].Repository != "sf/code" || rows[0].Actor != "sebastian" ||
+		rows[0].Via != kernel.ViaButton || !reflect.DeepEqual(rows[0].Detail,
+		map[string]any{"from_eur": 15.0, "to_eur": 16.5, "amount_eur": 1.5, "reason": "the month is young"}) {
+		t.Fatalf("the raise's event rows: %+v", rows)
 	}
 }
 
@@ -239,13 +219,13 @@ func TestChatFundRefusesWhatIsNoRaise(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.name == "no chat task" {
-				r.tasks.set("")
+				r.set(t, "")
 			}
 			rec := r.do(post("/projects/ai-software-factory-code/chat/fund", tt.form), ck)
 			if rec.Code != tt.code || !strings.Contains(rec.Body.String(), tt.answer) {
 				t.Fatalf("fund = %d: %s, want %d with %q", rec.Code, rec.Body, tt.code, tt.answer)
 			}
-			if task, ok, _ := r.tasks.Task(t.Context(), chat.ID); ok && task.BudgetEUR != 15 {
+			if task, ok, _ := r.pg.Task(t.Context(), chat.ID); ok && task.BudgetEUR != 15 {
 				t.Fatalf("a refused raise moved budget_eur to %v", task.BudgetEUR)
 			}
 			if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {
@@ -255,42 +235,12 @@ func TestChatFundRefusesWhatIsNoRaise(t *testing.T) {
 	}
 }
 
-// Funding the chat is an approver's action, from the board and from the chat alike. A
-// plain writer is refused with the role's words and writes no row. Their board shows no
-// form and their chat shows who may fund.
-func TestChatFundIsAnApproversAction(t *testing.T) {
-	r, _, _ := newChatRig(t)
-	r.repoWriters["sf/code"] = []string{"sebastian", "morgan"}
-	r.forgetWriters()
-	ck, s := memberLogin(t, r, "morgan")
-	chat := stoppedChat(t, r)
-	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
-	if !strings.Contains(body, `>judgment budget spent</span>`) || strings.Contains(body, "chat/fund") {
-		t.Error("a plain writer sees a Fund the chat form, or not the stopped cell")
-	}
-	if answer := chatRead(t, r, ck, chatPath); answer.Budget == nil || answer.Budget.CanFund {
-		t.Errorf("a plain writer's fund state = %+v, want the stop without the right to fund", answer.Budget)
-	}
-	for _, path := range []string{"/projects/ai-software-factory-code/chat/fund", "/projects/ai-software-factory-code/chat/budget"} {
-		rec := r.do(post(path, url.Values{"csrf": {s.csrf}, "eur": {"1.5"}, "reason": {"go on"}}), ck)
-		if rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != "Only the approvers of project ai-software-factory-code may fund the chat." {
-			t.Fatalf("POST %s = %d: %s", path, rec.Code, rec.Body)
-		}
-	}
-	if task, _, _ := r.tasks.Task(t.Context(), chat.ID); task.BudgetEUR != 15 {
-		t.Fatalf("a refused raise moved budget_eur to %v", task.BudgetEUR)
-	}
-	if rows := eventsOf(r, kernel.EventChatFunded); len(rows) != 0 {
-		t.Fatalf("a refused raise wrote %+v", rows)
-	}
-}
-
 // Fund and go on in a stopped thread raises the chat's budget and goes on with that
 // thread's turn, whose context leaves the stop row out. Every other stopped thread goes
 // on by itself. Pressed where no turn stopped, it raises and ends.
 func TestChatFundAndGoResumesTheStoppedTurns(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	chat.now = time.Now
+	r.realChatClock(t)
 	ck, s := r.loggedIn(t)
 	crumbsChat(t, r)
 	g.replies = [][]string{{say("Hello.")}, {refuseFor(policy.RefusedBudget, budgetReason)}, {refuseFor(policy.RefusedBudget, budgetReason)},

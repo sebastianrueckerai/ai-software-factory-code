@@ -8,19 +8,12 @@ import (
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-type rtNoLeases struct{}
-
-func (rtNoLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (rtNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
 
 // rtAlerts serves the alert rows the watch reads.
 type rtAlerts struct{ rows []factoryd.Alert }
@@ -40,17 +33,9 @@ func (w *rtWorld) rtRunnerOf(gatewayURL string, probe func(context.Context) []st
 	if err != nil || !ok {
 		w.t.Fatalf("PolicyVersion = %v, %v", ok, err)
 	}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd",
-		RegistryHost: "store.test", GatewayURL: "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL: "http://forgejo-http.forgejo.svc.cluster.local:3000", FactoryNamespace: "factory",
-		Models: factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}, AnswerTokens: 8192, HeadroomTokens: 16384,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443", Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases: rtNoLeases{}, Gates: &factoryd.GateWatch{},
-		Policy:        func() policy.Version { return v },
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows:     w.wf, LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-	}
+	cfg := factorydtest.Config(func() policy.Version { return v })
+	cfg.FactoryNamespace = "factory"
+	cfg.Workflows = w.wf
 	sup := &factoryd.SupervisorModel{GatewayURL: gatewayURL}
 	r, err := factoryd.NewRunner(cfg, w.store.PGStore, w.kubeC, w.fj, nil, &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, sup)
 	if err != nil {

@@ -45,13 +45,7 @@ func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.tasks.mu.Lock()
-	defer r.tasks.mu.Unlock()
-	for i := range r.tasks.tasks {
-		if k := &r.tasks.tasks[i]; k.ID == "t-r" {
-			k.BudgetEUR, k.SpentEUR, k.Usage.Attempts = 5, 1.23, 1
-		}
-	}
+	r.patch(t, "t-r", `budget_eur = $2, spent_eur = $3, attempts = $4`, 5, 1.23, 1)
 	for _, k := range []kernel.Task{
 		{ID: "t-p", Status: "done", Track: policy.TrackPlan, Process: "spec", IssueNumber: 20, Objective: "Build the link shortener."},
 		{ID: "t-d", Status: "done", IssueNumber: 19, Objective: "Add the schema."},
@@ -62,10 +56,13 @@ func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 			Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "web", BudgetEUR: 2, Objective: "Build the web UI."},
 	} {
 		k.Kind, k.Repository = "agent", "sf/code"
-		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: k})
+		bt := factoryd.BoardTask{Task: k}
+		if k.ID == "t-c2" {
+			bt.Dependencies = []factoryd.DepFact{{TaskID: "t-d"}, {TaskID: "t-c1"}}
+		}
+		r.cards(t, bt)
 	}
-	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-p": {{TaskID: "t-p", Revision: 1, Plan: plan, SHA256: "5e1f"}}}
-	r.tasks.deps = map[string][]string{"t-c2": {"t-d", "t-c1"}}
+	r.plan(t, "t-p", plan, "5e1f")
 	r.objects["sessions/t-r/timeline.jsonl"] = []byte(readsTimeline)
 	return r, g
 }
@@ -127,8 +124,8 @@ func TestChatCardInFull(t *testing.T) {
 			"pull request #9 https://git.example/sf/code/pulls/9, head c0ffee1, open\n" +
 			"reviews: concerns (2 findings): see pr\naudit: clear: see pr\nchecks: 1/2: see pr\nsessions: 1: see session\n" +
 			"objective: Speed up the board.\ncomments: none",
-		"#22 · budget 2.00 spent 0.00 holds 0.00 EUR · waiting-deps\nflags: none\n\n" +
-			`#22 t-c2 "Build the web UI." waiting-deps (waits for the cards it depends on), 0.00 of 2.00 EUR` + "\n" +
+		"#22 · budget 2.00 spent 0.00 holds 0.00 EUR · waiting-deps, intake\nflags: none\n\n" +
+			`#22 t-c2 "Build the web UI." waiting-deps (waits for the cards it depends on), gate intake (the issue becomes a card), 0.00 of 2.00 EUR` + "\n" +
 			"track direct of process maintenance\nissue https://git.example/sf/code/issues/22\nsessions: 0 of 3\ncost: no model calls\n" +
 			"depends on #21 (runs an agent session)\ndepends on #19 (is done)\nplan: see plan\nobjective: Build the web UI.\ncomments: none",
 		"#21 · budget 2.00 spent 0.50 holds 0.00 EUR · running, session\nflags: none\n\n" +

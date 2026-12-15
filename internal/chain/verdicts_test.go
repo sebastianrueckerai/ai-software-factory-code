@@ -81,7 +81,7 @@ func TestAGreenRunWithAPendingRequiredStatusStaysPendingWithinItsBound(t *testin
 	r.run(verdictDemo, sha, "success")
 	r.status(verdictDemo, sha, "factory/roll", "pending", "")
 	r.tick()
-	past()
+	r.past()
 	r.tick()
 	if _, got := r.head(verdictDemo); got != "pending" || len(ended) != 0 {
 		t.Fatalf("head %s, ended %q; want pending within the bound, and the merged card not ended", got, ended)

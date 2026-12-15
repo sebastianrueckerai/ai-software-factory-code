@@ -259,7 +259,7 @@ func FitResource(f Free, r HoldRequest) (Hold, error) {
 // TakeHold fits the call into the headroom left after spend and every
 // outstanding hold, and records the hold, in one transaction under one
 // advisory lock: two calls never both take the last headroom.
-func TakeHold(ctx context.Context, db *sql.DB, r HoldRequest) (Hold, error) {
+func TakeHold(ctx context.Context, db *sql.DB, r HoldRequest, at time.Time) (Hold, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return Hold{}, err
@@ -268,7 +268,7 @@ func TakeHold(ctx context.Context, db *sql.DB, r HoldRequest) (Hold, error) {
 	if err := LockHeadroom(ctx, tx); err != nil {
 		return Hold{}, err
 	}
-	free, err := FreeHeadroom(ctx, tx, r)
+	free, err := FreeHeadroom(ctx, tx, r, at)
 	if err != nil {
 		return Hold{}, err
 	}
@@ -721,9 +721,6 @@ func TakesHold(status string, r HoldRequest) bool {
 	return slices.Contains(preSession, status) && (slices.Contains(LabelPurposes, purpose) || purpose == PurposeVision)
 }
 
-// now is the clock of the day's and the month's headroom.
-var now = time.Now
-
 // FreeHeadroom reads r's task's, the UTC day's, the UTC calendar month's
 // and the task's project's month headroom inside tx (under LockHeadroom),
 // as ReadFree does. A task TakesHold refuses is refused. factoryd's review
@@ -731,8 +728,8 @@ var now = time.Now
 // reopens the task's final settlement in tx, which
 // books the call once the hold is gone, so a finished task still settles
 // its last figure after every call it took.
-func FreeHeadroom(ctx context.Context, tx *sql.Tx, r HoldRequest) (Free, error) {
-	t, f, err := ReadFree(ctx, tx, r)
+func FreeHeadroom(ctx context.Context, tx *sql.Tx, r HoldRequest, at time.Time) (Free, error) {
+	t, f, err := ReadFree(ctx, tx, r, at)
 	if err != nil {
 		return Free{}, err
 	}
@@ -747,7 +744,7 @@ func FreeHeadroom(ctx context.Context, tx *sql.Tx, r HoldRequest) (Free, error) 
 	return f, nil
 }
 
-// ReadFree reads r's task's own headroom and outstanding holds, and the
+// ReadFree reads at at r's task's own headroom and outstanding holds, and the
 // task's, the UTC day's, the UTC calendar month's and the task's
 // project's month headroom: FreeHeadroom's figures, and the attempt
 // floor's (factoryd's SessionFunded) on the pool. The project's is
@@ -762,8 +759,8 @@ func FreeHeadroom(ctx context.Context, tx *sql.Tx, r HoldRequest) (Free, error) 
 // spent - reserve, factoryd's and a reservation's the full budget -
 // spent, and the Free carries the reserve and the spent EUR a money stop
 // names.
-func ReadFree(ctx context.Context, q rowQuerier, r HoldRequest) (TaskFree, Free, error) {
-	taskID, at := r.TaskID, now()
+func ReadFree(ctx context.Context, q rowQuerier, r HoldRequest, at time.Time) (TaskFree, Free, error) {
+	taskID := r.TaskID
 	t, err := readTaskFree(ctx, q, taskID)
 	if err != nil {
 		return TaskFree{}, Free{}, err

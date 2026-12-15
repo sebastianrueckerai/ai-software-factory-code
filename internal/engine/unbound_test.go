@@ -18,7 +18,7 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now()
 	t.Run("the fix-forward starts and holds no slot", func(t *testing.T) {
-		w := newWorld(t, 1, nil)
+		w := bench(t)
 		w.task(kernel.Task{ID: "t-rev", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "in-review", Gate: factoryd.GateChecks, CreatedAt: base, IssueNumber: 4})
 		w.task(kernel.Task{ID: "t-fix", Kind: "agent", Track: "direct", Repository: repo,
@@ -39,7 +39,7 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 		}
 	})
 	t.Run("a roll starts and holds no slot", func(t *testing.T) {
-		w := newWorld(t, 1, nil)
+		w := bench(t)
 		w.task(kernel.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 1})
 		w.task(kernel.Task{ID: "t-roll", Kind: "agent", Track: "direct", Repository: repo,
@@ -54,11 +54,7 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 	})
 	t.Run("the fix-forward keeps the dependency and month cap waits", func(t *testing.T) {
 		budget := &policy.ProjectBudget{MonthEUR: 10}
-		w := newWorld(t, 3, func(tree *policy.Tree, _ *factoryd.RunnerConfig) {
-			demo := tree.Projects["demo"]
-			demo.Budget = budget
-			tree.Projects["demo"] = demo
-		})
+		w := bench(t)
 		w.task(kernel.Task{ID: "t-dep", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 2})
 		w.task(kernel.Task{ID: "t-fix", Kind: "agent", Track: "direct", Repository: repo,

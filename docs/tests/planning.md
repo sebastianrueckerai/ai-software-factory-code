@@ -22,6 +22,7 @@ face, the code memory, the plan record).
 | IssueTrack | an issue's labels file its card on the process's track: human wins, agent or bug goes direct, plan only where the process has a plan track, none of them is direct left open where there is one | 3 | the factory (a card on the wrong process's track, or none at all) | tracks_test.go |
 | Dependencies, heal pass | a card waits on open dependencies without a session and starts once they end; the heal pass re-signals a lost wake | 3 | the factory (a merge on unfinished work; a card that waits forever) | deps_activity_test.go |
 | RetryCard | a failed card's retry files one replacement that takes its dependents, finishes across a failed Forgejo step, and refuses a second retry | 2, 3 | the factory (two agents on one failure; a failed card whose dependents wait forever) | deps_retry_resume_test.go |
+| Go | a human card waiting on a person goes to the agents as one agent card: a go whose filing fails files nothing and frees the claim, the next files it, a go again files no second | 2, 3 | the factory (two agent cards, money spent twice on one hand-over) | deps_go_test.go |
 | RequestPlan | a card that continues an old card goes on with the raises its human granted | 4 | the factory (a card that stops mid-work) | quest_branch_test.go |
 
 ## The plan files

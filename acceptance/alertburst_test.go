@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -76,8 +76,11 @@ func TestAlertPreCheckClosesTransientBurst(t *testing.T) {
 	rig.post(t, map[string]string{"alertname": "CI queue p95 above 5 minutes", "namespace": "demo-staging",
 		"severity": "warning", "service": "factoryd"}, "fp-burst")
 
-	row := rig.store.alertRowByFingerprint("fp-burst")
-	task, ok := rig.store.taskByID(row.TaskID)
+	row := rig.alert(t, "fp-burst")
+	task, ok, err := rig.store.Task(context.Background(), row.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !ok || task.Kind != "agent" || task.Source != kernel.SourceAlert {
 		t.Fatalf("the burst filed no agent card: row %+v task %+v (%v)", row, task, ok)
 	}
@@ -90,14 +93,14 @@ func TestAlertPreCheckClosesTransientBurst(t *testing.T) {
 	if signozCalls == 0 {
 		t.Fatal("the sweep never asked SigNoz")
 	}
-	if rig.store.alertRowByFingerprint("fp-burst").Detail["resolved_at"] == nil {
+	if rig.alert(t, "fp-burst").Detail["resolved_at"] == nil {
 		t.Fatal("the sweep left the burst's row firing")
 	}
 	runCardWorkflow(t, rig, task.ID)
-	if final := rig.store.statusOf(task.ID); final != "failed" {
-		t.Fatalf("the task row is %q, want failed", final)
+	if final, _, err := rig.store.Task(context.Background(), task.ID); err != nil || final.Status != "failed" {
+		t.Fatalf("the task row is %q (%v), want failed", final.Status, err)
 	}
-	if got := rig.store.alertRowByFingerprint("fp-burst"); got.Verdict != factoryd.VerdictUnjudged {
+	if got := rig.alert(t, "fp-burst"); got.Verdict != factoryd.VerdictUnjudged {
 		t.Fatalf("the alert row's verdict %q, want unjudged: a pre-check close judged nothing, no model spent", got.Verdict)
 	}
 }
@@ -163,24 +166,9 @@ type cardDeps struct {
 func newCardDeps(t *testing.T, rig *intakeRig) *cardDeps {
 	t.Helper()
 	d := &cardDeps{}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test",
-		PullSecret: "forgejo-registry", FactoryNamespace: "factory",
-		GatewayURL:   "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:   "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:     acceptancePolicyVersion,
-		PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
-			v := acceptancePolicyVersion()
-			return v, id == v.ID, nil
-		},
-		Leases: &acceptanceLeases{}, Gates: &factoryd.GateWatch{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Workflows:   rig.flows,
-	}
+	cfg := factorydtest.Config(acceptancePolicyVersion)
+	cfg.ChecksPoll = time.Millisecond
+	cfg.Workflows = rig.flows
 	forgejo := rig.forgejoClient()
 	completion := &factoryd.Completion{Store: rig.store, Forgejo: forgejo, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: rig.litellm.URL, MasterKey: "mk"}}
 	runner, err := factoryd.NewRunner(cfg, rig.store, &acceptanceKube{}, forgejo, completion, rig.objects,
@@ -224,18 +212,6 @@ func acceptanceBudget() policy.Budget {
 	return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
 }
 
-// acceptanceLeases leases nothing: no commissioned server joins a card's
-// sandbox egress here.
-type acceptanceLeases struct{}
-
-func (acceptanceLeases) LiveAddresses(context.Context) (map[string][]string, error) {
-	return map[string][]string{}, nil
-}
-
-func (acceptanceLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
 // acceptanceKube stands where the cluster does: a card that never runs a
 // session creates no namespace, so deleting none is all it must answer.
 type acceptanceKube struct{ kube.Kube }
@@ -252,7 +228,7 @@ func (*acceptanceKube) DeletePersistentVolume(context.Context, string) error { r
 // workflow then shares: one store, one Forgejo, one object store.
 type intakeRig struct {
 	in       *factoryd.AlertIntake
-	store    *acceptanceStore
+	store    *factoryd.PGStore
 	fj       *stubForgejo
 	ns       acceptanceNamespaces
 	projects *memProjectBook
@@ -285,7 +261,8 @@ func newIntakeRig(t *testing.T) *intakeRig {
 		w.WriteHeader(http.StatusNotImplemented)
 	}))
 	t.Cleanup(litellm.Close)
-	r := &intakeRig{store: newAcceptanceStore(), fj: fj, objects: &stubObjects{data: map[string][]byte{}},
+	store, _ := accStore(t, "acceptance_alert_burst")
+	r := &intakeRig{store: store, fj: fj, objects: &stubObjects{data: map[string][]byte{}},
 		flows: &acceptanceWorkflows{}, gateway: quiet, litellm: litellm}
 	r.ns = acceptanceNamespaces{"demo-staging": "demo-app", "demo-prod": "demo-app"}
 	r.projects = &memProjectBook{m: map[string]kernel.Project{"demo-app": demoProjectWithoutAgents()}}
@@ -293,6 +270,16 @@ func newIntakeRig(t *testing.T) *intakeRig {
 		Store: r.store, Forgejo: r.forgejoClient(), Workflows: r.flows,
 		Timeline: &factoryd.Timeline{Objects: r.objects}, Budget: acceptanceBudget}
 	return r
+}
+
+// alert is the newest SigNoz alert row of fingerprint.
+func (r *intakeRig) alert(t *testing.T, fingerprint string) factoryd.Alert {
+	t.Helper()
+	row, ok, err := r.store.AlertByFingerprint(context.Background(), factoryd.AlertSigNoz, fingerprint)
+	if err != nil || !ok {
+		t.Fatalf("no alert row of %s: %v", fingerprint, err)
+	}
+	return row
 }
 
 func (r *intakeRig) forgejoClient() *forge.Forgejo {
@@ -354,10 +341,9 @@ func (b *memProjectBook) Project(_ context.Context, name string) (kernel.Project
 }
 
 type acceptanceWorkflows struct {
-	mu       sync.Mutex
-	started  []string
-	reopened []string
-	onStart  func(taskID string)
+	mu      sync.Mutex
+	started []string
+	onStart func(taskID string)
 }
 
 func (w *acceptanceWorkflows) Start(_ context.Context, taskID string) error {
@@ -380,9 +366,6 @@ func (w *acceptanceWorkflows) Signal(_ context.Context, taskID, name string, sig
 }
 
 func (w *acceptanceWorkflows) Reopen(_ context.Context, taskID, _ string, _ factoryd.TaskSignal) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.reopened = append(w.reopened, taskID)
 	return nil
 }
 

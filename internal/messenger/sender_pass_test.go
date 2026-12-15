@@ -15,7 +15,7 @@ var deliverAllWrite = map[string][]string{"sf/code": {"bob", "alice", "carla", "
 // A due row goes once to its human's venue with the link to its card; a sent
 // row is not sent again.
 func TestADueRowSendsOnceToItsVenueWithItsCardLink(t *testing.T) {
-	r := newDeliverRig(t, "deliver")
+	r := newDeliverRig(t)
 	bob, gina, hana := r.bind("bob", factoryd.VenueTelegram, "1"), r.bind("gina", factoryd.VenueDiscord, "d-9"), r.bind("hana", factoryd.VenueTelegram, "5")
 	headsUp := r.msg("sf/code", "the run finished", factoryd.MessagePoke, "T-7")
 	openAsk := r.msg("sf/code", "the card asks a question", factoryd.MessageEscalation, "T-1")
@@ -51,7 +51,7 @@ func TestADueRowSendsOnceToItsVenueWithItsCardLink(t *testing.T) {
 // An ask that settled before its row went sends nothing, and its copy already
 // sent is edited once to say it settled.
 func TestASettledAskSaysNothingNewAndItsSentCopyIsEditedOnce(t *testing.T) {
-	r := newDeliverRig(t, "deliver")
+	r := newDeliverRig(t)
 	bob := r.bind("bob", factoryd.VenueTelegram, "1")
 	// T-gone has no row: its ask moved on
 	sentAsk := r.msg("sf/code", "the card asks a question", factoryd.MessageEscalation, "T-gone")
@@ -84,7 +84,7 @@ func TestASettledAskSaysNothingNewAndItsSentCopyIsEditedOnce(t *testing.T) {
 // who lost the access loses the row and the project's level, and a check
 // that cannot be read holds every row back unsent.
 func TestOnlyAHumanWhoWritesTheProjectIsSentItsRows(t *testing.T) {
-	r := newDeliverRig(t, "deliver")
+	r := newDeliverRig(t)
 	frank := r.bind("frank", factoryd.VenueTelegram, "6")
 	if err := r.s.SetNotifyLevel(r.ctx, "frank", "sf/other", "all"); err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestOnlyAHumanWhoWritesTheProjectIsSentItsRows(t *testing.T) {
 // the ladder until the sixth try fails the row, a refusal no retry fixes fails
 // it at once, and a chat that is gone loses its link and its rows.
 func TestRefusedSendsTakeTheirOwnPaths(t *testing.T) {
-	r := newDeliverRig(t, "deliver")
+	r := newDeliverRig(t)
 	r.tg.RefuseChat("2", refusalOf(429, "Too Many Requests: retry after 7", 7))
 	for _, chat := range []string{"3", "3b", "3c"} {
 		r.tg.RefuseChat(chat, refusalOf(500, "boom", 0))

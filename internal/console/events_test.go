@@ -3,13 +3,13 @@ package console
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,174 +17,49 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-// fakeEvents is factoryd.Events: it keeps every row, publishes it on bus
-// as PGStore does, and answers a project's feed and the newest event of
-// each card. Like PGStore it refuses an event with no repository or no
-// kind, so a handler that forgets the project of its event fails here
-// instead of passing silently.
-type fakeEvents struct {
-	mu   sync.Mutex
-	rows []kernel.Event
-	next int64
-	bus  *factoryd.EventBus
-	// fail, when set, is every Record's answer
-	fail error
+// rigEvents is the store's events table with the reads a test makes of
+// it: how many rows, and every row in its order.
+type rigEvents struct {
+	*factoryd.PGStore
+	t   *testing.T
+	bus *factoryd.EventBus
 }
 
-func (f *fakeEvents) Record(_ context.Context, e kernel.Event) (int64, error) {
-	if e.Repository == "" || e.Kind == "" {
-		return 0, fmt.Errorf("event: repository and kind are required")
+func (e rigEvents) count() int {
+	e.t.Helper()
+	var n int
+	if err := e.DB().QueryRow(`SELECT count(*) FROM events`).Scan(&n); err != nil {
+		e.t.Fatal(err)
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.fail != nil {
-		return 0, f.fail
-	}
-	answer := func(kind string) bool {
-		return kind == kernel.EventQuestionAnswered || kind == kernel.EventSessionGranted
-	}
-	if answer(e.Kind) && e.Detail != nil && e.Detail["comment"] != nil {
-		comment := e.Detail["comment"]
-		for _, r := range f.rows {
-			if r.TaskID == e.TaskID && answer(r.Kind) && r.Detail != nil && r.Detail["comment"] == comment {
-				return 0, nil
-			}
-		}
-	}
-	f.next++
-	e.ID = f.next
-	if e.At.IsZero() {
-		e.At = time.Now()
-	}
-	f.rows = append(f.rows, e)
-	f.bus.Publish(e)
-	return e.ID, nil
+	return n
 }
 
-func (f *fakeEvents) FiledPR(_ context.Context, name string) (int64, bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for i := len(f.rows) - 1; i >= 0; i-- {
-		if e := f.rows[i]; e.Repository == name+"/"+name && e.Kind == kernel.EventProjectFiled {
-			pr, _ := e.Detail["pr"].(int64)
-			return pr, pr > 0, nil
-		}
+func (e rigEvents) all() []kernel.Event {
+	e.t.Helper()
+	rows, err := e.DB().Query(`SELECT id, at, repository, COALESCE(task_id, ''), COALESCE(issue_number, 0), kind, actor, via, detail
+		FROM events ORDER BY id`)
+	if err != nil {
+		e.t.Fatal(err)
 	}
-	return 0, false, nil
-}
-
-func (f *fakeEvents) ProjectEvents(_ context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	defer rows.Close()
 	var out []kernel.Event
-	for i := len(f.rows) - 1; i >= 0; i-- {
-		e := f.rows[i]
-		if e.Repository == repository && e.ID > after {
-			out = append(out, e)
-			if len(out) >= limit {
-				break
+	for rows.Next() {
+		var ev kernel.Event
+		var detail []byte
+		if err := rows.Scan(&ev.ID, &ev.At, &ev.Repository, &ev.TaskID, &ev.IssueNumber, &ev.Kind, &ev.Actor, &ev.Via, &detail); err != nil {
+			e.t.Fatal(err)
+		}
+		if len(detail) > 0 {
+			if err := json.Unmarshal(detail, &ev.Detail); err != nil {
+				e.t.Fatal(err)
 			}
 		}
+		out = append(out, ev)
 	}
-	return out, nil
-}
-
-func (f *fakeEvents) TaskEvents(_ context.Context, id string, limit int) ([]kernel.Event, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []kernel.Event
-	for i := len(f.rows) - 1; i >= 0 && len(out) < limit; i-- {
-		if f.rows[i].TaskID == id {
-			out = append(out, f.rows[i])
-		}
+	if err := rows.Err(); err != nil {
+		e.t.Fatal(err)
 	}
-	return out, nil
-}
-
-func (f *fakeEvents) TaskEventsOfKind(_ context.Context, id, kind string, limit int) ([]kernel.Event, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []kernel.Event
-	for i := len(f.rows) - 1; i >= 0 && len(out) < limit; i-- {
-		if f.rows[i].TaskID == id && f.rows[i].Kind == kind {
-			out = append(out, f.rows[i])
-		}
-	}
-	return out, nil
-}
-
-func (f *fakeEvents) TaskEventsFor(ctx context.Context, ids []string, limit int) (map[string][]kernel.Event, error) {
-	out := map[string][]kernel.Event{}
-	for _, id := range ids {
-		evs, err := f.TaskEvents(ctx, id, limit)
-		if err != nil {
-			return nil, err
-		}
-		out[id] = evs
-	}
-	return out, nil
-}
-
-func (f *fakeEvents) NewestTaskEvents(_ context.Context, tasks []string) (map[string]kernel.Event, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	set := map[string]bool{}
-	for _, t := range tasks {
-		set[t] = true
-	}
-	out := map[string]kernel.Event{}
-	for i := len(f.rows) - 1; i >= 0; i-- {
-		e := f.rows[i]
-		if e.TaskID != "" && set[e.TaskID] {
-			if _, ok := out[e.TaskID]; !ok {
-				out[e.TaskID] = e
-			}
-		}
-	}
-	return out, nil
-}
-
-// ClosedAsks reads the rows as the store's query does.
-func (f *fakeEvents) ClosedAsks(_ context.Context, tasks []string) (map[string]factoryd.ClosedAsk, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := map[string]factoryd.ClosedAsk{}
-	for _, id := range tasks {
-		w := -1
-		for i := len(f.rows) - 1; i >= 0 && w < 0; i-- {
-			if e := f.rows[i]; e.TaskID == id && factoryd.AskOrAnswer(e.Kind) {
-				w = i
-			}
-		}
-		if w < 0 {
-			continue
-		}
-		e := f.rows[w]
-		reason, _ := e.Detail["reason"].(string)
-		if e.Kind != kernel.EventQuestionWithdrawn || e.Actor != kernel.FactoryDecider || reason == "" {
-			continue
-		}
-		seen := map[string]bool{}
-		for _, later := range f.rows[w+1:] {
-			if later.TaskID == id && later.Kind == kernel.EventTaskStatus {
-				seen[fmt.Sprint(later.Detail["status"])] = true
-			}
-		}
-		out[id] = factoryd.ClosedAsk{At: e.At, Reason: reason, Moments: factoryd.MomentsOf(e.Detail), Statuses: len(seen)}
-	}
-	return out, nil
-}
-
-func (f *fakeEvents) count() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.rows)
-}
-
-func (f *fakeEvents) all() []kernel.Event {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]kernel.Event(nil), f.rows...)
+	return out
 }
 
 // wantRow is what the row of one action must say: exactly one new event,
@@ -196,7 +71,7 @@ type wantRow struct {
 	detail map[string]any
 }
 
-func checkRows(t *testing.T, ev *fakeEvents, before int, wants ...wantRow) {
+func checkRows(t *testing.T, ev rigEvents, before int, wants ...wantRow) {
 	t.Helper()
 	rows := ev.all()[before:]
 	if len(rows) != len(wants) {
@@ -358,8 +233,9 @@ func TestStreamStopsRowsToAFormerWriter(t *testing.T) {
 }
 
 // A Record on the project reaches an open stream as one message: event
-// "event", the row's id, the feed's JSON of the row. A first connect
-// replays nothing (row 1), and another project's row (2) is not sent.
+// "event", the row's id, the feed's JSON of the row. The rig's two merge
+// requests hold rows 1 and 2; a first connect replays nothing (row 3), and
+// another project's row (4) is not sent.
 func TestStreamCarriesARecordedEvent(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
@@ -368,8 +244,8 @@ func TestStreamCarriesARecordedEvent(t *testing.T) {
 	r.events.Record(ctx, kernel.Event{Repository: "demo-app/demo-app", TaskID: "t-d", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: kernel.EventCardRetried, Actor: "alice",
 		Via: kernel.ViaButton, At: at, Detail: map[string]any{"replacement": 9}})
-	want := []string{"id: 3", "event: event",
-		`data: {"id":3,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,"kind":"card_retried","actor":"alice","via":"button","detail":{"replacement":9}}`}
+	want := []string{"id: 5", "event: event",
+		`data: {"id":5,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,"kind":"card_retried","actor":"alice","via":"button","detail":{"replacement":9}}`}
 	if got := nextMessage(t, br); !slices.Equal(got, want) {
 		t.Fatalf("message = %q, want %q", got, want)
 	}
@@ -383,19 +259,19 @@ func TestStreamReplaysAfterLastEventID(t *testing.T) {
 	for _, task := range []string{"t-1", "t-2", "t-3"} {
 		r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: task, Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
 	}
-	_, br := streamOf(t, r, "1")
+	_, br := streamOf(t, r, "3") // after the rig's two request rows and t-1's
 	row := func(id int, task string) []string {
 		return []string{fmt.Sprintf("id: %d", id), "event: event", fmt.Sprintf(
 			`data: {"id":%d,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"%s","issue_number":0,"kind":"card_retried","actor":"alice","via":"button","detail":{}}`, id, task)}
 	}
-	for _, want := range [][]string{row(2, "t-2"), row(3, "t-3")} {
+	for _, want := range [][]string{row(4, "t-2"), row(5, "t-3")} {
 		if got := nextMessage(t, br); !slices.Equal(got, want) {
 			t.Fatalf("replayed %q, want %q", got, want)
 		}
 	}
-	r.events.bus.Publish(r.events.all()[2])
+	r.events.bus.Publish(r.events.all()[4])
 	r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-4", Kind: kernel.EventCardRetried, Actor: "alice", Via: kernel.ViaButton, At: at})
-	if got, want := nextMessage(t, br), row(4, "t-4"); !slices.Equal(got, want) {
+	if got, want := nextMessage(t, br), row(6, "t-4"); !slices.Equal(got, want) {
 		t.Fatalf("live after the replay %q, want %q", got, want)
 	}
 }

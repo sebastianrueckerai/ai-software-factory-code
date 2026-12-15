@@ -1710,9 +1710,9 @@ func storePlanAnswers(ctx context.Context, store Store, taskID string, revision 
 	return nil
 }
 
-// errNoPlanWaiting is pendingPlan's refusal of a task with no pending
+// ErrNoPlanWaiting is pendingPlan's refusal of a task with no pending
 // request of kind plan, as against a store that could not be read.
-var errNoPlanWaiting = errors.New("has no plan waiting for answers")
+var ErrNoPlanWaiting = errors.New("has no plan waiting for answers")
 
 // pendingPlan is the task's pending approval request of kind plan.
 func pendingPlan(ctx context.Context, store Store, taskID string) (ApprovalRequest, error) {
@@ -1725,7 +1725,7 @@ func pendingPlan(ctx context.Context, store Store, taskID string) (ApprovalReque
 			return a, nil
 		}
 	}
-	return ApprovalRequest{}, fmt.Errorf("task %s %w", taskID, errNoPlanWaiting)
+	return ApprovalRequest{}, fmt.Errorf("task %s %w", taskID, ErrNoPlanWaiting)
 }
 
 func (s *planningStore) AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error) {

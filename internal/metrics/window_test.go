@@ -2,13 +2,15 @@ package metrics_test
 
 import (
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 )
 
 // Each project's rows answer its own report alone.
 func TestAProjectReportCountsOnlyItsOwnRepository(t *testing.T) {
-	s := spendFixture(t)
+	s := world(t)
 	put(t, s, card{id: "o2", repo: "sf/other", created: utc(10, 1, 8, 0), finished: utc(10, 2, 9, 0)})
-	alertRow(t, s, "escalation", "o2", utc(10, 2, 10, 0), "")
+	alertRow(t, s, "escalation", "o2", "", utc(10, 2, 10, 0))
 	projectRoll(t, s, "sf/other", "d-o", "co", utc(10, 2, 12, 0))
 	ciRun(t, s, "sf/other", "co", utc(10, 2, 9, 0), 500000)
 	r := reportOf(t, s, "sf/other")
@@ -23,7 +25,7 @@ func TestAProjectReportCountsOnlyItsOwnRepository(t *testing.T) {
 // the spark start opens bucket 0, a fact just before To closes bucket 6, and a
 // fact at To belongs to none.
 func TestWeekBucketsEndWhereTheWindowEnds(t *testing.T) {
-	s := freshStore(t)
+	s := factorydtest.Store(t, "metrics")
 	projectRoll(t, s, "sf/buckets", "e-0", "ce-0", utc(8, 24, 0, 0))
 	projectRoll(t, s, "sf/buckets", "e-6", "ce-6", utc(10, 11, 23, 59))
 	projectRoll(t, s, "sf/buckets", "e-x", "ce-x", utc(10, 12, 0, 0))

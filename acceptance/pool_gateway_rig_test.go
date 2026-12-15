@@ -141,7 +141,6 @@ type accGatewayStore struct {
 	holds  map[int64]policy.Hold
 	nextID int64
 	audits []factorygateway.AuditRow
-	events []factorygateway.EventRow
 	reqs   []policy.HoldRequest
 	pol    *policy.Version // nil = none loaded
 }
@@ -221,22 +220,7 @@ func (s *accGatewayStore) Task(_ context.Context, id string) (factorygateway.Tas
 }
 
 func (s *accGatewayStore) TaskCosts(_ context.Context, id string) (factorygateway.TaskCosts, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.tasks[id]; !ok {
-		return factorygateway.TaskCosts{}, false, nil
-	}
-	var tc factorygateway.TaskCosts
-	for _, r := range s.audits {
-		if r.TaskID != id || r.Tool != "" {
-			continue
-		}
-		tc.Calls++
-		tc.PromptTokens += r.PromptTokens
-		tc.CachedTokens += r.CachedTokens
-		tc.OutputTokens += r.OutputTokens
-	}
-	return tc, true, nil
+	return factorygateway.TaskCosts{}, false, nil
 }
 
 func (s *accGatewayStore) CurrentPolicy(context.Context) (policy.Version, bool, error) {
@@ -259,29 +243,15 @@ func (s *accGatewayStore) InsertAudit(_ context.Context, row factorygateway.Audi
 	return nil
 }
 
-// FreezeStands reads the newest freeze row of class among the fake's events.
-func (s *accGatewayStore) FreezeStands(_ context.Context, class string) (reset, words string, stands bool, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := len(s.events) - 1; i >= 0; i-- {
-		e := s.events[i]
-		if (e.Kind == "class_frozen" || e.Kind == "class_resumed") && e.Detail["class"] == class {
-			reset, _ = e.Detail["reset"].(string)
-			words, _ = e.Detail["words"].(string)
-			return reset, words, e.Kind == "class_frozen", nil
-		}
-	}
+func (s *accGatewayStore) FreezeStands(context.Context, string) (reset, words string, stands bool, err error) {
 	return "", "", false, nil
 }
 
 func (s *accGatewayStore) InsertEvent(_ context.Context, row factorygateway.EventRow) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.events = append(s.events, row)
 	return nil
 }
 
-func (s *accGatewayStore) TakeHold(_ context.Context, r policy.HoldRequest) (policy.Hold, error) {
+func (s *accGatewayStore) TakeHold(_ context.Context, r policy.HoldRequest, _ time.Time) (policy.Hold, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[r.TaskID]
@@ -334,33 +304,7 @@ func (s *accGatewayStore) TakeHold(_ context.Context, r policy.HoldRequest) (pol
 }
 
 func (s *accGatewayStore) ReleaseHold(_ context.Context, h policy.Hold, cost *float64, u policy.Usage) (policy.Booking, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	cost = policy.KnownCost(cost)
-	held, ok := s.holds[h.ID]
-	delete(s.holds, h.ID)
-	amount := held.EUR
-	if cost != nil {
-		amount = *cost
-	}
-	if !ok {
-		amount = 0
-		if cost != nil {
-			amount = max(0, *cost-h.EUR)
-		}
-	}
-	t := s.tasks[h.TaskID]
-	if amount > 0 || ok && h.Kind == policy.KindTool {
-		t.SpentEUR += amount
-		s.tasks[h.TaskID] = t
-		s.rows = append(s.rows, gwLedgerRow{taskID: h.TaskID, ref: h.Ref, kind: h.Kind, eur: amount, day: true, month: true})
-		s.usages = append(s.usages, u)
-	}
-	b := policy.Booking{Spent: t.SpentEUR, Booked: amount}
-	if cost != nil {
-		b.OverHold = policy.OverHold(h.TaskID, h.Kind+" "+h.Ref, *cost, h.EUR)
-	}
-	return b, nil
+	return policy.Booking{}, nil
 }
 
 // auditRows, holdRequests, eventRows, openHolds and spent answer the

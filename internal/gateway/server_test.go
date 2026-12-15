@@ -71,7 +71,8 @@ func (f fakePrices) Price(_ context.Context, alias string) (policy.Price, error)
 var testPrices = fakePrices{"small": testPrice, "big": testPrice, "vision": testPrice}
 
 // memStore is the in-memory Store fake for tests only: tasks, holds and the
-// ledger, with policy.Fit doing the admission as policy.TakeHold does.
+// ledger. A hold fits the task's own headroom (policy.Fit), or gets the
+// refusal the test set.
 type memStore struct {
 	mu     sync.Mutex
 	tasks  map[string]gateway.Task
@@ -86,16 +87,15 @@ type memStore struct {
 	onEvent func(kind string)
 	spends  map[string]float64
 	ledger  []ledgerRow
-	usages  []policy.Usage // each ledger row's
 	holds   map[int64]policy.Hold
 	nextID  int64
 	// reqs are the hold requests in order
 	reqs []policy.HoldRequest
-	// day is today's ledger total before this test's calls, month the
-	// month's before today
-	day, month float64
-	pol        *policy.Version // nil = none loaded
-	polReads   int
+	// refuse, when set, is the store's answer to a hold request in place
+	// of the policy's count of the caps, which the policy's own tests prove
+	refuse   func(policy.HoldRequest) error
+	pol      *policy.Version // nil = none loaded
+	polReads int
 }
 
 func newMemStore(tasks ...gateway.Task) *memStore {
@@ -114,76 +114,31 @@ func (m *memStore) Task(_ context.Context, id string) (gateway.Task, bool, error
 	return t, ok, nil
 }
 
-func (m *memStore) TakeHold(_ context.Context, r policy.HoldRequest) (policy.Hold, error) {
+func (m *memStore) TakeHold(_ context.Context, r policy.HoldRequest, _ time.Time) (policy.Hold, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasks[r.TaskID]
 	if !ok {
 		return policy.Hold{}, fmt.Errorf("hold: no task row for %s", r.TaskID)
 	}
-	if !policy.TakesHold(t.Status, r) {
-		return policy.Hold{}, &policy.Refusal{Decision: "refused_task_status", Reason: "task " + t.ID + " is " + t.Status}
-	}
-	for i, l := range m.ledger {
-		if u := m.usages[i]; l.taskID == r.TaskID && l.kind == r.Kind && l.ref == r.Ref && u.PromptTokens > 0 && u.BodyBytes > 0 {
-			r.Earlier = u
-		}
-	}
 	m.reqs = append(m.reqs, r)
-	dayTotal, projectTotal := m.day, 0.0
-	for _, l := range m.ledger {
-		dayTotal += l.eur
-		if m.tasks[l.taskID].Repository == t.Repository {
-			projectTotal += l.eur
+	if m.refuse != nil {
+		if err := m.refuse(r); err != nil {
+			return policy.Hold{}, err
 		}
 	}
-	taskHeld, dayHeld, projectHeld := 0.0, 0.0, 0.0
+	taskHeld := 0.0
 	for _, h := range m.holds {
-		dayHeld += h.EUR
 		if h.TaskID == r.TaskID {
 			taskHeld += h.EUR
 		}
-		if m.tasks[h.TaskID].Repository == t.Repository {
-			projectHeld += h.EUR
-		}
 	}
-	dayHeadroom, monthHeadroom, projectHeadroom := r.DayEUR-dayTotal, r.MonthEUR-m.month-dayTotal, r.ProjectEUR-projectTotal
-	free := policy.Free{Task: policy.SessionHeadroom(policy.Left(t.BudgetEUR, t.SpentEUR, taskHeld), r.ReserveEUR), Day: dayHeadroom - dayHeld, Month: monthHeadroom - dayHeld, Project: projectHeadroom - projectHeld,
+	inf := math.Inf(1)
+	free := policy.Free{Task: policy.SessionHeadroom(policy.Left(t.BudgetEUR, t.SpentEUR, taskHeld), r.ReserveEUR), Day: inf, Month: inf, Project: inf,
 		Reserve: r.ReserveEUR, Spent: t.SpentEUR}
-	if r.PremiumEUR > 0 {
-		premium := r.PremiumEUR
-		onPremium := func(kind, ref string) bool {
-			return kind == policy.KindModel && ref[strings.LastIndex(ref, "/")+1:] == policy.Premium
-		}
-		for _, l := range m.ledger {
-			if onPremium(l.kind, l.ref) {
-				premium -= l.eur
-			}
-		}
-		for _, h := range m.holds {
-			if onPremium(h.Kind, h.Ref) {
-				premium -= h.EUR
-			}
-		}
-		free.Premium = &premium
-	}
-	var h policy.Hold
-	var err error
+	h, err := policy.Fit(free, r)
 	if r.Kind == policy.KindTool {
-		requests, used := 0, 0.0
-		for _, l := range m.ledger {
-			if l.taskID == r.TaskID && l.kind == policy.KindTool && l.ref == r.Ref {
-				requests, used = requests+1, used+l.eur
-			}
-		}
-		for _, o := range m.holds {
-			if o.TaskID == r.TaskID && o.Kind == policy.KindTool && o.Ref == r.Ref {
-				requests, used = requests+1, used+o.EUR
-			}
-		}
-		h, err = policy.FitTool(free, requests, used, r)
-	} else {
-		h, err = policy.Fit(free, r)
+		h, err = policy.FitTool(free, 0, 0, r)
 	}
 	if err != nil {
 		return h, err
@@ -194,7 +149,7 @@ func (m *memStore) TakeHold(_ context.Context, r policy.HoldRequest) (policy.Hol
 	return h, nil
 }
 
-func (m *memStore) ReleaseHold(_ context.Context, h policy.Hold, cost *float64, u policy.Usage) (policy.Booking, error) {
+func (m *memStore) ReleaseHold(_ context.Context, h policy.Hold, cost *float64, _ policy.Usage) (policy.Booking, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cost = policy.KnownCost(cost)
@@ -216,7 +171,6 @@ func (m *memStore) ReleaseHold(_ context.Context, h policy.Hold, cost *float64, 
 		m.tasks[h.TaskID] = t
 		m.spends[h.TaskID] = t.SpentEUR
 		m.ledger = append(m.ledger, ledgerRow{h.TaskID, h.Ref, amount, h.Kind})
-		m.usages = append(m.usages, u)
 	}
 	b := policy.Booking{Spent: t.SpentEUR, Booked: amount}
 	if cost != nil {
@@ -494,10 +448,9 @@ func TestChatCompletions(t *testing.T) {
 		mintErr     error
 		upstreamURL string // "" = stub URL; "closed" = unreachable port
 		resp        stubResp
-		noPolicy    bool    // no policy version loaded yet
-		oldPolicy   bool    // the version in force is a row from before the tree
-		dayTotal    float64 // today's ledger total before the call (policy day cap 20)
-		monthTotal  float64 // the month's ledger total before today (policy month cap 50)
+		noPolicy    bool            // no policy version loaded yet
+		oldPolicy   bool            // the version in force is a row from before the tree
+		refusal     *policy.Refusal // the store's refusal of the hold
 
 		wantStatus      int
 		wantDecision    string
@@ -545,21 +498,24 @@ func TestChatCompletions(t *testing.T) {
 		{
 			name:         "the day cap reached refuses 402",
 			wantNoMint:   true,
-			dayTotal:     20,
+			refusal:      &policy.Refusal{Decision: policy.RefusedDayCap, Reason: "the day cap is spent"},
 			task:         &runningTask,
 			reqBody:      chatBody("small"),
 			wantStatus:   http.StatusPaymentRequired,
+			wantReason:   "the day cap is spent",
+			wantBody:     `{"error":{"code":"402","message":"the day cap is spent","param":null,"type":"budget_exceeded"}}` + "\n",
 			wantDecision: "refused_day_cap",
 			wantErrType:  "budget_exceeded",
 		},
 		{
 			name:         "the month cap reached refuses 402",
 			wantNoMint:   true,
-			monthTotal:   49,
-			dayTotal:     1,
+			refusal:      &policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "the month cap is spent"},
 			task:         &runningTask,
 			reqBody:      chatBody("small"),
 			wantStatus:   http.StatusPaymentRequired,
+			wantReason:   "the month cap is spent",
+			wantBody:     `{"error":{"code":"402","message":"the month cap is spent","param":null,"type":"budget_exceeded"}}` + "\n",
 			wantDecision: "refused_month_cap",
 			wantErrType:  "budget_exceeded",
 		},
@@ -590,16 +546,6 @@ func TestChatCompletions(t *testing.T) {
 			wantStatus:   http.StatusConflict,
 			wantDecision: "refused_task_status",
 			wantErrType:  "invalid_request_error",
-		},
-		{
-			name:            "spent equals budget refuses 402",
-			wantNoMint:      true,
-			task:            &gateway.Task{Classes: coder, ID: "42", BudgetEUR: 10, SpentEUR: 10, Status: "running"},
-			reqBody:         chatBody("small"),
-			wantStatus:      http.StatusPaymentRequired,
-			wantDecision:    "refused_budget",
-			wantErrType:     "budget_exceeded",
-			wantUpstreamHit: 0,
 		},
 		{
 			// LiteLLM maps a provider's refusal of a prompt past the
@@ -887,7 +833,9 @@ func TestChatCompletions(t *testing.T) {
 			if tt.oldPolicy {
 				store.pol = &policy.Version{ID: 1, Commit: "e3b0c442"}
 			}
-			store.day, store.month = tt.dayTotal, tt.monthTotal
+			if tt.refusal != nil {
+				store.refuse = func(policy.HoldRequest) error { return tt.refusal }
+			}
 			minter := &fakeMinter{err: tt.mintErr}
 
 			url := stub.URL
@@ -1109,14 +1057,13 @@ const sseBody = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n" +
 	"data: {\"choices\":[{\"index\":0,\"delta\":{}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1,\"cost\":0.125}}\n\n" +
 	"data: [DONE]\n\n"
 
-// Two tasks of a project whose file caps it at 1 EUR a month spend it together: the cap
-// binds both keys and refuses the next call of either with the file to raise it in.
-// A project without a cap keeps its own headroom.
+// A call holds against the day's and the month's caps and its own project's cap from the
+// project's file, or none for a project without one, and the project cap's refusal reaches
+// the caller as a 402 naming it.
 func TestProjectCapAcrossTasks(t *testing.T) {
 	stub := newStubUpstream(t)
 	store := newMemStore(
 		gateway.Task{Classes: coder, ModelAlias: "small", ID: "a", BudgetEUR: 5, Status: "running", Repository: "linkshort/linkshort"},
-		gateway.Task{Classes: coder, ModelAlias: "small", ID: "b", BudgetEUR: 5, Status: "running", Repository: "linkshort/linkshort"},
 		gateway.Task{Classes: coder, ModelAlias: "small", ID: "c", BudgetEUR: 5, Status: "running", Repository: "notes/notes"},
 	)
 	pv := testPolicy(3, 20)
@@ -1125,47 +1072,35 @@ func TestProjectCapAcrossTasks(t *testing.T) {
 		"notes":     {Repository: "notes/notes"},
 	}
 	store.setPolicy(pv)
-	minter := &fakeMinter{}
-	s := taskServer(authByTask{}, store, minter, stub.URL)
-	call := func(task, cost string) *httptest.ResponseRecorder {
-		stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": cost}})
+	s := taskServer(authByTask{}, store, &fakeMinter{}, stub.URL)
+	call := func(task string) *httptest.ResponseRecorder {
+		stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.1"}})
 		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small")))
 		r.Header.Set("X-Task", task)
 		rr := httptest.NewRecorder()
 		s.Routes("test").ServeHTTP(rr, r)
 		return rr
 	}
-	if rr := call("a", "0.625"); rr.Code != http.StatusOK {
-		t.Fatalf("a's first call = %d, want 200", rr.Code)
-	}
-	if rr := call("b", "0.5"); rr.Code != http.StatusOK {
-		t.Fatalf("b's first call = %d, want 200", rr.Code)
-	}
-	for _, task := range []string{"a", "b"} {
-		rr := call(task, "0.1")
-		if rr.Code != http.StatusPaymentRequired || rr.Header().Get(gateway.HeaderDecision) != policy.RefusedProjectCap ||
-			!strings.Contains(rr.Body.String(), "project -0.12) fits 0 output tokens") ||
-			!strings.Contains(rr.Body.String(), "; the project cap budget.month_eur in projects/linkshort.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit") {
-			t.Fatalf("%s after the project's 1.125 = %d %s %s, want 402 refused_project_cap naming projects/linkshort.yaml", task, rr.Code, rr.Header().Get(gateway.HeaderDecision), rr.Body.String())
+	for _, task := range []string{"a", "c"} {
+		if rr := call(task); rr.Code != http.StatusOK {
+			t.Fatalf("%s's call = %d %s, want 200", task, rr.Code, rr.Body.String())
 		}
 	}
-	if rr := call("c", "0.1"); rr.Code != http.StatusOK {
-		t.Fatalf("c's call = %d %s, want 200: notes has no cap", rr.Code, rr.Body.String())
+	if r := store.reqs[0]; r.TaskID != "a" || r.Project != "linkshort" || r.ProjectEUR != 1 || r.DayEUR != 20 || r.MonthEUR != 50 {
+		t.Fatalf("a's hold request = %+v, want linkshort's cap 1 beside the day's 20 and the month's 50", r)
 	}
-	if calls := minter.mintCalls(); !reflect.DeepEqual(calls, []mintCall{{"a", "big,small", nil}, {"b", "big,small", nil}, {"c", "big,small", nil}}) {
-		t.Fatalf("mint calls = %+v, want a's, b's, then c's", calls)
-	}
-	audits := store.auditRows()
-	for i, want := range []string{"allowed", "allowed", policy.RefusedProjectCap, policy.RefusedProjectCap, "allowed"} {
-		if audits[i].Decision != want {
-			t.Fatalf("audit %d = %+v, want %s", i, audits[i], want)
-		}
-	}
-	if r := store.reqs[0]; r.Project != "linkshort" || r.ProjectEUR != 1 {
-		t.Fatalf("a's hold request = %+v, want linkshort's cap 1", r)
-	}
-	if r := store.reqs[len(store.reqs)-1]; r.TaskID != "c" || r.Project != "notes" || !math.IsInf(r.ProjectEUR, 1) {
+	if r := store.reqs[1]; r.TaskID != "c" || r.Project != "notes" || !math.IsInf(r.ProjectEUR, 1) {
 		t.Fatalf("c's hold request = %+v, want notes without a cap", r)
+	}
+	store.refuse = func(policy.HoldRequest) error {
+		return &policy.Refusal{Decision: policy.RefusedProjectCap, Reason: "the project cap budget.month_eur in projects/linkshort.yaml is spent"}
+	}
+	if rr := call("a"); rr.Code != http.StatusPaymentRequired || rr.Header().Get(gateway.HeaderDecision) != policy.RefusedProjectCap ||
+		!strings.Contains(rr.Body.String(), "projects/linkshort.yaml is spent") {
+		t.Fatalf("a's call past the cap = %d %s %s, want 402 refused_project_cap naming projects/linkshort.yaml", rr.Code, rr.Header().Get(gateway.HeaderDecision), rr.Body.String())
+	}
+	if audits := store.auditRows(); audits[len(audits)-1].Decision != policy.RefusedProjectCap {
+		t.Fatalf("the last audit = %+v, want refused_project_cap", audits[len(audits)-1])
 	}
 }
 
@@ -1236,8 +1171,9 @@ func TestKeyRemintedOnPolicyVersion(t *testing.T) {
 	}
 }
 
-// Two concurrent calls, headroom for one: one gets through, the other is
-// refused while the first holds the headroom.
+// Two concurrent calls, headroom for one: the first call's worst case is held before the
+// provider runs and stays held while it runs, so the second is refused; the real cost is booked
+// after. The store's lock that makes the take atomic is TestHoldsConcurrent's in policy.
 func TestConcurrentCallsCannotShareTheLastHeadroom(t *testing.T) {
 	release := make(chan struct{})
 	started := make(chan struct{}, 2)
@@ -1516,7 +1452,7 @@ func TestPremiumCapServesOnBig(t *testing.T) {
 	}{
 		"under the cap": {capEUR: 50, wantModel: policy.Premium, wantLedger: "operator/premium"},
 		"past the cap": {capEUR: 0.001, wantModel: policy.Big, wantLedger: "operator/big",
-			wantReason: "the premium cap budget.premium_month_eur in policy.yaml cannot pay for it; served on big"},
+			wantReason: "the premium cap is spent; served on big"},
 		"no cap": {wantModel: policy.Premium, wantLedger: "operator/premium"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1529,11 +1465,22 @@ func TestPremiumCapServesOnBig(t *testing.T) {
 			pol.Document.Budget.PremiumMonthEUR = tc.capEUR
 			pol.Document.Prices.MaxOutputTokens[policy.Premium] = 32768
 			store.setPolicy(pol)
+			if tc.wantModel == policy.Big {
+				store.refuse = func(r policy.HoldRequest) error {
+					if r.PremiumEUR > 0 {
+						return &policy.Refusal{Decision: policy.RefusedPremiumCap, Reason: "the premium cap is spent"}
+					}
+					return nil
+				}
+			}
 			s := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{err: errors.New("not a JWT")}, Store: store, Minter: &fakeMinter{},
 				LiteLLMURL: stub.URL, Prices: fakePrices{"big": testPrice, "small": testPrice, "premium": testPrice}, FactorydToken: testFactorydToken})
 			rr := doFactorydChat(t, s.Routes("test"), testFactorydToken, task.ID, policy.PurposeOperator, chatBody(policy.Premium))
 			if rr.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rr.Code, rr.Body)
+			}
+			if r := store.reqs[0]; r.PremiumEUR != tc.capEUR {
+				t.Errorf("the first hold request's premium cap = %v, want %v", r.PremiumEUR, tc.capEUR)
 			}
 			if len(stub.bodies) != 1 || !strings.Contains(stub.bodies[0], `"model":"`+tc.wantModel+`"`) {
 				t.Errorf("forwarded %q, want model %s", stub.bodies, tc.wantModel)
@@ -1569,7 +1516,7 @@ func imageDataURL(t *testing.T, data []byte) string {
 // header sizes it. The hold prices the image's tokens beside the text and leaves its
 // payload out of the request's bytes.
 func TestOneImageRidesAVisionCall(t *testing.T) {
-	data := append(pngHeader(1, 1), make([]byte, 3<<20)...)
+	data := append(pngHeader(1, 1), make([]byte, 64<<10)...)
 	png := imageDataURL(t, data)
 	part := func(url string) string {
 		return `[{"role":"user","content":[{"type":"text","text":"see"},{"type":"image_url","image_url":{"url":"` + url + `"}}]}]`
@@ -1605,7 +1552,7 @@ func TestOneImageRidesAVisionCall(t *testing.T) {
 				t.Fatalf("call = %d %s", rr.Code, rr.Body)
 			}
 			if r := store.reqs[0]; r.ImageTokens != 256 || r.Bytes > 1<<10 {
-				t.Fatalf("hold request = %d bytes, %d image tokens; want 256 image tokens and the 3 MiB payload out of the bytes", r.Bytes, r.ImageTokens)
+				t.Fatalf("hold request = %d bytes, %d image tokens; want 256 image tokens and the 64 KiB payload out of the bytes", r.Bytes, r.ImageTokens)
 			}
 		})
 	}

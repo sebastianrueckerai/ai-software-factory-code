@@ -9,28 +9,12 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
 	codeRepo = "sf/code"
 	webRepo  = "acme/web"
 )
-
-// pgStore is a PGStore on this package's database, its cards, chain rows,
-// alerts and CI runs emptied.
-func pgStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "chainstore"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, chain_runs, alerts, ci_runs CASCADE`); err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
 
 // merged files a merged card of repo with pull request pr and issue.
 func merged(t *testing.T, s *factoryd.PGStore, id, repo string, pr, issue int64) {

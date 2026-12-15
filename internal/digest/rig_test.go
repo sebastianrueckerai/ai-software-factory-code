@@ -1,23 +1,20 @@
 package digest_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // world is a runner on its own Postgres database, an object store and a Forgejo
@@ -34,32 +31,6 @@ type world struct {
 	r        *factoryd.Runner
 	tl       *factoryd.Timeline
 	recorded int
-}
-
-var (
-	sharedOnce  sync.Once
-	sharedStore *factoryd.PGStore
-	sharedErr   error
-)
-
-// newStore is the package's one Postgres database, emptied: its tables are truncated, its migrations
-// stay. A test that changes the schema restores it in a cleanup.
-func newStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	sharedOnce.Do(func() {
-		sharedStore, sharedErr = factoryd.OpenStore(context.Background(), schematest.DSN(t, "digest"))
-	})
-	if sharedErr != nil {
-		t.Fatal(sharedErr)
-	}
-	s := sharedStore
-	// only a table that holds a row is truncated: truncating all 74 costs 50 ms
-	exec(t, s, `DO $$ DECLARE r record; filled boolean; BEGIN
-		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '%migration%' LOOP
-			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO filled;
-			IF filled THEN EXECUTE format('TRUNCATE %I RESTART IDENTITY CASCADE', r.tablename); END IF;
-		END LOOP; END $$`)
-	return s
 }
 
 func exec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
@@ -81,7 +52,7 @@ func mustJSON(v any) json.RawMessage {
 // change edits the tree before its first record.
 func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 	t.Helper()
-	w := &world{t: t, pg: newStore(t), store: objectstest.New(t), fj: forgetest.New(t)}
+	w := &world{t: t, pg: factorydtest.Store(t, "digest"), store: objectstest.New(t), fj: forgetest.New(t)}
 	w.objects = &objects.S3{Endpoint: w.store.URL, Region: w.store.Region, Bucket: w.store.Bucket, AccessKey: w.store.AccessKey, SecretKey: w.store.SecretKey}
 	w.f = &forge.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
 	files, err := policy.ReadDir("../policy/testdata/tree")
@@ -97,31 +68,16 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 		change(&w.tree)
 	}
 	w.record()
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return w.v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return w.v, true, nil },
-		Workflows:            noWorkflows{},
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-	}
-	if w.r, err = factoryd.NewRunner(cfg, w.pg, nil, w.f, nil, w.objects, &factoryd.SupervisorModel{}); err != nil {
+	if w.r, err = factoryd.NewRunner(w.runnerConfig(), w.pg, nil, w.f, nil, w.objects, &factoryd.SupervisorModel{}); err != nil {
 		t.Fatal(err)
 	}
 	w.tl = &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
 	return w
+}
+
+// runnerConfig is the runner's configuration on the world's policy; it starts no workflow.
+func (w *world) runnerConfig() factoryd.RunnerConfig {
+	return factorydtest.Config(func() policy.Version { return w.v })
 }
 
 // record puts the world's tree in force.
@@ -235,14 +191,6 @@ func (g *digestWorld) digest() factoryd.CardDigest {
 	}
 	return d
 }
-
-type noLeases struct{}
-
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) { return nil, nil }
-
-type noWorkflows struct{ factoryd.Workflows }
 
 // task stores card t as it is, with the status, gate and spend it names.
 func (w *world) task(t kernel.Task) {

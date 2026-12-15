@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -51,7 +52,7 @@ const (
 // trips wall_clock on the next event.
 func stopPolicy() policy.Version {
 	v := wipPolicy()
-	v.Tree.Document.Limits.AgentTime = 6 * time.Second
+	v.Tree.Document.Limits.AgentTime = 2 * time.Second
 	return v
 }
 
@@ -394,23 +395,9 @@ func TestWallClockStopShipsTheWork(t *testing.T) {
 			objects := &stubObjects{data: map[string][]byte{}}
 			forgejo := &forge.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw",
 				Seeded: map[string]string{policy.SecretMerge: "9a8b7c6d5e4f30211203f4e5d6c7b8a998877665"}}
-			cfg := factoryd.RunnerConfig{
-				AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc", SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test",
-				PullSecret: "forgejo-registry", FactoryNamespace: "factory",
-				GatewayURL: "http://factory-gateway.factory.svc.cluster.local:8081", GitBaseURL: "http://forgejo-http.forgejo.svc.cluster.local:3000",
-				Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-				AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-				EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-				Supervisor: factoryd.SupervisorConfig{RepetitionEvents: 24},
-				Policy:     stopPolicy,
-				PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
-					v := stopPolicy()
-					return v, id == v.ID, nil
-				},
-				Leases: &acceptanceLeases{}, Gates: &factoryd.GateWatch{},
-				LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-				Workflows:   &acceptanceWorkflows{},
-			}
+			cfg := factorydtest.Config(stopPolicy)
+			cfg.ChecksPoll = time.Millisecond
+			cfg.Workflows = &acceptanceWorkflows{}
 			completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm.URL, MasterKey: "mk"}}
 			runner, err := factoryd.NewRunner(cfg, mergeProject{store}, &stopKube{}, forgejo, completion, objects,
 				&factoryd.SupervisorModel{GatewayURL: srv.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})

@@ -105,18 +105,8 @@ type briefDelegation struct {
 
 func briefNewDelegation(t *testing.T, change func(*kernel.Task)) *briefDelegation {
 	t.Helper()
-	return briefNewDelegationOn(t, change, nil)
-}
-
-// briefNewDelegationOn is briefNewDelegation with the tree edited by tree before the hand-over reads it, and the tree in force
-// read by the hand-over (its ready check and its document links).
-func briefNewDelegationOn(t *testing.T, change func(*kernel.Task), tree func(*policy.Tree)) *briefDelegation {
-	t.Helper()
 	g := bareDigest(t, 0)
 	briefMaintenance(g)
-	if tree != nil {
-		g.setTree(tree)
-	}
 	d := &briefDelegation{digestWorld: g, wf: &briefWorkflows{}, deps: briefRepo(g)}
 	g.card(func(c *kernel.Task) {
 		c.ID, c.IssueNumber, c.Author, c.Priority = "t-parent", briefParentIssue, "sebastian", 2
@@ -127,10 +117,7 @@ func briefNewDelegationOn(t *testing.T, change func(*kernel.Task), tree func(*po
 	deps := factoryd.DelegationDeps{Store: g.pg, Forgejo: g.f, Workflows: d.wf, Tries: &factoryd.BriefTally{},
 		Budget: func() policy.Budget {
 			return policy.Budget{TaskDefaultEUR: 5, PlanEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}
-		}}
-	if tree != nil {
-		deps.Policy = func() policy.Tree { return g.tree }
-	}
+		}, Policy: func() policy.Tree { return g.tree }}
 	d.handler = factoryd.DelegationHandler(deps)
 	return d
 }
@@ -170,26 +157,8 @@ func briefLabels(g *digestWorld, name string) {
 // briefRunner is a runner of the world's stores, tree and Forgejo whose workflows are wf: the world's own runner starts none.
 func briefRunner(g *digestWorld, wf factoryd.Workflows, sup *factoryd.SupervisorModel) *factoryd.Runner {
 	g.t.Helper()
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return g.v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return g.v, true, nil },
-		Workflows:            wf,
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-	}
+	cfg := g.runnerConfig()
+	cfg.Workflows = wf
 	r, err := factoryd.NewRunner(cfg, g.pg, nil, g.f, nil, g.objects, sup)
 	if err != nil {
 		g.t.Fatal(err)
@@ -216,7 +185,7 @@ func briefLabelGateway(g *digestWorld, choice string) {
 		}
 		tr.Document.Labels[policy.PurposeSeveralAsks] = policy.LabelStep{}
 	})
-	g.r = briefRunner(g, noWorkflows{}, &factoryd.SupervisorModel{GatewayURL: srv.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
+	g.r = briefRunner(g, g.runnerConfig().Workflows, &factoryd.SupervisorModel{GatewayURL: srv.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}})
 }
 
 const briefSecret = "u6-webhook-secret"

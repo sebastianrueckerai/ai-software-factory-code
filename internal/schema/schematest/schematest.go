@@ -4,9 +4,11 @@
 package schematest
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,14 +18,27 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
 
-// taken is a database's DSN and the run of the test that created it.
+// taken is a database's DSN and the run of the test that created it; for
+// a migrated one also its pool and the rows the migrations seeded.
 type taken struct {
-	dsn string
-	by  testing.TB
+	dsn  string
+	by   testing.TB
+	db   *sql.DB
+	seed seed
+}
+
+// seed is the tables the migrations filled and their rows, as JSON.
+type seed struct {
+	tables []string
+	rows   []string
+	sum    string
 }
 
 var (
@@ -32,8 +47,16 @@ var (
 	sweep sync.Once
 )
 
-// dbPrefix names every test database.
-const dbPrefix = "factory_test_"
+const (
+	// dbPrefix names every test database.
+	dbPrefix = "factory_test_"
+	// templatePrefix names the migrated templates, one per hash of the
+	// migrations.
+	templatePrefix = "factory_template_"
+	// templateIdle is how long a template of other migrations stays unused
+	// before a run drops it.
+	templateIdle = time.Hour
+)
 
 // databaseName is the database of name for tests in the package directory
 // dir: the directory's hash keeps two packages that pick the same name
@@ -47,45 +70,125 @@ func databaseName(dir, name string) string {
 	return dbPrefix + name + "_" + hash
 }
 
-// callerDir is the directory of the test file skip frames up.
-func callerDir(skip int) string {
-	_, file, _, _ := runtime.Caller(skip + 1)
-	return filepath.Dir(file)
-}
-
-// Scratch is DSN for a database the test drops at its end, for a test
-// binary that makes many: a server holds only so many.
-func Scratch(t testing.TB, name string) string {
+// packageDir is the directory of the package under test: go test runs
+// each package's binary there, so a helper package gets its caller's.
+func packageDir(t testing.TB) string {
 	t.Helper()
-	dir := callerDir(1)
-	dsn := dsnIn(t, dir, name)
-	t.Cleanup(func() {
-		mu.Lock()
-		delete(fresh, name)
-		mu.Unlock()
-		db, err := sql.Open("pgx", os.Getenv("FACTORYD_TEST_DATABASE_URL"))
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		defer db.Close()
-		if _, err := db.Exec(`DROP DATABASE IF EXISTS "` + databaseName(dir, name) + `" WITH (FORCE)`); err != nil {
-			t.Error(err)
-		}
-	})
-	return dsn
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
-// DSN is database factory_test_<name>_<hash of the caller's directory>, dropped and created empty at its
+// DSN is database factory_test_<name>_<hash of the package directory>, dropped and created empty at its
 // first use in the test binary, and again when the test of that first use
 // runs once more (go test -count). The test fails without
 // FACTORYD_TEST_DATABASE_URL.
 func DSN(t testing.TB, name string) string {
 	t.Helper()
-	return dsnIn(t, callerDir(1), name)
+	return create(t, packageDir(t), name, false).dsn
 }
 
-func dsnIn(t testing.TB, dir, name string) string {
+// Empty is DSN's database made migrated, as a copy of a template the run
+// migrates once for every package, and emptied at each call: every table
+// the migrations left empty is truncated, every other gets back the rows
+// they seeded, and every sequence restarts. It answers the DSN and a pool
+// on it that the binary shares, which no test closes. A test that alters
+// the schema restores it.
+func Empty(t testing.TB, name string) (string, *sql.DB) {
+	t.Helper()
+	c := create(t, packageDir(t), name, true)
+	// #nosec G202 -- the names are the test database's own tables, read from its catalog
+	if _, err := c.db.Exec(`DO $$ DECLARE r record; filled boolean; names text := ''; BEGIN
+		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> ALL ('{` + strings.Join(c.seed.tables, ",") + `}') LOOP
+			EXECUTE format('SELECT EXISTS (SELECT FROM %I)', r.tablename) INTO filled;
+			IF filled THEN names := names || format(', %I', r.tablename); END IF;
+		END LOOP;
+		IF names <> '' THEN EXECUTE 'TRUNCATE ' || substr(names, 3) || ' CASCADE'; END IF;
+		FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' AND last_value IS NOT NULL LOOP
+			EXECUTE format('ALTER SEQUENCE %I RESTART', r.sequencename);
+		END LOOP; END $$`); err != nil {
+		t.Fatal(err)
+	}
+	if sum := c.seed.read(t, c.db); sum != c.seed.sum {
+		c.seed.restore(t, c.db)
+	}
+	return c.dsn, c.db
+}
+
+// seeded reads the tables the migrations filled in db, and their rows.
+func seeded(t testing.TB, db *sql.DB) seed {
+	t.Helper()
+	var s seed
+	rows, err := db.Query(`SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+		AND (xpath('/row/e/text()', query_to_xml(format('SELECT EXISTS (SELECT FROM %I) AS e', tablename), false, true, '')))[1]::text = 'true'
+		ORDER BY tablename`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var table string
+		if err := rows.Scan(&table); err != nil {
+			t.Fatal(err)
+		}
+		s.tables = append(s.tables, table)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	_ = rows.Close() // rows.Err above holds any error of the read
+	for _, table := range s.tables {
+		var all string
+		if err := db.QueryRow(`SELECT json_agg(t)::text FROM "` + table + `" t`).Scan(&all); err != nil {
+			t.Fatal(err)
+		}
+		s.rows = append(s.rows, all)
+	}
+	s.sum = s.read(t, db)
+	return s
+}
+
+// read is a sum of the rows of the seeded tables in db.
+func (s seed) read(t testing.TB, db *sql.DB) string {
+	t.Helper()
+	parts := make([]string, len(s.tables))
+	for i, table := range s.tables {
+		parts[i] = `(SELECT json_agg(t)::text FROM "` + table + `" t)`
+	}
+	var sum string
+	if err := db.QueryRow(`SELECT md5(concat_ws(',', ` + strings.Join(parts, ", ") + `))`).Scan(&sum); err != nil {
+		t.Fatal(err)
+	}
+	return sum
+}
+
+// restore gives the seeded tables of db back their seeded rows.
+func (s seed) restore(t testing.TB, db *sql.DB) {
+	t.Helper()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	if _, err := tx.Exec(`TRUNCATE "` + strings.Join(s.tables, `", "`) + `" CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	for i, table := range s.tables {
+		// #nosec G202 -- a table of the test database's own catalog
+		if _, err := tx.Exec(`INSERT INTO "`+table+`" SELECT * FROM json_populate_recordset(NULL::"`+table+`", $1)`, s.rows[i]); err != nil {
+			t.Fatalf("restore %s: %v", table, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// create is the database of name for tests in dir, made at its first use
+// in the binary and again in the next run of that use's test, as a copy of
+// the migrated template when migrated is set.
+func create(t testing.TB, dir, name string, migrated bool) taken {
 	t.Helper()
 	base := os.Getenv("FACTORYD_TEST_DATABASE_URL")
 	if base == "" {
@@ -93,8 +196,15 @@ func dsnIn(t testing.TB, dir, name string) string {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if c, ok := fresh[name]; ok && (c.by == t || c.by.Name() != t.Name()) {
-		return c.dsn
+	c, ok := fresh[name]
+	if ok && (c.by == t || c.by.Name() != t.Name()) {
+		if migrated != (c.db != nil) {
+			t.Fatalf("database %s is taken both by DSN and by Empty", name)
+		}
+		return c
+	}
+	if ok && c.db != nil {
+		c.db.Close() // #nosec G104 -- the database is dropped next
 	}
 	u, err := url.Parse(base)
 	if err != nil {
@@ -106,19 +216,185 @@ func dsnIn(t testing.TB, dir, name string) string {
 	}
 	defer db.Close()
 	sweep.Do(func() { dropOrphans(t, db) })
-	dbName := databaseName(dir, name)
+	dbName, owner := databaseName(dir, name), strconv.Itoa(os.Getpid())
+	if migrated {
+		owner += " " + fromTemplate(t, db, *u, dbName)
+	} else {
+		for _, stmt := range []string{`DROP DATABASE IF EXISTS "` + dbName + `" WITH (FORCE)`, `CREATE DATABASE "` + dbName + `"`} {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatalf("%s: %v", stmt, err)
+			}
+		}
+	}
 	for _, stmt := range []string{
-		`DROP DATABASE IF EXISTS "` + dbName + `" WITH (FORCE)`,
-		`CREATE DATABASE "` + dbName + `"`,
-		`COMMENT ON DATABASE "` + dbName + `" IS '` + strconv.Itoa(os.Getpid()) + `'`,
+		`COMMENT ON DATABASE "` + dbName + `" IS '` + owner + `'`,
+		// No test outlives a crash of the server: commits need not wait for the disk.
+		`ALTER DATABASE "` + dbName + `" SET synchronous_commit = off`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
 	u.Path = "/" + dbName
-	fresh[name] = taken{u.String(), t}
-	return u.String()
+	c = taken{dsn: u.String(), by: t}
+	if migrated {
+		if c.db, err = sql.Open("pgx", c.dsn); err != nil {
+			t.Fatal(err)
+		}
+		c.seed = tmpl.seed
+	}
+	fresh[name] = c
+	return c
+}
+
+// tmpl is the migrated template as the binary first read it: its name,
+// the rows its migrations seeded and a fingerprint of its schema.
+var tmpl struct {
+	name, schema string
+	seed         seed
+}
+
+// fromTemplate makes database name a copy of the template of the
+// migrations on disk and answers the template's name. It builds the
+// template when the server lacks it, and keeps a copy that an earlier run
+// left when the copy's process is gone and its schema is the template's:
+// a DROP DATABASE waits for the server's disk. It works under a lock of
+// the server, so the package binaries of a run build the template once,
+// and drops the templates and copies of other migrations that no run used
+// for templateIdle, and the half-built template of a killed run.
+func fromTemplate(t testing.TB, db *sql.DB, server url.URL, name string) string {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close() // #nosec G104 -- closing the session also drops its lock
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtext('schematest-template'))`); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(stmt string) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	open := func(name string) *sql.DB {
+		t.Helper()
+		server.Path = "/" + name
+		d, err := sql.Open("pgx", server.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	tpl := templatePrefix + migrationsHash(t)
+	rows, err := conn.QueryContext(ctx, `SELECT datname, coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database
+		WHERE starts_with(datname, $1) OR starts_with(datname, $2)`, templatePrefix, dbPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, kept := false, ""
+	var stale []string
+	for rows.Next() {
+		var d, comment string
+		if err := rows.Scan(&d, &comment); err != nil {
+			t.Fatal(err)
+		}
+		owner, from, copied := strings.Cut(comment, " ")
+		at, err := strconv.ParseInt(comment, 10, 64)
+		switch {
+		case d == tpl:
+			built = true
+		case copied && d == name && from == tpl && gone(owner):
+			kept = d
+		case copied && from != tpl && gone(owner):
+			stale = append(stale, d)
+		case strings.HasPrefix(d, templatePrefix) && (err != nil || time.Since(time.Unix(at, 0)) > templateIdle):
+			stale = append(stale, d)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	_ = rows.Close() // rows.Err above holds any error of the read
+	for _, d := range stale {
+		exec(`DROP DATABASE IF EXISTS "` + d + `" WITH (FORCE)`)
+	}
+	if !built {
+		build := tpl + "_build"
+		exec(`CREATE DATABASE "` + build + `"`)
+		bdb := open(build)
+		err := schema.Migrate(ctx, bdb)
+		bdb.Close() // #nosec G104 -- the rename below waits for the database's sessions to end
+		if err != nil {
+			t.Fatalf("migrate the template: %v", err)
+		}
+		exec(`ALTER DATABASE "` + build + `" RENAME TO "` + tpl + `"`)
+	}
+	if tmpl.name != tpl {
+		tdb := open(tpl)
+		tmpl.name, tmpl.schema, tmpl.seed = tpl, fingerprint(t, tdb), seeded(t, tdb)
+		tdb.Close() // #nosec G104 -- a copy needs the template without sessions
+	}
+	exec(`COMMENT ON DATABASE "` + tpl + `" IS '` + strconv.FormatInt(time.Now().Unix(), 10) + `'`)
+	if kept != "" {
+		kdb := open(kept)
+		same := fingerprint(t, kdb) == tmpl.schema
+		kdb.Close() // #nosec G104 -- read only
+		if same {
+			return tpl
+		}
+	}
+	exec(`DROP DATABASE IF EXISTS "` + name + `" WITH (FORCE)`)
+	exec(`CREATE DATABASE "` + name + `" TEMPLATE "` + tpl + `"`)
+	return tpl
+}
+
+// gone reports whether the process of pid has ended, or is this one.
+func gone(pid string) bool {
+	n, err := strconv.Atoi(pid)
+	return err == nil && n > 0 && (n == os.Getpid() || syscall.Kill(n, 0) == syscall.ESRCH)
+}
+
+// fingerprint is a hash of db's schema: its columns, constraints and
+// indexes.
+func fingerprint(t testing.TB, db *sql.DB) string {
+	t.Helper()
+	var sum string
+	if err := db.QueryRow(`SELECT md5(coalesce(string_agg(x, ',' ORDER BY x), '')) FROM (
+		SELECT table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '') AS x
+			FROM information_schema.columns WHERE table_schema = 'public'
+		UNION ALL SELECT conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+		UNION ALL SELECT indexdef FROM pg_indexes WHERE schemaname = 'public') s`).Scan(&sum); err != nil {
+		t.Fatal(err)
+	}
+	return sum
+}
+
+// migrationsHash is a hash of the migrations' files on disk.
+func migrationsHash(t testing.TB) string {
+	t.Helper()
+	_, file, _, _ := runtime.Caller(0)
+	internal := filepath.Dir(filepath.Dir(filepath.Dir(file)))
+	h := sha256.New()
+	for _, root := range []string{"schema/migrations", "policy/schema.sql"} {
+		if err := filepath.WalkDir(filepath.Join(internal, root), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := os.ReadFile(p) // #nosec G304 G122 -- a file of this repository's migrations
+			if err != nil {
+				return err
+			}
+			h.Write([]byte(p[len(internal):] + "\x00"))
+			h.Write(b)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
 // dropOrphans drops every test database whose comment names a process that

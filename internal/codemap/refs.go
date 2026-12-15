@@ -16,10 +16,6 @@ type Ref struct {
 	ByName   bool // matched by rule 4 of spec 5.4
 }
 
-// Refs is every reference between declarations of the tree, test files
-// included.
-func (x *Index) Refs() []Ref { return x.refs }
-
 // ref is a call or type name as the query found it.
 type ref struct {
 	from       *Decl // the innermost declaration that holds it

@@ -1,16 +1,12 @@
 package session_test
 
 import (
-	"io"
-	"log/slog"
 	"strings"
 	"testing"
 	"testing/synctest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"go.temporal.io/sdk/log"
-	"go.temporal.io/sdk/testsuite"
 )
 
 // runActivity calls the runner's RunSession activity with no pod worker at
@@ -19,10 +15,7 @@ func runActivity(t *testing.T, w *world, in factoryd.SessionInput) error {
 	t.Helper()
 	var err error
 	synctest.Test(t, func(t *testing.T) {
-		var suite testsuite.WorkflowTestSuite
-		suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
-		env := suite.NewTestActivityEnvironment()
-		w.runner.RegisterActivities(env)
+		env := w.actEnv()
 		_, err = env.ExecuteActivity(factoryd.ActivityRunSession, in)
 	})
 	return err

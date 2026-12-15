@@ -1,7 +1,6 @@
 package planning_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -91,15 +90,7 @@ func (w *world) newPlanTask(author string) planned { return w.newPlanTaskBy(auth
 func (w *world) newPlanTaskBy(author string, writer bool) planned {
 	w.t.Helper()
 	planCount[w]++
-	if planCount[w] == 1 {
-		// the rig's truncate leaves approval requests, which no foreign key ties to a task
-		if _, err := w.pg.DB().ExecContext(context.Background(), `TRUNCATE approval_requests RESTART IDENTITY`); err != nil {
-			w.t.Fatal(err)
-		}
-	}
-	if _, err := w.fj.EnsureLabels(context.Background(), "linkshort", "linkshort", factoryd.ProjectIssueLabels(w.version.Processes["spec"].Tracks)); err != nil {
-		w.t.Fatal(err)
-	}
+	w.ensureLabels(w.version.Processes["spec"].Tracks)
 	id := "t-plan"
 	if n := planCount[w]; n > 1 {
 		id += "-" + strconv.Itoa(n)
@@ -108,19 +99,6 @@ func (w *world) newPlanTaskBy(author string, writer bool) planned {
 	w.create(kernel.Task{ID: id, Kind: "agent", Status: "running", Track: "plan", Process: "spec", Repository: repo,
 		IssueNumber: is.Number, Author: author, AuthorWriter: writer, Priority: 2, Objective: "Link shortener\n\nBuild a link shortener."})
 	return planned{w, id}
-}
-
-// confirm confirms the spec of revision n, as a human's answer does: a plan
-// whose text reads alike asks no question again.
-func (p planned) confirm(n int) {
-	p.w.t.Helper()
-	ctx := context.Background()
-	if _, _, err := p.w.pg.PutPlanConfirmation(ctx, p.id, n, factoryd.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {
-		p.w.t.Fatal(err)
-	}
-	if err := p.w.pg.AnswerPlanQuestion(ctx, p.id, n, 1, factoryd.DecisionConfirm, "", "alice"); err != nil {
-		p.w.t.Fatal(err)
-	}
 }
 
 // store adds p, or the raw JSON when p is a json.RawMessage, as the next revision.
@@ -138,16 +116,6 @@ func (p planned) store(plan any) int {
 		p.w.t.Fatal(err)
 	}
 	return n
-}
-
-// request runs RequestPlan on revision n under the fixture version.
-func (p planned) request(n int) factoryd.PlanRef {
-	p.w.t.Helper()
-	var ref factoryd.PlanRef
-	if err := p.w.activity(factoryd.ActivityRequestPlan, &ref, p.id, n, int64(1)); err != nil {
-		p.w.t.Fatalf("RequestPlan: %v", err)
-	}
-	return ref
 }
 
 // cards are the plan's filed cards by key.
@@ -192,8 +160,8 @@ func (w *world) shape(s policy.PlanShape) {
 func (p planned) fileRoundOne() {
 	p.w.t.Helper()
 	n := p.store(roundOne())
-	p.confirm(n)
-	if ref := p.request(n); len(ref.Refused) > 0 {
+	p.w.confirmSpec(p.id, n)
+	if ref := p.w.mustRequest(p.id, n); len(ref.Refused) > 0 {
 		p.w.t.Fatalf("round one refused: %q", ref.Refused)
 	}
 	ctx := context.Background()
@@ -202,23 +170,6 @@ func (p planned) fileRoundOne() {
 			p.w.t.Fatalf("merge %s: %v", key, err)
 		}
 	}
-}
-
-// timeline reads the task's timeline rows, in order.
-func (w *world) timeline(id string) []map[string]any {
-	w.t.Helper()
-	b, err := w.objects.Get(context.Background(), "sessions/"+id+"/timeline.jsonl")
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	var out []map[string]any
-	for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
-		var m map[string]any
-		if err := json.Unmarshal(line, &m); err == nil {
-			out = append(out, m)
-		}
-	}
-	return out
 }
 
 // events are the card's event rows as "event track by".
@@ -245,8 +196,8 @@ func (w *world) events(id string) []string {
 func (p planned) file(plan any) factoryd.PlanRef {
 	p.w.t.Helper()
 	n := p.store(plan)
-	p.confirm(n)
-	ref := p.request(n)
+	p.w.confirmSpec(p.id, n)
+	ref := p.w.mustRequest(p.id, n)
 	if len(ref.Refused) > 0 || len(ref.Filed) == 0 {
 		p.w.t.Fatalf("ref = %+v, want it filed", ref)
 	}
@@ -257,8 +208,8 @@ func (w *world) refusedFindings(plan any) []string {
 	w.t.Helper()
 	p := w.newPlanTask("alice")
 	n := p.store(plan)
-	p.confirm(n)
-	return p.request(n).Refused
+	p.w.confirmSpec(p.id, n)
+	return p.w.mustRequest(p.id, n).Refused
 }
 
 func (w *world) laterRound(plan any) []string {
@@ -266,8 +217,8 @@ func (w *world) laterRound(plan any) []string {
 	p := w.newPlanTask("alice")
 	p.fileRoundOne()
 	n := p.store(plan)
-	p.confirm(n)
-	return p.request(n).Refused
+	p.w.confirmSpec(p.id, n)
+	return p.w.mustRequest(p.id, n).Refused
 }
 
 var criterionNotCarried = func(id, name, suite string) string {

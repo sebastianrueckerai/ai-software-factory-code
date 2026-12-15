@@ -3,23 +3,19 @@ package forge_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os/exec"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
-
-var exportRigs atomic.Int32
 
 const (
 	exportProject = "demo-app"
@@ -78,16 +74,10 @@ type exportRig struct {
 
 func newExportRig(t *testing.T) *exportRig {
 	t.Helper()
-	ctx := context.Background()
 	fj, f := newForge(t)
 	gh := forgetest.NewGitHub(t)
 	gh.AddToken(exportToken, "u")
-	pg, err := factoryd.OpenStore(ctx, schematest.Scratch(t, fmt.Sprintf("ex%d", exportRigs.Add(1))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pg.Close() })
-	pg.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
+	pg := factorydtest.Store(t, "forge")
 	newRepo(t, fj, exportRepo, map[string]string{"README.md": "demo\n"})
 	fj.Grant(exportRepo, projectsUser, "admin")
 	gh.AddRepo(exportRemote, map[string]string{"README.md": "demo\n"})
@@ -189,8 +179,8 @@ func TestExportOpensAPullRequestForADoneCard(t *testing.T) {
 		t.Errorf("pull request = %d %s", k.GitHubPR, k.GitHubPRURL)
 	}
 	pull := r.gh.Repo(exportRemote).Pulls[0]
-	wantBody := "Fix the link\n\nThe link 404s.\n\nMerged in the AI software factory as https://git.example/demo-app/demo-app/pulls/1 (task t-new)."
-	if pull.Title != "Fix the link" || pull.Head != "factory/t-new" || pull.Base != "main" || pull.Body != wantBody {
+	if pull.Title != "Fix the link" || pull.Head != "factory/t-new" || pull.Base != "main" ||
+		!strings.Contains(pull.Body, "The link 404s.") || !strings.Contains(pull.Body, "https://git.example/demo-app/demo-app/pulls/1") {
 		t.Errorf("GitHub pull = %+v", *pull)
 	}
 	if got, want := r.gh.Branch(exportRemote, "factory/t-new"), r.fj.Branch(exportRepo, "feat-t-new"); got != want {

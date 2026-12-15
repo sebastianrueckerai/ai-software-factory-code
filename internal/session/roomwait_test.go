@@ -31,9 +31,9 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 	want := factoryd.NodeWaitReason + "no node has 4Gi of memory free"
 	var freed time.Time
 	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
-	res, err := runWith(t, w, factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
+	res, err := w.runWith(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
 		[]string{logs}, nil, func(done <-chan struct{}) {
-			if !pollFor(t, done, "the card queued for a node", func() bool {
+			if !pollFor(done, func() bool {
 				row, _, err := w.pg.Task(context.Background(), "t1")
 				return err == nil && row.Status == "queued" && row.QueueReason == want && row.ResumedAt != nil
 			}) {

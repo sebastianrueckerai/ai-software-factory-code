@@ -32,8 +32,8 @@ var stageWords = map[string]string{
 	policy.StageMerge:        "the merge queue folds the card into main, one pull request at a time",
 }
 
-// gateWords words the two gates that are not stages. A gate the workflow
-// names and this table lacks fails the test that pins them.
+// gateWords words the two gates that are not stages; flowBlock refuses a
+// flow whose gate it does not word.
 var gateWords = map[string]string{
 	"check-in": "the check-in gate closes a session's turn: its supervisor judges the session's own report over the card's facts",
 	"criteria": "the criteria gate runs the prover's tests on the integration card, blind, and its verdict alone opens or keeps them",

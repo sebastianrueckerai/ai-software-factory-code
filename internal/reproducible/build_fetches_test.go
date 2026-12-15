@@ -77,31 +77,16 @@ func buildFetchFiles(t *testing.T) map[string]string {
 
 // outsideFetches names every build-time fetch in the file's lines that
 // resolves beyond allowed: for a Dockerfile an ADD or RUN URL — the go
-// module and npm restore paths among them — and a FROM that is neither
-// scratch, a stage named above it, nor the store's ${UPSTREAM} copy,
-// whose ARG default must be the store; for a workflow or Go file any URL
-// at all. Each finding names the file and the URL.
+// module and npm restore paths among them — and an ARG's URL a fetch
+// reads by its name; for a workflow or Go file any URL at all. Each
+// finding names the file and the URL. A FROM is
+// TestOutsideImagesComeFromTheStore's.
 func outsideFetches(name string, lines []string, allowed map[string]bool) []string {
 	var out []string
 	dockerfile := strings.HasPrefix(name, "Dockerfile")
-	var args map[string]string
-	if dockerfile {
-		args = dockerfileARGs(lines)
-	}
-	stages := map[string]bool{"scratch": true}
 	for _, line := range lines {
-		if dockerfile {
-			if m := fromLine.FindStringSubmatch(line); m != nil {
-				if !stages[m[1]] && !strings.HasPrefix(m[1], "${UPSTREAM}") {
-					out = append(out, fmt.Sprintf("%s: FROM %s is not the store's ${UPSTREAM} copy", name, m[1]))
-				}
-				if f := strings.Fields(line); len(f) == 4 && strings.EqualFold(f[2], "AS") {
-					stages[f[3]] = true
-				}
-			}
-			if !strings.HasPrefix(line, "ADD ") && !strings.HasPrefix(line, "RUN ") {
-				continue
-			}
+		if dockerfile && !strings.HasPrefix(line, "ADD ") && !strings.HasPrefix(line, "RUN ") && !strings.HasPrefix(line, "ARG ") {
+			continue
 		}
 		aptArchive := map[string]bool{}
 		for _, m := range aptSourceURL.FindAllStringSubmatch(line, -1) {
@@ -120,9 +105,6 @@ func outsideFetches(name string, lines []string, allowed map[string]bool) []stri
 				out = append(out, fmt.Sprintf("%s: fetch %s reaches %s, want the store or a mirror ci.yml names", name, u, host))
 			}
 		}
-	}
-	if dockerfile && args["UPSTREAM"] != store {
-		out = append(out, fmt.Sprintf("%s: ARG UPSTREAM=%q, want the store's %q", name, args["UPSTREAM"], store))
 	}
 	return out
 }

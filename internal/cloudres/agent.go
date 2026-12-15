@@ -351,7 +351,7 @@ func (a AgentStore) Reserve(ctx context.Context, r CommissionRequest) (Commissio
 
 	req := policy.HoldRequest{TaskID: r.TaskID, Kind: policy.KindResource, Ref: r.ServerType, EUR: r.Quote.ReservationEUR,
 		DayEUR: r.DayEUR, MonthEUR: r.MonthEUR, Project: r.Project, ProjectEUR: r.ProjectEUR, ReserveEUR: r.ReserveEUR}
-	free, err := policy.FreeHeadroom(ctx, tx, req)
+	free, err := policy.FreeHeadroom(ctx, tx, req, time.Now())
 	if err != nil {
 		return Commission{}, err
 	}

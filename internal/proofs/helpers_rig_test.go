@@ -47,6 +47,3 @@ func proofLines(runs ...harness.ProofRun) string {
 	b, _ := json.Marshal(harness.WorkerEnvelope{Type: "proofs", Proofs: &harness.Proofs{}})
 	return strings.Join(append(lines, string(b)), "\n") + "\n"
 }
-
-// plan1 holds the plan the cards of a rig belong to.
-const plan1 = "plan1"

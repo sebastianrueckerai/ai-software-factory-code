@@ -44,7 +44,7 @@ func TestAWakeAStoppedChatRefusesIsHeldUntilFunded(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := wakeNewRig(t, "wake", nil)
+			r := wakeNewRig(t, nil)
 			r.starter.setErr(fmt.Errorf("the chat of wake-proj stands at its budget of 15.00 EUR: %w", factoryd.ErrChatUnfunded))
 			id := tc.cause(t, r)
 			due := func() int {

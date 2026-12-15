@@ -31,7 +31,7 @@ func faceOf(t *testing.T, section, id string) string {
 // on the opened card's head, and its life shows 4.90 spent.
 func TestBoardLeftNetsHolds(t *testing.T) {
 	r := fundRig(t)
-	r.tasks.set("", kernel.Task{ID: "t-e", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?",
+	r.set(t, "", kernel.Task{ID: "t-e", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?",
 		BudgetEUR: 5, SpentEUR: 4.5, HeldEUR: 0.4, ModelAlias: "factory/small"})
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()

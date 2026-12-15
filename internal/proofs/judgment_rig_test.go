@@ -1,8 +1,6 @@
 package proofs_test
 
 import (
-	"database/sql"
-
 	"cmp"
 	"context"
 	"encoding/json"
@@ -12,7 +10,6 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -46,29 +43,13 @@ func judgedRig(t *testing.T, status string, criteria []factoryd.PlanProof, holdo
 	t.Helper()
 	ctx := context.Background()
 	r := newRig(t, false)
-	closeOtherPlans(t)
-	for i := int64(0); i < r.n; i++ {
-		r.fj.AddIssue(r.repo, r.fj.BotUser, "earlier", "an issue that keeps the plan's number unique in the shared database")
-	}
-	issue := r.fj.AddIssue(r.repo, r.fj.BotUser, "plan", "the plan", "plan", "state/"+status)
-	id := planOf(r)
-	if err := r.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: policy.TrackPlan, Status: status, Repository: r.repo, IssueNumber: issue.Number,
-		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 5}); err != nil {
+	r.watch()
+	r.seedPlan(judgedPlan(), status, holdouts...)
+	r.cardOf("c-"+r.task, "sizes", "running")
+	if err := r.pg.FilePlanProofs(ctx, r.plan(), append(slices.Clone(criteria), holdouts...)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.pg.AddPlanRevision(ctx, id, mustMarshal(judgedPlan()), "sha1"); err != nil {
-		t.Fatal(err)
-	}
-	r.cardOf("c-"+r.task, "sizes", kernel.SourcePlan)
-	if len(holdouts) > 0 {
-		if _, err := r.pg.PutPlanProofs(ctx, id, 1, holdouts); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := r.pg.FilePlanProofs(ctx, id, append(slices.Clone(criteria), holdouts...)); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.pg.StorePlanProofs(ctx, id); err != nil {
+	if err := r.pg.StorePlanProofs(ctx, r.plan()); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -78,20 +59,12 @@ func (r *rig) monitor() *factoryd.Monitor {
 	return &factoryd.Monitor{Store: r.pg, Runner: r.runner, Policy: func() policy.Tree { return r.cfg.Policy().Tree }}
 }
 
-// closeOtherPlans makes the plans and cases earlier tests of the package
-// left in the shared database inert, so the passes read the rig's plan
-// alone and no leftover case asks the model.
-func closeOtherPlans(t *testing.T) {
-	t.Helper()
-	db, err := sql.Open("pgx", schematest.DSN(t, "proofs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, q := range []string{`UPDATE cases SET status = 'withdrawn' WHERE status NOT IN ('resolved', 'withdrawn')`, `UPDATE tasks SET track = 'direct' WHERE track = 'plan'`, `INSERT INTO monitor_cursor (event_id) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM monitor_cursor)`, `UPDATE monitor_cursor SET event_id = (SELECT coalesce(max(id), 0) FROM events)`} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
+// watch plants the monitor's cursor at the newest event, as its first read
+// does: the events after it may raise a flag.
+func (r *rig) watch() {
+	r.t.Helper()
+	if _, err := r.pg.MonitorEvents(context.Background(), 0, nil, 1); err != nil {
+		r.t.Fatal(err)
 	}
 }
 
@@ -101,7 +74,7 @@ func (r *rig) pass() { r.runner.CriteriaPass(context.Background()) }
 // judgedOf is the plan's rows as "id judgment blocker flag".
 func (r *rig) judgedOf(t *testing.T) []string {
 	t.Helper()
-	rows, err := r.pg.PlanProofs(context.Background(), planOf(r))
+	rows, err := r.pg.PlanProofs(context.Background(), r.plan())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +88,7 @@ func (r *rig) judgedOf(t *testing.T) []string {
 // judgedEvents are the plan's proofs_judged events.
 func (r *rig) judgedEvents(t *testing.T) []kernel.Event {
 	t.Helper()
-	events, err := r.pg.TaskEventsOfKind(context.Background(), planOf(r), kernel.EventProofsJudged, 50)
+	events, err := r.pg.TaskEventsOfKind(context.Background(), r.plan(), kernel.EventProofsJudged, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +103,7 @@ func detailJSON(e kernel.Event) string {
 
 func (r *rig) planTask(t *testing.T) kernel.Task {
 	t.Helper()
-	p, ok, err := r.pg.Task(context.Background(), planOf(r))
+	p, ok, err := r.pg.Task(context.Background(), r.plan())
 	if err != nil || !ok {
 		t.Fatalf("the plan: %v, %v", ok, err)
 	}
@@ -144,7 +117,7 @@ func (r *rig) flagCases(t *testing.T, flag string) []factoryd.Case {
 	if err := r.monitor().Pass(ctx); err != nil {
 		t.Fatalf("monitor pass: %v", err)
 	}
-	cases, err := r.pg.CasesOf(ctx, planOf(r))
+	cases, err := r.pg.CasesOf(ctx, r.plan())
 	if err != nil {
 		t.Fatal(err)
 	}

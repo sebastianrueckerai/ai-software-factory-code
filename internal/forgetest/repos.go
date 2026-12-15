@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -29,7 +28,6 @@ type Repo struct {
 	Secrets       map[string]string
 	Keys          []DeployKey
 	Mirrors       []PushMirror
-	MirrorSyncs   int
 	Labels        []Label
 	Issues        []*Issue // issues and pull requests, by number - 1
 	Statuses      map[string][]Status
@@ -43,12 +41,11 @@ func (r *Repo) Full() string { return r.Owner + "/" + r.Name }
 
 // Hook is a repository webhook.
 type Hook struct {
-	ID           int64             `json:"id"`
-	Type         string            `json:"type"`
-	Active       bool              `json:"active"`
-	Events       []string          `json:"events"`
-	BranchFilter string            `json:"branch_filter"`
-	Config       map[string]string `json:"config"`
+	ID     int64             `json:"id"`
+	Type   string            `json:"type"`
+	Active bool              `json:"active"`
+	Events []string          `json:"events"`
+	Config map[string]string `json:"config"`
 }
 
 // DeployKey is a repository's deploy key.
@@ -63,10 +60,6 @@ type DeployKey struct {
 type PushMirror struct {
 	RemoteName    string `json:"remote_name"`
 	RemoteAddress string `json:"remote_address"`
-	Username      string `json:"-"`
-	Password      string `json:"-"`
-	Interval      string `json:"interval"`
-	SyncOnCommit  bool   `json:"sync_on_commit"`
 	LastUpdate    string `json:"last_update"`
 	LastError     string `json:"last_error"`
 }
@@ -384,7 +377,6 @@ func (f *Forgejo) routeRepos() {
 		}
 		writeJSON(w, http.StatusCreated, f.repoJSON(repo, f.caller(r)))
 	}
-	m.HandleFunc("POST /api/v1/user/repos", func(w http.ResponseWriter, r *http.Request) { create(w, r, f.caller(r)) })
 	m.HandleFunc("POST /api/v1/orgs/{org}/repos", func(w http.ResponseWriter, r *http.Request) {
 		org := f.orgs[r.PathValue("org")]
 		if org == nil {
@@ -458,23 +450,6 @@ func (f *Forgejo) routeRepos() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"allowed": repo.Parent != "", "commits_behind": behind, "base_commit": parentHead,
 			"forked_commit": f.git.branch(repo.Full(), repo.DefaultBranch)})
-	})
-	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/sync_fork", func(w http.ResponseWriter, r *http.Request) {
-		repo := f.repo(w, r, "write")
-		if repo == nil {
-			return
-		}
-		if repo.Parent == "" {
-			apiError(w, http.StatusBadRequest, "repository is not a fork")
-			return
-		}
-		head := f.git.branch(repo.Parent, f.repos[repo.Parent].DefaultBranch)
-		if err := f.git.fetch(repo.Full(), repo.Parent, head, "refs/heads/"+repo.DefaultBranch); err != nil {
-			apiError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		f.refreshPulls()
-		w.WriteHeader(http.StatusNoContent)
 	})
 
 	// collaborators and assignees
@@ -682,50 +657,9 @@ func (f *Forgejo) routeRepos() {
 		repo.Keys = append(repo.Keys, k)
 		writeJSON(w, http.StatusCreated, k)
 	})
-	m.HandleFunc("DELETE /api/v1/repos/{owner}/{repo}/keys/{id}", func(w http.ResponseWriter, r *http.Request) {
-		repo := f.repo(w, r, "admin")
-		if repo == nil {
-			return
-		}
-		i := slices.IndexFunc(repo.Keys, func(k DeployKey) bool { return k.ID == pathInt(r, "id") })
-		if i < 0 {
-			apiError(w, http.StatusNotFound, "key does not exist")
-			return
-		}
-		repo.Keys = slices.Delete(repo.Keys, i, i+1)
-		w.WriteHeader(http.StatusNoContent)
-	})
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/push_mirrors", func(w http.ResponseWriter, r *http.Request) {
 		if repo := f.repo(w, r, "admin"); repo != nil {
 			page(f, w, r, repo.Mirrors)
-		}
-	})
-	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/push_mirrors", func(w http.ResponseWriter, r *http.Request) {
-		repo := f.repo(w, r, "admin")
-		if repo == nil {
-			return
-		}
-		var opt struct {
-			RemoteAddress  string `json:"remote_address"`
-			RemoteUsername string `json:"remote_username"`
-			RemotePassword string `json:"remote_password"`
-			Interval       string `json:"interval"`
-			SyncOnCommit   bool   `json:"sync_on_commit"`
-		}
-		if decode(r, &opt) != nil || opt.RemoteAddress == "" {
-			apiError(w, http.StatusBadRequest, "invalid remote address")
-			return
-		}
-		pm := PushMirror{RemoteName: "remote_mirror_" + strconv.FormatInt(f.id(), 10), RemoteAddress: opt.RemoteAddress,
-			Username: opt.RemoteUsername, Password: opt.RemotePassword, Interval: opt.Interval, SyncOnCommit: opt.SyncOnCommit,
-			LastUpdate: "1970-01-01T00:00:00Z"}
-		repo.Mirrors = append(repo.Mirrors, pm)
-		writeJSON(w, http.StatusOK, pm)
-	})
-	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/push_mirrors-sync", func(w http.ResponseWriter, r *http.Request) {
-		if repo := f.repo(w, r, "admin"); repo != nil {
-			repo.MirrorSyncs++
-			w.WriteHeader(http.StatusOK)
 		}
 	})
 	m.HandleFunc("DELETE /api/v1/repos/{owner}/{repo}/push_mirrors/{name}", func(w http.ResponseWriter, r *http.Request) {

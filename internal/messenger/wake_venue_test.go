@@ -10,7 +10,7 @@ import (
 // with the thread, the cursor moves past the move, and a later climbed case on
 // the same project still wakes.
 func TestAGoneVenueDropsItsWatch(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
+	r := wakeNewRig(t, nil)
 	conv, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")
 	if err != nil {
 		t.Fatal(err)

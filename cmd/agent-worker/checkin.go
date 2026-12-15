@@ -38,8 +38,8 @@ import (
 )
 
 // checkinWait is how long the session's start holds for the check-in's
-// handover before the conversation begins without one. A var, like
-// pushRetryEvery, so a test can shorten it.
+// handover before the conversation begins without one. A var, so a test
+// can shorten it.
 var checkinWait = 10 * time.Minute
 
 const (

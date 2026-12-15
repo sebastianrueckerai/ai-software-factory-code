@@ -711,9 +711,14 @@ func (c *Console) postRoutes() []postRoute {
 	}
 }
 
+// templates are the embedded pages, parsed once: they never change at run time.
+var templates = sync.OnceValues(func() (*template.Template, error) {
+	return template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
+})
+
 // New builds the console handler.
 func New(cfg Config) (*Console, error) {
-	tmpl, err := template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
+	tmpl, err := templates()
 	if err != nil {
 		return nil, err
 	}

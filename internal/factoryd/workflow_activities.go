@@ -722,7 +722,7 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (Funding, erro
 		return Funding{Why: n.unread, Unread: n.unread != ""}, err
 	}
 	req, need := n.req, n.eur
-	own, free, err := r.store.Free(ctx, req)
+	own, free, err := r.store.Free(ctx, req, r.Clock())
 	if err != nil {
 		return Funding{}, err
 	}

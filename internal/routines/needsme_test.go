@@ -38,7 +38,7 @@ func TestTheNeedsMeToggleDecidesWhatARunFiles(t *testing.T) {
 	if runs := w.runs(codeProject, "weekly-bump"); len(runs) != 1 || runs[0].TaskID != card.ID || !runs[0].Ended.IsZero() {
 		t.Fatalf("the run rows %+v, want run 1 open with its card", runs)
 	}
-	if ev := w.events(); len(ev) != 1 || ev[0].detail["poke"] == nil {
+	if ev := w.events(); len(ev) != 1 || ev[0]["poke"] == nil {
 		t.Fatalf("the run's events %+v, want the poke the inbox hears", ev)
 	}
 
@@ -87,15 +87,14 @@ func (w *world) closeCards() {
 
 // cardRow is a task's row as its columns hold it.
 type cardRow struct {
-	id, kind, status, source, author string
-	issue                            int64
+	kind, status, source, author string
 }
 
 // taskRows are the store's tasks, oldest first.
 func (w *world) taskRows() []cardRow {
 	w.t.Helper()
 	rows, err := w.pg.DB().QueryContext(w.t.Context(),
-		`SELECT id, kind, status, coalesce(source, ''), coalesce(author, ''), coalesce(issue_number, 0) FROM tasks ORDER BY created_at, id`)
+		`SELECT kind, status, coalesce(source, ''), coalesce(author, '') FROM tasks ORDER BY created_at, id`)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -103,7 +102,7 @@ func (w *world) taskRows() []cardRow {
 	var out []cardRow
 	for rows.Next() {
 		var c cardRow
-		if err := rows.Scan(&c.id, &c.kind, &c.status, &c.source, &c.author, &c.issue); err != nil {
+		if err := rows.Scan(&c.kind, &c.status, &c.source, &c.author); err != nil {
 			w.t.Fatal(err)
 		}
 		out = append(out, c)

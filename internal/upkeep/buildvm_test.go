@@ -27,8 +27,6 @@ type buildvmRig struct {
 	vms *factoryd.BuildVMs
 	hz  *hcloudtest.Cloud
 	reg *cloudres.Memory
-	col *cloudres.Collector
-	api *hcloud.Client
 }
 
 func newBuildvmRig(t *testing.T, max int, mods ...func(*factoryd.BuildVMConfig)) *buildvmRig {
@@ -65,7 +63,7 @@ func newBuildvmRigWith(t *testing.T, front func(w http.ResponseWriter, r *http.R
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &buildvmRig{vms: vms, hz: hz, reg: reg, col: col, api: api}
+	return &buildvmRig{vms: vms, hz: hz, reg: reg}
 }
 
 // buildvmClient reaches hz without kept connections: a connection kept

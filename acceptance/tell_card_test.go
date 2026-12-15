@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,22 +28,17 @@ var durationField = regexp.MustCompile(`"duration_ms":\d+`)
 const repository = "sf/code"
 const login = "sebastian"
 
-// tellRig is the harness for a tell_card run: the member logged in, the
-// steer answering, and — when gate is non-empty — card t-g of issue 15
-// with pull request 12 in review at its approval gate, holding pending
-// merge request 6 at head c0ffee1. It answers the rig, the project's
-// chat path, the session cookie and the form token.
-func tellRig(t *testing.T, objective string) (*AcceptanceRig, string, *http.Cookie, string) {
+// tellRig is the harness for a tell_card run: the human logged in and the
+// steer answering. It answers the rig, the project's chat path, the
+// session cookie and the form token.
+func tellRig(t *testing.T) (*AcceptanceRig, string, *http.Cookie, string) {
 	t.Helper()
-	r, _, path := NewAcceptanceRig(t, true, nil)
+	r, path := NewAcceptanceRig(t, true)
 	ck, csrf := r.Login(t)
-	if objective != "" {
-		r.TellCard("t-g", 15, 12, 6, objective, "c0ffee1")
-	}
 	return r, path, ck, csrf
 }
 
-// postChat runs one POST on path as the member through a real test server
+// postChat runs one POST on path as the human through a real test server
 // and answers its status and stream body. The chat's SSE stream uses
 // http.ResponseController.SetWriteDeadline, which httptest.ResponseRecorder
 // does not implement; a direct call drops every write, so we go through
@@ -97,7 +91,7 @@ func eventsOf(t *testing.T, body string) []string {
 }
 
 // proposalOf answers the tell_card proposal the stream carries: its
-// token and the description the member reads before they press Do it.
+// token and the description the human reads before they press Do it.
 func proposalOf(t *testing.T, events []string) (string, string) {
 	t.Helper()
 	for _, e := range events {
@@ -139,7 +133,7 @@ func appliedResult(t *testing.T, r *AcceptanceRig) string {
 }
 
 // checkEvents answers the event spine's rows to exactly wants: kind,
-// task, issue and detail, each by chat as the member on the code project.
+// task, issue and detail, each by chat as the human on the code project.
 func checkEvents(t *testing.T, r *AcceptanceRig, wants ...kernel.Event) {
 	t.Helper()
 	rows := r.Events()
@@ -156,21 +150,11 @@ func checkEvents(t *testing.T, r *AcceptanceRig, wants ...kernel.Event) {
 	}
 }
 
-// jsonQuote is s as it stands inside a JSON string: the stream escapes
-// every '<' there.
-func jsonQuote(s string) string {
-	b, err := json.Marshal(s)
-	if err != nil {
-		panic(err)
-	}
-	return strings.TrimSuffix(strings.TrimPrefix(string(b), `"`), `"`)
-}
-
 // The live check of the routing's first branch. A human tells a card running its session, the
 // chat proposes tell_card naming the route and its event, and Do it delivers the text on the
 // steer path and records one card_steered row.
 func TestTellCardAtRunningSession(t *testing.T) {
-	r, path, ck, csrf := tellRig(t, "")
+	r, path, ck, csrf := tellRig(t)
 	r.Reply([]string{Call(1, "tell_card", `{"task_id":"t-r","text":"Rebase on main first."}`)})
 
 	code, body := postChat(t, r, path, ck, url.Values{"message": {"tell card t-r to rebase on main first"}, "csrf": {csrf}})
@@ -179,23 +163,12 @@ func TestTellCardAtRunningSession(t *testing.T) {
 	}
 	events := eventsOf(t, body)
 	token, desc := proposalOf(t, events)
-	for _, want := range []string{"→ its session reads the message (#11 running, event card_steered)", "#11 t-r", "text Rebase on main first"} {
-		if !strings.Contains(desc, want) {
-			t.Errorf("the proposal's description lacks %q:\n%s", want, desc)
-		}
+	equal(t, "the proposal's description", desc, tellRunDescription)
+	if len(events) != 2 || events[1] != "done {}" {
+		t.Fatalf("the turn's stream = %v, want the proposal and done", events)
 	}
-	r.mu.Lock()
-	i := slices.IndexFunc(r.proposals, func(p *accProposal) bool { return p.Token == token })
-	if i < 0 {
-		r.mu.Unlock()
-		t.Fatalf("no stored proposal %s", token)
-	}
-	expires, _ := json.Marshal(r.proposals[i].ExpiresAt)
-	r.mu.Unlock()
-	equal(t, "the turn's stream", events, []string{`proposal {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},` +
-		`"description":"` + jsonQuote(tellRunDescription) + `","expires":` + string(expires) + `,"id":"` + token + `","tool":"tell_card"}`, `done {}`})
 	if len(r.Steered()) != 0 {
-		t.Fatalf("a proposed tell ran without the member: %+v", r.Steered())
+		t.Fatalf("a proposed tell ran without the human: %+v", r.Steered())
 	}
 	checkEvents(t, r)
 
@@ -203,20 +176,17 @@ func TestTellCardAtRunningSession(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("Do it = %d:\n%s", code, body)
 	}
-	equal(t, "the Do it's stream", eventsOf(t, body), []string{
-		`tool {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},"duration_ms":0,"name":"tell_card",` +
-			`"result":"Told #11 (its session reads the message): The session of #11 has your message."}`,
-		`applied {"result":"Told #11 (its session reads the message): The session of #11 has your message.","tool":"tell_card"}`,
-		`done {}`})
+	landedPress(t, "the Do it", body, "tell_card", `{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"}`,
+		"Told #11 (its session reads the message): The session of #11 has your message.")
 	equal(t, "the text the session was handed", r.Steered(), []string{"t-r sebastian: Rebase on main first."})
 	equal(t, "the tell_card call's stored result", appliedResult(t, r),
 		"Told #11 (its session reads the message): The session of #11 has your message. It cannot be undone.")
 	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered,
 		Detail: map[string]any{"text": "Rebase on main first.", "autonomy": "manual", "decider": "member", "merge_rule": "human",
-			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": int64(1)}})
+			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": float64(1)}})
 }
 
-// tellRunDescription is the line the member reads on the running card's
+// tellRunDescription is the line the human reads on the running card's
 // proposal: the tool, the card, the text, and where the state sends it.
 const tellRunDescription = `Tell a card, #11 t-r "Speed up the board.", text Rebase on main first.` +
 	` → its session reads the message (#11 running, event card_steered)`

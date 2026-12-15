@@ -26,11 +26,11 @@ func registerSecretNames(r *registerRig) []string {
 }
 
 // Registration makes the organisation, repository, CI user, team, tokens,
-// hook, collaborators, protection, deploy key, Actions secrets and cluster
-// objects from nothing; main's first commit brings deploy; a third run
+// hook, collaborators, protection, deploy key and Actions secrets from
+// nothing; main's first commit brings deploy; a third run
 // changes nothing.
 func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
-	r := newRegisterRig(t, "register", registerDemoFile(""))
+	r := newRegisterRig(t, registerDemoFile(""))
 	p := r.register(t)
 	if org := r.forge.Org("demo-app"); org == nil || org.Owner != projectsUser {
 		t.Fatalf("organisation = %+v, want owned by %s", org, projectsUser)
@@ -100,9 +100,6 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 	if got := r.forge.Branches(registerRepo); len(got) != 0 {
 		t.Fatalf("branches = %v before main's first commit", got)
 	}
-	if _, ok := r.kube.Object("/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/demo-prod/kustomizations/demo-app"); !ok {
-		t.Error("no Flux kustomization for prod")
-	}
 
 	sha := r.forge.Commit(registerRepo, "main", "first", map[string]string{"README.md": "demo\n"})
 	r.log.Reset()
@@ -138,7 +135,7 @@ func TestAdminPasswordNeverLogged(t *testing.T) {
 		{"foreign organisation", func(r *registerRig) { r.forge.AddOrg("demo-app", "mallory") }},
 		{"no username", func(r *registerRig) { delete(r.kv.data, "username") }},
 	} {
-		r := newRegisterRig(t, "register", registerDemoFile(""))
+		r := newRegisterRig(t, registerDemoFile(""))
 		r.kv.data["password"] = password
 		admin := r.forge.User("forgejo-admin")
 		r.forge.Edit(func() { admin.Password = password })
@@ -159,7 +156,7 @@ func TestAdminPasswordNeverLogged(t *testing.T) {
 // ResourceQuotas, a new webhook secret the hook, a new approver the
 // collaborators and whitelists.
 func TestRegistrationFollowsSettings(t *testing.T) {
-	r := newRegisterRig(t, "register", registerDemoFile(""))
+	r := newRegisterRig(t, registerDemoFile(""))
 	r.register(t)
 	r.forge.AddUser("alice", "alice-pw")
 	r.record(t, strings.NewReplacer("merge_rule: auto", "merge_rule: human", `quota: {cpu: "2", memory: 4Gi, storage: 10Gi}`, `quota: {cpu: "1", memory: 2Gi, storage: 5Gi}`).
@@ -187,7 +184,7 @@ func TestRegistrationFollowsSettings(t *testing.T) {
 // collaborator stays, and an admin who is no bot or approver leaves. The chat
 // user stays and is put back to write.
 func TestReconcileRemovesOnlyAdminsItDoesNotKeep(t *testing.T) {
-	r := newRegisterRig(t, "register", registerDemoFile("approvers: [bob]\n"))
+	r := newRegisterRig(t, registerDemoFile("approvers: [bob]\n"))
 	for _, u := range []string{"bob", "mallory", "dave"} {
 		r.forge.AddUser(u, u+"-pw")
 	}
@@ -204,18 +201,19 @@ func TestReconcileRemovesOnlyAdminsItDoesNotKeep(t *testing.T) {
 	if !reflect.DeepEqual(repo.Collaborators, want) {
 		t.Fatalf("collaborators = %v, want %v", repo.Collaborators, want)
 	}
-	r.wantLines(t, "collaborator factory-chat: updated", "collaborators: removed mallory")
-	r.log.Reset()
+	calls := len(r.forge.Calls())
 	if err := r.reconcile(t); err != nil {
 		t.Fatal(err)
 	}
-	r.wantLines(t, "collaborators: no change")
+	if got := r.forge.Calls(); len(got) != calls {
+		t.Errorf("a settled reconcile wrote %v", got[calls:])
+	}
 }
 
 // --rotate mints every token again, revokes the old ones and rewrites the
 // registry secrets.
 func TestRegisterRotates(t *testing.T) {
-	r := newRegisterRig(t, "register", registerDemoFile(""))
+	r := newRegisterRig(t, registerDemoFile(""))
 	before := r.register(t)
 	oldRegistry := r.forge.Repo(registerRepo).Secrets["REGISTRY_PASSWORD"]
 	r.forge.Reset()
@@ -244,7 +242,7 @@ func TestRegisterRotates(t *testing.T) {
 // organisation factory-projects does not own stops it before anything is
 // written.
 func TestRegisterAdoptsOnlyWhatItMade(t *testing.T) {
-	r := newRegisterRig(t, "register", registerDemoFile(""))
+	r := newRegisterRig(t, registerDemoFile(""))
 	r.forge.AddOrg("demo-app", "mallory")
 	if _, err := r.reg.Register(t.Context(), "demo-app", false); err == nil {
 		t.Fatal("registered into a foreign organisation")
@@ -253,7 +251,7 @@ func TestRegisterAdoptsOnlyWhatItMade(t *testing.T) {
 		t.Fatalf("wrote %v", got)
 	}
 
-	r = newRegisterRig(t, "register", registerDemoFile(""))
+	r = newRegisterRig(t, registerDemoFile(""))
 	mallory := r.forge.AddUser("ci-demo-app", "mallory-pw")
 	r.forge.Edit(func() { mallory.Email = "mallory@example.com" })
 	if _, err := r.reg.Register(t.Context(), "demo-app", false); err == nil {
@@ -263,7 +261,7 @@ func TestRegisterAdoptsOnlyWhatItMade(t *testing.T) {
 		t.Fatalf("minted for a foreign user: %d", r.minted())
 	}
 
-	r = newRegisterRig(t, "register", registerDemoFile(""))
+	r = newRegisterRig(t, registerDemoFile(""))
 	r.forge.AddOrg("demo-app", projectsUser)
 	r.forge.AddTeam("demo-app", forgetest.Team{Name: "ci", Permission: "write", UnitsMap: map[string]string{"repo.code": "write", "repo.packages": "write"}})
 	if _, err := r.reg.Register(t.Context(), "demo-app", false); err == nil {

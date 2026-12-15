@@ -10,7 +10,7 @@ import (
 
 // instructed stores in login's current thread one assistant row that read
 // the manuals of skills, as a thread that already holds their instructions.
-func instructed(t *testing.T, chat *fakeChat, repository, login string, skills ...string) {
+func instructed(t *testing.T, chat *factoryd.PGStore, repository, login string, skills ...string) {
 	t.Helper()
 	var calls []factoryd.ChatToolCall
 	for i, skill := range skills {

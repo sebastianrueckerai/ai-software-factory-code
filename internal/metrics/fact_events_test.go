@@ -6,14 +6,10 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
-
-func factStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	return pgStore(t, `TRUNCATE events CASCADE`)
-}
 
 func factRecord(t *testing.T, s *factoryd.PGStore, e kernel.Event) int64 {
 	t.Helper()
@@ -24,17 +20,10 @@ func factRecord(t *testing.T, s *factoryd.PGStore, e kernel.Event) int64 {
 	return id
 }
 
-func factEvents(t *testing.T, s *factoryd.PGStore) []kernel.Event {
-	t.Helper()
-	events, err := s.ProjectEvents(context.Background(), "sf/code", 0, 50)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return events
-}
-
+// A production hold is one events row, whichever retry records it first: a retry of the same
+// hold keeps the first row, and the next hold is a row of its own.
 func TestAHoldIsOneRowWhicheverRetryRecordsItFirst(t *testing.T) {
-	s := factStore(t)
+	s := factorydtest.Store(t, "metrics")
 	hold := metrics.HoldIntervalFact{Repository: "sf/code", HeldSince: time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC),
 		How: "closed", Hours: 3.5}
 	if id := factRecord(t, s, hold.Event()); id == 0 {
@@ -50,7 +39,10 @@ func TestAHoldIsOneRowWhicheverRetryRecordsItFirst(t *testing.T) {
 	if id := factRecord(t, s, later.Event()); id == 0 {
 		t.Fatal("the next hold not recorded")
 	}
-	events := factEvents(t, s)
+	events, err := s.ProjectEvents(context.Background(), "sf/code", 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(events) != 2 {
 		t.Fatalf("%d events, want 2", len(events))
 	}

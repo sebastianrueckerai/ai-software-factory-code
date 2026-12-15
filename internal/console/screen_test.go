@@ -1,11 +1,9 @@
 package console
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -56,15 +54,17 @@ func screenRig(t *testing.T) (*rig, *http.Cookie) {
 		k.CreatedAt, k.FinishedAt = now.Add(-time.Hour), ago(d)
 		return k
 	}
-	r.tasks.tasks = []factoryd.BoardTask{esc, me, other,
-		{Task: kernel.Task{ID: "t-human", Kind: "human", Status: "queued", Repository: "sf/code", Objective: "rotate the key", CreatedAt: now.Add(-20 * time.Minute)}},
-		{Task: task("t-queue", "queued", "direct")}, {Task: task("t-deps", "waiting-deps", "direct"), WaitingOn: "#9"},
-		{Task: task("t-run", "running", "direct")}, {Task: task("t-close", "closing", "direct")}, {Task: task("t-rev", "in-review", "direct")},
+	r.replaceCards(t, esc, me, other,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-human", Kind: "human", Status: "queued", Repository: "sf/code", Objective: "rotate the key", CreatedAt: now.Add(-20 * time.Minute)}},
+		factoryd.BoardTask{Task: task("t-queue", "queued", "direct")}, factoryd.BoardTask{Task: task("t-deps", "waiting-deps", "direct"), WaitingOn: "#9"},
+		factoryd.BoardTask{Task: task("t-run", "running", "direct")}, factoryd.BoardTask{Task: task("t-close", "closing", "direct")}, factoryd.BoardTask{Task: task("t-rev", "in-review", "direct")},
 		finished("t-done", "done", time.Minute), finished("t-fail", "failed", 2*time.Minute), finished("t-closed", "closed", 3*time.Minute),
-		{Task: kernel.Task{ID: "t-elsewhere", Kind: "agent", Status: "running", Repository: "demo-app/demo-app", Objective: "elsewhere", CreatedAt: now}},
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-elsewhere", Kind: "agent", Status: "running", Repository: "demo-app/demo-app", Objective: "elsewhere", CreatedAt: now}})
+	for id, at := range map[int64]time.Time{3: now.Add(-time.Hour), 4: now.Add(-4 * time.Hour)} {
+		q := r.approval(t, id)
+		q.CreatedAt = at
+		r.request(t, q)
 	}
-	r.approvals.rows[0].CreatedAt = now.Add(-time.Hour)
-	r.approvals.rows[1].CreatedAt = now.Add(-4 * time.Hour)
 	return r, ck
 }
 
@@ -76,8 +76,8 @@ func TestFourColumnsPlaceEveryStatus(t *testing.T) {
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	want := map[string][]string{
 		"Needs you":   {"t-other", "t-m", "t-me", "t-esc", "t-res", "t-human"},
-		"Queued":      {"t-queue", "t-deps"},
-		"In progress": {"t-run", "t-close", "t-rev"},
+		"Queued":      {"t-deps", "t-queue"},
+		"In progress": {"t-close", "t-rev", "t-run"},
 		"Done":        {"t-done", "t-fail", "t-closed"},
 	}
 	counts := map[string]string{"Needs you": "6", "Queued": "2", "In progress": "3", "Done": "3"}
@@ -113,7 +113,7 @@ func TestFourColumnsPlaceEveryStatus(t *testing.T) {
 	// review approved: Needs you holds that press alone, the other answers
 	// are the opened cards'
 	if strings.Count(needs, "<form") != 1 || !strings.Contains(needs, `action="/tasks/t-m/resolve"`) ||
-		!strings.Contains(needs, `<input type="hidden" name="case_id" value="7004"><input type="hidden" name="action" value="approve_merge">`) {
+		!strings.Contains(needs, fmt.Sprintf(`<input type="hidden" name="case_id" value="%d"><input type="hidden" name="action" value="approve_merge">`, r.ownCase(t, "t-m", factoryd.CaseMergeApproval).ID)) {
 		t.Errorf("Needs you holds a form other than the merge's press:\n%s", needs)
 	}
 	if !strings.Contains(drawer(t, r, ck, "t-esc", "overview"), `action="/tasks/t-esc/resolve"`) {
@@ -134,7 +134,7 @@ func TestFourColumnsPlaceEveryStatus(t *testing.T) {
 	// alice is not t-me's author, and t-me still needs a person
 	for title, items := range map[string][]string{
 		"Needs you": {"t-other", "t-m", "t-me", "t-esc", "t-res", "t-human"},
-		"Queued":    {"t-queue", "t-deps"},
+		"Queued":    {"t-deps", "t-queue"},
 	} {
 		if got := columnItems(t, body, title); !slices.Equal(got, items) {
 			t.Errorf("alice: %s holds %v, want %v", title, got, items)
@@ -153,7 +153,7 @@ func TestStatusLineFigures(t *testing.T) {
 	withLinkshort(r)
 	now := time.Now().UTC()
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	r.chat.spend = []spendRow{{"demo-app/demo-app", month, 3, false}}
+	r.spend(t, "demo-app/demo-app", month, 3, false)
 	r.ledger.enforced = policy.Enforced{Month: 5.5}
 	r.ledger.monthCaps = map[string]float64{"demo-app": 12}
 	line := func(query string) string {
@@ -183,10 +183,10 @@ func TestStatusLineFigures(t *testing.T) {
 	if got := line(""); got != code {
 		t.Errorf("board: status line\n%s\nwant\n%s", got, code)
 	}
-	r.tasks.tasks = append(r.tasks.tasks,
+	r.drop(t, "t-elsewhere")
+	r.cards(t,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "agent", Status: "waiting-poster", Author: "sebastian", Repository: "demo-app/demo-app"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-old", Kind: "agent", Status: "done", Repository: "linkshort/linkshort"}})
-	r.tasks.tasks = slices.DeleteFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == "t-elsewhere" })
 	if got, want := line("?project=demo-app"), `<details id="status-line" class="status" aria-label="Status"><summary class="strip">
 <span class="cell state" data-state="waiting on you"><i class="dot" aria-hidden="true"></i>waiting on you</span>
 <span class="cell"><span><b class="n">0</b> working</span></span>
@@ -211,7 +211,7 @@ func TestStatusLineFigures(t *testing.T) {
 func TestBoardShowsOneProjectTheViewerWrites(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
-	r.tasks.tasks = planTasks()
+	r.replaceCards(t, planTasks()...)
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	for _, want := range []string{`<select id="project-filter" name="project">
@@ -277,16 +277,11 @@ func drawerRig(t *testing.T) (*rig, *http.Cookie) {
 	t.Helper()
 	r := newRig(t)
 	withLinkshort(r)
-	r.tasks.tasks = append(planTasks(),
+	r.replaceCards(t, append(planTasks(),
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Add the column", IssueNumber: 20, PRNumber: 9}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Draw the drawer", IssueNumber: 21, PRNumber: 31}})
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == "t-c4" {
-			r.tasks.tasks[i].Objective = "Links API\n\nCard links-api of plan #1 (3 of 4), filed for sebastian. Written by the planner.\n\nBuild the links API.\nDepends on: #3"
-		}
-	}
-	r.tasks.deps = map[string][]string{"t-c4": {"t-c3", "t-c5"}}
-	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {planRevision("t-plan", 1, "sha-1")}}
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Draw the drawer", IssueNumber: 21, PRNumber: 31}})...)
+	r.patch(t, "t-c4", `objective = $2`, "Links API\n\nCard links-api of plan #1 (3 of 4), filed for sebastian. Written by the planner.\n\nBuild the links API.\nDepends on: #3")
+	r.plan(t, "t-plan", planRevision("t-plan", 1, "sha-1").Plan, "sha-1")
 	r.objects["sessions/t-run/timeline.jsonl"] = []byte(`{"time":"2026-10-11T10:04:00Z","step":"checkin","session":"s-1","detector":"no_write","trip":"no write in 8 min","digest":"read console.css twice","decision":"redirect","guidance":"run the failing acceptance test","reason":"","called":true}
 {"time":"2026-10-11T10:05:00Z","step":"session_end","started":"2026-10-11T10:00:00Z","attempt":1,"outcome":"pushed"}
 {"time":"2026-10-11T10:06:00Z","step":"checkin","round":1,"decision":"reverify","reason":"","verdicts":{"a.go: x is missing":{"state":"dropped","evidence":"the test never ran","round":1}}}
@@ -322,18 +317,9 @@ func TestDrawerOverview(t *testing.T) {
 	r, ck := drawerRig(t)
 	// the plan's rows name the children by key, and the board's waiting
 	// line names the dependencies not done, as the store reads them
-	r.tasks.mu.Lock()
-	for i, key := range map[string]string{"t-c2": "foundation", "t-c4": "links-api"} {
-		for j := range r.tasks.tasks {
-			if r.tasks.tasks[j].ID == i {
-				r.tasks.tasks[j].PlanKey = key
-			}
-			if r.tasks.tasks[j].ID == "t-c4" {
-				r.tasks.tasks[j].WaitingOn = "#3"
-			}
-		}
+	for id, key := range map[string]string{"t-c2": "foundation", "t-c4": "links-api"} {
+		r.patch(t, id, `plan_key = $2`, key)
 	}
-	r.tasks.mu.Unlock()
 	tab := drawerTabMarkup
 	card := drawer(t, r, ck, "t-c4", "")
 	for _, want := range []string{
@@ -375,11 +361,7 @@ func TestDrawerOverview(t *testing.T) {
 		t.Errorf("the plan's own card links itself or marks a card as this one:\n%s", plan)
 	}
 	// a plan whose issue is not filed yet is linked by its task id
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == "t-plan" {
-			r.tasks.tasks[i].IssueNumber = 0
-		}
-	}
+	r.patch(t, "t-plan", `issue_number = 0`)
 	if card := drawer(t, r, ck, "t-c4", "overview"); !strings.Contains(card, `<a href="#card=t-plan">open the plan's card</a>`) {
 		t.Errorf("t-c4's overview does not link its plan without a number by its task id:\n%s", card)
 	}
@@ -398,34 +380,12 @@ func TestDrawerOverview(t *testing.T) {
 	}
 }
 
-// The drawer and its word to the session are its project's writers': 403
-// to anyone else and to a word without the form token, 404 for an unknown
-// card, 400 for an unknown tab.
+// The drawer answers 404 for an unknown card and 400 for an unknown tab.
 func TestDrawerRefusals(t *testing.T) {
 	r, ck := drawerRig(t)
-	steered := 0
-	r.c.cfg.Steer = func(context.Context, string, string, string) error { steered++; return nil }
 	for path, code := range map[string]int{"/cards/t-nope/drawer": http.StatusNotFound, "/cards/t-run/drawer?tab=steps": http.StatusBadRequest} {
 		if rec := r.do(httptest.NewRequest(http.MethodGet, path, nil), ck); rec.Code != code {
 			t.Errorf("GET %s = %d, want %d", path, rec.Code, code)
 		}
-	}
-	ak, _ := r.writerOf(t, "alice", "demo-app/demo-app")
-	for _, tab := range []string{"overview", "activity", "files", "chat", "receipt"} {
-		if rec := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-run/drawer?tab="+tab, nil), ak); rec.Code != http.StatusForbidden {
-			t.Errorf("alice, no writer of the code project, opens %s: %d, want 403", tab, rec.Code)
-		}
-	}
-	before := r.events.count()
-	ak, as := memberLogin(t, r, "alice")
-	word := url.Values{"action": {factoryd.AnswerSteer}, factoryd.AnswerSteer + ".note": {"hello"}}
-	if rec := r.do(post("/tasks/t-run/resolve", url.Values{"csrf": {as.csrf}, "action": word["action"], factoryd.AnswerSteer + ".note": {"hello"}}), ak); rec.Code != http.StatusForbidden {
-		t.Errorf("alice steers t-run: %d, want 403", rec.Code)
-	}
-	if rec := r.do(post("/tasks/t-run/resolve", word), ck); rec.Code != http.StatusForbidden {
-		t.Errorf("a steer without the form token: %d, want 403", rec.Code)
-	}
-	if steered != 0 || r.events.count() != before {
-		t.Errorf("refused steers reached the session %d times and left %d rows", steered, r.events.count()-before)
 	}
 }

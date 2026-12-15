@@ -10,7 +10,7 @@ import (
 // and at the human, is left out, so a human's answer settles the run's
 // case and no flag is answered by mistake.
 func TestTheNewestAskLeavesAMonitorCaseOut(t *testing.T) {
-	r := newPokeRig(t, "askcase", pokeTree("sebastian"))
+	r := newPokeRig(t, pokeTree("sebastian"))
 	ctx, s := r.ctx, r.s
 	atHuman := func(kind factoryd.CaseKind, key string) factoryd.Case {
 		r.t.Helper()

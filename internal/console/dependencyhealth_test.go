@@ -38,7 +38,7 @@ func (c scriptedControl) Probe(ctx context.Context) error {
 // failures in a row mark it down with the error, and the next success marks it
 // up at once, with a later single failure not marking it down again.
 func TestADependencyIsDownAfterTwoFailuresAndUpAtTheNextSuccess(t *testing.T) {
-	pg := boardStore(t, "dependency_health")
+	pg := boardStore(t)
 	if _, err := pg.DB().Exec(`TRUNCATE dependency_health`); err != nil {
 		t.Fatal(err)
 	}

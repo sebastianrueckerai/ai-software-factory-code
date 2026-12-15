@@ -5,6 +5,7 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -14,7 +15,7 @@ import (
 // green never unseats a newer one.
 func TestAGreenRunCoversTheCardsCarriedAtOrBeforeIt(t *testing.T) {
 	ctx := context.Background()
-	s := pgStore(t)
+	s := factorydtest.Store(t, "chain")
 	merged(t, s, "t-12", codeRepo, 12, 0)
 	merged(t, s, "t-13", codeRepo, 13, 0)
 	merged(t, s, "t-uncarried", codeRepo, 14, 0)

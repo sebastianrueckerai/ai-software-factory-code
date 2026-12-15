@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	gwhdr "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -98,137 +98,27 @@ func accDriveReviews(t *testing.T, s *factoryd.PGStore, db *sql.DB) {
 
 }
 
-// accObjects is the object store the timeline appends its steps to.
-type accObjects struct {
-	mu    sync.Mutex
-	files map[string][]byte
-}
-
-func (o *accObjects) Put(_ context.Context, key string, body []byte) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.files[key] = body
-	return nil
-}
-
-func (o *accObjects) Get(_ context.Context, key string) ([]byte, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.files[key], nil
-}
-
-func (o *accObjects) Delete(_ context.Context, key string) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	delete(o.files, key)
-	return nil
-}
-
-// accLeases and accWorkflows stand for collaborators NewRunner insists
-// on; no fact this test drives touches them.
-type accLeases struct{}
-
-func (accLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (accLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
-type accWorkflows struct{}
-
-func (accWorkflows) Start(context.Context, string) error { return nil }
-func (accWorkflows) Signal(context.Context, string, string, factoryd.TaskSignal) error {
-	return nil
-}
-func (accWorkflows) Reopen(context.Context, string, string, factoryd.TaskSignal) error {
-	return nil
-}
-func (accWorkflows) StartRoutineRun(context.Context, factoryd.RoutineRunInput) error { return nil }
-
-// accKube is the runner's Kubernetes seam as a fake: nothing this test
-// drives touches a pod, so every write succeeds and every read answers
-// that nothing exists — the fake collaborator NewRunner insists on
-// having, not a nil port.
-type accKube struct{}
+// accKube is the runner's Kubernetes seam as a fake: the namespace, its
+// account, secret and egress, and an infrastructure write succeed, no pod
+// exists, and no volume is held. A call outside these is a path no test
+// here drives, and fails loudly on the nil interface.
+type accKube struct{ kube.Kube }
 
 func (accKube) CreateNamespace(context.Context, string, map[string]string) error { return nil }
 func (accKube) DeleteNamespace(context.Context, string) error                    { return nil }
-func (accKube) NamespacesByLabel(context.Context, string, string) ([]string, error) {
-	return nil, nil
-}
-func (accKube) ListNamespacesByLabel(context.Context, string, string) ([]kube.NamespaceInfo, error) {
-	return nil, nil
-}
-func (accKube) CreateServiceAccount(context.Context, string, string) error { return nil }
+func (accKube) CreateServiceAccount(context.Context, string, string) error       { return nil }
 func (accKube) CreateSecret(context.Context, string, string, string, map[string]string) error {
-	return nil
-}
-func (accKube) GetSecretData(context.Context, string, string) (map[string]string, error) {
-	return nil, kernel.ErrNotFound
-}
-func (accKube) CreateCiliumNetworkPolicy(context.Context, string, string, map[string]any) error {
 	return nil
 }
 func (accKube) ApplyCiliumNetworkPolicy(context.Context, string, string, map[string]any) error {
 	return nil
 }
-func (accKube) CiliumNetworkPolicySpec(context.Context, string, string) (map[string]any, error) {
-	return nil, kernel.ErrNotFound
-}
 func (accKube) Create(context.Context, string, map[string]any) error { return nil }
-func (accKube) CreatePod(context.Context, string, string, map[string]any) error {
-	return nil
-}
-func (accKube) DeletePod(context.Context, string, string) error { return nil }
 func (accKube) PodStatus(context.Context, string, string) (string, int32, kube.PodWait, error) {
 	return "", -1, kube.PodWait{}, kernel.ErrNotFound
 }
-func (accKube) PodIP(context.Context, string, string) (string, error) {
-	return "", kernel.ErrNotFound
-}
-func (accKube) PodEnv(context.Context, string, string, string) (map[string]string, error) {
-	return nil, kernel.ErrNotFound
-}
-func (accKube) NodeStorage(context.Context) ([]kube.NodeStorage, []kube.UnplacedPod, error) {
-	return nil, nil, nil
-}
-func (accKube) PodInitFinished(context.Context, string, string) (time.Time, bool, error) {
-	return time.Time{}, false, kernel.ErrNotFound
-}
-func (accKube) PodLog(context.Context, string, string) (io.ReadCloser, error) {
-	return nil, kernel.ErrNotFound
-}
-func (accKube) PodDiagnosis(context.Context, string, string) (kube.PodDiagnosis, error) {
-	return kube.PodDiagnosis{}, kernel.ErrNotFound
-}
-func (accKube) PodLogTail(context.Context, string, string, int) (string, error) {
-	return "", kernel.ErrNotFound
-}
-func (accKube) NewestPodEvent(context.Context, string, string) (string, error) {
-	return "", kernel.ErrNotFound
-}
-func (accKube) PodEvents(context.Context, string, string) ([]kube.PodEvent, error) {
-	return nil, nil
-}
-func (accKube) NodeState(context.Context, string) (kube.NodeState, error) {
-	return kube.NodeState{}, kernel.ErrNotFound
-}
-func (accKube) Nodes(context.Context) ([]kube.NodeState, error) { return nil, nil }
-func (accKube) ServicePods(context.Context, string, string) ([]kube.ServicePod, error) {
-	return nil, nil
-}
 func (accKube) PersistentVolumes(context.Context) ([]kube.PersistentVolume, error) {
 	return nil, nil
-}
-func (accKube) DeletePersistentVolume(context.Context, string) error             { return nil }
-func (accKube) VolumeClaims(context.Context, string) ([]kube.VolumeClaim, error) { return nil, nil }
-func (accKube) CronJobs(context.Context, string) ([]kube.CronJobState, error) {
-	return nil, nil
-}
-func (accKube) ScheduledBackups(context.Context, string) ([]kube.CronJobState, error) {
-	return nil, nil
-}
-func (accKube) Deployment(context.Context, string, string) (kube.Deployment, error) {
-	return kube.Deployment{}, kernel.ErrNotFound
 }
 
 // accPolicyTree is the tree the runner validates, its limits the agent
@@ -263,7 +153,7 @@ envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_leas
 // into the ledger itself; the gateway serves at gatewayURL.
 func newLedgerRunner(t *testing.T, ledger *accLedger, forgejoURL, gatewayURL string, kube kube.Kube) *factoryd.Runner {
 	t.Helper()
-	objects := &accObjects{files: map[string][]byte{}}
+	objects := &stubObjects{}
 	version := policy.Version{ID: 7, Commit: "c7", Tree: accPolicyTree(t)}
 	fj := forgejoURL
 	if fj == "" {
@@ -274,20 +164,11 @@ func newLedgerRunner(t *testing.T, ledger *accLedger, forgejoURL, gatewayURL str
 			_, _ = w.Write([]byte(`{"keys":[],"total_pages":0}`))
 		}
 	}))
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc",
-		SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test", FactoryNamespace: "factory",
-		GatewayURL: "http://gateway.factory.svc.cluster.local:8081", GitBaseURL: "http://forgejo.forgejo.svc.cluster.local:3000",
-		Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor:    factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:        func() policy.Version { return version },
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil },
-		Leases:        accLeases{}, Gates: &factoryd.GateWatch{}, Workflows: accWorkflows{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Timeline:    &factoryd.Timeline{Objects: objects, Events: ledger, Store: ledger},
-	}
+	cfg := factorydtest.Config(func() policy.Version { return version })
+	cfg.GitBaseURL = "http://forgejo.forgejo.svc.cluster.local:3000"
+	cfg.ChecksPoll = time.Millisecond
+	cfg.Workflows = &acceptanceWorkflows{}
+	cfg.Timeline = &factoryd.Timeline{Objects: objects, Events: ledger, Store: ledger}
 	forgejo := &forge.Forgejo{BaseURL: fj, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	completion := &factoryd.Completion{Store: ledger, Forgejo: forgejo,
 		LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm, MasterKey: "mk"}}
@@ -483,11 +364,3 @@ func (g *accGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": message}}})
 }
-
-func (accWorkflows) Terminate(context.Context, string, string, string) error { return nil }
-
-func (accWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
-func (accWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
-	return factoryd.ExecutionRunning, nil
-}
-func (accWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) { return nil, nil }

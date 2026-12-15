@@ -7,19 +7,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func boardReadsStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "board_reads"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
+	return factorydtest.Store(t, "console")
 }
 
 // A card's change is live when a green run covers it, and the board speaks the forge's run

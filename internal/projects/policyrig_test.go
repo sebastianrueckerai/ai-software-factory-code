@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -100,7 +101,7 @@ type policyRig struct {
 
 func newPolicyRig(t *testing.T) *policyRig {
 	t.Helper()
-	store := pgStore(t, "policy", "TRUNCATE policy_activations, policy_versions, tasks, alerts, events, intake_events RESTART IDENTITY CASCADE")
+	store := factorydtest.Store(t, "projects")
 	forge, fj := newForge(t)
 	forge.AddUser("sf", "sf-pw")
 	forge.AddUser("config-reader", "reader-pw")
@@ -164,16 +165,14 @@ type policyRejection struct {
 	loaded  bool
 }
 
-// policyRejections records the loader's Rejected calls; fail is what they
-// answer.
+// policyRejections records the loader's Rejected calls.
 type policyRejections struct {
 	calls []policyRejection
-	fail  error
 }
 
 func (r *policyRejections) raise(_ context.Context, commit string, _ error, current policy.Version, loaded bool) error {
 	r.calls = append(r.calls, policyRejection{commit, current.ID, loaded})
-	return r.fail
+	return nil
 }
 
 // policyMetrics are the telemetry instruments over a reader that collects them.

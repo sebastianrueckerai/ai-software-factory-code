@@ -14,7 +14,7 @@ import (
 // token, the file's secrets, and in flux-system the git secret, the source
 // and one Kustomization per environment.
 func TestRegistrationObjects(t *testing.T) {
-	r := newCluster(t, "cluster", clusterDemoFile("demo-write-token/token", ""))
+	r := newRegisterRig(t, registerDemoFile(""))
 	r.register(t)
 	labels := map[string]any{"factory/project": "demo-app"}
 
@@ -102,14 +102,19 @@ func TestRegistrationObjects(t *testing.T) {
 // 8080 only the project's smoke runners, by the project label of their
 // namespace; production admits none.
 func TestAProjectsNetworkReachesOnlyItsHostsAndAdmitsOnlyItsSmokeRunners(t *testing.T) {
-	r := newCluster(t, "cluster", clusterDemoFile("", "egress: [api.example.com, hooks.example.org]\n"))
+	r := newRegisterRig(t, registerDemoFile("egress: [api.example.com, hooks.example.org]\n"))
 	r.register(t)
 	for _, ns := range []string{"demo-staging", "demo-prod"} {
 		spec := r.spec(t, "/apis/cilium.io/v2/namespaces/"+ns+"/ciliumnetworkpolicies/project")
 		b, _ := json.Marshal(spec["egress"])
-		clusterContains(t, ns+" egress", string(b),
+		for _, rule := range []string{
 			`{"toFQDNs":[{"matchName":"api.example.com"},{"matchName":"hooks.example.org"}],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"}]}]}`,
-			`{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],"toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[{"matchPattern":"*"}]}}]}`)
+			`{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],"toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[{"matchPattern":"*"}]}}]}`,
+		} {
+			if !strings.Contains(string(b), rule) {
+				t.Errorf("%s egress lacks %s: %s", ns, rule, b)
+			}
+		}
 		if want := "world"; strings.Contains(string(b), want) {
 			t.Errorf("%s egress reaches %s: %s", ns, want, b)
 		}

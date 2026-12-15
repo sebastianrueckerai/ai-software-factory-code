@@ -6,16 +6,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
-	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -24,7 +20,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
 // grWorkflows records the runs the group revert starts, signals and reopens.
@@ -34,8 +29,6 @@ type grWorkflows struct {
 	started []string
 	signals []string
 	reopens []string
-	// reopenErr, when set, is what Reopen answers.
-	reopenErr error
 }
 
 func (w *grWorkflows) Start(_ context.Context, id string) error {
@@ -55,40 +48,27 @@ func (w *grWorkflows) Signal(_ context.Context, id, name string, _ factoryd.Task
 func (w *grWorkflows) Reopen(_ context.Context, id, signal string, _ factoryd.TaskSignal) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.reopenErr != nil {
-		return w.reopenErr
-	}
 	w.reopens = append(w.reopens, id+" "+signal)
 	return nil
-}
-
-type grNoLeases struct{}
-
-func (grNoLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (grNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
 }
 
 // grRig is plan p on sf/repo, whose merged cards c1 and c2 sit on main of a
 // fake Forgejo as merges of real git history, under a Runner on a real store.
 type grRig struct {
-	t       *testing.T
-	f       *forgetest.Forgejo
-	c       *forge.Forgejo
-	s       *factoryd.PGStore
-	r       *factoryd.Runner
-	objs    *objectstest.Store
-	wf      *grWorkflows
-	metrics *telemetry.Metrics
-	reader  func(name string) map[string]float64
-	plan    kernel.Task
-	cards   []kernel.Task
+	t      *testing.T
+	f      *forgetest.Forgejo
+	c      *forge.Forgejo
+	s      *factoryd.PGStore
+	r      *factoryd.Runner
+	objs   *objectstest.Store
+	wf     *grWorkflows
+	reader func(name string) map[string]float64
+	plan   kernel.Task
+	cards  []kernel.Task
 	// planIssue is the number of the plan's issue.
 	planIssue int64
 	// base is the head of main before any card merged.
 	base string
-	// hook, when set, sees every request to Forgejo before Forgejo does.
-	hook atomic.Pointer[func(*http.Request)]
 }
 
 func newGrRig(t *testing.T) *grRig {
@@ -101,42 +81,15 @@ func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRi
 	t.Helper()
 	g := &grRig{t: t, wf: &grWorkflows{}}
 	g.f, g.c = grForge(t, grRepo)
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if hook := g.hook.Load(); hook != nil {
-			(*hook)(r)
-		}
-		httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: strings.TrimPrefix(g.f.URL, "http://")}).ServeHTTP(w, r)
-	}))
-	t.Cleanup(proxy.Close)
-	g.c.BaseURL = proxy.URL
 	var tree policy.Tree
 	g.s, tree = grStore(t, map[string]string{"demo": grRepo})
 	v := policy.Version{ID: 7, Commit: "c7", Tree: tree}
 	g.objs = objectstest.New(t)
-	var m *telemetry.Metrics
 	m, reader := grMetrics(t)
-	g.metrics, g.reader = m, func(name string) map[string]float64 { return grSums(t, reader, name) }
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               grNoLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows:            g.wf,
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-		Metrics:              m,
-	}
+	g.reader = func(name string) map[string]float64 { return grSums(t, reader, name) }
+	cfg := factorydtest.Config(func() policy.Version { return v })
+	cfg.Workflows = g.wf
+	cfg.Metrics = m
 	store := &objects.S3{Endpoint: g.objs.URL, Region: g.objs.Region, Bucket: g.objs.Bucket, AccessKey: g.objs.AccessKey, SecretKey: g.objs.SecretKey}
 	r, err := factoryd.NewRunner(cfg, wrap(g.s), grKube(t), g.c, &factoryd.Completion{Store: g.s, Forgejo: g.c, Metrics: m, LiteLLM: grLiteLLM(t)}, store, &factoryd.SupervisorModel{})
 	if err != nil {

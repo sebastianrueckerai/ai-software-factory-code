@@ -8,11 +8,10 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-const pokeWipe = `TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, chain_runs, cases, notify_levels, notify_deliveries, messenger_links CASCADE`
 
 // pokeLine is the chat's line as the poker sees it: a turn runs in the inbox
 // of each login busy marks, and landed holds the queued rows handed to land.
@@ -39,9 +38,9 @@ type pokeRig struct {
 	ctx  context.Context
 }
 
-func newPokeRig(t *testing.T, name string, tree policy.Tree) *pokeRig {
+func newPokeRig(t *testing.T, tree policy.Tree) *pokeRig {
 	t.Helper()
-	s := pgStore(t, name, pokeWipe)
+	s := factorydtest.Store(t, "messenger")
 	line := newPokeLine()
 	return &pokeRig{t: t, s: s, line: line, ctx: t.Context(),
 		p: &factoryd.Poker{Store: s, Current: func() policy.Version { return policy.Version{Tree: tree} }, Line: line}}
@@ -95,7 +94,7 @@ func pokeTree(notify ...string) policy.Tree {
 // pass, a repeated ask counts on its row, a turn in flight queues the poke
 // behind it, and a merge onto a red main names the card that repairs it.
 func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
-	r := newPokeRig(t, "poke", pokeTree("sebastian", "bob"))
+	r := newPokeRig(t, pokeTree("sebastian", "bob"))
 	r.task(kernel.Task{ID: "t-1", Kind: "agent", Repository: "sf/code", IssueNumber: 603, Status: "waiting-human", Objective: "Session store", Track: "direct"})
 	r.task(kernel.Task{ID: "t-2", Kind: "agent", Repository: "sf/other", IssueNumber: 7, Status: "failed", Objective: "Feed page", Track: "direct"})
 	asked := kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionAsked,
@@ -200,7 +199,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 // The human who sets the autonomy hears nothing of it even when an explicit
 // level of all would join them to every poke of the project.
 func TestALevelChangeKeepsItsHumanOutWhoseLevelJoinsEveryPoke(t *testing.T) {
-	r := newPokeRig(t, "poke", pokeTree("bob"))
+	r := newPokeRig(t, pokeTree("bob"))
 	if err := r.s.SetNotifyLevel(r.ctx, "sebastian", "sf/code", factoryd.LevelAll); err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -27,7 +28,7 @@ type chatBudget struct {
 
 func newChatBudget(t *testing.T) *chatBudget {
 	t.Helper()
-	s := pgStore(t)
+	s := factorydtest.Store(t, "freeze")
 	f, fj := newForge(t, "sf/linkshort")
 	projects(t, s, "linkshort")
 	return &chatBudget{s: s, f: f, cards: &factoryd.ChatBudgetCards{Store: s, Forgejo: fj, Timeline: timeline(t, s)},

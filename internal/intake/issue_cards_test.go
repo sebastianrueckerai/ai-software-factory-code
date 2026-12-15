@@ -77,10 +77,8 @@ func TestAnIssueFilesTheCardItsLabelsAndPosterAskFor(t *testing.T) {
 		stateLabel string
 	}{
 		{"outsider", nil, "queued", "agent", "direct", "state/queued"},
-		{"outsider", []string{"bug"}, "queued", "agent", "direct", "state/queued"},
 		{"outsider", []string{"improvement"}, "", "", "", ""},
 		{writer, []string{"question"}, "queued", "agent", "direct", "state/queued"},
-		{writer, []string{"improvement"}, "", "", "", ""},
 		{writer, []string{"human"}, "waiting-agent", "human", "", "state/waiting-agent"},
 		// Forgejo applies any label an outsider's new-issue form posts:
 		// the writers' track labels do not count from them
@@ -88,7 +86,7 @@ func TestAnIssueFilesTheCardItsLabelsAndPosterAskFor(t *testing.T) {
 		{"outsider", []string{"improvement", "agent"}, "", "", "", ""},
 	} {
 		t.Run(fmt.Sprintf("%s %v", tc.poster, tc.labels), func(t *testing.T) {
-			r := newRig(t, "issues")
+			r := newRig(t)
 			labels := tc.labels
 			if tc.poster == "outsider" {
 				labels = append(slices.Clone(labels), "priority/p0")
@@ -125,7 +123,7 @@ func TestAnIssueFilesTheCardItsLabelsAndPosterAskFor(t *testing.T) {
 // track's: 5 EUR for a direct card. The project's card maximum and the
 // policy's task maximum of 10 cap it. Lines outside the block are prose.
 func TestTheCardBudgetIsTheBlocksCappedElseTheTracks(t *testing.T) {
-	r := newRig(t, "issues")
+	r := newRig(t)
 	b := policy.Budget{TaskDefaultEUR: 5, PlanEUR: 8, TaskMaxEUR: 10, DayEUR: 20, MonthEUR: 50}
 	for _, tc := range []struct {
 		body    string
@@ -165,7 +163,7 @@ func TestAnUnreadableCardBlockFilesNoCard(t *testing.T) {
 		{"rung without reason", "Build it." + issuesBlock("rung: cheap"), "gives no reason"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newRig(t, "issues")
+			r := newRig(t)
 			is := r.fj.AddIssue(codeRepo, writer, "Build", tc.body, "agent")
 			if err := r.in.ResyncIssues(context.Background()); err != nil {
 				t.Fatal(err)

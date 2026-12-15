@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,8 +17,8 @@ import (
 	"go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -29,7 +30,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/workertest"
 
@@ -99,17 +99,6 @@ stages:
 	return policy.Version{ID: 7, Commit: "c7", Tree: tree}
 }
 
-// leaseBook answers the runner's lease reads: no task holds a server.
-type leaseBook struct{}
-
-func (leaseBook) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
-func (leaseBook) LiveAddresses(context.Context) (map[string][]string, error) {
-	return map[string][]string{}, nil
-}
-
 // flowBook answers the runner's workflow calls with their record alone.
 type flowBook struct {
 	starts []string
@@ -176,7 +165,7 @@ type world struct {
 	nsPolicy []kubetest.Request  // every write of the namespace's objects, up to the pod's creation
 }
 
-// newWorld builds the rig: one Postgres database (truncated), the fake
+// newWorld builds the rig: one Postgres database (emptied), the fake
 // Kubernetes server, the fake Forgejo with the task's repository and its
 // fork, the fake object store, the fake gateway and the runner over them.
 func newWorld(t *testing.T) *world { return newWorldStore(t, false) }
@@ -185,16 +174,7 @@ func newWorld(t *testing.T) *world { return newWorldStore(t, false) }
 // answers no project when noProject is set.
 func newWorldStore(t *testing.T, noProject bool) *world {
 	t.Helper()
-	ctx := context.Background()
-	raw, err := factoryd.OpenStore(ctx, schematest.DSN(t, "session"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	pg := &rigStore{PGStore: raw, noProject: noProject}
-	t.Cleanup(func() { pg.Close() })
-	if err := truncate(pg.PGStore); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	pg := &rigStore{PGStore: factorydtest.Store(t, "session"), noProject: noProject}
 	kc := kubetest.New(t)
 	seedPullSecret(t, kc)
 	fj := forgetest.New(t)
@@ -204,33 +184,16 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 		AccessKey: store.AccessKey, SecretKey: store.SecretKey, HTTP: store.Client()}
 	gw := newGateway(t)
 	flows := &flowBook{}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "store.test/factory/worker@sha256:abc",
-		SandboxBaseImage:     "store.test/factory/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		PullSecret:           "forgejo-registry",
-		FactoryNamespace:     "factory",
-		GatewayURL:           gw.url,
-		GitBaseURL:           gitBase,
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		ChecksPoll:           time.Millisecond,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:               policyVersion,
-		PolicyVersion: func(_ context.Context, id int64) (policy.Version, bool, error) {
-			v := policyVersion()
-			return v, id == v.ID, nil
-		},
-		Leases:      leaseBook{},
-		Gates:       &factoryd.GateWatch{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Workflows:   flows,
-		Timeline:    &factoryd.Timeline{Objects: s3, Store: pg, Events: pg},
-	}
+	cfg := factorydtest.Config(policyVersion)
+	cfg.WorkerImage = "store.test/factory/worker@sha256:abc"
+	cfg.SandboxBaseImage = "store.test/factory/sandbox-base@sha256:bcd"
+	cfg.PullSecret = "forgejo-registry"
+	cfg.FactoryNamespace = "factory"
+	cfg.GatewayURL = gw.url
+	cfg.GitBaseURL = gitBase
+	cfg.ChecksPoll = time.Millisecond
+	cfg.Workflows = flows
+	cfg.Timeline = &factoryd.Timeline{Objects: s3, Store: pg, Events: pg}
 	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 		&factoryd.Completion{Store: pg, Forgejo: &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 			LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: gw.litellm, MasterKey: "mk"}},
@@ -249,20 +212,6 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 	runner.SetTestEndpoints(worker.Port(), gitBase)
 	return &world{t: t, pg: pg, runner: runner, kube: kc, fj: fj, worker: worker, flows: flows,
 		gw: gw, sup: gw.sup, s3: s3, store: store}
-}
-
-// truncate empties every table of the rig's database but the migrations'.
-func truncate(pg *factoryd.PGStore) error {
-	var list string
-	if err := pg.DB().QueryRow(`SELECT string_agg(quote_ident(tablename), ', ') FROM pg_tables
-		WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`).Scan(&list); err != nil {
-		return err
-	}
-	if list == "" {
-		return nil
-	}
-	_, err := pg.DB().Exec("TRUNCATE " + list + " RESTART IDENTITY CASCADE")
-	return err
 }
 
 // nodeJSON is the rig's one node, big enough for any session pod a row
@@ -302,29 +251,19 @@ func (w *world) task(task kernel.Task) kernel.Task {
 	return task
 }
 
-// run drives one RunSession to its end through the Temporal test
-// activity environment, in a synctest bubble: the session's production
-// waits pass without real time. The pod's log is staged in parts: the
-// pod starts with parts[0] in its log, and a test reveals the rest with
-// moreLog as the session runs.
+// run drives one RunSession to its end with no hooks.
 func (w *world) run(in factoryd.SessionInput, parts ...string) (factoryd.SessionResult, error) {
-	var res factoryd.SessionResult
-	var err error
-	synctest.Test(w.t, func(t *testing.T) {
-		done := make(chan struct{})
-		defer close(done)
-		go w.runPod(t, done, in.TaskID, parts)
-		var suite testsuite.WorkflowTestSuite
-		suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
-		env := suite.NewTestActivityEnvironment()
-		w.runner.RegisterActivities(env)
-		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, in)
-		if execErr == nil {
-			execErr = val.Get(&res)
-		}
-		err = execErr
-	})
-	return res, err
+	return w.runWith(in, parts, nil, nil)
+}
+
+// actEnv is a Temporal test activity environment with the runner's
+// activities registered.
+func (w *world) actEnv() *testsuite.TestActivityEnvironment {
+	var suite testsuite.WorkflowTestSuite
+	suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	env := suite.NewTestActivityEnvironment()
+	w.runner.RegisterActivities(env)
+	return env
 }
 
 // runPod starts the session's pod as its namespace appears and serves its
@@ -368,9 +307,12 @@ func podEnvOf(t *testing.T, kc *kubetest.Server, podPath string) map[string]stri
 	if !ok {
 		t.Fatalf("no pod at %s", podPath)
 	}
+	return envOf(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
+}
+
+// envOf is a container's environment: a value, or a secret's name and key.
+func envOf(container map[string]any) map[string]string {
 	env := map[string]string{}
-	spec := pod["spec"].(map[string]any)
-	container := spec["containers"].([]any)[0].(map[string]any)
 	for _, e := range container["env"].([]any) {
 		entry := e.(map[string]any)
 		if v, ok := entry["value"].(string); ok {
@@ -549,35 +491,11 @@ func commands(from, n int) string {
 // fake and writes what the session's next tick reads. An error of do fails
 // the run.
 func (w *world) drive(in factoryd.SessionInput, do func() error, parts ...string) (factoryd.SessionResult, error) {
-	var res factoryd.SessionResult
-	var err error
-	synctest.Test(w.t, func(t *testing.T) {
-		done := make(chan struct{})
-		defer close(done)
-		go w.runPod(t, done, in.TaskID, parts)
-		fed := make(chan error, 1)
-		go func() {
-			defer func() {
-				if p := recover(); p != nil {
-					fed <- fmt.Errorf("the session's keeper failed: %v", p)
-				}
-			}()
-			fed <- do()
-		}()
-		var suite testsuite.WorkflowTestSuite
-		suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
-		env := suite.NewTestActivityEnvironment()
-		w.runner.RegisterActivities(env)
-		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, in)
-		doErr := <-fed
-		if execErr == nil {
-			execErr = val.Get(&res)
-		}
-		if doErr != nil {
-			execErr = doErr
-		}
-		err = execErr
-	})
+	var doErr error
+	res, err := w.runWith(in, parts, nil, func(<-chan struct{}) { doErr = do() })
+	if doErr != nil {
+		err = doErr
+	}
 	return res, err
 }
 
@@ -599,4 +517,68 @@ func waitNote(w *world, part string, from int) (int, error) {
 		time.Sleep(tick)
 	}
 	return 0, fmt.Errorf("no message holding %q reached the worker", part)
+}
+
+// runWith drives one RunSession to its end through the Temporal test
+// activity environment, in a synctest bubble: the session's production
+// waits pass without real time. The pod starts with parts[0] in its log,
+// and a test reveals the rest with moreLog. setup sees the environment
+// before the activity starts, and mid
+// runs in its own goroutine while the session runs, so a test stages the
+// cluster's or the pod's next state as the session waits for it. mid sees
+// done, which closes when the run has ended, and returns when it does.
+func (w *world) runWith(in factoryd.SessionInput, parts []string,
+	setup func(*testsuite.TestActivityEnvironment), mid func(done <-chan struct{})) (factoryd.SessionResult, error) {
+	var res factoryd.SessionResult
+	var err error
+	synctest.Test(w.t, func(t *testing.T) {
+		done := make(chan struct{})
+		var helpers sync.WaitGroup
+		helpers.Add(2)
+		go func() {
+			defer helpers.Done()
+			w.runPod(t, done, in.TaskID, parts)
+		}()
+		if mid != nil {
+			go func() {
+				defer helpers.Done()
+				mid(done)
+			}()
+		} else {
+			helpers.Done()
+		}
+		defer helpers.Wait()
+		defer close(done)
+		env := w.actEnv()
+		// the activity's deadline is the session's wall-clock ceiling: a
+		// run whose production waits are bubble seconds outlives the
+		// environment's short default, so give every run a day of it
+		env.SetTestTimeout(24 * time.Hour)
+		if setup != nil {
+			setup(env)
+		}
+		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, in)
+		if execErr == nil {
+			execErr = val.Get(&res)
+		}
+		err = execErr
+	})
+	return res, err
+}
+
+// pollFor waits for cond on the bubble's clock, which passes while every
+// goroutine of the run waits. It returns false when the run ended first, so
+// the test reports the run's own error.
+func pollFor(done <-chan struct{}, cond func() bool) bool {
+	for {
+		if cond() {
+			return true
+		}
+		select {
+		case <-done:
+			return false
+		default:
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

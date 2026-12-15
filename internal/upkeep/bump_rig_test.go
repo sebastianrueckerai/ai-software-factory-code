@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -27,7 +27,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const (
@@ -45,14 +44,6 @@ type bumpUpdated struct {
 	packages map[string][]factoryd.ScanPackage
 	text     string
 	files    map[string]string
-	gone     []string
-}
-
-type bumpLeases struct{}
-
-func (bumpLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (bumpLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
 }
 
 type bumpKV map[string]string
@@ -156,12 +147,7 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.store, err = factoryd.OpenStore(ctx, schematest.DSN(t, "bump"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	bumpReset(t, b.store)
-	t.Cleanup(func() { b.store.Close() })
+	b.store = factorydtest.Store(t, "upkeep")
 	tree := bumpTree(t)
 	if tweak != nil {
 		tweak(&tree)
@@ -179,29 +165,9 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	}
 	objs := objectstest.New(t)
 	mem := &objects.S3{Endpoint: objs.URL, Region: objs.Region, Bucket: objs.Bucket, AccessKey: objs.AccessKey, SecretKey: objs.SecretKey}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:" + strings.Repeat("c", 64),
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               bumpLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               version,
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) {
-			return version(), true, nil
-		},
-		Workflows:   b.wf,
-		Timeline:    &factoryd.Timeline{Objects: mem, Store: b.store, Events: b.store},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-	}
+	cfg := factorydtest.Config(version)
+	cfg.Workflows = b.wf
+	cfg.Timeline = &factoryd.Timeline{Objects: mem, Store: b.store, Events: b.store}
 	b.runner, err = factoryd.NewRunner(cfg, b.store, kube, fg, nil, mem, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +327,7 @@ func bumpUpdateLog(t *testing.T, u bumpUpdated) string {
 		b, _ := json.Marshal(line)
 		units.Write(append(b, '\n'))
 	}
-	entries := map[string]string{"./units": units.String(), "./text": u.text, "./changed": "", "./gone": strings.Join(u.gone, "\x00")}
+	entries := map[string]string{"./units": units.String(), "./text": u.text, "./changed": "", "./gone": ""}
 	for _, p := range slices.Sorted(maps.Keys(u.files)) {
 		entries["./changed"] += p + "\x00"
 		entries["./files/"+p] = u.files[p]
@@ -397,14 +363,6 @@ func bumpTarB64(t *testing.T, files map[string]string) string {
 		s = s[76:]
 	}
 	return out.String() + s + "\n"
-}
-
-func bumpReset(t *testing.T, s *factoryd.PGStore) {
-	t.Helper()
-	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, ledger, alerts, policy_versions,
-		policy_activations, chat_tokens, chat_messages, chat_conversations, holds, cap_resets, task_deps, routine_runs, routine_state, bump_drops RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatal(err)
-	}
 }
 
 const (

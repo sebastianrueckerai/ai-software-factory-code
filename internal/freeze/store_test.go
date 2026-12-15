@@ -19,23 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
-
-// pgStore is a PGStore on this package's database, every table the tests
-// write emptied and the freeze cursor back at 0.
-func pgStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "freeze"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	exec(t, s, `TRUNCATE tasks, cases, case_steps, case_signals, events, intake_events, ledger, alerts, policy_versions,
-		policy_activations, chat_tokens, chat_messages, chat_conversations, holds, cap_resets, task_deps RESTART IDENTITY CASCADE`)
-	exec(t, s, `UPDATE freeze_cursor SET cursor = 0`)
-	return s
-}
 
 // exec runs a statement on s's database.
 func exec(t *testing.T, s *factoryd.PGStore, query string, args ...any) {

@@ -14,7 +14,7 @@ import (
 // the same way.
 func TestMergeApprovalYieldsTheCardInNeedsYou(t *testing.T) {
 	r := newRig(t)
-	r.tasks.set("", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 7, PRNumber: 9})
+	r.set(t, "", kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 7, PRNumber: 9})
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	if strings.Contains(col(t, body, "In progress"), `data-card="t-m"`) {

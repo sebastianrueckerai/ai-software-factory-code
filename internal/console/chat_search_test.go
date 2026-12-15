@@ -12,7 +12,7 @@ import (
 
 // seedThread puts login's rows on the code repository's thread n, n of
 // their current conversation for 0.
-func seedThread(t *testing.T, chat *fakeChat, login string, n int64, rows ...factoryd.ChatMessage) {
+func seedThread(t *testing.T, chat *factoryd.PGStore, login string, n int64, rows ...factoryd.ChatMessage) {
 	t.Helper()
 	for _, m := range rows {
 		if n > 0 {

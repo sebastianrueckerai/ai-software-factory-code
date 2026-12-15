@@ -59,7 +59,9 @@ func newAPIWorld(t *testing.T) *apiWorld {
 // workflow client, and mounts its routes behind the tokens "intake" and "gw".
 func (a *apiWorld) rerun() {
 	a.t.Helper()
-	r, err := factoryd.NewRunner(a.cfgWith(a.starts), a.pg, kubeFake{}, a.f, &factoryd.Completion{Store: a.pg, Forgejo: a.f}, a.objects, &factoryd.SupervisorModel{})
+	cfg := a.config()
+	cfg.Workflows = a.starts
+	r, err := factoryd.NewRunner(cfg, a.pg, kubeFake{}, a.f, &factoryd.Completion{Store: a.pg, Forgejo: a.f}, a.objects, &factoryd.SupervisorModel{})
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -158,7 +160,9 @@ func TestTheAPIRefusesARepositoryWhereNoAgentWorks(t *testing.T) {
 // check the project's own read token.
 func TestEveryRouteRefusesARequestWithoutItsToken(t *testing.T) {
 	a := newAPIWorld(t)
-	r, err := factoryd.NewRunner(a.cfgWith(a.starts), a.pg, kubeFake{}, a.f, &factoryd.Completion{Store: a.pg, Forgejo: a.f}, a.objects, &factoryd.SupervisorModel{})
+	cfg := a.config()
+	cfg.Workflows = a.starts
+	r, err := factoryd.NewRunner(cfg, a.pg, kubeFake{}, a.f, &factoryd.Completion{Store: a.pg, Forgejo: a.f}, a.objects, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)
 	}

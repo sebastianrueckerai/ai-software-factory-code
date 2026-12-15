@@ -584,7 +584,7 @@ func restorePlanAsk(ctx context.Context, store Store, r *Runner, t kernel.Task) 
 		return 0, err
 	}
 	switch _, err := pendingPlan(ctx, store, t.ID); {
-	case errors.Is(err, errNoPlanWaiting):
+	case errors.Is(err, ErrNoPlanWaiting):
 		return 0, nil // nothing would take an answer
 	case err != nil:
 		return 0, err

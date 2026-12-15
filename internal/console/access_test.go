@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,36 +15,70 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-// The access table guards every write. Each POST route and each write tool refuses
-// a human who lacks the table's role, and nothing underneath runs: no event row, no
-// Forgejo call, no recorded action.
-func TestAccessTableRefusesEveryWrite(t *testing.T) {
+// The access table guards every route and every write tool. Each refuses a human who
+// lacks a role of the table's rule, by the role's words: a member who writes another
+// project, and for an approver's rule a writer of the project who is no approver. A
+// hidden card's page answers as a page that is not there. Nothing underneath runs: no
+// event row, no Forgejo call, no recorded action.
+func TestAccessTableRefusesEveryRouteAndTool(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	members(r)
+	r.repoWriters["demo/demo"] = []string{"bob", "dana"}
+	r.forgetWriters()
 	r.routines.views = []factoryd.RoutineView{weeklyBump()}
 	// the card of the pending resource request 3, which its door's refusal names
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 21}})
-	bk, bs := memberLogin(t, r, "bob")
-	ak, as := memberLogin(t, r, "alice")
+	withRequestCards(t, r)
+	type who struct {
+		name string
+		ck   *http.Cookie
+		s    *session
+	}
+	login := func(name string) who {
+		ck, s := memberLogin(t, r, name)
+		return who{name, ck, s}
+	}
+	// alice writes the factory's code and approves it, bob writes and approves
+	// demo alone, dana writes demo alone, controller writes the factory's code
+	// and approves nothing
+	alice, bob, dana, controller := login("alice"), login("bob"), login("dana"), login("controller")
 
-	// words is the refusal the rule's roles owe: the factory's writers'
-	// page words, the writer's subject, or the approver's action.
-	words := func(rule accessRule, subject, project string) (int, string) {
+	// a leg is a human whom the rule refuses, the project its scope names, and
+	// the refusal the missing role owes: the factory's writers' page words,
+	// the writer's subject, or the approver's action. A demo scope refuses
+	// alice as no writer and dana as no approver, the others bob and
+	// controller.
+	type leg struct {
+		who              who
+		project, subject string
+		code             int
+		words            string
+	}
+	legs := func(rule accessRule) []leg {
+		project, subject, outsider, insider := "ai-software-factory-code", "card #5", bob, controller
+		if rule.scope == scApproval {
+			subject = "card #21"
+		}
+		if rule.scope == scProject || rule.scope == scChat {
+			project, subject, outsider, insider = "demo", "demo", alice, dana
+		}
+		var out []leg
 		switch {
 		case rule.need&factoryWriter != 0:
-			return http.StatusForbidden, "Only the writers of the factory's own code see the factory's pages."
+			out = append(out, leg{outsider, project, subject, http.StatusForbidden, "Only the writers of the factory's own code see the factory's pages."})
 		case rule.need&writer != 0:
-			return http.StatusForbidden, "you write no project of " + subject
-		case rule.need&approver != 0:
-			return http.StatusForbidden, "Only the approvers of project " + project + " may " + rule.what + "."
+			out = append(out, leg{outsider, project, subject, http.StatusForbidden, "you write no project of " + subject})
 		}
-		return 0, ""
+		if rule.need&approver != 0 {
+			out = append(out, leg{insider, project, subject, http.StatusForbidden, "Only the approvers of project " + project + " may " + rule.what + "."})
+		}
+		return out
 	}
 	// path fills pattern's {id} (a card of sf/code (t-c), its pending request,
 	// a resource, a proposal), and {project} and {name} with the
 	// leg's project.
 	path := func(pattern, name string) string {
-		p := strings.NewReplacer("{project}", name, "{name}", name).Replace(strings.TrimPrefix(pattern, "POST "))
+		_, p, _ := strings.Cut(pattern, " ")
+		p = strings.NewReplacer("{project}", name, "{name}", name).Replace(p)
 		id := "1"
 		for _, fill := range []struct{ prefix, v string }{{"/tasks/", "t-c"}, {"/cards/", "t-c"},
 			{"/approvals/", "3"}, {"/resources/", "11"}} {
@@ -60,57 +95,56 @@ func TestAccessTableRefusesEveryWrite(t *testing.T) {
 	}
 	before := changes()
 
-	// The pages: every POST route whose rule goes beyond the login, by the
-	// member its scope refuses — alice for demo's project routes, bob for
-	// the factory's and the code's cards and requests. The login-only
+	// The pages: every route whose rule goes beyond the login. The login-only
 	// routes are accounted for by name, so a route lost or re-ruled fails.
-	pages := 0
-	skipped := []string{}
+	gets, err := r.c.getRoutes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var patterns []string
+	for _, g := range gets {
+		patterns = append(patterns, g.pattern)
+	}
 	for _, p := range r.c.postRoutes() {
-		rule := accessTable[p.pattern]
-		if rule.need == 0 {
-			skipped = append(skipped, p.pattern) // the webhook checks its own header secret, /mcp its bearer
+		patterns = append(patterns, p.pattern)
+	}
+	pages, skipped := 0, []string{}
+	for _, pattern := range patterns {
+		rule := accessTable[pattern]
+		if rule.need == 0 || rule.need == member {
+			skipped = append(skipped, pattern)
 			continue
 		}
-		if rule.need == member {
-			skipped = append(skipped, p.pattern)
-			continue
+		for _, l := range legs(rule) {
+			if rule.hide {
+				l.code, l.words = http.StatusNotFound, "404 page not found"
+			}
+			req := httptest.NewRequest(http.MethodGet, path(pattern, l.project), nil)
+			if strings.HasPrefix(pattern, "POST ") {
+				req = post(path(pattern, l.project), url.Values{"csrf": {l.who.s.csrf}})
+			}
+			rec := r.do(req, l.who.ck)
+			if code, body := rec.Code, strings.TrimSpace(rec.Body.String()); code != l.code || body != l.words {
+				t.Errorf("%s as %s = %d %q, want %d %q", pattern, l.who.name, code, body, l.code, l.words)
+			}
+			pages++
 		}
-		cookie, csrf, name := bk, bs.csrf, "ai-software-factory-code"
-		subject, user := "card #5", "bob"
-		if rule.scope == scApproval {
-			subject = "card #21"
-		}
-		if rule.scope == scProject || rule.scope == scChat {
-			cookie, csrf, name, subject, user = ak, as.csrf, "demo", "demo", "alice"
-		}
-		wantCode, wantWords := words(rule, subject, name)
-		rec := r.do(post(path(p.pattern, name), url.Values{"csrf": {csrf}}), cookie)
-		if code, body := rec.Code, strings.TrimSpace(rec.Body.String()); code != wantCode || body != wantWords {
-			t.Errorf("POST %s as %s = %d %q, want %d %q", p.pattern, user, code, body, wantCode, wantWords)
-		}
-		pages++
 	}
-	// the documents' save is login-only too: its handler judges the
-	// project's sight, as its read does (TestDocsReadAccess).
-	if pages != 39 || !slices.Equal(skipped, []string{"POST /messengers/telegram", "POST /mcp", "POST /notifications/telegram/code",
-		"POST /notifications/disconnect", "POST /notifications/level", "POST /notifications/tokens", "POST /notifications/tokens/revoke", "POST /logout", "POST /projects/{name}/docs/{path...}"}) {
-		t.Fatalf("%d POST routes driven, skipped %v: want 39 driven and only the telegram webhook, /mcp, the notifications' posts, the chat tokens' posts, logout and the documents' save skipped", pages, skipped)
-	}
+	// the login-only routes judge the project's sight in their handlers (TestDocsReadAccess,
+	// TestStreamAnswers403ForNonMember) or are the human's own
+	equal(t, "the login-only routes", skipped, []string{"GET /notifications", "GET /messengers/discord/start", "GET /messengers/discord/callback",
+		"GET /static/", "GET /login", "GET /auth/callback", "GET /{$}", "GET /board", "GET /board/finished", "GET /projects/{name}/events/stream",
+		"GET /projects/{name}/cards/{id}/cases/{case}", "GET /tasks/{id}/digest", "GET /projects/{name}/docs/{path...}",
+		"POST /messengers/telegram", "POST /mcp", "POST /notifications/telegram/code", "POST /notifications/disconnect", "POST /notifications/level",
+		"POST /notifications/tokens", "POST /notifications/tokens/revoke", "POST /logout", "POST /projects/{name}/docs/{path...}"})
+	equal(t, "the legs of the routes", pages, 65)
 
-	// The chat: every write tool by the member its scope refuses — bob on
-	// the factory's turn for the factory's actions and the code's cards,
-	// bob on demo's for the factory's actions, alice on demo's for its
-	// chat's own actions.
-	demo, _, err := r.c.projectOf(context.Background(), "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, _, err := r.c.projectOf(context.Background(), "ai-software-factory-code")
-	if err != nil {
-		t.Fatal(err)
-	}
-	turnOf := func(s *session, p kernel.Project) *turn {
+	// The chat: every write tool, on the turn of the leg's project.
+	turnOf := func(s *session, name string) *turn {
+		p, _, err := r.c.projectOf(context.Background(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
 		req := httptest.NewRequest(http.MethodPost, "/projects/"+p.Name+"/chat", nil)
 		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 		return &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: kernel.ViaChat}, p: p}
@@ -121,35 +155,46 @@ func TestAccessTableRefusesEveryWrite(t *testing.T) {
 			continue
 		}
 		rule := accessTable[tool.name]
-		trn, subject, project, who := turnOf(bs, code), "card #5", "ai-software-factory-code", "bob"
-		if rule.scope == scFactory {
-			trn = turnOf(bs, demo)
+		ls := legs(rule)
+		if len(ls) == 0 {
+			t.Errorf("tool %s's rule refuses no one", tool.name)
 		}
-		if rule.scope == scChat {
-			trn, subject, project, who = turnOf(as, demo), "demo", "demo", "alice"
+		for _, l := range ls {
+			project := l.project
+			if rule.scope == scFactory && l.who.name == "bob" {
+				project = "demo" // bob asks from the chat of the project he writes
+			}
+			e := turnOf(l.who.s, project).admitTool(tool.name, toolInput{TaskID: "t-c", ID: 11})
+			var no *refusal
+			if !errors.As(e, &no) || no.status != l.code || no.msg != l.words {
+				t.Errorf("tool %s as %s = %v, want %d %q", tool.name, l.who.name, e, l.code, l.words)
+			}
+			writes++
 		}
-		wantCode, wantWords := words(rule, subject, project)
-		if wantCode == 0 {
-			t.Errorf("tool %s's rule holds for %s: no leg refuses it", tool.name, who)
-			continue
-		}
-		e := trn.admitTool(tool.name, toolInput{TaskID: "t-c", ID: 11})
-		var no *refusal
-		if !errors.As(e, &no) || no.status != wantCode || no.msg != wantWords {
-			t.Errorf("tool %s as %s = %v, want %d %q", tool.name, who, e, wantCode, wantWords)
-		}
-		writes++
 	}
-	if writes != 36 || len(tools) != 83 {
-		t.Fatalf("%d of %d tools checked as writes: want 36 of 83", writes, len(tools))
+	equal(t, "the legs of the write tools", writes, 39)
+	// what only the factory's writers and what only a project's approvers may
+	// do, by name, so a rule that loses its role fails here
+	var factory, approvers []string
+	for key, rule := range accessTable {
+		if rule.need&factoryWriter != 0 {
+			factory = append(factory, key)
+		}
+		if rule.need&approver != 0 {
+			approvers = append(approvers, key)
+		}
 	}
-
-	// #485's case in the chat's own words: bob, who writes demo, asks for
-	// the factory resource's promotion and nothing reaches the registry.
-	if e := turnOf(bs, demo).admitTool("promote_resource", toolInput{ID: 11}); e == nil ||
-		e.Error() != "Only the writers of the factory's own code see the factory's pages." {
-		t.Errorf("promote_resource 11 as bob = %v, want the factory's page words", e)
-	}
+	slices.Sort(factory)
+	slices.Sort(approvers)
+	equal(t, "the factory's", factory, []string{"GET /costs", "GET /policy", "GET /projects/{name}/status", "GET /resources", "GET /settings",
+		"GET /settings/new", "GET /tasks/new", "POST /caps/{cap}/reset", "POST /projects", "POST /projects/{name}/merge", "POST /resources/{id}/promote",
+		"POST /resources/{id}/release", "POST /tasks", "alerts", "costs", "policy", "promote_resource", "release_resource", "resources", "settings"})
+	equal(t, "the approvers'", approvers, []string{"GET /tasks/{id}/fund", "GET /tasks/{id}/room", "POST /approvals/{id}/approve",
+		"POST /projects", "POST /projects/{name}/autonomy", "POST /projects/{name}/cap/reset", "POST /projects/{name}/chat/budget",
+		"POST /projects/{name}/chat/fund", "POST /projects/{name}/chat/reset", "POST /projects/{name}/deploy-now", "POST /projects/{name}/export",
+		"POST /projects/{name}/export/remove", "POST /projects/{name}/export/sync", "POST /projects/{name}/intake", "POST /projects/{name}/merge",
+		"POST /projects/{name}/pool/reset", "POST /resources/{id}/promote", "answer_criteria", "approve_merge", "github_export", "github_sync",
+		"invite", "promote_resource", "replan", "retry", "routine_delete", "routine_write", "set_autonomy", "set_pool"})
 
 	if after := changes(); !slices.Equal(before, after) {
 		t.Errorf("a refused write changed the factory: %v -> %v", before, after)
@@ -212,18 +257,14 @@ func TestEveryWriteToolHasItsCheck(t *testing.T) {
 // changes. A case's other actions leave out what the writer may not press.
 func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 	r := newRig(t)
-	withRequestCards(r)
-	k, err := factoryd.RequestCase(r.approvals.get(4))
-	if err != nil {
-		t.Fatal(err)
-	}
-	k.ID, k.Status = 90, factoryd.CaseAtHuman
-	r.openCases = map[string][]factoryd.Case{"t-m": {k}, "t-g": {{ID: 91, TaskID: "t-g", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman,
-		Facts: roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = factoryd.CaseGateStop, "review", 1 })}}}
-	r.tasks.tasks = append(r.tasks.tasks,
+	withRequestCards(t, r)
+	r.cards(t,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 22, BudgetEUR: 2}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 23}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
+	merge := r.ownCase(t, "t-m", factoryd.CaseMergeApproval)
+	gate := seatAsk(t, r, "t-g", factoryd.CaseGateStop,
+		roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = factoryd.CaseGateStop, "review", 1 }))
 	r.fg.user, r.repoWriters["sf/code"] = "alice", []string{"sebastian", "alice"}
 	r.forgetWriters()
 	ck, s := r.loggedIn(t)
@@ -237,36 +278,26 @@ func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 		id   string
 		form url.Values
 	}{
-		{"t-m", url.Values{"case_id": {"90"}, "action": {factoryd.ActApproveMerge}}},
+		{"t-m", url.Values{"case_id": {strconv.FormatInt(merge.ID, 10)}, "action": {factoryd.ActApproveMerge}}},
 		{"t-f", url.Values{"action": {factoryd.ActRetry}}},
 		{"t-run", url.Values{"action": {factoryd.ActReplan}, "replan.note": {"cut it smaller"}}},
 		{"t-run", url.Values{"action": {factoryd.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
-		{"t-g", url.Values{"case_id": {"91"}, "action": {factoryd.ActReplan}, "replan.note": {"cut it smaller"}}},
-		{"t-g", url.Values{"case_id": {"91"}, "action": {factoryd.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
+		{"t-g", url.Values{"case_id": {strconv.FormatInt(gate.ID, 10)}, "action": {factoryd.ActReplan}, "replan.note": {"cut it smaller"}}},
+		{"t-g", url.Values{"case_id": {strconv.FormatInt(gate.ID, 10)}, "action": {factoryd.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
 	} {
 		tc.form.Set("csrf", s.csrf)
 		if rec := r.do(post("/tasks/"+tc.id+"/resolve", tc.form), ck); rec.Code != http.StatusForbidden {
 			t.Errorf("%s by a writer on %s = %d, want 403: %s", tc.form.Get("action"), tc.id, rec.Code, rec.Body)
 		}
 	}
-	if r.approvals.get(4).Status != "pending" || r.events.count() != before || len(r.acted) != 0 {
-		t.Errorf("a refused press acted: request %s, %d rows, Act %+v", r.approvals.get(4).Status, r.events.count()-before, r.acted)
-	}
-	// the readouts of an approver's room and of the chat's money, which read
-	// the project's money left this month, are an approver's too
-	for path, want := range map[string]string{
-		"/tasks/t-run/room?at=f-t&extend.sessions=1":     "Only the approvers of project ai-software-factory-code may give a card room.",
-		"/tasks/t-run/fund?field=choice%3Afund_chat.eur": "Only the approvers of project ai-software-factory-code may fund the chat.",
-	} {
-		if rec := r.do(httptest.NewRequest(http.MethodGet, path, nil), ck); rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != want {
-			t.Errorf("GET %s by a writer = %d %q, want 403 %q", path, rec.Code, rec.Body, want)
-		}
+	if r.approval(t, 4).Status != "pending" || r.events.count() != before || len(r.acted) != 0 {
+		t.Errorf("a refused press acted: request %s, %d rows, Act %+v", r.approval(t, 4).Status, r.events.count()-before, r.acted)
 	}
 	if more := otherActionsOf(t, drawer(t, r, ck, "t-g", "overview")); strings.Contains(more, `data-answer="replan"`) ||
 		strings.Contains(more, `data-answer="extend"`) {
 		t.Errorf("the case's other actions offer a writer an approver's action:\n%s", more)
 	}
-	if k, _, _ := r.tasks.Task(t.Context(), "t-run"); k.BudgetEUR != 2 || k.Status != "running" {
+	if k, _, _ := r.pg.Task(t.Context(), "t-run"); k.BudgetEUR != 2 || k.Status != "running" {
 		t.Errorf("t-run = %s with %.2f EUR, want running with 2.00", k.Status, k.BudgetEUR)
 	}
 }

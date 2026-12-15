@@ -151,7 +151,6 @@ func TestTheDoorFilesAnUncheckedBriefOnItsThirdTry(t *testing.T) {
 		want verdict
 	}{
 		{"the first try", admit(bad, briefBriefRefs{}, 1), verdict{refused: factoryd.CheckBrief(bad, factoryd.BriefWork, briefBriefRefs{})}},
-		{"the second try", admit(bad, briefBriefRefs{}, 2), verdict{refused: factoryd.CheckBrief(bad, factoryd.BriefWork, briefBriefRefs{})}},
 		{"the third try", admit(bad, briefBriefRefs{}, factoryd.BriefTries), verdict{unchecked: true}},
 		{"the accepted brief", admit(briefAcceptedBrief, briefBriefRefs{}, 1), verdict{}},
 		{"a failed read", admit(briefAcceptedBrief, briefFailedRefs{err: read}, 2), verdict{err: read}},

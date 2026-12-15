@@ -1,14 +1,16 @@
-package agentdoc
+package agentdoc_test
 
 import (
 	"slices"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 )
 
 // A name in backticks in a step's own text is known when the request builds it. A quoted
 // example line, code with a space, a dot or a slash, and a span no step text builds are not names.
 func TestUnknownNames(t *testing.T) {
-	b, err := ParseBody([]byte(`{"model":"m","messages":[
+	b, err := agentdoc.ParseBody([]byte(`{"model":"m","messages":[
 		{"role":"system","content":"x"},
 		{"role":"user","content":"{\"case\":{\"money_left\":1},\"steps\":[{\"actor\":\"a\"}]}"}],
 		"tools":[{"type":"function","function":{"name":"answer","parameters":{"type":"object",
@@ -19,13 +21,13 @@ func TestUnknownNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spans := []Span{
+	spans := []agentdoc.Span{
 		{Symbol: "prompts.Build", Text: "Call `gates` and `file_proofs`. Give `decision`: `continue` or `hand_up`, a `verdict` in `verdicts`.\n" +
 			"Read `money_left` of `case` and `actor` of `steps`. Run `go test ./...` on `internal/x.go`.\n" +
 			"Write `handover` and `reason`, then `handover` again.\n> `wake` is an example."},
 		{Symbol: "factoryd.checkinStatement", Text: "`stranger`"},
 	}
-	got := UnknownNames(b, spans)
+	got := agentdoc.UnknownNames(b, spans)
 	if want := []string{"handover", "reason"}; !slices.Equal(got, want) {
 		t.Errorf("unknown names = %q, want %q", got, want)
 	}

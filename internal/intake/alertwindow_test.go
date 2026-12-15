@@ -42,7 +42,7 @@ func alertsCodeIssues(r *alertRig) []string { return alertsIssues(r, codeRepo) }
 // the window files. Another rule files at once; a firing held by a roll
 // still running files once the window after it settled has closed.
 func TestTheRestartRuleFiringInsideARollIsHeld(t *testing.T) {
-	r := newAlertRig(t, "alerts")
+	r := newAlertRig(t)
 	rule := alertsRestartRule(t)
 	alertsDeployment(r, "factoryd", "2020-01-01T00:00:00Z", "2020-01-01T00:01:00Z")
 	alertsDeployment(r, "factory-gateway", "2026-09-28T12:00:00Z", "2026-09-28T12:01:30Z")
@@ -107,13 +107,9 @@ func TestTheRestartRuleFiringInsideARollIsHeld(t *testing.T) {
 		t.Fatalf("a second before the window closes: %d issues, want 2", n)
 	}
 	alertsSweep(r, "2026-09-28T12:13:00Z")
-	want := "Look into the alert 5xx rate above 5 % on factory\n\n" +
-		"Why: The alert 5xx rate above 5 % fires on factory and may point at a fault there.\n\nSummary: The agent reads the alert, finds the cause and fixes it, or shows that the alert is noise. The alert resolves once the fault is gone.\n\n---\n\n" +
-		"The alert fired while Deployment factory/factory-gateway rolled out and still fires 10m0s after the rollouts settled.\n\n" +
-		"SigNoz fires the alert 5xx rate above 5 % in namespace factory of project code.\n\nFiring since 2026-09-28T12:02:00Z."
 	issues := alertsCodeIssues(r)
-	if rows = alertsRows(r); len(issues) != 3 || !strings.HasPrefix(issues[2], want) || len(rows) != 4 {
-		t.Fatalf("the window closed: issues %q, %d rows; want 3 issues, the last beginning %q", issues, len(rows), want)
+	if rows = alertsRows(r); len(issues) != 3 || !strings.Contains(issues[2], "Deployment factory/factory-gateway") || len(rows) != 4 {
+		t.Fatalf("the window closed: issues %q, %d rows; want 3 issues, the last naming the gateway's roll", issues, len(rows))
 	}
 	if task := alertsTask(r, rows[3].TaskID); task.ID == "" || task.AlertFingerprint != "fp-running" || len(alertsComments(r)) != 0 {
 		t.Fatalf("the held row's card %q: %+v, comments %q; want fp-running's card under the row's id, no comment", rows[3].TaskID, task, alertsComments(r))

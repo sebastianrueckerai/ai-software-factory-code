@@ -16,7 +16,7 @@ import (
 func TestACardBackFromAWaitTakesItsSlotBack(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now()
-	w := newWorld(t, 1, nil)
+	w := bench(t)
 	w.task(kernel.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "running", CreatedAt: base, IssueNumber: 1})
 	w.task(kernel.Task{ID: "t-appr", Kind: "agent", Track: "direct", Repository: repo,

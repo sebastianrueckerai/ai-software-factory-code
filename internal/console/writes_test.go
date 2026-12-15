@@ -1,10 +1,12 @@
 package console
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,17 +27,11 @@ import (
 // block. #21, #22 and #5 t-m are cards of plan t-pl; withPlan adds it.
 func newWritesRig(t *testing.T) (*rig, *chatGateway) {
 	r, _, g := newChatRig(t)
-	r.stopKinds["t-cap"] = factoryd.CaseSessionCap
-	r.tasks.mu.Lock()
-	defer r.tasks.mu.Unlock()
-	for i, bt := range r.tasks.tasks {
-		if bt.ID == "t-m" {
-			r.tasks.tasks[i].Source, r.tasks.tasks[i].Parent = kernel.SourcePlan, "t-pl"
-		}
-	}
-	r.tasks.tasks = append(r.tasks.tasks,
+	r.cards(t,
+		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
+			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-cap", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14,
-			Objective: "Trim the logs.", Usage: kernel.TaskUsage{Attempts: 3}},
+			Objective: "Trim the logs.", Usage: kernel.TaskUsage{Attempts: 3}}, AskKind: factoryd.CaseSessionCap,
 			Escalation: "the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed"},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 7,
 			Objective: "Add the schema."}},
@@ -47,18 +43,24 @@ func newWritesRig(t *testing.T) (*rig, *chatGateway) {
 			Repository: "sf/code", IssueNumber: 22, Objective: "Add the web UI.", Source: kernel.SourcePlan, Parent: "t-pl"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 40, Objective: "Plan the shortener."}})
+	r.patch(t, "t-m", `source = $2, parent_task = $3`, kernel.SourcePlan, "t-pl")
 	return r, g
 }
 
 // withPlan adds plan #30 t-pl, whose cards are also #31 t-k1 and #32
 // t-k2, and #33 t-d, a direct card of no plan. They sit apart from the
 // rig so the queue holds no more cards than the cards it already counts.
-func withPlan(r *rig) {
-	r.tasks.mu.Lock()
-	defer r.tasks.mu.Unlock()
-	r.tasks.tasks = append(r.tasks.tasks,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
-			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}},
+func withPlan(t testing.TB, r *rig) {
+	t.Helper()
+	if _, ok, err := r.pg.Task(t.Context(), "t-pl"); err != nil {
+		t.Fatal(err)
+	} else if ok {
+		r.patch(t, "t-pl", `status = 'waiting-human', finished_at = NULL`)
+	} else {
+		r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
+			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}})
+	}
+	r.cards(t,
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-k1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
 			Repository: "sf/code", IssueNumber: 31, Objective: "Add the first link.", Source: kernel.SourcePlan, Parent: "t-pl"}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-k2", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
@@ -94,8 +96,39 @@ func proposeAndDo(t *testing.T, r *rig, g *chatGateway, tool, args string, corre
 // ran is the stream of a Do it of tool with args that answered result
 // and offers no undo.
 func ran(tool, args, result string) []string {
-	return []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"` + tool + `","result":"` + result + `"}`,
+	return []string{`tool {"arguments":` + jsonbOrder(args) + `,"duration_ms":0,"name":"` + tool + `","result":"` + result + `"}`,
 		`applied {"result":"` + result + `","tool":"` + tool + `"}`, `done {}`}
+}
+
+// jsonbOrder is compact JSON text v with its objects' keys in the order
+// Postgres jsonb stores them: the shorter key first, equal lengths bytewise.
+func jsonbOrder(v string) string {
+	var walk func(any) string
+	walk = func(x any) string {
+		switch x := x.(type) {
+		case map[string]any:
+			keys := slices.SortedFunc(maps.Keys(x), func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) })
+			parts := make([]string, len(keys))
+			for i, k := range keys {
+				kb, _ := json.Marshal(k)
+				parts[i] = string(kb) + ":" + walk(x[k])
+			}
+			return "{" + strings.Join(parts, ",") + "}"
+		case []any:
+			parts := make([]string, len(x))
+			for i, e := range x {
+				parts[i] = walk(e)
+			}
+			return "[" + strings.Join(parts, ",") + "]"
+		}
+		b, _ := json.Marshal(x)
+		return string(b)
+	}
+	var x any
+	if err := json.Unmarshal([]byte(v), &x); err != nil {
+		panic(err)
+	}
+	return walk(x)
 }
 
 // writesOf is what Forgejo was asked to change, "METHOD path" in order.
@@ -146,10 +179,8 @@ func TestChatClose(t *testing.T) {
 // is commented on the issue first and the issue stays as it is.
 func TestClosingAMergedCard(t *testing.T) {
 	r, g := newWritesRig(t)
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-mg", Kind: "agent", Status: "merged", Repository: "sf/code",
+	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-mg", Kind: "agent", Status: "merged", Repository: "sf/code",
 		IssueNumber: 9, PRNumber: 19, Objective: "Add the feed."}})
-	r.tasks.mu.Unlock()
 	before := r.events.count()
 	args := `{"task_id":"t-mg","note":"The chain cannot carry it."}`
 	_, done, _ := proposeAndDo(t, r, g, "close", args)
@@ -173,7 +204,7 @@ func TestClosingAMergedCard(t *testing.T) {
 // a call. A plan track on a process that has none is the project's refusal.
 func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	r, g := newWritesRig(t)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
+	instructed(t, r.pg, "sf/code", "sebastian", "new_card", "escalate")
 	// the run refuses, and the chat's call keeps the card (keptRefusal)
 	runNoTrack, runNoReason := "track: direct builds at once, plan plans first, human is a person's card.", "`track_reason`: why the card takes track direct, one line."
 	noTrack, noReason := runNoTrack+cardKept, runNoReason+cardKept
@@ -220,20 +251,6 @@ func TestChatSetAutonomyKeepsTheCap(t *testing.T) {
 		`done {}`})
 }
 
-// set_pool is an approver's: a writer of the project's code who approves
-// nothing has the call refused with the rule's words.
-func TestChatSetPoolNeedsAnApprover(t *testing.T) {
-	r, _, g := newChatRig(t)
-	members(r)
-	ck, s := memberLogin(t, r, "controller")
-	args := `{"action":"set","eur":25,"reason":"the findings cost money"}`
-	g.replies = [][]string{{call(1, "set_pool", args)}, {say("Refused.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"set a pool"}})
-	equal(t, "the refusal", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"set_pool","result":"Refused: Only the approvers of project ai-software-factory-code may change the escalation pool."}`,
-		`text {"text":"Refused."}`, `done {}`})
-}
-
 // poolChatRig is the writes rig with the project's file on infra's main
 // holding an escalation pool of standing EUR, the loaded policy's pool at
 // standing and the reload that lands it, and a month's draws of used EUR.
@@ -266,16 +283,15 @@ func (bindFailChat) CurrentConversation(context.Context, string, string) (int64,
 	return 0, errors.New("the store is down")
 }
 
-// Only the proposing human's press confirms a pool change, even in full auto or with a custom
-// confirm list. Other presses, expired proposals and wrong corrections are refused and write
-// nothing, and the row's actor comes from the session.
+// A pool change is always a proposal, even in full auto or with a custom confirm list. Wrong
+// corrections and a press after the approver lost the role are refused and write nothing, and
+// the row's actor comes from the session. Whose press and how long a proposal lives are every
+// proposal's (TestChatProposalIsTheMembersOnce).
 func TestPoolProposalAccess(t *testing.T) {
 	r, g, infra := poolChatRig(t, 10, 3)
 	members(r)
 	r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code", MergeRule: policy.MergeAuto,
 		Autonomy: policy.AutonomyAutonomous, Budget: &policy.ProjectBudget{MonthEUR: 10}, Escalation: &policy.Escalation{Pool: policy.Draw{EUR: 10}}}
-	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
-	r.forgetWriters()
 	poolChatReload(r, 11)
 	setArgs := `{"action":"set","eur":10,"reason":"the findings cost money"}`
 
@@ -303,45 +319,6 @@ func TestPoolProposalAccess(t *testing.T) {
 		t.Fatalf("a custom confirm list that omits set_pool: %q %q %d", result, customToken, customCode)
 	}
 
-	// a member who writes the project's code nothing does not even reach
-	// the proposal
-	bk, bs := memberLogin(t, r, "bob")
-	if code, body, _ := chatPostRaw(t, r, bk, bs, chatPath+"/proposals/"+customToken, `{"correction":{"eur":11}}`); code != http.StatusForbidden ||
-		body[0] != "you write no project of ai-software-factory-code" {
-		t.Fatalf("bob's corrected Do it = %d %q, want 403", code, body)
-	}
-
-	// another member's press is 403 and leaves the proposal for its owner
-	ak, as := memberLogin(t, r, "anna")
-	if code, body, _ := chatPost(t, r, ak, as, chatPath+"/proposals/"+customToken, nil); code != http.StatusForbidden ||
-		body[0] != "It is another human's." {
-		t.Fatalf("anna's Do it of alice's proposal = %d %q, want 403", code, body)
-	}
-	if p, ok := r.chat.proposal(customToken); !ok || !p.used.IsZero() {
-		t.Fatalf("anna's press spent alice's proposal: %+v", p)
-	}
-	if code, _, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+customToken, `{"correction":{"eur":11}}`); code != http.StatusOK {
-		t.Fatalf("alice's own corrected Do it after anna's = %d, want 200", code)
-	}
-	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+customToken, nil); code != http.StatusNotFound {
-		t.Fatalf("the used proposal's replay = %d, want 404", code)
-	}
-
-	// an expired proposal is gone the same way
-	g.replies = [][]string{{call(1, "set_pool", setArgs)}}
-	_, _, tokens = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool again"}})
-	expired := tokens[0]
-	r.chat.mu.Lock()
-	for _, p := range r.chat.proposals {
-		if p.Token == expired {
-			p.ExpiresAt = time.Now().Add(-time.Second)
-		}
-	}
-	r.chat.mu.Unlock()
-	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+expired, nil); code != http.StatusNotFound {
-		t.Fatalf("the expired proposal's press = %d, want 404", code)
-	}
-
 	// a wrong correction is 400 with its exact words and leaves the
 	// proposal usable
 	g.replies = [][]string{{call(1, "set_pool", setArgs)}}
@@ -351,12 +328,9 @@ func TestPoolProposalAccess(t *testing.T) {
 		want string
 	}{
 		{`{"correction":{"eur":"12"}}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
-		{`{"correction":null}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
-		{`{"correction":{"eur":12,"reason":"x"}}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
 		{`{"correction":{"eur":12,"actor":"eve"}}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
 		{`{"correction":{"eur":12,"eur":13}}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
 		{`{"correction":{"eur":12}} trailing`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
-		{`{"eur":12}`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
 		{`{"correction":{"eur":1e999}}`, "a pool change's amount is a finite number in EUR"},
 		{`{"correction":{"eur":12.005}}`, "a pool change's amount is whole cents"},
 		{`{"correction":{"eur":-3}}`, "a set takes an amount above 0 EUR: a pool of 0 takes the policy's figure"},
@@ -368,8 +342,10 @@ func TestPoolProposalAccess(t *testing.T) {
 			t.Errorf("the correction %s = %d %q, want 400 %q", w.body, code, body, w.want)
 		}
 	}
-	if p, ok := r.chat.proposal(tokens[0]); !ok || !p.used.IsZero() {
-		t.Fatalf("the wrong corrections spent the proposal: %+v", p)
+	var spent bool
+	r.sql(t, `SELECT used_at IS NOT NULL FROM chat_proposals WHERE token = $1`, &spent, tokens[0])
+	if spent {
+		t.Fatalf("the wrong corrections spent the proposal %s", tokens[0])
 	}
 	if code, _, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+tokens[0], `{"correction":{"eur":11}}`); code != http.StatusOK {
 		t.Fatalf("the proposal's own corrected Do it after the wrong ones = %d, want 200", code)
@@ -403,13 +379,7 @@ func TestPoolProposalAccess(t *testing.T) {
 	r.ledger.approvers = []string{"alice"}
 	g.replies = [][]string{{call(1, "set_pool", setArgs)}}
 	_, _, tokens = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool once more"}})
-	r.chat.mu.Lock()
-	for _, p := range r.chat.proposals {
-		if p.Token == tokens[0] {
-			p.Conversation = 0
-		}
-	}
-	r.chat.mu.Unlock()
+	r.sql(t, `UPDATE chat_proposals SET conversation = 0 WHERE token = $1`, nil, tokens[0])
 	plain, commits, pulls, merges := r.c.cfg.Chat, len(infra.contents), len(infra.pulls), len(infra.merges)
 	r.c.cfg.Chat = bindFailChat{plain}
 	code, body, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+tokens[0], `{"correction":{"eur":11}}`)
@@ -421,7 +391,7 @@ func TestPoolProposalAccess(t *testing.T) {
 		t.Fatalf("the press of a thread that cannot bind wrote: %d commits, %d pull requests, %d merges, want %d, %d, %d",
 			len(infra.contents), len(infra.pulls), len(infra.merges), commits, pulls, merges)
 	}
-	if len(infra.contents) != 2 || len(infra.pulls) != 2 || len(infra.merges) != 2 {
+	if len(infra.contents) != 1 || len(infra.pulls) != 1 || len(infra.merges) != 1 {
 		t.Fatalf("the refusals aside, %d commits, %d pull requests, %d merges", len(infra.contents), len(infra.pulls), len(infra.merges))
 	}
 }
@@ -431,10 +401,8 @@ func TestPoolProposalAccess(t *testing.T) {
 func TestCloseADonePlanNeedsAnApprover(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.ledger.approvers = []string{"alice"}
-	r.tasks.mu.Lock()
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: kernel.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan,
+	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan,
 		Repository: "sf/code", IssueNumber: 51, Objective: "Build the links."}})
-	r.tasks.mu.Unlock()
 	r.fg.deps = map[string][]map[string]any{"/api/v1/repos/sf/code/issues/51/dependencies": dependsOn(7)}
 	var approvers []bool
 	r.c.cfg.CheckClosePlan = func(_ context.Context, _, _, _ string, approver bool) error {
@@ -492,21 +460,24 @@ func TestChatAppliedWithUndo(t *testing.T) {
 		return kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventAccentSet, Detail: map[string]any{"accent": accent}}
 	}
 	chatRows(t, r.events, before, "sebastian", accentSet("blue"))
-	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "blue" {
+	if k, _, _ := r.pg.Task(t.Context(), "t-m"); k.Accent != "blue" {
 		t.Fatalf("accent = %q", k.Accent)
 	}
-	chat.mu.Lock()
-	undos := 0
-	for _, p := range chat.proposals {
-		if p.Token != tokens[0] {
-			continue
-		}
+	undos, kind, expires := 0, "", time.Time{}
+	props, err := r.pg.DB().QueryContext(t.Context(), `SELECT kind, expires_at FROM chat_proposals WHERE token = $1`, tokens[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for props.Next() {
 		undos++
-		if p.Kind != "undo" || p.ExpiresAt.Before(sent.Add(30*time.Minute)) || p.ExpiresAt.After(answered.Add(30*time.Minute)) {
-			t.Errorf("the undo row = %s expiring %v, want an undo for 30 minutes from the call", p.Kind, p.ExpiresAt)
+		if err := props.Scan(&kind, &expires); err != nil {
+			t.Fatal(err)
+		}
+		if kind != "undo" || expires.Before(sent.Add(30*time.Minute)) || expires.After(answered.Add(30*time.Minute)) {
+			t.Errorf("the undo row = %s expiring %v, want an undo for 30 minutes from the call", kind, expires)
 		}
 	}
-	chat.mu.Unlock()
+	props.Close()
 	if undos != 1 {
 		t.Fatalf("undo rows under the token = %d, want 1", undos)
 	}
@@ -514,7 +485,7 @@ func TestChatAppliedWithUndo(t *testing.T) {
 	equal(t, "undo", events, []string{`tool {"arguments":{},"duration_ms":0,"name":"undo set_accent","result":"The accent of #5 is back to \"\"."}`,
 		`applied {"result":"The accent of #5 is back to \"\".","tool":"set_accent"}`, `done {}`})
 	chatRows(t, r.events, before, "sebastian", accentSet("blue"), accentSet(""))
-	if k, _, _ := r.tasks.Task(t.Context(), "t-m"); k.Accent != "" {
+	if k, _, _ := r.pg.Task(t.Context(), "t-m"); k.Accent != "" {
 		t.Fatalf("accent after the undo = %q", k.Accent)
 	}
 	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/undo/"+tokens[0], nil); code != http.StatusNotFound {

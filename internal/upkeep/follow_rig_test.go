@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +16,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -26,7 +25,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
@@ -42,8 +40,6 @@ const (
 	followCheck   = "config-check / check (pull_request)"
 	followPush    = "config-check / config-check (push)"
 )
-
-var followRigs atomic.Int64
 
 func followZeros(c string) string { return strings.Repeat(c, 64) }
 
@@ -91,7 +87,6 @@ var (
 type followMoves struct {
 	mu      sync.Mutex
 	started []factoryd.FollowMoveInput
-	running *factoryd.FollowMoveInput
 	failing error
 }
 
@@ -103,12 +98,7 @@ func (m *followMoves) StartFollowMove(_ context.Context, in factoryd.FollowMoveI
 }
 
 func (m *followMoves) RunningFollowMove(context.Context, string) (factoryd.FollowMoveInput, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.running == nil {
-		return factoryd.FollowMoveInput{}, false, nil
-	}
-	return *m.running, true, nil
+	return factoryd.FollowMoveInput{}, false, nil
 }
 
 func (m *followMoves) Started() []factoryd.FollowMoveInput {
@@ -155,13 +145,6 @@ func (a *followAlerts) set(rows ...factoryd.Alert) {
 	a.rows = rows
 }
 
-type followNoLeases struct{}
-
-func (followNoLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-func (followNoLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
-	return nil, nil
-}
-
 // followRig is the infra project's runner with its follow routine and the
 // parts litellm (alone), cache (human) and talos (hand), on a fake Forgejo
 // that holds the infra repository, a store of the outside files that a test
@@ -176,18 +159,11 @@ type followRig struct {
 	wf      *followWorkflows
 	alerts  *followAlerts
 	gateway atomic.Int64
-	// the bot's first main head, before any move
-	main string
 
-	mu        sync.Mutex
-	probe     []string
-	models    []string
-	onMerge   func(pr forge.PullRequestRef)
-	modelArgs string
+	mu    sync.Mutex
+	probe []string
 	// what the statuses of a merge commit become once a pull request merges
 	moveStatus, returnStatus []followStatus
-	// merged are the pull requests the fake merged, by number
-	merged []int64
 }
 
 func newFollowRig(t *testing.T, files map[string]string) *followRig {
@@ -202,10 +178,9 @@ func newFollowRig(t *testing.T, files map[string]string) *followRig {
 	fj.AddToken("actions-tok", "ci-registrar")
 	fj.Grant(followRepo, "ci-registrar", "read")
 	fj.Grant(followRepo, factoryd.GateUser, "write")
-	r := &followRig{t: t, modelArgs: `{"ok": true}`, fj: fj, moves: &followMoves{}, wf: &followWorkflows{}, alerts: &followAlerts{},
+	r := &followRig{t: t, fj: fj, moves: &followMoves{}, wf: &followWorkflows{}, alerts: &followAlerts{},
 		moveStatus: followFluxGreen, returnStatus: followFluxGreen}
 	r.gateway.Store(http.StatusOK)
-	r.main = fj.Branch(followRepo, "main")
 	fj.HoldDownloads("upstream")
 	fj.After("POST /api/v1/repos/"+followRepo+"/pulls/{n}/merge", func(req *http.Request, status int) {
 		if n, err := strconv.ParseInt(req.PathValue("n"), 10, 64); err == nil && status < 300 {
@@ -213,26 +188,16 @@ func newFollowRig(t *testing.T, files map[string]string) *followRig {
 		}
 	})
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		var body struct{ Model string }
-		_ = json.NewDecoder(req.Body).Decode(&body)
-		r.mu.Lock()
-		r.models = append(r.models, body.Model)
-		args := r.modelArgs
-		r.mu.Unlock()
 		w.WriteHeader(int(r.gateway.Load()))
 		reply, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": nil,
-			"tool_calls": []any{map[string]any{"type": "function", "function": map[string]any{"name": prompts.AnswerToolName, "arguments": args}}}}}}})
+			"tool_calls": []any{map[string]any{"type": "function", "function": map[string]any{"name": prompts.AnswerToolName, "arguments": `{"ok": true}`}}}}}}})
 		_, _ = w.Write(reply)
 	}))
 	t.Cleanup(gw.Close)
 
 	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword,
 		Seeded: map[string]string{policy.SecretGate: "gate-tok", policy.SecretMerge: "merge-tok", policy.SecretCIRegistrar: "actions-tok"}, HTTP: followClient()}
-	pg, err := factoryd.OpenStore(ctx, schematest.Scratch(t, fmt.Sprintf("follow%d", followRigs.Add(1))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pg.Close() })
+	pg := factorydtest.Store(t, "upkeep")
 	r.pg = pg
 
 	tree := followTree(t)
@@ -245,27 +210,12 @@ func newFollowRig(t *testing.T, files map[string]string) *followRig {
 	}
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.OneShotClient()}, Store: pg, Events: pg}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           gw.URL,
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         512,
-		HeadroomTokens:       512,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               followNoLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil },
-		Workflows:            r.wf,
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-		Timeline:             tl,
-	}
+	cfg := factorydtest.Config(func() policy.Version { return v })
+	cfg.GatewayURL = gw.URL
+	cfg.AnswerTokens = 512
+	cfg.HeadroomTokens = 512
+	cfg.Workflows = r.wf
+	cfg.Timeline = tl
 	runner, err := factoryd.NewRunner(cfg, pg, nil, r.f, nil, tl.Objects, &factoryd.SupervisorModel{GatewayURL: gw.URL, HTTP: followClient(), Budget: worker.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}})
 	if err != nil {
 		t.Fatal(err)
@@ -316,19 +266,12 @@ func (r *followRig) afterMerge(n int64) {
 		return
 	}
 	r.mu.Lock()
-	r.merged = append(r.merged, n)
 	statuses := r.moveStatus
 	if strings.HasPrefix(pr.Head, "factory/follow-return-") {
 		statuses = r.returnStatus
 	}
 	r.mu.Unlock()
 	r.report(pr.MergeCommit, statuses...)
-	r.mu.Lock()
-	hook := r.onMerge
-	r.mu.Unlock()
-	if hook != nil {
-		hook(pr)
-	}
 }
 
 // report posts statuses on sha as the bot.

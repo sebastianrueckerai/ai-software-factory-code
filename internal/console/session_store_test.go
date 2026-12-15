@@ -1,14 +1,10 @@
 package console
 
-// fakeSessions is the in-memory console_sessions for the tests: rows by
-// id hash, shared between two Console values the way one Postgres table
-// is shared across a restart (roadmap 164). Its rows hold the tokens as
-// the console stored them: sealed, never in clear.
-
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -22,132 +18,82 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-type fakeSessions struct {
-	mu  sync.Mutex
-	now func() time.Time
-	// rows are the table's rows by id hash.
-	rows map[string]factoryd.ConsoleSession
-	// saved, reads, deleted, touched and purged count the calls; tokens
-	// counts the token updates.
-	saved   int
-	reads   int
-	deleted []string
-	touched int
-	tokens  int
-	purged  int
-	// fail is how many reads ConsoleSessionByHash answers with an error
-	// before it answers again.
-	fail int
-}
-
-func newFakeSessions() *fakeSessions {
-	return &fakeSessions{rows: map[string]factoryd.ConsoleSession{}, now: time.Now}
-}
-
-func (f *fakeSessions) SaveConsoleSession(_ context.Context, sess factoryd.ConsoleSession) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.rows == nil {
-		f.rows = map[string]factoryd.ConsoleSession{}
+// sessionRow reads the console_sessions row of hash as it stands, an
+// expired one too.
+func (r *rig) sessionRow(t *testing.T, hash string) (factoryd.ConsoleSession, bool) {
+	t.Helper()
+	var row factoryd.ConsoleSession
+	var expiry sql.NullTime
+	err := r.pg.DB().QueryRow(`SELECT id_hash, login, csrf, access, refresh, token_expiry, expires_at FROM console_sessions WHERE id_hash = $1`, hash).
+		Scan(&row.IDHash, &row.Login, &row.CSRF, &row.Access, &row.Refresh, &expiry, &row.ExpiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, false
 	}
-	f.saved++
-	f.rows[sess.IDHash] = sess
-	return nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.TokenExpiry = expiry.Time
+	return row, true
 }
 
-func (f *fakeSessions) ConsoleSessionByHash(_ context.Context, hash string) (factoryd.ConsoleSession, bool, error) {
+// sessionRows counts the console_sessions rows.
+func (r *rig) sessionRows(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := r.pg.DB().QueryRow(`SELECT count(*) FROM console_sessions`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// spySessions is the store's sessions with its reads and token updates
+// counted, and fail reads answered with an error before it reads again.
+type spySessions struct {
+	Sessions
+	mu     sync.Mutex
+	reads  int
+	tokens int
+	fail   int
+}
+
+func (f *spySessions) ConsoleSessionByHash(ctx context.Context, hash string) (factoryd.ConsoleSession, bool, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.reads++
-	if f.fail > 0 {
+	failing := f.fail > 0
+	if failing {
 		f.fail--
+	}
+	f.mu.Unlock()
+	if failing {
 		return factoryd.ConsoleSession{}, false, errors.New("the database is down")
 	}
-	row, ok := f.rows[hash]
-	if !ok {
-		return factoryd.ConsoleSession{}, false, nil
-	}
-	if f.now().After(row.ExpiresAt) {
-		delete(f.rows, hash)
-		return factoryd.ConsoleSession{}, false, nil
-	}
-	return row, true, nil
+	return f.Sessions.ConsoleSessionByHash(ctx, hash)
 }
 
-func (f *fakeSessions) DeleteConsoleSession(_ context.Context, hash string) error {
+func (f *spySessions) UpdateConsoleSessionTokens(ctx context.Context, login, access, refresh string, expiry time.Time) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.rows, hash)
-	f.deleted = append(f.deleted, hash)
-	return nil
-}
-
-func (f *fakeSessions) TouchConsoleSession(_ context.Context, hash string, seenAt time.Time) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.touched++
-	row, ok := f.rows[hash]
-	if !ok {
-		return false, nil
-	}
-	// as the Postgres store does: the row moves when it still says the value
-	// its owner read, to the fake's now(); a row whose last_seen already
-	// moved is one seen within the minute and holds.
-	if !row.LastSeen.Equal(seenAt) {
-		return false, nil
-	}
-	row.LastSeen = f.now()
-	f.rows[hash] = row
-	return true, nil
-}
-
-func (f *fakeSessions) UpdateConsoleSessionTokens(_ context.Context, login, access, refresh string, expiry time.Time) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for hash, row := range f.rows {
-		if row.Login == login {
-			row.Access, row.Refresh, row.TokenExpiry = access, refresh, expiry
-			f.rows[hash] = row
-		}
-	}
 	f.tokens++
-	return nil
+	f.mu.Unlock()
+	return f.Sessions.UpdateConsoleSessionTokens(ctx, login, access, refresh, expiry)
 }
 
-func (f *fakeSessions) PurgeConsoleSessions(_ context.Context, at time.Time) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var n int64
-	for hash, row := range f.rows {
-		if row.ExpiresAt.Before(at) {
-			delete(f.rows, hash)
-			n++
-		}
-	}
-	f.purged++
-	return n, nil
-}
-
-// row reads the stored row of the hash under the fake's lock.
-func (f *fakeSessions) row(hash string) (factoryd.ConsoleSession, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	row, ok := f.rows[hash]
-	return row, ok
+// spy puts a spySessions over the rig's sessions.
+func (r *rig) spySessions() *spySessions {
+	spy := &spySessions{Sessions: r.c.cfg.Sessions}
+	r.c.cfg.Sessions = spy
+	return spy
 }
 
 func TestExpiredSessionRowIsRefusedAndDeleted(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	hash := sessionIDHash(ck.Value)
-	row, ok := r.sessions.row(hash)
-	if !ok {
+	if _, ok := r.sessionRow(t, hash); !ok {
 		t.Fatal("the fresh login left no row")
 	}
-	r.sessions.mu.Lock()
-	row.ExpiresAt = time.Now().Add(-time.Minute)
-	r.sessions.rows[hash] = row
-	r.sessions.mu.Unlock()
+	if _, err := r.pg.DB().Exec(`UPDATE console_sessions SET expires_at = now() - interval '1 minute' WHERE id_hash = $1`, hash); err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.AddCookie(ck)
 	s, err := r.c.session(req)
@@ -157,7 +103,7 @@ func TestExpiredSessionRowIsRefusedAndDeleted(t *testing.T) {
 	if s != nil {
 		t.Fatal("an expired row answered a session")
 	}
-	if _, ok := r.sessions.row(hash); ok {
+	if _, ok := r.sessionRow(t, hash); ok {
 		t.Fatal("the expired row stayed after its read")
 	}
 	if rec := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck); rec.Code != http.StatusSeeOther {
@@ -170,9 +116,9 @@ func TestSessionRowHoldsTheHashNotTheIDAndNoClearToken(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	sum := sha256.Sum256([]byte(ck.Value))
 	hash := hex.EncodeToString(sum[:])
-	row, ok := r.sessions.row(hash)
+	row, ok := r.sessionRow(t, hash)
 	if !ok {
-		t.Fatalf("no row under the SHA-256 hex of the cookie: the table has %d rows", len(r.sessions.rows))
+		t.Fatalf("no row under the SHA-256 hex of the cookie: the table has %d rows", r.sessionRows(t))
 	}
 	if row.IDHash != hash {
 		t.Errorf("id_hash = %q, want %q", row.IDHash, hash)
@@ -212,10 +158,11 @@ func TestAStoreFailureKeepsTheLogin(t *testing.T) {
 	t.Cleanup(func() { heartbeat = was })
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
+	spy := r.spySessions()
 	failOnce := func() {
-		r.sessions.mu.Lock()
-		r.sessions.fail = 1
-		r.sessions.mu.Unlock()
+		spy.mu.Lock()
+		spy.fail = 1
+		spy.mu.Unlock()
 	}
 	failOnce()
 	if rec := r.do(httptest.NewRequest(http.MethodGet, "/tasks/new", nil), ck); rec.Code != http.StatusServiceUnavailable {
@@ -224,7 +171,7 @@ func TestAStoreFailureKeepsTheLogin(t *testing.T) {
 	if rec := r.do(httptest.NewRequest(http.MethodGet, "/tasks/new", nil), ck); rec.Code != http.StatusOK {
 		t.Fatalf("GET /tasks/new after the failure = %d, want 200", rec.Code)
 	}
-	if _, ok := r.sessions.row(sessionIDHash(ck.Value)); !ok {
+	if _, ok := r.sessionRow(t, sessionIDHash(ck.Value)); !ok {
 		t.Fatal("the failed read deleted the row")
 	}
 	_, br := streamOf(t, r, "")
@@ -243,9 +190,9 @@ func TestAStoreFailureKeepsTheLogin(t *testing.T) {
 			t.Fatalf("after a failed session read the stream sent %q", got)
 		}
 	}
-	r.sessions.mu.Lock()
-	left := r.sessions.fail
-	r.sessions.mu.Unlock()
+	spy.mu.Lock()
+	left := spy.fail
+	spy.mu.Unlock()
 	if left != 0 {
 		t.Fatal("no heartbeat read the session while the store failed")
 	}

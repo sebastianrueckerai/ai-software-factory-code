@@ -52,7 +52,7 @@ func planbSwitched(t *testing.T, w *world, r *planbRun, coded *atomic.Int32, wan
 	if got := w.planbFinal("t-card"); got != "done: plan revision 2 filed 4 cards" {
 		t.Errorf("final %q, want the plan's revision 2 filed with 4 cards", got)
 	}
-	steps := w.planbSteps("t-card", "to_plan")
+	steps := w.stepsOf("t-card", "to_plan")
 	if len(steps) != 1 || steps[0]["reason"] != "too big" {
 		t.Errorf("to_plan steps %v, want one with the reason too big", steps)
 	}

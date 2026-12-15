@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // pass runs one pass and keeps its error: a pass under a fault may fail.
@@ -147,8 +149,8 @@ func (c *counter) fault(req *http.Request) bool {
 // Whichever single call of the freeze's whole life fails once, a store write or read or a Forgejo
 // request, the watcher's later passes bring the cards to the state a run with no failure leaves: the same
 // faces, issue states, comments and asks. The faults are the first, second, middle and last call of each
-// store method and each kind of Forgejo request that the clean run made. An exception is a fault whose
-// effect is a fact of the world and no lost step, listed with its reason.
+// store method and each kind of Forgejo request that the clean run made, run side by side on eight
+// databases.
 func TestAFreezeIsAsWhenEveryCallOfItsLifeCanFailOnce(t *testing.T) {
 	clean := newRig(t, "sf/acme", "sf/other")
 	cnt := &counter{seen: map[string]int{}}
@@ -180,7 +182,6 @@ func TestAFreezeIsAsWhenEveryCallOfItsLifeCanFailOnce(t *testing.T) {
 		}
 	}
 
-	var ran, fired int
 	pick := func(n int) []int {
 		var out []int
 		for _, k := range []int{1, 2, (n + 1) / 2, n} {
@@ -190,39 +191,63 @@ func TestAFreezeIsAsWhenEveryCallOfItsLifeCanFailOnce(t *testing.T) {
 		}
 		return out
 	}
-	diverged := func(t *testing.T, what string, r *rig, hit bool) {
-		ran++
-		if hit {
-			fired++
-		}
-		r.settle()
-		if got := r.snapshot(); got != want {
-			t.Errorf("%s: the cards after the fault differ from a run with none:\nwant\n%s\ngot\n%s", what, want, got)
-		}
+	// a fault arms one failure on r and says, after the lifecycle, whether it was reached
+	type fault struct {
+		what string
+		arm  func(r *rig) func() bool
 	}
+	var faults []fault
 	for op, n := range storeCalls {
 		for _, k := range pick(n) {
-			what := fmt.Sprintf("store %s call %d of %d", op, k, n)
-			t.Run(what, func(t *testing.T) {
-				r := newRig(t, "sf/acme", "sf/other")
+			faults = append(faults, fault{fmt.Sprintf("store %s call %d of %d", op, k, n), func(r *rig) func() bool {
 				r.flaky.failAt(op, k)
-				r.lifecycle()
-				diverged(t, what, r, r.flaky.fired > 0)
-			})
+				return func() bool { return r.flaky.fired > 0 }
+			}})
 		}
 	}
 	for kind, n := range requests {
 		for _, k := range pick(n) {
-			what := fmt.Sprintf("forgejo %s request %d of %d", kind, k, n)
-			t.Run(what, func(t *testing.T) {
-				r := newRig(t, "sf/acme", "sf/other")
+			faults = append(faults, fault{fmt.Sprintf("forgejo %s request %d of %d", kind, k, n), func(r *rig) func() bool {
 				c := &counter{seen: map[string]int{}, shape: kind, n: k}
 				r.fault.set(500, c.fault)
-				r.lifecycle()
-				diverged(t, what, r, c.seen[kind] >= k)
-			})
+				return func() bool { return c.seen[kind] >= k }
+			}})
 		}
 	}
+	work := make(chan fault, len(faults))
+	for _, f := range faults {
+		work <- f
+	}
+	close(work)
+
+	var mu sync.Mutex
+	var ran, fired int
+	t.Run("faults", func(t *testing.T) {
+		for db := range 8 {
+			t.Run(fmt.Sprint("db", db), func(t *testing.T) {
+				t.Parallel()
+				s := factorydtest.Store(t, fmt.Sprint("freezefault", db))
+				for f := range work {
+					t.Run(f.what, func(t *testing.T) {
+						schematest.Empty(t, fmt.Sprint("freezefault", db))
+						r := rigOn(t, s, "sf/acme", "sf/other")
+						hit := f.arm(r)
+						r.lifecycle()
+						mu.Lock()
+						ran++
+						if hit() {
+							fired++
+						}
+						mu.Unlock()
+						r.settle()
+						if got := r.snapshot(); got != want {
+							t.Errorf("%s: the cards after the fault differ from a run with none:\nwant\n%s\ngot\n%s", f.what, want, got)
+						}
+					})
+				}
+			})
+		}
+	})
 	if fired*10 < ran*8 {
 		t.Errorf("the fault was reached in %d of %d runs, want at least 80%%: the clean run's calls are not the faulted runs'", fired, ran)
 	}

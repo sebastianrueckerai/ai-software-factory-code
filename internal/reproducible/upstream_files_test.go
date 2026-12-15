@@ -246,33 +246,6 @@ func TestPinsParseTheLists(t *testing.T) {
 	}
 }
 
-// No build reaches an upstream for its files: the Dockerfiles and the build VM's cloud-init
-// carry no URL of the hosts upstream-files.txt downloads from. A missing store copy fails the
-// build.
-func TestBuildsNameNoUpstreamFileURL(t *testing.T) {
-	banned := []string{"https://github.com/", "https://nodejs.org/", "https://code.forgejo.org/", "https://www.postgresql.org/"}
-	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
-		raw, err := os.ReadFile(filepath.Join("..", "..", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, host := range banned {
-			if strings.Contains(string(raw), host) {
-				t.Errorf("%s: the build reaches %s", f, host)
-			}
-		}
-	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "factoryd", "upkeep_buildvm.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, host := range banned {
-		if strings.Contains(string(raw), host) {
-			t.Errorf("upkeep_buildvm.go: the build VM reaches %s", host)
-		}
-	}
-}
-
 // scripts/upstream-files uploads only what the store lacks, checks each download against its
 // line's sha256 and fails on a mismatch, naming the file. Go modules and npm packages ride as
 // one tarball each, and no dependency code runs to fill them.

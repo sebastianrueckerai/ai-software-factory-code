@@ -16,7 +16,7 @@ import (
 // frees its slot. A card has one watcher: a second human's watch of it is
 // refused naming the watcher, while the watcher's own moves to a new thread.
 func TestAProjectHoldsSixteenWatchesAndTimersAndACardOneWatcher(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
+	r := wakeNewRig(t, nil)
 	for i := range 8 {
 		if err := r.s.AddChatWatch(t.Context(), "sf/wake", "sebastian", 1, fmt.Sprintf("t-%d", i)); err != nil {
 			t.Fatal(err)
@@ -87,7 +87,7 @@ func (f wakeFailingCursor) WakeCursor(ctx context.Context, repository string) (i
 // One project's failing pass holds only that project back: the sweep logs its
 // error and the other projects' timers still fire.
 func TestOneProjectsFailingPassHoldsOnlyThatProjectBack(t *testing.T) {
-	r := wakeNewRig(t, "wake", map[string]policy.ProjectConfig{
+	r := wakeNewRig(t, map[string]policy.ProjectConfig{
 		"one": {Repository: "sf/one", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
 		"two": {Repository: "sf/two", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
 	})

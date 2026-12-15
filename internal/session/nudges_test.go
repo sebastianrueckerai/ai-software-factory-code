@@ -2,18 +2,12 @@ package session_test
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"go.temporal.io/sdk/log"
-	"go.temporal.io/sdk/testsuite"
 )
 
 // A human's chat message reaches the session that is running: the worker
@@ -24,35 +18,20 @@ func TestAHumanMessageReachesTheRunningSession(t *testing.T) {
 	w := newWorld(t)
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
-	// the session runs and never ends on its own: its log stays quiet, so
-	// it is live while the message arrives
+	// the session is live while the message arrives, and ends after it
 	logs := commands(0, 2)
 	var msgErr error
-	synctest.Test(w.t, func(t *testing.T) {
-		done := make(chan struct{})
-		defer close(done)
-		go w.runPod(t, done, "t1", []string{logs})
-		var suite testsuite.WorkflowTestSuite
-		suite.SetLogger(log.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
-		env := suite.NewTestActivityEnvironment()
-		w.runner.RegisterActivities(env)
-		go func() {
-			// the worker's brief push is the session's live signal
-			for i := 0; i < 60000; i++ {
-				if len(w.worker.Briefs()) > 0 {
-					break
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			msgErr = w.runner.MessageSession(context.Background(), "t1", "sebastian", "also fix the lint error")
-		}()
-		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"})
-		if execErr == nil {
-			var res factoryd.SessionResult
-			_ = val.Get(&res)
+	if _, err := w.drive(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, func() error {
+		// the worker's brief push is the session's live signal
+		if err := waitBrief(w); err != nil {
+			return err
 		}
-		_ = execErr
-	})
+		msgErr = w.runner.MessageSession(context.Background(), "t1", "sebastian", "also fix the lint error")
+		w.moreLog("t1", resultLine(true, "done")+"\n")
+		return nil
+	}, logs); err != nil {
+		t.Fatalf("RunSession: %v", err)
+	}
 	if msgErr != nil {
 		t.Fatalf("MessageSession: %v", msgErr)
 	}

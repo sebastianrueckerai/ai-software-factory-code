@@ -133,7 +133,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 				return finals, nil
 			}, workflow.RegisterOptions{Name: "FrozenCards"})
 
-			// the member logs in once the freeze card stands, Retry now an
+			// the human logs in once the freeze card stands, Retry now an
 			// answer of its ask
 			var ck *http.Cookie
 			var csrf string

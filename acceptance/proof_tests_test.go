@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	workerharness "github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -100,7 +101,7 @@ const proofGitBase = "http://forgejo.forgejo.svc.cluster.local:3000"
 // proofRunner wires the real Runner over the real store, its timeline
 // recording beside it, the scripted Forgejo and the completion of
 // production, over the kube the test hands it.
-func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *accObjects, kube kube.Kube) *factoryd.Runner {
+func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *stubObjects, kube kube.Kube) *factoryd.Runner {
 	t.Helper()
 	version := proofPolicy(t)
 	litellm := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,20 +109,11 @@ func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *accObjec
 			_, _ = w.Write([]byte(`{"keys":[],"total_pages":0}`))
 		}
 	}))
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-", WorkerImage: "reg/worker@sha256:abc",
-		SandboxBaseImage: "reg/sandbox-base@sha256:bcd", RegistryHost: "store.test", FactoryNamespace: "factory",
-		GatewayURL: "http://gateway.factory.svc.cluster.local:8081", GitBaseURL: proofGitBase,
-		Models:       factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens: 8192, HeadroomTokens: 16384, ChecksPoll: time.Millisecond,
-		EgressCanary: "example.com:443", EgressDirectIP: "192.0.2.7:443",
-		Supervisor:    factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Policy:        func() policy.Version { return version },
-		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil },
-		Leases:        accLeases{}, Gates: &factoryd.GateWatch{}, Workflows: accWorkflows{},
-		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
-		Timeline:    &factoryd.Timeline{Objects: objects, Events: s, Store: s},
-	}
+	cfg := factorydtest.Config(func() policy.Version { return version })
+	cfg.GitBaseURL = proofGitBase
+	cfg.ChecksPoll = time.Millisecond
+	cfg.Workflows = &acceptanceWorkflows{}
+	cfg.Timeline = &factoryd.Timeline{Objects: objects, Events: s, Store: s}
 	forgejo := &forge.Forgejo{BaseURL: fj, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	completion := &factoryd.Completion{Store: s, Forgejo: forgejo,
 		LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm, MasterKey: "mk"}}
@@ -303,7 +295,7 @@ func TestGateRunsCarriedTest(t *testing.T) {
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			s, db := accReceiptStore(t, fmt.Sprintf("gate_carried_%d", i))
+			s, db := accStore(t, fmt.Sprintf("gate_carried_%d", i))
 			seedProofPlan(ctx, t, s)
 			if _, err := db.ExecContext(ctx, `UPDATE tasks SET status = 'in-review', finished_at = NULL WHERE id = 't-int'`); err != nil {
 				t.Fatal(err)
@@ -311,7 +303,7 @@ func TestGateRunsCarriedTest(t *testing.T) {
 			kube := &proofKube{log: proofPodLog(t, workerharness.ProofRun{ID: "door_open", Started: true,
 				Exit: tc.exit, Report: proofJunit(t, tc.report)})}
 			fj := &proofForgejo{}
-			r := proofRunner(t, s, serve(t, fj), &accObjects{files: map[string][]byte{}}, kube)
+			r := proofRunner(t, s, serve(t, fj), &stubObjects{}, kube)
 			worker := &proofWorker{}
 			worker.start(t, r)
 			res, err := r.GateCriteria(ctx, "t-int", 9, "c1", "")

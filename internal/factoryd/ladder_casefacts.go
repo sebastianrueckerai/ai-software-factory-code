@@ -783,7 +783,7 @@ func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t kernel.Task
 // monthFacts sets f's MonthLeftEUR from the headroom the gateway admits
 // card t's calls against under v.
 func (r *ladder) monthFacts(ctx context.Context, v policy.Version, t kernel.Task, f *CaseFacts) error {
-	_, free, err := r.store.Free(ctx, capsRequest(v, t))
+	_, free, err := r.store.Free(ctx, capsRequest(v, t), r.Clock())
 	if err == nil {
 		f.MonthLeftEUR = min(free.Project, free.Month)
 	}

@@ -16,11 +16,10 @@ const briefPlanID = "t-plan"
 // spec confirmed. Its repository and its documents repository sit on the world's Forgejo.
 type briefPlanner struct {
 	*digestWorld
-	filedParts bool
 }
 
-// briefNewPlanner builds the planner world; docs are the files of the documents repository.
-func briefNewPlanner(t *testing.T, docs map[string]string) *briefPlanner {
+// briefNewPlanner builds the planner world.
+func briefNewPlanner(t *testing.T) *briefPlanner {
 	t.Helper()
 	g := bareDigest(t, 0)
 	g.setTree(func(tr *policy.Tree) {
@@ -28,7 +27,7 @@ func briefNewPlanner(t *testing.T, docs map[string]string) *briefPlanner {
 	})
 	g.fj.AddOrg("sf", g.fj.BotUser)
 	g.fj.AddRepo("sf/plans", map[string]string{"README.md": "plans\n"})
-	g.fj.AddRepo("sf/docs", docs)
+	g.fj.AddRepo("sf/docs", nil)
 	briefLabels(g, "plans")
 	briefDependencies(g)
 	g.fj.AddIssue("sf/plans", "alice", "Link shortener", "Build a link shortener.")
@@ -83,48 +82,22 @@ func briefPart(t *testing.T, step string, p factoryd.Plan) json.RawMessage {
 	return out
 }
 
-// file files plan p through the first run's three steps; a second call files the cards again, as the run's next try does,
-// since the spec and the criteria are held. It answers the findings of the first refusal, or the stored revision.
-func (p *briefPlanner) file(plan factoryd.Plan) factoryd.PlanResult {
+// filePlanCard files the test plan with its links-api card under brief b through the first run's three steps, as
+// the planner does: the findings of a refusal, else the card the plan's first revision files.
+func (p *briefPlanner) filePlanCard(b factoryd.BriefText) (string, kernel.Task) {
 	p.t.Helper()
-	steps := []string{"planner-cards"}
-	if !p.filedParts {
-		steps = []string{"planner-spec", "planner-criteria", "planner-cards"}
-		p.filedParts = true
-	}
+	plan := briefPlan()
+	c := &plan.Cards[1]
+	c.Title, c.Why, c.Summary = b.Title, b.Why, b.Summary
 	var res factoryd.PlanResult
-	for _, step := range steps {
+	for _, step := range []string{"planner-spec", "planner-criteria", "planner-cards"} {
 		var err error
 		if res, err = p.r.FilePart(p.t.Context(), briefPlanID, step, briefPart(p.t, step, plan)); err != nil {
 			p.t.Fatalf("%s: %v", step, err)
 		}
 		if len(res.Findings) > 0 {
-			return res
+			return strings.Join(res.Findings, "\n"), kernel.Task{}
 		}
-	}
-	return res
-}
-
-// briefWithBrief is the test plan with its links-api card under brief b.
-func briefWithBrief(b factoryd.BriefText) factoryd.Plan {
-	pl := briefPlan()
-	c := &pl.Cards[1]
-	c.Title, c.Why, c.Summary = b.Title, b.Why, b.Summary
-	return pl
-}
-
-// filePlanCard files the plan with its links-api card under brief b, as the planner's cards filing does: the findings
-// of a refusal, else the card the plan's first revision files.
-func (p *briefPlanner) filePlanCard(b factoryd.BriefText) (string, kernel.Task) {
-	p.t.Helper()
-	return p.fileCard(briefWithBrief(b))
-}
-
-func (p *briefPlanner) fileCard(plan factoryd.Plan) (string, kernel.Task) {
-	p.t.Helper()
-	res := p.file(plan)
-	if res.Revision == 0 {
-		return strings.Join(res.Findings, "\n"), kernel.Task{}
 	}
 	if res.Gate {
 		if _, _, err := p.pg.PutPlanConfirmation(p.t.Context(), briefPlanID, res.Revision, factoryd.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {

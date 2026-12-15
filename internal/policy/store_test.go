@@ -151,7 +151,7 @@ func TestHolds(t *testing.T) {
 	req := policy.HoldRequest{TaskID: "a", Kind: policy.KindModel, Ref: "small", Bytes: 1000, Price: testPrice, DayEUR: 20, MonthEUR: 50, ProjectEUR: inf}
 
 	// task a: 0.01 free; 1000 input tokens cost 0.001, 0.009 buys 2250 output tokens
-	h, err := policy.TakeHold(ctx, db, req)
+	h, err := policy.TakeHold(ctx, db, req, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestHolds(t *testing.T) {
 	}
 	// the hold takes all of a's headroom: the next call is refused
 	var r *policy.Refusal
-	if _, err := policy.TakeHold(ctx, db, req); !errors.As(err, &r) || r.Decision != "refused_budget" {
+	if _, err := policy.TakeHold(ctx, db, req, time.Now()); !errors.As(err, &r) || r.Decision != "refused_budget" {
 		t.Fatalf("second hold = %v, want refused_budget", err)
 	}
 	// released at its real cost, the rest is free again
@@ -174,7 +174,7 @@ func TestHolds(t *testing.T) {
 		t.Fatalf("second release = (%+v, %v), want spent unchanged at 0.014, nothing booked", b, err)
 	}
 	// 0.006 free: 0.005 after the input buys 1250 tokens
-	h2, err := policy.TakeHold(ctx, db, req)
+	h2, err := policy.TakeHold(ctx, db, req, time.Now())
 	if err != nil || h2.MaxOut != 1250 {
 		t.Fatalf("hold after release = (%+v, %v), want 1250 tokens", h2, err)
 	}
@@ -192,11 +192,11 @@ func TestHolds(t *testing.T) {
 	bReq := req
 	bReq.TaskID, bReq.DayEUR = "b", 0.01
 	bReq.Bytes = 0
-	if _, err := policy.TakeHold(ctx, db, bReq); !errors.As(err, &r) || r.Decision != "refused_day_cap" {
+	if _, err := policy.TakeHold(ctx, db, bReq, time.Now()); !errors.As(err, &r) || r.Decision != "refused_day_cap" {
 		t.Fatalf("hold under a full day = %v, want refused_day_cap", err)
 	}
 	bReq.DayEUR = 0.02 // 0.01 free today: 2500 tokens
-	hb, err := policy.TakeHold(ctx, db, bReq)
+	hb, err := policy.TakeHold(ctx, db, bReq, time.Now())
 	if err != nil || hb.MaxOut != 2500 {
 		t.Fatalf("day-bound hold = (%+v, %v), want 2500 tokens", hb, err)
 	}
@@ -234,7 +234,7 @@ func TestHolds(t *testing.T) {
 	}
 	// a cost that is not a finite non-negative number books the hold
 	for _, bad := range []float64{math.NaN(), math.Inf(1), -0.5} {
-		h, err := policy.TakeHold(ctx, db, policy.HoldRequest{TaskID: "b", Kind: policy.KindModel, Ref: "z", Price: testPrice, WantOut: 1000, DayEUR: 20, MonthEUR: 50, ProjectEUR: inf})
+		h, err := policy.TakeHold(ctx, db, policy.HoldRequest{TaskID: "b", Kind: policy.KindModel, Ref: "z", Price: testPrice, WantOut: 1000, DayEUR: 20, MonthEUR: 50, ProjectEUR: inf}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -317,16 +317,16 @@ func TestToolHolds(t *testing.T) {
 	req := policy.HoldRequest{TaskID: "a", Kind: policy.KindTool, Ref: policy.ToolWebScrape, EUR: 0.02, DayEUR: 20, MonthEUR: 50, ProjectEUR: inf,
 		Cap: policy.ToolCap{MaxRequests: 2, MaxEUR: 0.05}}
 	var r *policy.Refusal
-	h1, err := policy.TakeHold(ctx, db, req)
+	h1, err := policy.TakeHold(ctx, db, req, time.Now())
 	if err != nil || h1.EUR != 0.02 {
 		t.Fatalf("first hold = (%+v, %v)", h1, err)
 	}
 	// the open hold counts: a second request fits, a third does not
-	h2, err := policy.TakeHold(ctx, db, req)
+	h2, err := policy.TakeHold(ctx, db, req, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := policy.TakeHold(ctx, db, req); !errors.As(err, &r) || r.Decision != "refused_tool_requests" {
+	if _, err := policy.TakeHold(ctx, db, req, time.Now()); !errors.As(err, &r) || r.Decision != "refused_tool_requests" {
 		t.Fatalf("third hold = %v, want refused_tool_requests", err)
 	}
 	// a free call still books a row: it was a request
@@ -337,19 +337,19 @@ func TestToolHolds(t *testing.T) {
 	if _, err := policy.ReleaseHold(ctx, db, h2, &cost, policy.Usage{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := policy.TakeHold(ctx, db, req); !errors.As(err, &r) || r.Decision != "refused_tool_requests" {
+	if _, err := policy.TakeHold(ctx, db, req, time.Now()); !errors.As(err, &r) || r.Decision != "refused_tool_requests" {
 		t.Fatalf("hold after two booked requests = %v, want refused_tool_requests", err)
 	}
 	// euros: 0.005 used, 0.02 + 0.02 more fit 0.05, a third 0.02 does not
 	req.Cap.MaxRequests = 10
-	h3, err := policy.TakeHold(ctx, db, req)
+	h3, err := policy.TakeHold(ctx, db, req, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := policy.TakeHold(ctx, db, req); err != nil {
+	if _, err := policy.TakeHold(ctx, db, req, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := policy.TakeHold(ctx, db, req); !errors.As(err, &r) || r.Decision != "refused_tool_eur" {
+	if _, err := policy.TakeHold(ctx, db, req, time.Now()); !errors.As(err, &r) || r.Decision != "refused_tool_eur" {
 		t.Fatalf("hold past 0.05 EUR = %v, want refused_tool_eur", err)
 	}
 	// an unknown cost books the hold; the caps count it
@@ -359,18 +359,18 @@ func TestToolHolds(t *testing.T) {
 	// another tool has its own caps
 	other := req
 	other.Ref = policy.ToolWebSearch
-	if _, err := policy.TakeHold(ctx, db, other); err != nil {
+	if _, err := policy.TakeHold(ctx, db, other, time.Now()); err != nil {
 		t.Fatalf("web_search hold = %v", err)
 	}
 	// task headroom: 0.1 - 0.025 spent - 0.04 held = 0.035; 0.04 does not fit
 	big := req
 	big.Ref, big.EUR, big.Cap = policy.ToolReplicate, 0.04, policy.ToolCap{MaxRequests: 5, MaxEUR: 1}
-	if _, err := policy.TakeHold(ctx, db, big); !errors.As(err, &r) || r.Decision != "refused_budget" {
+	if _, err := policy.TakeHold(ctx, db, big, time.Now()); !errors.As(err, &r) || r.Decision != "refused_budget" {
 		t.Fatalf("hold past the task headroom = %v, want refused_budget", err)
 	}
 	// the day: 0.025 booked, 0.04 held; a day cap of 0.1 leaves b 0.035
 	big.TaskID, big.DayEUR = "b", 0.1
-	if _, err := policy.TakeHold(ctx, db, big); !errors.As(err, &r) || r.Decision != "refused_day_cap" {
+	if _, err := policy.TakeHold(ctx, db, big, time.Now()); !errors.As(err, &r) || r.Decision != "refused_day_cap" {
 		t.Fatalf("hold past the day = %v, want refused_day_cap", err)
 	}
 	var rows []string
@@ -418,7 +418,7 @@ func TestHoldsConcurrent(t *testing.T) {
 				go func() {
 					defer wg.Done()
 					task := []string{"a", "b"}[i%2]
-					_, err := policy.TakeHold(ctx, db, policy.HoldRequest{TaskID: task, Kind: policy.KindModel, Ref: "m", Price: testPrice, WantOut: 2000, DayEUR: tc.dayEUR, MonthEUR: tc.monthEUR, ProjectEUR: inf})
+					_, err := policy.TakeHold(ctx, db, policy.HoldRequest{TaskID: task, Kind: policy.KindModel, Ref: "m", Price: testPrice, WantOut: 2000, DayEUR: tc.dayEUR, MonthEUR: tc.monthEUR, ProjectEUR: inf}, time.Now())
 					mu.Lock()
 					defer mu.Unlock()
 					var r *policy.Refusal
@@ -462,7 +462,7 @@ func TestProjectCapBoundsHeadroom(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback()
-		f, err := policy.FreeHeadroom(ctx, tx, r)
+		f, err := policy.FreeHeadroom(ctx, tx, r, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -478,21 +478,21 @@ func TestProjectCapBoundsHeadroom(t *testing.T) {
 		t.Fatalf("a's free headroom = (%g, %s), want 0.10 bound by the project's cap", got, bound)
 	}
 	var r *policy.Refusal
-	if _, err := policy.TakeHold(ctx, db, tool); !errors.As(err, &r) || r.Decision != policy.RefusedProjectCap ||
+	if _, err := policy.TakeHold(ctx, db, tool, time.Now()); !errors.As(err, &r) || r.Decision != policy.RefusedProjectCap ||
 		r.Reason != "web_scrape: worst case 0.20 EUR exceeds the free headroom 0.10 EUR by 0.10 EUR (task 2.00, day 19.10, month 49.10, project 0.10); "+
 			"the tool call's worst case exceeds the project's remaining month headroom (budget.month_eur in projects/p.yaml), and only a human resets its count in the console's status panel or raises it by a commit" {
 		t.Fatalf("a's call with a worst case of 0.20 = %v, want refused_project_cap", err)
 	}
 	other := tool
 	other.TaskID, other.Project, other.ProjectEUR = "b", "", inf
-	h, err := policy.TakeHold(ctx, db, other)
+	h, err := policy.TakeHold(ctx, db, other, time.Now())
 	if err != nil || !near(h.EUR, 0.2) {
 		t.Fatalf("b's call = (%+v, %v), want 0.20 held", h, err)
 	}
 	// o's hold counts against p/p's cap, b's (q/q) only against the day and
 	// month: 1000 input tokens and 1024 output tokens hold 0.005096
 	model := policy.HoldRequest{TaskID: "o", Kind: policy.KindModel, Ref: "m", Bytes: 1000, Price: testPrice, WantOut: 1024, DayEUR: 20, MonthEUR: 50, Project: "p", ProjectEUR: 1}
-	h, err = policy.TakeHold(ctx, db, model)
+	h, err = policy.TakeHold(ctx, db, model, time.Now())
 	if err != nil || h.MaxOut != 1024 || !near(h.EUR, 0.005096) {
 		t.Fatalf("o's hold = (%+v, %v), want 1024 tokens, 0.005096 EUR", h, err)
 	}
@@ -501,45 +501,52 @@ func TestProjectCapBoundsHeadroom(t *testing.T) {
 	}
 	// a cap of 0.90 is spent: a's model call is refused
 	model.TaskID, model.ProjectEUR = "a", 0.9
-	if _, err := policy.TakeHold(ctx, db, model); !errors.As(err, &r) || r.Decision != policy.RefusedProjectCap ||
+	if _, err := policy.TakeHold(ctx, db, model, time.Now()); !errors.As(err, &r) || r.Decision != policy.RefusedProjectCap ||
 		!strings.HasSuffix(r.Reason, "; the project cap budget.month_eur in projects/p.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit") {
 		t.Fatalf("a's model call under a spent cap = %v, want refused_project_cap naming projects/p.yaml", err)
 	}
 }
 
 // The day is UTC whatever the session's zone: spend booked on the session's local
-// date, a day off UTC's, does not count for today.
+// date, a day off UTC's, does not count for today, at the day's first instant and at
+// its last.
 func TestHeadroomIsUTC(t *testing.T) {
-	testDB(t)
-	today := time.Now().UTC()
-	zone, local := "Etc/GMT+12", today.AddDate(0, 0, -1) // UTC-12
-	if today.Hour() >= 12 {
-		zone, local = "Etc/GMT-14", today.AddDate(0, 0, 1) // UTC+14
-	}
-	u, err := url.Parse(schematest.DSN(t, "policy"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := u.Query()
-	q.Set("timezone", zone)
-	u.RawQuery = q.Encode()
-	db, err := sql.Open("pgx", u.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	ctx := context.Background()
-	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status) VALUES ('z', 5, 0, 'running')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ('other', $1, 'model', 'x', 30), ('today', $2, 'model', 'x', 0.04)`,
-		local.Format(time.DateOnly), today.Format(time.DateOnly)); err != nil {
-		t.Fatal(err)
-	}
-	// a day cap of 1 leaves 0.96, 240,000 output tokens at 4e-6
-	h, err := policy.TakeHold(ctx, db, policy.HoldRequest{TaskID: "z", Kind: policy.KindModel, Ref: "m", Price: testPrice, DayEUR: 1, MonthEUR: 1000, ProjectEUR: inf})
-	if err != nil || h.MaxOut != 240000 || !near(h.EUR, 0.96) {
-		t.Fatalf("hold in session zone %s = (%+v, %v), want 240000 tokens, the UTC day's free 0.96", zone, h, err)
+	for _, tc := range []struct {
+		zone       string
+		today      time.Time
+		localDelta int
+	}{
+		{"Etc/GMT+12", time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), -1},            // UTC-12, the month's turn
+		{"Etc/GMT-14", time.Date(2026, 3, 14, 23, 59, 59, 999999000, time.UTC), 1}, // UTC+14
+	} {
+		t.Run(tc.zone, func(t *testing.T) {
+			testDB(t)
+			u, err := url.Parse(schematest.DSN(t, "policy"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			q := u.Query()
+			q.Set("timezone", tc.zone)
+			u.RawQuery = q.Encode()
+			db, err := sql.Open("pgx", u.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			ctx := context.Background()
+			if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status) VALUES ('z', 5, 0, 'running')`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.ExecContext(ctx, `INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ('other', $1, 'model', 'x', 30), ('today', $2, 'model', 'x', 0.04)`,
+				tc.today.AddDate(0, 0, tc.localDelta).Format(time.DateOnly), tc.today.Format(time.DateOnly)); err != nil {
+				t.Fatal(err)
+			}
+			// a day cap of 1 leaves 0.96, 240,000 output tokens at 4e-6
+			h, err := policy.TakeHold(ctx, db, policy.HoldRequest{TaskID: "z", Kind: policy.KindModel, Ref: "m", Price: testPrice, DayEUR: 1, MonthEUR: 1000, ProjectEUR: inf}, tc.today)
+			if err != nil || h.MaxOut != 240000 || !near(h.EUR, 0.96) {
+				t.Fatalf("hold at %s in session zone %s = (%+v, %v), want 240000 tokens, the UTC day's free 0.96", tc.today, tc.zone, h, err)
+			}
+		})
 	}
 }
 
@@ -557,7 +564,7 @@ func TestHoldsForTheCallsOnADoneTask(t *testing.T) {
 	}
 	take := func(task, ref, session string) error {
 		_, err := policy.TakeHold(ctx, db, policy.HoldRequest{TaskID: task, Kind: policy.KindModel, Ref: ref, Session: session, Bytes: 10, Price: testPrice,
-			DayEUR: 20, MonthEUR: 50, ProjectEUR: inf})
+			DayEUR: 20, MonthEUR: 50, ProjectEUR: inf}, time.Now())
 		return err
 	}
 	settled := func(task string) bool {
@@ -643,16 +650,9 @@ func TestSweepWritesAnAuditRowPerHold(t *testing.T) {
 	}
 }
 
-// dayClock is now, UTC. It skips a test that books minutes around now
-// when those minutes could fall on another UTC day.
-func dayClock(t *testing.T) time.Time {
-	t.Helper()
-	now := time.Now().UTC()
-	if m := now.Hour()*60 + now.Minute(); m < 10 || m > 24*60-15 {
-		t.Skip("too close to the UTC day's turn")
-	}
-	return now
-}
+// press is the instant the reset tests press at: noon UTC, with room on
+// its day before and after.
+var press = time.Date(2026, 3, 14, 12, 0, 0, 0, time.UTC)
 
 // book writes a model row of eur for task, booked at at on its UTC day.
 func book(t *testing.T, db *sql.DB, task string, at time.Time, eur string) {
@@ -677,36 +677,36 @@ func settle(t *testing.T, db *sql.DB, task string, finished, at time.Time, eur s
 	}
 }
 
-// resetCap is sebastian's press on cap's count as it stands now: it saw
+// resetCap is sebastian's press on cap's count as it stands at at: it saw
 // the cap's newest reset of the period.
-func resetCap(t *testing.T, db *sql.DB, cap, repository string) policy.CapReset {
+func resetCap(t *testing.T, db *sql.DB, cap, repository string, at time.Time) policy.CapReset {
 	t.Helper()
 	ctx := context.Background()
 	var seen int64
-	if n, err := policy.NewestCapReset(ctx, db, cap, repository, time.Now()); err != nil {
+	if n, err := policy.NewestCapReset(ctx, db, cap, repository, at); err != nil {
 		t.Fatal(err)
 	} else if n != nil {
 		seen = n.ID
 	}
-	r, err := policy.ResetCap(ctx, db, cap, repository, "sebastian", seen)
+	r, err := policy.ResetCap(ctx, db, cap, repository, "sebastian", seen, at)
 	if err != nil {
 		t.Fatalf("reset %s %q: %v", cap, repository, err)
 	}
 	return r
 }
 
-func enforcedNow(t *testing.T, db *sql.DB) policy.Enforced {
+func enforcedAt(t *testing.T, db *sql.DB, at time.Time) policy.Enforced {
 	t.Helper()
-	e, err := policy.LedgerEnforced(context.Background(), db, time.Now())
+	e, err := policy.LedgerEnforced(context.Background(), db, at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return e
 }
 
-func readFree(t *testing.T, db *sql.DB, r policy.HoldRequest) policy.Free {
+func readFree(t *testing.T, db *sql.DB, r policy.HoldRequest, at time.Time) policy.Free {
 	t.Helper()
-	_, f, err := policy.ReadFree(context.Background(), db, r)
+	_, f, err := policy.ReadFree(context.Background(), db, r, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -726,24 +726,47 @@ func runningTasks(t *testing.T, db *sql.DB, repositories map[string]string) {
 // the whole day. Spend booked after the press forms the new count.
 func TestResetRestartsTheDayCount(t *testing.T) {
 	db := testDB(t)
-	now := dayClock(t)
 	runningTasks(t, db, map[string]string{"t": ""})
-	book(t, db, "t", now.Add(-3*time.Minute), "12.00")
-	book(t, db, "t", now.Add(-2*time.Minute), "7.62")
-	r := resetCap(t, db, policy.CapDay, "")
-	if r.ID == 0 || r.Cap != policy.CapDay || r.Repository != "" || r.At.Before(now.Add(-time.Second)) || r.Login != "sebastian" || !near(r.BeforeEUR, 19.62) {
-		t.Fatalf("reset = %+v, want the day's by sebastian, 19.62 EUR before", r)
+	book(t, db, "t", press.Add(-2*time.Hour), "12.00")
+	book(t, db, "t", press.Add(-time.Hour), "7.62")
+	r := resetCap(t, db, policy.CapDay, "", press)
+	if r.ID == 0 || r.Cap != policy.CapDay || r.Repository != "" || !r.At.Equal(press) || r.Login != "sebastian" || !near(r.BeforeEUR, 19.62) {
+		t.Fatalf("reset = %+v, want the day's by sebastian at %s, 19.62 EUR before", r, press)
 	}
-	book(t, db, "t", now.Add(time.Minute), "0.40")
-	e := enforcedNow(t, db)
+	after := press.Add(time.Minute)
+	book(t, db, "t", after, "0.40")
+	e := enforcedAt(t, db, after)
 	if !near(e.Day, 0.40) || !near(e.DayAll, 20.02) || !near(e.Month, 20.02) || !near(e.MonthAll, 20.02) {
 		t.Fatalf("enforced = %+v, want day 0.40 of 20.02, month 20.02 of 20.02", e)
 	}
 	if e.DayReset == nil || e.DayReset.ID != r.ID || e.MonthReset != nil {
 		t.Fatalf("resets = day %+v, month %+v; want the day's press %+v alone", e.DayReset, e.MonthReset, r)
 	}
-	if f := readFree(t, db, policy.HoldRequest{TaskID: "t", DayEUR: 100, MonthEUR: 1000, ProjectEUR: inf}); !near(f.Day, 99.60) || !near(f.Month, 979.98) {
+	if f := readFree(t, db, policy.HoldRequest{TaskID: "t", DayEUR: 100, MonthEUR: 1000, ProjectEUR: inf}, after); !near(f.Day, 99.60) || !near(f.Month, 979.98) {
 		t.Fatalf("free = %+v, want day 99.60, month 979.98", f)
+	}
+}
+
+// A reset holds inside its UTC period alone. At midnight UTC on the month's turn the day's and
+// the month's counts start over, a row booked at that instant counts in the new period, and a
+// press there sees no reset of the period before.
+func TestResetEndsWithItsPeriod(t *testing.T) {
+	db := testDB(t)
+	runningTasks(t, db, map[string]string{"t": ""})
+	turn := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	book(t, db, "t", turn.Add(-2*time.Hour), "5.00")
+	resetCap(t, db, policy.CapDay, "", turn.Add(-time.Hour))
+	resetCap(t, db, policy.CapMonth, "", turn.Add(-time.Hour))
+	book(t, db, "t", turn.Add(-time.Minute), "1.00")
+	if e := enforcedAt(t, db, turn.Add(-time.Microsecond)); !near(e.Day, 1) || !near(e.DayAll, 6) || !near(e.Month, 1) || !near(e.MonthAll, 6) || e.DayReset == nil || e.MonthReset == nil {
+		t.Fatalf("enforced just before the turn = %+v, want day and month 1.00 of 6.00 since the resets", e)
+	}
+	book(t, db, "t", turn, "0.25")
+	if e := enforcedAt(t, db, turn); !near(e.Day, 0.25) || !near(e.DayAll, 0.25) || !near(e.Month, 0.25) || !near(e.MonthAll, 0.25) || e.DayReset != nil || e.MonthReset != nil {
+		t.Fatalf("enforced at the turn = %+v, want day and month 0.25 and no reset", e)
+	}
+	if r, err := policy.ResetCap(context.Background(), db, policy.CapMonth, "", "sebastian", 0, turn); err != nil || !near(r.BeforeEUR, 0.25) {
+		t.Fatalf("a press at the turn that saw no reset = (%+v, %v), want it to pass with 0.25 EUR before", r, err)
 	}
 }
 
@@ -758,21 +781,20 @@ func TestResetRefusesAPressOnAnOlderCount(t *testing.T) {
 		}
 		return n
 	}
-	dayClock(t)
-	first, err := policy.ResetCap(ctx, db, policy.CapDay, "", "sebastian", 0)
+	first, err := policy.ResetCap(ctx, db, policy.CapDay, "", "sebastian", 0, press)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var stale *policy.StaleResetError
-	if _, err := policy.ResetCap(ctx, db, policy.CapDay, "", "alice", 0); !errors.As(err, &stale) || stale.Newest.ID != first.ID || rows(policy.CapDay) != 1 {
+	if _, err := policy.ResetCap(ctx, db, policy.CapDay, "", "alice", 0, press.Add(time.Minute)); !errors.As(err, &stale) || stale.Newest.ID != first.ID || rows(policy.CapDay) != 1 {
 		t.Fatalf("a second press on the same view = %v, %d day rows; want refused with %+v and one row", err, rows(policy.CapDay), first)
 	}
 	for _, other := range []struct{ cap, repository string }{{policy.CapMonth, ""}, {policy.CapPremium, ""}, {policy.CapProject, "a"}, {policy.CapProject, "b"}} {
-		if _, err := policy.ResetCap(ctx, db, other.cap, other.repository, "alice", 0); err != nil {
+		if _, err := policy.ResetCap(ctx, db, other.cap, other.repository, "alice", 0, press.Add(time.Minute)); err != nil {
 			t.Fatalf("the first press on %s %q = %v, want it to pass", other.cap, other.repository, err)
 		}
 	}
-	second, err := policy.ResetCap(ctx, db, policy.CapDay, "", "alice", first.ID)
+	second, err := policy.ResetCap(ctx, db, policy.CapDay, "", "alice", first.ID, press.Add(time.Minute))
 	if err != nil || second.ID == first.ID || second.Login != "alice" || rows(policy.CapDay) != 2 {
 		t.Fatalf("a press that saw %d = (%+v, %v), %d day rows; want alice's new reset, two rows", first.ID, second, err, rows(policy.CapDay))
 	}
@@ -783,30 +805,30 @@ func TestResetRefusesAPressOnAnOlderCount(t *testing.T) {
 // booked before it. The day's, the month's and the project's counts agree.
 func TestResetCountsTheSettlementsOfItsCount(t *testing.T) {
 	db := testDB(t)
-	now := dayClock(t)
-	at := func(minutes int) time.Time { return now.Add(time.Duration(minutes) * time.Minute) }
+	before := func(k int) time.Time { return press.Add(time.Duration(k-5) * time.Hour) }
 	runningTasks(t, db, map[string]string{"t": "a", "u": "a", "v": "a", "w": "a"})
-	book(t, db, "w", at(-5), "12.00")
-	book(t, db, "v", at(-4), "1.00")
-	book(t, db, "t", at(-3), "2.00")
-	if _, err := db.Exec(`UPDATE tasks SET finished_at = $1 WHERE id = 'w'`, at(-2)); err != nil {
+	book(t, db, "w", before(1), "12.00")
+	book(t, db, "v", before(2), "1.00")
+	book(t, db, "t", before(3), "2.00")
+	if _, err := db.Exec(`UPDATE tasks SET finished_at = $1 WHERE id = 'w'`, before(4)); err != nil {
 		t.Fatal(err)
 	}
 	for _, cap := range []struct{ cap, repository string }{{policy.CapDay, ""}, {policy.CapMonth, ""}, {policy.CapProject, "a"}} {
-		resetCap(t, db, cap.cap, cap.repository)
+		resetCap(t, db, cap.cap, cap.repository, press)
 	}
-	book(t, db, "t", at(1), "1.50")
-	book(t, db, "v", at(2), "0.50")
-	book(t, db, "u", at(3), "0.80")
-	settle(t, db, "t", at(4), at(8), "-1.00")
-	settle(t, db, "u", at(5), at(9), "-0.30")
-	settle(t, db, "v", at(6), at(10), "0.20")
-	settle(t, db, "w", at(-2), at(7), "1.00")
+	after := func(k int) time.Time { return press.Add(time.Duration(k) * time.Minute) }
+	book(t, db, "t", after(1), "1.50")
+	book(t, db, "v", after(2), "0.50")
+	book(t, db, "u", after(3), "0.80")
+	settle(t, db, "t", after(4), after(8), "-1.00")
+	settle(t, db, "u", after(5), after(9), "-0.30")
+	settle(t, db, "v", after(6), after(10), "0.20")
+	settle(t, db, "w", before(4), after(7), "1.00")
 	// counted: 1.50 + 0.50 + 0.80 - 0.30 + 0.20; the whole day adds 12 + 1 + 2 - 1 + 1
-	if e := enforcedNow(t, db); !near(e.Day, 2.7) || !near(e.Month, 2.7) || !near(e.DayAll, 17.7) || !near(e.MonthAll, 17.7) {
+	if e := enforcedAt(t, db, after(10)); !near(e.Day, 2.7) || !near(e.Month, 2.7) || !near(e.DayAll, 17.7) || !near(e.MonthAll, 17.7) {
 		t.Fatalf("enforced = %+v, want day and month 2.70 of 17.70", e)
 	}
-	if f := readFree(t, db, policy.HoldRequest{TaskID: "u", DayEUR: 100, MonthEUR: 100, Project: "a", ProjectEUR: 10}); !near(f.Project, 7.3) {
+	if f := readFree(t, db, policy.HoldRequest{TaskID: "u", DayEUR: 100, MonthEUR: 100, Project: "a", ProjectEUR: 10}, after(10)); !near(f.Project, 7.3) {
 		t.Fatalf("free = %+v, want project 7.30", f)
 	}
 }

@@ -63,7 +63,7 @@ func names(list map[string]any) []string {
 }
 
 // Kubernetes "Labels and Selectors": "key=value" selects that value, a
-// bare key every value, "!key" its absence, and a comma ANDs the terms.
+// bare key every value, and a comma ANDs the terms.
 // Field selectors take "field=value" and "field!=value".
 func TestSelectorsSelectAsTheDocumentationSays(t *testing.T) {
 	s := kubetest.New(t)
@@ -76,7 +76,6 @@ func TestSelectorsSelectAsTheDocumentationSays(t *testing.T) {
 		"labelSelector=task%3Dt1":            "a",
 		"labelSelector=task":                 "a,b",
 		"labelSelector=task%3D":              "b",
-		"labelSelector=%21task":              "c",
 		"labelSelector=task%2Ctier%3Dx":      "a",
 		"labelSelector=task%21%3Dt1":         "b,c",
 		"fieldSelector=metadata.name%3Db":    "b",

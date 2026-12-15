@@ -1,4 +1,4 @@
-package codemap
+package codemap_test
 
 import (
 	"archive/tar"
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codemap"
 )
 
 func mem(files ...string) iter.Seq2[string, []byte] {
@@ -25,7 +27,7 @@ func mem(files ...string) iter.Seq2[string, []byte] {
 	}
 }
 
-func outline(t *testing.T, x *Index, path string, d Detail, from int) string {
+func outline(t *testing.T, x *codemap.Index, path string, d codemap.Detail, from int) string {
 	t.Helper()
 	got, err := x.Outline(path, d, from)
 	if err != nil {
@@ -34,7 +36,7 @@ func outline(t *testing.T, x *Index, path string, d Detail, from int) string {
 	return got
 }
 
-func check(t *testing.T, x *Index, path string, d Detail, want string) {
+func check(t *testing.T, x *codemap.Index, path string, d codemap.Detail, want string) {
 	t.Helper()
 	if got := outline(t, x, path, d, 0); got != want {
 		t.Errorf("Outline(%q, %q):\n%s\nwant:\n%s", path, d, got, want)
@@ -42,7 +44,7 @@ func check(t *testing.T, x *Index, path string, d Detail, want string) {
 }
 
 func TestOutlineFile(t *testing.T) {
-	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
+	x := codemap.Build(t.Context(), codemap.Dir(t.Context(), "testdata/mod"))
 	check(t, x, "a/a.go", "", `a/a.go: 27 lines, 5 declarations
   8-8  type Store struct  used 1
   10-13  const (Max, min)
@@ -54,7 +56,7 @@ func TestOutlineFile(t *testing.T) {
   6-9  title(): string  used 0 ~1
   10-10  clean(): string  used 1
   13-13  export const start = (a: App): string =>  used 0`)
-	check(t, x, "tools/x.py", Signatures, `tools/x.py: 7 lines, 2 declarations
+	check(t, x, "tools/x.py", codemap.Signatures, `tools/x.py: 7 lines, 2 declarations
   1-3  def load(path):  used 1
   6-7  def run():  used 0`)
 	check(t, x, "b/b.go", "", `b/b.go: 10 lines, 3 declarations
@@ -68,22 +70,22 @@ func TestOutlineFile(t *testing.T) {
 	check(t, x, "a/a_test.go", "", `a/a_test.go: 9 lines, 1 declaration
   5-9  func TestAdd(t *testing.T)  used 0`)
 
-	check(t, x, "a/a.go", Names, `a/a.go: 27 lines, 5 declarations
+	check(t, x, "a/a.go", codemap.Names, `a/a.go: 27 lines, 5 declarations
   8-8  type Store  used 1
   10-13  const (Max, min)
   16-22  method Store.Add  used 0 ~1
   24-24  method Store.check  used 1
   27-27  func New  used 1`)
-	check(t, x, "web/app.ts", Names, `web/app.ts: 13 lines, 4 declarations
+	check(t, x, "web/app.ts", codemap.Names, `web/app.ts: 13 lines, 4 declarations
   4-11  type App  used 1
   6-9  method App.title  used 0 ~1
   10-10  method App.clean  used 1
   13-13  func start  used 0`)
-	check(t, x, "tools/x.py", Names, `tools/x.py: 7 lines, 2 declarations
+	check(t, x, "tools/x.py", codemap.Names, `tools/x.py: 7 lines, 2 declarations
   1-3  func load  used 1
   6-7  func run  used 0`)
 
-	check(t, x, "a/a.go", Docs, `a/a.go: 27 lines, 5 declarations
+	check(t, x, "a/a.go", codemap.Docs, `a/a.go: 27 lines, 5 declarations
   8-8  type Store struct  used 1
       Store keeps items.
   10-13  const (Max, min)
@@ -92,31 +94,24 @@ func TestOutlineFile(t *testing.T) {
   24-24  func (s *Store) check() error  used 1
   27-27  func New() *Store  used 1
       New makes a store.`)
-	check(t, x, "web/app.ts", Docs, `web/app.ts: 13 lines, 4 declarations
+	check(t, x, "web/app.ts", codemap.Docs, `web/app.ts: 13 lines, 4 declarations
   4-11  export class App  used 1
       App holds the page state.
   6-9  title(): string  used 0 ~1
   10-10  clean(): string  used 1
   13-13  export const start = (a: App): string =>  used 0`)
-	check(t, x, "tools/x.py", Docs, `tools/x.py: 7 lines, 2 declarations
+	check(t, x, "tools/x.py", codemap.Docs, `tools/x.py: 7 lines, 2 declarations
   1-3  def load(path):  used 1
       Load reads a file.
   6-7  def run():  used 0`)
 
-	for path, test := range map[string]bool{"a/a.go": false, "a/a_test.go": true, "tools/x.py": false} {
-		for _, d := range x.files[path].decls {
-			if d.Test != test {
-				t.Errorf("%s %s: Test %v, want %v", path, d.Name, d.Test, test)
-			}
-		}
-	}
 }
 
 func TestOutlineRefusals(t *testing.T) {
-	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
+	x := codemap.Build(t.Context(), codemap.Dir(t.Context(), "testdata/mod"))
 	for _, c := range []struct {
 		path string
-		d    Detail
+		d    codemap.Detail
 		from int
 		want string
 	}{
@@ -128,22 +123,22 @@ func TestOutlineRefusals(t *testing.T) {
 		{"a/a.go", "full", 0, "detail is names, signatures, docs or code."},
 		{"a/a.go:3", "", 0, "a/a.go:3 is in no declaration. Nearest: a/a.go:8 type Store."},
 		{"a:5", "", 0, "a/ is a directory: send a file's path:line."},
-		{"a:5", Code, 0, "a/ is a directory: send a file's path:line."},
+		{"a:5", codemap.Code, 0, "a/ is a directory: send a file's path:line."},
 	} {
 		_, err := x.Outline(c.path, c.d, c.from)
-		var r *Refusal
+		var r *codemap.Refusal
 		if !errors.As(err, &r) || r.Text != c.want {
 			t.Errorf("Outline(%q, %q, %d) = %v, want refusal %q", c.path, c.d, c.from, err, c.want)
 		}
 	}
-	_, err := Build(t.Context(), mem("e.go", "package x\n")).Outline("e.go:1", "", 0)
-	var r *Refusal
+	_, err := codemap.Build(t.Context(), mem("e.go", "package x\n")).Outline("e.go:1", "", 0)
+	var r *codemap.Refusal
 	if want := "e.go has no declaration: read it with offset and limit."; !errors.As(err, &r) || r.Text != want {
 		t.Errorf("Outline(e.go:1) = %v, want refusal %q", err, want)
 	}
 	for _, p := range []string{"../x.go", "/etc/passwd", "../../etc/passwd"} {
 		_, err := x.Outline(p, "", 0)
-		var r *Refusal
+		var r *codemap.Refusal
 		if !errors.As(err, &r) || !strings.HasPrefix(r.Text, "no ") || !strings.Contains(r.Text, "in the tree") {
 			t.Errorf("Outline(%q) = %v, want a not-in-the-tree refusal", p, err)
 		}
@@ -186,8 +181,8 @@ func TestCodeBudget(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	start := time.Now()
-	files, readErr := Tar(t.Context(), bytes.NewReader(in))
-	x := Build(t.Context(), files)
+	files, readErr := codemap.Tar(t.Context(), bytes.NewReader(in))
+	x := codemap.Build(t.Context(), files)
 	took := time.Since(start)
 	runtime.ReadMemStats(&after)
 	if err := readErr(); err != nil {
@@ -201,7 +196,7 @@ func TestCodeBudget(t *testing.T) {
 	}
 	want := "the tree holds over 32 MiB of code: outline and uses index up to 32 MiB of code. grep it, and read ranges with offset and limit."
 	_, err := x.Outline("f1.go", "", 0)
-	var r *Refusal
+	var r *codemap.Refusal
 	if !errors.As(err, &r) || r.Text != want {
 		t.Errorf("Outline over the budget = %v, want refusal %q", err, want)
 	}
@@ -249,7 +244,7 @@ func TestTar(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	files, readErr := Tar(t.Context(), bytes.NewReader(buf.Bytes()))
+	files, readErr := codemap.Tar(t.Context(), bytes.NewReader(buf.Bytes()))
 	var got []string
 	for p, src := range files {
 		got = append(got, p)
@@ -265,7 +260,7 @@ func TestTar(t *testing.T) {
 	}
 
 	for name, in := range map[string][]byte{"cut": buf.Bytes()[:buf.Len()/2], "not gzip": []byte("package x\n")} {
-		files, readErr := Tar(t.Context(), bytes.NewReader(in))
+		files, readErr := codemap.Tar(t.Context(), bytes.NewReader(in))
 		for range files {
 		}
 		if readErr() == nil {
@@ -274,15 +269,8 @@ func TestTar(t *testing.T) {
 	}
 }
 
-func declName(d *Decl) string {
-	if d.Recv != "" {
-		return d.Recv + "." + d.Name
-	}
-	return d.Name
-}
-
 func TestOutlineDir(t *testing.T) {
-	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
+	x := codemap.Build(t.Context(), codemap.Dir(t.Context(), "testdata/mod"))
 	check(t, x, ".", "", `.: 6 files (3 Go, 2 TypeScript, 1 Python), 79 lines, 16 declarations (without tests)
 dirs: a/ 1 file, b/ 1 file, cmd/ 1 file, tools/ 1 file, web/ 2 files
 links:
@@ -317,7 +305,7 @@ most used, 1-4 of 4:
   2  used 1  a/a.go:24-24  func (s *Store) check() error
   3  used 1  a/a.go:27-27  func New() *Store
   4  used 0 ~1  a/a.go:16-22  func (s *Store) Add(v string) error`)
-	if got := outline(t, x, "a/", Names, 3); got != `a/: 1 file (1 Go), 27 lines, 5 declarations (without tests)
+	if got := outline(t, x, "a/", codemap.Names, 3); got != `a/: 1 file (1 Go), 27 lines, 5 declarations (without tests)
 files: a.go 5
 tests: a_test.go 1
 imports: b/
@@ -343,7 +331,7 @@ most used, 1-5 of 5:
   4  used 0 ~1  web/app.ts:6-9  title(): string
   5  used 0  web/app.ts:13-13  export const start = (a: App): string =>`)
 
-	docs := Build(t.Context(), mem("docs/a.md", "# A\n", "docs/b.md", "# B\n", "x.go", "package x\n\nfunc F() {}\n"))
+	docs := codemap.Build(t.Context(), mem("docs/a.md", "# A\n", "docs/b.md", "# B\n", "x.go", "package x\n\nfunc F() {}\n"))
 	for _, c := range []struct {
 		path string
 		from int
@@ -354,7 +342,7 @@ most used, 1-5 of 5:
 		{".", 2, "1 item, from 2 is past the last."},
 	} {
 		_, err := docs.Outline(c.path, "", c.from)
-		var r *Refusal
+		var r *codemap.Refusal
 		if !errors.As(err, &r) || r.Text != c.want {
 			t.Errorf("Outline(%q, %d) = %v, want refusal %q", c.path, c.from, err, c.want)
 		}
@@ -364,26 +352,26 @@ most used, 1-5 of 5:
 const compact = "\nCompact form: comments and blank lines are out, and a guard is on one line. Read the range before an edit."
 
 func TestCodeOne(t *testing.T) {
-	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
-	check(t, x, "a/a.go:17", Code, `a/a.go:16-22  func (s *Store) Add(v string) error  used 0 ~1
+	x := codemap.Build(t.Context(), codemap.Dir(t.Context(), "testdata/mod"))
+	check(t, x, "a/a.go:17", codemap.Code, `a/a.go:16-22  func (s *Store) Add(v string) error  used 0 ~1
 16	func (s *Store) Add(v string) error {
 17-19		if len(s.items) >= Max { return b.Full(v) }
 20		s.items = append(s.items, v)
 21		return s.check()
 22	}`+compact)
-	check(t, x, "web/app.ts:7", Code, `web/app.ts:6-9  title(): string  used 0 ~1
+	check(t, x, "web/app.ts:7", codemap.Code, `web/app.ts:6-9  title(): string  used 0 ~1
 6	  title(): string {
 7	    if (!this.name) return "none"
 8	    return fmtName(this.clean())
 9	  }`+compact)
-	check(t, x, "a/a.go:11", Code, `a/a.go:10-13  const (Max, min)
+	check(t, x, "a/a.go:11", codemap.Code, `a/a.go:10-13  const (Max, min)
 10	const (
 11		Max = 3
 12		min = 1
 13	)`+compact)
 }
 
-func uses(t *testing.T, x *Index, symbol string, depth, from int) string {
+func uses(t *testing.T, x *codemap.Index, symbol string, depth, from int) string {
 	t.Helper()
 	got, err := x.Uses(symbol, depth, from)
 	if err != nil {
@@ -392,7 +380,7 @@ func uses(t *testing.T, x *Index, symbol string, depth, from int) string {
 	return got
 }
 
-func checkUses(t *testing.T, x *Index, symbol string, depth int, want string) {
+func checkUses(t *testing.T, x *codemap.Index, symbol string, depth int, want string) {
 	t.Helper()
 	if got := uses(t, x, symbol, depth, 0); got != want {
 		t.Errorf("Uses(%q, %d):\n%s\nwant:\n%s", symbol, depth, got, want)
@@ -400,7 +388,7 @@ func checkUses(t *testing.T, x *Index, symbol string, depth int, want string) {
 }
 
 func TestUses(t *testing.T) {
-	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
+	x := codemap.Build(t.Context(), codemap.Dir(t.Context(), "testdata/mod"))
 	add := `func (s *Store) Add(v string) error
 a/a.go:16-22
 used by 1, and 1 test:
@@ -429,8 +417,8 @@ uses 0:`)
 }
 
 func TestUsesRefusals(t *testing.T) {
-	x := Build(t.Context(), func(yield func(string, []byte) bool) {
-		for p, src := range Dir(t.Context(), "testdata/mod") {
+	x := codemap.Build(t.Context(), func(yield func(string, []byte) bool) {
+		for p, src := range codemap.Dir(t.Context(), "testdata/mod") {
 			if !yield(p, src) {
 				return
 			}
@@ -453,18 +441,18 @@ func TestUsesRefusals(t *testing.T) {
 		{"a:5", 0, 0, "a/ is a directory: send a file's path:line."},
 	} {
 		_, err := x.Uses(c.symbol, c.depth, c.from)
-		var r *Refusal
+		var r *codemap.Refusal
 		if !errors.As(err, &r) || r.Text != c.want {
 			t.Errorf("Uses(%q, %d, %d) = %v, want refusal %q", c.symbol, c.depth, c.from, err, c.want)
 		}
 	}
 	_, err := x.Uses(strings.Repeat("y", 300), 0, 0)
-	if r := (*Refusal)(nil); !errors.As(err, &r) || !strings.HasPrefix(r.Text, `no declaration named "`+strings.Repeat("y", 200)+`…". Near: `) {
+	if r := (*codemap.Refusal)(nil); !errors.As(err, &r) || !strings.HasPrefix(r.Text, `no declaration named "`+strings.Repeat("y", 200)+`…". Near: `) {
 		t.Errorf("Uses of 300 bytes = %v, want the name cut at 200 and quoted", err)
 	}
 	for _, s := range []string{"../../etc/passwd:1", "/etc/passwd:1"} {
 		_, err := x.Uses(s, 0, 0)
-		var r *Refusal
+		var r *codemap.Refusal
 		if !errors.As(err, &r) || !strings.HasPrefix(r.Text, "no ") || !strings.Contains(r.Text, "in the tree") {
 			t.Errorf("Uses(%q) = %v, want a not-in-the-tree refusal", s, err)
 		}
@@ -482,14 +470,14 @@ func TestQualifierChain(t *testing.T) {
 	files := mem("c.go", src, "g.go", "package c\n\nimport \"time\"\n\nfunc G() { time.Now().A() }\n")
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	x := Build(t.Context(), files)
+	x := codemap.Build(t.Context(), files)
 	runtime.ReadMemStats(&after)
 	// The build takes about 100 ms, and 2.6 s when a match may start at any
 	// depth: the best of three under 1 s.
 	best := time.Hour
 	for range 3 {
 		start := time.Now()
-		Build(t.Context(), files)
+		codemap.Build(t.Context(), files)
 		best = min(best, time.Since(start))
 	}
 	if best > time.Second {
@@ -500,13 +488,17 @@ func TestQualifierChain(t *testing.T) {
 	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 64 {
 		t.Errorf("a chain of 16,000 calls allocated %d MB, over 64 MB", mb)
 	}
-	var got []string
-	for _, r := range x.Refs() {
-		got = append(got, fmt.Sprintf("%s -> %s %d %v", declName(r.From), declName(r.To), r.Line, r.ByName))
-	}
-	if want := "F -> T.A 8 true"; strings.Join(got, "; ") != want {
-		t.Errorf("Refs = %q, want %q", got, want)
-	}
+	// The one reference is F's chain to T.A, by name: time.Now().A() in G names no declaration.
+	checkUses(t, x, "T.A", 1, `func (T) A() T
+c.go:5-5
+used by 1:
+  1 ~  c.go:7-9  func F  at 8
+uses 0:
+~ marks a match by name only.`)
+	checkUses(t, x, "G", 1, `func G()
+g.go:5-5
+used by 0:
+uses 0:`)
 }
 
 // tgzOf is a gzip tarball of the paths and bodies under one top directory.
@@ -538,8 +530,8 @@ func TestDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeoutCause(t.Context(), 0, errors.New("indexing the tree took over 20s"))
 	defer cancel()
 	<-ctx.Done()
-	files, readErr := Tar(ctx, bytes.NewReader(tgzOf(t, "a.go", "package a\n")))
-	x := Build(ctx, files)
+	files, readErr := codemap.Tar(ctx, bytes.NewReader(tgzOf(t, "a.go", "package a\n")))
+	x := codemap.Build(ctx, files)
 	if err := readErr(); err != nil {
 		t.Errorf("Tar's error = %v, want none: the deadline is no read error", err)
 	}
@@ -548,7 +540,7 @@ func TestDeadline(t *testing.T) {
 		t.Errorf("Uses past the deadline = %v, want refusal %q", err, want)
 	}
 	n := 0
-	for range Dir(ctx, "testdata/mod") {
+	for range codemap.Dir(ctx, "testdata/mod") {
 		n++
 	}
 	if n != 0 {

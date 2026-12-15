@@ -1,38 +1,21 @@
 package kube_test
 
 import (
-	"context"
+	"database/sql"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// pgStore is a PGStore on this package's database, its cards, live
-// sessions, incidents and deaths emptied.
-func pgStore(t *testing.T) *factoryd.PGStore {
+// pgStore is the kube store on this package's emptied database, and the
+// database.
+func pgStore(t *testing.T) (*kube.KubeStore, *sql.DB) {
 	t.Helper()
-	s, err := factoryd.OpenStore(context.Background(), schematest.DSN(t, "kube"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE tasks, platform_incidents, pod_deaths, live_sessions CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
-	return s
-}
-
-// card stores a running agent card of repository o/app.
-func card(t *testing.T, s *factoryd.PGStore, id string) {
-	t.Helper()
-	if err := s.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: "o/app", BudgetEUR: 5}); err != nil {
-		t.Fatal(err)
-	}
+	_, db := schematest.Empty(t, "kube")
+	return kube.NewKubeStore(db), db
 }
 
 func keys(in []kube.PlatformIncident) []string {
@@ -47,8 +30,11 @@ func keys(in []kube.PlatformIncident) []string {
 // newest boot, and the CI and gate deaths past it; every session's death
 // stays, since cluster_facts answers it.
 func TestThePruneKeepsEachNodesNewestBootAndTheSessionsDeaths(t *testing.T) {
-	s, ctx := pgStore(t), t.Context()
-	card(t, s, "t1")
+	s, db := pgStore(t)
+	ctx := t.Context()
+	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, track) VALUES ('t1', 5, 0, 'running', 'o/app', 'direct')`); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now().UTC()
 	day := 24 * time.Hour
 	if _, err := s.AddPlatformIncidents(ctx, []kube.PlatformIncident{

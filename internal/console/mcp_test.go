@@ -67,8 +67,12 @@ func (r *rig) chatTokenOf(t *testing.T, login, repository string, edit func(*fac
 	if edit != nil {
 		edit(&row)
 	}
-	if _, err := r.chatTokens.AddChatToken(context.Background(), row); err != nil {
+	id, err := r.pg.AddChatToken(context.Background(), row)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !row.Revoked.IsZero() {
+		r.sql(t, `UPDATE chat_tokens SET revoked_at = $2 WHERE id = $1`, nil, id, row.Revoked)
 	}
 	return bearer
 }
@@ -135,7 +139,7 @@ func tokenSession(t *testing.T, r *rig) *mcp.ClientSession {
 }
 
 // rowsOf is login's rows of conversation n on sf/code as "role: content".
-func rowsOf(t *testing.T, chat *fakeChat, login string, n int64) []string {
+func rowsOf(t *testing.T, chat *factoryd.PGStore, login string, n int64) []string {
 	t.Helper()
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", login, n, 50)
 	if err != nil {
@@ -174,12 +178,10 @@ func TestMCPRefusesWithoutValidBearer(t *testing.T) {
 			t.Errorf("%s: WWW-Authenticate = %q, want Bearer", tc.name, got)
 		}
 	}
-	r.chatTokens.mu.Lock()
-	defer r.chatTokens.mu.Unlock()
-	for _, row := range r.chatTokens.rows {
-		if !row.LastUsed.IsZero() {
-			t.Errorf("a refused token's last use moved: %+v", row)
-		}
+	var used int
+	r.sql(t, `SELECT count(*) FROM chat_tokens WHERE last_used IS NOT NULL`, &used)
+	if used != 0 {
+		t.Errorf("a refused token's last use moved: %d tokens used", used)
 	}
 }
 
@@ -258,12 +260,12 @@ func TestMCPChatSendAnswersReply(t *testing.T) {
 		t.Fatalf("the current conversation = %d, want 1 still", cur)
 	}
 	list, _ := chat.Conversations(t.Context(), "sf/code", "sebastian")
-	if len(list) != 1 || list[0].Number != 2 || list[0].Title != "laptop" || list[0].Current {
-		t.Fatalf("the threads = %+v, want the token's thread 2 titled laptop, not current", list)
+	if len(list) != 2 || list[0].Number != 1 || !list[0].Current || list[0].Messages != 0 || list[1].Number != 2 || list[1].Title != "laptop" || list[1].Current {
+		t.Fatalf("the threads = %+v, want the empty current thread 1 and the token's thread 2 titled laptop, not current", list)
 	}
-	r.chatTokens.mu.Lock()
-	defer r.chatTokens.mu.Unlock()
-	if got := r.chatTokens.rows[0].Conversation; got != 2 {
+	var got int64
+	r.sql(t, `SELECT conversation FROM chat_tokens`, &got)
+	if got != 2 {
 		t.Fatalf("the token's conversation = %d, want 2", got)
 	}
 }
@@ -312,26 +314,6 @@ func raised(t *testing.T, session *mcp.ClientSession, message string) string {
 	return a.Proposals[0].ID
 }
 
-func TestMCPChatConfirmRefusesNonApprover(t *testing.T) {
-	r, _, g := newChatRig(t)
-	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
-	r.forgetWriters()
-	srv := httptest.NewServer(r.c)
-	t.Cleanup(srv.Close)
-	session := opened(t, srv, &door{auth: "Bearer " + r.chatTokenOf(t, "anna", "sf/code", nil)})
-	if err := r.chat.PutProposal(t.Context(), factoryd.ChatProposal{Token: "p-anna-proposal", Kind: "proposal", Repository: "sf/code", Login: "anna",
-		Tool: "approve_merge", Args: json.RawMessage(`{"task_id":"t-m"}`), ExpiresAt: time.Now().Add(time.Hour), Conversation: 1}); err != nil {
-		t.Fatal(err)
-	}
-	g.replies = [][]string{{say("Only an approver may.")}}
-	a := confirmed(t, session, "p-anna-proposal")
-	const refusal = "Only the approvers of project ai-software-factory-code may authorize spend."
-	if a.Error != refusal || len(a.Applied) != 0 || len(r.fg.reviews) != 0 || r.approvals.get(4).Status != "pending" {
-		t.Fatalf("chat_confirm = %+v, reviews %v, want the button's refusal %q and nothing approved", a, r.fg.reviews, refusal)
-	}
-	equal(t, "the tools", a.Tools, []mcpTool{{Name: "approve_merge", Result: "Refused: " + refusal}})
-}
-
 func TestMCPChatConfirmUsedOnce(t *testing.T) {
 	r, _, g := newChatRig(t)
 	g.replies = [][]string{{call(1, "close", `{"task_id":"t-m"}`)}}
@@ -351,7 +333,7 @@ func TestMCPChatConfirmRefusesOtherHumansProposal(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	put := func(token, login, repository string) {
 		t.Helper()
-		if err := r.chat.PutProposal(t.Context(), factoryd.ChatProposal{Token: token, Kind: "proposal", Repository: repository, Login: login,
+		if err := r.pg.PutProposal(t.Context(), factoryd.ChatProposal{Token: token, Kind: "proposal", Repository: repository, Login: login,
 			Tool: "close", Args: json.RawMessage(`{"task_id":"t-m"}`), ExpiresAt: time.Now().Add(time.Hour), Conversation: 1}); err != nil {
 			t.Fatal(err)
 		}
@@ -365,7 +347,9 @@ func TestMCPChatConfirmRefusesOtherHumansProposal(t *testing.T) {
 		if err != nil || !refused || text != want {
 			t.Fatalf("chat_confirm(%s) = %q, refused %v, %v, want %q", token, text, refused, err, want)
 		}
-		if p, _ := r.chat.proposal(token); !p.used.IsZero() {
+		var used bool
+		r.sql(t, `SELECT used_at IS NOT NULL FROM chat_proposals WHERE token = $1`, &used, token)
+		if used {
 			t.Fatalf("a refused confirm used %s", token)
 		}
 	}

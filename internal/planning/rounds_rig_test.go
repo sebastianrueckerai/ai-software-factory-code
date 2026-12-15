@@ -71,22 +71,12 @@ func roundsWorldWith(t *testing.T, before func(*world), edit func(step string, p
 // empty timeline, before run once the task exists.
 func roundsStart(t *testing.T, before func(*world)) *world {
 	t.Helper()
-	mustT = t
 	w := newWorld(t)
-	// the rig's truncate misses the planning tables; drop what other
-	// tests of the package left behind
-	for _, table := range []string{"approval_requests", "plan_questions", "plan_revisions", "plan_drafts", "plan_catches", "criteria_verdicts"} {
-		if _, err := w.pg.DB().ExecContext(context.Background(), `DELETE FROM `+table); err != nil {
-			t.Fatal(err)
-		}
-	}
 	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo,
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 5,
 		Objective: "Link shortener\n\nBuild a link shortener."})
 	w.f.AddIssue(repo, "alice", "Link shortener", "Build a link shortener.")
-	if _, err := w.fj.EnsureLabels(context.Background(), "linkshort", "linkshort", factoryd.ProjectIssueLabels(policy.Tracks{})); err != nil {
-		t.Fatal(err)
-	}
+	w.ensureLabels(policy.Tracks{})
 	if err := w.objects.Put(context.Background(), "sessions/t-plan/timeline.jsonl", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -203,13 +193,6 @@ func (w *world) roundsConfirm(revision int) {
 	}
 }
 
-// roundsRequest runs RequestPlan of a revision under the version in force.
-func (w *world) roundsRequest(revision int) (factoryd.PlanRef, error) {
-	var ref factoryd.PlanRef
-	err := w.activity(factoryd.ActivityRequestPlan, &ref, "t-plan", revision, w.version.ID)
-	return ref, err
-}
-
 // roundsMergeByKeys marks the plan's cards of keys done and merged: the
 // filing names each card's task after its key's hash, not its key.
 func (w *world) roundsMergeByKeys(keys []string) {
@@ -222,5 +205,16 @@ func (w *world) roundsMergeByKeys(keys []string) {
 	}
 }
 
-// mustT is the test that built the current world, for helpers without one.
-var mustT *testing.T
+// roundsCardMap is card as its answer carries it, without factoryd's stamps.
+func roundsCardMap(t *testing.T, c any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}

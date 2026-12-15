@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -204,7 +205,7 @@ func TestAHolderWithoutAPodReservesItsNeed(t *testing.T) {
 		{[]string{"h1"}, "direct", true, false, "a heavy card beside one running session"},
 		{[]string{"h1", "h2"}, "direct", false, true, "a heavy card beside a running session and a promised one"},
 	} {
-		s := newWorldStore(t)
+		s := factorydtest.Store(t, "workflow")
 		p := placer(t, api)
 		w, _ := bounded(s, p)
 		if got := admit(t, s, w, "direct", c.holders...); got != len(c.holders) {

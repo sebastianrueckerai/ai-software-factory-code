@@ -14,7 +14,6 @@ import (
 
 // answer is a recorded answer of a maker's host.
 type answer struct {
-	status int // 200 when 0
 	header map[string]string
 	body   string
 	// token: the host answers 401 with challenge to a request without
@@ -22,12 +21,11 @@ type answer struct {
 	token, challenge string
 }
 
-// fakeWeb serves recorded answers by "METHOD URL", a key of seq its
-// answers in turn, and records each request it was asked.
+// fakeWeb serves recorded answers by "METHOD URL" and records each request
+// it was asked.
 type fakeWeb struct {
 	mu      sync.Mutex
 	answers map[string]answer
-	seq     map[string][]answer
 	asked   []string
 }
 
@@ -36,9 +34,6 @@ func (f *fakeWeb) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.mu.Lock()
 	f.asked = append(f.asked, key)
 	a, ok := f.answers[key]
-	if s := f.seq[key]; len(s) > 0 {
-		a, ok, f.seq[key] = s[0], true, s[1:]
-	}
 	f.mu.Unlock()
 	res := &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{}, Request: r}
 	switch {
@@ -48,9 +43,6 @@ func (f *fakeWeb) RoundTrip(r *http.Request) (*http.Response, error) {
 		res.StatusCode, res.Status, a.body = http.StatusUnauthorized, "401 Unauthorized", ""
 		res.Header.Set("Www-Authenticate", a.challenge)
 		a.header = nil
-	}
-	if a.status != 0 {
-		res.StatusCode, res.Status = a.status, http.StatusText(a.status)
 	}
 	for k, v := range a.header {
 		res.Header.Set(k, v)

@@ -29,39 +29,25 @@ func atLevel(w *world, level string) {
 // replacement and asking the human with it preselected; above, the same
 // answer files the replacement and resolves the case.
 func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
-	for _, level := range []string{policy.AutonomyAssisted, policy.AutonomyManual, policy.AutonomyAutonomous, policy.AutonomyFullAuto} {
+	for _, level := range []string{policy.AutonomyAssisted, policy.AutonomyAutonomous} {
 		t.Run(level, func(t *testing.T) {
-			w := newWorldFor(t, func(tree *policy.Tree) {
-				p := tree.Projects[demoProject]
-				p.Autonomy = policy.AutonomyManual
-				p.Escalation = &policy.Escalation{Judgment: policy.JudgmentAutonomousAndAbove}
-				tree.Projects[demoProject] = p
-			})
-			w.repo()
+			w, failed := depWorld(t)
 			atLevel(w, level)
 			ctx := w.t.Context()
-			issue := w.fj.AddIssue(demoRepo, "sebastian", "the dependency stopped", "work")
-			w.task("t-a", "failed", func(c *kernel.Task) { c.Source = kernel.SourceWebhook; c.IssueNumber = issue.Number })
-			w.task("t-b", "waiting-deps", func(c *kernel.Task) { c.Source = kernel.SourceWebhook })
-			if err := w.pg.AddTaskDeps(ctx, "t-b", []string{"t-a"}); err != nil {
-				t.Fatal(err)
-			}
-			in := factoryd.DepFailedReason(factoryd.Dependency{TaskID: "t-a", Issue: issue.Number, Status: "failed"}).Input()
-			in.TaskID = "t-b"
-			w.trip(in)
+			w.depStop("t-a", failed.Number)
 			again := factoryd.RetryID("t-a")
 			w.exec(`UPDATE tasks SET status = 'failed', finished_at = clock_timestamp() WHERE id = $1`, again)
-			in = factoryd.DepFailedReason(factoryd.Dependency{TaskID: again, Issue: w.fj.Repo(demoRepo).Issues[len(w.fj.Repo(demoRepo).Issues)-1].Number, Status: "failed"}).Input()
-			in.TaskID = "t-b"
-			out := w.trip(in)
-			out = w.rung2Up("t-b", out)
-			// rung 2 answers the retry: the level decides filing against proposing
+			card, _, err := w.pg.Task(ctx, again)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := w.rung2Up("t-b", w.depStop(again, card.IssueNumber))
 			res, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2,
 				Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": again}, Note: "the dependency failed on a cap"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if level == policy.AutonomyAssisted || level == policy.AutonomyManual {
+			if level == policy.AutonomyAssisted {
 				if !res.Proposed || res.Case.Status != factoryd.CaseAtHuman {
 					t.Fatalf("the retry at %s = %+v, want it proposed with the case at the human", level, res)
 				}
@@ -74,9 +60,22 @@ func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 			if res.Proposed || res.Case.Status != factoryd.CaseResolved {
 				t.Fatalf("the retry at %s = %+v, want the replacement filed and the case resolved", level, res)
 			}
-			if _, _, err := w.pg.Task(ctx, factoryd.RetryID(again)); err != nil {
-				t.Fatalf("the second replacement stands nowhere: %v", err)
+			if _, ok, err := w.pg.Task(ctx, factoryd.RetryID(again)); err != nil || !ok {
+				t.Fatalf("the replacement of %s stands nowhere: %v", again, err)
 			}
 		})
+	}
+}
+
+// Manual proposes as assisted does and full auto runs as autonomous does; a
+// rung-only action runs at every level.
+func TestProposesByAutonomyState(t *testing.T) {
+	for state, want := range map[string]bool{policy.AutonomyManual: true, policy.AutonomyAssisted: true, policy.AutonomyAutonomous: false, policy.AutonomyFullAuto: false} {
+		if got := factoryd.Proposes(state, factoryd.ActRetry); got != want {
+			t.Errorf("Proposes(%s, retry) = %v, want %v", state, got, want)
+		}
+		if factoryd.Proposes(state, factoryd.ActRouteApproval) {
+			t.Errorf("Proposes(%s, route_approval) = true, want a rung-only action to run", state)
+		}
 	}
 }

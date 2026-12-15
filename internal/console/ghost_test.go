@@ -44,7 +44,7 @@ func audit() factoryd.RoutineView {
 }
 
 // A human who reads the project but does not write it sees the ghosts
-// without acts.
+// without acts and without a door to the routine's drawer.
 func TestGhostsForAReader(t *testing.T) {
 	r := newRig(t)
 	r.routines.views = []factoryd.RoutineView{audit(), soonBump()}
@@ -54,7 +54,7 @@ func TestGhostsForAReader(t *testing.T) {
 		t.Fatalf("anna's board = %d", rec.Code)
 	}
 	g := ghostIn(t, col(t, rec.Body.String(), "Queued"), "weekly-bump")
-	if strings.Contains(g, `class="acts"`) || strings.Contains(g, "/skip") || strings.Contains(g, "/run") {
-		t.Fatalf("a reader is offered the acts:\n%s", g)
+	if strings.Contains(g, `class="acts"`) || strings.Contains(g, "/skip") || strings.Contains(g, "/run") || strings.Contains(g, "data-routine") {
+		t.Fatalf("a reader is offered the acts or the drawer:\n%s", g)
 	}
 }

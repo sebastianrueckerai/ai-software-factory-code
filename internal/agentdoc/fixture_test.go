@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -29,17 +30,6 @@ var fixtureStart = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 func fixtureAt(m int) time.Time { return fixtureStart.Add(time.Duration(m) * time.Minute) }
 
-// recordAll moved to the pg package with draws_pg_test.go; this copy stays
-// for the fixture seeds that still record here.
-func recordAll(t *testing.T, s *factoryd.PGStore, events ...kernel.Event) {
-	t.Helper()
-	for _, e := range events {
-		if _, err := s.Record(context.Background(), e); err != nil {
-			t.Fatalf("Record %+v: %v", e, err)
-		}
-	}
-}
-
 type fixtureSeed struct {
 	store   *factoryd.PGStore
 	objects *objects.S3
@@ -49,12 +39,12 @@ type fixtureSeed struct {
 func newFixtureSeed(t *testing.T, id string, issue int64) fixtureSeed {
 	t.Helper()
 	ctx := context.Background()
-	s := pgStore(t, "fixture", `TRUNCATE tasks, events, audit, approval_requests, cases CASCADE`)
+	s := factorydtest.Store(t, "agentdoc")
 	if err := s.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", BudgetEUR: 5, Status: "running", Repository: "sf/r", IssueNumber: issue,
 		Track: "direct", Source: "webhook", CreatedAt: fixtureStart, Objective: "Filter the divide panels by repository."}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	objects, _ := objectStore(t)
+	objects := objectStore(t)
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{
 		"app":   {Repository: "sf/r", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeHuman},
 		"other": {Repository: "sf/other", Approvers: []string{"carol"}}}}
@@ -90,7 +80,7 @@ func (g fixtureSeed) session(t *testing.T, id string, attempt, from, to int, out
 		g.line(t, id, to, "pushed", map[string]any{"session": sid, "commit": commit})
 	}
 	g.line(t, id, to, "session_end", map[string]any{"session": sid, "model": "factory/small", "attempt": attempt, "outcome": outcome,
-		"summary": summary, "started": fixtureRFC3339(fixtureAt(from))})
+		"summary": summary, "started": fixtureAt(from).Format(time.RFC3339Nano)})
 }
 
 // The export of a seeded card of three sessions equals its golden. The golden carries the audit
@@ -137,8 +127,8 @@ func TestExportFixtureOfASeededCardEqualsItsGolden(t *testing.T) {
 		&factoryd.CaseStep{Rung: 3, Actor: "sebastian", Decision: factoryd.ActExtend, Grounds: "one more session", Outcome: factoryd.StepResolved}, nil); err != nil {
 		t.Fatalf("ResolveCase: %v", err)
 	}
-	recordAll(t, g.store, kernel.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Kind: kernel.EventSessionGranted, Actor: "sebastian", Via: kernel.ViaConsole,
-		At: fixtureAt(50), Detail: map[string]any{"action": factoryd.ActExtend, "case_id": c.ID, "answer": "one more session, 1.50 EUR"}})
+	g.event(t, "t-fx", 1410, 50, kernel.EventSessionGranted, "sebastian", kernel.ViaConsole,
+		map[string]any{"action": factoryd.ActExtend, "case_id": c.ID, "answer": "one more session, 1.50 EUR"})
 
 	got, err := g.ex.Export(ctx, "sf/r", 1410)
 	if err != nil {
@@ -180,7 +170,9 @@ func (g fixtureSeed) extra(t *testing.T, task kernel.Task) {
 
 func (g fixtureSeed) event(t *testing.T, id string, issue int64, m int, kind, actor, via string, detail map[string]any) {
 	t.Helper()
-	recordAll(t, g.store, kernel.Event{Repository: "sf/r", TaskID: id, IssueNumber: issue, Kind: kind, Actor: actor, Via: via, At: fixtureAt(m), Detail: detail})
+	if _, err := g.store.Record(context.Background(), kernel.Event{Repository: "sf/r", TaskID: id, IssueNumber: issue, Kind: kind, Actor: actor, Via: via, At: fixtureAt(m), Detail: detail}); err != nil {
+		t.Fatalf("Record %s: %v", kind, err)
+	}
 }
 
 func (g fixtureSeed) export(t *testing.T, issue int64) (factoryd.Fixture, string) {
@@ -300,9 +292,10 @@ func TestExportFixtureRefusesWhatLooksPersonal(t *testing.T) {
 // read-write store; a write or a schema change through it fails.
 func TestExportFixtureRunsReadOnly(t *testing.T) {
 	ctx := context.Background()
+	dsn, _ := schematest.Empty(t, "agentdoc")
 	g := newFixtureSeed(t, "t-ro", 1470)
 	g.session(t, "t-ro", 1, 1, 11, "pushed", "1111111", "done")
-	ro, err := factoryd.OpenStoreReadOnly(ctx, schematest.DSN(t, "fixture"))
+	ro, err := factoryd.OpenStoreReadOnly(ctx, dsn)
 	if err != nil {
 		t.Fatalf("OpenStoreReadOnly: %v", err)
 	}
@@ -391,5 +384,3 @@ const (
 	findingA = "metricDivideReplans lacks e.repository = $1"
 	findingB = "metricDividePlansByRounds lacks e.repository = $1"
 )
-
-func fixtureRFC3339(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
