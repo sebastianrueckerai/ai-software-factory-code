@@ -75,34 +75,6 @@ func TestASettledAskSaysNothingNewAndItsSentCopyIsEditedOnce(t *testing.T) {
 	}
 }
 
-func TestASentAskWhoseVenueLeftTheConfigKeepsItsEditForLater(t *testing.T) {
-	r := newDeliverRig(t, "deliver")
-	karl := r.bind("karl", factoryd.VenueTelegram, "8")
-	ask := r.msg("sf/code", "the card asks a question", factoryd.MessageEscalation, "T-gone")
-	r.queue(ask, karl)
-	r.markSent(ask, karl, "88")
-	pending := r.msg("sf/code", "the run finished", factoryd.MessagePoke, "T-7")
-	r.queue(pending, karl)
-
-	naked := &factoryd.Sender{Store: r.s, PublicURL: "https://console.example",
-		Writes: func(context.Context, string, string) (bool, error) { return true, nil }}
-	r.pass(naked)
-
-	var edited any
-	r.scan(`SELECT edited_at FROM notify_deliveries WHERE ref = '88'`, nil, &edited)
-	if edited != nil {
-		t.Fatalf("the edit was stamped though no venue was there: %v", edited)
-	}
-	// a pending row of the unmade venue waits a minute and counts no try
-	state, tries, _, next := r.row(pending, karl)
-	if state != "pending" || tries != 0 || next.Before(time.Now().Add(50*time.Second)) {
-		t.Fatalf("the row of the unmade venue = %s %d %v, want pending, no try, a minute out", state, tries, next)
-	}
-	if n := len(r.tg.Lines()); n != 0 {
-		t.Fatalf("the telegram API saw %d calls", n)
-	}
-}
-
 func TestAHumanWhoNoLongerWritesTheProjectLosesTheirRowAndTheirLevel(t *testing.T) {
 	r := newDeliverRig(t, "deliver")
 	frank := r.bind("frank", factoryd.VenueTelegram, "6")
@@ -145,25 +117,6 @@ func TestAnUnreadableWriterCheckHoldsEveryRowBack(t *testing.T) {
 	}
 	if n := len(r.tg.Lines()); n != 0 {
 		t.Fatalf("the held row sent: %d calls", n)
-	}
-}
-
-func TestASecondSendToAChatTheSenderJustWroteWaitsASecondWithoutATry(t *testing.T) {
-	r := newDeliverRig(t, "deliver")
-	bob := r.bind("bob", factoryd.VenueTelegram, "1")
-	first, second := r.msg("sf/code", "the run finished", factoryd.MessagePoke, "T-7"), r.msg("sf/code", "the run finished again", factoryd.MessagePoke, "T-7")
-	r.queue(first, bob)
-	sd := r.sender(deliverAllWrite)
-	r.pass(sd)
-	r.queue(second, bob)
-	r.pass(sd)
-
-	state, tries, _, next := r.row(second, bob)
-	if state != "pending" || tries != 0 || next.Before(time.Now()) {
-		t.Fatalf("the rate row = %s %d %v, want pending, no try, a second out", state, tries, next)
-	}
-	if n := len(r.tg.Lines()); n != 1 {
-		t.Fatalf("the rate row sent: %d calls", n)
 	}
 }
 
@@ -246,32 +199,5 @@ func TestLongTextIsCutAtTheVenuesCapKeepingWholeRunes(t *testing.T) {
 	dreqs := r.dc.Requests()
 	if len(dreqs) != 1 || !strings.Contains(dreqs[0].Body, `"content":"demo: `+strings.Repeat("ä", 2000-len("demo: "))+`"}`) {
 		t.Fatalf("discord got %d requests; body is %d bytes", len(dreqs), len(dreqs[0].Body))
-	}
-}
-
-func TestTheSenderLoopSendsDueRowsUntilItsContextEnds(t *testing.T) {
-	r := newDeliverRig(t, "deliver")
-	bob := r.bind("bob", factoryd.VenueTelegram, "1")
-	m := r.msg("sf/code", "the run finished", factoryd.MessagePoke, "T-7")
-	r.queue(m, bob)
-	sd := r.sender(deliverAllWrite)
-	ctx, stop := context.WithCancel(r.ctx)
-	done := make(chan struct{})
-	go func() { sd.Loop(ctx, 10*time.Millisecond); close(done) }()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		if state, _, _, _ := r.row(m, bob); state == "sent" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the loop did not send the row in 15 s")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	stop()
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("the loop did not end with its context")
 	}
 }

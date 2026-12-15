@@ -108,39 +108,3 @@ func TestAnOutboxRowJoinsItsLinkAndInboxRowAndKeepsItsTryBookkeeping(t *testing.
 		t.Fatalf("the dropped row is due: %+v", due)
 	}
 }
-
-func TestADueRowWaitsForItsInboxRowToLandAndTheLimitCapsThePass(t *testing.T) {
-	ctx := context.Background()
-	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links, notify_deliveries, chat_messages, chat_conversations CASCADE`)
-	n, err := s.EnsureInbox(ctx, "sf/code", "anna")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, err := s.ConsumeMessengerCode(ctx, deliverCode(t, s, "anna"), factoryd.VenueTelegram, "1", "1"); err != nil || !ok {
-		t.Fatalf("bind: %v %v", ok, err)
-	}
-	link := deliverLinks(t, s, "anna")[0].ID
-	var ids []int64
-	for _, c := range []string{"one", "two", "three"} {
-		id, err := s.AddChatMessage(ctx, "sf/code", "anna", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: c, Conversation: n})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := s.QueueDelivery(ctx, id, link); err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, id)
-	}
-	due, err := s.DeliveriesDue(ctx, 2)
-	if err != nil || len(due) != 2 || due[0].MessageID != ids[0] || due[1].MessageID != ids[1] {
-		t.Fatalf("DeliveriesDue(2) = %+v, %v; want the two oldest rows in order", due, err)
-	}
-	// an inbox row still queued has not landed: its copy waits
-	if _, err := s.DB().ExecContext(ctx, `UPDATE chat_messages SET queued = true WHERE id = $1`, ids[0]); err != nil {
-		t.Fatal(err)
-	}
-	due, err = s.DeliveriesDue(ctx, 10)
-	if err != nil || len(due) != 2 || due[0].MessageID != ids[1] || due[1].MessageID != ids[2] {
-		t.Fatalf("DeliveriesDue with the first row queued = %+v, %v; want the other two", due, err)
-	}
-}

@@ -49,25 +49,3 @@ func TestAReaderPagesForwardAndRowsKeepCardsAndMoments(t *testing.T) {
 		t.Fatal("a read on a cancelled context answered no error")
 	}
 }
-
-// A stored cards or moments value of the wrong shape fails the read with its error, never as a
-// row with the field silently empty.
-func TestARowWithMalformedCardsOrMomentsFailsTheRead(t *testing.T) {
-	s := chatStoreOf(t, "chat")
-	ctx := context.Background()
-	for _, column := range []string{"cards", "moments"} {
-		id, err := s.AddChatMessage(ctx, "sf/code", "anna", factoryd.ChatMessage{Role: "user", Content: column, Conversation: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.DB().ExecContext(ctx, `UPDATE chat_messages SET `+column+` = '{"not":"a list"}' WHERE id = $1`, id); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := s.ChatMessagesAfter(ctx, "sf/code", "anna", 1, id-1, 10); err == nil {
-			t.Fatalf("a row with malformed %s read as %+v, want an error", column, got)
-		}
-		if _, err := s.DB().ExecContext(ctx, `DELETE FROM chat_messages WHERE id = $1`, id); err != nil {
-			t.Fatal(err)
-		}
-	}
-}

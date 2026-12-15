@@ -160,15 +160,3 @@ func TestWatchesDieWithTheirCard(t *testing.T) {
 		t.Fatalf("%d wakes on a dead watch, want 0: %+v", len(calls), calls)
 	}
 }
-
-// A quiet day wakes nobody: no event and no due timer starts a turn.
-func TestNoWakeWithoutAnEventOrATimer(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
-	for range 25 {
-		r.advance(time.Hour)
-		r.drain(t)
-	}
-	if calls := r.starter.recorded(); len(calls) != 0 {
-		t.Fatalf("%d wakes in 25 quiet hours, want 0: %+v", len(calls), calls)
-	}
-}

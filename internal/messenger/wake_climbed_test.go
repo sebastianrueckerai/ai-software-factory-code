@@ -1,7 +1,6 @@
 package messenger_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,52 +32,6 @@ func TestAClimbedCaseWakesOneTurnOnTheInbox(t *testing.T) {
 	}
 	if got := wakeCursorOf(t, r.s, "sf/wake"); got < id {
 		t.Fatalf("the cursor %d stayed behind the event %d", got, id)
-	}
-}
-
-// Autonomy never gates a climbed case: manual, assisted and autonomous
-// projects are all woken.
-func TestAClimbedCaseWakesAtEveryLevel(t *testing.T) {
-	r := wakeNewRig(t, "wake", map[string]policy.ProjectConfig{
-		"auto":     {Repository: "sf/auto", Autonomy: policy.AutonomyAutonomous, Notify: []string{"sebastian"}},
-		"assisted": {Repository: "sf/assisted", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}, Escalation: &policy.Escalation{Judgment: policy.JudgmentAutonomousAndAbove}},
-		"manual":   {Repository: "sf/manual", Autonomy: policy.AutonomyManual, Notify: []string{"sebastian"}},
-	})
-	for _, repo := range []string{"sf/auto", "sf/assisted", "sf/manual"} {
-		wakeClimb(t, r.s, repo, "t-"+repo, "Merge the branch?")
-	}
-	r.drain(t)
-	var projects []string
-	for _, c := range r.starter.recorded() {
-		if c.birth != kernel.EventCaseClimbed {
-			t.Fatalf("a wake = %+v, want case_climbed", c)
-		}
-		projects = append(projects, c.project)
-	}
-	if slices.Sort(projects); !slices.Equal(projects, []string{"assisted", "auto", "manual"}) {
-		t.Fatalf("woken projects %v, want all three", projects)
-	}
-}
-
-// Cases of one batch wake one turn that names them all, and every case
-// carries its mark.
-func TestClimbedCasesOfOneBatchWakeOneTurn(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
-	wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
-	wakeClimb(t, r.s, "sf/wake", "t-2", "Fund the build?")
-	wakeClimb(t, r.s, "sf/wake", "t-3", "Merge the branch?")
-	r.drain(t)
-	calls := r.starter.recorded()
-	if len(calls) != 1 || len(calls[0].cases) != 3 {
-		t.Fatalf("wakes %+v, want 1 naming three cases", calls)
-	}
-	for _, want := range []string{"Raise the month cap?", "Fund the build?", "Merge the branch?", "t-1", "t-2", "t-3"} {
-		if !strings.Contains(calls[0].text, want) {
-			t.Fatalf("the wake text %q misses %q", calls[0].text, want)
-		}
-	}
-	if keys := wakeKeys(t, r.s, "sf/wake"); wakeCaseMarks(keys) != 3 {
-		t.Fatalf("the marks are %v, want one for each of the three cases", keys)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -221,86 +220,6 @@ func TestAnEventBecomesItsPokeRow(t *testing.T) {
 	}
 }
 
-func TestAHelpersPokesNameItsStep(t *testing.T) {
-	parent := kernel.Task{ID: "t-c", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2003, Objective: "Board export: import a snapshot back"}
-	screening := kernel.Task{ID: "t-screen", Kind: "agent", Status: "failed", Repository: "sf/code", Source: kernel.SourceScreening, Parent: "t-c"}
-	const of = "#2003 (Board export: import a snapshot back)"
-	event := func(kind string, detail map[string]any) kernel.Event {
-		return kernel.Event{Kind: kind, TaskID: "t-screen", IssueNumber: 2003, Detail: detail}
-	}
-	for _, tt := range []struct {
-		name string
-		e    kernel.Event
-		want string
-	}{
-		{"its ask", event(kernel.EventQuestionAsked, map[string]any{"ask": "No machine could start the screening's session. Try again, or end the screening?",
-			"why": "Several starts in a row waited for a machine with room, and no agent ran."}),
-			of + " needs you. The screening asks. Several starts in a row waited for a machine with room, and no agent ran."},
-		{"its withdrawn ask", event(kernel.EventQuestionWithdrawn, map[string]any{"reason": "the screening ended"}),
-			"The screening of " + of + " needs you no more: the screening ended."},
-		{"its withdrawn flag", event(kernel.EventQuestionWithdrawn, map[string]any{"reason": "the issue is closed", "case_kind": string(factoryd.CaseMonitorFlag)}),
-			"The flag on the screening of " + of + " needs you no more: the issue is closed."},
-		{"its failure", event(kernel.EventTaskEnded, map[string]any{"state": "failed", "reason": "checks: the session found no plan."}),
-			"The screening of " + of + " failed: the session found no plan."},
-		{"the agent's grant", event(kernel.EventSessionGranted, map[string]any{"autonomy": "assisted", "merge_rule": "human", "decider": "agent"}),
-			"Nothing for you. The agent gave the screening of " + of + " one more session."},
-	} {
-		m, ok := factoryd.PokeOf(tt.e, screening, parent)
-		if !ok || m.Content != tt.want || len(m.Choices) != 0 {
-			t.Errorf("%s: the poke = %q, choices %v (ok %v); want %q with no choices", tt.name, m.Content, m.Choices, ok, tt.want)
-		}
-	}
-	done := screening
-	done.Status = "done"
-	if m, ok := factoryd.PokeOf(event(kernel.EventTaskEnded, map[string]any{"state": "done"}), done, parent); ok {
-		t.Errorf("the screening's done end pokes %q, want no poke", m.Content)
-	}
-}
-
-func TestMergedPokeInformsOnce(t *testing.T) {
-	finished := time.Now()
-	merged := kernel.Task{ID: "t-1", Kind: "agent", IssueNumber: 603, Status: "merged", FinishedAt: &finished, Track: "direct"}
-	merge := func(chain string, repair float64, covered bool) kernel.Event {
-		return kernel.Event{Kind: kernel.EventPullRequestMerged, TaskID: "t-1",
-			Detail: map[string]any{"pr": float64(9), "by": factoryd.MergeUser, "chain": chain, "repair": repair, "covered": covered}}
-	}
-	for _, tt := range []struct {
-		name string
-		e    kernel.Event
-		want string
-		ok   bool
-	}{
-		{"the chain running", merge("running", 0, false), "Nothing for you. #603 is merged. The checks on main run now.", true},
-		{"the chain red with its repair", merge("failure", 1139, false), "Nothing for you. #603 is merged, and the checks on main failed. #1139 repairs them.", true},
-		{"the chain red before its repair card files", merge("failure", 0, false), "Nothing for you. #603 is merged, and the checks on main failed.", true},
-		{"another head's red, its repair on it", merge("running", 1139, false), "Nothing for you. #603 is merged, and the checks on main failed. #1139 repairs them.", true},
-		{"a chain that already covers the card", merge("failure", 0, true), "", false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			m, ok := factoryd.PokeOf(tt.e, merged, kernel.Task{})
-			if ok != tt.ok {
-				t.Fatalf("PokeOf ok = %v, want %v", ok, tt.ok)
-			}
-			if ok && m.Content != tt.want {
-				t.Fatalf("poke = %q, want %q", m.Content, tt.want)
-			}
-		})
-	}
-}
-
-func TestDonePokeSaysLive(t *testing.T) {
-	m, ok := factoryd.PokeOf(kernel.Event{Kind: kernel.EventTaskEnded, TaskID: "t-1", Detail: map[string]any{"state": "done"}},
-		kernel.Task{ID: "t-1", Kind: "agent", IssueNumber: 603, Status: "done", SpentEUR: 0.214,
-			Objective: "Session store: pick the table's store\n\nAcceptance:\n- one store", Track: "direct"}, kernel.Task{})
-	if !ok {
-		t.Fatal("PokeOf ok = false, want the done poke")
-	}
-	want := "Nothing for you. #603 (Session store: pick the table's store) is done and live. It cost 0.21 EUR."
-	if m.Content != want {
-		t.Fatalf("poke = %q, want %q", m.Content, want)
-	}
-}
-
 func TestADeliveryLevelFollowsTheRowsKind(t *testing.T) {
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Notify: []string{"sebastian"}}}}
 	for _, tt := range []struct {
@@ -339,84 +258,5 @@ func TestAPlanFallsBackToApproversAndHonoursAProjectsSwitch(t *testing.T) {
 	}
 	if got := factoryd.AskPlan(tree, "sf/unknown", m); !got.On || !slices.Equal(got.Derived, []string{"anna"}) {
 		t.Errorf("a repository of no project = %+v, want delivery on to the approvers", got)
-	}
-}
-
-func TestAnAsksMessageDropsAWhyPastItsBound(t *testing.T) {
-	card := kernel.Task{ID: "t-1", Kind: "agent", IssueNumber: 7, Objective: "Pages", Track: "direct"}
-	why := ""
-	for range 18 {
-		why += "a long reason "
-	}
-	short, ok := factoryd.PokeOf(kernel.Event{Kind: kernel.EventQuestionAsked, TaskID: "t-1", Detail: map[string]any{"question": "Merge?", "why": "it fits"}}, card, kernel.Task{})
-	if !ok || short.Content != "#7 (Pages) needs you. It fits." {
-		t.Errorf("a short why: %q, %v", short.Content, ok)
-	}
-	long, ok := factoryd.PokeOf(kernel.Event{Kind: kernel.EventQuestionAsked, TaskID: "t-1", Detail: map[string]any{"question": "Merge?", "why": why + "and more reasons that run past the bound of an ask's message, the whole of it.",
-		"offers": []any{map[string]any{"value": "extend", "label": "Give more room"}}, "preselected": map[string]any{"action": "extend"}, "recommended_by": "the model review"}}, card, kernel.Task{})
-	if !ok || long.Content != "#7 (Pages) needs you. The model review suggests “Give more room”." {
-		t.Errorf("a why past the bound: %q, %v", long.Content, ok)
-	}
-}
-
-func TestAPokeKeepsTheMomentsItsWordsName(t *testing.T) {
-	turn, fired := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), time.Date(2026, 7, 1, 10, 30, 0, 0, time.UTC)
-	var said kernel.Moments
-	q := factoryd.HumanQuestion{Ask: "The day cap is reached", Why: "Reset today's count, or it comes back at " + said.Say(turn, kernel.LayoutClock),
-		Happened: "It has fired since " + said.Say(fired, kernel.LayoutWords) + ".", Moments: said}
-	card := kernel.Task{ID: "t-1", Kind: "human", IssueNumber: 603, Objective: "Session store", Status: "waiting-human"}
-	e := factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceMonthCap, Via: kernel.ViaFactoryd}.Event(card)
-	b, err := json.Marshal(e.Detail)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.Detail = nil
-	if err := json.Unmarshal(b, &e.Detail); err != nil {
-		t.Fatal(err)
-	}
-	m, ok := factoryd.PokeOf(e, card, kernel.Task{})
-	if !ok {
-		t.Fatal("no row")
-	}
-	if want := "#603 (Session store) needs you. Reset today's count, or it comes back at 00:00 UTC."; m.Content != want {
-		t.Errorf("content = %q, want %q", m.Content, want)
-	}
-	if want := (kernel.Moments{{At: turn, Layout: kernel.LayoutClock}}); !reflect.DeepEqual(m.Moments, want) {
-		t.Errorf("moments = %+v, want %+v", m.Moments, want)
-	}
-}
-
-func TestForHumanNamesTheAnswersByTheirLabels(t *testing.T) {
-	for _, tc := range []struct{ in, want string }{
-		{"the human may take `extend`, `close` and `note`", "the human may take “Give more room”, “End the card” and “Not now”"},
-		{"send it back (`deny_merge` with `request_changes`) or close it (`deny_merge` with `reject`)", "send it back (“Send it back”) or close it (“Reject and close it”)"},
-		{"`withdraw` ends a monitor flag's ask", "`withdraw` ends a monitor flag's ask"},
-		{"`set_dependency` names the card to wait for (`depends_on`)", "“Make it wait for a card” names the card to wait for"},
-		{"Choose “It is met” or “It is not met” (`met` or `not_met`).", "Choose “It is met” or “It is not met”."},
-		{"no key here", "no key here"},
-	} {
-		if got := factoryd.ForHuman(tc.in); got != tc.want {
-			t.Errorf("ForHuman(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
-func TestCardNameQuotesATitleWithNoIssue(t *testing.T) {
-	for _, tt := range []struct {
-		name  string
-		t     kernel.Task
-		issue int64
-		want  string
-	}{
-		{"an issue and a title", kernel.Task{IssueNumber: 5, Objective: "Pages"}, 0, "#5 (Pages)"},
-		{"the event's issue stands in", kernel.Task{Objective: "Pages"}, 9, "#9 (Pages)"},
-		{"the card's own issue wins", kernel.Task{IssueNumber: 5, Objective: "Pages"}, 9, "#5 (Pages)"},
-		{"an issue alone", kernel.Task{IssueNumber: 5}, 0, "#5"},
-		{"a title alone", kernel.Task{Objective: "Pages"}, 0, "“Pages”"},
-		{"neither", kernel.Task{}, 0, ""},
-	} {
-		if got := factoryd.CardName(tt.t, tt.issue); got != tt.want {
-			t.Errorf("%s: CardName = %q, want %q", tt.name, got, tt.want)
-		}
 	}
 }

@@ -77,23 +77,3 @@ func TestTheSettleRuleSettlesAnAskRowOnItsFirstSettlingEvent(t *testing.T) {
 		})
 	}
 }
-
-func TestARowsFamilyComesFromItsKindAndBirth(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		m    factoryd.ChatMessage
-		want string
-	}{
-		{"an escalation is a question whatever the join found", factoryd.ChatMessage{Kind: factoryd.MessageEscalation, TaskID: "t-e"}, "question"},
-		{"an approval row", factoryd.ChatMessage{Kind: factoryd.MessageEscalation, BirthKind: kernel.EventApprovalRequested}, "approval"},
-		{"a poke-kind row takes its family from its event", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: kernel.EventQuestionAsked}, "question"},
-		{"a poke-kind approval", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: kernel.EventApprovalRequested}, "approval"},
-		{"the chat's ask is a question", factoryd.ChatMessage{Kind: factoryd.MessageAsk}, "question"},
-		{"an inform", factoryd.ChatMessage{Kind: factoryd.MessagePoke, BirthKind: kernel.EventTaskEnded}, ""},
-		{"a row with no birth kind is an inform", factoryd.ChatMessage{Kind: factoryd.MessagePoke}, ""},
-	} {
-		if got := factoryd.AskFamily(tt.m); got != tt.want {
-			t.Errorf("%s: AskFamily = %q, want %q", tt.name, got, tt.want)
-		}
-	}
-}

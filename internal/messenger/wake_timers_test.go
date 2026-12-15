@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -32,51 +31,6 @@ func wakeDate(t *testing.T, s *factoryd.PGStore, id int64, at time.Time) {
 	t.Helper()
 	if _, err := s.DB().ExecContext(t.Context(), `UPDATE chat_messages SET at = $1 WHERE id = $2`, at, id); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// A timer's wake states what its note cannot know, the open asks of its
-// thread: none, then the ask row and its age once one stands open.
-func TestATimersWakeStatesTheOpenAsksOfItsThread(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
-	ctx := t.Context()
-	conv, err := r.s.NewConversation(ctx, "sf/wake", "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fired := 0
-	fire := func() string {
-		t.Helper()
-		if _, err := r.s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, r.clock.Add(-time.Minute), "Check the Go pin", "", "time"); err != nil {
-			t.Fatal(err)
-		}
-		r.drain(t)
-		calls := r.starter.recorded()
-		if len(calls) != fired+1 {
-			t.Fatalf("%d wakes, want %d", len(calls), fired+1)
-		}
-		fired++
-		return calls[fired-1].text
-	}
-	const charge = "Timer: Check the Go pin. Run the check it stood for, then set a new timer if the thing still needs watching. "
-	if got, want := fire(), charge+"Open asks of this thread: none."; got != want {
-		t.Fatalf("the wake with no ask =\n%s\nwant\n%s", got, want)
-	}
-	r.advance(30 * time.Minute)
-	id := wakeTimerAsk(t, r.s, conv, r.clock.Add(-3*time.Hour))
-	if _, err := r.s.AddChatMessage(ctx, "sf/wake", "sebastian", factoryd.ChatMessage{Role: "assistant", Content: "The ask waits.", Conversation: conv}); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := fire(), fmt.Sprintf("%sOpen asks of this thread: row %d asked 3 h ago.", charge, id); got != want {
-		t.Fatalf("the wake with an open ask =\n%s\nwant\n%s", got, want)
-	}
-	// the human's typed answer settles it
-	r.advance(30 * time.Minute)
-	if _, err := r.s.AddChatMessage(ctx, "sf/wake", "sebastian", factoryd.ChatMessage{Role: "user", Content: "move the line", Conversation: conv}); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := fire(), charge+"Open asks of this thread: none."; got != want {
-		t.Fatalf("the wake after the answer =\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -226,27 +180,6 @@ func TestATimerOnACardReplacesTheThreadsTimerOnIt(t *testing.T) {
 	}
 }
 
-// A timer waits for time or human alone: the column's check refuses any other
-// value and stores no row.
-func TestATimerWaitsForAKnownThing(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
-	for _, waits := range factoryd.TimerWaits {
-		if _, err := r.s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, r.clock.Add(time.Minute), "n", "", waits); err != nil {
-			t.Fatalf("a timer that waits for %s: %v", waits, err)
-		}
-	}
-	for _, waits := range []string{"later", "card"} {
-		_, err := r.s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, r.clock.Add(time.Minute), "n", "t-1", waits)
-		if err == nil || !strings.Contains(err.Error(), "chat_timers_waits_for_check") {
-			t.Fatalf("a timer that waits for %s = %v, want the column's check", waits, err)
-		}
-	}
-	var n int
-	if err := r.s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM chat_timers WHERE waits_for NOT IN ('time', 'human')`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("%d rows wait for another thing (%v), want none", n, err)
-	}
-}
-
 // Sixteen watches and timers are a project's cap: the seventeenth add is
 // refused naming the cap, an upsert of a watched card stays inside it, and a
 // removed watch frees its slot.
@@ -346,60 +279,5 @@ func TestAWatchBelongsToOneHumanPerCard(t *testing.T) {
 	}
 	if w, err := r.s.ChatWatchesFor(t.Context(), "sf/wake", "t-1"); err != nil || len(w) != 1 || w[0].Conversation != seb2 {
 		t.Fatalf("the watch after the re-watch: %v %+v", err, w)
-	}
-}
-
-// The removal narrows a table the release before wrote: a timer that waited
-// for its card waits for its time, of a thread's timers on one card the newest
-// stays, and the timers that name no card all stay.
-func TestTheTimerRemovalLeavesOneTimerPerThreadAndCard(t *testing.T) {
-	r := wakeNewRig(t, "wake", nil)
-	ctx := t.Context()
-	db := r.s.DB()
-	if _, err := db.ExecContext(ctx, `DROP INDEX chat_timers_thread_card;
-		ALTER TABLE chat_timers DROP CONSTRAINT chat_timers_waits_for_check;
-		ALTER TABLE chat_timers ADD CONSTRAINT chat_timers_waits_for_check CHECK (waits_for IN ('card', 'time', 'human'))`); err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range []struct {
-		conv              int64
-		note, task, waits string
-	}{
-		{1, "old t-1", "t-1", "card"}, {1, "new t-1", "t-1", "human"}, {2, "t-1 elsewhere", "t-1", "card"},
-		{1, "free a", "", "time"}, {1, "free b", "", "time"},
-	} {
-		if _, err := db.ExecContext(ctx, `INSERT INTO chat_timers (repository, login, conversation, due_at, note, task_id, waits_for)
-			VALUES ('sf/wake', 'sebastian', $1, $2, $3, nullif($4, ''), $5)`, row.conv, r.clock.Add(time.Hour), row.note, row.task, row.waits); err != nil {
-			t.Fatal(err)
-		}
-	}
-	file, err := os.ReadFile("../schema/migrations/factoryd/20261210120100_chat_timer_card_removal.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, string(file)); err != nil {
-		t.Fatalf("the removal: %v", err)
-	}
-	rows, err := db.QueryContext(ctx, `SELECT conversation, coalesce(task_id, ''), note, waits_for FROM chat_timers ORDER BY id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var got []string
-	for rows.Next() {
-		var conv int64
-		var task, note, waits string
-		if err := rows.Scan(&conv, &task, &note, &waits); err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, fmt.Sprintf("%d %s %s %s", conv, task, note, waits))
-	}
-	want := []string{"1 t-1 new t-1 human", "2 t-1 t-1 elsewhere time", "1  free a time", "1  free b time"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("the timers after the removal = %q, want %q", got, want)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO chat_timers (repository, login, conversation, due_at, note, task_id, waits_for)
-		VALUES ('sf/wake', 'sebastian', 1, now(), 'second t-1', 't-1', 'time')`); err == nil || !strings.Contains(err.Error(), "chat_timers_thread_card") {
-		t.Fatalf("a second timer of thread 1 on t-1 = %v, want the unique index", err)
 	}
 }

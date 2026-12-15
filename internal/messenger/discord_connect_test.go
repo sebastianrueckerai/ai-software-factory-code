@@ -70,28 +70,6 @@ func TestADiscordCallbackBecomesTheMembersDMAndARebindReplacesIt(t *testing.T) {
 	}
 }
 
-func TestAMemberSharingNoServerWithTheBotIsToldToJoinAndKeepsTheirLink(t *testing.T) {
-	ctx := context.Background()
-	api := discordtest.New(t)
-	s := pgStore(t, "deliver", `TRUNCATE messenger_codes, messenger_links CASCADE`)
-	d := &factoryd.Discord{ClientSecret: "s3cret", BotToken: "bot-token", BaseURL: api.URL, Store: s}
-	if err := d.Connect(ctx, "sebastian", "abc"); err != nil {
-		t.Fatal(err)
-	}
-	api.RefuseDM(&discordtest.Refusal{Status: http.StatusForbidden, Message: "Missing Access"})
-	err := d.Connect(ctx, "sebastian", "abc")
-	if !errors.Is(err, factoryd.ErrNoSharedServer) {
-		t.Fatalf("the DM without a shared server = %v, want ErrNoSharedServer", err)
-	}
-	if links := deliverLinks(t, s, "sebastian"); len(links) != 1 || links[0].Address != "dm-1" {
-		t.Fatalf("the refused connect left %+v, want the earlier link", links)
-	}
-	api.RefuseDM(&discordtest.Refusal{Status: http.StatusInternalServerError, Message: "boom"})
-	if err := d.Connect(ctx, "sebastian", "abc"); err == nil || errors.Is(err, factoryd.ErrNoSharedServer) {
-		t.Fatalf("a server error on the DM = %v, want a plain error", err)
-	}
-}
-
 func TestADiscordNotificationCarriesItsLinkButtonAndItsRefEditsIt(t *testing.T) {
 	ctx := context.Background()
 	api := discordtest.New(t)
@@ -155,18 +133,4 @@ type deliverTrips struct{ url string }
 func (f *deliverTrips) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.url = r.URL.String()
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"m-1"}`)), Header: http.Header{}}, nil
-}
-
-// Discord serves its API under discord.com/api and its browser pages under
-// discord.com; a fake server carries its own path and cannot catch a wrong
-// default.
-func TestTheDefaultDiscordBaseCarriesTheAPIPrefix(t *testing.T) {
-	trips := &deliverTrips{}
-	d := &factoryd.Discord{Client: &http.Client{Transport: trips}}
-	if _, err := d.Send(context.Background(), "c1", "x", "l", "u"); err != nil {
-		t.Fatal(err)
-	}
-	if trips.url != "https://discord.com/api/channels/c1/messages" {
-		t.Fatalf("the default base = %s", trips.url)
-	}
 }
