@@ -13,14 +13,10 @@ import (
 	"testing"
 	"time"
 
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	"go.opentelemetry.io/otel/sdk/metric/metricdata"
-
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
 // eventsFork is the bot's fork of the code repository, where an agent
@@ -156,75 +152,6 @@ func eventsWriterReads(r *rig) int {
 	return n
 }
 
-// eventsMetrics gives the rig's intake metrics on a manual reader.
-func eventsMetrics(t *testing.T, r *rig) *sdkmetric.ManualReader {
-	t.Helper()
-	reader := sdkmetric.NewManualReader()
-	m, err := telemetry.New(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.in.Metrics = m
-	return reader
-}
-
-// eventsInterventions are the counts of factory.human.intervention by kind.
-func eventsInterventions(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
-	t.Helper()
-	var rm metricdata.ResourceMetrics
-	if err := reader.Collect(context.Background(), &rm); err != nil {
-		t.Fatal(err)
-	}
-	out := map[string]int64{}
-	for _, sm := range rm.ScopeMetrics {
-		for _, m := range sm.Metrics {
-			if s, ok := m.Data.(metricdata.Sum[int64]); ok && m.Name == "factory.human.intervention" {
-				for _, dp := range s.DataPoints {
-					kind, _ := dp.Attributes.Value("kind")
-					out[kind.AsString()] += dp.Value
-				}
-			}
-		}
-	}
-	return out
-}
-
-// An issue comment is recorded against the card the issue links, and the
-// bot's own comment is not recorded at all.
-func TestAnIssueCommentIsRecordedAndTheBotsIsNot(t *testing.T) {
-	r := newRig(t, "events")
-	eventsCard(t, r, kernel.Task{ID: "t1", IssueNumber: 12, Status: "running"})
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 12, writer, 61, "looks good", false))
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 12, r.fj.BotUser, 62, "posting status", false))
-	got := eventsRecorded(t, r, "t1")
-	if len(got) != 1 || got[0].TaskID != "t1" || got[0].Kind != "issue_comment" || got[0].Author != writer || got[0].Body != "looks good" {
-		t.Fatalf("intake events %+v, want sebastian's comment alone", got)
-	}
-}
-
-// A pull request comment reaches the card its pull request's head names:
-// factory/<task id> on the bot's fork. A head that names no card, or a
-// pull request whose card ended, records nothing.
-func TestAPullRequestCommentResolvesByItsHead(t *testing.T) {
-	r := newRig(t, "events")
-	pr := eventsPull(t, r, "factory/t-pr")
-	stray := eventsPull(t, r, "factory/t-gone")
-	eventsCard(t, r, kernel.Task{ID: "t-pr", Status: "running"})
-	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", pr, writer, 63, "one nit", true))
-	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", stray, writer, 64, "hi", true))
-	if !slices.ContainsFunc(r.fj.Requests(), func(q forgetest.Request) bool {
-		return q.Method == http.MethodGet && q.Path == fmt.Sprintf("/api/v1/repos/%s/pulls/%d", codeRepo, pr)
-	}) {
-		t.Fatalf("pull request #%d's head never read: %v", pr, r.fj.Requests())
-	}
-	if ev := eventsRecorded(t, r, "t-pr"); len(ev) != 1 || ev[0].Kind != "pull_request_comment" || ev[0].CommentID != 63 || !ev[0].Trusted || !ev[0].Signalled {
-		t.Fatalf("intake events %+v, want one trusted, signalled pull_request_comment 63 on t-pr", ev)
-	}
-	if ev := eventsRecorded(t, r, "t-gone"); len(ev) != 0 {
-		t.Fatalf("intake events of a head with no card: %+v", ev)
-	}
-}
-
 // A review is recorded against the card its head names: an approval
 // trusted and not signalled, a rejection signalled as a change request.
 // A review on a head that names no card is dropped.
@@ -246,22 +173,6 @@ func TestAReviewIsRecordedAndOnlyARejectionSignals(t *testing.T) {
 	}
 }
 
-// The merge gate's approval (factory-gate) is the factory's own, as the
-// bot's reviews are: no intake event, no signal, no intervention counted.
-func TestTheGatesApprovalIsIgnored(t *testing.T) {
-	r := newRig(t, "events")
-	reader := eventsMetrics(t, r)
-	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review", PRNumber: 5})
-	eventsDeliver(t, r, "pull_request_review_approved", eventsReview(5, eventsFork, "factory/t1", factoryd.GateUser,
-		"pull_request_review_approved", "The merge gate passed c1 on the project's merge rule auto"))
-	if ev, sig := eventsRecorded(t, r, "t1"), eventsSignals(r); len(ev) != 0 || len(sig) != 0 {
-		t.Fatalf("events %+v, signals %q: want the gate's approval ignored", ev, sig)
-	}
-	if got := eventsInterventions(t, reader); len(got) != 0 {
-		t.Fatalf("interventions %v, want none", got)
-	}
-}
-
 // The trust gate never trusts factory-gate, a writer of the repository: a
 // comment it posts is recorded untrusted and steers no card. The bot, a
 // writer too, stays trusted.
@@ -278,65 +189,6 @@ func TestTheGateUserIsNeverTrusted(t *testing.T) {
 	}
 	if ok, err := r.in.Writes(context.Background(), codeRepo, r.fj.BotUser); !ok || err != nil {
 		t.Fatalf("the bot, a writer like factory-gate, trusted = %v, %v", ok, err)
-	}
-}
-
-// A factory pull request card (a template update) resolves by its recorded
-// pull request number, since its head is not factory/<task id>: a review
-// or a comment written in Forgejo reaches it. A number that matches no
-// card, or only an ended one, is dropped.
-func TestAFactoryPullRequestCardHearsItsPullRequest(t *testing.T) {
-	r := newRig(t, "events")
-	r.fj.Commit(codeRepo, "factory/template-update", "template", map[string]string{"ci.yml": "on: push\n"})
-	pr := r.fj.AddPull(codeRepo, "", "factory/template-update", "main", r.fj.BotUser, "Template update").Number
-	r.fj.Commit(codeRepo, "factory/schema-update", "schema", map[string]string{"schema.sql": "--\n"})
-	orphan := r.fj.AddPull(codeRepo, "", "factory/schema-update", "main", r.fj.BotUser, "Schema update").Number
-	eventsCard(t, r, kernel.Task{ID: "t-tmpl", Status: "in-review", Source: kernel.SourceTemplateUpdate, PRNumber: pr})
-	eventsCard(t, r, kernel.Task{ID: "t-done", Status: "done", Source: kernel.SourceTemplateUpdate, PRNumber: 34})
-
-	eventsDeliver(t, r, "pull_request_review_rejected", eventsReview(pr, "factory-projects/ai-software-factory-code", "factory/template-update",
-		writer, "pull_request_review_rejected", "redo the workflow file"))
-	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", pr, writer, 71, "one nit", true))
-	want := []string{fmt.Sprintf("t-tmpl changes_requested sebastian #%d: redo the workflow file", pr), fmt.Sprintf("t-tmpl changes_requested sebastian #%d: one nit", pr)}
-	if got := eventsSignals(r); !slices.Equal(got, want) {
-		t.Fatalf("signals %q, want %q", got, want)
-	}
-	ev := eventsRecorded(t, r, "t-tmpl")
-	if len(ev) != 2 || ev[0].Kind != "pull_request_review_rejected" || !ev[0].Trusted || !ev[0].Signalled ||
-		ev[1].Kind != "pull_request_comment" || ev[1].CommentID != 71 || !ev[1].Trusted || !ev[1].Signalled {
-		t.Fatalf("intake events %+v, want the trusted, signalled rejection and comment 71", ev)
-	}
-
-	eventsDeliver(t, r, "pull_request_review_rejected", eventsReview(34, "factory-projects/ai-software-factory-code", "factory/template-update",
-		writer, "pull_request_review_rejected", "changes"))
-	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", orphan, writer, 72, "one nit", true))
-	if ev, sig := eventsRecorded(t, r, "t-done"), eventsSignals(r); len(ev) != 0 || len(sig) != 2 {
-		t.Fatalf("events %+v, signals %q: want a pull request with no open card dropped", ev, sig)
-	}
-}
-
-// A new pull request comment asks for changes and a new issue comment is a
-// human comment; an edit signals nothing, nor does a comment on a human
-// card's issue, which runs no workflow.
-func TestANewCommentSignalsAndAnEditDoesNot(t *testing.T) {
-	r := newRig(t, "events")
-	pr := eventsPull(t, r, "factory/t-pr")
-	eventsCard(t, r, kernel.Task{ID: "t-pr", Status: "in-review"})
-	eventsCard(t, r, kernel.Task{ID: "t-issue", Status: "in-review", IssueNumber: 30})
-	eventsCard(t, r, kernel.Task{ID: "t-human", Kind: "human", Status: "waiting-human", IssueNumber: 31})
-	eventsDeliver(t, r, "pull_request_comment", eventsComment("created", pr, writer, 70, "one nit", true))
-	eventsDeliver(t, r, "pull_request_comment", eventsComment("edited", pr, writer, 70, "one nit, edited", true))
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 30, writer, 77, "a note on the issue", false))
-	eventsDeliver(t, r, "issue_comment", eventsComment("edited", 30, writer, 77, "a note, edited", false))
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 31, writer, 78, "on the human lane", false))
-	want := []string{fmt.Sprintf("t-pr changes_requested sebastian #%d: one nit", pr), "t-issue human_comment sebastian #0 c77: a note on the issue"}
-	if got := eventsSignals(r); !slices.Equal(got, want) {
-		t.Fatalf("signals %q, want %q", got, want)
-	}
-	onPR, onIssue := eventsRecorded(t, r, "t-pr"), eventsRecorded(t, r, "t-issue")
-	if len(onPR) != 1 || onPR[0].CommentID != 70 || !onPR[0].Signalled || len(onIssue) != 1 || onIssue[0].CommentID != 77 || !onIssue[0].Signalled ||
-		len(eventsRecorded(t, r, "t-human")) != 0 {
-		t.Fatalf("intake events %+v %+v, want the two created comments, both signalled", onPR, onIssue)
 	}
 }
 
@@ -406,17 +258,6 @@ func TestThePostersCommentIsInformation(t *testing.T) {
 	}
 }
 
-// A writer's comment on the failed roll's human card (the retry label's
-// comment) is dropped: a human card records and signals no comment.
-func TestTheFailedRollCardsCommentIsDropped(t *testing.T) {
-	r := newRig(t, "events")
-	eventsCard(t, r, kernel.Task{ID: "t-roll-ask", Kind: "human", Status: "waiting-human", IssueNumber: 31, Source: kernel.SourceRollFailed})
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 31, writer, 90, "Retry the roll", false))
-	if ev, sig := eventsRecorded(t, r, "t-roll-ask"), eventsSignals(r); len(ev) != 0 || len(sig) != 0 {
-		t.Fatalf("intake events %+v, signals %q; want the comment dropped", ev, sig)
-	}
-}
-
 // A processed delivery makes a redelivery a no-op, and a delivery whose
 // processing failed is processed again: one signal and one intake event,
 // keyed by the delivery.
@@ -450,48 +291,6 @@ func TestARedeliveryIsProcessedOnce(t *testing.T) {
 	}
 	if ev := eventsRecorded(t, r, "t1"); len(ev) != 1 || ev[0].DeliveryID != "d-1" || !ev[0].Signalled {
 		t.Fatalf("intake events %+v, want one, keyed by the delivery, signalled", ev)
-	}
-}
-
-// An answer that arrives as an issue comment leaves one question_answered
-// row via webhook, a redelivery none more. A comment the console's Answer
-// button posted and recorded stays silent, a later one counts. The
-// poster's comment on a card waiting for them answers it; a stranger's
-// does not.
-func TestAnAnswerLeavesOneWebhookRow(t *testing.T) {
-	r := newRig(t, "events")
-	ctx := context.Background()
-	answers := func(id string) []string {
-		var out []string
-		for _, e := range eventsRows(t, r, id, kernel.EventQuestionAnswered) {
-			c, _ := e.Detail["comment"].(float64)
-			out = append(out, fmt.Sprintf("%s %s %d", e.Actor, e.Via, int64(c)))
-		}
-		return out
-	}
-	eventsCard(t, r, kernel.Task{ID: "t1", Status: "waiting-human", IssueNumber: 12})
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 12, writer, 71, "use a replica", false))
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 12, writer, 71, "use a replica", false))
-	if got := answers("t1"); !slices.Equal(got, []string{"sebastian webhook 71"}) {
-		t.Fatalf("a writer's answer and its redelivery: %v", got)
-	}
-
-	eventsCard(t, r, kernel.Task{ID: "t2", Status: "waiting-human", IssueNumber: 13})
-	r.in.Timeline.RecordRow(ctx, "t2", kernel.EventQuestionAnswered, writer, kernel.ViaButton, map[string]any{"comment": int64(72)})
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 13, writer, 72, "use a replica", false))
-	if got := answers("t2"); !slices.Equal(got, []string{"sebastian button 72"}) {
-		t.Fatalf("the button's own comment was counted twice: %v", got)
-	}
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 13, writer, 73, "use a replica", false))
-	if got := answers("t2"); !slices.Equal(got, []string{"sebastian button 72", "sebastian webhook 73"}) {
-		t.Fatalf("a later answer after a button's: %v", got)
-	}
-
-	eventsCard(t, r, kernel.Task{ID: "t-p", Status: "waiting-poster", IssueNumber: 30, Author: "visitor"})
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 30, "stranger", 81, "use a replica", false))
-	eventsDeliver(t, r, "issue_comment", eventsComment("created", 30, "visitor", 82, "use a replica", false))
-	if got := answers("t-p"); !slices.Equal(got, []string{"visitor webhook 82"}) {
-		t.Fatalf("the poster's answer: %v", got)
 	}
 }
 

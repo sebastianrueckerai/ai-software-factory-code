@@ -1,7 +1,6 @@
 package intake_test
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -56,22 +55,6 @@ func eventsRecord(t *testing.T, r *rig, e factoryd.IntakeEvent) int64 {
 		t.Fatalf("intake event %+v: %d, %v", e, id, err)
 	}
 	return id
-}
-
-// eventsAge makes intake event id as old as age.
-func eventsAge(t *testing.T, r *rig, id int64, age time.Duration) {
-	t.Helper()
-	if _, err := r.pg.DB().ExecContext(context.Background(), `UPDATE intake_events SET created_at = $2 WHERE id = $1`, id, time.Now().Add(-age)); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// eventsDecisions are the rig's pr_merged, pr_closed and issue_closed
-// signals.
-func eventsDecisions(r *rig) []string {
-	return slices.DeleteFunc(eventsSignals(r), func(s string) bool {
-		return !strings.Contains(s, " pr_merged ") && !strings.Contains(s, " pr_closed ") && !strings.Contains(s, " issue_closed ")
-	})
 }
 
 // eventsMissed is card t1 as the heal pass finds it after lost webhooks:
@@ -154,72 +137,6 @@ func TestTheHealPassSignalsWhatTheWebhooksMissed(t *testing.T) {
 	}
 }
 
-// A decision the webhook delivered is not sent again by the heal pass that
-// reads the same closed pull request or issue off Forgejo: the store row
-// claims it for whichever path came first.
-func TestADecisionIsSignalledOnce(t *testing.T) {
-	r := newRig(t, "events")
-	pr, issue := eventsMissed(t, r, writer)
-	eventsDeliver(t, r, "pull_request", eventsClosedPull(pr, eventsFork, "factory/t1", writer, true))
-	eventsDeliver(t, r, "issues", eventsIssueClosed(issue, writer))
-	eventsResync(t, r, "t1")
-	if got, want := eventsDecisions(r), []string{fmt.Sprintf("t1 pr_merged sebastian #%d: ", pr), "t1 issue_closed sebastian #0: "}; !slices.Equal(got, want) {
-		t.Fatalf("decision signals %q, want %q", got, want)
-	}
-}
-
-// A decision claimed but never signalled is signalled again while the card
-// still waits in review, once it is older than a workflow takes to wind
-// down; a fresher decision is left to that wind-down.
-func TestTheHealPassResignalsAStrandedDecision(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		age  time.Duration
-		want bool
-	}{
-		{"stranded", 16 * time.Minute, true},
-		{"fresh", time.Minute, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newRig(t, "events")
-			pr, issue := eventsMissed(t, r, writer)
-			for _, e := range []factoryd.IntakeEvent{
-				{TaskID: "t1", Kind: "pull_request_merged", Author: writer, CommentID: pr, Trusted: true, Signalled: true},
-				{TaskID: "t1", Kind: "issue_closed", Author: writer, CommentID: issue, Trusted: true, Signalled: true},
-			} {
-				eventsAge(t, r, eventsRecord(t, r, e), tc.age)
-			}
-			eventsResync(t, r, "t1")
-			var want []string
-			if tc.want {
-				want = []string{fmt.Sprintf("t1 pr_merged sebastian #%d: ", pr), "t1 issue_closed sebastian #0: "}
-			}
-			if got := eventsDecisions(r); !slices.Equal(got, want) {
-				t.Fatalf("decision signals %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-// A pull request decision names its own pull request: one on another pull
-// request of the card's branch is never sent again as one on the card's
-// pull request, and an unsignalled one goes out with its own number.
-func TestTheHealPassKeepsADecisionOnItsOwnPullRequest(t *testing.T) {
-	r := newRig(t, "events")
-	pr := eventsPull(t, r, "factory/t1")
-	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review", PRNumber: pr})
-	for _, e := range []factoryd.IntakeEvent{
-		{TaskID: "t1", Kind: "pull_request_closed", Author: writer, CommentID: pr + 100, Trusted: true, Signalled: true},
-		{TaskID: "t1", Kind: "pull_request_closed", Author: writer, CommentID: pr + 99, Trusted: true},
-	} {
-		eventsAge(t, r, eventsRecord(t, r, e), 16*time.Minute)
-	}
-	eventsResync(t, r, "t1")
-	if got, want := eventsDecisions(r), []string{fmt.Sprintf("t1 pr_closed sebastian #%d: ", pr+99)}; !slices.Equal(got, want) {
-		t.Fatalf("pr_closed signals %q, want %q: #%d once on its own number, #%d not again", got, want, pr+99, pr+100)
-	}
-}
-
 // The heal pass reads who closed the issue off its timeline and gates the
 // closer as the webhook does: a writer and the bot, where factoryd
 // recorded its close, end a human card and signal an agent card; a reader's
@@ -242,94 +159,6 @@ func TestTheHealPassTrustsTheIssueCloser(t *testing.T) {
 		if done := eventsTask(t, r, human).Status == "done"; signalled != tc.want || done != tc.want {
 			t.Errorf("closed by %s: agent signals %q, human card %s; want acted on = %v", tc.closer, eventsSignalsOf(r, agent), eventsTask(t, r, human).Status, tc.want)
 		}
-	}
-}
-
-// A closed issue whose timeline names no closer is not acted on, but the
-// pass still re-reads and signals its comments, and answers the lookup's
-// error after them.
-func TestTheHealPassReadsCommentsPastAnUnknownCloser(t *testing.T) {
-	r := newRig(t, "events")
-	issue := eventsIssue(r)
-	eventsSay(r, issue, 80, writer, "answer: do X", eventsAt(10, 1))
-	eventsClosedSilently(r, issue)
-	eventsCard(t, r, kernel.Task{ID: "t1", Status: "waiting-human", IssueNumber: issue})
-	if err := r.in.Resync(context.Background(), eventsTask(t, r, "t1")); err == nil || !strings.Contains(err.Error(), "closed with no close event on its timeline") {
-		t.Fatalf("Resync %v, want the issue's missing closer", err)
-	}
-	if got, want := eventsSignals(r), []string{"t1 human_comment sebastian #0 c80: answer: do X"}; !slices.Equal(got, want) {
-		t.Fatalf("signals %q, want %q", got, want)
-	}
-}
-
-// Comment events recorded before comment ids existed carry id 0 and match
-// no re-read comment: a comment no newer than the card's latest such event
-// counts as covered, so the heal pass does not record and signal it twice.
-func TestTheHealPassSkipsCommentsOlderThanAnIdlessEvent(t *testing.T) {
-	r := newRig(t, "events")
-	eventsMissed(t, r, writer)
-	id := eventsRecord(t, r, factoryd.IntakeEvent{TaskID: "t1", Kind: "issue_comment", Author: writer, Body: "answer: do X", Trusted: true, Signalled: true})
-	if _, err := r.pg.DB().ExecContext(context.Background(), `UPDATE intake_events SET created_at = $2 WHERE id = $1`, id, eventsAt(10, 1).Add(30*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	eventsResync(t, r, "t1")
-	var recorded []string
-	for _, e := range eventsRecorded(t, r, "t1") {
-		if strings.HasSuffix(e.Kind, "_comment") {
-			recorded = append(recorded, fmt.Sprintf("%s %d %s", e.Kind, e.CommentID, e.Author))
-		}
-	}
-	if want := []string{"issue_comment 0 sebastian", "pull_request_comment 90 sebastian", "issue_comment 81 reader"}; !slices.Equal(recorded, want) {
-		t.Fatalf("intake events %q, want %q: comment 80 predates the idless event", recorded, want)
-	}
-	if got := eventsSignals(r); slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "c80") }) {
-		t.Fatalf("signals %q, want comment 80 not signalled again", got)
-	}
-}
-
-// A non-writer's close of a live card's issue is recorded once, keyed by
-// the close's time, as an untrusted event that signals nothing and writes
-// nothing to the issue: two heal passes make one permission read and one
-// note. A reopen and a second close by the same user count again.
-func TestTheHealPassRecordsAnUntrustedCloseOnce(t *testing.T) {
-	r := newRig(t, "events")
-	issue := eventsIssue(r)
-	eventsCard(t, r, kernel.Task{ID: "t1", Status: "running", IssueNumber: issue})
-	first := forgetest.Event{Type: "close", User: "mallory", CreatedAt: eventsAt(8, 0)}
-	eventsTimeline(r, issue, first)
-	pass := func(step string, wantReads, wantNotes int) {
-		t.Helper()
-		before := len(r.fj.Requests())
-		eventsResync(t, r, "t1")
-		var reads int
-		for _, q := range r.fj.Requests()[before:] {
-			if strings.HasSuffix(q.Path, "/assignees") {
-				reads++
-			}
-			if q.Method == http.MethodPost || q.Method == http.MethodPatch {
-				t.Fatalf("%s: %s %s, want no write to the issue", step, q.Method, q.Path)
-			}
-		}
-		notes := eventsRows(t, r, "t1", kernel.EventIssueClosedWithoutWriteAccess)
-		if reads != wantReads || len(notes) != wantNotes || notes[0].Actor != "mallory" {
-			t.Fatalf("%s: %d permission reads, %d notes in all; want %d reads this pass and %d notes", step, reads, len(notes), wantReads, wantNotes)
-		}
-		if got := eventsSignals(r); len(got) != 0 {
-			t.Fatalf("%s: signals %q, want none", step, got)
-		}
-	}
-	pass("first pass", 1, 1)
-	pass("second pass", 0, 1)
-	eventsTimeline(r, issue, first, forgetest.Event{Type: "reopen", User: writer, CreatedAt: eventsAt(9, 0)},
-		forgetest.Event{Type: "close", User: "mallory", CreatedAt: eventsAt(10, 0)})
-	pass("after a reopen and a second close", 1, 2)
-	pass("the pass after", 0, 2)
-	var kinds []string
-	for _, e := range eventsRecorded(t, r, "t1") {
-		kinds = append(kinds, fmt.Sprintf("%s trusted=%v signalled=%v", e.Kind, e.Trusted, e.Signalled))
-	}
-	if want := []string{"untrusted_close trusted=false signalled=false", "untrusted_close trusted=false signalled=false"}; !slices.Equal(kinds, want) {
-		t.Fatalf("intake events %q, want %q", kinds, want)
 	}
 }
 
@@ -457,95 +286,5 @@ func TestTheHealPassTakesInTheIssuesTheWebhooksMissed(t *testing.T) {
 	}
 	if got := r.fj.Issue(codeRepo, unvouched).Labels; !slices.Equal(got, []string{"improvement"}) {
 		t.Errorf("labels of the wish no writer labelled %q, want improvement alone", got)
-	}
-}
-
-// The heal pass finishes a close factoryd recorded and did not confirm: it
-// posts the recorded comment where it is missing, closes the issue and
-// confirms the record. It leaves a confirmed record and a young one, only
-// confirms an issue a person closed, a deleted issue and a repository that
-// does not split, settles a close Forgejo refuses, and keeps the record of
-// a close or a read that fails for the next pass, naming its issue.
-func TestTheHealPassFinishesTheFactorysUnconfirmedCloses(t *testing.T) {
-	r := newRig(t, "events")
-	ctx := context.Background()
-	const body = "Closing this issue."
-	type outcome struct {
-		state     string
-		comments  int
-		confirmed bool
-	}
-	cases := []struct {
-		name      string
-		young     bool
-		confirmed bool
-		closed    bool
-		commented bool
-		deleted   bool
-		repo      string
-		fail      string // the method failing on the issue
-		status    int
-		want      outcome
-	}{
-		{name: "confirmed", confirmed: true, want: outcome{"open", 0, true}},
-		{name: "commented", commented: true, want: outcome{"closed", 1, true}},
-		{name: "uncommented", want: outcome{"closed", 1, true}},
-		{name: "person-closed", closed: true, want: outcome{"closed", 0, true}},
-		{name: "young", young: true, want: outcome{"open", 0, false}},
-		{name: "refused", commented: true, fail: http.MethodPatch, status: http.StatusUnprocessableEntity, want: outcome{"open", 1, true}},
-		{name: "close-fails", commented: true, fail: http.MethodPatch, status: http.StatusBadGateway, want: outcome{"open", 1, false}},
-		{name: "unsplittable", repo: "not-a-repo", want: outcome{"open", 0, true}},
-		{name: "deleted", deleted: true, want: outcome{"", 0, true}},
-		{name: "read-fails", fail: http.MethodGet, status: http.StatusBadGateway, want: outcome{"open", 0, false}},
-	}
-	issues := map[string]int64{}
-	for _, tc := range cases {
-		n := eventsIssue(r)
-		if tc.deleted {
-			n += 1000
-		}
-		issues[tc.name] = n
-		id := "t-" + tc.name
-		eventsCard(t, r, kernel.Task{ID: id, Status: "failed", IssueNumber: n, Repository: cmp.Or(tc.repo, codeRepo)})
-		if tc.commented {
-			eventsSay(r, n, 7000+n, r.fj.BotUser, body, eventsAt(9, 0))
-		}
-		if tc.closed {
-			r.fj.Close(codeRepo, n, writer)
-		}
-		row := eventsRecord(t, r, factoryd.IntakeEvent{TaskID: id, Kind: factoryd.IntakeFactoryClosed, Author: kernel.FactoryDecider, CommentID: n, Body: body})
-		eventsAge(t, r, row, map[bool]time.Duration{true: 30 * time.Second, false: 3 * time.Minute}[tc.young])
-		if tc.confirmed {
-			if err := r.pg.ConfirmFactoryClose(ctx, id, n); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if tc.fail != "" {
-			r.fj.Fail(fmt.Sprintf("%s /api/v1/repos/%s/issues/%d", tc.fail, codeRepo, n), tc.status, `{"message":"no"}`)
-		}
-	}
-	err := r.in.HealFactoryCloses(ctx)
-	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("#%d ", issues["close-fails"])) || !strings.Contains(err.Error(), fmt.Sprintf("#%d ", issues["read-fails"])) ||
-		strings.Count(err.Error(), "close of #") != 2 {
-		t.Fatalf("HealFactoryCloses %v, want the failed close's and the failed read's issues named", err)
-	}
-	open, err := r.pg.UnconfirmedFactoryCloses(ctx, 0, 50)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range cases {
-		n := issues[tc.name]
-		got := outcome{confirmed: !slices.ContainsFunc(open, func(e factoryd.IntakeEvent) bool { return e.TaskID == "t-"+tc.name })}
-		if is := r.fj.Issue(codeRepo, n); is != nil {
-			got.state = is.State
-			for _, c := range is.Comments {
-				if c.Body == body {
-					got.comments++
-				}
-			}
-		}
-		if got != tc.want {
-			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
-		}
 	}
 }

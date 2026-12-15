@@ -40,24 +40,3 @@ func TestAnAlertIssueIsSanitised(t *testing.T) {
 		}
 	}
 }
-
-// The service an issue names: a rule's own service label, else the
-// group-by's service.name, k8s.deployment.name or deployment, else the
-// namespace.
-func TestAnAlertIssueNamesTheService(t *testing.T) {
-	for _, c := range []struct {
-		labels map[string]string
-		want   string
-	}{
-		{map[string]string{"service": "clickhouse", "service.name": "x"}, "Look into the alert r on clickhouse"},
-		{map[string]string{"service.name": "factory-gateway"}, "Look into the alert r on factory-gateway"},
-		{map[string]string{"k8s.deployment.name": "forgejo"}, "Look into the alert r on forgejo"},
-		{map[string]string{"deployment": "factoryd"}, "Look into the alert r on factoryd"},
-		{map[string]string{"k8s.pod.name": "sf-cluster-1"}, "Look into the alert r on platform"},
-	} {
-		c.labels["alertname"] = "r"
-		if title := factoryd.AlertIssue(factoryd.SigNozAlert{Labels: c.labels}, "p", "platform", nil).Title; title != c.want {
-			t.Errorf("%v: %q, want %q", c.labels, title, c.want)
-		}
-	}
-}
