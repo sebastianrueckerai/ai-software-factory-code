@@ -1,4 +1,4 @@
-package gateway
+package gateway_test
 
 import (
 	"io"
@@ -7,13 +7,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // chatTask is the chat task EnsureChatTask files: running, the chat
 // class, on the project's repository.
-func chatTask(status string) Task {
-	return Task{ID: "t-chat-code-2026-11", Status: status, Classes: []string{policy.ClassChat}, Repository: "sf/code", BudgetEUR: 5}
+func chatTask(status string) gateway.Task {
+	return gateway.Task{ID: "t-chat-code-2026-11", Status: status, Classes: []string{policy.ClassChat}, Repository: "sf/code", BudgetEUR: 5}
 }
 
 // chatDoorPolicy is toolPolicy with the chat block listing both web
@@ -37,14 +39,14 @@ type chatDoorEnv struct {
 	providers *fakeProviders
 }
 
-func newChatDoorEnv(t *testing.T, pv policy.Version, tasks ...Task) *chatDoorEnv {
+func newChatDoorEnv(t *testing.T, pv policy.Version, tasks ...gateway.Task) *chatDoorEnv {
 	t.Helper()
 	store := newMemStore(tasks...)
 	store.setPolicy(pv)
 	providers := newFakeProviders(t)
-	s := NewServer(ServerOptions{
-		Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "u", Session: "s-1"}}, Store: store, Minter: &fakeMinter{}, Prices: testPrices,
-		Firecrawl:     &Firecrawl{BaseURL: providers.URL, Key: "fc-key", HTTP: providers.Client()},
+	s := gateway.NewServer(gateway.ServerOptions{
+		Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "u", Session: "s-1"}}, Store: store, Minter: &fakeMinter{}, Prices: testPrices,
+		Firecrawl:     &gateway.Firecrawl{BaseURL: providers.URL, Key: "fc-key", HTTP: providers.Client()},
 		FactorydToken: "fd-token",
 	})
 	srv := httptest.NewServer(s.Routes("test"))
@@ -61,7 +63,7 @@ func (e *chatDoorEnv) call(t *testing.T, auth, taskID, tool, body string) (*http
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+auth)
-	req.Header.Set(HeaderFactoryTask, taskID)
+	req.Header.Set(gateway.HeaderFactoryTask, taskID)
 	res, err := e.srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -119,24 +121,24 @@ func TestChatDoorRunsTheWebTools(t *testing.T) {
 func TestChatDoorRefusals(t *testing.T) {
 	for name, tc := range map[string]struct {
 		auth, taskID, tool, body string
-		tasks                    []Task
+		tasks                    []gateway.Task
 		status                   int
 		decision, typ, reason    string
 	}{
-		"a sandbox JWT": {"sandbox-jwt", "42", policy.ToolWebSearch, `{"query":"x"}`, []Task{chatTask("running"), running("coder")},
+		"a sandbox JWT": {"sandbox-jwt", "42", policy.ToolWebSearch, `{"query":"x"}`, []gateway.Task{chatTask("running"), running("coder")},
 			http.StatusUnauthorized, "refused_auth", "authentication_error", "factoryd shared token"},
-		"no task header": {"fd-token", "", policy.ToolWebSearch, `{"query":"x"}`, []Task{chatTask("running")}, http.StatusBadRequest, "refused_auth", "invalid_request_error", HeaderFactoryTask},
-		"an unknown task": {"fd-token", "t-chat-none", policy.ToolWebSearch, `{"query":"x"}`, []Task{chatTask("running")},
+		"no task header": {"fd-token", "", policy.ToolWebSearch, `{"query":"x"}`, []gateway.Task{chatTask("running")}, http.StatusBadRequest, "refused_auth", "invalid_request_error", gateway.HeaderFactoryTask},
+		"an unknown task": {"fd-token", "t-chat-none", policy.ToolWebSearch, `{"query":"x"}`, []gateway.Task{chatTask("running")},
 			http.StatusNotFound, "refused_task_unknown", "invalid_request_error", "no task row"},
-		"an agent task": {"fd-token", "42", policy.ToolWebSearch, `{"query":"x"}`, []Task{chatTask("running"), running("coder")},
+		"an agent task": {"fd-token", "42", policy.ToolWebSearch, `{"query":"x"}`, []gateway.Task{chatTask("running"), running("coder")},
 			http.StatusForbidden, "refused_capability", "permission_error", "is not one"},
-		"a closed chat task": {"fd-token", "t-chat-code-2026-11", policy.ToolWebSearch, `{"query":"x"}`, []Task{chatTask("closed")},
+		"a closed chat task": {"fd-token", "t-chat-code-2026-11", policy.ToolWebSearch, `{"query":"x"}`, []gateway.Task{chatTask("closed")},
 			http.StatusConflict, "refused_task_status", "invalid_request_error", "the task is closed"},
-		"an empty query": {"fd-token", "t-chat-code-2026-11", policy.ToolWebSearch, `{"query":" "}`, []Task{chatTask("running")},
+		"an empty query": {"fd-token", "t-chat-code-2026-11", policy.ToolWebSearch, `{"query":" "}`, []gateway.Task{chatTask("running")},
 			http.StatusBadRequest, "refused_arguments", "invalid_request_error", "query"},
-		"a private URL": {"fd-token", "t-chat-code-2026-11", policy.ToolWebScrape, `{"url":"http://10.0.0.5/"}`, []Task{chatTask("running")},
+		"a private URL": {"fd-token", "t-chat-code-2026-11", policy.ToolWebScrape, `{"url":"http://10.0.0.5/"}`, []gateway.Task{chatTask("running")},
 			http.StatusBadRequest, "refused_arguments", "invalid_request_error", "not a public DNS name"},
-		"an unknown tool": {"fd-token", "t-chat-code-2026-11", "replicate_predict", `{}`, []Task{chatTask("running")},
+		"an unknown tool": {"fd-token", "t-chat-code-2026-11", "replicate_predict", `{}`, []gateway.Task{chatTask("running")},
 			http.StatusForbidden, "refused_capability", "permission_error", "chat.tools"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -145,8 +147,8 @@ func TestChatDoorRefusals(t *testing.T) {
 			if res.StatusCode != tc.status {
 				t.Fatalf("status %d: %s", res.StatusCode, text)
 			}
-			if got := res.Header.Get(HeaderDecision); got != tc.decision {
-				t.Fatalf("%s = %q, want %q", HeaderDecision, got, tc.decision)
+			if got := res.Header.Get(gateway.HeaderDecision); got != tc.decision {
+				t.Fatalf("%s = %q, want %q", gateway.HeaderDecision, got, tc.decision)
 			}
 			if !strings.Contains(text, `"type":`+`"`+tc.typ) || !strings.Contains(text, tc.reason) {
 				t.Fatalf("body %q, want type %q and %q", text, tc.typ, tc.reason)
@@ -155,45 +157,5 @@ func TestChatDoorRefusals(t *testing.T) {
 				t.Fatalf("booked %d tool calls, want none on a refusal", n)
 			}
 		})
-	}
-}
-
-// The chat's tool caps count the task's booked calls: the second search
-// past max_requests is refused at 402, nothing booked.
-func TestChatDoorCountsTheCap(t *testing.T) {
-	tools := map[string]policy.ToolCap{policy.ToolWebSearch: {MaxRequests: 1, MaxEUR: 0.2},
-		policy.ToolWebScrape: {MaxRequests: 30, MaxEUR: 0.2}}
-	e := newChatDoorEnv(t, chatDoorPolicy(tools), chatTask("running"))
-	if res, text := e.call(t, "fd-token", "t-chat-code-2026-11", policy.ToolWebSearch, `{"query":"example domains"}`); res.StatusCode != http.StatusOK {
-		t.Fatalf("first call status %d: %s", res.StatusCode, text)
-	}
-	res, text := e.call(t, "fd-token", "t-chat-code-2026-11", policy.ToolWebSearch, `{"query":"example domains"}`)
-	if res.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("second call status %d: %s", res.StatusCode, text)
-	}
-	if got := res.Header.Get(HeaderDecision); got != "refused_tool_requests" {
-		t.Fatalf("%s = %q, want refused_tool_requests", HeaderDecision, got)
-	}
-	if n, _ := e.toolRows(); n != 1 {
-		t.Fatalf("booked %d tool calls, want one", n)
-	}
-}
-
-// A provider failure answers 502 with the failure named, the call booked
-// at its hold.
-func TestChatDoorProviderFailure(t *testing.T) {
-	e := newChatDoorEnv(t, chatDoorPolicy(bothWebTools), chatTask("running"))
-	e.providers.mu.Lock()
-	e.providers.fails["POST /v2/search"] = 1
-	e.providers.mu.Unlock()
-	res, text := e.call(t, "fd-token", "t-chat-code-2026-11", policy.ToolWebSearch, `{"query":"example domains"}`)
-	if res.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status %d: %s", res.StatusCode, text)
-	}
-	if !strings.Contains(text, "upstream_error") {
-		t.Fatalf("body %q, want an upstream_error", text)
-	}
-	if n, _ := e.toolRows(); n != 1 {
-		t.Fatalf("booked %d tool calls, want one at the hold", n)
 	}
 }

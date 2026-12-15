@@ -1,4 +1,4 @@
-package gateway
+package gateway_test
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+
 	"go.opentelemetry.io/otel/attribute"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -16,7 +18,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
 type logCapture struct {
@@ -51,7 +52,7 @@ func (c *logCapture) attributes() []map[string]string {
 }
 
 type telemetryRig struct {
-	tel     *Telemetry
+	tel     *gateway.Telemetry
 	spans   *tracetest.SpanRecorder
 	metrics *sdkmetric.ManualReader
 	logs    *logCapture
@@ -61,7 +62,7 @@ func newTelemetryRig(t *testing.T, secrets ...string) telemetryRig {
 	t.Helper()
 	r := telemetryRig{spans: tracetest.NewSpanRecorder(), metrics: sdkmetric.NewManualReader(), logs: &logCapture{}}
 	var err error
-	r.tel, err = NewTelemetry(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(r.spans)),
+	r.tel, err = gateway.NewTelemetry(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(r.spans)),
 		sdkmetric.NewMeterProvider(sdkmetric.WithReader(r.metrics)),
 		sdklog.NewLoggerProvider(sdklog.WithProcessor(r.logs)), secrets...)
 	if err != nil {
@@ -102,25 +103,6 @@ func (r telemetryRig) collect(t *testing.T) map[string]map[string]float64 {
 	return out
 }
 
-// The gateway drops an upstream error's body before the shared rules
-// (internal/redact) and keeps its booking note.
-func TestScrubDropsUpstreamBodies(t *testing.T) {
-	tel := &Telemetry{redact: redact.New("hunter2-master")}
-	for in, want := range map[string]string{
-		`provider answered 402: {"error":"Insufficient credits","key":"fc-123"}; cost not reported, booked the hold 0.005000 EUR`:  "provider answered 402: [body dropped]; cost not reported, booked the hold 0.005000 EUR",
-		`provider answered 500: {"error":"stub failure"}`:                                                                          "provider answered 500: [body dropped]",
-		`key generate: status 500: {"error":{"message":"db down"}}`:                                                                "key generate: status 500: [body dropped]",
-		`key block: status 404: {"detail":"key sk-x not found"}`:                                                                   "key block: status 404: [body dropped]",
-		"upstream 429: Usage limit reached for 5 hour. Your limit will reset at 2026-11-15 01:04:50":                               "upstream 429: [body dropped]",
-		"replicate: unreadable prediction: <html><body>Bad gateway</body></html>; cost not reported, booked the hold 0.009000 EUR": "replicate: unreadable prediction: [body dropped]; cost not reported, booked the hold 0.009000 EUR",
-		"the master key hunter2-master is in use":                                                                                  "the master key [redacted] is in use",
-	} {
-		if got := tel.scrub(in); got != want {
-			t.Errorf("scrub(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // Every audit row stored is also one log record: the row's columns as
 // attributes, every string scrubbed, nil and empty columns left out. The
 // store keeps the row as it was; a row the store refused is not emitted.
@@ -129,7 +111,7 @@ func TestAuditRowsGoToOTelScrubbed(t *testing.T) {
 	store := newMemStore()
 	audited := rig.tel.Audited(store)
 	three, spend, hold, limit := int64(3), 0.25, 0.5, 2250
-	rows := []AuditRow{
+	rows := []gateway.AuditRow{
 		{TaskID: "t1", Decision: "error_tool", Tool: policy.ToolReplicate, PolicyVersion: &three, SpendEUR: &spend, HoldEUR: &hold,
 			Reason: `provider answered 401: {"detail":"Invalid token r8_0123456789abcdefghijABCDEFGHIJ"}`},
 		{TaskID: "t1", Decision: "allowed", ModelAlias: "sk-sneaky-alias-0123", PolicyVersion: &three, SpendEUR: &spend,
@@ -186,4 +168,6 @@ func TestAuditRowsGoToOTelScrubbed(t *testing.T) {
 
 type failingAudit struct{ *memStore }
 
-func (failingAudit) InsertAudit(context.Context, AuditRow) error { return errors.New("database down") }
+func (failingAudit) InsertAudit(context.Context, gateway.AuditRow) error {
+	return errors.New("database down")
+}

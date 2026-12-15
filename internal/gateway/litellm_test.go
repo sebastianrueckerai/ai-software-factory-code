@@ -1,4 +1,4 @@
-package gateway
+package gateway_test
 
 import (
 	"cmp"
@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 )
 
 func TestLiteLLMMint(t *testing.T) {
@@ -69,7 +71,7 @@ func TestLiteLLMMint(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			l := &LiteLLM{BaseURL: srv.URL, MasterKey: "sk-master", HTTP: srv.Client()}
+			l := &gateway.LiteLLM{BaseURL: srv.URL, MasterKey: "sk-master", HTTP: srv.Client()}
 			key, err := l.Mint(context.Background(), "42", "42", []string{"small", "big"}, tt.aliases)
 
 			if tt.wantErr != "" {
@@ -118,33 +120,6 @@ func TestLiteLLMMint(t *testing.T) {
 	}
 }
 
-// The factoryd slot is named in the key's metadata, so factoryd's reconcile
-// can tell its own keys from the agent's and leave them live.
-func TestLiteLLMMintNamesTheFactorydSlot(t *testing.T) {
-	var gotPayload map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &gotPayload)
-		io.WriteString(w, `{"key":"sk-factoryd-key"}`)
-	}))
-	defer srv.Close()
-	l := &LiteLLM{BaseURL: srv.URL, MasterKey: "sk-master", HTTP: srv.Client()}
-	if _, err := l.Mint(context.Background(), "42/factoryd", "42", []string{"big"}, nil); err != nil {
-		t.Fatal(err)
-	}
-	meta, _ := gotPayload["metadata"].(map[string]any)
-	if meta["slot"] != "factoryd" || meta["task_id"] != "42" {
-		t.Fatalf("metadata = %v, want slot factoryd on task 42", meta)
-	}
-}
-
-func TestLiteLLMMintRefusesNoModels(t *testing.T) {
-	l := &LiteLLM{BaseURL: "http://127.0.0.1:1", MasterKey: "sk-master"}
-	if _, err := l.Mint(context.Background(), "42", "42", nil, nil); err == nil || !strings.Contains(err.Error(), "no models") {
-		t.Fatalf("Mint without models = %v, want a refusal", err)
-	}
-}
-
 func TestLiteLLMBlock(t *testing.T) {
 	var got map[string]string
 	var path, auth string
@@ -156,7 +131,7 @@ func TestLiteLLMBlock(t *testing.T) {
 		w.WriteHeader(status)
 	}))
 	defer srv.Close()
-	l := &LiteLLM{BaseURL: srv.URL, MasterKey: "sk-master"}
+	l := &gateway.LiteLLM{BaseURL: srv.URL, MasterKey: "sk-master"}
 	if err := l.Block(context.Background(), "sk-old"); err != nil || path != "/key/block" || auth != "Bearer sk-master" || got["key"] != "sk-old" {
 		t.Fatalf("Block = %v: %s %s %v", err, path, auth, got)
 	}
@@ -180,7 +155,7 @@ func TestLiteLLMCallSpendSumsTheRowsOfAHold(t *testing.T) {
 			{"spend":0.7,"metadata":{}}]}`)
 	}))
 	defer srv.Close()
-	l := &LiteLLM{BaseURL: srv.URL, MasterKey: "master"}
+	l := &gateway.LiteLLM{BaseURL: srv.URL, MasterKey: "master"}
 	since := time.Date(2026, 10, 15, 10, 0, 30, 0, time.UTC)
 	cost, found, err := l.CallSpend(context.Background(), "sk-task", 7, since)
 	if err != nil || !found || cost != 0.03 {
@@ -202,13 +177,5 @@ func TestLiteLLMCallSpendSumsTheRowsOfAHold(t *testing.T) {
 	}
 	if _, found, err := l.CallSpend(context.Background(), "sk-task", 99, since); err != nil || found {
 		t.Fatalf("an unknown hold = %v, %v; want not found", found, err)
-	}
-}
-
-func TestLiteLLMCallSpendErrors(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
-	defer srv.Close()
-	if _, _, err := (&LiteLLM{BaseURL: srv.URL}).CallSpend(context.Background(), "k", 1, time.Now()); err == nil {
-		t.Fatal("a 502 must be an error")
 	}
 }

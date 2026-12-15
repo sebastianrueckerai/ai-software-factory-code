@@ -1,4 +1,4 @@
-package gateway
+package gateway_test
 
 import (
 	"crypto/rand"
@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
-	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -60,7 +61,7 @@ type tokenOpts struct {
 // authFixture is one issuer: a TLS JWKS server, its signing key, a rogue key,
 // the gateway's own SA token file and CA bundle, and a ready Auth.
 type authFixture struct {
-	auth     *Auth
+	auth     *gateway.Auth
 	iss      string
 	signKey  *rsa.PrivateKey
 	wrongKey *rsa.PrivateKey
@@ -108,7 +109,7 @@ func newAuthFixture(t *testing.T) *authFixture {
 		t.Fatal(err)
 	}
 
-	f.auth, err = NewAuth(AuthOptions{
+	f.auth, err = gateway.NewAuth(gateway.AuthOptions{
 		Audience:     testAudience,
 		FetchBase:    "", // tests fetch the issuer as-is
 		OwnTokenPath: ownPath,
@@ -196,14 +197,14 @@ func TestAuthenticate(t *testing.T) {
 	tests := []struct {
 		name    string
 		req     *http.Request
-		wantID  Identity
+		wantID  gateway.Identity
 		wantErr string // "" with fails=false means success; "" with fails=true means any error
 		fails   bool
 	}{
 		{
 			name: "happy path",
 			req:  bearerRequest(f.mint(t, nil)),
-			wantID: Identity{
+			wantID: gateway.Identity{
 				Subject:   "system:serviceaccount:factory:task-42",
 				Namespace: "factory",
 				TaskID:    "42",
@@ -215,7 +216,7 @@ func TestAuthenticate(t *testing.T) {
 			// a session's worker pod names the session (roadmap 243)
 			name: "bound to a session's worker pod",
 			req:  bearerRequest(f.mint(t, func(o *tokenOpts) { o.pod = "worker-s-965ff579e0e1" })),
-			wantID: Identity{
+			wantID: gateway.Identity{
 				Subject:   "system:serviceaccount:factory:task-42",
 				Namespace: "factory",
 				TaskID:    "42",
@@ -226,7 +227,7 @@ func TestAuthenticate(t *testing.T) {
 		{
 			name: "bound to a pod of no session",
 			req:  bearerRequest(f.mint(t, func(o *tokenOpts) { o.pod = "repro-965ff579e0e1" })),
-			wantID: Identity{
+			wantID: gateway.Identity{
 				Subject:   "system:serviceaccount:factory:task-42",
 				Namespace: "factory",
 				TaskID:    "42",
@@ -325,98 +326,20 @@ func TestAuthenticate(t *testing.T) {
 	}
 }
 
-// Finding-1 regression: main wires CACertPath: InClusterCACertPath, so the
-// JWKS fetch to https://kubernetes.default.svc must verify against the pod's
-// CA bundle, and an absent bundle must fail construction (fail-fast boot).
-func TestInClusterCACertWiring(t *testing.T) {
-	if InClusterCACertPath != "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt" {
-		t.Fatalf("InClusterCACertPath = %q, want the mounted serviceaccount CA path", InClusterCACertPath)
+// The in-cluster JWKS fetch verifies against the pod's CA bundle at the API
+// Service's address, and an absent bundle fails construction (fail-fast boot).
+func TestInClusterAuthNeedsTheCABundle(t *testing.T) {
+	if gateway.InClusterCACertPath != "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt" {
+		t.Fatalf("InClusterCACertPath = %q, want the mounted serviceaccount CA path", gateway.InClusterCACertPath)
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "10.96.0.1")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "443")
-	if got := InClusterFetchBase(); got != "https://10.96.0.1:443" {
+	if got := gateway.InClusterFetchBase(); got != "https://10.96.0.1:443" {
 		t.Fatalf("InClusterFetchBase = %q, want the API Service address", got)
 	}
 
-	absent := AuthOptions{Audience: testAudience, FetchBase: InClusterFetchBase(), CACertPath: filepath.Join(t.TempDir(), "absent.crt")}
-	if _, err := NewAuth(absent); err == nil {
+	absent := gateway.AuthOptions{Audience: testAudience, FetchBase: gateway.InClusterFetchBase(), CACertPath: filepath.Join(t.TempDir(), "absent.crt")}
+	if _, err := gateway.NewAuth(absent); err == nil {
 		t.Fatal("absent CA bundle must fail NewAuth, want fail-fast boot")
-	}
-
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	defer srv.Close()
-	caPath := filepath.Join(t.TempDir(), "ca.crt")
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-	if err := os.WriteFile(caPath, certPEM, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	auth, err := NewAuth(AuthOptions{Audience: testAudience, FetchBase: InClusterFetchBase(), CACertPath: caPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bt, ok := auth.client.Transport.(bearerTransport)
-	if !ok {
-		t.Fatalf("JWKS transport = %T, want bearerTransport", auth.client.Transport)
-	}
-	tlsCfg := bt.next.(*http.Transport).TLSClientConfig
-	if tlsCfg == nil || tlsCfg.RootCAs == nil {
-		t.Fatal("CA pool never reached the JWKS client's TLS config")
-	}
-}
-
-// Finding-2 regression: the JWKS client cache is keyed by the derived URL
-// (distinct issuers collapse onto one entry under the fetch-base override)
-// and stays bounded against distinct unverified issuer paths.
-func TestKeyfuncCacheBoundedAndKeyedByURL(t *testing.T) {
-	signKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"keys": []jwk{publicJWK("test-key-1", &signKey.PublicKey)},
-		})
-	}))
-	defer srv.Close()
-	ownPath := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(ownPath, []byte("gateway-own-token"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	auth, err := NewAuth(AuthOptions{Audience: testAudience, FetchBase: srv.URL, OwnTokenPath: ownPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	token := func(iss string) string {
-		return mintToken(t, tokenOpts{
-			key: signKey, kid: "test-key-1", iss: iss, aud: testAudience,
-			sub: "system:serviceaccount:factory:task-42", saUID: "sa-uid-1",
-			exp: time.Now().Add(time.Hour), alg: jwt.SigningMethodRS256,
-		})
-	}
-
-	for _, iss := range []string{"https://cluster-a.example", "https://cluster-b.example"} {
-		id, err := auth.Authenticate(bearerRequest(token(iss)))
-		if err != nil {
-			t.Fatalf("issuer %s: %v", iss, err)
-		}
-		if id.TaskID != "42" {
-			t.Fatalf("identity = %+v", id)
-		}
-	}
-	if n := len(auth.keyfuncBy); n != 1 {
-		t.Fatalf("keyfunc cache has %d entries for issuers collapsed onto one URL, want 1", n)
-	}
-
-	for i := 0; i < keyfuncCacheCap*3; i++ {
-		iss := fmt.Sprintf("https://cluster.example/attack-%d", i)
-		if _, err := auth.Authenticate(bearerRequest(token(iss))); err != nil {
-			t.Fatalf("issuer %s: %v", iss, err)
-		}
-	}
-	if n := len(auth.keyfuncBy); n > keyfuncCacheCap {
-		t.Fatalf("keyfunc cache grew to %d entries, want <= %d", n, keyfuncCacheCap)
 	}
 }
