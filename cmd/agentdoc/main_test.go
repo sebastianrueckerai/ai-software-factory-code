@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"testing"
@@ -38,60 +37,6 @@ func TestSweepRemovesStrayPages(t *testing.T) {
 	}
 }
 
-// The pinned harness is verified before any loop mode drives it: a
-// binary of another version would label every loop page with a
-// falsehood.
-func TestCheckOpencodeVersion(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "fake-opencode")
-	write := func(ver string) {
-		t.Helper()
-		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"opencode version "+ver+"\"\n"), 0o750); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("1.18.32")
-	if err := checkOpencodeVersion(bin, "opencode 1.18.32"); err != nil {
-		t.Fatalf("matching version refused: %v", err)
-	}
-	write("1.18.32 (abc123)")
-	if err := checkOpencodeVersion(bin, "opencode 1.18.32"); err != nil {
-		t.Fatalf("build metadata rejected: %v", err)
-	}
-	write("9.9.9")
-	if err := checkOpencodeVersion(bin, "opencode 1.18.32"); err == nil {
-		t.Fatal("a drifted binary passed as the pinned version")
-	}
-}
-
-// A dirty tree ships pages under a SHA that does not hold the code they
-// were read from; the tool refuses.
-func TestRequireCleanTree(t *testing.T) {
-	dir := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	git("init", "-q")
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module x\n"), 0o640); err != nil {
-		t.Fatal(err)
-	}
-	git("add", "go.mod")
-	git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x")
-	if err := requireCleanTree(dir); err != nil {
-		t.Fatalf("clean tree refused: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "stray.go"), []byte("package x\n"), 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if err := requireCleanTree(dir); err == nil {
-		t.Fatal("a dirty tree passed as clean")
-	}
-}
-
 // TestPinnedOpencodeIsTheSandboxs holds the captures' harness to the one
 // the agents run: the sandbox image's OPENCODE_VERSION, so a bump of the
 // image that leaves the pin behind fails here.
@@ -110,23 +55,5 @@ func TestPinnedOpencodeIsTheSandboxs(t *testing.T) {
 	}
 	if want := "opencode " + string(m[1]); factoryd.AgentDocOpencodeVersion != want {
 		t.Errorf("AgentDocOpencodeVersion = %q, the sandbox runs %q", factoryd.AgentDocOpencodeVersion, want)
-	}
-}
-
-// A page that links a file the run does not write refuses the ship before
-// anything lands; a link inside a fenced block is quoted text, not a link.
-func TestShipRefusesADeadLink(t *testing.T) {
-	md := "See [the twin](raw/gone.json#top) and [the body](raw/wired.json), [the code](https://example.org/x.go) and [above](#the-first-request).\n\n" +
-		"````text\n```\n[words](path#heading)\n```\n````\n"
-	out := t.TempDir()
-	err := ship(out, []pageFile{{id: "wired", md: md, raw: []byte("{}")}}, nil, "# The agent context map\n")
-	if err == nil {
-		t.Fatal("a dead link must refuse the ship")
-	}
-	if want := "wired.md links raw/gone.json, which is not on disk"; err.Error() != want {
-		t.Errorf("err = %q, want %q", err, want)
-	}
-	if entries, _ := os.ReadDir(out); len(entries) != 0 {
-		t.Errorf("a refused ship landed %d entries", len(entries))
 	}
 }

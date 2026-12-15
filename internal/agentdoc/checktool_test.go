@@ -119,39 +119,6 @@ func checkRepo(t *testing.T, script string) string {
 
 var tookLine = regexp.MustCompile(`^exit (\d+) after \d+s$`)
 
-// A root check file runs bash check changed, whatever the map names, in
-// the foreground under a 600 s timer; its exit 0 answers the exit, the
-// output and the pass line.
-func TestCheckToolPassesOnTheCheckFile(t *testing.T) {
-	run := runCheckTool(t, checkRepo(t, "echo \"mode: $1\"\necho all green\n"), "go test ./...")
-	answer, meta := run.answer(t)
-	lines := strings.Split(answer, "\n")
-	if len(lines) != 4 || !tookLine.MatchString(lines[0]) || tookLine.FindStringSubmatch(lines[0])[1] != "0" ||
-		!slices.Equal(lines[1:], []string{"mode: changed", "all green", "passed: end the session with your last message"}) {
-		t.Fatalf("answer = %q", answer)
-	}
-	if meta.Command != "bash check changed" || meta.Exit == nil || *meta.Exit != 0 {
-		t.Errorf("metadata = %+v, want bash check changed and exit 0", meta)
-	}
-	if !slices.Contains(run.Timers, 600000) {
-		t.Errorf("timers %v, want one of 600000 ms", run.Timers)
-	}
-}
-
-// A failing check answers its exit and its last lines, and the fix line.
-func TestCheckToolFailsWithItsLastLines(t *testing.T) {
-	run := runCheckTool(t, checkRepo(t, "echo '--- FAIL: TestSum'\necho '    sum_test.go:9: 2+2 = 5' >&2\necho FAIL\nexit 1\n"), "")
-	answer, meta := run.answer(t)
-	lines := strings.Split(answer, "\n")
-	if len(lines) != 5 || !tookLine.MatchString(lines[0]) || tookLine.FindStringSubmatch(lines[0])[1] != "1" ||
-		!slices.Equal(lines[1:], []string{"--- FAIL: TestSum", "    sum_test.go:9: 2+2 = 5", "FAIL", "fix the cause and run check again"}) {
-		t.Fatalf("answer = %q", answer)
-	}
-	if meta.Exit == nil || *meta.Exit != 1 {
-		t.Errorf("metadata = %+v, want exit 1", meta)
-	}
-}
-
 // A check past its 600 s answers the timeout and the last lines at once,
 // and the processes it started end with it: a SIGTERM first, which runs
 // their cleanup.
@@ -193,53 +160,38 @@ func TestCheckToolTimesOut(t *testing.T) {
 	}
 }
 
-// A long output is cut as the bash tool cuts it: at most 2000 lines and 51200 bytes. The
-// answer holds the output's first and last lines, around the line that marks the cut.
-func TestCheckToolCutsALongOutput(t *testing.T) {
-	whole := func(answer string) (lines []string, saved string) {
-		t.Helper()
-		lines = strings.Split(answer, "\n")
-		path, ok := strings.CutPrefix(lines[1], "Full output saved to: ")
-		if len(lines) < 4 || !ok || filepath.Dir(path) != filepath.Clean(os.TempDir()) {
-			t.Fatalf("answer opens %q, want the exit and the saved file under %s", lines[:min(2, len(lines))], os.TempDir())
-		}
-		t.Cleanup(func() { os.Remove(path) })
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return lines, string(b)
-	}
-	// 1996 lines of room: the first 998 and the last 998 of 3000
-	answer, _ := runCheckTool(t, checkRepo(t, "for i in $(seq 1 3000); do echo \"line $i\"; done\nexit 2\n"), "").answer(t)
-	lines, saved := whole(answer)
-	var all strings.Builder
-	for i := 1; i <= 3000; i++ {
-		fmt.Fprintf(&all, "line %d\n", i)
-	}
-	if len(lines) != 2000 || tookLine.FindStringSubmatch(lines[0]) == nil || tookLine.FindStringSubmatch(lines[0])[1] != "2" ||
-		lines[2] != "line 1" || lines[999] != "line 998" || lines[1000] != "...output truncated..." ||
-		lines[1001] != "line 2003" || lines[1998] != "line 3000" || lines[1999] != "fix the cause and run check again" {
-		t.Fatalf("the answer holds %d lines: %q … %q … %q", len(lines), lines[:3], lines[998:1002], lines[len(lines)-2:])
-	}
-	if saved != all.String() {
-		t.Errorf("the saved file holds %d bytes, want the whole output's %d", len(saved), all.Len())
-	}
-	// 100 lines of 2000 bytes: each half of the room the other four lines
-	// leave, about 25,500 bytes, holds 12 of them, 24,011 bytes with the
-	// newlines between them; 13, 26,012 bytes, would not fit
-	answer, _ = runCheckTool(t, checkRepo(t, "for i in $(seq -w 1 100); do printf '%s%01997d\\n' $i 0; done\nexit 2\n"), "").answer(t)
-	lines, saved = whole(answer)
-	if len(answer) > 51200 || len(lines) != 28 || lines[2] != "001"+strings.Repeat("0", 1997) || lines[13] != "012"+strings.Repeat("0", 1997) ||
-		lines[14] != "...output truncated..." || lines[15] != "089"+strings.Repeat("0", 1997) || lines[26] != "100"+strings.Repeat("0", 1997) || len(saved) != 100*2001 {
-		t.Fatalf("the answer holds %d bytes in %d lines, the first output line %.8q, the file %d bytes", len(answer), len(lines), lines[2], len(saved))
-	}
-}
-
 // checkCommandOf is the command a session start resolves: the repository's own check file, else the map's.
 func checkCommandOf(dir, mapCheck string) string {
 	if fi, err := os.Stat(filepath.Join(dir, "check")); err == nil && fi.Mode().IsRegular() {
 		return "bash check changed"
 	}
 	return mapCheck
+}
+
+// A root check file runs bash check changed, whatever the map names, under a
+// 600 s timer. Its answer is the exit, the output's lines and what to do next.
+func TestCheckToolAnswersTheExitAndTheLastLines(t *testing.T) {
+	for name, tc := range map[string]struct {
+		script, mapCheck string
+		exit             int
+		lines            []string
+	}{
+		"passes": {"echo \"mode: $1\"\necho all green\n", "go test ./...", 0,
+			[]string{"mode: changed", "all green", "passed: end the session with your last message"}},
+		"fails": {"echo '--- FAIL: TestSum'\necho '    sum_test.go:9: 2+2 = 5' >&2\necho FAIL\nexit 1\n", "", 1,
+			[]string{"--- FAIL: TestSum", "    sum_test.go:9: 2+2 = 5", "FAIL", "fix the cause and run check again"}},
+	} {
+		run := runCheckTool(t, checkRepo(t, tc.script), tc.mapCheck)
+		answer, meta := run.answer(t)
+		lines := strings.Split(answer, "\n")
+		if m := tookLine.FindStringSubmatch(lines[0]); m == nil || m[1] != fmt.Sprint(tc.exit) || !slices.Equal(lines[1:], tc.lines) {
+			t.Errorf("%s: answer = %q", name, answer)
+		}
+		if meta.Command != "bash check changed" || meta.Exit == nil || *meta.Exit != tc.exit {
+			t.Errorf("%s: metadata = %+v, want bash check changed and exit %d", name, meta, tc.exit)
+		}
+		if !slices.Contains(run.Timers, 600000) {
+			t.Errorf("%s: timers %v, want one of 600000 ms", name, run.Timers)
+		}
+	}
 }

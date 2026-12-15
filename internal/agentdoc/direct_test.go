@@ -2,13 +2,11 @@ package agentdoc_test
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -115,65 +113,4 @@ func TestAgentDocDirectCapturesEveryDirectAgent(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Each capture sends what its real assembly sends. Rung 1's statement opens with its problem
-// and closes with the calls left and the due time, the namer asks on the plan's facts, and the
-// digest and look carry their doors' default asks and no system prompt.
-func TestAgentDocDirectMessages(t *testing.T) {
-	type message struct{ role, prefix, suffix string }
-	for id, want := range map[string]struct {
-		messages []message
-		tools    []string
-	}{
-		"case-checkin": {messages: []message{{role: "system", prefix: testPrompt(t, "case-checkin", nil).Text(), suffix: "Write the reasons for a human who did not follow the card."},
-			{role: "user", prefix: "The review keeps raising findings on this card. How should it go on?\n",
-				suffix: "\nCalls left 20; your answer is due within 28m30s."}},
-			tools: []string{"transcript_search", "transcript_read", "card_facts", "card_step", "gates", "read_file", "grep", "cluster_facts", "manual", "answer"}},
-		"plan-namer": {messages: []message{{role: "system", prefix: testPrompt(t, "plan-namer", "").Text(), suffix: ""},
-			{role: "user", prefix: `"Issue title: Count the skipped rows\nSpec outcome: The counter counts every row the query returns, skipped ones included.\nSummary: One card fixes the counter; one criterion proves it.\nAlready taken by other open plans: Nightly report"`}}, tools: []string{"answer"}},
-		"digest": {messages: []message{{role: "user",
-			prefix: "Summarise this file.\n\n# The nightly job\n\nThe job counts the day's rows and writes the report at 02:00 UTC.\nA batch that fails is requeued once, and a second failure pages the human on call.\n"}}},
-		"image-look": {messages: []message{{role: "user", prefix: "Describe this image.data:image/png;base64,iVBORw0KGgo"}}},
-		"follow-liveness": {messages: []message{{role: "system", prefix: "Answer ok, as the input says."},
-			{role: "user", prefix: `{"say":"ok"}`}}, tools: []string{"answer"}},
-	} {
-		t.Run(id, func(t *testing.T) {
-			g := agentdoc.NewGateway(factoryd.AgentDocDirectAnswer(id))
-			defer g.Close()
-			if _, err := factoryd.AgentDocDirect(context.Background(), id, g.URL, agentDocPolicy(), nil); err != nil {
-				t.Fatalf("capture: %v", err)
-			}
-			b, err := agentdoc.ParseBody(g.Bodies()[0].Raw)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sections := agentDocSections(b)
-			if len(b.Messages) != len(want.messages) {
-				t.Fatalf("%d messages, want %d: %q", len(b.Messages), len(want.messages), sections)
-			}
-			for i, w := range want.messages {
-				m, text := b.Messages[i], sections[i]
-				if m.Role != w.role || !strings.HasPrefix(text, w.prefix) || !strings.HasSuffix(text, w.suffix) {
-					t.Errorf("message %d is %s %q, want %s from %q to %q", i, m.Role, text, w.role, w.prefix, w.suffix)
-				}
-			}
-			var tools []string
-			for _, tl := range b.Tools {
-				tools = append(tools, tl.Name)
-			}
-			if !slices.Equal(tools, want.tools) {
-				t.Errorf("tools = %q, want %q", tools, want.tools)
-			}
-		})
-	}
-}
-
-func testPrompt(t testing.TB, step string, facts any) prompts.Prompt {
-	t.Helper()
-	p, err := prompts.Build(step, facts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
 }

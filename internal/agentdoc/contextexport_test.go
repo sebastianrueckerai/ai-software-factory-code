@@ -42,8 +42,9 @@ func newContextSeed(t *testing.T, objective string) *factoryd.FixtureExporter {
 
 // The export keeps the card's words and scrubs the token in them: an
 // objective holding a 36-character ghp_ token exports its words and the
-// scrubber's mask.
-func TestExportContextScrubsTokens(t *testing.T) {
+// scrubber's mask. An email the mask does not know refuses the export,
+// naming the JSON path it sits at.
+func TestExportContextScrubsTokensAndRefusesAnUnknownEmail(t *testing.T) {
 	ex := newContextSeed(t, "Fix the counter\n\nFix X and only X, key ghp_"+strings.Repeat("a1", 16)+".")
 	f, err := ex.ExportContext(context.Background(), "sf/r", 1777)
 	if err != nil {
@@ -52,20 +53,12 @@ func TestExportContextScrubsTokens(t *testing.T) {
 	if got := f.Brief.Text.Body; got != "Fix X and only X, key [redacted]." {
 		t.Errorf("brief.Text.Body = %q, want the words with the scrubber's mask", got)
 	}
-	if f.CheckIn == nil || f.CheckIn.Guidance != "Run bash check changed before you end the session." {
-		t.Errorf("the check-in's guidance = %+v, want the timeline's", f.CheckIn)
+	if f.CheckIn == nil || f.CheckIn.Guidance != "Run bash check changed before you end the session." ||
+		f.CheckIn.Tail != "2026-11-12T22:00:00Z agent message: the fix is half done\n" {
+		t.Errorf("the check-in = %+v, want the timeline's guidance and the session record's tail", f.CheckIn)
 	}
-	if f.CheckIn.Tail != "2026-11-12T22:00:00Z agent message: the fix is half done\n" {
-		t.Errorf("the check-in's tail = %q, want the session record's", f.CheckIn.Tail)
-	}
-}
-
-// An email the mask does not know refuses the export, naming the JSON
-// path it sits at.
-func TestExportContextRefusesAnUnknownEmail(t *testing.T) {
-	ex := newContextSeed(t, "Fix the counter\n\nFix X, wrote about it as someone@example.org.")
-	_, err := ex.ExportContext(context.Background(), "sf/r", 1777)
-	if err == nil || !strings.Contains(err.Error(), "$.brief.Text.Body") {
+	ex = newContextSeed(t, "Fix the counter\n\nFix X, wrote about it as someone@example.org.")
+	if _, err := ex.ExportContext(context.Background(), "sf/r", 1777); err == nil || !strings.Contains(err.Error(), "$.brief.Text.Body") {
 		t.Fatalf("an email in the brief refuses with its JSON path, got %v", err)
 	}
 }

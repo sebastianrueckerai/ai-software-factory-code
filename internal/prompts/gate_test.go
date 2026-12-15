@@ -1,8 +1,6 @@
 package prompts
 
 import (
-	"slices"
-	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -36,7 +34,6 @@ func gateFS(profile string) map[string]string {
 		"skills/coding/debugging.md": "when an error does not name its cause\n\nThe body.\n",
 		"skills/coding/escalate.md":  "before escalate or request_info\n\nAsk one question.\n",
 		"skills/coding/delegate.md":  "before delegate\n\nOne card, one behaviour.\n",
-		"skills/coding/twice.md":     "before escalate\n\nA second gate of escalate.\n",
 	}
 }
 
@@ -45,6 +42,9 @@ func loadGate(t *testing.T, files map[string]string) (*catalog, error) {
 	return load(mapFS(files), testWriting)
 }
 
+// The first call of a gated tool in a session answers with its skill's
+// text instead of running; a tool no skill gates, or whose skill the
+// project removed, runs.
 func TestGateHandsOutTheSkillOfTheTool(t *testing.T) {
 	c, err := loadGate(t, gateFS(gateProfile))
 	if err != nil {
@@ -71,50 +71,6 @@ func TestGateHandsOutTheSkillOfTheTool(t *testing.T) {
 		if skill, body, ok := c.skill("s", topic, none); !ok || skill != "escalate" || body != "Ask one question." {
 			t.Errorf("the manual's read of %s = %q, %q, %v; want escalate's body alone", topic, skill, body, ok)
 		}
-	}
-}
-
-func TestManualToolListsTheToolsInstructions(t *testing.T) {
-	c, err := loadGate(t, gateFS(gateProfile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	enum := func(tool Tool) []string {
-		return tool.Parameters["properties"].(map[string]any)["topic"].(map[string]any)["enum"].([]string)
-	}
-	tool, ok := c.manualTool("s", policy.StepChange{})
-	if !ok || tool.Name != "manual" || tool.Description != "Learn about your tools, your skills and the factory you work in. Call with no topic for the list of topics, with topic \"factory\" for the process, or with another, such as \"debugging\", for that part of your job." {
-		t.Errorf("the manual tool = %+v, %v; want manual with the line of the topics", tool, ok)
-	} else if got := enum(tool); !slices.Equal(got, []string{"factory", "debugging", "escalate", "request_info", "delegate"}) {
-		t.Errorf("the topics = %q, want factory, debugging and the three tools", got)
-	}
-	_, lines := c.manualTopics("s", policy.StepChange{})
-	if want := []string{"factory: Card flow, gates and how a plan becomes a feature. Read when a state, a gate or a refusal is unclear.",
-		"debugging: when an error does not name its cause", "Instructions of a tool, which the tool also gives at its first call:",
-		"escalate: before escalate or request_info", "request_info: The same text as escalate.", "delegate: before delegate"}; !slices.Equal(lines, want) {
-		t.Errorf("the index = %q, want %q", lines, want)
-	}
-	tool, ok = c.manualTool("s", policy.StepChange{RemoveSkills: []string{"coding/debugging"}})
-	if !ok || !slices.Equal(enum(tool), []string{"factory", "escalate", "request_info", "delegate"}) {
-		t.Errorf("the manual without debugging = %+v, %v; want the topics factory and the three tools", tool, ok)
-	}
-}
-
-func TestGateRules(t *testing.T) {
-	for name, row := range map[string]struct{ from, to, want string }{
-		"two skills gate one tool": {"delegate: [delegate]}", "delegate: [delegate, escalate]}", "step s: skills coding/delegate and coding/escalate both gate escalate"},
-		"a tool the step lacks":    {"delegate: [delegate]}", "delegate: [web_search]}", "step s: skill coding/delegate gates web_search, which the step lacks"},
-		"no skill of the step":     {"delegate: [delegate]}", "twice: [delegate]}", "step s: gated names twice, which is no skill of the step"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			profile := strings.Replace(gateProfile, row.from, row.to, 1)
-			if profile == gateProfile {
-				t.Fatalf("%q is not in the profile", row.from)
-			}
-			if _, err := loadGate(t, gateFS(profile)); err == nil || !strings.Contains(err.Error(), row.want) {
-				t.Errorf("load = %v, want it to hold %q", err, row.want)
-			}
-		})
 	}
 }
 

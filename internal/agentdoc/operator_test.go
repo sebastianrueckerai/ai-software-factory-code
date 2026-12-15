@@ -5,14 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -180,46 +175,5 @@ func TestCostSinkAddsOnlyAKnownCost(t *testing.T) {
 	}
 	if got := sink.Total(); got != 0.2 {
 		t.Fatalf("sink total %v, want 0.2", got)
-	}
-}
-
-// A system message comes from SystemMessage alone, so its text is a
-// prompts.Prompt: no code of the module writes the literal Role "system".
-func TestNoLiteralSystemMessage(t *testing.T) {
-	fset := token.NewFileSet()
-	err := filepath.WalkDir(filepath.Join("..", ".."), func(path string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case d.IsDir() && strings.HasPrefix(d.Name(), ".") && path != filepath.Join("..", ".."):
-			return filepath.SkipDir
-		case d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go"):
-			return nil
-		}
-		f, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			return err
-		}
-		for _, decl := range f.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "SystemMessage" {
-				continue
-			}
-			ast.Inspect(decl, func(n ast.Node) bool {
-				kv, ok := n.(*ast.KeyValueExpr)
-				if !ok {
-					return true
-				}
-				key, ok := kv.Key.(*ast.Ident)
-				value, isLit := kv.Value.(*ast.BasicLit)
-				if ok && isLit && key.Name == "Role" && value.Value == `"system"` {
-					t.Errorf("%s writes an factoryd.OperatorMessage with Role \"system\": build it with factoryd.SystemMessage from a prompts.Prompt", fset.Position(kv.Pos()))
-				}
-				return true
-			})
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }

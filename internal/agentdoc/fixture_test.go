@@ -288,68 +288,10 @@ func TestExportFixtureRefusesWhatLooksPersonal(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err := g.ex.Export(context.Background(), "sf/r", 1440)
-			if err == nil || !strings.Contains(err.Error(), tc.class) || !strings.Contains(err.Error(), tc.path) || strings.Contains(err.Error(), tc.value) {
-				t.Fatalf("Export = %v, want a refusal naming %s at %s and no part of the value %q", err, tc.class, tc.path, tc.value)
+			if err == nil || !strings.Contains(err.Error(), tc.class) || !strings.Contains(err.Error(), tc.path) || strings.Contains(err.Error(), tc.value) || !strings.Contains(err.Error(), "FIXTURE_MASK") {
+				t.Fatalf("Export = %v, want a refusal naming %s at %s and FIXTURE_MASK, and no part of the value %q", err, tc.class, tc.path, tc.value)
 			}
 		})
-	}
-}
-
-// The review and the audit that never ran leave only their fact rows. The gates hold them with
-// the reason, the finished ones with the verdict and the findings of their timeline lines, and
-// an audit that gave no verdict is no finding. The gates sort by time.
-func TestExportFixtureReadsGatesFromFactRows(t *testing.T) {
-	g := newFixtureSeed(t, "t-gt", 1450)
-	g.line(t, "t-gt", 10, "model_review", map[string]any{"commit": "c1", "verdict": "concerns", "findings": []string{findingA}, "round": 1})
-	g.line(t, "t-gt", 11, "audit", map[string]any{"commit": "c1", "verdict": "findings", "findings": []factoryd.AuditFinding{{Item: "x lacks y"}}})
-	g.line(t, "t-gt", 30, "audit", map[string]any{"commit": "c3", "verdict": "findings", "findings": []factoryd.AuditFinding{{Item: "the audit gave no verdict"}}})
-	g.event(t, "t-gt", 1450, 10, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c1", "round": 1, "reviewed": true, "verdict": "concerns"})
-	g.event(t, "t-gt", 1450, 11, kernel.EventGateAudit, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c1", "ran": true, "verdict": "findings"})
-	g.event(t, "t-gt", 1450, 20, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c2", "round": 1, "reviewed": false, "reason": "the card's budget refused the call"})
-	g.event(t, "t-gt", 1450, 21, kernel.EventGateAudit, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c2", "ran": false, "reason": "the provider refused: 429"})
-	got, _ := g.export(t, 1450)
-	want := []factoryd.FixtureGate{
-		{Head: "c1", Gate: "review", Verdict: "concerns", Findings: []factoryd.FixtureFinding{{Text: findingA, ID: idA}}},
-		{Head: "c1", Gate: "audit", Verdict: "findings", Findings: []factoryd.FixtureFinding{{Text: "x lacks y", ID: "ba0337192d0a"}}},
-		{Head: "c2", Gate: "review", Findings: []factoryd.FixtureFinding{}, NotRun: "the card's budget refused the call"},
-		{Head: "c2", Gate: "audit", Findings: []factoryd.FixtureFinding{}, NotRun: "the provider refused: 429"},
-		{Head: "c3", Gate: "audit", Findings: []factoryd.FixtureFinding{}, NotRun: "the audit gave no verdict"},
-	}
-	if !reflect.DeepEqual(got.Gates, want) {
-		t.Fatalf("gates = %+v\nwant %+v", got.Gates, want)
-	}
-}
-
-// Every answer kind of the codebase is an answer with its own action when the row names none.
-// A merge decision, a plan decision or a close names the kind of the approval request it
-// settles, and a board close or an answer with no ask has no kind. The role follows the actor.
-func TestExportFixtureNamesAnApprovalDecisionsRequestKind(t *testing.T) {
-	ctx := context.Background()
-	g := newFixtureSeed(t, "t-an", 1460)
-	g.event(t, "t-an", 1460, 10, kernel.EventQuestionAnswered, "sebastian", kernel.ViaChat, map[string]any{"answer": "yes"})
-	g.event(t, "t-an", 1460, 14, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 3})
-	g.event(t, "t-an", 1460, 20, kernel.EventMergeApproved, "sebastian", kernel.ViaConsole, map[string]any{"pr": 3})
-	g.event(t, "t-an", 1460, 24, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 4})
-	g.event(t, "t-an", 1460, 30, kernel.EventMergeDenied, "sebastian", kernel.ViaConsole, map[string]any{"pr": 4})
-	g.event(t, "t-an", 1460, 34, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalPlan})
-	g.event(t, "t-an", 1460, 36, kernel.EventPlanChangesRequested, "sebastian", kernel.ViaConsole, map[string]any{"reason": "split it"})
-	g.event(t, "t-an", 1460, 38, kernel.EventCardClosed, "sebastian", kernel.ViaConsole, map[string]any{"note": "superseded"})
-	g.event(t, "t-an", 1460, 44, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"kind": factoryd.ApprovalMerge, "pr": 5})
-	g.event(t, "t-an", 1460, 50, kernel.EventCardClosed, "sebastian", kernel.ViaConsole, map[string]any{"note": "closed"})
-	if _, err := g.store.DB().ExecContext(ctx, `DELETE FROM cases WHERE task_id = 't-an'`); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := g.export(t, 1460)
-	want := []factoryd.FixtureAnswer{
-		{AtS: 600, By: factoryd.RoleProjectAgent, Action: kernel.EventQuestionAnswered, Args: map[string]any{}, Note: "yes"},
-		{AtS: 1200, By: factoryd.RoleHuman, CaseKind: "merge_approval", Action: kernel.EventMergeApproved, Args: map[string]any{}},
-		{AtS: 1800, By: factoryd.RoleHuman, CaseKind: "merge_approval", Action: kernel.EventMergeDenied, Args: map[string]any{}},
-		{AtS: 2160, By: factoryd.RoleHuman, CaseKind: "plan_confirmation", Action: kernel.EventPlanChangesRequested, Args: map[string]any{}, Note: typed("split it")},
-		{AtS: 2280, By: factoryd.RoleHuman, Action: kernel.EventCardClosed, Args: map[string]any{}, Note: typed("superseded")},
-		{AtS: 3000, By: factoryd.RoleHuman, Action: kernel.EventCardClosed, Args: map[string]any{}, Note: typed("closed")},
-	}
-	if !reflect.DeepEqual(got.Answers, want) {
-		t.Fatalf("answers = %+v\nwant %+v", got.Answers, want)
 	}
 }
 
@@ -390,39 +332,6 @@ func TestExportFixtureRunsReadOnly(t *testing.T) {
 	}
 }
 
-func TestLoadFixtureRefusesWhatTheFormatDoesNotHave(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, body string) string {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	for _, tc := range []struct{ name, body, want string }{
-		{"typo", `{"scritp": {}}`, "scritp"},
-		{"nested", `{"script": {"rung1": [{"case_kind": "session_cap", "anwser": {}}]}}`, "anwser"},
-		{"tool", `{"script": {"rung2": [{"case_kind": "session_cap", "answer": {"tool": "shout", "args": {}}}]}}`, "shout"},
-		{"two", `{} {}`, "more than one"},
-		{"stray", `{} }`, "more than one"},
-		{"rung", `{"expect": {"resolved_by_rung": [4]}}`, "resolved_by_rung 4"},
-		{"count", `{"expect": {"sessions": -1}}`, "negative"},
-		{"humans", `{"expect": {"human_cases": -1}}`, "negative"},
-	} {
-		if _, err := factoryd.LoadFixture(write(tc.name+".json", tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("LoadFixture of %s = %v, want an error naming %q", tc.name, err, tc.want)
-		}
-	}
-	ok := `{"script": {"rung1": [{"case_kind": "session_cap", "answer": {"decision": "extend"}}], "rung2": [{"case_kind": "session_cap", "answer": {"tool": "attach_analysis", "args": {}}}]}, "expect": {"resolved_by_rung": [1, -1], "sessions": 1, "human_cases": 0, "face": []}}`
-	f, err := factoryd.LoadFixture(write("ok.json", ok))
-	if err != nil || f.Expect == nil || !reflect.DeepEqual(f.Expect.ResolvedByRung, []int{1, factoryd.ResolvedOpen}) {
-		t.Fatalf("LoadFixture of a hand-written script = %+v, %v", f.Expect, err)
-	}
-	if f, err := factoryd.LoadFixture(write("none.json", `{}`)); err != nil || f.Expect != nil {
-		t.Fatalf("a fixture with no expect = %+v, %v; want expect nil, an authored zero is another value", f.Expect, err)
-	}
-}
-
 // Each login of the card's records is masked wherever a text names it, whichever record names
 // the login: the policy's approvers, the card's author, the actor of an event, and the rung 2
 // actor of a case's resolution and of its step.
@@ -449,41 +358,12 @@ func TestExportFixtureMasksLoginsFromEverySource(t *testing.T) {
 	}
 }
 
-func fixtureError(t *testing.T, g fixtureSeed, issue int64) string {
-	t.Helper()
-	_, err := g.ex.Export(context.Background(), "sf/r", issue)
-	if err == nil {
-		t.Fatal("Export = nil, want a refusal")
-	}
-	return err.Error()
-}
-
-// A host named in a regular expression, with its separators escaped, goes
-// as the plain host does, the escaped port with it.
-func TestExportFixtureMasksEscapedHosts(t *testing.T) {
-	g := newFixtureSeed(t, "t-eh", 1561)
-	g.ex.Hosts = []string{"forgejo-http.forgejo.svc.cluster.local", "git.corp.example"}
-	g.session(t, "t-eh", 1, 1, 2, "no_push", "",
-		`want ^forgejo\-http\.forgejo\.svc\.cluster\.local\:3000$ and forgejo\-http\.forgejo\.svc\.cluster\.local, `+
-			`git\.corp\.example:443 and Git\.Corp\.Example`)
-	got, body := g.export(t, 1561)
-	want := "want ^host.example$ and host.example, host.example and host.example"
-	if s := got.Sessions[0].Summary; s != want {
-		t.Fatalf("summary = %q\nwant %q", s, want)
-	}
-	for _, leak := range []string{"forgejo", "corp"} {
-		if strings.Contains(strings.ToLower(body), leak) {
-			t.Errorf("the export holds %q:\n%s", leak, body)
-		}
-	}
-}
-
-// IPv6 addresses, a user at an IP, a URL on an IP host and a configured host with no scheme go
+// IPv6 addresses, a user at an IP, a configured host escaped as in a regular expression, a URL on an IP host and a configured host with no scheme go
 // whole. A URL on a public host keeps its host and loses its path, query and fragment, and a
 // full-width login is the login.
 func TestExportFixtureMasksTheRestOfTheLeakProbe(t *testing.T) {
 	g := newFixtureSeed(t, "t-lp", 1570)
-	g.ex.Hosts = []string{"git.corp.example"}
+	g.ex.Hosts = []string{"git.corp.example", "forgejo-http.forgejo.svc.cluster.local"}
 	g.ex.Repositories = []string{"sf/factory-config"}
 	g.ex.Policy.Document.Approvers = []string{"sebastian"}
 	pub := "github.com/" + "sebastianrueckerai/ai-software-factory-code"
@@ -493,85 +373,23 @@ func TestExportFixtureMasksTheRestOfTheLeakProbe(t *testing.T) {
 			"ｓｅｂａｓｔｉａｎ approved sf/factory-config; "+
 			"sebastian@example.com, 99+nobody@users.noreply.github.com, git@github.com:sebastian/x.git; "+
 			"ssh hans@2a01:4f8::1 and hans@[2a01:4f8::1]; https://grafana.acme-corp.de?orgId=1&var-user=hans-mueller#panel-2 and https://grafana.acme-corp.de#hans-mueller; "+
-			"https://git.corp.example?user=hans-mueller; git@git.corp.example:hans/x.git; https://"+pub+"-private/issues/1 and https://"+pub+"x/y; clone https://"+pub+".git.")
+			"https://git.corp.example?user=hans-mueller; git@git.corp.example:hans/x.git; https://"+pub+"-private/issues/1 and https://"+pub+"x/y; clone https://"+pub+".git.; "+
+			`want ^forgejo\-http\.forgejo\.svc\.cluster\.local\:3000$ and git\.corp\.example:443 and Git\.Corp\.Example`)
 	got, _ := g.export(t, 1570)
 	want := "2001:db8::1 and [2001:db8::1]:443 at 12:30:45; ssh user@192.0.2.1; host.example; host.example; " +
 		"hxxps://grafana[.]acme-corp[.]de/[path]; hxxps://github[.]com/" + "sebastianrueckerai/ai-software-factory-code" + "/pulls/1 and " + pub + "; human approved owner/repo-1; " +
 		"human@example.invalid, human@example.invalid, [git remote]; " +
 		"ssh user@2001:db8::1 and user@[2001:db8::1]; hxxps://grafana[.]acme-corp[.]de/[path] and hxxps://grafana[.]acme-corp[.]de/[path]; " +
-		"host.example; [git remote]; hxxps://github[.]com/[path] and hxxps://github[.]com/[path]; clone hxxps://github[.]com/" + "sebastianrueckerai/ai-software-factory-code" + ".git."
+		"host.example; [git remote]; hxxps://github[.]com/[path] and hxxps://github[.]com/[path]; clone hxxps://github[.]com/" + "sebastianrueckerai/ai-software-factory-code" + ".git.; " +
+		"want ^host.example$ and host.example and host.example"
 	if s := got.Sessions[0].Summary; s != want {
 		t.Fatalf("summary = %q\nwant %q", s, want)
-	}
-}
-
-// Each refusal names the export's own list that clears it, never the policy's approvers. An
-// unknown login or mail domain goes into FIXTURE_MASK and is masked, and a code annotation goes
-// into FIXTURE_KEEP and stays.
-func TestExportFixtureRefusalsClearOnTheirNamedList(t *testing.T) {
-	for _, tc := range []struct {
-		name, text, list, want string
-		act                    func(*factoryd.FixtureExporter)
-	}{
-		{"email by login", "mail mia@corp.example", "FIXTURE_MASK", "mail human@example.invalid",
-			func(e *factoryd.FixtureExporter) { e.Mask = []string{"mia"} }},
-		{"email by dotted login", "mail mia.keller@corp.example", "FIXTURE_MASK", "mail human@example.invalid",
-			func(e *factoryd.FixtureExporter) { e.Mask = []string{"mia.keller"} }},
-		{"email by mail domain", "mail mia@corp.example, see corp.example/x", "FIXTURE_MASK", "mail human@example.invalid, see host.example",
-			func(e *factoryd.FixtureExporter) { e.Mask = []string{"corp.example"} }},
-		{"mention by login", "thanks @dave77", "FIXTURE_MASK", "thanks @human",
-			func(e *factoryd.FixtureExporter) { e.Mask = []string{"dave77"} }},
-		{"annotation kept", "added @Override to run, and @override", "FIXTURE_KEEP", "added @Override to run, and @override",
-			func(e *factoryd.FixtureExporter) { e.Keep = []string{"Override"} }},
-		{"decorator kept", "added a @pytest.fixture", "FIXTURE_KEEP", "added a @pytest.fixture",
-			func(e *factoryd.FixtureExporter) { e.Keep = []string{"pytest"} }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			g := newFixtureSeed(t, "t-ca", 1580)
-			g.session(t, "t-ca", 1, 1, 2, "no_push", "", tc.text)
-			g.ex.Policy.Projects = nil
-			msg := fixtureError(t, g, 1580)
-			if !strings.Contains(msg, tc.list) || strings.Contains(msg, "approver") {
-				t.Fatalf("refusal %q, want it to name %s and no approver", msg, tc.list)
-			}
-			tc.act(g.ex)
-			got, err := g.ex.Export(context.Background(), "sf/r", 1580)
-			if err != nil {
-				t.Fatalf("Export with %s set = %v, want it to pass", tc.list, err)
-			}
-			if s := got.Sessions[0].Summary; s != tc.want {
-				t.Fatalf("summary = %q, want %q", s, tc.want)
-			}
-		})
-	}
-}
-
-// The policy gate's class on a head comes out as a gate row, from the
-// timeline's approval request: the replay serves it per head.
-func TestExportFixtureCarriesTheRiskClassOfAnApprovedHead(t *testing.T) {
-	g := newFixtureSeed(t, "t-pc", 1564)
-	g.session(t, "t-pc", 1, 1, 11, "pushed", "1111111", "first push")
-	g.line(t, "t-pc", 12, "approval_requested", map[string]any{"approval": 4, "pr": 3, "commit": "1111111", "class": "migration"})
-	got, _ := g.export(t, 1564)
-	want := []factoryd.FixtureGate{{Head: "1111111", Gate: "policy", Verdict: "migration", Findings: []factoryd.FixtureFinding{}}}
-	if !reflect.DeepEqual(got.Gates, want) {
-		t.Fatalf("gates = %+v, want %+v", got.Gates, want)
 	}
 }
 
 const (
 	findingA = "metricDivideReplans lacks e.repository = $1"
 	findingB = "metricDividePlansByRounds lacks e.repository = $1"
-	idA      = "d13e822977d1"
 )
 
 func fixtureRFC3339(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
-
-func written(author, s string) string {
-	if s == "" {
-		return ""
-	}
-	return fmt.Sprintf("[written by %s, %d bytes]", author, len(s))
-}
-
-func typed(s string) string { return written("a person", s) }

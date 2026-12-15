@@ -5,7 +5,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"sync/atomic"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
 )
@@ -304,7 +303,6 @@ func (x *Index) modDir(dir string, seen map[string]string) string {
 	if d, ok := seen[dir]; ok {
 		return d
 	}
-	modSteps.Add(1)
 	d := ""
 	if _, ok := x.mods[dir]; ok {
 		d = dir
@@ -314,10 +312,6 @@ func (x *Index) modDir(dir string, seen map[string]string) string {
 	seen[dir] = d
 	return d
 }
-
-// modSteps counts the directories modDir looks up, which a test holds to
-// one a directory.
-var modSteps atomic.Int64
 
 // goDir is the directory of the Go import path ip, by the module of the
 // go.mod in the directory mod.
