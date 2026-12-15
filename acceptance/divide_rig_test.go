@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
@@ -19,22 +18,9 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // the store's driver, for the seeds no writer exports
 )
 
-// The divide-and-conquer proofs (roadmap 336), the integration card's:
-// each panel test drives the authenticated console twice — once over a
-// scripted Figures port, once over a real PostgreSQL store wired as the
-// same port and seeded through the production fact payloads.
-
-// accFigures is the scripted Figures port: it answers the report it was
-// handed and records the windows asked of it.
-type accFigures struct {
-	report metrics.MetricsReport
-	asked  []string
-}
-
-func (f *accFigures) ProjectMetrics(_ context.Context, repository string, from, to time.Time) (metrics.MetricsReport, error) {
-	f.asked = append(f.asked, repository+" "+from.Format(time.RFC3339)+" "+to.Format(time.RFC3339))
-	return f.report, nil
-}
+// The divide-and-conquer proofs (roadmap 336): each panel test drives the
+// authenticated console over a real PostgreSQL store wired as its Figures
+// port, seeded through the production fact payloads.
 
 // divideWindow is [2026-09-28, 2026-10-12): the page's dates are inclusive,
 // so accQuery's to=2026-10-11 reads the day whole and the report ends at
@@ -54,21 +40,20 @@ func accDay(n int) time.Time {
 // accQuery is the window's own query on the metrics path.
 const accQuery = "?from=2026-09-28&to=2026-10-11"
 
-// divideRig is an authenticated member on a console whose Figures port is
-// figures: scripted or the real store, the page answers the same.
+// divideRig is a logged-in human on a console whose figures are a real
+// store's.
 type divideRig struct {
-	t       *testing.T
-	a       *AcceptanceRig
-	figures console.Metrics
-	ck      *http.Cookie
+	t  *testing.T
+	a  *AcceptanceRig
+	ck *http.Cookie
 }
 
-// newDivideRig logs a member into the console over figures.
-func newDivideRig(t *testing.T, figures console.Metrics) *divideRig {
+// newDivideRig logs a human into the console over s's figures.
+func newDivideRig(t *testing.T, s *factoryd.PGStore, db *sql.DB) *divideRig {
 	t.Helper()
-	a, _ := NewMetricsRig(t, figures)
+	a, _ := NewMetricsRig(t, s, db)
 	ck, _ := a.Login(t)
-	return &divideRig{t: t, a: a, figures: figures, ck: ck}
+	return &divideRig{t: t, a: a, ck: ck}
 }
 
 // page answers the metrics page's body over the fixture window.
@@ -90,7 +75,7 @@ func (r *divideRig) pageQuery(query string) string {
 	return rec.Body.String()
 }
 
-// get answers the metrics path with query as the rig's member, the
+// get answers the metrics path with query as the rig's human, the
 // response unchecked.
 func (r *divideRig) get(query string) *httptest.ResponseRecorder {
 	r.t.Helper()
@@ -171,24 +156,6 @@ func holds(t *testing.T, body string, want, masked []string) {
 	}
 }
 
-// divideStore answers a real PostgreSQL of the test's own (accDatabase),
-// so every test's fixtures stand alone.
-func divideStore(t *testing.T) (*factoryd.PGStore, *sql.DB) {
-	t.Helper()
-	dsn := accDatabase(t, "acceptance_divide")
-	s, err := factoryd.OpenStore(context.Background(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return s, db
-}
-
 // accRecord records e at at, answering its id (0 when an identity holds
 // the row).
 func accRecord(t *testing.T, s *factoryd.PGStore, e kernel.Event, at time.Time) int64 {
@@ -267,60 +234,4 @@ func accClosed(t *testing.T, s *factoryd.PGStore, plan, repository string, at ti
 	t.Helper()
 	accRecord(t, s, kernel.Event{Repository: repository, TaskID: plan, Kind: kernel.EventPlanClosed,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"criteria": 3}}, at)
-}
-
-// accPanelsReport is the scripted report every panel's fake part reads:
-// all twelve panels measured, so each proof asserts its own literals off
-// one shared shape.
-func accPanelsReport() metrics.MetricsReport {
-	move := func(value, prev float64) metrics.Figure {
-		return metrics.Figure{Value: value, Prev: prev, Has: true, PrevHas: true}
-	}
-	count := func(value float64) metrics.Figure { return metrics.Figure{Value: value, Has: true} }
-	return metrics.MetricsReport{
-		Repository: "sf/code",
-		From:       time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC),
-		To:         time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC),
-		DivideConquer: metrics.DivideConquer{
-			CoveredFrom:        time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
-			GateAboveBound:     move(1, 0),
-			GateBoundCoverage:  metrics.GateBoundCoverage{Readings: 3, Measured: 2},
-			SessionsPerCard:    move(2.0, 1.0),
-			SessionsCoverage:   metrics.SessionsCoverage{Cards: 5, MissingStarts: 1},
-			SessionEnds:        []metrics.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}},
-			EurPerMergedLine:   move(0.02, 0.01),
-			FixedEurPerCard:    metrics.Intercept{EUR: 2, Available: true, Cards: 4},
-			EconomicsCoverage:  metrics.EconomicsCoverage{Cards: 4},
-			Cuts:               move(2, 1),
-			CutGroupsClosed:    count(1),
-			GroupOpenMillis:    move(21.6e6, 7.2e6),
-			GroupOpenHours:     move(6, 2),
-			GroupHoursCoverage: metrics.GroupHoursCoverage{Groups: 2},
-			HoldWaitMillis:     move(13.5e6, 0),
-			HoldWaitHours:      move(3.75, 0),
-			HoldWaitCoverage:   metrics.HoldWaitCoverage{Ended: 2},
-			ReviewsNotReviewed: count(2),
-			ReviewEvidence: metrics.ReviewEvidence{
-				Answers: count(3),
-				Unknown: count(1),
-			},
-			PlansByRoundsSpans: []metrics.NamedFigure{
-				{Name: "1", Figure: move(1, 2)},
-				{Name: "2", Figure: move(1, 0)},
-			},
-			CardsFirstRound:  count(4),
-			CardsLaterRounds: count(3),
-			CardsByRound: []metrics.NamedFigure{
-				{Name: "1", Figure: move(4, 3)},
-				{Name: "2", Figure: move(2, 1)},
-				{Name: "3", Figure: move(1, 0)},
-			},
-			ReplansByOriginSpans: []metrics.NamedFigure{
-				{Name: "person", Figure: move(1, 0)},
-				{Name: "cut", Figure: move(1, 0)},
-				{Name: "round", Figure: move(1, 1)},
-				{Name: "unknown", Figure: move(2, 1)},
-			},
-		},
-	}
 }

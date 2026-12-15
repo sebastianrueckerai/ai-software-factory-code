@@ -41,6 +41,8 @@ var upstreamSecondHops = map[string]string{
 	"dl.google.com":                                                                "where go.dev redirects a Go tarball (seen 2026-11-25)",
 }
 
+const storeHost = "store.example"
+
 // podEgressFor is whether the pod's DNS rule resolves host and an FQDN rule
 // admits it on 443/TCP alone, by matchName or matchPattern (Cilium's `*` is
 // the characters of one DNS label).

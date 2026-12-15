@@ -40,7 +40,7 @@ func TestPoolDoesNotLiftSpendCaps(t *testing.T) {
 
 	// the confirmed Top up of EUR 1 through the console's own surface,
 	// on the same project file the gateway's policy version reads
-	r, _, path := NewAcceptanceRig(t, false, nil)
+	r, path := NewAcceptanceRig(t, false)
 	ck, csrf := r.Login(t)
 	r.PutInfraFile(accInfraFile, gwPoolHead)
 	topUp := `{"action":"top_up","eur":1,"reason":"the findings cost money"}`
@@ -51,7 +51,7 @@ func TestPoolDoesNotLiftSpendCaps(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("the top-up's Do it = %d:\n%s", code, body)
 	}
-	landedPress(t, "the top-up's Do it", body, topUp,
+	landedPress(t, "the top-up's Do it", body, "set_pool", topUp,
 		"The pool of "+accProjectName+" is 11.00 EUR now, was 10.00 EUR: sf/infra#101 carries the change and the policy in force holds it.")
 
 	// the one write the top-up made: only escalation.pool.eur moved, from

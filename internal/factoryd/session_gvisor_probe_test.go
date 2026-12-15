@@ -145,8 +145,10 @@ func TestASandboxKilledUnderGVisorWaitsForItsKillLine(t *testing.T) {
 		"a container start": {reason: "StartError", class: kube.DeathUnknown, rule: kube.RuleNone, reads: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			k, in := deadPod()
-			k.pods["ns/worker-s1"].containers = []kube.ContainerState{{Name: "worker", State: "terminated", Reason: tc.reason, ExitCode: 128}}
+			now := time.Now()
+			in := deathInput{ns: "ns", pod: "worker-s1", boot: "b-1", started: now.Add(-10 * time.Minute), ended: now}
+			k := deadPodKube{pod: kube.PodDiagnosis{Phase: "Failed", UID: deathUID, Node: "sf-1",
+				Containers: []kube.ContainerState{{Name: "worker", State: "terminated", Reason: tc.reason, ExitCode: 128}}}}
 			kernel := &scriptedKernel{kills: func(call int) []kube.KernelKill {
 				if call < 2 {
 					return nil
@@ -159,4 +161,23 @@ func TestASandboxKilledUnderGVisorWaitsForItsKillLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// deadPodKube answers one ended pod on sf-1, which is Ready, with no
+// events. A read past these is one the death reader does not make.
+type deadPodKube struct {
+	kube.Kube
+	pod kube.PodDiagnosis
+}
+
+func (k deadPodKube) PodDiagnosis(context.Context, string, string) (kube.PodDiagnosis, error) {
+	return k.pod, nil
+}
+
+func (deadPodKube) NodeState(context.Context, string) (kube.NodeState, error) {
+	return kube.NodeState{Name: "sf-1", BootID: "b-1", Ready: true}, nil
+}
+
+func (deadPodKube) PodEvents(context.Context, string, string) ([]kube.PodEvent, error) {
+	return nil, nil
 }

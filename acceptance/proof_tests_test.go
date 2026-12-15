@@ -100,7 +100,7 @@ const proofGitBase = "http://forgejo.forgejo.svc.cluster.local:3000"
 // proofRunner wires the real Runner over the real store, its timeline
 // recording beside it, the scripted Forgejo and the completion of
 // production, over the kube the test hands it.
-func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *accObjects, kube kube.Kube) *factoryd.Runner {
+func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *stubObjects, kube kube.Kube) *factoryd.Runner {
 	t.Helper()
 	version := proofPolicy(t)
 	litellm := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +118,7 @@ func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *accObjec
 		Supervisor:    factoryd.SupervisorConfig{RepetitionEvents: 24},
 		Policy:        func() policy.Version { return version },
 		PolicyVersion: func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil },
-		Leases:        accLeases{}, Gates: &factoryd.GateWatch{}, Workflows: accWorkflows{},
+		Leases:        &acceptanceLeases{}, Gates: &factoryd.GateWatch{}, Workflows: &acceptanceWorkflows{},
 		LastFailure: func(context.Context, string, string) (string, error) { return "", nil },
 		Timeline:    &factoryd.Timeline{Objects: objects, Events: s, Store: s},
 	}
@@ -303,7 +303,7 @@ func TestGateRunsCarriedTest(t *testing.T) {
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			s, db := accReceiptStore(t, fmt.Sprintf("gate_carried_%d", i))
+			s, db := accStore(t, fmt.Sprintf("gate_carried_%d", i))
 			seedProofPlan(ctx, t, s)
 			if _, err := db.ExecContext(ctx, `UPDATE tasks SET status = 'in-review', finished_at = NULL WHERE id = 't-int'`); err != nil {
 				t.Fatal(err)
@@ -311,7 +311,7 @@ func TestGateRunsCarriedTest(t *testing.T) {
 			kube := &proofKube{log: proofPodLog(t, workerharness.ProofRun{ID: "door_open", Started: true,
 				Exit: tc.exit, Report: proofJunit(t, tc.report)})}
 			fj := &proofForgejo{}
-			r := proofRunner(t, s, serve(t, fj), &accObjects{files: map[string][]byte{}}, kube)
+			r := proofRunner(t, s, serve(t, fj), &stubObjects{}, kube)
 			worker := &proofWorker{}
 			worker.start(t, r)
 			res, err := r.GateCriteria(ctx, "t-int", 9, "c1", "")

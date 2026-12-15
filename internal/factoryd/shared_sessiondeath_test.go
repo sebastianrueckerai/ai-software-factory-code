@@ -54,12 +54,4 @@ func (k *scriptedKernel) called() int {
 	return k.calls
 }
 
-// deadPod is a pod that ended Error 137 on sf-1, which is Ready.
-func deadPod() (*fakeKube, deathInput) {
-	k := newFakeKube()
-	k.nodeStates = map[string]kube.NodeState{"sf-1": {Name: "sf-1", BootID: "b-1", Ready: true}}
-	k.pods["ns/worker-s1"] = &fakePod{ns: "ns", name: "worker-s1", phase: "Failed", uid: deathUID, node: "sf-1",
-		containers: []kube.ContainerState{{Name: "worker", State: "terminated", Reason: "Error", ExitCode: 137}}}
-	now := time.Now()
-	return k, deathInput{ns: "ns", pod: "worker-s1", boot: "b-1", started: now.Add(-10 * time.Minute), ended: now}
-}
+const deathUID = "91adbc7d-6406-4a24-ac91-c1979b028d36"

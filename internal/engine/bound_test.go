@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -24,7 +23,7 @@ func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 	}
 	base := time.Now()
 	t.Run("over the bound", func(t *testing.T) {
-		w := newWorld(t, 1, nil)
+		w := bench(t)
 		w.task(card("t-run", "running", base, 1))
 		w.task(card("t-q", "queued", base.Add(time.Minute), 2))
 		b := bounded(w.pg, 1, w.flows, nil, nil)
@@ -43,7 +42,7 @@ func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 		}
 	})
 	t.Run("under the bound", func(t *testing.T) {
-		w := newWorld(t, 2, nil)
+		w := bench(t)
 		w.task(card("t-run", "running", base, 1))
 		w.task(card("t-q", "queued", base.Add(time.Minute), 2))
 		b := bounded(w.pg, 2, w.flows, nil, nil)
@@ -70,7 +69,7 @@ func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 		}
 	})
 	t.Run("a running card restarts as its own heal", func(t *testing.T) {
-		w := newWorld(t, 1, nil)
+		w := bench(t)
 		w.task(card("t-run", "running", base, 1))
 		b := bounded(w.pg, 1, w.flows, nil, nil)
 		if err := b.Start(ctx, "t-run"); err != nil {
@@ -81,7 +80,7 @@ func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 		}
 	})
 	t.Run("on an open dependency", func(t *testing.T) {
-		w := newWorld(t, 3, nil)
+		w := bench(t)
 		w.task(card("t-dep", "running", base, 2))
 		w.task(card("t-q", "queued", base.Add(time.Minute), 3))
 		if err := w.pg.AddTaskDeps(ctx, "t-q", []string{"t-dep"}); err != nil {
@@ -116,11 +115,7 @@ func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 	})
 	t.Run("at the month cap", func(t *testing.T) {
 		budget := &policy.ProjectBudget{MonthEUR: 10}
-		w := newWorld(t, 2, func(tree *policy.Tree, _ *factoryd.RunnerConfig) {
-			demo := tree.Projects["demo-app"]
-			demo.Budget = budget
-			tree.Projects["demo-app"] = demo
-		})
+		w := bench(t)
 		w.task(card("t-q", "queued", base, 1))
 		b := bounded(w.pg, 2, w.flows, nil, budget)
 		w.task(card("t-spent", "done", base, 9))
@@ -141,7 +136,7 @@ func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 		}
 	})
 	t.Run("a card with no issue yet is not admitted nor listed", func(t *testing.T) {
-		w := newWorld(t, 2, nil)
+		w := bench(t)
 		w.task(card("t-half", "queued", base, 0))
 		b := bounded(w.pg, 2, w.flows, nil, nil)
 		if err := b.Start(ctx, "t-half"); err != nil {

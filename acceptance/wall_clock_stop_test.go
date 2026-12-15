@@ -51,7 +51,7 @@ const (
 // trips wall_clock on the next event.
 func stopPolicy() policy.Version {
 	v := wipPolicy()
-	v.Tree.Document.Limits.AgentTime = 6 * time.Second
+	v.Tree.Document.Limits.AgentTime = 2 * time.Second
 	return v
 }
 

@@ -1,7 +1,6 @@
 package acceptance
 
 import (
-	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -65,11 +64,9 @@ func accBlob(text string) string { return factoryd.ContentHash(text)[:12] }
 // names another refused 404 as Forgejo refuses a ref it does not hold,
 // and the sha guard held — an update of a file whose blob is another
 // refused 409 — the pull request the change opens with a counted number,
-// and the member's merge of it, which lands the branch's files on main;
-// a refused merge leaves main as it was. Every call is recorded with its
-// Authorization. a.mu held.
+// and the human's merge of it, which lands the branch's files on main.
+// a.mu held.
 func (a *AcceptanceRig) serveInfra(w http.ResponseWriter, r *http.Request) {
-	a.infraCalls = append(a.infraCalls, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
 	switch {
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, accInfra+"/contents/"):
 		key := strings.TrimPrefix(r.URL.Path, accInfra+"/contents/")
@@ -77,11 +74,6 @@ func (a *AcceptanceRig) serveInfra(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			http.Error(w, `{"message":"object does not exist"}`, http.StatusNotFound)
 			return
-		}
-		if a.switchPath == key {
-			// another writer landed between this read and the next: the
-			// answer holds the file as it was, the next read sees the move
-			a.infra[key], a.switchPath, a.switchText = a.switchText, "", ""
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{ // #nosec G104 -- test harness stub response
 			"content": base64.StdEncoding.EncodeToString([]byte(text)), "sha": accBlob(text)})
@@ -100,10 +92,6 @@ func (a *AcceptanceRig) serveInfra(w http.ResponseWriter, r *http.Request) {
 		// the answer says so rather than landing the commit anyway
 		if body.Branch != "main" {
 			http.Error(w, `{"message":"object does not exist"}`, http.StatusNotFound)
-			return
-		}
-		if a.commitStat != 0 {
-			http.Error(w, `{"message":`+strconv.Quote(cmp.Or(a.commitMsg, "the branch is protected"))+`}`, a.commitStat)
 			return
 		}
 		c := AccInfraCommit{Message: body.Message, Branch: body.NewBranch, From: body.Branch, Bearer: r.Header.Get("Authorization")}
@@ -141,10 +129,6 @@ func (a *AcceptanceRig) serveInfra(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, accInfra+"/pulls/") && strings.HasSuffix(r.URL.Path, "/merge"):
 		number, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, accInfra+"/pulls/"), "/merge"), 10, 64)
 		a.merges = append(a.merges, AccInfraMerge{Number: number, Bearer: r.Header.Get("Authorization")})
-		if a.mergeStat != 0 {
-			http.Error(w, `{"message":`+strconv.Quote(cmp.Or(a.mergeMsg, "the pull request is not mergeable"))+`}`, a.mergeStat)
-			return
-		}
 		for _, f := range a.branches[a.prBranch[number]] {
 			text, _ := base64.StdEncoding.DecodeString(f.Content) // #nosec G104 -- test harness stub request
 			if f.Operation == "delete" {
@@ -178,19 +162,6 @@ func (a *AcceptanceRig) InfraFiles() map[string]string {
 	return maps.Clone(a.infra)
 }
 
-// InfraCalls answers every call the fake saw, "METHOD path Bearer token"
-// each, in order.
-func (a *AcceptanceRig) InfraCalls() []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Clone(a.infraCalls)
-}
-
-// InfraAPI answers the configuration repository fake's own API root, for
-// the tests that call its guarded endpoints directly; the fake's guards
-// answer them as they answer the console's own writes.
-func (a *AcceptanceRig) InfraAPI() string { return a.forgejo + accInfra }
-
 // InfraCommits answers the guarded commits the fake landed, oldest
 // first.
 func (a *AcceptanceRig) InfraCommits() []AccInfraCommit {
@@ -211,14 +182,6 @@ func (a *AcceptanceRig) InfraMerges() []AccInfraMerge {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.merges)
-}
-
-// Checked answers the candidates the change check judged, each its files
-// by path with their text, oldest first.
-func (a *AcceptanceRig) Checked() []map[string]string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Clone(a.checked)
 }
 
 // Reloads answers the reload requests the merges made, acknowledged or
@@ -265,53 +228,4 @@ func (a *AcceptanceRig) LoadedPool() (float64, bool) {
 		return 0, false
 	}
 	return a.pool.Pool.EUR, true
-}
-
-// SwitchOnRead makes the fake's next read of path answer the file it
-// holds and then land text on it, as another writer did between the
-// change's own read and its guarded commit: the read after it sees the
-// moved blob, and the guard names it.
-func (a *AcceptanceRig) SwitchOnRead(path, text string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.switchPath, a.switchText = path, text
-}
-
-// RefuseCheck makes the change check refuse every next candidate with
-// the lines; none named, the candidates load. With fail set, the check
-// itself cannot read.
-func (a *AcceptanceRig) RefuseCheck(lines []string, fail error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.checkRefus, a.checkFail = lines, fail
-}
-
-// RefuseCommit makes the fake refuse every next commit with status and
-// Forgejo's message; status 0 lands them.
-func (a *AcceptanceRig) RefuseCommit(status int, message string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.commitStat, a.commitMsg = status, message
-}
-
-// RefuseMerge makes the fake refuse every next merge with status and
-// Forgejo's message; status 0 lands them.
-func (a *AcceptanceRig) RefuseMerge(status int, message string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.mergeStat, a.mergeMsg = status, message
-}
-
-// FailReload makes every next reload request answer err.
-func (a *AcceptanceRig) FailReload(err error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.reloadFail = err
-}
-
-// FailRecords makes the event spine refuse every next row with err.
-func (a *AcceptanceRig) FailRecords(err error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.recordFail = err
 }

@@ -15,3 +15,6 @@ func demoProject() kernel.Project {
 		Secrets: []string{"demo-write-token/token"},
 		Process: "maintenance", Tracks: maintenanceTracks}
 }
+
+// The tracks of the maintenance process: it builds every card directly.
+var maintenanceTracks = policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}
