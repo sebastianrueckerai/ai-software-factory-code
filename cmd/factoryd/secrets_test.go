@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -24,11 +26,19 @@ func TestMustSecretRegistersWhatItLoads(t *testing.T) {
 
 var credentialish = regexp.MustCompile(`TOKEN|PASSWORD|SECRET|KEY|DATABASE_URL`)
 
-// A credential-shaped env name read at boot through bare mustEnv, env or os.Getenv is never
+// A credential-shaped env name read in any file of the command through bare mustEnv, env or os.Getenv is never
 // scrubbed. Fails when a credential is loaded that way instead of through mustSecret.
 func TestEveryBootCredentialIsLoadedThroughMustSecret(t *testing.T) {
 	loaded := regexp.MustCompile(`(?:mustEnv|env|os\.Getenv)\("([A-Z0-9_]+)"`)
-	for _, file := range []string{"main.go", "register.go", "config.go"} {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		// follow runs in a human's terminal, outside the daemon and its scrubber
+		if strings.HasSuffix(file, "_test.go") || file == "follow.go" {
+			continue
+		}
 		src, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatalf("%s: %v", file, err)
