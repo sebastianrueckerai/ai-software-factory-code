@@ -358,6 +358,7 @@ func refuse(change func([]factoryd.FiledProof) []factoryd.FiledProof, want ...st
 // a prover of its own.
 func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 	const path = `file_proofs: size_bound: path `
+	const noTest = "a test file the project's tools run, its name ending in _test.go, .test.ts or .spec.ts"
 	const calmOK = "file_proofs: reads_calm: a judgement criterion names the file its test writes under CHECK_ARTIFACTS: reads_calm or reads_calm.<ext>"
 	calm := func(artifact string) func([]factoryd.FiledProof) []factoryd.FiledProof {
 		return func(f []factoryd.FiledProof) []factoryd.FiledProof { f[2].Artifact = artifact; return f }
@@ -376,6 +377,11 @@ func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 			return f
 		},
 			`file_proofs: key_log: path "proofs/x/../size_bound/size_bound_test.go" is size_bound's too`),
+		"a file that is no test": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[0].Path = "proofs/size_bound/notes.md"
+			return f
+		},
+			path+`"proofs/size_bound/notes.md": `+noTest),
 		"a pattern for a name": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Name = "Test.*|TestOther"; return f },
 			`file_proofs: size_bound: name "Test.*|TestOther": a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over`),
 		"a judgement's artifact left out": refuse(calm(""), calmOK),
