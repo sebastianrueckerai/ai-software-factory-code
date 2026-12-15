@@ -97,8 +97,24 @@ func TestAffectedPackages(t *testing.T) {
 			write(t, dir, map[string]string{"e/e.go": "package e\n"})
 		}, "example.com/m/e\n"},
 		"a diff confined to k8s/": {func(t *testing.T, dir string) {
+			// split, so that this file reads as no reader of k8s/ itself
+			write(t, dir, map[string]string{
+				"d/d_test.go":   "package d\n\nconst manifest = \"../" + "k8s/probe.yaml\"\n",
+				"kubetest/k.go": "package kubetest\n\nconst dir = \"k8s\"\n",
+				"b/b_test.go":   "package b\n\nimport _ \"example.com/m/kubetest\"\n",
+				"c/c_test.go":   "package c\n\nconst other = \"k8s/probe.yaml\"\n",
+				"a/a_test.go":   "package a\n\nconst notes = \"../docs/k8s/probe.yaml\"\n",
+				"e/e.go":        "package e\n\nconst dir = \"k8s\"\n",
+				"e/e_test.go":   "package e\n",
+			})
+			git(t, dir, "add", "-A")
+			git(t, dir, "commit", "-q", "-m", "readers")
+			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n"})
-		}, "./internal/reproducible/...\n"},
+		}, "example.com/m/b example.com/m/d example.com/m/kubetest\n"},
+		"a diff confined to k8s/ that no test reads": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n"})
+		}, ""},
 		"a Go change before more k8s/ paths than a pipe holds": {func(t *testing.T, dir string) {
 			files := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
 			for i := range 16000 {
@@ -133,7 +149,7 @@ func TestAffectedPackages(t *testing.T) {
 			git(t, dir, "commit", "-q", "-am", "d")
 			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 			git(t, dir, "checkout", "-q", "-")
-		}, "./internal/reproducible/...\n"},
+		}, ""},
 		"no change": {func(t *testing.T, dir string) {}, "./...\n"},
 		"a subdirectory": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"b/b.go": "package b\n\nimport _ \"example.com/m/a\"\n\nconst X = 1\n"})

@@ -95,7 +95,8 @@ tests act as factoryd's service account and as an admin against them; a
 test run without the server fails and names the script. A developer runs
 `scripts/pg-test.sh go test ./internal/kube` with `initdb`,
 `kube-apiserver` and `etcd` on the PATH; the server adds about 2.5 seconds
-and 300 to 400 MB to a run. The
+and 300 to 400 MB to a run. A pull request that changes only `k8s/` tests the
+packages whose tests read `k8s/` (`scripts/affected-packages.sh`). The
 revocation test runs only with the `FACTORYD_LIVE_*` variables set
 against the live cluster. CI (`.forgejo/workflows/ci.yml`) runs on push
 to protected `main` only, not for a push under `k8s/` alone, on the
