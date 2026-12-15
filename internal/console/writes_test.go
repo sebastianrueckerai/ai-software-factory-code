@@ -1,10 +1,12 @@
 package console
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -94,8 +96,39 @@ func proposeAndDo(t *testing.T, r *rig, g *chatGateway, tool, args string, corre
 // ran is the stream of a Do it of tool with args that answered result
 // and offers no undo.
 func ran(tool, args, result string) []string {
-	return []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"` + tool + `","result":"` + result + `"}`,
+	return []string{`tool {"arguments":` + jsonbOrder(args) + `,"duration_ms":0,"name":"` + tool + `","result":"` + result + `"}`,
 		`applied {"result":"` + result + `","tool":"` + tool + `"}`, `done {}`}
+}
+
+// jsonbOrder is compact JSON text v with its objects' keys in the order
+// Postgres jsonb stores them: the shorter key first, equal lengths bytewise.
+func jsonbOrder(v string) string {
+	var walk func(any) string
+	walk = func(x any) string {
+		switch x := x.(type) {
+		case map[string]any:
+			keys := slices.SortedFunc(maps.Keys(x), func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) })
+			parts := make([]string, len(keys))
+			for i, k := range keys {
+				kb, _ := json.Marshal(k)
+				parts[i] = string(kb) + ":" + walk(x[k])
+			}
+			return "{" + strings.Join(parts, ",") + "}"
+		case []any:
+			parts := make([]string, len(x))
+			for i, e := range x {
+				parts[i] = walk(e)
+			}
+			return "[" + strings.Join(parts, ",") + "]"
+		}
+		b, _ := json.Marshal(x)
+		return string(b)
+	}
+	var x any
+	if err := json.Unmarshal([]byte(v), &x); err != nil {
+		panic(err)
+	}
+	return walk(x)
 }
 
 // writesOf is what Forgejo was asked to change, "METHOD path" in order.
@@ -171,7 +204,7 @@ func TestClosingAMergedCard(t *testing.T) {
 // a call. A plan track on a process that has none is the project's refusal.
 func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	r, g := newWritesRig(t)
-	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
+	instructed(t, r.pg, "sf/code", "sebastian", "new_card", "escalate")
 	// the run refuses, and the chat's call keeps the card (keptRefusal)
 	runNoTrack, runNoReason := "track: direct builds at once, plan plans first, human is a person's card.", "`track_reason`: why the card takes track direct, one line."
 	noTrack, noReason := runNoTrack+cardKept, runNoReason+cardKept
@@ -309,8 +342,10 @@ func TestPoolProposalAccess(t *testing.T) {
 			t.Errorf("the correction %s = %d %q, want 400 %q", w.body, code, body, w.want)
 		}
 	}
-	if p, ok := r.chat.proposal(tokens[0]); !ok || !p.used.IsZero() {
-		t.Fatalf("the wrong corrections spent the proposal: %+v", p)
+	var spent bool
+	r.sql(t, `SELECT used_at IS NOT NULL FROM chat_proposals WHERE token = $1`, &spent, tokens[0])
+	if spent {
+		t.Fatalf("the wrong corrections spent the proposal %s", tokens[0])
 	}
 	if code, _, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+tokens[0], `{"correction":{"eur":11}}`); code != http.StatusOK {
 		t.Fatalf("the proposal's own corrected Do it after the wrong ones = %d, want 200", code)
@@ -344,13 +379,7 @@ func TestPoolProposalAccess(t *testing.T) {
 	r.ledger.approvers = []string{"alice"}
 	g.replies = [][]string{{call(1, "set_pool", setArgs)}}
 	_, _, tokens = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool once more"}})
-	r.chat.mu.Lock()
-	for _, p := range r.chat.proposals {
-		if p.Token == tokens[0] {
-			p.Conversation = 0
-		}
-	}
-	r.chat.mu.Unlock()
+	r.sql(t, `UPDATE chat_proposals SET conversation = 0 WHERE token = $1`, nil, tokens[0])
 	plain, commits, pulls, merges := r.c.cfg.Chat, len(infra.contents), len(infra.pulls), len(infra.merges)
 	r.c.cfg.Chat = bindFailChat{plain}
 	code, body, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+tokens[0], `{"correction":{"eur":11}}`)
@@ -434,18 +463,21 @@ func TestChatAppliedWithUndo(t *testing.T) {
 	if k, _, _ := r.pg.Task(t.Context(), "t-m"); k.Accent != "blue" {
 		t.Fatalf("accent = %q", k.Accent)
 	}
-	chat.mu.Lock()
-	undos := 0
-	for _, p := range chat.proposals {
-		if p.Token != tokens[0] {
-			continue
-		}
+	undos, kind, expires := 0, "", time.Time{}
+	props, err := r.pg.DB().QueryContext(t.Context(), `SELECT kind, expires_at FROM chat_proposals WHERE token = $1`, tokens[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for props.Next() {
 		undos++
-		if p.Kind != "undo" || p.ExpiresAt.Before(sent.Add(30*time.Minute)) || p.ExpiresAt.After(answered.Add(30*time.Minute)) {
-			t.Errorf("the undo row = %s expiring %v, want an undo for 30 minutes from the call", p.Kind, p.ExpiresAt)
+		if err := props.Scan(&kind, &expires); err != nil {
+			t.Fatal(err)
+		}
+		if kind != "undo" || expires.Before(sent.Add(30*time.Minute)) || expires.After(answered.Add(30*time.Minute)) {
+			t.Errorf("the undo row = %s expiring %v, want an undo for 30 minutes from the call", kind, expires)
 		}
 	}
-	chat.mu.Unlock()
+	props.Close()
 	if undos != 1 {
 		t.Fatalf("undo rows under the token = %d, want 1", undos)
 	}

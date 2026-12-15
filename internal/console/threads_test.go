@@ -2,12 +2,9 @@ package console
 
 import (
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // waitUntil polls ok for up to five seconds.
@@ -44,9 +41,9 @@ func TestChatTurnsSerialise(t *testing.T) {
 	<-g.arrived
 	go post("second", second)
 	waitUntil(t, "the second message stored as queued", func() bool {
-		chat.mu.Lock()
-		defer chat.mu.Unlock()
-		return slices.ContainsFunc(chat.msgs["sf/code sebastian"], func(m factoryd.ChatMessage) bool { return m.Queued })
+		var n int
+		r.sql(t, `SELECT count(*) FROM chat_messages WHERE repository = 'sf/code' AND login = 'sebastian' AND queued`, &n)
+		return n > 0
 	})
 	if !r.c.turns.working(threadKey("sf/code", "sebastian", 1)) {
 		t.Fatal("the thread does not show a turn in flight")

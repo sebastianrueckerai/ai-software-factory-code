@@ -109,14 +109,14 @@ func TestAPlanAnswerIsTheHumansOnlyOnTheLineTheyTyped(t *testing.T) {
 			fetchIn(t, trn, "answer")
 			trn.a.level = c.level
 			trn.owner = "sebastian"
-			conv, err := r.chat.NewConversation(t.Context(), "sf/code", "sebastian")
+			conv, err := r.pg.NewConversation(t.Context(), "sf/code", "sebastian")
 			if err != nil {
 				t.Fatal(err)
 			}
 			trn.conv = conv
 			add := func(m factoryd.ChatMessage) {
 				m.Conversation = conv
-				if _, err := r.chat.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
+				if _, err := r.pg.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -149,12 +149,12 @@ func TestAPlanAnswerIsTheHumansOnlyOnTheLineTheyTyped(t *testing.T) {
 				add(human)
 				add(factoryd.ChatMessage{Role: "user", Content: "yes, confirm"})
 			}
-			rows, _ := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 50)
+			rows, _ := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 50)
 			if i := slices.IndexFunc(rows, func(m factoryd.ChatMessage) bool { return m.Content == human.Content }); i >= 0 {
 				trn.line = rows[i].ID
 			}
 			if c.absorbed == 6 {
-				if _, err := r.chat.AbandonChatMessage(t.Context(), "sf/code", "sebastian", conv, trn.line); err != nil {
+				if _, err := r.pg.AbandonChatMessage(t.Context(), "sf/code", "sebastian", conv, trn.line); err != nil {
 					t.Fatal(err)
 				}
 			}

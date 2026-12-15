@@ -153,7 +153,7 @@ func TestStatusLineFigures(t *testing.T) {
 	withLinkshort(r)
 	now := time.Now().UTC()
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	r.chat.spend = []spendRow{{"demo-app/demo-app", month, 3, false}}
+	r.spend(t, "demo-app/demo-app", month, 3, false)
 	r.ledger.enforced = policy.Enforced{Month: 5.5}
 	r.ledger.monthCaps = map[string]float64{"demo-app": 12}
 	line := func(query string) string {

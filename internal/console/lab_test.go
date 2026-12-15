@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -902,49 +903,7 @@ func (r *rig) seedScene(s labScene) string {
 		}
 	}
 	askRows()
-	r.chat.mu.Lock()
-	r.chat.msgs, r.chat.started, r.chat.proposals, r.chat.next = map[string][]factoryd.ChatMessage{}, nil, nil, int64(len(s.chat))
-	r.chat.titles, r.chat.seen, r.chat.cleared, r.chat.summaries, r.chat.compacts =
-		nil, map[string]int64{}, map[string]int64{}, map[string]factoryd.ThreadSummary{}, map[string]int{}
-	r.chat.inboxes, r.chat.archived, r.chat.now = nil, map[string]bool{}, time.Now
-	for _, n := range s.archived {
-		r.chat.archived[fmt.Sprint(repository, " ", login, " ", n)] = true
-	}
-	if s.inbox > 0 {
-		r.chat.inboxes = map[string]factoryd.ChatConversation{repository + " " + login: {Number: s.inbox, Title: factoryd.InboxTitle,
-			State: factoryd.ThreadActive, Inbox: true, FirstAt: now.Add(-time.Hour), LastAt: now.Add(-time.Hour)}}
-	}
-	for i, m := range s.chat {
-		m.ID, m.Conversation = int64(i+1), cmp.Or(m.Conversation, 1)
-		r.chat.msgs[repository+" "+login] = append(r.chat.msgs[repository+" "+login], m)
-	}
-	for n, upto := range s.seen {
-		r.chat.seen[fmt.Sprint(repository, " ", login, " ", n)] = upto
-	}
-	for n, sum := range s.summaries {
-		r.chat.summaries[fmt.Sprint(repository, " ", login, " ", n)] = sum
-		r.chat.compacts[fmt.Sprint(repository, " ", login, " ", n)] = 1
-	}
-	if len(s.chat) > 0 {
-		r.chat.started = map[string]int64{repository + " " + login: cmp.Or(s.open, s.chat[len(s.chat)-1].Conversation)}
-	}
-	for _, p := range s.proposals {
-		r.chat.proposals = append(r.chat.proposals, &fakeProposal{ChatProposal: p})
-	}
-	for _, p := range s.usedProposals {
-		// the press sits 16 min back, whatever its row says: only the fact
-		// of a press renders, never its time
-		r.chat.proposals = append(r.chat.proposals, &fakeProposal{ChatProposal: p, used: now.Add(-16 * time.Minute)})
-	}
-	r.chat.atts = nil
-	for _, a := range s.attachments {
-		r.chat.atts = append(r.chat.atts, storedAttachment{repository: repository, login: login, a: a})
-	}
-	r.chat.spend = []spendRow{{repository, now, s.spend - s.chatSpend, false}, {repository, now, s.chatSpend, true}}
-	r.chat.mu.Unlock()
-	r.chatTokens.mu.Lock()
-	r.chatTokens.rows = slices.Clone(s.chatTokens)
-	r.chatTokens.mu.Unlock()
+	r.seedChat(s, project)
 	r.mirrors.mu.Lock()
 	r.mirrors.rows = map[string]factoryd.Mirror{}
 	if s.github != "" {
@@ -2317,4 +2276,66 @@ func (r *rig) askRow(t testing.TB, c factoryd.Case, ask factoryd.CaseAsk) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// seedChat replaces the store's chat rows with scene s's: the messages
+// take the ids 1.. in the scene's order, each its scene time.
+func (r *rig) seedChat(s labScene, project labProject) {
+	t := r.t
+	ctx := context.Background()
+	now := time.Now()
+	repository, login := project.Repository, project.Login
+	r.sql(t, `TRUNCATE chat_messages, chat_conversations, chat_seen, chat_proposals, chat_attachments, chat_open_questions, chat_tokens, chat_watches, chat_timers RESTART IDENTITY`, nil)
+	for _, m := range s.chat {
+		m.Conversation = cmp.Or(m.Conversation, 1)
+		id, err := r.pg.AddChatMessage(ctx, repository, login, m)
+		if err != nil {
+			t.Fatalf("chat row of %q: %v", m.Content, err)
+		}
+		r.sql(t, `UPDATE chat_messages SET at = $2 WHERE id = $1`, nil, id, cmp.Or(m.At, now))
+	}
+	if s.inbox > 0 {
+		r.sql(t, `INSERT INTO chat_conversations (repository, login, conversation, title, inbox, created_at, last_turn_at)
+			VALUES ($1, $2, $3, $4, true, $5, $5)
+			ON CONFLICT (repository, login, conversation) DO UPDATE SET inbox = true, title = excluded.title`,
+			nil, repository, login, s.inbox, factoryd.InboxTitle, now.Add(-time.Hour))
+	}
+	if len(s.chat) > 0 {
+		r.sql(t, `UPDATE chat_conversations SET current = false WHERE repository = $1 AND login = $2`, nil, repository, login)
+		r.sql(t, `UPDATE chat_conversations SET current = true WHERE repository = $1 AND login = $2 AND conversation = $3`, nil,
+			repository, login, cmp.Or(s.open, s.chat[len(s.chat)-1].Conversation, 1))
+	}
+	for _, n := range s.archived {
+		r.sql(t, `UPDATE chat_conversations SET state = 'archived' WHERE repository = $1 AND login = $2 AND conversation = $3`, nil, repository, login, n)
+	}
+	for n, upto := range s.seen {
+		r.sql(t, `INSERT INTO chat_seen (repository, login, conversation, last_seen_message_id) VALUES ($1, $2, $3, $4)`, nil, repository, login, n, upto)
+	}
+	for n, sum := range s.summaries {
+		if err := r.pg.SaveSummary(ctx, repository, login, n, sum); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range s.proposals {
+		if err := r.pg.PutProposal(ctx, p); err != nil {
+			t.Fatalf("proposal %s: %v", p.Token, err)
+		}
+	}
+	for _, p := range s.usedProposals {
+		if err := r.pg.PutProposal(ctx, p); err != nil {
+			t.Fatalf("proposal %s: %v", p.Token, err)
+		}
+		r.sql(t, `UPDATE chat_proposals SET used_at = $2 WHERE token = $1`, nil, p.Token, now.Add(-16*time.Minute))
+	}
+	for _, a := range s.attachments {
+		r.sql(t, `INSERT INTO chat_attachments (id, repository, login, conversation, message_id, name, file_name, content_type, bytes)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, nil, a.ID, repository, login, a.Conversation, a.MessageID, a.Name, a.FileName, a.ContentType, a.Bytes)
+	}
+	for _, k := range s.chatTokens {
+		r.sql(t, `INSERT INTO chat_tokens (id, hash, login, repository, name, sealed, conversation, created_at, expires_at, last_used)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, nil, k.ID, cmp.Or(k.Hash, fmt.Sprint("lab-token-", k.ID)), k.Login, k.Repository, k.Name, k.Sealed, k.Conversation,
+			k.Created, k.Expires, sql.NullTime{Time: k.LastUsed, Valid: !k.LastUsed.IsZero()})
+	}
+	r.spend(t, repository, now, s.spend-s.chatSpend, false)
+	r.spend(t, repository, now, s.chatSpend, true)
 }

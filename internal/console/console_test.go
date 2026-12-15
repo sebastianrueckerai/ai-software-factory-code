@@ -686,18 +686,16 @@ func (l *fakeLedger) CurrentPolicy(context.Context) (policy.Version, bool, error
 }
 
 type rig struct {
-	t          *testing.T
-	c          *Console
-	pg         *factoryd.PGStore
-	fg         *fakeForgejo
-	writers    *fakeWriters
-	objects    fakeObjects
-	ledger     *fakeLedger
-	resources  *fakeResources
-	projects   *fakeProjects
-	events     rigEvents
-	chat       *fakeChat
-	chatTokens *fakeChatTokens
+	t         *testing.T
+	c         *Console
+	pg        *factoryd.PGStore
+	fg        *fakeForgejo
+	writers   *fakeWriters
+	objects   fakeObjects
+	ledger    *fakeLedger
+	resources *fakeResources
+	projects  *fakeProjects
+	events    rigEvents
 	// deaths are the session death records by task id and session id
 	deaths map[[2]string]kube.DeathRecord
 	// lives are the running sessions by task id
@@ -838,8 +836,6 @@ func newRig(t *testing.T) *rig {
 	} {
 		r.request(t, q)
 	}
-	r.chatTokens = &fakeChatTokens{}
-	r.chat = &fakeChat{pg: r.pg, chatTokens: r.chatTokens}
 	c, err := New(Config{
 		Metrics:   metrics,
 		PublicURL: "https://console.example", ForgejoURL: fg.srv.URL, ForgejoPublicURL: "https://git.example",
@@ -854,7 +850,7 @@ func newRig(t *testing.T) *rig {
 		ClusterFacts: func(ctx context.Context, taskID, sessionID string, since, until time.Time, hideCommand bool) (string, error) {
 			return factoryd.ClusterFactsReader{Store: rigCluster{r: r}, Live: rigLive{r}}.Text(ctx, taskID, sessionID, since, until, time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC), hideCommand)
 		},
-		Projects: r.projects, Events: r.pg, Figures: r.figures, Bus: r.events.bus, Chat: r.chat, ChatTokens: r.chatTokens, Mirrors: r.mirrors, Routines: r.routines,
+		Projects: r.projects, Events: r.pg, Figures: r.figures, Bus: r.events.bus, Chat: r.pg, ChatTokens: r.pg, Mirrors: r.mirrors, Routines: r.routines,
 		CardDigest: func(ctx context.Context, taskID string) (factoryd.CardDigest, error) {
 			k, _, err := r.pg.Task(ctx, taskID)
 			return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,

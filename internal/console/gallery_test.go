@@ -135,13 +135,13 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 			// the inbox is read, never answered: no model call runs
 			r.c.cfg.Operator = &factoryd.OperatorModel{}
 			ctx := context.Background()
-			inbox, err := r.chat.EnsureInbox(ctx, labCodeProject.Repository, labCodeProject.Login)
+			inbox, err := r.pg.EnsureInbox(ctx, labCodeProject.Repository, labCodeProject.Login)
 			if err != nil {
 				panic(err)
 			}
 			for _, m := range rows[birth] {
 				m.Conversation = inbox
-				if _, err := r.chat.AddChatMessage(ctx, labCodeProject.Repository, labCodeProject.Login, m); err != nil {
+				if _, err := r.pg.AddChatMessage(ctx, labCodeProject.Repository, labCodeProject.Login, m); err != nil {
 					panic(err)
 				}
 			}

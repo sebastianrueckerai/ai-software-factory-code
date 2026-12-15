@@ -13,7 +13,7 @@ import (
 
 // seedTurns stores turns in sebastian's thread 1, each a member's line and
 // the agent's answer: a1 a2, b1 b2, …
-func seedTurns(t *testing.T, chat *fakeChat, names ...string) {
+func seedTurns(t *testing.T, chat *factoryd.PGStore, names ...string) {
 	t.Helper()
 	for _, n := range names {
 		for _, m := range []factoryd.ChatMessage{{Role: "user", Content: n + "1"}, {Role: "assistant", Content: n + "2"}} {

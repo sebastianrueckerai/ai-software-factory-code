@@ -35,7 +35,14 @@ func rigStore(t *testing.T) *factoryd.PGStore {
 	// a test's rows need not outlive a crash of the server: a commit waits
 	// for no disk flush
 	rigOpen.Do(func() {
+		time.Local = time.UTC
 		rigShared, rigErr = factoryd.OpenStore(context.Background(), schematest.DSN(t, "console")+"&synchronous_commit=off")
+		if rigErr == nil {
+			_, rigErr = rigShared.DB().ExecContext(context.Background(), `CREATE OR REPLACE FUNCTION rig_chat_clock() RETURNS trigger AS $$
+				BEGIN NEW.at := timestamptz '2026-10-11 09:30:00+00' + NEW.id * interval '1 second'; RETURN NEW; END $$ LANGUAGE plpgsql;
+				DROP TRIGGER IF EXISTS rig_chat_clock ON chat_messages;
+				CREATE TRIGGER rig_chat_clock BEFORE INSERT ON chat_messages FOR EACH ROW EXECUTE FUNCTION rig_chat_clock()`)
+		}
 	})
 	if rigErr != nil {
 		t.Fatal(rigErr)
@@ -70,6 +77,20 @@ func rigStore(t *testing.T) *factoryd.PGStore {
 	rigStores.Store(t.Name(), true)
 	t.Cleanup(func() { rigStores.Delete(t.Name()) })
 	return rigShared
+}
+
+// realChatClock stamps the chat rows the test stores by the real time; the
+// rig stamps them by the fixed clock at, a second a row.
+func (r *rig) realChatClock(t testing.TB) {
+	t.Helper()
+	if _, err := r.pg.DB().ExecContext(context.Background(), `ALTER TABLE chat_messages DISABLE TRIGGER rig_chat_clock`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := r.pg.DB().ExecContext(context.Background(), `ALTER TABLE chat_messages ENABLE TRIGGER rig_chat_clock`); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 // request files approval request q at its id as the gates file one: its
@@ -588,4 +609,39 @@ func (r *rig) withParents(t testing.TB, bts []factoryd.BoardTask) []factoryd.Boa
 			Repository: bt.Repository, IssueNumber: 900000 + int64(len(stubs)), Objective: "the parent of " + bt.ID, CreatedAt: long, FinishedAt: &long}})
 	}
 	return append(stubs, bts...)
+}
+
+// spend books eur to repository on day through a task of the repository:
+// the chat's task for chat, else one task that no board lists.
+func (r *rig) spend(t testing.TB, repository string, day time.Time, eur float64, chat bool) {
+	t.Helper()
+	ctx := context.Background()
+	id := "spend-" + repository
+	if chat {
+		task, err := r.pg.EnsureChatTask(ctx, "spend-chat", repository, 100, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = task.ID
+	} else if err := r.pg.InsertTask(ctx, kernel.Task{ID: id, Kind: "rig-spend", Status: "closed", Repository: repository}, `ON CONFLICT (id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `INSERT INTO ledger (task_id, day, kind, ref, eur, created_at) VALUES ($1, $2::date, $3, 'rig', $4, $2)`, id, day.UTC(), policy.KindModel, eur); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// sql runs query on the rig's database: into dest when it is not nil, else
+// as a statement.
+func (r *rig) sql(t testing.TB, query string, dest any, args ...any) {
+	t.Helper()
+	var err error
+	if dest == nil {
+		_, err = r.pg.DB().ExecContext(context.Background(), query, args...)
+	} else {
+		err = r.pg.DB().QueryRowContext(context.Background(), query, args...).Scan(dest)
+	}
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
 }

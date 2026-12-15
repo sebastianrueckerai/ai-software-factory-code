@@ -26,7 +26,7 @@ const budgetReason = "free headroom 0.04 EUR (task 0.038793 of 15.000000) fits 0
 // left, so the spend never reaches the budget.
 func crumbsChat(t *testing.T, r *rig) kernel.Task {
 	t.Helper()
-	task, err := r.chat.EnsureChatTask(t.Context(), "ai-software-factory-code", "sf/code", 15, time.Now())
+	task, err := r.pg.EnsureChatTask(t.Context(), "ai-software-factory-code", "sf/code", 15, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestChatBudgetStopIsARowAndOneAsk(t *testing.T) {
 // policy's monthly budget lifts a later stop too.
 func TestChatStopLiftsOnAFundOrAPolicyRaise(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	chat.now = time.Now
+	r.realChatClock(t)
 	ck, s := r.loggedIn(t)
 	crumbsChat(t, r)
 	g.replies = [][]string{{refuseFor(policy.RefusedBudget, budgetReason)}, {say("Two cards are open.")}, {refuseFor(policy.RefusedBudget, budgetReason)}}
@@ -240,7 +240,7 @@ func TestChatFundRefusesWhatIsNoRaise(t *testing.T) {
 // on by itself. Pressed where no turn stopped, it raises and ends.
 func TestChatFundAndGoResumesTheStoppedTurns(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	chat.now = time.Now
+	r.realChatClock(t)
 	ck, s := r.loggedIn(t)
 	crumbsChat(t, r)
 	g.replies = [][]string{{say("Hello.")}, {refuseFor(policy.RefusedBudget, budgetReason)}, {refuseFor(policy.RefusedBudget, budgetReason)},

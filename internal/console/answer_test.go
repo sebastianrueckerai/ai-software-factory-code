@@ -25,11 +25,12 @@ func TestChatAnswerRow(t *testing.T) {
 	inbox, _ := chat.EnsureInbox(ctx, "sf/code", "sebastian")
 	escalation := func(task, text string, choices ...string) string {
 		t.Helper()
-		if _, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
-			Content: text, Choices: choices, TaskID: task, Conversation: inbox}); err != nil {
+		id, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
+			Content: text, Choices: choices, TaskID: task, Conversation: inbox})
+		if err != nil {
 			t.Fatal(err)
 		}
-		return strconv.FormatInt(chat.next, 10)
+		return strconv.FormatInt(id, 10)
 	}
 	answer := func(id, choice string) (int, string) {
 		t.Helper()
@@ -92,7 +93,7 @@ func TestChatAnswerNeedsAnApprover(t *testing.T) {
 		Spec: json.RawMessage(`{"risk_class":"low","head_sha":"abc"}`)})
 	ck, s := r.loggedIn(t)
 	ctx := t.Context()
-	inbox, _ := r.chat.EnsureInbox(ctx, "sf/code", "sebastian")
+	inbox, _ := r.pg.EnsureInbox(ctx, "sf/code", "sebastian")
 	const question = "Merge PR #9, low risk."
 	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: kernel.EventQuestionAsked,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"question": question, "case_kind": string(factoryd.CaseMergeApproval)}}); err != nil {
@@ -101,16 +102,17 @@ func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	for _, e := range []struct{ task, text, choice string }{
 		{"t-e", "#13 needs you. The factory's rules let only a human merge this change.", "Merge it"},
 	} {
-		if _, err := r.chat.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
-			Content: e.text, Choices: []string{e.choice}, TaskID: e.task, Conversation: inbox, BirthKind: kernel.EventQuestionAsked}); err != nil {
+		id, err := r.pg.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
+			Content: e.text, Choices: []string{e.choice}, TaskID: e.task, Conversation: inbox, BirthKind: kernel.EventQuestionAsked})
+		if err != nil {
 			t.Fatal(err)
 		}
 		if code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {strconv.FormatInt(inbox, 10)},
-			"message": {strconv.FormatInt(r.chat.next, 10)}, "choice": {e.choice}}); code != http.StatusNoContent {
+			"message": {strconv.FormatInt(id, 10)}, "choice": {e.choice}}); code != http.StatusNoContent {
 			t.Fatalf("the answer = %d %q", code, body)
 		}
 	}
-	rows, _ := r.chat.ChatMessages(ctx, "sf/code", "sebastian", inbox, 50)
+	rows, _ := r.pg.ChatMessages(ctx, "sf/code", "sebastian", inbox, 50)
 	var notes []string
 	for _, m := range rows {
 		if m.Kind == factoryd.MessagePoke {

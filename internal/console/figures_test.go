@@ -16,7 +16,8 @@ import (
 // ledger spend. A project file's own cap keeps the project's spend.
 func TestMonthMeterReadsTheEnforcedSpend(t *testing.T) {
 	r, ck := screenRig(t)
-	r.chat.spend = []spendRow{{"sf/code", time.Now(), 45, false}, {"demo-app/demo-app", time.Now(), 3, false}}
+	r.spend(t, "sf/code", time.Now(), 45, false)
+	r.spend(t, "demo-app/demo-app", time.Now(), 3, false)
 	r.ledger.enforced = policy.Enforced{Month: 48.5}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, r.readSession(t, ck)))
