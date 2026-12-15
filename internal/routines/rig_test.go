@@ -4,19 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // codeProject is the fixture tree's code project.
@@ -144,41 +142,6 @@ func (w *fakeWorkflows) ExecutionStatus(context.Context, string, string) (string
 	return factoryd.ExecutionGone, nil
 }
 
-var (
-	storeOnce sync.Once
-	sharedPg  *factoryd.PGStore
-	sharedErr error
-	versions  sync.Mutex
-	versionN  int
-)
-
-// newStore is the package's one Postgres database, emptied: its tables are
-// truncated, its migrations stay.
-func newStore(t *testing.T) *factoryd.PGStore {
-	t.Helper()
-	storeOnce.Do(func() {
-		sharedPg, sharedErr = factoryd.OpenStore(context.Background(), schematest.DSN(t, "routines"))
-	})
-	if sharedErr != nil {
-		t.Fatal(sharedErr)
-	}
-	s := sharedPg
-	if _, err := s.DB().ExecContext(t.Context(), `DO $$ DECLARE r record; filled boolean; BEGIN
-		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '%migration%' LOOP
-			EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', r.tablename) INTO filled;
-			IF filled THEN EXECUTE format('TRUNCATE %I RESTART IDENTITY CASCADE', r.tablename); END IF;
-		END LOOP; END $$`); err != nil {
-		t.Fatal(err)
-	}
-	// the merge pass's cursor is one row the migrations seed: the truncate
-	// took it, so it is put back at 0
-	if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO routine_merge_cursor (last_event_id)
-		SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM routine_merge_cursor)`); err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 func (w *world) exec(q string, args ...any) {
 	w.t.Helper()
 	if _, err := w.pg.DB().ExecContext(w.t.Context(), q, args...); err != nil {
@@ -203,43 +166,20 @@ type world struct {
 // newWorld is a world over tr; change edits the tree before it is recorded.
 func newWorld(t *testing.T, tr policy.Tree, change func(*policy.Tree)) *world {
 	t.Helper()
-	w := &world{t: t, pg: newStore(t), fj: forgetest.New(t), wf: &fakeWorkflows{}, tree: tr}
+	w := &world{t: t, pg: factorydtest.Store(t, "routines"), fj: forgetest.New(t), wf: &fakeWorkflows{}, tree: tr}
 	w.f = &forge.Forgejo{BaseURL: w.fj.URL, PublicURL: "https://git.example", BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
 	if change != nil {
 		change(&w.tree)
 	}
-	versions.Lock()
-	versionN++
-	name := fmt.Sprintf("routines-%d", versionN)
-	versions.Unlock()
-	v, _, err := w.pg.RecordPolicy(t.Context(), name, w.tree)
+	v, _, err := w.pg.RecordPolicy(t.Context(), "routines", w.tree)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.v = v
-	w.exec(`INSERT INTO projects (name) VALUES ($1)`, codeProject)
 	st := objectstest.New(t)
 	obj := &objects.S3{Endpoint: st.URL, Region: st.Region, Bucket: st.Bucket, AccessKey: st.AccessKey, SecretKey: st.SecretKey}
-	cfg := factoryd.RunnerConfig{
-		AgentNamespacePrefix: "factory-agents-",
-		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
-		RegistryHost:         "store.test",
-		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
-		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
-		AnswerTokens:         8192,
-		HeadroomTokens:       16384,
-		EgressCanary:         "example.com:443",
-		EgressDirectIP:       "192.0.2.7:443",
-		Supervisor:           factoryd.SupervisorConfig{RepetitionEvents: 24},
-		Leases:               noLeases{},
-		Gates:                &factoryd.GateWatch{},
-		Policy:               func() policy.Version { return w.v },
-		PolicyVersion:        func(context.Context, int64) (policy.Version, bool, error) { return w.v, true, nil },
-		Workflows:            w.wf,
-		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
-	}
+	cfg := factorydtest.Config(func() policy.Version { return w.v })
+	cfg.Workflows = w.wf
 	if w.r, err = factoryd.NewRunner(cfg, w.pg, nil, w.f, nil, obj, &factoryd.SupervisorModel{}); err != nil {
 		t.Fatal(err)
 	}
@@ -335,12 +275,6 @@ func (w *world) oneCard() kernel.Task {
 	}
 	return card
 }
-
-type noLeases struct{}
-
-func (noLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
-
-func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) { return nil, nil }
 
 // bumpAsHuman is the fixture tree with the weekly bump filed for a person:
 // the routine the run rules are tested on.
