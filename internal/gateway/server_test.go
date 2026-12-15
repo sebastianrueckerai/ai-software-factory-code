@@ -114,7 +114,7 @@ func (m *memStore) Task(_ context.Context, id string) (gateway.Task, bool, error
 	return t, ok, nil
 }
 
-func (m *memStore) TakeHold(_ context.Context, r policy.HoldRequest) (policy.Hold, error) {
+func (m *memStore) TakeHold(_ context.Context, r policy.HoldRequest, _ time.Time) (policy.Hold, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasks[r.TaskID]

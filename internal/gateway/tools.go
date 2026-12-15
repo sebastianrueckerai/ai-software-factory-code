@@ -887,7 +887,7 @@ func (s *Server) runHeld(ctx context.Context, c *toolCaller, tool string, toolCa
 		// callers with no session (the checkin) keep the full headroom
 		req.ReserveEUR = c.pv.Document.Limits.GateReserve()
 	}
-	hold, err := s.opts.Store.TakeHold(ctx, req)
+	hold, err := s.opts.Store.TakeHold(ctx, req, s.now())
 	var refusal *policy.Refusal
 	if errors.As(err, &refusal) {
 		return "", &toolRefusal{refusal.Decision, refusal.Reason}
