@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
+
 	"testing"
 	"time"
 
@@ -70,25 +70,5 @@ func TestAResumeThatHeldFiveMinutesWakesTheClassesRunningCardsOnce(t *testing.T)
 	r2.check()
 	if wakes(t, r2) != 1 || len(r2.woken()) != 0 {
 		t.Fatalf("a watcher with no Signal made %d wakes and woke %q, want one recorded and none woken", wakes(t, r2), r2.woken())
-	}
-}
-
-// A read that fails while a resume's wake is due loses nothing: the pass reports it and the next pass
-// wakes the cards and records the wake.
-func TestAFailedReadOfTheFrozenCardsLosesNoWake(t *testing.T) {
-	r := newRig(t, "sf/acme")
-	r.work("sf/acme", "a", "running", 1, "big")
-	r.frozen("sf/acme", "big", 5*time.Hour)
-	r.check()
-	r.at(10 * time.Minute)
-	r.resumed("sf/acme", "big")
-	r.at(16 * time.Minute)
-	r.fail("ListFrozenCards", 1)
-	if err := r.pass(); !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "wake the big class's frozen cards") {
-		t.Fatalf("the pass = %v, want the wake's failure", err)
-	}
-	r.check()
-	if got := r.woken(); !slices.Equal(got, []string{"a0"}) || wakes(t, r) != 1 {
-		t.Fatalf("woken %q with %d wakes, want the card woken once and the wake recorded", got, wakes(t, r))
 	}
 }

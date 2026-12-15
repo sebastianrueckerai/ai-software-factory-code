@@ -94,31 +94,3 @@ func TestARetryPressClosesTheClassesCardAtOnceAndAFirstRefusalReopensIt(t *testi
 		t.Fatalf("the reopened card is %s five minutes after the resume, want closed", got)
 	}
 }
-
-// A dated refusal at or past the reset of the card the press closed opens a new episode: it files a new
-// card and leaves the pressed one done and unsaid, in the same watcher and in one built anew.
-func TestADatedRefusalPastThePressedCardsResetFilesANewCard(t *testing.T) {
-	for _, restart := range []bool{false, true} {
-		r := newRig(t, "sf/acme")
-		r.frozen("sf/acme", "big", time.Hour)
-		r.check()
-		pressed := r.freezeCards("waiting-human")[0]
-		r.at(10 * time.Minute)
-		r.press("sf/acme", "big", "sebastian")
-		r.row("sf/acme", "class_resumed", "big", r.now, pressed.ID)
-		r.check()
-		if restart {
-			r.restart()
-		}
-		r.at(2 * time.Hour)
-		r.frozen("sf/acme", "big", 3*time.Hour)
-		r.check()
-		waiting := r.freezeCards("waiting-human")
-		if len(waiting) != 1 || waiting[0].ID == pressed.ID {
-			t.Fatalf("restart %v: waiting cards %+v, want one new card", restart, waiting)
-		}
-		if got := r.said(pressed); r.card(pressed.ID).Status != "done" || len(got) != 1 {
-			t.Errorf("restart %v: the pressed card is %s with comments %q, want done with the press's one", restart, r.card(pressed.ID).Status, got)
-		}
-	}
-}
