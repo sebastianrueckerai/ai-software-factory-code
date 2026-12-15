@@ -145,7 +145,6 @@ type rig struct {
 	rungZero          func(n int, in factoryd.TripInput) *factoryd.Resolution
 	rungOne           bool
 	branchHead        string
-	foldWake          bool // a roll_folded signal answers MergeCommit's read
 	changeSet         func(head string) (string, error)
 }
 

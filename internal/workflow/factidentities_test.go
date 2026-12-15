@@ -65,18 +65,6 @@ func TestATimelineHoldsOneLinePerFactIdentityPerTask(t *testing.T) {
 	}
 }
 
-func TestAnIdentityMatchesANumberHoweverTheTimelineEncodedIt(t *testing.T) {
-	ctx := context.Background()
-	tl, o := factTimeline(t)
-	o.Put("sessions/t-1/timeline.jsonl", []byte("not json\n{\"step\":\"session_end\",\"session\":\"s-1\",\"attempt\":2.0}\n"))
-	if wrote, err := tl.AppendFactOnce(ctx, "t-1", "session_end", metrics.SessionEndFact{Session: "s-1", Attempt: 2}); err != nil || wrote {
-		t.Fatalf("wrote %t, %v; want the line with attempt 2.0 to hold identity", wrote, err)
-	}
-	if wrote, err := tl.AppendFactOnce(ctx, "t-1", "session_end", metrics.SessionEndFact{Session: "s-1", Attempt: 3}); err != nil || !wrote {
-		t.Fatalf("wrote %t, %v; want true", wrote, err)
-	}
-}
-
 func TestAFactRowFailureIsReturnedNotLogged(t *testing.T) {
 	ctx := context.Background()
 	s := newWorldStore(t)

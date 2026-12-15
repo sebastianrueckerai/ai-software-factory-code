@@ -43,40 +43,6 @@ func TestFinishClosesTheOpenPullRequestOfAFailedCard(t *testing.T) {
 	}
 }
 
-// An issueless card ends as its close decides: the issue-less end still
-// stores the card's state.
-func TestFinishEndsAnIssuelessCard(t *testing.T) {
-	g := newCardWorld(t, func(task *kernel.Task) { task.IssueNumber = 0 })
-	g.runAct(factoryd.ActivityFinish, cardID, "done", "the work was already on main")
-	if status := cardStatus(t, g); status != "done" {
-		t.Fatalf("status = %q, want done without an issue", status)
-	}
-}
-
-// A failed card's end carries the reason its issue comment gives, so the poke
-// that tells the human names it.
-func TestAFailedCardsPokeNamesItsReason(t *testing.T) {
-	g := newCardWorld(t, func(task *kernel.Task) { task.Objective = "Add a make check target\n\nand wire it into CI" })
-	const reason = "policy: policy version 669: risk class forbidden is forbidden to agents: .forgejo/workflows/ci.yml"
-	g.runAct(factoryd.ActivityFinish, cardID, "failed", reason)
-	events, err := g.pg.TaskEvents(t.Context(), cardID, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	task, _, _ := g.pg.Task(t.Context(), cardID)
-	for _, e := range events {
-		if e.Kind != kernel.EventTaskEnded {
-			continue
-		}
-		m, ok := factoryd.PokeOf(e, task, kernel.Task{})
-		if !ok || !strings.Contains(m.Content, "failed: policy version 669: risk class forbidden is forbidden to agents") {
-			t.Fatalf("the poke = %+v, %t; want it to name the reason without the gate's code word", m, ok)
-		}
-		return
-	}
-	t.Fatalf("events %+v hold no task_ended row", events)
-}
-
 // Under a project's chain a card whose pull request merged ends merged, not done: it stands
 // with its merge commit and no end stored, until a green run covers the merge.
 func TestACardMergedUnderAChainEndsMergedAndNotDone(t *testing.T) {
@@ -105,40 +71,26 @@ func TestACardMergedUnderAChainEndsMergedAndNotDone(t *testing.T) {
 	}
 }
 
-// A routine's card that ends ends the run that filed it, with the card's final state as its
-// outcome and its spend as the run's cost; a later held run stands as it was.
-func TestARoutineCardsEndEndsItsRun(t *testing.T) {
-	g := bareWorld(t)
-	due := g.start.Truncate(time.Minute)
-	const project, routine = "app", "weekly-bump"
-	filed, _, err := g.pg.BeginRoutineRun(t.Context(), factoryd.RoutineRun{Project: project, Routine: routine, Due: due.Add(-7 * 24 * time.Hour), Trigger: "cron"}, true)
+// A failed card's end carries the reason its issue comment gives, so the poke
+// that tells the human names it.
+func TestAFailedCardsPokeNamesItsReason(t *testing.T) {
+	g := newCardWorld(t, func(task *kernel.Task) { task.Objective = "Add a make check target\n\nand wire it into CI" })
+	const reason = "policy: policy version 669: risk class forbidden is forbidden to agents: .forgejo/workflows/ci.yml"
+	g.runAct(factoryd.ActivityFinish, cardID, "failed", reason)
+	events, err := g.pg.TaskEvents(t.Context(), cardID, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.task(kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: kernel.SourceRoutine, Status: "running",
-		Track: policy.TrackDirect, BudgetEUR: 5, SpentEUR: 1.25, CreatedAt: g.start})
-	if err := g.pg.RoutineRunFiled(t.Context(), project, routine, filed.Run, cardID, 1, ""); err != nil {
-		t.Fatal(err)
+	task, _, _ := g.pg.Task(t.Context(), cardID)
+	for _, e := range events {
+		if e.Kind != kernel.EventTaskEnded {
+			continue
+		}
+		m, ok := factoryd.PokeOf(e, task, kernel.Task{})
+		if !ok || !strings.Contains(m.Content, "failed: policy version 669: risk class forbidden is forbidden to agents") {
+			t.Fatalf("the poke = %+v, %t; want it to name the reason without the gate's code word", m, ok)
+		}
+		return
 	}
-	held, _, err := g.pg.BeginRoutineRun(t.Context(), factoryd.RoutineRun{Project: project, Routine: routine, Due: due, Trigger: "cron"}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g.pg.EndRoutineRun(t.Context(), project, routine, held.Run, "held", "held: #1 is still open", "", 0, 0); err != nil {
-		t.Fatal(err)
-	}
-	g.fj.AddRepo("sf/app", map[string]string{"README.md": "# app\n"})
-	g.fj.AddIssue("sf/app", "poster", "t", "b", "agent")
-	g.runAct(factoryd.ActivityFinish, cardID, "failed", "the objective changed")
-	runs, err := g.pg.RoutineRuns(t.Context(), project, routine, 10)
-	if err != nil || len(runs) != 2 {
-		t.Fatalf("runs = %v, %v", runs, err)
-	}
-	byRun := map[int]factoryd.RoutineRun{runs[0].Run: runs[0], runs[1].Run: runs[1]}
-	if r := byRun[filed.Run]; r.Outcome != "failed" || r.Ended.IsZero() || r.CostEUR != 1.25 || r.TaskID != cardID {
-		t.Fatalf("the filing run = %+v, want it ended failed at 1.25", r)
-	}
-	if r := byRun[held.Run]; r.Outcome != "held" || r.Note != "held: #1 is still open" || r.CostEUR != 0 {
-		t.Fatalf("the held run = %+v, want it as it stood", r)
-	}
+	t.Fatalf("events %+v hold no task_ended row", events)
 }

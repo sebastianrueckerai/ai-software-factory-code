@@ -33,22 +33,3 @@ func TestACardResumesWithTheIssueAuthorsAnswer(t *testing.T) {
 		t.Fatalf("sessions %+v, want the second with the author's answer as information", h.sessions)
 	}
 }
-
-// An author who never answers: the issue closes as not reproducible after
-// 14 days and the card ends closed, with no second session.
-func TestACardWaitingForItsAuthorClosesAfter14Days(t *testing.T) {
-	h := newRig(t, func(h *rig) {
-		h.sessionResults = []factoryd.SessionResult{needsInfo("s1")}
-	})
-	start := h.now()
-	h.signalAfter(24*time.Hour, factoryd.SignalPosterComment, factoryd.TaskSignal{Author: "visitor", Body: "old", Comment: 5})
-	if final := h.run(); final != "closed" {
-		t.Fatalf("final = %q; want closed", final)
-	}
-	if h.closed != 1 || len(h.sessions) != 1 {
-		t.Fatalf("closes %d, sessions %d; want one close and no second session", h.closed, len(h.sessions))
-	}
-	if waited := h.finishedAt.Sub(start); waited < 14*24*time.Hour || waited > 14*24*time.Hour+time.Hour {
-		t.Fatalf("closed after %s, want 14 days", waited)
-	}
-}

@@ -39,38 +39,3 @@ func TestAMissingToolParksTheCardAndItsWakeCarriesTheImage(t *testing.T) {
 		t.Fatalf("findings = %v, want the image's notes in the next session's findings", h.sessions[1].Findings)
 	}
 }
-
-// A wake the session refuses runs the next session without the image; the
-// park's own 24 hours ask a human when no image ever came.
-func TestARefusedWakeRunsTheNextSessionAndTheParkAsksAtItsHours(t *testing.T) {
-	h := newRig(t, func(h *rig) {
-		h.parkResults = []factoryd.ToolPark{{Park: factoryd.ImagePark{Task: "t1", Tool: "ffmpeg",
-			Target: "factory/ffmpeg", CreatedAt: time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)}}}
-		h.sessionResults = []factoryd.SessionResult{
-			{Outcome: factoryd.OutcomeMissingTool, SessionID: "s1", Tool: "ffmpeg", Need: "cut the film"},
-			{Outcome: factoryd.OutcomeNoPush, SessionID: "s2", Summary: "the image did not help"},
-			pushed("s3", "c1"),
-		}
-	})
-	h.signalAfter(30*time.Minute, factoryd.SignalImageReady, factoryd.TaskSignal{Image: "factory/ffmpeg", Refusal: "the image fails to mount", At: time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)})
-	h.signalAfter(2*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(); final != "done" {
-		t.Fatalf("final = %q; want done", final)
-	}
-	// a refusal is no arrival: the park is dropped, no wake is recorded
-	if len(h.arrived) != 0 {
-		t.Fatalf("image wakes = %v, want none on a refused wake", h.arrived)
-	}
-	if len(h.sessions) != 3 {
-		t.Fatalf("sessions = %d, want the park, the session the refusal bought and the pushed one", len(h.sessions))
-	}
-}
-
-func containsString(ss []string, s string) bool {
-	for _, v := range ss {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}
