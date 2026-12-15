@@ -337,6 +337,12 @@ func TestEachFilingRunsItsTestsAtMainAndTheLastStoresTheMisfitsFlagged(t *testin
 	if got := rows["key_log"].Output; got != buildOut {
 		t.Errorf("key_log's output = %q, want the compiler's errors", got)
 	}
+	fourth, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	got, err := r.runner.FileProofs(fourth, r.prover(), filingValid())
+	if want := (factoryd.ProofsFiled{Filing: 3, Findings: []string{"file_proofs: the third filing was the last, and filing 3, the last that passed, stands: end the session"}}); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("a fourth filing = %+v, %v, want %+v", got, err, want)
+	}
 	refusals := r.filings()[0].Detail["refusals"]
 	if got, want := filingJSON(t, refusals), `["file_proofs: door: passed at main abcdef0","file_proofs: reads_calm: no artifact at main abcdef0","file_proofs: holdout-4: missing at main abcdef0"]`; got != want {
 		t.Errorf("filing 1's refusals on the timeline = %s, want %s", got, want)
@@ -455,6 +461,64 @@ func TestAFilingsRefusalsOnTheTimelineNameAHoldoutByItsEntryAlone(t *testing.T) 
 	}
 	if log := filingJSON(t, events[0].Detail); strings.Contains(log, "key_log") || strings.Contains(log, "TestKeyLog") {
 		t.Errorf("the timeline names the hold-out's test: %s", log)
+	}
+}
+
+// A call with the tests of the run that goes on waits on that run; a call
+// with other tests ends it and starts its own.
+func TestAFilingCallWaitsOnTheRunOfTheSameTestsAndReplacesTheRunOfOtherTests(t *testing.T) {
+	r := newRig(t, false)
+	r.filingSeed()
+	s := r.filingSession()
+	defer s.end()
+	r.cluster.script(runs(""))
+	call := func(proofs []factoryd.FiledProof) factoryd.ProofsFiled {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		got, err := r.runner.FileProofs(ctx, r.prover(), proofs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first := filingValid()
+	var got factoryd.ProofsFiled
+	await(t, "the live session", func() bool { got = call(first); return len(got.Findings) != 1 || got.Findings[0] != noSession })
+	if want := (factoryd.ProofsFiled{Filing: 1, Left: 3, Running: true}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the first call = %+v, want %+v", got, want)
+	}
+	if got, want := call(first), (factoryd.ProofsFiled{Filing: 1, Left: 3, Running: true}); !reflect.DeepEqual(got, want) {
+		t.Errorf("the same tests again = %+v, want the same run %+v", got, want)
+	}
+	if n := len(r.runnerPods()); n != 1 {
+		t.Errorf("runner pods after the same tests again = %d, want 1", n)
+	}
+	other := filingValid()
+	other[0].Code += "\n"
+	r.cluster.script(runs(""))
+	if got, want := call(other), (factoryd.ProofsFiled{Filing: 1, Left: 3, Running: true, Replaced: true}); !reflect.DeepEqual(got, want) {
+		t.Errorf("other tests = %+v, want %+v", got, want)
+	}
+	if n := len(r.runnerPods()); n != 2 {
+		t.Errorf("runner pods after other tests = %d, want 2", n)
+	}
+}
+
+// A session with less than a run at main needs left cannot file: the call
+// is told when the session ends and no pod is made for the run.
+func TestAFilingIsRefusedWhenTheSessionEndsBeforeARunCouldStart(t *testing.T) {
+	r := newRigWithin(t, false, repoFull, 90*time.Second)
+	r.filingSeed()
+	s := r.filingSession()
+	defer s.end()
+	got := r.file(filingValid())
+	if len(got.Findings) != 1 || !strings.HasPrefix(got.Findings[0], "file_proofs: the session ends in ") ||
+		!strings.HasSuffix(got.Findings[0], ", before a run at main could start and report: end the session") || got.Running {
+		t.Fatalf("filed = %+v, want the session's end named, nothing running", got)
+	}
+	if n := len(r.runnerPods()); n != 0 {
+		t.Errorf("runner pods = %d, want 0", n)
 	}
 }
 
