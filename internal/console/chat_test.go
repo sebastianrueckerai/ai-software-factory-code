@@ -426,7 +426,9 @@ func newChatRig(t *testing.T) (*rig, *factoryd.PGStore, *chatGateway) {
 		kernel.Task{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", IssueNumber: 11, PRNumber: 9, Objective: "Speed up the board."},
 		kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?"})
-	r.ledger.calls = map[string][]policy.ModelCall{"t-r": trCalls}
+	for _, c := range trCalls {
+		r.book(t, "t-r", c.At, policy.KindModel, c.Ref, c.EUR, c.Usage)
+	}
 	return r, chat, g
 }
 

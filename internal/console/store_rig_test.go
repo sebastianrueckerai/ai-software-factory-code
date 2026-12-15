@@ -609,9 +609,14 @@ func (r *rig) spend(t testing.TB, repository string, day time.Time, eur float64,
 	} else if err := r.pg.InsertTask(ctx, kernel.Task{ID: id, Kind: "rig-spend", Status: "closed", Repository: repository}, `ON CONFLICT (id) DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.pg.DB().ExecContext(ctx, `INSERT INTO ledger (task_id, day, kind, ref, eur, created_at) VALUES ($1, $2::date, $3, 'rig', $4, $2)`, id, day.UTC(), policy.KindModel, eur); err != nil {
-		t.Fatal(err)
-	}
+	r.book(t, id, day, policy.KindModel, "rig", eur, policy.Usage{})
+}
+
+// book writes one ledger row of task at at, its day at's UTC day.
+func (r *rig) book(t testing.TB, task string, at time.Time, kind, ref string, eur float64, u policy.Usage) {
+	t.Helper()
+	r.sql(t, `INSERT INTO ledger (task_id, day, kind, ref, eur, created_at, prompt_tokens, cached_tokens, output_tokens) VALUES ($1, ($2::timestamptz AT TIME ZONE 'UTC')::date, $3, $4, $5, $2, $6, $7, $8)`,
+		nil, task, at, kind, ref, eur, u.PromptTokens, u.CachedTokens, u.OutputTokens)
 }
 
 // sql runs query on the rig's database: into dest when it is not nil, else

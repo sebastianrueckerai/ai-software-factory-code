@@ -821,8 +821,10 @@ func (r *rig) seedScene(s labScene) string {
 	r.ledger.mu.Lock()
 	r.ledger.files = map[string]policy.ProjectConfig{project.Name: *config}
 	r.ledger.monthCaps = map[string]float64{project.Name: cmp.Or(s.monthCap, 120)}
-	r.ledger.premiumCap, r.ledger.premium = s.premiumCap, s.premium
+	r.ledger.premiumCap = s.premiumCap
 	r.ledger.mu.Unlock()
+	costs := &labLedger{premium: s.premium}
+	r.c.cfg.Costs = costs
 	r.repoWriters[repository] = []string{login}
 	r.forgetWriters()
 	labObjects.Lock()
@@ -912,12 +914,12 @@ func (r *rig) seedScene(s labScene) string {
 	}
 	r.mirrors.mu.Unlock()
 	if s.costs != nil {
-		r.ledger.costs = *s.costs
+		costs.costs = *s.costs
 	} else {
-		r.ledger.costs = labCosts(now, s.spend, s.tasks)
+		costs.costs = labCosts(now, s.spend, s.tasks)
 	}
-	r.ledger.enforced.Day, r.ledger.enforced.DayHit, r.ledger.enforced.DayReset = 0, s.dayHit, s.dayReset
-	r.ledger.enforced.PremiumReset = s.premiumReset
+	costs.enforced.DayHit, costs.enforced.DayReset = s.dayHit, s.dayReset
+	costs.enforced.PremiumReset = s.premiumReset
 	caps := &fakeCaps{}
 	for _, reset := range []*policy.CapReset{s.dayReset, s.premiumReset} {
 		if reset != nil {
@@ -929,10 +931,10 @@ func (r *rig) seedScene(s labScene) string {
 		r.c.cfg.Backstop = func(context.Context) (factoryd.Backstop, error) { return *b, nil }
 	}
 	if s.today > 0 {
-		r.ledger.enforced.Day = s.today
-		for _, d := range r.ledger.costs.Days {
+		costs.enforced.Day = s.today
+		for _, d := range costs.costs.Days {
 			if d.Day == now.UTC().Format(policy.DateLayout) {
-				r.ledger.enforced.Day -= d.Total
+				costs.enforced.Day -= d.Total
 			}
 		}
 	}
@@ -2338,6 +2340,48 @@ func (r *rig) seedChat(s labScene, project labProject) {
 	}
 	r.spend(t, repository, now, s.spend-s.chatSpend, false)
 	r.spend(t, repository, now, s.chatSpend, true)
+}
+
+// labLedger is the lab's ledger: the costs days a scene sets, and the
+// enforced spend it sets, the day's summed of its costs days and the
+// premium's its premium figure; a period's whole, unless set, is its count
+// and the count its reset ended.
+type labLedger struct {
+	costs    policy.Costs
+	premium  float64
+	enforced policy.Enforced
+}
+
+func (l *labLedger) Costs(context.Context, time.Time, time.Time) (policy.Costs, error) {
+	return l.costs, nil
+}
+
+func (l *labLedger) Enforced(_ context.Context, at time.Time) (policy.Enforced, error) {
+	e := l.enforced
+	e.Premium = l.premium
+	for _, d := range l.costs.Days {
+		if d.Day == at.Format(policy.DateLayout) {
+			e.Day += d.Total
+		}
+	}
+	whole := func(all *float64, count float64, r *policy.CapReset) {
+		if *all == 0 {
+			*all = count
+			if r != nil {
+				*all += r.BeforeEUR
+			}
+		}
+	}
+	whole(&e.DayAll, e.Day, e.DayReset)
+	whole(&e.MonthAll, e.Month, e.MonthReset)
+	whole(&e.PremiumAll, e.Premium, e.PremiumReset)
+	return e, nil
+}
+
+func (l *labLedger) ModelCalls(context.Context, string) ([]policy.ModelCall, error) { return nil, nil }
+
+func (l *labLedger) CallTotals(context.Context, []string) (map[string]policy.CallTotals, error) {
+	return nil, nil
 }
 
 // fakeMessengerStore is the lab's messenger store: the codes it handed

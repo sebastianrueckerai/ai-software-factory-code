@@ -18,7 +18,8 @@ func TestMonthMeterReadsTheEnforcedSpend(t *testing.T) {
 	r, ck := screenRig(t)
 	r.spend(t, "sf/code", time.Now(), 45, false)
 	r.spend(t, "demo-app/demo-app", time.Now(), 3, false)
-	r.ledger.enforced = policy.Enforced{Month: 48.5}
+	// the factory's month: 45 + 3 booked and demo-app's 0.5 held, 48.5
+	r.sql(t, `INSERT INTO holds (task_id, kind, eur, expires_at) VALUES ('spend-demo-app/demo-app', 'model', 0.5, now() + interval '1 hour')`, nil)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, r.readSession(t, ck)))
 	d, err := r.c.boardOf(req, urlFilter(req), button(req))

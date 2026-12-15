@@ -40,10 +40,8 @@ var handBuilt = regexp.MustCompile(`mux\.Handle(Func)?\("(GET |POST )?/`)
 
 // pageFixture gives r four alerts (three judged, two the same cause as
 // another card, #11 and t-n, a card without an issue), two commissions (a server
-// with its firewall, a standing volume), two projects (one exported), a
-// policy with two projects' caps and five ledger rows: t-m's small
-// 0.5 and search 0.1 on 2026-10-10, t-r's big 1.2 and
-// review/big 0.3 and t-m's search 0.2 on 2026-10-11.
+// with its firewall, a standing volume), two projects (one exported) and a
+// policy with two projects' caps.
 func pageFixture(t *testing.T, r *rig) {
 	r.alerts(t,
 		factoryd.Alert{ID: 7, Kind: "escalation", Source: "cap", TaskID: "t-r", RaisedAt: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)},
@@ -74,17 +72,6 @@ func pageFixture(t *testing.T, r *rig) {
 	r.ledger.risk = policy.Risk{Default: "normal",
 		Classes: []policy.RiskClass{{Name: "high", Outcome: policy.OutcomeRequiresApproval, Migration: true}, {Name: "normal", Outcome: policy.OutcomeAuto}},
 		Rules:   []policy.RiskRule{{Paths: []string{"internal/factoryd/migrations/**", "deploy/**"}, Class: "high"}}}
-	r.ledger.costs = policy.Costs{From: "2026-10-01", To: "2026-10-11",
-		Days: []policy.DayCost{
-			{Day: "2026-10-10", ByKind: map[string]float64{policy.KindModel: 0.5, policy.KindTool: 0.1}, Total: 0.6},
-			{Day: "2026-10-11", ByKind: map[string]float64{policy.KindModel: 1.5, policy.KindTool: 0.2}, Total: 1.7},
-		},
-		Tasks: []policy.TaskCost{
-			{TaskID: "t-r", EUR: 1.5, Lines: []policy.CostLine{{Kind: policy.KindModel, Ref: "big", EUR: 1.2},
-				{Kind: policy.KindModel, Ref: "review/big", EUR: 0.3}}},
-			{TaskID: "t-m", EUR: 0.8, Lines: []policy.CostLine{{Kind: policy.KindModel, Ref: "small", EUR: 0.5},
-				{Kind: policy.KindTool, Ref: "search", EUR: 0.3}}},
-		}}
 }
 
 // Each page read over the fixture, as the agent reads it in a turn with no OK and no event
@@ -93,6 +80,20 @@ func pageFixture(t *testing.T, r *rig) {
 func TestPageReadToolsOverFixtures(t *testing.T) {
 	r, _, g := newChatRig(t)
 	pageFixture(t, r)
+	r.c.clock = func() time.Time { return time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC) }
+	// With t-r's calls of 2026-10-11 (trCalls: small 0.0072, big 0.042):
+	// 2026-10-10 model 0.5, tool 0.1; 2026-10-11 model 1.2 + 0.3 + 0.0492 = 1.5492, tool 0.2.
+	// t-r 1.5492, t-m 0.5 + 0.1 + 0.2 = 0.8. big 1.5 + 0.042 = 1.542, small 0.5072,
+	// tool 0.3. All 2.3492.
+	for _, b := range []struct {
+		task      string
+		day       int
+		kind, ref string
+		eur       float64
+	}{{"t-m", 10, policy.KindModel, "small", 0.5}, {"t-m", 10, policy.KindTool, "search", 0.1},
+		{"t-r", 11, policy.KindModel, "big", 1.2}, {"t-r", 11, policy.KindModel, "review/big", 0.3}, {"t-m", 11, policy.KindTool, "search", 0.2}} {
+		r.book(t, b.task, time.Date(2026, 10, b.day, 9, 0, 0, 0, time.UTC), b.kind, b.ref, b.eur, policy.Usage{})
+	}
 	resources := "demo-app/demo-app:\n  12 volume live 1.00 EUR a month, releasable\n" +
 		"sf/code:\n  14 firewall live 0.00 EUR a month\n  11 server live 4.16 EUR a month, promotable, releasable"
 	equal(t, "the reads", reads(t, r, g, "alerts", `{}`, "alerts", `{"state":"all"}`, "resources", `{}`, "settings", `{}`, "policy", `{}`,
@@ -114,12 +115,10 @@ func TestPageReadToolsOverFixtures(t *testing.T) {
 			"Risk classes (most severe first, default normal):\n  high: requires_approval, migration\n  normal: auto\n" +
 			"  internal/factoryd/migrations/**, deploy/** -> high\n" +
 			"Approvers:\n  factory: sebastian\n  linkshort: alice",
-		"By day 2026-10-01 to 2026-10-11, EUR:\n  2026-10-11 1.70 (model 1.50, tool 0.20)\n  2026-10-10 0.60 (model 0.50, tool 0.10)\ntotal: 2.30 EUR",
-		"By card 2026-10-01 to 2026-10-11, EUR:\n  t-r 1.50\n  t-m 0.80\ntotal: 2.30 EUR",
-		"By tier 2026-10-01 to 2026-10-11, EUR:\n  big 1.50\n  small 0.50\n  tool 0.30\ntotal: 2.30 EUR",
+		"By day 2026-10-01 to 2026-10-11, EUR:\n  2026-10-11 1.75 (model 1.55, tool 0.20)\n  2026-10-10 0.60 (model 0.50, tool 0.10)\ntotal: 2.35 EUR",
+		"By card 2026-10-01 to 2026-10-11, EUR:\n  t-r 1.55\n  t-m 0.80\ntotal: 2.35 EUR",
+		"By tier 2026-10-01 to 2026-10-11, EUR:\n  big 1.54\n  small 0.51\n  tool 0.30\ntotal: 2.35 EUR",
 	})
-	equal(t, "the ledger's window", []string{r.ledger.from.Format(time.DateOnly), r.ledger.to.Format(time.DateOnly)},
-		[]string{time.Now().UTC().Format("2006-01") + "-01", time.Now().UTC().Format(time.DateOnly)})
 
 	r.ledger.approvers = []string{"alice"}
 	r.alerts(t)
