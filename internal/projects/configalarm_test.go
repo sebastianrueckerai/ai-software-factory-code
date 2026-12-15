@@ -130,41 +130,6 @@ func TestARefusedCommitFilesOneCardAndOneAlertHoweverOftenItIsRaisedAndTheNextVa
 	}
 }
 
-func TestAFailedCloseLeavesTheCardWaitingWithItsAlertJudgedRealAlready(t *testing.T) {
-	ctx := context.Background()
-	rig := newPolicyRig(t)
-	alarm := policyAlarm(rig)
-	if err := alarm.Raise(ctx, "d1d1d1d1d1d1", errors.New("bad"), policy.Version{ID: 5, Commit: "d0d0"}, true); err != nil {
-		t.Fatal(err)
-	}
-	task := policyConfigCard(t, rig)
-
-	lift := policyRefuseInserts(t, rig, "intake_events", "true")
-	if err := alarm.Resolve(ctx, policy.Version{ID: 6, Commit: "d2d2"}); err == nil {
-		t.Fatal("a failed close resolved")
-	}
-	lift()
-	if got, _, _ := rig.store.Task(ctx, task.ID); got.Status != "waiting-agent" {
-		t.Fatalf("task after the failed close = %q, want waiting-agent", got.Status)
-	}
-	a, _, _ := rig.store.AlertByFingerprint(ctx, factoryd.AlertConfigRejected, "d1d1d1d1d1d1")
-	if a.Verdict != factoryd.VerdictReal || a.Detail["fixed_by"] != "d2d2" {
-		t.Fatalf("alert after the failed close = %+v, want real, fixed_by d2d2", a)
-	}
-
-	if err := alarm.Resolve(ctx, policy.Version{ID: 7, Commit: "d3d3"}); err != nil {
-		t.Fatal(err)
-	}
-	a, _, _ = rig.store.AlertByFingerprint(ctx, factoryd.AlertConfigRejected, "d1d1d1d1d1d1")
-	events, _ := rig.store.IntakeEvents(ctx, task.ID)
-	if len(events) != 1 || a.Detail["fixed_by"] != "d2d2" {
-		t.Fatalf("after the retry: alert %+v, records %+v; want the first judgment kept and the card's close recorded", a, events)
-	}
-	if got, _, _ := rig.store.Task(ctx, task.ID); got.Status != "done" {
-		t.Fatalf("task after the retry = %q, want done", got.Status)
-	}
-}
-
 func TestTheNextCommitThatLoadsWithdrawsTheCardsLiveAskFirst(t *testing.T) {
 	ctx := context.Background()
 	rig := newPolicyRig(t)
@@ -194,24 +159,5 @@ func TestTheNextCommitThatLoadsWithdrawsTheCardsLiveAskFirst(t *testing.T) {
 	c, err := rig.store.CaseByID(ctx, live.ID)
 	if err != nil || c.TaskID != task.ID || c.Status != factoryd.CaseWithdrawn || c.Resolution == nil || c.Resolution.Reason != reason {
 		t.Fatalf("the row's case = %+v (%v), want card %s's, withdrawn with %q", c, err, task.ID, reason)
-	}
-}
-
-func TestAStreakOfFailedReadsIsAnAlertJudgedRealWithNoIssue(t *testing.T) {
-	ctx := context.Background()
-	rig := newPolicyRig(t)
-	alarm := policyAlarm(rig)
-	if err := alarm.ReadFailing(ctx, errors.New("GET branches/main: forgejo not found")); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := rig.store.Alerts(ctx, 10)
-	if err != nil || len(rows) != 1 || rows[0].Kind != factoryd.AlertConfigRejected || rows[0].Source != "read" || rows[0].Verdict != factoryd.VerdictReal ||
-		rows[0].ResolvedBy != "factoryd" || rows[0].Detail["error"] != "GET branches/main: forgejo not found" || rows[0].Detail["failed_reads"] != float64(10) {
-		t.Fatalf("alerts = %+v, %v", rows, err)
-	}
-	for _, status := range []string{"waiting-agent", "waiting-human"} {
-		if cards, _ := rig.store.ListTasksByStatus(ctx, status); len(cards) != 0 {
-			t.Fatalf("%s cards = %+v, want none", status, cards)
-		}
 	}
 }

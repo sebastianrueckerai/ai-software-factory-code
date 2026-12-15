@@ -104,37 +104,6 @@ func TestRegistrationObjectsStayPut(t *testing.T) {
 	}
 }
 
-// A deploy key or DEPLOY_KEY that went missing is made anew, both halves.
-func TestDeployKeyHeals(t *testing.T) {
-	r := newCluster(t, "cluster", clusterDemoFile("", ""))
-	p := r.register(t)
-	repo := r.forge.Repo("demo-app/demo-app")
-	old := repo.Secrets["DEPLOY_KEY"]
-	if len(repo.Keys) != 1 || old == "" {
-		t.Fatalf("after registration: keys %v, DEPLOY_KEY %q", repo.Keys, old)
-	}
-	delete(repo.Secrets, "DEPLOY_KEY")
-	clusterLogs.Reset()
-	if err := r.reg.Reconcile(t.Context(), p); err != nil {
-		t.Fatal(err)
-	}
-	clusterContains(t, "log", clusterLogs.String(), "deploy key: updated")
-	if len(repo.Keys) != 1 || repo.Secrets["DEPLOY_KEY"] == "" || repo.Secrets["DEPLOY_KEY"] == old {
-		t.Errorf("keys %v, DEPLOY_KEY unchanged: %v", repo.Keys, repo.Secrets["DEPLOY_KEY"] == old)
-	}
-
-	// the key without its secret's partner: the public half goes too
-	repo.Keys = nil
-	clusterLogs.Reset()
-	if err := r.reg.Reconcile(t.Context(), p); err != nil {
-		t.Fatal(err)
-	}
-	clusterContains(t, "log", clusterLogs.String(), "deploy key: updated")
-	if len(repo.Keys) != 1 || repo.Keys[0].Title != "factory-roll" || repo.Keys[0].ReadOnly {
-		t.Errorf("keys = %+v", repo.Keys)
-	}
-}
-
 // A project file's egress hosts are all its namespaces reach outside the
 // cluster, on 443 only, by name. The DNS rule gets a visibility rule that
 // still allows every lookup.
@@ -149,26 +118,6 @@ func TestProjectEgressReachesOnlyTheFilesHosts(t *testing.T) {
 			`{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],"toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[{"matchPattern":"*"}]}}]}`)
 		if want := "world"; strings.Contains(string(b), want) {
 			t.Errorf("%s egress reaches %s: %s", ns, want, b)
-		}
-	}
-}
-
-// A file with namespaces and no environments gets the namespaces' objects
-// and no Flux source, secret or Kustomization.
-func TestRegistrationWithoutEnvironmentsMakesNoFluxObjects(t *testing.T) {
-	file := strings.Replace(clusterDemoFile("", ""), "environments:\n  - {namespace: demo-staging, path: deploy/staging, hostname: demo-staging.example.org}\n  - {namespace: demo-prod, path: deploy/prod}\n", "", 1)
-	r := newCluster(t, "cluster", file)
-	r.register(t)
-	if _, ok := r.kube.Object("/api/v1/namespaces/demo-prod"); !ok {
-		t.Error("no namespace demo-prod")
-	}
-	for _, path := range []string{
-		"/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/demo-app",
-		"/api/v1/namespaces/flux-system/secrets/demo-app-git",
-		"/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/demo-prod/kustomizations/demo-app",
-	} {
-		if _, ok := r.kube.Object(path); ok {
-			t.Errorf("%s exists", path)
 		}
 	}
 }

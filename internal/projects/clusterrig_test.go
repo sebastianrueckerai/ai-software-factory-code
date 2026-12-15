@@ -219,13 +219,3 @@ func clusterContains(t *testing.T, what, got string, want ...string) {
 		}
 	}
 }
-
-// clusterProject is demo-app's row with its file.
-func clusterProject(t *testing.T, r *clusterRig) kernel.Project {
-	t.Helper()
-	p, ok, err := r.store.Project(t.Context(), "demo-app")
-	if err != nil || !ok {
-		t.Fatalf("Project: %v %v", ok, err)
-	}
-	return p
-}
