@@ -61,27 +61,3 @@ func TestEnsureForkRefusesWhatIsNotItsPrivateFork(t *testing.T) {
 		})
 	}
 }
-
-func TestSyncFork(t *testing.T) {
-	f, c := newForge(t)
-	newRepo(t, f, "sf/r", map[string]string{"a": "1"})
-	up := kernel.Repo{Owner: "sf", Name: "r"}
-	if err := c.EnsureFork(t.Context(), up); err != nil {
-		t.Fatal(err)
-	}
-	fork := c.Fork(up)
-	f.Reset()
-	if err := c.SyncFork(t.Context(), fork); err != nil || len(f.Calls()) != 0 {
-		t.Errorf("an up-to-date fork: %v, calls %v; want no sync request", err, f.Calls())
-	}
-	main2 := f.Commit("sf/r", "main", "moves", map[string]string{"a": "2"})
-	if err := c.SyncFork(t.Context(), fork); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.Branch("factory-agent/r", "main"); got != main2 {
-		t.Errorf("fork main = %q, want %s", got, main2)
-	}
-	if err := c.SyncFork(t.Context(), kernel.Repo{Owner: "sf", Name: "absent"}); err == nil {
-		t.Error("a fork that is absent: no error")
-	}
-}

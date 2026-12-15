@@ -2416,7 +2416,7 @@ func (f *Forgejo) CommitsBetween(ctx context.Context, owner, repo, base, head st
 // errNoCommitsForPath is Forgejo 17.0.1's answer to a commits list with
 // path whose range holds no commit that touched the path: a 404 with the
 // message FileCommitsCount, where an empty list would be expected
-// (internal/forgetest answers it so, TestTheCommitListAnswersAsForgejo17).
+// (internal/forgetest answers it so).
 var errNoCommitsForPath = errors.New("no commit in the range touched the path")
 
 // ChangedBetween reports whether a commit between base and head touched

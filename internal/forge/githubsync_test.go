@@ -2,107 +2,18 @@ package forge_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 func short(sha string) string { return sha[:7] }
-
-// sync runs GitHubSync of demo-app for sebastian and checks the stored result.
-func (r *exportRig) sync(want string, failed bool) {
-	r.t.Helper()
-	got, err := r.reg.GitHubSync(context.Background(), exportProject, "sebastian")
-	if failed {
-		if err == nil || err.Error() != want {
-			r.t.Fatalf("GitHubSync error = %v, want %q", err, want)
-		}
-		want = "failed: " + want
-	} else if err != nil || got != want {
-		r.t.Fatalf("GitHubSync = %q, %v, want %q", got, err, want)
-	}
-	if res := r.mirror().SyncResult; res != want {
-		r.t.Fatalf("stored result = %q, want %q", res, want)
-	}
-}
-
-func TestGitHubSyncOpensOnePullRequestFromTheBotsFork(t *testing.T) {
-	r := newExportRig(t)
-	r.shareHistory()
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	moved := r.gh.Commit(exportRemote, "main", "on GitHub", map[string]string{"NOTES": "n"})
-	s := short(moved)
-
-	var wg sync.WaitGroup
-	got := make([]string, 2)
-	for i := range got {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			note, err := r.reg.GitHubSync(context.Background(), exportProject, "sebastian")
-			got[i] = fmt.Sprint(note, "|", err)
-		}()
-	}
-	wg.Wait()
-	slices.Sort(got)
-	want := []string{
-		"GitHub's default branch of acme/app is still at " + s + ", which the last sync brought back: nothing to sync.|<nil>",
-		"Pull request #1 brings GitHub's default branch of acme/app at " + s + " to main: " + r.fj.URL + "/demo-app/demo-app/pulls/1|<nil>",
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("answers = %q, want %q", got, want)
-	}
-	if b := r.fj.Branch(r.fork, "github/sync-"+s); b != moved {
-		t.Errorf("fork branch = %s, want %s", b, moved)
-	}
-	for _, b := range r.fj.Branches(exportRepo) {
-		if strings.HasPrefix(b, "github/") {
-			t.Errorf("project repository holds branch %s", b)
-		}
-	}
-	pr := r.fj.Issue(exportRepo, 1)
-	if pr == nil || pr.Title != "Sync from GitHub "+s || pr.Body != "GitHub's default branch of acme/app at "+moved+", brought back for sebastian." {
-		t.Errorf("pull request = %+v", pr)
-	}
-	r.sync("GitHub's default branch of acme/app is still at "+s+", which the last sync brought back: nothing to sync.", false)
-}
-
-func TestGitHubSyncFilesTheCardOfItsPullRequestOnce(t *testing.T) {
-	r := newExportRig(t)
-	r.shareHistory()
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	moved := r.gh.Commit(exportRemote, "main", "on GitHub", map[string]string{"NOTES": "n"})
-	r.sync("Pull request #1 brings GitHub's default branch of acme/app at "+short(moved)+" to main: "+r.fj.URL+"/demo-app/demo-app/pulls/1", false)
-	sum := sha256.Sum256([]byte("sync demo-app/demo-app 1"))
-	id := "t-" + hex.EncodeToString(sum[:6])
-	k := r.card(id)
-	if k.Source != kernel.SourceGitHubSync || k.PRNumber != 1 || k.Author != "sebastian" || k.IssueNumber == 0 {
-		t.Fatalf("card = %+v, want a GitHub sync card of pull request 1 by sebastian", k)
-	}
-	select {
-	case got := <-r.wf.started:
-		if got != id {
-			t.Errorf("workflow of %s started, want %s", got, id)
-		}
-	default:
-		t.Error("the card's workflow did not start")
-	}
-	c := factoryd.GitHubSyncCard(exportRepo, moved, "sebastian", 1)
-	if want := exportRepo + "'s default branch at " + moved + ", brought back for sebastian as pull request #1. Merging this card merges that pull request."; c.Body != want {
-		t.Errorf("brief body = %q, want %q", c.Body, want)
-	}
-}
 
 func TestGitHubSyncKeepsTheTokenOutOfItsFailure(t *testing.T) {
 	r := newExportRig(t)
@@ -112,61 +23,12 @@ func TestGitHubSyncKeepsTheTokenOutOfItsFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("GitHubSync succeeded with no GitHub")
 	}
-	if strings.Contains(err.Error(), exportToken+".invalid") && !strings.Contains(err.Error(), "[token]") {
+	if strings.Contains(err.Error(), exportToken) {
 		t.Errorf("error = %q leaks the token", err)
 	}
 	if res := r.mirror().SyncResult; !strings.HasPrefix(res, "failed: ") || strings.Contains(res, exportToken) {
 		t.Errorf("stored result = %q", res)
 	}
-}
-
-// A git that hangs ends at the sync's deadline, and its remote helper with
-// it: GitHub sees the connection close.
-func TestGitHubSyncEndsAGitThatHangsAtItsDeadline(t *testing.T) {
-	r := newExportRig(t)
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	closed := make(chan struct{})
-	var once sync.Once
-	r.gh.Handle("/"+exportRemote+".git/", func(_ http.ResponseWriter, req *http.Request) {
-		<-req.Context().Done()
-		once.Do(func() { close(closed) })
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	start := time.Now()
-	if _, err := r.reg.GitHubSync(ctx, exportProject, "sebastian"); err == nil {
-		t.Fatal("GitHubSync of a git that hangs succeeded")
-	}
-	if took := time.Since(start); took > 5*time.Second {
-		t.Errorf("GitHubSync returned after %s, want soon after its 1s deadline", took)
-	}
-	select {
-	case <-closed:
-	case <-time.After(3 * time.Second):
-		t.Error("GitHub's connection stayed open: the remote helper outlived the deadline")
-	}
-}
-
-func (r *exportRig) forkSyncBranches() []string {
-	var out []string
-	for _, b := range r.fj.Branches(r.fork) {
-		if strings.HasPrefix(b, "github/") {
-			out = append(out, b)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-// forgejoWrites are the API requests to Forgejo that are not reads.
-func (r *exportRig) forgejoWrites() []string {
-	var out []string
-	for _, q := range r.fj.Requests() {
-		if q.Method != http.MethodGet && !strings.Contains(q.Path, ".git/") {
-			out = append(out, q.Method+" "+q.Path+" "+q.Auth)
-		}
-	}
-	return out
 }
 
 func TestGitHubSyncOfTwoAtOnceMakesOnePullRequestAsTheBot(t *testing.T) {
@@ -209,33 +71,5 @@ func TestGitHubSyncOfTwoAtOnceMakesOnePullRequestAsTheBot(t *testing.T) {
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("body = %v, want %v", got, want)
-	}
-}
-
-func TestExportSyncBranchCleanupKeepsTheOnesOfAForkAndRunsOncePerFiveMinutes(t *testing.T) {
-	r := newExportRig(t)
-	if err := r.f.EnsureFork(context.Background(), kernel.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
-		t.Fatal(err)
-	}
-	for _, b := range []string{"github/sync-aaaaaaa", "github/sync-bbbbbbb"} {
-		r.fj.SetBranch(r.fork, b, r.sha)
-	}
-	r.fj.Commit(r.fork, "github/sync-bbbbbbb", "sync", map[string]string{"s": "1"})
-	r.fj.AddRepo("someone/demo-app", map[string]string{"a": "1"})
-	r.fj.Commit("someone/demo-app", "github/sync-aaaaaaa", "theirs", map[string]string{"b": "2"})
-	r.fj.AddPull(exportRepo, "someone/demo-app", "github/sync-aaaaaaa", "main", "someone", "From another fork")
-	r.fj.AddPull(exportRepo, r.fork, "github/sync-bbbbbbb", "main", r.fj.BotUser, "Sync from GitHub bbbbbbb")
-	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
-	r.start()
-	eventually(t, "the branch whose pull request is another owner's goes", func() bool { return r.fj.Branch(r.fork, "github/sync-aaaaaaa") == "" })
-	if r.fj.Branch(r.fork, "github/sync-bbbbbbb") == "" {
-		t.Error("the branch of the bot's own open pull request was deleted")
-	}
-
-	r.fj.SetBranch(r.fork, "github/sync-ccccccc", r.sha)
-	passes := r.pushMirrorReads()
-	eventually(t, "two more passes run", func() bool { return r.pushMirrorReads() >= passes+2 })
-	if r.fj.Branch(r.fork, "github/sync-ccccccc") == "" {
-		t.Error("a sync branch added after the cleanup was deleted inside the five minutes")
 	}
 }

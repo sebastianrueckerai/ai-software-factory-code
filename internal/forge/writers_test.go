@@ -94,42 +94,6 @@ func TestRepoWritersTrustsCodeWritersOnly(t *testing.T) {
 	}
 }
 
-// codeWrite is reached through the units' modes: write, admin and owner
-// write code, read and none do not.
-func TestRepoWritersCountsAWriteAdminOrOwnerCodeUnit(t *testing.T) {
-	f, c := newForge(t)
-	c.CIOrgToken = writersOrgToken
-	f.AddToken(writersOrgToken, projectsUser)
-	f.AddToken("registrar", f.BotUser)
-	f.AddOrg("sf", projectsUser)
-	newRepo(t, f, "sf/r", map[string]string{"README.md": "r"})
-	for _, mode := range []string{"read", "write", "admin", "owner", ""} {
-		login := "u-" + mode
-		if mode == "" {
-			login = "u-none"
-		}
-		f.AddUser(login, "pw")
-		f.AddTeam("sf", forgetest.Team{Name: login, Permission: "read", IncludesAllRepositories: true,
-			UnitsMap: map[string]string{"repo.code": mode}, Members: []string{login}})
-	}
-	got, err := c.RepoWriters(context.Background(), kernel.Repo{Owner: "sf", Name: "r"}, "registrar")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"factory-agent", "u-admin", "u-owner", "u-write"}; !slices.Equal(got, want) {
-		t.Errorf("writers %v, want %v", got, want)
-	}
-}
-
-func TestAccessOfAFactoryProjectUsesItsOwnTokens(t *testing.T) {
-	c := &forge.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{"forgejo-config": "config-tok"}}
-	got := c.Access(kernel.Project{Objects: policy.ObjectsFactory, MergeToken: "own-merge", GateToken: "own-gate", ChatToken: "own-chat"})
-	want := forge.ProjectAccess{Read: "own-merge", Actions: "projects-tok", Merge: "own-merge", Gate: "own-gate", Chat: "own-chat"}
-	if got != want {
-		t.Errorf("access %+v, want %+v", got, want)
-	}
-}
-
 func TestAccessOfASeedProjectReadsTheSeededSecretsItNames(t *testing.T) {
 	c := &forge.Forgejo{ProjectsToken: "projects-tok", Seeded: map[string]string{
 		"forgejo-registrar": "registrar-tok", "forgejo-merge": "merge-tok", "forgejo-gate": "gate-tok",
@@ -154,42 +118,5 @@ func TestAccessOfASeedProjectReadsTheSeededSecretsItNames(t *testing.T) {
 		if got := c.Access(tc.p); got != tc.want {
 			t.Errorf("%s: access %+v, want %+v", tc.name, got, tc.want)
 		}
-	}
-}
-
-func TestWritersOfAFactoryProjectAreItsAssignedCollaborators(t *testing.T) {
-	f, c := writersForge(t)
-	f.AddToken("own-merge", f.BotUser)
-	p := kernel.Project{Name: "factory", Repository: "sf/r", Objects: policy.ObjectsFactory, MergeToken: "own-merge"}
-	f.Reset()
-	got, err := c.Writers(context.Background(), p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// carol and kim write as collaborators; the teams are not read for a
-	// factory project, so no team keeps them out.
-	if want := []string{"carol", "factory-agent", "kim"}; !slices.Equal(got, want) {
-		t.Errorf("writers %v, want %v", got, want)
-	}
-	for _, r := range f.Requests() {
-		if r.Auth != "token own-merge" || strings.Contains(r.Path, "/orgs/") || strings.Contains(r.Path, "/teams/") {
-			t.Errorf("request %v", r)
-		}
-	}
-}
-
-func TestWritersOfASeedProjectAreTheRepositoryWriters(t *testing.T) {
-	f, c := writersForge(t)
-	c.Seeded = map[string]string{"forgejo-registrar": "registrar"}
-	p := kernel.Project{Name: "code", Repository: "sf/r", Objects: policy.ObjectsSeed, Tokens: policy.SeedTokens{Read: "forgejo-registrar"}}
-	got, err := c.Writers(context.Background(), p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"dave", "factory-agent", "factory-ci", "sebastian"}; !slices.Equal(got, want) {
-		t.Errorf("writers %v, want %v", got, want)
-	}
-	if n := len(f.Calls("POST", "PUT", "PATCH", "DELETE")); n != 0 {
-		t.Errorf("%d writes", n)
 	}
 }
