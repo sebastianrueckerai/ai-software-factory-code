@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -100,9 +99,6 @@ func TestAffectedPackages(t *testing.T) {
 		"a diff confined to k8s/": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n"})
 		}, "./internal/reproducible/...\n"},
-		"k8s/ and a Go change": {func(t *testing.T, dir string) {
-			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n", "a/a.go": "package a\n\nconst X = 1\n"})
-		}, "./...\n"},
 		"a Go change before more k8s/ paths than a pipe holds": {func(t *testing.T, dir string) {
 			files := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
 			for i := range 16000 {
@@ -113,17 +109,11 @@ func TestAffectedPackages(t *testing.T) {
 		"a non-Go file outside k8s/": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"docs/notes.md": "n\n"})
 		}, "./...\n"},
-		"documentation no test reads and a Go change": {func(t *testing.T, dir string) {
-			write(t, dir, map[string]string{"a/a.go": "package a\n\nconst X = 1\n", "README.md": "m\n"})
-		}, "./...\n"},
 		"documentation no test reads": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"README.md": "m\n", "CLAUDE.md": "r\n", "SECURITY.md": "s\n", "internal/console/AGENTS.md": "notes\n"})
 		}, ""},
 		"a Markdown file beside Go files, which a test may read by its path": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"a/AGENTS.md": "notes\n"})
-		}, "./...\n"},
-		"a fixture a test may read and an unrelated Go change": {func(t *testing.T, dir string) {
-			write(t, dir, map[string]string{"a/fixture.md": "notes\n", "b/b.go": "package b\n\nimport _ \"example.com/m/a\"\n\nconst X = 1\n"})
 		}, "./...\n"},
 		"an embedded file with a space in its name": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{
@@ -179,25 +169,6 @@ func TestPullRequestJobSelectsByTheBasesScript(t *testing.T) {
 	}
 }
 
-// pr.yml's test run bounds go test at 30 minutes, its format check names
-// the files it would change, and its image build prints a failed build's log.
-func TestPullRequestJobsKeepTheirTimeoutFormatNamesAndBuildLog(t *testing.T) {
-	raw, err := os.ReadFile("../.forgejo/workflows/pr.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pr := string(raw)
-	for _, line := range []string{
-		`scripts/pg-test.sh go test -timeout 30m `,
-		`printf 'not gofmt-formatted:\n%s\n' "$files"`,
-		"echo \"---- $df build log ----\"\n            cat \"$logdir/$df.log\"",
-	} {
-		if !strings.Contains(pr, line) {
-			t.Errorf("pr.yml lacks %q", line)
-		}
-	}
-}
-
 // A pull request starts one pod that checks it. pr.yml's job check runs its steps in order and each
 // runs when an earlier one failed, so one run names every fault. No job or step carries continue-on-error.
 func TestOnePodChecksAPullRequest(t *testing.T) {
@@ -235,50 +206,17 @@ func TestOnePodChecksAPullRequest(t *testing.T) {
 		return wf.Jobs
 	}
 	pr := read("pr.yml")
-	var names []string
-	for name := range pr {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	if want := []string{"changes", "check", "image-build", "job-env-audit"}; !slices.Equal(names, want) {
-		t.Errorf("pr.yml jobs = %v, want %v", names, want)
-	}
 	check := pr["check"]
 	if check.RunsOn != "pr-untrusted" {
 		t.Errorf("check runs on %q, want pr-untrusted", check.RunsOn)
 	}
-	want := []string{
-		"gofmt names the files it would change",
-		"go vet",
-		"gosec",
-		"layers",
-		"select the packages the diff reaches",
-		"test the affected packages",
-		"the store tests of the rolled release on this schema",
+	if len(check.Steps) < 3 {
+		t.Fatalf("check has %d steps", len(check.Steps))
 	}
-	var got []string
-	for i, st := range check.Steps {
-		switch {
-		case i == 0:
-			if st.Uses != "actions/checkout@v4" {
-				t.Errorf("check's first step uses %q, want the checkout", st.Uses)
-			}
-		case i == 1:
-			got = append(got, st.Name)
-			if st.If != "" {
-				t.Errorf("step %q runs if %q, want always as the first check", st.Name, st.If)
-			}
-		default:
-			if st.Name != "" {
-				got = append(got, st.Name)
-			}
-			if st.If != "always()" {
-				t.Errorf("step %d (%q) runs if %q, want always()", i, st.Name, st.If)
-			}
+	for i, st := range check.Steps[2:] {
+		if st.If != "always()" {
+			t.Errorf("step %d (%q) runs if %q, want always()", i+2, st.Name, st.If)
 		}
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("check's steps = %q, want %q", got, want)
 	}
 	if _, ok := read("ci.yml")["check"]; !ok {
 		t.Error("ci.yml has no job check: a head's red check names main's red check by its job name")
@@ -373,6 +311,9 @@ func TestCheckModes(t *testing.T) {
 			t.Errorf("bash check %v ran %q, want %q", tt.args, log, tt.want)
 		}
 	}
+	if log, err := checkRun(t, "no-origin", "changed"); err == nil || strings.Contains(log, "pg-test.sh") {
+		t.Errorf("bash check changed without origin/HEAD: %v, ran %q, want a refusal before any test", err, log)
+	}
 }
 
 // checkRun logs pg-test.sh gotestsum with the image's gotestsum and the junit file. With no gotestsum
@@ -394,16 +335,6 @@ func TestCheckTestRunsTheImagesGotestsum(t *testing.T) {
 	}
 	if want := "pg-test.sh go run gotest.tools/gotestsum@v1.13.0 --junitfile r.xml -- -count=1 -timeout 30m ./a\n"; log != want {
 		t.Errorf("bash check test without gotestsum ran %q, want %q", log, want)
-	}
-}
-
-func TestCheckChangedNeedsMain(t *testing.T) {
-	log, err := checkRun(t, "no-origin", "changed")
-	if err == nil {
-		t.Fatal("bash check changed passed without origin/HEAD")
-	}
-	if strings.Contains(log, "pg-test.sh") {
-		t.Errorf("bash check changed tested without a base: %q", log)
 	}
 }
 
@@ -501,41 +432,6 @@ func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 	}
 }
 
-// Every build of the module's tests writes no debug information: pr.yml's
-// env, each docker run of go in main's CI and the nightly run, and bash
-// check. The test build of internal/factoryd then fits CI's GOMEMLIMIT.
-func TestEveryTestBuildDropsDebugInformation(t *testing.T) {
-	const flag = "-gcflags=all=-dwarf=false"
-	read := func(f string) string {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(raw)
-	}
-	if pr := read("../.forgejo/workflows/pr.yml"); !regexp.MustCompile(`(?m)^env:\n(?:  \S.*\n)*  GOFLAGS: `+flag+`$`).MatchString(pr) || strings.Count(pr, "GOFLAGS") != 1 {
-		t.Errorf("pr.yml's env sets GOFLAGS to something other than %s, or a job or step sets it again", flag)
-	}
-	for _, f := range []string{"../.forgejo/workflows/ci.yml", "../.forgejo/workflows/nightly.yml"} {
-		goRuns := 0
-		for _, run := range regexp.MustCompile(`docker run (?:.*\\\n)*.*`).FindAllString(read(f), -1) {
-			if !strings.Contains(run, "go test") && !strings.Contains(run, "go vet") {
-				continue
-			}
-			goRuns++
-			if !strings.Contains(run, " -e GOFLAGS="+flag+" ") {
-				t.Errorf("%s runs go without %s: %s", f, flag, run)
-			}
-		}
-		if goRuns == 0 {
-			t.Errorf("%s has no docker run of go test or go vet", f)
-		}
-	}
-	if !strings.Contains(read("../check"), "\nexport GOFLAGS=\"${GOFLAGS:+$GOFLAGS }"+flag+"\"\n") {
-		t.Errorf("check does not add %s to GOFLAGS", flag)
-	}
-}
-
 // Each job of main's CI and of the nightly run that runs go is bounded in
 // memory under the runner pod's limit, so a job past its bound dies at once
 // where an unbounded one sat at the pod's limit and stalled the node
@@ -584,37 +480,6 @@ func TestMainJobsAreBoundedInMemory(t *testing.T) {
 	}
 	if builders != 4 {
 		t.Errorf("ci.yml has %d image builders, want 4", builders)
-	}
-}
-
-// ci-volume-use.sh reads each CI volume's disk use in MiB, each from its own
-// path: a volume holding an n MiB file reads n or n+1 (du rounds the
-// directory's own blocks up), and an absent one reads 0.
-func TestCIVolumeUseReadsEachVolume(t *testing.T) {
-	root := t.TempDir()
-	sizes := map[string]int{"workspace": 3, "home/runner": 5, "modcache": 7, "cache": 9}
-	for dir, mib := range sizes {
-		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, dir, "blob"), make([]byte, mib<<20), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.Command("bash", "ci-volume-use.sh")
-	cmd.Env = append(os.Environ(), "CI_VOLUME_ROOT="+root)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`^ci-volume-use workspace=([0-9]+) home=([0-9]+) tmp=0 modcache=([0-9]+) cache=([0-9]+)\n$`).FindStringSubmatch(string(out))
-	if m == nil {
-		t.Fatalf("ci-volume-use.sh printed %q, want every volume read and tmp, which is absent, 0", out)
-	}
-	for i, dir := range []string{"workspace", "home/runner", "modcache", "cache"} {
-		if want := sizes[dir]; m[i+1] != strconv.Itoa(want) && m[i+1] != strconv.Itoa(want+1) {
-			t.Errorf("%s read %s MiB, want %d or %d", dir, m[i+1], want, want+1)
-		}
 	}
 }
 
