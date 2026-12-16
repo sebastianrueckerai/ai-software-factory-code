@@ -141,3 +141,29 @@ func TestACardOnATrackTheHeadDropsHoldsTheHeadBackUntilTheCardsLeave(t *testing.
 		})
 	}
 }
+
+// A boot with nothing stored over a refused head fails at every try: the
+// head is not judged twice, but a nil second answer would let the retried
+// boot continue with no version in force. The valid head that lands
+// meanwhile is loaded.
+func TestABootThatLoadsNoVersionFailsAtEveryTryUntilAValidHeadLands(t *testing.T) {
+	ctx := context.Background()
+	rig := newPolicyRig(t)
+	rej := &policyRejections{}
+	bad := policyTreeFiles(policyDocYAML)
+	bad["processes/maintenance.yaml"] = []byte(strings.Replace(string(bad["processes/maintenance.yaml"]), "on_findings: fail", "on_findings: maybe", 1))
+	rig.push(bad)
+	l := &projects.PolicyLoader{Source: rig.src, Store: rig.store, Rejected: rej.raise}
+	for try := 1; try <= 2; try++ {
+		if err := l.Boot(ctx); err == nil || l.Current().ID != 0 || rig.versions(t) != 0 {
+			t.Fatalf("boot %d over the refused head = %v with version %d in force and %d stored, want an error and none", try, err, l.Current().ID, rig.versions(t))
+		}
+	}
+	if len(rej.calls) != 1 {
+		t.Fatalf("the refused head was raised %d times, want once", len(rej.calls))
+	}
+	c2 := rig.push(policyTreeFiles(policyDocYAML))
+	if err := l.Boot(ctx); err != nil || l.Current().Commit != c2 {
+		t.Fatalf("boot over the valid head = %v with commit %s in force, want no error and commit %s", err, l.Current().Commit, c2)
+	}
+}

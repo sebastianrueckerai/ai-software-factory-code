@@ -87,9 +87,10 @@ func main() {
 		return
 	}
 
+	bootBy := time.Now().Add(bootWait)
 	secrets := loadSecrets(true)
 	dsn := secrets["FACTORYD_DATABASE_URL"]
-	store, err := bootStore(context.Background(), dsn, factoryd.OpenStore, time.Sleep, time.Now)
+	store, err := bootStore(context.Background(), dsn, factoryd.OpenStore, time.Sleep, time.Now, bootBy)
 	if err != nil {
 		log.Fatalf("open task store (boot migrations): %v", err)
 	}
@@ -137,7 +138,7 @@ func main() {
 		Source: configSource,
 		Store:  projectsStore, LadderModels: ladder.Aliases(), Rejected: configAlarm.Raise, Loaded: configAlarm.Resolve,
 		ReadFailing: configAlarm.ReadFailing}
-	if err := bootRetry("config boot", func() error { return policyLoader.Boot(context.Background()) }, time.Sleep, time.Now); err != nil {
+	if err := bootRetry("config boot", func() error { return policyLoader.Boot(context.Background()) }, time.Sleep, time.Now, bootBy); err != nil {
 		log.Fatalf("config: %v", err)
 	}
 	policyAt := factoryd.PolicyAtPin(policyLoader.Current, store.PolicyVersion)
@@ -309,7 +310,7 @@ func main() {
 			Logger: tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))),
 		})
 		return err
-	}, time.Sleep, time.Now); err != nil {
+	}, time.Sleep, time.Now, bootBy); err != nil {
 		log.Fatalf("temporal client: %v", err)
 	}
 	defer temporal.Close()
@@ -385,7 +386,7 @@ func main() {
 		var err error
 		own, ok, err = projects.OwnProject(context.Background(), store, kubeClient.Namespace())
 		return err
-	}, time.Sleep, time.Now); err != nil || !ok {
+	}, time.Sleep, time.Now, bootBy); err != nil || !ok {
 		log.Fatalf("no project file lists factoryd's namespace %s (%v)", kubeClient.Namespace(), err)
 	}
 	store.SelfRepository = own.Repository
@@ -1025,43 +1026,42 @@ func consoleWriters(store interface {
 	}
 }
 
-// bootStoreWait bounds the boot's wait for the task store's database. A
-// node churn hangs the dial for the kernel's connect timeout, and an
-// exit for that transient failure restart-looped factoryd and fired the
-// restart alert, so the boot waits out a short outage instead of dying
+// bootWait bounds the boot's whole wait for the cluster's answers: every
+// retried step shares the one deadline, since nothing listens until the
+// boot ends and the pod's startup probe (k8s/factoryd.yaml) kills a
+// container that is not up in 650s. A node churn takes a dependency (the
+// database, the configuration tree, Temporal's frontend) down for minutes,
+// and an exit for that transient failure restart-looped factoryd and fired
+// the restart alert, so the boot waits out a short outage instead of dying
 // in it.
-const bootStoreWait = 10 * time.Minute
+const bootWait = 10 * time.Minute
 
 // bootStore opens the task store, waiting out an outage as bootRetry does.
 func bootStore(ctx context.Context, dsn string, open func(context.Context, string) (*factoryd.PGStore, error),
-	sleep func(time.Duration), now func() time.Time) (*factoryd.PGStore, error) {
+	sleep func(time.Duration), now func() time.Time, by time.Time) (*factoryd.PGStore, error) {
 	var s *factoryd.PGStore
 	err := bootRetry("open task store", func() error {
 		var err error
 		s, err = open(ctx, dsn)
 		return err
-	}, sleep, now)
+	}, sleep, now, by)
 	return s, err
 }
 
-// bootRetry retries a boot step every 5s until bootStoreWait has passed,
-// then the last error answers and main exits fatally as before. A node
-// churn takes a boot dependency (the database, Temporal's frontend) down
-// for minutes, and an exit for that transient failure restart-looped
-// factoryd and fired the restart alert, so every boot step that reads the
-// cluster waits the outage out instead of dying in it. sleep and now are
-// seams for the test.
-func bootRetry(what string, try func() error, sleep func(time.Duration), now func() time.Time) error {
-	deadline := now().Add(bootStoreWait)
+// bootRetry retries a boot step every 5s until by, the boot's one
+// deadline, has passed, then the last error answers and main exits fatally
+// as before. sleep and now are seams for the test.
+func bootRetry(what string, try func() error, sleep func(time.Duration), now func() time.Time, by time.Time) error {
+	by = now().Add(bootWait)
 	for {
 		err := try()
 		if err == nil {
 			return nil
 		}
-		if !now().Before(deadline) {
+		if !now().Before(by) {
 			return err
 		}
-		log.Printf("%s: %v; retrying in 5s until %s", what, err, deadline.UTC().Format(time.RFC3339))
+		log.Printf("%s: %v; retrying in 5s until %s", what, err, by.UTC().Format(time.RFC3339))
 		sleep(5 * time.Second)
 	}
 }

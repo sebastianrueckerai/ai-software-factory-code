@@ -73,12 +73,13 @@ func TestBootStoreRetriesUntilDeadline(t *testing.T) {
 		return nil, errors.New("dial tcp: connect: connection refused")
 	}
 	now := time.Unix(0, 0)
+	bootBy := now.Add(bootWait)
 	advance := make(map[int]time.Duration)
 	sleep := func(d time.Duration) {
 		advance[tries] = d
 		now = now.Add(d)
 	}
-	if _, err := bootStore(t.Context(), "dsn", open, sleep, func() time.Time { return now }); err == nil {
+	if _, err := bootStore(t.Context(), "dsn", open, sleep, func() time.Time { return now }, bootBy); err == nil {
 		t.Fatal("bootStore with a store that never opens = nil error, want the last open error")
 	}
 	if tries != 121 { // the first try, then a retry every 5s across the 10-minute wait
@@ -97,7 +98,7 @@ func TestBootStoreRetriesUntilDeadline(t *testing.T) {
 		return &factoryd.PGStore{}, nil
 	}
 	now = time.Unix(0, 0)
-	if s, err := bootStore(t.Context(), "dsn", openOK, sleep, func() time.Time { return now }); err != nil || s == nil {
+	if s, err := bootStore(t.Context(), "dsn", openOK, sleep, func() time.Time { return now }, bootBy); err != nil || s == nil {
 		t.Fatalf("bootStore with a store that opens on the third try = %v, %v, want a store and no error", s, err)
 	}
 	if tries != 3 {
@@ -112,11 +113,12 @@ func TestBootStoreRetriesUntilDeadline(t *testing.T) {
 func TestBootRetryUntilDeadline(t *testing.T) {
 	tries := 0
 	now := time.Unix(0, 0)
+	bootBy := now.Add(bootWait)
 	sleeps := 0
 	err := bootRetry("config boot", func() error {
 		tries++
 		return errors.New("read current policy: connection refused")
-	}, func(time.Duration) { sleeps++; now = now.Add(5 * time.Second) }, func() time.Time { return now })
+	}, func(time.Duration) { sleeps++; now = now.Add(5 * time.Second) }, func() time.Time { return now }, bootBy)
 	if err == nil {
 		t.Fatal("bootRetry with a step that never succeeds = nil error, want the last error")
 	}
@@ -134,11 +136,27 @@ func TestBootRetryUntilDeadline(t *testing.T) {
 			return errors.New("dial tcp: connect: connection refused")
 		}
 		return nil
-	}, func(time.Duration) {}, func() time.Time { return time.Unix(0, 0) }); err != nil {
+	}, func(time.Duration) {}, func() time.Time { return time.Unix(0, 0) }, bootBy); err != nil {
 		t.Fatalf("bootRetry with a step that succeeds on the third try = %v, want no error", err)
 	}
 	if tries != 3 {
 		t.Fatalf("tried %d times, want 3", tries)
+	}
+}
+
+// The boot's steps share one deadline, so the boot ends within its startup
+// probe's budget however many steps wait: a step after one that spent the
+// wait tries once instead of waiting as long again.
+func TestBootStepsShareOneDeadline(t *testing.T) {
+	now := time.Unix(0, 0)
+	bootBy := now.Add(bootWait)
+	down := func() error { return errors.New("connection refused") }
+	if err := bootRetry("open task store", down, func(d time.Duration) { now = now.Add(d) }, func() time.Time { return now }, bootBy); err == nil || !now.Equal(bootBy) {
+		t.Fatalf("a step that never succeeds = %v at %s, want its error once the wait to %s was spent", err, now, bootBy)
+	}
+	tries := 0
+	if err := bootRetry("temporal client", func() error { tries++; return down() }, func(time.Duration) {}, func() time.Time { return now }, bootBy); err == nil || tries != 1 {
+		t.Fatalf("a step after the wait was spent = %v in %d tries, want its error at one try", err, tries)
 	}
 }
 
