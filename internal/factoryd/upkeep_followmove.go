@@ -72,11 +72,14 @@ type FollowVerdict struct {
 }
 
 // FollowLanded is the merge of a move's pull request: its commit on main and
-// when it happened, or Why it did not merge.
+// when it happened, or Why it did not merge. Down names the dependencies
+// that did not answer just before the merge, which the judgment does not
+// hold against the move.
 type FollowLanded struct {
 	Commit string
 	At     time.Time
 	Why    string
+	Down   []string
 }
 
 // FollowPullRequest is the move's pull request as a poll reads it.
@@ -287,11 +290,22 @@ func (r *upkeep) FollowChecks(ctx context.Context, in FollowMoveInput) (FollowVe
 }
 
 // FollowLand merges the move's pull request as the bot once its checks hold,
-// and answers the merge commit.
+// and answers the merge commit and the dependencies down just before it.
 func (r *upkeep) FollowLand(ctx context.Context, in FollowMoveInput) (FollowLanded, error) {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
 		return FollowLanded{}, err
+	}
+	before, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, in.PR)
+	if err != nil {
+		return FollowLanded{}, err
+	}
+	var down []string
+	if !before.Merged && r.Follow.Probe != nil {
+		for _, f := range r.Follow.Probe(ctx) {
+			name, _, _ := strings.Cut(f, ":")
+			down = append(down, name)
+		}
 	}
 	why := r.forgejo.LandPullRequest(ctx, repo, in.PR, forge.Attribution{Role: "follow"}, "Follow the lists: part "+in.Part, headVet(in.Head))
 	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, in.PR)
@@ -300,7 +314,7 @@ func (r *upkeep) FollowLand(ctx context.Context, in FollowMoveInput) (FollowLand
 		return FollowLanded{}, err
 	case pr.Merged:
 		r.followStep(ctx, repo, in, "merged as "+textutil.ShortSHA(pr.MergeCommit)+".")
-		return FollowLanded{Commit: pr.MergeCommit, At: r.Clock()}, nil
+		return FollowLanded{Commit: pr.MergeCommit, At: r.Clock(), Down: down}, nil
 	case why == "":
 		why = fmt.Sprintf("pull request #%d was closed without a merge", in.PR)
 	}
@@ -316,7 +330,8 @@ var followModelInput = map[string]string{"say": "ok"}
 
 // FollowJudge judges the merge commit of a move. The Flux statuses that the
 // project's chain requires are success on it, a failure at once, none by
-// rolloutCap a failure of that status; then the dependency probes answer and
+// rolloutCap a failure of that status; then the dependency probes answer,
+// but for those already down before the merge, and
 // one call on the small class through the gateway returns, at once and again
 // after rolloutSettle, when no cache of the time before the move still
 // answers; then no alert of the project's namespaces fired since the merge.
@@ -329,10 +344,14 @@ func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed Fol
 		return FollowVerdict{Why: why}, err
 	}
 	r.followStep(ctx, repo, in, "the chain is green on "+textutil.ShortSHA(landed.Commit)+" or a later commit of main that holds it: CI and Flux applied it.")
-	if why := r.followAnswers(ctx, in); why != "" {
+	if why := r.followAnswers(ctx, in, landed.Down); why != "" {
 		return FollowVerdict{Why: why}, nil
 	}
-	r.followStep(ctx, repo, in, "the dependencies answer and the small model class answers.")
+	answer := "the dependencies answer"
+	if len(landed.Down) > 0 {
+		answer = "the dependencies that answered before the merge answer (" + strings.Join(landed.Down, ", ") + " did not answer before it either, which is no fault of the move)"
+	}
+	r.followStep(ctx, repo, in, answer+" and the small model class answers.")
 	until := r.Clock().Add(rolloutSettle)
 	for r.Clock().Before(until) {
 		activity.RecordHeartbeat(ctx)
@@ -340,7 +359,7 @@ func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed Fol
 			return FollowVerdict{}, err
 		}
 	}
-	if why := r.followAnswers(ctx, in); why != "" {
+	if why := r.followAnswers(ctx, in, landed.Down); why != "" {
 		return FollowVerdict{Why: "after the " + rolloutSettle.String() + " of settling, " + why}, nil
 	}
 	fired, err := platformAlertsSince(ctx, r.Follow.Alerts, r.followNamespaces(ctx, in), landed.At)
@@ -356,10 +375,17 @@ func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed Fol
 }
 
 // followAnswers is why the cluster does not answer, "" when the dependency
-// probes and one call on the small class through the gateway do.
-func (r *upkeep) followAnswers(ctx context.Context, in FollowMoveInput) string {
+// probes, but for those in down, and one call on the small class through
+// the gateway do.
+func (r *upkeep) followAnswers(ctx context.Context, in FollowMoveInput, down []string) string {
 	if r.Follow.Probe != nil {
-		if failing := r.Follow.Probe(ctx); len(failing) > 0 {
+		var failing []string
+		for _, f := range r.Follow.Probe(ctx) {
+			if name, _, _ := strings.Cut(f, ":"); !slices.Contains(down, name) {
+				failing = append(failing, f)
+			}
+		}
+		if len(failing) > 0 {
 			return "a dependency does not answer: " + strings.Join(failing, "; ")
 		}
 	}
