@@ -18,6 +18,12 @@ FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a
 # package its line of upstream-files.txt fills, at the sha256 the line
 # pins — no build reaches the line's upstream. The image's steps mount
 # this stage, so no layer of the image keeps an archive.
+# kube-apiserver and etcd from the images the cluster runs:
+# scripts/pg-test.sh runs them as the throwaway API server the admission
+# tests check k8s/factoryd.yaml on.
+FROM ${UPSTREAM}registry.k8s.io/kube-apiserver:v1.37.0@sha256:83f25d9626d2860003425ad0e31b4d3c73738b2ee16505fca9645d6443b719da AS kube-apiserver
+FROM ${UPSTREAM}registry.k8s.io/etcd:3.7.1@sha256:acf78d83ed1eb6263a0b972fdf4f1e5a3ca536545f8b54947486e22abfe14a11 AS etcd
+
 FROM scratch AS downloads
 ARG BUILDKIT_VERSION
 ARG CRANE_VERSION
@@ -129,11 +135,13 @@ COPY --from=downloads /osv-scanner /usr/local/bin/osv-scanner
 # gosec: pr.yml's static security scan (design decision #6).
 RUN --mount=type=bind,from=downloads,source=/gosec.tar.gz,target=/tmp/gosec.tar.gz \
       tar -xzf /tmp/gosec.tar.gz -C /usr/local/bin gosec
+COPY --from=kube-apiserver /usr/local/bin/kube-apiserver /usr/local/bin/kube-apiserver
+COPY --from=etcd /usr/local/bin/etcd /usr/local/bin/etcd
 
 # The commit's clock (ci.yml passes --build-arg SOURCE_DATE_EPOCH=<commit
 # time>) changes on every commit, so it comes after the apt and tool layers
 # and leaves them cached. It dates useradd's /etc/shadow entry; a build that
-# passes none, pr.yml's image check or the nightly, dates it at 0.
+# passes none, as pr.yml's image check, dates it at 0.
 ARG SOURCE_DATE_EPOCH=0
 RUN useradd -m -u 1000 -s /bin/bash runner
 ENV PATH=/usr/local/go/bin:/home/runner/go/bin:$PATH \

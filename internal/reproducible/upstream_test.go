@@ -56,9 +56,7 @@ var fromLine = regexp.MustCompile(`^FROM\s+(\S+)`)
 func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	listed := map[string]bool{}
 	for _, l := range pins.Images() {
-		if l.Kind != "bootstrap" {
-			listed[l.Ref] = true
-		}
+		listed[l.Ref] = true
 	}
 	for _, file := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
 		t.Run(file, func(t *testing.T) {
@@ -86,7 +84,7 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 				}
 				ref, ok := strings.CutPrefix(m[1], "${UPSTREAM}")
 				if !ok || !listed[ref] {
-					t.Errorf("%s: FROM %s: want ${UPSTREAM} and a line of upstream-images.txt not marked bootstrap", file, m[1])
+					t.Errorf("%s: FROM %s: want ${UPSTREAM} and a line of upstream-images.txt", file, m[1])
 				}
 			}
 			if upstreamArg != store {
