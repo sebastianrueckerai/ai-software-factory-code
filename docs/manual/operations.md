@@ -502,8 +502,22 @@ PostgreSQL 17's server for `scripts/pg-test.sh`, `buildctl` and `crane`,
 and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod
 in the cluster was the one exception the admission policy had to make.
-Image builds run outside the cluster instead
-(`internal/factoryd/upkeep_buildvm.go`):
+Image builds of pull requests run outside the cluster instead
+(`internal/factoryd/upkeep_buildvm.go`), on a base that has build
+machines. Key `build_machines` of ConfigMap `cluster-facts` says which:
+`hetzner` on the Hetzner base, `none` on the local base, whose store the
+internet cannot reach, so a rented machine could fetch neither buildkit
+nor a base image. factoryd reads it once at boot (`CI_BUILD_MACHINES`;
+missing or another value stops it). With `none` factoryd makes no build
+VM and runs neither the CI project's collector nor its shutdown sweep. A `pr-untrusted-build` job then gets an ordinary runner pod
+without `BUILDKIT_HOST` and with the egress of any other job, and
+`image-build` ends green after the line `No image built: this base has
+no build machines. Main's image jobs build every image after the merge,
+and a failed build there stops the deploy.` The `changes` job's store
+check still runs. A project from template `ts-go`, whose image builds
+only on a build machine, fails its image jobs at once with a line that
+says so. A pull request cannot choose this: the runner's
+environment is factoryd's, from the base's ConfigMap. With `hetzner`:
 
 - **The VM.** A job whose `runs_on` includes `pr-untrusted-build`
   (`pr.yml`'s `image-build`, labelled so only when the `changes` job

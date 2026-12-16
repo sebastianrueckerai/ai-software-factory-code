@@ -263,10 +263,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: wait for the build VM's buildkitd
+        id: buildkitd
         # the pod's init container buildkitd-ready already waited up to
-        # 3 minutes; this fails the job loudly when buildkitd never answered
+        # 3 minutes; this fails the job loudly when buildkitd never answered.
+        # factoryd gives the runner no BUILDKIT_HOST on a base without
+        # build machines.
         run: |
           set -u
+          if [ -z "${BUILDKIT_HOST:-}" ]; then
+            echo "No image built: this base has no build machines. Main's image jobs build every image after the merge, and a failed build there stops the deploy."
+            echo "none=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "buildkitd at $BUILDKIT_HOST, mTLS, server name $BUILDKIT_TLS_SERVERNAME"
           deadline=$(( $(date +%s) + 60 ))
           until buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" debug workers; do
@@ -274,6 +282,7 @@ jobs:
             sleep 3
           done
       - name: build changed images one at a time
+        if: steps.buildkitd.outputs.none != '1'
         # Each build first copies its image's layer cache, written by main CI
         # to the in-cluster build cache (read-only from here),
         # into a local OCI layout that buildctl streams to the VM. A missing

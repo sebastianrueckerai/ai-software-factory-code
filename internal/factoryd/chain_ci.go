@@ -36,7 +36,8 @@ type CIConfig struct {
 	Repos func(ctx context.Context) ([]CIRepo, error)
 	Label string // "pr-untrusted"; the runner also declares ":host"
 	// BuildLabel jobs get the same runner pod plus a throwaway build VM in
-	// the Hetzner CI project (upkeep_buildvm.go).
+	// the Hetzner CI project (upkeep_buildvm.go), or on a base without
+	// build machines the pod alone.
 	BuildLabel string // "pr-untrusted-build"
 	// TrustedLabel is main CI's runner label: its jobs are only timed in
 	// Queue, never served. "" = ubuntu-latest.
@@ -161,7 +162,7 @@ type CISpawner struct {
 	cfg     CIConfig
 	kube    kube.Kube
 	forgejo *forge.Forgejo
-	builds  *BuildVMs
+	builds  *BuildVMs // nil: the base has no build machines
 	now     func() time.Time
 	// tornDown remembers build jobs whose namespace was torn down, so one
 	// Forgejo still lists as waiting gets no second VM within
@@ -318,8 +319,8 @@ func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *
 	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" {
 		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL are required")
 	}
-	if builds == nil || cfg.Placer == nil {
-		return nil, fmt.Errorf("ci spawner: build VMs and the placer are required")
+	if cfg.Placer == nil {
+		return nil, fmt.Errorf("ci spawner: the placer is required")
 	}
 	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: deathReader{kube: kube, cluster: cfg.Cluster, kernel: cfg.Kernel, margin: ciDeathMargin, scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
 }
@@ -354,10 +355,12 @@ type ciJobKind struct {
 	node string
 }
 
+// jobKinds: without build machines a build-label job's runner gets no
+// BUILDKIT_HOST, and pr.yml's image-build ends without a build.
 func (s *CISpawner) jobKinds() []ciJobKind {
 	return []ciJobKind{
 		{label: s.cfg.Label},
-		{label: s.cfg.BuildLabel, build: true},
+		{label: s.cfg.BuildLabel, build: s.builds != nil},
 	}
 }
 
@@ -1093,7 +1096,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []CIRepo) {
 		log.Printf("ci spawner: read registration secret for %s: %v", ns, err)
 		return
 	}
-	if jobID, err := strconv.ParseInt(strings.TrimPrefix(ns, s.cfg.NamespacePrefix), 10, 64); err == nil {
+	if jobID, err := strconv.ParseInt(strings.TrimPrefix(ns, s.cfg.NamespacePrefix), 10, 64); err == nil && s.builds != nil {
 		if err := s.builds.Release(ctx, jobID); err != nil {
 			log.Printf("ci spawner: release build vm of %s: %v", ns, err)
 		}
