@@ -87,7 +87,7 @@ func AgentDocDirectAnswer(id string) string {
 	case "several-asks":
 		return `{"several":false}`
 	case "card-editor":
-		return `{"headline":"The fix changed the importer, not the counter.","summary":"The card was to count the skipped rows.","effects":["The planner writes the card's plan again.","The card ends, and the fix of the importer stays unmerged.","The card stays as it is, and your note goes to its record."]}`
+		return `{"headline":"The fix changed the importer, not the counter.","summary":"The card was to count the skipped rows.","effects":[{"choice":"Send back to the planner","effect":"The planner writes the card's plan again."},{"choice":"End the card","effect":"The card ends, and the fix of the importer stays unmerged."},{"choice":"Not now","effect":"The card stays as it is, and your note goes to its record."}]}`
 	}
 	return `{"decision":"continue"}`
 }

@@ -28,7 +28,7 @@ The next message holds the card's title and brief in `card`, the facts of the st
 Call the tool `answer` once, with these fields in this order:
 1. `headline`: the problem of this card in one sentence. A reader who reads only this field knows what the card is about. Follow the rules in "The headline" below.
 2. `summary`: at most three sentences. Say what the card was to do, what stopped it, and why a human must decide. Do not repeat the headline.
-3. `effects`: one sentence for each choice, in the order of the choices. Say what the choice causes: what the human gains and what it costs in work, time or risk. Write no sum of money: a cost in money is a count of sessions or a session's worth. The card shows this sentence under the button of the choice.
+3. `effects`: one sentence for each choice, named by its label. Say what the choice causes: what the human gains and what it costs in work, time or risk. Write no sum of money: a cost in money is a count of sessions or a session's worth. The card shows this sentence under the button of the choice.
 4. `detail`: the facts that a careful decision needs and that no field above holds, for example what was tried, what the evidence is, and what is not known. Leave it empty if the fields above hold everything.
 
 If the factory refuses your call, it names the field and the fault. Correct that field and call `answer` again.

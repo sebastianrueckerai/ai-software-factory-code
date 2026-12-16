@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -180,10 +182,17 @@ type JudgementAnswer struct {
 // human: the headline, the summary, one effect sentence for each choice,
 // and the detail.
 type CardEditAnswer struct {
-	Headline string   `json:"headline" max:"editHeadlineMax" desc:"the problem of this card in one sentence"`
-	Summary  string   `json:"summary" max:"editSummaryMax" desc:"at most three sentences: what the card was to do, what stopped it, and why a human must decide"`
-	Effects  []string `json:"effects" item:"editEffectMax" desc:"one sentence for each choice, in the order of the choices: what the choice causes, what it gains and what it costs in work, time or risk, and no sum of money"`
-	Detail   string   `json:"detail,omitempty" max:"editDetailMax" desc:"what a careful decision needs and no field above holds, empty if nothing"`
+	Headline string       `json:"headline" max:"editHeadlineMax" desc:"the problem of this card in one sentence"`
+	Summary  string       `json:"summary" max:"editSummaryMax" desc:"at most three sentences: what the card was to do, what stopped it, and why a human must decide"`
+	Effects  []CardEffect `json:"effects" desc:"one sentence for each choice, under its label: what the choice causes, what it gains and what it costs in work, time or risk, and no sum of money"`
+	Detail   string       `json:"detail,omitempty" max:"editDetailMax" desc:"what a careful decision needs and no field above holds, empty if nothing"`
+}
+
+// CardEffect is the effect sentence of one choice, which it names by the
+// label the editor was shown.
+type CardEffect struct {
+	Choice string `json:"choice" desc:"the label of the choice, as the list of choices shows it"`
+	Effect string `json:"effect" max:"editEffectMax" desc:"the one sentence"`
 }
 
 // The bounds of a card editor's answer, in characters.
@@ -207,23 +216,50 @@ func (a CardEditAnswer) Faults(input any) []string {
 		faults = append(faults, fmt.Sprintf("`summary` holds %d sentences: write at most three", n))
 	}
 	var in struct {
-		Choices []json.RawMessage `json:"choices"`
+		Choices []struct {
+			Label string `json:"label"`
+		} `json:"choices"`
 	}
 	if raw, err := json.Marshal(input); err == nil {
 		_ = json.Unmarshal(raw, &in)
 	}
-	if len(a.Effects) != len(in.Choices) {
-		faults = append(faults, fmt.Sprintf("`effects` holds %s for %s: write one for each choice, in their order", textutil.Plural(len(a.Effects), "sentence", "sentences"), textutil.Plural(len(in.Choices), "choice", "choices")))
+	var labels []string
+	for _, c := range in.Choices {
+		labels = append(labels, c.Label)
 	}
-	for i, e := range a.Effects {
-		switch n := len(sentencesOf(e)); {
+	listed := map[string]int{}
+	var unknown, effectText []string
+	for _, e := range a.Effects {
+		listed[e.Choice]++
+		effectText = append(effectText, e.Effect)
+		switch n := len(sentencesOf(e.Effect)); {
+		case !slices.Contains(labels, e.Choice):
+			if !slices.Contains(unknown, e.Choice) {
+				unknown = append(unknown, e.Choice)
+			}
 		case n == 0:
-			faults = append(faults, fmt.Sprintf("`effects` %d is empty: say what the choice causes", i+1))
+			faults = append(faults, fmt.Sprintf("`effects` holds no sentence for the choice %q: say what it causes", e.Choice))
 		case n > 1:
-			faults = append(faults, fmt.Sprintf("`effects` %d holds %d sentences: write one", i+1, n))
+			faults = append(faults, fmt.Sprintf("`effects` holds %d sentences for the choice %q: write one", n, e.Choice))
 		}
 	}
-	levels := []struct{ name, text string }{{"headline", a.Headline}, {"summary", a.Summary}, {"effects", strings.Join(a.Effects, " ")}, {"detail", a.Detail}}
+	var missing []string
+	for _, l := range labels {
+		switch listed[l] {
+		case 0:
+			missing = append(missing, l)
+		case 1:
+		default:
+			faults = append(faults, fmt.Sprintf("`effects` names the choice %q %d times: keep one sentence for it", l, listed[l]))
+		}
+	}
+	if len(missing) > 0 {
+		faults = append(faults, fmt.Sprintf("`effects` has no sentence for %s: add one for each, naming the choice by its label", quotedList(missing)))
+	}
+	if len(unknown) > 0 {
+		faults = append(faults, fmt.Sprintf("`effects` names %s, which no choice is called: the choices are %s, name each by its label", quotedList(unknown), quotedList(labels)))
+	}
+	levels := []struct{ name, text string }{{"headline", a.Headline}, {"summary", a.Summary}, {"effects", strings.Join(effectText, " ")}, {"detail", a.Detail}}
 	for _, l := range levels[1:] {
 		if m := currencyAmount.FindString(l.text); m != "" {
 			faults = append(faults, fmt.Sprintf("`%s` names the sum %q: the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum", l.name, m))
@@ -241,6 +277,15 @@ func (a CardEditAnswer) Faults(input any) []string {
 		}
 	}
 	return faults
+}
+
+// quotedList is labels, each quoted, as one list.
+func quotedList(labels []string) string {
+	q := make([]string, len(labels))
+	for i, l := range labels {
+		q[i] = strconv.Quote(l)
+	}
+	return strings.Join(q, ", ")
 }
 
 // sentencesOf are text's sentences, each on one line, none empty.
