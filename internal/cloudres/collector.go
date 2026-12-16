@@ -191,14 +191,12 @@ func (c *Collector) Collect(ctx context.Context) error {
 		}
 	}
 	ownerDone := map[string]bool{}
-	handled := map[int64]bool{}
 	for _, kind := range Kinds {
 		for i, row := range rows {
-			if row.Kind != kind || handled[row.ID] {
+			if row.Kind != kind {
 				continue
 			}
-			handled[row.ID] = true
-			if err := c.collectRow(ctx, rows, handled, row, found[i], ok[i], ownerDone); err != nil {
+			if err := c.collectRow(ctx, row, found[i], ok[i], ownerDone); err != nil {
 				errs = append(errs, fmt.Errorf("resource %d (%s %s): %w", row.ID, row.Kind, row.Name, err))
 			}
 		}
@@ -234,9 +232,6 @@ func (c *Collector) Collect(ctx context.Context) error {
 // created: the row's resource label names it, so the row takes its provider
 // id and ends now, and accrual bills its hours.
 func (c *Collector) adopt(ctx context.Context, p providerResource) error {
-	if p.labels["factory"] != c.Project {
-		return nil
-	}
 	id, err := strconv.ParseInt(p.labels["resource"], 10, 64)
 	if err != nil {
 		return nil
@@ -321,10 +316,10 @@ func match(row Resource, listed []providerResource) (providerResource, bool) {
 }
 
 // collectRow deletes row when its lease ends, its owner finished or its
-// delete is pending, together with the rest of its commission (the open
-// rows sharing its reservation) through Release: a volume waits for its
-// server's delete within the same pass.
-func (c *Collector) collectRow(ctx context.Context, rows []Resource, handled map[int64]bool, row Resource, found providerResource, ok bool, ownerDone map[string]bool) error {
+// delete is pending. The rows of a commission share their lease, owner and
+// lifetime, so they end in the same pass, and Collect walks servers first:
+// a volume waits for its server's delete within that pass.
+func (c *Collector) collectRow(ctx context.Context, row Resource, found providerResource, ok bool, ownerDone map[string]bool) error {
 	now := c.now()
 	if !ok {
 		return c.closeAbsent(ctx, row, now)
@@ -354,15 +349,8 @@ func (c *Collector) collectRow(ctx context.Context, rows []Resource, handled map
 	if reason == "" {
 		return nil
 	}
-	group := []Resource{row}
-	for _, r := range rows {
-		if row.HoldID != 0 && r.HoldID == row.HoldID && !handled[r.ID] {
-			handled[r.ID] = true
-			group = append(group, r)
-		}
-	}
-	log.Printf("cloud collector (%s): deleting %s %d (resource %d) and %d more of its commission: %s", c.Project, row.Kind, found.id, row.ID, len(group)-1, reason)
-	return c.releaseAll(ctx, group, DeletedByCollector)
+	log.Printf("cloud collector (%s): deleting %s %d (resource %d): %s", c.Project, row.Kind, found.id, row.ID, reason)
+	return c.release(ctx, row, DeletedByCollector)
 }
 
 func (c *Collector) ownerDone(ctx context.Context, owner string, cache map[string]bool) (bool, error) {
@@ -482,17 +470,13 @@ func (c *Collector) deleteProvider(ctx context.Context, kind string, id int64) e
 // behind it; a firewall or volume its deleting server still holds is retried
 // a few times, and past that its row stays deleting for the collector.
 func (c *Collector) Release(ctx context.Context, rows []Resource) error {
-	return c.releaseAll(ctx, rows, DeletedByTeardown)
-}
-
-func (c *Collector) releaseAll(ctx context.Context, rows []Resource, by string) error {
 	var errs []error
 	for _, kind := range Kinds {
 		for _, row := range rows {
 			if row.Kind != kind {
 				continue
 			}
-			if err := c.release(ctx, row, by); err != nil {
+			if err := c.release(ctx, row, DeletedByTeardown); err != nil {
 				errs = append(errs, fmt.Errorf("%s %s: %w", row.Kind, row.Name, err))
 			}
 		}

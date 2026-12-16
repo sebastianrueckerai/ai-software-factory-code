@@ -38,12 +38,13 @@ type fakeProvider struct {
 	calledAt   map[string]time.Time // delete calls by "kind/id"
 	// detachRefusal answers a detach from a deleting server; nil = locked
 	detachRefusal *hcloud.APIError
+	applied       map[int64]int64 // firewall id to the server it is applied to
 }
 
 func newFakeProvider() *fakeProvider {
 	return &fakeProvider{servers: map[int64]hcloud.Server{}, firewalls: map[int64]hcloud.Firewall{},
 		volumes: map[int64]hcloud.Volume{}, ips: map[int64]hcloud.PrimaryIP{},
-		listLag: map[int64]bool{}, goneAt: map[int64]time.Time{}, calledAt: map[string]time.Time{}}
+		listLag: map[int64]bool{}, goneAt: map[int64]time.Time{}, calledAt: map[string]time.Time{}, applied: map[int64]int64{}}
 }
 
 // call models one API call's latency and completes due server deletes.
@@ -225,6 +226,9 @@ func (f *fakeProvider) DeleteFirewall(ctx context.Context, id int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.call()
+	if _, held := f.servers[f.applied[id]]; held {
+		return &hcloud.APIError{Status: 409, Code: "resource_in_use"}
+	}
 	delete(f.firewalls, id)
 	f.did("firewall/" + itoa(id))
 	return nil
@@ -549,20 +553,10 @@ func serverAt(id int64, ip string, labels map[string]string) hcloud.Server {
 
 // The lease's last pass deletes the whole commission, the volume waiting for
 // its server's delete to detach it, and both deletes are issued before the
-// lease ends. The detach is refused as locked, or with the 500 Hetzner answered.
+// lease ends.
 func TestCollectEndsACommissionWithAVolumeBeforeItsHour(t *testing.T) {
-	for name, refusal := range map[string]*hcloud.APIError{
-		"detach locked":    nil,
-		"detach 500 error": {Status: 500, Code: "server_error", Message: "internal server error"},
-	} {
-		t.Run(name, func(t *testing.T) { testCommissionWithAVolumeEnds(t, refusal) })
-	}
-}
-
-func testCommissionWithAVolumeEnds(t *testing.T, refusal *hcloud.APIError) {
 	ctx := context.Background()
 	h := newHarness()
-	h.prov.detachRefusal = refusal
 	h.col.Interval = 2 * time.Minute
 	h.col.RetryWait = 3 * time.Second
 	h.col.After = func(d time.Duration) <-chan time.Time {
@@ -618,13 +612,63 @@ func testCommissionWithAVolumeEnds(t *testing.T, refusal *hcloud.APIError) {
 	}
 }
 
-func TestReleaseServersFirstAndClosesNeverCreatedRows(t *testing.T) {
+// A server whose delete outlasts the release's wait for it still holds its
+// firewall and volume: the release retries what the provider refuses for
+// that while it lasts, and a volume whose detach went through, until each is
+// deleted.
+func TestReleaseRetriesWhatADeletingServerStillHolds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kind    string
+		refusal *hcloud.APIError
+		server  bool // the server is released too and deletes slowly
+	}{
+		"firewall in use":        {kind: cloudres.KindFirewall, server: true},
+		"volume detach locked":   {kind: cloudres.KindVolume, server: true},
+		"volume detach 500":      {kind: cloudres.KindVolume, server: true, refusal: &hcloud.APIError{Status: 500, Code: "server_error"}},
+		"volume still detaching": {kind: cloudres.KindVolume},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness()
+			h.prov.clk, h.prov.deleteTook, h.prov.detachRefusal = h.clk, 3*time.Second, tc.refusal
+			h.col.RetryWait, h.col.ReleaseAttempts = time.Second, 3
+			h.col.After = func(d time.Duration) <-chan time.Time {
+				h.clk.t = h.clk.t.Add(d)
+				ch := make(chan time.Time, 1)
+				ch <- h.clk.t
+				return ch
+			}
+			srv := h.create(t, cloudres.KindServer, "5", 100, time.Hour)
+			held := h.create(t, tc.kind, "5", 400, time.Hour)
+			h.prov.applied[400] = 100
+			h.prov.volumes[400] = hcloud.Volume{ID: 400, Labels: held.Labels, Server: ptr(100)}
+			if tc.kind != cloudres.KindVolume {
+				delete(h.prov.volumes, 400)
+			}
+			rows := []cloudres.Resource{held}
+			if tc.server {
+				rows = append(rows, srv)
+			}
+			// the server's delete at 0 s ends at 3 s; the wait for it gives up
+			// at 2 s, so the first try at what it holds is refused
+			if err := h.col.Release(context.Background(), rows); err != nil {
+				t.Fatal(err)
+			}
+			if h.state(t, held.ID) != cloudres.StateDeleted {
+				t.Fatalf("%s row = %s, deleted %v", tc.kind, h.state(t, held.ID), h.prov.deleted)
+			}
+		})
+	}
+}
+
+func TestReleaseServersFirstAndClosesNeverCreatedOrGoneRows(t *testing.T) {
 	h := newHarness()
 	h.col.RetryWait = time.Millisecond
 	f := h.create(t, cloudres.KindFirewall, "5", 200, time.Hour)
 	s := h.create(t, cloudres.KindServer, "5", 100, time.Hour)
 	v := h.create(t, cloudres.KindVolume, "5", 400, time.Hour)
 	h.prov.volumes[400] = hcloud.Volume{ID: 400, Labels: v.Labels, Server: ptr(100)}
+	gone := h.create(t, cloudres.KindVolume, "5", 401, time.Hour)
+	delete(h.prov.volumes, 401)
 	never, _ := h.reg.Insert(context.Background(), cloudres.Resource{Project: "ci", Kind: cloudres.KindServer, OwnerRef: "5", LeaseExpires: t0.Add(time.Hour)})
 	byLabel, _ := h.reg.Insert(context.Background(), cloudres.Resource{Project: "ci", Kind: cloudres.KindFirewall, OwnerRef: "5", LeaseExpires: t0.Add(time.Hour)})
 	h.prov.firewalls[201] = hcloud.Firewall{ID: 201, Labels: byLabel.Labels} // created, id never recorded
@@ -635,7 +679,7 @@ func TestReleaseServersFirstAndClosesNeverCreatedRows(t *testing.T) {
 	if strings.Join(h.prov.deleted, ",") != "server/100,volume/400,firewall/200,firewall/201" {
 		t.Fatalf("deleted = %v", h.prov.deleted)
 	}
-	for _, id := range []int64{f.ID, s.ID, v.ID, never.ID, byLabel.ID} {
+	for _, id := range []int64{f.ID, s.ID, v.ID, gone.ID, never.ID, byLabel.ID} {
 		if h.state(t, id) != cloudres.StateDeleted {
 			t.Fatalf("row %d = %s", id, h.state(t, id))
 		}

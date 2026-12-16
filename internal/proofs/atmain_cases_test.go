@@ -139,6 +139,21 @@ func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
 		}
 		r.untouched(t, id)
 	})
+	t.Run("a human criterion has no proof to run", func(t *testing.T) {
+		p := atMainCites("size_bound", "pages_ok")
+		p.Criteria = append(p.Criteria, factoryd.PlanCriterion{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "pages look right", Evidence: "a screenshot of each page"})
+		r := atMain(t, "sizes", p, atMainRows()...)
+		r.cluster.script(runs(proofLines(passedRun(t, "size_bound", "TestSizeBound"))))
+		id := "c-" + r.task
+		got, err := r.atMainRun(t, id)
+		if want := wantFinding(r, "the proof of pages_ok is not met at main "); err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %+v, %v, want %+v", got, err, want)
+		}
+		if g := r.criteriaLine(t, id); g != `[{"id":"size_bound","outcome":"passed"},{"id":"pages_ok","outcome":"no proof"}]` {
+			t.Fatalf("line criteria = %s", g)
+		}
+		r.untouched(t, id)
+	})
 	t.Run("flagged", func(t *testing.T) {
 		rows := atMainRows()
 		rows[0].Flag = factoryd.ProofFlagUnrunnable

@@ -88,3 +88,23 @@ func TestADigestGivesUpOnAPartTheModelRefusesAtItsSmallest(t *testing.T) {
 		t.Fatalf("digest = %d %q, want %d %q", code, body, http.StatusConflict, want)
 	}
 }
+
+// A file that is empty or no UTF-8 text is refused with the way out, and no model is called.
+func TestADigestRefusesAFileThatIsEmptyOrNoText(t *testing.T) {
+	e := newU4Env(t)
+	m := e.model(100_000, "x")
+	for path, want := range map[string]struct {
+		code int
+		body string
+	}{
+		"docs/empty.md": {http.StatusBadRequest, "docs/empty.md is empty: there is nothing to digest"},
+		"docs/logo.png": {http.StatusUnsupportedMediaType, "digest: docs/logo.png is not UTF-8 text: name a text file"},
+	} {
+		if code, body := e.digest(m, e.in(cardID, path, "what is it?")); code != want.code || body != want.body {
+			t.Errorf("%s = %d %q, want %d %q", path, code, body, want.code, want.body)
+		}
+	}
+	if len(m.calls) != 0 {
+		t.Fatalf("model calls = %q, want none", m.calls)
+	}
+}
