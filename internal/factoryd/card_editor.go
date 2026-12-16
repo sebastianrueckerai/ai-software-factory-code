@@ -256,11 +256,15 @@ func (b *CardEditor) ask(ctx context.Context, c Case, t, bill kernel.Task) (Card
 	hosts := v.Document.LinkHosts
 	out := func(s string) string { return sanitize.Outbound(b.scrub(strings.TrimSpace(s)), hosts) }
 	e := CardEdit{Headline: out(answer.Headline), Summary: out(answer.Summary), Detail: out(answer.Detail), AskAt: ask.At}
-	for i, o := range face.Offers {
+	byLabel := map[string]string{}
+	for _, f := range answer.Effects {
+		byLabel[f.Choice] = f.Effect
+	}
+	for _, o := range face.Offers {
 		if e.Effects == nil {
 			e.Effects = map[string]string{}
 		}
-		e.Effects[o.Value] = out(answer.Effects[i])
+		e.Effects[o.Value] = out(byLabel[b.scrub(o.Label)])
 	}
 	return e, nil
 }

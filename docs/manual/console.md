@@ -101,7 +101,8 @@ resources page, a period that recurs and no instant.
   fold keeps the chat agent's analysis alone. factoryd checks the
   editor's answer at the call: the lengths, one sentence for the
   headline and each effect, at most three for the summary, one effect
-  for each answer, no sum of money below the headline, and no sentence
+  for each answer, each named by the label of its answer, none missing,
+  none twice and none for an unknown label, no sum of money below the headline, and no sentence
   in two levels. Until the editor has written the newest ask, or when its call failed
   (`edit_failed` in the event log), the card shows the text code
   composed for the case's kind. htmx
