@@ -186,7 +186,6 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 	flows := &flowBook{}
 	cfg := factorydtest.Config(policyVersion)
 	cfg.WorkerImage = "store.test/factory/worker@sha256:abc"
-	cfg.SandboxBaseImage = "store.test/factory/sandbox-base@sha256:bcd"
 	cfg.PullSecret = "forgejo-registry"
 	cfg.FactoryNamespace = "factory"
 	cfg.GatewayURL = gw.url

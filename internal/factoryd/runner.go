@@ -51,7 +51,6 @@ import (
 type RunnerConfig struct {
 	AgentNamespacePrefix string // "factory-agents-"
 	WorkerImage          string // pinned digest
-	SandboxBaseImage     string // pinned digest of sf/sandbox-base, what project images build FROM
 	RegistryHost         string // the store's host, where project images live (REGISTRY_HOST)
 	PullSecret           string // registry pull secret copied into task namespaces
 	PriorityClass        string // the priority class of the sandbox pods; "" for none
@@ -646,8 +645,8 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if supervisor == nil {
 		return nil, fmt.Errorf("runner: a supervisor model is required")
 	}
-	if cfg.AgentNamespacePrefix == "" || cfg.WorkerImage == "" || cfg.SandboxBaseImage == "" || cfg.RegistryHost == "" || cfg.GatewayURL == "" || cfg.GitBaseURL == "" || cfg.Leases == nil {
-		return nil, fmt.Errorf("runner: AgentNamespacePrefix, WorkerImage, SandboxBaseImage, RegistryHost, GatewayURL, GitBaseURL and Leases are required")
+	if cfg.AgentNamespacePrefix == "" || cfg.WorkerImage == "" || cfg.RegistryHost == "" || cfg.GatewayURL == "" || cfg.GitBaseURL == "" || cfg.Leases == nil {
+		return nil, fmt.Errorf("runner: AgentNamespacePrefix, WorkerImage, RegistryHost, GatewayURL, GitBaseURL and Leases are required")
 	}
 	if cfg.Models.Start == "" || cfg.Models.Stronger == "" {
 		return nil, fmt.Errorf("runner: both model ladder rungs are required")

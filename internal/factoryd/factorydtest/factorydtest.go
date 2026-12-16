@@ -48,7 +48,6 @@ func Config(inForce func() policy.Version) factoryd.RunnerConfig {
 	return factoryd.RunnerConfig{
 		AgentNamespacePrefix: "factory-agents-",
 		WorkerImage:          "reg/worker@sha256:abc",
-		SandboxBaseImage:     "reg/sandbox-base@sha256:bcd",
 		RegistryHost:         "store.test",
 		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
 		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",

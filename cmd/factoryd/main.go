@@ -188,7 +188,6 @@ func main() {
 	runner, err := factoryd.NewRunner(factoryd.RunnerConfig{
 		AgentNamespacePrefix: env("AGENT_NAMESPACE_PREFIX", "factory-agents-"),
 		WorkerImage:          workerImage,
-		SandboxBaseImage:     sandboxBase,
 		RegistryHost:         registryHost,
 		PullSecret:           env("PULL_SECRET", "forgejo-registry"),
 		PriorityClass:        os.Getenv("SESSION_PRIORITY_CLASS"),
