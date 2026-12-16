@@ -1,0 +1,115 @@
+package gates_test
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+)
+
+// The criteria gate runs a criterion by its stored or opened proof alone: a
+// criterion whose row is in another state is held with the prover's late
+// line, a hold-out that is not stored runs no test, and a held criterion
+// leaves the builder no finding.
+func TestTheGateHoldsACriterionWhoseProofIsNotStoredAndRunsNoTestOfAnotherState(t *testing.T) {
+	filed := storedCriterion(2, "group_open")
+	filed.State = factoryd.ProofFiled
+	okayed := factoryd.PlanProof{Idx: 3, Round: 1, Origin: factoryd.ProofOriginHoldout, ID: "key_log", Claim: "c", Inputs: "i", Expected: "e",
+		State: factoryd.ProofOkayed, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
+	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound"), testCriterion("group_open"), testCriterion("no_proof")),
+		storedCriterion(1, "size_bound"), filed, okayed)
+	r.cluster.script(podRuns(proofLog(passCriterion(t, "size_bound", "Testsize_bound"))))
+	res, err := r.gate()
+	if err != nil || len(res.Findings) != 0 {
+		t.Fatalf("result = %+v, %v; want no finding", res, err)
+	}
+	late := func(id string) string {
+		return "Criterion " + id + " has no stored proof: the prover filed before a later revision added it."
+	}
+	if want := []string{late("group_open"), late("no_proof")}; !slices.Equal(res.Card, want) {
+		t.Errorf("card lines = %q, want %q", res.Card, want)
+	}
+	row := func(id, verdict, evidence string) factoryd.CriterionVerdict {
+		return factoryd.CriterionVerdict{Criterion: id, Verdict: verdict, Evidence: evidence, Kind: factoryd.CriterionTest,
+			Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}
+	}
+	wantRows := []factoryd.CriterionVerdict{
+		row("group_open", "unmet", late("group_open")),
+		row("no_proof", "unmet", late("no_proof")),
+		row("size_bound", "met", "blind: criterion size_bound: Testsize_bound in ./proofs/size_bound passed"),
+	}
+	if got := r.verdicts("t1"); !slices.Equal(got, wantRows) {
+		t.Errorf("verdict rows = %+v, want %+v", got, wantRows)
+	}
+	var list []harness.Proof
+	if len(r.worker.lists) != 1 || json.Unmarshal([]byte(r.worker.lists[0]), &list) != nil || len(list) != 1 || list[0].ID != "size_bound" {
+		t.Errorf("posted lists = %q, want size_bound alone", r.worker.lists)
+	}
+	if c := r.comments(); len(c) != 1 || !strings.Contains(c[0], "1 of 3 criteria met") {
+		t.Errorf("comments = %q, want one that names 1 of 3 criteria met", c)
+	}
+}
+
+// A blind proof opens to the builder when its run ran and did not pass; a
+// run the pod never started leaves it stored, its code unread.
+func TestABlindProofOpensOnlyWhenItsRunRanAndDidNotPass(t *testing.T) {
+	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound"), testCriterion("door")), storedCriterion(1, "size_bound"), storedCriterion(2, "door"))
+	r.cluster.script(podRuns(proofLog(
+		harness.ProofRun{ID: "size_bound", Started: true, Exit: 1, Report: proofGzip(t, proofJunit(`<testcase name="Testsize_bound"><failure message="Failed">want 400, got 404</failure></testcase>`))},
+		harness.ProofRun{ID: "door", Exit: -1, Output: "proofs mode: the run's 35m0s ran out before this entry"})))
+	res, err := r.gate()
+	if err != nil || len(res.Findings) != 2 {
+		t.Fatalf("result = %+v, %v; want two findings", res, err)
+	}
+	if want := "criterion size_bound: its blind proof ran red at " + r.head[:7] + ". It is open now."; !strings.HasPrefix(res.Findings[0], want) ||
+		!strings.Contains(res.Findings[0], "package size_bound") {
+		t.Errorf("finding 0 = %q, want it to open size_bound with its code", res.Findings[0])
+	}
+	if want := "criterion door: Testdoor in ./proofs/door: check test wrote no report (exit -1): proofs mode: the run's 35m0s ran out before this entry"; res.Findings[1] != want {
+		t.Errorf("finding 1 = %q, want %q", res.Findings[1], want)
+	}
+	for _, task := range []string{"t1", gateRigPlan} {
+		if ev := r.g5ProofOpened(task); len(ev) != 1 || ev[0]["criterion"] != "size_bound" {
+			t.Errorf("proof_opened on %s = %v, want size_bound alone", task, ev)
+		}
+	}
+	rows, err := r.pg.PlanProofs(t.Context(), gateRigPlan)
+	if err != nil || len(rows) != 2 || rows[0].State != factoryd.ProofOpened || rows[1].State != factoryd.ProofStored {
+		t.Errorf("proof rows = %+v, %v; want size_bound opened and door stored", rows, err)
+	}
+}
+
+// An opened hold-out is read like an opened criterion: its pass is met on
+// the line, never counted among the criteria, never a dry verdict.
+func TestAnOpenedHoldoutThatPassesIsMetOnTheLineAndNotCounted(t *testing.T) {
+	holdout := factoryd.PlanProof{Idx: 2, Round: 1, Origin: factoryd.ProofOriginHoldout, ID: "key_log", Claim: "c", Inputs: "i", Expected: "e",
+		State: factoryd.ProofOpened, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
+	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound")), storedCriterion(1, "size_bound"), holdout)
+	r.g5commit(map[string]string{holdout.Path: holdout.Code})
+	r.cluster.script(podRuns(proofLog(passCriterion(t, "size_bound", "Testsize_bound"), passCriterion(t, "holdout-2", "TestKeyLog"))))
+	res, err := r.gate()
+	if err != nil || len(res.Findings) != 0 {
+		t.Fatalf("result = %+v, %v; want no finding", res, err)
+	}
+	if c := r.comments(); len(c) != 1 || !strings.Contains(c[0], "1 of 1 criteria met") {
+		t.Errorf("comments = %q, want one that names 1 of 1 criteria met", c)
+	}
+	var ids []string
+	var met []any
+	for _, p := range r.g5proofsOf() {
+		ids, met = append(ids, p["id"].(string)), append(met, p["met"])
+	}
+	if !slices.Equal(ids, []string{"size_bound", "key_log"}) || !slices.Equal(met, []any{true, true}) {
+		t.Errorf("the line's proofs = %v met %v, want size_bound and key_log, both met", ids, met)
+	}
+	if h := r.timelineStep("gate_criteria")["holdouts"]; len(h.([]any)) != 0 {
+		t.Errorf("dry verdicts = %v, want none for an opened hold-out", h)
+	}
+	if rows := r.verdicts("t1"); len(rows) != 1 || rows[0].Criterion != "size_bound" {
+		t.Errorf("verdict rows = %+v, want size_bound alone", rows)
+	}
+}
