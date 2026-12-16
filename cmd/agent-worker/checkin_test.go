@@ -101,6 +101,30 @@ func TestToolEndpointBounds(t *testing.T) {
 	}
 }
 
+// A look's read of a file far over the look's bound sends one byte past
+// it, for factoryd to refuse, and never reads the file whole.
+func TestAnImageReadStopsOneBytePastTheLookBound(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, "repo"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(ws, "repo", "huge.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(64 << 20); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	req := httptest.NewRequest(http.MethodPost, "/image", strings.NewReader(`{"path":"huge.png"}`))
+	req.Header.Set("Authorization", "Bearer session-secret")
+	rec := httptest.NewRecorder()
+	checkinHandler(t, newCheckinServe(ws, nolog)).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.Len() != 8<<20+1 {
+		t.Fatalf("image read = %d, %d bytes; want 200 and 8 MiB + 1 byte of the 64 MiB file", rec.Code, rec.Body.Len())
+	}
+}
+
 func seedCheckinRepo(t *testing.T) string {
 	t.Helper()
 	run := func(args ...string) { gitRun(t, args...) }

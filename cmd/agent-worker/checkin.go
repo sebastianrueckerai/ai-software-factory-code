@@ -321,20 +321,11 @@ func serveRead(authorized func(http.ResponseWriter, *http.Request) bool, read fu
 	}
 }
 
-// image reads the image file at path for a look: PNG, JPEG, WebP or GIF
-// of at most policy.MaxLookBytes.
+// image reads the file at path for a look, at most one byte past
+// policy.MaxLookBytes, so a huge file is never held or sent whole: factoryd
+// refuses its size and its type.
 func (c *checkinServe) image(path string) ([]byte, int, error) {
-	b, status, err := c.read(path, policy.MaxLookBytes, path+" is a directory, not an image file")
-	switch {
-	case err != nil:
-		return nil, status, err
-	case len(b) > policy.MaxLookBytes:
-		return nil, http.StatusRequestEntityTooLarge, errors.New(policy.LookSizeRefusal(path))
-	}
-	if ct := http.DetectContentType(b); !slices.Contains(policy.LookTypes, ct) {
-		return nil, http.StatusUnsupportedMediaType, errors.New(policy.LookTypeRefusal(path, ct))
-	}
-	return b, http.StatusOK, nil
+	return c.read(path, policy.MaxLookBytes, path+" is a directory, not an image file")
 }
 
 // text reads the file at path for a digest: factoryd asked its size first
