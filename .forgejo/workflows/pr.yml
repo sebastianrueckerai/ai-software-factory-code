@@ -102,8 +102,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # No race detector and packages in parallel on a pull request
       # (roadmap 222, item 3): each test package has its own database
-      # (internal/schema/schematest). main and the nightly run keep -race
-      # over the whole suite.
+      # (internal/schema/schematest). main keeps -race over the whole
+      # suite.
       - name: test the affected packages
         if: always()
         run: scripts/pg-test.sh go test -timeout 30m ${{ steps.select.outputs.pkgs || './...' }}

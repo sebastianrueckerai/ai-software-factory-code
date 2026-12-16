@@ -525,8 +525,8 @@ func TestDockerfileFetchesAreBoundedAndQuiet(t *testing.T) {
 	}
 }
 
-// The runner's ARG for SOURCE_DATE_EPOCH carries a number as default. The image check and
-// the nightly build the runner without passing it, and useradd dates /etc/shadow by it.
+// The runner's ARG for SOURCE_DATE_EPOCH carries a number as default. pr.yml's image check
+// builds the runner without passing it, and useradd dates /etc/shadow by it.
 func TestRunnerEpochHasADefault(t *testing.T) {
 	stages := parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.runner"))
 	final := stages[len(stages)-1]

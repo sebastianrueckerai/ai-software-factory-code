@@ -16,7 +16,7 @@ func TestAScheduledRunIsNotMainsCI(t *testing.T) {
 	w.F.Edit(func() { night.TriggerEvent = "schedule" })
 	w.Polls(2)
 	if p, ok := w.Pause(); ok || len(w.Issues()) != 0 {
-		t.Fatalf("pause %+v (%v), %d issues; want none: the red run is the nightly schedule", p, ok, len(w.Issues()))
+		t.Fatalf("pause %+v (%v), %d issues; want none: the red run is a scheduled run", p, ok, len(w.Issues()))
 	}
 }
 

@@ -448,7 +448,7 @@ func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 	}
 }
 
-// Each job of main's CI and of the nightly run that runs go is bounded in
+// Each job of main's CI that runs go is bounded in
 // memory under the runner pod's limit, so a job past its bound dies at once
 // where an unbounded one sat at the pod's limit and stalled the node
 // (2026-12-11): a test container by --memory, the race runs with go at four
@@ -463,7 +463,7 @@ func TestMainJobsAreBoundedInMemory(t *testing.T) {
 		return string(raw)
 	}
 	dockerRun := regexp.MustCompile(`docker run (?:.*\\\n)*.*`)
-	for _, f := range []string{"../.forgejo/workflows/ci.yml", "../.forgejo/workflows/nightly.yml"} {
+	for _, f := range []string{"../.forgejo/workflows/ci.yml"} {
 		raceRuns := 0
 		for _, run := range dockerRun.FindAllString(read(f), -1) {
 			if !strings.Contains(run, "go test") {
@@ -620,16 +620,14 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	}
 }
 
-// main's CI and the nightly run share the queue ci-main, so the runner pod
-// never holds two race-detector runs of the whole suite at once.
-func TestMainAndTheNightlyShareOneQueue(t *testing.T) {
-	for _, f := range []string{"../.forgejo/workflows/ci.yml", "../.forgejo/workflows/nightly.yml"} {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(b), "concurrency:\n  group: ci-main\n  cancel-in-progress: false\n") {
-			t.Errorf("%s runs outside the queue ci-main", f)
-		}
+// main's CI runs in the queue ci-main, so the runner pod never holds two
+// race-detector runs of the whole suite at once.
+func TestMainRunsInOneQueue(t *testing.T) {
+	b, err := os.ReadFile("../.forgejo/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "concurrency:\n  group: ci-main\n  cancel-in-progress: false\n") {
+		t.Error("ci.yml runs outside the queue ci-main")
 	}
 }
