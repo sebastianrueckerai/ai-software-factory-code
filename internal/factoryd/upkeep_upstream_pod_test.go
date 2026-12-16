@@ -129,10 +129,13 @@ func TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial(t *testing.T) {
 		// the go that built this test, which go.mod's go line admits
 		"PATH=" + bin + string(os.PathListSeparator) + filepath.Join(runtime.GOROOT(), "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME=" + home, "TMPDIR=" + t.TempDir(), "GOMODCACHE=" + filepath.Join(home, "mod"),
-		"GOPROXY=https://proxy.golang.org,direct", "GOSUMDB=sum.golang.org",
-		"UPSTREAM_STORE=" + storeHost + "/upstream", "REGISTRY_USER=u", "REGISTRY_PASSWORD=p",
+		"REGISTRY_USER=u", "REGISTRY_PASSWORD=p",
 		"HTTPS_PROXY=" + proxy.URL, "https_proxy=" + proxy.URL, "HTTP_PROXY=" + proxy.URL, "http_proxy=" + proxy.URL,
 		"NO_PROXY=", "no_proxy=",
+	}
+	for _, e := range upstreamEnv(storeHost) {
+		m := e.(map[string]any)
+		env = append(env, m["name"].(string)+"="+m["value"].(string))
 	}
 	for _, script := range upstreamScripts {
 		path, err := filepath.Abs(filepath.Join("..", "..", script))

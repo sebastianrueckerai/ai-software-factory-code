@@ -213,6 +213,18 @@ type UpstreamPod struct {
 	tokenSwept time.Time
 }
 
+// upstreamEnv is the copy pod's env: the store, and the public module
+// proxy and checksum database its egress admits for the go-modules
+// tarball, in place of the runner image's module proxy, which admits no
+// copy pod.
+func upstreamEnv(storeHost string) []any {
+	return []any{
+		map[string]any{"name": "UPSTREAM_STORE", "value": storeHost + "/" + upstreamOrg},
+		map[string]any{"name": "GOPROXY", "value": "https://proxy.golang.org"},
+		map[string]any{"name": "GOSUMDB", "value": "sum.golang.org"},
+	}
+}
+
 // Copy runs the pod over files, each path of upstreamHeadFiles and
 // upstreamScripts with its bytes, and returns the findings: each line a
 // script could not copy, as it printed it, and each line whose host the
@@ -229,7 +241,7 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 	}
 	var got []string
 	job := podRun{pod: upstreamPodName, container: "copy", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: upstreamProgram, files: files,
-		login: &podLogin{user: UpstreamUser, prefix: upstreamTokenPrefix, scopes: []string{"write:package"}}, egress: upstreamEgressSpec(u.StoreHost), env: []any{map[string]any{"name": "UPSTREAM_STORE", "value": u.StoreHost + "/" + upstreamOrg}},
+		login: &podLogin{user: UpstreamUser, prefix: upstreamTokenPrefix, scopes: []string{"write:package"}}, egress: upstreamEgressSpec(u.StoreHost), env: upstreamEnv(u.StoreHost),
 		deadline: upstreamDeadline}
 	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
 		tail, err := u.Kube.PodLogTail(ctx, ns, upstreamPodName, upstreamTailLines)

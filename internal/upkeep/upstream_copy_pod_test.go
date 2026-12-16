@@ -104,7 +104,9 @@ func TestTheCopyPodRunsMainsScriptsOverTheHeadsFilesInTheRunnerImage(t *testing.
 	if runs := regexp.MustCompile(`(?m)^(bash|sh|make|\./)\S*\s+\S+`).FindAllString(program, -1); !slices.Equal(runs, []string{"bash scripts/upstream-copy", "bash scripts/upstream-files"}) {
 		t.Errorf("the program runs %q, want main's two scripts alone", runs)
 	}
-	if want := `[{"name":"UPSTREAM_STORE","value":"store.example/upstream"}]`; upstreamJSON(c["env"]) != want {
+	// go reaches the public module proxy the egress admits, not the runner
+	// image's Athens
+	if want := `[{"name":"UPSTREAM_STORE","value":"store.example/upstream"},{"name":"GOPROXY","value":"https://proxy.golang.org"},{"name":"GOSUMDB","value":"sum.golang.org"}]`; upstreamJSON(c["env"]) != want {
 		t.Errorf("env = %s, want %s alone: the token is a file", upstreamJSON(c["env"]), want)
 	}
 	res := c["resources"].(map[string]any)["limits"].(map[string]any)

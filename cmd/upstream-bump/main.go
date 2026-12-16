@@ -4,8 +4,10 @@ package main
 // it moves the pins of the repository in its directory to the newest release
 // of their lines (internal/bump; the plugin's npm packages cross-spawn,
 // effect, toml and zod, unit plugin-npm, by overrides in its package.json,
-// over the npm registry), then the plugin's lockfile by `npm install
-// --package-lock-only --ignore-scripts`: no code of a dependency runs. list
+// over the npm registry; go.mod's direct requirements by families, over the
+// Go module proxy), then go.sum by `go mod tidy` when a family moved and
+// the plugin's lockfile by `npm install --package-lock-only
+// --ignore-scripts`: no code of a dependency runs. list
 // writes the move of every unit and prints each unit that moved as one JSON
 // line with its name, from and to. apply writes the move of the named units,
 // every unit when it names none, and prints the pull request's text. The file
@@ -27,6 +29,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,6 +91,11 @@ func run(ctx context.Context, dir string, args []string, refused map[string]stri
 			return 1
 		}
 	}
+	if slices.ContainsFunc(report.Groups, func(m bump.Move) bool { return len(m.Modules) > 0 }) {
+		if err := cmd(ctx, dir, "go", "mod", "tidy"); err != nil {
+			report.Failed = append(report.Failed, err.Error())
+		}
+	}
 	if _, ok := changed["opencode-plugin/package.json"]; ok {
 		if err := cmd(ctx, filepath.Join(dir, "opencode-plugin"), "npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
 			report.Failed = append(report.Failed, err.Error())
@@ -110,11 +118,19 @@ func run(ctx context.Context, dir string, args []string, refused map[string]stri
 
 // listLine is unit m's line of the list: its name, from and to, and the
 // packages it moves as OSV names them. Group go moves go.mod's toolchain,
-// so the Go standard library.
+// so the Go standard library, and a family of go.mod's libraries its
+// modules.
 func listLine(m bump.Move) map[string]any {
 	line := map[string]any{"name": m.Group, "from": m.From, "to": m.To}
 	if m.Group == bump.GoGroup {
 		line["packages"] = []map[string]string{{"ecosystem": "Go", "name": "stdlib"}}
+	}
+	if len(m.Modules) > 0 {
+		pkgs := make([]map[string]string, len(m.Modules))
+		for i, p := range m.Modules {
+			pkgs[i] = map[string]string{"ecosystem": "Go", "name": p}
+		}
+		line["packages"] = pkgs
 	}
 	if m.Group == bump.PluginNPMGroup {
 		pkgs := make([]map[string]string, len(bump.PluginNpmPkgs))

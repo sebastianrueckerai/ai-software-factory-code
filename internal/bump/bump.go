@@ -16,7 +16,8 @@ import (
 
 // Files are the repository's files a bump reads and writes: the two lists,
 // the Dockerfiles, go.mod and go.sum and the plugin's package files. go.sum
-// and the lockfile move by go and npm (cmd/upstream-bump), the rest by Bump.
+// and the lockfile move by go mod tidy and npm (cmd/upstream-bump), the
+// rest by Bump.
 var Files = slices.Concat(PinFiles, []string{"go.mod", "go.sum", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"})
 
 // PinFiles are the files whose lines are pins: the two lists and the
@@ -57,13 +58,16 @@ type Report struct {
 	Groups []Move `json:"groups,omitempty"`
 }
 
-// Move is one group's move: the group's key (group.key or PostgreSQL), and the version its first line stood at and moved to. A
-// group that kept its tag and took a new digest moved from a version to
-// the same version.
+// Move is one group's move: the group's key (group.key, PostgreSQL or a
+// family of go.mod's libraries), and the version its first line stood at
+// and moved to; a family's is its shortest moved path's. A group that kept
+// its tag and took a new digest moved from a version to the same version.
+// Modules are a family's module paths.
 type Move struct {
-	Group string `json:"group"`
-	From  string `json:"from"`
-	To    string `json:"to"`
+	Group   string   `json:"group"`
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Modules []string `json:"modules,omitempty"`
 }
 
 // PostgreSQL is the key of the move outside the lists: the PostgreSQL
@@ -142,6 +146,7 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 	if moves(GoGroup) {
 		p.goMod()
 	}
+	p.goLibraries(moves)
 	p.plugin()
 	if moves(PluginNPMGroup) {
 		p.pluginNPM()
