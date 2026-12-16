@@ -762,6 +762,16 @@ spec:
         # waits for the work lock is ready and answers 503 with Retry-After
         # to every request but the probes
         readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 1}
+        # the boot waits out an outage of the store, of the configuration
+        # tree or of Temporal before it listens: its retried steps share
+        # one wait of up to 10 minutes (bootWait in cmd/factoryd), and
+        # liveness probes a container from its first second: without this
+        # gate three refused connections, 30s, kill the waiting boot and
+        # restart the outage away. 130 tries every 5s cover that one wait
+        # and the margin of its last try; the steps' waits added up would
+        # outrun them. /readyz, as liveness below: a factoryd that waits
+        # for the work lock answers nothing else
+        startupProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5, failureThreshold: 130}
         livenessProbe: {httpGet: {path: /readyz, port: http}}
         securityContext:
           runAsNonRoot: true

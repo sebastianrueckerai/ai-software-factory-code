@@ -110,9 +110,9 @@ func (l *PolicyLoader) readFailed(ctx context.Context, what string, err error) e
 }
 
 // Boot makes the stored current version current, then loads the head. It
-// fails only when no valid version exists at all. The stored version is
-// validated again: one written under an older schema or older profiles is
-// not a valid version for this binary.
+// fails at every call while no valid version exists at all. The stored
+// version is validated again: one written under an older schema or older
+// profiles is not a valid version for this binary.
 func (l *PolicyLoader) Boot(ctx context.Context) error {
 	v, ok, err := l.Store.CurrentPolicy(ctx)
 	if err != nil {
@@ -132,10 +132,19 @@ func (l *PolicyLoader) Boot(ctx context.Context) error {
 			l.mu.Unlock()
 		}
 	}
-	if err := l.Load(ctx); err != nil && !ok {
-		return fmt.Errorf("no valid configuration version: %w", err)
+	// judged by what is in force, not by Load's answer: a head Load refused
+	// at an earlier boot answers nil at the next one
+	err = l.Load(ctx)
+	l.mu.Lock()
+	loaded, seen := l.loaded, l.seen
+	l.mu.Unlock()
+	if loaded {
+		return nil
 	}
-	return nil
+	if err == nil {
+		err = fmt.Errorf("commit %s refused", seen)
+	}
+	return fmt.Errorf("no valid configuration version: %w", err)
 }
 
 // Load reads the head commit and records its tree if the commit changed
