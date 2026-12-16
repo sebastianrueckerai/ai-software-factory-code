@@ -3469,7 +3469,7 @@ func (r *flow) AlertPreCheck(ctx context.Context, taskID string) (bool, error) {
 // retried Finish never double-completes and never ends a merged card
 // without its chain. A done end of a card whose pull request merged
 // records its merge commit (cardMerged); one that waits for its chain
-// (endsMerged) runs every step of done and lands in merged, not final and
+// (EndsMerged) runs every step of done and lands in merged, not final and
 // without task_ended: EndCovered ends it at live, CloseMerged at a
 // human's close.
 func (r *flow) Finish(ctx context.Context, taskID, final, reason string) error {
@@ -3518,7 +3518,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 			return err
 		}
 	}
-	if final == "done" && !afterMerge && merged && endsMerged(t, r.cfg.Policy().Tree) {
+	if final == "done" && !afterMerge && merged && EndsMerged(t, r.cfg.Policy().Tree) {
 		state = "merged"
 	}
 	if err := r.store.DeleteLiveSession(ctx, taskID); err != nil {
@@ -3605,11 +3605,11 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	return nil
 }
 
-// endsMerged tells a card that waits for its chain once its pull request
+// EndsMerged tells a card that waits for its chain once its pull request
 // merged: one in a project of tree whose chain runs. A repository no
 // project file names runs no chain. A roll is live when its own rollout
 // says so, before it finishes.
-func endsMerged(t kernel.Task, tree policy.Tree) bool {
+func EndsMerged(t kernel.Task, tree policy.Tree) bool {
 	_, p, ok := tree.ProjectOf(t.Repository)
 	return ok && t.PRNumber > 0 && t.Source != kernel.SourceRoll && p.Chain.Resolved().Mode == policy.ChainModeRun
 }

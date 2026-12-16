@@ -721,3 +721,13 @@ func caseEnded(err error) error {
 	}
 	return err
 }
+
+// askSentence is the ask event's own words: a shaped ask carries its full
+// ask, the rest the question every real asker records.
+func askSentence(e kernel.Event) string {
+	if s, _ := e.Detail["ask"].(string); s != "" {
+		return s
+	}
+	s, _ := e.Detail["question"].(string)
+	return s
+}

@@ -320,8 +320,8 @@ func (s *Store) MergedEvents(ctx context.Context, after int64, limit int) ([]ker
 }
 
 // RoutineRunStore is what a routine's run reads and writes besides the
-// task rows: the runs, the project it files on and the face of the card a
-// scan refaces.
+// task rows: the runs, the project it files on, the face of the card a
+// scan refaces and the newest card the update's held lines filed.
 type RoutineRunStore interface {
 	RoutineStore
 	Project(ctx context.Context, name string) (kernel.Project, bool, error)
@@ -330,6 +330,18 @@ type RoutineRunStore interface {
 	// its live case caseID and stores face on the case's ask row, in one
 	// transaction; ErrNotFound for an unknown card or a case that ended.
 	SetAskFace(ctx context.Context, t kernel.Task, caseID int64, facts, face map[string]any) error
+	// LastQuestion is repository's newest human card whose objective holds
+	// marker, whatever its status, false for none.
+	LastQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
+}
+
+func (s *Store) LastQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error) {
+	cards, err := s.QueryTasks(ctx, `SELECT `+factoryd.TaskColumns+` FROM tasks
+		WHERE repository = $1 AND kind = 'human' AND objective LIKE '%' || $2 || '%' ORDER BY created_at DESC, id DESC LIMIT 1`, repository, marker)
+	if err != nil || len(cards) == 0 {
+		return kernel.Task{}, false, err
+	}
+	return cards[0], true, nil
 }
 
 func (s *Store) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {

@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
@@ -1795,7 +1796,7 @@ func (b *builder) cards() {
 			CreatedAt: since, FinishedAt: b.ago(10 * time.Minute)}})
 	}
 	digest := policy.Routine{Name: "needs-you-digest", Title: "Answer every card that waited in Needs you over a day", Files: policy.FilesHuman, Schedule: []policy.Trigger{{Cron: "0 8 * * 1"}}}
-	b.out = append(b.out, b.filedHuman(GroupCard, "routine for a human", b.next(), kernel.SourceRoutine, factoryd.RoutineDecider(digest.Name, 9, digest.Words()),
+	b.out = append(b.out, b.filedHuman(GroupCard, "routine for a human", b.next(), kernel.SourceRoutine, messenger.RoutineDecider(digest.Name, 9, digest.Words()),
 		factoryd.RoutineQuestion(digest, "Read every card in Needs you older than a day and answer it or close it.", upkeep.RoutineProvenanceLine(digest.Name, 9), true), 2*time.Hour))
 }
 

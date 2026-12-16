@@ -168,7 +168,9 @@ decide which unit lands, and no model works on the update:
   unit as one JSON line: `{"name": ..., "from": ..., "to": ...}`. A line
   may add `packages`, the packages the unit moves as OSV names them, such
   as `[{"ecosystem": "Go", "name": "stdlib"}]`: the daily scan starts
-  `apply` for the unit when it finds a vulnerability in one of them. `apply
+  `apply` for the unit when it finds a vulnerability in one of them. A
+  line with `"held": true` is no unit: a line the update never moves,
+  which stands at `from` while `to` is its newest version. `apply
   <unit>...` writes the move of the named units, of every unit when it
   names none, with the lock files, and prints the pull request's text.
   `egress` lists the hosts both reach on 443, and a `*` stands inside one
@@ -252,7 +254,12 @@ decide which unit lands, and no model works on the update:
   and the local base's Talos disk image take the Talos installer line's
   version, kubectl group kubernetes'. The comment above each of these lines
   names the infra file that holds its pin, or says that the line is the
-  pin. An image's digest is
+  pin. The held lines of the nodes (kind `bootstrap`) and of the runbook's
+  machine that are behind also go to `list` with `"held": true`, and the
+  run files one human card that names them and asks for the update round
+  with a local agent (skill `update-round`): never while that card waits,
+  and at most every 60 days from its filing (`heldCard`,
+  `internal/upkeep/bumppass.go`). An image's digest is
   its linux/amd64 manifest's; a file's sha256 is the program's hash of its
   own download, made only when its version moves, since the store keeps a
   version's first upload. The program keeps every place in step: the list lines,

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // A choice of an escalation row answers its card as the board's buttons do, with no model
@@ -25,7 +26,7 @@ func TestChatAnswerRow(t *testing.T) {
 	inbox, _ := chat.EnsureInbox(ctx, "sf/code", "sebastian")
 	escalation := func(task, text string, choices ...string) string {
 		t.Helper()
-		id, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
+		id, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", messenger.ChatMessage{Role: "assistant", Kind: messenger.MessageEscalation,
 			Content: text, Choices: choices, TaskID: task, Conversation: inbox})
 		if err != nil {
 			t.Fatal(err)
@@ -102,7 +103,7 @@ func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	for _, e := range []struct{ task, text, choice string }{
 		{"t-e", "#13 needs you. The factory's rules let only a human merge this change.", "Merge it"},
 	} {
-		id, err := r.pg.AddChatMessage(ctx, "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
+		id, err := r.pg.AddChatMessage(ctx, "sf/code", "sebastian", messenger.ChatMessage{Role: "assistant", Kind: messenger.MessageEscalation,
 			Content: e.text, Choices: []string{e.choice}, TaskID: e.task, Conversation: inbox, BirthKind: kernel.EventQuestionAsked})
 		if err != nil {
 			t.Fatal(err)
@@ -115,7 +116,7 @@ func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	rows, _ := r.pg.ChatMessages(ctx, "sf/code", "sebastian", inbox, 50)
 	var notes []string
 	for _, m := range rows {
-		if m.Kind == factoryd.MessagePoke {
+		if m.Kind == messenger.MessagePoke {
 			notes = append(notes, m.Content)
 		}
 	}

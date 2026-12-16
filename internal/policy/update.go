@@ -22,7 +22,9 @@ type UpdateFile struct {
 	// add packages, the packages the unit moves as OSV names them, each an
 	// object with the strings ecosystem and name, such as Go and stdlib:
 	// the daily scan starts apply for the unit when it finds a
-	// vulnerability in one. It changes no file the factory keeps: the
+	// vulnerability in one. A line with held true is no unit: a line the
+	// update never moves, at from while to is its newest version, which the
+	// update's held card names. It changes no file the factory keeps: the
 	// factory resets the checkout after it.
 	List []string `yaml:"list"`
 	// Apply moves the units it is given by name, every unit when it is

@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -57,7 +58,8 @@ func bumpTaskID(project, routine string, n int, only string) string {
 // (EventBumpFiled), commits them on the card's branch of the bot's fork,
 // opens the pull request and files its card of source bump, a FactoryPR
 // card (RunState.Bump): its run verifies the pull request and starts no
-// session. A card filed already is answered as it stands (bumpFiled), and
+// session. The combined card's run files the held card first (heldCard),
+// whether a unit moves or not. A card filed already is answered as it stands (bumpFiled), and
 // an update that moves nothing files nothing: Skip says why. With adapt set
 // the card is the adapt card of unit only instead: the same move on its
 // branch, filed as an ordinary card of source adapt, whose sessions change
@@ -86,6 +88,11 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 	l, err := r.updateLookup(ctx, p, base, names)
 	if err != nil {
 		return BumpFiled{}, err
+	}
+	if only == "" {
+		if err := r.heldCard(ctx, p, rt, n, base, l.res.Held); err != nil {
+			return BumpFiled{}, err
+		}
 	}
 	if len(l.moves) == 0 {
 		skip := noMove(l.refused, l.findings)
@@ -377,4 +384,55 @@ func noMove(refused map[string]string, findings []string) string {
 		return "no unit moved"
 	}
 	return "no unit moved. The store lacks these new pins after the copy, so their units stay: " + refusals(refused, findings) + "."
+}
+
+// heldAgain is how long after the filing of a held card the update files
+// the next one, whatever became of it.
+const heldAgain = 60 * 24 * time.Hour
+
+// heldMarker ends the ask of a held card, by which the next run finds it.
+const heldMarker = " the update holds"
+
+// heldCard files a human card on p that names held, the lines the update
+// of main head holds and a human moves by the update round, each behind
+// its newest version. It files none while the last one waits, nor within
+// heldAgain of its filing.
+func (r *Jobs) heldCard(ctx context.Context, p kernel.Project, rt policy.Routine, n int, head string, held []Move) error {
+	if len(held) == 0 {
+		return nil
+	}
+	last, ok, err := r.Routines.LastQuestion(ctx, p.Repository, heldMarker)
+	if err != nil {
+		return err
+	}
+	if ok && (!kernel.Final(last.Status) || time.Since(last.CreatedAt) < heldAgain) {
+		return nil
+	}
+	t, _, err := factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, p.Repo(), heldQuestion(rt, n, head, held), []string{"routine"},
+		kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.Forgejo.BotUser, SHA: head}, messenger.RoutineDecider(rt.Name, n, rt.Words()))
+	if err != nil {
+		return err
+	}
+	log.Printf("routines: %s on %s filed held card %s", rt.Name, p.Name, factoryd.CardIssueOrID(kernel.Event{TaskID: t.ID}, t))
+	return nil
+}
+
+// heldQuestion is the ask of the held card on held at main head. The
+// round runs on the machine that runs the factory, so the card offers no
+// hand-over to an agent.
+func heldQuestion(rt policy.Routine, n int, head string, held []Move) factoryd.HumanQuestion {
+	lines := make([]string, len(held))
+	for i, m := range held {
+		lines[i] = fmt.Sprintf("%s held at %s, newest %s", m.Group, m.From, m.To)
+	}
+	count := textutil.Plural(len(held), "line", "lines")
+	return factoryd.HumanQuestion{
+		Ask: fmt.Sprintf("Start the update round for %s%s", count, heldMarker),
+		Why: "The update never moves a held line, since a fault there breaks the factory's own way to undo a change: a human moves it.",
+		Info: fmt.Sprintf("The update of main %s found newer versions of these held lines:\n- %s\n\n", textutil.ShortSHA(head), strings.Join(lines, "\n- ")) +
+			"Start the update round with a local agent on the machine that runs the factory (skill `update-round`): it moves these lines. " +
+			"The update files this card at most every 60 days.\n\n" + RoutineProvenanceLine(rt.Name, n),
+		Happened: fmt.Sprintf("The update of main %s found newer versions of %s it holds.", textutil.ShortSHA(head), count),
+		Choices:  factoryd.HumanWorkChoices(false),
+	}
 }

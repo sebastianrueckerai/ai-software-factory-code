@@ -599,19 +599,6 @@ const (
 	outlineShown = 100
 )
 
-// wordCut is s cut at a word to n runes and marked "…" when it is longer.
-func wordCut(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	cut := string(r[:n])
-	if i := strings.LastIndex(cut, " "); i > 0 {
-		cut = cut[:i]
-	}
-	return strings.TrimRight(cut, " ,;:.") + "…"
-}
-
 // line is s as one story line: "" when it runs past the bound.
 func line(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
@@ -1516,7 +1503,7 @@ func onward(f Facts, goes string) string {
 // escalate's choice n, numbered from 1; "" for none, or for a choice the
 // face does not offer.
 func agentPick(f Facts, n int) string {
-	if choices := factStrings(f.Case, "choices"); n >= 1 && n <= len(choices) {
+	if choices := FactStrings(f.Case, "choices"); n >= 1 && n <= len(choices) {
 		if key := sayPrefix + strings.TrimSpace(choices[n-1]); slices.Contains(sayKeys(f), key) {
 			return key
 		}
@@ -1530,7 +1517,7 @@ func agentPick(f Facts, n int) string {
 // a button cannot carry, filed before their door checked them, show on no face.
 func sayKeys(f Facts) []string {
 	var out []string
-	for _, c := range factStrings(f.Case, "choices") {
+	for _, c := range FactStrings(f.Case, "choices") {
 		c = strings.TrimSpace(c)
 		if !offerable(c) || len(out) == 3 || slices.ContainsFunc(Vocabulary, func(a Answer) bool { return ChoiceKey(a.Label) == ChoiceKey(c) }) {
 			continue
@@ -1544,7 +1531,9 @@ func sayKeys(f Facts) []string {
 // button.
 func offerable(words string) bool { return len(writingguide.ChoiceFaults(words)) == 0 }
 
-func factStrings(c Case, key string) []string {
+// FactStrings is the case's fact key as a list of strings, stored or read back
+// from JSON.
+func FactStrings(c Case, key string) []string {
 	var out []string
 	switch raw := c.Facts[key].(type) {
 	case []string:
@@ -1592,7 +1581,7 @@ var planQuestionFace = FaceSpec{
 	},
 	Answers: func(f Facts) []string {
 		var out []string
-		for _, c := range factStrings(f.Case, "choices") {
+		for _, c := range FactStrings(f.Case, "choices") {
 			if len(out) < 3 && offerable(c) {
 				out = append(out, planPrefix+c)
 			}
@@ -1646,7 +1635,7 @@ var planConfirmFace = FaceSpec{
 	Story: func(f Facts) Story {
 		if h, ok := holdoutOn(f); ok {
 			return Story{Planned: "An extra promise is one the plan's own list missed, and a test the agent never sees checks it.",
-				Happened: wordCut(strings.Join(strings.Fields("The extra promise: "+endSentence(h.Claim)), " "), StoryMax), Left: "Keeping it adds one more test, which the plan's last card must pass."}
+				Happened: textutil.WordCut(strings.Join(strings.Fields("The extra promise: "+endSentence(h.Claim)), " "), StoryMax), Left: "Keeping it adds one more test, which the plan's last card must pass."}
 		}
 		p, _ := planOn(f)
 		s := Story{Planned: line(firstSentence(strings.TrimSpace(p.Outcome)))}
@@ -1678,7 +1667,7 @@ func holdoutAsk(f Facts, h HoldoutFact) string {
 	const open, end = "Keep the extra promise \u201c", "\u201d?"
 	claim := strings.TrimRight(strings.Join(strings.Fields(h.Claim), " "), ".?! ")
 	room := askMax - utf8.RuneCountInString(open+end) - 1
-	return firstAsk(open+claim+"\u201d for "+askedPlan(f)+"?", open+wordCut(claim, room)+end, "Keep this extra promise for "+askedPlan(f)+"?")
+	return firstAsk(open+claim+"\u201d for "+askedPlan(f)+"?", open+textutil.WordCut(claim, room)+end, "Keep this extra promise for "+askedPlan(f)+"?")
 }
 
 // planConfirmWhy is why a plan's confirmation asks: on its row, which the
@@ -1858,7 +1847,7 @@ func checksLine(f Facts) string {
 	case "green":
 		return "The checks are green."
 	case "red":
-		if failed := factStrings(f.Case, "failed_checks"); len(failed) > 0 {
+		if failed := FactStrings(f.Case, "failed_checks"); len(failed) > 0 {
 			return cmp.Or(line("The checks are red: "+textutil.AndList(failed)+" failed."), "The checks are red.")
 		}
 		return "The checks are red."
@@ -1907,7 +1896,7 @@ func OnOpen(c Case, open, unchecked []string, of int) Case {
 }
 
 // promisesOpen are the promises request f asks about still open (OnOpen).
-func promisesOpen(f Facts) []string { return factStrings(f.Case, "open") }
+func promisesOpen(f Facts) []string { return FactStrings(f.Case, "open") }
 
 // RunFact is the newest run of a plan's tests a human asked for: its
 // outcome (asked, started, ran, cut, no_room), who asked, when it was
@@ -2067,7 +2056,7 @@ func untilSettled(n int) string {
 // run of the tests a human asked for, or that no test exists for it.
 var criteriaFace = FaceSpec{
 	Ask: func(f Facts) string {
-		open, unchecked := len(promisesOpen(f)), len(factStrings(f.Case, "unchecked"))
+		open, unchecked := len(promisesOpen(f)), len(FactStrings(f.Case, "unchecked"))
 		of, _ := ToInt(f.Case.Facts["of"])
 		if f.ApprovalKind != ApprovalCriteriaRerun {
 			// a gap's promises with no result are not met either
@@ -2165,18 +2154,18 @@ var heldPlanFace = FaceSpec{
 		if dropsNone(f) {
 			return firstAsk(fmt.Sprintf("Close %s now?", askedPlan(f)), "Close this plan now?")
 		}
-		n := textutil.Plural(len(factStrings(f.Case, "open")), "open promise", "open promises")
+		n := textutil.Plural(len(FactStrings(f.Case, "open")), "open promise", "open promises")
 		return firstAsk(fmt.Sprintf("Close %s and drop its %s?", askedPlan(f), n), fmt.Sprintf("Close this plan and drop its %s?", n))
 	},
 	Why: fixed("Until it closes, the plan holds production deploys."),
 	Story: func(f Facts) Story {
-		promises := slices.Clone(factStrings(f.Case, "promises"))
+		promises := slices.Clone(FactStrings(f.Case, "promises"))
 		for i, p := range promises {
 			promises[i] = endSentence(p)
 		}
 		s := Story{Planned: cmp.Or(line("The plan promised: "+strings.Join(promises, " ")), "The plan's open promises stand in its full brief."),
 			Happened: "A human closed the plan while these promises were open."}
-		switch met, open := len(factStrings(f.Case, "met_on_main")), len(factStrings(f.Case, "open")); {
+		switch met, open := len(FactStrings(f.Case, "met_on_main")), len(FactStrings(f.Case, "open")); {
 		case met > 0 && met == open:
 			s.Left = "The last run of the plan's tests on main met all of them, so closing drops none."
 		case met > 0:
@@ -2195,8 +2184,8 @@ var heldPlanFace = FaceSpec{
 // dropsNone says the close of the held plan on f drops no promise: the
 // last run of its tests on main met every open one.
 func dropsNone(f Facts) bool {
-	met := len(factStrings(f.Case, "met_on_main"))
-	return met > 0 && met == len(factStrings(f.Case, "open"))
+	met := len(FactStrings(f.Case, "met_on_main"))
+	return met > 0 && met == len(FactStrings(f.Case, "open"))
 }
 
 // HeldPlanComment is the words on the issue of plan t, held with its open
@@ -2207,7 +2196,7 @@ func dropsNone(f Facts) bool {
 func HeldPlanComment(c Case, t kernel.Task) string {
 	face := FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: t, Case: c})
 	happened := strings.TrimSuffix(face.Story.Happened, ".") + ":"
-	for _, p := range factStrings(c, "promises") {
+	for _, p := range FactStrings(c, "promises") {
 		happened += "\n- " + endSentence(p)
 	}
 	answers := "The answers on the board:"
@@ -2601,7 +2590,7 @@ func flagFaces() map[string]FaceSpec {
 // judgedFact is the fact of the flag proof_cannot_pass: how many tests of
 // the plan its cards cannot make pass.
 func judgedFact(f Facts) string {
-	if n := len(factStrings(f.Case, "promises")); n > 1 {
+	if n := len(FactStrings(f.Case, "promises")); n > 1 {
 		return fmt.Sprintf("The plan's cards cannot make %d of its tests pass.", n)
 	}
 	return "The plan's cards cannot make one of its tests pass."
@@ -2617,13 +2606,13 @@ func judgedStory(f Facts) Story {
 
 // judgedLines is part key of the judgment's facts as one story line.
 func judgedLines(f Facts, key string) string {
-	return line(wordCut(strings.Join(factStrings(f.Case, key), " "), StoryMax))
+	return line(textutil.WordCut(strings.Join(FactStrings(f.Case, key), " "), StoryMax))
 }
 
 // judgedView is the review model's recommendations on the proofs its
 // plan's cards cannot make pass, a view that leads no answer.
 func judgedView(f Facts) (string, string, string) {
-	return "", "the review model", strings.Join(factStrings(f.Case, "recommendations"), " ")
+	return "", "the review model", strings.Join(FactStrings(f.Case, "recommendations"), " ")
 }
 
 // budgetMoved is the budget flag's fact: what the card's budget reads and

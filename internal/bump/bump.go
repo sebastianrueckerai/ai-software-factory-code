@@ -44,6 +44,12 @@ type Report struct {
 	Held []string `json:"held,omitempty"`
 	// HeldKept counts the held lines with none.
 	HeldKept int `json:"held_kept,omitempty"`
+	// Behind names each held line a human moves by the update round whose
+	// maker has a newer version: its name, the version it holds and the
+	// newest. The round moves the nodes' and the local base's images, the
+	// held lines of kind bootstrap, and the held lines of
+	// upstream-files.txt, the tools of the machine that runs the round.
+	Behind []Move `json:"behind,omitempty"`
 	// Waiting names each group whose members do not all have the newest
 	// version that one member has: the group, that version and the members
 	// that lack it.
@@ -621,7 +627,7 @@ func (p *pass) held(m member) {
 			p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
 			return
 		case newest != tag:
-			p.report.Held = append(p.report.Held, fmt.Sprintf("%s held at %s, newest %s", name, tag, newest))
+			p.behind(m, name, tag, newest)
 			return
 		}
 		if _, ok := parseVersion(tag, release); !ok && digest != "" {
@@ -631,12 +637,22 @@ func (p *pass) held(m member) {
 				p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
 				return
 			case now != digest:
-				p.report.Held = append(p.report.Held, fmt.Sprintf("%s:%s held at %s, newest %s", name, tag, digest, now))
+				p.behind(m, name+":"+tag, digest, now)
 				return
 			}
 		}
 	}
 	p.report.HeldKept++
+}
+
+// behind names held member m, name in the text, as held at from while
+// newest is its maker's newest, and adds it to Behind when the update
+// round moves it.
+func (p *pass) behind(m member, name, from, newest string) {
+	p.report.Held = append(p.report.Held, fmt.Sprintf("%s held at %s, newest %s", name, from, newest))
+	if m.rule() == pins.RuleHold && (m.file != nil || m.img.Kind == "bootstrap") {
+		p.report.Behind = append(p.report.Behind, Move{Group: name, From: from, To: newest})
+	}
 }
 
 var (

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -117,7 +118,7 @@ func (t *turn) activeThreads() (string, error) {
 	}
 	var b strings.Builder
 	for _, th := range list {
-		if th.Inbox || th.State != factoryd.ThreadActive || th.Messages == 0 {
+		if th.Inbox || th.State != messenger.ThreadActive || th.Messages == 0 {
 			continue
 		}
 		if th.Login == t.a.s.user && th.Number == t.conv {

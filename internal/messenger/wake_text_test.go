@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // The marks and the cursor are rows, so a restart changes nothing: what one
@@ -20,7 +20,7 @@ func TestTheMarksSurviveARestart(t *testing.T) {
 		t.Fatalf("%d wakes, want the one before the restart", len(calls))
 	}
 	second := &wakeStarter{}
-	w2 := &factoryd.Waker{Store: r.s, Start: second, Now: r.w.Now, Current: r.w.Current}
+	w2 := &messenger.Waker{Store: r.s, Start: second, Now: r.w.Now, Current: r.w.Current}
 	r.advance(11 * time.Second)
 	if err := w2.Pass(t.Context()); err != nil {
 		t.Fatal(err)

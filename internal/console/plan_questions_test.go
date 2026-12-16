@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -114,16 +115,16 @@ func TestAPlanAnswerIsTheHumansOnlyOnTheLineTheyTyped(t *testing.T) {
 				t.Fatal(err)
 			}
 			trn.conv = conv
-			add := func(m factoryd.ChatMessage) {
+			add := func(m messenger.ChatMessage) {
 				m.Conversation = conv
 				if _, err := r.pg.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
 					t.Fatal(err)
 				}
 			}
-			add(factoryd.ChatMessage{Role: "user", Content: "hello"})
-			add(factoryd.ChatMessage{Role: "assistant", Content: "Hello."})
-			wake := factoryd.ChatMessage{Role: "user", Content: "The timer you set on #20 is due.", Queued: true, BirthKind: c.birth}
-			human := factoryd.ChatMessage{Role: "user", Content: "confirm it: the plan matches", Queued: c.absorbed == 1 || c.absorbed == 2}
+			add(messenger.ChatMessage{Role: "user", Content: "hello"})
+			add(messenger.ChatMessage{Role: "assistant", Content: "Hello."})
+			wake := messenger.ChatMessage{Role: "user", Content: "The timer you set on #20 is due.", Queued: true, BirthKind: c.birth}
+			human := messenger.ChatMessage{Role: "user", Content: "confirm it: the plan matches", Queued: c.absorbed == 1 || c.absorbed == 2}
 			switch c.absorbed {
 			case 0:
 				add(human)
@@ -137,20 +138,20 @@ func TestAPlanAnswerIsTheHumansOnlyOnTheLineTheyTyped(t *testing.T) {
 				trn.landUnread()
 			case 3:
 				add(human)
-				add(factoryd.ChatMessage{Role: "user", Content: "and what about #12?", Queued: true})
+				add(messenger.ChatMessage{Role: "user", Content: "and what about #12?", Queued: true})
 				trn.landUnread()
 			case 4:
 				add(human)
 				trn.a.wake = true
 			case 5:
-				add(factoryd.ChatMessage{Role: "user", Content: "yes, confirm", Queued: true})
+				add(messenger.ChatMessage{Role: "user", Content: "yes, confirm", Queued: true})
 				trn.landUnread()
 			case 6:
 				add(human)
-				add(factoryd.ChatMessage{Role: "user", Content: "yes, confirm"})
+				add(messenger.ChatMessage{Role: "user", Content: "yes, confirm"})
 			}
 			rows, _ := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 50)
-			if i := slices.IndexFunc(rows, func(m factoryd.ChatMessage) bool { return m.Content == human.Content }); i >= 0 {
+			if i := slices.IndexFunc(rows, func(m messenger.ChatMessage) bool { return m.Content == human.Content }); i >= 0 {
 				trn.line = rows[i].ID
 			}
 			if c.absorbed == 6 {

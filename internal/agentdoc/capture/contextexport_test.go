@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -37,7 +38,7 @@ func newContextSeed(t *testing.T, objective string) *capture.FixtureExporter {
 		IssueNumber: 1777, Track: "direct", Source: "webhook", Author: "poster", CreatedAt: fixtureAt(0), Objective: objective}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	return &capture.FixtureExporter{Store: s, Chat: s, Objects: objects, Scrub: redact.New(),
+	return &capture.FixtureExporter{Store: s, Chat: &messenger.Store{PGStore: s}, Objects: objects, Scrub: redact.New(),
 		Policy: contextPolicy(), Now: func() time.Time { return fixtureAt(60) }}
 }
 

@@ -61,3 +61,26 @@ func Clip(s string, n int) string {
 	}
 	return string(r[:n])
 }
+
+// WordCut is s cut at a word to n runes and marked "…" when it is longer.
+func WordCut(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	cut := string(r[:n])
+	if i := strings.LastIndex(cut, " "); i > 0 {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(cut, " ,;:.") + "…"
+}
+
+// Sentence is s trimmed and ending in a full stop, unless it ends in one
+// or another stop of its own.
+func Sentence(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.HasSuffix(s, ".") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "?") {
+		return s
+	}
+	return s + "."
+}

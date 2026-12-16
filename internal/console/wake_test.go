@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -105,7 +105,7 @@ type wakeCall struct {
 // false on his own thread 1, at autonomous under merge rule rule, the
 // model answering replies, and answers the rig, its chat and the turn's
 // stored tool calls.
-func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies ...[]string) (*rig, *factoryd.PGStore, []wakeCall) {
+func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies ...[]string) (*rig, *messenger.Store, []wakeCall) {
 	t.Helper()
 	rigStores.Delete(t.Name()) // each wake starts on an emptied store
 	r, chat, g := newChatRig(t)
@@ -118,7 +118,7 @@ func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies 
 		t.Fatal(err)
 	}
 	if !inbox {
-		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Role: "user", Content: "what is open?", Conversation: 1}); err != nil {
+		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", messenger.ChatMessage{Role: "user", Content: "what is open?", Conversation: 1}); err != nil {
 			t.Fatal(err)
 		}
 		conv = 1
@@ -147,7 +147,7 @@ func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies 
 func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 	const refused = "Refused: A human approves merges on merge rule human: record what you found with `attach_analysis`."
 	merges := []string{call(1, "approve_merge", `{"task_id":"t-m"}`, "deny_merge", `{"task_id":"t-m","action":"reject","note":"The column breaks the index."}`)}
-	pending := func(t *testing.T, r *rig, chat *factoryd.PGStore, want int) {
+	pending := func(t *testing.T, r *rig, chat *messenger.Store, want int) {
 		t.Helper()
 		var proposals int
 		r.sql(t, `SELECT count(*) FROM chat_proposals`, &proposals)

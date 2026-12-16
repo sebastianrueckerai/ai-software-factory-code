@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // The naming call (roadmap 304): a thread's first message names the
@@ -28,7 +28,7 @@ const titleQuotes = "\"'`*“”„‚«»"
 // repository, whose first message's text is first, on chat task taskID's
 // account.
 func (c *Console) nameThread(ctx context.Context, repository, login string, n int64, taskID, first string) {
-	if factoryd.ThreadTitle(first) == "" {
+	if messenger.ThreadTitle(first) == "" {
 		return
 	}
 	answer, err := c.cfg.Operator.Title(ctx, taskID, repository+":"+login+":"+strconv.FormatInt(n, 10), first)
@@ -37,7 +37,7 @@ func (c *Console) nameThread(ctx context.Context, repository, login string, n in
 		return
 	}
 	if title := cleanTitle(answer, titleMax); title != "" {
-		if _, err := c.cfg.Chat.ModelTitle(ctx, repository, login, n, title, factoryd.ThreadTitle(first)); err != nil {
+		if _, err := c.cfg.Chat.ModelTitle(ctx, repository, login, n, title, messenger.ThreadTitle(first)); err != nil {
 			log.Printf("console: the title of %s's thread %d on %s: %v", login, n, repository, err)
 		}
 	}

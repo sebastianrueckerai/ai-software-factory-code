@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -629,7 +630,7 @@ func (l *fakeLedger) CurrentPolicy(context.Context) (policy.Version, bool, error
 type rig struct {
 	t         *testing.T
 	c         *Console
-	pg        *factoryd.PGStore
+	pg        *messenger.Store
 	fg        *fakeForgejo
 	writers   *fakeWriters
 	objects   fakeObjects
@@ -753,7 +754,7 @@ func newRig(t *testing.T) *rig {
 		chatToken:   "chat-token",
 		pg:          rigStore(t),
 		t:           t}
-	r.events = rigEvents{PGStore: r.pg, t: t, bus: factoryd.NewEventBus()}
+	r.events = rigEvents{PGStore: r.pg.PGStore, t: t, bus: factoryd.NewEventBus()}
 	r.pg.SetBus(r.events.bus)
 	r.cards(t, reviewedCard())
 	for _, q := range []factoryd.ApprovalRequest{

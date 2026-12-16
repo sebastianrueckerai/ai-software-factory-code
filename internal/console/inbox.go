@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -44,7 +44,7 @@ func (t *turn) inboxText(in toolInput) (string, error) {
 	if err != nil {
 		return "", refuse(http.StatusInternalServerError, "cannot read the threads")
 	}
-	i := slices.IndexFunc(list, func(th factoryd.ChatConversation) bool { return th.Inbox })
+	i := slices.IndexFunc(list, func(th messenger.ChatConversation) bool { return th.Inbox })
 	if i < 0 {
 		return fmt.Sprintf("No inbox exists yet for %s on %s: nothing has poked it.", login, t.p.Name), nil
 	}
@@ -58,9 +58,9 @@ func (t *turn) inboxText(in toolInput) (string, error) {
 		log.Printf("console: the chat stop of %s: %v", t.p.Repository, err)
 	}
 	t.settleRows(ctx, msgs, login, th.SeenUpto, stop)
-	msgs = slices.DeleteFunc(msgs, func(m factoryd.ChatMessage) bool { return m.ID < window && !openAsk(m) })
+	msgs = slices.DeleteFunc(msgs, func(m messenger.ChatMessage) bool { return m.ID < window && !openAsk(m) })
 	paging := in.Before > 0
-	var asks, rest []factoryd.ChatMessage
+	var asks, rest []messenger.ChatMessage
 	for _, m := range slices.Backward(msgs) {
 		if re != nil && !re.MatchString(m.Content) {
 			continue
@@ -111,7 +111,7 @@ func (t *turn) inboxText(in toolInput) (string, error) {
 
 // rowWriter is what wrote row m: the factory's kind of row, a wake
 // turn's note, else its role.
-func rowWriter(m factoryd.ChatMessage) string {
+func rowWriter(m messenger.ChatMessage) string {
 	switch {
 	case m.Kind != "":
 		return m.Kind
@@ -123,7 +123,7 @@ func rowWriter(m factoryd.ChatMessage) string {
 
 // inboxSaid is row m's words on one line; a round of tool calls without
 // words names the tools it called.
-func inboxSaid(m factoryd.ChatMessage) string {
+func inboxSaid(m messenger.ChatMessage) string {
 	said := strings.Join(strings.Fields(m.Content), " ")
 	if said != "" || len(m.ToolCalls) == 0 {
 		return said
@@ -137,12 +137,12 @@ func inboxSaid(m factoryd.ChatMessage) string {
 
 // inboxState is the settle state of a row settleRows stamps, as the page
 // shows it: open, or its reason line; other rows carry none.
-func inboxState(m factoryd.ChatMessage) string {
+func inboxState(m messenger.ChatMessage) string {
 	switch {
-	case m.Kind != factoryd.MessagePoke && m.Kind != factoryd.MessageEscalation && m.Kind != factoryd.MessageAsk && !fundRow(m):
+	case m.Kind != messenger.MessagePoke && m.Kind != messenger.MessageEscalation && m.Kind != messenger.MessageAsk && !fundRow(m):
 		return ""
 	case !m.Settled:
 		return " (open)"
 	}
-	return " (" + factoryd.SettleLine(cmp.Or(m.Reason, "settled"), m.SettledAt) + ")"
+	return " (" + messenger.SettleLine(cmp.Or(m.Reason, "settled"), m.SettledAt) + ")"
 }

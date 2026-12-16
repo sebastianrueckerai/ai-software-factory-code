@@ -2411,7 +2411,7 @@ func InfoRequestRow(t kernel.Task, f CaseFacts, reason string, words *AskFacts, 
 // sanitised as every agent text, since a press posts one as the human's
 // answer.
 func (r *ladder) fencedChoices(t kernel.Task, c Case) Case {
-	raw := factStrings(c, "choices")
+	raw := FactStrings(c, "choices")
 	if len(raw) == 0 {
 		return c
 	}

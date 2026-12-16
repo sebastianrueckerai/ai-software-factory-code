@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -301,7 +302,7 @@ func (t *turn) capturePool(in toolInput) error {
 	if in.Action == poolTopUp && from+cents > poolMaxCents {
 		return refuse(http.StatusBadRequest, fmt.Sprintf("a top-up over the pool of %s does not fit: propose a set of the target instead", path))
 	}
-	t.pool = &factoryd.PoolCapture{Action: in.Action, Reason: in.Reason, Source: blob, From: from, EUR: in.EUR}
+	t.pool = &messenger.PoolCapture{Action: in.Action, Reason: in.Reason, Source: blob, From: from, EUR: in.EUR}
 	return nil
 }
 
@@ -333,7 +334,7 @@ func (t *turn) readmit(tool string) error {
 // read, no replay, and no second call inside apply or runTool. The
 // guarded writer's own guard answers the stale source; its refusals are
 // the press's typed outcome.
-func (t *turn) poolPress(p factoryd.ChatProposal, fix *poolCorrection) poolPress {
+func (t *turn) poolPress(p messenger.ChatProposal, fix *poolCorrection) poolPress {
 	eur := p.Pool.EUR
 	if fix != nil {
 		eur = fix.eur
@@ -361,7 +362,7 @@ func (t *turn) poolWords(res poolResult) string {
 // the applied line of the write that happened before the stream opened,
 // the row in the conversation naming the member who pressed, and done.
 // Nothing writes here.
-func (t *turn) poolLanded(p factoryd.ChatProposal, fix *poolCorrection, pr poolPress) {
+func (t *turn) poolLanded(p messenger.ChatProposal, fix *poolCorrection, pr poolPress) {
 	t.a.decider = "member"
 	start := time.Now()
 	args := string(p.Args)
@@ -371,7 +372,7 @@ func (t *turn) poolLanded(p factoryd.ChatProposal, fix *poolCorrection, pr poolP
 		}
 	}
 	t.freshRead = time.Now()
-	if _, ok := t.save(factoryd.ChatMessage{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{
+	if _, ok := t.save(messenger.ChatMessage{Role: "assistant", ToolCalls: []messenger.ChatToolCall{
 		{ID: "do-" + p.Token[:12], Name: p.Tool, Arguments: args, Result: pr.words + noUndoSentence, At: start,
 			Ms: time.Since(start).Milliseconds(), ReadAt: t.freshRead}}}); !ok {
 		return

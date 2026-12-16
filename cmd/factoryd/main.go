@@ -41,6 +41,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -131,6 +132,7 @@ func main() {
 	}
 	timeline := &factoryd.Timeline{Objects: objects, Metrics: meters, Events: store, Store: store}
 	projectsStore := &projects.Store{PGStore: store}
+	messengerStore := &messenger.Store{PGStore: store}
 	configAlarm := &projects.ConfigAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Metrics: meters, Timeline: timeline}
 	// a ladder model outside the coder class would be refused mid-task
 	configSource := &forge.ConfigTree{Forgejo: forgejo, Token: forgejo.Seeded[policy.SecretConfig], Repo: configRepo, Branch: "main", Dir: configDir}
@@ -641,37 +643,37 @@ func main() {
 	publicURL := daemonURL("CONSOLE_PUBLIC_URL")
 	lists := consoleWriters(store, forgejo.Writers, kubeClient.Namespace(), time.Now)
 	var messengers *console.Messengers
-	var telegram *factoryd.Telegram
-	var discord *factoryd.Discord
+	var telegram *messenger.Telegram
+	var discord *messenger.Discord
 	if key := telegramKey; key != "" {
-		telegram = &factoryd.Telegram{Token: key, PublicURL: publicURL, Store: store}
+		telegram = &messenger.Telegram{Token: key, PublicURL: publicURL, Store: messengerStore}
 		begin.Do(func() {
 			if err := telegram.Boot(ctx, publicURL); err != nil {
 				log.Printf("messengers: telegram boot: %v", err)
 			}
 		})
-		messengers = &console.Messengers{Secret: factoryd.TelegramSecret(key), Update: telegram.Update,
-			Store: store, TelegramName: telegram.Name}
+		messengers = &console.Messengers{Secret: messenger.TelegramSecret(key), Update: telegram.Update,
+			Store: messengerStore, TelegramName: telegram.Name}
 	}
 	if id, secret, token := env("DISCORD_CLIENT_ID", ""), discordSecret, discordToken; id != "" || secret != "" || token != "" {
 		if id == "" || secret == "" || token == "" {
 			log.Print("messengers: discord needs DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET and DISCORD_BOT_TOKEN together")
 		} else {
 			if messengers == nil {
-				messengers = &console.Messengers{Store: store}
+				messengers = &console.Messengers{Store: messengerStore}
 			}
-			discord = &factoryd.Discord{ClientID: id, ClientSecret: secret, BotToken: token,
-				PublicURL: publicURL, Store: store}
+			discord = &messenger.Discord{ClientID: id, ClientSecret: secret, BotToken: token,
+				PublicURL: publicURL, Store: messengerStore}
 			messengers.Discord = &console.DiscordConnect{AuthorizeURL: discord.AuthorizeURL, Connect: discord.Connect}
 		}
 	}
 	if telegram != nil || discord != nil {
-		sender := &factoryd.Sender{Store: store, Telegram: telegram, Discord: discord, PublicURL: publicURL, Writes: webhookIntake.Writes}
+		sender := &messenger.Sender{Store: messengerStore, Telegram: telegram, Discord: discord, PublicURL: publicURL, Writes: webhookIntake.Writes}
 		begin.Go(func() { sender.Loop(ctx, 5*time.Second) })
 	} else {
 		// no venue configured: the panel still shows, naming what is
 		// missing, instead of the console dropping it outright
-		messengers = &console.Messengers{Store: store}
+		messengers = &console.Messengers{Store: messengerStore}
 	}
 	consoleHandler, err := console.New(console.Config{
 		Scrub:            scrub,
@@ -796,7 +798,7 @@ func main() {
 		CaseByID:       store.CaseByID,
 		NewestAskCase:  store.NewestAskCase,
 		GateReserve:    func() float64 { return policyLoader.Current().Document.Limits.GateReserve() },
-		Chat:           store,
+		Chat:           messengerStore,
 		ChatTokens:     store,
 		Notes:          store,
 		Escalate: func(ctx context.Context, repository string, q factoryd.HumanQuestion, by, about string) (int64, error) {
@@ -814,7 +816,7 @@ func main() {
 			t, err := factoryd.EscalateToHumanWith(ctx, store, forgejo, repo, q, by, kernel.Task{Source: kernel.SourceChat}, facts)
 			return t.IssueNumber, err
 		},
-		AttachAnalysis:     store.AttachAnalysis,
+		AttachAnalysis:     messengerStore.AttachAnalysis,
 		HandUpRung2:        runner.HandUpRung2,
 		OpenWakeReply:      runner.OpenWakeReply,
 		ReadWakeReply:      runner.ReadWakeReply,
@@ -850,7 +852,7 @@ func main() {
 		log.Fatalf("console: %v", err)
 	}
 	begin.Go(func() {
-		(&factoryd.Poker{Store: store, Current: policyLoader.Current, Line: consoleHandler}).Loop(ctx, 5*time.Second)
+		(&messenger.Poker{Store: messengerStore, Current: policyLoader.Current, Line: consoleHandler}).Loop(ctx, 5*time.Second)
 	})
 	// the monitor: every board event recomputes its card's flags at once,
 	// and a flag new for its state opens a case
@@ -859,7 +861,7 @@ func main() {
 	// its own on the venue member's inbox; a queue under its refill mark
 	// pulls the roadmap
 	begin.Go(func() {
-		(&factoryd.Waker{Store: store, Current: policyLoader.Current, Start: consoleHandler,
+		(&messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
 			RoadmapHead: consoleHandler.RoadmapHead, Statement: runner.RungTwoStatement, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
 	})
 	// the text of each card that needs a human: one model call each, a pass

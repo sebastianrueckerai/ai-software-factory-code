@@ -2797,7 +2797,7 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q ApprovalReques
 		}
 		of, _ := ToInt(c.Facts["of"])
 		if of == spec.Of && !slices.ContainsFunc([]string{"runnable", "open", "unchecked"}, func(k string) bool {
-			return !slices.Equal(factStrings(c, k), factStrings(now, k))
+			return !slices.Equal(FactStrings(c, k), FactStrings(now, k))
 		}) {
 			continue
 		}

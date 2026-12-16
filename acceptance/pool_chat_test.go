@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -27,7 +27,7 @@ import (
 // and answers the proposal whole: its token, the description it carries
 // and the preview of the change it captured — nothing but the proposal
 // on the stream, nothing written.
-func poolOffer(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, csrf, args string) (string, string, factoryd.PoolPreview) {
+func poolOffer(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, csrf, args string) (string, string, messenger.PoolPreview) {
 	t.Helper()
 	r.Reply([]string{fetchCall(1, "set_pool", args)})
 	code, body := postChat(t, r, path, ck, url.Values{"message": {"please change the pool"}, "csrf": {csrf}})
@@ -46,10 +46,10 @@ func poolOffer(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, csr
 			continue
 		}
 		var p struct {
-			ID          string                `json:"id"`
-			Tool        string                `json:"tool"`
-			Description string                `json:"description"`
-			Pool        *factoryd.PoolPreview `json:"pool"`
+			ID          string                 `json:"id"`
+			Tool        string                 `json:"tool"`
+			Description string                 `json:"description"`
+			Pool        *messenger.PoolPreview `json:"pool"`
 		}
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(e, "proposal ")), &p); err != nil {
 			t.Fatalf("the proposal event %q: %v", e, err)
@@ -60,7 +60,7 @@ func poolOffer(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, csr
 		return p.ID, p.Description, *p.Pool
 	}
 	t.Fatalf("the stream holds no set_pool proposal:\n%v", events)
-	return "", "", factoryd.PoolPreview{}
+	return "", "", messenger.PoolPreview{}
 }
 
 // poolChangedRows answers the pool_changed rows the spine holds.

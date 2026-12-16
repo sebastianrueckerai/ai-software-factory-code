@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -48,10 +49,10 @@ func (c *Console) StartWake(ctx context.Context, project, login string, conversa
 		return fmt.Errorf("read conversation %d: %w", conversation, err)
 	}
 	if !ok {
-		return fmt.Errorf("there is no conversation %d of %s on %s: %w", conversation, login, p.Repository, factoryd.ErrWakeVenueGone)
+		return fmt.Errorf("there is no conversation %d of %s on %s: %w", conversation, login, p.Repository, messenger.ErrWakeVenueGone)
 	}
-	if th.State == factoryd.ThreadArchived {
-		return fmt.Errorf("conversation %d is archived: %w", conversation, factoryd.ErrWakeVenueGone)
+	if th.State == messenger.ThreadArchived {
+		return fmt.Errorf("conversation %d is archived: %w", conversation, messenger.ErrWakeVenueGone)
 	}
 	task, err := c.cfg.Chat.EnsureChatTask(ctx, p.Name, p.Repository, t.cfg.MonthlyEUR, time.Now())
 	if err != nil {
@@ -60,7 +61,7 @@ func (c *Console) StartWake(ctx context.Context, project, login string, conversa
 	if stop, err := c.chatStopOf(ctx, task); err != nil {
 		return fmt.Errorf("the chat's stop: %w", err)
 	} else if stop.stopped {
-		return fmt.Errorf("the chat of %s stands at its judgment budget of %s EUR: %w", p.Name, textutil.EUR(task.BudgetEUR), factoryd.ErrChatUnfunded)
+		return fmt.Errorf("the chat of %s stands at its judgment budget of %s EUR: %w", p.Name, textutil.EUR(task.BudgetEUR), messenger.ErrChatUnfunded)
 	}
 	pos, wait := c.turns.enter(t.key())
 	defer c.turns.leave(t.key())
@@ -71,7 +72,7 @@ func (c *Console) StartWake(ctx context.Context, project, login string, conversa
 			c.books.drop(t.key(), cases)
 		}
 	}()
-	id, err := c.cfg.Chat.AddChatMessage(ctx, p.Repository, login, factoryd.ChatMessage{Role: "user", Content: text,
+	id, err := c.cfg.Chat.AddChatMessage(ctx, p.Repository, login, messenger.ChatMessage{Role: "user", Content: text,
 		Conversation: conversation, Queued: pos > 0, BirthKind: birth, Cards: cards})
 	if err != nil {
 		return fmt.Errorf("store the wake's message: %w", err)
@@ -364,7 +365,7 @@ func (c *Console) answerInChatTurn(ctx context.Context, a actor, t kernel.Task, 
 		return "", refuse(http.StatusInternalServerError, "cannot file the chat's task")
 	}
 	pos, wait := c.turns.enter(tu.key())
-	id, err := c.cfg.Chat.AddChatMessage(ctx, p.Repository, a.s.user, factoryd.ChatMessage{Role: "user",
+	id, err := c.cfg.Chat.AddChatMessage(ctx, p.Repository, a.s.user, messenger.ChatMessage{Role: "user",
 		Content: fmt.Sprintf("About card #%d (%s): %s", t.IssueNumber, t.ID, text), Conversation: conv, Queued: pos > 0,
 		Asks: c.asksQuestion(ctx, task.ID, text)})
 	if err != nil {

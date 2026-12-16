@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -44,7 +44,7 @@ func (t *turn) chatSearch(in toolInput) (string, error) {
 		return "", refuse(http.StatusInternalServerError, "cannot read the threads")
 	}
 	if in.Thread > 0 {
-		var kept []factoryd.ChatConversation
+		var kept []messenger.ChatConversation
 		for _, th := range list {
 			if th.Login == t.a.s.user && th.Number == in.Thread {
 				kept = append(kept, th)

@@ -686,3 +686,29 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 		w.WriteHeader(http.StatusAccepted)
 	}
 }
+
+// deciderLead is DeciderWords at the start of a sentence: a decider's
+// words capitalised, a human's login as it is.
+func deciderLead(actor string) string {
+	if who := DeciderWords(actor); who != actor {
+		return textutil.Capitalize(who)
+	}
+	return actor
+}
+
+// DeciderWords is who decided as a human reads it: the factory, the
+// check-in, the factory agent or the planner by name, a human by their
+// login, "" for none.
+func DeciderWords(actor string) string {
+	switch actor {
+	case kernel.FactoryDecider:
+		return "the factory"
+	case kernel.CheckinDecider:
+		return "the check-in"
+	case kernel.ChatUser:
+		return "the factory agent"
+	case FinderPlanner:
+		return "the planner"
+	}
+	return actor
+}

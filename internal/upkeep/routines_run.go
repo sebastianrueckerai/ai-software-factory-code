@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -184,7 +185,7 @@ func (r *Jobs) passes() map[passKey]routinePass {
 func (r *Jobs) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
 	q := factoryd.RoutineQuestion(rr.rt, rr.brief, rr.provenance, rr.p.Agents != policy.AgentsNone)
 	t, issue, err := factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
-		RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.Forgejo.BotUser}, factoryd.RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
+		RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.Forgejo.BotUser}, messenger.RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
@@ -202,7 +203,7 @@ func (r *Jobs) fileAgentCard(ctx context.Context, rr *routineRun) (RoutineRunRes
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
-	return rr.filed(t.ID, ref.Number, "", rr.told(fmt.Sprintf("%s Filed #%d %q.", factoryd.NothingForYou, ref.Number, rr.rt.Title)))
+	return rr.filed(t.ID, ref.Number, "", rr.told(fmt.Sprintf("%s Filed #%d %q.", messenger.NothingForYou, ref.Number, rr.rt.Title)))
 }
 
 func (r *Jobs) templateRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
@@ -217,7 +218,7 @@ func (r *Jobs) templateRoutine(ctx context.Context, rr *routineRun) (RoutineRunR
 	if cards == 1 {
 		note = "1 card"
 	}
-	return rr.end("filed", note, rr.told(factoryd.NothingForYou+" "+rr.rt.Title+": "+note+"."))
+	return rr.end("filed", note, rr.told(messenger.NothingForYou+" "+rr.rt.Title+": "+note+"."))
 }
 
 func (r *Jobs) reportBrief(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
@@ -244,7 +245,7 @@ func (r *Jobs) reportAgentdoc(ctx context.Context, rr *routineRun) (RoutineRunRe
 		return rr.end("no change", "the map and the card flow are current", "")
 	}
 	did := fmt.Sprintf("%s, commit %s", textutil.Plural(files, "file", "files"), textutil.ShortSHA(commit))
-	return rr.end("reported", "regenerated "+did, rr.told(fmt.Sprintf("%s Regenerated the agent context map and the card flow: %s.", factoryd.NothingForYou, did)))
+	return rr.end("reported", "regenerated "+did, rr.told(fmt.Sprintf("%s Regenerated the agent context map and the card flow: %s.", messenger.NothingForYou, did)))
 }
 
 // agentdocPass is a run of routine rt, a report routine of pass agentdoc,

@@ -1,4 +1,4 @@
-package factoryd
+package messenger
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -38,7 +39,7 @@ const (
 
 // Sender carries the outbox to the venues.
 type Sender struct {
-	Store     *PGStore
+	Store     *Store
 	Telegram  *Telegram
 	Discord   *Discord
 	PublicURL string
@@ -248,7 +249,7 @@ func (s *Sender) link(names map[string]string, d Delivery) (string, string) {
 	if d.Kind == MessageAsk {
 		return "Open the project", s.PublicURL + "/?project=" + url.QueryEscape(names[d.Repository]) + "#chat=" + strconv.FormatInt(d.Conversation, 10)
 	}
-	return "Open the card", s.PublicURL + "/#card=" + CardLink(names[d.Repository], d.TaskID, d.Issue)
+	return "Open the card", s.PublicURL + "/#card=" + factoryd.CardLink(names[d.Repository], d.TaskID, d.Issue)
 }
 
 // settleState derives one row's ask state from what the settle rule

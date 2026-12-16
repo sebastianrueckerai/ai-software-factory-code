@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -93,7 +93,7 @@ func TestChatBudgetStopIsARowAndOneAsk(t *testing.T) {
 	for _, message := range []string{"what is open?", "and now?"} {
 		_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {message}})
 		got, _ := stopOf(t, events)
-		if got.Message.Kind != factoryd.MessageBudget || got.Message.BirthKind != kernel.EventChatBudgetSpent || got.Message.Role != "assistant" ||
+		if got.Message.Kind != messenger.MessageBudget || got.Message.BirthKind != kernel.EventChatBudgetSpent || got.Message.Role != "assistant" ||
 			got.Message.Content != stop || got.Message.ID == 0 || !reflect.DeepEqual(got.Budget, fund) {
 			t.Fatalf("the stop of %q = %+v, budget %+v; want the row %q and the fund %+v", message, got.Message, got.Budget, stop, fund)
 		}

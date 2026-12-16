@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -546,6 +547,6 @@ func TestChatAppliedWithUndo(t *testing.T) {
 		t.Errorf("the stored call's at = %v, want the turn's time", stored[0].At)
 	}
 	stored[0].ReadAt, stored[0].At, stored[0].Ms = time.Time{}, time.Time{}, 0
-	equal(t, "the stored call", stored, []factoryd.ChatToolCall{{ID: "call_4", Name: "set_accent",
+	equal(t, "the stored call", stored, []messenger.ChatToolCall{{ID: "call_4", Name: "set_accent",
 		Arguments: `{"task_id":"t-m","accent":"blue"}`, Result: "The accent of #5 is set. The human may undo it."}})
 }

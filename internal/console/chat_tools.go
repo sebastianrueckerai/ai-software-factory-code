@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -546,7 +547,7 @@ func (t *turn) keptCall(tool chatTool, args string, in toolInput) (toolInput, er
 	key := t.retryKey(r, chain[0])
 	based := false
 look:
-	for _, row := range slices.Backward(append(rows, factoryd.ChatMessage{ToolCalls: t.calls})) {
+	for _, row := range slices.Backward(append(rows, messenger.ChatMessage{ToolCalls: t.calls})) {
 		for _, c := range slices.Backward(row.ToolCalls) {
 			m := fields(tool.normalized(c.Arguments))
 			switch {
@@ -2451,7 +2452,7 @@ func init() {
 		{name: "set_timer", title: "Set a timer",
 			params: map[string]any{"minutes": map[string]any{"type": "integer", "description": "minutes from now", "minimum": 1, "maximum": 1440},
 				"note":      map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "note the wake carries"},
-				"waits_for": enum("human needs an open ask of this thread", factoryd.TimerWaits...),
+				"waits_for": enum("human needs an open ask of this thread", messenger.TimerWaits...),
 				"task_id":   str("card it ends with: task id, issue number or link")},
 			required: []string{"minutes", "note", "waits_for"},
 			about:    "Wake this thread later with a note, at a time or after the human's answer once its ask closed.",

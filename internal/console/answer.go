@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -50,9 +51,9 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read the conversation", http.StatusInternalServerError)
 		return
 	}
-	i := slices.IndexFunc(rows, func(m factoryd.ChatMessage) bool {
-		return m.ID == id && ((m.Kind == factoryd.MessageEscalation && m.TaskID != "") || m.Kind == factoryd.MessageAsk ||
-			(m.Kind == factoryd.MessagePoke && len(m.Choices) > 0))
+	i := slices.IndexFunc(rows, func(m messenger.ChatMessage) bool {
+		return m.ID == id && ((m.Kind == messenger.MessageEscalation && m.TaskID != "") || m.Kind == messenger.MessageAsk ||
+			(m.Kind == messenger.MessagePoke && len(m.Choices) > 0))
 	})
 	if i < 0 {
 		http.Error(w, fmt.Sprintf("Row %d asks nothing open in this thread: its press, typed words or a later ask answered it, or it is no row of this thread. Read the thread again.", id), http.StatusNotFound)
@@ -62,11 +63,11 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, refuse(http.StatusBadRequest, "the choice is none of the "+rows[i].Kind+"'s: press one of its buttons."))
 		return
 	}
-	if n, closed := factoryd.AskCloser(rows, i); closed && rows[i].Kind == factoryd.MessageAsk {
+	if n, closed := messenger.AskCloser(rows, i); closed && rows[i].Kind == messenger.MessageAsk {
 		c.closedPress(w, t, n)
 		return
 	}
-	if rows[i].Kind != factoryd.MessageEscalation {
+	if rows[i].Kind != messenger.MessageEscalation {
 		c.chatAskPress(w, r, t, rows[i], choice)
 		return
 	}
@@ -79,7 +80,7 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 	queued, land := c.Behind(t.p.Repository, t.owner, t.conv)
 	var ids []int64
 	defer func() { land(ids...) }()
-	for _, m := range []factoryd.ChatMessage{{Role: "user", Content: choice, Presses: rows[i].ID}, {Role: "assistant", Kind: factoryd.MessagePoke, Content: note, TaskID: rows[i].TaskID}} {
+	for _, m := range []messenger.ChatMessage{{Role: "user", Content: choice, Presses: rows[i].ID}, {Role: "assistant", Kind: messenger.MessagePoke, Content: note, TaskID: rows[i].TaskID}} {
 		m.Conversation, m.Queued = t.conv, queued
 		id, err := c.cfg.Chat.AddChatMessage(ctx, t.p.Repository, t.owner, m)
 		if err != nil {
@@ -102,9 +103,9 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 // row landing as a Do it's does. A refusal lands as that row too, which
 // the agent's next turn reads and the human sees. Any other press feeds the
 // agent a turn, which reads the row as their answer.
-func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, m factoryd.ChatMessage, choice string) {
-	var p factoryd.ChatProposal
-	err := factoryd.ErrNoProposal
+func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, m messenger.ChatMessage, choice string) {
+	var p messenger.ChatProposal
+	err := messenger.ErrNoProposal
 	if m.Proposal != "" {
 		p, err = t.c.cfg.Chat.TakeProposal(t.r.Context(), "ask", m.Proposal, t.p.Repository, t.a.s.user, t.c.clock())
 	}
@@ -114,13 +115,13 @@ func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, 
 			c.fail(w, r, err)
 			return
 		}
-	case errors.Is(err, factoryd.ErrOthersProposal):
+	case errors.Is(err, messenger.ErrOthersProposal):
 		http.Error(w, "It is another human's.", http.StatusForbidden)
 		return
-	case errors.Is(err, factoryd.ErrUsedProposal):
+	case errors.Is(err, messenger.ErrUsedProposal):
 		http.Error(w, askAnswered, http.StatusNotFound)
 		return
-	case !errors.Is(err, factoryd.ErrNoProposal):
+	case !errors.Is(err, messenger.ErrNoProposal):
 		c.fail(w, r, err)
 		return
 	}
@@ -135,7 +136,7 @@ func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, 
 	} else {
 		t.takeTurn(pos, wait)
 	}
-	id, ok := t.save(factoryd.ChatMessage{Role: "user", Content: choice, Presses: m.ID})
+	id, ok := t.save(messenger.ChatMessage{Role: "user", Content: choice, Presses: m.ID})
 	if !ok {
 		return
 	}
@@ -165,9 +166,9 @@ const askOpenRule = "The ask is open until the human presses a choice, a human w
 // closedPress answers the press of an ask that row n closed (AskCloser):
 // the press runs nothing, its binding is dead, and it lands as a factory
 // row that says why, streamed, which the thread then reads.
-func (c *Console) closedPress(w http.ResponseWriter, t *turn, n factoryd.ChatMessage) {
+func (c *Console) closedPress(w http.ResponseWriter, t *turn, n messenger.ChatMessage) {
 	why := "This ask is closed: a later ask in this thread replaced it. Press a choice of the later ask."
-	if n.Kind != factoryd.MessageAsk {
+	if n.Kind != messenger.MessageAsk {
 		why = fmt.Sprintf("This ask is closed: the answer “%s” came after it. If you want another answer, write it in this thread.", textutil.Truncate(n.Content, 120))
 	}
 	pos, wait := c.turns.enter(t.key())
@@ -177,7 +178,7 @@ func (c *Console) closedPress(w http.ResponseWriter, t *turn, n factoryd.ChatMes
 	if !t.takeTurn(pos, wait) {
 		return
 	}
-	if _, ok := t.save(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: why}); !ok {
+	if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Kind: messenger.MessagePoke, Content: why}); !ok {
 		return
 	}
 	t.send("note", map[string]string{"text": why})
@@ -192,7 +193,7 @@ func (c *Console) closedPress(w http.ResponseWriter, t *turn, n factoryd.ChatMes
 // (doAnswerValue). A card settled since its escalation row m asked, by an
 // answer, the question's withdrawal or the wait guard, says so: the first
 // answer wins.
-func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string, m factoryd.ChatMessage) (string, error) {
+func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string, m messenger.ChatMessage) (string, error) {
 	t, ok, err := c.cfg.Tasks.Task(ctx, id)
 	switch {
 	case err != nil:
@@ -208,7 +209,7 @@ func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string,
 	if err != nil {
 		return "", refuse(http.StatusInternalServerError, "cannot read the approval requests")
 	}
-	s := factoryd.SettleOf(m, events, t.Status, factoryd.ApprovalWaits(pending, id))
+	s := messenger.SettleOf(m, events, t.Status, messenger.ApprovalWaits(pending, id))
 	switch {
 	case s.Event.ID != 0 && s.Event.Kind == kernel.EventQuestionWithdrawn:
 		return fmt.Sprintf("#%d needs no answer: its question is withdrawn because %v.", t.IssueNumber, s.Event.Detail["reason"]), nil
@@ -232,7 +233,7 @@ func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string,
 			return c.doRerun(ctx, a, q.ID)
 		}
 	}
-	if t.Status != "waiting-human" && !factoryd.PlanWaitAsk(m, events, t) {
+	if t.Status != "waiting-human" && !messenger.PlanWaitAsk(m, events, t) {
 		return fmt.Sprintf("#%d waits no more: it was answered or moved on elsewhere.", t.IssueNumber), nil
 	}
 	return c.doAnswerValue(ctx, a, id, choice, "", "")
@@ -281,7 +282,7 @@ func (t *turn) askMember(in toolInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	t.ask = &factoryd.ChatMessage{Kind: factoryd.MessageAsk, Content: question, Choices: choices, Proposal: token}
+	t.ask = &messenger.ChatMessage{Kind: messenger.MessageAsk, Content: question, Choices: choices, Proposal: token}
 	if token == "" {
 		return "Asked the human. This turn ends. " + askOpenRule, nil
 	}
@@ -330,7 +331,7 @@ func (t *turn) askBinding(name string, args json.RawMessage, choice string, choi
 			raw = string(b)
 		}
 	}
-	token := t.store(factoryd.ChatProposal{Token: randomToken(), Kind: "ask", Choice: choice, Repository: t.p.Repository, Login: t.owner,
+	token := t.store(messenger.ChatProposal{Token: randomToken(), Kind: "ask", Choice: choice, Repository: t.p.Repository, Login: t.owner,
 		Tool: name, Args: json.RawMessage(raw), Description: desc, Conversation: t.conv, Pool: t.pool})
 	t.pool = nil
 	if token == "" {
@@ -439,8 +440,8 @@ func (t *turn) choiceMissedBefore() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, row := range append(rows, factoryd.ChatMessage{ToolCalls: t.calls}) {
-		if slices.ContainsFunc(row.ToolCalls, func(c factoryd.ChatToolCall) bool {
+	for _, row := range append(rows, messenger.ChatMessage{ToolCalls: t.calls}) {
+		if slices.ContainsFunc(row.ToolCalls, func(c messenger.ChatToolCall) bool {
 			return c.Name == policy.ToolEscalate && strings.Contains(c.Result, policy.EscalateChoiceMissing)
 		}) {
 			return true, nil

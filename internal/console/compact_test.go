@@ -8,15 +8,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // seedTurns stores turns in sebastian's thread 1, each a member's line and
 // the agent's answer: a1 a2, b1 b2, …
-func seedTurns(t *testing.T, chat *factoryd.PGStore, names ...string) {
+func seedTurns(t *testing.T, chat *messenger.Store, names ...string) {
 	t.Helper()
 	for _, n := range names {
-		for _, m := range []factoryd.ChatMessage{{Role: "user", Content: n + "1"}, {Role: "assistant", Content: n + "2"}} {
+		for _, m := range []messenger.ChatMessage{{Role: "user", Content: n + "1"}, {Role: "assistant", Content: n + "2"}} {
 			m.Conversation = 1
 			if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
 				t.Fatal(err)

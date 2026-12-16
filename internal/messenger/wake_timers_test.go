@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -31,7 +31,7 @@ func TestAProjectHoldsSixteenWatchesAndTimersAndACardOneWatcher(t *testing.T) {
 		t.Fatalf("the upsert of a watched card is inside the cap: %v", err)
 	}
 	_, err := r.s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, r.clock.Add(time.Minute), "one too many", "", "time")
-	if !errors.Is(err, factoryd.ErrChatWakeCap) {
+	if !errors.Is(err, messenger.ErrChatWakeCap) {
 		t.Fatalf("the seventeenth add = %v, want the cap", err)
 	}
 	if ok, err := r.s.RemoveChatWatch(t.Context(), "sf/wake", "sebastian", "t-0"); err != nil || !ok {
@@ -54,7 +54,7 @@ func TestAProjectHoldsSixteenWatchesAndTimersAndACardOneWatcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = r.s.AddChatWatch(t.Context(), "sf/wake", "bob", bob, "t-1")
-	var taken *factoryd.WatchTakenError
+	var taken *messenger.WatchTakenError
 	if !errors.As(err, &taken) || taken.Login != "sebastian" {
 		t.Fatalf("bob's watch of a taken card returned %v, want WatchTakenError naming sebastian", err)
 	}
@@ -73,7 +73,7 @@ func TestAProjectHoldsSixteenWatchesAndTimersAndACardOneWatcher(t *testing.T) {
 // wakeFailingCursor makes one repository's cursor read fail, so its pass
 // errors after its timer fired.
 type wakeFailingCursor struct {
-	factoryd.WakeStore
+	messenger.WakeStore
 	repository string
 }
 

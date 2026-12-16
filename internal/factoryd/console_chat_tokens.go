@@ -126,7 +126,7 @@ func (s *consoleStore) sideConversation(ctx context.Context, repository, login, 
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_conversations (repository, login, conversation, current)
-		SELECT $1, $2, `+currentConversation+`, true
+		SELECT $1, $2, `+CurrentConversationSQL+`, true
 		WHERE NOT EXISTS (SELECT 1 FROM chat_conversations WHERE repository = $1 AND login = $2 AND current)
 		ON CONFLICT DO NOTHING`, repository, login); err != nil {
 		return 0, err

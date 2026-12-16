@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // checkAnalysis is attach_analysis's check: what was found and the
@@ -61,8 +62,8 @@ func (t *turn) attachAnalysis(in toolInput) (string, error) {
 	}
 	err = t.c.cfg.AttachAnalysis(t.r.Context(), k.ID, found, recommendation,
 		kernel.Event{Repository: t.p.Repository, Actor: t.a.approver(), Via: kernel.ViaChat})
-	var settled *factoryd.AskSettledError
-	var unshown *factoryd.AskUnshownError
+	var settled *messenger.AskSettledError
+	var unshown *messenger.AskUnshownError
 	switch {
 	case errors.As(err, &settled):
 		line := fmt.Sprintf("The question of #%d is %s", k.IssueNumber, settled.Word)
@@ -73,7 +74,7 @@ func (t *turn) attachAnalysis(in toolInput) (string, error) {
 	case errors.As(err, &unshown):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The question of #%d holds no open ask, so no card shows an analysis of it. "+
 			"Tell the human in the chat, or `escalate` when a human must decide.", k.IssueNumber))
-	case errors.Is(err, factoryd.ErrNoAsk):
+	case errors.Is(err, messenger.ErrNoAsk):
 		return "", refuse(http.StatusNotFound, fmt.Sprintf("Card #%d asks nothing in the chat. `escalate` files an ask when you need a human.", k.IssueNumber))
 	case err != nil:
 		log.Printf("console: the analysis of %s on %s: %v", t.a.s.user, t.p.Repository, err)

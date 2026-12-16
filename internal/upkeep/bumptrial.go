@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -617,7 +618,7 @@ func (rep BumpReport) note() string {
 // the budget. A dropped group's card holds its checks' logs.
 func (rep BumpReport) Text(title string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s, run %d.\n\n", factoryd.NothingForYou, title, rep.Run)
+	fmt.Fprintf(&b, "%s %s, run %d.\n\n", messenger.NothingForYou, title, rep.Run)
 	switch endOf(rep.End) {
 	case trialMerged:
 		fmt.Fprintf(&b, "Pull request #%d moved every unit, and it merged.\n", rep.Card.PR)

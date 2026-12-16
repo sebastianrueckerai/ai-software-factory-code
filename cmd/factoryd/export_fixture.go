@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -115,13 +116,12 @@ func unsetConfiguration(secrets map[string]string, getenv func(string) string) [
 // hosts the daemon is configured with, the database's among them, the
 // config repository and the export's own lists: FIXTURE_MASK, the terms to
 // mask, and FIXTURE_KEEP, the @words that name no person.
-func newFixtureExporter(store factoryd.Store, objects objects.ObjectStore, tree policy.Tree, scrub *redact.Scrubber, databaseURL, configRepo string) *capture.FixtureExporter {
+func newFixtureExporter(store *factoryd.PGStore, objects objects.ObjectStore, tree policy.Tree, scrub *redact.Scrubber, databaseURL, configRepo string) *capture.FixtureExporter {
 	hosts := daemonHosts()
 	if u, err := url.Parse(databaseURL); err == nil && u.Hostname() != "" {
 		hosts = append(hosts, u.Hostname())
 	}
-	chat, _ := store.(capture.ContextChat)
-	return &capture.FixtureExporter{Store: store, Chat: chat, Objects: objects, Policy: tree, Scrub: scrub, Hosts: hosts, Repositories: []string{configRepo},
+	return &capture.FixtureExporter{Store: store, Chat: &messenger.Store{PGStore: store}, Objects: objects, Policy: tree, Scrub: scrub, Hosts: hosts, Repositories: []string{configRepo},
 		ForgejoURL: daemonURL("FORGEJO_PUBLIC_URL"),
 		Mask:       envList("FIXTURE_MASK"), Keep: envList("FIXTURE_KEEP"), Clone: os.Getenv("EXPORT_CLONE"), Now: time.Now}
 }

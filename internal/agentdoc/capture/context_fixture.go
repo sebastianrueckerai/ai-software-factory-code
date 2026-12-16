@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // ContextFixture is one card's context as the whole-request captures build
@@ -68,12 +69,12 @@ type ContextCheckIn struct {
 // did not, the export fell back to the repository's thread that holds the
 // most rows, and the whole-request file says so.
 type ContextThread struct {
-	Login        string                 `json:"login"`
-	Conversation int64                  `json:"conversation"`
-	Bound        bool                   `json:"bound"`
-	Title        string                 `json:"title,omitempty"`
-	Summary      string                 `json:"summary,omitempty"`
-	Rows         []factoryd.ChatMessage `json:"rows,omitempty"`
+	Login        string                  `json:"login"`
+	Conversation int64                   `json:"conversation"`
+	Bound        bool                    `json:"bound"`
+	Title        string                  `json:"title,omitempty"`
+	Summary      string                  `json:"summary,omitempty"`
+	Rows         []messenger.ChatMessage `json:"rows,omitempty"`
 }
 
 // LoadContextFixture reads one context fixture from its file.

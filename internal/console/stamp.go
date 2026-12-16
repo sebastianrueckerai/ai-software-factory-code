@@ -4,8 +4,8 @@ import (
 	"context"
 	"maps"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // tokenOf is the chat token the context's session came in by, nil for a
@@ -47,14 +47,14 @@ func (e stampedEvents) Record(ctx context.Context, ev kernel.Event) (int64, erro
 // stampedChat names the chat token behind every row a token's turn writes.
 type stampedChat struct{ Chat }
 
-func (c stampedChat) AddChatMessage(ctx context.Context, repository, login string, m factoryd.ChatMessage) (int64, error) {
+func (c stampedChat) AddChatMessage(ctx context.Context, repository, login string, m messenger.ChatMessage) (int64, error) {
 	if s := tokenOf(ctx); s != nil && m.Token == "" {
 		m.Token = s.tokenName
 	}
 	return c.Chat.AddChatMessage(ctx, repository, login, m)
 }
 
-func (c stampedChat) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, plan factoryd.PokeDelivery) (int64, error) {
+func (c stampedChat) AddAsk(ctx context.Context, repository, login string, m messenger.ChatMessage, plan messenger.PokeDelivery) (int64, error) {
 	if s := tokenOf(ctx); s != nil && m.Token == "" {
 		m.Token = s.tokenName
 	}
