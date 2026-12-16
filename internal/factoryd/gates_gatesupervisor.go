@@ -300,7 +300,7 @@ const ActivityWithdrawQuestion = "WithdrawQuestion"
 // no more.
 func (r *gates) WithdrawQuestion(ctx context.Context, taskID, reason string, comment int64, why string, caseID int64) (int64, error) {
 	if caseID == 0 {
-		return 0, terminalError("the question %q of card %s names no case, so its withdrawal cannot end an ask: the run's ask opened none", reason, taskID)
+		return 0, TerminalError("the question %q of card %s names no case, so its withdrawal cannot end an ask: the run's ask opened none", reason, taskID)
 	}
 	c, err := r.store.CaseByID(ctx, caseID)
 	if err != nil {

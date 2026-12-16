@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // Fixture is one card of the gallery: its group and its kind in that
@@ -536,7 +537,7 @@ var agentSources = []agentSource{
 		return t
 	}, factoryd.BriefFacts{}},
 	{kernel.SourceRoutine, func(b *builder, n int64, status string) kernel.Task {
-		t := b.briefed(n, status, kernel.SourceRoutine, 3*time.Hour, factoryd.RoutineCard(weeklyBump,
+		t := b.briefed(n, status, kernel.SourceRoutine, 3*time.Hour, upkeep.RoutineCard(weeklyBump,
 			"Bump every pinned outside input (image digests, the Debian snapshot, Go, the tools, buildkit) to its newest release in one pull request."))
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
@@ -550,7 +551,7 @@ var agentSources = []agentSource{
 	}, factoryd.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why}},
 	{kernel.SourceAdapt, func(b *builder, n int64, status string) kernel.Task {
 		brief := factoryd.SourceBriefs[kernel.SourceAdapt](factoryd.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name})
-		brief.Body = factoryd.AdaptBody(factoryd.AdaptFacts{Moves: []string{"go 1.26.10 → 1.26.11"}, Trial: 41, Checks: []factoryd.FailedCheck{{Name: "test / go test", Tail: "--- FAIL: TestPlan (0.01s)"}}})
+		brief.Body = upkeep.AdaptBody(upkeep.AdaptFacts{Moves: []string{"go 1.26.10 → 1.26.11"}, Trial: 41, Checks: []factoryd.FailedCheck{{Name: "test / go test", Tail: "--- FAIL: TestPlan (0.01s)"}}})
 		t := b.briefed(n, status, kernel.SourceAdapt, 3*time.Hour, brief)
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
@@ -615,7 +616,7 @@ var agentSources = []agentSource{
 		return b.briefed(n, status, kernel.SourceFollow, 3*time.Hour, brief)
 	}, factoryd.BriefFacts{Name: "openbao"}},
 	{kernel.SourceImageRemoval, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, kernel.SourceImageRemoval, 3*time.Hour, factoryd.ImageRemovalCard("opencode-worker-heavy", Project))
+		return b.briefed(n, status, kernel.SourceImageRemoval, 3*time.Hour, upkeep.ImageRemovalCard("opencode-worker-heavy", Project))
 	}, factoryd.BriefFacts{Name: "opencode-worker-heavy"}},
 }
 
@@ -701,10 +702,10 @@ var humanSources = []humanSource{
 			{Title: title, Issue: 2090}})
 	}), factoryd.BriefFacts{Name: "3"}},
 	{kernel.SourceFollowFailed, escalates(kernel.SourceFollowFailed, "the follow routine", func(*builder) factoryd.HumanQuestion {
-		return factoryd.FollowFailedQuestion(factoryd.FollowMoveInput{Project: "demo", Part: "litellm", Lane: "alone", PR: 2101,
+		return upkeep.FollowFailedQuestion(factoryd.FollowMoveInput{Project: "demo", Part: "litellm", Lane: "alone", PR: 2101,
 			Moves: []string{"ghcr.io/berriai/litellm: 1.102.4 to 1.108.17"}, After: "The migration does not go back.", Notes: "https://github.com/BerriAI/litellm/releases"},
-			factoryd.FollowFailure{Why: "the status “flux/flux-system” of the merge commit 4f2b175 is failure: HelmRelease platform/litellm: upgrade retries exhausted",
-				Merged: true, Commit: "4f2b175a6d53", Returned: factoryd.FollowReturned{PR: 2102, Held: true}})
+			upkeep.FollowFailure{Why: "the status “flux/flux-system” of the merge commit 4f2b175 is failure: HelmRelease platform/litellm: upgrade retries exhausted",
+				Merged: true, Commit: "4f2b175a6d53", Returned: upkeep.FollowReturned{PR: 2102, Held: true}})
 	}), factoryd.BriefFacts{Name: "litellm"}},
 	{kernel.SourceRerun, escalates(kernel.SourceRerun, "factoryd", func(*builder) factoryd.HumanQuestion {
 		return factoryd.RerunQuestion(3380, mainRedSHA, "test", []string{factoryd.LostRunnerLine("test, https://git.example/sf/code/actions/runs/3380/jobs/0", "", 0, time.Time{}, new(kernel.Moments))},
@@ -1243,7 +1244,7 @@ func (b *builder) card2004(group, name string) Fixture {
 // card2091 is #2091 as the board read it, its ask as captured: the weekly
 // bump a routine filed, asking how to get pins its sandbox cannot resolve.
 func (b *builder) card2091(group, name string) Fixture {
-	t := b.briefed(2091, "waiting-human", kernel.SourceRoutine, 4*time.Hour, factoryd.RoutineCard(weeklyBump,
+	t := b.briefed(2091, "waiting-human", kernel.SourceRoutine, 4*time.Hour, upkeep.RoutineCard(weeklyBump,
 		"Bump every pinned outside input to its newest release in one pull request: about 60 pins of image digests, the Debian snapshot, Go, the tools, buildkit. "+
 			"Read each from its upstream host, update its sha256 and version, and run the reproducible build."))
 	t.ID, t.Author, t.AuthorWriter, t.SpentEUR, t.PRNumber = "t-91c0b42e7d35", "factory-agent", false, 0.01, 0
@@ -1793,7 +1794,7 @@ func (b *builder) cards() {
 	}
 	digest := policy.Routine{Name: "needs-you-digest", Title: "Answer every card that waited in Needs you over a day", Files: policy.FilesHuman, Schedule: []policy.Trigger{{Cron: "0 8 * * 1"}}}
 	b.out = append(b.out, b.filedHuman(GroupCard, "routine for a human", b.next(), kernel.SourceRoutine, factoryd.RoutineDecider(digest.Name, 9, digest.Words()),
-		factoryd.RoutineQuestion(digest, "Read every card in Needs you older than a day and answer it or close it.", factoryd.RoutineProvenanceLine(digest.Name, 9), true), 2*time.Hour))
+		factoryd.RoutineQuestion(digest, "Read every card in Needs you older than a day and answer it or close it.", upkeep.RoutineProvenanceLine(digest.Name, 9), true), 2*time.Hour))
 }
 
 // card2101 is #2101 as the plan files it now: a plan's card for a human

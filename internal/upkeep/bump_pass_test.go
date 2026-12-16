@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 const (
@@ -26,11 +26,11 @@ const (
 )
 
 var (
-	bumpNodeMove = factoryd.Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}
-	bumpGoMove   = factoryd.Move{Group: "go", From: "1.26.10", To: "1.26.11"}
+	bumpNodeMove = upkeep.Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}
+	bumpGoMove   = upkeep.Move{Group: "go", From: "1.26.10", To: "1.26.11"}
 	bumpMoved    = bumpUpdated{
 		files: map[string]string{"upstream-files.txt": bumpNodeLine + "\n", "go.mod": "module m\n\ntoolchain go1.26.11\n"},
-		units: []factoryd.Move{bumpNodeMove},
+		units: []upkeep.Move{bumpNodeMove},
 		text:  "Moved:\n- node v24.22.2 → v24.22.3\n\nNot resolved, kept as they were:\n- ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:6ebb: GET https://ghcr.io/v2/cloudnative-pg/postgresql/tags/list?n=1000: 429 Too Many Requests\n",
 	}
 	bumpMovedText = "Moved:\n- node v24.22.2 → v24.22.3\n\nNot resolved, kept as they were:\n- ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:6ebb: GET hxxps://ghcr[.]io/v2/cloudnative-pg/postgresql/tags/list?n=1000: 429 Too Many Requests"
@@ -57,7 +57,7 @@ func TestTheBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 		card.Objective != "Update the fixed versions of outside software every week\n\n"+bumpMovedText {
 		t.Fatalf("card %+v", card)
 	}
-	want := factoryd.RoutineRunResult{Outcome: "filed", Note: "moved node v24.22.2 → v24.22.3", TaskID: card.ID, Issue: 2}
+	want := upkeep.RoutineRunResult{Outcome: "filed", Note: "moved node v24.22.2 → v24.22.3", TaskID: card.ID, Issue: 2}
 	if res.Bump == nil || res.Outcome != want.Outcome || res.Note != want.Note || res.TaskID != want.TaskID || res.Issue != want.Issue {
 		t.Errorf("result %+v, want %+v", res, want)
 	}
@@ -109,8 +109,8 @@ func TestTheBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 func TestTheBumpHoldsTheGroupsWhoseCopiesTheStoreLacks(t *testing.T) {
 	node := bumpMoved.files["upstream-files.txt"]
 	first := bumpUpdated{files: map[string]string{"upstream-files.txt": bumpGosecLine + bumpCraneLine + node},
-		units: []factoryd.Move{{Group: "gosec v2.30.0", From: "v2.30.0", To: "v2.30.1"}, {Group: "crane v0.22.1", From: "v0.22.1", To: "v0.22.2"}, bumpNodeMove}}
-	second := bumpUpdated{files: map[string]string{"upstream-files.txt": node}, units: []factoryd.Move{bumpNodeMove}, text: "Moved:\n- node v24.22.2 → v24.22.3\n"}
+		units: []upkeep.Move{{Group: "gosec v2.30.0", From: "v2.30.0", To: "v2.30.1"}, {Group: "crane v0.22.1", From: "v0.22.1", To: "v0.22.2"}, bumpNodeMove}}
+	second := bumpUpdated{files: map[string]string{"upstream-files.txt": node}, units: []upkeep.Move{bumpNodeMove}, text: "Moved:\n- node v24.22.2 → v24.22.3\n"}
 	b := newBumpRig(t, first, second)
 	b.copyLogs = []string{bumpCopyFailed, ""}
 	b.fj.Fail("HEAD "+bumpGosecPath, http.StatusNotFound, "")

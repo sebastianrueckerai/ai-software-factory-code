@@ -6,14 +6,15 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 var (
-	bumpKit  = factoryd.Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}
-	bumpPG   = factoryd.Move{Group: "postgresql", From: "18.1", To: "18.2"}
-	bumpPy   = factoryd.Move{Group: "python", From: "3.14.0", To: "3.14.1"}
-	bumpRust = factoryd.Move{Group: "rust", From: "1.92.0", To: "1.93.0"}
-	bumpLint = factoryd.Move{Group: "golangci-lint", From: "v2.6.0", To: "v2.7.0"}
+	bumpKit  = upkeep.Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}
+	bumpPG   = upkeep.Move{Group: "postgresql", From: "18.1", To: "18.2"}
+	bumpPy   = upkeep.Move{Group: "python", From: "3.14.0", To: "3.14.1"}
+	bumpRust = upkeep.Move{Group: "rust", From: "1.92.0", To: "1.93.0"}
+	bumpLint = upkeep.Move{Group: "golangci-lint", From: "v2.6.0", To: "v2.7.0"}
 	bumpRed  = []factoryd.FailedCheck{{Name: "pr / test (pull_request)", Tail: "--- FAIL: TestX"}}
 )
 
@@ -26,14 +27,14 @@ func TestTheBumpReportEndsTheRunOnceWithItsNoteAndDrops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rep := factoryd.BumpReport{Run: 1, Card: res.Bump.Card, End: factoryd.BumpCard{Status: "closed", Red: true, Checks: bumpRed}, SpentEUR: 0.5,
-		Tried: []factoryd.BumpTried{
-			{Move: bumpKit, Issue: 72, PR: 2401, End: "merged", Card: factoryd.BumpCard{Status: "done"}},
-			{Move: bumpGoMove, Issue: 73, PR: 2402, End: "dropped", Card: factoryd.BumpCard{Status: "closed", Red: true, Checks: bumpRed}},
-			{Move: bumpNodeMove, Issue: 74, PR: 2403, End: "no decision", Card: factoryd.BumpCard{Status: "closed", Closed: true}},
-			{Move: bumpPG, Issue: 75, PR: 2404, End: "ended", Card: factoryd.BumpCard{Status: "closed"}},
+	rep := upkeep.BumpReport{Run: 1, Card: res.Bump.Card, End: upkeep.BumpCard{Status: "closed", Red: true, Checks: bumpRed}, SpentEUR: 0.5,
+		Tried: []upkeep.BumpTried{
+			{Move: bumpKit, Issue: 72, PR: 2401, End: "merged", Card: upkeep.BumpCard{Status: "done"}},
+			{Move: bumpGoMove, Issue: 73, PR: 2402, End: "dropped", Card: upkeep.BumpCard{Status: "closed", Red: true, Checks: bumpRed}},
+			{Move: bumpNodeMove, Issue: 74, PR: 2403, End: "no decision", Card: upkeep.BumpCard{Status: "closed", Closed: true}},
+			{Move: bumpPG, Issue: 75, PR: 2404, End: "ended", Card: upkeep.BumpCard{Status: "closed"}},
 			{Move: bumpPy, End: "nothing", Why: "on main m2 no pin moved"},
-			{Move: bumpLint, Issue: 76, PR: 2405, End: "main red", Card: factoryd.BumpCard{Status: "closed", Red: true, Checks: []factoryd.FailedCheck{{Name: "lint", OnMain: true}}}},
+			{Move: bumpLint, Issue: 76, PR: 2405, End: "main red", Card: upkeep.BumpCard{Status: "closed", Red: true, Checks: []factoryd.FailedCheck{{Name: "lint", OnMain: true}}}},
 			{Move: bumpRust, End: "not tried", Why: "main is red, so the run tried no further unit"},
 		}}
 	in := factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump"}

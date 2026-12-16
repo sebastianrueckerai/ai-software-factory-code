@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // labGates are the gates a task row names.
@@ -54,7 +55,7 @@ type labSceneJSON struct {
 	Working       []int64
 	Inbox, Open   int64
 	Archived      []int64
-	Routines      []factoryd.RoutineView
+	Routines      []upkeep.RoutineView
 	Runs          map[string][]factoryd.RoutineRun
 	RoutinesAt    time.Time
 	Metrics       metrics.MetricsReport

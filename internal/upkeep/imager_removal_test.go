@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 const imagerDay = 24 * time.Hour
@@ -15,9 +16,9 @@ const imagerDay = 24 * time.Hour
 // imagerBothRows saves the rows of demo-app's default and browser images,
 // pinned since daysDefault and daysBrowser days before the test starts.
 func imagerBothRows(r *imagerRig, daysDefault, daysBrowser int) {
-	r.SavePin(factoryd.ImagePinRow{Project: "demo-app", Image: "default", Key: imagerKeyDefault, Digest: imagerSHA('d'),
+	r.SavePin(upkeep.ImagePinRow{Project: "demo-app", Image: "default", Key: imagerKeyDefault, Digest: imagerSHA('d'),
 		Since: r.Start.Add(-time.Duration(daysDefault) * imagerDay), Retained: true})
-	r.SavePin(factoryd.ImagePinRow{Project: "demo-app", Image: "browser", Key: imagerKeyBrowser, Digest: imagerSHA('b'),
+	r.SavePin(upkeep.ImagePinRow{Project: "demo-app", Image: "browser", Key: imagerKeyBrowser, Digest: imagerSHA('b'),
 		Since: r.Start.Add(-time.Duration(daysBrowser) * imagerDay), Retained: true})
 }
 

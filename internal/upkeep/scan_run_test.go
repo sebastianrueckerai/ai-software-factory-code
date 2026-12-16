@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 var scanRepo = kernel.Repo{Owner: "shop", Name: "shop"}
@@ -15,9 +15,9 @@ const (
 	scanStoreURL = "http://" + scanForgeHost + ":3000/api/packages/upstream/generic/osv-database/20261208"
 )
 
-func scanRunOf() factoryd.ScanRun {
-	return factoryd.ScanRun{Repo: scanRepo, URL: scanRepoURL, Commit: "m1", Store: scanStoreURL,
-		DB: factoryd.Database{Version: "20261208", Ecosystems: []string{"Go", "npm"}}}
+func scanRunOf() upkeep.ScanRun {
+	return upkeep.ScanRun{Repo: scanRepo, URL: scanRepoURL, Commit: "m1", Store: scanStoreURL,
+		DB: upkeep.Database{Version: "20261208", Ecosystems: []string{"Go", "npm"}}}
 }
 
 // scanResultLog is what a scan pod prints for an inventory and a scan.
@@ -60,10 +60,10 @@ func TestScanReadsTheFindingsAndEcosystemsOutOfTheOsvScannerJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := factoryd.ScanResult{Ecosystems: []string{"Debian", "GIT", "Go"}, Findings: []factoryd.Finding{
-		{Package: factoryd.ScanPackage{Ecosystem: "Go", Name: "example.com/m"}, Version: "1.1.0", Path: "web/go.mod", ID: "GO-1",
+	want := upkeep.ScanResult{Ecosystems: []string{"Debian", "GIT", "Go"}, Findings: []upkeep.Finding{
+		{Package: upkeep.ScanPackage{Ecosystem: "Go", Name: "example.com/m"}, Version: "1.1.0", Path: "web/go.mod", ID: "GO-1",
 			Aliases: []string{"CVE-1", "GHSA-1"}, Severity: "7.5", Fixed: []string{"1.2.0", "1.3.0", "1.2.5"}},
-		{Package: factoryd.ScanPackage{Ecosystem: "Debian", Name: "openssl"}, Version: "3.0.1", Path: "/elsewhere/Dockerfile", ID: "DSA-1"},
+		{Package: upkeep.ScanPackage{Ecosystem: "Debian", Name: "openssl"}, Version: "3.0.1", Path: "/elsewhere/Dockerfile", ID: "DSA-1"},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Scan\n got %+v\nwant %+v", got, want)

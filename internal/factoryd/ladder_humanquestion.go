@@ -32,7 +32,7 @@ func StallQuestion(repository, sha string, since time.Time, pending []string, ca
 			"\n\n" + held + "\n\n“" + LabelOf(AnswerRerunAgain) + "” runs the pending run and keeps this card. “" + LabelOf(AnswerCheckAgain) +
 			"” closes it and lets the watch run on. A head still pending a stall bound later asks again. “" + LabelOf(ActClose+"/"+variantDismiss) +
 			"” resolves the stall alert and asks nothing more until the head changes. A head that concludes, green or red, closes this card by itself.",
-		Choices:  choices(AnswerRerunAgain, AnswerCheckAgain, ActClose+"/"+variantDismiss),
+		Choices:  Choices(AnswerRerunAgain, AnswerCheckAgain, ActClose+"/"+variantDismiss),
 		Happened: happened,
 		Moments:  said,
 	}
@@ -79,7 +79,7 @@ func FactoryPRQuestion(b BriefText, number int64, url, refusal string) HumanQues
 		Ask:      b.Title,
 		Why:      b.Why,
 		Info:     lead + "The pull request: " + url + "\n\nRead its change, then merge it or close it, on the card or in Forgejo: either ends this card.",
-		Choices:  choices(ActApproveMerge, ActDenyMerge+"/reject"),
+		Choices:  Choices(ActApproveMerge, ActDenyMerge+"/reject"),
 		Happened: fmt.Sprintf("The factory opened pull request #%d, and with no agents on the project, no gate checks it.", number),
 	}
 }
@@ -120,7 +120,7 @@ func AlertQuestion(a SigNozAlert, project, ns, why, body string) HumanQuestion {
 		Ask:     source + " fires the alert \u201c" + name + "\u201d on " + of,
 		Why:     whyLine + ".",
 		Info:    body,
-		Choices: choices(ActClose+"/"+variantNoted, KeyPark),
+		Choices: Choices(ActClose+"/"+variantNoted, KeyPark),
 		// the body's firing line names the start (AlertIssue)
 		Moments: kernel.Moments{AlertStart(a)}.In(body),
 	}
@@ -280,7 +280,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 			Why: b.Why,
 			Info: spend + "\n\nRaise `max_budget` in k8s/platform/litellm/helmrelease.yaml, the LiteLLM helmrelease, which stays at 1.25 times the cap or more: " + link +
 				"\n\nThe policy cap needs no change. Close this issue once decided.\n\nThe newest refusal:\n\n" + fenced(m.Refusal),
-			Choices:  choices(ActClose+"/"+variantNoted, KeyPark),
+			Choices:  Choices(ActClose+"/"+variantNoted, KeyPark),
 			Happened: happened,
 			Waits:    "Model calls fail until the guard's limit is raised.",
 			Moments:  said,
@@ -304,7 +304,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 		Ask:      b.Title,
 		Why:      b.Why,
 		Info:     spend + info,
-		Choices:  choices(ActClose+"/"+variantNoted, KeyPark),
+		Choices:  Choices(ActClose+"/"+variantNoted, KeyPark),
 		Happened: happened,
 		Waits:    "Every model call waits until a human resets the month's count in the console's status panel, the limit is raised by a commit, or the month ends.",
 		Moments:  said,
@@ -319,7 +319,7 @@ func RoutineQuestion(rt policy.Routine, brief, provenance string, agents bool) H
 		Ask:     b.Title,
 		Why:     b.Why,
 		Info:    brief + "\n\n" + provenance,
-		Choices: humanWorkChoices(agents),
+		Choices: HumanWorkChoices(agents),
 	}
 }
 
@@ -338,7 +338,7 @@ func IssueQuestion(title, body, poster string, agents bool) HumanQuestion {
 		Ask:     textutil.OneLine(title),
 		Why:     "filed by " + poster + " for a human, so no agent works on it",
 		Info:    body,
-		Choices: humanWorkChoices(agents),
+		Choices: HumanWorkChoices(agents),
 	}
 }
 
@@ -380,20 +380,20 @@ const (
 
 // humanDoneChoices are the answers of a card whose work a human does where
 // no agent may: "I did it" and "Not now".
-var humanDoneChoices = choices(ActClose+"/"+variantDone, KeyPark)
+var humanDoneChoices = Choices(ActClose+"/"+variantDone, KeyPark)
 
-// humanWorkChoices are the answers of a card a human does: "I did it", the
+// HumanWorkChoices are the answers of a card a human does: "I did it", the
 // factory's hand-over only where the project runs agents, and "Not now".
-func humanWorkChoices(agents bool) []QuestionChoice {
+func HumanWorkChoices(agents bool) []QuestionChoice {
 	keys := []string{ActClose + "/" + variantDone}
 	if agents {
 		keys = append(keys, AnswerGo)
 	}
-	return choices(append(keys, KeyPark)...)
+	return Choices(append(keys, KeyPark)...)
 }
 
-// choices are the stored choices of the answers keys name.
-func choices(keys ...string) []QuestionChoice {
+// Choices are the stored Choices of the answers keys name.
+func Choices(keys ...string) []QuestionChoice {
 	out := make([]QuestionChoice, len(keys))
 	for i, k := range keys {
 		c, ok := ChoiceOf(k)
@@ -403,4 +403,11 @@ func choices(keys ...string) []QuestionChoice {
 		out[i] = c
 	}
 	return out
+}
+
+// RoutineBrief is the brief of the cards routine rt files: its title, and
+// the why line its file holds, else the line that says the routine files
+// the card.
+func RoutineBrief(rt policy.Routine) BriefText {
+	return SourceBriefs[kernel.SourceRoutine](BriefFacts{Name: textutil.OneLine(rt.Title), Of: rt.Name, Why: rt.Why})
 }

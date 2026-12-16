@@ -597,9 +597,9 @@ func CardName(t kernel.Task, issue int64) string {
 	return ""
 }
 
-// cardRef is how the agent's wake names e's card: its issue, else its
+// CardIssueOrID is how the agent's wake names e's card: its issue, else its
 // task id.
-func cardRef(e kernel.Event, t kernel.Task) string {
+func CardIssueOrID(e kernel.Event, t kernel.Task) string {
 	switch {
 	case t.IssueNumber != 0:
 		return fmt.Sprintf("#%d", t.IssueNumber)
@@ -630,7 +630,7 @@ func (s *messengerStore) PokeEvents(ctx context.Context, limit int) ([]kernel.Ev
 		ON CONFLICT DO NOTHING`); err != nil {
 		return nil, err
 	}
-	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE id > (SELECT event_id FROM chat_poke_cursor)
+	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events WHERE id > (SELECT event_id FROM chat_poke_cursor)
 		AND kind = ANY($1) ORDER BY id LIMIT $2`, pokeKinds, limit)
 }
 

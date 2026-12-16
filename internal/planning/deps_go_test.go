@@ -17,7 +17,6 @@ func TestGoFilesOneAgentCardAndOnlyOnce(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
 	w.depsLabels()
-	w.runner.Routines = w.pg
 	is := w.f.AddIssue(repo, "alice", "Check the DNS", "Look at the record.")
 	w.create(kernel.Task{ID: "t-human", Kind: "human", Status: "waiting-human", Track: "direct", Process: "spec", Repository: repo,
 		IssueNumber: is.Number, Author: "alice", Objective: "Check the DNS\n\nLook at the record.", BudgetEUR: 2})

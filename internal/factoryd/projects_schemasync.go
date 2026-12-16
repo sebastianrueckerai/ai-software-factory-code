@@ -456,7 +456,7 @@ func (c *SchemaCopier) cut(ctx context.Context, fork kernel.Repo, branch, title 
 	if err := c.Forgejo.SyncFork(ctx, fork); err != nil {
 		return err
 	}
-	changes, err := fileChanges(ctx, c.Forgejo, fork, "main", want, nil)
+	changes, err := FileChanges(ctx, c.Forgejo, fork, "main", want, nil)
 	if err != nil {
 		return err
 	}

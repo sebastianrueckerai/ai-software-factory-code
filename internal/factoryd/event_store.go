@@ -124,7 +124,9 @@ func nullTime(t time.Time) any {
 	return t
 }
 
-const eventColumns = `id, at, repository, COALESCE(task_id, ''), COALESCE(issue_number, 0), kind, actor, via, detail`
+// EventColumns are the columns of an events row a query returns for
+// QueryEvents, in its order.
+const EventColumns = `id, at, repository, COALESCE(task_id, ''), COALESCE(issue_number, 0), kind, actor, via, detail`
 
 func scanEvent(scan func(dest ...any) error) (kernel.Event, error) {
 	var e kernel.Event
@@ -141,7 +143,7 @@ func scanEvent(scan func(dest ...any) error) (kernel.Event, error) {
 }
 
 func (s *storeBase) ProjectEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
-	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE repository = $1 AND id > $2
+	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events WHERE repository = $1 AND id > $2
 		AND kind NOT IN ('`+kernel.EventPulse+`', '`+kernel.EventPulseComputing+`') ORDER BY id DESC LIMIT $3`,
 		repository, after, limit)
 }
@@ -195,12 +197,12 @@ func (s *storeBase) MarkChatFiled(ctx context.Context, repository string, issue 
 }
 
 func (s *storeBase) TaskEvents(ctx context.Context, id string, limit int) ([]kernel.Event, error) {
-	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE task_id = $1 ORDER BY id DESC LIMIT $2`, id, limit)
+	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events WHERE task_id = $1 ORDER BY id DESC LIMIT $2`, id, limit)
 }
 
 // TaskEventsOfKind is task id's events of kind newest first, at most limit.
 func (s *storeBase) TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error) {
-	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT $3`, id, kind, limit)
+	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT $3`, id, kind, limit)
 }
 
 // TaskEventsFor is TaskEvents over many cards at once, keyed by task id:
@@ -213,7 +215,7 @@ func (s *storeBase) TaskEventsFor(ctx context.Context, ids []string, limit int) 
 	}
 	// each card's newest rows off the (task_id, id) index, not its whole
 	// history
-	rows, err := s.db.QueryContext(ctx, `SELECT `+eventColumns+` FROM unnest($1::text[]) AS card(task),
+	rows, err := s.db.QueryContext(ctx, `SELECT `+EventColumns+` FROM unnest($1::text[]) AS card(task),
 		LATERAL (SELECT * FROM events WHERE task_id = card.task ORDER BY id DESC LIMIT $2) newest
 		ORDER BY task_id, id DESC`, ids, limit)
 	if err != nil {
@@ -251,8 +253,8 @@ func (s *storeBase) FiledPR(ctx context.Context, name string) (int64, bool, erro
 	return pr, err == nil && pr > 0, err
 }
 
-// events runs query, which returns eventColumns, and scans its rows.
-func (s *storeBase) events(ctx context.Context, query string, args ...any) ([]kernel.Event, error) {
+// QueryEvents runs query, which returns EventColumns, and scans its rows.
+func (s *storeBase) QueryEvents(ctx context.Context, query string, args ...any) ([]kernel.Event, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -275,7 +277,7 @@ func (s *storeBase) NewestTaskEvents(ctx context.Context, tasks []string) (map[s
 		return out, nil
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT ON (task_id) `+eventColumns+` FROM events WHERE task_id = ANY($1) ORDER BY task_id, id DESC`, tasks)
+		`SELECT DISTINCT ON (task_id) `+EventColumns+` FROM events WHERE task_id = ANY($1) ORDER BY task_id, id DESC`, tasks)
 	if err != nil {
 		return nil, err
 	}

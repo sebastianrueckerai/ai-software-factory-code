@@ -2175,7 +2175,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 	beside := caseBesideRun(c, t)
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return 0, terminalError("%v", err)
+		return 0, TerminalError("%v", err)
 	}
 	if !outlivesCard(c, t) {
 		// a card that cannot wait for a human (final, merged, closing) has
@@ -2526,8 +2526,8 @@ func (r *ladder) fileFace(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 		return t, err
 	}
 	t.IssueNumber = filed.IssueNumber
-	if RoutineSource(t.Source) && r.Routines != nil {
-		if err := r.Routines.RepointRoutineRun(ctx, t.ID, t.ID, t.IssueNumber); err != nil {
+	if RoutineSource(t.Source) {
+		if err := r.store.RepointRoutineRun(ctx, t.ID, t.ID, t.IssueNumber); err != nil {
 			log.Printf("task %s: the routine run's issue #%d: %v", t.ID, t.IssueNumber, err)
 		}
 	}
@@ -2575,7 +2575,7 @@ func (r *ladder) waitOnHuman(ctx context.Context, t kernel.Task) error {
 	// waiting-image: the image did not come within imageWait;
 	// waiting-agent: factoryd's own human card at its face
 	if err := r.store.TransitionTask(ctx, t.ID, []string{"queued", "waiting-deps", "running", "in-review", "waiting-poster", "waiting-image", "waiting-agent"}, "waiting-human"); err != nil {
-		return terminalError("task %s is %s, cannot wait for a human: %v", t.ID, t.Status, err)
+		return TerminalError("task %s is %s, cannot wait for a human: %v", t.ID, t.Status, err)
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
 	if t.Kind != "human" {
@@ -2590,4 +2590,24 @@ func (r *ladder) waitOnHuman(ctx context.Context, t kernel.Task) error {
 func (r *ladder) openTrip(ctx context.Context, in TripInput) (TripOutcome, error) {
 	info := activity.GetInfo(ctx)
 	return r.OpenTrip(ctx, in, tripAttempt{ID: info.WorkflowExecution.RunID + "/" + info.ActivityID, N: info.Attempt})
+}
+
+const adaptEnded = "The sessions on this card did not get the checks green, and the factory agent could not solve it. The factory closes this card and its pull request, and main keeps the old version. The next run tries the unit again."
+
+// endsAdapt says case c, a stop no rung answered, ends its card t: t is an
+// adapt card, and a human has no answer to give that the sessions and the
+// project agent lack.
+func endsAdapt(t kernel.Task, c Case) bool {
+	return t.Source == kernel.SourceAdapt && kindRow(c.Kind).AdaptStop
+}
+
+// closeAdapt ends adapt card t instead of facing its stop c to a human: the
+// factory closes the card's issue, which ends its run with the pull
+// request closed and the branch deleted, and main keeps the old version.
+// The case is withdrawn.
+func (r *ladder) closeAdapt(ctx context.Context, t kernel.Task, c Case) (TripOutcome, error) {
+	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, t, adaptEnded); err != nil {
+		return TripOutcome{}, err
+	}
+	return TripOutcome{CaseID: c.ID, Rung: 3}, caseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an adapt card: no rung solved the stop, so the factory closed the card"))
 }

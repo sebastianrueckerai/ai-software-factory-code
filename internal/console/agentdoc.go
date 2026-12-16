@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 const (
@@ -596,7 +597,7 @@ func (agentDocMirrors) Mirror(context.Context, string, string) (factoryd.Mirror,
 // agentDocRoutines: the fixture project runs no routine.
 type agentDocRoutines struct{ Routines }
 
-func (agentDocRoutines) Views(context.Context, string) ([]factoryd.RoutineView, error) {
+func (agentDocRoutines) Views(context.Context, string) ([]upkeep.RoutineView, error) {
 	return nil, nil
 }
 

@@ -244,3 +244,16 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Fo
 		log.Printf("task %s: comment all_children_done on plan %s: %v", t.ID, t.Parent, err)
 	}
 }
+
+// endRoutineRun ends the run that filed routine card t, which ended in
+// state final: the state is the run's outcome, the card's spend its cost.
+// A failure is logged, as taskEnded's are.
+func endRoutineRun(ctx context.Context, store Store, t kernel.Task, final string) {
+	run, ok, err := store.RoutineRunOfTask(ctx, t.ID)
+	if err == nil && ok {
+		err = store.EndRoutineRun(ctx, run.Project, run.Routine, run.Run, final, run.Note, t.ID, t.IssueNumber, t.SpentEUR)
+	}
+	if err != nil {
+		log.Printf("task %s: the run of its routine: %v", t.ID, err)
+	}
+}

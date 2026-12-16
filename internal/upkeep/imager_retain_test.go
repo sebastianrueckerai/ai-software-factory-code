@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 const (
@@ -19,7 +19,7 @@ const (
 func imagerKeyN(n string) string { return "k-" + strings.Repeat(n, 24) }
 
 // imagerRowIs is whether row is want, its times compared as instants.
-func imagerRowIs(row, want factoryd.ImagePinRow) bool {
+func imagerRowIs(row, want upkeep.ImagePinRow) bool {
 	same := row.Since.Equal(want.Since) && row.UnpinnedAt.Equal(want.UnpinnedAt) && row.CheckedAt.Equal(want.CheckedAt)
 	row.Since, row.UnpinnedAt, row.CheckedAt = time.Time{}, time.Time{}, time.Time{}
 	want.Since, want.UnpinnedAt, want.CheckedAt = time.Time{}, time.Time{}, time.Time{}
@@ -77,7 +77,7 @@ func TestImagerKeepsThePinnedAndThePreviousBuild(t *testing.T) {
 		if got := r.PackageVersions(imagerDefaultPackage + "2"); !slices.Equal(got, []string{keyAncient}) {
 			t.Fatalf("another package lost versions: %q", got)
 		}
-		want := factoryd.ImagePinRow{Project: "demo-app", Image: "default", Key: imagerKeyDefault, Digest: digestNew, PreviousKey: keyOld, PreviousDigest: digestOld,
+		want := upkeep.ImagePinRow{Project: "demo-app", Image: "default", Key: imagerKeyDefault, Digest: digestNew, PreviousKey: keyOld, PreviousDigest: digestOld,
 			Since: time.Now(), Retained: true}
 		if got, _ := r.Pin("demo-app", "default"); !imagerRowIs(got, want) {
 			t.Fatalf("row %+v\nwant %+v", got, want)

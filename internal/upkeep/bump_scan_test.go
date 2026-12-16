@@ -10,11 +10,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // bumpScanLog is what a scan pod prints: the inventory of the ecosystems
 // ecos and the scan with each finding of findings, an OSV group and record.
-func bumpScanLog(t *testing.T, ecos []string, findings []factoryd.Finding) string {
+func bumpScanLog(t *testing.T, ecos []string, findings []upkeep.Finding) string {
 	t.Helper()
 	type pkg = map[string]any
 	inv := []any{}
@@ -47,20 +48,20 @@ func bumpScanLog(t *testing.T, ecos []string, findings []factoryd.Finding) strin
 // project's one card on the rest: filed, written again, closed when empty,
 // and filed anew after a human's close.
 func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
-	list := bumpUpdated{units: []factoryd.Move{bumpGoMove, {Group: "node", From: "24", To: "25"}},
-		packages: map[string][]factoryd.ScanPackage{"go": {{Ecosystem: "Go", Name: "stdlib"}}}}
+	list := bumpUpdated{units: []upkeep.Move{bumpGoMove, {Group: "node", From: "24", To: "25"}},
+		packages: map[string][]upkeep.ScanPackage{"go": {{Ecosystem: "Go", Name: "stdlib"}}}}
 	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
 		tree.Document.Routines = append(tree.Document.Routines, policy.Routine{Name: "vulnerability-scan", Title: "Scan main of every project",
 			Files: policy.FilesReport, Pass: policy.PassScan, Schedule: []policy.Trigger{{Cron: "30 4 * * *"}}})
 	}, list)
-	text, nt := factoryd.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/text"}, factoryd.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}
-	fixed := factoryd.Finding{Package: factoryd.ScanPackage{Ecosystem: "Go", Name: "stdlib"}, Version: "1.26.10", Path: "go.mod", ID: "GO-2026-1", Severity: "7.5", Fixed: []string{"1.26.11"}}
-	two := factoryd.Finding{Package: text, Version: "0.3.7", Path: "go.mod", ID: "GO-2026-2", Aliases: []string{"CVE-2026-2"}}
-	three := factoryd.Finding{Package: text, Version: "0.3.7", Path: "go.mod", ID: "GO-2026-3", Fixed: []string{"0.3.8"}}
-	four := factoryd.Finding{Package: nt, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}
+	text, nt := upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/text"}, upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}
+	fixed := upkeep.Finding{Package: upkeep.ScanPackage{Ecosystem: "Go", Name: "stdlib"}, Version: "1.26.10", Path: "go.mod", ID: "GO-2026-1", Severity: "7.5", Fixed: []string{"1.26.11"}}
+	two := upkeep.Finding{Package: text, Version: "0.3.7", Path: "go.mod", ID: "GO-2026-2", Aliases: []string{"CVE-2026-2"}}
+	three := upkeep.Finding{Package: text, Version: "0.3.7", Path: "go.mod", ID: "GO-2026-3", Fixed: []string{"0.3.8"}}
+	four := upkeep.Finding{Package: nt, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}
 	day := bumpDue.UTC().Format("20060102")
 	var held, copied, names []string
-	found := []factoryd.Finding{fixed, two, three, four}
+	found := []upkeep.Finding{fixed, two, three, four}
 	b.pod = func(kind string, secret map[string]string) (string, int32) {
 		switch kind {
 		case "database pod":
@@ -95,7 +96,7 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 	head := b.bumpMainShort()
 	update := "The daily scan of main " + head + " found:\n- GO-2026-1 in Go stdlib 1.26.10, CVSS 7.5, fixed in 1.26.11"
 	started := b.wf.routineRuns()
-	wantRun := factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: factoryd.TriggerScan, Due: bumpDue, Units: []string{"go"}, Found: update}
+	wantRun := factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: upkeep.TriggerScan, Due: bumpDue, Units: []string{"go"}, Found: update}
 	if len(started) != 1 || !started[0].Due.Equal(wantRun.Due) || started[0].Project != wantRun.Project || started[0].Routine != wantRun.Routine ||
 		started[0].Trigger != wantRun.Trigger || !slices.Equal(started[0].Units, wantRun.Units) || started[0].Found != wantRun.Found {
 		t.Errorf("started %+v, want %+v", started, wantRun)
@@ -118,7 +119,7 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 		t.Fatal(err)
 	}
 	first.IssueNumber = issue.Number
-	found = []factoryd.Finding{two, four}
+	found = []upkeep.Finding{two, four}
 	left := "- Go golang.org/x/text 0.3.7: GO-2026-2\n- Go golang.org/x/net 0.1.0: GO-2026-4\n"
 	run()
 	cards = scanCards()

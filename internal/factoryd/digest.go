@@ -34,7 +34,7 @@ func refusedSentence(what string, refused *policy.Refusal) string {
 	if !refused.Until.IsZero() {
 		s += ": go on without it, as the card resumes by itself at the reset. " +
 			fmt.Sprintf("An approver ends the freeze sooner with the answer %q on the class's freeze card, or with a retry of a frozen card in the chat.",
-				choices(ActRetry + "/" + variantThaw)[0].Label)
+				Choices(ActRetry + "/" + variantThaw)[0].Label)
 	}
 	return s
 }

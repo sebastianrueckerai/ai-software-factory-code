@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // upstreamSeen is a pod the run created, with the tokens the copy's user held
@@ -28,7 +28,7 @@ type upstreamSeen struct {
 func (r *upstreamRig) copyWith(files map[string][]byte, fn func(upstreamPod) (string, int32)) ([]string, error, []upstreamSeen) {
 	var seen []upstreamSeen
 	r.answer(func(p upstreamPod) (string, int32) {
-		seen = append(seen, upstreamSeen{upstreamPod: p, Tokens: r.tokenNames(factoryd.UpstreamUser)})
+		seen = append(seen, upstreamSeen{upstreamPod: p, Tokens: r.tokenNames(upkeep.UpstreamUser)})
 		return fn(p)
 	})
 	findings, err := r.pod.Copy(context.Background(), files)
@@ -52,12 +52,12 @@ func TestTheCopyPodRunsMainsScriptsOverTheHeadsFilesInTheRunnerImage(t *testing.
 		!strings.HasPrefix(fmt.Sprint(labels["factory.ai/task"]), "upstream-") {
 		t.Errorf("namespace labels %v", labels)
 	}
-	token := r.forge.Tokens(factoryd.UpstreamUser)
+	token := r.forge.Tokens(upkeep.UpstreamUser)
 	if len(token) != 0 {
 		t.Fatalf("tokens left after the run: %v", token)
 	}
 	wantSecret := map[string]string{
-		"user": factoryd.UpstreamUser, "password": p.Secret["password"],
+		"user": upkeep.UpstreamUser, "password": p.Secret["password"],
 		"upstream-images.txt": upstreamGoLine + "\n", "upstream-files.txt": upstreamNodeLine + "\n",
 		"go.mod": "module example.com/m\n", "go.sum": "example.com/x v1.0.0 h1:x=\n",
 		"package.json": `{"dependencies":{}}` + "\n", "package-lock.json": `{"lockfileVersion":3}` + "\n",
@@ -178,7 +178,7 @@ func TestACopyWhoseContextEndsRevokesItsTokenDeletesItsNamespaceAndNamesThePodsS
 	if m := upstreamContains(err.Error(), "waiting for the copy pod", "phase Pending", "Unschedulable: 0/3 nodes are available", "newest event FailedCreatePodSandBox: gvisor"); len(m) != 0 {
 		t.Errorf("error %q lacks %q", err, m)
 	}
-	if live := r.tokenNames(factoryd.UpstreamUser); len(live) != 0 {
+	if live := r.tokenNames(upkeep.UpstreamUser); len(live) != 0 {
 		t.Errorf("live tokens %v, want the run's token revoked", live)
 	}
 	if ns == "" || r.live(ns) {

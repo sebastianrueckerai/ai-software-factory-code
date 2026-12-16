@@ -2460,7 +2460,7 @@ func (t *taskRun) planLoop() (string, error) {
 			reason, findings, ask = "the gate supervisor stopped the planner session", nil, v.escalate
 			t.askFacts = v.escalate.Asked
 			continue
-		case isTerminal(err):
+		case IsTerminal(err):
 			return t.finish("failed", "planner session: "+errMessage(err))
 		case err != nil:
 			reason = "planner session failed: " + errMessage(err)
@@ -2886,7 +2886,7 @@ func planShape(v policy.Version, t kernel.Task) (policy.PlanShape, string, error
 	}
 	plan, ok := v.Processes[name].Tracks.Track(policy.TrackPlan)
 	if !ok || plan.Plan == nil {
-		return policy.PlanShape{}, "", terminalError("task %s: process %q has no plan track in configuration version %d", t.ID, name, v.ID)
+		return policy.PlanShape{}, "", TerminalError("task %s: process %q has no plan track in configuration version %d", t.ID, name, v.ID)
 	}
 	return *plan.Plan, name, nil
 }
@@ -3015,7 +3015,7 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 			return res, err
 		}
 	}
-	return PlanResult{}, terminalError("task %s: the planner's path %v ends with no planner step", taskID, path)
+	return PlanResult{}, TerminalError("task %s: the planner's path %v ends with no planner step", taskID, path)
 }
 
 // planStep is one planner step's session: filed tells whether the session
@@ -3546,7 +3546,7 @@ func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kern
 		// read that fails rebriefs it without the line
 		start := ""
 		if from, named := byRef[c.From]; c.From != "" && named {
-			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(k)); {
+			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(k)); {
 			case errors.Is(err, kernel.ErrNotFound):
 				start = goneLine(from)
 			case err != nil:
@@ -3585,7 +3585,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	case !ok && revision == 0:
 		return PlanRef{}, nil
 	case !ok:
-		return PlanRef{}, terminalError("task %s has no plan revision %d", taskID, revision)
+		return PlanRef{}, TerminalError("task %s has no plan revision %d", taskID, revision)
 	}
 	if revision == 0 {
 		// a replan asked at the newest revision waits for its planner's
@@ -3599,7 +3599,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	}
 	var p Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return PlanRef{}, terminalError("task %s: plan revision %d: %v", taskID, rev.Revision, err)
+		return PlanRef{}, TerminalError("task %s: plan revision %d: %v", taskID, rev.Revision, err)
 	}
 	// the round's hold-outs are proposed before a question is stored, a
 	// review model call: the questions, the confirmation and the zone then
@@ -3674,7 +3674,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	}
 	if t.Status != "waiting-human" {
 		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "running"}, "waiting-human"); err != nil {
-			return PlanRef{}, terminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
+			return PlanRef{}, TerminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
@@ -4228,7 +4228,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 	_, project, _ := v.ProjectOf(t.Repository)
 	direct, ok := v.Processes[process].Tracks.Track(policy.TrackDirect)
 	if !ok || direct.Class == "" {
-		return nil, terminalError("task %s: process %q has no direct track in configuration version %d", t.ID, process, v.ID)
+		return nil, TerminalError("task %s: process %q has no direct track in configuration version %d", t.ID, process, v.ID)
 	}
 	byRef, rows := map[string]kernel.Task{}, map[string]kernel.Task{}
 	for _, k := range old {
@@ -4245,7 +4245,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		if c.Round < p.Round {
 			row, ok := rows[c.Key]
 			if !ok {
-				return nil, terminalError("card %s of round %d has no task", c.Key, c.Round)
+				return nil, TerminalError("card %s of round %d has no task", c.Key, c.Round)
 			}
 			cards[c.Key] = row
 			continue
@@ -4283,7 +4283,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		case continues && from.RevertedAt != nil:
 			start, continues = againLine(from), false
 		case continues:
-			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(from)); {
+			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(from)); {
 			case errors.Is(err, kernel.ErrNotFound):
 				start, continues = goneLine(from), false
 			case err != nil:

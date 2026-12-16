@@ -440,7 +440,7 @@ func (b *CardEditor) failed(ctx context.Context, t kernel.Task, c Case, err erro
 	case noEdit:
 		text = noEditMark + text
 	}
-	if isTerminal(err) {
+	if IsTerminal(err) {
 		text = EditTerminal + text
 	}
 	text = textutil.Truncate(text, 500)

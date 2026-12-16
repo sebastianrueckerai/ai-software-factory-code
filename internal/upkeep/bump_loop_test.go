@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // bumpStep is the state a scripted card reads in at one read of it.
@@ -25,7 +26,7 @@ type bumpStep struct {
 
 var (
 	bumpThree = bumpUpdated{
-		units: []factoryd.Move{bumpKit, bumpGoMove, bumpNodeMove},
+		units: []upkeep.Move{bumpKit, bumpGoMove, bumpNodeMove},
 		files: map[string]string{"web/package.json": "{}\n"},
 	}
 )
@@ -90,10 +91,10 @@ func (l *bumpLoopRig) keyOf(ctx context.Context, id string) (string, error) {
 	return "combined", nil
 }
 
-func (l *bumpLoopRig) readCard(ctx context.Context, id string) (factoryd.BumpCard, error) {
+func (l *bumpLoopRig) readCard(ctx context.Context, id string) (upkeep.BumpCard, error) {
 	key, err := l.keyOf(ctx, id)
 	if err != nil {
-		return factoryd.BumpCard{}, err
+		return upkeep.BumpCard{}, err
 	}
 	l.mu.Lock()
 	n := l.reads[key]
@@ -115,11 +116,11 @@ func (l *bumpLoopRig) readCard(ctx context.Context, id string) (factoryd.BumpCar
 		step.status = "closed"
 	}
 	if err := bumpSetCardErr(ctx, l.bumpRig, id, step.status, step.spent); err != nil {
-		return factoryd.BumpCard{}, err
+		return upkeep.BumpCard{}, err
 	}
 	if step.red != nil {
 		if err := l.runner.BumpRed(ctx, id, step.red); err != nil {
-			return factoryd.BumpCard{}, err
+			return upkeep.BumpCard{}, err
 		}
 	}
 	return l.runner.BumpCard(ctx, id)
@@ -138,19 +139,19 @@ func (l *bumpLoopRig) run(t *testing.T) error {
 	var ts testsuite.WorkflowTestSuite
 	env := ts.NewTestWorkflowEnvironment()
 	env.SetTestTimeout(time.Minute)
-	env.RegisterWorkflow(factoryd.RoutineRunWorkflow)
+	env.RegisterWorkflow(upkeep.RoutineRunWorkflow)
 	for name, fn := range map[string]any{
-		factoryd.ActivityRoutineRun:       l.runner.RoutineRun,
-		factoryd.ActivityRoutineRunFailed: l.runner.RoutineRunFailed,
-		factoryd.ActivityBumpTrial:        l.runner.BumpTrial,
-		factoryd.ActivityBumpAdapt:        l.runner.BumpAdapt,
-		factoryd.ActivityBumpClose:        l.runner.BumpClose,
-		factoryd.ActivityBumpReport:       l.runner.BumpReport,
-		factoryd.ActivityBumpCard:         l.readCard,
+		upkeep.ActivityRoutineRun:       l.runner.RoutineRun,
+		upkeep.ActivityRoutineRunFailed: l.runner.RoutineRunFailed,
+		upkeep.ActivityBumpTrial:        l.runner.BumpTrial,
+		upkeep.ActivityBumpAdapt:        l.runner.BumpAdapt,
+		upkeep.ActivityBumpClose:        l.runner.BumpClose,
+		upkeep.ActivityBumpReport:       l.runner.BumpReport,
+		upkeep.ActivityBumpCard:         l.readCard,
 	} {
 		env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}
-	env.ExecuteWorkflow(factoryd.RoutineRunWorkflow, factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
+	env.ExecuteWorkflow(upkeep.RoutineRunWorkflow, factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
 	if !env.IsWorkflowCompleted() {
 		t.Fatal("the workflow did not complete")
 	}

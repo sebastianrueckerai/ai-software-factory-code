@@ -177,7 +177,7 @@ func (r *planning) reopenIssue(ctx context.Context, t kernel.Task) error {
 	}
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return terminalError("%v", err)
+		return TerminalError("%v", err)
 	}
 	closed, err := r.forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	if err != nil || !closed {
@@ -211,7 +211,7 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (Repla
 		return ReplanChildResult{}, err
 	}
 	if !kernel.IsPlanCard(k) {
-		return ReplanChildResult{}, terminalError("task %s belongs to no plan", childID)
+		return ReplanChildResult{}, TerminalError("task %s belongs to no plan", childID)
 	}
 	p, _, err := r.task(ctx, k.Parent)
 	if err != nil {
@@ -410,7 +410,7 @@ func (r *planning) impasse(ctx context.Context, t kernel.Task) error {
 		return err
 	}
 	answer, cerr := r.ReplanChild(ctx, t.ID, impasseWork)
-	if cerr != nil && !isTerminal(cerr) {
+	if cerr != nil && !IsTerminal(cerr) {
 		return cerr
 	}
 	if _, err := r.timeline.AppendOnce(ctx, t.ID, stepImpasse, map[string]any{"dependents": live}); err != nil {
@@ -466,7 +466,7 @@ func (r *planning) commentImpasse(ctx context.Context, t kernel.Task, answer Rep
 	}
 	repo, serr := kernel.SplitRepo(t.Repository)
 	if serr != nil {
-		return terminalError("%v", serr)
+		return TerminalError("%v", serr)
 	}
 	body := "This card failed and its dependents wait on it. " + note
 	return r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, t.IssueNumber, r.untrusted(t, body))
@@ -625,7 +625,7 @@ func (r *planning) gateSpared(ctx context.Context, k, p kernel.Task) (spared boo
 	switch {
 	case err == nil:
 		return trigger, "", nil
-	case isTerminal(err):
+	case IsTerminal(err):
 		return false, "", nil
 	default:
 		return false, refusedGateRead(k, err), nil
@@ -1311,7 +1311,7 @@ func (r *planning) planAt(ctx context.Context, id string, n int) (*Plan, int, er
 	}
 	var p Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return nil, 0, terminalError("plan %s revision %d: %v", id, rev.Revision, err)
+		return nil, 0, TerminalError("plan %s revision %d: %v", id, rev.Revision, err)
 	}
 	return &p, rev.Revision, nil
 }
@@ -1735,7 +1735,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 		work, onBranch := "no commit past its base", ""
 		if head != "" {
 			work, onBranch = fmt.Sprintf("its work on the branch of #%d", k.IssueNumber), fmt.Sprintf(", its work on the branch of #%d", k.IssueNumber)
-			rec.branches = append(rec.branches, fmt.Sprintf("%s:card/%d", taskBranch(k), k.IssueNumber))
+			rec.branches = append(rec.branches, fmt.Sprintf("%s:card/%d", TaskBranch(k), k.IssueNumber))
 		}
 		tl, err := r.objects.Get(ctx, "sessions/"+k.ID+"/timeline.jsonl")
 		if err != nil {

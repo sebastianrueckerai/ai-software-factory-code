@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
@@ -168,8 +169,8 @@ type followRig struct {
 	t       *testing.T
 	fj      *forgetest.Forgejo
 	f       *forge.Forgejo
-	pg      *factoryd.PGStore
-	runner  *factoryd.Runner
+	pg      *upkeep.Store
+	runner  *upkeep.Jobs
 	moves   *followMoves
 	wf      *followWorkflows
 	alerts  *followAlerts
@@ -213,7 +214,7 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 
 	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword,
 		Seeded: map[string]string{policy.SecretGate: "gate-tok", policy.SecretMerge: "merge-tok", policy.SecretCIRegistrar: "actions-tok"}, HTTP: followClient()}
-	pg := factorydtest.Store(t, "upkeep")
+	pg := &upkeep.Store{PGStore: factorydtest.Store(t, "upkeep")}
 	r.pg = pg
 
 	tree := followTree(t)
@@ -229,24 +230,15 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 	}
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.OneShotClient()}, Store: pg, Events: pg}
-	cfg := factorydtest.Config(func() policy.Version { return v })
-	cfg.GatewayURL = gw.URL
-	cfg.AnswerTokens = 512
-	cfg.HeadroomTokens = 512
-	cfg.Workflows = r.wf
-	cfg.Timeline = tl
-	runner, err := factoryd.NewRunner(cfg, pg, nil, r.f, nil, tl.Objects, &factoryd.SupervisorModel{GatewayURL: gw.URL, HTTP: followClient(), Budget: worker.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	runner.Routines = pg
-	runner.Follow = &factoryd.FollowDeps{Moves: r.moves, Cards: pg, Alerts: r.alerts,
-		Chain: &factoryd.ChainPoller{Forgejo: r.f, Projects: pg, Policy: cfg.Policy},
-		Probe: func(context.Context) []string {
+	runner := &upkeep.Jobs{Store: pg, Routines: pg, Forgejo: r.f, Timeline: tl, Policy: func() policy.Version { return v }, Workflows: r.wf,
+		Supervisor: &factoryd.SupervisorModel{GatewayURL: gw.URL, HTTP: followClient(), Budget: worker.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}}}
+	runner.Follow = &upkeep.FollowDeps{Moves: r.moves, Cards: pg,
+		Chain: &factoryd.ChainPoller{Forgejo: r.f, Projects: pg, Policy: runner.Policy},
+		Rollout: &factoryd.RolloutChecks{Alerts: r.alerts, Probe: func(context.Context) []string {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			return slices.Clone(r.probe)
-		}}
+		}}}
 	r.runner = runner
 	return r
 }
@@ -320,11 +312,11 @@ func (r *followRig) setProbe(failing ...string) {
 }
 
 // run is a run of the follow routine, started by trigger.
-func (r *followRig) run(trigger string) (factoryd.RoutineRunResult, error) {
+func (r *followRig) run(trigger string) (upkeep.RoutineRunResult, error) {
 	return r.runner.RoutineRun(context.Background(), factoryd.RoutineRunInput{Project: followProject, Routine: "follow", Trigger: trigger, Due: time.Now()})
 }
 
-func (r *followRig) mustRun(trigger string) factoryd.RoutineRunResult {
+func (r *followRig) mustRun(trigger string) upkeep.RoutineRunResult {
 	r.t.Helper()
 	res, err := r.run(trigger)
 	if err != nil {
@@ -429,10 +421,10 @@ func (r *followRig) statuses(move, back []followStatus) {
 
 // followJudgeFlow runs the judgment's activity under the timeout the move's
 // workflow gives it.
-func followJudgeFlow(ctx workflow.Context, in factoryd.FollowMoveInput, landed factoryd.FollowLanded) (factoryd.FollowVerdict, error) {
+func followJudgeFlow(ctx workflow.Context, in factoryd.FollowMoveInput, landed upkeep.FollowLanded) (upkeep.FollowVerdict, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: 2 * time.Hour, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 1}})
-	var v factoryd.FollowVerdict
-	err := workflow.ExecuteActivity(ctx, factoryd.ActivityFollowJudge, in, landed).Get(ctx, &v)
+	var v upkeep.FollowVerdict
+	err := workflow.ExecuteActivity(ctx, upkeep.ActivityFollowJudge, in, landed).Get(ctx, &v)
 	return v, err
 }
 
@@ -447,7 +439,7 @@ func followEnv(r *followRig) *testsuite.TestWorkflowEnvironment {
 	var ts testsuite.WorkflowTestSuite
 	env := ts.NewTestWorkflowEnvironment()
 	env.SetTestTimeout(30 * 24 * time.Hour)
-	r.runner.RegisterActivities(env)
+	upkeep.Register(env, r.runner)
 	return env
 }
 
@@ -460,7 +452,6 @@ func followMove(t *testing.T, r *followRig, in factoryd.FollowMoveInput, human .
 		for _, act := range human {
 			env.RegisterDelayedCallback(act, 90*time.Second)
 		}
-		env.RegisterWorkflowWithOptions(factoryd.FollowMoveWorkflow, workflow.RegisterOptions{Name: "FollowMove"})
 		env.ExecuteWorkflow("FollowMove", in)
 		if !env.IsWorkflowCompleted() || env.GetWorkflowError() != nil {
 			t.Fatalf("completed %v, err %v", env.IsWorkflowCompleted(), env.GetWorkflowError())
@@ -469,7 +460,7 @@ func followMove(t *testing.T, r *followRig, in factoryd.FollowMoveInput, human .
 }
 
 // followLand merges the move's pull request and answers the merge.
-func followLand(t *testing.T, r *followRig, in factoryd.FollowMoveInput) factoryd.FollowLanded {
+func followLand(t *testing.T, r *followRig, in factoryd.FollowMoveInput) upkeep.FollowLanded {
 	t.Helper()
 	r.report(in.Head, followStatus{followCheck, "success", ""})
 	landed, err := r.runner.FollowLand(context.Background(), in)
@@ -481,7 +472,7 @@ func followLand(t *testing.T, r *followRig, in factoryd.FollowMoveInput) factory
 
 // followJudge merges the move's pull request and judges the merge, both in
 // one bubble of fake time. during runs between them, once the merge stands.
-func followJudge(t *testing.T, r *followRig, in factoryd.FollowMoveInput, during func(landed factoryd.FollowLanded)) (v factoryd.FollowVerdict, landed factoryd.FollowLanded) {
+func followJudge(t *testing.T, r *followRig, in factoryd.FollowMoveInput, during func(landed upkeep.FollowLanded)) (v upkeep.FollowVerdict, landed upkeep.FollowLanded) {
 	t.Helper()
 	followBubble(t, func(t *testing.T) {
 		landed = followLand(t, r, in)

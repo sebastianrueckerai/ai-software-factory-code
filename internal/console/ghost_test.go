@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 const codeBoard = "/?project=ai-software-factory-code"
@@ -26,7 +27,7 @@ func ghostIn(t *testing.T, section, name string) string {
 
 // soonBump is the weekly bump 20 minutes before its run, its last card
 // #781 done two days after it was filed.
-func soonBump() factoryd.RoutineView {
+func soonBump() upkeep.RoutineView {
 	v := weeklyBump()
 	v.Next, v.Soon, v.NextWords, v.NextLayout = time.Now().Add(20*time.Minute+30*time.Second), true, "Mon 06:00", "Mon 15:04"
 	filed := time.Now().Add(-7 * 24 * time.Hour)
@@ -36,10 +37,10 @@ func soonBump() factoryd.RoutineView {
 }
 
 // audit is an agent routine every 20 merges at 14 of them.
-func audit() factoryd.RoutineView {
-	return factoryd.RoutineView{Project: "ai-software-factory-code",
+func audit() upkeep.RoutineView {
+	return upkeep.RoutineView{Project: "ai-software-factory-code",
 		Routine: policy.Routine{Name: "audit", Title: "Audit", Files: policy.FilesAgent, Schedule: []policy.Trigger{{Merges: 20}}},
-		State:   factoryd.RoutineState{Project: "ai-software-factory-code", Routine: "audit", Merges: 14}, MergesLeft: 6,
+		State:   upkeep.RoutineState{Project: "ai-software-factory-code", Routine: "audit", Merges: 14}, MergesLeft: 6,
 		NextWords: "after 6 more merges", Column: "queued"}
 }
 
@@ -47,7 +48,7 @@ func audit() factoryd.RoutineView {
 // without acts and without a door to the routine's drawer.
 func TestGhostsForAReader(t *testing.T) {
 	r := newRig(t)
-	r.routines.views = []factoryd.RoutineView{audit(), soonBump()}
+	r.routines.views = []upkeep.RoutineView{audit(), soonBump()}
 	ak, _ := r.readerOfCode(t, "anna")
 	rec := r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ak)
 	if rec.Code != http.StatusOK {

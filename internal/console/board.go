@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 var funcs = template.FuncMap{
@@ -2537,7 +2538,7 @@ func (c *Console) placeGhosts(ctx context.Context, v *boardView, d *boardData, r
 		d.Problems = append(d.Problems, "the project's routines could not be read")
 		return
 	}
-	rank := func(rv factoryd.RoutineView) int {
+	rank := func(rv upkeep.RoutineView) int {
 		switch {
 		case !rv.Next.IsZero():
 			return 0
@@ -2546,13 +2547,13 @@ func (c *Console) placeGhosts(ctx context.Context, v *boardView, d *boardData, r
 		}
 		return 2
 	}
-	slices.SortStableFunc(views, func(a, b factoryd.RoutineView) int {
+	slices.SortStableFunc(views, func(a, b upkeep.RoutineView) int {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), a.Next.Compare(b.Next), cmp.Compare(a.MergesLeft, b.MergesLeft))
 	})
 	now := time.Now()
-	if i := slices.IndexFunc(views, func(rv factoryd.RoutineView) bool { return rv.Held }); i >= 0 {
+	if i := slices.IndexFunc(views, func(rv upkeep.RoutineView) bool { return rv.Held }); i >= 0 {
 		d.Status.RoutineCell, d.Status.RoutineHeld = "↻ "+cellWord(views[i].Routine.Name)+" held", true
-	} else if i := slices.IndexFunc(views, func(rv factoryd.RoutineView) bool { return rv.Soon }); i >= 0 {
+	} else if i := slices.IndexFunc(views, func(rv upkeep.RoutineView) bool { return rv.Soon }); i >= 0 {
 		d.Status.RoutineCell = "↻ " + cellWord(views[i].Routine.Name) + " in " + coarse(views[i].Next.Sub(now))
 	}
 	if len(views) == 0 {
@@ -2584,7 +2585,7 @@ var filesWords = map[string]string{policy.FilesHuman: "human card", policy.Files
 // names being the one after the skipped. The last names a held run's
 // words, the open card running, or the newest run by the card it filed.
 // It holds no button: its answers are its opened card's.
-func (c *Console) routineFace(ctx context.Context, v *boardView, repository string, rv factoryd.RoutineView, now time.Time, open bool) faceView {
+func (c *Console) routineFace(ctx context.Context, v *boardView, repository string, rv upkeep.RoutineView, now time.Time, open bool) faceView {
 	rt := rv.Routine
 	foot := &routineFoot{Key: rv.Project + "/" + rt.Name, Title: oneLine(rt.Title), Schedule: rt.Words(), Soon: rv.Soon, Held: rv.Held}
 	f := faceView{Open: open, Routine: foot}
@@ -2629,7 +2630,7 @@ func (c *Console) routineFace(ctx context.Context, v *boardView, repository stri
 // reader's zone, "after 6 more merges", "" for an event's, which the
 // schedule's words name), how soon a dated one comes ("20 min", else ""),
 // and what it files ("human card").
-func nextWords(rv factoryd.RoutineView, now time.Time) (when template.HTML, in, kind string) {
+func nextWords(rv upkeep.RoutineView, now time.Time) (when template.HTML, in, kind string) {
 	when, kind = escaped(rv.NextWords), filesWords[rv.FilesInForce()]
 	switch {
 	case !rv.Next.IsZero():

@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 const bumpKey = "ai-software-factory-code/weekly-bump"
@@ -18,7 +18,7 @@ func getPage(r *rig, ck *http.Cookie, path string) *httptest.ResponseRecorder {
 // there is none of is 404.
 func TestRoutineDrawerOpensItsRoutineAlone(t *testing.T) {
 	r := newRig(t)
-	r.routines.views = []factoryd.RoutineView{weeklyBump()}
+	r.routines.views = []upkeep.RoutineView{weeklyBump()}
 	const path = "/routines/" + bumpKey + "/drawer"
 
 	ck, _ := r.as(t, "sebastian")

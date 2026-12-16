@@ -794,7 +794,7 @@ func (r *proofs) sessionDue(ctx context.Context, t kernel.Task, attempt int32, d
 	if slices.ContainsFunc(rows, func(pp PlanProof) bool { return pp.State == ProofFiled }) {
 		return false, nil
 	}
-	return false, terminalError("the prover's run has %s left, under the %s a session needs, and no filing stands",
+	return false, TerminalError("the prover's run has %s left, under the %s a session needs, and no filing stands",
 		max(left, 0).Round(time.Second), minReportTime)
 }
 
@@ -874,7 +874,7 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 		res, err := r.FileProofs(req.Context(), in.TaskID, in.Proofs)
 		if err != nil {
 			status := http.StatusInternalServerError
-			if isTerminal(err) {
+			if IsTerminal(err) {
 				status = http.StatusNotFound
 			}
 			http.Error(w, err.Error(), status)
@@ -983,7 +983,7 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 		return err
 	}
 	if len(filed) == 0 {
-		return terminalError("the prover filed no proofs")
+		return TerminalError("the prover filed no proofs")
 	}
 	if err := r.store.StorePlanProofs(ctx, plan.ID); err != nil {
 		return err

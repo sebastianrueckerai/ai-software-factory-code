@@ -102,7 +102,7 @@ var SourceBriefs = map[string]func(BriefFacts) BriefText{
 				"The policy check runs on it, and its merge makes the copies match the build."}
 	},
 	kernel.SourceFollowFailed: func(f BriefFacts) BriefText {
-		return BriefText{Title: followMarker + "part " + f.Name + " failed. Try it again?",
+		return BriefText{Title: FollowMarker + "part " + f.Name + " failed. Try it again?",
 			Why: "The part " + f.Name + " stays behind the upstream lists, and its moves wait for this card."}
 	},
 	kernel.SourceFollow: func(f BriefFacts) BriefText {
@@ -201,3 +201,7 @@ func checksOf(names string) string {
 	}
 	return "check " + names
 }
+
+// FollowMarker starts the ask of a failure card, which a standing question
+// finds.
+const FollowMarker = "The follow move of "

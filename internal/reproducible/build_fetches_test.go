@@ -57,14 +57,14 @@ func buildFetchHosts(t *testing.T) map[string]bool {
 
 // buildFetchFiles holds where a build names its fetches: the three
 // images' Dockerfiles, the workflow that builds them, and the build VM's
-// cloud-init (internal/factoryd/upkeep_buildvm.go).
+// cloud-init (internal/factoryd/chain_buildvm.go).
 func buildFetchFiles(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, f := range []string{
 		"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox",
 		filepath.Join(".forgejo", "workflows", "ci.yml"),
-		filepath.Join("internal", "factoryd", "upkeep_buildvm.go"),
+		filepath.Join("internal", "factoryd", "chain_buildvm.go"),
 	} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", f))
 		if err != nil {
@@ -127,20 +127,20 @@ func TestEveryBuildFetchResolvesToTheStoreOrAMirror(t *testing.T) {
 // The build VM's user-data rules deny exactly the hosts upstream-files.txt downloads from. A new
 // upstream line without its deny rule fails, and so does a deny rule for a host the store does not front.
 func TestTheBuildVMDeniesEveryUpstreamFileHost(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "factoryd", "upkeep_buildvm.go"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "factoryd", "chain_buildvm.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := buildVMDenyList.FindStringSubmatch(string(raw))
 	if m == nil {
-		t.Fatal("upkeep_buildvm.go: no buildVMUpstreamHosts deny list in the VM's user data")
+		t.Fatal("chain_buildvm.go: no buildVMUpstreamHosts deny list in the VM's user data")
 	}
 	denied := map[string]bool{}
 	for _, q := range quotedString.FindAllStringSubmatch(m[1], -1) {
 		denied[q[1]] = true
 	}
 	if len(denied) == 0 {
-		t.Fatal("upkeep_buildvm.go: the deny list names no host")
+		t.Fatal("chain_buildvm.go: the deny list names no host")
 	}
 	upstream := map[string]bool{}
 	for _, l := range buildFiles() {
@@ -152,12 +152,12 @@ func TestTheBuildVMDeniesEveryUpstreamFileHost(t *testing.T) {
 	}
 	for host := range upstream {
 		if !denied[host] {
-			t.Errorf("upkeep_buildvm.go: the VM's rules do not deny %s, an upstream upstream-files.txt fronts", host)
+			t.Errorf("chain_buildvm.go: the VM's rules do not deny %s, an upstream upstream-files.txt fronts", host)
 		}
 	}
 	for host := range denied {
 		if !upstream[host] {
-			t.Errorf("upkeep_buildvm.go: the VM denies %s, which upstream-files.txt does not name", host)
+			t.Errorf("chain_buildvm.go: the VM denies %s, which upstream-files.txt does not name", host)
 		}
 	}
 }

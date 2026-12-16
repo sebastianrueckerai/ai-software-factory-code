@@ -574,7 +574,7 @@ const wakeAskRows = 500
 // cardText is the watched card's wake: the card, then the turn's charge.
 func (w *Waker) cardText(ctx context.Context, e kernel.Event) string {
 	t, _, _ := w.Store.Task(ctx, e.TaskID)
-	return fmt.Sprintf("The watched card %s moved: read the card and act on where it stands.", cardRef(e, t))
+	return fmt.Sprintf("The watched card %s moved: read the card and act on where it stands.", CardIssueOrID(e, t))
 }
 
 // askCards are the task ids of the cards of asks, each once.
@@ -589,7 +589,7 @@ func askCards(asks []pendingAsk) []string {
 }
 
 // askText is the wake's text: its first line the cases handed to rung 2 of
-// the batch counted, with the refs of their cards (cardRef), then each
+// the batch counted, with the refs of their cards (CardIssueOrID), then each
 // with its card ref, its statement for rung 2 and the two ends of the turn,
 // then the project's board digest once.
 func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository string) string {
@@ -601,7 +601,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 	var refs []string
 	for i, a := range asks {
 		cards[i], _, _ = w.Store.Task(ctx, a.e.TaskID)
-		if ref := cardRef(a.e, cards[i]); !slices.Contains(refs, ref) {
+		if ref := CardIssueOrID(a.e, cards[i]); !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}
 	}
@@ -614,9 +614,9 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		withStatement := id != 0 && w.Statement != nil
 		if withStatement {
 			// the statement's first line is the case's problem
-			fmt.Fprintf(&b, "\n%s:", cardRef(a.e, t))
+			fmt.Fprintf(&b, "\n%s:", CardIssueOrID(a.e, t))
 		} else {
-			fmt.Fprintf(&b, "\n%s: %s", cardRef(a.e, t), line)
+			fmt.Fprintf(&b, "\n%s: %s", CardIssueOrID(a.e, t), line)
 			continue
 		}
 		statement, err := w.Statement(ctx, int64(id))
@@ -700,7 +700,7 @@ func (w *Waker) now() time.Time {
 // WakeEvents lists repository's wake-kind events above after, oldest
 // first, at most limit.
 func (s *messengerStore) WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
-	return s.events(ctx, `SELECT `+eventColumns+` FROM events
+	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events
 		WHERE repository = $1 AND id > $2 AND kind = ANY($3) ORDER BY id LIMIT $4`,
 		repository, after, wakeKinds, limit)
 }

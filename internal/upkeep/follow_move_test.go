@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // followCacheMove is a rig whose first move, of litellm, was closed, so that
@@ -85,7 +86,7 @@ func TestAMoveOfTheAloneLaneChecksMergesAndJudgesAndStartsTheNextRun(t *testing.
 	if run := r.lastRun(); run.Outcome != "done" || run.Note != "part litellm: moved: ghcr.io/berriai/litellm: 1.102.4 to 1.108.17" {
 		t.Fatalf("run = %+v", run)
 	}
-	if runs := r.wf.Runs(); len(runs) != 1 || runs[0].Trigger != factoryd.TriggerRunNow || runs[0].Routine != "follow" || runs[0].Project != followProject {
+	if runs := r.wf.Runs(); len(runs) != 1 || runs[0].Trigger != upkeep.TriggerRunNow || runs[0].Routine != "follow" || runs[0].Project != followProject {
 		t.Fatalf("next runs = %+v, want one run-now of the follow routine", runs)
 	}
 }

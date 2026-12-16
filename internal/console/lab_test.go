@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // labPull is the factory pull request of the lab's and the gallery's
@@ -433,7 +434,7 @@ type labScene struct {
 	// routines are the code project's routines as its board shows them
 	// at the design round's time routinesAt, which now stands for, and
 	// runs their runs by routine, newest first (C16)
-	routines   []factoryd.RoutineView
+	routines   []upkeep.RoutineView
 	runs       map[string][]factoryd.RoutineRun
 	routinesAt time.Time
 	// metrics is the figures the project's metrics page answers (round
@@ -976,7 +977,7 @@ func (r *rig) seedScene(s labScene) string {
 	// a Skip once moves the routine's next run on, as factoryd's views do,
 	// and its undo puts the scene's view back
 	r.routines.onSkip = func(_, name string, skip bool) {
-		i := slices.IndexFunc(r.routines.views, func(v factoryd.RoutineView) bool { return v.Routine.Name == name })
+		i := slices.IndexFunc(r.routines.views, func(v upkeep.RoutineView) bool { return v.Routine.Name == name })
 		if i < 0 {
 			return
 		}
@@ -1472,7 +1473,7 @@ var (
 // now stands for. It comes half a minute later, so a page loaded within
 // that half minute still reads "in 20 min". A routine without a cron
 // trigger keeps its own.
-func labNext(v *factoryd.RoutineView, now, at, from time.Time) {
+func labNext(v *upkeep.RoutineView, now, at, from time.Time) {
 	next, ok := v.Routine.NextCron(from, time.UTC)
 	if !ok {
 		return
@@ -1533,7 +1534,7 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 		track := policy.TrackDirect
 		if rt.Files == policy.FilesHuman {
 			// a human card's body ends in the line factoryd files it with
-			track, body = "", body+"\n\n"+fmt.Sprintf("%s%s · run %d", factoryd.RoutineProvenance, rt.Name, r.Run)
+			track, body = "", body+"\n\n"+fmt.Sprintf("%s%s · run %d", upkeep.RoutineProvenance, rt.Name, r.Run)
 		}
 		t := labCard(now, r.Issue, status, track, at.Sub(r.Started), title, body)
 		t.Source, t.Author, t.AuthorWriter = kernel.SourceRoutine, "factory-agent", false
@@ -1558,8 +1559,8 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 		open = &k781
 	}
 
-	view := func(rt policy.Routine, st factoryd.RoutineState) factoryd.RoutineView {
-		v := factoryd.RoutineView{Project: labCodeProject.Name, Routine: rt, State: st, Column: "queued", Last: s.runs[rt.Name][0]}
+	view := func(rt policy.Routine, st upkeep.RoutineState) upkeep.RoutineView {
+		v := upkeep.RoutineView{Project: labCodeProject.Name, Routine: rt, State: st, Column: "queued", Last: s.runs[rt.Name][0]}
 		labNext(&v, now, at, at)
 		if every := rt.MergesEvery(); every > 0 {
 			v.MergesLeft = every - st.Merges
@@ -1567,12 +1568,12 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 		}
 		return v
 	}
-	b := view(labBump, factoryd.RoutineState{Project: labCodeProject.Name, Routine: labBump.Name, Runs: s.runs[labBump.Name][0].Run})
+	b := view(labBump, upkeep.RoutineState{Project: labCodeProject.Name, Routine: labBump.Name, Runs: s.runs[labBump.Name][0].Run})
 	b.Open, b.Held = open, held
-	s.routines = []factoryd.RoutineView{b,
-		view(labTemplatePass, factoryd.RoutineState{Routine: labTemplatePass.Name, Runs: 1312}),
-		view(labDeps, factoryd.RoutineState{Project: labCodeProject.Name, Routine: labDeps.Name, Runs: 9}),
-		view(labAudit, factoryd.RoutineState{Project: labCodeProject.Name, Routine: labAudit.Name, Merges: 14, Runs: 4}),
+	s.routines = []upkeep.RoutineView{b,
+		view(labTemplatePass, upkeep.RoutineState{Routine: labTemplatePass.Name, Runs: 1312}),
+		view(labDeps, upkeep.RoutineState{Project: labCodeProject.Name, Routine: labDeps.Name, Runs: 9}),
+		view(labAudit, upkeep.RoutineState{Project: labCodeProject.Name, Routine: labAudit.Name, Merges: 14, Runs: 4}),
 	}
 }
 

@@ -36,7 +36,7 @@ type CIConfig struct {
 	Repos func(ctx context.Context) ([]CIRepo, error)
 	Label string // "pr-untrusted"; the runner also declares ":host"
 	// BuildLabel jobs get the same runner pod plus a throwaway build VM in
-	// the Hetzner CI project (upkeep_buildvm.go), or on a base without
+	// the Hetzner CI project (chain_buildvm.go), or on a base without
 	// build machines the pod alone.
 	BuildLabel string // "pr-untrusted-build"
 	// TrustedLabel is main CI's runner label: its jobs are only timed in
@@ -282,7 +282,7 @@ func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) {
 	} else if j := slices.IndexFunc(d.Containers, func(c kube.ContainerState) bool { return c.State == "waiting" }); j >= 0 {
 		key, words = "wait/"+d.Containers[j].Reason, "a container waits with "+d.Containers[j].Reason
 	}
-	line := "the runner pod in " + ns + " waits: " + cmp.Or(waitsOn(d), "Pending")
+	line := "the runner pod in " + ns + " waits: " + cmp.Or(WaitsOn(d), "Pending")
 	if e, err := s.kube.NewestPodEvent(ctx, ns, ciPodName); err == nil && e != "" {
 		line += "; its newest event: " + e
 	}
@@ -733,9 +733,11 @@ func (s *CISpawner) spawn(ctx context.Context, repo CIRepo, jobID int64, kind ci
 	return nil
 }
 
-type ciSetupStep struct {
-	name string
-	do   func() error
+// CISetupStep is one step of the setup of a CI-style namespace: Do
+// creates one object, Name names it in the error of a failed step.
+type CISetupStep struct {
+	Name string
+	Do   func() error
 }
 
 func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, repo CIRepo, reg forge.CIRunnerRegistration, kind ciJobKind) error {
@@ -752,7 +754,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 	if kind.smoke {
 		labels[CIRoleLabel] = ciRoleSmoke
 	}
-	if err := createFactorydNamespace(ctx, s.kube, s.cfg.FactoryNamespace, ns, labels); err != nil {
+	if err := CreateFactorydNamespace(ctx, s.kube, s.cfg.FactoryNamespace, ns, labels); err != nil {
 		return err
 	}
 	// The VM comes after the namespace: the collector reads a missing
@@ -769,7 +771,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 		s.vmTries[jobID]++
 	}
 	core := "/api/v1/namespaces/" + ns
-	steps := []ciSetupStep{
+	steps := []CISetupStep{
 		{"resource quota", func() error {
 			return s.kube.Create(ctx, core+"/resourcequotas", map[string]any{
 				"apiVersion": "v1", "kind": "ResourceQuota",
@@ -809,15 +811,15 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 			})
 		}},
 		{"pull secret", func() error {
-			return copyPullSecret(ctx, s.kube, s.cfg.FactoryNamespace, s.cfg.PullSecret, ns)
+			return CopyPullSecret(ctx, s.kube, s.cfg.FactoryNamespace, s.cfg.PullSecret, ns)
 		}},
 	}
 	if vm != nil {
-		steps = append(steps, ciSetupStep{"buildkit client secret", func() error {
+		steps = append(steps, CISetupStep{"buildkit client secret", func() error {
 			return s.kube.CreateSecret(ctx, ns, buildTLSSecret, "", buildTLSSecretData(vm.PKI))
 		}})
 	}
-	if err := runSetupSteps(ctx, steps); err != nil {
+	if err := RunSetupSteps(ctx, steps); err != nil {
 		return err
 	}
 	return s.kube.CreatePod(ctx, ns, ciPodName, s.runnerPodSpec(kind, repo, vm, s.vmTries[jobID] > 1))
@@ -1178,11 +1180,11 @@ var (
 
 const ciStorage = "7Gi"
 
-// createFactorydNamespace creates ns with labels and binds factoryd's
+// CreateFactorydNamespace creates ns with labels and binds factoryd's
 // account to factoryd-task in it: factoryd reads nothing in the namespace
 // without the binding, so no reconcile could tear down one that lacks it. A
 // namespace whose binding fails is deleted again.
-func createFactorydNamespace(ctx context.Context, k kube.Kube, factoryNamespace, ns string, labels map[string]string) error {
+func CreateFactorydNamespace(ctx context.Context, k kube.Kube, factoryNamespace, ns string, labels map[string]string) error {
 	if err := k.CreateNamespace(ctx, ns, labels); err != nil {
 		return fmt.Errorf("create namespace: %w", err)
 	}
@@ -1202,18 +1204,20 @@ func createFactorydNamespace(ctx context.Context, k kube.Kube, factoryNamespace,
 	return nil
 }
 
-func runSetupSteps(ctx context.Context, steps []ciSetupStep) error {
+// RunSetupSteps runs steps in order, each retried while the namespace's
+// role is not yet bound; an object that exists already counts as made.
+func RunSetupSteps(ctx context.Context, steps []CISetupStep) error {
 	for _, step := range steps {
-		if err := kube.RetryForbidden(ctx, step.do); err != nil && !errors.Is(err, kube.ErrAlreadyExists) {
-			return fmt.Errorf("setup %s: %w", step.name, err)
+		if err := kube.RetryForbidden(ctx, step.Do); err != nil && !errors.Is(err, kube.ErrAlreadyExists) {
+			return fmt.Errorf("setup %s: %w", step.Name, err)
 		}
 	}
 	return nil
 }
 
-// ciSecurityContext is every CI container's: non-root, no capability, a
+// CISecurityContext is every CI container's: non-root, no capability, a
 // read-only root.
-func ciSecurityContext() map[string]any {
+func CISecurityContext() map[string]any {
 	return map[string]any{
 		"runAsNonRoot":             true,
 		"runAsUser":                1000,
@@ -1224,10 +1228,10 @@ func ciSecurityContext() map[string]any {
 	}
 }
 
-// Egress rules of a CI-style namespace's Cilium policy: the in-cluster
-// Forgejo's HTTP port, hosts by name on 443 and kube-dns for exactly the
-// names in dns.
-func forgejoHTTPEgress() map[string]any {
+// ForgejoHTTPEgress admits the in-cluster Forgejo's HTTP port: an egress
+// rule of a CI-style namespace's Cilium policy, as are FQDNEgress, hosts by
+// name on 443, and DNSEgress, kube-dns for exactly the names in dns.
+func ForgejoHTTPEgress() map[string]any {
 	return map[string]any{
 		"toEndpoints": []any{map[string]any{
 			"matchLabels": map[string]string{
@@ -1241,11 +1245,11 @@ func forgejoHTTPEgress() map[string]any {
 	}
 }
 
-// athensEgress admits the factory's Go module proxy (infra
+// AthensEgress admits the factory's Go module proxy (infra
 // k8s/platform/athens) on its HTTP port: every sandbox and the CI runner
 // fetch Go modules from it, never from the public proxy, whose downloads
 // storage.googleapis.com serves.
-func athensEgress() map[string]any {
+func AthensEgress() map[string]any {
 	return map[string]any{
 		"toEndpoints": []any{map[string]any{
 			"matchLabels": map[string]string{
@@ -1259,11 +1263,11 @@ func athensEgress() map[string]any {
 	}
 }
 
-// edgeGatewayEgress admits the edge gateway, entity ingress, on 443: where
+// EdgeGatewayEgress admits the edge gateway, entity ingress, on 443: where
 // in-cluster DNS sends the store's public host. The gateway's Envoy holds the
 // pod's own policy on its upstream leg too, so a pod that reaches the store
-// this way needs forgejoHTTPEgress as well.
-func edgeGatewayEgress() map[string]any {
+// this way needs ForgejoHTTPEgress as well.
+func EdgeGatewayEgress() map[string]any {
 	return map[string]any{
 		"toEntities": []any{"ingress"},
 		"toPorts": []any{map[string]any{
@@ -1272,9 +1276,9 @@ func edgeGatewayEgress() map[string]any {
 	}
 }
 
-// fqdnEgress admits each name of names, a matchName or a matchPattern
+// FQDNEgress admits each name of names, a matchName or a matchPattern
 // entry, on 443.
-func fqdnEgress(names []any) map[string]any {
+func FQDNEgress(names []any) map[string]any {
 	return map[string]any{
 		"toFQDNs": names,
 		"toPorts": []any{map[string]any{
@@ -1283,7 +1287,8 @@ func fqdnEgress(names []any) map[string]any {
 	}
 }
 
-func dnsEgress(names []any) map[string]any {
+// DNSEgress admits kube-dns on port 53 for exactly the names in names.
+func DNSEgress(names []any) map[string]any {
 	return map[string]any{
 		"toEndpoints": []any{map[string]any{
 			"matchLabels": map[string]string{
@@ -1298,8 +1303,8 @@ func dnsEgress(names []any) map[string]any {
 	}
 }
 
-// matchNames is names as the matchName entries of an FQDN or DNS rule.
-func matchNames(names ...string) []any {
+// MatchNames is names as the matchName entries of an FQDN or DNS rule.
+func MatchNames(names ...string) []any {
 	out := make([]any, 0, len(names))
 	for _, n := range names {
 		out = append(out, map[string]any{"matchName": n})
@@ -1356,7 +1361,7 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo CIRepo, vm *BuildVM, last
 			map[string]any{"name": "cache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}},
 			map[string]any{"name": "modcache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}})
 	}
-	securityContext := ciSecurityContext()
+	securityContext := CISecurityContext()
 	size := repo.CI.Job(kind.job)
 	resources := map[string]any{"requests": map[string]any{"cpu": size.CPU, "memory": size.Memory, "ephemeral-storage": ciStorage}, "limits": ciLimits}
 	initContainers := []any{}
@@ -1506,12 +1511,12 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo CIRepo, staging string) map[s
 	if project {
 		hosts = append(hosts, factorydHost, forgejoSSHHost)
 	}
-	dnsNames := matchNames(hosts...)
+	dnsNames := MatchNames(hosts...)
 	if staging != "" {
 		dnsNames = append(dnsNames, map[string]any{"matchPattern": "*." + staging + ".svc.cluster.local"})
 	}
 
-	egress := []any{forgejoHTTPEgress(), athensEgress(), fqdnEgress(matchNames(fqdns...)), dnsEgress(dnsNames)}
+	egress := []any{ForgejoHTTPEgress(), AthensEgress(), FQDNEgress(MatchNames(fqdns...)), DNSEgress(dnsNames)}
 	if project {
 		// a project's main workflow pushes its roll commits with its deploy
 		// key over Forgejo's SSH and asks factoryd's alerts endpoint
@@ -1533,7 +1538,7 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo CIRepo, staging string) map[s
 		})
 	}
 	if vm != nil {
-		egress = append(egress, buildVMEgressRule(vm.IPv4), edgeGatewayEgress(), map[string]any{
+		egress = append(egress, buildVMEgressRule(vm.IPv4), EdgeGatewayEgress(), map[string]any{
 			"toEndpoints": []any{map[string]any{
 				"matchLabels": map[string]string{
 					"k8s:io.kubernetes.pod.namespace": "forgejo",

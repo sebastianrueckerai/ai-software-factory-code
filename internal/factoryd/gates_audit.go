@@ -211,7 +211,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
 	if st, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
-		if !isTerminal(err) && !isHeadMoved(err) {
+		if !IsTerminal(err) && !isHeadMoved(err) {
 			return AuditResult{}, err
 		}
 		noVerdict("the audit did not run: " + errMessage(err))

@@ -462,7 +462,7 @@ func (s *storeBase) MonitorEvents(ctx context.Context, after int64, kinds []stri
 		ON CONFLICT DO NOTHING`); err != nil {
 		return nil, err
 	}
-	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE id > greatest($1, (SELECT event_id FROM monitor_cursor))
+	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events WHERE id > greatest($1, (SELECT event_id FROM monitor_cursor))
 		AND kind = ANY($2) ORDER BY id LIMIT $3`, after, kinds, limit)
 }
 

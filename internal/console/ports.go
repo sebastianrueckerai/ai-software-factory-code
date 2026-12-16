@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // The console's seams to the factory's data: approval requests, the agent
@@ -307,13 +308,13 @@ type Mirrors interface {
 	ClearGitHubFailures(ctx context.Context, repository string) error
 }
 
-// Routines are the projects' routines (factoryd.Routines, roadmap 267),
+// Routines are the projects' routines (upkeep.Routines, roadmap 267),
 // each named by its project's name and its own; a project's board shows
 // policy.yaml's template pass too. A routine the project does not run is
 // factoryd.ErrNotFound.
 type Routines interface {
 	// Views are the project's routines as its board shows them.
-	Views(ctx context.Context, project string) ([]factoryd.RoutineView, error)
+	Views(ctx context.Context, project string) ([]upkeep.RoutineView, error)
 	// Runs are the routine's last limit runs, newest first.
 	Runs(ctx context.Context, project, routine string, limit int) ([]factoryd.RoutineRun, error)
 	// RunOfTask is the run that filed the task.

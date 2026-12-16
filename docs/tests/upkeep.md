@@ -1,9 +1,9 @@
 # The behaviours of upkeep that count
 
 The part keeps the platform current without a human: the vulnerability scan, the update pass
-with its trials and adapt cards, the follow pass and its moves, the one-shot upstream pods,
-the CI build VMs, the imager, and the looks at images. Rows grouped by pass; the damage cell
-names who notices within a week: a human on their screen, the factory in its own work, or a
+with its trials and adapt cards, the follow pass and its moves, the one-shot upstream pods
+with the copy of a pull request's new build inputs, and the imager. Rows grouped by pass; the
+damage cell names who notices within a week: a human on their screen, the factory in its own work, or a
 later agent session in what it reads.
 
 ## The scan pass
@@ -36,17 +36,15 @@ later agent session in what it reads.
 | `FollowLand` / `FollowJudge` (down before) | A dependency that did not answer just before the merge does not fail the judgment; one that answered then and does not after fails it, and the move goes back. | 1: a good move is returned for an outside fault, or a move that broke a dependency stays deployed. | `follow_judge_test.go` |
 | `headVet` | The merge refuses a head the pass did not push. | 4: a push since the checks rides into a merge unchecked. | `follow_move_test.go` |
 
-## The upstream pods and the build VMs
+## The upstream pods
 
 | Entry point | Behaviour | What breaks when it is wrong | Test |
 |---|---|---|---|
 | `Update` (`decodeUpdate`) | An update's result is refused unless it changes only regular files inside the repository and outside the workflow directories. | 4: an update writes a workflow file or a path outside the repository onto main. | `update_result_test.go` |
 | `Update` / `Scan` / `Copy` / `Agentdoc` | The update pod runs the project's commands in its image and hands back its units and files; the copy pod runs main's scripts, never the head's, over the head's files and names the lines it could not copy and the hosts its egress refuses. | 1 and 4: the factory commits from a wrong result, or a human's pull request runs its own scripts with the store's credentials. | `update_run_test.go`, `upstream_copy_pod_test.go` |
 | `run` (pod seal) | Every pod runs sealed in a namespace of its own with a token scoped to its repository, read-only; a run whose context ends revokes its token and deletes its namespace, and the boot sweep revokes the tokens of runs a crash left. | 4: a standing token outlives the run. | `update_run_test.go`, `upstream_copy_pod_test.go`, `upstream_sweep_test.go` |
-| egress specs | The copy pod's policy is exactly the written one, and the update pod reaches the forge, the module proxy and its file's hosts alone; the copy's list is held to the hosts the scripts dial. | 4; and a host the scripts dial but the policy lacks stops the copy, which refuses the unit on the run's report the human reads. | `upstream_egress_test.go`, `update_run_test.go`, and the old test that stays: `internal/factoryd/upkeep_upstream_pod_test.go` (`TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial`, behind the unexported program strings) |
-| `BuildVMs.Provision` | A build VM's server row is registered before the server is created, the cap holds the slot until a VM is released, and a failed provision releases what it made and pauses claims for a minute. | 1 and 2: VMs bill past the cap, or a VM the registry never learned of bills forever after a crash. | `buildvm_test.go` |
-| `buildVMUserData` / `buildVMFirewallRules` | A build VM serves buildkitd mTLS-only for its own name and admits no buildkitd source beyond the cluster's addresses, with egress to DNS and the web alone. | 4: a build fetches an upstream instead of the store's pinned copy, and the factory merges what it cannot reproduce. | `buildvm_test.go` |
-| `SweepCIMachines` / `CIOwnerDone` | At shutdown every machine labelled factory=ci is deleted, and no other. | 1: machines left behind bill after the factory is gone, or a machine that is not the factory's goes. | `buildvm_test.go` |
+| egress specs | The copy pod's policy is exactly the written one, and the update pod reaches the forge, the module proxy and its file's hosts alone; the copy's list is held to the hosts the scripts dial. | 4; and a host the scripts dial but the policy lacks stops the copy, which refuses the unit on the run's report the human reads. | `upstream_egress_test.go`, `update_run_test.go`, `upstream_dial_test.go` |
+| `CopyUpstreamHeads` | A human's pull request that adds a build input gets its head copied into the store, with a `factory/upstream` status. A head with nothing new to copy, or of a repository whose main holds no copy script, gets no status. | 1 and 6: a pull request merged whose build fetches an upstream the store does not hold, or one the human is never told about. | `upstream_pass_test.go` |
 
 ## The imager
 
@@ -59,11 +57,3 @@ later agent session in what it reads.
 | `retain` / `sweep` | The store keeps the pinned builds and the build each pin came from. | 1: a build a pin stands on is deleted, and every session of the project fails to start — the factory notices at once. | `imager_retain_test.go` |
 | `unused` / `removal` | An image no card named or ran on for the unused bound files one removal card. | 1 and 6: images bill forever with no card, or the human's card asks them to remove an image in use. | `imager_removal_test.go` |
 | `wake` | A card parked on an image is woken with its image ready once the pin is merged and in force. | 3: a parked card never wakes, and the human waits on a card that never ends. | `imager_wake_test.go` |
-
-## The looks at images
-
-| Entry point | Behaviour | What breaks when it is wrong | Test |
-|---|---|---|---|
-| `ImageLookHandler` | The route answers a session's look with what the task's vision model saw of a card image or a file of the live session's workspace, read from the session's pod with its message bearer, and refuses an image larger than the look takes by its listed size and by its body, and a workspace file by what the worker sends: over the bound or of no image type. | 4 and 6: the agent reads a workspace through the wrong door, an oversized image exhausts memory, or the agent works on without the image it asked about. | `imagelook_cardimage_test.go`, `imagelook_workspace_test.go` |
-| `issueImages` / `look` | The images of an answer are described inside the answer the screening judges. | 4 and 6: an image carries text into a session that no screening judged. | `imagelook_brief_test.go` |
-| `CopyUpstreamHeads` | A human's pull request that adds a build input gets its head copied into the store, with a `factory/upstream` status. A head with nothing new to copy, or of a repository whose main holds no copy script, gets no status. | 1 and 6: a pull request merged whose build fetches an upstream the store does not hold, or one the human is never told about. | `upstream_pass_test.go` |

@@ -323,11 +323,11 @@ type Config struct {
 	// closes as factoryd's own.
 	RetryRoll func(ctx context.Context, card kernel.Task) error
 	// RetryFollow is the follow failure card's Try again
-	// (factoryd.Runner.RetryFollow): a new attempt at the card's part, and
+	// (upkeep.Jobs.RetryFollow): a new attempt at the card's part, and
 	// the card's issue closes as factoryd's own.
 	RetryFollow func(ctx context.Context, card kernel.Task) error
 	// FollowFlight is why a follow move of repository may not merge now,
-	// "" when it may (factoryd.Runner.FollowFlight): the move of another
+	// "" when it may (upkeep.Jobs.FollowFlight): the move of another
 	// part is in flight.
 	FollowFlight func(ctx context.Context, repository string) (string, error)
 	// Replan sends card taskID, or the plan it belongs to, back to the
