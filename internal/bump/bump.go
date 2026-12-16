@@ -513,10 +513,12 @@ func (p *pass) move(c *change, m member, l line, key string) (member, error) {
 	if strings.HasPrefix(ref, "https://") {
 		return member{img: &img}, nil
 	}
+	built := false
 	for _, df := range Dockerfiles {
+		built = built || strings.Contains(c.files[df], ref)
 		c.files[df] = strings.ReplaceAll(c.files[df], ref, now)
 	}
-	if name == debianImage {
+	if name == debianImage && built {
 		return member{img: &img}, p.moveSnapshot(c, now)
 	}
 	return member{img: &img}, nil
@@ -687,7 +689,7 @@ func moveDownload(s string, d download) (string, error) {
 }
 
 // moveSnapshot moves DEBIAN_SNAPSHOT in c to the time the Debian image ref
-// was made from: the packages move with their image.
+// was made from: the packages move with the image the Dockerfiles build on.
 func (p *pass) moveSnapshot(c *change, ref string) error {
 	name, tag, _, _ := splitImage(ref)
 	snap, err := debianSnapshot(p.ctx, p.w, name, tag)

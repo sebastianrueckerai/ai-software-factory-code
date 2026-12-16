@@ -405,3 +405,19 @@ func TestAHeldLineIsNamedWithItsNewestAndNotMoved(t *testing.T) {
 		t.Errorf("behind %+v, want %+v", report.Behind, behind)
 	}
 }
+
+// DEBIAN_SNAPSHOT follows the Debian image the Dockerfiles build on: a
+// Debian line no Dockerfile names takes its new digest and leaves it.
+func TestADebianLineNoDockerfileNamesLeavesTheSnapshot(t *testing.T) {
+	pinned, now := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	dockerfile := "ARG DEBIAN_SNAPSHOT=20261123T000000Z\nFROM docker.io/library/debian:bookworm-slim@sha256:" + strings.Repeat("c", 64) + "\n"
+	files := map[string]string{"upstream-images.txt": "docker.io/library/debian:trixie-slim@" + pinned + " bootstrap\n", "Dockerfile": dockerfile}
+	w, _ := newWeb(map[string]answer{
+		hub + "library/debian/tags/list?n=1000":      tagList("trixie-slim", "bookworm-slim"),
+		hub + "library/debian/manifests/trixie-slim": index(now),
+	})
+	changed, report := Bump(context.Background(), w, files, nil, nil)
+	if want := map[string]string{"upstream-images.txt": "docker.io/library/debian:trixie-slim@" + now + " bootstrap\n"}; !reflect.DeepEqual(changed, want) {
+		t.Errorf("changed %q, failed %q; want %q", changed, report.Failed, want)
+	}
+}
