@@ -454,9 +454,6 @@ type Store interface {
 	// SetTaskRisk records the risk class GatePolicy gave the task's pull
 	// request.
 	SetTaskRisk(ctx context.Context, id, class string) error
-	// SetTaskAlertFingerprint records the SigNoz alert fingerprint that
-	// filed an alert card's task (alert-precheck).
-	SetTaskAlertFingerprint(ctx context.Context, id, fingerprint string) error
 	// SetTaskMergeCommit records the commit the merge made on the base;
 	// the first write stands.
 	SetTaskMergeCommit(ctx context.Context, id, commit string) error
@@ -2946,15 +2943,6 @@ func (s *storeBase) UpdateSession(ctx context.Context, id string, findings []str
 // ErrNotFound when the task has no row.
 func (s *storeBase) SetTaskRisk(ctx context.Context, id, class string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET risk_class = $2 WHERE id = $1`, id, class)
-	return oneRow(res, err, "task "+id)
-}
-
-// SetTaskAlertFingerprint records the SigNoz alert fingerprint that
-// filed an alert card's task (alert-precheck, roadmap 181 item 3.12).
-// It has no caller today, cmd and tests included: an alert's
-// fingerprint rides the insert (intake_signozwebhook.go), never a later write.
-func (s *storeBase) SetTaskAlertFingerprint(ctx context.Context, id, fingerprint string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET alert_fingerprint = $2 WHERE id = $1`, id, fingerprint)
 	return oneRow(res, err, "task "+id)
 }
 
