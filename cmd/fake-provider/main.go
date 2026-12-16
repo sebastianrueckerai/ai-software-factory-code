@@ -181,7 +181,7 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 			}
 		}
 		args, err := s.canned(file)
-		return forced, args, "", err
+		return forced, withChoices(args, req), "", err
 	}
 	if filing, step, ok := req.filing(); ok {
 		if args, err := s.canned("file_" + step); err == nil {
@@ -202,6 +202,40 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 		return "bash", map[string]string{"command": sleep + "; date >> load.txt"}, "", nil
 	}
 	return "", nil, "done", nil
+}
+
+// withChoices is the canned answer args with one effect sentence for each
+// choice req's facts offer, when the answer holds effects: an effect names
+// its choice by the label, and the choices differ from card to card.
+func withChoices(args json.RawMessage, req *request) json.RawMessage {
+	var answer map[string]json.RawMessage
+	if json.Unmarshal(args, &answer) != nil || answer["effects"] == nil {
+		return args
+	}
+	type effect struct {
+		Choice string `json:"choice"`
+		Effect string `json:"effect"`
+	}
+	var effects []effect
+	for _, m := range req.Messages {
+		var facts struct {
+			Choices []struct {
+				Label string `json:"label"`
+			} `json:"choices"`
+		}
+		if json.Unmarshal([]byte(m.text()), &facts) != nil {
+			continue
+		}
+		for _, c := range facts.Choices {
+			effects = append(effects, effect{c.Label, "The card goes on with this choice."})
+		}
+	}
+	if effects == nil {
+		return args
+	}
+	answer["effects"], _ = json.Marshal(effects)
+	out, _ := json.Marshal(answer)
+	return out
 }
 
 // canned is the canned answer name names, its JSON checked.
