@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -153,6 +154,18 @@ func TestACopyWhoseContextEndsRevokesItsTokenDeletesItsNamespaceAndNamesThePodsS
 		ns = p.Namespace
 		r.kube.Put("/api/v1/namespaces/"+p.Namespace+"/pods/"+p.Name, `{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable","message":"0/3 nodes are available"}]}}`)
 		r.kube.Put("/api/v1/namespaces/"+p.Namespace+"/events/e1", `{"involvedObject":{"kind":"Pod","name":"upstream-copy"},"reason":"FailedCreatePodSandBox","message":"gvisor: bearer abcdefgh12345678abcdefgh12345678abcd","lastTimestamp":"2026-12-01T10:00:00Z"}`)
+		// the context ends while the run waits on its pod, not while it creates it
+		polled := func() bool {
+			for _, q := range r.kube.Requests() {
+				if q.Method == "GET" && strings.HasSuffix(q.Path, "/pods/"+p.Name) {
+					return true
+				}
+			}
+			return false
+		}
+		for !polled() {
+			time.Sleep(time.Millisecond)
+		}
 		cancel()
 	})
 	_, err := r.pod.Copy(ctx, upstreamCopyFiles())
