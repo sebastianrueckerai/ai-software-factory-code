@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -49,7 +50,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 			}).Routes("retry-proof"))
 			t.Cleanup(gw.Close)
 			forge, fj := newAccFreezeForgejo(t)
-			watch := &factoryd.FreezeCard{Store: r.store, Forgejo: forge, Current: func() policy.Version { return v }, Timeline: r.runner.Timeline()}
+			watch := &freeze.FreezeCard{Store: &freeze.Store{PGStore: r.store}, Forgejo: forge, Current: func() policy.Version { return v }, Timeline: r.runner.Timeline()}
 
 			start := time.Now().UTC().Truncate(time.Second)
 			env, _ := plWaitEnv(t, r.store, r.objects, start)
@@ -61,7 +62,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 				mu.Unlock()
 				return env.SignalWorkflowByID(kernel.WorkflowID(id), factoryd.SignalProviderRetry, factoryd.TaskSignal{Author: "factoryd"})
 			}
-			r.runner.RetryFreeze = (&factoryd.RetrySwitch{Freeze: watch, GatewayURL: gw.URL, Token: "factoryd-token"}).RetryFreeze
+			r.runner.RetryFreeze = (&freeze.RetrySwitch{Freeze: watch, GatewayURL: gw.URL, Token: "factoryd-token"}).RetryFreeze
 
 			// the provider's dated refusal, its reset in Singapore wall
 			// time; the gateway holds to it plus its minute's margin

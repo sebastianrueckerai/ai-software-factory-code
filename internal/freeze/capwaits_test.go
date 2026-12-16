@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -64,7 +65,7 @@ func TestAWakeSignalsEveryCardAliveCapWaitHoldsOnce(t *testing.T) {
 	capCards(t, s)
 	var sent []string
 	var broken string
-	w := &factoryd.CapWaits{Store: s, Signal: func(_ context.Context, id string) error {
+	w := &freeze.CapWaits{Store: s, Signal: func(_ context.Context, id string) error {
 		if id == broken {
 			return errors.New("frontend down")
 		}

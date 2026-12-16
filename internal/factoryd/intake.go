@@ -746,7 +746,7 @@ func (in *Intake) ResyncIssues(ctx context.Context) error {
 // closed already, is confirmed without a write. A refusal from Forgejo
 // (forgejoTerminal) settles the record; any other error joins and the
 // record waits for the next pass. A freeze card's close is not listed:
-// its watcher finishes it in its own pass (FreezeCard.closeOwed).
+// its watcher finishes it in its own pass (freeze.FreezeCard.closeOwed).
 func (in *Intake) HealFactoryCloses(ctx context.Context) error {
 	rows, err := in.Store.UnconfirmedFactoryCloses(ctx, CloseHealAge, 50)
 	if err != nil {

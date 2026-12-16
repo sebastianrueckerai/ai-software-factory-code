@@ -177,7 +177,7 @@ type runnerBase struct {
 	// (ReleaseKeeper.DeployNow); Act's deploy_now runs it
 	DeployNow func(ctx context.Context, repository, by, via, decider string) (string, error)
 	// RetryFreeze presses the retry switch on freeze card cardID for by,
-	// reaching the factory via (RetrySwitch.RetryFreeze); Act's retry of a
+	// reaching the factory via (freeze.RetrySwitch.RetryFreeze); Act's retry of a
 	// frozen case runs it
 	RetryFreeze func(ctx context.Context, cardID, by, via string) error
 	// gateQueue holds the plans whose criteria gate is due, which the

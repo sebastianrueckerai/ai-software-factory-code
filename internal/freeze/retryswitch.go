@@ -1,4 +1,4 @@
-package factoryd
+package freeze
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -53,14 +54,14 @@ func (s *RetrySwitch) RetryFreeze(ctx context.Context, cardID, by, via string) e
 	if err != nil {
 		return fmt.Errorf("read card %s: %w", cardID, err)
 	}
-	class := FreezeCardClass(card.Objective)
+	class := factoryd.FreezeCardClass(card.Objective)
 	switch {
 	case !ok:
-		return ErrNoFreeze("no card " + cardID + " stands: the retry switch ends a provider freeze from the class's open freeze card")
+		return factoryd.ErrNoFreeze("no card " + cardID + " stands: the retry switch ends a provider freeze from the class's open freeze card")
 	case card.Source != kernel.SourceFreezeCard || class == "":
-		return ErrNoFreeze(fmt.Sprintf("%s is no freeze card: the retry switch ends a provider freeze from the class's open freeze card, and Retry files a failed card again", ShownName(card)))
-	case !FreezeCardHolds(card):
-		return ErrNoFreeze(FreezeEnded(card))
+		return factoryd.ErrNoFreeze(fmt.Sprintf("%s is no freeze card: the retry switch ends a provider freeze from the class's open freeze card, and Retry files a failed card again", factoryd.ShownName(card)))
+	case !factoryd.FreezeCardHolds(card):
+		return factoryd.ErrNoFreeze(factoryd.FreezeEnded(card))
 	case s.Freeze.Signal == nil:
 		return errNoSignal
 	}
@@ -101,7 +102,7 @@ func (s *RetrySwitch) retryFreeze(ctx context.Context, cardID, class, by, via st
 		textutil.Plural(closed, "freeze card", "freeze cards"), woken, frozen)
 	s.Freeze.Timeline.RecordRow(ctx, cardID, kernel.EventFreezeRetried, by, via, map[string]any{"class": class, "closed": closed, "woken": woken, "frozen": frozen})
 	if len(errs) > 0 {
-		return &PartialPressError{Err: errors.Join(errs...)}
+		return &factoryd.PartialPressError{Err: errors.Join(errs...)}
 	}
 	return nil
 }
@@ -135,7 +136,7 @@ func (s *RetrySwitch) clearHold(ctx context.Context, taskID, class string) error
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if res.StatusCode != http.StatusOK {
-		return &StatusError{Code: res.StatusCode, Body: textutil.Truncate(string(bytes.TrimSpace(raw)), 300)}
+		return &factoryd.StatusError{Code: res.StatusCode, Body: textutil.Truncate(string(bytes.TrimSpace(raw)), 300)}
 	}
 	return nil
 }

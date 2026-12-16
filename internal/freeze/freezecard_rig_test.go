@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -34,7 +35,7 @@ type rig struct {
 	fault   *faulty
 	fj      *forge.Forgejo
 	tl      *factoryd.Timeline
-	w       *factoryd.FreezeCard
+	w       *freeze.FreezeCard
 	base    time.Time
 	now     time.Time
 	version policy.Version
@@ -48,10 +49,10 @@ type rig struct {
 
 var errInjected = errors.New("injected store fault")
 
-// flaky is the PGStore with store calls that fail on demand: failing["EndFreezeCard"] = 2 fails that
+// flaky is the freeze store with store calls that fail on demand: failing["EndFreezeCard"] = 2 fails that
 // method's next two calls.
 type flaky struct {
-	*factoryd.PGStore
+	*freeze.Store
 	mu      sync.Mutex
 	failing map[string]int
 	calls   map[string]int
@@ -85,126 +86,126 @@ func (f *flaky) Task(ctx context.Context, id string) (kernel.Task, bool, error) 
 	if err := f.hit("Task"); err != nil {
 		return kernel.Task{}, false, err
 	}
-	return f.PGStore.Task(ctx, id)
+	return f.Store.Task(ctx, id)
 }
 
 func (f *flaky) FreezeEvents(ctx context.Context) ([]factoryd.FreezeEvent, int64, error) {
 	if err := f.hit("FreezeEvents"); err != nil {
 		return nil, 0, err
 	}
-	return f.PGStore.FreezeEvents(ctx)
+	return f.Store.FreezeEvents(ctx)
 }
 
 func (f *flaky) StandingFreezes(ctx context.Context) ([]factoryd.FreezeEvent, error) {
 	if err := f.hit("StandingFreezes"); err != nil {
 		return nil, err
 	}
-	return f.PGStore.StandingFreezes(ctx)
+	return f.Store.StandingFreezes(ctx)
 }
 
 func (f *flaky) HeldResumes(ctx context.Context) ([]factoryd.FreezeEvent, error) {
 	if err := f.hit("HeldResumes"); err != nil {
 		return nil, err
 	}
-	return f.PGStore.HeldResumes(ctx)
+	return f.Store.HeldResumes(ctx)
 }
 
 func (f *flaky) SetFreezeCursor(ctx context.Context, c int64) error {
 	if err := f.hit("SetFreezeCursor"); err != nil {
 		return err
 	}
-	return f.PGStore.SetFreezeCursor(ctx, c)
+	return f.Store.SetFreezeCursor(ctx, c)
 }
 
 func (f *flaky) ListFrozenCards(ctx context.Context, class string) ([]kernel.Task, error) {
 	if err := f.hit("ListFrozenCards"); err != nil {
 		return nil, err
 	}
-	return f.PGStore.ListFrozenCards(ctx, class)
+	return f.Store.ListFrozenCards(ctx, class)
 }
 
 func (f *flaky) FreezeCards(ctx context.Context, status string) ([]kernel.Task, error) {
 	if err := f.hit("FreezeCards"); err != nil {
 		return nil, err
 	}
-	return f.PGStore.FreezeCards(ctx, status)
+	return f.Store.FreezeCards(ctx, status)
 }
 
 func (f *flaky) SetObjective(ctx context.Context, id, o string) error {
 	if err := f.hit("SetObjective"); err != nil {
 		return err
 	}
-	return f.PGStore.SetObjective(ctx, id, o)
+	return f.Store.SetObjective(ctx, id, o)
 }
 
 func (f *flaky) FaceFreezeCard(ctx context.Context, id, face, info string, said kernel.Moments) error {
 	if err := f.hit("FaceFreezeCard"); err != nil {
 		return err
 	}
-	return f.PGStore.FaceFreezeCard(ctx, id, face, info, said)
+	return f.Store.FaceFreezeCard(ctx, id, face, info, said)
 }
 
 func (f *flaky) AskFreezeCard(ctx context.Context, t kernel.Task, face string, a factoryd.HumanAsk) error {
 	if err := f.hit("AskFreezeCard"); err != nil {
 		return err
 	}
-	return f.PGStore.AskFreezeCard(ctx, t, face, a)
+	return f.Store.AskFreezeCard(ctx, t, face, a)
 }
 
 func (f *flaky) EndFreezeCard(ctx context.Context, t kernel.Task, face, comment string, said kernel.Moments) (bool, error) {
 	if err := f.hit("EndFreezeCard"); err != nil {
 		return false, err
 	}
-	return f.PGStore.EndFreezeCard(ctx, t, face, comment, said)
+	return f.Store.EndFreezeCard(ctx, t, face, comment, said)
 }
 
 func (f *flaky) ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, a factoryd.HumanAsk) (string, error) {
 	if err := f.hit("ReopenFreezeCard"); err != nil {
 		return "", err
 	}
-	return f.PGStore.ReopenFreezeCard(ctx, t, face, comment, a)
+	return f.Store.ReopenFreezeCard(ctx, t, face, comment, a)
 }
 
 func (f *flaky) OwedFreezeReopens(ctx context.Context) ([]factoryd.IntakeEvent, error) {
 	if err := f.hit("OwedFreezeReopens"); err != nil {
 		return nil, err
 	}
-	return f.PGStore.OwedFreezeReopens(ctx)
+	return f.Store.OwedFreezeReopens(ctx)
 }
 
 func (f *flaky) SettleFreezeReopen(ctx context.Context, id string, issue int64) error {
 	if err := f.hit("SettleFreezeReopen"); err != nil {
 		return err
 	}
-	return f.PGStore.SettleFreezeReopen(ctx, id, issue)
+	return f.Store.SettleFreezeReopen(ctx, id, issue)
 }
 
 func (f *flaky) UnconfirmedFreezeCloses(ctx context.Context, d time.Duration) ([]factoryd.IntakeEvent, error) {
 	if err := f.hit("UnconfirmedFreezeCloses"); err != nil {
 		return nil, err
 	}
-	return f.PGStore.UnconfirmedFreezeCloses(ctx, d)
+	return f.Store.UnconfirmedFreezeCloses(ctx, d)
 }
 
 func (f *flaky) RecordFreezeWake(ctx context.Context, ev factoryd.FreezeEvent) error {
 	if err := f.hit("RecordFreezeWake"); err != nil {
 		return err
 	}
-	return f.PGStore.RecordFreezeWake(ctx, ev)
+	return f.Store.RecordFreezeWake(ctx, ev)
 }
 
 func (f *flaky) IntakeEvents(ctx context.Context, id string) ([]factoryd.IntakeEvent, error) {
 	if err := f.hit("IntakeEvents"); err != nil {
 		return nil, err
 	}
-	return f.PGStore.IntakeEvents(ctx, id)
+	return f.Store.IntakeEvents(ctx, id)
 }
 
 func (f *flaky) ConfirmFactoryClose(ctx context.Context, id string, issue int64) error {
 	if err := f.hit("ConfirmFactoryClose"); err != nil {
 		return err
 	}
-	return f.PGStore.ConfirmFactoryClose(ctx, id, issue)
+	return f.Store.ConfirmFactoryClose(ctx, id, issue)
 }
 
 // newRig has repositories repos on the fake Forgejo. The clock starts at the real now, which the
@@ -220,7 +221,7 @@ func rigOn(t *testing.T, s *factoryd.PGStore, repos ...string) *rig {
 	f, _ := newForge(t, repos...)
 	fl, fj := withFaults(t, f)
 	base := runBase
-	r := &rig{t: t, s: s, flaky: &flaky{PGStore: s, failing: map[string]int{}, calls: map[string]int{}, nth: map[string]int{}}, f: f, fault: fl, fj: fj, tl: timeline(t, s), base: base, now: base}
+	r := &rig{t: t, s: s, flaky: &flaky{Store: &freeze.Store{PGStore: s}, failing: map[string]int{}, calls: map[string]int{}, nth: map[string]int{}}, f: f, fault: fl, fj: fj, tl: timeline(t, s), base: base, now: base}
 	r.version = policy.Version{Tree: policy.Tree{Document: policy.Document{
 		Classes: map[string]policy.Class{
 			"big":   {Models: []string{"big"}, Provider: "zai"},
@@ -236,7 +237,7 @@ func rigOn(t *testing.T, s *factoryd.PGStore, repos ...string) *rig {
 
 // restart is a watcher built anew over the same store.
 func (r *rig) restart() {
-	r.w = &factoryd.FreezeCard{
+	r.w = &freeze.FreezeCard{
 		Store: r.flaky, Forgejo: r.fj, Timeline: r.tl,
 		Current: func() policy.Version { return r.version },
 		Now:     func() time.Time { return r.now },

@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -57,7 +58,7 @@ type monthRig struct {
 	book  *failingBook
 	f     *forgetest.Forgejo
 	fault *faulty
-	alarm *factoryd.MonthAlarm
+	alarm *freeze.MonthAlarm
 	sha   string
 	month string
 	start time.Time
@@ -76,7 +77,7 @@ func newMonthRig(t *testing.T, limit float64) *monthRig {
 	repo := kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}
 	book := &failingBook{PGStore: s}
 	r := &monthRig{t: t, s: s, book: book, f: f, fault: fault, sha: sha, month: start.Format("2006-01"), start: start}
-	r.alarm = &factoryd.MonthAlarm{Store: book, Forgejo: fj, Repo: repo, Dir: "factory",
+	r.alarm = &freeze.MonthAlarm{Store: book, Forgejo: fj, Repo: repo, Dir: "factory",
 		Config:   &factoryd.ForgejoConfig{Forgejo: fj, Token: "cfg-tok", Repo: repo, Branch: "main", Dir: "factory"},
 		Timeline: timeline(t, s)}
 	r.version(4, limit, start.Add(-time.Hour))

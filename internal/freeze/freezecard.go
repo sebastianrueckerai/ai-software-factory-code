@@ -1,4 +1,9 @@
-package factoryd
+// Package freeze files and ends the cards that tell a human a model
+// provider is down or frozen or a spending cap is reached: the freeze card
+// watcher and its retry switch, the provider outage cards, the month
+// alarm and the cap waits. It sits on top of the engine (internal/factoryd)
+// and imports it; the engine never imports it.
+package freeze
 
 import (
 	"cmp"
@@ -7,11 +12,11 @@ import (
 	"fmt"
 	"log"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -26,7 +31,7 @@ const freezeResumeHold = 5 * time.Minute
 
 // freezeResumedFace is the card's face once its class resumed on its
 // own: the held time and the close the face schedules.
-const freezeResumedFace = "Class: %s\n\n" + FreezeResumedSentence + " at %s: the freeze held %s. The card closes itself at %s.\n\n" + FreezeStarted + "%s.\n" + freezeResetWas + "%s."
+const freezeResumedFace = "Class: %s\n\n" + factoryd.FreezeResumedSentence + " at %s: the freeze held %s. The card closes itself at %s.\n\n" + factoryd.FreezeStarted + "%s.\n" + freezeResetWas + "%s."
 
 // freezeResetWas opens the line of a resumed face that names the reset
 // the card's freeze had, which an arm inside the close's five minutes is
@@ -39,7 +44,7 @@ const freezeResetWas = "The reset the provider named was "
 func freezeCardStart(t kernel.Task) time.Time {
 	start := t.CreatedAt
 	for _, line := range strings.Split(t.Objective, "\n") {
-		if rest, ok := strings.CutPrefix(line, FreezeStarted); ok {
+		if rest, ok := strings.CutPrefix(line, factoryd.FreezeStarted); ok {
 			if at, err := time.Parse(time.RFC3339, strings.TrimSuffix(rest, ".")); err == nil {
 				start = at
 			}
@@ -66,35 +71,35 @@ const freezeSpokeLead = "The provider's limit has held the "
 func freezeSpoken(class string, limit time.Duration, since time.Time, said *kernel.Moments) string {
 	return fmt.Sprintf(freezeSpokeLead+"%s class since %s, for more than %s. "+
 		"Add a second model the class can fall back on, switch the class's model in policy, or keep waiting. The work cards ask nothing.",
-		class, said.Say(since, kernel.LayoutRFC3339), MinutesWord(limit))
+		class, said.Say(since, kernel.LayoutRFC3339), factoryd.MinutesWord(limit))
 }
 
 // FreezeCardStore is the store the freeze watcher reads and writes.
 type FreezeCardStore interface {
-	HumanCardStore
+	factoryd.HumanCardStore
 	// FreezeEvents reads the gateway's class_frozen and class_resumed
 	// rows after the stored cursor, oldest first, and returns the
 	// newest row's id as the cursor to persist.
-	FreezeEvents(ctx context.Context) ([]FreezeEvent, int64, error)
+	FreezeEvents(ctx context.Context) ([]factoryd.FreezeEvent, int64, error)
 	// StandingFreezes lists the freezes that stand at the stored cursor:
 	// one event for each repository that armed a class since the class's
 	// last class_resumed, with that repository and with the id, time,
 	// reset and words of the class's newest class_frozen.
-	StandingFreezes(ctx context.Context) ([]FreezeEvent, error)
+	StandingFreezes(ctx context.Context) ([]factoryd.FreezeEvent, error)
 	// SetFreezeCursor persists the watcher's cursor (the migration's
 	// freeze_cursor table), so a restart reads forward only.
 	SetFreezeCursor(ctx context.Context, cursor int64) error
 	// ListFrozenCards lists the running and queued cards whose classes
 	// hold class, in every repository.
 	ListFrozenCards(ctx context.Context, class string) ([]kernel.Task, error)
-	CasesOf(ctx context.Context, taskID string) ([]Case, error)
+	CasesOf(ctx context.Context, taskID string) ([]factoryd.Case, error)
 	SetObjective(ctx context.Context, id, objective string) error
 	// FaceFreezeCard writes face on card taskID and info as what its
 	// newest ask knows, in one transaction.
 	FaceFreezeCard(ctx context.Context, taskID, face, info string, said kernel.Moments) error
 	// AskFreezeCard writes face on card t and records ask as its ask, in
 	// one transaction.
-	AskFreezeCard(ctx context.Context, t kernel.Task, face string, ask HumanAsk) error
+	AskFreezeCard(ctx context.Context, t kernel.Task, face string, ask factoryd.HumanAsk) error
 	// FreezeCards lists the freeze cards in status, every repository's.
 	FreezeCards(ctx context.Context, status string) ([]kernel.Task, error)
 	// EndFreezeCard ends waiting card t in one transaction: it records
@@ -114,28 +119,28 @@ type FreezeCardStore interface {
 	// answers. A close Forgejo did not confirm puts its own comment first
 	// in that body (freezeOwedSplit). A row that is not done changes
 	// nothing and is an error.
-	ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, ask HumanAsk) (owed string, err error)
+	ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, ask factoryd.HumanAsk) (owed string, err error)
 	// OwedFreezeReopens lists the owed reopens, oldest first, and
 	// SettleFreezeReopen deletes the one of task taskID's issue.
-	OwedFreezeReopens(ctx context.Context) ([]IntakeEvent, error)
+	OwedFreezeReopens(ctx context.Context) ([]factoryd.IntakeEvent, error)
 	SettleFreezeReopen(ctx context.Context, taskID string, issue int64) error
 	// UnconfirmedFreezeCloses lists the closes of freeze cards that stand
 	// on their issues unconfirmed for olderThan, oldest first: the closes
 	// Forgejo did not take yet.
-	UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Duration) ([]IntakeEvent, error)
+	UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Duration) ([]factoryd.IntakeEvent, error)
 	// HeldResumes lists the class_resumed rows that are the newest row of
 	// their class at the stored cursor and whose wake is not recorded,
 	// oldest first; RecordFreezeWake records the wake of one.
-	HeldResumes(ctx context.Context) ([]FreezeEvent, error)
-	RecordFreezeWake(ctx context.Context, resumed FreezeEvent) error
-	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
-	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
+	HeldResumes(ctx context.Context) ([]factoryd.FreezeEvent, error)
+	RecordFreezeWake(ctx context.Context, resumed factoryd.FreezeEvent) error
+	InsertIntakeEvent(context.Context, factoryd.IntakeEvent) (int64, error)
+	IntakeEvents(context.Context, string) ([]factoryd.IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
 	// Task reads a card: the one a retry press names, and the watcher's
 	// own while it waits.
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// ProjectLookup labels a card's counted end.
-	ProjectLookup
+	factoryd.ProjectLookup
 }
 
 // errNoPolicyReader refuses a freeze watcher wired without its policy
@@ -173,7 +178,7 @@ type FreezeCard struct {
 	// without it (errNoPolicyReader).
 	Current func() policy.Version
 	// Timeline records the card's card_created; nil records none.
-	Timeline *Timeline
+	Timeline *factoryd.Timeline
 	// Signal delivers the provider_retry signal to a task's workflow: the
 	// retry press's wake, and a self-resume's that held. Nil wakes none.
 	Signal func(ctx context.Context, taskID string) error
@@ -196,14 +201,6 @@ type FreezeCard struct {
 	// filing Forgejo refused for good: only a newer arm files again.
 	refused map[string]int64
 }
-
-// IntakeFactoryReopened records that factoryd owes Forgejo the reopen of a
-// freeze card's issue, the issue's number as its comment id and the
-// re-arm's comment as its body (ReopenFreezeCard). When Forgejo did not
-// confirm the close before it, the body holds that close's comment first,
-// then freezeOwedSplit, then the re-arm's. The row is deleted once Forgejo
-// took all of it (SettleFreezeReopen).
-const IntakeFactoryReopened = "factory_reopened"
 
 // freezeOwedSplit parts the two comments of an owed reopen's body.
 const freezeOwedSplit = "\n\x1f\n"
@@ -331,8 +328,8 @@ func (w *FreezeCard) Check(ctx context.Context) error {
 // the row after batch, the rows of this pass read so far, when it answered
 // standing before them: one arm for each repository that armed the class
 // since its last resume, with the newest arm's id, time, reset and words.
-func armsBefore(standing, batch []FreezeEvent, class string) []FreezeEvent {
-	var arms []FreezeEvent
+func armsBefore(standing, batch []factoryd.FreezeEvent, class string) []factoryd.FreezeEvent {
+	var arms []factoryd.FreezeEvent
 	for _, ev := range standing {
 		if ev.Class == class {
 			arms = append(arms, ev)
@@ -347,9 +344,9 @@ func armsBefore(standing, batch []FreezeEvent, class string) []FreezeEvent {
 			arms = append(arms, ev)
 		}
 	}
-	var out []FreezeEvent
+	var out []factoryd.FreezeEvent
 	for _, arm := range arms {
-		if !slices.ContainsFunc(out, func(have FreezeEvent) bool { return have.Repository == arm.Repository }) {
+		if !slices.ContainsFunc(out, func(have factoryd.FreezeEvent) bool { return have.Repository == arm.Repository }) {
 			newest := arms[len(arms)-1]
 			newest.Repository, newest.TaskID = arm.Repository, ""
 			out = append(out, newest)
@@ -368,7 +365,7 @@ func armsBefore(standing, batch []FreezeEvent, class string) []FreezeEvent {
 // press closed under a newer arm opens again. A freeze whose card a human
 // closed gets no card again before a new reset (endedOutside), and one
 // whose filing Forgejo refused for good waits for a newer arm.
-func (w *FreezeCard) stand(ctx context.Context, arms []FreezeEvent) error {
+func (w *FreezeCard) stand(ctx context.Context, arms []factoryd.FreezeEvent) error {
 	var errs []error
 	for _, ev := range arms {
 		if id, ok := w.refused[ev.Repository+"/"+ev.Class]; !beforeReset(w.Now(), ev.Reset) || ok && id == ev.ID {
@@ -391,7 +388,7 @@ func (w *FreezeCard) stand(ctx context.Context, arms []FreezeEvent) error {
 // five minutes after the press woke the cards, which costs a woken card
 // nothing. A wake that fails for one card is logged; that card starts at
 // its reset.
-func (w *FreezeCard) wakeHeld(ctx context.Context, held []FreezeEvent) error {
+func (w *FreezeCard) wakeHeld(ctx context.Context, held []factoryd.FreezeEvent) error {
 	var errs []error
 	for _, ev := range held {
 		if w.Now().Before(ev.At.Add(freezeResumeHold)) {
@@ -436,7 +433,7 @@ func (w *FreezeCard) reopenOwed(ctx context.Context) error {
 		}
 		t.IssueNumber = e.CommentID
 		err = w.reopenIssue(ctx, t, e.Body)
-		st := w.classes[t.Repository+"/"+FreezeCardClass(t.Objective)]
+		st := w.classes[t.Repository+"/"+factoryd.FreezeCardClass(t.Objective)]
 		switch {
 		case err == nil:
 		case forgejoGone(err) && st != nil && st.taskID == t.ID:
@@ -446,7 +443,7 @@ func (w *FreezeCard) reopenOwed(ctx context.Context) error {
 		case errors.Is(err, kube.ErrRefused) && st != nil:
 			w.keep(st, err)
 		default:
-			log.Printf("freeze card: open issue #%d of %s again: %v: each pass tries it again", t.IssueNumber, t.Repository, MaskedErr(err))
+			log.Printf("freeze card: open issue #%d of %s again: %v: each pass tries it again", t.IssueNumber, t.Repository, factoryd.MaskedErr(err))
 		}
 	}
 	return nil
@@ -469,7 +466,7 @@ func (w *FreezeCard) reopenIssue(ctx context.Context, t kernel.Task, body string
 	if err != nil {
 		return err
 	}
-	if BotCloseRecorded(events, t) {
+	if factoryd.BotCloseRecorded(events, t) {
 		return w.Store.SettleFreezeReopen(ctx, t.ID, t.IssueNumber)
 	}
 	comment := body
@@ -477,7 +474,7 @@ func (w *FreezeCard) reopenIssue(ctx context.Context, t kernel.Task, body string
 		comment = rearmed
 		said := 0
 		for _, e := range events {
-			if e.Kind == IntakeFactoryClosed && e.Body == closed {
+			if e.Kind == factoryd.IntakeFactoryClosed && e.Body == closed {
 				said++
 			}
 		}
@@ -503,13 +500,13 @@ func (w *FreezeCard) reopenIssue(ctx context.Context, t kernel.Task, body string
 // human fixes the bot's credential or its rights, and so does a Forgejo
 // that does not answer.
 func (w *FreezeCard) closeOwed(ctx context.Context) error {
-	rows, err := w.Store.UnconfirmedFreezeCloses(ctx, CloseHealAge)
+	rows, err := w.Store.UnconfirmedFreezeCloses(ctx, factoryd.CloseHealAge)
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		if err := HealFactoryClose(ctx, w.Store, w.Forgejo, row, forgejoGone); err != nil {
-			log.Printf("freeze card: close issue #%d of task %s: %v: each pass tries it again", row.CommentID, row.TaskID, MaskedErr(err))
+		if err := factoryd.HealFactoryClose(ctx, w.Store, w.Forgejo, row, forgejoGone); err != nil {
+			log.Printf("freeze card: close issue #%d of task %s: %v: each pass tries it again", row.CommentID, row.TaskID, factoryd.MaskedErr(err))
 		}
 	}
 	return nil
@@ -527,7 +524,7 @@ func (w *FreezeCard) rehydrate(ctx context.Context) error {
 		return err
 	}
 	for _, t := range open {
-		class := FreezeCardClass(t.Objective)
+		class := factoryd.FreezeCardClass(t.Objective)
 		if class == "" {
 			continue
 		}
@@ -535,15 +532,17 @@ func (w *FreezeCard) rehydrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		closing := slices.IndexFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber })
-		if closing >= 0 && !w.Now().Before(events[closing].CreatedAt.Add(CloseHealAge)) {
+		closing := slices.IndexFunc(events, func(e factoryd.IntakeEvent) bool {
+			return e.Kind == factoryd.IntakeFactoryClosed && e.CommentID == t.IssueNumber
+		})
+		if closing >= 0 && !w.Now().Before(events[closing].CreatedAt.Add(factoryd.CloseHealAge)) {
 			if err := w.closedByHuman(ctx, t, events[closing].Body); err != nil {
 				return err
 			}
 			continue
 		}
 		st := &freezeClass{repo: t.Repository, class: class, taskID: t.ID, issue: t.IssueNumber, frozenAt: freezeCardStart(t), reset: freezeFaceReset(t.Objective)}
-		if at, ok := FreezeResumeStamp(t.Objective); ok {
+		if at, ok := factoryd.FreezeResumeStamp(t.Objective); ok {
 			st.resumedAt = at.Add(-freezeResumeHold)
 		}
 		st.spoke = strings.Contains(t.Objective, freezeSpokeLead)
@@ -577,20 +576,20 @@ func (w *FreezeCard) askIfAskless(ctx context.Context, t kernel.Task, st *freeze
 			return err
 		}
 		said = nil
-		body = FreezeCardBody(FreezeEvent{Class: st.class, Reset: st.reset, Words: freezeFaceWords(t.Objective)}, count, w.Now(), st.frozenAt, &said)
+		body = factoryd.FreezeCardBody(factoryd.FreezeEvent{Class: st.class, Reset: st.reset, Words: freezeFaceWords(t.Objective)}, count, w.Now(), st.frozenAt, &said)
 		// the older factoryd's one-time sentence names the policy key
 		if st.spoke = st.spoke || strings.Contains(t.Objective, "waits.provider_limit"); st.spoke {
 			body += "\n\n" + freezeSpoken(st.class, w.providerLimit(st.repo), st.frozenAt, &said)
 		}
 	}
-	return w.Store.AskFreezeCard(ctx, t, FreezeCardTitle(st.class)+"\n\n"+body, freezeAsk(FreezeFaceQuestion(st.class, body, said)))
+	return w.Store.AskFreezeCard(ctx, t, factoryd.FreezeCardTitle(st.class)+"\n\n"+body, freezeAsk(factoryd.FreezeFaceQuestion(st.class, body, said)))
 }
 
 // setFace writes body as the face of the class's card and as what its
 // ask knows, which the opened card shows, with the instants it names, in
 // one write (FaceFreezeCard).
 func (w *FreezeCard) setFace(ctx context.Context, st *freezeClass, body string, said kernel.Moments) error {
-	return w.Store.FaceFreezeCard(ctx, st.taskID, FreezeCardTitle(st.class)+"\n\n"+body, body, said)
+	return w.Store.FaceFreezeCard(ctx, st.taskID, factoryd.FreezeCardTitle(st.class)+"\n\n"+body, body, said)
 }
 
 // waitingCards counts the cards of the class's repository its hold freezes.
@@ -611,7 +610,7 @@ func (w *FreezeCard) waitingCards(ctx context.Context, st *freezeClass) (int, er
 // freezeResetStamp is reset as the card's face prints it.
 func freezeResetStamp(reset string) string {
 	if at, err := time.Parse(time.RFC3339, reset); err == nil {
-		return Stamp(at)
+		return factoryd.Stamp(at)
 	}
 	return reset
 }
@@ -631,10 +630,10 @@ func (w *FreezeCard) closedByHuman(ctx context.Context, t kernel.Task, said stri
 	if err != nil || !moved {
 		return err
 	}
-	CountHumanEnd(ctx, w.Metrics, w.Store, t, "done")
+	factoryd.CountHumanEnd(ctx, w.Metrics, w.Store, t, "done")
 	log.Printf("freeze card: a human closed %s's card #%d, the card ends", t.Repository, t.IssueNumber)
-	if err := CloseIssueAsFactory(ctx, w.Store, w.Forgejo, t, said); err != nil {
-		log.Printf("freeze card: close issue #%d of %s, which a human closed: %v: a later pass closes it", t.IssueNumber, t.Repository, MaskedErr(err))
+	if err := factoryd.CloseIssueAsFactory(ctx, w.Store, w.Forgejo, t, said); err != nil {
+		log.Printf("freeze card: close issue #%d of %s, which a human closed: %v: a later pass closes it", t.IssueNumber, t.Repository, factoryd.MaskedErr(err))
 	}
 	return nil
 }
@@ -665,7 +664,7 @@ func freezeFaceReset(objective string) string {
 // press closed before its reset, and files the card of the arming
 // repository when it has none; an end starts each open card's close and
 // drops the clock a given-up card kept for its replacement.
-func (w *FreezeCard) event(ctx context.Context, ev FreezeEvent) error {
+func (w *FreezeCard) event(ctx context.Context, ev factoryd.FreezeEvent) error {
 	repos, err := w.openCardRepositories(ctx, ev.Class)
 	if err != nil {
 		return err
@@ -721,7 +720,7 @@ func forgejoGone(err error) bool {
 // failed write or a row that names no repository. The arm is made again
 // while its freeze stands (stand) and when its class resumes (Check).
 // Only the store's failure to give a card up is returned.
-func (w *FreezeCard) arm(ctx context.Context, st *freezeClass, ev FreezeEvent) error {
+func (w *FreezeCard) arm(ctx context.Context, st *freezeClass, ev factoryd.FreezeEvent) error {
 	err := w.frozen(ctx, st, ev)
 	switch {
 	case err == nil:
@@ -732,7 +731,7 @@ func (w *FreezeCard) arm(ctx context.Context, st *freezeClass, ev FreezeEvent) e
 		if errors.Is(err, kube.ErrForgejoUnprocessable) {
 			action = "Forgejo cannot process the filing as factoryd sends it, which the answer above explains, and the class's next arm tries it again"
 		}
-		log.Printf("freeze card: Forgejo refuses for good to file the %s class's freeze card on %s (%s): %s", st.class, st.repo, textutil.Truncate(MaskedErr(err), 300), action)
+		log.Printf("freeze card: Forgejo refuses for good to file the %s class's freeze card on %s (%s): %s", st.class, st.repo, textutil.Truncate(factoryd.MaskedErr(err), 300), action)
 		return nil
 	case forgejoGone(err):
 		if _, err := w.giveUp(ctx, st, err); err != nil {
@@ -743,7 +742,7 @@ func (w *FreezeCard) arm(ctx context.Context, st *freezeClass, ev FreezeEvent) e
 		w.keep(st, err)
 		return nil
 	}
-	log.Printf("freeze card: %s's %s card%s: %v: the arm is made again while the freeze stands", st.repo, st.class, issueRef(st.issue), MaskedErr(err))
+	log.Printf("freeze card: %s's %s card%s: %v: the arm is made again while the freeze stands", st.repo, st.class, issueRef(st.issue), factoryd.MaskedErr(err))
 	return nil
 }
 
@@ -762,7 +761,7 @@ func issueRef(issue int64) string {
 // It answers the provider's words of the face it replaced, which a
 // replacement carries on.
 func (w *FreezeCard) giveUp(ctx context.Context, st *freezeClass, cause error) (string, error) {
-	why := textutil.Truncate(MaskedErr(cause), 300)
+	why := textutil.Truncate(factoryd.MaskedErr(cause), 300)
 	log.Printf("freeze card: Forgejo refuses %s's %s card%s for good (%s): the card ends, and a new one speaks for the class while it is frozen", st.repo, st.class, issueRef(st.issue), why)
 	t, ok, err := w.Store.Task(ctx, st.taskID)
 	if err != nil {
@@ -774,7 +773,7 @@ func (w *FreezeCard) giveUp(ctx context.Context, st *freezeClass, cause error) (
 		if !st.resumedAt.IsZero() {
 			reset = ""
 		}
-		face, said := FreezeRefusedFace(st.class, st.issue, reset, st.frozenAt)
+		face, said := factoryd.FreezeRefusedFace(st.class, st.issue, reset, st.frozenAt)
 		moved, err := w.end(ctx, t, face, "", said)
 		if err != nil {
 			return "", err
@@ -800,12 +799,12 @@ func (w *FreezeCard) end(ctx context.Context, t kernel.Task, face, comment strin
 	if err != nil || !moved {
 		return false, err
 	}
-	CountHumanEnd(ctx, w.Metrics, w.Store, t, "done")
+	factoryd.CountHumanEnd(ctx, w.Metrics, w.Store, t, "done")
 	if comment == "" {
 		return true, nil
 	}
-	if err := CloseIssueAsFactory(ctx, w.Store, w.Forgejo, t, comment); err != nil {
-		log.Printf("freeze card: close issue #%d of %s: %v: a later pass closes it", t.IssueNumber, t.Repository, MaskedErr(err))
+	if err := factoryd.CloseIssueAsFactory(ctx, w.Store, w.Forgejo, t, comment); err != nil {
+		log.Printf("freeze card: close issue #%d of %s: %v: a later pass closes it", t.IssueNumber, t.Repository, factoryd.MaskedErr(err))
 	}
 	return true, nil
 }
@@ -849,7 +848,7 @@ func (w *FreezeCard) class(repository, class string) *freezeClass {
 // new card (pressClosedCards). Two arms stay quiet: a duplicate, with the
 // reset an open, frozen card already holds, and one to the reset of a card
 // a human closed (endedOutside).
-func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev FreezeEvent) error {
+func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev factoryd.FreezeEvent) error {
 	if quiet, err := w.endedOutside(ctx, st, ev.Reset); err != nil || quiet {
 		return err
 	}
@@ -885,7 +884,7 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev FreezeEvent
 	case since.IsZero():
 		since = w.Now()
 	}
-	q := FreezeQuestion(ev, count, w.Now(), since)
+	q := factoryd.FreezeQuestion(ev, count, w.Now(), since)
 	body := q.Info
 	if st.closed {
 		// the press closed the card; a first dated refusal re-arms the
@@ -894,8 +893,8 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev FreezeEvent
 		// in one write, and holds the issue's reopen as owed; then Forgejo
 		// follows.
 		t := kernel.Task{ID: st.taskID, Repository: st.repo, IssueNumber: st.issue}
-		comment := fmt.Sprintf("The provider's limit holds the class again after the retry: at %s it named the reset %s. %s.", Stamp(ev.At), freezeResetStamp(ev.Reset), CardsWait(count))
-		owed, err := w.Store.ReopenFreezeCard(ctx, t, FreezeCardTitle(st.class)+"\n\n"+body, comment, freezeAsk(q))
+		comment := fmt.Sprintf("The provider's limit holds the class again after the retry: at %s it named the reset %s. %s.", factoryd.Stamp(ev.At), freezeResetStamp(ev.Reset), factoryd.CardsWait(count))
+		owed, err := w.Store.ReopenFreezeCard(ctx, t, factoryd.FreezeCardTitle(st.class)+"\n\n"+body, comment, freezeAsk(q))
 		if err != nil {
 			return err
 		}
@@ -909,7 +908,7 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev FreezeEvent
 		if err := w.reopenIssue(ctx, t, owed); forgejoGone(err) || errors.Is(err, kube.ErrRefused) {
 			return err
 		} else if err != nil {
-			log.Printf("freeze card: open issue #%d of %s again: %v: each pass tries it again", st.issue, st.repo, MaskedErr(err))
+			log.Printf("freeze card: open issue #%d of %s again: %v: each pass tries it again", st.issue, st.repo, factoryd.MaskedErr(err))
 		}
 		return nil
 	}
@@ -920,7 +919,7 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev FreezeEvent
 		}
 		// a replacement takes on its episode's clock and ask
 		st.taskID, st.issue, st.reset, st.frozenAt, st.resumedAt = t.ID, t.IssueNumber, ev.Reset, since, time.Time{}
-		log.Printf("freeze card: %s filed #%d for the frozen %s class (%s)", st.repo, t.IssueNumber, st.class, CardsWait(count))
+		log.Printf("freeze card: %s filed #%d for the frozen %s class (%s)", st.repo, t.IssueNumber, st.class, factoryd.CardsWait(count))
 		return nil
 	}
 	// the open card of one episode: its face keeps the ask it spoke once
@@ -947,7 +946,7 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev FreezeEvent
 		return err
 	}
 	if err := w.Forgejo.CommentOnce(ctx, repo.Owner, repo.Name, st.issue,
-		fmt.Sprintf("The provider's limit holds the class longer: at %s it named the reset %s. %s.", Stamp(ev.At), freezeResetStamp(ev.Reset), CardsWait(count))); err != nil {
+		fmt.Sprintf("The provider's limit holds the class longer: at %s it named the reset %s. %s.", factoryd.Stamp(ev.At), freezeResetStamp(ev.Reset), factoryd.CardsWait(count))); err != nil {
 		return fmt.Errorf("comment the re-arm on issue #%d: %w", st.issue, err)
 	}
 	if err := w.setFace(ctx, st, body, said); err != nil {
@@ -963,13 +962,13 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev FreezeEvent
 // late Forgejo takes the filing. A given-up face names
 // its reset only while its freeze stands (endGivenUp), so every given-up
 // card this matches held the same freeze and names the same start.
-func (w *FreezeCard) givenUpStart(ctx context.Context, st *freezeClass, ev FreezeEvent) (time.Time, error) {
+func (w *FreezeCard) givenUpStart(ctx context.Context, st *freezeClass, ev factoryd.FreezeEvent) (time.Time, error) {
 	done, err := w.Store.FreezeCards(ctx, "done")
 	if err != nil {
 		return time.Time{}, err
 	}
 	for _, t := range done {
-		if t.Repository == st.repo && ObjectiveHasClassLine(t.Objective, st.class) && strings.Contains(t.Objective, FreezeRefusedSentence) && freezeFaceReset(t.Objective) == ev.Reset {
+		if t.Repository == st.repo && factoryd.ObjectiveHasClassLine(t.Objective, st.class) && strings.Contains(t.Objective, factoryd.FreezeRefusedSentence) && freezeFaceReset(t.Objective) == ev.Reset {
 			return freezeCardStart(t), nil
 		}
 	}
@@ -985,8 +984,8 @@ func (w *FreezeCard) endGivenUp(ctx context.Context, class string) error {
 		return err
 	}
 	for _, t := range done {
-		head, _, kept := strings.Cut(t.Objective, FreezeRefusedReset)
-		if kept && ObjectiveHasClassLine(t.Objective, class) && strings.Contains(t.Objective, FreezeRefusedSentence) {
+		head, _, kept := strings.Cut(t.Objective, factoryd.FreezeRefusedReset)
+		if kept && factoryd.ObjectiveHasClassLine(t.Objective, class) && strings.Contains(t.Objective, factoryd.FreezeRefusedSentence) {
 			if err := w.Store.SetObjective(ctx, t.ID, head); err != nil {
 				return err
 			}
@@ -1018,7 +1017,7 @@ func (w *FreezeCard) endedOutside(ctx context.Context, st *freezeClass, reset st
 		return false, err
 	}
 	for _, t := range done {
-		if t.Repository != st.repo || !ObjectiveHasClassLine(t.Objective, st.class) || freezeFaceReset(t.Objective) != reset {
+		if t.Repository != st.repo || !factoryd.ObjectiveHasClassLine(t.Objective, st.class) || freezeFaceReset(t.Objective) != reset {
 			continue
 		}
 		if _, own, err := w.closedBy(ctx, t); err != nil {
@@ -1043,12 +1042,12 @@ const (
 // ended it, by the record of its close or by giving the card up, press
 // when that close was the retry press's. Neither means a human closed it.
 func (w *FreezeCard) closedBy(ctx context.Context, t kernel.Task) (press, own bool, err error) {
-	if strings.Contains(t.Objective, FreezeRefusedSentence) {
+	if strings.Contains(t.Objective, factoryd.FreezeRefusedSentence) {
 		return false, true, nil
 	}
 	events, err := w.Store.IntakeEvents(ctx, t.ID)
 	for _, e := range events {
-		if e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber {
+		if e.Kind == factoryd.IntakeFactoryClosed && e.CommentID == t.IssueNumber {
 			said, _, _ := strings.Cut(e.Body, "\n")
 			press = strings.Contains(said, freezePressSaid)
 			own = press || strings.Contains(said, freezeEndedSaid)
@@ -1061,7 +1060,7 @@ func (w *FreezeCard) closedBy(ctx context.Context, t kernel.Task) (press, own bo
 // the held time on its face. The hold runs from the row's own time, so
 // every repository's card and a retry after a failed write read the same
 // moment, and it starts only once the face is written.
-func (w *FreezeCard) resumed(ctx context.Context, st *freezeClass, ev FreezeEvent) error {
+func (w *FreezeCard) resumed(ctx context.Context, st *freezeClass, ev factoryd.FreezeEvent) error {
 	if st.closed {
 		return nil // the press closed it; success keeps it closed
 	}
@@ -1088,7 +1087,7 @@ func (w *FreezeCard) resumed(ctx context.Context, st *freezeClass, ev FreezeEven
 		return err
 	}
 	st.resumedAt = ev.At
-	log.Printf("freeze card: the %s class resumed, its card #%d closes at %s", st.class, st.issue, Stamp(st.resumedAt.Add(freezeResumeHold)))
+	log.Printf("freeze card: the %s class resumed, its card #%d closes at %s", st.class, st.issue, factoryd.Stamp(st.resumedAt.Add(freezeResumeHold)))
 	return nil
 }
 
@@ -1110,7 +1109,7 @@ func (w *FreezeCard) CloseOnRetry(ctx context.Context, repository, class, by str
 	if w.Now == nil {
 		w.Now = time.Now
 	}
-	open, err := OpenFreezeCards(ctx, w.Store, class)
+	open, err := factoryd.OpenFreezeCards(ctx, w.Store, class)
 	if err != nil {
 		return err
 	}
@@ -1121,7 +1120,7 @@ func (w *FreezeCard) CloseOnRetry(ctx context.Context, repository, class, by str
 	t := open[i]
 	msg := fmt.Sprintf("%s"+freezePressSaid+"%s class's freeze: the freeze card closes at once.", by, class)
 	var said kernel.Moments
-	moved, err := w.end(ctx, t, FreezePressedBody(class, by, w.Now(), freezeFaceReset(t.Objective), &said), msg, said)
+	moved, err := w.end(ctx, t, factoryd.FreezePressedBody(class, by, w.Now(), freezeFaceReset(t.Objective), &said), msg, said)
 	if err != nil {
 		return err
 	}
@@ -1134,7 +1133,7 @@ func (w *FreezeCard) CloseOnRetry(ctx context.Context, repository, class, by str
 // openCardRepositories lists the repositories that hold an open freeze
 // card of class, each once.
 func (w *FreezeCard) openCardRepositories(ctx context.Context, class string) ([]string, error) {
-	open, err := OpenFreezeCards(ctx, w.Store, class)
+	open, err := factoryd.OpenFreezeCards(ctx, w.Store, class)
 	if err != nil {
 		return nil, err
 	}
@@ -1159,7 +1158,7 @@ func (w *FreezeCard) pressClosedCards(ctx context.Context, class string, at time
 	}
 	var pressed []kernel.Task
 	for _, t := range done {
-		if !ObjectiveHasClassLine(t.Objective, class) || !beforeReset(at, freezeFaceReset(t.Objective)) {
+		if !factoryd.ObjectiveHasClassLine(t.Objective, class) || !beforeReset(at, freezeFaceReset(t.Objective)) {
 			continue
 		}
 		if press, _, err := w.closedBy(ctx, t); err != nil {
@@ -1226,7 +1225,7 @@ func (w *FreezeCard) tick(ctx context.Context) error {
 				}
 				next := w.class(st.repo, st.class)
 				next.frozenAt = st.frozenAt
-				if err := w.arm(ctx, next, FreezeEvent{Repository: st.repo, At: now, Kind: "class_frozen", Class: st.class, Reset: st.reset, Words: words}); err != nil {
+				if err := w.arm(ctx, next, factoryd.FreezeEvent{Repository: st.repo, At: now, Kind: "class_frozen", Class: st.class, Reset: st.reset, Words: words}); err != nil {
 					return err
 				}
 				continue
@@ -1253,7 +1252,7 @@ func (w *FreezeCard) keep(st *freezeClass, err error) {
 		action = "a human fixes the bot's credential or its rights"
 	}
 	log.Printf("freeze card: Forgejo refuses %s's %s card%s (%s): %s, and each pass tries the card again",
-		st.repo, st.class, issueRef(st.issue), textutil.Truncate(MaskedErr(err), 300), action)
+		st.repo, st.class, issueRef(st.issue), textutil.Truncate(factoryd.MaskedErr(err), 300), action)
 }
 
 // wake signals provider_retry to every running card of cards, the ones a
@@ -1342,7 +1341,7 @@ func (w *FreezeCard) waiting(ctx context.Context, id string) (kernel.Task, bool,
 // findCard matches the class's open freeze card of the repository, by the
 // whole-line Class marker on its face.
 func (w *FreezeCard) findCard(ctx context.Context, st *freezeClass) (kernel.Task, bool, error) {
-	open, err := OpenFreezeCards(ctx, w.Store, st.class)
+	open, err := factoryd.OpenFreezeCards(ctx, w.Store, st.class)
 	if err != nil {
 		return kernel.Task{}, false, err
 	}
@@ -1369,8 +1368,8 @@ func (w *FreezeCard) findClosedCard(ctx context.Context, st *freezeClass, at tim
 }
 
 // freezeAsk is the freeze card's ask q as the factory puts it.
-func freezeAsk(q HumanQuestion) HumanAsk {
-	return HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceFreezeCard, Via: kernel.ViaFactoryd}
+func freezeAsk(q factoryd.HumanQuestion) factoryd.HumanAsk {
+	return factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceFreezeCard, Via: kernel.ViaFactoryd}
 }
 
 // freezeHeld is how long a freeze held, "2h 03m".
@@ -1386,272 +1385,18 @@ func freezeHeld(from, to time.Time) string {
 // first, then its row with its ask (FileHumanCard). An open issue of the
 // title that no row holds is taken on, so a filing whose row the store
 // refused leaves no stranded issue behind.
-func (w *FreezeCard) file(ctx context.Context, st *freezeClass, ev FreezeEvent, q HumanQuestion) (kernel.Task, error) {
+func (w *FreezeCard) file(ctx context.Context, st *freezeClass, ev factoryd.FreezeEvent, q factoryd.HumanQuestion) (kernel.Task, error) {
 	repo, err := kernel.SplitRepo(ev.Repository)
 	if err != nil {
 		return kernel.Task{}, err
 	}
-	title := FreezeCardTitle(st.class)
+	title := factoryd.FreezeCardTitle(st.class)
 	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Repository: ev.Repository,
 		Source: kernel.SourceFreezeCard, Author: w.Forgejo.BotUser, Objective: title + "\n\n" + q.Info}
-	got, _, err := FileHumanCard(ctx, w.Store, w.Forgejo, repo, BriefText{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t, freezeAsk(q))
+	got, _, err := factoryd.FileHumanCard(ctx, w.Store, w.Forgejo, repo, factoryd.BriefText{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t, freezeAsk(q))
 	if err != nil {
 		return kernel.Task{}, err
 	}
 	w.Timeline.RecordEvent(ctx, got.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(got.Author, w.Forgejo.BotUser), "issue": got.IssueNumber})
 	return got, nil
 }
-
-// The store reads the watcher needs, on the shared events table.
-
-// FreezeEvents reads the gateway's class_frozen and class_resumed rows
-// after the stored cursor, oldest first, and returns the newest row's id
-// as the cursor to persist.
-func (s *freezeStore) FreezeEvents(ctx context.Context) ([]FreezeEvent, int64, error) {
-	var stored int64
-	if err := s.db.QueryRowContext(ctx, `SELECT cursor FROM freeze_cursor WHERE id = 1`).Scan(&stored); err != nil {
-		return nil, 0, err
-	}
-	out, err := s.freezeEvents(ctx, `SELECT `+freezeEventColumns+` FROM events
-		WHERE id > $1 AND kind IN ('class_frozen', 'class_resumed') ORDER BY id`, stored)
-	if err != nil {
-		return nil, 0, err
-	}
-	if len(out) > 0 {
-		stored = out[len(out)-1].ID
-	}
-	return out, stored, nil
-}
-
-// StandingFreezes lists the freezes that stand at the stored cursor: one
-// event for each repository that armed a class since the class's last
-// class_resumed, with that repository and with the id, time, reset and
-// words of the class's newest class_frozen, in that id's order.
-func (s *freezeStore) StandingFreezes(ctx context.Context) ([]FreezeEvent, error) {
-	return s.freezeEvents(ctx, `WITH armed AS (
-			SELECT e.id, e.at, e.repository, e.detail, e.detail->>'class' AS class FROM events e
-			WHERE e.id <= (SELECT cursor FROM freeze_cursor WHERE id = 1) AND e.kind = 'class_frozen'
-			  AND NOT EXISTS (SELECT 1 FROM events r WHERE r.kind = 'class_resumed' AND r.id > e.id
-				AND r.id <= (SELECT cursor FROM freeze_cursor WHERE id = 1) AND r.detail->>'class' = e.detail->>'class')),
-		newest AS (SELECT DISTINCT ON (class) * FROM armed ORDER BY class, id DESC)
-		SELECT n.id, n.at, a.repository, '', 'class_frozen',
-			COALESCE(n.class, ''), COALESCE(n.detail->>'reset', ''), COALESCE(n.detail->>'words', '')
-		FROM (SELECT DISTINCT class, repository FROM armed) a JOIN newest n ON n.class IS NOT DISTINCT FROM a.class
-		ORDER BY n.id, a.repository`)
-}
-
-const freezeEventColumns = `id, at, repository, COALESCE(task_id, ''), kind,
-	COALESCE(detail->>'class', ''), COALESCE(detail->>'reset', ''), COALESCE(detail->>'words', '')`
-
-func (s *freezeStore) freezeEvents(ctx context.Context, query string, args ...any) ([]FreezeEvent, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []FreezeEvent
-	for rows.Next() {
-		ev := FreezeEvent{}
-		if err := rows.Scan(&ev.ID, &ev.At, &ev.Repository, &ev.TaskID, &ev.Kind, &ev.Class, &ev.Reset, &ev.Words); err != nil {
-			return nil, err
-		}
-		out = append(out, ev)
-	}
-	return out, rows.Err()
-}
-
-// SetFreezeCursor persists the watcher's cursor: the id of the last
-// events row it read.
-func (s *freezeStore) SetFreezeCursor(ctx context.Context, cursor int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE freeze_cursor SET cursor = $1 WHERE id = 1`, cursor)
-	return err
-}
-
-// ListFrozenCards lists the running and queued cards whose classes hold
-// class, in every repository, in id order: the cards that hold a work slot
-// or wait for one.
-func (s *freezeStore) ListFrozenCards(ctx context.Context, class string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
-		WHERE status IN ('running', 'queued') AND required_capabilities @> jsonb_build_array($1::text) ORDER BY id`, class)
-}
-
-// EndFreezeCard ends waiting freeze card t in one transaction: the row
-// moves to done under face (kept when face is ""), the close of t's issue
-// is recorded with comment as its body unless comment is "", and an owed
-// reopen of the card is deleted. A row that no longer waits, or a close
-// record that stands on the issue already, rolls all of it back and
-// answers false.
-func (s *freezeStore) EndFreezeCard(ctx context.Context, t kernel.Task, face, comment string, said kernel.Moments) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	events, moved, err := ChangeStatusOn(ctx, tx, TransitionSet+`, objective = CASE WHEN $4::text = '' THEN objective ELSE $4::text END,
-		moments = CASE WHEN $4::text = '' THEN moments ELSE $6::jsonb END`,
-		TransitionWhere+` AND source = $5`, t.ID, "done", []string{"waiting-human"}, face, kernel.SourceFreezeCard, MomentsJSON(said.In(face)))
-	if err != nil || !moved {
-		return false, err
-	}
-	if comment != "" {
-		res, err := tx.ExecContext(ctx, `INSERT INTO intake_events (task_id, kind, author, body, comment_id)
-			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, t.ID, IntakeFactoryClosed, kernel.FactoryDecider, comment, t.IssueNumber)
-		if err != nil {
-			return false, err
-		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return false, err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM intake_events WHERE task_id = $1 AND kind = $2`, t.ID, IntakeFactoryReopened); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	s.RecordStatus(ctx, events)
-	return true, nil
-}
-
-// ReopenFreezeCard opens done freeze card t again in one transaction: the
-// row moves to waiting-human under face, ask is recorded as the card's ask
-// of its new freeze, the close's record goes off the
-// issue (comment_id 0) and counts as confirmed, so no pass closes the
-// issue again, and the owed reopen of the issue is recorded with comment
-// as its body, after the comment of that close when Forgejo did not
-// confirm it (freezeOwedSplit). A row that is not done is ErrNotFound, and
-// nothing is written.
-func (s *freezeStore) ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, ask HumanAsk) (string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = tx.Rollback() }()
-	events, moved, err := ChangeStatusOn(ctx, tx, TransitionSet+`, objective = $4, moments = $6::jsonb`,
-		TransitionWhere+` AND source = $5`, t.ID, "waiting-human", []string{"done"}, face, kernel.SourceFreezeCard, MomentsJSON(ask.Q.Moments.In(face)))
-	if err != nil {
-		return "", err
-	}
-	if !moved {
-		return "", fmt.Errorf("freeze card %s: %w (not done, cannot open again)", t.ID, kernel.ErrNotFound)
-	}
-	asked, inserted, err := s.InsertEventTx(ctx, tx, ask.Event(t))
-	if err != nil {
-		return "", err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM intake_events WHERE task_id = $1 AND kind = $2`, t.ID, IntakeFactoryReopened); err != nil {
-		return "", err
-	}
-	var owed string
-	if err := tx.QueryRowContext(ctx, `INSERT INTO intake_events (task_id, kind, author, body, comment_id)
-		VALUES ($1, $2, $3, COALESCE((SELECT c.body || $7::text FROM intake_events c
-			WHERE c.task_id = $1 AND c.kind = $6 AND c.comment_id = $5 AND c.confirmed_at IS NULL AND c.body <> ''), '') || $4::text, $5)
-		RETURNING body`,
-		t.ID, IntakeFactoryReopened, kernel.FactoryDecider, comment, t.IssueNumber, IntakeFactoryClosed, freezeOwedSplit).Scan(&owed); err != nil {
-		return "", err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE intake_events SET comment_id = 0, confirmed_at = COALESCE(confirmed_at, now())
-		WHERE task_id = $1 AND kind = $2 AND comment_id = $3`, t.ID, IntakeFactoryClosed, t.IssueNumber); err != nil {
-		return "", err
-	}
-	if err := tx.Commit(); err != nil {
-		return "", err
-	}
-	if inserted {
-		s.Publish(asked)
-	}
-	s.RecordStatus(ctx, events)
-	return owed, nil
-}
-
-// FaceFreezeCard writes face on freeze card taskID and info on the card's
-// newest ask of its own, the question_asked row the opened card reads, in
-// one transaction. A card that is no freeze card is ErrNotFound.
-func (s *freezeStore) FaceFreezeCard(ctx context.Context, taskID, face, info string, said kernel.Moments) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, SourceFaceSQL, taskID, face, kernel.SourceFreezeCard, MomentsJSON(said.In(face)))
-	if err := OneRow(res, err, "freeze card "+taskID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, AskInfoSQL, taskID, info, kernel.EventQuestionAsked, kernel.SourceFreezeCard, MomentsJSON(said.In(info))); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// AskFreezeCard writes face on freeze card t and records ask, the card's
-// ask, in one transaction. A card that is no freeze card is ErrNotFound.
-func (s *freezeStore) AskFreezeCard(ctx context.Context, t kernel.Task, face string, ask HumanAsk) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, SourceFaceSQL, t.ID, face, kernel.SourceFreezeCard, MomentsJSON(ask.Q.Moments.In(face)))
-	if err := OneRow(res, err, "freeze card "+t.ID); err != nil {
-		return err
-	}
-	asked, inserted, err := s.InsertEventTx(ctx, tx, ask.Event(t))
-	if err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	if inserted {
-		s.Publish(asked)
-	}
-	return nil
-}
-
-// OwedFreezeReopens lists the reopens factoryd owes Forgejo, oldest first.
-func (s *freezeStore) OwedFreezeReopens(ctx context.Context) ([]IntakeEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+IntakeColumns+` FROM intake_events WHERE kind = 'factory_reopened' ORDER BY id`)
-	return ScanIntakeEvents(rows, err)
-}
-
-// UnconfirmedFreezeCloses lists the closes of freeze cards that stand on
-// their issues unconfirmed for olderThan (on the store's clock), oldest
-// first.
-func (s *freezeStore) UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Duration) ([]IntakeEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+IntakeColumns+` FROM intake_events
-		WHERE kind = $1 AND comment_id <> 0 AND confirmed_at IS NULL AND created_at < now() - $2 * interval '1 second'
-		  AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = intake_events.task_id AND t.source = $3)
-		ORDER BY id`, IntakeFactoryClosed, olderThan.Seconds(), kernel.SourceFreezeCard)
-	return ScanIntakeEvents(rows, err)
-}
-
-// HeldResumes lists the class_resumed rows that are the newest row of
-// their class at the stored cursor and that no class_woken row names,
-// oldest first.
-func (s *freezeStore) HeldResumes(ctx context.Context) ([]FreezeEvent, error) {
-	return s.freezeEvents(ctx, `SELECT `+freezeEventColumns+` FROM (
-		SELECT DISTINCT ON (detail->>'class') * FROM events
-		WHERE id <= (SELECT cursor FROM freeze_cursor WHERE id = 1) AND kind IN ('class_frozen', 'class_resumed')
-		ORDER BY detail->>'class', id DESC) newest
-		WHERE kind = 'class_resumed' AND NOT EXISTS (SELECT 1 FROM events w
-			WHERE w.id > newest.id AND w.kind = 'class_woken' AND w.detail->>'resumed' = newest.id::text) ORDER BY id`)
-}
-
-// RecordFreezeWake records, on the events table, that the frozen cards of
-// resumed's class were woken for that class_resumed row.
-func (s *freezeStore) RecordFreezeWake(ctx context.Context, resumed FreezeEvent) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO events (repository, kind, actor, via, detail)
-		VALUES ($1, $2, $3, $4, jsonb_build_object('class', $5::text, 'resumed', $6::text))`,
-		resumed.Repository, kernel.EventClassWoken, kernel.FactoryDecider, kernel.ViaFactoryd, resumed.Class, strconv.FormatInt(resumed.ID, 10))
-	return err
-}
-
-// SettleFreezeReopen deletes the owed reopen of task taskID's issue, which
-// Forgejo took.
-func (s *freezeStore) SettleFreezeReopen(ctx context.Context, taskID string, issue int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM intake_events WHERE task_id = $1 AND kind = $2 AND comment_id = $3`, taskID, IntakeFactoryReopened, issue)
-	return err
-}
-
-// freezeStore is the freeze part's store: its SQL on the base's pool.
-type freezeStore struct{ *storeBase }

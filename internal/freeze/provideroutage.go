@@ -1,8 +1,7 @@
-package factoryd
+package freeze
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -10,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -27,62 +27,6 @@ const providerOutageBound = 16 * time.Minute
 // the outage was read.
 const providerWaitFound = "waits on the model provider, which refuses the project agent's calls"
 
-// ProviderWaits lists the rung-2 steps in progress of every repository
-// that waits on its model provider, the oldest wait first and the steps
-// still running to their due last.
-func (s *freezeStore) ProviderWaits(ctx context.Context) ([]WaitingStep, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT s.id, s.case_id, c.task_id, t.repository, t.issue_number, c.kind, c.problem, s.waiting_since, s.found
-		FROM case_steps s JOIN cases c ON c.id = s.case_id JOIN tasks t ON t.id = c.task_id
-		WHERE s.rung = 2 AND s.outcome = $1 AND t.repository IN (
-			SELECT t2.repository FROM case_steps s2 JOIN cases c2 ON c2.id = s2.case_id JOIN tasks t2 ON t2.id = c2.task_id
-			WHERE s2.rung = 2 AND s2.outcome = $1 AND s2.waiting_since IS NOT NULL)
-		ORDER BY s.waiting_since NULLS LAST, s.id`, StepInProgress)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []WaitingStep
-	for rows.Next() {
-		var w WaitingStep
-		var since sql.NullTime
-		if err := rows.Scan(&w.StepID, &w.CaseID, &w.TaskID, &w.Repository, &w.Issue, &w.Kind, &w.Problem, &since, &w.Found); err != nil {
-			return nil, err
-		}
-		w.Since = since.Time
-		out = append(out, w)
-	}
-	return out, rows.Err()
-}
-
-// RearmCaseSteps ends the wait of steps ids at a new due, an open case's
-// wake with it, and answers the ids it re-armed.
-func (s *freezeStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.Time) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH ended AS (
-			UPDATE case_steps SET due_at = $2, waiting_since = NULL WHERE id = ANY($1::bigint[]) AND outcome = $3 AND waiting_since IS NOT NULL RETURNING id, case_id),
-		woken AS (UPDATE cases SET next_wake_at = $2 WHERE status = $4 AND id IN (SELECT case_id FROM ended) RETURNING id)
-		SELECT id FROM ended`, ids, due, StepInProgress, CaseOpen)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
-// ProviderOutageCards lists the provider outage cards, every repository's
-// in any status, newest first.
-func (s *freezeStore) ProviderOutageCards(ctx context.Context) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourceProviderOutage)
-}
-
 // ProviderOutageCards keeps the model provider's outage per project: while
 // the provider refuses the project agent's calls, the rung-2 steps of the
 // project wait with no due and no wake, so none expires to a face of its
@@ -93,9 +37,9 @@ func (s *freezeStore) ProviderOutageCards(ctx context.Context) ([]kernel.Task, e
 // is not filed again for the same outage.
 type ProviderOutageCards struct {
 	mu       sync.Mutex
-	Store    Store
+	Store    factoryd.Store
 	Forgejo  *forge.Forgejo
-	Timeline *Timeline
+	Timeline *factoryd.Timeline
 	Policy   func() policy.Version
 	Scrub    *redact.Scrubber
 	Metrics  *telemetry.Metrics
@@ -130,7 +74,7 @@ func (c *ProviderOutageCards) Check(ctx context.Context) error {
 		}
 	}
 	for _, card := range cards {
-		if !seen[card.Repository] && slices.Contains(HumanCardWaits, card.Status) {
+		if !seen[card.Repository] && slices.Contains(factoryd.HumanCardWaits, card.Status) {
 			seen[card.Repository] = true
 			if err := c.check(ctx, card.Repository, nil, cards, now); err != nil {
 				errs = append(errs, fmt.Errorf("provider outage of %s: %w", card.Repository, err))
@@ -142,16 +86,16 @@ func (c *ProviderOutageCards) Check(ctx context.Context) error {
 
 // check is one pass on repository: waits are its rung-2 steps in progress
 // and cards its outage cards.
-func (c *ProviderOutageCards) check(ctx context.Context, repository string, waits []WaitingStep, cards []kernel.Task, now time.Time) error {
+func (c *ProviderOutageCards) check(ctx context.Context, repository string, waits []factoryd.WaitingStep, cards []kernel.Task, now time.Time) error {
 	var open *kernel.Task
 	for i, card := range cards {
-		if card.Repository == repository && slices.Contains(HumanCardWaits, card.Status) {
+		if card.Repository == repository && slices.Contains(factoryd.HumanCardWaits, card.Status) {
 			open = &cards[i]
 			break
 		}
 	}
 	var since time.Time
-	var waiting, running []WaitingStep
+	var waiting, running []factoryd.WaitingStep
 	for _, w := range waits {
 		if w.Repository != repository {
 			continue
@@ -205,7 +149,7 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 		return err
 	}
 	for _, id := range rearmed {
-		i := slices.IndexFunc(mine, func(w WaitingStep) bool { return w.StepID == id })
+		i := slices.IndexFunc(mine, func(w factoryd.WaitingStep) bool { return w.StepID == id })
 		if i < 0 {
 			continue
 		}
@@ -221,13 +165,13 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 }
 
 // file opens repository's one card over its waiting steps.
-func (c *ProviderOutageCards) file(ctx context.Context, repository string, waiting []WaitingStep, since, now time.Time) error {
+func (c *ProviderOutageCards) file(ctx context.Context, repository string, waiting []factoryd.WaitingStep, since, now time.Time) error {
 	p, ok, err := c.Store.ProjectByRepository(ctx, repository)
 	if err != nil || !ok {
 		return err
 	}
 	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceProviderOutage, Author: c.Forgejo.BotUser}
-	_, issue, err := FileHumanTask(ctx, c.Store, c.Forgejo, c.Timeline, p.Repo(), ProviderOutageQuestion(waiting, since, now), nil, t, "")
+	_, issue, err := factoryd.FileHumanTask(ctx, c.Store, c.Forgejo, c.Timeline, p.Repo(), factoryd.ProviderOutageQuestion(waiting, since, now), nil, t, "")
 	if err != nil {
 		return err
 	}
@@ -242,13 +186,13 @@ func (c *ProviderOutageCards) close(ctx context.Context, card kernel.Task, back 
 	if err := c.Timeline.WithdrawAsk(ctx, card, msg, *said); err != nil {
 		return err
 	}
-	if err := CloseIssueAsFactory(ctx, c.Store, c.Forgejo, card, msg); err != nil {
+	if err := factoryd.CloseIssueAsFactory(ctx, c.Store, c.Forgejo, card, msg); err != nil {
 		return err
 	}
 	if err := c.Store.TransitionTask(ctx, card.ID, []string{"waiting-human"}, "done"); err != nil {
 		return err
 	}
-	CountOutcome(ctx, c.Metrics, c.Store, card, "done")
+	factoryd.CountOutcome(ctx, c.Metrics, c.Store, card, "done")
 	log.Printf("provider outage: %s closed issue #%d of task %s", msg, card.IssueNumber, card.ID)
 	return nil
 }

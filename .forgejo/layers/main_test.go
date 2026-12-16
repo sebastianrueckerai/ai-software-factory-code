@@ -92,7 +92,19 @@ func TestLayers(t *testing.T) {
 		{
 			name:   "a part imports the engine",
 			change: map[string]string{"internal/routines/routines.go": "package routines\n\nimport _ \"example.com/m/internal/factoryd\"\n"},
-			want:   []string{"internal/routines imports internal/factoryd: only cmd/factoryd and internal/console import the engine"},
+			want:   []string{"internal/routines imports internal/factoryd: only cmd/factoryd, internal/console and the parts that left it (internal/freeze) import the engine"},
+		},
+		{
+			name:   "a part that left the engine imports it",
+			change: map[string]string{"internal/freeze/freeze.go": "package freeze\n\nimport _ \"example.com/m/internal/factoryd\"\n"},
+		},
+		{
+			name: "the engine imports a part that left it",
+			change: map[string]string{
+				"internal/freeze/freeze.go":   "package freeze\n",
+				"internal/factoryd/freeze.go": "package factoryd\n\nimport _ \"example.com/m/internal/freeze\"\n",
+			},
+			want: []string{"internal/factoryd imports internal/freeze: the engine imports no part that left it"},
 		},
 		{
 			name:   "a test file of the kernel may import a client",

@@ -934,7 +934,6 @@ type PGStore struct {
 	*cardStore
 	*chainStore
 	*forgeStore
-	*freezeStore
 	*gatesStore
 	*intakeStore
 	*kube.KubeStore
@@ -962,7 +961,6 @@ func newPGStore(base *storeBase) *PGStore {
 	s.cardStore = &cardStore{storeBase: base}
 	s.chainStore = &chainStore{storeBase: base}
 	s.forgeStore = &forgeStore{storeBase: base}
-	s.freezeStore = &freezeStore{storeBase: base}
 	s.gatesStore = &gatesStore{storeBase: base}
 	s.intakeStore = &intakeStore{storeBase: base}
 	s.KubeStore = kube.NewKubeStore(base.db)
@@ -1907,7 +1905,7 @@ func (s *storeBase) NewestCallAt(ctx context.Context, taskID string) (time.Time,
 // MonthSpend is the variable spend over the ledger in the UTC calendar month of at, standing
 // lines left out, as the gateway's month headroom counts it: from the month's newest reset, which
 // it reads too, beside the whole month's. The reason and time are the newest refused_month_cap of
-// a model call since; MonthAlarm.Check and the question facts of a card stopped at the cap read
+// a model call since; freeze.MonthAlarm.Check and the question facts of a card stopped at the cap read
 // it, for only a model call finds the cap spent: a reservation or a tool call may be refused while
 // euros remain.
 func (s *storeBase) MonthSpend(ctx context.Context, at time.Time) (MonthSpend, error) {
