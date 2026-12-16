@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
@@ -692,8 +693,8 @@ func escalates(source, by string, q func(b *builder) factoryd.HumanQuestion) fun
 var humanSources = []humanSource{
 	{kernel.SourceRollRefused, escalates(kernel.SourceRollRefused, "factoryd", func(*builder) factoryd.HumanQuestion {
 		names, lines := factoryd.RollRefusal(map[string]string{
-			"factoryd": factoryd.NoSignature("sf/factory-gateway", "sha256:9a1f0c7e").Error(),
-			"gateway":  factoryd.ForeignSignature("sf/factory-gateway", "sha256:9a1f0c7e", 1).Error()})
+			"factoryd": registry.NoSignature("sf/factory-gateway", "sha256:9a1f0c7e").Error(),
+			"gateway":  registry.ForeignSignature("sf/factory-gateway", "sha256:9a1f0c7e", 1).Error()})
 		return factoryd.RollRefusedQuestion("50f5db9", names, lines, "https://git.example/sf/code/actions/runs/3391")
 	}), factoryd.BriefFacts{Name: "factoryd, gateway"}},
 	{kernel.SourceRollFailed, escalates(kernel.SourceRollFailed, "the roller", func(*builder) factoryd.HumanQuestion {

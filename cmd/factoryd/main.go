@@ -44,6 +44,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -425,7 +426,7 @@ func main() {
 	})
 	// the store's images, read with a read:package token that can overwrite
 	// no tag: main CI's for the roller, the projects' for the imager
-	registry := rollRegistry(forgejo.BaseURL, registryReadToken)
+	imageRegistry := rollRegistry(forgejo.BaseURL, registryReadToken)
 	factoryKey, imagesKey, err := signingKeys()
 	if err != nil {
 		log.Fatal(err)
@@ -436,7 +437,7 @@ func main() {
 	// wakes the cards parked on an image; the site admin's login deletes
 	// the builds no pin keeps
 	imager := &upkeep.Imager{Forgejo: forgejo, Config: configSource, Policy: policyLoader.Current, Store: upkeepStore,
-		Registry: registry, Key: imagesKey, Base: sandboxBase,
+		Registry: imageRegistry, Key: imagesKey, Base: sandboxBase,
 		Builder: own.Repo(), BuildToken: forgejo.Access(own).Actions, Ladder: ladder.Aliases(), Now: time.Now, Workflows: workflows,
 		Timeline: runner.Timeline(), OpenBao: registrar.OpenBao}
 	runner.VerifyImage = imager.VerifyPin
@@ -557,10 +558,10 @@ func main() {
 	begin.Go(func() { rolls.Run(ctx) })
 	// the roll as a factory task: main CI's images of a green
 	// commit, read with a read:package token, open the roll's pull request
-	log.Printf("roller: reads main CI's images as %s (read:package)", registry.User)
+	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
 	roller := &factoryd.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Registry:  registry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
+		Registry:  imageRegistry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	begin.Go(func() { roller.Run(ctx) })
 	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
@@ -1107,8 +1108,8 @@ func env(name, def string) string {
 // rollRegistry is the roller's registry client: user factory-registry-read
 // with its read:package token (secret forgejo-registry-read), which can
 // overwrite no tag.
-func rollRegistry(baseURL, token string) *factoryd.Registry {
-	return &factoryd.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token}
+func rollRegistry(baseURL, token string) *registry.Registry {
+	return &registry.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token}
 }
 
 // signingKeys are the cosign public keys: COSIGN_PUB, main CI's
@@ -1126,7 +1127,7 @@ func signingKeys() (factory, images *ecdsa.PublicKey, err error) {
 }
 
 func signingKey(env string) *ecdsa.PublicKey {
-	key, err := factoryd.ParseSigningKey([]byte(mustEnv(env)))
+	key, err := registry.ParseSigningKey([]byte(mustEnv(env)))
 	if err != nil {
 		log.Fatalf("%s: %v", env, err)
 	}

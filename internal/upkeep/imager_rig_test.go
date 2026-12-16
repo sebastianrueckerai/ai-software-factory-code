@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -166,7 +167,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 		Config:     &factoryd.ForgejoConfig{Forgejo: f, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"},
 		Policy:     r.version,
 		Store:      store,
-		Registry:   &factoryd.Registry{BaseURL: reg.URL, HTTP: client, User: "puller", Password: "pull-pw"},
+		Registry:   &registry.Registry{BaseURL: reg.URL, HTTP: client, User: "puller", Password: "pull-pw"},
 		Key:        &key.PublicKey,
 		Base:       imagerBase,
 		Builder:    kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"},

@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 )
 
 const (
@@ -78,7 +79,7 @@ type Imager struct {
 	Store  ImageStore
 	// Registry reads the store; Key is the public half of the images key,
 	// which signs project images and nothing else.
-	Registry *factoryd.Registry
+	Registry *registry.Registry
 	Key      *ecdsa.PublicKey
 	// Base is the sandbox base, ref@sha256:..., every project image builds
 	// on.
@@ -504,7 +505,7 @@ func (i *Imager) project(ctx context.Context, name string, c policy.ProjectConfi
 		if pins[n].Key == key {
 			// a re-seed or a lost store leaves the pin on a digest it lacks
 			err := i.verify(ctx, factoryd.ImageRepository(name, n), pins[n].Digest)
-			var unsigned factoryd.ErrUnsigned
+			var unsigned registry.ErrUnsigned
 			if err == nil {
 				continue
 			}
@@ -642,7 +643,7 @@ func (i *Imager) build(ctx context.Context, project, name string, spec policy.Im
 	if err == nil {
 		err = i.verify(ctx, repo, m.Digest)
 	}
-	var unsigned factoryd.ErrUnsigned
+	var unsigned registry.ErrUnsigned
 	switch {
 	case errors.Is(err, kernel.ErrNotFound) || errors.As(err, &unsigned):
 		failed, err := i.dispatch(ctx, project, name, key, file)
@@ -748,7 +749,7 @@ func (i *Imager) verify(ctx context.Context, repository, digest string) error {
 // not sign is ErrUnsigned and raises one alert per digest.
 func (i *Imager) VerifyPin(ctx context.Context, project, image, digest string) error {
 	err := i.verify(ctx, factoryd.ImageRepository(project, image), digest)
-	var unsigned factoryd.ErrUnsigned
+	var unsigned registry.ErrUnsigned
 	if errors.As(err, &unsigned) {
 		i.alert(ctx, factoryd.Alert{Kind: factoryd.AlertImage, Source: "unsigned", Fingerprint: "unsigned " + factoryd.ImageRepository(project, image) + "@" + digest,
 			Detail: map[string]any{"project": project, "image": image, "digest": digest}})

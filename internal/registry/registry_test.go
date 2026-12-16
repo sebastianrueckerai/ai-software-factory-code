@@ -1,4 +1,4 @@
-package projects_test
+package registry_test
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 )
 
@@ -24,13 +24,13 @@ const (
 	registryArmOnlyIndex = `{"schemaVersion":2,"manifests":[{"digest":"sha256:ARM","platform":{"architecture":"arm64","os":"linux"}}]}`
 )
 
-func registryFake(t *testing.T) (*registrytest.Registry, *factoryd.Registry) {
+func registryFake(t *testing.T) (*registrytest.Registry, *registry.Registry) {
 	t.Helper()
 	r := registrytest.New(t)
-	return r, &factoryd.Registry{BaseURL: r.URL, User: r.User, Password: r.Password}
+	return r, &registry.Registry{BaseURL: r.URL, User: r.User, Password: r.Password}
 }
 
-func registryToken(t *testing.T, reg *factoryd.Registry) string {
+func registryToken(t *testing.T, reg *registry.Registry) string {
 	t.Helper()
 	tok, err := reg.Token(context.Background())
 	if err != nil {
@@ -89,7 +89,7 @@ Grpxt2RYZltAF2CfsgdO7N89OqaQuE68foau1BHJDBWJzDYE0+wSj3sxNQ==
 func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) {
 	fake, reg := registryFake(t)
 	ctx := context.Background()
-	key, err := factoryd.ParseSigningKey([]byte(registryCosignPub))
+	key, err := registry.ParseSigningKey([]byte(registryCosignPub))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) 
 		{"copied", "sf/copied", other, key},
 		{"tampered", "sf/tampered", registryCosignImage, key},
 	} {
-		if err := reg.Verify(ctx, tok, c.repository, c.digest, c.key); !errors.As(err, new(factoryd.ErrUnsigned)) {
+		if err := reg.Verify(ctx, tok, c.repository, c.digest, c.key); !errors.As(err, new(registry.ErrUnsigned)) {
 			t.Errorf("%s: %v, want a refusal", c.name, err)
 		}
 	}
@@ -137,11 +137,11 @@ func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) 
 	if err := reg.Verify(ctx, tok, "sf/made", other, &signer.PublicKey); err != nil {
 		t.Fatalf("a signature the fake made: %v", err)
 	}
-	if err := reg.Verify(ctx, tok, "sf/made", other, &stranger.PublicKey); !errors.As(err, new(factoryd.ErrUnsigned)) {
+	if err := reg.Verify(ctx, tok, "sf/made", other, &stranger.PublicKey); !errors.As(err, new(registry.ErrUnsigned)) {
 		t.Fatalf("the same signature against another key = %v, want a refusal", err)
 	}
-	down := &factoryd.Registry{BaseURL: "http://127.0.0.1:1"}
-	if err := down.Verify(ctx, tok, "sf/img", registryCosignImage, key); err == nil || errors.As(err, new(factoryd.ErrUnsigned)) {
+	down := &registry.Registry{BaseURL: "http://127.0.0.1:1"}
+	if err := down.Verify(ctx, tok, "sf/img", registryCosignImage, key); err == nil || errors.As(err, new(registry.ErrUnsigned)) {
 		t.Fatalf("an unreachable registry: %v, want an error and no refusal", err)
 	}
 }
