@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -10,18 +9,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
-
-// What a verdict on a finding stands on, at the check-in's gate moment
-// and at rung 1: the model cites one kind of evidence, code reads it at
-// the call, and the verdict keeps the text code read. The verdicts are
-// confirmed, dropped and remarked. A drop takes the finding out of the
-// way, so it needs its evidence and its why. A remark is a note on a
-// finding that still stands: it needs its why, carries no evidence, and
-// unblocks nothing.
 
 // The kinds of evidence a verdict cites.
 const (
@@ -50,26 +39,6 @@ var evidenceFields = map[string][]string{
 	EvidenceRecord:     {"record"},
 	EvidenceStep:       {"step"},
 	EvidenceCheck:      {"check"},
-}
-
-// evidenceKindsText names every kind of evidence with the fields it
-// reads, for a refusal.
-const evidenceKindsText = "The kinds of evidence: `line` is a line of a file at a ref, with `path`, `line` and `ref`. " +
-	"`absent` is a path the ref lacks, with `path` and `ref`. " +
-	"`text_absent` is a text that `grep` finds in no file at a ref, with `text`, `ref` and `path` for one file. " +
-	"`record` is a line of the session's record by the number `transcript_read` shows, with `record`. " +
-	"`step` is a step of the card by the number `card_step` shows, with `step`. " +
-	"`check` is a check's result at the head by the name a failed check's finding quotes, with `check`."
-
-// evidenceVerbs say, per kind, what an evidence code cannot read fails
-// to do.
-var evidenceVerbs = map[string]string{
-	EvidenceLine:       "cites no line that the ref holds",
-	EvidenceAbsent:     "names a path the ref holds",
-	EvidenceTextAbsent: "names a text that a line holds",
-	EvidenceRecord:     "cites no line that the record holds",
-	EvidenceStep:       "cites no step that the card holds",
-	EvidenceCheck:      "cites no check that the head holds",
 }
 
 // CheckEvidence is what a verdict stands on, as the model cites it: one
@@ -229,108 +198,3 @@ var evidenceReads = map[string]string{
 	EvidenceLine: evidenceLineTool, EvidenceAbsent: evidenceAbsentTool, EvidenceTextAbsent: evidenceTextAbsentTool,
 	EvidenceRecord: evidenceRecordTool, EvidenceStep: evidenceStepTool, EvidenceCheck: evidenceCheckTool,
 }
-
-// evidenceCap bounds the text of an evidence a verdict keeps, in bytes.
-const evidenceCap = 2000
-
-// citeVerdict reads the evidence of one dropped verdict on the
-// conversation's tools and keeps the text code read. Only a drop's
-// evidence is read: a confirm and a remark need none. Evidence code
-// cannot read refuses the answer, naming the finding and the fault, and
-// naming the kinds of evidence there are.
-func citeVerdict(ctx context.Context, tools podTools, scrub func(string) string, whose string, v *verdictCitation) error {
-	if v.Verdict != CheckDropped {
-		return nil
-	}
-	name, args := v.Evidence.tool()
-	out, _, err := tools.Tool(ctx, name, args)
-	if err != nil {
-		return fmt.Errorf("%s: `evidence` %s (%v). Cite evidence that a tool showed you. %s", whose, evidenceVerbs[v.Evidence.Kind], err, evidenceKindsText)
-	}
-	v.cited = textutil.Truncate(scrub(out), evidenceCap)
-	return nil
-}
-
-// verdictCitation is one finding's verdict as a model answers it, at the
-// check-in's gate moment and at rung 1: the verdict, the evidence a
-// dropped verdict stands on, and its why.
-type verdictCitation struct {
-	Verdict  string        `json:"verdict" desc:"confirmed: the finding is real and must be fixed. dropped: the evidence takes the finding out of the way, so give evidence and why. remark: a note on a finding that still stands, so give why and no evidence. The finding stays the next session's work."`
-	Evidence CheckEvidence `json:"evidence,omitempty" desc:"what a dropped verdict stands on, one kind whole. Code reads it at the call and keeps what it read. A confirmed verdict and a remark carry none."`
-	Why      string        `json:"why,omitempty" desc:"one sentence. dropped: how the evidence takes the finding out of the way. remark: the note on the finding."`
-	// cited is the evidence as code read it at the call
-	cited string
-}
-
-// verdictFault is the fault of a finding's verdict, "" for none: a drop
-// needs its evidence whole and its why, a remark its why and no
-// evidence, and a confirm carries neither.
-func verdictFault(v *verdictCitation) string {
-	switch v.Verdict {
-	case CheckDropped:
-		if v.Evidence.zero() {
-			return "a dropped verdict needs its `evidence`. " + evidenceKindsText
-		}
-		if fault := v.Evidence.fault(); fault != "" {
-			return fault + " " + evidenceKindsText
-		}
-		if !brief.WhyLine(v.Why) {
-			return "a dropped verdict needs its `why`: one sentence that says how the evidence takes the finding out of the way."
-		}
-	case CheckRemark:
-		if !v.Evidence.zero() {
-			return "a remark is a note on a finding that still stands: it carries its `why` and no `evidence`."
-		}
-		if !brief.WhyLine(v.Why) {
-			return "a remark needs its `why`: one sentence of note on the finding."
-		}
-	default:
-		v.Evidence, v.Why = CheckEvidence{}, ""
-	}
-	return ""
-}
-
-// recordLines is a session's record as transcript_read and
-// transcript_search show it: each line by its number, from 1.
-func recordLines(record []byte) []string {
-	lines := strings.Split(strings.TrimSuffix(string(record), "\n"), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		return nil
-	}
-	for i, l := range lines {
-		lines[i] = strconv.Itoa(i+1) + " " + l
-	}
-	return lines
-}
-
-// recordLine is line n of a session's record, as transcript_read shows
-// it, by its number from 1.
-func recordLine(record []byte, n int) (string, error) {
-	shown := recordLines(record)
-	if n < 1 || n > len(shown) {
-		return "", fmt.Errorf("the session's record holds %d lines, not %d", len(shown), n)
-	}
-	return strings.TrimPrefix(shown[n-1], strconv.Itoa(n)+" "), nil
-}
-
-// recordEvidence is line n of a session's record as a verdict keeps it: a
-// command's line with its command, its exit and the tail of its output,
-// any other line as the record shows it.
-func recordEvidence(n int, line string) string {
-	var ev harness.Event
-	if json.Unmarshal([]byte(line), &ev) == nil && ev.Kind == harness.EventCommand {
-		command, _ := ev.Detail["command"].(string)
-		exit, recorded := ev.Detail["exit"]
-		code := "not recorded"
-		if recorded {
-			code = fmt.Sprint(exit)
-		}
-		output, _ := ev.Detail["output"].(string)
-		return fmt.Sprintf("record %d: $ %s\n(exit %s)\n%s", n, textutil.Truncate(command, evidenceOutputCap), code, textutil.Tail(strings.TrimSpace(output), evidenceOutputCap))
-	}
-	return fmt.Sprintf("record %d: %s", n, line)
-}
-
-// evidenceOutputCap bounds the tail of a command's output a verdict
-// keeps, and the command itself.
-const evidenceOutputCap = 600

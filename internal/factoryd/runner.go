@@ -3895,3 +3895,48 @@ func (r *session) watchLimits(ctx context.Context, t kernel.Task, s sessionSpec,
 	}
 	return sup.Spent(cur.EnforcedSpent(), cur.BudgetEUR)
 }
+
+// recordLines is a session's record as transcript_read and
+// transcript_search show it: each line by its number, from 1.
+func recordLines(record []byte) []string {
+	lines := strings.Split(strings.TrimSuffix(string(record), "\n"), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		return nil
+	}
+	for i, l := range lines {
+		lines[i] = strconv.Itoa(i+1) + " " + l
+	}
+	return lines
+}
+
+// recordLine is line n of a session's record, as transcript_read shows
+// it, by its number from 1.
+func recordLine(record []byte, n int) (string, error) {
+	shown := recordLines(record)
+	if n < 1 || n > len(shown) {
+		return "", fmt.Errorf("the session's record holds %d lines, not %d", len(shown), n)
+	}
+	return strings.TrimPrefix(shown[n-1], strconv.Itoa(n)+" "), nil
+}
+
+// recordEvidence is line n of a session's record as a verdict keeps it: a
+// command's line with its command, its exit and the tail of its output,
+// any other line as the record shows it.
+func recordEvidence(n int, line string) string {
+	var ev harness.Event
+	if json.Unmarshal([]byte(line), &ev) == nil && ev.Kind == harness.EventCommand {
+		command, _ := ev.Detail["command"].(string)
+		exit, recorded := ev.Detail["exit"]
+		code := "not recorded"
+		if recorded {
+			code = fmt.Sprint(exit)
+		}
+		output, _ := ev.Detail["output"].(string)
+		return fmt.Sprintf("record %d: $ %s\n(exit %s)\n%s", n, textutil.Truncate(command, evidenceOutputCap), code, textutil.Tail(strings.TrimSpace(output), evidenceOutputCap))
+	}
+	return fmt.Sprintf("record %d: %s", n, line)
+}
+
+// evidenceOutputCap bounds the tail of a command's output a verdict
+// keeps, and the command itself.
+const evidenceOutputCap = 600
