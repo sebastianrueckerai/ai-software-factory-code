@@ -893,7 +893,7 @@ func (d CaseDraw) rows() (ceiling, extend, fund kernel.Event) {
 // case_resolved the card's run is told, pending until a send delivers it.
 // A case that ended otherwise is ErrCaseEnded, no case ErrNotFound.
 func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution, d *CaseDraw, st *CaseStep, sig *TaskSignal) error {
-	comment, _ := toInt(r.Args["comment"])
+	comment, _ := ToInt(r.Args["comment"])
 	status, outcome := CaseResolved, StepResolved
 	if r.Action == ActWithdraw {
 		status, outcome = CaseWithdrawn, StepWithdrawn

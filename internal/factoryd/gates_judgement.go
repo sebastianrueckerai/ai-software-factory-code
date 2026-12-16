@@ -45,14 +45,14 @@ type judgementFacts struct{ Prompt string }
 // judgementText is the criterion's pinned prompt.
 func judgementText(f judgementFacts) (string, error) { return f.Prompt, nil }
 
-// judgementCall is the one call over a's content with c's pinned prompt:
+// JudgementCall is the one call over a's content with c's pinned prompt:
 // the artifact alone as its input, no tool.
-func judgementCall(c PlanCriterion, a GateArtifact) (reviewCall, error) {
+func JudgementCall(c PlanCriterion, a GateArtifact) (ReviewCall, error) {
 	p, err := prompts.Build("judgement", judgementFacts{c.Prompt})
 	if err != nil {
-		return reviewCall{}, err
+		return ReviewCall{}, err
 	}
-	return reviewCall{Label: "criterion " + c.ID, Prompt: p,
+	return ReviewCall{Label: "criterion " + c.ID, Prompt: p,
 		Input: func() any { return map[string]string{"artifact": a.Name, "content": a.Content} }}, nil
 }
 
@@ -86,7 +86,7 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 }
 
 // judgeArtifacts stores each artifact on home, the integration card,
-// judges each judgement criterion's through callAll, the review's
+// judges each judgement criterion's through CallAll, the review's
 // fan-out, each call cut at the supervisor timeout or a minute before the
 // activity's deadline, and writes each row there, met or unmet. A call
 // that gave no verdict is no builder's to fix: it deletes every row of
@@ -100,7 +100,7 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home string, p Plan, artifacts []GateArtifact) (findings, card []string, met int, err error) {
 	var judged []PlanCriterion
 	var of []GateArtifact
-	var calls []reviewCall
+	var calls []ReviewCall
 	for _, a := range artifacts {
 		b, err := json.Marshal(a)
 		if err != nil {
@@ -110,7 +110,7 @@ func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home 
 			return nil, nil, 0, fmt.Errorf("store the artifact of %s: %w", a.Criterion, err)
 		}
 		if i := slices.IndexFunc(p.Criteria, func(c PlanCriterion) bool { return c.ID == a.Criterion }); i >= 0 && p.Criteria[i].Kind == CriterionJudgement {
-			call, err := judgementCall(p.Criteria[i], a)
+			call, err := JudgementCall(p.Criteria[i], a)
 			if err != nil {
 				return nil, nil, 0, err
 			}
@@ -126,7 +126,7 @@ func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home 
 	}
 	model := r.callModel(t, policy.PurposeReview)
 	before := time.Now()
-	results, err := r.callAll(ctx, t.ID, model, r.cfg.Policy().Document.Limits.SupervisorTimeout, end, calls)
+	results, err := r.CallAll(ctx, t.ID, model, r.cfg.Policy().Document.Limits.SupervisorTimeout, end, calls)
 	if err != nil {
 		return nil, nil, 0, err
 	}

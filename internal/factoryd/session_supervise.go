@@ -1114,8 +1114,8 @@ func changedLines(ev harness.Event, key string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	ins, ok1 := toInt(diff["insertions"])
-	del, ok2 := toInt(diff["deletions"])
+	ins, ok1 := ToInt(diff["insertions"])
+	del, ok2 := ToInt(diff["deletions"])
 	return ins + del, ok1 && ok2
 }
 
@@ -1130,12 +1130,12 @@ func detailBool(ev harness.Event, key string) bool {
 }
 
 func detailInt(ev harness.Event, key string) (int, bool) {
-	return toInt(ev.Detail[key])
+	return ToInt(ev.Detail[key])
 }
 
-// toInt reads a number from an event detail: float64 after a JSON trip,
+// ToInt reads a number from an event detail: float64 after a JSON trip,
 // int or int64 when built in process.
-func toInt(v any) (int, bool) {
+func ToInt(v any) (int, bool) {
 	switch n := v.(type) {
 	case float64:
 		return int(n), true

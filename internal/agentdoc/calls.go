@@ -44,11 +44,11 @@ var unreadTransports = map[string]string{
 // gateway's handler that relays each client's call to its provider.
 var carriers = []string{
 	"factoryd.(*SupervisorModel).Chat", "factoryd.(*SupervisorModel).chat", "factoryd.(*SupervisorModel).answer", "factoryd.(*SupervisorModel).call",
-	"factoryd.ChatAnswer", "factoryd.answerWith", "factoryd.(*checkinGateway).Call", "factoryd.labelAnswer",
+	"factoryd.ChatAnswer", "factoryd.answerWith", "factoryd.(*CheckinGateway).Call", "factoryd.labelAnswer",
 	"factoryd.(*OperatorModel).call", "factoryd.(*OperatorModel).stream", "factoryd.(*OperatorModel).Stream",
 	"factoryd.(*OperatorModel).Compact", "factoryd.(*OperatorModel).Digest", "factoryd.(*OperatorModel).Research",
 	"factoryd.(*OperatorModel).Vision", "factoryd.(*OperatorModel).Title",
-	"factoryd.(*gates).callAll", "factoryd.converse", "factoryd.(*session).runRung",
+	"factoryd.(*gates).CallAll", "factoryd.converse", "factoryd.(*session).runRung",
 	"factoryd.(*session).reportSession", "factoryd.(*digest).serveDigest",
 	"gateway.(*Server).handleChat",
 }
@@ -446,7 +446,7 @@ func ModelCalls(root string) (map[string]Site, error) {
 	}
 }
 
-// funcName is d's name with its receiver, as (*gates).callAll.
+// funcName is d's name with its receiver, as (*gates).CallAll.
 func funcName(d *ast.FuncDecl) string {
 	if d.Recv == nil || len(d.Recv.List) == 0 {
 		return d.Name.Name

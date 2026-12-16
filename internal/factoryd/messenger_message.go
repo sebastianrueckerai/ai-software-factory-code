@@ -195,7 +195,7 @@ func (r *messenger) MessageSession(ctx context.Context, taskID, user, text strin
 	if user == kernel.ChatUser {
 		step = "message-responder"
 	}
-	p, err := prompts.Build(step, sessionMessage(user, text))
+	p, err := prompts.Build(step, SessionMessage(user, text))
 	if err == nil {
 		err = r.messageWorker(ctx, w.ns, w.pod, w.token, p)
 	}
@@ -207,10 +207,10 @@ func (r *messenger) MessageSession(ctx context.Context, taskID, user, text strin
 	return err
 }
 
-// sessionMessage is the one composer of what a message looks like inside
+// SessionMessage is the one composer of what a message looks like inside
 // the session: the wrapper that names who speaks, a writer of the project
 // or the project agent.
-func sessionMessage(user, text string) string {
+func SessionMessage(user, text string) string {
 	from := user + ", a writer of this project"
 	if user == kernel.ChatUser {
 		from = "the project agent"

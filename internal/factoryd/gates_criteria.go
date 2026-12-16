@@ -331,7 +331,7 @@ func criteriaReport(p Plan, head string, runs []criterionRun, results map[string
 				continue
 			default:
 				header := c.label() + ": the required checks are not green on " + at
-				g.Outcome, g.Line = proofFailed, header
+				g.Outcome, g.Line = ProofFailed, header
 				finding := header
 				if len(res.checks.Findings) > 0 {
 					var names []string
@@ -433,8 +433,8 @@ func claimText(p Plan, c criterionRun) string {
 func openedFinding(o openedProof, head string) string {
 	at := textutil.ShortSHA(head)
 	why := map[string]string{
-		proofFailed:     "its blind proof ran red at " + at,
-		proofMissing:    "its blind proof ran no test of its name at " + at,
+		ProofFailed:     "its blind proof ran red at " + at,
+		ProofMissing:    "its blind proof ran no test of its name at " + at,
 		proofSkipped:    "its blind proof skipped at " + at,
 		proofNoReport:   "its blind proof wrote no report at " + at,
 		proofNoArtifact: "its blind proof wrote no artifact " + o.run.stored.Artifact + " at " + at,
@@ -462,9 +462,9 @@ func criterionLine(r criterionRun, res gateResult) string {
 	switch o.Outcome {
 	case proofPassed:
 		s += " passed"
-	case proofFailed:
+	case ProofFailed:
 		s += " failed"
-	case proofMissing:
+	case ProofMissing:
 		s = "no test " + what
 		if r.name == "" {
 			s = what + " ran no tests"

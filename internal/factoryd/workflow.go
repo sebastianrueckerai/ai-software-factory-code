@@ -4525,9 +4525,9 @@ func (t *taskRun) decide(name string, sig TaskSignal) (final, reason string, ok 
 	return "", "", false
 }
 
-// changeRequested phrases a reviewer's change request as a finding, the
+// ChangeRequested phrases a reviewer's change request as a finding, the
 // same way from a signal and from Reconcile so the two coincide.
-func changeRequested(author, body string, at time.Time) string {
+func ChangeRequested(author, body string, at time.Time) string {
 	return "reviewer " + author + " requested changes" + dated(at) + ": " + body
 }
 
@@ -4541,7 +4541,7 @@ func (t *taskRun) drainChanges() []string {
 	var sig TaskSignal
 	for workflow.GetSignalChannel(t.ctx, SignalChangesRequested).ReceiveAsync(&sig) {
 		if t.counted(SignalChangesRequested, sig) {
-			out = append(out, changeRequested(sig.Author, sig.Body, sig.At))
+			out = append(out, ChangeRequested(sig.Author, sig.Body, sig.At))
 			if len(out) == 1 || isPerson(sig.Author) || !isPerson(t.changesBy) {
 				t.changesBy = sig.Author
 			}
@@ -5670,8 +5670,8 @@ const HealedReason = "factoryd restarted while the task waited for a human; the 
 const AsklessReason = "the task waited for a human with no question open; the question above still stands."
 
 // MaxAnswer bounds an answer's body, in bytes, in the list every later
-// session gets as the ANSWERS or POSTER_INFO env var (envFit and
-// maxCarriedAnswers bound the list); the issue keeps it whole, and the
+// session gets as the ANSWERS or POSTER_INFO env var (EnvFit and
+// MaxCarriedAnswers bound the list); the issue keeps it whole, and the
 // console refuses a longer one.
 const MaxAnswer = 4000
 

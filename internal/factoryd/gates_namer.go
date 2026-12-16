@@ -83,7 +83,7 @@ func (n *Namer) Name(ctx context.Context, t kernel.Task, title, outcome, summary
 		log.Printf("names: %v", err)
 		return ""
 	}
-	answer, _, err := ChatAnswer[NameAnswer](ctx, n.Model, t.ID, alias, v.Document.Limits.SupervisorTimeout, system, namingAsk{nameFacts(title, outcome, summary, taken), taken})
+	answer, _, err := ChatAnswer[NameAnswer](ctx, n.Model, t.ID, alias, v.Document.Limits.SupervisorTimeout, system, namingAsk{NameFacts(title, outcome, summary, taken), taken})
 	if err != nil {
 		log.Printf("names: plan %s: %v", t.ID, err)
 		fileAnswerRepair(ctx, n.Store, t, err, "each plan keeps its title as its name")
@@ -154,9 +154,9 @@ type namingAsk struct {
 
 func (a namingAsk) MarshalJSON() ([]byte, error) { return json.Marshal(a.facts) }
 
-// nameFacts is the naming ask's user message: the facts that name the
+// NameFacts is the naming ask's user message: the facts that name the
 // plan, and the names taken.
-func nameFacts(title, outcome, summary string, taken []string) string {
+func NameFacts(title, outcome, summary string, taken []string) string {
 	var b strings.Builder
 	b.WriteString("Issue title: " + textutil.Truncate(title, nameFactsBytes))
 	b.WriteString("\nSpec outcome: " + textutil.Truncate(outcome, nameFactsBytes))

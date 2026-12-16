@@ -314,7 +314,7 @@ func (s *storeBase) ClosedAsks(ctx context.Context, tasks []string) (map[string]
 		CROSS JOIN LATERAL (SELECT id, at, kind, actor, detail FROM events
 			WHERE task_id = t.id AND kind = ANY($2) ORDER BY id DESC LIMIT 1) w
 		WHERE w.kind = $3 AND w.actor = $5 AND COALESCE(w.detail->>'reason', '') <> ''`,
-		tasks, append([]string{kernel.EventQuestionAsked}, answerKinds...), kernel.EventQuestionWithdrawn, kernel.EventTaskStatus, kernel.FactoryDecider)
+		tasks, append([]string{kernel.EventQuestionAsked}, AnswerKinds...), kernel.EventQuestionWithdrawn, kernel.EventTaskStatus, kernel.FactoryDecider)
 	if err != nil {
 		return nil, err
 	}

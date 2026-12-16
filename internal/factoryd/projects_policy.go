@@ -814,10 +814,10 @@ func (l ModelLadder) Aliases() []string {
 	return []string{policy.AliasOf(l.Start), policy.AliasOf(l.Stronger)}
 }
 
-// sessionModel is the model a plan or report session of t runs on under
+// SessionModel is the model a plan or report session of t runs on under
 // d: the session_model of t's class under model's opencode
 // provider, else model.
-func sessionModel(d policy.Document, t kernel.Task, model string) string {
+func SessionModel(d policy.Document, t kernel.Task, model string) string {
 	m := d.SessionModel(t.RequiredCapabilities)
 	if m == "" {
 		return model

@@ -214,9 +214,9 @@ func agentDocJSON(s string) string {
 func agentDocWithAnswer(p prompts.Prompt, spans []agentdoc.Span) ([]agentdoc.Span, error) {
 	tool, ok := p.Answer()
 	if !ok {
-		return nil, noAnswerType(p)
+		return nil, NoAnswerType(p)
 	}
-	raw, err := json.Marshal(wireTool(tool))
+	raw, err := json.Marshal(WireTool(tool))
 	if err != nil {
 		return nil, err
 	}
@@ -282,39 +282,39 @@ func agentDocCheckin(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	parent := []byte("2026-10-31T12:00:00Z agent message: the fix is half done\n")
 	const callsLeft, eurLeft, handoverCap = 3, 1.0, 800
 	timeCap := callsLeft * policy.CheckinCallTime
-	system, err := prompts.Build(checkinPromptStep(ask.Moment), nil)
+	system, err := prompts.Build(CheckinPromptStep(ask.Moment), nil)
 	if err != nil {
 		return nil, err
 	}
 	spans := []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the statement", Symbol: "factoryd.checkinStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: checkinStatement(ask, parent, callsLeft, eurLeft, handoverCap)},
-		{Name: "the answer deadline", Symbol: "factoryd.checkinDueLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: checkinDueLine(checkinAnswerDue(timeCap, 0))},
+		{Name: "the statement", Symbol: "factoryd.CheckinStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: CheckinStatement(ask, parent, callsLeft, eurLeft, handoverCap)},
+		{Name: "the answer deadline", Symbol: "factoryd.CheckinDueLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: CheckinDueLine(CheckinAnswerDue(timeCap, 0))},
 		{Name: "the parent session's tail", Symbol: "factoryd.agentDocCheckin", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: string(parent)},
 	}
-	for _, tool := range checkinTools {
+	for _, tool := range CheckinTools {
 		raw, err := json.Marshal(tool)
 		if err != nil {
 			return nil, err
 		}
-		spans = append(spans, agentdoc.Span{Name: "tool " + tool.Name, Symbol: "factoryd.checkinTools", Kind: agentdoc.KindBuilder,
+		spans = append(spans, agentdoc.Span{Name: "tool " + tool.Name, Symbol: "factoryd.CheckinTools", Kind: agentdoc.KindBuilder,
 			Place: agentdoc.PlaceTools, Text: string(raw)})
 	}
-	answerTool, err := json.Marshal(momentAnswerTool(ask))
+	answerTool, err := json.Marshal(MomentAnswerTool(ask))
 	if err != nil {
 		return nil, err
 	}
-	spans = append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.momentAnswerTool", Kind: agentdoc.KindBuilder,
+	spans = append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.MomentAnswerTool", Kind: agentdoc.KindBuilder,
 		Place: agentdoc.PlaceTools, Text: string(answerTool)})
 	r, err := agentDocEngine(v, agentDocCardStore{}, nil, nil, 1)
 	if err != nil {
 		return nil, err
 	}
-	r.runCheckin(ctx, agentDocTask, alias, ask, parent,
-		&checkinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
+	r.RunCheckin(ctx, agentDocTask, alias, ask, parent,
+		&CheckinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
 	return spans, nil
 }
 
@@ -338,15 +338,15 @@ func agentDocReview(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		ChecksPassed: true,
 	}
 	files := agentDocFiles()
-	diff := joinFiles(diffParts(files, reviewDiffMax)[0])
-	in := reviewInput{
+	diff := JoinFiles(DiffParts(files, ReviewDiffMax)[0])
+	in := ReviewInput{
 		Brief: agentDocObjective(),
 		PR:    4711, Commit: "fixture-head-sha",
 		Diff:        diff,
-		Concurrency: concurrencyBlock(concurrencySites(files)),
-		Gates:       reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: reviewRepro(gates.Reproduction)},
+		Concurrency: ConcurrencyBlock(ConcurrencySites(files)),
+		Gates:       ReviewGates{Policy: ReviewPolicyOf(gates.Policy), Reproduction: ReviewRepro(gates.Reproduction)},
 	}
-	system, err := prompts.Build("model-review", reviewFacts{Gates: gates, Input: in})
+	system, err := prompts.Build("model-review", ReviewFacts{Gates: gates, Input: in})
 	if err != nil {
 		return nil, err
 	}
@@ -357,14 +357,14 @@ func agentDocReview(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		agentDocStanding(system),
 		{Name: "the review prompt", Symbol: "factoryd.reviewCallPrompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem,
 			Text: system.Facts()},
-		{Name: "the review's facts", Symbol: "factoryd.reviewInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the review's facts", Symbol: "factoryd.ReviewInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in)},
 		{Name: "the task brief", Symbol: "factoryd.InboundBrief", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in.Brief)},
-		{Name: "the diff", Symbol: "factoryd.joinFiles", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(diff)},
-		{Name: "the concurrency summary", Symbol: "factoryd.concurrencyBlock", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: agentDocJSON(concurrencyBlock(concurrencySites(files)))},
-		{Name: "the gates' results", Symbol: "factoryd.reviewGates", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the diff", Symbol: "factoryd.JoinFiles", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(diff)},
+		{Name: "the concurrency summary", Symbol: "factoryd.ConcurrencyBlock", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: agentDocJSON(ConcurrencyBlock(ConcurrencySites(files)))},
+		{Name: "the gates' results", Symbol: "factoryd.ReviewGates", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in.Gates)},
 	})
 }
@@ -377,12 +377,12 @@ func agentDocAudit(ctx context.Context, gwURL string, v policy.Version, hc *http
 		return nil, err
 	}
 	files := agentDocFiles()
-	diff := joinFiles(diffParts(files, reviewDiffMax)[0])
-	in := auditInput{
+	diff := JoinFiles(DiffParts(files, ReviewDiffMax)[0])
+	in := AuditInput{
 		Repository: "owner/name", PR: 4711, Commit: "fixture-head-sha", Diff: diff,
-		Concurrency: concurrencyBlock(concurrencySites(files)),
+		Concurrency: ConcurrencyBlock(ConcurrencySites(files)),
 	}
-	system, err := prompts.Build("security-audit", auditFacts{})
+	system, err := prompts.Build("security-audit", AuditFacts{})
 	if err != nil {
 		return nil, err
 	}
@@ -391,11 +391,11 @@ func agentDocAudit(ctx context.Context, gwURL string, v policy.Version, hc *http
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the audit's facts", Symbol: "factoryd.auditInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the audit's facts", Symbol: "factoryd.AuditInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in)},
-		{Name: "the diff", Symbol: "factoryd.joinFiles", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(diff)},
-		{Name: "the concurrency summary", Symbol: "factoryd.concurrencyBlock", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: agentDocJSON(concurrencyBlock(concurrencySites(files)))},
+		{Name: "the diff", Symbol: "factoryd.JoinFiles", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(diff)},
+		{Name: "the concurrency summary", Symbol: "factoryd.ConcurrencyBlock", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: agentDocJSON(ConcurrencyBlock(ConcurrencySites(files)))},
 	})
 }
 
@@ -406,7 +406,7 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 	if err != nil {
 		return nil, err
 	}
-	bundle := gateBundle{
+	bundle := GateBundle{
 		Activity: ActivityWaitChecks, Attempt: 1, Bound: "10m", Elapsed: "12m",
 		Objective: "Fix the counter so it counts the skipped rows too.",
 		Input:     `{"checks": ["build", "vet", "race"]}`,
@@ -415,9 +415,9 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 		State:     map[string]any{"check runs": []string{"build: running"}},
 		Cost:      &CostState{BudgetEUR: 3, SpentEUR: 0.41, RemainingEUR: 2.59, Calls: 12, PromptTokens: 90000, OutputTokens: 4000, State: "in-review"},
 		Allowed:   []SupervisorAction{ActionWait, ActionCancel, ActionEscalate},
-		Answers:   gateAnswerChoices(ActivityWaitChecks),
+		Answers:   GateAnswerChoices(ActivityWaitChecks),
 	}
-	user := scrubbed(bundle, redact.New())
+	user := Scrubbed(bundle, redact.New())
 	system, err := prompts.Build("gate-supervisor", nil)
 	if err != nil {
 		return nil, err
@@ -427,7 +427,7 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the diagnosis bundle", Symbol: "factoryd.scrubbed", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the diagnosis bundle", Symbol: "factoryd.Scrubbed", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(user)},
 	})
 }
@@ -443,7 +443,7 @@ func agentDocJudgement(ctx context.Context, gwURL string, v policy.Version, hc *
 	c := PlanCriterion{ID: "reads_calm", Kind: CriterionJudgement, Claim: "The sizes page reads calm", Inputs: "the sizes page with three sizes",
 		Prompt: "Does the page read calm? Answer met or unmet."}
 	a := GateArtifact{Criterion: c.ID, Name: "reads_calm.html", Head: "fixture-head-sha", Content: "<main><h1>Sizes</h1><p>S, M and L</p></main>"}
-	call, err := judgementCall(c, a)
+	call, err := JudgementCall(c, a)
 	if err != nil {
 		return nil, err
 	}
@@ -451,7 +451,7 @@ func agentDocJudgement(ctx context.Context, gwURL string, v policy.Version, hc *
 	if err != nil {
 		return nil, err
 	}
-	results, err := r.callAll(ctx, agentDocTask, alias, v.Document.Limits.SupervisorTimeout, time.Time{}, []reviewCall{call})
+	results, err := r.CallAll(ctx, agentDocTask, alias, v.Document.Limits.SupervisorTimeout, time.Time{}, []ReviewCall{call})
 	if err != nil {
 		return nil, err
 	}
@@ -471,13 +471,13 @@ func agentDocDelta(ctx context.Context, gwURL string, v policy.Version, hc *http
 	if err != nil {
 		return nil, err
 	}
-	p := agentDocPlan()
-	in := deltaInput{
+	p := SamplePlan()
+	in := DeltaInput{
 		Spec: p.Spec, Summary: p.Summary,
-		Criteria: []deltaCriterion{{PlanCriterion: p.Criteria[0], Evidence: "the diff shows no test of the skipped row"}},
+		Criteria: []DeltaCriterion{{PlanCriterion: p.Criteria[0], Evidence: "the diff shows no test of the skipped row"}},
 		Cards:    p.Cards,
 	}
-	system, err := prompts.Build("delta-planner", deltaFacts{Pins: projectPins(v, "owner/name")})
+	system, err := prompts.Build("delta-planner", DeltaFacts{Pins: ProjectPins(v, "owner/name")})
 	if err != nil {
 		return nil, err
 	}
@@ -486,7 +486,7 @@ func agentDocDelta(ctx context.Context, gwURL string, v policy.Version, hc *http
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the delta call's facts", Symbol: "factoryd.deltaInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the delta call's facts", Symbol: "factoryd.DeltaInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in)},
 		{Name: "the spec", Symbol: "factoryd.Spec", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(p.Spec)},
 	})
@@ -498,12 +498,12 @@ func agentDocHoldout(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	if err != nil {
 		return nil, err
 	}
-	p, reverts := agentDocPlan(), []string{"a past fixture failure"}
+	p, reverts := SamplePlan(), []string{"a past fixture failure"}
 	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := r.proposeHoldouts(ctx, agentDocCard(), 1, p, alias, reverts); err != nil {
+	if _, err := r.ProposeHoldouts(ctx, agentDocCard(), 1, p, alias, reverts); err != nil {
 		return nil, err
 	}
 	input := struct {
@@ -511,15 +511,15 @@ func agentDocHoldout(ctx context.Context, gwURL string, v policy.Version, hc *ht
 		Criteria     []PlanCriterion `json:"criteria"`
 		PastFailures []string        `json:"past_failures"`
 		Max          int             `json:"max"`
-	}{Spec: p.Spec, Criteria: p.Criteria, PastFailures: reverts, Max: maxHoldouts}
-	system, err := prompts.Build("holdout-proposer", holdoutSystem)
+	}{Spec: p.Spec, Criteria: p.Criteria, PastFailures: reverts, Max: MaxHoldouts}
+	system, err := prompts.Build("holdout-proposer", HoldoutSystem)
 	if err != nil {
 		return nil, err
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the proposer prompt", Symbol: "factoryd.holdoutSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: holdoutSystem},
-		{Name: "the hold-out call's facts", Symbol: "factoryd.(*proofs).proposeHoldouts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the proposer prompt", Symbol: "factoryd.HoldoutSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: HoldoutSystem},
+		{Name: "the hold-out call's facts", Symbol: "factoryd.(*proofs).ProposeHoldouts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(input)},
 		{Name: "the spec", Symbol: "factoryd.Spec", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(p.Spec)},
 	})
@@ -532,19 +532,19 @@ func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, 
 	if err != nil {
 		return nil, err
 	}
-	p := agentDocPlan()
+	p := SamplePlan()
 	c := p.Criteria[0]
 	rows := []PlanProof{{Idx: 1, Round: 1, ID: c.ID, Origin: ProofOriginCriterion, Criterion: c.ID, Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected,
 		State: ProofStored, Path: "proofs/c1/c1_test.go", Suite: "./proofs/c1", Name: "TestC1", Code: "package c1",
-		Result: proofFailed, Output: "want 1, got 0"}, {Idx: 2, Round: 1, ID: "h1", Origin: ProofOriginHoldout, Claim: "the log names each skipped row",
+		Result: ProofFailed, Output: "want 1, got 0"}, {Idx: 2, Round: 1, ID: "h1", Origin: ProofOriginHoldout, Claim: "the log names each skipped row",
 		State: ProofStored, Path: "proofs/h1/h1_test.go", Suite: "./proofs/h1", Name: "TestH1", Code: "package h1",
-		Result: proofMissing, Output: "undefined: keys.Log", Flag: ProofFlagUnrunnable}}
+		Result: ProofMissing, Output: "undefined: keys.Log", Flag: ProofFlagUnrunnable}}
 	p.Outline = []string{"round 2: the log of skipped rows"}
 	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := r.askJudgment(ctx, agentDocCard(), p, rows, alias); err != nil {
+	if _, err := r.AskJudgment(ctx, agentDocCard(), p, rows, alias); err != nil {
 		return nil, err
 	}
 	system, err := prompts.Build("proof-judgment", "")
@@ -553,8 +553,8 @@ func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, 
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the judgment's facts", Symbol: "factoryd.judgmentInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: marshalled(judgmentInput(p, rows))},
+		{Name: "the judgment's facts", Symbol: "factoryd.JudgmentInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: marshalled(JudgmentInput(p, rows))},
 	})
 }
 
@@ -583,15 +583,15 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	}
 	text := sanitize.Inbound(answer)
 	open, closing := "===ANSWER-"+agentDocAnswerTag, "ANSWER-"+agentDocAnswerTag+"==="
-	system, err := prompts.Build("answer-screener", screenMarkers{open, closing})
+	system, err := prompts.Build("answer-screener", ScreenMarkers{open, closing})
 	if err != nil {
 		return nil, err
 	}
-	in := answerInput{Repository: agentDocCard().Repository, Answer: open + "\n" + text + "\n" + closing}
+	in := AnswerInput{Repository: agentDocCard().Repository, Answer: open + "\n" + text + "\n" + closing}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "the screening prompt", Symbol: "factoryd.answerSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: system.Facts()},
-		{Name: "the screening call's facts", Symbol: "factoryd.answerInput", Kind: agentdoc.KindBuilder, PerCard: true,
+		{Name: "the screening call's facts", Symbol: "factoryd.AnswerInput", Kind: agentdoc.KindBuilder, PerCard: true,
 			Place: agentdoc.PlaceUser, Text: marshalled(map[string]any{"state": in})},
 		{Name: "the answer between markers", Symbol: "sanitize.Inbound", Kind: agentdoc.KindBuilder, PerCard: true,
 			Place: agentdoc.PlaceUser, Text: agentDocJSON(in.Answer)},
@@ -610,7 +610,7 @@ func agentDocTrack(ctx context.Context, gwURL string, v policy.Version, hc *http
 	if err != nil {
 		return nil, err
 	}
-	if _, err := r.trackDecision(ctx, card, nil); err != nil {
+	if _, err := r.TrackDecision(ctx, card, nil); err != nil {
 		return nil, err
 	}
 	lines := v.Document.Tracks.Direct.LineBound
@@ -621,8 +621,8 @@ func agentDocTrack(ctx context.Context, gwURL string, v policy.Version, hc *http
 	return agentDocWithAnswer(p, []agentdoc.Span{
 		agentDocStanding(p),
 		{Name: "the direct track's line bound", Symbol: "factoryd.trackFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: p.Facts()},
-		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: marshalled(map[string]any{"state": issueInput{Repository: card.Repository, Issue: card.Objective}})},
+		{Name: "the card's issue", Symbol: "factoryd.IssueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: marshalled(map[string]any{"state": IssueInput{Repository: card.Repository, Issue: card.Objective}})},
 	})
 }
 
@@ -638,7 +638,7 @@ func agentDocThinIssue(ctx context.Context, gwURL string, v policy.Version, hc *
 	if err != nil {
 		return nil, err
 	}
-	if _, err := r.thinIssue(ctx, card); err != nil {
+	if _, err := r.ThinIssueStep(ctx, card); err != nil {
 		return nil, err
 	}
 	p, err := prompts.Build("thin-issue", "")
@@ -647,8 +647,8 @@ func agentDocThinIssue(ctx context.Context, gwURL string, v policy.Version, hc *
 	}
 	return agentDocWithAnswer(p, []agentdoc.Span{
 		agentDocStanding(p),
-		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: marshalled(map[string]any{"state": issueInput{Repository: card.Repository, Issue: card.Objective}})},
+		{Name: "the card's issue", Symbol: "factoryd.IssueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: marshalled(map[string]any{"state": IssueInput{Repository: card.Repository, Issue: card.Objective}})},
 	})
 }
 
@@ -727,24 +727,24 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 		"recommendation": "The counter is the card's work, and the importer change belongs to no card."}}
 	store.ask = ask
 	w.Store = store
-	facts, err := w.editFacts(ctx, c, t, CaseFace(c, t, ask))
+	facts, err := w.EditFacts(ctx, c, t, CaseFace(c, t, ask))
 	if err != nil {
 		return nil, err
 	}
 	// the capture's answer may be no edit; the call is what the map records
-	if _, err := w.ask(ctx, c, t, kernel.Task{ID: t.ID}); err != nil {
-		var noEdit *noEditError
+	if _, err := w.Ask(ctx, c, t, kernel.Task{ID: t.ID}); err != nil {
+		var noEdit *NoEditError
 		if !errors.As(err, &noEdit) {
 			return nil, err
 		}
 	}
-	system, err := prompts.Build("card-editor", cardEditFacts{})
+	system, err := prompts.Build("card-editor", CardEditFacts{})
 	if err != nil {
 		return nil, err
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the case's facts", Symbol: "factoryd.(*CardEditor).editFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: string(facts)},
+		{Name: "the case's facts", Symbol: "factoryd.(*CardEditor).EditFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: string(facts)},
 	})
 }
 
@@ -780,7 +780,7 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 		return nil, err
 	}
 	digest := DigestText(r.Scrub, agentDocLife(), nil)
-	out := r.rung1Converse(ctx, &checkinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocTask, agentDocCard(), c, f, digest, nil, agentDocPodTools{})
+	out := r.Rung1Converse(ctx, &CheckinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocTask, agentDocCard(), c, f, digest, nil, agentDocPodTools{})
 	if out.Answer == nil {
 		return nil, fmt.Errorf("agentdoc: the fixture answer did not end rung 1's conversation: %s", out.Found)
 	}
@@ -790,11 +790,11 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 	}
 	spans := []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the statement", Symbol: "factoryd.(*ladder).rungStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: r.rungStatement(c, f, digest, nil, 1)},
+		{Name: "the statement", Symbol: "factoryd.(*ladder).RungStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: r.RungStatement(c, f, digest, nil, 1)},
 		{Name: "the card's life", Symbol: "factoryd.CardDigest.Render", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocLife().Render()},
-		{Name: "the calls left and the answer's due time", Symbol: "factoryd.dueOwnLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: dueOwnLine(v.Document.Limits.CheckinCallCap(), checkinAnswerDue(v.Document.Limits.CheckinTimeCap(), 0))},
+		{Name: "the calls left and the answer's due time", Symbol: "factoryd.DueOwnLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: DueOwnLine(v.Document.Limits.CheckinCallCap(), CheckinAnswerDue(v.Document.Limits.CheckinTimeCap(), 0))},
 	}
 	for _, tool := range CaseEvidence() {
 		raw, err := json.Marshal(tool)
@@ -804,11 +804,11 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 		spans = append(spans, agentdoc.Span{Name: "tool " + tool.Name, Symbol: "factoryd.CaseEvidence", Kind: agentdoc.KindBuilder,
 			Place: agentdoc.PlaceTools, Text: string(raw)})
 	}
-	answerTool, err := json.Marshal(rungAnswerTool(f, 1))
+	answerTool, err := json.Marshal(RungAnswerTool(f, 1))
 	if err != nil {
 		return nil, err
 	}
-	return append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.rungAnswerTool", Kind: agentdoc.KindBuilder,
+	return append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.RungAnswerTool", Kind: agentdoc.KindBuilder,
 		Place: agentdoc.PlaceTools, Text: string(answerTool)}), nil
 }
 
@@ -832,7 +832,7 @@ func agentDocNamer(ctx context.Context, gwURL string, v policy.Version, hc *http
 	if err != nil {
 		return nil, err
 	}
-	p, title, taken := agentDocPlan(), "Count the skipped rows", []string{"Nightly report"}
+	p, title, taken := SamplePlan(), "Count the skipped rows", []string{"Nightly report"}
 	n := &Namer{Store: agentDocNameStore{taken: taken}, Model: m, Current: func() policy.Version { return v }}
 	if n.Name(ctx, agentDocCard(), title, p.Spec.Outcome, p.Summary) == "" {
 		return nil, errors.New("agentdoc: the fixture answer named no plan")
@@ -843,8 +843,8 @@ func agentDocNamer(ctx context.Context, gwURL string, v policy.Version, hc *http
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the plan's facts", Symbol: "factoryd.nameFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: agentDocJSON(nameFacts(title, p.Spec.Outcome, p.Summary, taken))},
+		{Name: "the plan's facts", Symbol: "factoryd.NameFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: agentDocJSON(NameFacts(title, p.Spec.Outcome, p.Summary, taken))},
 	})
 }
 
@@ -917,8 +917,8 @@ func agentDocDigest(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	}
 	return []agentdoc.Span{
 		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
-			Text: DigestMessage(fileDigestAsk, agentDocDigestFile)},
-		{Name: "the default ask", Symbol: "factoryd.fileDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: fileDigestAsk},
+			Text: DigestMessage(FileDigestAsk, agentDocDigestFile)},
+		{Name: "the default ask", Symbol: "factoryd.FileDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: FileDigestAsk},
 		{Name: "the file's text", Symbol: "factoryd.agentDocDigest", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocDigestFile},
 	}, nil
 }
@@ -961,16 +961,16 @@ func agentDocFollow(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		return nil, err
 	}
 	r.Routines = agentDocRoutines{}
-	if err := r.followModelAnswers(ctx, FollowMoveInput{Project: "fixture"}); err != nil {
+	if err := r.FollowModelAnswers(ctx, FollowMoveInput{Project: "fixture"}); err != nil {
 		return nil, err
 	}
-	system, err := prompts.Build("follow-liveness", followModelSystem)
+	system, err := prompts.Build("follow-liveness", FollowModelSystem)
 	if err != nil {
 		return nil, err
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
-		{Name: "the liveness ask", Symbol: "factoryd.followModelSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: followModelSystem},
-		{Name: "the liveness input", Symbol: "factoryd.followModelInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(followModelInput)},
+		{Name: "the liveness ask", Symbol: "factoryd.FollowModelSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: FollowModelSystem},
+		{Name: "the liveness input", Symbol: "factoryd.FollowModelInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(FollowModelInput)},
 	})
 }
 
@@ -1009,32 +1009,32 @@ func AgentDocDirectMoment(ctx context.Context, id, moment string, v policy.Versi
 	parent := []byte(ck.Tail)
 	callsLeft, eurLeft, handoverCap := v.Document.Limits.CheckinCallCap(), card.Card.BudgetEUR-card.Card.SpentEUR, v.Document.Limits.CheckinHandoverCap()
 	timeCap := v.Document.Limits.CheckinTimeCap()
-	system, err := prompts.Build(checkinPromptStep(ask.Moment), nil)
+	system, err := prompts.Build(CheckinPromptStep(ask.Moment), nil)
 	if err != nil {
 		return nil, agentdoc.Recorded{}, err
 	}
 	spans := []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the statement", Symbol: "factoryd.checkinStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: checkinStatement(ask, parent, callsLeft, eurLeft, handoverCap)},
-		{Name: "the answer deadline", Symbol: "factoryd.checkinDueLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: checkinDueLine(checkinAnswerDue(timeCap, 0))},
+		{Name: "the statement", Symbol: "factoryd.CheckinStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: CheckinStatement(ask, parent, callsLeft, eurLeft, handoverCap)},
+		{Name: "the answer deadline", Symbol: "factoryd.CheckinDueLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: CheckinDueLine(CheckinAnswerDue(timeCap, 0))},
 		{Name: "the parent session's tail", Symbol: "factoryd.agentDocCheckin", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: ck.Tail},
 	}
-	for _, tool := range checkinTools {
+	for _, tool := range CheckinTools {
 		raw, err := json.Marshal(tool)
 		if err != nil {
 			return nil, agentdoc.Recorded{}, err
 		}
-		spans = append(spans, agentdoc.Span{Name: "tool " + tool.Name, Symbol: "factoryd.checkinTools", Kind: agentdoc.KindBuilder,
+		spans = append(spans, agentdoc.Span{Name: "tool " + tool.Name, Symbol: "factoryd.CheckinTools", Kind: agentdoc.KindBuilder,
 			Place: agentdoc.PlaceTools, Text: string(raw)})
 	}
-	answerTool, err := json.Marshal(momentAnswerTool(ask))
+	answerTool, err := json.Marshal(MomentAnswerTool(ask))
 	if err != nil {
 		return nil, agentdoc.Recorded{}, err
 	}
-	spans = append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.momentAnswerTool", Kind: agentdoc.KindBuilder,
+	spans = append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.MomentAnswerTool", Kind: agentdoc.KindBuilder,
 		Place: agentdoc.PlaceTools, Text: string(answerTool)})
 	g := agentdoc.NewGateway(AgentDocDirectAnswer(id))
 	defer g.Close()
@@ -1042,8 +1042,8 @@ func AgentDocDirectMoment(ctx context.Context, id, moment string, v policy.Versi
 	if err != nil {
 		return nil, agentdoc.Recorded{}, err
 	}
-	r.runCheckin(ctx, agentDocTask, alias, ask, parent,
-		&checkinGateway{URL: g.URL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
+	r.RunCheckin(ctx, agentDocTask, alias, ask, parent,
+		&CheckinGateway{URL: g.URL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
 	recs := g.Bodies()
 	if len(recs) != 1 {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s: %d calls crossed the wire, want one", id, len(recs))

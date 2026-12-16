@@ -263,9 +263,9 @@ func cardPlan(ctx context.Context, s interface {
 	return kernel.Task{}, Plan{}, 0, nil
 }
 
-// planCardOf is card t's card in the plan its parent chain reaches, and
+// PlanCardOf is card t's card in the plan its parent chain reaches, and
 // that plan; ok false for a card that is none of a plan's cards.
-func planCardOf(ctx context.Context, s interface {
+func PlanCardOf(ctx context.Context, s interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
 }, t kernel.Task) (c PlanCard, p Plan, ok bool, err error) {

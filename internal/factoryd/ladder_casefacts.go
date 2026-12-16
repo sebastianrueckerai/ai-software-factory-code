@@ -245,12 +245,12 @@ type LastSessionFacts struct {
 
 // lastSession is the newest of sessions at head, as the timeline's steps
 // read it, without its cost; nil for none.
-func lastSession(steps []DigestStep, sessions []*digestSession, head string) *LastSessionFacts {
+func lastSession(steps []DigestStep, sessions []*DigestSession, head string) *LastSessionFacts {
 	if len(sessions) == 0 {
 		return nil
 	}
 	s := sessions[len(sessions)-1]
-	out := &LastSessionFacts{Pushed: s.commit != ""}
+	out := &LastSessionFacts{Pushed: s.Commit != ""}
 	before := ""
 	for _, st := range steps {
 		switch {
@@ -261,7 +261,7 @@ func lastSession(steps []DigestStep, sessions []*digestSession, head string) *La
 			out.Judged = append(out.Judged, st.Kind)
 		}
 	}
-	if s.commit != "" && s.commit == head && before != "" {
+	if s.Commit != "" && s.Commit == head && before != "" {
 		out.Review, out.Audit = newestOfKind(steps, before, "review").Findings, newestOfKind(steps, before, "audit").Findings
 	}
 	return out
@@ -379,7 +379,7 @@ func (r *ladder) atCaseOf(ctx context.Context, f *CaseFacts, t kernel.Task, c Ca
 		return
 	}
 	r.approvedOn(ctx, f, c)
-	pin, _ := toInt(c.Facts["policy_version"])
+	pin, _ := ToInt(c.Facts["policy_version"])
 	v, err := r.pinnedVersion(ctx, int64(pin))
 	if err != nil {
 		f.Partial = append(f.Partial, partialHumanClasses+": "+r.scrub(errMessage(err)))
@@ -450,7 +450,7 @@ func CardFacts(t kernel.Task, v policy.Version, model string) CaseFacts {
 	_, project, _ := v.ProjectOf(t.Repository)
 	f := CaseFacts{PR: t.PRNumber, PROpen: t.PRNumber > 0 && t.Status != "merged" && !kernel.Final(t.Status), Stage: t.Gate,
 		Attempts: t.Usage.Attempts, SessionCap: SessionCap(t, v.Document.Limits.Sessions) + t.Usage.SessionsAdded(),
-		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: sessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
+		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
 		BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), LeftEUR: t.Left(), ReserveEUR: v.Document.Limits.GateReserve(), CeilingEUR: cmp.Or(t.CeilingEUR, CardCeiling(v.Document, project)),
 		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !IsReport(t), Report: IsReport(t),
 		PosterGrant: t.Usage.PosterAttempts < MaxPosterAttempts, DayCapEUR: v.Document.Budget.DayEUR, MonthCapEUR: v.Document.Budget.MonthEUR,
@@ -479,12 +479,12 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 	esc := v.EscalationOf(t.Repository)
 	var reran []string
 	var pushed string
-	var newest *digestSession
+	var newest *DigestSession
 	var refused lineMark
 	// the readers in order, each after the head the events name
 	readers := []factReader{
 		{"events", func() error {
-			events, err := r.store.TaskEvents(ctx, t.ID, cardDigestEvents)
+			events, err := r.store.TaskEvents(ctx, t.ID, CardDigestEvents)
 			if err == nil {
 				f.eventFacts(events)
 			}
@@ -493,7 +493,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 		{partialTimeline, func() error {
 			tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 			if err == nil {
-				lines, sessions := lineSteps(r.Scrub, tl)
+				lines, sessions := LineSteps(r.Scrub, tl)
 				f.Findings, reran = headFindings(lines, f.Head), rerunHeads(tl)
 				f.FindingTexts, f.FindingOrder = headFindingTexts(lines, f.Head, f.Findings)
 				review, audit := newestOfKind(lines, f.Head, "review"), newestOfKind(lines, f.Head, "audit")
@@ -513,7 +513,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			if newest == nil {
 				return nil
 			}
-			w, err := r.store.SpendAndCallsBetween(ctx, t.ID, newest.start, cmp.Or(newest.end, time.Now()))
+			w, err := r.store.SpendAndCallsBetween(ctx, t.ID, newest.Start, cmp.Or(newest.End, time.Now()))
 			f.LastSession.CostEUR, f.LastSession.NotRun = w.EUR, notRunOf(newest, w)
 			return err
 		}},
@@ -756,7 +756,7 @@ func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t kernel.Task
 	}
 	// the model the next session opens on, resolved as the run resolves
 	// it; only none at all falls back to the policy's floor
-	m := sessionModel(v.Document, t, cmp.Or(model, t.ModelAlias))
+	m := SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias))
 	if m == "" {
 		f.FloorEUR = v.Document.Budget.SessionFloor(false)
 		return nil
@@ -813,8 +813,8 @@ func (f *CaseFacts) eventFacts(events []kernel.Event) {
 	}
 	drawn := func(timeOnly bool) int {
 		return slices.IndexFunc(events, func(e kernel.Event) bool {
-			sessions, _ := toInt(e.Detail["sessions"])
-			seconds, _ := toInt(e.Detail["agent_time_s"])
+			sessions, _ := ToInt(e.Detail["sessions"])
+			seconds, _ := ToInt(e.Detail["agent_time_s"])
 			eur, _ := e.Detail["amount_eur"].(float64)
 			return (e.Kind == kernel.EventCardFunded || e.Kind == kernel.EventCardExtended) && e.Detail["pool"] == true &&
 				(seconds != 0 || !timeOnly && (sessions != 0 || eur != 0))
@@ -838,7 +838,7 @@ func drawFactsAt(events []kernel.Event, i int, pushed func(kernel.Event) bool) *
 	if !hasHead || !hasChecks {
 		return nil
 	}
-	from, _ := toInt(events[i].Detail["from_sessions"])
+	from, _ := ToInt(events[i].Detail["from_sessions"])
 	d := &DrawFacts{At: events[i].At, Head: head, Checks: checks, FromSessions: from, Pushed: slices.ContainsFunc(events[:i], pushed),
 		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool { return e.Kind == kernel.EventPlanRevision })}
 	switch ids := events[i].Detail["findings"].(type) {
@@ -1056,7 +1056,7 @@ func (r *ladder) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 				fact.Ask, fact.Since = r.Scrub.String(textutil.Truncate(cases[i].Problem, 300)), &cases[i].OpenedAt
 			}
 		} else {
-			events, err := r.store.TaskEvents(ctx, d.TaskID, cardDigestEvents)
+			events, err := r.store.TaskEvents(ctx, d.TaskID, CardDigestEvents)
 			if err != nil {
 				return nil, err
 			}
@@ -1090,7 +1090,7 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (DepFact, error) {
 		return DepFact{}, err
 	}
 	fact := DepFact{TaskID: t.ID, Issue: t.IssueNumber, Status: t.Status, Title: CardTitle(t)}
-	events, err := r.store.TaskEvents(ctx, id, cardDigestEvents)
+	events, err := r.store.TaskEvents(ctx, id, CardDigestEvents)
 	if err != nil {
 		return DepFact{}, err
 	}

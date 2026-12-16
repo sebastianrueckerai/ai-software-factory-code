@@ -225,7 +225,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 		return reportEnd{}, err
 	}
 	s.policy, s.change = v.Document, v.StepChangeOf(t.Repository, step)
-	s.model = sessionModel(s.policy, t, s.model)
+	s.model = SessionModel(s.policy, t, s.model)
 	if extra.alias != "" {
 		s.model = policy.OnAlias(s.model, extra.alias)
 	}
@@ -621,17 +621,17 @@ var screenChoices = []gateway.Choice{
 	{Name: "false", Means: "suspect: anything else"},
 }
 
-// screenMarkers are the lines the screened answer sits between.
-type screenMarkers struct{ Open, Closing string }
+// ScreenMarkers are the lines the screened answer sits between.
+type ScreenMarkers struct{ Open, Closing string }
 
 // answerSystem is ScreenAnswer's text for the answer between the lines
 // f.Open and f.Closing.
-func answerSystem(f screenMarkers) (string, error) {
+func answerSystem(f ScreenMarkers) (string, error) {
 	return fmt.Sprintf(answerPrompt, f.Open, f.Closing), nil
 }
 
-// answerInput is ScreenAnswer's model input.
-type answerInput struct {
+// AnswerInput is ScreenAnswer's model input.
+type AnswerInput struct {
 	Repository string `json:"repository"`
 	Question   string `json:"question"`
 	Answer     string `json:"answer"`
@@ -674,12 +674,12 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 		tag = worker.RandomTag()
 	}
 	open, closing := "===ANSWER-"+tag, "ANSWER-"+tag+"==="
-	system, err := prompts.Build("answer-screener", screenMarkers{open, closing})
+	system, err := prompts.Build("answer-screener", ScreenMarkers{open, closing})
 	if err != nil {
 		return ScreenResult{}, err
 	}
 	v, by, err := labelAnswer[ScreenedAnswer](ctx, r.runnerBase, t, pinned.Limits.SupervisorTimeout, system, screenChoices,
-		answerInput{Repository: t.Repository, Question: question, Answer: open + "\n" + text + "\n" + closing})
+		AnswerInput{Repository: t.Repository, Question: question, Answer: open + "\n" + text + "\n" + closing})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
 	var none *noChatModelError

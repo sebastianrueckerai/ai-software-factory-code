@@ -62,14 +62,14 @@ func humanOnly(c Case, f CaseFacts) (bool, string) {
 
 const stepCut = 300
 
-// rungStatement is what a rung receives for case c, built by code: the
+// RungStatement is what a rung receives for case c, built by code: the
 // problem, the money, the digest, the plan, the earlier steps and the
 // actions of rung with the refusals of those it may not take.
-func (r *ladder) rungStatement(c Case, f CaseFacts, digest string, steps []CaseStep, rung int) string {
+func (r *ladder) RungStatement(c Case, f CaseFacts, digest string, steps []CaseStep, rung int) string {
 	return r.statementOf(c, f, digest, steps, rung, nil)
 }
 
-// statementOf is rungStatement, with the ask's own choices in place of the
+// statementOf is RungStatement, with the ask's own choices in place of the
 // action table when choices is not nil: a case whose answer is one of its
 // ask's choices, not an action of the card's.
 func (r *ladder) statementOf(c Case, f CaseFacts, digest string, steps []CaseStep, rung int, choices []QuestionChoice) string {
@@ -209,7 +209,7 @@ func caseAskIn(ctx context.Context, events interface {
 		return CaseAsk{}, false
 	}
 	for _, e := range rows {
-		if id, _ := toInt(e.Detail["case_id"]); int64(id) == c.ID {
+		if id, _ := ToInt(e.Detail["case_id"]); int64(id) == c.ID {
 			return CaseAsk{At: e.At, Detail: e.Detail}, true
 		}
 	}
@@ -376,7 +376,7 @@ func (r *ladder) sessionNote(f CaseFacts, in ActInput) string {
 // caseEvidence are the tools rung 1 may call: the check-in's, without the
 // ones that need the session's workspace.
 func CaseEvidence() []CheckinTool {
-	return append(slices.DeleteFunc(slices.Clone(checkinTools), func(t CheckinTool) bool { return t.Name == "git_log" }),
+	return append(slices.DeleteFunc(slices.Clone(CheckinTools), func(t CheckinTool) bool { return t.Name == "git_log" }),
 		CheckinTool{Name: "manual", Description: "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature."})
 }
 
@@ -884,25 +884,25 @@ func (r *ladder) rungConversation(ctx context.Context, t kernel.Task, repo kerne
 	}
 	tools := &CaseTools{r: r, t: t, c: c, f: f, repo: repo}
 	defer tools.close()
-	out := r.rung1Converse(ctx, r.Checkin, chat.ID, t, c, f, DigestText(r.Scrub, d, derr), steps, tools)
+	out := r.Rung1Converse(ctx, r.Checkin, chat.ID, t, c, f, DigestText(r.Scrub, d, derr), steps, tools)
 	for i := range out.Read {
 		out.Read[i].Args = r.scrub(out.Read[i].Args)
 	}
 	return out, nil
 }
 
-// rung1Converse is rung 1's conversation on case c once the card's reads
+// Rung1Converse is rung 1's conversation on case c once the card's reads
 // are in: the statement from f, the card's digest and the earlier steps,
 // the check-in's alias and caps under the policy in force, and the case's
 // evidence tools answered by tools, the calls booked on chat task chatID.
-func (r *ladder) rung1Converse(ctx context.Context, chat checkinChat, chatID string, t kernel.Task, c Case, f CaseFacts, digest string, steps []CaseStep, tools podTools) RungOutcome {
+func (r *ladder) Rung1Converse(ctx context.Context, chat checkinChat, chatID string, t kernel.Task, c Case, f CaseFacts, digest string, steps []CaseStep, tools podTools) RungOutcome {
 	limits := r.cfg.Policy().Document.Limits
 	system, err := prompts.Build("case-checkin", nil)
 	if err != nil {
 		return RungOutcome{End: RungUnreadable, HandedUp: true, Found: "rung 1's prompt: " + err.Error()}
 	}
 	return r.runRung(forCard(ctx, t), chat, chatID, r.callModel(t, policy.PurposeCheckin), f, 1, system,
-		r.rungStatement(c, f, digest, steps, 1), CaseEvidence(), tools, limits.CheckinCallCap(), limits.CheckinTimeCap())
+		r.RungStatement(c, f, digest, steps, 1), CaseEvidence(), tools, limits.CheckinCallCap(), limits.CheckinTimeCap())
 }
 
 // rungUp ends rung 1's step stepID handed up, with the recommendation its

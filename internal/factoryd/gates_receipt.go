@@ -229,12 +229,12 @@ func caseDrawWords(ctx context.Context, events interface {
 			return nil, err
 		}
 		for _, e := range rows {
-			id, _ := toInt(e.Detail["case_id"])
+			id, _ := ToInt(e.Detail["case_id"])
 			if id == 0 {
 				continue
 			}
-			sessions, _ := toInt(e.Detail["sessions"])
-			secs, _ := toInt(e.Detail["agent_time_s"])
+			sessions, _ := ToInt(e.Detail["sessions"])
+			secs, _ := ToInt(e.Detail["agent_time_s"])
 			eur, _ := e.Detail["amount_eur"].(float64)
 			drawn[int64(id)] = drawn[int64(id)].Plus(policy.Draw{Sessions: sessions, AgentTime: time.Duration(secs) * time.Second, EUR: eur})
 			if ceiling, ok := e.Detail["ceiling_eur"].(float64); ok {

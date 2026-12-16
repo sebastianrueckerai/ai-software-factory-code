@@ -50,7 +50,7 @@ func TestPromptIsClosed(t *testing.T) {
 }
 
 // A system text reaches a model through three sinks: SystemMessage for the project agent's
-// chat, chatPayload for the supervisor model and checkinGateway.Call for a check-in. No other
+// chat, chatPayload for the supervisor model and CheckinGateway.Call for a check-in. No other
 // function writes a system role.
 func TestSystemRoleHasThreeSinks(t *testing.T) {
 	got := map[string]bool{}
@@ -115,7 +115,7 @@ func TestSystemRoleHasThreeSinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := map[string]bool{"operator.go SystemMessage": true, "session_supervisor.go chatPayload": true, "session_checkin.go checkinGateway.Call": true}
+	want := map[string]bool{"operator.go SystemMessage": true, "session_supervisor.go chatPayload": true, "session_checkin.go CheckinGateway.Call": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("system role written in %v, want only %v", got, want)
 	}

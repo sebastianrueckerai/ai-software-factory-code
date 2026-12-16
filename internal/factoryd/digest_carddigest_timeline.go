@@ -53,12 +53,12 @@ type timelineLine struct {
 	Cards       int                     `json:"cards"`
 }
 
-// digestSession is one session the timeline records: its start, its end,
+// DigestSession is one session the timeline records: its start, its end,
 // its push, and its role, "" for a card's session.
-type digestSession struct {
-	id, model, outcome, cause, commit, role string
-	attempt, line                           int
-	start, end                              time.Time
+type DigestSession struct {
+	ID, Model, Outcome, cause, Commit, role string
+	Attempt, line                           int
+	Start, End                              time.Time
 }
 
 // timelineSteps are the steps of the card's timeline tl: its sessions,
@@ -68,9 +68,9 @@ type digestSession struct {
 // it cannot parse, is skipped; the asks and approvals there are the
 // events' too, and come from them.
 func (r *digest) timelineSteps(ctx context.Context, taskID string, tl []byte) ([]DigestStep, error) {
-	out, sessions := lineSteps(r.Scrub, tl)
+	out, sessions := LineSteps(r.Scrub, tl)
 	for i, s := range sessions {
-		var next *digestSession
+		var next *DigestSession
 		if i+1 < len(sessions) {
 			next = sessions[i+1]
 		}
@@ -83,22 +83,22 @@ func (r *digest) timelineSteps(ctx context.Context, taskID string, tl []byte) ([
 	return out, nil
 }
 
-// lineSteps are the steps of timeline tl's lines other than its
+// LineSteps are the steps of timeline tl's lines other than its
 // sessions, in line order, and its sessions in the order its lines first
 // name them.
-func lineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*digestSession) {
+func LineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*DigestSession) {
 	var out []DigestStep
-	var sessions []*digestSession
-	byID := map[string]*digestSession{}
-	session := func(l timelineLine, line int) *digestSession {
+	var sessions []*DigestSession
+	byID := map[string]*DigestSession{}
+	session := func(l timelineLine, line int) *DigestSession {
 		s := byID[l.Session]
 		if s == nil {
 			started, _ := time.Parse(time.RFC3339Nano, l.Started)
-			s = &digestSession{id: l.Session, start: cmp.Or(started, l.Time), line: line}
+			s = &DigestSession{ID: l.Session, Start: cmp.Or(started, l.Time), line: line}
 			byID[l.Session] = s
 			sessions = append(sessions, s)
 		}
-		s.model, s.attempt, s.role = cmp.Or(s.model, l.Model), cmp.Or(s.attempt, l.Attempt), cmp.Or(s.role, l.Role)
+		s.Model, s.Attempt, s.role = cmp.Or(s.Model, l.Model), cmp.Or(s.Attempt, l.Attempt), cmp.Or(s.role, l.Role)
 		return s
 	}
 	for i, raw := range bytes.Split(tl, []byte("\n")) {
@@ -110,15 +110,15 @@ func lineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*digestSessio
 		switch l.Step {
 		case "session_start":
 			s := session(l, i+1)
-			s.start, s.line = l.Time, i+1
+			s.Start, s.line = l.Time, i+1
 			continue
 		case "session_end":
 			s := session(l, i+1)
-			s.end, s.outcome, s.cause = l.Time, l.Outcome, l.Cause
+			s.End, s.Outcome, s.cause = l.Time, l.Outcome, l.Cause
 			continue
 		case "pushed":
 			if s := byID[l.Session]; s != nil {
-				s.commit = l.Commit
+				s.Commit = l.Commit
 			}
 			continue
 		case "checkin":
@@ -241,31 +241,31 @@ func newestLine(tl []byte, step string) lineMark {
 // pushed, and its cost and calls from the task's audit rows between its
 // start and its end. A session with no end ran up to the next session's
 // start, next, or runs still when it is the last.
-func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *digestSession) (DigestStep, error) {
-	end, outcome := s.end, strings.ReplaceAll(cmp.Or(s.outcome, "ended"), "_", " ")
+func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *DigestSession) (DigestStep, error) {
+	end, outcome := s.End, strings.ReplaceAll(cmp.Or(s.Outcome, "ended"), "_", " ")
 	switch {
 	case !end.IsZero():
 	case next != nil:
-		end, outcome = next.start, "no end"
+		end, outcome = next.Start, "no end"
 	default:
 		end, outcome = time.Now(), "running"
 	}
-	w, err := r.store.SpendAndCallsBetween(ctx, taskID, s.start, end)
+	w, err := r.store.SpendAndCallsBetween(ctx, taskID, s.Start, end)
 	if err != nil {
 		return DigestStep{}, err
 	}
-	if s.outcome == string(OutcomePushed) && s.commit != "" {
-		outcome += " " + textutil.ShortSHA(s.commit)
+	if s.Outcome == string(OutcomePushed) && s.Commit != "" {
+		outcome += " " + textutil.ShortSHA(s.Commit)
 	}
 	if s.cause != "" {
 		outcome += ": " + s.cause
 	}
-	actor := fmt.Sprintf("%d %s", s.attempt, policy.AliasOf(s.model))
+	actor := fmt.Sprintf("%d %s", s.Attempt, policy.AliasOf(s.Model))
 	if s.role != "" {
-		actor = s.role + " " + policy.AliasOf(s.model)
+		actor = s.role + " " + policy.AliasOf(s.Model)
 	}
-	return DigestStep{At: s.start, Kind: "session", Actor: strings.TrimSpace(actor),
-		Outcome: outcome, CostEUR: w.EUR, Ref: DigestRef{Session: s.id, Step: strconv.Itoa(s.line)}, state: s.outcome, calls: w.Calls, notRun: notRunOf(s, w)}, nil
+	return DigestStep{At: s.Start, Kind: "session", Actor: strings.TrimSpace(actor),
+		Outcome: outcome, CostEUR: w.EUR, Ref: DigestRef{Session: s.ID, Step: strconv.Itoa(s.line)}, state: s.Outcome, calls: w.Calls, notRun: notRunOf(s, w)}, nil
 }
 
 // notRunCut is notRunOf's word for a session that ended before the
@@ -277,14 +277,14 @@ const notRunCut = "cut"
 // its pod never started, else notRunCut. It is "" when the model answered
 // one of the agent's calls or the session pushed, and for a session with
 // no end line.
-func notRunOf(s *digestSession, w CallWindow) string {
+func notRunOf(s *DigestSession, w CallWindow) string {
 	switch {
-	case s.end.IsZero() || w.Answered > 0 || s.outcome == string(OutcomePushed):
+	case s.End.IsZero() || w.Answered > 0 || s.Outcome == string(OutcomePushed):
 		return ""
 	case w.Refused != "":
 		return w.Refused
-	case s.outcome == string(OutcomeNotStarted):
-		return s.outcome
+	case s.Outcome == string(OutcomeNotStarted):
+		return s.Outcome
 	}
 	return notRunCut
 }

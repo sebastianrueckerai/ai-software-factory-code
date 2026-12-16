@@ -212,7 +212,7 @@ func (b *CardEditor) edit(ctx context.Context, c Case, bills passBills) error {
 	bill, err := b.bill(ctx, bills, t.Repository)
 	if err == nil {
 		var e CardEdit
-		if e, err = b.ask(ctx, c, t, bill); err == nil {
+		if e, err = b.Ask(ctx, c, t, bill); err == nil {
 			return b.Store.SetCaseEdit(ctx, c.ID, e)
 		}
 		if at, frozen := providerLimitUntil(err); frozen {
@@ -223,23 +223,23 @@ func (b *CardEditor) edit(ctx context.Context, c Case, bills passBills) error {
 	return b.failed(ctx, t, c, err, map[string]any{"case": c.ID})
 }
 
-// ask is the one model call: the case's facts and the texts before it,
+// Ask is the one model call: the case's facts and the texts before it,
 // scrubbed, as the user message, the answer checked at the call
 // (CardEditAnswer.Faults) and masked for the card.
-func (b *CardEditor) ask(ctx context.Context, c Case, t, bill kernel.Task) (CardEdit, error) {
+func (b *CardEditor) Ask(ctx context.Context, c Case, t, bill kernel.Task) (CardEdit, error) {
 	ask, err := b.Store.CaseAskOf(ctx, c)
 	if err != nil {
 		return CardEdit{}, err
 	}
 	face := CaseFace(c, t, ask)
-	facts, err := b.editFacts(ctx, c, t, face)
+	facts, err := b.EditFacts(ctx, c, t, face)
 	if err != nil {
 		return CardEdit{}, err
 	}
 	v := b.Current()
 	t.RequiredCapabilities = v.Document.BriefClasses(t.RequiredCapabilities)
 	_, refused := strings.CutPrefix(c.EditError, noEditMark)
-	system, err := prompts.Build("card-editor", cardEditFacts{refused})
+	system, err := prompts.Build("card-editor", CardEditFacts{refused})
 	if err != nil {
 		return CardEdit{}, err
 	}
@@ -248,7 +248,7 @@ func (b *CardEditor) ask(ctx context.Context, c Case, t, bill kernel.Task) (Card
 	var bad *badAnswerError
 	if errors.As(err, &bad) {
 		fileAnswerRepair(ctx, b.Store, t, err, "the card shows the face code composed")
-		return CardEdit{}, &noEditError{bad.Error()}
+		return CardEdit{}, &NoEditError{bad.Error()}
 	}
 	if err != nil {
 		return CardEdit{}, err
@@ -282,12 +282,12 @@ type editChoice struct {
 	Effect string `json:"effect,omitempty"`
 }
 
-// editFacts are case c's facts as the editor reads them, as scrubbed JSON:
+// EditFacts are case c's facts as the editor reads them, as scrubbed JSON:
 // the card, the facts of the stop, the texts each step before wrote, the
 // choices of face in their order, the open findings the card lists, the
 // recommendation, and the refusal of the editor's last answer, if one was
 // refused.
-func (b *CardEditor) editFacts(ctx context.Context, c Case, t kernel.Task, face Face) ([]byte, error) {
+func (b *CardEditor) EditFacts(ctx context.Context, c Case, t kernel.Task, face Face) ([]byte, error) {
 	steps, err := b.Store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return nil, err
@@ -388,12 +388,12 @@ func (b *CardEditor) scrubStrings(v any) any {
 	return v
 }
 
-// cardEditFacts are what the editor's text depends on: whether the message
+// CardEditFacts are what the editor's text depends on: whether the message
 // carries the refusal of its last answer.
-type cardEditFacts struct{ Refused bool }
+type CardEditFacts struct{ Refused bool }
 
 // cardEditPrompt is the editor's facts: the line on its last refusal.
-func cardEditPrompt(f cardEditFacts) (string, error) {
+func cardEditPrompt(f CardEditFacts) (string, error) {
 	if f.Refused {
 		return "The field `last_refusal` names why the factory refused your last answer. Correct that.", nil
 	}
@@ -404,11 +404,11 @@ func cardEditPrompt(f cardEditFacts) (string, error) {
 // edit once.
 const noEditMark = "no edit: "
 
-// noEditError is a model answer that holds no edit, one no rung of the
+// NoEditError is a model answer that holds no edit, one no rung of the
 // answer ladder fixed.
-type noEditError struct{ answer string }
+type NoEditError struct{ answer string }
 
-func (e *noEditError) Error() string { return "the model's answer is no edit: " + e.answer }
+func (e *NoEditError) Error() string { return "the model's answer is no edit: " + e.answer }
 
 // failed marks case c whose editor failed with err, once per mark, and
 // records the failure for telemetry. A gateway refusal marks the case once
@@ -420,7 +420,7 @@ func (b *CardEditor) failed(ctx context.Context, t kernel.Task, c Case, err erro
 	prev := c.EditError
 	text := b.scrub(err.Error())
 	var refusal *policy.Refusal
-	var ne *noEditError
+	var ne *NoEditError
 	noEdit := errors.As(err, &ne)
 	var frozen frozenError
 	switch {

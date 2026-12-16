@@ -30,11 +30,11 @@ type TrackResult struct {
 	ToPlan *PlanSwitch
 }
 
-// issueInput is the state of a label step on a card's issue, the track
+// IssueInput is the state of a label step on a card's issue, the track
 // step's and the thin-issue check's: the card's repository, its issue, its
 // author's answers to the requests for information, screened before any
 // step reads them, and its images as the vision model described them.
-type issueInput struct {
+type IssueInput struct {
 	Repository string               `json:"repository"`
 	Issue      string               `json:"issue"`
 	Answers    []string             `json:"answers,omitempty"`
@@ -69,7 +69,7 @@ func (r *gates) DecideTrack(ctx context.Context, taskID string, info []string) (
 		if err != nil {
 			return TrackResult{}, err
 		}
-		detail, err := r.trackDecision(ctx, t, info)
+		detail, err := r.TrackDecision(ctx, t, info)
 		if err != nil {
 			return TrackResult{}, err
 		}
@@ -105,10 +105,10 @@ func (r *gates) trackStep(ctx context.Context, taskID string) (map[string]any, e
 	return lastStep(tl, StepTrack), nil
 }
 
-// trackDecision is card t's track step on the answers info, its gate's
+// TrackDecision is card t's track step on the answers info, its gate's
 // end included: the track, who answered as its reason (labeled.line), the
 // alias and the label's probability.
-func (r *gates) trackDecision(ctx context.Context, t kernel.Task, info []string) (map[string]any, error) {
+func (r *gates) TrackDecision(ctx context.Context, t kernel.Task, info []string) (map[string]any, error) {
 	stays := func(reason string) map[string]any {
 		return gateEnd(t, GateTrack, map[string]any{"track": policy.TrackDirect, "reason": reason})
 	}
@@ -122,7 +122,7 @@ func (r *gates) trackDecision(ctx context.Context, t kernel.Task, info []string)
 		return nil, err
 	}
 	v, by, err := labelAnswer[answers.TrackAnswer](ctx, r.runnerBase, t, doc.Limits.SupervisorTimeout, p, trackChoices(lines),
-		issueInput{Repository: t.Repository, Issue: t.Objective, Answers: info})
+		IssueInput{Repository: t.Repository, Issue: t.Objective, Answers: info})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
 	var none *noChatModelError

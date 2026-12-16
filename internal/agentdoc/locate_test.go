@@ -13,7 +13,7 @@ import (
 func TestLocate(t *testing.T) {
 	shared := "the chat form text"
 	spans := []agentdoc.Span{
-		{Name: "statement", Symbol: "factoryd.checkinStatement", Kind: "builder", Text: "head\n" + shared + "\ntail"},
+		{Name: "statement", Symbol: "factoryd.CheckinStatement", Kind: "builder", Text: "head\n" + shared + "\ntail"},
 		{Name: "chat form", Symbol: "writingguide.Form", Kind: "builder", Text: shared},
 		{Name: "tools line", Symbol: "factoryd.toolsLine", Kind: "builder", Text: "Factory tools: factory-tools."},
 	}

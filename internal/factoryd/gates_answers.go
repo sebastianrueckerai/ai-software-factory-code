@@ -27,7 +27,7 @@ func init() {
 		"editDetailMax":     editDetailMax,
 		"planNameMax":       planNameMax,
 		"planNameAccept":    planNameAccept,
-		"maxHoldouts":       maxHoldouts,
+		"maxHoldouts":       MaxHoldouts,
 		"maxJudgmentText":   maxJudgmentText,
 	} {
 		prompts.RegisterLimit(name, n)

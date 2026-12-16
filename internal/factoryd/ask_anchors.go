@@ -67,7 +67,7 @@ func caseAskOf(e kernel.Event) CaseAsk { return CaseAsk{At: e.At, Detail: e.Deta
 // withdrawalComment is the comment a question_withdrawn row left on the
 // issue, 0 for none.
 func withdrawalComment(e kernel.Event) int64 {
-	id, _ := toInt(e.Detail["withdrawal"])
+	id, _ := ToInt(e.Detail["withdrawal"])
 	return int64(id)
 }
 
@@ -152,7 +152,7 @@ func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, 
 func byCase(evs []kernel.Event) map[int64]kernel.Event {
 	out := map[int64]kernel.Event{}
 	for _, e := range evs {
-		id, _ := toInt(e.Detail["case_id"])
+		id, _ := ToInt(e.Detail["case_id"])
 		if id != 0 {
 			out[int64(id)] = e
 		}

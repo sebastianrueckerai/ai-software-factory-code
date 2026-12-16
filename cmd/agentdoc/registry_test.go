@@ -106,7 +106,7 @@ var builderCaptures = map[string]string{
 	"model-review":    "ModelReview reads the pull request from the forge and makes one call per diff part, and the capture makes the first part's call",
 	"security-audit":  "GateAudit reads the pull request from the forge and makes one call per diff part, and the capture makes the first part's call",
 	"gate-supervisor": "SuperviseGate runs in a workflow on a stalled gate's live state, and the capture makes its call on a fixture bundle",
-	"judgement":       "judgeArtifacts stores each artifact and records each verdict, and the capture makes its call through callAll on the same judgementCall",
+	"judgement":       "judgeArtifacts stores each artifact and records each verdict, and the capture makes its call through CallAll on the same JudgementCall",
 	"delta-planner":   "draftDelta reads the plan's verdicts and files the delta card, and the capture makes its call on a fixture plan",
 }
 

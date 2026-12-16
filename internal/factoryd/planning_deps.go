@@ -728,7 +728,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 		return 0, ErrNoGo(fmt.Sprintf("Card %s does not wait on you: it is %s.", ShownName(t), t.Status))
 	}
 	// the card's directories: its plan card's, else its text's line
-	pc, _, planned, err := planCardOf(ctx, r.store, t)
+	pc, _, planned, err := PlanCardOf(ctx, r.store, t)
 	if err != nil {
 		return 0, err
 	}

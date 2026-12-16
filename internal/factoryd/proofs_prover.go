@@ -498,7 +498,7 @@ func readAtMain(kind string, o proofOutcome, run harness.ProofRun, artifact stri
 	if run.TimedOut {
 		return atMain{proofTimedOut, textutil.Tail(run.Output, maxProofMessage)}
 	}
-	if _, wrote := run.Artifacts[artifact]; kind != CriterionTest && !wrote && (o.Outcome == proofFailed || o.Outcome == proofPassed) {
+	if _, wrote := run.Artifacts[artifact]; kind != CriterionTest && !wrote && (o.Outcome == ProofFailed || o.Outcome == proofPassed) {
 		o.Outcome = proofNoArtifact
 	}
 	return atMain{o.Outcome, proofOutput(o, run.Output)}
@@ -508,7 +508,7 @@ func readAtMain(kind string, o proofOutcome, run harness.ProofRun, artifact stri
 // the feature is built: a test of kind test fails, a judgement's or a
 // human's test runs to a verdict and writes its artifact.
 func (a atMain) fits(kind string) bool {
-	return a.result == proofFailed || kind != CriterionTest && a.result == proofPassed
+	return a.result == ProofFailed || kind != CriterionTest && a.result == proofPassed
 }
 
 // proofOutput is what a proof's run shows of itself: the report's message
@@ -516,7 +516,7 @@ func (a atMain) fits(kind string) bool {
 // output, or the message, which says why the run reported nothing, when
 // there is none; at most maxProofMessage.
 func proofOutput(o proofOutcome, output string) string {
-	if o.Outcome == proofFailed || o.Outcome == proofSkipped || strings.TrimSpace(output) == "" {
+	if o.Outcome == ProofFailed || o.Outcome == proofSkipped || strings.TrimSpace(output) == "" {
 		return textutil.Truncate(o.Message, maxProofMessage)
 	}
 	return textutil.Tail(output, maxProofMessage)
@@ -623,10 +623,10 @@ func (r *proofs) podsGone(ctx context.Context, t kernel.Task, own string) (why s
 
 // resultMeans says what each result of a run at main means.
 var resultMeans = map[string]string{
-	proofFailed:     "the test failed",
+	ProofFailed:     "the test failed",
 	proofPassed:     "the test passed",
 	proofNotRun:     "the factory could not start the run, so no test ran",
-	proofMissing:    "the report holds no test of that name, as when the package does not build",
+	ProofMissing:    "the report holds no test of that name, as when the package does not build",
 	proofSkipped:    "the test skipped itself",
 	proofNoReport:   "the run wrote no report",
 	proofNoArtifact: "the test wrote no artifact under CHECK_ARTIFACTS",
@@ -895,12 +895,12 @@ func sentence(s string) string {
 	return s + "."
 }
 
-// proverGuide is the prover's brief: the spec, one line per criterion of
+// ProverGuide is the prover's brief: the spec, one line per criterion of
 // kind test, judgement and human and per hold-out, and the foundation's
 // contracts when the plan has a foundation card. A judgement's prompt
 // stays out: the model that judges the artifact reads it, not the test's
 // writer.
-func proverGuide(p Plan, holdouts []PlanProof, foundation *PlanCard) string {
+func ProverGuide(p Plan, holdouts []PlanProof, foundation *PlanCard) string {
 	var b strings.Builder
 	if spec := specBlock(p); spec != "" {
 		b.WriteString(spec + "\n\n")
@@ -947,7 +947,7 @@ func (r *proofs) proverBrief(ctx context.Context, plan kernel.Task) (string, err
 	if i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Role == kernel.RoleFoundation }); i >= 0 {
 		foundation = &p.Cards[i]
 	}
-	return proverGuide(p, holdouts, foundation), nil
+	return ProverGuide(p, holdouts, foundation), nil
 }
 
 // storeProofs stores prover t's last accepted filing, once per plan:

@@ -51,7 +51,7 @@ func (r *session) runRung(ctx context.Context, chat checkinChat, taskID, alias s
 		System:    system,
 		Statement: statement,
 		Evidence:  evidence,
-		Answer:    rungAnswerTool(f, rung),
+		Answer:    RungAnswerTool(f, rung),
 		Parse: func(text string) error {
 			a, err := ParseRungAnswer(f, rung, text)
 			for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
@@ -96,9 +96,9 @@ func (r *session) runRung(ctx context.Context, chat checkinChat, taskID, alias s
 	return out
 }
 
-// rungAnswerTool is the answer tool every call of rung's step on f posts:
+// RungAnswerTool is the answer tool every call of rung's step on f posts:
 // its schema the one AnswerSchema derives from f and rung.
-func rungAnswerTool(f CaseFacts, rung int) CheckinTool {
+func RungAnswerTool(f CaseFacts, rung int) CheckinTool {
 	return CheckinTool{Name: CheckinAnswerTool, Description: "your answer, one JSON object as this tool's arguments", Parameters: AnswerSchema(f, rung)}
 }
 

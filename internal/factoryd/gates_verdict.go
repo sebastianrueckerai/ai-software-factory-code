@@ -1355,21 +1355,21 @@ func deltaAnswerTool(p prompts.Prompt, pins map[string]policy.ImagePin) prompts.
 	return tool.WithEnum("card.image", slices.Sorted(maps.Keys(pins)))
 }
 
-// deltaFacts are the images the delta round's project pins.
-type deltaFacts struct {
+// DeltaFacts are the images the delta round's project pins.
+type DeltaFacts struct {
 	Pins map[string]policy.ImagePin
 }
 
 // deltaPrompt is the delta round's text for a project pinning f.Pins.
-func deltaPrompt(f deltaFacts) (string, error) {
+func deltaPrompt(f DeltaFacts) (string, error) {
 	return strings.TrimSpace(imagesLine(f.Pins)), nil
 }
 
-// deltaInput is the delta round's whole context.
-type deltaInput struct {
+// DeltaInput is the delta round's whole context.
+type DeltaInput struct {
 	Spec     *Spec              `json:"spec,omitempty"`
 	Summary  string             `json:"summary"`
-	Criteria []deltaCriterion   `json:"criteria"`
+	Criteria []DeltaCriterion   `json:"criteria"`
 	Verdicts []CriterionVerdict `json:"verdicts"`
 	Cards    []PlanCard         `json:"cards"`
 	Unfiled  []string           `json:"unfiled_keys,omitempty"`
@@ -1377,10 +1377,10 @@ type deltaInput struct {
 	Memory   string             `json:"code_memory,omitempty"`
 }
 
-// deltaCriterion is one open criterion as the delta round reads it: its
+// DeltaCriterion is one open criterion as the delta round reads it: its
 // state, unmet or never judged, and the reason the criteria gate never
 // judged it, when it gave one.
-type deltaCriterion struct {
+type DeltaCriterion struct {
 	PlanCriterion
 	State    string `json:"state"`
 	Evidence string `json:"evidence"`
@@ -1428,9 +1428,9 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	if len(g.runs) > 0 {
 		gateReason, _ = g.runs[0].Detail["reason"].(string)
 	}
-	var criteria []deltaCriterion
+	var criteria []DeltaCriterion
 	for _, c := range open {
-		dc := deltaCriterion{PlanCriterion: c, State: deltaUnmet}
+		dc := DeltaCriterion{PlanCriterion: c, State: deltaUnmet}
 		if _, ok := StandingRow(verdicts, c); !ok {
 			dc.State = deltaNeverJudged
 			if gateJudged(c.Kind) {
@@ -1468,7 +1468,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		log.Printf("plan %s: the delta round's code memory: %v", t.ID, err)
 		return
 	}
-	input := deltaInput{Spec: p.Spec, Summary: p.Summary, Criteria: criteria, Verdicts: verdicts, Cards: p.Cards, Unfiled: unfiled, Memory: memoryText(m, p.Spec.sites(), false)}
+	input := DeltaInput{Spec: p.Spec, Summary: p.Summary, Criteria: criteria, Verdicts: verdicts, Cards: p.Cards, Unfiled: unfiled, Memory: memoryText(m, p.Spec.sites(), false)}
 	v, err := r.pinnedVersion(ctx, 0)
 	if err != nil {
 		log.Printf("plan %s: the delta round: %v", t.ID, err)
@@ -1487,12 +1487,12 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	why := ""
 	bound := r.cfg.Policy().Document.Limits.SupervisorTimeout
 	for try := range deltaAttempts {
-		system, err := prompts.Build("delta-planner", deltaFacts{Pins: projectPins(r.cfg.Policy(), t.Repository)})
+		system, err := prompts.Build("delta-planner", DeltaFacts{Pins: ProjectPins(r.cfg.Policy(), t.Repository)})
 		if err != nil {
 			r.refuseDelta(ctx, t, repo, dues, err.Error())
 			return
 		}
-		tool := deltaAnswerTool(system, projectPins(v, t.Repository))
+		tool := deltaAnswerTool(system, ProjectPins(v, t.Repository))
 		answer, _, err := answerWith[DeltaAnswer](ctx, r.supervisor, t.ID, alias, bound, system, tool, input)
 		var bad *badAnswerError
 		switch {
@@ -1510,7 +1510,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 			log.Printf("plan %s: the delta round: %s", t.ID, why)
 			continue
 		}
-		if card, merged, why = judgeDelta(p, deltaKey(t.ID, revision, dues), answer, shape, v.Document.Limits, projectPins(v, t.Repository)); why == "" {
+		if card, merged, why = judgeDelta(p, deltaKey(t.ID, revision, dues), answer, shape, v.Document.Limits, ProjectPins(v, t.Repository)); why == "" {
 			refs, err := r.botRefs(ctx, v.Tree, t)
 			if err != nil {
 				r.refuseDelta(ctx, t, repo, dues, err.Error())
@@ -2795,7 +2795,7 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q ApprovalReques
 		if c.Kind != CasePlanCriteria || c.StateKey != key {
 			continue
 		}
-		of, _ := toInt(c.Facts["of"])
+		of, _ := ToInt(c.Facts["of"])
 		if of == spec.Of && !slices.ContainsFunc([]string{"runnable", "open", "unchecked"}, func(k string) bool {
 			return !slices.Equal(factStrings(c, k), factStrings(now, k))
 		}) {

@@ -55,14 +55,14 @@ const ProofFlagUnrunnable = "unrunnable"
 // human reads; "" for a row with no run.
 func (pp PlanProof) AtMain() string {
 	switch pp.Result {
-	case proofFailed:
+	case ProofFailed:
 		return "It failed at main, as a proof must before the work."
 	case proofPassed:
 		if pp.Flag != "" {
 			return "It passed at main before the work, so it proves nothing."
 		}
 		return "It ran at main and wrote its artifact, as it must before the work."
-	case proofMissing:
+	case ProofMissing:
 		return "At main its run found no test of its name, as when the test does not build."
 	case proofSkipped:
 		return "It skipped itself at main."
@@ -134,8 +134,8 @@ var ErrHoldoutClick = errors.New("the hold-out takes no such click now")
 // holdoutID admits a hold-out id: the criterion charset.
 var holdoutID = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 
-// maxHoldouts bounds one round's hold-outs.
-const maxHoldouts = 5
+// MaxHoldouts bounds one round's hold-outs.
+const MaxHoldouts = 5
 
 // maxRevertLine bounds each past revert's line in the proposer's input.
 const maxRevertLine = 200
@@ -153,7 +153,7 @@ func holdoutEntry(idx int) string { return fmt.Sprintf("holdout-%d", idx) }
 // skip, no report).
 func holdoutDryVerdict(o proofOutcome) string {
 	switch o.Outcome {
-	case proofFailed:
+	case ProofFailed:
 		return "red"
 	case proofPassed:
 		return "green"
@@ -199,7 +199,7 @@ func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p
 	if alias == "" {
 		return nil
 	}
-	proposals, err := r.proposeHoldouts(ctx, t, revision, p, alias, reverts)
+	proposals, err := r.ProposeHoldouts(ctx, t, revision, p, alias, reverts)
 	if err != nil {
 		r.record(ctx, t.ID, "holdouts_not_drafted", map[string]any{"round": revision, "reason": err.Error()})
 		return nil
@@ -219,12 +219,12 @@ func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p
 	return nil
 }
 
-// proposeHoldouts is the one model call: the confirmed spec, the plan's
+// ProposeHoldouts is the one model call: the confirmed spec, the plan's
 // criteria and the project's past failures in, the proposals out, each a
 // proposed row of origin hold-out, its texts whole. Ids off the charset are dropped, as is a claim holding a
 // question mark, an ask rather than a claim; an id a plan criterion or an
 // earlier row holds gains _h.
-func (r *proofs) proposeHoldouts(ctx context.Context, t kernel.Task, revision int, p Plan, alias string, reverts []string) ([]PlanProof, error) {
+func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision int, p Plan, alias string, reverts []string) ([]PlanProof, error) {
 	spec := p.Spec
 	if spec == nil {
 		spec = &Spec{}
@@ -233,7 +233,7 @@ func (r *proofs) proposeHoldouts(ctx context.Context, t kernel.Task, revision in
 	if err != nil {
 		return nil, err
 	}
-	input := holdoutInput{Spec: spec, Criteria: p.Criteria, PastFailures: reverts, Max: maxHoldouts, taken: map[string]bool{}}
+	input := holdoutInput{Spec: spec, Criteria: p.Criteria, PastFailures: reverts, Max: MaxHoldouts, taken: map[string]bool{}}
 	next := 1
 	for _, h := range takenRows {
 		input.taken[h.ID] = true
@@ -242,7 +242,7 @@ func (r *proofs) proposeHoldouts(ctx context.Context, t kernel.Task, revision in
 	for _, c := range p.Criteria {
 		input.taken[c.ID] = true
 	}
-	system, err := prompts.Build("holdout-proposer", holdoutSystem)
+	system, err := prompts.Build("holdout-proposer", HoldoutSystem)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +273,8 @@ type holdoutInput struct {
 // holdoutIDOf is a proposal's id as its row keeps it.
 func holdoutIDOf(id string) string { return strings.ToLower(strings.TrimSpace(id)) }
 
-var holdoutSystem = `Rules:
+// HoldoutSystem is the hold-out proposer's rules, the facts of its prompt.
+var HoldoutSystem = `Rules:
 - Prefer none over a weak one.
 - The claim is a plain statement a human can judge true or false at the feature's surface: what it does for a caller through its HTTP API, its command line, its store or the files it writes. State the behaviour, not why it matters.
 - A hold-out may come from one of the project's past failures; a gap in the spec itself is drafted from the spec.`

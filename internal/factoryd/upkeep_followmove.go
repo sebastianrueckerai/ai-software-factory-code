@@ -325,12 +325,12 @@ func (r *upkeep) FollowLand(ctx context.Context, in FollowMoveInput) (FollowLand
 	return FollowLanded{Why: why}, nil
 }
 
-// followModelSystem is the one call of a judgment: the small class answers
+// FollowModelSystem is the one call of a judgment: the small class answers
 // what the input says.
-const followModelSystem = `Answer ok, as the input says.`
+const FollowModelSystem = `Answer ok, as the input says.`
 
-// followModelInput is the judgment's one call's input.
-var followModelInput = map[string]string{"say": "ok"}
+// FollowModelInput is the judgment's one call's input.
+var FollowModelInput = map[string]string{"say": "ok"}
 
 // FollowJudge judges the merge commit of a move. The Flux statuses that the
 // project's chain requires are success on it, a failure at once, none by
@@ -393,7 +393,7 @@ func (r *upkeep) followAnswers(ctx context.Context, in FollowMoveInput, down []s
 			return "a dependency does not answer: " + strings.Join(failing, "; ")
 		}
 	}
-	if err := r.followModelAnswers(ctx, in); err != nil {
+	if err := r.FollowModelAnswers(ctx, in); err != nil {
 		return "the small model class does not answer through the gateway: " + err.Error()
 	}
 	return ""
@@ -487,10 +487,10 @@ func (r *upkeep) followChain(ctx context.Context, repo kernel.Repo, landed Follo
 	}
 }
 
-// followModelAnswers is the one model call of a judgment: the small class
+// FollowModelAnswers is the one model call of a judgment: the small class
 // through the gateway on the project's chat task, which the digest purpose
 // admits on any task.
-func (r *upkeep) followModelAnswers(ctx context.Context, in FollowMoveInput) error {
+func (r *upkeep) FollowModelAnswers(ctx context.Context, in FollowMoveInput) error {
 	v := r.cfg.Policy()
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
@@ -500,11 +500,11 @@ func (r *upkeep) followModelAnswers(ctx context.Context, in FollowMoveInput) err
 	if err != nil {
 		return err
 	}
-	system, err := prompts.Build("follow-liveness", followModelSystem)
+	system, err := prompts.Build("follow-liveness", FollowModelSystem)
 	if err != nil {
 		return err
 	}
-	out, _, err := ChatAnswer[LivenessAnswer](ctx, r.supervisor, task.ID, policy.Small, v.Document.Limits.SupervisorTimeout, system, followModelInput)
+	out, _, err := ChatAnswer[LivenessAnswer](ctx, r.supervisor, task.ID, policy.Small, v.Document.Limits.SupervisorTimeout, system, FollowModelInput)
 	if err != nil {
 		return err
 	}

@@ -127,7 +127,7 @@ func (e *FixtureExporter) contextPosterInfo(ctx context.Context, t kernel.Task) 
 	if err != nil {
 		return nil, fmt.Errorf("read the timeline: %w", err)
 	}
-	_, _, info, _, _ := posterInfoFrom(events, asks, stageStarts(tl))
+	_, _, info, _, _ := PosterInfoFrom(events, asks, StageStarts(tl))
 	return info, nil
 }
 
@@ -140,7 +140,7 @@ func (e *FixtureExporter) contextFindings(ctx context.Context, t kernel.Task) ([
 	}
 	var out []string
 	for _, p := range pending {
-		out = append(out, changeRequested(p.Author, p.Body, p.CreatedAt))
+		out = append(out, ChangeRequested(p.Author, p.Body, p.CreatedAt))
 	}
 	return out, nil
 }
@@ -178,7 +178,7 @@ func (e *FixtureExporter) contextCheckIn(ctx context.Context, t kernel.Task, tl 
 	if err != nil {
 		return nil, fmt.Errorf("read session %s's record: %w", session, err)
 	}
-	last.Tail = string(cutTail(rec, e.Policy.Document.Limits.CheckinTailBytes()))
+	last.Tail = string(CutTail(rec, e.Policy.Document.Limits.CheckinTailBytes()))
 	return last, nil
 }
 
@@ -331,7 +331,7 @@ func (e *FixtureExporter) contextMap(ctx context.Context, t kernel.Task) (string
 	}
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
 	dirs := CardOf(body).Directories
-	if pc, _, ok, err := planCardOf(ctx, e.Store, t); err != nil {
+	if pc, _, ok, err := PlanCardOf(ctx, e.Store, t); err != nil {
 		return "", err
 	} else if ok {
 		dirs = pc.Directories

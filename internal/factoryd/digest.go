@@ -50,8 +50,8 @@ func refusalWords(what string, refused *policy.Refusal) string {
 	return s
 }
 
-// fileDigestAsk is a session's digest's ask when the session gives none.
-const fileDigestAsk = "Summarise this file."
+// FileDigestAsk is a session's digest's ask when the session gives none.
+const FileDigestAsk = "Summarise this file."
 
 // digestMargin is the share of the Small window a digest call leaves free
 // for the message's framing.
@@ -133,7 +133,7 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		http.Error(w, "task "+in.TaskID+" is "+t.Status, http.StatusConflict)
 		return
 	}
-	ask := cmp.Or(in.Ask, fileDigestAsk)
+	ask := cmp.Or(in.Ask, FileDigestAsk)
 	window, err := d.Window(ctx, t.ID, policy.Small)
 	partTokens := window - window/digestMargin - (len(ask)+textutil.DenseTokenBytes-1)/textutil.DenseTokenBytes - 2*compactTokens
 	switch {

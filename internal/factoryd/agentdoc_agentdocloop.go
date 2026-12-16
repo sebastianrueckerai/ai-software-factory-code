@@ -78,12 +78,12 @@ func agentDocLoopPosters() (kept []string, notes []string) {
 	for i := range answers {
 		answers[i] = fmt.Sprintf("answer %d: the counter skips the rows the nightly job requeues; the log's last line names them", i+1)
 	}
-	var f envFit
-	raw := f.list("POSTER_INFO", answers, maxCarriedAnswers, true, "oldest", "answers of the issue's author")
+	var f EnvFit
+	raw := f.List("POSTER_INFO", answers, MaxCarriedAnswers, true, "oldest", "answers of the issue's author")
 	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
 		panic(err) // f.list's own marshal always parses
 	}
-	return kept, f.notes
+	return kept, f.Notes
 }
 
 // agentDocLoopBrief is the fixture task's brief as the mode's session
@@ -98,7 +98,7 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	case "message-responder":
 		b.Step = "coding"
 	case "planner":
-		b.Step = stepPlanReplan
+		b.Step = StepPlanReplan
 	}
 	b.IssueURL = "https://git.example/owner/name/issues/7"
 	b.Repository = agentDocLoopRepo
@@ -116,11 +116,11 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	case "screening":
 		b.ReportMode = true
 	case "repo-map":
-		b.ReportMode, b.Map = true, agentDocLoopMap
+		b.ReportMode, b.Map = true, SampleRepoMap
 	case "planner":
-		b.ReportMode, b.Report = true, planGuide(stepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
+		b.ReportMode, b.Report = true, PlanGuide(StepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "prover":
-		b.ReportMode, b.Report = true, proverGuide(agentDocPlan(), []PlanProof{{Idx: 1, ID: "h1", Origin: ProofOriginHoldout,
+		b.ReportMode, b.Report = true, ProverGuide(SamplePlan(), []PlanProof{{Idx: 1, ID: "h1", Origin: ProofOriginHoldout,
 			Claim: "The counter counts a row the query skips twice.", Inputs: "a table with two skipped rows", Expected: "a count of 2", State: ProofOkayed}}, nil)
 	}
 	return b
@@ -157,8 +157,8 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 		guide = worker.CodingFacts(b)
 	} else {
 		symbol = map[string]string{
-			"planner": "planGuide",
-			"prover":  "proverGuide",
+			"planner": "PlanGuide",
+			"prover":  "ProverGuide",
 		}[id]
 	}
 	s := []agentdoc.Span{}
@@ -228,14 +228,14 @@ const agentDocLoopMessageText = "The counter fix reads well. Carry the skipped-r
 // over it, as the session reads it the first time — the runner's own
 // composer, fixture words.
 func agentDocLoopMessage() (prompts.Prompt, []agentdoc.Span, error) {
-	p, err := prompts.Build("message-responder-human", sessionMessage("fixture-writer", agentDocLoopMessageText))
+	p, err := prompts.Build("message-responder-human", SessionMessage("fixture-writer", agentDocLoopMessageText))
 	if err != nil {
 		return p, nil, err
 	}
 	return p, []agentdoc.Span{
 		{Name: "the chat form", Symbol: "prompts.Build", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: p.Standing() + "\n\n"},
-		{Name: "the speaker", Symbol: "sessionMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the speaker", Symbol: "SessionMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: strings.TrimSuffix(p.Facts(), agentDocLoopMessageText)},
 		{Name: "the writer's message", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocLoopMessageText},
 	}, nil
@@ -255,7 +255,7 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 			continue
 		}
 		sys := loopText(m)
-		i := strings.Index(sys, agentDocLoopAgents)
+		i := strings.Index(sys, SampleAgentsMD)
 		switch {
 		case agents && i < 0:
 			return nil, errors.New("the system prompt holds no AGENTS.md")
@@ -283,8 +283,8 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 			continue
 		}
 		spans = append(spans, agentdoc.Span{Name: "AGENTS.md", Symbol: "AGENTS.md",
-			Kind: agentdoc.KindFile, Place: agentdoc.PlaceSystem, PerCard: true, Text: agentDocLoopAgents})
-		if tail := sys[i+len(agentDocLoopAgents):]; tail != "" {
+			Kind: agentdoc.KindFile, Place: agentdoc.PlaceSystem, PerCard: true, Text: SampleAgentsMD})
+		if tail := sys[i+len(SampleAgentsMD):]; tail != "" {
 			spans = append(spans, agentdoc.Span{Name: "the harness tail", Symbol: AgentDocOpencodeVersion,
 				Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: tail})
 		}
@@ -530,7 +530,7 @@ func agentDocLoopSessionModel(id string, v policy.Version) string {
 	if v.Document.Classes[class].Session == policy.SessionCode {
 		return base
 	}
-	return sessionModel(v.Document, kernel.Task{RequiredCapabilities: []string{class}}, base)
+	return SessionModel(v.Document, kernel.Task{RequiredCapabilities: []string{class}}, base)
 }
 
 // loopDayLine is the harness's environment-block line that carries the
@@ -579,7 +579,7 @@ func AgentDocLoop(ctx context.Context, id, bin, bake string, v policy.Version) (
 	if mode == "message-responder" {
 		push = agentDocLoopMessage
 	}
-	spans, rec, err := agentDocLoopRun(ctx, mode, bin, bake, v, agentDocLoopBrief(mode, v), agentDocLoopAgents, push)
+	spans, rec, err := agentDocLoopRun(ctx, mode, bin, bake, v, agentDocLoopBrief(mode, v), SampleAgentsMD, push)
 	if err != nil || push == nil {
 		return spans, rec, err
 	}
@@ -672,7 +672,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	case "message-responder":
 		step = "coding"
 	case "planner":
-		step = stepPlanSpec
+		step = StepPlanSpec
 	}
 	b := worker.InboundBrief(harness.TaskBrief{
 		Step:           step,
@@ -693,7 +693,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	b.Tools = prompts.Offered(step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
 	switch id {
 	case "planner":
-		b.ReportMode, b.Report = true, planGuide(stepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
+		b.ReportMode, b.Report = true, PlanGuide(StepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "screening":
 		b.ReportMode = true
 	}
