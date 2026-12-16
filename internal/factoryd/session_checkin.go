@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The check-in at a gate return (the escalation ladder's plan D): one model
@@ -867,7 +868,7 @@ func (r *session) policyClassFault(ctx context.Context, tools podTools, a *check
 		return nil
 	}
 	other := textutil.AndList([]string{CheckGoalConflict, CheckSpend, CheckAccess})
-	out, _, err := tools.Tool(ctx, evidencePathsTool, nil)
+	out, _, err := tools.Tool(ctx, worker.EvidencePathsTool, nil)
 	if err != nil {
 		return fmt.Errorf("`reason_kind` %s could not be checked: %v. Name what else only a human can act on: %s, or answer another decision.", CheckPolicyClass, err, other)
 	}
@@ -1334,12 +1335,12 @@ const evidenceKindsText = "The kinds of evidence: `line` is a line of a file at 
 // evidenceVerbs say, per kind, what an evidence code cannot read fails
 // to do.
 var evidenceVerbs = map[string]string{
-	EvidenceLine:       "cites no line that the ref holds",
-	EvidenceAbsent:     "names a path the ref holds",
-	EvidenceTextAbsent: "names a text that a line holds",
-	EvidenceRecord:     "cites no line that the record holds",
-	EvidenceStep:       "cites no step that the card holds",
-	EvidenceCheck:      "cites no check that the head holds",
+	worker.EvidenceLine:       "cites no line that the ref holds",
+	worker.EvidenceAbsent:     "names a path the ref holds",
+	worker.EvidenceTextAbsent: "names a text that a line holds",
+	worker.EvidenceRecord:     "cites no line that the record holds",
+	worker.EvidenceStep:       "cites no step that the card holds",
+	worker.EvidenceCheck:      "cites no check that the head holds",
 }
 
 // evidenceCap bounds the text of an evidence a verdict keeps, in bytes.
@@ -1354,7 +1355,7 @@ func citeVerdict(ctx context.Context, tools podTools, scrub func(string) string,
 	if v.Verdict != CheckDropped {
 		return nil
 	}
-	name, args := v.Evidence.tool()
+	name, args := v.Evidence.Read()
 	out, _, err := tools.Tool(ctx, name, args)
 	if err != nil {
 		return fmt.Errorf("%s: `evidence` %s (%v). Cite evidence that a tool showed you. %s", whose, evidenceVerbs[v.Evidence.Kind], err, evidenceKindsText)
@@ -1367,9 +1368,9 @@ func citeVerdict(ctx context.Context, tools podTools, scrub func(string) string,
 // check-in's gate moment and at rung 1: the verdict, the evidence a
 // dropped verdict stands on, and its why.
 type verdictCitation struct {
-	Verdict  string        `json:"verdict" desc:"confirmed: the finding is real and must be fixed. dropped: the evidence takes the finding out of the way, so give evidence and why. remark: a note on a finding that still stands, so give why and no evidence. The finding stays the next session's work."`
-	Evidence CheckEvidence `json:"evidence,omitempty" desc:"what a dropped verdict stands on, one kind whole. Code reads it at the call and keeps what it read. A confirmed verdict and a remark carry none."`
-	Why      string        `json:"why,omitempty" desc:"one sentence. dropped: how the evidence takes the finding out of the way. remark: the note on the finding."`
+	Verdict  string               `json:"verdict" desc:"confirmed: the finding is real and must be fixed. dropped: the evidence takes the finding out of the way, so give evidence and why. remark: a note on a finding that still stands, so give why and no evidence. The finding stays the next session's work."`
+	Evidence worker.CheckEvidence `json:"evidence,omitempty" desc:"what a dropped verdict stands on, one kind whole. Code reads it at the call and keeps what it read. A confirmed verdict and a remark carry none."`
+	Why      string               `json:"why,omitempty" desc:"one sentence. dropped: how the evidence takes the finding out of the way. remark: the note on the finding."`
 	// cited is the evidence as code read it at the call
 	cited string
 }
@@ -1380,24 +1381,24 @@ type verdictCitation struct {
 func verdictFault(v *verdictCitation) string {
 	switch v.Verdict {
 	case CheckDropped:
-		if v.Evidence.zero() {
+		if v.Evidence.Zero() {
 			return "a dropped verdict needs its `evidence`. " + evidenceKindsText
 		}
-		if fault := v.Evidence.fault(); fault != "" {
+		if fault := v.Evidence.Fault(); fault != "" {
 			return fault + " " + evidenceKindsText
 		}
 		if !brief.WhyLine(v.Why) {
 			return "a dropped verdict needs its `why`: one sentence that says how the evidence takes the finding out of the way."
 		}
 	case CheckRemark:
-		if !v.Evidence.zero() {
+		if !v.Evidence.Zero() {
 			return "a remark is a note on a finding that still stands: it carries its `why` and no `evidence`."
 		}
 		if !brief.WhyLine(v.Why) {
 			return "a remark needs its `why`: one sentence of note on the finding."
 		}
 	default:
-		v.Evidence, v.Why = CheckEvidence{}, ""
+		v.Evidence, v.Why = worker.CheckEvidence{}, ""
 	}
 	return ""
 }

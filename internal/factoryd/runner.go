@@ -2449,13 +2449,13 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		}
 		out, cut := worker.CutToolOutput(string(b))
 		return out, cut, nil
-	case evidenceRecordTool:
+	case worker.EvidenceRecordTool:
 		line, err := recordLine(p.record(), argInt(args["record"]))
 		if err != nil {
 			return "", false, err
 		}
 		return recordEvidence(argInt(args["record"]), line), false, nil
-	case evidenceStepTool:
+	case worker.EvidenceStepTool:
 		step, err := p.r.CardStep(ctx, p.taskID, argInt(args["step"]), "card_facts", func(session string, _ int) string {
 			if session != p.ask.ParentSession {
 				return ""
@@ -2467,7 +2467,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		}
 		out, cut := worker.CutToolOutput(step)
 		return out, cut, nil
-	case evidenceCheckTool:
+	case worker.EvidenceCheckTool:
 		check, _ := args["check"].(string)
 		t, found, err := p.r.store.Task(ctx, p.taskID)
 		if err != nil {
@@ -2478,7 +2478,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		}
 		out, err := p.r.checkEvidence(ctx, t, p.head, check)
 		return out, false, err
-	case evidenceLineTool, evidenceAbsentTool, evidenceTextAbsentTool, evidencePathsTool:
+	case worker.EvidenceLineTool, worker.EvidenceAbsentTool, worker.EvidenceTextAbsentTool, worker.EvidencePathsTool:
 		return p.post(ctx, name, args)
 	case "cluster_facts":
 		out, err := cardClusterFacts(ctx, p.r.clusterFacts(), p.taskID, p.ask.ParentSession, args, time.Now())
