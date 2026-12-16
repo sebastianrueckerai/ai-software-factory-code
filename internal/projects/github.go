@@ -1,4 +1,4 @@
-package factoryd
+package projects
 
 import (
 	"cmp"
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -56,14 +57,14 @@ func (r *Registrar) githubPass(ctx context.Context) {
 		return
 	}
 	for _, p := range ps {
-		m, ok, err := r.Mirrors.MirrorToken(ctx, p.Name, MirrorExport)
+		m, ok, err := r.Mirrors.MirrorToken(ctx, p.Name, factoryd.MirrorExport)
 		if err == nil && !ok {
 			continue
 		}
 		if err == nil && refresh {
 			err = r.dropSyncBranches(ctx, p)
 		}
-		if err == nil && m.Mode == ModePullRequests {
+		if err == nil && m.Mode == factoryd.ModePullRequests {
 			err = r.githubPulls(ctx, p, m, refresh)
 		}
 		if err != nil {
@@ -100,7 +101,7 @@ func (r *Registrar) dropSyncBranches(ctx context.Context, p kernel.Project) erro
 	return err
 }
 
-func (r *Registrar) githubPulls(ctx context.Context, p kernel.Project, m Mirror, refresh bool) error {
+func (r *Registrar) githubPulls(ctx context.Context, p kernel.Project, m factoryd.Mirror, refresh bool) error {
 	cards, err := r.Mirrors.GitHubCards(ctx, p.Repository, m.Since)
 	if err != nil {
 		return err
@@ -129,7 +130,7 @@ func (r *Registrar) githubPulls(ctx context.Context, p kernel.Project, m Mirror,
 	if open == 1 {
 		words = "1 open pull request"
 	}
-	err = errors.Join(err, r.Mirrors.SetMirrorState(ctx, p.Name, MirrorExport, words, "", time.Now()))
+	err = errors.Join(err, r.Mirrors.SetMirrorState(ctx, p.Name, factoryd.MirrorExport, words, "", time.Now()))
 	if err != nil {
 		return errors.New(strings.ReplaceAll(err.Error(), m.Token, "[token]"))
 	}
@@ -143,7 +144,7 @@ func (r *Registrar) githubPulls(ctx context.Context, p kernel.Project, m Mirror,
 // repository over githubCapKiB, a push GitHub refuses)
 // answers the card's failed state; any other failure is an error the next
 // pass retries.
-func (r *Registrar) exportCard(ctx context.Context, p kernel.Project, m Mirror, t kernel.Task) (int64, string, string, error) {
+func (r *Registrar) exportCard(ctx context.Context, p kernel.Project, m factoryd.Mirror, t kernel.Task) (int64, string, string, error) {
 	if !r.gitMu.TryLock() {
 		return 0, "", "", errors.New("another git operation runs")
 	}
@@ -160,7 +161,7 @@ func (r *Registrar) exportCard(ctx context.Context, p kernel.Project, m Mirror, 
 	}
 	dir, err := forge.BareRepo(ctx)
 	defer os.RemoveAll(dir) // #nosec G104 -- a temporary directory
-	branch := TaskBranch(t)
+	branch := factoryd.TaskBranch(t)
 	if err == nil {
 		_, err = forge.Git(ctx, dir, forge.BasicLogin(r.ProjectsUser, r.Forgejo.ProjectsToken), "fetch", "-q",
 			r.GitHub.Forgejo+"/"+p.Repository+".git", fmt.Sprintf("refs/pull/%d/head:refs/heads/%s", t.PRNumber, branch))
@@ -215,7 +216,7 @@ func (r *Registrar) GitHubSync(ctx context.Context, name, by string) (string, er
 	defer r.gitMu.Unlock()
 	run, cancel := context.WithTimeout(ctx, githubSyncTime)
 	defer cancel()
-	m, ok, err := r.Mirrors.MirrorToken(run, name, MirrorExport)
+	m, ok, err := r.Mirrors.MirrorToken(run, name, factoryd.MirrorExport)
 	if err != nil || !ok {
 		return "", cmp.Or(err, ErrNoExport)
 	}
@@ -230,7 +231,7 @@ func (r *Registrar) GitHubSync(ctx context.Context, name, by string) (string, er
 	return note, errors.Join(err, r.Mirrors.SetMirrorSynced(write, name, sha, result))
 }
 
-func (r *Registrar) githubSync(ctx context.Context, name string, m Mirror, by string) (sha, note string, err error) {
+func (r *Registrar) githubSync(ctx context.Context, name string, m factoryd.Mirror, by string) (sha, note string, err error) {
 	p, ok, err := r.Store.Project(ctx, name)
 	if err != nil || !ok {
 		return "", "", cmp.Or(err, ErrNoExport)
@@ -300,8 +301,8 @@ func (r *Registrar) githubSync(ctx context.Context, name string, m Mirror, by st
 // GitHubSyncCard is the brief of the card of sync pull request pr, which
 // brings the default branch of repository's GitHub remote at sha back for
 // by.
-func GitHubSyncCard(repository, sha, by string, pr int64) BriefText {
-	b := SourceBriefs[kernel.SourceGitHubSync](BriefFacts{Name: repository})
+func GitHubSyncCard(repository, sha, by string, pr int64) factoryd.BriefText {
+	b := factoryd.SourceBriefs[kernel.SourceGitHubSync](factoryd.BriefFacts{Name: repository})
 	b.Body = fmt.Sprintf("%s's default branch at %s, brought back for %s as pull request #%d. Merging this card merges that pull request.",
 		repository, sha, by, pr)
 	return b
@@ -330,8 +331,8 @@ func (r *Registrar) fileSyncCard(ctx context.Context, p kernel.Project, fork ker
 		return
 	}
 	b := GitHubSyncCard(p.Repository, sha, by, pr)
-	if _, ref, err := FileFactoryPRTask(ctx, r.Tasks, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, b, nil,
-		kernel.Task{ID: id, Kind: "agent", Objective: IssueObjective(b.Title, b.Body), Author: by, Source: kernel.SourceGitHubSync}, pr, ""); err != nil {
+	if _, ref, err := factoryd.FileFactoryPRTask(ctx, r.Tasks, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, b, nil,
+		kernel.Task{ID: id, Kind: "agent", Objective: factoryd.IssueObjective(b.Title, b.Body), Author: by, Source: kernel.SourceGitHubSync}, pr, ""); err != nil {
 		log.Printf("project %s: the card of the sync pull request %d: %v", p.Name, pr, err)
 	} else {
 		log.Printf("project %s: sync pull request %d filed as issue #%d", p.Name, pr, ref.Number)

@@ -1,4 +1,4 @@
-package factoryd
+package projects
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -159,7 +160,7 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p kernel.Project, wa
 		return "", err
 	}
 	if replaced != nil {
-		if err := CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, *replaced, fmt.Sprintf("Pull request #%d replaces #%d. Its card is %s.", ref.Number, last.Number, ShownName(card))); err != nil {
+		if err := factoryd.CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, *replaced, fmt.Sprintf("Pull request #%d replaces #%d. Its card is %s.", ref.Number, last.Number, factoryd.ShownName(card))); err != nil {
 			return "", err
 		}
 	}
@@ -168,8 +169,8 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p kernel.Project, wa
 
 // TemplateUpdateCard is the brief of the card of template update pull
 // request number of template, which changes files.
-func TemplateUpdateCard(template string, number int64, files string) BriefText {
-	b := SourceBriefs[kernel.SourceTemplateUpdate](BriefFacts{Name: template})
+func TemplateUpdateCard(template string, number int64, files string) factoryd.BriefText {
+	b := factoryd.SourceBriefs[kernel.SourceTemplateUpdate](factoryd.BriefFacts{Name: template})
 	b.Body = "factoryd opened pull request #" + strconv.FormatInt(number, 10) + " (" + TemplateUpdateTitle + ") for template " + template +
 		": it brings the template's later changes to this project. Its files: " + files + ". The card's merge merges the pull request.\n"
 	return b
@@ -183,7 +184,7 @@ func (r *Registrar) fileTemplateCard(ctx context.Context, p kernel.Project, numb
 	if r.Cards == nil {
 		return kernel.Task{}, forge.IssueRef{}, nil
 	}
-	t, ref, err := FileFactoryPRTask(ctx, r.Cards, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, TemplateUpdateCard(p.Template, number, files), []string{"improvement"},
+	t, ref, err := factoryd.FileFactoryPRTask(ctx, r.Cards, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, TemplateUpdateCard(p.Template, number, files), []string{"improvement"},
 		kernel.Task{ID: kernel.NewTaskID(), Source: kernel.SourceTemplateUpdate}, number, "")
 	if err == nil {
 		r.templateCards++
@@ -233,7 +234,7 @@ func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64)
 	if err != nil {
 		return nil, "", err
 	}
-	if reason, _ := LastStep(tl, "final")["reason"].(string); strings.Contains(reason, RefusedToAgents) {
+	if reason, _ := factoryd.LastStep(tl, "final")["reason"].(string); strings.Contains(reason, factoryd.RefusedToAgents) {
 		return &cards[0], "was refused as forbidden to agents, which a factory pull request is not", nil
 	}
 	if len(cards) > 1 {
@@ -254,7 +255,7 @@ func (r *Registrar) fileDueCard(ctx context.Context, p kernel.Project, number in
 	if err != nil || failed == nil {
 		return err
 	}
-	return CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, *failed, fmt.Sprintf("Filed again as %s.", ShownName(card)))
+	return factoryd.CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, *failed, fmt.Sprintf("Filed again as %s.", factoryd.ShownName(card)))
 }
 
 // leftBranch keeps the branch a closed pull request left when a person
@@ -391,7 +392,7 @@ func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *forge.Forgejo, r
 	if task, ok, err := r.cardByPR(ctx, repo, number); err != nil {
 		return "", err
 	} else if ok {
-		if err := CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, task, fmt.Sprintf("Closing pull request #%d: %s. This card ends with it.", number, why)); err != nil {
+		if err := factoryd.CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, task, fmt.Sprintf("Closing pull request #%d: %s. This card ends with it.", number, why)); err != nil {
 			return "", fmt.Errorf("close card %s: %w", task.ID, err)
 		}
 	}

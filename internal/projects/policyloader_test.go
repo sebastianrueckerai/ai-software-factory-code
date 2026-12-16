@@ -7,15 +7,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 func TestAPushedCommitBecomesTheVersionInForceAndABadOneStaysOut(t *testing.T) {
 	ctx := context.Background()
 	rig := newPolicyRig(t)
 	rej := &policyRejections{}
-	l := &factoryd.PolicyLoader{Source: rig.src, Store: rig.store, Rejected: rej.raise}
+	l := &projects.PolicyLoader{Source: rig.src, Store: rig.store, Rejected: rej.raise}
 
 	c1 := rig.push(policyTreeFiles(policyDocYAML))
 	if err := l.Boot(ctx); err != nil {
@@ -71,7 +71,7 @@ func TestAPushedCommitBecomesTheVersionInForceAndABadOneStaysOut(t *testing.T) {
 	}
 
 	c5 := rig.push(bad)
-	restarted := &factoryd.PolicyLoader{Source: rig.src, Store: rig.store, Rejected: rej.raise}
+	restarted := &projects.PolicyLoader{Source: rig.src, Store: rig.store, Rejected: rej.raise}
 	if err := restarted.Boot(ctx); err != nil {
 		t.Fatalf("boot with a stored version and a bad head = %v, want nil", err)
 	}
@@ -105,7 +105,7 @@ func TestACardOnATrackTheHeadDropsHoldsTheHeadBackUntilTheCardsLeave(t *testing.
 			rig := newPolicyRig(t)
 			rej := &policyRejections{}
 			fixture := policyFixture(t)
-			l := &factoryd.PolicyLoader{Source: rig.src, Store: rig.store, Rejected: rej.raise}
+			l := &projects.PolicyLoader{Source: rig.src, Store: rig.store, Rejected: rej.raise}
 			c1 := rig.push(fixture)
 			if err := l.Boot(ctx); err != nil {
 				t.Fatal(err)

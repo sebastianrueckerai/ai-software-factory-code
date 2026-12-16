@@ -1,4 +1,4 @@
-package factoryd
+package projects
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -43,8 +44,8 @@ type SchemaCopier struct {
 	// the unfinished ones it looks a build's card up in.
 	Store interface {
 		CreateTask(ctx context.Context, t kernel.Task) error
-		CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
-		InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
+		CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
+		InsertIntakeEvent(ctx context.Context, e factoryd.IntakeEvent) (int64, error)
 		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 		EndClosed(ctx context.Context, id string, from []string, reason string) error
 		JudgeOpenTaskAlerts(ctx context.Context, taskID, verdict, by string) error
@@ -52,9 +53,9 @@ type SchemaCopier struct {
 		ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 	}
 	// Workflows starts the workflow of the card it files.
-	Workflows Workflows
+	Workflows factoryd.Workflows
 	// Timeline records the card's events; nil records none.
-	Timeline *Timeline
+	Timeline *factoryd.Timeline
 	// Cards ends the human card of a pull request the copier closed, which
 	// no workflow sees (Intake.WithdrawPRCard); factoryd wires it with the
 	// store.
@@ -274,8 +275,8 @@ func (c *SchemaCopier) stamp() string {
 // SchemaCopyCard is the brief of the card of pull request pr, which copies
 // the schemas build generates to paths of repo and which factoryd did not
 // merge for refusal: its text tells what the card carries and how it ends.
-func SchemaCopyCard(pr forge.PullRequestRef, repo, build string, paths []string, refusal string) BriefText {
-	b := SourceBriefs[kernel.SourceSchemaCopy](BriefFacts{Name: repo})
+func SchemaCopyCard(pr forge.PullRequestRef, repo, build string, paths []string, refusal string) factoryd.BriefText {
+	b := factoryd.SourceBriefs[kernel.SourceSchemaCopy](factoryd.BriefFacts{Name: repo})
 	b.Body = fmt.Sprintf("The factory opened pull request [#%d](%s) on %s: main's copies of the generated schemas and the upstream lists differ from what build %s carries.\n\nFiles: %s\n\nThe factory did not merge it itself: %s.\n\nThe card's work is that very pull request: its gates verify it, an approval merges it as the merge rule of the project says, and the merge closes this card.\n",
 		pr.Number, pr.URL, repo, build, strings.Join(paths, ", "), refusal)
 	return b
@@ -309,8 +310,8 @@ func (c *SchemaCopier) card(ctx context.Context, ref forge.PullRequestRef, paths
 		return
 	}
 	b := SchemaCopyCard(ref, repo, c.Build, paths, refusal)
-	if _, _, err := FileFactoryPRTask(ctx, c.Store, c.Forgejo, c.Workflows, c.Timeline, c.budget(), p, b, nil,
-		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: c.Build, Source: kernel.SourceSchemaCopy}, ref.Number, refusal); err != nil {
+	if _, _, err := factoryd.FileFactoryPRTask(ctx, c.Store, c.Forgejo, c.Workflows, c.Timeline, c.budget(), p, b, nil,
+		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: factoryd.IssueObjective(b.Title, b.Body), SHA: c.Build, Source: kernel.SourceSchemaCopy}, ref.Number, refusal); err != nil {
 		log.Printf("schema copies: file the card of pull request #%d: %v", ref.Number, err)
 	} else {
 		log.Printf("schema copies: filed the card of pull request #%d on %s", ref.Number, repo)
@@ -335,7 +336,7 @@ func (c *SchemaCopier) budget() policy.Budget {
 // whichever boot's process runs it.
 func (c *SchemaCopier) buildCards(ctx context.Context, repo string) ([]kernel.Task, error) {
 	var out []kernel.Task
-	for _, status := range OpenStatuses {
+	for _, status := range factoryd.OpenStatuses {
 		tasks, err := c.Store.ListTasksByStatus(ctx, status)
 		if err != nil {
 			return nil, fmt.Errorf("the %s cards: %w", status, err)
@@ -363,7 +364,7 @@ func (c *SchemaCopier) forgetBuildCard(ctx context.Context, repo string, number 
 	if c.Store == nil {
 		return nil
 	}
-	for _, status := range OpenStatuses {
+	for _, status := range factoryd.OpenStatuses {
 		tasks, err := c.Store.ListTasksByStatus(ctx, status)
 		if err != nil {
 			return fmt.Errorf("the %s cards of %s: %w", status, repo, err)
@@ -385,7 +386,7 @@ func (c *SchemaCopier) forgetBuildCard(ctx context.Context, repo string, number 
 			if t.SHA != c.Build {
 				continue
 			}
-			if err := c.Store.JudgeOpenTaskAlerts(ctx, t.ID, VerdictUnjudged, kernel.FactoryDecider); err != nil {
+			if err := c.Store.JudgeOpenTaskAlerts(ctx, t.ID, factoryd.VerdictUnjudged, kernel.FactoryDecider); err != nil {
 				return fmt.Errorf("close the alerts of the card %s: %w", t.ID, err)
 			}
 			if err := c.Store.EndClosed(ctx, t.ID, []string{status}, fmt.Sprintf("the factory closed pull request #%d: %s", number, why)); err != nil {

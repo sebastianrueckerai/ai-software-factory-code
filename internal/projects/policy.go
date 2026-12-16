@@ -1,19 +1,16 @@
-package factoryd
+package projects
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"maps"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -22,19 +19,13 @@ import (
 )
 
 // PolicyStore holds the loaded configuration versions, the holds and the
-// cost ledger.
+// open cards' tracks.
 type PolicyStore interface {
 	// RecordPolicy stores tree under commit unless known and activates it.
 	RecordPolicy(ctx context.Context, commit string, tree policy.Tree) (policy.Version, bool, error)
 	// CurrentPolicy is the version in force, false when none was ever
 	// loaded.
 	CurrentPolicy(ctx context.Context) (policy.Version, bool, error)
-	// PolicyVersion is version id, the one a task pinned.
-	PolicyVersion(ctx context.Context, id int64) (policy.Version, bool, error)
-	// Costs is the ledger from day from to day to (UTC days, both
-	// included): per-day totals by kind and per-task totals with their
-	// lines.
-	Costs(ctx context.Context, from, to time.Time) (policy.Costs, error)
 	// SweepHolds books the holds whose caller never released them.
 	SweepHolds(ctx context.Context) (int, error)
 	// OpenCardsByTrack are the open agent cards with their tracks.
@@ -130,7 +121,7 @@ func (l *PolicyLoader) Boot(ctx context.Context) error {
 	if ok {
 		err := v.Validate()
 		if err == nil {
-			err = errors.Join(fitsLadder(v.Tree, l.LadderModels), fitsProfiles(v.Tree))
+			err = factoryd.CheckParsedTree(v.Tree, l.LadderModels)
 		}
 		if err != nil {
 			log.Printf("CONFIG REJECTED: stored version %d (commit %s): %v", v.ID, v.Commit, err)
@@ -174,7 +165,7 @@ func (l *PolicyLoader) Load(ctx context.Context) error {
 		if err != nil {
 			return l.readFailed(ctx, "read commit "+head, err)
 		}
-		tree, err = CheckTree(files, l.LadderModels)
+		tree, err = factoryd.CheckTree(files, l.LadderModels)
 		if err != nil {
 			if l.reject(ctx, head, err, cur, loaded) {
 				l.mu.Lock()
@@ -295,7 +286,7 @@ func CheckProjectFile(files map[string][]byte, name string, file []byte, ladder 
 	if _, ok := files[path]; ok {
 		return fmt.Errorf("%s: the file exists at infra's head: the project is there already", path)
 	}
-	return CheckChange(files, map[string][]byte{path: file}, ladder)
+	return factoryd.CheckChange(files, map[string][]byte{path: file}, ladder)
 }
 
 // CheckOpenTracks is the loader's one judgement the tree alone cannot make
@@ -329,35 +320,14 @@ func CheckOpenTracks(tree policy.Tree, cards []OpenCard) []string {
 		}
 		if k.moved {
 			lines = append(lines, fmt.Sprintf("%s: process %s has no track %s, which holds %s of project %s (%s); close them first",
-				policy.ProjectFile(k.project), k.process, k.track, count, k.project, IssueRefs(issues)))
+				policy.ProjectFile(k.project), k.process, k.track, count, k.project, factoryd.IssueRefs(issues)))
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s: tracks: track %s is gone from process %s, which project %s follows: it holds %s (%s); close them first",
-			policy.ProcessFile(k.process), k.track, k.process, k.project, count, IssueRefs(issues)))
+			policy.ProcessFile(k.process), k.track, k.process, k.project, count, factoryd.IssueRefs(issues)))
 	}
 	slices.Sort(lines)
 	return lines
-}
-
-// fitsLadder holds every class a track of any process names against the
-// ladder, one line per class and missing model.
-func fitsLadder(t policy.Tree, ladder []string) error {
-	var errs []error
-	seen := map[string]bool{}
-	for _, name := range slices.Sorted(maps.Keys(t.Processes)) {
-		for _, track := range policy.TrackNames {
-			tr, ok := t.Processes[name].Tracks.Track(track)
-			for _, m := range ladder {
-				if !ok || tr.Class == "" || seen[tr.Class+" "+m] || t.Document.AllowsModel([]string{tr.Class}, m) {
-					continue
-				}
-				seen[tr.Class+" "+m] = true
-				errs = append(errs, fmt.Errorf("%s: capability class %q does not allow the ladder model %q (track %s of %s starts it)",
-					policy.FilePolicy, tr.Class, m, track, policy.ProcessFile(name)))
-			}
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // SweepLoop books expired holds every interval until ctx ends.
@@ -380,118 +350,9 @@ func SweepLoop(ctx context.Context, store PolicyStore, every time.Duration) {
 	}
 }
 
-// PolicyHandler serves GET /policy: the version in force, its whole tree.
-func PolicyHandler(store PolicyStore) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		v, ok, err := store.CurrentPolicy(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if !ok {
-			http.Error(w, "no policy version loaded", http.StatusServiceUnavailable)
-			return
-		}
-		writeJSON(w, v)
-	}
-}
-
-// maxCostDays bounds one GET /costs range.
-const maxCostDays = 366
-
-// CostsHandler serves GET /costs?from=YYYY-MM-DD&to=YYYY-MM-DD (UTC days,
-// both included, each defaulting to today): per-day totals by kind and
-// per-task totals with their lines (kind and ref) from the ledger.
-func CostsHandler(store PolicyStore) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		today := time.Now().UTC().Format(policy.DateLayout)
-		day := func(name string) (time.Time, error) {
-			v := r.URL.Query().Get(name)
-			if v == "" {
-				v = today
-			}
-			t, err := time.Parse(policy.DateLayout, v)
-			if err != nil {
-				return t, fmt.Errorf("%s: want YYYY-MM-DD", name)
-			}
-			return t, nil
-		}
-		from, err := day("from")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		to, err := day("to")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		if to.Before(from) || to.Sub(from) > maxCostDays*24*time.Hour {
-			http.Error(w, fmt.Sprintf("want from <= to, at most %d days apart", maxCostDays), http.StatusBadRequest)
-			return
-		}
-		c, err := store.Costs(r.Context(), from, to)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, c)
-	}
-}
-
-// writeJSON answers one API request with v as JSON, best effort.
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(v) // #nosec G104 -- best-effort response write
-}
-
 // the PGStore side of PolicyStore
 
-// OpenCardsByTrack reads every open agent card with its track; its
-// project is the one whose file in force names its repository, a card of
-// no project is left out, and a card with no process of its own follows
-// its project's in force.
-func (s *projectsStore) OpenCardsByTrack(ctx context.Context) ([]OpenCard, error) {
-	ps, err := s.Projects(ctx)
-	if err != nil {
-		return nil, err
-	}
-	project := map[string]kernel.Project{}
-	for _, p := range ps {
-		if p.File {
-			project[p.Repository] = p
-		}
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT repository, track, COALESCE(process, ''), issue_number FROM tasks
-		WHERE kind = 'agent' AND status NOT IN ('done', 'failed', 'closed') ORDER BY issue_number`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var cards []OpenCard
-	for rows.Next() {
-		var repository string
-		var c OpenCard
-		if err := rows.Scan(&repository, &c.Track, &c.Process, &c.Issue); err != nil {
-			return nil, err
-		}
-		p, ok := project[repository]
-		if !ok {
-			continue
-		}
-		c.Project, c.Process = p.Name, cmp.Or(c.Process, p.Process)
-		cards = append(cards, c)
-	}
-	return cards, rows.Err()
-}
-
-// SweepHolds books the holds whose caller never released them, at their
-// full amount (policy.SweepHolds).
-func (s *projectsStore) SweepHolds(ctx context.Context) (int, error) {
-	return policy.SweepHolds(ctx, s.db)
-}
-
-var _ PolicyStore = (*PGStore)(nil)
+var _ PolicyStore = (*Store)(nil)
 
 // ConfigBook is what the configuration alarm keeps: the human task and
 // one alerts row per refused commit.
@@ -504,10 +365,10 @@ type ConfigBook interface {
 	// TransitionTask moves task id to status to, from one of from.
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
 	// InsertAlert stores a, answered with its id.
-	InsertAlert(ctx context.Context, a Alert) (int64, error)
+	InsertAlert(ctx context.Context, a factoryd.Alert) (int64, error)
 	// AlertByFingerprint is the alert of kind and fingerprint, false when
 	// none was raised yet.
-	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (Alert, bool, error)
+	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (factoryd.Alert, bool, error)
 	// SetAlertTask links alert id to task taskID, detail added to its
 	// detail.
 	SetAlertTask(ctx context.Context, id int64, taskID string, detail map[string]any) error
@@ -515,16 +376,16 @@ type ConfigBook interface {
 	// to its detail.
 	ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error
 	// InsertIntakeEvent records e, answered with its id.
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	InsertIntakeEvent(ctx context.Context, e factoryd.IntakeEvent) (int64, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	// IntakeEvents are task taskID's intake events, oldest first.
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]factoryd.IntakeEvent, error)
 	// ConfirmFactoryClose confirms task taskID's factory-close intake
 	// event of comment issue.
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
-	ProjectLookup
-	TaskReader
+	factoryd.ProjectLookup
+	factoryd.TaskReader
 }
 
 // ConfigAlarm raises a refused commit of the configuration tree:
@@ -542,7 +403,7 @@ type ConfigAlarm struct {
 	// Metrics counts the outcome of the tasks Resolve ends; nil counts none.
 	Metrics *telemetry.Metrics
 	// Timeline records the card's card_created and its ask; nil records none.
-	Timeline *Timeline
+	Timeline *factoryd.Timeline
 }
 
 // ConfigStays is what a rejected configuration leaves in force: current,
@@ -558,12 +419,12 @@ func ConfigStays(current policy.Version, loaded bool) string {
 // written first and linked to the task once the issue is filed, so a
 // failed filing is tried again without a second issue.
 func (a *ConfigAlarm) Raise(ctx context.Context, commit string, reason error, current policy.Version, loaded bool) error {
-	row, ok, err := a.Store.AlertByFingerprint(ctx, AlertConfigRejected, commit)
+	row, ok, err := a.Store.AlertByFingerprint(ctx, factoryd.AlertConfigRejected, commit)
 	if err != nil || row.TaskID != "" {
 		return err
 	}
 	if !ok {
-		if row.ID, err = a.Store.InsertAlert(ctx, Alert{Kind: AlertConfigRejected, Source: "loader", Fingerprint: commit,
+		if row.ID, err = a.Store.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertConfigRejected, Source: "loader", Fingerprint: commit,
 			Detail: map[string]any{"commit": commit, "repository": a.Repo.String(), "reason": reason.Error(), "current": current.ID}}); err != nil {
 			return err
 		}
@@ -571,7 +432,7 @@ func (a *ConfigAlarm) Raise(ctx context.Context, commit string, reason error, cu
 	short := commit[:min(10, len(commit))]
 	stays := ConfigStays(current, loaded)
 	link := fmt.Sprintf("%s/%s/src/commit/%s/%s", a.Forgejo.PublicURL, a.Repo, commit, a.Dir)
-	t, err := EscalateToHuman(ctx, a.Store, a.Forgejo, a.Repo, ConfigRejectedQuestion(a.Dir, short, link, stays, reason.Error()), "factoryd", kernel.Task{
+	t, err := factoryd.EscalateToHuman(ctx, a.Store, a.Forgejo, a.Repo, factoryd.ConfigRejectedQuestion(a.Dir, short, link, stays, reason.Error()), "factoryd", kernel.Task{
 		SHA: commit, Source: kernel.SourceConfig,
 	})
 	if err != nil {
@@ -583,7 +444,7 @@ func (a *ConfigAlarm) Raise(ctx context.Context, commit string, reason error, cu
 // ReadFailing is PolicyLoader.ReadFailing: an alerts row, judged real,
 // without an issue, since what fails may be the way to Forgejo.
 func (a *ConfigAlarm) ReadFailing(ctx context.Context, err error) error {
-	_, ierr := a.Store.InsertAlert(ctx, Alert{Kind: AlertConfigRejected, Source: "read", Verdict: VerdictReal, ResolvedBy: "factoryd",
+	_, ierr := a.Store.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertConfigRejected, Source: "read", Verdict: factoryd.VerdictReal, ResolvedBy: "factoryd",
 		Detail: map[string]any{"repository": a.Repo.String(), "error": err.Error(), "failed_reads": readFailureStreak}})
 	return ierr
 }
@@ -593,7 +454,7 @@ func (a *ConfigAlarm) ReadFailing(ctx context.Context, err error) error {
 // closed as the bot, its task ends done, and its alert is judged real.
 func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 	var open []kernel.Task
-	for _, status := range HumanCardWaits {
+	for _, status := range factoryd.HumanCardWaits {
 		waiting, err := a.Store.ListTasksByStatus(ctx, status)
 		if err != nil {
 			return err
@@ -604,12 +465,12 @@ func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 		if t.Source != kernel.SourceConfig || t.Repository != a.Repo.String() {
 			continue
 		}
-		row, ok, err := a.Store.AlertByFingerprint(ctx, AlertConfigRejected, t.SHA)
+		row, ok, err := a.Store.AlertByFingerprint(ctx, factoryd.AlertConfigRejected, t.SHA)
 		if err != nil {
 			return err
 		}
 		if ok && row.Verdict == "" {
-			if err := a.Store.ResolveAlert(ctx, row.ID, AlertConfigRejected, VerdictReal, "factoryd", map[string]any{"fixed_by": v.Commit}); err != nil {
+			if err := a.Store.ResolveAlert(ctx, row.ID, factoryd.AlertConfigRejected, factoryd.VerdictReal, "factoryd", map[string]any{"fixed_by": v.Commit}); err != nil {
 				return err
 			}
 		}
@@ -617,22 +478,14 @@ func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 		if err := a.Timeline.WithdrawAsk(ctx, t, msg, nil); err != nil {
 			return err
 		}
-		if err := CloseIssueAsFactory(ctx, a.Store, a.Forgejo, t, msg); err != nil {
+		if err := factoryd.CloseIssueAsFactory(ctx, a.Store, a.Forgejo, t, msg); err != nil {
 			return err
 		}
-		if err := a.Store.TransitionTask(ctx, t.ID, HumanCardWaits, "done"); err != nil {
+		if err := a.Store.TransitionTask(ctx, t.ID, factoryd.HumanCardWaits, "done"); err != nil {
 			return err
 		}
-		CountOutcome(ctx, a.Metrics, a.Store, t, "done")
-		log.Printf("config: commit %s ended card %s of rejected commit %s, done", v.Commit, CardIssueOrID(kernel.Event{TaskID: t.ID}, t), t.SHA)
+		factoryd.CountOutcome(ctx, a.Metrics, a.Store, t, "done")
+		log.Printf("config: commit %s ended card %s of rejected commit %s, done", v.Commit, factoryd.CardIssueOrID(kernel.Event{TaskID: t.ID}, t), t.SHA)
 	}
 	return nil
-}
-
-// projectsRoutes are the intake API's reads of the policy and the costs.
-func projectsRoutes(store PolicyStore) []Route {
-	return []Route{
-		{"GET /policy", BearerIntake, PolicyHandler(store)},
-		{"GET /costs", BearerIntake, CostsHandler(store)},
-	}
 }

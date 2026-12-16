@@ -14,12 +14,12 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -95,13 +95,13 @@ type policyRig struct {
 	forge *forgetest.Forgejo
 	fj    *forge.Forgejo
 	src   *forge.ConfigTree
-	store *factoryd.PGStore
+	store *projects.Store
 	down  *atomic.Bool
 }
 
 func newPolicyRig(t *testing.T) *policyRig {
 	t.Helper()
-	store := factorydtest.Store(t, "projects")
+	store := &projects.Store{PGStore: factorydtest.Store(t, "projects")}
 	fake, fj := newForge(t)
 	fake.AddUser("sf", "sf-pw")
 	fake.AddUser("config-reader", "reader-pw")

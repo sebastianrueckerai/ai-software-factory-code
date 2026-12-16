@@ -189,14 +189,6 @@ func (s *rollStore) ClearToldHeld(ctx context.Context, repository, commit string
 	return err
 }
 
-func (s *rollStore) DeleteProjectRelease(ctx context.Context, repository string) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM releases WHERE repository = $1`, repository)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
 func (s *rollStore) FixesMergedSince(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error) {
 	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
 		CROSS JOIN LATERAL (SELECT COALESCE(min(e.at), CASE WHEN tasks.merge_commit <> '' THEN tasks.finished_at END) AS merged_at

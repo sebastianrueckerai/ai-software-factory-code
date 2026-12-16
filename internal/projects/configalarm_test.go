@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 // policyRefuseInserts makes every insert into table that when selects fail
@@ -38,8 +39,8 @@ func policyRefuseInserts(t *testing.T, rig *policyRig, table, when string) (lift
 	return lift
 }
 
-func policyAlarm(rig *policyRig) *factoryd.ConfigAlarm {
-	return &factoryd.ConfigAlarm{Store: rig.store, Forgejo: rig.fj, Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Dir: "factory"}
+func policyAlarm(rig *policyRig) *projects.ConfigAlarm {
+	return &projects.ConfigAlarm{Store: rig.store, Forgejo: rig.fj, Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Dir: "factory"}
 }
 
 // policyConfigCard is the one open card of a refused commit.

@@ -1,4 +1,4 @@
-package projects_test
+package engine_test
 
 import (
 	"encoding/json"
@@ -16,7 +16,7 @@ import (
 // kind and by task with its lines; a range that is no pair of days, runs
 // backwards or spans more than 366 days is refused.
 func TestTheCostsDoorSumsTheLedgerOfItsDaysAndRefusesABadRange(t *testing.T) {
-	s := factorydtest.Store(t, "projects")
+	s := factorydtest.Store(t, "engine")
 	if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES
 		('t-a', '2026-12-01', 'model', 'small', 0.5), ('t-a', '2026-12-01', 'model', 'small', 0.25),
 		('t-a', '2026-12-02', 'tool', 'web_scrape', 0.125), ('t-b', '2026-12-02', 'model', 'review/big', 1),

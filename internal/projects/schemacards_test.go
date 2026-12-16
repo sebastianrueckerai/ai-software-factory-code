@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 const schemaMergePath = "POST " + schemaAPI + schemaUp + "/pulls/{n}/merge"
@@ -22,7 +23,7 @@ const schemaMergePath = "POST " + schemaAPI + schemaUp + "/pulls/{n}/merge"
 // the project of the configuration repository, which has no agents.
 type schemaCardRig struct {
 	*schemaWorld
-	store *factoryd.PGStore
+	store *projects.Store
 	wf    *startRecorder
 }
 
@@ -39,7 +40,7 @@ func newSchemaCardRig(t *testing.T) *schemaCardRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := factorydtest.Store(t, "projects")
+	store := &projects.Store{PGStore: factorydtest.Store(t, "projects")}
 	if _, _, err := store.RecordPolicy(t.Context(), "c1", tree); err != nil {
 		t.Fatal(err)
 	}

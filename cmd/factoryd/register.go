@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 // parseRegistration reads register-project's flags: the project's name
@@ -37,7 +38,7 @@ func parseRegistration(args []string) (name string, rotate bool, err error) {
 // registerProject is `factoryd register-project`: Registrar.Register, with
 // the Forgejo admin's login from OpenBao, then the gateway YAML the infra
 // commit adds for the project's hostnames.
-func registerProject(ctx context.Context, args []string, stdout io.Writer, reg *factoryd.Registrar) error {
+func registerProject(ctx context.Context, args []string, stdout io.Writer, reg *projects.Registrar) error {
 	name, rotate, err := parseRegistration(args)
 	if err != nil {
 		return err
@@ -52,9 +53,9 @@ func registerProject(ctx context.Context, args []string, stdout io.Writer, reg *
 
 // checkProject is the new-project button's judgement: the tree at infra's
 // head with projects/<name>.yaml added, judged as the loader will
-// (factoryd.CheckProjectFile); a refusal is its lines.
+// (projects.CheckProjectFile); a refusal is its lines.
 func checkProject(ctx context.Context, src forge.ConfigSource, name string, file []byte, ladder []string) ([]string, error) {
-	return atHead(ctx, src, func(files map[string][]byte) error { return factoryd.CheckProjectFile(files, name, file, ladder) })
+	return atHead(ctx, src, func(files map[string][]byte) error { return projects.CheckProjectFile(files, name, file, ladder) })
 }
 
 // checkChange is the judgement of a change of a project's file: the tree
@@ -95,7 +96,7 @@ func registerMain(args []string) {
 	if err != nil {
 		log.Fatalf("kube client: %v", err)
 	}
-	reg := newRegistrar(store, newForgejo(), kubeClient, func() policy.Tree {
+	reg := newRegistrar(&projects.Store{PGStore: store}, newForgejo(), kubeClient, func() policy.Tree {
 		v, _, err := store.CurrentPolicy(ctx)
 		if err != nil {
 			log.Printf("current policy: %v", err)
@@ -131,8 +132,8 @@ func newForgejo() *forge.Forgejo {
 // organisation.
 func projectsUser() string { return env("FORGEJO_PROJECTS_USER", "factory-projects") }
 
-func newRegistrar(store *factoryd.PGStore, forgejo *forge.Forgejo, kc factoryd.ProjectKube, tree func() policy.Tree, webhookSecret string) *factoryd.Registrar {
-	return &factoryd.Registrar{Forgejo: forgejo, Kube: kc, Store: store, Mirrors: store, Policy: tree,
+func newRegistrar(store *projects.Store, forgejo *forge.Forgejo, kc projects.ProjectKube, tree func() policy.Tree, webhookSecret string) *projects.Registrar {
+	return &projects.Registrar{Forgejo: forgejo, Kube: kc, Store: store, Mirrors: store, Policy: tree,
 		WebhookURL:       daemonURL("FACTORYD_WEBHOOK_URL"),
 		WebhookSecret:    webhookSecret,
 		FactoryNamespace: env("FACTORY_NAMESPACE", "factory"), PullSecret: env("PULL_SECRET", "forgejo-registry"),

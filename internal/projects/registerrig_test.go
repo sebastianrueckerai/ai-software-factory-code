@@ -12,7 +12,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -20,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 // registerKV is OpenBao's KV: the Forgejo admin's login at forge.AdminSecret.
@@ -51,8 +51,8 @@ type registerRig struct {
 	forge *forgetest.Forgejo
 	kube  *kubetest.Server
 	kc    *kube.InClusterKube
-	store *factoryd.PGStore
-	reg   *factoryd.Registrar
+	store *projects.Store
+	reg   *projects.Registrar
 	kv    *registerKV
 	log   *syncLog
 	files map[string][]byte
@@ -91,7 +91,7 @@ func newRegisterRig(t *testing.T, file string) *registerRig {
 	}
 	delete(files, "projects/linkshort.yaml")
 	r := &registerRig{kv: &registerKV{data: map[string]string{"username": "forgejo-admin", "password": "admin-pw"}}, log: &syncLog{}, files: files}
-	r.store = factorydtest.Store(t, "projects")
+	r.store = &projects.Store{PGStore: factorydtest.Store(t, "projects")}
 	var fj *forge.Forgejo
 	r.forge, fj = newForge(t)
 	for _, bot := range []string{"factory-merge", "factory-gate", "factory-chat"} {
@@ -100,7 +100,7 @@ func newRegisterRig(t *testing.T, file string) *registerRig {
 	r.forge.AddUser("sebastian", "sebastian-pw")
 	r.kube, r.kc = newKube(t)
 	r.record(t, file)
-	r.reg = &factoryd.Registrar{Forgejo: fj, Kube: r.kc, Store: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,
+	r.reg = &projects.Registrar{Forgejo: fj, Kube: r.kc, Store: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,
 		WebhookURL: "http://factoryd.factory.svc.cluster.local:8080/webhooks/forgejo", WebhookSecret: "hook-secret",
 		FactoryNamespace: "factory", PullSecret: "forgejo-registry", GitURL: "https://git.example", RegistryHost: "git.example",
 		ProjectsUser: projectsUser,

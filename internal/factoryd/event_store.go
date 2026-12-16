@@ -232,15 +232,6 @@ func (s *storeBase) TaskEventsFor(ctx context.Context, ids []string, limit int) 
 	return out, rows.Err()
 }
 
-// ReachedReview reads changeStatus's record: a task_status event that
-// says in-review.
-func (s *storeBase) ReachedReview(ctx context.Context, id string) (bool, error) {
-	var ok bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $2 AND detail->>'status' = 'in-review')`,
-		id, kernel.EventTaskStatus).Scan(&ok)
-	return ok, err
-}
-
 // FiledPR reads project name's last project_filed event: the infra pull
 // request the console last filed the project with; false for none.
 func (s *storeBase) FiledPR(ctx context.Context, name string) (int64, bool, error) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -39,14 +40,21 @@ func (o *memObjects) Delete(context.Context, string) error { return nil }
 // sweepRig is a runner on a Postgres store and a fake Forgejo that holds the
 // project demo-app and the bot's fork of it.
 type sweepRig struct {
-	*exportRig
+	t      *testing.T
+	fj     *forgetest.Forgejo
+	pg     *factoryd.PGStore
+	fork   string
+	sha    string // main of demo-app
 	runner *factoryd.Runner
 }
 
+const sweepRepo = "demo-app/demo-app"
+
 func newSweepRig(t *testing.T, projects map[string]string) *sweepRig {
 	t.Helper()
-	r := newExportRig(t)
-	if err := r.f.EnsureFork(context.Background(), kernel.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
+	fj, f := newForge(t)
+	newRepo(t, fj, sweepRepo, map[string]string{"README.md": "demo\n"})
+	if err := f.EnsureFork(context.Background(), kernel.Repo{Owner: "demo-app", Name: "demo-app"}); err != nil {
 		t.Fatal(err)
 	}
 	files, err := policy.ReadDir("../policy/testdata/tree")
@@ -63,11 +71,12 @@ func newSweepRig(t *testing.T, projects map[string]string) *sweepRig {
 	}
 	v := policy.Version{ID: 7, Commit: "c7", Tree: tree}
 	cfg := factorydtest.Config(func() policy.Version { return v })
-	runner, err := factoryd.NewRunner(cfg, r.pg, nil, r.f, nil, &memObjects{}, &factoryd.SupervisorModel{})
+	pg := factorydtest.Store(t, "forge")
+	runner, err := factoryd.NewRunner(cfg, pg, nil, f, nil, &memObjects{}, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &sweepRig{exportRig: r, runner: runner}
+	return &sweepRig{t: t, fj: fj, pg: pg, fork: fj.BotUser + "/demo-app", sha: fj.Branch(sweepRepo, "main"), runner: runner}
 }
 
 func (s *sweepRig) branches() []string {
@@ -80,7 +89,7 @@ func (s *sweepRig) branches() []string {
 func (s *sweepRig) card(id, status string, ended time.Time) {
 	s.t.Helper()
 	ctx := context.Background()
-	if err := s.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Status: "in-review", Repository: exportRepo, Objective: id, Track: "direct"}); err != nil {
+	if err := s.pg.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Status: "in-review", Repository: sweepRepo, Objective: id, Track: "direct"}); err != nil {
 		s.t.Fatal(err)
 	}
 	if status != "in-review" {
@@ -96,7 +105,7 @@ func (s *sweepRig) card(id, status string, ended time.Time) {
 }
 
 func TestSweepKeepsTheBranchOfACardThatHasNotEnded(t *testing.T) {
-	s := newSweepRig(t, map[string]string{"demo-app": exportRepo})
+	s := newSweepRig(t, map[string]string{"demo-app": sweepRepo})
 	s.card("t-run", "in-review", time.Time{})
 	s.fj.SetBranch(s.fork, "factory/t-run", s.sha)
 	if err := s.runner.SweepBranches(context.Background(), time.Now().Add(365*24*time.Hour)); err != nil {

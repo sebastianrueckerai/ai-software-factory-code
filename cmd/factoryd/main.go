@@ -44,6 +44,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -128,12 +129,13 @@ func main() {
 		SecretKey: secrets["S3_SECRET_ACCESS_KEY"],
 	}
 	timeline := &factoryd.Timeline{Objects: objects, Metrics: meters, Events: store, Store: store}
-	configAlarm := &factoryd.ConfigAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Metrics: meters, Timeline: timeline}
+	projectsStore := &projects.Store{PGStore: store}
+	configAlarm := &projects.ConfigAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Metrics: meters, Timeline: timeline}
 	// a ladder model outside the coder class would be refused mid-task
 	configSource := &forge.ConfigTree{Forgejo: forgejo, Token: forgejo.Seeded[policy.SecretConfig], Repo: configRepo, Branch: "main", Dir: configDir}
-	policyLoader := &factoryd.PolicyLoader{
+	policyLoader := &projects.PolicyLoader{
 		Source: configSource,
-		Store:  store, LadderModels: ladder.Aliases(), Rejected: configAlarm.Raise, Loaded: configAlarm.Resolve,
+		Store:  projectsStore, LadderModels: ladder.Aliases(), Rejected: configAlarm.Raise, Loaded: configAlarm.Resolve,
 		ReadFailing: configAlarm.ReadFailing}
 	if err := policyLoader.Boot(context.Background()); err != nil {
 		log.Fatalf("config: %v", err)
@@ -373,7 +375,7 @@ func main() {
 	// the factory's own project deploys into factoryd's namespace: its CI
 	// runs and its rolls are watched, its writers reach the console's
 	// factory-level pages
-	own, ok, err := factoryd.OwnProject(context.Background(), store, kubeClient.Namespace())
+	own, ok, err := projects.OwnProject(context.Background(), store, kubeClient.Namespace())
 	if err != nil || !ok {
 		log.Fatalf("no project file lists factoryd's namespace %s (%v)", kubeClient.Namespace(), err)
 	}
@@ -385,7 +387,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("schemas: %v", err)
 	}
-	schemaCopier := &factoryd.SchemaCopier{Forgejo: forgejo, Config: configSource, Build: policy.SchemaContentHash(schemas),
+	schemaCopier := &projects.SchemaCopier{Forgejo: forgejo, Config: configSource, Build: policy.SchemaContentHash(schemas),
 		Commit: commit, Code: own.Repo(),
 		Store: store, Workflows: workflows, Timeline: runner.Timeline(), Budget: policyLoader.Budget, Cards: webhookIntake}
 	begin.Go(func() {
@@ -394,8 +396,8 @@ func main() {
 		}
 	})
 	begin.Do(func() { runner.BootSweep(ctx) })
-	registrar := newRegistrar(store, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
-	registrar.Cards, registrar.Infra = store, configSource
+	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
+	registrar.Cards, registrar.Infra = projectsStore, configSource
 	registrar.Workflows, registrar.Timeline = workflows, runner.Timeline()
 	webhookIntake.MainPushed = registrar.MainPushed
 	// the routines' clocks are Temporal schedules, their merge counters and
@@ -546,7 +548,7 @@ func main() {
 	}}
 	policyLoader.Wake = capWaits.Wake
 	begin.Go(func() { policyLoader.Watch(ctx, 30*time.Second) })
-	begin.Go(func() { factoryd.SweepLoop(ctx, store, time.Minute) })
+	begin.Go(func() { projects.SweepLoop(ctx, projectsStore, time.Minute) })
 	monthAlarm := &freeze.MonthAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Config: configSource, Current: policyLoader.Current,
 		Timeline: runner.Timeline(), Metrics: meters, Scrub: scrub}
 	begin.Go(func() { monthAlarm.Loop(ctx, time.Minute) })
@@ -978,7 +980,7 @@ func consoleWriters(store interface {
 	var mu sync.Mutex
 	last := map[string]listed{}
 	return func(ctx context.Context) (string, map[string][]string, error) {
-		own, ok, err := factoryd.OwnProject(ctx, store, ns)
+		own, ok, err := projects.OwnProject(ctx, store, ns)
 		if err != nil || !ok {
 			return "", nil, errors.Join(fmt.Errorf("no project file lists namespace %s", ns), err)
 		}

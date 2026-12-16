@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 // parseRemoval reads remove-project's flags: the project's name and
@@ -35,7 +36,7 @@ func parseRemoval(args []string) (name string, dry bool, err error) {
 
 // removeProject is `factoryd remove-project <name>` (roadmap 272):
 // register's inverse, Registrar.Remove, each step's line on stdout.
-func removeProject(ctx context.Context, args []string, stdout io.Writer, rem *factoryd.Remover) error {
+func removeProject(ctx context.Context, args []string, stdout io.Writer, rem *projects.Remover) error {
 	name, dry, err := parseRemoval(args)
 	if err != nil {
 		return err
@@ -65,11 +66,11 @@ func removeProjectMain(args []string) {
 	if err != nil {
 		log.Fatalf("kube client: %v", err)
 	}
-	rem := &factoryd.Remover{
+	rem := &projects.Remover{
 		Forgejo: &forge.Forgejo{BaseURL: daemonURL("FORGEJO_URL"),
 			BotUser: env("FORGEJO_BOT_USER", "factory-agent"), ProjectsToken: mustSecret("FORGEJO_PROJECTS_TOKEN")},
 		Kube:  kube,
-		Store: store,
+		Store: &projects.Store{PGStore: store},
 		OpenBao: &openbao.Client{BaseURL: daemonURL("OPENBAO_URL"), AuthRole: "factoryd",
 			TokenFile: openbao.TokenPath, HTTP: &http.Client{Timeout: 15 * time.Second}},
 		LiteLLM:      &factoryd.LiteLLMAdmin{BaseURL: daemonURL("LITELLM_URL"), MasterKey: mustSecret("LITELLM_MASTER_KEY")},

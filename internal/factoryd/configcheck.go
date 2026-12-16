@@ -20,10 +20,17 @@ func CheckTree(files map[string][]byte, ladder []string) (policy.Tree, error) {
 	if err != nil {
 		return policy.Tree{}, err
 	}
-	if err := errors.Join(fitsLadder(tree, ladder), fitsProfiles(tree)); err != nil {
+	if err := CheckParsedTree(tree, ladder); err != nil {
 		return policy.Tree{}, err
 	}
 	return tree, nil
+}
+
+// CheckParsedTree is CheckTree's judgement of a tree already parsed: every
+// class a track names allows every model of the ladder, and every
+// project's steps fit their profiles.
+func CheckParsedTree(tree policy.Tree, ladder []string) error {
+	return errors.Join(fitsLadder(tree, ladder), fitsProfiles(tree))
 }
 
 // fitsProfiles holds every project's steps against the profiles, one line
@@ -55,4 +62,25 @@ func CheckChange(files, changes map[string][]byte, ladder []string) error {
 	}
 	_, err := CheckTree(tree, ladder)
 	return err
+}
+
+// fitsLadder holds every class a track of any process names against the
+// ladder, one line per class and missing model.
+func fitsLadder(t policy.Tree, ladder []string) error {
+	var errs []error
+	seen := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(t.Processes)) {
+		for _, track := range policy.TrackNames {
+			tr, ok := t.Processes[name].Tracks.Track(track)
+			for _, m := range ladder {
+				if !ok || tr.Class == "" || seen[tr.Class+" "+m] || t.Document.AllowsModel([]string{tr.Class}, m) {
+					continue
+				}
+				seen[tr.Class+" "+m] = true
+				errs = append(errs, fmt.Errorf("%s: capability class %q does not allow the ladder model %q (track %s of %s starts it)",
+					policy.FilePolicy, tr.Class, m, track, policy.ProcessFile(name)))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
