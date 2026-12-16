@@ -39,6 +39,7 @@ var upstreamSecondHops = map[string]string{
 	"cdn.factory.talos.dev":                                                        "where factory.talos.dev redirects a blob",
 	"release-assets.githubusercontent.com":                                         "where github.com redirects a release download",
 	"dl.google.com":                                                                "where go.dev redirects a Go tarball (seen 2026-11-25)",
+	"*.ftp.acc.umu.se":                                                             "where cloud.debian.org redirects a cloud image (laotzu seen 2026-12-17)",
 }
 
 // podEgressFor is whether the DNS rule of policy, the pod's, resolves host

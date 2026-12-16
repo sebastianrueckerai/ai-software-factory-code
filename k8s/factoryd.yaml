@@ -644,9 +644,18 @@ spec:
         - name: CI_BUILD_VM_SOURCES
           valueFrom: {configMapKeyRef: {name: cluster-facts, key: node_public_ips}}
         # the base's build machines for pull requests' image builds:
-        # hetzner or none
+        # hetzner, local or none
         - name: CI_BUILD_MACHINES
           valueFrom: {configMapKeyRef: {name: cluster-facts, key: build_machines}}
+        # read on local only: the local base's build-machine agent on its
+        # container's bridge, its token, and the nodes' addresses there,
+        # the only sources a build VM admits
+        - name: CI_LOCAL_BUILD_MACHINES_URL
+          value: http://10.0.1.1:8780/v1
+        - name: CI_LOCAL_BUILD_MACHINES_TOKEN
+          valueFrom: {secretKeyRef: {name: local-build-machines, key: token, optional: true}}
+        - name: CI_LOCAL_BUILD_VM_SOURCES
+          value: 10.0.1.10,10.0.1.11,10.0.1.12
         # factory-merge: merge whitelist of main only; the workflow's Merge
         - name: FORGEJO_MERGE_TOKEN
           valueFrom: {secretKeyRef: {name: forgejo-merge, key: token}}
@@ -982,6 +991,11 @@ spec:
     - matchName: api.hetzner.cloud
     toPorts:
     - ports: [{port: "443", protocol: TCP}]
+  # the local base's build-machine agent (CI_LOCAL_BUILD_MACHINES_URL);
+  # nothing listens there on the rented base
+  - toCIDR: [10.0.1.1/32]
+    toPorts:
+    - ports: [{port: "8780", protocol: TCP}]
   # GitHub: registration's probe of an import's source, and the exports of
   # mode pull_requests, git over HTTPS and the REST API with the export's
   # token

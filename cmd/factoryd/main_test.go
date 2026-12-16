@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloudtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -347,5 +348,25 @@ func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 	}
 	if rec.deleteErr != "" {
 		t.Fatalf("the sweep deleted on a dead context: %s", rec.deleteErr)
+	}
+}
+
+// On local the build VMs' provider is the agent at CI_LOCAL_BUILD_MACHINES_URL
+// with its own token, one VM at a time of type and location local, and the
+// firewalls admit CI_LOCAL_BUILD_VM_SOURCES.
+func TestLocalBuildMachinesAreTheAgentAtItsURL(t *testing.T) {
+	agent := hcloudtest.New(t)
+	t.Setenv("CI_LOCAL_BUILD_MACHINES_URL", agent.URL)
+	t.Setenv("CI_LOCAL_BUILD_VM_SOURCES", "10.0.1.10,10.0.1.11,10.0.1.12")
+	provider, sources, cfg := buildMachines("local", hcloud.New("the Hetzner CI project's token"),
+		map[string]string{"CI_LOCAL_BUILD_MACHINES_TOKEN": hcloudtest.Token})
+	if _, err := provider.Servers(t.Context(), "factory=ci"); err != nil {
+		t.Fatalf("list the agent's servers: %v", err)
+	}
+	if calls := agent.Calls(); !slices.Equal(calls, []string{"GET /servers"}) {
+		t.Errorf("the agent saw %q, want the one list", calls)
+	}
+	if sources != "10.0.1.10,10.0.1.11,10.0.1.12" || cfg.Max != 1 || cfg.ServerType != "local" || !slices.Equal(cfg.Locations, []string{"local"}) {
+		t.Errorf("sources %q, config %+v: want the nodes' bridge addresses and one VM of type and location local", sources, cfg)
 	}
 }

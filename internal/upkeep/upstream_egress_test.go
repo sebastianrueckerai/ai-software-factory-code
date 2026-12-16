@@ -27,6 +27,7 @@ const upstreamWrittenPolicy = `{
        {"matchName": "github.com"}, {"matchName": "release-assets.githubusercontent.com"},
        {"matchName": "raw.githubusercontent.com"}, {"matchName": "go.dev"}, {"matchName": "dl.google.com"},
        {"matchName": "nodejs.org"}, {"matchName": "www.postgresql.org"},
+       {"matchName": "cloud.debian.org"}, {"matchPattern": "*.ftp.acc.umu.se"},
        {"matchName": "proxy.golang.org"}, {"matchName": "registry.npmjs.org"}],
      "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]},
     {"toEntities": ["ingress"],
@@ -44,6 +45,7 @@ const upstreamWrittenPolicy = `{
          {"matchName": "github.com"}, {"matchName": "release-assets.githubusercontent.com"},
          {"matchName": "raw.githubusercontent.com"}, {"matchName": "go.dev"}, {"matchName": "dl.google.com"},
          {"matchName": "nodejs.org"}, {"matchName": "www.postgresql.org"},
+         {"matchName": "cloud.debian.org"}, {"matchPattern": "*.ftp.acc.umu.se"},
          {"matchName": "proxy.golang.org"}, {"matchName": "registry.npmjs.org"},
          {"matchName": "store.example"}]}}]}
   ]

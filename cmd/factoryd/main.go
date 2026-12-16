@@ -270,30 +270,26 @@ func main() {
 	var ciCollector *cloudres.Collector
 	var ciSweep ciSweeper
 	switch machines := mustEnv("CI_BUILD_MACHINES"); machines {
-	case "hetzner":
+	case "hetzner", "local":
+		provider, sources, cfg := buildMachines(machines, hetznerCI, secrets)
 		cloudRegistry := store.CloudResources()
-		nodeIPs, err := cloudres.IPv4Sources(strings.Split(mustEnv("CI_BUILD_VM_SOURCES"), ","))
+		nodeIPs, err := cloudres.IPv4Sources(strings.Split(sources, ","))
 		if err != nil {
-			log.Fatalf("CI_BUILD_VM_SOURCES: %v", err)
+			log.Fatalf("build vm sources: %v", err)
 		}
-		ciCollector = &cloudres.Collector{Project: "ci", Registry: cloudRegistry, Provider: hetznerCI,
+		ciCollector = &cloudres.Collector{Project: "ci", Registry: cloudRegistry, Provider: provider,
 			OwnerDone: factoryd.CIOwnerDone(kubeClient), NodeIPs: nodeIPs, ReleaseAttempts: 1}
-		buildVMs, err = factoryd.NewBuildVMs(factoryd.BuildVMConfig{
-			Max:            envInt("CI_BUILD_VMS_MAX", 2),
-			ServerType:     env("CI_BUILD_VM_TYPE", ""),
-			AllowedSources: nodeIPs,
-			Lease:          ciJobTimeout + 15*time.Minute,
-			Metrics:        meters,
-		}, hetznerCI, cloudRegistry, ciCollector)
+		cfg.AllowedSources, cfg.Lease, cfg.Metrics = nodeIPs, ciJobTimeout+15*time.Minute, meters
+		buildVMs, err = factoryd.NewBuildVMs(cfg, provider, cloudRegistry, ciCollector)
 		if err != nil {
 			log.Fatalf("build vms: %v", err)
 		}
 		ciCollector.Deleted = buildVMs.Deleted
-		ciSweep = hetznerCI
+		ciSweep = provider
 	case "none":
 		log.Printf("ci: this base has no build machines: a pull request's image-build builds nothing, main's image jobs build every image")
 	default:
-		log.Fatalf("CI_BUILD_MACHINES %q: want hetzner or none", machines)
+		log.Fatalf("CI_BUILD_MACHINES %q: want hetzner, local or none", machines)
 	}
 
 	var temporal client.Client
@@ -929,6 +925,26 @@ type workerStopper interface {
 // workReleaser is the work lock's shutdown slice; *factoryd.WorkLock.
 type workReleaser interface {
 	Release() error
+}
+
+// buildMachines is the provider of the base's build VMs, the sources
+// their firewalls admit (the nodes' addresses, which the collector also
+// refuses to touch) and their size. hetzner is the Hetzner CI project;
+// local is the local base's agent, which answers the same API with one
+// throwaway VM at a time on its own bridge, at no price.
+func buildMachines(machines string, hetznerCI *hcloud.Client, secrets map[string]string) (*hcloud.Client, string, factoryd.BuildVMConfig) {
+	if machines == "hetzner" {
+		return hetznerCI, mustEnv("CI_BUILD_VM_SOURCES"),
+			factoryd.BuildVMConfig{Max: envInt("CI_BUILD_VMS_MAX", 2), ServerType: env("CI_BUILD_VM_TYPE", "")}
+	}
+	token := secrets["CI_LOCAL_BUILD_MACHINES_TOKEN"]
+	if token == "" {
+		log.Fatal("CI_BUILD_MACHINES local: CI_LOCAL_BUILD_MACHINES_TOKEN is required")
+	}
+	agent := hcloud.New(token)
+	agent.BaseURL = mustURL("CI_LOCAL_BUILD_MACHINES_URL")
+	return agent, mustEnv("CI_LOCAL_BUILD_VM_SOURCES"),
+		factoryd.BuildVMConfig{Max: 1, ServerType: "local", Locations: []string{"local"}}
 }
 
 // ciSweeper is the CI sweep's provider slice; factoryd.CISweepProvider,
