@@ -1,6 +1,8 @@
 package factoryd
 
 import (
+	"testing/fstest"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -89,3 +91,39 @@ func init() {
 		"factoryd: 12 minutes of agent time are left. Wrap up: commit what works and end with your last message.")
 	prompts.RegisterStep("workflow-warning", nil, worker.WorkflowDirMessage(".forgejo", ".forgejo/workflows/ci.yml"))
 }
+
+// agentDocPlan is the fixture plan the delta, hold-out and prover
+// captures share.
+func agentDocPlan() Plan {
+	return Plan{
+		Spec:    &Spec{Outcome: "The counter counts every row the query returns, skipped ones included."},
+		Summary: "One card fixes the counter; one criterion proves it.",
+		Criteria: []PlanCriterion{{
+			ID: "c1", Kind: "test", Claim: "the counter counts a row the query skips",
+			Inputs: "the fixture table with one skipped row", Expected: "a count of 1",
+		}},
+		Cards: []PlanCard{{
+			Key: "f1", Role: kernel.RoleFeature, Title: "Fix the counter", Brief: "Count skipped rows.",
+			Directories: []string{"internal/foo"},
+		}},
+	}
+}
+
+// agentDocLoopAgents is the fixture repository's AGENTS.md: the rules the
+// harness reads off the working tree into the system prompt. Fixture
+// words, read the way the real ones are.
+const agentDocLoopAgents = `Rules of this repository:
+
+- Go code is formatted with gofmt and vetted with go vet; a change that
+  fails either is not done.
+- Every behaviour change carries a test that failed first.
+- Keep commits small; the factory pushes them as they are.
+`
+
+// agentDocLoopMap is the repository map the map step's session starts
+// from: the worker's map of the fixture repository's root.
+var agentDocLoopMap = worker.RepoMap(fstest.MapFS{
+	"AGENTS.md":           {Data: []byte(agentDocLoopAgents)},
+	"go.mod":              {Data: []byte("module fixture.example/project\n")},
+	"internal/store/a.go": {Data: []byte("// Package store keeps the counter's rows.\npackage store\n")},
+}, []string{"."})

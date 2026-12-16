@@ -379,23 +379,6 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 	})
 }
 
-// agentDocPlan is the fixture plan the delta, hold-out and prover
-// captures share.
-func agentDocPlan() Plan {
-	return Plan{
-		Spec:    &Spec{Outcome: "The counter counts every row the query returns, skipped ones included."},
-		Summary: "One card fixes the counter; one criterion proves it.",
-		Criteria: []PlanCriterion{{
-			ID: "c1", Kind: "test", Claim: "the counter counts a row the query skips",
-			Inputs: "the fixture table with one skipped row", Expected: "a count of 1",
-		}},
-		Cards: []PlanCard{{
-			Key: "f1", Role: kernel.RoleFeature, Title: "Fix the counter", Brief: "Count skipped rows.",
-			Directories: []string{"internal/foo"},
-		}},
-	}
-}
-
 // agentDocJudgement drives the judgement call (judgementCall) on a
 // judgement criterion and the artifact its proof wrote, through callAll
 // as the gate makes it.

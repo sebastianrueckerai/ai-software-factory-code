@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"testing/fstest"
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
@@ -57,17 +56,6 @@ const agentDocLoopRepo = "fixture/project"
 // is what makes the loop's user turn locatable at all.
 const agentDocLoopTag = "agentdoc1"
 
-// agentDocLoopAgents is the fixture repository's AGENTS.md: the rules the
-// harness reads off the working tree into the system prompt. Fixture
-// words, read the way the real ones are.
-const agentDocLoopAgents = `Rules of this repository:
-
-- Go code is formatted with gofmt and vetted with go vet; a change that
-  fails either is not done.
-- Every behaviour change carries a test that failed first.
-- Keep commits small; the factory pushes them as they are.
-`
-
 // agentDocLoopClass is the policy class the mode's session runs as.
 func agentDocLoopClass(id string) string {
 	switch id {
@@ -80,14 +68,6 @@ func agentDocLoopClass(id string) string {
 	}
 	return "coder"
 }
-
-// agentDocLoopMap is the repository map the map step's session starts
-// from: the worker's map of the fixture repository's root.
-var agentDocLoopMap = worker.RepoMap(fstest.MapFS{
-	"AGENTS.md":           {Data: []byte(agentDocLoopAgents)},
-	"go.mod":              {Data: []byte("module fixture.example/project\n")},
-	"internal/store/a.go": {Data: []byte("// Package store keeps the counter's rows.\npackage store\n")},
-}, []string{"."})
 
 // agentDocLoopPosters is the fixture issue's 21 author answers as the
 // worker's environment carries them: the real envFit cap keeps the newest
