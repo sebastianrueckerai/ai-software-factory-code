@@ -373,3 +373,27 @@ func TestANewerMajorOfALibraryIsNamedAndNotTaken(t *testing.T) {
 		t.Errorf("groups %v, want %v", report.Groups, want)
 	}
 }
+
+// A line of a part outside the cluster holds: the bump never moves it and
+// names it when its maker has newer, a newer release for a file, a newer
+// digest for an image whose tag is no version.
+func TestAHeldLineIsNamedWithItsNewestAndNotMoved(t *testing.T) {
+	pinned, now := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	files := map[string]string{
+		"upstream-images.txt": "docker.io/library/debian:trixie-slim@" + pinned + " bootstrap hold\n",
+		"upstream-files.txt":  "tofu v1.12.6 tofu_1.12.6_linux_amd64.tar.gz https://github.com/opentofu/opentofu/releases/download/v1.12.6/tofu_1.12.6_linux_amd64.tar.gz " + strings.Repeat("c", 64) + " hold\n",
+	}
+	w, _ := newWeb(map[string]answer{
+		hub + "library/debian/tags/list?n=1000":        tagList("trixie", "trixie-slim", "bookworm-slim"),
+		hub + "library/debian/manifests/trixie-slim":   index(now),
+		gh + "opentofu/opentofu/releases?per_page=100": releaseList("v1.14.0-beta1", "v1.13.11", "v1.12.13", "v1.12.6"),
+	})
+	changed, report := Bump(context.Background(), w, files, nil, nil)
+	want := []string{
+		"docker.io/library/debian:trixie-slim held at " + pinned + ", newest " + now,
+		"tofu held at v1.12.6, newest v1.13.11",
+	}
+	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Held, want) {
+		t.Errorf("changed %v, moved %q, held %q; want nothing changed and held %q", changed, report.Moved, report.Held, want)
+	}
+}

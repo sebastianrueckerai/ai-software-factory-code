@@ -56,3 +56,25 @@ cnpg-operator 1.30.2 cnpg-1.30.2.yaml https://github.com/cloudnative-pg/cloudnat
 barman-cloud-plugin v0.16.0 manifest.yaml https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml aee614683892dd4b44ff9f7afaca55254f1c28de17abbaa0552bf2e1228f7155 group barman-cloud
 local-path-provisioner v0.0.38 local-path-storage.yaml https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.38/deploy/local-path-storage.yaml 85003e103b1582ec3e745ed89b3f6d9f92b669c8cab5324b9016014200d23fe8 group local-path-provisioner
 go 1.25.14 go1.25.14.linux-amd64.tar.gz https://go.dev/dl/go1.25.14.linux-amd64.tar.gz a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712 patch
+
+# What runs outside the cluster, on the runbook's machine: OpenTofu, its
+# Hetzner provider and the command-line tools. The update never moves
+# them: each line holds at the version its pin names, so the update's text
+# names a newer release, and a human moves the pin and the line together.
+# The comment above a line names where its pin stands. talosctl and the
+# local base's Talos disk image take the version of the Talos installer
+# line of upstream-images.txt, and kubectl that of group kubernetes there.
+# infra versions.tf (required_providers) and .terraform.lock.hcl, whose zh:
+# hashes hold this sha256
+terraform-provider-hcloud v1.69.0 terraform-provider-hcloud_1.69.0_linux_amd64.zip https://github.com/hetznercloud/terraform-provider-hcloud/releases/download/v1.69.0/terraform-provider-hcloud_1.69.0_linux_amd64.zip cbd1c2040111b595cfa5daa201166560b4988eb0227dd6be17e8ae72a5ff1df0 hold
+# no file of the infra repository names it (versions.tf asks >= 1.9): this
+# line is the version the runbook's machine runs
+tofu v1.12.6 tofu_1.12.6_linux_amd64.tar.gz https://github.com/opentofu/opentofu/releases/download/v1.12.6/tofu_1.12.6_linux_amd64.tar.gz 50a6106fa4de523d09c87af85f3db1dd47535fc005727fdca6852146476b88ec hold
+# infra README.md (flux bootstrap, pinned) and
+# clusters/sf/flux-system/gotk-components.yaml (Flux Version)
+flux v2.9.5 flux_2.9.5_linux_amd64.tar.gz https://github.com/fluxcd/flux2/releases/download/v2.9.5/flux_2.9.5_linux_amd64.tar.gz b853df82adfd7736f580692f9f734473d571606307139f8fd20c2a80dd1ff473 hold
+# no file of the infra repository names it: this line is the version the
+# runbook's machine runs. Helm's GitHub release carries only the
+# signatures of its downloads, which get.helm.sh serves outside every
+# egress list, so the line pins the linux amd64 tarball's signature.
+helm v3.18.4 helm-v3.18.4-linux-amd64.tar.gz.asc https://github.com/helm/helm/releases/download/v3.18.4/helm-v3.18.4-linux-amd64.tar.gz.asc d6d3afd6ade68b32faa19f5e5b0bd0b32cddb21d5cd624d565f9323d5dca0813 hold

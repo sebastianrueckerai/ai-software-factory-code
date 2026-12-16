@@ -239,12 +239,20 @@ decide which unit lands, and no model works on the update:
   `go-modules` tarball of the new go.sum, which the copy before the checks
   makes. A held line is
   looked up like any other and never moved: the text names it as `held at X,
-  newest Y` when a newer version exists, names a failed lookup, and only
+  newest Y` when a newer version exists, or for an image whose tag is no
+  version (`trixie-slim`) a newer digest, names a failed lookup, and only
   counts the held lines with nothing newer. The lines of the parts that the
   cluster does not follow by itself (Talos, Kubernetes, Cilium, Flux, the
   Forgejo runner with its docker-in-docker and job image) hold at the
   version the cluster runs, so that text is the reminder that an upgrade by
-  hand is due, and the upgrade moves the line. An image's digest is
+  hand is due, and the upgrade moves the line. The parts that run outside
+  the cluster, on the runbook's machine, hold the same way: OpenTofu, its
+  Hetzner provider, the flux and helm CLIs (`upstream-files.txt`) and the
+  Debian image of the local base's images (`upstream-images.txt`); talosctl
+  and the local base's Talos disk image take the Talos installer line's
+  version, kubectl group kubernetes'. The comment above each of these lines
+  names the infra file that holds its pin, or says that the line is the
+  pin. An image's digest is
   its linux/amd64 manifest's; a file's sha256 is the program's hash of its
   own download, made only when its version moves, since the store keeps a
   version's first upload. The program keeps every place in step: the list lines,

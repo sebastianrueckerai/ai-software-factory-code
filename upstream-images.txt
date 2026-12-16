@@ -113,6 +113,11 @@ quay.io/cilium/cilium:v1.20.0@sha256:9a9fc73bb594bf2497955a481996c7a4ad146ee2e14
 quay.io/cilium/cilium-envoy:v1.37.5-1782911245-7cffc778c923f68a77954a53b1a98d6b5353f004@sha256:070017873c423cf294b094eef9794f3670cac8df1872bd30a98f142dd6897e18 bootstrap hold
 quay.io/cilium/operator-generic:v1.20.0@sha256:79e630e3f5e2344a2c352d341a619c1cb7fbe874cadcfe244edf032d62d037c2 bootstrap hold group cilium
 
+# the local base's nodes and tools images (infra bases/local/Dockerfile and
+# Dockerfile.tools), built on the runbook's machine from Docker Hub: the
+# update never moves it, and its text names a newer digest
+docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d bootstrap hold
+
 # Forgejo's path, referenced at the upstream
 code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:020d7e5ed6228f147c9681a9c4a3bff485a07c59108e4731a2e94672f0f2202a bootstrap
 ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@sha256:7172ea6acc90b0af204e513ee7b5f05fb04a44dcf96a8666655de88511758d7f bootstrap group cnpg

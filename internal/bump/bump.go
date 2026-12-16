@@ -586,14 +586,15 @@ func (p *pass) download(u, sum, own string, l line, key string) (download, error
 }
 
 // held looks held member m up, as the bump looks up any line, and leaves
-// it as it is. The text names it when its maker has a newer version or
+// it as it is. The text names it when its maker has a newer version, or
+// for an image whose tag is no version (trixie-slim) a newer digest, or
 // when the lookup fails, and only counts it otherwise.
 func (p *pass) held(m member) {
 	var (
-		src       source
-		name, tag string
-		release   = true
-		find      bool
+		src               source
+		name, tag, digest string
+		release           = true
+		find              bool
 	)
 	switch {
 	case m.file != nil:
@@ -605,10 +606,10 @@ func (p *pass) held(m member) {
 		name, _, _ = strings.Cut(m.img.Ref, "@")
 		src, tag, find = fileSource(name)
 	default:
-		n, t, _, ok := splitImage(m.img.Ref)
+		n, t, d, ok := splitImage(m.img.Ref)
 		name = m.img.Ref
 		if ok {
-			src, name, tag, release, find = imageSource(n), n, t, false, true
+			src, name, tag, digest, release, find = imageSource(n), n, t, d, false, true
 		}
 	}
 	line := strings.TrimSpace(name + " " + tag)
@@ -622,6 +623,17 @@ func (p *pass) held(m member) {
 		case newest != tag:
 			p.report.Held = append(p.report.Held, fmt.Sprintf("%s held at %s, newest %s", name, tag, newest))
 			return
+		}
+		if _, ok := parseVersion(tag, release); !ok && digest != "" {
+			now, err := amd64Digest(p.ctx, p.w, name, tag)
+			switch {
+			case err != nil:
+				p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
+				return
+			case now != digest:
+				p.report.Held = append(p.report.Held, fmt.Sprintf("%s:%s held at %s, newest %s", name, tag, digest, now))
+				return
+			}
 		}
 	}
 	p.report.HeldKept++
