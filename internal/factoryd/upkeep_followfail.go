@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -150,7 +151,7 @@ func (r *upkeep) FollowReturn(ctx context.Context, in FollowMoveInput, landed Fo
 	if why != "" {
 		return FollowReturned{PR: state.Number, Why: why}, nil
 	}
-	if why, err := r.followChain(ctx, repo, FollowLanded{Commit: state.MergeCommit, At: r.Clock()}); err != nil || why != "" {
+	if why, err := r.followChain(ctx, repo, FollowLanded{Commit: state.MergeCommit, At: time.Now()}); err != nil || why != "" {
 		return FollowReturned{PR: state.Number, Why: "the revert merged as " + textutil.ShortSHA(state.MergeCommit) + ", and " + why}, err
 	}
 	r.followStep(ctx, repo, in, "the return held: the chain is green on "+textutil.ShortSHA(state.MergeCommit)+".")

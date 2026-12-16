@@ -248,7 +248,7 @@ func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *digest
 	case next != nil:
 		end, outcome = next.start, "no end"
 	default:
-		end, outcome = r.Clock(), "running"
+		end, outcome = time.Now(), "running"
 	}
 	w, err := r.store.SpendAndCallsBetween(ctx, taskID, s.start, end)
 	if err != nil {

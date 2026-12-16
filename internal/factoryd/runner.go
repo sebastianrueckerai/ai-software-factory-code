@@ -188,9 +188,6 @@ type runnerBase struct {
 	gateQueue []string
 	testRuns  []string
 	gateRun   string
-	// criteriaGate replaces GateCriteria in the criteria gate pass; a
-	// test scripts it
-	criteriaGate func(ctx context.Context, taskID string, pr int64, commit, checked string) (CriteriaResult, error)
 	// endpointWait bounds how long the worker's message endpoint is given
 	// to come up for a brief, record or proofs list delivery; a test
 	// shortens it
@@ -211,7 +208,6 @@ type runnerBase struct {
 	deathWait    time.Duration // deathWait; a test shortens it
 	ciDeathWait  time.Duration // ciRecordWait; a test shortens it
 	ciDeathPoll  time.Duration // ciRecordPoll; a test shortens it
-	tick         time.Duration // the supervision tick; a test sets it
 	// startPoll is how often a pod's start is read, startWait how long a
 	// pod may stay Pending (sessionStartWait), configGrace how long a
 	// container may wait with a configuration error (configErrorGrace);
@@ -223,8 +219,6 @@ type runnerBase struct {
 	rooms roomQueue
 	// workerPort replaces harness.MessagePort in tests
 	workerPort int
-	// newOwner names a RunSession attempt (LiveSession.Owner); nil: random
-	newOwner func() string
 
 	liveMu  sync.Mutex
 	live    map[string]*liveSession // by task: its running session
@@ -257,9 +251,6 @@ type runnerBase struct {
 	caseLocks, cardLocks sync.Map
 	// rungs counts the rung 1 conversations running in the background
 	rungs sync.WaitGroup
-	// launchRung1, when set, takes the place of the goroutine that runs a
-	// rung 1 conversation: the replay harness runs it where it chooses.
-	launchRung1 func(run func())
 	// retryLocks holds a *sync.Mutex by task id, so RetryCard files a
 	// failed card's replacement once at a time, however many presses
 	// race it (one factoryd replica)
@@ -268,10 +259,6 @@ type runnerBase struct {
 	// for information and the minute pass ask it once between them (one
 	// factoryd replica)
 	requestLocks sync.Map
-	// now and sleep are the runner's clock (clock, pause); nil is the
-	// wall clock
-	now   func() time.Time
-	sleep func(ctx context.Context, d time.Duration) error
 
 	// Routines keeps the routines' runs, and reads the project a run files
 	// on (roadmap 267). TemplatePass runs the template pass over
@@ -2103,9 +2090,6 @@ func (r *session) costState(ctx context.Context, t kernel.Task, reserve float64)
 }
 
 func (r *session) ownerID() string {
-	if r.newOwner != nil {
-		return r.newOwner()
-	}
 	return rand.Text()[:8]
 }
 
@@ -2544,7 +2528,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 	case evidenceLineTool, evidenceAbsentTool, evidenceTextAbsentTool, evidencePathsTool:
 		return p.post(ctx, name, args)
 	case "cluster_facts":
-		out, err := cardClusterFacts(ctx, p.r.clusterFacts(), p.taskID, p.ask.ParentSession, args, p.r.Clock())
+		out, err := cardClusterFacts(ctx, p.r.clusterFacts(), p.taskID, p.ask.ParentSession, args, time.Now())
 		if err != nil {
 			return "", false, err
 		}
@@ -3229,9 +3213,6 @@ func (r *session) repoURL(repo kernel.Repo) string {
 // supervisionTick is the session loop's period: a third of the session's
 // stall time c, between a second and 15.
 func (r *session) supervisionTick(c SupervisorConfig) time.Duration {
-	if r.tick > 0 {
-		return r.tick
-	}
 	t := c.NoProgressAfter / 3
 	if t < time.Second {
 		t = time.Second

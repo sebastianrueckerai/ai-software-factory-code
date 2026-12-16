@@ -2103,11 +2103,11 @@ func (r *roll) AwaitRollout(ctx context.Context, taskID string, pr int64, bound 
 	if err != nil {
 		return RolloutResult{}, err
 	}
-	until := r.Clock().Add(bound)
+	until := time.Now().Add(bound)
 	for {
 		confirmed, names, err := r.rolloutConfirmed(ctx, repo, pr)
 		if err != nil {
-			if !r.Clock().Before(until) {
+			if !time.Now().Before(until) {
 				return RolloutResult{}, err
 			}
 			log.Printf("roll %s: rollout: %v", taskID, err)
@@ -2115,7 +2115,7 @@ func (r *roll) AwaitRollout(ctx context.Context, taskID string, pr int64, bound 
 			slices.Sort(names)
 			return RolloutResult{Confirmed: true, Live: names}, nil
 		}
-		now := r.Clock()
+		now := time.Now()
 		if !now.Before(until) {
 			return RolloutResult{}, nil
 		}

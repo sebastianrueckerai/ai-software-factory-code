@@ -460,7 +460,7 @@ func (r *upkeep) BumpReport(ctx context.Context, in RoutineRunInput, rep BumpRep
 		outcome = "done"
 	}
 	note := rep.note()
-	ended, err := r.Routines.EndBumpRun(ctx, in.Project, in.Routine, rep.Run, outcome, note, rep.Card.TaskID, rep.Card.Issue, rep.SpentEUR, rep.drops(r.Clock()))
+	ended, err := r.Routines.EndBumpRun(ctx, in.Project, in.Routine, rep.Run, outcome, note, rep.Card.TaskID, rep.Card.Issue, rep.SpentEUR, rep.drops(time.Now()))
 	if err != nil || !ended {
 		return err
 	}

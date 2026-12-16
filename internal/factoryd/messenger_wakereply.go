@@ -3,6 +3,7 @@ package factoryd
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -45,7 +46,7 @@ func (r *messenger) OpenWakeReply(ctx context.Context, taskID, key, text string)
 }
 
 func (r *messenger) startRead(ctx context.Context, t kernel.Task, caseID int64) error {
-	due := r.Clock().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
+	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
 	_, err := r.store.StartRungStep(ctx, CaseStep{CaseID: caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: StepInProgress, DueAt: &due})
 	return err
 }

@@ -513,7 +513,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			if newest == nil {
 				return nil
 			}
-			w, err := r.store.SpendAndCallsBetween(ctx, t.ID, newest.start, cmp.Or(newest.end, r.Clock()))
+			w, err := r.store.SpendAndCallsBetween(ctx, t.ID, newest.start, cmp.Or(newest.end, time.Now()))
 			f.LastSession.CostEUR, f.LastSession.NotRun = w.EUR, notRunOf(newest, w)
 			return err
 		}},
@@ -695,7 +695,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			return nil
 		}},
 		{"pool", func() error {
-			drawn, err := r.store.PoolDrawn(ctx, t.Repository, r.Clock())
+			drawn, err := r.store.PoolDrawn(ctx, t.Repository, time.Now())
 			if err == nil {
 				f.PoolLeft = esc.Pool.Minus(drawn)
 			}
@@ -773,7 +773,7 @@ func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t kernel.Task
 	floor, err := r.Funding(ctx, t.ID, m)
 	if d := floor.Decision; d != "" && err == nil {
 		_, state, _ := strings.Cut(floor.Why, "\n")
-		f.CapTurn = CapTurn(d, r.Clock())
+		f.CapTurn = CapTurn(d, time.Now())
 		f.CapWait, _, _ = strings.Cut(CapWaitReason(d, capFloor(d), state, f.CapTurn), "\n")
 		f.CapDecision = d
 	}
@@ -783,7 +783,7 @@ func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t kernel.Task
 // monthFacts sets f's MonthLeftEUR from the headroom the gateway admits
 // card t's calls against under v.
 func (r *ladder) monthFacts(ctx context.Context, v policy.Version, t kernel.Task, f *CaseFacts) error {
-	_, free, err := r.store.Free(ctx, capsRequest(v, t), r.Clock())
+	_, free, err := r.store.Free(ctx, capsRequest(v, t), time.Now())
 	if err == nil {
 		f.MonthLeftEUR = min(free.Project, free.Month)
 	}
@@ -1181,7 +1181,7 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 	if t.Status != "running" || t.Gate != GateProvider || !read {
 		return "", "", nil // an unread timeline is actRefusal's to name
 	}
-	due, now := refused.Time.Add(refused.backoff()), r.Clock()
+	due, now := refused.Time.Add(refused.backoff()), time.Now()
 	switch {
 	case refused.Time.IsZero():
 		return "", "the card waits on the provider, but its timeline records no provider refusal, so retry cannot tell a freeze from the ladder's backoff: " +

@@ -164,7 +164,7 @@ func (r *gates) unfunded(ctx context.Context, taskID, model, purpose string, cal
 	if alias == policy.Premium {
 		req.PremiumEUR = r.cfg.Policy().Document.Budget.PremiumMonthEUR
 	}
-	own, free, err := r.store.Free(ctx, req, r.Clock())
+	own, free, err := r.store.Free(ctx, req, time.Now())
 	if err != nil {
 		return "", err
 	}

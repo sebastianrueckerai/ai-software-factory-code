@@ -321,7 +321,7 @@ func (r *digest) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 	for i := range steps {
 		steps[i].N, steps[i].Offset, steps[i].Count = i+1, steps[i].At.Sub(steps[0].At), 1
 	}
-	d := CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), caseSteps: rows.caseSteps, at: r.Clock(), cases: rows.cases, passedBy: rows.passedBy,
+	d := CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), caseSteps: rows.caseSteps, at: time.Now(), cases: rows.cases, passedBy: rows.passedBy,
 		issueCloses: finishClosesIssue(t, t.Status, mergedBefore(rows.events)),
 		issueClosed: slices.ContainsFunc(rows.events, func(e kernel.Event) bool { return e.Kind == kernel.EventIssueClosed }), judged: rows.judged}
 	newest := newestLine(rows.timeline, "")
@@ -374,7 +374,7 @@ func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.
 			h.Plan, h.PlanName = int(p.IssueNumber), p.PlanName
 		}
 	}
-	own, _, err := r.store.Free(ctx, policy.HoldRequest{TaskID: t.ID, ProjectEUR: math.Inf(1)}, r.Clock())
+	own, _, err := r.store.Free(ctx, policy.HoldRequest{TaskID: t.ID, ProjectEUR: math.Inf(1)}, time.Now())
 	if err != nil {
 		return DigestHead{}, err
 	}

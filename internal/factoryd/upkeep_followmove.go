@@ -314,7 +314,7 @@ func (r *upkeep) FollowLand(ctx context.Context, in FollowMoveInput) (FollowLand
 		return FollowLanded{}, err
 	case pr.Merged:
 		r.followStep(ctx, repo, in, "merged as "+textutil.ShortSHA(pr.MergeCommit)+".")
-		return FollowLanded{Commit: pr.MergeCommit, At: r.Clock(), Down: down}, nil
+		return FollowLanded{Commit: pr.MergeCommit, At: time.Now(), Down: down}, nil
 	case why == "":
 		why = fmt.Sprintf("pull request #%d was closed without a merge", in.PR)
 	}
@@ -352,10 +352,10 @@ func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed Fol
 		answer = "the dependencies that answered before the merge answer (" + strings.Join(landed.Down, ", ") + " did not answer before it either, which is no fault of the move)"
 	}
 	r.followStep(ctx, repo, in, answer+" and the small model class answers.")
-	until := r.Clock().Add(rolloutSettle)
-	for r.Clock().Before(until) {
+	until := time.Now().Add(rolloutSettle)
+	for time.Now().Before(until) {
 		activity.RecordHeartbeat(ctx)
-		if err := r.pause(ctx, min(rollPoll, until.Sub(r.Clock()))); err != nil {
+		if err := r.pause(ctx, min(rollPoll, until.Sub(time.Now()))); err != nil {
 			return FollowVerdict{}, err
 		}
 	}
@@ -466,7 +466,7 @@ func (r *upkeep) followChain(ctx context.Context, repo kernel.Repo, landed Follo
 		case readErr == nil && red != "":
 			return red, nil
 		}
-		now := r.Clock()
+		now := time.Now()
 		if !now.Before(until) {
 			if readErr != nil {
 				return "", readErr
@@ -492,7 +492,7 @@ func (r *upkeep) followModelAnswers(ctx context.Context, in FollowMoveInput) err
 	if err != nil || !ok {
 		return errors.Join(err, fmt.Errorf("no project %s", in.Project))
 	}
-	task, err := r.store.EnsureChatTask(ctx, p.Name, p.Repository, v.Document.ChatOf(v.Projects[p.Name]).MonthlyEUR, r.Clock())
+	task, err := r.store.EnsureChatTask(ctx, p.Name, p.Repository, v.Document.ChatOf(v.Projects[p.Name]).MonthlyEUR, time.Now())
 	if err != nil {
 		return err
 	}
@@ -548,7 +548,7 @@ func (r *upkeep) FollowEnd(ctx context.Context, in FollowMoveInput, e FollowEndi
 	if e.Outcome != "done" {
 		return nil
 	}
-	return r.cfg.Workflows.StartRoutineRun(ctx, RoutineRunInput{Project: in.Project, Routine: in.Routine, Trigger: TriggerRunNow, Due: r.Clock()})
+	return r.cfg.Workflows.StartRoutineRun(ctx, RoutineRunInput{Project: in.Project, Routine: in.Routine, Trigger: TriggerRunNow, Due: time.Now()})
 }
 
 // FollowAsk files the card that asks a human to merge the move's pull

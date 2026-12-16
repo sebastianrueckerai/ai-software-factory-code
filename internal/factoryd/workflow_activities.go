@@ -722,7 +722,7 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (Funding, erro
 		return Funding{Why: n.unread, Unread: n.unread != ""}, err
 	}
 	req, need := n.req, n.eur
-	own, free, err := r.store.Free(ctx, req, r.Clock())
+	own, free, err := r.store.Free(ctx, req, time.Now())
 	if err != nil {
 		return Funding{}, err
 	}
@@ -929,7 +929,7 @@ func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 		v := r.cfg.Policy()
 		var reset *policy.CapReset
 		var err error
-		if settles := v.ActivatedAt.Add(gateway.PolicyTTL); r.Clock().Before(settles) {
+		if settles := v.ActivatedAt.Add(gateway.PolicyTTL); time.Now().Before(settles) {
 			return CapResumed{Settles: settles}, nil
 		} else if !in.RefusedAt.IsZero() && !in.RefusedAt.Before(settles) {
 			// a reset changes no version, yet restarts the count the
@@ -970,7 +970,7 @@ func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 			}
 		}
 		if reset != nil && f.Why == "" {
-			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.name, said.Say(reset.At, resetLayout(reset.At, r.Clock())), reset.Login)
+			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.name, said.Say(reset.At, resetLayout(reset.At, time.Now())), reset.Login)
 		}
 	}
 	return CapResumed{Resume: true, Why: why, Moments: said}, nil
@@ -1011,7 +1011,7 @@ func (r *flow) newestReset(ctx context.Context, taskID, cap string) (*policy.Cap
 		}
 		repository = task.Repository
 	}
-	return r.store.NewestCapReset(ctx, cap, repository, r.Clock())
+	return r.store.NewestCapReset(ctx, cap, repository, time.Now())
 }
 
 // RunSession is one attempt: a fresh namespace with this session's own

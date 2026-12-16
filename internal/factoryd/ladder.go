@@ -199,7 +199,7 @@ func init() {
 					decision = d
 				}
 			}
-			lift, err := r.capLift(ctx, CapCheck{TaskID: c.TaskID, Model: model, Decision: decision, Turned: !r.Clock().Before(CapTurn(decision, c.OpenedAt))})
+			lift, err := r.capLift(ctx, CapCheck{TaskID: c.TaskID, Model: model, Decision: decision, Turned: !time.Now().Before(CapTurn(decision, c.OpenedAt))})
 			if err != nil || !lift.Resume {
 				return nil, err
 			}
@@ -219,7 +219,7 @@ func init() {
 				return nil, err
 			}
 			var said kernel.Moments
-			note := "a call on " + model + " answered at " + said.Say(at, resetLayout(at, r.Clock())) + ", so the provider answers again"
+			note := "a call on " + model + " answered at " + said.Say(at, resetLayout(at, time.Now())) + ", so the provider answers again"
 			return rungZeroMay(f, Resolution{Action: ActResume, Note: note, Moments: said})
 		}, Took: func(_ Case, _ CaseFacts, res Resolution) string { return res.Note }},
 		// a card whose pods did not start, or whose sessions the platform
@@ -315,7 +315,7 @@ func (r *ladder) expireCardSteps(ctx context.Context, taskID string) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	now := r.Clock()
+	now := time.Now()
 	var ended []string
 	for _, c := range cases {
 		steps, err := r.store.CaseSteps(ctx, c.ID)
@@ -731,7 +731,7 @@ func (r *ladder) capRefusesJudgment(ctx context.Context, c Case, steps []CaseSte
 	if err != nil || n.unread != "" {
 		return nil, err
 	}
-	_, free, err := r.store.Free(ctx, n.req, r.Clock())
+	_, free, err := r.store.Free(ctx, n.req, time.Now())
 	if err != nil {
 		log.Printf("case %d: the caps of the rungs' call on %s: %s", c.ID, chat.ID, r.scrub(err.Error()))
 		return nil, nil
@@ -787,7 +787,7 @@ func (r *ladder) FileJudgmentCard(ctx context.Context, t kernel.Task, chat kerne
 			return
 		}
 	}
-	now := r.Clock()
+	now := time.Now()
 	spent7, err := r.store.TaskSpendSince(ctx, chat.ID, now.Add(-7*24*time.Hour))
 	if err != nil {
 		log.Printf("task %s: read the chat spend: %s", t.ID, r.scrub(err.Error()))
@@ -899,7 +899,7 @@ func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c Case) (started
 	if spent, err = r.judgmentSpent(ctx, t, c, policy.Big); err != nil || spent != nil {
 		return false, spent, err
 	}
-	due := r.Clock().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
+	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
 	if _, err := r.store.StartRungStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: StepInProgress, DueAt: &due}); err != nil {
 		return false, nil, err
 	}

@@ -412,7 +412,7 @@ func (p *CaseTools) close() {
 // newestRecord is the card's newest session's record.
 func (p *CaseTools) newestRecord(ctx context.Context) ([]byte, error) {
 	p.once.Do(func() {
-		sessions, err := p.r.store.RecentSessions(ctx, p.t.ID, p.r.Clock().Add(time.Minute), 1)
+		sessions, err := p.r.store.RecentSessions(ctx, p.t.ID, time.Now().Add(time.Minute), 1)
 		switch {
 		case err != nil:
 			p.recErr = err
@@ -469,7 +469,7 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		return p.cardStep(ctx, argInt(args["step"]))
 	case "cluster_facts":
 		_, _ = p.newestRecord(ctx) // the newest session's ID stands whether or not its record read
-		return cardClusterFacts(ctx, p.r.clusterFacts(), p.t.ID, p.session, args, p.r.Clock())
+		return cardClusterFacts(ctx, p.r.clusterFacts(), p.t.ID, p.session, args, time.Now())
 	case "gates":
 		events, err := p.r.store.TaskEvents(ctx, p.t.ID, 300)
 		if err != nil {
@@ -748,21 +748,16 @@ func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c Case, limit in
 	if err != nil || slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 1 }) {
 		return false, false, err
 	}
-	due := r.Clock().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
+	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
 	id, atLimit, err := r.store.StartRung1Step(ctx, t.ID, limit, CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: StepInProgress, DueAt: &due})
 	if err != nil || atLimit {
 		return false, atLimit, err
 	}
 	r.rungs.Add(1)
-	run := func() {
+	go func() {
 		defer r.rungs.Done()
 		r.rung1(context.WithoutCancel(ctx), c.ID, id)
-	}
-	if r.launchRung1 != nil {
-		r.launchRung1(run)
-	} else {
-		go run()
-	}
+	}()
 	return true, false, nil
 }
 
@@ -858,7 +853,7 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 // JudgmentTask is the project's chat task of this month, which pays the
 // judgment calls: rung 1's and the check-in moments'.
 func (r *ladder) JudgmentTask(ctx context.Context, t kernel.Task) (kernel.Task, error) {
-	return judgmentTaskOf(ctx, r.store, r.cfg.Policy(), t.Repository, r.Clock())
+	return judgmentTaskOf(ctx, r.store, r.cfg.Policy(), t.Repository, time.Now())
 }
 
 // judgmentTaskOf is the chat task of repository's project for the month of
