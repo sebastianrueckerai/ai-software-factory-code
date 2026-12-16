@@ -99,7 +99,7 @@ type stepEnv struct {
 func newU4Env(t *testing.T) *stepEnv {
 	t.Helper()
 	e := &stepEnv{digestWorld: newDigest(t, 100, nil), kube: kubetest.New(t), window: 100_000,
-		files: map[string]string{"docs/plan.md": stepPlanText, "docs/long.md": stepLong()}}
+		files: map[string]string{"docs/plan.md": stepPlanText, "docs/long.md": stepLong(), "docs/empty.md": "", "docs/logo.png": "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"}}
 	worker := httptest.NewServer(http.HandlerFunc(e.serveWorker))
 	t.Cleanup(worker.Close)
 	gw := httptest.NewServer(http.HandlerFunc(e.serveWindow))

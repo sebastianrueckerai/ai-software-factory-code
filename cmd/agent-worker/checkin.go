@@ -10,7 +10,6 @@ package main
 // grep.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,7 +27,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
@@ -339,21 +337,10 @@ func (c *checkinServe) image(path string) ([]byte, int, error) {
 	return b, http.StatusOK, nil
 }
 
-// text reads the text file at path for a digest: UTF-8 without a NUL
-// byte, not empty. The file's own size is its bound: factoryd asked its
-// size (size) and refused one that takes too many parts before it asks
-// for the bytes.
+// text reads the file at path for a digest: factoryd asked its size first
+// (size) and decides whether its bytes are text.
 func (c *checkinServe) text(path string) ([]byte, int, error) {
-	b, status, err := c.read(path, math.MaxInt32, path+" is a directory: digest one file in it")
-	switch {
-	case err != nil:
-		return nil, status, err
-	case len(b) == 0:
-		return nil, http.StatusBadRequest, fmt.Errorf("%s is empty: there is nothing to digest", path)
-	case !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0:
-		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("digest: %s is not UTF-8 text: name a text file", path)
-	}
-	return b, http.StatusOK, nil
+	return c.read(path, math.MaxInt32, path+" is a directory: digest one file in it")
 }
 
 // size is the byte size of the regular file at path, in decimal, read as
