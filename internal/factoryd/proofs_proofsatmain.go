@@ -67,7 +67,7 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 	if err != nil {
 		return ProofsAtMain{}, err
 	}
-	runs := slices.DeleteFunc(gateRuns(p, rows), criterionRun.holdout)
+	runs := gateRuns(p, rows)
 	ids, err := r.cardCriteria(ctx, t, p)
 	ids = slices.DeleteFunc(ids, func(id string) bool {
 		return slices.ContainsFunc(runs, func(c criterionRun) bool { return c.id == id && c.kind == CriterionInvariant })
