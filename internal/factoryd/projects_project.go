@@ -2,27 +2,14 @@ package factoryd
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
-
-// NewReadToken is a fresh FACTORY_READ_TOKEN and the hash the row keeps.
-func NewReadToken() (token, hash string) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err) // crypto/rand never fails on Linux
-	}
-	token = hex.EncodeToString(b)
-	return token, kernel.HashToken(token)
-}
 
 // ResourceQuotaHard is the quota's ResourceQuota: CPU and memory bound
 // requests and limits alike, storage the claims' requests.
@@ -77,13 +64,6 @@ type ProjectStore interface {
 
 // RemovalStore's halves (roadmap 272): the cards a removal reads and the
 // rows it deletes.
-
-// ProjectTasks are every card of repository, open and ended, oldest
-// first: remove-project refuses while one is open and names their tasks'
-// LiteLLM keys.
-func (s *projectsStore) ProjectTasks(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 ORDER BY created_at, id`, repository)
-}
 
 // DeleteProject removes project's row, its minted tokens with it. Its
 // tasks, events, ledger, audit and chat rows stay as history.
@@ -152,39 +132,6 @@ func (s *projectsStore) DeleteProjectImages(ctx context.Context, project string)
 	return n, err
 }
 
-// ProjectTokens: an empty field leaves the stored one.
-type ProjectTokens struct {
-	ReadTokenHash, HookSecretHash, HostKeyHash, StagingHash, PullToken, GitToken, MergeToken, GateToken, ChatToken string
-}
-
-func (s *projectsStore) EnsureProjectRows(ctx context.Context, names []string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `INSERT INTO projects (name) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING RETURNING name`, kernel.NonNil(names))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var created []string
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			return nil, err
-		}
-		created = append(created, n)
-	}
-	slices.Sort(created)
-	return created, rows.Err()
-}
-
-func (s *projectsStore) SetProjectTokens(ctx context.Context, name string, t ProjectTokens) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE projects SET read_token_hash = COALESCE(NULLIF($2, ''), read_token_hash),
-		hook_secret_hash = COALESCE(NULLIF($3, ''), hook_secret_hash), pull_token = COALESCE(NULLIF($4, ''), pull_token),
-		git_token = COALESCE(NULLIF($5, ''), git_token), merge_token = COALESCE(NULLIF($6, ''), merge_token),
-		host_key_hash = COALESCE(NULLIF($7, ''), host_key_hash), staging_hash = COALESCE(NULLIF($8, ''), staging_hash),
-		gate_token = COALESCE(NULLIF($9, ''), gate_token), chat_token = COALESCE(NULLIF($10, ''), chat_token), updated_at = now()
-		WHERE name = $1`, name, t.ReadTokenHash, t.HookSecretHash, t.PullToken, t.GitToken, t.MergeToken, t.HostKeyHash, t.StagingHash, t.GateToken, t.ChatToken)
-	return OneRow(res, err, "project "+name)
-}
-
 func (s *projectsStore) ClaimReadToken(ctx context.Context, name, hash string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE projects SET read_token_hash = $2, updated_at = now() WHERE name = $1 AND read_token_hash = ''`, name, hash)
 	if err != nil {
@@ -204,55 +151,6 @@ func (s *projectsStore) SetProjectReady(ctx context.Context, name string) error 
 func (s *projectsStore) ForgetReadToken(ctx context.Context, name, hash string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE projects SET read_token_hash = '' WHERE name = $1 AND read_token_hash = $2`, name, hash)
 	return err
-}
-
-// ListenerYAML is what the infra commit for the project's hostnames adds
-// to the edge gateway: one HTTPS listener per hostname
-// admitting only its namespace, its Certificate, and the hostnames for
-// the HTTP to HTTPS redirect route.
-func ListenerYAML(p kernel.Project) string {
-	var listeners, certs, hosts strings.Builder
-	for _, e := range p.Environments {
-		if e.Hostname == "" {
-			continue
-		}
-		label, _, _ := strings.Cut(e.Hostname, ".")
-		secret := strings.ReplaceAll(e.Hostname, ".", "-")
-		fmt.Fprintf(&listeners, `    - name: https-%s
-      protocol: HTTPS
-      port: 443
-      hostname: %s
-      tls:
-        mode: Terminate
-        certificateRefs:
-          - kind: Secret
-            name: %s-tls
-      allowedRoutes:
-        namespaces:
-          from: Selector
-          selector:
-            matchLabels: {kubernetes.io/metadata.name: %s}
-`, label, e.Hostname, secret, e.Namespace)
-		fmt.Fprintf(&certs, `---
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: %s
-  namespace: forgejo
-spec:
-  secretName: %s-tls
-  dnsNames: [%s]
-  issuerRef:
-    name: letsencrypt-production
-    kind: ClusterIssuer
-`, secret, secret, e.Hostname)
-		fmt.Fprintf(&hosts, ", %s", e.Hostname)
-	}
-	if listeners.Len() == 0 {
-		return ""
-	}
-	return "# k8s/platform/gateway-api/edge.yaml: append to edge-gateway's listeners\n" + listeners.String() +
-		"# add to the git-redirect route's hostnames: " + strings.TrimPrefix(hosts.String(), ", ") + "\n" + certs.String()
 }
 
 // OwnProject is the project whose namespaces hold ns, factoryd's own

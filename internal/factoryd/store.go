@@ -932,7 +932,7 @@ type PGStore struct {
 	*askStore
 	*cardStore
 	*chainStore
-	*forgeStore
+	*mirrorStore
 	*gatesStore
 	*intakeStore
 	*kube.KubeStore
@@ -958,7 +958,7 @@ func newPGStore(base *storeBase) *PGStore {
 	s.askStore = &askStore{storeBase: base}
 	s.cardStore = &cardStore{storeBase: base}
 	s.chainStore = &chainStore{storeBase: base}
-	s.forgeStore = &forgeStore{storeBase: base}
+	s.mirrorStore = &mirrorStore{storeBase: base}
 	s.gatesStore = &gatesStore{storeBase: base}
 	s.intakeStore = &intakeStore{storeBase: base}
 	s.KubeStore = kube.NewKubeStore(base.db)

@@ -155,3 +155,43 @@ func FindProject(ctx context.Context, s interface {
 	}
 	return kernel.Project{}, false, nil
 }
+
+// ProjectTasks are every card of repository, open and ended, oldest
+// first: remove-project refuses while one is open and names their tasks'
+// LiteLLM keys.
+func (s *projectsStore) ProjectTasks(ctx context.Context, repository string) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 ORDER BY created_at, id`, repository)
+}
+
+// ProjectTokens: an empty field leaves the stored one.
+type ProjectTokens struct {
+	ReadTokenHash, HookSecretHash, HostKeyHash, StagingHash, PullToken, GitToken, MergeToken, GateToken, ChatToken string
+}
+
+func (s *projectsStore) EnsureProjectRows(ctx context.Context, names []string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `INSERT INTO projects (name) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING RETURNING name`, kernel.NonNil(names))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var created []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		created = append(created, n)
+	}
+	slices.Sort(created)
+	return created, rows.Err()
+}
+
+func (s *projectsStore) SetProjectTokens(ctx context.Context, name string, t ProjectTokens) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET read_token_hash = COALESCE(NULLIF($2, ''), read_token_hash),
+		hook_secret_hash = COALESCE(NULLIF($3, ''), hook_secret_hash), pull_token = COALESCE(NULLIF($4, ''), pull_token),
+		git_token = COALESCE(NULLIF($5, ''), git_token), merge_token = COALESCE(NULLIF($6, ''), merge_token),
+		host_key_hash = COALESCE(NULLIF($7, ''), host_key_hash), staging_hash = COALESCE(NULLIF($8, ''), staging_hash),
+		gate_token = COALESCE(NULLIF($9, ''), gate_token), chat_token = COALESCE(NULLIF($10, ''), chat_token), updated_at = now()
+		WHERE name = $1`, name, t.ReadTokenHash, t.HookSecretHash, t.PullToken, t.GitToken, t.MergeToken, t.HostKeyHash, t.StagingHash, t.GateToken, t.ChatToken)
+	return OneRow(res, err, "project "+name)
+}
