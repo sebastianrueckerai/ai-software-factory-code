@@ -940,6 +940,7 @@ type PGStore struct {
 	*messengerStore
 	*metrics.MetricsStore
 	*planningStore
+	*policyStore
 	*projectsStore
 	*proofsStore
 	*rollStore
@@ -965,6 +966,7 @@ func newPGStore(base *storeBase) *PGStore {
 	s.messengerStore = &messengerStore{storeBase: base, chainStore: s.chainStore}
 	s.MetricsStore = metrics.NewMetricsStore(base.db)
 	s.planningStore = &planningStore{storeBase: base}
+	s.policyStore = &policyStore{storeBase: base}
 	s.projectsStore = &projectsStore{storeBase: base}
 	s.proofsStore = &proofsStore{storeBase: base}
 	s.rollStore = &rollStore{storeBase: base}

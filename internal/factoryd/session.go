@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -143,4 +144,15 @@ func jsonlTail(b []byte, n int, keep func(line []byte) []byte) json.RawMessage {
 	}
 	slices.Reverse(lines)
 	return json.RawMessage("[" + string(bytes.Join(lines, []byte(","))) + "]")
+}
+
+// SessionModel is the model a plan or report session of t runs on under
+// d: the session_model of t's class under model's opencode
+// provider, else model.
+func SessionModel(d policy.Document, t kernel.Task, model string) string {
+	m := d.SessionModel(t.RequiredCapabilities)
+	if m == "" {
+		return model
+	}
+	return policy.OnAlias(model, m)
 }

@@ -613,7 +613,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 	if err != nil {
 		return 0, fmt.Errorf("the timeline of %s: %w", old.ID, err)
 	}
-	if lastStep(tl, "retried") != nil {
+	if LastStep(tl, "retried") != nil {
 		return 0, retried
 	}
 	t, found, err := r.store.Task(ctx, RetryID(old.ID))
@@ -629,7 +629,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		if !ok || !has {
 			return 0, errNoTrack(p)
 		}
-		reason, _ := lastStep(tl, "final")["reason"].(string)
+		reason, _ := LastStep(tl, "final")["reason"].(string)
 		objective := RetryObjective(old, reason, func(s string) string { return r.untrusted(old, s) })
 		t = kernel.Task{ID: RetryID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass, BudgetEUR: old.BudgetEUR, Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{class}, Process: old.Process, Objective: objective, Repository: old.Repository,

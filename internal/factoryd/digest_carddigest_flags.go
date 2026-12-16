@@ -96,7 +96,7 @@ func (d CardDigest) ownedWait() (ownedWait, bool) {
 		return ownedWait{"queued", 0, *h.QueueSince}, true
 	case h.Status == "waiting-deps":
 		return ownedWait{"dependency", 0, h.StatusSince}, true
-	case h.Status == "in-review" && d.lastStep == "merge_failed":
+	case h.Status == "in-review" && d.LastStep == "merge_failed":
 		return ownedWait{"merge_retry", 0, d.LastStepAt}, true
 	case h.Status == "in-review" && h.Gate == GateMergeQueue && h.MergeQueue != nil && h.MergeQueue.Ahead == 0:
 		return ownedWait{"gate", 0, cmp.Or(h.Since, h.StatusSince)}, true

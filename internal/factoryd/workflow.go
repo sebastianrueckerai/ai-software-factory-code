@@ -5737,3 +5737,9 @@ func FollowOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
 			NonRetryableErrorTypes: []string{TerminalErrType}},
 	}
 }
+
+// Aliases are the ladder's models as the gateway sees them: without the
+// opencode provider prefix ("factory/small" is "small").
+func (l ModelLadder) Aliases() []string {
+	return []string{policy.AliasOf(l.Start), policy.AliasOf(l.Stronger)}
+}

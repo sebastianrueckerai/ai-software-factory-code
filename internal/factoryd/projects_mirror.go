@@ -288,19 +288,11 @@ func (r *Registrar) mirrorStates(ctx context.Context) {
 			case lastErr != "":
 				state = "failed: " + textutil.Truncate(first, 120)
 			case !last.IsZero():
-				state = "synced " + ago(time.Since(last))
+				state = "synced " + textutil.Ago(time.Since(last))
 			}
 		}
 		if err := r.Mirrors.SetMirrorState(ctx, p.Name, MirrorExport, state, lastErr, last); err != nil {
 			log.Printf("project %s: github export: %v", p.Name, err)
 		}
 	}
-}
-
-// ago is d as the status line says it.
-func ago(d time.Duration) string {
-	if d < time.Hour {
-		return fmt.Sprintf("%d min ago", int(d.Minutes()))
-	}
-	return fmt.Sprintf("%d h ago", int(d.Hours()))
 }

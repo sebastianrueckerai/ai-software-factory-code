@@ -34,7 +34,7 @@ type CardDigest struct {
 	LastStepAt time.Time
 	// Waits are the bounds of the card's project.
 	Waits policy.Waits
-	// lastStep is the step of the timeline's newest line, caseSteps are
+	// LastStep is the step of the timeline's newest line, caseSteps are
 	// the steps of the card's live cases, and at is when the digest was
 	// built, the time its waits are aged to. A running card's lastCallAt
 	// is its newest model call's time, and its retryDue the time the
@@ -45,7 +45,7 @@ type CardDigest struct {
 	// (finishClosesIssue), and issueClosed whether its events hold its
 	// issue's close, which the webhook records on an ended card. passedBy
 	// is the card the queue started ahead of it (cardRows.passedBy).
-	lastStep       string
+	LastStep       string
 	caseSteps      []CaseStep
 	at             time.Time
 	lastCallAt     time.Time
@@ -325,7 +325,7 @@ func (r *digest) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 		issueCloses: finishClosesIssue(t, t.Status, mergedBefore(rows.events)),
 		issueClosed: slices.ContainsFunc(rows.events, func(e kernel.Event) bool { return e.Kind == kernel.EventIssueClosed }), judged: rows.judged}
 	newest := newestLine(rows.timeline, "")
-	d.lastStep, d.LastStepAt = newest.Step, newest.Time
+	d.LastStep, d.LastStepAt = newest.Step, newest.Time
 	if t.Status == "running" {
 		if d.lastCallAt, err = r.store.NewestCallAt(ctx, t.ID); err != nil {
 			return CardDigest{}, err

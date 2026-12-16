@@ -389,11 +389,11 @@ func CheckOpenTracks(tree policy.Tree, cards []OpenCard) []string {
 		}
 		if k.moved {
 			lines = append(lines, fmt.Sprintf("%s: process %s has no track %s, which holds %s of project %s (%s); close them first",
-				policy.ProjectFile(k.project), k.process, k.track, count, k.project, issueRefs(issues)))
+				policy.ProjectFile(k.project), k.process, k.track, count, k.project, IssueRefs(issues)))
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s: tracks: track %s is gone from process %s, which project %s follows: it holds %s (%s); close them first",
-			policy.ProcessFile(k.process), k.track, k.process, k.project, count, issueRefs(issues)))
+			policy.ProcessFile(k.process), k.track, k.process, k.project, count, IssueRefs(issues)))
 	}
 	slices.Sort(lines)
 	return lines
@@ -651,15 +651,6 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 // the PGStore side of PolicyStore
 
-// projectsStore is the projects part's store: its SQL on the base's pool.
-type projectsStore struct{ *storeBase }
-
-// RecordPolicy is PolicyStore.RecordPolicy (policy.Record): tree stored
-// under commit unless known, then activated.
-func (s *projectsStore) RecordPolicy(ctx context.Context, commit string, tree policy.Tree) (policy.Version, bool, error) {
-	return policy.Record(ctx, s.db, commit, tree)
-}
-
 // OpenCardsByTrack reads every open agent card with its track; its
 // project is the one whose file in force names its repository, a card of
 // no project is left out, and a card with no process of its own follows
@@ -698,132 +689,13 @@ func (s *projectsStore) OpenCardsByTrack(ctx context.Context) ([]OpenCard, error
 	return cards, rows.Err()
 }
 
-// PolicyVersion is version id (policy.VersionByID), the one a task
-// pinned.
-func (s *projectsStore) PolicyVersion(ctx context.Context, id int64) (policy.Version, bool, error) {
-	return policy.VersionByID(ctx, s.db, id)
-}
-
-// CurrentPolicy is the version in force (policy.Current), false when
-// none was ever loaded.
-func (s *projectsStore) CurrentPolicy(ctx context.Context) (policy.Version, bool, error) {
-	return policy.Current(ctx, s.db)
-}
-
 // SweepHolds books the holds whose caller never released them, at their
 // full amount (policy.SweepHolds).
 func (s *projectsStore) SweepHolds(ctx context.Context) (int, error) {
 	return policy.SweepHolds(ctx, s.db)
 }
 
-// Costs is the ledger's days from from to to, both included
-// (policy.LedgerCosts).
-func (s *projectsStore) Costs(ctx context.Context, from, to time.Time) (policy.Costs, error) {
-	return policy.LedgerCosts(ctx, s.db, from, to)
-}
-
-// Enforced is the spend the caps count at at, the board's figures
-// against the day, month and premium caps (policy.LedgerEnforced).
-func (s *projectsStore) Enforced(ctx context.Context, at time.Time) (policy.Enforced, error) {
-	return policy.LedgerEnforced(ctx, s.db, at)
-}
-
-// ResetCap restarts cap's count for login (policy.ResetCap): the day's
-// and the month's with repository "", a project's with its repository,
-// when seen is the newest reset of the cap in its period, 0 for none.
-func (s *projectsStore) ResetCap(ctx context.Context, cap, repository, login string, seen int64) (policy.CapReset, error) {
-	return policy.ResetCap(ctx, s.db, cap, repository, login, seen, time.Now())
-}
-
-// CapResets are the resets with at in [from, to), newest first
-// (policy.CapResets).
-func (s *projectsStore) CapResets(ctx context.Context, from, to time.Time) ([]policy.CapReset, error) {
-	return policy.CapResets(ctx, s.db, from, to)
-}
-
-// NewestCapReset is the newest reset of cap, of repository for a
-// project's ("" for the day's and the month's), in the cap's UTC period of
-// at (policy.NewestCapReset); nil without one.
-func (s *projectsStore) NewestCapReset(ctx context.Context, cap, repository string, at time.Time) (*policy.CapReset, error) {
-	return policy.NewestCapReset(ctx, s.db, cap, repository, at)
-}
-
-// ModelCalls are task taskID's model calls, oldest first
-// (policy.ModelCalls).
-func (s *projectsStore) ModelCalls(ctx context.Context, taskID string) ([]policy.ModelCall, error) {
-	return policy.ModelCalls(ctx, s.db, taskID)
-}
-
-// Free is the headroom the gateway fits a task's next call into
-// (policy.ReadFree): the task's own and its outstanding holds, and the
-// free task, day, month and project headroom under r's caps.
-func (s *projectsStore) Free(ctx context.Context, r policy.HoldRequest, at time.Time) (policy.TaskFree, policy.Free, error) {
-	return policy.ReadFree(ctx, s.db, r, at)
-}
-
-// CalibrateEstimate is model call r calibrated for an estimate of calls
-// not yet made, and the ref's mean output (policy.CalibrateEstimate).
-func (s *projectsStore) CalibrateEstimate(ctx context.Context, r policy.HoldRequest) (policy.HoldRequest, int, error) {
-	return policy.CalibrateEstimate(ctx, s.db, r)
-}
-
-// Opening is how the task's own newest sessions opened on ref
-// (policy.ReadOpening).
-func (s *projectsStore) Opening(ctx context.Context, taskID, ref string) (policy.Opening, error) {
-	return policy.ReadOpening(ctx, s.db, taskID, ref)
-}
-
-// CallTotals sums the tasks' audit call rows — their tokens and modeled
-// pay-as-you-go cost to date, and the credits the GLM Coding Plan derives
-// from the tokens of each deployment that answered — in one query, with
-// no stored aggregate. Credits are computed here, at read
-// time, never stored (roadmap 206); a deployment the plan holds no rate
-// for contributes its tokens and cost but no credits. A task without
-// call rows is absent from the answer.
-func (s *projectsStore) CallTotals(ctx context.Context, tasks []string) (map[string]policy.CallTotals, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT task_id, deployment, sum(prompt_tokens), sum(cached_tokens), sum(output_tokens), COALESCE(sum(call_cost_eur), 0)::float8
-		 FROM audit WHERE task_id = ANY($1) GROUP BY task_id, deployment`, tasks)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	totals := map[string]policy.CallTotals{}
-	for rows.Next() {
-		var id, deployment string
-		var t policy.CallTotals
-		if err := rows.Scan(&id, &deployment, &t.Prompt, &t.Cached, &t.Output, &t.ModeledEUR); err != nil {
-			return nil, err
-		}
-		if rate, ok := policy.CreditRateOf(deployment); ok {
-			t.Credits = rate.Credits(t.Prompt, t.Cached, t.Output)
-		}
-		sum := totals[id]
-		sum.Prompt, sum.Cached, sum.Output = sum.Prompt+t.Prompt, sum.Cached+t.Cached, sum.Output+t.Output
-		sum.ModeledEUR, sum.Credits = sum.ModeledEUR+t.ModeledEUR, sum.Credits+t.Credits
-		totals[id] = sum
-	}
-	return totals, rows.Err()
-}
-
 var _ PolicyStore = (*PGStore)(nil)
-
-// Aliases are the ladder's models as the gateway sees them: without the
-// opencode provider prefix ("factory/small" is "small").
-func (l ModelLadder) Aliases() []string {
-	return []string{policy.AliasOf(l.Start), policy.AliasOf(l.Stronger)}
-}
-
-// SessionModel is the model a plan or report session of t runs on under
-// d: the session_model of t's class under model's opencode
-// provider, else model.
-func SessionModel(d policy.Document, t kernel.Task, model string) string {
-	m := d.SessionModel(t.RequiredCapabilities)
-	if m == "" {
-		return model
-	}
-	return policy.OnAlias(model, m)
-}
 
 // ConfigBook is what the configuration alarm keeps: the human task and
 // one alerts row per refused commit.
@@ -956,7 +828,7 @@ func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 			return err
 		}
 		CountOutcome(ctx, a.Metrics, a.Store, t, "done")
-		log.Printf("config: commit %s ended card %s of rejected commit %s, done", v.Commit, cardName(t), t.SHA)
+		log.Printf("config: commit %s ended card %s of rejected commit %s, done", v.Commit, CardIssueOrID(kernel.Event{TaskID: t.ID}, t), t.SHA)
 	}
 	return nil
 }

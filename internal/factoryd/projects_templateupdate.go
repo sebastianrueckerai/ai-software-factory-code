@@ -233,7 +233,7 @@ func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64)
 	if err != nil {
 		return nil, "", err
 	}
-	if reason, _ := lastStep(tl, "final")["reason"].(string); strings.Contains(reason, refusedToAgents) {
+	if reason, _ := LastStep(tl, "final")["reason"].(string); strings.Contains(reason, RefusedToAgents) {
 		return &cards[0], "was refused as forbidden to agents, which a factory pull request is not", nil
 	}
 	if len(cards) > 1 {
@@ -245,10 +245,6 @@ func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64)
 	}
 	return &cards[0], "failed before any gate judged it", nil
 }
-
-// refusedToAgents is in the reason of a card the policy gate refused as an
-// agent's change to a class forbidden to agents.
-const refusedToAgents = " is forbidden to agents: "
 
 // fileDueCard files the card pull request number is due (cardDue). The
 // failed card it replaces closes as factoryd's recorded close, its comment

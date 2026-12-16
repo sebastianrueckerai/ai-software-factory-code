@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The outbox's sender (roadmap 145): every pass it sends the due rows
@@ -119,7 +121,7 @@ func (s *Sender) sendOne(ctx context.Context, names map[string]string, d Deliver
 	if name == "" {
 		name = d.Repository
 	}
-	text := clip(name+": "+d.Content, capOf(d.Venue))
+	text := textutil.Clip(name+": "+d.Content, capOf(d.Venue))
 	label, link := s.link(names, d)
 	var ref string
 	switch d.Venue {
@@ -208,7 +210,7 @@ func (s *Sender) editPass(ctx context.Context, names map[string]string) {
 		if name == "" {
 			name = d.Repository
 		}
-		text := clip(name+": "+d.Content+" · "+ReasonLine(settled), capOf(d.Venue))
+		text := textutil.Clip(name+": "+d.Content+" · "+ReasonLine(settled), capOf(d.Venue))
 		label, link := s.link(names, d)
 		var editErr error
 		switch d.Venue {
@@ -278,15 +280,6 @@ func (s *Sender) settleState(ctx context.Context, d Delivery) (PokeSettle, error
 // message is the row's inbox half, as the settle rule reads it.
 func (d Delivery) message() ChatMessage {
 	return ChatMessage{Kind: d.Kind, BirthKind: d.BirthKind, TaskID: d.TaskID, At: d.At, Content: d.Content}
-}
-
-// clip cuts text to n runes without splitting one.
-func clip(text string, n int) string {
-	r := []rune(text)
-	if len(r) <= n {
-		return text
-	}
-	return string(r[:n])
 }
 
 // capOf is the venue's message cap in runes.

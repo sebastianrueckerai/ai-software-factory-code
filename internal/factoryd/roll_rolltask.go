@@ -1024,7 +1024,7 @@ func RollFailedQuestion(failed []RollFailure) HumanQuestion {
 	}
 	happened := ""
 	if len(cards) > 0 {
-		happened = "The failed roll cards: " + issueRefs(cards) + "."
+		happened = "The failed roll cards: " + IssueRefs(cards) + "."
 	}
 	b := SourceBriefs[kernel.SourceRollFailed](BriefFacts{Name: strconv.Itoa(len(failed))})
 	return HumanQuestion{

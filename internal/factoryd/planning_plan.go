@@ -3177,7 +3177,7 @@ func (r *planning) planRecord(ctx context.Context, t kernel.Task, tl []byte, fin
 		prior.Heading = "The records of the plan's old cards, as factoryd copied them when this session started."
 		fenced = append([]string{recordHead}, rec.work...)
 	}
-	if step := lastStep(tl, stepToPlan); step != nil {
+	if step := LastStep(tl, stepToPlan); step != nil {
 		work, _ := step["work_so_far"].(string)
 		fenced = append(fenced, workSoFarHead+sanitize.Inbound(work))
 	}

@@ -384,7 +384,7 @@ func (r *Registrar) MainPushed(ctx context.Context, repository string) error {
 	if err != nil {
 		return err
 	}
-	p, ok, err := findProject(ctx, r.Store, func(p kernel.Project) bool { return p.File && p.Repository == repo.String() })
+	p, ok, err := FindProject(ctx, r.Store, func(p kernel.Project) bool { return p.File && p.Repository == repo.String() })
 	if err != nil || !ok {
 		return err
 	}
@@ -1164,7 +1164,7 @@ func ProjectNetworkPolicy(p kernel.Project, ns string) map[string]any {
 	}
 	if e, ok := p.Staging(); ok && e.Namespace == ns {
 		in = append(in, map[string]any{"fromEndpoints": []any{map[string]any{"matchLabels": map[string]string{
-			"app.kubernetes.io/name": "ci-runner", CIRoleLabel: ciRoleSmoke, "k8s:io.cilium.k8s.namespace.labels." + CIProjectLabel: p.Name}}},
+			"app.kubernetes.io/name": "ci-runner", CIRoleLabel: CIRoleSmoke, "k8s:io.cilium.k8s.namespace.labels." + CIProjectLabel: p.Name}}},
 			"toPorts": ports("TCP", "8080")})
 	}
 	return map[string]any{"endpointSelector": map[string]any{}, "ingress": in, "egress": out}

@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -440,25 +439,13 @@ func lastResult(model string, timeline []byte, tail json.RawMessage, step string
 	state := map[string]any{"model": model}
 	var lines []map[string]any
 	_ = json.Unmarshal(tail, &lines) // an unreadable timeline is a string: no line
-	switch last := lastStep(timeline, step); {
+	switch last := LastStep(timeline, step); {
 	case last == nil:
 		state["last_result"] = "none on this task's timeline"
 	case !slices.ContainsFunc(lines, func(m map[string]any) bool { return m["step"] == step }):
 		state["last_result"] = last
 	}
 	return state
-}
-
-// lastStep is the timeline's last step named step, nil when none.
-func lastStep(timeline []byte, step string) map[string]any {
-	lines := bytes.Split(timeline, []byte("\n"))
-	for i := len(lines) - 1; i >= 0; i-- {
-		var m map[string]any
-		if json.Unmarshal(lines[i], &m) == nil && m["step"] == step {
-			return m
-		}
-	}
-	return nil
 }
 
 // podState is the task's running sandbox pod: phase, conditions and the

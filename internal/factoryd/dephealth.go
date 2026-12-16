@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // The factory's own dependency health (roadmap 299): the fsn1 outage of
@@ -165,7 +166,7 @@ func (p *DepProber) probes() []depProbe {
 				return err
 			}
 			if !bytes.Equal(nonce, back) {
-				return fmt.Errorf("read back %q", clip(string(back), 200))
+				return fmt.Errorf("read back %q", textutil.Clip(string(back), 200))
 			}
 			return nil
 		}},
@@ -206,7 +207,7 @@ func (p *DepProber) Check(ctx context.Context) []string {
 		err := d.run(cctx)
 		cancel()
 		if err != nil {
-			failing = append(failing, d.name+": "+clip(err.Error(), 300))
+			failing = append(failing, d.name+": "+textutil.Clip(err.Error(), 300))
 		}
 	}
 	return failing
@@ -259,7 +260,7 @@ func (p *DepProber) one(ctx context.Context, name string, probe func(context.Con
 		if p.fails[name] < 2 {
 			return nil // the first failure whispers: the previous row stands
 		}
-		d.State, d.Detail = "down", clip(err.Error(), 300)
+		d.State, d.Detail = "down", textutil.Clip(err.Error(), 300)
 	} else {
 		p.fails[name] = 0
 		d.State = "up"
