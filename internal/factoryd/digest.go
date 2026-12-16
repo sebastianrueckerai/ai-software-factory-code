@@ -196,6 +196,14 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		return
 	}
 	rest := string(data)
+	switch {
+	case rest == "":
+		http.Error(w, fmt.Sprintf("%s is empty: there is nothing to digest", in.Path), http.StatusBadRequest)
+		return
+	case !utf8.ValidString(rest) || strings.IndexByte(rest, 0) >= 0:
+		http.Error(w, fmt.Sprintf("digest: %s is not UTF-8 text: name a text file", in.Path), http.StatusUnsupportedMediaType)
+		return
+	}
 	if parts = partsOf(rest, partBytes); tooMany(parts) {
 		return
 	}

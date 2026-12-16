@@ -97,8 +97,24 @@ func TestAffectedPackages(t *testing.T) {
 			write(t, dir, map[string]string{"e/e.go": "package e\n"})
 		}, "example.com/m/e\n"},
 		"a diff confined to k8s/": {func(t *testing.T, dir string) {
+			// split, so that this file reads as no reader of k8s/ itself
+			write(t, dir, map[string]string{
+				"d/d_test.go":   "package d\n\nconst manifest = \"../" + "k8s/probe.yaml\"\n",
+				"kubetest/k.go": "package kubetest\n\nconst dir = \"k8s\"\n",
+				"b/b_test.go":   "package b\n\nimport _ \"example.com/m/kubetest\"\n",
+				"c/c_test.go":   "package c\n\nconst other = \"k8s/probe.yaml\"\n",
+				"a/a_test.go":   "package a\n\nconst notes = \"../docs/k8s/probe.yaml\"\n",
+				"e/e.go":        "package e\n\nconst dir = \"k8s\"\n",
+				"e/e_test.go":   "package e\n",
+			})
+			git(t, dir, "add", "-A")
+			git(t, dir, "commit", "-q", "-m", "readers")
+			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n"})
-		}, "./internal/reproducible/...\n"},
+		}, "example.com/m/b example.com/m/d example.com/m/kubetest\n"},
+		"a diff confined to k8s/ that no test reads": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n"})
+		}, ""},
 		"a Go change before more k8s/ paths than a pipe holds": {func(t *testing.T, dir string) {
 			files := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
 			for i := range 16000 {
@@ -133,7 +149,7 @@ func TestAffectedPackages(t *testing.T) {
 			git(t, dir, "commit", "-q", "-am", "d")
 			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 			git(t, dir, "checkout", "-q", "-")
-		}, "./internal/reproducible/...\n"},
+		}, ""},
 		"no change": {func(t *testing.T, dir string) {}, "./...\n"},
 		"a subdirectory": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"b/b.go": "package b\n\nimport _ \"example.com/m/a\"\n\nconst X = 1\n"})
@@ -432,7 +448,7 @@ func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 	}
 }
 
-// Each job of main's CI and of the nightly run that runs go is bounded in
+// Each job of main's CI that runs go is bounded in
 // memory under the runner pod's limit, so a job past its bound dies at once
 // where an unbounded one sat at the pod's limit and stalled the node
 // (2026-12-11): a test container by --memory, the race runs with go at four
@@ -447,7 +463,7 @@ func TestMainJobsAreBoundedInMemory(t *testing.T) {
 		return string(raw)
 	}
 	dockerRun := regexp.MustCompile(`docker run (?:.*\\\n)*.*`)
-	for _, f := range []string{"../.forgejo/workflows/ci.yml", "../.forgejo/workflows/nightly.yml"} {
+	for _, f := range []string{"../.forgejo/workflows/ci.yml"} {
 		raceRuns := 0
 		for _, run := range dockerRun.FindAllString(read(f), -1) {
 			if !strings.Contains(run, "go test") {
@@ -528,13 +544,15 @@ func alive(pid int) bool {
 }
 
 // A run killed outright, as a tool's timeout kills its process group,
-// skips its trap: its server runs on and its directory stays. The next run
-// ends both, and leaves a run still going alone.
+// skips its trap: its servers run on and its directory stays. The next run
+// ends them all, and leaves a run still going alone.
 func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	// the script's PATH: its PostgreSQL 17 first
 	t.Setenv("PATH", "/usr/lib/postgresql/17/bin:"+os.Getenv("PATH"))
-	if _, err := exec.LookPath("initdb"); err != nil {
-		t.Skip("PostgreSQL 17 is not installed")
+	for _, tool := range []string{"initdb", "etcd", "kube-apiserver"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Fatalf("no %s on PATH: run `scripts/pg-test.sh go test ./scripts`", tool)
+		}
 	}
 	base, err := os.MkdirTemp("", "pgt")
 	if err != nil {
@@ -565,6 +583,18 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	if err != nil || !alive(server) {
 		t.Fatalf("the killed run's server %q is not running: %v", pidFile, err)
 	}
+	servers := []int{server}
+	for _, f := range []string{"etcd.pid", "apiserver.pid"} {
+		raw, err := os.ReadFile(filepath.Join(left[0], "kube", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil || !alive(pid) {
+			t.Fatalf("the killed run's %s %q is not running: %v", f, raw, err)
+		}
+		servers = append(servers, pid)
+	}
 
 	live, stdin := pgRun(t, base, "echo up; read line || true")
 	next := exec.Command("bash", "pg-test.sh", "true")
@@ -572,8 +602,10 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	if out, err := next.CombinedOutput(); err != nil {
 		t.Fatalf("the next run: %v\n%s", err, out)
 	}
-	if alive(server) {
-		t.Errorf("the killed run's server %d still runs after the next run", server)
+	for _, pid := range servers {
+		if alive(pid) {
+			t.Errorf("the killed run's server %d still runs after the next run", pid)
+		}
 	}
 	if dirs := pgDirs(t, base); len(dirs) != 1 || !strings.HasPrefix(filepath.Base(dirs[0]), fmt.Sprintf("pg-test.%d.", live.Process.Pid)) {
 		t.Errorf("directories after the next run = %v, want the live run's pg-test.%d.* alone", dirs, live.Process.Pid)
@@ -588,16 +620,14 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	}
 }
 
-// main's CI and the nightly run share the queue ci-main, so the runner pod
-// never holds two race-detector runs of the whole suite at once.
-func TestMainAndTheNightlyShareOneQueue(t *testing.T) {
-	for _, f := range []string{"../.forgejo/workflows/ci.yml", "../.forgejo/workflows/nightly.yml"} {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(b), "concurrency:\n  group: ci-main\n  cancel-in-progress: false\n") {
-			t.Errorf("%s runs outside the queue ci-main", f)
-		}
+// main's CI runs in the queue ci-main, so the runner pod never holds two
+// race-detector runs of the whole suite at once.
+func TestMainRunsInOneQueue(t *testing.T) {
+	b, err := os.ReadFile("../.forgejo/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "concurrency:\n  group: ci-main\n  cancel-in-progress: false\n") {
+		t.Error("ci.yml runs outside the queue ci-main")
 	}
 }

@@ -62,6 +62,12 @@ func newRig(t *testing.T, cluster bool) *rig { return newRigIn(t, cluster, repoF
 // project's only when it is repoFull.
 func newRigIn(t *testing.T, cluster bool, full string) *rig {
 	t.Helper()
+	return newRigWithin(t, cluster, full, 0)
+}
+
+// newRigWithin is newRigIn with the project's agent time set to within, when it is not 0.
+func newRigWithin(t *testing.T, cluster bool, full string, within time.Duration) *rig {
+	t.Helper()
 	ctx := context.Background()
 	pg := factorydtest.Store(t, "proofs")
 	files, err := policy.ReadDir("../policy/testdata/tree")
@@ -72,7 +78,11 @@ func newRigIn(t *testing.T, cluster bool, full string) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree.Projects = map[string]policy.ProjectConfig{"repo": {Repository: repoFull, Objects: policy.ObjectsFactory}}
+	project := policy.ProjectConfig{Repository: repoFull, Objects: policy.ObjectsFactory}
+	if within != 0 {
+		project.Time = &policy.Time{AgentTime: within}
+	}
+	tree.Projects = map[string]policy.ProjectConfig{"repo": project}
 	v, _, err := pg.RecordPolicy(ctx, "proofs", tree)
 	if err != nil {
 		t.Fatal(err)

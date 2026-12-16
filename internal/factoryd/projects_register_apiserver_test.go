@@ -6,32 +6,22 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/apiservertest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // TestRegistrationClusterOnAnAPIServer runs registration's cluster part as factoryd's service
 // account against a real API server carrying k8s/factoryd.yaml's RBAC and admission policy, then tries what the policy must refuse.
 func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
-	addr, dir, adminDir := os.Getenv("FACTORYD_APISERVER"), os.Getenv("FACTORYD_APISERVER_SA"), os.Getenv("FACTORYD_APISERVER_ADMIN")
-	if addr == "" || dir == "" || adminDir == "" {
-		t.Skip("set FACTORYD_APISERVER, FACTORYD_APISERVER_SA and FACTORYD_APISERVER_ADMIN to run the admission tests on a k3s API server (main CI has no cluster to admit against)")
-	}
-	host, port, _ := net.SplitHostPort(addr)
-	t.Setenv("KUBERNETES_SERVICE_HOST", host)
-	t.Setenv("KUBERNETES_SERVICE_PORT", port)
-	oldDir := kube.SaDirForTest(dir)
-	t.Cleanup(func() { kube.SaDirForTest(oldDir) })
-	k, err := kube.NewInClusterKube()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server := apiservertest.Start(t)
+	server.AsFactoryd()
+	k, dir, adminDir := server.InClusterKube, server.Factoryd, server.Admin
 	reg := &Registrar{Kube: k, FactoryNamespace: "factory", PullSecret: "forgejo-registry",
 		GitURL: "https://git.aisoftwarefactory.world", RegistryHost: "git.aisoftwarefactory.world", ProjectsUser: "factory-projects"}
 	p := demoProject()
@@ -110,6 +100,7 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	refused("another project's git secret", http.MethodPost, "/api/v1/namespaces/flux-system/secrets", map[string]any{"apiVersion": "v1", "kind": "Secret",
 		"metadata": map[string]any{"name": "forgejo-pat2", "labels": map[string]string{kube.ProjectLabel: "demo-app"}}})
 	ks := func(ns string, spec map[string]any) map[string]any {
+		spec["interval"], spec["prune"] = "10m", true
 		return map[string]any{"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
 			"metadata": map[string]any{"name": "other", "namespace": "demo-staging"}, "spec": spec}
 	}
@@ -127,7 +118,7 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 		"type": "kubernetes.io/service-account-token", "metadata": map[string]any{"name": "flux-token",
 			"annotations": map[string]string{"kubernetes.io/service-account.name": "flux"}}})
 	refused("a network policy of another name", http.MethodPost, "/apis/cilium.io/v2/namespaces/demo-staging/ciliumnetworkpolicies",
-		map[string]any{"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy", "metadata": map[string]any{"name": "open"}, "spec": map[string]any{}})
+		map[string]any{"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy", "metadata": map[string]any{"name": "open"}, "spec": map[string]any{"endpointSelector": map[string]any{}}})
 	refused("a secret in kube-system", http.MethodPost, "/api/v1/namespaces/kube-system/secrets",
 		map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "x"}})
 
@@ -162,10 +153,12 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	refused("take the seed mark off", http.MethodPatch, apply("/api/v1/namespaces/seed-ns"),
 		ns("seed-ns", map[string]string{kube.ProjectLabel: "ai-software-factory-infra", "pod-security.kubernetes.io/enforce": "restricted"}))
 	refused("create a namespace with the seed mark", http.MethodPost, "/api/v1/namespaces", ns("seed-2", seedLabels))
-	can := func(ns, group, resource, verb string) bool {
+	// account is <namespace>:<name> of a service account
+	can := func(account, ns, group, resource, verb string) bool {
 		t.Helper()
+		saNS, _, _ := strings.Cut(account, ":")
 		body := map[string]any{"apiVersion": "authorization.k8s.io/v1", "kind": "SubjectAccessReview", "spec": map[string]any{
-			"user": "system:serviceaccount:demo-staging:flux", "groups": []string{"system:serviceaccounts", "system:serviceaccounts:demo-staging"},
+			"user": "system:serviceaccount:" + account, "groups": []string{"system:serviceaccounts", "system:serviceaccounts:" + saNS},
 			"resourceAttributes": map[string]any{"namespace": ns, "group": group, "resource": resource, "verb": verb}}}
 		b, _ := json.Marshal(body)
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, k.Host+"/apis/authorization.k8s.io/v1/subjectaccessreviews", strings.NewReader(string(b)))
@@ -185,23 +178,29 @@ func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 		return out.Status.Allowed
 	}
 	for _, c := range []struct {
-		ns, group, resource, verb string
-		want                      bool
+		account, ns, group, resource, verb string
+		want                               bool
 	}{
-		{"demo-staging", "apps", "deployments", "create", true},
-		{"demo-staging", "postgresql.cnpg.io", "clusters", "create", true},
-		{"demo-staging", "gateway.networking.k8s.io", "httproutes", "create", true},
-		{"demo-prod", "apps", "deployments", "create", false},
-		{"demo-staging", "kustomize.toolkit.fluxcd.io", "kustomizations", "create", false},
-		{"demo-staging", "kustomize.toolkit.fluxcd.io", "kustomizations", "patch", false},
-		{"demo-staging", "rbac.authorization.k8s.io", "rolebindings", "create", false},
-		{"demo-staging", "cilium.io", "ciliumnetworkpolicies", "patch", false},
-		{"demo-staging", "networking.k8s.io", "networkpolicies", "create", false},
-		{"demo-staging", "", "resourcequotas", "update", false},
-		{"", "rbac.authorization.k8s.io", "clusterrolebindings", "create", false},
+		{"demo-staging:flux", "demo-staging", "apps", "deployments", "create", true},
+		{"demo-staging:flux", "demo-staging", "postgresql.cnpg.io", "clusters", "create", true},
+		{"demo-staging:flux", "demo-staging", "gateway.networking.k8s.io", "httproutes", "create", true},
+		{"demo-staging:flux", "demo-prod", "apps", "deployments", "create", false},
+		{"demo-staging:flux", "demo-staging", "kustomize.toolkit.fluxcd.io", "kustomizations", "create", false},
+		{"demo-staging:flux", "demo-staging", "kustomize.toolkit.fluxcd.io", "kustomizations", "patch", false},
+		{"demo-staging:flux", "demo-staging", "rbac.authorization.k8s.io", "rolebindings", "create", false},
+		{"demo-staging:flux", "demo-staging", "cilium.io", "ciliumnetworkpolicies", "patch", false},
+		{"demo-staging:flux", "demo-staging", "networking.k8s.io", "networkpolicies", "create", false},
+		{"demo-staging:flux", "demo-staging", "", "resourcequotas", "update", false},
+		{"demo-staging:flux", "", "rbac.authorization.k8s.io", "clusterrolebindings", "create", false},
+		// a read passes no admission policy: RBAC alone keeps the
+		// cluster's secrets from factoryd
+		{"factory:factoryd", "", "", "secrets", "list", false},
+		{"factory:factoryd", "factory", "", "secrets", "list", false},
+		{"factory:factoryd", "kube-system", "", "secrets", "get", false},
+		{"factory:factoryd", "", "rbac.authorization.k8s.io", "clusterrolebindings", "create", false},
 	} {
-		if got := can(c.ns, c.group, c.resource, c.verb); got != c.want {
-			t.Errorf("flux %s %s.%s in %q = %v, want %v", c.verb, c.resource, c.group, c.ns, got, c.want)
+		if got := can(c.account, c.ns, c.group, c.resource, c.verb); got != c.want {
+			t.Errorf("%s %s %s.%s in %q = %v, want %v", c.account, c.verb, c.resource, c.group, c.ns, got, c.want)
 		}
 	}
 

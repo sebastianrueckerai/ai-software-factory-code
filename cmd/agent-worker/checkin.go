@@ -10,7 +10,6 @@ package main
 // grep.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,7 +27,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
@@ -323,37 +321,17 @@ func serveRead(authorized func(http.ResponseWriter, *http.Request) bool, read fu
 	}
 }
 
-// image reads the image file at path for a look: PNG, JPEG, WebP or GIF
-// of at most policy.MaxLookBytes.
+// image reads the file at path for a look, at most one byte past
+// policy.MaxLookBytes, so a huge file is never held or sent whole: factoryd
+// refuses its size and its type.
 func (c *checkinServe) image(path string) ([]byte, int, error) {
-	b, status, err := c.read(path, policy.MaxLookBytes, path+" is a directory, not an image file")
-	switch {
-	case err != nil:
-		return nil, status, err
-	case len(b) > policy.MaxLookBytes:
-		return nil, http.StatusRequestEntityTooLarge, errors.New(policy.LookSizeRefusal(path))
-	}
-	if ct := http.DetectContentType(b); !slices.Contains(policy.LookTypes, ct) {
-		return nil, http.StatusUnsupportedMediaType, errors.New(policy.LookTypeRefusal(path, ct))
-	}
-	return b, http.StatusOK, nil
+	return c.read(path, policy.MaxLookBytes, path+" is a directory, not an image file")
 }
 
-// text reads the text file at path for a digest: UTF-8 without a NUL
-// byte, not empty. The file's own size is its bound: factoryd asked its
-// size (size) and refused one that takes too many parts before it asks
-// for the bytes.
+// text reads the file at path for a digest: factoryd asked its size first
+// (size) and decides whether its bytes are text.
 func (c *checkinServe) text(path string) ([]byte, int, error) {
-	b, status, err := c.read(path, math.MaxInt32, path+" is a directory: digest one file in it")
-	switch {
-	case err != nil:
-		return nil, status, err
-	case len(b) == 0:
-		return nil, http.StatusBadRequest, fmt.Errorf("%s is empty: there is nothing to digest", path)
-	case !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0:
-		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("digest: %s is not UTF-8 text: name a text file", path)
-	}
-	return b, http.StatusOK, nil
+	return c.read(path, math.MaxInt32, path+" is a directory: digest one file in it")
 }
 
 // size is the byte size of the regular file at path, in decimal, read as

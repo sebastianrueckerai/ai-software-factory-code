@@ -1,6 +1,9 @@
 package upkeep_test
 
 import (
+	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +53,50 @@ func TestAJudgmentThatFindsAFaultNamesWhatFailedWithItsText(t *testing.T) {
 			want := tc.want(textutil.ShortSHA(landed.Commit))
 			if v.Ok || !strings.HasPrefix(v.Why, want) {
 				t.Fatalf("verdict = %+v, want %q", v, want)
+			}
+		})
+	}
+}
+
+// A dependency that did not answer just before the merge is no fault of the
+// move; one that answered then and does not after is, and the move goes back.
+func TestTheJudgmentHoldsAgainstTheMoveOnlyADependencyThatAnsweredBeforeTheMerge(t *testing.T) {
+	const store = "object storage: context deadline exceeded"
+	for name, tc := range map[string]struct {
+		before   []string
+		outcome  string
+		step     string
+		returned bool
+	}{
+		"down before and after": {before: []string{store}, outcome: "done",
+			step: "the dependencies that answered before the merge answer (object storage did not answer before it either, which is no fault of the move) and the small model class answers."},
+		"down after only": {outcome: "failed", returned: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, in := followOpened(t, followBehind())
+			r.setProbe(tc.before...)
+			r.fj.After("POST /api/v1/repos/"+followRepo+"/pulls/{n}/merge", func(req *http.Request, status int) {
+				if n, err := strconv.ParseInt(req.PathValue("n"), 10, 64); err == nil && status < 300 {
+					r.afterMerge(n)
+					r.setProbe(store)
+				}
+			})
+			r.report(in.Head, followStatus{followCheck, "success", ""})
+			followMove(t, r, in)
+			if run := r.lastRun(); run.Outcome != tc.outcome {
+				t.Fatalf("run = %+v, want %s", run, tc.outcome)
+			}
+			back := r.fj.Issue(followRepo, 2)
+			if got := back != nil && back.Pull != nil && back.Pull.Merged; got != tc.returned {
+				t.Fatalf("the return merged = %v, want %v", got, tc.returned)
+			}
+			if tc.step != "" && !slices.Contains(r.stepEvents(), tc.step) {
+				t.Fatalf("steps = %q, want %q", r.stepEvents(), tc.step)
+			}
+			if tc.returned {
+				_, text, _ := r.failureCard()
+				followWant(t, text, "The move failed: a dependency does not answer: "+store,
+					"The factory returned the move: pull request #2 reverted the merge ")
 			}
 		})
 	}

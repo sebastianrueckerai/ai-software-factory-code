@@ -183,7 +183,7 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 			continue
 		}
 		filed[d.id] = true
-		masked := d.holdout > 0 || shares(e)
+		masked := shares(e)
 		// refuse records a finding on this entry: detail for the prover,
 		// public, the same less the test's own words, for the log of an
 		// entry that is a hold-out or shares a word with one
@@ -200,7 +200,7 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 		first, _, _ := strings.Cut(p, "/")
 		_, workflows := kernel.WorkflowDir(first)
 		switch other, taken := paths[p]; {
-		case path.IsAbs(p) || p == "." || p == ".." || strings.HasPrefix(p, "../"):
+		case path.IsAbs(p) || strings.HasPrefix(p, "../"):
 			refuse("path "+quote(e.Path)+": "+inside, "path: "+inside)
 		case workflows:
 			refuse("path "+quote(e.Path)+": closed to agents, the template owns it", "path: closed to agents, the template owns it")
@@ -210,7 +210,7 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 		case taken:
 			f := proofFinding{text: fmt.Sprintf("file_proofs: %s: path %s is %s's too", d.id, quote(e.Path), other.id)}
 			f.logged = f.text
-			if masked || other.holdout > 0 {
+			if masked {
 				f.logged = fmt.Sprintf("file_proofs: %s: path is %s's too", d.logged(), other.logged())
 			}
 			out = append(out, f)
@@ -283,7 +283,7 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 		return ProofsFiled{}, err
 	}
 	switch {
-	case t.Source != kernel.SourceProver || t.Parent == "":
+	case t.Source != kernel.SourceProver:
 		return ProofsFiled{Findings: []string{"file_proofs: the task is no plan's prover"}}, nil
 	case t.Status != "running":
 		return ProofsFiled{Findings: []string{"file_proofs: the task is " + t.Status + ", not running"}}, nil
@@ -839,7 +839,7 @@ func filingDetail(prover string, filing int, due []proofDue, proofs []FiledProof
 		i := slices.IndexFunc(due, func(d proofDue) bool { return d.id == e.Criterion })
 		switch {
 		case i < 0:
-		case due[i].holdout > 0 || shares(e):
+		case shares(e):
 			entry["criterion"] = due[i].logged()
 		default:
 			entry["criterion"], entry["path"], entry["suite"], entry["name"] = e.Criterion, short(e.Path), short(e.Suite), short(e.Name)

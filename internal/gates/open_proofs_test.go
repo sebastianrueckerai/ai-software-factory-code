@@ -49,7 +49,7 @@ func TestAnOpenProofRunsFromTheTreeAtTheHead(t *testing.T) {
 	t.Run("a file there runs and a red run is a finding without an opening", func(t *testing.T) {
 		r := newGateRig(t, plan, rows...)
 		r.g5commit(map[string]string{"acceptance/group_open_test.go": "package acceptance // group_open v1"})
-		r.cluster.script(podRuns(proofLog(harness.ProofRun{ID: "group_open", Exit: 1,
+		r.cluster.script(podRuns(proofLog(harness.ProofRun{ID: "group_open", Started: true, Exit: 1,
 			Report: proofGzip(t, proofJunit(`<testcase name="TestGroupOpen"><failure message="Failed">--- FAIL: TestGroupOpen (0.00s)</failure></testcase>`))})))
 		res, err := r.gate()
 		if want := []string{"criterion group_open: TestGroupOpen in ./acceptance failed: Failed --- FAIL: TestGroupOpen (0.00s)"}; err != nil || !slices.Equal(res.Findings, want) {

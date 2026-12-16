@@ -12,8 +12,8 @@ import (
 func (f *Forgejo) branchJSON(r *Repo, name string) map[string]any {
 	sha := f.git.branch(r.Full(), name)
 	c, _ := f.git.commit(r.Full(), sha)
-	_, protected := r.Protections[name]
-	return map[string]any{"name": name, "protected": protected,
+	rule, protected := r.Protections[name]
+	return map[string]any{"name": name, "protected": protected, "required_approvals": rule["required_approvals"],
 		"commit": map[string]any{"id": sha, "message": c.Message, "url": f.URL + "/" + r.Full() + "/commit/" + sha}}
 }
 

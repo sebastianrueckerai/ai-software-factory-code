@@ -349,7 +349,8 @@ func TestAccrueBooksStartedHoursAndReturnsTheRest(t *testing.T) {
 
 // A create that failed leaves its requested row; the collector closes it
 // (vanished, no provider id), and accrual books nothing for it and drops
-// the reservation.
+// the reservation. A create that lands after that is deleted, booked and
+// reported as an overrun: nothing was reserved for it.
 func TestFailedCreateRowIsClosedAndCostsNothing(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -375,6 +376,19 @@ func TestFailedCreateRowIsClosedAndCostsNothing(t *testing.T) {
 	}
 	if spent := scalar[float64](t, db, `SELECT spent_eur::float8 FROM tasks WHERE id = 't1'`); spent != 0 {
 		t.Fatalf("spent = %v", spent)
+	}
+
+	srv := c.Rows[1]
+	col.Provider.(*fakeProvider).servers[700] = hcloud.Server{ID: 700, Labels: srv.Labels}
+	if err := col.Collect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	acc, err := a.Accrue(ctx)
+	if err != nil || !near(acc.EUR, 0.0096) || len(acc.Overruns) != 1 {
+		t.Fatalf("late create accrued %+v, %v; want its one hour, 0.0096, reported", acc, err)
+	}
+	if o := acc.Overruns[0]; o.ResourceID != srv.ID || !near(o.EUR, 0.0096) || o.HeldEUR != 0 {
+		t.Fatalf("overrun = %+v", o)
 	}
 }
 
@@ -421,8 +435,8 @@ func TestAccrualPastTheReservationIsBookedAndReported(t *testing.T) {
 	}
 }
 
-// The egress drops a lease's address at the collector's cutoff, and a
-// standing server never has one.
+// The egress admits a lease's address once it is recorded, drops it at the
+// collector's cutoff, and a standing server never has one.
 func TestLiveAddressesEndAtTheCutoff(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -434,6 +448,9 @@ func TestLiveAddressesEndAtTheCutoff(t *testing.T) {
 	}
 	srv := c.Rows[1]
 	(cloudres.PG{DB: db}).SetLive(ctx, srv.ID, "900")
+	if addrs, _ := a.LiveAddresses(ctx); len(addrs["t1"]) != 0 {
+		t.Fatalf("addresses = %v, want none before the server's address is recorded", addrs)
+	}
 	a.SetAddress(ctx, srv.ID, "203.0.113.7")
 	for _, tc := range []struct {
 		left string
@@ -453,8 +470,9 @@ func TestLiveAddressesEndAtTheCutoff(t *testing.T) {
 	}
 }
 
-// An approval covers only the ways it was beyond; a task has at
-// most MaxPendingRequests pending.
+// An approval covers only the ways it was beyond and is preferred over a
+// pending request that covers the same; a task has at most
+// MaxPendingRequests pending.
 func TestApprovalCoversItsOwnViolationsAndPendingIsCapped(t *testing.T) {
 	db := agentDB(t)
 	ctx := context.Background()
@@ -495,6 +513,15 @@ func TestApprovalCoversItsOwnViolationsAndPendingIsCapped(t *testing.T) {
 	// a request a pending one covers is still answered with it at the cap
 	if r, err := a.Reserve(ctx, commissionReq(t, "t1", "cx33", 60, 0)); err != nil || r.Status != cloudres.Pending || r.ApprovalID != again.ApprovalID {
 		t.Fatalf("repeat = %+v, %v", r, err)
+	}
+	// once approved, it answers a request that a newer pending one covers too
+	db.ExecContext(ctx, `UPDATE approval_requests SET status = 'approved' WHERE id = $1`, again.ApprovalID)
+	newer, err := a.Reserve(ctx, commissionReq(t, "t1", "cx33", 400, 0))
+	if err != nil || newer.Status != cloudres.Pending || newer.ApprovalID <= again.ApprovalID {
+		t.Fatalf("newer = %+v, %v", newer, err)
+	}
+	if r, err := a.Reserve(ctx, commissionReq(t, "t1", "cx33", 60, 0)); err != nil || r.Status != cloudres.Reserved || r.ApprovalID != again.ApprovalID {
+		t.Fatalf("covered by the approval and the newer pending request = %+v, %v; want reserved on the approval", r, err)
 	}
 }
 
