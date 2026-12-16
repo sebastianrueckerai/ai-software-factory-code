@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,6 +89,39 @@ func ask(t *testing.T, url, body string) (int, http.Header, string) {
 		t.Fatal(err)
 	}
 	return res.StatusCode, res.Header, string(b)
+}
+
+func TestTheCardEditorsEffectsNameTheChoicesOfTheRequest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
+	defer srv.Close()
+	props := `{"headline":{},"summary":{},"detail":{},"effects":{}}`
+	facts := `{\"card\":{},\"choices\":[{\"label\":\"Run the failed checks again\"},{\"label\":\"Reject and close it\",\"effect\":\"The card ends.\"}]}`
+	_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[{"role":"system","content":"card-editor"},{"role":"user","content":"`+facts+`"}],"tool_choice":{"type":"function","function":{"name":"answer"}},"tools":`+tools(toolCall("answer", props))+`}`)
+	var out struct {
+		Choices []struct {
+			Message struct {
+				ToolCalls []struct {
+					Function struct{ Arguments string }
+				} `json:"tool_calls"`
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil || len(out.Choices) != 1 || len(out.Choices[0].Message.ToolCalls) != 1 {
+		t.Fatalf("body %s: %v", body, err)
+	}
+	var answer factoryd.CardEditAnswer
+	if err := json.Unmarshal([]byte(out.Choices[0].Message.ToolCalls[0].Function.Arguments), &answer); err != nil {
+		t.Fatal(err)
+	}
+	want := []factoryd.CardEffect{{Choice: "Run the failed checks again", Effect: "The card goes on with this choice."}, {Choice: "Reject and close it", Effect: "The card goes on with this choice."}}
+	if !slices.Equal(answer.Effects, want) {
+		t.Errorf("effects %+v, want %+v", answer.Effects, want)
+	}
+	var in any
+	_ = json.Unmarshal([]byte(strings.ReplaceAll(facts, `\"`, `"`)), &in)
+	if faults := answer.Faults(in); len(faults) != 0 {
+		t.Errorf("the engine refuses the answer: %q", faults)
+	}
 }
 
 func TestCanned(t *testing.T) {
