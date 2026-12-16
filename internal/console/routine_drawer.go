@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // routineProvenance is the line under the top block of a card a routine
@@ -36,7 +37,7 @@ func (c *Console) routineLineOf(ctx context.Context, taskID string) (*routinePro
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(views, func(v factoryd.RoutineView) bool { return v.Routine.Name == run.Routine })
+	i := slices.IndexFunc(views, func(v upkeep.RoutineView) bool { return v.Routine.Name == run.Routine })
 	if i < 0 {
 		return l, nil
 	}
@@ -69,7 +70,7 @@ const runDue = "Mon 2 Jan 15:04 MST"
 // it, Factory says the file is policy.yaml. Problems are what could not
 // be read.
 type routineDrawerData struct {
-	View     factoryd.RoutineView
+	View     upkeep.RoutineView
 	Tab      string
 	Tabs     []drawerTab
 	Sub      template.HTML
@@ -153,7 +154,7 @@ func (c *Console) showRoutineDrawer(w http.ResponseWriter, r *http.Request, tab 
 		http.Error(w, "cannot read the routines", http.StatusInternalServerError)
 		return
 	}
-	i := slices.IndexFunc(views, func(v factoryd.RoutineView) bool { return v.Routine.Name == name })
+	i := slices.IndexFunc(views, func(v upkeep.RoutineView) bool { return v.Routine.Name == name })
 	if i < 0 {
 		http.NotFound(w, r)
 		return
@@ -255,7 +256,7 @@ func (c *Console) showRoutineDrawer(w http.ResponseWriter, r *http.Request, tab 
 // card to a human, let it run alone or follow its file again (a routine
 // the live toggle sets alone), and run it now. Each posts to the routine's
 // door with the board's filter f, and the drawer answers it.
-func routineAnswers(rv factoryd.RoutineView, f boardFilter, csrf, tab string) []answerView {
+func routineAnswers(rv upkeep.RoutineView, f boardFilter, csrf, tab string) []answerView {
 	door := "/routines/" + rv.Project + "/" + rv.Routine.Name + "/"
 	answer := func(key, act string, values ...hidden) answerView {
 		a, _ := factoryd.AnswerOf(key)

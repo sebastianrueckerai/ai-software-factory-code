@@ -123,7 +123,7 @@ RUN --mount=type=bind,from=downloads,source=/node.tar.xz,target=/tmp/node.tar.xz
 
 # osv-scanner: the daily scan of every project's main for known
 # vulnerabilities, which factoryd runs in a pod of this image against the
-# store's dated copy of the OSV database (internal/factoryd/upkeep_scan_pod.go).
+# store's dated copy of the OSV database (internal/upkeep/scan_pod.go).
 COPY --from=downloads /osv-scanner /usr/local/bin/osv-scanner
 
 # gosec: pr.yml's static security scan (design decision #6).

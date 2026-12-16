@@ -943,9 +943,7 @@ type PGStore struct {
 	*projectsStore
 	*proofsStore
 	*rollStore
-	*routinesStore
 	*sessionStore
-	*upkeepStore
 	*workflowStore
 	*consoleStore
 	*digestStore
@@ -970,9 +968,7 @@ func newPGStore(base *storeBase) *PGStore {
 	s.projectsStore = &projectsStore{storeBase: base}
 	s.proofsStore = &proofsStore{storeBase: base}
 	s.rollStore = &rollStore{storeBase: base}
-	s.routinesStore = &routinesStore{storeBase: base}
 	s.sessionStore = &sessionStore{storeBase: base}
-	s.upkeepStore = &upkeepStore{storeBase: base}
 	s.workflowStore = &workflowStore{storeBase: base}
 	s.consoleStore = &consoleStore{storeBase: base, chainStore: s.chainStore, workflowStore: s.workflowStore}
 	s.digestStore = &digestStore{storeBase: base, planningStore: s.planningStore, workflowStore: s.workflowStore}

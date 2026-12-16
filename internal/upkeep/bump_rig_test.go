@@ -21,18 +21,23 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 const (
 	bumpProject = "ai-software-factory-code"
 	bumpRepo    = "sf/ai-software-factory-code"
-	bumpUpdate  = "list: [upstream-bump, list]\napply: [upstream-bump, apply]\negress: [proxy.golang.org]\npins: [upstream-files.txt]\n"
+	// bumpWorkerImage is the image a card of the project runs on: the
+	// update pod's.
+	bumpWorkerImage = "reg/worker@sha256:abc"
+	bumpUpdate      = "list: [upstream-bump, list]\napply: [upstream-bump, apply]\negress: [proxy.golang.org]\npins: [upstream-files.txt]\n"
 )
 
 // bumpDue is a Wednesday morning, far from the weekly routine's own slot.
@@ -40,8 +45,8 @@ var bumpDue = time.Date(2026, 3, 11, 9, 0, 0, 0, time.UTC)
 
 // bumpUpdated is what a fake update pod hands back.
 type bumpUpdated struct {
-	units    []factoryd.Move
-	packages map[string][]factoryd.ScanPackage
+	units    []upkeep.Move
+	packages map[string][]upkeep.ScanPackage
 	text     string
 	files    map[string]string
 }
@@ -82,10 +87,10 @@ func (w *bumpWorkflows) Start(_ context.Context, id string) error {
 // Postgres store, and a cluster whose pods the test answers.
 type bumpRig struct {
 	t      *testing.T
-	store  *factoryd.PGStore
+	store  *upkeep.Store
 	fj     *forgetest.Forgejo
 	kube   *kubetest.Server
-	runner *factoryd.Runner
+	runner *upkeep.Jobs
 	wf     *bumpWorkflows
 
 	mu sync.Mutex
@@ -147,7 +152,7 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.store = factorydtest.Store(t, "upkeep")
+	b.store = &upkeep.Store{PGStore: factorydtest.Store(t, "upkeep")}
 	tree := bumpTree(t)
 	if tweak != nil {
 		tweak(&tree)
@@ -165,15 +170,12 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	}
 	objs := objectstest.New(t)
 	mem := &objects.S3{Endpoint: objs.URL, Region: objs.Region, Bucket: objs.Bucket, AccessKey: objs.AccessKey, SecretKey: objs.SecretKey}
-	cfg := factorydtest.Config(version)
-	cfg.Workflows = b.wf
-	cfg.Timeline = &factoryd.Timeline{Objects: mem, Store: b.store, Events: b.store}
-	b.runner, err = factoryd.NewRunner(cfg, b.store, kube, fg, nil, mem, &factoryd.SupervisorModel{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.runner.Routines = b.store
-	b.runner.Upstream = &factoryd.UpstreamPod{
+	b.runner = &upkeep.Jobs{Store: b.store, Routines: b.store, Forgejo: fg, Timeline: &factoryd.Timeline{Objects: mem, Store: b.store, Events: b.store},
+		Policy: version, Workflows: b.wf, GitBaseURL: factorydtest.Config(version).GitBaseURL,
+		TaskImage: func(context.Context, kernel.Task) (string, *imagegen.Manifest, error) {
+			return bumpWorkerImage, nil, nil
+		}}
+	b.runner.Upstream = &upkeep.UpstreamPod{
 		Kube: kube, Forgejo: fg, OpenBao: bumpKV{"username": b.fj.AdminUser, "password": b.fj.AdminPassword},
 		Namespace: "factory", RunnerImage: "reg/ci-runner@sha256:" + strings.Repeat("d", 64), StoreHost: "store.test", Poll: time.Millisecond,
 	}
@@ -308,11 +310,11 @@ func (b *bumpRig) endPod(ns string, body []byte, secret map[string]string) {
 }
 
 // run is the weekly bump's run at due.
-func (b *bumpRig) run() (factoryd.RoutineRunResult, error) {
+func (b *bumpRig) run() (upkeep.RoutineRunResult, error) {
 	return b.runAt(bumpDue)
 }
 
-func (b *bumpRig) runAt(due time.Time) (factoryd.RoutineRunResult, error) {
+func (b *bumpRig) runAt(due time.Time) (upkeep.RoutineRunResult, error) {
 	return b.runner.RoutineRun(b.t.Context(), factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: due})
 }
 

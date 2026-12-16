@@ -38,6 +38,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -957,7 +958,7 @@ func agentDocImageLook(ctx context.Context, gwURL string, v policy.Version, hc *
 }
 
 // agentDocRoutines serves the follow the fixture project.
-type agentDocRoutines struct{ factoryd.RoutineRunStore }
+type agentDocRoutines struct{ upkeep.RoutineRunStore }
 
 func (agentDocRoutines) Project(_ context.Context, name string) (kernel.Project, bool, error) {
 	return kernel.Project{Name: name, Repository: "owner/name"}, true, nil
@@ -970,21 +971,17 @@ func agentDocFollow(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	if err != nil {
 		return nil, err
 	}
-	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
-	if err != nil {
+	j := &upkeep.Jobs{Store: agentDocCardStore{}, Routines: agentDocRoutines{}, Policy: func() policy.Version { return v }, Supervisor: m}
+	if err := j.FollowModelAnswers(ctx, factoryd.FollowMoveInput{Project: "fixture"}); err != nil {
 		return nil, err
 	}
-	r.Routines = agentDocRoutines{}
-	if err := r.FollowModelAnswers(ctx, factoryd.FollowMoveInput{Project: "fixture"}); err != nil {
-		return nil, err
-	}
-	system, err := prompts.Build("follow-liveness", factoryd.FollowModelSystem)
+	system, err := prompts.Build("follow-liveness", upkeep.FollowModelSystem)
 	if err != nil {
 		return nil, err
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
-		{Name: "the liveness ask", Symbol: "factoryd.FollowModelSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: factoryd.FollowModelSystem},
-		{Name: "the liveness input", Symbol: "factoryd.FollowModelInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(factoryd.FollowModelInput)},
+		{Name: "the liveness ask", Symbol: "upkeep.FollowModelSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: upkeep.FollowModelSystem},
+		{Name: "the liveness input", Symbol: "upkeep.FollowModelInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(upkeep.FollowModelInput)},
 	})
 }
 

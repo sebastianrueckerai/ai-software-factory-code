@@ -198,9 +198,9 @@ const (
 	ActivityProofsAtMain                = "ProofsAtMain"
 )
 
-// errTerminal marks an activity error no retry can fix; the workflow fails
-// the task with its message.
-const errTerminal = "terminal"
+// TerminalErrType marks an activity error no retry can fix; the workflow
+// fails the task with its message.
+const TerminalErrType = "terminal"
 
 // errWipHead types the refusal of a gate asked about an interim commit.
 const errWipHead = "wip_head"
@@ -208,7 +208,7 @@ const errWipHead = "wip_head"
 // TerminalError is an activity error no retry can fix, with the message
 // format makes of args: the workflow fails the task with it.
 func TerminalError(format string, args ...any) error {
-	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), errTerminal, nil)
+	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), TerminalErrType, nil)
 }
 
 // errHeadMoved types a gate's refusal of a head the agent moved past it:
@@ -3832,7 +3832,7 @@ func mergeOptions() workflow.ActivityOptions {
 			InitialInterval:        10 * time.Second,
 			MaximumInterval:        time.Minute,
 			MaximumAttempts:        mergeAttempts,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }
@@ -3857,7 +3857,7 @@ func reproOptions() workflow.ActivityOptions {
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        2,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }
@@ -3881,7 +3881,7 @@ func requestPlanOptions() workflow.ActivityOptions {
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        3,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }
@@ -3911,7 +3911,7 @@ func reviewOptions() workflow.ActivityOptions {
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        3,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }
@@ -4438,7 +4438,7 @@ func (t *taskRun) sessionOptions(remaining time.Duration) workflow.ActivityOptio
 			// every factoryd restart costs the session one attempt (a detach
 			// and a reattach, roadmap 222, item 2)
 			MaximumAttempts:        10,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }
@@ -4479,7 +4479,7 @@ func (t *taskRun) checksOptions() workflow.ActivityOptions {
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        5,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }
@@ -5566,7 +5566,7 @@ func rolloutWaitOptions(bound time.Duration) workflow.ActivityOptions {
 			InitialInterval:        10 * time.Second,
 			MaximumInterval:        time.Minute,
 			MaximumAttempts:        10,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }
@@ -5582,7 +5582,7 @@ func FinishOptions() workflow.ActivityOptions {
 			InitialInterval:        5 * time.Second,
 			MaximumInterval:        5 * time.Minute,
 			MaximumAttempts:        0,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }
@@ -5598,7 +5598,7 @@ func changeSetOptions() workflow.ActivityOptions {
 			InitialInterval:        2 * time.Second,
 			BackoffCoefficient:     2,
 			MaximumAttempts:        3,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }
@@ -5629,7 +5629,7 @@ func isWallClockTimeout(err error) bool {
 // (TerminalError).
 func IsTerminal(err error) bool {
 	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.Type() == errTerminal
+	return errors.As(err, &app) && app.Type() == TerminalErrType
 }
 
 func isWipHead(err error) bool {
@@ -5734,6 +5734,6 @@ func FollowOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
 		StartToCloseTimeout: bound,
 		HeartbeatTimeout:    heartbeat,
 		RetryPolicy: &temporal.RetryPolicy{InitialInterval: 10 * time.Second, MaximumInterval: time.Minute, MaximumAttempts: 5,
-			NonRetryableErrorTypes: []string{errTerminal}},
+			NonRetryableErrorTypes: []string{TerminalErrType}},
 	}
 }

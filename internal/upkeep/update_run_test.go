@@ -7,15 +7,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 var updateTemplate = policy.UpdateFile{List: []string{"node", "scripts/update.mjs", "list"}, Apply: []string{"node", "scripts/update.mjs", "apply"},
 	Egress: []string{"registry.npmjs.org", "*-docker.pkg.dev"}}
 
-func updateRunOf(file policy.UpdateFile) factoryd.UpdateRun {
-	return factoryd.UpdateRun{Repo: scanRepo, URL: scanRepoURL, Commit: "m1", Image: scanWorkerImage, File: file}
+func updateRunOf(file policy.UpdateFile) upkeep.UpdateRun {
+	return upkeep.UpdateRun{Repo: scanRepo, URL: scanRepoURL, Commit: "m1", Image: scanWorkerImage, File: file}
 }
 
 // updateLog is what an update pod prints when its commands finished: a
@@ -53,7 +53,7 @@ func TestUpdateRunsTheProjectsCommandsInItsImageWithAReadTokenOnTheRepositoryAlo
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := factoryd.UpdateResult{Units: []factoryd.Move{{Group: "npm", From: "1", To: "2"}, {Group: "react", From: "19.1.0", To: "19.2.0"}}, Text: "Moved npm and react.",
+	want := upkeep.UpdateResult{Units: []upkeep.Move{{Group: "npm", From: "1", To: "2"}, {Group: "react", From: "19.1.0", To: "19.2.0"}}, Text: "Moved npm and react.",
 		Files: map[string][]byte{"web/package.json": []byte("{}\n"), "web/package-lock.json": []byte("{}\n")}, Gone: []string{"web/old.lock"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Update = %+v, want %+v", got, want)

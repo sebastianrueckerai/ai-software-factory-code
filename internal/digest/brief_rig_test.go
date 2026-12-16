@@ -163,7 +163,6 @@ func briefRunner(g *digestWorld, wf factoryd.Workflows, sup *factoryd.Supervisor
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	r.Routines = g.pg
 	return r
 }
 

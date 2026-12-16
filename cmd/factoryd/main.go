@@ -45,6 +45,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -191,6 +192,7 @@ func main() {
 	sandboxBase := mustEnv("SANDBOX_BASE_IMAGE")
 	registryHost := daemonURL("REGISTRY_HOST")
 	workerImage, commit := mustEnv("WORKER_IMAGE"), mustEnv("FACTORY_COMMIT")
+	supervisor := supervisorModel(gatewayURL, gatewayToken, timeline)
 	runner, err := factoryd.NewRunner(factoryd.RunnerConfig{
 		AgentNamespacePrefix: env("AGENT_NAMESPACE_PREFIX", "factory-agents-"),
 		WorkerImage:          workerImage,
@@ -238,7 +240,7 @@ func main() {
 		// kernel kill lines
 		Cluster: store,
 		Kernel:  signoz,
-	}, store, kubeClient, forgejo, completion, objects, supervisorModel(gatewayURL, gatewayToken, timeline))
+	}, store, kubeClient, forgejo, completion, objects, supervisor)
 	if err != nil {
 		log.Fatalf("runner: %v", err)
 	}
@@ -351,9 +353,13 @@ func main() {
 		&metrics.ActivitySpans{Tracer: otelProviders.Tracer.Tracer("factoryd")}))
 	taskWorker.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run,
 		workflow.RegisterOptions{Name: "TaskWorkflow"})
-	taskWorker.RegisterWorkflowWithOptions(factoryd.RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
-	taskWorker.RegisterWorkflowWithOptions(factoryd.FollowMoveWorkflow, workflow.RegisterOptions{Name: "FollowMove"})
 	runner.RegisterActivities(taskWorker)
+	// the scheduled jobs: a routine's run, the update's loop, the follow's
+	// moves and the copy of a head's build inputs; the rest of their
+	// wiring is set below, before the worker starts
+	jobs := &upkeep.Jobs{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Policy: policyLoader.Current, Workflows: &workflows,
+		GitBaseURL: gitBase, Supervisor: supervisor, TaskImage: runner.TaskImage}
+	upkeep.Register(taskWorker, jobs)
 
 	webhookIntake := &factoryd.Intake{
 		Store: store, Forgejo: forgejo, Workflows: workflows, BotUser: forgejo.BotUser,
@@ -392,13 +398,14 @@ func main() {
 	webhookIntake.MainPushed = registrar.MainPushed
 	// the routines' clocks are Temporal schedules, their merge counters and
 	// runs store rows (roadmap 267)
-	routines := &factoryd.Routines{Store: store, Events: store, Current: policyLoader.Current,
-		Schedules: factoryd.TemporalSchedules{Client: temporal}, Workflows: workflows, Now: time.Now}
+	upkeepStore := &upkeep.Store{PGStore: store}
+	routines := &upkeep.Routines{Store: upkeepStore, Events: upkeepStore, Current: policyLoader.Current,
+		Schedules: upkeep.TemporalSchedules{Client: temporal}, Workflows: workflows, Now: time.Now}
 	registrar.PushRoutines = routines.MainPushed
 	// a routine's run files its card and records the run in the store, and
 	// pokes through its routine_ran event and the Poker; policy.yaml's
 	// template pass runs the registrar's pass
-	runner.Routines, runner.TemplatePass = store, registrar.TemplateUpdates
+	jobs.Routines, jobs.TemplatePass = upkeepStore, registrar.TemplateUpdates
 	// SigNoz's webhook channel factoryd (the signoz-objects job creates it),
 	// and the alerts of the factory projects' Kustomizations (roadmap 259)
 	alertIntake := &factoryd.AlertIntake{User: "signoz", Password: signozWebhookPassword,
@@ -428,7 +435,7 @@ func main() {
 	// a pod runs one only with the images key's signature, and each pass
 	// wakes the cards parked on an image; the site admin's login deletes
 	// the builds no pin keeps
-	imager := &factoryd.Imager{Forgejo: forgejo, Config: configSource, Policy: policyLoader.Current, Store: store,
+	imager := &upkeep.Imager{Forgejo: forgejo, Config: configSource, Policy: policyLoader.Current, Store: upkeepStore,
 		Registry: registry, Key: imagesKey, Base: sandboxBase,
 		Builder: own.Repo(), BuildToken: forgejo.Access(own).Actions, Ladder: ladder.Aliases(), Now: time.Now, Workflows: workflows,
 		Timeline: runner.Timeline(), OpenBao: registrar.OpenBao}
@@ -436,13 +443,13 @@ func main() {
 	// what a pushed head adds to the build inputs reaches the store before
 	// its checks read it, copied by a pod of its own in the CI runner image:
 	// factoryd reaches no upstream
-	upstream := &factoryd.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
+	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
 		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
 		StoreHost: registryHost, Scrub: runner.Scrub}
-	runner.Upstream, runner.Config, runner.DocsToken = upstream, configSource, docsToken
+	jobs.Upstream, jobs.Config, jobs.DocsToken = upstream, configSource, docsToken
 	rollout := &factoryd.RolloutChecks{Alerts: store}
 	runner.Rollout = rollout
-	runner.Follow = &factoryd.FollowDeps{Moves: &inner, Cards: store, Rollout: rollout}
+	jobs.Follow = &upkeep.FollowDeps{Moves: &inner, Cards: store, Rollout: rollout}
 	// BootSweep took every copy namespace: the tokens of those runs go now
 	begin.Do(func() { upstream.Sweep(ctx, true) })
 	ciSpawner.SweepEachPass(func(ctx context.Context) { upstream.Sweep(ctx, false) })
@@ -509,7 +516,7 @@ func main() {
 	passes.Run(ctx, "monitor_sweep", time.Minute, 4*time.Minute, monitor.Sweep)
 	passes.Run(ctx, "case_wake", 5*time.Second, 4*time.Minute, monitor.WakeCases)
 	passes.Run(ctx, "case_retake", time.Minute, 4*time.Minute, monitor.Retake)
-	passes.Run(ctx, "upstream_copy", time.Minute, 30*time.Minute, runner.CopyUpstreamHeads)
+	passes.Run(ctx, "upstream_copy", time.Minute, 30*time.Minute, jobs.CopyUpstreamHeads)
 	passes.Run(ctx, "branch_sweep", time.Hour, 10*time.Minute, func(ctx context.Context) error {
 		return runner.SweepBranches(ctx, time.Now())
 	})
@@ -559,7 +566,7 @@ func main() {
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
-	runner.Follow.Chain = chainPoller
+	jobs.Follow.Chain = chainPoller
 	webhookIntake.Nudge = chainPoller.Nudge
 	begin.Go(func() { chainPoller.Run(ctx) })
 	// the factory's own dependency health (roadmap 299): the provider seam
@@ -821,8 +828,8 @@ func main() {
 		RetryRoll: func(ctx context.Context, card kernel.Task) error {
 			return factoryd.RetryRoll(ctx, store, forgejo, card)
 		},
-		RetryFollow:  runner.RetryFollow,
-		FollowFlight: runner.FollowFlight,
+		RetryFollow:  jobs.RetryFollow,
+		FollowFlight: jobs.FollowFlight,
 	})
 	if err != nil {
 		log.Fatalf("console: %v", err)

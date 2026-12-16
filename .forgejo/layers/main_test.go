@@ -18,7 +18,7 @@ var baseTree = map[string]string{
 	"internal/kube/kube.go":            "package kube\n",
 	"internal/kernel/kernel.go":        "package kernel\n",
 	"internal/ask/ask.go":              "package ask\n",
-	"internal/routines/routines.go":    "package routines\n",
+	"internal/roll/roll.go":            "package roll\n",
 	"cmd/factoryd/main.go":             "package main\n\nimport _ \"example.com/m/internal/factoryd\"\n\nfunc main() {}\n",
 }
 
@@ -76,8 +76,8 @@ func TestLayers(t *testing.T) {
 		},
 		{
 			name:   "ask imports a part",
-			change: map[string]string{"internal/ask/ask.go": "package ask\n\nimport _ \"example.com/m/internal/routines\"\n"},
-			want:   []string{"internal/ask imports internal/routines: the kernel imports no client, no part"},
+			change: map[string]string{"internal/ask/ask.go": "package ask\n\nimport _ \"example.com/m/internal/roll\"\n"},
+			want:   []string{"internal/ask imports internal/roll: the kernel imports no client, no part"},
 		},
 		{
 			name:   "the kernel imports ask",
@@ -86,13 +86,13 @@ func TestLayers(t *testing.T) {
 		},
 		{
 			name:   "a client imports a part",
-			change: map[string]string{"internal/kube/kube.go": "package kube\n\nimport _ \"example.com/m/internal/routines\"\n"},
-			want:   []string{"internal/kube imports internal/routines: a client imports no part"},
+			change: map[string]string{"internal/kube/kube.go": "package kube\n\nimport _ \"example.com/m/internal/roll\"\n"},
+			want:   []string{"internal/kube imports internal/roll: a client imports no part"},
 		},
 		{
 			name:   "a part imports the engine",
-			change: map[string]string{"internal/routines/routines.go": "package routines\n\nimport _ \"example.com/m/internal/factoryd\"\n"},
-			want:   []string{"internal/routines imports internal/factoryd: only cmd/factoryd, internal/console and the parts that left it ("},
+			change: map[string]string{"internal/roll/roll.go": "package roll\n\nimport _ \"example.com/m/internal/factoryd\"\n"},
+			want:   []string{"internal/roll imports internal/factoryd: only cmd/factoryd, internal/console and the parts that left it ("},
 		},
 		{
 			name:   "a part that left the engine imports it",

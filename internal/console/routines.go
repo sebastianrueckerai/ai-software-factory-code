@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // The routines' answers (roadmap 267): "Skip the next run", "Run it now"
@@ -89,7 +90,7 @@ func (c *Console) doRoutineSkip(ctx context.Context, a actor, project, name stri
 	if err != nil {
 		log.Printf("console: the routines of %s: %v", project, err)
 	}
-	if i := slices.IndexFunc(views, func(v factoryd.RoutineView) bool { return v.Routine.Name == name }); i >= 0 && views[i].NextWords != "" {
+	if i := slices.IndexFunc(views, func(v upkeep.RoutineView) bool { return v.Routine.Name == name }); i >= 0 && views[i].NextWords != "" {
 		return "Skipped once · next " + views[i].NextWords, nil
 	}
 	return "Skipped once", nil
@@ -155,7 +156,7 @@ func (c *Console) awaitRun(ctx context.Context, project, name string, after int)
 			return factoryd.RoutineRun{}, false
 		}
 		if i := slices.IndexFunc(runs, func(run factoryd.RoutineRun) bool {
-			return run.Run > after && run.Trigger == factoryd.TriggerRunNow && run.Outcome != ""
+			return run.Run > after && run.Trigger == upkeep.TriggerRunNow && run.Outcome != ""
 		}); i >= 0 {
 			return runs[i], true
 		}
@@ -215,12 +216,12 @@ func (c *Console) routineCheck(ctx context.Context, project, name string, skip b
 		log.Printf("console: the routines of %s: %v", project, err)
 		return refuse(http.StatusInternalServerError, "The routines of "+project+" could not be read, so nothing runs. Try again.")
 	}
-	i := slices.IndexFunc(views, func(v factoryd.RoutineView) bool { return v.Routine.Name == name })
+	i := slices.IndexFunc(views, func(v upkeep.RoutineView) bool { return v.Routine.Name == name })
 	switch {
 	case i < 0:
 		return routineFailed(kernel.ErrNotFound, project, name)
 	case skip && len(views[i].Routine.Schedule) == 0:
-		return routineFailed(factoryd.ErrOnDemand, project, name)
+		return routineFailed(upkeep.ErrOnDemand, project, name)
 	}
 	return nil
 }
@@ -229,7 +230,7 @@ func routineFailed(err error, project, name string) error {
 	switch {
 	case errors.Is(err, kernel.ErrNotFound):
 		return refuse(http.StatusNotFound, "There is no routine "+name+" in project "+project+".")
-	case errors.Is(err, factoryd.ErrOnDemand):
+	case errors.Is(err, upkeep.ErrOnDemand):
 		return refuse(http.StatusConflict, "Routine "+name+" runs on demand: it has no next run to skip. Run now starts a run.")
 	}
 	return err

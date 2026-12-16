@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // The access table guards every route and every write tool. Each refuses a human who
@@ -25,7 +26,7 @@ func TestAccessTableRefusesEveryRouteAndTool(t *testing.T) {
 	members(r)
 	r.repoWriters["demo/demo"] = []string{"bob", "dana"}
 	r.forgetWriters()
-	r.routines.views = []factoryd.RoutineView{weeklyBump()}
+	r.routines.views = []upkeep.RoutineView{weeklyBump()}
 	// the card of the pending resource request 3, which its door's refusal names
 	withRequestCards(t, r)
 	type who struct {

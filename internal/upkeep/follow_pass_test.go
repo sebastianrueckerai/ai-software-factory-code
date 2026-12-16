@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 var followBranchName = regexp.MustCompile(`^factory/follow-litellm-[0-9a-f]{10}$`)
@@ -101,7 +102,7 @@ func TestAPartWhoseCardWaitsIsSkippedAndTheNextPartMoves(t *testing.T) {
 		if err := r.runner.FollowAsk(context.Background(), cache); err != nil {
 			t.Fatal(err)
 		}
-		if runs := r.wf.Runs(); len(runs) != 1 || runs[0].Trigger != factoryd.TriggerRunNow {
+		if runs := r.wf.Runs(); len(runs) != 1 || runs[0].Trigger != upkeep.TriggerRunNow {
 			t.Fatalf("runs after the ask = %+v, want the next run at once", runs)
 		}
 		r.fj.Commit(followRepo, "main", "litellm falls behind", map[string]string{followLitellm: followLitellmAt("1.102.4", "0")})

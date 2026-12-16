@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // openedView is the opened card (C46), the drawer's first tab: the head,
@@ -383,7 +384,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		// the life fold names the routine, so the body drops its stamp; the
 		// instants the card's objective names read in the reader's zone
 		body := brief.Text.Body
-		if i := strings.LastIndex(body, "\n"); o.Life.Routine != nil && strings.HasPrefix(body[i+1:], factoryd.RoutineProvenance) {
+		if i := strings.LastIndex(body, "\n"); o.Life.Routine != nil && strings.HasPrefix(body[i+1:], upkeep.RoutineProvenance) {
 			body = strings.TrimSpace(body[:max(i, 0)])
 		}
 		o.Brief.Body = timed(c.linkMarkup(ctx, v, k.Repository, body), bt.Moments)

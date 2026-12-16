@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // fakeRoutines is the Routines port over views and runs set by a test.
@@ -24,7 +25,7 @@ import (
 // leaves no run. A Run now leaves a pending skip, as the store does.
 type fakeRoutines struct {
 	mu     sync.Mutex
-	views  []factoryd.RoutineView
+	views  []upkeep.RoutineView
 	runs   map[string][]factoryd.RoutineRun
 	skips  map[string]string
 	ran    []string
@@ -42,16 +43,16 @@ type fakeRoutines struct {
 // known reports whether project's board shows routine, as the service's
 // routine key does; the caller holds mu.
 func (f *fakeRoutines) known(project, routine string) error {
-	if slices.ContainsFunc(f.views, func(v factoryd.RoutineView) bool { return v.Project == project && v.Routine.Name == routine }) {
+	if slices.ContainsFunc(f.views, func(v upkeep.RoutineView) bool { return v.Project == project && v.Routine.Name == routine }) {
 		return nil
 	}
 	return fmt.Errorf("routine %s of project %q: %w", routine, project, kernel.ErrNotFound)
 }
 
-func (f *fakeRoutines) Views(_ context.Context, project string) ([]factoryd.RoutineView, error) {
+func (f *fakeRoutines) Views(_ context.Context, project string) ([]upkeep.RoutineView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []factoryd.RoutineView
+	var out []upkeep.RoutineView
 	for _, v := range f.views {
 		if v.Project == project {
 			out = append(out, v)
@@ -94,8 +95,8 @@ func (f *fakeRoutines) Skip(_ context.Context, project, routine string, skip boo
 	if err := f.known(project, routine); err != nil {
 		return err
 	}
-	if i := slices.IndexFunc(f.views, func(v factoryd.RoutineView) bool { return v.Routine.Name == routine }); skip && len(f.views[i].Routine.Schedule) == 0 {
-		return factoryd.ErrOnDemand
+	if i := slices.IndexFunc(f.views, func(v upkeep.RoutineView) bool { return v.Routine.Name == routine }); skip && len(f.views[i].Routine.Schedule) == 0 {
+		return upkeep.ErrOnDemand
 	}
 	if f.skips == nil {
 		f.skips = map[string]string{}
@@ -131,7 +132,7 @@ func (f *fakeRoutines) RunNow(_ context.Context, project, routine string) error 
 	if f.runs == nil {
 		f.runs = map[string][]factoryd.RoutineRun{}
 	}
-	run.Project, run.Routine, run.Run, run.Trigger = project, routine, 1, cmp.Or(run.Trigger, factoryd.TriggerRunNow)
+	run.Project, run.Routine, run.Run, run.Trigger = project, routine, 1, cmp.Or(run.Trigger, upkeep.TriggerRunNow)
 	if runs := f.runs[key]; len(runs) > 0 {
 		run.Run = runs[0].Run + 1
 	}
@@ -158,10 +159,10 @@ func (f *fakeRoutines) NeedsMe(_ context.Context, project, routine string, needs
 
 // weeklyBump is the code project's weekly bump as its board shows it
 // with a Skip once pending: the next run after the skipped one.
-func weeklyBump() factoryd.RoutineView {
-	return factoryd.RoutineView{Project: "ai-software-factory-code",
+func weeklyBump() upkeep.RoutineView {
+	return upkeep.RoutineView{Project: "ai-software-factory-code",
 		Routine: policy.Routine{Name: "weekly-bump", Title: "Weekly bump", Files: policy.FilesHuman, Schedule: []policy.Trigger{{Cron: "0 6 * * 1"}}},
-		State:   factoryd.RoutineState{Project: "ai-software-factory-code", Routine: "weekly-bump"},
+		State:   upkeep.RoutineState{Project: "ai-software-factory-code", Routine: "weekly-bump"},
 		Next:    time.Date(2026, 10, 20, 6, 0, 0, 0, time.UTC), NextWords: "Mon 20 Oct 06:00", NextLayout: "Mon 2 Jan 15:04", Column: "queued"}
 }
 

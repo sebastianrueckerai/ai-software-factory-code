@@ -100,13 +100,11 @@ func (b *runnerBase) activities() map[string]any {
 	all := make(map[string]any, 99)
 	maps.Copy(all, b.flow.activities())
 	maps.Copy(all, b.gates.activities())
-	maps.Copy(all, b.upkeep.activities())
 	maps.Copy(all, b.planning.activities())
 	maps.Copy(all, b.ladder.activities())
 	maps.Copy(all, b.session.activities())
 	maps.Copy(all, b.roll.activities())
 	maps.Copy(all, b.proofs.activities())
-	maps.Copy(all, b.routines.activities())
 	return all
 }
 
@@ -142,7 +140,7 @@ func (i *terminalForgejoInbound) ExecuteActivity(ctx context.Context, in *interc
 		return out, err
 	}
 	if forgejoTerminal(err) && !IsTerminal(err) {
-		err = temporal.NewNonRetryableApplicationError(err.Error(), errTerminal, nil)
+		err = temporal.NewNonRetryableApplicationError(err.Error(), TerminalErrType, nil)
 	}
 	return out, scrubActivityError(err, i.scrub)
 }

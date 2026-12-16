@@ -1,0 +1,114 @@
+package upkeep_test
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+)
+
+// The live toggle read when the run fires decides what it files: a routine
+// the human flipped to run on its own files an agent card, one flipped to
+// need the human files a human card, the undo follows the config again,
+// and a routine that files a pull request ignores the toggle.
+func TestTheNeedsMeToggleDecidesWhatARunFiles(t *testing.T) {
+	no, yes := false, true
+	ctx := t.Context()
+
+	// the weekly bump, a human routine, flipped to run on its own
+	w := newWorld(t, bumpAsHuman(t), nil)
+	svc := w.routines(&fakeSchedules{})
+	w.repo()
+	if err := svc.NeedsMe(ctx, codeProject, "weekly-bump", &no, "sebastian"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := w.run(codeProject, "weekly-bump", "cron", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := w.oneCard()
+	if card.Kind != "agent" || card.Status != "queued" || card.Source != kernel.SourceRoutine || card.Track != "direct" ||
+		card.BudgetEUR != 2 || card.IssueNumber == 0 || res.TaskID != card.ID {
+		t.Fatalf("the flipped bump's run filed %+v (%+v), want an agent card on an issue, on the direct track at the default budget", res, card)
+	}
+	if !slices.Equal(w.wf.started, []string{card.ID}) {
+		t.Errorf("the runs started %+v, want the card's", w.wf.started)
+	}
+	if runs := w.runs(codeProject, "weekly-bump"); len(runs) != 1 || runs[0].TaskID != card.ID || !runs[0].Ended.IsZero() {
+		t.Fatalf("the run rows %+v, want run 1 open with its card", runs)
+	}
+	if ev := w.events(); len(ev) != 1 || ev[0]["poke"] == nil {
+		t.Fatalf("the run's events %+v, want the poke the inbox hears", ev)
+	}
+
+	// the audit, an agent routine, flipped to need the human
+	if err := svc.NeedsMe(ctx, codeProject, "audit", &yes, "sebastian"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := w.run(codeProject, "audit", "merges", at.Add(time.Minute)); err != nil ||
+		res.Outcome != "filed" || res.TaskID == "" || res.Issue != 0 {
+		t.Fatalf("the flipped audit's run %+v (%v), want a human card with no issue", res, err)
+	}
+	cards := w.taskRows()
+	if len(cards) != 2 {
+		t.Fatalf("tasks %+v, want the agent card and the human card", cards)
+	}
+	for _, c := range cards {
+		if c.kind == "human" && (c.status != "waiting-agent" || c.source != kernel.SourceRoutine || c.author != w.f.BotUser) {
+			t.Fatalf("the flipped audit's card %+v, want it waiting for the face under the bot", c)
+		}
+	}
+
+	// the undo follows the config again; the bump's agent card ends, so the
+	// hold no longer stops the next run
+	w.closeCards()
+	if err := svc.NeedsMe(ctx, codeProject, "weekly-bump", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := w.run(codeProject, "weekly-bump", "cron", at.Add(7*24*time.Hour)); err != nil ||
+		res.Outcome != "filed" || res.Issue != 0 {
+		t.Fatalf("the undone bump's run %+v (%v), want a human card", res, err)
+	}
+	if err := svc.NeedsMe(ctx, codeProject, "weekly-bump", &no, "sebastian"); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := w.pg.RoutineState(ctx, codeProject, "weekly-bump"); err != nil || st.NeedsMe == nil || *st.NeedsMe || st.NeedsMeBy != "sebastian" {
+		t.Fatalf("the toggle's row %+v (%v), want the side with who set it", st, err)
+	}
+}
+
+// closeCards ends every open card, as their sessions ending do to the
+// hold rule (a routine card that is final holds no run).
+func (w *world) closeCards() {
+	w.t.Helper()
+	w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE status NOT IN ('done', 'closed', 'failed', 'merged')`)
+}
+
+// cardRow is a task's row as its columns hold it.
+type cardRow struct {
+	kind, status, source, author string
+}
+
+// taskRows are the store's tasks, oldest first.
+func (w *world) taskRows() []cardRow {
+	w.t.Helper()
+	rows, err := w.pg.DB().QueryContext(w.t.Context(),
+		`SELECT kind, status, coalesce(source, ''), coalesce(author, '') FROM tasks ORDER BY created_at, id`)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []cardRow
+	for rows.Next() {
+		var c cardRow
+		if err := rows.Scan(&c.kind, &c.status, &c.source, &c.author); err != nil {
+			w.t.Fatal(err)
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		w.t.Fatal(err)
+	}
+	return out
+}

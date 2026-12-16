@@ -149,9 +149,7 @@ type runnerBase struct {
 	*planning
 	*proofs
 	*roll
-	*routines
 	*session
-	*upkeep
 	// deltaLast is the plan the delta pass visited last; only that pass reads it
 	deltaLast  string
 	cfg        RunnerConfig
@@ -216,9 +214,6 @@ type runnerBase struct {
 	// revertLocks holds a *sync.Mutex by project, so RevertGroup runs
 	// once at a time per project
 	revertLocks sync.Map
-	// followLocks holds a *sync.Mutex by project, so one follow run or Try
-	// again at a time decides which move starts (one factoryd replica)
-	followLocks sync.Map
 	// caseLocks holds a *sync.Mutex by case id, so Act answers one case
 	// once at a time (one factoryd replica), and cardLocks one by task id,
 	// so Act takes a card's presses on no case and its rooms one at a time
@@ -234,31 +229,11 @@ type runnerBase struct {
 	// factoryd replica)
 	requestLocks sync.Map
 
-	// Routines keeps the routines' runs, and reads the project a run files
-	// on (roadmap 267). TemplatePass runs the template pass over
-	// every project with a template and counts the cards it filed
-	// (Registrar.TemplateUpdates). Both are set before the worker starts.
-	Routines     RoutineRunStore
-	TemplatePass func(ctx context.Context) (cards int, err error)
 	// VerifyImage is nil when project's image at digest carries a
 	// signature by the images key, ErrUnsigned when it carries none
 	// (Imager.VerifyPin); nil verifies no project image. Set before the
 	// worker starts.
 	VerifyImage func(ctx context.Context, project, image, digest string) error
-	// Upstream copies what a pull request's head adds to the build inputs
-	// into the store before its checks; nil copies nothing
-	Upstream *UpstreamPod
-	// copiedHeads are the "repository@head" the upstream pass handled
-	// (CopyUpstreamHeads); only that pass reads and writes it.
-	copiedHeads map[string]bool
-	// Config reads the configuration tree at a commit: the agentdoc pass
-	// hands its pod the tree in force.
-	Config ConfigSource
-	// DocsToken is the docs writer's Forgejo token (FORGEJO_DOCS_TOKEN),
-	// which the agentdoc pass commits with; "" refuses the pass.
-	DocsToken string
-	// Follow wires the follow routine's moves; nil runs none
-	Follow *FollowDeps
 	// Rollout checks the factory after the rollout of a roll; nil checks
 	// the smoke check alone.
 	Rollout *RolloutChecks
@@ -303,9 +278,7 @@ type metricsRun struct{ *runnerBase }
 type planning struct{ *runnerBase }
 type proofs struct{ *runnerBase }
 type roll struct{ *runnerBase }
-type routines struct{ *runnerBase }
 type session struct{ *runnerBase }
-type upkeep struct{ *runnerBase }
 
 // assemble builds the Runner over b, with each part's type.
 func assemble(b *runnerBase) *Runner {
@@ -320,9 +293,7 @@ func assemble(b *runnerBase) *Runner {
 	b.planning = &planning{b}
 	b.proofs = &proofs{b}
 	b.roll = &roll{b}
-	b.routines = &routines{b}
 	b.session = &session{b}
-	b.upkeep = &upkeep{b}
 	return &Runner{runnerBase: b}
 }
 

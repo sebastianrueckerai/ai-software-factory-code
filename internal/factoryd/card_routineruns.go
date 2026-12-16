@@ -93,13 +93,6 @@ func (s *cardStore) RoutineRunOfTask(ctx context.Context, taskID string) (Routin
 	return r, err == nil, err
 }
 
-// SetBumpLoopRun names the workflow execution that runs the loop of run.
-func (s *cardStore) SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET loop_workflow_id = $4, loop_run_id = $5 WHERE project = $1 AND routine = $2 AND run = $3`,
-		project, routine, run, workflowID, runID)
-	return RoutineRunChanged(res, err, project, routine, run)
-}
-
 // BumpRunsInFlight are the runs of bump routines that are in flight, oldest
 // first: a run that filed a card of source bump and has not ended, whatever
 // its card did.

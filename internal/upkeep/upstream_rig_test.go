@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 const (
@@ -56,7 +57,7 @@ type upstreamRig struct {
 	t     *testing.T
 	kube  *kubetest.Server
 	forge *forgetest.Forgejo
-	pod   *factoryd.UpstreamPod
+	pod   *upkeep.UpstreamPod
 }
 
 func newUpstreamRig(t *testing.T) *upstreamRig {
@@ -65,7 +66,7 @@ func newUpstreamRig(t *testing.T) *upstreamRig {
 	fake := forgetest.New(t)
 	fake.AddOrg("upstream", fake.AdminUser)
 	kube.Put("/api/v1/namespaces/factory/secrets/forgejo-registry", `{"data":{".dockerconfigjson":"`+base64.StdEncoding.EncodeToString([]byte("{}"))+`"}}`)
-	return &upstreamRig{t: t, kube: kube, forge: fake, pod: &factoryd.UpstreamPod{
+	return &upstreamRig{t: t, kube: kube, forge: fake, pod: &upkeep.UpstreamPod{
 		Kube:        upstreamKube(t, kube),
 		Forgejo:     &forge.Forgejo{BaseURL: fake.URL, BotUser: fake.BotUser, BotPassword: fake.BotPassword},
 		OpenBao:     upstreamBao{kv: map[string]string{"username": fake.AdminUser, "password": fake.AdminPassword}},
@@ -247,7 +248,7 @@ func upstreamAdmin(r *upstreamRig) forge.AdminAuth {
 // upstreamEnsureUsers makes the copy's user, as the first run does.
 func upstreamEnsureUsers(t *testing.T, r *upstreamRig) {
 	t.Helper()
-	if _, err := r.pod.Forgejo.AdminEnsureUser(context.Background(), upstreamAdmin(r), factoryd.UpstreamUser); err != nil {
+	if _, err := r.pod.Forgejo.AdminEnsureUser(context.Background(), upstreamAdmin(r), upkeep.UpstreamUser); err != nil {
 		t.Fatal(err)
 	}
 }

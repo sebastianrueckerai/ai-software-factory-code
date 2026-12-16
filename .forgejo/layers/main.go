@@ -45,12 +45,12 @@ var (
 	kernel  = []string{"internal/kernel", "internal/ask"}
 	clients = []string{"internal/objects", "internal/kube", "internal/forge"}
 	parts   = []string{"internal/upkeep", "internal/roll", "internal/messenger", "internal/intake", "internal/projects",
-		"internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze", "internal/routines"}
+		"internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze"}
 	engine        = "internal/factoryd"
 	engineImports = []string{"cmd/factoryd", "internal/console"}
 	// partsOnTop left the engine: each imports the engine, and the engine
 	// never imports one. A part that leaves joins this list.
-	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture"}
+	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture", "internal/upkeep"}
 	// engineExceptions import the engine today. Each leaves this list when
 	// the plan's step that ends it lands.
 	engineExceptions = map[string]string{

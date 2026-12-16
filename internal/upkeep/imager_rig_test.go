@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 const (
@@ -56,11 +57,11 @@ type imagerRig struct {
 	Ctx      context.Context
 	Forge    *forgetest.Forgejo
 	Registry *registrytest.Registry
-	Store    *factoryd.PGStore
+	Store    *upkeep.Store
 	// DB reads the rows the store has no reader for.
 	DB      *sql.DB
 	Signals *imagerSignals
-	Imager  *factoryd.Imager
+	Imager  *upkeep.Imager
 	// Key signs the images the imager trusts.
 	Key *ecdsa.PrivateKey
 	// Start is the bubble's time when the test body starts.
@@ -118,11 +119,12 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	}
 	// pools of the test's own: the bubble owns the connections it opens
 	dsn, _ := schematest.Empty(t, "upkeep")
-	store, err := factoryd.OpenStore(context.Background(), dsn)
+	pg, err := factoryd.OpenStore(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.Close() })
+	t.Cleanup(func() { pg.Close() })
+	store := &upkeep.Store{PGStore: pg}
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +161,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	// an idle connection would keep the bubble's clock from moving
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	f := &forge.Forgejo{BaseURL: fake.URL, BotUser: fake.BotUser, BotPassword: fake.BotPassword, HTTP: client}
-	r.Imager = &factoryd.Imager{
+	r.Imager = &upkeep.Imager{
 		Forgejo:    f,
 		Config:     &factoryd.ForgejoConfig{Forgejo: f, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"},
 		Policy:     r.version,
@@ -453,7 +455,7 @@ func (r *imagerRig) Build(repository, tag string, signer *ecdsa.PrivateKey, laye
 }
 
 // Pin is the image_pins row of project's image, and whether there is one.
-func (r *imagerRig) Pin(project, image string) (factoryd.ImagePinRow, bool) {
+func (r *imagerRig) Pin(project, image string) (upkeep.ImagePinRow, bool) {
 	r.T.Helper()
 	rows, err := r.Store.ImagePins(r.Ctx)
 	if err != nil {
@@ -464,11 +466,11 @@ func (r *imagerRig) Pin(project, image string) (factoryd.ImagePinRow, bool) {
 			return row, true
 		}
 	}
-	return factoryd.ImagePinRow{}, false
+	return upkeep.ImagePinRow{}, false
 }
 
 // SavePin writes row to image_pins.
-func (r *imagerRig) SavePin(row factoryd.ImagePinRow) {
+func (r *imagerRig) SavePin(row upkeep.ImagePinRow) {
 	r.T.Helper()
 	if err := r.Store.SaveImagePin(r.Ctx, row); err != nil {
 		r.T.Fatal(err)

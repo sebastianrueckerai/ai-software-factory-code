@@ -1824,7 +1824,7 @@ func screenOptions(agentTime time.Duration) workflow.ActivityOptions {
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        2,
-			NonRetryableErrorTypes: []string{errTerminal},
+			NonRetryableErrorTypes: []string{TerminalErrType},
 		},
 	}
 }

@@ -232,6 +232,16 @@ func (s *projectsStore) DeleteProjectMirrors(ctx context.Context, project string
 	return res.RowsAffected()
 }
 
+// DeleteProjectImages deletes project's image_pins and image_builds rows
+// and says how many went.
+func (s *projectsStore) DeleteProjectImages(ctx context.Context, project string) (int64, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx, `WITH pins AS (DELETE FROM image_pins WHERE project = $1 RETURNING 1),
+		builds AS (DELETE FROM image_builds WHERE project = $1 RETURNING 1)
+		SELECT (SELECT count(*) FROM pins) + (SELECT count(*) FROM builds)`, project).Scan(&n)
+	return n, err
+}
+
 // ProjectTokens: an empty field leaves the stored one.
 type ProjectTokens struct {
 	ReadTokenHash, HookSecretHash, HostKeyHash, StagingHash, PullToken, GitToken, MergeToken, GateToken, ChatToken string

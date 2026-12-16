@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // routineRig is the chat rig on demo-app with the policy package's test
@@ -161,7 +162,7 @@ func TestRoutineWriteProposesThenCommitsTheProjectFile(t *testing.T) {
 // the project agent's, so the run's note never names the woken human.
 func TestTheAgentsRoutineSkipIsTheChatUsers(t *testing.T) {
 	r, _ := newWritesRig(t)
-	r.routines.views = []factoryd.RoutineView{weeklyBump()}
+	r.routines.views = []upkeep.RoutineView{weeklyBump()}
 	_, s := r.loggedIn(t)
 	agent := actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: policy.AutonomyAutonomous}
 	if _, err := r.c.doRoutineSkip(t.Context(), agent, "ai-software-factory-code", "weekly-bump", false); err != nil {

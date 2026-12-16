@@ -20,6 +20,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // The histories in testdata/live are recorded runs of the live cluster,
@@ -95,12 +96,20 @@ func liveHistory(t *testing.T, f string) *historypb.History {
 func replayLive(hist *historypb.History) error {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: func() factoryd.WorkflowConfig { return factoryd.WorkflowConfig{} }}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
-	r.RegisterWorkflowWithOptions(factoryd.RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
-	r.RegisterWorkflowWithOptions(factoryd.FollowMoveWorkflow, workflow.RegisterOptions{Name: "FollowMove"})
+	upkeep.Register(replayer{r}, &upkeep.Jobs{})
 	return r.ReplayWorkflowHistory(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), hist)
 }
 
+// replayer replays workflows: their activities' results come from the
+// history.
+type replayer struct{ worker.WorkflowReplayer }
+
+func (replayer) RegisterActivityWithOptions(any, activity.RegisterOptions) {}
+
+// paramRegistry holds each activity's parameter types by its name.
 type paramRegistry map[string][]reflect.Type
+
+func (paramRegistry) RegisterWorkflowWithOptions(any, workflow.RegisterOptions) {}
 
 func (p paramRegistry) RegisterActivityWithOptions(fn any, o activity.RegisterOptions) {
 	t := reflect.TypeOf(fn)
@@ -112,5 +121,6 @@ func (p paramRegistry) RegisterActivityWithOptions(fn any, o activity.RegisterOp
 func registeredParams() paramRegistry {
 	p := paramRegistry{}
 	(&factoryd.Runner{}).RegisterActivities(p)
+	upkeep.Register(p, &upkeep.Jobs{})
 	return p
 }

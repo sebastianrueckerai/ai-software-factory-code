@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // The chat's routine tools (roadmap 267, C16): routines reads the chat
@@ -44,7 +45,7 @@ func (t *turn) routinesText() (string, error) {
 // routineLine is v on one line: its name, title, schedule in words, what
 // it files, the keys it sets of while_open, missed and tell, its
 // next run, its last run with the card, and the open card.
-func routineLine(v factoryd.RoutineView) string {
+func routineLine(v upkeep.RoutineView) string {
 	rt := v.Routine
 	parts := []string{rt.Name, rt.Title, rt.Words(), "files " + rt.Files}
 	for _, key := range []struct{ name, v string }{{"while open", rt.WhileOpen}, {"missed", rt.Missed}, {"tell", rt.Tell}} {
