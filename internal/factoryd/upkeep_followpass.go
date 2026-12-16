@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
@@ -21,12 +22,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// FollowMoves starts and finds a project's one move of the follow routine,
-// the Temporal workflow follow/<project>.
+// FollowMoves starts and finds the moves of the follow routine, a Temporal
+// workflow follow/<project>/<part> each.
 type FollowMoves interface {
 	StartFollowMove(ctx context.Context, in FollowMoveInput) error
-	// RunningFollowMove is the move that runs for project, if one does.
-	RunningFollowMove(ctx context.Context, project string) (FollowMoveInput, bool, error)
+	// RunningFollowMove is the move of project's part that runs, if one does.
+	RunningFollowMove(ctx context.Context, project, part string) (FollowMoveInput, bool, error)
 }
 
 // FollowDeps are what a move reads and writes beside the runner's own: the
@@ -52,6 +53,10 @@ type FollowDeps struct {
 // finds.
 const followMarker = "The follow move of "
 
+// followCardMarker is the part of the ask of part's failure card that a
+// standing question finds.
+func followCardMarker(part string) string { return followMarker + "part " + part + " failed" }
+
 // followBranch is the branch of attempt n of the move of part to the target
 // the changes make: factory/follow-<part>-<10 hex of the changes>, with -<n>
 // from the second attempt on.
@@ -70,38 +75,82 @@ func followBranch(part string, changes map[string][]byte, attempt int) string {
 
 // followPass is a run of a pull-request routine of pass follow: one move of
 // the project's parts to the upstream lists, a program's work that starts
-// no session. It answers the run's outcome and its report line. A run ends
-// with the line that names the move that runs, the failure card that
-// stands, what is behind or nothing; else it opens the pull request of the
-// first part that is behind, whose target has no attempt yet, and starts the
-// workflow that carries it to its merge and its judgment.
+// no session. It answers the run's outcome and its report line. A move in
+// flight holds the run, and so does a failure card whose move may still be
+// in the cluster: one move at a time, so a failed judgment has one cause.
+// A part waits while its card does, and while the part it needs is behind.
+// The run opens the pull request of the first other part that is behind,
+// whose target has no attempt yet, and starts the workflow that carries it
+// to its merge and its judgment.
 func (r *upkeep) followPass(ctx context.Context, p kernel.Project, rt policy.Routine, run int) (outcome, note string, err error) {
 	if r.Follow == nil {
 		return "", "", terminalError("routine %s: the follow pass needs a factoryd wired for it, and this one is not", rt.Name)
 	}
-	if mv, running, err := r.Follow.Moves.RunningFollowMove(ctx, p.Name); err != nil || running {
-		return "held", fmt.Sprintf("held: the move of part %s runs, pull request #%d", mv.Part, mv.PR), err
-	}
-	if card, standing, err := r.Follow.Cards.StandingQuestion(ctx, p.Repository, followMarker); err != nil {
+	defer r.followLock(p)()
+	flight, asking, err := r.followMoves(ctx, p)
+	switch {
+	case err != nil:
 		return "", "", err
-	} else if standing {
-		if gone, err := r.followTargetGone(ctx, p, card); err != nil || !gone {
-			return "held", fmt.Sprintf("held: the failure card %s is open: answer it, and the next run goes on", ShownName(card)), err
-		}
+	case flight != nil:
+		return "held", fmt.Sprintf("held: the move of part %s runs, pull request #%d", flight.Part, flight.PR), nil
 	}
-	repo := p.Repo()
 	tree, err := r.followBehind(ctx, p)
 	if err != nil {
 		return "", "", err
 	}
-	results := tree.results
+	waits := map[string]string{}
+	for _, mv := range asking {
+		waits[mv.Part] = fmt.Sprintf("part %s waits for a human on pull request #%d", mv.Part, mv.PR)
+	}
 	parts := r.cfg.Policy().Projects[p.Name].Parts
-	behind, tried := 0, []string{}
-	for _, res := range results {
-		if res.Behind() == 0 {
+	for _, part := range parts {
+		if part.Lane == policy.LaneHand || waits[part.Name] != "" {
 			continue
 		}
-		behind++
+		card, standing, err := r.Follow.Cards.StandingQuestion(ctx, p.Repository, followCardMarker(part.Name))
+		if err != nil {
+			return "", "", err
+		}
+		if !standing {
+			continue
+		}
+		c, err := r.store.NewestAskCase(ctx, card.ID)
+		if err != nil {
+			return "", "", err
+		}
+		if held, _ := c.Facts[factFollowHeld].(bool); !held {
+			return "held", fmt.Sprintf("held: the failure card %s is open, and the cluster may still run its move: answer it, and the next run goes on", ShownName(card)), nil
+		}
+		if gone, err := r.followTargetGone(ctx, p, tree, card, part.Name); err != nil {
+			return "", "", err
+		} else if !gone {
+			waits[part.Name] = fmt.Sprintf("part %s waits for the failure card %s", part.Name, ShownName(card))
+		}
+	}
+	behind := map[string]bool{}
+	for _, res := range tree.results {
+		behind[res.Part.Name] = res.Behind() > 0
+	}
+	blocked := func(part policy.Part) string {
+		switch {
+		case waits[part.Name] != "":
+			return waits[part.Name]
+		case behind[part.Needs]:
+			return fmt.Sprintf("part %s waits for part %s, which is behind", part.Name, part.Needs)
+		}
+		return ""
+	}
+	var waited, tried []string
+	for _, res := range tree.results {
+		if why := blocked(res.Part); behind[res.Part.Name] && why != "" {
+			waited = append(waited, why)
+		}
+	}
+	repo := p.Repo()
+	for _, res := range tree.results {
+		if !behind[res.Part.Name] || blocked(res.Part) != "" {
+			continue
+		}
 		branch := followBranch(res.Part.Name, res.Changes, 1)
 		pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, r.forgejo.Fork(repo), branch)
 		if err != nil {
@@ -118,16 +167,81 @@ func (r *upkeep) followPass(ctx context.Context, p kernel.Project, rt policy.Rou
 		if err != nil {
 			return "", "", err
 		}
-		return "reported", moveLine(in), nil
+		return "reported", strings.Join(append([]string{moveLine(in)}, waited...), "; "), nil
 	}
-	if behind == 0 {
+	if len(waited)+len(tried) == 0 {
 		line := "nothing is behind"
 		if hand := countLane(parts, policy.LaneHand); hand > 0 {
 			line += fmt.Sprintf("; parts of the hand lane: %d", hand)
 		}
 		return "no change", line, nil
 	}
-	return "no change", fmt.Sprintf("%s behind, and each target has its attempt already: %s. A newer version of the lists makes a new target", textutil.Plural(behind, "part", "parts"), strings.Join(tried, ", ")), nil
+	count := textutil.Plural(len(waited)+len(tried), "part", "parts")
+	if len(tried) > 0 {
+		waited = append(waited, fmt.Sprintf("the target of %s has its attempt already, and a newer version of the lists makes a new target", strings.Join(tried, ", ")))
+	}
+	return "no change", fmt.Sprintf("%s behind, and none moves: %s", count, strings.Join(waited, "; ")), nil
+}
+
+// followLock takes project p's follow lock and answers its release.
+func (r *upkeep) followLock(p kernel.Project) func() {
+	lock, _ := r.followLocks.LoadOrStore(p.Repository, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	return lock.(*sync.Mutex).Unlock
+}
+
+// followMoves are the moves of project p that run: the one in flight, if
+// one is, and those that ask a human to merge. A move is in flight from its
+// start to its end, except while its pull request of the human lane waits for
+// a human's merge: none of it is in the cluster then, nor about to be.
+func (r *upkeep) followMoves(ctx context.Context, p kernel.Project) (flight *FollowMoveInput, asking []FollowMoveInput, err error) {
+	repo := p.Repo()
+	for _, part := range r.cfg.Policy().Projects[p.Name].Parts {
+		if part.Lane == policy.LaneHand {
+			continue
+		}
+		mv, running, err := r.Follow.Moves.RunningFollowMove(ctx, p.Name, part.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !running {
+			continue
+		}
+		if mv.Lane == policy.LaneHuman {
+			pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, mv.PR)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !pr.Merged {
+				asking = append(asking, mv)
+				continue
+			}
+		}
+		return &mv, nil, nil
+	}
+	return nil, asking, nil
+}
+
+// FollowFlight is why a move of repository's project may not go into the
+// cluster now, "" when it may: the move of another part is in flight. A
+// human's Merge of a waiting move asks it first.
+func (r *upkeep) FollowFlight(ctx context.Context, repository string) (string, error) {
+	if r.Follow == nil {
+		return "", errors.New("this factoryd runs no follow routine")
+	}
+	name, _, ok := r.cfg.Policy().ProjectOf(repository)
+	if !ok {
+		return "", fmt.Errorf("no project has the repository %s", repository)
+	}
+	p, ok, err := r.Routines.Project(ctx, name)
+	if err != nil || !ok {
+		return "", errors.Join(err, fmt.Errorf("no project %s in the store", name))
+	}
+	flight, _, err := r.followMoves(ctx, p)
+	if err != nil || flight == nil {
+		return "", err
+	}
+	return fmt.Sprintf("the move of part %s is in the cluster and not yet judged, pull request #%d: merge this one once it ended, so each judgment has one cause", flight.Part, flight.PR), nil
 }
 
 // mainTree is main's tree as the follow program reads it: its head, its

@@ -1164,8 +1164,9 @@ a name, a lane and paths (files or directories). Lane `alone` merges once the ch
 are green, `human` waits for a human's merge, `hand` is never moved: its paths are
 where digests may stand with no marker, and they may overlap one another. A part
 may also name `notes`, the https address of the maker's release notes, and `after`,
-the words a human reads on the part's cards. A part of lane `alone` or `human` needs
-paths.
+the words a human reads on the part's cards, and `needs`, the name of a part of lane
+`alone` or `human` above it that moves first: while that part is behind the lists, this
+one waits. A part of lane `alone` or `human` needs paths.
 
 `factoryd follow [-w] <dir>` prints for each part what is behind and which files it
 would write, and writes them with `-w`. The store is read with `REGISTRY_USER` and
@@ -1184,23 +1185,29 @@ The project may run no agents: a program does the work, no session starts, and e
 failure goes to a human card. The project needs at least one part that is not of lane
 `hand`. `while_open` is refused, since the routine files no card of its own.
 
-One run moves one part. It does this:
+One run moves one part, and one move is in flight at a time, so a failed judgment has
+one cause. A move is in flight from its start to its end, except while its pull request
+of lane `human` waits for a human's merge. A run does this:
 
-1. If a move runs, the run ends as held and its line names the part and the pull request.
-2. If a failure card of the project is open, the run ends as held and its line names the card.
+1. If a move is in flight, the run ends as held and its line names the part and the pull
+   request.
+2. If a failure card is open whose move the factory could not return, the run ends as held
+   and its line names the card: the cluster may still run that move.
    "Run now" by a human does the same.
 3. The run clones main as the bot and runs the program. If nothing is behind, it ends with
    the line `nothing is behind`, and the count of `hand` parts.
-4. The run takes the first part in the list that is behind and has no attempt for its
-   target. An attempt is a pull request of the branch `factory/follow-<part>-<10 hex of the
-   changes>`, in any state. A newer version in the lists changes the changes, so it is a new target.
+4. A part waits while its move waits for a human's merge, while its failure card is open,
+   and while the part it `needs` is behind. The run's line names each part that waits and
+   what it waits for. The run takes the first other part in the list that is behind and has
+   no attempt for its target. An attempt is a pull request of the branch
+   `factory/follow-<part>-<10 hex of the changes>`, in any state. A newer version in the lists changes the changes, so it is a new target.
 5. The run checks that the store holds every reference the part moves to: an image or OCI
    chart by its digest, a chart archive and a file copy by their package paths, a file-derived
    image by its tag. A reference the store lacks ends the run with a line that names it and says
    that the bump's copy did not run for it. Nothing is filed.
 6. The run commits the changes on the bot's fork, opens the pull request with the
    versions and the `notes` link, and starts the Temporal workflow `FollowMove` (id
-   `follow/<project>`). Its line names part, versions and pull request.
+   `follow/<project>/<part>`). Its line names part, versions and pull request.
 
 The workflow moves the part through these steps. Each step is a comment on the pull
 request and a `follow_step` event.
@@ -1213,9 +1220,11 @@ request and a `follow_step` event.
    that the store holds every reference the part moves to (step 5 of the run).
 2. Lane `alone`: the bot merges. Lane `human`: the factory files a card with the versions,
    the `notes` link, the `after` words and the acts Merge and Reject. Reject closes the
-   pull request and leaves the part until the lists carry its next version. The workflow
-   reads the pull request every 5 minutes. After 14 days without a decision, the factory
-   closes the pull request and the move ends.
+   pull request and leaves the part until the lists carry its next version. Once the card
+   is filed, the routine's next run starts at once, so the other parts move while it waits.
+   The card's Merge is refused while the move of another part is in flight, with the part and
+   its pull request. The workflow reads the pull request every 5 minutes. After 14 days
+   without a decision, the factory closes the pull request and the move ends.
 3. The judgment first waits for the project's chain to be green on the merge commit or on a
    later commit of main that holds it, by the rule the chain poller holds a head to: the CI runs
    of the push and the contexts in `chain.requires`. A red run or context fails the move at once,
@@ -1225,7 +1234,8 @@ request and a `follow_step` event.
    call of the `small` class through the gateway must answer. Then no alert of the project's
    namespaces may start in the 10 minutes after the merge. A firing that a rollout window holds counts.
 4. A good move ends the run as `done` and starts the routine's next run at once, so the
-   chain goes on while a part is behind.
+   chain goes on while a part is behind. A failed move starts none, so a cluster that fails
+   every judgment does not fail every part in turn: the next run is the schedule's.
 
 The merge is pinned to the commit the pass pushed. The checks, the merge call
 (`head_commit_id`) and a human's Merge press name that head and no other: a push to
@@ -1236,13 +1246,15 @@ contains it, since Flux posts on the revision it applied.
 A move that fails is returned. The factory reverts the merge commit on a pull request of
 the bot, checks and merges it as it merged the move, and waits for Flux's statuses on the
 revert. A red check before the merge has nothing to return: the factory closes the pull
-request. In both cases the factory files one failure card for the project. It names the
+request. In both cases the factory files one failure card for the part. It names the
 part, both versions, what failed with its text, whether the return held, and the part's
 `after` words and `notes` link. A return limit applies: a schema that moved does not go
 back. The card offers Try the move again and End the card. Try again opens a new attempt
 for the versions the lists carry now, on the same branch with a counter (`-2`, `-3`), and
-closes the card. End the card leaves the target tried. While the card is open, no run moves
-anything.
+closes the card. End the card leaves the target tried. While the card is open, its part
+waits, and the card closes by itself once the lists carry another version of the part. A
+card whose return did not hold, or whose judgment did not run, holds every run instead,
+since the cluster may still run that move.
 
 `hold` in the lists is a human's edit. A line with `hold` never moves, and the bump
 names its newer version in its pull request, so the follow routine and the bump leave it

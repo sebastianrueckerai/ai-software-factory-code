@@ -186,31 +186,31 @@ func (w TemporalWorkflows) StartRoutineRun(ctx context.Context, in RoutineRunInp
 	return err
 }
 
-// FollowMoveID is the workflow ID of project's move of the follow routine:
-// one runs at a time.
-func FollowMoveID(project string) string { return "follow/" + project }
+// FollowMoveID is the workflow ID of the move of project's part: a part
+// has one move at a time.
+func FollowMoveID(project, part string) string { return "follow/" + project + "/" + part }
 
-// StartFollowMove starts project's move. Its memo holds the input, which
-// RunningFollowMove reads back.
+// StartFollowMove starts the move of in's part. Its memo holds the input,
+// which RunningFollowMove reads back.
 func (w TemporalWorkflows) StartFollowMove(ctx context.Context, in FollowMoveInput) error {
 	_, err := w.Client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
-		ID:                                       FollowMoveID(in.Project),
+		ID:                                       FollowMoveID(in.Project, in.Part),
 		TaskQueue:                                TaskQueue,
 		Memo:                                     map[string]any{followMemoMove: in},
 		WorkflowExecutionErrorWhenAlreadyStarted: true,
 	}, "FollowMove", in)
 	var started *serviceerror.WorkflowExecutionAlreadyStarted
 	if errors.As(err, &started) {
-		return fmt.Errorf("a move of project %s runs already", in.Project)
+		return fmt.Errorf("a move of part %s of project %s runs already", in.Part, in.Project)
 	}
 	return err
 }
 
-// RunningFollowMove is the move of project that runs and has not reached
-// its end: a move past its judgment marks its memo, so the run it starts
-// next is not held by the workflow that is just ending.
-func (w TemporalWorkflows) RunningFollowMove(ctx context.Context, project string) (FollowMoveInput, bool, error) {
-	d, err := w.Client.DescribeWorkflowExecution(ctx, FollowMoveID(project), "")
+// RunningFollowMove is the move of project's part that runs and has not
+// reached its end: a move past its judgment marks its memo, so the run it
+// starts next is not held by the workflow that is just ending.
+func (w TemporalWorkflows) RunningFollowMove(ctx context.Context, project, part string) (FollowMoveInput, bool, error) {
+	d, err := w.Client.DescribeWorkflowExecution(ctx, FollowMoveID(project, part), "")
 	var missing *serviceerror.NotFound
 	if errors.As(err, &missing) {
 		return FollowMoveInput{}, false, nil

@@ -54,7 +54,14 @@ func FollowFailedQuestion(in FollowMoveInput, f FollowFailure) HumanQuestion {
 	if in.Notes != "" {
 		info += "\n\nThe maker's release notes: " + in.Notes
 	}
-	info += "\n\nTry the move again opens a new pull request for the same versions and runs it as before. End the card leaves the part as it is: this target stays tried, and the next version of the lists makes a new target. The routine's runs wait until this card is answered, or until the lists carry another version of the part: the card then closes by itself."
+	info += "\n\nTry the move again opens a new pull request for the same versions and runs it as before. End the card leaves the part as it is: this target stays tried, and the next version of the lists makes a new target."
+	waits := "The follow routine's moves of part " + in.Part + " wait for this card."
+	if !f.Held() {
+		waits = "The follow routine's runs wait for this card: the cluster may still run the move."
+		info += " The routine's runs wait until this card is answered, so that no other move joins this one in the cluster."
+	} else {
+		info += " Part " + in.Part + " waits until this card is answered, or until the lists carry another version of it: the card then closes by itself. The routine moves the other parts meanwhile."
+	}
 	b := SourceBriefs[kernel.SourceFollowFailed](BriefFacts{Name: in.Part})
 	return HumanQuestion{
 		Ask:      b.Title,
@@ -62,14 +69,14 @@ func FollowFailedQuestion(in FollowMoveInput, f FollowFailure) HumanQuestion {
 		Info:     info,
 		Choices:  choices(ActRetry+"/"+variantFollow, ActClose),
 		Happened: fmt.Sprintf("Part %s did not move: %s.", in.Part, strings.TrimSuffix(strings.Join(in.Moves, "; "), ".")),
-		Waits:    "The follow routine's runs wait for this card.",
+		Waits:    waits,
 		Source:   "the follow routine",
 	}
 }
 
 // FollowFail files the failure card of a move that failed, and closes its pull
 // request when it stands open: a head that failed its checks, or one a human
-// never merged, is no one's to merge any more. The one card of the project
+// never merged, is no one's to merge any more. The one card of the part
 // stands: a second failure while one is open files none.
 func (r *upkeep) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFailure) error {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
@@ -84,11 +91,11 @@ func (r *upkeep) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFai
 			}
 		}
 	}
-	if _, standing, err := r.Follow.Cards.StandingQuestion(ctx, p.Repository, followMarker); err != nil || standing {
+	if _, standing, err := r.Follow.Cards.StandingQuestion(ctx, p.Repository, followCardMarker(in.Part)); err != nil || standing {
 		return err
 	}
 	card, err := EscalateToHumanWith(ctx, r.store, r.forgejo, repo, FollowFailedQuestion(in, f), "the follow routine", kernel.Task{Source: kernel.SourceFollowFailed},
-		map[string]any{factFollowPart: in.Part, factFollowHeld: !f.Merged || f.Returned.Held})
+		map[string]any{factFollowPart: in.Part, factFollowHeld: f.Held()})
 	if err != nil {
 		return err
 	}
@@ -97,24 +104,12 @@ func (r *upkeep) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFai
 	return nil
 }
 
-// followTargetGone closes failure card card once nothing is left to try
-// again: its part is not behind the lists any more, or the lists carry
-// another version, a target that has no attempt yet. It reports the close,
-// after which the routine's runs go on. A card whose move the factory could
-// not return stays: a human looks at the cluster first.
-func (r *upkeep) followTargetGone(ctx context.Context, p kernel.Project, card kernel.Task) (bool, error) {
-	c, err := r.store.NewestAskCase(ctx, card.ID)
-	if err != nil {
-		return false, err
-	}
-	part, _ := c.Facts[factFollowPart].(string)
-	if held, _ := c.Facts[factFollowHeld].(bool); !held || part == "" {
-		return false, nil
-	}
-	tree, err := r.followBehind(ctx, p)
-	if err != nil {
-		return false, err
-	}
+// followTargetGone closes part's failure card card, whose move left the
+// old versions in place, once nothing is left to try again: the part is not
+// behind the lists of tree any more, or the lists carry another version, a
+// target that has no attempt yet. It reports the close, after which the
+// part moves again.
+func (r *upkeep) followTargetGone(ctx context.Context, p kernel.Project, tree mainTree, card kernel.Task, part string) (bool, error) {
 	why := "Part " + part + " is not behind the lists any more"
 	if i := slices.IndexFunc(tree.results, func(res follow.Result) bool { return res.Part.Name == part }); i >= 0 && tree.results[i].Behind() > 0 {
 		repo := p.Repo()
@@ -161,7 +156,7 @@ func (r *upkeep) FollowReturn(ctx context.Context, in FollowMoveInput, landed Fo
 // RetryFollow is the failure card's Try again, the work of its answer: a
 // new attempt at the card's part, for the versions the lists carry now. The
 // attempt rule lets it through by a counter on the branch: the first free
-// one of the target. A move that runs, or a part that is not behind any
+// one of the target. A move in flight, or a part that is not behind any
 // more, answers a refusal that names it. The card closes once the new pull
 // request opens.
 func (r *upkeep) RetryFollow(ctx context.Context, t kernel.Task) error {
@@ -189,8 +184,13 @@ func (r *upkeep) RetryFollow(ctx context.Context, t kernel.Task) error {
 	if err != nil || !ok {
 		return errors.Join(err, fmt.Errorf("no project %s in the store", name))
 	}
-	if mv, running, err := r.Follow.Moves.RunningFollowMove(ctx, name); err != nil || running {
-		return errors.Join(err, fmt.Errorf("the move of part %s runs, pull request #%d: wait for it", mv.Part, mv.PR))
+	defer r.followLock(p)()
+	flight, _, err := r.followMoves(ctx, p)
+	if err != nil {
+		return err
+	}
+	if flight != nil {
+		return fmt.Errorf("the move of part %s runs, pull request #%d: wait for it", flight.Part, flight.PR)
 	}
 	tree, err := r.followBehind(ctx, p)
 	if err != nil {

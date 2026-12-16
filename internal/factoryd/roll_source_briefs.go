@@ -103,7 +103,7 @@ var SourceBriefs = map[string]func(BriefFacts) BriefText{
 	},
 	kernel.SourceFollowFailed: func(f BriefFacts) BriefText {
 		return BriefText{Title: followMarker + "part " + f.Name + " failed. Try it again?",
-			Why: "The part " + f.Name + " stays behind the upstream lists, and the follow routine waits for this card."}
+			Why: "The part " + f.Name + " stays behind the upstream lists, and its moves wait for this card."}
 	},
 	kernel.SourceFollow: func(f BriefFacts) BriefText {
 		return BriefText{Title: "Merge the follow routine's move of part " + f.Name + "?",

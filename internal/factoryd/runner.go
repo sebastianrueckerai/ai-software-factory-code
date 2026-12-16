@@ -215,6 +215,9 @@ type runnerBase struct {
 	// revertLocks holds a *sync.Mutex by project, so RevertGroup runs
 	// once at a time per project
 	revertLocks sync.Map
+	// followLocks holds a *sync.Mutex by project, so one follow run or Try
+	// again at a time decides which move starts (one factoryd replica)
+	followLocks sync.Map
 	// caseLocks holds a *sync.Mutex by case id, so Act answers one case
 	// once at a time (one factoryd replica), and cardLocks one by task id,
 	// so Act takes a card's presses on no case and its rooms one at a time
