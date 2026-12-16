@@ -1,9 +1,13 @@
 package upkeep_test
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -34,5 +38,54 @@ func TestAMergedMoveWhoseJudgmentFailsIsRevertedAndOneCardTellsIt(t *testing.T) 
 	}
 	if runs := r.wf.Runs(); len(runs) != 0 {
 		t.Fatalf("a failed move started a run: %+v", runs)
+	}
+}
+
+// Whether the revert needs the gate's approval is main's protection's
+// question: the infra repository's asks none, the code repository's one.
+func TestTheRevertCarriesTheGatesApprovalExactlyWhenMainAsksForOne(t *testing.T) {
+	for name, tc := range map[string]struct {
+		approvals float64
+		gate      bool
+		merged    bool
+		reviewers []string
+		card      string
+	}{
+		"main asks none, no gate token": {merged: true,
+			card: "The factory returned the move: pull request #2 reverted the merge "},
+		"main asks one, a gate token": {approvals: 1, gate: true, merged: true, reviewers: []string{factoryd.GateUser},
+			card: "The factory returned the move: pull request #2 reverted the merge "},
+		"main asks one, no gate token": {approvals: 1,
+			card: "The factory could not return the move: the factory holds no gate token for " + followRepo + ", so pull request #2 cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, in := followOpened(t, followBehind())
+			repo := r.fj.Repo(followRepo)
+			r.fj.Edit(func() {
+				repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{r.fj.BotUser},
+					"required_approvals": tc.approvals, "dismiss_stale_approvals": true}
+			})
+			if err := r.f.ApprovePullRequest(context.Background(), "gate-tok", "sf", followProject, in.PR, in.Head, "the move's own approval"); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.gate {
+				delete(r.f.Seeded, policy.SecretGate)
+			}
+			r.statuses(followFluxRed, followFluxGreen)
+			r.report(in.Head, followStatus{followCheck, "success", ""})
+			followMove(t, r, in)
+			if back := r.pull(2); back.Merged != tc.merged {
+				t.Fatalf("the return = %+v, want merged %v", back, tc.merged)
+			}
+			var reviewers []string
+			for _, rv := range r.fj.Issue(followRepo, 2).Pull.Reviews {
+				reviewers = append(reviewers, rv.User)
+			}
+			if !slices.Equal(reviewers, tc.reviewers) {
+				t.Fatalf("reviewers of the return = %v, want %v", reviewers, tc.reviewers)
+			}
+			_, text, _ := r.failureCard()
+			followWant(t, text, tc.card)
+		})
 	}
 }

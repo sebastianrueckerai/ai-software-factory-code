@@ -228,11 +228,6 @@ func (r *upkeep) RetryFollow(ctx context.Context, t kernel.Task) error {
 // the bot from branch, merges it as role and answers the merged pull request.
 // A revert already on a pull request of that branch is not made again. Why
 // says what stands in the way when the pull request did not merge.
-//
-// The branch main asks for one approval, which no bot merge carries by
-// itself, so the factory's own gate approves the revert as it approves a
-// card's merge (factory-gate). Without a gate token the revert stops at
-// its pull request and why names it, because a merge would be refused.
 func (r *upkeep) landRevert(ctx context.Context, repo kernel.Repo, commit, branch, title, body, role string, opened func(number int64)) (forge.PullRequestRef, string, error) {
 	fork := r.forgejo.Fork(repo)
 	pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork, branch)
@@ -283,10 +278,17 @@ func (r *upkeep) landRevert(ctx context.Context, repo kernel.Repo, commit, branc
 	return state, "", nil
 }
 
-// approveRevert is the gate's approval of a revert's pull request, which
-// main's one required approval asks for and a bot merge does not carry.
-// Why names what stands in the way, "" when the approval stands.
+// approveRevert is the gate's approval of a revert's pull request when
+// main's protection asks for approvals, which a bot merge does not carry.
+// Why names what stands in the way, "" when the merge needs no more.
 func (r *upkeep) approveRevert(ctx context.Context, repo kernel.Repo, pr forge.PullRequestRef, subject string) string {
+	need, err := r.forgejo.RequiredApprovals(ctx, repo, kernel.MainBranch)
+	if err != nil {
+		return fmt.Sprintf("the protection of %s's main did not read, so pull request #%d waits: %s. Merge it by hand", repo, pr.Number, err.Error())
+	}
+	if need == 0 {
+		return ""
+	}
 	p, ok, err := r.store.ProjectByRepository(ctx, repo.String())
 	if err != nil {
 		return "the project of " + repo.String() + " did not read: " + err.Error()
