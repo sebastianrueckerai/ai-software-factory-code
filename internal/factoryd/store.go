@@ -266,10 +266,6 @@ type Store interface {
 	// SetCaseFace stores the face keys of case caseID on its newest ask,
 	// in place of the suggestion the ask held before.
 	SetCaseFace(ctx context.Context, caseID int64, keys map[string]any) error
-	// SetAskFace writes card t's objective and why line, merges facts into
-	// its live case caseID and stores face on the case's ask row, in one
-	// transaction; ErrNotFound for an unknown card or a case that ended.
-	SetAskFace(ctx context.Context, t kernel.Task, caseID int64, facts, face map[string]any) error
 	// SetQuestionProposal puts rung 2's recommendation and its preselected
 	// action on the face of case caseID: its question_asked row's
 	// recommendation and preselected, and for a case that is no monitor
@@ -780,12 +776,15 @@ type Store interface {
 	MergeQueuePlaces(ctx context.Context) (map[string]QueuePlace, error)
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	// RoutineRunOfTask and EndRoutineRun end the run of a routine's card
-	// when the card ends (taskEnded, RoutineStore). SetBumpLoopRun and
-	// BumpRunsInFlight name and find the loops of bump runs (healBumpRuns).
+	// when the card ends (taskEnded), and RepointRoutineRun hands the run
+	// to the agent card a go files (Runner.Go). BumpRunsInFlight finds the
+	// loops of bump runs (healBumpRuns).
 	RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error)
 	EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error
-	SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error
+	RepointRoutineRun(ctx context.Context, taskID, newTaskID string, issue int64) error
 	BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error)
+	// Project is the project row of name.
+	Project(ctx context.Context, name string) (kernel.Project, bool, error)
 	// Record writes an event row: the runner's Timeline records factoryd's
 	// own events beside their timeline lines through it.
 	Record(ctx context.Context, e kernel.Event) (int64, error)

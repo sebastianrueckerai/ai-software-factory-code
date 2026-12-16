@@ -322,11 +322,16 @@ func (s *routinesStore) MergedEvents(ctx context.Context, after int64, limit int
 }
 
 // RoutineRunStore is what a routine's run reads and writes besides the
-// task rows: the runs and the project it files on.
+// task rows: the runs, the project it files on and the face of the card a
+// scan refaces.
 type RoutineRunStore interface {
 	RoutineStore
 	Project(ctx context.Context, name string) (kernel.Project, bool, error)
 	Projects(ctx context.Context) ([]kernel.Project, error)
+	// SetAskFace writes card t's objective and why line, merges facts into
+	// its live case caseID and stores face on the case's ask row, in one
+	// transaction; ErrNotFound for an unknown card or a case that ended.
+	SetAskFace(ctx context.Context, t kernel.Task, caseID int64, facts, face map[string]any) error
 }
 
 func (s *routinesStore) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {

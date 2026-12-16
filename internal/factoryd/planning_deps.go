@@ -742,7 +742,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 			t.IssueNumber, strings.Join(dirs, ", ")))
 	}
 	v := r.cfg.Policy()
-	run, filed, err := r.Routines.RoutineRunOfTask(ctx, taskID)
+	run, filed, err := r.store.RoutineRunOfTask(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}
@@ -759,7 +759,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 			return 0, fmt.Errorf("task %s: no project of %s in the configuration", taskID, t.Repository)
 		}
 	}
-	p, ok, err := r.Routines.Project(ctx, name)
+	p, ok, err := r.store.Project(ctx, name)
 	if err != nil || !ok {
 		return 0, cmp.Or(err, fmt.Errorf("the go of %s: no project %s in the store", taskID, name))
 	}
@@ -817,7 +817,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if inPlace {
 		r.showTakeOver(ctx, t, n)
 	}
-	if err := r.Routines.RepointRoutineRun(ctx, taskID, n.ID, ref.Number); err != nil {
+	if err := r.store.RepointRoutineRun(ctx, taskID, n.ID, ref.Number); err != nil {
 		return 0, fmt.Errorf("task %s: hand its routine run to %s: %w", taskID, n.ID, err)
 	}
 	return ref.Number, nil

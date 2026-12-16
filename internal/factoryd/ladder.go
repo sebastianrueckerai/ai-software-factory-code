@@ -2526,8 +2526,8 @@ func (r *ladder) fileFace(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 		return t, err
 	}
 	t.IssueNumber = filed.IssueNumber
-	if RoutineSource(t.Source) && r.Routines != nil {
-		if err := r.Routines.RepointRoutineRun(ctx, t.ID, t.ID, t.IssueNumber); err != nil {
+	if RoutineSource(t.Source) {
+		if err := r.store.RepointRoutineRun(ctx, t.ID, t.ID, t.IssueNumber); err != nil {
 			log.Printf("task %s: the routine run's issue #%d: %v", t.ID, t.IssueNumber, err)
 		}
 	}

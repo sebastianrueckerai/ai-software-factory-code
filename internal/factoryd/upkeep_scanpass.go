@@ -369,7 +369,7 @@ func (r *upkeep) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.
 	ask, _ := caseAskIn(ctx, r.store, c)
 	card, set, face := AlertOnCard(t, c, q, nil, ask.Detail)
 	card.Objective, face["info"] = IssueObjective(b.Title, b.Body), q.Info
-	if err := r.store.SetAskFace(ctx, card, c.ID, set, face); errors.Is(err, kernel.ErrNotFound) {
+	if err := r.Routines.SetAskFace(ctx, card, c.ID, set, face); errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	} else if err != nil {
 		return false, err
