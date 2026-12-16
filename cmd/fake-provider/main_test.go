@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/digest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -109,11 +110,11 @@ func TestTheCardEditorsEffectsNameTheChoicesOfTheRequest(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &out); err != nil || len(out.Choices) != 1 || len(out.Choices[0].Message.ToolCalls) != 1 {
 		t.Fatalf("body %s: %v", body, err)
 	}
-	var answer factoryd.CardEditAnswer
+	var answer digest.CardEditAnswer
 	if err := json.Unmarshal([]byte(out.Choices[0].Message.ToolCalls[0].Function.Arguments), &answer); err != nil {
 		t.Fatal(err)
 	}
-	want := []factoryd.CardEffect{{Choice: "Run the failed checks again", Effect: "The card goes on with this choice."}, {Choice: "Reject and close it", Effect: "The card goes on with this choice."}}
+	want := []digest.CardEffect{{Choice: "Run the failed checks again", Effect: "The card goes on with this choice."}, {Choice: "Reject and close it", Effect: "The card goes on with this choice."}}
 	if !slices.Equal(answer.Effects, want) {
 		t.Errorf("effects %+v, want %+v", answer.Effects, want)
 	}
@@ -132,7 +133,7 @@ func TestCanned(t *testing.T) {
 	holds[factoryd.NameAnswer](t, "name")
 	holds[factoryd.JudgementAnswer](t, "reason,verdict")
 	holds[factoryd.ReviewAnswer](t, "claims,findings,strict_improvement,summary,verdict")
-	holds[factoryd.CardEditAnswer](t, "detail,effects,headline,summary")
+	holds[digest.CardEditAnswer](t, "detail,effects,headline,summary")
 	holds[answers.MapAnswer](t, "file_map")
 	holds[answers.SpecAnswer](t, "file_spec")
 	holds[answers.CriteriaAnswer](t, "file_criteria")

@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/digest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
@@ -867,7 +868,7 @@ func main() {
 	// the text of each card that needs a human: one model call each, a pass
 	// after the card asks, so filing never waits on the editor
 	begin.Go(func() {
-		(&factoryd.CardEditor{Store: store, Current: policyLoader.Current, Model: supervisorModel(gatewayURL, gatewayToken, timeline),
+		(&digest.CardEditor{Store: &digest.Store{PGStore: store}, Current: policyLoader.Current, Model: supervisorModel(gatewayURL, gatewayToken, timeline),
 			CardDigest: runner.CardDigest, Scrub: runner.Scrub}).Loop(ctx, 5*time.Second)
 	})
 	consoleServer := &http.Server{

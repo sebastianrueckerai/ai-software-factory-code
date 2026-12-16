@@ -338,6 +338,17 @@ type Case struct {
 	EditError string
 }
 
+// CardEdit is the card editor's text of a case. Effects holds the effect
+// sentence of each choice by the choice's value. AskAt is the time of the
+// ask the editor read: a newer ask makes the edit stale.
+type CardEdit struct {
+	Headline string            `json:"headline"`
+	Summary  string            `json:"summary"`
+	Effects  map[string]string `json:"effects,omitempty"`
+	Detail   string            `json:"detail,omitempty"`
+	AskAt    time.Time         `json:"ask_at,omitzero"`
+}
+
 // CaseMoney is the money a case is about: the budget of kind, what is
 // spent of it and what one more session buys.
 type CaseMoney struct {

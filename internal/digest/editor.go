@@ -1,17 +1,19 @@
-package factoryd
+// Package digest holds the card editor: the model step that writes the
+// headline, the summary, the effect of each choice and the detail of a
+// card that needs a human. It sits on top of the run engine.
+package digest
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -29,7 +31,7 @@ import (
 // cases at the human whose edit is missing or older than their ask, so
 // filing never blocks on it: a failed call marks the case, the card shows
 // the face code composed, and the failure is visible in telemetry
-// (EventEditFailed).
+// (kernel.EventEditFailed).
 
 // editBatch bounds the cases one pass takes.
 const editBatch = 20
@@ -38,17 +40,6 @@ const editBatch = 20
 // can fix it, so a pass takes the case no more.
 const EditTerminal = "terminal: "
 
-// CardEdit is the card editor's text of a case. Effects holds the effect
-// sentence of each choice by the choice's value. AskAt is the time of the
-// ask the editor read: a newer ask makes the edit stale.
-type CardEdit struct {
-	Headline string            `json:"headline"`
-	Summary  string            `json:"summary"`
-	Effects  map[string]string `json:"effects,omitempty"`
-	Detail   string            `json:"detail,omitempty"`
-	AskAt    time.Time         `json:"ask_at,omitzero"`
-}
-
 // EditStore is what the card editor reads and writes.
 type EditStore interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
@@ -56,32 +47,33 @@ type EditStore interface {
 	// older than their newest ask, oldest first, at most perRepo of each
 	// repository: a case a failure once marked retries, unless the failure
 	// was terminal.
-	UneditedCases(ctx context.Context, perRepo int) ([]Case, error)
-	SetCaseEdit(ctx context.Context, id int64, e CardEdit) error
+	UneditedCases(ctx context.Context, perRepo int) ([]factoryd.Case, error)
+	SetCaseEdit(ctx context.Context, id int64, e factoryd.CardEdit) error
 	SetCaseEditError(ctx context.Context, id int64, e string) error
-	// SetCaseWake sets the case's wake, as Store.SetCaseWake does: the
-	// wake the freeze holds an edit to.
+	// SetCaseWake sets the case's wake, as factoryd.Store.SetCaseWake
+	// does: the wake the freeze holds an edit to.
 	SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error
-	CaseSteps(ctx context.Context, caseID int64) ([]CaseStep, error)
+	CaseSteps(ctx context.Context, caseID int64) ([]factoryd.CaseStep, error)
 	// CaseAskOf is case c's newest ask with the project agent's newest
-	// analysis of it, as the board reads them (CaseDesk).
-	CaseAskOf(ctx context.Context, c Case) (CaseAsk, error)
+	// analysis of it, as the board reads them (factoryd.PGStore.CaseDesk).
+	CaseAskOf(ctx context.Context, c factoryd.Case) (factoryd.CaseAsk, error)
 	// EnsureChatTask is the project's chat task of the month, the judgment
 	// budget.
 	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error)
 	Record(ctx context.Context, e kernel.Event) (int64, error)
-	// the repair card of an edit no rung gave (FileAnswerRepair)
-	AnswerRepairStore
+	// the repair card of an edit no rung gave (factoryd.FileAnswerRepair)
+	factoryd.AnswerRepairStore
 }
 
 // CardEditor writes the edits of the cases at the human. CardDigest is the
-// card's life (Runner.CardDigest), which each edit reads; Scrub masks every
-// text built from an error or a card, a fresh scrubber when nil.
+// card's life (factoryd.Runner.CardDigest), which each edit reads; Scrub
+// masks every text built from an error or a card, a fresh scrubber when
+// nil.
 type CardEditor struct {
 	Store      EditStore
-	Model      *SupervisorModel
+	Model      *factoryd.SupervisorModel
 	Current    func() policy.Version
-	CardDigest func(ctx context.Context, taskID string) (CardDigest, error)
+	CardDigest func(ctx context.Context, taskID string) (factoryd.CardDigest, error)
 	Scrub      *redact.Scrubber
 	Clock      func() time.Time
 	// spent holds the projects whose chat task refused a call for want of
@@ -130,7 +122,7 @@ func leftOf(t kernel.Task) float64 { return t.BudgetEUR - t.EnforcedSpent() }
 func (b *CardEditor) bill(ctx context.Context, bills passBills, repository string) (kernel.Task, error) {
 	got, ok := bills[repository]
 	if !ok {
-		got.task, got.err = JudgmentTaskOf(ctx, b.Store, b.Current(), repository, b.now())
+		got.task, got.err = factoryd.JudgmentTaskOf(ctx, b.Store, b.Current(), repository, b.now())
 		if got.err == nil {
 			mark, marked := b.spent[repository]
 			switch {
@@ -205,18 +197,18 @@ func (b *CardEditor) Pass(ctx context.Context) error {
 // edit files the edit of c: the one model call on the judgment budget, the
 // checks of the answer, and the case; a failed call marks the case and
 // records the failure, never an error for the pass.
-func (b *CardEditor) edit(ctx context.Context, c Case, bills passBills) error {
+func (b *CardEditor) edit(ctx context.Context, c factoryd.Case, bills passBills) error {
 	t, ok, err := b.Store.Task(ctx, c.TaskID)
 	if err != nil || !ok {
 		return err
 	}
 	bill, err := b.bill(ctx, bills, t.Repository)
 	if err == nil {
-		var e CardEdit
+		var e factoryd.CardEdit
 		if e, err = b.Ask(ctx, c, t, bill); err == nil {
 			return b.Store.SetCaseEdit(ctx, c.ID, e)
 		}
-		if at, frozen := ProviderLimitUntil(err); frozen {
+		if at, frozen := factoryd.ProviderLimitUntil(err); frozen {
 			return b.frozen(ctx, t, c, at)
 		}
 		b.refused(bills, t.Repository, bill, err)
@@ -227,36 +219,36 @@ func (b *CardEditor) edit(ctx context.Context, c Case, bills passBills) error {
 // Ask is the one model call: the case's facts and the texts before it,
 // scrubbed, as the user message, the answer checked at the call
 // (CardEditAnswer.Faults) and masked for the card.
-func (b *CardEditor) Ask(ctx context.Context, c Case, t, bill kernel.Task) (CardEdit, error) {
+func (b *CardEditor) Ask(ctx context.Context, c factoryd.Case, t, bill kernel.Task) (factoryd.CardEdit, error) {
 	ask, err := b.Store.CaseAskOf(ctx, c)
 	if err != nil {
-		return CardEdit{}, err
+		return factoryd.CardEdit{}, err
 	}
-	face := CaseFace(c, t, ask)
+	face := factoryd.CaseFace(c, t, ask)
 	facts, err := b.EditFacts(ctx, c, t, face)
 	if err != nil {
-		return CardEdit{}, err
+		return factoryd.CardEdit{}, err
 	}
 	v := b.Current()
 	t.RequiredCapabilities = v.Document.BriefClasses(t.RequiredCapabilities)
 	_, refused := strings.CutPrefix(c.EditError, noEditMark)
 	system, err := prompts.Build("card-editor", CardEditFacts{refused})
 	if err != nil {
-		return CardEdit{}, err
+		return factoryd.CardEdit{}, err
 	}
-	answer, _, err := ChatAnswer[CardEditAnswer](ForCard(ctx, t), b.Model, bill.ID, v.Document.FactoryModel(t.RequiredCapabilities, policy.PurposeBrief),
+	answer, _, err := factoryd.ChatAnswer[CardEditAnswer](factoryd.ForCard(ctx, t), b.Model, bill.ID, v.Document.FactoryModel(t.RequiredCapabilities, policy.PurposeBrief),
 		v.Document.Limits.SupervisorTimeout, system, json.RawMessage(facts))
-	var bad *BadAnswerError
+	var bad *factoryd.BadAnswerError
 	if errors.As(err, &bad) {
-		FileAnswerRepair(ctx, b.Store, t, err, "the card shows the face code composed")
-		return CardEdit{}, &NoEditError{bad.Error()}
+		factoryd.FileAnswerRepair(ctx, b.Store, t, err, "the card shows the face code composed")
+		return factoryd.CardEdit{}, &NoEditError{bad.Error()}
 	}
 	if err != nil {
-		return CardEdit{}, err
+		return factoryd.CardEdit{}, err
 	}
 	hosts := v.Document.LinkHosts
 	out := func(s string) string { return sanitize.Outbound(b.scrub(strings.TrimSpace(s)), hosts) }
-	e := CardEdit{Headline: out(answer.Headline), Summary: out(answer.Summary), Detail: out(answer.Detail), AskAt: ask.At}
+	e := factoryd.CardEdit{Headline: out(answer.Headline), Summary: out(answer.Summary), Detail: out(answer.Detail), AskAt: ask.At}
 	byLabel := map[string]string{}
 	for _, f := range answer.Effects {
 		byLabel[f.Choice] = f.Effect
@@ -288,7 +280,7 @@ type editChoice struct {
 // choices of face in their order, the open findings the card lists, the
 // recommendation, and the refusal of the editor's last answer, if one was
 // refused.
-func (b *CardEditor) EditFacts(ctx context.Context, c Case, t kernel.Task, face Face) ([]byte, error) {
+func (b *CardEditor) EditFacts(ctx context.Context, c factoryd.Case, t kernel.Task, face factoryd.Face) ([]byte, error) {
 	steps, err := b.Store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return nil, err
@@ -306,7 +298,7 @@ func (b *CardEditor) EditFacts(ctx context.Context, c Case, t kernel.Task, face 
 	add("the question the card asks", face.Ask)
 	add("the question's why", face.Why)
 	for _, l := range []string{face.Story.Planned, face.Story.Happened, face.Story.Left, face.Story.View, face.Story.Reason} {
-		if lead, words, ok := QuotedLine(l); ok {
+		if lead, words, ok := factoryd.QuotedLine(l); ok {
 			add(strings.TrimSuffix(strings.TrimSpace(lead), ":"), words)
 		}
 	}
@@ -321,7 +313,7 @@ func (b *CardEditor) EditFacts(ctx context.Context, c Case, t kernel.Task, face 
 	}
 	m := map[string]any{
 		"card":    map[string]any{"title": brief.CardTitle(t), "why": t.Why, "brief": textutil.Truncate(t.Objective, 4000), "issue": t.IssueNumber},
-		"stop":    map[string]any{"kind": KindWords(c), "problem": c.Problem, "facts": c.Facts, "money": c.Money, "life": life.Render()},
+		"stop":    map[string]any{"kind": factoryd.KindWords(c), "problem": c.Problem, "facts": c.Facts, "money": c.Money, "life": life.Render()},
 		"texts":   texts,
 		"choices": choices,
 	}
@@ -337,7 +329,7 @@ func (b *CardEditor) EditFacts(ctx context.Context, c Case, t kernel.Task, face 
 	return b.scrubbedJSON(m)
 }
 
-func offerIndex(offers []AskOffer, value string) int {
+func offerIndex(offers []factoryd.AskOffer, value string) int {
 	if value == "" {
 		return -1
 	}
@@ -417,7 +409,7 @@ func (e *NoEditError) Error() string { return "the model's answer is no edit: " 
 // failure's mark carries its class, which the pass then skips: a failure
 // no retry can fix. An answer that is no edit marks the case once and is
 // retried on the next pass; a second one is terminal.
-func (b *CardEditor) failed(ctx context.Context, t kernel.Task, c Case, err error, detail map[string]any) error {
+func (b *CardEditor) failed(ctx context.Context, t kernel.Task, c factoryd.Case, err error, detail map[string]any) error {
 	prev := c.EditError
 	text := b.scrub(err.Error())
 	var refusal *policy.Refusal
@@ -441,7 +433,7 @@ func (b *CardEditor) failed(ctx context.Context, t kernel.Task, c Case, err erro
 	case noEdit:
 		text = noEditMark + text
 	}
-	if IsTerminal(err) {
+	if factoryd.IsTerminal(err) {
 		text = EditTerminal + text
 	}
 	text = textutil.Truncate(text, 500)
@@ -473,68 +465,10 @@ func (e frozenError) Error() string {
 // case's wake at the reset plus the margin, then the one edit_failed with
 // the reset as BackoffS, the seconds from the event to it (the wait card's
 // shape), so one freeze records one row.
-func (b *CardEditor) frozen(ctx context.Context, t kernel.Task, c Case, at time.Time) error {
-	wake := at.Add(FreezeWakeMargin)
+func (b *CardEditor) frozen(ctx context.Context, t kernel.Task, c factoryd.Case, at time.Time) error {
+	wake := at.Add(factoryd.FreezeWakeMargin)
 	if err := b.Store.SetCaseWake(ctx, c.ID, c.OwnerRung, c.WakeOn, &wake); err != nil {
 		return err
 	}
 	return b.failed(ctx, t, c, frozenError{at}, map[string]any{"case": c.ID, "backoff_s": at.Sub(b.now()).Seconds()})
-}
-
-// cardStore is the card part's store: its SQL on the base's pool.
-type cardStore struct{ *storeBase }
-
-func (s *cardStore) UneditedCases(ctx context.Context, perRepo int) ([]Case, error) {
-	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM (SELECT *, row_number() OVER (PARTITION BY repository ORDER BY id) AS n
-		FROM cases c WHERE status = $1 AND (next_wake_at IS NULL OR next_wake_at <= now())
-		AND (edit_error = '' OR edit_error NOT LIKE $2)
-		AND (edit IS NULL OR (edit->>'ask_at')::timestamptz IS DISTINCT FROM (SELECT e.at FROM events e
-			WHERE e.task_id = c.task_id AND e.kind = $4 AND e.detail->>'case_id' = c.id::text ORDER BY e.id DESC LIMIT 1))) c
-		WHERE n <= $3 ORDER BY id`, CaseAtHuman, EditTerminal+"%", perRepo, kernel.EventQuestionAsked)
-}
-
-func (s *cardStore) SetCaseEdit(ctx context.Context, id int64, e CardEdit) error {
-	raw, err := json.Marshal(e)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `UPDATE cases SET edit = $2, edit_error = '' WHERE id = $1`, id, raw)
-	return err
-}
-
-func (s *cardStore) SetCaseEditError(ctx context.Context, id int64, e string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE cases SET edit_error = $2 WHERE id = $1`, id, e)
-	return err
-}
-
-func (s *cardStore) CaseAskOf(ctx context.Context, c Case) (CaseAsk, error) {
-	var a CaseAsk
-	var detail []byte
-	err := s.db.QueryRowContext(ctx, `SELECT e.at, e.detail FROM events e
-		WHERE e.task_id = $1 AND e.kind = $2 AND e.detail->>'case_id' = $3 ORDER BY e.id DESC LIMIT 1`,
-		c.TaskID, kernel.EventQuestionAsked, strconv.FormatInt(c.ID, 10)).Scan(&a.At, &detail)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
-		return CaseAsk{}, err
-	default:
-		if err := json.Unmarshal(detail, &a.Detail); err != nil {
-			return CaseAsk{}, err
-		}
-	}
-	err = s.db.QueryRowContext(ctx, `SELECT e.detail FROM events e
-		WHERE e.task_id = $1 AND e.kind = $2 AND e.at >= $3 AND e.detail->>'case_id' = $4 ORDER BY e.id DESC LIMIT 1`,
-		c.TaskID, kernel.EventAnalysisAttached, c.OpenedAt, strconv.FormatInt(c.ID, 10)).Scan(&detail)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return a, nil
-	case err != nil:
-		return CaseAsk{}, err
-	}
-	var analysis map[string]any
-	if err := json.Unmarshal(detail, &analysis); err != nil {
-		return CaseAsk{}, err
-	}
-	a.Analysis = AnalysisLine(analysis)
-	return a, nil
 }
