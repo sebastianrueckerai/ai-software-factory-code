@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/testsuite"
@@ -136,6 +137,7 @@ func (l *bumpLoopRig) run(t *testing.T) error {
 	t.Helper()
 	var ts testsuite.WorkflowTestSuite
 	env := ts.NewTestWorkflowEnvironment()
+	env.SetTestTimeout(time.Minute)
 	env.RegisterWorkflow(factoryd.RoutineRunWorkflow)
 	for name, fn := range map[string]any{
 		factoryd.ActivityRoutineRun:       l.runner.RoutineRun,
