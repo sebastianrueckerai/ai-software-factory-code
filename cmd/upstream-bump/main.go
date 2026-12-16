@@ -9,8 +9,10 @@ package main
 // the plugin's lockfile by `npm install --package-lock-only
 // --ignore-scripts`: no code of a dependency runs. list
 // writes the move of every unit and prints each unit that moved as one JSON
-// line with its name, from and to. apply writes the move of the named units,
-// every unit when it names none, and prints the pull request's text. The file
+// line with its name, from and to, then each held line the update round
+// moves that has a newer version (bump.Report.Behind) with held true.
+// apply writes the move of the named units, every unit when it names none,
+// and prints the pull request's text. The file
 // UPDATE_REFUSED names, when set, is a JSON object of the pins the store did
 // not take, each key's why (bump.Bump): their units stay.
 //
@@ -107,8 +109,15 @@ func run(ctx context.Context, dir string, args []string, refused map[string]stri
 	}
 	fmt.Fprint(stderr, report.Text())
 	enc := json.NewEncoder(stdout)
+	lines := make([]map[string]any, 0, len(report.Groups)+len(report.Behind))
 	for _, m := range report.Groups {
-		if err := enc.Encode(listLine(m)); err != nil {
+		lines = append(lines, listLine(m))
+	}
+	for _, m := range report.Behind {
+		lines = append(lines, map[string]any{"name": m.Group, "from": m.From, "to": m.To, "held": true})
+	}
+	for _, l := range lines {
+		if err := enc.Encode(l); err != nil {
 			fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
 			return 1
 		}

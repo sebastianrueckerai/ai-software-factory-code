@@ -46,6 +46,7 @@ var bumpDue = time.Date(2026, 3, 11, 9, 0, 0, 0, time.UTC)
 // bumpUpdated is what a fake update pod hands back.
 type bumpUpdated struct {
 	units    []upkeep.Move
+	held     []upkeep.Move
 	packages map[string][]upkeep.ScanPackage
 	text     string
 	files    map[string]string
@@ -327,6 +328,10 @@ func bumpUpdateLog(t *testing.T, u bumpUpdated) string {
 			line["packages"] = p
 		}
 		b, _ := json.Marshal(line)
+		units.Write(append(b, '\n'))
+	}
+	for _, m := range u.held {
+		b, _ := json.Marshal(map[string]any{"name": m.Group, "from": m.From, "to": m.To, "held": true})
 		units.Write(append(b, '\n'))
 	}
 	entries := map[string]string{"./units": units.String(), "./text": u.text, "./changed": "", "./gone": ""}

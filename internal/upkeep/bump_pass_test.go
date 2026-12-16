@@ -1,10 +1,12 @@
 package upkeep_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -141,5 +143,70 @@ func TestTheBumpHoldsTheGroupsWhoseCopiesTheStoreLacks(t *testing.T) {
 	}
 	if got, _ := b.fj.File(bumpFork, "factory/"+bumpOnlyCard(t, b).ID, "upstream-files.txt"); got != node {
 		t.Errorf("committed %q, want the second lookup's list", got)
+	}
+}
+
+// bumpHeld are two held lines the update round moves, behind their newest.
+var bumpHeld = []upkeep.Move{{Group: "factory.talos.dev/installer", From: "v1.14.1", To: "v1.14.8"}, {Group: "tofu", From: "v1.12.6", To: "v1.13.11"}}
+
+// bumpHeldCards are the code project's human cards.
+func bumpHeldCards(t *testing.T, b *bumpRig) []kernel.Task {
+	t.Helper()
+	var out []kernel.Task
+	for _, c := range bumpCards(t, b) {
+		if c.Kind == "human" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// An update whose list names held lines behind files one human card that
+// names them, then none until 60 days after that card's filing; an update
+// with none behind files none.
+func TestTheUpdateFilesTheHeldCardAtMostEvery60Days(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{})
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	if cards := bumpHeldCards(t, b); len(cards) != 0 {
+		t.Fatalf("nothing behind: %d human cards, want none", len(cards))
+	}
+
+	for _, c := range []struct {
+		age  int
+		want int
+	}{{59, 1}, {61, 2}} {
+		t.Run(fmt.Sprintf("%d days", c.age), func(t *testing.T) {
+			b := newBumpRig(t, bumpUpdated{held: bumpHeld})
+			if _, err := b.run(); err != nil {
+				t.Fatal(err)
+			}
+			cards := bumpHeldCards(t, b)
+			if len(cards) != 1 {
+				t.Fatalf("%d human cards after the first run, want one", len(cards))
+			}
+			card := cards[0]
+			for _, want := range []string{"Start the update round for 2 lines the update holds",
+				"- factory.talos.dev/installer held at v1.14.1, newest v1.14.8\n- tofu held at v1.12.6, newest v1.13.11\n",
+				"Start the update round with a local agent on the machine that runs the factory (skill `update-round`)"} {
+				if !strings.Contains(card.Objective, want) {
+					t.Errorf("card %s's objective %q lacks %q", card.ID, card.Objective, want)
+				}
+			}
+			if card.Source != kernel.SourceRoutine || kernel.Final(card.Status) {
+				t.Errorf("card %s: source %s, status %s; want a routine's card that waits", card.ID, card.Source, card.Status)
+			}
+			if _, err := b.store.DB().ExecContext(t.Context(), `UPDATE tasks SET status = 'done', finished_at = now(), created_at = now() - make_interval(days => $2) WHERE id = $1`,
+				card.ID, c.age); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.runAt(bumpDue.Add(7 * 24 * time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(bumpHeldCards(t, b)); got != c.want {
+				t.Errorf("a done card %d days old: %d human cards, want %d", c.age, got, c.want)
+			}
+		})
 	}
 }

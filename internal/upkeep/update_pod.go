@@ -91,10 +91,12 @@ type UpdateRun struct {
 }
 
 // UpdateResult is what an update pod hands back: the units the list
-// command printed, the packages each names, by its name, the apply
-// command's text, and the files it changed, by their paths, and deleted.
+// command printed, the held lines it printed, each behind its newest
+// version, the packages each unit names, by its name, the apply command's
+// text, and the files it changed, by their paths, and deleted.
 type UpdateResult struct {
 	Units    []Move
+	Held     []Move
 	Packages map[string][]ScanPackage
 	Text     string
 	Files    map[string][]byte
@@ -203,7 +205,7 @@ func decodeUpdate(raw []byte) (UpdateResult, error) {
 		}
 	}
 	res := UpdateResult{Text: string(entries["text"]), Files: map[string][]byte{}}
-	if res.Units, res.Packages, err = parseUnits(string(entries["units"])); err != nil {
+	if res.Units, res.Held, res.Packages, err = parseUnits(string(entries["units"])); err != nil {
 		return UpdateResult{}, err
 	}
 	for _, p := range nulList(entries["changed"]) {
@@ -250,10 +252,9 @@ func insideRepo(p string) bool {
 
 // parseUnits reads the list command's output: one JSON object per line
 // with name, from and to, and at will packages, the packages the unit
-// moves, and no other key.
-func parseUnits(out string) ([]Move, map[string][]ScanPackage, error) {
-	var units []Move
-	var packages map[string][]ScanPackage
+// moves, or held true, a line the update never moves whose newest version
+// is to, and no other key.
+func parseUnits(out string) (units, held []Move, packages map[string][]ScanPackage, err error) {
 	for _, line := range strings.Split(out, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -263,30 +264,38 @@ func parseUnits(out string) ([]Move, map[string][]ScanPackage, error) {
 			From     string        `json:"from"`
 			To       string        `json:"to"`
 			Packages []ScanPackage `json:"packages"`
+			Held     bool          `json:"held"`
 		}
 		d := json.NewDecoder(strings.NewReader(line))
 		d.DisallowUnknownFields()
 		bad := func(why string) error {
-			return fmt.Errorf("the list command printed %q, which is no unit: %s. It prints one JSON object per line with the keys name, from and to, and at will packages", textutil.Truncate(line, maxUnitText), why)
+			return fmt.Errorf("the list command printed %q, which is no unit: %s. It prints one JSON object per line with the keys name, from and to, and at will packages or held", textutil.Truncate(line, maxUnitText), why)
 		}
 		if err := d.Decode(&u); err != nil {
-			return nil, nil, bad(err.Error())
+			return nil, nil, nil, bad(err.Error())
 		}
 		for _, f := range []struct{ key, v string }{{"name", u.Name}, {"from", u.From}, {"to", u.To}} {
 			if !unitText(f.v) {
-				return nil, nil, bad(fmt.Sprintf("its %s is 1 to %d characters with no control character", f.key, maxUnitText))
+				return nil, nil, nil, bad(fmt.Sprintf("its %s is 1 to %d characters with no control character", f.key, maxUnitText))
 			}
 		}
 		for i, p := range u.Packages {
 			if !unitText(p.Ecosystem) || !unitText(p.Name) {
-				return nil, nil, bad(fmt.Sprintf("its package %d is an object with the strings ecosystem and name, each 1 to %d characters with no control character", i+1, maxUnitText))
+				return nil, nil, nil, bad(fmt.Sprintf("its package %d is an object with the strings ecosystem and name, each 1 to %d characters with no control character", i+1, maxUnitText))
 			}
 		}
-		if slices.ContainsFunc(units, func(m Move) bool { return m.Group == u.Name }) {
-			return nil, nil, bad("its name is given twice")
+		m := Move{Group: u.Name, From: u.From, To: u.To}
+		if u.Held {
+			if held = append(held, m); len(held) > maxUnits {
+				return nil, nil, nil, fmt.Errorf("the list command printed more than %d held lines", maxUnits)
+			}
+			continue
 		}
-		if units = append(units, Move{Group: u.Name, From: u.From, To: u.To}); len(units) > maxUnits {
-			return nil, nil, fmt.Errorf("the list command printed more than %d units", maxUnits)
+		if slices.ContainsFunc(units, func(m Move) bool { return m.Group == u.Name }) {
+			return nil, nil, nil, bad("its name is given twice")
+		}
+		if units = append(units, m); len(units) > maxUnits {
+			return nil, nil, nil, fmt.Errorf("the list command printed more than %d units", maxUnits)
 		}
 		if len(u.Packages) > 0 {
 			if packages == nil {
@@ -295,7 +304,7 @@ func parseUnits(out string) ([]Move, map[string][]ScanPackage, error) {
 			packages[u.Name] = u.Packages
 		}
 	}
-	return units, packages, nil
+	return units, held, packages, nil
 }
 
 func unitText(v string) bool {
