@@ -13,9 +13,10 @@
 # store, so what Forgejo, its database and the cluster's start run on
 # cannot depend on it, and a project's own manifests are the project's;
 # the nodes' registry mirror serves these from the store while it answers,
-# from their upstreams when it does not. An image's
-# copy is tagged twice: its tag and the digest's first 12 hex digits, which
-# never moves, and its upstream tag, which names the pinned digest for a
+# from their upstreams when it does not. A build reads a bootstrap line's
+# store copy as it reads any other line's: it runs only once the store
+# serves. An image's copy is tagged twice: its tag and the digest's first
+# 12 hex digits, which never moves, and its upstream tag, which names the pinned digest for a
 # pull by tag through the mirror. The weekly bump's program
 # (cmd/upstream-bump) moves each line to the newest stable release of its
 # major unless the line names major, and a tag that is no version

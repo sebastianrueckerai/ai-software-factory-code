@@ -466,7 +466,8 @@ namespace label, so a restart or a second poll tick never spawns twice.
 
 The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
 node, the Go toolchain, gosec, osv-scanner for the daily scan,
-PostgreSQL 17's server for `scripts/pg-test.sh`, `buildctl` and `crane`,
+PostgreSQL 17's server, `kube-apiserver` and `etcd` for
+`scripts/pg-test.sh`, `buildctl` and `crane`,
 and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod
 in the cluster was the one exception the admission policy had to make.
