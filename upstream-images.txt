@@ -96,8 +96,9 @@ docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff
 # the nodes' own: Talos's Kubernetes, the installer of its node image, and
 # Cilium, installed by its CLI; the nodes pull them through their registry
 # mirror (infra talos/patches.yaml), mostly by tag
-# Upgraded by hand, each by the runbook, so every line holds at the version
-# the cluster runs and the bump's text names a newer one. A Talos release
+# The update round upgrades them, and upstream-bump -held apply moves their
+# lines, so every line holds at the version the cluster runs and the bump's
+# text names a newer one. A Talos release
 # names its own coredns, etcd and pause, and Kubernetes's components and
 # kubelet form group kubernetes. cilium-envoy's tag is the one Cilium's
 # chart pins, and cilium and operator-generic form group cilium.

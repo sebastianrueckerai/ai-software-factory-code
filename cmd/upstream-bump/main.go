@@ -14,13 +14,20 @@ package main
 // apply writes the move of the named units, every unit when it names none,
 // and prints the pull request's text. The file
 // UPDATE_REFUSED names, when set, is a JSON object of the pins the store did
-// not take, each key's why (bump.Bump): their units stay.
+// not take, each key's why (bump.Bump): their units stay. -held apply is
+// the update round's, from the command line alone: it moves the held lines
+// it names (bump.MoveHeld), name or name:tag, and prints each moved line,
+// then the round's arguments, the Talos installer's and Kubernetes's
+// versions; a name of no held line writes nothing and fails. The update
+// pod names units after apply, where a flag is refused.
 //
 //	upstream-bump [-C dir] list
 //	upstream-bump [-C dir] apply [unit...]
+//	upstream-bump [-C dir] -held apply name[:tag]...
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -35,12 +42,14 @@ import (
 	"strings"
 	"time"
 
+	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 func main() {
 	dir := flag.String("C", ".", "the repository's directory")
+	held := flag.Bool("held", false, "apply moves the held lines it names: the update round's move")
 	flag.Parse()
 	var refused map[string]string
 	if f := os.Getenv("UPDATE_REFUSED"); f != "" {
@@ -56,7 +65,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	w := &bump.Web{Client: &http.Client{Timeout: 10 * time.Minute}}
-	os.Exit(run(ctx, *dir, flag.Args(), refused, w, command, os.Stdout, os.Stderr))
+	os.Exit(run(ctx, *dir, flag.Args(), *held, refused, w, command, os.Stdout, os.Stderr))
 }
 
 // command runs name with args in dir, its output on stderr, and returns
@@ -71,9 +80,10 @@ func command(ctx context.Context, dir, name string, args ...string) error {
 	return nil
 }
 
-func run(ctx context.Context, dir string, args []string, refused map[string]string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "list" && args[0] != "apply" || args[0] == "list" && len(args) > 1 {
-		fmt.Fprintln(stderr, "usage: upstream-bump [-C dir] list | apply [unit...]")
+func run(ctx context.Context, dir string, args []string, held bool, refused map[string]string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "list" && args[0] != "apply" || args[0] == "list" && (len(args) > 1 || held) || held && len(args) == 1 ||
+		slices.ContainsFunc(args[1:], func(a string) bool { return strings.HasPrefix(a, "-") }) {
+		fmt.Fprintln(stderr, "usage: upstream-bump [-C dir] list | apply [unit...] | -held apply name[:tag]...")
 		return 2
 	}
 	names := args[1:]
@@ -86,7 +96,16 @@ func run(ctx context.Context, dir string, args []string, refused map[string]stri
 		}
 		files[p] = string(b)
 	}
-	changed, report := bump.Bump(ctx, w, files, refused, names)
+	var changed map[string]string
+	var report bump.Report
+	if held {
+		if changed, report = bump.MoveHeld(ctx, w, files, refused, names); len(report.Failed) > 0 {
+			fmt.Fprint(stderr, report.Text())
+			return 1
+		}
+	} else {
+		changed, report = bump.Bump(ctx, w, files, refused, names)
+	}
 	for p, s := range changed {
 		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil { // #nosec G306 -- a repository file
 			fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
@@ -102,6 +121,13 @@ func run(ctx context.Context, dir string, args []string, refused map[string]stri
 		if err := cmd(ctx, filepath.Join(dir, "opencode-plugin"), "npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
 			report.Failed = append(report.Failed, err.Error())
 		}
+	}
+	if held {
+		for _, l := range report.Moved {
+			fmt.Fprintln(stdout, l)
+		}
+		fmt.Fprintln(stdout, roundLine(cmp.Or(changed["upstream-images.txt"], files["upstream-images.txt"])))
+		return 0
 	}
 	if args[0] == "apply" {
 		fmt.Fprint(stdout, report.Text())
@@ -123,6 +149,25 @@ func run(ctx context.Context, dir string, args []string, refused map[string]stri
 		}
 	}
 	return 0
+}
+
+// roundLine is the update round's arguments at images, the images' list:
+// the Talos installer's version and Kubernetes's, as bases/local/base NAME
+// round takes them in the infra repository.
+func roundLine(images string) string {
+	lines, _ := pins.ParseImages(images)
+	var talos, k8s string
+	for _, l := range lines {
+		ref, _, _ := strings.Cut(l.Ref, "@")
+		name, tag, _ := strings.Cut(ref, ":")
+		switch {
+		case strings.HasPrefix(name, "factory.talos.dev/installer/"):
+			talos = tag
+		case name == "registry.k8s.io/kube-apiserver":
+			k8s = tag
+		}
+	}
+	return "round " + talos + " " + k8s
 }
 
 // listLine is unit m's line of the list: its name, from and to, and the

@@ -120,6 +120,9 @@ type pass struct {
 	w       *Web
 	files   map[string]string
 	refused map[string]string
+	// targets are the held lines a held move names, by their label: the
+	// tag each moves to, "" for the newest of its major. A bump has none.
+	targets map[string]string
 	report  Report
 	// downloads: each file line that moved
 	downloads []download
@@ -159,13 +162,59 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 	if moves(PluginNPMGroup) {
 		p.pluginNPM()
 	}
+	return p.changed(files), p.report
+}
+
+// MoveHeld moves the held lines that names name, which Bump never moves:
+// the update round's move, from the command line alone. A name is a held
+// line's as list prints it, an image's without its tag or a file's
+// package, and moves the line to the newest version of its major; name:tag
+// moves it to tag, a version of its major no older than its own, such as
+// the etcd a Talos release names. The line moves its group as Bump moves
+// a group, and nothing else moves. A name of no held line fails the move
+// before any lookup.
+func MoveHeld(ctx context.Context, w *Web, files, refused map[string]string, names []string) (map[string]string, Report) {
+	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), refused: refused, targets: map[string]string{}}
+	groups := p.groups()
+	named := func(m member) bool { _, ok := p.targets[m.label()]; return ok && m.rule() == pins.RuleHold }
+	for _, n := range names {
+		found := false
+		for _, g := range groups {
+			for _, m := range g.members {
+				tag, ok := strings.CutPrefix(n, m.label()+":")
+				if m.rule() != pins.RuleHold || n != m.label() && !ok {
+					continue
+				}
+				if !ok {
+					tag = ""
+				}
+				p.targets[m.label()], found = tag, true
+			}
+		}
+		if !found {
+			p.failed("%s: no held line has this name: name a line as list prints it with held true", n)
+		}
+	}
+	if len(p.report.Failed) > 0 {
+		return nil, p.report
+	}
+	for _, g := range groups {
+		if slices.ContainsFunc(g.members, named) {
+			p.group(g)
+		}
+	}
+	return p.changed(files), p.report
+}
+
+// changed are the files p changed, of files as they were.
+func (p *pass) changed(files map[string]string) map[string]string {
 	changed := map[string]string{}
 	for path, s := range p.files {
 		if s != files[path] {
 			changed[path] = s
 		}
 	}
-	return changed, p.report
+	return changed
 }
 
 func (p *pass) failed(format string, a ...any) {
@@ -251,24 +300,21 @@ func (m member) label() string {
 // file's release, or of a file's version, else the tag or the version
 // itself.
 func (m member) key() string {
-	cur, release := "", true
-	switch {
-	case m.file != nil:
-		cur = m.file.Version
+	cur := m.version()
+	if m.file != nil {
 		if _, tag, ok := fileSource(m.file.URL); ok {
 			cur = tag
 		}
-	case strings.HasPrefix(m.img.Ref, "https://"):
-		u, _, _ := strings.Cut(m.img.Ref, "@")
-		_, cur, _ = fileSource(u)
-	default:
-		_, cur, _, _ = splitImage(m.img.Ref)
-		release = false
 	}
-	if v, ok := parseVersion(cur, release); ok {
+	return m.keyOf(cur)
+}
+
+// keyOf is the key of m's version tag, as key reads it.
+func (m member) keyOf(tag string) string {
+	if v, ok := parseVersion(tag, m.file != nil || strings.HasPrefix(m.img.Ref, "https://")); ok {
 		return joinNums(v.nums)
 	}
-	return cur
+	return tag
 }
 
 // uniform is an error when g's members stand at different versions, or
@@ -350,7 +396,7 @@ func (p *pass) group(g *group) {
 		p.failed("group %s: %v", g.name, err)
 		return
 	}
-	if held := g.holders(); len(held) > 0 {
+	if held := g.holders(); len(held) > 0 && p.targets == nil {
 		if len(held) < len(g.members) {
 			p.report.Held = append(p.report.Held, fmt.Sprintf("group %s holds every line, since hold is on %s", g.name, strings.Join(held, ", ")))
 		}
@@ -367,7 +413,11 @@ func (p *pass) group(g *group) {
 			return
 		}
 	}
-	key := p.common(g, lines)
+	key, err := p.target(g, lines)
+	if err != nil {
+		p.failed("%s%v", g.prefix(), err)
+		return
+	}
 	c := &change{files: maps.Clone(p.files)}
 	var to string
 	for i, m := range g.members {
@@ -459,6 +509,39 @@ func (p *pass) common(g *group, lines []line) string {
 	return key
 }
 
+// target is the key g moves to: common's, or in a held move the key of
+// the tag a name gives one of its lines, which every line must have.
+func (p *pass) target(g *group, lines []line) (string, error) {
+	key := ""
+	for i, m := range g.members {
+		tag := p.targets[m.label()]
+		if tag == "" {
+			continue
+		}
+		k, cur := m.keyOf(tag), m.key()
+		if n, c := keyNums(k), keyNums(cur); k != cur && (n == nil || c == nil || n[0] != c[0] || compareKeys(k, cur) < 0) {
+			return "", fmt.Errorf("%s: %s is no version of the major of %s, or older: name a tag of its major no older than %s", m.label(), tag, cur, cur)
+		}
+		if key != "" && k != key {
+			return "", fmt.Errorf("the names give the group %s and %s: name one version", key, k)
+		}
+		key = k
+		if lines[i].at == nil {
+			lines[i].at = map[string]string{}
+		}
+		lines[i].at[k] = tag
+	}
+	if key == "" {
+		return p.common(g, lines), nil
+	}
+	for i, l := range lines {
+		if _, ok := l.at[key]; l.at != nil && !ok {
+			return "", fmt.Errorf("%s has no version %s: name a version every line of the group has", g.members[i].label(), key)
+		}
+	}
+	return key, nil
+}
+
 // change is one group's move: the files as it leaves them, and the lines
 // and downloads it adds to the pass.
 type change struct {
@@ -513,10 +596,12 @@ func (p *pass) move(c *change, m member, l line, key string) (member, error) {
 	if strings.HasPrefix(ref, "https://") {
 		return member{img: &img}, nil
 	}
+	built := false
 	for _, df := range Dockerfiles {
+		built = built || strings.Contains(c.files[df], ref)
 		c.files[df] = strings.ReplaceAll(c.files[df], ref, now)
 	}
-	if name == debianImage {
+	if name == debianImage && built {
 		return member{img: &img}, p.moveSnapshot(c, now)
 	}
 	return member{img: &img}, nil
@@ -687,7 +772,7 @@ func moveDownload(s string, d download) (string, error) {
 }
 
 // moveSnapshot moves DEBIAN_SNAPSHOT in c to the time the Debian image ref
-// was made from: the packages move with their image.
+// was made from: the packages move with the image the Dockerfiles build on.
 func (p *pass) moveSnapshot(c *change, ref string) error {
 	name, tag, _, _ := splitImage(ref)
 	snap, err := debianSnapshot(p.ctx, p.w, name, tag)
