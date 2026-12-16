@@ -33,7 +33,7 @@ const SourceProviderOutage = "provider_outage"
 
 // SourceAnswerRepair is the human repair card of a typed step no human
 // waits on, filed when no rung of its answer ladder gave an answer of its
-// shape (fileAnswerRepair): the step's fallback stands meanwhile.
+// shape (FileAnswerRepair): the step's fallback stands meanwhile.
 const SourceAnswerRepair = "answer-repair"
 
 // The sources of a card filed from outside: SourceWebhook an issue

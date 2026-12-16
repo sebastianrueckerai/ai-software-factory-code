@@ -1495,7 +1495,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		}
 		tool := deltaAnswerTool(system, ProjectPins(v, t.Repository))
 		answer, _, err := answerWith[DeltaAnswer](ctx, r.supervisor, t.ID, alias, bound, system, tool, input)
-		var bad *badAnswerError
+		var bad *BadAnswerError
 		switch {
 		case errors.As(err, &bad):
 			// the answer ladder's rungs are spent: the human grants or waives

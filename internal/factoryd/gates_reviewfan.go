@@ -46,7 +46,7 @@ type callResult struct {
 // them. end, when set, cuts each call by callTimeout, and a call with no
 // time left is not made: its result is context.DeadlineExceeded. A call
 // the class's freeze refused holds the retries to the reset it named
-// (providerLimitUntil): the retry waits at the reset plus the margin.
+// (ProviderLimitUntil): the retry waits at the reset plus the margin.
 // Returns ctx.Err() when ctx ended.
 func (r *gates) CallAll(ctx context.Context, taskID, model string, timeout time.Duration, end time.Time, calls []ReviewCall) ([]callResult, error) {
 	waves := (len(calls) + reviewParallel - 1) / reviewParallel
@@ -79,7 +79,7 @@ func (r *gates) CallAll(ctx context.Context, taskID, model string, timeout time.
 					return
 				}
 				call(i)
-				if _, frozen := providerLimitUntil(results[i].Err); frozen || refusedForHeadroom(results[i].Err) {
+				if _, frozen := ProviderLimitUntil(results[i].Err); frozen || refusedForHeadroom(results[i].Err) {
 					refused.Store(true)
 				}
 			}
@@ -91,7 +91,7 @@ func (r *gates) CallAll(ctx context.Context, taskID, model string, timeout time.
 	}
 	var retries []int
 	for i := range calls {
-		_, frozen := providerLimitUntil(results[i].Err)
+		_, frozen := ProviderLimitUntil(results[i].Err)
 		if !ran[i] || refusedForHeadroom(results[i].Err) || frozen {
 			retries = append(retries, i)
 		}
@@ -102,7 +102,7 @@ func (r *gates) CallAll(ctx context.Context, taskID, model string, timeout time.
 	var again error
 	freeze := time.Time{}
 	for _, i := range retries {
-		if at, ok := providerLimitUntil(results[i].Err); ok && (freeze.IsZero() || at.Before(freeze)) {
+		if at, ok := ProviderLimitUntil(results[i].Err); ok && (freeze.IsZero() || at.Before(freeze)) {
 			freeze = at
 		}
 	}
@@ -110,7 +110,7 @@ func (r *gates) CallAll(ctx context.Context, taskID, model string, timeout time.
 		// the class is frozen until the reset the refusal named: the retry
 		// waits it out here, so the activity's own retry policy (ten
 		// seconds) lands after the hold lapsed, at the reset, not on it
-		if err := waitUntil(ctx, freeze.Add(freezeWakeMargin)); err != nil {
+		if err := waitUntil(ctx, freeze.Add(FreezeWakeMargin)); err != nil {
 			return nil, err
 		}
 	}

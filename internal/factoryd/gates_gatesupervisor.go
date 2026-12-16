@@ -189,7 +189,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 		}
 		answer, _, err := answerWith[GateDecisionAnswer](ctx, r.supervisor, t.ID, r.callModel(t, policy.PurposeGateSupervisor),
 			pinned.Limits.SupervisorTimeout, system, gateDecisionTool(system, bundle.Allowed), Scrubbed(bundle, redact.New(secrets...)))
-		var bad *badAnswerError
+		var bad *BadAnswerError
 		switch {
 		case errors.As(err, &bad):
 			d = invalidDecision(err.Error())

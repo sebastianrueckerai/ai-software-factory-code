@@ -67,7 +67,7 @@ func (s *projectsStore) EndProjectWork(ctx context.Context, repository, reason s
 		SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM c`, repository, KindChat, reason).Scan(pgtype.NewMap().SQLScanner(&w.Chats)); err != nil {
 		return w, err
 	}
-	if w.Cases, err = s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE repository = $1 AND `+caseLive+` ORDER BY id`, repository); err != nil {
+	if w.Cases, err = s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND `+caseLive+` ORDER BY id`, repository); err != nil {
 		return w, err
 	}
 	for _, c := range w.Cases {

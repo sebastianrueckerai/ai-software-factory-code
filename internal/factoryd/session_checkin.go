@@ -962,7 +962,7 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *Che
 		return stop(CheckCallCap, checkinCapStop(checkinCallCapStop, fmt.Sprintf("%d calls", callsLeft)))
 	case convRefused:
 		rec.Decision = CheckHandover
-		if at, frozen := providerLimitUntil(end.Err); frozen {
+		if at, frozen := ProviderLimitUntil(end.Err); frozen {
 			// the class is frozen: the check-in did not run, and the
 			// record says so instead of the refusal's own words, so no
 			// flag rises on a known block

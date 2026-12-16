@@ -204,16 +204,16 @@ func freezeCountdown(reset, now time.Time) string {
 	return fmt.Sprintf("in %dh %02dm", int(d.Hours()), int(d.Minutes())%60)
 }
 
-// freezeWakeMargin is how long past a freeze's reset a consumer waits
+// FreezeWakeMargin is how long past a freeze's reset a consumer waits
 // before it retries: the gateway's hold lapses at the reset it named (its
 // parse plus one minute), and the margin keeps the retry, and a brief
 // case's wake, clear of it.
-const freezeWakeMargin = 2 * time.Minute
+const FreezeWakeMargin = 2 * time.Minute
 
-// providerLimitUntil is the reset the named refusal in err's chain holds
+// ProviderLimitUntil is the reset the named refusal in err's chain holds
 // the class to (gateway.RefusedProviderLimit), ok false for any other
 // error or a refusal whose body named no reset.
-func providerLimitUntil(err error) (time.Time, bool) {
+func ProviderLimitUntil(err error) (time.Time, bool) {
 	var refusal *policy.Refusal
 	if errors.As(err, &refusal) && refusal.Decision == gateway.RefusedProviderLimit && !refusal.Until.IsZero() {
 		return refusal.Until, true

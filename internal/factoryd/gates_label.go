@@ -115,7 +115,7 @@ func labelAnswer[T any](ctx context.Context, r *runnerBase, t kernel.Task, timeo
 	by := labeled{Model: answeredBy(purpose, alias, got.Model), Why: why, P: prob}
 	step["model"], step["outcome"] = by.Model, why+", and "+by.Model+" gave no answer"
 	var refused *policy.Refusal
-	var bad *badAnswerError
+	var bad *BadAnswerError
 	switch {
 	case err == nil:
 		step["decided"], step["outcome"] = toLabel(out, field), by.line()

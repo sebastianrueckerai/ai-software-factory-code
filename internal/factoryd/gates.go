@@ -1872,7 +1872,7 @@ const refusedByGateway = "model review refused by the gateway ("
 // it answered.
 func callNote(err error) string {
 	var refusal *policy.Refusal
-	var bad *badAnswerError
+	var bad *BadAnswerError
 	switch {
 	case errors.As(err, &refusal):
 		return refusedByGateway + refusal.Decision + "): " + refusal.Reason

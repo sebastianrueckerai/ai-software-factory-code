@@ -310,7 +310,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 		}
 		res.Deployment = cmp.Or(got.Deployment, res.Deployment)
 		var refusal *policy.Refusal
-		var bad *badAnswerError
+		var bad *BadAnswerError
 		gap, text := "", ""
 		switch {
 		case errors.As(got.Err, &refusal):

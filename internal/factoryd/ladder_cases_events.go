@@ -628,7 +628,7 @@ func (s *storeBase) NewestAskCase(ctx context.Context, taskID string) (Case, err
 // newestAskCase is task taskID's newest live case an answer on the card
 // ends, the zero Case for none: not one with OwnAnswer.
 func newestAskCase(ctx context.Context, q rowQuerier, taskID string) (Case, error) {
-	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE task_id = $1 AND `+caseLive+` AND NOT kind = ANY($2::text[])
+	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND `+caseLive+` AND NOT kind = ANY($2::text[])
 		ORDER BY id DESC LIMIT 1`, taskID, kindNames(kindsWhere(func(r caseKindRow) bool { return r.OwnAnswer }))))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Case{}, nil
@@ -700,7 +700,7 @@ func pendFaced(ctx context.Context, tx *sql.Tx, id, comment int64) error {
 	if comment == 0 {
 		return nil
 	}
-	c, err := scanCase(tx.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = $1`, id))
+	c, err := scanCase(tx.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = $1`, id))
 	if err != nil {
 		return err
 	}

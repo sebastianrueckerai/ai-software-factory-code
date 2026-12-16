@@ -192,7 +192,7 @@ func (s *consoleStore) fillAsks(ctx context.Context, tasks []BoardTask) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	cases, err := s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = ANY($1::bigint[])`, ids)
+	cases, err := s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = ANY($1::bigint[])`, ids)
 	if err != nil {
 		return err
 	}

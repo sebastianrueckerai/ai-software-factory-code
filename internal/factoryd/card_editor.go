@@ -70,8 +70,8 @@ type EditStore interface {
 	// budget.
 	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error)
 	Record(ctx context.Context, e kernel.Event) (int64, error)
-	// the repair card of an edit no rung gave (fileAnswerRepair)
-	answerRepairStore
+	// the repair card of an edit no rung gave (FileAnswerRepair)
+	AnswerRepairStore
 }
 
 // CardEditor writes the edits of the cases at the human. CardDigest is the
@@ -130,7 +130,7 @@ func leftOf(t kernel.Task) float64 { return t.BudgetEUR - t.EnforcedSpent() }
 func (b *CardEditor) bill(ctx context.Context, bills passBills, repository string) (kernel.Task, error) {
 	got, ok := bills[repository]
 	if !ok {
-		got.task, got.err = judgmentTaskOf(ctx, b.Store, b.Current(), repository, b.now())
+		got.task, got.err = JudgmentTaskOf(ctx, b.Store, b.Current(), repository, b.now())
 		if got.err == nil {
 			mark, marked := b.spent[repository]
 			switch {
@@ -216,7 +216,7 @@ func (b *CardEditor) edit(ctx context.Context, c Case, bills passBills) error {
 		if e, err = b.Ask(ctx, c, t, bill); err == nil {
 			return b.Store.SetCaseEdit(ctx, c.ID, e)
 		}
-		if at, frozen := providerLimitUntil(err); frozen {
+		if at, frozen := ProviderLimitUntil(err); frozen {
 			return b.frozen(ctx, t, c, at)
 		}
 		b.refused(bills, t.Repository, bill, err)
@@ -244,11 +244,11 @@ func (b *CardEditor) Ask(ctx context.Context, c Case, t, bill kernel.Task) (Card
 	if err != nil {
 		return CardEdit{}, err
 	}
-	answer, _, err := ChatAnswer[CardEditAnswer](forCard(ctx, t), b.Model, bill.ID, v.Document.FactoryModel(t.RequiredCapabilities, policy.PurposeBrief),
+	answer, _, err := ChatAnswer[CardEditAnswer](ForCard(ctx, t), b.Model, bill.ID, v.Document.FactoryModel(t.RequiredCapabilities, policy.PurposeBrief),
 		v.Document.Limits.SupervisorTimeout, system, json.RawMessage(facts))
-	var bad *badAnswerError
+	var bad *BadAnswerError
 	if errors.As(err, &bad) {
-		fileAnswerRepair(ctx, b.Store, t, err, "the card shows the face code composed")
+		FileAnswerRepair(ctx, b.Store, t, err, "the card shows the face code composed")
 		return CardEdit{}, &NoEditError{bad.Error()}
 	}
 	if err != nil {
@@ -321,7 +321,7 @@ func (b *CardEditor) EditFacts(ctx context.Context, c Case, t kernel.Task, face 
 	}
 	m := map[string]any{
 		"card":    map[string]any{"title": brief.CardTitle(t), "why": t.Why, "brief": textutil.Truncate(t.Objective, 4000), "issue": t.IssueNumber},
-		"stop":    map[string]any{"kind": kindWords(c), "problem": c.Problem, "facts": c.Facts, "money": c.Money, "life": life.Render()},
+		"stop":    map[string]any{"kind": KindWords(c), "problem": c.Problem, "facts": c.Facts, "money": c.Money, "life": life.Render()},
 		"texts":   texts,
 		"choices": choices,
 	}
@@ -474,7 +474,7 @@ func (e frozenError) Error() string {
 // the reset as BackoffS, the seconds from the event to it (the wait card's
 // shape), so one freeze records one row.
 func (b *CardEditor) frozen(ctx context.Context, t kernel.Task, c Case, at time.Time) error {
-	wake := at.Add(freezeWakeMargin)
+	wake := at.Add(FreezeWakeMargin)
 	if err := b.Store.SetCaseWake(ctx, c.ID, c.OwnerRung, c.WakeOn, &wake); err != nil {
 		return err
 	}
@@ -485,7 +485,7 @@ func (b *CardEditor) frozen(ctx context.Context, t kernel.Task, c Case, at time.
 type cardStore struct{ *storeBase }
 
 func (s *cardStore) UneditedCases(ctx context.Context, perRepo int) ([]Case, error) {
-	return s.cases(ctx, `SELECT `+caseColumns+` FROM (SELECT *, row_number() OVER (PARTITION BY repository ORDER BY id) AS n
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM (SELECT *, row_number() OVER (PARTITION BY repository ORDER BY id) AS n
 		FROM cases c WHERE status = $1 AND (next_wake_at IS NULL OR next_wake_at <= now())
 		AND (edit_error = '' OR edit_error NOT LIKE $2)
 		AND (edit IS NULL OR (edit->>'ask_at')::timestamptz IS DISTINCT FROM (SELECT e.at FROM events e
@@ -535,6 +535,6 @@ func (s *cardStore) CaseAskOf(ctx context.Context, c Case) (CaseAsk, error) {
 	if err := json.Unmarshal(detail, &analysis); err != nil {
 		return CaseAsk{}, err
 	}
-	a.Analysis = analysisLine(analysis)
+	a.Analysis = AnalysisLine(analysis)
 	return a, nil
 }

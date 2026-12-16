@@ -114,7 +114,7 @@ func thinksLow(purpose, alias string) bool {
 // or when a rung finds no time or its call fails, a text over its cap is
 // cut at it; otherwise a rung with no time is a context.DeadlineExceeded,
 // a failed call is the error, and any other fault is rung 4: a
-// *badAnswerError naming the step, the card and the last refusal, which
+// *BadAnswerError naming the step, the card and the last refusal, which
 // the step's caller takes to a human.
 //
 // answer is that ladder on alias for p forcing tool, each answer checked
@@ -221,7 +221,7 @@ func (m *SupervisorModel) past(ctx context.Context, taskID string, p prompts.Pro
 		return answered{}, failed
 	}
 	m.rung(ctx, taskID, p, 4, map[string]any{"refusal": last.lines(), "outcome": "a human decides"})
-	return answered{}, &badAnswerError{p.Step(), last.lines(), fmt.Sprintf("step %s on card %s: no answer of its shape %s: %s", p.Step(), cardOf(ctx, taskID), when, strings.Join(last.lines(), "; "))}
+	return answered{}, &BadAnswerError{p.Step(), last.lines(), fmt.Sprintf("step %s on card %s: no answer of its shape %s: %s", p.Step(), cardOf(ctx, taskID), when, strings.Join(last.lines(), "; "))}
 }
 
 // answeredBy is the alias of answers, the aliases that answered a step's
@@ -347,28 +347,28 @@ func proseJSON(text string) ([]byte, bool) {
 	return nil, false
 }
 
-// badAnswerError is an answer no rung of the ladder made one of the step's
+// BadAnswerError is an answer no rung of the ladder made one of the step's
 // type: the step and the last refusal's lines. A step's caller reads it as
 // no verdict and takes it to a human, not as a failed call.
-type badAnswerError struct {
+type BadAnswerError struct {
 	step    string
 	refusal []string
 	msg     string
 }
 
-func (e *badAnswerError) Error() string { return e.msg }
+func (e *BadAnswerError) Error() string { return e.msg }
 
-// answerRepairStore is the store side of an answer repair card: its
+// AnswerRepairStore is the store side of an answer repair card: its
 // filing, the standing card of its step it dedupes on, and the line that
 // names a further card on it.
-type answerRepairStore interface {
+type AnswerRepairStore interface {
 	HumanCardStore
 	StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
 	AddAskLine(ctx context.Context, taskID, source, line string) error
 }
 
-// fileAnswerRepair files the repair card of err, when it is rung 4's
-// *badAnswerError, for the step that ran for card t: the card names the
+// FileAnswerRepair files the repair card of err, when it is rung 4's
+// *BadAnswerError, for the step that ran for card t: the card names the
 // step, t, the last refusal and fallback, what the step does without the
 // answer. One card of the step stands on t's repository while it waits,
 // so a fault that misses on every call files once. Another miss adds a
@@ -376,8 +376,8 @@ type answerRepairStore interface {
 // without its refusal; a repeat of the filed miss adds none. A failed
 // filing is logged: the step goes on with its fallback either way. The return is the line a step's record names
 // the card in, "" for any other err.
-func fileAnswerRepair(ctx context.Context, store answerRepairStore, t kernel.Task, err error, fallback string) string {
-	var bad *badAnswerError
+func FileAnswerRepair(ctx context.Context, store AnswerRepairStore, t kernel.Task, err error, fallback string) string {
+	var bad *BadAnswerError
 	if !errors.As(err, &bad) {
 		return ""
 	}
