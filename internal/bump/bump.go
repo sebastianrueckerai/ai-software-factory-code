@@ -16,15 +16,18 @@ import (
 
 // Files are the repository's files a bump reads and writes: the two lists,
 // the Dockerfiles, go.mod and go.sum and the plugin's package files. go.sum
-// and the lockfile move by go and npm (cmd/upstream-bump), the rest by Bump.
+// and the lockfile move by go mod tidy and npm (cmd/upstream-bump), the
+// rest by Bump.
 var Files = slices.Concat(PinFiles, []string{"go.mod", "go.sum", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"})
 
 // PinFiles are the files whose lines are pins: the two lists and the
 // Dockerfiles. A session on an adapt card may change no one of them (the
 // push rule RefusePinChange), so it cannot move a pin back to pass.
-var PinFiles = []string{"upstream-images.txt", "upstream-files.txt", "Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}
+var PinFiles = slices.Concat([]string{"upstream-images.txt", "upstream-files.txt"}, Dockerfiles)
 
-var dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}
+// Dockerfiles are every Dockerfile of the repository: each FROM, ADD and
+// version ARG of a pin moves with its line.
+var Dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox", "cmd/fake-provider/Dockerfile"}
 
 const (
 	imagesList  = "upstream-images.txt"
@@ -57,13 +60,16 @@ type Report struct {
 	Groups []Move `json:"groups,omitempty"`
 }
 
-// Move is one group's move: the group's key (group.key or PostgreSQL), and the version its first line stood at and moved to. A
-// group that kept its tag and took a new digest moved from a version to
-// the same version.
+// Move is one group's move: the group's key (group.key, PostgreSQL or a
+// family of go.mod's libraries), and the version its first line stood at
+// and moved to; a family's is its shortest moved path's. A group that kept
+// its tag and took a new digest moved from a version to the same version.
+// Modules are a family's module paths.
 type Move struct {
-	Group string `json:"group"`
-	From  string `json:"from"`
-	To    string `json:"to"`
+	Group   string   `json:"group"`
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Modules []string `json:"modules,omitempty"`
 }
 
 // PostgreSQL is the key of the move outside the lists: the PostgreSQL
@@ -142,6 +148,7 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 	if moves(GoGroup) {
 		p.goMod()
 	}
+	p.goLibraries(moves)
 	p.plugin()
 	if moves(PluginNPMGroup) {
 		p.pluginNPM()
@@ -500,7 +507,7 @@ func (p *pass) move(c *change, m member, l line, key string) (member, error) {
 	if strings.HasPrefix(ref, "https://") {
 		return member{img: &img}, nil
 	}
-	for _, df := range dockerfiles {
+	for _, df := range Dockerfiles {
 		c.files[df] = strings.ReplaceAll(c.files[df], ref, now)
 	}
 	if name == debianImage {
@@ -532,7 +539,7 @@ func (p *pass) moveFile(c *change, l pins.File, ln line, key string) (pins.File,
 		return l, fmt.Errorf("the store holds no copy of %s: %s", now.StorePath(), why)
 	}
 	d.pkg, d.oldVersion, d.newVersion = l.Package, l.Version, now.Version
-	for _, df := range dockerfiles {
+	for _, df := range Dockerfiles {
 		if c.files[df], err = moveDownload(c.files[df], d); err != nil {
 			return l, fmt.Errorf("%s: %w", df, err)
 		}
@@ -579,14 +586,15 @@ func (p *pass) download(u, sum, own string, l line, key string) (download, error
 }
 
 // held looks held member m up, as the bump looks up any line, and leaves
-// it as it is. The text names it when its maker has a newer version or
+// it as it is. The text names it when its maker has a newer version, or
+// for an image whose tag is no version (trixie-slim) a newer digest, or
 // when the lookup fails, and only counts it otherwise.
 func (p *pass) held(m member) {
 	var (
-		src       source
-		name, tag string
-		release   = true
-		find      bool
+		src               source
+		name, tag, digest string
+		release           = true
+		find              bool
 	)
 	switch {
 	case m.file != nil:
@@ -598,10 +606,10 @@ func (p *pass) held(m member) {
 		name, _, _ = strings.Cut(m.img.Ref, "@")
 		src, tag, find = fileSource(name)
 	default:
-		n, t, _, ok := splitImage(m.img.Ref)
+		n, t, d, ok := splitImage(m.img.Ref)
 		name = m.img.Ref
 		if ok {
-			src, name, tag, release, find = imageSource(n), n, t, false, true
+			src, name, tag, digest, release, find = imageSource(n), n, t, d, false, true
 		}
 	}
 	line := strings.TrimSpace(name + " " + tag)
@@ -615,6 +623,17 @@ func (p *pass) held(m member) {
 		case newest != tag:
 			p.report.Held = append(p.report.Held, fmt.Sprintf("%s held at %s, newest %s", name, tag, newest))
 			return
+		}
+		if _, ok := parseVersion(tag, release); !ok && digest != "" {
+			now, err := amd64Digest(p.ctx, p.w, name, tag)
+			switch {
+			case err != nil:
+				p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
+				return
+			case now != digest:
+				p.report.Held = append(p.report.Held, fmt.Sprintf("%s:%s held at %s, newest %s", name, tag, digest, now))
+				return
+			}
 		}
 	}
 	p.report.HeldKept++
@@ -659,7 +678,7 @@ func (p *pass) moveSnapshot(c *change, ref string) error {
 	if err != nil {
 		return fmt.Errorf("DEBIAN_SNAPSHOT: %w", err)
 	}
-	for _, df := range dockerfiles {
+	for _, df := range Dockerfiles {
 		if m := debianSnapArg.FindString(c.files[df]); m != "" && m != "ARG DEBIAN_SNAPSHOT="+snap {
 			c.files[df] = strings.Replace(c.files[df], m, "ARG DEBIAN_SNAPSHOT="+snap, 1)
 			if line := fmt.Sprintf("DEBIAN_SNAPSHOT %s → %s", strings.TrimPrefix(m, "ARG DEBIAN_SNAPSHOT="), snap); !slices.Contains(c.moved, line) {
@@ -681,7 +700,7 @@ func (p *pass) postgresql() {
 		}
 	}()
 	served := map[string]map[string][]string{}
-	for _, df := range dockerfiles {
+	for _, df := range Dockerfiles {
 		s := p.files[df]
 		dist := pgdgDist.FindStringSubmatch(s)
 		args := pgdgArgs.FindAllStringSubmatch(s, -1)

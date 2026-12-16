@@ -6,7 +6,7 @@
 # that reached for a module failing, and the image's runtime stage is
 # scratch, so the build image is the only one to pin.
 ARG UPSTREAM=git.aisoftwarefactory.world/upstream/
-FROM ${UPSTREAM}docker.io/library/golang:1.26.11@sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb108f9b8279b85f8c AS build
+FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS build
 # roadmap 232: this stage's only clock is the commit's; ci.yml passes
 # --build-arg SOURCE_DATE_EPOCH=<commit time> so a content-identical tree
 # builds the same digest at any wall-clock time.

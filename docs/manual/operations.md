@@ -133,7 +133,9 @@ alike, and for each new head whose lists, `go.mod`, `go.sum` or plugin
 package files differ from its merge base's, factoryd runs a one-shot pod (`internal/factoryd/upkeep_upstream_pod.go`) that
 runs main's `scripts/upstream-copy` and `scripts/upstream-files`, as main
 holds them, over the head's files in the CI runner image at the digest
-factoryd pins. The pod runs no file of the head and no code of a
+factoryd pins. Its Go takes the `go-modules` tarball's modules from the
+public module proxy, which its egress admits, in place of the runner
+image's Athens, which admits no copy pod (`upstreamEnv`). The pod runs no file of the head and no code of a
 dependency (`go mod download` on the local toolchain, `npm ci
 --ignore-scripts`); it holds a package token of org `upstream` minted for
 the run and revoked after it, and reaches only the upstreams of a fixed
@@ -212,23 +214,56 @@ decide which unit lands, and no model works on the update:
   holds its whole group: the text names that group once, and each of its
   lines as a held line. The Go group is the Debian `golang`
   image, which every build stage uses, and go.dev's tarball, and go.mod's
-  toolchain follows it. A held line is
+  toolchain follows it.
+  go.mod's direct requirements move by families: a family is the modules
+  that their upstream releases together. OpenTelemetry's modules
+  (`go.opentelemetry.io`: otel, contrib and proto) are one, since each
+  contrib release requires the otel release of its day; a GitHub
+  repository's modules are one; any other module is a family alone
+  (`go.temporal.io/sdk` and `go.temporal.io/api`, each of `golang.org/x/`).
+  The lookup lists each module's versions at the Go module proxy and moves
+  it to the newest release of its major; a family moves whole, or stays
+  and is named with its failed lookup. A family is one unit, named by its
+  key (`go.opentelemetry.io`, `github.com/jackc/pgx`), and its list line
+  names its modules as packages, so the run tries it alone like any unit
+  and the daily scan starts it for a vulnerability in one of them. A newer
+  major, a newer first number of the same path or the module path of a
+  newer major (`github.com/jackc/pgx/v6`, gopkg.in's `.v4`), stands among
+  the newer lines and is never taken: it changes the imports, which is
+  code's work. When a family moved, `go mod tidy` writes go.sum and what
+  the new versions require, over the same proxy, and runs no code of a
+  dependency. A new module version reaches the factory's module proxy,
+  Athens, as a moved tool's did: the pull request's tests fetch it through
+  Athens, which takes it from proxy.golang.org on the first request and
+  keeps it in its cache, and the image builds read the store's
+  `go-modules` tarball of the new go.sum, which the copy before the checks
+  makes. A held line is
   looked up like any other and never moved: the text names it as `held at X,
-  newest Y` when a newer version exists, names a failed lookup, and only
+  newest Y` when a newer version exists, or for an image whose tag is no
+  version (`trixie-slim`) a newer digest, names a failed lookup, and only
   counts the held lines with nothing newer. The lines of the parts that the
   cluster does not follow by itself (Talos, Kubernetes, Cilium, Flux, the
   Forgejo runner with its docker-in-docker and job image) hold at the
   version the cluster runs, so that text is the reminder that an upgrade by
-  hand is due, and the upgrade moves the line. An image's digest is
+  hand is due, and the upgrade moves the line. The parts that run outside
+  the cluster, on the runbook's machine, hold the same way: OpenTofu, its
+  Hetzner provider, the flux and helm CLIs (`upstream-files.txt`) and the
+  Debian image of the local base's images (`upstream-images.txt`); talosctl
+  and the local base's Talos disk image take the Talos installer line's
+  version, kubectl group kubernetes'. The comment above each of these lines
+  names the infra file that holds its pin, or says that the line is the
+  pin. An image's digest is
   its linux/amd64 manifest's; a file's sha256 is the program's hash of its
   own download, made only when its version moves, since the store keeps a
   version's first upload. The program keeps every place in step: the list lines,
-  the Dockerfiles' `FROM` digests, `ADD --checksum` sums and version ARGs,
+  the `FROM` digests, `ADD --checksum` sums and version ARGs of every
+  Dockerfile (`bump.Dockerfiles`, the fake provider's among them, which a
+  test of `internal/reproducible` holds to the repository's Dockerfiles),
   `DEBIAN_SNAPSHOT` at the date of the Debian image's dated tag,
   the PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its
   major), go.mod's toolchain at the version of group `go`, the
-  plugin at opencode's version; then
-  `npm install --package-lock-only --ignore-scripts`. A group moves
+  plugin at opencode's version; then `go mod tidy` when a family of
+  libraries moved and `npm install --package-lock-only --ignore-scripts`. A group moves
   whole: the program computes every place of every line of the group first
   and writes them together, so a download whose version ARG it cannot find
   keeps its old sum too. A group it cannot move stays as it is and stands

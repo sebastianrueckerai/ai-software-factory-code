@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 )
 
 const store = "git.aisoftwarefactory.world/upstream/"
@@ -51,7 +53,8 @@ func TestUpstreamImagesPinEachImageByDigest(t *testing.T) {
 
 var fromLine = regexp.MustCompile(`^FROM\s+(\S+)`)
 
-// Every image a Dockerfile builds on and main CI's buildkitd come from the store by a line of
+// Every Dockerfile of the repository is one the weekly update moves, and every image a
+// Dockerfile builds on and main CI's buildkitd come from the store by a line of
 // upstream-images.txt. No build reaches an upstream registry, and a pull request's build neither.
 func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	listed := map[string]bool{}
@@ -60,7 +63,14 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 			listed[l.Ref] = true
 		}
 	}
-	for _, file := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
+	out, err := exec.Command("git", "-C", filepath.Join("..", ".."), "ls-files", ":(glob)Dockerfile*", ":(glob)**/Dockerfile*", ":(exclude,glob)**/testdata/**").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tracked := strings.Fields(string(out)); !reflect.DeepEqual(slices.Sorted(slices.Values(tracked)), slices.Sorted(slices.Values(bump.Dockerfiles))) {
+		t.Errorf("the repository's Dockerfiles are %v and the weekly update's (bump.Dockerfiles in internal/bump/bump.go) %v: a Dockerfile outside it keeps its pins as they were", tracked, bump.Dockerfiles)
+	}
+	for _, file := range bump.Dockerfiles {
 		t.Run(file, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join("..", "..", file))
 			if err != nil {

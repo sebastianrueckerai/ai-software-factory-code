@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -116,11 +117,19 @@ func (w *Web) do(ctx context.Context, method, u string, accept []string) (*http.
 		if res.StatusCode != http.StatusOK {
 			b, _ := io.ReadAll(io.LimitReader(res.Body, 200))
 			_ = res.Body.Close()
-			return nil, fmt.Errorf("%s %s: %s %s", method, u, res.Status, strings.TrimSpace(string(b)))
+			return nil, &statusError{code: res.StatusCode, text: fmt.Sprintf("%s %s: %s %s", method, u, res.Status, strings.TrimSpace(string(b)))}
 		}
 		return res, nil
 	}
 }
+
+// statusError is an answer other than 200 OK.
+type statusError struct {
+	code int
+	text string
+}
+
+func (e *statusError) Error() string { return e.text }
 
 // pause is the wait before the next try after a 429: a second, doubled
 // each time.
@@ -203,4 +212,30 @@ func (w *Web) npmVersions(ctx context.Context, pkg string) ([]string, error) {
 		return nil, fmt.Errorf("GET %s: %w", u, err)
 	}
 	return slices.Sorted(maps.Keys(doc.Versions)), nil
+}
+
+// goProxy is the Go module proxy the lookup lists module versions at.
+const goProxy = "https://proxy.golang.org/"
+
+// goVersions names the versions of Go module path at the module proxy,
+// none when the proxy knows no such module. An upper-case letter of the path
+// is ! and its lower case, as the proxy protocol escapes it.
+func (w *Web) goVersions(ctx context.Context, path string) ([]string, error) {
+	var esc strings.Builder
+	for _, r := range path {
+		if 'A' <= r && r <= 'Z' {
+			esc.WriteByte('!')
+			r += 'a' - 'A'
+		}
+		esc.WriteRune(r)
+	}
+	b, _, err := w.get(ctx, goProxy+esc.String()+"/@v/list")
+	var s *statusError
+	if errors.As(err, &s) && (s.code == http.StatusNotFound || s.code == http.StatusGone) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(b)), nil
 }

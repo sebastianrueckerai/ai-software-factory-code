@@ -150,16 +150,16 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 		HeldKept: 2,
 		Newer:    []string{"docker.io/library/golang 1.27.4", "golang go1.27.4", "opencode v2.4.1", "node v26.13.1", "libpq5 19.0-2.pgdg12+1"},
 		Groups: []Move{
-			{"go", "1.26.10", "1.26.11"},
-			{"docker.io/library/node:22-bookworm-slim", "22-bookworm-slim", "22-bookworm-slim"},
-			{"docker.io/library/debian:bookworm-slim", "bookworm-slim", "bookworm-slim"},
-			{"buildkit", "v0.34.2", "v0.35.1"},
-			{"https://github.com/SigNoz/charts/releases/download/signoz-0.149.0/signoz-0.149.0.tgz", "signoz-0.149.0", "signoz-0.151.0"},
-			{"cilium", "v1.20.4", "v1.20.5"},
-			{"forgejo-runner v13.2.1", "v13.2.1", "v13.2.2"},
-			{"opencode v1.19.5", "v1.19.5", "v1.19.6"},
-			{"node v24.22.2", "v24.22.2", "v24.22.3"},
-			{PostgreSQL, "postgresql-17 17.11-1.pgdg12+2", "postgresql-17 17.12-1.pgdg12+1"},
+			{"go", "1.26.10", "1.26.11", nil},
+			{"docker.io/library/node:22-bookworm-slim", "22-bookworm-slim", "22-bookworm-slim", nil},
+			{"docker.io/library/debian:bookworm-slim", "bookworm-slim", "bookworm-slim", nil},
+			{"buildkit", "v0.34.2", "v0.35.1", nil},
+			{"https://github.com/SigNoz/charts/releases/download/signoz-0.149.0/signoz-0.149.0.tgz", "signoz-0.149.0", "signoz-0.151.0", nil},
+			{"cilium", "v1.20.4", "v1.20.5", nil},
+			{"forgejo-runner v13.2.1", "v13.2.1", "v13.2.2", nil},
+			{"opencode v1.19.5", "v1.19.5", "v1.19.6", nil},
+			{"node v24.22.2", "v24.22.2", "v24.22.3", nil},
+			{PostgreSQL, "postgresql-17 17.11-1.pgdg12+2", "postgresql-17 17.12-1.pgdg12+1", nil},
 		},
 	}
 	if !reflect.DeepEqual(report, want) {
@@ -251,7 +251,7 @@ func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
 	changed, report := Bump(context.Background(), w, files, nil, []string{"go"})
 	want := goGroupAt("1.26.11", strings.Repeat("c", 64), sumOf(body))
 	want["upstream-images.txt"] += k8s
-	if !reflect.DeepEqual(changed, want) || !reflect.DeepEqual(report.Groups, []Move{{"go", "1.26.10", "1.26.11"}}) {
+	if !reflect.DeepEqual(changed, want) || !reflect.DeepEqual(report.Groups, []Move{{"go", "1.26.10", "1.26.11", nil}}) {
 		t.Errorf("changed\n%v\ngroups %v\nwant\n%v\nand group go 1.26.10 to 1.26.11 alone", changed, report.Groups, want)
 	}
 	for _, a := range f.asked {
@@ -267,7 +267,7 @@ func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
 	changed, report = Bump(context.Background(), w, files, nil, []string{"docker.io/alpine/k8s:1.36.6"})
 	moved := "docker.io/alpine/k8s:1.36.7@sha256:" + strings.Repeat("f", 64) + " patch\n"
 	if want := map[string]string{"upstream-images.txt": goGroupAt("1.26.10", strings.Repeat("a", 64), strings.Repeat("b", 64))["upstream-images.txt"] + moved}; !reflect.DeepEqual(changed, want) ||
-		!reflect.DeepEqual(report.Groups, []Move{{"docker.io/alpine/k8s:1.36.6", "1.36.6", "1.36.7"}}) {
+		!reflect.DeepEqual(report.Groups, []Move{{"docker.io/alpine/k8s:1.36.6", "1.36.6", "1.36.7", nil}}) {
 		t.Errorf("changed %v, groups %v; want %v and the k8s line alone", changed, report.Groups, want)
 	}
 	for _, a := range f.asked {
@@ -319,5 +319,81 @@ func TestAGroupWhoseCopyTheStoreRefusedStays(t *testing.T) {
 	want = []string{"group buildkit: docker.io/moby/buildkit:v0.34.2@sha256:" + strings.Repeat("a", 64) + ": the store holds no copy of docker.io/moby/buildkit:v0.35.1@sha256:" + strings.Repeat("c", 64) + ": the copy failed"}
 	if len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, failed %q; want nothing changed and %q", changed, report.Failed, want)
+	}
+}
+
+const proxyList = "GET https://proxy.golang.org/"
+
+// goModWith is a go.mod that requires each of reqs ("path version") and
+// one module of its own build list.
+func goModWith(reqs ...string) string {
+	return "module m\n\ngo 1.26.0\n\nrequire (\n\t" + strings.Join(reqs, "\n\t") + "\n)\n\nrequire golang.org/x/net v0.63.0 // indirect\n"
+}
+
+// OpenTelemetry's modules are one family: each moves to the newest release
+// of its major, and the family is one unit with its modules. A family
+// whose lookup fails stays as it is and is named.
+func TestALibraryFamilyMovesTogether(t *testing.T) {
+	w, _ := newWeb(map[string]answer{
+		proxyList + "go.opentelemetry.io/otel/@v/list":         {body: "v1.46.0\nv1.47.0\nv1.48.0\nv1.49.0-rc.1\n"},
+		proxyList + "go.opentelemetry.io/otel/sdk/log/@v/list": {body: "v0.23.0\nv0.24.0\n"},
+	})
+	files := map[string]string{"go.mod": goModWith("github.com/jackc/pgx/v5 v5.11.0", "go.opentelemetry.io/otel v1.47.0", "go.opentelemetry.io/otel/sdk/log v0.23.0")}
+	changed, report := Bump(context.Background(), w, files, nil, nil)
+	if want := goModWith("github.com/jackc/pgx/v5 v5.11.0", "go.opentelemetry.io/otel v1.48.0", "go.opentelemetry.io/otel/sdk/log v0.24.0"); changed["go.mod"] != want {
+		t.Errorf("go.mod\n%s\nwant\n%s", changed["go.mod"], want)
+	}
+	want := Report{
+		Moved:  []string{"go.opentelemetry.io/otel v1.47.0 → v1.48.0", "go.opentelemetry.io/otel/sdk/log v0.23.0 → v0.24.0"},
+		Failed: []string{"github.com/jackc/pgx: the module proxy lists no version of github.com/jackc/pgx/v5"},
+		Groups: []Move{{"go.opentelemetry.io", "v1.47.0", "v1.48.0", []string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/sdk/log"}}},
+	}
+	if !reflect.DeepEqual(report, want) {
+		t.Errorf("report\n%#v\nwant\n%#v", report, want)
+	}
+}
+
+// A library moves within its major. The newest release of a newer major's
+// module path is named and never taken.
+func TestANewerMajorOfALibraryIsNamedAndNotTaken(t *testing.T) {
+	w, _ := newWeb(map[string]answer{
+		proxyList + "github.com/jackc/pgx/v5/@v/list": {body: "v5.11.0\nv5.12.0\n"},
+		proxyList + "github.com/jackc/pgx/v6/@v/list": {body: "v6.0.0\nv6.0.1\nv6.1.0-rc.1\n"},
+		proxyList + "gopkg.in/yaml.v3/@v/list":        {body: "v3.0.0\nv3.0.1\n"},
+	})
+	files := map[string]string{"go.mod": goModWith("github.com/jackc/pgx/v5 v5.11.0", "gopkg.in/yaml.v3 v3.0.1")}
+	changed, report := Bump(context.Background(), w, files, nil, nil)
+	if want := goModWith("github.com/jackc/pgx/v5 v5.12.0", "gopkg.in/yaml.v3 v3.0.1"); changed["go.mod"] != want {
+		t.Errorf("go.mod\n%s\nwant\n%s", changed["go.mod"], want)
+	}
+	if want := []string{"github.com/jackc/pgx/v6 v6.0.1"}; !reflect.DeepEqual(report.Newer, want) {
+		t.Errorf("newer %q, want %q", report.Newer, want)
+	}
+	if want := []Move{{"github.com/jackc/pgx", "v5.11.0", "v5.12.0", []string{"github.com/jackc/pgx/v5"}}}; !reflect.DeepEqual(report.Groups, want) {
+		t.Errorf("groups %v, want %v", report.Groups, want)
+	}
+}
+
+// A line of a part outside the cluster holds: the bump never moves it and
+// names it when its maker has newer, a newer release for a file, a newer
+// digest for an image whose tag is no version.
+func TestAHeldLineIsNamedWithItsNewestAndNotMoved(t *testing.T) {
+	pinned, now := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	files := map[string]string{
+		"upstream-images.txt": "docker.io/library/debian:trixie-slim@" + pinned + " bootstrap hold\n",
+		"upstream-files.txt":  "tofu v1.12.6 tofu_1.12.6_linux_amd64.tar.gz https://github.com/opentofu/opentofu/releases/download/v1.12.6/tofu_1.12.6_linux_amd64.tar.gz " + strings.Repeat("c", 64) + " hold\n",
+	}
+	w, _ := newWeb(map[string]answer{
+		hub + "library/debian/tags/list?n=1000":        tagList("trixie", "trixie-slim", "bookworm-slim"),
+		hub + "library/debian/manifests/trixie-slim":   index(now),
+		gh + "opentofu/opentofu/releases?per_page=100": releaseList("v1.14.0-beta1", "v1.13.11", "v1.12.13", "v1.12.6"),
+	})
+	changed, report := Bump(context.Background(), w, files, nil, nil)
+	want := []string{
+		"docker.io/library/debian:trixie-slim held at " + pinned + ", newest " + now,
+		"tofu held at v1.12.6, newest v1.13.11",
+	}
+	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Held, want) {
+		t.Errorf("changed %v, moved %q, held %q; want nothing changed and held %q", changed, report.Moved, report.Held, want)
 	}
 }
