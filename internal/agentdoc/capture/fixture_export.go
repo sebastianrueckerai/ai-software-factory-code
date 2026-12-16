@@ -1,4 +1,4 @@
-package factoryd
+package capture
 
 import (
 	"bytes"
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -24,7 +25,7 @@ import (
 // allowed, then the whole fixture through the mask of agentdoc_fixture_mask.go.
 // Hosts are the host names the daemon is configured with.
 type FixtureExporter struct {
-	Store   Store
+	Store   factoryd.Store
 	Objects objects.ObjectStore
 	Policy  policy.Tree
 	Scrub   *redact.Scrubber
@@ -54,29 +55,29 @@ const maxFixtureSummary = 2 << 10
 
 // fixtureLine is the part of a timeline line the export reads.
 type fixtureLine struct {
-	Step       string                  `json:"step"`
-	Time       time.Time               `json:"time"`
-	Session    string                  `json:"session"`
-	Model      string                  `json:"model"`
-	Attempt    int                     `json:"attempt"`
-	Round      int                     `json:"round"`
-	Outcome    string                  `json:"outcome"`
-	Summary    string                  `json:"summary"`
-	Commit     string                  `json:"commit"`
-	State      string                  `json:"state"`
-	Verdict    string                  `json:"verdict"`
-	Note       string                  `json:"note"`
-	Moment     string                  `json:"moment"`
-	Findings   json.RawMessage         `json:"findings"`
-	Decision   string                  `json:"decision"`
-	ReasonKind string                  `json:"reason_kind"`
-	Reason     string                  `json:"reason"`
-	Status     string                  `json:"status"`
-	BackoffS   float64                 `json:"backoff_s"`
-	StartFail  string                  `json:"start_failed"`
-	Verdicts   map[string]CheckVerdict `json:"verdicts"`
-	Record     *CheckInRecord          `json:"record"`
-	Class      string                  `json:"class"`
+	Step       string                           `json:"step"`
+	Time       time.Time                        `json:"time"`
+	Session    string                           `json:"session"`
+	Model      string                           `json:"model"`
+	Attempt    int                              `json:"attempt"`
+	Round      int                              `json:"round"`
+	Outcome    string                           `json:"outcome"`
+	Summary    string                           `json:"summary"`
+	Commit     string                           `json:"commit"`
+	State      string                           `json:"state"`
+	Verdict    string                           `json:"verdict"`
+	Note       string                           `json:"note"`
+	Moment     string                           `json:"moment"`
+	Findings   json.RawMessage                  `json:"findings"`
+	Decision   string                           `json:"decision"`
+	ReasonKind string                           `json:"reason_kind"`
+	Reason     string                           `json:"reason"`
+	Status     string                           `json:"status"`
+	BackoffS   float64                          `json:"backoff_s"`
+	StartFail  string                           `json:"start_failed"`
+	Verdicts   map[string]factoryd.CheckVerdict `json:"verdicts"`
+	Record     *factoryd.CheckInRecord          `json:"record"`
+	Class      string                           `json:"class"`
 }
 
 // fixtureRun is one export: the card, and the logins its records name.
@@ -96,7 +97,7 @@ func (e *FixtureExporter) Export(ctx context.Context, repository string, issue i
 	if !ok {
 		return Fixture{}, fmt.Errorf("%s#%d: no card has this issue: %w", repository, issue, kernel.ErrNotFound)
 	}
-	events, err := e.Store.TaskEvents(ctx, t.ID, CardDigestEvents)
+	events, err := e.Store.TaskEvents(ctx, t.ID, factoryd.CardDigestEvents)
 	if err != nil {
 		return Fixture{}, err
 	}
@@ -154,7 +155,7 @@ func remapFindingIDs(f *Fixture) error {
 	for i := range f.Gates {
 		for j := range f.Gates[i].Findings {
 			fd := &f.Gates[i].Findings[j]
-			id := FindingID(fd.Text)
+			id := factoryd.FindingID(fd.Text)
 			if old, ok := owner[id]; ok && old != fd.ID {
 				return fmt.Errorf("findings %s and %s mask to one text: their verdicts cannot keep apart", old, fd.ID)
 			}
@@ -322,7 +323,7 @@ func (r *fixtureRun) card(ctx context.Context) (FixtureCard, error) {
 	for _, d := range deps {
 		dep := FixtureDep{Issue: d.Issue, Status: d.Status}
 		if kernel.Final(d.Status) {
-			events, err := r.Store.TaskEvents(ctx, d.TaskID, CardDigestEvents)
+			events, err := r.Store.TaskEvents(ctx, d.TaskID, factoryd.CardDigestEvents)
 			if err != nil {
 				return c, err
 			}
@@ -338,7 +339,7 @@ func (r *fixtureRun) card(ctx context.Context) (FixtureCard, error) {
 
 type exportedCases struct {
 	out  []FixtureCase
-	byID map[int64]Case
+	byID map[int64]factoryd.Case
 }
 
 func (r *fixtureRun) cases(ctx context.Context) (exportedCases, error) {
@@ -346,7 +347,7 @@ func (r *fixtureRun) cases(ctx context.Context) (exportedCases, error) {
 	if err != nil {
 		return exportedCases{}, err
 	}
-	res := exportedCases{out: []FixtureCase{}, byID: map[int64]Case{}}
+	res := exportedCases{out: []FixtureCase{}, byID: map[int64]factoryd.Case{}}
 	for _, c := range rows {
 		res.byID[c.ID] = c
 		steps, err := r.Store.CaseSteps(ctx, c.ID)
@@ -388,8 +389,8 @@ func detailText(ev kernel.Event, keys ...string) string {
 // else the case_kind it carries (a monitor's ask), else the kind the ladder
 // gives it (caseFromAsk, which the writers' own rows open cases by), none
 // when it names no ask.
-func fixtureAskKind(t kernel.Task, ask kernel.Event, cases map[int64]Case) string {
-	if id, _ := ToInt(ask.Detail["case_id"]); id != 0 {
+func fixtureAskKind(t kernel.Task, ask kernel.Event, cases map[int64]factoryd.Case) string {
+	if id, _ := factoryd.ToInt(ask.Detail["case_id"]); id != 0 {
 		if c, ok := cases[int64(id)]; ok {
 			return string(c.Kind)
 		}
@@ -397,14 +398,14 @@ func fixtureAskKind(t kernel.Task, ask kernel.Event, cases map[int64]Case) strin
 	if kind := detailText(ask, "case_kind"); kind != "" {
 		return kind
 	}
-	if c, err := CaseFromAsk(t, ask, ""); err == nil {
+	if c, err := factoryd.CaseFromAsk(t, ask, ""); err == nil {
 		return string(c.Kind)
 	}
 	return ""
 }
 
 // asks are the card's question_asked rows in order.
-func (r *fixtureRun) asks(events []kernel.Event, cases map[int64]Case) []FixtureAsk {
+func (r *fixtureRun) asks(events []kernel.Event, cases map[int64]factoryd.Case) []FixtureAsk {
 	out := []FixtureAsk{}
 	for _, ev := range events {
 		if ev.Kind != kernel.EventQuestionAsked {
@@ -424,13 +425,13 @@ func (r *fixtureRun) asks(events []kernel.Event, cases map[int64]Case) []Fixture
 // beside it. A decision of another kind (a resource request's) settles no
 // case: none, like a close.
 func approvalCaseKind(ev kernel.Event) string {
-	if kind := detailText(ev, "kind"); kind != "" && kind != ApprovalMerge && kind != ApprovalPlan {
+	if kind := detailText(ev, "kind"); kind != "" && kind != factoryd.ApprovalMerge && kind != factoryd.ApprovalPlan {
 		return ""
 	}
 	if ev.Kind == kernel.EventPlanChangesRequested {
-		return string(CasePlanConfirmation)
+		return string(factoryd.CasePlanConfirmation)
 	}
-	return string(CaseMergeApproval)
+	return string(factoryd.CaseMergeApproval)
 }
 
 // answers are the card's answers in order: the events of answerKinds. A
@@ -438,14 +439,14 @@ func approvalCaseKind(ev kernel.Event) string {
 // ask before it; a merge or plan decision the kind of its approval request;
 // a board close none. The case's resolution args and the money its pool
 // draws are added.
-func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]Case) []FixtureAnswer {
+func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]factoryd.Case) []FixtureAnswer {
 	out := []FixtureAnswer{}
 	for i, ev := range events {
-		if !slices.Contains(AnswerKinds, ev.Kind) {
+		if !slices.Contains(factoryd.AnswerKinds, ev.Kind) {
 			continue
 		}
 		role := fixtureRole(-1, ev.Actor, ev.Via)
-		id, _ := ToInt(ev.Detail["case_id"])
+		id, _ := factoryd.ToInt(ev.Detail["case_id"])
 		a := FixtureAnswer{AtS: int64(ev.At.Sub(r.t.CreatedAt) / time.Second), By: role, Action: cmp.Or(detailText(ev, "action"), ev.Kind),
 			Note: r.by(role, detailText(ev, "answer", "note", "reason")), Args: map[string]any{}}
 		c, named := cases[int64(id)]
@@ -469,7 +470,7 @@ func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]Case) []Fixt
 			}
 		}
 		for _, f := range events {
-			if n, _ := ToInt(f.Detail["case_id"]); f.Kind == kernel.EventCardFunded && n == id && id != 0 {
+			if n, _ := factoryd.ToInt(f.Detail["case_id"]); f.Kind == kernel.EventCardFunded && n == id && id != 0 {
 				eur, _ := f.Detail["amount_eur"].(float64)
 				a.DrawnEUR += eur
 			}
@@ -489,7 +490,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 			lines = append(lines, l)
 		}
 	}
-	_, sessions := LineSteps(r.Scrub, tl)
+	_, sessions := factoryd.LineSteps(r.Scrub, tl)
 	ended := map[string]fixtureLine{}
 	for _, l := range lines {
 		if l.Step == "session_end" {
@@ -506,7 +507,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 	}
 	refusals := map[string][]FixtureRefusal{}
 	for _, l := range lines {
-		if l.Step == StepProviderRefused {
+		if l.Step == factoryd.StepProviderRefused {
 			if id := sessionAt(l.Time, sessions); id != "" {
 				refusals[id] = append(refusals[id], FixtureRefusal{Status: l.Status, Reason: r.text(l.Reason), BackoffS: l.BackoffS})
 			}
@@ -526,7 +527,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 			return err
 		}
 		fs := FixtureSession{Attempt: s.Attempt, Model: policy.AliasOf(s.Model), Outcome: s.Outcome, Commit: s.Commit,
-			Pushed: s.Outcome == string(OutcomePushed), CostEUR: w.EUR, Calls: w.Calls,
+			Pushed: s.Outcome == string(factoryd.OutcomePushed), CostEUR: w.EUR, Calls: w.Calls,
 			Summary: textutil.Truncate(r.text(ended[s.ID].Summary), maxFixtureSummary), CheckIn: checkins[s.ID], Refusals: refusals[s.ID]}
 		if fs.Refusals == nil {
 			fs.Refusals = []FixtureRefusal{}
@@ -536,11 +537,11 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 		}
 		f.Sessions = append(f.Sessions, fs)
 	}
-	approval, haveApproval, err := r.Store.NewestApproval(ctx, r.t.ID, ApprovalMerge)
+	approval, haveApproval, err := r.Store.NewestApproval(ctx, r.t.ID, factoryd.ApprovalMerge)
 	if err != nil {
 		return err
 	}
-	var spec MergeSpec
+	var spec factoryd.MergeSpec
 	if haveApproval {
 		_ = json.Unmarshal(approval.Spec, &spec)
 	}
@@ -598,7 +599,7 @@ func (r *fixtureRun) gates(events []kernel.Event, lines []fixtureLine) []Fixture
 			continue
 		}
 		commit := detailText(ev, "commit")
-		round, _ := ToInt(ev.Detail["round"])
+		round, _ := factoryd.ToInt(ev.Detail["round"])
 		line := take(step, commit, round)
 		g := FixtureGate{Head: commit, Gate: gate, Findings: []FixtureFinding{}}
 		if ran, _ := ev.Detail[ranKey].(bool); ran {
@@ -625,8 +626,8 @@ func (r *fixtureRun) gates(events []kernel.Event, lines []fixtureLine) []Fixture
 			}
 		case "audit":
 			g.Gate, g.Verdict = "audit", l.Verdict
-			if len(texts) == 1 && texts[0] == AuditNoVerdict {
-				g.Verdict, g.NotRun, texts = "", r.text(AuditNoVerdict), nil
+			if len(texts) == 1 && texts[0] == factoryd.AuditNoVerdict {
+				g.Verdict, g.NotRun, texts = "", r.text(factoryd.AuditNoVerdict), nil
 			}
 		case "gate_criteria":
 			g.Gate, g.Verdict, g.NotRun = "criteria", l.Verdict, r.text(l.StartFail)
@@ -652,7 +653,7 @@ func (r *fixtureRun) gates(events []kernel.Event, lines []fixtureLine) []Fixture
 // gateTexts are the finding texts of a review, audit or criteria line.
 func gateTexts(l fixtureLine) []string {
 	if l.Step == "audit" {
-		var found []AuditFinding
+		var found []factoryd.AuditFinding
 		_ = json.Unmarshal(l.Findings, &found)
 		texts := make([]string, len(found))
 		for i, a := range found {
@@ -669,7 +670,7 @@ func gateTexts(l fixtureLine) []string {
 func (r *fixtureRun) findings(texts []string) []FixtureFinding {
 	out := make([]FixtureFinding, 0, len(texts))
 	for _, s := range texts {
-		out = append(out, FixtureFinding{Text: r.text(s), ID: FindingID(s)})
+		out = append(out, FixtureFinding{Text: r.text(s), ID: factoryd.FindingID(s)})
 	}
 	return out
 }
@@ -681,7 +682,7 @@ func (r *fixtureRun) checkin(l fixtureLine) *FixtureCheckIn {
 		c.Decision, c.ReasonKind, c.Reason = cmp.Or(rec.Decision, c.Decision), cmp.Or(rec.ReasonKind, c.ReasonKind), cmp.Or(r.text(rec.Reason), c.Reason)
 	}
 	for text, v := range l.Verdicts {
-		c.Verdicts[FindingID(text)] = v.State
+		c.Verdicts[factoryd.FindingID(text)] = v.State
 	}
 	return c
 }
@@ -689,7 +690,7 @@ func (r *fixtureRun) checkin(l fixtureLine) *FixtureCheckIn {
 // checkinOwner is the id of the session a check-in line judged: the parent
 // session its record names, the session the line names, else the newest
 // session started before it.
-func checkinOwner(l fixtureLine, sessions []*DigestSession) string {
+func checkinOwner(l fixtureLine, sessions []*factoryd.DigestSession) string {
 	if l.Record != nil && l.Record.ParentSession != "" {
 		return l.Record.ParentSession
 	}
@@ -700,7 +701,7 @@ func checkinOwner(l fixtureLine, sessions []*DigestSession) string {
 }
 
 // sessionAt is the id of the newest session started at or before at.
-func sessionAt(at time.Time, sessions []*DigestSession) string {
+func sessionAt(at time.Time, sessions []*factoryd.DigestSession) string {
 	owner := ""
 	for _, s := range sessions {
 		if !s.Start.After(at) {

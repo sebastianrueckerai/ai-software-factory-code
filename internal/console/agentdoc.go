@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -614,7 +615,7 @@ var agentDocConsoleMoments = map[string][]string{"project-agent": {"card-thread"
 // turn itself assembles — its rows replayed with their tool calls, the
 // human's message that started it — sent whole through the real client.
 // The console's pinned clock keeps the stamps the same bytes.
-func AgentDocConsoleMoment(ctx context.Context, id, moment string, v policy.Version, hc *http.Client, card factoryd.ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
+func AgentDocConsoleMoment(ctx context.Context, id, moment string, v policy.Version, hc *http.Client, card capture.ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
 	if !slices.Contains(agentDocConsoleMoments[id], moment) {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("no moment %s of %s", moment, id)
 	}

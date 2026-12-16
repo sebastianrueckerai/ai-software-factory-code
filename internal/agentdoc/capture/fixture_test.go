@@ -1,4 +1,4 @@
-package agentdoc_test
+package capture_test
 
 import (
 	"bytes"
@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 
@@ -33,7 +34,7 @@ func fixtureAt(m int) time.Time { return fixtureStart.Add(time.Duration(m) * tim
 type fixtureSeed struct {
 	store   *factoryd.PGStore
 	objects *objects.S3
-	ex      *factoryd.FixtureExporter
+	ex      *capture.FixtureExporter
 }
 
 func newFixtureSeed(t *testing.T, id string, issue int64) fixtureSeed {
@@ -49,7 +50,7 @@ func newFixtureSeed(t *testing.T, id string, issue int64) fixtureSeed {
 		"app":   {Repository: "sf/r", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeHuman},
 		"other": {Repository: "sf/other", Approvers: []string{"carol"}}}}
 	return fixtureSeed{store: s, objects: objects,
-		ex: &factoryd.FixtureExporter{Store: s, Objects: objects, Policy: tree, Scrub: redact.New(), Now: func() time.Time { return fixtureAt(60) }}}
+		ex: &capture.FixtureExporter{Store: s, Objects: objects, Policy: tree, Scrub: redact.New(), Now: func() time.Time { return fixtureAt(60) }}}
 }
 
 func (g fixtureSeed) line(t *testing.T, id string, m int, step string, detail map[string]any) {
@@ -149,7 +150,7 @@ func TestExportFixtureOfASeededCardEqualsItsGolden(t *testing.T) {
 	if err := os.WriteFile(path, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := factoryd.LoadFixture(path)
+	loaded, err := capture.LoadFixture(path)
 	if err != nil {
 		t.Fatalf("LoadFixture: %v", err)
 	}
@@ -175,7 +176,7 @@ func (g fixtureSeed) event(t *testing.T, id string, issue int64, m int, kind, ac
 	}
 }
 
-func (g fixtureSeed) export(t *testing.T, issue int64) (factoryd.Fixture, string) {
+func (g fixtureSeed) export(t *testing.T, issue int64) (capture.Fixture, string) {
 	t.Helper()
 	got, err := g.ex.Export(context.Background(), "sf/r", issue)
 	if err != nil {

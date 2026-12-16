@@ -50,12 +50,11 @@ var (
 	engineImports = []string{"cmd/factoryd", "internal/console"}
 	// partsOnTop left the engine: each imports the engine, and the engine
 	// never imports one. A part that leaves joins this list.
-	partsOnTop = []string{"internal/freeze"}
+	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture"}
 	// engineExceptions import the engine today. Each leaves this list when
 	// the plan's step that ends it lands.
 	engineExceptions = map[string]string{
 		"cmd/agent-worker":      "imports internal/worker once the worker code moves there",
-		"cmd/agentdoc":          "imports the part agentdoc once it moves",
 		"internal/facefixtures": "imports the parts its fixtures build once they move",
 		"internal/factoryd/pg":  "goes at the end of phase 2",
 	}

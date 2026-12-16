@@ -1,4 +1,4 @@
-package factoryd
+package capture
 
 // ExportContext reads one card's context fixture from the live store: the
 // texts kept, scrubbed of tokens and masked of emails, a leftover email
@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -43,7 +44,7 @@ func (e *FixtureExporter) ExportContext(ctx context.Context, repository string, 
 		return ContextFixture{}, fmt.Errorf("%s#%d: no card has this issue: %w", repository, issue, kernel.ErrNotFound)
 	}
 	f := ContextFixture{Card: e.contextCard(t), Facts: e.contextFacts(t)}
-	if f.Brief, err = ReadCardBrief(ctx, e.Store, t.ID); err != nil {
+	if f.Brief, err = factoryd.ReadCardBrief(ctx, e.Store, t.ID); err != nil {
 		return ContextFixture{}, err
 	}
 	if f.PosterInfo, err = e.contextPosterInfo(ctx, t); err != nil {
@@ -79,20 +80,20 @@ func (e *FixtureExporter) ExportContext(ctx context.Context, repository string, 
 // contextCard is the card's own row.
 func (e *FixtureExporter) contextCard(t kernel.Task) ContextCard {
 	return ContextCard{ID: t.ID, Issue: t.IssueNumber, IssueURL: e.issueURL(t), Repository: t.Repository, SHA: t.SHA, Status: t.Status, Source: t.Source,
-		Author: t.Author, AuthorWriter: t.AuthorWriter, Standing: AuthorStanding(t), BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(),
+		Author: t.Author, AuthorWriter: t.AuthorWriter, Standing: factoryd.AuthorStanding(t), BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(),
 		Attempt: t.Usage.Attempts + t.Usage.ExtraAttempts, RequiredCapabilities: t.RequiredCapabilities}
 }
 
 // contextFacts are the session's numbers as the brief states them: the
 // card's money, the class's agent time less what the card spent of it,
 // and the session the next one is.
-func (e *FixtureExporter) contextFacts(t kernel.Task) SessionFacts {
+func (e *FixtureExporter) contextFacts(t kernel.Task) factoryd.SessionFacts {
 	_, proj, _ := e.Policy.ProjectOf(t.Repository)
 	agentTime, _ := e.Policy.Document.TimeOf(policyClassOf(t), e.Policy.Processes[proj.Process], proj)
-	return SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: e.Policy.Document.Limits.GateReserve(),
+	return factoryd.SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: e.Policy.Document.Limits.GateReserve(),
 		TimeLeft: max(agentTime-t.Usage.AgentTime-t.Usage.ExtraTime, 0),
 		Attempt:  t.Usage.Attempts + t.Usage.ExtraAttempts + 1, Sessions: e.Policy.Document.Limits.Sessions,
-		LineBound: EffectiveLineBound(e.Policy.Document, t.Usage)}
+		LineBound: factoryd.EffectiveLineBound(e.Policy.Document, t.Usage)}
 }
 
 // policyClassOf is the task's first required capability, the coder class
@@ -127,7 +128,7 @@ func (e *FixtureExporter) contextPosterInfo(ctx context.Context, t kernel.Task) 
 	if err != nil {
 		return nil, fmt.Errorf("read the timeline: %w", err)
 	}
-	_, _, info, _, _ := PosterInfoFrom(events, asks, StageStarts(tl))
+	_, _, info, _, _ := factoryd.PosterInfoFrom(events, asks, factoryd.StageStarts(tl))
 	return info, nil
 }
 
@@ -140,7 +141,7 @@ func (e *FixtureExporter) contextFindings(ctx context.Context, t kernel.Task) ([
 	}
 	var out []string
 	for _, p := range pending {
-		out = append(out, ChangeRequested(p.Author, p.Body, p.CreatedAt))
+		out = append(out, factoryd.ChangeRequested(p.Author, p.Body, p.CreatedAt))
 	}
 	return out, nil
 }
@@ -152,9 +153,9 @@ func (e *FixtureExporter) contextCheckIn(ctx context.Context, t kernel.Task, tl 
 	var last *ContextCheckIn
 	for line := range bytes.Lines(tl) {
 		var l struct {
-			Step     string         `json:"step"`
-			Record   *CheckInRecord `json:"record"`
-			Guidance string         `json:"guidance"`
+			Step     string                  `json:"step"`
+			Record   *factoryd.CheckInRecord `json:"record"`
+			Guidance string                  `json:"guidance"`
 		}
 		if json.Unmarshal(line, &l) != nil || (l.Step != "checkin" && l.Step != "supervisor") {
 			continue
@@ -178,7 +179,7 @@ func (e *FixtureExporter) contextCheckIn(ctx context.Context, t kernel.Task, tl 
 	if err != nil {
 		return nil, fmt.Errorf("read session %s's record: %w", session, err)
 	}
-	last.Tail = string(CutTail(rec, e.Policy.Document.Limits.CheckinTailBytes()))
+	last.Tail = string(factoryd.CutTail(rec, e.Policy.Document.Limits.CheckinTailBytes()))
 	return last, nil
 }
 
@@ -197,9 +198,9 @@ func timelineString(line []byte, name string) string {
 // through: PGStore, or a fixture in a test.
 type ContextChat interface {
 	CardThreadFor(ctx context.Context, repository, taskID string) (string, int64, bool, error)
-	ProjectConversations(ctx context.Context, repository string) ([]ChatConversation, error)
-	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]ChatMessage, error)
-	Conversation(ctx context.Context, repository, login string, conversation int64) (ChatConversation, bool, error)
+	ProjectConversations(ctx context.Context, repository string) ([]factoryd.ChatConversation, error)
+	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]factoryd.ChatMessage, error)
+	Conversation(ctx context.Context, repository, login string, conversation int64) (factoryd.ChatConversation, bool, error)
 }
 
 // contextThread is the card's console thread with its rows. The store
@@ -216,11 +217,11 @@ func (e *FixtureExporter) contextThread(ctx context.Context, t kernel.Task) (*Co
 			return nil, err
 		}
 		// a real thread, not the inbox that swallows every card's rows
-		threads = slices.DeleteFunc(threads, func(c ChatConversation) bool { return c.Inbox })
+		threads = slices.DeleteFunc(threads, func(c factoryd.ChatConversation) bool { return c.Inbox })
 		if len(threads) == 0 {
 			return nil, nil
 		}
-		best := slices.MaxFunc(threads, func(a, b ChatConversation) int { return int(a.Messages - b.Messages) })
+		best := slices.MaxFunc(threads, func(a, b factoryd.ChatConversation) int { return int(a.Messages - b.Messages) })
 		if best.Messages == 0 {
 			return nil, nil
 		}
@@ -330,8 +331,8 @@ func (e *FixtureExporter) contextMap(ctx context.Context, t kernel.Task) (string
 		return "", nil
 	}
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	dirs := CardOf(body).Directories
-	if pc, _, ok, err := PlanCardOf(ctx, e.Store, t); err != nil {
+	dirs := factoryd.CardOf(body).Directories
+	if pc, _, ok, err := factoryd.PlanCardOf(ctx, e.Store, t); err != nil {
 		return "", err
 	} else if ok {
 		dirs = pc.Directories

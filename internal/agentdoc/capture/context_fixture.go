@@ -1,4 +1,4 @@
-package factoryd
+package capture
 
 // A context fixture is one real card as the agent context map's captures
 // read it: the card's own rows, texts and threads, scrubbed of tokens and
@@ -8,6 +8,8 @@ package factoryd
 import (
 	"encoding/json"
 	"os"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // ContextFixture is one card's context as the whole-request captures build
@@ -16,15 +18,15 @@ import (
 // map at the card's SHA, its last check-in with the session tail it
 // judged, and its console thread.
 type ContextFixture struct {
-	Card       ContextCard     `json:"card"`
-	Brief      CardBrief       `json:"brief"`
-	Facts      SessionFacts    `json:"facts"`
-	PosterInfo []string        `json:"poster_info,omitempty"`
-	Findings   []string        `json:"findings,omitempty"`
-	AgentsMD   string          `json:"agents_md,omitempty"`
-	Map        string          `json:"map,omitempty"`
-	CheckIn    *ContextCheckIn `json:"checkin,omitempty"`
-	Thread     *ContextThread  `json:"thread,omitempty"`
+	Card       ContextCard           `json:"card"`
+	Brief      factoryd.CardBrief    `json:"brief"`
+	Facts      factoryd.SessionFacts `json:"facts"`
+	PosterInfo []string              `json:"poster_info,omitempty"`
+	Findings   []string              `json:"findings,omitempty"`
+	AgentsMD   string                `json:"agents_md,omitempty"`
+	Map        string                `json:"map,omitempty"`
+	CheckIn    *ContextCheckIn       `json:"checkin,omitempty"`
+	Thread     *ContextThread        `json:"thread,omitempty"`
 }
 
 // ContextCard is the card's own row as the captures read it: the task's
@@ -66,12 +68,12 @@ type ContextCheckIn struct {
 // did not, the export fell back to the repository's thread that holds the
 // most rows, and the whole-request file says so.
 type ContextThread struct {
-	Login        string        `json:"login"`
-	Conversation int64         `json:"conversation"`
-	Bound        bool          `json:"bound"`
-	Title        string        `json:"title,omitempty"`
-	Summary      string        `json:"summary,omitempty"`
-	Rows         []ChatMessage `json:"rows,omitempty"`
+	Login        string                 `json:"login"`
+	Conversation int64                  `json:"conversation"`
+	Bound        bool                   `json:"bound"`
+	Title        string                 `json:"title,omitempty"`
+	Summary      string                 `json:"summary,omitempty"`
+	Rows         []factoryd.ChatMessage `json:"rows,omitempty"`
 }
 
 // LoadContextFixture reads one context fixture from its file.

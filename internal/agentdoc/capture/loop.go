@@ -1,4 +1,4 @@
-package factoryd
+package capture
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -78,8 +79,8 @@ func agentDocLoopPosters() (kept []string, notes []string) {
 	for i := range answers {
 		answers[i] = fmt.Sprintf("answer %d: the counter skips the rows the nightly job requeues; the log's last line names them", i+1)
 	}
-	var f EnvFit
-	raw := f.List("POSTER_INFO", answers, MaxCarriedAnswers, true, "oldest", "answers of the issue's author")
+	var f factoryd.EnvFit
+	raw := f.List("POSTER_INFO", answers, factoryd.MaxCarriedAnswers, true, "oldest", "answers of the issue's author")
 	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
 		panic(err) // f.list's own marshal always parses
 	}
@@ -98,17 +99,17 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	case "message-responder":
 		b.Step = "coding"
 	case "planner":
-		b.Step = StepPlanReplan
+		b.Step = factoryd.StepPlanReplan
 	}
 	b.IssueURL = "https://git.example/owner/name/issues/7"
 	b.Repository = agentDocLoopRepo
 	b.Tools = prompts.Offered(b.Step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
 	b.PosterInfo, b.LeftOut = agentDocLoopPosters()
 	if id == "coding" || id == "message-responder" {
-		b.Facts = SessionFacts{BudgetEUR: 5, SpentEUR: 1.25, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 97 * time.Minute,
-			Attempt: 2, Sessions: 3, LineBound: EffectiveLineBound(v.Document, kernel.TaskUsage{})}.Line()
+		b.Facts = factoryd.SessionFacts{BudgetEUR: 5, SpentEUR: 1.25, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 97 * time.Minute,
+			Attempt: 2, Sessions: 3, LineBound: factoryd.EffectiveLineBound(v.Document, kernel.TaskUsage{})}.Line()
 	} else {
-		b.Facts = SessionFacts{BudgetEUR: 5, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 29 * time.Minute}.Line()
+		b.Facts = factoryd.SessionFacts{BudgetEUR: 5, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 29 * time.Minute}.Line()
 	}
 	switch id {
 	case "coding":
@@ -116,12 +117,12 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	case "screening":
 		b.ReportMode = true
 	case "repo-map":
-		b.ReportMode, b.Map = true, SampleRepoMap
+		b.ReportMode, b.Map = true, factoryd.SampleRepoMap
 	case "planner":
-		b.ReportMode, b.Report = true, PlanGuide(StepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
+		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "prover":
-		b.ReportMode, b.Report = true, ProverGuide(SamplePlan(), []PlanProof{{Idx: 1, ID: "h1", Origin: ProofOriginHoldout,
-			Claim: "The counter counts a row the query skips twice.", Inputs: "a table with two skipped rows", Expected: "a count of 2", State: ProofOkayed}}, nil)
+		b.ReportMode, b.Report = true, factoryd.ProverGuide(factoryd.SamplePlan(), []factoryd.PlanProof{{Idx: 1, ID: "h1", Origin: factoryd.ProofOriginHoldout,
+			Claim: "The counter counts a row the query skips twice.", Inputs: "a table with two skipped rows", Expected: "a count of 2", State: factoryd.ProofOkayed}}, nil)
 	}
 	return b
 }
@@ -228,7 +229,7 @@ const agentDocLoopMessageText = "The counter fix reads well. Carry the skipped-r
 // over it, as the session reads it the first time — the runner's own
 // composer, fixture words.
 func agentDocLoopMessage() (prompts.Prompt, []agentdoc.Span, error) {
-	p, err := prompts.Build("message-responder-human", SessionMessage("fixture-writer", agentDocLoopMessageText))
+	p, err := prompts.Build("message-responder-human", factoryd.SessionMessage("fixture-writer", agentDocLoopMessageText))
 	if err != nil {
 		return p, nil, err
 	}
@@ -255,7 +256,7 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 			continue
 		}
 		sys := loopText(m)
-		i := strings.Index(sys, SampleAgentsMD)
+		i := strings.Index(sys, factoryd.SampleAgentsMD)
 		switch {
 		case agents && i < 0:
 			return nil, errors.New("the system prompt holds no AGENTS.md")
@@ -283,8 +284,8 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 			continue
 		}
 		spans = append(spans, agentdoc.Span{Name: "AGENTS.md", Symbol: "AGENTS.md",
-			Kind: agentdoc.KindFile, Place: agentdoc.PlaceSystem, PerCard: true, Text: SampleAgentsMD})
-		if tail := sys[i+len(SampleAgentsMD):]; tail != "" {
+			Kind: agentdoc.KindFile, Place: agentdoc.PlaceSystem, PerCard: true, Text: factoryd.SampleAgentsMD})
+		if tail := sys[i+len(factoryd.SampleAgentsMD):]; tail != "" {
 			spans = append(spans, agentdoc.Span{Name: "the harness tail", Symbol: AgentDocOpencodeVersion,
 				Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: tail})
 		}
@@ -488,30 +489,6 @@ func agentDocLoopEnv(bake string) (func(), error) {
 	}, nil
 }
 
-// AgentDocBake fills dir as the sandbox image bakes
-// /opt/opencode-home/.config/opencode: the plugins of the repository at
-// root and the built-in tools' texts. When OPENCODE_BAKE names a baked
-// home, its installed npm packages come along, so opencode skips its
-// install of about a minute at start. The packages are pinned by
-// opencode's version, not by the commit, so a baked home of another
-// commit serves.
-func AgentDocBake(root, dir string) error {
-	if from := os.Getenv("OPENCODE_BAKE"); from != "" {
-		if err := os.CopyFS(dir, os.DirFS(from)); err != nil {
-			return err
-		}
-		for _, d := range []string{"plugins", "tool-text"} {
-			if err := os.RemoveAll(filepath.Join(dir, d)); err != nil {
-				return err
-			}
-		}
-	}
-	if err := os.CopyFS(filepath.Join(dir, "plugins"), os.DirFS(filepath.Join(root, "opencode-plugin", "plugins"))); err != nil {
-		return err
-	}
-	return os.CopyFS(filepath.Join(dir, "tool-text"), os.DirFS(filepath.Join(root, "internal", "prompts", "tools")))
-}
-
 // agentDocLoopSessionModel is the model the mode's session runs on, as the
 // runner picks it: the plan session starts on the stronger rung and the
 // others on the cheap one, and the class's session_model under the policy
@@ -530,7 +507,7 @@ func agentDocLoopSessionModel(id string, v policy.Version) string {
 	if v.Document.Classes[class].Session == policy.SessionCode {
 		return base
 	}
-	return SessionModel(v.Document, kernel.Task{RequiredCapabilities: []string{class}}, base)
+	return factoryd.SessionModel(v.Document, kernel.Task{RequiredCapabilities: []string{class}}, base)
 }
 
 // loopDayLine is the harness's environment-block line that carries the
@@ -579,7 +556,7 @@ func AgentDocLoop(ctx context.Context, id, bin, bake string, v policy.Version) (
 	if mode == "message-responder" {
 		push = agentDocLoopMessage
 	}
-	spans, rec, err := agentDocLoopRun(ctx, mode, bin, bake, v, agentDocLoopBrief(mode, v), SampleAgentsMD, push)
+	spans, rec, err := agentDocLoopRun(ctx, mode, bin, bake, v, agentDocLoopBrief(mode, v), factoryd.SampleAgentsMD, push)
 	if err != nil || push == nil {
 		return spans, rec, err
 	}
@@ -672,7 +649,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	case "message-responder":
 		step = "coding"
 	case "planner":
-		step = StepPlanSpec
+		step = factoryd.StepPlanSpec
 	}
 	b := worker.InboundBrief(harness.TaskBrief{
 		Step:           step,
@@ -693,7 +670,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	b.Tools = prompts.Offered(step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
 	switch id {
 	case "planner":
-		b.ReportMode, b.Report = true, PlanGuide(StepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
+		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "screening":
 		b.ReportMode = true
 	}

@@ -1,4 +1,4 @@
-package agentdoc_test
+package capture_test
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -128,7 +129,7 @@ func loopPolicy(t *testing.T) policy.Version {
 // binary's moment record holds it.
 func TestACaptureOfEveryModeTilesItsUserTurn(t *testing.T) {
 	v := loopPolicy(t)
-	for _, id := range slices.DeleteFunc(factoryd.AgentDocLoopIDs(), func(id string) bool { return id == "message-responder" }) {
+	for _, id := range slices.DeleteFunc(capture.AgentDocLoopIDs(), func(id string) bool { return id == "message-responder" }) {
 		t.Run(id, func(t *testing.T) {
 			spans, rec := fakeCapture(t, id, v, "Wed Nov 04 2026")
 			b, err := agentdoc.ParseBody(rec.Raw)
@@ -201,9 +202,9 @@ func TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool(t *testing.T) {
 		t.Skip("OPENCODE_RECORD_BIN not set")
 	}
 	v := loopPolicy(t)
-	for _, id := range factoryd.AgentDocLoopIDs() {
+	for _, id := range capture.AgentDocLoopIDs() {
 		t.Run(id, func(t *testing.T) {
-			spans, rec, err := factoryd.AgentDocLoop(context.Background(), id, bin, repoBake(t), v)
+			spans, rec, err := capture.AgentDocLoop(context.Background(), id, bin, repoBake(t), v)
 			if err != nil {
 				t.Fatalf("capture: %v", err)
 			}
@@ -296,7 +297,7 @@ func TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool(t *testing.T) {
 				if strings.HasPrefix(tl.Name, "factory-tools_") {
 					continue
 				}
-				text, err := os.ReadFile(filepath.Join("..", "prompts", "tools", tl.Name+".md"))
+				text, err := os.ReadFile(filepath.Join("..", "..", "prompts", "tools", tl.Name+".md"))
 				if err != nil {
 					t.Errorf("%s: built-in %s has no text of ours: %v", id, tl.Name, err)
 					continue

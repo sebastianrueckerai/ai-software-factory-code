@@ -1,4 +1,4 @@
-package factoryd
+package capture
 
 import (
 	"bytes"

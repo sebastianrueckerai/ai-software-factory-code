@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -19,7 +19,7 @@ import (
 // human's terminal masked.
 func TestExportFixtureScrubsItsErrors(t *testing.T) {
 	var out, errOut bytes.Buffer
-	code := runExportFixture(context.Background(), []string{"sf/r", "7"}, &out, &errOut, redact.New(), func(context.Context) (*factoryd.FixtureExporter, func(), error) {
+	code := runExportFixture(context.Background(), []string{"sf/r", "7"}, &out, &errOut, redact.New(), func(context.Context) (*capture.FixtureExporter, func(), error) {
 		return nil, nil, errors.New("open store: dial postgres://factory:hunter2pw@db.internal:5432/f failed; Authorization: Bearer abc123def456")
 	})
 	if code != 1 || !strings.Contains(errOut.String(), "open store") {

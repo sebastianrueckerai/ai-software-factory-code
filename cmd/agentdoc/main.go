@@ -18,23 +18,18 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func main() {
@@ -62,12 +57,12 @@ func run() int {
 			fmt.Fprintln(os.Stderr, "agentdoc: the loop modes drive the pinned opencode binary; pass -opencode <path> or set OPENCODE_RECORD_BIN")
 			return 2
 		}
-		if err := checkOpencodeVersion(*opencode, factoryd.AgentDocOpencodeVersion); err != nil {
+		if err := checkOpencodeVersion(*opencode, capture.AgentDocOpencodeVersion); err != nil {
 			fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
 			return 1
 		}
 	}
-	v, err := loadPolicy(*policyDir)
+	v, err := capture.LoadPolicy(*policyDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
 		return 1
@@ -97,14 +92,14 @@ func run() int {
 		return 1
 	}
 	defer os.RemoveAll(bake)
-	if err := factoryd.AgentDocBake(root, bake); err != nil {
+	if err := agentdoc.Bake(root, bake); err != nil {
 		fmt.Fprintf(os.Stderr, "agentdoc: the opencode bake: %v\n", err)
 		return 1
 	}
 	ctx := context.Background()
 	var failed bool
 	var rows []indexRow
-	cards := map[string]factoryd.ContextFixture{}
+	cards := map[string]capture.ContextFixture{}
 	var pages []pageFile
 	var wholes []wholePage
 	for _, a := range registry {
@@ -115,7 +110,7 @@ func run() int {
 		var row indexRow
 		switch {
 		case a.Loop:
-			spans, rec, err := factoryd.AgentDocLoop(ctx, a.ID, *opencode, bake, v)
+			spans, rec, err := capture.AgentDocLoop(ctx, a.ID, *opencode, bake, v)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "agentdoc: %s: capture: %v\n", a.ID, err)
 				failed = true
@@ -171,7 +166,7 @@ func run() int {
 			card, ok := cards[m.Card]
 			if !ok {
 				path := filepath.Join(root, "cmd", "agentdoc", "testdata", "cards", m.Card+".json")
-				card, err = factoryd.LoadContextFixture(path)
+				card, err = capture.LoadContextFixture(path)
 				if err != nil {
 					fmt.Fprintf(os.Stderr, "agentdoc: %s/%s: load card %s: %v\n", a.ID, m.File, m.Card, err)
 					failed = true
@@ -183,18 +178,18 @@ func run() int {
 			var rec agentdoc.Recorded
 			switch {
 			case a.Loop:
-				spans, rec, err = factoryd.AgentDocLoopMoment(ctx, a.ID, m.File, m.Push, *opencode, bake, v, card)
+				spans, rec, err = capture.AgentDocLoopMoment(ctx, a.ID, m.File, m.Push, *opencode, bake, v, card)
 			case a.Pkg == "internal/console":
 				spans, rec, err = console.AgentDocConsoleMoment(ctx, a.ID, m.File, v, nil, card)
 			default:
-				spans, rec, err = factoryd.AgentDocDirectMoment(ctx, a.ID, m.File, v, nil, card)
+				spans, rec, err = capture.AgentDocDirectMoment(ctx, a.ID, m.File, v, nil, card)
 			}
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "agentdoc: %s/%s: capture: %v\n", a.ID, m.File, err)
 				failed = true
 				continue
 			}
-			md, failures := wholeFile(a, m, card, sha, v.Commit, factoryd.AgentDocOpencodeVersion, rec, spans)
+			md, failures := wholeFile(a, m, card, sha, v.Commit, capture.AgentDocOpencodeVersion, rec, spans)
 			if len(failures) > 0 {
 				for _, f := range failures {
 					fmt.Fprintf(os.Stderr, "agentdoc: %s\n", f)
@@ -209,7 +204,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "agentdoc: the map rotted; nothing shipped")
 		return 1
 	}
-	imd, ifailures := index(rows, sha, v.Commit, factoryd.AgentDocOpencodeVersion)
+	imd, ifailures := index(rows, sha, v.Commit, capture.AgentDocOpencodeVersion)
 	if len(ifailures) > 0 {
 		for _, f := range ifailures {
 			fmt.Fprintf(os.Stderr, "agentdoc: %s\n", f)
@@ -370,27 +365,6 @@ func deadLinks(name, md string, exists func(target string) bool) []string {
 		}
 	}
 	return dead
-}
-
-// loadPolicy reads the factory tree the loader itself reads and answers
-// the version captures pin; its commit is a hash of the tree's files, so
-// the map names the policy it was regenerated from without a git probe.
-func loadPolicy(dir string) (policy.Version, error) {
-	files, err := policy.ReadDir(dir)
-	if err != nil {
-		return policy.Version{}, err
-	}
-	tree, err := factoryd.CheckTree(files, factoryd.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big}.Aliases())
-	if err != nil {
-		return policy.Version{}, fmt.Errorf("%s: rejected: %w", dir, err)
-	}
-	h := sha256.New()
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		h.Write([]byte(name))
-		h.Write([]byte{0})
-		h.Write(files[name])
-	}
-	return policy.Version{Commit: hex.EncodeToString(h.Sum(nil))[:12], Tree: tree}, nil
 }
 
 // moduleRoot walks up to the go.mod of the tool being run.

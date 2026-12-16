@@ -11,12 +11,12 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 )
 
 // wholeFile renders a's moment m of card: the whole captured request, or
 // the rot findings a byte no span claims makes.
-func wholeFile(a Agent, m Moment, card factoryd.ContextFixture, sha, policyCommit, opencode string, rec agentdoc.Recorded, spans []agentdoc.Span) (string, []string) {
+func wholeFile(a Agent, m Moment, card capture.ContextFixture, sha, policyCommit, opencode string, rec agentdoc.Recorded, spans []agentdoc.Span) (string, []string) {
 	d := &doc{agent: a, sha: sha, policy: policyCommit, rec: rec}
 	b, err := agentdoc.ParseBody(rec.Raw)
 	if err != nil {
