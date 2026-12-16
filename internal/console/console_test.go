@@ -563,25 +563,18 @@ func (f *fakeResources) Commission(_ context.Context, id int64) (cloudres.Resour
 
 type fakeLedger struct {
 	mu        sync.Mutex
-	from, to  time.Time
-	costs     policy.Costs
 	monthCaps map[string]float64 // budget.month_eur by project file
 	processes map[string]policy.Process
 	chat      *policy.ChatConfig // the policy's chat block
 	commands  policy.Commands    // commands.yaml
 	approvers []string           // the policy's; nil: sebastian
 	files     map[string]policy.ProjectConfig
-	calls     map[string][]policy.ModelCall // by task
 	risk      policy.Risk
 	routines  []policy.Routine  // policy.yaml's
 	briefs    map[string]string // the routines' briefs by path
 	down      bool              // no policy in force can be read
-	// premiumCap is the policy's budget.premium_month_eur and premium the
-	// month's spend on the premium class
-	premiumCap, premium float64
-	// enforced is the month's enforced spend the fake answers, the day's
-	// and the premium's derived as the store derives them
-	enforced policy.Enforced
+	// premiumCap is the policy's budget.premium_month_eur
+	premiumCap float64
 }
 
 // testProcesses are the shipped two processes: maintenance builds direct
@@ -599,59 +592,6 @@ func testProcesses() map[string]policy.Process {
 			Plan: &policy.Track{Class: "planner", Plan: &policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}}},
 			Dependencies: &policy.Dependencies{WaitUntil: "done", OnFailed: "human"}, Stages: stages, Merge: policy.Merge{Queue: "project"}},
 	}
-}
-
-func (l *fakeLedger) Costs(_ context.Context, from, to time.Time) (policy.Costs, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.from, l.to = from, to
-	return l.costs, nil
-}
-
-// Enforced is the fake's enforced spend: the month's as set, the day's
-// summed of its costs days and the premium's its premium figure; a
-// period's whole, unless set, is its count and the count its reset ended.
-func (l *fakeLedger) Enforced(_ context.Context, at time.Time) (policy.Enforced, error) {
-	e := l.enforced
-	e.Premium = l.premium
-	for _, d := range l.costs.Days {
-		if d.Day == at.Format(policy.DateLayout) {
-			e.Day += d.Total
-		}
-	}
-	whole := func(all *float64, count float64, r *policy.CapReset) {
-		if *all == 0 {
-			*all = count
-			if r != nil {
-				*all += r.BeforeEUR
-			}
-		}
-	}
-	whole(&e.DayAll, e.Day, e.DayReset)
-	whole(&e.MonthAll, e.Month, e.MonthReset)
-	whole(&e.PremiumAll, e.Premium, e.PremiumReset)
-	return e, nil
-}
-
-func (l *fakeLedger) ModelCalls(_ context.Context, taskID string) ([]policy.ModelCall, error) {
-	return l.calls[taskID], nil
-}
-
-// CallTotals sums the tasks' calls' tokens and EUR as the store's one
-// query does over the audit rows.
-func (l *fakeLedger) CallTotals(_ context.Context, tasks []string) (map[string]policy.CallTotals, error) {
-	out := map[string]policy.CallTotals{}
-	for _, id := range tasks {
-		var t policy.CallTotals
-		for _, c := range l.calls[id] {
-			t.Prompt, t.Cached, t.Output = t.Prompt+c.PromptTokens, t.Cached+c.CachedTokens, t.Output+c.OutputTokens
-			t.ModeledEUR += c.EUR
-		}
-		if t != (policy.CallTotals{}) {
-			out[id] = t
-		}
-	}
-	return out, nil
 }
 
 func (l *fakeLedger) CurrentPolicy(context.Context) (policy.Version, bool, error) {
@@ -717,7 +657,6 @@ type rig struct {
 	infra    *infraFake
 	mirrors  *fakeMirrors
 	routines *fakeRoutines
-	figures  *fakeFigures
 	// repoWriters are the writers of each project's repository, the
 	// writer lists' map (writers.by)
 	repoWriters map[string][]string
@@ -806,7 +745,6 @@ func newRig(t *testing.T) *rig {
 	repoWriters := map[string][]string{"sf/code": {"sebastian"}, "demo-app/demo-app": {"sebastian"}, "linkshort/linkshort": {"sebastian"}}
 	r := &rig{fg: fg, writers: &fakeWriters{by: repoWriters}, objects: fakeObjects{}, ledger: &fakeLedger{files: map[string]policy.ProjectConfig{}, processes: testProcesses()},
 		resources: &fakeResources{}, projects: &fakeProjects{rows: projectRows()}, metrics: reader,
-		figures:     &fakeFigures{report: metricsFiguresReport()},
 		mirrors:     &fakeMirrors{rows: map[string]factoryd.Mirror{}, push: map[string][]forge.PushMirror{}},
 		routines:    &fakeRoutines{},
 		repoWriters: repoWriters,
@@ -841,7 +779,7 @@ func newRig(t *testing.T) *rig {
 		PublicURL: "https://console.example", ForgejoURL: fg.srv.URL, ForgejoPublicURL: "https://git.example",
 		ClientID: "cid", ClientSecret: "csecret", SessionKey: []byte("0123456789abcdef0123456789abcdef"),
 		Sessions: r.pg, Facts: fakeFacts{},
-		Tasks: r.pg, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.ledger, Dependencies: r.pg, Receipts: r.pg,
+		Tasks: r.pg, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.pg, Caps: r.pg, Dependencies: r.pg, Receipts: r.pg,
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
 		Approvals: r.pg, Resources: r.resources, Alerts: r.pg,
 		DeploymentHealth: func(ctx context.Context, p kernel.Project, deployment, namespace string) (string, error) {
@@ -850,7 +788,7 @@ func newRig(t *testing.T) *rig {
 		ClusterFacts: func(ctx context.Context, taskID, sessionID string, since, until time.Time, hideCommand bool) (string, error) {
 			return factoryd.ClusterFactsReader{Store: rigCluster{r: r}, Live: rigLive{r}}.Text(ctx, taskID, sessionID, since, until, time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC), hideCommand)
 		},
-		Projects: r.projects, Events: r.pg, Figures: r.figures, Bus: r.events.bus, Chat: r.pg, ChatTokens: r.pg, Mirrors: r.mirrors, Routines: r.routines,
+		Projects: r.projects, Events: r.pg, Figures: r.pg, Bus: r.events.bus, Chat: r.pg, ChatTokens: r.pg, Mirrors: r.mirrors, Routines: r.routines,
 		CardDigest: func(ctx context.Context, taskID string) (factoryd.CardDigest, error) {
 			k, _, err := r.pg.Task(ctx, taskID)
 			return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,

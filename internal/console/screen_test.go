@@ -13,7 +13,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // columnItems are the cards of the column titled title, in order: each
@@ -151,10 +150,11 @@ func TestFourColumnsPlaceEveryStatus(t *testing.T) {
 func TestStatusLineFigures(t *testing.T) {
 	r, ck := screenRig(t)
 	withLinkshort(r)
-	now := time.Now().UTC()
-	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	month := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	r.c.clock = func() time.Time { return month.AddDate(0, 0, 14) }
 	r.spend(t, "demo-app/demo-app", month, 3, false)
-	r.ledger.enforced = policy.Enforced{Month: 5.5}
+	// the factory's month: demo-app's 3 and the code project's 2.5, none of it today
+	r.spend(t, "sf/code", month, 2.5, false)
 	r.ledger.monthCaps = map[string]float64{"demo-app": 12}
 	line := func(query string) string {
 		t.Helper()
