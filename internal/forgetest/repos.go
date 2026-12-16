@@ -451,6 +451,31 @@ func (f *Forgejo) routeRepos() {
 		writeJSON(w, http.StatusOK, map[string]any{"allowed": repo.Parent != "", "commits_behind": behind, "base_commit": parentHead,
 			"forked_commit": f.git.branch(repo.Full(), repo.DefaultBranch)})
 	})
+	// a fork's default branch moves to its parent's head, a fast-forward only
+	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/sync_fork", func(w http.ResponseWriter, r *http.Request) {
+		repo := f.repo(w, r, "write")
+		if repo == nil {
+			return
+		}
+		if repo.Parent == "" {
+			apiError(w, http.StatusBadRequest, "the repository is no fork")
+			return
+		}
+		parentHead := f.git.branch(repo.Parent, f.repos[repo.Parent].DefaultBranch)
+		if err := f.git.fetch(repo.Full(), repo.Parent, parentHead, "refs/forgetest/parent"); err != nil {
+			apiError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if ahead := f.git.list(repo.Full(), f.git.branch(repo.Full(), repo.DefaultBranch), "^"+parentHead); len(ahead) > 0 {
+			apiError(w, http.StatusConflict, "the fork has commits its parent lacks")
+			return
+		}
+		if err := f.git.setRef(repo.Full(), "refs/heads/"+repo.DefaultBranch, parentHead); err != nil {
+			apiError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	// collaborators and assignees
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/collaborators", func(w http.ResponseWriter, r *http.Request) {

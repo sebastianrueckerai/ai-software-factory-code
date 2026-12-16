@@ -106,6 +106,10 @@ type FollowFailure struct {
 	Returned FollowReturned
 }
 
+// Held says the repository and the cluster hold the old versions: the move
+// never merged, or its return held.
+func (f FollowFailure) Held() bool { return !f.Merged || f.Returned.Held }
+
 // FollowEnding is how a move ends in its routine's run.
 type FollowEnding struct{ Outcome, Note string }
 
@@ -533,6 +537,8 @@ func platformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []
 // FollowEnd ends the move in its routine's run: the outcome and the note the
 // run row keeps, a step on the pull request, and on a good move the
 // routine's next run at once, so the chain goes on while a part is behind.
+// A failed move starts none: a cluster that fails every judgment would
+// otherwise fail every part in turn.
 func (r *upkeep) FollowEnd(ctx context.Context, in FollowMoveInput, e FollowEnding) error {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
@@ -548,6 +554,11 @@ func (r *upkeep) FollowEnd(ctx context.Context, in FollowMoveInput, e FollowEndi
 	if e.Outcome != "done" {
 		return nil
 	}
+	return r.followNext(ctx, in)
+}
+
+// followNext starts the routine's next run at once.
+func (r *upkeep) followNext(ctx context.Context, in FollowMoveInput) error {
 	return r.cfg.Workflows.StartRoutineRun(ctx, RoutineRunInput{Project: in.Project, Routine: in.Routine, Trigger: TriggerRunNow, Due: time.Now()})
 }
 
@@ -555,7 +566,8 @@ func (r *upkeep) FollowEnd(ctx context.Context, in FollowMoveInput, e FollowEndi
 // request, as the roller files its cards: Merge or Reject, with the
 // versions, the maker's notes, what a human does after the merge, and the
 // words that Reject leaves the part until its next version. A card of the
-// pull request stands once.
+// pull request stands once. The routine's next run starts then: the other
+// parts move while the card waits.
 func (r *upkeep) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
@@ -572,7 +584,7 @@ func (r *upkeep) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 		return err
 	}
 	if slices.ContainsFunc(have, func(t kernel.Task) bool { return t.Source == kernel.SourceFollow }) {
-		return nil
+		return r.followNext(ctx, in)
 	}
 	b := SourceBriefs[kernel.SourceFollow](BriefFacts{Name: in.Part})
 	b.Body = followBody(in)
@@ -590,7 +602,7 @@ func (r *upkeep) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 		return err
 	}
 	r.followStep(ctx, repo, in, "asked a human: card "+ShownName(card)+".")
-	return nil
+	return r.followNext(ctx, in)
 }
 
 // FollowPR reads the move's pull request: open, or merged and with what

@@ -451,6 +451,9 @@ type Part struct {
 	// After is what a human does once the part's move merged, in words for
 	// the card.
 	After string `yaml:"after,omitempty" json:"after,omitempty"`
+	// Needs names an earlier part of the project that moves first: while it
+	// is behind the lists, this part waits.
+	Needs string `yaml:"needs,omitempty" json:"needs,omitempty"`
 }
 
 func (p Part) validate() error {
@@ -756,6 +759,9 @@ func (p ProjectConfig) Validate(name string) error {
 		}
 		if slices.ContainsFunc(p.Parts[:i], func(o Part) bool { return o.Name == part.Name }) {
 			bad("part %s: given twice", part.Name)
+		}
+		if part.Needs != "" && !slices.ContainsFunc(p.Parts[:i], func(o Part) bool { return o.Name == part.Needs && o.Lane != LaneHand }) {
+			bad("part %s: needs %q, which is no part of lane alone or human above it", part.Name, part.Needs)
 		}
 	}
 	for i, c := range p.Companions {

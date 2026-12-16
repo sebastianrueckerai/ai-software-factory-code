@@ -83,10 +83,12 @@ var (
 	followFluxRed   = []followStatus{{"flux/flux-system", "failure", "HelmRelease platform/litellm: upgrade retries exhausted"}, {"flux/platform", "success", ""}}
 )
 
-// followMoves is the Temporal side of the follow routine in memory.
+// followMoves is the Temporal side of the follow routine in memory: the
+// moves started, and those a test says run, by part.
 type followMoves struct {
 	mu      sync.Mutex
 	started []factoryd.FollowMoveInput
+	running map[string]factoryd.FollowMoveInput
 	failing error
 }
 
@@ -97,8 +99,21 @@ func (m *followMoves) StartFollowMove(_ context.Context, in factoryd.FollowMoveI
 	return m.failing
 }
 
-func (m *followMoves) RunningFollowMove(context.Context, string) (factoryd.FollowMoveInput, bool, error) {
-	return factoryd.FollowMoveInput{}, false, nil
+func (m *followMoves) RunningFollowMove(_ context.Context, _, part string) (factoryd.FollowMoveInput, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	in, ok := m.running[part]
+	return in, ok, nil
+}
+
+// runs marks the moves in as running.
+func (m *followMoves) runs(in ...factoryd.FollowMoveInput) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.running = map[string]factoryd.FollowMoveInput{}
+	for _, mv := range in {
+		m.running[mv.Part] = mv
+	}
 }
 
 func (m *followMoves) Started() []factoryd.FollowMoveInput {
@@ -166,7 +181,8 @@ type followRig struct {
 	moveStatus, returnStatus []followStatus
 }
 
-func newFollowRig(t *testing.T, files map[string]string) *followRig {
+// newFollowRig is the rig on files; edit changes the project's parts.
+func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []policy.Part)) *followRig {
 	t.Helper()
 	ctx := context.Background()
 	fj := forgetest.New(t)
@@ -201,6 +217,9 @@ func newFollowRig(t *testing.T, files map[string]string) *followRig {
 	r.pg = pg
 
 	tree := followTree(t)
+	for _, e := range edit {
+		e(tree.Projects[followProject].Parts)
+	}
 	v, _, err := pg.RecordPolicy(ctx, "follow-tree", tree)
 	if err != nil {
 		t.Fatal(err)

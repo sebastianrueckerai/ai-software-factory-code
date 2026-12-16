@@ -801,7 +801,8 @@ func main() {
 		RetryRoll: func(ctx context.Context, card kernel.Task) error {
 			return factoryd.RetryRoll(ctx, store, forgejo, card)
 		},
-		RetryFollow: runner.RetryFollow,
+		RetryFollow:  runner.RetryFollow,
+		FollowFlight: runner.FollowFlight,
 	})
 	if err != nil {
 		log.Fatalf("console: %v", err)

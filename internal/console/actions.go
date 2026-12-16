@@ -1890,6 +1890,15 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 				if t.Source == kernel.SourceFollow && t.SHA != "" && head != t.SHA {
 					return 0, refuse(http.StatusConflict, fmt.Sprintf("Pull request #%d is at %s, and its checks judged %s: the factory merges only the judged head. Read the pull request again, or close it and the next run opens its own.", t.PRNumber, textutil.ShortSHA(head), textutil.ShortSHA(t.SHA)))
 				}
+				if t.Source == kernel.SourceFollow {
+					why, err := c.cfg.FollowFlight(ctx, t.Repository)
+					if err != nil {
+						return 0, refuse(http.StatusInternalServerError, "The follow routine's moves did not read: "+errText(err)+". Try again in a moment.")
+					}
+					if why != "" {
+						return 0, refuse(http.StatusConflict, fmt.Sprintf("Pull request #%d waits: %s.", t.PRNumber, why))
+					}
+				}
 				class, err := c.pullClass(ctx, a, repo, t.PRNumber)
 				if err != nil {
 					return 0, &forgejoRefusal{what: fmt.Sprintf("read the files of pull request #%d", t.PRNumber), err: err}

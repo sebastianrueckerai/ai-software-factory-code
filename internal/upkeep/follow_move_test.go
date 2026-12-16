@@ -131,8 +131,8 @@ func TestAMoveOfTheHumanLaneAsksForTheMergeAndGoesOnOnceAHumanMerges(t *testing.
 	if run := r.lastRun(); run.Outcome != "done" {
 		t.Fatalf("run = %+v, want the move judged and done", run)
 	}
-	if runs := r.wf.Runs(); len(runs) != 1 {
-		t.Fatalf("next runs = %+v", runs)
+	if runs := r.wf.Runs(); len(runs) != 2 {
+		t.Fatalf("next runs = %+v, want the ask's and the good move's", runs)
 	}
 	if got := r.comments(2)[1]; got != "Follow routine: asked a human: card “Merge the follow routine's move of part cache?”." {
 		t.Fatalf("second step = %q", got)

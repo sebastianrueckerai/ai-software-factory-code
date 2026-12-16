@@ -682,6 +682,7 @@ type rig struct {
 	dismissed     []string // "repository@sha by user" per DismissStall
 	rollRetried   []string // card id per RetryRoll
 	followRetried []string // card id per RetryFollow
+	followFlight  string   // FollowFlight's answer
 	dismissErr    error
 	synced        []string // "project by user" per GitHubSync
 	syncErr       error
@@ -965,6 +966,7 @@ func newRig(t *testing.T) *rig {
 			r.followRetried = append(r.followRetried, card.ID)
 			return nil
 		},
+		FollowFlight: func(context.Context, string) (string, error) { return r.followFlight, nil },
 		RetryCard: func(_ context.Context, taskID, by string) (int64, error) {
 			r.retried = append(r.retried, taskID+" by "+by)
 			return 9, r.retryErr
