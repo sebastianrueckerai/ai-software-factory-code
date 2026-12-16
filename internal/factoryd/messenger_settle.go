@@ -15,16 +15,16 @@ import (
 // rows' state with it and the messenger sender drops or edits its outbox
 // rows with it. Nothing is stored when a row settles.
 
-// answerKinds are the events that settle an escalation: an answer on any
+// AnswerKinds are the events that settle an escalation: an answer on any
 // venue, or factoryd's withdrawal of the question. The first one after
 // the escalation wins.
-var answerKinds = []string{kernel.EventQuestionAnswered, kernel.EventSessionGranted, kernel.EventMergeApproved, kernel.EventMergeDenied,
+var AnswerKinds = []string{kernel.EventQuestionAnswered, kernel.EventSessionGranted, kernel.EventMergeApproved, kernel.EventMergeDenied,
 	kernel.EventPlanChangesRequested, kernel.EventCardClosed, kernel.EventQuestionWithdrawn, kernel.EventPlanClosed}
 
 // AskOrAnswer reports whether kind is an ask at the human or one of
-// answerKinds: the events whose newest one tells whether a card is asking.
+// AnswerKinds: the events whose newest one tells whether a card is asking.
 func AskOrAnswer(kind string) bool {
-	return kind == kernel.EventQuestionAsked || slices.Contains(answerKinds, kind)
+	return kind == kernel.EventQuestionAsked || slices.Contains(AnswerKinds, kind)
 }
 
 // PokeSettle is an ask row's derived state: open, or settled with the
@@ -130,7 +130,7 @@ func settles(kind, family string) bool {
 		return kind == kernel.EventApprovalRequested || kind == kernel.EventTaskEnded ||
 			kind == kernel.EventMergeApproved || kind == kernel.EventMergeDenied || kind == kernel.EventPlanChangesRequested
 	}
-	return slices.Contains(answerKinds, kind) || kind == kernel.EventTaskEnded
+	return slices.Contains(AnswerKinds, kind) || kind == kernel.EventTaskEnded
 }
 
 // settleWords are a settling event's reason word (the concept's table).
@@ -270,10 +270,10 @@ func movesOn(ask, e kernel.Event) bool {
 	if e.Kind != kernel.EventQuestionAsked {
 		return false
 	}
-	revision, _ := toInt(ask.Detail["revision"])
-	rev, _ := toInt(e.Detail["revision"])
-	own, _ := toInt(ask.Detail["case_id"])
-	named, _ := toInt(e.Detail["case_id"])
+	revision, _ := ToInt(ask.Detail["revision"])
+	rev, _ := ToInt(e.Detail["revision"])
+	own, _ := ToInt(ask.Detail["case_id"])
+	named, _ := ToInt(e.Detail["case_id"])
 	beside := func(x kernel.Event) bool { return x.Detail["case_kind"] == string(CaseMonitorFlag) }
 	switch {
 	case revision > 0:
@@ -288,10 +288,10 @@ func movesOn(ask, e kernel.Event) bool {
 // same revision and the same index. One question's answer settles its
 // row alone, not its siblings'.
 func answersPlan(ask, e kernel.Event) bool {
-	revision, _ := toInt(ask.Detail["revision"])
-	index, _ := toInt(ask.Detail["index"])
-	rev, _ := toInt(e.Detail["revision"])
-	idx, _ := toInt(e.Detail["index"])
+	revision, _ := ToInt(ask.Detail["revision"])
+	index, _ := ToInt(ask.Detail["index"])
+	rev, _ := ToInt(e.Detail["revision"])
+	idx, _ := ToInt(e.Detail["index"])
 	return revision > 0 && rev == revision && idx == index
 }
 
@@ -302,13 +302,13 @@ func answersPlan(ask, e kernel.Event) bool {
 func caseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
 	monitor := map[int]bool{}
 	for _, e := range append([]kernel.Event{ask}, events...) {
-		if id, _ := toInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(CaseMonitorFlag) {
+		if id, _ := ToInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(CaseMonitorFlag) {
 			monitor[id] = true
 		}
 	}
-	own, _ := toInt(ask.Detail["case_id"])
+	own, _ := ToInt(ask.Detail["case_id"])
 	return func(e kernel.Event) bool {
-		named, _ := toInt(e.Detail["case_id"])
+		named, _ := ToInt(e.Detail["case_id"])
 		return named == own || named == 0 && !monitor[own] || own == 0 && !monitor[named]
 	}
 }

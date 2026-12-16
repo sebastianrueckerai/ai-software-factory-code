@@ -863,7 +863,7 @@ func gateLine(f Facts) string {
 	if f.Gate == ActivityWaitChecks {
 		return "The checks ran longer than their " + spanWords(d) + "."
 	}
-	n, ok := toInt(f.Case.Facts[FactAttempt])
+	n, ok := ToInt(f.Case.Facts[FactAttempt])
 	if !ok {
 		return ""
 	}
@@ -902,7 +902,7 @@ func endedWords(status string) string {
 // a row that never reached a model answer (FactInARow): they are starts,
 // not the sessions the money line counts.
 func inARow(f Facts) string {
-	n, ok := toInt(f.Case.Facts[FactInARow])
+	n, ok := ToInt(f.Case.Facts[FactInARow])
 	if !ok {
 		return ""
 	}
@@ -912,7 +912,7 @@ func inARow(f Facts) string {
 // platformLine names the sessions in a row the platform ended and how it
 // ended the last, the death the case's facts carry.
 func platformLine(f Facts) string {
-	n, ok := toInt(f.Case.Facts[FactInARow])
+	n, ok := ToInt(f.Case.Facts[FactInARow])
 	if !ok {
 		return ""
 	}
@@ -925,7 +925,7 @@ func platformLine(f Facts) string {
 // imageWaitLine names the card and the tool an image wait waits for, the
 // tool card its case names (FactToolCard, FactTool).
 func imageWaitLine(f Facts) string {
-	if card, ok := toInt(f.Case.Facts[FactToolCard]); ok && card > 0 {
+	if card, ok := ToInt(f.Case.Facts[FactToolCard]); ok && card > 0 {
 		return fmt.Sprintf("It waited 24 hours for #%d to add %s to its image, then stopped.", card, factString(f.Case, FactTool))
 	}
 	return "It waited 24 hours for its image, then stopped."
@@ -2068,7 +2068,7 @@ func untilSettled(n int) string {
 var criteriaFace = FaceSpec{
 	Ask: func(f Facts) string {
 		open, unchecked := len(promisesOpen(f)), len(factStrings(f.Case, "unchecked"))
-		of, _ := toInt(f.Case.Facts["of"])
+		of, _ := ToInt(f.Case.Facts["of"])
 		if f.ApprovalKind != ApprovalCriteriaRerun {
 			// a gap's promises with no result are not met either
 			unchecked = 0

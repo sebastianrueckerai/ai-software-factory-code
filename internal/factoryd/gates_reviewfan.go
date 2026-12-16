@@ -20,11 +20,11 @@ import (
 // wait on the gateway at once, each under its own hold.
 const reviewParallel = 4
 
-// reviewCall is one model call of a review or an audit: Label names it in
+// ReviewCall is one model call of a review or an audit: Label names it in
 // a note ("part 2 of 5"). Input builds the call's input when the call
 // starts, so the diff text of the calls not running is held once, in its
 // parts.
-type reviewCall struct {
+type ReviewCall struct {
 	Label  string
 	Prompt prompts.Prompt
 	Input  func() any
@@ -36,7 +36,7 @@ type callResult struct {
 	Err error
 }
 
-// callAll makes calls in order of index, at most reviewParallel at once,
+// CallAll makes calls in order of index, at most reviewParallel at once,
 // each through r.supervisor.Chat. A call the gateway refused for its
 // headroom (refusedForHeadroom) is retried once after the others end, one
 // at a time, with the calls not yet made, which no worker starts after
@@ -48,7 +48,7 @@ type callResult struct {
 // the class's freeze refused holds the retries to the reset it named
 // (providerLimitUntil): the retry waits at the reset plus the margin.
 // Returns ctx.Err() when ctx ended.
-func (r *gates) callAll(ctx context.Context, taskID, model string, timeout time.Duration, end time.Time, calls []reviewCall) ([]callResult, error) {
+func (r *gates) CallAll(ctx context.Context, taskID, model string, timeout time.Duration, end time.Time, calls []ReviewCall) ([]callResult, error) {
 	waves := (len(calls) + reviewParallel - 1) / reviewParallel
 	boundByParts(ctx, waves)
 	results := make([]callResult, len(calls))
@@ -147,7 +147,7 @@ func callTimeout(now, deadline time.Time, timeout time.Duration) time.Duration {
 // last call, at the whole limit. A premium call the premium month's
 // headroom cannot hold is priced on big, where the gateway serves it. A
 // merge gate's note adds unfundedRemedy.
-func (r *gates) unfunded(ctx context.Context, taskID, model, purpose string, calls []reviewCall) (string, error) {
+func (r *gates) unfunded(ctx context.Context, taskID, model, purpose string, calls []ReviewCall) (string, error) {
 	if r.cfg.Prices == nil || model == "" || len(calls) == 0 {
 		return "", nil
 	}

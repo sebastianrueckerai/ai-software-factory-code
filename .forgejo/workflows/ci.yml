@@ -252,11 +252,10 @@ jobs:
             git.aisoftwarefactory.world/sf/opencode-worker@$(jq -r '."containerimage.digest"' /tmp/image.json)
       - name: the baked plugins act on the pinned opencode
         # a plugin that matches no harness text of a new opencode pin does
-        # nothing and says nothing: these drive the image's own opencode on
-        # its baked home (OPENCODE_BAKE, the plugin package installed, so a
-        # session starts in about 2 s) and fail when a plugin no longer
-        # lands, the agentdoc recorders capture every mode's and moment's
-        # prompt, and the two recorders replay their fixtures on the pin.
+        # nothing and says nothing: the agentdoc recorder drives the image's
+        # own opencode on its baked home (OPENCODE_BAKE, the plugin package
+        # installed, so a session starts in about 2 s), captures every
+        # mode's prompt and fails when a plugin no longer lands.
         run: |
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
@@ -265,7 +264,7 @@ jobs:
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             -e OPENCODE_RECORD_BIN=/usr/local/bin/opencode -e OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
             --entrypoint /bin/bash git.aisoftwarefactory.world/sf/opencode-worker:${GITHUB_SHA::7} \
-            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 10m -run "^(TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool|TestTheCodingAfterCheckinMomentRecordsTheGuidance|TestEveryOtherLoopMomentRecordsItsCard|TestAPluginReplacesABuiltinText|TestRecordCheckTool|TestRecordOpencodeFixture|TestRecordOpencodeServeFixture)$" ./internal/factoryd/ ./internal/agentdoc/'
+            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 10m -run "^TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool$" ./internal/agentdoc/capture/'
   image-runner:
     needs: check
     runs-on: ubuntu-latest

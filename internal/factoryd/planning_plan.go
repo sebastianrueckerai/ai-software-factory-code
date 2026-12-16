@@ -1476,19 +1476,19 @@ func againLine(k kernel.Task) string {
 		"(git diff %s^1 %s shows them), make it build green, and land it.", k.IssueNumber, k.PlanKey, k.MergeCommit, k.MergeCommit)
 }
 
-// planGuide is the guide a planner step's brief carries beside its
+// PlanGuide is the guide a planner step's brief carries beside its
 // paragraph: what the step needs of the plan's shape and of the project, and
 // the earlier steps' filings, which the criteria and the cards stand on. The
 // shape's mechanical rules (counts, keys, bounds, cycles) are the filing
 // door's findings (judgePlan), not this prose. pins are the project's images
 // a card may name.
-func planGuide(step string, shape policy.PlanShape, pins map[string]policy.ImagePin, earlier string) string {
+func PlanGuide(step string, shape policy.PlanShape, pins map[string]policy.ImagePin, earlier string) string {
 	var g string
 	switch step {
 	case stepPlanCards:
 		g = "Once every card of a round is done, you plan the next round from the outline, on top of what the round built. " +
 			"The merged cards of earlier rounds are not in your last plan. " + cardGuide(shape, pins)
-	case stepPlanReplan:
+	case StepPlanReplan:
 		g = cardGuide(shape, pins)
 	}
 	return join2(earlier, g)
@@ -2846,9 +2846,9 @@ func (r *planning) OpenPlanQuestions(ctx context.Context, taskID string, revisio
 	return r.store.OpenPlanQuestions(ctx, taskID, revision)
 }
 
-// projectPins are the image pins of repository's project in v: a plan's
+// ProjectPins are the image pins of repository's project in v: a plan's
 // cards are held to the version in force's, which taskImage resolves with.
-func projectPins(v policy.Version, repository string) map[string]policy.ImagePin {
+func ProjectPins(v policy.Version, repository string) map[string]policy.ImagePin {
 	_, p, _ := v.ProjectOf(repository)
 	return p.Images
 }
@@ -3035,7 +3035,7 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 	if extra.memory, err = r.stepMemory(ctx, t.ID, step); err != nil {
 		return PlanResult{}, false, err
 	}
-	end, err := r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), step, run.pin, planGuide(step, shape, projectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
+	end, err := r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
 	if err != nil {
 		return PlanResult{}, false, err
 	}
@@ -3262,7 +3262,7 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanRes
 		}
 		p.Cards = append(settled, p.Cards...)
 	}
-	p, found := judgePlan(p, shape, v.Document.Limits, projectPins(v, t.Repository))
+	p, found := judgePlan(p, shape, v.Document.Limits, ProjectPins(v, t.Repository))
 	if found = slices.Concat(found, PromiseBounds(p.Criteria), questionBounds(p.Questions), briefs); len(found) > 0 {
 		return refuse(found)
 	}
@@ -4016,7 +4016,7 @@ func (r *planning) putMarked(ctx context.Context, t kernel.Task, repo kernel.Rep
 // later one edits it, so a face that runs again writes no second one. It
 // answers the comment's id.
 func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kernel.Repo, c Case, row map[string]any, next string) (int64, error) {
-	revision, _ := toInt(c.Facts["revision"])
+	revision, _ := ToInt(c.Facts["revision"])
 	open, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
 		return 0, err
@@ -4037,20 +4037,20 @@ func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kern
 	}
 	recs := map[int64]string{c.ID: suggested(row)}
 	for _, e := range asked { // newest first: a case's face row
-		id, _ := toInt(e.Detail["case_id"])
+		id, _ := ToInt(e.Detail["case_id"])
 		if _, done := recs[int64(id)]; done || e.Detail["case_kind"] == nil {
 			continue
 		}
 		recs[int64(id)] = suggested(e.Detail)
 	}
 	listed := slices.DeleteFunc(open, func(k Case) bool {
-		rev, _ := toInt(k.Facts["revision"])
+		rev, _ := ToInt(k.Facts["revision"])
 		return !planAsk(k) || rev != revision || k.Status != CaseAtHuman && k.ID != c.ID
 	})
 	if !slices.ContainsFunc(listed, func(k Case) bool { return k.ID == c.ID }) {
 		listed = append(listed, c)
 	}
-	index := func(k Case) int { n, _ := toInt(k.Facts["index"]); return n }
+	index := func(k Case) int { n, _ := ToInt(k.Facts["index"]); return n }
 	slices.SortFunc(listed, func(a, b Case) int { return cmp.Compare(index(a), index(b)) })
 	var b strings.Builder
 	fmt.Fprintf(&b, "Revision %d of the plan waits for the humans' answers in Needs you on the factory console.\n\n", revision)
@@ -4085,7 +4085,7 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	if err != nil {
 		return ChildrenResult{}, err
 	}
-	p, findings := readPlan("```json\n"+string(rev.Plan)+"\n```", shape, v.Document.Limits, projectPins(r.cfg.Policy(), t.Repository))
+	p, findings := readPlan("```json\n"+string(rev.Plan)+"\n```", shape, v.Document.Limits, ProjectPins(r.cfg.Policy(), t.Repository))
 	// a card may have ended or merged since the revision was stored: it is
 	// judged again, as at its storing; once its filing started under this
 	// replan, it passed every check, its own cards are in the record, and

@@ -562,7 +562,7 @@ func (r *flow) RecordUsage(ctx context.Context, taskID string, u kernel.TaskUsag
 // factory's own. A card with no answer row, or whose rows cannot be read,
 // has none.
 func (r *flow) personAnswered(ctx context.Context, id string) bool {
-	events, err := r.store.TaskEvents(ctx, id, cardDigestEvents)
+	events, err := r.store.TaskEvents(ctx, id, CardDigestEvents)
 	if err != nil {
 		log.Printf("task %s: the answer behind its time grant: %v", id, err)
 		return false
@@ -713,7 +713,7 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (Funding, erro
 	// its task's pinned one (reportSession), which differs only when a
 	// commit changed the class's session_model since the task started
 	v := r.cfg.Policy()
-	model = sessionModel(v.Document, t, model)
+	model = SessionModel(v.Document, t, model)
 	if model == "" {
 		return Funding{}, nil
 	}
@@ -1062,7 +1062,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	// role, whose guide the brief ends with, and the directories, which the
 	// repository map lists; a plan's card the newest revision no longer
 	// holds still builds its part of the plan
-	pc, plan, planned, err := planCardOf(ctx, r.store, t)
+	pc, plan, planned, err := PlanCardOf(ctx, r.store, t)
 	switch {
 	case err != nil:
 		return SessionResult{}, named("plan card", err)
@@ -2075,7 +2075,7 @@ func (r *flow) RecordNotRun(ctx context.Context, taskID, kind string, pr int64, 
 	}
 	if kind == policy.StageAudit {
 		res := AuditResult{Model: r.callModel(t, policy.PurposeAudit),
-			Findings: []AuditFinding{{Item: auditNoVerdict, Why: reason}}}
+			Findings: []AuditFinding{{Item: AuditNoVerdict, Why: reason}}}
 		return r.auditFact(ctx, t, PullRequest{Number: pr}, commit, round, res)
 	}
 	fact := metrics.ReviewAttemptFact{PR: pr, Commit: commit, Round: round, Model: r.callModel(t, policy.PurposeReview), Note: reviewNotStarted + reason}
@@ -2596,7 +2596,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 			return RunState{}, err
 		}
 		for _, e := range pending {
-			st.Findings = append(st.Findings, changeRequested(e.Author, e.Body, e.CreatedAt))
+			st.Findings = append(st.Findings, ChangeRequested(e.Author, e.Body, e.CreatedAt))
 		}
 	}
 	events, err := r.store.IntakeEvents(ctx, taskID)
@@ -2639,7 +2639,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 		// any step reads them
 		log.Printf("task %s: the timeline, for the stages that bound the answers: %v", taskID, err)
 	}
-	st.InfoRequest, st.InfoRequestedAt, st.PosterInfo, st.AnswerComments, st.InfoAnswered = posterInfoFrom(events, asks, stageStarts(tl))
+	st.InfoRequest, st.InfoRequestedAt, st.PosterInfo, st.AnswerComments, st.InfoAnswered = PosterInfoFrom(events, asks, StageStarts(tl))
 	if p, ok, err := r.store.ImagePark(ctx, taskID); err != nil {
 		return RunState{}, err
 	} else if ok {
@@ -2878,14 +2878,14 @@ func (k answerKey) compare(o answerKey) int {
 	return cmp.Or(cmp.Compare(o.escalation, k.escalation), cmp.Compare(k.comment, o.comment), cmp.Compare(k.caseID, o.caseID))
 }
 
-// posterInfoFrom rebuilds the answers to the task's information requests
+// PosterInfoFrom rebuilds the answers to the task's information requests
 // from its intake events (oldest first), with the comment of each: every
 // comment of the issue's author, or a trusted one, newer than an
 // information request's comment and before the card's next step after
 // it, the next face of an ask or the first of starts, the times its
-// stages began (stageStarts), after the request; and the last request's
+// stages began (StageStarts), after the request; and the last request's
 // comment and time.
-func posterInfoFrom(events []IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
+func PosterInfoFrom(events []IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
 	var since int64
 	var until time.Time
 	for _, e := range events {
@@ -2908,10 +2908,10 @@ func posterInfoFrom(events []IntakeEvent, asks []AskAnchor, starts []time.Time) 
 	return request, at, info, comments, answered
 }
 
-// stageStarts are the times the stages of a card's timeline tl began,
+// StageStarts are the times the stages of a card's timeline tl began,
 // oldest first: each track step's start, a sizing's of a run from before
 // versionTrackOnce, and each session's, the planner's included.
-func stageStarts(tl []byte) []time.Time {
+func StageStarts(tl []byte) []time.Time {
 	var starts []time.Time
 	for _, line := range bytes.Split(tl, []byte("\n")) {
 		var s struct {

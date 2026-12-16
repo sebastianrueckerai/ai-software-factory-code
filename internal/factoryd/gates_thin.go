@@ -60,7 +60,7 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if step, err = r.thinIssue(ctx, t); err != nil {
+		if step, err = r.ThinIssueStep(ctx, t); err != nil {
 			return "", err
 		}
 		if _, err := r.timeline.AppendOnce(ctx, taskID, StepThinIssue, step); err != nil {
@@ -77,13 +77,13 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 	return "", nil
 }
 
-// thinIssue is card t's thin-issue step: the label step on its issue and
+// ThinIssueStep is card t's thin-issue step: the label step on its issue and
 // its images. A
 // card that carries a pull request is not checked, and a check the
 // gateway refused, no model could answer or no rung answered lets the
 // card run as filed; the last files the step's repair card
 // (fileAnswerRepair).
-func (r *gates) thinIssue(ctx context.Context, t kernel.Task) (map[string]any, error) {
+func (r *gates) ThinIssueStep(ctx context.Context, t kernel.Task) (map[string]any, error) {
 	if t.CarryPR > 0 {
 		return map[string]any{"thin": false, "reason": fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)}, nil
 	}
@@ -91,7 +91,7 @@ func (r *gates) thinIssue(ctx context.Context, t kernel.Task) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
-	v, by, err := labelAnswer[ThinAnswer](ctx, r.runnerBase, t, r.cfg.Policy().Document.Limits.SupervisorTimeout, p, thinChoices, issueInput{Repository: t.Repository, Issue: t.Objective, Images: r.issueImages(ctx, t, r.cfg.Policy().Document, nil)})
+	v, by, err := labelAnswer[ThinAnswer](ctx, r.runnerBase, t, r.cfg.Policy().Document.Limits.SupervisorTimeout, p, thinChoices, IssueInput{Repository: t.Repository, Issue: t.Objective, Images: r.issueImages(ctx, t, r.cfg.Policy().Document, nil)})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
 	var none *noChatModelError

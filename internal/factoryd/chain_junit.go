@@ -13,10 +13,11 @@ import (
 // proofOutcome is what one proof's run showed: an outcome and its evidence.
 type proofOutcome struct{ Outcome, Message string }
 
+// The outcomes a proof's run reads as.
 const (
 	proofPassed   = "passed"
-	proofFailed   = "failed"
-	proofMissing  = "missing"
+	ProofFailed   = "failed"
+	ProofMissing  = "missing"
 	proofSkipped  = "skipped"
 	proofNoReport = "no report"
 	proofTimedOut = "timed out" // a filed proof whose run at main ran out of time: its own timeout, or the run's budget before or during it
@@ -76,14 +77,14 @@ func readJUnit(report []byte, name string) proofOutcome {
 	if len(named) == 0 {
 		for _, c := range cases {
 			if f := c.failed(); f != nil {
-				return proofOutcome{proofMissing, f.evidence()}
+				return proofOutcome{ProofMissing, f.evidence()}
 			}
 		}
-		return proofOutcome{proofMissing, ""}
+		return proofOutcome{ProofMissing, ""}
 	}
 	for _, c := range named {
 		if f := c.failed(); f != nil {
-			return proofOutcome{proofFailed, f.evidence()}
+			return proofOutcome{ProofFailed, f.evidence()}
 		}
 	}
 	for _, c := range named {

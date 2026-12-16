@@ -371,7 +371,7 @@ func (r *planning) stepMemory(ctx context.Context, taskID, step string) (string,
 		return "", err
 	}
 	var spec *Spec
-	if raw, ok := parts[stepPlanSpec]; ok {
+	if raw, ok := parts[StepPlanSpec]; ok {
 		if p, err := planFragment(raw); err == nil {
 			spec = p.Spec
 		}

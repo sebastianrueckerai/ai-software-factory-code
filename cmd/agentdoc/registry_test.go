@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -49,7 +49,7 @@ func TestRegistryShape(t *testing.T) {
 			t.Errorf("%s: listed twice", a.ID)
 		}
 	}
-	for _, id := range factoryd.AgentDocLoopIDs() {
+	for _, id := range capture.LoopIDs() {
 		a := agentByID(id)
 		if a == nil {
 			t.Errorf("loop mode %s has no page", id)
@@ -59,7 +59,7 @@ func TestRegistryShape(t *testing.T) {
 			t.Errorf("loop mode %s is not marked Loop", id)
 		}
 	}
-	for _, id := range slices.Concat(factoryd.AgentDocDirectIDs(), console.AgentDocConsoleIDs()) {
+	for _, id := range slices.Concat(capture.DirectIDs(), console.AgentDocConsoleIDs()) {
 		if a := agentByID(id); a == nil || a.Capture == nil {
 			t.Errorf("the direct capture %s has no page", id)
 		}
@@ -95,8 +95,8 @@ var noPage = map[string]string{
 
 // captureSites are the map's own captures that call a model client
 // themselves: no step of the factory, so they need no page.
-var captureSites = []string{"factoryd.agentDocAudit", "factoryd.agentDocDelta", "console.AgentDocConsoleMoment",
-	"factoryd.agentDocGateSupervisor", "factoryd.agentDocJudgement", "factoryd.agentDocReview"}
+var captureSites = []string{"agentdoc/capture.agentDocAudit", "agentdoc/capture.agentDocDelta", "console.AgentDocConsoleMoment",
+	"agentdoc/capture.agentDocGateSupervisor", "agentdoc/capture.agentDocJudgement", "agentdoc/capture.agentDocReview"}
 
 // builderCaptures are the direct pages whose capture drives the step's
 // builders and its client instead of the function in its Calls, each with
@@ -106,7 +106,7 @@ var builderCaptures = map[string]string{
 	"model-review":    "ModelReview reads the pull request from the forge and makes one call per diff part, and the capture makes the first part's call",
 	"security-audit":  "GateAudit reads the pull request from the forge and makes one call per diff part, and the capture makes the first part's call",
 	"gate-supervisor": "SuperviseGate runs in a workflow on a stalled gate's live state, and the capture makes its call on a fixture bundle",
-	"judgement":       "judgeArtifacts stores each artifact and records each verdict, and the capture makes its call through callAll on the same judgementCall",
+	"judgement":       "judgeArtifacts stores each artifact and records each verdict, and the capture makes its call through CallAll on the same JudgementCall",
 	"delta-planner":   "draftDelta reads the plan's verdicts and files the delta card, and the capture makes its call on a fixture plan",
 }
 
@@ -179,6 +179,7 @@ func TestRegistryHoldsEveryModelCall(t *testing.T) {
 // it sends, named as the walk names them.
 type stackRecorder struct {
 	module string
+	root   string
 	mu     sync.Mutex
 	funcs  map[string]bool
 }
@@ -191,7 +192,7 @@ func (s *stackRecorder) RoundTrip(r *http.Request) (*http.Response, error) {
 		for more := true; more; {
 			var f runtime.Frame
 			f, more = frames.Next()
-			for _, name := range s.walkNames(f.Function) {
+			for _, name := range s.walkNames(f.Function, f.File) {
 				s.funcs[name] = true
 			}
 		}
@@ -209,14 +210,23 @@ var closureName = regexp.MustCompile(`\.(func|gowrap)\d+(\.\d+)*|\.\d+$`)
 // walk names them: the package's directory under internal/, the receiver
 // and the name. A closure is the function it sits in, and a closure the
 // compiler inlined into another names both, as
-// pkg.f.func1.(*R).M.1 does.
-func (s *stackRecorder) walkNames(fn string) []string {
+// pkg.f.func1.(*R).M.1 does. Such a name carries the package of f alone,
+// so the innermost function's package is the directory of file, the
+// frame's source.
+func (s *stackRecorder) walkNames(fn, file string) []string {
 	pkg, rest, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(fn, s.module), "internal/"), ".")
+	inner := pkg
+	if rel, err := filepath.Rel(s.root, filepath.Dir(file)); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		inner = strings.TrimPrefix(filepath.ToSlash(rel), "internal/")
+	}
 	var out []string
 	for _, part := range closureName.Split(rest, -1) {
 		if part = strings.Trim(part, "."); part != "" {
 			out = append(out, pkg+"."+part)
 		}
+	}
+	if len(out) > 0 {
+		out[len(out)-1] = inner + strings.TrimPrefix(out[len(out)-1], pkg)
 	}
 	return out
 }
@@ -225,7 +235,7 @@ func (s *stackRecorder) walkNames(fn string) []string {
 // whose steps all name a model alias.
 var captureVersion = policy.Version{Commit: "fixture", Tree: policy.Tree{Document: policy.Document{Version: 1,
 	Classes: map[string]policy.Class{"coder": {ReviewModel: "big", SupervisorModel: "big", AuditModel: "big", CheckinModel: "big", VisionModel: "vision"}},
-	Limits:  policy.Limits{SupervisorTimeout: 10 * time.Second}}}}
+	Limits:  policy.Limits{SupervisorTimeout: 10 * time.Second, AgentTime: time.Hour}}}}
 
 // stackOf runs a's capture against the fake gateway and answers every
 // function its model call ran through.
@@ -236,7 +246,11 @@ func stackOf(t *testing.T, a Agent) map[string]bool {
 		t.Fatal(err)
 	}
 	module := strings.TrimSpace(strings.TrimPrefix(strings.SplitN(string(mod), "\n", 2)[0], "module")) + "/"
-	rec := &stackRecorder{module: module, funcs: map[string]bool{}}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &stackRecorder{module: module, root: root, funcs: map[string]bool{}}
 	g := agentdoc.NewGateway(a.Answer(a.ID))
 	defer g.Close()
 	if _, err := a.Capture(context.Background(), a.ID, g.URL, captureVersion, &http.Client{Transport: rec}); err != nil {

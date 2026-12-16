@@ -663,7 +663,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 		cfg.Timeline = &Timeline{Objects: objects, Metrics: cfg.Metrics, Events: store, Store: store}
 	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
-		Checkin: &checkinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
+		Checkin: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
 		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New()})
 	return runner, nil
 }
@@ -1932,7 +1932,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 			ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, time.Now(), deadline), r.costState(ctx, t, limits.GateReserve())
 			row, now := r.cardNow(ctx, t, s)
 			tools.facts = checkinFacts(row, now, wipOutcome{})
-			return r.runCheckin(forCard(ctx, t), callTask, alias, &ask, cutTail(parent, limits.CheckinTailBytes()), r.Checkin, tools,
+			return r.RunCheckin(forCard(ctx, t), callTask, alias, &ask, CutTail(parent, limits.CheckinTailBytes()), r.Checkin, tools,
 				limits.CheckinCallCap(), eurLeft, limits.CheckinSessionCount(), limits.CheckinHandoverCap(), startCheckinTime(limits, s.pastCheckin(deadline.Add(s.checkinExtra))))
 		})
 		if out.Record != nil {
@@ -2109,7 +2109,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	limits := s.policy.Limits
 	// a handover's next session runs on the stronger rung, or on the
 	// session_model of a plan or report class, which this session runs on
-	climbs := r.cfg.Models.Stronger != "" && s.model != sessionModel(s.policy, t, r.cfg.Models.Stronger)
+	climbs := r.cfg.Models.Stronger != "" && s.model != SessionModel(s.policy, t, r.cfg.Models.Stronger)
 	ask := CheckInAsk{Moment: CheckInSession, ParentSession: s.id,
 		Trip: &TripReport{Detector: trip.Kind, Detail: trip.Detail, Stuck: trip.Stuck, Climbs: climbs}, Messages: messages, Gates: s.lastGates,
 		Replan: cuttable(t, s), Close: closeOffered(s) && s.landed.get() == "" && wip.head == "" && wip.unpushed == ""}
@@ -2147,7 +2147,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 		ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, started, deadline), r.costState(ctx, t, limits.GateReserve())
 		row, now := r.cardNow(ctx, t, s)
 		tools.facts = checkinFacts(row, now, wip)
-		return r.runCheckin(forCard(ctx, t), callTask, alias, &ask, cutTail(tr, limits.CheckinTailBytes()), r.Checkin, tools,
+		return r.RunCheckin(forCard(ctx, t), callTask, alias, &ask, CutTail(tr, limits.CheckinTailBytes()), r.Checkin, tools,
 			limits.CheckinCallCap(), eurLeft, limits.CheckinSessionCount(), limits.CheckinHandoverCap(), limits.CheckinTimeCap())
 	})
 	out.Record.Session = s.id
@@ -3210,25 +3210,25 @@ func envRoom(name string) int { return maxEnvString - len(name) - len("=") - len
 // session keeps its own last 20 findings (noteFinding): room for the
 // findings from outside the sessions and the one session's own lines the
 // workflow carries, and for 20 answers of each kind. They bound the
-// context, envFit the bytes exec carries: it trims a capped list only
+// context, EnvFit the bytes exec carries: it trims a capped list only
 // when its entries are long (20 answers of MaxAnswer take about 90 KiB, a
 // finding has no bound of its own), and one note counts what both left
 // out.
 const (
 	maxCarriedFindings = 60
-	maxCarriedAnswers  = 20
+	MaxCarriedAnswers  = 20
 )
 
-// envFit fits the worker env's values that grow with their input within
+// EnvFit fits the worker env's values that grow with their input within
 // envRoom, and keeps factoryd's note on each it shortened: the worker gets
 // them as LEFT_OUT and the brief says them in factoryd's own words,
 // outside every quoted block.
-type envFit struct{ notes []string }
+type EnvFit struct{ Notes []string }
 
-// list is items' JSON for env var name, at most most of them: its whole
+// List is items' JSON for env var name, at most most of them: its whole
 // items left out from the front (dropFront) or the back until it fits;
 // which names the end they leave from in the note, what the items.
-func (f *envFit) list(name string, items []string, most int, dropFront bool, which, what string) string {
+func (f *EnvFit) List(name string, items []string, most int, dropFront bool, which, what string) string {
 	for n := max(len(items)-most, 0); ; n++ {
 		keep := items[:len(items)-n]
 		if dropFront {
@@ -3237,7 +3237,7 @@ func (f *envFit) list(name string, items []string, most int, dropFront bool, whi
 		b, _ := json.Marshal(keep)
 		if len(b) <= envRoom(name) || n == len(items) {
 			if n > 0 {
-				f.notes = append(f.notes, fmt.Sprintf("%d of the %d %s, the %s", n, len(items), what, which))
+				f.Notes = append(f.Notes, fmt.Sprintf("%d of the %d %s, the %s", n, len(items), what, which))
 			}
 			return string(b)
 		}
@@ -3245,12 +3245,12 @@ func (f *envFit) list(name string, items []string, most int, dropFront bool, whi
 }
 
 // text is s for env var name, cut to fit; what names it in the note.
-func (f *envFit) text(name, s, what string) string {
+func (f *EnvFit) text(name, s, what string) string {
 	if len(s) <= envRoom(name) {
 		return s
 	}
 	cut := textutil.Truncate(s, envRoom(name)-len("…"))
-	f.notes = append(f.notes, fmt.Sprintf("%s past its first %d of %d bytes", what, len(cut)-len("…"), len(s)))
+	f.Notes = append(f.Notes, fmt.Sprintf("%s past its first %d of %d bytes", what, len(cut)-len("…"), len(s)))
 	return cut
 }
 
@@ -3268,7 +3268,7 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		tools = slices.DeleteFunc(tools, func(tool string) bool { return tool == policy.ToolRequestCut })
 	}
 	toolsJSON, _ := json.Marshal(tools)
-	var fit envFit
+	var fit EnvFit
 	env := []map[string]any{
 		{"name": "TASK_ID", "value": t.ID},
 		{"name": "SESSION_ID", "value": s.id},
@@ -3282,9 +3282,9 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		{"name": "HEADROOM_TOKENS", "value": strconv.Itoa(r.cfg.HeadroomTokens)},
 		{"name": "STEPS", "value": strconv.Itoa(s.policy.Limits.StepCap())},
 		{"name": "MESSAGE_TOKEN_SHA256", "value": messageTokenHash(s.messageToken)},
-		{"name": "FINDINGS", "value": fit.list("FINDINGS", s.findings, maxCarriedFindings, true, "oldest", "findings")},
-		{"name": "ANSWERS", "value": fit.list("ANSWERS", s.answers, maxCarriedAnswers, false, "oldest", "answers to the escalations")},
-		{"name": "POSTER_INFO", "value": fit.list("POSTER_INFO", s.posterInfo, maxCarriedAnswers, true, "oldest", "answers of the issue's author")},
+		{"name": "FINDINGS", "value": fit.List("FINDINGS", s.findings, maxCarriedFindings, true, "oldest", "findings")},
+		{"name": "ANSWERS", "value": fit.List("ANSWERS", s.answers, MaxCarriedAnswers, false, "oldest", "answers to the escalations")},
+		{"name": "POSTER_INFO", "value": fit.List("POSTER_INFO", s.posterInfo, MaxCarriedAnswers, true, "oldest", "answers of the issue's author")},
 		{"name": "TOOLS", "value": string(toolsJSON)},
 		{"name": "AUTHOR", "value": t.Author},
 		{"name": "AUTHOR_STANDING", "value": cmp.Or(s.standing, AuthorStanding(t))},
@@ -3361,7 +3361,7 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		env = append(env, map[string]any{"name": "CARD_ROLE", "value": s.cardRole})
 	}
 	if len(s.directories) > 0 {
-		env = append(env, map[string]any{"name": "DIRECTORIES", "value": fit.list("DIRECTORIES", s.directories, len(s.directories), false, "last", "directories")})
+		env = append(env, map[string]any{"name": "DIRECTORIES", "value": fit.List("DIRECTORIES", s.directories, len(s.directories), false, "last", "directories")})
 	}
 	if s.memory != "" {
 		env = append(env, map[string]any{"name": "CODE_MEMORY", "value": fit.text("CODE_MEMORY", s.memory, "the code memory")})
@@ -3382,8 +3382,8 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 	if r.cfg.OTLPEndpoint != "" {
 		env = append(env, map[string]any{"name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": r.cfg.OTLPEndpoint})
 	}
-	if len(fit.notes) > 0 {
-		notes, _ := json.Marshal(fit.notes)
+	if len(fit.Notes) > 0 {
+		notes, _ := json.Marshal(fit.Notes)
 		env = append(env, map[string]any{"name": "LEFT_OUT", "value": string(notes)})
 	}
 	if s.image != nil {

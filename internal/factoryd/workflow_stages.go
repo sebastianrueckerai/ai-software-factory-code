@@ -1267,7 +1267,7 @@ func (t *taskRun) audit(commit string, g *GateResults) (findings []string, v ver
 		return nil, v, true
 	}
 	if err != nil {
-		a = AuditResult{Verdict: AuditFindings, Findings: []AuditFinding{{Item: auditNoVerdict, Why: "the audit failed: " + errMessage(err)}}}
+		a = AuditResult{Verdict: AuditFindings, Findings: []AuditFinding{{Item: AuditNoVerdict, Why: "the audit failed: " + errMessage(err)}}}
 		t.notRunRow(policy.StageAudit, t.pr.Number, commit, t.round, "the audit failed: "+errMessage(err))
 		detail := map[string]any{"pr": t.pr.Number, "commit": commit, "verdict": a.Verdict, "findings": a.Findings}
 		if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, "audit", detail).Get(t.ctx, nil); err != nil {

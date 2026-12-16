@@ -86,9 +86,9 @@ func (d GateDecision) detail() map[string]any {
 	return map[string]any{"action": string(d.Action), "diagnosis": d.Diagnosis, "recommendation": d.Recommendation, "answer": d.Answer}
 }
 
-// gateBundle is what the gate supervisor reads, assembled by factoryd with
+// GateBundle is what the gate supervisor reads, assembled by factoryd with
 // read-only calls; the model gets no tools.
-type gateBundle struct {
+type GateBundle struct {
 	Activity  string             `json:"activity"`
 	Attempt   int32              `json:"attempt"`
 	Bound     string             `json:"bound"`
@@ -113,9 +113,9 @@ type gateAnswerChoice struct {
 	Effect string `json:"effect"`
 }
 
-// gateAnswerChoices are the answers a stop of activity can hold, in the
+// GateAnswerChoices are the answers a stop of activity can hold, in the
 // vocabulary's words.
-func gateAnswerChoices(activity string) []gateAnswerChoice {
+func GateAnswerChoices(activity string) []gateAnswerChoice {
 	var out []gateAnswerChoice
 	for _, key := range GateStopAnswers(activity) {
 		if a, ok := AnswerOf(key); ok {
@@ -189,7 +189,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 			return GateDecision{}, err
 		}
 		answer, _, err := answerWith[GateDecisionAnswer](ctx, r.supervisor, t.ID, r.callModel(t, policy.PurposeGateSupervisor),
-			pinned.Limits.SupervisorTimeout, system, gateDecisionTool(system, bundle.Allowed), scrubbed(bundle, redact.New(secrets...)))
+			pinned.Limits.SupervisorTimeout, system, gateDecisionTool(system, bundle.Allowed), Scrubbed(bundle, redact.New(secrets...)))
 		var bad *badAnswerError
 		switch {
 		case errors.As(err, &bad):
@@ -363,7 +363,7 @@ func (r *gates) postWithdrawal(ctx context.Context, t kernel.Task, c Case, why s
 // gateBundle reads what the supervisor needs for the activity, and the
 // task's git tokens the bundle is scrubbed of; a read that fails puts its
 // error in the bundle instead.
-func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string, in GateSupervision, pinned policy.Document) (gateBundle, []string) {
+func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string, in GateSupervision, pinned policy.Document) (GateBundle, []string) {
 	input, _ := json.Marshal(in.Input) // #nosec G104 -- the workflow's decoded arguments re-encode
 	objective := "unreadable: "
 	if brief, err := r.store.CardBrief(ctx, t.ID); err != nil {
@@ -371,9 +371,9 @@ func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string
 	} else {
 		objective = worker.InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), AuthorStanding: AuthorStanding(t)}).Objective
 	}
-	b := gateBundle{Activity: in.Trip.Activity, Attempt: in.Trip.Attempt, Bound: in.Trip.Bound.String(),
+	b := GateBundle{Activity: in.Trip.Activity, Attempt: in.Trip.Attempt, Bound: in.Trip.Bound.String(),
 		Elapsed: time.Since(in.Trip.Started).Round(time.Second).String(), Objective: objective,
-		Input: textutil.Truncate(string(input), bundleInput), Allowed: in.allowed(), Answers: gateAnswerChoices(in.Trip.Activity)}
+		Input: textutil.Truncate(string(input), bundleInput), Allowed: in.allowed(), Answers: GateAnswerChoices(in.Trip.Activity)}
 	b.Cost = r.costState(ctx, t, 0)
 	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
@@ -482,8 +482,8 @@ func (r *gates) podState(ctx context.Context, taskID string) map[string]any {
 	return out
 }
 
-// scrubbed is the bundle as JSON values with every string scrubbed.
-func scrubbed(b gateBundle, s *redact.Scrubber) any {
+// Scrubbed is the bundle as JSON values with every string Scrubbed.
+func Scrubbed(b GateBundle, s *redact.Scrubber) any {
 	raw, _ := json.Marshal(b) // #nosec G104 -- plain values
 	var v any
 	_ = json.Unmarshal(raw, &v)

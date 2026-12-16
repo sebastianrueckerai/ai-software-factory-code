@@ -1,4 +1,4 @@
-package agentdoc_test
+package capture_test
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
@@ -17,7 +17,7 @@ import (
 // newContextSeed is one card on the test store: a person's coding card
 // with a session and its timeline, an object store and a chat store the
 // export reads.
-func newContextSeed(t *testing.T, objective string) *factoryd.FixtureExporter {
+func newContextSeed(t *testing.T, objective string) *capture.FixtureExporter {
 	t.Helper()
 	ctx := context.Background()
 	s := factorydtest.Store(t, "agentdoc")
@@ -37,7 +37,7 @@ func newContextSeed(t *testing.T, objective string) *factoryd.FixtureExporter {
 		IssueNumber: 1777, Track: "direct", Source: "webhook", Author: "poster", CreatedAt: fixtureAt(0), Objective: objective}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	return &factoryd.FixtureExporter{Store: s, Chat: s, Objects: objects, Scrub: redact.New(),
+	return &capture.FixtureExporter{Store: s, Chat: s, Objects: objects, Scrub: redact.New(),
 		Policy: contextPolicy(), Now: func() time.Time { return fixtureAt(60) }}
 }
 

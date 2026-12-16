@@ -190,9 +190,9 @@ func (b *digestBuilder) add(ev harness.Event, at time.Time) {
 		if !ok {
 			return
 		}
-		files, _ := toInt(diff["files"])
-		ins, _ := toInt(diff["insertions"])
-		del, _ := toInt(diff["deletions"])
+		files, _ := ToInt(diff["files"])
+		ins, _ := ToInt(diff["insertions"])
+		del, _ := ToInt(diff["deletions"])
 		b.g.Diff = DigestDiff{Files: files, Insertions: ins, Deletions: del, Patch: detailString(ev, "patch")}
 		// a file written through a shell shows only in the session's diff
 		names, _ := ev.Detail["files"].([]any)
@@ -301,8 +301,8 @@ type SupervisorModel struct {
 	Timeline *Timeline
 }
 
-// wireTool is t as a request's tools list carries it, in the OpenAI form.
-func wireTool(t prompts.Tool) map[string]any {
+// WireTool is t as a request's tools list carries it, in the OpenAI form.
+func WireTool(t prompts.Tool) map[string]any {
 	return map[string]any{"type": "function", "function": map[string]any{
 		"name": t.Name, "description": t.Description, "parameters": t.Parameters}}
 }
@@ -313,7 +313,7 @@ func wireTool(t prompts.Tool) map[string]any {
 // refusal.
 func chatPayload(alias, system string, user []byte, limit int, low bool, answer prompts.Tool, more ...map[string]any) ([]byte, error) {
 	body := map[string]any{"model": alias, "max_tokens": limit,
-		"tools":       []any{wireTool(answer)},
+		"tools":       []any{WireTool(answer)},
 		"tool_choice": ForcedToolChoice(answer.Name),
 		"messages": append([]map[string]any{
 			{"role": "system", "content": system},
@@ -335,14 +335,14 @@ func chatBody(alias string, p prompts.Prompt, input any, limit int) ([]byte, err
 	}
 	tool, ok := p.Answer()
 	if !ok {
-		return nil, noAnswerType(p)
+		return nil, NoAnswerType(p)
 	}
 	return chatPayload(alias, p.Text(), user, limit, false, tool)
 }
 
-// noAnswerType is the error of a direct call on a step whose profile names
+// NoAnswerType is the error of a direct call on a step whose profile names
 // no answer type.
-func noAnswerType(p prompts.Prompt) error {
+func NoAnswerType(p prompts.Prompt) error {
 	return fmt.Errorf("step %s: its profile names no answer type", p.Step())
 }
 
@@ -372,7 +372,7 @@ const thinkingLow = "low"
 func (m *SupervisorModel) chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (answered, error) {
 	tool, ok := p.Answer()
 	if !ok {
-		return answered{}, noAnswerType(p)
+		return answered{}, NoAnswerType(p)
 	}
 	return m.answer(ctx, taskID, alias, timeout, p, tool, p.AnswerType(), input)
 }

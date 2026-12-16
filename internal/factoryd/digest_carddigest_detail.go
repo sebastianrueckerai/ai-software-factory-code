@@ -220,8 +220,8 @@ func (r *digest) askDetail(ctx context.Context, b *strings.Builder, s DigestStep
 // the card's rows, a monitor's ask before it among them).
 func askAnswer(rows []kernel.Event, i int) string {
 	ask, events := rows[i], rows[i+1:]
-	revision, _ := toInt(ask.Detail["revision"])
-	index, _ := toInt(ask.Detail["index"])
+	revision, _ := ToInt(ask.Detail["revision"])
+	index, _ := ToInt(ask.Detail["index"])
 	ends := caseEnds(ask, rows)
 	for _, e := range events {
 		if e.Kind == kernel.EventQuestionAsked {
@@ -237,8 +237,8 @@ func askAnswer(rows []kernel.Event, i int) string {
 		answer := func() string {
 			return fmt.Sprintf("Answer by %s: %s", e.Actor, cmp.Or(word("answer"), word("decision"), "answered"))
 		}
-		rev, _ := toInt(e.Detail["revision"])
-		idx, _ := toInt(e.Detail["index"])
+		rev, _ := ToInt(e.Detail["revision"])
+		idx, _ := ToInt(e.Detail["index"])
 		switch {
 		case revision > 0 && e.Kind == kernel.EventPlanQuestionAnswered && rev == revision && idx == index:
 			return answer()

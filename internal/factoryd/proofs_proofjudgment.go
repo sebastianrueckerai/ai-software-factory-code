@@ -125,8 +125,8 @@ type judgedProof struct {
 // criterion's id, a hold-out by its entry id.
 func proofEntry(pp PlanProof) string { return storedProof(pp).ID }
 
-// judgmentInput is plan p's judgment input over rows.
-func judgmentInput(p Plan, rows []PlanProof) proofJudgmentInput {
+// JudgmentInput is plan p's judgment input over rows.
+func JudgmentInput(p Plan, rows []PlanProof) proofJudgmentInput {
 	in := proofJudgmentInput{Spec: p.Spec, Outline: p.Outline, Cards: []judgedCard{}, Proofs: []judgedProof{}}
 	for _, c := range p.Cards {
 		in.Cards = append(in.Cards, judgedCard{c.Key, c.Title, c.Summary, c.Brief, c.Directories})
@@ -169,7 +169,7 @@ func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) error {
 	rows = slices.DeleteFunc(rows, func(pp PlanProof) bool { return pp.State != ProofStored })
 	unjudged := slices.DeleteFunc(slices.Clone(rows), func(pp PlanProof) bool { return pp.Judgment != "" })
 	if alias := r.callModel(plan, policy.PurposeReview); len(unjudged) > 0 && alias != "" {
-		answer, err := r.askJudgment(ctx, plan, p, unjudged, alias)
+		answer, err := r.AskJudgment(ctx, plan, p, unjudged, alias)
 		if err != nil {
 			fileAnswerRepair(ctx, r.store, plan, err, "the plan's stored proofs go unjudged")
 			r.record(ctx, plan.ID, "proofs_not_judged", map[string]any{"reason": err.Error()})
@@ -213,14 +213,14 @@ func judgedRevision(e kernel.Event) int {
 	return 0
 }
 
-// askJudgment is the one model call: plan p's spec, outline and cards and
+// AskJudgment is the one model call: plan p's spec, outline and cards and
 // rows in, on alias, each row's judgment out.
-func (r *proofs) askJudgment(ctx context.Context, plan kernel.Task, p Plan, rows []PlanProof, alias string) (ProofJudgmentAnswer, error) {
+func (r *proofs) AskJudgment(ctx context.Context, plan kernel.Task, p Plan, rows []PlanProof, alias string) (ProofJudgmentAnswer, error) {
 	system, err := prompts.Build("proof-judgment", "")
 	if err != nil {
 		return ProofJudgmentAnswer{}, err
 	}
-	answer, _, err := ChatAnswer[ProofJudgmentAnswer](ctx, r.supervisor, plan.ID, alias, r.cfg.Policy().Document.Limits.SupervisorTimeout, system, judgmentInput(p, rows))
+	answer, _, err := ChatAnswer[ProofJudgmentAnswer](ctx, r.supervisor, plan.ID, alias, r.cfg.Policy().Document.Limits.SupervisorTimeout, system, JudgmentInput(p, rows))
 	return answer, err
 }
 

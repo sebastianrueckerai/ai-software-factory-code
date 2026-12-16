@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 )
 
 // The sweep owns the map's directory: pages and raw twins the registry
@@ -48,7 +48,7 @@ func TestPinnedOpencodeIsTheSandboxs(t *testing.T) {
 	if m == nil {
 		t.Fatal("Dockerfile.sandbox sets no ARG OPENCODE_VERSION=v<version>")
 	}
-	if want := "opencode " + string(m[1]); factoryd.AgentDocOpencodeVersion != want {
-		t.Errorf("AgentDocOpencodeVersion = %q, the sandbox runs %q", factoryd.AgentDocOpencodeVersion, want)
+	if want := "opencode " + string(m[1]); capture.OpencodeVersion != want {
+		t.Errorf("OpencodeVersion = %q, the sandbox runs %q", capture.OpencodeVersion, want)
 	}
 }

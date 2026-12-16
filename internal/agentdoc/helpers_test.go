@@ -8,16 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 )
-
-func objectStore(t *testing.T) *objects.S3 {
-	t.Helper()
-	o := objectstest.New(t)
-	return &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey}
-}
 
 // runPlugin runs driver under node with the baked plugin and args, env on top of the
 // environment, and decodes the line it prints into out.
@@ -28,7 +20,7 @@ func runPlugin(t *testing.T, plugin, driver string, out any, env []string, args 
 		t.Skip("no node")
 	}
 	bake := t.TempDir()
-	if err := factoryd.AgentDocBake(filepath.Join("..", ".."), bake); err != nil {
+	if err := agentdoc.Bake(filepath.Join("..", ".."), bake); err != nil {
 		t.Fatal(err)
 	}
 	script := filepath.Join(t.TempDir(), "driver.mjs")

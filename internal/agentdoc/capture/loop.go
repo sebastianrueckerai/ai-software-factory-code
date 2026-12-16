@@ -1,4 +1,4 @@
-package factoryd
+package capture
 
 import (
 	"bytes"
@@ -15,11 +15,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"testing/fstest"
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -37,16 +37,16 @@ import (
 // each mode's session really reads, and the capture drives the real
 // opencode loop on it.
 
-// AgentDocLoopIDs are the loop's six modes.
-func AgentDocLoopIDs() []string {
+// LoopIDs are the loop's six modes.
+func LoopIDs() []string {
 	return []string{"coding", "screening", "repo-map", "planner", "prover", "message-responder"}
 }
 
-// AgentDocOpencodeVersion names the pinned harness the loop's captures
+// OpencodeVersion names the pinned harness the loop's captures
 // ran on; it is the provenance of every wire part that is opencode's own.
 // It is upstream-files.txt's opencode line, the harness the sandbox image
 // runs.
-var AgentDocOpencodeVersion = "opencode " + strings.TrimPrefix(pins.FileOf("opencode").Version, "v")
+var OpencodeVersion = "opencode " + strings.TrimPrefix(pins.FileOf("opencode").Version, "v")
 
 // agentDocLoopRepo is the fixture task's repository: a project that is
 // no factory repository — no source names one — and says so, so the
@@ -56,17 +56,6 @@ const agentDocLoopRepo = "fixture/project"
 // agentDocLoopTag is the markers' tag the captures script; a scripted tag
 // is what makes the loop's user turn locatable at all.
 const agentDocLoopTag = "agentdoc1"
-
-// agentDocLoopAgents is the fixture repository's AGENTS.md: the rules the
-// harness reads off the working tree into the system prompt. Fixture
-// words, read the way the real ones are.
-const agentDocLoopAgents = `Rules of this repository:
-
-- Go code is formatted with gofmt and vetted with go vet; a change that
-  fails either is not done.
-- Every behaviour change carries a test that failed first.
-- Keep commits small; the factory pushes them as they are.
-`
 
 // agentDocLoopClass is the policy class the mode's session runs as.
 func agentDocLoopClass(id string) string {
@@ -81,14 +70,6 @@ func agentDocLoopClass(id string) string {
 	return "coder"
 }
 
-// agentDocLoopMap is the repository map the map step's session starts
-// from: the worker's map of the fixture repository's root.
-var agentDocLoopMap = worker.RepoMap(fstest.MapFS{
-	"AGENTS.md":           {Data: []byte(agentDocLoopAgents)},
-	"go.mod":              {Data: []byte("module fixture.example/project\n")},
-	"internal/store/a.go": {Data: []byte("// Package store keeps the counter's rows.\npackage store\n")},
-}, []string{"."})
-
 // agentDocLoopPosters is the fixture issue's 21 author answers as the
 // worker's environment carries them: the real envFit cap keeps the newest
 // 20 and leaves the note the brief says — the LEFT_OUT state, produced by
@@ -98,12 +79,12 @@ func agentDocLoopPosters() (kept []string, notes []string) {
 	for i := range answers {
 		answers[i] = fmt.Sprintf("answer %d: the counter skips the rows the nightly job requeues; the log's last line names them", i+1)
 	}
-	var f envFit
-	raw := f.list("POSTER_INFO", answers, maxCarriedAnswers, true, "oldest", "answers of the issue's author")
+	var f factoryd.EnvFit
+	raw := f.List("POSTER_INFO", answers, factoryd.MaxCarriedAnswers, true, "oldest", "answers of the issue's author")
 	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
 		panic(err) // f.list's own marshal always parses
 	}
-	return kept, f.notes
+	return kept, f.Notes
 }
 
 // agentDocLoopBrief is the fixture task's brief as the mode's session
@@ -118,17 +99,17 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	case "message-responder":
 		b.Step = "coding"
 	case "planner":
-		b.Step = stepPlanReplan
+		b.Step = factoryd.StepPlanReplan
 	}
 	b.IssueURL = "https://git.example/owner/name/issues/7"
 	b.Repository = agentDocLoopRepo
 	b.Tools = prompts.Offered(b.Step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
 	b.PosterInfo, b.LeftOut = agentDocLoopPosters()
 	if id == "coding" || id == "message-responder" {
-		b.Facts = SessionFacts{BudgetEUR: 5, SpentEUR: 1.25, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 97 * time.Minute,
-			Attempt: 2, Sessions: 3, LineBound: EffectiveLineBound(v.Document, kernel.TaskUsage{})}.Line()
+		b.Facts = factoryd.SessionFacts{BudgetEUR: 5, SpentEUR: 1.25, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 97 * time.Minute,
+			Attempt: 2, Sessions: 3, LineBound: factoryd.EffectiveLineBound(v.Document, kernel.TaskUsage{})}.Line()
 	} else {
-		b.Facts = SessionFacts{BudgetEUR: 5, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 29 * time.Minute}.Line()
+		b.Facts = factoryd.SessionFacts{BudgetEUR: 5, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 29 * time.Minute}.Line()
 	}
 	switch id {
 	case "coding":
@@ -136,12 +117,12 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	case "screening":
 		b.ReportMode = true
 	case "repo-map":
-		b.ReportMode, b.Map = true, agentDocLoopMap
+		b.ReportMode, b.Map = true, factoryd.SampleRepoMap
 	case "planner":
-		b.ReportMode, b.Report = true, planGuide(stepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
+		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "prover":
-		b.ReportMode, b.Report = true, proverGuide(agentDocPlan(), []PlanProof{{Idx: 1, ID: "h1", Origin: ProofOriginHoldout,
-			Claim: "The counter counts a row the query skips twice.", Inputs: "a table with two skipped rows", Expected: "a count of 2", State: ProofOkayed}}, nil)
+		b.ReportMode, b.Report = true, factoryd.ProverGuide(factoryd.SamplePlan(), []factoryd.PlanProof{{Idx: 1, ID: "h1", Origin: factoryd.ProofOriginHoldout,
+			Claim: "The counter counts a row the query skips twice.", Inputs: "a table with two skipped rows", Expected: "a count of 2", State: factoryd.ProofOkayed}}, nil)
 	}
 	return b
 }
@@ -177,8 +158,8 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 		guide = worker.CodingFacts(b)
 	} else {
 		symbol = map[string]string{
-			"planner": "planGuide",
-			"prover":  "proverGuide",
+			"planner": "PlanGuide",
+			"prover":  "ProverGuide",
 		}[id]
 	}
 	s := []agentdoc.Span{}
@@ -248,14 +229,14 @@ const agentDocLoopMessageText = "The counter fix reads well. Carry the skipped-r
 // over it, as the session reads it the first time — the runner's own
 // composer, fixture words.
 func agentDocLoopMessage() (prompts.Prompt, []agentdoc.Span, error) {
-	p, err := prompts.Build("message-responder-human", sessionMessage("fixture-writer", agentDocLoopMessageText))
+	p, err := prompts.Build("message-responder-human", factoryd.SessionMessage("fixture-writer", agentDocLoopMessageText))
 	if err != nil {
 		return p, nil, err
 	}
 	return p, []agentdoc.Span{
 		{Name: "the chat form", Symbol: "prompts.Build", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: p.Standing() + "\n\n"},
-		{Name: "the speaker", Symbol: "sessionMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the speaker", Symbol: "SessionMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: strings.TrimSuffix(p.Facts(), agentDocLoopMessageText)},
 		{Name: "the writer's message", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocLoopMessageText},
 	}, nil
@@ -275,7 +256,7 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 			continue
 		}
 		sys := loopText(m)
-		i := strings.Index(sys, agentDocLoopAgents)
+		i := strings.Index(sys, factoryd.SampleAgentsMD)
 		switch {
 		case agents && i < 0:
 			return nil, errors.New("the system prompt holds no AGENTS.md")
@@ -290,22 +271,22 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 			return nil, errors.New("the system prompt holds no standing text of the session's step")
 		}
 		if lead := pre[:j]; lead != "" {
-			spans = append(spans, agentdoc.Span{Name: "the harness's lead", Symbol: AgentDocOpencodeVersion,
+			spans = append(spans, agentdoc.Span{Name: "the harness's lead", Symbol: OpencodeVersion,
 				Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: lead})
 		}
 		spans = append(spans, agentdoc.Span{Name: "the profile's texts", Symbol: "prompts.Build",
 			Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: standing})
 		if env := pre[j+len(standing):]; env != "" {
-			spans = append(spans, agentdoc.Span{Name: "the harness's environment", Symbol: AgentDocOpencodeVersion,
+			spans = append(spans, agentdoc.Span{Name: "the harness's environment", Symbol: OpencodeVersion,
 				Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: env})
 		}
 		if !agents {
 			continue
 		}
 		spans = append(spans, agentdoc.Span{Name: "AGENTS.md", Symbol: "AGENTS.md",
-			Kind: agentdoc.KindFile, Place: agentdoc.PlaceSystem, PerCard: true, Text: agentDocLoopAgents})
-		if tail := sys[i+len(agentDocLoopAgents):]; tail != "" {
-			spans = append(spans, agentdoc.Span{Name: "the harness tail", Symbol: AgentDocOpencodeVersion,
+			Kind: agentdoc.KindFile, Place: agentdoc.PlaceSystem, PerCard: true, Text: factoryd.SampleAgentsMD})
+		if tail := sys[i+len(factoryd.SampleAgentsMD):]; tail != "" {
+			spans = append(spans, agentdoc.Span{Name: "the harness tail", Symbol: OpencodeVersion,
 				Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: tail})
 		}
 	}
@@ -328,7 +309,7 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 		}
 	}
 	for _, t := range b.Tools {
-		sp := agentdoc.Span{Name: "tool " + t.Name, Symbol: AgentDocOpencodeVersion,
+		sp := agentdoc.Span{Name: "tool " + t.Name, Symbol: OpencodeVersion,
 			Kind: agentdoc.KindHarness, Place: agentdoc.PlaceTools, Text: string(t.Raw)}
 		if strings.HasPrefix(t.Name, "factory-tools_") {
 			sp.Symbol, sp.Kind = "gateway.Server.toolServer", agentdoc.KindGateway
@@ -508,30 +489,6 @@ func agentDocLoopEnv(bake string) (func(), error) {
 	}, nil
 }
 
-// AgentDocBake fills dir as the sandbox image bakes
-// /opt/opencode-home/.config/opencode: the plugins of the repository at
-// root and the built-in tools' texts. When OPENCODE_BAKE names a baked
-// home, its installed npm packages come along, so opencode skips its
-// install of about a minute at start. The packages are pinned by
-// opencode's version, not by the commit, so a baked home of another
-// commit serves.
-func AgentDocBake(root, dir string) error {
-	if from := os.Getenv("OPENCODE_BAKE"); from != "" {
-		if err := os.CopyFS(dir, os.DirFS(from)); err != nil {
-			return err
-		}
-		for _, d := range []string{"plugins", "tool-text"} {
-			if err := os.RemoveAll(filepath.Join(dir, d)); err != nil {
-				return err
-			}
-		}
-	}
-	if err := os.CopyFS(filepath.Join(dir, "plugins"), os.DirFS(filepath.Join(root, "opencode-plugin", "plugins"))); err != nil {
-		return err
-	}
-	return os.CopyFS(filepath.Join(dir, "tool-text"), os.DirFS(filepath.Join(root, "internal", "prompts", "tools")))
-}
-
 // agentDocLoopSessionModel is the model the mode's session runs on, as the
 // runner picks it: the plan session starts on the stronger rung and the
 // others on the cheap one, and the class's session_model under the policy
@@ -550,7 +507,7 @@ func agentDocLoopSessionModel(id string, v policy.Version) string {
 	if v.Document.Classes[class].Session == policy.SessionCode {
 		return base
 	}
-	return sessionModel(v.Document, kernel.Task{RequiredCapabilities: []string{class}}, base)
+	return factoryd.SessionModel(v.Document, kernel.Task{RequiredCapabilities: []string{class}}, base)
 }
 
 // loopDayLine is the harness's environment-block line that carries the
@@ -583,23 +540,23 @@ func agentDocLoopMux(model *agentDocLoopModel, v policy.Version, id string) *htt
 	return mux
 }
 
-// AgentDocLoop captures one loop mode's chosen request from the wire: the
+// Loop captures one loop mode's chosen request from the wire: the
 // pinned opencode binary runs the real session assembly — the brief, the
 // identity proxy, the gateway's MCP tool list — against the scripted
 // model above, and the capture comes back with the builders' spans plus
 // the wire parts read out of the recorded body. The responder's page is
 // the call after the writer's message; every other mode's is the first.
 // bake is the opencode config directory the session's home starts with.
-func AgentDocLoop(ctx context.Context, id, bin, bake string, v policy.Version) ([]agentdoc.Span, agentdoc.Recorded, error) {
+func Loop(ctx context.Context, id, bin, bake string, v policy.Version) ([]agentdoc.Span, agentdoc.Recorded, error) {
 	mode := id
-	if !slices.Contains(AgentDocLoopIDs(), mode) {
+	if !slices.Contains(LoopIDs(), mode) {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no loop mode %q", id)
 	}
 	var push func() (prompts.Prompt, []agentdoc.Span, error)
 	if mode == "message-responder" {
 		push = agentDocLoopMessage
 	}
-	spans, rec, err := agentDocLoopRun(ctx, mode, bin, bake, v, agentDocLoopBrief(mode, v), agentDocLoopAgents, push)
+	spans, rec, err := agentDocLoopRun(ctx, mode, bin, bake, v, agentDocLoopBrief(mode, v), factoryd.SampleAgentsMD, push)
 	if err != nil || push == nil {
 		return spans, rec, err
 	}
@@ -692,7 +649,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	case "message-responder":
 		step = "coding"
 	case "planner":
-		step = stepPlanSpec
+		step = factoryd.StepPlanSpec
 	}
 	b := worker.InboundBrief(harness.TaskBrief{
 		Step:           step,
@@ -713,7 +670,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	b.Tools = prompts.Offered(step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
 	switch id {
 	case "planner":
-		b.ReportMode, b.Report = true, planGuide(stepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
+		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "screening":
 		b.ReportMode = true
 	}
@@ -732,12 +689,12 @@ func agentDocGuidanceMessage(guidance string) (prompts.Prompt, []agentdoc.Span, 
 		Place: agentdoc.PlaceUser, PerCard: true, Text: guidance}}, nil
 }
 
-// AgentDocLoopMoment captures one moment of a loop agent's session from a
+// LoopMoment captures one moment of a loop agent's session from a
 // real card: the brief the card's session reads, and — for a moment with
 // a pushed step — the request after the push, the call the wire records.
 // No LLM runs: the scripted model answers, the pinned binary drives.
-func AgentDocLoopMoment(ctx context.Context, id, moment, pushed, bin, bake string, v policy.Version, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
-	if !slices.Contains(AgentDocLoopIDs(), id) {
+func LoopMoment(ctx context.Context, id, moment, pushed, bin, bake string, v policy.Version, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
+	if !slices.Contains(LoopIDs(), id) {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no loop mode %q", id)
 	}
 	var push func() (prompts.Prompt, []agentdoc.Span, error)

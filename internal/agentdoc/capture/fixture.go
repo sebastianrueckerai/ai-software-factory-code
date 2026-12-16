@@ -1,4 +1,4 @@
-package factoryd
+package capture
 
 import (
 	"bytes"
@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // Fixture is one card's recorded life as the replay tests read it: what
@@ -147,14 +149,14 @@ type FixtureFailedTest struct {
 // before cases; Source and Reason are the row's, with which a hand
 // classifies such an ask.
 type FixtureAsk struct {
-	AtS            int64            `json:"at_s"`
-	CaseKind       string           `json:"case_kind"`
-	Source         string           `json:"source"`
-	Reason         string           `json:"reason"`
-	Ask            string           `json:"ask"`
-	Why            string           `json:"why"`
-	Recommendation string           `json:"recommendation"`
-	Choices        []QuestionChoice `json:"choices,omitempty"`
+	AtS            int64                     `json:"at_s"`
+	CaseKind       string                    `json:"case_kind"`
+	Source         string                    `json:"source"`
+	Reason         string                    `json:"reason"`
+	Ask            string                    `json:"ask"`
+	Why            string                    `json:"why"`
+	Recommendation string                    `json:"recommendation"`
+	Choices        []factoryd.QuestionChoice `json:"choices,omitempty"`
 }
 
 // FixtureAnswer is an answer to one of the card's asks: At is the offset
@@ -211,8 +213,8 @@ type FixtureScript struct {
 
 // FixtureRung1Answer is rung 1's answer on a case of CaseKind.
 type FixtureRung1Answer struct {
-	CaseKind string     `json:"case_kind"`
-	Answer   RungAnswer `json:"answer"`
+	CaseKind string              `json:"case_kind"`
+	Answer   factoryd.RungAnswer `json:"answer"`
 }
 
 // FixtureRung2Answer is rung 2's answer on a case of CaseKind.

@@ -1,4 +1,4 @@
-package agentdoc_test
+package engine_test
 
 import (
 	"context"

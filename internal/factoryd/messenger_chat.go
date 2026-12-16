@@ -1384,7 +1384,7 @@ func (s *messengerStore) AttachAnalysis(ctx context.Context, taskID, found, reco
 	}
 	var ask, newest, plan *kernel.Event
 	var newestState PokeSettle
-	revision := func(e *kernel.Event) int { n, _ := toInt(e.Detail["revision"]); return n }
+	revision := func(e *kernel.Event) int { n, _ := ToInt(e.Detail["revision"]); return n }
 	for i := range events { // newest first
 		e := &events[i]
 		if e.Kind != kernel.EventQuestionAsked || e.Detail["case_kind"] == string(CaseMonitorFlag) {

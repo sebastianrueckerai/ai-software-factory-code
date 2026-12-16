@@ -137,9 +137,9 @@ type DigestRef struct{ Session, Comment, Case, Event, Step string }
 // with what it points at.
 type DigestFlag struct{ Name, Detail string }
 
-// cardDigestEvents bounds the event rows a digest reads, far above what
+// CardDigestEvents bounds the event rows a digest reads, far above what
 // one card's life writes.
-const cardDigestEvents = 5000
+const CardDigestEvents = 5000
 
 // CardDigest builds task taskID's digest; ErrNotFound when there is no
 // such task. A card with no timeline object digests from its rows alone.
@@ -199,7 +199,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return cardRows{}, fmt.Errorf("task %s: %w", taskID, kernel.ErrNotFound)
 	}
 	rows := cardRows{task: t}
-	if rows.events, err = r.store.TaskEvents(ctx, taskID, cardDigestEvents); err != nil {
+	if rows.events, err = r.store.TaskEvents(ctx, taskID, CardDigestEvents); err != nil {
 		return cardRows{}, err
 	}
 	if slotWaiter(t) {
@@ -439,7 +439,7 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 	status := ""
 	for _, e := range events {
 		word := func(k string) string { s, _ := e.Detail[k].(string); return s }
-		number := func(k string) int { n, _ := toInt(e.Detail[k]); return n }
+		number := func(k string) int { n, _ := ToInt(e.Detail[k]); return n }
 		amount, _ := e.Detail["amount_eur"].(float64)
 		s := DigestStep{At: e.At, Actor: eventActor(e), Ref: DigestRef{Event: strconv.FormatInt(e.ID, 10)}}
 		comment := number("comment")
@@ -483,7 +483,7 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 			into, _ := e.Detail["into"].([]any)
 			issues := make([]string, len(into))
 			for i, n := range into {
-				v, _ := toInt(n)
+				v, _ := ToInt(n)
 				issues[i] = fmt.Sprintf("#%d", v)
 			}
 			s.Kind, s.Outcome = "cut", fmt.Sprintf("revision %d into %s at session %d", number("revision"), strings.Join(issues, ", "), number("session"))
@@ -591,7 +591,7 @@ func helperResult(h kernel.Task) string {
 func openedStep(s DigestStep, e kernel.Event) DigestStep {
 	word := func(k string) string { v, _ := e.Detail[k].(string); return v }
 	outcome := word("outcome")
-	if outcome == proofFailed {
+	if outcome == ProofFailed {
 		outcome = "red"
 	}
 	s.Kind, s.Actor = "opened", "gate"
@@ -738,10 +738,10 @@ func factoryClosedReason(c Case) string {
 // the time it was asked, as a plan question's or a human card's ask, which
 // have no comment.
 func askCaseIndex(t kernel.Task, e kernel.Event, cases []Case) int {
-	if id, _ := toInt(e.Detail["case_id"]); id > 0 {
+	if id, _ := ToInt(e.Detail["case_id"]); id > 0 {
 		return slices.IndexFunc(cases, func(c Case) bool { return c.ID == int64(id) })
 	}
-	if comment, _ := toInt(e.Detail["comment"]); comment > 0 {
+	if comment, _ := ToInt(e.Detail["comment"]); comment > 0 {
 		return slices.IndexFunc(cases, func(c Case) bool { return c.CommentID == int64(comment) })
 	}
 	want, err := CaseFromAsk(t, e, "")

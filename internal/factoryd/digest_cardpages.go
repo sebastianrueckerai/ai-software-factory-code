@@ -507,7 +507,7 @@ func PlanCase(c Case) bool { return c.Kind == CasePlanQuestion || c.Kind == Case
 
 // FactInt is case c's fact key as a number, 0 for none.
 func FactInt(c Case, key string) int {
-	n, _ := toInt(c.Facts[key])
+	n, _ := ToInt(c.Facts[key])
 	return n
 }
 

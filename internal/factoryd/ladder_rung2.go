@@ -48,7 +48,7 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, e
 	}
 	text = r.statementOf(c, f, DigestText(r.Scrub, d, derr), steps, 2, choices)
 	if planAsk(c) {
-		revision, _ := toInt(c.Facts["revision"])
+		revision, _ := ToInt(c.Facts["revision"])
 		off, err := RevisionTakesOffMain(ctx, r.store, t.ID, revision)
 		if err != nil {
 			return "", err

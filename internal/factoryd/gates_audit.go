@@ -73,8 +73,9 @@ func (f AuditFinding) Text() string {
 	return f.Item + " at " + f.File
 }
 
+// AuditNoVerdict is the finding an audit that gave no verdict stands on.
 const (
-	auditNoVerdict     = "the audit gave no verdict"
+	AuditNoVerdict     = "the audit gave no verdict"
 	auditNotSwitchedOn = "the project does not switch the audit on"
 	auditListFull      = "the audit model listed its maximum; more may stand"
 	maxPreCheck        = 50
@@ -90,10 +91,10 @@ const auditPartFacts = "part names the part you read."
 // answer's item description (AuditAnswerFinding).
 var auditItems = []string{"secrets", "network egress", "RBAC and ServiceAccounts", "policy and workflow files", "migrations", "sandbox contract"}
 
-// auditInput is the call on the diff's first part, a diff of one part's
+// AuditInput is the call on the diff's first part, a diff of one part's
 // only call: it alone carries the pull request and the whole diff's
 // concurrency summary.
-type auditInput struct {
+type AuditInput struct {
 	Repository  string `json:"repository"`
 	PR          int64  `json:"pull_request"`
 	Commit      string `json:"head"`
@@ -166,7 +167,7 @@ func (r *gates) auditConfirmations(ctx context.Context, taskID string) (map[stri
 // for a project that switches it on under the task's pinned version: a
 // deterministic scan of the added lines for secret shapes, then the audit
 // model the policy names for the task's class, through the gateway on the
-// task's account, one call for each part of the diff (callAll runs them in
+// task's account, one call for each part of the diff (CallAll runs them in
 // parallel), a file larger than a part cut by hunks, the first with the
 // concurrency summary of the whole diff. An answer without a verdict is a
 // finding, and a refused or failed call one for its reason that names its
@@ -204,7 +205,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 	}
 	res := AuditResult{Model: r.callModel(t, policy.PurposeAudit), Confirmed: confirmed}
 	noVerdict := func(why string) {
-		res.Findings = append(res.Findings, AuditFinding{Item: auditNoVerdict, Why: why})
+		res.Findings = append(res.Findings, AuditFinding{Item: AuditNoVerdict, Why: why})
 	}
 	prFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr.Number)
 	// the head is checked after the read, which goes by the pull request's
@@ -257,29 +258,29 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 	for _, f := range prFiles {
 		paths[f.Path], paths[f.OldPath] = true, f.OldPath != ""
 	}
-	parts := diffParts(prFiles, reviewDiffMax)
-	first := auditInput{Repository: t.Repository, PR: pr.Number, Commit: commit, Concurrency: concurrencyBlock(concurrencySites(prFiles))}
+	parts := DiffParts(prFiles, ReviewDiffMax)
+	first := AuditInput{Repository: t.Repository, PR: pr.Number, Commit: commit, Concurrency: ConcurrencyBlock(ConcurrencySites(prFiles))}
 	if len(parts) > 1 {
 		first.Part = partLabel(parts, 0, len(prFiles))
 	}
-	firstPrompt, err := prompts.Build("security-audit", auditFacts{})
+	firstPrompt, err := prompts.Build("security-audit", AuditFacts{})
 	if err != nil {
 		return AuditResult{}, err
 	}
-	partPrompt, err := prompts.Build("security-audit-part", auditFacts{Part: true})
+	partPrompt, err := prompts.Build("security-audit-part", AuditFacts{Part: true})
 	if err != nil {
 		return AuditResult{}, err
 	}
-	calls := make([]reviewCall, len(parts))
+	calls := make([]ReviewCall, len(parts))
 	for i, part := range parts {
-		calls[i] = reviewCall{Label: fmt.Sprintf("part %d of %d", i+1, len(parts)), Prompt: firstPrompt, Input: func() any {
+		calls[i] = ReviewCall{Label: fmt.Sprintf("part %d of %d", i+1, len(parts)), Prompt: firstPrompt, Input: func() any {
 			in := first
-			in.Diff = joinFiles(part)
+			in.Diff = JoinFiles(part)
 			return in
 		}}
 		if i > 0 {
 			calls[i].Prompt, calls[i].Input = partPrompt, func() any {
-				return auditPartInput{Diff: joinFiles(part), Part: partLabel(parts, i, len(prFiles))}
+				return auditPartInput{Diff: JoinFiles(part), Part: partLabel(parts, i, len(prFiles))}
 			}
 		}
 	}
@@ -290,7 +291,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 		stopBeats()
 		return r.recordAudit(ctx, t, pr, commit, round, gates.Beside, res, scrub)
 	}
-	results, err := r.callAll(ctx, t.ID, res.Model, v.Document.Limits.SupervisorTimeout, time.Time{}, calls)
+	results, err := r.CallAll(ctx, t.ID, res.Model, v.Document.Limits.SupervisorTimeout, time.Time{}, calls)
 	if err != nil {
 		return AuditResult{}, err
 	}
@@ -466,7 +467,7 @@ func diffPath(file string, paths map[string]bool) string {
 // writes the row the identity keeps single.
 func (r *gates) auditFact(ctx context.Context, t kernel.Task, pr PullRequest, commit string, round int, res AuditResult) error {
 	detail := map[string]any{"pr": pr.Number, "commit": commit, "model": policy.AliasOf(res.Model), "ran": true, "verdict": res.Verdict}
-	if i := slices.IndexFunc(res.Findings, func(f AuditFinding) bool { return f.Item == auditNoVerdict }); i >= 0 {
+	if i := slices.IndexFunc(res.Findings, func(f AuditFinding) bool { return f.Item == AuditNoVerdict }); i >= 0 {
 		detail["ran"], detail["verdict"], detail["reason"] = false, "", textutil.Truncate(res.Findings[i].Why, metrics.MaxFactReason)
 	}
 	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventGateAudit,

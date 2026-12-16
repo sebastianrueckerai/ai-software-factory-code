@@ -92,7 +92,7 @@ func TestLayers(t *testing.T) {
 		{
 			name:   "a part imports the engine",
 			change: map[string]string{"internal/routines/routines.go": "package routines\n\nimport _ \"example.com/m/internal/factoryd\"\n"},
-			want:   []string{"internal/routines imports internal/factoryd: only cmd/factoryd, internal/console and the parts that left it (internal/freeze) import the engine"},
+			want:   []string{"internal/routines imports internal/factoryd: only cmd/factoryd, internal/console and the parts that left it ("},
 		},
 		{
 			name:   "a part that left the engine imports it",

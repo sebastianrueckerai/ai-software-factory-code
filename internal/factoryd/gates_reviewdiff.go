@@ -29,10 +29,10 @@ func packFiles(files []forge.FileDiff, limit int) (chunks [][]forge.FileDiff) {
 	return chunks
 }
 
-// diffParts cuts the files larger than limit (cutFile) and packs the
+// DiffParts cuts the files larger than limit (cutFile) and packs the
 // result into parts of at most limit bytes, one model call each, at least
 // one part: no files are one empty part.
-func diffParts(files []forge.FileDiff, limit int) [][]forge.FileDiff {
+func DiffParts(files []forge.FileDiff, limit int) [][]forge.FileDiff {
 	var cut []forge.FileDiff
 	for _, f := range files {
 		cut = append(cut, cutFile(f, limit)...)
@@ -436,7 +436,8 @@ func diffBytes(files []forge.FileDiff) int {
 	return n
 }
 
-func joinFiles(files []forge.FileDiff) string {
+// JoinFiles is files' diff texts as one diff.
+func JoinFiles(files []forge.FileDiff) string {
 	var b strings.Builder
 	for _, f := range files {
 		b.WriteString(f.Text)
@@ -472,9 +473,9 @@ const (
 
 const concurrencyHead = "every goroutine, channel, lock, select and atomic the diff adds, with file and line:"
 
-// concurrencySites are the diff's added lines of each kind, at most one
+// ConcurrencySites are the diff's added lines of each kind, at most one
 // site per line, in the new files' lines.
-func concurrencySites(files []forge.FileDiff) []site {
+func ConcurrencySites(files []forge.FileDiff) []site {
 	var out []site
 	for _, f := range files {
 		redact.Added(f.Text, func(file string, line int, text string) {
@@ -489,9 +490,9 @@ func concurrencySites(files []forge.FileDiff) []site {
 	return out
 }
 
-// concurrencyBlock renders sites one per line, at most maxListLines, under
+// ConcurrencyBlock renders sites one per line, at most maxListLines, under
 // a line that says what they are.
-func concurrencyBlock(sites []site) string {
+func ConcurrencyBlock(sites []site) string {
 	if len(sites) == 0 {
 		return "none"
 	}

@@ -146,7 +146,7 @@ func (e *noChatModelError) Error() string {
 func labelField(p prompts.Prompt, choices []gateway.Choice) (field string, boolean bool, err error) {
 	tool, ok := p.Answer()
 	if !ok {
-		return "", false, noAnswerType(p)
+		return "", false, NoAnswerType(p)
 	}
 	props, _ := tool.Parameters["properties"].(map[string]any)
 	if len(props) != 1 {

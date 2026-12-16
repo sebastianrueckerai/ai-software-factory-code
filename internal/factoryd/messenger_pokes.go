@@ -283,7 +283,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 			// the factory answered the ask as it asked it: no one is needed
 			return m, false
 		}
-		if revision, _ := toInt(e.Detail["revision"]); revision > 0 && str("case_kind") == "" || bl("held") {
+		if revision, _ := ToInt(e.Detail["revision"]); revision > 0 && str("case_kind") == "" || bl("held") {
 			// the planner's row or factoryd's own human card's: its case
 			// climbs, and its face's row asks
 			return m, false

@@ -15,22 +15,22 @@ import (
 // The planner's steps. The exploration step runs before each path's planner steps.
 const (
 	stepRepoMap      = "repo-map"
-	stepPlanSpec     = "planner-spec"
+	StepPlanSpec     = "planner-spec"
 	stepPlanCriteria = "planner-criteria"
 	stepPlanCards    = "planner-cards"
-	stepPlanReplan   = "planner-replan"
+	StepPlanReplan   = "planner-replan"
 	stepPlanRevert   = "planner-revert"
 )
 
 // plannerSteps are the planner's sessions, in the order of the first path.
-var plannerSteps = []string{stepPlanSpec, stepPlanCriteria, stepPlanCards, stepPlanReplan, stepPlanRevert}
+var plannerSteps = []string{StepPlanSpec, stepPlanCriteria, stepPlanCards, StepPlanReplan, stepPlanRevert}
 
 // plannerTools is the filing tool of each planner step.
 var plannerTools = map[string]string{
-	stepPlanSpec:     policy.ToolFileSpec,
+	StepPlanSpec:     policy.ToolFileSpec,
 	stepPlanCriteria: policy.ToolFileCriteria,
 	stepPlanCards:    policy.ToolFileCards,
-	stepPlanReplan:   policy.ToolFileReplan,
+	StepPlanReplan:   policy.ToolFileReplan,
 	stepPlanRevert:   policy.ToolFileRevert,
 }
 
@@ -53,13 +53,13 @@ func plannerStepOf(tool string) (string, bool) {
 func PlanStepsFor(last *Plan, step ReplanStep, pending bool) []string {
 	switch {
 	case last == nil:
-		return []string{stepRepoMap, stepPlanSpec, stepPlanCriteria, stepPlanCards}
+		return []string{stepRepoMap, StepPlanSpec, stepPlanCriteria, stepPlanCards}
 	case pending && step.Origin == kernel.ReplanRound:
 		return []string{stepRepoMap, stepPlanCards}
 	case pending && step.OffMain:
-		return []string{stepPlanRevert, stepRepoMap, stepPlanReplan}
+		return []string{stepPlanRevert, stepRepoMap, StepPlanReplan}
 	}
-	return []string{stepRepoMap, stepPlanReplan}
+	return []string{stepRepoMap, StepPlanReplan}
 }
 
 // planPath is PlanStepsFor under shape: a shape without an integration
@@ -105,7 +105,7 @@ func specBody(s answers.SpecBody) *Spec {
 func (r *planning) partDoor(step string, part json.RawMessage, shape policy.PlanShape, st replanState) []string {
 	tool := plannerTools[step]
 	switch step {
-	case stepPlanSpec:
+	case StepPlanSpec:
 		var a answers.SpecAnswer
 		if found := decodeFiling(tool, part, &a); found != nil {
 			return found
@@ -138,7 +138,7 @@ func (r *planning) partDoor(step string, part json.RawMessage, shape policy.Plan
 			return found
 		}
 		return followUpFindings(tool, a.Cards)
-	case stepPlanReplan:
+	case StepPlanReplan:
 		var a answers.ReplanAnswer
 		if found := decodeFiling(tool, part, &a); found != nil {
 			return found
@@ -312,7 +312,7 @@ func assemblePlan(path []string, newest *Plan, parts map[string]json.RawMessage)
 			return Plan{}, fmt.Errorf("the %s part: %w", step, err)
 		}
 		switch step {
-		case stepPlanSpec:
+		case StepPlanSpec:
 			var a answers.SpecAnswer
 			if err := json.Unmarshal(raw, &a); err != nil {
 				return Plan{}, err
@@ -324,7 +324,7 @@ func assemblePlan(path []string, newest *Plan, parts map[string]json.RawMessage)
 		case stepPlanCards:
 			p.Outline, p.Cards = frag.Outline, frag.Cards
 			p.Questions = append(p.Questions, frag.Questions...)
-		case stepPlanReplan:
+		case StepPlanReplan:
 			var a answers.ReplanAnswer
 			if err := json.Unmarshal(raw, &a); err != nil {
 				return Plan{}, err
@@ -437,9 +437,9 @@ func (r *planning) earlierParts(ctx context.Context, taskID, step string) (strin
 	var before []string
 	switch step {
 	case stepPlanCriteria:
-		before = []string{stepPlanSpec}
+		before = []string{StepPlanSpec}
 	case stepPlanCards:
-		before = []string{stepPlanSpec, stepPlanCriteria}
+		before = []string{StepPlanSpec, stepPlanCriteria}
 	}
 	parts, err := r.heldParts(ctx, taskID)
 	if err != nil {

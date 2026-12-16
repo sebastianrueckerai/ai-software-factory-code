@@ -25,7 +25,7 @@ func TestUnknownNames(t *testing.T) {
 		{Symbol: "prompts.Build", Text: "Call `gates` and `file_proofs`. Give `decision`: `continue` or `hand_up`, a `verdict` in `verdicts`.\n" +
 			"Read `money_left` of `case` and `actor` of `steps`. Run `go test ./...` on `internal/x.go`.\n" +
 			"Write `handover` and `reason`, then `handover` again.\n> `wake` is an example."},
-		{Symbol: "factoryd.checkinStatement", Text: "`stranger`"},
+		{Symbol: "factoryd.CheckinStatement", Text: "`stranger`"},
 	}
 	got := agentdoc.UnknownNames(b, spans)
 	if want := []string{"handover", "reason"}; !slices.Equal(got, want) {

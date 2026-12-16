@@ -1,4 +1,4 @@
-package agentdoc_test
+package capture_test
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/opencodetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -45,13 +45,13 @@ func runFake(t *testing.T, id string, v policy.Version, day string) ([]agentdoc.
 	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexec "+self+" -test.run '^TestFakeOpencodeServe$'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return factoryd.AgentDocLoop(context.Background(), id, stub, repoBake(t), v)
+	return capture.Loop(context.Background(), id, stub, repoBake(t), v)
 }
 
 func repoBake(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "opencode")
-	if err := factoryd.AgentDocBake(filepath.Join("..", ".."), dir); err != nil {
+	if err := agentdoc.Bake(filepath.Join("..", "..", ".."), dir); err != nil {
 		t.Fatal(err)
 	}
 	return dir

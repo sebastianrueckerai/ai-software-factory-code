@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -23,7 +24,7 @@ const exportFixtureUsage = "usage: factoryd export-fixture <owner/repo> <issue>"
 // card's replay fixture on stdout. It returns the exit code: 0 done, 1
 // failed, 2 usage. open builds the exporter once the arguments parse. Every
 // message goes through scrub: an error may carry a connection string.
-func runExportFixture(ctx context.Context, args []string, stdout, stderr io.Writer, scrub *redact.Scrubber, open func(context.Context) (*factoryd.FixtureExporter, func(), error)) int {
+func runExportFixture(ctx context.Context, args []string, stdout, stderr io.Writer, scrub *redact.Scrubber, open func(context.Context) (*capture.FixtureExporter, func(), error)) int {
 	fail := func(code int, err error) int {
 		fmt.Fprintln(stderr, scrub.String(err.Error()))
 		return code
@@ -64,8 +65,8 @@ func runExportFixture(ctx context.Context, args []string, stdout, stderr io.Writ
 // fixtureExporterFrom opens the daemon's database for reading only (no
 // migration runs, the session is read-only), its object store and its
 // current policy. It holds no Forgejo or cluster credential.
-func fixtureExporterFrom(secrets map[string]string, scrub *redact.Scrubber) func(context.Context) (*factoryd.FixtureExporter, func(), error) {
-	return func(ctx context.Context) (*factoryd.FixtureExporter, func(), error) {
+func fixtureExporterFrom(secrets map[string]string, scrub *redact.Scrubber) func(context.Context) (*capture.FixtureExporter, func(), error) {
+	return func(ctx context.Context) (*capture.FixtureExporter, func(), error) {
 		if unset := unsetConfiguration(secrets, func(name string) string {
 			if _, endpoint := daemonURLs[name]; endpoint {
 				return daemonURL(name)
@@ -114,13 +115,13 @@ func unsetConfiguration(secrets map[string]string, getenv func(string) string) [
 // hosts the daemon is configured with, the database's among them, the
 // config repository and the export's own lists: FIXTURE_MASK, the terms to
 // mask, and FIXTURE_KEEP, the @words that name no person.
-func newFixtureExporter(store factoryd.Store, objects objects.ObjectStore, tree policy.Tree, scrub *redact.Scrubber, databaseURL, configRepo string) *factoryd.FixtureExporter {
+func newFixtureExporter(store factoryd.Store, objects objects.ObjectStore, tree policy.Tree, scrub *redact.Scrubber, databaseURL, configRepo string) *capture.FixtureExporter {
 	hosts := daemonHosts()
 	if u, err := url.Parse(databaseURL); err == nil && u.Hostname() != "" {
 		hosts = append(hosts, u.Hostname())
 	}
-	chat, _ := store.(factoryd.ContextChat)
-	return &factoryd.FixtureExporter{Store: store, Chat: chat, Objects: objects, Policy: tree, Scrub: scrub, Hosts: hosts, Repositories: []string{configRepo},
+	chat, _ := store.(capture.ContextChat)
+	return &capture.FixtureExporter{Store: store, Chat: chat, Objects: objects, Policy: tree, Scrub: scrub, Hosts: hosts, Repositories: []string{configRepo},
 		ForgejoURL: daemonURL("FORGEJO_PUBLIC_URL"),
 		Mask:       envList("FIXTURE_MASK"), Keep: envList("FIXTURE_KEEP"), Clone: os.Getenv("EXPORT_CLONE"), Now: time.Now}
 }
@@ -142,7 +143,7 @@ const exportContextUsage = "usage: factoryd export-context <owner/repo> <issue>"
 // card's context fixture on stdout, for the agent context map's captures.
 // It returns the exit code: 0 done, 1 failed, 2 usage. open builds the
 // exporter once the arguments parse.
-func runExportContext(ctx context.Context, args []string, stdout, stderr io.Writer, scrub *redact.Scrubber, open func(context.Context) (*factoryd.FixtureExporter, func(), error)) int {
+func runExportContext(ctx context.Context, args []string, stdout, stderr io.Writer, scrub *redact.Scrubber, open func(context.Context) (*capture.FixtureExporter, func(), error)) int {
 	fail := func(code int, err error) int {
 		fmt.Fprintln(stderr, scrub.String(err.Error()))
 		return code

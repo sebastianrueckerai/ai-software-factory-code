@@ -104,7 +104,7 @@ func (r Resolution) roomAsk() (ask RoomAsk, asked bool, why string) {
 		}
 		return *r.Room, true, ""
 	}
-	n, ok := toInt(r.Args["sessions"])
+	n, ok := ToInt(r.Args["sessions"])
 	if f, fraction := r.Args["sessions"].(float64); fraction && f != math.Trunc(f) || !ok || n < 1 || n > MaxRoomSessions {
 		return RoomAsk{}, true, roomCountRefusal
 	}

@@ -22,7 +22,7 @@ import (
 func wakeCaseIDs(asks []pendingAsk) []int64 {
 	var out []int64
 	for _, a := range asks {
-		if id, _ := toInt(a.e.Detail["case_id"]); id != 0 && !slices.Contains(out, int64(id)) {
+		if id, _ := ToInt(a.e.Detail["case_id"]); id != 0 && !slices.Contains(out, int64(id)) {
 			out = append(out, int64(id))
 		}
 	}
@@ -610,7 +610,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 	for i, a := range asks {
 		t := cards[i]
 		line, _ := a.e.Detail["problem"].(string)
-		id, _ := toInt(a.e.Detail["case_id"])
+		id, _ := ToInt(a.e.Detail["case_id"])
 		withStatement := id != 0 && w.Statement != nil
 		if withStatement {
 			// the statement's first line is the case's problem
@@ -651,7 +651,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 // staleCaseEvent says case_climbed e no longer asks rung 2: its step ended
 // since.
 func (w *Waker) staleCaseEvent(ctx context.Context, e kernel.Event) (bool, error) {
-	id, _ := toInt(e.Detail["case_id"])
+	id, _ := ToInt(e.Detail["case_id"])
 	if id == 0 {
 		return false, nil
 	}
@@ -667,7 +667,7 @@ func (w *Waker) staleCaseEvent(ctx context.Context, e kernel.Event) (bool, error
 // mark: the case and the row, so a reprocessed batch wakes once and a case
 // handed to rung 2 again (judgeAgain) wakes again.
 func askKey(e kernel.Event) string {
-	id, _ := toInt(e.Detail["case_id"])
+	id, _ := ToInt(e.Detail["case_id"])
 	return fmt.Sprintf("case:%d@%d", id, e.ID)
 }
 

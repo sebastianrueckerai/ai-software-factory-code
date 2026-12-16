@@ -271,12 +271,12 @@ func applyVerdictGuards(findings []CheckFinding, verdicts map[string]CheckVerdic
 	return human, human == ""
 }
 
-// checkinStatement builds the check-in's opening statement: the trip or
+// CheckinStatement builds the check-in's opening statement: the trip or
 // the stop, the handover note's bound and the decisions the answer tool's
 // schema does not describe, the findings with their history, the review
 // and the gates that raised them, the parent session's tail, and the
 // budget left.
-func checkinStatement(ask *CheckInAsk, tail []byte, callsLeft int, eurLeft float64, handoverCap int) string {
+func CheckinStatement(ask *CheckInAsk, tail []byte, callsLeft int, eurLeft float64, handoverCap int) string {
 	var b strings.Builder
 	switch ask.Moment {
 	case CheckInSession:
@@ -438,9 +438,9 @@ const (
 	checkinToolTimeout = harness.CheckinToolTimeout + time.Minute
 )
 
-// cutTail keeps the record's last n bytes, advanced past the partial line
+// CutTail keeps the record's last n bytes, advanced past the partial line
 // the cut lands in, so the tail starts where a line does.
-func cutTail(b []byte, n int) []byte {
+func CutTail(b []byte, n int) []byte {
 	if len(b) <= n {
 		return b
 	}
@@ -458,7 +458,7 @@ func argInt(a any) int {
 }
 
 // checkinChat is the check-in's model: one call of the alias on the task's
-// account. The production client is checkinGateway; tests script answers.
+// account. The production client is CheckinGateway; tests script answers.
 type checkinChat interface {
 	Call(ctx context.Context, taskID, alias string, in CheckinRequest) (CheckinResponse, error)
 }
@@ -627,15 +627,15 @@ var decisionMeanings = map[string]string{
 	RungHandUp:    "only a human can act.",
 }
 
-// momentAnswerTool is the answer tool the check-in's calls post.
-func momentAnswerTool(ask *CheckInAsk) CheckinTool {
+// MomentAnswerTool is the answer tool the check-in's calls post.
+func MomentAnswerTool(ask *CheckInAsk) CheckinTool {
 	return CheckinTool{Name: CheckinAnswerTool, Description: "the check-in's final answer, one JSON object as this tool's arguments",
 		Parameters: momentAnswerSchema(ask)}
 }
 
-// checkinTools is the tool list the statement names: the transcript and the
+// CheckinTools is the tool list the statement names: the transcript and the
 // card factoryd answers, the workspace through the pod.
-var checkinTools = []CheckinTool{
+var CheckinTools = []CheckinTool{
 	{Name: "transcript_search", Description: "search the session's record for lines holding a text, exact and case-sensitive",
 		Parameters: toolSchema(map[string]any{"query": toolArg("the text to find")}, "query")},
 	{Name: "transcript_read", Description: "read a span of the session's record by event number",
@@ -895,7 +895,7 @@ func priorIDs(priors []PriorFinding) string {
 	return "earlier findings you may name: " + strings.Join(ids, ", ")
 }
 
-// runCheckin drives the check-in's conversation: the statement opens it,
+// RunCheckin drives the check-in's conversation: the statement opens it,
 // each model call is executed as the tool it asks for until a final answer
 // arrives, and the guards turn that into the outcome. A provider that
 // refuses every call ends it as a handover with no note and no verdicts —
@@ -912,7 +912,7 @@ func priorIDs(priors []PriorFinding) string {
 // first, and an evidence call still running when the answer is due is
 // cut. An answer call the cap cuts fails it at its time cap
 // (checkin_time_cap). Every call lands in the record.
-func (r *session) runCheckin(ctx context.Context, taskID, alias string, ask *CheckInAsk, parent []byte, chat checkinChat, tools podTools, callsLeft int, eurLeft float64, sessions, handoverCap int, timeCap time.Duration) CheckInOutcome {
+func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *CheckInAsk, parent []byte, chat checkinChat, tools podTools, callsLeft int, eurLeft float64, sessions, handoverCap int, timeCap time.Duration) CheckInOutcome {
 	start := time.Now()
 	rec := &CheckInRecord{Model: alias, ParentSession: ask.ParentSession, Moment: ask.Moment, TailBytes: len(parent)}
 	defer func() { rec.Duration = time.Since(start) }()
@@ -921,15 +921,15 @@ func (r *session) runCheckin(ctx context.Context, taskID, alias string, ask *Che
 		rec.Decision, rec.ReasonKind, rec.Reason = RungHandUp, kind, reason
 		return CheckInOutcome{Decision: RungHandUp, ReasonKind: kind, Reason: reason, Record: rec}
 	}
-	system, err := prompts.Build(checkinPromptStep(ask.Moment), nil)
+	system, err := prompts.Build(CheckinPromptStep(ask.Moment), nil)
 	if err != nil {
 		return stop(CheckUnreadable, "check-in prompt: "+err.Error())
 	}
 	end := converse(ctx, chat, tools, taskID, alias, conversation{
 		System:    system,
-		Statement: checkinStatement(ask, parent, callsLeft, eurLeft, handoverCap),
-		Evidence:  checkinTools,
-		Answer:    momentAnswerTool(ask),
+		Statement: CheckinStatement(ask, parent, callsLeft, eurLeft, handoverCap),
+		Evidence:  CheckinTools,
+		Answer:    MomentAnswerTool(ask),
 		Parse: func(text string) error {
 			a, err := parseCheckinAnswer(text, ask)
 			for i := range a.Findings {
@@ -1054,12 +1054,12 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 	defer cancel()
 	var end convEnd
 	var longest time.Duration
-	due := func() time.Time { return start.Add(checkinAnswerDue(c.TimeCap, longest)) }
+	due := func() time.Time { return start.Add(CheckinAnswerDue(c.TimeCap, longest)) }
 	dueLine := func() string {
 		if c.DueOwnLine {
-			return dueOwnLine(c.CallCap, time.Until(due()))
+			return DueOwnLine(c.CallCap, time.Until(due()))
 		}
-		return checkinDueLine(time.Until(due()))
+		return CheckinDueLine(time.Until(due()))
 	}
 	conv := c.Statement + dueLine()
 	end.StatementBytes = len(conv)
@@ -1172,23 +1172,23 @@ func (r *runnerBase) scrub(s string) string {
 	return r.Scrub.String(s)
 }
 
-// checkinAnswerDue is how long after the check-in starts its answer call
+// CheckinAnswerDue is how long after the check-in starts its answer call
 // is due: the time cap less the answer's reserve, twice the longest call so
 // far, at least policy.CheckinCallTime, at most half the cap. The answer
 // call reads the whole record and runs up to 1.6 times the longest
 // evidence call.
-func checkinAnswerDue(timeCap, longest time.Duration) time.Duration {
+func CheckinAnswerDue(timeCap, longest time.Duration) time.Duration {
 	return timeCap - min(timeCap/2, max(policy.CheckinCallTime, 2*longest))
 }
 
-// dueOwnLine is the line after a statement that ends at its own sentence:
+// DueOwnLine is the line after a statement that ends at its own sentence:
 // the calls left and the time left for the answer.
-func dueOwnLine(calls int, left time.Duration) string {
+func DueOwnLine(calls int, left time.Duration) string {
 	return fmt.Sprintf("\nCalls left %d; your answer is due within %s.", calls, max(0, left).Round(time.Second))
 }
 
-// checkinDueLine closes the statement with the time left for the answer.
-func checkinDueLine(left time.Duration) string {
+// CheckinDueLine closes the statement with the time left for the answer.
+func CheckinDueLine(left time.Duration) string {
 	return fmt.Sprintf(", your answer due within %s", left.Round(time.Second))
 }
 
@@ -1251,17 +1251,17 @@ func withNamedRepeats(ask *CheckInAsk, a checkinAnswer) []CheckFinding {
 	return out
 }
 
-// checkinGateway is the production checkinChat: the gateway's chat
+// CheckinGateway is the production checkinChat: the gateway's chat
 // completions under purpose checkin, unstreamed, the answer's first tool
 // call read beside its text, or of an answer cut at its limit the limit
 // alone. The cost is the response's own figure when the upstream echoes
 // one — the ledger books the true cost.
-type checkinGateway struct {
+type CheckinGateway struct {
 	URL, Token string
 	HTTP       *http.Client
 }
 
-func (g *checkinGateway) Call(ctx context.Context, taskID, alias string, in CheckinRequest) (CheckinResponse, error) {
+func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in CheckinRequest) (CheckinResponse, error) {
 	body := map[string]any{
 		"model":    alias,
 		"messages": []map[string]string{{"role": "system", "content": in.System}, {"role": "user", "content": in.Input}},

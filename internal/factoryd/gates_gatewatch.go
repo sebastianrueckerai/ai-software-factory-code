@@ -376,7 +376,7 @@ type wavesKey struct{}
 
 // boundByParts bounds the running model review or audit by the waves its
 // calls run in, one call's timeout each (policy.Document.PartsBound):
-// callAll tells it before the first call and before its retries.
+// CallAll tells it before the first call and before its retries.
 func boundByParts(ctx context.Context, waves int) {
 	if f, ok := ctx.Value(wavesKey{}).(func(int)); ok {
 		f(waves)
