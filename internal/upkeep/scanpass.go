@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
@@ -360,7 +361,7 @@ func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Ta
 	}
 	b := factoryd.HumanCardText(q, "", false)
 	if t.IssueNumber != 0 {
-		if err := r.Forgejo.EditIssue(ctx, repo.Owner, repo.Name, t.IssueNumber, b.Title, factoryd.IssueText(b)); err != nil {
+		if err := r.Forgejo.EditIssue(ctx, repo.Owner, repo.Name, t.IssueNumber, b.Title, brief.IssueText(b)); err != nil {
 			return false, err
 		}
 	}

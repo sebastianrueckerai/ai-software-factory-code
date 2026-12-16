@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -34,7 +35,7 @@ type SessionEscalator interface {
 	EscalateSession(ctx context.Context, taskID string, ask AgentAsk) error
 	// AdmitAsk passes an escalation's or an information request's
 	// question through the filing door as an ask, and a request for
-	// information's needs as its why line: a *BriefRefusal goes back to
+	// information's needs as its why line: a *brief.Refusal goes back to
 	// the agent. unchecked names the fields whose rules the last try still
 	// broke and that pass as written.
 	AdmitAsk(ctx context.Context, t kernel.Task, ask AgentAsk) (unchecked []string, err error)
@@ -641,7 +642,7 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 			return
 		}
 		if ask.Kind == AskEscalation || ask.Kind == AskInfo {
-			var no *BriefRefusal
+			var no *brief.Refusal
 			unchecked, err := sessions.AdmitAsk(r.Context(), t, ask)
 			if errors.As(err, &no) {
 				refuseBrief(w, no)

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -876,7 +877,7 @@ func RerunWhy(refused, unlisted error, scrub func(string) string) string {
 // index of commit sha, red in the jobs failed, at runURL, red since since,
 // and the instant it names, the fix's deadline; the failed jobs' log lines
 // follow its text.
-func MainFixCard(index int64, sha, failed, runURL string, since time.Time) (BriefText, kernel.Moments) {
+func MainFixCard(index int64, sha, failed, runURL string, since time.Time) (brief.Text, kernel.Moments) {
 	short := textutil.ShortSHA(sha)
 	var said kernel.Moments
 	b := SourceBriefs[kernel.SourceMainFix](BriefFacts{Name: failed})
@@ -891,7 +892,7 @@ func MainFixCard(index int64, sha, failed, runURL string, since time.Time) (Brie
 // RevertCard is the brief of the revert of pause's red commit, whose
 // fix-forward card did not land within mainRedBound, and the instant it
 // names, when main went red.
-func RevertCard(pause QueuePause) (BriefText, kernel.Moments) {
+func RevertCard(pause QueuePause) (brief.Text, kernel.Moments) {
 	short := textutil.ShortSHA(pause.SHA)
 	var said kernel.Moments
 	b := SourceBriefs[kernel.SourceRevert](BriefFacts{})

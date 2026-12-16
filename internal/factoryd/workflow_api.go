@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -94,11 +95,11 @@ func (f *flow) createTask(w http.ResponseWriter, r *http.Request) {
 		issueBody += "\n\nReproduction, run against the pull request head before approval:\n\n```repro\n" + in.ReproCommand + "\n```"
 	}
 	_, rest, _ := strings.Cut(in.Objective, "\n")
-	b := HumanIssueBrief(textutil.FirstLine(in.Objective), rest)
+	b := brief.OfHumanIssue(textutil.FirstLine(in.Objective), rest)
 	b.Body = issueBody
 	// a human's issue, as the webhook files one: on the last try, marked
 	// when its brief fails
-	ctx, err := WithBriefDocs(WithBriefTry(r.Context(), BriefTries), current(), p.Repository)
+	ctx, err := WithBriefDocs(brief.WithTry(r.Context(), brief.Tries), current(), p.Repository)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -109,7 +110,7 @@ func (f *flow) createTask(w http.ResponseWriter, r *http.Request) {
 		// the intake token's holder files as the bot, with a writer's standing
 		Author: forgejo.BotUser, AuthorWriter: true,
 	})
-	var no *BriefRefusal
+	var no *brief.Refusal
 	if errors.As(err, &no) {
 		http.Error(w, no.Error(), http.StatusBadRequest)
 		return

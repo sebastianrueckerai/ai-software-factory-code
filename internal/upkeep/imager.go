@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
@@ -1119,7 +1120,7 @@ func (s *Store) ImageUsed(ctx context.Context, repository, image, store string, 
 
 // ImageRemovalCard is the brief of the card that removes image of
 // project, pinned for 30 days with no card run on it.
-func ImageRemovalCard(image, project string) factoryd.BriefText {
+func ImageRemovalCard(image, project string) brief.Text {
 	b := factoryd.SourceBriefs[kernel.SourceImageRemoval](factoryd.BriefFacts{Name: image})
 	b.Body = factoryd.CardText(fmt.Sprintf("Image %s of project %s has been pinned for 30 days, and no card ran on it in that time.\n\n"+
 		"Delete the %s entry from %s and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. "+

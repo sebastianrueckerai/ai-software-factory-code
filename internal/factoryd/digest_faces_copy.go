@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -203,7 +204,7 @@ var Vocabulary = []Answer{
 	{Action: AnswerRelease, Label: "Release the hold", Effect: "The card takes its turn to start again."},
 	{Action: AnswerRelease, Variant: variantStarted, Label: "Release the hold", Effect: "The card goes on from its saved work, ahead of the cards that have not started."},
 	{Action: AnswerEditBrief, Label: "Edit the brief", Effect: "Changes the title, why line and summary for the agent and the board.",
-		Fields: []Field{{Name: "title", Label: "Title", Kind: FieldText, Default: func(f Facts) string { return CardTitle(f.Card) }},
+		Fields: []Field{{Name: "title", Label: "Title", Kind: FieldText, Default: func(f Facts) string { return brief.CardTitle(f.Card) }},
 			{Name: "why", Label: "Why", Kind: FieldText, Default: func(f Facts) string { return f.Card.Why }},
 			{Name: "summary", Label: "Summary", Kind: FieldText, Default: func(f Facts) string { return f.Card.Summary }}}},
 	{Action: AnswerAccent, Label: "Colour", Effect: "Marks the card with a colour.",
@@ -575,7 +576,7 @@ func holding(f Facts, keys ...string) []string {
 
 // title is the card's title as its story names it.
 func title(f Facts) string {
-	if t := CardTitle(f.Card); t != "" {
+	if t := brief.CardTitle(f.Card); t != "" {
 		return endSentence(t)
 	}
 	return ""
@@ -617,7 +618,7 @@ func workStory(f Facts) Story {
 
 // plannedLine names the work card f carries by its title.
 func plannedLine(f Facts) string {
-	t := strings.TrimRight(CardTitle(f.Card), ".?! ")
+	t := strings.TrimRight(brief.CardTitle(f.Card), ".?! ")
 	if t == "" {
 		return ""
 	}
@@ -1140,7 +1141,7 @@ func whyOf(s string) string {
 		return ""
 	}
 	s = textutil.Capitalize(s)
-	if utf8.RuneCountInString(s) > whyMax || len(sentenceBreaks(s)) > 0 || strings.ContainsAny(s, ";—") {
+	if utf8.RuneCountInString(s) > brief.WhyMax || len(brief.SentenceBreaks(s)) > 0 || strings.ContainsAny(s, ";—") {
 		return ""
 	}
 	return s
@@ -1148,7 +1149,7 @@ func whyOf(s string) string {
 
 // firstSentence is s up to the end of its first sentence.
 func firstSentence(s string) string {
-	if b := sentenceBreaks(s); len(b) > 0 {
+	if b := brief.SentenceBreaks(s); len(b) > 0 {
 		return s[:b[0][2]+1]
 	}
 	return s
@@ -1550,7 +1551,7 @@ func FactStrings(c Case, key string) []string {
 
 // readsAsAsk says words written for another reader pass as a face's ask.
 func readsAsAsk(q string) bool {
-	return len(CheckEdit(BriefText{Title: q}, BriefText{Title: q}, BriefAsk, noRefs{})) == 0
+	return len(brief.CheckEdit(brief.Text{Title: q}, brief.Text{Title: q}, brief.Ask, noRefs{})) == 0
 }
 
 // noRefs resolves no reference: an ask names none.
@@ -1666,7 +1667,7 @@ var planConfirmFace = FaceSpec{
 func holdoutAsk(f Facts, h HoldoutFact) string {
 	const open, end = "Keep the extra promise \u201c", "\u201d?"
 	claim := strings.TrimRight(strings.Join(strings.Fields(h.Claim), " "), ".?! ")
-	room := askMax - utf8.RuneCountInString(open+end) - 1
+	room := brief.AskMax - utf8.RuneCountInString(open+end) - 1
 	return firstAsk(open+claim+"\u201d for "+askedPlan(f)+"?", open+textutil.WordCut(claim, room)+end, "Keep this extra promise for "+askedPlan(f)+"?")
 }
 
@@ -1699,7 +1700,7 @@ func askedPlan(f Facts) string {
 
 // planName is plan p's name: its short name, else its title.
 func planName(p kernel.Task) string {
-	return strings.TrimSpace(cmp.Or(p.PlanName, strings.TrimRight(CardTitle(p), ".?! ")))
+	return strings.TrimSpace(cmp.Or(p.PlanName, strings.TrimRight(brief.CardTitle(p), ".?! ")))
 }
 
 // PlanWords names the plan of issue in a card that is not its own: plan
@@ -1716,7 +1717,7 @@ func PlanWords(name string, issue int64) string {
 
 // titled is card f's title in quotes, "" for a card without one.
 func titled(f Facts) string {
-	if t := strings.TrimRight(CardTitle(f.Card), ".?! "); t != "" {
+	if t := strings.TrimRight(brief.CardTitle(f.Card), ".?! "); t != "" {
 		return "\u201c" + t + "\u201d"
 	}
 	return ""
@@ -2311,7 +2312,7 @@ var humanFace = FaceSpec{
 		if q != "" && readsAsAsk(q) {
 			return q
 		}
-		if t := CardTitle(f.Card); t != "" {
+		if t := brief.CardTitle(f.Card); t != "" {
 			if q := "Is \u201c" + t + "\u201d done?"; readsAsAsk(q) {
 				return q
 			}

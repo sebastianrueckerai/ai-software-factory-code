@@ -24,6 +24,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -987,13 +988,13 @@ func cardFindings(c PlanCard, limits policy.Limits) []string {
 }
 
 // planBriefs passes cards, a plan's new cards, through the filing door
-// (AdmitBrief) on the planner's try: a card's refusals are findings, and a
+// (brief.Admit) on the planner's try: a card's refusals are findings, and a
 // card the last try files is stamped unchecked. A section the document
 // repository does not hold is a finding on every try: the planner drops
 // it or names one that is there. err is a read of refs that failed a try
 // before the last. A shell timeout a brief names past the shell tool's
 // ceiling is folded to it (clampShellTimeouts).
-func planBriefs(cards []PlanCard, refs RefResolver, try int) ([]string, error) {
+func planBriefs(cards []PlanCard, refs brief.RefResolver, try int) ([]string, error) {
 	var out []string
 	for i := range cards {
 		c := &cards[i]
@@ -1002,11 +1003,11 @@ func planBriefs(cards []PlanCard, refs RefResolver, try int) ([]string, error) {
 		if no := sectionRefusal(c.Section, refs); no != "" {
 			found = append(found, no)
 		}
-		job := BriefWork
+		job := brief.Work
 		if workflowOnly(c.Directories) {
-			job = BriefAsk
+			job = brief.Ask
 		}
-		unchecked, refused, err := AdmitBrief(BriefText{Title: c.Title, Why: c.Why, Summary: c.Summary, Body: c.Brief}, job, refs, try)
+		unchecked, refused, err := brief.Admit(brief.Text{Title: c.Title, Why: c.Why, Summary: c.Summary, Body: c.Brief}, job, refs, try)
 		if err != nil {
 			return nil, err
 		}
@@ -1021,7 +1022,7 @@ func planBriefs(cards []PlanCard, refs RefResolver, try int) ([]string, error) {
 // sectionRefusal is the refusal of a card's section path#id that names
 // no one heading of one document of the document repository; "" when it
 // does, or when the card names none.
-func sectionRefusal(section string, refs RefResolver) string {
+func sectionRefusal(section string, refs brief.RefResolver) string {
 	if section == "" {
 		return ""
 	}
@@ -3248,7 +3249,7 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanRes
 	switch {
 	case err != nil:
 		r.briefs.Refused(key)
-		return refuse([]string{"plan: " + unreadRefs(err)})
+		return refuse([]string{"plan: " + brief.UnreadRefs(err)})
 	case len(briefs) > 0:
 		r.briefs.Refused(key)
 	}
@@ -3358,7 +3359,7 @@ func (r *planning) newBriefSession(id string) {
 
 // Briefs is the tally of the model writers' refused tries, which the
 // delegate hand-over counts in too (DelegationDeps.Tries).
-func (r *planning) Briefs() *BriefTally { return &r.briefs }
+func (r *planning) Briefs() *brief.Tally { return &r.briefs }
 
 // planNameBudget bounds one plan's naming, whole.
 const planNameBudget = 2 * time.Minute
@@ -3372,7 +3373,7 @@ func (r *planning) namePlan(ctx context.Context, t kernel.Task, p Plan) {
 	if p.Spec != nil {
 		outcome = p.Spec.Outcome
 	}
-	r.Namer.Name(ctx, t, CardTitle(t), outcome, p.Summary)
+	r.Namer.Name(ctx, t, brief.CardTitle(t), outcome, p.Summary)
 }
 
 // planRevisions are plan task id's revisions 1 to n, revision i at
@@ -4333,7 +4334,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 			}); i >= 0 {
 				number = all[i].Index
 			} else {
-				ref, err := r.forgejo.CreateIssue(ctx, repo.Owner, repo.Name, title, IssueText(BriefText{Why: row.Why, Summary: row.Summary, Body: body})+"\n\n"+marker)
+				ref, err := r.forgejo.CreateIssue(ctx, repo.Owner, repo.Name, title, brief.IssueText(brief.Text{Why: row.Why, Summary: row.Summary, Body: body})+"\n\n"+marker)
 				if err != nil {
 					return 0, err
 				}

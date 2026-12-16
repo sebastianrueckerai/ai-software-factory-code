@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -169,7 +170,7 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p kernel.Project, wa
 
 // TemplateUpdateCard is the brief of the card of template update pull
 // request number of template, which changes files.
-func TemplateUpdateCard(template string, number int64, files string) factoryd.BriefText {
+func TemplateUpdateCard(template string, number int64, files string) brief.Text {
 	b := factoryd.SourceBriefs[kernel.SourceTemplateUpdate](factoryd.BriefFacts{Name: template})
 	b.Body = "factoryd opened pull request #" + strconv.FormatInt(number, 10) + " (" + TemplateUpdateTitle + ") for template " + template +
 		": it brings the template's later changes to this project. Its files: " + files + ". The card's merge merges the pull request.\n"

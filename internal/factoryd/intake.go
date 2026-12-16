@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -879,7 +880,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	}
 
 	poster := issue.Poster.UserName
-	why, summary, text := ParseIssueText(issue.Body)
+	why, summary, text := brief.ParseIssueText(issue.Body)
 	// the console's row names the human a chat filing is for, who authors
 	// the card, and whether the project agent wrote its text, whoever
 	// posted it: its filing door checked such a brief as the agent's work
@@ -1006,13 +1007,13 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	task.BudgetEUR = policy.CardBudget(in.Policy().Document.Budget, p.Budget, track, fields.BudgetEUR)
 	if !chat {
 		// a human's issue keeps its words: the door marks what fails
-		b := HumanIssueBrief(issue.Title, rest)
+		b := brief.OfHumanIssue(issue.Title, rest)
 		b.Why, b.Summary = cmp.Or(why, b.Why), summary
 		docs, err := DocsOf(in.Policy(), repo)
 		if err != nil {
 			return err
 		}
-		if task.BriefUnchecked, err = pass(b, BriefHumanIssue, &botRefs{ctx: ctx, f: in.Forgejo, repo: parts, docs: docs}, BriefTries); err != nil {
+		if task.BriefUnchecked, err = brief.Pass(b, brief.HumanIssue, &botRefs{ctx: ctx, f: in.Forgejo, repo: parts, docs: docs}, brief.Tries); err != nil {
 			return err
 		}
 		task.Why = b.Why
@@ -1123,7 +1124,7 @@ func mechanicalSource(source string) bool {
 // issue filed for it, best effort.
 func FileTask(ctx context.Context, store interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-}, forgejo *forge.Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
+}, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
 	if t.Kind == "human" {
 		return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("task %s is a human card: FileHumanCard files it with its ask", t.ID)
 	}
@@ -1140,7 +1141,7 @@ func FileTask(ctx context.Context, store interface {
 // A card of t's id that stands already refuses the filing by name, and the
 // issue filed or taken on for it is closed with a comment naming that card.
 // The card takes the ask's moments its objective names.
-func FileHumanCard(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, ask HumanAsk) (kernel.Task, forge.IssueRef, error) {
+func FileHumanCard(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task, ask HumanAsk) (kernel.Task, forge.IssueRef, error) {
 	t.Kind, t.Status = "human", HumanCardStatus(t.Source)
 	for _, m := range ask.Q.Moments {
 		t.Moments.Say(m.At, m.Layout)
@@ -1224,14 +1225,14 @@ func cardStands(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, g
 // row store refuses closes the issue
 // filed for it, best effort, unless t is a human card: its issue stays open
 // for the retry to take on, and a human closes what no retry takes.
-func fileOnIssue(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, reuse int64, store func(kernel.Task) (kernel.Task, error)) (kernel.Task, forge.IssueRef, error) {
+func fileOnIssue(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task, reuse int64, store func(kernel.Task) (kernel.Task, error)) (kernel.Task, forge.IssueRef, error) {
 	if err := admitFiling(ctx, forgejo, repo, &t, b); err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	ref := forge.IssueRef{Number: reuse}
 	if reuse == 0 {
 		var err error
-		if ref, err = forgejo.CreateIssue(ctx, repo.Owner, repo.Name, b.Title, IssueText(b)); err != nil {
+		if ref, err = forgejo.CreateIssue(ctx, repo.Owner, repo.Name, b.Title, brief.IssueText(b)); err != nil {
 			return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("create issue: %w", err)
 		}
 	}
@@ -1255,14 +1256,14 @@ func fileOnIssue(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, 
 // the writer's try ctx carries; a card filed without an objective takes
 // the brief's title and text. The card keeps the moments its objective
 // names.
-func admitFiling(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, t *kernel.Task, b BriefText) error {
-	try, writer := writerTry(ctx)
-	var refs RefResolver
+func admitFiling(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, t *kernel.Task, b brief.Text) error {
+	try, writer := brief.WriterTry(ctx)
+	var refs brief.RefResolver
 	if writer {
 		docs, _ := ctx.Value(briefDocsKey{}).(kernel.Repo)
 		refs = &botRefs{ctx: ctx, f: forgejo, repo: repo, docs: docs}
 	}
-	if err := admit(t, b, refs, try); err != nil {
+	if err := brief.AdmitTask(t, b, refs, try); err != nil {
 		return err
 	}
 	t.Objective = cmp.Or(t.Objective, IssueObjective(b.Title, b.Body))
@@ -1276,7 +1277,7 @@ func admitFiling(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, 
 // HealPass). tl records the card's events.
 func FileAgentTask(ctx context.Context, store interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b BriefText, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
+}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
 	t, err := fileEntry(p, t)
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
@@ -1313,7 +1314,7 @@ func FileFactoryPRTask(ctx context.Context, store interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
-}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, budget policy.Budget, p kernel.Project, b BriefText, labels []string, t kernel.Task, prNumber int64, refusal string) (kernel.Task, forge.IssueRef, error) {
+}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, budget policy.Budget, p kernel.Project, b brief.Text, labels []string, t kernel.Task, prNumber int64, refusal string) (kernel.Task, forge.IssueRef, error) {
 	if prNumber == 0 {
 		return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("a %s card needs its pull request", t.Source)
 	}

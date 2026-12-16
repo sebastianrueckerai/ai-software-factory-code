@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -259,7 +260,7 @@ func agentDocFiles() []forge.FileDiff {
 
 // agentDocCardBrief is the fixture task's card brief: an outside account's
 // issue, its title and its why line.
-var agentDocCardBrief = factoryd.CardBrief{Text: factoryd.BriefText{Title: "Fix the counter so it counts the skipped rows too.",
+var agentDocCardBrief = factoryd.CardBrief{Text: brief.Text{Title: "Fix the counter so it counts the skipped rows too.",
 	Why: "The nightly report undercounts the rows it skipped."}}
 
 // agentDocObjective is the fixture task's brief as the brief builder

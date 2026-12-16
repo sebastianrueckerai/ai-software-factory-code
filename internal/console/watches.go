@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
@@ -26,7 +27,7 @@ func (t *turn) watchNamed(in toolInput) (kernel.Task, string, error) {
 	if err != nil {
 		return task, "", err
 	}
-	return task, fmt.Sprintf("#%d %s %q", task.IssueNumber, task.ID, factoryd.CardTitle(task)), nil
+	return task, fmt.Sprintf("#%d %s %q", task.IssueNumber, task.ID, brief.CardTitle(task)), nil
 }
 
 // liveNamed is watchNamed for a card that has not ended: an ended card

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -78,12 +79,12 @@ type HumanCardStore interface {
 // one line as its title, the question's why as its why line, and as its
 // text the question's other parts and the footer naming who asks: the
 // project agent in by's chat when chat is set, else the factory.
-func HumanCardText(q HumanQuestion, by string, chat bool) BriefText {
+func HumanCardText(q HumanQuestion, by string, chat bool) brief.Text {
 	footer := "The factory asks. Answer on the card in the console or in the chat's inbox, or close this issue once decided."
 	if chat {
 		footer = fmt.Sprintf("The project agent asked in %s's chat. Answer in the chat's inbox, or close this issue once decided.", by)
 	}
-	return BriefText{Title: askTitle(q), Why: q.Why, Body: questionBody(q, footer)}
+	return brief.Text{Title: askTitle(q), Why: q.Why, Body: questionBody(q, footer)}
 }
 
 // askTitle is the ask on one line.
@@ -466,7 +467,7 @@ func (r *ladder) askEnd(ctx context.Context, h kernel.Task) (note string, over b
 	if (ask.Status == CaseOpen || ask.Status == CaseAtHuman) && !kernel.Final(h.Status) {
 		return "", false, nil
 	}
-	name := fmt.Sprintf("#%d “%s”", h.IssueNumber, CardTitle(h))
+	name := fmt.Sprintf("#%d “%s”", h.IssueNumber, brief.CardTitle(h))
 	if res := ask.Resolution; res != nil {
 		if words := cmp.Or(strings.TrimSpace(res.Reason), LabelOf(res.Action)); words != "" {
 			return fmt.Sprintf("%s answered %s, which this card waited on: %s", DeciderWords(res.By), name, words), true, nil

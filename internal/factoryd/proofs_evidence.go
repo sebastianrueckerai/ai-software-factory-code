@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -273,14 +274,14 @@ func verdictFault(v *verdictCitation) string {
 		if fault := v.Evidence.fault(); fault != "" {
 			return fault + " " + evidenceKindsText
 		}
-		if !whyLine(v.Why) {
+		if !brief.WhyLine(v.Why) {
 			return "a dropped verdict needs its `why`: one sentence that says how the evidence takes the finding out of the way."
 		}
 	case CheckRemark:
 		if !v.Evidence.zero() {
 			return "a remark is a note on a finding that still stands: it carries its `why` and no `evidence`."
 		}
-		if !whyLine(v.Why) {
+		if !brief.WhyLine(v.Why) {
 			return "a remark needs its `why`: one sentence of note on the finding."
 		}
 	default:

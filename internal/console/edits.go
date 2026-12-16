@@ -9,8 +9,8 @@ import (
 	"net/url"
 	"slices"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/doclinks"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -75,7 +75,7 @@ func (r *cardRefs) issue(n int) (resolvedIssue, error) {
 	if k, ok, err := r.c.cfg.Tasks.TaskByIssue(r.ctx, r.t.Repository, int64(n)); err != nil {
 		return resolvedIssue{}, r.failure("the cards", err)
 	} else if ok {
-		return resolvedIssue{title: factoryd.CardTitle(k), state: k.Status, ok: true, card: k}, nil
+		return resolvedIssue{title: brief.CardTitle(k), state: k.Status, ok: true, card: k}, nil
 	}
 	repo, err := kernel.SplitRepo(r.t.Repository)
 	if err != nil {

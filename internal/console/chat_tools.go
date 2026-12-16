@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
@@ -690,7 +691,7 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		if k, err = t.card(*in); err != nil {
 			return "", err
 		}
-		parts = append(parts, fmt.Sprintf("#%d %s %q", k.IssueNumber, k.ID, factoryd.CardTitle(k)))
+		parts = append(parts, fmt.Sprintf("#%d %s %q", k.IssueNumber, k.ID, brief.CardTitle(k)))
 	}
 	if in.DependsOn != "" {
 		d, err := t.card(toolInput{TaskID: in.DependsOn})
@@ -701,7 +702,7 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		if in.Remove {
 			edge = "no longer depends on"
 		}
-		parts = append(parts, fmt.Sprintf("%s #%d %s %q", edge, d.IssueNumber, d.ID, factoryd.CardTitle(d)))
+		parts = append(parts, fmt.Sprintf("%s #%d %s %q", edge, d.IssueNumber, d.ID, brief.CardTitle(d)))
 	}
 	if in.EUR > 0 {
 		parts = append(parts, fmt.Sprintf("%s EUR", textutil.EUR(in.EUR)))
@@ -915,7 +916,7 @@ func (t *turn) answer(in toolInput) (string, error) {
 	if in.Action != factoryd.ActFileCard {
 		return t.answerIn(t.r.Context(), in)
 	}
-	say, err := t.answerIn(factoryd.WithBriefTry(t.r.Context(), t.briefTry(factoryd.ActFileCard)), in)
+	say, err := t.answerIn(brief.WithTry(t.r.Context(), t.briefTry(factoryd.ActFileCard)), in)
 	t.briefDone(factoryd.ActFileCard, err)
 	return say, err
 }
@@ -991,7 +992,7 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 // in.TaskID, through Act: every field new_card takes rides in the action's
 // args, and the thread's images upload to the issue once it is filed.
 func (t *turn) fileForCase(in toolInput, body string, ups []upload, try int) (string, *inverse, error) {
-	ctx := factoryd.WithBriefTry(t.r.Context(), try)
+	ctx := brief.WithTry(t.r.Context(), try)
 	k, err := t.card(in)
 	if err != nil {
 		return "", nil, err
@@ -1044,7 +1045,7 @@ func actionNames() []string {
 
 // cardLine is t on one line for the agent.
 func cardLine(t kernel.Task) string {
-	s := fmt.Sprintf("#%d %s %q %s (%s)", t.IssueNumber, t.ID, factoryd.CardTitle(t), t.Status, factoryd.StatusMeaning(t.Status))
+	s := fmt.Sprintf("#%d %s %q %s (%s)", t.IssueNumber, t.ID, brief.CardTitle(t), t.Status, factoryd.StatusMeaning(t.Status))
 	if t.Gate != "" {
 		s += fmt.Sprintf(", gate %s (%s)", t.Gate, factoryd.GateMeaning(t.Gate))
 	}
@@ -1957,7 +1958,7 @@ func init() {
 					t.briefDone("new_card", err)
 					return "", nil, err
 				}
-				repo, issue, err := t.c.doFileCard(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body}, try,
+				repo, issue, err := t.c.doFileCard(t.r.Context(), t.a, t.p.Name, brief.Text{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body}, try,
 					in.Track, in.TrackReason, "", in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf, memory)
 				t.briefDone("new_card", err)
 				if err != nil {
@@ -2165,7 +2166,7 @@ func init() {
 			required: []string{"task_id"},
 			about:    "Edit a card's brief: a field left out keeps its value.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				note, err := t.c.doEdit(t.r.Context(), t.a, in.TaskID, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: in.Body})
+				note, err := t.c.doEdit(t.r.Context(), t.a, in.TaskID, brief.Text{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: in.Body})
 				return note, nil, err
 			}},
 		{name: "give_room", title: "Give a card more room", write: true, check: (*turn).checkRoom,
@@ -2541,7 +2542,7 @@ func (t *turn) imagesText() (string, error) {
 	for _, k := range cards {
 		issue[k.ID] = k.IssueNumber
 		if k.ToolImage != "" && k.Status != "merged" {
-			open = append(open, fmt.Sprintf("  #%d %s %q: %s", k.IssueNumber, k.ID, factoryd.CardTitle(k.Task), k.Status))
+			open = append(open, fmt.Sprintf("  #%d %s %q: %s", k.IssueNumber, k.ID, brief.CardTitle(k.Task), k.Status))
 		}
 	}
 	for _, p := range parks {
@@ -2595,11 +2596,11 @@ func (t *turn) requestImage(in toolInput) (string, error) {
 		return "", refuse(http.StatusBadGateway, "The tool card could not be filed: "+errText(err)+". Ask again, or file the tool card by hand.")
 	}
 	card := ask.Card
-	what := fmt.Sprintf("The ask joined tool card #%d %s %q, which no session has started.", card.IssueNumber, card.ID, factoryd.CardTitle(card))
+	what := fmt.Sprintf("The ask joined tool card #%d %s %q, which no session has started.", card.IssueNumber, card.ID, brief.CardTitle(card))
 	if ask.Filed {
-		what = fmt.Sprintf("Filed tool card #%d %s %q.", card.IssueNumber, card.ID, factoryd.CardTitle(card))
+		what = fmt.Sprintf("Filed tool card #%d %s %q.", card.IssueNumber, card.ID, brief.CardTitle(card))
 		t.c.record(ctx, t.a, t.p.Repository, card.ID, card.IssueNumber, kernel.EventCardFiled,
-			map[string]any{"track": card.Track, "title": factoryd.CardTitle(card), "image": ask.Target, "tool": tool})
+			map[string]any{"track": card.Track, "title": brief.CardTitle(card), "image": ask.Target, "tool": tool})
 	}
 	return what + " After it merges, the factory builds, signs and pins the image; cards can then name it in image.", nil
 }

@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -260,7 +261,7 @@ const maxRefs = 8
 // bar the card's own issue and pull request.
 func namedNumbers(text string, own ...int64) []int {
 	var out []int
-	for _, m := range factoryd.RefPattern.FindAllStringSubmatch(text, -1) {
+	for _, m := range brief.RefPattern.FindAllStringSubmatch(text, -1) {
 		n, err := strconv.Atoi(m[2])
 		if err == nil && !slices.Contains(own, int64(n)) && !slices.Contains(out, n) && len(out) < maxRefs {
 			out = append(out, n)

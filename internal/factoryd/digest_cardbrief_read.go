@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -21,7 +22,7 @@ import (
 // the plan filed it; the plan it belongs to; the cards it depends on, and
 // what those that ended done delivered.
 type CardBrief struct {
-	Text       BriefText
+	Text       brief.Text
 	Acceptance []PlanItem
 	Criteria   []PlanCriterion
 	Plan       *BriefPlan
@@ -45,7 +46,7 @@ type BriefPlan struct {
 	Glossary        []string
 	Summary         string
 	Section         string
-	Brief           BriefText
+	Brief           brief.Text
 	Cards           []CardRef
 	FollowUps       []FollowUpRef
 	LeftHere        []FollowUpRef
@@ -121,7 +122,7 @@ func ReadCardBrief(ctx context.Context, s BriefReads, id string) (CardBrief, err
 		if !found {
 			continue
 		}
-		ref := CardRef{Issue: int(d.Issue), Title: CardTitle(dep), State: d.Status}
+		ref := CardRef{Issue: int(d.Issue), Title: brief.CardTitle(dep), State: d.Status}
 		b.DependsOn = append(b.DependsOn, ref)
 		if summary := strings.TrimSpace(sanitize.Inbound(dep.AgentSummary)); summary != "" && (d.Status == "done" || d.Status == "merged") {
 			b.Delivered = append(b.Delivered, DeliveredCard{Card: ref, Summary: summary})
@@ -171,7 +172,7 @@ func PlanCardRefs(ctx context.Context, s BriefReads, plan kernel.Task, p Plan) (
 			if !ok {
 				end = rows[row]
 			}
-			ref = CardRef{Issue: int(end.IssueNumber), Title: CardTitle(end), State: end.Status}
+			ref = CardRef{Issue: int(end.IssueNumber), Title: brief.CardTitle(end), State: end.Status}
 		}
 		out = append(out, ref)
 	}
@@ -181,7 +182,7 @@ func PlanCardRefs(ctx context.Context, s BriefReads, plan kernel.Task, p Plan) (
 // planOfBrief is plan p, at revision of plan task plan, as card t reads it,
 // t's acceptance items and their criteria set on b.
 func planOfBrief(ctx context.Context, s BriefReads, t, plan kernel.Task, p Plan, revision int, b *CardBrief) (*BriefPlan, error) {
-	bp := &BriefPlan{Task: plan.ID, Issue: int(plan.IssueNumber), Name: cmp.Or(plan.PlanName, CardTitle(plan)), Key: t.PlanKey,
+	bp := &BriefPlan{Task: plan.ID, Issue: int(plan.IssueNumber), Name: cmp.Or(plan.PlanName, brief.CardTitle(plan)), Key: t.PlanKey,
 		Summary: strings.TrimSpace(p.Summary), Brief: storedBrief(plan)}
 	if p.Spec != nil {
 		bp.Outcome, bp.Glossary = strings.TrimSpace(p.Spec.Outcome), p.Spec.Glossary
@@ -282,9 +283,9 @@ func PlanCardOf(ctx context.Context, s interface {
 // storedBrief is t's brief as the store holds it: its title, why line and
 // summary, and its full text without the lines the intake reads into the
 // card's fields (briefBody).
-func storedBrief(t kernel.Task) BriefText {
+func storedBrief(t kernel.Task) brief.Text {
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	return BriefText{Title: CardTitle(t), Why: strings.TrimSpace(t.Why), Summary: strings.TrimSpace(t.Summary), Body: briefBody(body)}
+	return brief.Text{Title: brief.CardTitle(t), Why: strings.TrimSpace(t.Why), Summary: strings.TrimSpace(t.Summary), Body: briefBody(body)}
 }
 
 // AgentText is the brief as the card's agent reads it, between its
@@ -310,9 +311,9 @@ func (b CardBrief) AgentText() string {
 // briefLines is brief t as text: its title, its why line and its summary
 // under the labels the issue mirror gives them (IssueText), then its full
 // text.
-func briefLines(t BriefText) string {
+func briefLines(t brief.Text) string {
 	var parts []string
-	for _, p := range []struct{ label, text string }{{"", t.Title}, {mirrorWhy, t.Why}, {mirrorSummary, t.Summary}} {
+	for _, p := range []struct{ label, text string }{{"", t.Title}, {brief.MirrorWhy, t.Why}, {brief.MirrorSummary, t.Summary}} {
 		if s := strings.TrimSpace(p.text); s != "" {
 			parts = append(parts, p.label+s)
 		}

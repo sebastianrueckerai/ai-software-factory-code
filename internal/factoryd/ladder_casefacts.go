@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -1089,7 +1090,7 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (DepFact, error) {
 	if err != nil {
 		return DepFact{}, err
 	}
-	fact := DepFact{TaskID: t.ID, Issue: t.IssueNumber, Status: t.Status, Title: CardTitle(t)}
+	fact := DepFact{TaskID: t.ID, Issue: t.IssueNumber, Status: t.Status, Title: brief.CardTitle(t)}
 	events, err := r.store.TaskEvents(ctx, id, CardDigestEvents)
 	if err != nil {
 		return DepFact{}, err

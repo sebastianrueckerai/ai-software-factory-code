@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -1829,7 +1830,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 // head at sha: findings name each red run and red required context,
 // runURL is the failing run's page ("" without one), cards the issues of
 // the cards whose change the head carried.
-func RepairCard(repository, sha string, findings []string, runURL string, cards []int64) BriefText {
+func RepairCard(repository, sha string, findings []string, runURL string, cards []int64) brief.Text {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("The chain of %s is red at commit %s:\n", repository, sha))
 	for _, f := range findings {

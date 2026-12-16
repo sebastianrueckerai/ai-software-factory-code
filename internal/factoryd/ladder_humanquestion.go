@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
@@ -70,7 +71,7 @@ func RepairQuestion(repository, sha string, findings []string, runURL string, ca
 // gates carry it, so a human merges it or closes it, on the card or in
 // Forgejo, and either ends the card. refusal is why factoryd did not merge
 // it itself, "" for a pull request it never merges.
-func FactoryPRQuestion(b BriefText, number int64, url, refusal string) HumanQuestion {
+func FactoryPRQuestion(b brief.Text, number int64, url, refusal string) HumanQuestion {
 	lead := "The factory opened the pull request, and the project runs no agents: no card's gates check it, so a human merges it. "
 	if refusal != "" {
 		lead = "The factory opened the pull request and did not merge it itself: " + refusal + ". A human merges it. "
@@ -408,6 +409,6 @@ func Choices(keys ...string) []QuestionChoice {
 // RoutineBrief is the brief of the cards routine rt files: its title, and
 // the why line its file holds, else the line that says the routine files
 // the card.
-func RoutineBrief(rt policy.Routine) BriefText {
+func RoutineBrief(rt policy.Routine) brief.Text {
 	return SourceBriefs[kernel.SourceRoutine](BriefFacts{Name: textutil.OneLine(rt.Title), Of: rt.Name, Why: rt.Why})
 }

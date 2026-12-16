@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -1393,7 +1394,7 @@ func (w *FreezeCard) file(ctx context.Context, st *freezeClass, ev factoryd.Free
 	title := factoryd.FreezeCardTitle(st.class)
 	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Repository: ev.Repository,
 		Source: kernel.SourceFreezeCard, Author: w.Forgejo.BotUser, Objective: title + "\n\n" + q.Info}
-	got, _, err := factoryd.FileHumanCard(ctx, w.Store, w.Forgejo, repo, factoryd.BriefText{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t, freezeAsk(q))
+	got, _, err := factoryd.FileHumanCard(ctx, w.Store, w.Forgejo, repo, brief.Text{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t, freezeAsk(q))
 	if err != nil {
 		return kernel.Task{}, err
 	}

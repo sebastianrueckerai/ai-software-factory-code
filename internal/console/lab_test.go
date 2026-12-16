@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -1313,7 +1314,7 @@ func busyScene(now time.Time) labScene {
 		labEvent(598, kernel.EventCardFiled, "sebastian", kernel.ViaChat, ago(50*time.Hour), nil),
 	}
 
-	s.chat, s.proposals, s.usedProposals = busyChat(now, drawer, queued.Task, factoryd.CardTitle)
+	s.chat, s.proposals, s.usedProposals = busyChat(now, drawer, queued.Task, brief.CardTitle)
 	// img1 of the image exchange: row 13's screenshot, its bytes in the
 	// object store under the attachments' own key
 	shot := labShot()

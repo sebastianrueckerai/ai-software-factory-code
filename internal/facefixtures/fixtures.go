@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -175,7 +176,7 @@ func (b *builder) card(n int64, status, source string, age time.Duration, object
 
 // briefed is card's card of issue n filed with brief br: its objective
 // the brief's title and text, its why line and summary the brief's.
-func (b *builder) briefed(n int64, status, source string, age time.Duration, br factoryd.BriefText) kernel.Task {
+func (b *builder) briefed(n int64, status, source string, age time.Duration, br brief.Text) kernel.Task {
 	t := b.card(n, status, source, age, factoryd.IssueObjective(br.Title, br.Body))
 	t.Why, t.Summary = br.Why, br.Summary
 	return t
@@ -184,7 +185,7 @@ func (b *builder) briefed(n int64, status, source string, age time.Duration, br 
 // issue is the card of issue n a human filed with title and body, its why
 // line the one intake gives a human's issue.
 func (b *builder) issue(n int64, status string, age time.Duration, title, body string) kernel.Task {
-	return b.briefed(n, status, kernel.SourceWebhook, age, factoryd.HumanIssueBrief(title, body))
+	return b.briefed(n, status, kernel.SourceWebhook, age, brief.OfHumanIssue(title, body))
 }
 
 // facts are the facts of card t at a case of kind: room for a session, a
@@ -532,7 +533,7 @@ var agentSources = []agentSource{
 	}, factoryd.BriefFacts{}},
 	{kernel.SourceDelegate, func(b *builder, n int64, status string) kernel.Task {
 		parent := b.parentCard()
-		t := b.briefed(n, status, kernel.SourceDelegate, 3*time.Hour, factoryd.BriefText{Title: "Extract the snapshot writer into internal/export/snapshot.go",
+		t := b.briefed(n, status, kernel.SourceDelegate, 3*time.Hour, brief.Text{Title: "Extract the snapshot writer into internal/export/snapshot.go",
 			Why:     "The import card reuses the snapshot writer, so the writer moves into a file of its own.",
 			Summary: "writeSnapshot and its two helpers move into internal/export/snapshot.go unchanged.",
 			Body:    factoryd.DelegationBody(parent, "Move writeSnapshot and its two helpers into their own file, unchanged, so the import card can reuse them.")})

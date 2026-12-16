@@ -12,6 +12,7 @@ import (
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -275,7 +276,7 @@ func (c *SchemaCopier) stamp() string {
 // SchemaCopyCard is the brief of the card of pull request pr, which copies
 // the schemas build generates to paths of repo and which factoryd did not
 // merge for refusal: its text tells what the card carries and how it ends.
-func SchemaCopyCard(pr forge.PullRequestRef, repo, build string, paths []string, refusal string) factoryd.BriefText {
+func SchemaCopyCard(pr forge.PullRequestRef, repo, build string, paths []string, refusal string) brief.Text {
 	b := factoryd.SourceBriefs[kernel.SourceSchemaCopy](factoryd.BriefFacts{Name: repo})
 	b.Body = fmt.Sprintf("The factory opened pull request [#%d](%s) on %s: main's copies of the generated schemas and the upstream lists differ from what build %s carries.\n\nFiles: %s\n\nThe factory did not merge it itself: %s.\n\nThe card's work is that very pull request: its gates verify it, an approval merges it as the merge rule of the project says, and the merge closes this card.\n",
 		pr.Number, pr.URL, repo, build, strings.Join(paths, ", "), refusal)

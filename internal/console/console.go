@@ -24,6 +24,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -449,7 +450,7 @@ type Config struct {
 	// Facts is the label model's yes or no about a text: whether a human's
 	// message asks a question, whether an ask names several things. Nil
 	// asks none, and every fact is then false.
-	Facts factoryd.TextFacts
+	Facts brief.TextFacts
 	// Web is the chat's web door (nil = the chat reaches no web): the
 	// web_search and web_scrape tools call it on the chat task's account.
 	Web Web

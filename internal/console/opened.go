@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -374,33 +375,33 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 			problem("routine", "Reload the board.", err)
 		}
 	}
-	brief, err := factoryd.ReadCardBrief(ctx, c.cfg.Tasks, bt.ID)
+	cb, err := factoryd.ReadCardBrief(ctx, c.cfg.Tasks, bt.ID)
 	if err != nil {
 		problem("brief", "Reload the board.", err)
 	} else {
 		if bt.Kind != "human" {
-			o.AgentView = brief.AgentText()
+			o.AgentView = cb.AgentText()
 		}
 		// the life fold names the routine, so the body drops its stamp; the
 		// instants the card's objective names read in the reader's zone
-		body := brief.Text.Body
+		body := cb.Text.Body
 		if i := strings.LastIndex(body, "\n"); o.Life.Routine != nil && strings.HasPrefix(body[i+1:], upkeep.RoutineProvenance) {
 			body = strings.TrimSpace(body[:max(i, 0)])
 		}
 		o.Brief.Body = timed(c.linkMarkup(ctx, v, k.Repository, body), bt.Moments)
-		for _, it := range brief.Acceptance {
+		for _, it := range cb.Acceptance {
 			o.Brief.Acceptance = append(o.Brief.Acceptance, it.Text)
 		}
-		for _, cr := range brief.Criteria {
+		for _, cr := range cb.Criteria {
 			o.Brief.Criteria = append(o.Brief.Criteria, cmp.Or(cr.Claim, cr.Suite))
 		}
-		for _, d := range brief.DependsOn {
+		for _, d := range cb.DependsOn {
 			if d.State == "done" {
 				continue
 			}
 			o.Brief.DependsOn = append(o.Brief.DependsOn, c.linkRefs(ctx, v, k.Repository, fmt.Sprintf("#%d", d.Issue)))
 		}
-		o.Plan = c.planFoldOf(ctx, v, k, brief.Plan)
+		o.Plan = c.planFoldOf(ctx, v, k, cb.Plan)
 	}
 	if bt.Source == kernel.SourceRoll {
 		carried, err := c.cfg.Tasks.RollCarries(ctx, bt.ID)
@@ -417,7 +418,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 			problem("plan", "Open the card again, or read the plan on its issue.", err)
 		}
 		if o.Plan = c.planFoldOf(ctx, v, k, p); o.Plan == nil {
-			o.Plan = &planFold{Name: cmp.Or(bt.PlanName, factoryd.CardTitle(bt.Task)), Hint: "no revision stored"}
+			o.Plan = &planFold{Name: cmp.Or(bt.PlanName, brief.CardTitle(bt.Task)), Hint: "no revision stored"}
 		}
 		o.Plan.Whole = ""
 	}

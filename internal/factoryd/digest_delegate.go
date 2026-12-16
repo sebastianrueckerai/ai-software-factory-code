@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -41,7 +42,7 @@ type DelegationDeps struct {
 	// Tries counts the refused tries of each caller's delegate, which a
 	// filed delegate and a new session of the caller start anew
 	// (Runner.Briefs).
-	Tries *BriefTally
+	Tries *brief.Tally
 }
 
 // DelegationHandler serves the gateway's hand-over of an agent's delegate
@@ -98,7 +99,7 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 			tree = d.Policy()
 		}
 		hosts := OutboundHosts(tree, d.Forgejo.PublicURL, parent.Repository)
-		b := BriefText{Title: sanitize.Outbound(in.Title, hosts), Why: sanitize.Outbound(in.Why, hosts), Summary: sanitize.Outbound(in.Summary, hosts),
+		b := brief.Text{Title: sanitize.Outbound(in.Title, hosts), Why: sanitize.Outbound(in.Why, hosts), Summary: sanitize.Outbound(in.Summary, hosts),
 			Body: sanitize.Outbound(withoutAcceptance(in.Brief)+"\n\nAcceptance:\n- "+strings.Join(items, "\n- "), hosts)}
 		if n := utf8.RuneCountInString(b.Title); n > 255 {
 			http.Error(w, fmt.Sprintf("the title is %d characters with its links defanged (hxxps://host[.]example), over the 255 a title takes: shorten it or drop the links", n),
@@ -129,8 +130,8 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 			return
 		}
 		key := delegateBriefKey(parent.ID)
-		child, ref, err := fileDelegation(WithBriefTry(ctx, d.Tries.Try(key)), d, p, parent, b)
-		var no *BriefRefusal
+		child, ref, err := fileDelegation(brief.WithTry(ctx, d.Tries.Try(key)), d, p, parent, b)
+		var no *brief.Refusal
 		if errors.As(err, &no) {
 			d.Tries.Refused(key)
 			refuseBrief(w, no)
@@ -158,7 +159,7 @@ func DelegationBody(parent kernel.Task, brief string) string {
 // fileDelegation files the child of brief b on the direct track: the
 // issue and the row (FileTask), the dependency on the parent, then its
 // workflow, which waits in waiting-deps until the parent is done.
-func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b BriefText) (kernel.Task, forge.IssueRef, error) {
+func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b brief.Text) (kernel.Task, forge.IssueRef, error) {
 	b.Body = DelegationBody(parent, b.Body)
 	t, err := fileEntry(p, kernel.Task{
 		ID: kernel.NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),

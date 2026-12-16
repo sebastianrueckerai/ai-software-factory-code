@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -319,7 +320,7 @@ func (b *CardEditor) EditFacts(ctx context.Context, c Case, t kernel.Task, face 
 		choices = append(choices, editChoice{o.Label, o.Effect})
 	}
 	m := map[string]any{
-		"card":    map[string]any{"title": CardTitle(t), "why": t.Why, "brief": textutil.Truncate(t.Objective, 4000), "issue": t.IssueNumber},
+		"card":    map[string]any{"title": brief.CardTitle(t), "why": t.Why, "brief": textutil.Truncate(t.Objective, 4000), "issue": t.IssueNumber},
 		"stop":    map[string]any{"kind": kindWords(c), "problem": c.Problem, "facts": c.Facts, "money": c.Money, "life": life.Render()},
 		"texts":   texts,
 		"choices": choices,

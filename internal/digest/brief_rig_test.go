@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -114,7 +115,7 @@ func briefNewDelegation(t *testing.T, change func(*kernel.Task)) *briefDelegatio
 			change(c)
 		}
 	})
-	deps := factoryd.DelegationDeps{Store: g.pg, Forgejo: g.f, Workflows: d.wf, Tries: &factoryd.BriefTally{},
+	deps := factoryd.DelegationDeps{Store: g.pg, Forgejo: g.f, Workflows: d.wf, Tries: &brief.Tally{},
 		Budget: func() policy.Budget {
 			return policy.Budget{TaskDefaultEUR: 5, PlanEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}
 		}, Policy: func() policy.Tree { return g.tree }}

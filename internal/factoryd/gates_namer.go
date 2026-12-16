@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -125,7 +126,7 @@ func (n *Namer) NameOpenPlans(ctx context.Context) int {
 		if json.Unmarshal(rev.Plan, &p) == nil && p.Spec != nil {
 			outcome = p.Spec.Outcome
 		}
-		if n.Name(ctx, t, CardTitle(t), outcome, p.Summary) != "" {
+		if n.Name(ctx, t, brief.CardTitle(t), outcome, p.Summary) != "" {
 			named++
 		}
 	}

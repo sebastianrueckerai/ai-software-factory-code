@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -173,7 +174,7 @@ func (c *Console) faceOf(ctx context.Context, v *boardView, n need, needs bool) 
 		for _, s := range k.Fine {
 			f.Marks = append(f.Marks, fine{s.Words, "flag"})
 		}
-		f.Since, f.own = n.Waiting(), c.linkRefs(ctx, v, k.Repository, factoryd.CardTitle(k.Task))
+		f.Since, f.own = n.Waiting(), c.linkRefs(ctx, v, k.Repository, brief.CardTitle(k.Task))
 		if row := n.Case; row != nil {
 			f.Key, f.Page = "case "+k.Place, row.Key
 			f.Since = row.Waiting()
@@ -213,7 +214,7 @@ func (c *Console) askFace(ctx context.Context, v *boardView, f *faceView, k card
 	face := row.Face
 	lead := face.Ask
 	if lead == factoryd.WorkDoneAsk {
-		lead = cmp.Or(factoryd.CardTitle(k.Task), lead)
+		lead = cmp.Or(brief.CardTitle(k.Task), lead)
 	}
 	f.title(timed(c.linkRefs(ctx, v, k.Repository, lead), face.Moments), lead)
 	f.Why = timed(c.linkRefs(ctx, v, k.Repository, face.Why), face.Moments)
@@ -316,7 +317,7 @@ func (c *Console) placeOf(ctx context.Context, v *boardView, k card, asks bool) 
 		p, ok, _ := v.planOf(ctx, c, t.ID)
 		words := "plan"
 		if name := t.PlanName; name != "" || asks {
-			words += " " + cmp.Or(name, factoryd.CardTitle(t))
+			words += " " + cmp.Or(name, brief.CardTitle(t))
 		}
 		if ok && len(p.Cards) > 0 {
 			sep := ", "

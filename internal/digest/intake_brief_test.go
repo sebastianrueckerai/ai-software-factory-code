@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -41,7 +42,7 @@ func (f *briefLateFilings) FiledFor(ctx context.Context, repository string, issu
 // A human's confirm posts the agent's card under the human's account and the row lands after the post. The intake turns the
 // card into the agent's whether the row lands during or after filing.
 func TestAChatFilingsRowAfterItsIssueMarksTheCard(t *testing.T) {
-	text := factoryd.IssueText(factoryd.BriefText{Summary: briefLiveBrief.Summary, Body: "Narrow it."})
+	text := brief.IssueText(brief.Text{Summary: briefLiveBrief.Summary, Body: "Narrow it."})
 	for _, during := range []bool{true, false} {
 		t.Run(fmt.Sprintf("row during the intake %v", during), func(t *testing.T) {
 			i := briefNewIntake(t)
@@ -69,7 +70,7 @@ func TestAChatFilingsRowAfterItsIssueMarksTheCard(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if task := i.briefOnlyTask(); !task.ChatFiled || task.BriefUnchecked || task.Why != "" || task.Summary != briefLiveBrief.Summary || factoryd.BriefJobOf(task) != factoryd.BriefWork {
+			if task := i.briefOnlyTask(); !task.ChatFiled || task.BriefUnchecked || task.Why != "" || task.Summary != briefLiveBrief.Summary || brief.JobOf(task) != brief.Work {
 				t.Errorf("task = %+v, want the agent's card, checked as the door filed it, with no why line", task)
 			}
 		})

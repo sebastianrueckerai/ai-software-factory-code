@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -397,8 +398,7 @@ func fileAnswerRepair(ctx context.Context, store answerRepairStore, t kernel.Tas
 	}
 	b := HumanCardText(q, "factoryd", false)
 	card := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourceAnswerRepair, Objective: IssueObjective(b.Title, b.Body)}
-	// factoryd's own filing, which no writer's try corrects
-	ctx = context.WithValue(ctx, briefTryKey{}, nil)
+	ctx = brief.WithoutTry(ctx)
 	if _, _, err := FileHumanCard(ctx, store, nil, kernel.Project{Repository: t.Repository}.Repo(), b, []string{"human"}, card,
 		HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceAnswerRepair, Via: kernel.ViaFactoryd}); err != nil {
 		log.Printf("task %s: file the repair card of step %s: %v", t.ID, bad.step, err)

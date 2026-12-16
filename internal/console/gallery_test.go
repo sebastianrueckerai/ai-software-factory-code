@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -105,7 +106,7 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 		kernel.EventChatBudgetSpent:   {poke(kernel.Event{Kind: kernel.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 5.0, "spent_eur": 5.0}}, kernel.Task{ID: "t-chat-code", Kind: factoryd.KindChat})},
 		kernel.EventPullRequestMerged: {poke(kernel.Event{Kind: kernel.EventPullRequestMerged, Detail: map[string]any{"chain": "failure", "repair": float64(2190)}}, merged)},
 		kernel.EventRoutineRan: {poke(kernel.Event{Kind: kernel.EventRoutineRan, Detail: map[string]any{"routine": "long-waits", "run": float64(3), "schedule": "every day at 08:00",
-			"poke": "Cards that wait long for a human\n\n- " + ref + " “" + factoryd.CardTitle(card) + "” · code · since 09:12 · waits for: a human's answer"}}, kernel.Task{})},
+			"poke": "Cards that wait long for a human\n\n- " + ref + " “" + brief.CardTitle(card) + "” · code · since 09:12 · waits for: a human's answer"}}, kernel.Task{})},
 		factoryd.WakeAsk: note(factoryd.WakeAsk, "Wake: 1 ask waits for a human: "+ref+".\n"+ref+": The card used all 3 sessions. How should it go on?",
 			said("The card waits for a human's call on its sessions. I left the ask on the card.")),
 		kernel.EventCaseClimbed: note(kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: "+ref+".\n"+ref+":\n"+statement,
@@ -200,7 +201,7 @@ func (s *labScene) seat(fx facefixtures.Fixture) {
 		s.approvals = append(s.approvals, *fx.Approval)
 	}
 	// each session that ran got the card's brief as its agent reads it
-	text := factoryd.CardBrief{Text: factoryd.BriefText{Title: factoryd.CardTitle(fx.Task), Why: fx.Task.Why, Summary: fx.Task.Summary}}.AgentText()
+	text := factoryd.CardBrief{Text: brief.Text{Title: brief.CardTitle(fx.Task), Why: fx.Task.Why, Summary: fx.Task.Summary}}.AgentText()
 	for n := 1; n <= fx.Task.Usage.Attempts; n++ {
 		if s.briefs == nil {
 			s.briefs = map[string][]factoryd.SessionBrief{}

@@ -24,6 +24,7 @@ import (
 	"go.temporal.io/sdk/interceptor"
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -224,13 +225,13 @@ func DocsOf(v policy.Tree, repository string) (kernel.Repo, error) {
 // marked unchecked.
 func admitCarry(t *kernel.Task, old kernel.Task) error {
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	return admit(t, BriefText{Title: CardTitle(*t), Why: old.Why, Summary: old.Summary, Body: body}, nil, BriefTries)
+	return brief.AdmitTask(t, brief.Text{Title: brief.CardTitle(*t), Why: old.Why, Summary: old.Summary, Body: body}, nil, brief.Tries)
 }
 
 // botRefsOf is the filing door's resolver of the briefs of repository's
 // cards under tree, reading as f's bot, and asking facts of the text it
 // checks on task taskID's account.
-func botRefsOf(ctx context.Context, f *forge.Forgejo, tree policy.Tree, repository string, facts TextFacts, taskID string) (*botRefs, error) {
+func botRefsOf(ctx context.Context, f *forge.Forgejo, tree policy.Tree, repository string, facts brief.TextFacts, taskID string) (*botRefs, error) {
 	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
 		return nil, err
@@ -428,7 +429,7 @@ func SuccessorObjective(old kernel.Task, findings string, pr int64, onBranch boo
 	if onBranch {
 		lines = append(lines, workLine(old))
 	}
-	return mask(CardText(IssueObjective(CardTitle(old), ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
+	return mask(CardText(IssueObjective(brief.CardTitle(old), ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
 		CardFields{CarryPR: pr, BudgetEUR: old.BudgetEUR}))
 }
 
@@ -511,7 +512,7 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 		}); i >= 0 {
 			t.IssueNumber = all[i].Index
 		} else {
-			ref, err := r.forgejo.CreateIssue(ctx, repo.Owner, repo.Name, title, IssueText(BriefText{Why: t.Why, Summary: t.Summary, Body: body})+"\n\n"+marker)
+			ref, err := r.forgejo.CreateIssue(ctx, repo.Owner, repo.Name, title, brief.IssueText(brief.Text{Why: t.Why, Summary: t.Summary, Body: body})+"\n\n"+marker)
 			if err != nil {
 				return "", fmt.Errorf("the successor of %s: file its issue: %w", old.ID, err)
 			}
