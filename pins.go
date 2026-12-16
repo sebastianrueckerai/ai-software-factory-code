@@ -47,31 +47,34 @@ func (f File) String() string {
 // name:tag@sha256:<digest>, or a file, https URL@sha256:<sha256>. Kind is
 // "", "bootstrap", "helm" or "onto"; Onto is an onto line's base image,
 // name:tag. Rule is the weekly bump's word for the line (cmd/upstream-bump):
-// "", RulePatch, RuleMajor or RuleHold. Group is the name of the line's
+// "", RulePatch, RuleRound, RuleMajor or RuleHold. Group is the name of the line's
 // group, "" for a line of its own.
 type Image struct {
 	Ref, Kind, Onto, Rule, Group string
 }
 
 // The words after a line's reference and its kind that refine how the
-// weekly bump moves it: patch keeps it in its minor, major lets it move
-// to a newer major, and hold never moves it. A line moves inside its major unless
-// it names major: a part that holds state never does, because a rollback of
-// its image does not roll back its data, so its major is a human's
-// decision. Then group <name> puts the line in a group: the lines of both
+// weekly bump moves it: patch keeps it in its minor, round keeps it in its
+// minor too and lets the update round move it to a newer one, major lets
+// it move to a newer major, and hold never moves it. A line moves inside
+// its major unless it names major: a part that holds state never does,
+// because a rollback of its image does not roll back its data, so its
+// major is a human's decision, and a part whose stored data a newer minor
+// may change names round. Then group <name> puts the line in a group: the lines of both
 // lists
 // that name one group move together, to one version, and a held line holds
 // its whole group.
 const (
 	RulePatch = "patch"
+	RuleRound = "round"
 	RuleMajor = "major"
 	RuleHold  = "hold"
 )
 
 // parseRule reads the words after a line's reference and its kind: nothing,
-// patch, major or hold, then nothing or group <name>.
+// patch, round, major or hold, then nothing or group <name>.
 func parseRule(rest []string) (rule, group string, ok bool) {
-	if len(rest) > 0 && (rest[0] == RulePatch || rest[0] == RuleMajor || rest[0] == RuleHold) {
+	if len(rest) > 0 && slices.Contains([]string{RulePatch, RuleRound, RuleMajor, RuleHold}, rest[0]) {
 		rule, rest = rest[0], rest[1:]
 	}
 	switch {

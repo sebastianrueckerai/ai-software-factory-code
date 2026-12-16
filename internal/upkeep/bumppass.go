@@ -394,8 +394,8 @@ const heldAgain = 60 * 24 * time.Hour
 const heldMarker = " the update holds"
 
 // heldCard files a human card on p that names held, the lines the update
-// of main head holds and a human moves by the update round, each behind
-// its newest version. It files none while the last one waits, nor within
+// of main head holds, in full or in their minor, and a human moves by the
+// update round, each behind its newest version. It files none while the last one waits, nor within
 // heldAgain of its filing.
 func (r *Jobs) heldCard(ctx context.Context, p kernel.Project, rt policy.Routine, n int, head string, held []Move) error {
 	if len(held) == 0 {
@@ -428,7 +428,7 @@ func heldQuestion(rt policy.Routine, n int, head string, held []Move) factoryd.H
 	count := textutil.Plural(len(held), "line", "lines")
 	return factoryd.HumanQuestion{
 		Ask: fmt.Sprintf("Start the update round for %s%s", count, heldMarker),
-		Why: "The update never moves a held line, since a fault there breaks the factory's own way to undo a change: a human moves it.",
+		Why: "The update never moves a held line, since a fault there breaks the factory's own way to undo a change, and moves a part that stores data only within its minor, since a newer minor may change that data, which rolling the image back does not undo: a human moves them.",
 		Info: fmt.Sprintf("The update of main %s found newer versions of these held lines:\n- %s\n\n", textutil.ShortSHA(head), strings.Join(lines, "\n- ")) +
 			"Start the update round with a local agent on the machine that runs the factory (skill `update-round`): it moves these lines. " +
 			"The update files this card at most every 60 days.\n\n" + RoutineProvenanceLine(rt.Name, n),

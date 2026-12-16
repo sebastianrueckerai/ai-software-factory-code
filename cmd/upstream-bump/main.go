@@ -10,15 +10,17 @@ package main
 // --ignore-scripts`: no code of a dependency runs. list
 // writes the move of every unit and prints each unit that moved as one JSON
 // line with its name, from and to, then each held line the update round
-// moves that has a newer version (bump.Report.Behind) with held true.
+// moves that has a newer version, or for a line of rule round a newer
+// minor of its major (bump.Report.Behind), with held true.
 // apply writes the move of the named units, every unit when it names none,
 // and prints the pull request's text. The file
 // UPDATE_REFUSED names, when set, is a JSON object of the pins the store did
 // not take, each key's why (bump.Bump): their units stay. -held apply is
 // the update round's, from the command line alone: it moves the held lines
-// it names (bump.MoveHeld), name or name:tag, and prints each moved line,
-// then the round's arguments, the Talos installer's and Kubernetes's
-// versions; a name of no held line writes nothing and fails. The update
+// and the lines of rule round it names (bump.MoveHeld), name or name:tag,
+// and prints each moved line, then the round's arguments, the Talos
+// installer's and Kubernetes's versions; a name of no such line writes
+// nothing and fails. The update
 // pod names units after apply, where a flag is refused.
 //
 //	upstream-bump [-C dir] list
@@ -49,7 +51,7 @@ import (
 
 func main() {
 	dir := flag.String("C", ".", "the repository's directory")
-	held := flag.Bool("held", false, "apply moves the held lines it names: the update round's move")
+	held := flag.Bool("held", false, "apply moves the held and round lines it names: the update round's move")
 	flag.Parse()
 	var refused map[string]string
 	if f := os.Getenv("UPDATE_REFUSED"); f != "" {
