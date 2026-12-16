@@ -95,7 +95,7 @@ func putCriteriaVerdicts(ctx context.Context, db interface {
 // card that ended undelivered: closed, failed, or done with nothing
 // merged, as an attempt still running after a human closed the card. It
 // is terminal: a retry would run the proofs pod again to the same refusal.
-var ErrCardEnded = terminalError("the card ended undelivered: its gate run writes no row")
+var ErrCardEnded = TerminalError("the card ended undelivered: its gate run writes no row")
 
 func (s *gatesStore) PutGateVerdicts(ctx context.Context, writer, taskID, source string, rows []CriterionVerdict, drop []string) error {
 	if len(rows) == 0 && len(drop) == 0 {
@@ -294,7 +294,7 @@ func planOfStore(ctx context.Context, store interface {
 }, parent, child string) (Plan, int, error) {
 	rev, ok, err := store.PlanRevision(ctx, parent, 0)
 	if err != nil || !ok {
-		return Plan{}, 0, cmp.Or(err, error(terminalError("plan %s of card %s has no revision", parent, child)))
+		return Plan{}, 0, cmp.Or(err, error(TerminalError("plan %s of card %s has no revision", parent, child)))
 	}
 	p, err := revisionPlan(rev)
 	return p, rev.Revision, err
@@ -305,7 +305,7 @@ func planOfStore(ctx context.Context, store interface {
 func revisionPlan(rev PlanRevision) (Plan, error) {
 	var p Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return Plan{}, terminalError("plan %s revision %d: %v", rev.TaskID, rev.Revision, err)
+		return Plan{}, TerminalError("plan %s revision %d: %v", rev.TaskID, rev.Revision, err)
 	}
 	return p, nil
 }
@@ -564,7 +564,7 @@ func (r *gates) planCloseOpen(ctx context.Context, t kernel.Task, by, note strin
 		return p, nil, "", err
 	case ok:
 		if err := json.Unmarshal(rev.Plan, &p); err != nil {
-			return p, nil, "", terminalError("plan %s revision %d: %v", t.ID, rev.Revision, err)
+			return p, nil, "", TerminalError("plan %s revision %d: %v", t.ID, rev.Revision, err)
 		}
 	}
 	if open, home, err = closeOpen(ctx, r.store, t.ID, p); err != nil {
@@ -912,7 +912,7 @@ func IntegrationCard(ctx context.Context, store interface {
 	}
 	integration, ok := integrationCardOf(cards, p)
 	if !ok {
-		return kernel.Task{}, terminalError("plan %s has no integration card", parent)
+		return kernel.Task{}, TerminalError("plan %s has no integration card", parent)
 	}
 	return integration, nil
 }

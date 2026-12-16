@@ -243,7 +243,7 @@ func (i *Imager) retain(ctx context.Context, v policy.Version, desired map[strin
 		}
 		if a.User == "" {
 			var err error
-			if a, err = adminAuth(ctx, i.OpenBao); err != nil {
+			if a, err = AdminAuth(ctx, i.OpenBao); err != nil {
 				return false, err
 			}
 		}
@@ -320,7 +320,7 @@ func (i *Imager) sweep(ctx context.Context, a forge.AdminAuth, v policy.Version,
 	if head, err := i.Config.Head(ctx); err != nil || head != v.Commit {
 		return false, err
 	}
-	repo := imageRepository(project, image)
+	repo := ImageRepository(project, image)
 	keep := map[string]bool{}
 	var keys []string
 	var tok string
@@ -444,7 +444,7 @@ func (i *Imager) removal(ctx context.Context, v policy.Version, repository strin
 			id = ""
 		}
 	}
-	used, err := i.Store.ImageUsed(ctx, repository, r.Image, imageRepository(r.Project, r.Image), now.Add(-unusedFor))
+	used, err := i.Store.ImageUsed(ctx, repository, r.Image, ImageRepository(r.Project, r.Image), now.Add(-unusedFor))
 	if err != nil || used {
 		return err
 	}
@@ -502,7 +502,7 @@ func (i *Imager) project(ctx context.Context, name string, c policy.ProjectConfi
 		}
 		if pins[n].Key == key {
 			// a re-seed or a lost store leaves the pin on a digest it lacks
-			err := i.verify(ctx, imageRepository(name, n), pins[n].Digest)
+			err := i.verify(ctx, ImageRepository(name, n), pins[n].Digest)
 			var unsigned ErrUnsigned
 			if err == nil {
 				continue
@@ -510,7 +510,7 @@ func (i *Imager) project(ctx context.Context, name string, c policy.ProjectConfi
 			if !errors.Is(err, kernel.ErrNotFound) && !errors.As(err, &unsigned) {
 				return keys, failed, fmt.Errorf("image %s: %w", n, err)
 			}
-			log.Printf("imager: the pinned build %s@%s is not in the store signed (%v): it builds again", imageRepository(name, n), pins[n].Digest, err)
+			log.Printf("imager: the pinned build %s@%s is not in the store signed (%v): it builds again", ImageRepository(name, n), pins[n].Digest, err)
 		}
 		pin, ready, tries, err := i.build(ctx, name, n, spec, key, raw)
 		if err != nil {
@@ -611,7 +611,7 @@ func (i *Imager) declared(ctx context.Context, project, repository string) (poli
 	if err != nil {
 		return policy.ImagesFile{}, nil, false, err
 	}
-	raw, blob, err := i.Forgejo.FileContent(ctx, repo.Owner, repo.Name, branch, imagesPath)
+	raw, blob, err := i.Forgejo.FileContent(ctx, repo.Owner, repo.Name, branch, ImagesPath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return policy.ImagesFile{}, nil, true, nil
 	}
@@ -620,7 +620,7 @@ func (i *Imager) declared(ctx context.Context, project, repository string) (poli
 	}
 	f, findings := policy.ParseImagesFile(raw)
 	if len(findings) > 0 {
-		i.alert(ctx, Alert{Kind: AlertImage, Source: "file", Fingerprint: project + " " + imagesPath + " " + blob,
+		i.alert(ctx, Alert{Kind: AlertImage, Source: "file", Fingerprint: project + " " + ImagesPath + " " + blob,
 			Detail: map[string]any{"project": project, "repository": repository, "blob": blob, "findings": findings}})
 		return policy.ImagesFile{}, nil, false, nil
 	}
@@ -632,7 +632,7 @@ func (i *Imager) declared(ctx context.Context, project, repository string) (poli
 // (an alert and never ready above); else its build is dispatched, and how
 // many builds failed is dispatch's.
 func (i *Imager) build(ctx context.Context, project, name string, spec policy.ImageSpec, key string, file []byte) (policy.ImagePin, bool, int, error) {
-	repo := imageRepository(project, name)
+	repo := ImageRepository(project, name)
 	tok, err := i.Registry.Token(ctx)
 	if err != nil {
 		return policy.ImagePin{}, false, 0, err
@@ -680,7 +680,7 @@ func (i *Imager) dispatch(ctx context.Context, project, name, key string, file [
 	if err != nil {
 		return 0, err
 	}
-	repo, failed, wait := imageRepository(project, name), 0, dispatchWait
+	repo, failed, wait := ImageRepository(project, name), 0, dispatchWait
 	if n >= buildTries {
 		wait = buildBackoff
 		if now.Sub(at) >= dispatchWait {
@@ -742,13 +742,17 @@ func (i *Imager) verify(ctx context.Context, repository, digest string) error {
 	return nil
 }
 
-// verifyProjectImage is nil when project's image at digest carries a
-// signature by the images key: a pod runs a project image only then.
-func (r *upkeep) verifyProjectImage(ctx context.Context, project, image, digest string) error {
-	if r.Imager == nil {
-		return errors.New("no imager is wired: no project image verifies")
+// VerifyPin is nil when project's image at digest carries a signature by
+// the images key: a pod runs a project image only then. A pin the key did
+// not sign is ErrUnsigned and raises one alert per digest.
+func (i *Imager) VerifyPin(ctx context.Context, project, image, digest string) error {
+	err := i.verify(ctx, ImageRepository(project, image), digest)
+	var unsigned ErrUnsigned
+	if errors.As(err, &unsigned) {
+		i.alert(ctx, Alert{Kind: AlertImage, Source: "unsigned", Fingerprint: "unsigned " + ImageRepository(project, image) + "@" + digest,
+			Detail: map[string]any{"project": project, "image": image, "digest": digest}})
 	}
-	return r.Imager.verify(ctx, imageRepository(project, image), digest)
+	return err
 }
 
 // alert raises a; the alerts table keeps one row per fingerprint.
@@ -873,7 +877,7 @@ func (i *Imager) open(ctx context.Context, project, repository string, fork kern
 	}
 	body := fmt.Sprintf("The factory pins the sandbox images that %s of %s declares. This pull request changes only the images block of %s.\n\n"+
 		"The factory merges it itself once it has checked that, and once the tree at its head passes the factory's config check. Otherwise it stays open, and the factory raises an alert that names why.\n",
-		imagesPath, repository, path)
+		ImagesPath, repository, path)
 	ref, err := i.Forgejo.CreatePullRequest(ctx, infra.Owner, infra.Name, fork.Owner+":"+branch, "main", title, body)
 	if err != nil {
 		return err
@@ -1132,6 +1136,6 @@ func ImageRemovalCard(image, project string) BriefText {
 		"Delete the %s entry from %s and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. "+
 		"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n"+
 		"Acceptance:\n- %s no longer declares image %s.\n- %s passes the factory's check, which the policy gate runs on this pull request.",
-		image, project, image, imagesPath, imagesPath, image, imagesPath), CardFields{Rung: RungCheap, RungReason: "one entry deleted"})
+		image, project, image, ImagesPath, ImagesPath, image, ImagesPath), CardFields{Rung: RungCheap, RungReason: "one entry deleted"})
 	return b
 }

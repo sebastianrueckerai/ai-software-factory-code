@@ -142,7 +142,7 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p kernel.Project, wa
 	if err := f.SyncFork(ctx, fork); err != nil {
 		return "", err
 	}
-	changes, err := fileChanges(ctx, f, fork, "main", want, nil)
+	changes, err := FileChanges(ctx, f, fork, "main", want, nil)
 	if err != nil {
 		return "", err
 	}
@@ -276,7 +276,7 @@ func (r *Registrar) leftBranch(ctx context.Context, f *forge.Forgejo, p kernel.P
 		return "", err
 	}
 	if last != nil && !last.Merged {
-		changes, err := fileChanges(ctx, f, fork, TemplateUpdateBranch, want, nil)
+		changes, err := FileChanges(ctx, f, fork, TemplateUpdateBranch, want, nil)
 		if err != nil {
 			return "", err
 		}
@@ -377,12 +377,12 @@ func branchChanges(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, numb
 			target[path] = content
 		}
 	}
-	return fileChanges(ctx, f, f.Fork(repo), TemplateUpdateBranch, target, gone)
+	return FileChanges(ctx, f, f.Fork(repo), TemplateUpdateBranch, target, gone)
 }
 
-// fileChanges are the changes that bring ref of repo to files and delete
+// FileChanges are the changes that bring ref of repo to files and delete
 // the paths of gone it has.
-func fileChanges(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, ref string, files map[string][]byte, gone []string) ([]forge.FileChange, error) {
+func FileChanges(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, ref string, files map[string][]byte, gone []string) ([]forge.FileChange, error) {
 	var out []forge.FileChange
 	for _, path := range slices.Concat(slices.Sorted(maps.Keys(files)), gone) {
 		have, blob, err := f.FileContent(ctx, repo.Owner, repo.Name, ref, path)

@@ -258,16 +258,16 @@ func (r *routines) reportAgentdoc(ctx context.Context, rr *routineRun) (RoutineR
 func (r *routines) agentdocPass(ctx context.Context, p kernel.Project, rt policy.Routine, v policy.Version) (int, string, error) {
 	switch {
 	case r.Upstream == nil || r.Config == nil:
-		return 0, "", terminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
+		return 0, "", TerminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
 	case r.DocsToken == "":
-		return 0, "", terminalError("routine %s: the agentdoc pass commits as the docs writer, and this factoryd has no FORGEJO_DOCS_TOKEN", rt.Name)
+		return 0, "", TerminalError("routine %s: the agentdoc pass commits as the docs writer, and this factoryd has no FORGEJO_DOCS_TOKEN", rt.Name)
 	}
-	docs, err := docsOf(v.Tree, p.Repository)
+	docs, err := DocsOf(v.Tree, p.Repository)
 	if err == nil && docs == (kernel.Repo{}) {
 		err = fmt.Errorf("project %s names no document repository to commit into: set chat.doc_repo", p.Name)
 	}
 	if err != nil {
-		return 0, "", terminalError("routine %s: %v", rt.Name, err)
+		return 0, "", TerminalError("routine %s: %v", rt.Name, err)
 	}
 	tree, err := r.Config.Files(ctx, v.Commit)
 	if err != nil {
@@ -287,7 +287,7 @@ func (r *routines) agentdocPass(ctx context.Context, p kernel.Project, rt policy
 		files[path] = []byte(text)
 	}
 	// against the branch's head: a file it holds already is no change
-	changes, err := fileChanges(ctx, f, docs, branch, files, res.Gone)
+	changes, err := FileChanges(ctx, f, docs, branch, files, res.Gone)
 	if err != nil || len(changes) == 0 {
 		return 0, "", err
 	}
@@ -349,7 +349,7 @@ func (r *routines) longWaits(ctx context.Context, p kernel.Project, in RoutineRu
 		if err != nil {
 			return "", "", err
 		}
-		waits = append(waits, wait{since, fmt.Sprintf("- %s %q · %s · since %s · waits for: %s", cardRef(kernel.Event{TaskID: c.TaskID}, t), CardTitle(t), in.Project,
+		waits = append(waits, wait{since, fmt.Sprintf("- %s %q · %s · since %s · waits for: %s", CardIssueOrID(kernel.Event{TaskID: c.TaskID}, t), CardTitle(t), in.Project,
 			since.In(loc).Format("Mon 2 Jan 15:04"), textutil.Truncate(strings.Join(strings.Fields(c.Problem), " "), 160))})
 	}
 	slices.SortFunc(waits, func(a, b wait) int { return a.since.Compare(b.since) })

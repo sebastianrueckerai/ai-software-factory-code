@@ -1765,7 +1765,7 @@ func actText(in ActInput, t kernel.Task, c Case, res Resolution, did []CaseActio
 }
 
 // cardName is how a log line names card t: its issue, else its task id.
-func cardName(t kernel.Task) string { return cardRef(kernel.Event{TaskID: t.ID}, t) }
+func cardName(t kernel.Task) string { return CardIssueOrID(kernel.Event{TaskID: t.ID}, t) }
 
 // ShownName is how a comment, a result or a refusal a human reads names
 // card t: its issue; its title, quoted, for a card with no issue, as one

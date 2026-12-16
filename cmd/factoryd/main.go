@@ -198,6 +198,7 @@ func main() {
 		PullSecret:           env("PULL_SECRET", "forgejo-registry"),
 		PriorityClass:        os.Getenv("SESSION_PRIORITY_CLASS"),
 		FactoryNamespace:     kubeClient.Namespace(),
+		ConfigRepo:           configRepo,
 		GatewayURL:           gatewayURL,
 		GitBaseURL:           gitBase,
 		WorkerPort:           harness.MessagePort,
@@ -431,7 +432,7 @@ func main() {
 		Registry: registry, Key: imagesKey, Base: sandboxBase,
 		Builder: own.Repo(), BuildToken: forgejo.Access(own).Actions, Ladder: ladder.Aliases(), Now: time.Now, Workflows: workflows,
 		Timeline: runner.Timeline(), OpenBao: registrar.OpenBao}
-	runner.Imager = imager
+	runner.VerifyImage = imager.VerifyPin
 	// what a pushed head adds to the build inputs reaches the store before
 	// its checks read it, copied by a pod of its own in the CI runner image:
 	// factoryd reaches no upstream
@@ -439,7 +440,9 @@ func main() {
 		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
 		StoreHost: registryHost, Scrub: runner.Scrub}
 	runner.Upstream, runner.Config, runner.DocsToken = upstream, configSource, docsToken
-	runner.Follow = &factoryd.FollowDeps{Moves: &inner, Cards: store, Alerts: store}
+	rollout := &factoryd.RolloutChecks{Alerts: store}
+	runner.Rollout = rollout
+	runner.Follow = &factoryd.FollowDeps{Moves: &inner, Cards: store, Rollout: rollout}
 	// BootSweep took every copy namespace: the tokens of those runs go now
 	begin.Do(func() { upstream.Sweep(ctx, true) })
 	ciSpawner.SweepEachPass(func(ctx context.Context) { upstream.Sweep(ctx, false) })
@@ -576,7 +579,7 @@ func main() {
 			return err
 		},
 		Interval: envDuration("DEPENDENCY_HEALTH_INTERVAL", time.Minute)}
-	runner.Follow.Probe = depProber.Check
+	rollout.Probe = depProber.Check
 	begin.Go(func() { depProber.Run(ctx) })
 	revertPass := &factoryd.RevertPass{Book: store, Forgejo: forgejo, Metrics: meters, Now: time.Now}
 	begin.Go(func() { revertPass.Loop(ctx) })

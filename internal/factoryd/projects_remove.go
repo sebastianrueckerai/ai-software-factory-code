@@ -132,7 +132,7 @@ func (rem *Remover) Remove(ctx context.Context, name string, dry bool) ([]string
 	}
 	var a forge.AdminAuth
 	if !dry {
-		if a, err = adminAuth(ctx, rem.OpenBao); err != nil {
+		if a, err = AdminAuth(ctx, rem.OpenBao); err != nil {
 			run.fail("the Forgejo admin's login", err)
 			return run.lines, errors.Join(run.errs...)
 		}
@@ -295,7 +295,7 @@ func (run *removalRun) forgejo(ctx context.Context, a forge.AdminAuth, repo kern
 	tokens := []struct{ user, token string }{{rem.ProjectsUser, "git-" + name}, {MergeUser, "project-" + name}, {GateUser, "project-" + name}, {kernel.ChatUser, "project-" + name}}
 	if dry {
 		run.line("packages", kube.Change("would delete "+name+"'s packages"))
-		run.line("sandbox images", kube.Change("would delete "+imageRepository(name, "*")))
+		run.line("sandbox images", kube.Change("would delete "+ImageRepository(name, "*")))
 		run.line("repository "+repo.String(), kube.Change("would delete"))
 		for _, fork := range forks {
 			run.line("fork "+fork.String(), kube.Change("would delete"))
@@ -317,7 +317,7 @@ func (run *removalRun) forgejo(ctx context.Context, a forge.AdminAuth, repo kern
 	if n, err := f.AdminDeletePackages(ctx, a, name, "", nil); !step("packages", count(n), err) {
 		return
 	}
-	owner, prefix, _ := strings.Cut(imageRepository(name, ""), "/")
+	owner, prefix, _ := strings.Cut(ImageRepository(name, ""), "/")
 	if n, err := f.AdminDeletePackages(ctx, a, owner, prefix, func(p forge.PackageVersion) bool { return strings.HasPrefix(p.Name, prefix) }); !step("sandbox images", count(n), err) {
 		return
 	}

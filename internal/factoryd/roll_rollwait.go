@@ -8,8 +8,8 @@ import (
 	"go.temporal.io/sdk/activity"
 )
 
-// rollPoll is how often a roll's rollout wait reads its state.
-const rollPoll = 15 * time.Second
+// RollPoll is how often a roll's rollout wait reads its state.
+const RollPoll = 15 * time.Second
 
 // rollWaitSlack is how long a roll's rollout wait may run past its own
 // bound before Temporal ends it.
@@ -17,9 +17,10 @@ const rollWaitSlack = 5 * time.Minute
 
 var errStopping = errors.New("factoryd stopping; the wait goes on in the next")
 
-// pause sleeps d; it ends early with an error when ctx ends or factoryd
-// stops, and the activity's retry waits on in the next factoryd.
-func (r *roll) pause(ctx context.Context, d time.Duration) error {
+// Pause sleeps d in an activity; it ends early with an error when ctx ends
+// or factoryd stops, and the activity's retry waits on in the next
+// factoryd.
+func Pause(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {

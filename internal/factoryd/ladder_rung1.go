@@ -196,11 +196,11 @@ func planAsk(c Case) bool {
 // caseAsk is the newest question_asked of case c, read through the events
 // the face reads its ask from; false when it has none.
 func (r *ladder) CaseAsk(ctx context.Context, c Case) (CaseAsk, bool) {
-	return caseAskIn(ctx, r.store, c)
+	return CaseAskIn(ctx, r.store, c)
 }
 
-// caseAskIn is case c's ask row among the asks events holds.
-func caseAskIn(ctx context.Context, events interface {
+// CaseAskIn is case c's ask row among the asks events holds.
+func CaseAskIn(ctx context.Context, events interface {
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 }, c Case) (CaseAsk, bool) {
 	rows, err := events.TaskEventsOfKind(ctx, c.TaskID, kernel.EventQuestionAsked, 50)

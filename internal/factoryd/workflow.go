@@ -205,7 +205,9 @@ const errTerminal = "terminal"
 // errWipHead types the refusal of a gate asked about an interim commit.
 const errWipHead = "wip_head"
 
-func terminalError(format string, args ...any) error {
+// TerminalError is an activity error no retry can fix, with the message
+// format makes of args: the workflow fails the task with it.
+func TerminalError(format string, args ...any) error {
 	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), errTerminal, nil)
 }
 
@@ -712,7 +714,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	// short activities (Reconcile, SetState, OpenPullRequest, Escalate,
 	// ...) talk to Postgres, Forgejo or the cluster; an outage of any of
 	// them is retried with capped backoff for up to a day, like finish
-	short := workflow.WithActivityOptions(ctx, finishOptions())
+	short := workflow.WithActivityOptions(ctx, FinishOptions())
 	run := taskRun{ctx: ctx, short: short, cfg: cfg, taskID: taskID}
 	run.lastRoundFindings = workflow.GetVersion(ctx, "last-round-findings", workflow.DefaultVersion, versionLastRoundFindings)
 	run.checkinClock = workflow.GetVersion(ctx, "checkin-clock", workflow.DefaultVersion, versionCheckinClock)
@@ -2143,7 +2145,7 @@ func (t *taskRun) lifecycle() (string, error) {
 				final, why, _ := closedBeforeStart(v.final, v.reason)
 				return t.finish(final, why)
 			}
-			if isTerminal(err) {
+			if IsTerminal(err) {
 				return t.finish("failed", "exploration: "+errMessage(err))
 			}
 			// the exploration helps the coding session and decides nothing:
@@ -2315,7 +2317,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 			continue
 		}
-		if isTerminal(err) {
+		if IsTerminal(err) {
 			return t.finish("failed", "session: "+errMessage(err))
 		}
 		last := attempt >= t.cfg.MaxSessions+u.SessionsAdded()
@@ -3997,7 +3999,7 @@ func (t *taskRun) criteria(out *CriteriaResult, commit string) (verdict, bool, e
 		var res HoldoutSettlement
 		// SettleHoldouts, which only a history that recorded hold-out reds
 		// calls, settles at once: a short activity's options bound it
-		v, decided, err = t.gateActivity(true, finishOptions(), &res, ActivityHoldoutSettlement, t.taskID, t.cfg.PolicyVersion, t.pr.Number, commit, out.Holdouts)
+		v, decided, err = t.gateActivity(true, FinishOptions(), &res, ActivityHoldoutSettlement, t.taskID, t.cfg.PolicyVersion, t.pr.Number, commit, out.Holdouts)
 		if err != nil {
 			return v, decided, err
 		}
@@ -5170,7 +5172,7 @@ func (d *capWait) arm(after time.Duration) {
 // check runs the wait's check, the turn's once the period turned.
 func (d *capWait) check() {
 	d.checking, d.turned = true, !workflow.Now(d.ctx).Before(d.until)
-	opts := workflow.WithActivityOptions(d.ctx, finishOptions())
+	opts := workflow.WithActivityOptions(d.ctx, FinishOptions())
 	d.next = workflow.ExecuteActivity(opts, ActivityCapResume, CapCheck{TaskID: d.t.taskID, Model: d.model, Decision: d.decision, Turned: d.turned})
 }
 
@@ -5477,7 +5479,7 @@ func (t *taskRun) finish(final, reason string) (string, error) {
 	if final == "done" && t.rolling {
 		final, reason = t.awaitRollout(reason)
 	}
-	ctx := workflow.WithActivityOptions(t.ctx, finishOptions())
+	ctx := workflow.WithActivityOptions(t.ctx, FinishOptions())
 	if err := workflow.ExecuteActivity(ctx, ActivityFinish, t.taskID, final, reason).Get(t.ctx, nil); err != nil {
 		return "", err
 	}
@@ -5513,14 +5515,14 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 		return "done", live
 	}
 	var watched RollWatched
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, watchRollOptions()), ActivityWatchRoll, t.taskID, workflow.Now(t.ctx), rolloutSettle).Get(t.ctx, &watched); err != nil {
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, watchRollOptions()), ActivityWatchRoll, t.taskID, workflow.Now(t.ctx), RolloutSettle).Get(t.ctx, &watched); err != nil {
 		workflow.GetLogger(t.ctx).Warn("watch roll", "task", t.taskID, "error", err)
 		return "done", live
 	}
 	if watched.Why != "" {
 		return t.revertRoll(live, watched.Why)
 	}
-	return "done", live + "; no smoke check or alert failed in the " + rolloutSettle.String() + " after it"
+	return "done", live + "; no smoke check or alert failed in the " + RolloutSettle.String() + " after it"
 }
 
 // revertRoll takes the merged roll back by a pull request, waits for the
@@ -5529,8 +5531,8 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 func (t *taskRun) revertRoll(reason, why string) (string, string) {
 	said := reason + "; " + why
 	var rev RollReverted
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, followOptions(followWaitTimeout(), 0)), ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
-		return "failed", said + "; the revert did not run: " + failureWords(err) + ". Revert the roll's merge on main by hand."
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(FollowWaitTimeout(), 0)), ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
+		return "failed", said + "; the revert did not run: " + FailureWords(err) + ". Revert the roll's merge on main by hand."
 	}
 	if rev.Why != "" && rev.PR != 0 {
 		return "failed", fmt.Sprintf("%s; pull request #%d reverts it and did not merge: %s. Merge it once it can, or revert the roll's merge on main by hand.", said, rev.PR, rev.Why)
@@ -5539,9 +5541,9 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 		return "failed", said + "; the revert did not merge: " + rev.Why + ". Revert the roll's merge on main by hand."
 	}
 	var back RolloutResult
-	ctx := workflow.WithActivityOptions(t.ctx, rolloutWaitOptions(rolloutCap))
-	if err := workflow.ExecuteActivity(ctx, ActivityAwaitRollout, t.taskID, rev.PR, rolloutCap).Get(t.ctx, &back); err != nil || !back.Confirmed {
-		return "failed", fmt.Sprintf("%s; pull request #%d reverted it, and the previous images do not run within %s. Look at the Deployments of the factory namespace.", said, rev.PR, rolloutCap)
+	ctx := workflow.WithActivityOptions(t.ctx, rolloutWaitOptions(RolloutCap))
+	if err := workflow.ExecuteActivity(ctx, ActivityAwaitRollout, t.taskID, rev.PR, RolloutCap).Get(t.ctx, &back); err != nil || !back.Confirmed {
+		return "failed", fmt.Sprintf("%s; pull request #%d reverted it, and the previous images do not run within %s. Look at the Deployments of the factory namespace.", said, rev.PR, RolloutCap)
 	}
 	return "failed", fmt.Sprintf("%s; pull request #%d reverted it, and the previous images run again. The change rolls again with the next push to main.", said, rev.PR)
 }
@@ -5549,7 +5551,7 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 // watchRollOptions bound the watch time: its window and the slack, with a
 // heartbeat each poll.
 func watchRollOptions() workflow.ActivityOptions {
-	return followOptions(rolloutSettle+rollWaitSlack, time.Minute)
+	return FollowOptions(RolloutSettle+rollWaitSlack, time.Minute)
 }
 
 // rolloutWaitOptions bound a roll's rollout wait by the task's
@@ -5569,10 +5571,10 @@ func rolloutWaitOptions(bound time.Duration) workflow.ActivityOptions {
 	}
 }
 
-// finishOptions are the short activities' options: MaximumAttempts 0 is
+// FinishOptions are the short activities' options: MaximumAttempts 0 is
 // unlimited within the day the schedule-to-close allows; a terminal error
 // (a Forgejo refusal among them) ends the retries sooner.
-func finishOptions() workflow.ActivityOptions {
+func FinishOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		StartToCloseTimeout:    2 * time.Minute,
 		ScheduleToCloseTimeout: 24 * time.Hour,
@@ -5623,7 +5625,9 @@ func isWallClockTimeout(err error) bool {
 	return false
 }
 
-func isTerminal(err error) bool {
+// IsTerminal reports whether err is an activity error no retry can fix
+// (TerminalError).
+func IsTerminal(err error) bool {
 	var app *temporal.ApplicationError
 	return errors.As(err, &app) && app.Type() == errTerminal
 }
@@ -5707,22 +5711,25 @@ func dated(at time.Time) string {
 	return " (" + at.UTC().Format("2006-01-02") + ")"
 }
 
-// failureWords are an activity's failure as a run's note: the
+// FailureWords are an activity's failure as a run's note: the
 // application error's message, else the error's text.
-func failureWords(err error) string {
+func FailureWords(err error) string {
 	if app := (*temporal.ApplicationError)(nil); errors.As(err, &app) {
 		return app.Message()
 	}
 	return err.Error()
 }
 
-// followWaitTimeout is the timeout of the checks' read and of the merge:
+// FollowWaitTimeout is the timeout of the checks' read and of the merge:
 // the checks' wait, the merge's and 5 minutes.
-func followWaitTimeout() time.Duration {
+func FollowWaitTimeout() time.Duration {
 	return forge.LandChecksBound + forge.MergeWaitBound + 5*time.Minute
 }
 
-func followOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
+// FollowOptions are the options of an activity that waits on the forge or
+// the cluster for at most bound, beating every heartbeat (0 for none): five
+// attempts, a terminal error ends them.
+func FollowOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		StartToCloseTimeout: bound,
 		HeartbeatTimeout:    heartbeat,

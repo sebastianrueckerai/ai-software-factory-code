@@ -232,7 +232,7 @@ func upstreamEnv(storeHost string) []any {
 // its last log lines, scrubbed.
 func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]string, error) {
 	findings := unadmittedLines(files)
-	admin, err := adminAuth(ctx, u.OpenBao)
+	admin, err := AdminAuth(ctx, u.OpenBao)
 	if err == nil {
 		err = u.ensureUser(ctx, admin)
 	}
@@ -257,7 +257,7 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 		// names; a failure that names none is the pod's own
 		if phase != "Succeeded" && len(got) == 0 {
 			return fmt.Errorf("the upstream copy pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
-				strings.Join(lastLines(tail, upstreamReasonLines), " | "), u.state(ctx, ns, upstreamPodName))
+				strings.Join(LastLines(tail, upstreamReasonLines), " | "), u.state(ctx, ns, upstreamPodName))
 		}
 		return nil
 	})
@@ -304,7 +304,7 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs kernel.Repo, urlO
 	if err != nil {
 		return agentdoc.Result{}, err
 	}
-	admin, err := adminAuth(ctx, u.OpenBao)
+	admin, err := AdminAuth(ctx, u.OpenBao)
 	if err != nil {
 		return agentdoc.Result{}, u.scrubbed(err, "")
 	}
@@ -339,15 +339,15 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs kernel.Repo, urlO
 		refused = exit == 1 && slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "agentdoc: ") })
 		missing = slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "not our ref") })
 		return fmt.Errorf("the agentdoc pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
-			strings.Join(lastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, agentdocPodName))
+			strings.Join(LastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, agentdocPodName))
 	})
 	err = u.scrubbed(err, token)
 	switch {
 	case missing:
-		return agentdoc.Result{}, terminalError("the agentdoc pass runs on the project that holds factoryd's code: %s does not hold commit %s", code, u.Commit)
+		return agentdoc.Result{}, TerminalError("the agentdoc pass runs on the project that holds factoryd's code: %s does not hold commit %s", code, u.Commit)
 	case refused:
 		// agentdoc refuses the same code on every retry
-		return agentdoc.Result{}, terminalError("%v", err)
+		return agentdoc.Result{}, TerminalError("%v", err)
 	case err != nil:
 		return agentdoc.Result{}, err
 	}
@@ -355,14 +355,14 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs kernel.Repo, urlO
 	for p, text := range res.Files {
 		rel, ok := docsPath(p)
 		if !ok {
-			return agentdoc.Result{}, terminalError("the agentdoc pod handed back %s, which is no file of the map or the card flow", p)
+			return agentdoc.Result{}, TerminalError("the agentdoc pod handed back %s, which is no file of the map or the card flow", p)
 		}
 		out.Files[rel] = text
 	}
 	for _, p := range res.Gone {
 		rel, ok := docsPath(p)
 		if !ok {
-			return agentdoc.Result{}, terminalError("the agentdoc pod dropped %s, which is no file of the map", p)
+			return agentdoc.Result{}, TerminalError("the agentdoc pod dropped %s, which is no file of the map", p)
 		}
 		out.Gone = append(out.Gone, rel)
 	}
@@ -462,7 +462,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 	}
 	// the namespace comes before the token: a token with no live namespace is
 	// a run's leftover, which the sweep revokes at once
-	if err := createFactorydNamespace(ctx, u.Kube, u.Namespace, ns, labels); err != nil {
+	if err := CreateFactorydNamespace(ctx, u.Kube, u.Namespace, ns, labels); err != nil {
 		return "", err
 	}
 	minted := false
@@ -494,7 +494,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		minted = true
 		data["user"], data["password"] = l.user, token
 	}
-	steps := []ciSetupStep{
+	steps := []CISetupStep{
 		{"egress policy", func() error {
 			return u.Kube.CreateCiliumNetworkPolicy(ctx, ns, "upstream-egress", job.egress)
 		}},
@@ -506,10 +506,10 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 			return u.Kube.CreateSecret(ctx, ns, upstreamSecretName, "", data)
 		}},
 		{"pull secret", func() error {
-			return copyPullSecret(ctx, u.Kube, u.Namespace, u.PullSecret, ns)
+			return CopyPullSecret(ctx, u.Kube, u.Namespace, u.PullSecret, ns)
 		}},
 	}
-	if err := runSetupSteps(ctx, steps); err != nil {
+	if err := RunSetupSteps(ctx, steps); err != nil {
 		return token, err
 	}
 	if err := u.Kube.CreatePod(ctx, ns, job.pod, u.podSpec(job)); err != nil {
@@ -559,7 +559,7 @@ func (u *UpstreamPod) state(ctx context.Context, ns, pod string) string {
 	if d.Reason != "" {
 		parts = append(parts, strings.TrimSpace(d.Reason+" "+d.Message))
 	}
-	if w := waitsOn(d); w != "" {
+	if w := WaitsOn(d); w != "" {
 		parts = append(parts, w)
 	}
 	if e, err := u.Kube.NewestPodEvent(ctx, ns, pod); err == nil && e != "" {
@@ -595,7 +595,7 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 	u.sweepMu.Unlock()
 	if due {
 		var err error
-		if admin, err = adminAuth(ctx, u.OpenBao); err != nil {
+		if admin, err = AdminAuth(ctx, u.OpenBao); err != nil {
 			log.Printf("upstream copy: list the runs' tokens: %v", err)
 			due = false
 		}
@@ -716,7 +716,7 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 					map[string]any{"name": "tmp", "mountPath": "/tmp"},
 					map[string]any{"name": "home", "mountPath": cmp.Or(job.home, "/home/runner")},
 				},
-				"securityContext": ciSecurityContext(),
+				"securityContext": CISecurityContext(),
 			}},
 			"volumes": []any{
 				map[string]any{"name": "login", "secret": map[string]any{"secretName": upstreamSecretName}},
@@ -738,12 +738,12 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 // the gateway's upstream leg, which the gateway's Envoy holds to this
 // policy.
 func upstreamEgressSpec(storeHost string) map[string]any {
-	dns := append(append([]any{}, upstreamFQDNs...), matchNames(storeHost)...)
+	dns := append(append([]any{}, upstreamFQDNs...), MatchNames(storeHost)...)
 	return map[string]any{
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": upstreamPodName},
 		},
-		"egress": []any{forgejoHTTPEgress(), fqdnEgress(upstreamFQDNs), edgeGatewayEgress(), dnsEgress(dns)},
+		"egress": []any{ForgejoHTTPEgress(), FQDNEgress(upstreamFQDNs), EdgeGatewayEgress(), DNSEgress(dns)},
 	}
 }
 
@@ -918,3 +918,10 @@ func (r *upkeep) copyUpstreamHead(ctx context.Context, repo, holder kernel.Repo,
 	findings, err = r.Upstream.Copy(ctx, files)
 	return findings, err == nil, err
 }
+
+// upstreamImagesPath and upstreamFilesPath are the lists of the outside
+// images and files the factory's store holds copies of.
+const (
+	upstreamImagesPath = "upstream-images.txt"
+	upstreamFilesPath  = "upstream-files.txt"
+)

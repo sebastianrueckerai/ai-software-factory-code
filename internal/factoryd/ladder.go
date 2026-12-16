@@ -2175,7 +2175,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 	beside := caseBesideRun(c, t)
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return 0, terminalError("%v", err)
+		return 0, TerminalError("%v", err)
 	}
 	if !outlivesCard(c, t) {
 		// a card that cannot wait for a human (final, merged, closing) has
@@ -2575,7 +2575,7 @@ func (r *ladder) waitOnHuman(ctx context.Context, t kernel.Task) error {
 	// waiting-image: the image did not come within imageWait;
 	// waiting-agent: factoryd's own human card at its face
 	if err := r.store.TransitionTask(ctx, t.ID, []string{"queued", "waiting-deps", "running", "in-review", "waiting-poster", "waiting-image", "waiting-agent"}, "waiting-human"); err != nil {
-		return terminalError("task %s is %s, cannot wait for a human: %v", t.ID, t.Status, err)
+		return TerminalError("task %s is %s, cannot wait for a human: %v", t.ID, t.Status, err)
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
 	if t.Kind != "human" {

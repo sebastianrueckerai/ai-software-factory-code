@@ -164,7 +164,7 @@ type Finding struct {
 // Database is the store's newest copy of OSV's database, the zero Database
 // when it holds none, and the versions of every copy, newest first.
 func (u *UpstreamPod) Database(ctx context.Context) (Database, []string, error) {
-	admin, err := adminAuth(ctx, u.OpenBao)
+	admin, err := AdminAuth(ctx, u.OpenBao)
 	if err != nil {
 		return Database{}, nil, u.scrubbed(err, "")
 	}
@@ -202,7 +202,7 @@ func (u *UpstreamPod) Database(ctx context.Context) (Database, []string, error) 
 // ecosystems it could not copy. The pod holds a package token of the store
 // and reaches OSV's bucket and the store alone.
 func (u *UpstreamPod) CopyDatabase(ctx context.Context, version string, ecosystems []string) ([]string, error) {
-	admin, err := adminAuth(ctx, u.OpenBao)
+	admin, err := AdminAuth(ctx, u.OpenBao)
 	if err == nil {
 		err = u.ensureUser(ctx, admin)
 	}
@@ -225,7 +225,7 @@ func (u *UpstreamPod) CopyDatabase(ctx context.Context, version string, ecosyste
 		}
 		if phase != "Succeeded" {
 			return fmt.Errorf("the database copy pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
-				strings.Join(lastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, databasePodName))
+				strings.Join(LastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, databasePodName))
 		}
 		for _, l := range strings.Split(log, "\n") {
 			if eco, ok := strings.CutPrefix(l, databaseMissed); ok && slices.Contains(ecosystems, eco) {
@@ -271,7 +271,7 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 	if err != nil {
 		return ScanResult{}, err
 	}
-	admin, err := adminAuth(ctx, u.OpenBao)
+	admin, err := AdminAuth(ctx, u.OpenBao)
 	if err != nil {
 		return ScanResult{}, u.scrubbed(err, "")
 	}
@@ -293,7 +293,7 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 		}
 		if phase != "Succeeded" {
 			return fmt.Errorf("the scan pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
-				strings.Join(lastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, scanPodName))
+				strings.Join(LastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, scanPodName))
 		}
 		_, rest, ok := strings.Cut(log, scanResult+"\n")
 		body, _, done := strings.Cut(rest, scanEnd+"\n")
@@ -308,7 +308,7 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 	}
 	res, err := decodeScan(raw, scanDir)
 	if err != nil {
-		return ScanResult{}, terminalError("%v", err)
+		return ScanResult{}, TerminalError("%v", err)
 	}
 	return res, nil
 }
@@ -440,18 +440,18 @@ func forgeOnlyEgressSpec(pod, gitHost string) map[string]any {
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": pod},
 		},
-		"egress": []any{forgejoHTTPEgress(), dnsEgress(matchNames(gitHost))},
+		"egress": []any{ForgejoHTTPEgress(), DNSEgress(MatchNames(gitHost))},
 	}
 }
 
 // databaseEgressSpec admits the database copy pod to OSV's bucket on 443,
 // to the store's public host as the copy pod reaches it, and DNS for both.
 func databaseEgressSpec(storeHost string) map[string]any {
-	osv := matchNames(databaseHost)
+	osv := MatchNames(databaseHost)
 	return map[string]any{
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": databasePodName},
 		},
-		"egress": []any{forgejoHTTPEgress(), fqdnEgress(osv), edgeGatewayEgress(), dnsEgress(append(osv, matchNames(storeHost)...))},
+		"egress": []any{ForgejoHTTPEgress(), FQDNEgress(osv), EdgeGatewayEgress(), DNSEgress(append(osv, MatchNames(storeHost)...))},
 	}
 }

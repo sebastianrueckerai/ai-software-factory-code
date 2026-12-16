@@ -81,7 +81,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 		return ReportResult{}, err
 	}
 	if !IsReport(t) {
-		return ReportResult{}, terminalError("task %s is no report task", taskID)
+		return ReportResult{}, TerminalError("task %s is no report task", taskID)
 	}
 	parent, _, err := r.task(ctx, t.Parent)
 	if err != nil {
@@ -128,7 +128,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 					return ReportResult{Refused: refused}, err
 				}
 				if t.Source != kernel.SourceProver {
-					return ReportResult{}, terminalError("the report session ended without a report: %s", end.why)
+					return ReportResult{}, TerminalError("the report session ended without a report: %s", end.why)
 				}
 			}
 		}
@@ -379,7 +379,7 @@ func awaitReport(ctx context.Context, store Store, workflows Workflows, budget p
 				return kernel.Task{}, err
 			}
 			if !ok {
-				return kernel.Task{}, terminalError("task %s not found", child.ID)
+				return kernel.Task{}, TerminalError("task %s not found", child.ID)
 			}
 			child = got
 		}
@@ -574,7 +574,7 @@ func AnswerFileHandler(r *Runner) http.HandlerFunc {
 		found, err := r.FileAnswer(req.Context(), in.TaskID, in.Tool, in.Answer)
 		if err != nil {
 			status := http.StatusInternalServerError
-			if isTerminal(err) {
+			if IsTerminal(err) {
 				status = http.StatusNotFound
 			}
 			http.Error(w, err.Error(), status)

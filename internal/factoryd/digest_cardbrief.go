@@ -436,7 +436,7 @@ func WithBriefTry(ctx context.Context, n int) context.Context {
 // document links the door checks against the document repository tree
 // names for it.
 func WithBriefDocs(ctx context.Context, tree policy.Tree, repository string) (context.Context, error) {
-	docs, err := docsOf(tree, repository)
+	docs, err := DocsOf(tree, repository)
 	if err != nil {
 		return ctx, err
 	}

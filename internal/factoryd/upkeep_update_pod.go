@@ -124,7 +124,7 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 	if err != nil {
 		return UpdateResult{}, err
 	}
-	admin, err := adminAuth(ctx, u.OpenBao)
+	admin, err := AdminAuth(ctx, u.OpenBao)
 	if err != nil {
 		return UpdateResult{}, u.scrubbed(err, "")
 	}
@@ -153,7 +153,7 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 		}
 		if phase != "Succeeded" {
 			return fmt.Errorf("the update pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
-				strings.Join(lastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, updatePodName))
+				strings.Join(LastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, updatePodName))
 		}
 		_, rest, ok := strings.Cut(log, updateResult+"\n")
 		body, _, done := strings.Cut(rest, updateEnd+"\n")
@@ -168,7 +168,7 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 	}
 	res, err := decodeUpdate(raw)
 	if err != nil {
-		return UpdateResult{}, terminalError("%v", err)
+		return UpdateResult{}, TerminalError("%v", err)
 	}
 	return res, nil
 }
@@ -312,16 +312,16 @@ func updateEgressSpec(gitHost string, hosts []string) map[string]any {
 		}
 		names = append(names, map[string]any{key: h})
 	}
-	egress := []any{forgejoHTTPEgress(), athensEgress()}
+	egress := []any{ForgejoHTTPEgress(), AthensEgress()}
 	// an empty toFQDNs would admit 443 to every destination
 	if len(names) > 0 {
-		egress = append(egress, fqdnEgress(names))
+		egress = append(egress, FQDNEgress(names))
 	}
-	dns := slices.Concat(names, matchNames(gitHost), matchNames(worker.AthensHost))
+	dns := slices.Concat(names, MatchNames(gitHost), MatchNames(worker.AthensHost))
 	return map[string]any{
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": updatePodName},
 		},
-		"egress": append(egress, dnsEgress(dns)),
+		"egress": append(egress, DNSEgress(dns)),
 	}
 }

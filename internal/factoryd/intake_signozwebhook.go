@@ -52,22 +52,22 @@ const (
 // file at once.
 const restartWindowAlert = "5xx rate above 5 %"
 
-// rolloutSettle is how long after a rollout settled its alerts still count
+// RolloutSettle is how long after a rollout settled its alerts still count
 // as the rollout's own (ten minutes): a rule reads a window of
 // samples (the 5xx rule five minutes, evaluated each minute), so a burst
 // that ends as the rollout settles fires for up to six minutes more, and
 // what a rollout restarts without Flux waiting on it (CNPG's switchover of
 // a Cluster the platform Kustomization applied) settles after Flux does.
-const rolloutSettle = 10 * time.Minute
+const RolloutSettle = 10 * time.Minute
 
-// rolloutCap is the longest a rollout's window lasts after Flux applied
+// RolloutCap is the longest a rollout's window lasts after Flux applied
 // it, settled or not. A normal apply settles well inside it and keeps its
 // whole settle: the platform pushes of 2026-10-15 settled seven and eight
 // minutes after Flux applied them, the slowest HelmRelease six and a half;
 // Helm gives up an action at its five-minute timeout and Kubernetes a
 // Deployment at its ten-minute progress deadline. A rollout not settled
 // by then holds no alert any more and raises its own (RolloutPass).
-const rolloutCap = 30 * time.Minute
+const RolloutCap = 30 * time.Minute
 
 // fluxAlert is FluxPass's alert: an environment whose Flux Kustomization
 // applied once stands not Ready (roadmap 259).
@@ -135,12 +135,12 @@ type FluxReader interface {
 }
 
 // rolloutHolds reports whether r's window holds an alert in namespace ns that
-// starts at at: ns in r's Scope, at from Applied until rolloutSettle after
-// Settled, rolloutCap after Applied at the latest.
+// starts at at: ns in r's Scope, at from Applied until RolloutSettle after
+// Settled, RolloutCap after Applied at the latest.
 func rolloutHolds(r kube.Rollout, at time.Time, ns string) bool {
-	end := r.Applied.Add(rolloutCap)
-	if !r.Settled.IsZero() && r.Settled.Add(rolloutSettle).Before(end) {
-		end = r.Settled.Add(rolloutSettle)
+	end := r.Applied.Add(RolloutCap)
+	if !r.Settled.IsZero() && r.Settled.Add(RolloutSettle).Before(end) {
+		end = r.Settled.Add(RolloutSettle)
 	}
 	return !r.Applied.IsZero() && (r.Scope == "" || r.Scope == ns) && !at.Before(r.Applied) && at.Before(end)
 }
@@ -858,7 +858,7 @@ func (in *AlertIntake) fluxRollouts(ctx context.Context) ([]kube.Rollout, error)
 }
 
 // RolloutPass raises an alert, through take as a SigNoz alert would, on
-// each Flux object whose rollout has not settled rolloutCap after Flux
+// each Flux object whose rollout has not settled RolloutCap after Flux
 // applied it: its window no longer holds any alert, so a stuck rollout
 // silences none, and the alert names the object, Flux's message and the
 // action. It resolves once the rollout settled or the object is gone. The
@@ -880,7 +880,7 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 	var errs []error
 	stuck := map[string]bool{}
 	for _, r := range rollouts {
-		capped := r.Applied.Add(rolloutCap)
+		capped := r.Applied.Add(RolloutCap)
 		if r.Applied.IsZero() || !r.Settled.IsZero() || now.Before(capped) {
 			continue
 		}
@@ -889,7 +889,7 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 		a := SigNozAlert{Status: "firing", StartsAt: capped, Fingerprint: fp,
 			Labels: map[string]string{"alertname": r.Kind + " " + r.Name + " not settled", "namespace": r.Namespace, "kind": r.Kind, "name": r.Name},
 			Annotations: map[string]string{"value": r.Message, "applied": Stamp(r.Applied),
-				"action": "find why Flux has not settled " + r.Object() + " " + rolloutCap.String() + " after applying it, from its status and events; " +
+				"action": "find why Flux has not settled " + r.Object() + " " + RolloutCap.String() + " after applying it, from its status and events; " +
 					"its window holds no alert any more. A cause outside the repository is a question for a human."}}
 		if err := in.take(ctx, a, now); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", r.Object(), err))
@@ -1112,7 +1112,7 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 		body = "The alert still fires from the same start " + refileAfter.String() + " after the fix of its last issue merged.\n\n" + body
 	}
 	if w, ok := row.Detail["roll_window"].(string); ok {
-		body = "The alert fired while " + w + " rolled out and still fires " + rolloutSettle.String() + " after the rollouts settled.\n\n" + body
+		body = "The alert fired while " + w + " rolled out and still fires " + RolloutSettle.String() + " after the rollouts settled.\n\n" + body
 	}
 	b.Body = body
 	t := kernel.Task{ID: row.TaskID, RiskClass: "standard", BudgetEUR: policy.CardBudget(in.Budget(), p.Budget, policy.TrackDirect, 0),
@@ -1393,7 +1393,7 @@ func (in *AlertIntake) alertOnCard(ctx context.Context, t kernel.Task, p kernel.
 		return err
 	}
 	q.Ask, q.Why = sanitize.Outbound(q.Ask, in.hostsFor(p)), sanitize.Outbound(q.Why, in.hostsFor(p))
-	ask, _ := caseAskIn(ctx, in.Store, c)
+	ask, _ := CaseAskIn(ctx, in.Store, c)
 	card, set, face := AlertOnCard(t, c, q, facts, ask.Detail)
 	if err := in.Store.SetAskFace(ctx, card, c.ID, set, face); !errors.Is(err, kernel.ErrNotFound) {
 		return err

@@ -49,15 +49,16 @@ import (
 // workflow runs under. Defaults are set from the environment in
 // cmd/factoryd; tests set them explicitly.
 type RunnerConfig struct {
-	AgentNamespacePrefix string // "factory-agents-"
-	WorkerImage          string // pinned digest
-	RegistryHost         string // the store's host, where project images live (REGISTRY_HOST)
-	PullSecret           string // registry pull secret copied into task namespaces
-	PriorityClass        string // the priority class of the sandbox pods; "" for none
-	FactoryNamespace     string // where the pull secret lives
-	GatewayURL           string // http://factory-gateway.factory.svc.cluster.local:8081
-	GitBaseURL           string // http://forgejo-http.forgejo.svc.cluster.local:3000 — sandbox clones; the public host's in-cluster DNS answer is the gateway ClusterIP, which FQDN policy cannot authorize
-	WorkerPort           int    // the worker's message port: harness.MessagePort
+	AgentNamespacePrefix string      // "factory-agents-"
+	WorkerImage          string      // pinned digest
+	RegistryHost         string      // the store's host, where project images live (REGISTRY_HOST)
+	PullSecret           string      // registry pull secret copied into task namespaces
+	PriorityClass        string      // the priority class of the sandbox pods; "" for none
+	FactoryNamespace     string      // where the pull secret lives
+	ConfigRepo           kernel.Repo // the factory's configuration repository, which declares no sandbox images
+	GatewayURL           string      // http://factory-gateway.factory.svc.cluster.local:8081
+	GitBaseURL           string      // http://forgejo-http.forgejo.svc.cluster.local:3000 — sandbox clones; the public host's in-cluster DNS answer is the gateway ClusterIP, which FQDN policy cannot authorize
+	WorkerPort           int         // the worker's message port: harness.MessagePort
 	Models               ModelLadder
 	AnswerTokens         int
 	HeadroomTokens       int
@@ -239,9 +240,11 @@ type runnerBase struct {
 	// (Registrar.TemplateUpdates). Both are set before the worker starts.
 	Routines     RoutineRunStore
 	TemplatePass func(ctx context.Context) (cards int, err error)
-	// Imager verifies a project image before a pod runs it
-	// (verifyProjectImage); set before the worker starts.
-	Imager *Imager
+	// VerifyImage is nil when project's image at digest carries a
+	// signature by the images key, ErrUnsigned when it carries none
+	// (Imager.VerifyPin); nil verifies no project image. Set before the
+	// worker starts.
+	VerifyImage func(ctx context.Context, project, image, digest string) error
 	// Upstream copies what a pull request's head adds to the build inputs
 	// into the store before its checks; nil copies nothing
 	Upstream *UpstreamPod
@@ -256,6 +259,9 @@ type runnerBase struct {
 	DocsToken string
 	// Follow wires the follow routine's moves; nil runs none
 	Follow *FollowDeps
+	// Rollout checks the factory after the rollout of a roll; nil checks
+	// the smoke check alone.
+	Rollout *RolloutChecks
 	// Scrub scrubs every session record. NewRunner's knows no secret
 	// value; factoryd sets the one built from its boot secrets before the
 	// worker starts.
@@ -1415,7 +1421,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			landed := r.takeStopWork(sessCtx, t, s, ns, podName, workerStop, time.Unix(0, podStopped.Load()))
 			out.wip = cmp.Or(s.landed.get(), out.wip)
 			if landed.head != "" {
-				out.stopWork = fmt.Sprintf("%s %s at %s", stopTakenNote, taskBranch(t), landed.head)
+				out.stopWork = fmt.Sprintf("%s %s at %s", stopTakenNote, TaskBranch(t), landed.head)
 			} else if landed.unpushed != "" {
 				out.stopWork = stopUnpushed + landed.unpushed
 			}
@@ -2630,7 +2636,7 @@ func (r *runnerBase) pinnedVersion(ctx context.Context, id int64) (policy.Versio
 		return policy.Version{}, fmt.Errorf("read policy version %d: %w", id, err)
 	}
 	if !ok {
-		return policy.Version{}, terminalError("policy version %d, which the task started under, does not exist", id)
+		return policy.Version{}, TerminalError("policy version %d, which the task started under, does not exist", id)
 	}
 	return v, nil
 }
@@ -2764,11 +2770,11 @@ func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout
 		case <-time.After(min(r.startPoll, time.Until(deadline))):
 		}
 	}
-	return kube.PodDiagnosis{}, &podPending{pod: podName, after: timeout, on: waitsOn(last)}
+	return kube.PodDiagnosis{}, &podPending{pod: podName, after: timeout, on: WaitsOn(last)}
 }
 
 // podPending is a session whose pod never ran: still Pending when its
-// start's wait ran out (on is what it waits on, waitsOn: a node with the
+// start's wait ran out (on is what it waits on, WaitsOn: a node with the
 // capacity it requests or a pull that has not failed for good), or not
 // even awaited because the session's window was over by then (over). No
 // container of it ran.
@@ -2798,9 +2804,9 @@ const configErrorGrace = 30 * time.Second
 // image pull can take minutes.
 const sessionStartWait = 10 * time.Minute
 
-// waitsOn says what a pending pod waits on: the scheduler's refusal, or
+// WaitsOn says what a pending pod waits on: the scheduler's refusal, or
 // its first container not done, init containers first.
-func waitsOn(d kube.PodDiagnosis) string {
+func WaitsOn(d kube.PodDiagnosis) string {
 	for _, c := range d.Conditions {
 		if c.Type == "PodScheduled" && c.Status == "False" {
 			return c.Reason + ": " + c.Message
@@ -2933,7 +2939,7 @@ func StartRefusedReason(step, then, text string) string {
 	case worker.StepEgressProbe:
 		act = "check the task namespace's " + workerEgress + " policy, or the pod's uid, against the probe named below"
 	case stepImagePin:
-		act = "see that " + imagesPath + " on main declares the image and that its build lands, so the factory pins it"
+		act = "see that " + ImagesPath + " on main declares the image and that its build lands, so the factory pins it"
 	}
 	return fmt.Sprintf("%s%s, and no session can fix it: %s, %s.\n%s", startRefused, step, act, then, text)
 }
@@ -2949,9 +2955,9 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 		return "", nil, err
 	}
 	if !ok {
-		return "", nil, terminalError("task %s: repository %s is no project's", t.ID, t.Repository)
+		return "", nil, TerminalError("task %s: repository %s is no project's", t.ID, t.Repository)
 	}
-	image, m, err := r.taskImage(ctx, *t)
+	image, m, err := r.TaskImage(ctx, *t)
 	if err != nil {
 		return "", nil, err
 	}
@@ -2960,8 +2966,8 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 		egress = m.Egress
 	}
 	if canary, ok := r.reachesCanary(egress); ok {
-		return "", nil, terminalError("image %s (%s) reaches %s, the egress canary, so every sandbox on it fails its egress probe: "+
-			"drop the name from the image's egress in %s, or move EGRESS_CANARY", cmp.Or(t.Image, "default"), image, canary, imagesPath)
+		return "", nil, TerminalError("image %s (%s) reaches %s, the egress canary, so every sandbox on it fails its egress probe: "+
+			"drop the name from the image's egress in %s, or move EGRESS_CANARY", cmp.Or(t.Image, "default"), image, canary, ImagesPath)
 	}
 	if err := r.store.SetTaskImage(ctx, t.ID, image, egress); err != nil {
 		return "", nil, fmt.Errorf("record the image: %w", err)
@@ -3023,7 +3029,7 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 			return r.kube.CreateSecret(ctx, ns, "task-git", "", map[string]string{"REPO_TOKEN": base.Secret})
 		}},
 		{"pull secret", func() error {
-			return copyPullSecret(ctx, r.kube, r.cfg.FactoryNamespace, r.cfg.PullSecret, ns)
+			return CopyPullSecret(ctx, r.kube, r.cfg.FactoryNamespace, r.cfg.PullSecret, ns)
 		}},
 		{"cache claim", func() error {
 			return r.kube.Create(ctx, core+"/persistentvolumeclaims", kube.CacheClaim(cache, p.CacheGiB))
@@ -3058,28 +3064,30 @@ func (e ErrImageNotPinned) Error() string {
 // pins the image.
 const errImageNotPinned = "image_not_pinned"
 
-// taskImage is the image t's sandbox runs on, ref@sha256:..., and what it
+// TaskImage is the image t's sandbox runs on, ref@sha256:..., and what it
 // holds: t's image, else default, as the policy version in force pins it
 // for t's project and the images key signed it. An unpinned default is
 // the factory's image with a nil manifest; any other unpinned name is
 // ErrImageNotPinned, as a non-retryable activity error. A pin the images
 // key did not sign is refused for good and raises one alert per digest.
-func (r *session) taskImage(ctx context.Context, t kernel.Task) (string, *imagegen.Manifest, error) {
+func (r *session) TaskImage(ctx context.Context, t kernel.Task) (string, *imagegen.Manifest, error) {
 	name := cmp.Or(t.Image, "default")
 	project, c, _ := r.cfg.Policy().ProjectOf(t.Repository)
 	pin, ok := c.Images[name]
 	switch {
 	case ok:
+		err := errors.New("no imager is wired: no project image verifies")
+		if r.VerifyImage != nil {
+			err = r.VerifyImage(ctx, project, name, pin.Digest)
+		}
 		var unsigned ErrUnsigned
-		if err := r.verifyProjectImage(ctx, project, name, pin.Digest); errors.As(err, &unsigned) {
-			r.Imager.alert(ctx, Alert{Kind: AlertImage, Source: "unsigned", Fingerprint: "unsigned " + imageRepository(project, name) + "@" + pin.Digest,
-				Detail: map[string]any{"project": project, "image": name, "digest": pin.Digest}})
-			return "", nil, terminalError("image %s of project %s is pinned at %s, which carries no signature by the images key: "+
+		if errors.As(err, &unsigned) {
+			return "", nil, TerminalError("image %s of project %s is pinned at %s, which carries no signature by the images key: "+
 				"no sandbox runs it until a human puts the pin or the store right (%s)", name, project, pin.Digest, err)
 		} else if err != nil {
 			return "", nil, err
 		}
-		return r.cfg.RegistryHost + "/" + imageRepository(project, name) + "@" + pin.Digest, &imagegen.Manifest{Tools: pin.Tools, Egress: pin.Egress}, nil
+		return r.cfg.RegistryHost + "/" + ImageRepository(project, name) + "@" + pin.Digest, &imagegen.Manifest{Tools: pin.Tools, Egress: pin.Egress}, nil
 	case name == "default":
 		return r.cfg.WorkerImage, nil, nil
 	}
@@ -3143,10 +3151,10 @@ var (
 	}
 )
 
-// copyPullSecret copies the factory namespace's registry pull secret into a
+// CopyPullSecret copies the factory namespace's registry pull secret into a
 // task or CI namespace. Shared by the agent Runner and the CI spawner: both
 // hand ephemeral pods a way to pull their own image, and nothing else.
-func copyPullSecret(ctx context.Context, kube kube.Kube, factoryNamespace, pullSecret, ns string) error {
+func CopyPullSecret(ctx context.Context, kube kube.Kube, factoryNamespace, pullSecret, ns string) error {
 	if pullSecret == "" {
 		return nil
 	}
@@ -3177,11 +3185,15 @@ func (r *session) agentNamespace(taskID string) string {
 	return r.cfg.AgentNamespacePrefix + taskID
 }
 
-// taskBranch is task t's branch on the bot's fork.
-func taskBranch(t kernel.Task) string { return "factory/" + t.ID }
+// TaskBranch is task t's branch on the bot's fork.
+func TaskBranch(t kernel.Task) string { return "factory/" + t.ID }
 
-func (r *session) repoURL(repo kernel.Repo) string {
-	return strings.TrimSuffix(r.cfg.GitBaseURL, "/") + "/" + repo.String() + ".git"
+func (r *session) repoURL(repo kernel.Repo) string { return CloneURL(r.cfg.GitBaseURL, repo) }
+
+// CloneURL is repo's clone URL under gitBase, the in-cluster git base
+// (RunnerConfig.GitBaseURL).
+func CloneURL(gitBase string, repo kernel.Repo) string {
+	return strings.TrimSuffix(gitBase, "/") + "/" + repo.String() + ".git"
 }
 
 // supervisionTick is the session loop's period: a third of the session's
@@ -3274,7 +3286,7 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		{"name": "SESSION_ID", "value": s.id},
 		{"name": "REPOSITORY", "value": t.Repository},
 		{"name": "REPO_SHA", "value": s.startRef},
-		{"name": "BRANCH", "value": taskBranch(t)},
+		{"name": "BRANCH", "value": TaskBranch(t)},
 		{"name": "TOKEN_FILE", "value": "/var/run/secrets/tokens/gateway"},
 		{"name": "MODEL", "value": s.model},
 		{"name": "STRONGER_MODEL", "value": r.cfg.Models.Stronger},
@@ -3301,7 +3313,7 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		{"name": "MODE", "value": "clone"},
 		{"name": "REPO_URL", "value": r.repoURL(s.repo)},
 		{"name": "REPO_SHA", "value": s.startRef},
-		{"name": "BRANCH", "value": taskBranch(t)},
+		{"name": "BRANCH", "value": TaskBranch(t)},
 		{"name": "REPO_TOKEN", "valueFrom": map[string]any{
 			"secretKeyRef": map[string]any{"name": "task-git", "key": "REPO_TOKEN"}}},
 	}
@@ -3603,8 +3615,8 @@ func (r *session) workerEgressSpec(registries, leased []string) map[string]any {
 				"ports": []any{map[string]any{"port": "8081", "protocol": "TCP"}},
 			}},
 		},
-		forgejoHTTPEgress(),
-		athensEgress(),
+		ForgejoHTTPEgress(),
+		AthensEgress(),
 	}
 	// an empty toFQDNs would admit 443 to every destination
 	if len(registries) > 0 {

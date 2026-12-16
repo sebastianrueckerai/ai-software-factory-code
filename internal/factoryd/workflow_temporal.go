@@ -223,7 +223,7 @@ func (w TemporalWorkflows) RunningFollowMove(ctx context.Context, project, part 
 		return FollowMoveInput{}, false, nil
 	}
 	fields := info.GetMemo().GetFields()
-	if _, ended := fields[followMemoEnded]; ended {
+	if _, ended := fields[FollowMemoEnded]; ended {
 		return FollowMoveInput{}, false, nil
 	}
 	var in FollowMoveInput
@@ -867,23 +867,23 @@ type RoutineRunInput struct {
 	Found            string    `json:",omitempty"`
 }
 
-// routineRunPrefix is the workflow ID of a routine's runs without the due
+// RoutineRunPrefix is the workflow ID of a routine's runs without the due
 // time: a schedule's action, to which Temporal appends the scheduled time.
 // The joiner is the schedule IDs' "/", which no project or routine name
 // holds, so no two routines share a prefix.
-func routineRunPrefix(in RoutineRunInput) string { return "routine/" + in.Project + "/" + in.Routine }
+func RoutineRunPrefix(in RoutineRunInput) string { return "routine/" + in.Project + "/" + in.Routine }
 
 // RoutineRunID is a run's workflow ID: Temporal refuses a second start for
 // the same due time.
 func RoutineRunID(in RoutineRunInput) string {
-	return routineRunPrefix(in) + "/" + in.Due.UTC().Format("20060102T150405")
+	return RoutineRunPrefix(in) + "/" + in.Due.UTC().Format("20060102T150405")
 }
 
 // The memo keys of a move's workflow: the input it started with, and the
 // mark it sets once its judgment is over.
 const (
 	followMemoMove  = "move"
-	followMemoEnded = "ended"
+	FollowMemoEnded = "ended"
 )
 
 // FollowMoveInput is one move of the follow routine: the part and its pull

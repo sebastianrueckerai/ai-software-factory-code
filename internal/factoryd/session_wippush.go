@@ -363,7 +363,7 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	}
 	defer os.RemoveAll(own) // #nosec G104 -- a temporary scratch repository
 	login := forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword)
-	fork, branch := r.repoURL(r.forgejo.Fork(s.repo)), taskBranch(t)
+	fork, branch := r.repoURL(r.forgejo.Fork(s.repo)), TaskBranch(t)
 	// every git call here reads what the sandbox or an earlier push put on
 	// a branch: each runs under the address-space cap, with its output capped
 	lim := func(maxOut int, stdin io.Reader) forge.GitLimits {

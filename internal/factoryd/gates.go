@@ -684,7 +684,7 @@ func (r *gates) factoryFileFindings(ctx context.Context, repo kernel.Repo, pr in
 		path  string
 		parse func([]byte) []string
 	}{
-		{imagesPath, func(b []byte) []string { _, f := policy.ParseImagesFile(b); return f }},
+		{ImagesPath, func(b []byte) []string { _, f := policy.ParseImagesFile(b); return f }},
 		{policy.UpdatePath, func(b []byte) []string { _, f := policy.ParseUpdateFile(b); return f }},
 	} {
 		if !slices.ContainsFunc(files, func(f forge.PRFile) bool { return f.Filename == ff.path }) {
@@ -810,7 +810,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 	var at harness.Repro
 	if !inTest {
 		if reproBase == "" {
-			return ReproResult{}, terminalError("task %s has no base commit to reproduce at", t.ID)
+			return ReproResult{}, TerminalError("task %s has no base commit to reproduce at", t.ID)
 		}
 		if at, err = r.runRepro(ctx, t, repo, pullRef(pr), commit, reproBase); err != nil {
 			return cannotStart(err)
@@ -1025,7 +1025,7 @@ func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 		return nil, "", err
 	}
 	if len(list) > harness.MaxProofsList {
-		return nil, "", terminalError("the proofs list is %d bytes, past the %d MiB the worker takes", len(list), harness.MaxProofsList>>20)
+		return nil, "", TerminalError("the proofs list is %d bytes, past the %d MiB the worker takes", len(list), harness.MaxProofsList>>20)
 	}
 	bearer := rand.Text()
 	var read []harness.ProofRun
@@ -1111,7 +1111,7 @@ func proofResult(run harness.ProofRun, ok bool, runErr, name string) proofOutcom
 	}
 	if run.Report == nil {
 		why := fmt.Sprintf("check test wrote no report (exit %d)", run.Exit)
-		if last := lastLines(run.Output, 1); len(last) > 0 {
+		if last := LastLines(run.Output, 1); len(last) > 0 {
 			why += ": " + last[0]
 		}
 		return proofOutcome{proofNoReport, why}
@@ -1147,11 +1147,11 @@ func buildErrors(output string) []string {
 		l = strings.TrimSpace(l)
 		return strings.HasPrefix(l, "go: downloading ") || strings.HasPrefix(l, "pg-test.sh: ")
 	})
-	return lastLines(strings.Join(lines, "\n"), buildFailedTail)
+	return LastLines(strings.Join(lines, "\n"), buildFailedTail)
 }
 
-// lastLines are the last n non-empty lines of s, each trimmed, in order.
-func lastLines(s string, n int) []string {
+// LastLines are the last n non-empty lines of s, each trimmed, in order.
+func LastLines(s string, n int) []string {
 	var out []string
 	lines := strings.Split(s, "\n")
 	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
@@ -2076,7 +2076,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 	// number, so a push before it is a moved head, never another head's diff
 	st, headErr := r.headIs(ctx, repo, pr.Number, commit)
 	if err := headErr; err != nil {
-		if !isTerminal(err) && !isHeadMoved(err) {
+		if !IsTerminal(err) && !isHeadMoved(err) {
 			return Review{}, err
 		}
 		rv, err := notRun(errMessage(err))
@@ -2322,7 +2322,7 @@ func (r *gates) RequestApproval(ctx context.Context, taskID string, in ApprovalI
 	if newest, _, stale, err := r.staleRevision(ctx, t); err != nil {
 		return err
 	} else if stale {
-		return terminalError("the plan's revision %d drops the card %s", newest, t.PlanKey)
+		return TerminalError("the plan's revision %d drops the card %s", newest, t.PlanKey)
 	}
 	// a factory pull request card's red checks come here, never to a
 	// failure: a plan's plain revert goes to its agent card instead
@@ -2422,7 +2422,7 @@ func (r *gates) Merge(ctx context.Context, taskID string, pr int64, commit, appr
 // instead of returning it.
 func (r *gates) mergeAttempt(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, checkedHead string, met []string, last bool) (MergeResult, error) {
 	res, err := r.merge(ctx, t, repo, pr, commit, approver, checkedHead, met)
-	if err != nil && !isTerminal(err) && !forgejoTerminal(err) && last {
+	if err != nil && !IsTerminal(err) && !forgejoTerminal(err) && last {
 		res = MergeResult{Failed: textutil.Truncate(err.Error(), 500)}
 		r.reportMergeFailure(ctx, t, repo, pr, commit, approver, res.Failed)
 		return res, nil
@@ -2844,7 +2844,7 @@ func (r *gates) ChangeSet(ctx context.Context, taskID, commit string) (string, e
 		return "", err
 	}
 	set, err := r.changeSet(ctx, t, repo, commit)
-	if forgejoTerminal(err) || isTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
+	if forgejoTerminal(err) || IsTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
 		errors.Is(err, forge.ErrNoMergeBase) || errors.Is(err, errNoObject) {
 		log.Printf("task %s: the change set at %s cannot be read: %s", taskID, commit, r.Scrub.String(err.Error()))
 		return "", nil

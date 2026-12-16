@@ -208,11 +208,11 @@ func (s *routinesStore) BeginRoutineRun(ctx context.Context, r RoutineRun, skip 
 		outcome, note = "skipped", "skipped once by "+st.SkipBy
 		st.SkipNext, st.SkipBy = false, ""
 	}
-	run, err := scanRoutineRun(tx.QueryRowContext(ctx, `INSERT INTO routine_runs (project, routine, run, due, trigger, outcome, note)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (project, routine, due) DO NOTHING RETURNING `+routineRunColumns,
+	run, err := ScanRoutineRun(tx.QueryRowContext(ctx, `INSERT INTO routine_runs (project, routine, run, due, trigger, outcome, note)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (project, routine, due) DO NOTHING RETURNING `+RoutineRunColumns,
 		r.Project, r.Routine, st.Runs+1, r.Due, r.Trigger, outcome, note).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
-		run, err = scanRoutineRun(tx.QueryRowContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs
+		run, err = ScanRoutineRun(tx.QueryRowContext(ctx, `SELECT `+RoutineRunColumns+` FROM routine_runs
 			WHERE project = $1 AND routine = $2 AND due = $3`, r.Project, r.Routine, r.Due).Scan)
 		return run, false, err
 	}
@@ -236,14 +236,14 @@ func (s *routinesStore) BeginRoutineRun(ctx context.Context, r RoutineRun, skip 
 func (s *routinesStore) RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64, note string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET outcome = 'filed', task_id = $4, issue_number = $5, note = $6
 		WHERE project = $1 AND routine = $2 AND run = $3 AND ended IS NULL`, project, routine, run, taskID, issue, note)
-	return routineRunChanged(res, err, project, routine, run)
+	return RoutineRunChanged(res, err, project, routine, run)
 }
 
 // RoutineRuns is the routine's last limit runs, newest first (the run
 // numbers descend): the schedules listing reads the newest, the
 // console's routine drawer the history.
 func (s *routinesStore) RoutineRuns(ctx context.Context, project, routine string, limit int) ([]RoutineRun, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs
+	rows, err := s.db.QueryContext(ctx, `SELECT `+RoutineRunColumns+` FROM routine_runs
 		WHERE project = $1 AND routine = $2 ORDER BY run DESC LIMIT $3`, project, routine, limit)
 	if err != nil {
 		return nil, err
@@ -251,7 +251,7 @@ func (s *routinesStore) RoutineRuns(ctx context.Context, project, routine string
 	defer rows.Close()
 	var out []RoutineRun
 	for rows.Next() {
-		r, err := scanRoutineRun(rows.Scan)
+		r, err := ScanRoutineRun(rows.Scan)
 		if err != nil {
 			return nil, err
 		}
@@ -267,7 +267,7 @@ func (s *routinesStore) RoutineRuns(ctx context.Context, project, routine string
 // runs, whatever its combined card did. A later run holds while one is in
 // flight, and the schedule listing shows its card.
 func (s *routinesStore) OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, kernel.Task, bool, error) {
-	run, err := scanRoutineRun(s.db.QueryRowContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs r WHERE project = $1 AND routine = $2 AND run < $3
+	run, err := ScanRoutineRun(s.db.QueryRowContext(ctx, `SELECT `+RoutineRunColumns+` FROM routine_runs r WHERE project = $1 AND routine = $2 AND run < $3
 		AND ended IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND (t.source = $4 OR t.status <> ALL($5)))
 		ORDER BY run DESC LIMIT 1`, project, routine, before, kernel.SourceBump, FinalStatuses).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -317,7 +317,7 @@ func (s *routinesStore) CountRoutineMerges(ctx context.Context, through int64, m
 // after, oldest first, at most limit: countMerges reads one batch a
 // pass and ends on the short one.
 func (s *routinesStore) MergedEvents(ctx context.Context, after int64, limit int) ([]kernel.Event, error) {
-	return s.events(ctx, `SELECT `+eventColumns+` FROM events WHERE id > $1 AND kind = $2 ORDER BY id LIMIT $3`,
+	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events WHERE id > $1 AND kind = $2 ORDER BY id LIMIT $3`,
 		after, kernel.EventPullRequestMerged, limit)
 }
 

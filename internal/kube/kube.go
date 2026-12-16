@@ -176,7 +176,7 @@ func (c ContainerState) Failed() bool {
 }
 
 // Waiting says what the container waits with: the kubelet's reason and
-// message. A pod still Pending names its hold through it (waitsOn) and
+// message. A pod still Pending names its hold through it (factoryd.WaitsOn) and
 // a start failure its waiting step (awaitPodStart).
 func (c ContainerState) Waiting() string {
 	s := "container " + c.Name + " waits with " + c.Reason

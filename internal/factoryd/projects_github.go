@@ -160,7 +160,7 @@ func (r *Registrar) exportCard(ctx context.Context, p kernel.Project, m Mirror, 
 	}
 	dir, err := forge.BareRepo(ctx)
 	defer os.RemoveAll(dir) // #nosec G104 -- a temporary directory
-	branch := taskBranch(t)
+	branch := TaskBranch(t)
 	if err == nil {
 		_, err = forge.Git(ctx, dir, forge.BasicLogin(r.ProjectsUser, r.Forgejo.ProjectsToken), "fetch", "-q",
 			r.GitHub.Forgejo+"/"+p.Repository+".git", fmt.Sprintf("refs/pull/%d/head:refs/heads/%s", t.PRNumber, branch))

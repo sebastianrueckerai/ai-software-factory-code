@@ -130,7 +130,7 @@ func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, 
 		return nil, err
 	}
 	newest := func(kind, where string) (map[int64]kernel.Event, error) {
-		evs, err := s.events(ctx, `SELECT DISTINCT ON (detail->>'case_id') `+eventColumns+` FROM events
+		evs, err := s.QueryEvents(ctx, `SELECT DISTINCT ON (detail->>'case_id') `+EventColumns+` FROM events
 			WHERE task_id = $1 AND kind = $2 AND detail->>'case_id' IS NOT NULL `+where+` ORDER BY detail->>'case_id', id DESC`, taskID, kind)
 		if err != nil {
 			return nil, err

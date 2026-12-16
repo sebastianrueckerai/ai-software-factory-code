@@ -41,7 +41,7 @@ func (w *rtWorld) rtRunnerOf(gatewayURL string, probe func(context.Context) []st
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	r.Follow = &factoryd.FollowDeps{Alerts: alerts, Probe: probe}
+	r.Rollout = &factoryd.RolloutChecks{Alerts: alerts, Probe: probe}
 	return r
 }
 

@@ -317,7 +317,7 @@ func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit
 // id. Its story names the deaths' span, which later deaths leave true.
 func PlatformDeathsQuestion(deaths []kube.PodDeath, hit map[string]kernel.Task, repo string) HumanQuestion {
 	b := SourceBriefs[kernel.SourcePlatformDeaths](BriefFacts{})
-	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: choices(ActClose+"/"+variantNoted, KeyPark)}
+	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: Choices(ActClose+"/"+variantNoted, KeyPark)}
 	q.Info = platformDeathsInfo(deaths, hit, repo, &q.Moments)
 	if len(deaths) > 0 {
 		newest, oldest := deaths[0].Record.At, deaths[len(deaths)-1].Record.At

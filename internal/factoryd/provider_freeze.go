@@ -184,7 +184,7 @@ func FreezeQuestion(ev FreezeEvent, count int, now, since time.Time) HumanQuesti
 // which names the instants said.
 func FreezeFaceQuestion(class, body string, said kernel.Moments) HumanQuestion {
 	b := SourceBriefs[kernel.SourceFreezeCard](BriefFacts{Name: class})
-	return HumanQuestion{Ask: b.Title, Why: b.Why, Info: body, Choices: choices(ActRetry+"/"+variantThaw, ActClose+"/"+variantNoted, KeyPark),
+	return HumanQuestion{Ask: b.Title, Why: b.Why, Info: body, Choices: Choices(ActRetry+"/"+variantThaw, ActClose+"/"+variantNoted, KeyPark),
 		Happened: "The model provider refused a call of the " + class + " model class and named when its limit resets.",
 		Waits:    "The cards of the class wait until the limit resets.", Moments: said}
 }
@@ -256,7 +256,7 @@ type WaitingStep struct {
 // ten named at most.
 func ProviderOutageQuestion(waiting []WaitingStep, since, now time.Time) HumanQuestion {
 	b := SourceBriefs[kernel.SourceProviderOutage](BriefFacts{})
-	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: choices(ActClose+"/"+variantNoted, KeyPark)}
+	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: Choices(ActClose+"/"+variantNoted, KeyPark)}
 	words := ""
 	var cards []string
 	for _, w := range waiting {

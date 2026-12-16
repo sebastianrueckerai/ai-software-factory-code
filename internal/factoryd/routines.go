@@ -146,7 +146,7 @@ func (r *Routines) Reconcile(ctx context.Context) error {
 					continue
 				}
 				in := RoutineRunInput{Project: key, Routine: rt.Name, Trigger: "cron"}
-				id := routineRunPrefix(in) + "/" + strconv.Itoa(i)
+				id := RoutineRunPrefix(in) + "/" + strconv.Itoa(i)
 				desired[id] = ScheduleSpec{ID: id, Cron: t.Cron, TimeZone: zone, CatchupWindow: window, Input: in}
 			}
 		}

@@ -24,7 +24,7 @@ import (
 // agent, then a human. It returns the run's report and a note.
 func (r *upkeep) scanPass(ctx context.Context, rt policy.Routine, n int, due time.Time) (report, note string, err error) {
 	if r.Upstream == nil {
-		return "", "", terminalError("routine %s: the scan runs in the upstream pod, and this factoryd has none", rt.Name)
+		return "", "", TerminalError("routine %s: the scan runs in the upstream pod, and this factoryd has none", rt.Name)
 	}
 	projects, err := r.Routines.Projects(ctx)
 	if err != nil {
@@ -217,14 +217,14 @@ func (r *upkeep) scanUnits(ctx context.Context, p kernel.Project, head string, f
 	if len(bad) > 0 {
 		return update, nil, fmt.Sprintf("Main %s's %s is broken: %s.", textutil.ShortSHA(head), policy.UpdatePath, strings.Join(bad, "; ")), nil
 	}
-	image, _, err := r.taskImage(ctx, kernel.Task{Repository: p.Repository})
+	image, _, err := r.TaskImage(ctx, kernel.Task{Repository: p.Repository})
 	if err != nil {
 		return update, nil, "", err
 	}
 	file.Apply = nil
 	res, err := r.Upstream.Update(ctx, UpdateRun{Repo: repo, URL: r.repoURL(repo), Commit: head, Image: image, File: file})
 	if err != nil {
-		if isTerminal(err) {
+		if IsTerminal(err) {
 			return update, nil, "The update's list failed: " + err.Error(), nil
 		}
 		return update, nil, "", err
@@ -312,7 +312,7 @@ func scanQuestion(rt policy.Routine, n int, p kernel.Project, head string, left 
 		Why:      "Known vulnerabilities stand in main, and no update of the factory moves them away.",
 		Info:     info,
 		Happened: fmt.Sprintf("The scan of main %s against OSV's database found %s%s.", textutil.ShortSHA(head), count, scanMarker),
-		Choices:  humanWorkChoices(p.Agents != policy.AgentsNone),
+		Choices:  HumanWorkChoices(p.Agents != policy.AgentsNone),
 	}
 }
 
@@ -366,7 +366,7 @@ func (r *upkeep) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.
 	if err != nil || c.ID == 0 {
 		return false, err
 	}
-	ask, _ := caseAskIn(ctx, r.store, c)
+	ask, _ := CaseAskIn(ctx, r.store, c)
 	card, set, face := AlertOnCard(t, c, q, nil, ask.Detail)
 	card.Objective, face["info"] = IssueObjective(b.Title, b.Body), q.Info
 	if err := r.Routines.SetAskFace(ctx, card, c.ID, set, face); errors.Is(err, kernel.ErrNotFound) {

@@ -2162,7 +2162,7 @@ func (f *Forgejo) PullRequestDiff(ctx context.Context, owner, repo string, numbe
 const MaxDiffRead = 8 << 20
 
 // diffReadTimeout bounds the diff read inside the policy gate's two
-// minutes (finishOptions).
+// minutes (factoryd.FinishOptions).
 const diffReadTimeout = time.Minute
 
 // ErrDiffTooLong is a diff past MaxDiffRead, which no gate reads: each one

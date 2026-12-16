@@ -95,9 +95,9 @@ type FollowEnding struct{ Outcome, Note string }
 // the merge, and the next run. A step that does not hold ends the move as
 // failed.
 func FollowMoveWorkflow(ctx workflow.Context, in FollowMoveInput) error {
-	waits := workflow.WithActivityOptions(ctx, followOptions(followWaitTimeout(), 0))
-	judges := workflow.WithActivityOptions(ctx, followOptions(followJudgeTimeout, 8*time.Minute))
-	ends := workflow.WithActivityOptions(ctx, finishOptions())
+	waits := workflow.WithActivityOptions(ctx, FollowOptions(FollowWaitTimeout(), 0))
+	judges := workflow.WithActivityOptions(ctx, FollowOptions(followJudgeTimeout, 8*time.Minute))
+	ends := workflow.WithActivityOptions(ctx, FinishOptions())
 	end := func(outcome, note string) error {
 		return workflow.ExecuteActivity(ends, ActivityFollowEnd, in, FollowEnding{outcome, note}).Get(ctx, nil)
 	}
@@ -109,13 +109,13 @@ func FollowMoveWorkflow(ctx workflow.Context, in FollowMoveInput) error {
 		if landed != nil {
 			f.Merged, f.Commit = true, landed.Commit
 			if returns {
-				rets := workflow.WithActivityOptions(ctx, followOptions(followReturnTimeout(), 0))
+				rets := workflow.WithActivityOptions(ctx, FollowOptions(followReturnTimeout(), 0))
 				if err := workflow.ExecuteActivity(rets, ActivityFollowReturn, in, *landed).Get(ctx, &f.Returned); err != nil {
-					f.Returned = FollowReturned{Why: "the return did not run: " + failureWords(err)}
+					f.Returned = FollowReturned{Why: "the return did not run: " + FailureWords(err)}
 				}
 			}
 		}
-		if err := workflow.UpsertMemo(ctx, map[string]any{followMemoEnded: true}); err != nil {
+		if err := workflow.UpsertMemo(ctx, map[string]any{FollowMemoEnded: true}); err != nil {
 			return err
 		}
 		if err := workflow.ExecuteActivity(ends, ActivityFollowFail, in, f).Get(ctx, nil); err != nil {
@@ -126,7 +126,7 @@ func FollowMoveWorkflow(ctx workflow.Context, in FollowMoveInput) error {
 
 	var checks FollowVerdict
 	if err := workflow.ExecuteActivity(waits, ActivityFollowChecks, in).Get(ctx, &checks); err != nil {
-		return fail("the checks did not read: "+failureWords(err), nil, false)
+		return fail("the checks did not read: "+FailureWords(err), nil, false)
 	}
 	if !checks.Ok {
 		return fail(checks.Why, nil, false)
@@ -135,24 +135,24 @@ func FollowMoveWorkflow(ctx workflow.Context, in FollowMoveInput) error {
 	if in.Lane == policy.LaneHuman {
 		var err error
 		if landed, err = awaitHuman(ctx, in, ends); err != nil {
-			return fail("the human's merge did not read: "+failureWords(err), nil, false)
+			return fail("the human's merge did not read: "+FailureWords(err), nil, false)
 		}
 		if landed.Why != "" {
 			return end("closed", landed.Why)
 		}
 	} else if err := workflow.ExecuteActivity(waits, ActivityFollowLand, in).Get(ctx, &landed); err != nil {
-		return fail("the merge did not run: "+failureWords(err), nil, false)
+		return fail("the merge did not run: "+FailureWords(err), nil, false)
 	} else if landed.Why != "" {
 		return fail(landed.Why, nil, false)
 	}
 	var judged FollowVerdict
 	if err := workflow.ExecuteActivity(judges, ActivityFollowJudge, in, landed).Get(ctx, &judged); err != nil {
-		return fail("the judgment did not run: "+failureWords(err), &landed, false)
+		return fail("the judgment did not run: "+FailureWords(err), &landed, false)
 	}
 	if !judged.Ok {
 		return fail(judged.Why, &landed, true)
 	}
-	if err := workflow.UpsertMemo(ctx, map[string]any{followMemoEnded: true}); err != nil {
+	if err := workflow.UpsertMemo(ctx, map[string]any{FollowMemoEnded: true}); err != nil {
 		return err
 	}
 	return end("done", "moved: "+strings.Join(in.Moves, "; "))
@@ -196,19 +196,19 @@ const followJudgeSlack = 10 * time.Minute
 
 // followJudgeTimeout is the judgment's timeout: the rollout window, the
 // settling and the slack.
-const followJudgeTimeout = rolloutCap + rolloutSettle + followJudgeSlack
+const followJudgeTimeout = RolloutCap + RolloutSettle + followJudgeSlack
 
 // followReturnTimeout is the return's timeout: its revert's checks and
 // merge, its rollout and the slack.
 func followReturnTimeout() time.Duration {
-	return forge.LandChecksBound + forge.MergeWaitBound + rolloutCap + followJudgeSlack
+	return forge.LandChecksBound + forge.MergeWaitBound + RolloutCap + followJudgeSlack
 }
 
 // followRepo is the repository of the move's project.
 func (r *upkeep) followRepo(ctx context.Context, in FollowMoveInput) (kernel.Repo, error) {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return kernel.Repo{}, errors.Join(err, terminalError("move %s: no project %s in the store", in.Part, in.Project))
+		return kernel.Repo{}, errors.Join(err, TerminalError("move %s: no project %s in the store", in.Part, in.Project))
 	}
 	return p.Repo(), nil
 }
@@ -245,7 +245,7 @@ func (r *upkeep) FollowChecks(ctx context.Context, in FollowMoveInput) (FollowVe
 	case pr.State != "open":
 		return FollowVerdict{Why: fmt.Sprintf("pull request #%d was closed without a merge", in.PR)}, nil
 	}
-	if why := headVet(in.Head)(pr); why != "" {
+	if why := HeadVet(in.Head)(pr); why != "" {
 		return FollowVerdict{Why: why}, nil
 	}
 	if why := r.forgejo.AwaitChecks(ctx, repo, pr.HeadSHA); why != "" {
@@ -267,13 +267,13 @@ func (r *upkeep) FollowLand(ctx context.Context, in FollowMoveInput) (FollowLand
 		return FollowLanded{}, err
 	}
 	var down []string
-	if !before.Merged && r.Follow.Probe != nil {
-		for _, f := range r.Follow.Probe(ctx) {
+	if !before.Merged && r.Follow.Rollout.Probe != nil {
+		for _, f := range r.Follow.Rollout.Probe(ctx) {
 			name, _, _ := strings.Cut(f, ":")
 			down = append(down, name)
 		}
 	}
-	why := r.forgejo.LandPullRequest(ctx, repo, in.PR, forge.Attribution{Role: "follow"}, "Follow the lists: part "+in.Part, headVet(in.Head))
+	why := r.forgejo.LandPullRequest(ctx, repo, in.PR, forge.Attribution{Role: "follow"}, "Follow the lists: part "+in.Part, HeadVet(in.Head))
 	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, in.PR)
 	switch {
 	case err != nil:
@@ -296,10 +296,10 @@ var FollowModelInput = map[string]string{"say": "ok"}
 
 // FollowJudge judges the merge commit of a move. The Flux statuses that the
 // project's chain requires are success on it, a failure at once, none by
-// rolloutCap a failure of that status; then the dependency probes answer,
+// RolloutCap a failure of that status; then the dependency probes answer,
 // but for those already down before the merge, and
 // one call on the small class through the gateway returns, at once and again
-// after rolloutSettle, when no cache of the time before the move still
+// after RolloutSettle, when no cache of the time before the move still
 // answers; then no alert of the project's namespaces fired since the merge.
 func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed FollowLanded) (FollowVerdict, error) {
 	repo, err := r.followRepo(ctx, in)
@@ -318,17 +318,17 @@ func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed Fol
 		answer = "the dependencies that answered before the merge answer (" + strings.Join(landed.Down, ", ") + " did not answer before it either, which is no fault of the move)"
 	}
 	r.followStep(ctx, repo, in, answer+" and the small model class answers.")
-	until := time.Now().Add(rolloutSettle)
+	until := time.Now().Add(RolloutSettle)
 	for time.Now().Before(until) {
 		activity.RecordHeartbeat(ctx)
-		if err := r.pause(ctx, min(rollPoll, until.Sub(time.Now()))); err != nil {
+		if err := Pause(ctx, min(RollPoll, until.Sub(time.Now()))); err != nil {
 			return FollowVerdict{}, err
 		}
 	}
 	if why := r.followAnswers(ctx, in, landed.Down); why != "" {
-		return FollowVerdict{Why: "after the " + rolloutSettle.String() + " of settling, " + why}, nil
+		return FollowVerdict{Why: "after the " + RolloutSettle.String() + " of settling, " + why}, nil
 	}
-	fired, err := platformAlertsSince(ctx, r.Follow.Alerts, r.followNamespaces(ctx, in), landed.At)
+	fired, err := PlatformAlertsSince(ctx, r.Follow.Rollout.Alerts, r.followNamespaces(ctx, in), landed.At)
 	if err != nil {
 		return FollowVerdict{}, err
 	}
@@ -336,7 +336,7 @@ func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed Fol
 		a := fired[0]
 		return FollowVerdict{Why: fmt.Sprintf("the alert “%s” of namespace %s fired after the merge: %s", a.Source, a.Detail["namespace"], a.Detail["summary"])}, nil
 	}
-	r.followStep(ctx, repo, in, "no alert of the project's namespaces fired in the "+rolloutSettle.String()+" after the merge: the move is settled.")
+	r.followStep(ctx, repo, in, "no alert of the project's namespaces fired in the "+RolloutSettle.String()+" after the merge: the move is settled.")
 	return FollowVerdict{Ok: true}, nil
 }
 
@@ -344,9 +344,9 @@ func (r *upkeep) FollowJudge(ctx context.Context, in FollowMoveInput, landed Fol
 // probes, but for those in down, and one call on the small class through
 // the gateway do.
 func (r *upkeep) followAnswers(ctx context.Context, in FollowMoveInput, down []string) string {
-	if r.Follow.Probe != nil {
+	if r.Follow.Rollout.Probe != nil {
 		var failing []string
-		for _, f := range r.Follow.Probe(ctx) {
+		for _, f := range r.Follow.Rollout.Probe(ctx) {
 			if name, _, _ := strings.Cut(f, ":"); !slices.Contains(down, name) {
 				failing = append(failing, f)
 			}
@@ -396,9 +396,9 @@ func (r *upkeep) followCommits(ctx context.Context, repo kernel.Repo, commit str
 // holds a head to (ChainPoller.CommitVerdict: the CI runs of the push and the
 // contexts chain.requires). It answers why not: a red commit at once, with
 // the run's name and link or the context and its text, and a chain that is
-// not green rolloutCap after the merge.
+// not green RolloutCap after the merge.
 func (r *upkeep) followChain(ctx context.Context, repo kernel.Repo, landed FollowLanded) (string, error) {
-	until := landed.At.Add(rolloutCap)
+	until := landed.At.Add(RolloutCap)
 	for {
 		var red, waiting string
 		var readErr error
@@ -437,13 +437,13 @@ func (r *upkeep) followChain(ctx context.Context, repo kernel.Repo, landed Follo
 			if readErr != nil {
 				return "", readErr
 			}
-			return fmt.Sprintf("the chain is not green on the merge commit %s within %s: %s", textutil.ShortSHA(landed.Commit), rolloutCap, waiting), nil
+			return fmt.Sprintf("the chain is not green on the merge commit %s within %s: %s", textutil.ShortSHA(landed.Commit), RolloutCap, waiting), nil
 		}
 		if readErr != nil {
 			log.Printf("follow: the chain of %s: %v", textutil.ShortSHA(landed.Commit), readErr)
 		}
 		activity.RecordHeartbeat(ctx)
-		if err := r.pause(ctx, min(rollPoll, until.Sub(now))); err != nil {
+		if err := Pause(ctx, min(RollPoll, until.Sub(now))); err != nil {
 			return "", err
 		}
 	}
@@ -513,13 +513,13 @@ func (r *upkeep) followNext(ctx context.Context, in FollowMoveInput) error {
 func (r *upkeep) FollowAsk(ctx context.Context, in FollowMoveInput) error {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return errors.Join(err, terminalError("move %s: no project %s in the store", in.Part, in.Project))
+		return errors.Join(err, TerminalError("move %s: no project %s in the store", in.Part, in.Project))
 	}
 	repo := p.Repo()
 	if pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, in.PR); err != nil {
 		return err
-	} else if why := headVet(in.Head)(pr); why != "" {
-		return terminalError("%s", why)
+	} else if why := HeadVet(in.Head)(pr); why != "" {
+		return TerminalError("%s", why)
 	}
 	have, err := r.store.TasksByPR(ctx, p.Repository, in.PR)
 	if err != nil {

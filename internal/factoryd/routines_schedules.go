@@ -98,7 +98,7 @@ func (t TemporalSchedules) Delete(ctx context.Context, id string) error {
 
 func scheduleOf(s ScheduleSpec) (client.ScheduleSpec, *client.ScheduleWorkflowAction) {
 	return client.ScheduleSpec{CronExpressions: []string{s.Cron}, TimeZoneName: s.TimeZone},
-		&client.ScheduleWorkflowAction{ID: routineRunPrefix(s.Input), Workflow: "RoutineRunWorkflow", Args: []any{s.Input},
+		&client.ScheduleWorkflowAction{ID: RoutineRunPrefix(s.Input), Workflow: "RoutineRunWorkflow", Args: []any{s.Input},
 			TaskQueue: TaskQueue, Memo: map[string]any{cronMemo: s.Cron}}
 }
 

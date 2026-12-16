@@ -1035,7 +1035,7 @@ func RollFailedQuestion(failed []RollFailure) HumanQuestion {
 		Recommendation: "Try the roll again, after reading the newest failed card's reason",
 		Recommended:    AnswerRetryRoll,
 		Source:         "the roller",
-		Choices:        choices(ActRetry+"/"+variantRoll, KeyPark, ActClose),
+		Choices:        Choices(ActRetry+"/"+variantRoll, KeyPark, ActClose),
 		Happened:       happened,
 		Waits:          "Every card merged since the last roll waits for a green chain.",
 	}
@@ -1587,13 +1587,13 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 		return "", err
 	}
 	if t.Source != kernel.SourceRoll {
-		return "", terminalError("task %s is no roll task (source %q)", t.ID, t.Source)
+		return "", TerminalError("task %s is no roll task (source %q)", t.ID, t.Source)
 	}
 	pending, err := r.store.UncommittedRolls(ctx, t.ID)
 	if err != nil {
 		return "", err
 	}
-	fork, branch := r.forgejo.Fork(repo), taskBranch(t)
+	fork, branch := r.forgejo.Fork(repo), TaskBranch(t)
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
 	exists := err == nil
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
@@ -1649,7 +1649,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 					}
 				}
 				if !own {
-					return "", terminalError("the roll's branch %s is at %s, not at %s, the commit factoryd wrote: a roll adopts only the commit it writes on its cut",
+					return "", TerminalError("the roll's branch %s is at %s, not at %s, the commit factoryd wrote: a roll adopts only the commit it writes on its cut",
 						branch, head, cmp.Or(written, "(none recorded)"))
 				}
 				adopted := rollSHAs(reqs[:i+1])
@@ -1672,7 +1672,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 	}
 	if len(pending) == 0 {
 		if !exists {
-			return "", terminalError("roll task %s has no roll request to commit", t.ID)
+			return "", TerminalError("roll task %s has no roll request to commit", t.ID)
 		}
 		moved, err := r.pinsMoved(ctx, repo, t.SHA)
 		if err != nil || !moved {
@@ -1692,7 +1692,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 		return "", err
 	}
 	if exists && t.PRNumber == 0 {
-		return "", terminalError("the roll's branch %s is open with no pull request to cut again", branch)
+		return "", TerminalError("the roll's branch %s is open with no pull request to cut again", branch)
 	}
 	at, cut, carried, dropped, err := r.rollCut(ctx, repo, reqs)
 	if err != nil {
@@ -1904,7 +1904,7 @@ func (r *roll) endMoved(ctx context.Context, repo kernel.Repo, t kernel.Task, re
 	if err := r.takeBack(ctx, repo, t, reqs, "success", why); err != nil {
 		return err
 	}
-	return terminalError("%s", why)
+	return TerminalError("%s", why)
 }
 
 // nothingToRoll ends a roll whose cut's build is main's pins in every image:
@@ -2018,13 +2018,13 @@ func (r *roll) rollEdits(ctx context.Context, fork kernel.Repo, at string, cut R
 		for _, name := range rollNames(cut.Changes) {
 			if target, _ := rollTarget(name); target.File == path {
 				if content, err = bumpDigest(content, target.Image, cut.Changes[name]); err != nil {
-					return nil, terminalError("%s: %v", path, err)
+					return nil, TerminalError("%s: %v", path, err)
 				}
 			}
 		}
 		if path == "k8s/factoryd.yaml" {
 			if content, err = setCommit(content, cut.SHA); err != nil {
-				return nil, terminalError("%s: %v", path, err)
+				return nil, TerminalError("%s: %v", path, err)
 			}
 		}
 		if !bytes.Equal(content, was) {
@@ -2120,7 +2120,7 @@ func (r *roll) AwaitRollout(ctx context.Context, taskID string, pr int64, bound 
 			return RolloutResult{}, nil
 		}
 		activity.RecordHeartbeat(ctx)
-		if err := r.pause(ctx, min(rollPoll, until.Sub(now))); err != nil {
+		if err := Pause(ctx, min(RollPoll, until.Sub(now))); err != nil {
 			return RolloutResult{}, err
 		}
 	}

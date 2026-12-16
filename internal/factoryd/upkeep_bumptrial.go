@@ -185,7 +185,7 @@ type BumpReport struct {
 // too. Each trial card's waits end at b.Until. Then it ends the run with
 // its report (ActivityBumpReport). Each activity is safe to run twice.
 func bumpLoop(ctx workflow.Context, in RoutineRunInput, b BumpRun) error {
-	files := workflow.WithActivityOptions(ctx, followOptions(routineRunBound(), 0))
+	files := workflow.WithActivityOptions(ctx, FollowOptions(routineRunBound(), 0))
 	rep := BumpReport{Run: b.Run, Card: b.Card, BudgetEUR: b.BudgetEUR}
 	var err error
 	if rep.End, err = awaitBumpCard(ctx, b.Card.TaskID, b.CardUntil, b.Until, bumpCardClosed); err != nil {
@@ -202,7 +202,7 @@ func bumpLoop(ctx workflow.Context, in RoutineRunInput, b BumpRun) error {
 			}
 			var f BumpFiled
 			if err := workflow.ExecuteActivity(files, ActivityBumpTrial, in, b.Run, m.Group, b.Card.PR).Get(ctx, &f); err != nil {
-				tr.Why = "the factory could not file its card: " + failureWords(err)
+				tr.Why = "the factory could not file its card: " + FailureWords(err)
 				rep.Tried = append(rep.Tried, tr)
 				continue
 			}
@@ -239,7 +239,7 @@ func bumpLoop(ctx workflow.Context, in RoutineRunInput, b BumpRun) error {
 			rep.Tried = append(rep.Tried, tr)
 		}
 	}
-	return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, finishOptions()), ActivityBumpReport, in, rep).Get(ctx, nil)
+	return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, FinishOptions()), ActivityBumpReport, in, rep).Get(ctx, nil)
 }
 
 // runRoom is why the run files no further card, "" while it may: a day has
@@ -262,7 +262,7 @@ func runRoom(ctx workflow.Context, b BumpRun, spent float64) string {
 // that did not end within bumpCloseGrace of its close is answered as it
 // stands, Stuck.
 func awaitBumpCard(ctx workflow.Context, taskID string, until, day time.Time, why string) (BumpCard, error) {
-	short := workflow.WithActivityOptions(ctx, finishOptions())
+	short := workflow.WithActivityOptions(ctx, FinishOptions())
 	var closed time.Time
 	for {
 		var c BumpCard
@@ -349,7 +349,7 @@ func (r *upkeep) bumpFiled(ctx context.Context, id string) (BumpFiled, bool, err
 		return BumpFiled{}, false, err
 	}
 	if len(events) == 0 {
-		return BumpFiled{}, false, terminalError("bump card %s records no moves", id)
+		return BumpFiled{}, false, TerminalError("bump card %s records no moves", id)
 	}
 	var f BumpFiled
 	if err := detailOf(events[0], "filed", &f); err != nil {
@@ -394,11 +394,11 @@ func (r *upkeep) loopHandover(ctx context.Context, project, routine string, run 
 func (r *upkeep) BumpTrial(ctx context.Context, in RoutineRunInput, n int, group string, combined int64) (BumpFiled, error) {
 	rt, ok := r.cfg.Policy().Routine(in.Project, in.Routine)
 	if !ok {
-		return BumpFiled{}, terminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
+		return BumpFiled{}, TerminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
 	}
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return BumpFiled{}, cmp.Or(err, terminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
+		return BumpFiled{}, cmp.Or(err, TerminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
 	}
 	return r.fileBump(ctx, p, rt, n, group, combined, nil, RoutineRunInput{})
 }
@@ -407,7 +407,7 @@ func (r *upkeep) BumpTrial(ctx context.Context, in RoutineRunInput, n int, group
 func (r *upkeep) BumpCard(ctx context.Context, taskID string) (BumpCard, error) {
 	t, ok, err := r.store.Task(ctx, taskID)
 	if err != nil || !ok {
-		return BumpCard{}, cmp.Or(err, terminalError("no bump card %s", taskID))
+		return BumpCard{}, cmp.Or(err, TerminalError("no bump card %s", taskID))
 	}
 	c := BumpCard{Status: t.Status, SpentEUR: t.SpentEUR}
 	if kernel.Final(t.Status) {
@@ -441,7 +441,7 @@ func (r *upkeep) BumpReport(ctx context.Context, in RoutineRunInput, rep BumpRep
 	}
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return cmp.Or(err, terminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
+		return cmp.Or(err, TerminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
 	}
 	outcome := "closed"
 	if rep.merged() {
@@ -514,7 +514,7 @@ func triedAgain(again []BumpDrop) string {
 	var b strings.Builder
 	b.WriteString("\n\nTried again: an earlier bump dropped these versions. The factory tries the same version again only by its checks, with no session, and that costs one run of the checks:\n")
 	for _, d := range again {
-		fmt.Fprintf(&b, "- %s: dropped on %s, after the checks %s failed on pull request #%d\n", moveText(d.Move), d.At.UTC().Format(time.DateOnly), checkNames(d.Checks), d.PR)
+		fmt.Fprintf(&b, "- %s: dropped on %s, after the checks %s failed on pull request #%d\n", moveText(d.Move), d.At.UTC().Format(time.DateOnly), CheckNames(d.Checks), d.PR)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -628,7 +628,7 @@ func (rep BumpReport) Text(title string) string {
 	case trialEnded:
 		fmt.Fprintf(&b, "Card #%d of pull request #%d, which moved every unit, ended %s with no merge, and no check failed. The factory tried no unit alone.\n", rep.Card.Issue, rep.Card.PR, rep.End.Status)
 	default:
-		fmt.Fprintf(&b, "The checks %s of pull request #%d, which moved every unit, failed after one re-run. The factory closed it and tried each unit alone on the current main, each on its own card, one after the other.\n", checkNames(rep.End.Checks), rep.Card.PR)
+		fmt.Fprintf(&b, "The checks %s of pull request #%d, which moved every unit, failed after one re-run. The factory closed it and tried each unit alone on the current main, each on its own card, one after the other.\n", CheckNames(rep.End.Checks), rep.Card.PR)
 	}
 	lines := map[string][]string{}
 	for _, t := range rep.Tried {
@@ -637,9 +637,9 @@ func (rep BumpReport) Text(title string) string {
 		case trialMerged, trialNoDecision:
 			line += fmt.Sprintf(", pull request #%d", t.PR)
 		case trialAdapted:
-			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run, and adapt card #%d (pull request #%d) merged", t.PR, checkNames(t.Card.Checks), t.Adapt.Issue, t.Adapt.PR)
+			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run, and adapt card #%d (pull request #%d) merged", t.PR, CheckNames(t.Card.Checks), t.Adapt.Issue, t.Adapt.PR)
 		case trialDropped:
-			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run", t.PR, checkNames(t.Card.Checks))
+			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run", t.PR, CheckNames(t.Card.Checks))
 			switch {
 			case t.Adapt != nil:
 				line += fmt.Sprintf(", and adapt card #%d (pull request #%d) ended %s with no merge", t.Adapt.Issue, t.Adapt.PR, t.Adapt.Card.Status)

@@ -65,7 +65,7 @@ func FollowFailedQuestion(in FollowMoveInput, f FollowFailure) HumanQuestion {
 		Ask:      b.Title,
 		Why:      b.Why,
 		Info:     info,
-		Choices:  choices(ActRetry+"/"+variantFollow, ActClose),
+		Choices:  Choices(ActRetry+"/"+VariantFollow, ActClose),
 		Happened: fmt.Sprintf("Part %s did not move: %s.", in.Part, strings.TrimSuffix(strings.Join(in.Moves, "; "), ".")),
 		Waits:    waits,
 		Source:   "the follow routine",
@@ -79,7 +79,7 @@ func FollowFailedQuestion(in FollowMoveInput, f FollowFailure) HumanQuestion {
 func (r *upkeep) FollowFail(ctx context.Context, in FollowMoveInput, f FollowFailure) error {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return errors.Join(err, terminalError("move %s: no project %s in the store", in.Part, in.Project))
+		return errors.Join(err, TerminalError("move %s: no project %s in the store", in.Part, in.Project))
 	}
 	repo := p.Repo()
 	if !f.Merged {
@@ -135,7 +135,7 @@ func (r *upkeep) FollowReturn(ctx context.Context, in FollowMoveInput, landed Fo
 	}
 	title := "Return the follow routine's move of part " + in.Part
 	body := fmt.Sprintf("The judgment of the follow routine's move of part %s (pull request #%d) failed, so this pull request reverts its merge %s.", in.Part, in.PR, textutil.ShortSHA(landed.Commit))
-	state, why, err := r.landRevert(ctx, repo, landed.Commit, "factory/follow-return-"+textutil.ShortSHA(landed.Commit), title, body, "follow", func(number int64) {
+	state, why, err := LandRevert(ctx, r.forgejo, r.store, repo, landed.Commit, "factory/follow-return-"+textutil.ShortSHA(landed.Commit), title, body, "follow", func(number int64) {
 		r.followStep(ctx, repo, in, fmt.Sprintf("the judgment failed: pull request #%d reverts the merge.", number))
 	})
 	if err != nil {

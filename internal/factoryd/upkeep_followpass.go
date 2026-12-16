@@ -31,27 +31,24 @@ type FollowMoves interface {
 }
 
 // FollowDeps are what a move reads and writes beside the runner's own: the
-// workflow that runs it, the cards that stand, the alerts that fired and
-// the dependencies' probes.
+// workflow that runs it, the cards that stand, the chain's verdict on a
+// commit and the checks of the rollout.
 type FollowDeps struct {
 	Moves FollowMoves
 	Cards interface {
 		StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
 	}
-	Alerts AlertRowReader
 	// Chain judges a commit of main by the rule of the chain poller's head
 	// (ChainPoller.CommitVerdict)
 	Chain interface {
 		CommitVerdict(ctx context.Context, repository, sha string) (verdict string, findings []string, err error)
 	}
-	// Probe runs one pass of the dependency probes and answers each failing
-	// one with its error.
-	Probe func(ctx context.Context) []string
+	Rollout *RolloutChecks
 }
 
 // followCardMarker is the part of the ask of part's failure card that a
 // standing question finds.
-func followCardMarker(part string) string { return followMarker + "part " + part + " failed" }
+func followCardMarker(part string) string { return FollowMarker + "part " + part + " failed" }
 
 // followBranch is the branch of attempt n of the move of part to the target
 // the changes make: factory/follow-<part>-<10 hex of the changes>, with -<n>
@@ -80,7 +77,7 @@ func followBranch(part string, changes map[string][]byte, attempt int) string {
 // to its merge and its judgment.
 func (r *upkeep) followPass(ctx context.Context, p kernel.Project, rt policy.Routine, run int) (outcome, note string, err error) {
 	if r.Follow == nil {
-		return "", "", terminalError("routine %s: the follow pass needs a factoryd wired for it, and this one is not", rt.Name)
+		return "", "", TerminalError("routine %s: the follow pass needs a factoryd wired for it, and this one is not", rt.Name)
 	}
 	defer r.followLock(p)()
 	flight, asking, err := r.followMoves(ctx, p)
@@ -284,7 +281,7 @@ func (r *upkeep) followBehind(ctx context.Context, p kernel.Project) (mainTree, 
 	store := storeReader{r.followStore()}
 	results, err := follow.Run(files, r.cfg.Policy().Projects[p.Name].Parts, store)
 	if err != nil {
-		return mainTree{}, terminalError("the follow program refuses main at %s:\n%v", textutil.ShortSHA(head), err)
+		return mainTree{}, TerminalError("the follow program refuses main at %s:\n%v", textutil.ShortSHA(head), err)
 	}
 	return mainTree{head, files, results, store}, nil
 }
@@ -303,7 +300,7 @@ var (
 func (r *upkeep) storeLacks(ctx context.Context, tree mainTree, res follow.Result) (string, error) {
 	targets, err := follow.Targets(tree.files, res.Moves)
 	if err != nil {
-		return "", terminalError("the follow program refuses main at %s: %v", textutil.ShortSHA(tree.head), err)
+		return "", TerminalError("the follow program refuses main at %s: %v", textutil.ShortSHA(tree.head), err)
 	}
 	line := func(key, what string) string {
 		return fmt.Sprintf("part %s: the store lacks %s, which %s moves to: the bump's copy did not run for it, so no pull request opens", res.Part.Name, what, key)
@@ -330,7 +327,7 @@ func (r *upkeep) storeHolds(ctx context.Context, s follow.HTTPStore, t follow.Ta
 		if answer = s.Holds(t); answer == nil || errors.Is(answer, follow.ErrMissing) || try == followStoreTries {
 			return answer, nil
 		}
-		if err := r.pause(ctx, followStoreWait); err != nil {
+		if err := Pause(ctx, followStoreWait); err != nil {
 			return answer, err
 		}
 	}
@@ -403,7 +400,7 @@ func (r *upkeep) startMove(ctx context.Context, p kernel.Project, rt policy.Rout
 		if err := r.forgejo.SyncFork(ctx, fork); err != nil {
 			return in, err
 		}
-		changes, err := fileChanges(ctx, r.forgejo, fork, kernel.MainBranch, res.Changes, nil)
+		changes, err := FileChanges(ctx, r.forgejo, fork, kernel.MainBranch, res.Changes, nil)
 		if err != nil {
 			return in, err
 		}
@@ -454,7 +451,7 @@ func (r *upkeep) adoptable(ctx context.Context, repo, fork kernel.Repo, pr *forg
 	}
 	slices.Sort(names)
 	if !slices.Equal(names, slices.Sorted(maps.Keys(changes))) {
-		return terminalError("pull request #%d of the attempt changes %v, and the program writes %v for this target: close it, and the next run opens its own", pr.Number, names, slices.Sorted(maps.Keys(changes)))
+		return TerminalError("pull request #%d of the attempt changes %v, and the program writes %v for this target: close it, and the next run opens its own", pr.Number, names, slices.Sorted(maps.Keys(changes)))
 	}
 	for path, want := range changes {
 		got, err := r.forgejo.FileAt(ctx, fork.Owner, fork.Name, pr.HeadSHA, path)
@@ -462,7 +459,7 @@ func (r *upkeep) adoptable(ctx context.Context, repo, fork kernel.Repo, pr *forg
 			return err
 		}
 		if !bytes.Equal(got, want) {
-			return terminalError("pull request #%d of the attempt holds another %s than the program writes for this target: close it, and the next run opens its own", pr.Number, path)
+			return TerminalError("pull request #%d of the attempt holds another %s than the program writes for this target: close it, and the next run opens its own", pr.Number, path)
 		}
 	}
 	return nil

@@ -1302,7 +1302,7 @@ func (r *Registrar) Register(ctx context.Context, name string, rotate bool) (ker
 // each limited to the repository. A token p already has is kept unless
 // rotate.
 func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) error {
-	a, err := adminAuth(ctx, r.OpenBao)
+	a, err := AdminAuth(ctx, r.OpenBao)
 	if err != nil {
 		return err
 	}
@@ -1574,9 +1574,9 @@ func (r *Registrar) imported(ctx context.Context, name string, m Mirror) (kube.C
 		r.Mirrors.SetMirrorState(ctx, name, MirrorImport, "imported "+kernel.Moment{At: now, Layout: kernel.LayoutStamp}.Words(), "", now))
 }
 
-// adminAuth reads the site admin's login from OpenBao; the caller holds it
+// AdminAuth reads the site admin's login from OpenBao; the caller holds it
 // for one run and never logs it.
-func adminAuth(ctx context.Context, openBao SecretReader) (forge.AdminAuth, error) {
+func AdminAuth(ctx context.Context, openBao SecretReader) (forge.AdminAuth, error) {
 	if openBao == nil {
 		return forge.AdminAuth{}, errors.New("the Forgejo admin's login: no OpenBao client")
 	}

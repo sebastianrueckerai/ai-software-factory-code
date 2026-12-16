@@ -71,7 +71,7 @@ func (r *upkeep) fileBump(ctx context.Context, p kernel.Project, rt policy.Routi
 		return f, err
 	}
 	if r.Upstream == nil {
-		return BumpFiled{}, terminalError("routine %s: the update runs in the upstream pod, and this factoryd has none", rt.Name)
+		return BumpFiled{}, TerminalError("routine %s: the update runs in the upstream pod, and this factoryd has none", rt.Name)
 	}
 	repo := p.Repo()
 	base, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
@@ -126,7 +126,7 @@ func (r *upkeep) fileBump(ctx context.Context, p kernel.Project, rt policy.Routi
 	t := kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: r.cfg.Policy().Document.Budget.ClampBudget(0),
 		Objective: IssueObjective(b.Title, b.Body), Source: source}
 	b.Body += "\n\n" + RoutineProvenanceLine(rt.Name, n)
-	branch, fork := taskBranch(t), r.forgejo.Fork(repo)
+	branch, fork := TaskBranch(t), r.forgejo.Fork(repo)
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
 		return BumpFiled{}, err
 	}
@@ -145,7 +145,7 @@ func (r *upkeep) fileBump(ctx context.Context, p kernel.Project, rt policy.Routi
 	if err := r.forgejo.SyncFork(ctx, fork); err != nil {
 		return BumpFiled{}, err
 	}
-	changes, err := fileChanges(ctx, r.forgejo, fork, kernel.MainBranch, l.want, l.gone)
+	changes, err := FileChanges(ctx, r.forgejo, fork, kernel.MainBranch, l.want, l.gone)
 	if err != nil {
 		return BumpFiled{}, err
 	}
@@ -211,20 +211,20 @@ func (r *upkeep) updateLookup(ctx context.Context, p kernel.Project, head string
 	repo := p.Repo()
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
 	if errors.Is(err, kernel.ErrNotFound) {
-		return lookup{}, terminalError("main %s of %s holds no %s, which names the update's list and apply commands and the hosts they reach: a pull request adds it, and the project's template brings one", textutil.ShortSHA(head), repo, policy.UpdatePath)
+		return lookup{}, TerminalError("main %s of %s holds no %s, which names the update's list and apply commands and the hosts they reach: a pull request adds it, and the project's template brings one", textutil.ShortSHA(head), repo, policy.UpdatePath)
 	}
 	if err != nil {
 		return lookup{}, fmt.Errorf("main's %s: %w", policy.UpdatePath, err)
 	}
 	file, findings := policy.ParseUpdateFile(raw)
 	if len(findings) > 0 {
-		return lookup{}, terminalError("%s at main %s: %s", policy.UpdatePath, textutil.ShortSHA(head), strings.Join(findings, "; "))
+		return lookup{}, TerminalError("%s at main %s: %s", policy.UpdatePath, textutil.ShortSHA(head), strings.Join(findings, "; "))
 	}
 	main, err := r.storeInputs(ctx, repo, head)
 	if err != nil {
 		return lookup{}, err
 	}
-	image, _, err := r.taskImage(ctx, kernel.Task{Repository: p.Repository})
+	image, _, err := r.TaskImage(ctx, kernel.Task{Repository: p.Repository})
 	if err != nil {
 		return lookup{}, err
 	}
@@ -260,7 +260,7 @@ func (r *upkeep) updateLookup(ctx context.Context, p kernel.Project, head string
 			return l, nil
 		}
 		if round == bumpRounds {
-			return lookup{}, terminalError("after the copy into the store of each of %d runs of the update the store lacks a new pin, so no unit moves: %s", bumpRounds, refusals(lacks, l.findings))
+			return lookup{}, TerminalError("after the copy into the store of each of %d runs of the update the store lacks a new pin, so no unit moves: %s", bumpRounds, refusals(lacks, l.findings))
 		}
 		maps.Copy(l.refused, lacks)
 	}

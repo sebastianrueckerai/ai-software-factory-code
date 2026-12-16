@@ -38,11 +38,11 @@ func RoutineRunWorkflow(ctx workflow.Context, in RoutineRunInput) error {
 	//lint:ignore SA1019 GetTypedSearchAttributes, its replacement, drops this payload
 	if p, ok := workflow.GetInfo(ctx).SearchAttributes.GetIndexedFields()["TemporalScheduledStartTime"]; ok {
 		if err := converter.GetDefaultDataConverter().FromPayload(p, &in.Due); err != nil {
-			return terminalError("routine %s/%s: the scheduled start time: %v", in.Project, in.Routine, err)
+			return TerminalError("routine %s/%s: the scheduled start time: %v", in.Project, in.Routine, err)
 		}
 	}
 	if in.Due.IsZero() {
-		return terminalError("routine %s/%s: the run has no due time", in.Project, in.Routine)
+		return TerminalError("routine %s/%s: the run has no due time", in.Project, in.Routine)
 	}
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		// a bump's run holds its pod and the copy's
@@ -63,7 +63,7 @@ func RoutineRunWorkflow(ctx workflow.Context, in RoutineRunInput) error {
 		ScheduleToCloseTimeout: time.Hour,
 		RetryPolicy:            &temporal.RetryPolicy{InitialInterval: 10 * time.Second, BackoffCoefficient: 2, MaximumInterval: 10 * time.Minute},
 	})
-	if ferr := workflow.ExecuteActivity(fctx, ActivityRoutineRunFailed, in, failureWords(err)).Get(fctx, nil); ferr != nil {
+	if ferr := workflow.ExecuteActivity(fctx, ActivityRoutineRunFailed, in, FailureWords(err)).Get(fctx, nil); ferr != nil {
 		workflow.GetLogger(ctx).Error("routine run: record the failure", "project", in.Project, "routine", in.Routine, "error", ferr)
 	}
 	return err

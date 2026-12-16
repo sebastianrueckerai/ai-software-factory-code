@@ -121,6 +121,6 @@ const AthensHost = "athens.platform.svc.cluster.local"
 
 // SandboxRegistries are the public names a sandbox on the factory's image
 // reaches on 443: the npm registry alone, for the image carries Node. Its
-// Go modules come from the factory's own proxy, athensEgress. A project
+// Go modules come from the factory's own proxy, factoryd.AthensEgress. A project
 // image's sandbox reaches its own egress instead.
 var SandboxRegistries = []string{"registry.npmjs.org"}

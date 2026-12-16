@@ -452,7 +452,7 @@ func ReproQuestion(title, poster, reason string) HumanQuestion {
 		Ask:      "Write the reproduction command so the sandbox can run it, then file the issue again",
 		Why:      why,
 		Happened: "The command " + reason + ".",
-		Choices:  humanWorkChoices(false),
+		Choices:  HumanWorkChoices(false),
 	}
 }
 
@@ -479,7 +479,7 @@ func WorkflowQuestion(title string) HumanQuestion {
 	return HumanQuestion{
 		Ask:     textutil.OneLine(title),
 		Why:     "The factory's push rule keeps agents out of workflow files, so a human does this card",
-		Choices: humanWorkChoices(false),
+		Choices: HumanWorkChoices(false),
 	}
 }
 
@@ -491,7 +491,7 @@ func PlanHumanAsk(plan kernel.Task, title string) HumanAsk {
 	q.Why = fmt.Sprintf("The factory's push rule keeps agents out of workflow files, so a human does this card, and plan #%d waits for it", plan.IssueNumber)
 	q.Waits = "The plan waits for it."
 	q.Check = "The factory does not check this. The card closes, and the plan goes on."
-	q.Choices = choices(ActClose+"/"+variantDone, ActHandBack, KeyPark)
+	q.Choices = Choices(ActClose+"/"+variantDone, ActHandBack, KeyPark)
 	return HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlan, Via: kernel.ViaFactoryd, Facts: map[string]any{"plan": plan.ID}}
 }
 
@@ -1007,7 +1007,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		// a human's issue keeps its words: the door marks what fails
 		b := HumanIssueBrief(issue.Title, rest)
 		b.Why, b.Summary = cmp.Or(why, b.Why), summary
-		docs, err := docsOf(in.Policy(), repo)
+		docs, err := DocsOf(in.Policy(), repo)
 		if err != nil {
 			return err
 		}

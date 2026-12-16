@@ -120,11 +120,11 @@ func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (Tool
 	}
 	project, c, ok := r.cfg.Policy().ProjectOf(t.Repository)
 	if !ok {
-		return ToolPark{}, terminalError("task %s: repository %s is no project's", t.ID, t.Repository)
+		return ToolPark{}, TerminalError("task %s: repository %s is no project's", t.ID, t.Repository)
 	}
 	own := cardImage(t.Image)
 	if tool == "" && own == "" {
-		return ToolPark{}, terminalError("task %s runs on its project's default image: there is no image to wait for", t.ID)
+		return ToolPark{}, TerminalError("task %s runs on its project's default image: there is no image to wait for", t.ID)
 	}
 	p := ImagePark{Task: t.ID, Project: project, Target: cmp.Or(own, toolImage(tool)), Tool: tool, Need: need}
 	prev, had, err := r.store.ImagePark(ctx, t.ID)
@@ -238,7 +238,7 @@ func (r *flow) RequestImage(ctx context.Context, repository, tool, need, image, 
 	}
 	p := ImagePark{Project: project, Target: cmp.Or(image, toolImage(tool)), Tool: tool, Need: need}
 	if refusal := capRefusal(project, p.Target, c.Images, declared); refusal != "" {
-		return ImageAsk{}, ErrImageRequest("The factory refuses: " + refusal + ". Add the tool to one of them with image, or file a card that removes an image from " + imagesPath + ".")
+		return ImageAsk{}, ErrImageRequest("The factory refuses: " + refusal + ". Add the tool to one of them with image, or file a card that removes an image from " + ImagesPath + ".")
 	}
 	var open bool
 	if p.ToolTask, open, err = r.toolCardOf(ctx, repository, p.Target, ""); err != nil {
@@ -256,12 +256,12 @@ func (r *flow) RequestImage(ctx context.Context, repository, tool, need, image, 
 // imagesOnMain is repo's images.yaml on main and the images it declares,
 // nil and none where it has no file.
 func (r *flow) imagesOnMain(ctx context.Context, repo kernel.Repo) ([]byte, map[string]policy.ImageSpec, error) {
-	raw, _, err := r.forgejo.FileContent(ctx, repo.Owner, repo.Name, kernel.MainBranch, imagesPath)
+	raw, _, err := r.forgejo.FileContent(ctx, repo.Owner, repo.Name, kernel.MainBranch, ImagesPath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("read %s: %w", imagesPath, err)
+		return nil, nil, fmt.Errorf("read %s: %w", ImagesPath, err)
 	}
 	file, _ := policy.ParseImagesFile(raw)
 	return raw, file.Images, nil
@@ -277,7 +277,7 @@ func (r *flow) toolCardOf(ctx context.Context, repository, target, self string) 
 	case err != nil:
 		return "", false, err
 	case open && card.ID == self:
-		return "", false, terminalError("task %s is the open tool card of image %s: it cannot wait for itself", self, target)
+		return "", false, TerminalError("task %s is the open tool card of image %s: it cannot wait for itself", self, target)
 	case open && slices.Contains(notStarted, card.Status):
 		return card.ID, true, nil
 	}
@@ -392,9 +392,9 @@ func refusalAdvice(p ImagePark) string {
 	case RefusedClosed:
 		return fmt.Sprintf("see why #%d closed, and reopen it or file the tool's card again, then answer", p.ToolIssue)
 	case RefusedUndeclared:
-		return "make " + imagesPath + " declare image " + p.Target + " with the tool, then answer"
+		return "make " + ImagesPath + " declare image " + p.Target + " with the tool, then answer"
 	case RefusedBuildFailed:
-		return "read the builder's run, correct the image's entry in " + imagesPath + ", then answer"
+		return "read the builder's run, correct the image's entry in " + ImagesPath + ", then answer"
 	}
 	return "read why the factory refused the last ask, act on it, then answer"
 }
@@ -469,7 +469,7 @@ func (r *flow) putOnToolCard(ctx context.Context, a toolAsker, repo kernel.Repo,
 func (r *flow) parkWaits(ctx context.Context, t kernel.Task, p ImagePark) (ToolPark, error) {
 	if t.Status != "waiting-image" {
 		if err := r.store.TransitionTask(ctx, t.ID, []string{"running"}, "waiting-image"); err != nil {
-			return ToolPark{}, terminalError("task %s is %s, cannot wait for an image: %v", t.ID, t.Status, err)
+			return ToolPark{}, TerminalError("task %s is %s, cannot wait for an image: %v", t.ID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-image")
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
@@ -513,7 +513,7 @@ func (r *flow) admitToolAsk(ctx context.Context, taskID, tool string) error {
 	_, declared, err := r.imagesOnMain(ctx, repo)
 	if err != nil {
 		log.Printf("task %s: request_tool: %v", t.ID, err)
-		return ErrImageRequest("The factory could not read this project's image list, `" + imagesPath + "` on main, to judge the ask. Call `request_tool` again.")
+		return ErrImageRequest("The factory could not read this project's image list, `" + ImagesPath + "` on main, to judge the ask. Call `request_tool` again.")
 	}
 	if refusal := parkRefusal(policy.ToolCard(t.Source, t.ToolImage), r.configRepo(t.Repository), project, cmp.Or(cardImage(t.Image), toolImage(tool)), c.Images, declared); refusal != "" {
 		return ErrImageRequest(refusal)
@@ -524,7 +524,7 @@ func (r *flow) admitToolAsk(ctx context.Context, taskID, tool string) error {
 // configRepo reports whether repository is the factory's configuration
 // repository, which declares no sandbox images.
 func (r *flow) configRepo(repository string) bool {
-	return r.Imager != nil && repository == r.Imager.Config.Repo.String()
+	return r.cfg.ConfigRepo != kernel.Repo{} && repository == r.cfg.ConfigRepo.String()
 }
 
 // capRefusal is why target cannot be a new image of project, which pins
@@ -559,7 +559,7 @@ func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p ImagePark, pinne
 		if a.card != nil {
 			who = "task " + a.card.ID + ": " + who
 		}
-		return kernel.Task{}, terminalError("%s is no project's", who)
+		return kernel.Task{}, TerminalError("%s is no project's", who)
 	}
 	b, err := toolCard(a, p, pinned, declared, file)
 	if err != nil {
@@ -634,12 +634,12 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 	var b strings.Builder
 	b.WriteString(a.askLine(p) + "\n\n")
 	fmt.Fprintf(&b, "Add %s to image %s in %s. After this card merges, the factory builds the image, signs it and pins it, and %s.\n\n",
-		p.Tool, p.Target, imagesPath, a.after(p))
+		p.Tool, p.Target, ImagesPath, a.after(p))
 	b.WriteString(now)
 	if len(file) == 0 {
-		b.WriteString(imagesPath + " on main: none yet; create it.\n\n")
+		b.WriteString(ImagesPath + " on main: none yet; create it.\n\n")
 	} else {
-		b.WriteString(imagesPath + " on main:\n" + fenced(string(file)) + "\n\n")
+		b.WriteString(ImagesPath + " on main:\n" + fenced(string(file)) + "\n\n")
 	}
 	b.WriteString("The file's format, one complete example:\n" + fenced(imagesExample) + "\n\n")
 	base := make([]string, len(worker.SandboxTools))
@@ -653,9 +653,9 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 		"the factory's build checks every sha256 and fails on a wrong one.\n"+
 		"- egress names only the hosts the image's tools must reach.\n"+
 		"- This card runs on the project's default image and never gets the tools it declares: declare them and finish; "+
-		"the factory's build and the check of %s on this pull request test the file.\n\n", strings.Join(base, ", "), policy.MaxImages, imagesPath)
+		"the factory's build and the check of %s on this pull request test the file.\n\n", strings.Join(base, ", "), policy.MaxImages, ImagesPath)
 	fmt.Fprintf(&b, "Acceptance:\n- %s declares image %s, and %s is in it.\n- %s passes the factory's check, which the policy gate runs on this pull request.\n\n",
-		imagesPath, p.Target, p.Tool, imagesPath)
+		ImagesPath, p.Target, p.Tool, ImagesPath)
 	return CardText(strings.TrimSpace(b.String()), CardFields{Rung: RungCheap, RungReason: "one file edit"})
 }
 
@@ -692,7 +692,7 @@ func ImageWaitAsk(p ImagePark) Stop {
 	if p.ToolTask == "" {
 		return Stop{Kind: CaseImageWait, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
 			"Why: the card names image %[1]s and starts once the factory pins it.\n"+
-			"Recommendation: see that %[2]s declares %[1]s and the image builds; answer to try the session again, or close this issue to end the card.", p.Target, imagesPath)}
+			"Recommendation: see that %[2]s declares %[1]s and the image builds; answer to try the session again, or close this issue to end the card.", p.Target, ImagesPath)}
 	}
 	return Stop{Kind: CaseImageWait, Facts: map[string]any{FactToolCard: int(p.ToolIssue), FactTool: p.Tool}, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which tool card #%[2]d adds %[3]s to: is #%[2]d or the image's build stuck?\n"+
 		"Why: the card restarts on image %[1]s once #%[2]d has merged and the factory has built and pinned the image.\n"+
@@ -965,8 +965,8 @@ func (s *workflowStore) SetTaskImageName(ctx context.Context, id, image string) 
 	return OneRow(res, err, "task "+id)
 }
 
-// imagesPath is a project's declaration of its sandbox images.
-const imagesPath = "factory/images.yaml"
+// ImagesPath is a project's declaration of its sandbox images.
+const ImagesPath = "factory/images.yaml"
 
-// imageRepository is where the store holds project's image.
-func imageRepository(project, image string) string { return "sf/sandbox-" + project + "." + image }
+// ImageRepository is where the store holds project's image.
+func ImageRepository(project, image string) string { return "sf/sandbox-" + project + "." + image }

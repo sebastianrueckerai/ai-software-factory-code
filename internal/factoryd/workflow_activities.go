@@ -141,7 +141,7 @@ func (i *terminalForgejoInbound) ExecuteActivity(ctx context.Context, in *interc
 	if err == nil || temporal.IsCanceledError(err) {
 		return out, err
 	}
-	if forgejoTerminal(err) && !isTerminal(err) {
+	if forgejoTerminal(err) && !IsTerminal(err) {
 		err = temporal.NewNonRetryableApplicationError(err.Error(), errTerminal, nil)
 	}
 	return out, scrubActivityError(err, i.scrub)
@@ -199,12 +199,12 @@ func (r *flow) docRepo(ctx context.Context, t kernel.Task, pin int64) (kernel.Re
 	if err != nil {
 		return kernel.Repo{}, err
 	}
-	return docsOf(v.Tree, t.Repository)
+	return DocsOf(v.Tree, t.Repository)
 }
 
-// docsOf is the document repository of repository's project under v
+// DocsOf is the document repository of repository's project under v
 // (chat.doc_repo); the zero Repo when it has none.
-func docsOf(v policy.Tree, repository string) (kernel.Repo, error) {
+func DocsOf(v policy.Tree, repository string) (kernel.Repo, error) {
 	name, project, ok := v.ProjectOf(repository)
 	if !ok {
 		return kernel.Repo{}, nil
@@ -237,7 +237,7 @@ func botRefsOf(ctx context.Context, f *forge.Forgejo, tree policy.Tree, reposito
 	if err != nil {
 		return nil, err
 	}
-	docs, err := docsOf(tree, repository)
+	docs, err := DocsOf(tree, repository)
 	if err != nil {
 		return nil, err
 	}
@@ -256,11 +256,11 @@ func (r *runnerBase) task(ctx context.Context, id string) (kernel.Task, kernel.R
 		return kernel.Task{}, kernel.Repo{}, err
 	}
 	if !ok {
-		return kernel.Task{}, kernel.Repo{}, terminalError("task %s not found", id)
+		return kernel.Task{}, kernel.Repo{}, TerminalError("task %s not found", id)
 	}
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return kernel.Task{}, kernel.Repo{}, terminalError("%v", err)
+		return kernel.Task{}, kernel.Repo{}, TerminalError("%v", err)
 	}
 	return t, repo, nil
 }
@@ -274,7 +274,7 @@ func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 	}
 	// a report task comments on its parent's issue
 	if t.IssueNumber == 0 && !IsReport(t) {
-		return terminalError("task %s has no linked issue", taskID)
+		return TerminalError("task %s has no linked issue", taskID)
 	}
 	return r.timeline.Append(ctx, taskID, "intake", map[string]any{"source": t.Source, "issue": t.IssueNumber, "started": textutil.RFC3339(t.CreatedAt)})
 }
@@ -301,7 +301,7 @@ func (r *flow) SetState(ctx context.Context, taskID, state string) error {
 		"waiting-image":  {"running"},
 	}[state]
 	if from == nil {
-		return terminalError("unknown task state %q", state)
+		return TerminalError("unknown task state %q", state)
 	}
 	cur, _, err := r.task(ctx, taskID)
 	if err != nil {
@@ -314,7 +314,7 @@ func (r *flow) SetState(ctx context.Context, taskID, state string) error {
 		cur.Status = "running"
 	}
 	if !slices.Contains(from, cur.Status) {
-		return terminalError("task %s is %s, cannot move to %s", taskID, cur.Status, state)
+		return TerminalError("task %s is %s, cannot move to %s", taskID, cur.Status, state)
 	}
 	if state == "running" {
 		// the pull request's head is about to change: its approval
@@ -704,7 +704,7 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (Funding, erro
 		return Funding{}, err
 	}
 	if !ok {
-		return Funding{}, terminalError("no task row for %s", taskID)
+		return Funding{}, TerminalError("no task row for %s", taskID)
 	}
 	if r.cfg.Prices == nil {
 		return Funding{}, nil
@@ -918,7 +918,7 @@ func (r *flow) CapResume(ctx context.Context, in CapCheck) (CapResumed, error) {
 func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 	o, known := capOpenings[in.Decision]
 	if !known {
-		return CapResumed{}, terminalError("no cap is named %q", in.Decision)
+		return CapResumed{}, TerminalError("no cap is named %q", in.Decision)
 	}
 	why := "the UTC " + o.period + " turned"
 	var said kernel.Moments
@@ -990,7 +990,7 @@ func (r *flow) capEUR(ctx context.Context, v policy.Version, in CapCheck) (float
 		return 0, err
 	}
 	if !ok {
-		return 0, terminalError("no task row for %s", in.TaskID)
+		return 0, TerminalError("no task row for %s", in.TaskID)
 	}
 	_, eur := v.ProjectCap(t.Repository)
 	return eur, nil
@@ -1007,7 +1007,7 @@ func (r *flow) newestReset(ctx context.Context, taskID, cap string) (*policy.Cap
 			return nil, err
 		}
 		if !ok {
-			return nil, terminalError("no task row for %s", taskID)
+			return nil, TerminalError("no task row for %s", taskID)
 		}
 		repository = task.Repository
 	}
@@ -1032,7 +1032,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		return SessionResult{}, named("task", err)
 	}
 	if factoryPRSources(t.Source) {
-		return SessionResult{}, terminalError("card %s verifies a pull request the factory opened, and no session works on it: its checks and gates decide it", t.ID)
+		return SessionResult{}, TerminalError("card %s verifies a pull request the factory opened, and no session works on it: its checks and gates decide it", t.ID)
 	}
 	info := activity.GetInfo(ctx)
 	s := sessionSpec{id: kernel.NewID("s-"), owner: r.ownerID(), activity: info.WorkflowExecution.RunID + "/" + info.ActivityID, parent: in.ParentSessionID, parentStop: in.ParentStop, parentOutcome: in.ParentOutcome, parentTrip: in.ParentTrip, parentDeadEnd: in.ParentDeadEnd,
@@ -1409,7 +1409,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		}
 	}
 	if res.Outcome == OutcomePushed {
-		r.record(ctx, t.ID, "pushed", map[string]any{"session": s.id, "branch": taskBranch(t), "commit": res.Commit})
+		r.record(ctx, t.ID, "pushed", map[string]any{"session": s.id, "branch": TaskBranch(t), "commit": res.Commit})
 		// a session that ended without its last word keeps the one before
 		if out.agentText != "" {
 			if err := r.store.SetAgentSummary(ctx, t.ID, textutil.Truncate(out.agentText, maxAgentSummary)); err != nil {
@@ -1507,7 +1507,7 @@ func (r *flow) LimitResume(ctx context.Context, taskID, model string) (bool, err
 // re-stamp a base the branch was not cut from.
 func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, given string) (string, error) {
 	fork := r.forgejo.Fork(repo)
-	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(*t))
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(*t))
 	switch {
 	case err == nil:
 		return head, nil
@@ -1548,7 +1548,7 @@ func (r *flow) reattachStart(ctx context.Context, t kernel.Task, repo kernel.Rep
 		return "", nil, fmt.Errorf("pod %s holds no REPO_SHA", l.Pod)
 	}
 	fork := r.forgejo.Fork(repo)
-	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(t))
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(t))
 	switch {
 	case errors.Is(err, kernel.ErrNotFound):
 		return start, landed, nil
@@ -1886,7 +1886,7 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *As
 	// screening through
 	from := []string{"running", "in-review", "queued", "waiting-human"}
 	if !slices.Contains(append(from, "waiting-poster"), t.Status) {
-		return 0, terminalError("task %s is %s, cannot wait for the issue's author", taskID, t.Status)
+		return 0, TerminalError("task %s is %s, cannot wait for the issue's author", taskID, t.Status)
 	}
 	mark := requestMark(ctx)
 	a, err := r.markedRequest(ctx, taskID, mark)
@@ -1924,7 +1924,7 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *As
 	// asks a waiting card's newest anchor, never meets an earlier request's
 	if t.Status != "waiting-poster" {
 		if err := r.store.TransitionTask(ctx, taskID, from, "waiting-poster"); err != nil {
-			return 0, terminalError("task %s is %s, cannot wait for the issue's author: %v", taskID, t.Status, err)
+			return 0, TerminalError("task %s is %s, cannot wait for the issue's author: %v", taskID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-poster")
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
@@ -2179,13 +2179,13 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (Pull
 	if err := r.refuseWip(ctx, r.forgejo.Fork(repo), commit); err != nil {
 		return PullRequest{}, err
 	}
-	branch, fork := taskBranch(t), r.forgejo.Fork(repo)
+	branch, fork := TaskBranch(t), r.forgejo.Fork(repo)
 	existing, err := r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, fork, branch)
 	if err != nil {
 		return PullRequest{}, err
 	}
 	if err := r.refuseWorkflowDirChange(ctx, t, repo, commit); err != nil {
-		if existing != nil && isTerminal(err) {
+		if existing != nil && IsTerminal(err) {
 			msg := "Closing this pull request: " + errMessage(err)
 			if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, existing.Number, msg); err != nil {
 				return PullRequest{}, err
@@ -2212,13 +2212,6 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (Pull
 	r.record(ctx, taskID, "pr_opened", map[string]any{"number": ref.Number, "url": ref.URL, "commit": commit, "reused": existing != nil})
 	return PullRequest{Number: ref.Number, URL: ref.URL}, nil
 }
-
-// upstreamImagesPath and upstreamFilesPath are the lists of the outside
-// images and files the factory's store holds copies of.
-const (
-	upstreamImagesPath = "upstream-images.txt"
-	upstreamFilesPath  = "upstream-files.txt"
-)
 
 // refuseWorkflowDirChange returns a terminal error when any workflow
 // directory's tree entry in commit (on the fork, where the branch was
@@ -2268,8 +2261,8 @@ func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo 
 		if now[dir] == merged[dir] {
 			continue
 		}
-		return terminalError("branch %s changes %s/ (commit %s against base %s, main %s and their merge-base %s); factoryd opens no pull request that edits a workflow directory",
-			taskBranch(t), dir, commit, base, mainHead, mergeBase)
+		return TerminalError("branch %s changes %s/ (commit %s against base %s, main %s and their merge-base %s); factoryd opens no pull request that edits a workflow directory",
+			TaskBranch(t), dir, commit, base, mainHead, mergeBase)
 	}
 	return nil
 }
@@ -2358,7 +2351,7 @@ func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (TaskCo
 	}
 	p, ok := v.Processes[name]
 	if !ok {
-		return TaskConfig{}, terminalError("task %s: repository %s follows no process in configuration version %d", t.ID, t.Repository, v.ID)
+		return TaskConfig{}, TerminalError("task %s: repository %s follows no process in configuration version %d", t.ID, t.Repository, v.ID)
 	}
 	tc := TaskConfig{Process: name, Track: t.Track, Stages: p.Stages, Queue: p.Merge.Queue, Dependencies: p.Dependencies}
 	if plan, ok := p.Tracks.Track(policy.TrackPlan); ok {
@@ -2366,11 +2359,11 @@ func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (TaskCo
 	}
 	switch track, ok := p.Tracks.Track(t.Track); {
 	case IsReport(t) && len(t.RequiredCapabilities) == 0:
-		return TaskConfig{}, terminalError("task %s: a report task with no class", t.ID)
+		return TaskConfig{}, TerminalError("task %s: a report task with no class", t.ID)
 	case IsReport(t):
 		tc.Class = t.RequiredCapabilities[0]
 	case !ok:
-		return TaskConfig{}, terminalError("task %s: process %s has no track %q in configuration version %d", t.ID, name, t.Track, v.ID)
+		return TaskConfig{}, TerminalError("task %s: process %s has no track %q in configuration version %d", t.ID, name, t.Track, v.ID)
 	default:
 		tc.Class = track.Class
 	}
@@ -2444,7 +2437,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 		}
 		pr = &got
 	case !st.FactoryPR: // a card of a factory pull request has the one on its row
-		if pr, err = r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, r.forgejo.Fork(repo), taskBranch(t)); err != nil {
+		if pr, err = r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, r.forgejo.Fork(repo), TaskBranch(t)); err != nil {
 			return RunState{}, err
 		}
 	}
@@ -3066,7 +3059,7 @@ func (r *flow) branchHead(ctx context.Context, t kernel.Task, repo kernel.Repo) 
 		return "", nil
 	}
 	fork := r.forgejo.Fork(repo)
-	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(t))
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(t))
 	switch {
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", nil
@@ -3112,7 +3105,7 @@ func (r *flow) RerunChecks(ctx context.Context, taskID, sha string) (string, err
 // opened it. A head on any other fork is no one's factoryd writes.
 func (r *flow) headBranch(ctx context.Context, t kernel.Task, repo kernel.Repo) (*forge.Forgejo, kernel.Repo, string, error) {
 	if !factoryPRSources(t.Source) {
-		return r.forgejo, r.forgejo.Fork(repo), taskBranch(t), nil
+		return r.forgejo, r.forgejo.Fork(repo), TaskBranch(t), nil
 	}
 	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
 	if err != nil {
@@ -3121,13 +3114,13 @@ func (r *flow) headBranch(ctx context.Context, t kernel.Task, repo kernel.Repo) 
 	fork, err := kernel.SplitRepo(pr.HeadRepo)
 	switch {
 	case err != nil:
-		return nil, kernel.Repo{}, "", terminalError("pull request #%d's head repository %q: %v", t.PRNumber, pr.HeadRepo, err)
+		return nil, kernel.Repo{}, "", TerminalError("pull request #%d's head repository %q: %v", t.PRNumber, pr.HeadRepo, err)
 	case fork.Owner == r.forgejo.BotUser:
 		return r.forgejo, fork, pr.Head, nil
 	case fork.Owner == r.cfg.ProjectsUser && r.cfg.ProjectsUser != "":
 		return r.forgejo.As(r.cfg.ProjectsUser, r.forgejo.ProjectsToken), fork, pr.Head, nil
 	}
-	return nil, kernel.Repo{}, "", terminalError("pull request #%d's head is on %s, a fork factoryd does not write: its checks run again from Forgejo's run page", t.PRNumber, pr.HeadRepo)
+	return nil, kernel.Repo{}, "", TerminalError("pull request #%d's head is on %s, a fork factoryd does not write: its checks run again from Forgejo's run page", t.PRNumber, pr.HeadRepo)
 }
 
 // ChecksGreen says combined status cs reads green as the gates read it: a
@@ -3562,7 +3555,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		// either up
 		if merged || t.Source == kernel.SourceBump || t.Source == kernel.SourceAdapt {
 			fork := r.forgejo.Fork(repo)
-			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, taskBranch(t))); err != nil {
+			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, TaskBranch(t))); err != nil {
 				return err
 			}
 		}
@@ -3695,7 +3688,7 @@ func (r *flow) closeTaskPullRequest(ctx context.Context, repo kernel.Repo, t ker
 		pr = &state
 	} else {
 		var err error
-		if pr, err = r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, r.forgejo.Fork(repo), taskBranch(t)); err != nil {
+		if pr, err = r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, r.forgejo.Fork(repo), TaskBranch(t)); err != nil {
 			return err
 		}
 	}

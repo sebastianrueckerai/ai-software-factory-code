@@ -1914,12 +1914,12 @@ func (t *taskRun) bumpRed(failed []FailedCheck) verdict {
 	if err := workflow.ExecuteActivity(t.short, ActivityBumpRed, t.taskID, failed).Get(t.ctx, nil); err != nil {
 		return verdict{final: "failed", reason: "record the red checks: " + errMessage(err)}
 	}
-	return verdict{final: "closed", reason: fmt.Sprintf("the checks %s failed after one re-run, so the factory closes the pull request, and the update's run reports what comes next", checkNames(failed))}
+	return verdict{final: "closed", reason: fmt.Sprintf("the checks %s failed after one re-run, so the factory closes the pull request, and the update's run reports what comes next", CheckNames(failed))}
 }
 
-// checkNames are the names of checks, quoted and joined, each that fails
+// CheckNames are the names of checks, quoted and joined, each that fails
 // on main too marked so.
-func checkNames(checks []FailedCheck) string {
+func CheckNames(checks []FailedCheck) string {
 	if len(checks) == 0 {
 		return "of the head"
 	}

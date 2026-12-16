@@ -240,13 +240,13 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 		t.Fatal(err)
 	}
 	runner.Routines = pg
-	runner.Follow = &factoryd.FollowDeps{Moves: r.moves, Cards: pg, Alerts: r.alerts,
+	runner.Follow = &factoryd.FollowDeps{Moves: r.moves, Cards: pg,
 		Chain: &factoryd.ChainPoller{Forgejo: r.f, Projects: pg, Policy: cfg.Policy},
-		Probe: func(context.Context) []string {
+		Rollout: &factoryd.RolloutChecks{Alerts: r.alerts, Probe: func(context.Context) []string {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			return slices.Clone(r.probe)
-		}}
+		}}}
 	r.runner = runner
 	return r
 }

@@ -54,11 +54,11 @@ func AdaptBody(f AdaptFacts) string {
 func (r *upkeep) BumpAdapt(ctx context.Context, in RoutineRunInput, n int, adapt AdaptInput) (BumpFiled, error) {
 	rt, ok := r.cfg.Policy().Routine(in.Project, in.Routine)
 	if !ok {
-		return BumpFiled{}, terminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
+		return BumpFiled{}, TerminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
 	}
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return BumpFiled{}, cmp.Or(err, terminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
+		return BumpFiled{}, cmp.Or(err, TerminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
 	}
 	return r.fileBump(ctx, p, rt, n, adapt.Group, 0, &adapt, RoutineRunInput{})
 }
@@ -72,7 +72,7 @@ func (r *upkeep) BumpAdapt(ctx context.Context, in RoutineRunInput, n int, adapt
 func adaptCard(ctx workflow.Context, files workflow.Context, in RoutineRunInput, b BumpRun, tr *BumpTried) error {
 	var f BumpFiled
 	if err := workflow.ExecuteActivity(files, ActivityBumpAdapt, in, b.Run, AdaptInput{Group: tr.Move.Group, Trial: tr.PR, Checks: tr.Card.Checks}).Get(ctx, &f); err != nil {
-		tr.Why = "the factory could not file its adapt card: " + failureWords(err)
+		tr.Why = "the factory could not file its adapt card: " + FailureWords(err)
 		return nil
 	}
 	if f.Skip != "" {
