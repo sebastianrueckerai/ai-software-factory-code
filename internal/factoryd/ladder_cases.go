@@ -1140,3 +1140,20 @@ func (s *storeBase) caseSteps(ctx context.Context, query string, args ...any) ([
 	}
 	return out, rows.Err()
 }
+
+// FreezeCards lists the freeze cards (source provider_freeze) in status,
+// every repository's, in id order.
+func (s *ladderStore) FreezeCards(ctx context.Context, status string) ([]kernel.Task, error) {
+	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 AND status = $2 ORDER BY id`, kernel.SourceFreezeCard, status)
+}
+
+// WaitCaseStep puts in-progress step id on the model provider's wait with
+// found as its words: no due ends it and its case gets no wake, until
+// RearmCaseSteps. A step already waiting keeps when its wait began.
+// ErrNotFound when the step is not in progress.
+func (s *ladderStore) WaitCaseStep(ctx context.Context, id int64, found string) error {
+	res, err := s.db.ExecContext(ctx, `WITH step AS (
+			UPDATE case_steps SET due_at = NULL, waiting_since = COALESCE(waiting_since, now()), found = $2 WHERE id = $1 AND outcome = $3 RETURNING case_id)
+		UPDATE cases SET next_wake_at = NULL WHERE id = (SELECT case_id FROM step)`, id, found, StepInProgress)
+	return oneRow(res, err, fmt.Sprintf("in-progress step %d", id))
+}

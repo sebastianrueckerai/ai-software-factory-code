@@ -2303,3 +2303,20 @@ func (in *Intake) refusalText(r *Refusal) string {
 	}
 	return scrub.String(text)
 }
+
+// fileHumanTask files human task t on repo from question q through
+// FileHumanCard, the ask its title, labelled human and labels, asked by
+// t's source. number is the issue's, filed or taken on (FileHumanCard), 0
+// for a card that waits for its face. The card records card_created and
+// its ask on tl, decider its poke's decider line ("" for none).
+func fileHumanTask(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, tl *Timeline, repo kernel.Repo, q HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
+	b := HumanCardText(q, "", false)
+	t.Objective = IssueObjective(b.Title, b.Body)
+	ask := HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: kernel.ViaFactoryd, Decider: decider}
+	t, ref, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, ask)
+	if err != nil {
+		return kernel.Task{}, 0, err
+	}
+	tl.recordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "budget_eur": t.BudgetEUR})
+	return t, ref.Number, nil
+}

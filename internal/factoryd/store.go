@@ -3238,3 +3238,6 @@ func (s *storeBase) OverHoldCall(ctx context.Context, taskID string, since time.
 	}
 	return &c, nil
 }
+
+// sourceFaceSQL writes face $2 with its moments $4 on card $1 of source $3.
+const sourceFaceSQL = `UPDATE tasks SET objective = $2, moments = $4::jsonb WHERE id = $1 AND source = $3`

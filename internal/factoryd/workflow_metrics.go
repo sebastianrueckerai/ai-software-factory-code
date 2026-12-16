@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log"
+	"slices"
 	"strconv"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -101,4 +102,25 @@ func (r *metricsRun) countReview(ctx context.Context, rv Review, round int, proc
 	r.cfg.Metrics.ReviewVerdict.Add(ctx, 1, metric.WithAttributes(attribute.String("verdict", cmp.Or(rv.Verdict, "none")),
 		attribute.String("strict_improvement", strict), attribute.Int("round", round),
 		attribute.String("process", process), attribute.String("track", track)))
+}
+
+// countHumanEnd counts human card t's end (countOutcome), each card once:
+// a freeze card a re-arm opened again counted its end when the press
+// closed it, which the close's record off its issue tells
+// (ReopenFreezeCard), so its later end counts nothing.
+func countHumanEnd(ctx context.Context, m *telemetry.Metrics, store interface {
+	projectLookup
+	taskReader
+	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
+}, t kernel.Task, final string) {
+	if t.Source == kernel.SourceFreezeCard {
+		events, err := store.IntakeEvents(ctx, t.ID)
+		if err != nil {
+			log.Printf("metrics: the earlier ends of freeze card %s: %v", t.ID, err)
+		}
+		if slices.ContainsFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == 0 }) {
+			return
+		}
+	}
+	countOutcome(ctx, m, store, t, final)
 }

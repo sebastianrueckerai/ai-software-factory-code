@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -39,37 +38,6 @@ type RetrySwitch struct {
 // errNoSignal refuses a press through a watcher wired without its Signal,
 // which would clear the hold and wake no frozen card.
 var errNoSignal = errors.New("the freeze card watcher has no Signal (FreezeCard.Signal): a press would wake no frozen card")
-
-// ErrNoFreeze refuses a retry press on a card that holds no open provider
-// freeze, naming the card's state and the action that fits.
-type ErrNoFreeze string
-
-func (e ErrNoFreeze) Error() string { return string(e) }
-
-// freezeEnded is why freeze card t holds no freeze a retry ends, and what
-// follows: its freeze ended and the card is done, or its class resumed on
-// its own and the card closes itself; "" while it holds.
-func freezeEnded(t kernel.Task) string {
-	switch {
-	case t.Status != "waiting-human":
-		return fmt.Sprintf("the freeze of %s ended, the card is %s: nothing waits for a retry, and a new limit on the class opens a freeze card again", ShownName(t), t.Status)
-	case strings.Contains(t.Objective, freezeResumedSentence):
-		closes := "itself"
-		if at, ok := freezeResumeStamp(t.Objective); ok {
-			closes += " at " + stamp(at)
-		}
-		return fmt.Sprintf("the %s class resumed on its own and %s closes %s: nothing waits for a retry, its frozen cards wake once the class has run for five minutes, and a new limit opens a freeze card again",
-			freezeCardClass(t.Objective), ShownName(t), closes)
-	}
-	return ""
-}
-
-// PartialPressError is a press that cleared the hold and then failed part
-// of what follows: Err joins the closes and the wakes that Failed.
-type PartialPressError struct{ Err error }
-
-func (e *PartialPressError) Error() string { return "the freeze ended, but " + e.Err.Error() }
-func (e *PartialPressError) Unwrap() error { return e.Err }
 
 // RetryFreeze is the press on freeze card cardID, by a human or the
 // project agent, reaching the factory via (ViaButton, ViaChat): it ends the

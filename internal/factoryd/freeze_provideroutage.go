@@ -1,15 +1,12 @@
 package factoryd
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -27,31 +24,6 @@ const providerOutageBound = 16 * time.Minute
 // the provider's words are unknown: one that still ran to its due when
 // the outage was read.
 const providerWaitFound = "waits on the model provider, which refuses the project agent's calls"
-
-// WaitingStep is a rung-2 step in progress of a repository whose model
-// provider is waited on: Since is when its wait began, zero while the step
-// still runs to its due, and Found what the step says.
-type WaitingStep struct {
-	StepID, CaseID int64
-	TaskID         string
-	Repository     string
-	Issue          int64
-	Kind           CaseKind
-	Problem        string
-	Since          time.Time
-	Found          string
-}
-
-// WaitCaseStep puts in-progress step id on the model provider's wait with
-// found as its words: no due ends it and its case gets no wake, until
-// RearmCaseSteps. A step already waiting keeps when its wait began.
-// ErrNotFound when the step is not in progress.
-func (s *freezeStore) WaitCaseStep(ctx context.Context, id int64, found string) error {
-	res, err := s.db.ExecContext(ctx, `WITH step AS (
-			UPDATE case_steps SET due_at = NULL, waiting_since = COALESCE(waiting_since, now()), found = $2 WHERE id = $1 AND outcome = $3 RETURNING case_id)
-		UPDATE cases SET next_wake_at = NULL WHERE id = (SELECT case_id FROM step)`, id, found, StepInProgress)
-	return oneRow(res, err, fmt.Sprintf("in-progress step %d", id))
-}
 
 // ProviderWaits lists the rung-2 steps in progress of every repository
 // that waits on its model provider, the oldest wait first and the steps
@@ -277,41 +249,3 @@ func (c *ProviderOutageCards) close(ctx context.Context, card kernel.Task, back 
 	log.Printf("provider outage: %s closed issue #%d of task %s", msg, card.IssueNumber, card.ID)
 	return nil
 }
-
-// ProviderOutageQuestion is the outage card's ask over the steps waiting
-// since since: the provider's newest words and the cards whose asks wait,
-// ten named at most.
-func ProviderOutageQuestion(waiting []WaitingStep, since, now time.Time) HumanQuestion {
-	b := SourceBriefs[kernel.SourceProviderOutage](BriefFacts{})
-	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: choices(ActClose+"/"+variantNoted, KeyPark)}
-	words := ""
-	var cards []string
-	for _, w := range waiting {
-		if rest, ok := strings.CutPrefix(w.Found, providerWaitMark); ok && strings.TrimSpace(rest) != "" {
-			words = rest
-		}
-		if w.Issue != 0 && !slices.Contains(cards, "#"+strconv.FormatInt(w.Issue, 10)) {
-			cards = append(cards, "#"+strconv.FormatInt(w.Issue, 10))
-		}
-	}
-	shown := cards[:min(len(cards), outageCardsShown)]
-	list := textutil.AndList(shown)
-	if len(cards) > len(shown) {
-		list = fmt.Sprintf("%s and %d more", list, len(cards)-len(shown))
-	}
-	if len(cards) == 0 {
-		list = "cards without an issue"
-	}
-	minutes := int(now.Sub(since).Round(time.Minute).Minutes())
-	asks := textutil.Plural(len(waiting), "ask", "asks")
-	q.Happened = fmt.Sprintf("The model provider refused the project agent's calls for %d minutes; %s wait on it.", minutes, asks)
-	q.Waits = "The asks that wait on the provider come to you through this card alone, and are judged when it answers again."
-	q.Info = fmt.Sprintf("The model provider has refused or not answered the project agent's calls since %s, %d minutes now. Its last words: %s\n\n"+
-		"%s of %s wait on the provider and are judged when it answers again. "+
-		"When a call on the big model class answers again, this card closes itself and those asks go to the factory agent at once. No agent works this card.",
-		q.Moments.Say(since, kernel.LayoutWords), minutes, cmp.Or(words, "none heard"), asks, list)
-	return q
-}
-
-// outageCardsShown is how many waiting cards the outage card's face names.
-const outageCardsShown = 10
