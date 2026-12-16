@@ -49,7 +49,7 @@ func TestRegistryShape(t *testing.T) {
 			t.Errorf("%s: listed twice", a.ID)
 		}
 	}
-	for _, id := range capture.AgentDocLoopIDs() {
+	for _, id := range capture.LoopIDs() {
 		a := agentByID(id)
 		if a == nil {
 			t.Errorf("loop mode %s has no page", id)
@@ -59,7 +59,7 @@ func TestRegistryShape(t *testing.T) {
 			t.Errorf("loop mode %s is not marked Loop", id)
 		}
 	}
-	for _, id := range slices.Concat(capture.AgentDocDirectIDs(), console.AgentDocConsoleIDs()) {
+	for _, id := range slices.Concat(capture.DirectIDs(), console.AgentDocConsoleIDs()) {
 		if a := agentByID(id); a == nil || a.Capture == nil {
 			t.Errorf("the direct capture %s has no page", id)
 		}

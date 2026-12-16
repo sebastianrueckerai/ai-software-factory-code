@@ -50,19 +50,19 @@ const agentDocTask = "agentdoc-fixture"
 // the policy.
 var agentDocClasses = []string{"coder"}
 
-// AgentDocDirectIDs lists the direct factoryd agents the map captures.
-func AgentDocDirectIDs() []string {
+// DirectIDs lists the direct factoryd agents the map captures.
+func DirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer", "proof-judgment",
 		"answer-screener", "track", "thin-issue", "asked-question", "several-asks", "card-editor",
 		"case-checkin", "plan-namer", "digest", "image-look", "follow-liveness"}
 }
 
-// AgentDocDirectAnswer is the answer the fake gateway scripts for direct
+// DirectAnswer is the answer the fake gateway scripts for direct
 // agent id: the one answer that ends its capture on its first call, a
 // typed step's fitting its answer type. The gateway gives it as the
 // arguments of the answer tool a call forces.
-func AgentDocDirectAnswer(id string) string {
+func DirectAnswer(id string) string {
 	switch id {
 	case "case-checkin":
 		return agentDocRungAnswer
@@ -101,10 +101,10 @@ func AgentDocDirectAnswer(id string) string {
 	return `{"decision":"continue"}`
 }
 
-// AgentDocDirect drives agent id's first model call through the real
+// Direct drives agent id's first model call through the real
 // client against the gateway at gwURL and returns the spans the map
 // locates in it. hc nil means http.DefaultClient.
-func AgentDocDirect(ctx context.Context, id, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+func Direct(ctx context.Context, id, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
 	switch id {
 	case "checkin":
 		return agentDocCheckin(ctx, gwURL, v, hc)
@@ -998,15 +998,15 @@ func marshalled(v any) string {
 	return string(b)
 }
 
-// AgentDocDirectIDsOfMoment answers the moments a direct agent's
+// agentDocDirectMoments names the moments a direct agent's
 // whole-request files cover.
 var agentDocDirectMoments = map[string][]string{"checkin": {"session-trip"}}
 
-// AgentDocDirectMoment captures one moment of a direct agent from a real
+// DirectMoment captures one moment of a direct agent from a real
 // card: the check-in's session trip, its statement over the card's session
 // tail and the trip the card's timeline kept. No LLM runs: the fake
 // gateway scripts the answer that ends the loop after one call.
-func AgentDocDirectMoment(ctx context.Context, id, moment string, v policy.Version, hc *http.Client, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
+func DirectMoment(ctx context.Context, id, moment string, v policy.Version, hc *http.Client, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
 	if !slices.Contains(agentDocDirectMoments[id], moment) {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no moment %s of %s", moment, id)
 	}
@@ -1050,7 +1050,7 @@ func AgentDocDirectMoment(ctx context.Context, id, moment string, v policy.Versi
 	}
 	spans = append(spans, agentdoc.Span{Name: "tool " + factoryd.CheckinAnswerTool, Symbol: "factoryd.MomentAnswerTool", Kind: agentdoc.KindBuilder,
 		Place: agentdoc.PlaceTools, Text: string(answerTool)})
-	g := agentdoc.NewGateway(AgentDocDirectAnswer(id))
+	g := agentdoc.NewGateway(DirectAnswer(id))
 	defer g.Close()
 	r, err := agentDocEngine(v, agentDocCardStore{}, nil, nil, 1)
 	if err != nil {

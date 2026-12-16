@@ -57,7 +57,7 @@ func run() int {
 			fmt.Fprintln(os.Stderr, "agentdoc: the loop modes drive the pinned opencode binary; pass -opencode <path> or set OPENCODE_RECORD_BIN")
 			return 2
 		}
-		if err := checkOpencodeVersion(*opencode, capture.AgentDocOpencodeVersion); err != nil {
+		if err := checkOpencodeVersion(*opencode, capture.OpencodeVersion); err != nil {
 			fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
 			return 1
 		}
@@ -110,7 +110,7 @@ func run() int {
 		var row indexRow
 		switch {
 		case a.Loop:
-			spans, rec, err := capture.AgentDocLoop(ctx, a.ID, *opencode, bake, v)
+			spans, rec, err := capture.Loop(ctx, a.ID, *opencode, bake, v)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "agentdoc: %s: capture: %v\n", a.ID, err)
 				failed = true
@@ -178,18 +178,18 @@ func run() int {
 			var rec agentdoc.Recorded
 			switch {
 			case a.Loop:
-				spans, rec, err = capture.AgentDocLoopMoment(ctx, a.ID, m.File, m.Push, *opencode, bake, v, card)
+				spans, rec, err = capture.LoopMoment(ctx, a.ID, m.File, m.Push, *opencode, bake, v, card)
 			case a.Pkg == "internal/console":
 				spans, rec, err = console.AgentDocConsoleMoment(ctx, a.ID, m.File, v, nil, card)
 			default:
-				spans, rec, err = capture.AgentDocDirectMoment(ctx, a.ID, m.File, v, nil, card)
+				spans, rec, err = capture.DirectMoment(ctx, a.ID, m.File, v, nil, card)
 			}
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "agentdoc: %s/%s: capture: %v\n", a.ID, m.File, err)
 				failed = true
 				continue
 			}
-			md, failures := wholeFile(a, m, card, sha, v.Commit, capture.AgentDocOpencodeVersion, rec, spans)
+			md, failures := wholeFile(a, m, card, sha, v.Commit, capture.OpencodeVersion, rec, spans)
 			if len(failures) > 0 {
 				for _, f := range failures {
 					fmt.Fprintf(os.Stderr, "agentdoc: %s\n", f)
@@ -204,7 +204,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "agentdoc: the map rotted; nothing shipped")
 		return 1
 	}
-	imd, ifailures := index(rows, sha, v.Commit, capture.AgentDocOpencodeVersion)
+	imd, ifailures := index(rows, sha, v.Commit, capture.OpencodeVersion)
 	if len(ifailures) > 0 {
 		for _, f := range ifailures {
 			fmt.Fprintf(os.Stderr, "agentdoc: %s\n", f)

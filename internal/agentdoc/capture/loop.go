@@ -37,16 +37,16 @@ import (
 // each mode's session really reads, and the capture drives the real
 // opencode loop on it.
 
-// AgentDocLoopIDs are the loop's six modes.
-func AgentDocLoopIDs() []string {
+// LoopIDs are the loop's six modes.
+func LoopIDs() []string {
 	return []string{"coding", "screening", "repo-map", "planner", "prover", "message-responder"}
 }
 
-// AgentDocOpencodeVersion names the pinned harness the loop's captures
+// OpencodeVersion names the pinned harness the loop's captures
 // ran on; it is the provenance of every wire part that is opencode's own.
 // It is upstream-files.txt's opencode line, the harness the sandbox image
 // runs.
-var AgentDocOpencodeVersion = "opencode " + strings.TrimPrefix(pins.FileOf("opencode").Version, "v")
+var OpencodeVersion = "opencode " + strings.TrimPrefix(pins.FileOf("opencode").Version, "v")
 
 // agentDocLoopRepo is the fixture task's repository: a project that is
 // no factory repository — no source names one — and says so, so the
@@ -271,13 +271,13 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 			return nil, errors.New("the system prompt holds no standing text of the session's step")
 		}
 		if lead := pre[:j]; lead != "" {
-			spans = append(spans, agentdoc.Span{Name: "the harness's lead", Symbol: AgentDocOpencodeVersion,
+			spans = append(spans, agentdoc.Span{Name: "the harness's lead", Symbol: OpencodeVersion,
 				Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: lead})
 		}
 		spans = append(spans, agentdoc.Span{Name: "the profile's texts", Symbol: "prompts.Build",
 			Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: standing})
 		if env := pre[j+len(standing):]; env != "" {
-			spans = append(spans, agentdoc.Span{Name: "the harness's environment", Symbol: AgentDocOpencodeVersion,
+			spans = append(spans, agentdoc.Span{Name: "the harness's environment", Symbol: OpencodeVersion,
 				Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: env})
 		}
 		if !agents {
@@ -286,7 +286,7 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 		spans = append(spans, agentdoc.Span{Name: "AGENTS.md", Symbol: "AGENTS.md",
 			Kind: agentdoc.KindFile, Place: agentdoc.PlaceSystem, PerCard: true, Text: factoryd.SampleAgentsMD})
 		if tail := sys[i+len(factoryd.SampleAgentsMD):]; tail != "" {
-			spans = append(spans, agentdoc.Span{Name: "the harness tail", Symbol: AgentDocOpencodeVersion,
+			spans = append(spans, agentdoc.Span{Name: "the harness tail", Symbol: OpencodeVersion,
 				Kind: agentdoc.KindHarness, Place: agentdoc.PlaceSystem, Text: tail})
 		}
 	}
@@ -309,7 +309,7 @@ func agentDocLoopWireSpans(b agentdoc.Body, standing string, agents bool) ([]age
 		}
 	}
 	for _, t := range b.Tools {
-		sp := agentdoc.Span{Name: "tool " + t.Name, Symbol: AgentDocOpencodeVersion,
+		sp := agentdoc.Span{Name: "tool " + t.Name, Symbol: OpencodeVersion,
 			Kind: agentdoc.KindHarness, Place: agentdoc.PlaceTools, Text: string(t.Raw)}
 		if strings.HasPrefix(t.Name, "factory-tools_") {
 			sp.Symbol, sp.Kind = "gateway.Server.toolServer", agentdoc.KindGateway
@@ -540,16 +540,16 @@ func agentDocLoopMux(model *agentDocLoopModel, v policy.Version, id string) *htt
 	return mux
 }
 
-// AgentDocLoop captures one loop mode's chosen request from the wire: the
+// Loop captures one loop mode's chosen request from the wire: the
 // pinned opencode binary runs the real session assembly — the brief, the
 // identity proxy, the gateway's MCP tool list — against the scripted
 // model above, and the capture comes back with the builders' spans plus
 // the wire parts read out of the recorded body. The responder's page is
 // the call after the writer's message; every other mode's is the first.
 // bake is the opencode config directory the session's home starts with.
-func AgentDocLoop(ctx context.Context, id, bin, bake string, v policy.Version) ([]agentdoc.Span, agentdoc.Recorded, error) {
+func Loop(ctx context.Context, id, bin, bake string, v policy.Version) ([]agentdoc.Span, agentdoc.Recorded, error) {
 	mode := id
-	if !slices.Contains(AgentDocLoopIDs(), mode) {
+	if !slices.Contains(LoopIDs(), mode) {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no loop mode %q", id)
 	}
 	var push func() (prompts.Prompt, []agentdoc.Span, error)
@@ -689,12 +689,12 @@ func agentDocGuidanceMessage(guidance string) (prompts.Prompt, []agentdoc.Span, 
 		Place: agentdoc.PlaceUser, PerCard: true, Text: guidance}}, nil
 }
 
-// AgentDocLoopMoment captures one moment of a loop agent's session from a
+// LoopMoment captures one moment of a loop agent's session from a
 // real card: the brief the card's session reads, and — for a moment with
 // a pushed step — the request after the push, the call the wire records.
 // No LLM runs: the scripted model answers, the pinned binary drives.
-func AgentDocLoopMoment(ctx context.Context, id, moment, pushed, bin, bake string, v policy.Version, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
-	if !slices.Contains(AgentDocLoopIDs(), id) {
+func LoopMoment(ctx context.Context, id, moment, pushed, bin, bake string, v policy.Version, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
+	if !slices.Contains(LoopIDs(), id) {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no loop mode %q", id)
 	}
 	var push func() (prompts.Prompt, []agentdoc.Span, error)

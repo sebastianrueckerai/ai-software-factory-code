@@ -129,7 +129,7 @@ func loopPolicy(t *testing.T) policy.Version {
 // binary's moment record holds it.
 func TestACaptureOfEveryModeTilesItsUserTurn(t *testing.T) {
 	v := loopPolicy(t)
-	for _, id := range slices.DeleteFunc(capture.AgentDocLoopIDs(), func(id string) bool { return id == "message-responder" }) {
+	for _, id := range slices.DeleteFunc(capture.LoopIDs(), func(id string) bool { return id == "message-responder" }) {
 		t.Run(id, func(t *testing.T) {
 			spans, rec := fakeCapture(t, id, v, "Wed Nov 04 2026")
 			b, err := agentdoc.ParseBody(rec.Raw)
@@ -202,9 +202,9 @@ func TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool(t *testing.T) {
 		t.Skip("OPENCODE_RECORD_BIN not set")
 	}
 	v := loopPolicy(t)
-	for _, id := range capture.AgentDocLoopIDs() {
+	for _, id := range capture.LoopIDs() {
 		t.Run(id, func(t *testing.T) {
-			spans, rec, err := capture.AgentDocLoop(context.Background(), id, bin, repoBake(t), v)
+			spans, rec, err := capture.Loop(context.Background(), id, bin, repoBake(t), v)
 			if err != nil {
 				t.Fatalf("capture: %v", err)
 			}

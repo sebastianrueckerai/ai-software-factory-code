@@ -45,7 +45,7 @@ func runFake(t *testing.T, id string, v policy.Version, day string) ([]agentdoc.
 	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexec "+self+" -test.run '^TestFakeOpencodeServe$'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return capture.AgentDocLoop(context.Background(), id, stub, repoBake(t), v)
+	return capture.Loop(context.Background(), id, stub, repoBake(t), v)
 }
 
 func repoBake(t *testing.T) string {
