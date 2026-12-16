@@ -81,4 +81,21 @@ func TestAHumansPullRequestGetsItsNewBuildInputsCopiedAndAStatus(t *testing.T) {
 	if st := quiet.upstreamStatuses(same); len(st) != 0 || len(quiet.copies) != 0 {
 		t.Fatalf("statuses %+v, pods %d; want none for a head with nothing new", st, len(quiet.copies))
 	}
+
+	infra := newBumpRig(t)
+	const infraRepo = "sf/ai-software-factory-infra"
+	registryAt := func(d string) map[string]string {
+		return map[string]string{"upstream-images.txt": "docker.io/library/registry:3@sha256:" + strings.Repeat(d, 64) + "\n"}
+	}
+	infra.fj.AddRepo(infraRepo, registryAt("8"))
+	infra.fj.Grant(infraRepo, infra.fj.BotUser, "write")
+	infra.fj.SetBranch(infraRepo, "lists", infra.fj.Branch(infraRepo, "main"))
+	lists := infra.fj.Commit(infraRepo, "lists", "the lists follow", registryAt("9"))
+	infra.fj.AddPull(infraRepo, infraRepo, "lists", "main", "someone", "the lists follow")
+	if err := infra.copyPass(); err != nil {
+		t.Fatal(err)
+	}
+	if st := infra.fj.Repo(infraRepo).Statuses[lists]; len(st) != 0 || len(infra.copies) != 0 {
+		t.Fatalf("statuses %+v, pods %d; want none for a repository whose main holds no copy script", st, len(infra.copies))
+	}
 }

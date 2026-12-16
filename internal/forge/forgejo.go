@@ -1277,6 +1277,22 @@ func (f *Forgejo) BranchHeadSHA(ctx context.Context, owner, repo, branch string)
 	return res.Commit.ID, nil
 }
 
+// RequiredApprovals is the number of approvals branch's protection asks
+// of a merge, 0 when it asks none or the branch has no protection.
+func (f *Forgejo) RequiredApprovals(ctx context.Context, repo kernel.Repo, branch string) (int, error) {
+	body, err := f.Call(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/branches/"+url.PathEscape(branch), nil, http.StatusOK)
+	if err != nil {
+		return 0, err
+	}
+	var res struct {
+		RequiredApprovals int `json:"required_approvals"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return 0, fmt.Errorf("forgejo branch %s %s: %w", repo, branch, err)
+	}
+	return res.RequiredApprovals, nil
+}
+
 // PullRequestRef is an opened or found pull request: enough for the
 // workflow to record the number and URL, poll its head commit, and tell
 // open, closed and merged apart.
