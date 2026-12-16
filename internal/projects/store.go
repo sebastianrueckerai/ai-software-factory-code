@@ -127,6 +127,28 @@ func (s *Store) DeleteProject(ctx context.Context, name string) error {
 	return err
 }
 
+// projectColumns lists each table's repository or project column, as
+// table and column.
+func (s *Store) projectColumns(ctx context.Context) ([][2]string, error) {
+	rows, err := s.DB().QueryContext(ctx, `SELECT c.table_name, c.column_name FROM information_schema.columns c
+		JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+		WHERE c.table_schema = current_schema() AND c.column_name IN ('repository', 'project') AND c.table_name <> 'cloud_resources'
+		ORDER BY 1, 2`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cols [][2]string
+	for rows.Next() {
+		var c [2]string
+		if err := rows.Scan(&c[0], &c[1]); err != nil {
+			return nil, err
+		}
+		cols = append(cols, c)
+	}
+	return cols, rows.Err()
+}
+
 // RetireProjectRows keeps the rows of project name's registration as
 // history under a key no registration holds: in every table, a
 // repository or project column that holds name or repository gets the
@@ -135,24 +157,8 @@ func (s *Store) DeleteProject(ctx context.Context, name string) error {
 // asks or chat. cloud_resources is left out: its project column names a
 // kind of resource. It says how many rows moved.
 func (s *Store) RetireProjectRows(ctx context.Context, name, repository string, at time.Time) (int64, error) {
-	rows, err := s.DB().QueryContext(ctx, `SELECT c.table_name, c.column_name FROM information_schema.columns c
-		JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
-		WHERE c.table_schema = current_schema() AND c.column_name IN ('repository', 'project') AND c.table_name <> 'cloud_resources'
-		ORDER BY 1, 2`)
+	cols, err := s.projectColumns(ctx)
 	if err != nil {
-		return 0, err
-	}
-	var cols [][2]string
-	for rows.Next() {
-		var c [2]string
-		if err := rows.Scan(&c[0], &c[1]); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		cols = append(cols, c)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return 0, err
 	}
 	tx, err := s.DB().BeginTx(ctx, nil)
