@@ -2955,7 +2955,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 	if err := r.refuseWip(ctx, repo, sha); err != nil {
 		return ChecksResult{}, err
 	}
-	deadline := activity.GetInfo(ctx).Deadline.Add(-r.checksMargin)
+	deadline := activity.GetInfo(ctx).Deadline.Add(-checksPollMargin)
 	started := time.Now()
 	var reran []rerunNote
 	waited := map[[2]int64]bool{}

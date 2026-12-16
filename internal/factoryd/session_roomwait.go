@@ -25,7 +25,7 @@ import (
 const NodeWaitReason = "waits for a node: "
 
 // roomPoll is how often a waiting session reads the nodes again, the CI
-// spawner's poll interval (Runner.roomPoll).
+// spawner's poll interval.
 const roomPoll = 10 * time.Second
 
 // roomQueue orders the sessions of one factoryd that wait for a node to
@@ -218,7 +218,7 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 			return nil, ctx.Err()
 		case <-workerStop:
 			return nil, errWorkerStop
-		case <-time.After(r.roomPoll):
+		case <-time.After(roomPoll):
 		}
 	}
 }

@@ -432,9 +432,8 @@ func cutHandover(s string, cap int) string {
 // The factoryd side of the check-in's own waits and caps, mirroring the
 // worker's (cmd/agent-worker/checkin.go): how long a brief or record
 // delivery retries while the worker's endpoint is still coming up, and one
-// workspace tool's bound with the transport's slack. Vars, like the
-// worker's checkinWait, so a test shortens them.
-var (
+// workspace tool's bound with the transport's slack.
+const (
 	checkinBriefWait   = 10 * time.Minute
 	checkinToolTimeout = harness.CheckinToolTimeout + time.Minute
 )

@@ -188,33 +188,8 @@ type runnerBase struct {
 	gateQueue []string
 	testRuns  []string
 	gateRun   string
-	// endpointWait bounds how long the worker's message endpoint is given
-	// to come up for a brief, record or proofs list delivery; a test
-	// shortens it
-	endpointWait time.Duration
-	stopWait     time.Duration
-	// grace is the worker pod's termination grace: a stopped worker's time
-	// to commit and push its work before the kubelet kills it; a test
-	// shortens it
-	grace time.Duration
-	// askMargin is what a stopped pod's grace keeps back for the result
-	// line: the worker's work in progress is asked for until the grace less
-	// this; a test widens the time left for the hand-over
-	askMargin time.Duration
-	// checksMargin is how long before its activity deadline WaitChecks ends
-	// its poll with the checks timeout
-	checksMargin time.Duration
-	cheapCap     time.Duration // cheapAttemptCap; a test shortens it
-	deathWait    time.Duration // deathWait; a test shortens it
-	ciDeathWait  time.Duration // ciRecordWait; a test shortens it
-	ciDeathPoll  time.Duration // ciRecordPoll; a test shortens it
-	// startPoll is how often a pod's start is read, startWait how long a
-	// pod may stay Pending (sessionStartWait), configGrace how long a
-	// container may wait with a configuration error (configErrorGrace);
-	// a test shortens them
-	startPoll, startWait, configGrace time.Duration
-	// roomPoll is how often a session waiting for a node reads them again
-	roomPoll time.Duration
+	// startPoll is how often a pod's start is read
+	startPoll time.Duration
 	// rooms orders the sessions waiting for a node
 	rooms roomQueue
 	// workerPort replaces harness.MessagePort in tests
@@ -228,10 +203,6 @@ type runnerBase struct {
 	// (storeProofs)
 	proofsMu sync.Mutex
 	proving  map[string]*proofsRun // by prover task: its run at main in flight or not yet answered
-	// proofsWait is how long a file_proofs call waits on its run at main
-	// (policy.ProofsCallWait), runnerStart how long a runner pod may take
-	// to start (podStartWait); a test shortens both
-	proofsWait, runnerStart time.Duration
 	// starting is when the task's session began its start check-in, by
 	// task, until the check-in ends
 	starting map[string]time.Time
@@ -690,10 +661,8 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 		cfg.Timeline = &Timeline{Objects: objects, Metrics: cfg.Metrics, Events: store, Store: store}
 	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
-		Checkin: &checkinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token}, endpointWait: checkinBriefWait,
-		objects: objects, timeline: cfg.Timeline, grace: workerTerminationGrace, askMargin: 5 * time.Second, stopWait: workerTerminationGrace + 5*time.Second, cheapCap: cheapAttemptCap, deathWait: deathWait, ciDeathWait: ciRecordWait, ciDeathPoll: ciRecordPoll,
-		startPoll: cfg.StartPoll, startWait: sessionStartWait, roomPoll: roomPoll, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
-		proofsWait: policy.ProofsCallWait, runnerStart: podStartWait})
+		Checkin: &checkinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
+		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New()})
 	return runner, nil
 }
 
@@ -964,9 +933,12 @@ var errSuperseded = errors.New("another attempt supervises the session")
 var errWorkerStop = errors.New("factoryd stopping; the session's work in progress is on the branch for the retry")
 
 // workerTerminationGrace is how long a stopped worker gets to commit and
-// push its work in progress before the kubelet kills it (Runner.grace);
-// runSession reads its log five seconds longer.
-const workerTerminationGrace = 60 * time.Second
+// push its work in progress before the kubelet kills it; runSession reads
+// its log workerStopWait, five seconds longer.
+const (
+	workerTerminationGrace = 60 * time.Second
+	workerStopWait         = workerTerminationGrace + 5*time.Second
+)
 
 // runSession runs one worker pod in the task namespace until it yields a
 // result, hits the wall-clock cap (deadline), or dies. Every other trip
@@ -1003,7 +975,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		return out, err
 	}
 	// stopAt is when workerStop closed: the whole stop, an in-flight
-	// supervisor call included, ends within r.stopWait of it
+	// supervisor call included, ends within workerStopWait of it
 	var stopAt time.Time
 	podName := gateway.SessionPod + s.id
 	// consumed is how many of the pod's log lines the loop took: the row
@@ -1018,7 +990,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// image pull can take minutes, but never past the session's window. A
 	// retry that starts once the window the activity's scheduling fixed is
 	// over creates no pod: the session ends as not started.
-	wait := min(r.startWait, time.Until(s.latest))
+	wait := min(sessionStartWait, time.Until(s.latest))
 	if wait <= 0 {
 		return out, &podPending{pod: podName, over: -wait}
 	}
@@ -1182,7 +1154,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		supCfg.SizeLines = EffectiveLineBound(s.policy, t.Usage)
 	}
 	if s.attempt == 1 && r.canClimb(s) {
-		supCfg.CheapCap = r.cheapCap
+		supCfg.CheapCap = cheapAttemptCap
 	}
 	sup, err := NewSupervisor(supCfg, deadline.Add(-supCfg.WallClockCap), time.Now())
 	if err != nil {
@@ -1426,9 +1398,9 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		if !halt(trip) {
 			return
 		}
-		grace := r.stopWait
+		grace := workerStopWait
 		if !stopAt.IsZero() {
-			grace = min(grace, time.Until(stopAt.Add(r.stopWait)))
+			grace = min(grace, time.Until(stopAt.Add(workerStopWait)))
 		}
 		// take is the stop's taking of the session's work when the
 		// worker's own end push did not land: its head on the outcome,
@@ -1948,7 +1920,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 			if rec, err := parentRecord(); err == nil {
 				parent = rec
 				if err := r.postWorkerUntil(ctx, workerStop, ns, pod, s.messageToken, "/records",
-					map[string]string{"session": s.parent, "record": string(rec)}, r.endpointWait); err != nil && !errors.Is(err, errWorkerStop) {
+					map[string]string{"session": s.parent, "record": string(rec)}, checkinBriefWait); err != nil && !errors.Is(err, errWorkerStop) {
 					log.Printf("task %s: deliver session %s's record to the pod: %v", t.ID, s.parent, err)
 				}
 			}
@@ -2240,7 +2212,7 @@ func (r *session) pushBrief(ctx context.Context, workerStop <-chan struct{}, tas
 	if carry != nil {
 		push.Prior, push.Files = &carry.Prior, carry.Files
 	}
-	if err := r.postWorkerUntil(ctx, workerStop, ns, pod, token, "/brief", push, r.endpointWait); err != nil && !errors.Is(err, errWorkerStop) {
+	if err := r.postWorkerUntil(ctx, workerStop, ns, pod, token, "/brief", push, checkinBriefWait); err != nil && !errors.Is(err, errWorkerStop) {
 		log.Printf("task %s: deliver the brief: %v", taskID, err)
 	}
 }
@@ -2745,7 +2717,7 @@ func (r *session) abandon(recorder *SessionRecorder, trip *Trip) *Trip {
 // awaitPodStart waits for the pod to leave Pending and returns the pod as
 // it read it then. A container waiting on a cause no wait removes ends it
 // with a *startFailure: at once, or, for a configuration error, once the
-// same container has waited with it for r.configGrace, since the kubelet's
+// same container has waited with it for configErrorGrace, since the kubelet's
 // view of a secret written just before the pod can lag. factoryd stopping
 // ends it with errWorkerStop (the retry creates the pod anew); a timeout is
 // a *podPending, which says what the pod waits on.
@@ -2772,7 +2744,7 @@ func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout
 				if !seen {
 					configSince[c.Name] = now
 				}
-				if !seen || now.Sub(since) < r.configGrace {
+				if !seen || now.Sub(since) < configErrorGrace {
 					continue
 				}
 			} else {
@@ -3556,7 +3528,7 @@ func (r *session) sandboxPodSpec(t kernel.Task, step, image, cache string, env [
 				"seccompProfile": map[string]any{"type": "RuntimeDefault"},
 			},
 			"imagePullSecrets":              pullSecrets,
-			"terminationGracePeriodSeconds": int(r.grace / time.Second),
+			"terminationGracePeriodSeconds": int(workerTerminationGrace / time.Second),
 			// FQDN service names resolve on the first query; search-path
 			// expansions would be refused by the DNS allowlist
 			"dnsConfig": map[string]any{"options": []any{map[string]any{"name": "ndots", "value": "1"}}},

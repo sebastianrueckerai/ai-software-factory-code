@@ -117,7 +117,7 @@ func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Rep
 	}
 	token := r.forgejo.Access(p).Actions
 	seen := map[int64]bool{}
-	records := recordWait{by: time.Now().Add(r.ciDeathWait), waited: waited}
+	records := recordWait{by: time.Now().Add(ciRecordWait), waited: waited}
 	for _, s := range cs.Statuses {
 		n, ok := runNumberOf(s, repo)
 		if !ok || seen[n] {
@@ -315,7 +315,7 @@ func (r *chain) jobDeath(ctx context.Context, token string, repo kernel.Repo, j 
 		select {
 		case <-ctx.Done():
 			return kube.DeathRecord{}
-		case <-time.After(min(r.ciDeathPoll, time.Until(wait.by))):
+		case <-time.After(min(ciRecordPoll, time.Until(wait.by))):
 		}
 	}
 }

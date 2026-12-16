@@ -165,6 +165,11 @@ const stopTakenNote = "the session's work, taken at the stop, is an interim comm
 // nothing: a stop's work is never lost silently.
 const stopUnpushed = "the session's work at the stop was not pushed: "
 
+// wipAskMargin is what a stopped pod's grace keeps back for the result
+// line: the worker's work in progress is asked for until the grace less
+// this.
+const wipAskMargin = 5 * time.Second
+
 // takeStopWork is a stop's taking of the session's work: the worker's
 // own end push did not land within its grace — no result came, the stop
 // is the session's last word — so the stop asks the pod for the work it
@@ -185,7 +190,7 @@ func (r *session) takeStopWork(ctx context.Context, t kernel.Task, s sessionSpec
 	}
 	// after the stop the worker has what is left of its grace, less a
 	// margin for the end it never made, to hand the work over
-	askCtx, cancel := context.WithDeadline(ctx, stoppedAt.Add(r.grace-r.askMargin))
+	askCtx, cancel := context.WithDeadline(ctx, stoppedAt.Add(workerTerminationGrace-wipAskMargin))
 	defer cancel()
 	var commit, bundle string
 	var landed wipOutcome
@@ -221,7 +226,7 @@ func (r *session) askWip(ctx context.Context, t kernel.Task, s sessionSpec, ns, 
 	if s.report || !wipCommitID.MatchString(s.startRef) {
 		return "", "", wipOutcome{}
 	}
-	path, wait := "/wip", r.endpointWait
+	path, wait := "/wip", checkinBriefWait
 	if onCommit {
 		path, wait = "/wip?"+worker.WipOnCommit, 0
 	}
