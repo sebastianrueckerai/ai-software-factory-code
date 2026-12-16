@@ -522,8 +522,11 @@ Image builds run outside the cluster instead
   (a new image, the first build after a rebuild) logs `no cache for
   <image>` and builds cold.
 - **The network.** A Hetzner firewall per VM admits tcp 1234 only from the
-  cluster nodes' public IPv4s (`CI_BUILD_VM_SOURCES`, from ConfigMap
-  `cluster-facts`) and lets the VM out on tcp 80/443 and
+  IPv4s the cluster's nodes reach the internet from (`CI_BUILD_VM_SOURCES`,
+  from ConfigMap `cluster-facts`, which `scripts/cluster-facts <base>` of
+  the infra repository writes: the nodes' own addresses on a Hetzner base,
+  the one address the nodes leave through on the local base) and lets the
+  VM out on tcp 80/443 and
   tcp/udp 53 only. The runner pod's egress policy gains exactly
   `<vm ip>/32` on tcp 1234. The VM's egress is not name-restricted (Hetzner
   firewalls match IPs): the build context is code the agent already had,

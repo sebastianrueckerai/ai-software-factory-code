@@ -1008,7 +1008,8 @@ tasks whose classes list it (the infra policy lists all of them for
 - `commission_server` (`server_type`, `purpose`, `lease_minutes` at
   least 5, optional `volume_gb` 10 to 1024 and `ssh_public_key`): a Debian 12
   server with a public IPv4 only, a firewall admitting SSH only from the
-  cluster nodes' IPv4s (`AGENT_SSH_SOURCES`, ConfigMap `cluster-facts`)
+  IPv4s the cluster's nodes reach the internet from (`AGENT_SSH_SOURCES`,
+  ConfigMap `cluster-facts`)
   and outbound only DNS, HTTP and HTTPS, and an optional ext4 volume
   mounted at `/mnt/HC_Volume_<id>`. cloud-init installs the OpenBao SSH
   CA's public key as `TrustedUserCAKeys`, lists the one principal
