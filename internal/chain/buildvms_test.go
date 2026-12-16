@@ -6,10 +6,15 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // envOf is a container's env values by name.
@@ -217,5 +222,68 @@ func TestTheTeardownReleasesTheVM(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// On a base without build machines a pr-untrusted-build job gets an
+// ordinary runner: no call to Hetzner, no buildkitd wait, the egress of
+// any runner of the code repository. pr.yml's image-build, run with that
+// runner's env, says why it built nothing, ends green and skips the build.
+func TestWithoutBuildMachinesImageBuildEndsWithoutABuild(t *testing.T) {
+	r := newCIRig(t)
+	r.noMachines = true
+	j := r.job(50, "image-build", "pr-untrusted-build")
+	var env map[string]string
+	r.run(func() {
+		pod := r.pod(50)
+		if pod == nil {
+			t.Fatalf("no runner pod; log:\n%s", r.logs)
+		}
+		env = envOf(container(pod))
+		if _, ok := env["BUILDKIT_HOST"]; ok || len(initsOf(pod)) != 0 {
+			t.Fatalf("runner env %v, init containers %v", env, initsOf(pod))
+		}
+		sameJSON(t, "egress", r.egressOf(50), codeEgress)
+		r.setPod(50, `{"phase":"Succeeded"}`)
+		r.setJob(j, "success", 0)
+		r.poll()
+		if r.namespace(50) != nil {
+			t.Fatal("the finished job's namespace stays")
+		}
+	})
+	if calls := r.cloud.Calls(); len(calls) != 0 {
+		t.Fatalf("hetzner calls %v, want none", calls)
+	}
+
+	type step struct {
+		ID  string `yaml:"id"`
+		If  string `yaml:"if"`
+		Run string `yaml:"run"`
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []step `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(pullRequestWorkflow(t), &wf); err != nil {
+		t.Fatal(err)
+	}
+	steps := wf.Jobs["image-build"].Steps
+	i := slices.IndexFunc(steps, func(s step) bool { return s.ID == "buildkitd" })
+	if i < 0 || i != len(steps)-2 || steps[i+1].If != "steps.buildkitd.outputs.none != '1'" {
+		t.Fatalf("image-build's steps %+v: want the buildkitd step, then the build under its output", steps)
+	}
+	out := filepath.Join(t.TempDir(), "output")
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", steps[i].Run)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GITHUB_OUTPUT=" + out}
+	for k, v := range env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	log, err := cmd.CombinedOutput()
+	if err != nil || string(log) != "No image built: this base has no build machines. Main's image jobs build every image after the merge, and a failed build there stops the deploy.\n" {
+		t.Fatalf("buildkitd step: %v\n%s", err, log)
+	}
+	if got, _ := os.ReadFile(out); string(got) != "none=1\n" {
+		t.Fatalf("step output %q", got)
 	}
 }

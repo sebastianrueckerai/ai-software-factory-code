@@ -246,29 +246,43 @@ func main() {
 	// build VMs live in the Hetzner CI project, which holds nothing else:
 	// the collector deletes whatever there the registry does not know
 	hetznerCI := hcloud.New(secrets["HETZNER_CI_KEY"])
-	cloudRegistry := store.CloudResources()
-	nodeIPs, err := cloudres.IPv4Sources(strings.Split(mustEnv("CI_BUILD_VM_SOURCES"), ","))
-	if err != nil {
-		log.Fatalf("CI_BUILD_VM_SOURCES: %v", err)
-	}
-	ciCollector := &cloudres.Collector{Project: "ci", Registry: cloudRegistry, Provider: hetznerCI,
-		OwnerDone: factoryd.CIOwnerDone(kubeClient), NodeIPs: nodeIPs, ReleaseAttempts: 1}
 	// 60 minutes: a cold compile of the three images outran the old
 	// 45-minute deadline (run 2376 cancelled at 44m26s) while each
 	// buildctl still had budget of its own — pr.yml gives it 2700 s
 	// (roadmap 203, step 3). The lease below keeps its margin on top.
 	const ciJobTimeout = 60 * time.Minute
-	buildVMs, err := factoryd.NewBuildVMs(factoryd.BuildVMConfig{
-		Max:            envInt("CI_BUILD_VMS_MAX", 2),
-		ServerType:     env("CI_BUILD_VM_TYPE", ""),
-		AllowedSources: nodeIPs,
-		Lease:          ciJobTimeout + 15*time.Minute,
-		Metrics:        meters,
-	}, hetznerCI, cloudRegistry, ciCollector)
-	if err != nil {
-		log.Fatalf("build vms: %v", err)
+	// the base says whether it has build machines: on a base without them
+	// a build job's runner gets no buildkitd and pr.yml builds nothing, and
+	// no collector or shutdown sweep reads the CI project
+	var buildVMs *factoryd.BuildVMs
+	var ciCollector *cloudres.Collector
+	var ciSweep ciSweeper
+	switch machines := mustEnv("CI_BUILD_MACHINES"); machines {
+	case "hetzner":
+		cloudRegistry := store.CloudResources()
+		nodeIPs, err := cloudres.IPv4Sources(strings.Split(mustEnv("CI_BUILD_VM_SOURCES"), ","))
+		if err != nil {
+			log.Fatalf("CI_BUILD_VM_SOURCES: %v", err)
+		}
+		ciCollector = &cloudres.Collector{Project: "ci", Registry: cloudRegistry, Provider: hetznerCI,
+			OwnerDone: factoryd.CIOwnerDone(kubeClient), NodeIPs: nodeIPs, ReleaseAttempts: 1}
+		buildVMs, err = factoryd.NewBuildVMs(factoryd.BuildVMConfig{
+			Max:            envInt("CI_BUILD_VMS_MAX", 2),
+			ServerType:     env("CI_BUILD_VM_TYPE", ""),
+			AllowedSources: nodeIPs,
+			Lease:          ciJobTimeout + 15*time.Minute,
+			Metrics:        meters,
+		}, hetznerCI, cloudRegistry, ciCollector)
+		if err != nil {
+			log.Fatalf("build vms: %v", err)
+		}
+		ciCollector.Deleted = buildVMs.Deleted
+		ciSweep = hetznerCI
+	case "none":
+		log.Printf("ci: this base has no build machines: a pull request's image-build builds nothing, main's image jobs build every image")
+	default:
+		log.Fatalf("CI_BUILD_MACHINES %q: want hetzner or none", machines)
 	}
-	ciCollector.Deleted = buildVMs.Deleted
 
 	temporal, err := client.Dial(client.Options{
 		HostPort:  daemonURL("TEMPORAL_ADDRESS"),
@@ -565,7 +579,9 @@ func main() {
 	begin.Go(func() { depProber.Run(ctx) })
 	revertPass := &factoryd.RevertPass{Book: store, Forgejo: forgejo, Metrics: meters, Now: time.Now}
 	begin.Go(func() { revertPass.Loop(ctx) })
-	begin.Go(func() { ciCollector.Run(ctx) })
+	if ciCollector != nil {
+		begin.Go(func() { ciCollector.Run(ctx) })
+	}
 	begin.Go(func() { runner.LeaseLoop(ctx, 10*time.Second) })
 
 	mux := http.NewServeMux()
@@ -872,7 +888,7 @@ func main() {
 	})
 	begin.Open()
 	log.Printf("factoryd %s holds the work lock and started its work", version)
-	runShutdown(ciRunCtx, ciRunCancel, spawnerDone, taskWorker, hetznerCI, lock, consoleServer, server)
+	runShutdown(ciRunCtx, ciRunCancel, spawnerDone, taskWorker, ciSweep, lock, consoleServer, server)
 }
 
 // workerStopper is the temporal worker's shutdown slice: what runShutdown
@@ -887,7 +903,7 @@ type workReleaser interface {
 }
 
 // ciSweeper is the CI sweep's provider slice; factoryd.CISweepProvider,
-// which hcloud.Client satisfies.
+// which hcloud.Client satisfies. It is nil on a base without build machines.
 type ciSweeper = factoryd.CISweepProvider
 
 // errShutdown is the CI spawner context's cancel cause: the process shuts
@@ -913,12 +929,14 @@ func runShutdown(ciRunCtx context.Context, ciRunCancel context.CancelCauseFunc, 
 	ciRunCancel(errShutdown)
 	<-spawnerDone
 	taskWorker.Stop()
-	sweepCtx, sweepCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer sweepCancel()
-	if err := factoryd.SweepCIMachines(sweepCtx, ciProvider); err != nil {
-		log.Printf("factoryd: the ci sweep: %v", err)
-	} else {
-		log.Printf("factoryd: the ci sweep found no machine left")
+	if ciProvider != nil {
+		sweepCtx, sweepCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer sweepCancel()
+		if err := factoryd.SweepCIMachines(sweepCtx, ciProvider); err != nil {
+			log.Printf("factoryd: the ci sweep: %v", err)
+		} else {
+			log.Printf("factoryd: the ci sweep found no machine left")
+		}
 	}
 	if err := lock.Release(); err != nil {
 		log.Printf("factoryd: the work lock: %v; the next factoryd takes it when this connection ends", err)

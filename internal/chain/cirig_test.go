@@ -70,6 +70,8 @@ type ciRig struct {
 	// the rig's
 	cfg   factoryd.CIConfig
 	vmMax int
+	// noMachines starts the spawner as on a base without build machines
+	noMachines bool
 	// metrics are the build VMs' meter; nil is the no-op one
 	metrics *telemetry.Metrics
 	// before runs on the spawner before Run starts
@@ -180,15 +182,17 @@ func (r *ciRig) run(body func()) {
 // before start returns.
 func (r *ciRig) start() {
 	r.t.Helper()
-	nodeIPs := []string{ciNodeIP}
-	r.collector = &cloudres.Collector{Project: "ci", Registry: r.reg, Provider: r.hc, OwnerDone: factoryd.CIOwnerDone(r.kube), NodeIPs: nodeIPs, ReleaseAttempts: 1}
 	var err error
-	r.builds, err = factoryd.NewBuildVMs(factoryd.BuildVMConfig{Max: r.vmMax, AllowedSources: nodeIPs, Lease: 75 * time.Minute, Metrics: r.metrics},
-		r.hc, r.reg, r.collector)
-	if err != nil {
-		r.t.Fatal(err)
+	if !r.noMachines {
+		nodeIPs := []string{ciNodeIP}
+		r.collector = &cloudres.Collector{Project: "ci", Registry: r.reg, Provider: r.hc, OwnerDone: factoryd.CIOwnerDone(r.kube), NodeIPs: nodeIPs, ReleaseAttempts: 1}
+		r.builds, err = factoryd.NewBuildVMs(factoryd.BuildVMConfig{Max: r.vmMax, AllowedSources: nodeIPs, Lease: 75 * time.Minute, Metrics: r.metrics},
+			r.hc, r.reg, r.collector)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		r.collector.Deleted = r.builds.Deleted
 	}
-	r.collector.Deleted = r.builds.Deleted
 	cfg := r.cfg
 	cfg.Repos = r.reposNow
 	cfg.Placer = &factoryd.Placer{Kube: r.kube, Repos: cfg.Repos}

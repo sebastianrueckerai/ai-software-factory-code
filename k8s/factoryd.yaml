@@ -643,6 +643,10 @@ spec:
           valueFrom: {secretKeyRef: {name: hetzner-ci, key: token}}
         - name: CI_BUILD_VM_SOURCES
           valueFrom: {configMapKeyRef: {name: cluster-facts, key: node_public_ips}}
+        # the base's build machines for pull requests' image builds:
+        # hetzner or none
+        - name: CI_BUILD_MACHINES
+          valueFrom: {configMapKeyRef: {name: cluster-facts, key: build_machines}}
         # factory-merge: merge whitelist of main only; the workflow's Merge
         - name: FORGEJO_MERGE_TOKEN
           valueFrom: {secretKeyRef: {name: forgejo-merge, key: token}}
