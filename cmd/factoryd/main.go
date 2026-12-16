@@ -32,6 +32,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
@@ -572,16 +573,17 @@ func main() {
 	begin.Go(func() { chainPoller.Run(ctx) })
 	// the factory's own dependency health (roadmap 299): the provider seam
 	// is the control-plane probe alone, so a cloud switch stays one value
-	var controlPlane factoryd.ControlPlane
+	depStates := &dephealth.Store{DB: store.DB()}
+	var controlPlane dephealth.ControlPlane
 	switch env("FACTORY_PROVIDER", "hetzner") {
 	case "hetzner":
 		controlPlane = hetznerCI
 	default:
 		log.Fatalf("FACTORY_PROVIDER %q: no control-plane probe", env("FACTORY_PROVIDER", "hetzner"))
 	}
-	depProber := &factoryd.DepProber{Store: store, Objects: objects, Control: controlPlane,
+	depProber := &dephealth.Prober{Store: depStates, Objects: objects, Control: controlPlane,
 		Forgejo: forgejo, Owner: own.Repo().Owner, RepoName: own.Repo().Name, Branch: "main",
-		PG: store.Ping, OpenBao: factoryd.OpenBaoUnsealed(daemonURL("OPENBAO_URL"), nil),
+		PG: store.Ping, OpenBao: dephealth.OpenBaoUnsealed(daemonURL("OPENBAO_URL"), nil),
 		Temporal: func(ctx context.Context) error {
 			_, err := temporal.CheckHealth(ctx, &client.CheckHealthRequest{})
 			return err
@@ -676,7 +678,7 @@ func main() {
 		Policies:         store,
 		Costs:            store,
 		Receipts:         store,
-		Dependencies:     store,
+		Dependencies:     depStates,
 		PoolDrawn:        store.PoolDrawn,
 		Approvals:        store,
 		CheckMerge: func(ctx context.Context, taskID string, pin int64, approver string) error {

@@ -1,8 +1,11 @@
-package factoryd
+// Package dephealth probes the factory's own dependencies on a clock and
+// keeps each one's latest state for the console's status line.
+package dephealth
 
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,13 +35,13 @@ type DependencyState struct {
 	CheckedAt time.Time
 }
 
-// forgeStore is the forge part's store: its SQL on the base's pool.
-type forgeStore struct{ *storeBase }
+// Store keeps the dependencies' states in the dependency_health table.
+type Store struct{ DB *sql.DB }
 
 // SetDependencyState overwrites the dependency's row: the latest state
 // only, no history.
-func (s *forgeStore) SetDependencyState(ctx context.Context, d DependencyState) error {
-	_, err := s.db.ExecContext(ctx, `
+func (s *Store) SetDependencyState(ctx context.Context, d DependencyState) error {
+	_, err := s.DB.ExecContext(ctx, `
 		INSERT INTO dependency_health (name, state, detail, latency_ms, checked_at)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (name) DO UPDATE SET
@@ -49,8 +52,8 @@ func (s *forgeStore) SetDependencyState(ctx context.Context, d DependencyState) 
 }
 
 // DependencyStates lists every dependency's latest state, by name.
-func (s *forgeStore) DependencyStates(ctx context.Context) ([]DependencyState, error) {
-	rows, err := s.db.QueryContext(ctx,
+func (s *Store) DependencyStates(ctx context.Context) ([]DependencyState, error) {
+	rows, err := s.DB.QueryContext(ctx,
 		`SELECT name, state, detail, latency_ms, checked_at FROM dependency_health ORDER BY name`)
 	if err != nil {
 		return nil, err
@@ -79,14 +82,14 @@ type ControlPlane interface {
 // it.
 const healthProbeKey = "health/probe.txt"
 
-// DepProber exercises the factory's own dependencies on a clock and writes
+// Prober exercises the factory's own dependencies on a clock and writes
 // each one's latest state: the object store's data path both ways, the
 // provider's control-plane API, Forgejo, Postgres and Temporal. A healthy
 // dependency whispers: only the console's expanded status names it. Two
 // consecutive failures mark it down, the first success after marks it up,
 // and an answer slower than SlowAfter marks it degraded.
-type DepProber struct {
-	Store   *PGStore
+type Prober struct {
+	Store   *Store
 	Objects objects.ObjectStore
 	Control ControlPlane
 	Forgejo *forge.Forgejo
@@ -104,21 +107,21 @@ type DepProber struct {
 	fails map[string]int
 }
 
-func (p *DepProber) interval() time.Duration {
+func (p *Prober) interval() time.Duration {
 	if p.Interval <= 0 {
 		return time.Minute
 	}
 	return p.Interval
 }
 
-func (p *DepProber) slowAfter() time.Duration {
+func (p *Prober) slowAfter() time.Duration {
 	if p.SlowAfter <= 0 {
 		return 2 * time.Second
 	}
 	return p.SlowAfter
 }
 
-func (p *DepProber) cap() time.Duration {
+func (p *Prober) cap() time.Duration {
 	if p.Cap <= 0 {
 		return 10 * time.Second
 	}
@@ -128,7 +131,7 @@ func (p *DepProber) cap() time.Duration {
 // Run probes every Interval until ctx ends. Work comes first: the rows
 // exist right after boot. A failing store write logs once until it
 // recovers, like the roller's poll.
-func (p *DepProber) Run(ctx context.Context) {
+func (p *Prober) Run(ctx context.Context) {
 	tick := time.NewTicker(p.interval())
 	defer tick.Stop()
 	var last string
@@ -154,7 +157,7 @@ type depProbe struct {
 }
 
 // probes are the dependencies' probes in the order the pass runs them.
-func (p *DepProber) probes() []depProbe {
+func (p *Prober) probes() []depProbe {
 	probes := []depProbe{
 		{"object storage", func(ctx context.Context) error {
 			nonce := []byte("factoryd dependency probe " + time.Now().UTC().Format(time.RFC3339Nano))
@@ -186,7 +189,7 @@ func (p *DepProber) probes() []depProbe {
 
 // probe runs one pass over every dependency, serial, and joins the store
 // writes' errors.
-func (p *DepProber) probe(ctx context.Context) error {
+func (p *Prober) probe(ctx context.Context) error {
 	var errs []error
 	for _, d := range p.probes() {
 		if err := p.one(ctx, d.name, d.run); err != nil {
@@ -200,7 +203,7 @@ func (p *DepProber) probe(ctx context.Context) error {
 // failing ones as "<dependency>: <error>". It writes no state and applies no
 // flap rule: a judgment asks whether the dependencies answer at this
 // moment.
-func (p *DepProber) Check(ctx context.Context) []string {
+func (p *Prober) Check(ctx context.Context) []string {
 	var failing []string
 	for _, d := range p.probes() {
 		cctx, cancel := context.WithTimeout(ctx, p.cap())
@@ -245,7 +248,7 @@ func OpenBaoUnsealed(baseURL string, client *http.Client) func(context.Context) 
 // one probes one dependency under the cap and writes its state by the flap
 // rule. It returns the store write's error, never the probe's: a probe
 // failure is state, not a fault of the prober.
-func (p *DepProber) one(ctx context.Context, name string, probe func(context.Context) error) error {
+func (p *Prober) one(ctx context.Context, name string, probe func(context.Context) error) error {
 	if p.fails == nil {
 		p.fails = map[string]int{}
 	}

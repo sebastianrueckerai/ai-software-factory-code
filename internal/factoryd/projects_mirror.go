@@ -35,6 +35,9 @@ const (
 	ModePullRequests = "pull_requests"
 )
 
+// forgeStore is the forge part's store: its SQL on the base's pool.
+type forgeStore struct{ *storeBase }
+
 // Mirror is a project's project_mirrors row: Remote is the GitHub
 // repository, owner/name; State the registrar's reading of its last sync.
 // Token is set only by MirrorToken, the registrar's and the chat export's

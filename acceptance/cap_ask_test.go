@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -283,7 +284,7 @@ func newParkRig(t *testing.T) *parkRig {
 		Policies:         store,
 		Costs:            store,
 		Receipts:         store,
-		Dependencies:     store,
+		Dependencies:     &dephealth.Store{DB: store.DB()},
 		Approvals:        store,
 		Projects:         store,
 		Events:           store,
