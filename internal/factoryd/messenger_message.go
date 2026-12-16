@@ -92,7 +92,7 @@ func (r *messenger) answerPush(ctx context.Context, t kernel.Task, s sessionSpec
 }
 
 // postWorker posts body as JSON to path on the running worker's endpoint
-// (harness.MessagePort) with the session's bearer. A pod that has ended is
+// (cfg.WorkerPort) with the session's bearer. A pod that has ended is
 // harness.ErrNotRunning, and gets no post.
 func (r *messenger) postWorker(ctx context.Context, ns, pod, bearer, path string, body any) error {
 	ip, err := r.kube.PodIP(ctx, ns, pod)
@@ -106,7 +106,7 @@ func (r *messenger) postWorker(ctx context.Context, ns, pod, bearer, path string
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+net.JoinHostPort(ip, strconv.Itoa(r.messagePort()))+path, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+net.JoinHostPort(ip, strconv.Itoa(r.cfg.WorkerPort))+path, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
@@ -143,22 +143,6 @@ func (a *workerAnswer) Error() string { return fmt.Sprintf("worker answered %d: 
 func postFinal(err error) bool {
 	var a *workerAnswer
 	return errors.Is(err, harness.ErrNotRunning) || errors.As(err, &a) && a.code >= 400 && a.code < 500
-}
-
-// SetTestEndpoints is a test seam: the acceptance tests point the runner's
-// worker endpoint port and the git base at their own stubs, which
-// NewRunner's absolute-URL check on cfg.GitBaseURL would otherwise refuse.
-// Production never calls it.
-func (r *messenger) SetTestEndpoints(workerPort int, gitBase string) {
-	r.workerPort = workerPort
-	r.cfg.GitBaseURL = gitBase
-}
-
-func (r *messenger) messagePort() int {
-	if r.workerPort != 0 {
-		return r.workerPort
-	}
-	return harness.MessagePort
 }
 
 // nudge sends n into the running session and records it on the timeline.

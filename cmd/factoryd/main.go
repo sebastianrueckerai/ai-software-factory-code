@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -33,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -166,6 +168,9 @@ func main() {
 	// its own --url, since Cilium's toFQDNs cannot authorize the public
 	// host's in-cluster DNS answer (see workerEgressSpec).
 	gitBase := daemonURL("WORKER_GIT_BASE")
+	if u, err := url.Parse(gitBase); err != nil || u.Hostname() == "" {
+		log.Fatalf("WORKER_GIT_BASE %q is not an absolute URL", gitBase)
+	}
 	// the Temporal client is dialled after the runner: the gate watch gets
 	// its signal and the runner its failure reader once it is
 	gates := &factoryd.GateWatch{Store: store, Bound: factoryd.PinnedBound(policyLoader.Current, store.PolicyVersion)}
@@ -194,6 +199,7 @@ func main() {
 		FactoryNamespace:     kubeClient.Namespace(),
 		GatewayURL:           gatewayURL,
 		GitBaseURL:           gitBase,
+		WorkerPort:           harness.MessagePort,
 		Models:               ladder,
 		Bus:                  eventBus,
 		AnswerTokens:         envInt("ANSWER_TOKENS", 8192),

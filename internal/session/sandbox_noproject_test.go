@@ -24,7 +24,7 @@ func runActivity(t *testing.T, w *world, in factoryd.SessionInput) error {
 // A session of a repository no project serves refuses for good and builds
 // no sandbox: the card ends instead of looping on a sandbox it cannot have.
 func TestASessionOfARepositoryNoProjectServesRefusesAndBuildsNoSandbox(t *testing.T) {
-	w := newWorldStore(t, true)
+	w := newWorldStore(t, worldOpts{noProject: true})
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	err := runActivity(t, w, factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"})

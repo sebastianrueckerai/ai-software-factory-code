@@ -127,12 +127,11 @@ func (e *stepEnv) stepRunner(t *testing.T, port string) *factoryd.Runner {
 	}
 	cfg := e.runnerConfig()
 	cfg.GatewayURL = e.gatewayURL
+	cfg.WorkerPort, _ = strconv.Atoi(port)
 	r, err := factoryd.NewRunner(cfg, e.pg, k, e.f, nil, e.objects, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, _ := strconv.Atoi(port)
-	r.SetTestEndpoints(p, "http://forgejo-http.forgejo.svc.cluster.local:3000")
 	return r
 }
 

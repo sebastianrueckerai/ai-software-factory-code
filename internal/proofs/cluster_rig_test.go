@@ -174,7 +174,8 @@ type workerEndpoint struct {
 	lists  []string
 }
 
-func newWorkerEndpoint(t *testing.T, r *factoryd.Runner) *workerEndpoint {
+// newWorkerEndpoint serves the worker and points cfg's posts at it.
+func newWorkerEndpoint(t *testing.T, cfg *factoryd.RunnerConfig) *workerEndpoint {
 	t.Helper()
 	w := &workerEndpoint{status: http.StatusNoContent}
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -192,7 +193,7 @@ func newWorkerEndpoint(t *testing.T, r *factoryd.Runner) *workerEndpoint {
 		rw.WriteHeader(status)
 	}))
 	t.Cleanup(srv.Close)
-	r.SetTestEndpoints(srv.Listener.Addr().(*net.TCPAddr).Port, "http://forgejo-http.forgejo.svc.cluster.local:3000")
+	cfg.WorkerPort = srv.Listener.Addr().(*net.TCPAddr).Port
 	return w
 }
 

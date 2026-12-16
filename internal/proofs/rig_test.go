@@ -105,8 +105,8 @@ func newRigWithin(t *testing.T, cluster bool, full string, within time.Duration)
 		r.cfg.Cluster = pg
 	}
 	r.cluster, r.gateway = newCluster(t), newGatewayFake(t)
+	r.worker = newWorkerEndpoint(t, &r.cfg)
 	r.build()
-	r.worker = newWorkerEndpoint(t, r.runner)
 	r.task = fmt.Sprintf("t-proofs-%d", r.n)
 	if err := pg.CreateTask(ctx, kernel.Task{ID: r.task, Kind: "agent", Track: "direct", Status: "running", Repository: full, Objective: "fix it", BudgetEUR: 5}); err != nil {
 		t.Fatal(err)

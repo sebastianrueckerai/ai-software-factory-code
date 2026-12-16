@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -155,6 +156,7 @@ func newRealRunner(t *testing.T, level string) *realAct {
 		RegistryHost:         "store.test",
 		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
 		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
+		WorkerPort:           harness.MessagePort,
 		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
 		AnswerTokens:         8192,
 		HeadroomTokens:       16384,

@@ -830,8 +830,8 @@ func agentDocSessionTool(ctx context.Context, v policy.Version, door func(*Runne
 		w.Write(file) // #nosec G104 -- the capture's own reader, and a short write fails the call it serves
 	}))
 	defer worker.Close()
-	r := assemble(&runnerBase{store: agentDocCardStore{}, kube: agentDocPod{}, workerPort: worker.Listener.Addr().(*net.TCPAddr).Port,
-		cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
+	r := assemble(&runnerBase{store: agentDocCardStore{}, kube: agentDocPod{},
+		cfg: RunnerConfig{WorkerPort: worker.Listener.Addr().(*net.TCPAddr).Port, Policy: func() policy.Version { return v }}})
 	rec := httptest.NewRecorder()
 	door(r)(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {

@@ -57,6 +57,7 @@ type RunnerConfig struct {
 	FactoryNamespace     string // where the pull secret lives
 	GatewayURL           string // http://factory-gateway.factory.svc.cluster.local:8081
 	GitBaseURL           string // http://forgejo-http.forgejo.svc.cluster.local:3000 — sandbox clones; the public host's in-cluster DNS answer is the gateway ClusterIP, which FQDN policy cannot authorize
+	WorkerPort           int    // the worker's message port: harness.MessagePort
 	Models               ModelLadder
 	AnswerTokens         int
 	HeadroomTokens       int
@@ -192,8 +193,6 @@ type runnerBase struct {
 	startPoll time.Duration
 	// rooms orders the sessions waiting for a node
 	rooms roomQueue
-	// workerPort replaces harness.MessagePort in tests
-	workerPort int
 
 	liveMu  sync.Mutex
 	live    map[string]*liveSession // by task: its running session
@@ -603,13 +602,13 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if supervisor == nil {
 		return nil, fmt.Errorf("runner: a supervisor model is required")
 	}
-	if cfg.AgentNamespacePrefix == "" || cfg.WorkerImage == "" || cfg.RegistryHost == "" || cfg.GatewayURL == "" || cfg.GitBaseURL == "" || cfg.Leases == nil {
-		return nil, fmt.Errorf("runner: AgentNamespacePrefix, WorkerImage, RegistryHost, GatewayURL, GitBaseURL and Leases are required")
+	if cfg.AgentNamespacePrefix == "" || cfg.WorkerImage == "" || cfg.RegistryHost == "" || cfg.GatewayURL == "" || cfg.GitBaseURL == "" || cfg.WorkerPort == 0 || cfg.Leases == nil {
+		return nil, fmt.Errorf("runner: AgentNamespacePrefix, WorkerImage, RegistryHost, GatewayURL, GitBaseURL, WorkerPort and Leases are required")
 	}
 	if cfg.Models.Start == "" || cfg.Models.Stronger == "" {
 		return nil, fmt.Errorf("runner: both model ladder rungs are required")
 	}
-	urls := []string{cfg.GatewayURL, cfg.GitBaseURL}
+	urls := []string{cfg.GatewayURL}
 	if cfg.OTLPEndpoint != "" {
 		urls = append(urls, cfg.OTLPEndpoint)
 	}
@@ -2313,7 +2312,7 @@ func (r *session) postWip(ctx context.Context, ns, pod, token, path string) (str
 	}
 	ctx, cancel := context.WithTimeout(ctx, wipAskTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+net.JoinHostPort(ip, strconv.Itoa(r.messagePort()))+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+net.JoinHostPort(ip, strconv.Itoa(r.cfg.WorkerPort))+path, nil)
 	if err != nil {
 		return "", "", err
 	}
@@ -2525,7 +2524,7 @@ func (p *runnerTools) post(ctx context.Context, name string, args map[string]any
 		return "", false, fmt.Errorf("pod address: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		"http://"+net.JoinHostPort(ip, strconv.Itoa(p.r.messagePort()))+"/tool", bytes.NewReader(body))
+		"http://"+net.JoinHostPort(ip, strconv.Itoa(p.r.cfg.WorkerPort))+"/tool", bytes.NewReader(body))
 	if err != nil {
 		return "", false, err
 	}

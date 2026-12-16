@@ -395,7 +395,10 @@ func TestWallClockStopShipsTheWork(t *testing.T) {
 			objects := &stubObjects{data: map[string][]byte{}}
 			forgejo := &forge.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw",
 				Seeded: map[string]string{policy.SecretMerge: "9a8b7c6d5e4f30211203f4e5d6c7b8a998877665"}}
+			_, port, _ := net.SplitHostPort(ep.Listener.Addr().String())
 			cfg := factorydtest.Config(stopPolicy)
+			cfg.WorkerPort, _ = strconv.Atoi(port)
+			cfg.GitBaseURL = gitDir
 			cfg.ChecksPoll = time.Millisecond
 			cfg.Workflows = &acceptanceWorkflows{}
 			completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: litellm.URL, MasterKey: "mk"}}
@@ -404,9 +407,6 @@ func TestWallClockStopShipsTheWork(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, port, _ := net.SplitHostPort(ep.Listener.Addr().String())
-			workerPort, _ := strconv.Atoi(port)
-			runner.SetTestEndpoints(workerPort, gitDir)
 			if err := store.CreateTask(ctx, kernel.Task{ID: "t-wip", Status: "queued", Objective: "ship the work a wall-clock stop took", Repository: "demo-app/demo-app",
 				Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: 4, SHA: base, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 				t.Fatal(err)

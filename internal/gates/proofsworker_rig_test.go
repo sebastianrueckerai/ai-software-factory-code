@@ -22,7 +22,8 @@ type proofsWorker struct {
 	lists  []string
 }
 
-func newProofsWorker(t *testing.T, r *factoryd.Runner) *proofsWorker {
+// newProofsWorker serves the worker and points cfg's posts at it.
+func newProofsWorker(t *testing.T, cfg *factoryd.RunnerConfig) *proofsWorker {
 	t.Helper()
 	w := &proofsWorker{status: http.StatusNoContent}
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -40,6 +41,6 @@ func newProofsWorker(t *testing.T, r *factoryd.Runner) *proofsWorker {
 		rw.WriteHeader(status)
 	}))
 	t.Cleanup(srv.Close)
-	r.SetTestEndpoints(srv.Listener.Addr().(*net.TCPAddr).Port, "http://forgejo-http.forgejo.svc.cluster.local:3000")
+	cfg.WorkerPort = srv.Listener.Addr().(*net.TCPAddr).Port
 	return w
 }
