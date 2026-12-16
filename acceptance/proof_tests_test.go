@@ -95,13 +95,10 @@ func (proofStore) ProjectByRepository(_ context.Context, repository string) (ker
 	return kernel.Project{Name: "sf-code", Repository: repository, File: true, Objects: policy.ObjectsSeed}, true, nil
 }
 
-// proofGitBase is proofRunner's git base.
-const proofGitBase = "http://forgejo.forgejo.svc.cluster.local:3000"
-
 // proofRunner wires the real Runner over the real store, its timeline
 // recording beside it, the scripted Forgejo and the completion of
 // production, over the kube the test hands it.
-func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *stubObjects, kube kube.Kube) *factoryd.Runner {
+func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *stubObjects, kube kube.Kube, workerPort int) *factoryd.Runner {
 	t.Helper()
 	version := proofPolicy(t)
 	litellm := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +107,8 @@ func proofRunner(t *testing.T, s *factoryd.PGStore, fj string, objects *stubObje
 		}
 	}))
 	cfg := factorydtest.Config(func() policy.Version { return version })
-	cfg.GitBaseURL = proofGitBase
+	cfg.GitBaseURL = "http://forgejo.forgejo.svc.cluster.local:3000"
+	cfg.WorkerPort = workerPort
 	cfg.ChecksPoll = time.Millisecond
 	cfg.Workflows = &acceptanceWorkflows{}
 	cfg.Timeline = &factoryd.Timeline{Objects: objects, Events: s, Store: s}
@@ -194,8 +192,8 @@ type proofWorker struct {
 	auth  []string
 }
 
-// start serves the worker on a free port and points r's posts at it.
-func (w *proofWorker) start(t *testing.T, r *factoryd.Runner) {
+// start serves the worker on a free port and answers the port.
+func (w *proofWorker) start(t *testing.T) int {
 	t.Helper()
 	u, err := url.Parse(serve(t, http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		body, _ := io.ReadAll(req.Body)
@@ -212,7 +210,7 @@ func (w *proofWorker) start(t *testing.T, r *factoryd.Runner) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.SetTestEndpoints(port, proofGitBase)
+	return port
 }
 
 // proofJunit is a JUnit report as the worker returns it: gzipped.
@@ -303,9 +301,8 @@ func TestGateRunsCarriedTest(t *testing.T) {
 			kube := &proofKube{log: proofPodLog(t, workerharness.ProofRun{ID: "door_open", Started: true,
 				Exit: tc.exit, Report: proofJunit(t, tc.report)})}
 			fj := &proofForgejo{}
-			r := proofRunner(t, s, serve(t, fj), &stubObjects{}, kube)
 			worker := &proofWorker{}
-			worker.start(t, r)
+			r := proofRunner(t, s, serve(t, fj), &stubObjects{}, kube, worker.start(t))
 			res, err := r.GateCriteria(ctx, "t-int", 9, "c1", "")
 			if err != nil {
 				t.Fatal(err)

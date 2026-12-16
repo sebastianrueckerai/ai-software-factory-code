@@ -1030,7 +1030,7 @@ func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	bearer := rand.Text()
 	var read []harness.ProofRun
 	err = r.runnerPod(ctx, t, r.proofsPodSpec(t, repo, ref, commit, at, bearer, budget), func(ns, podName string) error {
-		if err := r.postWorkerUntil(ctx, nil, ns, podName, bearer, "/proofs", json.RawMessage(list), r.endpointWait); err != nil {
+		if err := r.postWorkerUntil(ctx, nil, ns, podName, bearer, "/proofs", json.RawMessage(list), checkinBriefWait); err != nil {
 			return fmt.Errorf("hand the proofs pod its list: %w", err)
 		}
 		var err error
@@ -1181,7 +1181,7 @@ type podRefused struct{ error }
 func (e *podRefused) Unwrap() error { return e.error }
 
 // runnerPod creates the runner pod of spec in the task's namespace, awaits
-// its start (r.runnerStart) and hands it to read. A pod the cluster does
+// its start (podStartWait) and hands it to read. A pod the cluster does
 // not create is a *podRefused. A pod whose log ended before its report has
 // its death read and stored; a platform death wraps read's error in a
 // *platformEnd. A pod that did not start, or that ctx ends, is deleted, so
@@ -1202,7 +1202,7 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 			log.Printf("task %s: delete runner pod %s: %v", t.ID, podName, err)
 		}
 	}()
-	pod, err := r.awaitPodStart(ctx, ns, podName, r.runnerStart, nil)
+	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, nil)
 	if err != nil {
 		return err
 	}

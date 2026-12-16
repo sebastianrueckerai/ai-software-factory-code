@@ -22,14 +22,10 @@ import (
 // and the retried attempt continues the same session from the pod, whose
 // own push ends pushed over the landed work.
 func TestAStoppedSessionPushesItsWorkInProgressAndTheNextAttemptContinuesFromIt(t *testing.T) {
-	w := newWorld(t)
+	w := newWorldStore(t, worldOpts{fakeGit: true})
 	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: seed, Track: "direct"})
-	// the interim push's git runs as a subprocess: it reads the remote
-	// from the git base, which points at the fake's loopback URL, not the
-	// cluster name the in-process clients rewrite
-	w.runner.SetTestEndpoints(w.worker.Port(), w.fj.URL)
 	wip, bundle := wipBundle(t, w.fj, seed)
 	w.worker.OnWip(func() (string, []byte) { return wip, bundle })
 	var stop chan struct{}

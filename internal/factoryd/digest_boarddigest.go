@@ -106,7 +106,7 @@ func resetLayout(at, now time.Time) string {
 // CardDigest per live card out of the queue, for its flags, and the reason
 // admit stored for each queued card.
 func (r *digest) BoardDigest(ctx context.Context, repository string) (BoardDigest, error) {
-	now, v := r.Clock(), r.cfg.Policy()
+	now, v := time.Now(), r.cfg.Policy()
 	live, err := r.store.BoardTasks(ctx, repository)
 	if err != nil {
 		return BoardDigest{}, err

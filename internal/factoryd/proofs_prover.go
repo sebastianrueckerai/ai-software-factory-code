@@ -267,7 +267,7 @@ func artifactOf(id, name string) bool {
 // running prover of a plan, its shape checked against the proofs it owes.
 // A filing of the right shape runs at main while the session runs
 // (runFiling), and each test's run decides on it (judgeAtMain). The call
-// waits on that run up to r.proofsWait (awaitProofs): a run that goes on
+// waits on that run up to policy.ProofsCallWait (awaitProofs): a run that goes on
 // answers so, and a call with the same tests (proofsKey) waits on it
 // again. A call with other tests ends the run in flight, which counts no
 // filing, and files its own. A filing with no finding is the plan's rows
@@ -399,9 +399,9 @@ func filingAnswer(filing int, found []proofFinding) ProofsFiled {
 }
 
 // awaitProofs is run's answer once it ends, which takes it out of
-// proving, or, when r.proofsWait or ctx ends first, that it still runs.
+// proving, or, when policy.ProofsCallWait or ctx ends first, that it still runs.
 func (r *proofs) awaitProofs(ctx context.Context, id string, run *proofsRun) ProofsFiled {
-	wait := time.NewTimer(r.proofsWait)
+	wait := time.NewTimer(policy.ProofsCallWait)
 	defer wait.Stop()
 	select {
 	case <-run.done:
@@ -584,7 +584,7 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 
 // podsGone deletes each runner pod left in prover t's namespace, as by a
 // run a later call ended or by factoryd before a restart, and waits up to
-// r.stopWait from the first for every pod there but own, the session's,
+// workerStopWait from the first for every pod there but own, the session's,
 // to be gone: the namespace's quota holds the session's pod and one runner
 // pod. A pod that ended holds no quota and stays. why names a pod still
 // there after the wait.
@@ -602,8 +602,8 @@ func (r *proofs) podsGone(ctx context.Context, t kernel.Task, own string) (why s
 			return "", nil
 		case first.IsZero():
 			first = time.Now()
-		case time.Since(first) >= r.stopWait:
-			return fmt.Sprintf("the pod %s held the namespace's room for a runner pod for %s and did not end", pods[0].Name, r.stopWait), nil
+		case time.Since(first) >= workerStopWait:
+			return fmt.Sprintf("the pod %s held the namespace's room for a runner pod for %s and did not end", pods[0].Name, workerStopWait), nil
 		}
 		for _, p := range pods {
 			if !strings.HasPrefix(p.Name, runnerPodPrefix) {

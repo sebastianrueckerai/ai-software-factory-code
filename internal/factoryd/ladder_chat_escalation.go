@@ -349,7 +349,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 		return false, err
 	}
 	hold := func() (bool, error) {
-		until := r.Clock().Add(askRecheck)
+		until := time.Now().Add(askRecheck)
 		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
 	}
 	if id, _ := c.Facts[factWaitsOn].(string); id != "" {
@@ -396,7 +396,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 	if err := r.store.SetCaseFact(ctx, c.ID, factWaitsOn, h.ID); err != nil {
 		return false, err
 	}
-	if err := r.store.SetGate(ctx, t.ID, GateDependencies, r.Clock()); err != nil {
+	if err := r.store.SetGate(ctx, t.ID, GateDependencies, time.Now()); err != nil {
 		return false, err
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")

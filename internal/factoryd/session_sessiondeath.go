@@ -64,7 +64,7 @@ const (
 
 // deathOf reads the death of a session's pod.
 func (r *session) deathOf(ctx context.Context, in deathInput) kube.DeathRecord {
-	return deathReader{kube: r.kube, cluster: r.cfg.Cluster, kernel: r.cfg.Kernel, wait: r.deathWait, margin: deathMargin, scrub: r.Scrub}.read(ctx, in)
+	return deathReader{kube: r.kube, cluster: r.cfg.Cluster, kernel: r.cfg.Kernel, wait: deathWait, margin: deathMargin, scrub: r.Scrub}.read(ctx, in)
 }
 
 // putDeath stores a session's death record; a failed write is logged, the

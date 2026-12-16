@@ -318,9 +318,6 @@ func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *
 	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" {
 		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL are required")
 	}
-	if u, err := url.Parse(cfg.GitBaseURL); err != nil || u.Hostname() == "" {
-		return nil, fmt.Errorf("ci spawner: GitBaseURL %q is not an absolute URL", cfg.GitBaseURL)
-	}
 	if builds == nil || cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: build VMs and the placer are required")
 	}

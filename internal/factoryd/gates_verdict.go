@@ -2178,7 +2178,7 @@ const criteriaRerunHold = criteriaGateBound + time.Minute
 // read that fails is its error, which hands the case up.
 func (r *gates) rerunCriteriaGate(ctx context.Context, c Case) (bool, error) {
 	hold := func() (bool, error) {
-		until := r.Clock().Add(criteriaRerunHold)
+		until := time.Now().Add(criteriaRerunHold)
 		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
 	}
 	if r.gateBusy(c.TaskID) {
@@ -2370,7 +2370,7 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 	try.card = integration
 	v := r.cfg.Policy()
 	since := gatePendingSince(runs)
-	expired := !since.IsZero() && r.Clock().Sub(since) > v.ChecksBound(plan.Repository)
+	expired := !since.IsZero() && time.Now().Sub(since) > v.ChecksBound(plan.Repository)
 	if !since.IsZero() && !expired {
 		checks, err := r.HeadChecks(ctx, integration.ID, checked)
 		if err != nil {
@@ -2387,12 +2387,8 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 	if _, _, _, g, ok = wanted(); !ok || g.mark != try.mark {
 		return
 	}
-	gate := r.criteriaGate
-	if gate == nil {
-		gate = r.GateCriteria
-	}
 	r.runTry(rctx, try, head, func(gctx context.Context) error {
-		res, err := gate(gctx, integration.ID, try.pr, head, checked)
+		res, err := r.GateCriteria(gctx, integration.ID, try.pr, head, checked)
 		if rows, rerr := r.store.CriteriaVerdicts(rctx, integration.ID); rerr != nil {
 			log.Printf("plan %s: the criteria gate's rows: %s", id, r.Scrub.String(rerr.Error()))
 		} else {
@@ -2407,7 +2403,7 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 		case res.Pending && expired:
 			return &tryWaits{gateDone, map[string]any{"reason": "The required checks were still running on " + head[:min(8, len(head))] + " after " + minutesWord(v.ChecksBound(plan.Repository))}}
 		case res.Pending:
-			return &tryWaits{gatePending, map[string]any{"since": cmp.Or(since, r.Clock()).UTC().Format(time.RFC3339)}}
+			return &tryWaits{gatePending, map[string]any{"since": cmp.Or(since, time.Now()).UTC().Format(time.RFC3339)}}
 		}
 		return nil
 	})

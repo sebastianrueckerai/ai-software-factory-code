@@ -55,7 +55,7 @@ func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, win
 				return RollWatched{Why: fmt.Sprintf("the alert “%s” of namespace %s fired after the rollout: %s", a.Source, a.Detail["namespace"], a.Detail["summary"])}, nil
 			}
 		}
-		now := r.Clock()
+		now := time.Now()
 		if !now.Before(until) {
 			return RollWatched{}, nil
 		}

@@ -67,7 +67,6 @@ func newProverRig(t *testing.T) (*rig, *workflowLog) {
 	r.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return v, true, nil }
 	r.cfg.Workflows = wf
 	r.build()
-	r.worker = newWorkerEndpoint(t, r.runner)
 	return r, wf
 }
 

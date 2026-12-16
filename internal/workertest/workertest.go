@@ -46,8 +46,8 @@ type post struct {
 	Args     map[string]any `json:"args"`
 }
 
-// New starts the fake. Its port is the one a test gives the runner with
-// SetTestEndpoints.
+// New starts the fake. Its port is the WorkerPort a test gives the
+// runner's configuration.
 func New(t testing.TB) *Server {
 	s := &Server{t: t}
 	s.srv = httptest.NewUnstartedServer(http.HandlerFunc(s.serve))

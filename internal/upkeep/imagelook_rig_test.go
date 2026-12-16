@@ -229,13 +229,13 @@ func newImagelookRig(t *testing.T) *imagelookRig {
 
 	cfg := factorydtest.Config(func() policy.Version { return r.version })
 	cfg.Timeline = r.tl
+	cfg.WorkerPort = r.worker.Port
 	forgejo := &forge.Forgejo{BaseURL: r.fj.URL, BotUser: r.fj.BotUser, BotPassword: r.fj.BotPassword}
 	supervisor := &factoryd.SupervisorModel{GatewayURL: r.gw.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 1000, HeadroomTokens: 8000}}
 	r.runner, err = factoryd.NewRunner(cfg, r.store, kube, forgejo, nil, r.held, supervisor)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.runner.SetTestEndpoints(r.worker.Port, cfg.GitBaseURL)
 	r.runner.Vision = r.vision
 	return r
 }

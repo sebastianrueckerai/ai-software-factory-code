@@ -247,7 +247,7 @@ func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (
 	if err != nil || !ok {
 		return HoldResult{}, err
 	}
-	h := kernel.CardHold{Reason: reason, Release: release, By: by, At: r.Clock()}
+	h := kernel.CardHold{Reason: reason, Release: release, By: by, At: time.Now()}
 	if held, err := r.store.SetCardHold(ctx, id, h); err != nil || !held {
 		return HoldResult{}, err
 	}

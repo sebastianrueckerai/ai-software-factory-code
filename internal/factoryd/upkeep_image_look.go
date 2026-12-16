@@ -248,7 +248,7 @@ func (r *upkeep) workspaceFile(ctx context.Context, t kernel.Task, route, p stri
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+net.JoinHostPort(ip, strconv.Itoa(r.messagePort()))+route, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+net.JoinHostPort(ip, strconv.Itoa(r.cfg.WorkerPort))+route, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

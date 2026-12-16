@@ -80,6 +80,7 @@ func gateRigBase(t *testing.T, withProver bool, change func(*factoryd.RunnerConf
 	}
 	g := &gateRig{rig: r, cluster: newPodCluster(t)}
 	r.cfg.Cluster = r.pg
+	g.worker = newProofsWorker(t, &r.cfg)
 	if change != nil {
 		change(&r.cfg)
 	}
@@ -88,7 +89,6 @@ func gateRigBase(t *testing.T, withProver bool, change func(*factoryd.RunnerConf
 		t.Fatal(err)
 	}
 	r.runner = runner
-	g.worker = newProofsWorker(t, runner)
 	return g
 }
 

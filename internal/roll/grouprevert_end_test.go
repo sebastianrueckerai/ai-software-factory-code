@@ -21,12 +21,7 @@ type endRig struct {
 
 func newEndRig(t *testing.T) *endRig {
 	t.Helper()
-	return newEndRigOn(t, func(s *factoryd.PGStore) factoryd.Store { return s })
-}
-
-func newEndRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *endRig {
-	t.Helper()
-	g := newGrRigOn(t, wrap)
+	g := newGrRig(t)
 	g.card("c1", "a.go", "package a\n")
 	g.card("c2", "b.go", "package b\n")
 	if _, err := g.revert(); err != nil {

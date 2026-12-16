@@ -168,13 +168,18 @@ type world struct {
 // newWorld builds the rig: one Postgres database (emptied), the fake
 // Kubernetes server, the fake Forgejo with the task's repository and its
 // fork, the fake object store, the fake gateway and the runner over them.
-func newWorld(t *testing.T) *world { return newWorldStore(t, false) }
+func newWorld(t *testing.T) *world { return newWorldStore(t, worldOpts{}) }
 
-// newWorldStore builds the world over a store whose ProjectByRepository
-// answers no project when noProject is set.
-func newWorldStore(t *testing.T, noProject bool) *world {
+// worldOpts shape a world: with noProject its store's ProjectByRepository
+// answers no project; with fakeGit its git base is the fake forge's
+// loopback URL, for a git that runs as a subprocess and so reaches no
+// cluster name the in-process clients rewrite.
+type worldOpts struct{ noProject, fakeGit bool }
+
+// newWorldStore builds the world o shapes.
+func newWorldStore(t *testing.T, o worldOpts) *world {
 	t.Helper()
-	pg := &rigStore{PGStore: factorydtest.Store(t, "session"), noProject: noProject}
+	pg := &rigStore{PGStore: factorydtest.Store(t, "session"), noProject: o.noProject}
 	kc := kubetest.New(t)
 	seedPullSecret(t, kc)
 	fj := forgetest.New(t)
@@ -186,11 +191,15 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 	flows := &flowBook{}
 	cfg := factorydtest.Config(policyVersion)
 	cfg.WorkerImage = "store.test/factory/worker@sha256:abc"
-	cfg.SandboxBaseImage = "store.test/factory/sandbox-base@sha256:bcd"
 	cfg.PullSecret = "forgejo-registry"
 	cfg.FactoryNamespace = "factory"
 	cfg.GatewayURL = gw.url
 	cfg.GitBaseURL = gitBase
+	if o.fakeGit {
+		cfg.GitBaseURL = fj.URL
+	}
+	worker := workertest.New(t)
+	cfg.WorkerPort = worker.Port()
 	cfg.ChecksPoll = time.Millisecond
 	cfg.Workflows = flows
 	cfg.Timeline = &factoryd.Timeline{Objects: s3, Store: pg, Events: pg}
@@ -208,8 +217,6 @@ func newWorldStore(t *testing.T, noProject bool) *world {
 	runner.Placer = &factoryd.Placer{Kube: kubeFrom(t, kc), Repos: factoryd.CIReposOf(fjClient, pg),
 		Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
 	kc.Put("/api/v1/nodes/sf-1", nodeJSON())
-	worker := workertest.New(t)
-	runner.SetTestEndpoints(worker.Port(), gitBase)
 	return &world{t: t, pg: pg, runner: runner, kube: kc, fj: fj, worker: worker, flows: flows,
 		gw: gw, sup: gw.sup, s3: s3, store: store}
 }
