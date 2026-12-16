@@ -73,12 +73,6 @@ type grRig struct {
 
 func newGrRig(t *testing.T) *grRig {
 	t.Helper()
-	return newGrRigOn(t, func(s *factoryd.PGStore) factoryd.Store { return s })
-}
-
-// newGrRigOn is newGrRig with the Runner on the store that wrap makes of the real one.
-func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRig {
-	t.Helper()
 	g := &grRig{t: t, wf: &grWorkflows{}}
 	g.f, g.c = grForge(t, grRepo)
 	var tree policy.Tree
@@ -91,7 +85,7 @@ func newGrRigOn(t *testing.T, wrap func(*factoryd.PGStore) factoryd.Store) *grRi
 	cfg.Workflows = g.wf
 	cfg.Metrics = m
 	store := &objects.S3{Endpoint: g.objs.URL, Region: g.objs.Region, Bucket: g.objs.Bucket, AccessKey: g.objs.AccessKey, SecretKey: g.objs.SecretKey}
-	r, err := factoryd.NewRunner(cfg, wrap(g.s), grKube(t), g.c, &factoryd.Completion{Store: g.s, Forgejo: g.c, Metrics: m, LiteLLM: grLiteLLM(t)}, store, &factoryd.SupervisorModel{})
+	r, err := factoryd.NewRunner(cfg, g.s, grKube(t), g.c, &factoryd.Completion{Store: g.s, Forgejo: g.c, Metrics: m, LiteLLM: grLiteLLM(t)}, store, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)
 	}
