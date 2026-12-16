@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // Telegram's webhook route: an empty access rule, the header secret checked in constant time before
@@ -144,7 +144,7 @@ func TestDiscordConnect(t *testing.T) {
 
 	// a member sharing no server with the bot is told to join it
 	cfg.Messengers.Discord.Connect = func(_ context.Context, _, _ string) error {
-		return fmt.Errorf("the dm: %w", factoryd.ErrNoSharedServer)
+		return fmt.Errorf("the dm: %w", messenger.ErrNoSharedServer)
 	}
 	c, err = New(cfg)
 	if err != nil {

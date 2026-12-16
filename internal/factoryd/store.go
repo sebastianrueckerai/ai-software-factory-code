@@ -933,7 +933,6 @@ type PGStore struct {
 	*intakeStore
 	*kube.KubeStore
 	*ladderStore
-	*messengerStore
 	*metrics.MetricsStore
 	*planningStore
 	*policyStore
@@ -959,7 +958,6 @@ func newPGStore(base *storeBase) *PGStore {
 	s.intakeStore = &intakeStore{storeBase: base}
 	s.KubeStore = kube.NewKubeStore(base.db)
 	s.ladderStore = &ladderStore{storeBase: base}
-	s.messengerStore = &messengerStore{storeBase: base, chainStore: s.chainStore}
 	s.MetricsStore = metrics.NewMetricsStore(base.db)
 	s.planningStore = &planningStore{storeBase: base}
 	s.policyStore = &policyStore{storeBase: base}

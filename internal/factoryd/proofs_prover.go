@@ -885,16 +885,6 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 	}
 }
 
-// sentence is s trimmed and ending in a full stop, unless it ends in one
-// or another stop of its own.
-func sentence(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" || strings.HasSuffix(s, ".") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "?") {
-		return s
-	}
-	return s + "."
-}
-
 // ProverGuide is the prover's brief: the spec, one line per criterion of
 // kind test, judgement and human and per hold-out, and the foundation's
 // contracts when the plan has a foundation card. A judgement's prompt
@@ -909,15 +899,15 @@ func ProverGuide(p Plan, holdouts []PlanProof, foundation *PlanCard) string {
 	for _, c := range p.Criteria {
 		switch c.Kind {
 		case CriterionTest:
-			fmt.Fprintf(&b, "- %s (test): %s Inputs: %s Expected: %s\n", c.ID, sentence(c.Claim), sentence(c.Inputs), sentence(c.Expected))
+			fmt.Fprintf(&b, "- %s (test): %s Inputs: %s Expected: %s\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Inputs), textutil.Sentence(c.Expected))
 		case CriterionJudgement:
-			fmt.Fprintf(&b, "- %s (judgement): %s The artifact shows: %s Write it to $CHECK_ARTIFACTS/%s.<ext>.\n", c.ID, sentence(c.Claim), sentence(c.Inputs), c.ID)
+			fmt.Fprintf(&b, "- %s (judgement): %s The artifact shows: %s Write it to $CHECK_ARTIFACTS/%s.<ext>.\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Inputs), c.ID)
 		case CriterionHuman:
-			fmt.Fprintf(&b, "- %s (human): %s The artifact shows: %s Write it to $CHECK_ARTIFACTS/%s.<ext>.\n", c.ID, sentence(c.Claim), sentence(c.Evidence), c.ID)
+			fmt.Fprintf(&b, "- %s (human): %s The artifact shows: %s Write it to $CHECK_ARTIFACTS/%s.<ext>.\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Evidence), c.ID)
 		}
 	}
 	for _, h := range holdouts {
-		fmt.Fprintf(&b, "- %s (hold-out, kind test): %s Inputs: %s Expected: %s\n", briefID(p, h), sentence(h.Claim), sentence(h.Inputs), sentence(h.Expected))
+		fmt.Fprintf(&b, "- %s (hold-out, kind test): %s Inputs: %s Expected: %s\n", briefID(p, h), textutil.Sentence(h.Claim), textutil.Sentence(h.Inputs), textutil.Sentence(h.Expected))
 	}
 	if foundation != nil {
 		fmt.Fprintf(&b, "\nThe foundation card %s is on main. Its brief named the contracts every card builds on; read them there:\n%s\n",

@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -34,11 +34,11 @@ func TestAPokeWritesOneOutboxRowPerConnectionWhoseLevelPassesIt(t *testing.T) {
 	// sebastian all on telegram and discord, bob derived needs-you on
 	// telegram, carla of the notify list at off, dana all without the
 	// list, eric all with no connection
-	bind("sebastian", factoryd.VenueTelegram, "1")
-	bind("sebastian", factoryd.VenueDiscord, "d1")
-	bind("bob", factoryd.VenueTelegram, "2")
-	bind("carla", factoryd.VenueTelegram, "3")
-	bind("dana", factoryd.VenueTelegram, "4")
+	bind("sebastian", messenger.VenueTelegram, "1")
+	bind("sebastian", messenger.VenueDiscord, "d1")
+	bind("bob", messenger.VenueTelegram, "2")
+	bind("carla", messenger.VenueTelegram, "3")
+	bind("dana", messenger.VenueTelegram, "4")
 	for login, level := range map[string]string{"sebastian": "all", "carla": "off", "dana": "all", "eric": "all"} {
 		if err := s.SetNotifyLevel(ctx, login, "sf/code", level); err != nil {
 			t.Fatal(err)
@@ -62,7 +62,7 @@ func TestAPokeWritesOneOutboxRowPerConnectionWhoseLevelPassesIt(t *testing.T) {
 		}
 		return out
 	}
-	due := func() []factoryd.Delivery {
+	due := func() []messenger.Delivery {
 		t.Helper()
 		rows, err := s.DeliveriesDue(ctx, 100)
 		if err != nil {
@@ -82,7 +82,7 @@ func TestAPokeWritesOneOutboxRowPerConnectionWhoseLevelPassesIt(t *testing.T) {
 	r.record(askEvent("sf/quiet", "t-2", "Quiet?"))
 	r.pass()
 	got := deliveries("A card needs you. Which store?")
-	want := map[string][]string{"sebastian": {factoryd.VenueDiscord, factoryd.VenueTelegram}, "bob": {factoryd.VenueTelegram}, "dana": {factoryd.VenueTelegram}}
+	want := map[string][]string{"sebastian": {messenger.VenueDiscord, messenger.VenueTelegram}, "bob": {messenger.VenueTelegram}, "dana": {messenger.VenueTelegram}}
 	if len(got) != len(want) {
 		t.Fatalf("the ask's deliveries = %v, want %v", got, want)
 	}
@@ -116,7 +116,7 @@ func TestAPokeWritesOneOutboxRowPerConnectionWhoseLevelPassesIt(t *testing.T) {
 	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventAllChildrenDone, Detail: map[string]any{"cards": float64(2)}})
 	r.pass()
 	rows, err := s.DB().QueryContext(ctx, `SELECT l.login FROM notify_deliveries d JOIN messenger_links l ON l.id = d.link_id
-		JOIN chat_messages m ON m.id = d.message_id WHERE m.kind = $1 ORDER BY l.login, l.venue`, factoryd.MessagePoke)
+		JOIN chat_messages m ON m.id = d.message_id WHERE m.kind = $1 ORDER BY l.login, l.venue`, messenger.MessagePoke)
 	if err != nil {
 		t.Fatal(err)
 	}

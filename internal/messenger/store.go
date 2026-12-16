@@ -1,4 +1,4 @@
-package factoryd
+package messenger
 
 import (
 	"context"
@@ -48,17 +48,17 @@ const codeLife = 10 * time.Minute
 
 // IssueMessengerCode makes sebastian's one-time connect code: 128 random
 // bits in base64url, stored as its hash, one live code per login.
-func (s *messengerStore) IssueMessengerCode(ctx context.Context, login string) (string, error) {
+func (s *Store) IssueMessengerCode(ctx context.Context, login string) (string, error) {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
 	code := base64.RawURLEncoding.EncodeToString(raw)
-	_, err := s.db.ExecContext(ctx, `DELETE FROM messenger_codes WHERE login = $1`, login)
+	_, err := s.DB().ExecContext(ctx, `DELETE FROM messenger_codes WHERE login = $1`, login)
 	if err != nil {
 		return "", err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO messenger_codes (code_hash, login, expires_at) VALUES ($1, $2, now() + $3)`,
+	_, err = s.DB().ExecContext(ctx, `INSERT INTO messenger_codes (code_hash, login, expires_at) VALUES ($1, $2, now() + $3)`,
 		CodeHash(code), login, codeLife)
 	return code, err
 }
@@ -73,8 +73,8 @@ func CodeHash(code string) string {
 // this is, with their venue user id, and answers their login; false for a
 // code that is missing, used or expired. The bind replaces the member's
 // earlier link on the venue and steals the address from another member.
-func (s *messengerStore) ConsumeMessengerCode(ctx context.Context, code, venue, address, venueUser string) (string, bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+func (s *Store) ConsumeMessengerCode(ctx context.Context, code, venue, address, venueUser string) (string, bool, error) {
+	tx, err := s.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return "", false, err
 	}
@@ -96,8 +96,8 @@ func (s *messengerStore) ConsumeMessengerCode(ctx context.Context, code, venue, 
 
 // BindMessenger binds venue's chat address to login, with their venue
 // user id, the way a consumed code does.
-func (s *messengerStore) BindMessenger(ctx context.Context, login, venue, address, venueUser string) error {
-	return bindLink(ctx, s.db, login, venue, address, venueUser)
+func (s *Store) BindMessenger(ctx context.Context, login, venue, address, venueUser string) error {
+	return bindLink(ctx, s.DB(), login, venue, address, venueUser)
 }
 
 // execer is what *sql.DB and *sql.Tx share; the caller owns the
@@ -119,8 +119,8 @@ func bindLink(ctx context.Context, ex execer, login, venue, address, venueUser s
 }
 
 // MessengerLinks are the member's connected chats.
-func (s *messengerStore) MessengerLinks(ctx context.Context, login string) ([]MessengerLink, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, login, venue, address, venue_user, created_at FROM messenger_links WHERE login = $1 ORDER BY venue`, login)
+func (s *Store) MessengerLinks(ctx context.Context, login string) ([]MessengerLink, error) {
+	rows, err := s.DB().QueryContext(ctx, `SELECT id, login, venue, address, venue_user, created_at FROM messenger_links WHERE login = $1 ORDER BY venue`, login)
 	if err != nil {
 		return nil, err
 	}
@@ -137,9 +137,9 @@ func (s *messengerStore) MessengerLinks(ctx context.Context, login string) ([]Me
 }
 
 // MessengerLinkOf is the link bound to venue's chat address, if one is.
-func (s *messengerStore) MessengerLinkOf(ctx context.Context, venue, address string) (MessengerLink, bool, error) {
+func (s *Store) MessengerLinkOf(ctx context.Context, venue, address string) (MessengerLink, bool, error) {
 	var l MessengerLink
-	err := s.db.QueryRowContext(ctx, `SELECT id, login, venue, address, venue_user, created_at FROM messenger_links WHERE venue = $1 AND address = $2`,
+	err := s.DB().QueryRowContext(ctx, `SELECT id, login, venue, address, venue_user, created_at FROM messenger_links WHERE venue = $1 AND address = $2`,
 		venue, address).Scan(&l.ID, &l.Login, &l.Venue, &l.Address, &l.VenueUser, &l.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, false, nil
@@ -151,21 +151,21 @@ func (s *messengerStore) MessengerLinkOf(ctx context.Context, venue, address str
 }
 
 // UnlinkMessenger drops the member's link on venue (a disconnect).
-func (s *messengerStore) UnlinkMessenger(ctx context.Context, login, venue string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM messenger_links WHERE login = $1 AND venue = $2`, login, venue)
+func (s *Store) UnlinkMessenger(ctx context.Context, login, venue string) error {
+	_, err := s.DB().ExecContext(ctx, `DELETE FROM messenger_links WHERE login = $1 AND venue = $2`, login, venue)
 	return err
 }
 
 // SetNotifyLevel stores the member's level for a project.
-func (s *messengerStore) SetNotifyLevel(ctx context.Context, login, repository, level string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO notify_levels (login, repository, level) VALUES ($1, $2, $3)
+func (s *Store) SetNotifyLevel(ctx context.Context, login, repository, level string) error {
+	_, err := s.DB().ExecContext(ctx, `INSERT INTO notify_levels (login, repository, level) VALUES ($1, $2, $3)
 		ON CONFLICT (login, repository) DO UPDATE SET level = excluded.level`, login, repository, level)
 	return err
 }
 
 // NotifyLevelsOf are the member's explicit level rows, by repository.
-func (s *messengerStore) NotifyLevelsOf(ctx context.Context, login string) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT repository, level FROM notify_levels WHERE login = $1`, login)
+func (s *Store) NotifyLevelsOf(ctx context.Context, login string) (map[string]string, error) {
+	rows, err := s.DB().QueryContext(ctx, `SELECT repository, level FROM notify_levels WHERE login = $1`, login)
 	if err != nil {
 		return nil, err
 	}
@@ -183,16 +183,16 @@ func (s *messengerStore) NotifyLevelsOf(ctx context.Context, login string) (map[
 
 // DeleteNotifyLevel drops the member's level row for a project (a lost
 // read).
-func (s *messengerStore) DeleteNotifyLevel(ctx context.Context, login, repository string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM notify_levels WHERE login = $1 AND repository = $2`, login, repository)
+func (s *Store) DeleteNotifyLevel(ctx context.Context, login, repository string) error {
+	_, err := s.DB().ExecContext(ctx, `DELETE FROM notify_levels WHERE login = $1 AND repository = $2`, login, repository)
 	return err
 }
 
 // PokeRecipients are a poke's recipients on repository: base plus every
 // member whose explicit level row (needs-you or all) joins them. A member
 // of base keeps their rows whatever their level.
-func (s *messengerStore) PokeRecipients(ctx context.Context, repository string, base []string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT login FROM notify_levels WHERE repository = $1 AND level IN ($2, $3)
+func (s *Store) PokeRecipients(ctx context.Context, repository string, base []string) ([]string, error) {
+	rows, err := s.DB().QueryContext(ctx, `SELECT login FROM notify_levels WHERE repository = $1 AND level IN ($2, $3)
 		AND login <> ALL($4) ORDER BY login`, repository, LevelNeedsYou, LevelAll, base)
 	if err != nil {
 		return nil, err
@@ -278,8 +278,8 @@ func queueDeliveries(ctx context.Context, tx *sql.Tx, repository string, to []ro
 // lost between the ask and the send. A repeat sends nothing: when m
 // supersedes an open ask with the same question and choices, that ask's
 // copies stand for m (askRepeat). It answers the row's id.
-func (s *messengerStore) AddAsk(ctx context.Context, repository, login string, m ChatMessage, plan PokeDelivery) (int64, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+func (s *Store) AddAsk(ctx context.Context, repository, login string, m ChatMessage, plan PokeDelivery) (int64, error) {
+	tx, err := s.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -355,8 +355,8 @@ type Delivery struct {
 }
 
 // QueueDelivery adds a pending outbox row for inbox row message on link.
-func (s *messengerStore) QueueDelivery(ctx context.Context, message, link int64) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO notify_deliveries (message_id, link_id) VALUES ($1, $2)`, message, link)
+func (s *Store) QueueDelivery(ctx context.Context, message, link int64) error {
+	_, err := s.DB().ExecContext(ctx, `INSERT INTO notify_deliveries (message_id, link_id) VALUES ($1, $2)`, message, link)
 	return err
 }
 
@@ -366,8 +366,8 @@ const deliveryColumns = `d.id, d.message_id, d.link_id, l.login, l.venue, l.addr
 // DeliveriesDue are the pending rows whose next try has come, oldest
 // first, at most limit, each joined with its link and its landed inbox
 // row; a row still queued in the inbox is not due.
-func (s *messengerStore) DeliveriesDue(ctx context.Context, limit int) ([]Delivery, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+deliveryColumns+` FROM notify_deliveries d
+func (s *Store) DeliveriesDue(ctx context.Context, limit int) ([]Delivery, error) {
+	rows, err := s.DB().QueryContext(ctx, `SELECT `+deliveryColumns+` FROM notify_deliveries d
 		JOIN messenger_links l ON l.id = d.link_id
 		JOIN chat_messages m ON m.id = d.message_id
 		WHERE d.state = 'pending' AND d.next_try <= now() AND NOT m.queued
@@ -377,8 +377,8 @@ func (s *messengerStore) DeliveriesDue(ctx context.Context, limit int) ([]Delive
 
 // DeliveriesSent are the sent rows within window whose settle edit has
 // not landed, oldest first.
-func (s *messengerStore) DeliveriesSent(ctx context.Context, window time.Duration) ([]Delivery, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+deliveryColumns+` FROM notify_deliveries d
+func (s *Store) DeliveriesSent(ctx context.Context, window time.Duration) ([]Delivery, error) {
+	rows, err := s.DB().QueryContext(ctx, `SELECT `+deliveryColumns+` FROM notify_deliveries d
 		JOIN messenger_links l ON l.id = d.link_id
 		JOIN chat_messages m ON m.id = d.message_id
 		WHERE d.state = 'sent' AND d.edited_at IS NULL AND d.sent_at > now() - $1::interval
@@ -404,40 +404,40 @@ func scanDeliveries(rows *sql.Rows, err error) ([]Delivery, error) {
 }
 
 // RecordDeliverySent marks the row sent with its venue message id ref.
-func (s *messengerStore) RecordDeliverySent(ctx context.Context, id int64, ref string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE notify_deliveries SET state = 'sent', ref = $2, sent_at = now(), next_try = 'infinity' WHERE id = $1`, id, ref)
+func (s *Store) RecordDeliverySent(ctx context.Context, id int64, ref string) error {
+	_, err := s.DB().ExecContext(ctx, `UPDATE notify_deliveries SET state = 'sent', ref = $2, sent_at = now(), next_try = 'infinity' WHERE id = $1`, id, ref)
 	return err
 }
 
 // RetryDelivery counts a failed try and waits before the next.
-func (s *messengerStore) RetryDelivery(ctx context.Context, id int64, wait time.Duration, why string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE notify_deliveries SET tries = tries + 1, next_try = now() + $2, last_error = $3 WHERE id = $1`, id, wait, why)
+func (s *Store) RetryDelivery(ctx context.Context, id int64, wait time.Duration, why string) error {
+	_, err := s.DB().ExecContext(ctx, `UPDATE notify_deliveries SET tries = tries + 1, next_try = now() + $2, last_error = $3 WHERE id = $1`, id, wait, why)
 	return err
 }
 
 // DeferDelivery waits before the next try without counting one, for a
 // rate limit that is not the row's fault.
-func (s *messengerStore) DeferDelivery(ctx context.Context, id int64, wait time.Duration) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE notify_deliveries SET next_try = now() + $2 WHERE id = $1`, id, wait)
+func (s *Store) DeferDelivery(ctx context.Context, id int64, wait time.Duration) error {
+	_, err := s.DB().ExecContext(ctx, `UPDATE notify_deliveries SET next_try = now() + $2 WHERE id = $1`, id, wait)
 	return err
 }
 
 // FailDelivery closes the row after its last try.
-func (s *messengerStore) FailDelivery(ctx context.Context, id int64, why string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE notify_deliveries SET state = 'failed', tries = tries + 1, last_error = $2 WHERE id = $1`, id, why)
+func (s *Store) FailDelivery(ctx context.Context, id int64, why string) error {
+	_, err := s.DB().ExecContext(ctx, `UPDATE notify_deliveries SET state = 'failed', tries = tries + 1, last_error = $2 WHERE id = $1`, id, why)
 	return err
 }
 
 // DropDelivery removes a pending row that will never send (its ask settled
 // first).
-func (s *messengerStore) DropDelivery(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM notify_deliveries WHERE id = $1`, id)
+func (s *Store) DropDelivery(ctx context.Context, id int64) error {
+	_, err := s.DB().ExecContext(ctx, `DELETE FROM notify_deliveries WHERE id = $1`, id)
 	return err
 }
 
 // MarkDeliveryEdited stamps the settle edit.
-func (s *messengerStore) MarkDeliveryEdited(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE notify_deliveries SET edited_at = now() WHERE id = $1`, id)
+func (s *Store) MarkDeliveryEdited(ctx context.Context, id int64) error {
+	_, err := s.DB().ExecContext(ctx, `UPDATE notify_deliveries SET edited_at = now() WHERE id = $1`, id)
 	return err
 }
 

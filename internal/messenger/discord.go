@@ -1,4 +1,4 @@
-package factoryd
+package messenger
 
 import (
 	"bytes"
@@ -29,7 +29,7 @@ type Discord struct {
 	BotToken     string
 	PublicURL    string
 	BaseURL      string
-	Store        *PGStore
+	Store        *Store
 	Client       *http.Client
 }
 

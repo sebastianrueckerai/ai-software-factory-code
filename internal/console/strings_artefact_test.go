@@ -31,6 +31,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"golang.org/x/net/html"
 )
 
@@ -377,7 +378,7 @@ func doorFaults(pkg, fn string, agent bool, text string) []string {
 	case pkg == "gateway" || agent || slices.Contains(agentDoors, fn):
 		return facefixtures.TextFaults(text)
 	}
-	return facefixtures.HumanFaults(factoryd.ForHuman(strings.ReplaceAll(text, "`X`", "“X”")))
+	return facefixtures.HumanFaults(messenger.ForHuman(strings.ReplaceAll(text, "`X`", "“X”")))
 }
 
 // takesAgentType says whether function type ft, with receiver recv, takes

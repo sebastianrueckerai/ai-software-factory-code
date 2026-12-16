@@ -58,7 +58,7 @@ func (r *messenger) WakeReplyRead(ctx context.Context, caseID int64) (int, error
 	if err != nil {
 		return 0, err
 	}
-	if _, ok := inProgress(steps, 2); !ok {
+	if _, ok := InProgress(steps, 2); !ok {
 		return 0, nil
 	}
 	return countRung(steps, 2), nil
@@ -101,7 +101,7 @@ func (r *messenger) ReadWakeReply(ctx context.Context, caseID int64, outcome, fo
 	if err != nil {
 		return false, err
 	}
-	own, ok := inProgress(steps, 2)
+	own, ok := InProgress(steps, 2)
 	if !ok || c.Kind != CaseWakeReply {
 		return false, agentRefused(fmt.Sprintf("case %d has no read in progress.", caseID))
 	}

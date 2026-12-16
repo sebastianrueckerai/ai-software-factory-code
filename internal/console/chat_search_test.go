@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // seedThread puts login's rows on the code repository's thread n, n of
 // their current conversation for 0.
-func seedThread(t *testing.T, chat *factoryd.PGStore, login string, n int64, rows ...factoryd.ChatMessage) {
+func seedThread(t *testing.T, chat *messenger.Store, login string, n int64, rows ...messenger.ChatMessage) {
 	t.Helper()
 	for _, m := range rows {
 		if n > 0 {
@@ -33,12 +33,12 @@ func TestChatSearchFindsAcrossMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seedThread(t, chat, "sebastian", 0, factoryd.ChatMessage{Role: "user", Content: "needle once"})
+	seedThread(t, chat, "sebastian", 0, messenger.ChatMessage{Role: "user", Content: "needle once"})
 	seedThread(t, chat, "controller", other,
-		factoryd.ChatMessage{Role: "user", Content: "the shard plan"},
-		factoryd.ChatMessage{Role: "assistant", Content: "needle " + strings.Repeat("x", 300)})
+		messenger.ChatMessage{Role: "user", Content: "the shard plan"},
+		messenger.ChatMessage{Role: "assistant", Content: "needle " + strings.Repeat("x", 300)})
 	for i := range 19 {
-		seedThread(t, chat, "controller", other, factoryd.ChatMessage{Role: "assistant", Content: fmt.Sprintf("needle again %d", i)})
+		seedThread(t, chat, "controller", other, messenger.ChatMessage{Role: "assistant", Content: fmt.Sprintf("needle again %d", i)})
 	}
 	out := reads(t, r, g, "chat_search", `{"query":"needle"}`)
 	if len(out) != 1 {

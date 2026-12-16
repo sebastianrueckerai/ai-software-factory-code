@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -59,7 +60,7 @@ func (o *raObjects) Delete(_ context.Context, k string) error { return nil }
 
 type realAct struct {
 	runner   *factoryd.Runner
-	pg       *factoryd.PGStore
+	pg       *messenger.Store
 	level    string
 	mu       sync.Mutex
 	comments []string // the runner's own Forgejo calls

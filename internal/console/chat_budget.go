@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -132,8 +133,8 @@ func (c *Console) askFund(ctx context.Context, p kernel.Project, task kernel.Tas
 // budgetEvent is the stop's stream event: the stop row, and the fund
 // state for the member when the chat's own budget stopped it.
 type budgetEvent struct {
-	Message factoryd.ChatMessage `json:"message"`
-	Budget  *chatBudget          `json:"budget,omitempty"`
+	Message messenger.ChatMessage `json:"message"`
+	Budget  *chatBudget           `json:"budget,omitempty"`
 }
 
 // stop ends the turn on the gateway's refusal of its call for money,
@@ -143,7 +144,7 @@ type budgetEvent struct {
 // a cap names the cap, the reset of its count and what raises it. The
 // open view gets the row at once with its fund control, then done.
 func (t *turn) stop(refusal *policy.Refusal) bool {
-	row := factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageBudget}
+	row := messenger.ChatMessage{Role: "assistant", Kind: messenger.MessageBudget}
 	switch refusal.Decision {
 	case policy.RefusedBudget:
 		row.BirthKind = kernel.EventChatBudgetSpent
@@ -184,24 +185,24 @@ func (t *turn) stop(refusal *policy.Refusal) bool {
 
 // isStopRow says m is the chat budget's stop row, the end of a turn a
 // fund resumes.
-func isStopRow(m factoryd.ChatMessage) bool {
-	return m.Kind == factoryd.MessageBudget && m.BirthKind == kernel.EventChatBudgetSpent
+func isStopRow(m messenger.ChatMessage) bool {
+	return m.Kind == messenger.MessageBudget && m.BirthKind == kernel.EventChatBudgetSpent
 }
 
 // fundRow says m asks for the chat's fund: a stop row, or the inbox's
 // poke of the stop.
-func fundRow(m factoryd.ChatMessage) bool {
-	return m.BirthKind == kernel.EventChatBudgetSpent && (m.Kind == factoryd.MessageBudget || m.Kind == factoryd.MessagePoke)
+func fundRow(m messenger.ChatMessage) bool {
+	return m.BirthKind == kernel.EventChatBudgetSpent && (m.Kind == messenger.MessageBudget || m.Kind == messenger.MessagePoke)
 }
 
 // fundSettle is fund row m's derived state (the notification-settling
 // concept): settled by the first fund at or after it, "funded by <actor>"
 // at the fund's time, else once the chat stands stopped no more, "moved
 // on" with no time.
-func fundSettle(m factoryd.ChatMessage, s chatStop) (bool, string, time.Time) {
+func fundSettle(m messenger.ChatMessage, s chatStop) (bool, string, time.Time) {
 	for i := len(s.funds) - 1; i >= 0; i-- {
 		if f := s.funds[i]; !f.At.Before(m.At) {
-			return true, factoryd.ReasonLead(factoryd.PokeSettle{Word: "funded", By: f.Actor}), f.At
+			return true, messenger.ReasonLead(messenger.PokeSettle{Word: "funded", By: f.Actor}), f.At
 		}
 	}
 	if !s.stopped {

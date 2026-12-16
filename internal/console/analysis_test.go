@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // attach_analysis records what the wake turn found inside the card's open ask. It refuses an ask
@@ -58,13 +58,13 @@ func TestAttachAnalysisTool(t *testing.T) {
 		status int
 		want   string
 	}{
-		{&factoryd.AskSettledError{Word: "answered", By: "sebastian"}, http.StatusConflict,
+		{&messenger.AskSettledError{Word: "answered", By: "sebastian"}, http.StatusConflict,
 			"The question of #13 is answered by sebastian. A settled ask is done. `escalate` files a new one when you need a human."},
-		{&factoryd.AskSettledError{Word: "moved on"}, http.StatusConflict,
+		{&messenger.AskSettledError{Word: "moved on"}, http.StatusConflict,
 			"The question of #13 is moved on. A settled ask is done. `escalate` files a new one when you need a human."},
-		{factoryd.ErrNoAsk, http.StatusNotFound,
+		{messenger.ErrNoAsk, http.StatusNotFound,
 			"Card #13 asks nothing in the chat. `escalate` files an ask when you need a human."},
-		{&factoryd.AskUnshownError{}, http.StatusConflict,
+		{&messenger.AskUnshownError{}, http.StatusConflict,
 			"The question of #13 holds no open ask, so no card shows an analysis of it. Tell the human in the chat, or `escalate` when a human must decide."},
 		{errors.New("the store is down"), http.StatusBadGateway,
 			"The analysis could not be recorded: the store is down. Attach the analysis again."},

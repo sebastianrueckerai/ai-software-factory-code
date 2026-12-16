@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 func chatToken(hash, login string) factoryd.ChatToken {
@@ -14,7 +15,7 @@ func chatToken(hash, login string) factoryd.ChatToken {
 		Expires: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)}
 }
 
-func addToken(t *testing.T, s *factoryd.PGStore, hash, login string) int64 {
+func addToken(t *testing.T, s *messenger.Store, hash, login string) int64 {
 	t.Helper()
 	id, err := s.AddChatToken(context.Background(), chatToken(hash, login))
 	if err != nil {
@@ -24,7 +25,7 @@ func addToken(t *testing.T, s *factoryd.PGStore, hash, login string) int64 {
 }
 
 func TestOnlyItsOwnerRevokesATokenAndOnlyOnce(t *testing.T) {
-	s, ctx := factorydtest.Store(t, "console"), t.Context()
+	s, ctx := &messenger.Store{PGStore: factorydtest.Store(t, "console")}, t.Context()
 	id := addToken(t, s, "h1", "sebastian")
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
 	if ok, err := s.RevokeChatToken(ctx, id, "bob", now); ok || err != nil {
@@ -47,7 +48,7 @@ func TestOnlyItsOwnerRevokesATokenAndOnlyOnce(t *testing.T) {
 // Deleting a conversation frees the thread of the token that claimed it, and
 // only that: another token, another human's and another project's keep theirs.
 func TestDeletingAConversationFreesItsTokensThread(t *testing.T) {
-	s, ctx := factorydtest.Store(t, "console"), t.Context()
+	s, ctx := &messenger.Store{PGStore: factorydtest.Store(t, "console")}, t.Context()
 	own, other, alices := addToken(t, s, "h1", "sebastian"), addToken(t, s, "h2", "sebastian"), addToken(t, s, "h3", "alice")
 	web := chatToken("h4", "sebastian")
 	web.Repository = "acme/web"
@@ -59,7 +60,7 @@ func TestDeletingAConversationFreesItsTokensThread(t *testing.T) {
 		id, n             int64
 		repository, login string
 	}{{own, 2, "acme/app", "sebastian"}, {other, 3, "acme/app", "sebastian"}, {alices, 2, "acme/app", "alice"}, {webID, 2, "acme/web", "sebastian"}} {
-		if _, err := s.AddChatMessage(ctx, c.repository, c.login, factoryd.ChatMessage{Role: "user", Content: "hi", Conversation: c.n}); err != nil {
+		if _, err := s.AddChatMessage(ctx, c.repository, c.login, messenger.ChatMessage{Role: "user", Content: "hi", Conversation: c.n}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.ClaimChatTokenConversation(ctx, c.id, c.n); err != nil {

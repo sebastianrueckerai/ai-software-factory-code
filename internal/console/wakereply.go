@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // A wake turn that ends in text opens a case. The project agent reads it in
@@ -20,7 +21,7 @@ import (
 // replyOpens reports whether a turn's last reply, a plain row, opens a case:
 // a turn the Waker started that is no case's own turn, no reader's and no
 // timer wake's: a timer that found nothing to do ends without a read.
-func (t *turn) replyOpens(row factoryd.ChatMessage) bool {
+func (t *turn) replyOpens(row messenger.ChatMessage) bool {
 	return t.a.wake && !t.a.caseWake() && t.a.birth != factoryd.WakeTimer && t.c.cfg.OpenWakeReply != nil && row.Kind == "" && len(row.ToolCalls) == 0 && strings.TrimSpace(row.Content) != ""
 }
 
@@ -158,7 +159,7 @@ func (t *turn) readReply(in toolInput) (string, *inverse, error) {
 		t.nextRead = id
 		return "Read " + strconv.Itoa(read) + " ended with " + in.Outcome + ". A second read on premium follows before the human sees it. This turn ends.", nil, nil
 	case read == 2 && in.Outcome == factoryd.ReplyTell:
-		if _, ok := t.save(factoryd.ChatMessage{Role: "assistant", Content: in.Text}); !ok {
+		if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: in.Text}); !ok {
 			return "", nil, refuse(http.StatusInternalServerError, "cannot store the message")
 		}
 		return "Told the human. This turn ends.", nil, nil

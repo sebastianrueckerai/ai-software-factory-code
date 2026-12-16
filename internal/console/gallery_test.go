@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"golang.org/x/net/html"
 )
@@ -72,23 +73,25 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 		fixture(facefixtures.GroupApproval, factoryd.ApprovalPlan)
 	card := capped.Task
 	ref := "#" + strconv.FormatInt(card.IssueNumber, 10)
-	poke := func(e kernel.Event, t kernel.Task) factoryd.ChatMessage {
+	poke := func(e kernel.Event, t kernel.Task) messenger.ChatMessage {
 		e.TaskID, e.Repository = t.ID, t.Repository
-		m, ok := factoryd.PokeOf(e, t, kernel.Task{})
+		m, ok := messenger.PokeOf(e, t, kernel.Task{})
 		if !ok {
 			panic("gallery: no poke of " + e.Kind)
 		}
 		return m
 	}
-	note := func(birth, text string, reply ...factoryd.ChatMessage) []factoryd.ChatMessage {
-		return append([]factoryd.ChatMessage{{Role: "user", BirthKind: birth, Content: text}}, reply...)
+	note := func(birth, text string, reply ...messenger.ChatMessage) []messenger.ChatMessage {
+		return append([]messenger.ChatMessage{{Role: "user", BirthKind: birth, Content: text}}, reply...)
 	}
-	said := func(text string) factoryd.ChatMessage { return factoryd.ChatMessage{Role: "assistant", Content: text} }
+	said := func(text string) messenger.ChatMessage {
+		return messenger.ChatMessage{Role: "assistant", Content: text}
+	}
 	agent := map[string]any{"autonomy": "assisted", "decider": "agent"}
 	merged := card
 	merged.Status = "merged"
 	statement := strings.Repeat("The criteria gate ran twice on the same head, and the review raised the same two findings each time. ", 40)
-	rows := map[string][]factoryd.ChatMessage{
+	rows := map[string][]messenger.ChatMessage{
 		kernel.EventQuestionAsked: {poke(kernel.Event{Kind: kernel.EventQuestionAsked, Detail: capped.Ask.Detail}, card),
 			poke(kernel.Event{Kind: kernel.EventQuestionAsked, Detail: merge.Ask.Detail}, merge.Task)},
 		kernel.EventQuestionWithdrawn: {poke(kernel.Event{Kind: kernel.EventQuestionWithdrawn, Detail: map[string]any{"reason": "the card ended"}}, card)},
@@ -106,7 +109,7 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 		factoryd.WakeAsk: note(factoryd.WakeAsk, "Wake: 1 ask waits for a human: "+ref+".\n"+ref+": The card used all 3 sessions. How should it go on?",
 			said("The card waits for a human's call on its sessions. I left the ask on the card.")),
 		kernel.EventCaseClimbed: note(kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: "+ref+".\n"+ref+":\n"+statement,
-			factoryd.ChatMessage{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{{Name: "escalate", Arguments: `{"ask":"Raise the session cap?"}`, Result: "Filed the escalation as #2190 in Needs you."}}},
+			messenger.ChatMessage{Role: "assistant", ToolCalls: []messenger.ChatToolCall{{Name: "escalate", Arguments: `{"ask":"Raise the session cap?"}`, Result: "Filed the escalation as #2190 in Needs you."}}},
 			said("The review repeats its findings, so I asked the human on a card.")),
 		factoryd.WakeCard: note(factoryd.WakeCard, "The watched card "+ref+" moved: read the card and act on where it stands.",
 			said("It moved to Needs you at its session cap. Nothing to do until a human answers.")),

@@ -8,7 +8,7 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // Messengers is the messengers' console half (roadmap 145): Telegram's
@@ -29,7 +29,7 @@ type Messengers struct {
 // carries it.
 type MessengerStore interface {
 	IssueMessengerCode(ctx context.Context, login string) (string, error)
-	MessengerLinks(ctx context.Context, login string) ([]factoryd.MessengerLink, error)
+	MessengerLinks(ctx context.Context, login string) ([]messenger.MessengerLink, error)
 	UnlinkMessenger(ctx context.Context, login, venue string) error
 	NotifyLevelsOf(ctx context.Context, login string) (map[string]string, error)
 	SetNotifyLevel(ctx context.Context, login, repository, level string) error
@@ -51,7 +51,7 @@ const telegramBody = 64 << 10
 // 200 always after the check so Telegram does not retry.
 func (c *Console) telegramWebhook(w http.ResponseWriter, r *http.Request) {
 	m := c.cfg.Messengers
-	if !factoryd.SameSecret(r.Header.Get("X-Telegram-Bot-Api-Secret-Token"), m.Secret) {
+	if !messenger.SameSecret(r.Header.Get("X-Telegram-Bot-Api-Secret-Token"), m.Secret) {
 		http.Error(w, "wrong secret", http.StatusUnauthorized)
 		return
 	}
@@ -107,7 +107,7 @@ func (c *Console) discordCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := d.Connect(r.Context(), s.user, q.Get("code")); err != nil {
 		log.Printf("messengers: the discord connect of %s: %v", s.user, err)
-		if errors.Is(err, factoryd.ErrNoSharedServer) {
+		if errors.Is(err, messenger.ErrNoSharedServer) {
 			c.fail(w, r, refuse(http.StatusForbidden, "Join the factory's Discord server first, then connect again."))
 			return
 		}

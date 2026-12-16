@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // watch_card, unwatch_card and set_timer (the timers concept): the
@@ -47,11 +48,11 @@ func (t *turn) watchCard(in toolInput) (string, error) {
 		return "", err
 	}
 	if err := t.c.cfg.Chat.AddChatWatch(t.r.Context(), t.p.Repository, t.owner, t.conv, task.ID); err != nil {
-		var taken *factoryd.WatchTakenError
+		var taken *messenger.WatchTakenError
 		if errors.As(err, &taken) {
 			return name + " is already watched by " + taken.Login + "'s thread: its moves wake that thread, which you can read.", nil
 		}
-		if errors.Is(err, factoryd.ErrChatWakeCap) {
+		if errors.Is(err, messenger.ErrChatWakeCap) {
 			return "", refuse(http.StatusConflict, err.Error())
 		}
 		return "", refuse(http.StatusInternalServerError, "cannot watch the card")
@@ -90,7 +91,7 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 	if n := len([]rune(in.Note)); n < 1 || n > 200 {
 		return "", refuse(http.StatusBadRequest, "The note is 1 to 200 characters.")
 	}
-	if !slices.Contains(factoryd.TimerWaits, in.WaitsFor) {
+	if !slices.Contains(messenger.TimerWaits, in.WaitsFor) {
 		return "", refuse(http.StatusBadRequest, "`waits_for` is time or human. A timer that names a card in `task_id` ends with the card.")
 	}
 	taskID, bound := "", ""
@@ -101,7 +102,7 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 		}
 		taskID, bound = task.ID, " It ends with "+name+"."
 	}
-	if in.WaitsFor == factoryd.WaitsHuman {
+	if in.WaitsFor == messenger.WaitsHuman {
 		open, err := t.askStands()
 		if err != nil {
 			return "", err
@@ -113,7 +114,7 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 	due := time.Now().Add(time.Duration(in.Minutes) * time.Minute)
 	replaced, err := t.c.cfg.Chat.AddChatTimer(t.r.Context(), t.p.Repository, t.owner, t.conv, due, in.Note, taskID, in.WaitsFor)
 	if err != nil {
-		if errors.Is(err, factoryd.ErrChatWakeCap) {
+		if errors.Is(err, messenger.ErrChatWakeCap) {
 			return "", refuse(http.StatusConflict, err.Error())
 		}
 		return "", refuse(http.StatusInternalServerError, "cannot set the timer")
@@ -121,7 +122,7 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 	if replaced != "" {
 		bound += " It replaced this thread's timer on the card, whose note was: " + strings.TrimSuffix(replaced, ".") + "."
 	}
-	if in.WaitsFor == factoryd.WaitsHuman {
+	if in.WaitsFor == messenger.WaitsHuman {
 		return fmt.Sprintf("Timer set, %d minutes from now, waiting for the human: %s "+
 			"It fires at its time once this thread's ask has closed, not before. "+
 			"A human's answer that starts a turn of this thread ends the timer, because that turn is its wake. "+
@@ -142,5 +143,5 @@ func (t *turn) askStands() (bool, error) {
 		log.Printf("console: the open asks of %s on %s: %v", t.owner, t.p.Repository, err)
 		return false, refuse(http.StatusInternalServerError, "The open asks of this thread could not be read, so no timer is set. Try again.")
 	}
-	return slices.ContainsFunc(open, func(m factoryd.ChatMessage) bool { return m.Conversation == t.conv }), nil
+	return slices.ContainsFunc(open, func(m messenger.ChatMessage) bool { return m.Conversation == t.conv }), nil
 }

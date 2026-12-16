@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -39,7 +40,7 @@ func chatTier(name string) string {
 
 // threadTools are the rare tools the thread has fetched: the names of its
 // rows' tool_schema calls that name a rare tool, in policy.ChatTools order.
-func threadTools(rows []factoryd.ChatMessage) []string {
+func threadTools(rows []messenger.ChatMessage) []string {
 	rare := chatTiers().Rare
 	fetched := map[string]bool{}
 	for _, m := range rows {
@@ -66,7 +67,7 @@ func (t *turn) change() policy.StepChange {
 
 // threadSkills are the skills whose text the thread's rows hold: the topics
 // its manual calls read, and the skill each handed-out call names.
-func threadSkills(rows []factoryd.ChatMessage, change policy.StepChange) []string {
+func threadSkills(rows []messenger.ChatMessage, change policy.StepChange) []string {
 	var skills []string
 	for _, m := range rows {
 		for _, c := range m.ToolCalls {

@@ -9,12 +9,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-func boardReadsStore(t *testing.T) *factoryd.PGStore {
+func boardReadsStore(t *testing.T) *messenger.Store {
 	t.Helper()
-	return factorydtest.Store(t, "console")
+	return &messenger.Store{PGStore: factorydtest.Store(t, "console")}
 }
 
 // A card's change is live when a green run covers it, and the board speaks the forge's run

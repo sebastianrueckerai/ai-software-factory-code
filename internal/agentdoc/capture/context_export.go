@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"golang.org/x/text/unicode/norm"
 )
@@ -198,9 +199,9 @@ func timelineString(line []byte, name string) string {
 // through: PGStore, or a fixture in a test.
 type ContextChat interface {
 	CardThreadFor(ctx context.Context, repository, taskID string) (string, int64, bool, error)
-	ProjectConversations(ctx context.Context, repository string) ([]factoryd.ChatConversation, error)
-	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]factoryd.ChatMessage, error)
-	Conversation(ctx context.Context, repository, login string, conversation int64) (factoryd.ChatConversation, bool, error)
+	ProjectConversations(ctx context.Context, repository string) ([]messenger.ChatConversation, error)
+	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]messenger.ChatMessage, error)
+	Conversation(ctx context.Context, repository, login string, conversation int64) (messenger.ChatConversation, bool, error)
 }
 
 // contextThread is the card's console thread with its rows. The store
@@ -217,11 +218,11 @@ func (e *FixtureExporter) contextThread(ctx context.Context, t kernel.Task) (*Co
 			return nil, err
 		}
 		// a real thread, not the inbox that swallows every card's rows
-		threads = slices.DeleteFunc(threads, func(c factoryd.ChatConversation) bool { return c.Inbox })
+		threads = slices.DeleteFunc(threads, func(c messenger.ChatConversation) bool { return c.Inbox })
 		if len(threads) == 0 {
 			return nil, nil
 		}
-		best := slices.MaxFunc(threads, func(a, b factoryd.ChatConversation) int { return int(a.Messages - b.Messages) })
+		best := slices.MaxFunc(threads, func(a, b messenger.ChatConversation) int { return int(a.Messages - b.Messages) })
 		if best.Messages == 0 {
 			return nil, nil
 		}

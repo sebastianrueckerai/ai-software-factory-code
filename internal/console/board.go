@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -3598,11 +3599,11 @@ func (c *Console) seedCardAsk(ctx context.Context, bt factoryd.BoardTask, who st
 	if ask == nil {
 		return
 	}
-	if s := factoryd.SettleOf(factoryd.ChatMessage{Kind: factoryd.MessageEscalation,
+	if s := messenger.SettleOf(messenger.ChatMessage{Kind: messenger.MessageEscalation,
 		BirthKind: kernel.EventQuestionAsked, At: ask.At}, events, bt.Status, false); !s.Open {
 		return
 	}
-	m, ok := factoryd.PokeOf(*ask, bt.Task, kernel.Task{})
+	m, ok := messenger.PokeOf(*ask, bt.Task, kernel.Task{})
 	if !ok {
 		return
 	}
@@ -3675,7 +3676,7 @@ func (c *Console) drawer(w http.ResponseWriter, r *http.Request, tab string) {
 		var no *refusal
 		switch d.Session, err = c.sessionView(r, bt.Task); {
 		case errors.As(err, &no):
-			d.Problem = factoryd.ForHuman(no.msg)
+			d.Problem = messenger.ForHuman(no.msg)
 		case err != nil:
 			problem("session", "Reload the board.", err)
 		}

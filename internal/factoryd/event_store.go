@@ -344,3 +344,9 @@ func (s *storeBase) SessionsStartedSince(ctx context.Context, since time.Time) (
 type eventRecorder interface {
 	Record(ctx context.Context, e kernel.Event) (int64, error)
 }
+
+// AnswerKinds are the events that settle an escalation: an answer on any
+// venue, or factoryd's withdrawal of the question. The first one after
+// the escalation wins.
+var AnswerKinds = []string{kernel.EventQuestionAnswered, kernel.EventSessionGranted, kernel.EventMergeApproved, kernel.EventMergeDenied,
+	kernel.EventPlanChangesRequested, kernel.EventCardClosed, kernel.EventQuestionWithdrawn, kernel.EventPlanClosed}

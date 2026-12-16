@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -410,7 +411,7 @@ func callFrom(index, first int, nameArgs ...string) string {
 // three cards of the code project (sf/code): #5 t-m queued, #11
 // t-r running its session with pull request #9, #13 t-e waiting on an
 // answer.
-func newChatRig(t *testing.T) (*rig, *factoryd.PGStore, *chatGateway) {
+func newChatRig(t *testing.T) (*rig, *messenger.Store, *chatGateway) {
 	r := newRig(t)
 	chat := r.pg
 	g := &chatGateway{t: t}
@@ -725,7 +726,7 @@ func TestChatFailedTurnRequeuesWhatItReadForOneRetry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.ContainsFunc(msgs, func(m factoryd.ChatMessage) bool { return m.Content == "retry: both read" }) {
+		if !slices.ContainsFunc(msgs, func(m messenger.ChatMessage) bool { return m.Content == "retry: both read" }) {
 			continue
 		}
 		var order []string
@@ -800,7 +801,7 @@ func TestChatProposalRunsOnDoIt(t *testing.T) {
 	chatRows(t, r.events, before, "sebastian", row(false))
 	equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#22 on #21"})
 	answer := chatRead(t, r, ck, chatPath)
-	equal(t, "the proposal's state after the Do it", answer.Proposals, []factoryd.ProposalState{{Token: tokens[0], State: "used"}})
+	equal(t, "the proposal's state after the Do it", answer.Proposals, []messenger.ProposalState{{Token: tokens[0], State: "used"}})
 	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil); code != http.StatusNotFound {
 		t.Fatalf("a second Do it = %d, want 404", code)
 	}

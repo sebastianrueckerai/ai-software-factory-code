@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
 )
 
@@ -139,7 +140,7 @@ func tokenSession(t *testing.T, r *rig) *mcp.ClientSession {
 }
 
 // rowsOf is login's rows of conversation n on sf/code as "role: content".
-func rowsOf(t *testing.T, chat *factoryd.PGStore, login string, n int64) []string {
+func rowsOf(t *testing.T, chat *messenger.Store, login string, n int64) []string {
 	t.Helper()
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", login, n, 50)
 	if err != nil {
@@ -272,7 +273,7 @@ func TestMCPChatSendAnswersReply(t *testing.T) {
 
 func TestMCPChatSendRefusesForeignConversation(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	if _, err := chat.AddChatMessage(t.Context(), "sf/code", "alice", factoryd.ChatMessage{Conversation: 2, Role: "user", Content: "Alice's thread"}); err != nil {
+	if _, err := chat.AddChatMessage(t.Context(), "sf/code", "alice", messenger.ChatMessage{Conversation: 2, Role: "user", Content: "Alice's thread"}); err != nil {
 		t.Fatal(err)
 	}
 	session := tokenSession(t, r)
@@ -333,7 +334,7 @@ func TestMCPChatConfirmRefusesOtherHumansProposal(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	put := func(token, login, repository string) {
 		t.Helper()
-		if err := r.pg.PutProposal(t.Context(), factoryd.ChatProposal{Token: token, Kind: "proposal", Repository: repository, Login: login,
+		if err := r.pg.PutProposal(t.Context(), messenger.ChatProposal{Token: token, Kind: "proposal", Repository: repository, Login: login,
 			Tool: "close", Args: json.RawMessage(`{"task_id":"t-m"}`), ExpiresAt: time.Now().Add(time.Hour), Conversation: 1}); err != nil {
 			t.Fatal(err)
 		}

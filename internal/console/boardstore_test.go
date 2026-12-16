@@ -11,11 +11,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
-func boardStore(t *testing.T) *factoryd.PGStore {
+func boardStore(t *testing.T) *messenger.Store {
 	t.Helper()
-	return factorydtest.Store(t, "console")
+	return &messenger.Store{PGStore: factorydtest.Store(t, "console")}
 }
 
 func boardIDs(tasks []factoryd.BoardTask) []string {
@@ -26,14 +27,14 @@ func boardIDs(tasks []factoryd.BoardTask) []string {
 	return out
 }
 
-func finish(t *testing.T, pg *factoryd.PGStore, interval, ids string) {
+func finish(t *testing.T, pg *messenger.Store, interval, ids string) {
 	t.Helper()
 	if _, err := pg.DB().Exec(`UPDATE tasks SET finished_at = now() - interval '` + interval + `' WHERE id IN (` + ids + `)`); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func make1(t *testing.T, pg *factoryd.PGStore, tasks ...kernel.Task) {
+func make1(t *testing.T, pg *messenger.Store, tasks ...kernel.Task) {
 	t.Helper()
 	for _, tk := range tasks {
 		tk.BudgetEUR, tk.Repository, tk.Kind = 1, cmp.Or(tk.Repository, "sf/r"), cmp.Or(tk.Kind, "agent")
@@ -187,13 +188,13 @@ func TestAConversationsMessagesPageForwardFromTheLastSeen(t *testing.T) {
 	pg := boardStore(t)
 	var ids []int64
 	for i := range 5 {
-		id, err := pg.AddChatMessage(ctx, "acme/app", "sebastian", factoryd.ChatMessage{Role: "user", Content: fmt.Sprint("m", i), Conversation: 2})
+		id, err := pg.AddChatMessage(ctx, "acme/app", "sebastian", messenger.ChatMessage{Role: "user", Content: fmt.Sprint("m", i), Conversation: 2})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
 	}
-	if _, err := pg.AddChatMessage(ctx, "acme/app", "sebastian", factoryd.ChatMessage{Role: "user", Content: "elsewhere", Conversation: 3}); err != nil {
+	if _, err := pg.AddChatMessage(ctx, "acme/app", "sebastian", messenger.ChatMessage{Role: "user", Content: "elsewhere", Conversation: 3}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {

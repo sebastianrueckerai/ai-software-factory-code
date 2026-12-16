@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -32,18 +32,18 @@ func (l *pokeLine) Behind(_, login string, _ int64) (bool, func(...int64)) {
 
 type pokeRig struct {
 	t    *testing.T
-	s    *factoryd.PGStore
-	p    *factoryd.Poker
+	s    *messenger.Store
+	p    *messenger.Poker
 	line *pokeLine
 	ctx  context.Context
 }
 
 func newPokeRig(t *testing.T, tree policy.Tree) *pokeRig {
 	t.Helper()
-	s := factorydtest.Store(t, "messenger")
+	s := newStore(t)
 	line := newPokeLine()
 	return &pokeRig{t: t, s: s, line: line, ctx: t.Context(),
-		p: &factoryd.Poker{Store: s, Current: func() policy.Version { return policy.Version{Tree: tree} }, Line: line}}
+		p: &messenger.Poker{Store: s, Current: func() policy.Version { return policy.Version{Tree: tree} }, Line: line}}
 }
 
 func (r *pokeRig) task(task kernel.Task) {
@@ -71,7 +71,7 @@ func (r *pokeRig) pass() {
 }
 
 // inbox is login's inbox rows on repository.
-func (r *pokeRig) inbox(repository, login string) []factoryd.ChatMessage {
+func (r *pokeRig) inbox(repository, login string) []messenger.ChatMessage {
 	r.t.Helper()
 	n, err := r.s.EnsureInbox(r.ctx, repository, login)
 	if err != nil {
@@ -114,7 +114,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	r.pass()
 	for _, login := range []string{"sebastian", "bob"} {
 		threads, err := r.s.Conversations(r.ctx, "sf/code", login)
-		if err != nil || len(threads) != 2 || !threads[0].Inbox || threads[0].Title != factoryd.InboxTitle || threads[0].Unread != 1 ||
+		if err != nil || len(threads) != 2 || !threads[0].Inbox || threads[0].Title != messenger.InboxTitle || threads[0].Unread != 1 ||
 			threads[1].Messages != 0 || !threads[1].Current {
 			t.Fatalf("%s's threads = %+v, %v, want the inbox with one unread poke and the empty current thread", login, threads, err)
 		}
@@ -123,7 +123,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 			t.Fatalf("%s's inbox = %+v, want one row", login, rows)
 		}
 		got := rows[0]
-		if got.Kind != factoryd.MessageEscalation || got.Role != "assistant" || got.BirthKind != kernel.EventQuestionAsked || got.TaskID != "t-1" ||
+		if got.Kind != messenger.MessageEscalation || got.Role != "assistant" || got.BirthKind != kernel.EventQuestionAsked || got.TaskID != "t-1" ||
 			!strings.Contains(got.Content, "Which store?") || !slices.Equal(got.Choices, []string{"Postgres", "SQLite"}) || got.Repeats != 1 {
 			t.Fatalf("%s's poke = %+v, want the ask once, repeated once", login, got)
 		}
@@ -153,7 +153,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-1", Kind: kernel.EventQuestionWithdrawn, Detail: map[string]any{"question": "Which port?", "reason": "the checks failed"}})
 	r.pass()
 	rows = r.inbox("sf/code", "bob")
-	if len(rows) != 3 || rows[2].Kind != factoryd.MessagePoke || !strings.Contains(rows[2].Content, "the checks failed") {
+	if len(rows) != 3 || rows[2].Kind != messenger.MessagePoke || !strings.Contains(rows[2].Content, "the checks failed") {
 		t.Fatalf("bob's inbox = %+v, want the withdrawal as its newest row", rows)
 	}
 
@@ -200,7 +200,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 // level of all would join them to every poke of the project.
 func TestALevelChangeKeepsItsHumanOutWhoseLevelJoinsEveryPoke(t *testing.T) {
 	r := newPokeRig(t, pokeTree("bob"))
-	if err := r.s.SetNotifyLevel(r.ctx, "sebastian", "sf/code", factoryd.LevelAll); err != nil {
+	if err := r.s.SetNotifyLevel(r.ctx, "sebastian", "sf/code", messenger.LevelAll); err != nil {
 		t.Fatal(err)
 	}
 	r.pass()

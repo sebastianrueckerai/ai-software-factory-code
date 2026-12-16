@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -172,7 +173,7 @@ func agentCall(t *testing.T, r *AcceptanceRig, path string, ck *http.Cookie, csr
 }
 
 // lastToolRow answers the last tool row the human's chat stored.
-func lastToolRow(t *testing.T, r *AcceptanceRig, login, tool string) factoryd.ChatToolCall {
+func lastToolRow(t *testing.T, r *AcceptanceRig, login, tool string) messenger.ChatToolCall {
 	t.Helper()
 	rows := r.ToolCalls("sf/code", login)
 	for i := len(rows) - 1; i >= 0; i-- {
@@ -181,7 +182,7 @@ func lastToolRow(t *testing.T, r *AcceptanceRig, login, tool string) factoryd.Ch
 		}
 	}
 	t.Fatalf("the chat stored no %s row: %+v", tool, rows)
-	return factoryd.ChatToolCall{}
+	return messenger.ChatToolCall{}
 }
 
 func newAccFreezeForgejo(t *testing.T) (*forge.Forgejo, *accFreezeForgejo) {

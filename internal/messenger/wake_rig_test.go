@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -36,7 +37,7 @@ func (f *wakeStarter) StartWake(ctx context.Context, project, login string, conv
 	err := f.err
 	f.mu.Unlock()
 	if gone {
-		return fmt.Errorf("conversation %d is archived: %w", conversation, factoryd.ErrWakeVenueGone)
+		return fmt.Errorf("conversation %d is archived: %w", conversation, messenger.ErrWakeVenueGone)
 	}
 	return err
 }
@@ -55,8 +56,8 @@ func (f *wakeStarter) setErr(err error) {
 
 // wakeRig is one Waker over a store on a movable clock.
 type wakeRig struct {
-	w       *factoryd.Waker
-	s       *factoryd.PGStore
+	w       *messenger.Waker
+	s       *messenger.Store
 	starter *wakeStarter
 	clock   *time.Time
 }
@@ -74,13 +75,13 @@ func wakeProject() map[string]policy.ProjectConfig {
 // cursor is seeded before any event lands: no history wakes.
 func wakeNewRig(t *testing.T, projects map[string]policy.ProjectConfig) *wakeRig {
 	t.Helper()
-	s := factorydtest.Store(t, "messenger")
+	s := newStore(t)
 	if projects == nil {
 		projects = wakeProject()
 	}
 	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 	r := &wakeRig{s: s, starter: &wakeStarter{}, clock: &now}
-	r.w = &factoryd.Waker{
+	r.w = &messenger.Waker{
 		Store: s, Start: r.starter,
 		Now:     func() time.Time { return *r.clock },
 		Current: func() policy.Version { return policy.Version{Tree: policy.Tree{Projects: projects}} },
@@ -105,7 +106,7 @@ func (r *wakeRig) advance(d time.Duration) { *r.clock = r.clock.Add(d) }
 // wakeClimb hands a case of task on repository with problem to rung 2 as the
 // ladder does: the case open, rung 2's step in progress on it, and the
 // case_climbed row that names the case. It returns the row's id.
-func wakeClimb(t *testing.T, s *factoryd.PGStore, repository, task, problem string) int64 {
+func wakeClimb(t *testing.T, s *messenger.Store, repository, task, problem string) int64 {
 	t.Helper()
 	id, _ := wakeClimbCase(t, s, repository, task, problem, factoryd.CaseOther)
 	return id
@@ -113,7 +114,7 @@ func wakeClimb(t *testing.T, s *factoryd.PGStore, repository, task, problem stri
 
 // wakeClimbCase is wakeClimb of a case of kind; it returns the row's id and
 // the case's id.
-func wakeClimbCase(t *testing.T, s *factoryd.PGStore, repository, task, problem string, kind factoryd.CaseKind) (int64, int64) {
+func wakeClimbCase(t *testing.T, s *messenger.Store, repository, task, problem string, kind factoryd.CaseKind) (int64, int64) {
 	t.Helper()
 	ctx := t.Context()
 	c, _, err := s.OpenCase(ctx, factoryd.Case{TaskID: task, Repository: repository, Kind: kind, StateKey: problem, Problem: problem})
@@ -134,7 +135,7 @@ func wakeClimbCase(t *testing.T, s *factoryd.PGStore, repository, task, problem 
 
 // wakeMove records a card's move, its status change, of task on repository
 // through via, and returns the row's id.
-func wakeMove(t *testing.T, s *factoryd.PGStore, repository, task, via string) int64 {
+func wakeMove(t *testing.T, s *messenger.Store, repository, task, via string) int64 {
 	t.Helper()
 	id, err := s.Record(t.Context(), kernel.Event{Repository: repository, TaskID: task, Kind: kernel.EventTaskStatus, Via: via})
 	if err != nil {
@@ -144,7 +145,7 @@ func wakeMove(t *testing.T, s *factoryd.PGStore, repository, task, via string) i
 }
 
 // wakeCursorOf reads repository's wake cursor, 0 with none.
-func wakeCursorOf(t *testing.T, s *factoryd.PGStore, repository string) int64 {
+func wakeCursorOf(t *testing.T, s *messenger.Store, repository string) int64 {
 	t.Helper()
 	c, err := s.WakeCursor(t.Context(), repository)
 	if err != nil {
@@ -155,7 +156,7 @@ func wakeCursorOf(t *testing.T, s *factoryd.PGStore, repository string) int64 {
 
 // wakeKeys reads repository's mark keys, sorted. No exported method lists
 // them, so it reads the table.
-func wakeKeys(t *testing.T, s *factoryd.PGStore, repository string) []string {
+func wakeKeys(t *testing.T, s *messenger.Store, repository string) []string {
 	t.Helper()
 	rows, err := s.DB().QueryContext(t.Context(), `SELECT key FROM chat_wake_state WHERE repository = $1 ORDER BY key`, repository)
 	if err != nil {
@@ -175,9 +176,14 @@ func wakeKeys(t *testing.T, s *factoryd.PGStore, repository string) []string {
 
 // wakeSetCursor sets repository's cursor back to id. SetWakeCursor only moves
 // the cursor forward, so this writes the row.
-func wakeSetCursor(t *testing.T, s *factoryd.PGStore, repository string, id int64) {
+func wakeSetCursor(t *testing.T, s *messenger.Store, repository string, id int64) {
 	t.Helper()
 	if _, err := s.DB().ExecContext(t.Context(), `UPDATE chat_wake_cursor SET event_id = $2 WHERE repository = $1`, repository, id); err != nil {
 		t.Fatalf("set the cursor: %v", err)
 	}
+}
+
+// newStore is a fresh database behind the messenger's store.
+func newStore(t *testing.T) *messenger.Store {
+	return &messenger.Store{PGStore: factorydtest.Store(t, "messenger")}
 }
