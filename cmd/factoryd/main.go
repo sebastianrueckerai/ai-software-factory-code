@@ -519,7 +519,7 @@ func main() {
 	passes.Run(ctx, "platform_incidents", time.Minute, 2*time.Minute, sweep.Run)
 	platformCard := &factoryd.PlatformCard{Store: store, Forgejo: forgejo, Repo: configRepo, Timeline: runner.Timeline(), Kube: kubeClient, Now: time.Now}
 	passes.Run(ctx, "platform_card", time.Minute, 2*time.Minute, platformCard.Check)
-	outageCards := &factoryd.ProviderOutageCards{Runner: runner, Metrics: meters, Now: time.Now}
+	outageCards := &factoryd.ProviderOutageCards{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Policy: policyLoader.Current, Scrub: scrub, Metrics: meters, Now: time.Now}
 	passes.Run(ctx, "provider_outage", time.Minute, 2*time.Minute, outageCards.Check)
 	passes.Run(ctx, "cleared_alerts", time.Minute, 2*time.Minute, alertIntake.CloseCleared)
 	passes.Run(ctx, "event_alerts", time.Minute, 2*time.Minute, alertIntake.CloseGoneEvents)

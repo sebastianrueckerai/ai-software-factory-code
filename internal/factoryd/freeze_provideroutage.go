@@ -10,8 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -90,10 +92,14 @@ func (s *freezeStore) ProviderOutageCards(ctx context.Context) ([]kernel.Task, e
 // wakes rung 2 on, and an open card closes itself. A card a human closed
 // is not filed again for the same outage.
 type ProviderOutageCards struct {
-	mu      sync.Mutex
-	Runner  *Runner
-	Metrics *telemetry.Metrics
-	Now     func() time.Time
+	mu       sync.Mutex
+	Store    Store
+	Forgejo  *forge.Forgejo
+	Timeline *Timeline
+	Policy   func() policy.Version
+	Scrub    *redact.Scrubber
+	Metrics  *telemetry.Metrics
+	Now      func() time.Time
 }
 
 // Check is one pass over every project that waits on the provider or holds
@@ -101,12 +107,11 @@ type ProviderOutageCards struct {
 func (c *ProviderOutageCards) Check(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	r := c.Runner
-	waits, err := r.store.ProviderWaits(ctx)
+	waits, err := c.Store.ProviderWaits(ctx)
 	if err != nil {
 		return err
 	}
-	cards, err := r.store.ProviderOutageCards(ctx)
+	cards, err := c.Store.ProviderOutageCards(ctx)
 	if err != nil {
 		return err
 	}
@@ -138,7 +143,6 @@ func (c *ProviderOutageCards) Check(ctx context.Context) error {
 // check is one pass on repository: waits are its rung-2 steps in progress
 // and cards its outage cards.
 func (c *ProviderOutageCards) check(ctx context.Context, repository string, waits []WaitingStep, cards []kernel.Task, now time.Time) error {
-	r := c.Runner
 	var open *kernel.Task
 	for i, card := range cards {
 		if card.Repository == repository && slices.Contains(humanCardWaits, card.Status) {
@@ -165,7 +169,7 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 		if open == nil {
 			return nil
 		}
-		back, err := r.store.ModelAnsweredSince(ctx, policy.Big, open.CreatedAt)
+		back, err := c.Store.ModelAnsweredSince(ctx, policy.Big, open.CreatedAt)
 		if err != nil || back.IsZero() {
 			return err
 		}
@@ -174,11 +178,11 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 	}
 	// a step still running to its due waits too, so none expires to a face of its own
 	for _, w := range running {
-		if err := r.store.WaitCaseStep(ctx, w.StepID, providerWaitFound); err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		if err := c.Store.WaitCaseStep(ctx, w.StepID, providerWaitFound); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return err
 		}
 	}
-	back, err := r.store.ModelAnsweredSince(ctx, policy.Big, since)
+	back, err := c.Store.ModelAnsweredSince(ctx, policy.Big, since)
 	if err != nil {
 		return err
 	}
@@ -190,13 +194,13 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 		}
 		return c.file(ctx, repository, waiting, since, now)
 	}
-	due := now.Add(r.cfg.Policy().WaitsOf(repository).RungAnswer)
+	due := now.Add(c.Policy().WaitsOf(repository).RungAnswer)
 	mine := append(slices.Clone(waiting), running...)
 	ids := make([]int64, len(mine))
 	for i, w := range mine {
 		ids[i] = w.StepID
 	}
-	rearmed, err := r.store.RearmCaseSteps(ctx, ids, due)
+	rearmed, err := c.Store.RearmCaseSteps(ctx, ids, due)
 	if err != nil {
 		return err
 	}
@@ -206,8 +210,8 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 			continue
 		}
 		w := mine[i]
-		r.timeline.RecordRow(ctx, w.TaskID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
-			"case_id": w.CaseID, "rung": 2, "kind": string(w.Kind), "problem": textutil.Truncate(r.scrub(w.Problem), 300)})
+		c.Timeline.RecordRow(ctx, w.TaskID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
+			"case_id": w.CaseID, "rung": 2, "kind": string(w.Kind), "problem": textutil.Truncate(c.Scrub.String(w.Problem), 300)})
 	}
 	if open == nil {
 		return nil
@@ -218,13 +222,12 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 
 // file opens repository's one card over its waiting steps.
 func (c *ProviderOutageCards) file(ctx context.Context, repository string, waiting []WaitingStep, since, now time.Time) error {
-	r := c.Runner
-	p, ok, err := r.store.ProjectByRepository(ctx, repository)
+	p, ok, err := c.Store.ProjectByRepository(ctx, repository)
 	if err != nil || !ok {
 		return err
 	}
-	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceProviderOutage, Author: r.forgejo.BotUser}
-	_, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), ProviderOutageQuestion(waiting, since, now), nil, t, "")
+	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceProviderOutage, Author: c.Forgejo.BotUser}
+	_, issue, err := fileHumanTask(ctx, c.Store, c.Forgejo, c.Timeline, p.Repo(), ProviderOutageQuestion(waiting, since, now), nil, t, "")
 	if err != nil {
 		return err
 	}
@@ -236,16 +239,16 @@ func (c *ProviderOutageCards) file(ctx context.Context, repository string, waiti
 // on big answered at back, its issue closed, the card done.
 func (c *ProviderOutageCards) close(ctx context.Context, card kernel.Task, back time.Time, said *kernel.Moments) error {
 	msg := fmt.Sprintf("A call on the big model class answered at %s, so the asks that waited go to the factory agent again. The card closes.", said.Say(back, kernel.LayoutWords))
-	if err := c.Runner.timeline.WithdrawAsk(ctx, card, msg, *said); err != nil {
+	if err := c.Timeline.WithdrawAsk(ctx, card, msg, *said); err != nil {
 		return err
 	}
-	if err := closeIssueAsFactory(ctx, c.Runner.store, c.Runner.forgejo, card, msg); err != nil {
+	if err := closeIssueAsFactory(ctx, c.Store, c.Forgejo, card, msg); err != nil {
 		return err
 	}
-	if err := c.Runner.store.TransitionTask(ctx, card.ID, []string{"waiting-human"}, "done"); err != nil {
+	if err := c.Store.TransitionTask(ctx, card.ID, []string{"waiting-human"}, "done"); err != nil {
 		return err
 	}
-	countOutcome(ctx, c.Metrics, c.Runner.store, card, "done")
+	countOutcome(ctx, c.Metrics, c.Store, card, "done")
 	log.Printf("provider outage: %s closed issue #%d of task %s", msg, card.IssueNumber, card.ID)
 	return nil
 }

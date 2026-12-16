@@ -15,7 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// outage is the provider outage watcher on a runner over Postgres, the
+// outage is the provider outage watcher over Postgres, the
 // fake Forgejo with the project acme on sf/acme, and a clock the test sets.
 type outage struct {
 	t     *testing.T
@@ -45,14 +45,8 @@ func newOutage(t *testing.T) *outage {
 	tree.Projects = map[string]policy.ProjectConfig{"acme": {Repository: "sf/acme"}}
 	tree.Document.Waits.RungAnswer = rungAnswer
 	v := policy.Version{ID: 1, Commit: "c1", Tree: tree}
-	cfg := factorydtest.Config(func() policy.Version { return v })
-	cfg.Timeline = timeline(t, s)
-	runner, err := factoryd.NewRunner(cfg, s, nil, fj, nil, cfg.Timeline.Objects, &factoryd.SupervisorModel{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	o := &outage{t: t, s: s, f: f}
-	o.cards = &factoryd.ProviderOutageCards{Runner: runner, Now: func() time.Time { return o.now }}
+	o.cards = &factoryd.ProviderOutageCards{Store: s, Forgejo: fj, Timeline: timeline(t, s), Policy: func() policy.Version { return v }, Now: func() time.Time { return o.now }}
 	return o
 }
 
