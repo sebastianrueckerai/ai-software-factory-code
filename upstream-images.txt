@@ -102,17 +102,17 @@ docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff
 # names its own coredns, etcd and pause, and Kubernetes's components and
 # kubelet form group kubernetes. cilium-envoy's tag is the one Cilium's
 # chart pins, and cilium and operator-generic form group cilium.
-registry.k8s.io/kube-apiserver:v1.37.0@sha256:83f25d9626d2860003425ad0e31b4d3c73738b2ee16505fca9645d6443b719da bootstrap hold group kubernetes
-registry.k8s.io/kube-controller-manager:v1.37.0@sha256:9db48abfafe1ca12b8cd6208331e0867fa225cb173e7588627cdada1818bcee9 bootstrap hold group kubernetes
-registry.k8s.io/kube-scheduler:v1.37.0@sha256:f705b23a4c819ed0f571ce1f618531acf59e3d53bec13896eb1c3a1d28488041 bootstrap hold group kubernetes
+registry.k8s.io/kube-apiserver:v1.37.4@sha256:55fa70c47fb577a0e525794aa2e86ea971c9db23e1868489cbb18f35a0680082 bootstrap hold group kubernetes
+registry.k8s.io/kube-controller-manager:v1.37.4@sha256:a346b7ada534e3297543f84560b43f981a5d917d52265fc9ba6e4fd4f1170208 bootstrap hold group kubernetes
+registry.k8s.io/kube-scheduler:v1.37.4@sha256:2a9cc683c4076eecd48086cbee19c09d03d9edaf7f85facc83fdb7cb44a79a04 bootstrap hold group kubernetes
 registry.k8s.io/coredns/coredns:v1.14.7@sha256:2329f5f0e7e79fbe56dcdf11ecc4337ee2476bb251095bc275fe9461cb88a55b bootstrap hold
-registry.k8s.io/etcd:3.7.1@sha256:acf78d83ed1eb6263a0b972fdf4f1e5a3ca536545f8b54947486e22abfe14a11 bootstrap hold
+registry.k8s.io/etcd:v3.7.4@sha256:10547c8120e9d954bb992e59cc33466c23321ec284096be87538a431bcc629ff bootstrap hold
 registry.k8s.io/pause:3.10.2@sha256:412c4a7219cb8a299a37337f3d87810c5340095322e15594a1637785adad0f17 bootstrap hold
-ghcr.io/siderolabs/kubelet:v1.37.0@sha256:3e1d9098c9365fbc23177a1845687d3ffd9ac314042cae7b459454ffea3b4d3b bootstrap hold group kubernetes
-factory.talos.dev/installer/d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5:v1.14.1@sha256:92299630407775fc04b18f7c0d56e679c653b521ec48bb7542640b3bcecb46cf bootstrap hold
-quay.io/cilium/cilium:v1.20.0@sha256:9a9fc73bb594bf2497955a481996c7a4ad146ee2e142152c3890dea10ad6d3c5 bootstrap hold group cilium
-quay.io/cilium/cilium-envoy:v1.37.5-1782911245-7cffc778c923f68a77954a53b1a98d6b5353f004@sha256:070017873c423cf294b094eef9794f3670cac8df1872bd30a98f142dd6897e18 bootstrap hold
-quay.io/cilium/operator-generic:v1.20.0@sha256:79e630e3f5e2344a2c352d341a619c1cb7fbe874cadcfe244edf032d62d037c2 bootstrap hold group cilium
+ghcr.io/siderolabs/kubelet:v1.37.4@sha256:e2df4ef0c072fc0948153f1bc9839df80ba39d4ab5d640bca39912387b3957f8 bootstrap hold group kubernetes
+factory.talos.dev/installer/d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5:v1.14.8@sha256:b6e6da69c3a4c174ce8349dc24638bd982a224671dc9b353dc1d37913c6f27eb bootstrap hold
+quay.io/cilium/cilium:v1.20.5@sha256:a54ced05354670afb7fecd075e91130dff5cca16518da7ff3d1ef093c5c2d0ae bootstrap hold group cilium
+quay.io/cilium/cilium-envoy:v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359@sha256:32d2f9dd9981d92b11c8a37abac32f1c9397b3601af17b45b9403ad2bccc7dab bootstrap hold
+quay.io/cilium/operator-generic:v1.20.5@sha256:3362404f43b6a01cf6e370fb637dac427b7b0259ff2629faa9e5b665121a3a76 bootstrap hold group cilium
 
 # the local base's nodes and tools images (infra bases/local/Dockerfile and
 # Dockerfile.tools), built on the runbook's machine from Docker Hub: the
