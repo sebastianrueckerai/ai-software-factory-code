@@ -4026,7 +4026,7 @@ func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kern
 		return 0, err
 	}
 	suggested := func(detail map[string]any) string {
-		line := suggestion(detail, offersOf(detail["offers"]))
+		line := Suggestion(detail, OffersOf(detail["offers"]))
 		if line == "" {
 			return ""
 		}
@@ -4445,9 +4445,9 @@ func (r *planning) recordInherited(ctx context.Context, from, card kernel.Task) 
 	}
 }
 
-// suggestion is the line of an ask row's suggested answer, offers its
+// Suggestion is the line of an ask row's suggested answer, offers its
 // answers: who suggests which label, "" for none.
-func suggestion(detail map[string]any, offers []AskOffer) string {
+func Suggestion(detail map[string]any, offers []AskOffer) string {
 	r := RecommendationOf(detail)
 	if r.Action == "" {
 		return ""
@@ -4468,8 +4468,8 @@ func suggestion(detail map[string]any, offers []AskOffer) string {
 	return textutil.Capitalize(r.By) + " suggests “" + label + "”."
 }
 
-// offersOf are the answers an ask row stores under offers.
-func offersOf(raw any) []AskOffer {
+// OffersOf are the answers an ask row stores under offers.
+func OffersOf(raw any) []AskOffer {
 	var out []AskOffer
 	if b, err := json.Marshal(raw); err == nil {
 		_ = json.Unmarshal(b, &out)

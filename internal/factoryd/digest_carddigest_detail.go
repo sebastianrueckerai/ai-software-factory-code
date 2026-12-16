@@ -214,18 +214,18 @@ func (r *digest) askDetail(ctx context.Context, b *strings.Builder, s DigestStep
 }
 
 // askAnswer is the answer of ask rows[i] among the rows after it, until
-// its next ask moves it on (movesOn). A plan question's is the plan
+// its next ask moves it on (MovesOn). A plan question's is the plan
 // answer of its revision and index; any other ask's is the answer, grant
-// or withdrawal among the rows that end its case (caseEnds over all of
+// or withdrawal among the rows that end its case (CaseEnds over all of
 // the card's rows, a monitor's ask before it among them).
 func askAnswer(rows []kernel.Event, i int) string {
 	ask, events := rows[i], rows[i+1:]
 	revision, _ := ToInt(ask.Detail["revision"])
 	index, _ := ToInt(ask.Detail["index"])
-	ends := caseEnds(ask, rows)
+	ends := CaseEnds(ask, rows)
 	for _, e := range events {
 		if e.Kind == kernel.EventQuestionAsked {
-			if movesOn(ask, e) {
+			if MovesOn(ask, e) {
 				return "Answer: none"
 			}
 			continue
@@ -502,12 +502,12 @@ func valueText(v any) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// movesOn reports whether question_asked e, newer than ask, is ask's next
+// MovesOn reports whether question_asked e, newer than ask, is ask's next
 // ask, which moves it on: for a plan question a later revision's
 // question, for a monitor's ask one on its case, for any other ask of the
 // card's own a newer one that is neither a plan question nor a monitor's.
 // askAnswer and SettleOf both stop there.
-func movesOn(ask, e kernel.Event) bool {
+func MovesOn(ask, e kernel.Event) bool {
 	if e.Kind != kernel.EventQuestionAsked {
 		return false
 	}
@@ -525,11 +525,11 @@ func movesOn(ask, e kernel.Event) bool {
 	return rev == 0 && !beside(e)
 }
 
-// caseEnds reports which of events end ask's case, as the events writer
+// CaseEnds reports which of events end ask's case, as the events writer
 // routes them: a row naming that case; a row naming none, unless ask is a
 // monitor's, which is answered by its number alone; and for an ask that
 // names no case, a row naming any case but a monitor's.
-func caseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
+func CaseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
 	monitor := map[int]bool{}
 	for _, e := range append([]kernel.Event{ask}, events...) {
 		if id, _ := ToInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(CaseMonitorFlag) {

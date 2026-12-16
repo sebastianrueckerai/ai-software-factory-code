@@ -68,11 +68,11 @@ func MonitorFlags() []string {
 // BirthKinds are every birth kind of a chat row the factory writes or
 // wrote: the events a poke answers and the wakes'. A row no event wrote has none.
 func BirthKinds() []string {
-	return slices.Concat(pokeKinds, []string{WakeAsk, kernel.EventCaseClimbed, WakeCard, WakeTimer, WakeRefill})
+	return slices.Concat(PokeKinds, []string{WakeAsk, kernel.EventCaseClimbed, WakeCard, WakeTimer, WakeRefill})
 }
 
-// pokeKinds are the events a poke may answer.
-var pokeKinds = []string{kernel.EventQuestionAsked, kernel.EventQuestionWithdrawn, kernel.EventTaskEnded, kernel.EventAllChildrenDone, kernel.EventAutonomyChanged,
+// PokeKinds are the events a poke may answer.
+var PokeKinds = []string{kernel.EventQuestionAsked, kernel.EventQuestionWithdrawn, kernel.EventTaskEnded, kernel.EventAllChildrenDone, kernel.EventAutonomyChanged,
 	kernel.EventCardFiled, kernel.EventCardRetried, kernel.EventSessionGranted, kernel.EventRoutineRan, kernel.EventChatBudgetSpent,
 	kernel.EventPullRequestMerged, kernel.EventCardHoldStranded}
 

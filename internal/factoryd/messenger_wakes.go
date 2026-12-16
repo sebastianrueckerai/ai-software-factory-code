@@ -616,7 +616,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		end := fmt.Sprintf("End case %d with answer and its case_id, or with attach_analysis, its case_id and the recommended action.", id)
 		kind, _ := a.e.Detail["kind"].(string)
 		switch {
-		case statementOffers(statement, ActExtend):
+		case StatementOffers(statement, ActExtend):
 			end = fmt.Sprintf("End case %d with give_room for more room, with answer and its case_id for its other actions, or with attach_analysis, its case_id and the recommended action.", id)
 		case kind == string(CasePlanQuestion) || kind == string(CasePlanConfirmation):
 			end = fmt.Sprintf("End case %d with answer on the plan's revision and question, with no case_id, or with attach_analysis, case_id %d and the recommended answer.", id, id)
@@ -647,7 +647,7 @@ func (w *Waker) staleCaseEvent(ctx context.Context, e kernel.Event) (bool, error
 	if err != nil {
 		return false, err
 	}
-	_, open := inProgress(steps, 2)
+	_, open := InProgress(steps, 2)
 	return !open, nil
 }
 

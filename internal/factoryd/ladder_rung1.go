@@ -171,9 +171,9 @@ func (r *ladder) statementOf(c Case, f CaseFacts, digest string, steps []CaseSte
 	return b.String()
 }
 
-// statementOffers says statement, statementOf's, offers action: its line
+// StatementOffers says statement, statementOf's, offers action: its line
 // is the action alone, or the action with what it takes.
-func statementOffers(statement, action string) bool {
+func StatementOffers(statement, action string) bool {
 	for line := range strings.SplitSeq(statement, "\n") {
 		if line == "- "+action || strings.HasPrefix(line, "- "+action+", ") {
 			return true
@@ -711,8 +711,8 @@ func (r *ladder) answerFound(a RungAnswer) string {
 	return textutil.Truncate(r.scrub(strings.Join(parts, "; ")), 600)
 }
 
-// inProgress is the in-progress step of rung on steps, if any.
-func inProgress(steps []CaseStep, rung int) (CaseStep, bool) {
+// InProgress is the in-progress step of rung on steps, if any.
+func InProgress(steps []CaseStep, rung int) (CaseStep, bool) {
 	i := slices.IndexFunc(steps, func(s CaseStep) bool { return s.Rung == rung && s.Outcome == StepInProgress })
 	if i < 0 {
 		return CaseStep{}, false
@@ -728,7 +728,7 @@ func (r *ladder) rungWorks(ctx context.Context, c Case) (int, error) {
 		return 0, err
 	}
 	for _, rung := range []int{1, 2} {
-		if _, ok := inProgress(steps, rung); ok {
+		if _, ok := InProgress(steps, rung); ok {
 			return rung, nil
 		}
 	}

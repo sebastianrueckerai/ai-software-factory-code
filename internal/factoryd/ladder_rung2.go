@@ -122,14 +122,14 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 		if err != nil {
 			return 0, err
 		}
-		own, _ = inProgress(steps, 2)
+		own, _ = InProgress(steps, 2)
 	} else {
 		for _, k := range open {
 			steps, err := r.store.CaseSteps(ctx, k.ID)
 			if err != nil {
 				return 0, err
 			}
-			if step, ok := inProgress(steps, 2); ok {
+			if step, ok := InProgress(steps, 2); ok {
 				c, own = k, step
 				break
 			}
@@ -204,7 +204,7 @@ func (r *ladder) rungTwoRecommends(ctx context.Context, t kernel.Task, c Case, r
 		}
 		return rec, nil
 	case CasePlanQuestion:
-		if choices := factStrings(c, "choices"); len(choices) > 0 && !slices.Contains(choices, rec) {
+		if choices := FactStrings(c, "choices"); len(choices) > 0 && !slices.Contains(choices, rec) {
 			return "", ErrActRefused(fmt.Sprintf("%q is no choice of this plan question: recommend one of %s", rec, textutil.AndList(choices)))
 		}
 		return rec, nil
@@ -284,7 +284,7 @@ func (r *ladder) WaitOnProvider(ctx context.Context, cases []int64, detail strin
 	for _, id := range cases {
 		steps, err := r.store.CaseSteps(ctx, id)
 		if err == nil {
-			if step, ok := inProgress(steps, 2); ok {
+			if step, ok := InProgress(steps, 2); ok {
 				err = r.store.WaitCaseStep(ctx, step.ID, textutil.Truncate(r.scrub(providerWaitMark+detail), 1200))
 				if errors.Is(err, kernel.ErrNotFound) {
 					err = nil

@@ -159,7 +159,7 @@ type messengerStore struct {
 // CurrentConversation is login's current conversation on repository.
 func (s *messengerStore) CurrentConversation(ctx context.Context, repository, login string) (int64, error) {
 	var n int64
-	err := s.db.QueryRowContext(ctx, `SELECT `+currentConversation, repository, login).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT `+CurrentConversationSQL, repository, login).Scan(&n)
 	return n, err
 }
 
@@ -576,7 +576,7 @@ type sqlRunner interface {
 
 func ensureInbox(ctx context.Context, db sqlRunner, repository, login string) (int64, error) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO chat_conversations (repository, login, conversation, current)
-		SELECT $1, $2, `+currentConversation+`, true
+		SELECT $1, $2, `+CurrentConversationSQL+`, true
 		WHERE NOT EXISTS (SELECT 1 FROM chat_conversations WHERE repository = $1 AND login = $2 AND (current OR inbox))
 		ON CONFLICT DO NOTHING`, repository, login); err != nil {
 		return 0, err
@@ -948,7 +948,7 @@ func insertChatMessage(ctx context.Context, tx sqlRunner, repository, login stri
 	}
 	conv := m.Conversation
 	if conv <= 0 {
-		if err := tx.QueryRowContext(ctx, `SELECT `+currentConversation, repository, login).Scan(&conv); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT `+CurrentConversationSQL, repository, login).Scan(&conv); err != nil {
 			return 0, err
 		}
 	}
@@ -1023,7 +1023,7 @@ func (s *messengerStore) RequeueChatMessage(ctx context.Context, repository, log
 // repository, oldest first: the current one for conversation 0.
 func (s *messengerStore) ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]ChatMessage, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+chatMessageColumns+` FROM (
-		SELECT * FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = coalesce(nullif($3::bigint, 0), `+currentConversation+`)
+		SELECT * FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = coalesce(nullif($3::bigint, 0), `+CurrentConversationSQL+`)
 		ORDER BY id DESC LIMIT $4) newest ORDER BY id`,
 		repository, login, conversation, limit)
 	if err != nil {

@@ -132,7 +132,7 @@ func (p *Poker) Pass(ctx context.Context) error {
 					return err
 				}
 			}
-			if e.Kind == kernel.EventPullRequestMerged && !kernel.Final(t.Status) && endsMerged(t, tree) {
+			if e.Kind == kernel.EventPullRequestMerged && !kernel.Final(t.Status) && EndsMerged(t, tree) {
 				// Finish lands the card in merged after its cleanup: a pass
 				// reading the merge first finds it on its way there
 				t.Status = "merged"
@@ -288,7 +288,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 			// an ask whose row stores no why says its question where it fits
 			why = q
 		}
-		suggested := suggestion(e.Detail, offersOf(e.Detail["offers"]))
+		suggested := Suggestion(e.Detail, OffersOf(e.Detail["offers"]))
 		switch e.Detail["case_kind"] {
 		case string(CasePlanCriteria), string(CasePlanQuestion), string(CasePlanConfirmation):
 			// the face of a request's case says the request's ask
@@ -502,12 +502,12 @@ func RoutineDecider(routine string, n int, schedule string) string {
 // offers no press.
 func mergePoke(e kernel.Event, t kernel.Task) (ask, why, suggested string, choices []string) {
 	c := Case{TaskID: e.TaskID, Repository: e.Repository, Status: CaseAtHuman, Kind: CaseMergeApproval, Facts: e.Detail}
-	if open := factStrings(c, "open"); len(open) > 0 {
+	if open := FactStrings(c, "open"); len(open) > 0 {
 		c = OnPromise(c, PromiseFact{ID: open[0], Kind: CriterionHuman})
 		face := FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: t})
 		return face.Ask, face.Why, "", nil
 	}
-	offers := offersOf(e.Detail["offers"])
+	offers := OffersOf(e.Detail["offers"])
 	for _, o := range offers {
 		if o.Value == ActApproveMerge || o.Value == ActRerunChecks {
 			choices = []string{o.Label}
@@ -515,7 +515,7 @@ func mergePoke(e kernel.Event, t kernel.Task) (ask, why, suggested string, choic
 	}
 	ask, _ = e.Detail["ask"].(string)
 	why, _ = e.Detail["why"].(string)
-	return ask, why, suggestion(e.Detail, offers), choices
+	return ask, why, Suggestion(e.Detail, offers), choices
 }
 
 // inboxName is how the inbox names e's card (CardName), "A card" for a
@@ -552,7 +552,7 @@ func (s *messengerStore) PokeEvents(ctx context.Context, limit int) ([]kernel.Ev
 		return nil, err
 	}
 	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events WHERE id > (SELECT event_id FROM chat_poke_cursor)
-		AND kind = ANY($1) ORDER BY id LIMIT $2`, pokeKinds, limit)
+		AND kind = ANY($1) ORDER BY id LIMIT $2`, PokeKinds, limit)
 }
 
 // bumpRepeat counts m as a repeat on the newest poke row about its card

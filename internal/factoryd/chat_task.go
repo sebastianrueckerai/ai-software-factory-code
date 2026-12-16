@@ -60,10 +60,10 @@ func (s *storeBase) EnsureChatTask(ctx context.Context, name, repository string,
 	return got, err
 }
 
-// currentConversation is the current conversation of login $2 on
+// CurrentConversationSQL is the current conversation of login $2 on
 // repository $1: the thread they opened last; with none, one past their
 // highest (1 before their first).
-const currentConversation = `coalesce(
+const CurrentConversationSQL = `coalesce(
 	(SELECT conversation FROM chat_conversations WHERE repository = $1 AND login = $2 AND current),
 	(SELECT max(conversation) + 1 FROM chat_conversations WHERE repository = $1 AND login = $2), 1)`
 
