@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -136,6 +137,54 @@ func AgentDocDirect(ctx context.Context, id, gwURL string, v policy.Version, hc 
 	}
 	return nil, fmt.Errorf("agentdoc: unknown factoryd agent %q", id)
 }
+
+// agentDocEngine is the engine a capture runs one step on, built through
+// NewRunner: store, kube and m are the clients the step reads, the others
+// answer nothing and its timeline keeps nothing.
+func agentDocEngine(v policy.Version, store Store, k kube.Kube, m *SupervisorModel, workerPort int) (*Runner, error) {
+	if m == nil {
+		m = &SupervisorModel{}
+	}
+	return NewRunner(RunnerConfig{
+		AgentNamespacePrefix: "factory-agents-",
+		WorkerImage:          "agentdoc",
+		RegistryHost:         "agentdoc.invalid",
+		GatewayURL:           "http://agentdoc.invalid",
+		GitBaseURL:           "http://agentdoc.invalid",
+		WorkerPort:           workerPort,
+		Models:               ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big},
+		AnswerTokens:         2048,
+		HeadroomTokens:       16384,
+		EgressCanary:         "canary.invalid:443",
+		EgressDirectIP:       "192.0.2.1:443",
+		Supervisor:           SupervisorConfig{RepetitionEvents: 24},
+		Leases:               agentDocLeases{},
+		Gates:                &GateWatch{},
+		Policy:               func() policy.Version { return v },
+		PolicyVersion:        func(_ context.Context, id int64) (policy.Version, bool, error) { return v, id == v.ID, nil },
+		Workflows:            agentDocWorkflows{},
+		LastFailure:          func(context.Context, string, string) (string, error) { return "", nil },
+		Timeline:             &Timeline{Objects: agentDocObjects{}},
+	}, store, k, nil, nil, nil, m)
+}
+
+// agentDocLeases holds no server.
+type agentDocLeases struct{}
+
+func (agentDocLeases) LiveAddresses(context.Context) (map[string][]string, error) { return nil, nil }
+func (agentDocLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, error) {
+	return nil, nil
+}
+
+// agentDocWorkflows starts no workflow: a capture that reaches one fails.
+type agentDocWorkflows struct{ Workflows }
+
+// agentDocObjects keeps nothing: every read finds no object.
+type agentDocObjects struct{}
+
+func (agentDocObjects) Put(context.Context, string, []byte) error   { return nil }
+func (agentDocObjects) Get(context.Context, string) ([]byte, error) { return nil, nil }
+func (agentDocObjects) Delete(context.Context, string) error        { return nil }
 
 // agentDocModel is the supervisor client as production wires it
 // (cmd/factoryd supervisorModel): the same budget, so max_tokens on the
@@ -260,7 +309,11 @@ func agentDocCheckin(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	}
 	spans = append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.momentAnswerTool", Kind: agentdoc.KindBuilder,
 		Place: agentdoc.PlaceTools, Text: string(answerTool)})
-	(assemble(&runnerBase{})).runCheckin(ctx, agentDocTask, alias, ask, parent,
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, nil, 1)
+	if err != nil {
+		return nil, err
+	}
+	r.runCheckin(ctx, agentDocTask, alias, ask, parent,
 		&checkinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
 	return spans, nil
 }
@@ -394,7 +447,11 @@ func agentDocJudgement(ctx context.Context, gwURL string, v policy.Version, hc *
 	if err != nil {
 		return nil, err
 	}
-	results, err := (assemble(&runnerBase{supervisor: m})).callAll(ctx, agentDocTask, alias, v.Document.Limits.SupervisorTimeout, time.Time{}, []reviewCall{call})
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
+	if err != nil {
+		return nil, err
+	}
+	results, err := r.callAll(ctx, agentDocTask, alias, v.Document.Limits.SupervisorTimeout, time.Time{}, []reviewCall{call})
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +499,10 @@ func agentDocHoldout(ctx context.Context, gwURL string, v policy.Version, hc *ht
 		return nil, err
 	}
 	p, reverts := agentDocPlan(), []string{"a past fixture failure"}
-	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := r.proposeHoldouts(ctx, agentDocCard(), 1, p, alias, reverts); err != nil {
 		return nil, err
 	}
@@ -480,7 +540,10 @@ func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, 
 		State: ProofStored, Path: "proofs/h1/h1_test.go", Suite: "./proofs/h1", Name: "TestH1", Code: "package h1",
 		Result: proofMissing, Output: "undefined: keys.Log", Flag: ProofFlagUnrunnable}}
 	p.Outline = []string{"round 2: the log of skipped rows"}
-	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := r.askJudgment(ctx, agentDocCard(), p, rows, alias); err != nil {
 		return nil, err
 	}
@@ -507,7 +570,10 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		return nil, err
 	}
 	const answer = "The counter skips rows when the batch is empty, and the log shows count=0 for batch 7."
-	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
+	if err != nil {
+		return nil, err
+	}
 	restoreTag := worker.RandomTag
 	worker.RandomTag = func() string { return agentDocAnswerTag }
 	_, err = r.ScreenAnswer(ctx, agentDocTask, answer, "", 0, 0)
@@ -540,7 +606,10 @@ func agentDocTrack(ctx context.Context, gwURL string, v policy.Version, hc *http
 		return nil, err
 	}
 	card := agentDocCard()
-	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := r.trackDecision(ctx, card, nil); err != nil {
 		return nil, err
 	}
@@ -565,7 +634,10 @@ func agentDocThinIssue(ctx context.Context, gwURL string, v policy.Version, hc *
 		return nil, err
 	}
 	card := agentDocCard()
-	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := r.thinIssue(ctx, card); err != nil {
 		return nil, err
 	}
@@ -588,7 +660,10 @@ func agentDocTextFact(ctx context.Context, gwURL string, v policy.Version, hc *h
 		return nil, err
 	}
 	card := agentDocCard()
-	r := assemble(&runnerBase{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
+	if err != nil {
+		return nil, err
+	}
 	const text = "Can you file a card for the export?"
 	if _, err := r.TextFact(ctx, card.ID, id, text); err != nil {
 		return nil, err
@@ -700,7 +775,10 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 		FindingTexts: map[string]string{agentDocFinding: "New returns 1 where the counter needs the skipped rows counted"},
 		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4},
 		PoolLeft:     policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}}
-	r := assemble(&runnerBase{Scrub: redact.New(), cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, nil, 1)
+	if err != nil {
+		return nil, err
+	}
 	digest := DigestText(r.Scrub, agentDocLife(), nil)
 	out := r.rung1Converse(ctx, &checkinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocTask, agentDocCard(), c, f, digest, nil, agentDocPodTools{})
 	if out.Answer == nil {
@@ -813,8 +891,10 @@ func agentDocSessionTool(ctx context.Context, v policy.Version, door func(*Runne
 		w.Write(file) // #nosec G104 -- the capture's own reader, and a short write fails the call it serves
 	}))
 	defer worker.Close()
-	r := assemble(&runnerBase{store: agentDocCardStore{}, kube: agentDocPod{},
-		cfg: RunnerConfig{WorkerPort: worker.Listener.Addr().(*net.TCPAddr).Port, Policy: func() policy.Version { return v }}})
+	r, err := agentDocEngine(v, agentDocCardStore{}, agentDocPod{}, nil, worker.Listener.Addr().(*net.TCPAddr).Port)
+	if err != nil {
+		return err
+	}
 	rec := httptest.NewRecorder()
 	door(r)(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
@@ -876,7 +956,11 @@ func agentDocFollow(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	if err != nil {
 		return nil, err
 	}
-	r := assemble(&runnerBase{store: agentDocCardStore{}, Routines: agentDocRoutines{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}})
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
+	if err != nil {
+		return nil, err
+	}
+	r.Routines = agentDocRoutines{}
 	if err := r.followModelAnswers(ctx, FollowMoveInput{Project: "fixture"}); err != nil {
 		return nil, err
 	}
@@ -954,7 +1038,11 @@ func AgentDocDirectMoment(ctx context.Context, id, moment string, v policy.Versi
 		Place: agentdoc.PlaceTools, Text: string(answerTool)})
 	g := agentdoc.NewGateway(AgentDocDirectAnswer(id))
 	defer g.Close()
-	(assemble(&runnerBase{})).runCheckin(ctx, agentDocTask, alias, ask, parent,
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, nil, 1)
+	if err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	r.runCheckin(ctx, agentDocTask, alias, ask, parent,
 		&checkinGateway{URL: g.URL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
 	recs := g.Bodies()
 	if len(recs) != 1 {

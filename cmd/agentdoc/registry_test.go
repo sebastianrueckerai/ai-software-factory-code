@@ -225,7 +225,7 @@ func (s *stackRecorder) walkNames(fn string) []string {
 // whose steps all name a model alias.
 var captureVersion = policy.Version{Commit: "fixture", Tree: policy.Tree{Document: policy.Document{Version: 1,
 	Classes: map[string]policy.Class{"coder": {ReviewModel: "big", SupervisorModel: "big", AuditModel: "big", CheckinModel: "big", VisionModel: "vision"}},
-	Limits:  policy.Limits{SupervisorTimeout: 10 * time.Second}}}}
+	Limits:  policy.Limits{SupervisorTimeout: 10 * time.Second, AgentTime: time.Hour}}}}
 
 // stackOf runs a's capture against the fake gateway and answers every
 // function its model call ran through.
