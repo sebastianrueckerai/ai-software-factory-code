@@ -164,7 +164,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	f := &forge.Forgejo{BaseURL: fake.URL, BotUser: fake.BotUser, BotPassword: fake.BotPassword, HTTP: client}
 	r.Imager = &upkeep.Imager{
 		Forgejo:    f,
-		Config:     &factoryd.ForgejoConfig{Forgejo: f, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"},
+		Config:     &forge.ConfigTree{Forgejo: f, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"},
 		Policy:     r.version,
 		Store:      store,
 		Registry:   &registry.Registry{BaseURL: reg.URL, HTTP: client, User: "puller", Password: "pull-pw"},

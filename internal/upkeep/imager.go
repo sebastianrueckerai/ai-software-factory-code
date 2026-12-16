@@ -73,7 +73,7 @@ type Imager struct {
 	Forgejo *forge.Forgejo
 	// Config reads the configuration tree: main, and a pull request's base
 	// and head.
-	Config *factoryd.ForgejoConfig
+	Config *forge.ConfigTree
 	// Policy is the version in force.
 	Policy func() policy.Version
 	Store  ImageStore
@@ -98,7 +98,7 @@ type Imager struct {
 	Timeline  *factoryd.Timeline
 	// OpenBao holds the Forgejo site admin's login at AdminSecret, which
 	// deletes the store's builds no pin keeps.
-	OpenBao factoryd.SecretReader
+	OpenBao forge.SecretReader
 
 	mu       sync.Mutex
 	verified map[string]time.Time // when repository@digest verified
@@ -245,7 +245,7 @@ func (i *Imager) retain(ctx context.Context, v policy.Version, desired map[strin
 		}
 		if a.User == "" {
 			var err error
-			if a, err = factoryd.AdminAuth(ctx, i.OpenBao); err != nil {
+			if a, err = forge.AdminLogin(ctx, i.OpenBao); err != nil {
 				return false, err
 			}
 		}

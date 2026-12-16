@@ -75,8 +75,8 @@ type Remover struct {
 	Forgejo *forge.Forgejo
 	Kube    RemovalKube
 	Store   RemovalStore
-	// OpenBao holds the Forgejo site admin's login at AdminSecret.
-	OpenBao SecretReader
+	// OpenBao holds the Forgejo site admin's login at forge.AdminSecret.
+	OpenBao forge.SecretReader
 	// LiteLLM deletes the project's tasks' keys; nil deletes none.
 	LiteLLM LiteLLMKeyDeleter
 	// ProjectsUser is factory-projects, the owner of every project
@@ -132,7 +132,7 @@ func (rem *Remover) Remove(ctx context.Context, name string, dry bool) ([]string
 	}
 	var a forge.AdminAuth
 	if !dry {
-		if a, err = AdminAuth(ctx, rem.OpenBao); err != nil {
+		if a, err = forge.AdminLogin(ctx, rem.OpenBao); err != nil {
 			run.fail("the Forgejo admin's login", err)
 			return run.lines, errors.Join(run.errs...)
 		}

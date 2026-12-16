@@ -78,15 +78,15 @@ type Registrar struct {
 	// HostKey scans Forgejo's SSH host key from inside the cluster;
 	// nil: no FACTORY_SSH_HOST_KEY.
 	HostKey func(ctx context.Context) (string, error)
-	// OpenBao holds the Forgejo site admin's login at AdminSecret.
-	OpenBao SecretReader
+	// OpenBao holds the Forgejo site admin's login at forge.AdminSecret.
+	OpenBao forge.SecretReader
 	// Mirrors are the projects' GitHub mirror rows, whose state each poll
 	// reads from Forgejo; nil reads none.
 	Mirrors MirrorStore
 	// Infra is the configuration's repository, where the console files a
 	// project: each poll reads there the pull request a waiting import row
 	// records; nil reads none.
-	Infra *ForgejoConfig
+	Infra *forge.ConfigTree
 	// Tasks files a card for a pull request factoryd opened outside any
 	// card's workflow (roadmap 187): a Sync from GitHub gets one through
 	// FileFactoryPRTask; nil files none. Workflows starts its workflow
@@ -136,15 +136,6 @@ type Registrar struct {
 	copying sync.Map
 	copies  sync.WaitGroup
 }
-
-// SecretReader reads a kv-v2 secret's fields (openbao.Client).
-type SecretReader interface {
-	KV(ctx context.Context, path string) (map[string]string, error)
-}
-
-// AdminSecret is the kv-v2 secret with the Forgejo site admin's username
-// and password, seeded by infra's seed-secrets.sh.
-const AdminSecret = "factory/forgejo-admin" // #nosec G101 -- a secret's path, not a credential value
 
 // Project objects' fixed names.
 const (
@@ -1302,7 +1293,7 @@ func (r *Registrar) Register(ctx context.Context, name string, rotate bool) (ker
 // each limited to the repository. A token p already has is kept unless
 // rotate.
 func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) error {
-	a, err := AdminAuth(ctx, r.OpenBao)
+	a, err := forge.AdminLogin(ctx, r.OpenBao)
 	if err != nil {
 		return err
 	}
@@ -1572,23 +1563,6 @@ func (r *Registrar) imported(ctx context.Context, name string, m Mirror) (kube.C
 	now := time.Now()
 	return kube.Change("imported from " + m.Remote), errors.Join(r.Mirrors.SetMirrorToken(ctx, name, MirrorImport, ""),
 		r.Mirrors.SetMirrorState(ctx, name, MirrorImport, "imported "+kernel.Moment{At: now, Layout: kernel.LayoutStamp}.Words(), "", now))
-}
-
-// AdminAuth reads the site admin's login from OpenBao; the caller holds it
-// for one run and never logs it.
-func AdminAuth(ctx context.Context, openBao SecretReader) (forge.AdminAuth, error) {
-	if openBao == nil {
-		return forge.AdminAuth{}, errors.New("the Forgejo admin's login: no OpenBao client")
-	}
-	kv, err := openBao.KV(ctx, AdminSecret)
-	if err != nil {
-		return forge.AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %w", err)
-	}
-	a := forge.AdminAuth{User: kv["username"], Password: kv["password"]}
-	if a.User == "" || a.Password == "" {
-		return forge.AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %s lacks username or password", AdminSecret)
-	}
-	return a, nil
 }
 
 func (r *Registrar) stored(ctx context.Context, name string) (kernel.Project, error) {

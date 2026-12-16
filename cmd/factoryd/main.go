@@ -129,7 +129,7 @@ func main() {
 	timeline := &factoryd.Timeline{Objects: objects, Metrics: meters, Events: store, Store: store}
 	configAlarm := &factoryd.ConfigAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Metrics: meters, Timeline: timeline}
 	// a ladder model outside the coder class would be refused mid-task
-	configSource := &factoryd.ForgejoConfig{Forgejo: forgejo, Token: forgejo.Seeded[policy.SecretConfig], Repo: configRepo, Branch: "main", Dir: configDir}
+	configSource := &forge.ConfigTree{Forgejo: forgejo, Token: forgejo.Seeded[policy.SecretConfig], Repo: configRepo, Branch: "main", Dir: configDir}
 	policyLoader := &factoryd.PolicyLoader{
 		Source: configSource,
 		Store:  store, LadderModels: ladder.Aliases(), Rejected: configAlarm.Raise, Loaded: configAlarm.Resolve,

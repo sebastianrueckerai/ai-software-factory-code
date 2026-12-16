@@ -94,7 +94,7 @@ func policyFixture(t *testing.T) map[string][]byte {
 type policyRig struct {
 	forge *forgetest.Forgejo
 	fj    *forge.Forgejo
-	src   *factoryd.ForgejoConfig
+	src   *forge.ConfigTree
 	store *factoryd.PGStore
 	down  *atomic.Bool
 }
@@ -102,14 +102,14 @@ type policyRig struct {
 func newPolicyRig(t *testing.T) *policyRig {
 	t.Helper()
 	store := factorydtest.Store(t, "projects")
-	forge, fj := newForge(t)
-	forge.AddUser("sf", "sf-pw")
-	forge.AddUser("config-reader", "reader-pw")
-	forge.AddToken("cfg-tok", "config-reader")
-	forge.AddRepo(policyInfraRepo, map[string]string{"README.md": "infra\n", "k8s/app.yaml": "kind: Deployment\n"})
-	forge.Grant(policyInfraRepo, "config-reader", "read")
-	forge.Grant(policyInfraRepo, forge.BotUser, "write")
-	target, err := url.Parse(forge.URL)
+	fake, fj := newForge(t)
+	fake.AddUser("sf", "sf-pw")
+	fake.AddUser("config-reader", "reader-pw")
+	fake.AddToken("cfg-tok", "config-reader")
+	fake.AddRepo(policyInfraRepo, map[string]string{"README.md": "infra\n", "k8s/app.yaml": "kind: Deployment\n"})
+	fake.Grant(policyInfraRepo, "config-reader", "read")
+	fake.Grant(policyInfraRepo, fake.BotUser, "write")
+	target, err := url.Parse(fake.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,8 +124,8 @@ func newPolicyRig(t *testing.T) *policyRig {
 	t.Cleanup(proxy.Close)
 	front := *fj
 	front.BaseURL = proxy.URL
-	return &policyRig{forge: forge, fj: &front, store: store, down: down,
-		src: &factoryd.ForgejoConfig{Forgejo: &front, Token: "cfg-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"}}
+	return &policyRig{forge: fake, fj: &front, store: store, down: down,
+		src: &forge.ConfigTree{Forgejo: &front, Token: "cfg-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"}}
 }
 
 // push commits files under factory/ on main and answers the commit.

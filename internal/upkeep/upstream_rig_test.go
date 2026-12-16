@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -32,7 +31,7 @@ const (
 type upstreamBao struct{ kv map[string]string }
 
 func (b upstreamBao) KV(_ context.Context, path string) (map[string]string, error) {
-	if path != factoryd.AdminSecret {
+	if path != forge.AdminSecret {
 		return nil, errors.New("no secret " + path)
 	}
 	return b.kv, nil

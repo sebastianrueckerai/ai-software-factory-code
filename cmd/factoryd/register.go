@@ -53,19 +53,19 @@ func registerProject(ctx context.Context, args []string, stdout io.Writer, reg *
 // checkProject is the new-project button's judgement: the tree at infra's
 // head with projects/<name>.yaml added, judged as the loader will
 // (factoryd.CheckProjectFile); a refusal is its lines.
-func checkProject(ctx context.Context, src factoryd.ConfigSource, name string, file []byte, ladder []string) ([]string, error) {
+func checkProject(ctx context.Context, src forge.ConfigSource, name string, file []byte, ladder []string) ([]string, error) {
 	return atHead(ctx, src, func(files map[string][]byte) error { return factoryd.CheckProjectFile(files, name, file, ladder) })
 }
 
 // checkChange is the judgement of a change of a project's file: the tree
 // at infra's head with changes made, judged as the loader will
 // (factoryd.CheckChange); a refusal is its lines.
-func checkChange(ctx context.Context, src factoryd.ConfigSource, changes map[string][]byte, ladder []string) ([]string, error) {
+func checkChange(ctx context.Context, src forge.ConfigSource, changes map[string][]byte, ladder []string) ([]string, error) {
 	return atHead(ctx, src, func(files map[string][]byte) error { return factoryd.CheckChange(files, changes, ladder) })
 }
 
 // atHead judges the tree at infra's head; a refusal is its lines.
-func atHead(ctx context.Context, src factoryd.ConfigSource, judge func(files map[string][]byte) error) ([]string, error) {
+func atHead(ctx context.Context, src forge.ConfigSource, judge func(files map[string][]byte) error) ([]string, error) {
 	head, err := src.Head(ctx)
 	if err != nil {
 		return nil, err

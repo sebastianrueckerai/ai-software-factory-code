@@ -22,7 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// registerKV is OpenBao's KV: the Forgejo admin's login at factoryd.AdminSecret.
+// registerKV is OpenBao's KV: the Forgejo admin's login at forge.AdminSecret.
 type registerKV struct {
 	mu    sync.Mutex
 	data  map[string]string
@@ -33,7 +33,7 @@ func (k *registerKV) KV(_ context.Context, path string) (map[string]string, erro
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.reads++
-	if path != factoryd.AdminSecret {
+	if path != forge.AdminSecret {
 		return nil, fmt.Errorf("no secret at %s", path)
 	}
 	return maps.Clone(k.data), nil

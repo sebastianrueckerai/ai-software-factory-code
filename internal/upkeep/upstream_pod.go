@@ -189,7 +189,7 @@ type UpstreamPod struct {
 	// Forgejo mints and revokes the run's token; OpenBao holds the site
 	// admin's login that does it, which never leaves factoryd.
 	Forgejo *forge.Forgejo
-	OpenBao factoryd.SecretReader
+	OpenBao forge.SecretReader
 	// Namespace is factoryd's own, whose pull secret the pod's namespace
 	// copies.
 	Namespace  string
@@ -233,7 +233,7 @@ func upstreamEnv(storeHost string) []any {
 // its last log lines, scrubbed.
 func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]string, error) {
 	findings := unadmittedLines(files)
-	admin, err := factoryd.AdminAuth(ctx, u.OpenBao)
+	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err == nil {
 		err = u.ensureUser(ctx, admin)
 	}
@@ -305,7 +305,7 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs kernel.Repo, urlO
 	if err != nil {
 		return agentdoc.Result{}, err
 	}
-	admin, err := factoryd.AdminAuth(ctx, u.OpenBao)
+	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err != nil {
 		return agentdoc.Result{}, u.scrubbed(err, "")
 	}
@@ -596,7 +596,7 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 	u.sweepMu.Unlock()
 	if due {
 		var err error
-		if admin, err = factoryd.AdminAuth(ctx, u.OpenBao); err != nil {
+		if admin, err = forge.AdminLogin(ctx, u.OpenBao); err != nil {
 			log.Printf("upstream copy: list the runs' tokens: %v", err)
 			due = false
 		}

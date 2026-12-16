@@ -75,7 +75,7 @@ func newSchemaWorld(t *testing.T, change func(main map[string]string)) *schemaWo
 	w.aside = f.Commit(schemaCode, "side", "aside", map[string]string{"s": "1\n"})
 	w.mine = f.Commit(schemaCode, "main", "mine", map[string]string{"b": "1\n"})
 	w.newer = f.Commit(schemaCode, "main", "newer", map[string]string{"c": "1\n"})
-	config := &factoryd.ForgejoConfig{Forgejo: client, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"}
+	config := &forge.ConfigTree{Forgejo: client, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"}
 	w.copier = &factoryd.SchemaCopier{Forgejo: client, Config: config, Build: schemaBuild, Commit: w.mine, Code: kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}}
 	return w
 }

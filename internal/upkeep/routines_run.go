@@ -286,7 +286,7 @@ func (r *Jobs) agentdocPass(ctx context.Context, p kernel.Project, rt policy.Rou
 		files[path] = []byte(text)
 	}
 	// against the branch's head: a file it holds already is no change
-	changes, err := factoryd.FileChanges(ctx, f, docs, branch, files, res.Gone)
+	changes, err := f.FileChanges(ctx, docs, branch, files, res.Gone)
 	if err != nil || len(changes) == 0 {
 		return 0, "", err
 	}

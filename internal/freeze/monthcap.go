@@ -54,7 +54,7 @@ type MonthAlarm struct {
 	// Repo holds the tree in directory Dir, read through Config.
 	Repo    kernel.Repo
 	Dir     string
-	Config  *factoryd.ForgejoConfig
+	Config  *forge.ConfigTree
 	Current func() policy.Version
 	// Timeline records the card's card_created; nil records none.
 	Timeline *factoryd.Timeline

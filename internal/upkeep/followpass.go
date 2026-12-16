@@ -401,7 +401,7 @@ func (r *Jobs) startMove(ctx context.Context, p kernel.Project, rt policy.Routin
 		if err := r.Forgejo.SyncFork(ctx, fork); err != nil {
 			return in, err
 		}
-		changes, err := factoryd.FileChanges(ctx, r.Forgejo, fork, kernel.MainBranch, res.Changes, nil)
+		changes, err := r.Forgejo.FileChanges(ctx, fork, kernel.MainBranch, res.Changes, nil)
 		if err != nil {
 			return in, err
 		}

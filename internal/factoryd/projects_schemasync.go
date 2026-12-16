@@ -31,9 +31,9 @@ const schemaBranchPrefix = "factory/schema-"
 // through FileFactoryPRTask (roadmap 187), so the chat, the board and the
 // merge rule cover it; an approver merges through that card.
 type SchemaCopier struct {
-	Forgejo *forge.Forgejo // the bot
-	Config  *ForgejoConfig // reads main's tree
-	Build   string         // the build id, 12 hex
+	Forgejo *forge.Forgejo    // the bot
+	Config  *forge.ConfigTree // reads main's tree
+	Build   string            // the build id, 12 hex
 	// Commit is the code commit this build's images come from, which the
 	// roll writes into factoryd's Deployment; Code is the repository whose
 	// history orders it against the commit main's copies name.
@@ -453,7 +453,7 @@ func (c *SchemaCopier) cut(ctx context.Context, fork kernel.Repo, branch, title 
 	if err := c.Forgejo.SyncFork(ctx, fork); err != nil {
 		return err
 	}
-	changes, err := FileChanges(ctx, c.Forgejo, fork, "main", want, nil)
+	changes, err := c.Forgejo.FileChanges(ctx, fork, "main", want, nil)
 	if err != nil {
 		return err
 	}
