@@ -11,11 +11,9 @@
 # which a package may embed or a test may read by its path: any non-Go file
 # in the diff selects the whole suite, as does any surprise in the walk.
 # Fail open to more testing, never less. Two exceptions. A diff confined
-# to k8s/ selects the packages whose tests read k8s/: a test file that
-# opens it by a path relative to its package ("../../k8s/..."), and the
-# tests that import a test-support package (a directory named *test) that
-# names it ("k8s"); a roll cut from a green main need not re-run the whole
-# suite for a manifest tweak. A diff of nothing
+# to k8s/ selects the packages with a test file that opens it by a path
+# relative to its package ("../../k8s/..."); a roll cut from a green main
+# need not re-run the whole suite for a manifest tweak. A diff of nothing
 # but README.md, CLAUDE.md, SECURITY.md or internal/console/AGENTS.md
 # prints no package: no package embeds one and no test reads one by its
 # path, and the whole suite outlasts the check tool's limit. bash check
@@ -35,27 +33,12 @@ echo "$changed" >&2
 # grep reads a here-string, not a pipe: a grep that stops at its first match
 # would fail the pipe's writer under pipefail, and ! would take that for no
 # match
-# dependents prints the packages whose tests build with one of the
-# packages $1 names
-dependents() {
-  go list -test -f '{{.ImportPath}} {{join .Deps " "}}' ./... 2>/dev/null |
-    awk -v changed="$1" '
-      BEGIN { n = split(changed, c, " "); for (i = 1; i <= n; i++) want[c[i]] = 1 }
-      $1 ~ /\.test$/ {
-        p = substr($1, 1, length($1) - 5)
-        for (i = 2; i <= NF; i++) if ($i in want) { print p; break }
-      }
-      END { for (p in want) print p }
-    ' | sort -u
-}
 if ! grep -qv '^k8s/' <<<"$changed"; then
   # git grep exits 1 when nothing matches
   readers=$({ git grep --untracked -lE '"(\.\./)+k8s/' -- '*_test.go' || [ $? -eq 1 ]; } | xargs -r -n1 dirname | sort -u | sed 's|^|./|') ||
     full "cannot find the tests that read k8s/"
-  support=$({ git grep --untracked -lF '"k8s"' -- '*test/*.go' ':!*_test.go' || [ $? -eq 1 ]; } | xargs -r -n1 dirname | sort -u | sed 's|^|./|') ||
-    full "cannot find the test support that reads k8s/"
   # shellcheck disable=SC2086
-  pkgs=$({ [ -z "$readers" ] || go list $readers; [ -z "$support" ] || dependents "$(go list $support | paste -sd' ')"; } | sort -u | paste -sd' ') ||
+  pkgs=$([ -z "$readers" ] || go list $readers | paste -sd' ') ||
     full "go list failed on a package that reads k8s/"
   echo "a diff confined to k8s/: the packages whose tests read it: ${pkgs:-none}" >&2
   [ -z "$pkgs" ] || echo "$pkgs"
@@ -71,7 +54,17 @@ for d in "${dirs[@]}"; do
   compgen -G "$d/*.go" >/dev/null || full "$d holds no Go files"
 done
 changed_pkgs=$(go list "${dirs[@]/#/.\/}" 2>/dev/null) || full "go list failed on a changed directory"
-pkgs=$(dependents "$changed_pkgs") || pkgs=""
+pkgs=$(
+  go list -test -f '{{.ImportPath}} {{join .Deps " "}}' ./... 2>/dev/null |
+    awk -v changed="$changed_pkgs" '
+      BEGIN { n = split(changed, c, " "); for (i = 1; i <= n; i++) want[c[i]] = 1 }
+      $1 ~ /\.test$/ {
+        p = substr($1, 1, length($1) - 5)
+        for (i = 2; i <= NF; i++) if ($i in want) { print p; break }
+      }
+      END { for (p in want) print p }
+    ' | sort -u
+) || pkgs=""
 [ -n "$pkgs" ] || full "the walk named no package"
 pkgs=$(printf '%s\n' "$pkgs" | paste -sd' ')
 echo "packages to test: $pkgs" >&2

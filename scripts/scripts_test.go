@@ -99,19 +99,15 @@ func TestAffectedPackages(t *testing.T) {
 		"a diff confined to k8s/": {func(t *testing.T, dir string) {
 			// split, so that this file reads as no reader of k8s/ itself
 			write(t, dir, map[string]string{
-				"d/d_test.go":   "package d\n\nconst manifest = \"../" + "k8s/probe.yaml\"\n",
-				"kubetest/k.go": "package kubetest\n\nconst dir = \"k8s\"\n",
-				"b/b_test.go":   "package b\n\nimport _ \"example.com/m/kubetest\"\n",
-				"c/c_test.go":   "package c\n\nconst other = \"k8s/probe.yaml\"\n",
-				"a/a_test.go":   "package a\n\nconst notes = \"../docs/k8s/probe.yaml\"\n",
-				"e/e.go":        "package e\n\nconst dir = \"k8s\"\n",
-				"e/e_test.go":   "package e\n",
+				"d/d_test.go": "package d\n\nconst manifest = \"../" + "k8s/probe.yaml\"\n",
+				"c/c_test.go": "package c\n\nconst other = \"k8s/probe.yaml\"\n",
+				"a/a_test.go": "package a\n\nconst notes = \"../docs/k8s/probe.yaml\"\n",
 			})
 			git(t, dir, "add", "-A")
 			git(t, dir, "commit", "-q", "-m", "readers")
 			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n"})
-		}, "example.com/m/b example.com/m/d example.com/m/kubetest\n"},
+		}, "example.com/m/d\n"},
 		"a diff confined to k8s/ that no test reads": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n"})
 		}, ""},
@@ -544,15 +540,13 @@ func alive(pid int) bool {
 }
 
 // A run killed outright, as a tool's timeout kills its process group,
-// skips its trap: its servers run on and its directory stays. The next run
-// ends them all, and leaves a run still going alone.
+// skips its trap: its server runs on and its directory stays. The next run
+// ends both, and leaves a run still going alone.
 func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	// the script's PATH: its PostgreSQL 17 first
 	t.Setenv("PATH", "/usr/lib/postgresql/17/bin:"+os.Getenv("PATH"))
-	for _, tool := range []string{"initdb", "etcd", "kube-apiserver"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Fatalf("no %s on PATH: run `scripts/pg-test.sh go test ./scripts`", tool)
-		}
+	if _, err := exec.LookPath("initdb"); err != nil {
+		t.Fatal("no initdb on PATH: run `scripts/pg-test.sh go test ./scripts`")
 	}
 	base, err := os.MkdirTemp("", "pgt")
 	if err != nil {
@@ -583,18 +577,6 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	if err != nil || !alive(server) {
 		t.Fatalf("the killed run's server %q is not running: %v", pidFile, err)
 	}
-	servers := []int{server}
-	for _, f := range []string{"etcd.pid", "apiserver.pid"} {
-		raw, err := os.ReadFile(filepath.Join(left[0], "kube", f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-		if err != nil || !alive(pid) {
-			t.Fatalf("the killed run's %s %q is not running: %v", f, raw, err)
-		}
-		servers = append(servers, pid)
-	}
 
 	live, stdin := pgRun(t, base, "echo up; read line || true")
 	next := exec.Command("bash", "pg-test.sh", "true")
@@ -602,10 +584,8 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	if out, err := next.CombinedOutput(); err != nil {
 		t.Fatalf("the next run: %v\n%s", err, out)
 	}
-	for _, pid := range servers {
-		if alive(pid) {
-			t.Errorf("the killed run's server %d still runs after the next run", pid)
-		}
+	if alive(server) {
+		t.Errorf("the killed run's server %d still runs after the next run", server)
 	}
 	if dirs := pgDirs(t, base); len(dirs) != 1 || !strings.HasPrefix(filepath.Base(dirs[0]), fmt.Sprintf("pg-test.%d.", live.Process.Pid)) {
 		t.Errorf("directories after the next run = %v, want the live run's pg-test.%d.* alone", dirs, live.Process.Pid)

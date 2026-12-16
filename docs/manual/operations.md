@@ -86,17 +86,8 @@ tests of the whole suite, because such a pull request changes a file
 that is no Go file. The job `check` of such a pull request takes about
 twice as long as one of a pull request without a migration.
 
-`scripts/pg-test.sh` also starts a throwaway Kubernetes API server for
-the command: `kube-apiserver` on `etcd`, both from the PATH (the runner
-and sandbox images carry them at the cluster's versions), with no node and
-no controller. `internal/apiservertest` applies this tree's
-`k8s/factoryd.yaml` RBAC and admission policies there, and the API-server
-tests act as factoryd's service account and as an admin against them; a
-test run without the server fails and names the script. A developer runs
-`scripts/pg-test.sh go test ./internal/kube` with `initdb`,
-`kube-apiserver` and `etcd` on the PATH; the server adds about 2.5 seconds
-and 300 to 400 MB to a run. A pull request that changes only `k8s/` tests the
-packages whose tests read `k8s/` (`scripts/affected-packages.sh`). The
+A pull request that changes only `k8s/` tests the packages whose tests
+read `k8s/` (`scripts/affected-packages.sh`). The
 revocation test runs only with the `FACTORYD_LIVE_*` variables set
 against the live cluster. CI (`.forgejo/workflows/ci.yml`) runs on push
 to protected `main` only, not for a push under `k8s/` alone, on the
@@ -472,8 +463,7 @@ namespace label, so a restart or a second poll tick never spawns twice.
 
 The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
 node, the Go toolchain, gosec, osv-scanner for the daily scan,
-PostgreSQL 17's server, `kube-apiserver` and `etcd` for
-`scripts/pg-test.sh`, `buildctl` and `crane`,
+PostgreSQL 17's server for `scripts/pg-test.sh`, `buildctl` and `crane`,
 and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod
 in the cluster was the one exception the admission policy had to make.
