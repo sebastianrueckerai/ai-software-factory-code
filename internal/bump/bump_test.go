@@ -376,24 +376,32 @@ func TestANewerMajorOfALibraryIsNamedAndNotTaken(t *testing.T) {
 
 // A line of a part outside the cluster holds: the bump never moves it and
 // names it when its maker has newer, a newer release for a file, a newer
-// digest for an image whose tag is no version.
+// digest for an image whose tag is no version. Behind holds the lines the
+// update round moves, a bootstrap image and a file, not the held image a
+// chart pins.
 func TestAHeldLineIsNamedWithItsNewestAndNotMoved(t *testing.T) {
 	pinned, now := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
 	files := map[string]string{
-		"upstream-images.txt": "docker.io/library/debian:trixie-slim@" + pinned + " bootstrap hold\n",
+		"upstream-images.txt": "docker.io/signoz/zookeeper:3.7.2@" + pinned + " hold\ndocker.io/library/debian:trixie-slim@" + pinned + " bootstrap hold\n",
 		"upstream-files.txt":  "tofu v1.12.6 tofu_1.12.6_linux_amd64.tar.gz https://github.com/opentofu/opentofu/releases/download/v1.12.6/tofu_1.12.6_linux_amd64.tar.gz " + strings.Repeat("c", 64) + " hold\n",
 	}
 	w, _ := newWeb(map[string]answer{
+		hub + "signoz/zookeeper/tags/list?n=1000":      tagList("3.7.2", "3.8.4"),
 		hub + "library/debian/tags/list?n=1000":        tagList("trixie", "trixie-slim", "bookworm-slim"),
 		hub + "library/debian/manifests/trixie-slim":   index(now),
 		gh + "opentofu/opentofu/releases?per_page=100": releaseList("v1.14.0-beta1", "v1.13.11", "v1.12.13", "v1.12.6"),
 	})
 	changed, report := Bump(context.Background(), w, files, nil, nil)
 	want := []string{
+		"docker.io/signoz/zookeeper held at 3.7.2, newest 3.8.4",
 		"docker.io/library/debian:trixie-slim held at " + pinned + ", newest " + now,
 		"tofu held at v1.12.6, newest v1.13.11",
 	}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Held, want) {
 		t.Errorf("changed %v, moved %q, held %q; want nothing changed and held %q", changed, report.Moved, report.Held, want)
+	}
+	behind := []Move{{Group: "docker.io/library/debian:trixie-slim", From: pinned, To: now}, {Group: "tofu", From: "v1.12.6", To: "v1.13.11"}}
+	if !reflect.DeepEqual(report.Behind, behind) {
+		t.Errorf("behind %+v, want %+v", report.Behind, behind)
 	}
 }
