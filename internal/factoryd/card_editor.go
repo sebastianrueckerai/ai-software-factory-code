@@ -264,7 +264,7 @@ func (b *CardEditor) ask(ctx context.Context, c Case, t, bill kernel.Task) (Card
 		if e.Effects == nil {
 			e.Effects = map[string]string{}
 		}
-		e.Effects[o.Value] = out(byLabel[o.Label])
+		e.Effects[o.Value] = out(byLabel[b.scrub(o.Label)])
 	}
 	return e, nil
 }
