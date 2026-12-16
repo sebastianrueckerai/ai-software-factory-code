@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // notifyLevels are the levels the panel offers: off, needs-you, all.
-var notifyLevels = []string{factoryd.LevelOff, factoryd.LevelNeedsYou, factoryd.LevelAll}
+var notifyLevels = []string{messenger.LevelOff, messenger.LevelNeedsYou, messenger.LevelAll}
 
 // projectLevel is one project's row of the notifications panel: the
 // level the member set, "" for none, and the derived default.
@@ -74,9 +75,9 @@ func (c *Console) notificationsData(r *http.Request) (data map[string]any, statu
 		if !sees {
 			continue
 		}
-		def := factoryd.LevelOff
+		def := messenger.LevelOff
 		if slices.Contains(p.NotifyOrApprovers(v.ApproversOf(p.Repository)), s.user) {
-			def = factoryd.LevelNeedsYou
+			def = messenger.LevelNeedsYou
 		}
 		rows = append(rows, projectLevel{Name: p.Name, Repository: p.Repository, Level: levels[p.Repository], Default: def, Writes: writes})
 	}
@@ -128,7 +129,7 @@ func (c *Console) disconnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	venue := r.PostFormValue("venue")
-	if venue != factoryd.VenueTelegram && venue != factoryd.VenueDiscord {
+	if venue != messenger.VenueTelegram && venue != messenger.VenueDiscord {
 		http.Error(w, "Choose a messenger.", http.StatusBadRequest)
 		return
 	}

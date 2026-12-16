@@ -1,4 +1,4 @@
-package factoryd
+package messenger
 
 import (
 	"cmp"
@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -22,7 +23,7 @@ import (
 func wakeCaseIDs(asks []pendingAsk) []int64 {
 	var out []int64
 	for _, a := range asks {
-		if id, _ := ToInt(a.e.Detail["case_id"]); id != 0 && !slices.Contains(out, int64(id)) {
+		if id, _ := factoryd.ToInt(a.e.Detail["case_id"]); id != 0 && !slices.Contains(out, int64(id)) {
 			out = append(out, int64(id))
 		}
 	}
@@ -59,7 +60,7 @@ type WakeStore interface {
 	ChatWatchesFor(ctx context.Context, repository, taskID string) ([]ChatWatch, error)
 	RemoveChatWatch(ctx context.Context, repository, login, taskID string) (bool, error)
 	DeleteChatWatchesOfTask(ctx context.Context, repository, taskID string) error
-	CaseSteps(ctx context.Context, caseID int64) ([]CaseStep, error)
+	CaseSteps(ctx context.Context, caseID int64) ([]factoryd.CaseStep, error)
 	WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error)
 	WakeCursor(ctx context.Context, repository string) (int64, error)
 	SetWakeCursor(ctx context.Context, repository string, id int64) error
@@ -294,7 +295,7 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 	if len(watched) > 0 {
 		c := watched[0]
 		w.goWake(ctx, p.Repository, func(ctx context.Context) error {
-			if err := w.Start.StartWake(ctx, name, c.watch.Login, c.watch.Conversation, WakeCard, w.cardText(ctx, c.e), []string{c.e.TaskID}); err != nil {
+			if err := w.Start.StartWake(ctx, name, c.watch.Login, c.watch.Conversation, factoryd.WakeCard, w.cardText(ctx, c.e), []string{c.e.TaskID}); err != nil {
 				if errors.Is(err, ErrWakeVenueGone) {
 					log.Printf("wake %s: %v", name, err)
 					// the watch's thread is gone for good: the row goes with it,
@@ -407,7 +408,7 @@ func (w *Waker) fireTimer(ctx context.Context, name string, p policy.ProjectConf
 		cards = []string{t.TaskID}
 	}
 	w.goWake(ctx, p.Repository, func(ctx context.Context) error {
-		if err := w.Start.StartWake(ctx, name, t.Login, t.Conversation, WakeTimer, text, cards); err != nil {
+		if err := w.Start.StartWake(ctx, name, t.Login, t.Conversation, factoryd.WakeTimer, text, cards); err != nil {
 			if errors.Is(err, ErrWakeVenueGone) {
 				log.Printf("wake %s: %v", name, err)
 				// the timer's thread is gone for good: the row goes with it
@@ -477,7 +478,7 @@ func (w *Waker) fireRefill(ctx context.Context, v policy.Version, name string, p
 		return err
 	}
 	w.goWake(ctx, p.Repository, func(ctx context.Context) error {
-		if err := w.Start.StartWake(ctx, name, logins[0], conv, WakeRefill, refillText(name, below), nil); err != nil {
+		if err := w.Start.StartWake(ctx, name, logins[0], conv, factoryd.WakeRefill, refillText(name, below), nil); err != nil {
 			log.Printf("wake %s: %v", name, err)
 			return w.Store.WakeMark(ctx, p.Repository, "cooldown", now)
 		}
@@ -562,7 +563,7 @@ const wakeAskRows = 500
 // cardText is the watched card's wake: the card, then the turn's charge.
 func (w *Waker) cardText(ctx context.Context, e kernel.Event) string {
 	t, _, _ := w.Store.Task(ctx, e.TaskID)
-	return fmt.Sprintf("The watched card %s moved: read the card and act on where it stands.", CardIssueOrID(e, t))
+	return fmt.Sprintf("The watched card %s moved: read the card and act on where it stands.", factoryd.CardIssueOrID(e, t))
 }
 
 // askCards are the task ids of the cards of asks, each once.
@@ -589,7 +590,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 	var refs []string
 	for i, a := range asks {
 		cards[i], _, _ = w.Store.Task(ctx, a.e.TaskID)
-		if ref := CardIssueOrID(a.e, cards[i]); !slices.Contains(refs, ref) {
+		if ref := factoryd.CardIssueOrID(a.e, cards[i]); !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}
 	}
@@ -598,13 +599,13 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 	for i, a := range asks {
 		t := cards[i]
 		line, _ := a.e.Detail["problem"].(string)
-		id, _ := ToInt(a.e.Detail["case_id"])
+		id, _ := factoryd.ToInt(a.e.Detail["case_id"])
 		withStatement := id != 0 && w.Statement != nil
 		if withStatement {
 			// the statement's first line is the case's problem
-			fmt.Fprintf(&b, "\n%s:", CardIssueOrID(a.e, t))
+			fmt.Fprintf(&b, "\n%s:", factoryd.CardIssueOrID(a.e, t))
 		} else {
-			fmt.Fprintf(&b, "\n%s: %s", CardIssueOrID(a.e, t), line)
+			fmt.Fprintf(&b, "\n%s: %s", factoryd.CardIssueOrID(a.e, t), line)
 			continue
 		}
 		statement, err := w.Statement(ctx, int64(id))
@@ -616,11 +617,11 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		end := fmt.Sprintf("End case %d with answer and its case_id, or with attach_analysis, its case_id and the recommended action.", id)
 		kind, _ := a.e.Detail["kind"].(string)
 		switch {
-		case StatementOffers(statement, ActExtend):
+		case factoryd.StatementOffers(statement, factoryd.ActExtend):
 			end = fmt.Sprintf("End case %d with give_room for more room, with answer and its case_id for its other actions, or with attach_analysis, its case_id and the recommended action.", id)
-		case kind == string(CasePlanQuestion) || kind == string(CasePlanConfirmation):
+		case kind == string(factoryd.CasePlanQuestion) || kind == string(factoryd.CasePlanConfirmation):
 			end = fmt.Sprintf("End case %d with answer on the plan's revision and question, with no case_id, or with attach_analysis, case_id %d and the recommended answer.", id, id)
-		case ChoiceKind(CaseKind(kind)):
+		case factoryd.ChoiceKind(factoryd.CaseKind(kind)):
 			end = fmt.Sprintf("End case %d with answer, its case_id and one of the card's choices as text, or with attach_analysis, case_id %d and a choice's value as the recommended answer.", id, id)
 		}
 		fmt.Fprintf(&b, "\n%s\n%s", statement, end)
@@ -639,7 +640,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 // staleCaseEvent says case_climbed e no longer asks rung 2: its step ended
 // since.
 func (w *Waker) staleCaseEvent(ctx context.Context, e kernel.Event) (bool, error) {
-	id, _ := ToInt(e.Detail["case_id"])
+	id, _ := factoryd.ToInt(e.Detail["case_id"])
 	if id == 0 {
 		return false, nil
 	}
@@ -647,7 +648,7 @@ func (w *Waker) staleCaseEvent(ctx context.Context, e kernel.Event) (bool, error
 	if err != nil {
 		return false, err
 	}
-	_, open := InProgress(steps, 2)
+	_, open := factoryd.InProgress(steps, 2)
 	return !open, nil
 }
 
@@ -655,7 +656,7 @@ func (w *Waker) staleCaseEvent(ctx context.Context, e kernel.Event) (bool, error
 // mark: the case and the row, so a reprocessed batch wakes once and a case
 // handed to rung 2 again (judgeAgain) wakes again.
 func askKey(e kernel.Event) string {
-	id, _ := ToInt(e.Detail["case_id"])
+	id, _ := factoryd.ToInt(e.Detail["case_id"])
 	return fmt.Sprintf("case:%d@%d", id, e.ID)
 }
 
@@ -677,45 +678,45 @@ func (w *Waker) now() time.Time {
 
 // WakeEvents lists repository's wake-kind events above after, oldest
 // first, at most limit.
-func (s *messengerStore) WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
-	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events
+func (s *Store) WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
+	return s.QueryEvents(ctx, `SELECT `+factoryd.EventColumns+` FROM events
 		WHERE repository = $1 AND id > $2 AND kind = ANY($3) ORDER BY id LIMIT $4`,
 		repository, after, wakeKinds, limit)
 }
 
 // WakeCursor is repository's last handled event. The first read plants it
 // at the newest event, so no history wakes.
-func (s *messengerStore) WakeCursor(ctx context.Context, repository string) (int64, error) {
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO chat_wake_cursor (repository, event_id)
+func (s *Store) WakeCursor(ctx context.Context, repository string) (int64, error) {
+	if _, err := s.DB().ExecContext(ctx, `INSERT INTO chat_wake_cursor (repository, event_id)
 		SELECT $1, coalesce(max(id), 0) FROM events ON CONFLICT DO NOTHING`, repository); err != nil {
 		return 0, err
 	}
 	var id int64
-	if err := s.db.QueryRowContext(ctx, `SELECT event_id FROM chat_wake_cursor WHERE repository = $1`, repository).Scan(&id); err != nil {
+	if err := s.DB().QueryRowContext(ctx, `SELECT event_id FROM chat_wake_cursor WHERE repository = $1`, repository).Scan(&id); err != nil {
 		return 0, err
 	}
 	return id, nil
 }
 
 // SetWakeCursor moves repository's cursor to id, never back.
-func (s *messengerStore) SetWakeCursor(ctx context.Context, repository string, id int64) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_wake_cursor (repository, event_id) VALUES ($1, $2)
+func (s *Store) SetWakeCursor(ctx context.Context, repository string, id int64) error {
+	_, err := s.DB().ExecContext(ctx, `INSERT INTO chat_wake_cursor (repository, event_id) VALUES ($1, $2)
 		ON CONFLICT (repository) DO UPDATE SET event_id = greatest(chat_wake_cursor.event_id, excluded.event_id)`,
 		repository, id)
 	return err
 }
 
 // WakeMark upserts one of the Waker's marks of repository.
-func (s *messengerStore) WakeMark(ctx context.Context, repository, key string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_wake_state (repository, key, at) VALUES ($1, $2, $3)
+func (s *Store) WakeMark(ctx context.Context, repository, key string, at time.Time) error {
+	_, err := s.DB().ExecContext(ctx, `INSERT INTO chat_wake_state (repository, key, at) VALUES ($1, $2, $3)
 		ON CONFLICT (repository, key) DO UPDATE SET at = excluded.at`, repository, key, at)
 	return err
 }
 
 // WakeMarkAt reads one of the Waker's marks of repository.
-func (s *messengerStore) WakeMarkAt(ctx context.Context, repository, key string) (time.Time, bool, error) {
+func (s *Store) WakeMarkAt(ctx context.Context, repository, key string) (time.Time, bool, error) {
 	var at time.Time
-	err := s.db.QueryRowContext(ctx, `SELECT at FROM chat_wake_state WHERE repository = $1 AND key = $2`,
+	err := s.DB().QueryRowContext(ctx, `SELECT at FROM chat_wake_state WHERE repository = $1 AND key = $2`,
 		repository, key).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, false, nil
@@ -728,10 +729,10 @@ func (s *messengerStore) WakeMarkAt(ctx context.Context, repository, key string)
 
 // RoadmapPullStamp is the head of docs/roadmap.md repository's last pull
 // turn read, and when it read it; false before the first pull.
-func (s *messengerStore) RoadmapPullStamp(ctx context.Context, repository string) (string, bool, error) {
+func (s *Store) RoadmapPullStamp(ctx context.Context, repository string) (string, bool, error) {
 	var head string
 	var at time.Time
-	err := s.db.QueryRowContext(ctx, `SELECT head, at FROM roadmap_pull WHERE repository = $1`, repository).
+	err := s.DB().QueryRowContext(ctx, `SELECT head, at FROM roadmap_pull WHERE repository = $1`, repository).
 		Scan(&head, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
@@ -744,8 +745,8 @@ func (s *messengerStore) RoadmapPullStamp(ctx context.Context, repository string
 
 // SetRoadmapPullStamp stamps repository's pull with the head its wake
 // read, so the same roadmap never wakes the project twice.
-func (s *messengerStore) SetRoadmapPullStamp(ctx context.Context, repository, head string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO roadmap_pull (repository, head, at) VALUES ($1, $2, $3)
+func (s *Store) SetRoadmapPullStamp(ctx context.Context, repository, head string, at time.Time) error {
+	_, err := s.DB().ExecContext(ctx, `INSERT INTO roadmap_pull (repository, head, at) VALUES ($1, $2, $3)
 		ON CONFLICT (repository) DO UPDATE SET head = excluded.head, at = excluded.at`, repository, head, at)
 	return err
 }

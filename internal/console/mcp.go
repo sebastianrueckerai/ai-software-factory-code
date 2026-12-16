@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -206,25 +207,25 @@ type readInput struct {
 // tokenThread is the thread a token's tool works in: n, which must be
 // one of its human's threads in the project, or with n 0 the token's
 // own, Number 0 before its first turn and once its human deleted it.
-func (c *Console) tokenThread(ctx context.Context, call tokenCall, n int64) (factoryd.ChatConversation, error) {
+func (c *Console) tokenThread(ctx context.Context, call tokenCall, n int64) (messenger.ChatConversation, error) {
 	own := n == 0
 	if own {
 		if n = call.row.Conversation; n == 0 {
-			return factoryd.ChatConversation{}, nil
+			return messenger.ChatConversation{}, nil
 		}
 	}
 	list, err := c.cfg.Chat.Conversations(ctx, call.row.Repository, call.row.Login)
 	if err != nil {
 		log.Printf("console: the conversations of %s on %s: %v", call.row.Login, call.row.Repository, err)
-		return factoryd.ChatConversation{}, errors.New("cannot read the conversations")
+		return messenger.ChatConversation{}, errors.New("cannot read the conversations")
 	}
-	if i := slices.IndexFunc(list, func(th factoryd.ChatConversation) bool { return th.Number == n }); i >= 0 {
+	if i := slices.IndexFunc(list, func(th messenger.ChatConversation) bool { return th.Number == n }); i >= 0 {
 		return list[i], nil
 	}
 	if own {
-		return factoryd.ChatConversation{}, nil
+		return messenger.ChatConversation{}, nil
 	}
-	return factoryd.ChatConversation{}, fmt.Errorf("conversation %d is not yours in %s", n, call.row.Repository)
+	return messenger.ChatConversation{}, fmt.Errorf("conversation %d is not yours in %s", n, call.row.Repository)
 }
 
 // ownThread makes the token's own thread at its first turn, titled with
@@ -268,11 +269,11 @@ type mcpTool struct {
 }
 
 type mcpProposal struct {
-	ID      string                `json:"id"`
-	Tool    string                `json:"tool"`
-	What    string                `json:"what"`
-	Expires time.Time             `json:"expires"`
-	Pool    *factoryd.PoolPreview `json:"pool,omitempty"`
+	ID      string                 `json:"id"`
+	Tool    string                 `json:"tool"`
+	What    string                 `json:"what"`
+	Expires time.Time              `json:"expires"`
+	Pool    *messenger.PoolPreview `json:"pool,omitempty"`
 }
 
 type mcpApplied struct {
@@ -313,7 +314,7 @@ func (k *collector) send(event string, data any) {
 		tool, _ := m["tool"].(string)
 		what, _ := m["description"].(string)
 		expires, _ := m["expires"].(time.Time)
-		pool, _ := m["pool"].(*factoryd.PoolPreview)
+		pool, _ := m["pool"].(*messenger.PoolPreview)
 		k.a.Proposals = append(k.a.Proposals, mcpProposal{ID: id, Tool: tool, What: what, Expires: expires, Pool: pool})
 	case "applied":
 		m, _ := data.(map[string]string)
@@ -381,7 +382,7 @@ func (c *Console) chatSend(ctx context.Context, call tokenCall, in sendInput) (*
 	if err != nil {
 		return nil, nil, err
 	}
-	if th.State == factoryd.ThreadArchived {
+	if th.State == messenger.ThreadArchived {
 		return nil, nil, refuse(http.StatusConflict, fmt.Sprintf("Conversation %d is archived: restore it to write in it.", th.Number))
 	}
 	t := c.sessionTurn(ctx, call.p, call.s, th.Number)
@@ -506,9 +507,9 @@ type mcpMessage struct {
 }
 
 type mcpProposalState struct {
-	ID    string                `json:"id"`
-	State string                `json:"state"`
-	Pool  *factoryd.PoolPreview `json:"pool,omitempty"`
+	ID    string                 `json:"id"`
+	State string                 `json:"state"`
+	Pool  *messenger.PoolPreview `json:"pool,omitempty"`
 }
 
 // chatReadMax bounds chat_read's rows, chatReadBytes their text as the
@@ -540,7 +541,7 @@ func (c *Console) chatRead(ctx context.Context, call tokenCall, in readInput) (*
 	if th.Number == 0 {
 		return jsonAnswer(out)
 	}
-	var rows []factoryd.ChatMessage
+	var rows []messenger.ChatMessage
 	if in.After > 0 {
 		rows, err = c.cfg.Chat.ChatMessagesAfter(ctx, call.row.Repository, call.row.Login, th.Number, in.After, chatReadMax+1)
 	} else {
@@ -582,7 +583,7 @@ func (c *Console) chatRead(ctx context.Context, call tokenCall, in readInput) (*
 	if err != nil {
 		log.Printf("console: the chat proposals of %s on %s: %v", call.row.Login, call.row.Repository, err)
 	}
-	state := make(map[string]factoryd.ProposalState, len(states))
+	state := make(map[string]messenger.ProposalState, len(states))
 	for _, st := range states {
 		state[st.Token] = st
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -53,7 +54,7 @@ func agentDocClock() time.Time {
 // agentDocThreadClock is the console's clock for a real card's thread: a
 // minute past its newest row, so Today and every "min ago" the replay
 // stamps name the thread's own times and stay the same bytes.
-func agentDocThreadClock(rows []factoryd.ChatMessage) func() time.Time {
+func agentDocThreadClock(rows []messenger.ChatMessage) func() time.Time {
 	var last time.Time
 	for _, r := range rows {
 		if r.At.After(last) {
@@ -105,8 +106,8 @@ func AgentDocConsole(ctx context.Context, id, gwURL string, v policy.Version, hc
 // drive; the thread is a card's, so no naming call races the capture.
 func agentDocChatAgent(ctx context.Context, op *factoryd.OperatorModel, v policy.Version) ([]agentdoc.Span, error) {
 	p := agentDocProject()
-	chat := &agentDocChat{thread: factoryd.ChatConversation{Number: 1, Login: agentDocUser,
-		State: factoryd.ThreadActive, TaskID: "t-fixture-card"}}
+	chat := &agentDocChat{thread: messenger.ChatConversation{Number: 1, Login: agentDocUser,
+		State: messenger.ThreadActive, TaskID: "t-fixture-card"}}
 	c := agentDocConsole(op, chat, v)
 
 	pr := agentDocRequest(ctx, "GET", "/projects/"+agentDocName+"/chat", nil, "")
@@ -164,8 +165,8 @@ func agentDocChatAgent(ctx context.Context, op *factoryd.OperatorModel, v policy
 // agentDocCompact drives the real compaction on a fixture thread: five
 // rows, whose first two turns fold into one summary call.
 func agentDocCompact(ctx context.Context, op *factoryd.OperatorModel, v policy.Version) ([]agentdoc.Span, error) {
-	chat := &agentDocChat{thread: factoryd.ChatConversation{Number: 1, Login: agentDocUser, State: factoryd.ThreadActive}}
-	for _, m := range []factoryd.ChatMessage{
+	chat := &agentDocChat{thread: messenger.ChatConversation{Number: 1, Login: agentDocUser, State: messenger.ThreadActive}}
+	for _, m := range []messenger.ChatMessage{
 		{Role: "user", Content: "Set the staging budget to 40 euros."},
 		{Role: "assistant", Content: "I set the staging budget to 40 euros; the card waits for your OK."},
 		{Role: "user", Content: "The OK is given. File the release note next."},
@@ -212,7 +213,7 @@ func agentDocVision(ctx context.Context, op *factoryd.OperatorModel, v policy.Ve
 	if err != nil {
 		return nil, err
 	}
-	t := agentDocAttached(ctx, op, v, factoryd.ChatAttachment{ID: 7, Conversation: 1, Name: "sizes", FileName: "sizes.png",
+	t := agentDocAttached(ctx, op, v, messenger.ChatAttachment{ID: 7, Conversation: 1, Name: "sizes", FileName: "sizes.png",
 		ContentType: "image/png", Bytes: int64(len(img))}, img)
 	if _, err := t.lookImage(toolInput{Name: "sizes", Ask: agentDocAsk}); err != nil {
 		return nil, err
@@ -247,7 +248,7 @@ const agentDocDocument = "Staging budget: 40 EUR a month, raised from 30 on 2026
 // agentDocAttachmentDigest drives the chat's summarize_attachment tool on
 // the document the human attached, the ask left to the tool's default.
 func agentDocAttachmentDigest(ctx context.Context, op *factoryd.OperatorModel, v policy.Version) ([]agentdoc.Span, error) {
-	t := agentDocAttached(ctx, op, v, factoryd.ChatAttachment{ID: 8, Conversation: 1, Name: "budget", FileName: "budget.txt",
+	t := agentDocAttached(ctx, op, v, messenger.ChatAttachment{ID: 8, Conversation: 1, Name: "budget", FileName: "budget.txt",
 		ContentType: "text/plain", Bytes: int64(len(agentDocDocument))}, []byte(agentDocDocument))
 	if _, err := t.summarizeAttachment(toolInput{Name: "budget"}); err != nil {
 		return nil, err
@@ -271,7 +272,7 @@ func (agentDocWeb) Scrape(context.Context, string, string) (string, error) { ret
 // agentDocReadDigest drives the chat's web_scrape read, whose page goes
 // into one digest call, the ask left to the read's default.
 func agentDocReadDigest(ctx context.Context, op *factoryd.OperatorModel, v policy.Version) ([]agentdoc.Span, error) {
-	t := agentDocAttached(ctx, op, v, factoryd.ChatAttachment{}, nil)
+	t := agentDocAttached(ctx, op, v, messenger.ChatAttachment{}, nil)
 	t.c.cfg.Web = agentDocWeb{}
 	if _, err := t.webScrape(toolInput{URL: "https://example.org/release-notes"}); err != nil {
 		return nil, err
@@ -287,10 +288,10 @@ func agentDocReadDigest(ctx context.Context, op *factoryd.OperatorModel, v polic
 // agentDocAttached is a turn of the fixture human on a thread that holds
 // att, whose bytes body the attachment store keeps, under the project's
 // chat config as the turn reads it.
-func agentDocAttached(ctx context.Context, op *factoryd.OperatorModel, v policy.Version, att factoryd.ChatAttachment, body []byte) *turn {
-	chat := &agentDocChat{thread: factoryd.ChatConversation{Number: 1, Login: agentDocUser, State: factoryd.ThreadActive}}
+func agentDocAttached(ctx context.Context, op *factoryd.OperatorModel, v policy.Version, att messenger.ChatAttachment, body []byte) *turn {
+	chat := &agentDocChat{thread: messenger.ChatConversation{Number: 1, Login: agentDocUser, State: messenger.ThreadActive}}
 	if att.Name != "" {
-		chat.atts = []factoryd.ChatAttachment{att}
+		chat.atts = []messenger.ChatAttachment{att}
 	}
 	c := agentDocConsole(op, chat, v)
 	c.cfg.Timelines = agentDocObjects{fmt.Sprintf("attachments/%d/%d", att.Conversation, att.ID): body}
@@ -320,7 +321,7 @@ const agentDocQuestion = "Which file sets the staging deploy's budget, and what 
 // the loop's own assembly, and the fixture answer, a report with no tool
 // call, ends the loop after its first call.
 func agentDocResearch(ctx context.Context, op *factoryd.OperatorModel, v policy.Version) ([]agentdoc.Span, error) {
-	t := agentDocAttached(ctx, op, v, factoryd.ChatAttachment{}, nil)
+	t := agentDocAttached(ctx, op, v, messenger.ChatAttachment{}, nil)
 	c := t.c
 	if _, _, err := t.research(agentDocQuestion); err != nil {
 		return nil, err
@@ -442,9 +443,9 @@ func agentDocJSON(v any) string {
 // as the store does.
 type agentDocChat struct {
 	Chat
-	thread factoryd.ChatConversation
-	rows   []factoryd.ChatMessage
-	atts   []factoryd.ChatAttachment
+	thread messenger.ChatConversation
+	rows   []messenger.ChatMessage
+	atts   []messenger.ChatAttachment
 	next   int64
 }
 
@@ -457,7 +458,7 @@ func (s *agentDocChat) EnsureChatTask(context.Context, string, string, float64, 
 	return kernel.Task{ID: agentDocTask, Kind: factoryd.KindChat, Status: "running"}, nil
 }
 
-func (s *agentDocChat) AddChatMessage(_ context.Context, _ string, _ string, m factoryd.ChatMessage) (int64, error) {
+func (s *agentDocChat) AddChatMessage(_ context.Context, _ string, _ string, m messenger.ChatMessage) (int64, error) {
 	s.next++
 	m.ID, m.At = s.next, agentDocClock()
 	s.rows = append(s.rows, m)
@@ -465,11 +466,11 @@ func (s *agentDocChat) AddChatMessage(_ context.Context, _ string, _ string, m f
 	return m.ID, nil
 }
 
-func (s *agentDocChat) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, _ factoryd.PokeDelivery) (int64, error) {
+func (s *agentDocChat) AddAsk(ctx context.Context, repository, login string, m messenger.ChatMessage, _ messenger.PokeDelivery) (int64, error) {
 	return s.AddChatMessage(ctx, repository, login, m)
 }
 
-func (s *agentDocChat) ChatMessages(context.Context, string, string, int64, int) ([]factoryd.ChatMessage, error) {
+func (s *agentDocChat) ChatMessages(context.Context, string, string, int64, int) ([]messenger.ChatMessage, error) {
 	rows := s.rows
 	if len(rows) > chatContextMax {
 		rows = rows[len(rows)-chatContextMax:]
@@ -481,11 +482,11 @@ func (s *agentDocChat) ChatOpenQuestion(context.Context, string, string, int64) 
 	return "", false, nil
 }
 
-func (s *agentDocChat) ChatAsks(context.Context, string, string) ([]factoryd.ChatAsk, error) {
+func (s *agentDocChat) ChatAsks(context.Context, string, string) ([]messenger.ChatAsk, error) {
 	return nil, nil
 }
 
-func (s *agentDocChat) OpenChatAsks(context.Context, string, string) ([]factoryd.ChatMessage, error) {
+func (s *agentDocChat) OpenChatAsks(context.Context, string, string) ([]messenger.ChatMessage, error) {
 	return nil, nil
 }
 
@@ -493,11 +494,11 @@ func (s *agentDocChat) DropHumanTimers(context.Context, string, string, int64) e
 	return nil
 }
 
-func (s *agentDocChat) LiveAskBinds(context.Context, string, string, int64, time.Time) ([]factoryd.ChatProposal, error) {
+func (s *agentDocChat) LiveAskBinds(context.Context, string, string, int64, time.Time) ([]messenger.ChatProposal, error) {
 	return nil, nil
 }
 
-func (s *agentDocChat) ChatAttachments(context.Context, string, string, int64) ([]factoryd.ChatAttachment, error) {
+func (s *agentDocChat) ChatAttachments(context.Context, string, string, int64) ([]messenger.ChatAttachment, error) {
 	return s.atts, nil
 }
 
@@ -509,7 +510,7 @@ func (s *agentDocChat) CurrentConversation(context.Context, string, string) (int
 	return s.thread.Number, nil
 }
 
-func (s *agentDocChat) Conversation(context.Context, string, string, int64) (factoryd.ChatConversation, bool, error) {
+func (s *agentDocChat) Conversation(context.Context, string, string, int64) (messenger.ChatConversation, bool, error) {
 	return s.thread, true, nil
 }
 
@@ -521,7 +522,7 @@ func (s *agentDocChat) ThreadTokens(context.Context, string, time.Time) (int, er
 	return 0, nil
 }
 
-func (s *agentDocChat) SaveSummary(context.Context, string, string, int64, factoryd.ThreadSummary) error {
+func (s *agentDocChat) SaveSummary(context.Context, string, string, int64, messenger.ThreadSummary) error {
 	return nil
 }
 
@@ -627,11 +628,11 @@ func AgentDocConsoleMoment(ctx context.Context, id, moment string, v policy.Vers
 	g := agentdoc.NewGateway(AgentDocConsoleAnswer(id))
 	defer g.Close()
 	op := &factoryd.OperatorModel{GatewayURL: g.URL, Token: "agentdoc", HTTP: hc}
-	conv := factoryd.ChatConversation{Number: th.Conversation, Login: th.Login, State: factoryd.ThreadActive, TaskID: card.Card.ID, Summary: th.Summary}
+	conv := messenger.ChatConversation{Number: th.Conversation, Login: th.Login, State: messenger.ThreadActive, TaskID: card.Card.ID, Summary: th.Summary}
 	chat := newAgentDocCardChat(conv, th.Rows)
 	c := agentDocConsoleAt(agentDocThreadClock(th.Rows), op, chat, v)
 	p := agentDocProject()
-	if _, err := chat.AddChatMessage(ctx, p.Repository, agentDocUser, factoryd.ChatMessage{Role: "user", Content: agentDocAsk}); err != nil {
+	if _, err := chat.AddChatMessage(ctx, p.Repository, agentDocUser, messenger.ChatMessage{Role: "user", Content: agentDocAsk}); err != nil {
 		return nil, agentdoc.Recorded{}, err
 	}
 	pr := agentDocRequest(ctx, "GET", "/projects/"+agentDocName+"/chat", nil, "")
@@ -715,7 +716,7 @@ type agentDocCardChat struct {
 	agentDocChat
 }
 
-func newAgentDocCardChat(conv factoryd.ChatConversation, rows []factoryd.ChatMessage) *agentDocCardChat {
+func newAgentDocCardChat(conv messenger.ChatConversation, rows []messenger.ChatMessage) *agentDocCardChat {
 	c := &agentDocCardChat{}
 	c.thread, c.rows = conv, rows
 	c.thread.Messages = int64(len(rows))

@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -290,7 +291,7 @@ func (c *Console) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &no) && no.status == http.StatusNotFound:
 		http.NotFound(w, r)
 	case errors.As(err, &no):
-		http.Error(w, factoryd.ForHuman(no.msg), no.status)
+		http.Error(w, messenger.ForHuman(no.msg), no.status)
 	default:
 		log.Printf("console: %s: %v", current(r).user, err)
 		http.Error(w, "The action failed: "+errText(err)+". Try again in a moment.", http.StatusInternalServerError)

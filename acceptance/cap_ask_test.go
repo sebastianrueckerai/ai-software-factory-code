@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -291,7 +292,7 @@ func newParkRig(t *testing.T) *parkRig {
 		Figures:          store,
 		Bus:              factoryd.NewEventBus(),
 		Writes:           in.Writes,
-		Chat:             store,
+		Chat:             &messenger.Store{PGStore: store},
 		ChatTokens:       store,
 		Notes:            store,
 		Operator:         &factoryd.OperatorModel{GatewayURL: op.URL, Token: "gw-token"},

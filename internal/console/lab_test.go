@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -121,8 +122,8 @@ func TestLab(t *testing.T) {
 	// two levels the writer set and one left to its derived default
 	r.c.cfg.Messengers = &Messengers{
 		Store: &fakeMessengerStore{
-			links:  []factoryd.MessengerLink{{Venue: factoryd.VenueTelegram, Address: "@sebastian", VenueUser: "42"}},
-			levels: map[string]string{"demo-app/demo-app": factoryd.LevelAll, "sf/infra": factoryd.LevelOff},
+			links:  []messenger.MessengerLink{{Venue: messenger.VenueTelegram, Address: "@sebastian", VenueUser: "42"}},
+			levels: map[string]string{"demo-app/demo-app": messenger.LevelAll, "sf/infra": messenger.LevelOff},
 		},
 		TelegramName: "factorybot",
 		Discord:      &DiscordConnect{AuthorizeURL: func(string) string { return "https://discord.example/oauth" }},
@@ -388,15 +389,15 @@ type labScene struct {
 	briefs    map[string][]factoryd.SessionBrief
 	objects   map[string]string
 	events    []kernel.Event
-	chat      []factoryd.ChatMessage
-	proposals []factoryd.ChatProposal
+	chat      []messenger.ChatMessage
+	proposals []messenger.ChatProposal
 	// replies are the model's scripted answers, one per chat turn
 	replies []labReply
 	// usedProposals are the scene's proposals the member already pressed,
 	// their do- row among the chat's
-	usedProposals []factoryd.ChatProposal
+	usedProposals []messenger.ChatProposal
 	// attachments are the conversation's image rows, their bytes in objects
-	attachments      []factoryd.ChatAttachment
+	attachments      []messenger.ChatAttachment
 	spend, chatSpend float64
 	// today is the factory's enforced spend this UTC day, holds included,
 	// 0 for the ledger's own day; dayHit says the gateway refused a call
@@ -425,7 +426,7 @@ type labScene struct {
 	seen    map[int64]int64
 	working []int64
 	// summaries are the compacted threads' summaries by thread
-	summaries map[int64]factoryd.ThreadSummary
+	summaries map[int64]messenger.ThreadSummary
 	// inbox is the member's inbox thread, 0 for one the list makes; open
 	// the thread the chat opens, 0 for the last message's
 	inbox, open int64
@@ -466,7 +467,7 @@ var labScenes = map[string]func(now time.Time) labScene{"busy": busyScene, "idle
 func threadsScene(now time.Time) labScene {
 	s := busyScene(now)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
-	s.chat = []factoryd.ChatMessage{
+	s.chat = []messenger.ChatMessage{
 		{Conversation: 1, Role: "user", Content: "Export the project to GitHub in pull request mode.", At: ago(26 * time.Hour)},
 		{Conversation: 1, Role: "assistant", Content: "The export runs in pull request mode once the mirror is set.", At: ago(26*time.Hour - time.Minute)},
 		{Conversation: 2, Role: "user", Content: "Give the costs page a from and a to date.", At: ago(50 * time.Minute)},
@@ -493,8 +494,8 @@ func pokeScene(now time.Time) labScene {
 	s.chat = append(s.chat,
 		s.poke(603, ago(28*time.Minute), kernel.Event{Kind: kernel.EventQuestionAsked, Detail: map[string]any{
 			"question": "Which store keeps the nightly board snapshots?", "choices": []any{"Postgres", "SQLite", "Ask the author"}}}),
-		factoryd.ChatMessage{Conversation: 5, Role: "user", Content: "Postgres", At: ago(20 * time.Minute)},
-		factoryd.ChatMessage{Conversation: 5, Role: "assistant", Kind: factoryd.MessagePoke, TaskID: labID(603), At: ago(20 * time.Minute),
+		messenger.ChatMessage{Conversation: 5, Role: "user", Content: "Postgres", At: ago(20 * time.Minute)},
+		messenger.ChatMessage{Conversation: 5, Role: "assistant", Kind: messenger.MessagePoke, TaskID: labID(603), At: ago(20 * time.Minute),
 			Content: "Answered #603 with “Postgres”; the card goes on."},
 		s.poke(606, ago(12*time.Minute), kernel.Event{Kind: kernel.EventQuestionAsked, Detail: s.mergeFaceRow(606, map[string]any{"approval": float64(1), "pr": float64(612), "class": "high"})}),
 		s.poke(600, ago(time.Minute), kernel.Event{Kind: kernel.EventTaskEnded, Detail: map[string]any{"state": "done"}}))
@@ -505,14 +506,14 @@ func pokeScene(now time.Time) labScene {
 
 // poke is the inbox row of the factory's poke e on the scene's card of
 // issue n at at, as the Poker writes it.
-func (s labScene) poke(n int64, at time.Time, e kernel.Event) factoryd.ChatMessage {
+func (s labScene) poke(n int64, at time.Time, e kernel.Event) messenger.ChatMessage {
 	i := slices.IndexFunc(s.tasks, func(t factoryd.BoardTask) bool { return t.IssueNumber == n })
 	if i < 0 {
 		panic(fmt.Sprintf("lab: no card #%d", n))
 	}
 	t := s.tasks[i].Task
 	e.TaskID, e.Repository = t.ID, t.Repository
-	m, ok := factoryd.PokeOf(e, t, kernel.Task{})
+	m, ok := messenger.PokeOf(e, t, kernel.Task{})
 	if !ok {
 		panic(fmt.Sprintf("lab: no poke of %s on #%d", e.Kind, n))
 	}
@@ -560,14 +561,14 @@ func escalationScene(now time.Time) labScene {
 	end := ago(time.Minute)
 	s.tasks[failed].FinishedAt = &end
 	s.chat = append(s.chat,
-		factoryd.ChatMessage{Conversation: 5, Role: "assistant", Kind: factoryd.MessagePoke, TaskID: labID(617), At: ago(40 * time.Minute),
+		messenger.ChatMessage{Conversation: 5, Role: "assistant", Kind: messenger.MessagePoke, TaskID: labID(617), At: ago(40 * time.Minute),
 			Content: `Started #617 "Chat form: center the Send button next to the two-row textarea".`, Decider: "autonomous level · started by the agent"},
 		s.poke(603, ago(28*time.Minute), kernel.Event{Kind: kernel.EventQuestionAsked, Detail: map[string]any{
 			"question": "Which store keeps the nightly board snapshots?", "why": "Postgres shares the factory's backups, and SQLite keeps them beside the export and off the cluster.",
 			"choices": []any{"Postgres", "SQLite", "Ask the author"}}}),
-		factoryd.ChatMessage{Conversation: 5, Role: "assistant", Kind: factoryd.MessageAsk, At: ago(20 * time.Minute),
+		messenger.ChatMessage{Conversation: 5, Role: "assistant", Kind: messenger.MessageAsk, At: ago(20 * time.Minute),
 			Content: "One snapshot a night, or one an hour?", Choices: []string{"One a night", "One an hour"}},
-		factoryd.ChatMessage{Conversation: 5, Role: "user", Content: "One a night", At: ago(18 * time.Minute)},
+		messenger.ChatMessage{Conversation: 5, Role: "user", Content: "One a night", At: ago(18 * time.Minute)},
 		s.poke(597, end, kernel.Event{Kind: kernel.EventTaskEnded, Detail: map[string]any{"state": "failed", "reason": "the session spent its 2.00 EUR budget before the checks passed"}}))
 	s.seen[5] = int64(len(s.chat) - 1)
 	s.replies = []labReply{{{Say: "#597 stays failed: nothing retries it, and its card keeps the reason."}}}
@@ -584,12 +585,12 @@ func wakeScene(now time.Time) labScene {
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	s.autonomy, s.inbox, s.open = policy.AutonomyAutonomous, 5, 4
 	s.chat = append(s.chat,
-		factoryd.ChatMessage{Conversation: 5, Role: "user", BirthKind: "wake_ask", At: ago(15 * time.Minute),
+		messenger.ChatMessage{Conversation: 5, Role: "user", BirthKind: "wake_ask", At: ago(15 * time.Minute),
 			Content: "Wake: 1 ask waits for a human: #603.\n#603: Which store keeps the nightly board snapshots?", Cards: []string{labID(603)}},
-		factoryd.ChatMessage{Conversation: 5, Role: "assistant", At: ago(15*time.Minute - 30*time.Second), ToolCalls: []factoryd.ChatToolCall{{
+		messenger.ChatMessage{Conversation: 5, Role: "assistant", At: ago(15*time.Minute - 30*time.Second), ToolCalls: []messenger.ChatToolCall{{
 			ID: "call_w", Name: "card", Arguments: `{"task_id":"#603"}`,
 			Result: "#603 asks which store keeps the nightly board snapshots; the plan names Postgres."}}},
-		factoryd.ChatMessage{Conversation: 5, Role: "assistant", At: ago(15*time.Minute - 45*time.Second),
+		messenger.ChatMessage{Conversation: 5, Role: "assistant", At: ago(15*time.Minute - 45*time.Second),
 			Content: "Both stores hold the snapshots: the plan names Postgres, the brief allows SQLite for one replica. The night read is small; either keeps it."})
 	s.seen[5] = int64(len(s.chat))
 	return s
@@ -603,8 +604,8 @@ func documentScene(now time.Time) labScene {
 	s := threadsScene(now)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	s.chat = append(slices.Clone(s.chat),
-		factoryd.ChatMessage{Conversation: 4, Role: "user", Content: "Show me the backlog plan.", At: ago(4 * time.Minute)},
-		factoryd.ChatMessage{Conversation: 4, Role: "assistant", At: ago(4*time.Minute - 30*time.Second),
+		messenger.ChatMessage{Conversation: 4, Role: "user", Content: "Show me the backlog plan.", At: ago(4 * time.Minute)},
+		messenger.ChatMessage{Conversation: 4, Role: "assistant", At: ago(4*time.Minute - 30*time.Second),
 			Content: "The backlog plan is docs/plans/2026-09-24-build-plan.md."},
 	)
 	s.open, s.seen[4] = 4, int64(len(s.chat))
@@ -621,14 +622,14 @@ func documentScene(now time.Time) labScene {
 func compactedScene(now time.Time) labScene {
 	s := threadsScene(now)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
-	earlier := []factoryd.ChatMessage{
+	earlier := []messenger.ChatMessage{
 		{Conversation: 4, Role: "user", Content: "Which cards wait on the session store?", At: ago(40 * time.Minute)},
 		{Conversation: 4, Role: "assistant", Content: "Two: the login redirect (#8) and the remember-me box (#11).", At: ago(40*time.Minute - 15*time.Second)},
 		{Conversation: 4, Role: "user", Content: "Hold #11 until the store is settled.", At: ago(38 * time.Minute)},
 		{Conversation: 4, Role: "assistant", Content: "#11 waits until the store is settled.", At: ago(38*time.Minute - 10*time.Second)},
 	}
 	s.chat = append(slices.Clone(s.chat[:5]), append(earlier, s.chat[5:]...)...)
-	s.summaries = map[int64]factoryd.ThreadSummary{4: {Text: "Sebastian asked which cards wait on the session store: the login redirect (#8) and the remember-me box (#11). #11 waits until the store is settled.", Upto: 9}}
+	s.summaries = map[int64]messenger.ThreadSummary{4: {Text: "Sebastian asked which cards wait on the session store: the login redirect (#8) and the remember-me box (#11). #11 waits until the store is settled.", Upto: 9}}
 	s.seen[4] = 11
 	return s
 }
@@ -641,9 +642,9 @@ func stoppedScene(now time.Time) labScene {
 	s := threadsScene(now)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	s.chat = append(slices.Clone(s.chat),
-		factoryd.ChatMessage{Conversation: 3, Role: "assistant", Cut: true,
+		messenger.ChatMessage{Conversation: 3, Role: "assistant", Cut: true,
 			Content: "The members page lists who is on the project: their logins, roles and", At: ago(8 * time.Minute)},
-		factoryd.ChatMessage{Conversation: 3, Role: "assistant", Kind: factoryd.MessageStop,
+		messenger.ChatMessage{Conversation: 3, Role: "assistant", Kind: messenger.MessageStop,
 			Content: "Stopped by sebastian.", At: ago(8*time.Minute - 2*time.Second)},
 	)
 	s.working, s.open, s.seen[3] = nil, 3, 9
@@ -673,17 +674,17 @@ func tokensScene(now time.Time) labScene {
 	s := threadsScene(now)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	s.chat = append(slices.Clone(s.chat),
-		factoryd.ChatMessage{Conversation: 6, Role: "user", Token: "claude-laptop", At: ago(12 * time.Minute),
+		messenger.ChatMessage{Conversation: 6, Role: "user", Token: "claude-laptop", At: ago(12 * time.Minute),
 			Content: "What does #606 still wait on?"},
-		factoryd.ChatMessage{Conversation: 6, Role: "assistant", Token: "claude-laptop", At: ago(12*time.Minute - 20*time.Second),
+		messenger.ChatMessage{Conversation: 6, Role: "assistant", Token: "claude-laptop", At: ago(12*time.Minute - 20*time.Second),
 			Content: "One check: the e2e job fails on the drawer test since #612 moved the textarea to two rows."},
-		factoryd.ChatMessage{Conversation: 6, Role: "user", Token: "claude-laptop", At: ago(5 * time.Minute),
+		messenger.ChatMessage{Conversation: 6, Role: "user", Token: "claude-laptop", At: ago(5 * time.Minute),
 			Content: "Which line of the test fails?"},
-		factoryd.ChatMessage{Conversation: 6, Role: "assistant", Token: "claude-laptop", At: ago(5*time.Minute - 15*time.Second),
+		messenger.ChatMessage{Conversation: 6, Role: "assistant", Token: "claude-laptop", At: ago(5*time.Minute - 15*time.Second),
 			Content: "drawer.spec.ts:88 expects Send centred on the textarea. It sits 4 px low at 1440."},
-		factoryd.ChatMessage{Conversation: 6, Role: "user", At: ago(2 * time.Minute),
+		messenger.ChatMessage{Conversation: 6, Role: "user", At: ago(2 * time.Minute),
 			Content: "Leave #606 to its session. I look at it after lunch."},
-		factoryd.ChatMessage{Conversation: 6, Role: "assistant", At: ago(2*time.Minute - 10*time.Second),
+		messenger.ChatMessage{Conversation: 6, Role: "assistant", At: ago(2*time.Minute - 10*time.Second),
 			Content: "#606 stays with its session until you look."})
 	s.open, s.seen[6] = 6, int64(len(s.chat))
 	created := ago(3 * 24 * time.Hour)
@@ -712,13 +713,13 @@ func assistedScene(now time.Time) labScene {
 	waiting := factoryd.BoardTask{Task: kernel.Task{ID: "t-a3", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 		Process: "spec", Repository: "sf/code", IssueNumber: 9, CreatedAt: ago(2 * time.Hour),
 		Objective: "Trim the roll notes.\n\nAcceptance:\n- The roll comment fits on one line\n"}}
-	msgs := []factoryd.ChatMessage{
+	msgs := []messenger.ChatMessage{
 		{Role: "user", Content: "File the login redirect fix; it is small.", At: ago(9 * time.Minute)},
-		{Role: "assistant", At: ago(9*time.Minute - 5*time.Second), ToolCalls: []factoryd.ChatToolCall{{
+		{Role: "assistant", At: ago(9*time.Minute - 5*time.Second), ToolCalls: []messenger.ChatToolCall{{
 			ID: "call_1", Name: "new_card", Arguments: `{"title":"Fix the login redirect","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","acceptance":["A signed-in human lands on the board"],"track":"direct","track_reason":"a small, clear fix"}`,
 			ReadAt: ago(9*time.Minute - 5*time.Second), Result: "Filed sf/code#8 on track direct."}}},
 		{Role: "assistant", At: ago(9*time.Minute - 3*time.Second), Content: "#8 is queued for a work slot; #7 runs its session. The ready check passed: criteria, size, budget and room."},
-		{Conversation: 2, Role: "assistant", Kind: factoryd.MessagePoke, TaskID: "t-a2", At: ago(9*time.Minute - 4*time.Second),
+		{Conversation: 2, Role: "assistant", Kind: messenger.MessagePoke, TaskID: "t-a2", At: ago(9*time.Minute - 4*time.Second),
 			Content: `Started #8 "Fix the login redirect".`, Decider: "assisted level · started by the agent"},
 	}
 	events := []kernel.Event{
@@ -1316,7 +1317,7 @@ func busyScene(now time.Time) labScene {
 	// img1 of the image exchange: row 13's screenshot, its bytes in the
 	// object store under the attachments' own key
 	shot := labShot()
-	s.attachments = []factoryd.ChatAttachment{{ID: 901, Conversation: 1, MessageID: 13, Name: "img1", FileName: "run.png",
+	s.attachments = []messenger.ChatAttachment{{ID: 901, Conversation: 1, MessageID: 13, Name: "img1", FileName: "run.png",
 		ContentType: "image/png", Bytes: int64(len(shot)), At: now.Add(-4 * time.Minute)}}
 	s.objects["attachments/1/901"] = shot
 	s.alerts = []factoryd.Alert{
@@ -1367,7 +1368,7 @@ var labShot = sync.OnceValue(func() string {
 // with its acceptance tests — then a question the agent answers after
 // reading #606, two proposals for #606's session and #617, and a pasted
 // screenshot the agent reads by tool, its ask still open.
-func busyChat(now time.Time, running, queued kernel.Task, title func(kernel.Task) string) ([]factoryd.ChatMessage, []factoryd.ChatProposal, []factoryd.ChatProposal) {
+func busyChat(now time.Time, running, queued kernel.Task, title func(kernel.Task) string) ([]messenger.ChatMessage, []messenger.ChatProposal, []messenger.ChatProposal) {
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	ref := func(t kernel.Task) string { return fmt.Sprintf("#%d %s %q", t.IssueNumber, t.ID, title(t)) }
 	tellArgs := fmt.Sprintf(`{"task_id":%q,"text":"Keep the drawer's objective unclamped; clamp only the board's chips."}`, running.ID)
@@ -1376,7 +1377,7 @@ func busyChat(now time.Time, running, queued kernel.Task, title func(kernel.Task
 	const fileBody = "Drag the documents into the chat and read them by tool"
 	noTests := `{"title":"` + fileTitle + `","body":"` + fileBody + `","track":"plan","track_reason":"a feature that needs a plan"}`
 	withTests := noTests[:len(noTests)-1] + `,"acceptance":["the chat shows the documents a member sends","the agent reads them by tool"]}`
-	proposals := []factoryd.ChatProposal{
+	proposals := []messenger.ChatProposal{
 		{Token: "labTell606xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", Kind: "proposal", Repository: "sf/code", Login: "sebastian", Tool: "tell_card",
 			Args: json.RawMessage(tellArgs), ExpiresAt: now.Add(30 * time.Minute),
 			Description: "Tell a card, " + ref(running) + ", text Keep the drawer's objective unclamped; clamp only the board's chips. → its session reads the message (" +
@@ -1385,42 +1386,42 @@ func busyChat(now time.Time, running, queued kernel.Task, title func(kernel.Task
 			Args: json.RawMessage(depArgs), ExpiresAt: now.Add(30 * time.Minute),
 			Description: "Set a dependency, " + ref(queued) + ", depends on " + ref(running)},
 	}
-	used := []factoryd.ChatProposal{
+	used := []messenger.ChatProposal{
 		{Token: "labFile300NoAcceptancexxxxxxxxxxxxxxxxxx", Kind: "proposal", Repository: "sf/code", Login: "sebastian", Tool: "new_card",
 			Args: json.RawMessage(noTests), ExpiresAt: now.Add(30 * time.Minute),
 			Description: "File a card, title " + fileTitle + ", body " + fileBody + ", track plan, track_reason a feature that needs a plan"},
 	}
-	filed := factoryd.ChatProposal{Token: "labFile300WithTestsxxxxxxxxxxxxxxxxxxxxxx", Kind: "proposal", Repository: "sf/code", Login: "sebastian",
+	filed := messenger.ChatProposal{Token: "labFile300WithTestsxxxxxxxxxxxxxxxxxxxxxx", Kind: "proposal", Repository: "sf/code", Login: "sebastian",
 		Tool: "new_card", Args: json.RawMessage(withTests), ExpiresAt: now.Add(30 * time.Minute),
 		Description: "File a card, title " + fileTitle + ", body " + fileBody + ", track plan, track_reason a feature that needs a plan, " +
 			"acceptance the chat shows the documents a member sends; the agent reads them by tool"}
 	proposals = append(proposals, filed)
-	call := func(p factoryd.ChatProposal, id string, read time.Time) factoryd.ChatToolCall {
-		return factoryd.ChatToolCall{ID: id, Name: p.Tool, Arguments: string(p.Args), ReadAt: read, Proposal: p.Token,
+	call := func(p messenger.ChatProposal, id string, read time.Time) messenger.ChatToolCall {
+		return messenger.ChatToolCall{ID: id, Name: p.Tool, Arguments: string(p.Args), ReadAt: read, Proposal: p.Token,
 			Result: "Proposed to sebastian: " + strings.TrimSuffix(p.Description, ".") + ". Nothing runs until they press Do it."}
 	}
-	ask := func(id, question string, choices []string, at time.Time) factoryd.ChatMessage {
+	ask := func(id, question string, choices []string, at time.Time) messenger.ChatMessage {
 		args, _ := json.Marshal(map[string]any{"question": question, "choices": choices})
-		return factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageAsk, Content: question, Choices: choices, At: at,
-			ToolCalls: []factoryd.ChatToolCall{{ID: id, Name: "ask", Arguments: string(args), ReadAt: at,
+		return messenger.ChatMessage{Role: "assistant", Kind: messenger.MessageAsk, Content: question, Choices: choices, At: at,
+			ToolCalls: []messenger.ChatToolCall{{ID: id, Name: "ask", Arguments: string(args), ReadAt: at,
 				Result: "Asked the human. This turn ends. The ask is open until the human presses a choice, a human writes in this thread, or a later ask replaces it."}}}
 	}
-	msgs := []factoryd.ChatMessage{
+	msgs := []messenger.ChatMessage{
 		{Role: "user", Content: "File roadmap 300 as a card", At: ago(18 * time.Minute)},
 		ask("call_300a", "One card, or one per deliverable?", []string{"One card", "One per deliverable"}, ago(18*time.Minute-9*time.Second)),
 		{Role: "user", Content: "One card", At: ago(17 * time.Minute)},
 		{Role: "assistant", At: ago(16*time.Minute - 40*time.Second),
-			ToolCalls: []factoryd.ChatToolCall{call(used[0], "call_300b", ago(16*time.Minute-40*time.Second))}},
+			ToolCalls: []messenger.ChatToolCall{call(used[0], "call_300b", ago(16*time.Minute-40*time.Second))}},
 		// the pressed Do it that the ready check refused, and the turn it
 		// fed: the filing again, now with its acceptance tests
-		{Role: "assistant", At: ago(16*time.Minute - 20*time.Second), ToolCalls: []factoryd.ChatToolCall{
+		{Role: "assistant", At: ago(16*time.Minute - 20*time.Second), ToolCalls: []messenger.ChatToolCall{
 			{ID: "do-" + used[0].Token[:12], Name: "new_card", Arguments: noTests, ReadAt: ago(16*time.Minute - 20*time.Second),
 				Result: "Refused: The ready check refuses the filing: card " + fileTitle + ": 0 acceptance tests, want 1 to 10"}}},
 		{Role: "assistant", At: ago(15*time.Minute - 50*time.Second), Content: "The ready check wants acceptance tests on a plan card. " +
 			"This filing carries two; it waits for your click.",
-			ToolCalls: []factoryd.ChatToolCall{call(filed, "call_300c", ago(15*time.Minute-50*time.Second))}},
+			ToolCalls: []messenger.ChatToolCall{call(filed, "call_300c", ago(15*time.Minute-50*time.Second))}},
 		{Role: "user", Content: "What is #606 stuck on, and can it finish under its budget?", At: ago(14 * time.Minute)},
-		{Role: "assistant", At: ago(14*time.Minute - 4*time.Second), ToolCalls: []factoryd.ChatToolCall{{ID: "call_1", Name: "card",
+		{Role: "assistant", At: ago(14*time.Minute - 4*time.Second), ToolCalls: []messenger.ChatToolCall{{ID: "call_1", Name: "card",
 			Arguments: fmt.Sprintf(`{"task_id":%q}`, running.ID), ReadAt: ago(14*time.Minute - 4*time.Second),
 			Result: ref(running) + ": running, gate session for 23 min, session 2 on big\nspent 1.72 of 2.00 EUR\n" +
 				"PR #609: checks 3/4, acceptance failed (TestDrawerObjective)"}}},
@@ -1428,14 +1429,14 @@ func busyChat(now time.Time, running, queued kernel.Task, title func(kernel.Task
 			"**acceptance** job failed: the clamp cuts the objective at two lines and `TestDrawerObjective` reads three.\n\n" +
 			"It has spent 1.72 of its 2.00 EUR, so this session is its last under the budget."},
 		{Role: "user", Content: "Tell it to keep the drawer unclamped, and hold #617 until #606 is done.", At: ago(12 * time.Minute)},
-		{Role: "assistant", At: ago(12*time.Minute - 6*time.Second), ToolCalls: []factoryd.ChatToolCall{
+		{Role: "assistant", At: ago(12*time.Minute - 6*time.Second), ToolCalls: []messenger.ChatToolCall{
 			call(proposals[0], "call_2", ago(12*time.Minute-6*time.Second)), call(proposals[1], "call_3", ago(12*time.Minute-6*time.Second))}},
 		{Role: "assistant", At: ago(12*time.Minute - 8*time.Second), Content: "Both wait for your click: the message reaches #606's session at its next step, " +
 			"and #617 stays queued until #606 is done."},
 		{Role: "user", Content: "The failing run is img1: the acceptance job's screenshot. What broke?", At: ago(4 * time.Minute)},
 		{Role: "assistant", At: ago(3*time.Minute - 50*time.Second), Content: "The screenshot shows the failure the session reported: the clamp, " +
 			"one CSS rule on the board's chips. Where it lands is yours to say.",
-			ToolCalls: []factoryd.ChatToolCall{{ID: "call_301a", Name: "analyze_image",
+			ToolCalls: []messenger.ChatToolCall{{ID: "call_301a", Name: "analyze_image",
 				Arguments: `{"name":"img1","ask":"What does the failing run show?"}`, ReadAt: ago(3*time.Minute - 50*time.Second),
 				Result: "img1 (run.png): The clamp cuts the card's objective at two lines; TestDrawerObjective reads three."}}},
 		ask("call_301b", "The fix is one rule: where does it land?", []string{"In #606's session", "A fresh session"}, ago(2*time.Minute-9*time.Second)),
@@ -2301,7 +2302,7 @@ func (r *rig) seedChat(s labScene, project labProject) {
 		r.sql(t, `INSERT INTO chat_conversations (repository, login, conversation, title, inbox, created_at, last_turn_at)
 			VALUES ($1, $2, $3, $4, true, $5, $5)
 			ON CONFLICT (repository, login, conversation) DO UPDATE SET inbox = true, title = excluded.title`,
-			nil, repository, login, s.inbox, factoryd.InboxTitle, now.Add(-time.Hour))
+			nil, repository, login, s.inbox, messenger.InboxTitle, now.Add(-time.Hour))
 	}
 	if len(s.chat) > 0 {
 		r.sql(t, `UPDATE chat_conversations SET current = false WHERE repository = $1 AND login = $2`, nil, repository, login)
@@ -2448,7 +2449,7 @@ func (l *labLedger) CallTotals(context.Context, []string) (map[string]policy.Cal
 // out, the human's links and levels, and the venues unlinked.
 type fakeMessengerStore struct {
 	codes    int
-	links    []factoryd.MessengerLink
+	links    []messenger.MessengerLink
 	levels   map[string]string
 	unlinked []string
 }
@@ -2458,7 +2459,7 @@ func (f *fakeMessengerStore) IssueMessengerCode(context.Context, string) (string
 	return strings.Repeat("c", 22), nil
 }
 
-func (f *fakeMessengerStore) MessengerLinks(context.Context, string) ([]factoryd.MessengerLink, error) {
+func (f *fakeMessengerStore) MessengerLinks(context.Context, string) ([]messenger.MessengerLink, error) {
 	return f.links, nil
 }
 

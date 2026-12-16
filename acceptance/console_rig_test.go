@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -127,7 +128,7 @@ func newAcceptanceRig(t *testing.T, store *factoryd.PGStore, db *sql.DB, steer b
 		PublicURL: "https://console.example", ForgejoURL: fg.URL, ForgejoPublicURL: "https://git.example",
 		ClientID: "cid", ClientSecret: "csecret", SessionKey: []byte("0123456789abcdef0123456789abcdef"),
 		Sessions: store, Tasks: store, Timelines: &stubObjects{}, Policies: a, Costs: store, Approvals: store,
-		Events: store, Chat: store, Projects: a, Receipts: store, PoolDrawn: store.PoolDrawn,
+		Events: store, Chat: &messenger.Store{PGStore: store}, Projects: a, Receipts: store, PoolDrawn: store.PoolDrawn,
 		Bus: factoryd.NewEventBus(),
 		Writers: func(context.Context) (string, map[string][]string, error) {
 			a.mu.Lock()
@@ -341,13 +342,13 @@ func (a *AcceptanceRig) Events() []kernel.Event {
 
 // ToolCalls answers the conversation's tool-call rows of repository for
 // login, oldest first.
-func (a *AcceptanceRig) ToolCalls(repository, login string) []factoryd.ChatToolCall {
+func (a *AcceptanceRig) ToolCalls(repository, login string) []messenger.ChatToolCall {
 	a.t.Helper()
-	msgs, err := a.store.ChatMessages(context.Background(), repository, login, 0, 1000)
+	msgs, err := (&messenger.Store{PGStore: a.store}).ChatMessages(context.Background(), repository, login, 0, 1000)
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	var out []factoryd.ChatToolCall
+	var out []messenger.ChatToolCall
 	for _, m := range msgs {
 		out = append(out, m.ToolCalls...)
 	}

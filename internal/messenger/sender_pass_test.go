@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 var deliverAllWrite = map[string][]string{"sf/code": {"bob", "alice", "carla", "gina", "hana", "ira"}, "sf/other": {"bob"}}
@@ -16,9 +16,9 @@ var deliverAllWrite = map[string][]string{"sf/code": {"bob", "alice", "carla", "
 // row is not sent again.
 func TestADueRowSendsOnceToItsVenueWithItsCardLink(t *testing.T) {
 	r := newDeliverRig(t)
-	bob, gina, hana := r.bind("bob", factoryd.VenueTelegram, "1"), r.bind("gina", factoryd.VenueDiscord, "d-9"), r.bind("hana", factoryd.VenueTelegram, "5")
-	headsUp := r.msg("sf/code", "the run finished", factoryd.MessagePoke, "T-7")
-	openAsk := r.msg("sf/code", "the card asks a question", factoryd.MessageEscalation, "T-1")
+	bob, gina, hana := r.bind("bob", messenger.VenueTelegram, "1"), r.bind("gina", messenger.VenueDiscord, "d-9"), r.bind("hana", messenger.VenueTelegram, "5")
+	headsUp := r.msg("sf/code", "the run finished", messenger.MessagePoke, "T-7")
+	openAsk := r.msg("sf/code", "the card asks a question", messenger.MessageEscalation, "T-1")
 	r.queue(headsUp, bob)
 	r.queue(headsUp, gina)
 	r.queue(openAsk, hana)
@@ -52,12 +52,12 @@ func TestADueRowSendsOnceToItsVenueWithItsCardLink(t *testing.T) {
 // sent is edited once to say it settled.
 func TestASettledAskSaysNothingNewAndItsSentCopyIsEditedOnce(t *testing.T) {
 	r := newDeliverRig(t)
-	bob := r.bind("bob", factoryd.VenueTelegram, "1")
+	bob := r.bind("bob", messenger.VenueTelegram, "1")
 	// T-gone has no row: its ask moved on
-	sentAsk := r.msg("sf/code", "the card asks a question", factoryd.MessageEscalation, "T-gone")
+	sentAsk := r.msg("sf/code", "the card asks a question", messenger.MessageEscalation, "T-gone")
 	r.queue(sentAsk, bob)
 	r.markSent(sentAsk, bob, "77")
-	settledRow := r.msg("sf/code", "the card asks a question", factoryd.MessageEscalation, "T-gone")
+	settledRow := r.msg("sf/code", "the card asks a question", messenger.MessageEscalation, "T-gone")
 	r.queue(settledRow, bob)
 
 	sd := r.sender(deliverAllWrite)
@@ -85,14 +85,14 @@ func TestASettledAskSaysNothingNewAndItsSentCopyIsEditedOnce(t *testing.T) {
 // that cannot be read holds every row back unsent.
 func TestOnlyAHumanWhoWritesTheProjectIsSentItsRows(t *testing.T) {
 	r := newDeliverRig(t)
-	frank := r.bind("frank", factoryd.VenueTelegram, "6")
+	frank := r.bind("frank", messenger.VenueTelegram, "6")
 	if err := r.s.SetNotifyLevel(r.ctx, "frank", "sf/other", "all"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetNotifyLevel(r.ctx, "frank", "sf/code", "all"); err != nil {
 		t.Fatal(err)
 	}
-	lost := r.msg("sf/other", "the run finished", factoryd.MessagePoke, "T-7")
+	lost := r.msg("sf/other", "the run finished", messenger.MessagePoke, "T-7")
 	r.queue(lost, frank)
 
 	r.pass(r.sender(map[string][]string{"sf/code": {"frank"}}))
@@ -105,7 +105,7 @@ func TestOnlyAHumanWhoWritesTheProjectIsSentItsRows(t *testing.T) {
 		t.Fatalf("frank's levels = %v, %v; want sf/code alone", levels, err)
 	}
 
-	held := r.msg("sf/code", "the run finished again", factoryd.MessagePoke, "T-7")
+	held := r.msg("sf/code", "the run finished again", messenger.MessagePoke, "T-7")
 	r.queue(held, frank)
 	blind := r.sender(nil)
 	blind.Writes = func(context.Context, string, string) (bool, error) { return false, errors.New("no writers") }
@@ -132,18 +132,18 @@ func TestRefusedSendsTakeTheirOwnPaths(t *testing.T) {
 	r.tg.RefuseChat("9", refusalOf(400, "Bad Request: chat not found", 0))
 	r.dc.RefuseChannel("d-rated", refusalOfDiscord(429, "slow down", 11))
 	r.dc.RefuseChannel("d-gone", refusalOfDiscord(404, "Unknown Channel", 0))
-	alice, carla, dana, eric, judy, ugo := r.bind("alice", factoryd.VenueTelegram, "2"), r.bind("carla", factoryd.VenueTelegram, "3"),
-		r.bind("dana", factoryd.VenueTelegram, "3b"), r.bind("eric", factoryd.VenueTelegram, "4"), r.bind("judy", factoryd.VenueTelegram, "3c"),
-		r.bind("ugo", factoryd.VenueTelegram, "9")
-	rita, sam := r.bind("rita", factoryd.VenueDiscord, "d-rated"), r.bind("sam", factoryd.VenueDiscord, "d-gone")
-	stumble := r.msg("sf/code", "the run stumbled", factoryd.MessagePoke, "T-8")
+	alice, carla, dana, eric, judy, ugo := r.bind("alice", messenger.VenueTelegram, "2"), r.bind("carla", messenger.VenueTelegram, "3"),
+		r.bind("dana", messenger.VenueTelegram, "3b"), r.bind("eric", messenger.VenueTelegram, "4"), r.bind("judy", messenger.VenueTelegram, "3c"),
+		r.bind("ugo", messenger.VenueTelegram, "9")
+	rita, sam := r.bind("rita", messenger.VenueDiscord, "d-rated"), r.bind("sam", messenger.VenueDiscord, "d-gone")
+	stumble := r.msg("sf/code", "the run stumbled", messenger.MessagePoke, "T-8")
 	for _, l := range []int64{alice, carla, dana, eric, ugo, rita, sam} {
 		r.queue(stumble, l)
 	}
 	// dana's row has used its five waits: the next failure closes it
 	r.exec(`UPDATE notify_deliveries SET tries = 5 WHERE message_id = $1 AND link_id = $2`, stumble, dana)
 	// judy's row enters on its fifth try: the last wait is still owed
-	rung := r.msg("sf/code", "the run stumbled", factoryd.MessagePoke, "T-8")
+	rung := r.msg("sf/code", "the run stumbled", messenger.MessagePoke, "T-8")
 	r.queue(rung, judy)
 	r.exec(`UPDATE notify_deliveries SET tries = 4 WHERE message_id = $1 AND link_id = $2`, rung, judy)
 

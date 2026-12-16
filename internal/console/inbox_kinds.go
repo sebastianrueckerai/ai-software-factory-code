@@ -11,14 +11,15 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // inboxRow is a row of a thread as the inbox renders it: the row, the
 // cards a note to the agent names, and the agent's rows that answer it.
 type inboxRow struct {
-	m     factoryd.ChatMessage
+	m     messenger.ChatMessage
 	cards []kernel.Task
-	reply []factoryd.ChatMessage
+	reply []messenger.ChatMessage
 	// live: the note's turn runs or waits its place
 	live bool
 }
@@ -114,12 +115,12 @@ func agentDid(r inboxRow, d deed) string {
 		switch {
 		case len(reply) == 0:
 			return "The agent's turn on " + d.on + " ended without a word: nothing was looked at."
-		case slices.ContainsFunc(reply, func(m factoryd.ChatMessage) bool {
+		case slices.ContainsFunc(reply, func(m messenger.ChatMessage) bool {
 			return m.Role == "assistant" && m.Kind == "" && strings.HasPrefix(m.Content, turnFailed)
 		}):
 			return "The agent's turn on " + d.on + " failed: nothing was looked at."
 		}
-		lead = factoryd.NothingForYou
+		lead = messenger.NothingForYou
 	}
 	if strings.HasPrefix(lead, who) {
 		who = "It"
@@ -130,9 +131,9 @@ func agentDid(r inboxRow, d deed) string {
 // outcome is what the agent's reply means for the human: an ask of its
 // own comes below, a card it filed or handed to the human comes as its own
 // message; "" for none.
-func outcome(reply []factoryd.ChatMessage) string {
+func outcome(reply []messenger.ChatMessage) string {
 	for _, m := range reply {
-		if m.Kind == factoryd.MessageAsk {
+		if m.Kind == messenger.MessageAsk {
 			return "The agent asks you below."
 		}
 		for _, c := range m.ToolCalls {
@@ -166,7 +167,7 @@ var askedForReport = regexp.MustCompile(`(?i)\breports?\b`)
 // into one line, a factory row past inboxMax and an answer of the agent
 // past agentFold show their opening above a fold, unless the human's last
 // words asked for a report.
-func (t *turn) inboxViews(ctx context.Context, msgs []factoryd.ChatMessage) {
+func (t *turn) inboxViews(ctx context.Context, msgs []messenger.ChatMessage) {
 	cards := map[string]kernel.Task{}
 	card := func(id string) (kernel.Task, bool) {
 		if c, ok := cards[id]; ok {
@@ -181,7 +182,7 @@ func (t *turn) inboxViews(ctx context.Context, msgs []factoryd.ChatMessage) {
 	}
 	report, working := false, t.c.turns.working(t.key())
 	for i, m := range msgs {
-		if factoryd.HumanSaid(m) {
+		if messenger.HumanSaid(m) {
 			report = askedForReport.MatchString(m.Content)
 			continue
 		}
@@ -189,7 +190,7 @@ func (t *turn) inboxViews(ctx context.Context, msgs []factoryd.ChatMessage) {
 		switch {
 		case ok && !rule.ForHuman:
 			// the thread's turn in flight is its newest note's
-			r := inboxRow{m: m, live: m.Queued || working && !slices.ContainsFunc(msgs[i+1:], func(n factoryd.ChatMessage) bool { return n.Role == "user" })}
+			r := inboxRow{m: m, live: m.Queued || working && !slices.ContainsFunc(msgs[i+1:], func(n messenger.ChatMessage) bool { return n.Role == "user" })}
 			for _, id := range m.Cards {
 				if c, ok := card(id); ok {
 					r.cards = append(r.cards, c)
@@ -212,9 +213,9 @@ func (t *turn) inboxViews(ctx context.Context, msgs []factoryd.ChatMessage) {
 
 // factoryRow says m is a row the factory wrote itself, which the panel
 // renders as its own whatever its role.
-func factoryRow(m factoryd.ChatMessage) bool {
+func factoryRow(m messenger.ChatMessage) bool {
 	switch m.Kind {
-	case factoryd.MessagePoke, factoryd.MessageEscalation, factoryd.MessageBudget, factoryd.MessageStop:
+	case messenger.MessagePoke, messenger.MessageEscalation, messenger.MessageBudget, messenger.MessageStop:
 		return true
 	}
 	return false

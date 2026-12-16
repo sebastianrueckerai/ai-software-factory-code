@@ -15,13 +15,14 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 var (
 	rigOnce   sync.Once
 	rigErr    error
-	rigPG     *factoryd.PGStore
+	rigPG     *messenger.Store
 	rigStores sync.Map // the names of the tests that emptied it
 )
 
@@ -29,7 +30,7 @@ var (
 // (factorydtest.Store). A test that asks again, or a subtest of a test
 // that asked, finds it as it stands. The rig stamps a chat row's time by
 // a fixed clock, a second a row from 2026-10-11 09:30 UTC.
-func rigStore(t *testing.T) *factoryd.PGStore {
+func rigStore(t *testing.T) *messenger.Store {
 	t.Helper()
 	for name := t.Name(); ; {
 		if _, ok := rigStores.Load(name); ok {
@@ -41,7 +42,7 @@ func rigStore(t *testing.T) *factoryd.PGStore {
 		}
 		name = name[:i]
 	}
-	s := factorydtest.Store(t, "console")
+	s := &messenger.Store{PGStore: factorydtest.Store(t, "console")}
 	rigOnce.Do(func() {
 		rigPG = s
 		time.Local = time.UTC

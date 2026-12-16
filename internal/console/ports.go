@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -129,14 +130,14 @@ type ChatTokens interface {
 // project's month spend.
 type Chat interface {
 	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error)
-	AddChatMessage(ctx context.Context, repository, login string, m factoryd.ChatMessage) (int64, error)
+	AddChatMessage(ctx context.Context, repository, login string, m messenger.ChatMessage) (int64, error)
 	// AddAsk stores the ask tool's row as AddChatMessage does, with its
 	// messenger copy queued under plan in the same write
-	AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, plan factoryd.PokeDelivery) (int64, error)
-	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]factoryd.ChatMessage, error)
+	AddAsk(ctx context.Context, repository, login string, m messenger.ChatMessage, plan messenger.PokeDelivery) (int64, error)
+	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]messenger.ChatMessage, error)
 	// ChatMessagesAfter is a thread's rows after id after, oldest first,
 	// at most limit: a reader behind by more pages forward.
-	ChatMessagesAfter(ctx context.Context, repository, login string, conversation, after int64, limit int) ([]factoryd.ChatMessage, error)
+	ChatMessagesAfter(ctx context.Context, repository, login string, conversation, after int64, limit int) ([]messenger.ChatMessage, error)
 	// ChatOpenQuestion is the thread's open question, the last human
 	// message that asked one and no reply has answered, and whether a
 	// reply has already passed it once; PutChatQuestion stores both, an empty
@@ -149,51 +150,51 @@ type Chat interface {
 	// are a conversation's image rows oldest first; ChatAttachmentByID is
 	// one row by id, of any member's thread, ok false when the project
 	// has no such row.
-	AddChatAttachment(ctx context.Context, repository, login string, a factoryd.ChatAttachment) (factoryd.ChatAttachment, error)
-	ChatAttachments(ctx context.Context, repository, login string, conversation int64) ([]factoryd.ChatAttachment, error)
-	ChatAttachmentByID(ctx context.Context, repository string, id int64) (factoryd.ChatAttachment, bool, error)
+	AddChatAttachment(ctx context.Context, repository, login string, a messenger.ChatAttachment) (messenger.ChatAttachment, error)
+	ChatAttachments(ctx context.Context, repository, login string, conversation int64) ([]messenger.ChatAttachment, error)
+	ChatAttachmentByID(ctx context.Context, repository string, id int64) (messenger.ChatAttachment, bool, error)
 	// ChatAsks are login's escalation and poke rows about a card on
 	// repository, every thread's, with their choices and a poke with
 	// choices' press, the settle rule's read for the switcher's badge and
 	// the tab title's count (the notification-settling concept)
-	ChatAsks(ctx context.Context, repository, login string) ([]factoryd.ChatAsk, error)
+	ChatAsks(ctx context.Context, repository, login string) ([]messenger.ChatAsk, error)
 	// OpenChatAsks are login's chat asks on repository that stand open
 	// (factoryd.AskOpen), every thread's, oldest first
-	OpenChatAsks(ctx context.Context, repository, login string) ([]factoryd.ChatMessage, error)
+	OpenChatAsks(ctx context.Context, repository, login string) ([]messenger.ChatMessage, error)
 	// ChatRequestsBefore are the rows of login's thread conversation
 	// before row before that may still ask the human, oldest first
-	ChatRequestsBefore(ctx context.Context, repository, login string, conversation, before int64) ([]factoryd.ChatMessage, error)
+	ChatRequestsBefore(ctx context.Context, repository, login string, conversation, before int64) ([]messenger.ChatMessage, error)
 	CurrentConversation(ctx context.Context, repository, login string) (int64, error)
 	NewConversation(ctx context.Context, repository, login string) (int64, error)
 	// SideConversation makes a thread titled title that never becomes
 	// login's current one: a chat token's own thread.
 	SideConversation(ctx context.Context, repository, login, title string) (int64, error)
-	Conversations(ctx context.Context, repository, login string) ([]factoryd.ChatConversation, error)
+	Conversations(ctx context.Context, repository, login string) ([]messenger.ChatConversation, error)
 	// ProjectConversations lists every member's threads on the project
 	// with each thread's owner named: threads are project-visible, there
 	// are no private ones.
-	ProjectConversations(ctx context.Context, repository string) ([]factoryd.ChatConversation, error)
-	ProposalStates(ctx context.Context, repository, login string, tokens []string, now time.Time) ([]factoryd.ProposalState, error)
+	ProjectConversations(ctx context.Context, repository string) ([]messenger.ChatConversation, error)
+	ProposalStates(ctx context.Context, repository, login string, tokens []string, now time.Time) ([]messenger.ProposalState, error)
 	ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (factoryd.ProjectSpend, error)
 	// TaskSpendSince is a task's ledger spend from a time on: the chat
 	// task's, which the fund its stop offers carries to the month's end
 	TaskSpendSince(ctx context.Context, id string, since time.Time) (float64, error)
 	// BudgetStoppedThreads are the project's threads, the archived aside,
 	// whose newest row is the chat budget's stop: the turns a fund resumes
-	BudgetStoppedThreads(ctx context.Context, repository string) ([]factoryd.ChatConversation, error)
-	PutProposal(ctx context.Context, p factoryd.ChatProposal) error
+	BudgetStoppedThreads(ctx context.Context, repository string) ([]messenger.ChatConversation, error)
+	PutProposal(ctx context.Context, p messenger.ChatProposal) error
 	// ReadProposal is TakeProposal's row read, nothing spent: the stored
 	// proposal a correction is judged against before its token is taken.
-	ReadProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (factoryd.ChatProposal, error)
-	TakeProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (factoryd.ChatProposal, error)
+	ReadProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (messenger.ChatProposal, error)
+	TakeProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (messenger.ChatProposal, error)
 	PurgeProposals(ctx context.Context, before time.Time) (int64, error)
 	// LiveAskBinds are the bindings of the thread's open asks at now,
 	// each with its tool and its choice: the tool park of a bound ask
 	// reads them
-	LiveAskBinds(ctx context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error)
+	LiveAskBinds(ctx context.Context, repository, login string, conversation int64, now time.Time) ([]messenger.ChatProposal, error)
 	// the threads (roadmap 239): one thread's row, the switch, the title,
 	// the seen marker, and a queued row's landing in its place (263)
-	Conversation(ctx context.Context, repository, login string, n int64) (factoryd.ChatConversation, bool, error)
+	Conversation(ctx context.Context, repository, login string, n int64) (messenger.ChatConversation, bool, error)
 	OpenConversation(ctx context.Context, repository, login string, n int64) error
 	RenameConversation(ctx context.Context, repository, login string, n int64, title string) (bool, error)
 	// ModelTitle is the naming call's write (roadmap 304): the title
@@ -220,7 +221,7 @@ type Chat interface {
 	CardThreadFor(ctx context.Context, repository, taskID string) (string, int64, bool, error)
 	// CardThreads is CardThreadFor over many cards at once: one read of
 	// the settle rule's bindings.
-	CardThreads(ctx context.Context, repository string, ids []string) (map[string]factoryd.CardThread, error)
+	CardThreads(ctx context.Context, repository string, ids []string) (map[string]messenger.CardThread, error)
 	// the thread's own subscriptions (the timers concept): its watches of
 	// cards and its one-shot timers, which the Waker wakes it on
 	AddChatWatch(ctx context.Context, repository, login string, conversation int64, taskID string) error
@@ -245,7 +246,7 @@ type Chat interface {
 	ChatIntake(ctx context.Context, repository string) (factoryd.IntakeRow, bool, error)
 	// compaction: the summary a thread keeps, its newest call's tokens
 	// since a time, and its calls' totals
-	SaveSummary(ctx context.Context, repository, login string, n int64, s factoryd.ThreadSummary) error
+	SaveSummary(ctx context.Context, repository, login string, n int64, s messenger.ThreadSummary) error
 	ThreadTokens(ctx context.Context, thread string, since time.Time) (int, error)
 	ThreadTotals(ctx context.Context, thread string) (int, float64, error)
 }

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -81,7 +81,7 @@ func (t *turn) fileReads() (map[string]string, error) {
 		return nil, err
 	}
 	refs := map[string]string{}
-	for _, row := range append(rows, factoryd.ChatMessage{ToolCalls: t.calls}) {
+	for _, row := range append(rows, messenger.ChatMessage{ToolCalls: t.calls}) {
 		for _, c := range row.ToolCalls {
 			var in toolInput
 			if c.Name != "file" || strings.HasPrefix(c.Result, "Refused: ") || json.Unmarshal([]byte(c.Arguments), &in) != nil || in.Path == "" {

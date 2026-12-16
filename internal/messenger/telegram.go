@@ -1,4 +1,4 @@
-package factoryd
+package messenger
 
 import (
 	"bytes"
@@ -38,7 +38,7 @@ type Telegram struct {
 	PublicURL string
 	BaseURL   string
 	Name      string
-	Store     *PGStore
+	Store     *Store
 	Client    *http.Client
 }
 

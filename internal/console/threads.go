@@ -12,8 +12,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -346,19 +346,19 @@ func (t *turn) detach() {
 // writes the project may read and talk in, resolves by their name. 400
 // for no number, 404 for no thread of theirs. writable refuses an
 // archived thread.
-func (t *turn) thread(r *http.Request, writable bool) (factoryd.ChatConversation, error) {
+func (t *turn) thread(r *http.Request, writable bool) (messenger.ChatConversation, error) {
 	ctx := r.Context()
 	var n int64
 	if s := cmp.Or(r.FormValue("conversation"), r.URL.Query().Get("conversation")); s != "" {
 		var err error
 		if n, err = strconv.ParseInt(s, 10, 64); err != nil || n < 1 {
-			return factoryd.ChatConversation{}, refuse(http.StatusBadRequest, "conversation must be a positive integer")
+			return messenger.ChatConversation{}, refuse(http.StatusBadRequest, "conversation must be a positive integer")
 		}
 	} else {
 		cur, err := t.c.cfg.Chat.CurrentConversation(ctx, t.p.Repository, t.a.s.user)
 		if err != nil {
 			log.Printf("console: the chat of %s on %s: %v", t.a.s.user, t.p.Repository, err)
-			return factoryd.ChatConversation{}, refuse(http.StatusInternalServerError, "cannot read the conversation")
+			return messenger.ChatConversation{}, refuse(http.StatusInternalServerError, "cannot read the conversation")
 		}
 		n = cur
 	}
@@ -376,13 +376,13 @@ func (t *turn) thread(r *http.Request, writable bool) (factoryd.ChatConversation
 			return th, refuse(http.StatusNotFound, fmt.Sprintf("There is no conversation %d of %s's.", n, owner))
 		}
 		// the current thread before its first message has no row yet
-		th = factoryd.ChatConversation{Number: n, Login: owner, State: factoryd.ThreadActive}
+		th = messenger.ChatConversation{Number: n, Login: owner, State: messenger.ThreadActive}
 		if r.FormValue("conversation") != "" || r.URL.Query().Get("conversation") != "" {
 			if cur, _ := t.c.cfg.Chat.CurrentConversation(ctx, t.p.Repository, t.a.s.user); cur != n {
 				return th, refuse(http.StatusNotFound, fmt.Sprintf("There is no conversation %d.", n))
 			}
 		}
-	case writable && th.State == factoryd.ThreadArchived:
+	case writable && th.State == messenger.ThreadArchived:
 		return th, refuse(http.StatusConflict, fmt.Sprintf("Conversation %d is archived: restore it to write in it.", n))
 	}
 	t.conv, t.a.thread, t.owner = n, n, owner
@@ -528,7 +528,7 @@ func (c *Console) chatDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // idle refuses a thread with a turn in flight: its rows still land.
-func (t *turn) idle(th factoryd.ChatConversation) error {
+func (t *turn) idle(th messenger.ChatConversation) error {
 	if t.c.turns.working(t.key()) {
 		return refuse(http.StatusConflict, fmt.Sprintf("A turn runs in conversation %d: wait for it to end.", th.Number))
 	}

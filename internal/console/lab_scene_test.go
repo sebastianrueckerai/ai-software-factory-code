@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -42,9 +43,9 @@ type labSceneJSON struct {
 	Approvals     []factoryd.ApprovalRequest
 	Objects       map[string]string
 	Events        []kernel.Event
-	Chat          []factoryd.ChatMessage
-	Proposals     []factoryd.ChatProposal
-	UsedProposals []factoryd.ChatProposal
+	Chat          []messenger.ChatMessage
+	Proposals     []messenger.ChatProposal
+	UsedProposals []messenger.ChatProposal
 	Spend         float64
 	ChatSpend     float64
 	GitHub        string

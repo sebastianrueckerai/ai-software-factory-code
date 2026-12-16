@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // A wake the console refuses because the chat is at its budget is held as a
@@ -45,7 +46,7 @@ func TestAWakeAStoppedChatRefusesIsHeldUntilFunded(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := wakeNewRig(t, nil)
-			r.starter.setErr(fmt.Errorf("the chat of wake-proj stands at its budget of 15.00 EUR: %w", factoryd.ErrChatUnfunded))
+			r.starter.setErr(fmt.Errorf("the chat of wake-proj stands at its budget of 15.00 EUR: %w", messenger.ErrChatUnfunded))
 			id := tc.cause(t, r)
 			due := func() int {
 				timers, err := r.s.DueChatTimers(t.Context(), "sf/wake", *r.clock)

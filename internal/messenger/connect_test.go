@@ -8,13 +8,12 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/discordtest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telegramtest"
 )
 
 // deliverUpdate hands tg one webhook update of a chat.
-func deliverUpdate(t *testing.T, tg *factoryd.Telegram, chat int64, chatType, text string) error {
+func deliverUpdate(t *testing.T, tg *messenger.Telegram, chat int64, chatType, text string) error {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{"message": map[string]any{
 		"text": text, "chat": map[string]any{"id": chat, "type": chatType}, "from": map[string]any{"id": 7}}})
@@ -25,7 +24,7 @@ func deliverUpdate(t *testing.T, tg *factoryd.Telegram, chat int64, chatType, te
 }
 
 // deliverCode issues login's connect code or stops the test.
-func deliverCode(t *testing.T, s *factoryd.PGStore, login string) string {
+func deliverCode(t *testing.T, s *messenger.Store, login string) string {
 	t.Helper()
 	code, err := s.IssueMessengerCode(context.Background(), login)
 	if err != nil {
@@ -35,7 +34,7 @@ func deliverCode(t *testing.T, s *factoryd.PGStore, login string) string {
 }
 
 // deliverLinks reads login's links or stops the test.
-func deliverLinks(t *testing.T, s *factoryd.PGStore, login string) []factoryd.MessengerLink {
+func deliverLinks(t *testing.T, s *messenger.Store, login string) []messenger.MessengerLink {
 	t.Helper()
 	links, err := s.MessengerLinks(context.Background(), login)
 	if err != nil {
@@ -50,8 +49,8 @@ func deliverLinks(t *testing.T, s *factoryd.PGStore, login string) []factoryd.Me
 func TestAConnectCodeBindsAPrivateChatOnceAndOnlyWhileItLives(t *testing.T) {
 	ctx := context.Background()
 	api := telegramtest.New(t)
-	s := factorydtest.Store(t, "messenger")
-	tg := &factoryd.Telegram{Token: "bot-key", BaseURL: api.URL, PublicURL: "https://console.example", Store: s}
+	s := newStore(t)
+	tg := &messenger.Telegram{Token: "bot-key", BaseURL: api.URL, PublicURL: "https://console.example", Store: s}
 	bound := func(login string) []string {
 		t.Helper()
 		var out []string
@@ -73,10 +72,10 @@ func TestAConnectCodeBindsAPrivateChatOnceAndOnlyWhileItLives(t *testing.T) {
 		t.Fatal(err)
 	}
 	links := deliverLinks(t, s, "sebastian")
-	if len(links) != 1 || links[0].Venue != factoryd.VenueTelegram || links[0].Address != "4242" || links[0].VenueUser != "7" {
+	if len(links) != 1 || links[0].Venue != messenger.VenueTelegram || links[0].Address != "4242" || links[0].VenueUser != "7" {
 		t.Fatalf("the bind = %+v", links)
 	}
-	if _, ok, _ := s.ConsumeMessengerCode(ctx, code, factoryd.VenueTelegram, "99", "9"); ok {
+	if _, ok, _ := s.ConsumeMessengerCode(ctx, code, messenger.VenueTelegram, "99", "9"); ok {
 		t.Fatal("the code worked twice")
 	}
 
@@ -84,7 +83,7 @@ func TestAConnectCodeBindsAPrivateChatOnceAndOnlyWhileItLives(t *testing.T) {
 	if _, err := s.DB().ExecContext(ctx, `UPDATE messenger_codes SET expires_at = now() - interval '1 second'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := s.ConsumeMessengerCode(ctx, late, factoryd.VenueTelegram, "4242", "8"); ok {
+	if _, ok, _ := s.ConsumeMessengerCode(ctx, late, messenger.VenueTelegram, "4242", "8"); ok {
 		t.Fatal("the expired code worked")
 	}
 	if err := deliverUpdate(t, tg, 4242, "private", "/start "+deliverCode(t, s, "anna")); err != nil {
@@ -109,7 +108,7 @@ func TestAConnectCodeBindsAPrivateChatOnceAndOnlyWhileItLives(t *testing.T) {
 // client secret, even when the venue's own words or the URL carry them.
 func TestARefusedVenueCallNeverNamesItsSecrets(t *testing.T) {
 	ctx := context.Background()
-	s := factorydtest.Store(t, "messenger")
+	s := newStore(t)
 	said := func(what string, err error, secrets ...string) {
 		t.Helper()
 		if err == nil {
@@ -123,10 +122,10 @@ func TestARefusedVenueCallNeverNamesItsSecrets(t *testing.T) {
 	}
 
 	tapi := telegramtest.New(t)
-	tg := &factoryd.Telegram{Token: "bot-key", BaseURL: tapi.URL}
+	tg := &messenger.Telegram{Token: "bot-key", BaseURL: tapi.URL}
 	tapi.RefuseAll(telegramtest.Refusal{Status: 401, Description: "Unauthorized"})
 	_, err := tg.Send(ctx, "1", "x", "l", "u")
-	var te *factoryd.TelegramError
+	var te *messenger.TelegramError
 	if !errors.As(err, &te) || te.Status != 401 {
 		t.Fatalf("the refused send = %v, want the venue's 401", err)
 	}
@@ -136,16 +135,16 @@ func TestARefusedVenueCallNeverNamesItsSecrets(t *testing.T) {
 	said("telegram's failed connection", err, "bot-key")
 
 	dapi := discordtest.New(t)
-	d := &factoryd.Discord{ClientSecret: "s3cret", BotToken: "bot-token", BaseURL: dapi.URL, Store: s}
+	d := &messenger.Discord{ClientSecret: "s3cret", BotToken: "bot-token", BaseURL: dapi.URL, Store: s}
 	dapi.RefuseAll(&discordtest.Refusal{Status: 401, Message: "invalid secret s3cret for bot-token"})
 	err = d.Connect(ctx, "sebastian", "abc")
-	if !errors.As(err, new(*factoryd.DiscordError)) {
+	if !errors.As(err, new(*messenger.DiscordError)) {
 		t.Fatalf("the refused connect = %v, want the venue's refusal", err)
 	}
 	said("discord's refusal", err, "s3cret", "bot-token")
 	dapi.RefuseAll(&discordtest.Refusal{Status: 502, Raw: "<html>bad gateway s3cret</html>"})
 	said("discord's refusal without JSON", d.Connect(ctx, "sebastian", "abc"), "s3cret", "bot-token")
-	bad := &factoryd.Discord{ClientSecret: "s3cret", BotToken: "bot-token", BaseURL: "http://127.0.0.1:1/s3cret", Store: s}
+	bad := &messenger.Discord{ClientSecret: "s3cret", BotToken: "bot-token", BaseURL: "http://127.0.0.1:1/s3cret", Store: s}
 	_, err = bad.Send(ctx, "c", "x", "l", "u")
 	said("discord's failed connection", err, "s3cret", "bot-token")
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -61,7 +62,7 @@ func (t *turn) window() int {
 // weight is the estimated tokens of summary and rows as the turn's
 // context carries them (replay): this turn's reads whole, an earlier
 // turn's as its line.
-func (t *turn) weight(summary string, rows []factoryd.ChatMessage) int {
+func (t *turn) weight(summary string, rows []messenger.ChatMessage) int {
 	var b strings.Builder
 	b.WriteString(summary)
 	for _, m := range t.replay(rows) {
@@ -74,8 +75,8 @@ func (t *turn) weight(summary string, rows []factoryd.ChatMessage) int {
 }
 
 // liveRows are thread th's rows after its summary, the queued left out.
-func liveRows(th factoryd.ChatConversation, rows []factoryd.ChatMessage) []factoryd.ChatMessage {
-	var out []factoryd.ChatMessage
+func liveRows(th messenger.ChatConversation, rows []messenger.ChatMessage) []messenger.ChatMessage {
+	var out []messenger.ChatMessage
 	for _, m := range rows {
 		if m.ID > th.SummaryUpto && !m.Queued {
 			out = append(out, m)
@@ -86,7 +87,7 @@ func liveRows(th factoryd.ChatConversation, rows []factoryd.ChatMessage) []facto
 
 // tailStart is where rows' last keep turns start, a turn starting at a
 // member's message; 0 when rows hold no more turns than that.
-func tailStart(rows []factoryd.ChatMessage, keep int) int {
+func tailStart(rows []messenger.ChatMessage, keep int) int {
 	seen := 0
 	for i := len(rows) - 1; i >= 0; i-- {
 		if rows[i].Role == "user" {
@@ -102,7 +103,7 @@ func tailStart(rows []factoryd.ChatMessage, keep int) int {
 // transcript is rows as the summariser reads them: who said what, each
 // tool call with its result cut short, a read's left out, so the summary
 // carries no old read as the project now.
-func transcript(rows []factoryd.ChatMessage) string {
+func transcript(rows []messenger.ChatMessage) string {
 	var b strings.Builder
 	for _, m := range rows {
 		who := "the human"
@@ -195,7 +196,7 @@ func (t *turn) compact(taskID string, keep int) (bool, error) {
 	before := t.weight(th.Summary, rows)
 	after := t.weight(summary, rows[start:])
 	if err := t.c.cfg.Chat.SaveSummary(ctx, t.p.Repository, t.owner, t.conv,
-		factoryd.ThreadSummary{Text: summary, Model: policy.Small, Upto: rows[start-1].ID, Before: before, After: after}); err != nil {
+		messenger.ThreadSummary{Text: summary, Model: policy.Small, Upto: rows[start-1].ID, Before: before, After: after}); err != nil {
 		return false, err
 	}
 	t.send("compacted", map[string]int{"messages": start, "before": before, "after": after})

@@ -1,4 +1,4 @@
-package factoryd
+package messenger
 
 import (
 	"cmp"
@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -18,7 +19,7 @@ import (
 // AskOrAnswer reports whether kind is an ask at the human or one of
 // AnswerKinds: the events whose newest one tells whether a card is asking.
 func AskOrAnswer(kind string) bool {
-	return kind == kernel.EventQuestionAsked || slices.Contains(AnswerKinds, kind)
+	return kind == kernel.EventQuestionAsked || slices.Contains(factoryd.AnswerKinds, kind)
 }
 
 // PokeSettle is an ask row's derived state: open, or settled with the
@@ -124,7 +125,7 @@ func settles(kind, family string) bool {
 		return kind == kernel.EventApprovalRequested || kind == kernel.EventTaskEnded ||
 			kind == kernel.EventMergeApproved || kind == kernel.EventMergeDenied || kind == kernel.EventPlanChangesRequested
 	}
-	return slices.Contains(AnswerKinds, kind) || kind == kernel.EventTaskEnded
+	return slices.Contains(factoryd.AnswerKinds, kind) || kind == kernel.EventTaskEnded
 }
 
 // settleWords are a settling event's reason word (the concept's table).
@@ -164,15 +165,15 @@ func PlanWaitAsk(m ChatMessage, events []kernel.Event, t kernel.Task) bool {
 	if !kernel.Final(t.Status) || t.Track != policy.TrackPlan {
 		return false
 	}
-	return birthOf(m, events).Detail["case_kind"] == string(CaseDependencyFailed)
+	return birthOf(m, events).Detail["case_kind"] == string(factoryd.CaseDependencyFailed)
 }
 
 func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits bool) PokeSettle {
 	family := AskFamily(m)
 	cardWaits := status == "waiting-human"
 	birth := birthOf(m, events)
-	ends := CaseEnds(birth, events)
-	monitor := birth.Detail["case_kind"] == string(CaseMonitorFlag)
+	ends := factoryd.CaseEnds(birth, events)
+	monitor := birth.Detail["case_kind"] == string(factoryd.CaseMonitorFlag)
 	from := m.At
 	if birth.ID != 0 {
 		from = birth.At
@@ -185,7 +186,7 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 		if last.ID == 0 || e.ID > last.ID {
 			last = e
 		}
-		next := birth.ID != 0 && e.ID > birth.ID && MovesOn(birth, e)
+		next := birth.ID != 0 && e.ID > birth.ID && factoryd.MovesOn(birth, e)
 		settling := settles(e.Kind, family)
 		if e.Kind == kernel.EventPlanQuestionAnswered {
 			settling = family == "question" && answersPlan(birth, e)
@@ -204,9 +205,9 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 		return PokeSettle{Word: settleWords[first.Kind], By: first.Actor, At: first.At, Event: first}
 	}
 	flag, _ := birth.Detail["flag"].(string)
-	if monitor && (!kernel.Final(status) || flag == "issue_open_after_end" || slices.Contains(DonePlanFlags, flag)) ||
-		(birth.Detail["case_kind"] == string(CaseDependencyFailed) || birth.Detail["case_kind"] == string(CasePlanHeld)) && kernel.Final(status) ||
-		(birth.Detail["case_kind"] == string(CasePlanCriteria) || birth.Detail["case_kind"] == string(CaseMergeApproval)) && approvalWaits {
+	if monitor && (!kernel.Final(status) || flag == "issue_open_after_end" || slices.Contains(factoryd.DonePlanFlags, flag)) ||
+		(birth.Detail["case_kind"] == string(factoryd.CaseDependencyFailed) || birth.Detail["case_kind"] == string(factoryd.CasePlanHeld)) && kernel.Final(status) ||
+		(birth.Detail["case_kind"] == string(factoryd.CasePlanCriteria) || birth.Detail["case_kind"] == string(factoryd.CaseMergeApproval)) && approvalWaits {
 		return PokeSettle{Open: true}
 	}
 	if cardWaits && (family == "question" || family == "" && m.Kind == MessagePoke) || approvalWaits && family == "approval" {
@@ -259,10 +260,10 @@ func saysAsk(content string, e kernel.Event) bool {
 // same revision and the same index. One question's answer settles its
 // row alone, not its siblings'.
 func answersPlan(ask, e kernel.Event) bool {
-	revision, _ := ToInt(ask.Detail["revision"])
-	index, _ := ToInt(ask.Detail["index"])
-	rev, _ := ToInt(e.Detail["revision"])
-	idx, _ := ToInt(e.Detail["index"])
+	revision, _ := factoryd.ToInt(ask.Detail["revision"])
+	index, _ := factoryd.ToInt(ask.Detail["index"])
+	rev, _ := factoryd.ToInt(e.Detail["revision"])
+	idx, _ := factoryd.ToInt(e.Detail["index"])
 	return revision > 0 && rev == revision && idx == index
 }
 
@@ -270,7 +271,7 @@ func answersPlan(ask, e kernel.Event) bool {
 // before its time: "answered by sebastian", "withdrawn". A withdrawal the
 // factory recorded with a reason reads "withdrawn: <reason>".
 func ReasonLead(s PokeSettle) string {
-	word, by := s.Word, DeciderWords(s.By)
+	word, by := s.Word, factoryd.DeciderWords(s.By)
 	if s.By == kernel.FactoryDecider {
 		switch {
 		case s.Event.Kind == kernel.EventCardClosed || s.Event.Kind == kernel.EventPlanClosed:
@@ -304,6 +305,6 @@ func SettleLine(reason string, at time.Time) string {
 }
 
 // ApprovalWaits reports whether a pending approval request names id.
-func ApprovalWaits(pending []ApprovalRequest, id string) bool {
-	return slices.ContainsFunc(pending, func(q ApprovalRequest) bool { return q.TaskID == id })
+func ApprovalWaits(pending []factoryd.ApprovalRequest, id string) bool {
+	return slices.ContainsFunc(pending, func(q factoryd.ApprovalRequest) bool { return q.TaskID == id })
 }
