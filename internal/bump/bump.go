@@ -706,7 +706,7 @@ func (p *pass) held(m member) {
 	line := strings.TrimSpace(name + " " + tag)
 	if find {
 		tags, err := src.tags(p.ctx, p.w)
-		pick, newer := Newest(tag, tags, release, false)
+		pick, newer := Newest(tag, tags, release)
 		switch newest := cmp.Or(newer, pick); {
 		case err != nil:
 			p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
@@ -1021,7 +1021,7 @@ func declaredFloor(specs []string) (spec, version string, ok bool) {
 func npmNewest(v string, versions []string) string {
 	nums, pre, _ := strings.Cut(v, "-")
 	if pre == "" {
-		pick, _ := Newest(v, versions, false, false)
+		pick, _ := Newest(v, versions, false)
 		return pick
 	}
 	if at := strings.LastIndexByte(pre, '.'); at >= 0 {

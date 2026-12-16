@@ -169,14 +169,10 @@ func joinNums(nums []int) string {
 	return strings.Join(s, ".")
 }
 
-// Newest is the newest tag of cur's line among tags, never older than cur,
-// and the newest kin tag the line leaves out, as lineOf.
-func Newest(cur string, tags []string, release, patch bool) (pick, newer string) {
-	rule := ""
-	if patch {
-		rule = pins.RulePatch
-	}
-	l, newer := lineOf(cur, tags, release, rule)
+// Newest is the newest tag of cur's major among tags, never older than
+// cur, and the newest kin tag of a newer major, as lineOf.
+func Newest(cur string, tags []string, release bool) (pick, newer string) {
+	l, newer := lineOf(cur, tags, release, "")
 	return l.at[l.newest()], newer
 }
 
