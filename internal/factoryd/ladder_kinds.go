@@ -70,3 +70,20 @@ func MonitorFlags() []string {
 func BirthKinds() []string {
 	return slices.Concat(pokeKinds, []string{WakeAsk, kernel.EventCaseClimbed, WakeCard, WakeTimer, WakeRefill})
 }
+
+// pokeKinds are the events a poke may answer.
+var pokeKinds = []string{kernel.EventQuestionAsked, kernel.EventQuestionWithdrawn, kernel.EventTaskEnded, kernel.EventAllChildrenDone, kernel.EventAutonomyChanged,
+	kernel.EventCardFiled, kernel.EventCardRetried, kernel.EventSessionGranted, kernel.EventRoutineRan, kernel.EventChatBudgetSpent,
+	kernel.EventPullRequestMerged, kernel.EventCardHoldStranded}
+
+// The wakes' birth kinds: WakeCard a watched card's news, WakeTimer a timer
+// the agent set, WakeRefill a queue whose waiting cards fell below
+// refill_below. A wake for cases handed to rung 2 is born case_climbed.
+// WakeAsk is the kind of the stored rows of a wake that named asks: no
+// wake is born so any more, and the inbox still reads those rows.
+const (
+	WakeAsk    = "wake_ask"
+	WakeCard   = "wake_card"
+	WakeTimer  = "wake_timer"
+	WakeRefill = "queue_refill"
+)

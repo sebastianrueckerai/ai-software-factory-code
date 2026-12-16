@@ -698,11 +698,11 @@ func PromiseOf(c PlanCriterion) string {
 
 // PromiseLine is criterion c's promise as a list on the face shows it:
 // cut to promiseShown characters.
-func PromiseLine(c PlanCriterion) string { return wordCut(PromiseOf(c), promiseShown) }
+func PromiseLine(c PlanCriterion) string { return textutil.WordCut(PromiseOf(c), promiseShown) }
 
 // OutlineLine is an outline part as the face shows it: cut to outlineShown
 // characters.
-func OutlineLine(part string) string { return wordCut(part, outlineShown) }
+func OutlineLine(part string) string { return textutil.WordCut(part, outlineShown) }
 
 // acceptanceFindings are a card's acceptance criteria's findings, the
 // plan card's and the ready check's alike, on the item lines as cardFacts
@@ -4443,4 +4443,36 @@ func (r *planning) recordInherited(ctx context.Context, from, card kernel.Task) 
 			"sessions": u.RaisedSessions, "agent_time_s": int64(u.RaisedTime / time.Second),
 			"amount_eur": 0.0, "ceiling_eur": card.CeilingEUR})
 	}
+}
+
+// suggestion is the line of an ask row's suggested answer, offers its
+// answers: who suggests which label, "" for none.
+func suggestion(detail map[string]any, offers []AskOffer) string {
+	r := RecommendationOf(detail)
+	if r.Action == "" {
+		return ""
+	}
+	label := ""
+	for _, o := range offers {
+		if o.Value == r.Action || choicePrefix+o.Value == r.Action {
+			label = o.Label
+		}
+	}
+	if label == "" {
+		a, ok := AnswerOf(r.Action)
+		if !ok {
+			return ""
+		}
+		label = a.Label
+	}
+	return textutil.Capitalize(r.By) + " suggests “" + label + "”."
+}
+
+// offersOf are the answers an ask row stores under offers.
+func offersOf(raw any) []AskOffer {
+	var out []AskOffer
+	if b, err := json.Marshal(raw); err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
 }

@@ -15,12 +15,6 @@ import (
 // rows' state with it and the messenger sender drops or edits its outbox
 // rows with it. Nothing is stored when a row settles.
 
-// AnswerKinds are the events that settle an escalation: an answer on any
-// venue, or factoryd's withdrawal of the question. The first one after
-// the escalation wins.
-var AnswerKinds = []string{kernel.EventQuestionAnswered, kernel.EventSessionGranted, kernel.EventMergeApproved, kernel.EventMergeDenied,
-	kernel.EventPlanChangesRequested, kernel.EventCardClosed, kernel.EventQuestionWithdrawn, kernel.EventPlanClosed}
-
 // AskOrAnswer reports whether kind is an ask at the human or one of
 // AnswerKinds: the events whose newest one tells whether a card is asking.
 func AskOrAnswer(kind string) bool {
@@ -261,29 +255,6 @@ func saysAsk(content string, e kernel.Event) bool {
 	return content == "" || q != "" && strings.Contains(content, strings.TrimSuffix(q, "…")) || why != "" && strings.Contains(content, why)
 }
 
-// movesOn reports whether question_asked e, newer than ask, is ask's next
-// ask, which moves it on: for a plan question a later revision's
-// question, for a monitor's ask one on its case, for any other ask of the
-// card's own a newer one that is neither a plan question nor a monitor's.
-// askAnswer and SettleOf both stop there.
-func movesOn(ask, e kernel.Event) bool {
-	if e.Kind != kernel.EventQuestionAsked {
-		return false
-	}
-	revision, _ := ToInt(ask.Detail["revision"])
-	rev, _ := ToInt(e.Detail["revision"])
-	own, _ := ToInt(ask.Detail["case_id"])
-	named, _ := ToInt(e.Detail["case_id"])
-	beside := func(x kernel.Event) bool { return x.Detail["case_kind"] == string(CaseMonitorFlag) }
-	switch {
-	case revision > 0:
-		return rev > revision
-	case beside(ask):
-		return named == own
-	}
-	return rev == 0 && !beside(e)
-}
-
 // answersPlan reports whether answer e answers plan question ask: the
 // same revision and the same index. One question's answer settles its
 // row alone, not its siblings'.
@@ -293,24 +264,6 @@ func answersPlan(ask, e kernel.Event) bool {
 	rev, _ := ToInt(e.Detail["revision"])
 	idx, _ := ToInt(e.Detail["index"])
 	return revision > 0 && rev == revision && idx == index
-}
-
-// caseEnds reports which of events end ask's case, as the events writer
-// routes them: a row naming that case; a row naming none, unless ask is a
-// monitor's, which is answered by its number alone; and for an ask that
-// names no case, a row naming any case but a monitor's.
-func caseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
-	monitor := map[int]bool{}
-	for _, e := range append([]kernel.Event{ask}, events...) {
-		if id, _ := ToInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(CaseMonitorFlag) {
-			monitor[id] = true
-		}
-	}
-	own, _ := ToInt(ask.Detail["case_id"])
-	return func(e kernel.Event) bool {
-		named, _ := ToInt(e.Detail["case_id"])
-		return named == own || named == 0 && !monitor[own] || own == 0 && !monitor[named]
-	}
 }
 
 // ReasonLead is a settled ask's word and actor, the decider line's pattern
@@ -348,32 +301,6 @@ func SettleLine(reason string, at time.Time) string {
 		return reason
 	}
 	return reason + " · " + at.UTC().Format("15:04")
-}
-
-// deciderLead is DeciderWords at the start of a sentence: a decider's
-// words capitalised, a human's login as it is.
-func deciderLead(actor string) string {
-	if who := DeciderWords(actor); who != actor {
-		return textutil.Capitalize(who)
-	}
-	return actor
-}
-
-// DeciderWords is who decided as a human reads it: the factory, the
-// check-in, the factory agent or the planner by name, a human by their
-// login, "" for none.
-func DeciderWords(actor string) string {
-	switch actor {
-	case kernel.FactoryDecider:
-		return "the factory"
-	case kernel.CheckinDecider:
-		return "the check-in"
-	case kernel.ChatUser:
-		return "the factory agent"
-	case FinderPlanner:
-		return "the planner"
-	}
-	return actor
 }
 
 // ApprovalWaits reports whether a pending approval request names id.

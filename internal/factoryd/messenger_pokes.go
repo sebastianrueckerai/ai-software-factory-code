@@ -3,7 +3,6 @@ package factoryd
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"regexp"
@@ -45,11 +44,6 @@ const (
 	MessageBudget     = "budget"
 	MessageStop       = "stop"
 )
-
-// pokeKinds are the events a poke may answer.
-var pokeKinds = []string{kernel.EventQuestionAsked, kernel.EventQuestionWithdrawn, kernel.EventTaskEnded, kernel.EventAllChildrenDone, kernel.EventAutonomyChanged,
-	kernel.EventCardFiled, kernel.EventCardRetried, kernel.EventSessionGranted, kernel.EventRoutineRan, kernel.EventChatBudgetSpent,
-	kernel.EventPullRequestMerged, kernel.EventCardHoldStranded}
 
 // agentVerbs are the agent's own actions a poke tells, by event kind.
 var agentVerbs = map[string]string{kernel.EventCardFiled: "filed", kernel.EventCardRetried: "retried", kernel.EventSessionGranted: "granted"}
@@ -464,48 +458,10 @@ func askMessage(name, ask, why, suggested string) string {
 
 // then is s as the next sentence of a message, "" for none.
 func then(s string) string {
-	if s = sentence(s); s != "" {
+	if s = textutil.Sentence(s); s != "" {
 		return " " + s
 	}
 	return ""
-}
-
-// suggestion is the line of an ask row's suggested answer, offers its
-// answers: who suggests which label, "" for none.
-func suggestion(detail map[string]any, offers []AskOffer) string {
-	r := RecommendationOf(detail)
-	if r.Action == "" {
-		return ""
-	}
-	label := ""
-	for _, o := range offers {
-		if o.Value == r.Action || choicePrefix+o.Value == r.Action {
-			label = o.Label
-		}
-	}
-	if label == "" {
-		a, ok := AnswerOf(r.Action)
-		if !ok {
-			return ""
-		}
-		label = a.Label
-	}
-	return textutil.Capitalize(r.By) + " suggests “" + label + "”."
-}
-
-// offersOf are the answers an ask row stores under offers.
-func offersOf(raw any) []AskOffer {
-	var out []AskOffer
-	if b, err := json.Marshal(raw); err == nil {
-		_ = json.Unmarshal(b, &out)
-	}
-	return out
-}
-
-// LabelOf is action's label in the vocabulary.
-func LabelOf(action string) string {
-	a, _ := AnswerOf(action)
-	return a.Label
 }
 
 var (
@@ -572,41 +528,6 @@ func inboxName(e kernel.Event, t kernel.Task) string {
 // the whole name for a card with none.
 func inboxNumber(e kernel.Event, t kernel.Task) string {
 	return cmp.Or(CardName(kernel.Task{IssueNumber: t.IssueNumber}, e.IssueNumber), inboxName(e, t))
-}
-
-// nameTitleMax bounds the title a line names a card by, in runes.
-const nameTitleMax = 70
-
-// CardName is how a line names card t: its issue, which links it, and its
-// title cut at a word to nameTitleMax runes; the title alone, quoted, for
-// a card with no issue; "" for neither. issue stands in for a card with
-// no issue of its own.
-func CardName(t kernel.Task, issue int64) string {
-	if t.IssueNumber != 0 {
-		issue = t.IssueNumber
-	}
-	title := wordCut(CardTitle(t), nameTitleMax)
-	switch {
-	case issue != 0 && title != "":
-		return fmt.Sprintf("#%d (%s)", issue, title)
-	case issue != 0:
-		return fmt.Sprintf("#%d", issue)
-	case title != "":
-		return "“" + title + "”"
-	}
-	return ""
-}
-
-// CardIssueOrID is how the agent's wake names e's card: its issue, else its
-// task id.
-func CardIssueOrID(e kernel.Event, t kernel.Task) string {
-	switch {
-	case t.IssueNumber != 0:
-		return fmt.Sprintf("#%d", t.IssueNumber)
-	case e.IssueNumber != 0:
-		return fmt.Sprintf("#%d", e.IssueNumber)
-	}
-	return e.TaskID
 }
 
 func (s *messengerStore) ChainInform(ctx context.Context, repository string, pr int64, taskID string) (string, int64, bool, error) {

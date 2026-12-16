@@ -303,7 +303,7 @@ func judgmentFinding(criteria []PlanProof) string {
 	var b strings.Builder
 	b.WriteString("After the prover's tests ran at main, the review model judged them against this plan's cards. The cards cannot meet these criteria:\n")
 	for _, pp := range criteria {
-		fmt.Fprintf(&b, "- %s (%s): %s It recommends: %s\n", pp.Criterion, pp.Blocker, sentence(pp.JudgmentReason), sentence(pp.Recommendation))
+		fmt.Fprintf(&b, "- %s (%s): %s It recommends: %s\n", pp.Criterion, pp.Blocker, textutil.Sentence(pp.JudgmentReason), textutil.Sentence(pp.Recommendation))
 	}
 	b.WriteString("Change the cards so that they meet each criterion, or change the criterion.")
 	return b.String()
@@ -339,10 +339,10 @@ func JudgedFacts(proofs []PlanProof) map[string]any {
 			// one case carries every proof, so each line names its own
 			ran = claim + ": " + ran
 		}
-		its := "The review model found: " + sentence(pp.JudgmentReason)
-		asks := "It recommends: " + sentence(pp.Recommendation)
+		its := "The review model found: " + textutil.Sentence(pp.JudgmentReason)
+		asks := "It recommends: " + textutil.Sentence(pp.Recommendation)
 		promises, happened, found = append(promises, promise), append(happened, ran), append(found, its)
-		recommends = append(recommends, sentence(pp.Recommendation))
+		recommends = append(recommends, textutil.Sentence(pp.Recommendation))
 		lines = append(lines, strings.Join([]string{promise, ran, its, asks}, " "))
 		fmt.Fprintf(&account, "%s %s %s %s Its output at main ends:\n%s\n", promise, ran, its, asks, textutil.Tail(pp.Output, judgedOutput))
 	}
@@ -398,7 +398,7 @@ func (pp PlanProof) JudgedLine() string {
 	if pp.Judgment != JudgmentCannotPass {
 		return pp.Judged()
 	}
-	return pp.Judged() + " " + sentence(pp.JudgmentReason)
+	return pp.Judged() + " " + textutil.Sentence(pp.JudgmentReason)
 }
 
 // Judged is pp's judgment as one sentence a human reads; "" for none.

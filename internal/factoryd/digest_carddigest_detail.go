@@ -501,3 +501,44 @@ func valueText(v any) string {
 	_ = enc.Encode(v)
 	return strings.TrimSuffix(b.String(), "\n")
 }
+
+// movesOn reports whether question_asked e, newer than ask, is ask's next
+// ask, which moves it on: for a plan question a later revision's
+// question, for a monitor's ask one on its case, for any other ask of the
+// card's own a newer one that is neither a plan question nor a monitor's.
+// askAnswer and SettleOf both stop there.
+func movesOn(ask, e kernel.Event) bool {
+	if e.Kind != kernel.EventQuestionAsked {
+		return false
+	}
+	revision, _ := ToInt(ask.Detail["revision"])
+	rev, _ := ToInt(e.Detail["revision"])
+	own, _ := ToInt(ask.Detail["case_id"])
+	named, _ := ToInt(e.Detail["case_id"])
+	beside := func(x kernel.Event) bool { return x.Detail["case_kind"] == string(CaseMonitorFlag) }
+	switch {
+	case revision > 0:
+		return rev > revision
+	case beside(ask):
+		return named == own
+	}
+	return rev == 0 && !beside(e)
+}
+
+// caseEnds reports which of events end ask's case, as the events writer
+// routes them: a row naming that case; a row naming none, unless ask is a
+// monitor's, which is answered by its number alone; and for an ask that
+// names no case, a row naming any case but a monitor's.
+func caseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
+	monitor := map[int]bool{}
+	for _, e := range append([]kernel.Event{ask}, events...) {
+		if id, _ := ToInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(CaseMonitorFlag) {
+			monitor[id] = true
+		}
+	}
+	own, _ := ToInt(ask.Detail["case_id"])
+	return func(e kernel.Event) bool {
+		named, _ := ToInt(e.Detail["case_id"])
+		return named == own || named == 0 && !monitor[own] || own == 0 && !monitor[named]
+	}
+}

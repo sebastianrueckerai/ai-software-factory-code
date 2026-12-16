@@ -29,18 +29,6 @@ func wakeCaseIDs(asks []pendingAsk) []int64 {
 	return out
 }
 
-// The wakes' birth kinds: WakeCard a watched card's news, WakeTimer a timer
-// the agent set, WakeRefill a queue whose waiting cards fell below
-// refill_below. A wake for cases handed to rung 2 is born case_climbed.
-// WakeAsk is the kind of the stored rows of a wake that named asks: no
-// wake is born so any more, and the inbox still reads those rows.
-const (
-	WakeAsk    = "wake_ask"
-	WakeCard   = "wake_card"
-	WakeTimer  = "wake_timer"
-	WakeRefill = "queue_refill"
-)
-
 // WakeStarter starts one wake turn on the member's thread: the console's
 // seam (Console.StartWake). cards are the task ids of the cards the wake
 // is about, cases the cases handed to rung 2 it was woken for. The turn
@@ -669,16 +657,6 @@ func (w *Waker) staleCaseEvent(ctx context.Context, e kernel.Event) (bool, error
 func askKey(e kernel.Event) string {
 	id, _ := ToInt(e.Detail["case_id"])
 	return fmt.Sprintf("case:%d@%d", id, e.ID)
-}
-
-// askSentence is the ask event's own words: a shaped ask carries its full
-// ask, the rest the question every real asker records.
-func askSentence(e kernel.Event) string {
-	if s, _ := e.Detail["ask"].(string); s != "" {
-		return s
-	}
-	s, _ := e.Detail["question"].(string)
-	return s
 }
 
 // markedWithin says a mark of repository sits within of now.
