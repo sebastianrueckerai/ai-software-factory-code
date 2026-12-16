@@ -23,9 +23,11 @@ var Files = slices.Concat(PinFiles, []string{"go.mod", "go.sum", "opencode-plugi
 // PinFiles are the files whose lines are pins: the two lists and the
 // Dockerfiles. A session on an adapt card may change no one of them (the
 // push rule RefusePinChange), so it cannot move a pin back to pass.
-var PinFiles = []string{"upstream-images.txt", "upstream-files.txt", "Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}
+var PinFiles = slices.Concat([]string{"upstream-images.txt", "upstream-files.txt"}, Dockerfiles)
 
-var dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}
+// Dockerfiles are every Dockerfile of the repository: each FROM, ADD and
+// version ARG of a pin moves with its line.
+var Dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox", "cmd/fake-provider/Dockerfile"}
 
 const (
 	imagesList  = "upstream-images.txt"
@@ -505,7 +507,7 @@ func (p *pass) move(c *change, m member, l line, key string) (member, error) {
 	if strings.HasPrefix(ref, "https://") {
 		return member{img: &img}, nil
 	}
-	for _, df := range dockerfiles {
+	for _, df := range Dockerfiles {
 		c.files[df] = strings.ReplaceAll(c.files[df], ref, now)
 	}
 	if name == debianImage {
@@ -537,7 +539,7 @@ func (p *pass) moveFile(c *change, l pins.File, ln line, key string) (pins.File,
 		return l, fmt.Errorf("the store holds no copy of %s: %s", now.StorePath(), why)
 	}
 	d.pkg, d.oldVersion, d.newVersion = l.Package, l.Version, now.Version
-	for _, df := range dockerfiles {
+	for _, df := range Dockerfiles {
 		if c.files[df], err = moveDownload(c.files[df], d); err != nil {
 			return l, fmt.Errorf("%s: %w", df, err)
 		}
@@ -664,7 +666,7 @@ func (p *pass) moveSnapshot(c *change, ref string) error {
 	if err != nil {
 		return fmt.Errorf("DEBIAN_SNAPSHOT: %w", err)
 	}
-	for _, df := range dockerfiles {
+	for _, df := range Dockerfiles {
 		if m := debianSnapArg.FindString(c.files[df]); m != "" && m != "ARG DEBIAN_SNAPSHOT="+snap {
 			c.files[df] = strings.Replace(c.files[df], m, "ARG DEBIAN_SNAPSHOT="+snap, 1)
 			if line := fmt.Sprintf("DEBIAN_SNAPSHOT %s → %s", strings.TrimPrefix(m, "ARG DEBIAN_SNAPSHOT="), snap); !slices.Contains(c.moved, line) {
@@ -686,7 +688,7 @@ func (p *pass) postgresql() {
 		}
 	}()
 	served := map[string]map[string][]string{}
-	for _, df := range dockerfiles {
+	for _, df := range Dockerfiles {
 		s := p.files[df]
 		dist := pgdgDist.FindStringSubmatch(s)
 		args := pgdgArgs.FindAllStringSubmatch(s, -1)

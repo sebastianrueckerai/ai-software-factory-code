@@ -248,7 +248,9 @@ decide which unit lands, and no model works on the update:
   its linux/amd64 manifest's; a file's sha256 is the program's hash of its
   own download, made only when its version moves, since the store keeps a
   version's first upload. The program keeps every place in step: the list lines,
-  the Dockerfiles' `FROM` digests, `ADD --checksum` sums and version ARGs,
+  the `FROM` digests, `ADD --checksum` sums and version ARGs of every
+  Dockerfile (`bump.Dockerfiles`, the fake provider's among them, which a
+  test of `internal/reproducible` holds to the repository's Dockerfiles),
   `DEBIAN_SNAPSHOT` at the date of the Debian image's dated tag,
   the PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its
   major), go.mod's toolchain at the version of group `go`, the

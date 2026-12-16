@@ -40,4 +40,4 @@ egress:
   - sum.golang.org
   - registry.npmjs.org
 # An adapt card's session may not change these: its branch holds the move.
-pins: [upstream-images.txt, upstream-files.txt, Dockerfile, Dockerfile.runner, Dockerfile.sandbox]
+pins: [upstream-images.txt, upstream-files.txt, Dockerfile, Dockerfile.runner, Dockerfile.sandbox, cmd/fake-provider/Dockerfile]

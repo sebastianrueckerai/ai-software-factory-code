@@ -323,7 +323,7 @@ func goToolchain(t *testing.T) string {
 func TestDockerfilesBuildWithOneGo(t *testing.T) {
 	v := goToolchain(t)
 	from := regexp.MustCompile(`(?m)^FROM \$\{UPSTREAM\}docker\.io/library/golang:([^@\s]+)@sha256:[0-9a-f]{64}\b`)
-	want := map[string][]string{"Dockerfile": {v, v}, "Dockerfile.sandbox": {v, v, v}, "Dockerfile.runner": {v}}
+	want := map[string][]string{"Dockerfile": {v, v}, "Dockerfile.sandbox": {v, v, v}, "Dockerfile.runner": {v}, "cmd/fake-provider/Dockerfile": {v}}
 	for file, versions := range want {
 		b, err := os.ReadFile(filepath.Join("..", "..", file))
 		if err != nil {
