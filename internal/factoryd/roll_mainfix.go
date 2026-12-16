@@ -283,7 +283,7 @@ func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run forge.Actio
 	if fix.ID == "" || fixMerged || fix.Status != "failed" && !stoppable(fix) {
 		return true, nil
 	}
-	return true, closeIssueAsFactory(ctx, r.Store, r.Forgejo, fix, fmt.Sprintf("Main is still red at commit %s after %s merged: the human card %s replaces this card. Closing this issue.",
+	return true, CloseIssueAsFactory(ctx, r.Store, r.Forgejo, fix, fmt.Sprintf("Main is still red at commit %s after %s merged: the human card %s replaces this card. Closing this issue.",
 		textutil.ShortSHA(run.CommitSHA), remedy, ShownName(t)))
 }
 
@@ -504,19 +504,19 @@ func (r *Roller) endFixCard(ctx context.Context, pause QueuePause, green string)
 	switch {
 	case err != nil || !ok:
 		return err
-	case humanPauseCard(t) && slices.Contains(humanCardWaits, t.Status):
+	case humanPauseCard(t) && slices.Contains(HumanCardWaits, t.Status):
 		msg := green + ": the merge queue's pause has ended. Closing this issue."
 		if err := r.Timeline.WithdrawAsk(ctx, t, msg, nil); err != nil {
 			return err
 		}
-		return closeIssueAsFactory(ctx, r.Store, r.Forgejo, t, msg)
+		return CloseIssueAsFactory(ctx, r.Store, r.Forgejo, t, msg)
 	case t.Source != kernel.SourceMainFix || t.Status != "failed" && !stoppable(t):
 		return nil
 	}
 	if _, merged, err := remedyMerge(ctx, r.Forgejo, t); err != nil || merged {
 		return err
 	}
-	return closeIssueAsFactory(ctx, r.Store, r.Forgejo, t, green+": the red this card was filed for is gone. Closing this issue.")
+	return CloseIssueAsFactory(ctx, r.Store, r.Forgejo, t, green+": the red this card was filed for is gone. Closing this issue.")
 }
 
 // endRevertCard ends the pause's revert for endPauseCard while it is at
@@ -533,7 +533,7 @@ func (r *Roller) endRevertCard(ctx context.Context, pause QueuePause, green stri
 	if rev.Kind == "human" {
 		return r.closeRevertPR(ctx, rev, green+": main is green without this revert. Closing this pull request.")
 	}
-	return closeIssueAsFactory(ctx, r.Store, r.Forgejo, rev, green+": main is green without this revert. Closing this issue.")
+	return CloseIssueAsFactory(ctx, r.Store, r.Forgejo, rev, green+": main is green without this revert. Closing this issue.")
 }
 
 // closeRevertPR closes human-lane revert card t's pull request as the
@@ -848,10 +848,10 @@ func (r *Roller) replaceFix(ctx context.Context, pause QueuePause, fix, rev kern
 		return err
 	}
 	events, err := r.Store.IntakeEvents(ctx, fix.ID)
-	if err != nil || botCloseRecorded(events, fix) {
+	if err != nil || BotCloseRecorded(events, fix) {
 		return err
 	}
-	return closeIssueAsFactory(ctx, r.Store, r.Forgejo, fix, fmt.Sprintf("No fix landed by %s: the revert %s replaces this card. Closing this issue.",
+	return CloseIssueAsFactory(ctx, r.Store, r.Forgejo, fix, fmt.Sprintf("No fix landed by %s: the revert %s replaces this card. Closing this issue.",
 		pause.Since.Add(mainRedBound).UTC().Format(time.RFC3339), ShownName(rev)))
 }
 

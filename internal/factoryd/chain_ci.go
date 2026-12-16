@@ -1023,7 +1023,7 @@ func (s *CISpawner) pullHeld(id int64, label string, repo CIRepo) bool {
 	if f.tries < ciPullTries || !s.now().Before(next) {
 		return false
 	}
-	log.Printf("ci spawner: job %d (%s) stays queued: its runner pod could not pull its image (%s): the next try comes at %s", id, label, f.why, stamp(next))
+	log.Printf("ci spawner: job %d (%s) stays queued: its runner pod could not pull its image (%s): the next try comes at %s", id, label, f.why, Stamp(next))
 	return true
 }
 

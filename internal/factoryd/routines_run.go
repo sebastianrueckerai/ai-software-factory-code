@@ -184,7 +184,7 @@ func (r *routines) routinePasses() map[passKey]routinePass {
 
 func (r *routines) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
 	q := RoutineQuestion(rr.rt, rr.brief, rr.provenance, rr.p.Agents != policy.AgentsNone)
-	t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
+	t, issue, err := FileHumanTask(ctx, r.store, r.forgejo, r.timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
 		RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.forgejo.BotUser}, RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
 	if err != nil {
 		return RoutineRunResult{}, err

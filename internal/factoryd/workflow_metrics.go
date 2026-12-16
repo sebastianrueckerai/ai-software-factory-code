@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log"
+	"slices"
 	"strconv"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -24,15 +25,15 @@ const (
 	InterventionExtraTime        = "extra_time"
 )
 
-// projectLookup finds the project a repository belongs to.
-type projectLookup interface {
+// ProjectLookup finds the project a repository belongs to.
+type ProjectLookup interface {
 	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 }
 
 // projectLabels are the project name and merge rule a task's metrics
 // carry: its repository's project row, else the repository and the
 // default merge rule human.
-func projectLabels(ctx context.Context, store projectLookup, repository string) (project, mergeRule string) {
+func projectLabels(ctx context.Context, store ProjectLookup, repository string) (project, mergeRule string) {
 	p, ok, err := store.ProjectByRepository(ctx, repository)
 	if err != nil {
 		log.Printf("metrics: project of %s: %v", repository, err)
@@ -43,14 +44,14 @@ func projectLabels(ctx context.Context, store projectLookup, repository string) 
 	return p.Name, cmp.Or(p.MergeRule, policy.MergeHuman)
 }
 
-// taskReader reads a task row.
-type taskReader interface {
+// TaskReader reads a task row.
+type TaskReader interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 }
 
 // processTrack are the process and track a task's metrics carry, none
 // where its row holds none: a report task carries its parent's.
-func processTrack(ctx context.Context, store taskReader, t kernel.Task) (process, track string) {
+func processTrack(ctx context.Context, store TaskReader, t kernel.Task) (process, track string) {
 	if IsReport(t) {
 		parent, ok, err := store.Task(ctx, t.Parent)
 		if err != nil {
@@ -63,14 +64,14 @@ func processTrack(ctx context.Context, store taskReader, t kernel.Task) (process
 	return cmp.Or(t.Process, "none"), cmp.Or(t.Track, "none")
 }
 
-// countOutcome records a finished task's outcome and cost; every path that
+// CountOutcome records a finished task's outcome and cost; every path that
 // ends a task calls it once, after the task turned final, so
 // factory.task.outcome equals the final rows of tasks. merged is the cost
 // outcome of a done task with a pull request, any other the final state; a
 // task that ran no session (a roll, a human-lane task) has alias none.
-func countOutcome(ctx context.Context, m *telemetry.Metrics, store interface {
-	projectLookup
-	taskReader
+func CountOutcome(ctx context.Context, m *telemetry.Metrics, store interface {
+	ProjectLookup
+	TaskReader
 }, t kernel.Task, final string) {
 	if m == nil {
 		return
@@ -101,4 +102,25 @@ func (r *metricsRun) countReview(ctx context.Context, rv Review, round int, proc
 	r.cfg.Metrics.ReviewVerdict.Add(ctx, 1, metric.WithAttributes(attribute.String("verdict", cmp.Or(rv.Verdict, "none")),
 		attribute.String("strict_improvement", strict), attribute.Int("round", round),
 		attribute.String("process", process), attribute.String("track", track)))
+}
+
+// CountHumanEnd counts human card t's end (CountOutcome), each card once:
+// a freeze card a re-arm opened again counted its end when the press
+// closed it, which the close's record off its issue tells
+// (ReopenFreezeCard), so its later end counts nothing.
+func CountHumanEnd(ctx context.Context, m *telemetry.Metrics, store interface {
+	ProjectLookup
+	TaskReader
+	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
+}, t kernel.Task, final string) {
+	if t.Source == kernel.SourceFreezeCard {
+		events, err := store.IntakeEvents(ctx, t.ID)
+		if err != nil {
+			log.Printf("metrics: the earlier ends of freeze card %s: %v", t.ID, err)
+		}
+		if slices.ContainsFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == 0 }) {
+			return
+		}
+	}
+	CountOutcome(ctx, m, store, t, final)
 }

@@ -817,7 +817,7 @@ func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o ope
 	}
 	for _, task := range []string{t.ID, t.Parent} {
 		if !r.timeline.hasEvent(ctx, task, kernel.EventProofOpened, map[string]string{"criterion": id, "head": head}) {
-			r.timeline.recordEvent(ctx, task, kernel.EventProofOpened, detail)
+			r.timeline.RecordEvent(ctx, task, kernel.EventProofOpened, detail)
 		}
 	}
 	_, err := r.store.OpenPlanProof(ctx, t.Parent, pp.Idx)

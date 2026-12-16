@@ -101,7 +101,7 @@ func (r *ladder) statementOf(c Case, f CaseFacts, digest string, steps []CaseSte
 	}
 	line("Money: budget %s, spent %s, left %s EUR, ceiling %s EUR; card draw left %s; pool left %s; the project has %s EUR left this month; a session's worth is about %s and %s EUR%s.",
 		textutil.EUR(f.BudgetEUR), textutil.EUR(f.SpentEUR), textutil.EUR(f.LeftEUR), textutil.EUR(f.CeilingEUR), drawText(f.CardDrawLeft), drawText(f.PoolLeft),
-		textutil.EUR(max(0, f.MonthLeftEUR)), minutesWord(est.Time), textutil.EUR(est.EUR), need)
+		textutil.EUR(max(0, f.MonthLeftEUR)), MinutesWord(est.Time), textutil.EUR(est.EUR), need)
 	line("%s", r.Scrub.String(digest))
 	if d := f.Death; d != nil && d.Rule == kube.RuleMemoryLimit {
 		line("The sandbox killed the last session for its memory (%s, exit code %d) while it ran: %s", cut(d.Reason), d.ExitCode, cut(d.LastCommand))

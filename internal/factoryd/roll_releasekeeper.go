@@ -606,7 +606,7 @@ func (k *ReleaseKeeper) closeAsk(ctx context.Context, repository, comment string
 	if err != nil || !ok || kernel.Final(card.Status) {
 		return err
 	}
-	err = closeIssueAsFactory(ctx, k.Store, k.Forgejo, card, comment)
+	err = CloseIssueAsFactory(ctx, k.Store, k.Forgejo, card, comment)
 	if !forgejoTerminal(err) {
 		return err
 	}

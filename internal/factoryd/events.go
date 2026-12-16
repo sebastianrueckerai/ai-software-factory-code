@@ -20,11 +20,11 @@ import (
 // StepEvent is the timeline step every event is recorded under.
 const StepEvent = "event"
 
-// recordEvent appends event with detail to taskID's timeline as one line
+// RecordEvent appends event with detail to taskID's timeline as one line
 // of step event and writes the same event as a row of events, via
 // factoryd; a nil tl records nothing. A failed append is logged: an event
 // never fails the step it records.
-func (tl *Timeline) recordEvent(ctx context.Context, taskID, event string, detail map[string]any) {
+func (tl *Timeline) RecordEvent(ctx context.Context, taskID, event string, detail map[string]any) {
 	if tl == nil {
 		return
 	}
@@ -192,7 +192,7 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Fo
 	if why != "" {
 		detail["reason"] = why
 	}
-	tl.recordEvent(ctx, t.ID, kernel.EventTaskEnded, detail)
+	tl.RecordEvent(ctx, t.ID, kernel.EventTaskEnded, detail)
 	if final == "failed" || final == "closed" {
 		strandedHolds(ctx, tl, store, t, final)
 	}
@@ -230,7 +230,7 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Fo
 	case later:
 		return
 	}
-	tl.recordEvent(ctx, t.Parent, kernel.EventAllChildrenDone, map[string]any{"cards": len(cards)})
+	tl.RecordEvent(ctx, t.Parent, kernel.EventAllChildrenDone, map[string]any{"cards": len(cards)})
 	plan, ok, err := store.Task(ctx, t.Parent)
 	if err != nil || !ok || plan.IssueNumber == 0 {
 		log.Printf("task %s: plan %s has no issue to tell (%v)", t.ID, t.Parent, err)

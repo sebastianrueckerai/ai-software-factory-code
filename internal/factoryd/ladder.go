@@ -194,7 +194,7 @@ func init() {
 				return nil, nil
 			}
 			var decision string
-			for d, k := range capWaitKinds {
+			for d, k := range CapWaitKinds {
 				if k == c.Kind {
 					decision = d
 				}
@@ -219,7 +219,7 @@ func init() {
 				return nil, err
 			}
 			var said kernel.Moments
-			note := "a call on " + model + " answered at " + said.Say(at, resetLayout(at, time.Now())) + ", so the provider answers again"
+			note := "a call on " + model + " answered at " + said.Say(at, ResetLayout(at, time.Now())) + ", so the provider answers again"
 			return rungZeroMay(f, Resolution{Action: ActResume, Note: note, Moments: said})
 		}, Took: func(_ Case, _ CaseFacts, res Resolution) string { return res.Note }},
 		// a card whose pods did not start, or whose sessions the platform

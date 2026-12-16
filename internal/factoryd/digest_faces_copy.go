@@ -708,11 +708,11 @@ func timeCapLine(f Facts) string {
 	case limit <= 0:
 		return ""
 	case f.LastSession != nil && f.LastSession.NotRun != "":
-		return fmt.Sprintf("The card reached its agent time of %s, and its last session never ran: %s.", minutesWord(limit), notRanWords(f.LastSession.NotRun))
+		return fmt.Sprintf("The card reached its agent time of %s, and its last session never ran: %s.", MinutesWord(limit), notRanWords(f.LastSession.NotRun))
 	case used >= limit:
-		return "Its sessions used all " + minutesWord(limit) + " of agent time it was given."
+		return "Its sessions used all " + MinutesWord(limit) + " of agent time it was given."
 	default:
-		return fmt.Sprintf("Its sessions used %s of the %s of agent time it was given, too little left to start one more.", minutesWord(used), minutesWord(limit))
+		return fmt.Sprintf("Its sessions used %s of the %s of agent time it was given, too little left to start one more.", MinutesWord(used), MinutesWord(limit))
 	}
 }
 
@@ -836,7 +836,7 @@ func checkFailedLine(f Facts) string {
 	switch factString(f.Case, "reason_kind") {
 	case CheckTimeCap:
 		if d, err := time.ParseDuration(factString(f.Case, FactCap)); err == nil {
-			return "The check of the last session stopped at its time limit of " + minutesWord(d) + "."
+			return "The check of the last session stopped at its time limit of " + MinutesWord(d) + "."
 		}
 		return "The check of the last session stopped at its time limit."
 	case CheckCallCap:
@@ -1059,7 +1059,7 @@ func openWord(f CaseFacts) string { return findingWord(openIDs(f), f.ReviewFindi
 func limitAsk(f Facts) string {
 	what := fmt.Sprintf("all %s", textutil.Plural(f.SessionCap, "session", "sessions"))
 	if f.Kind == CaseAgentTimeCap {
-		what = "its agent time of " + minutesWord(time.Duration(f.AgentTimeCapS)*time.Second)
+		what = "its agent time of " + MinutesWord(time.Duration(f.AgentTimeCapS)*time.Second)
 	}
 	if n := openFindings(f.CaseFacts); n > 0 {
 		return fmt.Sprintf("The card used %s with %s open. How should it go on?", what, textutil.Plural(n, openWord(f.CaseFacts), openWord(f.CaseFacts)+"s"))
@@ -2679,7 +2679,7 @@ func spanWords(d time.Duration) string {
 	h, m := int(d/time.Hour), int(d%time.Hour/time.Minute)
 	switch {
 	case h == 0:
-		return minutesWord(d)
+		return MinutesWord(d)
 	case m == 0:
 		return textutil.Plural(h, "hour", "hours")
 	}

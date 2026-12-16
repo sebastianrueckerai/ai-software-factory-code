@@ -26,14 +26,14 @@ const FactAbout = "about"
 // SourceChat card is the chat agent's ask, by the human whose chat asked,
 // in Needs you at once; any other source is factoryd's own, by the part
 // of it that asks, and waits for its case's face (HumanCardStatus).
-func EscalateToHuman(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, labels ...string) (kernel.Task, error) {
+func EscalateToHuman(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, labels ...string) (kernel.Task, error) {
 	return EscalateToHumanWith(ctx, store, forgejo, repo, q, by, card, nil, labels...)
 }
 
 // EscalateToHumanWith is EscalateToHuman with facts, which the ask's
 // question_asked row carries beside its own keys and which the ask's case
 // holds as its facts.
-func EscalateToHumanWith(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, facts map[string]any, labels ...string) (kernel.Task, error) {
+func EscalateToHumanWith(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, q HumanQuestion, by string, card kernel.Task, facts map[string]any, labels ...string) (kernel.Task, error) {
 	via, asker := kernel.ViaChat, "agent"
 	if card.Source != kernel.SourceChat {
 		via, asker = kernel.ViaFactoryd, card.Source
@@ -53,9 +53,9 @@ func EscalateToHumanWith(ctx context.Context, store humanCardStore, forgejo *for
 // provider outage's card, whose waits no rung can judge.
 var askAtOnce = []string{kernel.SourceChat, kernel.SourceMonthCap, kernel.SourceChatBudget, kernel.SourceFreezeCard, kernel.SourcePlatformDeaths, kernel.SourceProviderOutage}
 
-// humanCardWaits are the statuses a human card waits in before it ends:
+// HumanCardWaits are the statuses a human card waits in before it ends:
 // for its case's face, and on a human.
-var humanCardWaits = []string{"waiting-agent", "waiting-human"}
+var HumanCardWaits = []string{"waiting-agent", "waiting-human"}
 
 // HumanCardStatus is the status a human card of source is filed in:
 // waiting-human for a source that asks at once, else waiting-agent, out of
@@ -67,9 +67,9 @@ func HumanCardStatus(source string) string {
 	return "waiting-agent"
 }
 
-// humanCardStore is the store side of every human card's filing: the card's
+// HumanCardStore is the store side of every human card's filing: the card's
 // row and its ask row land in one transaction (CreateHumanCard).
-type humanCardStore interface {
+type HumanCardStore interface {
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 }
@@ -371,7 +371,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 			return false, err
 		}
 		if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, h.IssueNumber, true); err != nil {
-			log.Printf("task %s: issue #%d no longer on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, maskedErr(err))
+			log.Printf("task %s: issue #%d no longer on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, MaskedErr(err))
 		}
 		r.record(ctx, t.ID, "dependencies_done", gateEnd(t, GateDependencies, map[string]any{"case": c.ID}))
 		if _, err := r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0,
@@ -401,7 +401,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")
 	if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, h.IssueNumber, false); err != nil {
-		log.Printf("task %s: issue #%d on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, maskedErr(err))
+		log.Printf("task %s: issue #%d on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, MaskedErr(err))
 	}
 	r.record(ctx, t.ID, "dependencies_wait", map[string]any{"on": []int64{h.IssueNumber}, "case": c.ID})
 	pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)

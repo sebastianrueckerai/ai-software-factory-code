@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
@@ -452,11 +453,11 @@ func main() {
 		runner.Namer.NameOpenPlans(sweepCtx)
 	})
 	// set before the worker runs Act
-	freezeCards := &factoryd.FreezeCard{Store: store, Forgejo: forgejo, Current: policyLoader.Current, Timeline: runner.Timeline(), Metrics: meters,
+	freezeCards := &freeze.FreezeCard{Store: &freeze.Store{PGStore: store}, Forgejo: forgejo, Current: policyLoader.Current, Timeline: runner.Timeline(), Metrics: meters,
 		Signal: func(ctx context.Context, taskID string) error {
 			return inner.SignalRunning(ctx, taskID, factoryd.SignalProviderRetry)
 		}}
-	retrySwitch := &factoryd.RetrySwitch{Freeze: freezeCards, GatewayURL: gatewayURL, Token: gatewayToken}
+	retrySwitch := &freeze.RetrySwitch{Freeze: freezeCards, GatewayURL: gatewayURL, Token: gatewayToken}
 	runner.RetryFreeze = retrySwitch.RetryFreeze
 	begin.Do(func() {
 		if err := taskWorker.Start(); err != nil {
@@ -519,7 +520,7 @@ func main() {
 	passes.Run(ctx, "platform_incidents", time.Minute, 2*time.Minute, sweep.Run)
 	platformCard := &factoryd.PlatformCard{Store: store, Forgejo: forgejo, Repo: configRepo, Timeline: runner.Timeline(), Kube: kubeClient, Now: time.Now}
 	passes.Run(ctx, "platform_card", time.Minute, 2*time.Minute, platformCard.Check)
-	outageCards := &factoryd.ProviderOutageCards{Runner: runner, Metrics: meters, Now: time.Now}
+	outageCards := &freeze.ProviderOutageCards{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Policy: policyLoader.Current, Scrub: scrub, Metrics: meters, Now: time.Now}
 	passes.Run(ctx, "provider_outage", time.Minute, 2*time.Minute, outageCards.Check)
 	passes.Run(ctx, "cleared_alerts", time.Minute, 2*time.Minute, alertIntake.CloseCleared)
 	passes.Run(ctx, "event_alerts", time.Minute, 2*time.Minute, alertIntake.CloseGoneEvents)
@@ -528,13 +529,13 @@ func main() {
 		return alertIntake.RolloutPass(ctx, time.Now())
 	})
 	begin.Go(func() { completion.SettleLoop(ctx, time.Minute) })
-	capWaits := &factoryd.CapWaits{Store: store, Signal: func(ctx context.Context, taskID string) error {
+	capWaits := &freeze.CapWaits{Store: store, Signal: func(ctx context.Context, taskID string) error {
 		return inner.SignalRunning(ctx, taskID, factoryd.SignalPolicyLoaded)
 	}}
 	policyLoader.Wake = capWaits.Wake
 	begin.Go(func() { policyLoader.Watch(ctx, 30*time.Second) })
 	begin.Go(func() { factoryd.SweepLoop(ctx, store, time.Minute) })
-	monthAlarm := &factoryd.MonthAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Config: configSource, Current: policyLoader.Current,
+	monthAlarm := &freeze.MonthAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Config: configSource, Current: policyLoader.Current,
 		Timeline: runner.Timeline(), Metrics: meters, Scrub: scrub}
 	begin.Go(func() { monthAlarm.Loop(ctx, time.Minute) })
 	begin.Go(func() { freezeCards.Loop(ctx, time.Minute) })

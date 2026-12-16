@@ -177,7 +177,7 @@ type runnerBase struct {
 	// (ReleaseKeeper.DeployNow); Act's deploy_now runs it
 	DeployNow func(ctx context.Context, repository, by, via, decider string) (string, error)
 	// RetryFreeze presses the retry switch on freeze card cardID for by,
-	// reaching the factory via (RetrySwitch.RetryFreeze); Act's retry of a
+	// reaching the factory via (freeze.RetrySwitch.RetryFreeze); Act's retry of a
 	// frozen case runs it
 	RetryFreeze func(ctx context.Context, cardID, by, via string) error
 	// gateQueue holds the plans whose criteria gate is due, which the
@@ -1362,7 +1362,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		case harness.EventFinished:
 			out.agentText, _ = env.Event.Detail["summary"].(string)
 		case harness.EventCompacted:
-			r.timeline.recordEvent(ctx, t.ID, kernel.EventCompacted, map[string]any{"session": s.id})
+			r.timeline.RecordEvent(ctx, t.ID, kernel.EventCompacted, map[string]any{"session": s.id})
 		}
 		events++
 		return env.Event, false
@@ -2593,7 +2593,7 @@ func (r *session) switchModel(ctx context.Context, t kernel.Task, s *sessionSpec
 	minutes := time.Since(sup.started).Minutes()
 	detail := map[string]any{"session": s.id, "from": policy.AliasOf(from), "to": policy.AliasOf(to), "trip": string(trip.Kind), "reason": d.Reason, "minutes": math.Round(minutes*10) / 10}
 	r.record(ctx, t.ID, "model_switched", detail)
-	r.timeline.recordEvent(ctx, t.ID, kernel.EventModelSwitched, detail)
+	r.timeline.RecordEvent(ctx, t.ID, kernel.EventModelSwitched, detail)
 	return nil
 }
 

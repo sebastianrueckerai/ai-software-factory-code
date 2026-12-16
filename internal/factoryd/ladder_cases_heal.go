@@ -280,7 +280,7 @@ const (
 func resendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.Time) {
 	rows, err := store.PendingCaseSignals(ctx, now.Add(-CaseSignalWait), caseSignalBatch)
 	if err != nil {
-		log.Printf("heal pass: pending case signals: %s", maskedErr(err))
+		log.Printf("heal pass: pending case signals: %s", MaskedErr(err))
 		return
 	}
 	scrub := redact.New()
@@ -300,7 +300,7 @@ func resendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.
 			}
 		}
 		if err := store.SettleCaseSignal(ctx, p.CaseID, p.Name, done); err != nil {
-			log.Printf("heal pass: case %d's %s: %s", p.CaseID, p.Name, maskedErr(err))
+			log.Printf("heal pass: case %d's %s: %s", p.CaseID, p.Name, MaskedErr(err))
 		}
 	}
 }
@@ -315,7 +315,7 @@ func reconcileCases(ctx context.Context, store Store, projects interface {
 	}
 	ps, err := projects.Projects(ctx)
 	if err != nil {
-		log.Printf("heal pass: cases: projects: %s", maskedErr(err))
+		log.Printf("heal pass: cases: projects: %s", MaskedErr(err))
 		return
 	}
 	for _, p := range ps {
@@ -324,7 +324,7 @@ func reconcileCases(ctx context.Context, store Store, projects interface {
 		}
 		r, err := store.ReconcileCases(ctx, p.Repository)
 		if err != nil {
-			log.Printf("heal pass: cases of %s: %s", p.Repository, maskedErr(err))
+			log.Printf("heal pass: cases of %s: %s", p.Repository, MaskedErr(err))
 			continue
 		}
 		if r != (CaseHealReport{}) {

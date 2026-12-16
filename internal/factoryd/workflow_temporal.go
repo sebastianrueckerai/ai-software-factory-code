@@ -110,7 +110,7 @@ func (w TemporalWorkflows) Signal(ctx context.Context, taskID, name string, sig 
 		if ctx.Err() != nil || attempt == 2 || !retryableSignal(err) {
 			break
 		}
-		log.Printf("task %s: signal %s: %s, retrying once", taskID, name, maskedErr(err))
+		log.Printf("task %s: signal %s: %s, retrying once", taskID, name, MaskedErr(err))
 	}
 	return err
 }
@@ -132,7 +132,7 @@ func (w TemporalWorkflows) SignalRunning(ctx context.Context, taskID, name strin
 		if ctx.Err() != nil || attempt == 2 || !retryableSignal(err) {
 			break
 		}
-		log.Printf("task %s: signal %s: %s, retrying once", taskID, name, maskedErr(err))
+		log.Printf("task %s: signal %s: %s, retrying once", taskID, name, MaskedErr(err))
 	}
 	return err
 }
@@ -375,13 +375,13 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 	// as a plain continue and lose the answer's action
 	resendCaseSignals(ctx, store, wf, time.Now())
 	if err := store.PruneDeliveries(ctx, DeliveryRetention); err != nil {
-		log.Printf("heal pass: prune deliveries: %s", maskedErr(err))
+		log.Printf("heal pass: prune deliveries: %s", MaskedErr(err))
 	}
 	if err := in.ResyncIssues(ctx); err != nil {
-		log.Printf("heal pass: issues: %s", maskedErr(err))
+		log.Printf("heal pass: issues: %s", MaskedErr(err))
 	}
 	if err := in.HealFactoryCloses(ctx); err != nil {
-		log.Printf("heal pass: factory closes: %s", maskedErr(err))
+		log.Printf("heal pass: factory closes: %s", MaskedErr(err))
 	}
 	// pulls are the projects with queued cards under the work bound: their
 	// oldest queued cards start below, once per project, the sweep that
@@ -390,7 +390,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 	for _, status := range []string{"queued", "waiting-deps", "running", "in-review", "waiting-agent", "waiting-human", "waiting-poster", "waiting-image", "closing"} {
 		tasks, err := store.ListTasksByStatus(ctx, status)
 		if err != nil {
-			log.Printf("start open workflows: list %s: %s", status, maskedErr(err))
+			log.Printf("start open workflows: list %s: %s", status, MaskedErr(err))
 			continue
 		}
 		for _, t := range tasks {
@@ -400,7 +400,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 			if t.Kind == "human" {
 				// no workflow: only a close to take in
 				if err := in.Resync(ctx, t); err != nil {
-					log.Printf("heal pass: resync task %s: %s", t.ID, maskedErr(err))
+					log.Printf("heal pass: resync task %s: %s", t.ID, MaskedErr(err))
 				}
 				continue
 			}
@@ -408,7 +408,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 			if IsReport(t) && t.Parent != "" {
 				gone, err := cardGone(ctx, store, t)
 				if err != nil {
-					log.Printf("heal pass: the card of %s task %s: %s", t.Source, t.ID, maskedErr(err))
+					log.Printf("heal pass: the card of %s task %s: %s", t.Source, t.ID, MaskedErr(err))
 					continue
 				}
 				if gone != "" {
@@ -421,9 +421,9 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 			// revoked, keys blocked, the label mirrored where the repository
 			// allows), or it would be restarted every pass
 			if _, err := kernel.SplitRepo(t.Repository); err != nil {
-				log.Printf("heal pass: task %s failed: %s", t.ID, maskedErr(err))
+				log.Printf("heal pass: task %s failed: %s", t.ID, MaskedErr(err))
 				if err := completion.Complete(ctx, t.ID, "failed", "failed", err.Error()); err != nil {
-					log.Printf("heal pass: fail task %s: %s", t.ID, maskedErr(err))
+					log.Printf("heal pass: fail task %s: %s", t.ID, MaskedErr(err))
 					continue
 				}
 				taskEnded(ctx, in.Timeline, store, in.Forgejo, wf, t, "failed", err.Error())
@@ -432,7 +432,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 			if status == "queued" {
 				if moved, err := in.humanLaneWithoutAgents(ctx, t); err != nil || moved {
 					if err != nil {
-						log.Printf("heal pass: task %s: %s", t.ID, maskedErr(err))
+						log.Printf("heal pass: task %s: %s", t.ID, MaskedErr(err))
 					}
 					continue
 				}
@@ -445,13 +445,13 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 					}
 				}
 				if err := wf.Start(ctx, t.ID); err != nil {
-					log.Printf("start open workflows: task %s: %s", t.ID, maskedErr(err))
+					log.Printf("start open workflows: task %s: %s", t.ID, MaskedErr(err))
 					continue
 				}
 			}
 			if status == "waiting-deps" || status == "in-review" || status == "waiting-human" || status == "waiting-poster" || status == "waiting-image" {
 				if err := in.Resync(ctx, t); err != nil {
-					log.Printf("heal pass: resync task %s: %s", t.ID, maskedErr(err))
+					log.Printf("heal pass: resync task %s: %s", t.ID, MaskedErr(err))
 				}
 			}
 			if status == "waiting-human" {
@@ -481,7 +481,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
 	runs, err := store.BumpRunsInFlight(ctx)
 	if err != nil {
-		log.Printf("heal pass: the bump runs in flight: %s", maskedErr(err))
+		log.Printf("heal pass: the bump runs in flight: %s", MaskedErr(err))
 		return
 	}
 	for _, run := range runs {
@@ -490,7 +490,7 @@ func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
 		}
 		status, err := wf.ExecutionStatus(ctx, run.LoopWorkflowID, run.LoopRunID)
 		if err != nil {
-			log.Printf("heal pass: routine %s/%s run %d: the status of its loop: %s", run.Project, run.Routine, run.Run, maskedErr(err))
+			log.Printf("heal pass: routine %s/%s run %d: the status of its loop: %s", run.Project, run.Routine, run.Run, MaskedErr(err))
 			continue
 		}
 		if status == ExecutionRunning {
@@ -501,12 +501,12 @@ func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
 			// the workflow completed and ended its run: a row still in
 			// flight is one it wrote nothing to
 			if err := store.EndRoutineRun(ctx, run.Project, run.Routine, run.Run, "failed", "the loop's workflow completed without ending the run", run.TaskID, run.Issue, 0); err != nil {
-				log.Printf("heal pass: routine %s/%s run %d: end the run its loop left: %s", run.Project, run.Routine, run.Run, maskedErr(err))
+				log.Printf("heal pass: routine %s/%s run %d: end the run its loop left: %s", run.Project, run.Routine, run.Run, MaskedErr(err))
 			}
 			continue
 		}
 		if err := wf.StartRoutineRun(ctx, in); err != nil {
-			log.Printf("heal pass: routine %s/%s run %d: start the loop again: %s", run.Project, run.Routine, run.Run, maskedErr(err))
+			log.Printf("heal pass: routine %s/%s run %d: start the loop again: %s", run.Project, run.Routine, run.Run, MaskedErr(err))
 			continue
 		}
 		log.Printf("heal pass: routine %s/%s run %d: its loop's workflow %s, started again", run.Project, run.Routine, run.Run, status)
@@ -534,7 +534,7 @@ func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 	}
 	open, err := store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
-		log.Printf("heal pass: the live cases of task %s: %s", t.ID, maskedErr(err))
+		log.Printf("heal pass: the live cases of task %s: %s", t.ID, MaskedErr(err))
 		return
 	}
 	if slices.ContainsFunc(open, func(c Case) bool { return c.Kind != CaseMonitorFlag }) {
@@ -543,7 +543,7 @@ func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 	if t.Track == policy.TrackPlan {
 		restored, err := restorePlanAsk(ctx, store, r, t)
 		if err != nil {
-			log.Printf("heal pass: the plan questions of task %s: %s", t.ID, maskedErr(err))
+			log.Printf("heal pass: the plan questions of task %s: %s", t.ID, MaskedErr(err))
 			return
 		}
 		if restored > 0 {
@@ -553,14 +553,14 @@ func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 	}
 	since, err := asklessSince(ctx, store, t.ID)
 	if err != nil {
-		log.Printf("heal pass: the wait of task %s: %s", t.ID, maskedErr(err))
+		log.Printf("heal pass: the wait of task %s: %s", t.ID, MaskedErr(err))
 		return
 	}
 	if time.Since(since) <= tree().WaitsOf(t.Repository).AtHuman {
 		return
 	}
 	if _, err := r.healedTrip(ctx, t, TripInput{TaskID: t.ID, Reason: AsklessReason, Again: AgainAskless}, ""); err != nil {
-		log.Printf("heal pass: re-ask task %s: %s", t.ID, maskedErr(err))
+		log.Printf("heal pass: re-ask task %s: %s", t.ID, MaskedErr(err))
 		return
 	}
 	log.Printf("heal pass: task %s waited on a human with no ask since %s: the ask is opened again", t.ID, since.UTC().Format(time.RFC3339))
@@ -683,11 +683,11 @@ func endStrayRuns(ctx context.Context, store Store, wf Workflows, tree func() po
 func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake, completion *Completion, completed func(context.Context, string) (bool, error), c kernel.Task, reason string) {
 	done, err := completed(ctx, c.ID)
 	if err != nil {
-		log.Printf("heal pass: %s task %s: its run: %s", c.Source, c.ID, maskedErr(err))
+		log.Printf("heal pass: %s task %s: its run: %s", c.Source, c.ID, MaskedErr(err))
 		return
 	}
 	if err := completion.Complete(ctx, c.ID, "closed", "closed", reason); err != nil {
-		log.Printf("heal pass: end %s task %s (%s): %s", c.Source, c.ID, reason, maskedErr(err))
+		log.Printf("heal pass: end %s task %s (%s): %s", c.Source, c.ID, reason, MaskedErr(err))
 		return
 	}
 	taskEnded(ctx, in.Timeline, store, in.Forgejo, wf, c, "closed", reason)
@@ -695,7 +695,7 @@ func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake,
 		return
 	}
 	if err := wf.Signal(ctx, c.ID, SignalIssueClosed, TaskSignal{Author: kernel.FactoryDecider}); err != nil {
-		log.Printf("heal pass: stop the run of %s task %s (%s): %s", c.Source, c.ID, reason, maskedErr(err))
+		log.Printf("heal pass: stop the run of %s task %s (%s): %s", c.Source, c.ID, reason, MaskedErr(err))
 	}
 }
 
@@ -707,7 +707,7 @@ func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake,
 func reopenCompleted(ctx context.Context, store Store, wf Workflows, completed func(context.Context, string) (bool, error), t kernel.Task) bool {
 	done, err := completed(ctx, t.ID)
 	if err != nil {
-		log.Printf("heal pass: task %s: its run: %s", t.ID, maskedErr(err))
+		log.Printf("heal pass: task %s: its run: %s", t.ID, MaskedErr(err))
 		return false
 	}
 	if !done {
@@ -716,10 +716,10 @@ func reopenCompleted(ctx context.Context, store Store, wf Workflows, completed f
 	now, ok, err := store.Task(ctx, t.ID)
 	switch {
 	case err != nil:
-		log.Printf("heal pass: task %s: %s", t.ID, maskedErr(err))
+		log.Printf("heal pass: task %s: %s", t.ID, MaskedErr(err))
 	case ok && now.Status == t.Status:
 		if err := wf.Reopen(ctx, t.ID, "", TaskSignal{}); err != nil {
-			log.Printf("heal pass: reopen task %s: %s", t.ID, maskedErr(err))
+			log.Printf("heal pass: reopen task %s: %s", t.ID, MaskedErr(err))
 		}
 	}
 	return true
@@ -757,7 +757,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 	for _, status := range []string{"running", "waiting-deps", "waiting-poster"} {
 		tasks, err := store.ListTasksByStatus(ctx, status)
 		if err != nil {
-			log.Printf("stale sweep: list %s: %s", status, maskedErr(err))
+			log.Printf("stale sweep: list %s: %s", status, MaskedErr(err))
 			complete = false
 			continue
 		}
@@ -768,7 +768,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 		}
 		newest, err := store.NewestTaskEvents(ctx, ids)
 		if err != nil {
-			log.Printf("stale sweep: newest events of %s: %s", status, maskedErr(err))
+			log.Printf("stale sweep: newest events of %s: %s", status, MaskedErr(err))
 			newest = map[string]kernel.Event{}
 		}
 		for _, t := range tasks {
@@ -786,7 +786,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 			if quiet >= StaleWindow {
 				up, err := alive(ctx, t.ID)
 				if err != nil {
-					log.Printf("stale sweep: is the workflow of task %s alive: %s", t.ID, maskedErr(err))
+					log.Printf("stale sweep: is the workflow of task %s alive: %s", t.ID, MaskedErr(err))
 					continue
 				}
 				if up {
@@ -804,7 +804,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 			default:
 				sig := TaskSignal{Author: kernel.FactoryDecider, Body: fmt.Sprintf("quiet for %s while %s", staleDuration(quiet), staleState(t.Status))}
 				if err := wf.Signal(ctx, t.ID, SignalStaleNudge, sig); err != nil {
-					log.Printf("stale sweep: nudge task %s: %s", t.ID, maskedErr(err))
+					log.Printf("stale sweep: nudge task %s: %s", t.ID, MaskedErr(err))
 					continue
 				}
 				nudged[t.ID] = time.Now()
@@ -846,11 +846,11 @@ func newestStepAt(ctx context.Context, objects objects.ObjectStore, taskID strin
 	}
 	body, err := objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
-		log.Printf("stale sweep: timeline of %s: %s", taskID, maskedErr(err))
+		log.Printf("stale sweep: timeline of %s: %s", taskID, MaskedErr(err))
 		return time.Time{}
 	}
 	return newestLine(body, "").Time
 }
 
-// maskedErr is err's text with credentials masked, for a log line.
-func maskedErr(err error) string { return redact.New().String(err.Error()) }
+// MaskedErr is err's text with credentials masked, for a log line.
+func MaskedErr(err error) string { return redact.New().String(err.Error()) }

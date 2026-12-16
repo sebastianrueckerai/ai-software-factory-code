@@ -1030,7 +1030,7 @@ func insertChatMessage(ctx context.Context, tx sqlRunner, repository, login stri
 	}
 	err := tx.QueryRowContext(ctx, `INSERT INTO chat_messages (repository, login, role, content, tool_calls, conversation, kind, choices, decider, task_id, queued, birth_kind, proposal, cut, token, moments, cards, presses)
 		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18) RETURNING id`,
-		repository, login, m.Role, m.Content, calls, conv, m.Kind, choices, m.Decider, m.TaskID, m.Queued, m.BirthKind, m.Proposal, m.Cut, m.Token, momentsJSON(m.Moments), cards, m.Presses).Scan(&id)
+		repository, login, m.Role, m.Content, calls, conv, m.Kind, choices, m.Decider, m.TaskID, m.Queued, m.BirthKind, m.Proposal, m.Cut, m.Token, MomentsJSON(m.Moments), cards, m.Presses).Scan(&id)
 	if err != nil {
 		return 0, err
 	}

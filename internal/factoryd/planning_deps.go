@@ -407,7 +407,7 @@ func healDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel
 	if t.Held() {
 		v, err := holdView(ctx, store, t)
 		if err != nil {
-			log.Printf("heal pass: the hold of %s: %s", t.ID, maskedErr(err))
+			log.Printf("heal pass: the hold of %s: %s", t.ID, MaskedErr(err))
 		}
 		if err != nil || !v.Released {
 			return
@@ -415,14 +415,14 @@ func healDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel
 	}
 	deps, err := store.OpenDependencies(ctx, t.ID)
 	if err != nil {
-		log.Printf("heal pass: dependencies of %s: %s", t.ID, maskedErr(err))
+		log.Printf("heal pass: dependencies of %s: %s", t.ID, MaskedErr(err))
 		return
 	}
 	if len(deps) > 0 && ended(deps) == nil {
 		return
 	}
 	if err := wf.Signal(ctx, t.ID, SignalDepEnded, TaskSignal{}); err != nil {
-		log.Printf("heal pass: signal %s to %s: %s", SignalDepEnded, t.ID, maskedErr(err))
+		log.Printf("heal pass: signal %s to %s: %s", SignalDepEnded, t.ID, MaskedErr(err))
 	}
 }
 
@@ -675,7 +675,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		if old.Parent != "" {
 			created["plan"] = old.Parent
 		}
-		r.timeline.recordEvent(ctx, t.ID, kernel.EventCardCreated, created)
+		r.timeline.RecordEvent(ctx, t.ID, kernel.EventCardCreated, created)
 	}
 	// a retry that stopped at the labels labels it the next time
 	if t.Status == "queued" {
@@ -691,7 +691,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 	}
 	signalDependents(ctx, r.store, r.cfg.Workflows, t.ID)
 	r.showTakeOver(ctx, old, t)
-	if err := closeIssueAsFactory(ctx, r.store, r.forgejo, old, fmt.Sprintf("Retried as #%d.", t.IssueNumber)); err != nil {
+	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, old, fmt.Sprintf("Retried as #%d.", t.IssueNumber)); err != nil {
 		return 0, stopped("closing the failed card's issue", err)
 	}
 	r.record(ctx, old.ID, "retried", map[string]any{"by": by, "as": t.ID, "issue": t.IssueNumber})
@@ -724,7 +724,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	switch {
 	case t.Kind != "human":
 		return 0, ErrNoGo(fmt.Sprintf("Card %s is an agent card: the factory runs it.", ShownName(t)))
-	case !slices.Contains(humanCardWaits, t.Status):
+	case !slices.Contains(HumanCardWaits, t.Status):
 		return 0, ErrNoGo(fmt.Sprintf("Card %s does not wait on you: it is %s.", ShownName(t), t.Status))
 	}
 	// the card's directories: its plan card's, else its text's line

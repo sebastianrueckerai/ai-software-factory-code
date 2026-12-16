@@ -226,7 +226,7 @@ type Config struct {
 		NewestCapReset(ctx context.Context, cap, repository string, at time.Time) (*policy.CapReset, error)
 	}
 	// WakeCapWaits signals every card that waits on a cap to check at once,
-	// for why, what it runs for (factoryd.CapWaits.Wake).
+	// for why, what it runs for (freeze.CapWaits.Wake).
 	WakeCapWaits func(ctx context.Context, why string) error
 	// Backstop reads LiteLLM's own budget, the cap under the factory's
 	// (factoryd.LiteLLMAdmin.ProxyBudget).

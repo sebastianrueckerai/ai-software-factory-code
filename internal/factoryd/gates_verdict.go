@@ -175,7 +175,7 @@ func (s *gatesStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, 
 	var e kernel.Event
 	var inserted bool
 	if pc.Closed != nil {
-		if e, inserted, err = s.insertEvent(ctx, tx, *pc.Closed); err != nil {
+		if e, inserted, err = s.InsertEventTx(ctx, tx, *pc.Closed); err != nil {
 			return err
 		}
 	}
@@ -192,7 +192,7 @@ func (s *gatesStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, 
 		return err
 	}
 	if inserted {
-		s.publish(e)
+		s.Publish(e)
 	}
 	return nil
 }
@@ -2401,7 +2401,7 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 		case res.Escalate != "":
 			return errors.New(res.Escalate)
 		case res.Pending && expired:
-			return &tryWaits{gateDone, map[string]any{"reason": "The required checks were still running on " + head[:min(8, len(head))] + " after " + minutesWord(v.ChecksBound(plan.Repository))}}
+			return &tryWaits{gateDone, map[string]any{"reason": "The required checks were still running on " + head[:min(8, len(head))] + " after " + MinutesWord(v.ChecksBound(plan.Repository))}}
 		case res.Pending:
 			return &tryWaits{gatePending, map[string]any{"since": cmp.Or(since, time.Now()).UTC().Format(time.RFC3339)}}
 		}
@@ -2444,7 +2444,7 @@ func (e *tryWaits) Error() string { return "the required checks were still runni
 
 // recordTry records try's outcome at commit, why it stopped for a cut.
 func (r *gates) recordTry(ctx context.Context, try gateTry, outcome, commit, why string) {
-	r.timeline.recordEvent(ctx, try.plan.ID, kernel.EventCriteriaGateRun, try.detail(outcome, commit, why))
+	r.timeline.RecordEvent(ctx, try.plan.ID, kernel.EventCriteriaGateRun, try.detail(outcome, commit, why))
 }
 
 func (try gateTry) detail(outcome, commit, why string) map[string]any {
@@ -2524,7 +2524,7 @@ func (r *gates) runTry(ctx context.Context, try *gateTry, commit string, run fun
 	case errors.As(err, &waits):
 		d := try.detail(waits.outcome, commit, "")
 		maps.Copy(d, waits.more)
-		r.timeline.recordEvent(ctx, id, kernel.EventCriteriaGateRun, d)
+		r.timeline.RecordEvent(ctx, id, kernel.EventCriteriaGateRun, d)
 		return
 	}
 	log.Printf("plan %s: the criteria gate: %s", id, r.Scrub.String(err.Error()))
@@ -2551,7 +2551,7 @@ func (r *gates) closePlan(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	if t.IssueNumber != 0 && !r.closePlanIssue(ctx, t, repo, comment) {
 		return
 	}
-	r.timeline.recordEvent(ctx, t.ID, kernel.EventPlanClosed, map[string]any{"criteria": criteria})
+	r.timeline.RecordEvent(ctx, t.ID, kernel.EventPlanClosed, map[string]any{"criteria": criteria})
 	r.wakeHeld(ctx, t.Repository)
 	r.record(ctx, t.ID, "plan_closed", map[string]any{"criteria": criteria})
 	r.ownFailedCard(ctx, t, kernel.Task{})
@@ -2607,12 +2607,12 @@ func (r *gates) closePlanIssue(ctx context.Context, t kernel.Task, repo kernel.R
 		}
 		return true
 	}
-	err = closeIssueAsFactory(ctx, r.store, r.forgejo, t, comment)
+	err = CloseIssueAsFactory(ctx, r.store, r.forgejo, t, comment)
 	if err == nil {
 		return true
 	}
 	events, rerr := r.store.IntakeEvents(ctx, t.ID)
-	recorded := rerr == nil && botCloseRecorded(events, t)
+	recorded := rerr == nil && BotCloseRecorded(events, t)
 	log.Printf("plan %s: close issue #%d (the heal pass finishes it: %t): %v", t.ID, t.IssueNumber, recorded, err)
 	return recorded
 }

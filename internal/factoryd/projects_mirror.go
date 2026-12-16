@@ -169,7 +169,7 @@ func (s *forgeStore) SetMirrorToken(ctx context.Context, project, direction, tok
 func (s *forgeStore) SetImportPR(ctx context.Context, project string, pr int64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE project_mirrors SET pr = $2, updated_at = now() WHERE project = $1 AND direction = 'import'`,
 		project, pr)
-	return oneRow(res, err, "import row of "+project)
+	return OneRow(res, err, "import row of "+project)
 }
 
 // SetMirrorSynced records sha as the GitHub head project's export last
@@ -184,7 +184,7 @@ func (s *forgeStore) SetMirrorSynced(ctx context.Context, project, sha, result s
 // finished since since and have no GitHub pull request yet or an open
 // one, oldest first.
 func (s *forgeStore) GitHubCards(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND status = 'done' AND pr_number > 0
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND status = 'done' AND pr_number > 0
 		AND finished_at >= $2 AND github_pr_state IN ('', 'open') ORDER BY finished_at, id`, repository, since)
 }
 
@@ -192,7 +192,7 @@ func (s *forgeStore) GitHubCards(ctx context.Context, repository string, since t
 func (s *forgeStore) SetGitHubPR(ctx context.Context, id string, number int64, url, state string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET github_pr = $2, github_pr_url = $3, github_pr_state = $4 WHERE id = $1`,
 		id, number, url, state)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // ClearGitHubFailures empties the failed state of repository's cards
@@ -234,7 +234,7 @@ func (s *forgeStore) WaitingImports(ctx context.Context, files []string) ([]Mirr
 // request pr still files it.
 func (s *forgeStore) DeleteImport(ctx context.Context, project string, pr int64) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM project_mirrors WHERE project = $1 AND direction = 'import' AND pr = $2`, project, pr)
-	return oneRow(res, err, fmt.Sprintf("import row of %s filed by #%d", project, pr))
+	return OneRow(res, err, fmt.Sprintf("import row of %s filed by #%d", project, pr))
 }
 
 // MirrorStore is what the registrar reads and writes of the mirror rows

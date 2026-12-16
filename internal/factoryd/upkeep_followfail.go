@@ -123,7 +123,7 @@ func (r *upkeep) followTargetGone(ctx context.Context, p kernel.Project, tree ma
 	if err := r.timeline.WithdrawAsk(ctx, card, msg, nil); err != nil {
 		return false, err
 	}
-	return true, closeIssueAsFactory(ctx, r.store, r.forgejo, card, msg)
+	return true, CloseIssueAsFactory(ctx, r.store, r.forgejo, card, msg)
 }
 
 // FollowReturn takes a merged move back: the revert of its merge commit goes
@@ -219,10 +219,10 @@ func (r *upkeep) RetryFollow(ctx context.Context, t kernel.Task) error {
 		if _, err := r.startMove(ctx, p, cfg.Routines[i], 0, res, followBranch(part, res.Changes, attempt), nil); err != nil {
 			return err
 		}
-		return closeIssueAsFactory(ctx, r.store, r.forgejo, t,
+		return CloseIssueAsFactory(ctx, r.store, r.forgejo, t,
 			"A human pressed “Try the move again”: attempt "+fmt.Sprint(attempt)+" of part "+part+" opened its pull request. This issue closes.")
 	}
-	return closeIssueAsFactory(ctx, r.store, r.forgejo, t, "A human pressed “Try the move again”, and part "+part+" is not behind the lists any more: there is nothing to try. This issue closes.")
+	return CloseIssueAsFactory(ctx, r.store, r.forgejo, t, "A human pressed “Try the move again”, and part "+part+" is not behind the lists any more: there is nothing to try. This issue closes.")
 }
 
 // landRevert takes the merge commit of repo's main back by a pull request of

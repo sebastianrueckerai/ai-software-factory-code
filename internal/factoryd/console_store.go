@@ -124,7 +124,7 @@ var boardTaskQuery = `SELECT ` + boardTaskColumns + boardTaskFrom
 
 // boardTaskColumns and boardTaskFrom are boardTaskQuery's two halves, so
 // FinishedTasks reads one column more.
-var boardTaskColumns = taskColumns + `, esc.at, esc.ask, COALESCE(esc.case_id, 0),
+var boardTaskColumns = TaskColumns + `, esc.at, esc.ask, COALESCE(esc.case_id, 0),
 		        CASE WHEN status = 'waiting-deps' THEN COALESCE((SELECT string_agg('#' || d.issue_number, ', ' ORDER BY d.issue_number)
 		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status <> 'done'), '') ELSE '' END,
 		        COALESCE((SELECT json_agg(json_build_object('task_id', d.id, 'issue', d.issue_number, 'status', d.status) ORDER BY d.issue_number, d.id)
@@ -393,7 +393,7 @@ func setSlotWaits(tasks []BoardTask) {
 // RollCarries are the cards the requests of roll task id carry: those
 // whose pull request one of them lists, by issue.
 func (s *consoleStore) RollCarries(ctx context.Context, id string) ([]kernel.Task, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+taskColumns+` FROM tasks WHERE EXISTS (SELECT 1 FROM roll_requests rr
+	rows, err := s.db.QueryContext(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE EXISTS (SELECT 1 FROM roll_requests rr
 		WHERE (rr.task_id = $1 OR $1 = ANY(rr.failed_tasks)) AND `+rollCarries+`) ORDER BY tasks.issue_number, tasks.id`, id)
 	if err != nil {
 		return nil, err

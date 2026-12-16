@@ -213,7 +213,7 @@ func (tl *Timeline) AppendFactOnce(ctx context.Context, taskID, step string, fac
 }
 
 // RecordFactRow writes e, a fact's events row its payload built with its
-// identity. Unlike recordEvent a failure is returned, not logged: the
+// identity. Unlike RecordEvent a failure is returned, not logged: the
 // activity that owns the fact fails on it, and its retry writes the row
 // the identity keeps single — a fact the store did not take must not be
 // lost to a log line. A Timeline without a recorder records none.

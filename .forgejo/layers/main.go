@@ -9,9 +9,10 @@
 //     and not the engine, and internal/kernel does not import internal/ask.
 //   - A client (internal/objects, internal/kube, internal/forge) imports no
 //     part and not the engine.
-//   - Only cmd/factoryd and internal/console import the engine
-//     (internal/factoryd), and the importers in engineExceptions until the
-//     plan removes them.
+//   - Only cmd/factoryd, internal/console and the parts that left the
+//     engine (partsOnTop) import the engine (internal/factoryd), and the
+//     importers in engineExceptions until the plan removes them.
+//   - Nothing under the engine imports a part that left it.
 //
 // The ratchets compare the tree against its merge base with the base ref:
 //
@@ -47,6 +48,9 @@ var (
 		"internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze", "internal/routines"}
 	engine        = "internal/factoryd"
 	engineImports = []string{"cmd/factoryd", "internal/console"}
+	// partsOnTop left the engine: each imports the engine, and the engine
+	// never imports one. A part that leaves joins this list.
+	partsOnTop = []string{"internal/freeze"}
 	// engineExceptions import the engine today. Each leaves this list when
 	// the plan's step that ends it lands.
 	engineExceptions = map[string]string{
@@ -159,8 +163,10 @@ func importRules(imports map[string][]string) []string {
 				out = append(out, fmt.Sprintf("%s imports %s: the kernel sits below ask. Move the code that needs ask into internal/ask.", p, i))
 			case under(p, clients...) && (under(i, parts...) || under(i, engine)):
 				out = append(out, fmt.Sprintf("%s imports %s: a client imports no part and not the engine. Move the code that needs %s to the part that uses the client.", p, i, i))
-			case i == engine && !under(p, engine) && !slices.Contains(engineImports, p) && engineExceptions[p] == "":
-				out = append(out, fmt.Sprintf("%s imports %s: only %s import the engine. Import the part that holds the name, or move the name down to it.", p, i, strings.Join(engineImports, " and ")))
+			case under(p, engine) && under(i, partsOnTop...):
+				out = append(out, fmt.Sprintf("%s imports %s: the engine imports no part that left it. Hand the engine a function that the program's start fills, or move the name down into the engine.", p, i))
+			case i == engine && !under(p, engine) && !slices.Contains(engineImports, p) && !under(p, partsOnTop...) && engineExceptions[p] == "":
+				out = append(out, fmt.Sprintf("%s imports %s: only %s and the parts that left it (%s) import the engine. Import the part that holds the name, or move the name down to it.", p, i, strings.Join(engineImports, ", "), strings.Join(partsOnTop, ", ")))
 			}
 		}
 	}

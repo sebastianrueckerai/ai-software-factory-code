@@ -1,4 +1,4 @@
-package freeze_test
+package workflow_test
 
 import (
 	"context"
@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -18,33 +16,32 @@ type liveWorkflows struct{ factoryd.Workflows }
 
 func (liveWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
 
-// readRig builds a runner over Postgres and the fake Forgejo with the
-// project acme on sf/acme, so a test can drive Reconcile on rows it stores.
+// readRig is a runner on the world with the project acme on sf/acme, so a
+// test can drive Reconcile on rows it stores.
 type readRig struct {
-	t      *testing.T
-	s      *factoryd.PGStore
-	f      *forgetest.Forgejo
+	*world
 	runner *factoryd.Runner
 }
 
 func newReadRig(t *testing.T) *readRig {
 	t.Helper()
-	s := factorydtest.Store(t, "freeze")
-	f, fj := newForge(t, "sf/acme")
-	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{
-		"acme": {Repository: "sf/acme", WorkInProgress: 5}}}
-	tree.Document.Limits.AgentTime = time.Hour
-	v := policy.Version{ID: 1, Commit: "c1", Tree: tree}
-	tl := timeline(t, s)
-	cfg := factorydtest.Config(func() policy.Version { return v })
+	w := newWorld(t, func(tree *policy.Tree) {
+		tree.Projects = map[string]policy.ProjectConfig{"acme": {Repository: "sf/acme", WorkInProgress: 5}}
+		tree.Document.Limits.AgentTime = time.Hour
+	})
+	w.fj.AddRepo("sf/acme", nil).Collaborators[w.fj.BotUser] = "write"
+	if _, err := w.f.EnsureLabels(t.Context(), "sf", "acme", factoryd.ProjectIssueLabels(policy.Tracks{})); err != nil {
+		t.Fatal(err)
+	}
+	cfg := w.config()
 	cfg.Supervisor = factoryd.SupervisorConfig{RepetitionEvents: 24, WallClockCap: time.Hour}
 	cfg.Workflows = liveWorkflows{}
-	cfg.Timeline = tl
-	runner, err := factoryd.NewRunner(cfg, s, nil, fj, nil, tl.Objects, &factoryd.SupervisorModel{})
+	cfg.Timeline = &factoryd.Timeline{Objects: w.objects, Store: w.pg, Events: w.pg}
+	runner, err := factoryd.NewRunner(cfg, w.pg, kubeFake{}, w.f, nil, w.objects, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &readRig{t: t, s: s, f: f, runner: runner}
+	return &readRig{world: w, runner: runner}
 }
 
 // ask opens kind's case on waiting card id with its issue and its face: the
@@ -52,19 +49,19 @@ func newReadRig(t *testing.T) *readRig {
 func (x *readRig) ask(id string, n int64, kind factoryd.CaseKind, reason string, facts map[string]any) factoryd.Case {
 	x.t.Helper()
 	ctx := context.Background()
-	if _, ok, _ := x.s.Task(ctx, id); !ok {
-		create(x.t, x.s, kernel.Task{ID: id, Kind: "agent", Status: "waiting-human", Objective: "x", Repository: "sf/acme",
+	if _, ok, _ := x.pg.Task(ctx, id); !ok {
+		x.task(kernel.Task{ID: id, Kind: "agent", Status: "waiting-human", Objective: "x", Repository: "sf/acme",
 			IssueNumber: n, Track: policy.TrackDirect})
 	}
-	x.f.AddIssue("sf/acme", "sebastian", id, "body")
-	c, _, err := x.s.OpenCase(ctx, factoryd.Case{TaskID: id, Repository: "sf/acme", Kind: kind, StateKey: id, Problem: "p", Facts: facts})
+	x.fj.AddIssue("sf/acme", "sebastian", id, "body")
+	c, _, err := x.pg.OpenCase(ctx, factoryd.Case{TaskID: id, Repository: "sf/acme", Kind: kind, StateKey: id, Problem: "p", Facts: facts})
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	if _, err := x.s.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := x.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
 		x.t.Fatal(err)
 	}
-	faced, _, err := x.s.Task(ctx, id)
+	faced, _, err := x.pg.Task(ctx, id)
 	if err != nil {
 		x.t.Fatal(err)
 	}
@@ -77,7 +74,7 @@ func (x *readRig) ask(id string, n int64, kind factoryd.CaseKind, reason string,
 // askedAt is the time the face of kind's ask on card id was written.
 func (x *readRig) askedAt(id string) time.Time {
 	x.t.Helper()
-	asks, err := x.s.TaskEventsOfKind(context.Background(), id, kernel.EventQuestionAsked, 10)
+	asks, err := x.pg.TaskEventsOfKind(context.Background(), id, kernel.EventQuestionAsked, 10)
 	if err != nil || len(asks) == 0 {
 		x.t.Fatalf("ask rows of %s = %d, %v", id, len(asks), err)
 	}

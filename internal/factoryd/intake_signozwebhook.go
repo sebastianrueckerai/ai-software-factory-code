@@ -302,7 +302,7 @@ func (in *AlertIntake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // which the 5xx asks for; a task read that itself fails cannot tell the
 // two apart, so the delivery fails for its redelivery.
 func (in *AlertIntake) replays(ctx context.Context, row Alert, a SigNozAlert) bool {
-	if a.Status == "resolved" || row.Detail["starts_at"] == stamp(a.StartsAt) {
+	if a.Status == "resolved" || row.Detail["starts_at"] == Stamp(a.StartsAt) {
 		return true
 	}
 	t, filed, err := in.Store.Task(ctx, row.TaskID)
@@ -346,7 +346,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		// fires; its issue, if its project still owns one, hears of it,
 		// unless a sweep found the resolve after the task ended or the
 		// alert is an event
-		at := stamp(a.EndsAt)
+		at := Stamp(a.EndsAt)
 		if !seen || row.Detail["resolved_at"] == at {
 			return nil
 		}
@@ -368,7 +368,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		}
 		return in.Store.MergeAlertDetail(ctx, row.ID, map[string]any{"resolved_at": at})
 	}
-	at := stamp(a.StartsAt)
+	at := Stamp(a.StartsAt)
 	if !seen {
 		return in.fileUnlessHeld(ctx, a, p, ns, at, name)
 	}
@@ -542,7 +542,7 @@ func (in *AlertIntake) SweepSigNoz(ctx context.Context, now time.Time) error {
 			ns, _ := row.Detail["namespace"].(string)
 			a = SigNozAlert{Status: "resolved", EndsAt: now, Fingerprint: row.Fingerprint,
 				Labels: map[string]string{"alertname": row.Source, "namespace": ns}, swept: true}
-		case row.Detail["issue"] == nil && (held(row) || row.Detail["starts_at"] == stamp(f.StartsAt)):
+		case row.Detail["issue"] == nil && (held(row) || row.Detail["starts_at"] == Stamp(f.StartsAt)):
 			// held for a rollout, or a filing that failed after its row was
 			// written: taken as its redelivery would, which files it
 			a = SigNozAlert{Status: "firing", Labels: f.Labels, Annotations: f.Annotations, StartsAt: f.StartsAt,
@@ -621,13 +621,13 @@ func (in *AlertIntake) touched(ctx context.Context, t kernel.Task, repo kernel.R
 
 func (in *AlertIntake) closeCleared(ctx context.Context, row Alert, at string) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
-	if err != nil || !ok || t.Kind != "human" || !slices.Contains(humanCardWaits, t.Status) {
+	if err != nil || !ok || t.Kind != "human" || !slices.Contains(HumanCardWaits, t.Status) {
 		return err
 	}
 	var said kernel.Moments
 	words := at
 	if cleared, err := time.Parse(time.RFC3339, at); err == nil {
-		words = said.Say(cleared, resetLayout(cleared, time.Now()))
+		words = said.Say(cleared, ResetLayout(cleared, time.Now()))
 	}
 	return in.closeQuiet(ctx, row, t, "The alert cleared at "+words+".", said,
 		"the alert cleared at "+at, "The alert cleared at "+at+". Nobody touched the card, so it closes.")
@@ -665,10 +665,10 @@ func (in *AlertIntake) endCard(ctx context.Context, row Alert, t kernel.Task, re
 		}
 		return err
 	}
-	countOutcome(ctx, in.Metrics, in.Store, t, "closed")
+	CountOutcome(ctx, in.Metrics, in.Store, t, "closed")
 	forge.MirrorTaskState(ctx, in.Forgejo, t, "closed")
 	taskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, "closed", reason)
-	return closeIssueAsFactory(ctx, in.Store, in.Forgejo, t, note)
+	return CloseIssueAsFactory(ctx, in.Store, in.Forgejo, t, note)
 }
 
 // CloseGoneEvents closes the human card of each event alert (eventLabel)
@@ -716,7 +716,7 @@ func (in *AlertIntake) CloseGoneEvents(ctx context.Context) error {
 		case i < 0:
 			return fmt.Sprintf("The HelmRelease %s in %s is gone.", name, ns), nil
 		case rs[i].Ready:
-			return fmt.Sprintf("Flux reads the HelmRelease %s in %s Ready since %s.", name, ns, stamp(rs[i].Settled)), nil
+			return fmt.Sprintf("Flux reads the HelmRelease %s in %s Ready since %s.", name, ns, Stamp(rs[i].Settled)), nil
 		}
 		return "", nil
 	}
@@ -763,7 +763,7 @@ func readOnce[T any](what string, read func(ns string) ([]T, error)) func(ns str
 // a sentence that its reason is gone; "" leaves the card.
 func (in *AlertIntake) closeWhenGone(ctx context.Context, row Alert, gone func(name, ns string) (string, error)) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
-	if err != nil || !ok || t.Kind != "human" || !slices.Contains(humanCardWaits, t.Status) {
+	if err != nil || !ok || t.Kind != "human" || !slices.Contains(HumanCardWaits, t.Status) {
 		return err
 	}
 	name := rowLabel(row, "k8s.object.name")
@@ -780,7 +780,7 @@ func (in *AlertIntake) closeWhenGone(ctx context.Context, row Alert, gone func(n
 
 func (in *AlertIntake) closeCompletedJob(ctx context.Context, row Alert, jobsOf func(string) ([]kube.JobState, error)) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
-	if err != nil || !ok || t.Kind != "human" || !slices.Contains(humanCardWaits, t.Status) {
+	if err != nil || !ok || t.Kind != "human" || !slices.Contains(HumanCardWaits, t.Status) {
 		return err
 	}
 	name := rowLabel(row, "k8s.object.name")
@@ -824,7 +824,7 @@ func (in *AlertIntake) closeCompletedJob(ctx context.Context, row Alert, jobsOf 
 		return nil
 	}
 	note := fmt.Sprintf("The CronJob %s ran again after the failed Job %s: Job %s completed at %s. The card closes.",
-		owner.Name, failedName, next.Name, stamp(next.Completed))
+		owner.Name, failedName, next.Name, Stamp(next.Completed))
 	return in.endCard(ctx, row, t, "the CronJob "+owner.Name+" completed Job "+next.Name, note)
 }
 
@@ -888,7 +888,7 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 		stuck[fp] = true
 		a := SigNozAlert{Status: "firing", StartsAt: capped, Fingerprint: fp,
 			Labels: map[string]string{"alertname": r.Kind + " " + r.Name + " not settled", "namespace": r.Namespace, "kind": r.Kind, "name": r.Name},
-			Annotations: map[string]string{"value": r.Message, "applied": stamp(r.Applied),
+			Annotations: map[string]string{"value": r.Message, "applied": Stamp(r.Applied),
 				"action": "find why Flux has not settled " + r.Object() + " " + rolloutCap.String() + " after applying it, from its status and events; " +
 					"its window holds no alert any more. A cause outside the repository is a question for a human."}}
 		if err := in.take(ctx, a, now); err != nil {
@@ -997,9 +997,9 @@ func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kern
 		return in.file(ctx, a, p, ns, at, false)
 	}
 	row := alertRow(a, p, ns, at, false)
-	row.Detail["roll_window"], row.Detail["applied"] = r.Object(), stamp(r.Applied)
+	row.Detail["roll_window"], row.Detail["applied"] = r.Object(), Stamp(r.Applied)
 	if !r.Settled.IsZero() {
-		row.Detail["settled"] = stamp(r.Settled)
+		row.Detail["settled"] = Stamp(r.Settled)
 	}
 	if _, err := in.Store.InsertAlert(ctx, row); err != nil {
 		return err
@@ -1378,7 +1378,8 @@ func namespaceOf(labels map[string]string) string {
 	return ""
 }
 
-func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+// Stamp is t as a row or a face writes an instant: UTC in RFC 3339.
+func Stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 // alertOnCard writes how its alert stands on human card t of project p
 // and its live ask (AlertOnCard): q's words, cleaned as the filing cleans

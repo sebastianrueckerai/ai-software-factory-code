@@ -32,8 +32,8 @@ type Face struct {
 	Moments                                            kernel.Moments
 }
 
-// momentsJSON is m as a column stores it: NULL for none.
-func momentsJSON(m kernel.Moments) any {
+// MomentsJSON is m as a column stores it: NULL for none.
+func MomentsJSON(m kernel.Moments) any {
 	if len(m) == 0 {
 		return nil
 	}

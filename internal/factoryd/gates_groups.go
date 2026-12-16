@@ -226,7 +226,7 @@ func (s *gatesStore) PlansBetweenRounds(ctx context.Context) ([]string, error) {
 // yet, oldest first: the naming pass's queue. A done plan stays: the
 // gateway serves a done card's review.
 func (s *gatesStore) UnnamedOpenPlans(ctx context.Context) ([]kernel.Task, error) {
-	candidates, err := s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
+	candidates, err := s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
 		WHERE track = 'plan' AND COALESCE(plan_name, '') = '' AND status NOT IN ('failed', 'closed')
 		ORDER BY created_at, issue_number, id`)
 	if err != nil {

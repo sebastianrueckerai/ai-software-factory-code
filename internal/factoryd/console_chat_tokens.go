@@ -35,11 +35,8 @@ func scanChatToken(row interface{ Scan(...any) error }) (ChatToken, error) {
 	return t, nil
 }
 
-// freezeStore is the freeze part's store: its SQL on the base's pool.
-type freezeStore struct{ *storeBase }
-
 // AddChatToken stores t and answers its id. Created is the store's now.
-func (s *freezeStore) AddChatToken(ctx context.Context, t ChatToken) (int64, error) {
+func (s *consoleStore) AddChatToken(ctx context.Context, t ChatToken) (int64, error) {
 	var id int64
 	err := s.db.QueryRowContext(ctx, `INSERT INTO chat_tokens (hash, login, repository, name, sealed, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, t.Hash, t.Login, t.Repository, t.Name, t.Sealed, t.Expires).Scan(&id)
@@ -47,7 +44,7 @@ func (s *freezeStore) AddChatToken(ctx context.Context, t ChatToken) (int64, err
 }
 
 // ChatTokenByHash is the token with hash, revoked or not; ok false when none.
-func (s *freezeStore) ChatTokenByHash(ctx context.Context, hash string) (ChatToken, bool, error) {
+func (s *consoleStore) ChatTokenByHash(ctx context.Context, hash string) (ChatToken, bool, error) {
 	t, err := scanChatToken(s.db.QueryRowContext(ctx, `SELECT `+chatTokenColumns+` FROM chat_tokens WHERE hash = $1`, hash))
 	if errors.Is(err, sql.ErrNoRows) {
 		return ChatToken{}, false, nil
@@ -56,7 +53,7 @@ func (s *freezeStore) ChatTokenByHash(ctx context.Context, hash string) (ChatTok
 }
 
 // ChatTokensOf are login's tokens not revoked, newest first.
-func (s *freezeStore) ChatTokensOf(ctx context.Context, login string) ([]ChatToken, error) {
+func (s *consoleStore) ChatTokensOf(ctx context.Context, login string) ([]ChatToken, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+chatTokenColumns+` FROM chat_tokens
 		WHERE login = $1 AND revoked_at IS NULL ORDER BY created_at DESC, id DESC`, login)
 	if err != nil {
@@ -76,7 +73,7 @@ func (s *freezeStore) ChatTokensOf(ctx context.Context, login string) ([]ChatTok
 
 // RevokeChatToken revokes login's token id at now; false when the token
 // is not login's or is revoked already.
-func (s *freezeStore) RevokeChatToken(ctx context.Context, id int64, login string, now time.Time) (bool, error) {
+func (s *consoleStore) RevokeChatToken(ctx context.Context, id int64, login string, now time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE chat_tokens SET revoked_at = $3 WHERE id = $1 AND login = $2 AND revoked_at IS NULL`, id, login, now)
 	if err != nil {
 		return false, err
@@ -87,7 +84,7 @@ func (s *freezeStore) RevokeChatToken(ctx context.Context, id int64, login strin
 
 // TouchChatToken moves the token's last use to now when it is older than
 // a minute.
-func (s *freezeStore) TouchChatToken(ctx context.Context, id int64, now time.Time) error {
+func (s *consoleStore) TouchChatToken(ctx context.Context, id int64, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE chat_tokens SET last_used = $2::timestamptz
 		WHERE id = $1 AND (last_used IS NULL OR last_used < $2::timestamptz - interval '1 minute')`, id, now)
 	return err
@@ -95,7 +92,7 @@ func (s *freezeStore) TouchChatToken(ctx context.Context, id int64, now time.Tim
 
 // ClaimChatTokenConversation gives the token thread n when it has none
 // and answers the thread in force.
-func (s *freezeStore) ClaimChatTokenConversation(ctx context.Context, id, n int64) (int64, error) {
+func (s *consoleStore) ClaimChatTokenConversation(ctx context.Context, id, n int64) (int64, error) {
 	var got int64
 	err := s.db.QueryRowContext(ctx, `UPDATE chat_tokens SET conversation = CASE WHEN conversation = 0 THEN $2 ELSE conversation END
 		WHERE id = $1 RETURNING conversation`, id, n).Scan(&got)
@@ -109,7 +106,7 @@ func (s *freezeStore) ClaimChatTokenConversation(ctx context.Context, id, n int6
 // no row yet gets its row first, as EnsureInbox does, so the side thread
 // never takes its number. Two callers racing for one number retry on the
 // unique violation.
-func (s *freezeStore) SideConversation(ctx context.Context, repository, login, title string) (int64, error) {
+func (s *consoleStore) SideConversation(ctx context.Context, repository, login, title string) (int64, error) {
 	var n int64
 	var err error
 	for range 3 {
@@ -122,7 +119,7 @@ func (s *freezeStore) SideConversation(ctx context.Context, repository, login, t
 	return n, err
 }
 
-func (s *freezeStore) sideConversation(ctx context.Context, repository, login, title string) (int64, error) {
+func (s *consoleStore) sideConversation(ctx context.Context, repository, login, title string) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err

@@ -336,7 +336,7 @@ func (s *rollStore) RetryableRoll(ctx context.Context, repository string, backof
 // card's to consume.
 func (s *rollStore) StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error) {
 	return s.oneTask(ctx, `repository = $1 AND kind = 'human' AND status = ANY($3) AND objective LIKE '%' || $2 || '%'`,
-		repository, marker, humanCardWaits)
+		repository, marker, HumanCardWaits)
 }
 
 // RollRetirees are repository's cards whose reason its newest merged roll,
@@ -361,14 +361,14 @@ func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll k
 	if err != nil || !ok {
 		return kernel.Task{}, nil, err
 	}
-	cards, err = s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND (
+	cards, err = s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND (
 			source = $2 AND status = 'failed' AND created_at < $5 AND NOT EXISTS (SELECT 1 FROM roll_requests r
 				WHERE r.repository = $1 AND r.run_id > $6 AND (r.task_id = tasks.id OR tasks.id = ANY(r.failed_tasks)))
 			OR source = $3 AND status = ANY($8) AND created_at < $7
 			OR source = $4 AND status = ANY($8) AND EXISTS (SELECT 1 FROM roll_requests r
 				WHERE r.task_id = tasks.id AND r.state = 'refused' AND r.run_id < $6))
 		AND NOT EXISTS (SELECT 1 FROM intake_events e WHERE e.task_id = tasks.id AND e.kind = $9 AND e.comment_id = tasks.issue_number)
-		ORDER BY created_at, id`, repository, kernel.SourceRoll, kernel.SourceRollFailed, kernel.SourceRollRefused, roll.CreatedAt, run, settled, humanCardWaits, IntakeFactoryClosed)
+		ORDER BY created_at, id`, repository, kernel.SourceRoll, kernel.SourceRollFailed, kernel.SourceRollRefused, roll.CreatedAt, run, settled, HumanCardWaits, IntakeFactoryClosed)
 	return roll, cards, err
 }
 
@@ -989,7 +989,7 @@ func (r *Roller) retireRolls(ctx context.Context) {
 		msg := fmt.Sprintf("Roll card %s merged after this card %s. Closing this issue.", ShownName(roll), why)
 		err := r.Timeline.WithdrawAsk(ctx, t, msg, nil)
 		if err == nil {
-			err = closeIssueAsFactory(ctx, r.Store, r.Forgejo, t, msg)
+			err = CloseIssueAsFactory(ctx, r.Store, r.Forgejo, t, msg)
 		}
 		if err != nil {
 			log.Printf("roller: close card %s, which roll card %s retires: %v", cardName(t), cardName(roll), err)
@@ -1078,7 +1078,7 @@ func RetryRoll(ctx context.Context, store RollRetryStore, forgejo *forge.Forgejo
 		when = " once no plan is open on main"
 	}
 	log.Printf("roller: the card's retry: %d failed attempts reset, the roll starts again%s", len(reqs), when)
-	return closeIssueAsFactory(ctx, store, forgejo, t,
+	return CloseIssueAsFactory(ctx, store, forgejo, t,
 		"A human pressed “Try the roll again”. The failed attempts no longer count, and one roll of main's newest green images starts"+when+". This issue closes.")
 }
 

@@ -2014,7 +2014,7 @@ func (s *planningStore) CreatePlanCard(ctx context.Context, t kernel.Task) (kern
 
 func (s *planningStore) SetTaskIssue(ctx context.Context, id string, issue int64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET issue_number = $2 WHERE id = $1`, id, issue)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // switchToPlan sends a direct card's work to the planner:
@@ -4397,7 +4397,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 			fresh = true
 		}
 		if fresh {
-			r.timeline.recordEvent(ctx, card.ID, kernel.EventCardCreated, map[string]any{"by": approver, "issue": card.IssueNumber, "plan": t.ID, "track": policy.TrackDirect, "budget_eur": card.BudgetEUR})
+			r.timeline.RecordEvent(ctx, card.ID, kernel.EventCardCreated, map[string]any{"by": approver, "issue": card.IssueNumber, "plan": t.ID, "track": policy.TrackDirect, "budget_eur": card.BudgetEUR})
 			if inherits {
 				r.recordInherited(ctx, from, card)
 			}
@@ -4439,7 +4439,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 // when it holds any: a card_extended row that is no pool draw.
 func (r *planning) recordInherited(ctx context.Context, from, card kernel.Task) {
 	if u := card.Usage; u.RaisedSessions > 0 || u.RaisedTime > 0 || card.CeilingEUR > 0 {
-		r.timeline.recordEvent(ctx, card.ID, kernel.EventCardExtended, map[string]any{"inherited_from": from.ID, "inherited_issue": from.IssueNumber, "pool": false,
+		r.timeline.RecordEvent(ctx, card.ID, kernel.EventCardExtended, map[string]any{"inherited_from": from.ID, "inherited_issue": from.IssueNumber, "pool": false,
 			"sessions": u.RaisedSessions, "agent_time_s": int64(u.RaisedTime / time.Second),
 			"amount_eur": 0.0, "ceiling_eur": card.CeilingEUR})
 	}

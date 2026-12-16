@@ -536,7 +536,7 @@ func (s *storeBase) EndCaseStep(ctx context.Context, st CaseStep) error {
 		`UPDATE case_steps SET outcome = $2, found = $3, did = $4::jsonb, decision = $5, grounds = $6, cost_eur = $7, read = COALESCE($9::jsonb, read), ended_at = now()
 		 WHERE id = $1 AND outcome = $8`,
 		st.ID, st.Outcome, st.Found, did, st.Decision, st.Grounds, st.CostEUR, StepInProgress, read)
-	return oneRow(res, err, fmt.Sprintf("case step %d in progress", st.ID))
+	return OneRow(res, err, fmt.Sprintf("case step %d in progress", st.ID))
 }
 
 // AddRungCost adds eur to the cost of case caseID's newest step of rung, the
@@ -544,7 +544,7 @@ func (s *storeBase) EndCaseStep(ctx context.Context, st CaseStep) error {
 func (s *storeBase) AddRungCost(ctx context.Context, caseID int64, rung int, eur float64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE case_steps SET cost_eur = cost_eur + $3
 		WHERE id = (SELECT max(id) FROM case_steps WHERE case_id = $1 AND rung = $2)`, caseID, rung, eur)
-	return oneRow(res, err, fmt.Sprintf("a step of rung %d on case %d", rung, caseID))
+	return OneRow(res, err, fmt.Sprintf("a step of rung %d on case %d", rung, caseID))
 }
 
 // errOpenOnly refuses a case opened at any status but open.
@@ -609,7 +609,7 @@ func climbed(steps []CaseStep) bool {
 func (s *storeBase) SetCaseFact(ctx context.Context, id int64, key, value string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE cases SET facts = CASE WHEN $3::text = '' THEN facts - $2::text
 		ELSE jsonb_set(facts, ARRAY[$2::text], to_jsonb($3::text)) END WHERE id = $1 AND `+caseLive, id, key, value)
-	return oneRow(res, err, fmt.Sprintf("live case %d", id))
+	return OneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
 func (s *storeBase) SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error {
@@ -618,7 +618,7 @@ func (s *storeBase) SetCaseFacts(ctx context.Context, id int64, facts map[string
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE cases SET facts = facts || $2::jsonb WHERE id = $1 AND `+caseLive, id, string(b))
-	return oneRow(res, err, fmt.Sprintf("live case %d", id))
+	return OneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
 func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int, st CaseStep) (int64, bool, error) {
@@ -639,7 +639,7 @@ func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int
 		return 0, true, nil
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = '{}', next_wake_at = $3 WHERE id = $1 AND `+caseLive, st.CaseID, st.Rung, st.DueAt)
-	if err := oneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
+	if err := OneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
 		return 0, false, err
 	}
 	id, err := appendCaseStep(ctx, tx, st)
@@ -661,7 +661,7 @@ func (s *storeBase) StartRungStep(ctx context.Context, st CaseStep) (int64, erro
 		res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = CASE WHEN status = $4 THEN $2 ELSE owner_rung END,
 			wake_on = CASE WHEN status = $4 THEN '{}' ELSE wake_on END, next_wake_at = CASE WHEN status = $4 THEN $3 ELSE next_wake_at END
 			WHERE id = $1 AND `+caseLive, st.CaseID, st.Rung, st.DueAt, CaseOpen)
-		if err := oneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
+		if err := OneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
 			return nil, err
 		}
 		id, err = appendCaseStep(ctx, tx, st)
@@ -726,7 +726,7 @@ func (s *storeBase) SettleCaseSignal(ctx context.Context, caseID int64, name str
 func (s *storeBase) SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = $3, next_wake_at = $4 WHERE id = $1 AND `+caseLive,
 		id, rung, kernel.NonNil(on), at)
-	return oneRow(res, err, fmt.Sprintf("live case %d", id))
+	return OneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
 // DueCases are the live cases whose wake is at or before now, the oldest
@@ -954,7 +954,7 @@ func endOwnStep(ctx context.Context, tx *sql.Tx, st CaseStep) error {
 		`UPDATE case_steps SET outcome = $3, read = $4::jsonb, found = $5, did = $6::jsonb, decision = $7, grounds = $8, cost_eur = $9, actor = $10, ended_at = now()
 		 WHERE id = $1 AND case_id = $2`,
 		st.ID, st.CaseID, st.Outcome, read, st.Found, did, st.Decision, st.Grounds, st.CostEUR, st.Actor)
-	return oneRow(res, err, fmt.Sprintf("case step %d", st.ID))
+	return OneRow(res, err, fmt.Sprintf("case step %d", st.ID))
 }
 
 // drawCase writes d for card taskID inside tx once its rung's bounds fit
@@ -1139,4 +1139,77 @@ func (s *storeBase) caseSteps(ctx context.Context, query string, args ...any) ([
 		out = append(out, st)
 	}
 	return out, rows.Err()
+}
+
+// FreezeCards lists the freeze cards (source provider_freeze) in status,
+// every repository's, in id order.
+func (s *ladderStore) FreezeCards(ctx context.Context, status string) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE source = $1 AND status = $2 ORDER BY id`, kernel.SourceFreezeCard, status)
+}
+
+// WaitCaseStep puts in-progress step id on the model provider's wait with
+// found as its words: no due ends it and its case gets no wake, until
+// RearmCaseSteps. A step already waiting keeps when its wait began.
+// ErrNotFound when the step is not in progress.
+func (s *ladderStore) WaitCaseStep(ctx context.Context, id int64, found string) error {
+	res, err := s.db.ExecContext(ctx, `WITH step AS (
+			UPDATE case_steps SET due_at = NULL, waiting_since = COALESCE(waiting_since, now()), found = $2 WHERE id = $1 AND outcome = $3 RETURNING case_id)
+		UPDATE cases SET next_wake_at = NULL WHERE id = (SELECT case_id FROM step)`, id, found, StepInProgress)
+	return OneRow(res, err, fmt.Sprintf("in-progress step %d", id))
+}
+
+// ProviderWaits lists the rung-2 steps in progress of every repository
+// that waits on its model provider, the oldest wait first and the steps
+// still running to their due last.
+func (s *ladderStore) ProviderWaits(ctx context.Context) ([]WaitingStep, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT s.id, s.case_id, c.task_id, t.repository, t.issue_number, c.kind, c.problem, s.waiting_since, s.found
+		FROM case_steps s JOIN cases c ON c.id = s.case_id JOIN tasks t ON t.id = c.task_id
+		WHERE s.rung = 2 AND s.outcome = $1 AND t.repository IN (
+			SELECT t2.repository FROM case_steps s2 JOIN cases c2 ON c2.id = s2.case_id JOIN tasks t2 ON t2.id = c2.task_id
+			WHERE s2.rung = 2 AND s2.outcome = $1 AND s2.waiting_since IS NOT NULL)
+		ORDER BY s.waiting_since NULLS LAST, s.id`, StepInProgress)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []WaitingStep
+	for rows.Next() {
+		var w WaitingStep
+		var since sql.NullTime
+		if err := rows.Scan(&w.StepID, &w.CaseID, &w.TaskID, &w.Repository, &w.Issue, &w.Kind, &w.Problem, &since, &w.Found); err != nil {
+			return nil, err
+		}
+		w.Since = since.Time
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// RearmCaseSteps ends the wait of steps ids at a new due, an open case's
+// wake with it, and answers the ids it re-armed.
+func (s *ladderStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.Time) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `WITH ended AS (
+			UPDATE case_steps SET due_at = $2, waiting_since = NULL WHERE id = ANY($1::bigint[]) AND outcome = $3 AND waiting_since IS NOT NULL RETURNING id, case_id),
+		woken AS (UPDATE cases SET next_wake_at = $2 WHERE status = $4 AND id IN (SELECT case_id FROM ended) RETURNING id)
+		SELECT id FROM ended`, ids, due, StepInProgress, CaseOpen)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// ProviderOutageCards lists the provider outage cards, every repository's
+// in any status, newest first.
+func (s *ladderStore) ProviderOutageCards(ctx context.Context) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourceProviderOutage)
 }

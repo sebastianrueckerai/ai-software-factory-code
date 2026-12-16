@@ -151,7 +151,7 @@ var SourceBriefs = map[string]func(BriefFacts) BriefText{
 			Why: "The gateway refuses every further model call until a human resets the month's count in the status panel or the UTC month turns."}
 	},
 	kernel.SourceFreezeCard: func(f BriefFacts) BriefText {
-		return BriefText{Title: freezeCardTitle(f.Name),
+		return BriefText{Title: FreezeCardTitle(f.Name),
 			Why: "Every model call of the class is refused until the provider's limit resets, so its cards wait."}
 	},
 	kernel.SourcePlatformDeaths: func(BriefFacts) BriefText {

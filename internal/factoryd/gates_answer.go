@@ -361,7 +361,7 @@ func (e *badAnswerError) Error() string { return e.msg }
 // filing, the standing card of its step it dedupes on, and the line that
 // names a further card on it.
 type answerRepairStore interface {
-	humanCardStore
+	HumanCardStore
 	StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
 	AddAskLine(ctx context.Context, taskID, source, line string) error
 }

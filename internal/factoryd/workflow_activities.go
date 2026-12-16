@@ -525,7 +525,7 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 		if err := r.store.SetTaskIssue(ctx, t.ID, t.IssueNumber); err != nil {
 			return "", fmt.Errorf("the successor of %s: link its issue #%d: %w", old.ID, t.IssueNumber, err)
 		}
-		r.timeline.recordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": r.forgejo.BotUser, "issue": t.IssueNumber, "successor_of": old.ID, "track": t.Track, "budget_eur": t.BudgetEUR})
+		r.timeline.RecordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": r.forgejo.BotUser, "issue": t.IssueNumber, "successor_of": old.ID, "track": t.Track, "budget_eur": t.BudgetEUR})
 		r.recordInherited(ctx, old, t)
 	}
 	r.showTakeOver(ctx, old, t)
@@ -759,9 +759,9 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (Funding, erro
 	default:
 		if own.Holds > 0 {
 			if free.Reserve > 0 {
-				state += fmt.Sprintf(", %s EUR is held by calls in flight (%d, the earliest expiring %s)", textutil.EUR(own.Held), own.Holds, stamp(own.Expires))
+				state += fmt.Sprintf(", %s EUR is held by calls in flight (%d, the earliest expiring %s)", textutil.EUR(own.Held), own.Holds, Stamp(own.Expires))
 			} else {
-				state += fmt.Sprintf(" after outstanding holds of %s EUR (%d, the earliest expiring %s)", textutil.EUR(own.Held), own.Holds, stamp(own.Expires))
+				state += fmt.Sprintf(" after outstanding holds of %s EUR (%d, the earliest expiring %s)", textutil.EUR(own.Held), own.Holds, Stamp(own.Expires))
 			}
 			act = "Wait for the holds to settle and answer (a released hold books its call's cost, an expired one is booked in full), or raise the budget and answer."
 		}
@@ -970,7 +970,7 @@ func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 			}
 		}
 		if reset != nil && f.Why == "" {
-			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.name, said.Say(reset.At, resetLayout(reset.At, time.Now())), reset.Login)
+			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.name, said.Say(reset.At, ResetLayout(reset.At, time.Now())), reset.Login)
 		}
 	}
 	return CapResumed{Resume: true, Why: why, Moments: said}, nil
@@ -1338,7 +1338,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		}
 	}
 	if res.Outcome == OutcomePushed {
-		r.timeline.recordEvent(ctx, t.ID, kernel.EventSessionPushed, map[string]any{"session": s.id, "model": policy.AliasOf(s.model), "attempt": in.Attempt,
+		r.timeline.RecordEvent(ctx, t.ID, kernel.EventSessionPushed, map[string]any{"session": s.id, "model": policy.AliasOf(s.model), "attempt": in.Attempt,
 			"minutes": math.Round(time.Since(startedAt).Minutes()*10) / 10})
 	}
 	if res.Outcome != OutcomePushed {
@@ -2033,7 +2033,7 @@ func (r *flow) CloseNotReproduced(ctx context.Context, taskID string) error {
 	if closed, err := r.forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber); err != nil || closed {
 		return err
 	}
-	if err := closeIssueAsFactory(ctx, r.store, r.forgejo, t, textutil.Capitalize(notReproducedClose)+
+	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, t, textutil.Capitalize(notReproducedClose)+
 		". Closing this issue. A new issue with more detail starts a new task."); err != nil {
 		return err
 	}
@@ -3799,7 +3799,7 @@ func (r *flow) closeTaskIssue(ctx context.Context, repo kernel.Repo, t kernel.Ta
 	if err != nil || closed {
 		return err
 	}
-	return closeIssueAsFactory(ctx, r.store, r.forgejo, t, msg)
+	return CloseIssueAsFactory(ctx, r.store, r.forgejo, t, msg)
 }
 
 // closeTaskPullRequest closes the task's pull request while it is still

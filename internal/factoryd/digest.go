@@ -45,7 +45,7 @@ func refusedSentence(what string, refused *policy.Refusal) string {
 func refusalWords(what string, refused *policy.Refusal) string {
 	s := fmt.Sprintf("%s was refused (%s): %s", what, refused.Decision, refused.Reason)
 	if !refused.Until.IsZero() {
-		s = strings.TrimSuffix(s, ".") + ". The class is frozen until " + stamp(refused.Until)
+		s = strings.TrimSuffix(s, ".") + ". The class is frozen until " + Stamp(refused.Until)
 	}
 	return s
 }

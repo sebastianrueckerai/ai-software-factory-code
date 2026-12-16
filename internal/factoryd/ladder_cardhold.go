@@ -89,7 +89,7 @@ func holdView(ctx context.Context, store interface {
 func strandedHolds(ctx context.Context, tl *Timeline, store Store, rel kernel.Task, final string) {
 	held, err := store.HeldOn(ctx, rel.ID)
 	if err != nil {
-		log.Printf("task %s: the holds it releases: %s", rel.ID, maskedErr(err))
+		log.Printf("task %s: the holds it releases: %s", rel.ID, MaskedErr(err))
 		return
 	}
 	if len(held) == 0 {
@@ -97,7 +97,7 @@ func strandedHolds(ctx context.Context, tl *Timeline, store Store, rel kernel.Ta
 	}
 	name, err := releaseName(ctx, store, rel)
 	if err != nil {
-		log.Printf("task %s: its plan: %s", rel.ID, maskedErr(err))
+		log.Printf("task %s: its plan: %s", rel.ID, MaskedErr(err))
 		return
 	}
 	for _, h := range held {
@@ -223,7 +223,7 @@ func cardHoldWait(ctx context.Context, store Store, t kernel.Task) (string, erro
 	}
 	if _, err := store.Record(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventCardHoldEnded,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"release": v.release.IssueNumber, "status": v.release.Status}}); err != nil {
-		log.Printf("task %s: the end of its hold: %s", t.ID, maskedErr(err))
+		log.Printf("task %s: the end of its hold: %s", t.ID, MaskedErr(err))
 	}
 	return "", nil
 }
@@ -265,7 +265,7 @@ func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (
 	}
 	if r.cfg.Workflows != nil {
 		if err := r.cfg.Workflows.Signal(ctx, id, SignalHeld, TaskSignal{Author: by}); err != nil {
-			log.Printf("task %s: signal %s after its hold: %s", id, SignalHeld, maskedErr(err))
+			log.Printf("task %s: signal %s after its hold: %s", id, SignalHeld, MaskedErr(err))
 		}
 	}
 	return HoldResult{Held: true}, nil
@@ -290,7 +290,7 @@ func (r *ladder) ReleaseCardHold(ctx context.Context, id string) (bool, error) {
 	}
 	if t.Status == "waiting-deps" {
 		if err := r.cfg.Workflows.Signal(ctx, id, SignalDepEnded, TaskSignal{}); err != nil {
-			log.Printf("task %s: signal %s after its hold: %s", id, SignalDepEnded, maskedErr(err))
+			log.Printf("task %s: signal %s after its hold: %s", id, SignalDepEnded, MaskedErr(err))
 		}
 		return true, nil
 	}

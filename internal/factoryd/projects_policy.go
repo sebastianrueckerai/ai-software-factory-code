@@ -855,8 +855,8 @@ type ConfigBook interface {
 	// ConfirmFactoryClose confirms task taskID's factory-close intake
 	// event of comment issue.
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
-	projectLookup
-	taskReader
+	ProjectLookup
+	TaskReader
 }
 
 // ConfigAlarm raises a refused commit of the configuration tree:
@@ -925,7 +925,7 @@ func (a *ConfigAlarm) ReadFailing(ctx context.Context, err error) error {
 // closed as the bot, its task ends done, and its alert is judged real.
 func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 	var open []kernel.Task
-	for _, status := range humanCardWaits {
+	for _, status := range HumanCardWaits {
 		waiting, err := a.Store.ListTasksByStatus(ctx, status)
 		if err != nil {
 			return err
@@ -949,13 +949,13 @@ func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 		if err := a.Timeline.WithdrawAsk(ctx, t, msg, nil); err != nil {
 			return err
 		}
-		if err := closeIssueAsFactory(ctx, a.Store, a.Forgejo, t, msg); err != nil {
+		if err := CloseIssueAsFactory(ctx, a.Store, a.Forgejo, t, msg); err != nil {
 			return err
 		}
-		if err := a.Store.TransitionTask(ctx, t.ID, humanCardWaits, "done"); err != nil {
+		if err := a.Store.TransitionTask(ctx, t.ID, HumanCardWaits, "done"); err != nil {
 			return err
 		}
-		countOutcome(ctx, a.Metrics, a.Store, t, "done")
+		CountOutcome(ctx, a.Metrics, a.Store, t, "done")
 		log.Printf("config: commit %s ended card %s of rejected commit %s, done", v.Commit, cardName(t), t.SHA)
 	}
 	return nil

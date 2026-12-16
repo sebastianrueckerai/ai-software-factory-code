@@ -1025,7 +1025,7 @@ func roomFit(rooms []Room, fits func(Room) bool) (Room, bool) {
 // worthText is what r's count of sessions' worth is: "28 minutes and 2.40
 // EUR", the money left out when r has none or a session's worth costs none.
 func (r Room) worthText() string {
-	words := minutesWord(time.Duration(r.N) * r.Est.Time)
+	words := MinutesWord(time.Duration(r.N) * r.Est.Time)
 	if eur := float64(r.N) * r.Est.EUR; r.Money && Cents(eur) > 0 {
 		words += " and " + textutil.EUR(eur) + " EUR"
 	}
@@ -1096,9 +1096,9 @@ func sessionRoom(f CaseFacts) string {
 	case slices.Contains(f.Partial, "config"):
 		return "the agent time cap could not be read: try again in a minute, or close the card"
 	case left <= 0:
-		return fmt.Sprintf("the agent time cap of %s is reached", minutesWord(limit)) + stopAnswers(CaseAgentTimeCap, f)
+		return fmt.Sprintf("the agent time cap of %s is reached", MinutesWord(limit)) + stopAnswers(CaseAgentTimeCap, f)
 	case left < need:
-		return fmt.Sprintf("the agent time cap of %s leaves %s and a session needs %s", minutesWord(limit), minutesWord(left), minutesWord(need)) + stopAnswers(CaseAgentTimeCap, f)
+		return fmt.Sprintf("the agent time cap of %s leaves %s and a session needs %s", MinutesWord(limit), MinutesWord(left), MinutesWord(need)) + stopAnswers(CaseAgentTimeCap, f)
 	case slices.Contains(f.Partial, "floor"):
 		return "what an opening needs could not be read: try again in a minute, or close the card"
 	case f.unfunded():
@@ -1247,7 +1247,7 @@ func fitsIn(d, in policy.Draw) bool {
 
 // drawText says draw d's three parts.
 func drawText(d policy.Draw) string {
-	return fmt.Sprintf("%s, %s of agent time and %s EUR", textutil.Plural(d.Sessions, "session", "sessions"), minutesWord(d.AgentTime), textutil.EUR(d.EUR))
+	return fmt.Sprintf("%s, %s of agent time and %s EUR", textutil.Plural(d.Sessions, "session", "sessions"), MinutesWord(d.AgentTime), textutil.EUR(d.EUR))
 }
 
 // who is rung as a refusal names it.

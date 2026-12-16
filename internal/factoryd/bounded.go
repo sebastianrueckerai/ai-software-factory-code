@@ -277,7 +277,7 @@ func wakeResumed(ctx context.Context, store Store, wf Workflows, repository stri
 		if c.Held() {
 			v, err := holdView(ctx, store, c)
 			if err != nil {
-				log.Printf("wake %s: the hold of %s: %s", repository, c.ID, maskedErr(err))
+				log.Printf("wake %s: the hold of %s: %s", repository, c.ID, MaskedErr(err))
 			}
 			if err != nil || !v.Released {
 				continue
@@ -341,12 +341,12 @@ func pullQueued(ctx context.Context, store Store, wf Workflows, repository strin
 	wakeResumed(ctx, store, wf, "")
 	cards, err := store.ListQueuedByRepository(ctx, repository)
 	if err != nil {
-		log.Printf("pull %s: list queued: %s", repository, maskedErr(err))
+		log.Printf("pull %s: list queued: %s", repository, MaskedErr(err))
 		return
 	}
 	for _, c := range cards {
 		if err := wf.Start(ctx, c.ID); err != nil {
-			log.Printf("pull %s: start %s: %s", repository, c.ID, maskedErr(err))
+			log.Printf("pull %s: start %s: %s", repository, c.ID, MaskedErr(err))
 			return
 		}
 	}

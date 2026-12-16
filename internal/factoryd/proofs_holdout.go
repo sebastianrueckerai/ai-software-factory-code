@@ -441,7 +441,7 @@ func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []Pla
 			res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET state = 'filed', path = $3, suite = $4, name = $5, code = $6, artifact = $7,
 					result = $8, output = $9, flag = $10, judgment = '', blocker = '', judgment_reason = '', recommendation = ''
 				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out'`, id, pp.Idx, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact, pp.Result, pp.Output, pp.Flag)
-			if err := oneRow(res, err, fmt.Sprintf("hold-out %d of %s", pp.Idx, id)); err != nil {
+			if err := OneRow(res, err, fmt.Sprintf("hold-out %d of %s", pp.Idx, id)); err != nil {
 				return err
 			}
 			continue
@@ -475,7 +475,7 @@ func (s *proofsStore) JudgePlanProofs(ctx context.Context, id string, judged []P
 	for _, pp := range judged {
 		res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET judgment = $3, blocker = $4, judgment_reason = $5, recommendation = $6, flag = $7
 			WHERE task_id = $1 AND idx = $2`, id, pp.Idx, pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation, pp.Flag)
-		if err := oneRow(res, err, fmt.Sprintf("proof %d of %s", pp.Idx, id)); err != nil {
+		if err := OneRow(res, err, fmt.Sprintf("proof %d of %s", pp.Idx, id)); err != nil {
 			return err
 		}
 	}

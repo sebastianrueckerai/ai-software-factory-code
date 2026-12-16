@@ -1502,7 +1502,7 @@ func (r *ladder) closeCard(ctx context.Context, t kernel.Task, in ActInput, post
 	if !posted {
 		comment = r.answerComment(t, in.By, in.Res, in.Res.Note, "")
 	}
-	if err := closeIssueAsFactory(ctx, r.store, r.forgejo, t, comment); err != nil {
+	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, t, comment); err != nil {
 		return CaseAction{}, err
 	}
 	return CaseAction{Action: ActClose, Result: fmt.Sprintf("Closed #%d.", t.IssueNumber)}, nil
@@ -1535,7 +1535,7 @@ func (r *ladder) closeEnded(ctx context.Context, t kernel.Task, in ActInput, pos
 		return CaseAction{}, err
 	}
 	if !closed {
-		if err := closeIssueAsFactory(ctx, r.store, r.forgejo, t, comment); err != nil {
+		if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, t, comment); err != nil {
 			return CaseAction{}, err
 		}
 		return CaseAction{Action: ActClose, Result: fmt.Sprintf("Closed #%d.", t.IssueNumber)}, nil
@@ -1676,7 +1676,7 @@ func drawWords(d policy.Draw) string {
 		parts = append(parts, textutil.Plural(d.Sessions, "session", "sessions"))
 	}
 	if d.AgentTime != 0 {
-		parts = append(parts, minutesWord(d.AgentTime)+" of agent time")
+		parts = append(parts, MinutesWord(d.AgentTime)+" of agent time")
 	}
 	if d.EUR != 0 {
 		parts = append(parts, fmt.Sprintf("%s EUR", textutil.EUR(d.EUR)))

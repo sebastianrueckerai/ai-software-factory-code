@@ -272,10 +272,10 @@ func (r *upkeep) scanCard(ctx context.Context, rt policy.Routine, n int, p kerne
 		if err := r.timeline.WithdrawAsk(ctx, card, msg, nil); err != nil {
 			return "", err
 		}
-		if err := closeIssueAsFactory(ctx, r.store, r.forgejo, card, msg); err != nil {
+		if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, card, msg); err != nil {
 			return "", err
 		}
-		if err := r.store.TransitionTask(ctx, card.ID, humanCardWaits, "done"); err != nil {
+		if err := r.store.TransitionTask(ctx, card.ID, HumanCardWaits, "done"); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("%s: no known vulnerability is left that no update moves. Closed card %s.", p.Name, ShownName(card)), nil
@@ -288,7 +288,7 @@ func (r *upkeep) scanCard(ctx context.Context, rt policy.Routine, n int, p kerne
 		}
 		return fmt.Sprintf("%s: card %s now asks: %s.", p.Name, ShownName(card), q.Ask), nil
 	}
-	t, _, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"},
+	t, _, err := FileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"},
 		kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.forgejo.BotUser, SHA: head}, RoutineDecider(rt.Name, n, rt.Words()))
 	if err != nil {
 		return "", err

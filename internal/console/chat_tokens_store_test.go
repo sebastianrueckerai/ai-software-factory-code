@@ -1,4 +1,4 @@
-package freeze_test
+package console_test
 
 import (
 	"context"
@@ -24,7 +24,7 @@ func addToken(t *testing.T, s *factoryd.PGStore, hash, login string) int64 {
 }
 
 func TestOnlyItsOwnerRevokesATokenAndOnlyOnce(t *testing.T) {
-	s, ctx := factorydtest.Store(t, "freeze"), t.Context()
+	s, ctx := factorydtest.Store(t, "console"), t.Context()
 	id := addToken(t, s, "h1", "sebastian")
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
 	if ok, err := s.RevokeChatToken(ctx, id, "bob", now); ok || err != nil {
@@ -47,7 +47,7 @@ func TestOnlyItsOwnerRevokesATokenAndOnlyOnce(t *testing.T) {
 // Deleting a conversation frees the thread of the token that claimed it, and
 // only that: another token, another human's and another project's keep theirs.
 func TestDeletingAConversationFreesItsTokensThread(t *testing.T) {
-	s, ctx := factorydtest.Store(t, "freeze"), t.Context()
+	s, ctx := factorydtest.Store(t, "console"), t.Context()
 	own, other, alices := addToken(t, s, "h1", "sebastian"), addToken(t, s, "h2", "sebastian"), addToken(t, s, "h3", "alice")
 	web := chatToken("h4", "sebastian")
 	web.Repository = "acme/web"

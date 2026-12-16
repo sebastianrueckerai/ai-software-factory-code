@@ -91,11 +91,11 @@ func CapResetWords(r policy.CapReset, now time.Time) string {
 // ResetStamp is the time in UTC of a reset pressed at at, dated when that
 // was on another UTC day than now's.
 func ResetStamp(at, now time.Time) string {
-	return kernel.Moment{At: at, Layout: resetLayout(at, now)}.Words()
+	return kernel.Moment{At: at, Layout: ResetLayout(at, now)}.Words()
 }
 
-// resetLayout is the layout of ResetStamp.
-func resetLayout(at, now time.Time) string {
+// ResetLayout is the layout of ResetStamp.
+func ResetLayout(at, now time.Time) string {
 	if at.UTC().Format(time.DateOnly) != now.UTC().Format(time.DateOnly) {
 		return kernel.LayoutDay
 	}
