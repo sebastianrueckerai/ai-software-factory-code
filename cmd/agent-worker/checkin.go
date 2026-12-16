@@ -284,9 +284,9 @@ func (c *checkinServe) tool(ctx context.Context, name string, arg func(string) s
 		return c.grep(arg("pattern"), arg("ref"), arg("path"))
 	case "git_log":
 		return c.gitLog(arg("args"))
-	case "evidence_line", "evidence_absent", "evidence_text_absent":
+	case worker.EvidenceLineTool, worker.EvidenceAbsentTool, worker.EvidenceTextAbsentTool:
 		return c.evidence(ctx, name, arg)
-	case "evidence_paths":
+	case worker.EvidencePathsTool:
 		return c.changedPaths(ctx)
 	}
 	return "", false, fmt.Errorf("unknown tool %q", name)
@@ -484,17 +484,17 @@ func (c *checkinServe) evidence(ctx context.Context, name string, arg func(strin
 	}
 	at := worker.EvidenceRef{Name: name2, Sha: sha}
 	path := strings.TrimPrefix(arg("path"), "./")
-	if path == "" && name != "evidence_text_absent" {
+	if path == "" && name != worker.EvidenceTextAbsentTool {
 		return "", false, errors.New("want a path")
 	}
 	switch name {
-	case "evidence_line":
+	case worker.EvidenceLineTool:
 		line, err := strconv.Atoi(arg("line"))
 		if err != nil || line < 1 {
 			return "", false, fmt.Errorf("line %q: want a line number from 1", arg("line"))
 		}
 		return worker.EvidenceLineAt(ctx, c.evidenceGit, path, line, at)
-	case "evidence_absent":
+	case worker.EvidenceAbsentTool:
 		out, err := worker.EvidenceAbsentAt(ctx, c.evidenceGit, path, at)
 		return out, false, err
 	}
@@ -513,7 +513,7 @@ func (c *checkinServe) changedPaths(ctx context.Context) (string, bool, error) {
 }
 
 // evidenceGit is the clone's git for the reads of a verdict's file
-// evidence: the output cut at factoryd.EvidenceFileCap, the exit status
+// evidence: the output cut at worker.EvidenceFileCap, the exit status
 // (1 of grep is no match), and the error of a run that failed otherwise.
 func (c *checkinServe) evidenceGit(ctx context.Context, args ...string) (string, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)

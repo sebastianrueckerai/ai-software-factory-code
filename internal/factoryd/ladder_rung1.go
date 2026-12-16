@@ -495,9 +495,9 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		return p.grep(ctx, args)
 	case "manual":
 		return manual.Text(), nil
-	case evidenceLineTool, evidenceAbsentTool, evidenceTextAbsentTool:
+	case worker.EvidenceLineTool, worker.EvidenceAbsentTool, worker.EvidenceTextAbsentTool:
 		return p.fileEvidence(ctx, name, args)
-	case evidenceRecordTool:
+	case worker.EvidenceRecordTool:
 		rec, err := p.newestRecord(ctx)
 		if err != nil {
 			return "", err
@@ -508,9 +508,9 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 			return "", err
 		}
 		return recordEvidence(n, line), nil
-	case evidenceStepTool:
+	case worker.EvidenceStepTool:
 		return p.cardStep(ctx, argInt(args["step"]))
-	case evidenceCheckTool:
+	case worker.EvidenceCheckTool:
 		check, _ := args["check"].(string)
 		return p.r.checkEvidence(ctx, p.t, p.f.Head, check)
 	}
@@ -546,11 +546,11 @@ func (p *CaseTools) fileEvidence(ctx context.Context, name string, args map[stri
 	at := worker.EvidenceRef{Name: ref, Sha: strings.TrimSpace(sha)}
 	path, _ := args["path"].(string)
 	switch name {
-	case evidenceLineTool:
+	case worker.EvidenceLineTool:
 		n, _ := strconv.Atoi(fmt.Sprint(args["line"]))
 		out, _, err := worker.EvidenceLineAt(ctx, p.evidenceGit, path, n, at)
 		return out, err
-	case evidenceAbsentTool:
+	case worker.EvidenceAbsentTool:
 		return worker.EvidenceAbsentAt(ctx, p.evidenceGit, path, at)
 	default:
 		text, _ := args["text"].(string)
