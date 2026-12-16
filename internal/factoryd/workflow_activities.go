@@ -2294,17 +2294,28 @@ func (r *flow) copyPullRequestHead(ctx context.Context, repo kernel.Repo, pr for
 // to the factory's build inputs over base on repo (main's head when base
 // is ""): every kind of line of both lists and the Go module and npm
 // tarballs. The copy pod runs main's two scripts over the head's files;
-// its findings are the lines it could not copy. A head without
-// upstream-images.txt, or whose files equal its base's, copies nothing
-// (copied false), and one that lacks another of the files gets a finding
+// its findings are the lines it could not copy. A repository whose main
+// lacks the scripts keeps no build inputs of its own, as the infra
+// repository with its copy of the lists, and copies nothing (copied
+// false); so does a head without upstream-images.txt, or one whose files
+// equal its base's. One that lacks another of the files gets a finding
 // naming it.
 func (r *flow) copyUpstreamHead(ctx context.Context, repo, holder kernel.Repo, base, head string) (findings []string, copied bool, err error) {
+	files := map[string][]byte{}
+	for _, p := range upstreamScripts {
+		files[p], err = r.forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, p)
+		if errors.Is(err, kernel.ErrNotFound) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, fmt.Errorf("main's %s: %w", p, err)
+		}
+	}
 	if base == "" {
 		if base, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
 			return nil, false, err
 		}
 	}
-	files := map[string][]byte{}
 	var lacks []string
 	changed := false
 	for _, p := range upstreamHeadFiles {
@@ -2331,11 +2342,6 @@ func (r *flow) copyUpstreamHead(ctx context.Context, repo, holder kernel.Repo, b
 	}
 	if !changed {
 		return nil, false, nil
-	}
-	for _, p := range upstreamScripts {
-		if files[p], err = r.forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, p); err != nil {
-			return nil, false, fmt.Errorf("main's %s: %w", p, err)
-		}
 	}
 	findings, err = r.Upstream.Copy(ctx, files)
 	return findings, err == nil, err
