@@ -136,3 +136,29 @@ func (f *Forgejo) AdminPackageFiles(ctx context.Context, a AdminAuth, owner stri
 	}
 	return names, nil
 }
+
+// SecretReader reads a kv-v2 secret's fields (openbao.Client).
+type SecretReader interface {
+	KV(ctx context.Context, path string) (map[string]string, error)
+}
+
+// AdminSecret is the kv-v2 secret with the Forgejo site admin's username
+// and password, seeded by infra's seed-secrets.sh.
+const AdminSecret = "factory/forgejo-admin" // #nosec G101 -- a secret's path, not a credential value
+
+// AdminLogin reads the site admin's login from OpenBao; the caller holds it
+// for one run and never logs it.
+func AdminLogin(ctx context.Context, openBao SecretReader) (AdminAuth, error) {
+	if openBao == nil {
+		return AdminAuth{}, errors.New("the Forgejo admin's login: no OpenBao client")
+	}
+	kv, err := openBao.KV(ctx, AdminSecret)
+	if err != nil {
+		return AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %w", err)
+	}
+	a := AdminAuth{User: kv["username"], Password: kv["password"]}
+	if a.User == "" || a.Password == "" {
+		return AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %s lacks username or password", AdminSecret)
+	}
+	return a, nil
+}

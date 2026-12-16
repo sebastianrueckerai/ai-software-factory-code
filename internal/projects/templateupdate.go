@@ -1,4 +1,4 @@
-package factoryd
+package projects
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -142,7 +143,7 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p kernel.Project, wa
 	if err := f.SyncFork(ctx, fork); err != nil {
 		return "", err
 	}
-	changes, err := FileChanges(ctx, f, fork, "main", want, nil)
+	changes, err := f.FileChanges(ctx, fork, "main", want, nil)
 	if err != nil {
 		return "", err
 	}
@@ -159,7 +160,7 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p kernel.Project, wa
 		return "", err
 	}
 	if replaced != nil {
-		if err := CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, *replaced, fmt.Sprintf("Pull request #%d replaces #%d. Its card is %s.", ref.Number, last.Number, ShownName(card))); err != nil {
+		if err := factoryd.CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, *replaced, fmt.Sprintf("Pull request #%d replaces #%d. Its card is %s.", ref.Number, last.Number, factoryd.ShownName(card))); err != nil {
 			return "", err
 		}
 	}
@@ -168,8 +169,8 @@ func (r *Registrar) openTemplateUpdate(ctx context.Context, p kernel.Project, wa
 
 // TemplateUpdateCard is the brief of the card of template update pull
 // request number of template, which changes files.
-func TemplateUpdateCard(template string, number int64, files string) BriefText {
-	b := SourceBriefs[kernel.SourceTemplateUpdate](BriefFacts{Name: template})
+func TemplateUpdateCard(template string, number int64, files string) factoryd.BriefText {
+	b := factoryd.SourceBriefs[kernel.SourceTemplateUpdate](factoryd.BriefFacts{Name: template})
 	b.Body = "factoryd opened pull request #" + strconv.FormatInt(number, 10) + " (" + TemplateUpdateTitle + ") for template " + template +
 		": it brings the template's later changes to this project. Its files: " + files + ". The card's merge merges the pull request.\n"
 	return b
@@ -183,7 +184,7 @@ func (r *Registrar) fileTemplateCard(ctx context.Context, p kernel.Project, numb
 	if r.Cards == nil {
 		return kernel.Task{}, forge.IssueRef{}, nil
 	}
-	t, ref, err := FileFactoryPRTask(ctx, r.Cards, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, TemplateUpdateCard(p.Template, number, files), []string{"improvement"},
+	t, ref, err := factoryd.FileFactoryPRTask(ctx, r.Cards, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, TemplateUpdateCard(p.Template, number, files), []string{"improvement"},
 		kernel.Task{ID: kernel.NewTaskID(), Source: kernel.SourceTemplateUpdate}, number, "")
 	if err == nil {
 		r.templateCards++
@@ -233,7 +234,7 @@ func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64)
 	if err != nil {
 		return nil, "", err
 	}
-	if reason, _ := lastStep(tl, "final")["reason"].(string); strings.Contains(reason, refusedToAgents) {
+	if reason, _ := factoryd.LastStep(tl, "final")["reason"].(string); strings.Contains(reason, factoryd.RefusedToAgents) {
 		return &cards[0], "was refused as forbidden to agents, which a factory pull request is not", nil
 	}
 	if len(cards) > 1 {
@@ -246,10 +247,6 @@ func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64)
 	return &cards[0], "failed before any gate judged it", nil
 }
 
-// refusedToAgents is in the reason of a card the policy gate refused as an
-// agent's change to a class forbidden to agents.
-const refusedToAgents = " is forbidden to agents: "
-
 // fileDueCard files the card pull request number is due (cardDue). The
 // failed card it replaces closes as factoryd's recorded close, its comment
 // naming the card filed again.
@@ -258,7 +255,7 @@ func (r *Registrar) fileDueCard(ctx context.Context, p kernel.Project, number in
 	if err != nil || failed == nil {
 		return err
 	}
-	return CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, *failed, fmt.Sprintf("Filed again as %s.", ShownName(card)))
+	return factoryd.CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, *failed, fmt.Sprintf("Filed again as %s.", factoryd.ShownName(card)))
 }
 
 // leftBranch keeps the branch a closed pull request left when a person
@@ -276,7 +273,7 @@ func (r *Registrar) leftBranch(ctx context.Context, f *forge.Forgejo, p kernel.P
 		return "", err
 	}
 	if last != nil && !last.Merged {
-		changes, err := FileChanges(ctx, f, fork, TemplateUpdateBranch, want, nil)
+		changes, err := f.FileChanges(ctx, fork, TemplateUpdateBranch, want, nil)
 		if err != nil {
 			return "", err
 		}
@@ -377,27 +374,7 @@ func branchChanges(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, numb
 			target[path] = content
 		}
 	}
-	return FileChanges(ctx, f, f.Fork(repo), TemplateUpdateBranch, target, gone)
-}
-
-// FileChanges are the changes that bring ref of repo to files and delete
-// the paths of gone it has.
-func FileChanges(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, ref string, files map[string][]byte, gone []string) ([]forge.FileChange, error) {
-	var out []forge.FileChange
-	for _, path := range slices.Concat(slices.Sorted(maps.Keys(files)), gone) {
-		have, blob, err := f.FileContent(ctx, repo.Owner, repo.Name, ref, path)
-		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
-			return nil, err
-		}
-		content, keep := files[path]
-		switch {
-		case !keep && blob != "":
-			out = append(out, forge.FileChange{Path: path, Blob: blob, Delete: true})
-		case keep && (blob == "" || !bytes.Equal(have, content)):
-			out = append(out, forge.FileChange{Path: path, Content: content, Blob: blob})
-		}
-	}
-	return out, nil
+	return f.FileChanges(ctx, f.Fork(repo), TemplateUpdateBranch, target, gone)
 }
 
 // closeTemplateUpdate says why in a comment by the bot (factory-projects'
@@ -415,7 +392,7 @@ func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *forge.Forgejo, r
 	if task, ok, err := r.cardByPR(ctx, repo, number); err != nil {
 		return "", err
 	} else if ok {
-		if err := CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, task, fmt.Sprintf("Closing pull request #%d: %s. This card ends with it.", number, why)); err != nil {
+		if err := factoryd.CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, task, fmt.Sprintf("Closing pull request #%d: %s. This card ends with it.", number, why)); err != nil {
 			return "", fmt.Errorf("close card %s: %w", task.ID, err)
 		}
 	}

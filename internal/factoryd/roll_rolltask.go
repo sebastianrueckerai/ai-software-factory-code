@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -481,7 +482,7 @@ type FluxSwitch interface {
 // merge queue on, but while a roll goes out (setFlux).
 type Roller struct {
 	Forgejo  *forge.Forgejo
-	Registry *Registry
+	Registry *registry.Registry
 	// SigningKey is the public half of main CI's cosign key (k8s/cosign.pub).
 	SigningKey *ecdsa.PublicKey
 	Store      RollerStore
@@ -1024,7 +1025,7 @@ func RollFailedQuestion(failed []RollFailure) HumanQuestion {
 	}
 	happened := ""
 	if len(cards) > 0 {
-		happened = "The failed roll cards: " + issueRefs(cards) + "."
+		happened = "The failed roll cards: " + IssueRefs(cards) + "."
 	}
 	b := SourceBriefs[kernel.SourceRollFailed](BriefFacts{Name: strconv.Itoa(len(failed))})
 	return HumanQuestion{
@@ -1279,9 +1280,9 @@ func (r *Roller) rolledCommit(ctx context.Context) (string, error) {
 // changed.
 func (r *Roller) changes(ctx context.Context, repo kernel.Repo, ref, tag string) (changes, refs, unsigned map[string]string, err error) {
 	files := map[string][]byte{}
-	resolved := map[string]ImageManifest{}
+	resolved := map[string]registry.ImageManifest{}
 	token := ""
-	resolve := func(path, reference string) (ImageManifest, error) {
+	resolve := func(path, reference string) (registry.ImageManifest, error) {
 		key := path + "@" + reference
 		if m, ok := resolved[key]; ok {
 			return m, nil
@@ -1289,7 +1290,7 @@ func (r *Roller) changes(ctx context.Context, repo kernel.Repo, ref, tag string)
 		if token == "" {
 			var err error
 			if token, err = r.Registry.Token(ctx); err != nil {
-				return ImageManifest{}, err
+				return registry.ImageManifest{}, err
 			}
 		}
 		m, err := r.Registry.Resolve(ctx, token, path, reference)
@@ -1332,7 +1333,7 @@ func (r *Roller) changes(ctx context.Context, repo kernel.Repo, ref, tag string)
 			verr = r.Registry.Verify(ctx, token, path, now.Digest, r.SigningKey)
 			verified[key] = verr
 		}
-		var refusal ErrUnsigned
+		var refusal registry.ErrUnsigned
 		if errors.As(verr, &refusal) {
 			unsigned[t.Name] = refusal.Error()
 		} else if verr != nil {

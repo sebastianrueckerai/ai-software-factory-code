@@ -752,7 +752,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 		labels[CIProjectLabel] = repo.Project
 	}
 	if kind.smoke {
-		labels[CIRoleLabel] = ciRoleSmoke
+		labels[CIRoleLabel] = CIRoleSmoke
 	}
 	if err := CreateFactorydNamespace(ctx, s.kube, s.cfg.FactoryNamespace, ns, labels); err != nil {
 		return err
@@ -1398,7 +1398,7 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo CIRepo, vm *BuildVM, last
 		labels[CIJobLabel] = labelValue(kind.job)
 	}
 	if kind.smoke {
-		labels[CIRoleLabel] = ciRoleSmoke
+		labels[CIRoleLabel] = CIRoleSmoke
 	}
 	args := []any{
 		"one-job",
@@ -1469,7 +1469,8 @@ const (
 	// CIRoleLabel marks a smoke runner's namespace and pod: staging admits
 	// on 8080 only such pods of its own project.
 	CIRoleLabel = "factory.ai/ci-role"
-	ciRoleSmoke = "smoke"
+	// CIRoleSmoke is the CIRoleLabel value of a smoke runner.
+	CIRoleSmoke = "smoke"
 	// CIHandleLabel names the job attempt a namespace's runner is bound
 	// to.
 	CIHandleLabel = "factory.ai/ci-handle"

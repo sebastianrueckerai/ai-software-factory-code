@@ -40,6 +40,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -3051,7 +3052,7 @@ func (r *session) TaskImage(ctx context.Context, t kernel.Task) (string, *imageg
 		if r.VerifyImage != nil {
 			err = r.VerifyImage(ctx, project, name, pin.Digest)
 		}
-		var unsigned ErrUnsigned
+		var unsigned registry.ErrUnsigned
 		if errors.As(err, &unsigned) {
 			return "", nil, TerminalError("image %s of project %s is pinned at %s, which carries no signature by the images key: "+
 				"no sandbox runs it until a human puts the pin or the store right (%s)", name, project, pin.Digest, err)

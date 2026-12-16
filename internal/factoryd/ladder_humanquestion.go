@@ -18,7 +18,7 @@ import (
 func StallQuestion(repository, sha string, since time.Time, pending []string, cards []int64) HumanQuestion {
 	held := "No merged card waits on the chain."
 	if len(cards) > 0 {
-		held = "The stall holds " + issueRefs(cards) + ": merged, they wait for a green chain to cover them."
+		held = "The stall holds " + IssueRefs(cards) + ": merged, they wait for a green chain to cover them."
 	}
 	b := SourceBriefs[kernel.SourceChainStall](BriefFacts{Name: repository})
 	var said kernel.Moments
@@ -46,7 +46,7 @@ func RepairQuestion(repository, sha string, findings []string, runURL string, ca
 	short := textutil.ShortSHA(sha)
 	carried := "No card's change rides this head. The chain alone is the work."
 	if len(cards) > 0 {
-		carried = "The head carries " + issueRefs(cards) + ": merged, they wait for a green chain to cover them. This card is their repair."
+		carried = "The head carries " + IssueRefs(cards) + ": merged, they wait for a green chain to cover them. This card is their repair."
 	}
 	if runURL != "" {
 		carried = "The run: " + runURL + "\n\n" + carried
@@ -366,9 +366,9 @@ func waitOnChain(cards []int64) string {
 	case 0:
 		return ""
 	case 1:
-		return issueRefs(cards) + " waits for a green chain."
+		return IssueRefs(cards) + " waits for a green chain."
 	}
-	return issueRefs(cards) + " wait for a green chain."
+	return IssueRefs(cards) + " wait for a green chain."
 }
 
 // The lines of a red main's human card: the merge queue waits on it, and a

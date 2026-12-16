@@ -566,7 +566,7 @@ func (r *roll) handOverRevert(ctx context.Context, t kernel.Task) (bool, error) 
 	if err != nil {
 		return false, fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}
-	id, _ := lastStep(own, stepGroupRevertHandover)["card"].(string)
+	id, _ := LastStep(own, stepGroupRevertHandover)["card"].(string)
 	pause, paused, err := r.store.QueuePause(ctx, t.Repository)
 	if err != nil {
 		return false, err

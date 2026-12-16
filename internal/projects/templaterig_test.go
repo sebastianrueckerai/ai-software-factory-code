@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 const (
@@ -47,7 +48,7 @@ func templateStage15Main() map[string]string {
 // templateProjects lists the one project the pass runs on, which a test
 // changes between passes.
 type templateProjects struct {
-	factoryd.ProjectStore
+	projects.ProjectStore
 	mu sync.Mutex
 	p  kernel.Project
 }
@@ -61,9 +62,9 @@ func (s *templateProjects) Projects(context.Context) ([]kernel.Project, error) {
 type templateRig struct {
 	t    *testing.T
 	fj   *forgetest.Forgejo
-	reg  *factoryd.Registrar
+	reg  *projects.Registrar
 	list *templateProjects
-	pg   *factoryd.PGStore
+	pg   *projects.Store
 	wf   *startRecorder
 	logs *syncLog
 }
@@ -97,7 +98,7 @@ func newTemplateRig(t *testing.T, main map[string]string) *templateRig {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	list := &templateProjects{p: p}
 	return &templateRig{t: t, fj: fj, list: list, logs: logs, wf: &startRecorder{},
-		reg: &factoryd.Registrar{Forgejo: f, Store: list, RegistryHost: "git.aisoftwarefactory.world", ProjectsUser: projectsUser,
+		reg: &projects.Registrar{Forgejo: f, Store: list, RegistryHost: "git.aisoftwarefactory.world", ProjectsUser: projectsUser,
 			Policy: func() policy.Tree { return policy.Tree{} }}}
 }
 
@@ -113,7 +114,7 @@ func newTemplateCardRig(t *testing.T, main map[string]string) *templateRig {
 
 func (r *templateRig) withCards() {
 	r.t.Helper()
-	r.pg = factorydtest.Store(r.t, "projects")
+	r.pg = &projects.Store{PGStore: factorydtest.Store(r.t, "projects")}
 	s3 := objectstest.New(r.t)
 	r.reg.Cards, r.reg.Workflows = r.pg, r.wf
 	r.reg.Timeline = &factoryd.Timeline{Objects: &objects.S3{Endpoint: s3.URL, Region: s3.Region, Bucket: s3.Bucket, AccessKey: s3.AccessKey, SecretKey: s3.SecretKey}}
@@ -155,7 +156,7 @@ func (r *templateRig) proposed() map[string]string {
 	out := map[string]string{}
 	for _, path := range templatePaths {
 		onMain, inMain := r.fj.File(templateRepo, "main", path)
-		onBranch, inBranch := r.fj.File(templateFork, factoryd.TemplateUpdateBranch, path)
+		onBranch, inBranch := r.fj.File(templateFork, projects.TemplateUpdateBranch, path)
 		if inBranch && (!inMain || onBranch != onMain) {
 			out[path] = onBranch
 		}
@@ -165,7 +166,7 @@ func (r *templateRig) proposed() map[string]string {
 
 // branchGone reports whether the fork holds no branch of the template update.
 func (r *templateRig) branchGone() bool {
-	return r.fj.Branch(templateFork, factoryd.TemplateUpdateBranch) == ""
+	return r.fj.Branch(templateFork, projects.TemplateUpdateBranch) == ""
 }
 
 // state is the state of issue or pull request n of the project.

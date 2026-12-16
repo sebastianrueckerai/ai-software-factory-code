@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -125,7 +126,7 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 	if err != nil {
 		return UpdateResult{}, err
 	}
-	admin, err := factoryd.AdminAuth(ctx, u.OpenBao)
+	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err != nil {
 		return UpdateResult{}, u.scrubbed(err, "")
 	}

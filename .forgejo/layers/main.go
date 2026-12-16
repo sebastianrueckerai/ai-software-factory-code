@@ -7,8 +7,8 @@
 //
 //   - The kernel (internal/kernel, internal/ask) imports no client, no part
 //     and not the engine, and internal/kernel does not import internal/ask.
-//   - A client (internal/objects, internal/kube, internal/forge) imports no
-//     part and not the engine.
+//   - A client (internal/objects, internal/kube, internal/forge,
+//     internal/registry) imports no part and not the engine.
 //   - Only cmd/factoryd, internal/console and the parts that left the
 //     engine (partsOnTop) import the engine (internal/factoryd), and the
 //     importers in engineExceptions until the plan removes them.
@@ -43,14 +43,14 @@ import (
 
 var (
 	kernel  = []string{"internal/kernel", "internal/ask"}
-	clients = []string{"internal/objects", "internal/kube", "internal/forge"}
+	clients = []string{"internal/objects", "internal/kube", "internal/forge", "internal/registry"}
 	parts   = []string{"internal/upkeep", "internal/roll", "internal/messenger", "internal/intake", "internal/projects",
 		"internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze"}
 	engine        = "internal/factoryd"
 	engineImports = []string{"cmd/factoryd", "internal/console"}
 	// partsOnTop left the engine: each imports the engine, and the engine
 	// never imports one. A part that leaves joins this list.
-	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture", "internal/upkeep"}
+	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects"}
 	// engineExceptions import the engine today. Each leaves this list when
 	// the plan's step that ends it lands.
 	engineExceptions = map[string]string{

@@ -22,6 +22,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -1238,7 +1239,7 @@ type releaseStanding struct {
 // depRow is one dependency's state as the panel shows it: its latest
 // state and the age of that word.
 type depRow struct {
-	factoryd.DependencyState
+	dephealth.DependencyState
 	Age string
 }
 

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 func registerMainRule(r *registerRig) map[string]any {
@@ -106,7 +106,7 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 	r.register(t)
 	deploy := r.forge.Repo(registerRepo).Protections["deploy"]
 	if r.forge.Branch(registerRepo, "deploy") != sha || deploy["push_whitelist_deploy_keys"] != true || deploy["enable_push_whitelist"] != true ||
-		deploy["apply_to_admins"] != true || deploy["protected_file_patterns"] != factoryd.ProtectedWorkflows {
+		deploy["apply_to_admins"] != true || deploy["protected_file_patterns"] != projects.ProtectedWorkflows {
 		t.Errorf("deploy = %q, protection %v: want main's commit, pushable by the deploy key, workflows protected", r.forge.Branch(registerRepo, "deploy"), deploy)
 	}
 

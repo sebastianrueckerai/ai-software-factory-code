@@ -153,7 +153,7 @@ func (m *Monitor) WakeCases(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("due cases: %w", err))
 	}
 	for _, c := range due {
-		if t, ok, err := m.Store.Task(ctx, c.TaskID); err == nil && ok && !slices.Contains(openStatuses, t.Status) && !outlivesCard(c, t) {
+		if t, ok, err := m.Store.Task(ctx, c.TaskID); err == nil && ok && !slices.Contains(OpenStatuses, t.Status) && !outlivesCard(c, t) {
 			continue
 		}
 		if err := m.wake(ctx, c); err != nil && ctx.Err() == nil {

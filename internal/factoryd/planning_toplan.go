@@ -97,7 +97,7 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch)
 	if err != nil {
 		return PlanSwitchResult{}, fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	if lastStep(tl, stepToPlan) == nil {
+	if LastStep(tl, stepToPlan) == nil {
 		if work == "" {
 			if work, err = r.workSoFar(ctx, taskID, sw); err != nil {
 				return PlanSwitchResult{}, err

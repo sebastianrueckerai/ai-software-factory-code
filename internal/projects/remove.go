@@ -1,4 +1,4 @@
-package factoryd
+package projects
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -33,7 +34,7 @@ import (
 type RemovalStore interface {
 	Project(ctx context.Context, name string) (kernel.Project, bool, error)
 	ProjectTasks(ctx context.Context, repository string) ([]kernel.Task, error)
-	EndProjectWork(ctx context.Context, repository, reason string, dry bool) (ProjectWork, error)
+	EndProjectWork(ctx context.Context, repository, reason string, dry bool) (factoryd.ProjectWork, error)
 	DeleteProject(ctx context.Context, name string) error
 	// DeleteProjectMirrors removes project's mirror rows and says how
 	// many (0: none were left).
@@ -75,8 +76,8 @@ type Remover struct {
 	Forgejo *forge.Forgejo
 	Kube    RemovalKube
 	Store   RemovalStore
-	// OpenBao holds the Forgejo site admin's login at AdminSecret.
-	OpenBao SecretReader
+	// OpenBao holds the Forgejo site admin's login at forge.AdminSecret.
+	OpenBao forge.SecretReader
 	// LiteLLM deletes the project's tasks' keys; nil deletes none.
 	LiteLLM LiteLLMKeyDeleter
 	// ProjectsUser is factory-projects, the owner of every project
@@ -132,7 +133,7 @@ func (rem *Remover) Remove(ctx context.Context, name string, dry bool) ([]string
 	}
 	var a forge.AdminAuth
 	if !dry {
-		if a, err = AdminAuth(ctx, rem.OpenBao); err != nil {
+		if a, err = forge.AdminLogin(ctx, rem.OpenBao); err != nil {
 			run.fail("the Forgejo admin's login", err)
 			return run.lines, errors.Join(run.errs...)
 		}
@@ -174,7 +175,7 @@ func (run *removalRun) refusals(ctx context.Context) (kernel.Repo, error) {
 	}
 	var open []string
 	for _, t := range tasks {
-		if t.Kind != KindChat && !slices.Contains(FinalStatuses, t.Status) {
+		if t.Kind != factoryd.KindChat && !slices.Contains(factoryd.FinalStatuses, t.Status) {
 			open = append(open, t.ID)
 		}
 	}
@@ -292,10 +293,10 @@ func (run *removalRun) forgejo(ctx context.Context, a forge.AdminAuth, repo kern
 	f := rem.Forgejo
 	ci := "ci-" + name
 	forks := []kernel.Repo{{Owner: f.BotUser, Name: name}, {Owner: rem.ProjectsUser, Name: name}}
-	tokens := []struct{ user, token string }{{rem.ProjectsUser, "git-" + name}, {MergeUser, "project-" + name}, {GateUser, "project-" + name}, {kernel.ChatUser, "project-" + name}}
+	tokens := []struct{ user, token string }{{rem.ProjectsUser, "git-" + name}, {factoryd.MergeUser, "project-" + name}, {factoryd.GateUser, "project-" + name}, {kernel.ChatUser, "project-" + name}}
 	if dry {
 		run.line("packages", kube.Change("would delete "+name+"'s packages"))
-		run.line("sandbox images", kube.Change("would delete "+ImageRepository(name, "*")))
+		run.line("sandbox images", kube.Change("would delete "+factoryd.ImageRepository(name, "*")))
 		run.line("repository "+repo.String(), kube.Change("would delete"))
 		for _, fork := range forks {
 			run.line("fork "+fork.String(), kube.Change("would delete"))
@@ -317,7 +318,7 @@ func (run *removalRun) forgejo(ctx context.Context, a forge.AdminAuth, repo kern
 	if n, err := f.AdminDeletePackages(ctx, a, name, "", nil); !step("packages", count(n), err) {
 		return
 	}
-	owner, prefix, _ := strings.Cut(ImageRepository(name, ""), "/")
+	owner, prefix, _ := strings.Cut(factoryd.ImageRepository(name, ""), "/")
 	if n, err := f.AdminDeletePackages(ctx, a, owner, prefix, func(p forge.PackageVersion) bool { return strings.HasPrefix(p.Name, prefix) }); !step("sandbox images", count(n), err) {
 		return
 	}

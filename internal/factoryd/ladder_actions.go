@@ -1274,7 +1274,7 @@ const alertNoLongerFires = "alert no longer fires"
 // terminalEnds mark the end reasons no retry can fix: the policy gate's
 // class forbidden to agents, the issue a human closed and the alert that
 // stopped firing.
-var terminalEnds = []string{refusedToAgents, ReasonIssueClosed, alertNoLongerFires}
+var terminalEnds = []string{RefusedToAgents, ReasonIssueClosed, alertNoLongerFires}
 
 // retryableEnd reports whether a card that ended for why may be retried:
 // why names none of terminalEnds.
@@ -1289,3 +1289,7 @@ func endsFreeze(f CaseFacts, r Resolution) bool {
 	id, _ := r.Args["task_id"].(string)
 	return id == "" && f.FreezeCard != "" && !slices.ContainsFunc(f.Dependencies, func(d DepFact) bool { return retryRefusal(d) == "" })
 }
+
+// RefusedToAgents is in the reason of a card the policy gate refused as an
+// agent's change to a class forbidden to agents.
+const RefusedToAgents = " is forbidden to agents: "

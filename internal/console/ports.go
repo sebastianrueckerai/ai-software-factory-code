@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -78,7 +79,7 @@ type Costs interface {
 // per probed dependency (factoryd.PGStore). Nil seats nothing: the strip
 // stays quiet and the panel lists nothing.
 type Dependencies interface {
-	DependencyStates(ctx context.Context) ([]factoryd.DependencyState, error)
+	DependencyStates(ctx context.Context) ([]dephealth.DependencyState, error)
 }
 
 // Receipts reads the merged tasks' receipts (factoryd.PGStore): one

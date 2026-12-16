@@ -1,4 +1,4 @@
-package forge_test
+package projects_test
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 const (
@@ -27,7 +28,7 @@ const (
 
 // fixedProjects lists the projects it holds and registers none.
 type fixedProjects struct {
-	factoryd.ProjectStore
+	projects.ProjectStore
 	list []kernel.Project
 }
 
@@ -64,8 +65,8 @@ type exportRig struct {
 	fj   *forgetest.Forgejo
 	f    *forge.Forgejo
 	gh   *forgetest.GitHub
-	pg   *factoryd.PGStore
-	reg  *factoryd.Registrar
+	pg   *projects.Store
+	reg  *projects.Registrar
 	wf   *startedWorkflows
 	fork string
 	sha  string // main of demo-app
@@ -77,15 +78,16 @@ func newExportRig(t *testing.T) *exportRig {
 	fj, f := newForge(t)
 	gh := forgetest.NewGitHub(t)
 	gh.AddToken(exportToken, "u")
-	pg := factorydtest.Store(t, "forge")
-	newRepo(t, fj, exportRepo, map[string]string{"README.md": "demo\n"})
+	pg := &projects.Store{PGStore: factorydtest.Store(t, "projects")}
+	fj.AddRepo(exportRepo, map[string]string{"README.md": "demo\n"})
+	fj.Grant(exportRepo, fj.BotUser, "write")
 	fj.Grant(exportRepo, projectsUser, "admin")
 	gh.AddRepo(exportRemote, map[string]string{"README.md": "demo\n"})
 	wf := &startedWorkflows{started: make(chan string, 8)}
 	p := kernel.Project{Name: exportProject, Repository: exportRepo, Agents: policy.AgentsCoder, File: true,
 		Process: "maintenance", Tracks: policy.Tracks{Direct: policy.Track{Class: policy.ClassCoder}}}
 	r := &exportRig{t: t, fj: fj, f: f, gh: gh, pg: pg, wf: wf, fork: fj.BotUser + "/demo-app", sha: fj.Branch(exportRepo, "main")}
-	r.reg = &factoryd.Registrar{
+	r.reg = &projects.Registrar{
 		Forgejo: f, Store: &fixedProjects{list: []kernel.Project{p}}, Mirrors: pg, Tasks: pg, Workflows: wf,
 		GitHub: &forge.GitHub{API: gh.URL, Git: gh.URL, Forgejo: fj.URL}, ProjectsUser: projectsUser,
 		Policy: func() policy.Tree { return policy.Tree{} },

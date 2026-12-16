@@ -971,7 +971,7 @@ func (r *ladder) judgeAgain(ctx context.Context, c Case) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(openStatuses, t.Status) && !outlivesCard(c, t) {
+	if !slices.Contains(OpenStatuses, t.Status) && !outlivesCard(c, t) {
 		return nil
 	}
 	_, _, err = r.startRung2(ctx, t, c)
@@ -1303,7 +1303,7 @@ func (r *ladder) ClimbExpired(ctx context.Context, steps []CaseStep) error {
 			errs = append(errs, err)
 			continue
 		}
-		if !slices.Contains(openStatuses, t.Status) && !outlivesCard(c, t) {
+		if !slices.Contains(OpenStatuses, t.Status) && !outlivesCard(c, t) {
 			// no run waits on a human here: the heal pass ends the case
 			continue
 		}
@@ -2184,7 +2184,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 		if err != nil {
 			return 0, err
 		}
-		if ok && !slices.Contains(openStatuses, cur.Status) {
+		if ok && !slices.Contains(OpenStatuses, cur.Status) {
 			return 0, errNoWait{cur.Status}
 		}
 	}
@@ -2611,3 +2611,6 @@ func (r *ladder) closeAdapt(ctx context.Context, t kernel.Task, c Case) (TripOut
 	}
 	return TripOutcome{CaseID: c.ID, Rung: 3}, caseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an adapt card: no rung solved the stop, so the factory closed the card"))
 }
+
+// OpenStatuses are the statuses of a card whose work is not over.
+var OpenStatuses = []string{"queued", "running", "in-review", "waiting-human", "waiting-agent", "waiting-poster", "waiting-deps", "waiting-image"}

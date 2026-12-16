@@ -32,6 +32,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
@@ -43,7 +44,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -126,12 +129,13 @@ func main() {
 		SecretKey: secrets["S3_SECRET_ACCESS_KEY"],
 	}
 	timeline := &factoryd.Timeline{Objects: objects, Metrics: meters, Events: store, Store: store}
-	configAlarm := &factoryd.ConfigAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Metrics: meters, Timeline: timeline}
+	projectsStore := &projects.Store{PGStore: store}
+	configAlarm := &projects.ConfigAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Metrics: meters, Timeline: timeline}
 	// a ladder model outside the coder class would be refused mid-task
-	configSource := &factoryd.ForgejoConfig{Forgejo: forgejo, Token: forgejo.Seeded[policy.SecretConfig], Repo: configRepo, Branch: "main", Dir: configDir}
-	policyLoader := &factoryd.PolicyLoader{
+	configSource := &forge.ConfigTree{Forgejo: forgejo, Token: forgejo.Seeded[policy.SecretConfig], Repo: configRepo, Branch: "main", Dir: configDir}
+	policyLoader := &projects.PolicyLoader{
 		Source: configSource,
-		Store:  store, LadderModels: ladder.Aliases(), Rejected: configAlarm.Raise, Loaded: configAlarm.Resolve,
+		Store:  projectsStore, LadderModels: ladder.Aliases(), Rejected: configAlarm.Raise, Loaded: configAlarm.Resolve,
 		ReadFailing: configAlarm.ReadFailing}
 	if err := policyLoader.Boot(context.Background()); err != nil {
 		log.Fatalf("config: %v", err)
@@ -371,7 +375,7 @@ func main() {
 	// the factory's own project deploys into factoryd's namespace: its CI
 	// runs and its rolls are watched, its writers reach the console's
 	// factory-level pages
-	own, ok, err := factoryd.OwnProject(context.Background(), store, kubeClient.Namespace())
+	own, ok, err := projects.OwnProject(context.Background(), store, kubeClient.Namespace())
 	if err != nil || !ok {
 		log.Fatalf("no project file lists factoryd's namespace %s (%v)", kubeClient.Namespace(), err)
 	}
@@ -383,7 +387,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("schemas: %v", err)
 	}
-	schemaCopier := &factoryd.SchemaCopier{Forgejo: forgejo, Config: configSource, Build: policy.SchemaContentHash(schemas),
+	schemaCopier := &projects.SchemaCopier{Forgejo: forgejo, Config: configSource, Build: policy.SchemaContentHash(schemas),
 		Commit: commit, Code: own.Repo(),
 		Store: store, Workflows: workflows, Timeline: runner.Timeline(), Budget: policyLoader.Budget, Cards: webhookIntake}
 	begin.Go(func() {
@@ -392,8 +396,8 @@ func main() {
 		}
 	})
 	begin.Do(func() { runner.BootSweep(ctx) })
-	registrar := newRegistrar(store, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
-	registrar.Cards, registrar.Infra = store, configSource
+	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
+	registrar.Cards, registrar.Infra = projectsStore, configSource
 	registrar.Workflows, registrar.Timeline = workflows, runner.Timeline()
 	webhookIntake.MainPushed = registrar.MainPushed
 	// the routines' clocks are Temporal schedules, their merge counters and
@@ -425,7 +429,7 @@ func main() {
 	})
 	// the store's images, read with a read:package token that can overwrite
 	// no tag: main CI's for the roller, the projects' for the imager
-	registry := rollRegistry(forgejo.BaseURL, registryReadToken)
+	imageRegistry := rollRegistry(forgejo.BaseURL, registryReadToken)
 	factoryKey, imagesKey, err := signingKeys()
 	if err != nil {
 		log.Fatal(err)
@@ -436,7 +440,7 @@ func main() {
 	// wakes the cards parked on an image; the site admin's login deletes
 	// the builds no pin keeps
 	imager := &upkeep.Imager{Forgejo: forgejo, Config: configSource, Policy: policyLoader.Current, Store: upkeepStore,
-		Registry: registry, Key: imagesKey, Base: sandboxBase,
+		Registry: imageRegistry, Key: imagesKey, Base: sandboxBase,
 		Builder: own.Repo(), BuildToken: forgejo.Access(own).Actions, Ladder: ladder.Aliases(), Now: time.Now, Workflows: workflows,
 		Timeline: runner.Timeline(), OpenBao: registrar.OpenBao}
 	runner.VerifyImage = imager.VerifyPin
@@ -544,7 +548,7 @@ func main() {
 	}}
 	policyLoader.Wake = capWaits.Wake
 	begin.Go(func() { policyLoader.Watch(ctx, 30*time.Second) })
-	begin.Go(func() { factoryd.SweepLoop(ctx, store, time.Minute) })
+	begin.Go(func() { projects.SweepLoop(ctx, projectsStore, time.Minute) })
 	monthAlarm := &freeze.MonthAlarm{Store: store, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Config: configSource, Current: policyLoader.Current,
 		Timeline: runner.Timeline(), Metrics: meters, Scrub: scrub}
 	begin.Go(func() { monthAlarm.Loop(ctx, time.Minute) })
@@ -557,10 +561,10 @@ func main() {
 	begin.Go(func() { rolls.Run(ctx) })
 	// the roll as a factory task: main CI's images of a green
 	// commit, read with a read:package token, open the roll's pull request
-	log.Printf("roller: reads main CI's images as %s (read:package)", registry.User)
+	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
 	roller := &factoryd.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Registry:  registry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
+		Registry:  imageRegistry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	begin.Go(func() { roller.Run(ctx) })
 	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
@@ -571,16 +575,17 @@ func main() {
 	begin.Go(func() { chainPoller.Run(ctx) })
 	// the factory's own dependency health (roadmap 299): the provider seam
 	// is the control-plane probe alone, so a cloud switch stays one value
-	var controlPlane factoryd.ControlPlane
+	depStates := &dephealth.Store{DB: store.DB()}
+	var controlPlane dephealth.ControlPlane
 	switch env("FACTORY_PROVIDER", "hetzner") {
 	case "hetzner":
 		controlPlane = hetznerCI
 	default:
 		log.Fatalf("FACTORY_PROVIDER %q: no control-plane probe", env("FACTORY_PROVIDER", "hetzner"))
 	}
-	depProber := &factoryd.DepProber{Store: store, Objects: objects, Control: controlPlane,
+	depProber := &dephealth.Prober{Store: depStates, Objects: objects, Control: controlPlane,
 		Forgejo: forgejo, Owner: own.Repo().Owner, RepoName: own.Repo().Name, Branch: "main",
-		PG: store.Ping, OpenBao: factoryd.OpenBaoUnsealed(daemonURL("OPENBAO_URL"), nil),
+		PG: store.Ping, OpenBao: dephealth.OpenBaoUnsealed(daemonURL("OPENBAO_URL"), nil),
 		Temporal: func(ctx context.Context) error {
 			_, err := temporal.CheckHealth(ctx, &client.CheckHealthRequest{})
 			return err
@@ -675,7 +680,7 @@ func main() {
 		Policies:         store,
 		Costs:            store,
 		Receipts:         store,
-		Dependencies:     store,
+		Dependencies:     depStates,
 		PoolDrawn:        store.PoolDrawn,
 		Approvals:        store,
 		CheckMerge: func(ctx context.Context, taskID string, pin int64, approver string) error {
@@ -975,7 +980,7 @@ func consoleWriters(store interface {
 	var mu sync.Mutex
 	last := map[string]listed{}
 	return func(ctx context.Context) (string, map[string][]string, error) {
-		own, ok, err := factoryd.OwnProject(ctx, store, ns)
+		own, ok, err := projects.OwnProject(ctx, store, ns)
 		if err != nil || !ok {
 			return "", nil, errors.Join(fmt.Errorf("no project file lists namespace %s", ns), err)
 		}
@@ -1107,8 +1112,8 @@ func env(name, def string) string {
 // rollRegistry is the roller's registry client: user factory-registry-read
 // with its read:package token (secret forgejo-registry-read), which can
 // overwrite no tag.
-func rollRegistry(baseURL, token string) *factoryd.Registry {
-	return &factoryd.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token}
+func rollRegistry(baseURL, token string) *registry.Registry {
+	return &registry.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token}
 }
 
 // signingKeys are the cosign public keys: COSIGN_PUB, main CI's
@@ -1126,7 +1131,7 @@ func signingKeys() (factory, images *ecdsa.PublicKey, err error) {
 }
 
 func signingKey(env string) *ecdsa.PublicKey {
-	key, err := factoryd.ParseSigningKey([]byte(mustEnv(env)))
+	key, err := registry.ParseSigningKey([]byte(mustEnv(env)))
 	if err != nil {
 		log.Fatalf("%s: %v", env, err)
 	}

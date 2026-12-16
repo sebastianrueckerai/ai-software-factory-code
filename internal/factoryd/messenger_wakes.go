@@ -538,7 +538,7 @@ func timerText(t ChatTimer, rows []ChatMessage, readErr error, now time.Time) st
 	}
 	var asks []string
 	for _, m := range OpenAsks(rows) {
-		asks = append(asks, fmt.Sprintf("row %d asked %s", m.ID, ago(now.Sub(m.At))))
+		asks = append(asks, fmt.Sprintf("row %d asked %s", m.ID, textutil.Ago(now.Sub(m.At))))
 	}
 	return text + "Open asks of this thread: " + cmp.Or(strings.Join(asks, ", "), "none") + "."
 }
@@ -561,10 +561,10 @@ func humanAnswered(rows []ChatMessage, now time.Time) string {
 	ask := rows[i]
 	n, closed := AskCloser(rows, i)
 	if !closed {
-		return fmt.Sprintf("It waited for the human's answer to the ask of row %d, asked %s, which stands open now.", ask.ID, ago(now.Sub(ask.At)))
+		return fmt.Sprintf("It waited for the human's answer to the ask of row %d, asked %s, which stands open now.", ask.ID, textutil.Ago(now.Sub(ask.At)))
 	}
 	return fmt.Sprintf("It waited for the human's answer to the ask of row %d, asked %s: row %d answered it %s with “%s”.",
-		ask.ID, ago(now.Sub(ask.At)), n.ID, ago(now.Sub(n.At)), textutil.Truncate(n.Content, 200))
+		ask.ID, textutil.Ago(now.Sub(ask.At)), n.ID, textutil.Ago(now.Sub(n.At)), textutil.Truncate(n.Content, 200))
 }
 
 // wakeAskRows bounds the rows of a timer's thread read for its open asks,

@@ -54,7 +54,7 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	step := lastStep(tl, StepThinIssue)
+	step := LastStep(tl, StepThinIssue)
 	if step == nil {
 		t, _, err := r.task(ctx, taskID)
 		if err != nil {
@@ -69,7 +69,7 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 		if tl, err = r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl"); err != nil {
 			return "", fmt.Errorf("the timeline of %s: %w", taskID, err)
 		}
-		step = lastStep(tl, StepThinIssue)
+		step = LastStep(tl, StepThinIssue)
 	}
 	if thin, _ := step["thin"].(bool); thin {
 		return thinIssueAsk, nil

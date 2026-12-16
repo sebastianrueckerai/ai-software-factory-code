@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 // A removal retires the rows of the project's registration: they keep
@@ -19,7 +20,7 @@ import (
 // project's rows keep their key.
 func TestRetiringAProjectsRowsKeepsThemUnderAKeyNoRegistrationHolds(t *testing.T) {
 	ctx := context.Background()
-	s := factorydtest.Store(t, "projects")
+	s := &projects.Store{PGStore: factorydtest.Store(t, "projects")}
 	for _, tk := range []kernel.Task{
 		{ID: "t-old-plan", Repository: "sf/a", IssueNumber: 2, Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
 		{ID: "t-chat-a-2026-12", Repository: "sf/a", Kind: factoryd.KindChat, Status: "closed", Objective: "chat"},

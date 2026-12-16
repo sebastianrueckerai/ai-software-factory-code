@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 // removalLiteLLM is LiteLLM's key store as removal reaches it: virtual keys
@@ -54,7 +54,7 @@ func (l *removalLiteLLM) deletedKeys() []string {
 type removalRig struct {
 	*registerRig
 	litellm *removalLiteLLM
-	rem     *factoryd.Remover
+	rem     *projects.Remover
 	chat    string // the id of demo-app's chat card
 }
 
@@ -68,7 +68,7 @@ func newRemovalRig(t *testing.T) *removalRig {
 	litellm := &removalLiteLLM{keys: map[string]string{"sk-done-1": "t-done-1", "sk-done-2": "t-done-2", "sk-other": "t-of-another-project"}}
 	r := &removalRig{registerRig: reg, litellm: litellm}
 	r.seed(t)
-	r.rem = &factoryd.Remover{Forgejo: reg.reg.Forgejo, Kube: reg.kc, Store: reg.store, OpenBao: reg.kv, LiteLLM: litellm, ProjectsUser: projectsUser}
+	r.rem = &projects.Remover{Forgejo: reg.reg.Forgejo, Kube: reg.kc, Store: reg.store, OpenBao: reg.kv, LiteLLM: litellm, ProjectsUser: projectsUser}
 	return r
 }
 

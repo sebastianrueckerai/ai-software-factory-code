@@ -378,7 +378,7 @@ type Config struct {
 	DocsToken string
 	// CheckProject judges projects/<name>.yaml with file's text the
 	// loader's way against the tree at infra's head
-	// (factoryd.CheckProjectFile): the refusal's lines, none when it
+	// (projects.CheckProjectFile): the refusal's lines, none when it
 	// passes; err when the tree could not be read.
 	CheckProject func(ctx context.Context, name string, file []byte) (refused []string, err error)
 	// CheckChange judges the tree at infra's head with changes made, each

@@ -146,7 +146,7 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 	if err := r.Forgejo.SyncFork(ctx, fork); err != nil {
 		return BumpFiled{}, err
 	}
-	changes, err := factoryd.FileChanges(ctx, r.Forgejo, fork, kernel.MainBranch, l.want, l.gone)
+	changes, err := r.Forgejo.FileChanges(ctx, fork, kernel.MainBranch, l.want, l.gone)
 	if err != nil {
 		return BumpFiled{}, err
 	}

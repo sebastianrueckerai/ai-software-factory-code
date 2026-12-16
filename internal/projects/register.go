@@ -1,4 +1,7 @@
-package factoryd
+// Package projects runs a project's life in the factory on top of the run
+// engine: its registration and removal, its GitHub mirror and sync, the
+// policy loader with its alarm, the schema copies and the template updates.
+package projects
 
 import (
 	"context"
@@ -23,6 +26,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -78,15 +82,15 @@ type Registrar struct {
 	// HostKey scans Forgejo's SSH host key from inside the cluster;
 	// nil: no FACTORY_SSH_HOST_KEY.
 	HostKey func(ctx context.Context) (string, error)
-	// OpenBao holds the Forgejo site admin's login at AdminSecret.
-	OpenBao SecretReader
+	// OpenBao holds the Forgejo site admin's login at forge.AdminSecret.
+	OpenBao forge.SecretReader
 	// Mirrors are the projects' GitHub mirror rows, whose state each poll
 	// reads from Forgejo; nil reads none.
 	Mirrors MirrorStore
 	// Infra is the configuration's repository, where the console files a
 	// project: each poll reads there the pull request a waiting import row
 	// records; nil reads none.
-	Infra *ForgejoConfig
+	Infra *forge.ConfigTree
 	// Tasks files a card for a pull request factoryd opened outside any
 	// card's workflow (roadmap 187): a Sync from GitHub gets one through
 	// FileFactoryPRTask; nil files none. Workflows starts its workflow
@@ -94,7 +98,7 @@ type Registrar struct {
 	Tasks interface {
 		CreateTask(ctx context.Context, t kernel.Task) error
 		TaskByPR(ctx context.Context, repository string, pr int64) (kernel.Task, bool, error)
-		CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+		CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
 		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	}
 	// Cards is the store's task side, which the template pass files its
@@ -103,8 +107,8 @@ type Registrar struct {
 	// Workflows starts the cards the template pass files (roadmap 187);
 	// Timeline records their events. Like the Roller's, they are set once
 	// factoryd's runner exists.
-	Workflows Workflows
-	Timeline  *Timeline
+	Workflows factoryd.Workflows
+	Timeline  *factoryd.Timeline
 	// GitHub is GitHub's API and git: registration asks its API whether an
 	// import's source is empty, and githubPass takes the cards of the
 	// exports of mode pull_requests there; nil takes none.
@@ -136,15 +140,6 @@ type Registrar struct {
 	copying sync.Map
 	copies  sync.WaitGroup
 }
-
-// SecretReader reads a kv-v2 secret's fields (openbao.Client).
-type SecretReader interface {
-	KV(ctx context.Context, path string) (map[string]string, error)
-}
-
-// AdminSecret is the kv-v2 secret with the Forgejo site admin's username
-// and password, seeded by infra's seed-secrets.sh.
-const AdminSecret = "factory/forgejo-admin" // #nosec G101 -- a secret's path, not a credential value
 
 // Project objects' fixed names.
 const (
@@ -338,7 +333,7 @@ func (r *Registrar) poll(ctx context.Context) {
 // load: its pull request closed unmerged, or merged and undone since, the
 // infra repository's main no longer holding the project's file. A merged
 // one whose file main holds waits for the load.
-func (r *Registrar) filingGone(ctx context.Context, m Mirror) (string, error) {
+func (r *Registrar) filingGone(ctx context.Context, m factoryd.Mirror) (string, error) {
 	pr, err := r.Infra.PullRequest(ctx, m.PR)
 	switch {
 	case err != nil:
@@ -384,7 +379,7 @@ func (r *Registrar) MainPushed(ctx context.Context, repository string) error {
 	if err != nil {
 		return err
 	}
-	p, ok, err := findProject(ctx, r.Store, func(p kernel.Project) bool { return p.File && p.Repository == repo.String() })
+	p, ok, err := factoryd.FindProject(ctx, r.Store, func(p kernel.Project) bool { return p.File && p.Repository == repo.String() })
 	if err != nil || !ok {
 		return err
 	}
@@ -457,7 +452,7 @@ func (r *Registrar) reconcile(ctx context.Context, p kernel.Project, rotate bool
 // factory-projects and nothing in the cluster.
 func (run *reconcileRun) seed(ctx context.Context) {
 	f, repo := run.r.Forgejo, run.p.Repo()
-	if c, err := f.EnsureLabels(ctx, repo.Owner, repo.Name, ProjectIssueLabels(run.p.Tracks)); !run.fail("labels", err) {
+	if c, err := f.EnsureLabels(ctx, repo.Owner, repo.Name, factoryd.ProjectIssueLabels(run.p.Tracks)); !run.fail("labels", err) {
 		run.line("labels", c)
 	}
 	fork := "fork " + f.Fork(repo).String()
@@ -538,8 +533,8 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 	}{
 		{"webhook", func() (kube.Change, error) { return run.webhook(ctx) }},
 		{"collaborator " + f.BotUser, func() (kube.Change, error) { return run.collaborator(ctx, f.BotUser) }},
-		{"collaborator " + MergeUser, func() (kube.Change, error) { return run.collaborator(ctx, MergeUser) }},
-		{"collaborator " + GateUser, func() (kube.Change, error) { return run.collaborator(ctx, GateUser) }},
+		{"collaborator " + factoryd.MergeUser, func() (kube.Change, error) { return run.collaborator(ctx, factoryd.MergeUser) }},
+		{"collaborator " + factoryd.GateUser, func() (kube.Change, error) { return run.collaborator(ctx, factoryd.GateUser) }},
 		{"collaborator " + kernel.ChatUser, func() (kube.Change, error) { return run.collaborator(ctx, kernel.ChatUser) }},
 	}
 	for _, a := range run.approvers() {
@@ -579,7 +574,7 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 		}},
 		{"fork " + f.Fork(repo).String(), func() (kube.Change, error) { return "ready", f.EnsureFork(ctx, repo) }},
 		{"labels", func() (kube.Change, error) {
-			return f.EnsureLabels(ctx, repo.Owner, repo.Name, ProjectIssueLabels(run.p.Tracks))
+			return f.EnsureLabels(ctx, repo.Owner, repo.Name, factoryd.ProjectIssueLabels(run.p.Tracks))
 		}},
 	}...)
 	for _, step := range steps {
@@ -624,9 +619,9 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 func (run *reconcileRun) seedFromTemplate(ctx context.Context) (kube.Change, error) {
 	f, p := run.r.Forgejo, run.p
 	has, err := f.ProjectBranchExists(ctx, p.Repo(), "main")
-	m, imported := Mirror{}, false
+	m, imported := factoryd.Mirror{}, false
 	if err == nil && run.r.Mirrors != nil {
-		m, imported, err = run.r.Mirrors.MirrorToken(ctx, p.Name, MirrorImport)
+		m, imported, err = run.r.Mirrors.MirrorToken(ctx, p.Name, factoryd.MirrorImport)
 	}
 	if err == nil && imported && !strings.HasPrefix(m.State, "imported") {
 		return "", fmt.Errorf("waiting for the copy of github.com/%s", m.Remote)
@@ -730,7 +725,7 @@ func (run *reconcileRun) webhook(ctx context.Context) (kube.Change, error) {
 	if err := run.r.Forgejo.SaveProjectHook(ctx, repo, id, run.r.WebhookURL, run.r.WebhookSecret, events); err != nil {
 		return "", err
 	}
-	return c, run.r.Store.SetProjectTokens(ctx, run.p.Name, ProjectTokens{HookSecretHash: secretHash})
+	return c, run.r.Store.SetProjectTokens(ctx, run.p.Name, factoryd.ProjectTokens{HookSecretHash: secretHash})
 }
 
 // collaborator keeps user a collaborator with write or more, ChatUser
@@ -764,7 +759,7 @@ func (run *reconcileRun) collaborator(ctx context.Context, user string) (kube.Ch
 // collaborator with write, stays.
 func (run *reconcileRun) pruneCollaborators(ctx context.Context) (kube.Change, error) {
 	f, repo := run.r.Forgejo, run.p.Repo()
-	keep := append([]string{f.BotUser, MergeUser, GateUser, kernel.ChatUser}, run.approvers()...)
+	keep := append([]string{f.BotUser, factoryd.MergeUser, factoryd.GateUser, kernel.ChatUser}, run.approvers()...)
 	users, err := f.ProjectCollaborators(ctx, repo)
 	if err != nil {
 		return "", err
@@ -805,9 +800,9 @@ func Protection(mergeRule string, approvers []string) forge.BranchProtection {
 		required = 0
 	}
 	return forge.BranchProtection{
-		EnablePush: true, EnablePushWhitelist: true, PushWhitelistUsernames: append(slices.Clone(approvers), MergeUser),
-		EnableMergeWhitelist: true, MergeWhitelistUsernames: append(slices.Clone(approvers), MergeUser),
-		EnableApprovalsWhitelist: true, ApprovalsWhitelistUsernames: append(slices.Clone(approvers), GateUser),
+		EnablePush: true, EnablePushWhitelist: true, PushWhitelistUsernames: append(slices.Clone(approvers), factoryd.MergeUser),
+		EnableMergeWhitelist: true, MergeWhitelistUsernames: append(slices.Clone(approvers), factoryd.MergeUser),
+		EnableApprovalsWhitelist: true, ApprovalsWhitelistUsernames: append(slices.Clone(approvers), factoryd.GateUser),
 		RequiredApprovals: required, ApplyToAdmins: true, BlockOnRejectedReviews: true, DismissStaleApprovals: true,
 	}
 }
@@ -915,7 +910,7 @@ func (run *reconcileRun) hostKey(ctx context.Context, secrets []string) (kube.Ch
 	if err := run.r.Forgejo.PutActionSecret(ctx, run.p.Repo(), SecretSSHHostKey, key); err != nil {
 		return "", err
 	}
-	if err := run.r.Store.SetProjectTokens(ctx, run.p.Name, ProjectTokens{HostKeyHash: hash}); err != nil {
+	if err := run.r.Store.SetProjectTokens(ctx, run.p.Name, factoryd.ProjectTokens{HostKeyHash: hash}); err != nil {
 		return "", err
 	}
 	if has {
@@ -986,7 +981,7 @@ func (run *reconcileRun) staging(ctx context.Context, secrets []string) (kube.Ch
 		f.PutActionSecret(ctx, p.Repo(), SecretStagingSecrets, lines.String())); err != nil {
 		return "", err
 	}
-	if err := run.r.Store.SetProjectTokens(ctx, p.Name, ProjectTokens{StagingHash: hash}); err != nil {
+	if err := run.r.Store.SetProjectTokens(ctx, p.Name, factoryd.ProjectTokens{StagingHash: hash}); err != nil {
 		return "", err
 	}
 	if has {
@@ -1009,7 +1004,7 @@ func (run *reconcileRun) readToken(ctx context.Context, secrets []string) (kube.
 			return "", err
 		}
 	}
-	plain, hash := NewReadToken()
+	plain, hash := factoryd.NewReadToken()
 	claimed, err := store.ClaimReadToken(ctx, run.p.Name, hash)
 	if err != nil {
 		return "", err
@@ -1164,7 +1159,7 @@ func ProjectNetworkPolicy(p kernel.Project, ns string) map[string]any {
 	}
 	if e, ok := p.Staging(); ok && e.Namespace == ns {
 		in = append(in, map[string]any{"fromEndpoints": []any{map[string]any{"matchLabels": map[string]string{
-			"app.kubernetes.io/name": "ci-runner", CIRoleLabel: ciRoleSmoke, "k8s:io.cilium.k8s.namespace.labels." + CIProjectLabel: p.Name}}},
+			"app.kubernetes.io/name": "ci-runner", factoryd.CIRoleLabel: factoryd.CIRoleSmoke, "k8s:io.cilium.k8s.namespace.labels." + factoryd.CIProjectLabel: p.Name}}},
 			"toPorts": ports("TCP", "8080")})
 	}
 	return map[string]any{"endpointSelector": map[string]any{}, "ingress": in, "egress": out}
@@ -1282,7 +1277,7 @@ func (r *Registrar) Register(ctx context.Context, name string, rotate bool) (ker
 		err = errors.New(last)
 	}
 	if r.Mirrors != nil && err == nil {
-		m, _, merr := r.Mirrors.MirrorToken(ctx, name, MirrorImport)
+		m, _, merr := r.Mirrors.MirrorToken(ctx, name, factoryd.MirrorImport)
 		if err = merr; err == nil && strings.HasPrefix(m.State, "copying") {
 			err = fmt.Errorf("registration: repository %s: %w", p.Repo(), copyingSince(m))
 		}
@@ -1302,7 +1297,7 @@ func (r *Registrar) Register(ctx context.Context, name string, rotate bool) (ker
 // each limited to the repository. A token p already has is kept unless
 // rotate.
 func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) error {
-	a, err := AdminAuth(ctx, r.OpenBao)
+	a, err := forge.AdminLogin(ctx, r.OpenBao)
 	if err != nil {
 		return err
 	}
@@ -1331,7 +1326,7 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 		return err
 	}
 	// a repository-limited token needs its user to see the repository
-	for _, u := range []struct{ name, token string }{{MergeUser, p.MergeToken}, {GateUser, p.GateToken}, {kernel.ChatUser, p.ChatToken}} {
+	for _, u := range []struct{ name, token string }{{factoryd.MergeUser, p.MergeToken}, {factoryd.GateUser, p.GateToken}, {kernel.ChatUser, p.ChatToken}} {
 		if u.token != "" && !rotate {
 			continue
 		}
@@ -1339,7 +1334,7 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 			return fmt.Errorf("collaborator %s: %w", u.name, err)
 		}
 	}
-	var t ProjectTokens
+	var t factoryd.ProjectTokens
 	mint := func(have *string, into *string, user, name string, scopes []string, repos []kernel.Repo) error {
 		if *have != "" && !rotate {
 			return nil
@@ -1355,8 +1350,8 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 	if err := errors.Join(
 		mint(&p.PullToken, &t.PullToken, ci, "pull", []string{"read:package"}, nil),
 		mint(&p.GitToken, &t.GitToken, r.ProjectsUser, "git-"+p.Name, []string{"read:repository"}, []kernel.Repo{repo}),
-		mint(&p.MergeToken, &t.MergeToken, MergeUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
-		mint(&p.GateToken, &t.GateToken, GateUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
+		mint(&p.MergeToken, &t.MergeToken, factoryd.MergeUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
+		mint(&p.GateToken, &t.GateToken, factoryd.GateUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
 		mint(&p.ChatToken, &t.ChatToken, kernel.ChatUser, "project-"+p.Name, []string{"write:repository", "write:issue"}, []kernel.Repo{repo}),
 	); err != nil {
 		return err
@@ -1376,7 +1371,7 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 		}
 		log.Printf("project %s: token registry of %s: minted ([write:package]) into %s and %s", p.Name, ci, SecretRegistryUser, SecretRegistryPassword)
 	}
-	if t == (ProjectTokens{}) {
+	if t == (factoryd.ProjectTokens{}) {
 		log.Printf("project %s: tokens: no change", p.Name)
 		return nil
 	}
@@ -1408,9 +1403,9 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 // repository is deleted by the admin, if a second read still finds it as
 // the first did, and the copy starts again.
 func (r *Registrar) ensureRepo(ctx context.Context, a forge.AdminAuth, name string, repo kernel.Repo) (kube.Change, error) {
-	m, ok, err := Mirror{}, false, error(nil)
+	m, ok, err := factoryd.Mirror{}, false, error(nil)
 	if r.Mirrors != nil {
-		m, ok, err = r.Mirrors.MirrorToken(ctx, name, MirrorImport)
+		m, ok, err = r.Mirrors.MirrorToken(ctx, name, factoryd.MirrorImport)
 	}
 	if err != nil {
 		return "", err
@@ -1474,7 +1469,7 @@ func readRepo(ctx context.Context, call func(context.Context, string, string, []
 
 // sourceEmpty asks GitHub whether m's repository has a commit, with m's
 // token when it holds one: 409 is GitHub's "Git Repository is empty".
-func (r *Registrar) sourceEmpty(ctx context.Context, m Mirror) (bool, error) {
+func (r *Registrar) sourceEmpty(ctx context.Context, m factoryd.Mirror) (bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.GitHub.API+"/repos/"+m.Remote+"/commits?per_page=1", nil)
 	if err != nil {
 		return false, err
@@ -1501,7 +1496,7 @@ func (r *Registrar) sourceEmpty(ctx context.Context, m Mirror) (bool, error) {
 // errCopying is registration's wait for a project's copy from GitHub.
 var errCopying = errors.New("copying")
 
-func copyingSince(m Mirror) error {
+func copyingSince(m factoryd.Mirror) error {
 	return fmt.Errorf("%w github.com/%s since %s", errCopying, m.Remote, kernel.Moment{At: m.LastUpdate, Layout: kernel.LayoutStamp}.Words())
 }
 
@@ -1513,17 +1508,17 @@ func copyingSince(m Mirror) error {
 // project again, or failed with the error, which is the project's
 // reconcile error until a reconcile, at least hourly, finds Forgejo's
 // leftover over 20 minutes old and copies again.
-func (r *Registrar) copy(ctx context.Context, a forge.AdminAuth, name string, repo kernel.Repo, m Mirror) error {
+func (r *Registrar) copy(ctx context.Context, a forge.AdminAuth, name string, repo kernel.Repo, m factoryd.Mirror) error {
 	m.LastUpdate = time.Now()
 	m.State = "copying since " + kernel.Moment{At: m.LastUpdate, Layout: kernel.LayoutStamp}.Words()
-	if err := r.Mirrors.SetMirrorState(ctx, name, MirrorImport, m.State, "", m.LastUpdate); err != nil {
+	if err := r.Mirrors.SetMirrorState(ctx, name, factoryd.MirrorImport, m.State, "", m.LastUpdate); err != nil {
 		return err
 	}
 	r.copying.Store(name, struct{}{})
 	r.copies.Add(1)
 	go func() {
 		defer r.copies.Done()
-		err := r.Forgejo.AdminMigrateRepo(ctx, a, repo, GitHubAddress(m.Remote), m.Token)
+		err := r.Forgejo.AdminMigrateRepo(ctx, a, repo, factoryd.GitHubAddress(m.Remote), m.Token)
 		r.mu.Lock()
 		c, err := r.copied(ctx, name, m, err)
 		r.copying.Delete(name)
@@ -1553,7 +1548,7 @@ func (r *Registrar) copy(ctx context.Context, a forge.AdminAuth, name string, re
 // the token and says imported. A refused migrate leaves the row its token
 // and its start and says failed, the token taken out; one cut by ctx
 // writes nothing.
-func (r *Registrar) copied(ctx context.Context, name string, m Mirror, err error) (kube.Change, error) {
+func (r *Registrar) copied(ctx context.Context, name string, m factoryd.Mirror, err error) (kube.Change, error) {
 	if err == nil {
 		return r.imported(ctx, name, m)
 	}
@@ -1565,30 +1560,13 @@ func (r *Registrar) copied(ctx context.Context, name string, m Mirror, err error
 		return "", errors.New(msg)
 	}
 	first, _, _ := strings.Cut(msg, "\n")
-	return "", errors.Join(errors.New(msg), r.Mirrors.SetMirrorState(ctx, name, MirrorImport, "failed: "+textutil.Truncate(first, 120), msg, m.LastUpdate))
+	return "", errors.Join(errors.New(msg), r.Mirrors.SetMirrorState(ctx, name, factoryd.MirrorImport, "failed: "+textutil.Truncate(first, 120), msg, m.LastUpdate))
 }
 
-func (r *Registrar) imported(ctx context.Context, name string, m Mirror) (kube.Change, error) {
+func (r *Registrar) imported(ctx context.Context, name string, m factoryd.Mirror) (kube.Change, error) {
 	now := time.Now()
-	return kube.Change("imported from " + m.Remote), errors.Join(r.Mirrors.SetMirrorToken(ctx, name, MirrorImport, ""),
-		r.Mirrors.SetMirrorState(ctx, name, MirrorImport, "imported "+kernel.Moment{At: now, Layout: kernel.LayoutStamp}.Words(), "", now))
-}
-
-// AdminAuth reads the site admin's login from OpenBao; the caller holds it
-// for one run and never logs it.
-func AdminAuth(ctx context.Context, openBao SecretReader) (forge.AdminAuth, error) {
-	if openBao == nil {
-		return forge.AdminAuth{}, errors.New("the Forgejo admin's login: no OpenBao client")
-	}
-	kv, err := openBao.KV(ctx, AdminSecret)
-	if err != nil {
-		return forge.AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %w", err)
-	}
-	a := forge.AdminAuth{User: kv["username"], Password: kv["password"]}
-	if a.User == "" || a.Password == "" {
-		return forge.AdminAuth{}, fmt.Errorf("the Forgejo admin's login: %s lacks username or password", AdminSecret)
-	}
-	return a, nil
+	return kube.Change("imported from " + m.Remote), errors.Join(r.Mirrors.SetMirrorToken(ctx, name, factoryd.MirrorImport, ""),
+		r.Mirrors.SetMirrorState(ctx, name, factoryd.MirrorImport, "imported "+kernel.Moment{At: now, Layout: kernel.LayoutStamp}.Words(), "", now))
 }
 
 func (r *Registrar) stored(ctx context.Context, name string) (kernel.Project, error) {

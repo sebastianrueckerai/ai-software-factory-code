@@ -6,15 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
-	"slices"
-	"strings"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 const (
@@ -34,6 +28,10 @@ const (
 	ModeMirror       = "mirror"
 	ModePullRequests = "pull_requests"
 )
+
+// mirrorStore holds the projects' GitHub mirror rows: its SQL on the
+// base's pool.
+type mirrorStore struct{ *storeBase }
 
 // Mirror is a project's project_mirrors row: Remote is the GitHub
 // repository, owner/name; State the registrar's reading of its last sync.
@@ -65,7 +63,7 @@ var errNoSealKey = errors.New("the mirror seal key is not set (CONSOLE_SESSION_K
 // project's name as additional data, so the stored value is not the token
 // and one project's does not open as another's; "" seals to "" (an
 // import's public source). Without a seal key no token is stored at all.
-func (s *forgeStore) sealMirrorToken(project, token string) (string, error) {
+func (s *mirrorStore) sealMirrorToken(project, token string) (string, error) {
 	if token == "" {
 		return "", nil
 	}
@@ -79,7 +77,7 @@ func (s *forgeStore) sealMirrorToken(project, token string) (string, error) {
 // openMirrorToken opens a stored mirror token of project; a value that
 // does not open is an error naming the project, never a plain-text
 // fallback.
-func (s *forgeStore) openMirrorToken(project, stored string) (string, error) {
+func (s *mirrorStore) openMirrorToken(project, stored string) (string, error) {
 	if stored == "" {
 		return "", nil
 	}
@@ -98,7 +96,7 @@ func (s *forgeStore) openMirrorToken(project, stored string) (string, error) {
 // token (sealed at rest, sealMirrorToken), mode (default ModeMirror) and
 // pull request with no sync yet; a row of the same remote and mode keeps
 // its since and its last GitHubSync.
-func (s *forgeStore) PutMirror(ctx context.Context, m Mirror) error {
+func (s *mirrorStore) PutMirror(ctx context.Context, m Mirror) error {
 	token, err := s.sealMirrorToken(m.Project, m.Token)
 	if err != nil {
 		return err
@@ -115,7 +113,7 @@ func (s *forgeStore) PutMirror(ctx context.Context, m Mirror) error {
 }
 
 // Mirror is project's mirror of direction without its token.
-func (s *forgeStore) Mirror(ctx context.Context, project, direction string) (Mirror, bool, error) {
+func (s *mirrorStore) Mirror(ctx context.Context, project, direction string) (Mirror, bool, error) {
 	return s.mirror(ctx, project, direction, `''`)
 }
 
@@ -123,7 +121,7 @@ func (s *forgeStore) Mirror(ctx context.Context, project, direction string) (Mir
 // from its sealed rest (openMirrorToken): the registrar's read and the
 // chat export's, which pushes with the token the projects page's form
 // stored; never a page's or a tool answer's.
-func (s *forgeStore) MirrorToken(ctx context.Context, project, direction string) (Mirror, bool, error) {
+func (s *mirrorStore) MirrorToken(ctx context.Context, project, direction string) (Mirror, bool, error) {
 	m, ok, err := s.mirror(ctx, project, direction, `token`)
 	if err == nil && ok {
 		m.Token, err = s.openMirrorToken(project, m.Token)
@@ -131,7 +129,7 @@ func (s *forgeStore) MirrorToken(ctx context.Context, project, direction string)
 	return m, ok, err
 }
 
-func (s *forgeStore) mirror(ctx context.Context, project, direction, token string) (Mirror, bool, error) {
+func (s *mirrorStore) mirror(ctx context.Context, project, direction, token string) (Mirror, bool, error) {
 	m := Mirror{Project: project, Direction: direction}
 	var last sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT remote, username, `+token+`, state, last_error, last_update, mode, synced, sync_result, since, pr
@@ -144,17 +142,9 @@ func (s *forgeStore) mirror(ctx context.Context, project, direction, token strin
 	return m, err == nil, err
 }
 
-// SetMirrorState records the registrar's reading of project's mirror of
-// direction.
-func (s *forgeStore) SetMirrorState(ctx context.Context, project, direction, state, lastError string, lastUpdate time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE project_mirrors SET state = $3, last_error = $4, last_update = $5, updated_at = now()
-		WHERE project = $1 AND direction = $2`, project, direction, state, lastError, sql.NullTime{Time: lastUpdate, Valid: !lastUpdate.IsZero()})
-	return err
-}
-
 // SetMirrorToken replaces the token of project's mirror of direction,
 // sealed at rest; the empty token clears it.
-func (s *forgeStore) SetMirrorToken(ctx context.Context, project, direction, token string) error {
+func (s *mirrorStore) SetMirrorToken(ctx context.Context, project, direction, token string) error {
 	sealedTok, err := s.sealMirrorToken(project, token)
 	if err != nil {
 		return err
@@ -166,141 +156,26 @@ func (s *forgeStore) SetMirrorToken(ctx context.Context, project, direction, tok
 
 // SetImportPR records pr as the infra pull request that files project's
 // import row.
-func (s *forgeStore) SetImportPR(ctx context.Context, project string, pr int64) error {
+func (s *mirrorStore) SetImportPR(ctx context.Context, project string, pr int64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE project_mirrors SET pr = $2, updated_at = now() WHERE project = $1 AND direction = 'import'`,
 		project, pr)
 	return OneRow(res, err, "import row of "+project)
 }
 
-// SetMirrorSynced records sha as the GitHub head project's export last
-// brought back and result as what the last GitHubSync answered.
-func (s *forgeStore) SetMirrorSynced(ctx context.Context, project, sha, result string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE project_mirrors SET synced = $2, sync_result = $3, updated_at = now()
-		WHERE project = $1 AND direction = 'export'`, project, sha, result)
-	return err
-}
-
-// GitHubCards are repository's done cards with a pull request that
-// finished since since and have no GitHub pull request yet or an open
-// one, oldest first.
-func (s *forgeStore) GitHubCards(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND status = 'done' AND pr_number > 0
-		AND finished_at >= $2 AND github_pr_state IN ('', 'open') ORDER BY finished_at, id`, repository, since)
-}
-
-// SetGitHubPR records task id's GitHub pull request and its state.
-func (s *forgeStore) SetGitHubPR(ctx context.Context, id string, number int64, url, state string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET github_pr = $2, github_pr_url = $3, github_pr_state = $4 WHERE id = $1`,
-		id, number, url, state)
-	return OneRow(res, err, "task "+id)
-}
-
 // ClearGitHubFailures empties the failed state of repository's cards
 // without a GitHub pull request: each export put gives them one more try.
-func (s *forgeStore) ClearGitHubFailures(ctx context.Context, repository string) error {
+func (s *mirrorStore) ClearGitHubFailures(ctx context.Context, repository string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET github_pr_state = '' WHERE repository = $1 AND github_pr = 0 AND github_pr_state LIKE 'failed:%'`,
 		repository)
 	return err
 }
 
 // DeleteMirror forgets project's mirror of direction.
-func (s *forgeStore) DeleteMirror(ctx context.Context, project, direction string) error {
+func (s *mirrorStore) DeleteMirror(ctx context.Context, project, direction string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM project_mirrors WHERE project = $1 AND direction = $2`, project, direction)
 	return err
-}
-
-// WaitingImports are the import rows not imported of projects not in
-// files, by project, without their tokens: filings not loaded yet, or
-// projects whose file went before their import.
-func (s *forgeStore) WaitingImports(ctx context.Context, files []string) ([]Mirror, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT project, remote, state, pr FROM project_mirrors
-		WHERE direction = 'import' AND state NOT LIKE 'imported%' AND project <> ALL($1::text[]) ORDER BY project`, files)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Mirror
-	for rows.Next() {
-		m := Mirror{Direction: MirrorImport}
-		if err := rows.Scan(&m.Project, &m.Remote, &m.State, &m.PR); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
-}
-
-// DeleteImport deletes project's import row, with its token, while pull
-// request pr still files it.
-func (s *forgeStore) DeleteImport(ctx context.Context, project string, pr int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM project_mirrors WHERE project = $1 AND direction = 'import' AND pr = $2`, project, pr)
-	return OneRow(res, err, fmt.Sprintf("import row of %s filed by #%d", project, pr))
-}
-
-// MirrorStore is what the registrar reads and writes of the mirror rows
-// (PGStore).
-type MirrorStore interface {
-	MirrorToken(ctx context.Context, project, direction string) (Mirror, bool, error)
-	SetMirrorState(ctx context.Context, project, direction, state, lastError string, lastUpdate time.Time) error
-	SetMirrorToken(ctx context.Context, project, direction, token string) error
-	WaitingImports(ctx context.Context, files []string) ([]Mirror, error)
-	DeleteImport(ctx context.Context, project string, pr int64) error
-	SetMirrorSynced(ctx context.Context, project, sha, result string) error
-	GitHubCards(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error)
-	SetGitHubPR(ctx context.Context, id string, number int64, url, state string) error
 }
 
 // GitHubAddress is the push mirror address of GitHub repository remote,
 // owner/name.
 func GitHubAddress(remote string) string { return "https://github.com/" + remote + ".git" }
-
-// mirrorStates records the state of every project's export: "synced
-// <ago>" after a clean sync, "failed: <the error's first line>" after a
-// failed one or with no push mirror on Forgejo, the row's own before the
-// first sync. The token is taken out of Forgejo's error.
-func (r *Registrar) mirrorStates(ctx context.Context) {
-	if r.Mirrors == nil {
-		return
-	}
-	ps, err := r.Store.Projects(ctx)
-	if err != nil {
-		log.Printf("projects: mirrors: %v", err)
-		return
-	}
-	for _, p := range ps {
-		m, ok, err := r.Mirrors.MirrorToken(ctx, p.Name, MirrorExport)
-		ok = ok && m.Mode != ModePullRequests
-		var pms []forge.PushMirror
-		if ok && err == nil {
-			pms, err = r.Forgejo.PushMirrors(ctx, p.Repo())
-		}
-		if !ok || err != nil {
-			if err != nil {
-				log.Printf("project %s: github export: %v", p.Name, err)
-			}
-			continue
-		}
-		state, lastErr, last := "failed: Forgejo holds no push mirror to "+m.Remote, "", time.Time{}
-		if i := slices.IndexFunc(pms, func(pm forge.PushMirror) bool { return strings.EqualFold(pm.RemoteAddress, GitHubAddress(m.Remote)) }); i >= 0 {
-			lastErr, last, state = strings.ReplaceAll(pms[i].LastError, m.Token, "[token]"), pms[i].LastUpdate, m.State
-			first, _, _ := strings.Cut(lastErr, "\n")
-			switch {
-			case lastErr != "":
-				state = "failed: " + textutil.Truncate(first, 120)
-			case !last.IsZero():
-				state = "synced " + ago(time.Since(last))
-			}
-		}
-		if err := r.Mirrors.SetMirrorState(ctx, p.Name, MirrorExport, state, lastErr, last); err != nil {
-			log.Printf("project %s: github export: %v", p.Name, err)
-		}
-	}
-}
-
-// ago is d as the status line says it.
-func ago(d time.Duration) string {
-	if d < time.Hour {
-		return fmt.Sprintf("%d min ago", int(d.Minutes()))
-	}
-	return fmt.Sprintf("%d h ago", int(d.Hours()))
-}

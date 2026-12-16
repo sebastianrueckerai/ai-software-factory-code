@@ -1,6 +1,7 @@
 package textutil
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -19,4 +20,13 @@ func DurationText(d time.Duration) string {
 		s = h + "h"
 	}
 	return s
+}
+
+// Ago is d as a status line says it: whole minutes under an hour ("5 min
+// ago"), whole hours from one on ("3 h ago").
+func Ago(d time.Duration) string {
+	if d < time.Hour {
+		return fmt.Sprintf("%d min ago", int(d.Minutes()))
+	}
+	return fmt.Sprintf("%d h ago", int(d.Hours()))
 }

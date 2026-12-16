@@ -2,10 +2,10 @@
 
 The forge part is factoryd's client of Forgejo, with GitHub as the mirror: it merges, lands and
 protects branches, mints and revokes the tokens a task carries, reads who may steer a card,
-reads checks, commits and job logs, and exports done cards to GitHub. What the factory relies on:
+reads checks, commits and job logs, and reads the configuration tree. What the factory relies on:
 a merge takes exactly the judged head, a token is scoped and revoked, a retried post is posted
 once, protection is what the policy says, and no answer or error carries a credential. Its
-production files are `internal/forge/*.go` and `internal/factoryd/projects_mirror.go` and `projects_github.go` for the export.
+production files are `internal/forge/*.go`.
 The damage column is the measure's: 1 what the factory does outside, 2 stored state, 3 no wake
 or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 
@@ -30,6 +30,5 @@ or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 | DeleteBranch | the default branch is never deleted | 2 | branches_test.go |
 | FileAt, FileContent, CommitFiles | a path is escaped, a directory is no file, and a big commit's answer is read whole | 1 | commits_test.go, contents_test.go |
 | PullRequestDiff, Issues | a diff is cut at its bound with a note; a list is read to its empty page | 6 | diffs_test.go, issues_test.go |
-| export | a done card opens one pull request on GitHub, also when two syncs run at once, and no token reaches an error or the stored result | 1 | exports_test.go, githubsync_test.go |
 | mirror store | a mirror's token is sealed at rest and opens only for its project | 4 | mirrorstore_test.go |
 | branch sweep | the branch of a card that has not ended is kept | 2 | branchsweep_test.go |

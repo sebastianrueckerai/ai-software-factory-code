@@ -242,10 +242,6 @@ type Store interface {
 	// re-filed issue holds a final one beside it; false means no task is
 	// linked to that issue yet.
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
-	// TaskByPR looks up a task by the pull request factoryd opened outside
-	// any card's workflow (roadmap 187); false means no task is linked to
-	// that pull request yet.
-	TaskByPR(ctx context.Context, repository string, pr int64) (kernel.Task, bool, error)
 	// TasksByPR lists the tasks linked to pull request pr on repository,
 	// newest first: a webhook on a factory pull request resolves the
 	// still-open card of its number among them (roadmap 275).
@@ -932,7 +928,7 @@ type PGStore struct {
 	*askStore
 	*cardStore
 	*chainStore
-	*forgeStore
+	*mirrorStore
 	*gatesStore
 	*intakeStore
 	*kube.KubeStore
@@ -940,6 +936,7 @@ type PGStore struct {
 	*messengerStore
 	*metrics.MetricsStore
 	*planningStore
+	*policyStore
 	*projectsStore
 	*proofsStore
 	*rollStore
@@ -957,7 +954,7 @@ func newPGStore(base *storeBase) *PGStore {
 	s.askStore = &askStore{storeBase: base}
 	s.cardStore = &cardStore{storeBase: base}
 	s.chainStore = &chainStore{storeBase: base}
-	s.forgeStore = &forgeStore{storeBase: base}
+	s.mirrorStore = &mirrorStore{storeBase: base}
 	s.gatesStore = &gatesStore{storeBase: base}
 	s.intakeStore = &intakeStore{storeBase: base}
 	s.KubeStore = kube.NewKubeStore(base.db)
@@ -965,6 +962,7 @@ func newPGStore(base *storeBase) *PGStore {
 	s.messengerStore = &messengerStore{storeBase: base, chainStore: s.chainStore}
 	s.MetricsStore = metrics.NewMetricsStore(base.db)
 	s.planningStore = &planningStore{storeBase: base}
+	s.policyStore = &policyStore{storeBase: base}
 	s.projectsStore = &projectsStore{storeBase: base}
 	s.proofsStore = &proofsStore{storeBase: base}
 	s.rollStore = &rollStore{storeBase: base}
@@ -1472,18 +1470,6 @@ func IssueCardOrder(a, b kernel.Task) int {
 		return -1
 	}
 	return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(b.ID, a.ID))
-}
-
-// TaskByPR is the newest card whose row links pull request number on
-// repository, no row ok false. The registrar's fileSyncCard, telling
-// whether a sync pull request already has its card, is its sole caller;
-// it takes TasksByPR's first, for several cards can hold one pull request.
-func (s *storeBase) TaskByPR(ctx context.Context, repository string, pr int64) (kernel.Task, bool, error) {
-	cards, err := s.TasksByPR(ctx, repository, pr)
-	if err != nil || len(cards) == 0 {
-		return kernel.Task{}, false, err
-	}
-	return cards[0], true, nil
 }
 
 // TasksByPR lists repository's cards on pull request number, newest

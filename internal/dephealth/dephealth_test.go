@@ -1,4 +1,4 @@
-package console_test
+package dephealth_test
 
 import (
 	"context"
@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // scriptedControl announces each provider probe on started and answers it with
@@ -38,17 +39,15 @@ func (c scriptedControl) Probe(ctx context.Context) error {
 // failures in a row mark it down with the error, and the next success marks it
 // up at once, with a later single failure not marking it down again.
 func TestADependencyIsDownAfterTwoFailuresAndUpAtTheNextSuccess(t *testing.T) {
-	pg := boardStore(t)
-	if _, err := pg.DB().Exec(`TRUNCATE dependency_health`); err != nil {
-		t.Fatal(err)
-	}
+	_, db := schematest.Empty(t, "dephealth")
+	pg := &dephealth.Store{DB: db}
 	fj, store := forgetest.New(t), objectstest.New(t)
 	fj.AddUser("sebastian", "")
 	fj.AddOrg("sf", "sebastian")
 	fj.AddRepo("sf/ai-software-factory-code", map[string]string{"README.md": "# code\n"}).Private = false
 	ok := func(context.Context) error { return nil }
 	control := scriptedControl{make(chan struct{}), make(chan error)}
-	p := &factoryd.DepProber{Store: pg, Control: control,
+	p := &dephealth.Prober{Store: pg, Control: control,
 		Objects: &objects.S3{Endpoint: store.URL, Region: store.Region, Bucket: store.Bucket, AccessKey: store.AccessKey, SecretKey: store.SecretKey, HTTP: store.Client()},
 		Forgejo: &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 		Owner:   "sf", RepoName: "ai-software-factory-code", Branch: "main", PG: ok, Temporal: ok,
@@ -59,7 +58,7 @@ func TestADependencyIsDownAfterTwoFailuresAndUpAtTheNextSuccess(t *testing.T) {
 	t.Cleanup(func() { stop(); <-done })
 
 	boom := errors.New("api is gone")
-	state := func() factoryd.DependencyState {
+	state := func() dephealth.DependencyState {
 		t.Helper()
 		rows, err := pg.DependencyStates(ctx)
 		if err != nil {
@@ -70,7 +69,7 @@ func TestADependencyIsDownAfterTwoFailuresAndUpAtTheNextSuccess(t *testing.T) {
 				return r
 			}
 		}
-		return factoryd.DependencyState{}
+		return dephealth.DependencyState{}
 	}
 	// a probe announces itself after the one before it wrote its rows
 	step := func(answer error, check func()) {

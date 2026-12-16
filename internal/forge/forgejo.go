@@ -1516,7 +1516,7 @@ func (f *Forgejo) CreateCommitStatus(ctx context.Context, owner, repo, sha strin
 // 404 on it, though the same credentials 200 the equivalent API calls
 // (verified live against a Forgejo 15.0.9 container: task-115-report.md).
 // factoryd logs in as the bot user, already a write collaborator on every
-// project repository (projects_register.go's collaborator step), to reach it.
+// project repository (the registration's collaborator step), to reach it.
 // targetURL is a commit status's target_url, e.g.
 // "/sf/repo/actions/runs/7/jobs/0"; Forgejo redirects it to the run's
 // latest attempt, which this follows before asking for that attempt's log.
@@ -2648,4 +2648,24 @@ func (f *Forgejo) MergedPullRequestsSince(ctx context.Context, owner, repo strin
 			}
 		}
 	}
+}
+
+// FileChanges are the changes that bring ref of repo to files and delete
+// the paths of gone it has.
+func (f *Forgejo) FileChanges(ctx context.Context, repo kernel.Repo, ref string, files map[string][]byte, gone []string) ([]FileChange, error) {
+	var out []FileChange
+	for _, path := range slices.Concat(slices.Sorted(maps.Keys(files)), gone) {
+		have, blob, err := f.FileContent(ctx, repo.Owner, repo.Name, ref, path)
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+			return nil, err
+		}
+		content, keep := files[path]
+		switch {
+		case !keep && blob != "":
+			out = append(out, FileChange{Path: path, Blob: blob, Delete: true})
+		case keep && (blob == "" || !bytes.Equal(have, content)):
+			out = append(out, FileChange{Path: path, Content: content, Blob: blob})
+		}
+	}
+	return out, nil
 }

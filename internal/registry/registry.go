@@ -1,4 +1,7 @@
-package factoryd
+// Package registry is the client of Forgejo's container registry: it
+// resolves an image's manifest and verifies the factory's signature over
+// its digest.
+package registry
 
 import (
 	"context"

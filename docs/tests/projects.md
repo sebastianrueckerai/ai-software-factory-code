@@ -1,6 +1,6 @@
 # The behaviours of projects that count
 
-A project's life in the factory: its registration from the policy's project file, its repository, tokens, protection and cluster objects, the passes that keep its files current, its removal, and the policy versions it runs under. Its production files are `internal/factoryd/projects_*.go`. The damage column is the measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
+A project's life in the factory: its registration from the policy's project file, its repository, tokens, protection and cluster objects, the passes that keep its files current, its removal, and the policy versions it runs under. Its production files are `internal/projects/*.go`. The damage column is the measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 
 | Entry point | Behaviour | What breaks when it is wrong | Test file |
 | --- | --- | --- | --- |
@@ -24,11 +24,9 @@ A project's life in the factory: its registration from the policy's project file
 | `PolicyLoader` | A pushed commit becomes the version in force; an invalid one stays out and is raised once; an unreachable source keeps the version; a restart with a bad head keeps the stored one. | 1: the factory runs on a broken policy | `policyloader_test.go` |
 | `PolicyLoader.Load` | A head that drops a track open cards are on is held back until the cards leave. | 3: cards stranded on a track that no longer exists | `policyloader_test.go` |
 | `ConfigAlarm` | A refused commit files one human card and one alert however often it is raised; the next valid commit closes both, once. | 6: a refused configuration change no human hears of | `configalarm_test.go` |
-| `CostsHandler` | `GET /costs` sums the ledger of the days asked, both included, by day and kind and by task with its lines; a range that is no pair of days, runs backwards or spans more than 366 days is refused. | 4: input from outside reaches the ledger unbounded; 6: a human reads wrong spend | `costs_test.go` |
-| `Registry.Resolve` | A manifest whose body does not hash to the digest asked for, an index without a linux/amd64 image or a body that is no JSON is refused. | 4: an image rolled that is not the one asked for | `imageregistry_test.go` |
-| `Registry.Verify` | An image rolls only with a signature by the factory's key over its digest; none, another key, another image's or an altered one is a refusal, an unreachable registry an error. | 4: an unsigned image in production | `imageregistry_test.go` |
 | `SchemaCopier.SyncOnce` | Stale and missing copies get one pull request by the bot writing exactly those files; the next boot opens none; after a human closes it, it is cut afresh. | 1: the configuration's schemas drift from the build | `schemacopies_test.go` |
 | `SchemaCopier.SyncOnce` | Copies of a newer build or off this build's line are left alone, and an older build's pull request too. | 1: two builds overwrite each other's copies | `schemacopies_test.go` |
 | `SchemaCopier.SyncOnce` | The bot merges its own pull request when Forgejo reports it mergeable and it changes the copies alone; a failing or pending check, Forgejo's refusal, a foreign file or other bytes leave it open to a human card. | 1: an unchecked change merged into the configuration | `schemacards_test.go` |
 | `Registrar.TemplateUpdates` | A main without the template's newer files gets one pull request by factory-projects with only those files, and one queued card whose run starts. | 1: a project's CI behind its template | `templateupdates_pass_test.go` |
 | `Registrar.TemplateUpdates` | A pull request a human closed unmerged stands until the template's render changes. | 6: the factory reopens what a human refused | `templateupdates_pass_test.go` |
+| `Registrar.GitHubSync` | A done card opens one pull request on GitHub, also when two syncs run at once, and no token reaches an error or the stored result. | 1: a card's change lost on GitHub, or a token leaked | `exports_test.go`, `githubsync_test.go` |

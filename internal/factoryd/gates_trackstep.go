@@ -102,7 +102,7 @@ func (r *gates) trackStep(ctx context.Context, taskID string) (map[string]any, e
 	if err != nil {
 		return nil, fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	return lastStep(tl, StepTrack), nil
+	return LastStep(tl, StepTrack), nil
 }
 
 // TrackDecision is card t's track step on the answers info, its gate's

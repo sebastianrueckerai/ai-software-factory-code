@@ -165,7 +165,7 @@ type Finding struct {
 // Database is the store's newest copy of OSV's database, the zero Database
 // when it holds none, and the versions of every copy, newest first.
 func (u *UpstreamPod) Database(ctx context.Context) (Database, []string, error) {
-	admin, err := factoryd.AdminAuth(ctx, u.OpenBao)
+	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err != nil {
 		return Database{}, nil, u.scrubbed(err, "")
 	}
@@ -203,7 +203,7 @@ func (u *UpstreamPod) Database(ctx context.Context) (Database, []string, error) 
 // ecosystems it could not copy. The pod holds a package token of the store
 // and reaches OSV's bucket and the store alone.
 func (u *UpstreamPod) CopyDatabase(ctx context.Context, version string, ecosystems []string) ([]string, error) {
-	admin, err := factoryd.AdminAuth(ctx, u.OpenBao)
+	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err == nil {
 		err = u.ensureUser(ctx, admin)
 	}
@@ -272,7 +272,7 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 	if err != nil {
 		return ScanResult{}, err
 	}
-	admin, err := factoryd.AdminAuth(ctx, u.OpenBao)
+	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err != nil {
 		return ScanResult{}, u.scrubbed(err, "")
 	}

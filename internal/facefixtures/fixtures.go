@@ -29,6 +29,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
@@ -600,15 +602,15 @@ var agentSources = []agentSource{
 		return t
 	}, factoryd.BriefFacts{Name: "5xx rate above 5 %", Of: "factoryd"}},
 	{kernel.SourceGitHubSync, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, kernel.SourceGitHubSync, 3*time.Hour, factoryd.GitHubSyncCard("acme/app", "abc1234def5678901234", "sebastian", 3))
+		return b.briefed(n, status, kernel.SourceGitHubSync, 3*time.Hour, projects.GitHubSyncCard("acme/app", "abc1234def5678901234", "sebastian", 3))
 	}, factoryd.BriefFacts{Name: "acme/app"}},
 	{kernel.SourceSchemaCopy, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, kernel.SourceSchemaCopy, 3*time.Hour, factoryd.SchemaCopyCard(forge.PullRequestRef{Number: 2071,
+		return b.briefed(n, status, kernel.SourceSchemaCopy, 3*time.Hour, projects.SchemaCopyCard(forge.PullRequestRef{Number: 2071,
 			URL: "https://git.example/sf/infra/pulls/2071"}, "sf/infra", "ea6d0655f05a", []string{"factory/schema/policy.schema.json"},
 			"Forgejo still reported pull request #2071 as not mergeable after 10s"))
 	}, factoryd.BriefFacts{Name: "sf/infra"}},
 	{kernel.SourceTemplateUpdate, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, kernel.SourceTemplateUpdate, 3*time.Hour, factoryd.TemplateUpdateCard("go-service", 14, ".forgejo/workflows/ci.yml, Dockerfile"))
+		return b.briefed(n, status, kernel.SourceTemplateUpdate, 3*time.Hour, projects.TemplateUpdateCard("go-service", 14, ".forgejo/workflows/ci.yml, Dockerfile"))
 	}, factoryd.BriefFacts{Name: "go-service"}},
 	{kernel.SourceFollow, func(b *builder, n int64, status string) kernel.Task {
 		brief := factoryd.SourceBriefs[kernel.SourceFollow](factoryd.BriefFacts{Name: "openbao"})
@@ -692,8 +694,8 @@ func escalates(source, by string, q func(b *builder) factoryd.HumanQuestion) fun
 var humanSources = []humanSource{
 	{kernel.SourceRollRefused, escalates(kernel.SourceRollRefused, "factoryd", func(*builder) factoryd.HumanQuestion {
 		names, lines := factoryd.RollRefusal(map[string]string{
-			"factoryd": factoryd.NoSignature("sf/factory-gateway", "sha256:9a1f0c7e").Error(),
-			"gateway":  factoryd.ForeignSignature("sf/factory-gateway", "sha256:9a1f0c7e", 1).Error()})
+			"factoryd": registry.NoSignature("sf/factory-gateway", "sha256:9a1f0c7e").Error(),
+			"gateway":  registry.ForeignSignature("sf/factory-gateway", "sha256:9a1f0c7e", 1).Error()})
 		return factoryd.RollRefusedQuestion("50f5db9", names, lines, "https://git.example/sf/code/actions/runs/3391")
 	}), factoryd.BriefFacts{Name: "factoryd, gateway"}},
 	{kernel.SourceRollFailed, escalates(kernel.SourceRollFailed, "the roller", func(*builder) factoryd.HumanQuestion {
@@ -750,7 +752,7 @@ var humanSources = []humanSource{
 			Budget: &policy.ProjectBudget{MonthEUR: -5}}
 		reason := policy.InFile(policy.ProjectFile(Project), bad.Validate(Project))
 		return factoryd.ConfigRejectedQuestion("factory", "9d2e4f1a7c", "https://git.example/sf/infra/src/commit/9d2e4f1a7c/factory",
-			factoryd.ConfigStays(policy.Version{ID: 412, Commit: "61b0c2e9d4"}, true), reason.Error())
+			projects.ConfigStays(policy.Version{ID: 412, Commit: "61b0c2e9d4"}, true), reason.Error())
 	}), factoryd.BriefFacts{Name: "factory/"}},
 	{kernel.SourceProductionHeld, func(b *builder, group, name string, n int64) Fixture {
 		since := b.now.Add(-7 * time.Hour)
@@ -1736,7 +1738,7 @@ func (b *builder) cards() {
 	movedTitle, movedBody := "Board export: keep the nightly snapshots", "Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots."
 	b.out = append(b.out, b.humanIssue(GroupCard, "card moved to a human", b.next(), movedTitle, movedBody, factoryd.MovedQuestion(movedTitle, movedBody, "sebastian"), 2*time.Hour))
 	pr := b.filedHuman(GroupCard, "factory pull request on a project without agents", b.next(), kernel.SourceTemplateUpdate, "",
-		factoryd.FactoryPRQuestion(factoryd.TemplateUpdateCard("go-service", 14, ".forgejo/workflows/ci.yml, Dockerfile"), 14, "https://git.example/sf/code/pulls/14", ""), 2*time.Hour)
+		factoryd.FactoryPRQuestion(projects.TemplateUpdateCard("go-service", 14, ".forgejo/workflows/ci.yml, Dockerfile"), 14, "https://git.example/sf/code/pulls/14", ""), 2*time.Hour)
 	pr.Task.PRNumber = 14
 	b.out = append(b.out, pr)
 	b.out = append(b.out, humanSourceOf(kernel.SourceChat).file(b, GroupCard, "chat escalation", b.next()))

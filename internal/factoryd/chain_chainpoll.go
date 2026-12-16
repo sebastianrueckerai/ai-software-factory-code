@@ -1840,7 +1840,7 @@ func RepairCard(repository, sha string, findings []string, runURL string, cards 
 	}
 	if len(cards) > 0 {
 		fmt.Fprintf(&b, "\nThe cards whose change this head carried: %s. They stay merged until a green chain covers them; this card is their repair.\n",
-			issueRefs(cards))
+			IssueRefs(cards))
 	} else {
 		b.WriteString("\nNo card's change rides this head; the chain alone is the work.\n")
 	}
@@ -1869,8 +1869,8 @@ func (p *ChainPoller) repairHeld(ctx context.Context, card kernel.Task, sha stri
 	return err == nil && !BotCloseRecorded(events, card), err
 }
 
-// issueRefs names issues as a person reads them: "#3, #5".
-func issueRefs(issues []int64) string {
+// IssueRefs names issues as a person reads them: "#3, #5".
+func IssueRefs(issues []int64) string {
 	refs := make([]string, len(issues))
 	for i, n := range issues {
 		refs[i] = fmt.Sprintf("#%d", n)

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 // A main seeded before the smoke job gets one pull request by
@@ -22,7 +22,7 @@ func TestAMainWithoutTheSmokeJobGetsOnePullRequestWithOnlyTheTemplatesFilesAndIt
 		t.Errorf("proposed %q\nwant %q", got, want)
 	}
 	pr := r.fj.Issue(templateRepo, 1)
-	if pr == nil || pr.Pull == nil || pr.Pull.Head != factoryd.TemplateUpdateBranch || pr.State != "open" {
+	if pr == nil || pr.Pull == nil || pr.Pull.Head != projects.TemplateUpdateBranch || pr.State != "open" {
 		t.Fatalf("pull request %+v", pr)
 	}
 	for _, w := range r.writes() {

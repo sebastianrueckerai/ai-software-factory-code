@@ -972,7 +972,7 @@ func (r *planning) revertCard(ctx context.Context, p kernel.Task) (string, error
 	if err != nil {
 		return "", fmt.Errorf("the timeline of %s: %w", p.ID, err)
 	}
-	if lastStep(tl, stepGroupReverted)["card"] == card.ID || lastStep(tl, stepGroupRevertEnded)["card"] == card.ID {
+	if LastStep(tl, stepGroupReverted)["card"] == card.ID || LastStep(tl, stepGroupRevertEnded)["card"] == card.ID {
 		return "", nil
 	}
 	return fmt.Sprintf("Plan #%d's revert, card #%d, has ended, and the factory is still recording its end: replan again in two minutes.", p.IssueNumber, card.IssueNumber), nil
@@ -1759,7 +1759,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 			state = "stopped for this replan, " + work
 		case kernel.Final(k.Status):
 			state = "ended " + k.Status + ", " + work
-			if reason, _ := lastStep(tl, "final")["reason"].(string); stopLine(reason) != "" {
+			if reason, _ := LastStep(tl, "final")["reason"].(string); stopLine(reason) != "" {
 				said = "ended " + k.Status + ": " + stopLine(reason) + ", " + work
 			}
 		case k.PlanRevision == 0:
@@ -1921,7 +1921,7 @@ func (r *planning) cutAt(ctx context.Context, p, cut kernel.Task) (session int, 
 	if err != nil {
 		return 0, 0, fmt.Errorf("the timeline of %s: %w", p.ID, err)
 	}
-	sw := lastStep(tl, stepToPlan)
+	sw := LastStep(tl, stepToPlan)
 	n, _ := sw["session"].(float64)
 	spent, _ = sw["spent"].(float64)
 	return int(n), spent, nil
