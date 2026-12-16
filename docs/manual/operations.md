@@ -503,7 +503,7 @@ and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod
 in the cluster was the one exception the admission policy had to make.
 Image builds of pull requests run outside the cluster instead
-(`internal/factoryd/upkeep_buildvm.go`), on a base that has build
+(`internal/factoryd/chain_buildvm.go`), on a base that has build
 machines. Key `build_machines` of ConfigMap `cluster-facts` says which:
 `hetzner` on the Hetzner base, `none` on the local base, whose store the
 internet cannot reach, so a rented machine could fetch neither buildkit

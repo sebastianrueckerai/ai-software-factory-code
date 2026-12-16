@@ -2591,3 +2591,23 @@ func (r *ladder) openTrip(ctx context.Context, in TripInput) (TripOutcome, error
 	info := activity.GetInfo(ctx)
 	return r.OpenTrip(ctx, in, tripAttempt{ID: info.WorkflowExecution.RunID + "/" + info.ActivityID, N: info.Attempt})
 }
+
+const adaptEnded = "The sessions on this card did not get the checks green, and the factory agent could not solve it. The factory closes this card and its pull request, and main keeps the old version. The next run tries the unit again."
+
+// endsAdapt says case c, a stop no rung answered, ends its card t: t is an
+// adapt card, and a human has no answer to give that the sessions and the
+// project agent lack.
+func endsAdapt(t kernel.Task, c Case) bool {
+	return t.Source == kernel.SourceAdapt && kindRow(c.Kind).AdaptStop
+}
+
+// closeAdapt ends adapt card t instead of facing its stop c to a human: the
+// factory closes the card's issue, which ends its run with the pull
+// request closed and the branch deleted, and main keeps the old version.
+// The case is withdrawn.
+func (r *ladder) closeAdapt(ctx context.Context, t kernel.Task, c Case) (TripOutcome, error) {
+	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, t, adaptEnded); err != nil {
+		return TripOutcome{}, err
+	}
+	return TripOutcome{CaseID: c.ID, Rung: 3}, caseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an adapt card: no rung solved the stop, so the factory closed the card"))
+}

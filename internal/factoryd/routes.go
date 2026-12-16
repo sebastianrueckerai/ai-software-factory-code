@@ -31,9 +31,8 @@ type Route struct {
 func Routes(r *Runner, store *PGStore, kube *kube.InClusterKube, op *OperatorModel) []Route {
 	var all []Route
 	all = append(all, r.flow.routes()...)
-	all = append(all, r.session.routes(store)...)
+	all = append(all, r.session.routes(store, op)...)
 	all = append(all, r.digest.routes(op)...)
-	all = append(all, r.upkeep.routes(op)...)
 	all = append(all, r.proofs.routes()...)
 	all = append(all, r.roll.routes(store, kube)...)
 	all = append(all, projectsRoutes(store)...)

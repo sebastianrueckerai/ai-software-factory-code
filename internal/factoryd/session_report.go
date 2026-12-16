@@ -720,11 +720,13 @@ func trackFacts(lines int) (string, error) {
 }
 
 // routes are the gateway's hand-overs of a session's answer object, the
-// text its first model call got, and an agent's escalate.
-func (r *session) routes(store *PGStore) []Route {
+// text its first model call got, an agent's escalate and its analyze_image,
+// which op looks at.
+func (r *session) routes(store *PGStore, op *OperatorModel) []Route {
 	return []Route{
 		{"POST /internal/answers", BearerGateway, AnswerFileHandler(&Runner{runnerBase: r.runnerBase})},
 		{"POST /internal/session-brief", BearerGateway, SessionBriefHandler(store)},
 		{"POST /internal/escalations", BearerGateway, EscalationHandler(r.store, r)},
+		{"POST /internal/image-look", BearerGateway, r.ImageLookHandler(op)},
 	}
 }

@@ -28,8 +28,6 @@ import (
 )
 
 const (
-	// imagesPath is a project's declaration of its sandbox images.
-	imagesPath = "factory/images.yaml"
 	// imageWorkflow is the trusted builder of project images.
 	imageWorkflow = "project-image.yml"
 	// dispatchWait is how long a dispatched build has before a pass asks
@@ -161,9 +159,6 @@ type ImagePinRow struct {
 	RemovalTask                 string
 	CheckedAt                   time.Time
 }
-
-// imageRepository is where the store holds project's image.
-func imageRepository(project, image string) string { return "sf/sandbox-" + project + "." + image }
 
 // Run runs a pass every interval until ctx ends; a failed pass is logged
 // when its error changes and tried again at the next.

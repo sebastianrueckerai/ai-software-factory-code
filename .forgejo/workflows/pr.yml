@@ -15,7 +15,7 @@
 # image-build verifies the changed Dockerfiles build, without ever pushing.
 # `runs-on: pr-untrusted-build` (only when there is something to build) gets factoryd's CI spawner to create a
 # throwaway Hetzner VM running buildkitd
-# (internal/factoryd/upkeep_buildvm.go) and to hand the runner pod its address
+# (internal/factoryd/chain_buildvm.go) and to hand the runner pod its address
 # (BUILDKIT_HOST) and a client certificate only that VM accepts
 # (BUILDKIT_TLS_DIR, BUILDKIT_TLS_SERVERNAME). The VM is deleted when the
 # job ends.

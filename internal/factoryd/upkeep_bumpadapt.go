@@ -3,14 +3,10 @@ package factoryd
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"go.temporal.io/sdk/workflow"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 const ActivityBumpAdapt = "BumpAdapt"
@@ -21,7 +17,6 @@ const adaptPrefix = "adapt\x00"
 
 const (
 	bumpAdaptClosed = "No decision came within the update's day. The factory closes this card and its pull request, and main keeps the old version. The next run tries the unit again."
-	adaptEnded      = "The sessions on this card did not get the checks green, and the factory agent could not solve it. The factory closes this card and its pull request, and main keeps the old version. The next run tries the unit again."
 )
 
 // AdaptInput is what a run's loop hands the filing of the adapt card of
@@ -94,37 +89,4 @@ func adaptCard(ctx workflow.Context, files workflow.Context, in RoutineRunInput,
 		tr.End = trialAdapted
 	}
 	return nil
-}
-
-// endsAdapt says case c, a stop no rung answered, ends its card t: t is an
-// adapt card, and a human has no answer to give that the sessions and the
-// project agent lack.
-func endsAdapt(t kernel.Task, c Case) bool {
-	return t.Source == kernel.SourceAdapt && kindRow(c.Kind).AdaptStop
-}
-
-// closeAdapt ends adapt card t instead of facing its stop c to a human: the
-// factory closes the card's issue, which ends its run with the pull
-// request closed and the branch deleted, and main keeps the old version.
-// The case is withdrawn.
-func (r *upkeep) closeAdapt(ctx context.Context, t kernel.Task, c Case) (TripOutcome, error) {
-	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, t, adaptEnded); err != nil {
-		return TripOutcome{}, err
-	}
-	return TripOutcome{CaseID: c.ID, Rung: 3}, caseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an adapt card: no rung solved the stop, so the factory closed the card"))
-}
-
-// pinFiles are the files an adapt card's session may not change: the pins
-// of factory/update.yaml at main of repo, whose lines hold the versions the
-// card's branch moves. A main with no such file has none.
-func (r *upkeep) pinFiles(ctx context.Context, repo kernel.Repo) ([]string, error) {
-	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, policy.UpdatePath)
-	if errors.Is(err, kernel.ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	f, _ := policy.ParseUpdateFile(raw)
-	return f.Pins, nil
 }

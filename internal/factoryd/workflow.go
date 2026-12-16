@@ -16,6 +16,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -5704,4 +5705,28 @@ func dated(at time.Time) string {
 		return ""
 	}
 	return " (" + at.UTC().Format("2006-01-02") + ")"
+}
+
+// failureWords are an activity's failure as a run's note: the
+// application error's message, else the error's text.
+func failureWords(err error) string {
+	if app := (*temporal.ApplicationError)(nil); errors.As(err, &app) {
+		return app.Message()
+	}
+	return err.Error()
+}
+
+// followWaitTimeout is the timeout of the checks' read and of the merge:
+// the checks' wait, the merge's and 5 minutes.
+func followWaitTimeout() time.Duration {
+	return forge.LandChecksBound + forge.MergeWaitBound + 5*time.Minute
+}
+
+func followOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
+	return workflow.ActivityOptions{
+		StartToCloseTimeout: bound,
+		HeartbeatTimeout:    heartbeat,
+		RetryPolicy: &temporal.RetryPolicy{InitialInterval: 10 * time.Second, MaximumInterval: time.Minute, MaximumAttempts: 5,
+			NonRetryableErrorTypes: []string{errTerminal}},
+	}
 }

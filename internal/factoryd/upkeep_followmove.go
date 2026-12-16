@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"go.temporal.io/sdk/activity"
-	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -19,13 +18,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-)
-
-// The memo keys of a move's workflow: the input it started with, and the
-// mark it sets once its judgment is over.
-const (
-	followMemoMove  = "move"
-	followMemoEnded = "ended"
 )
 
 // The activities of a move.
@@ -48,21 +40,6 @@ var (
 	followPoll       = 5 * time.Minute
 	followHumanBound = 14 * 24 * time.Hour
 )
-
-// FollowMoveInput is one move of the follow routine: the part and its pull
-// request, with what the cards and the report line say of it. Run is the
-// routine's run that opened it, 0 for a move a human's Try again started.
-type FollowMoveInput struct {
-	Project, Routine string
-	Run              int
-	Part, Lane       string
-	PR               int64
-	// Head is the commit the pass pushed for the pull request: the only
-	// head that is checked, merged or judged.
-	Head         string
-	Moves        []string // "<reference>: <before> to <after>"
-	Notes, After string
-}
 
 // FollowVerdict is a step's answer: Ok, or Why it did not hold, with the
 // text of what failed.
@@ -221,25 +198,10 @@ const followJudgeSlack = 10 * time.Minute
 // settling and the slack.
 const followJudgeTimeout = rolloutCap + rolloutSettle + followJudgeSlack
 
-// followWaitTimeout is the timeout of the checks' read and of the merge:
-// the checks' wait, the merge's and 5 minutes.
-func followWaitTimeout() time.Duration {
-	return forge.LandChecksBound + forge.MergeWaitBound + 5*time.Minute
-}
-
 // followReturnTimeout is the return's timeout: its revert's checks and
 // merge, its rollout and the slack.
 func followReturnTimeout() time.Duration {
 	return forge.LandChecksBound + forge.MergeWaitBound + rolloutCap + followJudgeSlack
-}
-
-func followOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
-	return workflow.ActivityOptions{
-		StartToCloseTimeout: bound,
-		HeartbeatTimeout:    heartbeat,
-		RetryPolicy: &temporal.RetryPolicy{InitialInterval: 10 * time.Second, MaximumInterval: time.Minute, MaximumAttempts: 5,
-			NonRetryableErrorTypes: []string{errTerminal}},
-	}
 }
 
 // followRepo is the repository of the move's project.
@@ -512,26 +474,6 @@ func (r *upkeep) FollowModelAnswers(ctx context.Context, in FollowMoveInput) err
 		return errors.New("the answer is not ok")
 	}
 	return nil
-}
-
-// platformAlertsSince are the alerts of namespaces that began at or after
-// since and no one judged noise, firing now or resolved since: a firing a
-// rollout's window held is a row without a card, and counts.
-func platformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []string, since time.Time) ([]Alert, error) {
-	all, err := rows.NewestAlertRows(ctx, AlertSigNoz, "")
-	if err != nil {
-		return nil, fmt.Errorf("alerts: %w", err)
-	}
-	var out []Alert
-	for _, a := range all {
-		ns, _ := a.Detail["namespace"].(string)
-		at, _ := a.Detail["starts_at"].(string)
-		start, err := time.Parse(time.RFC3339, at)
-		if err == nil && slices.Contains(namespaces, ns) && !start.Before(since) && a.Verdict != VerdictNoise {
-			out = append(out, a)
-		}
-	}
-	return out, nil
 }
 
 // FollowEnd ends the move in its routine's run: the outcome and the note the

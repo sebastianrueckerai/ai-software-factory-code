@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"errors"
 	"time"
 
 	"go.temporal.io/sdk/converter"
@@ -16,18 +15,6 @@ const (
 	ActivityRoutineRun       = "RoutineRun"
 	ActivityRoutineRunFailed = "RoutineRunFailed"
 )
-
-// RoutineRunInput is one run of a routine: the project's name ("" for the
-// factory's own routines) and the routine's. A run of an update routine
-// that the scan starts names the units it moves, and Found, what the scan
-// found, which its card and pull request say first.
-type RoutineRunInput struct {
-	Project, Routine string
-	Trigger          string    // cron, merges, configuration-version, push-main, run-now, scan
-	Due              time.Time // the scheduled time, the scan's for a scan, or now for the others
-	Units            []string  `json:",omitempty"`
-	Found            string    `json:",omitempty"`
-}
 
 // RoutineRunResult is what a run did: its outcome, a note, the card it
 // filed, and for a bump's run what its loop works from (bumpLoop).
@@ -87,25 +74,4 @@ func RoutineRunWorkflow(ctx workflow.Context, in RoutineRunInput) error {
 // runs, and 5 minutes for the forge's calls.
 func routineRunBound() time.Duration {
 	return bumpRounds*(updateDeadline+upstreamDeadline+2*upstreamStartGrace) + 5*time.Minute
-}
-
-// failureWords are an activity's failure as a run's note: the
-// application error's message, else the error's text.
-func failureWords(err error) string {
-	if app := (*temporal.ApplicationError)(nil); errors.As(err, &app) {
-		return app.Message()
-	}
-	return err.Error()
-}
-
-// routineRunPrefix is the workflow ID of a routine's runs without the due
-// time: a schedule's action, to which Temporal appends the scheduled time.
-// The joiner is the schedule IDs' "/", which no project or routine name
-// holds, so no two routines share a prefix.
-func routineRunPrefix(in RoutineRunInput) string { return "routine/" + in.Project + "/" + in.Routine }
-
-// RoutineRunID is a run's workflow ID: Temporal refuses a second start for
-// the same due time.
-func RoutineRunID(in RoutineRunInput) string {
-	return routineRunPrefix(in) + "/" + in.Due.UTC().Format("20060102T150405")
 }

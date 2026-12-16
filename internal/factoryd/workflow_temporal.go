@@ -854,3 +854,49 @@ func newestStepAt(ctx context.Context, objects objects.ObjectStore, taskID strin
 
 // MaskedErr is err's text with credentials masked, for a log line.
 func MaskedErr(err error) string { return redact.New().String(err.Error()) }
+
+// RoutineRunInput is one run of a routine: the project's name ("" for the
+// factory's own routines) and the routine's. A run of an update routine
+// that the scan starts names the units it moves, and Found, what the scan
+// found, which its card and pull request say first.
+type RoutineRunInput struct {
+	Project, Routine string
+	Trigger          string    // cron, merges, configuration-version, push-main, run-now, scan
+	Due              time.Time // the scheduled time, the scan's for a scan, or now for the others
+	Units            []string  `json:",omitempty"`
+	Found            string    `json:",omitempty"`
+}
+
+// routineRunPrefix is the workflow ID of a routine's runs without the due
+// time: a schedule's action, to which Temporal appends the scheduled time.
+// The joiner is the schedule IDs' "/", which no project or routine name
+// holds, so no two routines share a prefix.
+func routineRunPrefix(in RoutineRunInput) string { return "routine/" + in.Project + "/" + in.Routine }
+
+// RoutineRunID is a run's workflow ID: Temporal refuses a second start for
+// the same due time.
+func RoutineRunID(in RoutineRunInput) string {
+	return routineRunPrefix(in) + "/" + in.Due.UTC().Format("20060102T150405")
+}
+
+// The memo keys of a move's workflow: the input it started with, and the
+// mark it sets once its judgment is over.
+const (
+	followMemoMove  = "move"
+	followMemoEnded = "ended"
+)
+
+// FollowMoveInput is one move of the follow routine: the part and its pull
+// request, with what the cards and the report line say of it. Run is the
+// routine's run that opened it, 0 for a move a human's Try again started.
+type FollowMoveInput struct {
+	Project, Routine string
+	Run              int
+	Part, Lane       string
+	PR               int64
+	// Head is the commit the pass pushed for the pull request: the only
+	// head that is checked, merged or judged.
+	Head         string
+	Moves        []string // "<reference>: <before> to <after>"
+	Notes, After string
+}

@@ -964,3 +964,9 @@ func (s *workflowStore) SetTaskImageName(ctx context.Context, id, image string) 
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET image = $2 WHERE id = $1`, id, image)
 	return OneRow(res, err, "task "+id)
 }
+
+// imagesPath is a project's declaration of its sandbox images.
+const imagesPath = "factory/images.yaml"
+
+// imageRepository is where the store holds project's image.
+func imageRepository(project, image string) string { return "sf/sandbox-" + project + "." + image }

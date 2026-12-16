@@ -201,3 +201,7 @@ func checksOf(names string) string {
 	}
 	return "check " + names
 }
+
+// followMarker starts the ask of a failure card, which a standing question
+// finds.
+const followMarker = "The follow move of "

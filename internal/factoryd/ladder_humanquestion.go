@@ -404,3 +404,10 @@ func choices(keys ...string) []QuestionChoice {
 	}
 	return out
 }
+
+// RoutineBrief is the brief of the cards routine rt files: its title, and
+// the why line its file holds, else the line that says the routine files
+// the card.
+func RoutineBrief(rt policy.Routine) BriefText {
+	return SourceBriefs[kernel.SourceRoutine](BriefFacts{Name: textutil.OneLine(rt.Title), Of: rt.Name, Why: rt.Why})
+}

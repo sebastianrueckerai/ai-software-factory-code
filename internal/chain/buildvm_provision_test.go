@@ -1,4 +1,4 @@
-package upkeep_test
+package chain_test
 
 import (
 	"context"

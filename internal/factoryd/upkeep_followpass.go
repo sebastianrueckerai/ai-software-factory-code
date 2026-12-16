@@ -49,10 +49,6 @@ type FollowDeps struct {
 	Probe func(ctx context.Context) []string
 }
 
-// followMarker starts the ask of a failure card, which a standing question
-// finds.
-const followMarker = "The follow move of "
-
 // followCardMarker is the part of the ask of part's failure card that a
 // standing question finds.
 func followCardMarker(part string) string { return followMarker + "part " + part + " failed" }
@@ -470,15 +466,4 @@ func (r *upkeep) adoptable(ctx context.Context, repo, fork kernel.Repo, pr *forg
 		}
 	}
 	return nil
-}
-
-// headVet refuses a pull request whose head is not the commit the pass
-// pushed: a push to the branch after the checks ran would ride in with them.
-func headVet(want string) func(forge.PullRequestRef) string {
-	return func(pr forge.PullRequestRef) string {
-		if pr.HeadSHA != want {
-			return fmt.Sprintf("the head of pull request #%d is %s, and the pass pushed %s: a push since then is not checked", pr.Number, textutil.ShortSHA(pr.HeadSHA), textutil.ShortSHA(want))
-		}
-		return ""
-	}
 }

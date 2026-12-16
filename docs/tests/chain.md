@@ -31,3 +31,6 @@ The chain watches main after a merge and runs the checks of every pull request: 
 | spawn | a smoke job reaches staging only for a push to main, and staging stays closed while the push cannot be read | 4 | smoke_test.go |
 | spawn | no two heavy jobs go to a node with room for one; a job no node has room for is raised; a runner that cannot pull its image gives its room back | 3 | placement_test.go, pulls_test.go |
 | teardown | a finished runner is torn down and deregistered; an agent's namespace is never the spawner's | 4 | teardown_test.go |
+| `BuildVMs.Provision` | a build VM's server row is registered before the server is created, the cap holds the slot until a VM is released, and a failed provision releases what it made and pauses claims for a minute | 1 and 2 | buildvm_provision_test.go |
+| `buildVMUserData` / `buildVMFirewallRules` | a build VM serves buildkitd mTLS-only for its own name and admits no buildkitd source beyond the cluster's addresses, with egress to DNS and the web alone | 4 | buildvm_provision_test.go |
+| `SweepCIMachines` / `CIOwnerDone` | at shutdown every machine labelled factory=ci is deleted, and no other | 1 | buildvm_provision_test.go |

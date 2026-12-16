@@ -1903,3 +1903,32 @@ func (t *taskRun) reportModel(stronger bool) string {
 	}
 	return t.cfg.Models.Start
 }
+
+const ActivityBumpRed = "BumpRed"
+
+// bumpRed is a bump card's verdict on its checks still red after their one
+// re-run, failed: it records them (ActivityBumpRed), and the card closes,
+// which closes its pull request and deletes its branch. The bump's run
+// reads the record and reports what comes next.
+func (t *taskRun) bumpRed(failed []FailedCheck) verdict {
+	if err := workflow.ExecuteActivity(t.short, ActivityBumpRed, t.taskID, failed).Get(t.ctx, nil); err != nil {
+		return verdict{final: "failed", reason: "record the red checks: " + errMessage(err)}
+	}
+	return verdict{final: "closed", reason: fmt.Sprintf("the checks %s failed after one re-run, so the factory closes the pull request, and the update's run reports what comes next", checkNames(failed))}
+}
+
+// checkNames are the names of checks, quoted and joined, each that fails
+// on main too marked so.
+func checkNames(checks []FailedCheck) string {
+	if len(checks) == 0 {
+		return "of the head"
+	}
+	names := make([]string, len(checks))
+	for i, c := range checks {
+		names[i] = fmt.Sprintf("%q", c.Name)
+		if c.OnMain {
+			names[i] += " (it fails on main too)"
+		}
+	}
+	return strings.Join(names, ", ")
+}

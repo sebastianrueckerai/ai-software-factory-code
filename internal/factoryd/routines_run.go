@@ -366,13 +366,6 @@ func RoutineProvenanceLine(name string, run int) string {
 	return fmt.Sprintf("%s%s · run %d", RoutineProvenance, name, run)
 }
 
-// RoutineBrief is the brief of the cards routine rt files: its title, and
-// the why line its file holds, else the line that says the routine files
-// the card.
-func RoutineBrief(rt policy.Routine) BriefText {
-	return SourceBriefs[kernel.SourceRoutine](BriefFacts{Name: textutil.OneLine(rt.Title), Of: rt.Name, Why: rt.Why})
-}
-
 // RoutineCard is the brief of the agent card routine rt files with
 // brief: the routine's brief (RoutineBrief), and as its text the
 // brief.
@@ -465,18 +458,5 @@ func (r *routines) routineRan(ctx context.Context, repository string, in Routine
 	if _, err := r.timeline.Events.Record(ctx, kernel.Event{Repository: repository, TaskID: taskID, IssueNumber: issue, Kind: kernel.EventRoutineRan,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail}); err != nil {
 		log.Printf("routines: %s run %d: the event: %v", name, n, err)
-	}
-}
-
-// endRoutineRun ends the run that filed routine card t, which ended in
-// state final: the state is the run's outcome, the card's spend its cost.
-// A failure is logged, as taskEnded's are.
-func endRoutineRun(ctx context.Context, store Store, t kernel.Task, final string) {
-	run, ok, err := store.RoutineRunOfTask(ctx, t.ID)
-	if err == nil && ok {
-		err = store.EndRoutineRun(ctx, run.Project, run.Routine, run.Run, final, run.Note, t.ID, t.IssueNumber, t.SpentEUR)
-	}
-	if err != nil {
-		log.Printf("task %s: the run of its routine: %v", t.ID, err)
 	}
 }
