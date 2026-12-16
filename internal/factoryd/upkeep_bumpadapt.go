@@ -108,7 +108,7 @@ func endsAdapt(t kernel.Task, c Case) bool {
 // request closed and the branch deleted, and main keeps the old version.
 // The case is withdrawn.
 func (r *upkeep) closeAdapt(ctx context.Context, t kernel.Task, c Case) (TripOutcome, error) {
-	if err := closeIssueAsFactory(ctx, r.store, r.forgejo, t, adaptEnded); err != nil {
+	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, t, adaptEnded); err != nil {
 		return TripOutcome{}, err
 	}
 	return TripOutcome{CaseID: c.ID, Rung: 3}, caseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an adapt card: no rung solved the stop, so the factory closed the card"))

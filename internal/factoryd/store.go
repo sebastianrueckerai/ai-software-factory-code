@@ -1158,7 +1158,7 @@ func InsertTask(ctx context.Context, db interface {
 		t.Objective, t.Repository, t.SHA, t.ReproBase, defaultKind(t.Kind), t.IssueNumber, t.Source, t.ReproCommand, created, GateIntake,
 		t.Author, t.AuthorWriter, t.Parent, t.Track, t.Process, t.PlanKey, t.AlertFingerprint, t.Rung, t.TrackOpen, t.PRNumber, t.ShipsRuling, ships, t.Image, t.CarryPR, t.RoadmapItem,
 		t.Usage.RaisedSessions, int64(t.Usage.RaisedTime/time.Second), t.CeilingEUR,
-		t.Why, t.Summary, t.BriefUnchecked, t.ChatFiled, t.ToolImage, t.PlanRevision, momentsJSON(t.Moments))
+		t.Why, t.Summary, t.BriefUnchecked, t.ChatFiled, t.ToolImage, t.PlanRevision, MomentsJSON(t.Moments))
 	if err != nil || t.RoadmapItem == 0 || refile == 0 {
 		return err
 	}
@@ -1226,7 +1226,7 @@ func (s *storeBase) ReportOf(ctx context.Context, parent, source string) (kernel
 // ordered by id, so a retried card's replacement sits in its place. The
 // plan's verdict, rounds and replan passes are its callers.
 func (s *storeBase) PlanCards(ctx context.Context, plan string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE parent_task = $1 AND source = $2 AND plan_key IS NOT NULL ORDER BY id`, plan, kernel.SourcePlan)
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE parent_task = $1 AND source = $2 AND plan_key IS NOT NULL ORDER BY id`, plan, kernel.SourcePlan)
 }
 
 // PlanDelivered says whether every card plan filed is delivered — done,
@@ -1239,7 +1239,7 @@ func (s *storeBase) PlanDelivered(ctx context.Context, plan string) (bool, kerne
 // approval, a successor that carries a plan card's key among them, the
 // cards a landed companion pin can wake.
 func (s *storeBase) HeldPlanCards(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND parent_task IS NOT NULL
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND parent_task IS NOT NULL
 		AND (source = $2 OR source = $3 AND plan_key IS NOT NULL) AND status = $4 AND gate = $5 ORDER BY id`,
 		repository, kernel.SourcePlan, kernel.SourceSuccessor, "waiting-human", GateApproval)
 }
@@ -1249,11 +1249,11 @@ func (s *storeBase) HeldPlanCards(ctx context.Context, repository string) ([]ker
 // not the schema, carries the name's uniqueness.
 func (s *storeBase) SetPlanName(ctx context.Context, id, name string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET plan_name = NULLIF($2, '') WHERE id = $1`, id, name)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 func (s *storeBase) OpenPlans(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
 		WHERE repository = $1 AND track = 'plan'
 			AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = tasks.id AND kind = 'plan_closed')
 		ORDER BY created_at, issue_number, id`, repository)
@@ -1287,14 +1287,14 @@ func (s *storeBase) SetTaskPlanRevision(ctx context.Context, id string, revision
 
 // SetTaskImage records the image digest task id's sandbox ran on and
 // the registries it reached, at each sandbox's start. setupNamespace is
-// its sole caller; oneRow answers ErrNotFound when the task has no row.
+// its sole caller; OneRow answers ErrNotFound when the task has no row.
 func (s *storeBase) SetTaskImage(ctx context.Context, id, digest string, egress []string) error {
 	b, err := json.Marshal(append([]string{}, egress...))
 	if err != nil {
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET image_digest = $2, image_egress = $3::jsonb WHERE id = $1`, id, digest, b)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // UpdatePlanCardBrief replaces a not-yet-started card's stored brief
@@ -1319,13 +1319,15 @@ func defaultKind(kind string) string {
 
 // heldEURSQL is the task row's holds, the calls in flight that the
 // gateway's caps and the floor count before the ledger settles them. It
-// binds to tasks by name: a query that selects taskColumns gives the
+// binds to tasks by name: a query that selects TaskColumns gives the
 // table no alias. The money the row carries is rounded to the micro-euro
 // in SQL, as the floor's read is (policy.readTaskFree), so every float sits
 // on the grid money compares at and the ask and the floor read one left.
 const heldEURSQL = "(SELECT round(COALESCE(sum(eur), 0), 6)::float8 FROM holds WHERE holds.task_id = tasks.id)"
 
-const taskColumns = `id, priority, required_capabilities, risk_class, round(budget_eur, 6)::float8, round(spent_eur, 6)::float8, ` + heldEURSQL + `, status,
+// TaskColumns are the tasks columns a task read selects, in scanTask's
+// order (QueryTasks).
+const TaskColumns = `id, priority, required_capabilities, risk_class, round(budget_eur, 6)::float8, round(spent_eur, 6)::float8, ` + heldEURSQL + `, status,
 	objective, repository, sha, COALESCE(repro_base, ''), kind, issue_number, source, pr_number, carry_pr,
 	agent_time_ns, attempts, extra_time_ns, retry_time_ns, extra_attempts, poster_attempts, last_uncounted, repro_command, proof_lines, raised_sessions, raised_time_s * 1000000000, COALESCE(ceiling_eur, 0)::float8, created_at, finished_at, gate, gate_since,
 	author, author_writer, agent_summary, COALESCE(parent_task, ''), model_alias, reverted_at, COALESCE(track, ''), COALESCE(process, ''), COALESCE(plan_key, ''), COALESCE(plan_name, ''),
@@ -1334,9 +1336,9 @@ const taskColumns = `id, priority, required_capabilities, risk_class, round(budg
 	image, image_digest, image_egress, COALESCE(roadmap_item, 0), queue_reason, queue_since, resumed_at, closing_final, closing_reason,
 	hold_at, hold_by, hold_reason, COALESCE(hold_release, ''), moments, agent_repro_command, agent_repro_in_test, agent_not_reproduced`
 
-// scanTask scans one taskColumns row into a Task: oneTask and the task
+// scanTask scans one TaskColumns row into a Task: oneTask and the task
 // lists scan through it here, the console's two reads in console_store.
-// The row must carry taskColumns' shape — COALESCE keeps the nullable
+// The row must carry TaskColumns' shape — COALESCE keeps the nullable
 // ends empty strings, and fromJSON's columns must unmarshal.
 func scanTask(scan func(dest ...any) error) (kernel.Task, error) {
 	var t kernel.Task
@@ -1390,7 +1392,7 @@ func scanTask(scan func(dest ...any) error) (kernel.Task, error) {
 // (a unique key) is what makes the one row the right one, and where it
 // does not (TaskByIssue) the tail's order picks it.
 func (s *storeBase) oneTask(ctx context.Context, where string, args ...any) (kernel.Task, bool, error) {
-	t, err := scanTask(s.db.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM tasks WHERE `+where, args...).Scan)
+	t, err := scanTask(s.db.QueryRowContext(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE `+where, args...).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return kernel.Task{}, false, nil
 	}
@@ -1496,7 +1498,7 @@ func (s *storeBase) TaskByPR(ctx context.Context, repository string, pr int64) (
 // index binds (repository, pr_number) to one row. The template update's
 // cardByPR and cardDue, and the intake's taskOfHead, read them.
 func (s *storeBase) TasksByPR(ctx context.Context, repository string, pr int64) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND pr_number = $2 ORDER BY created_at DESC, id DESC`, repository, pr)
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND pr_number = $2 ORDER BY created_at DESC, id DESC`, repository, pr)
 }
 
 // TasksByRuling lists repository's cards that cite design ruling ruling
@@ -1504,12 +1506,12 @@ func (s *storeBase) TasksByPR(ctx context.Context, repository string, pr int64) 
 // gate (design.go) unions their stated clauses over the ruling's screen
 // after; ships_ruling carries the ruling verbatim, empty for none.
 func (s *storeBase) TasksByRuling(ctx context.Context, repository, ruling string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 AND ships_ruling = $2 ORDER BY created_at, id`, repository, ruling)
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND ships_ruling = $2 ORDER BY created_at, id`, repository, ruling)
 }
 
 // TasksByParent is the tasks whose parent is task id, in any status.
 func (s *storeBase) TasksByParent(ctx context.Context, id string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE parent_task = $1 ORDER BY created_at, id`, id)
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE parent_task = $1 ORDER BY created_at, id`, id)
 }
 
 // InsertIntakeEvent inserts e; a whole-column retry answers id 0, no
@@ -1547,10 +1549,10 @@ func (s *storeBase) SetQuestionInfo(ctx context.Context, taskID string, commentI
 	return err
 }
 
-// askInfoSQL rewrites the info ($2) of card $1's newest ask of kind $3
+// AskInfoSQL rewrites the info ($2) of card $1's newest ask of kind $3
 // from source $4, the moments it names ($5) joining the row's. An info
 // that is the stored one writes nothing.
-const askInfoSQL = `UPDATE events SET detail = jsonb_set(detail, '{info}', to_jsonb($2::text)) ||
+const AskInfoSQL = `UPDATE events SET detail = jsonb_set(detail, '{info}', to_jsonb($2::text)) ||
 		CASE WHEN $5::jsonb IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('moments',
 			(SELECT jsonb_agg(DISTINCT m) FROM jsonb_array_elements(COALESCE(detail->'moments', '[]'::jsonb) || $5::jsonb) m)) END
 		WHERE id = (SELECT id FROM events WHERE task_id = $1 AND kind = $3 AND detail->>'source' = $4 ORDER BY id DESC LIMIT 1)
@@ -1560,7 +1562,7 @@ const askInfoSQL = `UPDATE events SET detail = jsonb_set(detail, '{info}', to_js
 // its own question_asked row, which the opened card reads, and
 // not a proposal's row beside it.
 func (s *storeBase) SetAskInfo(ctx context.Context, taskID, source, info string) error {
-	_, err := s.db.ExecContext(ctx, askInfoSQL, taskID, info, kernel.EventQuestionAsked, source, nil)
+	_, err := s.db.ExecContext(ctx, AskInfoSQL, taskID, info, kernel.EventQuestionAsked, source, nil)
 	return err
 }
 
@@ -1609,7 +1611,7 @@ func (s *storeBase) SetQuestionProposal(ctx context.Context, taskID string, case
 
 // ConfirmFactoryClose marks task's card-closed comment confirmed: the
 // comment's issue number rides comment_id, so one UPDATE can touch no
-// other row. The intake's healFactoryClose and the escalation's
+// other row. The intake's HealFactoryClose and the escalation's
 // factory-close answer call it; already-confirmed rows stay as they lie.
 func (s *storeBase) ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error {
 	_, err := s.db.ExecContext(ctx,
@@ -1629,11 +1631,11 @@ func (s *storeBase) ConfirmFactoryClose(ctx context.Context, taskID string, issu
 // no issue.
 func (s *storeBase) UnconfirmedFactoryCloses(ctx context.Context, olderThan time.Duration, limit int) ([]IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+intakeColumns+`
+		`SELECT `+IntakeColumns+`
 		 FROM intake_events WHERE kind = $1 AND confirmed_at IS NULL AND (comment_id = 0 OR created_at < now() - $2 * interval '1 second')
 		   AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = intake_events.task_id AND t.source = $4)
 		 ORDER BY id LIMIT $3`, IntakeFactoryClosed, olderThan.Seconds(), limit, kernel.SourceFreezeCard)
-	return scanIntakeEvents(rows, err)
+	return ScanIntakeEvents(rows, err)
 }
 
 // ReleaseHandover deletes the card's hand-over claim, the failed filing's,
@@ -1656,9 +1658,9 @@ func (s *storeBase) TouchedByPerson(ctx context.Context, taskID string, bots ...
 	return touched, err
 }
 
-// intakeColumns are the intake_events columns the reads select, in scan
+// IntakeColumns are the intake_events columns the reads select, in scan
 // order.
-const intakeColumns = `id, task_id, kind, author, body, created_at, delivery_id, comment_id, trusted, signalled, asked`
+const IntakeColumns = `id, task_id, kind, author, body, created_at, delivery_id, comment_id, trusted, signalled, asked`
 
 // IntakeEvents are task's intake rows in arrival order (id). The
 // runner's session guide and reconcile, the intake's own resolvers, the
@@ -1666,8 +1668,8 @@ const intakeColumns = `id, task_id, kind, author, body, created_at, delivery_id,
 // fed a session re-reads whole on a retry.
 func (s *storeBase) IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+intakeColumns+` FROM intake_events WHERE task_id = $1 ORDER BY id`, taskID)
-	return scanIntakeEvents(rows, err)
+		`SELECT `+IntakeColumns+` FROM intake_events WHERE task_id = $1 ORDER BY id`, taskID)
+	return ScanIntakeEvents(rows, err)
 }
 
 // UnaddressedChangeRequests are task's signalled change requests newer
@@ -1676,17 +1678,17 @@ func (s *storeBase) IntakeEvents(ctx context.Context, taskID string) ([]IntakeEv
 // a card no session has run on yet.
 func (s *storeBase) UnaddressedChangeRequests(ctx context.Context, taskID string) ([]IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+intakeColumns+`
+		`SELECT `+IntakeColumns+`
 		 FROM intake_events WHERE task_id = $1 AND signalled AND kind = ANY($2)
 		 AND created_at > COALESCE((SELECT max(created_at) FROM sessions WHERE task_id = $1), '-infinity')
 		 ORDER BY id`, taskID, changeRequestKinds)
-	return scanIntakeEvents(rows, err)
+	return ScanIntakeEvents(rows, err)
 }
 
-// scanIntakeEvents scans the rows of an intakeColumns read: the three
+// ScanIntakeEvents scans the rows of an IntakeColumns read: the three
 // intake-event reads here scan through it. The row must carry
-// intakeColumns' shape.
-func scanIntakeEvents(rows *sql.Rows, err error) ([]IntakeEvent, error) {
+// IntakeColumns' shape.
+func ScanIntakeEvents(rows *sql.Rows, err error) ([]IntakeEvent, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -1727,22 +1729,22 @@ func (s *storeBase) SetSignalled(ctx context.Context, id int64, signalled bool) 
 
 // SetTaskPR links pull request number to task id. OpenPullRequest, when
 // the poster opens the pull request, and RollCommit, when a hand-rolled
-// commit names its own, call it; oneRow answers ErrNotFound for an
+// commit names its own, call it; OneRow answers ErrNotFound for an
 // unknown task.
 func (s *storeBase) SetTaskPR(ctx context.Context, id string, number int64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET pr_number = $2 WHERE id = $1`, id, number)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // SetTaskUsage overwrites task id's usage counters with the snapshot u,
 // the workflow's own: the console's raises (RaisedSessions,
 // RaisedTime) and the proof lines it leaves as they stand. RunSession's
-// RecordUsage writes it. oneRow answers ErrNotFound for an unknown task.
+// RecordUsage writes it. OneRow answers ErrNotFound for an unknown task.
 func (s *storeBase) SetTaskUsage(ctx context.Context, id string, u kernel.TaskUsage) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_time_ns = $2, attempts = $3, extra_time_ns = $4, extra_attempts = $5, poster_attempts = $6,
 		last_uncounted = $7, retry_time_ns = $8 WHERE id = $1`,
 		id, int64(u.AgentTime), u.Attempts, int64(u.ExtraTime), u.ExtraAttempts, u.PosterAttempts, u.LastUncounted, int64(u.RetryTime))
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // ResetTaskUsage zeroes every usage counter of task id and the console's
@@ -1751,14 +1753,14 @@ func (s *storeBase) SetTaskUsage(ctx context.Context, id string, u kernel.TaskUs
 func (s *storeBase) ResetTaskUsage(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_time_ns = 0, attempts = 0, extra_time_ns = 0, extra_attempts = 0, poster_attempts = 0,
 		last_uncounted = false, retry_time_ns = 0, proof_lines = 0, raised_sessions = 0, raised_time_s = 0 WHERE id = $1`, id)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // SetTaskProofLines sets task id's proof lines (TaskUsage.ProofLines).
-// oneRow answers ErrNotFound for an unknown task.
+// OneRow answers ErrNotFound for an unknown task.
 func (s *storeBase) SetTaskProofLines(ctx context.Context, id string, lines int) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET proof_lines = $2 WHERE id = $1`, id, lines)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // SwitchToPlan moves a still-startable direct card (not of a plan, nor
@@ -1782,11 +1784,11 @@ func (s *storeBase) SwitchToPlan(ctx context.Context, id string, capabilities []
 
 // SetTaskSHA records the working tree head the session builds on.
 // startRef, at a session's start, and RollCommit, when a hand-rolled
-// commit names its own, call it; oneRow answers ErrNotFound for an
+// commit names its own, call it; OneRow answers ErrNotFound for an
 // unknown task.
 func (s *storeBase) SetTaskSHA(ctx context.Context, id, sha string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET sha = $2 WHERE id = $1`, id, sha)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // CapRefusal is the card's newest cap refusal since since — a month,
@@ -1946,32 +1948,32 @@ func (s *storeBase) SetTaskModelAlias(ctx context.Context, id, alias string) err
 
 // SetAgentSummary sets the summary the session's end leaves on the
 // card. RunSession's end, the report session's end and the roller's
-// file write it; oneRow answers ErrNotFound for an unknown task.
+// file write it; OneRow answers ErrNotFound for an unknown task.
 func (s *storeBase) SetAgentSummary(ctx context.Context, id, summary string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_summary = $2 WHERE id = $1`, id, summary)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 func (s *storeBase) SetAgentRepro(ctx context.Context, id string, repro answers.ReproAnswer) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_repro_command = $2, agent_repro_in_test = $3, agent_not_reproduced = $4 WHERE id = $1`,
 		id, repro.Command, repro.InTest, repro.NotReproduced)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // SetBrief stores task id's why line, summary and unchecked mark. The
-// console's card edit is its sole caller; oneRow answers ErrNotFound for
+// console's card edit is its sole caller; OneRow answers ErrNotFound for
 // an unknown task.
 func (s *storeBase) SetBrief(ctx context.Context, id, why, summary string, unchecked bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET why = $2, summary = $3, brief_unchecked = $4 WHERE id = $1`, id, why, summary, unchecked)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // SetObjective replaces task id's objective, which the next session's
 // brief reads. putOnToolCard (a tool-park card's objective) and the
-// console's card edit call it; oneRow answers ErrNotFound.
+// console's card edit call it; OneRow answers ErrNotFound.
 func (s *storeBase) SetObjective(ctx context.Context, id, objective string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET objective = $2 WHERE id = $1`, id, objective)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // RaiseTaskBudget raises task id's budget_eur by eur in one transaction
@@ -2020,7 +2022,7 @@ func (s *storeBase) commitRows(ctx context.Context, write func(tx *sql.Tx) ([]ke
 		return err
 	}
 	for _, e := range rows {
-		s.publish(e)
+		s.Publish(e)
 	}
 	return nil
 }
@@ -2069,7 +2071,7 @@ func (s *storeBase) fundCard(ctx context.Context, tx *sql.Tx, id string, eur, ce
 	maps.Copy(detail, e.Detail)
 	detail["from_eur"], detail["to_eur"], detail["amount_eur"] = from, to, eur
 	e.Detail = detail
-	if stored, _, err = s.insertEvent(ctx, tx, e); err != nil {
+	if stored, _, err = s.InsertEventTx(ctx, tx, e); err != nil {
 		return 0, 0, kernel.Event{}, err
 	}
 	return from, to, stored, nil
@@ -2103,7 +2105,7 @@ func (s *storeBase) extendCard(ctx context.Context, tx *sql.Tx, id string, d pol
 	detail["sessions"], detail["agent_time_s"] = d.Sessions, seconds
 	detail["amount_eur"], detail["from_eur"], detail["to_eur"] = d.EUR, from, to
 	e.Detail = detail
-	if stored, _, err = s.insertEvent(ctx, tx, e); err != nil {
+	if stored, _, err = s.InsertEventTx(ctx, tx, e); err != nil {
 		return 0, 0, kernel.Event{}, err
 	}
 	return from, to, stored, nil
@@ -2132,7 +2134,7 @@ func (s *storeBase) raiseCeiling(ctx context.Context, tx *sql.Tx, taskID string,
 	maps.Copy(detail, e.Detail)
 	detail["ceiling_eur"], detail["amount_eur"], detail["from_eur"], detail["to_eur"] = ceiling, 0.0, budget, budget
 	e.TaskID, e.Kind, e.Detail = taskID, kernel.EventCardFunded, detail
-	stored, _, err = s.insertEvent(ctx, tx, e)
+	stored, _, err = s.InsertEventTx(ctx, tx, e)
 	return stored, err
 }
 
@@ -2265,7 +2267,7 @@ func cardDrawn(ctx context.Context, q rowQuerier, taskID string) (policy.Draw, e
 // Accents or nothing, checked before the write.
 func (s *storeBase) SetTaskAccent(ctx context.Context, id, accent string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET accent = NULLIF($2, '') WHERE id = $1`, id, accent)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // CreateHumanCard stores human card t and its ask's question_asked row in
@@ -2292,7 +2294,7 @@ func (s *storeBase) CreateHumanCard(ctx context.Context, t kernel.Task, ask Huma
 	switch {
 	case have:
 		moved := false
-		if status, moved, err = changeStatusOn(ctx, tx, `kind = 'human', status = $2, gate = '', gate_since = NULL, track = NULL, process = NULL,
+		if status, moved, err = ChangeStatusOn(ctx, tx, `kind = 'human', status = $2, gate = '', gate_since = NULL, track = NULL, process = NULL,
 			hold_at = NULL, hold_by = '', hold_reason = '', hold_release = NULL`,
 			`id = $1 AND kind = 'agent' AND status = 'queued'`, t.ID, t.Status); err != nil {
 			return kernel.Task{}, false, err
@@ -2319,7 +2321,7 @@ func (s *storeBase) CreateHumanCard(ctx context.Context, t kernel.Task, ask Huma
 			return kernel.Task{}, false, err
 		}
 	}
-	row, inserted, err := s.insertEvent(ctx, tx, ask.Event(t))
+	row, inserted, err := s.InsertEventTx(ctx, tx, ask.Event(t))
 	if err != nil {
 		return kernel.Task{}, false, err
 	}
@@ -2327,9 +2329,9 @@ func (s *storeBase) CreateHumanCard(ctx context.Context, t kernel.Task, ask Huma
 		return kernel.Task{}, false, err
 	}
 	if inserted {
-		s.publish(row)
+		s.Publish(row)
 	}
-	s.recordStatus(ctx, status)
+	s.RecordStatus(ctx, status)
 	return t, true, nil
 }
 
@@ -2375,14 +2377,14 @@ func (s *storeBase) Ping(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }
 
-// transitionSet and transitionWhere are TransitionTask's update: $1 the
+// TransitionSet and TransitionWhere are TransitionTask's update: $1 the
 // task, $2 the status it moves to, $3 the statuses it may move from. A
 // card that moves back from a final status (a reopen) is unfinished and
 // unsettled again, and any move ends a wait to resume: the card is no
 // resumed waiter, and its reason and time go with the wait. A card that
 // ends takes its hold with it.
 const (
-	transitionSet = `status = $2,
+	TransitionSet = `status = $2,
 		 finished_at = CASE WHEN $2 IN ('done', 'failed', 'closed', 'merged') THEN now() ELSE NULL END,
 		 hold_at = CASE WHEN $2 IN ('done', 'failed', 'closed') THEN NULL ELSE hold_at END,
 		 hold_by = CASE WHEN $2 IN ('done', 'failed', 'closed') THEN '' ELSE hold_by END,
@@ -2394,7 +2396,7 @@ const (
 		 queue_reason = CASE WHEN resumed_at IS NOT NULL THEN '' ELSE queue_reason END,
 		 queue_since = CASE WHEN resumed_at IS NOT NULL THEN NULL ELSE queue_since END,
 		 resumed_at = NULL`
-	transitionWhere = `id = $1 AND status = ANY($3)`
+	TransitionWhere = `id = $1 AND status = ANY($3)`
 )
 
 // TransitionTask moves task id from one of from to to, and answers
@@ -2406,7 +2408,7 @@ func (s *storeBase) TransitionTask(ctx context.Context, id string, from []string
 	if to == "closed" {
 		return fmt.Errorf("task %s: a card ends closed through EndClosed, which stores why it closed", id)
 	}
-	changed, err := s.changeStatus(ctx, transitionSet, transitionWhere, id, to, from)
+	changed, err := s.changeStatus(ctx, TransitionSet, TransitionWhere, id, to, from)
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
@@ -2419,7 +2421,7 @@ func (s *storeBase) TransitionTask(ctx context.Context, id string, from []string
 // EndClosed moves task id from one of from to closed, as TransitionTask
 // moves it, and stores reason, why it closed, as its closing reason.
 func (s *storeBase) EndClosed(ctx context.Context, id string, from []string, reason string) error {
-	changed, err := s.changeStatus(ctx, transitionSet+`, closing_reason = $4`, transitionWhere, id, "closed", from, reason)
+	changed, err := s.changeStatus(ctx, TransitionSet+`, closing_reason = $4`, TransitionWhere, id, "closed", from, reason)
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
@@ -2432,7 +2434,7 @@ func (s *storeBase) EndClosed(ctx context.Context, id string, from []string, rea
 // CloseTask moves task id from one of from to closing, as TransitionTask
 // does, and stores final and reason with the move.
 func (s *storeBase) CloseTask(ctx context.Context, id string, from []string, final, reason string) error {
-	changed, err := s.changeStatus(ctx, transitionSet+`, closing_final = $4, closing_reason = $5`, transitionWhere, id, "closing", from, final, reason)
+	changed, err := s.changeStatus(ctx, TransitionSet+`, closing_final = $4, closing_reason = $5`, TransitionWhere, id, "closing", from, final, reason)
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
@@ -2520,7 +2522,7 @@ func (s *storeBase) EndCardHold(ctx context.Context, id, release string) (bool, 
 }
 
 func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE hold_release = $1 AND hold_at IS NOT NULL AND status <> ALL($2) ORDER BY id`, release, FinalStatuses)
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE hold_release = $1 AND hold_at IS NOT NULL AND status <> ALL($2) ORDER BY id`, release, FinalStatuses)
 }
 
 // SetResumeWait is the store's: a parked card, or one already waiting to
@@ -2536,7 +2538,7 @@ func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, now ti
 // ResumeWaiters lists repository's bound cards waiting queued to resume,
 // the oldest resumption first; repository "" lists every project's.
 func (s *storeBase) ResumeWaiters(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+`
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+`
 		FROM tasks WHERE ($1 = '' OR repository = $1) AND `+boundCards+` AND status = 'queued' AND resumed_at IS NOT NULL
 		ORDER BY resumed_at, id`, repository) // #nosec G202 -- boundCards is built from constants
 }
@@ -2581,7 +2583,7 @@ func (s *storeBase) CountAdmitted(ctx context.Context, repository string) (int, 
 }
 
 func (s *storeBase) SlotHolders(ctx context.Context) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL+` ORDER BY created_at, id`, "", GateApproval) // #nosec G202 -- the columns and holdsSlotSQL are built from constants
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL+` ORDER BY created_at, id`, "", GateApproval) // #nosec G202 -- the columns and holdsSlotSQL are built from constants
 }
 
 // holdsSlotSQL is HoldsSlot as a condition, with the approval gate as $2.
@@ -2597,7 +2599,7 @@ var holdsSlotSQL = slotCards + `
 // last), waits for its issue: it holds no slot. pullQueued, the bound's
 // admission pass, is its sole caller.
 func (s *storeBase) ListQueuedByRepository(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+`
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+`
 		FROM tasks WHERE repository = $1 AND `+boundCards+` AND status = 'queued' AND issue_number > 0 AND resumed_at IS NULL
 		ORDER BY created_at, issue_number, id`, repository) // #nosec G202 -- boundCards is built from constants
 }
@@ -2607,17 +2609,17 @@ func (s *storeBase) ListQueuedByRepository(ctx context.Context, repository strin
 // carries it; no row matched answers false. TransitionTask, MarkStarted, SetGate and
 // the heal's lane moves call it; a no-change update records nothing, a failed record never fails it.
 func (s *storeBase) changeStatus(ctx context.Context, set, where string, args ...any) (bool, error) {
-	events, changed, err := changeStatusOn(ctx, s.db, set, where, args...)
-	s.recordStatus(ctx, events)
+	events, changed, err := ChangeStatusOn(ctx, s.db, set, where, args...)
+	s.RecordStatus(ctx, events)
 	return changed, err
 }
 
-// changeStatusOn is changeStatus's update on q, a transaction or the
+// ChangeStatusOn is changeStatus's update on q, a transaction or the
 // pool; intake_alerts.go's escalation close runs it in one. It answers the
 // events to record, the status move unless the update changed neither
 // status nor gate, and the end of a hold the move took with it, to a
 // final status or to the human lane; and whether where matched a row.
-func changeStatusOn(ctx context.Context, q rowQuerier, set, where string, args ...any) ([]kernel.Event, bool, error) {
+func ChangeStatusOn(ctx context.Context, q rowQuerier, set, where string, args ...any) ([]kernel.Event, bool, error) {
 	e := kernel.Event{Kind: kernel.EventTaskStatus, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd}
 	var status, gate, wasStatus, wasGate, wasHold string
 	var holdEnded bool
@@ -2643,9 +2645,9 @@ func changeStatusOn(ctx context.Context, q rowQuerier, set, where string, args .
 	return out, true, nil
 }
 
-// recordStatus writes changeStatusOn's events through Record. A failed
+// RecordStatus writes ChangeStatusOn's events through Record. A failed
 // write is logged, never returned: the status change stands.
-func (s *storeBase) recordStatus(ctx context.Context, events []kernel.Event) {
+func (s *storeBase) RecordStatus(ctx context.Context, events []kernel.Event) {
 	for _, e := range events {
 		if _, err := s.Record(ctx, e); err != nil {
 			log.Printf("task %s: event %s: %v", e.TaskID, e.Kind, err)
@@ -2658,14 +2660,14 @@ func (s *storeBase) recordStatus(ctx context.Context, events []kernel.Event) {
 // close pass, the merge queue's review and the answer path's
 // waiting-human scan read it.
 func (s *storeBase) ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE status = $1 ORDER BY priority DESC, id`, status)
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE status = $1 ORDER BY priority DESC, id`, status)
 }
 
-// tasks runs query — which selects taskColumns — and scans its rows:
+// QueryTasks runs query — which selects TaskColumns — and scans its rows:
 // every task-list read here and in the other store files (revert,
 // release, project, mirror, chainpoll, toolpark) goes through it. No
 // rows answer nil, not an empty slice.
-func (s *storeBase) tasks(ctx context.Context, query string, args ...any) ([]kernel.Task, error) {
+func (s *storeBase) QueryTasks(ctx context.Context, query string, args ...any) ([]kernel.Task, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -2821,10 +2823,10 @@ func spendFromLedger(ctx context.Context, tx *sql.Tx, id string) error {
 	return err
 }
 
-// oneRow turns an UPDATE's result into ErrNotFound when no row changed:
+// OneRow turns an UPDATE's result into ErrNotFound when no row changed:
 // the single-row writers here and in the other store files call it.
 // A statement that matched no row is the only failure it adds.
-func oneRow(res sql.Result, err error, what string) error {
+func OneRow(res sql.Result, err error, what string) error {
 	if err != nil {
 		return err
 	}
@@ -2926,7 +2928,7 @@ func (s *storeBase) RecentSessions(ctx context.Context, taskID string, before ti
 
 // UpdateSession overwrites session id's findings and restart state with
 // the recorder's snapshot. SessionRecorder's Snapshot is its sole
-// caller; oneRow answers ErrNotFound when the session has no row.
+// caller; OneRow answers ErrNotFound when the session has no row.
 func (s *storeBase) UpdateSession(ctx context.Context, id string, findings []string, restartState []byte) error {
 	fb, err := toJSON(findings)
 	if err != nil {
@@ -2935,15 +2937,15 @@ func (s *storeBase) UpdateSession(ctx context.Context, id string, findings []str
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE sessions SET findings = $2::jsonb, restart_state = $3::jsonb WHERE id = $1`,
 		id, fb, restartState)
-	return oneRow(res, err, "session "+id)
+	return OneRow(res, err, "session "+id)
 }
 
 // SetTaskRisk records the risk class GatePolicy gave the task's pull
-// request; GatePolicy itself is the sole caller. oneRow answers
+// request; GatePolicy itself is the sole caller. OneRow answers
 // ErrNotFound when the task has no row.
 func (s *storeBase) SetTaskRisk(ctx context.Context, id, class string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET risk_class = $2 WHERE id = $1`, id, class)
-	return oneRow(res, err, "task "+id)
+	return OneRow(res, err, "task "+id)
 }
 
 // SetTaskMergeCommit records the commit the merge made on the base; the first write
@@ -3239,5 +3241,5 @@ func (s *storeBase) OverHoldCall(ctx context.Context, taskID string, since time.
 	return &c, nil
 }
 
-// sourceFaceSQL writes face $2 with its moments $4 on card $1 of source $3.
-const sourceFaceSQL = `UPDATE tasks SET objective = $2, moments = $4::jsonb WHERE id = $1 AND source = $3`
+// SourceFaceSQL writes face $2 with its moments $4 on card $1 of source $3.
+const SourceFaceSQL = `UPDATE tasks SET objective = $2, moments = $4::jsonb WHERE id = $1 AND source = $3`

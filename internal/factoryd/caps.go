@@ -187,8 +187,8 @@ func (m MonthSpend) whole() float64 {
 	return m.AllEUR
 }
 
-// outerGuardRefused reports whether refusal is LiteLLM's outer guard firing
+// OuterGuardRefused reports whether refusal is LiteLLM's outer guard firing
 // while the ledger eur is below the cap limit.
-func outerGuardRefused(refusal string, eur, limit float64) bool {
+func OuterGuardRefused(refusal string, eur, limit float64) bool {
 	return strings.HasPrefix(refusal, gateway.ProxyBudgetRefusal) && eur < limit
 }

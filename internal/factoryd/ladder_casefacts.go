@@ -284,8 +284,8 @@ type DrawFacts struct {
 // reads: what the card has left less the gate reserve held for its gates.
 func (f CaseFacts) SessionLeft() float64 { return policy.SessionHeadroom(f.LeftEUR, f.ReserveEUR) }
 
-// capWaitKinds are the case kinds of the cap waits, by the cap's decision.
-var capWaitKinds = map[string]CaseKind{policy.RefusedDayCap: CaseDayCap, policy.RefusedMonthCap: CaseMonthCap, policy.RefusedProjectCap: CaseProjectCap}
+// CapWaitKinds are the case kinds of the cap waits, by the cap's decision.
+var CapWaitKinds = map[string]CaseKind{policy.RefusedDayCap: CaseDayCap, policy.RefusedMonthCap: CaseMonthCap, policy.RefusedProjectCap: CaseProjectCap}
 
 // agentTime is f's agent-time cap, what is left of it and what a session
 // needs to start.
@@ -319,7 +319,7 @@ func (f CaseFacts) noSession(refund, waiting bool) (asked CaseKind, read bool) {
 	case !f.Planner && slices.Contains(f.Partial, "floor"):
 		return "", false
 	case !f.Planner && !waiting && f.CapDecision != "":
-		return capWaitKinds[f.CapDecision], true
+		return CapWaitKinds[f.CapDecision], true
 	case !f.Planner && f.unfunded():
 		return CaseBudgetFloor, true
 	case refund:
@@ -1141,9 +1141,9 @@ func (r *ladder) runGone(ctx context.Context, t kernel.Task) bool {
 	return !alive
 }
 
-// minutesWord says a duration in whole minutes, as a card's reader counts
+// MinutesWord says a duration in whole minutes, as a card's reader counts
 // agent time: whole hours in hours, and one under a minute in seconds.
-func minutesWord(d time.Duration) string {
+func MinutesWord(d time.Duration) string {
 	if d < time.Minute {
 		return textutil.Plural(int(d.Round(time.Second)/time.Second), "second", "seconds")
 	}
@@ -1174,7 +1174,7 @@ func fundFor(need, left float64) float64 {
 func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMark, read bool) (card, none string, err error) {
 	if t.Source == kernel.SourceFreezeCard {
 		if !FreezeCardHolds(t) {
-			return "", freezeEnded(t), nil
+			return "", FreezeEnded(t), nil
 		}
 		return t.ID, "", nil
 	}
@@ -1189,19 +1189,19 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 	case refused.backoff() <= ladderBackoffMax:
 		when := "by itself"
 		if due.After(now) {
-			when += " at " + stamp(due)
+			when += " at " + Stamp(due)
 		}
 		return "", fmt.Sprintf("no provider freeze holds the card: its newest provider refusal named no reset beyond the ladder's longest backoff of %s, so its next session starts %s, and retry ends no freeze there",
-			minutesWord(ladderBackoffMax), when), nil
+			MinutesWord(ladderBackoffMax), when), nil
 	case !now.Before(due):
-		return "", fmt.Sprintf("no provider freeze holds the card any more: the reset %s its provider limit named passed, so its next session starts by itself, and retry has no freeze to end", stamp(due)), nil
+		return "", fmt.Sprintf("no provider freeze holds the card any more: the reset %s its provider limit named passed, so its next session starts by itself, and retry has no freeze to end", Stamp(due)), nil
 	}
 	v := r.cfg.Policy()
 	class, _ := v.Document.ProviderLimitOf(t.RequiredCapabilities)
 	if class == "" {
 		return "", "", nil
 	}
-	cards, err := openFreezeCards(ctx, r.store, class)
+	cards, err := OpenFreezeCards(ctx, r.store, class)
 	if err != nil {
 		return "", "", err
 	}
@@ -1216,8 +1216,8 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 	case len(holding) > 0:
 		return ownFirst(holding).ID, "", nil
 	case len(cards) > 0:
-		return "", freezeEnded(ownFirst(cards)), nil
+		return "", FreezeEnded(ownFirst(cards)), nil
 	}
 	return "", fmt.Sprintf("the card waits to the provider limit's reset %s, and no freeze card of the %s class stands open to end the freeze sooner: the card starts by itself at the reset",
-		stamp(due), class), nil
+		Stamp(due), class), nil
 }

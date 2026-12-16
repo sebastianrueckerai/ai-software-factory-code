@@ -738,7 +738,7 @@ func (in *Intake) ResyncIssues(ctx context.Context) error {
 }
 
 // HealFactoryCloses finishes the closes factoryd recorded and did not
-// confirm (closeIssueAsFactory failed between the record and the close):
+// confirm (CloseIssueAsFactory failed between the record and the close):
 // each unconfirmed record of an issue older than two minutes, the wait for
 // Forgejo's webhook of the close, and each of a card with no issue at the
 // next pass, 50 a pass. A record
@@ -748,13 +748,13 @@ func (in *Intake) ResyncIssues(ctx context.Context) error {
 // record waits for the next pass. A freeze card's close is not listed:
 // its watcher finishes it in its own pass (FreezeCard.closeOwed).
 func (in *Intake) HealFactoryCloses(ctx context.Context) error {
-	rows, err := in.Store.UnconfirmedFactoryCloses(ctx, closeHealAge, 50)
+	rows, err := in.Store.UnconfirmedFactoryCloses(ctx, CloseHealAge, 50)
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, row := range rows {
-		heal := func() error { return healFactoryClose(ctx, in.Store, in.Forgejo, row, forgejoTerminal) }
+		heal := func() error { return HealFactoryClose(ctx, in.Store, in.Forgejo, row, forgejoTerminal) }
 		if row.CommentID == 0 {
 			heal = func() error { return in.healIssuelessClose(ctx, row) }
 		}
@@ -777,7 +777,7 @@ func (in *Intake) healIssuelessClose(ctx context.Context, row IntakeEvent) error
 	switch {
 	case !ok:
 	case t.Kind == "human" && t.IssueNumber != 0:
-		err = closeIssueAsFactory(ctx, in.Store, in.Forgejo, t, row.Body)
+		err = CloseIssueAsFactory(ctx, in.Store, in.Forgejo, t, row.Body)
 	case t.Kind == "human":
 		err = in.finishHumanTask(ctx, t, "done", "", in.BotUser, nil)
 	}
@@ -787,17 +787,17 @@ func (in *Intake) healIssuelessClose(ctx context.Context, row IntakeEvent) error
 	return in.Store.ConfirmFactoryClose(ctx, row.TaskID, 0)
 }
 
-// closeHealAge is how long a recorded close stays unconfirmed before a
+// CloseHealAge is how long a recorded close stays unconfirmed before a
 // pass finishes it: the call that recorded it is over by then.
-const closeHealAge = 2 * time.Minute
+const CloseHealAge = 2 * time.Minute
 
-// healFactoryClose finishes the close row records: it closes the issue
+// HealFactoryClose finishes the close row records: it closes the issue
 // where Forgejo reads it open, with the recorded comment
-// (closeIssueAsFactory), and confirms the record. A Forgejo answer that
+// (CloseIssueAsFactory), and confirms the record. A Forgejo answer that
 // settles is logged and the record confirmed, as no call changes it; any
 // other error is returned and the record stays for the next pass.
-func healFactoryClose(ctx context.Context, store interface {
-	taskReader
+func HealFactoryClose(ctx context.Context, store interface {
+	TaskReader
 	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
 	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
@@ -812,15 +812,15 @@ func healFactoryClose(ctx context.Context, store interface {
 	t.IssueNumber = row.CommentID
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		log.Printf("heal pass: task %s: issue #%d closes nowhere, the close is settled: %s", t.ID, row.CommentID, maskedErr(err))
+		log.Printf("heal pass: task %s: issue #%d closes nowhere, the close is settled: %s", t.ID, row.CommentID, MaskedErr(err))
 		return store.ConfirmFactoryClose(ctx, t.ID, row.CommentID)
 	}
 	closed, err := forgejo.IssueClosed(ctx, repo.Owner, repo.Name, row.CommentID)
 	if err == nil && !closed {
-		err = closeIssueAsFactory(ctx, store, forgejo, t, row.Body)
+		err = CloseIssueAsFactory(ctx, store, forgejo, t, row.Body)
 	}
 	if err != nil && settles(err) {
-		log.Printf("heal pass: task %s: Forgejo refuses to close issue #%d, the close is settled: %s", t.ID, row.CommentID, maskedErr(err))
+		log.Printf("heal pass: task %s: Forgejo refuses to close issue #%d, the close is settled: %s", t.ID, row.CommentID, MaskedErr(err))
 		return store.ConfirmFactoryClose(ctx, t.ID, row.CommentID)
 	}
 	if err != nil {
@@ -1043,7 +1043,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		}
 	}
 	log.Printf("%s: issue #%d on %s by %s: %s task %s", via, issue.Index, repo, poster, track, task.ID)
-	in.Timeline.recordEvent(ctx, task.ID, kernel.EventCardCreated, map[string]any{"by": poster, "issue": issue.Index, "track": track, "budget_eur": task.BudgetEUR})
+	in.Timeline.RecordEvent(ctx, task.ID, kernel.EventCardCreated, map[string]any{"by": poster, "issue": issue.Index, "track": track, "budget_eur": task.BudgetEUR})
 	forge.MirrorTaskState(ctx, in.Forgejo, task, task.Status)
 	if task.Status == "queued" {
 		return in.Workflows.Start(ctx, task.ID)
@@ -1139,7 +1139,7 @@ func FileTask(ctx context.Context, store interface {
 // A card of t's id that stands already refuses the filing by name, and the
 // issue filed or taken on for it is closed with a comment naming that card.
 // The card takes the ask's moments its objective names.
-func FileHumanCard(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, ask HumanAsk) (kernel.Task, forge.IssueRef, error) {
+func FileHumanCard(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, b BriefText, labels []string, t kernel.Task, ask HumanAsk) (kernel.Task, forge.IssueRef, error) {
 	t.Kind, t.Status = "human", HumanCardStatus(t.Source)
 	for _, m := range ask.Q.Moments {
 		t.Moments.Say(m.At, m.Layout)
@@ -1171,7 +1171,7 @@ func FileHumanCard(ctx context.Context, store humanCardStore, forgejo *forge.For
 // strandedIssue is the number of the bot's open issue of title on repo
 // that no task row holds, 0 for none. An issue a task holds is that
 // card's, such as an earlier routine run's still open.
-func strandedIssue(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, title string) (int64, error) {
+func strandedIssue(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, title string) (int64, error) {
 	open, more, err := forgejo.SearchOpenIssues(ctx, repo.Owner, repo.Name, title)
 	if err != nil {
 		return 0, fmt.Errorf("search %s's open issues for a stranded one titled %q: %w; the card is not filed, so file it again", repo, title, err)
@@ -1285,7 +1285,7 @@ func FileAgentTask(ctx context.Context, store interface {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
 	if !IsUnbound(t) {
-		tl.recordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "track": t.Track, "budget_eur": t.BudgetEUR})
+		tl.RecordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "track": t.Track, "budget_eur": t.BudgetEUR})
 	}
 	if err := workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start workflow: %v", t.ID, err)
@@ -1305,7 +1305,7 @@ func FileAgentTask(ctx context.Context, store interface {
 // It runs no session, and its budget is its model gates': budget's task
 // default, at most p's card maximum and the task maximum (CardBudget).
 // On a project without agents no workflow runs: the card is a human card
-// through fileHumanTask, linked to the pull request, whose question asks a
+// through FileHumanTask, linked to the pull request, whose question asks a
 // human to merge it or close it, on the card or in Forgejo, and names
 // refusal, why factoryd did not merge it itself ("" where it never does).
 func FileFactoryPRTask(ctx context.Context, store interface {
@@ -1320,7 +1320,7 @@ func FileFactoryPRTask(ctx context.Context, store interface {
 	if p.Agents == policy.AgentsNone {
 		t.Kind, t.RiskClass, t.Author = "human", "standard", cmp.Or(t.Author, forgejo.BotUser)
 		url := fmt.Sprintf("%s/%s/pulls/%d", forgejo.PublicURL, p.Repository, prNumber)
-		t, number, err := fileHumanTask(ctx, store, forgejo, tl, p.Repo(), FactoryPRQuestion(b, prNumber, url, refusal), labels, t, "")
+		t, number, err := FileHumanTask(ctx, store, forgejo, tl, p.Repo(), FactoryPRQuestion(b, prNumber, url, refusal), labels, t, "")
 		return t, forge.IssueRef{Number: number}, err
 	}
 	t.BudgetEUR = policy.CardBudget(budget, p.Budget, policy.TrackDirect, 0)
@@ -1458,7 +1458,7 @@ func closeCounts(ctx context.Context, store interface {
 	switch {
 	case err != nil:
 		return false, err
-	case botCloseRecorded(events, t):
+	case BotCloseRecorded(events, t):
 		return true, nil
 	}
 	log.Printf("issue #%d on %s closed by %s, which factoryd did not record as its own: task %s left as it is", t.IssueNumber, t.Repository, closer, t.ID)
@@ -1505,7 +1505,7 @@ func (in *Intake) decide(ctx context.Context, taskID, kind, author string, numbe
 // stores why (endClosed). A SigNoz alert's gets its verdict from the
 // close: noise when the issue carries LabelNoise, else real.
 func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why, closer string, settle *kernel.Event) error {
-	if !slices.Contains(humanCardWaits, t.Status) {
+	if !slices.Contains(HumanCardWaits, t.Status) {
 		return nil
 	}
 	if t.Source == kernel.SourceAlert {
@@ -1529,9 +1529,9 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 	}
 	var err error
 	if final == "closed" {
-		err = endClosed(ctx, in.Store, t.ID, humanCardWaits, why, closer, in.BotUser)
+		err = endClosed(ctx, in.Store, t.ID, HumanCardWaits, why, closer, in.BotUser)
 	} else {
-		err = in.Store.TransitionTask(ctx, t.ID, humanCardWaits, final)
+		err = in.Store.TransitionTask(ctx, t.ID, HumanCardWaits, final)
 	}
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
@@ -1541,7 +1541,7 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 	if settle != nil {
 		in.Timeline.RecordRow(ctx, t.ID, settle.Kind, settle.Actor, settle.Via, settle.Detail)
 	}
-	countHumanEnd(ctx, in.Metrics, in.Store, t, final)
+	CountHumanEnd(ctx, in.Metrics, in.Store, t, final)
 	forge.MirrorTaskState(ctx, in.Forgejo, t, final)
 	taskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, final, why)
 	return nil
@@ -1590,14 +1590,14 @@ func (in *Intake) WithdrawPRCard(ctx context.Context, t kernel.Task, pr int64, w
 
 // endPRCard ends human card t, its pull request merged or closed, as final
 // for why, settle settling its ask. factoryd closes the card's issue first
-// (closeIssueAsFactory: the recorded close's comment posted where it is
+// (CloseIssueAsFactory: the recorded close's comment posted where it is
 // missing): a close that fails leaves the card waiting, and a redelivery
 // or the heal pass ends it again.
 func (in *Intake) endPRCard(ctx context.Context, t kernel.Task, final, why string, settle *kernel.Event) error {
-	if !slices.Contains(humanCardWaits, t.Status) {
+	if !slices.Contains(HumanCardWaits, t.Status) {
 		return nil
 	}
-	if err := closeIssueAsFactory(ctx, in.Store, in.Forgejo, t, textutil.Capitalize(why)+". This card ends with it."); err != nil {
+	if err := CloseIssueAsFactory(ctx, in.Store, in.Forgejo, t, textutil.Capitalize(why)+". This card ends with it."); err != nil {
 		return err
 	}
 	return in.finishHumanTask(ctx, t, final, why, settle.Actor, settle)
@@ -1715,7 +1715,7 @@ func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) 
 	if err := in.Store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: withdraw the merge approval on a moved head: %v", taskID, err)
 	}
-	in.Timeline.recordEvent(ctx, taskID, stepMergeMovedHead, map[string]any{"pr": p.PullRequest.Index, "head": p.PullRequest.Head.SHA, "note": note})
+	in.Timeline.RecordEvent(ctx, taskID, stepMergeMovedHead, map[string]any{"pr": p.PullRequest.Index, "head": p.PullRequest.Head.SHA, "note": note})
 }
 
 // humanMerged records the event pull_request_merged of task taskID's pull
@@ -1723,7 +1723,7 @@ func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) 
 // Merge's.
 func (in *Intake) humanMerged(ctx context.Context, taskID, by string, pr int64, head string) {
 	if by != MergeUser {
-		in.Timeline.recordEvent(ctx, taskID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": by, "head": head})
+		in.Timeline.RecordEvent(ctx, taskID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": by, "head": head})
 	}
 }
 
@@ -2101,7 +2101,7 @@ func (in *Intake) Resync(ctx context.Context, t kernel.Task) error {
 	if t.Kind == "human" {
 		if t.PRNumber != 0 {
 			if done, err := in.resyncPRCard(ctx, t, repo); err != nil {
-				log.Printf("heal pass: task %s: pull request #%d: %s", t.ID, t.PRNumber, maskedErr(err))
+				log.Printf("heal pass: task %s: pull request #%d: %s", t.ID, t.PRNumber, MaskedErr(err))
 			} else if done {
 				return nil
 			}
@@ -2304,12 +2304,12 @@ func (in *Intake) refusalText(r *Refusal) string {
 	return scrub.String(text)
 }
 
-// fileHumanTask files human task t on repo from question q through
+// FileHumanTask files human task t on repo from question q through
 // FileHumanCard, the ask its title, labelled human and labels, asked by
 // t's source. number is the issue's, filed or taken on (FileHumanCard), 0
 // for a card that waits for its face. The card records card_created and
 // its ask on tl, decider its poke's decider line ("" for none).
-func fileHumanTask(ctx context.Context, store humanCardStore, forgejo *forge.Forgejo, tl *Timeline, repo kernel.Repo, q HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
+func FileHumanTask(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, tl *Timeline, repo kernel.Repo, q HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
 	b := HumanCardText(q, "", false)
 	t.Objective = IssueObjective(b.Title, b.Body)
 	ask := HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: kernel.ViaFactoryd, Decider: decider}
@@ -2317,6 +2317,6 @@ func fileHumanTask(ctx context.Context, store humanCardStore, forgejo *forge.For
 	if err != nil {
 		return kernel.Task{}, 0, err
 	}
-	tl.recordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "budget_eur": t.BudgetEUR})
+	tl.RecordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "budget_eur": t.BudgetEUR})
 	return t, ref.Number, nil
 }

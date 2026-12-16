@@ -45,7 +45,7 @@ type RevertBook interface {
 	// SetDiffSize writes the task's diff size: the changed files and the
 	// hunks' inserted and deleted lines.
 	SetDiffSize(ctx context.Context, id string, files, insertions, deletions int) error
-	projectLookup
+	ProjectLookup
 }
 
 // RevertPass is the daily check behind tasks.reverted_at and
@@ -182,7 +182,7 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.Merged
 
 // countReverted counts a card of repository newly marked reverted, by the
 // daily pass or a plan's group revert, in factory.task.reverted{project}.
-func countReverted(ctx context.Context, m *telemetry.Metrics, store projectLookup, repository string) {
+func countReverted(ctx context.Context, m *telemetry.Metrics, store ProjectLookup, repository string) {
 	project, _ := projectLabels(ctx, store, repository)
 	m.TaskReverted.Add(ctx, 1, metric.WithAttributes(attribute.String("project", project)))
 }
@@ -279,7 +279,7 @@ func reverts(agent, later string) bool {
 }
 
 func (s *rollStore) RevertCandidates(ctx context.Context, since time.Time) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
 		WHERE status = 'done' AND pr_number <> 0 AND reverted_at IS NULL AND source <> $2 AND finished_at >= $1
 		ORDER BY finished_at, id`, since, kernel.SourceRoll)
 }
@@ -302,7 +302,7 @@ func (s *rollStore) SetDiffSize(ctx context.Context, id string, files, insertion
 }
 
 func (s *rollStore) MarkRefiledFixes(ctx context.Context, since time.Time, within time.Duration) ([]kernel.Task, error) {
-	return s.tasks(ctx, `UPDATE tasks SET reverted_at = r.first
+	return s.QueryTasks(ctx, `UPDATE tasks SET reverted_at = r.first
 		FROM (SELECT a1.task_id, min(a2.raised_at) AS first
 		      FROM alerts a1
 		      JOIN alerts a2 ON a2.kind = a1.kind AND a2.fingerprint = a1.fingerprint AND a2.id > a1.id
@@ -311,7 +311,7 @@ func (s *rollStore) MarkRefiledFixes(ctx context.Context, since time.Time, withi
 		        AND a2.raised_at > f.finished_at AND a2.raised_at <= f.finished_at + make_interval(secs => $2)
 		      GROUP BY a1.task_id) r
 		WHERE tasks.id = r.task_id AND tasks.reverted_at IS NULL
-		RETURNING `+taskColumns, AlertSigNoz, within.Seconds(), since)
+		RETURNING `+TaskColumns, AlertSigNoz, within.Seconds(), since)
 }
 
 var _ RevertBook = (*PGStore)(nil)

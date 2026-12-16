@@ -2669,7 +2669,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 		log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 	}
 	r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": MergeUser}))
-	r.timeline.recordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": commit})
+	r.timeline.RecordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": commit})
 	return MergeResult{Merged: true}, nil
 }
 
@@ -2684,7 +2684,7 @@ func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, comm
 			log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 		}
 		r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": MergeUser}))
-		r.timeline.recordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": st.HeadSHA})
+		r.timeline.RecordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": st.HeadSHA})
 		return MergeResult{Merged: true}
 	}
 	by := cmp.Or(st.MergedBy, "an unknown user")

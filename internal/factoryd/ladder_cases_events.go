@@ -153,7 +153,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 			e.Detail["case_kind"] = string(named)
 		}
 	}
-	t, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM tasks WHERE id = $1`, e.TaskID).Scan)
+	t, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE id = $1`, e.TaskID).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -704,7 +704,7 @@ func pendFaced(ctx context.Context, tx *sql.Tx, id, comment int64) error {
 	if err != nil {
 		return err
 	}
-	t, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM tasks WHERE id = $1`, c.TaskID).Scan)
+	t, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE id = $1`, c.TaskID).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

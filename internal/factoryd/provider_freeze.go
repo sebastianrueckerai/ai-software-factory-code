@@ -16,36 +16,36 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// freezeResumedSentence is the resumed face's tell: the sentence a done
+// FreezeResumedSentence is the resumed face's tell: the sentence a done
 // freeze card carries only when its episode ended on a self-resume.
-const freezeResumedSentence = "The model class resumed on its own"
+const FreezeResumedSentence = "The model class resumed on its own"
 
-// freezeStarted opens the line of a face that names when the card's
+// FreezeStarted opens the line of a face that names when the card's
 // freeze started: the clock of the card's ask, which each pass reads back.
-const freezeStarted = "The freeze started at "
+const FreezeStarted = "The freeze started at "
 
-// freezeRefusedReset opens the part of a given-up face that keeps the
+// FreezeRefusedReset opens the part of a given-up face that keeps the
 // reset and the start of a freeze that still stands.
-const freezeRefusedReset = "\n\nThe class resets at "
+const FreezeRefusedReset = "\n\nThe class resets at "
 
-// freezeRefusedSentence is the given-up face's tell.
-const freezeRefusedSentence = "Forgejo refused this card's issue"
+// FreezeRefusedSentence is the given-up face's tell.
+const FreezeRefusedSentence = "Forgejo refused this card's issue"
 
 // freezePressedSentence is the press-closed face's tell: the sentence a
 // done freeze card carries when the retry press closed it.
 const freezePressedSentence = "The retry press closed this card"
 
-// freezePressedBody is the face of class's card the retry press by closed
+// FreezePressedBody is the face of class's card the retry press by closed
 // at at, its instants kept in said: the reset the hold named bounds the
 // press's episode, so a dated refusal before it opens the card again and a
 // limit after it files a new card; a face with no reset bounds nothing,
 // and a new limit files anew.
-func freezePressedBody(class, by string, at time.Time, reset string, said *kernel.Moments) string {
+func FreezePressedBody(class, by string, at time.Time, reset string, said *kernel.Moments) string {
 	body := fmt.Sprintf("Class: %s\n\n%s at %s: %s ended the freeze of the %s model class, and the waiting cards call the provider again.", class, freezePressedSentence, said.Say(at, kernel.LayoutRFC3339), by, class)
 	if r, err := time.Parse(time.RFC3339, reset); err == nil {
 		body += fmt.Sprintf("\n\nThe class resets at %s (the reset the provider named): if the provider refuses a call before then, this card opens again, and a limit after then files a new card.", said.Say(r, kernel.LayoutRFC3339))
 	}
-	return freezeCardTitle(class) + "\n\n" + body
+	return FreezeCardTitle(class) + "\n\n" + body
 }
 
 // FreezePressedFace and FreezeRefusedFace are the faces of class's done
@@ -57,24 +57,24 @@ func freezePressedBody(class, by string, at time.Time, reset string, said *kerne
 // card's row and the log.
 func FreezePressedFace(class, by string, at time.Time, reset string) (string, kernel.Moments) {
 	var said kernel.Moments
-	return freezePressedBody(class, by, at, reset, &said), said
+	return FreezePressedBody(class, by, at, reset, &said), said
 }
 
 func FreezeRefusedFace(class string, issue int64, reset string, since time.Time) (string, kernel.Moments) {
 	var said kernel.Moments
 	body := fmt.Sprintf("Class: %s\n\n%s #%d for good, so the card ended: a new card speaks for the %s model class while it is frozen. "+
-		"Forgejo no longer has the issue or refuses to change it, so check that issue #%d still exists.", class, freezeRefusedSentence, issue, class, issue)
+		"Forgejo no longer has the issue or refuses to change it, so check that issue #%d still exists.", class, FreezeRefusedSentence, issue, class, issue)
 	if at, err := time.Parse(time.RFC3339, reset); err == nil {
-		body += fmt.Sprintf(freezeRefusedReset+"%s (the reset the provider named).\n%s%s.", said.Say(at, kernel.LayoutRFC3339), freezeStarted, said.Say(since, kernel.LayoutRFC3339))
+		body += fmt.Sprintf(FreezeRefusedReset+"%s (the reset the provider named).\n%s%s.", said.Say(at, kernel.LayoutRFC3339), FreezeStarted, said.Say(since, kernel.LayoutRFC3339))
 	}
-	return freezeCardTitle(class) + "\n\n" + body, said
+	return FreezeCardTitle(class) + "\n\n" + body, said
 }
 
 // FreezeCardHolds reports whether t is a freeze card whose class's hold
 // stands: open, and its face not the self-resume's, whose close is pending.
 // Only such a card takes the retry press.
 func FreezeCardHolds(t kernel.Task) bool {
-	return t.Source == kernel.SourceFreezeCard && t.Status == "waiting-human" && !strings.Contains(t.Objective, freezeResumedSentence)
+	return t.Source == kernel.SourceFreezeCard && t.Status == "waiting-human" && !strings.Contains(t.Objective, FreezeResumedSentence)
 }
 
 // freezeClassMarker opens the line of a freeze card's objective that names
@@ -82,9 +82,9 @@ func FreezeCardHolds(t kernel.Task) bool {
 // class's open card.
 func freezeClassMarker(class string) string { return "Class: " + class + "\n" }
 
-// freezeCardTitle is the stable title of a class's freeze card, true
+// FreezeCardTitle is the stable title of a class's freeze card, true
 // while the card is open and once it is done.
-func freezeCardTitle(class string) string {
+func FreezeCardTitle(class string) string {
 	return "Model calls of the " + class + " class froze at the provider's limit"
 }
 
@@ -101,9 +101,9 @@ type FreezeEvent struct {
 	Words      string // the provider's own words
 }
 
-// freezeCardClass reads the class line of a freeze card's face: the whole
+// FreezeCardClass reads the class line of a freeze card's face: the whole
 // "Class: <class>" line, never a prefix of a longer class's.
-func freezeCardClass(objective string) string {
+func FreezeCardClass(objective string) string {
 	for _, line := range strings.Split(objective, "\n") {
 		if class, ok := strings.CutPrefix(line, "Class: "); ok {
 			return class
@@ -112,9 +112,9 @@ func freezeCardClass(objective string) string {
 	return ""
 }
 
-// freezeResumeStamp reads the closes-itself stamp of a resumed card's
+// FreezeResumeStamp reads the closes-itself stamp of a resumed card's
 // face; ok is false while the freeze card still holds.
-func freezeResumeStamp(objective string) (time.Time, bool) {
+func FreezeResumeStamp(objective string) (time.Time, bool) {
 	_, after, ok := strings.Cut(objective, "The card closes itself at ")
 	if !ok {
 		return time.Time{}, false
@@ -127,22 +127,22 @@ func freezeResumeStamp(objective string) (time.Time, bool) {
 	return t, true
 }
 
-// openFreezeCards lists the open freeze cards of class, every
+// OpenFreezeCards lists the open freeze cards of class, every
 // repository's.
-func openFreezeCards(ctx context.Context, s interface {
+func OpenFreezeCards(ctx context.Context, s interface {
 	FreezeCards(ctx context.Context, status string) ([]kernel.Task, error)
 }, class string) ([]kernel.Task, error) {
 	open, err := s.FreezeCards(ctx, "waiting-human")
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(open, func(t kernel.Task) bool { return !objectiveHasClassLine(t.Objective, class) }), nil
+	return slices.DeleteFunc(open, func(t kernel.Task) bool { return !ObjectiveHasClassLine(t.Objective, class) }), nil
 }
 
-// objectiveHasClassLine answers whether objective carries the class's
+// ObjectiveHasClassLine answers whether objective carries the class's
 // marker as a whole line, so a close matches the class's own card only —
 // the big class's press does not close bigv2's card.
-func objectiveHasClassLine(objective, class string) bool {
+func ObjectiveHasClassLine(objective, class string) bool {
 	want := strings.TrimSuffix(freezeClassMarker(class), "\n")
 	for _, line := range strings.Split(objective, "\n") {
 		if strings.TrimSpace(line) == want {
@@ -152,10 +152,10 @@ func objectiveHasClassLine(objective, class string) bool {
 	return false
 }
 
-// freezeCardBody is a freeze card's face: the provider's words, the
+// FreezeCardBody is a freeze card's face: the provider's words, the
 // class, the reset with its countdown, the waiting count, and what the
 // card does and does not do; its instants kept in said.
-func freezeCardBody(ev FreezeEvent, count int, now, since time.Time, said *kernel.Moments) string {
+func FreezeCardBody(ev FreezeEvent, count int, now, since time.Time, said *kernel.Moments) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Class: %s\n\n", ev.Class)
 	b.WriteString("The provider's limit freezes the model class: the provider refuses every model call of the class until the limit resets.\n\n")
@@ -165,33 +165,33 @@ func freezeCardBody(ev FreezeEvent, count int, now, since time.Time, said *kerne
 	} else {
 		fmt.Fprintf(&b, "The class resets at %s. ", ev.Reset)
 	}
-	fmt.Fprintf(&b, "%s.\n%s%s.\n\n", cardsWait(count), freezeStarted, said.Say(since, kernel.LayoutRFC3339))
+	fmt.Fprintf(&b, "%s.\n%s%s.\n\n", CardsWait(count), FreezeStarted, said.Say(since, kernel.LayoutRFC3339))
 	b.WriteString("This card is a notice: it does no work and takes no place among the running cards. It updates when the provider names a new reset, and closes itself five minutes after the class resumes.")
 	return b.String()
 }
 
 // FreezeQuestion is the freeze card of ev's class as it asks, count cards
 // waiting at now: the ask and the why line its brief writes, its text
-// (freezeCardBody), the retry that ends the freeze now and a notice's
+// (FreezeCardBody), the retry that ends the freeze now and a notice's
 // answers, since the factory ends the freeze by itself at the reset.
 func FreezeQuestion(ev FreezeEvent, count int, now, since time.Time) HumanQuestion {
 	var said kernel.Moments
-	body := freezeCardBody(ev, count, now, since, &said)
-	return freezeQuestion(ev.Class, body, said)
+	body := FreezeCardBody(ev, count, now, since, &said)
+	return FreezeFaceQuestion(ev.Class, body, said)
 }
 
-// freezeQuestion is the freeze card of class as it asks, body its face,
+// FreezeFaceQuestion is the freeze card of class as it asks, body its face,
 // which names the instants said.
-func freezeQuestion(class, body string, said kernel.Moments) HumanQuestion {
+func FreezeFaceQuestion(class, body string, said kernel.Moments) HumanQuestion {
 	b := SourceBriefs[kernel.SourceFreezeCard](BriefFacts{Name: class})
 	return HumanQuestion{Ask: b.Title, Why: b.Why, Info: body, Choices: choices(ActRetry+"/"+variantThaw, ActClose+"/"+variantNoted, KeyPark),
 		Happened: "The model provider refused a call of the " + class + " model class and named when its limit resets.",
 		Waits:    "The cards of the class wait until the limit resets.", Moments: said}
 }
 
-// cardsWait words how many cards a class's hold freezes: "1 card of the
+// CardsWait words how many cards a class's hold freezes: "1 card of the
 // class waits", "9 cards of the class wait".
-func cardsWait(count int) string {
+func CardsWait(count int) string {
 	return textutil.Plural(count, "card of the class waits", "cards of the class wait")
 }
 
@@ -295,20 +295,20 @@ type ErrNoFreeze string
 
 func (e ErrNoFreeze) Error() string { return string(e) }
 
-// freezeEnded is why freeze card t holds no freeze a retry ends, and what
+// FreezeEnded is why freeze card t holds no freeze a retry ends, and what
 // follows: its freeze ended and the card is done, or its class resumed on
 // its own and the card closes itself; "" while it holds.
-func freezeEnded(t kernel.Task) string {
+func FreezeEnded(t kernel.Task) string {
 	switch {
 	case t.Status != "waiting-human":
 		return fmt.Sprintf("the freeze of %s ended, the card is %s: nothing waits for a retry, and a new limit on the class opens a freeze card again", ShownName(t), t.Status)
-	case strings.Contains(t.Objective, freezeResumedSentence):
+	case strings.Contains(t.Objective, FreezeResumedSentence):
 		closes := "itself"
-		if at, ok := freezeResumeStamp(t.Objective); ok {
-			closes += " at " + stamp(at)
+		if at, ok := FreezeResumeStamp(t.Objective); ok {
+			closes += " at " + Stamp(at)
 		}
 		return fmt.Sprintf("the %s class resumed on its own and %s closes %s: nothing waits for a retry, its frozen cards wake once the class has run for five minutes, and a new limit opens a freeze card again",
-			freezeCardClass(t.Objective), ShownName(t), closes)
+			FreezeCardClass(t.Objective), ShownName(t), closes)
 	}
 	return ""
 }

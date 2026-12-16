@@ -45,18 +45,20 @@ func (s *storeBase) Record(ctx context.Context, e kernel.Event) (int64, error) {
 		return 0, err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	e, inserted, err := s.insertEvent(ctx, tx, e)
+	e, inserted, err := s.InsertEventTx(ctx, tx, e)
 	if err != nil || !inserted {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	s.publish(e)
+	s.Publish(e)
 	return e.ID, nil
 }
 
-func (s *storeBase) publish(e kernel.Event) {
+// Publish hands e to the event bus once its row is committed; a store
+// with no bus (SetBus) publishes nothing.
+func (s *storeBase) Publish(e kernel.Event) {
 	if s.bus != nil {
 		s.bus.Publish(e)
 	}
@@ -67,10 +69,10 @@ type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// insertEvent writes e as a row of tx, and the cases it opens, appends
+// InsertEventTx writes e as a row of tx, and the cases it opens, appends
 // to or ends (casesFromEvent); inserted is false for the row a conflict
 // dropped, which touches no case.
-func (s *storeBase) insertEvent(ctx context.Context, tx *sql.Tx, e kernel.Event) (_ kernel.Event, inserted bool, _ error) {
+func (s *storeBase) InsertEventTx(ctx context.Context, tx *sql.Tx, e kernel.Event) (_ kernel.Event, inserted bool, _ error) {
 	if e.Repository == "" || e.Kind == "" {
 		return e, false, errors.New("event: repository and kind are required")
 	}

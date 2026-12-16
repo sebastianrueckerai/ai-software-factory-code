@@ -27,8 +27,8 @@ type ChatBudgetBook interface {
 	TasksByParent(ctx context.Context, id string) ([]kernel.Task, error)
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
-	projectLookup
-	taskReader
+	ProjectLookup
+	TaskReader
 }
 
 // ChatBudgetCards files the human card of a project's chat budget that is
@@ -97,7 +97,7 @@ func (c *ChatBudgetCards) File(ctx context.Context, p kernel.Project, chat kerne
 		}
 	}
 	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceChatBudget, Parent: chat.ID, BudgetEUR: chat.BudgetEUR, Author: c.Forgejo.BotUser}
-	_, _, err = fileHumanTask(ctx, c.Store, c.Forgejo, c.Timeline, p.Repo(), ChatBudgetQuestion(chat), nil, t, "")
+	_, _, err = FileHumanTask(ctx, c.Store, c.Forgejo, c.Timeline, p.Repo(), ChatBudgetQuestion(chat), nil, t, "")
 	return err
 }
 
@@ -173,7 +173,7 @@ func (c *ChatBudgetCards) Check(ctx context.Context, now time.Time) error {
 			errs = append(errs, err)
 			continue
 		}
-		if err := closeIssueAsFactory(ctx, c.Store, c.Forgejo, t, msg); err != nil {
+		if err := CloseIssueAsFactory(ctx, c.Store, c.Forgejo, t, msg); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -181,7 +181,7 @@ func (c *ChatBudgetCards) Check(ctx context.Context, now time.Time) error {
 			errs = append(errs, err)
 			continue
 		}
-		countOutcome(ctx, c.Metrics, c.Store, t, "done")
+		CountOutcome(ctx, c.Metrics, c.Store, t, "done")
 		log.Printf("chat budget: %s closed issue #%d of task %s", msg, t.IssueNumber, t.ID)
 	}
 	return errors.Join(errs...)

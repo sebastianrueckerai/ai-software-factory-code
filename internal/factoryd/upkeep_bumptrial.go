@@ -437,7 +437,7 @@ func (r *upkeep) BumpClose(ctx context.Context, taskID, why string) error {
 	if err != nil || !ok || kernel.Final(t.Status) {
 		return err
 	}
-	return closeIssueAsFactory(ctx, r.store, r.forgejo, t, why)
+	return CloseIssueAsFactory(ctx, r.store, r.forgejo, t, why)
 }
 
 // BumpReport ends run rep.Run of in's bump routine with its report: each

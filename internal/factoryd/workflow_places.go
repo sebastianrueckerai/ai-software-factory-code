@@ -68,7 +68,7 @@ func (r *Placer) look(ctx context.Context) (*nodeRoom, error) {
 	room, err := r.lookOnce(ctx)
 	if err != nil {
 		if !placesFailing.Swap(true) {
-			log.Printf("room: the nodes cannot be read, nothing new starts until they can: %s", maskedErr(err))
+			log.Printf("room: the nodes cannot be read, nothing new starts until they can: %s", MaskedErr(err))
 		}
 		return nil, err
 	}

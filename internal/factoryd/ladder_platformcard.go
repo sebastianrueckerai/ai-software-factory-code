@@ -27,7 +27,7 @@ const (
 
 // PlatformCardStore is the store the platform card reads and writes.
 type PlatformCardStore interface {
-	humanCardStore
+	HumanCardStore
 	PlatformDeaths(ctx context.Context, since time.Time) ([]kube.PodDeath, error)
 	PlatformIncidents(ctx context.Context, from, to time.Time, limit int) ([]kube.PlatformIncident, error)
 	// PlatformCards lists the platform cards, every repository's in any
@@ -80,7 +80,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	var ended time.Time
 	for i, c := range cards {
 		switch {
-		case slices.Contains(humanCardWaits, c.Status):
+		case slices.Contains(HumanCardWaits, c.Status):
 			open = cmp.Or(open, &cards[i])
 		case c.FinishedAt != nil && c.FinishedAt.After(ended):
 			ended, endedCard = *c.FinishedAt, &cards[i]
@@ -140,7 +140,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	w.Timeline.recordEvent(ctx, got.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(got.Author, w.Forgejo.BotUser), "issue": got.IssueNumber})
+	w.Timeline.RecordEvent(ctx, got.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(got.Author, w.Forgejo.BotUser), "issue": got.IssueNumber})
 	log.Printf("platform card: %s filed #%d for %d platform deaths", repo, got.IssueNumber, len(deaths))
 	return nil
 }
@@ -183,10 +183,10 @@ func (w *PlatformCard) closeWhenQuiet(ctx context.Context, card kernel.Task, end
 	if err := w.Timeline.WithdrawAsk(ctx, card, sentence, said); err != nil {
 		return false, err
 	}
-	if err := closeIssueAsFactory(ctx, w.Store, w.Forgejo, card, sentence); err != nil {
+	if err := CloseIssueAsFactory(ctx, w.Store, w.Forgejo, card, sentence); err != nil {
 		return false, err
 	}
-	if err := w.Store.TransitionTask(ctx, card.ID, humanCardWaits, "done"); err != nil {
+	if err := w.Store.TransitionTask(ctx, card.ID, HumanCardWaits, "done"); err != nil {
 		return false, err
 	}
 	log.Printf("platform card: %s closed issue #%d of task %s", sentence, card.IssueNumber, card.ID)
@@ -298,7 +298,7 @@ func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit
 		n, err := strandedIssue(ctx, w.Store, w.Forgejo, r, platformCardTitle)
 		switch {
 		case err != nil:
-			log.Printf("platform card: %s is passed over for the filing: %s", r, maskedErr(err))
+			log.Printf("platform card: %s is passed over for the filing: %s", r, MaskedErr(err))
 			errs = append(errs, err)
 		case n != 0:
 			return r, nil
@@ -380,7 +380,7 @@ func platformCause(r kube.DeathRecord) string {
 // PlatformCards lists the platform cards, every repository's in any
 // status, newest first.
 func (s *ladderStore) PlatformCards(ctx context.Context) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourcePlatformDeaths)
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourcePlatformDeaths)
 }
 
 // FacePlatformCard writes objective on platform card id and info on the
@@ -392,11 +392,11 @@ func (s *ladderStore) FacePlatformCard(ctx context.Context, id, objective, info 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, sourceFaceSQL, id, objective, kernel.SourcePlatformDeaths, momentsJSON(said.In(objective)))
-	if err := oneRow(res, err, "platform card "+id); err != nil {
+	res, err := tx.ExecContext(ctx, SourceFaceSQL, id, objective, kernel.SourcePlatformDeaths, MomentsJSON(said.In(objective)))
+	if err := OneRow(res, err, "platform card "+id); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, askInfoSQL, id, info, kernel.EventQuestionAsked, kernel.SourcePlatformDeaths, momentsJSON(said)); err != nil {
+	if _, err := tx.ExecContext(ctx, AskInfoSQL, id, info, kernel.EventQuestionAsked, kernel.SourcePlatformDeaths, MomentsJSON(said)); err != nil {
 		return err
 	}
 	return tx.Commit()

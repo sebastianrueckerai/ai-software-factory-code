@@ -37,8 +37,8 @@ type MonthBook interface {
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
 	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
-	projectLookup
-	taskReader
+	ProjectLookup
+	TaskReader
 }
 
 // MonthAlarm raises the month's spend against budget.month_eur (item 64 a):
@@ -173,9 +173,9 @@ func (a *MonthAlarm) closeLifted(ctx context.Context, v policy.Version, m MonthS
 			msg = fmt.Sprintf("The UTC month %s ended, so the cap card closes.", month)
 		case month == m.Month && limit > capEUR:
 			msg = fmt.Sprintf("The month cap is %s EUR in policy version %d, so the cap card closes.", textutil.EUR(limit), v.ID)
-		case month == m.Month && m.Reset != nil && !strings.HasSuffix(row.Fingerprint, resetMark(m.Reset)) && !outerGuardRefused(refusal, spent, capEUR):
-			msg = fmt.Sprintf("%s reset the month's count at %s, so the cap card closes.", m.Reset.Login, said.Say(m.Reset.At, resetLayout(m.Reset.At, now)))
-		case month == m.Month && outerGuardRefused(refusal, spent, capEUR):
+		case month == m.Month && m.Reset != nil && !strings.HasSuffix(row.Fingerprint, resetMark(m.Reset)) && !OuterGuardRefused(refusal, spent, capEUR):
+			msg = fmt.Sprintf("%s reset the month's count at %s, so the cap card closes.", m.Reset.Login, said.Say(m.Reset.At, ResetLayout(m.Reset.At, now)))
+		case month == m.Month && OuterGuardRefused(refusal, spent, capEUR):
 			at, err := a.Store.ModelAnsweredSince(ctx, "", t.CreatedAt)
 			if err != nil {
 				errs = append(errs, err)
@@ -184,7 +184,7 @@ func (a *MonthAlarm) closeLifted(ctx context.Context, v policy.Version, m MonthS
 			if at.IsZero() {
 				continue
 			}
-			msg = fmt.Sprintf("LiteLLM's outer guard lets model calls through again: one answered at %s, so the cap card closes.", said.Say(at, resetLayout(at, now)))
+			msg = fmt.Sprintf("LiteLLM's outer guard lets model calls through again: one answered at %s, so the cap card closes.", said.Say(at, ResetLayout(at, now)))
 		default:
 			continue
 		}
@@ -192,7 +192,7 @@ func (a *MonthAlarm) closeLifted(ctx context.Context, v policy.Version, m MonthS
 			errs = append(errs, err)
 			continue
 		}
-		if err := closeIssueAsFactory(ctx, a.Store, a.Forgejo, t, msg); err != nil {
+		if err := CloseIssueAsFactory(ctx, a.Store, a.Forgejo, t, msg); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -202,7 +202,7 @@ func (a *MonthAlarm) closeLifted(ctx context.Context, v policy.Version, m MonthS
 			continue
 		}
 		if moved {
-			countOutcome(ctx, a.Metrics, a.Store, t, "done")
+			CountOutcome(ctx, a.Metrics, a.Store, t, "done")
 		}
 		log.Printf("month cap: %s closed issue #%d of task %s", msg, t.IssueNumber, t.ID)
 	}
@@ -226,11 +226,11 @@ func (a *MonthAlarm) file(ctx context.Context, v policy.Version, m MonthSpend, i
 	}
 	limit := v.Document.Budget.MonthEUR
 	link := fmt.Sprintf("%s/%s/src/commit/%s/%s/%s#L%d", a.Forgejo.PublicURL, a.Repo, v.Commit, a.Dir, policy.FilePolicy, line)
-	if outerGuardRefused(m.Refusal, m.EUR, limit) {
+	if OuterGuardRefused(m.Refusal, m.EUR, limit) {
 		link = fmt.Sprintf("%s/%s/src/commit/%s/k8s/platform/litellm/helmrelease.yaml", a.Forgejo.PublicURL, a.Repo, v.Commit)
 	}
 	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: v.Commit, Source: kernel.SourceMonthCap, Author: a.Forgejo.BotUser}
-	t, number, err := fileHumanTask(ctx, a.Store, a.Forgejo, a.Timeline, a.Repo, MonthCapCardQuestion(limit, m, link, now), nil, t, "")
+	t, number, err := FileHumanTask(ctx, a.Store, a.Forgejo, a.Timeline, a.Repo, MonthCapCardQuestion(limit, m, link, now), nil, t, "")
 	if err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ type CapWaits struct {
 // opens with. It signals them all even when one fails, and returns the
 // failures.
 func (c *CapWaits) Wake(ctx context.Context, why string) error {
-	cases, err := c.Store.OpenCasesOfKinds(ctx, slices.Collect(maps.Values(capWaitKinds))...)
+	cases, err := c.Store.OpenCasesOfKinds(ctx, slices.Collect(maps.Values(CapWaitKinds))...)
 	if err != nil {
 		return fmt.Errorf("list the cap waits: %w", err)
 	}

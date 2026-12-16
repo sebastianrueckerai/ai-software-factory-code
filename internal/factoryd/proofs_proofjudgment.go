@@ -292,7 +292,7 @@ func (r *proofs) settleJudged(ctx context.Context, plan kernel.Task, judged []Pl
 		}
 	}
 	detail["climbs"] = climbs
-	r.timeline.recordEvent(ctx, plan.ID, kernel.EventProofsJudged, detail)
+	r.timeline.RecordEvent(ctx, plan.ID, kernel.EventProofsJudged, detail)
 	return nil
 }
 
@@ -370,7 +370,7 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f CaseFacts, i
 			continue
 		}
 		dropped = append(dropped, holdoutEntry(idx))
-		r.timeline.recordEvent(ctx, t.ID, kernel.EventHoldoutDecided,
+		r.timeline.RecordEvent(ctx, t.ID, kernel.EventHoldoutDecided,
 			map[string]any{"index": idx, "verb": "drop", "by": in.By, "reason": judgmentDropReason})
 	}
 	if len(dropped) == 0 {

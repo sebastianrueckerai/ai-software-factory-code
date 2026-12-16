@@ -194,7 +194,7 @@ func (s *intakeStore) MergeAlertDetail(ctx context.Context, id int64, detail map
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE alerts SET detail = detail || $2::jsonb WHERE id = $1`, id, b)
-	return oneRow(res, err, "alert")
+	return OneRow(res, err, "alert")
 }
 
 // detailJSON is detail as the JSON object a write merges into a row's
@@ -239,7 +239,7 @@ func (s *intakeStore) ResolveAlert(ctx context.Context, id int64, kind, verdict,
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, resolveAlertSQL, id, verdict, by, b, kind)
-	return oneRow(res, err, "open "+kind+" alert")
+	return OneRow(res, err, "open "+kind+" alert")
 }
 
 const resolveAlertSQL = `UPDATE alerts SET verdict = $2, resolved_by = $3, resolved_at = now(), detail = detail || $4::jsonb
@@ -262,10 +262,10 @@ func (s *intakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskI
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	res, err := tx.ExecContext(ctx, resolveAlertSQL, alertID, VerdictUnjudged, kernel.FactoryDecider, b, AlertSigNoz)
-	if err := oneRow(res, err, "open "+AlertSigNoz+" alert"); err != nil {
+	if err := OneRow(res, err, "open "+AlertSigNoz+" alert"); err != nil {
 		return err
 	}
-	events, changed, err := changeStatusOn(ctx, tx, transitionSet+`, closing_reason = $4`, transitionWhere, taskID, "closed", humanCardWaits, reason)
+	events, changed, err := ChangeStatusOn(ctx, tx, TransitionSet+`, closing_reason = $4`, TransitionWhere, taskID, "closed", HumanCardWaits, reason)
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w (not waiting, cannot move to closed)", taskID, kernel.ErrNotFound)
 	}
@@ -275,13 +275,13 @@ func (s *intakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskI
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.recordStatus(ctx, events)
+	s.RecordStatus(ctx, events)
 	return nil
 }
 
 // SetAskFace writes card t's objective and why line, merges facts into
 // its live case caseID and stores face on the case's ask row, in one
-// transaction; oneRow answers ErrNotFound for an unknown card or a case
+// transaction; OneRow answers ErrNotFound for an unknown card or a case
 // that ended.
 func (s *intakeStore) SetAskFace(ctx context.Context, t kernel.Task, caseID int64, facts, face map[string]any) error {
 	b, err := json.Marshal(facts)
@@ -298,11 +298,11 @@ func (s *intakeStore) SetAskFace(ctx context.Context, t kernel.Task, caseID int6
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	res, err := tx.ExecContext(ctx, `UPDATE tasks SET objective = $2, why = $3 WHERE id = $1`, t.ID, t.Objective, t.Why)
-	if err := oneRow(res, err, "task "+t.ID); err != nil {
+	if err := OneRow(res, err, "task "+t.ID); err != nil {
 		return err
 	}
 	res, err = tx.ExecContext(ctx, `UPDATE cases SET facts = facts || $3::jsonb WHERE id = $1 AND task_id = $2 AND `+caseLive, caseID, t.ID, string(b))
-	if err := oneRow(res, err, fmt.Sprintf("live case %d of task %s", caseID, t.ID)); err != nil {
+	if err := OneRow(res, err, fmt.Sprintf("live case %d of task %s", caseID, t.ID)); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, caseFaceSQL, caseID, k, kernel.EventQuestionAsked); err != nil {
@@ -318,7 +318,7 @@ func (s *intakeStore) SetAlertTask(ctx context.Context, id int64, taskID string,
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE alerts SET task_id = $2, detail = detail || $3::jsonb WHERE id = $1`, id, taskID, b)
-	return oneRow(res, err, "alert")
+	return OneRow(res, err, "alert")
 }
 
 // ResolveChainAlerts resolves a repository's open chain alerts: its head

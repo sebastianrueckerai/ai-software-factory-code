@@ -258,9 +258,9 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 	var said kernel.Moments
 	since := ""
 	if m.Reset != nil {
-		since = fmt.Sprintf("counted since %s, when %s reset the month's count", said.Say(m.Reset.At, resetLayout(m.Reset.At, now)), m.Reset.Login)
+		since = fmt.Sprintf("counted since %s, when %s reset the month's count", said.Say(m.Reset.At, ResetLayout(m.Reset.At, now)), m.Reset.Login)
 	}
-	if outerGuardRefused(m.Refusal, m.EUR, limit) {
+	if OuterGuardRefused(m.Refusal, m.EUR, limit) {
 		of := whole + " EUR"
 		spend := fmt.Sprintf("The factory's variable spend this month (%s, UTC) is %s EUR, below the cap of %s EUR (`budget.month_eur`), "+
 			"yet LiteLLM's proxy-wide `max_budget`, the outer guard behind the cap, refused a call. Either `max_budget` sits under 1.25 times the cap, "+

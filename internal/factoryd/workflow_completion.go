@@ -106,7 +106,7 @@ func (c *Completion) finished(ctx context.Context, taskID, state string) {
 		return
 	}
 	if kernel.Final(state) {
-		countOutcome(ctx, c.Metrics, c.Store, t, state)
+		CountOutcome(ctx, c.Metrics, c.Store, t, state)
 	}
 	forge.MirrorTaskState(ctx, c.Forgejo, t, state)
 }

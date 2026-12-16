@@ -465,7 +465,7 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 		case kernel.EventCardExtended:
 			parts := []string{textutil.Plural(number("sessions"), "session", "sessions")}
 			if seconds := number("agent_time_s"); seconds > 0 {
-				parts = append(parts, minutesWord(time.Duration(seconds)*time.Second)+" of agent time")
+				parts = append(parts, MinutesWord(time.Duration(seconds)*time.Second)+" of agent time")
 			}
 			if from := word("inherited_from"); from != "" {
 				if ceiling, ok := e.Detail["ceiling_eur"].(float64); ok && ceiling > 0 {

@@ -1362,7 +1362,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		case harness.EventFinished:
 			out.agentText, _ = env.Event.Detail["summary"].(string)
 		case harness.EventCompacted:
-			r.timeline.recordEvent(ctx, t.ID, kernel.EventCompacted, map[string]any{"session": s.id})
+			r.timeline.RecordEvent(ctx, t.ID, kernel.EventCompacted, map[string]any{"session": s.id})
 		}
 		events++
 		return env.Event, false
@@ -2593,7 +2593,7 @@ func (r *session) switchModel(ctx context.Context, t kernel.Task, s *sessionSpec
 	minutes := time.Since(sup.started).Minutes()
 	detail := map[string]any{"session": s.id, "from": policy.AliasOf(from), "to": policy.AliasOf(to), "trip": string(trip.Kind), "reason": d.Reason, "minutes": math.Round(minutes*10) / 10}
 	r.record(ctx, t.ID, "model_switched", detail)
-	r.timeline.recordEvent(ctx, t.ID, kernel.EventModelSwitched, detail)
+	r.timeline.RecordEvent(ctx, t.ID, kernel.EventModelSwitched, detail)
 	return nil
 }
 

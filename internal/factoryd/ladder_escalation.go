@@ -267,9 +267,9 @@ const IntakeUntrustedClose = "untrusted_close"
 // action): one per card, so of two racing hands only the first files.
 const IntakeHandover = "handover"
 
-// botCloseRecorded reports whether events hold factoryd's record of
+// BotCloseRecorded reports whether events hold factoryd's record of
 // closing t's issue itself.
-func botCloseRecorded(events []IntakeEvent, t kernel.Task) bool {
+func BotCloseRecorded(events []IntakeEvent, t kernel.Task) bool {
 	return slices.ContainsFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber })
 }
 
@@ -449,7 +449,7 @@ func leadSentence(text string) string {
 	return firstSentence(textutil.OneLine(first))
 }
 
-// closeIssueAsFactory closes t's issue as the bot, the one way factoryd
+// CloseIssueAsFactory closes t's issue as the bot, the one way factoryd
 // closes a card's issue. It first drops the issue's dependencies on open
 // issues (an ending card waits on nothing, and Forgejo refuses the close
 // while one stands; the store's edges order the cards, the issues only
@@ -469,7 +469,7 @@ func leadSentence(text string) string {
 // partly done removal finds those edges gone and does not name them, and the
 // issue's timeline in Forgejo shows each removal. A card with no issue gets
 // the record alone, with no forge call.
-func closeIssueAsFactory(ctx context.Context, store interface {
+func CloseIssueAsFactory(ctx context.Context, store interface {
 	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
 	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
@@ -478,7 +478,7 @@ func closeIssueAsFactory(ctx context.Context, store interface {
 		// a card with no issue, factoryd's own human card before its face:
 		// the record alone, once, which the heal pass ends the card on
 		events, err := store.IntakeEvents(ctx, t.ID)
-		if err != nil || botCloseRecorded(events, t) {
+		if err != nil || BotCloseRecorded(events, t) {
 			return err
 		}
 		_, err = store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", Body: comment})
@@ -553,7 +553,7 @@ func finishClose(ctx context.Context, store interface {
 
 // closeRow moves human card id's row from waiting-human to done and
 // reports whether this call moved it; a row no longer waiting is closed
-// already. After closeIssueAsFactory the webhook of that close,
+// already. After CloseIssueAsFactory the webhook of that close,
 // factoryd's own, ends the human card too (finishHumanTask) and may come
 // first, its outcome counted there.
 func closeRow(ctx context.Context, store interface {

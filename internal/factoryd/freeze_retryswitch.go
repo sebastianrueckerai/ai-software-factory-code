@@ -53,14 +53,14 @@ func (s *RetrySwitch) RetryFreeze(ctx context.Context, cardID, by, via string) e
 	if err != nil {
 		return fmt.Errorf("read card %s: %w", cardID, err)
 	}
-	class := freezeCardClass(card.Objective)
+	class := FreezeCardClass(card.Objective)
 	switch {
 	case !ok:
 		return ErrNoFreeze("no card " + cardID + " stands: the retry switch ends a provider freeze from the class's open freeze card")
 	case card.Source != kernel.SourceFreezeCard || class == "":
 		return ErrNoFreeze(fmt.Sprintf("%s is no freeze card: the retry switch ends a provider freeze from the class's open freeze card, and Retry files a failed card again", ShownName(card)))
 	case !FreezeCardHolds(card):
-		return ErrNoFreeze(freezeEnded(card))
+		return ErrNoFreeze(FreezeEnded(card))
 	case s.Freeze.Signal == nil:
 		return errNoSignal
 	}

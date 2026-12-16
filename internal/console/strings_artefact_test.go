@@ -340,14 +340,14 @@ func TestRenderedTextShowsNoMachineArtefact(t *testing.T) {
 // pull requests, and the bodies of the console's errors.
 var doorCalls = map[string]map[string]int{
 	"console":  {"refuse": 1, "refuseAgent": 1, "Error": 1},
-	"factoryd": {"ErrActRefused": 0, "agentRefused": 0, "CreateIssueComment": 4, "CommentOnce": 4, "comment": 4, "commentOnce": 4, "closeIssueAsFactory": 4, "closeAsk": 2},
+	"factoryd": {"ErrActRefused": 0, "agentRefused": 0, "CreateIssueComment": 4, "CommentOnce": 4, "comment": 4, "commentOnce": 4, "CloseIssueAsFactory": 4, "closeAsk": 2},
 	"gateway":  {"refuse": 5, "refuseTool": 3, "toolError": 0, "refusedArgs": 0, "refuseArgs": 0},
 }
 
 var (
 	// writtenCalls are the calls of doorCalls whose text a human reads as
 	// the code writes it: a comment on Forgejo and an error's body
-	writtenCalls = []string{"CreateIssueComment", "CommentOnce", "comment", "commentOnce", "closeIssueAsFactory", "closeAsk", "Error"}
+	writtenCalls = []string{"CreateIssueComment", "CommentOnce", "comment", "commentOnce", "CloseIssueAsFactory", "closeAsk", "Error"}
 	// agentDoors are the calls of doorCalls an agent alone meets
 	agentDoors = []string{"refuseAgent", "agentRefused"}
 	// factorydPath is the import path of package factoryd

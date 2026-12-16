@@ -114,7 +114,7 @@ type ProjectStore interface {
 // first: remove-project refuses while one is open and names their tasks'
 // LiteLLM keys.
 func (s *projectsStore) ProjectTasks(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE repository = $1 ORDER BY created_at, id`, repository)
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 ORDER BY created_at, id`, repository)
 }
 
 // ProjectWork is what the factory still does for a project whose cards
@@ -156,7 +156,7 @@ func (s *projectsStore) EndProjectWork(ctx context.Context, repository, reason s
 	}
 	var closed []kernel.Event
 	for _, id := range w.Plans {
-		e, _, err := s.insertEvent(ctx, tx, kernel.Event{Repository: repository, TaskID: id, Kind: kernel.EventPlanClosed,
+		e, _, err := s.InsertEventTx(ctx, tx, kernel.Event{Repository: repository, TaskID: id, Kind: kernel.EventPlanClosed,
 			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"criteria": 0, "reason": reason}})
 		if err != nil {
 			return w, err
@@ -170,7 +170,7 @@ func (s *projectsStore) EndProjectWork(ctx context.Context, repository, reason s
 		return w, err
 	}
 	for _, e := range closed {
-		s.publish(e)
+		s.Publish(e)
 	}
 	return w, nil
 }
@@ -315,7 +315,7 @@ func (s *projectsStore) SetProjectTokens(ctx context.Context, name string, t Pro
 		host_key_hash = COALESCE(NULLIF($7, ''), host_key_hash), staging_hash = COALESCE(NULLIF($8, ''), staging_hash),
 		gate_token = COALESCE(NULLIF($9, ''), gate_token), chat_token = COALESCE(NULLIF($10, ''), chat_token), updated_at = now()
 		WHERE name = $1`, name, t.ReadTokenHash, t.HookSecretHash, t.PullToken, t.GitToken, t.MergeToken, t.HostKeyHash, t.StagingHash, t.GateToken, t.ChatToken)
-	return oneRow(res, err, "project "+name)
+	return OneRow(res, err, "project "+name)
 }
 
 func (s *projectsStore) ClaimReadToken(ctx context.Context, name, hash string) (bool, error) {

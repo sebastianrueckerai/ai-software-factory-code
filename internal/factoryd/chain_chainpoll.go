@@ -72,7 +72,7 @@ func (s *chainStore) MergedCardCommits(ctx context.Context, repository string, s
 // request and no carry row, the merge commit recorded or not: the cards
 // the late mapping gives a row, and those a silent chain alerts for.
 func (s *chainStore) UncarriedMerged(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks
+	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
 		WHERE repository = $1 AND status = 'merged' AND pr_number > 0
 		AND NOT EXISTS (SELECT 1 FROM chain_runs c WHERE c.repository = tasks.repository AND c.pr_number = tasks.pr_number)
 		ORDER BY id`, repository)
@@ -1647,7 +1647,7 @@ func (p *ChainPoller) closeChainCard(ctx context.Context, repository string, car
 	if card.Source == kernel.SourceChainRepair {
 		what = "the red this card was filed for"
 	}
-	if err := closeIssueAsFactory(ctx, p.Store, p.Forgejo, card, textutil.Capitalize(why)+", so "+what+" no longer stands. Closing this issue."); err != nil {
+	if err := CloseIssueAsFactory(ctx, p.Store, p.Forgejo, card, textutil.Capitalize(why)+", so "+what+" no longer stands. Closing this issue."); err != nil {
 		log.Printf("chain poller: %s: close card %s: %v", repository, cardName(card), err)
 	}
 }
@@ -1804,7 +1804,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 		runURL = fmt.Sprintf("%s/%s/actions/runs/%d", p.Forgejo.PublicURL, repository, run.Index)
 	}
 	if proj.Agents == policy.AgentsNone {
-		t, _, err := fileHumanTask(ctx, p.Store, p.Forgejo, p.Timeline, proj.Repo(), RepairQuestion(repository, run.CommitSHA, findings, runURL, issues), nil,
+		t, _, err := FileHumanTask(ctx, p.Store, p.Forgejo, p.Timeline, proj.Repo(), RepairQuestion(repository, run.CommitSHA, findings, runURL, issues), nil,
 			kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: run.CommitSHA, Source: kernel.SourceChainRepair, Author: p.Forgejo.BotUser}, "")
 		if err != nil {
 			log.Printf("chain poller: %s: file the repair card: %v", repository, err)
@@ -1866,7 +1866,7 @@ func (p *ChainPoller) repairHeld(ctx context.Context, card kernel.Task, sha stri
 		return false, nil
 	}
 	events, err := p.Store.IntakeEvents(ctx, card.ID)
-	return err == nil && !botCloseRecorded(events, card), err
+	return err == nil && !BotCloseRecorded(events, card), err
 }
 
 // issueRefs names issues as a person reads them: "#3, #5".
