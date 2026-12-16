@@ -421,3 +421,104 @@ func TestADebianLineNoDockerfileNamesLeavesTheSnapshot(t *testing.T) {
 		t.Errorf("changed %q, failed %q; want %q", changed, report.Failed, want)
 	}
 }
+
+// heldLists are the held lines of a round: group kubernetes, etcd as Talos
+// names it, the Talos installer, the local base's Debian, pause and tofu,
+// each at the digest or sha256 of a's.
+func heldLists(images, files string) map[string]string {
+	return map[string]string{"upstream-images.txt": images, "upstream-files.txt": files,
+		"Dockerfile": "ARG DEBIAN_SNAPSHOT=20261123T000000Z\nFROM docker.io/library/debian:bookworm-slim@sha256:" + strings.Repeat("9", 64) + "\n"}
+}
+
+// The held move takes a name:tag's tag exactly, with the tag's group, and
+// a bare name's newest of its major: a newer minor of Kubernetes, a newer
+// coredns than the tag it is named at, a newer major of Talos and of tofu
+// stay. A line no name names stays unread, and
+// the Debian line takes its digest and leaves the Dockerfiles' snapshot.
+func TestAHeldMoveTakesTheNamedLinesAndTheirGroups(t *testing.T) {
+	d := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	tofu := func(v string, sum string) string {
+		return "tofu v" + v + " tofu_" + v + "_linux_amd64.tar.gz https://github.com/opentofu/opentofu/releases/download/v" + v + "/tofu_" + v + "_linux_amd64.tar.gz " + sum + " hold\n"
+	}
+	const body = "tofu v1.13.11\n"
+	files := heldLists("registry.k8s.io/kube-apiserver:v1.37.0@"+d("a")+" bootstrap hold group kubernetes\n"+
+		"ghcr.io/siderolabs/kubelet:v1.37.0@"+d("a")+" bootstrap hold group kubernetes\n"+
+		"registry.k8s.io/etcd:3.7.1@"+d("a")+" bootstrap hold\n"+
+		"registry.k8s.io/coredns/coredns:v1.14.7@"+d("a")+" bootstrap hold\n"+
+		"factory.talos.dev/installer/abc:v1.14.1@"+d("a")+" bootstrap hold\n"+
+		"docker.io/library/debian:trixie-slim@"+d("a")+" bootstrap hold\n"+
+		"registry.k8s.io/pause:3.10.2@"+d("a")+" bootstrap hold\n", tofu("1.12.6", strings.Repeat("a", 64)))
+	w, f := newWeb(map[string]answer{
+		"GET https://registry.k8s.io/v2/kube-apiserver/tags/list?n=1000":                                      tagList("v1.37.0", "v1.37.1", "v1.37.4", "v1.38.0"),
+		"GET https://registry.k8s.io/v2/kube-apiserver/manifests/v1.37.1":                                     index(d("b")),
+		"GET https://ghcr.io/v2/siderolabs/kubelet/tags/list?n=1000":                                          tagList("v1.37.0", "v1.37.1", "v1.37.4", "v1.38.0"),
+		"GET https://ghcr.io/v2/siderolabs/kubelet/manifests/v1.37.1":                                         index(d("c")),
+		"GET https://registry.k8s.io/v2/etcd/tags/list?n=1000":                                                tagList("3.7.1", "3.7.4-0", "v3.7.4", "v3.7.5"),
+		"GET https://registry.k8s.io/v2/etcd/manifests/v3.7.4":                                                index(d("d")),
+		"GET https://registry.k8s.io/v2/coredns/coredns/tags/list?n=1000":                                     tagList("v1.14.7", "v1.15.0"),
+		"GET https://registry.k8s.io/v2/coredns/coredns/manifests/v1.14.7":                                    index(d("a")),
+		gh + "siderolabs/talos/releases?per_page=100":                                                         releaseList("v2.0.0", "v1.15.0-rc.0", "v1.14.8", "v1.14.1"),
+		"GET https://factory.talos.dev/v2/installer/abc/manifests/v1.14.8":                                    index(d("e")),
+		hub + "library/debian/tags/list?n=1000":                                                               tagList("trixie-slim", "bookworm-slim"),
+		hub + "library/debian/manifests/trixie-slim":                                                          index(d("f")),
+		gh + "opentofu/opentofu/releases?per_page=100":                                                        releaseList("v2.0.0", "v1.13.11", "v1.12.6"),
+		"GET https://github.com/opentofu/opentofu/releases/download/v1.13.11/tofu_1.13.11_linux_amd64.tar.gz": {body: body},
+	})
+	changed, report := MoveHeld(context.Background(), w, files, nil, []string{
+		"registry.k8s.io/kube-apiserver:v1.37.1", "registry.k8s.io/etcd:v3.7.4", "registry.k8s.io/coredns/coredns:v1.14.7", "factory.talos.dev/installer/abc", "docker.io/library/debian:trixie-slim", "tofu"})
+	want := map[string]string{
+		"upstream-images.txt": "registry.k8s.io/kube-apiserver:v1.37.1@" + d("b") + " bootstrap hold group kubernetes\n" +
+			"ghcr.io/siderolabs/kubelet:v1.37.1@" + d("c") + " bootstrap hold group kubernetes\n" +
+			"registry.k8s.io/etcd:v3.7.4@" + d("d") + " bootstrap hold\n" +
+			"registry.k8s.io/coredns/coredns:v1.14.7@" + d("a") + " bootstrap hold\n" +
+			"factory.talos.dev/installer/abc:v1.14.8@" + d("e") + " bootstrap hold\n" +
+			"docker.io/library/debian:trixie-slim@" + d("f") + " bootstrap hold\n" +
+			"registry.k8s.io/pause:3.10.2@" + d("a") + " bootstrap hold\n",
+		"upstream-files.txt": tofu("1.13.11", sumOf(body)),
+	}
+	if !reflect.DeepEqual(changed, want) || len(report.Failed) != 0 {
+		t.Errorf("changed\n%v\nfailed %q\nwant\n%v", changed, report.Failed, want)
+	}
+	moved := []string{
+		"registry.k8s.io/kube-apiserver v1.37.0 → v1.37.1",
+		"ghcr.io/siderolabs/kubelet v1.37.0 → v1.37.1",
+		"registry.k8s.io/etcd 3.7.1 → v3.7.4",
+		"factory.talos.dev/installer/abc v1.14.1 → v1.14.8",
+		"docker.io/library/debian trixie-slim: a new digest",
+		"tofu v1.12.6 → v1.13.11",
+	}
+	if !reflect.DeepEqual(report.Moved, moved) {
+		t.Errorf("moved %q, want %q", report.Moved, moved)
+	}
+	for _, a := range f.asked {
+		if strings.Contains(a, "pause") {
+			t.Errorf("asked %s: a line no name names is not read", a)
+		}
+	}
+}
+
+// A held move refuses what it may not take, and moves nothing for it: a
+// tag of a newer major, and before any lookup a name of no held line. A
+// bump that names a held group leaves it.
+func TestAHeldMoveRefusesANewerMajorAndAnUnheldName(t *testing.T) {
+	d := "sha256:" + strings.Repeat("a", 64)
+	files := heldLists("registry.k8s.io/etcd:3.7.1@"+d+" bootstrap hold\nregistry.k8s.io/kube-apiserver:v1.37.0@"+d+" bootstrap hold group kubernetes\ndocker.io/library/registry:3.0.0@"+d+"\n", "")
+	answers := map[string]answer{
+		"GET https://registry.k8s.io/v2/etcd/tags/list?n=1000":           tagList("3.7.1", "v4.0.0"),
+		"GET https://registry.k8s.io/v2/kube-apiserver/tags/list?n=1000": tagList("v1.37.0", "v1.37.1"),
+	}
+	w, _ := newWeb(answers)
+	changed, report := MoveHeld(context.Background(), w, files, nil, []string{"registry.k8s.io/etcd:v4.0.0"})
+	if want := []string{"registry.k8s.io/etcd: v4.0.0 is no version of the major of 3.7.1, or older: name a tag of its major no older than 3.7.1"}; len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) {
+		t.Errorf("changed %v, failed %q; want nothing changed and %q", changed, report.Failed, want)
+	}
+	w, f := newWeb(answers)
+	changed, report = MoveHeld(context.Background(), w, files, nil, []string{"registry.k8s.io/etcd", "docker.io/library/registry"})
+	if want := []string{"docker.io/library/registry: no held line has this name: name a line as list prints it with held true"}; len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) || len(f.asked) != 0 {
+		t.Errorf("changed %v, failed %q, asked %q; want nothing changed or asked and %q", changed, report.Failed, f.asked, want)
+	}
+	w, _ = newWeb(answers)
+	if changed, report = Bump(context.Background(), w, files, nil, []string{"kubernetes"}); len(changed) != 0 || len(report.Moved) != 0 {
+		t.Errorf("changed %v, moved %q: a bump moves no held group", changed, report.Moved)
+	}
+}

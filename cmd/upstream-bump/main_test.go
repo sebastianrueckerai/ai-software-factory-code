@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 type web map[string]string
@@ -85,7 +87,7 @@ func TestApplyWritesEveryMoveAndPrintsTheText(t *testing.T) {
 	dir := repo(t)
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"apply"}, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply"}, false, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if want := []string{"/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
@@ -106,7 +108,7 @@ func TestListPrintsEachUnitAsAJSONLine(t *testing.T) {
 	dir := repo(t)
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"list"}, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	want := `{"from":"v1.19.5","name":"opencode v1.19.5","to":"v1.19.6"}` + "\n"
@@ -135,7 +137,7 @@ func TestALibraryFamilyIsOneUnit(t *testing.T) {
 	}}}
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"list"}, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	want := `{"from":"v5.11.0","name":"github.com/jackc/pgx","packages":[{"ecosystem":"Go","name":"github.com/jackc/pgx/v5"}],"to":"v5.12.0"}` + "\n" +
@@ -147,7 +149,7 @@ func TestALibraryFamilyIsOneUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls, stdout = nil, bytes.Buffer{}
-	if code := run(context.Background(), dir, []string{"apply", "github.com/jackc/pgx"}, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply", "github.com/jackc/pgx"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if got := read(t, dir, "go.mod"); got != mod("v5.12.0", "v1.47.0") {
@@ -155,5 +157,55 @@ func TestALibraryFamilyIsOneUnit(t *testing.T) {
 	}
 	if want := []string{": go mod tidy"}; !reflect.DeepEqual(calls, want) {
 		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
+
+// -held apply moves the held lines it names, writes them and prints each
+// moved line and the round's arguments. The update pod's path cannot turn
+// it on: its update file's apply names no flag, a flag among the units is
+// refused, and apply that names a held group leaves it.
+func TestOnlyTheHeldFlagMovesAHeldLine(t *testing.T) {
+	dir := repo(t)
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	amd64 := func(c string) string {
+		return `{"manifests":[{"digest":"` + digest(c) + `","platform":{"architecture":"amd64","os":"linux"}}]}`
+	}
+	list := "factory.talos.dev/installer/abc:v1.14.1@" + digest("a") + " bootstrap hold\nregistry.k8s.io/kube-apiserver:v1.37.0@" + digest("a") + " bootstrap hold group kubernetes\n"
+	if err := os.WriteFile(filepath.Join(dir, "upstream-images.txt"), []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := &bump.Web{Client: &http.Client{Transport: web{
+		"https://api.github.com/repos/siderolabs/talos/releases?per_page=100": `[{"tag_name":"v1.14.8"},{"tag_name":"v1.14.1"}]`,
+		"https://factory.talos.dev/v2/installer/abc/manifests/v1.14.8":        amd64("b"),
+		"https://registry.k8s.io/v2/kube-apiserver/tags/list?n=1000":          `{"tags":["v1.37.0","v1.37.1"]}`,
+		"https://registry.k8s.io/v2/kube-apiserver/manifests/v1.37.1":         amd64("c"),
+	}}}
+	update, err := os.ReadFile(filepath.Join("..", "..", "factory", "update.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, problems := policy.ParseUpdateFile(update); len(problems) != 0 || slices.Contains(f.Apply, "-held") {
+		t.Errorf("factory/update.yaml: apply %q, problems %q: the update pod's apply names no -held", f.Apply, problems)
+	}
+	var calls []string
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), dir, []string{"apply", "-held", "registry.k8s.io/kube-apiserver"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 2 {
+		t.Errorf("a flag among apply's units: exit %d, want 2", code)
+	}
+	if code := run(context.Background(), dir, []string{"apply", "kubernetes"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 || read(t, dir, "upstream-images.txt") != list {
+		t.Errorf("apply kubernetes: exit %d, list\n%s\nwant the held group left: %s", code, read(t, dir, "upstream-images.txt"), stderr.String())
+	}
+	stdout.Reset()
+	if code := run(context.Background(), dir, []string{"apply", "factory.talos.dev/installer/abc", "registry.k8s.io/kube-apiserver"}, true, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if want := "factory.talos.dev/installer/abc v1.14.1 → v1.14.8\nregistry.k8s.io/kube-apiserver v1.37.0 → v1.37.1\nround v1.14.8 v1.37.1\n"; stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if want := "factory.talos.dev/installer/abc:v1.14.8@" + digest("b") + " bootstrap hold\nregistry.k8s.io/kube-apiserver:v1.37.1@" + digest("c") + " bootstrap hold group kubernetes\n"; read(t, dir, "upstream-images.txt") != want {
+		t.Errorf("list\n%s\nwant\n%s", read(t, dir, "upstream-images.txt"), want)
+	}
+	if len(calls) != 0 {
+		t.Errorf("calls %q: no held line moves go.mod or the plugin", calls)
 	}
 }

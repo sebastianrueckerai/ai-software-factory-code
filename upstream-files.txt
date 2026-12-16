@@ -60,7 +60,8 @@ go 1.25.14 go1.25.14.linux-amd64.tar.gz https://go.dev/dl/go1.25.14.linux-amd64.
 # What runs outside the cluster, on the runbook's machine: OpenTofu, its
 # Hetzner provider and the command-line tools. The update never moves
 # them: each line holds at the version its pin names, so the update's text
-# names a newer release, and a human moves the pin and the line together.
+# names a newer release, and the update round moves the line (upstream-bump
+# -held apply) and the pin together.
 # The comment above a line names where its pin stands. talosctl and the
 # local base's Talos disk image take the version of the Talos installer
 # line of upstream-images.txt, and kubectl that of group kubernetes there.

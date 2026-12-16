@@ -246,8 +246,8 @@ decide which unit lands, and no model works on the update:
   counts the held lines with nothing newer. The lines of the parts that the
   cluster does not follow by itself (Talos, Kubernetes, Cilium, Flux, the
   Forgejo runner with its docker-in-docker and job image) hold at the
-  version the cluster runs, so that text is the reminder that an upgrade by
-  hand is due, and the upgrade moves the line. The parts that run outside
+  version the cluster runs, so that text is the reminder that an upgrade
+  is due, and the upgrade moves the line. The parts that run outside
   the cluster, on the runbook's machine, hold the same way: OpenTofu, its
   Hetzner provider, the flux and helm CLIs (`upstream-files.txt`) and the
   Debian image of the local base's images (`upstream-images.txt`); talosctl
@@ -259,7 +259,17 @@ decide which unit lands, and no model works on the update:
   run files one human card that names them and asks for the update round
   with a local agent (skill `update-round`): never while that card waits,
   and at most every 60 days from its filing (`heldCard`,
-  `internal/upkeep/bumppass.go`). An image's digest is
+  `internal/upkeep/bumppass.go`). The round moves those lines with
+  `upstream-bump -held apply name...`, never by hand: a name, as `list`
+  prints it, moves its line to the newest version of its major, and
+  `name:tag` to that tag, of its major and no older, which a derived line
+  takes: the coredns, etcd and pause a Talos release names, Kubernetes at
+  a version that release supports, cilium-envoy at the tag Cilium's chart
+  pins. The line's group moves with it, as `apply` moves a unit, and the
+  command prints each moved line, then the round's arguments (`round
+  TALOS K8S`); a name of no held line writes nothing. The update pod names
+  its units after `apply`, where the program refuses a flag, so the weekly
+  update never moves a held line (`bump.MoveHeld`). An image's digest is
   its linux/amd64 manifest's; a file's sha256 is the program's hash of its
   own download, made only when its version moves, since the store keeps a
   version's first upload. The program keeps every place in step: the list lines,
