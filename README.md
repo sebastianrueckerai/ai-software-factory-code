@@ -29,12 +29,10 @@ infra repository README.
 `make test` runs `scripts/pg-test.sh go test -race -p 1 ./...`, the line
 CI runs: it starts a throwaway Postgres for the store tests
 (`FACTORYD_TEST_DATABASE_URL`, `GATEWAY_TEST_DATABASE_URL`) and each
-package migrates its own `factory_test_<package>_<hash>` database. It
-also starts a throwaway Kubernetes API server (`kube-apiserver` and `etcd`
-on the PATH) for the tests of `k8s/factoryd.yaml`'s RBAC and admission
-policies. The live-cluster tests need further variables, and the
-pinned-inputs machinery (the image store, `upstream-images.txt`, the
-snapshot dates) sits behind all of it:
+package migrates its own `factory_test_<package>_<hash>` database. The
+live-cluster tests need further variables, and the pinned-inputs machinery
+(the image store, `upstream-images.txt`, the snapshot dates) sits behind
+all of it:
 [Build and test in full](docs/manual/operations.md#build-and-test).
 
 `.githooks/pre-push` refuses a push to `main` that carries a vet, gofmt

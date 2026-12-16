@@ -122,7 +122,7 @@
   fails as before.
   The sandbox image (`Dockerfile.sandbox`) carries opencode, git, ripgrep,
   the Go toolchain (the same pin as the runner image), PostgreSQL 17's
-  server, `kube-apiserver` and `etcd` for `scripts/pg-test.sh`, gotestsum for `bash check test` and
+  server for `scripts/pg-test.sh`, gotestsum for `bash check test` and
   `agentdoc`, which a project routine of `pass: agentdoc` runs in a pod of
   the upstream copy's shape (`UpstreamPod.Agentdoc`): `agentdoc -check
   -result` over the code at `FACTORY_COMMIT`, the document repository's

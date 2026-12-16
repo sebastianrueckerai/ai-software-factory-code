@@ -14,12 +14,6 @@ ARG UPSTREAM=git.aisoftwarefactory.world/upstream/
 # reaches the line's upstream. The image's steps mount this stage, so no
 # layer of the image keeps an archive. opencode's release asset arch is
 # "x64", not "amd64".
-# kube-apiserver and etcd from the images the cluster runs:
-# scripts/pg-test.sh runs them as the throwaway API server the admission
-# tests check k8s/factoryd.yaml on.
-FROM ${UPSTREAM}registry.k8s.io/kube-apiserver:v1.37.0@sha256:83f25d9626d2860003425ad0e31b4d3c73738b2ee16505fca9645d6443b719da AS kube-apiserver
-FROM ${UPSTREAM}registry.k8s.io/etcd:3.7.1@sha256:acf78d83ed1eb6263a0b972fdf4f1e5a3ca536545f8b54947486e22abfe14a11 AS etcd
-
 FROM scratch AS downloads
 ARG OPENCODE_VERSION
 ARG NODE_VERSION
@@ -204,8 +198,6 @@ RUN --mount=type=bind,from=downloads,source=/node.tar.xz,target=/tmp/node.tar.xz
       tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner \
       && node --version && npm --version \
       && rm -r /tmp/node-compile-cache
-COPY --from=kube-apiserver /usr/local/bin/kube-apiserver /usr/local/bin/kube-apiserver
-COPY --from=etcd /usr/local/bin/etcd /usr/local/bin/etcd
 # the commit's clock reaches this stage's steps too, as the base's, after
 # the tool layers
 ARG SOURCE_DATE_EPOCH
