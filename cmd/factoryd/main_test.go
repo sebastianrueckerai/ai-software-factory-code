@@ -105,6 +105,43 @@ func TestBootStoreRetriesUntilDeadline(t *testing.T) {
 	}
 }
 
+// A boot step that reads the cluster retries its transient failure instead
+// of exiting, since a node churn takes a dependency down for minutes and an
+// exit restart-looped factoryd. It retries every 5s until the boot's wait
+// has passed, then the last error answers.
+func TestBootRetryUntilDeadline(t *testing.T) {
+	tries := 0
+	now := time.Unix(0, 0)
+	sleeps := 0
+	err := bootRetry("config boot", func() error {
+		tries++
+		return errors.New("read current policy: connection refused")
+	}, func(time.Duration) { sleeps++; now = now.Add(5 * time.Second) }, func() time.Time { return now })
+	if err == nil {
+		t.Fatal("bootRetry with a step that never succeeds = nil error, want the last error")
+	}
+	if tries != 121 { // the first try, then a retry every 5s across the 10-minute wait
+		t.Fatalf("tried %d times, want 121: the first try, then one retry every 5s until the wait had passed", tries)
+	}
+	if sleeps != 120 {
+		t.Fatalf("slept %d times, want 120", sleeps)
+	}
+
+	tries = 0
+	if err := bootRetry("temporal client", func() error {
+		tries++
+		if tries < 3 {
+			return errors.New("dial tcp: connect: connection refused")
+		}
+		return nil
+	}, func(time.Duration) {}, func() time.Time { return time.Unix(0, 0) }); err != nil {
+		t.Fatalf("bootRetry with a step that succeeds on the third try = %v, want no error", err)
+	}
+	if tries != 3 {
+		t.Fatalf("tried %d times, want 3", tries)
+	}
+}
+
 func TestRequireBearer(t *testing.T) {
 	h := requireBearer("s3cret", func(w http.ResponseWriter, r *http.Request) {})
 	for header, want := range map[string]int{

@@ -137,7 +137,7 @@ func main() {
 		Source: configSource,
 		Store:  projectsStore, LadderModels: ladder.Aliases(), Rejected: configAlarm.Raise, Loaded: configAlarm.Resolve,
 		ReadFailing: configAlarm.ReadFailing}
-	if err := policyLoader.Boot(context.Background()); err != nil {
+	if err := bootRetry("config boot", func() error { return policyLoader.Boot(context.Background()) }, time.Sleep, time.Now); err != nil {
 		log.Fatalf("config: %v", err)
 	}
 	policyAt := factoryd.PolicyAtPin(policyLoader.Current, store.PolicyVersion)
@@ -292,20 +292,24 @@ func main() {
 		log.Fatalf("CI_BUILD_MACHINES %q: want hetzner or none", machines)
 	}
 
-	temporal, err := client.Dial(client.Options{
-		HostPort:  daemonURL("TEMPORAL_ADDRESS"),
-		Namespace: env("TEMPORAL_NAMESPACE", "default"),
-		// a dead frontend fails a connect in 5s instead of hanging it, and
-		// an idle connection speaks keepalive so it cannot rot silently
-		ConnectionOptions: client.ConnectionOptions{
-			DialOptions: []grpc.DialOption{
-				grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.DefaultConfig, MinConnectTimeout: 5 * time.Second}),
-				grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}),
+	var temporal client.Client
+	if err := bootRetry("temporal client", func() error {
+		var err error
+		temporal, err = client.Dial(client.Options{
+			HostPort:  daemonURL("TEMPORAL_ADDRESS"),
+			Namespace: env("TEMPORAL_NAMESPACE", "default"),
+			// a dead frontend fails a connect in 5s instead of hanging it, and
+			// an idle connection speaks keepalive so it cannot rot silently
+			ConnectionOptions: client.ConnectionOptions{
+				DialOptions: []grpc.DialOption{
+					grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.DefaultConfig, MinConnectTimeout: 5 * time.Second}),
+					grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}),
+				},
 			},
-		},
-		Logger: tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))),
-	})
-	if err != nil {
+			Logger: tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))),
+		})
+		return err
+	}, time.Sleep, time.Now); err != nil {
 		log.Fatalf("temporal client: %v", err)
 	}
 	defer temporal.Close()
@@ -375,8 +379,13 @@ func main() {
 	// the factory's own project deploys into factoryd's namespace: its CI
 	// runs and its rolls are watched, its writers reach the console's
 	// factory-level pages
-	own, ok, err := projects.OwnProject(context.Background(), store, kubeClient.Namespace())
-	if err != nil || !ok {
+	var own kernel.Project
+	var ok bool
+	if err := bootRetry("own project", func() error {
+		var err error
+		own, ok, err = projects.OwnProject(context.Background(), store, kubeClient.Namespace())
+		return err
+	}, time.Sleep, time.Now); err != nil || !ok {
 		log.Fatalf("no project file lists factoryd's namespace %s (%v)", kubeClient.Namespace(), err)
 	}
 	store.SelfRepository = own.Repository
@@ -1023,21 +1032,36 @@ func consoleWriters(store interface {
 // in it.
 const bootStoreWait = 10 * time.Minute
 
-// bootStore opens the task store, retrying a failed open every 5s until
-// bootStoreWait has passed, then the last error answers and main exits
-// fatally as before. sleep and now are seams for the test.
+// bootStore opens the task store, waiting out an outage as bootRetry does.
 func bootStore(ctx context.Context, dsn string, open func(context.Context, string) (*factoryd.PGStore, error),
 	sleep func(time.Duration), now func() time.Time) (*factoryd.PGStore, error) {
+	var s *factoryd.PGStore
+	err := bootRetry("open task store", func() error {
+		var err error
+		s, err = open(ctx, dsn)
+		return err
+	}, sleep, now)
+	return s, err
+}
+
+// bootRetry retries a boot step every 5s until bootStoreWait has passed,
+// then the last error answers and main exits fatally as before. A node
+// churn takes a boot dependency (the database, Temporal's frontend) down
+// for minutes, and an exit for that transient failure restart-looped
+// factoryd and fired the restart alert, so every boot step that reads the
+// cluster waits the outage out instead of dying in it. sleep and now are
+// seams for the test.
+func bootRetry(what string, try func() error, sleep func(time.Duration), now func() time.Time) error {
 	deadline := now().Add(bootStoreWait)
 	for {
-		s, err := open(ctx, dsn)
+		err := try()
 		if err == nil {
-			return s, nil
+			return nil
 		}
 		if !now().Before(deadline) {
-			return nil, err
+			return err
 		}
-		log.Printf("open task store: %v; retrying in 5s until %s", err, deadline.UTC().Format(time.RFC3339))
+		log.Printf("%s: %v; retrying in 5s until %s", what, err, deadline.UTC().Format(time.RFC3339))
 		sleep(5 * time.Second)
 	}
 }
