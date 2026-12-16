@@ -1052,7 +1052,6 @@ func bootStore(ctx context.Context, dsn string, open func(context.Context, strin
 // deadline, has passed, then the last error answers and main exits fatally
 // as before. sleep and now are seams for the test.
 func bootRetry(what string, try func() error, sleep func(time.Duration), now func() time.Time, by time.Time) error {
-	by = now().Add(bootWait)
 	for {
 		err := try()
 		if err == nil {
