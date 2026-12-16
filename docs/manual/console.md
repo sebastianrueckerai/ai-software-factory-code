@@ -708,7 +708,7 @@ resources page, a period that recurs and no instant.
   waives them, is a proposal at every autonomy level that only the human's
   press runs), `edit` its brief: its title or body, which make the task's objective, and its why
   line and summary, which the next session's brief reads; the brief passes
-  `factoryd.CheckBrief` first and its refusals come back whole (the drawer's Edit the brief form too), `give_room` gives a card `sessions` sessions' worth
+  `brief.Check` first and its refusals come back whole (the drawer's Edit the brief form too), `give_room` gives a card `sessions` sessions' worth
   of room, 1 to 5, with its money unless `money` is false: on a card at a stop it answers
   the stop, on a live card without one it gives room ahead of time, and the action
   table refuses it on a card that asked a

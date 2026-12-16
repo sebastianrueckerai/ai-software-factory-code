@@ -29,6 +29,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -211,7 +212,7 @@ type runnerBase struct {
 	// briefs counts each model writer's refused tries at a filing door:
 	// the planner's plan filing by its plan, an agent's escalate and its
 	// delegate by its card; a new session starts them anew
-	briefs BriefTally
+	briefs brief.Tally
 	// revertLocks holds a *sync.Mutex by project, so RevertGroup runs
 	// once at a time per project
 	revertLocks sync.Map
@@ -453,7 +454,7 @@ func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec)
 // reason is the story the agent tells: the door reads it for nothing,
 // its length is bounded where the call is checked (maxEscalationText),
 // and the face shows it whole. A refusal goes back to the agent, until
-// its BriefTries-th try, which asks with the words as written, each field
+// its brief.Tries-th try, which asks with the words as written, each field
 // that still broke a rule marked unchecked: no code changes an agent's
 // words on their way to a human, and the agent keeps its one way to ask.
 func (r *session) AdmitAsk(ctx context.Context, t kernel.Task, ask AgentAsk) (unchecked []string, err error) {
@@ -467,7 +468,7 @@ func (r *session) AdmitAsk(ctx context.Context, t kernel.Task, ask AgentAsk) (un
 		why = ask.Needs
 	}
 	try := r.briefs.Try(key)
-	unchecked, err = passAsk(ask.Question, why, field, refs, try)
+	unchecked, err = brief.PassAsk(ask.Question, why, field, refs, try)
 	if err != nil {
 		r.briefs.Refused(key)
 		return nil, err
@@ -1910,7 +1911,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 			ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, time.Now(), deadline), r.costState(ctx, t, limits.GateReserve())
 			row, now := r.cardNow(ctx, t, s)
 			tools.facts = checkinFacts(row, now, wipOutcome{})
-			return r.RunCheckin(forCard(ctx, t), callTask, alias, &ask, CutTail(parent, limits.CheckinTailBytes()), r.Checkin, tools,
+			return r.RunCheckin(ForCard(ctx, t), callTask, alias, &ask, CutTail(parent, limits.CheckinTailBytes()), r.Checkin, tools,
 				limits.CheckinCallCap(), eurLeft, limits.CheckinSessionCount(), limits.CheckinHandoverCap(), startCheckinTime(limits, s.pastCheckin(deadline.Add(s.checkinExtra))))
 		})
 		if out.Record != nil {
@@ -2125,7 +2126,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 		ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, started, deadline), r.costState(ctx, t, limits.GateReserve())
 		row, now := r.cardNow(ctx, t, s)
 		tools.facts = checkinFacts(row, now, wip)
-		return r.RunCheckin(forCard(ctx, t), callTask, alias, &ask, CutTail(tr, limits.CheckinTailBytes()), r.Checkin, tools,
+		return r.RunCheckin(ForCard(ctx, t), callTask, alias, &ask, CutTail(tr, limits.CheckinTailBytes()), r.Checkin, tools,
 			limits.CheckinCallCap(), eurLeft, limits.CheckinSessionCount(), limits.CheckinHandoverCap(), limits.CheckinTimeCap())
 	})
 	out.Record.Session = s.id

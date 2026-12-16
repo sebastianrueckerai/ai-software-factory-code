@@ -213,15 +213,15 @@ func (s *digestStore) caseAnalyses(ctx context.Context, repository string, asks 
 			return err
 		}
 		a := asks[id]
-		a.Analysis = analysisLine(detail)
+		a.Analysis = AnalysisLine(detail)
 		asks[id] = a
 	}
 	return rows.Err()
 }
 
-// analysisLine is an analysis_attached row's words as the card shows
+// AnalysisLine is an analysis_attached row's words as the card shows
 // them: what the project agent found, and what it recommends.
-func analysisLine(detail map[string]any) string {
+func AnalysisLine(detail map[string]any) string {
 	found, _ := detail["found"].(string)
 	line := "The project agent found: " + strings.TrimSpace(found)
 	if rec, _ := detail["recommendation"].(string); strings.TrimSpace(rec) != "" {

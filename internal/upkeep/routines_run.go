@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -349,7 +350,7 @@ func (r *Jobs) longWaits(ctx context.Context, p kernel.Project, in factoryd.Rout
 		if err != nil {
 			return "", "", err
 		}
-		waits = append(waits, wait{since, fmt.Sprintf("- %s %q · %s · since %s · waits for: %s", factoryd.CardIssueOrID(kernel.Event{TaskID: c.TaskID}, t), factoryd.CardTitle(t), in.Project,
+		waits = append(waits, wait{since, fmt.Sprintf("- %s %q · %s · since %s · waits for: %s", factoryd.CardIssueOrID(kernel.Event{TaskID: c.TaskID}, t), brief.CardTitle(t), in.Project,
 			since.In(loc).Format("Mon 2 Jan 15:04"), textutil.Truncate(strings.Join(strings.Fields(c.Problem), " "), 160))})
 	}
 	slices.SortFunc(waits, func(a, b wait) int { return a.since.Compare(b.since) })
@@ -369,7 +370,7 @@ func RoutineProvenanceLine(name string, run int) string {
 // RoutineCard is the brief of the agent card routine rt files with
 // brief: the routine's brief (RoutineBrief), and as its text the
 // brief.
-func RoutineCard(rt policy.Routine, brief string) factoryd.BriefText {
+func RoutineCard(rt policy.Routine, brief string) brief.Text {
 	b := factoryd.RoutineBrief(rt)
 	b.Body = strings.TrimSpace(brief)
 	return b

@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -507,7 +508,7 @@ func roadmapRefusal(holder kernel.Task, item int) string {
 // and the issue's number. When factory-chat posts the issue, the
 // card_filed row that names the human is written before the answer: an
 // unrecorded filing closes its issue and refuses.
-func (c *Console) doFileCard(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64, memory []answers.Place) (kernel.Repo, int64, error) {
+func (c *Console) doFileCard(ctx context.Context, a actor, project string, b brief.Text, try int, track, reason, priority, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64, memory []answers.Place) (kernel.Repo, int64, error) {
 	p, b, detail, err := c.fileCheck(ctx, a, project, b, try, track, reason, priority, rung, rungReason, image, carry, roadmapItem, refileOf)
 	if err != nil {
 		return kernel.Repo{}, 0, err
@@ -538,7 +539,7 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b fac
 		Number int64 `json:"number"`
 	}
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues", url.PathEscape(repo.Owner), url.PathEscape(repo.Name))
-	if err := c.as(ctx, a.s, http.MethodPost, path, map[string]any{"title": b.Title, "body": factoryd.IssueText(b), "labels": ids},
+	if err := c.as(ctx, a.s, http.MethodPost, path, map[string]any{"title": b.Title, "body": brief.IssueText(b), "labels": ids},
 		http.StatusCreated, &issue); err != nil {
 		return repo, 0, &forgejoRefusal{what: "file the issue", err: err}
 	}
@@ -574,30 +575,30 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b fac
 // body ending in the field lines, and the card_filed row's detail.
 // new_card's check runs it, so a proposal or an ask's choice that would
 // file no card is refused before the press.
-func (c *Console) fileCheck(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64) (kernel.Project, factoryd.BriefText, map[string]any, error) {
+func (c *Console) fileCheck(ctx context.Context, a actor, project string, b brief.Text, try int, track, reason, priority, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64) (kernel.Project, brief.Text, map[string]any, error) {
 	b.Title, b.Why, b.Summary = strings.TrimSpace(b.Title), strings.TrimSpace(b.Why), strings.TrimSpace(b.Summary)
 	title, body := b.Title, b.Body
 	switch {
 	case title == "" || utf8.RuneCountInString(title) > 255:
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "a title of 1 to 255 characters is required")
+		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, "a title of 1 to 255 characters is required")
 	case len(body) > 64<<10:
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "the description is longer than 64 KiB")
+		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, "the description is longer than 64 KiB")
 	case trackLabels[track] == "":
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "track must be direct, plan or human")
+		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, "track must be direct, plan or human")
 	case priority != "" && !slices.Contains(priorities, priority):
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "unknown priority")
+		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, "unknown priority")
 	}
 	ps, err := c.cfg.Projects.Projects(ctx)
 	if err != nil {
 		log.Printf("console: projects: %v", err)
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusInternalServerError, "cannot read the projects")
+		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusInternalServerError, "cannot read the projects")
 	}
 	i := slices.IndexFunc(ps, func(p kernel.Project) bool { return p.Name == project && p.Active() })
 	switch {
 	case i < 0 || a.repository != "" && ps[i].Repository != a.repository:
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "choose a project agents work on")
+		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, "choose a project agents work on")
 	case !ps[i].Coder():
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s runs no agents, so no card is filed on it here. "+
+		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s runs no agents, so no card is filed on it here. "+
 			"A human opens an issue on %s instead, and the issue goes to the human lane.", ps[i].Name, ps[i].Repository))
 	}
 	if image == "default" {
@@ -605,30 +606,30 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 	}
 	card := factoryd.CardFields{Rung: rung, RungReason: strings.TrimSpace(rungReason), Image: image, CarryPR: carry, RoadmapItem: roadmapItem, RefileOf: refileOf}
 	if err := card.Validate(ps[i].Images); err != nil {
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, err.Error())
+		return kernel.Project{}, brief.Text{}, nil, refuseAgent(http.StatusBadRequest, err.Error())
 	}
 	if _, rest, err := factoryd.ParseCard(body); err != nil || strings.TrimSpace(rest) != strings.TrimSpace(body) {
 		msg := "The brief text carries a card block, and the call's own fields set the card's. Delete the block from the text."
 		if err != nil {
 			msg = err.Error() + " Delete the block from the text: the call's own fields set the card's."
 		}
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, msg)
+		return kernel.Project{}, brief.Text{}, nil, refuseAgent(http.StatusBadRequest, msg)
 	}
 	if _, ok := ps[i].Tracks.Track(track); !ok && track != factoryd.LabelHuman {
-		return kernel.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s follows process %s, which has no plan track: file the card on track direct.", ps[i].Name, ps[i].Process))
+		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s follows process %s, which has no plan track: file the card on track direct.", ps[i].Name, ps[i].Process))
 	}
 	if carry > 0 {
 		repo, err := kernel.SplitRepo(ps[i].Repository)
 		if err != nil {
-			return kernel.Project{}, factoryd.BriefText{}, nil, err
+			return kernel.Project{}, brief.Text{}, nil, err
 		}
 		if err := c.carryCheck(ctx, a.s, repo, carry); err != nil {
-			return kernel.Project{}, factoryd.BriefText{}, nil, err
+			return kernel.Project{}, brief.Text{}, nil, err
 		}
 	}
 	unchecked, err := c.cardBrief(ctx, a, ps[i].Repository, b, track, try)
 	if err != nil {
-		return kernel.Project{}, factoryd.BriefText{}, nil, err
+		return kernel.Project{}, brief.Text{}, nil, err
 	}
 	detail := map[string]any{"track": track, "title": title}
 	if unchecked {
@@ -647,10 +648,10 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 		holder, held, err := c.cfg.Tasks.RoadmapHolder(ctx, ps[i].Repository, roadmapItem, refileOf)
 		if err != nil {
 			log.Printf("console: the roadmap items of %s: %v", ps[i].Name, err)
-			return kernel.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusInternalServerError, "The roadmap items of "+ps[i].Name+" could not be read. Try again.")
+			return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusInternalServerError, "The roadmap items of "+ps[i].Name+" could not be read. Try again.")
 		}
 		if held {
-			return kernel.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusConflict, roadmapRefusal(holder, roadmapItem))
+			return kernel.Project{}, brief.Text{}, nil, refuseAgent(http.StatusConflict, roadmapRefusal(holder, roadmapItem))
 		}
 	}
 	var check func(policy.Tree) string
@@ -660,7 +661,7 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 		}
 	}
 	if err := c.chatFiling(ctx, a, ps[i], roadmapItem, check); err != nil {
-		return kernel.Project{}, factoryd.BriefText{}, nil, err
+		return kernel.Project{}, brief.Text{}, nil, err
 	}
 	b.Body = body
 	return ps[i], b, detail, nil
@@ -682,17 +683,17 @@ func (c *Console) markChatFiled(ctx context.Context, a actor, repo kernel.Repo, 
 // cardBrief passes brief b of a card a files on repository, on track,
 // through the filing door on its writer's try: the chat's text is checked
 // as work, or as an ask on track human, a human's as the human's own
-// issue. It answers whether the brief files unchecked (AdmitBrief), or
+// issue. It answers whether the brief files unchecked (brief.Admit), or
 // the refusal its writer's tries count, a read that failed included.
-func (c *Console) cardBrief(ctx context.Context, a actor, repository string, b factoryd.BriefText, track string, try int) (bool, error) {
-	job := factoryd.BriefHumanIssue
+func (c *Console) cardBrief(ctx context.Context, a actor, repository string, b brief.Text, track string, try int) (bool, error) {
+	job := brief.HumanIssue
 	switch {
 	case a.via == kernel.ViaChat && track == factoryd.LabelHuman:
-		job = factoryd.BriefAsk
+		job = brief.Ask
 	case a.via == kernel.ViaChat:
-		job = factoryd.BriefWork
+		job = brief.Work
 	}
-	unchecked, refused, err := factoryd.AdmitBrief(b, job, &cardRefs{ctx: ctx, c: c, a: a, t: kernel.Task{Repository: repository}}, try)
+	unchecked, refused, err := brief.Admit(b, job, &cardRefs{ctx: ctx, c: c, a: a, t: kernel.Task{Repository: repository}}, try)
 	switch {
 	case err != nil:
 		read := &refusal{http.StatusBadGateway, err.Error()}
@@ -1500,7 +1501,7 @@ func (c *Console) doCardAnswer(ctx context.Context, a actor, id, key string, fie
 	case factoryd.ActClose:
 		return c.doClose(ctx, a, id, note)
 	case factoryd.AnswerEditBrief:
-		return c.doEdit(ctx, a, id, factoryd.BriefText{Title: field("title"), Why: field("why"), Summary: field("summary")})
+		return c.doEdit(ctx, a, id, brief.Text{Title: field("title"), Why: field("why"), Summary: field("summary")})
 	case factoryd.AnswerAccent:
 		_, err := c.doSetAccent(ctx, a, id, field("accent"))
 		return "", err
@@ -2732,18 +2733,18 @@ func (c *Console) editIssue(ctx context.Context, a actor, t kernel.Task, fields 
 // references it names. A title or a body changes only on a card with an
 // issue and no running session, and the changed fields pass
 // factoryd.CheckEdit.
-func (c *Console) editCheck(ctx context.Context, a actor, t kernel.Task, edit factoryd.BriefText) (factoryd.BriefText, factoryd.BriefText, *cardRefs, error) {
+func (c *Console) editCheck(ctx context.Context, a actor, t kernel.Task, edit brief.Text) (brief.Text, brief.Text, *cardRefs, error) {
 	edit.Title, edit.Why, edit.Summary = strings.TrimSpace(edit.Title), strings.TrimSpace(edit.Why), strings.TrimSpace(edit.Summary)
 	if strings.TrimSpace(edit.Body) == "" {
 		edit.Body = ""
 	}
 	switch {
-	case edit == factoryd.BriefText{}:
+	case edit == brief.Text{}:
 		return edit, edit, nil, refuse(http.StatusBadRequest, "a title, a why line, a summary or a body is required")
 	case len(edit.Body) > 64<<10:
 		return edit, edit, nil, refuse(http.StatusBadRequest, "the description is longer than 64 KiB")
 	}
-	if edit.Title == factoryd.CardTitle(t) {
+	if edit.Title == brief.CardTitle(t) {
 		edit.Title = ""
 	}
 	if edit.Why == t.Why {
@@ -2752,7 +2753,7 @@ func (c *Console) editCheck(ctx context.Context, a actor, t kernel.Task, edit fa
 	if edit.Summary == t.Summary {
 		edit.Summary = ""
 	}
-	if edit == (factoryd.BriefText{}) {
+	if edit == (brief.Text{}) {
 		return edit, edit, nil, refuse(http.StatusBadRequest, "The edit changes nothing: the title, the why line and the summary stand as they are.")
 	}
 	ref := t.ID
@@ -2767,10 +2768,10 @@ func (c *Console) editCheck(ctx context.Context, a actor, t kernel.Task, edit fa
 	case onIssue && t.IssueNumber == 0:
 		return edit, edit, nil, stateRefusal{refuse(http.StatusConflict, "The card has no issue yet.")}
 	}
-	b := factoryd.BriefText{Title: cmp.Or(edit.Title, factoryd.CardTitle(t)), Why: cmp.Or(edit.Why, t.Why),
+	b := brief.Text{Title: cmp.Or(edit.Title, brief.CardTitle(t)), Why: cmp.Or(edit.Why, t.Why),
 		Summary: cmp.Or(edit.Summary, t.Summary), Body: edit.Body}
 	refs := &cardRefs{ctx: ctx, c: c, a: a, t: t}
-	refusals := factoryd.CheckEdit(b, edit, factoryd.BriefJobOf(t), refs)
+	refusals := brief.CheckEdit(b, edit, brief.JobOf(t), refs)
 	if refs.err != nil {
 		return edit, b, refs, refs.err
 	}
@@ -2791,7 +2792,7 @@ func (c *Console) editCheck(ctx context.Context, a actor, t kernel.Task, edit fa
 // running session keeps the title and the body it started with, so a
 // running card refuses an edit of them, and takes a why line and a
 // summary.
-func (c *Console) doEdit(ctx context.Context, a actor, id string, edit factoryd.BriefText) (string, error) {
+func (c *Console) doEdit(ctx context.Context, a actor, id string, edit brief.Text) (string, error) {
 	t, err := c.cardIn(ctx, a, id)
 	if err != nil {
 		return "", err
@@ -2805,11 +2806,11 @@ func (c *Console) doEdit(ctx context.Context, a actor, id string, edit factoryd.
 		ref = fmt.Sprintf("#%d", t.IssueNumber)
 	}
 	onIssue := edit.Title != "" || edit.Body != ""
-	job := factoryd.BriefJobOf(t)
+	job := brief.JobOf(t)
 	unchecked := t.BriefUnchecked
 	if unchecked {
 		probe := refs.probe()
-		unchecked = len(factoryd.CheckBrief(b, job, probe)) > 0 || probe.err != nil
+		unchecked = len(brief.Check(b, job, probe)) > 0 || probe.err != nil
 	}
 	detail := map[string]any{}
 	// the issue mirrors the why line and the summary over its text
@@ -2832,16 +2833,16 @@ func (c *Console) doEdit(ctx context.Context, a actor, id string, edit factoryd.
 			if err := c.as(ctx, a.s, http.MethodGet, path, nil, http.StatusOK, &issue); err != nil {
 				return "", &forgejoRefusal{what: "read the issue", err: err}
 			}
-			_, _, text = factoryd.ParseIssueText(issue.Body)
+			_, _, text = brief.ParseIssueText(issue.Body)
 		}
 		if text != "" || remirror {
-			fields["body"] = factoryd.IssueText(factoryd.BriefText{Why: b.Why, Summary: b.Summary, Body: text})
+			fields["body"] = brief.IssueText(brief.Text{Why: b.Why, Summary: b.Summary, Body: text})
 		}
 		var issue struct{ Title, Body string }
 		if err := c.editIssue(ctx, a, t, fields, &issue); err != nil {
 			return "", &forgejoRefusal{what: "edit the issue", err: err}
 		}
-		if _, _, text = factoryd.ParseIssueText(issue.Body); onIssue {
+		if _, _, text = brief.ParseIssueText(issue.Body); onIssue {
 			if err := c.cfg.Tasks.SetObjective(ctx, t.ID, factoryd.IssueObjective(issue.Title, text)); err != nil {
 				log.Printf("console: %s edited %s, its objective: %v", a.s.user, t.ID, err)
 				return "", refuse(http.StatusInternalServerError, "The issue is edited, but the card's objective could not be stored. Edit it again.")

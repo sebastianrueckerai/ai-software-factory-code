@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -84,7 +85,7 @@ func briefPart(t *testing.T, step string, p factoryd.Plan) json.RawMessage {
 
 // filePlanCard files the test plan with its links-api card under brief b through the first run's three steps, as
 // the planner does: the findings of a refusal, else the card the plan's first revision files.
-func (p *briefPlanner) filePlanCard(b factoryd.BriefText) (string, kernel.Task) {
+func (p *briefPlanner) filePlanCard(b brief.Text) (string, kernel.Task) {
 	p.t.Helper()
 	plan := briefPlan()
 	c := &plan.Cards[1]

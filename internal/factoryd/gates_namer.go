@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -54,8 +55,8 @@ type NameStore interface {
 	UnnamedOpenPlans(ctx context.Context) ([]kernel.Task, error)
 	// PlanRevision reads revision n of plan id, the newest for 0.
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-	// the repair card of a name no rung gave (fileAnswerRepair)
-	answerRepairStore
+	// the repair card of a name no rung gave (FileAnswerRepair)
+	AnswerRepairStore
 }
 
 // Namer names a project's plans.
@@ -68,7 +69,7 @@ type Namer struct {
 // Name names t's plan and records the name. An ask that failed once more
 // on its rung, or one no rung of the ladder made a name, is not asked
 // again, as a filing never waits on a broken gateway. Each is logged, and the latter files the step's
-// repair card (fileAnswerRepair). The return is the name, "" when no
+// repair card (FileAnswerRepair). The return is the name, "" when no
 // answer held.
 func (n *Namer) Name(ctx context.Context, t kernel.Task, title, outcome, summary string) string {
 	taken, err := n.Store.OpenPlanNames(ctx, t.Repository, t.ID)
@@ -86,7 +87,7 @@ func (n *Namer) Name(ctx context.Context, t kernel.Task, title, outcome, summary
 	answer, _, err := ChatAnswer[NameAnswer](ctx, n.Model, t.ID, alias, v.Document.Limits.SupervisorTimeout, system, namingAsk{NameFacts(title, outcome, summary, taken), taken})
 	if err != nil {
 		log.Printf("names: plan %s: %v", t.ID, err)
-		fileAnswerRepair(ctx, n.Store, t, err, "each plan keeps its title as its name")
+		FileAnswerRepair(ctx, n.Store, t, err, "each plan keeps its title as its name")
 		return ""
 	}
 	name := singleSpaced(answer.Name)
@@ -125,7 +126,7 @@ func (n *Namer) NameOpenPlans(ctx context.Context) int {
 		if json.Unmarshal(rev.Plan, &p) == nil && p.Spec != nil {
 			outcome = p.Spec.Outcome
 		}
-		if n.Name(ctx, t, CardTitle(t), outcome, p.Summary) != "" {
+		if n.Name(ctx, t, brief.CardTitle(t), outcome, p.Summary) != "" {
 			named++
 		}
 	}

@@ -853,12 +853,12 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 // JudgmentTask is the project's chat task of this month, which pays the
 // judgment calls: rung 1's and the check-in moments'.
 func (r *ladder) JudgmentTask(ctx context.Context, t kernel.Task) (kernel.Task, error) {
-	return judgmentTaskOf(ctx, r.store, r.cfg.Policy(), t.Repository, time.Now())
+	return JudgmentTaskOf(ctx, r.store, r.cfg.Policy(), t.Repository, time.Now())
 }
 
-// judgmentTaskOf is the chat task of repository's project for the month of
+// JudgmentTaskOf is the chat task of repository's project for the month of
 // at, in the version v: the judgment budget.
-func judgmentTaskOf(ctx context.Context, s interface {
+func JudgmentTaskOf(ctx context.Context, s interface {
 	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error)
 }, v policy.Version, repository string, at time.Time) (kernel.Task, error) {
 	name, project, ok := v.ProjectOf(repository)
@@ -901,7 +901,7 @@ func (r *ladder) Rung1Converse(ctx context.Context, chat checkinChat, chatID str
 	if err != nil {
 		return RungOutcome{End: RungUnreadable, HandedUp: true, Found: "rung 1's prompt: " + err.Error()}
 	}
-	return r.runRung(forCard(ctx, t), chat, chatID, r.callModel(t, policy.PurposeCheckin), f, 1, system,
+	return r.runRung(ForCard(ctx, t), chat, chatID, r.callModel(t, policy.PurposeCheckin), f, 1, system,
 		r.RungStatement(c, f, digest, steps, 1), CaseEvidence(), tools, limits.CheckinCallCap(), limits.CheckinTimeCap())
 }
 

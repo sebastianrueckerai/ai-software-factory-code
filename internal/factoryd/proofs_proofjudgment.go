@@ -171,7 +171,7 @@ func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) error {
 	if alias := r.callModel(plan, policy.PurposeReview); len(unjudged) > 0 && alias != "" {
 		answer, err := r.AskJudgment(ctx, plan, p, unjudged, alias)
 		if err != nil {
-			fileAnswerRepair(ctx, r.store, plan, err, "the plan's stored proofs go unjudged")
+			FileAnswerRepair(ctx, r.store, plan, err, "the plan's stored proofs go unjudged")
 			r.record(ctx, plan.ID, "proofs_not_judged", map[string]any{"reason": err.Error()})
 			return nil
 		}

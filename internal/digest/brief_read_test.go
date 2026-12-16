@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -157,7 +158,7 @@ func TestCardBriefOfAPlanChild(t *testing.T) {
 	want := &factoryd.BriefPlan{Task: "t-bp", Issue: 1947, Name: "criteria gate", Key: "k2", Role: kernel.RoleFeature, Index: 2, Of: 3,
 		Outcome: "A settled park stays settled after a restart.", Glossary: []string{"park: a card that waits for a human", "settled: answered and closed"},
 		Summary: p.Summary, Section: "docs/plan.md#parks",
-		Brief:     factoryd.BriefText{Title: "Re-cut the criteria gate", Why: "The gate never ran on a real change.", Body: "The merge press runs the gate."},
+		Brief:     brief.Text{Title: "Re-cut the criteria gate", Why: "The gate never ran on a real change.", Body: "The merge press runs the gate."},
 		Cards:     []factoryd.CardRef{k1, {Issue: 2101, Title: "Prove that settled parks stay settled", State: "queued"}, k3},
 		FollowUps: []factoryd.FollowUpRef{{What: "count the parks it settles", Card: k3}},
 		Answers:   []factoryd.AnsweredQuestion{{Question: "Does a park expire after a day?", Answer: "No, it stays settled until a human answers."}}}

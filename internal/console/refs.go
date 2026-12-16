@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -24,7 +25,7 @@ import (
 // refToken is what linkRefs takes whole from a text, by the patterns the
 // card's door reads it with: a fenced block, a code span, or a markdown
 // link with its words and its target.
-var refToken = regexp.MustCompile("(?:" + factoryd.FencedBlock.String() + ")|(?:" + factoryd.CodeSpan.String() + ")|(?:" + factoryd.MDLink.String() + ")")
+var refToken = regexp.MustCompile("(?:" + brief.FencedBlock.String() + ")|(?:" + brief.CodeSpan.String() + ")|(?:" + brief.MDLink.String() + ")")
 
 // linkRefs is text, a card's of repo, as HTML: each #N a link to its
 // card's drawer, else to its pull request or issue in Forgejo, followed
@@ -71,7 +72,7 @@ func (c *Console) linkMarkup(ctx context.Context, v *boardView, repo, raw string
 		switch {
 		case tt == html.ErrorToken:
 			return template.HTML(b.String()) // #nosec G203 -- markup's HTML, its prose escaped by issueLinks
-		case tt == html.TextToken && keep == 0 && factoryd.RefPattern.Match(z.Raw()):
+		case tt == html.TextToken && keep == 0 && brief.RefPattern.Match(z.Raw()):
 			b.WriteString(c.issueLinks(v, r.issues, string(z.Text())))
 			continue
 		case tt == html.StartTagToken && kept:
@@ -196,7 +197,7 @@ func (v *boardView) fullHash(short string) string {
 func (c *Console) numberLinks(v *boardView, r *cardRefs, text string) string {
 	var b strings.Builder
 	at := 0
-	for _, m := range factoryd.RefPattern.FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range brief.RefPattern.FindAllStringSubmatchIndex(text, -1) {
 		n, err := strconv.Atoi(text[m[4]:m[5]])
 		if err != nil {
 			continue
@@ -253,7 +254,7 @@ func (c *Console) issue(v *boardView, r *cardRefs, n int) resolvedIssue {
 	}
 	if len(held) > 0 {
 		t := slices.MinFunc(held, factoryd.IssueCardOrder)
-		return resolvedIssue{title: factoryd.CardTitle(t), state: t.Status, ok: true, card: t}
+		return resolvedIssue{title: brief.CardTitle(t), state: t.Status, ok: true, card: t}
 	}
 	if r.err != nil {
 		return resolvedIssue{}

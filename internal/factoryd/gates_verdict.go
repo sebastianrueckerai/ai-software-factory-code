@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -1494,7 +1495,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		}
 		tool := deltaAnswerTool(system, ProjectPins(v, t.Repository))
 		answer, _, err := answerWith[DeltaAnswer](ctx, r.supervisor, t.ID, alias, bound, system, tool, input)
-		var bad *badAnswerError
+		var bad *BadAnswerError
 		switch {
 		case errors.As(err, &bad):
 			// the answer ladder's rungs are spent: the human grants or waives
@@ -1519,7 +1520,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 			found, err := planBriefs(merged.Cards[len(merged.Cards)-1:], refs, try+1)
 			switch {
 			case err != nil:
-				why = unreadRefs(err)
+				why = brief.UnreadRefs(err)
 			case len(found) > 0:
 				why = "the card's brief: " + strings.Join(found, "; ")
 			default:

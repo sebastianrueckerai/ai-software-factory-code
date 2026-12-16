@@ -29,6 +29,7 @@ import (
 	"testing"
 	"unicode"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
@@ -118,7 +119,7 @@ func writerTexts(t testing.TB, r *rig) []string {
 		}
 	}
 	for _, bt := range r.allCards(t) {
-		out = append(out, factoryd.CardTitle(bt.Task), bt.Why, bt.Summary)
+		out = append(out, brief.CardTitle(bt.Task), bt.Why, bt.Summary)
 		if _, body, ok := strings.Cut(bt.Objective, "\n"); ok {
 			for _, l := range strings.Split(body, "\n") {
 				out = append(out, strings.TrimSpace(strings.TrimLeft(l, "-* ")))

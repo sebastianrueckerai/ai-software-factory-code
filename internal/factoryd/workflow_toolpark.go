@@ -15,6 +15,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 	"gopkg.in/yaml.v3"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -612,15 +613,15 @@ func imagesEntry(name string, spec policy.ImageSpec) (string, error) {
 // ToolCard is the brief of the tool card of card asker's ask p; pinned
 // and declared are the project's images, file its images.yaml on main
 // (nil for none).
-func ToolCard(asker kernel.Task, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (BriefText, error) {
+func ToolCard(asker kernel.Task, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (brief.Text, error) {
 	return toolCard(cardAsker(asker), p, pinned, declared, file)
 }
 
 // toolCard is the brief of the tool card of a's ask p.
-func toolCard(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (BriefText, error) {
+func toolCard(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (brief.Text, error) {
 	now, err := imageNow(a, p, pinned, declared)
 	if err != nil {
-		return BriefText{}, err
+		return brief.Text{}, err
 	}
 	b := SourceBriefs[policy.SourceToolRequest](BriefFacts{Name: p.Tool, Of: p.Target})
 	b.Body = toolCardBody(a, p, now, file)

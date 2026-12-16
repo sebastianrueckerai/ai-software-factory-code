@@ -268,9 +268,9 @@ func kindRow(k CaseKind) caseKindRow {
 	return caseKindRow{}
 }
 
-// kindWords say case c's kind as a human reads it: its row's words, and a
+// KindWords say case c's kind as a human reads it: its row's words, and a
 // thin issue's request its own.
-func kindWords(c Case) string {
+func KindWords(c Case) string {
 	if thinCase(c) {
 		return thinKindWords
 	}
@@ -280,7 +280,7 @@ func kindWords(c Case) string {
 // caseWords says case c of card as a human reads it, with no case id: the
 // kind in words, the card, and the problem cut short.
 func caseWords(card string, c Case) string {
-	kind := cmp.Or(kindWords(c), strings.ReplaceAll(string(c.Kind), "_", " "), "ask")
+	kind := cmp.Or(KindWords(c), strings.ReplaceAll(string(c.Kind), "_", " "), "ask")
 	words := "the " + kind
 	if card != "" {
 		words += " on " + card
@@ -336,6 +336,17 @@ type Case struct {
 	// EditError marks an editor that failed.
 	Edit      *CardEdit
 	EditError string
+}
+
+// CardEdit is the card editor's text of a case. Effects holds the effect
+// sentence of each choice by the choice's value. AskAt is the time of the
+// ask the editor read: a newer ask makes the edit stale.
+type CardEdit struct {
+	Headline string            `json:"headline"`
+	Summary  string            `json:"summary"`
+	Effects  map[string]string `json:"effects,omitempty"`
+	Detail   string            `json:"detail,omitempty"`
+	AskAt    time.Time         `json:"ask_at,omitzero"`
 }
 
 // CaseMoney is the money a case is about: the budget of kind, what is
@@ -411,7 +422,9 @@ const (
 	StepWithdrawn  = "withdrawn"
 )
 
-const caseColumns = `id, task_id, repository, kind, state_key, status, problem, facts, money, case_face_comment(id), COALESCE(follows, 0), opened_at, resolved_at, resolution, owner_rung, next_wake_at, wake_on, edit, edit_error`
+// CasesColumns are the columns of a cases row in the order QueryCases
+// scans them.
+const CasesColumns = `id, task_id, repository, kind, state_key, status, problem, facts, money, case_face_comment(id), COALESCE(follows, 0), opened_at, resolved_at, resolution, owner_rung, next_wake_at, wake_on, edit, edit_error`
 
 func scanCase(row rowScanner) (Case, error) {
 	var c Case
@@ -476,13 +489,13 @@ func openCase(ctx context.Context, q rowQuerier, c Case) (Case, bool, error) {
 			`INSERT INTO cases (task_id, repository, kind, state_key, status, problem, facts, money, follows, owner_rung, next_wake_at)
 			 VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, NULLIF($9::bigint, 0), $10, $11)
 			 ON CONFLICT (task_id, kind, state_key) WHERE `+caseLive+` DO NOTHING
-			 RETURNING `+caseColumns,
+			 RETURNING `+CasesColumns,
 			c.TaskID, c.Repository, c.Kind, c.StateKey, c.Status, c.Problem, facts, money, c.Follows, 0, c.NextWakeAt))
 		if !errors.Is(err, sql.ErrNoRows) {
 			return got, err == nil, err
 		}
 		got, err = scanCase(q.QueryRowContext(ctx,
-			`SELECT `+caseColumns+` FROM cases WHERE task_id = $1 AND kind = $2 AND state_key = $3 AND `+caseLive,
+			`SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND kind = $2 AND state_key = $3 AND `+caseLive,
 			c.TaskID, c.Kind, c.StateKey))
 		if !errors.Is(err, sql.ErrNoRows) || try == 1 {
 			return got, false, err
@@ -560,7 +573,7 @@ func (s *storeBase) ToHuman(ctx context.Context, id int64) error {
 // toHuman is ToHuman inside q, the events writer's transaction for a face's
 // ask row and the asks that reach the human at their opening.
 func toHuman(ctx context.Context, q rowQuerier, id int64) error {
-	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = $1 AND `+caseLive, id))
+	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = $1 AND `+caseLive, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
@@ -732,7 +745,7 @@ func (s *storeBase) SetCaseWake(ctx context.Context, id int64, rung int, on []st
 // DueCases are the live cases whose wake is at or before now, the oldest
 // wake first, at most limit.
 func (s *storeBase) DueCases(ctx context.Context, now time.Time, limit int) ([]Case, error) {
-	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE `+caseLive+` AND next_wake_at <= $1 ORDER BY next_wake_at, id LIMIT $2`, now, limit)
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE `+caseLive+` AND next_wake_at <= $1 ORDER BY next_wake_at, id LIMIT $2`, now, limit)
 }
 
 // ExpireSteps hands up every in-progress step whose due_at is before now,
@@ -901,7 +914,7 @@ func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution,
 	return s.commitRows(ctx, func(tx *sql.Tx) ([]kernel.Event, error) {
 		taskID, err := endCase(ctx, tx, id, status, outcome, r, int64(comment))
 		if errors.Is(err, kernel.ErrNotFound) {
-			c, cerr := scanCase(tx.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = $1`, id))
+			c, cerr := scanCase(tx.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = $1`, id))
 			if errors.Is(cerr, sql.ErrNoRows) {
 				return nil, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 			}
@@ -1041,7 +1054,7 @@ func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string
 
 // CaseByID is case id; ErrNotFound when there is none.
 func (s *storeBase) CaseByID(ctx context.Context, id int64) (Case, error) {
-	c, err := scanCase(s.db.QueryRowContext(ctx, `SELECT `+caseColumns+` FROM cases WHERE id = $1`, id))
+	c, err := scanCase(s.db.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = $1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 	}
@@ -1051,24 +1064,24 @@ func (s *storeBase) CaseByID(ctx context.Context, id int64) (Case, error) {
 // OpenCasesOf are the open and at_human cases of task taskID, oldest
 // first.
 func (s *storeBase) OpenCasesOf(ctx context.Context, taskID string) ([]Case, error) {
-	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE task_id = $1 AND `+caseLive+` ORDER BY id`, taskID)
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND `+caseLive+` ORDER BY id`, taskID)
 }
 
 // CasesOf are every case of task taskID, oldest first.
 func (s *storeBase) CasesOf(ctx context.Context, taskID string) ([]Case, error) {
-	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE task_id = $1 ORDER BY id`, taskID)
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 ORDER BY id`, taskID)
 }
 
 // OpenCasesIn are the open and at_human cases of repository, oldest
 // first.
 func (s *storeBase) OpenCasesIn(ctx context.Context, repository string) ([]Case, error) {
-	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases WHERE repository = $1 AND `+caseLive+` ORDER BY id`, repository)
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND `+caseLive+` ORDER BY id`, repository)
 }
 
 // OpenCasesOfKinds are the open and at_human cases of kinds in every
 // repository whose card has not ended, oldest first.
 func (s *storeBase) OpenCasesOfKinds(ctx context.Context, kinds ...CaseKind) ([]Case, error) {
-	return s.cases(ctx, `SELECT `+caseColumns+` FROM cases c WHERE `+caseLive+` AND kind = ANY($1::text[])
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases c WHERE `+caseLive+` AND kind = ANY($1::text[])
 		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = c.task_id AND t.status = ANY($2)) ORDER BY id`, kindNames(kinds), FinalStatuses)
 }
 
@@ -1092,7 +1105,8 @@ func kindNames(kinds []CaseKind) []string {
 	return out
 }
 
-func (s *storeBase) cases(ctx context.Context, query string, args ...any) ([]Case, error) {
+// QueryCases are the cases rows query selects, its columns CasesColumns.
+func (s *storeBase) QueryCases(ctx context.Context, query string, args ...any) ([]Case, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

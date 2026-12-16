@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -34,7 +35,7 @@ func TestEveryCodeFiledSourceHasABrief(t *testing.T) {
 		if slices.Contains(writtenSources, src) {
 			continue
 		}
-		brief, ok := factoryd.SourceBriefs[src]
+		sourceBrief, ok := factoryd.SourceBriefs[src]
 		if !ok {
 			t.Errorf("%s: no entry in SourceBriefs", src)
 			continue
@@ -45,14 +46,14 @@ func TestEveryCodeFiledSourceHasABrief(t *testing.T) {
 				continue
 			}
 			seen++
-			want := brief(fx.Brief)
+			want := sourceBrief(fx.Brief)
 			k := fx.Task
-			got := factoryd.BriefText{Title: factoryd.CardTitle(k), Why: k.Why, Summary: k.Summary}
-			if got != (factoryd.BriefText{Title: want.Title, Why: want.Why, Summary: want.Summary}) {
+			got := brief.Text{Title: brief.CardTitle(k), Why: k.Why, Summary: k.Summary}
+			if got != (brief.Text{Title: want.Title, Why: want.Why, Summary: want.Summary}) {
 				t.Errorf("%s: the fixture stores %+v, SourceBriefs writes %+v", fx.Kind, got, want)
 			}
 			_, got.Body, _ = strings.Cut(k.Objective, "\n\n")
-			if refusals := factoryd.CheckBrief(got, factoryd.BriefJobOf(k), everyRef{}); len(refusals) > 0 {
+			if refusals := brief.Check(got, brief.JobOf(k), everyRef{}); len(refusals) > 0 {
 				t.Errorf("%s: the door refuses the brief %+v: %q", fx.Kind, got, refusals)
 			}
 		}

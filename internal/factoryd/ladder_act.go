@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -1819,7 +1820,7 @@ func CardName(t kernel.Task, issue int64) string {
 	if t.IssueNumber != 0 {
 		issue = t.IssueNumber
 	}
-	title := textutil.WordCut(CardTitle(t), nameTitleMax)
+	title := textutil.WordCut(brief.CardTitle(t), nameTitleMax)
 	switch {
 	case issue != 0 && title != "":
 		return fmt.Sprintf("#%d (%s)", issue, title)

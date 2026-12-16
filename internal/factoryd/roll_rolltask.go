@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -1438,7 +1439,7 @@ func RollSummary(run forge.ActionRun, changes, refs map[string]string, commits [
 // RollBrief is the brief of the roll task of summary, the roll's text
 // (RollSummary), which changes the images of changes: its text is the
 // summary's after the first line, which the roll's commit takes.
-func RollBrief(summary string, changes map[string]string) BriefText {
+func RollBrief(summary string, changes map[string]string) brief.Text {
 	b := SourceBriefs[kernel.SourceRoll](BriefFacts{Name: strings.Join(rollNames(changes), ", ")})
 	_, b.Body, _ = strings.Cut(summary, "\n\n")
 	return b

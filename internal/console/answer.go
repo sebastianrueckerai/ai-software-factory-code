@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
@@ -472,8 +473,8 @@ func (t *turn) escalate(in toolInput) (string, error) {
 	if in.Choice != "" {
 		q.Recommended = "say:" + in.Choice
 	}
-	n, err := t.c.cfg.Escalate(factoryd.WithBriefTry(t.r.Context(), t.briefTry("escalate")), t.p.Repository, q, t.a.s.user, about)
-	var no *factoryd.BriefRefusal
+	n, err := t.c.cfg.Escalate(brief.WithTry(t.r.Context(), t.briefTry("escalate")), t.p.Repository, q, t.a.s.user, about)
+	var no *brief.Refusal
 	if errors.As(err, &no) {
 		err = refuseBrief(no.Lines)
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -135,7 +136,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	}
 	q := PlatformDeathsQuestion(deaths, hit, repo.String())
 	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourcePlatformDeaths, Author: w.Forgejo.BotUser, CreatedAt: w.Now()}
-	got, _, err := FileHumanCard(ctx, w.Store, w.Forgejo, repo, BriefText{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t,
+	got, _, err := FileHumanCard(ctx, w.Store, w.Forgejo, repo, brief.Text{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t,
 		HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlatformDeaths, Via: kernel.ViaFactoryd})
 	if err != nil {
 		return err

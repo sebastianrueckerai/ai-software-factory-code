@@ -16,6 +16,7 @@ import (
 
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -530,7 +531,7 @@ func (e ErrNoRetry) Error() string { return string(e) }
 // title, its text opening with "Continues #N." (ContinuesBody), then the
 // line with reason, its final reason ("" for none), masked by mask.
 func RetryObjective(old kernel.Task, reason string, mask func(string) string) string {
-	return IssueObjective(CardTitle(old), ContinuesBody(old)) + "\n\n" + mask(fmt.Sprintf("It failed: %s", cmp.Or(reason, "the timeline records no reason")))
+	return IssueObjective(brief.CardTitle(old), ContinuesBody(old)) + "\n\n" + mask(fmt.Sprintf("It failed: %s", cmp.Or(reason, "the timeline records no reason")))
 }
 
 // RetryID is the id of failed card id's replacement, so a retry that
@@ -662,7 +663,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		}); i >= 0 {
 			t.IssueNumber = all[i].Index
 		} else {
-			ref, err := r.forgejo.CreateIssue(ctx, repo.Owner, repo.Name, title, IssueText(BriefText{Why: t.Why, Summary: t.Summary, Body: body})+"\n\n"+marker)
+			ref, err := r.forgejo.CreateIssue(ctx, repo.Owner, repo.Name, title, brief.IssueText(brief.Text{Why: t.Why, Summary: t.Summary, Body: body})+"\n\n"+marker)
 			if err != nil {
 				return 0, stopped("filing its issue", err)
 			}
@@ -766,7 +767,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if p.Agents == policy.AgentsNone {
 		return 0, ErrNoGo(fmt.Sprintf("project %s runs no agents: the factory cannot do this card; do it yourself and press Done", name))
 	}
-	b := BriefText{Title: CardTitle(t), Why: t.Why, Summary: t.Summary, Body: ContinuesBody(t)}
+	b := brief.Text{Title: brief.CardTitle(t), Why: t.Why, Summary: t.Summary, Body: ContinuesBody(t)}
 	if filed {
 		// a card with no issue continues none, and its text may be empty
 		parts := slices.DeleteFunc([]string{b.Body}, func(s string) bool { return s == "" })

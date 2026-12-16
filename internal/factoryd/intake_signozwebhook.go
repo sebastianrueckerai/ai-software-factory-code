@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -1308,7 +1309,7 @@ func AlertStart(a SigNozAlert) kernel.Moment {
 // the SigNoz link, the value and annotations and the labels, the values
 // one line each inside fences. The text goes to Forgejo, so it is
 // sanitised Outbound: hosts is the links left unmangled.
-func AlertIssue(a SigNozAlert, project, ns string, hosts []string) BriefText {
+func AlertIssue(a SigNozAlert, project, ns string, hosts []string) brief.Text {
 	name, on, source := alertParts(a)
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s fires the alert %s%s in namespace %s of project %s.\n\nFiring since %s.", source, name, on, ns, project, AlertStart(a).Words())
@@ -1329,14 +1330,14 @@ func AlertIssue(a SigNozAlert, project, ns string, hosts []string) BriefText {
 	}
 	fmt.Fprintf(&b, "\n\nValue and annotations:\n\n%s\n\nLabels:\n\n%s\n\nFiled by the factory from the %s alert %s.",
 		fenced(strings.Join(notes, "\n")), fenced(strings.Join(labels, "\n")), source, textutil.OneLine(a.Fingerprint))
-	brief := alertBrief(a, ns)
-	return BriefText{Title: sanitize.Outbound(brief.Title, hosts), Why: sanitize.Outbound(brief.Why, hosts), Summary: brief.Summary,
+	ab := alertBrief(a, ns)
+	return brief.Text{Title: sanitize.Outbound(ab.Title, hosts), Why: sanitize.Outbound(ab.Why, hosts), Summary: ab.Summary,
 		Body: sanitize.Outbound(b.String(), hosts)}
 }
 
 // alertBrief is the brief of alert a in namespace ns: its name on its
 // service, else on the namespace.
-func alertBrief(a SigNozAlert, ns string) BriefText {
+func alertBrief(a SigNozAlert, ns string) brief.Text {
 	return SourceBriefs[kernel.SourceAlert](BriefFacts{Name: textutil.OneLine(a.Labels["alertname"]), Of: cmp.Or(alertService(a.Labels), ns)})
 }
 

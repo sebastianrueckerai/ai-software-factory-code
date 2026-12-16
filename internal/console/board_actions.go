@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -162,16 +163,16 @@ func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k fa
 	try := 1
 	switch {
 	case a.via == kernel.ViaChat:
-		try = factoryd.BriefTry(ctx)
+		try = brief.Try(ctx)
 	case str(factoryd.AsWritten) == "yes":
-		try = factoryd.BriefTries
+		try = brief.Tries
 	}
-	b := factoryd.BriefText{Title: str("title"), Why: str("why"), Summary: str("summary"), Body: strings.TrimSpace(str("body") + "\n\n" + from + ".")}
+	b := brief.Text{Title: str("title"), Why: str("why"), Summary: str("summary"), Body: strings.TrimSpace(str("body") + "\n\n" + from + ".")}
 	repo, issue, err := c.doFileCard(ctx, a, c.projectName(ctx, t.Repository), b, try,
 		cmpOr(str("track"), policy.TrackDirect), str("track_reason"), "", str("rung"), str("rung_reason"), str("image"),
 		num("carry_pr"), int(num("roadmap_item")), num("refile_of"), nil)
 	var no *briefRefusal
-	if errors.As(err, &no) && a.via != kernel.ViaChat && try < factoryd.BriefTries {
+	if errors.As(err, &no) && a.via != kernel.ViaChat && try < brief.Tries {
 		return "", &briefRefusal{refusal{no.status, no.msg + " Rewrite it, or tick file as written and press File card again: the card files marked unchecked."}}
 	}
 	if err != nil {
@@ -202,9 +203,9 @@ func (c *Console) restartPlan(ctx context.Context, a actor, t kernel.Task, note 
 	if err != nil {
 		return "", err
 	}
-	b := factoryd.BriefText{Title: factoryd.CardTitle(plan), Why: plan.Why, Summary: plan.Summary,
+	b := brief.Text{Title: brief.CardTitle(plan), Why: plan.Why, Summary: plan.Summary,
 		Body: factoryd.ContinuesBody(plan) + "\n\nIt restarts the plan, which was closed. The shape to take:\n\n" + note}
-	repo, issue, err := c.doFileCard(ctx, a, c.projectName(ctx, plan.Repository), b, factoryd.BriefTries,
+	repo, issue, err := c.doFileCard(ctx, a, c.projectName(ctx, plan.Repository), b, brief.Tries,
 		policy.TrackPlan, "", "", "", "", "", 0, 0, 0, nil)
 	if err != nil {
 		return closed + " The new plan could not be filed: " + strings.TrimSuffix(errText(err), ".") + ". File it again with the shape in your note.", nil

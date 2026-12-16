@@ -11,6 +11,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
+// cardStore is the card part's store: its SQL on the base's pool.
+type cardStore struct{ *storeBase }
+
 // RoutineSource tells a card a routine's run filed, of either source.
 func RoutineSource(source string) bool {
 	return source == kernel.SourceRoutine || source == kernel.SourceBump

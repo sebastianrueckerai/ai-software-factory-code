@@ -28,7 +28,9 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/digest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -259,7 +261,7 @@ func agentDocFiles() []forge.FileDiff {
 
 // agentDocCardBrief is the fixture task's card brief: an outside account's
 // issue, its title and its why line.
-var agentDocCardBrief = factoryd.CardBrief{Text: factoryd.BriefText{Title: "Fix the counter so it counts the skipped rows too.",
+var agentDocCardBrief = factoryd.CardBrief{Text: brief.Text{Title: "Fix the counter so it counts the skipped rows too.",
 	Why: "The nightly report undercounts the rows it skipped."}}
 
 // agentDocObjective is the fixture task's brief as the brief builder
@@ -707,7 +709,7 @@ func agentDocLife() factoryd.CardDigest {
 
 // agentDocEditStore serves the card editor's reads from one fixture case.
 type agentDocEditStore struct {
-	factoryd.EditStore
+	digest.EditStore
 	steps []factoryd.CaseStep
 	ask   factoryd.CaseAsk
 }
@@ -733,7 +735,7 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 	store := agentDocEditStore{steps: []factoryd.CaseStep{
 		{Rung: 2, Actor: "factory agent", Found: "the session edited the importer, and the counter still skips rows", Decision: factoryd.ActContinue,
 			Grounds: "the counter is the card's work", Outcome: factoryd.StepHandedUp}}}
-	w := &factoryd.CardEditor{Store: store, Model: m, Current: func() policy.Version { return v },
+	w := &digest.CardEditor{Store: store, Model: m, Current: func() policy.Version { return v },
 		CardDigest: func(context.Context, string) (factoryd.CardDigest, error) { return agentDocLife(), nil }}
 	t := agentDocCard()
 	ask := factoryd.CaseAsk{Detail: map[string]any{"preselected": map[string]any{"action": factoryd.ActReplan}, "recommended_by": "factory agent",
@@ -746,18 +748,18 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 	}
 	// the capture's answer may be no edit; the call is what the map records
 	if _, err := w.Ask(ctx, c, t, kernel.Task{ID: t.ID}); err != nil {
-		var noEdit *factoryd.NoEditError
+		var noEdit *digest.NoEditError
 		if !errors.As(err, &noEdit) {
 			return nil, err
 		}
 	}
-	system, err := prompts.Build("card-editor", factoryd.CardEditFacts{})
+	system, err := prompts.Build("card-editor", digest.CardEditFacts{})
 	if err != nil {
 		return nil, err
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the case's facts", Symbol: "factoryd.(*CardEditor).EditFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: string(facts)},
+		{Name: "the case's facts", Symbol: "digest.(*CardEditor).EditFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: string(facts)},
 	})
 }
 

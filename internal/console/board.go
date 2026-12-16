@@ -22,6 +22,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -331,7 +332,7 @@ func find(cols []column, q string) []column {
 			// matched, so the reader sees why it is in the result
 			var needs []need
 			for _, n := range col.Needs {
-				words, title := faceWords(n.Card, n.Approval, n.Face), factoryd.CardTitle(n.Card.Task)
+				words, title := faceWords(n.Card, n.Approval, n.Face), brief.CardTitle(n.Card.Task)
 				switch {
 				case found(words, n.Card, n.Approval, terms):
 				case n.Approval == nil && title != "" && found(words+" "+title, n.Card, nil, terms):
@@ -488,7 +489,7 @@ type card struct {
 	// for none.
 	HoldLine string
 	// Title is the face's first line: the card's title, the objective's
-	// first paragraph whole (factoryd.CardTitle), or a human card's ask.
+	// first paragraph whole (brief.CardTitle), or a human card's ask.
 	Title string
 	// StatusClass is the pill's class, one hue per state.
 	StatusClass string
@@ -801,7 +802,7 @@ func (c *Console) planIssue(ctx context.Context, byID map[string]kernel.Task, id
 		}
 		byID[id] = t
 	}
-	return t.IssueNumber, cmp.Or(t.PlanName, factoryd.CardTitle(t)), t.Repository
+	return t.IssueNumber, cmp.Or(t.PlanName, brief.CardTitle(t)), t.Repository
 }
 
 func plural(n int, word string) string {
@@ -1417,7 +1418,7 @@ func (c *Console) card(t kernel.Task) card {
 	k.StatusClass = statusClass(t.Status)
 	k.endAt = end
 	k.Stage, k.StageAge = stage(t, end)
-	k.Title = factoryd.CardTitle(t)
+	k.Title = brief.CardTitle(t)
 	k.PlanKey = t.PlanKey
 	if t.BudgetEUR > 0 {
 		k.NearBudget = nearBudget(t.EnforcedSpent(), t.BudgetEUR)
@@ -3061,7 +3062,7 @@ func (c *Console) renderNewTask(w http.ResponseWriter, r *http.Request, form new
 func (c *Console) createTask(w http.ResponseWriter, r *http.Request) {
 	form := newTask{Project: r.PostFormValue("project"), Title: r.PostFormValue("title"), Why: r.PostFormValue("why"), Summary: r.PostFormValue("summary"),
 		Body: r.PostFormValue("body"), Track: r.PostFormValue("track"), Priority: r.PostFormValue("priority")}
-	try := factoryd.BriefTries
+	try := brief.Tries
 	if r.PostFormValue("as_written") == "" {
 		if flags := filingFlags(form.Title, form.Body); len(flags) > 0 {
 			c.renderNewTask(w, r, form, flags)
@@ -3069,7 +3070,7 @@ func (c *Console) createTask(w http.ResponseWriter, r *http.Request) {
 		}
 		try = 1
 	}
-	_, _, err := c.doFileCard(r.Context(), button(r), form.Project, factoryd.BriefText{Title: form.Title, Why: form.Why, Summary: form.Summary, Body: form.Body}, try,
+	_, _, err := c.doFileCard(r.Context(), button(r), form.Project, brief.Text{Title: form.Title, Why: form.Why, Summary: form.Summary, Body: form.Body}, try,
 		form.Track, "", form.Priority, "", "", "", 0, 0, 0, nil)
 	var no *briefRefusal
 	if errors.As(err, &no) {
@@ -3628,7 +3629,7 @@ func (c *Console) drawer(w http.ResponseWriter, r *http.Request, tab string) {
 	ctx := r.Context()
 	d := drawerData{Card: k, Link: c.cardLink(ctx, v, bt.Repository, bt.ID, bt.IssueNumber), Tab: tab, Tabs: drawerTabs}
 	// the drawer's head carries the title as filed, a human card's too
-	if title := factoryd.CardTitle(bt.Task); title != "" {
+	if title := brief.CardTitle(bt.Task); title != "" {
 		d.Card.Title = title
 	}
 	problem := func(what, action string, err error) {

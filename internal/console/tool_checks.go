@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -127,7 +128,7 @@ func (t *turn) checkNewCard(in *toolInput) error {
 	if err := t.refuseCard(*in, body); err != nil {
 		return err
 	}
-	_, _, _, err = t.c.fileCheck(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body},
+	_, _, _, err = t.c.fileCheck(t.r.Context(), t.a, t.p.Name, brief.Text{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body},
 		t.briefTry("new_card"), in.Track, in.TrackReason, "", in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf)
 	t.briefDone("new_card", err)
 	return err
@@ -167,7 +168,7 @@ func (t *turn) checkAnswer(in *toolInput) error {
 	case in.Action == factoryd.ActFileCard:
 		var f toolInput
 		json.Unmarshal(in.Args, &f) // #nosec G104 -- args that do not decode refuse at the run
-		_, _, _, err := t.c.fileCheck(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: f.Title, Why: f.Why, Summary: f.Summary, Body: f.Body},
+		_, _, _, err := t.c.fileCheck(t.r.Context(), t.a, t.p.Name, brief.Text{Title: f.Title, Why: f.Why, Summary: f.Summary, Body: f.Body},
 			t.briefTry(factoryd.ActFileCard), cmpOr(f.Track, policy.TrackDirect), f.TrackReason, "", f.Rung, f.RungReason, f.Image, f.CarryPR, f.RoadmapItem, f.RefileOf)
 		t.briefDone(factoryd.ActFileCard, err)
 		return err
@@ -414,7 +415,7 @@ func (t *turn) checkEdit(in *toolInput) error {
 	if err != nil {
 		return err
 	}
-	if _, _, _, err := t.c.editCheck(t.r.Context(), t.a, k, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: in.Body}); err != nil {
+	if _, _, _, err := t.c.editCheck(t.r.Context(), t.a, k, brief.Text{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: in.Body}); err != nil {
 		return err
 	}
 	return pinSeen(in, briefSeen(k), fmt.Sprintf("Card #%d's brief changed since the offer. Read the card, then offer the edit again.", k.IssueNumber))

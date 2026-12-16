@@ -248,7 +248,7 @@ func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision in
 	}
 	answer, _, err := ChatAnswer[HoldoutAnswer](ctx, r.supervisor, t.ID, alias, r.cfg.Policy().Document.Limits.SupervisorTimeout, system, input)
 	if err != nil {
-		fileAnswerRepair(ctx, r.store, t, err, "the plan's confirmation rounds propose no hold-outs")
+		FileAnswerRepair(ctx, r.store, t, err, "the plan's confirmation rounds propose no hold-outs")
 		return nil, err
 	}
 	out := []PlanProof{}

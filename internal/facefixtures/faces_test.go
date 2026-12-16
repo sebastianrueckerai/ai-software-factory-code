@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -81,7 +82,7 @@ var viewLine = regexp.MustCompile(`^The [a-z ]+'s view: \S`)
 func TestFaceContract(t *testing.T) {
 	for _, x := range facedFixtures(t) {
 		name, face := x.fx.Group+"/"+x.fx.Kind, x.face
-		if refusals := factoryd.CheckBrief(factoryd.BriefText{Title: face.Ask, Why: face.Why}, factoryd.BriefAsk, anyRefs{}); len(refusals) > 0 {
+		if refusals := brief.Check(brief.Text{Title: face.Ask, Why: face.Why}, brief.Ask, anyRefs{}); len(refusals) > 0 {
 			t.Errorf("%s: ask %q, why %q: %v", name, face.Ask, face.Why, refusals)
 		}
 		if n := utf8.RuneCountInString(face.Why); n == 0 || n > 160 {

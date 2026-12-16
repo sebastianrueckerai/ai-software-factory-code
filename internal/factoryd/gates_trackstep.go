@@ -54,7 +54,7 @@ func trackChoices(lines int) []gateway.Choice {
 // review model answers when the label is under its bound. A card that
 // carries a pull request is not decided: its work exists. A step with no
 // answer keeps the card direct, and one no rung of the answer ladder
-// answered files the step's repair card (fileAnswerRepair). The step is
+// answered files the step's repair card (FileAnswerRepair). The step is
 // recorded once and first: a call that finds it answers from it. info are
 // the author's answers the workflow's screening passed, which the label
 // reads beside the issue.
@@ -124,7 +124,7 @@ func (r *gates) TrackDecision(ctx context.Context, t kernel.Task, info []string)
 	v, by, err := labelAnswer[answers.TrackAnswer](ctx, r.runnerBase, t, doc.Limits.SupervisorTimeout, p, trackChoices(lines),
 		IssueInput{Repository: t.Repository, Issue: t.Objective, Answers: info})
 	var refusal *policy.Refusal
-	var bad *badAnswerError
+	var bad *BadAnswerError
 	var none *noChatModelError
 	switch {
 	case errors.As(err, &refusal):
@@ -132,7 +132,7 @@ func (r *gates) TrackDecision(ctx context.Context, t kernel.Task, info []string)
 	case errors.As(err, &none):
 		return stays(none.Error()), nil
 	case errors.As(err, &bad):
-		return stays("the track step's answer is no track: " + bad.Error() + "; " + fileAnswerRepair(ctx, r.store, t, err, "each card runs on the direct track")), nil
+		return stays("the track step's answer is no track: " + bad.Error() + "; " + FileAnswerRepair(ctx, r.store, t, err, "each card runs on the direct track")), nil
 	case err != nil:
 		return nil, err
 	}

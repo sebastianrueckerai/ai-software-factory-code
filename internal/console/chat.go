@@ -25,6 +25,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -226,7 +227,7 @@ type turn struct {
 	// refused: the calls of one round share their try. round holds the
 	// current round's verdicts, true for a refusal, which endBriefRound
 	// counts.
-	briefs factoryd.BriefTally
+	briefs brief.Tally
 	round  map[string]bool
 	// calls are the current round's tool calls so far, which its row
 	// stores once the round ends
@@ -1574,7 +1575,7 @@ var addressed = regexp.MustCompile(`(?i)\b(?:you|your|me|we|us|i)\b`)
 // putsChoice reports whether reply, outside its code, names a choice as
 // the reader's or asks them a question.
 func putsChoice(reply string) bool {
-	prose := factoryd.CodeSpan.ReplaceAllString(factoryd.FencedBlock.ReplaceAllString(reply, ""), " ")
+	prose := brief.CodeSpan.ReplaceAllString(brief.FencedBlock.ReplaceAllString(reply, ""), " ")
 	if choiceWords.MatchString(prose) {
 		return true
 	}
@@ -1931,7 +1932,7 @@ func (t *turn) sentence(err error) string { return errSentence(t.a, err) }
 // files on the last, as the proposal it confirms already passed the door.
 func (t *turn) briefTry(tool string) int {
 	if t.a.decider == "member" {
-		return factoryd.BriefTries
+		return brief.Tries
 	}
 	return t.briefs.Try(tool)
 }

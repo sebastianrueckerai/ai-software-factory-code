@@ -133,11 +133,11 @@ type Task struct {
 	ShipsClauses []int
 	// Why is the card's why line, one sentence on why it exists, and
 	// Summary what it builds, changes and checks: with the title, the
-	// opening paragraph of Objective, they are the brief CheckBrief
+	// opening paragraph of Objective, they are the brief that brief.Check
 	// passes. BriefUnchecked marks a brief filed after its writer's last
-	// refused try (AdmitBrief), which the board shows. ChatFiled says the
+	// refused try (brief.Admit), which the board shows. ChatFiled says the
 	// project agent wrote the card in a human's chat, which the human
-	// authors: its brief is checked as the agent's work (BriefJobOf).
+	// authors: its brief is checked as the agent's work (brief.JobOf).
 	Why, Summary   string
 	BriefUnchecked bool
 	ChatFiled      bool

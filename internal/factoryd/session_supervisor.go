@@ -356,7 +356,7 @@ func NoAnswerType(p prompts.Prompt) error {
 // none) makes no call. The answer takes the answer ladder (answer): an
 // answer that does not fit the tool's schema is asked again, each call
 // under its own timeout, a minute clear of ctx's deadline, and one no rung
-// fixes is a *badAnswerError; a call its timeout cut is an answerTimeout.
+// fixes is a *BadAnswerError; a call its timeout cut is an answerTimeout.
 func (m *SupervisorModel) Chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (content, deployment string, err error) {
 	a, err := m.chat(ctx, taskID, alias, timeout, p, input)
 	return a.Content, a.Deployment, err
@@ -495,11 +495,11 @@ func (answerTimeout) Unwrap() error { return context.DeadlineExceeded }
 // forCardKey carries the card a call on the project's chat task runs for.
 type forCardKey struct{}
 
-// forCard marks ctx's gateway calls as made for card t: a brief or a
+// ForCard marks ctx's gateway calls as made for card t: a brief or a
 // check-in on the project's chat task names t's classes, so the gateway's
 // provider-limit hold holds it under t's class, and a typed answer's
 // refusal names t.
-func forCard(ctx context.Context, t kernel.Task) context.Context {
+func ForCard(ctx context.Context, t kernel.Task) context.Context {
 	return context.WithValue(ctx, forCardKey{}, t)
 }
 

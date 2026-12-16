@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -380,7 +381,7 @@ func RevertConflict(conflict string) string {
 
 // GroupRevertBrief is the brief of the agent card that takes plan p's
 // merges off main, newest first; situation is what the card starts from.
-func GroupRevertBrief(p kernel.Task, merges []kernel.Task, situation string) BriefText {
+func GroupRevertBrief(p kernel.Task, merges []kernel.Task, situation string) brief.Text {
 	named := make([]string, len(merges))
 	for i, m := range merges {
 		named[i] = fmt.Sprintf("%s (#%d)", m.MergeCommit, m.IssueNumber)

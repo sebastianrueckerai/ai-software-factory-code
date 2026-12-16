@@ -681,7 +681,7 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 	v, by, err := labelAnswer[ScreenedAnswer](ctx, r.runnerBase, t, pinned.Limits.SupervisorTimeout, system, screenChoices,
 		AnswerInput{Repository: t.Repository, Question: question, Answer: open + "\n" + text + "\n" + closing})
 	var refusal *policy.Refusal
-	var bad *badAnswerError
+	var bad *BadAnswerError
 	var none *noChatModelError
 	var res ScreenResult
 	switch {

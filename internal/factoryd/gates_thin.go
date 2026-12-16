@@ -82,7 +82,7 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 // card that carries a pull request is not checked, and a check the
 // gateway refused, no model could answer or no rung answered lets the
 // card run as filed; the last files the step's repair card
-// (fileAnswerRepair).
+// (FileAnswerRepair).
 func (r *gates) ThinIssueStep(ctx context.Context, t kernel.Task) (map[string]any, error) {
 	if t.CarryPR > 0 {
 		return map[string]any{"thin": false, "reason": fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)}, nil
@@ -93,7 +93,7 @@ func (r *gates) ThinIssueStep(ctx context.Context, t kernel.Task) (map[string]an
 	}
 	v, by, err := labelAnswer[ThinAnswer](ctx, r.runnerBase, t, r.cfg.Policy().Document.Limits.SupervisorTimeout, p, thinChoices, IssueInput{Repository: t.Repository, Issue: t.Objective, Images: r.issueImages(ctx, t, r.cfg.Policy().Document, nil)})
 	var refusal *policy.Refusal
-	var bad *badAnswerError
+	var bad *BadAnswerError
 	var none *noChatModelError
 	switch {
 	case errors.As(err, &refusal):
@@ -101,7 +101,7 @@ func (r *gates) ThinIssueStep(ctx context.Context, t kernel.Task) (map[string]an
 	case errors.As(err, &none):
 		return map[string]any{"thin": false, "reason": none.Error()}, nil
 	case errors.As(err, &bad):
-		repair := fileAnswerRepair(ctx, r.store, t, err, "each issue runs as filed, its author not asked how to reproduce its fault")
+		repair := FileAnswerRepair(ctx, r.store, t, err, "each issue runs as filed, its author not asked how to reproduce its fault")
 		return map[string]any{"thin": false, "reason": "the check's answer is no yes or no: " + bad.Error() + "; " + repair}, nil
 	case err != nil:
 		return nil, err
