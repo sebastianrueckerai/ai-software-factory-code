@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -377,7 +378,7 @@ func (r *parkRig) seedWaitingCard(t *testing.T, id string, issue int64) {
 // seedAgentTimeCapAsk puts the card's live agent-time cap ask at the human
 // with its face on comment: the case the cap's ask opens, seated at the
 // human, and the face's ask row, which names it. It answers the case.
-func (r *parkRig) seedAgentTimeCapAsk(t *testing.T, taskID string, issue, comment int64) factoryd.Case {
+func (r *parkRig) seedAgentTimeCapAsk(t *testing.T, taskID string, issue, comment int64) cases.Case {
 	t.Helper()
 	r.seedWaitingCard(t, taskID, issue)
 	ctx := context.Background()
@@ -518,14 +519,14 @@ func (r *parkRig) healPass(t *testing.T) {
 // askStillLive asserts the card's ask case is still its live ask at the
 // human, pressable: unresolved, the card's newest live ask, the card
 // itself still waiting on the human.
-func (r *parkRig) askStillLive(t *testing.T, taskID string, ask factoryd.Case) {
+func (r *parkRig) askStillLive(t *testing.T, taskID string, ask cases.Case) {
 	t.Helper()
 	ctx := context.Background()
 	got, err := r.store.CaseByID(ctx, ask.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != factoryd.CaseAtHuman || got.Resolution != nil || got.ResolvedAt != nil {
+	if got.Status != cases.CaseAtHuman || got.Resolution != nil || got.ResolvedAt != nil {
 		t.Fatalf("%s's %s case = %+v; want it still at the human, unresolved", taskID, ask.Kind, got)
 	}
 	newest, err := r.store.NewestAskCase(ctx, taskID)
@@ -612,8 +613,8 @@ func TestACapAskWaitsForTheHumansAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the cap trip's own step, which tells Act the run reads its raise from the card's row
-	if _, err := rig.store.AppendCaseStep(context.Background(), factoryd.CaseStep{CaseID: ask.ID, Rung: 0, Actor: kernel.FactoryDecider,
-		Found: "no resolver fits", Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := rig.store.AppendCaseStep(context.Background(), cases.CaseStep{CaseID: ask.ID, Rung: 0, Actor: kernel.FactoryDecider,
+		Found: "no resolver fits", Outcome: cases.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -655,7 +656,7 @@ func TestACapAskWaitsForTheHumansAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != factoryd.CaseResolved || got.Resolution == nil || got.Resolution.Action != factoryd.ActExtend {
+	if got.Status != cases.CaseResolved || got.Resolution == nil || got.Resolution.Action != cases.ActExtend {
 		t.Fatalf("the agent-time cap = %s, %+v; want it resolved by an extend", got.Status, got.Resolution)
 	}
 	if got.Resolution.Args["sessions"] != 1.0 || got.Resolution.Args["money"] != true {
@@ -683,7 +684,7 @@ func TestACapAskWaitsForTheHumansAnswer(t *testing.T) {
 			answered = &rows[i]
 		}
 	}
-	if answered == nil || answered.Detail["action"] != factoryd.ActExtend || answered.Detail["comment"] != float64(posted[0]) {
+	if answered == nil || answered.Detail["action"] != cases.ActExtend || answered.Detail["comment"] != float64(posted[0]) {
 		t.Fatalf("the card's rows hold %+v; want a question_answered row naming action extend and comment %d", rows, posted[0])
 	}
 }

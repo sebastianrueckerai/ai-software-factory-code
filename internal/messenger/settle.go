@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -207,7 +208,7 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 		return PokeSettle{Word: settleWords[first.Kind], By: first.Actor, At: first.At, Event: first}
 	}
 	flag, _ := birth.Detail["flag"].(string)
-	if monitor && (!kernel.Final(status) || flag == "issue_open_after_end" || slices.Contains(factoryd.DonePlanFlags, flag)) ||
+	if monitor && (!kernel.Final(status) || flag == "issue_open_after_end" || slices.Contains(cases.DonePlanFlags, flag)) ||
 		(birth.Detail["case_kind"] == string(casekinds.CaseDependencyFailed) || birth.Detail["case_kind"] == string(casekinds.CasePlanHeld)) && kernel.Final(status) ||
 		(birth.Detail["case_kind"] == string(casekinds.CasePlanCriteria) || birth.Detail["case_kind"] == string(casekinds.CaseMergeApproval)) && approvalWaits {
 		return PokeSettle{Open: true}
@@ -273,7 +274,7 @@ func answersPlan(ask, e kernel.Event) bool {
 // before its time: "answered by sebastian", "withdrawn". A withdrawal the
 // factory recorded with a reason reads "withdrawn: <reason>".
 func ReasonLead(s PokeSettle) string {
-	word, by := s.Word, factoryd.DeciderWords(s.By)
+	word, by := s.Word, cases.DeciderWords(s.By)
 	if s.By == kernel.FactoryDecider {
 		switch {
 		case s.Event.Kind == kernel.EventCardClosed || s.Event.Kind == kernel.EventPlanClosed:

@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // The activities of a move.
@@ -530,7 +531,7 @@ func (r *Jobs) FollowAsk(ctx context.Context, in factoryd.FollowMoveInput) error
 	if slices.ContainsFunc(have, func(t kernel.Task) bool { return t.Source == kernel.SourceFollow }) {
 		return r.followNext(ctx, in)
 	}
-	b := factoryd.SourceBriefs[kernel.SourceFollow](factoryd.BriefFacts{Name: in.Part})
+	b := cases.SourceBriefs[kernel.SourceFollow](cases.BriefFacts{Name: in.Part})
 	b.Body = followBody(in)
 	refusal := fmt.Sprintf("part %s is of the human lane, and moves %s", in.Part, strings.Join(in.Moves, "; "))
 	if in.Notes != "" {
@@ -545,7 +546,7 @@ func (r *Jobs) FollowAsk(ctx context.Context, in factoryd.FollowMoveInput) error
 	if err != nil {
 		return err
 	}
-	r.followStep(ctx, repo, in, "asked a human: card "+factoryd.ShownName(card)+".")
+	r.followStep(ctx, repo, in, "asked a human: card "+cases.ShownName(card)+".")
 	return r.followNext(ctx, in)
 }
 

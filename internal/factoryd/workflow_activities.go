@@ -36,6 +36,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -537,7 +539,7 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 	if err := r.cfg.Workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start the successor %s: %v", old.ID, t.ID, err)
 	}
-	return ShownName(t), nil
+	return cases.ShownName(t), nil
 }
 
 // RecordUsage keeps what the task used of its caps on its row. Agent time
@@ -575,7 +577,7 @@ func (r *flow) personAnswered(ctx context.Context, id string) bool {
 	i := slices.IndexFunc(events, func(e kernel.Event) bool {
 		return e.Kind == kernel.EventQuestionAnswered || e.Kind == kernel.EventSessionGranted
 	})
-	return i >= 0 && isPerson(eventActor(events[i]))
+	return i >= 0 && gateresults.IsPerson(eventActor(events[i]))
 }
 
 // eventActor is who acted in row e: the console writes the project
@@ -618,11 +620,11 @@ func (f Funding) Budget() bool { return f.Why != "" && f.Decision == "" && !f.Un
 // Stop is the stop the refusal asks a human, at no cap: the budget's floor,
 // else a model the floor cannot price, a stop no kind names that keeps the
 // unread floor as its fact (floor_unread).
-func (f Funding) Stop() Stop {
+func (f Funding) Stop() cases.Stop {
 	if f.Budget() {
-		return Stop{Reason: f.Why, Kind: casekinds.CaseBudgetFloor}
+		return cases.Stop{Reason: f.Why, Kind: casekinds.CaseBudgetFloor}
 	}
-	return Stop{Reason: f.Why, Kind: casekinds.CaseOther, Facts: map[string]any{casekinds.FactFloorUnread: true}}
+	return cases.Stop{Reason: f.Why, Kind: casekinds.CaseOther, Facts: map[string]any{casekinds.FactFloorUnread: true}}
 }
 
 // openingRefused is the start failure of a fresh session the task's own
@@ -1715,10 +1717,10 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 	// so no adapter verdict or trip can apply
 	if out.checkIn != nil {
 		switch out.checkIn.Decision {
-		case RungHandUp:
+		case cases.RungHandUp:
 			res.Outcome, res.Summary, res.Reason = OutcomeCheckinHuman, out.checkIn.Reason, out.checkIn.Reason
 			return res
-		case ActReverify:
+		case cases.ActReverify:
 			res.Outcome, res.Summary = OutcomeCheckinDropped, "the check-in dropped every finding"
 			return res
 		case sessionfacts.CheckHandover:
@@ -2012,11 +2014,11 @@ func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*kernel.In
 // posts the human's words on the issue, where the wait reads them. A case
 // whose face is a's comment asked it already.
 func (r *flow) askRequest(ctx context.Context, t kernel.Task, a kernel.IntakeEvent) error {
-	cases, err := r.store.CasesOf(ctx, t.ID)
+	ofTask, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(cases, func(c Case) bool { return c.CommentID == a.CommentID }) {
+	if slices.ContainsFunc(ofTask, func(c cases.Case) bool { return c.CommentID == a.CommentID }) {
 		return nil
 	}
 	f, err := r.tripFacts(ctx, t, "", "")
@@ -2044,7 +2046,7 @@ func infoRequestComment(t kernel.Task, reason string, notify []string) string {
 	}
 	return fmt.Sprintf("The agent could not reproduce this issue and found no fault. It needs more information from the issue's author.\n\n%s\n\n"+
 		"Reply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
-		fenced(strings.TrimPrefix(reason, sessionfacts.AgentAsksAuthor)), strings.Join(mentions, " "))
+		gateresults.Fenced(strings.TrimPrefix(reason, sessionfacts.AgentAsksAuthor)), strings.Join(mentions, " "))
 }
 
 // CloseNotReproduced closes the task's issue, unanswered for 14 days, as
@@ -2098,9 +2100,9 @@ func (r *flow) RecordNotRun(ctx context.Context, taskID, kind string, pr int64, 
 		return err
 	}
 	if kind == policy.StageAudit {
-		res := AuditResult{Model: r.callModel(t, policy.PurposeAudit),
-			Findings: []AuditFinding{{Item: AuditNoVerdict, Why: reason}}}
-		return r.auditFact(ctx, t, PullRequest{Number: pr}, commit, round, res)
+		res := gateresults.AuditResult{Model: r.callModel(t, policy.PurposeAudit),
+			Findings: []gateresults.AuditFinding{{Item: gateresults.AuditNoVerdict, Why: reason}}}
+		return r.auditFact(ctx, t, gateresults.PullRequest{Number: pr}, commit, round, res)
 	}
 	fact := metrics.ReviewAttemptFact{PR: pr, Commit: commit, Round: round, Model: r.callModel(t, policy.PurposeReview), Note: reviewNotStarted + reason}
 	return r.reviewFact(ctx, t, fact)
@@ -2195,30 +2197,30 @@ func (r *flow) agentTimeLeft(ctx context.Context, taskID string, own, remaining 
 // from the PR's own tree, so a task branch must never carry an edit to its
 // own gate. If an earlier push already opened one, it is closed with the
 // reason.
-func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (PullRequest, error) {
+func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gateresults.PullRequest, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	if err := r.refuseWip(ctx, r.forgejo.Fork(repo), commit); err != nil {
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	branch, fork := sessionfacts.TaskBranch(t), r.forgejo.Fork(repo)
 	existing, err := r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, fork, branch)
 	if err != nil {
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	if err := r.refuseWorkflowDirChange(ctx, t, repo, commit); err != nil {
 		if existing != nil && IsTerminal(err) {
 			msg := "Closing this pull request: " + errMessage(err)
 			if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, existing.Number, msg); err != nil {
-				return PullRequest{}, err
+				return gateresults.PullRequest{}, err
 			}
 			if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, existing.Number); err != nil {
-				return PullRequest{}, err
+				return gateresults.PullRequest{}, err
 			}
 		}
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	var ref forge.PullRequestRef
 	if existing != nil {
@@ -2227,14 +2229,14 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (Pull
 		objective := r.untrusted(t, t.Objective)
 		body := fmt.Sprintf("%s\n\nCloses #%d\n\nOpened by the factory for card #%d.", objective, t.IssueNumber, t.IssueNumber)
 		if ref, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, textutil.FirstLine(objective), body); err != nil {
-			return PullRequest{}, err
+			return gateresults.PullRequest{}, err
 		}
 	}
 	if err := r.store.SetTaskPR(ctx, taskID, ref.Number); err != nil {
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	r.record(ctx, taskID, "pr_opened", map[string]any{"number": ref.Number, "url": ref.URL, "commit": commit, "reused": existing != nil})
-	return PullRequest{Number: ref.Number, URL: ref.URL}, nil
+	return gateresults.PullRequest{Number: ref.Number, URL: ref.URL}, nil
 }
 
 // refuseWorkflowDirChange returns a terminal error when any workflow
@@ -2422,20 +2424,20 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 		return st, nil
 	}
 	if st.Report {
-		cases, err := r.store.CasesOf(ctx, t.ID)
+		ofTask, err := r.store.CasesOf(ctx, t.ID)
 		if err != nil {
 			return RunState{}, err
 		}
-		st.Answers, _, _ = AnswersFrom(nil, nil, cases)
+		st.Answers, _, _ = AnswersFrom(nil, nil, ofTask)
 		// a stop whose case is still open is the question the run waits on
 		open, err := r.store.NewestAskCase(ctx, t.ID)
 		if err != nil {
 			return RunState{}, err
 		}
 		if open.ID != 0 {
-			reason, choices := faceOf(open)
-			st.Question, st.Choices, st.Ask = caseQuestion(open), choices, StopOfCase(open)
-			if d := factString(open, money.FactCapResumes); d != "" {
+			reason, choices := cases.FaceOf(open)
+			st.Question, st.Choices, st.Ask = cases.CaseQuestion(open), choices, StopOfCase(open)
+			if d := cases.FactString(open, money.FactCapResumes); d != "" {
 				// a cap's stop also ends at the turn of the cap's period
 				st.Cap, st.CapUntil, st.CapDecision = reason, money.CapTurn(d, open.OpenedAt), d
 			}
@@ -2477,7 +2479,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 	case pr.State == "closed":
 		st.PRClosed = true
 	default:
-		st.PR, st.Head = PullRequest{Number: pr.Number, URL: pr.URL}, pr.HeadSHA
+		st.PR, st.Head = gateresults.PullRequest{Number: pr.Number, URL: pr.URL}, pr.HeadSHA
 		if st.Unfinished, _, err = r.wipCommitOfPR(ctx, repo, pr.HeadSHA); err != nil {
 			return RunState{}, err
 		}
@@ -2546,8 +2548,8 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 // its check-in stop, nil for none. A call cap's or a time cap's stop that
 // an answer resolved and the run went on from bought a restart: the mark
 // holds Granted, as checkinAnswer sets it in the run.
-func CheckinMarkOf(cases []Case) *CheckinStopMark {
-	for _, c := range slices.Backward(cases) {
+func CheckinMarkOf(ofCard []cases.Case) *CheckinStopMark {
+	for _, c := range slices.Backward(ofCard) {
 		raw, ok := c.Facts[FactCheckinMark]
 		if !ok {
 			continue
@@ -2557,7 +2559,7 @@ func CheckinMarkOf(cases []Case) *CheckinStopMark {
 			continue
 		}
 		stop, _ := c.Facts["checkin_stop"].(string)
-		m.Granted = stop != "" && c.Status == CaseResolved && c.Resolution != nil && !slices.Contains(stopsTheRestart, c.Resolution.Action)
+		m.Granted = stop != "" && c.Status == cases.CaseResolved && c.Resolution != nil && !slices.Contains(stopsTheRestart, c.Resolution.Action)
 		return &m
 	}
 	return nil
@@ -2565,7 +2567,7 @@ func CheckinMarkOf(cases []Case) *CheckinStopMark {
 
 // stopsTheRestart are the answers to a check-in stop that buy no session:
 // the run verifies the head, or ends the card.
-var stopsTheRestart = []string{ActReverify, ActRouteApproval, ActRerunChecks, ActSuccessor, ActClose}
+var stopsTheRestart = []string{cases.ActReverify, cases.ActRouteApproval, cases.ActRerunChecks, cases.ActSuccessor, cases.ActClose}
 
 // stageMemory rebuilds what the stages remembered from the task's
 // timeline: the stage_findings steps (returns to the agent, the history),
@@ -2593,9 +2595,9 @@ func stageMemoryOf(tl []byte, st *RunState) {
 			Answer                                          bool
 			Findings                                        []string
 			Verdicts                                        map[string]sessionfacts.CheckVerdict
-			Dropped                                         []Dropped
+			Dropped                                         []gateresults.Dropped
 			Unsettled, Upheld                               []string
-			Pending                                         []PendingClaim
+			Pending                                         []gateresults.PendingClaim
 			Time                                            time.Time
 		}
 		if json.Unmarshal([]byte(line), &step) != nil {
@@ -2619,7 +2621,7 @@ func stageMemoryOf(tl []byte, st *RunState) {
 		case StepScreening:
 			st.ScreeningPassed = st.ScreeningPassed || !step.Answer && step.Verdict == ScreenClear
 		case "model_review":
-			st.Reviews = append(st.Reviews, Review{Verdict: step.Verdict, Summary: step.Summary, Findings: step.Findings, Note: step.Note, TurnedFrom: step.TurnedFrom,
+			st.Reviews = append(st.Reviews, gateresults.Review{Verdict: step.Verdict, Summary: step.Summary, Findings: step.Findings, Note: step.Note, TurnedFrom: step.TurnedFrom,
 				Dropped: step.Dropped, Unsettled: step.Unsettled, Upheld: step.Upheld, Pending: step.Pending})
 			st.Round = max(st.Round, step.Round)
 		case "checkin":
@@ -2635,28 +2637,28 @@ func stageMemoryOf(tl []byte, st *RunState) {
 					continue
 				}
 				if st.Reviews[i].Adjudicated == nil {
-					st.Reviews[i].Adjudicated = map[string]Adjudication{}
+					st.Reviews[i].Adjudicated = map[string]gateresults.Adjudication{}
 				}
-				st.Reviews[i].Adjudicated[step.Finding] = Adjudication{By: step.By, Why: step.Why, When: step.Time}
+				st.Reviews[i].Adjudicated[step.Finding] = gateresults.Adjudication{By: step.By, Why: step.Why, When: step.Time}
 			}
 		}
 	}
 }
 
 // waitsOnScreening: the task's last ask is its screening's suspect verdict.
-func waitsOnScreening(asks []AskAnchor) bool {
+func waitsOnScreening(asks []cases.AskAnchor) bool {
 	return len(asks) > 0 && asks[len(asks)-1].Stop.Kind == casekinds.CaseScreeningSuspect
 }
 
 // screeningAnswered: a person answered the task's last ask: a trusted
 // comment answers one of its faces (answerOf).
-func screeningAnswered(events []kernel.IntakeEvent, asks []AskAnchor) bool {
+func screeningAnswered(events []kernel.IntakeEvent, asks []cases.AskAnchor) bool {
 	if len(asks) == 0 {
 		return false
 	}
 	anchors, _, _ := escalationAnchors(events, asks)
 	asked := asks[len(asks)-1].CaseID
-	first := slices.IndexFunc(asks, func(a AskAnchor) bool { return a.CaseID == asked })
+	first := slices.IndexFunc(asks, func(a cases.AskAnchor) bool { return a.CaseID == asked })
 	return slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool {
 		a := answerOf(anchors, e.CommentID)
 		return e.Kind == "issue_comment" && e.Trusted && a != nil && a.comment >= asks[first].Comment
@@ -2670,9 +2672,9 @@ func screeningAnswered(events []kernel.IntakeEvent, asks []AskAnchor) bool {
 // (resolvedNotes), in answerKey's order. question is the last one asked,
 // choices the answers its agent offered. The live run tags and keys its
 // answers alike (awaitHuman, awaitHumanAgain, resolutionKey).
-func AnswersFrom(events []kernel.IntakeEvent, asks []AskAnchor, cases []Case) (answers []string, question string, choices []string) {
+func AnswersFrom(events []kernel.IntakeEvent, asks []cases.AskAnchor, ofCard []cases.Case) (answers []string, question string, choices []string) {
 	anchors, question, choices := escalationAnchors(events, asks)
-	got := resolvedNotes(cases)
+	got := resolvedNotes(ofCard)
 	for _, e := range events {
 		if e.Kind != "issue_comment" || !e.Trusted {
 			continue
@@ -2702,14 +2704,14 @@ type keyedAnswer struct {
 // waits on no case whose own answer ends it (AnsweredOnCard), such as a
 // merge's or a monitor flag's. A withdrawal is no answer, nor is rung 0's
 // resolution, which the run takes from its trip with no answer (ask).
-func resolvedNotes(cases []Case) (got []keyedAnswer) {
-	for _, c := range cases {
+func resolvedNotes(ofCard []cases.Case) (got []keyedAnswer) {
+	for _, c := range ofCard {
 		res := c.Resolution
-		if res == nil || c.ResolvedAt == nil || !AnsweredOnCard(c.Kind) || res.Rung == 0 || res.Action == ActWithdraw || strings.TrimSpace(res.Reason) == "" || res.Args["comment"] != nil {
+		if res == nil || c.ResolvedAt == nil || !cases.AnsweredOnCard(c.Kind) || res.Rung == 0 || res.Action == cases.ActWithdraw || strings.TrimSpace(res.Reason) == "" || res.Args["comment"] != nil {
 			continue
 		}
 		got = append(got, keyedAnswer{answerKey{escalation: c.CommentID, caseID: c.ID},
-			answerText(res.By, caseQuestion(c), strings.TrimSpace(res.Reason), *c.ResolvedAt)})
+			answerText(res.By, cases.CaseQuestion(c), strings.TrimSpace(res.Reason), *c.ResolvedAt)})
 	}
 	return got
 }
@@ -2717,7 +2719,7 @@ func resolvedNotes(cases []Case) (got []keyedAnswer) {
 // escalationAnchors are the anchors of a task's comments: each face of an
 // ask (the case's withdrawal ends them all) and each information request;
 // question and choices are the last ask's.
-func escalationAnchors(events []kernel.IntakeEvent, asks []AskAnchor) (anchors []anchor, question string, choices []string) {
+func escalationAnchors(events []kernel.IntakeEvent, asks []cases.AskAnchor) (anchors []anchor, question string, choices []string) {
 	for _, a := range asks {
 		question, choices = a.Question, a.Choices
 		anchors = append(anchors, anchor{comment: a.Comment, question: a.Question, withdrawn: a.Withdrawn})
@@ -2775,7 +2777,7 @@ func (k answerKey) compare(o answerKey) int {
 // it, the next face of an ask or the first of starts, the times its
 // stages began (StageStarts), after the request; and the last request's
 // comment and time.
-func PosterInfoFrom(events []kernel.IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
+func PosterInfoFrom(events []kernel.IntakeEvent, asks []cases.AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
 	var since int64
 	var until time.Time
 	for _, e := range events {
@@ -2787,7 +2789,7 @@ func PosterInfoFrom(events []kernel.IntakeEvent, asks []AskAnchor, starts []time
 				until = starts[i]
 			}
 		case since != 0 && e.CommentID > since && (e.Kind == IntakePosterComment || e.Kind == "issue_comment" && e.Trusted):
-			if slices.ContainsFunc(asks, func(a AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) ||
+			if slices.ContainsFunc(asks, func(a cases.AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) ||
 				!until.IsZero() && !e.CreatedAt.Before(until) {
 				continue
 			}
@@ -2812,7 +2814,7 @@ func StageStarts(tl []byte) []time.Time {
 			continue
 		}
 		switch s.Step {
-		case StepTrack, stepSizing:
+		case gateresults.StepTrack, gateresults.StepSizing:
 			if at, err := time.Parse(time.RFC3339Nano, s.Started); err == nil {
 				s.Time = at
 			}
@@ -2898,7 +2900,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 			} else {
 				detail["jobs"] = jobs
 			}
-			r.record(ctx, t.ID, "checks", gateEnd(t, GateChecks, detail))
+			r.record(ctx, t.ID, "checks", gateresults.GateEnd(t, gateresults.GateChecks, detail))
 			return res, nil
 		}
 		select {

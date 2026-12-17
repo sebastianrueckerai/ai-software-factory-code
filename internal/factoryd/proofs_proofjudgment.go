@@ -13,6 +13,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -26,17 +28,6 @@ import (
 // to the planner, its writer, as a replan with the judgment as its
 // finding; a hold-out, which the planner never sees, and a criterion whose
 // plan takes no replan climb the ladder as a monitor flag case on the plan.
-
-// The judgments and the blockers of a cannot_pass.
-const (
-	JudgmentCanPass    = "can_pass"
-	JudgmentCannotPass = "cannot_pass"
-	JudgmentUnclear    = "unclear"
-
-	BlockerOutside     = "outside_the_plan"
-	BlockerContradicts = "contradicts_the_plan"
-	BlockerBrokenTest  = "broken_test"
-)
 
 // maxJudgmentText bounds a judgment's reason and recommendation.
 const maxJudgmentText = 400
@@ -70,7 +61,7 @@ func (a ProofJudgmentAnswer) Faults(input any) []string {
 			out = append(out, fmt.Sprintf("proofs[%d].proof: %s is judged twice", i, j.Proof))
 		}
 		seen[j.Proof] = true
-		cannot := j.Judgment == JudgmentCannotPass
+		cannot := j.Judgment == gateresults.JudgmentCannotPass
 		if cannot != (j.Blocker != "") {
 			out = append(out, fmt.Sprintf("proofs[%d].blocker: set with cannot_pass alone", i))
 		}
@@ -124,10 +115,10 @@ type judgedProof struct {
 
 // proofEntry is a proof's id in the judgment and on the timeline: a
 // criterion's id, a hold-out by its entry id.
-func proofEntry(pp PlanProof) string { return storedProof(pp).ID }
+func proofEntry(pp gateresults.PlanProof) string { return storedProof(pp).ID }
 
 // JudgmentInput is plan p's judgment input over rows.
-func JudgmentInput(p plans.Plan, rows []PlanProof) proofJudgmentInput {
+func JudgmentInput(p plans.Plan, rows []gateresults.PlanProof) proofJudgmentInput {
 	in := proofJudgmentInput{Spec: p.Spec, Outline: p.Outline, Cards: []judgedCard{}, Proofs: []judgedProof{}}
 	for _, c := range p.Cards {
 		in.Cards = append(in.Cards, judgedCard{c.Key, c.Title, c.Summary, c.Brief, c.Directories})
@@ -167,8 +158,8 @@ func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) error {
 	if err != nil {
 		return err
 	}
-	rows = slices.DeleteFunc(rows, func(pp PlanProof) bool { return pp.State != ProofStored })
-	unjudged := slices.DeleteFunc(slices.Clone(rows), func(pp PlanProof) bool { return pp.Judgment != "" })
+	rows = slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return pp.State != gateresults.ProofStored })
+	unjudged := slices.DeleteFunc(slices.Clone(rows), func(pp gateresults.PlanProof) bool { return pp.Judgment != "" })
 	if alias := r.callModel(plan, policy.PurposeReview); len(unjudged) > 0 && alias != "" {
 		answer, err := r.AskJudgment(ctx, plan, p, unjudged, alias)
 		if err != nil {
@@ -181,10 +172,10 @@ func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) error {
 			return err
 		}
 		for _, j := range judged {
-			rows[slices.IndexFunc(rows, func(pp PlanProof) bool { return pp.Idx == j.Idx })] = j
+			rows[slices.IndexFunc(rows, func(pp gateresults.PlanProof) bool { return pp.Idx == j.Idx })] = j
 		}
 	}
-	rows = slices.DeleteFunc(rows, func(pp PlanProof) bool { return pp.Judgment == "" })
+	rows = slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return pp.Judgment == "" })
 	if len(rows) == 0 {
 		return nil
 	}
@@ -216,7 +207,7 @@ func judgedRevision(e kernel.Event) int {
 
 // AskJudgment is the one model call: plan p's spec, outline and cards and
 // rows in, on alias, each row's judgment out.
-func (r *proofs) AskJudgment(ctx context.Context, plan kernel.Task, p plans.Plan, rows []PlanProof, alias string) (ProofJudgmentAnswer, error) {
+func (r *proofs) AskJudgment(ctx context.Context, plan kernel.Task, p plans.Plan, rows []gateresults.PlanProof, alias string) (ProofJudgmentAnswer, error) {
 	system, err := prompts.Build("proof-judgment", "")
 	if err != nil {
 		return ProofJudgmentAnswer{}, err
@@ -229,16 +220,16 @@ func (r *proofs) AskJudgment(ctx context.Context, plan kernel.Task, p plans.Plan
 // clean: can_pass clears the flag of a run that only waits for the plan's
 // code, all but a test that passed at main; a broken test is flagged, so
 // it opens at the gate without a blind try.
-func applyJudgment(rows []PlanProof, answer ProofJudgmentAnswer, clean func(string) string) []PlanProof {
+func applyJudgment(rows []gateresults.PlanProof, answer ProofJudgmentAnswer, clean func(string) string) []gateresults.PlanProof {
 	out := slices.Clone(rows)
 	for i := range out {
 		pp := &out[i]
 		j := answer.Proofs[slices.IndexFunc(answer.Proofs, func(j proofJudged) bool { return j.Proof == proofEntry(*pp) })]
 		pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation = j.Judgment, j.Blocker, clean(j.Reason), clean(j.Recommendation)
 		switch {
-		case j.Judgment == JudgmentCanPass && pp.Result != proofPassed:
+		case j.Judgment == gateresults.JudgmentCanPass && pp.Result != gateresults.ProofPassed:
 			pp.Flag = ""
-		case j.Blocker == BlockerBrokenTest:
+		case j.Blocker == gateresults.BlockerBrokenTest:
 			pp.Flag = ProofFlagUnrunnable
 		}
 	}
@@ -255,14 +246,14 @@ func applyJudgment(rows []PlanProof, answer ProofJudgmentAnswer, clean func(stri
 // which the proofs_judged event raises on the plan. The event carries the
 // revision it settles and names each proof by its id alone, never a
 // hold-out's words.
-func (r *proofs) settleJudged(ctx context.Context, plan kernel.Task, judged []PlanProof, revision int, replanned bool) error {
-	var criteria []PlanProof
+func (r *proofs) settleJudged(ctx context.Context, plan kernel.Task, judged []gateresults.PlanProof, revision int, replanned bool) error {
+	var criteria []gateresults.PlanProof
 	entries, climbs := []map[string]any{}, []string{}
 	for _, pp := range judged {
 		entries = append(entries, map[string]any{"proof": proofEntry(pp), "judgment": pp.Judgment, "blocker": pp.Blocker})
 		switch {
-		case pp.Judgment != JudgmentCannotPass || pp.Blocker == BlockerBrokenTest:
-		case pp.Origin == ProofOriginCriterion:
+		case pp.Judgment != gateresults.JudgmentCannotPass || pp.Blocker == gateresults.BlockerBrokenTest:
+		case pp.Origin == gateresults.ProofOriginCriterion:
 			criteria = append(criteria, pp)
 		default:
 			climbs = append(climbs, proofEntry(pp))
@@ -300,7 +291,7 @@ func (r *proofs) settleJudged(ctx context.Context, plan kernel.Task, judged []Pl
 // judgmentFinding is the planner's finding on criteria its cards cannot
 // meet: each criterion by its id, the blocker, the reason and the
 // recommendation, never the test's code or output, which stay blind.
-func judgmentFinding(criteria []PlanProof) string {
+func judgmentFinding(criteria []gateresults.PlanProof) string {
 	var b strings.Builder
 	b.WriteString("After the prover's tests ran at main, the review model judged them against this plan's cards. The cards cannot meet these criteria:\n")
 	for _, pp := range criteria {
@@ -325,13 +316,13 @@ const maxJudgedAccount = 8 << 10
 // face; holdouts are the extra promises among them by their rows, which
 // drop_promise drops; and judgment is the whole account, with the end of
 // each run's output, which the project agent's statement carries.
-func JudgedFacts(proofs []PlanProof) map[string]any {
+func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
 	promises, happened, found, lines, recommends, holdouts := []string{}, []string{}, []string{}, []string{}, []string{}, []int{}
 	var account strings.Builder
 	for _, pp := range proofs {
 		claim := "\u201c" + strings.TrimRight(singleSpaced(pp.Claim), ".") + "\u201d"
 		promise := "The promise: " + claim + "."
-		if pp.Origin == ProofOriginHoldout {
+		if pp.Origin == gateresults.ProofOriginHoldout {
 			promise = "The extra promise: " + claim + "."
 			holdouts = append(holdouts, pp.Idx)
 		}
@@ -357,12 +348,12 @@ func JudgedFacts(proofs []PlanProof) map[string]any {
 // of a proposal does, so the criteria gate neither runs its test nor
 // waits for it, and the plan keeps its other promises. A row dropped
 // already is left as it is, so a second press changes nothing.
-func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
+func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
 	var dropped []string
 	for _, idx := range f.Holdouts {
 		did, err := r.store.DropPlanProof(ctx, t.ID, idx)
 		if errors.Is(err, ErrNoHoldout) {
-			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", ShownName(t), holdoutEntry(idx)))
+			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", cases.ShownName(t), holdoutEntry(idx)))
 		}
 		if err != nil {
 			return nil, err
@@ -375,45 +366,15 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f CaseFacts, i
 			map[string]any{"index": idx, "verb": "drop", "by": in.By, "reason": judgmentDropReason})
 	}
 	if len(dropped) == 0 {
-		return []CaseAction{{Action: ActDropPromise, Result: "Every extra promise of this ask was off the plan already."}}, nil
+		return []cases.CaseAction{{Action: cases.ActDropPromise, Result: "Every extra promise of this ask was off the plan already."}}, nil
 	}
-	return []CaseAction{{Action: ActDropPromise, Args: map[string]any{"holdouts": dropped},
+	return []cases.CaseAction{{Action: cases.ActDropPromise, Args: map[string]any{"holdouts": dropped},
 		Result: fmt.Sprintf("Took %s off plan %s: no test of them runs at the gate.",
-			textutil.Plural(len(dropped), "extra promise", "extra promises"), ShownName(t))}}, nil
+			textutil.Plural(len(dropped), "extra promise", "extra promises"), cases.ShownName(t))}}, nil
 }
 
 // judgmentDropReason is the reason a drop of the judgment's ask records.
 const judgmentDropReason = "the review model judged that the plan's cards cannot make its test pass"
-
-// blockerWords say what stands in the way of a cannot_pass.
-var blockerWords = map[string]string{
-	BlockerOutside:     "it needs a change in code that no card of the plan changes",
-	BlockerContradicts: "a card of the plan makes its claim false",
-	BlockerBrokenTest:  "the test itself is broken",
-}
-
-// JudgedLine is pp's judgment as a human reads it beside the proof: the
-// judgment, and the fact the review model found when it judged that the
-// cards cannot make the test pass; "" for none.
-func (pp PlanProof) JudgedLine() string {
-	if pp.Judgment != JudgmentCannotPass {
-		return pp.Judged()
-	}
-	return pp.Judged() + " " + textutil.Sentence(pp.JudgmentReason)
-}
-
-// Judged is pp's judgment as one sentence a human reads; "" for none.
-func (pp PlanProof) Judged() string {
-	switch pp.Judgment {
-	case JudgmentCanPass:
-		return "The review model judged that the plan's cards can make it pass."
-	case JudgmentCannotPass:
-		return "The review model judged that the plan's cards cannot make it pass: " + blockerWords[pp.Blocker] + "."
-	case JudgmentUnclear:
-		return "The review model could not judge whether the plan's cards can make it pass."
-	}
-	return ""
-}
 
 // judgedStep is a proofs_judged event's step: the judgments by count, and
 // whether the criteria the cards cannot meet went back to the planner. Its
@@ -442,7 +403,7 @@ func judgedStep(s DigestStep, e kernel.Event) DigestStep {
 		n[j.Judgment]++
 	}
 	var parts []string
-	for _, k := range []string{JudgmentCanPass, JudgmentCannotPass, JudgmentUnclear} {
+	for _, k := range []string{gateresults.JudgmentCanPass, gateresults.JudgmentCannotPass, gateresults.JudgmentUnclear} {
 		if n[k] > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n[k], k))
 		}

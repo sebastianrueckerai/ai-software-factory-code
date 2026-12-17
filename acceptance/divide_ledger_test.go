@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -41,7 +42,7 @@ func accDriveReviews(t *testing.T, s *factoryd.PGStore, db *sql.DB) {
 	review := func(task, head string, round int, answer accReply) error {
 		fj.setHead(head)
 		gw.answer(answer)
-		_, err := r.ModelReview(ctx, task, factoryd.PullRequest{Number: 9}, head, factoryd.GateResults{}, nil, round)
+		_, err := r.ModelReview(ctx, task, gateresults.PullRequest{Number: 9}, head, gateresults.GateResults{}, nil, round)
 		return err
 	}
 	concerns := accReply{content: `{"verdict":"concerns","summary":"the target skips vet","findings":["Makefile: check does not run go vet"],"strict_improvement":false}`}

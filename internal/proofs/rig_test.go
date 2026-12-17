@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -155,7 +156,7 @@ func (r *rig) plan() string { return "plan-" + r.task }
 // seedPlan files p as revision 1 of the rig's plan task at status, with
 // rows. The plan's issue takes a number of the rig's own, as the store
 // holds one task per issue.
-func (r *rig) seedPlan(p plans.Plan, status string, rows ...factoryd.PlanProof) {
+func (r *rig) seedPlan(p plans.Plan, status string, rows ...gateresults.PlanProof) {
 	r.t.Helper()
 	ctx := context.Background()
 	for r.fj.AddIssue(r.repo, r.fj.BotUser, "earlier", "").Number < r.n {

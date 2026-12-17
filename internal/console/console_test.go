@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -649,7 +650,7 @@ type rig struct {
 	boardDigests map[string]factoryd.BoardDigest
 	// roomFacts are the room facts RoomFacts answers by card, in place of
 	// its live ask's stored facts, else its record's
-	roomFacts map[string]factoryd.CaseFacts
+	roomFacts map[string]cases.CaseFacts
 	// briefs are the texts each card's sessions got, by task id
 	briefs map[string][]factoryd.SessionBrief
 	// web is the chat's fake web door; the gateway is the lab's scripted
@@ -705,7 +706,7 @@ type rig struct {
 	acted   []factoryd.ActInput
 	actErr  error
 	actErrs map[int]error
-	actDid  func(factoryd.ActInput) []factoryd.CaseAction
+	actDid  func(factoryd.ActInput) []cases.CaseAction
 	// actProposes makes Act answer a proposal: nothing ran
 	actProposes bool
 	// drawn is PoolDrawn's answer, drawnErr its failure
@@ -842,7 +843,7 @@ func newRig(t *testing.T) *rig {
 			// the real keepsOpen mirrored: a note records a step and ends
 			// nothing, withdraw ends with no answer row, and the chain
 			// stall's re-run alone keeps its case live — a park settles
-			if in.CaseID == 0 || in.Res.Action == factoryd.ActNote || in.Res.Action == factoryd.ActWithdraw || in.Res.Action == factoryd.AnswerRerunAgain {
+			if in.CaseID == 0 || in.Res.Action == cases.ActNote || in.Res.Action == cases.ActWithdraw || in.Res.Action == cases.AnswerRerunAgain {
 				return out, nil
 			}
 			if in.Post != nil {
@@ -868,7 +869,7 @@ func newRig(t *testing.T) *rig {
 				}
 			}
 			kind := kernel.EventQuestionAnswered
-			if n, _ := in.Res.Args["sessions"].(int); in.Res.Action == factoryd.ActExtend && n > 0 {
+			if n, _ := in.Res.Args["sessions"].(int); in.Res.Action == cases.ActExtend && n > 0 {
 				kind = kernel.EventSessionGranted
 			}
 			_, err := r.events.Record(ctx, kernel.Event{Repository: k.Repository, TaskID: in.TaskID, IssueNumber: k.IssueNumber,
@@ -876,12 +877,12 @@ func newRig(t *testing.T) *rig {
 			return out, err
 		},
 		PoolDrawn: func(context.Context, string, time.Time) (policy.Draw, error) { return r.drawn, r.drawnErr },
-		RoomFacts: func(ctx context.Context, t kernel.Task) (factoryd.CaseFacts, error) {
+		RoomFacts: func(ctx context.Context, t kernel.Task) (cases.CaseFacts, error) {
 			if f, ok := r.roomFacts[t.ID]; ok {
 				return f, nil
 			}
 			if k, err := r.c.cfg.NewestAskCase(ctx, t.ID); err == nil && k.ID != 0 {
-				return factoryd.FactsOf(k), nil
+				return cases.FactsOf(k), nil
 			}
 			v, _, err := r.ledger.CurrentPolicy(ctx)
 			return factoryd.CardFacts(t, v, ""), err

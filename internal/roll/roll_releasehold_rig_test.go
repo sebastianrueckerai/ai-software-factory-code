@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 const (
@@ -186,7 +187,7 @@ func (r *rkRig) released(repository string) []kernel.Event {
 
 // card is repository's newest ask card and the question its newest
 // question_asked row carries.
-func (r *rkRig) card(repository string) (kernel.Task, factoryd.HumanQuestion) {
+func (r *rkRig) card(repository string) (kernel.Task, cases.HumanQuestion) {
 	r.t.Helper()
 	card, ok, err := r.s.ChainCard(context.Background(), repository, kernel.SourceProductionHeld)
 	if err != nil || !ok {
@@ -197,7 +198,7 @@ func (r *rkRig) card(repository string) (kernel.Task, factoryd.HumanQuestion) {
 		r.t.Fatalf("ask card %s has no recorded question", card.ID)
 	}
 	d := asks[len(asks)-1].Detail
-	q := factoryd.HumanQuestion{Choices: factoryd.AskOffers(d), Moments: factoryd.MomentsOf(d)}
+	q := cases.HumanQuestion{Choices: cases.AskOffers(d), Moments: cases.MomentsOf(d)}
 	q.Ask, _ = d["ask"].(string)
 	q.Why, _ = d["why"].(string)
 	q.Info, _ = d["info"].(string)

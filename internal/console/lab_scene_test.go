@@ -12,14 +12,15 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // labGates are the gates a task row names.
-var labGates = []string{factoryd.GateIntake, factoryd.GateSession, factoryd.GateChecks, factoryd.GatePolicy, factoryd.GateMigration,
-	factoryd.GateReproduction, factoryd.GateCriteria, factoryd.GateReview, factoryd.GateApproval, factoryd.GateMerge, factoryd.GateHuman,
-	factoryd.GateCommissioning, factoryd.GateScreening, factoryd.GateAudit, factoryd.GateProvider, factoryd.GateDependencies,
-	factoryd.GateMergeQueue}
+var labGates = []string{gateresults.GateIntake, gateresults.GateSession, gateresults.GateChecks, gateresults.GatePolicy, gateresults.GateMigration,
+	gateresults.GateReproduction, gateresults.GateCriteria, gateresults.GateReview, gateresults.GateApproval, gateresults.GateMerge, gateresults.GateHuman,
+	gateresults.GateCommissioning, gateresults.GateScreening, gateresults.GateAudit, gateresults.GateProvider, gateresults.GateDependencies,
+	gateresults.GateMergeQueue}
 
 // labReply is one scripted answer of the model.
 type labReply []labChunk

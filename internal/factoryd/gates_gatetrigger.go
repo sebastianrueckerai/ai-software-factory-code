@@ -2,9 +2,9 @@ package factoryd
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -15,15 +15,6 @@ import (
 // request is that trigger must not be read as PR-less, and a failed forge
 // read is the error, never a false: an unreadable pull request is not a
 // closed one.
-
-// CheckInPRFacts is the card's pull request as the check-in's ask names
-// it: the number, its checks state, and whether it is the plan's
-// criteria-gate trigger.
-type CheckInPRFacts struct {
-	Number      int64
-	Checks      ChecksState
-	GateTrigger bool
-}
 
 // gateTrigger says whether card t is plan p's criteria-gate trigger: t
 // holds an open pull request (read through the forge client as the merge
@@ -73,7 +64,7 @@ func (r *gates) gateTrigger(ctx context.Context, t kernel.Task, p plans.Plan) (b
 // and gateTrigger. A forge read failure is the error, never a missing
 // pull request. Cards off a plan hold no facts; a plan's card without a
 // pull request holds none either.
-func (r *gates) checkinPRFacts(ctx context.Context, t kernel.Task) (*CheckInPRFacts, error) {
+func (r *gates) checkinPRFacts(ctx context.Context, t kernel.Task) (*gateresults.CheckInPRFacts, error) {
 	if !kernel.IsPlanCard(t) {
 		return nil, nil
 	}
@@ -88,7 +79,7 @@ func (r *gates) checkinPRFacts(ctx context.Context, t kernel.Task) (*CheckInPRFa
 	if t.PRNumber == 0 {
 		return nil, nil
 	}
-	f := &CheckInPRFacts{Number: t.PRNumber, GateTrigger: trigger, Checks: ChecksPending}
+	f := &gateresults.CheckInPRFacts{Number: t.PRNumber, GateTrigger: trigger, Checks: ChecksPending}
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return nil, TerminalError("%v", err)
@@ -104,17 +95,7 @@ func (r *gates) checkinPRFacts(ctx context.Context, t kernel.Task) (*CheckInPRFa
 		return nil, err
 	}
 	if cs.State != "" {
-		f.Checks = ChecksState(cs.State)
+		f.Checks = gateresults.ChecksState(cs.State)
 	}
 	return f, nil
-}
-
-// gateLine names pr as the plan's criteria-gate trigger and the gate its
-// merge press runs, the fact a replan's reader takes from code: "" for no
-// pull request, or one that is not the trigger.
-func (pr *CheckInPRFacts) gateLine() string {
-	if pr == nil || !pr.GateTrigger {
-		return ""
-	}
-	return fmt.Sprintf("The card's pull request #%d is the plan's criteria-gate trigger: its merge press runs the plan's criteria gate on its head.", pr.Number)
 }

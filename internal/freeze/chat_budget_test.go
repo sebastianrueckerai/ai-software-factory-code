@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 const chatID = "t-chat-linkshort-2026-11"
@@ -71,12 +72,12 @@ func TestAChatStopFilesOneCardThatARaiseOrTheMonthsTurnCloses(t *testing.T) {
 	if n := issues(c.f, "sf/linkshort"); n != 1 {
 		t.Fatalf("issues on sf/linkshort = %d, want 1", n)
 	}
-	want := factoryd.HumanQuestion{
+	want := cases.HumanQuestion{
 		Ask: "The chat's budget for November is spent. Add money to it?",
 		Why: "Until it is raised, the project agent judges no stopped card, so every stop comes to you.",
 		Info: "The project spent 49.96 EUR of the chat's budget of 50.00 EUR in 2026-11. The budget pays the chat and the judgment of stopped cards. " +
 			"Until it is raised or the UTC month turns, no stopped card is judged, so every stop comes to Needs you.\n\nAdd money to the chat raises it here, and so does Fund and go on in the chat thread that hit the stop. Only a human who approves the project can do either. The raise ends this card.",
-		Choices:  []factoryd.QuestionChoice{{Value: factoryd.AnswerFundChat, Label: "Add money to the chat"}, {Value: factoryd.AnswerPark, Label: "Not now"}, {Value: factoryd.AnswerNoted, Label: "Noted"}},
+		Choices:  []cases.QuestionChoice{{Value: cases.AnswerFundChat, Label: "Add money to the chat"}, {Value: cases.AnswerPark, Label: "Not now"}, {Value: cases.AnswerNoted, Label: "Noted"}},
 		Happened: "The chat spent 49.96 EUR of its 50.00 EUR for November.",
 		Waits:    "Every stopped card comes to you until the budget is raised or the month ends.",
 	}

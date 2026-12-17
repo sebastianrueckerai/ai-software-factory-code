@@ -16,8 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -67,7 +67,7 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 				return err
 			}
 		}
-		return caseEnded(resolveCase(ctx, tx, int64(id), CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cmp.Or(action, CaseAnswer),
+		return caseEnded(resolveCase(ctx, tx, int64(id), cases.CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cmp.Or(action, CaseAnswer),
 			Args: map[string]any{"answer": answer, "comment": comment}}))
 	case kernel.EventQuestionWithdrawn:
 		// a row that names its case withdraws that one, a monitor's beside
@@ -96,21 +96,6 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 	return nil
 }
 
-// WithdrawnRow is the detail of the question_withdrawn row that records
-// the factory's close of case c at the human for reason: the case, its
-// face's question and, when the reason names a time, the moments said
-// holds for it.
-func WithdrawnRow(c Case, reason string, said kernel.Moments) map[string]any {
-	row := map[string]any{"case_id": c.ID, "case_kind": string(c.Kind), "reason": reason}
-	if q := textutil.Truncate(caseQuestion(c), 300); q != "" {
-		row["question"] = q
-	}
-	if m := said.In(reason); len(m) > 0 {
-		row["moments"] = m
-	}
-	return row
-}
-
 // askCase opens the case of question_asked event e, or appends a step to
 // the live case it asks again, and tells whether it opened one. An ask
 // that names its case (the face) puts that case at the human through the
@@ -134,7 +119,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 				if err := pendFaced(ctx, tx, int64(id), int64(comment)); err != nil {
 					return false, err
 				}
-				step := CaseStep{CaseID: int64(id), Rung: 3, Actor: kernel.FactoryDecider, CommentID: int64(comment)}
+				step := cases.CaseStep{CaseID: int64(id), Rung: 3, Actor: kernel.FactoryDecider, CommentID: int64(comment)}
 				if again, _ := e.Detail["asked_again"].(string); again != "" {
 					step.Found = askedAgainFound(again)
 				}
@@ -176,7 +161,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 		return false, err
 	}
 	comment, _ := sessionfacts.ToInt(e.Detail["comment"])
-	step := CaseStep{Rung: 3, Actor: kernel.FactoryDecider, CommentID: int64(comment)}
+	step := cases.CaseStep{Rung: 3, Actor: kernel.FactoryDecider, CommentID: int64(comment)}
 	again, _ := e.Detail["asked_again"].(string)
 	healed := again != ""
 	if healed {
@@ -198,11 +183,11 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 		if _, settled := e.Detail["settled"]; !settled && !atOnce {
 			c.NextWakeAt = &e.At
 		}
-		var got Case
+		var got cases.Case
 		if got, opened, err = openCase(ctx, tx, c); err != nil {
 			return false, err
 		}
-		step.CaseID, onRungs = got.ID, got.Status == CaseOpen && !(opened && atOnce)
+		step.CaseID, onRungs = got.ID, got.Status == cases.CaseOpen && !(opened && atOnce)
 		if !opened && !healed {
 			step.Found = "asked again: " + c.Problem
 		}
@@ -214,7 +199,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 		if e.Via == kernel.ViaChat {
 			recommendation, _ := e.Detail["recommendation"].(string)
 			why, _ := e.Detail["why"].(string)
-			if _, err := appendCaseStep(ctx, tx, CaseStep{CaseID: step.CaseID, Rung: 2, Actor: kernel.ChatUser, Outcome: StepHandedUp, Grounds: recommendation, Found: why}); err != nil {
+			if _, err := appendCaseStep(ctx, tx, cases.CaseStep{CaseID: step.CaseID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepHandedUp, Grounds: recommendation, Found: why}); err != nil {
 				return opened, err
 			}
 		}
@@ -230,7 +215,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 // its opening: the chat's escalation, whose agent worked the problem and
 // chose to ask, and a kind the kind table names an exception.
 func asksAtOnce(e kernel.Event, k casekinds.CaseKind) bool {
-	return e.Via == kernel.ViaChat || kindRow(k).Exception != ""
+	return e.Via == kernel.ViaChat || cases.KindRow(k).Exception != ""
 }
 
 // HumanCardKind is the kind of an ask's case of source-given kind on card t:
@@ -273,10 +258,10 @@ func jsonStamp(id int64) string { return fmt.Sprintf(`{"case_id": %d}`, id) }
 // finds it by: a later revision asking the same words opens its own. Any
 // other ask's kind is the one its row names (case_kind), else its source's
 // (caseSourceKinds), else other.
-func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (Case, error) {
+func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (cases.Case, error) {
 	ask := askSentence(e)
 	if strings.TrimSpace(ask) == "" {
-		return Case{}, fmt.Errorf("task %s: question_asked names no ask", t.ID)
+		return cases.Case{}, fmt.Errorf("task %s: question_asked names no ask", t.ID)
 	}
 	str := func(k string) string { s, _ := e.Detail[k].(string); return s }
 	revision, _ := sessionfacts.ToInt(e.Detail["revision"])
@@ -295,9 +280,9 @@ func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (Case, error) {
 		}
 		kind = HumanCardKind(kind, t)
 	}
-	c := Case{TaskID: t.ID, Repository: t.Repository, Kind: kind, StateKey: caseStateKey(kind, ask, head), Status: CaseOpen, Problem: ask, Facts: facts}
-	if kindRow(kind).CardMoney {
-		c.Money = &CaseMoney{Kind: string(kind), BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR}
+	c := cases.Case{TaskID: t.ID, Repository: t.Repository, Kind: kind, StateKey: caseStateKey(kind, ask, head), Status: cases.CaseOpen, Problem: ask, Facts: facts}
+	if cases.KindRow(kind).CardMoney {
+		c.Money = &cases.CaseMoney{Kind: string(kind), BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR}
 	}
 	return c, nil
 }
@@ -350,7 +335,7 @@ func resolvePlanCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 		ck = casekinds.CasePlanConfirmation
 	}
 	var id int64
-	err = q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND state_key = $3 AND `+caseLive,
+	err = q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND state_key = $3 AND `+cases.CaseLive,
 		e.TaskID, ck, caseStateKey(ck, text, planHead(revision))).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -363,7 +348,7 @@ func resolvePlanCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 	if decision, _ := e.Detail["decision"].(string); decision != "" {
 		args["decision"] = decision
 	}
-	return caseEnded(resolveCase(ctx, q, id, CaseResolution{By: by, Rung: caseRung(by), Action: "answer", Args: args}))
+	return caseEnded(resolveCase(ctx, q, id, cases.CaseResolution{By: by, Rung: caseRung(by), Action: "answer", Args: args}))
 }
 
 // RequestCase is the case pending approval request a opens, open at rung 0
@@ -371,12 +356,12 @@ func resolvePlanCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 // request at the head the gates passed, or a plan's criteria request's
 // plan_criteria case, with the words its face posts. A resource request's
 // holds the request's spec at the human and opens no row.
-func RequestCase(a kernel.ApprovalRequest) (Case, error) {
-	c := Case{TaskID: a.TaskID, Repository: a.Project, Status: CaseOpen, NextWakeAt: &a.CreatedAt}
+func RequestCase(a kernel.ApprovalRequest) (cases.Case, error) {
+	c := cases.Case{TaskID: a.TaskID, Repository: a.Project, Status: cases.CaseOpen, NextWakeAt: &a.CreatedAt}
 	if a.Kind == kernel.ApprovalMerge {
 		var spec MergeSpec
 		if err := json.Unmarshal(a.Spec, &spec); err != nil {
-			return Case{}, err
+			return cases.Case{}, err
 		}
 		checks := "green"
 		if spec.RedChecks {
@@ -414,10 +399,10 @@ func RequestCase(a kernel.ApprovalRequest) (Case, error) {
 	}
 	if a.Kind == kernel.ApprovalResource {
 		// a resource request opens no case: its face is the request's own
-		c.Status, c.NextWakeAt = CaseAtHuman, nil
+		c.Status, c.NextWakeAt = cases.CaseAtHuman, nil
 		c.StateKey, c.Problem, c.Facts = fmt.Sprintf("%s:%d", a.Kind, a.ID), a.Reason, map[string]any{}
 		if err := json.Unmarshal(a.Spec, &c.Facts); err != nil {
-			return Case{}, err
+			return cases.Case{}, err
 		}
 		c.Facts["approval"], c.Facts["approval_kind"] = a.ID, a.Kind
 		return c, nil
@@ -494,15 +479,15 @@ func reopenMergeCase(ctx context.Context, q rowQuerier, id int64, reason string)
 	err := q.QueryRowContext(ctx, `WITH reopened AS (
 		    UPDATE cases c SET status = $3, resolution = NULL, resolved_at = NULL,
 		        owner_rung = 0, wake_on = '{}', next_wake_at = now(), edit = NULL, edit_error = ''
-		    WHERE c.id = (SELECT max(id) FROM cases WHERE kind = $2 AND (facts->>'approval')::bigint = $1) AND c.status NOT IN `+caseLiveStatuses+`
+		    WHERE c.id = (SELECT max(id) FROM cases WHERE kind = $2 AND (facts->>'approval')::bigint = $1) AND c.status NOT IN `+cases.CaseLiveStatuses+`
 		    AND NOT EXISTS (SELECT 1 FROM cases o WHERE o.task_id = c.task_id AND o.kind = c.kind AND o.state_key = c.state_key
-		        AND o.status IN `+caseLiveStatuses+`)
+		        AND o.status IN `+cases.CaseLiveStatuses+`)
 		    RETURNING c.id
 		), steps AS (
 		    UPDATE case_steps SET outcome = $4, found = $5
 		    WHERE case_id IN (SELECT id FROM reopened) AND rung IN (1, 2) AND outcome = $6 AND decision = ''
 		)
-		SELECT id FROM reopened`, id, casekinds.CaseMergeApproval, CaseOpen, StepHandedUp, found, StepResolved).Scan(&caseID)
+		SELECT id FROM reopened`, id, casekinds.CaseMergeApproval, cases.CaseOpen, cases.StepHandedUp, found, cases.StepResolved).Scan(&caseID)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err = openRequestCase(ctx, q, id)
 		return err
@@ -510,7 +495,7 @@ func reopenMergeCase(ctx context.Context, q rowQuerier, id int64, reason string)
 	if err != nil {
 		return err
 	}
-	_, err = appendCaseStep(ctx, q, CaseStep{CaseID: caseID, Rung: 0, Actor: kernel.FactoryDecider, Found: found, Outcome: StepHandedUp})
+	_, err = appendCaseStep(ctx, q, cases.CaseStep{CaseID: caseID, Rung: 0, Actor: kernel.FactoryDecider, Found: found, Outcome: cases.StepHandedUp})
 	return err
 }
 
@@ -531,7 +516,7 @@ func endRequestCase(ctx context.Context, q rowQuerier, taskID, kind, status, by,
 		return nil
 	}
 	var id int64
-	err := q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND `+caseLive+` ORDER BY id DESC LIMIT 1`,
+	err := q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND `+cases.CaseLive+` ORDER BY id DESC LIMIT 1`,
 		taskID, ck).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -549,7 +534,7 @@ func endRequestCase(ctx context.Context, q rowQuerier, taskID, kind, status, by,
 // factory's close found every promise settled, which withdraws it.
 func endHoldCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 	var id int64
-	err := q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND `+caseLive+` ORDER BY id DESC LIMIT 1`, e.TaskID, casekinds.CasePlanHeld).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND `+cases.CaseLive+` ORDER BY id DESC LIMIT 1`, e.TaskID, casekinds.CasePlanHeld).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -560,7 +545,7 @@ func endHoldCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 		return caseEnded(withdrawCase(ctx, q, id, HeldPlanSettled))
 	}
 	words, _ := e.Detail["words"].(string)
-	return caseEnded(resolveCase(ctx, q, id, CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: AnswerDropAndEnd, Reason: words}))
+	return caseEnded(resolveCase(ctx, q, id, cases.CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cases.AnswerDropAndEnd, Reason: words}))
 }
 
 // HeldPlanSettled is why the factory's close of a held plan withdraws its
@@ -572,7 +557,7 @@ const HeldPlanSettled = "every promise of the plan is settled, and the plan clos
 // withdrawn with note when the factory denied the request.
 func revisePlanCases(ctx context.Context, q rowQuerier, taskID, by, note string) error {
 	var ids []int64
-	if err := q.QueryRowContext(ctx, `SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM cases WHERE task_id = $1 AND kind IN ($2, $3) AND `+caseLive,
+	if err := q.QueryRowContext(ctx, `SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM cases WHERE task_id = $1 AND kind IN ($2, $3) AND `+cases.CaseLive,
 		taskID, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation).Scan(pgtype.NewMap().SQLScanner(&ids)); err != nil {
 		return err
 	}
@@ -581,7 +566,7 @@ func revisePlanCases(ctx context.Context, q rowQuerier, taskID, by, note string)
 		if by == kernel.FactoryDecider {
 			err = withdrawCase(ctx, q, id, note)
 		} else {
-			err = resolveCase(ctx, q, id, CaseResolution{By: by, Rung: caseRung(by), Action: CaseAnswer,
+			err = resolveCase(ctx, q, id, cases.CaseResolution{By: by, Rung: caseRung(by), Action: CaseAnswer,
 				Args: map[string]any{"answer": note, "decision": DecisionRevise}})
 		}
 		if err := caseEnded(err); err != nil {
@@ -596,21 +581,21 @@ func revisePlanCases(ctx context.Context, q rowQuerier, taskID, by, note string)
 // card, a queue left) decides nothing: it withdraws the case with note.
 func decideRequestCase(ctx context.Context, q rowQuerier, id int64, kind casekinds.CaseKind, status, by, note string) (string, error) {
 	if by == kernel.FactoryDecider && status == "denied" {
-		return CaseWithdrawn, withdrawCase(ctx, q, id, note)
+		return cases.CaseWithdrawn, withdrawCase(ctx, q, id, note)
 	}
-	action := ActAnswerCriteria
+	action := cases.ActAnswerCriteria
 	if kind == casekinds.CaseMergeApproval {
-		action = ActDenyMerge
+		action = cases.ActDenyMerge
 		if status == "approved" {
-			action = ActApproveMerge
+			action = cases.ActApproveMerge
 		}
 	}
-	return CaseResolved, resolveCase(ctx, q, id, CaseResolution{By: by, Rung: caseRung(by), Action: action, Reason: note})
+	return cases.CaseResolved, resolveCase(ctx, q, id, cases.CaseResolution{By: by, Rung: caseRung(by), Action: action, Reason: note})
 }
 
 // ownAnswerKindsSQL is the kinds with OwnAnswer as an SQL list.
 var ownAnswerKindsSQL = func() string {
-	kinds := kindsWhere(func(r caseKindRow) bool { return r.OwnAnswer })
+	kinds := kindsWhere(func(r cases.CaseKindRow) bool { return r.OwnAnswer })
 	names := make([]string, len(kinds))
 	for i, k := range kinds {
 		names[i] = string(k)
@@ -618,24 +603,20 @@ var ownAnswerKindsSQL = func() string {
 	return "('" + strings.Join(names, "', '") + "')"
 }()
 
-// AnsweredOnCard reports whether an answer on the card ends a case of
-// kind k: every kind but those with OwnAnswer, whose own answers end them.
-func AnsweredOnCard(k casekinds.CaseKind) bool { return !kindRow(k).OwnAnswer }
-
 // NewestAskCase is task taskID's newest live case an answer on the card
 // ends, the zero Case for none (newestAskCase): the one read the trips,
 // Act and the console find a card's live ask by.
-func (s *storeBase) NewestAskCase(ctx context.Context, taskID string) (Case, error) {
+func (s *storeBase) NewestAskCase(ctx context.Context, taskID string) (cases.Case, error) {
 	return newestAskCase(ctx, s.db, taskID)
 }
 
 // newestAskCase is task taskID's newest live case an answer on the card
 // ends, the zero Case for none: not one with OwnAnswer.
-func newestAskCase(ctx context.Context, q rowQuerier, taskID string) (Case, error) {
-	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND `+caseLive+` AND NOT kind = ANY($2::text[])
-		ORDER BY id DESC LIMIT 1`, taskID, kindNames(kindsWhere(func(r caseKindRow) bool { return r.OwnAnswer }))))
+func newestAskCase(ctx context.Context, q rowQuerier, taskID string) (cases.Case, error) {
+	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND `+cases.CaseLive+` AND NOT kind = ANY($2::text[])
+		ORDER BY id DESC LIMIT 1`, taskID, kindNames(kindsWhere(func(r cases.CaseKindRow) bool { return r.OwnAnswer }))))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Case{}, nil
+		return cases.Case{}, nil
 	}
 	return c, err
 }
@@ -655,7 +636,7 @@ func taskCase(ctx context.Context, q rowQuerier, id int, taskID string) (bool, e
 func answeredAsk(ctx context.Context, q rowQuerier, taskID string, comment int64) (int64, error) {
 	if comment != 0 {
 		var answered bool
-		if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cases WHERE task_id = $1 AND NOT (`+caseLive+`)
+		if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cases WHERE task_id = $1 AND NOT (`+cases.CaseLive+`)
 			AND resolution->'args'->>'comment' = $2::bigint::text)`, taskID, comment).Scan(&answered); err != nil || answered {
 			return 0, err
 		}
@@ -673,14 +654,14 @@ func replyAloneAsk(ctx context.Context, q rowQuerier, id int64) (bool, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	return kindRow(kind).ReplyAlone, err
+	return cases.KindRow(kind).ReplyAlone, err
 }
 
 // newestEndedCase is the id of task taskID's newest resolved or withdrawn
 // case, the one a new case follows; 0 for none.
 func newestEndedCase(ctx context.Context, q rowQuerier, taskID string) (int64, error) {
 	var id int64
-	err := q.QueryRowContext(ctx, `SELECT COALESCE(max(id), 0) FROM cases WHERE task_id = $1 AND NOT (`+caseLive+`)`, taskID).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT COALESCE(max(id), 0) FROM cases WHERE task_id = $1 AND NOT (`+cases.CaseLive+`)`, taskID).Scan(&id)
 	return id, err
 }
 

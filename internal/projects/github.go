@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -305,7 +306,7 @@ func (r *Registrar) githubSync(ctx context.Context, name string, m factoryd.Mirr
 // brings the default branch of repository's GitHub remote at sha back for
 // by.
 func GitHubSyncCard(repository, sha, by string, pr int64) brief.Text {
-	b := factoryd.SourceBriefs[kernel.SourceGitHubSync](factoryd.BriefFacts{Name: repository})
+	b := cases.SourceBriefs[kernel.SourceGitHubSync](cases.BriefFacts{Name: repository})
 	b.Body = fmt.Sprintf("%s's default branch at %s, brought back for %s as pull request #%d. Merging this card merges that pull request.",
 		repository, sha, by, pr)
 	return b

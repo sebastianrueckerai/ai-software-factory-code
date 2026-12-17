@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -44,7 +45,7 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 		return nil
 	}
 	ck, s := r.loggedIn(t)
-	rec := r.do(post("/tasks/t-card/resolve", r.askForm(t, s.csrf, 31, factoryd.ActApproveMerge)), ck)
+	rec := r.do(post("/tasks/t-card/resolve", r.askForm(t, s.csrf, 31, cases.ActApproveMerge)), ck)
 	want := "The plan's revision 2 drops the card links-api, so it cannot merge, and “Send it back” is its answer."
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) {
 		t.Fatalf("a dropped card's approve = %d %q", rec.Code, rec.Body.String())
@@ -55,7 +56,7 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 
 	// revision 2 keeps the card verbatim: the approve goes through
 	r.rewritePlan(t, "t-plan", 2, kept)
-	rec = r.do(post("/tasks/t-card/resolve", r.askForm(t, s.csrf, 31, factoryd.ActApproveMerge)), ck)
+	rec = r.do(post("/tasks/t-card/resolve", r.askForm(t, s.csrf, 31, cases.ActApproveMerge)), ck)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("a kept card's approve = %d %q", rec.Code, rec.Body.String())
 	}
@@ -65,7 +66,7 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 
 	// a revision that cannot be read refuses, and names what to do
 	r.rewritePlan(t, "t-plan", 1, json.RawMessage(`{"cards":"none"}`))
-	rec = r.do(post("/tasks/t-card/resolve", r.askForm(t, s.csrf, 31, factoryd.ActApproveMerge)), ck)
+	rec = r.do(post("/tasks/t-card/resolve", r.askForm(t, s.csrf, 31, cases.ActApproveMerge)), ck)
 	if want := "The plan's revisions could not be read. Press the answer again, and if it fails again, send the plan back to the planner."; rec.Code != http.StatusInternalServerError ||
 		!strings.Contains(rec.Body.String(), want) {
 		t.Fatalf("an unreadable revision's approve = %d %q", rec.Code, rec.Body.String())

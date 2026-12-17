@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 const (
@@ -44,7 +45,7 @@ func (b *failingBook) TransitionTask(ctx context.Context, id string, from []stri
 	return b.PGStore.TransitionTask(ctx, id, from, to)
 }
 
-func (b *failingBook) CreateHumanCard(ctx context.Context, t kernel.Task, a factoryd.HumanAsk) (kernel.Task, bool, error) {
+func (b *failingBook) CreateHumanCard(ctx context.Context, t kernel.Task, a cases.HumanAsk) (kernel.Task, bool, error) {
 	if b.fail > 0 {
 		b.fail--
 		return kernel.Task{}, false, errCapFail

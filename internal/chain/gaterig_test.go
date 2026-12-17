@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -267,8 +268,8 @@ func (r *gateRig) timelineStep(step string) map[string]any {
 // red or not, and answers the spec the request holds.
 func (r *gateRig) requestApproval(red bool) factoryd.MergeSpec {
 	r.t.Helper()
-	in := factoryd.ApprovalInput{PR: factoryd.PullRequest{Number: 9}, Commit: r.head,
-		Gates: factoryd.GateResults{Policy: factoryd.PolicyGate{Class: "high", PolicyVersion: 7}}, RedChecks: red}
+	in := gateresults.ApprovalInput{PR: gateresults.PullRequest{Number: 9}, Commit: r.head,
+		Gates: gateresults.GateResults{Policy: gateresults.PolicyGate{Class: "high", PolicyVersion: 7}}, RedChecks: red}
 	if _, err := r.activity(context.Background(), stepnames.ActivityRequestApproval, r.task, in); err != nil {
 		r.t.Fatalf("RequestApproval: %v", err)
 	}

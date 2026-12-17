@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -29,7 +29,7 @@ func g7Cheats(t *testing.T, base, change map[string]string) []string {
 
 func g7PolicyOf(t *testing.T, r *rig, pr int64) []string {
 	t.Helper()
-	gate, err := run[factoryd.PolicyGate](t, r, stepnames.ActivityGatePolicy, r.task, pr, "", int64(0))
+	gate, err := run[gateresults.PolicyGate](t, r, stepnames.ActivityGatePolicy, r.task, pr, "", int64(0))
 	if err != nil {
 		t.Fatal(err)
 	}

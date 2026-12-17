@@ -51,6 +51,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -799,7 +800,7 @@ func main() {
 		Chat:           messengerStore,
 		ChatTokens:     store,
 		Notes:          store,
-		Escalate: func(ctx context.Context, repository string, q factoryd.HumanQuestion, by, about string) (int64, error) {
+		Escalate: func(ctx context.Context, repository string, q cases.HumanQuestion, by, about string) (int64, error) {
 			repo, err := kernel.SplitRepo(repository)
 			if err != nil {
 				return 0, err

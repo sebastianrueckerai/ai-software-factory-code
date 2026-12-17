@@ -15,6 +15,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // run is one run of a stage in a card's life (C10): when it started, how
@@ -117,7 +119,7 @@ func runsOf(t kernel.Task, events []kernel.Event, steps []map[string]any, calls 
 			if q = strings.TrimSpace(q); q != "" {
 				note += ": " + q
 			}
-			pts = append(pts, point{at: e.At, order: 1, note: note, moments: factoryd.MomentsOf(e.Detail)})
+			pts = append(pts, point{at: e.At, order: 1, note: note, moments: cases.MomentsOf(e.Detail)})
 		}
 	}
 	for _, m := range steps {
@@ -168,7 +170,7 @@ func runsOf(t kernel.Task, events []kernel.Event, steps []map[string]any, calls 
 			pts = append(pts, point{at: at, order: 2, note: fmt.Sprintf("digest of %s, %s", textAt(m, "path"), textutil.Plural(int(numAt(m, "calls")), "small call", "small calls"))})
 		case "held":
 			pts = append(pts, point{at: at, order: 2, note: "held for a roll"})
-		case factoryd.StepTrack:
+		case gateresults.StepTrack:
 			pts = append(pts, point{at: at, order: 2, note: trackNote(m)})
 		case "to_plan_refused":
 			pts = append(pts, point{at: at, order: 2, note: "the switch to the planner was refused: " + textAt(m, "reason")})

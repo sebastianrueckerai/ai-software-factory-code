@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -26,10 +26,10 @@ func blindPlanOf(t *testing.T) plans.Plan {
 func blindRig(t *testing.T, holdouts ...string) (*rig, string) {
 	t.Helper()
 	r := newRig(t, false)
-	rows := []factoryd.PlanProof{{Idx: 1, Round: 1, ID: "green_login", Origin: factoryd.ProofOriginCriterion, Criterion: "green_login", State: factoryd.ProofStored,
+	rows := []gateresults.PlanProof{{Idx: 1, Round: 1, ID: "green_login", Origin: gateresults.ProofOriginCriterion, Criterion: "green_login", State: gateresults.ProofStored,
 		Suite: "proofs/green_login", Name: "TestLogin", Path: "proofs/green_login/green_login_test.go", Code: "package green_login"}}
 	for i, id := range holdouts {
-		rows = append(rows, factoryd.PlanProof{Idx: 2 + i, Round: 1, ID: id, Origin: factoryd.ProofOriginHoldout, State: factoryd.ProofStored,
+		rows = append(rows, gateresults.PlanProof{Idx: 2 + i, Round: 1, ID: id, Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofStored,
 			Suite: "proofs/" + id, Name: "Test" + id, Path: "proofs/" + id + "/" + id + "_test.go", Code: "package " + id})
 	}
 	r.seedPlan(blindPlanOf(t), "running", rows...)
@@ -45,10 +45,10 @@ func (r *rig) pull() int64 {
 }
 
 // gateCriteria runs the criteria gate on pull request pr of the card at the rig's head.
-func (r *rig) gateCriteria(card string, pr int64) (factoryd.CriteriaResult, error) {
+func (r *rig) gateCriteria(card string, pr int64) (gateresults.CriteriaResult, error) {
 	r.t.Helper()
 	val, err := r.activity(context.Background(), stepnames.ActivityGateCriteria, card, pr, r.head, "")
-	var res factoryd.CriteriaResult
+	var res gateresults.CriteriaResult
 	if err == nil {
 		err = val.Get(&res)
 	}

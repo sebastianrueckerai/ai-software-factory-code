@@ -5,6 +5,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -38,7 +39,7 @@ func humanBoard() labScene {
 				Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}},
 		},
 		plans: map[string][]plans.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}},
-		criteria: map[string][]factoryd.CriterionVerdict{"t-int": {
+		criteria: map[string][]gateresults.CriterionVerdict{"t-int": {
 			{Criterion: "size_bound", Verdict: "met", Evidence: "blind: criterion size_bound: TestSizeBound in ./proofs/size_bound passed",
 				Kind: plans.CriterionTest, Source: factoryd.CriteriaSourceGate},
 			{Criterion: "reads_calm", Verdict: "met", Evidence: "the page names every size (model big, prompt 6b2355d78a19)",

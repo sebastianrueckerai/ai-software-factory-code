@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -128,7 +129,7 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 	if err := r.recordBumpFiled(ctx, p, f); err != nil {
 		return BumpFiled{}, err
 	}
-	b := factoryd.SourceBriefs[source](factoryd.BriefFacts{Name: textutil.OneLine(title), Of: rt.Name, Why: rt.Why})
+	b := cases.SourceBriefs[source](cases.BriefFacts{Name: textutil.OneLine(title), Of: rt.Name, Why: rt.Why})
 	if adapt == nil {
 		b.Summary = updateSummary(len(l.moves))
 	}
@@ -415,20 +416,20 @@ func (r *Jobs) heldCard(ctx context.Context, p kernel.Project, rt policy.Routine
 	if err != nil {
 		return err
 	}
-	log.Printf("routines: %s on %s filed held card %s", rt.Name, p.Name, factoryd.CardIssueOrID(kernel.Event{TaskID: t.ID}, t))
+	log.Printf("routines: %s on %s filed held card %s", rt.Name, p.Name, cases.CardIssueOrID(kernel.Event{TaskID: t.ID}, t))
 	return nil
 }
 
 // heldQuestion is the ask of the held card on held at main head. The
 // round runs on the machine that runs the factory, so the card offers no
 // hand-over to an agent.
-func heldQuestion(rt policy.Routine, n int, head string, held []Move) factoryd.HumanQuestion {
+func heldQuestion(rt policy.Routine, n int, head string, held []Move) cases.HumanQuestion {
 	lines := make([]string, len(held))
 	for i, m := range held {
 		lines[i] = fmt.Sprintf("%s held at %s, newest %s", m.Group, m.From, m.To)
 	}
 	count := textutil.Plural(len(held), "line", "lines")
-	return factoryd.HumanQuestion{
+	return cases.HumanQuestion{
 		Ask: fmt.Sprintf("Start the update round for %s%s", count, heldMarker),
 		Why: "The update never moves a held line, since a fault there breaks the factory's own way to undo a change, and moves a part that stores data only within its minor, since a newer minor may change that data, which rolling the image back does not undo: a human moves them.",
 		Info: fmt.Sprintf("The update of main %s found newer versions of these held lines:\n- %s\n\n", textutil.ShortSHA(head), strings.Join(lines, "\n- ")) +

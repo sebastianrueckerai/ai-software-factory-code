@@ -8,6 +8,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -15,14 +17,14 @@ import (
 // answers: the face's "End the card" stays the card's own end, never a
 // session that reads the words.
 func TestAnAgentsWordsNeverStandForTheCardsOwnAnswer(t *testing.T) {
-	c := factoryd.Case{Kind: casekinds.CaseAgentEscalate, Facts: map[string]any{"reason": sessionfacts.AgentAsks + "Ship A or B?", "choices": []any{"Ship A", "end the card.", "Not now"}}}
-	room := factoryd.CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeCapS: 7200, SessionLeastS: 300, BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3}
-	face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: room, Card: kernel.Task{ID: "t1", Kind: "agent"}})
+	c := cases.Case{Kind: casekinds.CaseAgentEscalate, Facts: map[string]any{"reason": sessionfacts.AgentAsks + "Ship A or B?", "choices": []any{"Ship A", "end the card.", "Not now"}}}
+	room := cases.CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeCapS: 7200, SessionLeastS: 300, BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3}
+	face := factoryd.FaceOf(c, cases.Facts{CaseFacts: room, Card: kernel.Task{ID: "t1", Kind: "agent"}})
 	var keys []string
 	for _, a := range face.Answers {
 		keys = append(keys, a.Key())
 	}
-	if want := []string{"say:Ship A", factoryd.ActNote, factoryd.ActClose}; !reflect.DeepEqual(keys, want) {
+	if want := []string{"say:Ship A", cases.ActNote, cases.ActClose}; !reflect.DeepEqual(keys, want) {
 		t.Errorf("answers %v, want %v", keys, want)
 	}
 }
@@ -38,21 +40,21 @@ func TestAMergeSuggestsWhatItsReviewApproved(t *testing.T) {
 		}
 		return kernel.ApprovalRequest{ID: 4, Kind: kernel.ApprovalMerge, TaskID: "t-m", Project: "sf/r", PRNumber: 9, Spec: b}
 	}
-	approved := factoryd.Review{Verdict: "approve", Summary: "Adds the column safely."}
+	approved := gateresults.Review{Verdict: "approve", Summary: "Adds the column safely."}
 	for name, c := range map[string]struct {
 		spec factoryd.MergeSpec
 		want string
 	}{
-		"approved":    {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: approved, VerdictSummary: approved.Summary}, factoryd.ActApproveMerge},
+		"approved":    {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: approved, VerdictSummary: approved.Summary}, cases.ActApproveMerge},
 		"red checks":  {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: approved, VerdictSummary: approved.Summary, RedChecks: true}, ""},
-		"concerns":    {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: factoryd.Review{Verdict: "concerns", Summary: "The column lacks a default."}}, ""},
-		"did not run": {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: factoryd.Review{Verdict: "approve", Note: "the review did not run"}}, ""},
+		"concerns":    {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: gateresults.Review{Verdict: "concerns", Summary: "The column lacks a default."}}, ""},
+		"did not run": {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: gateresults.Review{Verdict: "approve", Note: "the review did not run"}}, ""},
 	} {
 		k, err := factoryd.RequestCase(request(c.spec))
 		if err != nil {
 			t.Fatal(err)
 		}
-		face := factoryd.CaseFace(k, kernel.Task{ID: "t-m", Kind: "agent"}, factoryd.CaseAsk{})
+		face := factoryd.CaseFace(k, kernel.Task{ID: "t-m", Kind: "agent"}, cases.CaseAsk{})
 		if face.Preselected != c.want || c.want != "" && (face.Source != "the model review" || face.Recommendation != "It approved the change with no finding.") {
 			t.Errorf("%s: suggests %q by %q on %q, want %q by the model review", name, face.Preselected, face.Source, face.Recommendation, c.want)
 		}

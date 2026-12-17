@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -61,7 +62,7 @@ func JudgementCall(c plans.PlanCriterion, a GateArtifact) (ReviewCall, error) {
 // the alias that answered it: the row, none when the call or its answer
 // gave no verdict, and the judgement line's detail but its cost, whose
 // reason says why.
-func judge(c plans.PlanCriterion, a GateArtifact, model string, res callResult) (CriterionVerdict, map[string]any) {
+func judge(c plans.PlanCriterion, a GateArtifact, model string, res callResult) (gateresults.CriterionVerdict, map[string]any) {
 	hash := promptHash(c.Prompt)
 	model = answeredBy(policy.PurposeReview, model, res.Model)
 	detail := map[string]any{"criterion": c.ID, "artifact": a.Name, "model": model, "prompt_hash": hash, "verdict": "", "reason": ""}
@@ -79,11 +80,11 @@ func judge(c plans.PlanCriterion, a GateArtifact, model string, res callResult) 
 	default:
 		reason = strings.TrimSpace(answer.Reason)
 		detail["verdict"], detail["reason"] = answer.Verdict, reason
-		return CriterionVerdict{Criterion: c.ID, Verdict: answer.Verdict, Kind: plans.CriterionJudgement,
+		return gateresults.CriterionVerdict{Criterion: c.ID, Verdict: answer.Verdict, Kind: plans.CriterionJudgement,
 			Evidence: fmt.Sprintf("%s (model %s, prompt %s)", reason, policy.AliasOf(model), hash)}, detail
 	}
-	detail["reason"] = textutil.Truncate(reason, maxReviewFinding)
-	return CriterionVerdict{}, detail
+	detail["reason"] = textutil.Truncate(reason, gateresults.MaxReviewFinding)
+	return gateresults.CriterionVerdict{}, detail
 }
 
 // judgeArtifacts stores each artifact on home, the integration card,
@@ -149,7 +150,7 @@ func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home 
 			card = append(card, fmt.Sprintf("criterion %s: the judgement over %s at %s gave no verdict: %s", c.ID, of[i].Name, at, detail["reason"]))
 			continue
 		}
-		if err := r.store.PutGateVerdicts(ctx, writer, home, CriteriaSourceJudgement, []CriterionVerdict{row}, nil); err != nil {
+		if err := r.store.PutGateVerdicts(ctx, writer, home, CriteriaSourceJudgement, []gateresults.CriterionVerdict{row}, nil); err != nil {
 			return nil, nil, 0, err
 		}
 		if row.Verdict == "met" {

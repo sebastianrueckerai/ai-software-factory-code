@@ -34,6 +34,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -552,7 +554,7 @@ type card struct {
 	// Failure is a failed card's failure in one clause, "" when its end
 	// named none that fits one.
 	Failure string
-	// Face is the card's small card (faceOf).
+	// Face is the card's small card (cases.FaceOf).
 	Face faceView
 	// Helper is the card's newest helper task that has not ended, nil for
 	// none: the step its state names.
@@ -891,7 +893,7 @@ type need struct {
 	CSRF     string
 	Case     *caseRow // the case the row shows, for a card that holds one at the human
 	Suffix   string   // on the ids of the item's fields: "-d" in the drawer, so the column's copy keeps its own
-	Face     faceView // the item's small card (faceOf)
+	Face     faceView // the item's small card (cases.FaceOf)
 }
 
 // Waiting is how long the item has waited for a member, in minutes or
@@ -1750,7 +1752,7 @@ type boardView struct {
 	// its case's page reads no second time
 	requests map[int64]approvalCard
 	// rooms are the room facts the opened card read, by card
-	rooms map[string]factoryd.CaseFacts
+	rooms map[string]cases.CaseFacts
 	// names are the projects' names by repository, read once (cardLink)
 	names map[string]string
 }
@@ -2319,7 +2321,7 @@ func (c *Console) boardOf(r *http.Request, f boardFilter, act actor) (boardData,
 // for GET /board/finished f.Col's page after f.After, and the column
 // gets its whole count and the form of its next page.
 func (c *Console) readFinished(ctx context.Context, d *boardData, f boardFilter, repository string) ([]factoryd.BoardTask, error) {
-	q := factoryd.FinishedQuery{Repository: repository, Statuses: factoryd.FinalStatuses, Since: time.Now().Add(-finishedSince), Oldest: f.Done.Order == "oldest"}
+	q := factoryd.FinishedQuery{Repository: repository, Statuses: cases.FinalStatuses, Since: time.Now().Add(-finishedSince), Oldest: f.Done.Order == "oldest"}
 	if f.Ever {
 		q.Since = time.Time{}
 	}
@@ -2855,7 +2857,7 @@ func gateRows(steps []map[string]any, t kernel.Task, now time.Time) (rows []gate
 		}
 		row := gateRow{Gate: gate, Start: moment(start, momentSecond), Outcome: stepOutcome(step, m),
 			Seconds: int(end.Sub(start).Seconds())}
-		if gate != factoryd.GateIntake {
+		if gate != gateresults.GateIntake {
 			row.Attempt = attempt
 		}
 		row.Duration = span(end.Sub(start))
@@ -3127,7 +3129,7 @@ func (c *Console) resolve(w http.ResponseWriter, r *http.Request) {
 	id, action, named := r.PathValue("id"), r.PostFormValue("action"), r.PostFormValue("case_id")
 	field := func(name string) string { return strings.Join(r.PostForm[action+"."+name], "\n") }
 	if named == "" {
-		if a, _, _ := strings.Cut(action, "/"); a == factoryd.AnswerHold {
+		if a, _, _ := strings.Cut(action, "/"); a == cases.AnswerHold {
 			// the press waits for the live session to take its stop; the
 			// server's WriteTimeout would cut the answer after a minute
 			if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(factoryd.HoldAskWait + time.Minute)); err != nil {
@@ -3148,7 +3150,7 @@ func (c *Console) resolve(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
-	answer, ok := factoryd.AnswerOf(action)
+	answer, ok := cases.AnswerOf(action)
 	if !ok {
 		c.fail(w, r, refuse(http.StatusBadRequest, "That is no answer of this card. Press one of the card's answers."))
 		return
@@ -3157,8 +3159,8 @@ func (c *Console) resolve(w http.ResponseWriter, r *http.Request) {
 	for _, f := range answer.Fields {
 		values[f.Name] = field(f.Name)
 	}
-	if answer.Action == factoryd.ActExtend {
-		for _, k := range append([]string{factoryd.MoneyTouched}, factoryd.RoomGuard...) {
+	if answer.Action == cases.ActExtend {
+		for _, k := range append([]string{cases.MoneyTouched}, cases.RoomGuard...) {
 			values[k] = field(k)
 		}
 	}
@@ -3171,7 +3173,7 @@ func (c *Console) resolve(w http.ResponseWriter, r *http.Request) {
 // (room-refused), so the figures it shows and its guard follow the card as
 // it is now.
 func roomPressed(w http.ResponseWriter, action string, err error) {
-	if err != nil && action == factoryd.ActExtend {
+	if err != nil && action == cases.ActExtend {
 		w.Header().Set("HX-Trigger", "room-refused")
 	}
 }
@@ -3195,7 +3197,7 @@ func (c *Console) answersLiveAsk(ctx context.Context, id, named string) error {
 	if live.ID != shown {
 		// a merge's, a plan's criteria and a monitor's flag are answered by
 		// their own number, beside the card's live ask
-		if k, err := c.cfg.CaseByID(ctx, shown); err == nil && k.TaskID == id && !factoryd.AnsweredOnCard(k.Kind) {
+		if k, err := c.cfg.CaseByID(ctx, shown); err == nil && k.TaskID == id && !cases.AnsweredOnCard(k.Kind) {
 			return nil
 		}
 	}

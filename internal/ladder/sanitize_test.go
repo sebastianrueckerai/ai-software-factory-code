@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // hostile is an outsider's issue text: a live mention, a closing keyword
@@ -34,7 +34,7 @@ func TestTheFactorysPostedTextCarriesNoInjection(t *testing.T) {
 	w.repo()
 	issue := w.fj.AddIssue(demoRepo, "visitor", "the card stopped", hostile)
 	w.task("t-inject", "waiting-agent", func(c *kernel.Task) { c.IssueNumber = issue.Number; c.Author = "visitor" })
-	out := w.trip(factoryd.TripInput{TaskID: "t-inject", Reason: hostile, Kind: casekinds.CaseGateStop})
+	out := w.trip(cases.TripInput{TaskID: "t-inject", Reason: hostile, Kind: casekinds.CaseGateStop})
 	if out.Rung != 2 {
 		t.Fatalf("the trip = %+v, want the case at rung 2", out)
 	}

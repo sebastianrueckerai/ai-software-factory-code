@@ -10,16 +10,17 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
-type askRecorder struct{ asks []factoryd.AgentAsk }
+type askRecorder struct{ asks []cases.AgentAsk }
 
-func (a *askRecorder) EscalateSession(_ context.Context, _ string, ask factoryd.AgentAsk) error {
+func (a *askRecorder) EscalateSession(_ context.Context, _ string, ask cases.AgentAsk) error {
 	a.asks = append(a.asks, ask)
 	return nil
 }
 
-func (a *askRecorder) AdmitAsk(context.Context, kernel.Task, factoryd.AgentAsk) ([]string, error) {
+func (a *askRecorder) AdmitAsk(context.Context, kernel.Task, cases.AgentAsk) ([]string, error) {
 	return nil, nil
 }
 
@@ -44,7 +45,7 @@ func TestTheEscalationDoorTakesAValidAskOnceAndRefusesTheRest(t *testing.T) {
 		return rec.Code
 	}
 	ask := func(task string, change map[string]any) map[string]any {
-		m := map[string]any{"task_id": task, "kind": factoryd.AskEscalation, "question": "Which image tag?",
+		m := map[string]any{"task_id": task, "kind": cases.AskEscalation, "question": "Which image tag?",
 			"reason": "two tags exist", "recommendation": "take the newer tag"}
 		for k, v := range change {
 			m[k] = v

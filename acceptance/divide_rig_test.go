@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // the store's driver, for the seeds no writer exports
 )
@@ -202,7 +203,7 @@ func accPlanChild(t *testing.T, s *factoryd.PGStore, id, plan, repository string
 // accReading records one merge-gate reading of card's head at at.
 func accReading(t *testing.T, s *factoryd.PGStore, card, repository, head string, bound, ins, del int, issue int64, at time.Time) int64 {
 	t.Helper()
-	return accRecord(t, s, metrics.GateHeadFact{Task: card, Head: head, Gate: factoryd.GateMerge, Decision: "auto",
+	return accRecord(t, s, metrics.GateHeadFact{Task: card, Head: head, Gate: gateresults.GateMerge, Decision: "auto",
 		Bound: bound, PolicyVersion: 7, Files: 9, Insertions: ins, Deletions: del}.
 		Event(repository, issue), at)
 }
@@ -211,7 +212,7 @@ func accReading(t *testing.T, s *factoryd.PGStore, card, repository, head string
 func accMerged(t *testing.T, s *factoryd.PGStore, task, repository string, at time.Time) {
 	t.Helper()
 	accRecord(t, s, kernel.Event{Repository: repository, TaskID: task, Kind: kernel.EventPullRequestMerged,
-		Actor: factoryd.MergeUser, Via: kernel.ViaFactoryd, Detail: map[string]any{"pr": 9, "commit": "m"}}, at)
+		Actor: gateresults.MergeUser, Via: kernel.ViaFactoryd, Detail: map[string]any{"pr": 9, "commit": "m"}}, at)
 }
 
 // accStarted records one named session's start on task at at.

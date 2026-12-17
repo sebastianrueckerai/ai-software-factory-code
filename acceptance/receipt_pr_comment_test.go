@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/activity"
@@ -190,7 +191,7 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 	// stands, no second comment is posted
 	aenv := suite.NewTestActivityEnvironment()
 	runner.RegisterActivities(aenv)
-	var res factoryd.MergeResult
+	var res gateresults.MergeResult
 	val, err := aenv.ExecuteActivity(stepnames.ActivityMerge, "t-wip", int64(12), "c3", "sebastian", "", nil)
 	if err != nil {
 		t.Fatal(err)

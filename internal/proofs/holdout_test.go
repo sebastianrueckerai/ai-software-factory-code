@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -27,7 +28,7 @@ func (r *rig) requestPlan() error {
 	return err
 }
 
-func (r *rig) proofRows() []factoryd.PlanProof {
+func (r *rig) proofRows() []gateresults.PlanProof {
 	r.t.Helper()
 	rows, err := r.pg.PlanProofs(context.Background(), r.plan())
 	if err != nil {
@@ -62,8 +63,8 @@ func TestARoundProposesClaimsWithoutCode(t *testing.T) {
 	if err := r.requestPlan(); err != nil {
 		t.Fatal(err)
 	}
-	want := []factoryd.PlanProof{{Idx: 1, Round: 1, ID: "door_state", Origin: factoryd.ProofOriginHoldout, Claim: doorClaim,
-		Inputs: "POST /doors/1/open with key 9", Expected: "403 and the door row still shut", State: factoryd.ProofProposed}}
+	want := []gateresults.PlanProof{{Idx: 1, Round: 1, ID: "door_state", Origin: gateresults.ProofOriginHoldout, Claim: doorClaim,
+		Inputs: "POST /doors/1/open with key 9", Expected: "403 and the door row still shut", State: gateresults.ProofProposed}}
 	if rows := r.proofRows(); !slices.Equal(rows, want) {
 		t.Fatalf("rows = %+v\nwant %+v", rows, want)
 	}
@@ -111,7 +112,7 @@ func TestTheConfirmingAnswerWaitsForTheHoldoutDecisions(t *testing.T) {
 	r.seedPlan(p, "running")
 	ctx := context.Background()
 	if _, err := r.pg.PutPlanProofs(ctx, r.plan(), 0,
-		[]factoryd.PlanProof{{Idx: 1, Round: 0, ID: "old_gap", Origin: factoryd.ProofOriginHoldout, State: factoryd.ProofProposed}}); err != nil {
+		[]gateresults.PlanProof{{Idx: 1, Round: 0, ID: "old_gap", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed}}); err != nil {
 		t.Fatal(err)
 	}
 	r.gateway.answer(holdouts(holdoutJSON("door_state", doorClaim, "i", "e")))
@@ -135,7 +136,7 @@ func TestTheConfirmingAnswerWaitsForTheHoldoutDecisions(t *testing.T) {
 		t.Fatalf("signals %q", wf.got)
 	}
 	rows := r.proofRows()
-	if len(rows) != 2 || rows[0].ID != "old_gap" || rows[0].State != factoryd.ProofDropped || rows[1].ID != "door_state" || rows[1].State != factoryd.ProofOkayed {
+	if len(rows) != 2 || rows[0].ID != "old_gap" || rows[0].State != gateresults.ProofDropped || rows[1].ID != "door_state" || rows[1].State != gateresults.ProofOkayed {
 		t.Fatalf("rows = %+v, want the round's okayed and the old round swept", rows)
 	}
 	if open, _ := r.pg.UndecidedProofs(ctx, r.plan(), 1); open != 0 {

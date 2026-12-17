@@ -12,17 +12,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
-
-// What a red job's log says is red, one entry each. Kind is one of the
-// failKind constants, or "timed out after <duration>" for a test go test's
-// own timeout killed.
-type FailedTest struct {
-	Job     string `json:"job,omitempty"`
-	Test    string `json:"test,omitempty"`
-	Package string `json:"package,omitempty"`
-	Kind    string `json:"kind"`
-}
 
 const (
 	failKindFailed     = "failed"
@@ -39,24 +30,6 @@ const (
 // inside the activity's own time: a stalled read costs the list, never the
 // request.
 var failedTestsBudget = 45 * time.Second
-
-// String is the entry as a human reads it.
-func (f FailedTest) String() string {
-	subject := "job " + f.Job
-	switch {
-	case f.Test != "" && f.Package != "":
-		subject = f.Test + " (" + f.Package + ")"
-	case f.Test != "":
-		subject = f.Test
-	case f.Package != "":
-		subject = "package " + f.Package
-	}
-	s := subject + ": " + f.Kind
-	if f.Job != "" && (f.Test != "" || f.Package != "") {
-		s += " (job " + f.Job + ")"
-	}
-	return s
-}
 
 const (
 	// maxFailedTests bounds the entries a request carries; the rest is
@@ -87,17 +60,17 @@ var (
 // package" line puts them in their package. Subtests, indented or after a
 // slash, stay under their parent.
 type failScan struct {
-	out     []FailedTest
+	out     []gateresults.FailedTest
 	more    int
-	pending []FailedTest
-	seen    map[FailedTest]bool
+	pending []gateresults.FailedTest
+	seen    map[gateresults.FailedTest]bool
 	timeout string // the duration of a timeout panic not yet closed by its package line
 	running bool   // inside the "running tests:" block
 }
 
-func newFailScan() *failScan { return &failScan{seen: map[FailedTest]bool{}} }
+func newFailScan() *failScan { return &failScan{seen: map[gateresults.FailedTest]bool{}} }
 
-func (s *failScan) add(f FailedTest) {
+func (s *failScan) add(f gateresults.FailedTest) {
 	if s.seen[f] {
 		return
 	}
@@ -115,7 +88,7 @@ func (s *failScan) line(raw string) {
 		if m := runningLine.FindStringSubmatch(line); m != nil {
 			name, _, _ := strings.Cut(m[1], "/")
 			if testNameRe.MatchString(name) {
-				s.hold(FailedTest{Test: name, Kind: "timed out after " + s.timeout})
+				s.hold(gateresults.FailedTest{Test: name, Kind: "timed out after " + s.timeout})
 			}
 			return
 		}
@@ -130,7 +103,7 @@ func (s *failScan) line(raw string) {
 		s.running = true
 	case failedTestLine.MatchString(line):
 		if name := failedTestLine.FindStringSubmatch(line)[1]; testNameRe.MatchString(name) {
-			s.hold(FailedTest{Test: name, Kind: failKindFailed})
+			s.hold(gateresults.FailedTest{Test: name, Kind: failKindFailed})
 		}
 	case failedPkgLine.MatchString(line):
 		m := failedPkgLine.FindStringSubmatch(line)
@@ -143,7 +116,7 @@ func (s *failScan) line(raw string) {
 }
 
 // hold keeps f until its package line; past maxPendingTests it is counted.
-func (s *failScan) hold(f FailedTest) {
+func (s *failScan) hold(f gateresults.FailedTest) {
 	if len(s.pending) >= maxPendingTests {
 		s.more++
 		return
@@ -166,7 +139,7 @@ func (s *failScan) closePackage(pkg, rest string) {
 		case strings.Contains(rest, "[build failed]"), strings.Contains(rest, "[setup failed]"):
 			kind = failKindNoTestRan
 		}
-		s.add(FailedTest{Package: pkg, Kind: kind})
+		s.add(gateresults.FailedTest{Package: pkg, Kind: kind})
 	}
 	s.pending, s.timeout, s.running = nil, "", false
 }
@@ -188,7 +161,7 @@ func (s *failScan) end() {
 // failure logs and leaves the list out: a request opens without it rather
 // than not at all. Job names and packages are the free text kept, and go
 // through the scrubber.
-func (r *chain) failedTests(ctx context.Context, t kernel.Task, repo kernel.Repo, sha string) (out []FailedTest, more int) {
+func (r *chain) failedTests(ctx context.Context, t kernel.Task, repo kernel.Repo, sha string) (out []gateresults.FailedTest, more int) {
 	ctx, cancel := context.WithTimeout(ctx, failedTestsBudget)
 	defer cancel()
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
@@ -216,7 +189,7 @@ func (r *chain) failedTests(ctx context.Context, t kernel.Task, repo kernel.Repo
 			if timedOut(err) {
 				kind = failKindLogSlow
 			}
-			out, more = appendFailed(out, more, FailedTest{Job: r.Scrub.String(s.Context), Kind: kind})
+			out, more = appendFailed(out, more, gateresults.FailedTest{Job: r.Scrub.String(s.Context), Kind: kind})
 			continue
 		}
 		for _, j := range jobs {
@@ -249,7 +222,7 @@ func (r *chain) failedTests(ctx context.Context, t kernel.Task, repo kernel.Repo
 				log.Printf("task %s: failed tests: log of job %s of run %d: %v", t.ID, j.Name, n, err)
 			}
 			if kind != "" {
-				out, more = appendFailed(out, more, FailedTest{Job: name, Kind: kind})
+				out, more = appendFailed(out, more, gateresults.FailedTest{Job: name, Kind: kind})
 			}
 		}
 	}
@@ -308,7 +281,7 @@ func timedOut(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout()
 }
 
-func appendFailed(out []FailedTest, more int, f FailedTest) ([]FailedTest, int) {
+func appendFailed(out []gateresults.FailedTest, more int, f gateresults.FailedTest) ([]gateresults.FailedTest, int) {
 	if len(out) >= maxFailedTests {
 		return out, more + 1
 	}

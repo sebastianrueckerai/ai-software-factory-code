@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -21,13 +22,13 @@ import (
 func TestTheCardEditorPutsEachEffectUnderItsOwnChoice(t *testing.T) {
 	g := newDigest(t, 10, func(c *kernel.Task) { c.Status = "waiting-human" })
 	ctx := t.Context()
-	c, _, err := g.pg.OpenCase(ctx, factoryd.Case{TaskID: cardID, Repository: "sf/app", Kind: casekinds.CaseSessionCap,
+	c, _, err := g.pg.OpenCase(ctx, cases.Case{TaskID: cardID, Repository: "sf/app", Kind: casekinds.CaseSessionCap,
 		StateKey: cardID, Problem: "the card used its sessions", Facts: map[string]any{"trip": true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2,
-		Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp, Decision: factoryd.ActClose, Grounds: "the rung ended it"}); err != nil {
+	if _, err := g.pg.AppendCaseStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 2,
+		Actor: kernel.ChatUser, Outcome: cases.StepHandedUp, Decision: cases.ActClose, Grounds: "the rung ended it"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := g.pg.ToHuman(ctx, c.ID); err != nil {
@@ -53,9 +54,9 @@ func TestTheCardEditorPutsEachEffectUnderItsOwnChoice(t *testing.T) {
 		t.Fatalf("no edit: %q", got.EditError)
 	}
 	want := map[string]string{
-		factoryd.ActExtend: "The card gets one more session.",
-		factoryd.ActClose:  "The card ends.",
-		factoryd.ActNote:   "The card keeps waiting.",
+		cases.ActExtend: "The card gets one more session.",
+		cases.ActClose:  "The card ends.",
+		cases.ActNote:   "The card keeps waiting.",
 	}
 	for value, effect := range want {
 		if got.Edit.Effects[value] != effect {

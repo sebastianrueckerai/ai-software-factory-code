@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -31,15 +32,15 @@ func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 	read := "GET /api/v1/repos/" + repoFull + "/git/commits/" + head
 	for name, call := range map[string]func() error{
 		"approval": func() error {
-			_, err := r.activity(t.Context(), stepnames.ActivityRequestApproval, r.task, factoryd.ApprovalInput{PR: pr, Commit: head})
+			_, err := r.activity(t.Context(), stepnames.ActivityRequestApproval, r.task, gateresults.ApprovalInput{PR: pr, Commit: head})
 			return err
 		},
 		"review": func() error {
-			_, err := r.activity(t.Context(), stepnames.ActivityModelReview, r.task, pr, head, factoryd.GateResults{}, []factoryd.Review(nil), 1)
+			_, err := r.activity(t.Context(), stepnames.ActivityModelReview, r.task, pr, head, gateresults.GateResults{}, []gateresults.Review(nil), 1)
 			return err
 		},
 		"audit": func() error {
-			_, err := r.activity(t.Context(), stepnames.ActivityGateAudit, r.task, pr, head, factoryd.GateResults{}, 1)
+			_, err := r.activity(t.Context(), stepnames.ActivityGateAudit, r.task, pr, head, gateresults.GateResults{}, 1)
 			return err
 		},
 		"checks wait": func() error {
@@ -57,7 +58,7 @@ func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 		t.Errorf("approvals = %+v, want none opened for an interim head", pending)
 	}
 	r.fj.FailTimes(read, 1, http.StatusNotFound, notFound)
-	res, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, head, "sebastian", "", []string(nil))
+	res, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, head, "sebastian", "", []string(nil))
 	if err != nil || res.Merged || !strings.Contains(res.Refusal, refusal) {
 		t.Fatalf("merge = %+v, %v, want the refusal", res, err)
 	}
@@ -72,15 +73,15 @@ func TestAFailedCommitReadRetriesTheMerge(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	g1Green(r)
 	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
-	g1InGate(r, factoryd.GateMerge)
+	g1InGate(r, gateresults.GateMerge)
 	r.fj.FailTimes("GET /api/v1/repos/sf/repo/git/commits/"+r.head, 1, 500, `{"message":"blip"}`)
-	if _, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil)); err == nil {
+	if _, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil)); err == nil {
 		t.Fatal("the first read failed and the merge neither merged nor errored")
 	}
 	if main := r.fj.Branch(repoFull, "main"); main != r.base {
 		t.Fatalf("main moved to %s after a failed read", main)
 	}
-	res, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+	res, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
 	if err != nil || !res.Merged {
 		t.Fatalf("second try = %+v, %v; want it merged", res, err)
 	}

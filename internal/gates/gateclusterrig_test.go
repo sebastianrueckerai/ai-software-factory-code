@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -111,7 +112,7 @@ func (g *g4Rig) merged(id, head string, at time.Time) {
 	g.t.Helper()
 	exec(g.t, g.pg, `UPDATE tasks SET merge_commit = $2 WHERE id = $1`, id, "mc-"+id)
 	g.record(id, kernel.EventCriteriaJudged, at.Add(-time.Hour), map[string]any{"pr": 9, "head": head})
-	g.record(id, kernel.EventPullRequestMerged, at, map[string]any{"pr": 9, "by": factoryd.MergeUser, "head": head})
+	g.record(id, kernel.EventPullRequestMerged, at, map[string]any{"pr": 9, "by": gateresults.MergeUser, "head": head})
 }
 
 // record stores an event of card id at at.
@@ -131,7 +132,7 @@ func (g *g4Rig) revert(id string, at time.Time) {
 // verdicts puts gate rows, one per criterion of states ("met" or "unmet"), on card id.
 func (g *g4Rig) rows(id string, c1, c3 string) {
 	g.t.Helper()
-	err := g.pg.PutCriteriaVerdicts(g.t.Context(), id, factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{
+	err := g.pg.PutCriteriaVerdicts(g.t.Context(), id, factoryd.CriteriaSourceGate, kernel.FactoryDecider, []gateresults.CriterionVerdict{
 		{Criterion: "c1", Verdict: c1, Kind: plans.CriterionInvariant}, {Criterion: "c3", Verdict: c3, Kind: plans.CriterionInvariant}})
 	if err != nil {
 		g.t.Fatal(err)

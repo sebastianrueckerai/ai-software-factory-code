@@ -43,6 +43,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -289,7 +291,7 @@ func agentDocCheckin(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	if alias == "" {
 		return nil, fmt.Errorf("agentdoc: the policy names no %s model for class %v", policy.PurposeCheckin, agentDocClasses)
 	}
-	ask := &factoryd.CheckInAsk{
+	ask := &gateresults.CheckInAsk{
 		Moment:        sessionfacts.CheckInSession,
 		ParentSession: "s-fixture-01",
 		Trip:          &sessionfacts.TripReport{Detector: sessionfacts.TripSize, Detail: "the card's remaining work against its bounds"},
@@ -348,9 +350,9 @@ func agentDocReview(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	if err != nil {
 		return nil, err
 	}
-	gates := factoryd.GateResults{
-		Policy:       factoryd.PolicyGate{Class: "small", Outcome: "auto", Paths: []string{"internal/foo/bar.go"}, Changed: 1, Lines: 2, MergeRule: "auto"},
-		Reproduction: factoryd.ReproResult{Ran: true, Command: "go test ./internal/foo/ -run TestCounter", Exit: 0, BaseExit: 1, Output: "ok"},
+	gates := gateresults.GateResults{
+		Policy:       gateresults.PolicyGate{Class: "small", Outcome: "auto", Paths: []string{"internal/foo/bar.go"}, Changed: 1, Lines: 2, MergeRule: "auto"},
+		Reproduction: gateresults.ReproResult{Ran: true, Command: "go test ./internal/foo/ -run TestCounter", Exit: 0, BaseExit: 1, Output: "ok"},
 		ChecksPassed: true,
 	}
 	files := agentDocFiles()
@@ -430,7 +432,7 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 		LastError: "fixture last error",
 		State:     map[string]any{"check runs": []string{"build: running"}},
 		Cost:      &sessionfacts.CostState{BudgetEUR: 3, SpentEUR: 0.41, RemainingEUR: 2.59, Calls: 12, PromptTokens: 90000, OutputTokens: 4000, State: "in-review"},
-		Allowed:   []sessionfacts.SupervisorAction{sessionfacts.ActionWait, factoryd.ActionCancel, sessionfacts.ActionEscalate},
+		Allowed:   []sessionfacts.SupervisorAction{sessionfacts.ActionWait, gateresults.ActionCancel, sessionfacts.ActionEscalate},
 		Answers:   factoryd.GateAnswerChoices(stepnames.ActivityWaitChecks),
 	}
 	user := factoryd.Scrubbed(bundle, redact.New())
@@ -550,11 +552,11 @@ func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, 
 	}
 	p := factoryd.SamplePlan()
 	c := p.Criteria[0]
-	rows := []factoryd.PlanProof{{Idx: 1, Round: 1, ID: c.ID, Origin: factoryd.ProofOriginCriterion, Criterion: c.ID, Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected,
-		State: factoryd.ProofStored, Path: "proofs/c1/c1_test.go", Suite: "./proofs/c1", Name: "TestC1", Code: "package c1",
-		Result: factoryd.ProofFailed, Output: "want 1, got 0"}, {Idx: 2, Round: 1, ID: "h1", Origin: factoryd.ProofOriginHoldout, Claim: "the log names each skipped row",
-		State: factoryd.ProofStored, Path: "proofs/h1/h1_test.go", Suite: "./proofs/h1", Name: "TestH1", Code: "package h1",
-		Result: factoryd.ProofMissing, Output: "undefined: keys.Log", Flag: factoryd.ProofFlagUnrunnable}}
+	rows := []gateresults.PlanProof{{Idx: 1, Round: 1, ID: c.ID, Origin: gateresults.ProofOriginCriterion, Criterion: c.ID, Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected,
+		State: gateresults.ProofStored, Path: "proofs/c1/c1_test.go", Suite: "./proofs/c1", Name: "TestC1", Code: "package c1",
+		Result: gateresults.ProofFailed, Output: "want 1, got 0"}, {Idx: 2, Round: 1, ID: "h1", Origin: gateresults.ProofOriginHoldout, Claim: "the log names each skipped row",
+		State: gateresults.ProofStored, Path: "proofs/h1/h1_test.go", Suite: "./proofs/h1", Name: "TestH1", Code: "package h1",
+		Result: gateresults.ProofMissing, Output: "undefined: keys.Log", Flag: factoryd.ProofFlagUnrunnable}}
 	p.Outline = []string{"round 2: the log of skipped rows"}
 	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
 	if err != nil {
@@ -704,7 +706,7 @@ func agentDocCard() kernel.Task {
 
 func agentDocLife() factoryd.CardDigest {
 	at := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
-	return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: 42, BudgetEUR: 3, SpentEUR: 0.41, Status: "in-review", Gate: factoryd.GateApproval},
+	return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: 42, BudgetEUR: 3, SpentEUR: 0.41, Status: "in-review", Gate: gateresults.GateApproval},
 		Steps: []factoryd.DigestStep{
 			{N: 1, At: at, Kind: "filed", Actor: "fixture-author", Outcome: "direct card", Count: 1},
 			{N: 2, At: at.Add(5 * time.Minute), Offset: 5 * time.Minute, Kind: "session", Actor: "1 small", Outcome: "pushed a1b2c3d", Count: 1},
@@ -715,15 +717,15 @@ func agentDocLife() factoryd.CardDigest {
 // agentDocEditStore serves the card editor's reads from one fixture case.
 type agentDocEditStore struct {
 	digest.EditStore
-	steps []factoryd.CaseStep
-	ask   factoryd.CaseAsk
+	steps []cases.CaseStep
+	ask   cases.CaseAsk
 }
 
-func (s agentDocEditStore) CaseSteps(context.Context, int64) ([]factoryd.CaseStep, error) {
+func (s agentDocEditStore) CaseSteps(context.Context, int64) ([]cases.CaseStep, error) {
 	return s.steps, nil
 }
 
-func (s agentDocEditStore) CaseAskOf(context.Context, factoryd.Case) (factoryd.CaseAsk, error) {
+func (s agentDocEditStore) CaseAskOf(context.Context, cases.Case) (cases.CaseAsk, error) {
 	return s.ask, nil
 }
 
@@ -734,16 +736,16 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 	if err != nil {
 		return nil, err
 	}
-	c := factoryd.Case{ID: 3, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseCheckinHuman, Status: factoryd.CaseAtHuman,
-		Problem: factoryd.CaseFaces[casekinds.CaseCheckinHuman].Ask(factoryd.Facts{}),
+	c := cases.Case{ID: 3, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseCheckinHuman, Status: cases.CaseAtHuman,
+		Problem: factoryd.CaseFaces[casekinds.CaseCheckinHuman].Ask(cases.Facts{}),
 		Facts:   map[string]any{"reason": "check-in: goal conflict: the change edits the importer, not the counter the card names"}}
-	store := agentDocEditStore{steps: []factoryd.CaseStep{
-		{Rung: 2, Actor: "factory agent", Found: "the session edited the importer, and the counter still skips rows", Decision: factoryd.ActContinue,
-			Grounds: "the counter is the card's work", Outcome: factoryd.StepHandedUp}}}
+	store := agentDocEditStore{steps: []cases.CaseStep{
+		{Rung: 2, Actor: "factory agent", Found: "the session edited the importer, and the counter still skips rows", Decision: cases.ActContinue,
+			Grounds: "the counter is the card's work", Outcome: cases.StepHandedUp}}}
 	w := &digest.CardEditor{Store: store, Model: m, Current: func() policy.Version { return v },
 		CardDigest: func(context.Context, string) (factoryd.CardDigest, error) { return agentDocLife(), nil }}
 	t := agentDocCard()
-	ask := factoryd.CaseAsk{Detail: map[string]any{"preselected": map[string]any{"action": factoryd.ActReplan}, "recommended_by": "factory agent",
+	ask := cases.CaseAsk{Detail: map[string]any{"preselected": map[string]any{"action": cases.ActReplan}, "recommended_by": "factory agent",
 		"recommendation": "The counter is the card's work, and the importer change belongs to no card."}}
 	store.ask = ask
 	w.Store = store
@@ -786,10 +788,10 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 	if alias == "" {
 		return nil, fmt.Errorf("agentdoc: the policy names no %s model for class %v", policy.PurposeCheckin, agentDocClasses)
 	}
-	c := factoryd.Case{ID: 4, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseGateStop, Status: factoryd.CaseOpen,
-		Facts: map[string]any{"gate": "review", factoryd.FactReviewRefused: true}}
-	c.Problem = factoryd.CaseFaces[casekinds.CaseGateStop].Ask(factoryd.Facts{Case: c})
-	f := factoryd.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600,
+	c := cases.Case{ID: 4, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseGateStop, Status: cases.CaseOpen,
+		Facts: map[string]any{"gate": "review", cases.FactReviewRefused: true}}
+	c.Problem = factoryd.CaseFaces[casekinds.CaseGateStop].Ask(cases.Facts{Case: c})
+	f := cases.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600,
 		BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, MonthLeftEUR: 40, PROpen: true, Head: "c1", Checks: "green",
 		Findings:     []string{agentDocFinding},
 		FindingTexts: map[string]string{agentDocFinding: "New returns 1 where the counter needs the skipped rows counted"},
@@ -882,7 +884,7 @@ func (agentDocCardStore) ProjectByRepository(context.Context, string) (kernel.Pr
 	return kernel.Project{}, false, nil
 }
 
-func (agentDocCardStore) PlanProofs(context.Context, string) ([]factoryd.PlanProof, error) {
+func (agentDocCardStore) PlanProofs(context.Context, string) ([]gateresults.PlanProof, error) {
 	return nil, nil
 }
 
@@ -1022,7 +1024,7 @@ func DirectMoment(ctx context.Context, id, moment string, v policy.Version, hc *
 	if alias == "" {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: the policy names no %s model for class %v", policy.PurposeCheckin, agentDocClasses)
 	}
-	ask := &factoryd.CheckInAsk{Moment: cmp.Or(ck.Moment, sessionfacts.CheckInSession), ParentSession: ck.ParentSession,
+	ask := &gateresults.CheckInAsk{Moment: cmp.Or(ck.Moment, sessionfacts.CheckInSession), ParentSession: ck.ParentSession,
 		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripKind(ck.Detector), Detail: ck.Trip}}
 	parent := []byte(ck.Tail)
 	callsLeft, eurLeft, handoverCap := v.Document.Limits.CheckinCallCap(), card.Card.BudgetEUR-card.Card.SpentEUR, v.Document.Limits.CheckinHandoverCap()

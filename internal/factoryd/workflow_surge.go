@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/workflow"
@@ -37,7 +38,7 @@ func resumesIntoSlot(t kernel.Task) bool {
 	case "waiting-human", "waiting-poster", "waiting-image", "waiting-deps":
 		return true
 	case "in-review":
-		return t.Gate == GateApproval
+		return t.Gate == gateresults.GateApproval
 	case "queued":
 		return t.ResumedAt != nil
 	}

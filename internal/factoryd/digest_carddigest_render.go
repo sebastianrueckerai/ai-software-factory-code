@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // Folded is the steps with each run of steps in a row of the same kind,
@@ -135,7 +136,7 @@ func lifeText(s DigestStep) string {
 	case s.Kind == "checkin":
 		lead += " at the " + words(s.Actor)
 	default:
-		lead += " by " + words(DeciderWords(s.Actor))
+		lead += " by " + words(cases.DeciderWords(s.Actor))
 	}
 	outcome := lifeIDs.ReplaceAllStringFunc(s.Outcome, func(m string) string {
 		g := lifeIDs.FindStringSubmatch(m)
@@ -164,7 +165,7 @@ func lifeText(s DigestStep) string {
 	if outcome == "" {
 		return lead + "."
 	}
-	return endSentence(lead + ": " + outcome)
+	return cases.EndSentence(lead + ": " + outcome)
 }
 
 // DigestText is d rendered, or, when err stopped its read, one line that

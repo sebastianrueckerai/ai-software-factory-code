@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // A hold waits for a release card that may fail: the successor or the retry
@@ -88,7 +88,7 @@ func TestAHoldFollowsItsReleaseCardAndEndsWithTheCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, moved, err := w.pg.CreateHumanCard(ctx, kernel.Task{ID: "t-noissue", Kind: "human", Repository: demoRepo, BudgetEUR: 1, Objective: "x"},
-		factoryd.HumanAsk{Q: factoryd.HumanQuestion{Ask: "Which?"}, By: "factoryd", Asker: "webhook", Via: kernel.ViaFactoryd}); err != nil || !moved {
+		cases.HumanAsk{Q: cases.HumanQuestion{Ask: "Which?"}, By: "factoryd", Asker: "webhook", Via: kernel.ViaFactoryd}); err != nil || !moved {
 		t.Fatalf("the move to the human lane = %v, %v", moved, err)
 	}
 	if n := holdColumns("t-q2") + holdColumns("t-noissue"); n != 0 {

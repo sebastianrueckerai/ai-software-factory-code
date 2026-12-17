@@ -20,6 +20,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -278,7 +280,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 		}
 		if len(deps) == 0 {
 			if t.Status == "waiting-deps" {
-				r.record(ctx, taskID, "dependencies_done", gateEnd(t, GateDependencies, map[string]any{}))
+				r.record(ctx, taskID, "dependencies_done", gateresults.GateEnd(t, gateresults.GateDependencies, map[string]any{}))
 			}
 			return plans.DepState{}, nil
 		}
@@ -294,10 +296,10 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	}
 	// the gate last: a retry after the status moved finishes the entry
-	if t.Gate == GateDependencies {
+	if t.Gate == gateresults.GateDependencies {
 		return st, nil
 	}
-	if err := r.store.SetGate(ctx, taskID, GateDependencies, time.Now()); err != nil {
+	if err := r.store.SetGate(ctx, taskID, gateresults.GateDependencies, time.Now()); err != nil {
 		return plans.DepState{}, err
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")
@@ -310,8 +312,8 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 }
 
 // DepEndedReason is the card's question when dependency d ended closed.
-func DepEndedReason(d plans.Dependency) Stop {
-	return Stop{Reason: fmt.Sprintf("dependency #%d (%s) ended %s: close this card, or answer to start it anyway", d.Issue, d.Key, d.Status),
+func DepEndedReason(d plans.Dependency) cases.Stop {
+	return cases.Stop{Reason: fmt.Sprintf("dependency #%d (%s) ended %s: close this card, or answer to start it anyway", d.Issue, d.Key, d.Status),
 		Kind: casekinds.CaseDependencyClosed}
 }
 
@@ -324,8 +326,8 @@ const (
 
 // DepFailedReason is the card's question when dependency d failed and no
 // retry replaced it.
-func DepFailedReason(d plans.Dependency) Stop {
-	return Stop{Reason: fmt.Sprintf(plans.DepFailed+"%s, card %s, ended %s with no replacement. Retry it, close this card, or answer to start it anyway.", plans.DepName(d), d.TaskID, d.Status),
+func DepFailedReason(d plans.Dependency) cases.Stop {
+	return cases.Stop{Reason: fmt.Sprintf(plans.DepFailed+"%s, card %s, ended %s with no replacement. Retry it, close this card, or answer to start it anyway.", plans.DepName(d), d.TaskID, d.Status),
 		Kind: casekinds.CaseDependencyFailed}
 }
 
@@ -416,7 +418,7 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 		}
 		failed := d.Ended == nil && d.Failed != nil
 		if d.Ended != nil || failed {
-			var stop Stop
+			var stop cases.Stop
 			if failed {
 				stop = DepFailedReason(*d.Failed)
 			} else {
@@ -425,7 +427,7 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 			var final, why string
 			var answer []string
 			if healed {
-				final, why, answer = t.awaitHumanAgain(EscalationQuestion(stop.Reason), nil)
+				final, why, answer = t.awaitHumanAgain(cases.EscalationQuestion(stop.Reason), nil)
 			} else {
 				final, why, answer = t.awaitHuman(stop, nil)
 			}
@@ -433,9 +435,9 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 				return closedBeforeStart(final, why)
 			}
 			switch res := t.takeResolution(); {
-			case res != nil && res.Action == ActClose:
+			case res != nil && res.Action == cases.ActClose:
 				return closedBeforeStart(t.awaitClose())
-			case failed && res != nil && (res.Action == ActRetry || res.Action == ActReplan):
+			case failed && res != nil && (res.Action == cases.ActRetry || res.Action == cases.ActReplan):
 				healed = false
 				continue
 			}
@@ -671,9 +673,9 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	}
 	switch {
 	case t.Kind != "human":
-		return 0, ErrNoGo(fmt.Sprintf("Card %s is an agent card: the factory runs it.", ShownName(t)))
-	case !slices.Contains(HumanCardWaits, t.Status):
-		return 0, ErrNoGo(fmt.Sprintf("Card %s does not wait on you: it is %s.", ShownName(t), t.Status))
+		return 0, ErrNoGo(fmt.Sprintf("Card %s is an agent card: the factory runs it.", cases.ShownName(t)))
+	case !slices.Contains(cases.HumanCardWaits, t.Status):
+		return 0, ErrNoGo(fmt.Sprintf("Card %s does not wait on you: it is %s.", cases.ShownName(t), t.Status))
 	}
 	// the card's directories: its plan card's, else its text's line
 	pc, _, planned, err := PlanCardOf(ctx, r.store, t)
@@ -696,7 +698,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	}
 	// the run row left the card: the go already filed its hand-over
 	if t.Source == kernel.SourceRoutine && !filed {
-		return 0, ErrNoGo(fmt.Sprintf("Card %s was already handed over.", ShownName(t)))
+		return 0, ErrNoGo(fmt.Sprintf("Card %s was already handed over.", cases.ShownName(t)))
 	}
 	name, labels := "", []string(nil)
 	if filed {
@@ -751,7 +753,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	}
 	// the claim lost: another hand filed this card's hand-over already
 	if claim == 0 {
-		return 0, ErrNoGo(fmt.Sprintf("Card %s was already handed over.", ShownName(t)))
+		return 0, ErrNoGo(fmt.Sprintf("Card %s was already handed over.", cases.ShownName(t)))
 	}
 	n, ref, err := FileAgentTask(ctx, into, r.forgejo, r.cfg.Workflows, r.timeline, p, b, labels, agent)
 	if err != nil {

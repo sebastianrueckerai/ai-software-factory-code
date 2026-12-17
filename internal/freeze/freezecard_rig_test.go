@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // runBase is the clock's start in every test of the run, so two runs of one scenario read alike.
@@ -145,7 +146,7 @@ func (f *flaky) FaceFreezeCard(ctx context.Context, id, face, info string, said 
 	return f.Store.FaceFreezeCard(ctx, id, face, info, said)
 }
 
-func (f *flaky) AskFreezeCard(ctx context.Context, t kernel.Task, face string, a factoryd.HumanAsk) error {
+func (f *flaky) AskFreezeCard(ctx context.Context, t kernel.Task, face string, a cases.HumanAsk) error {
 	if err := f.hit("AskFreezeCard"); err != nil {
 		return err
 	}
@@ -159,7 +160,7 @@ func (f *flaky) EndFreezeCard(ctx context.Context, t kernel.Task, face, comment 
 	return f.Store.EndFreezeCard(ctx, t, face, comment, said)
 }
 
-func (f *flaky) ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, a factoryd.HumanAsk) (string, error) {
+func (f *flaky) ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, a cases.HumanAsk) (string, error) {
 	if err := f.hit("ReopenFreezeCard"); err != nil {
 		return "", err
 	}

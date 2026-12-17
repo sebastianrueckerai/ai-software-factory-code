@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -26,94 +27,11 @@ import (
 // run at the criteria gate of the plan's integration card, their verdicts
 // on the gate's timeline line alone.
 
-// The plan proof states: a hold-out proposal waits for the human's okay
-// or drop; okayed is a hold-out kept, a claim without a test until the
-// prover files one; filed is the prover's last accepted filing until its
-// session ends; stored runs at the criteria gate; opened is one whose test
-// is public.
-const (
-	ProofProposed = "proposed"
-	ProofOkayed   = "okayed"
-	ProofDropped  = "dropped"
-	ProofFiled    = "filed"
-	ProofStored   = "stored"
-	ProofOpened   = "opened"
-)
-
-// The plan proof origins: a criterion of the plan, or a hold-out.
-const (
-	ProofOriginCriterion = "criterion"
-	ProofOriginHoldout   = "hold-out"
-)
-
 // ProofFlagUnrunnable flags a proof whose run at main does not fit its
 // kind, which the prover's last filing stores as it is, its result beside
 // it: a test of kind test that passed, an unclear run, one that timed out
 // or one that did not run. It opens at the gate without a blind try.
 const ProofFlagUnrunnable = "unrunnable"
-
-// AtMain is pp's run at main when the prover filed it, as one sentence a
-// human reads; "" for a row with no run.
-func (pp PlanProof) AtMain() string {
-	switch pp.Result {
-	case ProofFailed:
-		return "It failed at main, as a proof must before the work."
-	case proofPassed:
-		if pp.Flag != "" {
-			return "It passed at main before the work, so it proves nothing."
-		}
-		return "It ran at main and wrote its artifact, as it must before the work."
-	case ProofMissing:
-		return "At main its run found no test of its name, as when the test does not build."
-	case proofSkipped:
-		return "It skipped itself at main."
-	case proofNoReport:
-		return "Its run at main wrote no report."
-	case proofNoArtifact:
-		return "It ran at main but wrote no artifact."
-	case proofTimedOut:
-		return "Its run at main ran out of time."
-	case proofNotRun:
-		return "It did not run at main: the factory could not start its run."
-	}
-	return ""
-}
-
-// PlanProof is one blind proof of a plan task as plan_proofs stores it: a
-// criterion's test (origin criterion, Criterion its id) or a hold-out
-// (origin hold-out), a claim with inputs and expected numbers until the
-// prover files its test. Idx never changes; Round is the revision that
-// added it. Path, Suite, Name and Code are the test, Artifact the file a
-// judgement or human proof writes under CHECK_ARTIFACTS. Result is its run
-// at main when the prover filed it, a proof* outcome, proofNoArtifact,
-// proofTimedOut or proofNotRun, Output what that run showed (proofOutput),
-// Flag ProofFlagUnrunnable when the result does not fit the proof's kind.
-// Judgment, Blocker, JudgmentReason and Recommendation are the review
-// model's judgment of the filing (ProofJudgment), "" for none.
-type PlanProof struct {
-	Idx       int    `json:"idx"`
-	Round     int    `json:"round"`
-	ID        string `json:"id"`
-	Origin    string `json:"origin"`
-	Criterion string `json:"criterion"`
-	Claim     string `json:"claim"`
-	Inputs    string `json:"inputs"`
-	Expected  string `json:"expected"`
-	State     string `json:"state"`
-	Path      string `json:"path"`
-	Suite     string `json:"suite"`
-	Name      string `json:"name"`
-	Code      string `json:"code"`
-	Artifact  string `json:"artifact"`
-	Result    string `json:"result"`
-	Output    string `json:"output"`
-	Flag      string `json:"flag"`
-
-	Judgment       string `json:"judgment"`
-	Blocker        string `json:"blocker"`
-	JudgmentReason string `json:"judgment_reason"`
-	Recommendation string `json:"recommendation"`
-}
 
 // The answer tool's decisions on one extra promise.
 const (
@@ -154,9 +72,9 @@ func holdoutEntry(idx int) string { return fmt.Sprintf("holdout-%d", idx) }
 // skip, no report).
 func holdoutDryVerdict(o proofOutcome) string {
 	switch o.Outcome {
-	case ProofFailed:
+	case gateresults.ProofFailed:
 		return "red"
-	case proofPassed:
+	case gateresults.ProofPassed:
 		return "green"
 	}
 	return "unrunnable"
@@ -185,7 +103,7 @@ func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p
 		return err
 	}
 	for _, h := range rows {
-		if h.Round == revision && h.Origin == ProofOriginHoldout {
+		if h.Round == revision && h.Origin == gateresults.ProofOriginHoldout {
 			return nil // an activity retry: the round asked already
 		}
 	}
@@ -225,7 +143,7 @@ func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p
 // proposed row of origin hold-out, its texts whole. Ids off the charset are dropped, as is a claim holding a
 // question mark, an ask rather than a claim; an id a plan criterion or an
 // earlier row holds gains _h.
-func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision int, p plans.Plan, alias string, reverts []string) ([]PlanProof, error) {
+func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision int, p plans.Plan, alias string, reverts []string) ([]gateresults.PlanProof, error) {
 	spec := p.Spec
 	if spec == nil {
 		spec = &plans.Spec{}
@@ -252,10 +170,10 @@ func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision in
 		FileAnswerRepair(ctx, r.store, t, err, "the plan's confirmation rounds propose no hold-outs")
 		return nil, err
 	}
-	out := []PlanProof{}
+	out := []gateresults.PlanProof{}
 	for i, pr := range answer.Holdouts {
-		out = append(out, PlanProof{Idx: next + i, Round: revision, ID: holdoutIDOf(pr.ID), Origin: ProofOriginHoldout,
-			Claim: r.untrusted(t, singleSpaced(pr.Claim)), Inputs: r.untrusted(t, singleSpaced(pr.Inputs)), Expected: r.untrusted(t, singleSpaced(pr.Expected)), State: ProofProposed})
+		out = append(out, gateresults.PlanProof{Idx: next + i, Round: revision, ID: holdoutIDOf(pr.ID), Origin: gateresults.ProofOriginHoldout,
+			Claim: r.untrusted(t, singleSpaced(pr.Claim)), Inputs: r.untrusted(t, singleSpaced(pr.Inputs)), Expected: r.untrusted(t, singleSpaced(pr.Expected)), State: gateresults.ProofProposed})
 	}
 	return out, nil
 }
@@ -304,37 +222,17 @@ func DecideHoldout(ctx context.Context, store Store, taskID string, round, idx i
 	if slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionConfirmation && q.Answered() }) {
 		return ErrAnswered
 	}
-	state := map[string]string{"okay": ProofOkayed, "drop": ProofDropped}[verb]
+	state := map[string]string{"okay": gateresults.ProofOkayed, "drop": gateresults.ProofDropped}[verb]
 	if state == "" {
 		return fmt.Errorf("%w: %s", ErrHoldoutClick, verb)
 	}
 	return store.DecidePlanProof(ctx, taskID, round, idx, state)
 }
 
-// HoldoutGateResult is one hold-out a criteria gate reported red or
-// unrunnable at the card's head, as a workflow history may hold it; its
-// evidence is one line of the run.
-type HoldoutGateResult struct {
-	Idx      int    `json:"idx"`
-	ID       string `json:"id"`
-	Verdict  string `json:"verdict"`
-	Evidence string `json:"evidence"`
-}
-
-// HoldoutSettlement is what settling the gate's red hold-outs came to,
-// as the workflow reads it: Ask an escalation for the human whose answer
-// runs the gate again; Findings route the card back to a session; else
-// the hold-outs are settled and the gate runs again.
-type HoldoutSettlement struct {
-	Ask      string   `json:",omitempty"`
-	Findings []string `json:",omitempty"`
-	Settled  bool
-}
-
 // SettleHoldouts settles at once: no audit runs. The workflow's criteria
 // loop calls it only for a history that recorded Holdouts.
-func (r *proofs) SettleHoldouts(ctx context.Context, taskID string, pin int64, pr int64, commit string, reds []HoldoutGateResult) (HoldoutSettlement, error) {
-	return HoldoutSettlement{Settled: true}, nil
+func (r *proofs) SettleHoldouts(ctx context.Context, taskID string, pin int64, pr int64, commit string, reds []gateresults.HoldoutGateResult) (gateresults.HoldoutSettlement, error) {
+	return gateresults.HoldoutSettlement{Settled: true}, nil
 }
 
 // proofsStore is the proofs part's store: its SQL on the base's pool.
@@ -342,7 +240,7 @@ type proofsStore struct{ *storeBase }
 
 // PutPlanProofs stores round's hold-out proposals: false when the round
 // holds hold-outs already, so an activity retry adds nothing.
-func (s *proofsStore) PutPlanProofs(ctx context.Context, id string, round int, proposals []PlanProof) (bool, error) {
+func (s *proofsStore) PutPlanProofs(ctx context.Context, id string, round int, proposals []gateresults.PlanProof) (bool, error) {
 	b, err := json.Marshal(proposals)
 	if err != nil {
 		return false, err
@@ -362,7 +260,7 @@ func (s *proofsStore) PutPlanProofs(ctx context.Context, id string, round int, p
 }
 
 // PlanProofs are task id's proof rows in idx order, every round's.
-func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]PlanProof, error) {
+func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT idx, round, id, origin, criterion, claim, inputs, expected,
 		state, path, suite, name, code, artifact, result, output, flag, judgment, blocker, judgment_reason, recommendation FROM plan_proofs
 		WHERE task_id = $1 ORDER BY idx`, id)
@@ -370,9 +268,9 @@ func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]PlanProof, e
 		return nil, err
 	}
 	defer rows.Close()
-	var out []PlanProof
+	var out []gateresults.PlanProof
 	for rows.Next() {
-		var h PlanProof
+		var h gateresults.PlanProof
 		if err := rows.Scan(&h.Idx, &h.Round, &h.ID, &h.Origin, &h.Criterion, &h.Claim, &h.Inputs, &h.Expected,
 			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Result, &h.Output, &h.Flag,
 			&h.Judgment, &h.Blocker, &h.JudgmentReason, &h.Recommendation); err != nil {
@@ -432,14 +330,14 @@ func (s *proofsStore) SweepPlanProofs(ctx context.Context, id string) error {
 // idx, takes the test's path, suite, name, code and artifact. Each takes
 // its run's result, output and flag, and loses the judgment of an earlier
 // filing's run, which the new run at main is not.
-func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []PlanProof) error {
+func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []gateresults.PlanProof) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	for _, pp := range filed {
-		if pp.Origin == ProofOriginHoldout {
+		if pp.Origin == gateresults.ProofOriginHoldout {
 			res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET state = 'filed', path = $3, suite = $4, name = $5, code = $6, artifact = $7,
 					result = $8, output = $9, flag = $10, judgment = '', blocker = '', judgment_reason = '', recommendation = ''
 				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out'`, id, pp.Idx, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact, pp.Result, pp.Output, pp.Flag)
@@ -468,7 +366,7 @@ func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []Pla
 // JudgePlanProofs stores the review model's judgment on each row of
 // judged of plan id, found by its idx, with the row's flag as judged sets
 // it.
-func (s *proofsStore) JudgePlanProofs(ctx context.Context, id string, judged []PlanProof) error {
+func (s *proofsStore) JudgePlanProofs(ctx context.Context, id string, judged []gateresults.PlanProof) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -35,13 +36,13 @@ func atMainCites(ids ...string) plans.Plan {
 }
 
 // atMainHoldout is a stored hold-out row.
-func atMainHoldout() factoryd.PlanProof {
-	return factoryd.PlanProof{Idx: 3, Origin: factoryd.ProofOriginHoldout, ID: "key_log", Claim: "Every key turn lands in the log", Inputs: "three turns of key 7",
-		Expected: "three log rows", State: factoryd.ProofStored, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
+func atMainHoldout() gateresults.PlanProof {
+	return gateresults.PlanProof{Idx: 3, Origin: gateresults.ProofOriginHoldout, ID: "key_log", Claim: "Every key turn lands in the log", Inputs: "three turns of key 7",
+		Expected: "three log rows", State: gateresults.ProofStored, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
 }
 
 // atMain is a rig with plan p and rows, and the card c-<task> of key key.
-func atMain(t *testing.T, key string, p plans.Plan, rows ...factoryd.PlanProof) *rig {
+func atMain(t *testing.T, key string, p plans.Plan, rows ...gateresults.PlanProof) *rig {
 	t.Helper()
 	r := newRig(t, false)
 	r.seedPlan(p, "running", append(rows, atMainHoldout())...)
@@ -50,10 +51,10 @@ func atMain(t *testing.T, key string, p plans.Plan, rows ...factoryd.PlanProof) 
 }
 
 // atMainRun runs the activity on the card of the rig.
-func (r *rig) atMainRun(t *testing.T, id string) (factoryd.ProofsAtMain, error) {
+func (r *rig) atMainRun(t *testing.T, id string) (gateresults.ProofsAtMain, error) {
 	t.Helper()
 	val, err := r.activity(context.Background(), stepnames.ActivityProofsAtMain, id)
-	var got factoryd.ProofsAtMain
+	var got gateresults.ProofsAtMain
 	if err == nil {
 		err = val.Get(&got)
 	}
@@ -85,7 +86,7 @@ func (r *rig) untouched(t *testing.T, id string) {
 		t.Fatal(err)
 	}
 	for _, pp := range rows {
-		if pp.State != factoryd.ProofStored {
+		if pp.State != gateresults.ProofStored {
 			t.Fatalf("row %d is %s, want every row still stored", pp.Idx, pp.State)
 		}
 	}
@@ -111,8 +112,8 @@ func (r *rig) criteriaLine(t *testing.T, id string) string {
 	return string(b)
 }
 
-func wantFinding(r *rig, text string) factoryd.ProofsAtMain {
-	return factoryd.ProofsAtMain{Head: r.mainHead(), Findings: []string{text + textutil.ShortSHA(r.mainHead())}}
+func wantFinding(r *rig, text string) gateresults.ProofsAtMain {
+	return gateresults.ProofsAtMain{Head: r.mainHead(), Findings: []string{text + textutil.ShortSHA(r.mainHead())}}
 }
 
 func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
@@ -206,7 +207,7 @@ func TestProofsAtMainFailsClosedOnAnUnreadBranch(t *testing.T) {
 	r.fj.Grant(full, r.fj.BotUser, "write")
 	r.fj.Commit(full, "factory/"+id, "unrelated work", map[string]string{"work.go": "package work\n"})
 	r.cluster.script(runs(proofLines(passedRun(t, "door", "TestDoor"))))
-	if got, err := r.atMainRun(t, id); err == nil || !reflect.DeepEqual(got, factoryd.ProofsAtMain{}) {
+	if got, err := r.atMainRun(t, id); err == nil || !reflect.DeepEqual(got, gateresults.ProofsAtMain{}) {
 		t.Fatalf("got %+v, %v; want not met and the failed read", got, err)
 	}
 	r.idle(t, id)

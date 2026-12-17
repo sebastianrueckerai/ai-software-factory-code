@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -43,12 +43,12 @@ func companionRig(t *testing.T) (r *pollRig, pin string) {
 		{ID: "t-succ", Source: kernel.SourceSuccessor},
 	} {
 		c.Kind, c.Track, c.Status, c.Repository, c.BudgetEUR = "agent", "direct", "waiting-human", pollCode, 1
-		c.Parent, c.PlanKey, c.PlanRevision, c.Gate = "t-plan", "foundation", 1, factoryd.GateApproval
+		c.Parent, c.PlanKey, c.PlanRevision, c.Gate = "t-plan", "foundation", 1, gateresults.GateApproval
 		if err := r.store.CreateTask(ctx, c); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.store.DB().ExecContext(ctx, `UPDATE tasks SET status = 'waiting-human', gate = $1 WHERE parent_task = 't-plan'`, factoryd.GateApproval); err != nil {
+	if _, err := r.store.DB().ExecContext(ctx, `UPDATE tasks SET status = 'waiting-human', gate = $1 WHERE parent_task = 't-plan'`, gateresults.GateApproval); err != nil {
 		t.Fatal(err)
 	}
 	return r, pin

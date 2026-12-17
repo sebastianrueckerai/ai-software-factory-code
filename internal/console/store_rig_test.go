@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -260,16 +261,16 @@ func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
 	var id int64
 	switch {
 	case k.Kind == "human" || strings.HasPrefix(bt.Escalation, sessionfacts.AgentAsks) || bt.Question != nil:
-		q := factoryd.HumanQuestion{Ask: cmp.Or(strings.TrimPrefix(bt.Escalation, sessionfacts.AgentAsks), "What next?")}
+		q := cases.HumanQuestion{Ask: cmp.Or(strings.TrimPrefix(bt.Escalation, sessionfacts.AgentAsks), "What next?")}
 		if bt.Question != nil {
 			q = *bt.Question
 		}
 		if q.Choices == nil {
 			for _, c := range bt.Choices {
-				q.Choices = append(q.Choices, factoryd.QuestionChoice{Value: c, Label: c})
+				q.Choices = append(q.Choices, cases.QuestionChoice{Value: c, Label: c})
 			}
 		}
-		detail := factoryd.HumanAsk{Q: q, Asker: "agent", Via: kernel.ViaChat}.Event(k).Detail
+		detail := cases.HumanAsk{Q: q, Asker: "agent", Via: kernel.ViaChat}.Event(k).Detail
 		if k.Kind != "human" {
 			detail["case_kind"] = string(casekinds.CaseAgentEscalate)
 			detail["reason"], detail["choices"] = bt.Escalation, bt.Choices
@@ -288,7 +289,7 @@ func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
 		id = c.ID
 	default:
 		v, _, _ := r.ledger.CurrentPolicy(ctx)
-		c, err := factoryd.TripCase(k, factoryd.CardFacts(k, v, ""), factoryd.TripInput{TaskID: k.ID, Reason: bt.Escalation, Choices: bt.Choices,
+		c, err := factoryd.TripCase(k, factoryd.CardFacts(k, v, ""), cases.TripInput{TaskID: k.ID, Reason: bt.Escalation, Choices: bt.Choices,
 			Kind: cmp.Or(bt.AskKind, casekinds.CaseOther)}, func(s string) string { return s })
 		if err != nil {
 			t.Fatalf("card %s: %v", k.ID, err)
@@ -413,7 +414,7 @@ func (r *rig) boardTask(t testing.TB, id string) factoryd.BoardTask {
 
 // seat opens case c as its task's gates open one, at the human when atHuman,
 // and answers the stored case.
-func (r *rig) seat(t testing.TB, c factoryd.Case, atHuman bool) factoryd.Case {
+func (r *rig) seat(t testing.TB, c cases.Case, atHuman bool) cases.Case {
 	t.Helper()
 	ctx := context.Background()
 	if c.Repository == "" {
@@ -449,7 +450,7 @@ func (r *rig) patch(t testing.TB, id, set string, args ...any) {
 }
 
 // ownCase is the live case of kind of card id.
-func (r *rig) ownCase(t testing.TB, id string, kind casekinds.CaseKind) factoryd.Case {
+func (r *rig) ownCase(t testing.TB, id string, kind casekinds.CaseKind) cases.Case {
 	t.Helper()
 	cs, err := r.pg.OpenCasesOf(context.Background(), id)
 	if err != nil {
@@ -461,7 +462,7 @@ func (r *rig) ownCase(t testing.TB, id string, kind casekinds.CaseKind) factoryd
 		}
 	}
 	t.Fatalf("card %s holds no live %s case: %+v", id, kind, cs)
-	return factoryd.Case{}
+	return cases.Case{}
 }
 
 // hold puts card id on hold as its human's press does.

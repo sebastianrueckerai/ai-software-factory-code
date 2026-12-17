@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 const (
@@ -253,7 +254,7 @@ func (r *verdictRig) factoryCloses(id string) []string {
 	}
 	var out []string
 	for _, e := range events {
-		if e.Kind == factoryd.IntakeFactoryClosed {
+		if e.Kind == cases.IntakeFactoryClosed {
 			out = append(out, e.Body)
 		}
 	}

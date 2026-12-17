@@ -7,39 +7,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
-
-// GroupOf names card t's group: a plan's card (Task.PlanCard) belongs to
-// its plan's group; every other card is a group of one, named by its own
-// id.
-func GroupOf(t kernel.Task) string {
-	if kernel.IsPlanCard(t) {
-		return t.Parent
-	}
-	return t.ID
-}
-
-// InPlan reports whether card t is a plan or a plan's card
-// (Task.PlanCard), so its replan is its plan's.
-func InPlan(t kernel.Task) bool {
-	return kernel.IsPlanCard(t) || t.Track == policy.TrackPlan
-}
-
-// Group is an open plan with a card merged into main.
-type Group struct {
-	Plan  string
-	Issue int64
-	// Name is the plan's name (planName), "" for a plan without one.
-	Name       string
-	Repository string
-	// FirstMerge is when the group opened on main: its children's earliest
-	// pull_request_merged event, else the earliest finish of a child with a
-	// merge commit.
-	FirstMerge time.Time
-	// Children counts the plan's cards by status, each key once, as its
-	// newest card.
-	Children map[string]int
-}
 
 // gatesStore is the gates part's store: its SQL on the base's pool.
 type gatesStore struct{ *storeBase }
@@ -60,7 +29,7 @@ func (s *gatesStore) QueuedPlans(ctx context.Context, repository string) ([]int6
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.issue_number FROM tasks c JOIN tasks p ON p.id = c.parent_task
 		WHERE c.repository = $1 AND `+kernel.PlanCardRow+` AND c.plan_key IS NOT NULL AND c.status = 'in-review'
 			AND (c.gate IN ($2, $3) OR EXISTS (SELECT 1 FROM merge_queue q WHERE q.task_id = c.id))
-		ORDER BY 1`, repository, GateMergeQueue, GateApproval)
+		ORDER BY 1`, repository, gateresults.GateMergeQueue, gateresults.GateApproval)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +45,7 @@ func (s *gatesStore) QueuedPlans(ctx context.Context, repository string) ([]int6
 	return out, rows.Err()
 }
 
-func (s *gatesStore) OpenGroups(ctx context.Context) (map[string][]Group, error) {
+func (s *gatesStore) OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH merged AS (`+kernel.GroupOpenings+`)
 		SELECT p.id, p.issue_number, p.repository, m.first_merge, COALESCE(p.plan_name, ''), p.objective
 		FROM merged m JOIN tasks p ON p.id = m.plan
@@ -86,9 +55,9 @@ func (s *gatesStore) OpenGroups(ctx context.Context) (map[string][]Group, error)
 		return nil, err
 	}
 	defer rows.Close()
-	var open []Group
+	var open []gateresults.Group
 	for rows.Next() {
-		var g Group
+		var g gateresults.Group
 		var first sql.NullTime
 		var p kernel.Task
 		if err := rows.Scan(&g.Plan, &g.Issue, &g.Repository, &first, &p.PlanName, &p.Objective); err != nil {
@@ -101,12 +70,12 @@ func (s *gatesStore) OpenGroups(ctx context.Context) (map[string][]Group, error)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := map[string][]Group{}
+	out := map[string][]gateresults.Group{}
 	if len(open) == 0 {
 		return out, nil
 	}
 	plans := make([]string, len(open))
-	byPlan := map[string]*Group{}
+	byPlan := map[string]*gateresults.Group{}
 	for i := range open {
 		plans[i], byPlan[open[i].Plan] = open[i].Plan, &open[i]
 	}

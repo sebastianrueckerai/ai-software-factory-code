@@ -7,12 +7,13 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 func TestTheJudgmentStoresEachJudgment(t *testing.T) {
 	hold := holdout(1, "key_log", "Every key turn lands in the log")
 	hold.Result, hold.Output, hold.Flag = "missing", "undefined: keys.Log", factoryd.ProofFlagUnrunnable
-	r := judgedRig(t, "done", []factoryd.PlanProof{stored("size_bound", "failed", redMessage), stored("door", "failed", redMessage), stored("reads_calm", "passed", "ok")}, hold)
+	r := judgedRig(t, "done", []gateresults.PlanProof{stored("size_bound", "failed", redMessage), stored("door", "failed", redMessage), stored("reads_calm", "passed", "ok")}, hold)
 	r.gateway.answer(`{"proofs":[` +
 		`{"proof":"size_bound","judgment":"can_pass","reason":"The sizes card adds the bound to POST /api/sizes."},` +
 		`{"proof":"door","judgment":"cannot_pass","blocker":"broken_test","reason":"The test posts to /door, a path no card serves.","recommendation":"Post to /doors/1/open as the criterion says."},` +

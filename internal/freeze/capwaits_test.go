@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 )
 
@@ -30,7 +31,7 @@ func capCards(t *testing.T, s *factoryd.PGStore) {
 		create(t, s, kernel.Task{ID: id, Status: status, Track: "direct"})
 	}
 	open := func(id string, kind casekinds.CaseKind, key string) int64 {
-		c, opened, err := s.OpenCase(ctx, factoryd.Case{TaskID: id, Kind: kind, StateKey: key, Problem: "p"})
+		c, opened, err := s.OpenCase(ctx, cases.Case{TaskID: id, Kind: kind, StateKey: key, Problem: "p"})
 		if err != nil || !opened {
 			t.Fatalf("OpenCase %s %s = %v, %v", id, kind, opened, err)
 		}
@@ -44,7 +45,7 @@ func capCards(t *testing.T, s *factoryd.PGStore) {
 	}
 	due := time.Now().Add(time.Hour)
 	rung := func(id int64, rung int) {
-		_, err := s.StartRungStep(ctx, factoryd.CaseStep{CaseID: id, Rung: rung, Actor: kernel.FactoryDecider, DueAt: &due})
+		_, err := s.StartRungStep(ctx, cases.CaseStep{CaseID: id, Rung: rung, Actor: kernel.FactoryDecider, DueAt: &due})
 		must(err)
 	}
 	open("m1", casekinds.CaseMonthCap, "k")
@@ -52,7 +53,7 @@ func capCards(t *testing.T, s *factoryd.PGStore) {
 	open("a1", casekinds.CaseAgentEscalate, "k")
 	rung(open("r1", casekinds.CaseMonthCap, "k"), 2)
 	l := open("l1", casekinds.CaseMonthCap, "k")
-	must(s.ResolveCase(ctx, l, factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: factoryd.ActContinue}, nil, nil, nil))
+	must(s.ResolveCase(ctx, l, cases.CaseResolution{By: "sebastian", Rung: 3, Action: cases.ActContinue}, nil, nil, nil))
 	must(s.WithdrawCase(ctx, open("w1", casekinds.CaseMonthCap, "k"), "the wait ended on its own: the cap no longer binds a session"))
 	open("b1", casekinds.CaseProjectCap, "k")
 	open("b1", casekinds.CaseMonthCap, "k2")

@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -18,9 +19,9 @@ import (
 // leaves the builder no finding.
 func TestTheGateHoldsACriterionWhoseProofIsNotStoredAndRunsNoTestOfAnotherState(t *testing.T) {
 	filed := storedCriterion(2, "group_open")
-	filed.State = factoryd.ProofFiled
-	okayed := factoryd.PlanProof{Idx: 3, Round: 1, Origin: factoryd.ProofOriginHoldout, ID: "key_log", Claim: "c", Inputs: "i", Expected: "e",
-		State: factoryd.ProofOkayed, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
+	filed.State = gateresults.ProofFiled
+	okayed := gateresults.PlanProof{Idx: 3, Round: 1, Origin: gateresults.ProofOriginHoldout, ID: "key_log", Claim: "c", Inputs: "i", Expected: "e",
+		State: gateresults.ProofOkayed, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
 	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound"), testCriterion("group_open"), testCriterion("no_proof")),
 		storedCriterion(1, "size_bound"), filed, okayed)
 	r.cluster.script(podRuns(proofLog(passCriterion(t, "size_bound", "Testsize_bound"))))
@@ -34,11 +35,11 @@ func TestTheGateHoldsACriterionWhoseProofIsNotStoredAndRunsNoTestOfAnotherState(
 	if want := []string{late("group_open"), late("no_proof")}; !slices.Equal(res.Card, want) {
 		t.Errorf("card lines = %q, want %q", res.Card, want)
 	}
-	row := func(id, verdict, evidence string) factoryd.CriterionVerdict {
-		return factoryd.CriterionVerdict{Criterion: id, Verdict: verdict, Evidence: evidence, Kind: plans.CriterionTest,
+	row := func(id, verdict, evidence string) gateresults.CriterionVerdict {
+		return gateresults.CriterionVerdict{Criterion: id, Verdict: verdict, Evidence: evidence, Kind: plans.CriterionTest,
 			Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}
 	}
-	wantRows := []factoryd.CriterionVerdict{
+	wantRows := []gateresults.CriterionVerdict{
 		row("group_open", "unmet", late("group_open")),
 		row("no_proof", "unmet", late("no_proof")),
 		row("size_bound", "met", "blind: criterion size_bound: Testsize_bound in ./proofs/size_bound passed"),
@@ -79,7 +80,7 @@ func TestABlindProofOpensOnlyWhenItsRunRanAndDidNotPass(t *testing.T) {
 		}
 	}
 	rows, err := r.pg.PlanProofs(t.Context(), gateRigPlan)
-	if err != nil || len(rows) != 2 || rows[0].State != factoryd.ProofOpened || rows[1].State != factoryd.ProofStored {
+	if err != nil || len(rows) != 2 || rows[0].State != gateresults.ProofOpened || rows[1].State != gateresults.ProofStored {
 		t.Errorf("proof rows = %+v, %v; want size_bound opened and door stored", rows, err)
 	}
 }
@@ -87,8 +88,8 @@ func TestABlindProofOpensOnlyWhenItsRunRanAndDidNotPass(t *testing.T) {
 // An opened hold-out is read like an opened criterion: its pass is met on
 // the line, never counted among the criteria, never a dry verdict.
 func TestAnOpenedHoldoutThatPassesIsMetOnTheLineAndNotCounted(t *testing.T) {
-	holdout := factoryd.PlanProof{Idx: 2, Round: 1, Origin: factoryd.ProofOriginHoldout, ID: "key_log", Claim: "c", Inputs: "i", Expected: "e",
-		State: factoryd.ProofOpened, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
+	holdout := gateresults.PlanProof{Idx: 2, Round: 1, Origin: gateresults.ProofOriginHoldout, ID: "key_log", Claim: "c", Inputs: "i", Expected: "e",
+		State: gateresults.ProofOpened, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
 	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound")), storedCriterion(1, "size_bound"), holdout)
 	r.g5commit(map[string]string{holdout.Path: holdout.Code})
 	r.cluster.script(podRuns(proofLog(passCriterion(t, "size_bound", "Testsize_bound"), passCriterion(t, "holdout-2", "TestKeyLog"))))

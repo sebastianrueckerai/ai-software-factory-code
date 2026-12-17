@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // The outcomes of a wake reply's read. Handled and nothing end the case;
@@ -32,7 +33,7 @@ func (r *messenger) OpenWakeReply(ctx context.Context, taskID, key, text string)
 	if err != nil {
 		return 0, err
 	}
-	c, opened, err := r.store.OpenCase(ctx, Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CaseWakeReply, StateKey: key,
+	c, opened, err := r.store.OpenCase(ctx, cases.Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CaseWakeReply, StateKey: key,
 		Problem: textutil.Truncate(r.scrub(text), 2000)})
 	if err != nil || !opened {
 		return 0, err
@@ -48,7 +49,7 @@ func (r *messenger) OpenWakeReply(ctx context.Context, taskID, key, text string)
 
 func (r *messenger) startRead(ctx context.Context, t kernel.Task, caseID int64) error {
 	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
-	_, err := r.store.StartRungStep(ctx, CaseStep{CaseID: caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: StepInProgress, DueAt: &due})
+	_, err := r.store.StartRungStep(ctx, cases.CaseStep{CaseID: caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress, DueAt: &due})
 	return err
 }
 
@@ -66,20 +67,20 @@ func (r *messenger) WakeReplyRead(ctx context.Context, caseID int64) (int, error
 }
 
 // WakeReplyFirstRead is what the first read of case id found, for the second.
-func (r *messenger) WakeReplyFirstRead(ctx context.Context, caseID int64) (CaseStep, error) {
+func (r *messenger) WakeReplyFirstRead(ctx context.Context, caseID int64) (cases.CaseStep, error) {
 	steps, err := r.store.CaseSteps(ctx, caseID)
 	if err != nil {
-		return CaseStep{}, err
+		return cases.CaseStep{}, err
 	}
 	for _, s := range steps {
-		if s.Rung == 2 && s.Outcome == StepHandedUp {
+		if s.Rung == 2 && s.Outcome == cases.StepHandedUp {
 			return s, nil
 		}
 	}
-	return CaseStep{}, kernel.ErrNotFound
+	return cases.CaseStep{}, kernel.ErrNotFound
 }
 
-func countRung(steps []CaseStep, rung int) int {
+func countRung(steps []cases.CaseStep, rung int) int {
 	n := 0
 	for _, s := range steps {
 		if s.Rung == rung {
@@ -109,8 +110,8 @@ func (r *messenger) ReadWakeReply(ctx context.Context, caseID int64, outcome, fo
 	found = textutil.Truncate(r.scrub(found), 1200)
 	toHuman := outcome == ReplyAsk || outcome == ReplyTell
 	if toHuman && countRung(steps, 2) == 1 {
-		did := []CaseAction{{Action: outcome, Args: r.scrubArgs(args), Result: resultRecommended}}
-		if err := r.store.EndCaseStep(ctx, CaseStep{ID: own.ID, Outcome: StepHandedUp, Found: found, Did: did, Decision: outcome}); err != nil {
+		did := []cases.CaseAction{{Action: outcome, Args: r.scrubArgs(args), Result: resultRecommended}}
+		if err := r.store.EndCaseStep(ctx, cases.CaseStep{ID: own.ID, Outcome: cases.StepHandedUp, Found: found, Did: did, Decision: outcome}); err != nil {
 			return false, err
 		}
 		t, _, err := r.task(ctx, c.TaskID)
@@ -119,8 +120,8 @@ func (r *messenger) ReadWakeReply(ctx context.Context, caseID int64, outcome, fo
 		}
 		return true, r.startRead(ctx, t, c.ID)
 	}
-	if err := r.store.EndCaseStep(ctx, CaseStep{ID: own.ID, Outcome: StepResolved, Found: found, Decision: outcome}); err != nil {
+	if err := r.store.EndCaseStep(ctx, cases.CaseStep{ID: own.ID, Outcome: cases.StepResolved, Found: found, Decision: outcome}); err != nil {
 		return false, err
 	}
-	return false, r.store.ResolveCase(ctx, c.ID, CaseResolution{By: kernel.ChatUser, Rung: 2, Action: outcome, Reason: textutil.Truncate(found, 200)}, nil, nil, nil)
+	return false, r.store.ResolveCase(ctx, c.ID, cases.CaseResolution{By: kernel.ChatUser, Rung: 2, Action: outcome, Reason: textutil.Truncate(found, 200)}, nil, nil, nil)
 }

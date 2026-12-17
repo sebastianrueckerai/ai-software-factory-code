@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -54,7 +55,7 @@ func g3Task(r *rig, t kernel.Task) {
 	if t.Objective == "" {
 		t.Objective = "the card " + t.ID
 	}
-	if slices.Contains(factoryd.FinalStatuses, t.Status) && t.FinishedAt == nil {
+	if slices.Contains(cases.FinalStatuses, t.Status) && t.FinishedAt == nil {
 		at := time.Now().Add(-48 * time.Hour)
 		t.FinishedAt = &at
 	}
@@ -76,7 +77,7 @@ func g3Merge(r *rig, id string) {
 	at := time.Now().Add(-48 * time.Hour)
 	exec(r.t, r.pg, `UPDATE tasks SET merge_commit = 'abc' WHERE id = $1`, id)
 	g3Judged(r, id, at.Add(-time.Hour), "h-"+id)
-	g3Event(r, id, kernel.EventPullRequestMerged, at, map[string]any{"by": factoryd.MergeUser, "head": "h-" + id})
+	g3Event(r, id, kernel.EventPullRequestMerged, at, map[string]any{"by": gateresults.MergeUser, "head": "h-" + id})
 }
 
 // g3Judged records that card id's criteria gate judged head at at.
@@ -93,7 +94,7 @@ func g3Event(r *rig, id, kind string, at time.Time, detail map[string]any) {
 }
 
 // g3Put stores rows as source's on card id.
-func g3Put(r *rig, id, source, by string, rows ...factoryd.CriterionVerdict) {
+func g3Put(r *rig, id, source, by string, rows ...gateresults.CriterionVerdict) {
 	r.t.Helper()
 	if err := r.pg.PutCriteriaVerdicts(r.t.Context(), id, source, by, rows); err != nil {
 		r.t.Fatal(err)

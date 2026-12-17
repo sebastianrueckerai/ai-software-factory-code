@@ -22,70 +22,17 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
-// The gate supervisor's actions on a machine gate past its bound;
-// escalate is the session supervisor's.
-const (
-	ActionRetry  sessionfacts.SupervisorAction = "retry"  // stop the attempt; the retry policy runs it again
-	ActionCancel sessionfacts.SupervisorAction = "cancel" // fail the task with the diagnosis
-)
-
-// GateSupervision is one trip handed to SuperviseGate: the run's input and
-// what it may still do (one wait and one retry per run).
-type GateSupervision struct {
-	Trip     GateTrip
-	Input    []any
-	CanWait  bool
-	CanRetry bool
-	// PolicyVersion is the version the task started under, whose
-	// supervisor_timeout bounds the call; 0 reads the current one.
-	PolicyVersion int64
-}
-
-func (g GateSupervision) allowed() []sessionfacts.SupervisorAction {
-	var out []sessionfacts.SupervisorAction
-	if g.CanWait {
-		out = append(out, sessionfacts.ActionWait)
-	}
-	if g.CanRetry {
-		out = append(out, ActionRetry)
-	}
-	return append(out, ActionCancel, sessionfacts.ActionEscalate)
-}
-
-// GateDecision is the supervisor's answer; no action when the attempt had
-// ended before it looked (attemptEnded).
-type GateDecision struct {
-	Action         sessionfacts.SupervisorAction `json:"action"`
-	Diagnosis      string                        `json:"diagnosis"`
-	Recommendation string                        `json:"recommendation,omitempty"`
-	// Answer is the key of the human's answer the supervisor recommends, one
-	// the stop's face can hold (GateStopAnswers); empty for none.
-	Answer string `json:"answer,omitempty"`
-}
-
 // attemptEnded is the answer on a trip whose attempt ended before the
 // gate supervisor looked: SuperviseGate's, and DropTrip's on a trip the
 // workflow dropped, its run ended first.
-var attemptEnded = GateDecision{Diagnosis: "the attempt ended before the supervisor looked"}
-
-// verdict is the decision's verdict on its trip's alert: no action (the
-// attempt ended without one) is noise, like a wait.
-func (d GateDecision) verdict() string {
-	if d.Action == "" {
-		return alerts.VerdictNoise
-	}
-	return alerts.TripVerdict(d.Action)
-}
-
-// detail is the decision as its alert's detail.
-func (d GateDecision) detail() map[string]any {
-	return map[string]any{"action": string(d.Action), "diagnosis": d.Diagnosis, "recommendation": d.Recommendation, "answer": d.Answer}
-}
+var attemptEnded = gateresults.GateDecision{Diagnosis: "the attempt ended before the supervisor looked"}
 
 // GateBundle is what the gate supervisor reads, assembled by factoryd with
 // read-only calls; the model gets no tools.
@@ -119,7 +66,7 @@ type gateAnswerChoice struct {
 func GateAnswerChoices(activity string) []gateAnswerChoice {
 	var out []gateAnswerChoice
 	for _, key := range GateStopAnswers(activity) {
-		if a, ok := AnswerOf(key); ok {
+		if a, ok := cases.AnswerOf(key); ok {
 			out = append(out, gateAnswerChoice{Key: key, Label: a.Label, Effect: a.Effect})
 		}
 	}
@@ -134,7 +81,6 @@ const (
 	bundleInput    = 8 << 10  // bytes of the activity's input
 	bundleLogLines = 100      // sandbox log lines
 	bundleLogBytes = 12 << 10 // and at most this many bytes of them
-	bundleReads    = time.Minute
 )
 
 // gateDecisionTool is the gate supervisor's answer tool, its action enum
@@ -159,20 +105,20 @@ func gateDecisionTool(p prompts.Prompt, allowed []sessionfacts.SupervisorAction)
 // that tripped runs in this process or has ended. The call is metered and
 // booked to the task like every model call; a failed or refused call and
 // a malformed answer escalate. The bundle is scrubbed whole.
-func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervision) (GateDecision, error) {
+func (r *gates) SuperviseGate(ctx context.Context, taskID string, in gateresults.GateSupervision) (gateresults.GateDecision, error) {
 	defer beatUntilDone(ctx, "gate supervisor")()
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
-		return GateDecision{}, err
+		return gateresults.GateDecision{}, err
 	}
 	workflowID := activity.GetInfo(ctx).WorkflowExecution.ID
-	var d GateDecision
+	var d gateresults.GateDecision
 	late := false
 	switch {
 	case !r.cfg.Gates.Running(workflowID, in.Trip.ActivityID, in.Trip.Attempt):
 		d = attemptEnded
 	case t.Source == kernel.SourceRoll:
-		d = GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "a roll task makes no model call: its gate trip goes to a human",
+		d = gateresults.GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "a roll task makes no model call: its gate trip goes to a human",
 			Recommendation: fmt.Sprintf("look at %s of roll task %s yourself", in.Trip.Activity, t.ID)}
 		if in.Trip.Activity == stepnames.ActivityWaitChecks {
 			d.Diagnosis += "; " + r.rollChecksLine(ctx, t, in)
@@ -180,14 +126,14 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 	default:
 		pinned, err := r.pinned(ctx, in.PolicyVersion)
 		if err != nil {
-			return GateDecision{}, err
+			return gateresults.GateDecision{}, err
 		}
-		readCtx, cancel := context.WithTimeout(ctx, bundleReads)
+		readCtx, cancel := context.WithTimeout(ctx, gateresults.BundleReads)
 		bundle, secrets := r.gateBundle(readCtx, t, workflowID, in, pinned)
 		cancel()
 		system, err := prompts.Build("gate-supervisor", nil)
 		if err != nil {
-			return GateDecision{}, err
+			return gateresults.GateDecision{}, err
 		}
 		answer, _, err := answerWith[GateDecisionAnswer](ctx, r.supervisor, t.ID, r.callModel(t, policy.PurposeGateSupervisor),
 			pinned.Limits.SupervisorTimeout, system, gateDecisionTool(system, bundle.Allowed), Scrubbed(bundle, redact.New(secrets...)))
@@ -196,7 +142,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 		case errors.As(err, &bad):
 			d = invalidDecision(err.Error())
 		case err != nil:
-			d = GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "the gate supervisor could not be asked: " + err.Error(),
+			d = gateresults.GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "the gate supervisor could not be asked: " + err.Error(),
 				Recommendation: fmt.Sprintf("look at %s of task %s yourself", in.Trip.Activity, t.ID)}
 		default:
 			d = checkGateDecision(answer, bundle.Allowed, GateStopAnswers(in.Trip.Activity))
@@ -208,15 +154,15 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 			late = true
 		case d.Action == sessionfacts.ActionWait:
 			r.cfg.Gates.Wait(workflowID, in.Trip.ActivityID, in.Trip.Attempt)
-		case d.Action == ActionRetry:
+		case d.Action == gateresults.ActionRetry:
 			r.cfg.Gates.Retry(workflowID, in.Trip.ActivityID, in.Trip.Attempt)
 		}
 	}
-	detail := d.detail()
+	detail := d.Detail()
 	if late {
 		detail["note"] = "gate ended before the answer"
 	}
-	if err := r.store.ResolveAlert(ctx, in.Trip.AlertID, alerts.AlertGateBound, d.verdict(), "supervisor", detail); err != nil {
+	if err := r.store.ResolveAlert(ctx, in.Trip.AlertID, alerts.AlertGateBound, d.Verdict(), "supervisor", detail); err != nil {
 		log.Printf("task %s: judge alert %d: %v", t.ID, in.Trip.AlertID, err)
 	}
 	detail["activity"], detail["attempt"], detail["alert"] = in.Trip.Activity, in.Trip.Attempt, in.Trip.AlertID
@@ -228,7 +174,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 // the combined status and its jobs by state (green, failed, errored,
 // warning, skipped, waiting for a runner, waiting for a job before it,
 // running), or why they are unreadable, scrubbed.
-func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in GateSupervision) string {
+func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in gateresults.GateSupervision) string {
 	repo, err := kernel.SplitRepo(t.Repository)
 	sha := ""
 	if len(in.Input) > 1 {
@@ -236,7 +182,7 @@ func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in GateSuperv
 	}
 	var cs forge.CombinedStatus
 	if err == nil {
-		ctx, cancel := context.WithTimeout(ctx, bundleReads)
+		ctx, cancel := context.WithTimeout(ctx, gateresults.BundleReads)
 		defer cancel()
 		cs, err = r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
 	}
@@ -276,8 +222,8 @@ func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in GateSuperv
 // as SuperviseGate resolves one whose attempt ended
 // before it looked: the trip's run had ended. An alert resolved already
 // (a retry of this call) stays as it is.
-func (r *gates) DropTrip(ctx context.Context, taskID string, trip GateTrip) error {
-	err := r.store.ResolveAlert(ctx, trip.AlertID, alerts.AlertGateBound, attemptEnded.verdict(), kernel.FactoryDecider, attemptEnded.detail())
+func (r *gates) DropTrip(ctx context.Context, taskID string, trip gateresults.GateTrip) error {
+	err := r.store.ResolveAlert(ctx, trip.AlertID, alerts.AlertGateBound, attemptEnded.Verdict(), kernel.FactoryDecider, attemptEnded.Detail())
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
@@ -286,10 +232,6 @@ func (r *gates) DropTrip(ctx context.Context, taskID string, trip GateTrip) erro
 	}
 	return nil
 }
-
-// ActivityWithdrawQuestion withdraws a question a gate beside the checks
-// asked.
-const ActivityWithdrawQuestion = "WithdrawQuestion"
 
 // WithdrawQuestion withdraws the gate supervisor's ask of reason, put with
 // comment by case caseID while the checks wait ran, for why: the task is in
@@ -315,7 +257,7 @@ func (r *gates) WithdrawQuestion(ctx context.Context, taskID, reason string, com
 // withdraws with it and the inbox settles by. A card that holds another
 // live ask an answer on the card ends still waits on it and stays where
 // it is; a flag beside it holds no card.
-func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said kernel.Moments, c Case) (int64, error) {
+func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said kernel.Moments, c cases.Case) (int64, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -324,7 +266,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 	if err != nil {
 		return 0, err
 	}
-	if t.Status == "waiting-human" && !slices.ContainsFunc(live, func(o Case) bool { return o.ID != c.ID && AnsweredOnCard(o.Kind) }) {
+	if t.Status == "waiting-human" && !slices.ContainsFunc(live, func(o cases.Case) bool { return o.ID != c.ID && cases.AnsweredOnCard(o.Kind) }) {
 		if err := r.store.TransitionTask(ctx, taskID, []string{"waiting-human"}, "in-review"); err != nil {
 			return 0, err
 		}
@@ -334,7 +276,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 	if err != nil {
 		return 0, err
 	}
-	detail := WithdrawnRow(c, why, said)
+	detail := cases.WithdrawnRow(c, why, said)
 	detail["comment"] = comment
 	if id != 0 {
 		detail["withdrawal"] = id
@@ -349,7 +291,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 // by a comment (facesByComment) and posted one. A merge, a plan's ask, a
 // human card whose issue is its face and a case never faced get none. It
 // answers the comment's id, 0 for none.
-func (r *gates) postWithdrawal(ctx context.Context, t kernel.Task, c Case, why string) (int64, error) {
+func (r *gates) postWithdrawal(ctx context.Context, t kernel.Task, c cases.Case, why string) (int64, error) {
 	if !facesByComment(t, c) || c.CommentID == 0 {
 		return 0, nil
 	}
@@ -364,7 +306,7 @@ func (r *gates) postWithdrawal(ctx context.Context, t kernel.Task, c Case, why s
 // gateBundle reads what the supervisor needs for the activity, and the
 // task's git tokens the bundle is scrubbed of; a read that fails puts its
 // error in the bundle instead.
-func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string, in GateSupervision, pinned policy.Document) (GateBundle, []string) {
+func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string, in gateresults.GateSupervision, pinned policy.Document) (GateBundle, []string) {
 	input, _ := json.Marshal(in.Input) // #nosec G104 -- the workflow's decoded arguments re-encode
 	objective := "unreadable: "
 	if brief, err := r.store.CardBrief(ctx, t.ID); err != nil {
@@ -374,7 +316,7 @@ func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string
 	}
 	b := GateBundle{Activity: in.Trip.Activity, Attempt: in.Trip.Attempt, Bound: in.Trip.Bound.String(),
 		Elapsed: time.Since(in.Trip.Started).Round(time.Second).String(), Objective: objective,
-		Input: textutil.Truncate(string(input), bundleInput), Allowed: in.allowed(), Answers: GateAnswerChoices(in.Trip.Activity)}
+		Input: textutil.Truncate(string(input), bundleInput), Allowed: in.Allowed(), Answers: GateAnswerChoices(in.Trip.Activity)}
 	b.Cost = r.costState(ctx, t, 0)
 	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
@@ -496,8 +438,8 @@ func Scrubbed(b GateBundle, s *redact.Scrubber) any {
 }
 
 // invalidDecision is the escalation of an answer that is no decision.
-func invalidDecision(why string) GateDecision {
-	return GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "supervisor answer invalid (" + why + ")",
+func invalidDecision(why string) gateresults.GateDecision {
+	return gateresults.GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "supervisor answer invalid (" + why + ")",
 		Recommendation: "read the bundle on the alert's timeline and decide"}
 }
 
@@ -505,15 +447,15 @@ func invalidDecision(why string) GateDecision {
 // action not allowed on this run any more escalates. A recommended answer
 // the stop's face cannot hold is dropped, and the recommendation stands as
 // words.
-func checkGateDecision(a GateDecisionAnswer, allowed []sessionfacts.SupervisorAction, answers []string) GateDecision {
-	d := GateDecision{Action: sessionfacts.SupervisorAction(a.Action), Diagnosis: a.Diagnosis, Recommendation: a.Recommendation, Answer: a.Answer}
+func checkGateDecision(a GateDecisionAnswer, allowed []sessionfacts.SupervisorAction, answers []string) gateresults.GateDecision {
+	d := gateresults.GateDecision{Action: sessionfacts.SupervisorAction(a.Action), Diagnosis: a.Diagnosis, Recommendation: a.Recommendation, Answer: a.Answer}
 	d.Diagnosis, d.Recommendation = strings.TrimSpace(d.Diagnosis), strings.TrimSpace(d.Recommendation)
 	if d.Action != sessionfacts.ActionEscalate || !slices.Contains(answers, d.Answer) {
 		d.Answer = ""
 	}
 	switch {
 	case !slices.Contains(allowed, d.Action):
-		return GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: fmt.Sprintf("%q is not allowed on this run any more; the supervisor's diagnosis: %s", d.Action, d.Diagnosis),
+		return gateresults.GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: fmt.Sprintf("%q is not allowed on this run any more; the supervisor's diagnosis: %s", d.Action, d.Diagnosis),
 			Recommendation: cmp.Or(d.Recommendation, "decide whether the activity may run on")}
 	}
 	return d

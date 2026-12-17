@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 var followBranchName = regexp.MustCompile(`^factory/follow-litellm-[0-9a-f]{10}$`)
@@ -89,7 +90,7 @@ func TestAPartWhoseCardWaitsIsSkippedAndTheNextPartMoves(t *testing.T) {
 	t.Run("a failure card", func(t *testing.T) {
 		r, card := followFailed(t)
 		res := r.mustRun("cron")
-		want := "part cache (human): docker.io/library/registry: 3@000000000000 to 3@888888888888, pull request #2; part litellm waits for the failure card " + factoryd.ShownName(card)
+		want := "part cache (human): docker.io/library/registry: 3@000000000000 to 3@888888888888, pull request #2; part litellm waits for the failure card " + cases.ShownName(card)
 		if res.Outcome != "reported" || res.Note != want {
 			t.Fatalf("result = %+v, want %q", res, want)
 		}

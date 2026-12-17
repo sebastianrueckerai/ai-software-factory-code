@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -19,7 +21,7 @@ func TestTheSuccessorAnswerContinuesTheCard(t *testing.T) {
 		// takes over
 		h.sessionResults = []factoryd.SessionResult{
 			{Outcome: factoryd.OutcomeCheckinHuman, SessionID: "s1", Reason: "the agent asked the human at its check-in",
-				CheckIn: &factoryd.CheckInOutcome{ReasonKind: "gate", Reason: "the plan does not fit the repo",
+				CheckIn: &gateresults.CheckInOutcome{ReasonKind: "gate", Reason: "the plan does not fit the repo",
 					Findings: []sessionfacts.CheckFinding{{Text: "the plan misses the schema", Source: "agent"}}}},
 		}
 	})
@@ -27,7 +29,7 @@ func TestTheSuccessorAnswerContinuesTheCard(t *testing.T) {
 		h.env.SignalWorkflow(stepnames.SignalCaseResolved, factoryd.TaskSignal{
 			Author: "sebastian", At: h.env.Now(),
 			Case: &factoryd.CaseSignal{CaseID: 701, Rung: 3, By: "sebastian",
-				Res: factoryd.Resolution{Action: factoryd.ActSuccessor, Note: "cut a successor"}},
+				Res: cases.Resolution{Action: cases.ActSuccessor, Note: "cut a successor"}},
 		})
 	}, 30*time.Minute)
 	if final := h.run(); final != "closed" {

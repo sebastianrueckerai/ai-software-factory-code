@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // A case opens once on its key: the same key again reads the standing case,
@@ -16,14 +16,14 @@ func TestACaseOpensOnceOnItsKey(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
 	w.task("t-cap", "waiting-agent")
-	capped := factoryd.Case{TaskID: "t-cap", Repository: demoRepo, Kind: casekinds.CaseSessionCap,
+	capped := cases.Case{TaskID: "t-cap", Repository: demoRepo, Kind: casekinds.CaseSessionCap,
 		StateKey: "session cap", Problem: "the session cap stopped the card", Facts: map[string]any{"session": "s-1"},
-		Money: &factoryd.CaseMoney{Kind: "session", BudgetEUR: 2.5, SpentEUR: 2.5}}
+		Money: &cases.CaseMoney{Kind: "session", BudgetEUR: 2.5, SpentEUR: 2.5}}
 	a, opened, err := w.pg.OpenCase(ctx, capped)
 	if err != nil || !opened || a.ID == 0 {
 		t.Fatalf("OpenCase = %d, %v, %v; want a new case", a.ID, opened, err)
 	}
-	if a.Status != factoryd.CaseOpen || a.OwnerRung != 0 || a.OpenedAt.IsZero() {
+	if a.Status != cases.CaseOpen || a.OwnerRung != 0 || a.OpenedAt.IsZero() {
 		t.Fatalf("the new case %+v, want it open at rung 0 with its opening time", a)
 	}
 	again := capped
@@ -33,14 +33,14 @@ func TestACaseOpensOnceOnItsKey(t *testing.T) {
 		t.Fatalf("OpenCase again = %d, %v, %v; want the standing case %d unchanged", got.ID, opened, err, a.ID)
 	}
 	// a key with a different kind is another case
-	other, opened, err := w.pg.OpenCase(ctx, factoryd.Case{TaskID: "t-cap", Repository: demoRepo,
+	other, opened, err := w.pg.OpenCase(ctx, cases.Case{TaskID: "t-cap", Repository: demoRepo,
 		Kind: casekinds.CaseGateStop, StateKey: "session cap", Problem: "the gate stopped the card"})
 	if err != nil || !opened || other.ID == a.ID {
 		t.Fatalf("OpenCase of another kind = %d, %v, %v; want a second case", other.ID, opened, err)
 	}
 	// the race: two trips on a new key open one case between them
-	racing := factoryd.Case{TaskID: "t-cap", Repository: demoRepo, Kind: casekinds.CaseSessionCap, StateKey: "raced", Problem: "the same stop"}
-	var raced [2]factoryd.Case
+	racing := cases.Case{TaskID: "t-cap", Repository: demoRepo, Kind: casekinds.CaseSessionCap, StateKey: "raced", Problem: "the same stop"}
+	var raced [2]cases.Case
 	var opens [2]bool
 	var wg sync.WaitGroup
 	for i := range raced {
@@ -63,7 +63,7 @@ func TestACaseOpensOnceOnItsKey(t *testing.T) {
 }
 
 // openCases are the card's live cases.
-func (w *world) openCases(taskID string) []factoryd.Case {
+func (w *world) openCases(taskID string) []cases.Case {
 	w.t.Helper()
 	cs, err := w.pg.OpenCasesOf(w.t.Context(), taskID)
 	if err != nil {
@@ -73,7 +73,7 @@ func (w *world) openCases(taskID string) []factoryd.Case {
 }
 
 // caseByID is the live case id.
-func (w *world) caseByID(id int64) factoryd.Case {
+func (w *world) caseByID(id int64) cases.Case {
 	w.t.Helper()
 	c, err := w.pg.CaseByID(w.t.Context(), id)
 	if err != nil {
@@ -90,15 +90,15 @@ func TestACardGetsItsRung1LimitAndNotOneMore(t *testing.T) {
 	const limit = 3
 	w.task("t-r1", "running")
 	first := w.openCase(casekinds.CaseOther, "t-r1", "the first stop")
-	second, _, err := w.pg.OpenCase(ctx, factoryd.Case{TaskID: "t-r1", Repository: demoRepo, Kind: casekinds.CaseGateStop, StateKey: "gate", Problem: "the second stop"})
+	second, _, err := w.pg.OpenCase(ctx, cases.Case{TaskID: "t-r1", Repository: demoRepo, Kind: casekinds.CaseGateStop, StateKey: "gate", Problem: "the second stop"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	due := time.Now().Add(time.Hour)
-	step := func(c factoryd.Case) factoryd.CaseStep {
-		return factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepInProgress, DueAt: &due}
+	step := func(c cases.Case) cases.CaseStep {
+		return cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due}
 	}
-	for _, c := range []factoryd.Case{first, second} {
+	for _, c := range []cases.Case{first, second} {
 		if id, atLimit, err := w.pg.StartRung1Step(ctx, "t-r1", limit, step(c)); err != nil || atLimit || id == 0 {
 			t.Fatalf("step %d of %d = %d, %v, %v; want it written", c.ID, limit, id, atLimit, err)
 		}
@@ -131,7 +131,7 @@ func TestACardGetsItsRung1LimitAndNotOneMore(t *testing.T) {
 		t.Fatalf("the race wrote %d steps and refused %d, want 1 and %d", got, refused, racers-1)
 	}
 	rung1 := 0
-	for _, c := range []factoryd.Case{first, second} {
+	for _, c := range []cases.Case{first, second} {
 		for _, s := range w.steps(c.ID) {
 			if s.Rung == 1 {
 				rung1++

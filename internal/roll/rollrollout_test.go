@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -55,9 +55,9 @@ func (w *rtWorld) rtMergedRoll() (task string, pr int64, ref string) {
 	return task, pr, rtRegistry + "factory-gateway@" + next["factory-gateway"].digest("factory-gateway")
 }
 
-func (w *rtWorld) awaitRollout(task string, pr int64, bound time.Duration) (factoryd.RolloutResult, error) {
+func (w *rtWorld) awaitRollout(task string, pr int64, bound time.Duration) (cases.RolloutResult, error) {
 	w.t.Helper()
-	var res factoryd.RolloutResult
+	var res cases.RolloutResult
 	err := rtActivity(w.t, w.rtRunnerOf("", nil, nil), stepnames.ActivityAwaitRollout, &res, task, pr, bound)
 	return res, err
 }

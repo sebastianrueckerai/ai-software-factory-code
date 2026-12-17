@@ -23,6 +23,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"golang.org/x/net/html"
 )
@@ -160,7 +162,7 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 // galleryScene is an empty moment of the code project: no card, and no
 // case a fake would make up for a waiting card.
 func galleryScene() labScene {
-	return labScene{spend: 61.40, chatSpend: 3.85, objects: map[string]string{}, cases: map[string][]factoryd.Case{}, asks: map[int64]factoryd.CaseAsk{},
+	return labScene{spend: 61.40, chatSpend: 3.85, objects: map[string]string{}, cases: map[string][]cases.Case{}, asks: map[int64]cases.CaseAsk{},
 		plans: map[string][]plans.PlanRevision{}, questions: map[string][]plans.PlanQuestion{}}
 }
 
@@ -256,7 +258,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 				c := *fixture(facefixtures.GroupFlag, flag).Case
 				c.ID, c.TaskID = fx.Case.ID+int64(i+1), fx.Task.ID
 				s.cases[fx.Task.ID] = append(s.cases[fx.Task.ID], c)
-				s.asks[c.ID] = factoryd.CaseAsk{At: c.OpenedAt, Detail: maps.Clone(c.Facts)}
+				s.asks[c.ID] = cases.CaseAsk{At: c.OpenedAt, Detail: maps.Clone(c.Facts)}
 			}
 			return r.seedScene(s)
 		}},
@@ -288,7 +290,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			}
 			k := *fx.Case
 			k.Facts, k.Problem, k.StateKey = opened.Facts, opened.Problem, opened.StateKey
-			fx.Case, fx.Ask = &k, &factoryd.CaseAsk{At: fx.Ask.At, Detail: row}
+			fx.Case, fx.Ask = &k, &cases.CaseAsk{At: fx.Ask.At, Detail: row}
 			return r.seedScene(fixtureScene(fx, all))
 		}},
 		{galleryBoard, "queued at the month cap", plain(kernel.Task{ID: facefixtures.TaskID(2405), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
@@ -300,11 +302,11 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			s := galleryScene()
 			head := kernel.Task{ID: facefixtures.TaskID(2406), Kind: "agent", Status: "in-review", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 				IssueNumber: 2406, Source: kernel.SourceWebhook, Author: "alice", CreatedAt: now.Add(-6 * time.Hour), PRNumber: 2416,
-				Gate: factoryd.GateMergeQueue, GateSince: new(now.Add(-2 * time.Hour)),
+				Gate: gateresults.GateMergeQueue, GateSince: new(now.Add(-2 * time.Hour)),
 				Objective: "Settle every acceptance claim\n\nEach claim of the plan's acceptance card runs once."}
 			behind := kernel.Task{ID: facefixtures.TaskID(2407), Kind: "agent", Status: "in-review", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 				IssueNumber: 2407, Source: kernel.SourceWebhook, Author: "alice", CreatedAt: now.Add(-4 * time.Hour), PRNumber: 2417,
-				Gate: factoryd.GateMergeQueue, GateSince: new(now.Add(-time.Hour)),
+				Gate: gateresults.GateMergeQueue, GateSince: new(now.Add(-time.Hour)),
 				Objective: "Narrow the close refusal\n\nThe refusal names the card's state."}
 			s.drawer, s.tasks = behind.ID, []factoryd.BoardTask{{Task: head, QueueAhead: 0}, {Task: behind, QueueAhead: 2, MergeBehind: head.IssueNumber}}
 			r.seedScene(s)
@@ -315,7 +317,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			// the one the spec gives it (the captured one names a branch)
 			fx := fixture(facefixtures.GroupCard, "workflow-files card")
 			s := fixtureScene(fx, all)
-			s.tasks[slices.IndexFunc(s.tasks, func(b factoryd.BoardTask) bool { return b.ID == fx.Task.ID })].Dependencies = []factoryd.DepFact{{TaskID: facefixtures.TaskID(2100), Issue: 2100, Status: "queued"}}
+			s.tasks[slices.IndexFunc(s.tasks, func(b factoryd.BoardTask) bool { return b.ID == fx.Task.ID })].Dependencies = []cases.DepFact{{TaskID: facefixtures.TaskID(2100), Issue: 2100, Status: "queued"}}
 			s.tasks = append(s.tasks, factoryd.BoardTask{Task: kernel.Task{ID: facefixtures.TaskID(2100), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 				Repository: facefixtures.Repository, IssueNumber: 2100, Source: kernel.SourcePlan, Author: "controller", CreatedAt: now.Add(-2 * time.Hour),
 				Objective: "Narrow the close refusal to plans that hold criteria\n\nThe close refusal applies only to plans that hold criteria.",

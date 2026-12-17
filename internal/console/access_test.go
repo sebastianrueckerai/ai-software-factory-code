@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // The access table guards every route and every write tool. Each refuses a human who
@@ -266,7 +267,7 @@ func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
 	merge := r.ownCase(t, "t-m", casekinds.CaseMergeApproval)
 	gate := seatAsk(t, r, "t-g", casekinds.CaseGateStop,
-		roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = casekinds.CaseGateStop, "review", 1 }))
+		roomyFacts(func(f *cases.CaseFacts) { f.Kind, f.Gate, f.Attempts = casekinds.CaseGateStop, "review", 1 }))
 	r.fg.user, r.repoWriters["sf/code"] = "alice", []string{"sebastian", "alice"}
 	r.forgetWriters()
 	ck, s := r.loggedIn(t)
@@ -280,12 +281,12 @@ func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 		id   string
 		form url.Values
 	}{
-		{"t-m", url.Values{"case_id": {strconv.FormatInt(merge.ID, 10)}, "action": {factoryd.ActApproveMerge}}},
-		{"t-f", url.Values{"action": {factoryd.ActRetry}}},
-		{"t-run", url.Values{"action": {factoryd.ActReplan}, "replan.note": {"cut it smaller"}}},
-		{"t-run", url.Values{"action": {factoryd.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
-		{"t-g", url.Values{"case_id": {strconv.FormatInt(gate.ID, 10)}, "action": {factoryd.ActReplan}, "replan.note": {"cut it smaller"}}},
-		{"t-g", url.Values{"case_id": {strconv.FormatInt(gate.ID, 10)}, "action": {factoryd.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
+		{"t-m", url.Values{"case_id": {strconv.FormatInt(merge.ID, 10)}, "action": {cases.ActApproveMerge}}},
+		{"t-f", url.Values{"action": {cases.ActRetry}}},
+		{"t-run", url.Values{"action": {cases.ActReplan}, "replan.note": {"cut it smaller"}}},
+		{"t-run", url.Values{"action": {cases.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
+		{"t-g", url.Values{"case_id": {strconv.FormatInt(gate.ID, 10)}, "action": {cases.ActReplan}, "replan.note": {"cut it smaller"}}},
+		{"t-g", url.Values{"case_id": {strconv.FormatInt(gate.ID, 10)}, "action": {cases.ActExtend}, "extend.sessions": {"1"}, "extend.money": {"yes"}}},
 	} {
 		tc.form.Set("csrf", s.csrf)
 		if rec := r.do(post("/tasks/"+tc.id+"/resolve", tc.form), ck); rec.Code != http.StatusForbidden {

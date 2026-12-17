@@ -33,6 +33,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const accProjectName = "ai-software-factory-" + "code"
@@ -91,7 +93,7 @@ func NewAcceptanceRig(t *testing.T, steer bool) (*AcceptanceRig, string) {
 		{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", IssueNumber: 5, BudgetEUR: 3, Source: "api",
 			Objective: "Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n"},
-		{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect, Source: "api",
+		{ID: "t-r", Kind: "agent", Status: "running", Gate: gateresults.GateSession, Track: policy.TrackDirect, Source: "api",
 			Process: "maintenance", Repository: "sf/code", IssueNumber: 11, PRNumber: 9, BudgetEUR: 3, Objective: "Speed up the board."},
 		{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, BudgetEUR: 3, Source: "api",
 			Track: policy.TrackDirect, Objective: "Use a replica?"},
@@ -197,11 +199,11 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 		return "", factoryd.ErrNoStep("the acceptance rig holds no card step")
 	}
 	cfg.BoardDigest = func(context.Context, string) (factoryd.BoardDigest, error) { return factoryd.BoardDigest{}, nil }
-	ownCases := func(ctx context.Context, taskID string) ([]factoryd.Case, error) {
+	ownCases := func(ctx context.Context, taskID string) ([]cases.Case, error) {
 		if k, ok, err := tasks.Task(ctx, taskID); err != nil || !ok || k.Status != "waiting-human" {
 			return nil, err
 		}
-		return []factoryd.Case{{ID: 1, TaskID: taskID, Kind: casekinds.CaseOther, Status: factoryd.CaseAtHuman}}, nil
+		return []cases.Case{{ID: 1, TaskID: taskID, Kind: casekinds.CaseOther, Status: cases.CaseAtHuman}}, nil
 	}
 	cfg.OpenCasesOf = ownCases
 	// the desk holds every card's cases as OpenCasesOf reads them — a
@@ -211,29 +213,29 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 	// human
 	cfg.CaseDesk = func(ctx context.Context, repository string) (factoryd.CaseDesk, error) {
 		boards, err := tasks.BoardTasks(ctx, repository)
-		d := factoryd.CaseDesk{Asks: map[int64]factoryd.CaseAsk{}}
+		d := factoryd.CaseDesk{Asks: map[int64]cases.CaseAsk{}}
 		for _, bt := range boards {
 			open, _ := cfg.OpenCasesOf(ctx, bt.ID)
 			for _, k := range open {
 				d.Cases = append(d.Cases, k)
 				if factoryd.AnswersByOffers(k) {
-					face := factoryd.FaceOf(k, factoryd.Facts{CaseFacts: factoryd.FactsOf(k), Card: bt.Task})
-					d.Asks[k.ID] = factoryd.CaseAsk{Detail: factoryd.FaceKeys(face)}
+					face := factoryd.FaceOf(k, cases.Facts{CaseFacts: cases.FactsOf(k), Card: bt.Task})
+					d.Asks[k.ID] = cases.CaseAsk{Detail: factoryd.FaceKeys(face)}
 				}
 			}
 		}
 		return d, err
 	}
-	cfg.CaseSteps = func(context.Context, int64) ([]factoryd.CaseStep, error) { return nil, nil }
-	cfg.CaseByID = func(_ context.Context, id int64) (factoryd.Case, error) {
-		return factoryd.Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
+	cfg.CaseSteps = func(context.Context, int64) ([]cases.CaseStep, error) { return nil, nil }
+	cfg.CaseByID = func(_ context.Context, id int64) (cases.Case, error) {
+		return cases.Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 	}
-	cfg.NewestAskCase = func(context.Context, string) (factoryd.Case, error) { return factoryd.Case{}, nil }
+	cfg.NewestAskCase = func(context.Context, string) (cases.Case, error) { return cases.Case{}, nil }
 	cfg.Act = func(context.Context, factoryd.ActInput) (factoryd.ActResult, error) {
 		return factoryd.ActResult{}, factoryd.ErrActRefused("this rig answers no case")
 	}
 	cfg.PoolDrawn = func(context.Context, string, time.Time) (policy.Draw, error) { return policy.Draw{}, nil }
-	cfg.RoomFacts = func(context.Context, kernel.Task) (factoryd.CaseFacts, error) { return factoryd.CaseFacts{}, nil }
+	cfg.RoomFacts = func(context.Context, kernel.Task) (cases.CaseFacts, error) { return cases.CaseFacts{}, nil }
 	// the rigs keep no review or audit rows: every approval passes the gate
 	cfg.CheckMerge = func(context.Context, string, int64, string) error { return nil }
 	// the rest of the seams New requires: a rig that drives one wires its own

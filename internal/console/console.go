@@ -32,6 +32,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -109,7 +111,7 @@ type Tasks interface {
 	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 	// PlanProofs are plan task id's blind proofs, every round's, in idx
 	// order; a round's rows carry its number.
-	PlanProofs(ctx context.Context, id string) ([]factoryd.PlanProof, error)
+	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
 	// PlanCards are the cards plan task plan filed.
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	// PlanDelivered says whether every card plan filed is delivered —
@@ -122,7 +124,7 @@ type Tasks interface {
 	PlanClosed(ctx context.Context, plan string) (at time.Time, closed bool, err error)
 	// CriteriaVerdicts are task's criteria verdict rows (the spec-intake
 	// concept, pieces 7 and 8), every source's, in criterion order.
-	CriteriaVerdicts(ctx context.Context, taskID string) ([]factoryd.CriterionVerdict, error)
+	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
 	// Dependencies are the tasks task id depends on, those not done
 	// first; Dependents those that depend on it.
 	Dependencies(ctx context.Context, id string) ([]plans.Dependency, error)
@@ -356,7 +358,7 @@ type Config struct {
 	// (factoryd's Runner.RoomFacts): its record's, its agent-time cap, the
 	// floor of its next session and the project's money left this month.
 	// New refuses a Config without it.
-	RoomFacts func(ctx context.Context, t kernel.Task) (factoryd.CaseFacts, error)
+	RoomFacts func(ctx context.Context, t kernel.Task) (cases.CaseFacts, error)
 	// InfraRepo is the infra repository (owner/name), where the new-project
 	// button files its pull request; InfraToken reads its pull requests
 	// (factoryd's forgejo-config token).
@@ -425,8 +427,8 @@ type Config struct {
 	// CaseSteps a case's steps, oldest first (factoryd's PGStore): the
 	// drawer's fold of the card's life lists its open cases' steps. New
 	// refuses a Config without either.
-	OpenCasesOf func(ctx context.Context, taskID string) ([]factoryd.Case, error)
-	CaseSteps   func(ctx context.Context, caseID int64) ([]factoryd.CaseStep, error)
+	OpenCasesOf func(ctx context.Context, taskID string) ([]cases.Case, error)
+	CaseSteps   func(ctx context.Context, caseID int64) ([]cases.CaseStep, error)
 	// CaseDesk is a repository's live cases with their steps, newest asks
 	// and last answers (factoryd's PGStore): Needs you shows each card
 	// that holds a case at the human as one row. New refuses a Config
@@ -435,12 +437,12 @@ type Config struct {
 	// CaseByID is case id, factoryd.ErrNotFound for none (factoryd's
 	// PGStore): an answer naming no live case of its card says what the
 	// number is. New refuses a Config without it.
-	CaseByID func(ctx context.Context, id int64) (factoryd.Case, error)
+	CaseByID func(ctx context.Context, id int64) (cases.Case, error)
 	// NewestAskCase is the case an answer on a card ends: its newest live
 	// case, those whose own door answers them (a merge, a plan question)
 	// aside, the zero Case for none (factoryd's PGStore). New refuses a
 	// Config without it.
-	NewestAskCase func(ctx context.Context, taskID string) (factoryd.Case, error)
+	NewestAskCase func(ctx context.Context, taskID string) (cases.Case, error)
 	// GateReserve is the policy's gate reserve in force, which a session's
 	// ceiling holds out of a card's budget; nil reads none.
 	GateReserve func() float64
@@ -463,7 +465,7 @@ type Config struct {
 	// choices on the inbox's poke, about card about ("" for none), and
 	// answers its issue (factoryd's EscalateToHumanWith); nil: the
 	// escalate tool says the factory files none.
-	Escalate func(ctx context.Context, repository string, question factoryd.HumanQuestion, by, about string) (int64, error)
+	Escalate func(ctx context.Context, repository string, question cases.HumanQuestion, by, about string) (int64, error)
 	// AttachAnalysis records what the chat agent found about card taskID's
 	// open ask on the card, e its analysis_attached row with the findings
 	// added (factoryd.PGStore.AttachAnalysis); nil: the
@@ -478,13 +480,13 @@ type Config struct {
 	OpenWakeReply      func(ctx context.Context, taskID, key, text string) (int64, error)
 	ReadWakeReply      func(ctx context.Context, caseID int64, outcome, found string, args map[string]any) (bool, error)
 	WakeReplyRead      func(ctx context.Context, caseID int64) (int, error)
-	WakeReplyFirstRead func(ctx context.Context, caseID int64) (factoryd.CaseStep, error)
+	WakeReplyFirstRead func(ctx context.Context, caseID int64) (cases.CaseStep, error)
 	// HandUpRung2 ends rung 2's step on a case of card taskID (caseID, or
 	// with 0 the card's open case rung 2 holds) handed up with found, the
 	// recommendation and the turn's reads, and faces the human
 	// (factoryd.Runner.HandUpRung2); handled is the case handed up, 0 when
 	// rung 2 holds no such case. Nil: an analysis only records itself in the ask.
-	HandUpRung2 func(ctx context.Context, taskID string, caseID int64, found string, rec factoryd.RungTwoRecommendation, reads []factoryd.CaseRead) (handled int64, err error)
+	HandUpRung2 func(ctx context.Context, taskID string, caseID int64, found string, rec factoryd.RungTwoRecommendation, reads []cases.CaseRead) (handled int64, err error)
 	// RefusedRung2 hands up at once each of cases, the cases a thread's
 	// wakes named, whose rung 2 turn the model refused for good with detail,
 	// a refusal a later call would not pass (factoryd.Runner.RefusedRung2).

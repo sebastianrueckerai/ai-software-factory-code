@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const mfBound = 2 * time.Hour
@@ -47,7 +47,7 @@ func TestACardInItsMergeOrMergedFilesNoRevert(t *testing.T) {
 		name string
 		fix  kernel.Task
 	}{
-		{"in its merge gate", kernel.Task{Status: "in-review", Gate: factoryd.GateMerge}},
+		{"in its merge gate", kernel.Task{Status: "in-review", Gate: gateresults.GateMerge}},
 		{"merged", kernel.Task{Status: "merged", MergeCommit: mfC3}},
 		{"a human card of a re-run", kernel.Task{Source: kernel.SourceRerun, Kind: "human", Track: "", Status: "waiting-human"}},
 	} {

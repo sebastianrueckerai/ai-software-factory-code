@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // cardLife answers GET /tasks/{id}/digest to whoever may read the card's
@@ -26,7 +27,7 @@ func (c *Console) cardLife(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The card's life could not be read. Open the fold again.", http.StatusInternalServerError)
 		return
 	}
-	cases, err := c.cfg.OpenCasesOf(ctx, id)
+	openCases, err := c.cfg.OpenCasesOf(ctx, id)
 	if err != nil {
 		log.Printf("console: the open cases of %s: %v", id, err)
 		http.Error(w, "The card's open asks could not be read. Open the fold again.", http.StatusInternalServerError)
@@ -44,14 +45,14 @@ func (c *Console) cardLife(w http.ResponseWriter, r *http.Request) {
 		Steps []step
 	}
 	var open []openAsk
-	for _, k := range cases {
+	for _, k := range openCases {
 		steps, err := c.cfg.CaseSteps(ctx, k.ID)
 		if err != nil {
 			log.Printf("console: the steps of case %d: %v", k.ID, err)
 			http.Error(w, "The card's open asks could not be read. Open the fold again.", http.StatusInternalServerError)
 			return
 		}
-		a := openAsk{Ask: factoryd.FaceOf(k, factoryd.Facts{CaseFacts: factoryd.FactsOf(k), Card: t, Case: k}).Ask}
+		a := openAsk{Ask: factoryd.FaceOf(k, cases.Facts{CaseFacts: cases.FactsOf(k), Card: t, Case: k}).Ask}
 		for _, s := range steps {
 			lead, found := factoryd.StepWords(s)
 			a.Steps = append(a.Steps, step{lead, found})

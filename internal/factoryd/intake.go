@@ -31,6 +31,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -439,12 +441,12 @@ var reproChainOperators = []string{"&&", "||", ";"}
 // command breaks the sandbox rule for reason: no agent card is filed on
 // it, and its poster files it again with a command that keeps the rule.
 // Its why names the issue, unless a face could then not show it.
-func ReproQuestion(title, poster, reason string) HumanQuestion {
+func ReproQuestion(title, poster, reason string) cases.HumanQuestion {
 	why := fmt.Sprintf("The reproduction command %s wrote for \u201c%s\u201d breaks the sandbox rule, so no agent works on the issue", poster, textutil.OneLine(title))
 	if whyOf(why) == "" {
 		why = "The reproduction command " + poster + " wrote breaks the sandbox rule, so no agent works on the issue"
 	}
-	return HumanQuestion{
+	return cases.HumanQuestion{
 		Ask:      "Write the reproduction command so the sandbox can run it, then file the issue again",
 		Why:      why,
 		Happened: "The command " + reason + ".",
@@ -471,8 +473,8 @@ func workflowOnly(paths []string) bool {
 // WorkflowQuestion is the person's card of a card whose files all sit
 // under a workflow directory: the factory's push rule refuses them, so a
 // human does the work its title names and its brief lists.
-func WorkflowQuestion(title string) HumanQuestion {
-	return HumanQuestion{
+func WorkflowQuestion(title string) cases.HumanQuestion {
+	return cases.HumanQuestion{
 		Ask:     textutil.OneLine(title),
 		Why:     "The factory's push rule keeps agents out of workflow files, so a human does this card",
 		Choices: HumanWorkChoices(false),
@@ -482,13 +484,13 @@ func WorkflowQuestion(title string) HumanQuestion {
 // PlanHumanAsk is the ask of plan's work card for a human, titled title: a
 // workflow files card the plan waits for, which the human may hand back
 // to its planner.
-func PlanHumanAsk(plan kernel.Task, title string) HumanAsk {
+func PlanHumanAsk(plan kernel.Task, title string) cases.HumanAsk {
 	q := WorkflowQuestion(title)
 	q.Why = fmt.Sprintf("The factory's push rule keeps agents out of workflow files, so a human does this card, and plan #%d waits for it", plan.IssueNumber)
 	q.Waits = "The plan waits for it."
 	q.Check = "The factory does not check this. The card closes, and the plan goes on."
-	q.Choices = Choices(ActClose+"/"+variantDone, ActHandBack, KeyPark)
-	return HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlan, Via: kernel.ViaFactoryd, Facts: map[string]any{"plan": plan.ID}}
+	q.Choices = cases.Choices(cases.ActClose+"/"+cases.VariantDone, cases.ActHandBack, cases.KeyPark)
+	return cases.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlan, Via: kernel.ViaFactoryd, Facts: map[string]any{"plan": plan.ID}}
 }
 
 // splitReproSegments cuts a reproduction command at its chain operators
@@ -995,7 +997,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	var created error
 	if task.Kind == "human" {
 		var filed kernel.Task
-		filed, _, created = in.Store.CreateHumanCard(ctx, task, HumanAsk{Q: ask, By: "factoryd", Asker: kernel.SourceWebhook, Via: kernel.ViaFactoryd})
+		filed, _, created = in.Store.CreateHumanCard(ctx, task, cases.HumanAsk{Q: ask, By: "factoryd", Asker: kernel.SourceWebhook, Via: kernel.ViaFactoryd})
 		task.Status = filed.Status
 	} else {
 		created = in.Store.CreateTask(ctx, task)
@@ -1052,7 +1054,7 @@ func (in *Intake) humanLaneWithoutAgents(ctx context.Context, t kernel.Task) (mo
 	title, body, _ := strings.Cut(t.Objective, "\n\n")
 	q := MovedQuestion(title, body, poster)
 	t.Kind = "human"
-	if t, moved, err = in.Store.CreateHumanCard(ctx, t, HumanAsk{Q: q, By: "factoryd", Asker: t.Source, Via: kernel.ViaFactoryd}); err != nil || !moved {
+	if t, moved, err = in.Store.CreateHumanCard(ctx, t, cases.HumanAsk{Q: q, By: "factoryd", Asker: t.Source, Via: kernel.ViaFactoryd}); err != nil || !moved {
 		return moved, err
 	}
 	log.Printf("intake: task %s: project %s is on agents none: queued task moved to the human lane", t.ID, p.Name)
@@ -1102,8 +1104,8 @@ func FileTask(ctx context.Context, store interface {
 // A card of t's id that stands already refuses the filing by name, and the
 // issue filed or taken on for it is closed with a comment naming that card.
 // The card takes the ask's moments its objective names.
-func FileHumanCard(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task, ask HumanAsk) (kernel.Task, forge.IssueRef, error) {
-	t.Kind, t.Status = "human", HumanCardStatus(t.Source)
+func FileHumanCard(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task, ask cases.HumanAsk) (kernel.Task, forge.IssueRef, error) {
+	t.Kind, t.Status = "human", cases.HumanCardStatus(t.Source)
 	for _, m := range ask.Q.Moments {
 		t.Moments.Say(m.At, m.Layout)
 	}
@@ -1114,7 +1116,7 @@ func FileHumanCard(ctx context.Context, store HumanCardStore, forgejo *forge.For
 		t.Repository, ask.Labels = repo.String(), labels
 		got, created, err := store.CreateHumanCard(ctx, t, ask)
 		if err == nil && !created {
-			err = fmt.Errorf("card %s stands already (%s), so this second filing of it is refused: its case asks", cardName(got), got.Status)
+			err = fmt.Errorf("card %s stands already (%s), so this second filing of it is refused: its case asks", cases.CardLogName(got), got.Status)
 		}
 		return got, forge.IssueRef{}, err
 	}
@@ -1273,7 +1275,7 @@ func FileAgentTask(ctx context.Context, store interface {
 // refusal, why factoryd did not merge it itself ("" where it never does).
 func FileFactoryPRTask(ctx context.Context, store interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 }, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, budget policy.Budget, p kernel.Project, b brief.Text, labels []string, t kernel.Task, prNumber int64, refusal string) (kernel.Task, forge.IssueRef, error) {
 	if prNumber == 0 {
@@ -1423,7 +1425,7 @@ func closeCounts(ctx context.Context, store interface {
 	switch {
 	case err != nil:
 		return false, err
-	case BotCloseRecorded(events, t):
+	case cases.BotCloseRecorded(events, t):
 		return true, nil
 	}
 	log.Printf("issue #%d on %s closed by %s, which factoryd did not record as its own: task %s left as it is", t.IssueNumber, t.Repository, closer, t.ID)
@@ -1470,7 +1472,7 @@ func (in *Intake) decide(ctx context.Context, taskID, kind, author string, numbe
 // stores why (endClosed). A SigNoz alert's gets its verdict from the
 // close: noise when the issue carries LabelNoise, else real.
 func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why, closer string, settle *kernel.Event) error {
-	if !slices.Contains(HumanCardWaits, t.Status) {
+	if !slices.Contains(cases.HumanCardWaits, t.Status) {
 		return nil
 	}
 	if t.Source == kernel.SourceAlert {
@@ -1494,9 +1496,9 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 	}
 	var err error
 	if final == "closed" {
-		err = endClosed(ctx, in.Store, t.ID, HumanCardWaits, why, closer, in.BotUser)
+		err = endClosed(ctx, in.Store, t.ID, cases.HumanCardWaits, why, closer, in.BotUser)
 	} else {
-		err = in.Store.TransitionTask(ctx, t.ID, HumanCardWaits, final)
+		err = in.Store.TransitionTask(ctx, t.ID, cases.HumanCardWaits, final)
 	}
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
@@ -1545,7 +1547,7 @@ func (in *Intake) WithdrawPRCard(ctx context.Context, t kernel.Task, pr int64, w
 	}
 	detail := map[string]any{"reason": reason}
 	if c.ID != 0 {
-		detail = WithdrawnRow(c, reason, nil)
+		detail = cases.WithdrawnRow(c, reason, nil)
 	}
 	if t.Status == "waiting-agent" {
 		detail["held"] = true
@@ -1559,7 +1561,7 @@ func (in *Intake) WithdrawPRCard(ctx context.Context, t kernel.Task, pr int64, w
 // missing): a close that fails leaves the card waiting, and a redelivery
 // or the heal pass ends it again.
 func (in *Intake) endPRCard(ctx context.Context, t kernel.Task, final, why string, settle *kernel.Event) error {
-	if !slices.Contains(HumanCardWaits, t.Status) {
+	if !slices.Contains(cases.HumanCardWaits, t.Status) {
 		return nil
 	}
 	if err := CloseIssueAsFactory(ctx, in.Store, in.Forgejo, t, textutil.Capitalize(why)+". This card ends with it."); err != nil {
@@ -1680,14 +1682,14 @@ func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) 
 	if err := in.Store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: withdraw the merge approval on a moved head: %v", taskID, err)
 	}
-	in.Timeline.RecordEvent(ctx, taskID, stepMergeMovedHead, map[string]any{"pr": p.PullRequest.Index, "head": p.PullRequest.Head.SHA, "note": note})
+	in.Timeline.RecordEvent(ctx, taskID, cases.StepMergeMovedHead, map[string]any{"pr": p.PullRequest.Index, "head": p.PullRequest.Head.SHA, "note": note})
 }
 
 // humanMerged records the event pull_request_merged of task taskID's pull
 // request pr merged in Forgejo by by at head; factory-merge's merges are
 // Merge's.
 func (in *Intake) humanMerged(ctx context.Context, taskID, by string, pr int64, head string) {
-	if by != MergeUser {
+	if by != gateresults.MergeUser {
 		in.Timeline.RecordEvent(ctx, taskID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": by, "head": head})
 	}
 }
@@ -2254,7 +2256,7 @@ func (in *Intake) refusalText(r *Refusal) string {
 	}
 	holder := fmt.Sprintf("#%d", r.HolderIssue)
 	state := strings.ReplaceAll(r.Status, "-", " ")
-	line := fmt.Sprintf("Add this line to the card block of this issue's description. A comment does not count.\n\n%s", fenced(fmt.Sprintf("refile_of: %d", r.HolderIssue)))
+	line := fmt.Sprintf("Add this line to the card block of this issue's description. A comment does not count.\n\n%s", gateresults.Fenced(fmt.Sprintf("refile_of: %d", r.HolderIssue)))
 	var text string
 	switch RoadmapHold(r.Status) {
 	case "open":
@@ -2274,10 +2276,10 @@ func (in *Intake) refusalText(r *Refusal) string {
 // t's source. number is the issue's, filed or taken on (FileHumanCard), 0
 // for a card that waits for its face. The card records card_created and
 // its ask on tl, decider its poke's decider line ("" for none).
-func FileHumanTask(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, tl *Timeline, repo kernel.Repo, q HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
+func FileHumanTask(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, tl *Timeline, repo kernel.Repo, q cases.HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
 	b := HumanCardText(q, "", false)
 	t.Objective = alerts.IssueObjective(b.Title, b.Body)
-	ask := HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: kernel.ViaFactoryd, Decider: decider}
+	ask := cases.HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: kernel.ViaFactoryd, Decider: decider}
 	t, ref, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, ask)
 	if err != nil {
 		return kernel.Task{}, 0, err

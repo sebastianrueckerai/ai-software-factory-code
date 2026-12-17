@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	tlog "go.temporal.io/sdk/log"
@@ -470,7 +471,7 @@ func TestWallClockStopShipsTheWork(t *testing.T) {
 				t.Fatal(err)
 			}
 			askFace := func(contains string) bool {
-				return slices.ContainsFunc(cardCases, func(c factoryd.Case) bool {
+				return slices.ContainsFunc(cardCases, func(c cases.Case) bool {
 					f, _ := c.Facts["face"].(string)
 					return strings.Contains(f, contains)
 				})

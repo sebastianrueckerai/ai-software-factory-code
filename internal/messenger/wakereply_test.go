@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // A wake turn's reply opens one case; a first read that would reach the
@@ -49,7 +50,7 @@ func TestAWakeReplyIsReadOnceMoreOnlyWhenItWouldReachTheHuman(t *testing.T) {
 	}
 	resolved := func(id int64) {
 		t.Helper()
-		if c, err := s.CaseByID(ctx, id); err != nil || c.Status != factoryd.CaseResolved {
+		if c, err := s.CaseByID(ctx, id); err != nil || c.Status != cases.CaseResolved {
 			t.Fatalf("case %d = %s, %v; want resolved", id, c.Status, err)
 		}
 	}

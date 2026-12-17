@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // Roadmap 210: a card that outlives its budget has a human's path: an
@@ -34,8 +35,8 @@ func TestTheMoneyStopOpensGiveMoreRoom(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	cappedCard(r, t)
-	seated := seatAsk(t, r, "t-e", casekinds.CaseBudgetFloor, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts, f.LeftEUR = 1, 0.2 }))
-	room := answerForm(t, drawer(t, r, ck, "t-e", "overview"), factoryd.ActExtend)
+	seated := seatAsk(t, r, "t-e", casekinds.CaseBudgetFloor, roomyFacts(func(f *cases.CaseFacts) { f.Attempts, f.LeftEUR = 1, 0.2 }))
+	room := answerForm(t, drawer(t, r, ck, "t-e", "overview"), cases.ActExtend)
 	if room.Action != "/tasks/t-e/resolve" || room.Label != "Give more room" || room.Values.Get("extend.sessions") != "1" || room.Values.Get("extend.money") != "yes" {
 		t.Fatalf("the card's room is %+v, want Give more room at 1 session's worth with its money on the case's resolve", room)
 	}
@@ -61,5 +62,5 @@ func roomOf(caseID int64, sessions int, money bool, note string, rung int, via s
 		by = kernel.ChatUser
 	}
 	return factoryd.ActInput{TaskID: "t-e", CaseID: caseID, By: by, Via: via, Rung: rung,
-		Res: factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": sessions, "money": money}, Note: note}}
+		Res: cases.Resolution{Action: cases.ActExtend, Args: map[string]any{"sessions": sessions, "money": money}, Note: note}}
 }

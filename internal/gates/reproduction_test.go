@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -30,9 +31,9 @@ func g2ReproLine(exit int, output string) string {
 	return string(b) + "\n"
 }
 
-func g2Reproduction(t *testing.T, r *rig) (factoryd.ReproResult, error) {
+func g2Reproduction(t *testing.T, r *rig) (gateresults.ReproResult, error) {
 	t.Helper()
-	return run[factoryd.ReproResult](t, r, stepnames.ActivityGateReproduction, r.task, r.pr, r.head)
+	return run[gateresults.ReproResult](t, r, stepnames.ActivityGateReproduction, r.task, r.pr, r.head)
 }
 
 func g2ReproCard(r *rig, command string) {
@@ -49,7 +50,7 @@ func TestTheReproductionRunsItsCommandAtTheBaseThenTheHeadInASandbox(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := factoryd.ReproResult{Ran: true, Command: command, Exit: 1, Output: "--- FAIL: TestY\nFAIL", BaseExit: 2}
+	want := gateresults.ReproResult{Ran: true, Command: command, Exit: 1, Output: "--- FAIL: TestY\nFAIL", BaseExit: 2}
 	if res != want {
 		t.Fatalf("result = %+v, want %+v", res, want)
 	}

@@ -24,6 +24,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const (
@@ -160,7 +162,7 @@ func (w *mfWorld) Run(status, sha string, jobs ...forgetest.Job) *forgetest.Run 
 	return w.F.AddRun(mfRepo, forgetest.Run{CommitSHA: sha, PrettyRef: "main", Event: "push", TriggerEvent: "push", Status: status, Created: time.Now()}, jobs...)
 }
 
-func (w *mfWorld) Pause() (factoryd.QueuePause, bool) {
+func (w *mfWorld) Pause() (cases.QueuePause, bool) {
 	w.t.Helper()
 	p, ok, err := w.S.QueuePause(context.Background(), mfRepo)
 	if err != nil {
@@ -240,7 +242,7 @@ func (w *mfWorld) Card(t kernel.Task) kernel.Task {
 // since since.
 func (w *mfWorld) PauseOf(run *forgetest.Run, sha string, since time.Time, fix, revert string) {
 	w.t.Helper()
-	if _, err := w.S.PauseQueue(context.Background(), factoryd.QueuePause{Project: mfRepo, RunID: run.ID, SHA: sha, Since: since, FixTask: fix}); err != nil {
+	if _, err := w.S.PauseQueue(context.Background(), cases.QueuePause{Project: mfRepo, RunID: run.ID, SHA: sha, Since: since, FixTask: fix}); err != nil {
 		w.t.Fatal(err)
 	}
 	if revert != "" {
@@ -265,7 +267,7 @@ func (w *mfWorld) Issue(n int64) *forgetest.Issue {
 func (w *mfWorld) Head() kernel.Task {
 	w.t.Helper()
 	t := w.Card(kernel.Task{Status: "in-review"})
-	if err := w.S.SetGate(context.Background(), t.ID, factoryd.GateMergeQueue, time.Now()); err != nil {
+	if err := w.S.SetGate(context.Background(), t.ID, gateresults.GateMergeQueue, time.Now()); err != nil {
 		w.t.Fatal(err)
 	}
 	if _, err := w.S.DB().ExecContext(context.Background(), `INSERT INTO merge_queue (project, task_id, entered_at) VALUES ($1, $2, now())`, mfRepo, t.ID); err != nil {

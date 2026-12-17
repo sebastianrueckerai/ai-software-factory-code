@@ -16,6 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -148,7 +150,7 @@ type pressForm struct {
 	Max int
 }
 
-// faceOf is the one builder of a board item's small card: a card in its
+// cases.FaceOf is the one builder of a board item's small card: a card in its
 // column, or a row of Needs you (needs), a card with its ask in view or
 // an approval.
 func (c *Console) faceOf(ctx context.Context, v *boardView, n need, needs bool) faceView {
@@ -220,7 +222,7 @@ func (c *Console) askFace(ctx context.Context, v *boardView, f *faceView, k card
 	}
 	f.title(timed(c.linkRefs(ctx, v, k.Repository, lead), face.Moments), lead)
 	f.Why = timed(c.linkRefs(ctx, v, k.Repository, face.Why), face.Moments)
-	facts := factoryd.Facts{CaseFacts: factoryd.FactsOf(row.Case), Card: row.card(k).Task, Case: row.Case}
+	facts := cases.Facts{CaseFacts: cases.FactsOf(row.Case), Card: row.card(k).Task, Case: row.Case}
 	late, _ := lateAnswers(v, k, row, facts)
 	a := &askView{Position: row.At, Of: row.Of, Others: len(face.Offers) + len(late)}
 	if row.Of > 1 {
@@ -233,14 +235,14 @@ func (c *Console) askFace(ctx context.Context, v *boardView, f *faceView, k card
 		}
 	}
 	f.Ask = a
-	i := slices.IndexFunc(face.Offers, func(o factoryd.AskOffer) bool { return face.Preselected != "" && o.Value == face.Preselected })
+	i := slices.IndexFunc(face.Offers, func(o cases.AskOffer) bool { return face.Preselected != "" && o.Value == face.Preselected })
 	if i < 0 {
 		return
 	}
 	o := face.Offers[i]
 	answer, ok := factoryd.AnswerFor(o.Value, facts)
 	if !ok {
-		answer, _ = factoryd.AnswerOf(o.Value)
+		answer, _ = cases.AnswerOf(o.Value)
 	}
 	a.Suggested = &answerView{Action: o.Value, Label: o.Label}
 	a.By = pickBy(face.Source)
@@ -248,9 +250,9 @@ func (c *Console) askFace(ctx context.Context, v *boardView, f *faceView, k card
 	ap := row.Approval
 	switch {
 	case slices.ContainsFunc(answer.Fields, needsField) || !k.MayWriteSummary:
-	case answer.Action == factoryd.ActApproveMerge && k.Kind == "human":
+	case answer.Action == cases.ActApproveMerge && k.Kind == "human":
 		// the opened card names the head the merge takes
-	case ap != nil && (!ap.Approver || answer.Action == factoryd.ActApproveMerge && (len(ap.Unsettled) > 0 || ap.HeadUnread)):
+	case ap != nil && (!ap.Approver || answer.Action == cases.ActApproveMerge && (len(ap.Unsettled) > 0 || ap.HeadUnread)):
 	case ap != nil && row.Case.ID == 0:
 		a.Press, _ = requestPress(v, k, *ap, answer, o.Value)
 	default:
@@ -260,7 +262,7 @@ func (c *Console) askFace(ctx context.Context, v *boardView, f *faceView, k card
 
 // needsField says the human must fill field f before an answer sends: a
 // required one, or an amount or a pick. An optional note may stay empty.
-func needsField(f factoryd.Field) bool { return f.Required || f.Kind != factoryd.FieldText }
+func needsField(f cases.Field) bool { return f.Required || f.Kind != cases.FieldText }
 
 // pickBy is who suggests an answer as the answer row names it: "project
 // agent's pick" for the project agent.
@@ -499,16 +501,16 @@ func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HT
 		words = "waits for its image"
 	case k.Status == "queued":
 		words = queueWait(k.Task, k.SlotWait)
-	case k.Status == "in-review" && k.Gate == factoryd.GateMergeQueue && k.HeldFor > 0:
+	case k.Status == "in-review" && k.Gate == gateresults.GateMergeQueue && k.HeldFor > 0:
 		words = fmt.Sprintf("waits for plan #%d to close", k.HeldFor)
-	case k.Status == "in-review" && k.Gate == factoryd.GateMergeQueue && k.QueueAhead < 0:
+	case k.Status == "in-review" && k.Gate == gateresults.GateMergeQueue && k.QueueAhead < 0:
 		words = "waits to merge after the open plan"
-	case k.Status == "in-review" && k.Gate == factoryd.GateMergeQueue && k.MergeBehind > 0:
+	case k.Status == "in-review" && k.Gate == gateresults.GateMergeQueue && k.MergeBehind > 0:
 		words = fmt.Sprintf("waits to merge behind #%d", k.MergeBehind)
 		if more := k.QueueAhead - 1; more > 0 {
 			words += fmt.Sprintf(" and %d more %s", more, plural(more, "card"))
 		}
-	case k.Status == "in-review" && k.Gate == factoryd.GateMergeQueue && k.QueueAhead > 0:
+	case k.Status == "in-review" && k.Gate == gateresults.GateMergeQueue && k.QueueAhead > 0:
 		words = fmt.Sprintf("waits to merge behind %d %s", k.QueueAhead, plural(k.QueueAhead, "card"))
 	}
 	return c.linkRefs(ctx, v, k.Repository, words)

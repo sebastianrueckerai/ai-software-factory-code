@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -23,10 +23,10 @@ func g3PlanIssue(r *rig) int64 {
 
 func TestAPlanWithEveryCriterionMetOrWaivedClosesOnceAndItsIssueCloses(t *testing.T) {
 	r := g3Setup(t, "done")
-	g3Put(r, "t-int", "review", kernel.FactoryDecider, factoryd.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: plans.CriterionTest})
+	g3Put(r, "t-int", "review", kernel.FactoryDecider, gateresults.CriterionVerdict{Criterion: "c1", Verdict: "met", Kind: plans.CriterionTest})
 	g3Put(r, "t-int", "approver", "sebastian",
-		factoryd.CriterionVerdict{Criterion: "c2", Verdict: "met", Kind: plans.CriterionHuman},
-		factoryd.CriterionVerdict{Criterion: "c3", Verdict: "waived", Kind: plans.CriterionInvariant})
+		gateresults.CriterionVerdict{Criterion: "c2", Verdict: "met", Kind: plans.CriterionHuman},
+		gateresults.CriterionVerdict{Criterion: "c3", Verdict: "waived", Kind: plans.CriterionInvariant})
 	r.runner.CriteriaPass(t.Context())
 	if got := g3Open(r, g3PlanIssue(r)); got != "closed" {
 		t.Fatalf("the plan's issue is %q, want closed", got)

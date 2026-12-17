@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -48,7 +49,7 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 			"approval": id, "kind": kernel.ApprovalMerge, "pr": int64(1479), "class": "standard", "factory": false, "red_checks": true})
 		return id
 	}
-	only := func() factoryd.Case {
+	only := func() cases.Case {
 		t.Helper()
 		open := w.openCases("t-mg")
 		if len(open) != 1 {
@@ -60,7 +61,7 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 	first := only()
 	b := file("h2")
 	second := only()
-	if got := w.caseByID(first.ID); got.Status != factoryd.CaseWithdrawn || got.Resolution == nil || got.Resolution.Reason != "superseded by a newer request" {
+	if got := w.caseByID(first.ID); got.Status != cases.CaseWithdrawn || got.Resolution == nil || got.Resolution.Reason != "superseded by a newer request" {
 		t.Fatalf("the superseded case = %+v, want withdrawn as superseded", got)
 	}
 	if second.StateKey != "pr:1479@h2" || second.Follows != first.ID {
@@ -68,14 +69,14 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 	}
 
 	w.record("t-mg", kernel.EventQuestionAnswered, "sebastian", kernel.ViaWebhook, map[string]any{"comment": int64(27009)})
-	if got := w.caseByID(second.ID); got.Status != factoryd.CaseOpen {
+	if got := w.caseByID(second.ID); got.Status != cases.CaseOpen {
 		t.Fatalf("a comment answer ended the merge case: %+v", got)
 	}
 
 	if err := w.pg.ResolveApprovals(ctx, "t-mg", kernel.ApprovalMerge, "approved", "sebastian", "merged by factory-merge at h2"); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.caseByID(second.ID); got.Status != factoryd.CaseResolved || got.Resolution.Action != factoryd.ActApproveMerge {
+	if got := w.caseByID(second.ID); got.Status != cases.CaseResolved || got.Resolution.Action != cases.ActApproveMerge {
 		t.Fatalf("the merged case = %+v, want resolved approve", got)
 	}
 	if err := w.pg.ReopenApproval(ctx, "t-mg", kernel.ApprovalMerge, "waiting: Forgejo refused the merge"); err != nil {
@@ -89,7 +90,7 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 	if err := w.pg.DecideApproval(ctx, b, kernel.ApprovalMerge, "denied", "sebastian", "changes requested: no"); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.caseByID(third.ID); got.Status != factoryd.CaseResolved || got.Resolution.Action != factoryd.ActDenyMerge {
+	if got := w.caseByID(third.ID); got.Status != cases.CaseResolved || got.Resolution.Action != cases.ActDenyMerge {
 		t.Fatalf("the denied case = %+v, want resolved deny", got)
 	}
 	if err := w.pg.UndecideApproval(ctx, b, "the signal failed"); err != nil {
@@ -100,7 +101,7 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 		t.Fatalf("the undone case = %+v, want case %d open again at rung 0 and due", again, third.ID)
 	}
 	steps := w.steps(again.ID)
-	if len(steps) != 1 || steps[0].Actor != kernel.FactoryDecider || steps[0].Outcome != factoryd.StepHandedUp || steps[0].Found != "approval undone: the signal failed" {
+	if len(steps) != 1 || steps[0].Actor != kernel.FactoryDecider || steps[0].Outcome != cases.StepHandedUp || steps[0].Found != "approval undone: the signal failed" {
 		t.Fatalf("steps = %+v, want one hand-up by factoryd naming the undone approval", steps)
 	}
 }
@@ -141,7 +142,7 @@ func TestAnIdenticalPlanRefileResolvesItsConfirmationCase(t *testing.T) {
 		t.Fatalf("CasesOf = %+v, %v; want the confirmation's one case", cs, err)
 	}
 	c := cs[0]
-	if c.Kind != casekinds.CasePlanConfirmation || c.Status != factoryd.CaseResolved || c.Resolution == nil || c.Resolution.By != kernel.FactoryDecider ||
+	if c.Kind != casekinds.CasePlanConfirmation || c.Status != cases.CaseResolved || c.Resolution == nil || c.Resolution.By != kernel.FactoryDecider ||
 		c.Resolution.Rung != 0 || c.Resolution.Args["answer"] != "the same plan as revision 1, confirmed there" || c.Resolution.Args["decision"] != plans.DecisionConfirm {
 		t.Fatalf("case = %+v, resolution %+v; want the confirmation resolved at rung 0 by the factory's answer", c, c.Resolution)
 	}

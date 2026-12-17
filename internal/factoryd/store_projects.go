@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // projectsStore reads the projects, their rows joined with the
@@ -48,7 +49,7 @@ func projectsOf(rows []kernel.Project, v policy.Version) []kernel.Project {
 // a plan_closed row, which the daemon's passes keep visiting.
 type ProjectWork struct {
 	Chats []string
-	Cases []Case
+	Cases []cases.Case
 	Plans []string
 }
 
@@ -67,7 +68,7 @@ func (s *projectsStore) EndProjectWork(ctx context.Context, repository, reason s
 		SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM c`, repository, kernel.KindChat, reason).Scan(pgtype.NewMap().SQLScanner(&w.Chats)); err != nil {
 		return w, err
 	}
-	if w.Cases, err = s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND `+caseLive+` ORDER BY id`, repository); err != nil {
+	if w.Cases, err = s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND `+cases.CaseLive+` ORDER BY id`, repository); err != nil {
 		return w, err
 	}
 	for _, c := range w.Cases {

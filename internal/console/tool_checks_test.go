@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // runWriteOn runs tool on turn t with in as every run does: its check,
@@ -175,7 +176,7 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 			export("acme/new", factoryd.ModePullRequests),
 			"The export of ai-software-factory-code changed since the offer: it exports to acme/new in mode pull_requests now. Read the projects page, then offer the export again."},
 		{"answer after another ask", ask(casekinds.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "{ask}",
-			func(r *rig) { r.seat(r.t, factoryd.Case{TaskID: "t-e", Kind: casekinds.CaseFindingsRepeated}, true) },
+			func(r *rig) { r.seat(r.t, cases.Case{TaskID: "t-e", Kind: casekinds.CaseFindingsRepeated}, true) },
 			"Card #13 asks another question since the offer: “The review keeps raising the same findings. How should the card go on?”. Read the card, then offer the answer again."},
 		{"answer after the ask ended", ask(casekinds.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "{ask}",
 			func(r *rig) { r.endCases(r.t, "t-e") },

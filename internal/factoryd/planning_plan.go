@@ -35,6 +35,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -370,7 +372,7 @@ func questionBounds(qs []plans.PlanQuestion) []string {
 		case utf8.RuneCountInString(q.Grounds) > answers.MaxQuestion:
 			add("grounds is over %d characters", answers.MaxQuestion)
 		default:
-			if faults := GroundsFaults(q.Grounds); len(faults) > 0 {
+			if faults := cases.GroundsFaults(q.Grounds); len(faults) > 0 {
 				add("grounds: %s", strings.Join(faults, " "))
 			}
 		}
@@ -411,7 +413,7 @@ func PromiseOf(c plans.PlanCriterion) string {
 	case c.Kind == plans.CriterionInvariant && c.Claim == "":
 		return "The tests in " + c.Suite + " stay green."
 	}
-	return endSentence(textutil.Capitalize(strings.TrimSpace(c.Claim)))
+	return cases.EndSentence(textutil.Capitalize(strings.TrimSpace(c.Claim)))
 }
 
 // PromiseLine is criterion c's promise as a list on the face shows it:
@@ -1681,7 +1683,7 @@ func (t *taskRun) switchToPlan(sw plans.PlanSwitch) (final string, switched bool
 		}
 		return "", false, nil
 	}
-	t.pr = PullRequest{}
+	t.pr = gateresults.PullRequest{}
 	t.leaveWait(toPlanner)
 	var sig TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalHumanComment).ReceiveAsync(&sig) {
@@ -1878,7 +1880,7 @@ func (t *taskRun) planLoop() (string, error) {
 		t.escalation = ref.Comment
 	}
 	wait := ref.Revision != 0
-	var ask Stop // a question for a human: the cap card, or a stop's
+	var ask cases.Stop // a question for a human: the cap card, or a stop's
 	// carried are the findings of a session that could not start: the
 	// next one starts with them and what the wait brings
 	var carried []string
@@ -1930,10 +1932,10 @@ func (t *taskRun) planLoop() (string, error) {
 			}
 		}
 		if ask.Reason != "" {
-			if err := t.ask(ask, EscalationQuestion(ask.Reason), nil); err != nil {
+			if err := t.ask(ask, cases.EscalationQuestion(ask.Reason), nil); err != nil {
 				return t.finish("failed", escalateFailed+errMessage(err))
 			}
-			ask, wait, asked = Stop{}, true, true
+			ask, wait, asked = cases.Stop{}, true, true
 		}
 		healed = false
 		if wait {
@@ -1963,9 +1965,9 @@ func (t *taskRun) planLoop() (string, error) {
 			t.caseID = 0
 			switch {
 			case res == nil:
-			case res.Action == ActSuccessor:
+			case res.Action == cases.ActSuccessor:
 				return t.finish(t.closeIntoSuccessor(strings.Join(findings, "\n")))
-			case res.Action == ActClose:
+			case res.Action == cases.ActClose:
 				// the close of the plan's issue ends the run
 				wait = true
 			}
@@ -2111,7 +2113,7 @@ func (t *taskRun) planLoop() (string, error) {
 			findings = append([]string{"the last planner session failed: " + errMessage(err)}, comments...)
 			continue
 		case res.StartFailed:
-			reason, ask, carried = "the planner session could not start", Stop{Reason: res.Escalate, Kind: res.EscalateKind}, findings
+			reason, ask, carried = "the planner session could not start", cases.Stop{Reason: res.Escalate, Kind: res.EscalateKind}, findings
 			continue
 		case capped:
 			// the next session starts with the same findings, at once when
@@ -2123,7 +2125,7 @@ func (t *taskRun) planLoop() (string, error) {
 			}
 			continue
 		case res.Escalate != "":
-			reason, findings, ask = "the planner asked a human", nil, Stop{Reason: res.Escalate, Kind: res.EscalateKind}
+			reason, findings, ask = "the planner asked a human", nil, cases.Stop{Reason: res.Escalate, Kind: res.EscalateKind}
 			continue
 		case len(res.Findings) > 0:
 			final, why, comments := t.planCommentsWhole(floor)
@@ -2209,7 +2211,7 @@ func (t *taskRun) awaitFilingStops() error {
 // top-up to half the cap is still to come and half the cap is enough for a
 // session.
 func (t *taskRun) plannerTime(u kernel.TaskUsage) (short, retry bool) {
-	least := min(minSession, t.cfg.WallClockCap)
+	least := min(cases.MinSession, t.cfg.WallClockCap)
 	return t.cfg.WallClockCap+u.TimeAdded()-u.AgentTime < least, u.RetryTime == 0 && t.cfg.WallClockCap/2 >= least
 }
 
@@ -2231,12 +2233,12 @@ const PlannerOutOfTime = "the planner used its agent time"
 // plannerTimeCard is that question: the automatic session used, or the cap
 // too short for one, and the answers the stop holds: more room, which
 // buys the next session (versionCases), a note and a close.
-func (t *taskRun) plannerTimeCard(u kernel.TaskUsage) Stop {
+func (t *taskRun) plannerTimeCard(u kernel.TaskUsage) cases.Stop {
 	what := " and its automatic second session without filing a plan"
 	if u.RetryTime == 0 {
 		what = fmt.Sprintf(" without filing a plan, and its %g-minute cap is too short for an automatic second session", t.cfg.WallClockCap.Minutes())
 	}
-	return Stop{Reason: PlannerOutOfTime + what + ": more room starts one more planner session, with the answer among its findings, a note alone starts none, and a close ends the card",
+	return cases.Stop{Reason: PlannerOutOfTime + what + ": more room starts one more planner session, with the answer among its findings, a note alone starts none, and a close ends the card",
 		Kind: casekinds.CaseAgentTimeCap}
 }
 
@@ -2304,7 +2306,7 @@ func (t *taskRun) planComments(floor int64) (out []string, heard []int64, by str
 			out = append(out, "writer "+sig.Author+" asked for changes to the plan: "+sig.Body)
 			heard = append(heard, sig.Comment)
 			t.planTaken = append(t.planTaken, sig.Comment)
-			if isPerson(sig.Author) {
+			if gateresults.IsPerson(sig.Author) {
 				by = sig.Author
 			}
 		}
@@ -2465,7 +2467,7 @@ func (t *taskRun) planAnswered(ref *plans.PlanRef) (ok bool, by string, err erro
 			t.approvalRequested = time.Time{}
 		}
 		current = current || sig.Revision == ref.Revision
-		if sig.Revision == ref.Revision && isPerson(sig.Author) {
+		if sig.Revision == ref.Revision && gateresults.IsPerson(sig.Author) {
 			by = sig.Author
 		}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "signal", detail).Get(t.ctx, nil); err != nil {
@@ -3415,9 +3417,9 @@ func PlanQuestionRow(q plans.PlanQuestion, revision, index int) map[string]any {
 	if len(q.Changes) > 0 {
 		row["changes"] = q.Changes
 	}
-	offers := make([]QuestionChoice, len(q.Choices))
+	offers := make([]cases.QuestionChoice, len(q.Choices))
 	for j, c := range q.Choices {
-		offers[j] = QuestionChoice{Value: c, Label: c}
+		offers[j] = cases.QuestionChoice{Value: c, Label: c}
 	}
 	if len(offers) > 0 {
 		row["offers"] = offers
@@ -3655,7 +3657,7 @@ func (r *planning) putMarked(ctx context.Context, t kernel.Task, repo kernel.Rep
 // asks it), and ends with next. The revision's first face posts it, each
 // later one edits it, so a face that runs again writes no second one. It
 // answers the comment's id.
-func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kernel.Repo, c Case, row map[string]any, next string) (int64, error) {
+func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kernel.Repo, c cases.Case, row map[string]any, next string) (int64, error) {
 	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	open, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
@@ -3683,15 +3685,15 @@ func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kern
 		}
 		recs[int64(id)] = suggested(e.Detail)
 	}
-	listed := slices.DeleteFunc(open, func(k Case) bool {
+	listed := slices.DeleteFunc(open, func(k cases.Case) bool {
 		rev, _ := sessionfacts.ToInt(k.Facts["revision"])
-		return !planAsk(k) || rev != revision || k.Status != CaseAtHuman && k.ID != c.ID
+		return !planAsk(k) || rev != revision || k.Status != cases.CaseAtHuman && k.ID != c.ID
 	})
-	if !slices.ContainsFunc(listed, func(k Case) bool { return k.ID == c.ID }) {
+	if !slices.ContainsFunc(listed, func(k cases.Case) bool { return k.ID == c.ID }) {
 		listed = append(listed, c)
 	}
-	index := func(k Case) int { n, _ := sessionfacts.ToInt(k.Facts["index"]); return n }
-	slices.SortFunc(listed, func(a, b Case) int { return cmp.Compare(index(a), index(b)) })
+	index := func(k cases.Case) int { n, _ := sessionfacts.ToInt(k.Facts["index"]); return n }
+	slices.SortFunc(listed, func(a, b cases.Case) int { return cmp.Compare(index(a), index(b)) })
 	var b strings.Builder
 	fmt.Fprintf(&b, "Revision %d of the plan waits for the humans' answers in Needs you on the factory console.\n\n", revision)
 	for _, k := range listed {
@@ -3948,7 +3950,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		human := workflowOnly(c.Directories)
 		if human {
 			continues, inherits = false, false
-			row.Kind, row.Status, row.Track, row.Process, row.RequiredCapabilities, row.SHA = "human", HumanCardStatus(row.Source), "", "", nil, ""
+			row.Kind, row.Status, row.Track, row.Process, row.RequiredCapabilities, row.SHA = "human", cases.HumanCardStatus(row.Source), "", "", nil, ""
 			row.Usage, row.CeilingEUR = kernel.TaskUsage{}, 0
 		}
 		labels := []string{LabelAgent, "state/queued"}
@@ -4087,19 +4089,19 @@ func (r *planning) recordInherited(ctx context.Context, from, card kernel.Task) 
 
 // Suggestion is the line of an ask row's suggested answer, offers its
 // answers: who suggests which label, "" for none.
-func Suggestion(detail map[string]any, offers []AskOffer) string {
+func Suggestion(detail map[string]any, offers []cases.AskOffer) string {
 	r := RecommendationOf(detail)
 	if r.Action == "" {
 		return ""
 	}
 	label := ""
 	for _, o := range offers {
-		if o.Value == r.Action || choicePrefix+o.Value == r.Action {
+		if o.Value == r.Action || cases.ChoicePrefix+o.Value == r.Action {
 			label = o.Label
 		}
 	}
 	if label == "" {
-		a, ok := AnswerOf(r.Action)
+		a, ok := cases.AnswerOf(r.Action)
 		if !ok {
 			return ""
 		}
@@ -4109,8 +4111,8 @@ func Suggestion(detail map[string]any, offers []AskOffer) string {
 }
 
 // OffersOf are the answers an ask row stores under offers.
-func OffersOf(raw any) []AskOffer {
-	var out []AskOffer
+func OffersOf(raw any) []cases.AskOffer {
+	var out []cases.AskOffer
 	if b, err := json.Marshal(raw); err == nil {
 		_ = json.Unmarshal(b, &out)
 	}

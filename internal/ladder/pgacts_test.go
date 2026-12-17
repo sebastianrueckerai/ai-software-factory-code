@@ -13,10 +13,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-var oneSession = factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1}}
+var oneSession = cases.Resolution{Action: cases.ActExtend, Args: map[string]any{"sessions": 1}}
 
 // When another card drew the whole pool this month, rung 2's room is refused
 // naming the pool, and the case stays at the human. The human's room goes
@@ -41,7 +42,7 @@ func TestThePoolBoundsAgentDrawsAndAGrantIsWrittenOnce(t *testing.T) {
 	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "escalation pool leaves room for no more") {
 		t.Fatalf("rung 2's extend = %v, want the pool's refusal", err)
 	}
-	if got := w.caseByID(c.ID); got.Status != factoryd.CaseAtHuman {
+	if got := w.caseByID(c.ID); got.Status != cases.CaseAtHuman {
 		t.Fatalf("after the refusal the case is %s, want at_human", got.Status)
 	}
 	w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Rung: 3, Res: oneSession})
@@ -89,15 +90,15 @@ func (w *world) drawRowsOf(id string) []map[string]any {
 // tripCapCase is the session cap's case of a card, as a trip under the
 // cases gate leaves it at the human: its trip fact says the answer's room
 // raises the card's caps itself.
-func (w *world) tripCapCase(taskID string) factoryd.Case {
+func (w *world) tripCapCase(taskID string) cases.Case {
 	w.t.Helper()
-	c, _, err := w.pg.OpenCase(w.t.Context(), factoryd.Case{TaskID: taskID, Repository: demoRepo, Kind: casekinds.CaseSessionCap,
+	c, _, err := w.pg.OpenCase(w.t.Context(), cases.Case{TaskID: taskID, Repository: demoRepo, Kind: casekinds.CaseSessionCap,
 		StateKey: taskID, Problem: "the card used its sessions", Facts: map[string]any{"trip": true}})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := w.pg.AppendCaseStep(w.t.Context(), factoryd.CaseStep{CaseID: c.ID, Rung: 2,
-		Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp, Decision: factoryd.ActClose, Grounds: "the rung ended it"}); err != nil {
+	if _, err := w.pg.AppendCaseStep(w.t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2,
+		Actor: kernel.ChatUser, Outcome: cases.StepHandedUp, Decision: cases.ActClose, Grounds: "the rung ended it"}); err != nil {
 		w.t.Fatal(err)
 	}
 	if err := w.pg.ToHuman(w.t.Context(), c.ID); err != nil {
@@ -119,12 +120,12 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 	comments := func() int { return len(w.fj.Issue(demoRepo, issue.Number).Comments) }
 
 	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActRouteApproval}}); err == nil {
+		Res: cases.Resolution{Action: cases.ActRouteApproval}}); err == nil {
 		t.Fatal("the human's route_approval went through, want it refused")
 	}
 	w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "keep waiting for the image"}})
-	if got := w.caseByID(c.ID); got.Status != factoryd.CaseAtHuman || got.Resolution != nil || comments() != 0 || len(w.wf.signalled) != 0 {
+		Res: cases.Resolution{Action: cases.ActNote, Note: "keep waiting for the image"}})
+	if got := w.caseByID(c.ID); got.Status != cases.CaseAtHuman || got.Resolution != nil || comments() != 0 || len(w.wf.signalled) != 0 {
 		t.Fatalf("after a refusal and a note: case %s, %d comments, signals %v; want it open and nothing posted or sent", got.Status, comments(), w.wf.signalled)
 	}
 
@@ -136,14 +137,14 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 		t.Fatalf("the run was told %v, want %v", w.wf.signalled, want)
 	}
 	rows := w.eventRows(kernel.EventSessionGranted)
-	if len(rows) != 1 || rows[0]["action"] != factoryd.ActExtend || rows[0]["case_id"] != float64(c.ID) || rows[0]["comment"] != float64(got.Comment) {
+	if len(rows) != 1 || rows[0]["action"] != cases.ActExtend || rows[0]["case_id"] != float64(c.ID) || rows[0]["comment"] != float64(got.Comment) {
 		t.Fatalf("answer rows = %+v, want one session_granted naming extend, the case and the comment", rows)
 	}
 
 	w.wf.signalled = nil
 	second := w.humanCase("t-cap", casekinds.CaseAgentEscalate, "Which file?")
 	res := w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: second.ID, By: "sebastian", Rung: 3,
-		Res:  factoryd.Resolution{Action: factoryd.ActContinue, Note: "the one under cmd"},
+		Res:  cases.Resolution{Action: cases.ActContinue, Note: "the one under cmd"},
 		Post: func(ctx context.Context) (int64, error) { return 88, nil }})
 	if res.Comment != 88 || comments() != 1 {
 		t.Fatalf("comment %d, %d on the issue; want the caller's 88 and no second comment", res.Comment, comments())
@@ -185,18 +186,18 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := w.caseByID(mergeID(t, w, id))
-			for _, action := range []string{factoryd.ActApproveMerge, factoryd.ActDenyMerge} {
-				if tc.class == "migration" && action == factoryd.ActDenyMerge {
+			for _, action := range []string{cases.ActApproveMerge, cases.ActDenyMerge} {
+				if tc.class == "migration" && action == cases.ActDenyMerge {
 					continue
 				}
 				_, err = w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaFactoryd, Rung: 2,
-					Res: factoryd.Resolution{Action: action}})
+					Res: cases.Resolution{Action: action}})
 				var refused factoryd.ErrActRefused
 				if !errors.As(err, &refused) || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("rung 2's %s = %v, want a refusal containing %q", action, err, tc.want)
 				}
 			}
-			if got := w.caseByID(c.ID); got.Status != factoryd.CaseOpen || len(w.steps(c.ID)) != 0 {
+			if got := w.caseByID(c.ID); got.Status != cases.CaseOpen || len(w.steps(c.ID)) != 0 {
 				t.Fatalf("case %s with %d steps, want it open and untouched", got.Status, len(w.steps(c.ID)))
 			}
 		})
@@ -229,7 +230,7 @@ func TestAnAnswersSignalLostToTheRunIsSentAgainByTheHealPass(t *testing.T) {
 	w.task("t-cap", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 3 })
 	c := w.tripCapCase("t-cap")
 	w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3, Res: oneSession})
-	if got := w.caseByID(c.ID); got.Status != factoryd.CaseResolved {
+	if got := w.caseByID(c.ID); got.Status != cases.CaseResolved {
 		t.Fatalf("case %s, want resolved though the run was not told", got.Status)
 	}
 	pending := func() []factoryd.PendingSignal {

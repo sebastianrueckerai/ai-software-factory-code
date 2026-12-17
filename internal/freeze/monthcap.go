@@ -21,12 +21,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // MonthBook is what the month alarm reads and keeps.
 type MonthBook interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	MonthSpend(ctx context.Context, at time.Time) (factoryd.MonthSpend, error)
@@ -244,7 +245,7 @@ func (a *MonthAlarm) file(ctx context.Context, v policy.Version, m factoryd.Mont
 // or a human resets a cap's count.
 type CapWaits struct {
 	Store interface {
-		OpenCasesOfKinds(ctx context.Context, kinds ...casekinds.CaseKind) ([]factoryd.Case, error)
+		OpenCasesOfKinds(ctx context.Context, kinds ...casekinds.CaseKind) ([]cases.Case, error)
 	}
 	// Signal delivers the policy_loaded signal to a task's workflow.
 	Signal func(ctx context.Context, taskID string) error
@@ -255,14 +256,14 @@ type CapWaits struct {
 // opens with. It signals them all even when one fails, and returns the
 // failures.
 func (c *CapWaits) Wake(ctx context.Context, why string) error {
-	cases, err := c.Store.OpenCasesOfKinds(ctx, slices.Collect(maps.Values(factoryd.CapWaitKinds))...)
+	waits, err := c.Store.OpenCasesOfKinds(ctx, slices.Collect(maps.Values(cases.CapWaitKinds))...)
 	if err != nil {
 		return fmt.Errorf("list the cap waits: %w", err)
 	}
 	var errs []error
 	woken := 0
 	seen := map[string]bool{}
-	for _, cs := range cases {
+	for _, cs := range waits {
 		if seen[cs.TaskID] {
 			continue
 		}

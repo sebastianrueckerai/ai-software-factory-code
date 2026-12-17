@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // RungEnd is why a rung's step ended.
@@ -36,7 +37,7 @@ type RungOutcome struct {
 	End      RungEnd
 	HandedUp bool
 	Found    string
-	Read     []CaseRead
+	Read     []cases.CaseRead
 	CostEUR  float64
 }
 
@@ -45,7 +46,7 @@ type RungOutcome struct {
 // An answer outside the schema's enums is refused with the refusal named
 // and re-asked once, on a forced call past the call cap when it came on
 // the last one; a second refusal hands the rung up. It acts on nothing.
-func (r *session) runRung(ctx context.Context, chat checkinChat, taskID, alias string, f CaseFacts, rung int, system prompts.Prompt, statement string, evidence []CheckinTool, tools podTools, callCap int, timeCap time.Duration) RungOutcome {
+func (r *session) runRung(ctx context.Context, chat checkinChat, taskID, alias string, f cases.CaseFacts, rung int, system prompts.Prompt, statement string, evidence []CheckinTool, tools podTools, callCap int, timeCap time.Duration) RungOutcome {
 	var parsed RungAnswer
 	end := converse(ctx, chat, tools, taskID, alias, conversation{
 		System:    system,
@@ -73,13 +74,13 @@ func (r *session) runRung(ctx context.Context, chat checkinChat, taskID, alias s
 	})
 	out := RungOutcome{CostEUR: end.CostEUR}
 	for _, c := range end.Evidence {
-		out.Read = append(out.Read, CaseRead{Tool: c.Name, Args: c.Args, Bytes: c.ResultBytes})
+		out.Read = append(out.Read, cases.CaseRead{Tool: c.Name, Args: c.Args, Bytes: c.ResultBytes})
 	}
 	switch end.Kind {
 	case convAnswered:
 		out.Answer = &parsed
 		out.End = RungAnswered
-		if parsed.Decision == RungHandUp {
+		if parsed.Decision == cases.RungHandUp {
 			out.End, out.HandedUp = RungHandedUp, true
 		}
 		return out
@@ -98,7 +99,7 @@ func (r *session) runRung(ctx context.Context, chat checkinChat, taskID, alias s
 
 // RungAnswerTool is the answer tool every call of rung's step on f posts:
 // its schema the one AnswerSchema derives from f and rung.
-func RungAnswerTool(f CaseFacts, rung int) CheckinTool {
+func RungAnswerTool(f cases.CaseFacts, rung int) CheckinTool {
 	return CheckinTool{Name: CheckinAnswerTool, Description: "your answer, one JSON object as this tool's arguments", Parameters: AnswerSchema(f, rung)}
 }
 

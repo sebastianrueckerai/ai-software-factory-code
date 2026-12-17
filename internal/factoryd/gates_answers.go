@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -14,7 +15,7 @@ func init() {
 	for name, n := range map[string]int{
 		"maxReviewSummary":  maxReviewSummary,
 		"maxReviewFindings": maxReviewFindings,
-		"maxReviewFinding":  maxReviewFinding,
+		"maxReviewFinding":  gateresults.MaxReviewFinding,
 		"maxPreCheck":       maxPreCheck,
 		"maxAuditField":     maxAuditField,
 		"maxAuditWhy":       maxAuditWhy,
@@ -68,11 +69,11 @@ type SeveralAnswer struct {
 // ReviewAnswer is the model review's answer. The parser decodes Review,
 // which holds these fields and the review's record.
 type ReviewAnswer struct {
-	Verdict           string   `json:"verdict" enum:"approve,concerns" desc:"approve when you would merge it as is, concerns otherwise"`
-	Summary           string   `json:"summary" max:"maxReviewSummary" desc:"what the change does and what you found"`
-	Findings          []string `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one concrete issue naming the file; empty for approve without remarks"`
-	StrictImprovement bool     `json:"strict_improvement" desc:"true only when the change fixes a real fault and is a strict improvement with no drawback (nothing anyone could rely on gets worse)"`
-	Claims            []Claim  `json:"claims,omitempty" desc:"one per finding that says a name is absent, undefined, never called or not implemented, or that a named Go test passes or fails at the base or the head; the factory searches the repository at the head and at main for a symbol, runs a test at its ref, and drops a finding the search or run contradicts; none for other findings"`
+	Verdict           string              `json:"verdict" enum:"approve,concerns" desc:"approve when you would merge it as is, concerns otherwise"`
+	Summary           string              `json:"summary" max:"maxReviewSummary" desc:"what the change does and what you found"`
+	Findings          []string            `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one concrete issue naming the file; empty for approve without remarks"`
+	StrictImprovement bool                `json:"strict_improvement" desc:"true only when the change fixes a real fault and is a strict improvement with no drawback (nothing anyone could rely on gets worse)"`
+	Claims            []gateresults.Claim `json:"claims,omitempty" desc:"one per finding that says a name is absent, undefined, never called or not implemented, or that a named Go test passes or fails at the base or the head; the factory searches the repository at the head and at main for a symbol, runs a test at its ref, and drops a finding the search or run contradicts; none for other findings"`
 }
 
 // AuditAnswer is the security audit's answer.

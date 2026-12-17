@@ -10,6 +10,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -55,8 +57,8 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		alone := base
 		alone.PlanQuestions = []plans.PlanQuestion{confirm}
 		extra := alone
-		extra.HoldoutRows = []factoryd.HoldoutRow{{PlanProof: factoryd.PlanProof{Idx: 1, Round: 1, Origin: factoryd.ProofOriginHoldout,
-			Claim: "The feed shows a deleted card's events.", State: factoryd.ProofProposed}, Index: 1, Decides: true}}
+		extra.HoldoutRows = []factoryd.HoldoutRow{{PlanProof: gateresults.PlanProof{Idx: 1, Round: 1, Origin: gateresults.ProofOriginHoldout,
+			Claim: "The feed shows a deleted card's events.", State: gateresults.ProofProposed}, Index: 1, Decides: true}}
 		asking := base
 		asking.PlanQuestions = []plans.PlanQuestion{question, confirm}
 		out["the confirmation alone"], out["an extra promise waits"], out["an open question"] = alone, extra, asking
@@ -102,9 +104,9 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 }
 
 // caseOf is fixture fx's case, the zero case for none.
-func caseOf(fx facefixtures.Fixture) factoryd.Case {
+func caseOf(fx facefixtures.Fixture) cases.Case {
 	if fx.Case == nil {
-		return factoryd.Case{}
+		return cases.Case{}
 	}
 	return *fx.Case
 }
@@ -115,7 +117,7 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 	type holder struct {
 		name  string
 		card  factoryd.BoardTask
-		cases []factoryd.Case
+		cases []cases.Case
 	}
 	for _, fx := range facefixtures.All() {
 		if fx.Case == nil && fx.Approval == nil {
@@ -123,17 +125,17 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 		}
 		var holders []holder
 		if fx.Case != nil {
-			holders = append(holders, holder{"its card's", factoryd.BoardTask{Task: fx.Task}, []factoryd.Case{*fx.Case}})
+			holders = append(holders, holder{"its card's", factoryd.BoardTask{Task: fx.Task}, []cases.Case{*fx.Case}})
 			if fx.Task.Kind == "human" {
-				waits := factoryd.BoardTask{Task: fx.Task, Dependencies: []factoryd.DepFact{{TaskID: "t-dep", Issue: 1999, Status: "queued"}}}
-				holders = append(holders, holder{"on a card that waits for #1999", waits, []factoryd.Case{*fx.Case}})
+				waits := factoryd.BoardTask{Task: fx.Task, Dependencies: []cases.DepFact{{TaskID: "t-dep", Issue: 1999, Status: "queued"}}}
+				holders = append(holders, holder{"on a card that waits for #1999", waits, []cases.Case{*fx.Case}})
 			}
 			if fx.Task.Kind == "agent" && fx.Approval == nil {
 				helper := fx.Task
 				helper.Source, helper.Parent = kernel.SourceScreening, "t-parent"
 				parent := factoryd.BoardTask{Task: kernel.Task{ID: "t-parent", Kind: "agent", Status: "running", Repository: fx.Task.Repository, IssueNumber: 1998,
 					Objective: "Board export: import a snapshot back"}, Helpers: []factoryd.BoardTask{{Task: helper}}}
-				holders = append(holders, holder{"a helper's", parent, []factoryd.Case{*fx.Case}})
+				holders = append(holders, holder{"a helper's", parent, []cases.Case{*fx.Case}})
 			}
 		}
 		if fx.Approval != nil {
@@ -157,7 +159,7 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 			}
 			read := func(kernel.ApprovalRequest) factoryd.Request { return r }
 			for _, h := range holders {
-				asks := map[int64]factoryd.CaseAsk{}
+				asks := map[int64]cases.CaseAsk{}
 				if fx.Ask != nil && fx.Case != nil {
 					asks[fx.Case.ID] = *fx.Ask
 				}
@@ -170,7 +172,7 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 						t.Errorf("%s/%s, %s, %s case, page %s (%s): %q offers %d answers %q, want 2 to 4",
 							fx.Group, fx.Kind, state, h.name, p.Key(), p.Case.Kind, p.Face.Ask, n, labels)
 					}
-					if p.Case.ID <= 0 && slices.ContainsFunc(p.Face.Offers, func(o factoryd.AskOffer) bool { return o.Value == factoryd.ActNote }) {
+					if p.Case.ID <= 0 && slices.ContainsFunc(p.Face.Offers, func(o cases.AskOffer) bool { return o.Value == cases.ActNote }) {
 						t.Errorf("%s/%s, %s, %s case, page %s (%s): %q offers a Not now that keeps a note, and no case holds the page",
 							fx.Group, fx.Kind, state, h.name, p.Key(), p.Case.Kind, p.Face.Ask)
 					}

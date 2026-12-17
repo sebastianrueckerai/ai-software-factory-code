@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // g2Signals records the signals a decision sends to the task's workflow.
@@ -83,7 +84,7 @@ func TestTheConsolesApproveDecidesOnlyThePendingMergeRequestOfThatPullRequest(t 
 	if want := []string{fmt.Sprintf("t1 approved sebastian %d", r.pr)}; !slices.Equal(wf.sent, want) {
 		t.Fatalf("signals = %v, want %v", wf.sent, want)
 	}
-	if a := g2Approval(t, r); a.Status != "approved" || a.DecidedBy != "sebastian" || a.DecisionNote != factoryd.ConsoleApproved {
+	if a := g2Approval(t, r); a.Status != "approved" || a.DecidedBy != "sebastian" || a.DecisionNote != gateresults.ConsoleApproved {
 		t.Fatalf("approval = %+v", a)
 	}
 	if err := factoryd.ApproveMerge(t.Context(), r.pg, at, wf, r.task, r.pr, "sebastian"); err == nil || len(wf.sent) != 1 {
@@ -110,10 +111,10 @@ func TestTheProjectAgentsApproveNeedsTheReviewAndTheAuditToHaveRun(t *testing.T)
 		{"no rows, agent", func(t *testing.T, r *rig) { g2Pushed(t, r) }, kernel.ChatUser, both, ""},
 		{"review failed, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", false); g2Audit(t, r, "c1", true) }, kernel.ChatUser, noReview, ""},
 		{"a push reset the rows, agent", func(t *testing.T, r *rig) { g2Review(t, r, "c1", true); g2Audit(t, r, "c1", true); g2Pushed(t, r) }, kernel.ChatUser, both, ""},
-		{"both ran, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", true); g2Audit(t, r, "c1", true) }, kernel.ChatUser, "", factoryd.ConsoleApproved},
-		{"the audit is skipped, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); skipAudit(t, r); g2Review(t, r, "c1", true) }, kernel.ChatUser, "", factoryd.ConsoleApproved},
+		{"both ran, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); g2Review(t, r, "c1", true); g2Audit(t, r, "c1", true) }, kernel.ChatUser, "", gateresults.ConsoleApproved},
+		{"the audit is skipped, agent", func(t *testing.T, r *rig) { g2Pushed(t, r); skipAudit(t, r); g2Review(t, r, "c1", true) }, kernel.ChatUser, "", gateresults.ConsoleApproved},
 		{"a skip before the push is void, agent", func(t *testing.T, r *rig) { skipAudit(t, r); g2Pushed(t, r); g2Review(t, r, "c1", true) }, kernel.ChatUser, noAudit, ""},
-		{"no rows, human", func(t *testing.T, r *rig) { g2Pushed(t, r) }, "sebastian", "", factoryd.ConsoleApproved + "; the review and the audit did not run"},
+		{"no rows, human", func(t *testing.T, r *rig) { g2Pushed(t, r) }, "sebastian", "", gateresults.ConsoleApproved + "; the review and the audit did not run"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -124,7 +125,7 @@ func TestTheProjectAgentsApproveNeedsTheReviewAndTheAuditToHaveRun(t *testing.T)
 			err := factoryd.ApproveMerge(t.Context(), r.pg, g2AtVersion(r.v), wf, r.task, r.pr, c.approver)
 			a := g2Approval(t, r)
 			if c.refused != "" {
-				var u *factoryd.UnreviewedMergeError
+				var u *gateresults.UnreviewedMergeError
 				if !errors.As(err, &u) || err.Error() != c.refused {
 					t.Fatalf("err = %v, want %q", err, c.refused)
 				}

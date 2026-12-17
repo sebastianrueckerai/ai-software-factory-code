@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -111,7 +112,7 @@ func TestFindingsPassTheFaceScrubber(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	const token, outside = "abc123def456ghi789jkl012mno345", "https://evil.example/log"
 	texts := []string{"the client sends Authorization: Bearer " + token, "the [log](" + outside + ") shows it"}
-	facts := roomyFacts(func(f *factoryd.CaseFacts) {
+	facts := roomyFacts(func(f *cases.CaseFacts) {
 		f.Head, f.FindingTexts = "c0ffee1", map[string]string{}
 		for _, text := range texts {
 			id := factoryd.FindingID(text)

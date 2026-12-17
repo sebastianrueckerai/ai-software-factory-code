@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // CaseHealReport counts what ReconcileCases changed: Withdrawn the cases
@@ -52,7 +53,7 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 	// that case (ownFailedCard). A closed plan's ask to close it stands on
 	// its closed card: the plan's close ends it
 	ended, err := s.withdrawCases(ctx, false, `SELECT c.id, 'card ended ' || t.status FROM cases c JOIN tasks t ON t.id = c.task_id
-		WHERE c.repository = $1 AND c.status IN `+caseLiveStatuses+` AND t.status IN ('done', 'failed', 'closed') AND c.kind NOT IN ($2, $3, $6)
+		WHERE c.repository = $1 AND c.status IN `+cases.CaseLiveStatuses+` AND t.status IN ('done', 'failed', 'closed') AND c.kind NOT IN ($2, $3, $6)
 		AND NOT (c.kind = $4 AND t.track = $5)`,
 		repository, casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, casekinds.CaseDependencyFailed, policy.TrackPlan, casekinds.CasePlanHeld)
 	if err != nil {
@@ -60,7 +61,7 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 	}
 	replaced, err := s.withdrawCases(ctx, false, `SELECT c.id, 'plan revision ' || p.revision || ' replaced it'
 		FROM cases c JOIN LATERAL (SELECT max(revision) AS revision FROM plan_revisions WHERE task_id = c.task_id) p ON true
-		WHERE c.repository = $1 AND c.status IN `+caseLiveStatuses+` AND c.kind IN ($2, $3) AND (c.facts->>'revision')::int < p.revision`,
+		WHERE c.repository = $1 AND c.status IN `+cases.CaseLiveStatuses+` AND c.kind IN ($2, $3) AND (c.facts->>'revision')::int < p.revision`,
 		repository, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation)
 	if err != nil {
 		return r, err
@@ -80,12 +81,12 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 	// so its case stays while a run holds the card. The run ends the case of a wait it leaves. A merged card
 	// takes no face, so its case goes as any other
 	if r.Moved, err = s.withdrawCases(ctx, true, `SELECT c.id, 'the card moved on to ' || t.status FROM cases c JOIN tasks t ON t.id = c.task_id
-		WHERE c.repository = $1 AND c.status IN `+caseLiveStatuses+` AND c.kind NOT IN ($2, $3, $4, $6, $7)
+		WHERE c.repository = $1 AND c.status IN `+cases.CaseLiveStatuses+` AND c.kind NOT IN ($2, $3, $4, $6, $7)
 		AND t.status IN ('running', 'in-review', 'queued', 'waiting-deps', 'waiting-image', 'merged')
 		AND NOT (c.owner_rung < 3 AND c.next_wake_at IS NOT NULL AND t.status <> 'merged')
 		AND NOT (t.status <> 'merged' AND EXISTS (SELECT 1 FROM case_steps s WHERE s.case_id = c.id AND s.outcome = $8 AND s.waiting_since IS NOT NULL))
 		AND (c.status = $5 AND (case_face_comment(c.id) <> 0 OR t.issue_number = 0) OR c.opened_at < now() - interval '10 minutes')`,
-		repository, casekinds.CaseMergeApproval, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation, CaseAtHuman, casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, StepInProgress); err != nil {
+		repository, casekinds.CaseMergeApproval, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation, cases.CaseAtHuman, casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, cases.StepInProgress); err != nil {
 		return r, err
 	}
 	r.Opened, err = s.openMissedMerges(ctx, repository)
@@ -102,7 +103,7 @@ func (s *storeBase) endDecidedMergeCases(ctx context.Context, repository string)
 	}
 	ds, err := queryAll(ctx, s.db, `SELECT c.id, c.kind, a.status, a.decided_by, a.decision_note
 		FROM cases c JOIN approval_requests a ON a.id = (c.facts->>'approval')::bigint
-		WHERE c.repository = $1 AND c.kind IN ($2, $3) AND c.status IN `+caseLiveStatuses+` AND a.status <> 'pending'`,
+		WHERE c.repository = $1 AND c.kind IN ($2, $3) AND c.status IN `+cases.CaseLiveStatuses+` AND a.status <> 'pending'`,
 		[]any{repository, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria}, func(row rowScanner) (d decision, err error) {
 			return d, row.Scan(&d.id, &d.kind, &d.status, &d.by, &d.note)
 		})
@@ -115,7 +116,7 @@ func (s *storeBase) endDecidedMergeCases(ctx context.Context, repository string)
 		case errors.Is(err, kernel.ErrNotFound), ended == "":
 		case err != nil:
 			return resolved, withdrawn, err
-		case ended == CaseWithdrawn:
+		case ended == cases.CaseWithdrawn:
 			withdrawn++
 		default:
 			resolved++
@@ -178,7 +179,7 @@ func (s *storeBase) withdrawRecorded(ctx context.Context, id int64, reason strin
 	if err != nil {
 		return err
 	}
-	if c.Status != CaseAtHuman {
+	if c.Status != cases.CaseAtHuman {
 		return withdrawCase(ctx, s.db, id, reason)
 	}
 	t, ok, err := s.Task(ctx, c.TaskID)
@@ -189,7 +190,7 @@ func (s *storeBase) withdrawRecorded(ctx context.Context, id int64, reason strin
 		return fmt.Errorf("case %d: no task %s: %w", id, c.TaskID, kernel.ErrNotFound)
 	}
 	_, err = s.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: t.IssueNumber, Kind: kernel.EventQuestionWithdrawn,
-		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: WithdrawnRow(c, reason, nil)})
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: cases.WithdrawnRow(c, reason, nil)})
 	return err
 }
 
@@ -204,9 +205,9 @@ func (s *storeBase) openMissedMerges(ctx context.Context, repository string) (in
 	ids, err := queryAll(ctx, s.db, `SELECT a.id FROM approval_requests a JOIN tasks t ON t.id = a.task_id
 		WHERE t.repository = $1 AND a.kind IN ($2, $3, $4) AND a.status = 'pending' AND a.created_at < now() - interval '1 minute'
 		AND (a.kind <> $2 OR t.status NOT IN ('done', 'failed', 'closed'))
-		AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.task_id = a.task_id AND c.kind IN ($5, $6) AND (c.status IN `+caseLiveStatuses+` OR c.status = $7 AND c.resolution->>'action' = $8)
+		AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.task_id = a.task_id AND c.kind IN ($5, $6) AND (c.status IN `+cases.CaseLiveStatuses+` OR c.status = $7 AND c.resolution->>'action' = $8)
 		    AND (c.facts->>'approval')::bigint = a.id)`,
-		[]any{repository, kernel.ApprovalMerge, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria, CaseResolved, ActConfirmCriteria}, func(row rowScanner) (id int64, err error) {
+		[]any{repository, kernel.ApprovalMerge, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria, cases.CaseResolved, cases.ActConfirmCriteria}, func(row rowScanner) (id int64, err error) {
 			return id, row.Scan(&id)
 		})
 	if err != nil {

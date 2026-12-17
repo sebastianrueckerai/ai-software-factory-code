@@ -7,19 +7,20 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // doorFacts are a running card's facts with room: every rung's answer the
 // table may offer is on offer.
-func doorFacts() factoryd.CaseFacts {
-	return factoryd.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, SessionLeastS: 300,
+func doorFacts() cases.CaseFacts {
+	return cases.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, SessionLeastS: 300,
 		AgentTimeS: 300, AgentTimeCapS: 3600, BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, MonthLeftEUR: 40,
 		PROpen: true, Head: "c1", PR: 9, Checks: "green", Findings: []string{"a1"},
 		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}, PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}}
 }
 
 // offeredNames are the names of the actions the table offers rung on f.
-func offeredNames(f factoryd.CaseFacts, rung int) []string {
+func offeredNames(f cases.CaseFacts, rung int) []string {
 	var out []string
 	for _, a := range factoryd.Offered(f, rung) {
 		out = append(out, a.Name)
@@ -45,13 +46,13 @@ func TestTheDoorRefusesMoneyBelowItsRungAndAMergeApprovedOrUnreviewed(t *testing
 	unread := merge
 	unread.UnreadGates = []string{"review"}
 
-	extend := factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1}}
-	approve := factoryd.Resolution{Action: factoryd.ActApproveMerge}
+	extend := cases.Resolution{Action: cases.ActExtend, Args: map[string]any{"sessions": 1}}
+	approve := cases.Resolution{Action: cases.ActApproveMerge}
 	for _, tc := range []struct {
 		name     string
-		f        factoryd.CaseFacts
+		f        cases.CaseFacts
 		rung     int
-		res      factoryd.Resolution
+		res      cases.Resolution
 		wantFree bool
 	}{
 		{"rung 0 draws money", poor, 0, extend, false},

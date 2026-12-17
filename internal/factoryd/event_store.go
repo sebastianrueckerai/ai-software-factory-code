@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // Events is the event spine: one function records every event, whatever
@@ -324,7 +325,7 @@ func (s *storeBase) ClosedAsks(ctx context.Context, tasks []string) (map[string]
 			return nil, err
 		}
 		c.Reason, _ = detail["reason"].(string)
-		c.Moments = MomentsOf(detail)
+		c.Moments = cases.MomentsOf(detail)
 		out[id] = c
 	}
 	return out, rows.Err()

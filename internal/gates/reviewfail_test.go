@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 func TestAReviewThatCannotAnswerIsANoteOnThePullRequestAndTheCard(t *testing.T) {
@@ -25,7 +25,7 @@ func TestAReviewThatCannotAnswerIsANoteOnThePullRequestAndTheCard(t *testing.T) 
 			r := g1ReviewRig(t, "d")
 			g1Front(r, 0)
 			r.gateway.reply(tc.replies...)
-			rv, err := g1Review(r, factoryd.GateResults{})
+			rv, err := g1Review(r, gateresults.GateResults{})
 			if err != nil {
 				t.Fatal(err)
 			}

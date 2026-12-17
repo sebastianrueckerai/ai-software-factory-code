@@ -30,6 +30,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -91,7 +93,7 @@ func (s *rollStore) OpenRollTask(ctx context.Context, repository string) (kernel
 	var id string
 	err := s.db.QueryRowContext(ctx, `SELECT r.task_id FROM roll_requests r JOIN tasks t ON t.id = r.task_id
 		WHERE r.repository = $1 AND r.state = 'opened' AND t.status <> ALL($2) ORDER BY r.run_id DESC LIMIT 1`,
-		repository, FinalStatuses).Scan(&id)
+		repository, cases.FinalStatuses).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return kernel.Task{}, false, nil
 	}
@@ -275,7 +277,7 @@ func (s *rollStore) SettleRollRequests(ctx context.Context) ([]RollRequest, erro
 	ended AS (
 		UPDATE releases SET deploy_now = '' WHERE deploy_now IN (SELECT sha FROM settled WHERE state = 'failed')
 		RETURNING repository)
-	SELECT r.sha, r.state FROM settled r`, FinalStatuses)
+	SELECT r.sha, r.state FROM settled r`, cases.FinalStatuses)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +343,7 @@ func (s *rollStore) RetryableRoll(ctx context.Context, repository string, backof
 // card's to consume.
 func (s *rollStore) StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error) {
 	return s.oneTask(ctx, `repository = $1 AND kind = 'human' AND status = ANY($3) AND objective LIKE '%' || $2 || '%'`,
-		repository, marker, HumanCardWaits)
+		repository, marker, cases.HumanCardWaits)
 }
 
 // RollRetirees are repository's cards whose reason its newest merged roll,
@@ -373,7 +375,7 @@ func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll k
 			OR source = $4 AND status = ANY($8) AND EXISTS (SELECT 1 FROM roll_requests r
 				WHERE r.task_id = tasks.id AND r.state = 'refused' AND r.run_id < $6))
 		AND NOT EXISTS (SELECT 1 FROM intake_events e WHERE e.task_id = tasks.id AND e.kind = $9 AND e.comment_id = tasks.issue_number)
-		ORDER BY created_at, id`, repository, kernel.SourceRoll, kernel.SourceRollFailed, kernel.SourceRollRefused, roll.CreatedAt, run, settled, HumanCardWaits, IntakeFactoryClosed)
+		ORDER BY created_at, id`, repository, kernel.SourceRoll, kernel.SourceRollFailed, kernel.SourceRollRefused, roll.CreatedAt, run, settled, cases.HumanCardWaits, cases.IntakeFactoryClosed)
 	return roll, cards, err
 }
 
@@ -427,7 +429,7 @@ func rollTarget(name string) (RollTarget, bool) {
 // it files.
 type RollerStore interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	RollTaskPRs(ctx context.Context, repository string) ([]int64, error)
 	MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string]int64, error)
 	SetAgentSummary(ctx context.Context, id, summary string) error
@@ -452,12 +454,12 @@ type RollerStore interface {
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	SetTaskPR(ctx context.Context, id string, number int64) error
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
-	PauseQueue(ctx context.Context, p QueuePause) (bool, error)
-	QueuePause(ctx context.Context, project string) (QueuePause, bool, error)
+	PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error)
+	QueuePause(ctx context.Context, project string) (cases.QueuePause, bool, error)
 	SetQueuePauseRevert(ctx context.Context, project, taskID string) error
 	ClearQueuePause(ctx context.Context, project string) error
 	// the hold while a plan is open on main (markHeld, setFlux)
-	OpenGroups(ctx context.Context) (map[string][]Group, error)
+	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
 	Release(ctx context.Context, repository string) (Release, error)
 	ClearDeployNow(ctx context.Context, repository, commit string) error
 	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
@@ -707,7 +709,7 @@ func (r *Roller) poll(ctx context.Context) error {
 // never end. A judged commit keeps its verdict: an open roll's pending, a
 // failed roll's failure. A mark Forgejo refuses is posted again by the next
 // poll, and the poll goes on.
-func (r *Roller) markHeld(ctx context.Context, runs []forge.ActionRun, groups []Group, deploy string) error {
+func (r *Roller) markHeld(ctx context.Context, runs []forge.ActionRun, groups []gateresults.Group, deploy string) error {
 	head := newestMain(runs)
 	if head == nil || head.CommitSHA == deploy {
 		return nil
@@ -750,7 +752,7 @@ func (r *Roller) markHeld(ctx context.Context, runs []forge.ActionRun, groups []
 // commit; a group forgets it, and the hold suspends. A refused resume ends
 // the poll: no roll goes out without Flux. A refused suspend does not,
 // since rolls stay held: it is logged and noted on the hold's ask.
-func (r *Roller) setFlux(ctx context.Context, runs []forge.ActionRun, groups []Group, queued []int64, deploy string) (string, error) {
+func (r *Roller) setFlux(ctx context.Context, runs []forge.ActionRun, groups []gateresults.Group, queued []int64, deploy string) (string, error) {
 	reason := fluxHold(groups, queued)
 	_, rollOpen, err := r.Store.OpenRollTask(ctx, r.Repo.String())
 	if err != nil {
@@ -815,7 +817,7 @@ func (r *Roller) setLevel(ctx context.Context, suspend bool, reason string) erro
 // on main, else the plans with a card in the merge queue (queued, their
 // issues), whose merge would open their group; "" when none does. Rolls
 // stay held by the open groups alone (markHeld).
-func fluxHold(groups []Group, queued []int64) string {
+func fluxHold(groups []gateresults.Group, queued []int64) string {
 	if len(groups) > 0 {
 		return HoldReason(groups)
 	}
@@ -926,10 +928,6 @@ const rollAttemptBound = 3
 // rollAttemptBound. A newer commit's request takes the retry's place.
 const rollRetryBackoff = 10 * time.Minute
 
-// rollAskMarker names the roll ladder's question in the card it files,
-// so StandingQuestion recognises it while it waits.
-const rollAskMarker = "rolls failed since the last one merged"
-
 // escalateRolls is the roll ladder's end. A roll request settled failed
 // this poll (each settles once) and the failures since the last merged
 // roll at the bound: the question reaches a person (try the roll again,
@@ -949,7 +947,7 @@ func (r *Roller) escalateRolls(ctx context.Context) {
 	if failures < rollAttemptBound {
 		return
 	}
-	if _, standing, err := r.Store.StandingQuestion(ctx, r.Repo.String(), rollAskMarker); err != nil || standing {
+	if _, standing, err := r.Store.StandingQuestion(ctx, r.Repo.String(), cases.RollAskMarker); err != nil || standing {
 		if err != nil {
 			log.Printf("roller: read the standing question: %v", err)
 		}
@@ -991,16 +989,16 @@ func (r *Roller) retireRolls(ctx context.Context) {
 		case kernel.SourceRollRefused:
 			why = "was filed and carries signed images of a newer commit"
 		}
-		msg := fmt.Sprintf("Roll card %s merged after this card %s. Closing this issue.", ShownName(roll), why)
+		msg := fmt.Sprintf("Roll card %s merged after this card %s. Closing this issue.", cases.ShownName(roll), why)
 		err := r.Timeline.WithdrawAsk(ctx, t, msg, nil)
 		if err == nil {
 			err = CloseIssueAsFactory(ctx, r.Store, r.Forgejo, t, msg)
 		}
 		if err != nil {
-			log.Printf("roller: close card %s, which roll card %s retires: %v", cardName(t), cardName(roll), err)
+			log.Printf("roller: close card %s, which roll card %s retires: %v", cases.CardLogName(t), cases.CardLogName(roll), err)
 			continue
 		}
-		log.Printf("roller: roll card %s merged: card %s closes", cardName(roll), cardName(t))
+		log.Printf("roller: roll card %s merged: card %s closes", cases.CardLogName(roll), cases.CardLogName(t))
 	}
 }
 
@@ -1013,7 +1011,7 @@ type RollFailure struct {
 
 // RollFailedQuestion is the roll ladder's end's question over the failed
 // roll tasks, oldest first: try the roll again, not now, or end the card.
-func RollFailedQuestion(failed []RollFailure) HumanQuestion {
+func RollFailedQuestion(failed []RollFailure) cases.HumanQuestion {
 	facts := make([]string, len(failed))
 	for i, f := range failed {
 		facts[i] = fmt.Sprintf("- %s — roll task failed: the change does not run live", f.Title)
@@ -1031,16 +1029,16 @@ func RollFailedQuestion(failed []RollFailure) HumanQuestion {
 	if len(cards) > 0 {
 		happened = "The failed roll cards: " + IssueRefs(cards) + "."
 	}
-	b := SourceBriefs[kernel.SourceRollFailed](BriefFacts{Name: strconv.Itoa(len(failed))})
-	return HumanQuestion{
+	b := cases.SourceBriefs[kernel.SourceRollFailed](cases.BriefFacts{Name: strconv.Itoa(len(failed))})
+	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: "The roll tasks that carry main's images into k8s/ keep failing, so the repository pins the last images that went live and every card merged since waits on a green chain." +
 			fmt.Sprintf("\n\nThe failed attempts, oldest first:\n%s\n\nTry the roll again starts one roll task of main's newest green images. Not now leaves this card waiting. End the card ends it, and the images stay pinned as they are until a new roll merges.", strings.Join(facts, "\n")),
 		Recommendation: "Try the roll again, after reading the newest failed card's reason",
-		Recommended:    AnswerRetryRoll,
+		Recommended:    cases.AnswerRetryRoll,
 		Source:         "the roller",
-		Choices:        Choices(ActRetry+"/"+variantRoll, KeyPark, ActClose),
+		Choices:        cases.Choices(cases.ActRetry+"/"+cases.VariantRoll, cases.KeyPark, cases.ActClose),
 		Happened:       happened,
 		Waits:          "Every card merged since the last roll waits for a green chain.",
 	}
@@ -1050,7 +1048,7 @@ func RollFailedQuestion(failed []RollFailure) HumanQuestion {
 type RollRetryStore interface {
 	FailedRolls(ctx context.Context, repository string) ([]RollRequest, error)
 	DeleteRollRequest(ctx context.Context, sha string) error
-	OpenGroups(ctx context.Context) (map[string][]Group, error)
+	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
@@ -1443,7 +1441,7 @@ func RollSummary(run forge.ActionRun, changes, refs map[string]string, commits [
 // (RollSummary), which changes the images of changes: its text is the
 // summary's after the first line, which the roll's commit takes.
 func RollBrief(summary string, changes map[string]string) brief.Text {
-	b := SourceBriefs[kernel.SourceRoll](BriefFacts{Name: strings.Join(rollNames(changes), ", ")})
+	b := cases.SourceBriefs[kernel.SourceRoll](cases.BriefFacts{Name: strings.Join(rollNames(changes), ", ")})
 	_, b.Body, _ = strings.Cut(summary, "\n\n")
 	return b
 }
@@ -1544,7 +1542,7 @@ func (r *Roller) refuse(ctx context.Context, run forge.ActionRun, req RollReques
 	if err != nil {
 		return errors.Join(err, r.Store.ForgetRollRequest(ctx, req.SHA))
 	}
-	log.Printf("roller: %s (run %d): refused, human card %s: %s", run.CommitSHA, run.ID, cardName(t), title)
+	log.Printf("roller: %s (run %d): refused, human card %s: %s", run.CommitSHA, run.ID, cases.CardLogName(t), title)
 	r.rollStatus(ctx, req.SHA, "failure", "roll refused: "+strings.Join(rollNames(unsigned), ", ")+" not signed")
 	return nil
 }
@@ -2087,14 +2085,6 @@ func (r *roll) ownCommit(ctx context.Context, fork kernel.Repo, head, at string,
 	return true, nil
 }
 
-// RolloutResult is what a roll's wait for its rollout answers:
-// Confirmed once every image its merge changed runs on its Deployment
-// and is available, Live the Deployments that went Live.
-type RolloutResult struct {
-	Confirmed bool
-	Live      []string
-}
-
 // AwaitRollout is a roll's last wait: after its merge it
 // waits until the merge's rollout is confirmed — for every roll target
 // whose pinned reference the merge changed, read on the merge commit
@@ -2103,30 +2093,30 @@ type RolloutResult struct {
 // it — or the bound passes, when it answers Confirmed: false. A
 // transient error keeps the wait; a factoryd that stops has the next
 // one take the wait over from its heartbeat.
-func (r *roll) AwaitRollout(ctx context.Context, taskID string, pr int64, bound time.Duration) (RolloutResult, error) {
+func (r *roll) AwaitRollout(ctx context.Context, taskID string, pr int64, bound time.Duration) (cases.RolloutResult, error) {
 	_, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return RolloutResult{}, err
+		return cases.RolloutResult{}, err
 	}
 	until := time.Now().Add(bound)
 	for {
 		confirmed, names, err := r.rolloutConfirmed(ctx, repo, pr)
 		if err != nil {
 			if !time.Now().Before(until) {
-				return RolloutResult{}, err
+				return cases.RolloutResult{}, err
 			}
 			log.Printf("roll %s: rollout: %v", taskID, err)
 		} else if confirmed {
 			slices.Sort(names)
-			return RolloutResult{Confirmed: true, Live: names}, nil
+			return cases.RolloutResult{Confirmed: true, Live: names}, nil
 		}
 		now := time.Now()
 		if !now.Before(until) {
-			return RolloutResult{}, nil
+			return cases.RolloutResult{}, nil
 		}
 		activity.RecordHeartbeat(ctx)
 		if err := Pause(ctx, min(RollPoll, until.Sub(now))); err != nil {
-			return RolloutResult{}, err
+			return cases.RolloutResult{}, err
 		}
 	}
 }

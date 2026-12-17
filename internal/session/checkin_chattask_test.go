@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -21,7 +22,7 @@ func TestAMomentsCallsAreBookedOnTheProjectsChatTask(t *testing.T) {
 	}}
 	script.start(w)
 	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
-		CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
+		CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 			{Text: "the handler leaks", Source: "review"}}}}, changeLine()+doneLine()); err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}

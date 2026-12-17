@@ -16,6 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // monitorKinds are the events that move a card's flags: task_status,
@@ -177,13 +179,13 @@ func (m *Monitor) Retake(ctx context.Context) error {
 	var errs []error
 	tree := m.Policy()
 	for _, name := range slices.Sorted(maps.Keys(tree.Projects)) {
-		cases, err := m.Store.OpenCasesIn(ctx, tree.Projects[name].Repository)
+		inRepo, err := m.Store.OpenCasesIn(ctx, tree.Projects[name].Repository)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("cases of %s: %w", name, err))
 			continue
 		}
-		for _, c := range cases {
-			if c.Status != CaseAtHuman {
+		for _, c := range inRepo {
+			if c.Status != cases.CaseAtHuman {
 				continue
 			}
 			if err := m.retake(ctx, c); err != nil {
@@ -199,7 +201,7 @@ func (m *Monitor) Retake(ctx context.Context) error {
 
 // retake is Runner.retake, then Runner.judgeAgain, on case c, one card at a
 // time with the passes: a case rung 0 took asks no rung again.
-func (m *Monitor) retake(ctx context.Context, c Case) error {
+func (m *Monitor) retake(ctx context.Context, c cases.Case) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if firesOn(c.Kind) {
@@ -240,7 +242,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 	forgeClosed := m.closedOnForge(ctx, taskID, d)
 	held := map[string]bool{}
 	for _, c := range d.cases {
-		if c.Kind == casekinds.CaseMonitorFlag && c.Status != CaseOpen {
+		if c.Kind == casekinds.CaseMonitorFlag && c.Status != cases.CaseOpen {
 			held[c.StateKey] = true
 		}
 	}
@@ -270,7 +272,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 		// the flag's condition there, though the digest, which reads rows
 		// alone, still raises the flag
 		cleared := !holds[c.StateKey] || c.Facts["flag"] == "issue_open_after_end" && forgeClosed
-		if c.Kind != casekinds.CaseMonitorFlag || c.Status != CaseOpen && c.Status != CaseAtHuman || !cleared {
+		if c.Kind != casekinds.CaseMonitorFlag || c.Status != cases.CaseOpen && c.Status != cases.CaseAtHuman || !cleared {
 			continue
 		}
 		reason := "the flag no longer holds"
@@ -281,7 +283,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 			reason = "the issue is closed"
 		}
 		var err error
-		if c.Status == CaseOpen {
+		if c.Status == cases.CaseOpen {
 			// no face asked anyone: the case ends with no row
 			err = m.Runner.EndCase(ctx, c.ID, reason, nil)
 		} else {
@@ -307,7 +309,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 	head = cmp.Or(head, digestHeadCommit(d))
 	for _, o := range opens {
 		o.facts["flag"], o.facts["detail"], o.facts["state"], o.facts["digest"] = o.f.Name, o.f.Detail, o.state, d.Render()
-		in := TripInput{TaskID: taskID, Reason: MonitorFlagReason(o.f), Head: head, Kind: casekinds.CaseMonitorFlag, StateKey: o.key, Extra: o.facts}
+		in := cases.TripInput{TaskID: taskID, Reason: MonitorFlagReason(o.f), Head: head, Kind: casekinds.CaseMonitorFlag, StateKey: o.key, Extra: o.facts}
 		if _, err := m.Runner.OpenTrip(ctx, in, tripAttempt{}); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", o.key, err))
 		}
@@ -318,12 +320,12 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 // withdrawAtHuman withdraws monitor case c at the human of digest d's card
 // for reason: the comment that withdraws its question (postWithdrawal),
 // then the question_withdrawn row that names the case and the comment.
-func (m *Monitor) withdrawAtHuman(ctx context.Context, d CardDigest, c Case, reason string) error {
+func (m *Monitor) withdrawAtHuman(ctx context.Context, d CardDigest, c cases.Case, reason string) error {
 	t, _, err := m.Runner.task(ctx, c.TaskID)
 	if err != nil {
 		return err
 	}
-	detail := WithdrawnRow(c, reason, nil)
+	detail := cases.WithdrawnRow(c, reason, nil)
 	detail["problem"] = c.Problem
 	id, err := m.Runner.postWithdrawal(ctx, t, c, reason)
 	if err != nil {
@@ -346,9 +348,9 @@ func (m *Monitor) closedOnForge(ctx context.Context, taskID string, d CardDigest
 	if d.issueClosed || m.Runner.forgejo == nil {
 		return false
 	}
-	live := slices.ContainsFunc(d.cases, func(c Case) bool {
+	live := slices.ContainsFunc(d.cases, func(c cases.Case) bool {
 		return c.Kind == casekinds.CaseMonitorFlag && c.Facts["flag"] == "issue_open_after_end" &&
-			(c.Status == CaseOpen || c.Status == CaseAtHuman)
+			(c.Status == cases.CaseOpen || c.Status == cases.CaseAtHuman)
 	})
 	if !live {
 		return false
@@ -369,12 +371,12 @@ func (m *Monitor) closedOnForge(ctx context.Context, taskID string, d CardDigest
 // the case's kind, key, reason and head, and clears the wake it was due
 // at: the rung that holds the case after owns it. A rung that took the
 // case set its own wake at its step's due, which stays.
-func (m *Monitor) wake(ctx context.Context, c Case) error {
+func (m *Monitor) wake(ctx context.Context, c cases.Case) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	reason, _ := c.Facts["reason"].(string)
 	head, _ := c.Facts["head"].(string)
-	out, err := m.Runner.OpenTrip(ctx, TripInput{TaskID: c.TaskID, Reason: cmp.Or(reason, c.Problem), Head: head, Kind: c.Kind, StateKey: c.StateKey},
+	out, err := m.Runner.OpenTrip(ctx, cases.TripInput{TaskID: c.TaskID, Reason: cmp.Or(reason, c.Problem), Head: head, Kind: c.Kind, StateKey: c.StateKey},
 		tripAttempt{})
 	if err != nil {
 		return err
@@ -411,7 +413,7 @@ var eventFlags = []string{"checkin_cut", "checkin_refused", "session_no_push", "
 func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 	switch status := d.Head.Status; {
 	case kernel.Final(status):
-		if f.Name != "faced_unjudged" && (!slices.Contains(DonePlanFlags, f.Name) || status != "done") &&
+		if f.Name != "faced_unjudged" && (!slices.Contains(cases.DonePlanFlags, f.Name) || status != "done") &&
 			(f.Name != "issue_open_after_end" || !d.issueCloses || d.issueClosed) {
 			return "", nil, false
 		}
@@ -428,7 +430,7 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 		}
 		return w.Kind + "|" + since, facts, ok && !(f.Name == "wait_over_bound" && w.Kind == "queued")
 	case f.Name == "proof_cannot_pass":
-		var named []PlanProof
+		var named []gateresults.PlanProof
 		for _, id := range strings.Fields(f.Detail) {
 			if pp, ok := d.judged[id]; ok {
 				named = append(named, pp)
@@ -479,9 +481,9 @@ func (s *storeBase) SetMonitorCursor(ctx context.Context, eventID int64) error {
 // issue closed on the forge with no row — still withdraws.
 func (s *storeBase) FlaggedEnds(ctx context.Context) ([]string, error) {
 	return queryAll(ctx, s.db, `SELECT c.task_id FROM cases c JOIN tasks t ON t.id = c.task_id
-		WHERE c.kind = $1 AND c.status IN `+caseLiveStatuses+` AND t.status = ANY($2) AND t.kind <> $3
+		WHERE c.kind = $1 AND c.status IN `+cases.CaseLiveStatuses+` AND t.status = ANY($2) AND t.kind <> $3
 		GROUP BY c.task_id ORDER BY c.task_id`,
-		[]any{casekinds.CaseMonitorFlag, FinalStatuses, kernel.KindChat}, func(row rowScanner) (id string, err error) {
+		[]any{casekinds.CaseMonitorFlag, cases.FinalStatuses, kernel.KindChat}, func(row rowScanner) (id string, err error) {
 			return id, row.Scan(&id)
 		})
 }

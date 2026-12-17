@@ -16,6 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -186,7 +188,7 @@ func (r *digest) askDetail(ctx context.Context, b *strings.Builder, s DigestStep
 	fmt.Fprintf(b, "Ask: %s\nWhy: %s\nInfo: %s\nRecommendation: %s\nChoices: %s\n", cmp.Or(askSentence(e), "none"), word("why"), word("info"),
 		word("recommendation"), cmp.Or(strings.Join(choices, "; "), "none"))
 	b.WriteString(askAnswer(rows.events, i) + "\n")
-	c := slices.IndexFunc(rows.cases, func(c Case) bool { return strconv.FormatInt(c.ID, 10) == s.Ref.Case })
+	c := slices.IndexFunc(rows.cases, func(c cases.Case) bool { return strconv.FormatInt(c.ID, 10) == s.Ref.Case })
 	if c < 0 {
 		return nil
 	}
@@ -305,11 +307,11 @@ func checkinDetail(b *strings.Builder, raw []byte) {
 // findings no line holds, the start failure. Never the hold-outs.
 func proofsDetail(b *strings.Builder, raw []byte) {
 	var l struct {
-		PR          int64       `json:"pr"`
-		Commit      string      `json:"commit"`
-		Proofs      []gateProof `json:"proofs"`
-		Findings    []string    `json:"findings"`
-		StartFailed string      `json:"start_failed"`
+		PR          int64                   `json:"pr"`
+		Commit      string                  `json:"commit"`
+		Proofs      []gateresults.GateProof `json:"proofs"`
+		Findings    []string                `json:"findings"`
+		StartFailed string                  `json:"start_failed"`
 	}
 	_ = json.Unmarshal(raw, &l)
 	fmt.Fprintf(b, "pull request #%d at %s\n", l.PR, l.Commit)
@@ -330,7 +332,7 @@ func proofsDetail(b *strings.Builder, raw []byte) {
 		}
 	}
 	for _, f := range l.Findings {
-		if !slices.ContainsFunc(l.Proofs, func(p gateProof) bool { return p.Line == f }) {
+		if !slices.ContainsFunc(l.Proofs, func(p gateresults.GateProof) bool { return p.Line == f }) {
 			fmt.Fprintf(b, "- %s %s\n", FindingID(f), f)
 		}
 	}
@@ -436,7 +438,7 @@ func proofsEventDetail(b *strings.Builder, e kernel.Event) {
 
 // criteriaDetail is the criteria verdicts of step s's write: each
 // criterion's verdict, evidence and fix.
-func criteriaDetail(b *strings.Builder, s DigestStep, verdicts []CriterionVerdict) {
+func criteriaDetail(b *strings.Builder, s DigestStep, verdicts []gateresults.CriterionVerdict) {
 	for _, v := range verdicts {
 		if !v.CreatedAt.Equal(s.At) || criteriaActor(v) != s.Actor {
 			continue
@@ -469,7 +471,7 @@ func writeFields(b *strings.Builder, m map[string]any) {
 			id, shown := FindingID(text), text
 			if !ok {
 				item, _ := f.(map[string]any)
-				var audit AuditFinding
+				var audit gateresults.AuditFinding
 				audit.Item, _ = item["item"].(string)
 				audit.File, _ = item["file"].(string)
 				id, shown = FindingID(audit.Text()), valueText(f)

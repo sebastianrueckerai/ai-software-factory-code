@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // PolicyStore holds the loaded configuration versions, the holds and the
@@ -387,7 +388,7 @@ type ConfigBook interface {
 	ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error
 	// InsertIntakeEvent records e, answered with its id.
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	// IntakeEvents are task taskID's intake events, oldest first.
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
@@ -464,7 +465,7 @@ func (a *ConfigAlarm) ReadFailing(ctx context.Context, err error) error {
 // closed as the bot, its task ends done, and its alert is judged real.
 func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 	var open []kernel.Task
-	for _, status := range factoryd.HumanCardWaits {
+	for _, status := range cases.HumanCardWaits {
 		waiting, err := a.Store.ListTasksByStatus(ctx, status)
 		if err != nil {
 			return err
@@ -491,11 +492,11 @@ func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 		if err := factoryd.CloseIssueAsFactory(ctx, a.Store, a.Forgejo, t, msg); err != nil {
 			return err
 		}
-		if err := a.Store.TransitionTask(ctx, t.ID, factoryd.HumanCardWaits, "done"); err != nil {
+		if err := a.Store.TransitionTask(ctx, t.ID, cases.HumanCardWaits, "done"); err != nil {
 			return err
 		}
 		factoryd.CountOutcome(ctx, a.Metrics, a.Store, t, "done")
-		log.Printf("config: commit %s ended card %s of rejected commit %s, done", v.Commit, factoryd.CardIssueOrID(kernel.Event{TaskID: t.ID}, t), t.SHA)
+		log.Printf("config: commit %s ended card %s of rejected commit %s, done", v.Commit, cases.CardIssueOrID(kernel.Event{TaskID: t.ID}, t), t.SHA)
 	}
 	return nil
 }

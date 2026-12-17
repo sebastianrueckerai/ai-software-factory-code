@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // policyRefuseInserts makes every insert into table that when selects fail
@@ -101,7 +101,7 @@ func TestARefusedCommitFilesOneCardAndOneAlertHoweverOftenItIsRaisedAndTheNextVa
 		t.Fatalf("outcomes = %v, want %v", got, want)
 	}
 	events, err := rig.store.IntakeEvents(ctx, task.ID)
-	if err != nil || len(events) != 1 || events[0].Kind != factoryd.IntakeFactoryClosed || events[0].CommentID != 0 {
+	if err != nil || len(events) != 1 || events[0].Kind != cases.IntakeFactoryClosed || events[0].CommentID != 0 {
 		t.Fatalf("records = %+v, %v; want the card's close recorded alone", events, err)
 	}
 	for _, q := range rig.forge.Requests() {

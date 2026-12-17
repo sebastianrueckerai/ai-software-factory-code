@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -21,7 +21,7 @@ func g7DoorOpen() plans.PlanCriterion {
 // This file runs over the criteria gate's rig of group g7Gate (newGateRigIn and its cluster).
 
 func TestAStoredProofRowMeetsACarriedCriterionWithoutRunningItsNamedTest(t *testing.T) {
-	row := factoryd.PlanProof{Idx: 1, Round: 1, Origin: factoryd.ProofOriginCriterion, Criterion: "door_open", ID: "door_open", State: factoryd.ProofStored,
+	row := gateresults.PlanProof{Idx: 1, Round: 1, Origin: gateresults.ProofOriginCriterion, Criterion: "door_open", ID: "door_open", State: gateresults.ProofStored,
 		Suite: "proofs/door", Name: "TestDoorHeld", Path: "proofs/door/door_test.go", Code: "package door\n"}
 	r := newGateRigIn(t, true, gateRigCriteria(g7DoorOpen()), row)
 	r.cluster.script(podRuns(proofLog(passCriterion(t, "door_open", "TestDoorHeld"))))

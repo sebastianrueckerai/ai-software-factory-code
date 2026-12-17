@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -28,7 +29,7 @@ import (
 // A new kind joins CaseKinds and lands here with it; no free text does.
 var answerReasonKinds = func() []string {
 	var out []string
-	for _, k := range CaseKinds() {
+	for _, k := range cases.CaseKinds() {
 		out = append(out, string(k))
 	}
 	return append(out, CheckGoalConflict, sessionfacts.CheckSpend, CheckAccess)
@@ -36,40 +37,36 @@ var answerReasonKinds = func() []string {
 
 // answerDecisions are the decision enum's values: the actions Offered
 // lists for rung on f, in table order.
-func answerDecisions(f CaseFacts, rung int) []string {
-	names := make([]string, 0, len(Actions))
+func answerDecisions(f cases.CaseFacts, rung int) []string {
+	names := make([]string, 0, len(cases.Actions))
 	for _, a := range Offered(f, rung) {
 		names = append(names, a.Name)
 	}
 	return names
 }
 
-// RungHandUp is the decision of a rung that cannot resolve: it takes no
-// action and recommends one to the rung above.
-const RungHandUp = "hand_up"
-
 // decisionEnum is the decision enum: the offered actions, then hand_up
 // for a rung that has a rung above to hand up to. The human is the last
 // rung and hands up to none.
-func decisionEnum(f CaseFacts, rung int) []string {
+func decisionEnum(f cases.CaseFacts, rung int) []string {
 	names := answerDecisions(f, rung)
 	if rung < 3 {
-		names = append(names, RungHandUp)
+		names = append(names, cases.RungHandUp)
 	}
 	return names
 }
 
 // actionsFrom are the names Offered lists for any rung from the given one
 // to the human's, in table order.
-func actionsFrom(f CaseFacts, from int) []string {
-	var offered [][]Action
+func actionsFrom(f cases.CaseFacts, from int) []string {
+	var offered [][]cases.Action
 	for r := from; r <= 3; r++ {
 		offered = append(offered, Offered(f, r))
 	}
 	var names []string
-	for _, a := range Actions {
-		if slices.ContainsFunc(offered, func(o []Action) bool {
-			return slices.ContainsFunc(o, func(x Action) bool { return x.Name == a.Name })
+	for _, a := range cases.Actions {
+		if slices.ContainsFunc(offered, func(o []cases.Action) bool {
+			return slices.ContainsFunc(o, func(x cases.Action) bool { return x.Name == a.Name })
 		}) {
 			names = append(names, a.Name)
 		}
@@ -79,8 +76,8 @@ func actionsFrom(f CaseFacts, from int) []string {
 
 // recommendable is the recommendation's action enum for decision: the
 // actions of the rungs above on a hand_up, the offered ones otherwise.
-func recommendable(f CaseFacts, rung int, decision string) []string {
-	if decision == RungHandUp {
+func recommendable(f cases.CaseFacts, rung int, decision string) []string {
+	if decision == cases.RungHandUp {
 		return actionsFrom(f, rung+1)
 	}
 	return answerDecisions(f, rung)
@@ -96,7 +93,7 @@ func recommendable(f CaseFacts, rung int, decision string) []string {
 // model for a handover, and an optional draw: the room an extend gives,
 // or the room that rides beside the decision. The same facts and rung
 // derive the same schema.
-func AnswerSchema(f CaseFacts, rung int) map[string]any {
+func AnswerSchema(f cases.CaseFacts, rung int) map[string]any {
 	verdicts := map[string]any{"type": "object", "additionalProperties": false,
 		"description": "the verdict on every finding the statement lists, keyed by the finding's id: each value is one object with verdict and evidence, never a string"}
 	if len(f.Findings) > 0 {
@@ -118,7 +115,7 @@ func AnswerSchema(f CaseFacts, rung int) map[string]any {
 			},
 			"model": map[string]any{
 				"type":        "string",
-				"enum":        slices.Clone(handoverModels),
+				"enum":        slices.Clone(cases.HandoverModels),
 				"description": "the model of the next session, required with the decision handover",
 			},
 			"verdicts": verdicts,
@@ -136,7 +133,7 @@ func AnswerSchema(f CaseFacts, rung int) map[string]any {
 				"type":        "object",
 				"description": "more room for the card in sessions' worth of its own time and money, which the factory works out from its sessions: the room the decision extend gives, or the room that rides beside another decision",
 				"properties": map[string]any{
-					"sessions": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxRoomSessions, "description": "how many sessions' worth"},
+					"sessions": map[string]any{"type": "integer", "minimum": 1, "maximum": cases.MaxRoomSessions, "description": "how many sessions' worth"},
 					"money":    map[string]any{"type": "boolean", "description": "true to give the money with the time and the starts, false to give the time and the starts alone"},
 				},
 				"required":             []string{"sessions", "money"},
@@ -310,7 +307,7 @@ func handUpText(rung int) string {
 	if rung >= 3 {
 		return ""
 	}
-	return ", or " + RungHandUp + " when it cannot resolve"
+	return ", or " + cases.RungHandUp + " when it cannot resolve"
 }
 
 // offeredText names the offered actions for a refusal, none when the rung
@@ -338,7 +335,7 @@ func offeredText(names []string) string {
 // alone, with its evidence after a separator, or the JSON encoding of
 // the object itself — reads as that object. The refusal names what the
 // answer broke, for runRung's one re-ask.
-func ParseRungAnswer(f CaseFacts, rung int, text string) (RungAnswer, error) {
+func ParseRungAnswer(f cases.CaseFacts, rung int, text string) (RungAnswer, error) {
 	var raw any
 	if err := json.Unmarshal([]byte(text), &raw); err != nil {
 		return RungAnswer{}, fmt.Errorf("the answer is not JSON: %w", err)
@@ -432,22 +429,22 @@ func ParseRungAnswer(f CaseFacts, rung int, text string) (RungAnswer, error) {
 	if j.Recommendation.Grounds == nil {
 		return RungAnswer{}, errors.New("the recommendation leaves grounds out")
 	}
-	if faults := GroundsFaults(*j.Recommendation.Grounds); len(faults) > 0 {
+	if faults := cases.GroundsFaults(*j.Recommendation.Grounds); len(faults) > 0 {
 		return RungAnswer{}, fmt.Errorf("the recommendation's grounds: %s", strings.Join(faults, " "))
 	}
 	if enumCheck("action", *j.Recommendation.Action, recommendable(f, rung, *j.Decision)) != nil {
-		if *j.Decision == RungHandUp {
-			return RungAnswer{}, fmt.Errorf("the recommended action %q is not an action for the rungs above: they answer with %s", *j.Recommendation.Action, offeredText(recommendable(f, rung, RungHandUp)))
+		if *j.Decision == cases.RungHandUp {
+			return RungAnswer{}, fmt.Errorf("the recommended action %q is not an action for the rungs above: they answer with %s", *j.Recommendation.Action, offeredText(recommendable(f, rung, cases.RungHandUp)))
 		}
 		return RungAnswer{}, fmt.Errorf("the recommended action %q is not offered at this rung: the rung answers with %s", *j.Recommendation.Action, offeredText(offered))
 	}
 	var draw *RungDraw
 	switch d := j.Draw; {
-	case d == nil && *j.Decision == ActExtend:
-		return RungAnswer{}, errors.New("an extend leaves draw out: the draw names its room, sessions from 1 to " + fmt.Sprint(MaxRoomSessions) + " and money true or false")
+	case d == nil && *j.Decision == cases.ActExtend:
+		return RungAnswer{}, errors.New("an extend leaves draw out: the draw names its room, sessions from 1 to " + fmt.Sprint(cases.MaxRoomSessions) + " and money true or false")
 	case d == nil:
-	case d.Sessions == nil || *d.Sessions != math.Trunc(*d.Sessions) || *d.Sessions < 1 || *d.Sessions > MaxRoomSessions:
-		return RungAnswer{}, errors.New(roomCountRefusal)
+	case d.Sessions == nil || *d.Sessions != math.Trunc(*d.Sessions) || *d.Sessions < 1 || *d.Sessions > cases.MaxRoomSessions:
+		return RungAnswer{}, errors.New(cases.RoomCountRefusal)
 	case d.Money == nil:
 		return RungAnswer{}, errors.New("the draw leaves money out: true gives the money with the time and the starts, false the time and the starts alone")
 	default:
@@ -464,10 +461,10 @@ func ParseRungAnswer(f CaseFacts, rung int, text string) (RungAnswer, error) {
 	if j.Model != nil {
 		out.Model = *j.Model
 	}
-	if a, ok := ActionByName(out.Decision); ok && out.Decision != ActExtend && slices.Contains(sessionActions, out.Decision) {
+	if a, ok := cases.ActionByName(out.Decision); ok && out.Decision != cases.ActExtend && slices.Contains(sessionActions, out.Decision) {
 		// a session's action the facts leave no room for is asked again, not
 		// handed up for Act to refuse
-		if why := a.refusal(f.forRung(rung), rung, rungResolution(out, f)); why != "" {
+		if why := a.Refusal(f.ForRung(rung), rung, rungResolution(out, f)); why != "" {
 			return RungAnswer{}, fmt.Errorf("the answer %s is refused on these facts: %s; the rung answers with %s%s", out.Decision, why, offeredText(offered), handUpText(rung))
 		}
 	}

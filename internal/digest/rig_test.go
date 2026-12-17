@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // world is a runner on its own Postgres database, an object store and a Forgejo
@@ -206,7 +207,7 @@ func (w *world) task(t kernel.Task) {
 }
 
 // caseRow stores case c as the ladder's tables hold it and answers its id; ID is the store's.
-func (w *world) caseRow(c factoryd.Case) int64 {
+func (w *world) caseRow(c cases.Case) int64 {
 	w.t.Helper()
 	var id int64
 	money, facts := []byte(nil), []byte("{}")
@@ -230,7 +231,7 @@ func (w *world) caseRow(c factoryd.Case) int64 {
 }
 
 // caseStep stores step st of its case.
-func (w *world) caseStep(st factoryd.CaseStep) int64 {
+func (w *world) caseStep(st cases.CaseStep) int64 {
 	w.t.Helper()
 	var id int64
 	read, did := []byte("[]"), []byte("[]")
@@ -242,7 +243,7 @@ func (w *world) caseStep(st factoryd.CaseStep) int64 {
 	}
 	outcome := st.Outcome
 	if outcome == "" {
-		outcome = factoryd.StepInProgress
+		outcome = cases.StepInProgress
 	}
 	err := w.pg.DB().QueryRowContext(w.t.Context(), `INSERT INTO case_steps (case_id, rung, actor, started_at, ended_at, read, found, did, decision, grounds, cost_eur, outcome, due_at, comment_id)
 		VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,

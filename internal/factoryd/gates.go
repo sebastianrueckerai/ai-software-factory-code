@@ -30,6 +30,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -41,82 +43,6 @@ import (
 // reproduction command, the model review (evidence, never authority), then
 // a human's approval and the merge as factory-merge.
 
-// PolicyGate is GatePolicy's verdict on a pull request, with the merge
-// rule of the repository's project at the time.
-type PolicyGate struct {
-	Class         string
-	Outcome       string // policy.OutcomeForbidden, OutcomeRequiresApproval or OutcomeAuto
-	Paths         []string
-	Migrations    []string
-	Changed       int
-	Lines         int // added and deleted
-	LargeLines    int // the policy's risk.large_lines
-	PolicyVersion int64
-	MergeRule     string
-	// Files, Insertions and Deletions are the diff the gate read: the
-	// pull request's files and its added and deleted lines apart — the
-	// snapshot the merge decision's fact records. Lines is their sum;
-	// Changed counts paths, a rename's two names among them.
-	Files      int
-	Insertions int
-	Deletions  int
-	// Factory: the class is forbidden to agents, and factoryd opened the
-	// pull request (factoryPRSources), which is no agent's change: Outcome
-	// is requires_approval. A mechanical one merges on the merge rule at
-	// full auto; below it, and for a GitHub sync, a human approves its
-	// change to Paths.
-	Factory bool
-	// OutsideK8s is the changed paths outside k8s/, which a roll may not
-	// touch.
-	OutsideK8s []string `json:",omitempty"`
-	// Cheats is the diff's anti-cheat findings (cheats): for the agent,
-	// through the checks stage's rule.
-	Cheats []string `json:",omitempty"`
-	// FactoryFiles is the findings on factory/images.yaml and
-	// factory/update.yaml at the head of a pull request that changes them
-	// (factoryFileFindings): for the agent, as Cheats.
-	FactoryFiles []string `json:"Images,omitempty"`
-	// Unread is the finding on a diff past MaxDiffRead, which no gate
-	// reads: a person approves the change (Outcome requires_approval).
-	Unread string `json:",omitempty"`
-	// OverBound is the line-bound refusal a run from before
-	// versionTrackOnce replays; nothing sets it now.
-	OverBound string `json:",omitempty"`
-	// Bound is the card's line bound at the gate (EffectiveLineBound),
-	// which the gate's reading records.
-	Bound int `json:",omitempty"`
-}
-
-// large: the pull request is class large by its lines.
-func (g PolicyGate) large() bool {
-	return g.Class == policy.ClassLarge && g.LargeLines > 0 && g.Lines > g.LargeLines
-}
-
-// ReproResult is GateReproduction's verdict: Ran false when the task
-// carries no reproduction command; Exit and Output are the command's at
-// the pull request head, BaseExit its exit at the task's base; ByAgent
-// when the command is the agent's (the issue carried none). InTest when
-// the command is a guard-class fix's (roadmap 194): it constructs the
-// pre-fix state within the test itself, and the gate ran it at the head
-// with the base the head. NotReproduced is the agent's note that it fixed
-// a fault it did not reproduce exactly, and why. Escalate is
-// the start escalation of a reproduction whose sandbox could not start:
-// no command ran, and the human's answer runs the gate again. Unfiled: an
-// alert filed the card, its issue carries no command, and the session
-// whose change the gate judges filed nothing with file_repro.
-type ReproResult struct {
-	Ran           bool
-	Command       string
-	Exit          int
-	Output        string
-	BaseExit      int    `json:",omitempty"`
-	ByAgent       bool   `json:",omitempty"`
-	InTest        bool   `json:",omitempty"`
-	NotReproduced string `json:",omitempty"`
-	Escalate      string `json:",omitempty"`
-	Unfiled       bool   `json:",omitempty"`
-}
-
 // reproUnfiled is the finding of an Unfiled reproduction.
 const reproUnfiled = "an alert filed this card, and the session that made this change filed no reproduction. " +
 	"Call `file_repro` before you end, with one of its two forms. " +
@@ -124,134 +50,9 @@ const reproUnfiled = "an alert filed this card, and the session that made this c
 	"and on your change, where it must pass. When the test itself builds the state before the fix, set `in_test` too. " +
 	"The second is `not_reproduced`, the fault you fixed and why your change fixes it, when no command shows the fault"
 
-func (r ReproResult) Passed() bool { return !r.Ran || r.Exit == 0 }
-
-// Reproduced: the command failed at the base and passes at the head, the
-// fix proven against the report. A command the base passes
-// too proves nothing (not reproduced at base); exit -1 at the base is no
-// failure of the command but of its run. An in-test reproduction is a
-// guard-class fix's (roadmap 194): main already holds the fixed
-// condition, so no tree shows the bug — the command constructs the
-// pre-fix state within the test itself, and the gate accepts its passing
-// at the head with the base the head.
-func (r ReproResult) Reproduced() bool { return r.Ran && r.Exit == 0 && (r.BaseExit > 0 || r.InTest) }
-
-// GateResults are the gates' verdicts, for the model review and the card.
-type GateResults struct {
-	Policy       PolicyGate
-	Reproduction ReproResult
-	// Pin is the version the task started under, whose
-	// supervisor_timeout bounds the review call; 0 reads the current one.
-	Pin int64
-	// ChecksPassed: the checks stage ran and was green; the auto merge
-	// needs it.
-	ChecksPassed bool `json:",omitempty"`
-	// Beside: the gate runs beside the checks wait (the review or the
-	// audit) and opens no gate on the task's row, which the wait holds
-	// until the gate's stage awaits it.
-	Beside bool `json:",omitempty"`
-	// Audit is the audit stage's verdict; nil: not run.
-	Audit *AuditResult `json:",omitempty"`
-	// Companions are the plan card's companion pins' verdicts, read live
-	// at each gate pass; empty: no pin declared.
-	Companions []CompanionGate `json:",omitempty"`
-	// Criteria is the criteria gate's stand; nil: the gate has not run.
-	Criteria *CriteriaStand `json:",omitempty"`
-}
-
-// CriteriaStand is how a plan's criteria stand after the gate's run: IDs
-// every criterion in plan order, Open those whose standing verdict is
-// neither met nor waived, Human those of a human with no verdict yet,
-// which the human judges on the merge's pages.
-type CriteriaStand struct {
-	IDs   []string `json:"ids"`
-	Open  []string `json:"open,omitempty"`
-	Human []string `json:"human,omitempty"`
-}
-
-// CompanionGate is one companion pin's verdict, read live from the
-// companion's default branch: Met while the branch still holds the pinned
-// commit; Unread names a read that failed, which holds the card like an
-// unmet pin. Met always serialises, for the model reads a held card's
-// facts, where met is false, without inferring from absence.
-type CompanionGate struct {
-	Repository string `json:"repository"`
-	Pin        string `json:"pin"`
-	Head       string `json:"head,omitempty"`
-	Met        bool   `json:"met"`
-	Unread     string `json:"unread,omitempty"`
-}
-
 // companionUnread is the line an unread companion holds the card on.
 func companionUnread(repository string) string {
 	return fmt.Sprintf("the companion %s cannot be read; check its repository and the factory-config token", repository)
-}
-
-// Adjudication is a human's overrule of a review finding (roadmap 192):
-// an approval over findings covers the finding — who approved, why and
-// when — and a review that repeats it bounces no session for it; the
-// approval decision keeps seeing the finding as evidence.
-type Adjudication struct {
-	By   string    `json:"by"`
-	Why  string    `json:"why"`
-	When time.Time `json:"when"`
-}
-
-// Review is the model review's verdict; Note says why there is none (no
-// headroom, a failed call, an invalid answer). StrictImprovement answers,
-// for a fault fixed without exact reproduction, whether the change is a
-// strict improvement with no drawback. Adjudicated holds, by
-// the finding's text, the overrules an approval recorded on the review's
-// findings (roadmap 192); the review model neither sees nor answers it.
-// Claims name, by finding index, the absent names a finding asserts;
-// Dropped holds the findings a grep of the repository contradicted, with
-// the evidence (never answer fields).
-type Review struct {
-	// Commit is the head the review judged, set by the model review: a
-	// retried review reuses an earlier verdict only of its own head.
-	Commit            string                  `json:"commit,omitempty"`
-	Verdict           string                  `json:"verdict"`
-	Summary           string                  `json:"summary"`
-	Findings          []string                `json:"findings"`
-	StrictImprovement *bool                   `json:"strict_improvement,omitempty"`
-	Note              string                  `json:"note,omitempty"`
-	Adjudicated       map[string]Adjudication `json:"adjudicated,omitempty"`
-	// Verdicts are the check-in's verdicts on the review's findings, keyed
-	// by finding text next to the adjudications; a drop carries its evidence
-	Verdicts map[string]sessionfacts.CheckVerdict `json:"verdicts,omitempty"`
-	Claims   []Claim                              `json:"claims,omitempty"`
-	Dropped  []Dropped                            `json:"dropped,omitempty"`
-	// Unsettled names the test-outcome claims no run settled, whose
-	// findings stand
-	Unsettled []string `json:"unsettled,omitempty"`
-	// Upheld names the test-outcome claims a run showed true, each with the
-	// run's own words: the findings stand on a recorded run.
-	Upheld []string `json:"upheld,omitempty"`
-	// Pending are the test-outcome claims no run settled, carried to the
-	// next round: the next review runs them on its head before its model
-	// call (never an answer field)
-	Pending []PendingClaim `json:"pending,omitempty"`
-	// TurnedFrom is the verdict the model returned where the loop's own
-	// evidence turned it: every finding the concerns review held was
-	// dropped by a run, a grep or a carried claim, so the verdict became
-	// approve — the record keeps what the model itself said (never an
-	// answer field)
-	TurnedFrom string `json:"turned_from,omitempty"`
-	// GateCriteria are the plan's criteria that review (criteriaContext)
-	// leaves to the criteria gate (gateJudged), whether it ran or not; nil
-	// for any other review.
-	GateCriteria *GateLeft `json:"gate_criteria,omitempty"`
-	// MovedTo is the head the pull request held instead of Commit, when
-	// the review did not run for it
-	MovedTo string `json:"moved_to,omitempty"`
-}
-
-// GateLeft are the ids of a plan's criteria the criteria gate settles
-// (gateJudged), as the review of one of its cards names them;
-// Integration: the card is the plan's integration card.
-type GateLeft struct {
-	IDs         []string `json:"ids"`
-	Integration bool     `json:"integration,omitempty"`
 }
 
 // AutoMerge decides the merge outcome auto by who wrote the change (spec
@@ -272,7 +73,7 @@ type GateLeft struct {
 // that holds, which the gate's approval names in factoryd's
 // words alone: no command, note or summary an issue, an agent or a model
 // wrote.
-func AutoMerge(g GateResults, rv Review, source string) (ok bool, met, unmet []string) {
+func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) (ok bool, met, unmet []string) {
 	if g.Policy.MergeRule == policy.MergeAuto {
 		met = append(met, "the project's merge rule is auto")
 	} else {
@@ -307,10 +108,10 @@ func AutoMerge(g GateResults, rv Review, source string) (ok bool, met, unmet []s
 	switch {
 	case g.Policy.Unread != "":
 		unmet = append(unmet, g.Policy.Unread)
-	case g.Policy.large():
+	case g.Policy.Large():
 		unmet = append(unmet, fmt.Sprintf("large change: %d lines over %d; approve it, or deny it (requesting changes sends it back to the agent)", g.Policy.Lines, g.Policy.LargeLines))
 	case g.Policy.Class == policy.ClassHigh && g.Policy.Outcome == policy.OutcomeRequiresApproval:
-		if g.Policy.MergeRule != policy.MergeAuto || g.Audit == nil || g.Audit.Verdict != AuditClear {
+		if g.Policy.MergeRule != policy.MergeAuto || g.Audit == nil || g.Audit.Verdict != gateresults.AuditClear {
 			unmet = append(unmet, "risk class high: the audit must pass for a merge without a human")
 		} else {
 			met = append(met, fmt.Sprintf("risk class high, which merges without a human on a passed security audit (policy version %d)", g.Policy.PolicyVersion))
@@ -322,7 +123,7 @@ func AutoMerge(g GateResults, rv Review, source string) (ok bool, met, unmet []s
 	default:
 		met = append(met, fmt.Sprintf("risk class %s, whose outcome is auto (policy version %d)", g.Policy.Class, g.Policy.PolicyVersion))
 	}
-	if g.Audit != nil && g.Audit.Verdict == AuditClear {
+	if g.Audit != nil && g.Audit.Verdict == gateresults.AuditClear {
 		met = append(met, "the security audit passed")
 	}
 	rp := g.Reproduction
@@ -361,7 +162,7 @@ func AutoMerge(g GateResults, rv Review, source string) (ok bool, met, unmet []s
 			met = append(met, "the model review approves and finds the change a strict improvement with no drawback")
 		}
 	case "":
-		unmet = append(unmet, noVerdictLine+rv.Note)
+		unmet = append(unmet, gateresults.NoVerdictLine+rv.Note)
 	default:
 		unmet = append(unmet, "the model review's verdict is "+rv.Verdict)
 	}
@@ -380,7 +181,7 @@ func standUnmet(open []string) string {
 // are the criteria gate's, whose verdicts the auto merge does not read on
 // the integration card or on a delta card; "" for a card the plan's
 // criteria do not judge.
-func criteriaUnmet(rv Review) string {
+func criteriaUnmet(rv gateresults.Review) string {
 	switch {
 	case rv.GateCriteria != nil && rv.GateCriteria.Integration:
 		return "the auto merge does not read the criteria gate's verdicts on " + strings.Join(rv.GateCriteria.IDs, ", ")
@@ -394,22 +195,22 @@ func criteriaUnmet(rv Review) string {
 // the card: with the review's verdict, the agent's
 // recommendation (its last message) and why no auto merge.
 type MergeSpec struct {
-	RiskClass      string      `json:"risk_class"`
-	Migration      bool        `json:"migration"`
-	Migrations     []string    `json:"migrations"`
-	VerdictSummary string      `json:"verdict_summary"`
-	Review         Review      `json:"review"`
-	Reproduction   ReproResult `json:"reproduction"`
-	HeadSHA        string      `json:"head_sha"`
-	PRURL          string      `json:"pr_url"`
-	PolicyVersion  int64       `json:"policy_version"`
-	Recommendation string      `json:"recommendation,omitempty"`
-	WhyHuman       []string    `json:"why_human,omitempty"`
+	RiskClass      string                  `json:"risk_class"`
+	Migration      bool                    `json:"migration"`
+	Migrations     []string                `json:"migrations"`
+	VerdictSummary string                  `json:"verdict_summary"`
+	Review         gateresults.Review      `json:"review"`
+	Reproduction   gateresults.ReproResult `json:"reproduction"`
+	HeadSHA        string                  `json:"head_sha"`
+	PRURL          string                  `json:"pr_url"`
+	PolicyVersion  int64                   `json:"policy_version"`
+	Recommendation string                  `json:"recommendation,omitempty"`
+	WhyHuman       []string                `json:"why_human,omitempty"`
 	// EarlierReviews are the model reviews of the task's earlier heads,
 	// oldest first.
-	EarlierReviews []Review `json:"earlier_reviews,omitempty"`
+	EarlierReviews []gateresults.Review `json:"earlier_reviews,omitempty"`
 	// Audit is the security audit's verdict, its own section.
-	Audit *AuditResult `json:"audit,omitempty"`
+	Audit *gateresults.AuditResult `json:"audit,omitempty"`
 	// Factory marks a pull request factoryd opened, which no agent works
 	// on, in a run that hears its actions (roadmap 264): its approval
 	// offers a merge on green checks, a re-run of them on red, and a
@@ -421,52 +222,18 @@ type MergeSpec struct {
 	// opened: what CI says, apart from any other timeout, such as the
 	// criteria prover's own suite run. FailedTestsMore counts the entries
 	// past the cap.
-	FailedTests     []FailedTest `json:"failed_tests,omitempty"`
-	FailedTestsMore int          `json:"failed_tests_more,omitempty"`
+	FailedTests     []gateresults.FailedTest `json:"failed_tests,omitempty"`
+	FailedTestsMore int                      `json:"failed_tests_more,omitempty"`
 	// HumanOpen are the plan's promises a human judges that have no
 	// verdict yet when the request opened, each a page before the merge's.
 	HumanOpen []string `json:"human_open,omitempty"`
-}
-
-// ApprovalInput is RequestApproval's argument; WhyHuman is what kept the
-// pull request from the auto merge, EarlierReviews the reviews of earlier
-// heads, RedChecks whether the head's checks were not green, and Factory
-// whether the run hears a factory pull request's re-run and close.
-type ApprovalInput struct {
-	PR             PullRequest
-	Commit         string
-	Gates          GateResults
-	Review         Review
-	EarlierReviews []Review
-	WhyHuman       []string
-	RedChecks      bool
-	Factory        bool
-}
-
-// MergeResult is how an approved merge went: By names who merged when it
-// was not factory-merge (a human in Forgejo); Refusal is why it was
-// refused; Failed why it could not be tried (the approval stands).
-type MergeResult struct {
-	Merged  bool
-	By      string
-	Refusal string
-	Failed  string
-	// Conflict: the refusal is a pull request that no longer merges into main
-	Conflict bool
-	// RedHead: the refusal is a head whose checks are not green; the
-	// approval stays, and only a change request sends the task back
-	RedHead bool
-	// MovedHead: the refusal is a head the agent moved past its gates;
-	// the granted approval is void and the workflow asks again on the
-	// new head
-	MovedHead bool
 }
 
 // AutoMergeNote records on the timeline that factory-merge merges the
 // pull request without an approval card; the pull request
 // learns it from the gate's approval, which Merge posts with the
 // conditions that hold.
-func (r *gates) AutoMergeNote(ctx context.Context, taskID string, pr int64, commit string, g GateResults, rv Review) error {
+func (r *gates) AutoMergeNote(ctx context.Context, taskID string, pr int64, commit string, g gateresults.GateResults, rv gateresults.Review) error {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return err
@@ -488,24 +255,17 @@ func (r *gates) AutoMergeNote(ctx context.Context, taskID string, pr int64, comm
 // A head no snapshot covers — a merge factoryd never decided, a human's
 // in Forgejo — stays unknown; nothing reconstructs its reading from the
 // policy in force now. A failed row is logged, never a failed decision.
-func (r *gates) recordGateHead(ctx context.Context, t kernel.Task, head, decision string, g PolicyGate) {
-	r.timeline.RecordFact(ctx, metrics.GateHeadFact{Task: t.ID, Head: head, Gate: GateMerge, Decision: decision,
+func (r *gates) recordGateHead(ctx context.Context, t kernel.Task, head, decision string, g gateresults.PolicyGate) {
+	r.timeline.RecordFact(ctx, metrics.GateHeadFact{Task: t.ID, Head: head, Gate: gateresults.GateMerge, Decision: decision,
 		Bound: g.Bound, PolicyVersion: g.PolicyVersion,
 		Files: g.Files, Insertions: g.Insertions, Deletions: g.Deletions}.Event(t.Repository, t.IssueNumber))
 }
-
-// MergeUser is the dedicated Forgejo user the Merge activity merges as.
-const MergeUser = "factory-merge"
 
 // GateUser is the dedicated Forgejo user the merge gate approves as before
 // a merge on the merge rule auto: on main's approvals
 // whitelist, never on its merge or push whitelist, and never trusted to
 // steer a task.
 const GateUser = "factory-gate"
-
-// AutoApprover stands for the approver of a merge the project's merge rule
-// auto decided: no human approved it.
-const AutoApprover = "merge rule auto"
 
 // maxListed bounds the paths one gate comment lists.
 const maxListed = 50
@@ -558,26 +318,26 @@ func outcomeWords(outcome string) string {
 // forbidden to agents only: on a card of a pull request factoryd opened
 // it requires a human's approval (Factory). A diff past MaxDiffRead,
 // which no gate reads, requires one too, and Unread says why.
-func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit string, pin int64) (PolicyGate, error) {
+func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit string, pin int64) (gateresults.PolicyGate, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return PolicyGate{}, err
+		return gateresults.PolicyGate{}, err
 	}
 	files, err := r.forgejo.PullRequestFiles(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
-		return PolicyGate{}, err
+		return gateresults.PolicyGate{}, err
 	}
 	diffFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr)
 	unread := errors.Is(err, forge.ErrDiffTooLong)
 	if err != nil && !unread {
-		return PolicyGate{}, err
+		return gateresults.PolicyGate{}, err
 	}
 	// the head is checked after the reads, which go by the pull request's
 	// number, so a push before them is a moved head and never classifies
 	// another head as commit; a call with no commit checks no head
 	if commit != "" {
 		if _, err := r.headIs(ctx, repo, pr, commit); err != nil {
-			return PolicyGate{}, err
+			return gateresults.PolicyGate{}, err
 		}
 	}
 	// a path either list names counts against its class: a file moved out
@@ -617,10 +377,10 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	outside := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return strings.HasPrefix(p, "k8s/") })
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
-		return PolicyGate{}, err
+		return gateresults.PolicyGate{}, err
 	}
 	c := v.Document.Risk.Classify(paths, lines)
-	g := PolicyGate{Class: c.Class.Name, Outcome: c.Class.Outcome, Paths: c.Paths, Migrations: c.Migrations,
+	g := gateresults.PolicyGate{Class: c.Class.Name, Outcome: c.Class.Outcome, Paths: c.Paths, Migrations: c.Migrations,
 		Changed: len(paths), Lines: lines, OutsideK8s: outside, LargeLines: v.Document.Risk.LargeLines, PolicyVersion: v.ID, MergeRule: policy.MergeHuman,
 		Files: nfiles, Insertions: insertions, Deletions: deletions}
 	if g.Outcome == policy.OutcomeForbidden && factoryPRSources(t.Source) {
@@ -635,15 +395,15 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	}
 	g.Cheats = cheats(diffFiles)
 	if g.FactoryFiles, err = r.factoryFileFindings(ctx, repo, pr, commit, files); err != nil {
-		return PolicyGate{}, err
+		return gateresults.PolicyGate{}, err
 	}
 	if p, ok, err := r.store.ProjectByRepository(ctx, t.Repository); err != nil {
-		return PolicyGate{}, err
+		return gateresults.PolicyGate{}, err
 	} else if ok {
 		g.MergeRule = p.MergeRule
 	}
 	if err := r.store.SetTaskRisk(ctx, t.ID, g.Class); err != nil {
-		return PolicyGate{}, err
+		return gateresults.PolicyGate{}, err
 	}
 	msg := fmt.Sprintf("The policy gate, at policy version %d, puts this change of %d paths and %d lines in risk class **%s**: %s.\n\n", v.ID, g.Changed, g.Lines, g.Class, outcomeWords(g.Outcome))
 	switch {
@@ -653,7 +413,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		msg += "The factory opened this pull request, not an agent: it merges on the merge rule alone at full auto, else a human approves its change to these paths, which agents may not change:\n" + listPaths(g.Paths)
 	case g.Outcome == policy.OutcomeForbidden:
 		msg += "Agents may not change these paths:\n" + listPaths(g.Paths)
-	case g.large():
+	case g.Large():
 		msg += fmt.Sprintf("A large change, over the policy's %d lines: a human merges it with “Merge it”, or returns it to the agent with “Send it back”.", g.LargeLines)
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto:
 		msg += "The project's merge rule is auto: factory-merge merges when the model review approves and the reproduction failed at the base and passes at the head, " +
@@ -665,14 +425,14 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		msg += "\n\n" + g.Unread
 	}
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, msg); err != nil {
-		return PolicyGate{}, err
+		return gateresults.PolicyGate{}, err
 	}
 	detail := map[string]any{"pr": pr, "class": g.Class, "outcome": g.Outcome,
 		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.FactoryFiles}
 	if g.Unread != "" {
 		detail["unread"] = g.Unread
 	}
-	r.record(ctx, t.ID, "gate_policy", gateEnd(t, GatePolicy, detail))
+	r.record(ctx, t.ID, "gate_policy", gateresults.GateEnd(t, gateresults.GatePolicy, detail))
 	return g, nil
 }
 
@@ -733,7 +493,7 @@ func (r *gates) GateMigration(ctx context.Context, taskID string, pr int64, migr
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, msg); err != nil {
 		return err
 	}
-	r.record(ctx, t.ID, "gate_migration", gateEnd(t, GateMigration, map[string]any{"pr": pr, "migrations": migrations}))
+	r.record(ctx, t.ID, "gate_migration", gateresults.GateEnd(t, gateresults.GateMigration, map[string]any{"pr": pr, "migrations": migrations}))
 	return nil
 }
 
@@ -743,7 +503,7 @@ const reproOutputTail = 4 << 10
 // notARepository is the sandbox's not-a-repository signature: git exits
 // 128 with "not a git repository" where the command landed after it left
 // the checked-out worktree (a cd it does not undo, or a git worktree).
-func notARepository(res ReproResult) bool {
+func notARepository(res gateresults.ReproResult) bool {
 	return res.Ran && res.Exit == 128 && strings.Contains(res.Output, "not a git repository")
 }
 
@@ -756,12 +516,12 @@ const notARepositoryRule = "exit 128 with \"not a git repository\" is the sandbo
 // repro mode fetches the head with a read token on the task's repository
 // and runs the command under the agents' egress policy. No command: not
 // run. The namespace and the token go when it ends, however it ends.
-func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, commit string) (ReproResult, error) {
+func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, commit string) (gateresults.ReproResult, error) {
 	// the namespace wait, the image pull and the command take minutes
 	defer beatUntilDone(ctx, "reproduction")()
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return ReproResult{}, err
+		return gateresults.ReproResult{}, err
 	}
 	// an alert-filed issue carries no reproduction: it takes the agent's
 	// file_repro command, which proves the fault the same way, failing at
@@ -773,7 +533,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 	}
 	note := t.AgentRepro.NotReproduced
 	if note != "" {
-		r.commentOnce(ctx, t, repo, pr, "The agent fixed a fault it did not reproduce exactly:\n\n"+fenced(r.untrusted(t, note))+
+		r.commentOnce(ctx, t, repo, pr, "The agent fixed a fault it did not reproduce exactly:\n\n"+gateresults.Fenced(r.untrusted(t, note))+
 			"\n\nThe model review is asked whether the change is a strict improvement with no drawback.")
 	}
 	if t.ReproCommand == "" {
@@ -785,18 +545,18 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 		case unfiled:
 			detail["skipped"] = "no file_repro filing"
 		}
-		r.record(ctx, t.ID, "gate_reproduction", gateEnd(t, GateReproduction, detail))
-		return ReproResult{NotReproduced: note, Unfiled: unfiled}, nil
+		r.record(ctx, t.ID, "gate_reproduction", gateresults.GateEnd(t, gateresults.GateReproduction, detail))
+		return gateresults.ReproResult{NotReproduced: note, Unfiled: unfiled}, nil
 	}
 	// a sandbox that cannot start, its image's pin, its pod's or its
 	// worker's egress probe, is the start escalation, as a session's is
-	cannotStart := func(err error) (ReproResult, error) {
+	cannotStart := func(err error) (gateresults.ReproResult, error) {
 		var f *sessionfacts.StartFailure
 		if !errors.As(err, &f) {
-			return ReproResult{}, err
+			return gateresults.ReproResult{}, err
 		}
-		r.record(ctx, t.ID, "gate_reproduction", gateEnd(t, GateReproduction, map[string]any{"pr": pr, "commit": commit, "start_failed": f.Text}))
-		return ReproResult{Escalate: f.Escalation(sessionfacts.ThenRepro)}, nil
+		r.record(ctx, t.ID, "gate_reproduction", gateresults.GateEnd(t, gateresults.GateReproduction, map[string]any{"pr": pr, "commit": commit, "start_failed": f.Text}))
+		return gateresults.ReproResult{Escalate: f.Escalation(sessionfacts.ThenRepro)}, nil
 	}
 	done, err := r.reproSandbox(ctx, &t, repo)
 	if err != nil {
@@ -814,7 +574,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 	var at harness.Repro
 	if !inTest {
 		if reproBase == "" {
-			return ReproResult{}, TerminalError("task %s has no base commit to reproduce at", t.ID)
+			return gateresults.ReproResult{}, TerminalError("task %s has no base commit to reproduce at", t.ID)
 		}
 		if at, err = r.runRepro(ctx, t, repo, pullRef(pr), commit, reproBase); err != nil {
 			return cannotStart(err)
@@ -824,7 +584,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 	if err != nil {
 		return cannotStart(err)
 	}
-	res := ReproResult{Ran: true, Command: t.ReproCommand, Exit: rep.Exit, Output: textutil.Tail(rep.Output, reproOutputTail),
+	res := gateresults.ReproResult{Ran: true, Command: t.ReproCommand, Exit: rep.Exit, Output: textutil.Tail(rep.Output, reproOutputTail),
 		BaseExit: at.Exit, ByAgent: byAgent, InTest: inTest, NotReproduced: note}
 	verdict := "passed at the head"
 	switch {
@@ -847,9 +607,9 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 		rule = "\n\nThe factory adds: " + notARepositoryRule
 	}
 	msg := fmt.Sprintf("The reproduction gate's command %s (exit %d) on %s:\n\n%s%s\n\nOutput tail at the head:\n\n%s",
-		verdict, res.Exit, commit, fenced(res.Command), rule, fenced(res.Output))
+		verdict, res.Exit, commit, gateresults.Fenced(res.Command), rule, gateresults.Fenced(res.Output))
 	if !inTest {
-		msg += "\n\nOutput tail at the base:\n\n" + fenced(textutil.Tail(at.Output, reproOutputTail))
+		msg += "\n\nOutput tail at the base:\n\n" + gateresults.Fenced(textutil.Tail(at.Output, reproOutputTail))
 	}
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, r.untrusted(t, msg)); err != nil {
 		log.Printf("task %s: comment the reproduction: %v", t.ID, err)
@@ -868,7 +628,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 	if !res.Reproduced() && res.Passed() {
 		detail["not_reproduced_at_base"] = true
 	}
-	r.record(ctx, t.ID, "gate_reproduction", gateEnd(t, GateReproduction, detail))
+	r.record(ctx, t.ID, "gate_reproduction", gateresults.GateEnd(t, gateresults.GateReproduction, detail))
 	return res, nil
 }
 
@@ -912,14 +672,14 @@ func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]plan
 // when the read fails. Every one of the three holds the card; none fails
 // it, and the next gate pass reads again. A plan card the store cannot
 // read holds the same way, for its pins are unknown.
-func (r *gates) GateCompanion(ctx context.Context, taskID string) ([]CompanionGate, error) {
+func (r *gates) GateCompanion(ctx context.Context, taskID string) ([]gateresults.CompanionGate, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
 	pins, err := cardCompanions(ctx, r.store, t)
 	if err != nil {
-		cs := []CompanionGate{{Unread: "the plan card cannot be read, so its companion pins are unknown"}}
+		cs := []gateresults.CompanionGate{{Unread: "the plan card cannot be read, so its companion pins are unknown"}}
 		r.record(ctx, t.ID, "gate_companion", map[string]any{"verdicts": cs, "reads": []string{"the plan card: " + err.Error()}})
 		return cs, nil
 	}
@@ -927,17 +687,17 @@ func (r *gates) GateCompanion(ctx context.Context, taskID string) ([]CompanionGa
 		return nil, nil
 	}
 	token := r.forgejo.Seeded[policy.SecretConfig]
-	cs := make([]CompanionGate, 0, len(pins))
+	cs := make([]gateresults.CompanionGate, 0, len(pins))
 	var reads []string
 	for _, pin := range pins {
 		owner, name, _ := strings.Cut(pin.Repository, "/")
 		met, head, err := r.forgejo.MainAtLeast(ctx, token, kernel.Repo{Owner: owner, Name: name}, pin.At)
 		if err != nil {
-			cs = append(cs, CompanionGate{Repository: pin.Repository, Pin: pin.At, Unread: companionUnread(pin.Repository)})
+			cs = append(cs, gateresults.CompanionGate{Repository: pin.Repository, Pin: pin.At, Unread: companionUnread(pin.Repository)})
 			reads = append(reads, pin.Repository+": "+err.Error())
 			continue
 		}
-		cs = append(cs, CompanionGate{Repository: pin.Repository, Pin: pin.At, Head: head, Met: met})
+		cs = append(cs, gateresults.CompanionGate{Repository: pin.Repository, Pin: pin.At, Head: head, Met: met})
 	}
 	detail := map[string]any{"pins": len(pins), "verdicts": cs}
 	if len(reads) > 0 {
@@ -1111,17 +871,17 @@ func proofResult(run harness.ProofRun, ok bool, runErr, name string) proofOutcom
 		if runErr == "" {
 			runErr = "the run reported nothing for this entry"
 		}
-		return proofOutcome{proofNoReport, runErr}
+		return proofOutcome{gateresults.ProofNoReport, runErr}
 	}
 	if run.Report == nil {
 		why := fmt.Sprintf("check test wrote no report (exit %d)", run.Exit)
 		if last := LastLines(run.Output, 1); len(last) > 0 {
 			why += ": " + last[0]
 		}
-		return proofOutcome{proofNoReport, why}
+		return proofOutcome{gateresults.ProofNoReport, why}
 	}
 	o := readReport(run.Report, name)
-	if o.Outcome != proofPassed && strings.Contains(o.Message, "[build failed]") {
+	if o.Outcome != gateresults.ProofPassed && strings.Contains(o.Message, "[build failed]") {
 		if errs := buildErrors(run.Output); len(errs) > 0 {
 			o.Message += "\n" + strings.Join(errs, "\n")
 		}
@@ -1379,13 +1139,6 @@ func OutboundHosts(v policy.Tree, publicURL, repository string) []string {
 	return hosts
 }
 
-// fenced puts s in a markdown code fence longer than any backtick run in
-// it, so the text cannot close the fence early.
-func fenced(s string) string {
-	f := strings.Repeat("`", max(3, textutil.LongestBackticks(s)+1))
-	return f + "\n" + strings.TrimRight(s, "\n") + "\n" + f
-}
-
 // reproPodSpec is the runner pod in repro mode: the task's reproduction
 // command.
 func (r *gates) reproPodSpec(t kernel.Task, repo kernel.Repo, ref, commit, at string) map[string]any {
@@ -1541,7 +1294,7 @@ const (
 // made by an overrule carries its reason as its evidence alone. A
 // dropped finding is the drop record's to stand on, never the review's
 // word to take.
-func reviewWithDrops(prompt string, part bool, last *Review, partFindings []string) string {
+func reviewWithDrops(prompt string, part bool, last *gateresults.Review, partFindings []string) string {
 	plain, verdicts := reviewRepeat, reviewVerdicts
 	if part {
 		plain, verdicts = reviewPartRepeat, reviewPartVerdict
@@ -1566,10 +1319,10 @@ func reviewWithDrops(prompt string, part bool, last *Review, partFindings []stri
 // the part is a later one, the last review with its findings on the part's
 // files, and whether the input opens proofs.
 type ReviewFacts struct {
-	Gates        GateResults
+	Gates        gateresults.GateResults
 	Input        ReviewInput
 	Part         bool
-	Last         *Review
+	Last         *gateresults.Review
 	PartFindings []string
 	Opened       bool
 }
@@ -1620,7 +1373,7 @@ const (
 // reviewPromptFor is the review's text on the first part: the core with the
 // sentence on the checks that is true of g's run, and the notes whose field
 // in is set.
-func reviewPromptFor(g GateResults, in ReviewInput) string {
+func reviewPromptFor(g gateresults.GateResults, in ReviewInput) string {
 	p := reviewCore
 	switch {
 	case g.Beside:
@@ -1652,16 +1405,16 @@ func namedLost(lost []string) []string {
 // the gates, the whole diff's concurrency summary, the last review and the
 // task's cost and state block.
 type ReviewInput struct {
-	Brief       harness.TaskBrief `json:"brief"`
-	PR          int64             `json:"pull_request"`
-	Commit      string            `json:"head"`
-	Diff        string            `json:"diff"`
-	Part        string            `json:"part,omitempty"`
-	Files       string            `json:"files,omitempty"`
-	Names       string            `json:"names_in_other_parts,omitempty"`
-	Concurrency string            `json:"concurrency"`
-	Gates       ReviewGates       `json:"gates"`
-	LastReview  *Review           `json:"last_review,omitempty"`
+	Brief       harness.TaskBrief   `json:"brief"`
+	PR          int64               `json:"pull_request"`
+	Commit      string              `json:"head"`
+	Diff        string              `json:"diff"`
+	Part        string              `json:"part,omitempty"`
+	Files       string              `json:"files,omitempty"`
+	Names       string              `json:"names_in_other_parts,omitempty"`
+	Concurrency string              `json:"concurrency"`
+	Gates       ReviewGates         `json:"gates"`
+	LastReview  *gateresults.Review `json:"last_review,omitempty"`
 	// CarriedRuns are the last review's carried claims and what their
 	// runs on this head showed: evidence that refutes the claim, the
 	// run's own words upholding it, or why no run settled it
@@ -1687,9 +1440,9 @@ type reviewProof struct {
 // reviewCarried is one carried claim's run on the head the review reads:
 // the claim with its finding's text, and what the run showed of it.
 type reviewCarried struct {
-	Claim   Claim  `json:"claim"`
-	Finding string `json:"finding"`
-	Outcome string `json:"outcome"`
+	Claim   gateresults.Claim `json:"claim"`
+	Finding string            `json:"finding"`
+	Outcome string            `json:"outcome"`
 }
 
 // reviewCheck is one check run of the head the review reads: its context
@@ -1718,20 +1471,20 @@ type reviewPartInput struct {
 // order is the prompt's (reviewPromptFor), and the pin bounds the call.
 type ReviewGates struct {
 	Policy       reviewPolicy
-	Reproduction ReviewRepro     `json:",omitzero"`
-	Audit        *AuditResult    `json:",omitempty"`
-	Companions   []CompanionGate `json:",omitempty"`
+	Reproduction ReviewRepro                 `json:",omitzero"`
+	Audit        *gateresults.AuditResult    `json:",omitempty"`
+	Companions   []gateresults.CompanionGate `json:",omitempty"`
 }
 
 // ReviewRepro is the reproduction gate as the review reads it: a run's
 // fields only when a command ran, else the agent's note alone.
-type ReviewRepro ReproResult
+type ReviewRepro gateresults.ReproResult
 
 func (r ReviewRepro) IsZero() bool { return !r.Ran && r.NotReproduced == "" }
 
 func (r ReviewRepro) MarshalJSON() ([]byte, error) {
 	if r.Ran {
-		return json.Marshal(ReproResult(r))
+		return json.Marshal(gateresults.ReproResult(r))
 	}
 	return json.Marshal(struct{ NotReproduced string }{r.NotReproduced})
 }
@@ -1750,7 +1503,7 @@ type reviewPolicy struct {
 }
 
 // ReviewPolicyOf is g as the review reads it.
-func ReviewPolicyOf(g PolicyGate) reviewPolicy {
+func ReviewPolicyOf(g gateresults.PolicyGate) reviewPolicy {
 	return reviewPolicy{Class: g.Class, Paths: g.Paths, Migrations: g.Migrations, Changed: g.Changed, Lines: g.Lines, LargeLines: g.LargeLines, Factory: g.Factory}
 }
 
@@ -1783,27 +1536,15 @@ func (r *gates) reviewChecks(ctx context.Context, repo kernel.Repo, commit strin
 	return out
 }
 
-// lastVerdict is the last of reviews with a verdict, the one whose
-// findings went back to the agent, each review listing again what its
-// head left unaddressed; nil when none has one.
-func lastVerdict(reviews []Review) []Review {
-	for i := len(reviews) - 1; i >= 0; i-- {
-		if reviews[i].Verdict != "" {
-			return reviews[i : i+1]
-		}
-	}
-	return nil
-}
-
 // lastReview is the review model's view of the last earlier review with a
 // verdict: its summary as stored, a review in parts having
 // joined its parts', and no adjudication (roadmap 192), so a finding an
 // approval covered reads as any other. Its findings go by part, each to
 // the part holding the file it names (partOf), so the call that reads the
 // file judges it; the review keeps part 1's.
-func lastReview(earlier []Review, parts [][]forge.FileDiff) (*Review, [][]string) {
+func lastReview(earlier []gateresults.Review, parts [][]forge.FileDiff) (*gateresults.Review, [][]string) {
 	byPart := make([][]string, len(parts))
-	found := lastVerdict(earlier)
+	found := gateresults.LastVerdict(earlier)
 	if found == nil {
 		return nil, byPart
 	}
@@ -1825,7 +1566,6 @@ func lastReview(earlier []Review, parts [][]forge.FileDiff) (*Review, [][]string
 const (
 	maxReviewSummary  = 500
 	maxReviewFindings = 10
-	maxReviewFinding  = 1000
 	// the parts' findings and summaries joined: what the result, the pull
 	// request comment and the fix session's brief carry of any number of
 	// parts
@@ -1837,17 +1577,17 @@ const (
 // (ReviewAnswer), its texts trimmed and the claims kept that index a
 // finding and hold a claim's shape (validClaim), at most
 // maxKeptTestClaims of kind test.
-func parseReview(content string) Review {
-	var rv Review
+func parseReview(content string) gateresults.Review {
+	var rv gateresults.Review
 	if err := json.Unmarshal([]byte(content), &rv); err != nil {
-		return Review{Note: "model review answer invalid (" + err.Error() + "): " + textutil.Truncate(content, 300)}
+		return gateresults.Review{Note: "model review answer invalid (" + err.Error() + "): " + textutil.Truncate(content, 300)}
 	}
 	rv.Summary = strings.TrimSpace(rv.Summary)
 	var findings []string
 	for _, f := range rv.Findings {
 		findings = append(findings, strings.TrimSpace(f))
 	}
-	var claims []Claim
+	var claims []gateresults.Claim
 	keptTests := 0
 	for _, c := range rv.Claims {
 		if c.Finding < 0 || c.Finding >= len(findings) || !validClaim(c) {
@@ -1913,11 +1653,10 @@ func refusalOf(note string) string {
 // ask's reason.
 const notRunReason = ". The model review did not run: "
 
-// noVerdictLine opens AutoMerge's unmet line of a review without a verdict;
+// gateresults.NoVerdictLine opens AutoMerge's unmet line of a review without a verdict;
 // notRunLine opens namedReview's line; reviewNotStarted opens the note of a
 // review ModelReview never started.
 const (
-	noVerdictLine    = "no model review verdict: "
 	notRunLine       = "The model review did not run: "
 	reviewNotStarted = "model review not run: "
 )
@@ -1927,7 +1666,7 @@ const (
 // decides one fixed line with what lifts a money refusal, in place of the
 // auto merge's bare no-verdict line and of the line an earlier review that
 // did not run left. A review with no note leaves both.
-func namedReview(reason string, whyHuman []string, rv Review) (string, []string) {
+func namedReview(reason string, whyHuman []string, rv gateresults.Review) (string, []string) {
 	if rv.Note == "" {
 		return reason, whyHuman
 	}
@@ -1937,16 +1676,16 @@ func namedReview(reason string, whyHuman []string, rv Review) (string, []string)
 		line += " " + unblock
 	}
 	rest := slices.DeleteFunc(slices.Clone(whyHuman), func(l string) bool {
-		return l == noVerdictLine+rv.Note || strings.HasPrefix(l, notRunLine)
+		return l == gateresults.NoVerdictLine+rv.Note || strings.HasPrefix(l, notRunLine)
 	})
 	return reason + notRunReason + said, append([]string{line}, rest...)
 }
 
 // reviewAnswer is one review call's answer: the parsed verdict, or a note
 // for a refusal or a failed call.
-func reviewAnswer(content string, err error) Review {
+func reviewAnswer(content string, err error) gateresults.Review {
 	if note := callNote(err); note != "" {
-		return Review{Note: note}
+		return gateresults.Review{Note: note}
 	}
 	return parseReview(content)
 }
@@ -1957,8 +1696,8 @@ func reviewAnswer(content string, err error) Review {
 // joined findings. The findings keep the first maxJoinedFindings and a
 // line that counts the rest, the claims those findings'; the joined
 // summaries keep maxJoinedSummary bytes.
-func combineReviews(parts []Review) Review {
-	rv := Review{Verdict: "approve"}
+func combineReviews(parts []gateresults.Review) gateresults.Review {
+	rv := gateresults.Review{Verdict: "approve"}
 	var summaries []string
 	strict, asked := true, false
 	for _, p := range parts {
@@ -1978,7 +1717,7 @@ func combineReviews(parts []Review) Review {
 	rv.Summary = rv.Summary[:runeCut(rv.Summary, maxJoinedSummary)]
 	if n := len(rv.Findings); n > maxJoinedFindings {
 		rv.Findings = append(rv.Findings[:maxJoinedFindings], fmt.Sprintf("... and %d more", n-maxJoinedFindings))
-		rv.Claims = slices.DeleteFunc(rv.Claims, func(c Claim) bool { return c.Finding >= maxJoinedFindings })
+		rv.Claims = slices.DeleteFunc(rv.Claims, func(c gateresults.Claim) bool { return c.Finding >= maxJoinedFindings })
 	}
 	if asked {
 		rv.StrictImprovement = &strict
@@ -1991,20 +1730,20 @@ func combineReviews(parts []Review) Review {
 // names commit as reviewed, and no check-in verdict rides the review. A
 // re-verify of a head the card has already had reviewed pays for no second
 // verdict.
-func (r *gates) reviewOfTheHead(ctx context.Context, taskID, commit string, earlier []Review) (Review, bool) {
+func (r *gates) reviewOfTheHead(ctx context.Context, taskID, commit string, earlier []gateresults.Review) (gateresults.Review, bool) {
 	n := len(earlier)
 	if n == 0 || earlier[n-1].Verdict == "" || earlier[n-1].Commit != commit || len(earlier[n-1].Verdicts) > 0 || commit == "" {
-		return Review{}, false
+		return gateresults.Review{}, false
 	}
 	events, err := r.store.TaskEvents(ctx, taskID, CardDigestEvents)
 	i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventModelReview })
 	if err != nil || i < 0 {
-		return Review{}, false
+		return gateresults.Review{}, false
 	}
 	newest := events[i]
 	reviewed, _ := newest.Detail["reviewed"].(bool)
 	if head, _ := newest.Detail["commit"].(string); head != commit || !reviewed {
-		return Review{}, false
+		return gateresults.Review{}, false
 	}
 	return earlier[n-1], true
 }
@@ -2027,7 +1766,7 @@ func (r *gates) reviewOfTheHead(ctx context.Context, taskID, commit string, earl
 // review stage puts on the card as a finding;
 // concerns are findings under the review stage's
 // on_findings.
-func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, commit string, gates GateResults, earlier []Review, round int) (Review, error) {
+func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.PullRequest, commit string, gates gateresults.GateResults, earlier []gateresults.Review, round int) (gateresults.Review, error) {
 	if round == 0 {
 		round = len(earlier) + 1
 	}
@@ -2042,36 +1781,36 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 	defer stopBeats()
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return Review{}, err
+		return gateresults.Review{}, err
 	}
 	if err := r.refuseWip(ctx, repo, commit); err != nil {
-		return Review{}, err
+		return gateresults.Review{}, err
 	}
 	reviewEnd := func(detail map[string]any) map[string]any {
-		return besideEnd(ctx, t, GateReview, gates.Beside, detail)
+		return besideEnd(ctx, t, gateresults.GateReview, gates.Beside, detail)
 	}
 	if t.Source == kernel.SourceRoll {
-		rv := Review{Note: "no model review: a roll task only bumps image digests main CI built, and makes no model call"}
+		rv := gateresults.Review{Note: "no model review: a roll task only bumps image digests main CI built, and makes no model call"}
 		r.record(ctx, t.ID, "model_review", reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "note": rv.Note}))
 		r.record(ctx, t.ID, metrics.StepStageSkipped, map[string]any{"stage": policy.StageReview, "reason": "a roll task makes no model call"})
 		return rv, nil
 	}
 	pinned, err := r.pinned(ctx, gates.Pin)
 	if err != nil {
-		return Review{}, err
+		return gateresults.Review{}, err
 	}
 	model := r.callModel(t, policy.PurposeReview)
 	criteria := r.criteriaContext(ctx, t)
-	var gate *GateLeft
+	var gate *gateresults.GateLeft
 	if criteria != nil {
 		gate = gateLeft(criteria.plan, t.PlanKey)
 	}
-	notRun := func(why string) (Review, error) {
-		rv := Review{Note: reviewNotStarted + why, GateCriteria: gate}
+	notRun := func(why string) (gateresults.Review, error) {
+		rv := gateresults.Review{Note: reviewNotStarted + why, GateCriteria: gate}
 		r.comment(ctx, t, repo, pr.Number, reviewComment(model, commit, rv, ""))
 		r.record(ctx, t.ID, "model_review", reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "note": rv.Note, "round": round}))
 		if err := r.reviewFact(ctx, t, metrics.ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: model, Note: rv.Note}); err != nil {
-			return Review{}, err
+			return gateresults.Review{}, err
 		}
 		return rv, nil
 	}
@@ -2081,7 +1820,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 	st, headErr := r.headIs(ctx, repo, pr.Number, commit)
 	if err := headErr; err != nil {
 		if !IsTerminal(err) && !isHeadMoved(err) {
-			return Review{}, err
+			return gateresults.Review{}, err
 		}
 		rv, err := notRun(errMessage(err))
 		rv.MovedTo = st.HeadSHA
@@ -2091,15 +1830,15 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		return notRun(err.Error())
 	}
 	if err != nil {
-		return Review{}, err
+		return gateresults.Review{}, err
 	}
 	var lost []string
 	if st.MergeBase == "" {
 		log.Printf("task %s: pull request #%d names no merge base: the review runs without the tests it removes", t.ID, pr.Number)
 	} else if lost, err = r.lostTestsAt(ctx, repo, st.MergeBase, commit, prFiles); err != nil {
-		return Review{}, fmt.Errorf("the tests %s removes: %w", textutil.ShortSHA(commit), err)
+		return gateresults.Review{}, fmt.Errorf("the tests %s removes: %w", textutil.ShortSHA(commit), err)
 	}
-	var rv Review
+	var rv gateresults.Review
 	read := ""
 	limit := pinned.Limits.ReviewDiffBytes()
 	parts := DiffParts(prFiles, limit)
@@ -2112,7 +1851,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 	carriedParts, checks := carriedByPart(carried, parts), r.reviewChecks(ctx, repo, commit)
 	brief, err := r.store.CardBrief(ctx, t.ID)
 	if err != nil {
-		return Review{}, fmt.Errorf("the brief of %s: %w", t.ID, err)
+		return gateresults.Review{}, fmt.Errorf("the brief of %s: %w", t.ID, err)
 	}
 	first := ReviewInput{
 		Brief: worker.InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: AuthorStanding(t)}),
@@ -2124,16 +1863,16 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 	if len(parts) > 1 {
 		first.Part, first.Files, first.Names = partLabel(parts, 0, len(prFiles)), fileList(parts, "part"), names.Others(0)
 	}
-	var opened []PlanProof
+	var opened []gateresults.PlanProof
 	if criteria != nil {
 		if opened, err = r.openedProofs(ctx, t, criteria.plan); err != nil {
-			return Review{}, err
+			return gateresults.Review{}, err
 		}
 	}
 	for _, pp := range opened {
 		content, present, err := r.proofAtHead(ctx, repo, commit, pp.Path)
 		if err != nil {
-			return Review{}, fmt.Errorf("read %s at the head: %w", pp.Path, err)
+			return gateresults.Review{}, fmt.Errorf("read %s at the head: %w", pp.Path, err)
 		}
 		// an unchanged proof is in the diff, or on the base, as it stands
 		rp := reviewProof{Criterion: cmp.Or(pp.Criterion, pp.ID), Path: pp.Path, Changed: !present || string(content) != pp.Code}
@@ -2159,7 +1898,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		}
 		p, err := prompts.Build(reviewStep(i > 0), ReviewFacts{Gates: gates, Part: i > 0, Last: last, PartFindings: lastFindings[i], Opened: len(first.OpenedProofs) > 0, Input: first})
 		if err != nil {
-			return Review{}, err
+			return gateresults.Review{}, err
 		}
 		calls[i] = ReviewCall{Prompt: p, Input: input}
 		if len(parts) > 1 {
@@ -2167,19 +1906,19 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		}
 	}
 	if why, err := r.unfunded(ctx, t.ID, model, policy.PurposeReview, calls); err != nil {
-		return Review{}, err
+		return gateresults.Review{}, err
 	} else if why != "" {
 		remedy := unfundedRemedy
-		if criteria != nil && roleOf(criteria.plan, t.PlanKey) == kernel.RoleIntegration {
+		if criteria != nil && gateresults.RoleOf(criteria.plan, t.PlanKey) == kernel.RoleIntegration {
 			remedy = integrationRemedy
 		}
 		return notRun(why + remedy)
 	}
 	results, err := r.CallAll(ctx, t.ID, model, pinned.Limits.SupervisorTimeout, time.Time{}, calls)
 	if err != nil {
-		return Review{}, err
+		return gateresults.Review{}, err
 	}
-	var answers []Review
+	var answers []gateresults.Review
 	low, by := false, model
 	for i, res := range results {
 		a, got := reviewAnswer(res.Content, res.Err), res.answered
@@ -2217,14 +1956,14 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 	rv.Commit = commit
 	stopBeats()
 	if ctx.Err() != nil {
-		return Review{}, ctx.Err()
+		return gateresults.Review{}, ctx.Err()
 	}
 	// the ruling's screen after is the card's contract (the design
 	// decisions' C-entries): a clause left to no card citing the ruling
 	// fails the review whatever the model said, and so does a broken
 	// Ships statement
 	if findings, err := r.designScope(ctx, t, gates.Pin); err != nil {
-		return Review{}, err
+		return gateresults.Review{}, err
 	} else if len(findings) > 0 {
 		rv.Findings = append(rv.Findings, findings...)
 		rv.Verdict = "concerns"
@@ -2255,7 +1994,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 	r.record(ctx, t.ID, "model_review", detail)
 	if err := r.reviewFact(ctx, t, metrics.ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: by,
 		Verdict: rv.Verdict, TurnedFrom: rv.TurnedFrom, Note: rv.Note}); err != nil {
-		return Review{}, err
+		return gateresults.Review{}, err
 	}
 	process, track := processTrack(ctx, r.store, t)
 	r.countReview(ctx, rv, round, process, track)
@@ -2275,7 +2014,7 @@ func (r *gates) reviewFact(ctx context.Context, t kernel.Task, fact metrics.Revi
 
 // reviewComment renders rv for the pull request; read says how much of
 // the diff the model read.
-func reviewComment(model, commit string, rv Review, read string) string {
+func reviewComment(model, commit string, rv gateresults.Review, read string) string {
 	head := fmt.Sprintf("The model review (%s) of %s is evidence for the human who approves the merge, and one of the conditions of the merge rule auto.\n\n",
 		cmp.Or(model, "no review model named by the policy"), commit)
 	if rv.Verdict == "" {
@@ -2293,7 +2032,7 @@ func reviewComment(model, commit string, rv Review, read string) string {
 		line, output, fence := strings.Cut(d.Evidence, "\n")
 		fmt.Fprintf(&b, "\n- Dropped by code, the repository contradicts it (%s): %s", line, d.Finding)
 		if fence {
-			fmt.Fprintf(&b, "\n\n%s\n", fenced(output))
+			fmt.Fprintf(&b, "\n\n%s\n", gateresults.Fenced(output))
 		}
 	}
 	for _, u := range rv.Unsettled {
@@ -2313,7 +2052,7 @@ func reviewComment(model, commit string, rv Review, read string) string {
 // decides, and its request and event say it is one and whether its checks
 // are red, which its actions follow (roadmap 264). The approval gate holds
 // no work slot, so the next queued card takes the card's.
-func (r *gates) RequestApproval(ctx context.Context, taskID string, in ApprovalInput) error {
+func (r *gates) RequestApproval(ctx context.Context, taskID string, in gateresults.ApprovalInput) error {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return err
@@ -2335,7 +2074,7 @@ func (r *gates) RequestApproval(ctx context.Context, taskID string, in ApprovalI
 			return err
 		}
 	}
-	var failed []FailedTest
+	var failed []gateresults.FailedTest
 	var failedMore int
 	if in.RedChecks {
 		failed, failedMore = r.failedTests(ctx, t, repo, in.Commit)
@@ -2352,7 +2091,7 @@ func (r *gates) RequestApproval(ctx context.Context, taskID string, in ApprovalI
 // MergeRequest is the merge request of card t the gates in hand to a
 // human: its reason and its spec, failed the tests its red checks failed
 // (failedMore those past the list).
-func MergeRequest(t kernel.Task, in ApprovalInput, failed []FailedTest, failedMore int) (string, MergeSpec) {
+func MergeRequest(t kernel.Task, in gateresults.ApprovalInput, failed []gateresults.FailedTest, failedMore int) (string, MergeSpec) {
 	g := in.Gates.Policy
 	reason, whyHuman := namedReview(fmt.Sprintf("pull request #%d at %s is on the card (risk class %s): a human decides the merge", in.PR.Number, in.Commit, g.Class),
 		in.WhyHuman, in.Review)
@@ -2414,20 +2153,20 @@ func (r *gates) openMergeRequest(ctx context.Context, t kernel.Task, pr int64, c
 // checkedHead, when set, is the head the checks ran on, whose green holds
 // for commit (the cheap turn: main was merged in and touched no file of
 // the pull request).
-func (r *gates) Merge(ctx context.Context, taskID string, pr int64, commit, approver, checkedHead string, met []string) (MergeResult, error) {
+func (r *gates) Merge(ctx context.Context, taskID string, pr int64, commit, approver, checkedHead string, met []string) (gateresults.MergeResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return MergeResult{}, err
+		return gateresults.MergeResult{}, err
 	}
 	return r.mergeAttempt(ctx, t, repo, pr, commit, approver, checkedHead, met, lastAttempt(ctx))
 }
 
 // mergeAttempt is one Merge attempt; last reports a transient failure
 // instead of returning it.
-func (r *gates) mergeAttempt(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, checkedHead string, met []string, last bool) (MergeResult, error) {
+func (r *gates) mergeAttempt(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, checkedHead string, met []string, last bool) (gateresults.MergeResult, error) {
 	res, err := r.merge(ctx, t, repo, pr, commit, approver, checkedHead, met)
 	if err != nil && !IsTerminal(err) && !forgejoTerminal(err) && last {
-		res = MergeResult{Failed: textutil.Truncate(err.Error(), 500)}
+		res = gateresults.MergeResult{Failed: textutil.Truncate(err.Error(), 500)}
 		r.reportMergeFailure(ctx, t, repo, pr, commit, approver, res.Failed)
 		return res, nil
 	}
@@ -2466,7 +2205,7 @@ func (r *gates) reportMergeFailure(ctx context.Context, t kernel.Task, repo kern
 	r.comment(ctx, t, repo, pr, fmt.Sprintf("The merge of %s after %s's approval failed: %s\n\nThe approval stands, and the factory tries again in %s.",
 		commit, approver, reason, mergeRetryAfter))
 	r.note(ctx, t, "waiting: the merge after "+approver+"'s approval failed and is retried: "+reason)
-	r.record(ctx, t.ID, "merge_failed", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "error": reason}))
+	r.record(ctx, t.ID, "merge_failed", gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "error": reason}))
 }
 
 // note puts the console's merge card back with why the approval has not
@@ -2526,10 +2265,10 @@ func RevisionDrops(started, newest plans.PlanRevision, key string) (bool, error)
 	return !kept, err
 }
 
-func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, checkedHead string, met []string) (MergeResult, error) {
+func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, checkedHead string, met []string) (gateresults.MergeResult, error) {
 	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
-		return MergeResult{}, err
+		return gateresults.MergeResult{}, err
 	}
 	if st.Merged {
 		return r.mergedAlready(ctx, t, pr, commit, approver, st), nil
@@ -2537,24 +2276,24 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	if err := r.refuseWip(ctx, repo, commit); isWipHead(err) {
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, errMessage(err)), nil
 	} else if err != nil {
-		return MergeResult{}, err
+		return gateresults.MergeResult{}, err
 	}
 	// the merge refuses a card the newest revision drops (piece 10), the
 	// auto-merge's path and a request opened before the revision landed
 	if newest, _, stale, err := r.staleRevision(ctx, t); err != nil {
-		return MergeResult{}, err
+		return gateresults.MergeResult{}, err
 	} else if stale {
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, fmt.Sprintf("the plan's revision %d drops the card %s", newest, t.PlanKey)), nil
 	}
 	if why, err := r.revertRefusal(ctx, t); err != nil {
-		return MergeResult{}, err
+		return gateresults.MergeResult{}, err
 	} else if why != "" {
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, why), nil
 	}
 	// an integration card whose criteria no review judged holds its merge
 	// on every path: the approval press, the retry timer, the auto approvers
 	if never, err := r.unjudgedCriteria(ctx, t); err != nil {
-		return MergeResult{}, err
+		return gateresults.MergeResult{}, err
 	} else if len(never) > 0 {
 		return r.holdMerge(ctx, t, repo, pr, commit, approver, never), nil
 	}
@@ -2563,14 +2302,14 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	}
 	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, cmp.Or(checkedHead, commit))
 	if err != nil {
-		return MergeResult{}, err
+		return gateresults.MergeResult{}, err
 	}
 	if checksResult(cs, "", nil).State != ChecksSuccess {
 		return r.redHead(ctx, t, repo, pr, commit, approver, cs.State), nil
 	}
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
 	if err != nil {
-		return MergeResult{}, err
+		return gateresults.MergeResult{}, err
 	}
 	access := r.forgejo.Access(p)
 	token := access.Merge
@@ -2581,7 +2320,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	// the merge gate's decision and an approval the project agent decided
 	// are the factory's own: factory-gate's review carries either, and only
 	// on the merge rule auto, which now decides, not the rule they read
-	if approver == AutoApprover || approver == kernel.ChatUser {
+	if approver == gateresults.AutoApprover || approver == kernel.ChatUser {
 		if p.MergeRule != policy.MergeAuto {
 			return r.refuseMerge(ctx, t, repo, pr, commit, approver, "the project's merge rule is "+cmp.Or(p.MergeRule, policy.MergeHuman)+" now: a human approves"), nil
 		}
@@ -2590,7 +2329,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 				": its project file names none, or its registration has not run"), nil
 		}
 		body := "The project agent approved " + commit + " on the project's merge rule auto"
-		if approver == AutoApprover {
+		if approver == gateresults.AutoApprover {
 			body = "The merge gate passed " + commit + " on the project's merge rule auto"
 			if len(met) > 0 {
 				body += ":\n\n- " + strings.Join(met, "\n- ")
@@ -2603,12 +2342,12 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 			return r.refuseMerge(ctx, t, repo, pr, commit, approver, "the merge gate's approval as "+GateUser+" failed: "+err.Error()), nil
 		}
 		if err != nil {
-			return MergeResult{}, err
+			return gateresults.MergeResult{}, err
 		}
 	}
-	msg := fmt.Sprintf("factoryd task %s (issue #%d): approved by %s, merged by %s", t.ID, t.IssueNumber, approver, MergeUser)
-	if approver == AutoApprover {
-		msg = fmt.Sprintf("factoryd task %s (issue #%d): merged by %s on the project's merge rule auto", t.ID, t.IssueNumber, MergeUser)
+	msg := fmt.Sprintf("factoryd task %s (issue #%d): approved by %s, merged by %s", t.ID, t.IssueNumber, approver, gateresults.MergeUser)
+	if approver == gateresults.AutoApprover {
+		msg = fmt.Sprintf("factoryd task %s (issue #%d): merged by %s on the project's merge rule auto", t.ID, t.IssueNumber, gateresults.MergeUser)
 	}
 	err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, forge.Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
 	// Forgejo answers 405 "Please try again later" and reports not
@@ -2649,7 +2388,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 				case forgejoTerminal(uerr):
 					return r.refuseMerge(ctx, t, repo, pr, commit, approver, "merging main into the branch was refused: "+uerr.Error()), nil
 				case uerr != nil:
-					return MergeResult{}, uerr
+					return gateresults.MergeResult{}, uerr
 				case sync.Conflict != "":
 					why = sync.Conflict
 				case sync.To != commit:
@@ -2666,31 +2405,31 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, err.Error()), nil
 	}
 	if err != nil {
-		return MergeResult{}, err
+		return gateresults.MergeResult{}, err
 	}
 	r.recordMergeCommit(ctx, t, repo, pr)
 	r.recordReceipt(ctx, t.ID, pr)
-	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "approved", approver, "merged by "+MergeUser+" at "+commit); err != nil {
+	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "approved", approver, "merged by "+gateresults.MergeUser+" at "+commit); err != nil {
 		log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 	}
-	r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": MergeUser}))
-	r.timeline.RecordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": commit})
-	return MergeResult{Merged: true}, nil
+	r.record(ctx, t.ID, "merged", gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": gateresults.MergeUser}))
+	r.timeline.RecordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": gateresults.MergeUser, "head": commit})
+	return gateresults.MergeResult{Merged: true}, nil
 }
 
 // mergedAlready credits a pull request found merged to whoever merged it:
 // factory-merge (an earlier attempt whose answer was lost) on approver's
 // approval, or a human, at whatever head they merged.
-func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, commit, approver string, st forge.PullRequestRef) MergeResult {
+func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, commit, approver string, st forge.PullRequestRef) gateresults.MergeResult {
 	r.writeMergeCommit(ctx, t.ID, st.MergeCommit)
 	r.recordReceipt(ctx, t.ID, pr)
-	if st.MergedBy == MergeUser {
-		if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "approved", approver, "merged by "+MergeUser+" at "+commit); err != nil {
+	if st.MergedBy == gateresults.MergeUser {
+		if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "approved", approver, "merged by "+gateresults.MergeUser+" at "+commit); err != nil {
 			log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 		}
-		r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": MergeUser}))
-		r.timeline.RecordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": MergeUser, "head": st.HeadSHA})
-		return MergeResult{Merged: true}
+		r.record(ctx, t.ID, "merged", gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": gateresults.MergeUser}))
+		r.timeline.RecordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": gateresults.MergeUser, "head": st.HeadSHA})
+		return gateresults.MergeResult{Merged: true}
 	}
 	by := cmp.Or(st.MergedBy, "an unknown user")
 	note := fmt.Sprintf("merged in Forgejo by %s at %s", by, st.HeadSHA)
@@ -2700,8 +2439,8 @@ func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, comm
 	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "approved", by, note); err != nil {
 		log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 	}
-	r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": st.HeadSHA, "gated": commit, "merged_by": by}))
-	return MergeResult{Merged: true, By: by}
+	r.record(ctx, t.ID, "merged", gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": st.HeadSHA, "gated": commit, "merged_by": by}))
+	return gateresults.MergeResult{Merged: true, By: by}
 }
 
 // recordMergeCommit reads the merged pull request once more for the
@@ -2731,38 +2470,31 @@ func (r *gates) writeMergeCommit(ctx context.Context, taskID, commit string) {
 // request the workflow opens next. Any other approval decided its request,
 // so the console has none left to approve: what fits is a merge by hand
 // in Forgejo by a human on main's merge whitelist, or the card's close.
-func (r *gates) refuseMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, why string) MergeResult {
-	res := MergeResult{Refusal: textutil.Truncate(r.Scrub.String(why), 500)}
+func (r *gates) refuseMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, why string) gateresults.MergeResult {
+	res := gateresults.MergeResult{Refusal: textutil.Truncate(r.Scrub.String(why), 500)}
 	next := "The task keeps waiting: its approval request is decided, so the console has none to approve. A human on main's merge whitelist merges this head here in Forgejo, or closes the card."
-	if approver == AutoApprover {
+	if approver == gateresults.AutoApprover {
 		next = "The card goes to a human: an approver approves it in the console, or merges it here."
 	}
 	r.comment(ctx, t, repo, pr, fmt.Sprintf("The merge of %s after %s's approval signal was refused: %s\n\n%s", commit, approver, res.Refusal, next))
 	r.note(ctx, t, "waiting: Forgejo refused the merge after "+approver+"'s approval: "+res.Refusal)
-	r.record(ctx, t.ID, "merge_refused", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
+	r.record(ctx, t.ID, "merge_refused", gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
 	r.awaitApprovalAgain(ctx, t)
 	return res
 }
 
-// Unjudged are the never-judged criteria of a plan's integration card, by
-// who settles them.
-type Unjudged struct {
-	Gate  []string `json:",omitempty"` // test, invariant and judgement: the criteria gate's
-	Human []string `json:",omitempty"`
-}
-
 // Unjudged is the press's read before its merge: task taskID's criteria
 // no verdict row holds (unjudgedCriteria), split by gateJudged.
-func (r *gates) Unjudged(ctx context.Context, taskID string) (Unjudged, error) {
+func (r *gates) Unjudged(ctx context.Context, taskID string) (gateresults.Unjudged, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
-		return Unjudged{}, err
+		return gateresults.Unjudged{}, err
 	}
 	never, err := r.unjudgedCriteria(ctx, t)
 	if err != nil {
-		return Unjudged{}, err
+		return gateresults.Unjudged{}, err
 	}
-	var u Unjudged
+	var u gateresults.Unjudged
 	u.Gate, u.Human = judgeIDs(never)
 	return u, nil
 }
@@ -2791,7 +2523,7 @@ func (r *gates) HoldMerge(ctx context.Context, taskID string, pr int64, commit, 
 // have no verdict row (never): it names the human for a human criterion,
 // then the gate, which the next press runs again, for its own, and files
 // no ask — the pressed one is noted again.
-func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver string, never []plans.PlanCriterion) MergeResult {
+func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver string, never []plans.PlanCriterion) gateresults.MergeResult {
 	gate, human := judgeIDs(never)
 	var parts []string
 	if len(human) > 0 {
@@ -2809,9 +2541,9 @@ func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 		parts = append(parts, lead+" criteria gate has not settled "+textutil.AndList(gate)+". Approving again runs it again.")
 	}
 	why := fmt.Sprintf("the merge is held: %s never judged: %s", textutil.Plural(len(never), "criterion was", "criteria were"), strings.Join(parts, " "))
-	res := MergeResult{Refusal: textutil.Truncate(why, 500)}
+	res := gateresults.MergeResult{Refusal: textutil.Truncate(why, 500)}
 	r.comment(ctx, t, repo, pr, textutil.Capitalize(res.Refusal))
-	r.record(ctx, t.ID, "merge_refused", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
+	r.record(ctx, t.ID, "merge_refused", gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
 	r.awaitApprovalAgain(ctx, t)
 	r.note(ctx, t, "waiting: "+res.Refusal)
 	return res
@@ -2821,16 +2553,16 @@ func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 // its gates, whoever moved it: the granted approval is voided with a note
 // naming the new head, the pull request says what the workflow does next,
 // and the task goes back to the approval on the branch's new head.
-func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, head string) MergeResult {
+func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, head string) gateresults.MergeResult {
 	why := fmt.Sprintf("a head that moved after its gates: the pull request's head is %s, not the gated %s", head, commit)
-	res := MergeResult{MovedHead: true, Refusal: textutil.Truncate(why, 500)}
+	res := gateresults.MergeResult{MovedHead: true, Refusal: textutil.Truncate(why, 500)}
 	note := fmt.Sprintf("withdrawn: the head moved to %s after its gates. The new head is judged again, and a green head gets a new request", head)
 	r.comment(ctx, t, repo, pr, fmt.Sprintf("The merge of %s after %s's approval was refused: %s\n\nThe approval request is %s.",
 		commit, approver, res.Refusal, note))
 	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: void the approval request: %v", t.ID, err)
 	}
-	r.record(ctx, t.ID, stepMergeMovedHead, gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "head": head, "approver": approver}))
+	r.record(ctx, t.ID, cases.StepMergeMovedHead, gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "head": head, "approver": approver}))
 	return res
 }
 
@@ -2929,13 +2661,13 @@ func changeSetOf(base, head []forge.TreeEntry) (string, error) {
 // redHead refuses the merge of a head whose checks are not green (every
 // merge passes here: an approval, the rule auto, a roll), whatever path
 // brought it to the card: the approval stays and waits for a new one.
-func (r *gates) redHead(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, state string) MergeResult {
+func (r *gates) redHead(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, state string) gateresults.MergeResult {
 	line := fmt.Sprintf("the checks are red on %s: the merge waits for a green head", commit)
 	r.comment(ctx, t, repo, pr, textutil.Capitalize(line)+".")
 	r.note(ctx, t, line)
-	r.record(ctx, t.ID, "merge_red_head", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "state": state}))
+	r.record(ctx, t.ID, "merge_red_head", gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "state": state}))
 	r.awaitApprovalAgain(ctx, t)
-	return MergeResult{Refusal: line, RedHead: true}
+	return gateresults.MergeResult{Refusal: line, RedHead: true}
 }
 
 // mergeWaitRefusal reports whether err is Forgejo's 405 "Please try again
@@ -2947,19 +2679,19 @@ func mergeWaitRefusal(err error) bool {
 // mergeConflict is a merge refused because the pull request no longer
 // merges into main: the workflow sends the task back to the agent,
 // whose new session supersedes the card.
-func (r *gates) mergeConflict(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, why string) MergeResult {
-	res := MergeResult{Refusal: textutil.Truncate(r.Scrub.String(why), 500), Conflict: true}
+func (r *gates) mergeConflict(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, why string) gateresults.MergeResult {
+	res := gateresults.MergeResult{Refusal: textutil.Truncate(r.Scrub.String(why), 500), Conflict: true}
 	r.comment(ctx, t, repo, pr, fmt.Sprintf(
 		"The merge of %s after %s's approval was refused: the pull request no longer merges into main (%s). The task goes back to the agent to merge main into the branch.",
 		commit, approver, res.Refusal))
-	r.record(ctx, t.ID, stepMergeConflict, gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
+	r.record(ctx, t.ID, cases.StepMergeConflict, gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
 	return res
 }
 
 // awaitApprovalAgain puts the task back in the approval gate, whose card
 // holds no work slot: its merge waits for a new approval.
 func (r *gates) awaitApprovalAgain(ctx context.Context, t kernel.Task) {
-	if err := r.store.SetGate(ctx, t.ID, GateApproval, time.Now()); err != nil {
+	if err := r.store.SetGate(ctx, t.ID, gateresults.GateApproval, time.Now()); err != nil {
 		log.Printf("task %s: back to the approval gate: %v", t.ID, err)
 		return
 	}
@@ -2973,11 +2705,6 @@ func (r *gates) comment(ctx context.Context, t kernel.Task, repo kernel.Repo, pr
 		log.Printf("task %s: comment on #%d: %v", t.ID, pr, err)
 	}
 }
-
-// ConsoleApproved is the note an approval the console (its board, its
-// chat) decided carries — and the why of the overrule it records on the
-// findings it covered (roadmap 192).
-const ConsoleApproved = "approved in the console"
 
 // ApproveMerge is the console's approve, after it submitted the member's
 // APPROVED review on the pull request through their own token, or with no
@@ -3022,11 +2749,11 @@ func CheckMergeApproval(ctx context.Context, store Store, policyAt PolicyAt, pin
 	stages := unreadGates(events, unlistedStages(t, v, ok))
 	switch {
 	case len(stages) == 0:
-		return ConsoleApproved, nil
+		return gateresults.ConsoleApproved, nil
 	case approver == kernel.ChatUser:
-		return "", &UnreviewedMergeError{Stages: stages}
+		return "", &gateresults.UnreviewedMergeError{Stages: stages}
 	}
-	return ConsoleApproved + "; the " + strings.Join(stages, " and the ") + " did not run", nil
+	return gateresults.ConsoleApproved + "; the " + strings.Join(stages, " and the ") + " did not run", nil
 }
 
 // PolicyAt reads the policy version a merge request opened under (pin 0:
@@ -3072,14 +2799,6 @@ func unlistedStages(t kernel.Task, v policy.Version, found bool) map[string]bool
 		}
 	}
 	return out
-}
-
-// UnreviewedMergeError refuses the project agent's approval of a merge
-// whose review or audit did not run since the card's newest push.
-type UnreviewedMergeError struct{ Stages []string }
-
-func (e *UnreviewedMergeError) Error() string {
-	return "The " + strings.Join(e.Stages, " and the ") + " did not run, so the project agent cannot approve this merge."
 }
 
 // RerunFactoryChecks is the console's re-run of a factory pull request

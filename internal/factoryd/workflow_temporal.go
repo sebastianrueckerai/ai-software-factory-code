@@ -21,6 +21,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -272,8 +274,8 @@ func (w TemporalWorkflows) RunningRuns(ctx context.Context) ([]RunningRun, error
 }
 
 // SignalGate hands a machine gate's trip to the workflow running it.
-func (w TemporalWorkflows) SignalGate(ctx context.Context, workflowID string, trip GateTrip) error {
-	return w.Client.SignalWorkflow(ctx, workflowID, "", SignalGateBound, trip)
+func (w TemporalWorkflows) SignalGate(ctx context.Context, workflowID string, trip gateresults.GateTrip) error {
+	return w.Client.SignalWorkflow(ctx, workflowID, "", gateresults.SignalGateBound, trip)
 }
 
 // LastFailure is the last failure of the workflow's pending activity run
@@ -540,7 +542,7 @@ func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 		log.Printf("heal pass: the live cases of task %s: %s", t.ID, MaskedErr(err))
 		return
 	}
-	if slices.ContainsFunc(open, func(c Case) bool { return c.Kind != casekinds.CaseMonitorFlag }) {
+	if slices.ContainsFunc(open, func(c cases.Case) bool { return c.Kind != casekinds.CaseMonitorFlag }) {
 		return
 	}
 	if t.Track == policy.TrackPlan {
@@ -562,7 +564,7 @@ func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 	if time.Since(since) <= tree().WaitsOf(t.Repository).AtHuman {
 		return
 	}
-	if _, err := r.healedTrip(ctx, t, TripInput{TaskID: t.ID, Reason: AsklessReason, Again: AgainAskless}, ""); err != nil {
+	if _, err := r.healedTrip(ctx, t, cases.TripInput{TaskID: t.ID, Reason: AsklessReason, Again: AgainAskless}, ""); err != nil {
 		log.Printf("heal pass: re-ask task %s: %s", t.ID, MaskedErr(err))
 		return
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // providerOutageBound is how long the provider must refuse a project's
@@ -74,7 +75,7 @@ func (c *ProviderOutageCards) Check(ctx context.Context) error {
 		}
 	}
 	for _, card := range cards {
-		if !seen[card.Repository] && slices.Contains(factoryd.HumanCardWaits, card.Status) {
+		if !seen[card.Repository] && slices.Contains(cases.HumanCardWaits, card.Status) {
 			seen[card.Repository] = true
 			if err := c.check(ctx, card.Repository, nil, cards, now); err != nil {
 				errs = append(errs, fmt.Errorf("provider outage of %s: %w", card.Repository, err))
@@ -89,7 +90,7 @@ func (c *ProviderOutageCards) Check(ctx context.Context) error {
 func (c *ProviderOutageCards) check(ctx context.Context, repository string, waits []factoryd.WaitingStep, cards []kernel.Task, now time.Time) error {
 	var open *kernel.Task
 	for i, card := range cards {
-		if card.Repository == repository && slices.Contains(factoryd.HumanCardWaits, card.Status) {
+		if card.Repository == repository && slices.Contains(cases.HumanCardWaits, card.Status) {
 			open = &cards[i]
 			break
 		}

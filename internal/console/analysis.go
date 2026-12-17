@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // checkAnalysis is attach_analysis's check: what was found and the
@@ -27,7 +28,7 @@ func (t *turn) checkAnalysis(in *toolInput) error {
 	case len(recommendation) > 2000:
 		return refuse(http.StatusBadRequest, "`recommendation`: 0 to 2000 characters, empty to suggest none")
 	}
-	if faults := factoryd.GroundsFaults(recommendation); len(faults) > 0 {
+	if faults := cases.GroundsFaults(recommendation); len(faults) > 0 {
 		return refuse(http.StatusBadRequest, "recommendation: "+strings.Join(faults, " ")+" The answer you would pick goes in `recommended`, by its value or its label, and its reason here in plain words.")
 	}
 	_, err := t.card(*in)
@@ -90,7 +91,7 @@ const handedUp = "Handed #"
 // groundsRefusal refuses a recommendation that fails the one check every
 // writer of grounds meets (factoryd.GroundsFaults), with its faults named.
 func groundsRefusal(recommendation string) error {
-	if faults := factoryd.GroundsFaults(recommendation); len(faults) > 0 {
+	if faults := cases.GroundsFaults(recommendation); len(faults) > 0 {
 		return refuse(http.StatusBadRequest, "recommendation: "+strings.Join(faults, " "))
 	}
 	return nil

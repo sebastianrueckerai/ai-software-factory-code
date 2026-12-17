@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -50,7 +51,7 @@ func init() {
 	prompts.RegisterStep("checkin-dead", checkin, "")
 	prompts.RegisterStep("case-checkin", []string{"factoryd.(*ladder).Rung1Converse"}, "")
 	review := []string{"factoryd.(*gates).ModelReview"}
-	prompts.RegisterStep("model-review", review, ReviewFacts{Gates: GateResults{ChecksPassed: true}})
+	prompts.RegisterStep("model-review", review, ReviewFacts{Gates: gateresults.GateResults{ChecksPassed: true}})
 	prompts.RegisterStep("model-review-part", review, ReviewFacts{Part: true})
 	audit := []string{"factoryd.(*gates).GateAudit"}
 	prompts.RegisterStep("security-audit", audit, AuditFacts{})

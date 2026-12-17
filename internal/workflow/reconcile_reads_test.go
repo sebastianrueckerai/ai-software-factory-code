@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 )
 
@@ -48,7 +49,7 @@ func newReadRig(t *testing.T) *readRig {
 
 // ask opens kind's case on waiting card id with its issue and its face: the
 // ask the card's last ask holds, whose words and time the run's state reads.
-func (x *readRig) ask(id string, n int64, kind casekinds.CaseKind, reason string, facts map[string]any) factoryd.Case {
+func (x *readRig) ask(id string, n int64, kind casekinds.CaseKind, reason string, facts map[string]any) cases.Case {
 	x.t.Helper()
 	ctx := context.Background()
 	if _, ok, _ := x.pg.Task(ctx, id); !ok {
@@ -56,18 +57,18 @@ func (x *readRig) ask(id string, n int64, kind casekinds.CaseKind, reason string
 			IssueNumber: n, Track: policy.TrackDirect})
 	}
 	x.fj.AddIssue("sf/acme", "sebastian", id, "body")
-	c, _, err := x.pg.OpenCase(ctx, factoryd.Case{TaskID: id, Repository: "sf/acme", Kind: kind, StateKey: id, Problem: "p", Facts: facts})
+	c, _, err := x.pg.OpenCase(ctx, cases.Case{TaskID: id, Repository: "sf/acme", Kind: kind, StateKey: id, Problem: "p", Facts: facts})
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	if _, err := x.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := x.pg.AppendCaseStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepHandedUp}); err != nil {
 		x.t.Fatal(err)
 	}
 	faced, _, err := x.pg.Task(ctx, id)
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	if _, err := x.runner.Face(ctx, faced, c, factoryd.Stop{Reason: reason}, "next", nil, nil); err != nil {
+	if _, err := x.runner.Face(ctx, faced, c, cases.Stop{Reason: reason}, "next", nil, nil); err != nil {
 		x.t.Fatal(err)
 	}
 	return c

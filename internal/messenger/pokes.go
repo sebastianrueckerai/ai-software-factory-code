@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -354,7 +355,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 			m.Content = notice(textutil.Capitalize(name)+" failed: "+strings.TrimSuffix(reason, ".")+".", textutil.Capitalize(name)+" failed.")
 			if !kernel.IsReport(t) {
 				// a helper's report is no work card: no retry files it again
-				m.Choices = []string{factoryd.LabelOf(factoryd.ActRetry), factoryd.LabelOf(factoryd.ActNote)}
+				m.Choices = []string{cases.LabelOf(cases.ActRetry), cases.LabelOf(cases.ActNote)}
 			}
 		case str("state") == "done" && t.Parent == "" && t.Track != policy.TrackPlan:
 			m.Content = fmt.Sprintf("%s %s is done and live. It cost %s EUR.", NothingForYou, name, textutil.EUR(t.SpentEUR))
@@ -418,7 +419,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 		}
 		m.Decider = level + " level · " + verb + " by the agent"
 	}
-	m.Moments = factoryd.MomentsOf(e.Detail).In(m.Content)
+	m.Moments = cases.MomentsOf(e.Detail).In(m.Content)
 	return m, true
 }
 
@@ -484,7 +485,7 @@ var (
 func ForHuman(s string) string {
 	s = keySpan.ReplaceAllStringFunc(s, func(m string) string {
 		g := keySpan.FindStringSubmatch(m)
-		label := cmp.Or(factoryd.LabelOf(g[1]+"/"+g[2]), factoryd.LabelOf(g[1]))
+		label := cmp.Or(cases.LabelOf(g[1]+"/"+g[2]), cases.LabelOf(g[1]))
 		if label == "" {
 			return m
 		}
@@ -505,15 +506,15 @@ func RoutineDecider(routine string, n int, schedule string) string {
 // judges first opens on the first one's page, as its card does, and
 // offers no press.
 func mergePoke(e kernel.Event, t kernel.Task) (ask, why, suggested string, choices []string) {
-	c := factoryd.Case{TaskID: e.TaskID, Repository: e.Repository, Status: factoryd.CaseAtHuman, Kind: casekinds.CaseMergeApproval, Facts: e.Detail}
+	c := cases.Case{TaskID: e.TaskID, Repository: e.Repository, Status: cases.CaseAtHuman, Kind: casekinds.CaseMergeApproval, Facts: e.Detail}
 	if open := factoryd.FactStrings(c, "open"); len(open) > 0 {
 		c = factoryd.OnPromise(c, factoryd.PromiseFact{ID: open[0], Kind: plans.CriterionHuman})
-		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: t})
+		face := factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: t})
 		return face.Ask, face.Why, "", nil
 	}
 	offers := factoryd.OffersOf(e.Detail["offers"])
 	for _, o := range offers {
-		if o.Value == factoryd.ActApproveMerge || o.Value == factoryd.ActRerunChecks {
+		if o.Value == cases.ActApproveMerge || o.Value == cases.ActRerunChecks {
 			choices = []string{o.Label}
 		}
 	}
@@ -525,13 +526,13 @@ func mergePoke(e kernel.Event, t kernel.Task) (ask, why, suggested string, choic
 // inboxName is how the inbox names e's card (CardName), "A card" for a
 // card with neither issue nor title.
 func inboxName(e kernel.Event, t kernel.Task) string {
-	return cmp.Or(factoryd.CardName(t, e.IssueNumber), "A card")
+	return cmp.Or(cases.CardName(t, e.IssueNumber), "A card")
 }
 
 // inboxNumber is inboxName without the card's title: its number alone,
 // the whole name for a card with none.
 func inboxNumber(e kernel.Event, t kernel.Task) string {
-	return cmp.Or(factoryd.CardName(kernel.Task{IssueNumber: t.IssueNumber}, e.IssueNumber), inboxName(e, t))
+	return cmp.Or(cases.CardName(kernel.Task{IssueNumber: t.IssueNumber}, e.IssueNumber), inboxName(e, t))
 }
 
 func (s *Store) ChainInform(ctx context.Context, repository string, pr int64, taskID string) (string, int64, bool, error) {
@@ -539,7 +540,7 @@ func (s *Store) ChainInform(ctx context.Context, repository string, pr int64, ta
 	var repair int64
 	if err := s.DB().QueryRowContext(ctx, `SELECT COALESCE((SELECT status FROM chain_runs WHERE repository = $1 AND pr_number = $2), ''),
 		COALESCE((SELECT min(issue_number) FROM tasks WHERE repository = $1 AND source = $3 AND status <> ALL($4) AND status <> 'merged' AND issue_number > 0), 0)`,
-		repository, pr, kernel.SourceChainRepair, factoryd.FinalStatuses).Scan(&state, &repair); err != nil {
+		repository, pr, kernel.SourceChainRepair, cases.FinalStatuses).Scan(&state, &repair); err != nil {
 		return "", 0, false, err
 	}
 	covered, err := s.ChainCovered(ctx, repository)

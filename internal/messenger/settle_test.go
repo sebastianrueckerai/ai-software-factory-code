@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // The settle rule, which the console's rows and the sender's copies both
@@ -34,7 +34,7 @@ func TestAnAskRowSettlesOnTheFirstEventThatEndsItsOwnAsk(t *testing.T) {
 	approval := messenger.ChatMessage{ID: 41, At: at.Add(3 * time.Second), Kind: messenger.MessageEscalation, TaskID: "t-e", BirthKind: kernel.EventApprovalRequested}
 
 	before := ev(10, -60, kernel.EventQuestionAnswered, "bob", map[string]any{"case_id": float64(5)})
-	answered := ev(31, 120, kernel.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(5), "action": factoryd.ActContinue})
+	answered := ev(31, 120, kernel.EventQuestionAnswered, "sebastian", map[string]any{"case_id": float64(5), "action": cases.ActContinue})
 	laterAnswer := ev(32, 180, kernel.EventQuestionAnswered, "anna", map[string]any{"case_id": float64(5)})
 	withdrawn := ev(30, 60, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, map[string]any{"case_id": float64(12), "reason": "the wait ended"})
 	ended := ev(33, 240, kernel.EventTaskEnded, kernel.FactoryDecider, nil)

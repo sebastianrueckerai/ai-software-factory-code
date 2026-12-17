@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -24,7 +25,7 @@ import (
 type DelegationStore interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	CreateTask(ctx context.Context, t kernel.Task) error
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	AddTaskDeps(ctx context.Context, id string, dependsOn []string) error
 	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 	CountAdmitted(ctx context.Context, repository string) (int, error)

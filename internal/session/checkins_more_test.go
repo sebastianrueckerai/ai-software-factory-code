@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -47,7 +49,7 @@ func TestACheckinRefusesBrokenEvidenceShapes(t *testing.T) {
 			}}
 			script.start(w)
 			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
-				CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
+				CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 					{Text: "the handler leaks", Source: "review"},
 					{Text: "no test covers the handler", Source: "review"},
 				}}}, changeLine()+doneLine())
@@ -174,7 +176,7 @@ func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
 			script := &checkScript{answers: []checkinAnswer{answerText(tc.first), answerText(tc.first)}}
 			script.start(w)
 			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
-				CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
+				CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 					{Text: "the handler leaks", Source: "review"},
 					{Text: "no test covers the handler", Source: "review"},
 				}}})
@@ -182,7 +184,7 @@ func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
 				t.Fatalf("RunSession: %v", err)
 			}
 			ck := res.CheckIn
-			if res.Outcome != factoryd.OutcomeCheckinHuman || ck.Decision != factoryd.RungHandUp ||
+			if res.Outcome != factoryd.OutcomeCheckinHuman || ck.Decision != cases.RungHandUp ||
 				ck.ReasonKind != sessionfacts.CheckUnreadable || !strings.HasPrefix(ck.Reason, "check-in answer unreadable: ") {
 				t.Fatalf("outcome %q, check-in %+v; want the human over the unreadable answer", res.Outcome, ck)
 			}

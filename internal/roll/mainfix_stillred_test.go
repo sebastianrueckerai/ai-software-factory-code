@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // mfStillRed sets main red at bad with a failed fix card and a revert
 // card merged at merge, and answers the world and the pause.
-func mfStillRed(t *testing.T, fixStatus string, merge func(w *mfWorld) string) (*mfWorld, factoryd.QueuePause, kernel.Task, kernel.Task) {
+func mfStillRed(t *testing.T, fixStatus string, merge func(w *mfWorld) string) (*mfWorld, cases.QueuePause, kernel.Task, kernel.Task) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))

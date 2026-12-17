@@ -82,7 +82,11 @@ func TestKindChecksAccept(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, status, track) VALUES ('kinds-verdicts', 5, 'running', 'direct')`); err != nil {
 		t.Fatal(err)
 	}
+	// AlertNoLongerFires is a refusal's reason, no kind
 	for name, kind := range kindConstants(`^Alert[A-Z]`) {
+		if name == "AlertNoLongerFires" {
+			continue
+		}
 		if _, err := db.ExecContext(ctx, `INSERT INTO alerts (kind, source, task_id) VALUES ($1, 'kinds', $2)`, kind, "t-"+kind); err != nil {
 			t.Errorf("alert kind %s (%q): %v", name, kind, err)
 		}
@@ -105,10 +109,10 @@ func TestKindChecksAccept(t *testing.T) {
 		}
 	}
 	// a Case constant that is no status is a kind; CaseAnswer is a
-	// resolution action, no kind
+	// resolution action, no kind, and CaseLiveStatuses the statuses' SQL list
 	statuses := kindConstants(`^Case(Open|AtHuman|Resolved|Withdrawn)$`)
 	for name, kind := range kindConstants(`^Case[A-Z]`) {
-		if _, ok := statuses[name]; ok || name == "CaseAnswer" {
+		if _, ok := statuses[name]; ok || name == "CaseAnswer" || name == "CaseLiveStatuses" {
 			continue
 		}
 		if _, err := db.ExecContext(ctx, `INSERT INTO cases (task_id, kind, state_key, status, problem) VALUES ($1, $2, 'kinds', 'resolved', 'kinds')`, "t-"+kind, kind); err != nil {

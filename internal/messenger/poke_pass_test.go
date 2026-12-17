@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // pokeLine is the chat's line as the poker sees it: a turn runs in the inbox
@@ -188,7 +188,7 @@ func TestThePokerWritesEachPokeIntoTheNotifyListsInboxes(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.record(kernel.Event{Repository: "sf/code", TaskID: "t-3", Kind: kernel.EventPullRequestMerged, Actor: "sebastian", Via: kernel.ViaButton,
-		Detail: map[string]any{"pr": float64(9), "by": factoryd.MergeUser}})
+		Detail: map[string]any{"pr": float64(9), "by": gateresults.MergeUser}})
 	r.pass()
 	rows = r.inbox("sf/code", "bob")
 	if len(rows) != 5 || !strings.Contains(rows[4].Content, "#1139") || strings.Contains(rows[4].Content, "#1100") {

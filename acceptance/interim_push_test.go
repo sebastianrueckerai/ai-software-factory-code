@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/activity"
@@ -107,7 +108,7 @@ func (g *gitForgejo) server(t *testing.T) *httptest.Server {
 		pull := func(num int64) map[string]any {
 			state, mergedBy, mergeCommit := "open", map[string]any{}, ""
 			if g.merged != "" {
-				state, mergedBy, mergeCommit = "closed", map[string]any{"login": factoryd.MergeUser}, "m-"+fmt.Sprint(num)
+				state, mergedBy, mergeCommit = "closed", map[string]any{"login": gateresults.MergeUser}, "m-"+fmt.Sprint(num)
 			}
 			return map[string]any{"number": num, "state": state, "merged": g.merged != "", "merged_by": mergedBy, "merge_commit_sha": mergeCommit, "base": map[string]any{"ref": "main"}, "html_url": fmt.Sprintf("https://git.example/demo-app/demo-app/pulls/%d", num),
 				"head": map[string]any{"ref": "factory/t-wip", "sha": g.branch[len(g.branch)-1], "repo": map[string]any{"full_name": "factory-agent/demo-app"}}}

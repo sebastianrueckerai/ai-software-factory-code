@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -223,12 +224,12 @@ func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string,
 	for _, q := range pending {
 		switch {
 		case q.TaskID != id:
-		case q.Kind == kernel.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActApproveMerge):
+		case q.Kind == kernel.ApprovalMerge && choice == cases.LabelOf(cases.ActApproveMerge):
 			if err := c.admit(ctx, accessTable["approve_merge"], a, t.Repository, "card "+cardRef(a, t)); err != nil {
 				return "", err
 			}
 			return c.doApprove(ctx, a, q.ID)
-		case q.Kind == kernel.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActRerunChecks):
+		case q.Kind == kernel.ApprovalMerge && choice == cases.LabelOf(cases.ActRerunChecks):
 			if err := c.admit(ctx, accessTable["rerun_checks"], a, t.Repository, "card "+cardRef(a, t)); err != nil {
 				return "", err
 			}
@@ -467,9 +468,9 @@ func (t *turn) escalate(in toolInput) (string, error) {
 		}
 		about = card.ID
 	}
-	q := factoryd.HumanQuestion{Ask: in.Ask, Why: in.Why, Info: in.Info, Recommendation: in.Recommendation, Source: "the project agent", Act: in.Act}
+	q := cases.HumanQuestion{Ask: in.Ask, Why: in.Why, Info: in.Info, Recommendation: in.Recommendation, Source: "the project agent", Act: in.Act}
 	for _, c := range in.Choices {
-		q.Choices = append(q.Choices, factoryd.QuestionChoice{Value: "say:" + c, Label: c})
+		q.Choices = append(q.Choices, cases.QuestionChoice{Value: "say:" + c, Label: c})
 	}
 	if in.Choice != "" {
 		q.Recommended = "say:" + in.Choice
@@ -509,7 +510,7 @@ func (t *turn) asksAlready(k kernel.Task) error {
 	}
 	asking := []factoryd.BoardTask{bt}
 	for _, c := range cs.desk.Cases {
-		if about, _ := c.Facts[factoryd.FactAbout].(string); about != k.ID || c.Kind != casekinds.CaseHumanCard || c.Status != factoryd.CaseAtHuman {
+		if about, _ := c.Facts[factoryd.FactAbout].(string); about != k.ID || c.Kind != casekinds.CaseHumanCard || c.Status != cases.CaseAtHuman {
 			continue
 		}
 		h, ok, err := t.c.cfg.Tasks.BoardTask(ctx, c.TaskID)
@@ -565,7 +566,7 @@ func (t *turn) turnCards() ([]string, error) {
 func repeats(choices []string) bool {
 	seen := map[string]bool{}
 	for _, c := range choices {
-		k := factoryd.ChoiceKey(c)
+		k := cases.ChoiceKey(c)
 		if seen[k] {
 			return true
 		}

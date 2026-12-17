@@ -8,21 +8,12 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // proofOutcome is what one proof's run showed: an outcome and its evidence.
 type proofOutcome struct{ Outcome, Message string }
-
-// The outcomes a proof's run reads as.
-const (
-	proofPassed   = "passed"
-	ProofFailed   = "failed"
-	ProofMissing  = "missing"
-	proofSkipped  = "skipped"
-	proofNoReport = "no report"
-	proofTimedOut = "timed out" // a filed proof whose run at main ran out of time: its own timeout, or the run's budget before or during it
-	proofNotRun   = "not run"   // a filed proof whose runner pod did not start
-)
 
 // maxReportXML caps a report's unzipped size.
 const maxReportXML = 32 << 20
@@ -62,11 +53,11 @@ func (c testCase) failed() *note {
 // readJUnit reads a JUnit XML report for the one test the run asked for by name.
 func readJUnit(report []byte, name string) proofOutcome {
 	if len(bytes.TrimSpace(report)) == 0 {
-		return proofOutcome{proofNoReport, "check test wrote an empty report"}
+		return proofOutcome{gateresults.ProofNoReport, "check test wrote an empty report"}
 	}
 	cases, err := testCases(report)
 	if err != nil {
-		return proofOutcome{proofNoReport, "the report does not parse: " + err.Error()}
+		return proofOutcome{gateresults.ProofNoReport, "the report does not parse: " + err.Error()}
 	}
 	var named []testCase
 	for _, c := range cases {
@@ -77,22 +68,22 @@ func readJUnit(report []byte, name string) proofOutcome {
 	if len(named) == 0 {
 		for _, c := range cases {
 			if f := c.failed(); f != nil {
-				return proofOutcome{ProofMissing, f.evidence()}
+				return proofOutcome{gateresults.ProofMissing, f.evidence()}
 			}
 		}
-		return proofOutcome{ProofMissing, ""}
+		return proofOutcome{gateresults.ProofMissing, ""}
 	}
 	for _, c := range named {
 		if f := c.failed(); f != nil {
-			return proofOutcome{ProofFailed, f.evidence()}
+			return proofOutcome{gateresults.ProofFailed, f.evidence()}
 		}
 	}
 	for _, c := range named {
 		if c.Skipped == nil {
-			return proofOutcome{proofPassed, ""}
+			return proofOutcome{gateresults.ProofPassed, ""}
 		}
 	}
-	return proofOutcome{proofSkipped, named[0].Skipped.evidence()}
+	return proofOutcome{gateresults.ProofSkipped, named[0].Skipped.evidence()}
 }
 
 // testCases reads the report's test cases up to its root element's end.
@@ -134,14 +125,14 @@ func testCases(report []byte) ([]testCase, error) {
 func readReport(gz []byte, name string) proofOutcome {
 	r, err := gzip.NewReader(bytes.NewReader(gz))
 	if err != nil {
-		return proofOutcome{proofNoReport, "the report does not unzip: " + err.Error()}
+		return proofOutcome{gateresults.ProofNoReport, "the report does not unzip: " + err.Error()}
 	}
 	report, err := io.ReadAll(io.LimitReader(r, maxReportXML+1))
 	if err != nil {
-		return proofOutcome{proofNoReport, "the report does not unzip: " + err.Error()}
+		return proofOutcome{gateresults.ProofNoReport, "the report does not unzip: " + err.Error()}
 	}
 	if len(report) > maxReportXML {
-		return proofOutcome{proofNoReport, fmt.Sprintf("the report passes %d MiB unzipped", maxReportXML>>20)}
+		return proofOutcome{gateresults.ProofNoReport, fmt.Sprintf("the report passes %d MiB unzipped", maxReportXML>>20)}
 	}
 	return readJUnit(report, name)
 }

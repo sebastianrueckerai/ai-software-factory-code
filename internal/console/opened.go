@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // openedView is the opened card (C46), the drawer's first tab: the head,
@@ -212,7 +213,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 	o.Summary = c.linkRefs(ctx, v, k.Repository, k.Summary)
 	o.Pending = bt.AnswersPending > 0
 
-	facts := factoryd.Facts{CaseFacts: c.roomFactsOf(ctx, v, bt.Task), Card: bt.Task}
+	facts := cases.Facts{CaseFacts: c.roomFactsOf(ctx, v, bt.Task), Card: bt.Task}
 	for _, a := range v.pending {
 		if a.TaskID != bt.ID {
 			continue
@@ -247,8 +248,8 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 	onCase, helperPage := false, false
 	switch {
 	case row != nil:
-		f := factoryd.Facts{CaseFacts: factoryd.FactsOf(row.Case), Card: row.card(k).Task, Case: row.Case,
-			Recommend: factoryd.Recommendation{Action: row.Face.Preselected, By: row.Face.Source, Grounds: row.Face.Recommendation, Args: row.Face.PreselectedArgs}}
+		f := cases.Facts{CaseFacts: cases.FactsOf(row.Case), Card: row.card(k).Task, Case: row.Case,
+			Recommend: cases.Recommendation{Action: row.Face.Preselected, By: row.Face.Source, Grounds: row.Face.Recommendation, Args: row.Face.PreselectedArgs}}
 		if f.Card.Kind == "human" {
 			// a human card ends closed by End the card, so the cards waiting for it ask
 			waiters, err := c.cfg.Tasks.Dependents(ctx, f.Card.ID)
@@ -274,7 +275,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		if row.NextKey != "" {
 			o.Ask.Next = base + row.NextKey
 		}
-		o.Ask.Answers = c.answersOf(ctx, v, k, k.ID+"-"+row.Key, row.Face, f, func(a factoryd.Answer, key string) (*pressForm, func(string) string) {
+		o.Ask.Answers = c.answersOf(ctx, v, k, k.ID+"-"+row.Key, row.Face, f, func(a cases.Answer, key string) (*pressForm, func(string) string) {
 			if !mayAnswer(v, k, a.Action) || requestPage(row.Case) && row.Approval != nil && approverOnly(v, k, *row.Approval, a) {
 				o.Ask.denied = append(o.Ask.denied, a.Label)
 				return nil, nil
@@ -293,9 +294,9 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 			o.Ask.Note = helperNote(*row.Owner)
 		}
 		// a page behind the card's live ask says why its answers wait
-		if live := cs.liveAsk[row.card(k).ID]; !requestPage(row.Case) && factoryd.AnsweredOnCard(row.Case.Kind) && live.ID > row.Case.ID {
+		if live := cs.liveAsk[row.card(k).ID]; !requestPage(row.Case) && cases.AnsweredOnCard(row.Case.Kind) && live.ID > row.Case.ID {
 			o.Ask.Note = "A newer ask on the card replaced this one."
-			if live.Status != factoryd.CaseAtHuman {
+			if live.Status != cases.CaseAtHuman {
 				o.Ask.Note = "A newer ask on this card waits on the factory first."
 			}
 		}
@@ -307,8 +308,8 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		// so of the card's own actions only its end stands beside it
 		onCase = row.Case.Kind != casekinds.CaseMonitorFlag || row.Owner != nil
 		helperPage = row.Owner != nil
-		late := func(a factoryd.Answer) answerView {
-			return c.answerOf(ctx, v, k, k.ID, a.Key(), a, f, func(a factoryd.Answer, key string) (*pressForm, func(string) string) {
+		late := func(a cases.Answer) answerView {
+			return c.answerOf(ctx, v, k, k.ID, a.Key(), a, f, func(a cases.Answer, key string) (*pressForm, func(string) string) {
 				return casePress(v, k, *row, a, key)
 			}, row.Face.Moments, seen)
 		}
@@ -342,7 +343,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 			return asking[slices.IndexFunc(asking, func(ap approvalCard) bool { return ap.ID == a.ID })].Request
 		})[lead]
 		kase, face := page.Case, page.Face
-		press := func(an factoryd.Answer, key string) (*pressForm, func(string) string) {
+		press := func(an cases.Answer, key string) (*pressForm, func(string) string) {
 			if approverOnly(v, k, ap, an) {
 				o.Ask.denied = append(o.Ask.denied, an.Label)
 			}
@@ -352,20 +353,20 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		face = v.scrubbed(face)
 		o.Ask = c.askOf(ctx, v, k, &o.Face, face, seen)
 		o.Ask.Position, o.Ask.Of = 1, 1
-		f := factoryd.Facts{CaseFacts: factoryd.FactsOf(kase), Card: bt.Task, Case: kase}
+		f := cases.Facts{CaseFacts: cases.FactsOf(kase), Card: bt.Task, Case: kase}
 		o.Ask.Answers = c.answersOf(ctx, v, k, ask, face, f, press, r.URL.Query().Get("press"), seen)
 		o.Ask.whoMay()
 		o.Brief.Evidence = c.evidenceOf(ctx, v, k, face)
 	}
 	for _, a := range factoryd.MoreOf(bt.Task, facts) {
-		tool := slices.Contains([]string{factoryd.AnswerSteer, factoryd.AnswerEditBrief, factoryd.AnswerAccent, factoryd.AnswerThread,
-			factoryd.AnswerHold, factoryd.AnswerRelease}, a.Action)
+		tool := slices.Contains([]string{cases.AnswerSteer, cases.AnswerEditBrief, cases.AnswerAccent, cases.AnswerThread,
+			cases.AnswerHold, cases.AnswerRelease}, a.Action)
 		switch {
-		case onCase && !tool && !(helperPage && a.Action == factoryd.ActClose), !c.mayPress(v, k, a):
+		case onCase && !tool && !(helperPage && a.Action == cases.ActClose), !c.mayPress(v, k, a):
 		case slices.ContainsFunc(o.More, func(m answerView) bool { return m.Label == a.Label }),
 			o.Ask != nil && slices.ContainsFunc(o.Ask.Answers, func(m answerView) bool { return m.Label == a.Label }):
 		default:
-			o.More = append(o.More, c.answerOf(ctx, v, k, k.ID, a.Key(), a, facts, func(a factoryd.Answer, key string) (*pressForm, func(string) string) {
+			o.More = append(o.More, c.answerOf(ctx, v, k, k.ID, a.Key(), a, facts, func(a cases.Answer, key string) (*pressForm, func(string) string) {
 				return cardPress(v, k, a, key)
 			}, nil, seen))
 		}
@@ -451,7 +452,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 	o.Glosses = glosses(seen)
 	holds := func(a answerView) bool {
 		action, _, _ := strings.Cut(a.Action, "/")
-		return action == factoryd.AnswerHold || action == factoryd.AnswerRelease
+		return action == cases.AnswerHold || action == cases.AnswerRelease
 	}
 	for _, a := range o.More {
 		if holds(a) {
@@ -533,22 +534,22 @@ func (c *Console) askOf(ctx context.Context, v *boardView, k card, head *faceVie
 
 // presser is the form that sends answer a by key, and the name each of its
 // fields posts under; nil where the card cannot take it.
-type presser func(a factoryd.Answer, key string) (*pressForm, func(field string) string)
+type presser func(a cases.Answer, key string) (*pressForm, func(field string) string)
 
 // lateAnswers are the answers case row holds now on facts f that its stored
 // face lacks and the viewer of v may take: asks, the answers of the ask,
 // which stand in the ask block after the stored ones, and more, the card's
 // other actions. A request's page holds only the answers its request takes.
-func lateAnswers(v *boardView, k card, row caseRow, f factoryd.Facts) (asks, more []factoryd.Answer) {
+func lateAnswers(v *boardView, k card, row caseRow, f cases.Facts) (asks, more []cases.Answer) {
 	live := factoryd.FaceOf(row.Case, f)
 	own := len(live.Answers) + len(live.Over)
 	for i, a := range slices.Concat(live.Answers, live.Over, live.More) {
-		same := func(o factoryd.Answer) bool { return o.Label == a.Label }
-		if !mayAnswer(v, k, a.Action) || slices.ContainsFunc(row.Face.Offers, func(o factoryd.AskOffer) bool { return o.Value == a.Key() || o.Label == a.Label }) ||
+		same := func(o cases.Answer) bool { return o.Label == a.Label }
+		if !mayAnswer(v, k, a.Action) || slices.ContainsFunc(row.Face.Offers, func(o cases.AskOffer) bool { return o.Value == a.Key() || o.Label == a.Label }) ||
 			slices.ContainsFunc(asks, same) || slices.ContainsFunc(more, same) {
 			continue
 		}
-		if p, _ := casePress(v, k, row, a, a.Key()); row.Approval != nil && p == nil && a.Action != factoryd.AnswerThread {
+		if p, _ := casePress(v, k, row, a, a.Key()); row.Approval != nil && p == nil && a.Action != cases.AnswerThread {
 			continue
 		}
 		if i < own {
@@ -565,15 +566,15 @@ func lateAnswers(v *boardView, k card, row caseRow, f factoryd.Facts) (asks, mor
 // whose fields stand open, the one the small card's pick opened the card
 // with. ask names the ask in its fields' ids, so a swap to another ask
 // keeps none of this one's words.
-func (c *Console) answersOf(ctx context.Context, v *boardView, k card, ask string, face factoryd.Face, f factoryd.Facts, press presser, pressed string, seen map[string]int) []answerView {
+func (c *Console) answersOf(ctx context.Context, v *boardView, k card, ask string, face factoryd.Face, f cases.Facts, press presser, pressed string, seen map[string]int) []answerView {
 	var out []answerView
 	for _, o := range face.Offers {
 		a, ok := factoryd.AnswerFor(o.Value, f)
 		if !ok {
-			a, ok = factoryd.AnswerOf(o.Value)
+			a, ok = cases.AnswerOf(o.Value)
 		}
 		if !ok {
-			a = factoryd.Answer{}
+			a = cases.Answer{}
 		}
 		a.Label, a.Effect = o.Label, o.Effect
 		view := c.answerOf(ctx, v, k, ask, o.Value, a, f, press, face.Moments, seen)
@@ -594,12 +595,12 @@ func (c *Console) answersOf(ctx context.Context, v *boardView, k card, ask strin
 // opens with their defaults, named as its press posts them and with ids
 // under scope. A room's fields open on the card's room facts, the facts
 // Act weighs its press on, with the readout of their defaults.
-func (c *Console) answerOf(ctx context.Context, v *boardView, k card, scope, key string, a factoryd.Answer, f factoryd.Facts, press presser, said kernel.Moments, seen map[string]int) answerView {
+func (c *Console) answerOf(ctx context.Context, v *boardView, k card, scope, key string, a cases.Answer, f cases.Facts, press presser, said kernel.Moments, seen map[string]int) answerView {
 	// a writer's words reach a label, an effect and a field: each shows
 	// masked, as the face's own texts do
 	clean := func(s string) string { return sanitize.Outbound(scrubText(s), v.policy.Document.LinkHosts) }
 	view := answerView{Action: clean(key), Label: clean(a.Label), Effect: timed(c.factoryText(ctx, v, k.Repository, clean(a.Effect), seen), said)}
-	if a.Action == factoryd.AnswerThread {
+	if a.Action == cases.AnswerThread {
 		view.Thread = k.ID
 		return view
 	}
@@ -611,26 +612,26 @@ func (c *Console) answerOf(ctx context.Context, v *boardView, k card, scope, key
 	defaults := a.Defaults(f)
 	id := "f-" + fieldID.ReplaceAllString(scope+"-"+view.Action, "-")
 	switch a.Action {
-	case factoryd.ActExtend:
+	case cases.ActExtend:
 		f.CaseFacts = c.roomFactsOf(ctx, v, f.Card)
 		defaults = a.Defaults(f)
 		if factoryd.RoomProposed(f) {
-			defaults[factoryd.MoneyTouched] = "yes"
+			defaults[cases.MoneyTouched] = "yes"
 		}
 		room := readoutOf(f.CaseFacts, func(field string) string { return defaults[field] }, id, name)
-		room.Get, room.Params = "/tasks/"+f.Card.ID+"/room?at="+id, strings.Join([]string{name("sessions"), name("money"), name(factoryd.MoneyTouched)}, ",")
+		room.Get, room.Params = "/tasks/"+f.Card.ID+"/room?at="+id, strings.Join([]string{name("sessions"), name("money"), name(cases.MoneyTouched)}, ",")
 		view.Room = &room
-	case factoryd.AnswerFundChat:
+	case cases.AnswerFundChat:
 		fund := c.fundOf(ctx, f.Card, "")
 		fund.ID, fund.Get, fund.Params = id+"-then", "/tasks/"+f.Card.ID+"/fund?field="+url.QueryEscape(name("eur")), name("eur")
 		view.Fund = &fund
 	}
 	bound := factoryd.MaxAnswer
-	if a.Action == factoryd.ActReplan {
+	if a.Action == cases.ActReplan {
 		bound = factoryd.MaxReplanComment
 	}
 	for _, field := range a.Fields {
-		if field.Kind == factoryd.FieldFixed {
+		if field.Kind == cases.FieldFixed {
 			p.Values = append(p.Values, hidden{name(field.Name), defaults[field.Name]})
 			continue
 		}
@@ -640,13 +641,13 @@ func (c *Console) answerOf(ctx context.Context, v *boardView, k card, scope, key
 			fv.Hint = field.Hint
 		}
 		switch field.Kind {
-		case factoryd.FieldNumber:
+		case cases.FieldNumber:
 			fv.Kind = "number"
-		case factoryd.FieldMoney:
+		case cases.FieldMoney:
 			fv.Kind = "money"
-		case factoryd.FieldChoice:
+		case cases.FieldChoice:
 			fv.Kind = "choice"
-		case factoryd.FieldCheck:
+		case cases.FieldCheck:
 			fv.Kind = "check"
 			if len(field.Options) > 0 {
 				fv.Kind = "checks"
@@ -685,13 +686,13 @@ var fieldID = regexp.MustCompile(`[^a-zA-Z0-9-]+`)
 // of the board's live columns, a note, one promise's answer or a run of a
 // plan's tests where it stands, a decided request in its status's column,
 // any other answer in progress.
-func dataTo(k card, a factoryd.Answer) string {
+func dataTo(k card, a cases.Answer) string {
 	switch a.Action {
-	case factoryd.ActNote, factoryd.ActSettle, factoryd.AnswerEditBrief, factoryd.AnswerAccent, factoryd.AnswerSteer, factoryd.ActAnswerCriteria, factoryd.ActRunCriteria:
+	case cases.ActNote, cases.ActSettle, cases.AnswerEditBrief, cases.AnswerAccent, cases.AnswerSteer, cases.ActAnswerCriteria, cases.ActRunCriteria:
 		return ""
-	case factoryd.ActApproveMerge, factoryd.ActDenyMerge, factoryd.AnswerApprove, factoryd.AnswerDeny:
+	case cases.ActApproveMerge, cases.ActDenyMerge, cases.AnswerApprove, cases.AnswerDeny:
 		return k.Status
-	case factoryd.ActClose, factoryd.AnswerDropAndEnd, factoryd.AnswerClosePlan:
+	case cases.ActClose, cases.AnswerDropAndEnd, cases.AnswerClosePlan:
 		if k.Kind == "human" {
 			return "off"
 		}
@@ -707,7 +708,7 @@ func dataTo(k card, a factoryd.Answer) string {
 // question's or confirmation's to the plan, a human card's choice to its
 // answer, any other answer to the case's resolve; nil on a page an answer
 // on the card does not take.
-func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string) (*pressForm, func(string) string) {
+func casePress(v *boardView, k card, row caseRow, a cases.Answer, key string) (*pressForm, func(string) string) {
 	if owner := row.Owner; owner != nil {
 		// a helper's answer acts on the helper, and its parent's card
 		// stays where it is until the board reads it again
@@ -724,7 +725,7 @@ func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string)
 		}
 		return requestPress(v, k, *row.Approval, a, key)
 	}
-	if a.Action == factoryd.ActRerunChecks && row.Approval != nil && !row.Approval.Rerun() {
+	if a.Action == cases.ActRerunChecks && row.Approval != nil && !row.Approval.Rerun() {
 		// only a factory pull request's red checks run again from its merge ask
 		return nil, nil
 	}
@@ -737,16 +738,16 @@ func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string)
 			return key + "." + field
 		}
 	}
-	if factoryd.PlanCase(row.Case) && a.Action == factoryd.ActClose {
+	if factoryd.PlanCase(row.Case) && a.Action == cases.ActClose {
 		// the plan's own end, no answer of its question
 		return cardPress(v, k, a, key)
 	}
-	if a.Action == factoryd.AnswerDropAndEnd || a.Action == factoryd.AnswerClosePlan {
+	if a.Action == cases.AnswerDropAndEnd || a.Action == cases.AnswerClosePlan {
 		return planClosePress(p, k)
 	}
 	if h, ok := factoryd.HoldoutOn(row.Case); ok {
 		// an extra promise's page keeps it or drops it, and the card waits
-		verb := map[string]string{factoryd.AnswerKeepHoldout: "okay", factoryd.AnswerDropHoldout: "drop"}[a.Action]
+		verb := map[string]string{cases.AnswerKeepHoldout: "okay", cases.AnswerDropHoldout: "drop"}[a.Action]
 		if verb == "" {
 			return nil, nil
 		}
@@ -755,22 +756,22 @@ func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string)
 		return p, named("note")
 	}
 	switch {
-	case row.Plan != nil && a.Action == factoryd.AnswerRevisePlan && row.Case.Kind == casekinds.CasePlanQuestion:
+	case row.Plan != nil && a.Action == cases.AnswerRevisePlan && row.Case.Kind == casekinds.CasePlanQuestion:
 		// a question's page sends the whole plan back with the human's words
 		p.Post = "/tasks/" + k.ID + "/plan/changes"
 		return p, named("text")
-	case row.Plan != nil && a.Action != factoryd.ActNote:
+	case row.Plan != nil && a.Action != cases.ActNote:
 		p.Post, p.Max = "/tasks/"+k.ID+"/plan/answer", maxPlanAnswer
 		p.Values = []hidden{{"revision", strconv.Itoa(row.Plan.Revision)}, {"index", strconv.Itoa(row.Plan.Index)}}
 		switch {
-		case a.Action == factoryd.AnswerConfirmPlan:
+		case a.Action == cases.AnswerConfirmPlan:
 			p.Values = append(p.Values, hidden{"decision", "confirm"})
-		case a.Action == factoryd.AnswerRevisePlan:
+		case a.Action == cases.AnswerRevisePlan:
 			p.Values = append(p.Values, hidden{"decision", "revise"})
 			return p, named("answer")
-		case a.Action == factoryd.AnswerPlanChoice && len(a.Fields) > 0:
+		case a.Action == cases.AnswerPlanChoice && len(a.Fields) > 0:
 			return p, named("own")
-		case a.Action == factoryd.AnswerPlanChoice:
+		case a.Action == cases.AnswerPlanChoice:
 			j := slices.IndexFunc(row.Plan.Choices, func(ch planChoice) bool { return ch.Label == a.Label })
 			if j < 0 {
 				// the planner's pick among no choices of its question goes
@@ -783,10 +784,10 @@ func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string)
 			return nil, nil
 		}
 		return p, named("note")
-	case factoryd.ChoiceKind(row.Case.Kind) && a.Value == "" && a.Action == factoryd.ActClose:
+	case cases.ChoiceKind(row.Case.Kind) && a.Value == "" && a.Action == cases.ActClose:
 		// the card's own end, no choice of its question
 		return cardPress(v, k, a, key)
-	case factoryd.ChoiceKind(row.Case.Kind):
+	case cases.ChoiceKind(row.Case.Kind):
 		if !row.Answers {
 			return nil, nil
 		}
@@ -797,11 +798,11 @@ func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string)
 		if a.Value != "" {
 			p.Values = append(p.Values, hidden{"value", a.Value})
 		}
-		if slices.Contains([]string{factoryd.AnswerPark, factoryd.AnswerKeepWaiting, factoryd.AnswerRerunAgain}, a.Value) {
+		if slices.Contains([]string{cases.AnswerPark, factoryd.AnswerKeepWaiting, cases.AnswerRerunAgain}, a.Value) {
 			p.DataTo = ""
 		}
 		return p, named("answer")
-	case factoryd.AnsweredOnCard(row.Case.Kind) && !row.Answers:
+	case cases.AnsweredOnCard(row.Case.Kind) && !row.Answers:
 		return nil, nil
 	}
 	p.Post = "/tasks/" + k.ID + "/resolve"
@@ -813,7 +814,7 @@ func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string)
 // read as a, and has the press post that head, so the merge takes the head
 // the human read. A head that cannot be read offers no Merge it.
 func (c *Console) pinMerge(ctx context.Context, a actor, t kernel.Task, answers []answerView) {
-	key := factoryd.Answer{Value: factoryd.ActApproveMerge}.Key()
+	key := cases.Answer{Value: cases.ActApproveMerge}.Key()
 	i := slices.IndexFunc(answers, func(v answerView) bool { return v.Action == key && v.Press != nil })
 	if i < 0 {
 		return
@@ -839,7 +840,7 @@ func (c *Console) pinMerge(ctx context.Context, a actor, t kernel.Task, answers 
 func requestAsk(ask *askBlock, ap approvalCard) {
 	if ap.Kind == kernel.ApprovalMerge && (len(ap.Unsettled) > 0 || ap.HeadUnread) {
 		for i := range ask.Answers {
-			if ask.Answers[i].Action == factoryd.ActApproveMerge {
+			if ask.Answers[i].Action == cases.ActApproveMerge {
 				ask.Answers[i].Press, ask.Answers[i].Fields = nil, nil
 				switch n := len(ap.Unsettled); n {
 				case 0:
@@ -857,7 +858,7 @@ func requestAsk(ask *askBlock, ap approvalCard) {
 // card k, a resource request's decision, which no case holds; nil for an
 // answer the request does not take, or one only an approver may press that
 // the viewer may not.
-func requestPress(v *boardView, k card, ap approvalCard, a factoryd.Answer, key string) (*pressForm, func(string) string) {
+func requestPress(v *boardView, k card, ap approvalCard, a cases.Answer, key string) (*pressForm, func(string) string) {
 	if approverOnly(v, k, ap, a) {
 		return nil, nil
 	}
@@ -866,12 +867,12 @@ func requestPress(v *boardView, k card, ap approvalCard, a factoryd.Answer, key 
 
 // approverOnly says answer a of request ap posts to a door only approvers
 // pass, and the viewer is none.
-func approverOnly(v *boardView, k card, ap approvalCard, a factoryd.Answer) bool {
+func approverOnly(v *boardView, k card, ap approvalCard, a cases.Answer) bool {
 	p, _ := requestForm(v, k, ap, a)
 	return p != nil && !ap.Approver && accessTable["POST /approvals/{id}/"+path.Base(p.Post)].need&approver != 0
 }
 
-func requestForm(v *boardView, k card, ap approvalCard, a factoryd.Answer) (*pressForm, func(string) string) {
+func requestForm(v *boardView, k card, ap approvalCard, a cases.Answer) (*pressForm, func(string) string) {
 	p := &pressForm{CSRF: v.csrf, Filter: k.Filter, DataTo: dataTo(k, a)}
 	base := fmt.Sprintf("/approvals/%d/", ap.ID)
 	named := func(note string) func(string) string {
@@ -883,9 +884,9 @@ func requestForm(v *boardView, k card, ap approvalCard, a factoryd.Answer) (*pre
 		}
 	}
 	switch {
-	case a.Action == factoryd.AnswerApprove:
+	case a.Action == cases.AnswerApprove:
 		p.Post, p.Values = base+"approve", []hidden{{"action", "approve"}}
-	case a.Action == factoryd.AnswerDeny:
+	case a.Action == cases.AnswerDeny:
 		p.Post = base + "deny"
 	default:
 		return nil, nil
@@ -896,15 +897,15 @@ func requestForm(v *boardView, k card, ap approvalCard, a factoryd.Answer) (*pre
 // planClosePress is p as the plan's own Close of card k, whose note
 // waives each open promise: the card's resolve with no case.
 func planClosePress(p *pressForm, k card) (*pressForm, func(string) string) {
-	p.Post, p.Values, p.DataTo = "/tasks/"+k.ID+"/resolve", []hidden{{"action", factoryd.ActClose}}, "closed"
-	return p, func(field string) string { return factoryd.ActClose + "." + field }
+	p.Post, p.Values, p.DataTo = "/tasks/"+k.ID+"/resolve", []hidden{{"action", cases.ActClose}}, "closed"
+	return p, func(field string) string { return cases.ActClose + "." + field }
 }
 
 // cardPress is the press of card k's own action a by key, which no case
 // holds: the card's resolve with no case. Only its end moves the card.
-func cardPress(v *boardView, k card, a factoryd.Answer, key string) (*pressForm, func(string) string) {
+func cardPress(v *boardView, k card, a cases.Answer, key string) (*pressForm, func(string) string) {
 	p := &pressForm{CSRF: v.csrf, Filter: k.Filter, Post: "/tasks/" + k.ID + "/resolve", Values: []hidden{{"action", key}}}
-	if a.Action == factoryd.ActClose {
+	if a.Action == cases.ActClose {
 		p.DataTo = dataTo(k, a)
 	}
 	return p, func(field string) string { return key + "." + field }
@@ -920,17 +921,17 @@ func mayAnswer(v *boardView, k card, action string) bool {
 // mayPress says the viewer of v may press card k's own action a: a
 // replan, more room and a retry are an approver's where the card takes
 // them, a word to the session needs one to take it, a thread the chat.
-func (c *Console) mayPress(v *boardView, k card, a factoryd.Answer) bool {
+func (c *Console) mayPress(v *boardView, k card, a cases.Answer) bool {
 	switch a.Action {
-	case factoryd.ActReplan:
+	case cases.ActReplan:
 		return k.MayReplan
-	case factoryd.ActExtend:
+	case cases.ActExtend:
 		return k.MayExtend
-	case factoryd.ActRetry:
+	case cases.ActRetry:
 		return k.MayRetry
-	case factoryd.AnswerSteer:
+	case cases.AnswerSteer:
 		return c.cfg.Steer != nil
-	case factoryd.AnswerThread:
+	case cases.AnswerThread:
 		return c.cfg.Chat != nil
 	}
 	return true

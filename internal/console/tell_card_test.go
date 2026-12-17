@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // tellRig is the chat's rig with a fourth card of the code project: #15
@@ -21,7 +22,7 @@ func tellRig(t *testing.T) (*rig, *chatGateway, int) {
 	t.Helper()
 	r, _, g := newChatRig(t)
 	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "in-review",
-		Gate: factoryd.GateApproval, Track: policy.TrackDirect, Process: "maintenance", Repository: "sf/code", IssueNumber: 15,
+		Gate: gateresults.GateApproval, Track: policy.TrackDirect, Process: "maintenance", Repository: "sf/code", IssueNumber: 15,
 		PRNumber: 12, Objective: "Cache the board."}})
 	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "done",
 		Repository: "sf/code", IssueNumber: 9, Objective: "Done work."}})

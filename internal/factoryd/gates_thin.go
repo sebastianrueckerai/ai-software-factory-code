@@ -11,11 +11,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
-
-// StepThinIssue is the timeline step of a card's thin-issue check: thin,
-// who answered (model) at the label's p, and its line (reason).
-const StepThinIssue = "thin_issue"
 
 // thinIssueAsk is factoryd's request to the author of a thin issue
 // through the information request, before any session: its reason, which
@@ -36,8 +34,8 @@ const (
 )
 
 // thinCase tells a case of factoryd's thin-issue request.
-func thinCase(c Case) bool {
-	return c.Kind == casekinds.CaseAgentRequestInfo && thinAsked(factString(c, "reason"))
+func thinCase(c cases.Case) bool {
+	return c.Kind == casekinds.CaseAgentRequestInfo && thinAsked(cases.FactString(c, "reason"))
 }
 
 // thinChoices are the thin-issue check's two sides, yes first.
@@ -56,7 +54,7 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	step := alerts.LastStep(tl, StepThinIssue)
+	step := alerts.LastStep(tl, gateresults.StepThinIssue)
 	if step == nil {
 		t, _, err := r.task(ctx, taskID)
 		if err != nil {
@@ -65,13 +63,13 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 		if step, err = r.ThinIssueStep(ctx, t); err != nil {
 			return "", err
 		}
-		if _, err := r.timeline.AppendOnce(ctx, taskID, StepThinIssue, step); err != nil {
-			return "", fmt.Errorf("record %s: %w", StepThinIssue, err)
+		if _, err := r.timeline.AppendOnce(ctx, taskID, gateresults.StepThinIssue, step); err != nil {
+			return "", fmt.Errorf("record %s: %w", gateresults.StepThinIssue, err)
 		}
 		if tl, err = r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl"); err != nil {
 			return "", fmt.Errorf("the timeline of %s: %w", taskID, err)
 		}
-		step = alerts.LastStep(tl, StepThinIssue)
+		step = alerts.LastStep(tl, gateresults.StepThinIssue)
 	}
 	if thin, _ := step["thin"].(bool); thin {
 		return thinIssueAsk, nil

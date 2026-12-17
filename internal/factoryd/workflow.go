@@ -25,6 +25,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -65,7 +67,7 @@ type CaseSignal struct {
 	CaseID  int64
 	Rung    int
 	By      string
-	Res     Resolution
+	Res     cases.Resolution
 	Comment int64
 	Again   int64 `json:",omitempty"`
 }
@@ -290,11 +292,11 @@ type SessionInput struct {
 	CheckIn   time.Duration
 	// CheckInAsk is the check-in the workflow asks of the session's
 	// start; nil: none runs.
-	CheckInAsk *CheckInAsk
+	CheckInAsk *gateresults.CheckInAsk
 	// LastGates are the gates of the round that sent the session back to
 	// the agent; nil before any round gated. The in-session check-in
 	// reads them beside the trip.
-	LastGates *GateResults `json:",omitempty"`
+	LastGates *gateresults.GateResults `json:",omitempty"`
 	// Handover is the note the session's brief opens with (a mid-session
 	// handover); "" for the plain brief.
 	Handover string `json:",omitempty"`
@@ -354,7 +356,7 @@ type SessionResult struct {
 	OverBound json.RawMessage `json:",omitempty"`
 	// CheckIn is the check-in that ran at the session's start; nil when
 	// none ran. The workflow records its steps from it.
-	CheckIn *CheckInOutcome `json:",omitempty"`
+	CheckIn *gateresults.CheckInOutcome `json:",omitempty"`
 	// Trip is the TripKind the supervisor stopped the session on, loop for
 	// the provider's refusal of repeated calls too, "" for none.
 	Trip string
@@ -387,20 +389,15 @@ type SessionResult struct {
 	Death *kube.DeathRecord `json:"death,omitempty"`
 }
 
-type PullRequest struct {
-	Number int64
-	URL    string
-}
-
 // RunState is where a task stands when a run starts (Reconcile).
 type RunState struct {
 	Skip        bool // already done or failed, or a human-lane task: nothing to run
 	Status      string
-	PR          PullRequest // the task's open pull request, adopted by the run
-	Head        string      // its head commit; with no pull request, the task branch's head past the base (versionWipStart)
-	Unfinished  bool        // Head is an interim push's work in progress, which no gate judges (versionWipStart)
-	Merged      bool        // the task's pull request merged
-	PRClosed    bool        // the task's pull request closed without merge
+	PR          gateresults.PullRequest // the task's open pull request, adopted by the run
+	Head        string                  // its head commit; with no pull request, the task branch's head past the base (versionWipStart)
+	Unfinished  bool                    // Head is an interim push's work in progress, which no gate judges (versionWipStart)
+	Merged      bool                    // the task's pull request merged
+	PRClosed    bool                    // the task's pull request closed without merge
 	IssueClosed bool
 	// Findings are the trusted change requests signalled after the last
 	// session began and never taken up: a run that died between the
@@ -449,7 +446,7 @@ type RunState struct {
 	// and the last round.
 	Returns map[string]int
 	History []string
-	Reviews []Review
+	Reviews []gateresults.Review
 	Round   int
 	// CheckinVerdicts: every check-in's verdicts in timeline order (plan
 	// D), the priors its guards read, rebuilt as the reviews' are.
@@ -481,7 +478,7 @@ type RunState struct {
 	CapDecision string `json:"CapDecision,omitempty"`
 	// Ask is the stop the run's last ask is, as its case names it
 	// (StopOfCase), none for a card with no ask.
-	Ask Stop `json:"Ask"`
+	Ask cases.Stop `json:"Ask"`
 	// Source is the task row's arrival (alert-precheck, roadmap 181 item
 	// 3.12): an alert card checks its alert still fires before its first
 	// model call.
@@ -517,27 +514,24 @@ func (st RunState) closingEnd() (final, reason string) {
 	return st.ClosingFinal, st.ClosingReason
 }
 
-// ChecksState is WaitChecks' verdict on the PR head's combined status.
-type ChecksState string
-
 const (
-	ChecksSuccess ChecksState = "success"
-	ChecksFailure ChecksState = "failure"
-	ChecksTimeout ChecksState = "timeout"
+	ChecksSuccess gateresults.ChecksState = "success"
+	ChecksFailure gateresults.ChecksState = "failure"
+	ChecksTimeout gateresults.ChecksState = "timeout"
 	// ChecksPending is HeadChecks' answer for a head whose checks have
 	// not settled (still running, or none reported yet): not red — the
 	// approval stage waits their conclusion out.
-	ChecksPending ChecksState = "pending"
+	ChecksPending gateresults.ChecksState = "pending"
 	// ChecksNoRun is the checks stage's wait's answer for a head no check
 	// reported on within checksNoRunAfter: Forgejo started no run.
-	ChecksNoRun ChecksState = "no_run"
+	ChecksNoRun gateresults.ChecksState = "no_run"
 	// ChecksMoved is the checks stage's wait's answer once the pull
 	// request's head is no longer the head it waits on: Head names it.
-	ChecksMoved ChecksState = "moved"
+	ChecksMoved gateresults.ChecksState = "moved"
 )
 
 type ChecksResult struct {
-	State    ChecksState
+	State    gateresults.ChecksState
 	Findings []string
 	// Failed is each Failed check of a failure, as its finding names it.
 	Failed []FailedCheck `json:",omitempty"`
@@ -649,7 +643,7 @@ func (t *taskRun) isReport() bool {
 // (the bot merge's own pr_merged, the issue's close): they change nothing
 // now. ReceiveAsync adds no command, so replay is unaffected.
 func drainSignals(ctx workflow.Context) {
-	for _, name := range []string{stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalChangesRequested, stepnames.SignalIssueClosed, stepnames.SignalHumanComment, stepnames.SignalApproved, SignalGateBound, stepnames.SignalPosterComment, stepnames.SignalRollFolded, plans.SignalDepEnded, stepnames.SignalQueueTurn,
+	for _, name := range []string{stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalChangesRequested, stepnames.SignalIssueClosed, stepnames.SignalHumanComment, stepnames.SignalApproved, gateresults.SignalGateBound, stepnames.SignalPosterComment, stepnames.SignalRollFolded, plans.SignalDepEnded, stepnames.SignalQueueTurn,
 		stepnames.SignalSlotFree, plans.SignalPlanAnswered, stepnames.SignalAnswerWhole, stepnames.SignalImageReady, stepnames.SignalToPlan, stepnames.SignalCompanionLanded, stepnames.SignalPolicyLoaded, stepnames.SignalCaseResolved, stepnames.SignalCaseFaced,
 		stepnames.SignalHeld, stepnames.SignalProviderRetry, stepnames.SignalStaleNudge} {
 		for workflow.GetSignalChannel(ctx, name).ReceiveAsync(nil) {
@@ -747,7 +741,7 @@ const (
 	// the version: only a history that carries the marker runs on.
 	versionCheckinJudgment workflow.Version = 1
 	// versionSizedLeast (change id "sized-least"): the agent time a session
-	// needs to start is minSession, or the card's whole agent time when
+	// needs to start is cases.MinSession, or the card's whole agent time when
 	// shorter, as the card's size sets it, so a small card whose class gives
 	// under 10 minutes starts its first session. Read where it differs from
 	// the class's unsized time. A run from before reads that, and such a
@@ -1091,11 +1085,6 @@ func ProviderBackoff(n int) time.Duration {
 	return min(2*time.Minute<<min(n-1, 4), 30*time.Minute)
 }
 
-// minSession is the least agent time a session starts with, or the whole
-// agent time when that is shorter: pod start and the first build take one
-// to two minutes.
-const minSession = 5 * time.Minute
-
 // MaxPosterAttempts caps the attempts the issue author's answers buy.
 const MaxPosterAttempts = 2
 
@@ -1133,7 +1122,7 @@ type taskRun struct {
 	judged            []string // the heads a verification took up
 	gateFindings      bool     // findings wait for the check-in of the next session (plan D); not rebuilt by Reconcile
 	deadFrom          string   // the session that ended without a push and without a check-in (plan E); not rebuilt by Reconcile
-	lastGates         GateResults
+	lastGates         gateresults.GateResults
 	checkinVerdicts   []map[string]sessionfacts.CheckVerdict // every check-in's verdicts, the priors the guards read
 	screened          int                                    // how many of posterInfo passed the screening, or need none
 	providerFreeze    workflow.Version                       // versionProviderFreeze: the provider-limit hold to a named reset
@@ -1174,27 +1163,27 @@ type taskRun struct {
 	pendingPods       int                 // sessions in a row whose pod never started
 	unanswered        int                 // steps in a row whose session got no model answer
 	platformDeaths    []kube.DeathRecord  // the deaths of the sessions in a row the platform ended
-	pr                PullRequest
-	approvalRequested time.Time      // the current approval request's time
-	answers           []string       // the human's answers, newest first
-	escalation        int64          // the escalation comment human answers must be newer than
-	infoRequest       int64          // the information request comment the author's answers must be newer than
-	posterInfo        []string       // the author's answers, oldest first
-	answerComments    []int64        // the comment of each of posterInfo
-	standing          string         // the issue author's, for a stage's when
-	lastRound         bool           // the session that pushed the commit in the stages is the task's last
-	round             int            // the stages' pass, from 1
-	returns           map[string]int // how often each stage sent findings to the agent
-	history           []string       // every finding sent to the agent, tagged with its stage and round
-	reviews           []Review       // the model reviews so far, oldest first
-	source            string         // the task row's arrival
-	planCard          bool           // the task is its key's card in its parent plan (RunState.PlanCard)
-	rolling           bool           // a roll task's run: a fold wakes the approval wait
-	orphanPR          bool           // the card of a pull request factoryd opened outside a card's workflow: verify opens none
-	bump              bool           // a bump card (RunState.Bump)
-	bumpRerun         string         // the head the bump card's last re-run of its red checks made
-	redHead           string         // the last head whose checks failed
-	rerunHead         string         // the head the last RerunChecks made
+	pr                gateresults.PullRequest
+	approvalRequested time.Time            // the current approval request's time
+	answers           []string             // the human's answers, newest first
+	escalation        int64                // the escalation comment human answers must be newer than
+	infoRequest       int64                // the information request comment the author's answers must be newer than
+	posterInfo        []string             // the author's answers, oldest first
+	answerComments    []int64              // the comment of each of posterInfo
+	standing          string               // the issue author's, for a stage's when
+	lastRound         bool                 // the session that pushed the commit in the stages is the task's last
+	round             int                  // the stages' pass, from 1
+	returns           map[string]int       // how often each stage sent findings to the agent
+	history           []string             // every finding sent to the agent, tagged with its stage and round
+	reviews           []gateresults.Review // the model reviews so far, oldest first
+	source            string               // the task row's arrival
+	planCard          bool                 // the task is its key's card in its parent plan (RunState.PlanCard)
+	rolling           bool                 // a roll task's run: a fold wakes the approval wait
+	orphanPR          bool                 // the card of a pull request factoryd opened outside a card's workflow: verify opens none
+	bump              bool                 // a bump card (RunState.Bump)
+	bumpRerun         string               // the head the bump card's last re-run of its red checks made
+	redHead           string               // the last head whose checks failed
+	rerunHead         string               // the head the last RerunChecks made
 	// beside are the gates scheduled beside the checks wait, in their
 	// stages' order
 	beside []*besideRun
@@ -1221,7 +1210,7 @@ type taskRun struct {
 	agentDraw       workflow.Version
 	caseQueue       workflow.Version
 	caseID          int64
-	resolution      *Resolution
+	resolution      *cases.Resolution
 	stopFindings    string
 	reverify, rerun bool
 	nextModel       string
@@ -1268,7 +1257,7 @@ type taskRun struct {
 	inTurn, turnLost bool
 	// asked is the newest merge ask's input, askedCard the card's lines it
 	// held before AutoMerge's, which regate's ask again carries
-	asked     ApprovalInput
+	asked     gateresults.ApprovalInput
 	askedCard []string
 	// roomWindow: a session's window holds raise headroom, and a grant is
 	// a session's worth at the card's average (versionRoomWindow)
@@ -1298,7 +1287,7 @@ type verdict struct {
 	// escalate is the gate supervisor's reason for a human as the stop that
 	// asks it, with the typed facts of its question (Asked); cancel is the
 	// supervisor's cancel of the activity (final failed)
-	escalate  Stop
+	escalate  cases.Stop
 	cancelled bool
 	// requested: the findings are a writer's change request, or the
 	// hold-out settlement's of a run from before; by is that writer, ""
@@ -1381,12 +1370,12 @@ func (t *taskRun) lifecycle() (string, error) {
 	reason := "no session produced a result"
 	refusals := 0 // provider_refused sessions in a row
 	// least is the agent time a session needs to start:
-	// minSession, or the card's whole agent time when shorter, as a run
+	// cases.MinSession, or the card's whole agent time when shorter, as a run
 	// from before versionTrackOnce's size sets it (versionSizedLeast); a
 	// run from before that reads the class's agent time
-	unsized := min(minSession, t.cfg.WallClockCap)
+	unsized := min(cases.MinSession, t.cfg.WallClockCap)
 	least := func() time.Duration {
-		sized := min(minSession, t.cfg.WallClockCap)
+		sized := min(cases.MinSession, t.cfg.WallClockCap)
 		if sized != unsized && workflow.GetVersion(t.ctx, "sized-least", workflow.DefaultVersion, versionSizedLeast) >= versionSizedLeast {
 			return sized
 		}
@@ -1430,7 +1419,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			draw := policy.Draw{Sessions: u.ExtraAttempts - before.ExtraAttempts, AgentTime: u.ExtraTime - before.ExtraTime}
 			refused := false
 			switch {
-			case v.by != "" && (isPerson(v.by) || t.agentDraw < versionAgentDraw):
+			case v.by != "" && (gateresults.IsPerson(v.by) || t.agentDraw < versionAgentDraw):
 				t.recordGrant(v.by, draw, u)
 			case v.by != "":
 				refused = !t.recordAgentDraw(v.by, draw, u)
@@ -1480,14 +1469,14 @@ func (t *taskRun) lifecycle() (string, error) {
 			return "", ""
 		}
 		switch res.Action {
-		case ActSuccessor:
+		case cases.ActSuccessor:
 			return t.closeIntoSuccessor(findings)
-		case ActClose:
+		case cases.ActClose:
 			return t.awaitClose()
-		case ActHandover:
+		case cases.ActHandover:
 			model = t.handoverModel(model, res.Args)
-		case ActReverify, ActRouteApproval, ActRerunChecks, ActConfirmAudit:
-			t.reverify, t.rerun = true, res.Action == ActRerunChecks
+		case cases.ActReverify, cases.ActRouteApproval, cases.ActRerunChecks, cases.ActConfirmAudit:
+			t.reverify, t.rerun = true, res.Action == cases.ActRerunChecks
 		}
 		return "", ""
 	}
@@ -1624,7 +1613,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			return t.finish("failed", "alert pre-check: "+errMessage(err))
 		}
 		if !firing {
-			return t.finish("failed", alertNoLongerFires)
+			return t.finish("failed", cases.AlertNoLongerFires)
 		}
 	}
 	if t.climbed(st.Climbed) {
@@ -1741,11 +1730,11 @@ func (t *taskRun) lifecycle() (string, error) {
 		switch {
 		case t.reverify:
 			// the loop's top takes the head through the gates
-		case ask.served():
+		case ask.Served():
 			// the live loop answers these waits with the next
 			// session alone
-		case ask.spend():
-			stop := checkinStop{spend: true, callCap: ask.callCapped()}
+		case ask.Spend():
+			stop := checkinStop{spend: true, callCap: ask.CallCapped()}
 			if _, verify := t.checkinAnswer(&u, stop, st.PR.Number != 0, "", st.Head); !verify {
 				buy()
 				break
@@ -1759,7 +1748,7 @@ func (t *taskRun) lifecycle() (string, error) {
 				return t.finish(v.final, v.reason)
 			}
 			apply(v)
-		case st.PR.Number != 0 && ask.verifies():
+		case st.PR.Number != 0 && ask.Verifies():
 			// a gate's answer verifies again, as the live gate does:
 			// here from the first stage, change requests back to the
 			// agent. A head the agent moved past the gates is held,
@@ -1775,7 +1764,7 @@ func (t *taskRun) lifecycle() (string, error) {
 				return t.finish(v.final, v.reason)
 			}
 			apply(v)
-		case ask.screenStop():
+		case ask.ScreenStop():
 			// the screening gate's stop: its answer runs the screening
 			// again below, as the live gate's does, and buys no session
 		default:
@@ -2033,7 +2022,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			Close: t.sessionClose >= versionSessionClose,
 		}
 		checkinPending := (t.gateFindings || t.deadFrom != "") && t.cfg.Task.CheckIn > 0
-		var gates *GateResults
+		var gates *gateresults.GateResults
 		if len(t.reviews) > 0 {
 			g := t.lastGates
 			gates = &g
@@ -2239,7 +2228,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 		}
 		if res.Outcome == OutcomeNoPush && t.keysCard() {
-			var atMain ProofsAtMain
+			var atMain gateresults.ProofsAtMain
 			if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, reproOptions()), stepnames.ActivityProofsAtMain, t.taskID).Get(t.ctx, &atMain); err != nil {
 				workflow.GetLogger(t.ctx).Warn("proofs at main", "task", t.taskID, "error", err)
 			}
@@ -2360,7 +2349,7 @@ func (t *taskRun) lifecycle() (string, error) {
 				continue
 			}
 			// a run from before request_info takes it as an escalation
-			if final, why := held(t.awaitHuman(Stop{Reason: res.Reason, Kind: res.Kind}, res.Choices)); final != "" {
+			if final, why := held(t.awaitHuman(cases.Stop{Reason: res.Reason, Kind: res.Kind}, res.Choices)); final != "" {
 				return t.finish(final, why)
 			}
 			buy()
@@ -2370,7 +2359,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			if done {
 				return final, err
 			}
-			if final, why := held(t.awaitHuman(Stop{Reason: ask, Kind: casekinds.CaseOther}, nil)); final != "" {
+			if final, why := held(t.awaitHuman(cases.Stop{Reason: ask, Kind: casekinds.CaseOther}, nil)); final != "" {
 				return t.finish(final, why)
 			}
 			buy()
@@ -2401,11 +2390,11 @@ func (t *taskRun) lifecycle() (string, error) {
 // burn and no count toward the six-refusal escalation; else the task
 // walks the ladder, or at the providerRefusals-th refusal in a row ask is
 // what to ask a human, and the count starts again.
-func (t *taskRun) providerRefused(refusals *int, w plans.ProviderWait, model string) (ask Stop) {
+func (t *taskRun) providerRefused(refusals *int, w plans.ProviderWait, model string) (ask cases.Stop) {
 	if t.providerFreeze >= versionProviderFreeze && !w.Until.IsZero() {
 		workflow.GetLogger(t.ctx).Info("the model provider refused with a named reset; the task holds to it", "task", t.taskID, "status", w.Status, "until", w.Until)
 		t.waitOnLimit(w, model)
-		return Stop{}
+		return cases.Stop{}
 	}
 	*refusals++
 	if *refusals == 1 {
@@ -2414,7 +2403,7 @@ func (t *taskRun) providerRefused(refusals *int, w plans.ProviderWait, model str
 	if *refusals < providerRefusals {
 		w.Backoff = ProviderBackoff(*refusals)
 		t.waitOnProvider(w)
-		return Stop{}
+		return cases.Stop{}
 	}
 	ask = ProviderRefusedReason(*refusals, w.Status, w.Reason)
 	*refusals = 0
@@ -2423,17 +2412,17 @@ func (t *taskRun) providerRefused(refusals *int, w plans.ProviderWait, model str
 
 // ProviderRefusedReason is the ask of a card the provider refused n
 // sessions in a row, the last with status and reason.
-func ProviderRefusedReason(n, status int, reason string) Stop {
-	return Stop{Reason: fmt.Sprintf(providerRefused+"%d sessions in a row (status %d): %s", n, status, reason), Kind: casekinds.CaseProviderRefused,
-		Facts: map[string]any{FactInARow: n}}
+func ProviderRefusedReason(n, status int, reason string) cases.Stop {
+	return cases.Stop{Reason: fmt.Sprintf(providerRefused+"%d sessions in a row (status %d): %s", n, status, reason), Kind: casekinds.CaseProviderRefused,
+		Facts: map[string]any{cases.FactInARow: n}}
 }
 
 // NoAnswerReason is the ask of a card whose n sessions in a row got no
 // model answer, the last one stopping on last.
-func NoAnswerReason(n int, last string) Stop {
-	return Stop{Reason: fmt.Sprintf(noModelAnswer+"%d sessions in a row ended without one and took no number of the session cap. "+
+func NoAnswerReason(n int, last string) cases.Stop {
+	return cases.Stop{Reason: fmt.Sprintf(noModelAnswer+"%d sessions in a row ended without one and took no number of the session cap. "+
 		"Find what kept the model from answering (the gateway, the provider or the session's pod), then answer to start the next session. The last stop: %s",
-		n, last), Kind: casekinds.CaseNoAnswer, Facts: map[string]any{FactInARow: n}}
+		n, last), Kind: casekinds.CaseNoAnswer, Facts: map[string]any{cases.FactInARow: n}}
 }
 
 // podWaits is how many sessions in a row may find their pod never
@@ -2460,7 +2449,7 @@ const (
 // PlatformEndedReason is the ask of a card whose last sessions the platform
 // ended, deaths their records in order: when, on which node and how each
 // ended.
-func PlatformEndedReason(deaths []kube.DeathRecord) Stop {
+func PlatformEndedReason(deaths []kube.DeathRecord) cases.Stop {
 	var b strings.Builder
 	fmt.Fprintf(&b, platformEnded+"%d in a row.", len(deaths))
 	for _, d := range deaths {
@@ -2470,7 +2459,7 @@ func PlatformEndedReason(deaths []kube.DeathRecord) Stop {
 		}
 		fmt.Fprintf(&b, " At %s UTC%s, %s.", kube.Clock(d.At), on, d.Short())
 	}
-	return Stop{Reason: b.String(), Kind: casekinds.CasePlatformFault, Facts: map[string]any{FactInARow: len(deaths)}}
+	return cases.Stop{Reason: b.String(), Kind: casekinds.CasePlatformFault, Facts: map[string]any{cases.FactInARow: len(deaths)}}
 }
 
 // handoverLines are what the next session is told beside a session's stop
@@ -2496,8 +2485,8 @@ func (t *taskRun) handoverLines(res SessionResult) []string {
 // findings waiting on it, each with where it came from and the priors its
 // guards read, the last review's verdict, and the gates that raised them.
 // parent: the session whose work the findings judge.
-func (t *taskRun) checkinAsk(parent string, findings, sources []string, g GateResults) *CheckInAsk {
-	ask := &CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: parent, Gates: &g}
+func (t *taskRun) checkinAsk(parent string, findings, sources []string, g gateresults.GateResults) *gateresults.CheckInAsk {
+	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: parent, Gates: &g}
 	byID := workflow.GetVersion(t.ctx, "checkin-priors", workflow.DefaultVersion, versionCheckinPriors) >= versionCheckinPriors
 	var groups map[string]*sessionfacts.PriorFinding
 	var alias map[string]string
@@ -2528,7 +2517,7 @@ func (t *taskRun) checkinAsk(parent string, findings, sources []string, g GateRe
 		}
 		ask.Findings = append(ask.Findings, c)
 	}
-	if vs := lastVerdict(t.reviews); vs != nil {
+	if vs := gateresults.LastVerdict(t.reviews); vs != nil {
 		ask.Review = &vs[0]
 	}
 	return ask
@@ -2597,8 +2586,8 @@ func (t *taskRun) priorFindings() (list []sessionfacts.PriorFinding, groups map[
 
 // deadAsk is the dead moment's ask (plan E): no findings wait, the stop
 // reason is what the last session stopped on, and the handover is the ask.
-func (t *taskRun) deadAsk(stop string, gates *GateResults) *CheckInAsk {
-	return &CheckInAsk{Moment: sessionfacts.CheckInDead, ParentSession: t.deadFrom, Stop: stop, Gates: gates}
+func (t *taskRun) deadAsk(stop string, gates *gateresults.GateResults) *gateresults.CheckInAsk {
+	return &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, ParentSession: t.deadFrom, Stop: stop, Gates: gates}
 }
 
 // takeCheckin records the check-in a session ran, if any, and keeps its
@@ -2649,17 +2638,17 @@ func (t *taskRun) recordCheckin(res SessionResult) {
 // that carries its guidance; the handover, the one decision the run acts
 // on, kept its name and value on both sides, so a history from before
 // replays the same steps.
-func (t *taskRun) momentDecision(ck *CheckInOutcome) string {
+func (t *taskRun) momentDecision(ck *gateresults.CheckInOutcome) string {
 	if t.checkinDecision >= versionCheckinDecision {
 		return ck.Decision
 	}
 	switch ck.Decision {
 	case "human":
-		return RungHandUp
+		return cases.RungHandUp
 	case "dropped_all":
-		return ActReverify
+		return cases.ActReverify
 	case "message":
-		return ActContinue
+		return cases.ActContinue
 	}
 	return ck.Decision
 }
@@ -2668,11 +2657,11 @@ func (t *taskRun) momentDecision(ck *CheckInOutcome) string {
 // summary, which names what the pod waited on: the next
 // session starts at once, or at the podWaits-th in a row ask is what to
 // ask a human, and the count starts again.
-func (t *taskRun) notStarted(why string) (ask Stop) {
+func (t *taskRun) notStarted(why string) (ask cases.Stop) {
 	t.pendingPods++
 	workflow.GetLogger(t.ctx).Info("a session's pod never started; the next starts at once", "task", t.taskID, "in_a_row", t.pendingPods, "why", why)
 	if t.pendingPods < podWaits {
-		return Stop{}
+		return cases.Stop{}
 	}
 	t.pendingPods = 0
 	return PodNeverStartedReason(podWaits, why)
@@ -2681,11 +2670,11 @@ func (t *taskRun) notStarted(why string) (ask Stop) {
 // noAnswer counts a step whose session got no model answer: at the
 // unansweredSessions-th in a row ask is what to ask a human, naming the
 // last stop, and the row starts again. The session loop counts its own.
-func (t *taskRun) noAnswer(last string) (ask Stop) {
+func (t *taskRun) noAnswer(last string) (ask cases.Stop) {
 	t.unanswered++
 	workflow.GetLogger(t.ctx).Info("a step's session got no model answer; the next starts at once", "task", t.taskID, "in_a_row", t.unanswered, "stop", last)
 	if t.unanswered < unansweredSessions {
-		return Stop{}
+		return cases.Stop{}
 	}
 	t.unanswered = 0
 	return NoAnswerReason(unansweredSessions, last)
@@ -2694,7 +2683,7 @@ func (t *taskRun) noAnswer(last string) (ask Stop) {
 // platformDied keeps the record of a session the platform ended: at the
 // platformDeathsAsk-th in a row ask is what to ask a human, naming each,
 // and the row starts again.
-func (t *taskRun) platformDied(death *kube.DeathRecord) (ask Stop) {
+func (t *taskRun) platformDied(death *kube.DeathRecord) (ask cases.Stop) {
 	var d kube.DeathRecord
 	if death != nil {
 		d = *death
@@ -2702,7 +2691,7 @@ func (t *taskRun) platformDied(death *kube.DeathRecord) (ask Stop) {
 	t.platformDeaths = append(t.platformDeaths, d)
 	workflow.GetLogger(t.ctx).Info("the platform ended a session; the next starts at once", "task", t.taskID, "in_a_row", len(t.platformDeaths), "how", d.Short())
 	if len(t.platformDeaths) < platformDeathsAsk {
-		return Stop{}
+		return cases.Stop{}
 	}
 	ask = PlatformEndedReason(t.platformDeaths)
 	t.platformDeaths = nil
@@ -2711,10 +2700,10 @@ func (t *taskRun) platformDied(death *kube.DeathRecord) (ask Stop) {
 
 // PodNeverStartedReason is the ask of a card whose pod never started in n
 // sessions in a row, the last wait why.
-func PodNeverStartedReason(n int, why string) Stop {
-	return Stop{Reason: fmt.Sprintf(podNeverStarted+"%d sessions in a row waited for it, and no agent ran. Free what it waits on (a node's cpu, "+
+func PodNeverStartedReason(n int, why string) cases.Stop {
+	return cases.Stop{Reason: fmt.Sprintf(podNeverStarted+"%d sessions in a row waited for it, and no agent ran. Free what it waits on (a node's cpu, "+
 		"memory or ephemeral storage, or the registry of its image), then answer to start the next session. The last wait: %s", n, why), Kind: casekinds.CasePodNeverStarted,
-		Facts: map[string]any{FactInARow: n}}
+		Facts: map[string]any{cases.FactInARow: n}}
 }
 
 // providerAnswered ends the refusals in a row after a session that made
@@ -3012,7 +3001,7 @@ func (t *taskRun) sessionAnswered(res SessionResult, began time.Time, attempt in
 // (versionRoomWindow), else one more attempt and grantTime's agent time.
 func (t *taskRun) grant(u *kernel.TaskUsage) {
 	if t.roomWindow >= versionRoomWindow {
-		_, starts, add := SessionRoom(t.cfg.MaxSessions+u.SessionsAdded()-u.Attempts, t.cfg.WallClockCap+u.TimeAdded()-u.AgentTime,
+		_, starts, add := cases.SessionRoom(t.cfg.MaxSessions+u.SessionsAdded()-u.Attempts, t.cfg.WallClockCap+u.TimeAdded()-u.AgentTime,
 			t.sessionWorth(*u), math.MaxInt, 1)
 		u.ExtraAttempts += starts
 		u.ExtraTime += add
@@ -3040,9 +3029,9 @@ func (t *taskRun) capGrant(u *kernel.TaskUsage) {
 // deadlock's when the branch's head and the card's sessions the console
 // raised are unchanged. A failed check-in's repeat keeps its kind, any
 // other's asks under spend.
-func RepeatAsk(prev, mark CheckinStopMark) Stop {
+func RepeatAsk(prev, mark CheckinStopMark) cases.Stop {
 	if prev.Tip == "" || prev.Tip != mark.Tip {
-		return Stop{}
+		return cases.Stop{}
 	}
 	same := prev.RaisedSessions == mark.RaisedSessions
 	sha := textutil.ShortSHA(mark.Tip)
@@ -3057,7 +3046,7 @@ func RepeatAsk(prev, mark CheckinStopMark) Stop {
 	case same && !checkinFailedKind(mark.Kind):
 		return checkinCase(kind, true, label+fmt.Sprintf("%s: the head %s and the card's limits are unchanged since the last stop. Give the card more room, overrule the review, end the card, or leave it waiting.", DeadlockAskMark, sha))
 	}
-	return Stop{}
+	return cases.Stop{}
 }
 
 // checkinStop is a check-in stop as its answer reads it: under spend, and
@@ -3119,7 +3108,7 @@ func (t *taskRun) grantTime(u *kernel.TaskUsage) {
 	if left, slice := t.cfg.WallClockCap+u.TimeAdded()-u.AgentTime, t.sessionWorth(*u); left < slice {
 		add := slice - left
 		if t.roomWindow >= versionRoomWindow {
-			add = wholeMinutes(add)
+			add = cases.WholeMinutes(add)
 		}
 		u.ExtraTime += add
 	}
@@ -3132,22 +3121,15 @@ func (t *taskRun) grantTime(u *kernel.TaskUsage) {
 // needs to start.
 func (t *taskRun) sessionWorth(u kernel.TaskUsage) time.Duration {
 	if t.roomWindow >= versionRoomWindow {
-		return EstimateTime(u.AgentTime, u.Attempts, t.cfg.WallClockCap)
+		return cases.EstimateTime(u.AgentTime, u.Attempts, t.cfg.WallClockCap)
 	}
-	return AnswerSlice(t.cfg.WallClockCap)
+	return cases.AnswerSlice(t.cfg.WallClockCap)
 }
 
 // roomExtra is the raise headroom a session's window holds past the card's
 // agent time left: MaxRoomSessions of its sessions' worth by u.
 func (t *taskRun) roomExtra(u kernel.TaskUsage) time.Duration {
-	return MaxRoomSessions * t.sessionWorth(u)
-}
-
-// AnswerSlice is the agent time an answer leaves the next session under
-// the cap: a quarter of it, never under the 5 minutes a session needs to
-// start, never over the cap itself.
-func AnswerSlice(cap time.Duration) time.Duration {
-	return max(cap/4, min(minSession, cap))
+	return cases.MaxRoomSessions * t.sessionWorth(u)
 }
 
 // sizeAgentTime is the agent time a run from before versionTrackOnce
@@ -3179,7 +3161,7 @@ func (t *taskRun) grantPoster(u *kernel.TaskUsage) {
 // The grant stands when the row fails, as the usage's does.
 func (t *taskRun) recordGrant(by string, d policy.Draw, u kernel.TaskUsage) {
 	key := GrantKey(workflow.GetInfo(t.ctx).WorkflowExecution.RunID, u)
-	if err := workflow.ExecuteActivity(t.short, ActivityRecordGrant, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, cases.ActivityRecordGrant, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record the grant's draw", "task", t.taskID, "error", err)
 	}
 }
@@ -3192,7 +3174,7 @@ func (t *taskRun) recordGrant(by string, d policy.Draw, u kernel.TaskUsage) {
 // a human.
 func (t *taskRun) recordAuditDraw(d policy.Draw, u kernel.TaskUsage) bool {
 	key := GrantKey(workflow.GetInfo(t.ctx).WorkflowExecution.RunID, u)
-	if err := workflow.ExecuteActivity(t.short, ActivityAuditDraw, t.taskID, d, key).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, cases.ActivityAuditDraw, t.taskID, d, key).Get(t.ctx, nil); err != nil {
 		if drawRefused(err) {
 			return false
 		}
@@ -3208,7 +3190,7 @@ func (t *taskRun) recordAuditDraw(d policy.Draw, u kernel.TaskUsage) bool {
 // returns false: it buys nothing and the card asks a human.
 func (t *taskRun) recordAgentDraw(by string, d policy.Draw, u kernel.TaskUsage) bool {
 	key := GrantKey(workflow.GetInfo(t.ctx).WorkflowExecution.RunID, u)
-	if err := workflow.ExecuteActivity(t.short, ActivityAgentDraw, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, cases.ActivityAgentDraw, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
 		if drawRefused(err) {
 			return false
 		}
@@ -3331,7 +3313,7 @@ func (t *taskRun) adopted(v verdict, commit string) string {
 // through: the card then. A person's replan that waited behind the gates
 // goes first: the card goes to the planner, or, on a refused switch,
 // merges.
-func (t *taskRun) autoMerge(commit string, g GateResults, rv Review, met []string) (v verdict, done bool, failed string) {
+func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateresults.Review, met []string) (v verdict, done bool, failed string) {
 	if t.replans() {
 		if sw, step, ok := t.takeToPlan(); ok {
 			if final, why, switched := t.switchFromWait(sw, step, "in-review"); switched {
@@ -3346,8 +3328,8 @@ func (t *taskRun) autoMerge(commit string, g GateResults, rv Review, met []strin
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityAutoMergeNote, t.taskID, t.pr.Number, commit, g, rv).Get(t.ctx, nil); err != nil {
 		return verdict{}, false, "the auto merge's note failed: " + errMessage(err)
 	}
-	var res MergeResult
-	v, decided, err := t.mergeAtTurn(&commit, &res, AutoApprover, met)
+	var res gateresults.MergeResult
+	v, decided, err := t.mergeAtTurn(&commit, &res, gateresults.AutoApprover, met)
 	switch {
 	case decided:
 		return v, true, ""
@@ -3390,7 +3372,7 @@ func (t *taskRun) autoMerge(commit string, g GateResults, rv Review, met []strin
 // human's (regate), the gate's stand kept in g, whose AutoMerge met rides
 // the merge. An answer "Check the work again" runs the gates again
 // (versionApprovalReverify).
-func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) verdict {
+func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covered []string) verdict {
 	reverify := workflow.GetVersion(t.ctx, "approval-reverify", workflow.DefaultVersion, versionApprovalReverify) >= versionApprovalReverify
 	approver := ""
 	var retry workflow.Future
@@ -3467,7 +3449,7 @@ func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) 
 		cancelRetry = nil
 		retry = nil
 		if signalled && t.keysCard() {
-			var stand *CriteriaStand
+			var stand *gateresults.CriteriaStand
 			v, stop, held, stand := t.regate(commit, g, approver)
 			if stand != nil {
 				g.Criteria = stand
@@ -3489,7 +3471,7 @@ func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) 
 		if g.Criteria != nil {
 			_, met, _ = AutoMerge(g, t.newestReview(), t.source)
 		}
-		var res MergeResult
+		var res gateresults.MergeResult
 		v, decided, err := t.mergeAtTurn(&commit, &res, approver, met)
 		if decided {
 			return v
@@ -3499,7 +3481,7 @@ func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) 
 			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReportMergeFailure, t.taskID, t.pr.Number, commit, approver, errMessage(err)).Get(t.ctx, nil); err != nil {
 				workflow.GetLogger(t.ctx).Warn("report merge failure", "task", t.taskID, "error", err)
 			}
-			res = MergeResult{Failed: errMessage(err)}
+			res = gateresults.MergeResult{Failed: errMessage(err)}
 		}
 		switch {
 		case res.Merged && res.By != "":
@@ -3547,14 +3529,14 @@ func (t *taskRun) awaitApproval(commit string, g GateResults, covered []string) 
 // row holds the merge (HoldMerge), held too. Neither lets the merge go. A
 // failed first read of the criteria leaves the decision to the merge's
 // guard.
-func (t *taskRun) regate(commit string, g GateResults, approver string) (v verdict, stop, held bool, stand *CriteriaStand) {
-	var never Unjudged
+func (t *taskRun) regate(commit string, g gateresults.GateResults, approver string) (v verdict, stop, held bool, stand *gateresults.CriteriaStand) {
+	var never gateresults.Unjudged
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityUnjudged, t.taskID).Get(t.ctx, &never); err != nil {
 		workflow.GetLogger(t.ctx).Warn("unjudged criteria", "task", t.taskID, "error", err)
 		return verdict{}, false, false, nil
 	}
 	if len(never.Gate) > 0 {
-		var res CriteriaResult
+		var res gateresults.CriteriaResult
 		v, decided, err := t.criteria(&res, commit)
 		if err != nil {
 			return verdict{final: "failed", reason: "criteria gate: " + errMessage(err)}, true, false, nil
@@ -3582,7 +3564,7 @@ func (t *taskRun) regate(commit string, g GateResults, approver string) (v verdi
 				return verdict{}, false, true, stand
 			}
 		}
-		never = Unjudged{}
+		never = gateresults.Unjudged{}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityUnjudged, t.taskID).Get(t.ctx, &never); err != nil {
 			workflow.GetLogger(t.ctx).Warn("unjudged criteria", "task", t.taskID, "error", err)
 			return verdict{}, false, held, stand
@@ -3603,7 +3585,7 @@ func (t *taskRun) regate(commit string, g GateResults, approver string) (v verdi
 // the last one: lines first, then the last ask's card lines, then why
 // AutoMerge on g leaves the merge to a human, with the last ask's reviews,
 // as approve asks. An approval sent before it is none of it.
-func (t *taskRun) askAgain(commit string, g GateResults, lines []string) error {
+func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []string) error {
 	var sig TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
 		t.recordIgnored(stepnames.SignalApproved, sig, "sent before this approval request")
@@ -3626,9 +3608,9 @@ func (t *taskRun) askAgain(commit string, g GateResults, lines []string) error {
 }
 
 // newestReview is the run's newest model review, none before the first.
-func (t *taskRun) newestReview() Review {
+func (t *taskRun) newestReview() gateresults.Review {
 	if len(t.reviews) == 0 {
-		return Review{}
+		return gateresults.Review{}
 	}
 	return t.reviews[len(t.reviews)-1]
 }
@@ -3645,7 +3627,7 @@ func (t *taskRun) mergeArgs(commit, approver string, met []string) []any {
 // merges. decided: v is the task's, the turn's or the merge's. A roll
 // that newer images were folded into merges nothing: the roll loop cuts
 // again (versionFoldBeforeMerge).
-func (t *taskRun) mergeAtTurn(commit *string, res *MergeResult, approver string, met []string) (verdict, bool, error) {
+func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, approver string, met []string) (verdict, bool, error) {
 	for {
 		head, v, stop := t.holdTurn(*commit)
 		if stop {
@@ -3818,14 +3800,14 @@ func (t *taskRun) gateActivity(terminal bool, opts workflow.ActivityOptions, out
 // reproduction runs the reproduction gate on commit into out: a sandbox
 // that could not start asks the human (its start escalation), and the
 // answer runs the gate again, as gateEscalated's.
-func (t *taskRun) reproduction(out *ReproResult, commit string) (verdict, bool, error) {
+func (t *taskRun) reproduction(out *gateresults.ReproResult, commit string) (verdict, bool, error) {
 	for {
-		*out = ReproResult{}
+		*out = gateresults.ReproResult{}
 		v, decided, err := t.gateActivity(true, reproOptions(), out, stepnames.ActivityGateReproduction, t.taskID, t.pr.Number, commit)
 		if decided || err != nil || out.Escalate == "" {
 			return v, decided, err
 		}
-		if v, stop := t.gateEscalated(Stop{Reason: out.Escalate, Kind: casekinds.CaseOther, Facts: map[string]any{"gate": stepnames.ActivityGateReproduction}}); stop {
+		if v, stop := t.gateEscalated(cases.Stop{Reason: out.Escalate, Kind: casekinds.CaseOther, Facts: map[string]any{"gate": stepnames.ActivityGateReproduction}}); stop {
 			return v, true, nil
 		}
 	}
@@ -3837,9 +3819,9 @@ func (t *taskRun) reproduction(out *ReproResult, commit string) (verdict, bool, 
 // at the head goes to the settlement activity before the gate's verdict
 // stands: its escalation or its findings decide the card, anything else
 // runs the gate again.
-func (t *taskRun) criteria(out *CriteriaResult, commit string) (verdict, bool, error) {
+func (t *taskRun) criteria(out *gateresults.CriteriaResult, commit string) (verdict, bool, error) {
 	for {
-		*out = CriteriaResult{}
+		*out = gateresults.CriteriaResult{}
 		v, decided, err := t.gateActivity(true, reproOptions(), out, stepnames.ActivityGateCriteria, t.taskID, t.pr.Number, commit, t.checkedHead)
 		if err != nil {
 			return v, decided, err
@@ -3848,7 +3830,7 @@ func (t *taskRun) criteria(out *CriteriaResult, commit string) (verdict, bool, e
 			return v, true, nil
 		}
 		if out.Escalate != "" {
-			if v, stop := t.gateEscalated(Stop{Reason: out.Escalate, Kind: casekinds.CaseOther}); stop {
+			if v, stop := t.gateEscalated(cases.Stop{Reason: out.Escalate, Kind: casekinds.CaseOther}); stop {
 				return v, true, nil
 			}
 			continue
@@ -3856,7 +3838,7 @@ func (t *taskRun) criteria(out *CriteriaResult, commit string) (verdict, bool, e
 		if len(out.Holdouts) == 0 {
 			return v, decided, nil
 		}
-		var res HoldoutSettlement
+		var res gateresults.HoldoutSettlement
 		// SettleHoldouts, which only a history that recorded hold-out reds
 		// calls, settles at once: a short activity's options bound it
 		v, decided, err = t.gateActivity(true, FinishOptions(), &res, stepnames.ActivityHoldoutSettlement, t.taskID, t.cfg.PolicyVersion, t.pr.Number, commit, out.Holdouts)
@@ -3868,7 +3850,7 @@ func (t *taskRun) criteria(out *CriteriaResult, commit string) (verdict, bool, e
 		}
 		switch {
 		case res.Ask != "":
-			if v, stop := t.gateEscalated(Stop{Reason: res.Ask, Kind: casekinds.CaseOther}); stop {
+			if v, stop := t.gateEscalated(cases.Stop{Reason: res.Ask, Kind: casekinds.CaseOther}); stop {
 				return v, true, nil
 			}
 		case len(res.Findings) > 0:
@@ -3882,7 +3864,7 @@ func (t *taskRun) criteria(out *CriteriaResult, commit string) (verdict, bool, e
 // stop with the task's verdict when the answer decides it (a close, or a
 // change request back to the agent), else the task is in review again and
 // the gate runs again.
-func (t *taskRun) gateEscalated(s Stop) (verdict, bool) {
+func (t *taskRun) gateEscalated(s cases.Stop) (verdict, bool) {
 	return t.gateAnswered(t.awaitHuman(s, nil))
 }
 
@@ -3899,13 +3881,13 @@ func (t *taskRun) gateAnswered(final, why string, changes []string) (verdict, bo
 		return verdict{final: final, reason: why}, true
 	case len(changes) > 0:
 		return verdict{findings: changes, reason: "changes requested", requested: true, by: t.changesBy}, true
-	case res != nil && res.Action == ActSuccessor:
+	case res != nil && res.Action == cases.ActSuccessor:
 		final, why := t.closeIntoSuccessor("")
 		return verdict{final: final, reason: why}, true
-	case res != nil && res.Action == ActClose:
+	case res != nil && res.Action == cases.ActClose:
 		final, why := t.awaitClose()
 		return verdict{final: final, reason: why}, true
-	case res != nil && res.Action == ActRerunChecks:
+	case res != nil && res.Action == cases.ActRerunChecks:
 		head := t.head
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, head).Get(t.ctx, &head); err != nil {
 			return verdict{final: "failed", reason: "re-run the checks: " + errMessage(err)}, true
@@ -3915,7 +3897,7 @@ func (t *taskRun) gateAnswered(final, why string, changes []string) (verdict, bo
 		// checks wait runs its own
 		t.cancelBeside(checksFailed)
 		return t.verify(head), true
-	case res != nil && res.Action == ActHandover:
+	case res != nil && res.Action == cases.ActHandover:
 		t.nextModel = t.handoverModel("", res.Args)
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "in-review").Get(t.ctx, nil); err != nil {
@@ -3930,8 +3912,8 @@ func (t *taskRun) gateAnswered(final, why string, changes []string) (verdict, bo
 func (t *taskRun) watch(terminal bool, opts workflow.ActivityOptions, out any, activity string, args ...any) (verdict, bool, error) {
 	// trips of runs that ended before this one: none is its own; a
 	// gate beside the checks wait keeps its own, the rest are dropped
-	var trip GateTrip
-	for workflow.GetSignalChannel(t.ctx, SignalGateBound).ReceiveAsync(&trip) {
+	var trip gateresults.GateTrip
+	for workflow.GetSignalChannel(t.ctx, gateresults.SignalGateBound).ReceiveAsync(&trip) {
 		t.keepTrip(trip)
 	}
 	return t.watchRuns(terminal, t.startGate(opts, activity, args...), out)
@@ -3962,7 +3944,7 @@ func (t *taskRun) startGate(opts workflow.ActivityOptions, activity string, args
 // on (askBeside). A beside gate's answer that comes after its call ended
 // changes nothing, as run's.
 func (t *taskRun) watchRuns(terminal bool, run *gateRun, out any) (verdict, bool, error) {
-	trips := workflow.GetSignalChannel(t.ctx, SignalGateBound)
+	trips := workflow.GetSignalChannel(t.ctx, gateresults.SignalGateBound)
 	for {
 		runs := []*gateRun{run}
 		for _, f := range t.beside {
@@ -4026,7 +4008,7 @@ func (t *taskRun) watchRuns(terminal bool, run *gateRun, out any) (verdict, bool
 				r.asking = t.askGate(r.trip, r)
 			}
 		}
-		var trip GateTrip
+		var trip gateresults.GateTrip
 		for trips.ReceiveAsync(&trip) {
 			i := slices.IndexFunc(runs, func(r *gateRun) bool { return r.owns(trip) })
 			switch {
@@ -4051,15 +4033,15 @@ type gateRun struct {
 	args            []any
 	future          workflow.Future
 	cancel          workflow.CancelFunc
-	trips           []GateTrip
+	trips           []gateresults.GateTrip
 	asking          workflow.Future
-	trip            GateTrip
+	trip            gateresults.GateTrip
 	waited, retried bool
 }
 
 // owns: trip is one of the run's, by the activity id the run has,
 // else by the activity's name.
-func (r *gateRun) owns(trip GateTrip) bool {
+func (r *gateRun) owns(trip gateresults.GateTrip) bool {
 	if r.opts.ActivityID != "" {
 		return trip.ActivityID == r.opts.ActivityID
 	}
@@ -4071,7 +4053,7 @@ func (r *gateRun) owns(trip GateTrip) bool {
 // it. The calls run beside the workflow, so a store that does not answer
 // holds no wait; endTrips joins them. A run from before the change
 // leaves the alerts open.
-func (t *taskRun) dropTrips(trips ...GateTrip) {
+func (t *taskRun) dropTrips(trips ...gateresults.GateTrip) {
 	for _, trip := range trips {
 		t.drops = append(t.drops, workflow.ExecuteActivity(t.short, stepnames.ActivityDropTrip, t.taskID, trip))
 	}
@@ -4081,8 +4063,8 @@ func (t *taskRun) dropTrips(trips ...GateTrip) {
 // and waits for every drop, so none is abandoned with the workflow.
 func (t *taskRun) endTrips() {
 	for {
-		var trip GateTrip
-		for workflow.GetSignalChannel(t.ctx, SignalGateBound).ReceiveAsync(&trip) {
+		var trip gateresults.GateTrip
+		for workflow.GetSignalChannel(t.ctx, gateresults.SignalGateBound).ReceiveAsync(&trip) {
 			t.dropTrips(trip)
 		}
 		if len(t.drops) == 0 {
@@ -4098,7 +4080,7 @@ func (t *taskRun) endTrips() {
 }
 
 // askGate starts SuperviseGate on one trip of the running activity.
-func (t *taskRun) askGate(trip GateTrip, run *gateRun) workflow.Future {
+func (t *taskRun) askGate(trip gateresults.GateTrip, run *gateRun) workflow.Future {
 	// a session's wait would trip again past its own start-to-close, and
 	// so would any wait whose doubled bound outlasts the attempt (a merge:
 	// 2 x 90 s against 2 min; the checks wait from versionChecksWait on,
@@ -4106,7 +4088,7 @@ func (t *taskRun) askGate(trip GateTrip, run *gateRun) workflow.Future {
 	// a second wait could not run, offers none);
 	// a retry on the last attempt would fail the activity
 	maxAttempts := run.opts.RetryPolicy.MaximumAttempts
-	in := GateSupervision{Trip: trip, Input: run.args, CanWait: !run.waited && trip.Activity != stepnames.ActivityRunSession && 2*trip.Bound < run.opts.StartToCloseTimeout &&
+	in := gateresults.GateSupervision{Trip: trip, Input: run.args, CanWait: !run.waited && trip.Activity != stepnames.ActivityRunSession && 2*trip.Bound < run.opts.StartToCloseTimeout &&
 		!(trip.Activity == stepnames.ActivityWaitChecks && t.checksWait >= versionChecksWait),
 		CanRetry: !run.retried && (maxAttempts == 0 || trip.Attempt < maxAttempts), PolicyVersion: t.cfg.PolicyVersion}
 	return workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, reviewOptions()), stepnames.ActivitySuperviseGate, t.taskID, in)
@@ -4116,10 +4098,10 @@ func (t *taskRun) askGate(trip GateTrip, run *gateRun) workflow.Future {
 const GateStopped = "The gate supervisor stopped "
 
 // gateAnswer waits for SuperviseGate's decision; a failed call escalates.
-func (t *taskRun) gateAnswer(ask workflow.Future) GateDecision {
-	var d GateDecision
+func (t *taskRun) gateAnswer(ask workflow.Future) gateresults.GateDecision {
+	var d gateresults.GateDecision
 	if err := ask.Get(t.ctx, &d); err != nil {
-		return GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "the gate supervisor failed: " + errMessage(err),
+		return gateresults.GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "the gate supervisor failed: " + errMessage(err),
 			Recommendation: "look at the activity and its alert yourself"}
 	}
 	return d
@@ -4131,13 +4113,13 @@ func (t *taskRun) gateAnswer(ask workflow.Future) GateDecision {
 // CheckinReason is the stop of a check-in of kind that asks reason, at the
 // time cap when cap is the time cap's, with the work state of findings and
 // review.
-func CheckinReason(kind, reason string, cap time.Duration, findings []sessionfacts.CheckFinding, review *Review) Stop {
+func CheckinReason(kind, reason string, cap time.Duration, findings []sessionfacts.CheckFinding, review *gateresults.Review) cases.Stop {
 	s := checkinCase(kind, false, "check-in: "+kind+": "+reason+workStateLines(findings, review))
 	if s.Kind == casekinds.CaseCheckinFailed && kind != sessionfacts.CheckUnreadable {
-		s.Facts[FactAtCap] = true
+		s.Facts[cases.FactAtCap] = true
 	}
 	if cap > 0 {
-		s.Facts[FactCap] = cap.String()
+		s.Facts[cases.FactCap] = cap.String()
 	}
 	return s
 }
@@ -4146,8 +4128,8 @@ func CheckinReason(kind, reason string, cap time.Duration, findings []sessionfac
 // check-in's, a spend stop's at capStop (checkinStopOf) as the cap's
 // failure, the deadlock's of a repeat, the budget's share, a policy
 // class's, else a check-in's that hands the card up.
-func checkinCase(kind string, deadlock bool, reason string) Stop {
-	s := Stop{Reason: reason, Kind: casekinds.CaseCheckinHuman, Facts: map[string]any{"reason_kind": kind}}
+func checkinCase(kind string, deadlock bool, reason string) cases.Stop {
+	s := cases.Stop{Reason: reason, Kind: casekinds.CaseCheckinHuman, Facts: map[string]any{"reason_kind": kind}}
 	switch {
 	case checkinFailedKind(kind):
 		s.Kind = casekinds.CaseCheckinFailed
@@ -4164,20 +4146,20 @@ func checkinCase(kind string, deadlock bool, reason string) Stop {
 // GateStopReason is the gate supervisor's escalation of trip, decided as d.
 // The supervisor's words stand on one line each, so every line opening is
 // the code's.
-func GateStopReason(trip GateTrip, d GateDecision) Stop {
+func GateStopReason(trip gateresults.GateTrip, d gateresults.GateDecision) cases.Stop {
 	reason := fmt.Sprintf(GateStopped+"%s (attempt %d) past its bound of %s: %s", trip.Activity, trip.Attempt, trip.Bound,
 		strings.ReplaceAll(d.Diagnosis, "\n", " "))
-	return Stop{Reason: reason, Kind: casekinds.CaseGateStop,
-		Facts: map[string]any{"gate": trip.Activity, FactAttempt: int(trip.Attempt), FactBound: trip.Bound.String(), FactDiagnosis: strings.ReplaceAll(d.Diagnosis, "\n", " ")}}
+	return cases.Stop{Reason: reason, Kind: casekinds.CaseGateStop,
+		Facts: map[string]any{"gate": trip.Activity, cases.FactAttempt: int(trip.Attempt), cases.FactBound: trip.Bound.String(), cases.FactDiagnosis: strings.ReplaceAll(d.Diagnosis, "\n", " ")}}
 }
 
 // gateStop is the gate supervisor's stop of trip decided as d, the refused
 // review's when the newest review of the head refused it with findings: its
 // face then offers to overrule the review.
-func (t *taskRun) gateStop(trip GateTrip, d GateDecision) Stop {
+func (t *taskRun) gateStop(trip gateresults.GateTrip, d gateresults.GateDecision) cases.Stop {
 	s := GateStopReason(trip, d)
 	if t.reviewRefused() {
-		s.Facts[FactReviewRefused] = true
+		s.Facts[cases.FactReviewRefused] = true
 	}
 	return s
 }
@@ -4194,7 +4176,7 @@ func (t *taskRun) reviewRefused() bool {
 
 // GateAsked are the typed facts of the gate supervisor's escalation d: its
 // recommendation and the answer it names, which the stop's case keeps.
-func GateAsked(d GateDecision) *casekinds.AskFacts {
+func GateAsked(d gateresults.GateDecision) *casekinds.AskFacts {
 	if d.Recommendation == "" && d.Answer == "" {
 		return nil
 	}
@@ -4203,13 +4185,13 @@ func GateAsked(d GateDecision) *casekinds.AskFacts {
 
 // actOnGate takes the decision on the still running activity: stop with
 // the task's verdict on cancel and escalate.
-func (t *taskRun) actOnGate(trip GateTrip, d GateDecision, run *gateRun) (verdict, bool) {
+func (t *taskRun) actOnGate(trip gateresults.GateTrip, d gateresults.GateDecision, run *gateRun) (verdict, bool) {
 	switch d.Action {
 	case sessionfacts.ActionWait:
 		run.waited = true
-	case ActionRetry:
+	case gateresults.ActionRetry:
 		run.retried = true
-	case ActionCancel:
+	case gateresults.ActionCancel:
 		return verdict{final: "failed", reason: "the gate supervisor cancelled " + trip.Activity + ": " + d.Diagnosis, cancelled: true}, true
 	case sessionfacts.ActionEscalate:
 		if workflow.GetVersion(t.ctx, "gate-asked", workflow.DefaultVersion, versionGateAsked) < versionGateAsked {
@@ -4324,13 +4306,13 @@ func (t *taskRun) checksBound() time.Duration {
 // checksOptions: the checks wait outlives its bound by the gate
 // supervisor's whole budget, so the trip at the bound is the one stop path
 // (versionChecksWait): its start-to-close is the bound, a minute of the
-// supervisor's reads (bundleReads), the pinned supervisor_timeout and two
+// supervisor's reads (gateresults.BundleReads), the pinned supervisor_timeout and two
 // minutes; its poll ends one minute before that. A run from before keeps
 // its recorded 45m + 1m.
 func (t *taskRun) checksOptions() workflow.ActivityOptions {
 	timeout := t.checksBound() + checksPollMargin
 	if t.checksWait >= versionChecksWait {
-		timeout += bundleReads + cmp.Or(t.cfg.Task.SupervisorTimeout, policy.MaxSupervisorTimeout) + time.Minute
+		timeout += gateresults.BundleReads + cmp.Or(t.cfg.Task.SupervisorTimeout, policy.MaxSupervisorTimeout) + time.Minute
 	}
 	return workflow.ActivityOptions{
 		StartToCloseTimeout:    timeout,
@@ -4405,7 +4387,7 @@ func (t *taskRun) drainChanges() []string {
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalChangesRequested).ReceiveAsync(&sig) {
 		if t.counted(stepnames.SignalChangesRequested, sig) {
 			out = append(out, ChangeRequested(sig.Author, sig.Body, sig.At))
-			if len(out) == 1 || isPerson(sig.Author) || !isPerson(t.changesBy) {
+			if len(out) == 1 || gateresults.IsPerson(sig.Author) || !gateresults.IsPerson(t.changesBy) {
 				t.changesBy = sig.Author
 			}
 		}
@@ -4450,7 +4432,7 @@ func (t *taskRun) awaitClose() (final, why string) {
 // change requests; the human's answers go to t.answers,
 // or into answer before it, each tagged with the escalation's question,
 // its first line, as Reconcile tags it (answersFrom).
-func (t *taskRun) awaitHuman(s Stop, choices []string) (final, why string, answer []string) {
+func (t *taskRun) awaitHuman(s cases.Stop, choices []string) (final, why string, answer []string) {
 	return t.awaitHumanUntil(s, choices, nil)
 }
 
@@ -4458,7 +4440,7 @@ func (t *taskRun) awaitHuman(s Stop, choices []string) (final, why string, answe
 // (healedReason), the one Reconcile read as the last asked; its answers
 // answer question, as Reconcile tags them.
 func (t *taskRun) awaitHumanAgain(question string, choices []string) (final, why string, answer []string) {
-	question = cmp.Or(question, EscalationQuestion(HealedReason))
+	question = cmp.Or(question, cases.EscalationQuestion(HealedReason))
 	if err := t.ask(restartStop, question, choices); err != nil {
 		return "failed", escalateFailed + errMessage(err), nil
 	}
@@ -4480,8 +4462,8 @@ type waitEnd interface {
 // awaitHumanUntil is awaitHuman that also ends, with no answer, when end
 // does, and nil never does. A stop rung 0
 // resolved waits for nothing (versionCases).
-func (t *taskRun) awaitHumanUntil(s Stop, choices []string, end waitEnd) (final, why string, answer []string) {
-	question := EscalationQuestion(s.Reason)
+func (t *taskRun) awaitHumanUntil(s cases.Stop, choices []string, end waitEnd) (final, why string, answer []string) {
+	question := cases.EscalationQuestion(s.Reason)
 	if t.askFacts != nil && t.askFacts.Question != "" {
 		question = t.askFacts.Question
 	}
@@ -4522,7 +4504,7 @@ func (t *taskRun) drainReverify() bool {
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalCaseResolved).ReceiveAsync(&done) {
 		if c := done.Case; c != nil && c.CaseID != 0 {
 			t.answerBeside(c.CaseID, c.Res)
-			if c.Res.Action == ActReverify {
+			if c.Res.Action == cases.ActReverify {
 				again = true
 			} else {
 				t.queueResolved(*c, done.At)
@@ -4542,9 +4524,9 @@ func (t *taskRun) drainReverify() bool {
 // another takes it at once, as one taken live. A card at its turn that
 // waits for the human leaves the merge queue (versionHumanWaitQueue); a
 // stop answered at once is no wait, and the card keeps its turn.
-func (t *taskRun) ask(s Stop, question string, choices []string) error {
+func (t *taskRun) ask(s cases.Stop, question string, choices []string) error {
 	t.resolution, t.caseID = nil, 0
-	var out TripOutcome
+	var out cases.TripOutcome
 	in := s.Input()
 	if t.askFacts != nil {
 		in.Asked, t.askFacts = t.askFacts, nil
@@ -4560,7 +4542,7 @@ func (t *taskRun) ask(s Stop, question string, choices []string) error {
 		}
 		in.Extra[FactCheckinMark], t.tripMark = *t.tripMark, nil
 	}
-	if err := workflow.ExecuteActivity(t.short, ActivityOpenTrip, in).Get(t.ctx, &out); err != nil {
+	if err := workflow.ExecuteActivity(t.short, cases.ActivityOpenTrip, in).Get(t.ctx, &out); err != nil {
 		return err
 	}
 	if out.Resolution != nil {
@@ -4612,7 +4594,7 @@ func (t *taskRun) takeFaced(sig TaskSignal, question string, stopped ...*besideR
 	for _, f := range slices.Concat(t.beside, stopped) {
 		if f.caseID == c.CaseID && f.comment == 0 {
 			f.comment = c.Comment
-			t.anchors = append(t.anchors, anchor{comment: c.Comment, question: EscalationQuestion(f.asked.Reason)})
+			t.anchors = append(t.anchors, anchor{comment: c.Comment, question: cases.EscalationQuestion(f.asked.Reason)})
 		}
 	}
 	if t.askedAgainCase(c) {
@@ -4628,7 +4610,7 @@ func (t *taskRun) takeFaced(sig TaskSignal, question string, stopped ...*besideR
 
 // takeResolution is the resolution the last wait took, which it clears:
 // nil for none.
-func (t *taskRun) takeResolution() *Resolution {
+func (t *taskRun) takeResolution() *cases.Resolution {
 	res := t.resolution
 	t.resolution = nil
 	if res != nil && len(res.Verdicts) > 0 && workflow.GetVersion(t.ctx, "case-verdicts", workflow.DefaultVersion, versionCaseVerdicts) >= versionCaseVerdicts {
@@ -4747,7 +4729,7 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 				return // the webhook's copy of a resolution's comment
 			}
 			if t.resolution == nil {
-				t.resolution = &Resolution{Action: ActContinue, Note: sig.Body}
+				t.resolution = &cases.Resolution{Action: cases.ActContinue, Note: sig.Body}
 			}
 			heard = append(heard, sig.Comment)
 			t.insertAnswer(answerKey{escalation: t.escalation, comment: sig.Comment}, answerText(sig.Author, question, sig.Body, sig.At))
@@ -4814,9 +4796,9 @@ func (t *taskRun) caseHeld() bool {
 
 // caseState reads the face of the case the run waits on from the store
 // (versionCaseHeld); none when the read fails.
-func (t *taskRun) caseState() CaseState {
-	var face CaseState
-	if err := workflow.ExecuteActivity(t.short, ActivityCaseState, t.caseID).Get(t.ctx, &face); err != nil {
+func (t *taskRun) caseState() cases.CaseState {
+	var face cases.CaseState
+	if err := workflow.ExecuteActivity(t.short, cases.ActivityCaseState, t.caseID).Get(t.ctx, &face); err != nil {
 		workflow.GetLogger(t.ctx).Warn("read the case's face", "task", t.taskID, "case", t.caseID, "error", err)
 	}
 	return face
@@ -4856,7 +4838,7 @@ func (t *taskRun) endCase(reason string, said kernel.Moments) {
 	if len(said) > 0 {
 		args = append(args, said)
 	}
-	if err := workflow.ExecuteActivity(t.short, ActivityEndCase, args...).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, cases.ActivityEndCase, args...).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("end the case", "task", t.taskID, "case", t.caseID, "error", err)
 	}
 }
@@ -4871,13 +4853,13 @@ func (t *taskRun) capUntil(c plans.CapRefusal) time.Time {
 // CapRefusalReason is a card's escalation of cap refusal c: a wait that
 // ends on its own at the turn of its period says when (CapWaitReason), one
 // only a human ends asks (money.CapRefused).
-func CapRefusalReason(c plans.CapRefusal) Stop {
+func CapRefusalReason(c plans.CapRefusal) cases.Stop {
 	until := money.CapTurn(c.Decision, c.At)
 	s := capStop(c.Decision, money.CapRefused(c.Refusal))
 	if !until.IsZero() {
 		s = capWaitStop(c.Decision, money.CapWaitReason(c.Decision, money.CapGateway(c.Decision), c.Reason, until))
 	}
-	s.Facts[FactCapAtCall] = true
+	s.Facts[cases.FactCapAtCall] = true
 	return s
 }
 
@@ -4888,13 +4870,13 @@ func CapRefusalReason(c plans.CapRefusal) Stop {
 // refusal came before; a check that fails asks. That check also says when
 // the version in force binds at the gateway, which brings the wait's
 // first check soon (settles).
-func (t *taskRun) capAsk(c plans.CapRefusal, model string) (s Stop, w *capWait) {
+func (t *taskRun) capAsk(c plans.CapRefusal, model string) (s cases.Stop, w *capWait) {
 	until := t.capUntil(c)
 	if until.IsZero() {
 		return CapRefusalReason(c), nil
 	}
 	if !workflow.Now(t.ctx).Before(until) {
-		return Stop{}, nil
+		return cases.Stop{}, nil
 	}
 	w = &capWait{until: until, model: model, decision: c.Decision}
 	t.drainLoads()
@@ -4903,7 +4885,7 @@ func (t *taskRun) capAsk(c plans.CapRefusal, model string) (s Stop, w *capWait) 
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityCapResume, in).Get(t.ctx, &res); err != nil {
 		workflow.GetLogger(t.ctx).Warn("cap check before the ask", "task", t.taskID, "cap", c.Decision, "error", err)
 	} else if res.Resume {
-		return Stop{}, nil
+		return cases.Stop{}, nil
 	}
 	w.settles = res.Settles
 	return CapRefusalReason(c), w
@@ -4925,7 +4907,7 @@ func (t *taskRun) awaitCap(c plans.CapRefusal, model string) (final, why string,
 // awaitCapWait escalates a card a cap stopped with reason and waits for
 // an answer or w's own end; a period that turned at w.until already waits
 // for nothing.
-func (t *taskRun) awaitCapWait(s Stop, w *capWait) (final, why string, answer []string) {
+func (t *taskRun) awaitCapWait(s cases.Stop, w *capWait) (final, why string, answer []string) {
 	if !workflow.Now(t.ctx).Before(w.until) {
 		return "", "", nil
 	}
@@ -5356,7 +5338,7 @@ func (t *taskRun) finish(final, reason string) (string, error) {
 // retry of the wait changes that.
 func (t *taskRun) awaitRollout(reason string) (final, why string) {
 	ctx := workflow.WithActivityOptions(t.ctx, rolloutWaitOptions(t.cfg.WallClockCap))
-	var res RolloutResult
+	var res cases.RolloutResult
 	if err := workflow.ExecuteActivity(ctx, stepnames.ActivityAwaitRollout, t.taskID, t.pr.Number, t.cfg.WallClockCap).Get(t.ctx, &res); err != nil {
 		workflow.GetLogger(t.ctx).Warn("await rollout", "task", t.taskID, "error", err)
 		return "done", reason
@@ -5374,8 +5356,8 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 	if !reverts {
 		return "done", live
 	}
-	var watched RollWatched
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, watchRollOptions()), ActivityWatchRoll, t.taskID, workflow.Now(t.ctx), alerts.RolloutSettle).Get(t.ctx, &watched); err != nil {
+	var watched cases.RollWatched
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, watchRollOptions()), cases.ActivityWatchRoll, t.taskID, workflow.Now(t.ctx), alerts.RolloutSettle).Get(t.ctx, &watched); err != nil {
 		workflow.GetLogger(t.ctx).Warn("watch roll", "task", t.taskID, "error", err)
 		return "done", live
 	}
@@ -5390,8 +5372,8 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 // what failed, what was done and what is left for a human.
 func (t *taskRun) revertRoll(reason, why string) (string, string) {
 	said := reason + "; " + why
-	var rev RollReverted
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(FollowWaitTimeout(), 0)), ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
+	var rev cases.RollReverted
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(FollowWaitTimeout(), 0)), cases.ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
 		return "failed", said + "; the revert did not run: " + FailureWords(err) + ". Revert the roll's merge on main by hand."
 	}
 	if rev.Why != "" && rev.PR != 0 {
@@ -5400,7 +5382,7 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 	if rev.Why != "" {
 		return "failed", said + "; the revert did not merge: " + rev.Why + ". Revert the roll's merge on main by hand."
 	}
-	var back RolloutResult
+	var back cases.RolloutResult
 	ctx := workflow.WithActivityOptions(t.ctx, rolloutWaitOptions(alerts.RolloutCap))
 	if err := workflow.ExecuteActivity(ctx, stepnames.ActivityAwaitRollout, t.taskID, rev.PR, alerts.RolloutCap).Get(t.ctx, &back); err != nil || !back.Confirmed {
 		return "failed", fmt.Sprintf("%s; pull request #%d reverted it, and the previous images do not run within %s. Look at the Deployments of the factory namespace.", said, rev.PR, alerts.RolloutCap)
@@ -5539,14 +5521,6 @@ const AsklessReason = "the task waited for a human with no question open; the qu
 // MaxCarriedAnswers bound the list); the issue keeps it whole, and the
 // console refuses a longer one.
 const MaxAnswer = 4000
-
-// EscalationQuestion is an escalation reason's first line. An agent's
-// question rides typed beside its reason (AskFacts), and its readers take
-// that.
-func EscalationQuestion(reason string) string {
-	q, _, _ := strings.Cut(reason, "\n")
-	return q
-}
 
 // answerText is one human answer as the sessions get it, tagged with the
 // question it answers and its date.

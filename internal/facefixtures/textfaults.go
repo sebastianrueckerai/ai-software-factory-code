@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -51,7 +51,7 @@ func TextFaults(text string) []string {
 			faults = append(faults, fmt.Sprintf("The text names %q.", m))
 		}
 	}
-	if m := factoryd.FactoryName(words); m != "" {
+	if m := cases.FactoryName(words); m != "" {
 		faults = append(faults, fmt.Sprintf("The text names the machinery's %q.", m))
 	}
 	if m := codeWord.FindString(words); m != "" {

@@ -2,6 +2,10 @@ package factoryd
 
 import "github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 
+import (
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+)
+
 // activities are the gates part's Temporal activities by name: RegisterActivities sums them.
 func (p *gates) activities() map[string]any {
 	return map[string]any{
@@ -19,7 +23,7 @@ func (p *gates) activities() map[string]any {
 		stepnames.ActivityHoldMerge:                   p.HoldMerge,
 		stepnames.ActivitySuperviseGate:               p.SuperviseGate,
 		stepnames.ActivityDropTrip:                    p.DropTrip,
-		ActivityWithdrawQuestion:                      p.WithdrawQuestion,
+		gateresults.ActivityWithdrawQuestion:          p.WithdrawQuestion,
 		stepnames.ActivityAutoMergeNote:               p.AutoMergeNote,
 		stepnames.ActivitySizeCard:                    p.sizeCardReplay,
 		stepnames.ActivityDecideTrack:                 p.DecideTrack,

@@ -13,6 +13,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // Roadmap 272: remove-project, register's inverse. The removal of
@@ -175,7 +177,7 @@ func (run *removalRun) refusals(ctx context.Context) (kernel.Repo, error) {
 	}
 	var open []string
 	for _, t := range tasks {
-		if t.Kind != kernel.KindChat && !slices.Contains(factoryd.FinalStatuses, t.Status) {
+		if t.Kind != kernel.KindChat && !slices.Contains(cases.FinalStatuses, t.Status) {
 			open = append(open, t.ID)
 		}
 	}
@@ -293,7 +295,7 @@ func (run *removalRun) forgejo(ctx context.Context, a forge.AdminAuth, repo kern
 	f := rem.Forgejo
 	ci := "ci-" + name
 	forks := []kernel.Repo{{Owner: f.BotUser, Name: name}, {Owner: rem.ProjectsUser, Name: name}}
-	tokens := []struct{ user, token string }{{rem.ProjectsUser, "git-" + name}, {factoryd.MergeUser, "project-" + name}, {factoryd.GateUser, "project-" + name}, {kernel.ChatUser, "project-" + name}}
+	tokens := []struct{ user, token string }{{rem.ProjectsUser, "git-" + name}, {gateresults.MergeUser, "project-" + name}, {factoryd.GateUser, "project-" + name}, {kernel.ChatUser, "project-" + name}}
 	if dry {
 		run.line("packages", kube.Change("would delete "+name+"'s packages"))
 		run.line("sandbox images", kube.Change("would delete "+factoryd.ImageRepository(name, "*")))

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -24,7 +25,7 @@ func TestADeadSessionCheckinHandsItsNoteToTheNextBrief(t *testing.T) {
 	script.start(w)
 	res, err := w.run(factoryd.SessionInput{
 		TaskID: "t1", Attempt: 1, Model: "factory/small", ParentSessionID: "s-dead-1",
-		CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInDead, Stop: "wall clock with the work uncommitted"},
+		CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, Stop: "wall clock with the work uncommitted"},
 	}, changeLine()+doneLine())
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)

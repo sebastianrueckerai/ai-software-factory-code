@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -40,7 +41,7 @@ func gateRigCriteria(criteria ...plans.PlanCriterion) plans.Plan {
 }
 
 // newGateRig files plan p and its proof rows under plan1 and makes card t1 its integration card.
-func newGateRig(t *testing.T, p plans.Plan, rows ...factoryd.PlanProof) *gateRig {
+func newGateRig(t *testing.T, p plans.Plan, rows ...gateresults.PlanProof) *gateRig {
 	t.Helper()
 	return newGateRigIn(t, false, p, rows...)
 }
@@ -56,7 +57,7 @@ const proverClass = `  prover:
 `
 
 // newGateRigIn is newGateRig under a policy that runs a prover when withProver.
-func newGateRigIn(t *testing.T, withProver bool, p plans.Plan, rows ...factoryd.PlanProof) *gateRig {
+func newGateRigIn(t *testing.T, withProver bool, p plans.Plan, rows ...gateresults.PlanProof) *gateRig {
 	t.Helper()
 	g := gateRigBase(t, withProver, nil)
 	g.plan(p, rows...)
@@ -95,7 +96,7 @@ func gateRigBase(t *testing.T, withProver bool, change func(*factoryd.RunnerConf
 }
 
 // plan files plan p with its proof rows under plan1, once.
-func (g *gateRig) plan(p plans.Plan, rows ...factoryd.PlanProof) {
+func (g *gateRig) plan(p plans.Plan, rows ...gateresults.PlanProof) {
 	g.t.Helper()
 	ctx := context.Background()
 	if err := g.pg.CreateTask(ctx, kernel.Task{ID: gateRigPlan, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: repoFull,
@@ -125,13 +126,13 @@ func (g *gateRig) card(key, status string) {
 }
 
 // gate runs the criteria gate on card t1's pull request at the card's head.
-func (g *gateRig) gate() (factoryd.CriteriaResult, error) {
+func (g *gateRig) gate() (gateresults.CriteriaResult, error) {
 	g.t.Helper()
-	return run[factoryd.CriteriaResult](g.t, g.rig, stepnames.ActivityGateCriteria, g.task, g.pr, g.head, "")
+	return run[gateresults.CriteriaResult](g.t, g.rig, stepnames.ActivityGateCriteria, g.task, g.pr, g.head, "")
 }
 
 // verdicts are the criteria verdict rows of card id by criterion, without their times.
-func (g *gateRig) verdicts(id string) []factoryd.CriterionVerdict {
+func (g *gateRig) verdicts(id string) []gateresults.CriterionVerdict {
 	g.t.Helper()
 	rows, err := g.pg.CriteriaVerdicts(context.Background(), id)
 	if err != nil {
@@ -140,7 +141,7 @@ func (g *gateRig) verdicts(id string) []factoryd.CriterionVerdict {
 	for i := range rows {
 		rows[i].CreatedAt = time.Time{}
 	}
-	slices.SortFunc(rows, func(a, b factoryd.CriterionVerdict) int { return strings.Compare(a.Criterion, b.Criterion) })
+	slices.SortFunc(rows, func(a, b gateresults.CriterionVerdict) int { return strings.Compare(a.Criterion, b.Criterion) })
 	return rows
 }
 
@@ -157,8 +158,8 @@ func carriedCriterion(id, suite, name string) plans.PlanCriterion {
 }
 
 // storedCriterion is the stored proof row of criterion id.
-func storedCriterion(idx int, id string) factoryd.PlanProof {
-	return factoryd.PlanProof{Idx: idx, Round: 1, Origin: factoryd.ProofOriginCriterion, Criterion: id, ID: id, State: factoryd.ProofStored,
+func storedCriterion(idx int, id string) gateresults.PlanProof {
+	return gateresults.PlanProof{Idx: idx, Round: 1, Origin: gateresults.ProofOriginCriterion, Criterion: id, ID: id, State: gateresults.ProofStored,
 		Suite: "proofs/" + id, Name: "Test" + id, Path: "proofs/" + id + "/" + id + "_test.go", Code: "package " + id}
 }
 

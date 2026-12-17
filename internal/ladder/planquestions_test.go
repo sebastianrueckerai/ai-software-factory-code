@@ -6,6 +6,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -44,21 +45,21 @@ func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 			}
 			out := w.rung2Up("t-b", w.depStop(again, card.IssueNumber))
 			res, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: out.CaseID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2,
-				Res: factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": again}, Note: "the dependency failed on a cap"}})
+				Res: cases.Resolution{Action: cases.ActRetry, Args: map[string]any{"task_id": again}, Note: "the dependency failed on a cap"}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if level == policy.AutonomyAssisted {
-				if !res.Proposed || res.Case.Status != factoryd.CaseAtHuman {
+				if !res.Proposed || res.Case.Status != cases.CaseAtHuman {
 					t.Fatalf("the retry at %s = %+v, want it proposed with the case at the human", level, res)
 				}
 				face := w.faceOf(w.caseByID(out.CaseID))
-				if pre, _ := face["preselected"].(map[string]any); pre == nil || pre["action"] != factoryd.ActRetry {
+				if pre, _ := face["preselected"].(map[string]any); pre == nil || pre["action"] != cases.ActRetry {
 					t.Fatalf("the face %+v, want the retry preselected", face)
 				}
 				return
 			}
-			if res.Proposed || res.Case.Status != factoryd.CaseResolved {
+			if res.Proposed || res.Case.Status != cases.CaseResolved {
 				t.Fatalf("the retry at %s = %+v, want the replacement filed and the case resolved", level, res)
 			}
 			if _, ok, err := w.pg.Task(ctx, plans.RetryID(again)); err != nil || !ok {
@@ -72,10 +73,10 @@ func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 // rung-only action runs at every level.
 func TestProposesByAutonomyState(t *testing.T) {
 	for state, want := range map[string]bool{policy.AutonomyManual: true, policy.AutonomyAssisted: true, policy.AutonomyAutonomous: false, policy.AutonomyFullAuto: false} {
-		if got := factoryd.Proposes(state, factoryd.ActRetry); got != want {
+		if got := factoryd.Proposes(state, cases.ActRetry); got != want {
 			t.Errorf("Proposes(%s, retry) = %v, want %v", state, got, want)
 		}
-		if factoryd.Proposes(state, factoryd.ActRouteApproval) {
+		if factoryd.Proposes(state, cases.ActRouteApproval) {
 			t.Errorf("Proposes(%s, route_approval) = true, want a rung-only action to run", state)
 		}
 	}

@@ -12,6 +12,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -37,29 +39,29 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	g.boardCard("t1441", 1441, "done", "", 2, boardChild("k1441"))
 	g.boardCard("t1451", 1451, "failed", "", 3, boardChild("k1451"))
 
-	g.boardCard("t1410", 1410, "in-review", factoryd.GateApproval, 10, nil)
+	g.boardCard("t1410", 1410, "in-review", gateresults.GateApproval, 10, nil)
 	g.boardadmitted("t1410")
-	g.boardMoved("t1410", "in-review", factoryd.GateApproval, 9*time.Hour+40*time.Minute)
+	g.boardMoved("t1410", "in-review", gateresults.GateApproval, 9*time.Hour+40*time.Minute)
 	g.boardLine("t1410", 10*time.Hour, "model_review", map[string]any{"verdict": "concerns", "findings": []string{boardFindingA}, "round": 1})
 	for _, ago := range []time.Duration{9*time.Hour + 59*time.Minute, 9*time.Hour + 50*time.Minute} {
 		g.boardLine("t1410", ago, "checkin", map[string]any{"round": 1, "decision": sessionfacts.CheckHandover,
 			"verdicts": map[string]sessionfacts.CheckVerdict{boardFindingA: {State: sessionfacts.CheckConfirmed}},
 			"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: sessionfacts.CheckHandover}})
 	}
-	floor := g.caseRow(factoryd.Case{TaskID: "t1410", Kind: casekinds.CaseBudgetFloor, StateKey: "k-floor", Status: factoryd.CaseAtHuman,
-		Money: &factoryd.CaseMoney{Kind: string(casekinds.CaseBudgetFloor), BudgetEUR: 5, SpentEUR: 4.9}})
-	g.caseStep(factoryd.CaseStep{CaseID: floor, Rung: 2, Outcome: factoryd.StepHandedUp})
+	floor := g.caseRow(cases.Case{TaskID: "t1410", Kind: casekinds.CaseBudgetFloor, StateKey: "k-floor", Status: cases.CaseAtHuman,
+		Money: &cases.CaseMoney{Kind: string(casekinds.CaseBudgetFloor), BudgetEUR: 5, SpentEUR: 4.9}})
+	g.caseStep(cases.CaseStep{CaseID: floor, Rung: 2, Outcome: cases.StepHandedUp})
 
 	g.boardCard("t1452", 1452, "waiting-deps", "", 11, func(t *kernel.Task) { boardChild("k1452")(t) })
 	g.boardadmitted("t1452")
 	g.boardMoved("t1452", "waiting-deps", "", 3*time.Hour+2*time.Minute)
-	g.boardCard("t1472", 1472, "running", factoryd.GateSession, 12, boardChild("k1472"))
-	g.boardMoved("t1472", "queued", factoryd.GateIntake, 13*time.Minute)
-	g.boardMoved("t1472", "running", factoryd.GateSession, 12*time.Minute)
+	g.boardCard("t1472", 1472, "running", gateresults.GateSession, 12, boardChild("k1472"))
+	g.boardMoved("t1472", "queued", gateresults.GateIntake, 13*time.Minute)
+	g.boardMoved("t1472", "running", gateresults.GateSession, 12*time.Minute)
 
-	g.boardCard("t1414", 1414, "queued", factoryd.GateIntake, 20, nil)
+	g.boardCard("t1414", 1414, "queued", gateresults.GateIntake, 20, nil)
 	g.boardQueued("t1414", "work bound 3 of 3", 2*time.Hour)
-	g.boardCard("t1453", 1453, "queued", factoryd.GateIntake, 21, boardChild("k1453"))
+	g.boardCard("t1453", 1453, "queued", gateresults.GateIntake, 21, boardChild("k1453"))
 	g.boardQueued("t1453", "waits on #1451", 40*time.Minute)
 	g.boardCard("t-noissue", 0, "queued", "", 22, boardChild("k-noissue"))
 	g.depends("t1452", "t1451")
@@ -79,9 +81,9 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 		cards = append(cards, card{c.Issue, c.Status, c.Gate, c.Age.Truncate(time.Minute), c.SlotHeld, c.Flags})
 	}
 	wantCards := []card{
-		{1410, "in-review", factoryd.GateApproval, 9*time.Hour + 40*time.Minute, false, []factoryd.DigestFlag{{Name: "finding_confirmed_twice", Detail: boardIDA}}},
+		{1410, "in-review", gateresults.GateApproval, 9*time.Hour + 40*time.Minute, false, []factoryd.DigestFlag{{Name: "finding_confirmed_twice", Detail: boardIDA}}},
 		{1452, "waiting-deps", "", 3*time.Hour + 2*time.Minute, false, []factoryd.DigestFlag{{Name: "dependency_failed", Detail: "#1451"}}},
-		{1472, "running", factoryd.GateSession, 12 * time.Minute, true, nil},
+		{1472, "running", gateresults.GateSession, 12 * time.Minute, true, nil},
 	}
 	if !reflect.DeepEqual(cards, wantCards) {
 		t.Errorf("cards =\n%+v\nwant\n%+v", cards, wantCards)
@@ -113,8 +115,8 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 // filing 23 h 59 m ago.
 func TestTheBoardDigestNamesACardItCannotDigestAndGoesOn(t *testing.T) {
 	g := newU5Board(t, nil)
-	g.boardCard("t1410", 1410, "running", factoryd.GateSession, 0, nil)
-	g.boardCard("t1472", 1472, "running", factoryd.GateSession, 1, nil)
+	g.boardCard("t1410", 1410, "running", gateresults.GateSession, 0, nil)
+	g.boardCard("t1472", 1472, "running", gateresults.GateSession, 1, nil)
 	g.store.Fail(objectstest.Status(403))
 	d := g.boardDigestOf()
 	if len(d.Cards) != 2 || d.Cards[0].Issue != 1410 || d.Cards[0].Unreadable == "" {

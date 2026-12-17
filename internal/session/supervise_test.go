@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -257,9 +258,9 @@ func TestARepeatedCallIsNudgedAndTheThirdNudgeWithoutNewContentEndsTheSession(t 
 
 func TestAPersonsReplanAndHoldStopTheSessionDecidedAndTheAgentsCutGoesToTheCheckin(t *testing.T) {
 	s := supervisor(t, nil)
-	wantTrip(t, "a replan", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskReplan, Reason: "replanned by ana: two parts"}), sessionfacts.TripReplan)
+	wantTrip(t, "a replan", s.AgentAsk(cases.AgentAsk{Kind: cases.AskReplan, Reason: "replanned by ana: two parts"}), sessionfacts.TripReplan)
 	s = supervisor(t, nil)
-	wantTrip(t, "a hold", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskHold, Reason: "held by sebastian: out of the way"}), sessionfacts.TripHold)
+	wantTrip(t, "a hold", s.AgentAsk(cases.AgentAsk{Kind: cases.AskHold, Reason: "held by sebastian: out of the way"}), sessionfacts.TripHold)
 	s = supervisor(t, nil)
-	wantTrip(t, "the agent's cut", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskCut, Reason: "too big", Parts: []string{"one", "two"}}), sessionfacts.TripAgentCut)
+	wantTrip(t, "the agent's cut", s.AgentAsk(cases.AgentAsk{Kind: cases.AskCut, Reason: "too big", Parts: []string{"one", "two"}}), sessionfacts.TripAgentCut)
 }

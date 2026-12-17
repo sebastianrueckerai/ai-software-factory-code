@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -37,14 +38,14 @@ func TestTheCriteriaGateWritesNoRowForACardThatEndedUndelivered(t *testing.T) {
 				}
 			}
 			if err := r.pg.PutCriteriaVerdicts(t.Context(), "t1", factoryd.CriteriaSourceGate, kernel.FactoryDecider,
-				[]factoryd.CriterionVerdict{{Criterion: "green_login", Verdict: "met", Evidence: "before", Kind: plans.CriterionTest}}); err != nil {
+				[]gateresults.CriterionVerdict{{Criterion: "green_login", Verdict: "met", Evidence: "before", Kind: plans.CriterionTest}}); err != nil {
 				t.Fatal(err)
 			}
 			pr := int64(0)
 			if tc.onPR {
 				pr = r.pr
 			}
-			_, err := run[factoryd.CriteriaResult](t, r.rig, stepnames.ActivityGateCriteria, r.task, pr, r.head, "")
+			_, err := run[gateresults.CriteriaResult](t, r.rig, stepnames.ActivityGateCriteria, r.task, pr, r.head, "")
 			rows := r.verdicts("t1")
 			wrote := len(rows) == 1 && rows[0].Evidence != "before"
 			var app *temporal.ApplicationError

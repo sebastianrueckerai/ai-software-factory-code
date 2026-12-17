@@ -21,6 +21,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -250,7 +252,7 @@ func (r *flow) RequestImage(ctx context.Context, repository, tool, need, image, 
 		return ImageAsk{}, err
 	}
 	if !open && admit != nil {
-		if err := admit(SourceBriefs[policy.SourceToolRequest](BriefFacts{Name: tool, Of: p.Target}).Title); err != nil {
+		if err := admit(cases.SourceBriefs[policy.SourceToolRequest](cases.BriefFacts{Name: tool, Of: p.Target}).Title); err != nil {
 			return ImageAsk{}, err
 		}
 	}
@@ -588,7 +590,7 @@ func imageNow(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, decla
 	name := a.base(p, pinned, declared)
 	if name == "" {
 		entry, err := imagesEntry(p.Target, worker.FactoryStack())
-		return fmt.Sprintf("%s Image %s starts from this entry, the same stack; add %s to it:\n%s\n\n", a.onFactory(), p.Target, p.Tool, fenced(entry)), err
+		return fmt.Sprintf("%s Image %s starts from this entry, the same stack; add %s to it:\n%s\n\n", a.onFactory(), p.Target, p.Tool, gateresults.Fenced(entry)), err
 	}
 	pin, ok := pinned[name]
 	now := a.holds(name, pin, ok)
@@ -598,9 +600,9 @@ func imageNow(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, decla
 	}
 	entry, err := imagesEntry(p.Target, spec)
 	if p.Target == name {
-		return fmt.Sprintf("%s Add %s to its entry:\n%s\n\n", now, p.Tool, fenced(entry)), err
+		return fmt.Sprintf("%s Add %s to its entry:\n%s\n\n", now, p.Tool, gateresults.Fenced(entry)), err
 	}
-	return fmt.Sprintf("%s Image %s starts as a copy of its entry under the new name; add %s to it:\n%s\n\n", now, p.Target, p.Tool, fenced(entry)), err
+	return fmt.Sprintf("%s Image %s starts as a copy of its entry under the new name; add %s to it:\n%s\n\n", now, p.Target, p.Tool, gateresults.Fenced(entry)), err
 }
 
 // imagesEntry is spec as image name of an images.yaml file.
@@ -627,7 +629,7 @@ func toolCard(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, decla
 	if err != nil {
 		return brief.Text{}, err
 	}
-	b := SourceBriefs[policy.SourceToolRequest](BriefFacts{Name: p.Tool, Of: p.Target})
+	b := cases.SourceBriefs[policy.SourceToolRequest](cases.BriefFacts{Name: p.Tool, Of: p.Target})
 	b.Body = toolCardBody(a, p, now, file)
 	return b, nil
 }
@@ -644,9 +646,9 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 	if len(file) == 0 {
 		b.WriteString(sessionfacts.ImagesPath + " on main: none yet; create it.\n\n")
 	} else {
-		b.WriteString(sessionfacts.ImagesPath + " on main:\n" + fenced(string(file)) + "\n\n")
+		b.WriteString(sessionfacts.ImagesPath + " on main:\n" + gateresults.Fenced(string(file)) + "\n\n")
 	}
-	b.WriteString("The file's format, one complete example:\n" + fenced(imagesExample) + "\n\n")
+	b.WriteString("The file's format, one complete example:\n" + gateresults.Fenced(imagesExample) + "\n\n")
 	base := make([]string, len(worker.SandboxTools))
 	for i, tool := range worker.SandboxTools {
 		base[i] = tool.Text
@@ -693,13 +695,13 @@ const (
 )
 
 // ImageWaitAsk is the question of park p after imageWait.
-func ImageWaitAsk(p ImagePark) Stop {
+func ImageWaitAsk(p ImagePark) cases.Stop {
 	if p.ToolTask == "" {
-		return Stop{Kind: casekinds.CaseImageWait, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
+		return cases.Stop{Kind: casekinds.CaseImageWait, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
 			"Why: the card names image %[1]s and starts once the factory pins it.\n"+
 			"Recommendation: see that %[2]s declares %[1]s and the image builds; answer to try the session again, or close this issue to end the card.", p.Target, sessionfacts.ImagesPath)}
 	}
-	return Stop{Kind: casekinds.CaseImageWait, Facts: map[string]any{FactToolCard: int(p.ToolIssue), FactTool: p.Tool}, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which tool card #%[2]d adds %[3]s to: is #%[2]d or the image's build stuck?\n"+
+	return cases.Stop{Kind: casekinds.CaseImageWait, Facts: map[string]any{cases.FactToolCard: int(p.ToolIssue), cases.FactTool: p.Tool}, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which tool card #%[2]d adds %[3]s to: is #%[2]d or the image's build stuck?\n"+
 		"Why: the card restarts on image %[1]s once #%[2]d has merged and the factory has built and pinned the image.\n"+
 		"Recommendation: see that #%[2]d merges and the image builds; answer to run the next session on the card's image as it is, or close this issue to end the card.",
 		p.Target, p.ToolIssue, p.Tool)}
@@ -722,7 +724,7 @@ func (t *taskRun) parkOnImage(tool, need string) (final, why string, answer, not
 	}
 	switch {
 	case p.Ask != "":
-		final, why, answer = t.awaitHuman(Stop{Reason: p.Ask, Kind: casekinds.CaseImageWait}, nil)
+		final, why, answer = t.awaitHuman(cases.Stop{Reason: p.Ask, Kind: casekinds.CaseImageWait}, nil)
 		return final, why, answer, nil
 	case p.Note != "":
 		return "", "", nil, []string{p.Note}
@@ -894,12 +896,12 @@ const openParks = `JOIN tasks a ON a.id = p.task WHERE p.woken_at IS NULL AND a.
 // OpenImageParks are the parks that wait of cards that have not ended,
 // the oldest first.
 func (s *workflowStore) OpenImageParks(ctx context.Context) ([]ImagePark, error) {
-	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`ORDER BY p.created_at, p.task`, FinalStatuses)
+	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`ORDER BY p.created_at, p.task`, cases.FinalStatuses)
 }
 
 // ProjectImageParks are OpenImageParks of project's cards.
 func (s *workflowStore) ProjectImageParks(ctx context.Context, project string) ([]ImagePark, error) {
-	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`AND p.project = $2 ORDER BY p.created_at, p.task`, FinalStatuses, project)
+	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`AND p.project = $2 ORDER BY p.created_at, p.task`, cases.FinalStatuses, project)
 }
 
 func (s *workflowStore) imageParks(ctx context.Context, query string, args ...any) ([]ImagePark, error) {
@@ -946,7 +948,7 @@ func (s *workflowStore) WakeImagePark(ctx context.Context, task string, created 
 func (s *workflowStore) OpenToolCard(ctx context.Context, repository, target string) (kernel.Task, bool, error) {
 	tasks, err := s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1
 		AND tool_image = $2 AND status <> ALL($3) AND status <> 'merged'
-		ORDER BY created_at DESC LIMIT 1`, repository, target, FinalStatuses)
+		ORDER BY created_at DESC LIMIT 1`, repository, target, cases.FinalStatuses)
 	if err != nil || len(tasks) == 0 {
 		return kernel.Task{}, false, err
 	}
