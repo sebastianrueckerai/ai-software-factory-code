@@ -65,6 +65,14 @@ const (
 	ActivitySupersedeApproval           = "SupersedeApproval"
 	ActivityReplanStopped               = "ReplanStopped"
 	ActivityProofsAtMain                = "ProofsAtMain"
+	ActivityEndCase                     = "EndCase"
+	ActivityCaseState                   = "CaseState"
+	ActivityRecordGrant                 = "RecordGrant"
+	ActivityAuditDraw                   = "AuditDraw"
+	ActivityAgentDraw                   = "AgentDraw"
+	ActivityWatchRoll                   = "WatchRoll"
+	ActivityRevertRoll                  = "RevertRoll"
+	ActivityOpenTrip                    = "OpenTrip"
 )
 
 // Activity names of the merge queue.

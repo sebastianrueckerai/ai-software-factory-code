@@ -561,7 +561,7 @@ func (k *ReleaseKeeper) pushRuns(ctx context.Context, repository string) (kernel
 	}
 	repo := p.Repo()
 	runs, err := k.Forgejo.ActionRuns(ctx, k.Forgejo.Access(p).Actions, repo.Owner, repo.Name,
-		url.Values{"event": {"push"}, "limit": {strconv.Itoa(RunsPage)}})
+		url.Values{"event": {"push"}, "limit": {strconv.Itoa(forge.RunsPage)}})
 	return p, runs, err
 }
 

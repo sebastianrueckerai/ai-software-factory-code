@@ -135,9 +135,6 @@ type TripOutcome struct {
 	Rung       int
 }
 
-// ActivityOpenTrip is OpenTrip's activity.
-const ActivityOpenTrip = "OpenTrip"
-
 // The facts a stop's kind reads beside the card's own, which the code that
 // words the stop sets (Stop.Facts): a red head's leaving the merge queue, a
 // model the floor cannot price, the sessions a stop counts in a row, a gate

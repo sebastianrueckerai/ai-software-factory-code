@@ -295,10 +295,10 @@ func (h *rig) stubs() map[string]any {
 			}
 			return h.rolloutResults[min(h.rollouts, len(h.rolloutResults))-1], nil
 		},
-		cases.ActivityWatchRoll: func(context.Context, string, time.Time, time.Duration) (cases.RollWatched, error) {
+		stepnames.ActivityWatchRoll: func(context.Context, string, time.Time, time.Duration) (cases.RollWatched, error) {
 			return cases.RollWatched{}, nil
 		},
-		cases.ActivityRevertRoll: func(_ context.Context, _ string, _ int64, why string) (cases.RollReverted, error) {
+		stepnames.ActivityRevertRoll: func(_ context.Context, _ string, _ int64, why string) (cases.RollReverted, error) {
 			h.reverts = append(h.reverts, why)
 			return cases.RollReverted{PR: 77}, nil
 		},
@@ -318,12 +318,12 @@ func (h *rig) stubs() map[string]any {
 			return activityio.CapResumed{Resume: in.Turned}, nil
 		},
 		stepnames.ActivityLimitResume: func(context.Context, string, string) (bool, error) { return false, nil },
-		cases.ActivityEndCase:         func(context.Context, int64, string, kernel.Moments) error { return nil },
-		cases.ActivityCaseState:       func(context.Context, int64) (cases.CaseState, error) { return cases.CaseState{}, nil },
-		cases.ActivityRecordGrant:     func(context.Context, string, string, policy.Draw, string) error { return nil },
-		cases.ActivityAuditDraw:       func(context.Context, string, policy.Draw, string) error { return nil },
-		cases.ActivityAgentDraw:       func(context.Context, string, string, policy.Draw, string) error { return nil },
-		cases.ActivityOpenTrip: func(_ context.Context, in cases.TripInput) (cases.TripOutcome, error) {
+		stepnames.ActivityEndCase:     func(context.Context, int64, string, kernel.Moments) error { return nil },
+		stepnames.ActivityCaseState:   func(context.Context, int64) (cases.CaseState, error) { return cases.CaseState{}, nil },
+		stepnames.ActivityRecordGrant: func(context.Context, string, string, policy.Draw, string) error { return nil },
+		stepnames.ActivityAuditDraw:   func(context.Context, string, policy.Draw, string) error { return nil },
+		stepnames.ActivityAgentDraw:   func(context.Context, string, string, policy.Draw, string) error { return nil },
+		stepnames.ActivityOpenTrip: func(_ context.Context, in cases.TripInput) (cases.TripOutcome, error) {
 			h.tripInputs = append(h.tripInputs, in)
 			if in.Kind == "" && in.Again == "" {
 				return cases.TripOutcome{}, fmt.Errorf("the stop %s names no case kind", in.Reason)

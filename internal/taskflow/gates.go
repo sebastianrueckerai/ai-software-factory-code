@@ -273,7 +273,7 @@ func (t *taskRun) endHeldAsk(f *besideRun, why string) {
 	if f.caseID == 0 || !t.caseHeld() {
 		return
 	}
-	if err := workflow.ExecuteActivity(t.short, cases.ActivityEndCase, f.caseID, why).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityEndCase, f.caseID, why).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("end the case of the stopped ask", "task", t.taskID, "case", f.caseID, "error", err)
 	}
 }

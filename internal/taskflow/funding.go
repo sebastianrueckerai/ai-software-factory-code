@@ -104,7 +104,7 @@ func (t *taskRun) sizeAgentTime(size string) {
 // The grant stands when the row fails, as the usage's does.
 func (t *taskRun) recordGrant(by string, d policy.Draw, u kernel.TaskUsage) {
 	key := GrantKey(workflow.GetInfo(t.ctx).WorkflowExecution.RunID, u)
-	if err := workflow.ExecuteActivity(t.short, cases.ActivityRecordGrant, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordGrant, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record the grant's draw", "task", t.taskID, "error", err)
 	}
 }
@@ -117,7 +117,7 @@ func (t *taskRun) recordGrant(by string, d policy.Draw, u kernel.TaskUsage) {
 // a human.
 func (t *taskRun) recordAuditDraw(d policy.Draw, u kernel.TaskUsage) bool {
 	key := GrantKey(workflow.GetInfo(t.ctx).WorkflowExecution.RunID, u)
-	if err := workflow.ExecuteActivity(t.short, cases.ActivityAuditDraw, t.taskID, d, key).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityAuditDraw, t.taskID, d, key).Get(t.ctx, nil); err != nil {
 		if drawRefused(err) {
 			return false
 		}
@@ -133,7 +133,7 @@ func (t *taskRun) recordAuditDraw(d policy.Draw, u kernel.TaskUsage) bool {
 // returns false: it buys nothing and the card asks a human.
 func (t *taskRun) recordAgentDraw(by string, d policy.Draw, u kernel.TaskUsage) bool {
 	key := GrantKey(workflow.GetInfo(t.ctx).WorkflowExecution.RunID, u)
-	if err := workflow.ExecuteActivity(t.short, cases.ActivityAgentDraw, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityAgentDraw, t.taskID, by, d, key).Get(t.ctx, nil); err != nil {
 		if drawRefused(err) {
 			return false
 		}

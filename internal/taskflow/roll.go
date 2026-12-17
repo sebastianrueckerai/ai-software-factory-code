@@ -83,7 +83,7 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 		return "done", live
 	}
 	var watched cases.RollWatched
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, watchRollOptions()), cases.ActivityWatchRoll, t.taskID, workflow.Now(t.ctx), alerts.RolloutSettle).Get(t.ctx, &watched); err != nil {
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, watchRollOptions()), stepnames.ActivityWatchRoll, t.taskID, workflow.Now(t.ctx), alerts.RolloutSettle).Get(t.ctx, &watched); err != nil {
 		workflow.GetLogger(t.ctx).Warn("watch roll", "task", t.taskID, "error", err)
 		return "done", live
 	}
@@ -99,7 +99,7 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 func (t *taskRun) revertRoll(reason, why string) (string, string) {
 	said := reason + "; " + why
 	var rev cases.RollReverted
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(FollowWaitTimeout(), 0)), cases.ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(FollowWaitTimeout(), 0)), stepnames.ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
 		return "failed", said + "; the revert did not run: " + FailureWords(err) + ". Revert the roll's merge on main by hand."
 	}
 	if rev.Why != "" && rev.PR != 0 {
