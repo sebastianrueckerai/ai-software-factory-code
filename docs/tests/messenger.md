@@ -1,6 +1,6 @@
 # The behaviours of the messenger that count
 
-The messenger carries the factory's words to humans and their answers back: the inbox pokes, the copies the sender sends to Telegram and Discord, the settle rule that closes an ask, and the Waker that starts the project agent's turns. Its production files are `internal/messenger/*.go`, and in the engine `monitor.go` and the two pieces that talk to a running session or climb the ladder, `messenger_message.go` and `messenger_wakereply.go`. The damage column is the measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
+The messenger carries the factory's words to humans and their answers back: the inbox pokes, the copies the sender sends to Telegram and Discord, the settle rule that closes an ask, and the Waker that starts the project agent's turns. Its production files are `internal/messenger/*.go`, and in the engine `monitor.go` and the two pieces that talk to a running session or climb the ladder, `session_message.go` and `session_wakereply.go`. The damage column is the measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 
 | Entry point | Behaviour | What breaks when it is wrong | Test file |
 | --- | --- | --- | --- |

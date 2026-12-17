@@ -151,7 +151,6 @@ type runnerBase struct {
 	*forgeRun
 	*gates
 	*ladder
-	*messenger
 	*metricsRun
 	*planning
 	*proofs
@@ -279,7 +278,6 @@ type flow struct{ *runnerBase }
 type forgeRun struct{ *runnerBase }
 type gates struct{ *runnerBase }
 type ladder struct{ *runnerBase }
-type messenger struct{ *runnerBase }
 type metricsRun struct{ *runnerBase }
 type planning struct{ *runnerBase }
 type proofs struct{ *runnerBase }
@@ -294,7 +292,6 @@ func assemble(b *runnerBase) *Runner {
 	b.forgeRun = &forgeRun{b}
 	b.gates = &gates{b}
 	b.ladder = &ladder{b}
-	b.messenger = &messenger{b}
 	b.metricsRun = &metricsRun{b}
 	b.planning = &planning{b}
 	b.proofs = &proofs{b}

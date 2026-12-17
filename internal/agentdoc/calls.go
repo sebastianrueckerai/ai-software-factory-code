@@ -30,9 +30,9 @@ var modelPaths = []string{"/chat/completions", "/v1/tools/label", "/v1/predictio
 // unreadTransports run a model by a request whose path the walk cannot
 // read, each with why.
 var unreadTransports = map[string]string{
-	"factoryd.(*session).runSession":      "it starts a session, whose harness calls the model gateway inside its pod",
-	"factoryd.(*messenger).messageWorker": "it messages a running session, whose harness calls the model gateway inside its pod",
-	"gateway.(*Fal).Run":                  "it posts to the fal.ai endpoint its caller names, a path built at run time",
+	"factoryd.(*session).runSession":    "it starts a session, whose harness calls the model gateway inside its pod",
+	"factoryd.(*session).messageWorker": "it messages a running session, whose harness calls the model gateway inside its pod",
+	"gateway.(*Fal).Run":                "it posts to the fal.ai endpoint its caller names, a path built at run time",
 }
 
 // carriers hand a prompt their caller wrote on to a model call, so the

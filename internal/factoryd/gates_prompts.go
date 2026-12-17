@@ -80,10 +80,10 @@ func init() {
 		sessionFixture("screening", harness.TaskBrief{ReportMode: true}))
 	prompts.RegisterStep("repo-map", []string{"factoryd.(*planning).explore"},
 		sessionFixture("repo-map", harness.TaskBrief{ReportMode: true, Map: SampleRepoMap}))
-	prompts.RegisterStep("message-responder", []string{"factoryd.(*messenger).MessageSession"}, SessionMessage(kernel.ChatUser, "Why is the check red?"))
-	prompts.RegisterStep("message-responder-human", []string{"factoryd.(*messenger).MessageSession"}, SessionMessage("sebastian", "Why is the check red?"))
-	prompts.RegisterStep("supervisor-guidance", []string{"factoryd.(*messenger).message"}, "Run bash check changed before you end the session.")
-	prompts.RegisterStep("nudge", []string{"factoryd.(*messenger).nudge"}, Nudge{Tool: "bash", Call: "go test ./...", Count: 3}.Text())
+	prompts.RegisterStep("message-responder", []string{"factoryd.(*session).MessageSession"}, SessionMessage(kernel.ChatUser, "Why is the check red?"))
+	prompts.RegisterStep("message-responder-human", []string{"factoryd.(*session).MessageSession"}, SessionMessage("sebastian", "Why is the check red?"))
+	prompts.RegisterStep("supervisor-guidance", []string{"factoryd.(*session).message"}, "Run bash check changed before you end the session.")
+	prompts.RegisterStep("nudge", []string{"factoryd.(*session).nudge"}, Nudge{Tool: "bash", Call: "go test ./...", Count: 3}.Text())
 	prompts.RegisterStep("limit-note", []string{"factoryd.(*session).watchLimits"},
 		"factoryd: 12 minutes of agent time are left. Wrap up: commit what works and end with your last message.")
 	prompts.RegisterStep("workflow-warning", nil, worker.WorkflowDirMessage(".forgejo", ".forgejo/workflows/ci.yml"))

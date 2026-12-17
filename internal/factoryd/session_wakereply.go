@@ -28,7 +28,7 @@ func ReplyOutcomes() []string { return []string{ReplyHandled, ReplyAsk, ReplyTel
 // and starts its first read, a rung 2 step on big. key is the reply row's id,
 // so a reply opens one case. It answers the case id, 0 when the reply has a
 // case already or the judgment budget is spent.
-func (r *messenger) OpenWakeReply(ctx context.Context, taskID, key, text string) (int64, error) {
+func (r *session) OpenWakeReply(ctx context.Context, taskID, key, text string) (int64, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -47,7 +47,7 @@ func (r *messenger) OpenWakeReply(ctx context.Context, taskID, key, text string)
 	return c.ID, r.startRead(ctx, t, c.ID)
 }
 
-func (r *messenger) startRead(ctx context.Context, t kernel.Task, caseID int64) error {
+func (r *session) startRead(ctx context.Context, t kernel.Task, caseID int64) error {
 	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
 	_, err := r.store.StartRungStep(ctx, cases.CaseStep{CaseID: caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress, DueAt: &due})
 	return err
@@ -55,7 +55,7 @@ func (r *messenger) startRead(ctx context.Context, t kernel.Task, caseID int64) 
 
 // WakeReplyRead is the number of the read of case id in progress: 1 runs on
 // big, 2 on premium. 0 when no read is in progress.
-func (r *messenger) WakeReplyRead(ctx context.Context, caseID int64) (int, error) {
+func (r *session) WakeReplyRead(ctx context.Context, caseID int64) (int, error) {
 	steps, err := r.store.CaseSteps(ctx, caseID)
 	if err != nil {
 		return 0, err
@@ -67,7 +67,7 @@ func (r *messenger) WakeReplyRead(ctx context.Context, caseID int64) (int, error
 }
 
 // WakeReplyFirstRead is what the first read of case id found, for the second.
-func (r *messenger) WakeReplyFirstRead(ctx context.Context, caseID int64) (cases.CaseStep, error) {
+func (r *session) WakeReplyFirstRead(ctx context.Context, caseID int64) (cases.CaseStep, error) {
 	steps, err := r.store.CaseSteps(ctx, caseID)
 	if err != nil {
 		return cases.CaseStep{}, err
@@ -94,7 +94,7 @@ func countRung(steps []cases.CaseStep, rung int) int {
 // outcome, found (its text) and args (what an ask or tell carries). A first
 // read whose outcome goes to the human starts the second read, on premium,
 // and says true; any other end resolves the case.
-func (r *messenger) ReadWakeReply(ctx context.Context, caseID int64, outcome, found string, args map[string]any) (second bool, err error) {
+func (r *session) ReadWakeReply(ctx context.Context, caseID int64, outcome, found string, args map[string]any) (second bool, err error) {
 	c, err := r.store.CaseByID(ctx, caseID)
 	if err != nil {
 		return false, err
