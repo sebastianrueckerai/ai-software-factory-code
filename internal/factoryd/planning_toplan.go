@@ -155,7 +155,7 @@ func (r *planning) relabelPlan(ctx context.Context, repo kernel.Repo, t kernel.T
 // workSoFar is the planner's input block of card taskID: the head of its
 // branch past the base, the caller's text and the reason for the switch.
 func (r *planning) workSoFar(ctx context.Context, taskID string, sw plans.PlanSwitch) (string, error) {
-	head, err := r.workHead(ctx, taskID)
+	head, err := r.WorkHead(ctx, taskID)
 	if err != nil {
 		return "", err
 	}

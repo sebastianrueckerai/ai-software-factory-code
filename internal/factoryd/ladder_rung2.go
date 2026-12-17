@@ -101,7 +101,7 @@ type RungTwoRecommendation struct {
 // the turn's reads, and climbs: the human is asked once, with the
 // recommendation, which the face preselects as an action; a plan answer
 // is its decision alone. A case at the human that rung 2 was asked on
-// again (judgeAgain) climbs the same way, to a new face. The case is
+// again (JudgeAgain) climbs the same way, to a new face. The case is
 // caseID, or with 0 the card's live case rung 2 holds. It answers the case
 // it handed up, 0 when rung 2 holds no case of the card, and the ask stays
 // as it was. A case of another card is refused with the card's open cases.

@@ -275,7 +275,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "in-review")
 	}
-	id, err := r.postWithdrawal(ctx, t, c, why)
+	id, err := r.PostWithdrawal(ctx, t, c, why)
 	if err != nil {
 		return 0, err
 	}
@@ -289,12 +289,12 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 	return id, nil
 }
 
-// postWithdrawal posts on card t's issue the comment that withdraws case
+// PostWithdrawal posts on card t's issue the comment that withdraws case
 // c's question for why, exactly where c's face posted it: its face asks
 // by a comment (facesByComment) and posted one. A merge, a plan's ask, a
 // human card whose issue is its face and a case never faced get none. It
 // answers the comment's id, 0 for none.
-func (r *gates) postWithdrawal(ctx context.Context, t kernel.Task, c cases.Case, why string) (int64, error) {
+func (r *gates) PostWithdrawal(ctx context.Context, t kernel.Task, c cases.Case, why string) (int64, error) {
 	if !facesByComment(t, c) || c.CommentID == 0 {
 		return 0, nil
 	}

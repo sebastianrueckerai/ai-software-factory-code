@@ -163,7 +163,7 @@ func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) error {
 			r.record(ctx, plan.ID, "proofs_not_judged", map[string]any{"reason": err.Error()})
 			return nil
 		}
-		judged := applyJudgment(unjudged, answer, func(s string) string { return r.untrusted(plan, singleSpaced(s)) })
+		judged := applyJudgment(unjudged, answer, func(s string) string { return r.untrusted(plan, SingleSpaced(s)) })
 		if err := r.store.JudgePlanProofs(ctx, plan.ID, judged); err != nil {
 			return err
 		}
@@ -297,12 +297,12 @@ func judgmentFinding(criteria []gateresults.PlanProof) string {
 	return b.String()
 }
 
-// judgedOutput bounds the end of a proof's output at main that its
+// JudgedOutput bounds the end of a proof's output at main that its
 // case's account carries.
-const judgedOutput = 1 << 10
+const JudgedOutput = 1 << 10
 
-// maxJudgedAccount bounds the whole account of a case's proofs.
-const maxJudgedAccount = 8 << 10
+// MaxJudgedAccount bounds the whole account of a case's proofs.
+const MaxJudgedAccount = 8 << 10
 
 // dropPromises takes every extra promise case f names off plan t for
 // in.By (ActDropPromise): each row moves to dropped, as the human's drop

@@ -1254,7 +1254,7 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 	}
 	if pending && step.Origin == kernel.ReplanCut {
 		st.cut = step.Card
-		head, err := r.workHead(ctx, step.Card)
+		head, err := r.WorkHead(ctx, step.Card)
 		if err != nil {
 			return replanState{}, err
 		}
@@ -1689,7 +1689,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 		}
 		var head string
 		if k.MergeCommit == "" {
-			if head, err = r.workHead(ctx, k.ID); err != nil {
+			if head, err = r.WorkHead(ctx, k.ID); err != nil {
 				return replanRecord{}, false, err
 			}
 		}

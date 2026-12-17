@@ -2224,7 +2224,7 @@ func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.
 		return
 	}
 	in := cases.TripInput{TaskID: t.ID, Reason: planCardFailedReason(failed), Kind: casekinds.CaseDependencyFailed, StateKey: failed.ID}
-	if _, err := r.OpenTrip(ctx, in, tripAttempt{}); err != nil {
+	if _, err := r.OpenTrip(ctx, in, TripAttempt{}); err != nil {
 		log.Printf("plan %s: the case of its failed card %s: %v", t.ID, failed.ID, err)
 	}
 }

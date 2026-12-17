@@ -39,16 +39,16 @@ const (
 	AgainAskless = "askless"
 )
 
-// tripAttempt is one attempt of a trip's activity: its id, the run's and
+// TripAttempt is one attempt of a trip's activity: its id, the run's and
 // the activity's, and its number, 1 for the first.
-type tripAttempt struct {
+type TripAttempt struct {
 	ID string
 	N  int32
 }
 
 // resolver is one row of rung 0: it fires on a case's kind and facts and
 // returns the resolution it took, or nil. Took says what it found and did
-// in plain words, for the human whose case it takes (retake). A row that
+// in plain words, for the human whose case it takes (Retake). A row that
 // holds its case in place of a resolution has Hold instead: it sets the
 // case's wake itself and answers held, and its error hands the case up
 // with why. Needs names the readers of the card's facts (tripFacts) the row
@@ -345,7 +345,7 @@ func caseDep(c cases.Case, f cases.CaseFacts) *cases.DepFact {
 // climbs it when it has no face yet, and with none opens the stop the card
 // asked last as its own case again, which climbs (healedTrip). An attempt
 // after the first takes what the attempts before left (retriedTrip).
-func (r *ladder) OpenTrip(ctx context.Context, in cases.TripInput, at tripAttempt) (cases.TripOutcome, error) {
+func (r *ladder) OpenTrip(ctx context.Context, in cases.TripInput, at TripAttempt) (cases.TripOutcome, error) {
 	t, _, err := r.task(ctx, in.TaskID)
 	if err != nil {
 		return cases.TripOutcome{}, err
@@ -567,7 +567,7 @@ func (r *ladder) notJudged(ctx context.Context, c cases.Case, steps []cases.Case
 
 // refusedUp is the hand-up of case c, whose rung steps are among steps,
 // after the model provider refused a rung's calls: a rung asked again that
-// worked the case is no refused rung (judgeAgain); with every rung 1 and
+// worked the case is no refused rung (JudgeAgain); with every rung 1 and
 // rung 2 step refused, no rung judged it and the case is marked (unjudged);
 // with a rung that judged beside a refused one, the face is the judging
 // rung's work with a line for the refused rung. up, the hand-up the steps
@@ -869,7 +869,7 @@ func rungTwoMissed(steps []cases.CaseStep) bool {
 	})
 }
 
-// judgeAgain gives case c, at the human because rung 2 did not judge it
+// JudgeAgain gives case c, at the human because rung 2 did not judge it
 // (rungTwoMissed), to rung 2 once more through startRung2, which weighs
 // whether the cause is gone: a call on big answered since the provider
 // refused rung 2's step, or the judgment budget and the caps leave its call
@@ -877,7 +877,7 @@ func rungTwoMissed(steps []cases.CaseStep) bool {
 // due ask off leaves its one step. The case stays at the human while rung 2
 // works it: rung 2's answer ends it through Act, its hand-up faces the human
 // again (Climb). A card that cannot wait for a human is the heal pass's.
-func (r *ladder) judgeAgain(ctx context.Context, c cases.Case) error {
+func (r *ladder) JudgeAgain(ctx context.Context, c cases.Case) error {
 	if !rungTwoTakes(c) {
 		return nil
 	}
@@ -886,17 +886,17 @@ func (r *ladder) judgeAgain(ctx context.Context, c cases.Case) error {
 		return err
 	}
 	if c, err = r.store.CaseByID(ctx, c.ID); err != nil || c.Status != cases.CaseAtHuman {
-		return caseEnded(err)
+		return CaseEnded(err)
 	}
 	t, _, err := r.task(ctx, c.TaskID)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(OpenStatuses, t.Status) && !outlivesCard(c, t) {
+	if !slices.Contains(OpenStatuses, t.Status) && !OutlivesCard(c, t) {
 		return nil
 	}
 	_, _, err = r.startRung2(ctx, t, c)
-	return caseEnded(err)
+	return CaseEnded(err)
 }
 
 // rungOneJudges reports whether rung 1 takes the case c, on facts f.
@@ -1148,7 +1148,7 @@ func (r *ladder) Face(ctx context.Context, t kernel.Task, c cases.Case, s cases.
 	}
 	comment, err := r.AskHuman(ctx, t, c, s.Reason, s.Again, next, choices, up)
 	if no := (errNoWait{}); errors.As(err, &no) {
-		return cases.TripOutcome{CaseID: c.ID, Rung: 3}, caseEnded(r.store.WithdrawCase(ctx, c.ID, no.Error()))
+		return cases.TripOutcome{CaseID: c.ID, Rung: 3}, CaseEnded(r.store.WithdrawCase(ctx, c.ID, no.Error()))
 	}
 	if err != nil {
 		return cases.TripOutcome{}, err
@@ -1176,7 +1176,7 @@ func (r *ladder) ClimbExpired(ctx context.Context, steps []cases.CaseStep) error
 			errs = append(errs, err)
 			continue
 		}
-		if !slices.Contains(OpenStatuses, t.Status) && !outlivesCard(c, t) {
+		if !slices.Contains(OpenStatuses, t.Status) && !OutlivesCard(c, t) {
 			// no run waits on a human here: the heal pass ends the case
 			continue
 		}
@@ -1283,20 +1283,20 @@ func (r *ladder) firing(ctx context.Context, c cases.Case, f cases.CaseFacts, of
 // noRowFits is what rung 0 finds on a case none of whose rows' facts hold.
 const noRowFits = "no resolver fits"
 
-// firesOn says rung 0 tries a row that fires on a case of kind k.
-func firesOn(k casekinds.CaseKind) bool {
+// FiresOn says rung 0 tries a row that fires on a case of kind k.
+func FiresOn(k casekinds.CaseKind) bool {
 	return slices.ContainsFunc(rung0, func(row resolver) bool { return row.Fire != nil && row.tries(cases.Case{Kind: k}) })
 }
 
 // causeGone is the check a case climbing to the next rung meets first:
-// rung 0's firing rows run on it again (retake), so a case whose cause
+// rung 0's firing rows run on it again (Retake), so a case whose cause
 // went while a rung held it climbs no further. A case whose answer lock is
 // held is skipped: only Act holds it in a climb, for rung 2's proposal,
 // and the retake pass checks that case once it is at the human. A check
 // that fails climbs on, as rung 0 does, so it never keeps the human from
 // being asked.
 func (r *ladder) causeGone(ctx context.Context, c cases.Case) (*cases.Resolution, error) {
-	if !firesOn(c.Kind) {
+	if !FiresOn(c.Kind) {
 		return nil, nil
 	}
 	unlock, free := r.TryLockCase(c.ID)
@@ -1304,7 +1304,7 @@ func (r *ladder) causeGone(ctx context.Context, c cases.Case) (*cases.Resolution
 		return nil, nil
 	}
 	unlock()
-	res, err := r.retake(ctx, c)
+	res, err := r.Retake(ctx, c)
 	if err != nil && ctx.Err() == nil {
 		log.Printf("case %d: the check of its cause before its climb: %s", c.ID, r.scrub(err.Error()))
 		return nil, nil
@@ -1312,14 +1312,14 @@ func (r *ladder) causeGone(ctx context.Context, c cases.Case) (*cases.Resolution
 	return res, err
 }
 
-// retake runs rung 0 again on case c, on the facts Act reads: the first
+// Retake runs rung 0 again on case c, on the facts Act reads: the first
 // row that fires (firing) takes the case through Act on rung 0, its note
 // the row's words (Took), and answers the resolution taken; from the
 // human, that is a withdrawal of its question. A row that something kept
 // from the case, and an answer Act refuses, leave one step of rung 0 per
 // cause that says why the case still stands (keptStep). Nothing that fires
 // and an answer that came first write nothing and answer nil.
-func (r *ladder) retake(ctx context.Context, c cases.Case) (*cases.Resolution, error) {
+func (r *ladder) Retake(ctx context.Context, c cases.Case) (*cases.Resolution, error) {
 	t, _, err := r.task(ctx, c.TaskID)
 	if err != nil {
 		return nil, err
@@ -1919,9 +1919,9 @@ func endedAlsoOf(c cases.Case, t kernel.Task) string {
 	return cases.EndedAlso(c.Kind, t.Track == policy.TrackPlan, flag)
 }
 
-// outlivesCard says case c stays live after card t ended: it is woken,
+// OutlivesCard says case c stays live after card t ended: it is woken,
 // climbed and faced on a card that cannot wait for a human.
-func outlivesCard(c cases.Case, t kernel.Task) bool {
+func OutlivesCard(c cases.Case, t kernel.Task) bool {
 	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || PlanWaitCase(c, t)
 }
 
@@ -1949,7 +1949,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 	if err != nil {
 		return 0, activityio.TerminalError("%v", err)
 	}
-	if !outlivesCard(c, t) {
+	if !OutlivesCard(c, t) {
 		// a card that cannot wait for a human (final, merged, closing) has
 		// no run to hear an answer: no comment asks one
 		cur, ok, err := r.store.Task(ctx, t.ID)
@@ -2339,7 +2339,7 @@ func (r *ladder) waitOnHuman(ctx context.Context, t kernel.Task) error {
 // openTrip is OpenTrip's activity, on the activity's attempt.
 func (r *ladder) openTrip(ctx context.Context, in cases.TripInput) (cases.TripOutcome, error) {
 	info := activity.GetInfo(ctx)
-	return r.OpenTrip(ctx, in, tripAttempt{ID: info.WorkflowExecution.RunID + "/" + info.ActivityID, N: info.Attempt})
+	return r.OpenTrip(ctx, in, TripAttempt{ID: info.WorkflowExecution.RunID + "/" + info.ActivityID, N: info.Attempt})
 }
 
 const adaptEnded = "The sessions on this card did not get the checks green, and the factory agent could not solve it. The factory closes this card and its pull request, and main keeps the old version. The next run tries the unit again."
@@ -2359,7 +2359,7 @@ func (r *ladder) closeAdapt(ctx context.Context, t kernel.Task, c cases.Case) (c
 	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, t, adaptEnded); err != nil {
 		return cases.TripOutcome{}, err
 	}
-	return cases.TripOutcome{CaseID: c.ID, Rung: 3}, caseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an adapt card: no rung solved the stop, so the factory closed the card"))
+	return cases.TripOutcome{CaseID: c.ID, Rung: 3}, CaseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an adapt card: no rung solved the stop, so the factory closed the card"))
 }
 
 // OpenStatuses are the statuses of a card whose work is not over.

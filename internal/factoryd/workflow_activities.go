@@ -2861,9 +2861,9 @@ func (r *flow) BranchHead(ctx context.Context, taskID string) (string, error) {
 	return head, nil
 }
 
-// workHead is the head of taskID's branch past the base, whoever pushed it:
+// WorkHead is the head of taskID's branch past the base, whoever pushed it:
 // the work the card holds on its branch, interim work included.
-func (r *flow) workHead(ctx context.Context, taskID string) (string, error) {
+func (r *flow) WorkHead(ctx context.Context, taskID string) (string, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return "", err

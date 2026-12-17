@@ -406,7 +406,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	}
 	out.Text = actText(in, t, c, res, out.Did)
 	// rung 0 answers a case at the human only once a row fires on it anew
-	// (retake): to the human, a withdrawal among them, the question is
+	// (Retake): to the human, a withdrawal among them, the question is
 	// withdrawn
 	taken := in.Rung == 0 && c.Status == cases.CaseAtHuman
 	if !answers && !taken {
@@ -424,7 +424,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	case taken:
 		kind, detail = kernel.EventQuestionWithdrawn, cases.WithdrawnRow(c, said, res.Moments)
 		detail["action"] = res.Action
-		if id, err := r.postWithdrawal(ctx, t, c, said); err != nil {
+		if id, err := r.PostWithdrawal(ctx, t, c, said); err != nil {
 			log.Printf("task %s: the withdrawal comment of case %d: %v", t.ID, c.ID, err)
 		} else if id != 0 {
 			detail["withdrawal"] = id
@@ -904,14 +904,14 @@ func (r *ladder) EndCase(ctx context.Context, caseID int64, reason string, said 
 	reason = r.scrub(reason)
 	c, err := r.store.CaseByID(ctx, caseID)
 	if err != nil || c.Status != cases.CaseOpen && c.Status != cases.CaseAtHuman {
-		return caseEnded(err)
+		return CaseEnded(err)
 	}
 	if c.Status == cases.CaseAtHuman || c.CommentID != 0 {
 		if _, err := r.withdrawQuestion(ctx, c.TaskID, c.CommentID, reason, said, c); err != nil {
 			return err
 		}
 	}
-	return caseEnded(r.store.WithdrawCase(ctx, caseID, reason))
+	return CaseEnded(r.store.WithdrawCase(ctx, caseID, reason))
 }
 
 // CaseState reads case caseID's state: the run's wait reads it when a
