@@ -87,17 +87,6 @@ type BriefReads interface {
 	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 }
 
-// digestStore is the digest part's store: its SQL on the base's pool.
-type digestStore struct {
-	*storeBase
-	*planningStore
-	*workflowStore
-}
-
-func (s *digestStore) CardBrief(ctx context.Context, taskID string) (CardBrief, error) {
-	return ReadCardBrief(ctx, s, taskID)
-}
-
 // ReadCardBrief is card id's brief, every store's CardBrief: the stored
 // text, the cards it depends on that the store holds, and the plan its
 // parent chain reaches (cardPlan) at its newest revision, each card of

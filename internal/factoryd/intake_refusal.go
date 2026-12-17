@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -78,34 +77,4 @@ type IntakeRefusal struct {
 func IssueSHA(title, body string) string {
 	sum := sha256.Sum256([]byte(alerts.IssueObjective(title, body)))
 	return hex.EncodeToString(sum[:])
-}
-
-// RecordRefusal keeps reason as issue's refusal under key, with the hash
-// of the issue's text; a second record of the key holds the current
-// reason, time and hash.
-func (s *intakeStore) RecordRefusal(ctx context.Context, repository string, issue int64, key, reason, bodySHA string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO intake_refusals (repository, issue_number, key, reason, body_sha)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (repository, issue_number, key) DO UPDATE SET at = now(), body_sha = EXCLUDED.body_sha, reason = EXCLUDED.reason`,
-		repository, issue, key, reason, bodySHA)
-	return err
-}
-
-// IntakeRefusals are issue's recorded refusals, the least recently refused first.
-func (s *intakeStore) IntakeRefusals(ctx context.Context, repository string, issue int64) ([]IntakeRefusal, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key, reason, body_sha, at FROM intake_refusals
-		WHERE repository = $1 AND issue_number = $2 ORDER BY at, key`, repository, issue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []IntakeRefusal
-	for rows.Next() {
-		var r IntakeRefusal
-		if err := rows.Scan(&r.Key, &r.Reason, &r.BodySHA, &r.At); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }

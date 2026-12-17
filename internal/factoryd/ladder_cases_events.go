@@ -23,79 +23,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-// casesFromEvent writes, inside the transaction tx that inserted event e,
-// what e does to its card's cases: an ask opens a case or appends a step
-// to it, an answer resolves the case it names or else the card's newest
-// live ask, a withdrawal withdraws it, a plan answer resolves its
-// question's case, a merge request opens its merge case, and a plan's
-// close ends its held ask.
-func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Event) error {
-	if e.TaskID == "" {
-		return nil
-	}
-	switch e.Kind {
-	case kernel.EventQuestionAsked:
-		_, err := askCase(ctx, tx, e)
-		return err
-	case kernel.EventQuestionAnswered, kernel.EventSessionGranted:
-		// a grant is the console's answer at a session cap, as
-		// question_answered is the webhook's: one row per answer comment.
-		// Act's row names the case it resolved itself.
-		comment, _ := sessionfacts.ToInt(e.Detail["comment"])
-		id, named := sessionfacts.ToInt(e.Detail["case_id"])
-		if named {
-			if mine, err := taskCase(ctx, tx, id, e.TaskID); !mine {
-				return err
-			}
-		} else {
-			ask, err := answeredAsk(ctx, tx, e.TaskID, int64(comment))
-			if ask == 0 {
-				return err
-			}
-			id = int(ask)
-		}
-		answer, _ := e.Detail["answer"].(string)
-		action, _ := e.Detail["action"].(string)
-		// a reply alone starts none: a question_answered row that names
-		// no action is the webhook's copy of a comment on the card's
-		// issue, so it ends no live ask of a reply-alone kind. The event
-		// stands as the recorded comment; a grant is itself the action
-		// and refuses nothing.
-		if e.Kind == kernel.EventQuestionAnswered && action == "" {
-			alone, err := replyAloneAsk(ctx, tx, int64(id))
-			if err != nil || alone {
-				return err
-			}
-		}
-		return caseEnded(resolveCase(ctx, tx, int64(id), cases.CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cmp.Or(action, CaseAnswer),
-			Args: map[string]any{"answer": answer, "comment": comment}}))
-	case kernel.EventQuestionWithdrawn:
-		// a row that names its case withdraws that one, a monitor's beside
-		// the card's own ask, else the card's newest ask
-		reason, _ := e.Detail["reason"].(string)
-		if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); id != 0 {
-			if mine, err := taskCase(ctx, tx, id, e.TaskID); !mine {
-				return err
-			}
-			return caseEnded(withdrawCase(ctx, tx, int64(id), reason))
-		}
-		c, err := newestAskCase(ctx, tx, e.TaskID)
-		if c.ID == 0 {
-			return err
-		}
-		return caseEnded(withdrawCase(ctx, tx, c.ID, reason))
-	case kernel.EventPlanQuestionAnswered:
-		return resolvePlanCase(ctx, tx, e)
-	case kernel.EventPlanClosed:
-		return endHoldCase(ctx, tx, e)
-	case kernel.EventApprovalRequested:
-		id, _ := sessionfacts.ToInt(e.Detail["approval"])
-		_, err := openRequestCase(ctx, tx, int64(id))
-		return err
-	}
-	return nil
-}
-
 // askCase opens the case of question_asked event e, or appends a step to
 // the live case it asks again, and tells whether it opened one. An ask
 // that names its case (the face) puts that case at the human through the
@@ -602,13 +529,6 @@ var ownAnswerKindsSQL = func() string {
 	}
 	return "('" + strings.Join(names, "', '") + "')"
 }()
-
-// NewestAskCase is task taskID's newest live case an answer on the card
-// ends, the zero Case for none (newestAskCase): the one read the trips,
-// Act and the console find a card's live ask by.
-func (s *storeBase) NewestAskCase(ctx context.Context, taskID string) (cases.Case, error) {
-	return newestAskCase(ctx, s.db, taskID)
-}
 
 // newestAskCase is task taskID's newest live case an answer on the card
 // ends, the zero Case for none: not one with OwnAnswer.

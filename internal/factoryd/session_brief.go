@@ -33,64 +33,6 @@ func (e ErrSessionBriefStored) Error() string {
 	return fmt.Sprintf("session %d of %s stored the text it got already", e.Session, e.Task)
 }
 
-// sessionStore is the session part's store: its SQL on the base's pool.
-type sessionStore struct{ *storeBase }
-
-// SessionBriefs are the texts task taskID's sessions got, oldest first.
-func (s *sessionStore) SessionBriefs(ctx context.Context, taskID string) ([]SessionBrief, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT session, brief, created_at FROM session_briefs WHERE task_id = $1 ORDER BY session`, taskID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []SessionBrief
-	for rows.Next() {
-		var b SessionBrief
-		if err := rows.Scan(&b.Session, &b.Brief, &b.At); err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
-}
-
-// StoreSessionBrief stores text, the first message of session sessionID
-// of task taskID, as the session's number among the task's sessions, which
-// it returns. A session that is none of the task's is ErrNotFound; the
-// same text again is stored once, and another refused
-// (ErrSessionBriefStored).
-func (s *sessionStore) StoreSessionBrief(ctx context.Context, taskID, sessionID, text string) (int, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	var n int
-	var inserted bool
-	if err := tx.QueryRowContext(ctx, `WITH me AS (SELECT created_at, id FROM sessions WHERE id = $2 AND task_id = $1),
-			n AS (SELECT count(*)::int AS n FROM sessions s, me WHERE s.task_id = $1 AND (s.created_at, s.id) <= (me.created_at, me.id)),
-			ins AS (INSERT INTO session_briefs (task_id, session, brief) SELECT $1, n, $3 FROM n WHERE n > 0
-				ON CONFLICT (task_id, session) DO NOTHING RETURNING 1)
-		SELECT n, EXISTS (SELECT 1 FROM ins) FROM n`, taskID, sessionID, text).Scan(&n, &inserted); err != nil {
-		return 0, err
-	}
-	if n == 0 {
-		return 0, fmt.Errorf("session %s of %s: %w", sessionID, taskID, kernel.ErrNotFound)
-	}
-	if !inserted {
-		// a statement of its own: its snapshot holds the row a store that
-		// raced this one committed while the insert waited on it
-		var same bool
-		if err := tx.QueryRowContext(ctx, `SELECT brief = $3 FROM session_briefs WHERE task_id = $1 AND session = $2`, taskID, n, text).Scan(&same); err != nil {
-			return 0, err
-		}
-		if !same {
-			return n, ErrSessionBriefStored{Task: taskID, Session: n}
-		}
-	}
-	return n, tx.Commit()
-}
-
 // maxSessionBriefBody bounds the body of the gateway's hand-over: a text at
 // gateway.MaxModelBody, which JSON may grow sixfold.
 const maxSessionBriefBody = 6*gateway.MaxModelBody + 64<<10

@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -466,42 +465,4 @@ func diffHash(files []forge.FileDiff) string {
 		h.Write([]byte(f.Text))
 	}
 	return hex.EncodeToString(h.Sum(nil))
-}
-
-// PutMergeReceipt stores the task's merge receipt; the first write
-// stands (ON CONFLICT DO NOTHING), so a merge path that runs again — the
-// merge queue, the merge webhook — writes nothing over the receipt it
-// already wrote. It reports true only when this call stored the receipt.
-func (s *gatesStore) PutMergeReceipt(ctx context.Context, taskID string, receipt MergeReceipt) (bool, error) {
-	b, err := json.Marshal(receipt)
-	if err != nil {
-		return false, err
-	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO merge_receipts (task_id, document) VALUES ($1, $2)
-		ON CONFLICT (task_id) DO NOTHING`, taskID, string(b))
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
-
-// MergeReceipt is the task's stored receipt; false when it has none.
-func (s *gatesStore) MergeReceipt(ctx context.Context, taskID string) (MergeReceipt, bool, error) {
-	var b []byte
-	err := s.db.QueryRowContext(ctx, `SELECT document FROM merge_receipts WHERE task_id = $1`, taskID).Scan(&b)
-	if errors.Is(err, sql.ErrNoRows) {
-		return MergeReceipt{}, false, nil
-	}
-	if err != nil {
-		return MergeReceipt{}, false, err
-	}
-	var r MergeReceipt
-	if err := json.Unmarshal(b, &r); err != nil {
-		return MergeReceipt{}, false, err
-	}
-	return r, true, nil
 }

@@ -3,14 +3,12 @@ package factoryd
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -680,96 +678,8 @@ func (r *flow) LeaveImagePark(ctx context.Context, taskID, toolTask string) erro
 const imageParkColumns = `p.task, p.project, p.target, p.tool, p.need, p.tool_task, COALESCE(t.issue_number, 0), p.refused, p.refused_kind, p.created_at, p.woken_at
 	FROM image_parks p LEFT JOIN tasks t ON t.id = p.tool_task `
 
-// ImagePark is task's latest park on an image.
-func (s *workflowStore) ImagePark(ctx context.Context, task string) (activityio.ImagePark, bool, error) {
-	parks, err := s.imageParks(ctx, `SELECT `+imageParkColumns+`WHERE p.task = $1`, task)
-	if err != nil || len(parks) == 0 {
-		return activityio.ImagePark{}, false, err
-	}
-	return parks[0], true, nil
-}
-
 // openParks selects the parks that wait of cards that have not ended.
 const openParks = `JOIN tasks a ON a.id = p.task WHERE p.woken_at IS NULL AND a.status <> ALL($1) AND a.status <> 'merged' `
-
-// OpenImageParks are the parks that wait of cards that have not ended,
-// the oldest first.
-func (s *workflowStore) OpenImageParks(ctx context.Context) ([]activityio.ImagePark, error) {
-	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`ORDER BY p.created_at, p.task`, cases.FinalStatuses)
-}
-
-// ProjectImageParks are OpenImageParks of project's cards.
-func (s *workflowStore) ProjectImageParks(ctx context.Context, project string) ([]activityio.ImagePark, error) {
-	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`AND p.project = $2 ORDER BY p.created_at, p.task`, cases.FinalStatuses, project)
-}
-
-func (s *workflowStore) imageParks(ctx context.Context, query string, args ...any) ([]activityio.ImagePark, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []activityio.ImagePark
-	for rows.Next() {
-		var p activityio.ImagePark
-		if err := rows.Scan(&p.Task, &p.Project, &p.Target, &p.Tool, &p.Need, &p.ToolTask, &p.ToolIssue, &p.Refused, &p.RefusedKind, &p.CreatedAt, &p.WokenAt); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-// ParkImage records park p as its task's latest, parked now: waiting
-// (waits), else woken at once, as a refusal is.
-func (s *workflowStore) ParkImage(ctx context.Context, p activityio.ImagePark, waits bool) (activityio.ImagePark, error) {
-	err := s.db.QueryRowContext(ctx, `INSERT INTO image_parks (task, project, target, tool, need, tool_task, refused, refused_kind, created_at, woken_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $9, now(), CASE WHEN $8 THEN NULL ELSE now() END)
-		ON CONFLICT (task) DO UPDATE SET project = EXCLUDED.project, target = EXCLUDED.target, tool = EXCLUDED.tool, need = EXCLUDED.need,
-			tool_task = EXCLUDED.tool_task, refused = EXCLUDED.refused, refused_kind = EXCLUDED.refused_kind, created_at = EXCLUDED.created_at, woken_at = EXCLUDED.woken_at
-		RETURNING created_at, woken_at`, p.Task, p.Project, p.Target, p.Tool, p.Need, p.ToolTask, p.Refused, waits, p.RefusedKind).Scan(&p.CreatedAt, &p.WokenAt)
-	return p, err
-}
-
-// WakeImagePark wakes task's park of created, with refused as why no image
-// comes and kind as its kind; a later park, or one woken already, stays as
-// it is.
-func (s *workflowStore) WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind activityio.ParkRefusalKind) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE image_parks SET woken_at = now(), refused = $3, refused_kind = $4 WHERE task = $1 AND created_at = $2 AND woken_at IS NULL`,
-		task, created, refused, kind)
-	return err
-}
-
-// OpenToolCard is the card of repository that adds a tool to image target
-// and has not ended or merged: the tool card, or the card that continues
-// it (a retry's replacement, a successor, a hand-over), which carries its
-// image.
-func (s *workflowStore) OpenToolCard(ctx context.Context, repository, target string) (kernel.Task, bool, error) {
-	tasks, err := s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1
-		AND tool_image = $2 AND status <> ALL($3) AND status <> 'merged'
-		ORDER BY created_at DESC LIMIT 1`, repository, target, cases.FinalStatuses)
-	if err != nil || len(tasks) == 0 {
-		return kernel.Task{}, false, err
-	}
-	return tasks[0], true, nil
-}
-
-// ImageReadAt is when a pass last read key as the desired key of project's
-// image, zero when none did.
-func (s *workflowStore) ImageReadAt(ctx context.Context, project, image, key string) (time.Time, error) {
-	var at sql.NullTime
-	err := s.db.QueryRowContext(ctx, `SELECT read_at FROM image_builds WHERE project = $1 AND image = $2 AND key = $3`, project, image, key).Scan(&at)
-	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, nil
-	}
-	return at.Time, err
-}
-
-// SetTaskImageName sets the project image task id runs on, by name.
-func (s *workflowStore) SetTaskImageName(ctx context.Context, id, image string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET image = $2 WHERE id = $1`, id, image)
-	return OneRow(res, err, "task "+id)
-}
 
 // ImageRepository is where the store holds project's image.
 func ImageRepository(project, image string) string { return "sf/sandbox-" + project + "." + image }

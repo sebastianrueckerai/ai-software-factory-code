@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // AuthorStanding is the issue author's standing: telemetry for an
@@ -3072,3 +3073,793 @@ func (s *storeBase) OverHoldCall(ctx context.Context, taskID string, since time.
 
 // SourceFaceSQL writes face $2 with its moments $4 on card $1 of source $3.
 const SourceFaceSQL = `UPDATE tasks SET objective = $2, moments = $4::jsonb WHERE id = $1 AND source = $3`
+
+// EnsureChatTask is project name's chat task for the month of at, filed
+// running with budget the first time: a later call that month raises the
+// task's budget to budget when the policy's rose, and never lowers it, so
+// a fund above the policy stays. An earlier month's task still running
+// closes (finished now) as its month ended, so the settlement pass
+// settles it and the gateway takes no more of its calls. The projects
+// row's created_at is the registration's start.
+func (s *storeBase) EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error) {
+	var registered time.Time
+	if err := s.db.QueryRowContext(ctx, `SELECT created_at FROM projects WHERE name = $1`, name).Scan(&registered); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return kernel.Task{}, err
+	}
+	t := kernel.Task{ID: ChatTaskID(name, registered, at), Kind: kernel.KindChat, Status: "running", BudgetEUR: budget, Repository: repository,
+		RequiredCapabilities: []string{policy.ClassChat},
+		Objective:            "the project agent's chat of " + name + " in " + at.UTC().Format("2006-01"), Source: kernel.SourceChat}
+	if err := s.InsertTask(ctx, t, `ON CONFLICT (id) DO UPDATE SET budget_eur = EXCLUDED.budget_eur WHERE tasks.budget_eur < EXCLUDED.budget_eur`); err != nil {
+		return kernel.Task{}, err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET status = 'closed', finished_at = now(), closing_reason = 'its month ended'
+		WHERE kind = $1 AND repository = $2 AND id <> $3 AND status = 'running'`, kernel.KindChat, repository, t.ID); err != nil {
+		return kernel.Task{}, err
+	}
+	got, ok, err := s.Task(ctx, t.ID)
+	if err == nil && !ok {
+		err = fmt.Errorf("chat task %s not found after its insert", t.ID)
+	}
+	return got, err
+}
+
+// ProjectMonthSpend is repository's spend over the ledger in the UTC month
+// of at, as the gateway's project headroom counts it.
+func (s *storeBase) ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (kernel.ProjectSpend, error) {
+	var p kernel.ProjectSpend
+	r := policy.CapReset{Cap: policy.CapProject, Repository: repository}
+	counted := policy.CountedSQL(policy.CapProject, "$1", "$2::timestamptz", "t.finished_at")
+	err := s.db.QueryRowContext(ctx, `SELECT s.eur, s.chat, s.whole,
+		EXISTS (SELECT 1 FROM audit a JOIN tasks r ON r.id = a.task_id
+			WHERE a.decision = $4 AND r.repository = $1 AND a.ts >= `+policy.CapCountStartSQL(policy.CapProject, "$1", "$2::timestamptz")+`),
+		COALESCE(n.id, 0), COALESCE(n.at, 'epoch'), COALESCE(n.login, ''), COALESCE(n.before_eur, 0)
+		FROM (SELECT COALESCE(sum(l.eur) FILTER (WHERE `+counted+`), 0)::float8 AS eur,
+				COALESCE(sum(l.eur) FILTER (WHERE t.kind = $3 AND `+counted+`), 0)::float8 AS chat,
+				COALESCE(sum(l.eur), 0)::float8 AS whole
+			FROM ledger l JOIN tasks t ON t.id = l.task_id
+			WHERE t.repository = $1 AND l.day >= date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date
+			AND l.day < (date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC') + interval '1 month')::date) s
+		LEFT JOIN LATERAL (`+policy.NewestResetSQL(policy.CapProject, "$1", "$2::timestamptz")+`) n ON true`,
+		repository, at, kernel.KindChat, policy.RefusedProjectCap).Scan(&p.EUR, &p.ChatEUR, &p.AllEUR, &p.Hit, &r.ID, &r.At, &r.Login, &r.BeforeEUR)
+	if err != nil {
+		return kernel.ProjectSpend{}, err
+	}
+	if r.ID != 0 {
+		p.Reset = &r
+	}
+	return p, nil
+}
+
+// TaskSpendSince is task id's ledger spend booked at or after since.
+func (s *storeBase) TaskSpendSince(ctx context.Context, id string, since time.Time) (float64, error) {
+	var eur float64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(sum(eur), 0)::float8 FROM ledger WHERE task_id = $1 AND created_at >= $2`,
+		id, since).Scan(&eur)
+	return eur, err
+}
+
+// OpenCase inserts c unless an open or at_human case with the same
+// task, kind and state key exists; then it returns that case and false,
+// and changes nothing on it. The case opens open, owned by rung 0 and due
+// at c.NextWakeAt; any other status is refused, for only the door
+// (ToHuman) moves a case to the human.
+func (s *storeBase) OpenCase(ctx context.Context, c cases.Case) (cases.Case, bool, error) {
+	return openCase(ctx, s.db, c)
+}
+
+// AppendCaseStep inserts step st of its case and answers its id. StartedAt
+// is the store's now; an empty Outcome is in_progress; a nil DueAt bounds
+// nothing.
+func (s *storeBase) AppendCaseStep(ctx context.Context, st cases.CaseStep) (int64, error) {
+	return appendCaseStep(ctx, s.db, st)
+}
+
+// EndCaseStep ends in-progress step st.ID with st.Outcome and what the
+// step found, did, decided and cost; a nil st.Read keeps the list the step
+// began with. ErrNotFound when no such step is in progress, as after its
+// case ended.
+func (s *storeBase) EndCaseStep(ctx context.Context, st cases.CaseStep) error {
+	if st.Outcome == cases.StepInProgress {
+		return errors.New("EndCaseStep ends a step as resolved, handed_up or withdrawn, not in_progress")
+	}
+	did, err := toJSON(kernel.NonNil(st.Did))
+	if err != nil {
+		return err
+	}
+	var read any
+	if st.Read != nil {
+		if read, err = toJSON(st.Read); err != nil {
+			return err
+		}
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE case_steps SET outcome = $2, found = $3, did = $4::jsonb, decision = $5, grounds = $6, cost_eur = $7, read = COALESCE($9::jsonb, read), ended_at = now()
+		 WHERE id = $1 AND outcome = $8`,
+		st.ID, st.Outcome, st.Found, did, st.Decision, st.Grounds, st.CostEUR, cases.StepInProgress, read)
+	return OneRow(res, err, fmt.Sprintf("case step %d in progress", st.ID))
+}
+
+// AddRungCost adds eur to the cost of case caseID's newest step of rung, the
+// turn's spend once the turn that ended it is over.
+func (s *storeBase) AddRungCost(ctx context.Context, caseID int64, rung int, eur float64) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE case_steps SET cost_eur = cost_eur + $3
+		WHERE id = (SELECT max(id) FROM case_steps WHERE case_id = $1 AND rung = $2)`, caseID, rung, eur)
+	return OneRow(res, err, fmt.Sprintf("a step of rung %d on case %d", rung, caseID))
+}
+
+// ToHuman moves live case id to the human, the one writer of at_human:
+// owned by rung 3 with no wake, once doorRefusal passes it. A case at the
+// human already stays as it is. ErrNotFound when the case is not live.
+func (s *storeBase) ToHuman(ctx context.Context, id int64) error {
+	return toHuman(ctx, s.db, id)
+}
+
+func (s *storeBase) SetCaseFact(ctx context.Context, id int64, key, value string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE cases SET facts = CASE WHEN $3::text = '' THEN facts - $2::text
+		ELSE jsonb_set(facts, ARRAY[$2::text], to_jsonb($3::text)) END WHERE id = $1 AND `+cases.CaseLive, id, key, value)
+	return OneRow(res, err, fmt.Sprintf("live case %d", id))
+}
+
+func (s *storeBase) SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error {
+	b, err := json.Marshal(facts)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE cases SET facts = facts || $2::jsonb WHERE id = $1 AND `+cases.CaseLive, id, string(b))
+	return OneRow(res, err, fmt.Sprintf("live case %d", id))
+}
+
+func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int, st cases.CaseStep) (int64, bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback()
+	var locked string
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE id = $1 FOR NO KEY UPDATE`, taskID).Scan(&locked); err != nil {
+		return 0, false, err
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM case_steps s JOIN cases c ON c.id = s.case_id WHERE c.task_id = $1 AND s.rung = 1`, taskID).Scan(&n); err != nil {
+		return 0, false, err
+	}
+	if n >= limit {
+		return 0, true, nil
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = '{}', next_wake_at = $3 WHERE id = $1 AND `+cases.CaseLive, st.CaseID, st.Rung, st.DueAt)
+	if err := OneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
+		return 0, false, err
+	}
+	id, err := appendCaseStep(ctx, tx, st)
+	if err != nil {
+		return 0, false, err
+	}
+	return id, false, tx.Commit()
+}
+
+// StartRungStep appends st, the in-progress step of a rung that works on its
+// case until st.DueAt, in one transaction with the case's owner and wake: an
+// open case's owner is that rung with its wake at the due, so no step holds
+// an open case the case-wake pass would not wake; a case at the human stays
+// owned by rung 3 with no wake, its answer its end, and the due bounds the
+// step alone (ExpireSteps). ErrNotFound when the case is not live.
+func (s *storeBase) StartRungStep(ctx context.Context, st cases.CaseStep) (int64, error) {
+	var id int64
+	err := s.commitRows(ctx, func(tx *sql.Tx) ([]kernel.Event, error) {
+		res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = CASE WHEN status = $4 THEN $2 ELSE owner_rung END,
+			wake_on = CASE WHEN status = $4 THEN '{}' ELSE wake_on END, next_wake_at = CASE WHEN status = $4 THEN $3 ELSE next_wake_at END
+			WHERE id = $1 AND `+cases.CaseLive, st.CaseID, st.Rung, st.DueAt, cases.CaseOpen)
+		if err := OneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
+			return nil, err
+		}
+		id, err = appendCaseStep(ctx, tx, st)
+		return nil, err
+	})
+	return id, err
+}
+
+// PendingCaseSignals lists the case signals pending since before at, the
+// oldest first, at most limit, with their cards' status and kind.
+func (s *storeBase) PendingCaseSignals(ctx context.Context, at time.Time, limit int) ([]PendingSignal, error) {
+	return queryAll(ctx, s.db, `SELECT p.case_id, p.task_id, p.signal, p.payload, p.tries, t.status, t.kind
+		FROM case_signals p JOIN tasks t ON t.id = p.task_id WHERE p.pending_since < $1 ORDER BY p.pending_since, p.case_id LIMIT $2`,
+		[]any{at, limit}, func(row rowScanner) (p PendingSignal, err error) {
+			var payload []byte
+			if err := row.Scan(&p.CaseID, &p.TaskID, &p.Name, &payload, &p.Tries, &p.Status, &p.Kind); err != nil {
+				return p, err
+			}
+			return p, json.Unmarshal(payload, &p.Signal)
+		})
+}
+
+// SettleCaseSignal ends case caseID's pending signal name when done, and
+// else counts a failed send of it. No such row is no error.
+func (s *storeBase) SettleCaseSignal(ctx context.Context, caseID int64, name string, done bool) error {
+	q := `UPDATE case_signals SET tries = tries + 1 WHERE case_id = $1 AND signal = $2`
+	if done {
+		q = `DELETE FROM case_signals WHERE case_id = $1 AND signal = $2`
+	}
+	_, err := s.db.ExecContext(ctx, q, caseID, name)
+	return err
+}
+
+// SetCaseWake sets who owns the next move on live case id, the events that
+// end its wait, and when the case-wake pass wakes it if none does; a nil at clears
+// the wake. ErrNotFound when the case is not live.
+func (s *storeBase) SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = $3, next_wake_at = $4 WHERE id = $1 AND `+cases.CaseLive,
+		id, rung, kernel.NonNil(on), at)
+	return OneRow(res, err, fmt.Sprintf("live case %d", id))
+}
+
+// DueCases are the live cases whose wake is at or before now, the oldest
+// wake first, at most limit.
+func (s *storeBase) DueCases(ctx context.Context, now time.Time, limit int) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE `+cases.CaseLive+` AND next_wake_at <= $1 ORDER BY next_wake_at, id LIMIT $2`, now, limit)
+}
+
+// ExpireSteps hands up every in-progress step whose due_at is before now,
+// its Found naming the bound its rung did not answer within after what it
+// found before, or what its rung took since, and answers them, oldest
+// first.
+func (s *storeBase) ExpireSteps(ctx context.Context, now time.Time) ([]cases.CaseStep, error) {
+	// the constant outcome lets the partial index case_steps_due serve
+	rows, err := s.db.QueryContext(ctx, `SELECT s.id, s.rung, s.started_at, s.due_at, s.found,
+		COALESCE((SELECT r.decision FROM case_steps r WHERE r.case_id = s.case_id AND r.rung = s.rung AND r.id > s.id AND r.outcome = '`+cases.StepResolved+`'
+			ORDER BY r.id DESC LIMIT 1), '')
+		FROM case_steps s WHERE s.outcome = '`+cases.StepInProgress+`' AND s.due_at < $1`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	var found []string
+	for rows.Next() {
+		var id int64
+		var rung int
+		var started, due time.Time
+		var before, took string
+		if err := rows.Scan(&id, &rung, &started, &due, &before, &took); err != nil {
+			return nil, err
+		}
+		ids, found = append(ids, id), append(found, stepExpired(before, rung, took, started, due))
+	}
+	if err := rows.Err(); err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	// a step its rung ended since the read keeps its own end
+	return s.caseSteps(ctx,
+		`WITH ended AS (
+		     UPDATE case_steps c SET outcome = $3, found = e.found, ended_at = now()
+		     FROM unnest($1::bigint[], $2::text[]) AS e(id, found)
+		     WHERE c.id = e.id AND c.outcome = $4
+		     RETURNING c.*
+		 )
+		 SELECT `+caseStepColumns+` FROM ended ORDER BY id`, ids, found, cases.StepHandedUp, cases.StepInProgress)
+}
+
+// ResolveCase ends live case id by r, withdrawn when r withdraws it,
+// else resolved, its in-progress steps with it, and in the same
+// transaction writes draw d for the case's card and appends step st (nil
+// for none). A case the webhook's copy of r's answer comment
+// (r.Args["comment"]) resolved first as a plain answer is resolved again
+// by r. A step st that names an in-progress step (ID set) is that step
+// ended with st's content, not a second step. sig, nil for none, is the
+// case_resolved the card's run is told, pending until a send delivers it.
+// A case that ended otherwise is ErrCaseEnded, no case ErrNotFound.
+func (s *storeBase) ResolveCase(ctx context.Context, id int64, r cases.CaseResolution, d *CaseDraw, st *cases.CaseStep, sig *activityio.TaskSignal) error {
+	comment, _ := sessionfacts.ToInt(r.Args["comment"])
+	status, outcome := cases.CaseResolved, cases.StepResolved
+	if r.Action == cases.ActWithdraw {
+		status, outcome = cases.CaseWithdrawn, cases.StepWithdrawn
+	}
+	return s.commitRows(ctx, func(tx *sql.Tx) ([]kernel.Event, error) {
+		taskID, err := endCase(ctx, tx, id, status, outcome, r, int64(comment))
+		if errors.Is(err, kernel.ErrNotFound) {
+			c, cerr := scanCase(tx.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = $1`, id))
+			if errors.Is(cerr, sql.ErrNoRows) {
+				return nil, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
+			}
+			if cerr != nil {
+				return nil, cerr
+			}
+			return nil, ErrCaseEnded{Case: c}
+		}
+		if err != nil {
+			return nil, err
+		}
+		var rows []kernel.Event
+		if d != nil {
+			if rows, err = s.drawCase(ctx, tx, taskID, *d); err != nil {
+				return nil, err
+			}
+		}
+		if sig != nil {
+			if err := pendCaseSignal(ctx, tx, id, taskID, stepnames.SignalCaseResolved, *sig); err != nil {
+				return nil, err
+			}
+		}
+		if st != nil {
+			step := *st
+			step.CaseID = id
+			if step.ID != 0 {
+				if err := endOwnStep(ctx, tx, step); err != nil {
+					return nil, err
+				}
+			} else if _, err := appendCaseStep(ctx, tx, step); err != nil {
+				return nil, err
+			}
+		}
+		return rows, nil
+	})
+}
+
+// drawCase writes d for card taskID inside tx once its rung's bounds fit
+// it (drawFits), the raise first, and answers the rows it wrote: a row its
+// identity dropped (ID 0) is no row to publish.
+func (s *storeBase) drawCase(ctx context.Context, tx *sql.Tx, taskID string, d CaseDraw) ([]kernel.Event, error) {
+	if err := s.drawFits(ctx, tx, taskID, d); err != nil {
+		return nil, err
+	}
+	ceiling, extend, fund := d.rows()
+	var rows []kernel.Event
+	wrote := func(stored kernel.Event) {
+		if stored.ID != 0 {
+			rows = append(rows, stored)
+		}
+	}
+	if d.Raise != 0 {
+		stored, err := s.raiseCeiling(ctx, tx, taskID, d.Raise, d.PolicyCeiling, ceiling)
+		if err != nil {
+			return nil, err
+		}
+		wrote(stored)
+	}
+	if !d.Extend.IsZero() {
+		_, _, stored, err := s.extendCard(ctx, tx, taskID, d.Extend, d.RunGrants, extend)
+		if err != nil {
+			return nil, err
+		}
+		wrote(stored)
+	}
+	if d.FundEUR > 0 {
+		_, _, stored, err := s.fundCard(ctx, tx, taskID, d.FundEUR, d.PolicyCeiling, fund)
+		if err != nil {
+			return nil, err
+		}
+		wrote(stored)
+	}
+	return rows, nil
+}
+
+// WithdrawCase ends live case id as withdrawn by the factory for reason,
+// and its in-progress steps with it; ErrNotFound when the case is not
+// live.
+func (s *storeBase) WithdrawCase(ctx context.Context, id int64, reason string) error {
+	return withdrawCase(ctx, s.db, id, reason)
+}
+
+// CaseByID is case id; ErrNotFound when there is none.
+func (s *storeBase) CaseByID(ctx context.Context, id int64) (cases.Case, error) {
+	c, err := scanCase(s.db.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = $1`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return cases.Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
+	}
+	return c, err
+}
+
+// OpenCasesOf are the open and at_human cases of task taskID, oldest
+// first.
+func (s *storeBase) OpenCasesOf(ctx context.Context, taskID string) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND `+cases.CaseLive+` ORDER BY id`, taskID)
+}
+
+// CasesOf are every case of task taskID, oldest first.
+func (s *storeBase) CasesOf(ctx context.Context, taskID string) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 ORDER BY id`, taskID)
+}
+
+// OpenCasesIn are the open and at_human cases of repository, oldest
+// first.
+func (s *storeBase) OpenCasesIn(ctx context.Context, repository string) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND `+cases.CaseLive+` ORDER BY id`, repository)
+}
+
+// OpenCasesOfKinds are the open and at_human cases of kinds in every
+// repository whose card has not ended, oldest first.
+func (s *storeBase) OpenCasesOfKinds(ctx context.Context, kinds ...casekinds.CaseKind) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases c WHERE `+cases.CaseLive+` AND kind = ANY($1::text[])
+		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = c.task_id AND t.status = ANY($2)) ORDER BY id`, kindNames(kinds), cases.FinalStatuses)
+}
+
+// QueryCases are the cases rows query selects, its columns CasesColumns.
+func (s *storeBase) QueryCases(ctx context.Context, query string, args ...any) ([]cases.Case, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []cases.Case
+	for rows.Next() {
+		c, err := scanCase(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// CaseSteps are the steps of case caseID, oldest first.
+func (s *storeBase) CaseSteps(ctx context.Context, caseID int64) ([]cases.CaseStep, error) {
+	return s.caseSteps(ctx, `SELECT `+caseStepColumns+` FROM case_steps WHERE case_id = $1 ORDER BY id`, caseID)
+}
+
+func (s *storeBase) caseSteps(ctx context.Context, query string, args ...any) ([]cases.CaseStep, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []cases.CaseStep
+	for rows.Next() {
+		var st cases.CaseStep
+		var read, did []byte
+		if err := rows.Scan(&st.ID, &st.CaseID, &st.Rung, &st.Actor, &st.StartedAt, &st.EndedAt, &read, &st.Found, &did,
+			&st.Decision, &st.Grounds, &st.CostEUR, &st.Outcome, &st.DueAt, &st.CommentID); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(read, &st.Read); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(did, &st.Did); err != nil {
+			return nil, err
+		}
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+// casesFromEvent writes, inside the transaction tx that inserted event e,
+// what e does to its card's cases: an ask opens a case or appends a step
+// to it, an answer resolves the case it names or else the card's newest
+// live ask, a withdrawal withdraws it, a plan answer resolves its
+// question's case, a merge request opens its merge case, and a plan's
+// close ends its held ask.
+func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Event) error {
+	if e.TaskID == "" {
+		return nil
+	}
+	switch e.Kind {
+	case kernel.EventQuestionAsked:
+		_, err := askCase(ctx, tx, e)
+		return err
+	case kernel.EventQuestionAnswered, kernel.EventSessionGranted:
+		// a grant is the console's answer at a session cap, as
+		// question_answered is the webhook's: one row per answer comment.
+		// Act's row names the case it resolved itself.
+		comment, _ := sessionfacts.ToInt(e.Detail["comment"])
+		id, named := sessionfacts.ToInt(e.Detail["case_id"])
+		if named {
+			if mine, err := taskCase(ctx, tx, id, e.TaskID); !mine {
+				return err
+			}
+		} else {
+			ask, err := answeredAsk(ctx, tx, e.TaskID, int64(comment))
+			if ask == 0 {
+				return err
+			}
+			id = int(ask)
+		}
+		answer, _ := e.Detail["answer"].(string)
+		action, _ := e.Detail["action"].(string)
+		// a reply alone starts none: a question_answered row that names
+		// no action is the webhook's copy of a comment on the card's
+		// issue, so it ends no live ask of a reply-alone kind. The event
+		// stands as the recorded comment; a grant is itself the action
+		// and refuses nothing.
+		if e.Kind == kernel.EventQuestionAnswered && action == "" {
+			alone, err := replyAloneAsk(ctx, tx, int64(id))
+			if err != nil || alone {
+				return err
+			}
+		}
+		return caseEnded(resolveCase(ctx, tx, int64(id), cases.CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cmp.Or(action, CaseAnswer),
+			Args: map[string]any{"answer": answer, "comment": comment}}))
+	case kernel.EventQuestionWithdrawn:
+		// a row that names its case withdraws that one, a monitor's beside
+		// the card's own ask, else the card's newest ask
+		reason, _ := e.Detail["reason"].(string)
+		if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); id != 0 {
+			if mine, err := taskCase(ctx, tx, id, e.TaskID); !mine {
+				return err
+			}
+			return caseEnded(withdrawCase(ctx, tx, int64(id), reason))
+		}
+		c, err := newestAskCase(ctx, tx, e.TaskID)
+		if c.ID == 0 {
+			return err
+		}
+		return caseEnded(withdrawCase(ctx, tx, c.ID, reason))
+	case kernel.EventPlanQuestionAnswered:
+		return resolvePlanCase(ctx, tx, e)
+	case kernel.EventPlanClosed:
+		return endHoldCase(ctx, tx, e)
+	case kernel.EventApprovalRequested:
+		id, _ := sessionfacts.ToInt(e.Detail["approval"])
+		_, err := openRequestCase(ctx, tx, int64(id))
+		return err
+	}
+	return nil
+}
+
+// NewestAskCase is task taskID's newest live case an answer on the card
+// ends, the zero Case for none (newestAskCase): the one read the trips,
+// Act and the console find a card's live ask by.
+func (s *storeBase) NewestAskCase(ctx context.Context, taskID string) (cases.Case, error) {
+	return newestAskCase(ctx, s.db, taskID)
+}
+
+// ReconcileCases ends repository's live cases the events writer cannot
+// reach, and opens a case for each pending merge request it missed. The heal pass runs
+// it once a minute.
+func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (CaseHealReport, error) {
+	var r CaseHealReport
+	// a card's end denies its pending merge request: one the end missed
+	// would wait on a card no page asks for
+	denied, err := s.db.ExecContext(ctx, `UPDATE approval_requests a SET status = 'denied', decided_by = $3, decided_at = now(),
+		decision_note = 'the card ended ' || t.status FROM tasks t
+		WHERE t.id = a.task_id AND t.repository = $1 AND a.kind = $2 AND a.status = 'pending' AND t.status IN ('done', 'failed', 'closed')`,
+		repository, kernel.ApprovalMerge, kernel.FactoryDecider)
+	if err != nil {
+		return r, err
+	}
+	n, err := denied.RowsAffected()
+	if err != nil {
+		return r, err
+	}
+	r.Denied = int(n)
+	// first, so a decided merge on an ended card reads as decided
+	if r.Resolved, r.Withdrawn, err = s.endDecidedMergeCases(ctx, repository); err != nil {
+		return r, err
+	}
+	// a monitor flag's case on an ended card asks its issue closed: the
+	// monitor withdraws it once the issue closes or the flag no longer holds.
+	// A plan at rest owns its wait on a failed card: its close check ends
+	// that case (ownFailedCard). A closed plan's ask to close it stands on
+	// its closed card: the plan's close ends it
+	ended, err := s.withdrawCases(ctx, false, `SELECT c.id, 'card ended ' || t.status FROM cases c JOIN tasks t ON t.id = c.task_id
+		WHERE c.repository = $1 AND c.status IN `+cases.CaseLiveStatuses+` AND t.status IN ('done', 'failed', 'closed') AND c.kind NOT IN ($2, $3, $6)
+		AND NOT (c.kind = $4 AND t.track = $5)`,
+		repository, casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, casekinds.CaseDependencyFailed, policy.TrackPlan, casekinds.CasePlanHeld)
+	if err != nil {
+		return r, err
+	}
+	replaced, err := s.withdrawCases(ctx, false, `SELECT c.id, 'plan revision ' || p.revision || ' replaced it'
+		FROM cases c JOIN LATERAL (SELECT max(revision) AS revision FROM plan_revisions WHERE task_id = c.task_id) p ON true
+		WHERE c.repository = $1 AND c.status IN `+cases.CaseLiveStatuses+` AND c.kind IN ($2, $3) AND (c.facts->>'revision')::int < p.revision`,
+		repository, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation)
+	if err != nil {
+		return r, err
+	}
+	r.Withdrawn += ended + replaced
+	// a merge waits while its card is in review, a plan question is asked
+	// while its planner runs and a monitor flag's case sits beside the
+	// card's run: each has its own end. A trip opens its
+	// case while the card still runs and moves the card only with its
+	// face, so a case goes once it has its face (at the human with its
+	// comment, or with none on a card with no issue) or once it sat past
+	// the ten minutes a face takes at most, unless a rung below the human
+	// owns it with a wake on a card a run still holds: the case-wake pass
+	// faces it at the wake, and a face that fails keeps the wake for the
+	// next pass. A rung 2 step that waits on the model provider holds its
+	// case with no wake (WaitCaseStep), and the outage pass gives it back,
+	// so its case stays while a run holds the card. The run ends the case of a wait it leaves. A merged card
+	// takes no face, so its case goes as any other
+	if r.Moved, err = s.withdrawCases(ctx, true, `SELECT c.id, 'the card moved on to ' || t.status FROM cases c JOIN tasks t ON t.id = c.task_id
+		WHERE c.repository = $1 AND c.status IN `+cases.CaseLiveStatuses+` AND c.kind NOT IN ($2, $3, $4, $6, $7)
+		AND t.status IN ('running', 'in-review', 'queued', 'waiting-deps', 'waiting-image', 'merged')
+		AND NOT (c.owner_rung < 3 AND c.next_wake_at IS NOT NULL AND t.status <> 'merged')
+		AND NOT (t.status <> 'merged' AND EXISTS (SELECT 1 FROM case_steps s WHERE s.case_id = c.id AND s.outcome = $8 AND s.waiting_since IS NOT NULL))
+		AND (c.status = $5 AND (case_face_comment(c.id) <> 0 OR t.issue_number = 0) OR c.opened_at < now() - interval '10 minutes')`,
+		repository, casekinds.CaseMergeApproval, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation, cases.CaseAtHuman, casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, cases.StepInProgress); err != nil {
+		return r, err
+	}
+	r.Opened, err = s.openMissedMerges(ctx, repository)
+	return r, err
+}
+
+// endDecidedMergeCases ends repository's live merge cases whose request
+// is no longer pending by its decision, and counts how they ended.
+func (s *storeBase) endDecidedMergeCases(ctx context.Context, repository string) (resolved, withdrawn int, err error) {
+	type decision struct {
+		id               int64
+		kind             casekinds.CaseKind
+		status, by, note string
+	}
+	ds, err := queryAll(ctx, s.db, `SELECT c.id, c.kind, a.status, a.decided_by, a.decision_note
+		FROM cases c JOIN approval_requests a ON a.id = (c.facts->>'approval')::bigint
+		WHERE c.repository = $1 AND c.kind IN ($2, $3) AND c.status IN `+cases.CaseLiveStatuses+` AND a.status <> 'pending'`,
+		[]any{repository, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria}, func(row rowScanner) (d decision, err error) {
+			return d, row.Scan(&d.id, &d.kind, &d.status, &d.by, &d.note)
+		})
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, d := range ds {
+		ended, err := s.endDecidedCase(ctx, d.id, d.kind, d.status, d.by, d.note)
+		switch {
+		case errors.Is(err, kernel.ErrNotFound), ended == "":
+		case err != nil:
+			return resolved, withdrawn, err
+		case ended == cases.CaseWithdrawn:
+			withdrawn++
+		default:
+			resolved++
+		}
+	}
+	return resolved, withdrawn, nil
+}
+
+// endDecidedCase ends case id by its request's decision under the lock Act
+// holds while it answers the case. A case Act is answering is Act's to end:
+// the heal skips it ("") and the next pass takes it.
+func (s *storeBase) endDecidedCase(ctx context.Context, id int64, kind casekinds.CaseKind, status, by, note string) (string, error) {
+	if s.TryLockCase != nil {
+		unlock, ok := s.TryLockCase(id)
+		if !ok {
+			return "", nil
+		}
+		defer unlock()
+	}
+	return decideRequestCase(ctx, s.db, id, kind, status, by, note)
+}
+
+// withdrawCases withdraws each live case query answers, for the reason
+// it answers beside the case's id, and counts the cases it withdrew. With
+// recorded, a case at the human is withdrawn by the question_withdrawn row
+// that records the close, which the events writer ends it by.
+func (s *storeBase) withdrawCases(ctx context.Context, recorded bool, query string, args ...any) (int, error) {
+	type withdrawal struct {
+		id     int64
+		reason string
+	}
+	ws, err := queryAll(ctx, s.db, query, args, func(row rowScanner) (w withdrawal, err error) {
+		return w, row.Scan(&w.id, &w.reason)
+	})
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, w := range ws {
+		end := func() error { return withdrawCase(ctx, s.db, w.id, w.reason) }
+		if recorded {
+			end = func() error { return s.withdrawRecorded(ctx, w.id, w.reason) }
+		}
+		switch err := end(); {
+		case errors.Is(err, kernel.ErrNotFound):
+		case err != nil:
+			return n, err
+		default:
+			n++
+		}
+	}
+	return n, nil
+}
+
+// withdrawRecorded withdraws live case id for reason: by the
+// question_withdrawn row that records the close when the case is at the
+// human, else with no row, for no human was asked.
+func (s *storeBase) withdrawRecorded(ctx context.Context, id int64, reason string) error {
+	c, err := s.CaseByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c.Status != cases.CaseAtHuman {
+		return withdrawCase(ctx, s.db, id, reason)
+	}
+	t, ok, err := s.Task(ctx, c.TaskID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("case %d: no task %s: %w", id, c.TaskID, kernel.ErrNotFound)
+	}
+	_, err = s.Record(ctx, kernel.Event{Repository: c.Repository, TaskID: c.TaskID, IssueNumber: t.IssueNumber, Kind: kernel.EventQuestionWithdrawn,
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: cases.WithdrawnRow(c, reason, nil)})
+	return err
+}
+
+// openMissedMerges opens the merge case of each of repository's pending
+// merge requests whose card has no live merge case, a request older than
+// the cases table among them, and counts the cases it opened. A request
+// younger than a minute is left to its approval_requested row, written
+// after it; a request whose case a confirmation resolved stays pending until
+// the criteria pass and is left as it is; an ended card's is denied before
+// this runs.
+func (s *storeBase) openMissedMerges(ctx context.Context, repository string) (int, error) {
+	ids, err := queryAll(ctx, s.db, `SELECT a.id FROM approval_requests a JOIN tasks t ON t.id = a.task_id
+		WHERE t.repository = $1 AND a.kind IN ($2, $3, $4) AND a.status = 'pending' AND a.created_at < now() - interval '1 minute'
+		AND (a.kind <> $2 OR t.status NOT IN ('done', 'failed', 'closed'))
+		AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.task_id = a.task_id AND c.kind IN ($5, $6) AND (c.status IN `+cases.CaseLiveStatuses+` OR c.status = $7 AND c.resolution->>'action' = $8)
+		    AND (c.facts->>'approval')::bigint = a.id)`,
+		[]any{repository, kernel.ApprovalMerge, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria, cases.CaseResolved, cases.ActConfirmCriteria}, func(row rowScanner) (id int64, err error) {
+			return id, row.Scan(&id)
+		})
+	if err != nil {
+		return 0, err
+	}
+	return openEach(ctx, s.db, ids, func(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
+		return openRequestCase(ctx, tx, id)
+	})
+}
+
+// MonitorEvents are the events of kinds past the monitor's cursor and past
+// after, oldest first, at most limit. The first read plants the cursor at
+// the newest event, so no history raises a flag.
+func (s *storeBase) MonitorEvents(ctx context.Context, after int64, kinds []string, limit int) ([]kernel.Event, error) {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO monitor_cursor (event_id) SELECT coalesce(max(id), 0) FROM events
+		ON CONFLICT DO NOTHING`); err != nil {
+		return nil, err
+	}
+	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events WHERE id > greatest($1, (SELECT event_id FROM monitor_cursor))
+		AND kind = ANY($2) ORDER BY id LIMIT $3`, after, kinds, limit)
+}
+
+// SetMonitorCursor moves the monitor's cursor to eventID, never back.
+func (s *storeBase) SetMonitorCursor(ctx context.Context, eventID int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE monitor_cursor SET event_id = greatest(event_id, $1)`, eventID)
+	return err
+}
+
+// FlaggedEnds are the ids of the ended cards that hold a live monitor
+// flag's case, distinct, and no chat card's: the sweep reads each, so a
+// flag whose condition cleared with no event left on the card — its
+// issue closed on the forge with no row — still withdraws.
+func (s *storeBase) FlaggedEnds(ctx context.Context) ([]string, error) {
+	return queryAll(ctx, s.db, `SELECT c.task_id FROM cases c JOIN tasks t ON t.id = c.task_id
+		WHERE c.kind = $1 AND c.status IN `+cases.CaseLiveStatuses+` AND t.status = ANY($2) AND t.kind <> $3
+		GROUP BY c.task_id ORDER BY c.task_id`,
+		[]any{casekinds.CaseMonitorFlag, cases.FinalStatuses, kernel.KindChat}, func(row rowScanner) (id string, err error) {
+			return id, row.Scan(&id)
+		})
+}
+
+// Notes is repository's scratchpad, empty before its first write.
+func (s *storeBase) Notes(ctx context.Context, repository string) (Notes, error) {
+	var n Notes
+	err := s.db.QueryRowContext(ctx, `SELECT content, updated_at, updated_by FROM chat_notes WHERE repository = $1`, repository).
+		Scan(&n.Content, &n.At, &n.By)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Notes{}, nil
+	}
+	return n, err
+}
+
+// PutNotes replaces repository's scratchpad with content as login, when
+// the scratchpad still hashes to base: false, and nothing written, when
+// another write came between.
+func (s *storeBase) PutNotes(ctx context.Context, repository, login, content, base string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	// the row first, so two first writes queue on its lock
+	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_notes (repository, content, updated_by) VALUES ($1, '', '')
+		ON CONFLICT (repository) DO NOTHING`, repository); err != nil {
+		return false, err
+	}
+	var current string
+	if err := tx.QueryRowContext(ctx, `SELECT content FROM chat_notes WHERE repository = $1 FOR UPDATE`, repository).Scan(&current); err != nil {
+		return false, err
+	}
+	if ContentHash(current) != base {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE chat_notes SET content = $2, updated_at = now(), updated_by = $3 WHERE repository = $1`,
+		repository, content, login); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}

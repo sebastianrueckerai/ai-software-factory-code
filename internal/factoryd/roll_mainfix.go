@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,40 +28,6 @@ const (
 	stallGrace = 5 * time.Minute
 )
 
-// rollStore is the roll part's store: its SQL on the base's pool.
-type rollStore struct{ *storeBase }
-
-// PauseQueue writes the project's pause; a pause that stands, a re-run's,
-// takes p's run and card and keeps its since. A plan's pause stands as it
-// is, and the answer is false: nothing was written.
-func (s *rollStore) PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO queue_pauses (project, run_id, sha, since, fix_task) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (project) DO UPDATE SET run_id = EXCLUDED.run_id, sha = EXCLUDED.sha, fix_task = EXCLUDED.fix_task
-		WHERE queue_pauses.plan = ''`,
-		p.Project, p.RunID, p.SHA, p.Since, p.FixTask)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n == 1, err
-}
-
-// PauseQueueForRevert pauses the project's queue for a plan's group revert.
-// It answers false when a pause stands, whatever its kind.
-func (s *rollStore) PauseQueueForRevert(ctx context.Context, p cases.QueuePause) (bool, error) {
-	reverts, err := json.Marshal(append([]string{}, p.Reverts...))
-	if err != nil {
-		return false, err
-	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO queue_pauses (project, run_id, sha, since, revert_task, plan, reverts) VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (project) DO NOTHING`, p.Project, p.RunID, p.SHA, p.Since, p.RevertTask, p.Plan, reverts)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n == 1, err
-}
-
 const queuePauseColumns = `project, run_id, sha, since, fix_task, revert_task, plan, reverts`
 
 type rowScanner interface{ Scan(dest ...any) error }
@@ -80,47 +45,6 @@ func scanQueuePause(row rowScanner) (cases.QueuePause, error) {
 		p.Reverts = nil
 	}
 	return p, nil
-}
-
-func (s *rollStore) QueuePause(ctx context.Context, project string) (cases.QueuePause, bool, error) {
-	p, err := scanQueuePause(s.db.QueryRowContext(ctx, `SELECT `+queuePauseColumns+` FROM queue_pauses WHERE project = $1`, project))
-	if errors.Is(err, sql.ErrNoRows) {
-		return cases.QueuePause{}, false, nil
-	}
-	return p, err == nil, err
-}
-
-// PlanQueuePauses are the pauses that name a plan, in project order.
-func (s *rollStore) PlanQueuePauses(ctx context.Context) ([]cases.QueuePause, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+queuePauseColumns+` FROM queue_pauses WHERE plan <> '' ORDER BY project`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []cases.QueuePause
-	for rows.Next() {
-		p, err := scanQueuePause(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-func (s *rollStore) SetQueuePauseRevert(ctx context.Context, project, taskID string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE queue_pauses SET revert_task = $2 WHERE project = $1`, project, taskID)
-	return err
-}
-
-func (s *rollStore) ClearQueuePause(ctx context.Context, project string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM queue_pauses WHERE project = $1`, project)
-	return err
-}
-
-func (s *rollStore) ClearRevertPause(ctx context.Context, project, revertTask string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM queue_pauses WHERE project = $1 AND revert_task = $2`, project, revertTask)
-	return err
 }
 
 // mainState reads main's newest push run: a red one pauses the queue, a
