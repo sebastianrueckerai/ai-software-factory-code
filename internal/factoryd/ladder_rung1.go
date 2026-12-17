@@ -33,8 +33,8 @@ import (
 // humanOnlyReasons are the reason kinds of a check-in's hand to the human
 // that no rung decides.
 var humanOnlyReasons = map[string]string{
-	CheckGoalConflict: "the check-in names a goal conflict",
-	CheckAccess:       "the card needs access the factory lacks",
+	sessionfacts.CheckGoalConflict: "the check-in names a goal conflict",
+	sessionfacts.CheckAccess:       "the card needs access the factory lacks",
 }
 
 // humanOnly says whether case c skips the rungs' decision, and why in

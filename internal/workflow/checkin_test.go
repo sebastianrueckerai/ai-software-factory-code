@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -20,7 +21,7 @@ import (
 func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 	stop := func(session string) activityio.SessionResult {
 		return activityio.SessionResult{Outcome: activityio.OutcomeCheckinHuman, SessionID: session,
-			CheckIn: &gateresults.CheckInOutcome{Decision: cases.RungHandUp, ReasonKind: factoryd.CheckGoalConflict,
+			CheckIn: &gateresults.CheckInOutcome{Decision: cases.RungHandUp, ReasonKind: sessionfacts.CheckGoalConflict,
 				Reason: "the objective contradicts the review"}}
 	}
 	// the first run stops and asks once
@@ -41,7 +42,7 @@ func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 		h.state = activityio.RunState{
 			Status:      "waiting-human",
 			Question:    "the objective contradicts the review",
-			CheckinMark: &activityio.CheckinStopMark{Kind: factoryd.CheckGoalConflict, Tip: "c1"},
+			CheckinMark: &activityio.CheckinStopMark{Kind: sessionfacts.CheckGoalConflict, Tip: "c1"},
 			PR:          gateresults.PullRequest{Number: 9}, Head: "c1"}
 		h.sessionResults = []activityio.SessionResult{stop("s1")}
 	})

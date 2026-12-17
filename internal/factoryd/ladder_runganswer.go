@@ -32,7 +32,7 @@ var answerReasonKinds = func() []string {
 	for _, k := range cases.CaseKinds() {
 		out = append(out, string(k))
 	}
-	return append(out, CheckGoalConflict, sessionfacts.CheckSpend, CheckAccess)
+	return append(out, sessionfacts.CheckGoalConflict, sessionfacts.CheckSpend, sessionfacts.CheckAccess)
 }()
 
 // answerDecisions are the decision enum's values: the actions Offered

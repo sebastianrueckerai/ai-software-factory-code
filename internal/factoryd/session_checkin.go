@@ -46,12 +46,6 @@ const (
 	CheckReplan = "replan"
 )
 
-// The reason kinds of a human ask: only a human can act.
-const (
-	CheckGoalConflict = "goal_conflict"
-	CheckAccess       = "access_factory_lacks"
-)
-
 // checkinFailedKind says kind is a check-in that failed.
 func checkinFailedKind(kind string) bool {
 	return kind == sessionfacts.CheckTimeCap || kind == sessionfacts.CheckCallCap || kind == sessionfacts.CheckUnreadable
@@ -365,7 +359,7 @@ func askDecisions(ask *gateresults.CheckInAsk) []string {
 // checkReasonKinds are the moments' closed reason-kind vocabulary: the
 // shapes of a stop only a human can act on. A hand_up names one of them,
 // and any other decision answers "", which the enum holds.
-var checkReasonKinds = []string{"", CheckGoalConflict, sessionfacts.CheckSpend, sessionfacts.CheckPolicyClass, CheckAccess}
+var checkReasonKinds = []string{"", sessionfacts.CheckGoalConflict, sessionfacts.CheckSpend, sessionfacts.CheckPolicyClass, sessionfacts.CheckAccess}
 
 // reasonKindMeanings say what each reason kind holds, as the code that
 // reads it acts on it: a goal conflict and missing access go to a human
@@ -373,10 +367,10 @@ var checkReasonKinds = []string{"", CheckGoalConflict, sessionfacts.CheckSpend, 
 // next session (checkinSpendKind), and a change of a guarded class opens
 // the policy-class case (CaseKindOf).
 var reasonKindMeanings = map[string]string{
-	CheckGoalConflict:             "the goal contradicts the plan.",
-	sessionfacts.CheckSpend:       "the next session costs more than the card may spend.",
-	sessionfacts.CheckPolicyClass: "the change touches a human-only path.",
-	CheckAccess:                   "the factory lacks needed access.",
+	sessionfacts.CheckGoalConflict: "the goal contradicts the plan.",
+	sessionfacts.CheckSpend:        "the next session costs more than the card may spend.",
+	sessionfacts.CheckPolicyClass:  "the change touches a human-only path.",
+	sessionfacts.CheckAccess:       "the factory lacks needed access.",
 }
 
 // checkVerdicts is the closed verdict vocabulary of a finding's verdict.
@@ -692,7 +686,7 @@ func (r *session) policyClassFault(ctx context.Context, tools podTools, a *check
 	if a.Decision != cases.RungHandUp || a.ReasonKind != sessionfacts.CheckPolicyClass {
 		return nil
 	}
-	other := textutil.AndList([]string{CheckGoalConflict, sessionfacts.CheckSpend, CheckAccess})
+	other := textutil.AndList([]string{sessionfacts.CheckGoalConflict, sessionfacts.CheckSpend, sessionfacts.CheckAccess})
 	out, _, err := tools.Tool(ctx, worker.EvidencePathsTool, nil)
 	if err != nil {
 		return fmt.Errorf("`reason_kind` %s could not be checked: %v. Name what else only a human can act on: %s, or answer another decision.", sessionfacts.CheckPolicyClass, err, other)
@@ -782,11 +776,11 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 	rec.CostEUR = end.CostEUR
 	switch end.Kind {
 	case convTimeCap:
-		out := stop(sessionfacts.CheckTimeCap, CheckinTimeCapStop(timeCap))
+		out := stop(sessionfacts.CheckTimeCap, sessionfacts.CheckinTimeCapStop(timeCap))
 		out.Cap = timeCap
 		return out
 	case convCallCap:
-		return stop(sessionfacts.CheckCallCap, checkinCapStop(checkinCallCapStop, fmt.Sprintf("%d calls", callsLeft)))
+		return stop(sessionfacts.CheckCallCap, sessionfacts.CheckinCapStop(checkinCallCapStop, fmt.Sprintf("%d calls", callsLeft)))
 	case convRefused:
 		rec.Decision = sessionfacts.CheckHandover
 		if at, frozen := ProviderLimitUntil(end.Err); frozen {

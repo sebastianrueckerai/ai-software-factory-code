@@ -77,19 +77,6 @@ const CheckinSpendAsk = "check-in: " + sessionfacts.CheckSpend + ": "
 // calls.
 const checkinCallCapStop = "check-in call cap reached"
 
-// checkinTimeCapStop is the reason a check-in gave no answer within its
-// time (limits.checkin_time): the card stops as at the call cap.
-const checkinTimeCapStop = "check-in time cap reached"
-
-// checkinCapStop is a cap stop's reason: stop, then the cap the check-in
-// ran with.
-func checkinCapStop(stop, cap string) string { return stop + " after " + cap }
-
-// CheckinTimeCapStop is the reason of a check-in stopped at its time cap.
-func CheckinTimeCapStop(timeCap time.Duration) string {
-	return checkinCapStop(checkinTimeCapStop, timeCap.String())
-}
-
 // stages takes a pushed commit, its pull request open, through the pinned
 // workflow's stages after the session: each stage's
 // findings go where its on_findings says; approval and merge end it.

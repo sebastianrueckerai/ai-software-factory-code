@@ -106,3 +106,22 @@ type CheckCall struct {
 	ResultBytes int           `json:"result_bytes"`
 	Duration    time.Duration `json:"duration"`
 }
+
+// The reason kinds of a human ask: only a human can act.
+const (
+	CheckGoalConflict = "goal_conflict"
+	CheckAccess       = "access_factory_lacks"
+)
+
+// checkinTimeCapStop is the reason a check-in gave no answer within its
+// time (limits.checkin_time): the card stops as at the call cap.
+const checkinTimeCapStop = "check-in time cap reached"
+
+// CheckinCapStop is a cap stop's reason: stop, then the cap the check-in
+// ran with.
+func CheckinCapStop(stop, cap string) string { return stop + " after " + cap }
+
+// CheckinTimeCapStop is the reason of a check-in stopped at its time cap.
+func CheckinTimeCapStop(timeCap time.Duration) string {
+	return CheckinCapStop(checkinTimeCapStop, timeCap.String())
+}

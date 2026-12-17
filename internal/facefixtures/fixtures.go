@@ -849,7 +849,7 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 	casekinds.CaseProjectCap: {"Costs: a per-model spend table", "Break the costs page's spend down by model, with a cap line per model.",
 		capWait(policy.RefusedProjectCap)},
 	casekinds.CaseCheckinHuman: {"Board export: keep the nightly snapshots in Postgres", "Write the board to a snapshot table every night. Keep 30 snapshots.",
-		checkin(factoryd.CheckGoalConflict, "the card's objective keeps the snapshots in Postgres, while the plan's spec keeps them off the cluster", 0)},
+		checkin(sessionfacts.CheckGoalConflict, "the card's objective keeps the snapshots in Postgres, while the plan's spec keeps them off the cluster", 0)},
 	casekinds.CaseCheckinShare: {"Chat: the thread list's unread dot", "Show a dot on a thread with rows the human has not read.",
 		func(_ *builder, t *kernel.Task, f *cases.CaseFacts) cases.TripInput {
 			// the spend's stop fires only before a push: no pull request, no head
@@ -859,7 +859,7 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 			return factoryd.CheckinReason(sessionfacts.CheckSpend, "the session spent 1.40 EUR of the card's 2.00 EUR in 9 minutes, most of it on reads of the vendored SDK", 0, nil, nil).Input()
 		}},
 	casekinds.CaseCheckinFailed: {"Intake: refuse an issue without a body", "An issue with no body files a card no agent can work. Refuse it with a comment.",
-		checkin(sessionfacts.CheckTimeCap, factoryd.CheckinTimeCapStop(2*time.Minute), 2*time.Minute)},
+		checkin(sessionfacts.CheckTimeCap, sessionfacts.CheckinTimeCapStop(2*time.Minute), 2*time.Minute)},
 	casekinds.CaseGateStop: {"Pulse: recompute on a card's status change", "The pulse recomputes only every ten minutes. Recompute it on each status change of a card, at most once a minute.",
 		gateStop(stepnames.ActivityModelReview, "the review keeps one finding the agent says main already fixes", "the limiter in pulse.go:88 holds the bound", cases.ActReverify)},
 	casekinds.CaseFindingsRepeated: {"Drawer: the Activity tab", "Show the card's gates and steps in the drawer's Activity tab.",
