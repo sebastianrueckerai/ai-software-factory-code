@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -69,14 +70,14 @@ type raises struct {
 }
 
 type raised struct {
-	holds   []factoryd.RunnerHold
+	holds   []chain.RunnerHold
 	started bool
 	at      time.Time
 }
 
 func (x *raises) hook(r *ciRig) {
-	r.before = append(r.before, func(s *factoryd.CISpawner) {
-		s.RaiseStarts(func(_ context.Context, h []factoryd.RunnerHold, started bool, at time.Time) error {
+	r.before = append(r.before, func(s *chain.CISpawner) {
+		s.RaiseStarts(func(_ context.Context, h []chain.RunnerHold, started bool, at time.Time) error {
 			x.mu.Lock()
 			defer x.mu.Unlock()
 			x.got = append(x.got, raised{h, started, at})
@@ -107,7 +108,7 @@ func TestAJobNoNodeHasRoomForIsRaised(t *testing.T) {
 			t.Fatalf("after 9 minutes: %+v", h)
 		}
 		r.poll()
-		want := []factoryd.RunnerHold{{Key: "no-room", Words: "no node has room for them", At: time.Date(2000, 1, 1, 0, 10, 0, 0, time.UTC),
+		want := []chain.RunnerHold{{Key: "no-room", Words: "no node has room for them", At: time.Date(2000, 1, 1, 0, 10, 0, 0, time.UTC),
 			Lines: []string{"job 1 (pr-untrusted) gets no runner pod: no node has 7Gi of ephemeral storage free beside the caches' 10Gi"}}}
 		if got := x.last(); fmtHolds(got.holds) != fmtHolds(want) || got.started || !got.at.Equal(time.Date(2000, 1, 1, 0, 10, 0, 0, time.UTC)) {
 			t.Fatalf("after 10 minutes: %+v, want %+v", got, want)

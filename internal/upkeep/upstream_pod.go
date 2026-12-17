@@ -24,6 +24,7 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -466,7 +467,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 	}
 	// the namespace comes before the token: a token with no live namespace is
 	// a run's leftover, which the sweep revokes at once
-	if err := factoryd.CreateFactorydNamespace(ctx, u.Kube, u.Namespace, ns, labels); err != nil {
+	if err := chain.CreateFactorydNamespace(ctx, u.Kube, u.Namespace, ns, labels); err != nil {
 		return "", err
 	}
 	minted := false
@@ -498,7 +499,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		minted = true
 		data["user"], data["password"] = l.user, token
 	}
-	steps := []factoryd.CISetupStep{
+	steps := []chain.CISetupStep{
 		{Name: "egress policy", Do: func() error {
 			return u.Kube.CreateCiliumNetworkPolicy(ctx, ns, "upstream-egress", job.egress)
 		}},
@@ -513,7 +514,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 			return factoryd.CopyPullSecret(ctx, u.Kube, u.Namespace, u.PullSecret, ns)
 		}},
 	}
-	if err := factoryd.RunSetupSteps(ctx, steps); err != nil {
+	if err := chain.RunSetupSteps(ctx, steps); err != nil {
 		return token, err
 	}
 	if err := u.Kube.CreatePod(ctx, ns, job.pod, u.podSpec(job)); err != nil {
@@ -720,7 +721,7 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 					map[string]any{"name": "tmp", "mountPath": "/tmp"},
 					map[string]any{"name": "home", "mountPath": cmp.Or(job.home, "/home/runner")},
 				},
-				"securityContext": factoryd.CISecurityContext(),
+				"securityContext": chain.CISecurityContext(),
 			}},
 			"volumes": []any{
 				map[string]any{"name": "login", "secret": map[string]any{"secretName": upstreamSecretName}},
@@ -742,12 +743,12 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 // the gateway's upstream leg, which the gateway's Envoy holds to this
 // policy.
 func upstreamEgressSpec(storeHost string) map[string]any {
-	dns := append(append([]any{}, upstreamFQDNs...), factoryd.MatchNames(storeHost)...)
+	dns := append(append([]any{}, upstreamFQDNs...), chain.MatchNames(storeHost)...)
 	return map[string]any{
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": upstreamPodName},
 		},
-		"egress": []any{factoryd.ForgejoHTTPEgress(), factoryd.FQDNEgress(upstreamFQDNs), factoryd.EdgeGatewayEgress(), factoryd.DNSEgress(dns)},
+		"egress": []any{factoryd.ForgejoHTTPEgress(), chain.FQDNEgress(upstreamFQDNs), chain.EdgeGatewayEgress(), chain.DNSEgress(dns)},
 	}
 }
 

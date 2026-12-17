@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -442,18 +443,18 @@ func forgeOnlyEgressSpec(pod, gitHost string) map[string]any {
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": pod},
 		},
-		"egress": []any{factoryd.ForgejoHTTPEgress(), factoryd.DNSEgress(factoryd.MatchNames(gitHost))},
+		"egress": []any{factoryd.ForgejoHTTPEgress(), chain.DNSEgress(chain.MatchNames(gitHost))},
 	}
 }
 
 // databaseEgressSpec admits the database copy pod to OSV's bucket on 443,
 // to the store's public host as the copy pod reaches it, and DNS for both.
 func databaseEgressSpec(storeHost string) map[string]any {
-	osv := factoryd.MatchNames(databaseHost)
+	osv := chain.MatchNames(databaseHost)
 	return map[string]any{
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": databasePodName},
 		},
-		"egress": []any{factoryd.ForgejoHTTPEgress(), factoryd.FQDNEgress(osv), factoryd.EdgeGatewayEgress(), factoryd.DNSEgress(append(osv, factoryd.MatchNames(storeHost)...))},
+		"egress": []any{factoryd.ForgejoHTTPEgress(), chain.FQDNEgress(osv), chain.EdgeGatewayEgress(), chain.DNSEgress(append(osv, chain.MatchNames(storeHost)...))},
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 )
 
 // A runner pod that failed its pull for longer than three minutes since
@@ -35,7 +35,7 @@ func TestARunnerThatCannotPullItsImageGivesItsRoomBack(t *testing.T) {
 	})
 }
 
-func fmtHolds(h []factoryd.RunnerHold) string {
+func fmtHolds(h []chain.RunnerHold) string {
 	var b strings.Builder
 	for _, x := range h {
 		b.WriteString(x.Key + "|" + x.Words + "|" + x.At.UTC().String() + "|" + strings.Join(x.Lines, ";") + "\n")

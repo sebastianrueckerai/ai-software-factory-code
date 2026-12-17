@@ -16,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -235,7 +236,7 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 	runner := &upkeep.Jobs{Store: pg, Routines: pg, Forgejo: r.f, Timeline: tl, Policy: func() policy.Version { return v }, Workflows: r.wf,
 		Supervisor: &factoryd.SupervisorModel{GatewayURL: gw.URL, HTTP: followClient(), Budget: worker.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}}}
 	runner.Follow = &upkeep.FollowDeps{Moves: r.moves, Cards: pg,
-		Chain: &factoryd.ChainPoller{Forgejo: r.f, Projects: pg, Policy: runner.Policy},
+		Chain: &chain.ChainPoller{Forgejo: r.f, Projects: pg, Policy: runner.Policy},
 		Rollout: &factoryd.RolloutChecks{Alerts: r.alerts, Probe: func(context.Context) []string {
 			r.mu.Lock()
 			defer r.mu.Unlock()

@@ -57,14 +57,14 @@ func buildFetchHosts(t *testing.T) map[string]bool {
 
 // buildFetchFiles holds where a build names its fetches: the three
 // images' Dockerfiles, the workflow that builds them, and the build VM's
-// cloud-init (internal/factoryd/chain_buildvm.go).
+// cloud-init (internal/chain/chain_buildvm.go).
 func buildFetchFiles(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, f := range []string{
 		"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox",
 		filepath.Join(".forgejo", "workflows", "ci.yml"),
-		filepath.Join("internal", "factoryd", "chain_buildvm.go"),
+		filepath.Join("internal", "chain", "chain_buildvm.go"),
 	} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", f))
 		if err != nil {
@@ -127,7 +127,7 @@ func TestEveryBuildFetchResolvesToTheStoreOrAMirror(t *testing.T) {
 // The build VM's user-data rules deny exactly the hosts upstream-files.txt downloads from. A new
 // upstream line without its deny rule fails, and so does a deny rule for a host the store does not front.
 func TestTheBuildVMDeniesEveryUpstreamFileHost(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "factoryd", "chain_buildvm.go"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "chain", "chain_buildvm.go"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -93,7 +93,7 @@ func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
 	r.finish(first.ID)
 	r.past()
 	r.tick()
-	restarted := &factoryd.ChainPoller{Forgejo: r.client, Store: r.store, Projects: r.store, Workflows: r.flows, Policy: r.poller.Policy, End: r.poller.End, Now: r.now}
+	restarted := &chain.ChainPoller{Forgejo: r.client, Store: r.store, Projects: r.store, Workflows: r.flows, Policy: r.poller.Policy, End: r.poller.End, Now: r.now}
 	if err := restarted.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestRerunStallRerunsTheHeadsPendingRun(t *testing.T) {
 	if l, _ := r.store.ChainLadder(ctx, verdictDemo, sha); !slices.Equal(r.reruns(), []string{rerunPath(run)}) || l.RerunAt.IsZero() {
 		t.Fatalf("reruns %q, ladder %+v; want the run re-run and stamped", r.reruns(), l)
 	}
-	if err := r.poller.RerunStall(ctx, verdictDemo, sha); !errors.Is(err, factoryd.ErrNothingToRerun) {
+	if err := r.poller.RerunStall(ctx, verdictDemo, sha); !errors.Is(err, chain.ErrNothingToRerun) {
 		t.Fatalf("RerunStall on the re-run that waits = %v, want ErrNothingToRerun", err)
 	}
 	r.setRun(run, "cancelled")
@@ -172,13 +172,13 @@ func TestRerunStallRerunsTheHeadsPendingRun(t *testing.T) {
 		t.Fatalf("RerunStall on a 404 = %v, want ErrNoRerun", err)
 	}
 	r.fail("POST", rerunPath(run), 500, `{"message":"boom"}`)
-	if err := r.poller.RerunStall(ctx, verdictDemo, sha); err == nil || errors.Is(err, factoryd.ErrNothingToRerun) {
+	if err := r.poller.RerunStall(ctx, verdictDemo, sha); err == nil || errors.Is(err, chain.ErrNothingToRerun) {
 		t.Fatalf("RerunStall on a failing Forgejo = %v, want its error", err)
 	}
 	r.heal("POST", rerunPath(run))
 	r.forge.Edit(func() { run.Jobs = append(run.Jobs, &forgetest.Job{ID: 900, Status: "running"}) })
 	r.fail("POST", rerunPath(run), 400, `{"message":"workflow is still running"}`)
-	if err := r.poller.RerunStall(ctx, verdictDemo, sha); !errors.Is(err, factoryd.ErrNothingToRerun) {
+	if err := r.poller.RerunStall(ctx, verdictDemo, sha); !errors.Is(err, chain.ErrNothingToRerun) {
 		t.Fatalf("RerunStall on a run that runs again = %v, want ErrNothingToRerun", err)
 	}
 	next := r.push(verdictDemo)
@@ -186,7 +186,7 @@ func TestRerunStallRerunsTheHeadsPendingRun(t *testing.T) {
 	if err := r.poller.RerunStall(ctx, verdictDemo, sha); err == nil || err.Error() != "the head moved on to "+textutil.ShortSHA(next)+"; this stall no longer stands" {
 		t.Fatalf("RerunStall of a superseded commit = %v, want the head moved on", err)
 	}
-	if err := r.poller.RerunStall(ctx, verdictDemo, next); !errors.Is(err, factoryd.ErrNothingToRerun) {
+	if err := r.poller.RerunStall(ctx, verdictDemo, next); !errors.Is(err, chain.ErrNothingToRerun) {
 		t.Fatalf("RerunStall on a running run = %v, want ErrNothingToRerun", err)
 	}
 	green := r.push(verdictDemo)

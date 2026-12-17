@@ -7,7 +7,7 @@
 # the store lacks it, after checking the download against the line's
 # sha256. The lines name every ADD download of Dockerfile.runner and
 # Dockerfile.sandbox and the build VM's buildkit tarball
-# (internal/factoryd/chain_buildvm.go); since roadmap 203's step 2 the builds
+# (internal/chain/chain_buildvm.go); since roadmap 203's step 2 the builds
 # read the store's copy at that path with the line's sha256, so the URL
 # names only where the copy job takes the bytes from, and a pull
 # request's build reads only what main CI already copied. Go's module
@@ -27,7 +27,7 @@
 # version in place of its own.
 
 # Dockerfile.runner's downloads; the buildkit tarball also runs the
-# build VMs (internal/factoryd/chain_buildvm.go)
+# build VMs (internal/chain/chain_buildvm.go)
 buildkit v0.35.1 buildkit-v0.35.1.linux-amd64.tar.gz https://github.com/moby/buildkit/releases/download/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz b248c2b91698aafef11818fe8b681dc5e341581f7d5676709ff45ca1f29b0408 group buildkit
 crane v0.22.1 go-containerregistry_Linux_x86_64.tar.gz https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 gosec v2.30.0 gosec_2.30.0_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_amd64.tar.gz 3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb

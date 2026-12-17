@@ -17,25 +17,25 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloudtest"
 )
 
 type buildvmRig struct {
-	vms *factoryd.BuildVMs
+	vms *chain.BuildVMs
 	hz  *hcloudtest.Cloud
 	reg *cloudres.Memory
 }
 
-func newBuildvmRig(t *testing.T, max int, mods ...func(*factoryd.BuildVMConfig)) *buildvmRig {
+func newBuildvmRig(t *testing.T, max int, mods ...func(*chain.BuildVMConfig)) *buildvmRig {
 	t.Helper()
 	return newBuildvmRigWith(t, nil, max, mods...)
 }
 
 // newBuildvmRigWith puts front before the project's every request, when it is not nil.
-func newBuildvmRigWith(t *testing.T, front func(w http.ResponseWriter, r *http.Request, next http.Handler), max int, mods ...func(*factoryd.BuildVMConfig)) *buildvmRig {
+func newBuildvmRigWith(t *testing.T, front func(w http.ResponseWriter, r *http.Request, next http.Handler), max int, mods ...func(*chain.BuildVMConfig)) *buildvmRig {
 	t.Helper()
 	hz, reg := hcloudtest.New(t), cloudres.NewMemory()
 	price := func(nets ...string) []any {
@@ -55,11 +55,11 @@ func newBuildvmRigWith(t *testing.T, front func(w http.ResponseWriter, r *http.R
 	}
 	api := buildvmClient(hz)
 	col := &cloudres.Collector{Project: "ci", Registry: reg, Provider: api, RetryWait: time.Nanosecond, NodeIPs: []string{"198.51.100.1/32"}}
-	cfg := factoryd.BuildVMConfig{Max: max, ServerType: "cx23", AllowedSources: []string{"198.51.100.1", "198.51.100.2/32"}, Lease: time.Hour}
+	cfg := chain.BuildVMConfig{Max: max, ServerType: "cx23", AllowedSources: []string{"198.51.100.1", "198.51.100.2/32"}, Lease: time.Hour}
 	for _, m := range mods {
 		m(&cfg)
 	}
-	vms, err := factoryd.NewBuildVMs(cfg, api, reg, col)
+	vms, err := chain.NewBuildVMs(cfg, api, reg, col)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestTheVMCapHoldsUntilAVMIsReleased(t *testing.T) {
 		t.Fatalf("slot = %v, %v with the cap reached", free, err)
 	}
 	calls := len(rig.hz.Calls())
-	if _, err := rig.vms.Provision(ctx, 2); !errors.Is(err, factoryd.ErrNoBuildVMSlot) {
+	if _, err := rig.vms.Provision(ctx, 2); !errors.Is(err, chain.ErrNoBuildVMSlot) {
 		t.Fatalf("err = %v, want ErrNoBuildVMSlot", err)
 	}
 	if got := rig.hz.Calls()[calls:]; len(got) != 0 {
@@ -287,7 +287,7 @@ func TestAFailedProvisionPausesClaimsForAMinute(t *testing.T) {
 		if free, _ := rig.vms.FreeSlot(ctx); free {
 			t.Fatal("slot free right after the provider failed")
 		}
-		if _, err := rig.vms.Provision(ctx, 2); !errors.Is(err, factoryd.ErrNoBuildVMSlot) {
+		if _, err := rig.vms.Provision(ctx, 2); !errors.Is(err, chain.ErrNoBuildVMSlot) {
 			t.Fatalf("err = %v, want ErrNoBuildVMSlot during the pause", err)
 		}
 		time.Sleep(59 * time.Second)
@@ -314,11 +314,11 @@ func buildvmCISweepRig(t *testing.T) (hz *hcloudtest.Cloud, ids [3]int64) {
 // The shutdown's sweep lists with factory=ci and deletes every machine it finds.
 func TestTheCISweepDeletesEveryMachineLabelledCIAndNoOther(t *testing.T) {
 	hz, ids := buildvmCISweepRig(t)
-	if err := factoryd.SweepCIMachines(context.Background(), buildvmClient(hz)); err != nil {
+	if err := chain.SweepCIMachines(context.Background(), buildvmClient(hz)); err != nil {
 		t.Fatal(err)
 	}
 	reqs := hz.Requests()
-	if reqs[0].Method != "GET" || reqs[0].Path != "/servers" || !reflect.DeepEqual(reqs[0].Query["label_selector"], []string{"factory=ci"}) || factoryd.CISweepLabelSelector != "factory=ci" {
+	if reqs[0].Method != "GET" || reqs[0].Path != "/servers" || !reflect.DeepEqual(reqs[0].Query["label_selector"], []string{"factory=ci"}) || chain.CISweepLabelSelector != "factory=ci" {
 		t.Fatalf("first request = %+v", reqs[0])
 	}
 	if got := buildvmServerIDs(hz); !reflect.DeepEqual(got, []int64{ids[2]}) {

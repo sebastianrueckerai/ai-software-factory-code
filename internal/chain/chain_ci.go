@@ -1,4 +1,4 @@
-package factoryd
+package chain
 
 import (
 	"cmp"
@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -36,7 +37,7 @@ type CIConfig struct {
 	// Repos are the repositories served, each with the token that lists
 	// its jobs and registers its runners: the code repository with the
 	// registrar token, every registered project with its own CI token.
-	Repos func(ctx context.Context) ([]CIRepo, error)
+	Repos func(ctx context.Context) ([]factoryd.CIRepo, error)
 	Label string // "pr-untrusted"; the runner also declares ":host"
 	// BuildLabel jobs get the same runner pod plus a throwaway build VM in
 	// the Hetzner CI project (chain_buildvm.go), or on a base without
@@ -46,7 +47,7 @@ type CIConfig struct {
 	// Queue, never served. "" = ubuntu-latest.
 	TrustedLabel string
 	// Queue times every label's jobs; nil = a queue on the no-op meter.
-	Queue        *CIQueue
+	Queue        *factoryd.CIQueue
 	RunnerImage  string // pinned digest, host-mode (Dockerfile.runner)
 	PullSecret   string // registry pull secret copied into the CI namespace
 	GitBaseURL   string // in-cluster Forgejo — same host RunnerConfig.GitBaseURL uses, not the public API host
@@ -64,7 +65,7 @@ type CIConfig struct {
 	// Scrub scrubs the errors the death records' reads and writes log.
 	Scrub *redact.Scrubber
 	// Placer places each runner pod on a node before it is created.
-	Placer *Placer
+	Placer *factoryd.Placer
 	// PriorityClass is the runner pods' priority class; "" for none.
 	PriorityClass string
 }
@@ -86,7 +87,7 @@ func (c *CIConfig) setDefaults() {
 		c.RegistryHost = "git.aisoftwarefactory.world"
 	}
 	if c.Queue == nil {
-		c.Queue = NewCIQueue(telemetry.Noop())
+		c.Queue = factoryd.NewCIQueue(telemetry.Noop())
 	}
 	if c.PollInterval <= 0 {
 		c.PollInterval = 10 * time.Second
@@ -105,18 +106,18 @@ func (c *CIConfig) setDefaults() {
 // CIReposOf serves every project agents work on.
 func CIReposOf(f *forge.Forgejo, projects interface {
 	Projects(ctx context.Context) ([]kernel.Project, error)
-}) func(ctx context.Context) ([]CIRepo, error) {
-	return func(ctx context.Context) ([]CIRepo, error) {
+}) func(ctx context.Context) ([]factoryd.CIRepo, error) {
+	return func(ctx context.Context) ([]factoryd.CIRepo, error) {
 		ps, err := projects.Projects(ctx)
 		if err != nil {
 			return nil, err
 		}
-		var out []CIRepo
+		var out []factoryd.CIRepo
 		for _, p := range ps {
 			if !p.Coder() {
 				continue
 			}
-			r := CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, AgentCache: AgentCacheName(p.Name), CacheGiB: p.CacheGiB, CI: p.CI}
+			r := factoryd.CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, AgentCache: factoryd.AgentCacheName(p.Name), CacheGiB: p.CacheGiB, CI: p.CI}
 			if p.Objects == policy.ObjectsFactory {
 				r.Project = p.Name
 				if e, ok := p.Staging(); ok {
@@ -177,7 +178,7 @@ type CISpawner struct {
 	raise func(ctx context.Context, holds []RunnerHold, started bool, now time.Time) error
 	// deaths reads how a runner pod ended, within deathBound
 	// (ciDeathBound); it never waits for a kill line
-	deaths     DeathReader
+	deaths     factoryd.DeathReader
 	deathBound time.Duration
 }
 
@@ -263,7 +264,7 @@ func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) {
 	} else if j := slices.IndexFunc(d.Containers, func(c kube.ContainerState) bool { return c.State == "waiting" }); j >= 0 {
 		key, words = "wait/"+d.Containers[j].Reason, "a container waits with "+d.Containers[j].Reason
 	}
-	line := "the runner pod in " + ns + " waits: " + cmp.Or(WaitsOn(d), "Pending")
+	line := "the runner pod in " + ns + " waits: " + cmp.Or(factoryd.WaitsOn(d), "Pending")
 	if e, err := s.kube.NewestPodEvent(ctx, ns, ciPodName); err == nil && e != "" {
 		line += "; its newest event: " + e
 	}
@@ -303,7 +304,7 @@ func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *
 	if cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: the placer is required")
 	}
-	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
+	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: factoryd.DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
 }
 
 // Run polls until ctx ends. A poll failure logs and waits for the next
@@ -414,7 +415,7 @@ func (s *CISpawner) poll(ctx context.Context) {
 // sweepUnlisted tears down each live CI namespace whose job no list of
 // this poll holds, waiting or running: its bound runner would wait until
 // its deadline for a job that was cancelled.
-func (s *CISpawner) sweepUnlisted(ctx context.Context, repos []CIRepo, listed map[int64]bool) {
+func (s *CISpawner) sweepUnlisted(ctx context.Context, repos []factoryd.CIRepo, listed map[int64]bool) {
 	names, err := s.kube.ListNamespacesByLabel(ctx, "pod-security.kubernetes.io/enforce", "restricted")
 	if err != nil {
 		log.Printf("ci spawner: sweep list: %v", err)
@@ -434,7 +435,7 @@ func (s *CISpawner) sweepUnlisted(ctx context.Context, repos []CIRepo, listed ma
 // runner: it has a handle to bind one to, and no live namespace serves its
 // attempt. A namespace bound to another attempt of it (the job was
 // cancelled and re-run) waits on a dead attempt and is torn down.
-func (s *CISpawner) unserved(ctx context.Context, job forge.CIJob, label string, repos []CIRepo) bool {
+func (s *CISpawner) unserved(ctx context.Context, job forge.CIJob, label string, repos []factoryd.CIRepo) bool {
 	if job.Handle == "" {
 		if _, ok := s.smokeDone[job.ID]; !ok {
 			log.Printf("ci spawner: job %d (%s) names no handle to bind a runner to: not served", job.ID, label)
@@ -461,8 +462,8 @@ func (s *CISpawner) unserved(ctx context.Context, job forge.CIJob, label string,
 // pinned to the node the room chose, and reports whether it did; the
 // promise lasts until the poll ends (promised). A job no node has room for
 // stays queued in Forgejo, and the log names the shortfall.
-func (s *CISpawner) spawnPlaced(ctx context.Context, repo CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts, promised *[]func()) bool {
-	node, release, why, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, PodNeedOf(s.runnerPodSpec(kind, repo, nil, false)))
+func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts, promised *[]func()) bool {
+	node, release, why, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false)))
 	switch {
 	case err != nil:
 		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
@@ -532,7 +533,7 @@ func smokeLabel(project string) string { return project + "-smoke" }
 // repository whose list failed in unread. Forgejo 15 lists a waiting job
 // without its run, so a smoke runner starts without staging; once it took
 // the job, admitSmoke reads the job's run.
-func (s *CISpawner) serveSmoke(ctx context.Context, repos []CIRepo, slots *int, starts *runnerStarts, waiting, listed map[int64]bool, unread map[string]bool, promised *[]func()) {
+func (s *CISpawner) serveSmoke(ctx context.Context, repos []factoryd.CIRepo, slots *int, starts *runnerStarts, waiting, listed map[int64]bool, unread map[string]bool, promised *[]func()) {
 	for _, r := range repos {
 		if r.Staging == "" {
 			continue
@@ -570,7 +571,7 @@ func (s *CISpawner) serveSmoke(ctx context.Context, repos []CIRepo, slots *int, 
 // admitSmoke decides a smoke job its runner took: a run that is a push to
 // main opens staging's egress to the runner, any other run tears it down.
 // Only a runner bound to the attempt that runs is decided on.
-func (s *CISpawner) admitSmoke(ctx context.Context, r CIRepo, job forge.CIJob, repos []CIRepo) {
+func (s *CISpawner) admitSmoke(ctx context.Context, r factoryd.CIRepo, job forge.CIJob, repos []factoryd.CIRepo) {
 	nss, err := s.kube.ListNamespacesByLabel(ctx, "factory.ai/task", jobLabel(job.ID))
 	if err != nil {
 		log.Printf("ci spawner: check job %d served: %v", job.ID, err)
@@ -618,7 +619,7 @@ func (s *CISpawner) admitSmoke(ctx context.Context, r CIRepo, job forge.CIJob, r
 }
 
 type repoJob struct {
-	repo CIRepo
+	repo factoryd.CIRepo
 	job  forge.CIJob
 }
 
@@ -626,7 +627,7 @@ type repoJob struct {
 // meter, which only sees a complete poll: a repository that fails to list
 // would make its waiting jobs look vanished. It marks such a repository
 // in unread.
-func (s *CISpawner) jobs(ctx context.Context, repos []CIRepo, label string, unread map[string]bool) []repoJob {
+func (s *CISpawner) jobs(ctx context.Context, repos []factoryd.CIRepo, label string, unread map[string]bool) []repoJob {
 	var out []repoJob
 	var all []forge.CIJob
 	complete := true
@@ -659,7 +660,7 @@ func (s *CISpawner) namespaceFor(jobID int64) string {
 	return fmt.Sprintf("%s%d", s.cfg.NamespacePrefix, jobID)
 }
 
-func (s *CISpawner) spawn(ctx context.Context, repo CIRepo, jobID int64, kind ciJobKind) error {
+func (s *CISpawner) spawn(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind) error {
 	name := fmt.Sprintf("ci-job-%d", jobID)
 	reg, err := s.forgejo.RegisterCIRunner(ctx, repo.Repo, repo.Token, name)
 	if err != nil {
@@ -682,7 +683,7 @@ type CISetupStep struct {
 	Do   func() error
 }
 
-func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, repo CIRepo, reg forge.CIRunnerRegistration, kind ciJobKind) error {
+func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, repo factoryd.CIRepo, reg forge.CIRunnerRegistration, kind ciJobKind) error {
 	labels := map[string]string{
 		"factory.ai/task":                    jobLabel(jobID),
 		"factory.ai/ci":                      "true", // the build cache admits reads from these namespaces
@@ -753,7 +754,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 			})
 		}},
 		{"pull secret", func() error {
-			return CopyPullSecret(ctx, s.kube, s.cfg.FactoryNamespace, s.cfg.PullSecret, ns)
+			return factoryd.CopyPullSecret(ctx, s.kube, s.cfg.FactoryNamespace, s.cfg.PullSecret, ns)
 		}},
 	}
 	if vm != nil {
@@ -780,7 +781,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 // it, so a pod read there answers Forbidden; the namespace is neither read
 // nor logged nor counted as live. Each live pod's start goes to st: whether
 // it runs, and what a Pending one waits on (hold).
-func (s *CISpawner) reconcile(ctx context.Context, repos []CIRepo, st *runnerStarts) (live int) {
+func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *runnerStarts) (live int) {
 	for id, at := range s.tornDown {
 		if s.now().Sub(at) >= ciReclaimWindow {
 			delete(s.tornDown, id)
@@ -956,7 +957,7 @@ type pullFail struct {
 // now: ciPullTries of its runner pods could not pull their image, and the
 // last less than ciPullRetry ago. It logs that, with when the next try
 // comes, and notes the job's repository.
-func (s *CISpawner) pullHeld(id int64, label string, repo CIRepo) bool {
+func (s *CISpawner) pullHeld(id int64, label string, repo factoryd.CIRepo) bool {
 	f, ok := s.pullFails[id]
 	if !ok {
 		return false
@@ -1014,12 +1015,12 @@ func isCINamespace(prefix, ns string) bool {
 // like "no secret was ever written": the namespace is left for the next
 // reconcile tick to retry, rather than deleted with the registration still
 // live in Forgejo.
-func (s *CISpawner) teardown(ctx context.Context, ns string, repos []CIRepo) {
+func (s *CISpawner) teardown(ctx context.Context, ns string, repos []factoryd.CIRepo) {
 	data, err := s.kube.GetSecretData(ctx, ns, ciSecretName)
 	switch {
 	case err == nil:
 		// a namespace from before projects names no repository: the code's
-		i := slices.IndexFunc(repos, func(r CIRepo) bool {
+		i := slices.IndexFunc(repos, func(r factoryd.CIRepo) bool {
 			return r.Repo.String() == data["repo"] || (data["repo"] == "" && r.Project == "")
 		})
 		id, convErr := strconv.ParseInt(data["runner_id"], 10, 64)
@@ -1059,13 +1060,13 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []CIRepo) {
 // survives that crash. The single poll loop runs reconcile to completion
 // before spawning any job in the same tick, so a runner this finds with no
 // namespace can only be left over from a previous, crashed process.
-func (s *CISpawner) sweepOrphanRunners(ctx context.Context, repos []CIRepo) {
+func (s *CISpawner) sweepOrphanRunners(ctx context.Context, repos []factoryd.CIRepo) {
 	for _, repo := range repos {
 		s.sweepRepo(ctx, repo)
 	}
 }
 
-func (s *CISpawner) sweepRepo(ctx context.Context, repo CIRepo) {
+func (s *CISpawner) sweepRepo(ctx context.Context, repo factoryd.CIRepo) {
 	runners, err := s.forgejo.ListCIRunners(ctx, repo.Repo, repo.Token)
 	if err != nil {
 		log.Printf("ci spawner: sweep orphan runners of %s: list: %v", repo.Repo, err)
@@ -1219,7 +1220,7 @@ func MatchNames(names ...string) []any {
 	return out
 }
 
-func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo CIRepo, vm *BuildVM, lastTry bool) map[string]any {
+func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *BuildVM, lastTry bool) map[string]any {
 	pullSecrets := []any{}
 	if s.cfg.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": s.cfg.PullSecret})
@@ -1402,7 +1403,7 @@ const (
 // the gateway is entity ingress, admitted on 443. With staging, the runner
 // reaches that namespace's Services: admitSmoke grants it a smoke runner
 // whose run is a push to main.
-func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo CIRepo, staging string) map[string]any {
+func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, staging string) map[string]any {
 	project := repo.Project != ""
 	u, _ := url.Parse(s.cfg.GitBaseURL) // validated in NewCISpawner
 	fqdns := []string{
@@ -1424,7 +1425,7 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo CIRepo, staging string) map[s
 		dnsNames = append(dnsNames, map[string]any{"matchPattern": "*." + staging + ".svc.cluster.local"})
 	}
 
-	egress := []any{ForgejoHTTPEgress(), AthensEgress(), FQDNEgress(MatchNames(fqdns...)), DNSEgress(dnsNames)}
+	egress := []any{factoryd.ForgejoHTTPEgress(), factoryd.AthensEgress(), FQDNEgress(MatchNames(fqdns...)), DNSEgress(dnsNames)}
 	if project {
 		// a project's main workflow pushes its roll commits with its deploy
 		// key over Forgejo's SSH and asks factoryd's alerts endpoint

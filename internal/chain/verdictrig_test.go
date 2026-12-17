@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -41,7 +42,7 @@ type verdictRig struct {
 	forge    *forgetest.Forgejo
 	client   *forge.Forgejo
 	store    *factoryd.PGStore
-	poller   *factoryd.ChainPoller
+	poller   *chain.ChainPoller
 	flows    *workflows
 	version  policy.Version
 	logs     *syncBuffer
@@ -95,7 +96,7 @@ func newVerdictRig(t *testing.T, projects map[string]policy.ProjectConfig) *verd
 	r.client = &forge.Forgejo{BaseURL: front.URL, PublicURL: public, BotUser: f.BotUser, BotPassword: f.BotPassword, ProjectsToken: projToken,
 		Seeded: map[string]string{policy.SecretCIRegistrar: verdictCIToken, policy.SecretMerge: verdictCIToken}}
 	r.configure()
-	r.poller = &factoryd.ChainPoller{Forgejo: r.client, Store: s, Projects: s, Workflows: r.flows,
+	r.poller = &chain.ChainPoller{Forgejo: r.client, Store: s, Projects: s, Workflows: r.flows,
 		Policy: func() policy.Version { return r.version },
 		End:    func(context.Context, string, int64) error { return nil }, Now: r.now}
 	prev := log.Writer()

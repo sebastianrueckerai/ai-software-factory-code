@@ -19,6 +19,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -68,17 +69,17 @@ type ciRig struct {
 
 	// cfg is the spawner's configuration before run; Repos and Placer are
 	// the rig's
-	cfg   factoryd.CIConfig
+	cfg   chain.CIConfig
 	vmMax int
 	// noMachines starts the spawner as on a base without build machines
 	noMachines bool
 	// metrics are the build VMs' meter; nil is the no-op one
 	metrics *telemetry.Metrics
 	// before runs on the spawner before Run starts
-	before []func(s *factoryd.CISpawner)
+	before []func(s *chain.CISpawner)
 
-	spawner   *factoryd.CISpawner
-	builds    *factoryd.BuildVMs
+	spawner   *chain.CISpawner
+	builds    *chain.BuildVMs
 	collector *cloudres.Collector
 	cancel    context.CancelFunc
 }
@@ -115,7 +116,7 @@ func newCIRig(t *testing.T) *ciRig {
 	r.reg = cloudres.NewMemory()
 
 	r.repos = []factoryd.CIRepo{{Repo: kernel.Repo{Owner: "sf", Name: "code"}, Token: ciCodeToken}}
-	r.cfg = factoryd.CIConfig{FactoryNamespace: "factory", RunnerImage: ciImage, PullSecret: "forgejo-registry", GitBaseURL: ciGitBase,
+	r.cfg = chain.CIConfig{FactoryNamespace: "factory", RunnerImage: ciImage, PullSecret: "forgejo-registry", GitBaseURL: ciGitBase,
 		PollInterval: time.Minute}
 
 	prev := log.Writer()
@@ -185,8 +186,8 @@ func (r *ciRig) start() {
 	var err error
 	if !r.noMachines {
 		nodeIPs := []string{ciNodeIP}
-		r.collector = &cloudres.Collector{Project: "ci", Registry: r.reg, Provider: r.hc, OwnerDone: factoryd.CIOwnerDone(r.kube), NodeIPs: nodeIPs, ReleaseAttempts: 1}
-		r.builds, err = factoryd.NewBuildVMs(factoryd.BuildVMConfig{Max: r.vmMax, AllowedSources: nodeIPs, Lease: 75 * time.Minute, Metrics: r.metrics},
+		r.collector = &cloudres.Collector{Project: "ci", Registry: r.reg, Provider: r.hc, OwnerDone: chain.CIOwnerDone(r.kube), NodeIPs: nodeIPs, ReleaseAttempts: 1}
+		r.builds, err = chain.NewBuildVMs(chain.BuildVMConfig{Max: r.vmMax, AllowedSources: nodeIPs, Lease: 75 * time.Minute, Metrics: r.metrics},
 			r.hc, r.reg, r.collector)
 		if err != nil {
 			r.t.Fatal(err)
@@ -196,7 +197,7 @@ func (r *ciRig) start() {
 	cfg := r.cfg
 	cfg.Repos = r.reposNow
 	cfg.Placer = &factoryd.Placer{Kube: r.kube, Repos: cfg.Repos}
-	r.spawner, err = factoryd.NewCISpawner(cfg, r.forgejo, r.kube, r.builds)
+	r.spawner, err = chain.NewCISpawner(cfg, r.forgejo, r.kube, r.builds)
 	if err != nil {
 		r.t.Fatal(err)
 	}
