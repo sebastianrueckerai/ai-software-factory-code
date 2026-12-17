@@ -51,6 +51,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -478,7 +479,7 @@ func main() {
 	// set before the worker runs Act
 	freezeCards := &freeze.FreezeCard{Store: &freeze.Store{PGStore: store}, Forgejo: forgejo, Current: policyLoader.Current, Timeline: runner.Timeline(), Metrics: meters,
 		Signal: func(ctx context.Context, taskID string) error {
-			return inner.SignalRunning(ctx, taskID, factoryd.SignalProviderRetry)
+			return inner.SignalRunning(ctx, taskID, stepnames.SignalProviderRetry)
 		}}
 	retrySwitch := &freeze.RetrySwitch{Freeze: freezeCards, GatewayURL: gatewayURL, Token: gatewayToken}
 	runner.RetryFreeze = retrySwitch.RetryFreeze
@@ -553,7 +554,7 @@ func main() {
 	})
 	begin.Go(func() { completion.SettleLoop(ctx, time.Minute) })
 	capWaits := &freeze.CapWaits{Store: store, Signal: func(ctx context.Context, taskID string) error {
-		return inner.SignalRunning(ctx, taskID, factoryd.SignalPolicyLoaded)
+		return inner.SignalRunning(ctx, taskID, stepnames.SignalPolicyLoaded)
 	}}
 	policyLoader.Wake = capWaits.Wake
 	begin.Go(func() { policyLoader.Watch(ctx, 30*time.Second) })

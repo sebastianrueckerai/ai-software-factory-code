@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // BoundedWorkflows is Workflows under the work bound (roadmap 225), the
@@ -93,13 +94,13 @@ func (w BoundedWorkflows) Start(ctx context.Context, taskID string) error {
 // queued for good: the workflow it starts finds the issue closed and ends
 // the card before any session, holding no slot.
 func (w BoundedWorkflows) Signal(ctx context.Context, taskID, name string, sig TaskSignal) error {
-	if name == SignalSlotFree {
+	if name == stepnames.SignalSlotFree {
 		room, err := w.slotRoom(ctx, taskID)
 		if err != nil || !room {
 			return err
 		}
 	}
-	if name != SignalIssueClosed {
+	if name != stepnames.SignalIssueClosed {
 		admit, err := w.admit(ctx, taskID)
 		if err != nil || !admit {
 			return err
@@ -283,7 +284,7 @@ func wakeResumed(ctx context.Context, store Store, wf Workflows, repository stri
 				continue
 			}
 		}
-		if err := wf.Signal(ctx, c.ID, SignalSlotFree, TaskSignal{}); err != nil {
+		if err := wf.Signal(ctx, c.ID, stepnames.SignalSlotFree, TaskSignal{}); err != nil {
 			log.Printf("wake %s: signal %s: %v", repository, c.ID, err)
 		}
 	}

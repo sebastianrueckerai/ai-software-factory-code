@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // ActivityOpenTrip is OpenTrip's activity.
@@ -831,12 +832,12 @@ func (r *ladder) signalFaced(ctx context.Context, taskID string, c Case, comment
 	sig := facedSignal(c, comment)
 	pause := FacedBackoff
 	for try := 1; ; try++ {
-		err := r.cfg.Workflows.Signal(ctx, taskID, SignalCaseFaced, sig)
+		err := r.cfg.Workflows.Signal(ctx, taskID, stepnames.SignalCaseFaced, sig)
 		if err == nil {
-			r.settleSignal(ctx, c.ID, SignalCaseFaced)
+			r.settleSignal(ctx, c.ID, stepnames.SignalCaseFaced)
 			return
 		}
-		log.Printf("task %s: signal %s of case %d (try %d): %s", taskID, SignalCaseFaced, c.ID, try, r.scrub(err.Error()))
+		log.Printf("task %s: signal %s of case %d (try %d): %s", taskID, stepnames.SignalCaseFaced, c.ID, try, r.scrub(err.Error()))
 		if try == FacedTries {
 			return
 		}

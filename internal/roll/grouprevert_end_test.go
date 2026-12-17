@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // endRig is plan p done, its replan waiting with off_main, and its plain
@@ -73,7 +74,7 @@ func (e *endRig) land() {
 
 func (e *endRig) woken() bool {
 	for _, s := range e.wf.signals {
-		if s == "w1 "+factoryd.SignalQueueTurn {
+		if s == "w1 "+stepnames.SignalQueueTurn {
 			return true
 		}
 	}

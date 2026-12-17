@@ -1,28 +1,30 @@
 package factoryd
 
+import "github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
+
 // activities are the gates part's Temporal activities by name: RegisterActivities sums them.
 func (p *gates) activities() map[string]any {
 	return map[string]any{
-		ActivityChangeSet:                   p.ChangeSet,
-		ActivityGatePolicy:                  p.GatePolicy,
-		ActivityGateMigration:               p.GateMigration,
-		ActivityGateReproduction:            p.GateReproduction,
-		ActivityGateCriteria:                p.GateCriteria,
-		ActivityModelReview:                 p.ModelReview,
-		ActivityRequestApproval:             p.RequestApproval,
-		ActivityMerge:                       p.Merge,
-		ActivityReportMergeFailure:          p.ReportMergeFailure,
-		ActivityReportMergeRetriesExhausted: p.ReportMergeRetriesExhausted,
-		ActivityUnjudged:                    p.Unjudged,
-		ActivityHoldMerge:                   p.HoldMerge,
-		ActivitySuperviseGate:               p.SuperviseGate,
-		ActivityDropTrip:                    p.DropTrip,
-		ActivityWithdrawQuestion:            p.WithdrawQuestion,
-		ActivityAutoMergeNote:               p.AutoMergeNote,
-		ActivitySizeCard:                    p.sizeCardReplay,
-		ActivityDecideTrack:                 p.DecideTrack,
-		ActivityThinIssue:                   p.ThinIssue,
-		ActivityGateAudit:                   p.GateAudit,
-		ActivityGateCompanion:               p.GateCompanion,
+		stepnames.ActivityChangeSet:                   p.ChangeSet,
+		stepnames.ActivityGatePolicy:                  p.GatePolicy,
+		stepnames.ActivityGateMigration:               p.GateMigration,
+		stepnames.ActivityGateReproduction:            p.GateReproduction,
+		stepnames.ActivityGateCriteria:                p.GateCriteria,
+		stepnames.ActivityModelReview:                 p.ModelReview,
+		stepnames.ActivityRequestApproval:             p.RequestApproval,
+		stepnames.ActivityMerge:                       p.Merge,
+		stepnames.ActivityReportMergeFailure:          p.ReportMergeFailure,
+		stepnames.ActivityReportMergeRetriesExhausted: p.ReportMergeRetriesExhausted,
+		stepnames.ActivityUnjudged:                    p.Unjudged,
+		stepnames.ActivityHoldMerge:                   p.HoldMerge,
+		stepnames.ActivitySuperviseGate:               p.SuperviseGate,
+		stepnames.ActivityDropTrip:                    p.DropTrip,
+		ActivityWithdrawQuestion:                      p.WithdrawQuestion,
+		stepnames.ActivityAutoMergeNote:               p.AutoMergeNote,
+		stepnames.ActivitySizeCard:                    p.sizeCardReplay,
+		stepnames.ActivityDecideTrack:                 p.DecideTrack,
+		stepnames.ActivityThinIssue:                   p.ThinIssue,
+		stepnames.ActivityGateAudit:                   p.GateAudit,
+		stepnames.ActivityGateCompanion:               p.GateCompanion,
 	}
 }

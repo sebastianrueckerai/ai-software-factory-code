@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // Fixture is one card of the gallery: its group and its kind in that
@@ -853,7 +854,7 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 	casekinds.CaseCheckinFailed: {"Intake: refuse an issue without a body", "An issue with no body files a card no agent can work. Refuse it with a comment.",
 		checkin(factoryd.CheckTimeCap, factoryd.CheckinTimeCapStop(2*time.Minute), 2*time.Minute)},
 	casekinds.CaseGateStop: {"Pulse: recompute on a card's status change", "The pulse recomputes only every ten minutes. Recompute it on each status change of a card, at most once a minute.",
-		gateStop(factoryd.ActivityModelReview, "the review keeps one finding the agent says main already fixes", "the limiter in pulse.go:88 holds the bound", factoryd.ActReverify)},
+		gateStop(stepnames.ActivityModelReview, "the review keeps one finding the agent says main already fixes", "the limiter in pulse.go:88 holds the bound", factoryd.ActReverify)},
 	casekinds.CaseFindingsRepeated: {"Drawer: the Activity tab", "Show the card's gates and steps in the drawer's Activity tab.",
 		func(_ *builder, t *kernel.Task, f *factoryd.CaseFacts) factoryd.TripInput {
 			t.Usage.Attempts, f.Attempts = 3, 3
@@ -1670,7 +1671,7 @@ func (b *builder) waitChecks(name string) Fixture {
 		"The pulse recomputes only every ten minutes. Recompute it on each status change of a card, at most once a minute.")
 	f := facts(t, "")
 	f.Checks = "pending"
-	in := factoryd.GateStopReason(factoryd.GateTrip{Activity: factoryd.ActivityWaitChecks, Attempt: 1, Bound: 40 * time.Minute},
+	in := factoryd.GateStopReason(factoryd.GateTrip{Activity: stepnames.ActivityWaitChecks, Attempt: 1, Bound: 40 * time.Minute},
 		factoryd.GateDecision{Diagnosis: "the checks on 4be1c07 are still pending: the runner queue holds two jobs"}).Input()
 	return b.stop(GroupAction, name, n*3, t, f, in, nil, 45*time.Minute)
 }

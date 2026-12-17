@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // casesFromEvent writes, inside the transaction tx that inserted event e,
@@ -712,7 +713,7 @@ func pendFaced(ctx context.Context, tx *sql.Tx, id, comment int64) error {
 	if err != nil || !runHears(t, c) || caseBesideRun(c, t) {
 		return err
 	}
-	return pendCaseSignal(ctx, tx, id, t.ID, SignalCaseFaced, facedSignal(c, comment))
+	return pendCaseSignal(ctx, tx, id, t.ID, stepnames.SignalCaseFaced, facedSignal(c, comment))
 }
 
 // caseEnded drops ErrNotFound from err: the case had ended already.

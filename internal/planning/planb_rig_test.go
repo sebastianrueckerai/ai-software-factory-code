@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // planbRun is the task workflow run against the world's real activities: only
@@ -275,7 +276,7 @@ func (r *planbRun) resolveAt(d time.Duration, note string, comment, again int64)
 			return
 		}
 		r.planbRaise(1)
-		r.env.SignalWorkflow(factoryd.SignalCaseResolved, factoryd.TaskSignal{Author: "sebastian", Comment: comment, Case: &factoryd.CaseSignal{
+		r.env.SignalWorkflow(stepnames.SignalCaseResolved, factoryd.TaskSignal{Author: "sebastian", Comment: comment, Case: &factoryd.CaseSignal{
 			CaseID: cases[0].ID, Rung: 3, By: "sebastian", Res: factoryd.Resolution{Action: factoryd.ActExtend, Note: note}, Comment: comment, Again: again}})
 	}, d)
 }

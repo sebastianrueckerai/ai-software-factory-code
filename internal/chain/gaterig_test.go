@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const (
@@ -187,7 +188,7 @@ func (r *gateRig) waitChecks() factoryd.ChecksResult {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	val, err := r.activity(ctx, factoryd.ActivityWaitChecks, r.task, r.head, false)
+	val, err := r.activity(ctx, stepnames.ActivityWaitChecks, r.task, r.head, false)
 	var res factoryd.ChecksResult
 	if err != nil || val.Get(&res) != nil {
 		r.t.Fatalf("WaitChecks: %v", err)
@@ -198,7 +199,7 @@ func (r *gateRig) waitChecks() factoryd.ChecksResult {
 // headChecks reads the card's head once.
 func (r *gateRig) headChecks() factoryd.ChecksResult {
 	r.t.Helper()
-	val, err := r.activity(context.Background(), factoryd.ActivityHeadChecks, r.task, r.head)
+	val, err := r.activity(context.Background(), stepnames.ActivityHeadChecks, r.task, r.head)
 	var res factoryd.ChecksResult
 	if err != nil || val.Get(&res) != nil {
 		r.t.Fatalf("HeadChecks: %v", err)
@@ -268,7 +269,7 @@ func (r *gateRig) requestApproval(red bool) factoryd.MergeSpec {
 	r.t.Helper()
 	in := factoryd.ApprovalInput{PR: factoryd.PullRequest{Number: 9}, Commit: r.head,
 		Gates: factoryd.GateResults{Policy: factoryd.PolicyGate{Class: "high", PolicyVersion: 7}}, RedChecks: red}
-	if _, err := r.activity(context.Background(), factoryd.ActivityRequestApproval, r.task, in); err != nil {
+	if _, err := r.activity(context.Background(), stepnames.ActivityRequestApproval, r.task, in); err != nil {
 		r.t.Fatalf("RequestApproval: %v", err)
 	}
 	pending, err := r.pg.ApprovalRequests(context.Background(), "pending")

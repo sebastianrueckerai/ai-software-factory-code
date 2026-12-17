@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // cardText is the card tool's answer: the card's digest, a blank line,
@@ -390,9 +391,9 @@ func prHead(steps []map[string]any) string {
 func prState(steps []map[string]any) string {
 	for i := len(steps) - 1; i >= 0; i-- {
 		switch m := steps[i]; {
-		case m["step"] == "merged" || m["step"] == "signal" && m["signal"] == factoryd.SignalPRMerged && m["ignored"] == nil:
+		case m["step"] == "merged" || m["step"] == "signal" && m["signal"] == stepnames.SignalPRMerged && m["ignored"] == nil:
 			return "merged"
-		case m["step"] == "signal" && m["signal"] == factoryd.SignalPRClosed && m["ignored"] == nil:
+		case m["step"] == "signal" && m["signal"] == stepnames.SignalPRClosed && m["ignored"] == nil:
 			return "closed"
 		}
 	}

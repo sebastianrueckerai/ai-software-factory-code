@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/workertest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const (
@@ -564,7 +565,7 @@ func (w *world) runWith(in factoryd.SessionInput, parts []string,
 		if setup != nil {
 			setup(env)
 		}
-		val, execErr := env.ExecuteActivity(factoryd.ActivityRunSession, in)
+		val, execErr := env.ExecuteActivity(stepnames.ActivityRunSession, in)
 		if execErr == nil {
 			execErr = val.Get(&res)
 		}

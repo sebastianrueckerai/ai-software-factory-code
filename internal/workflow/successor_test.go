@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The answer that names the successor continues the card as a new one: the
@@ -22,7 +23,7 @@ func TestTheSuccessorAnswerContinuesTheCard(t *testing.T) {
 		}
 	})
 	h.env.RegisterDelayedCallback(func() {
-		h.env.SignalWorkflow(factoryd.SignalCaseResolved, factoryd.TaskSignal{
+		h.env.SignalWorkflow(stepnames.SignalCaseResolved, factoryd.TaskSignal{
 			Author: "sebastian", At: h.env.Now(),
 			Case: &factoryd.CaseSignal{CaseID: 701, Rung: 3, By: "sebastian",
 				Res: factoryd.Resolution{Action: factoryd.ActSuccessor, Note: "cut a successor"}},

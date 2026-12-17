@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func factoryPRCard(h *rig, st factoryd.RunState) {
@@ -31,7 +32,7 @@ func TestAFactoryPullRequestCardRunsItsGatesAndNoSession(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newRig(t, func(h *rig) { factoryPRCard(h, st) })
-			h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+			h.signalAfter(time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 			if final := h.run(); final != "done" {
 				t.Fatalf("final = %q, finals %v", final, h.finals)
 			}

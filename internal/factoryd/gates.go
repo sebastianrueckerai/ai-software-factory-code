@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -2997,7 +2998,7 @@ func ApproveMerge(ctx context.Context, store Store, policyAt PolicyAt, wf Workfl
 	if err != nil {
 		return err
 	}
-	return decideAndSignal(ctx, store, wf, q, "approved", approver, note, SignalApproved, TaskSignal{Author: approver, PR: pr})
+	return decideAndSignal(ctx, store, wf, q, "approved", approver, note, stepnames.SignalApproved, TaskSignal{Author: approver, PR: pr})
 }
 
 // CheckMergeApproval reads task taskID's review and audit rows before
@@ -3087,7 +3088,7 @@ func RerunFactoryChecks(ctx context.Context, store Store, wf Workflows, taskID s
 	if err != nil {
 		return err
 	}
-	return decideAndSignal(ctx, store, wf, q, "denied", by, "the checks run again; a new request follows", SignalRerunChecks, TaskSignal{Author: by, PR: pr})
+	return decideAndSignal(ctx, store, wf, q, "denied", by, "the checks run again; a new request follows", stepnames.SignalRerunChecks, TaskSignal{Author: by, PR: pr})
 }
 
 // CloseFactoryPR is the console's close of a factory pull request card, a
@@ -3101,7 +3102,7 @@ func CloseFactoryPR(ctx context.Context, store Store, wf Workflows, taskID strin
 	if err != nil {
 		return err
 	}
-	return decideAndSignal(ctx, store, wf, q, "denied", by, "closed: "+words, SignalChangesRequested, TaskSignal{Author: by, Body: words, PR: pr, At: time.Now().UTC()})
+	return decideAndSignal(ctx, store, wf, q, "denied", by, "closed: "+words, stepnames.SignalChangesRequested, TaskSignal{Author: by, Body: words, PR: pr, At: time.Now().UTC()})
 }
 
 // pendingMerge is task taskID's pending merge request for pull request pr.

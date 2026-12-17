@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // g2Green makes the checks of the card's head green.
@@ -16,7 +17,7 @@ func g2Green(r *rig) { r.fj.AddStatus(repoFull, r.head, "ci", "success") }
 // g2Merge runs the Merge activity on the card's head.
 func g2Merge(t *testing.T, r *rig, approver string, met ...string) (factoryd.MergeResult, error) {
 	t.Helper()
-	return run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, approver, "", met)
+	return run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, approver, "", met)
 }
 
 func g2Merged(r *rig) bool { return r.fj.Issue(repoFull, r.pr).Pull.Merged }

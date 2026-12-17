@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // replanWorkflows records every reopen with its signal and fails the first
@@ -126,7 +127,7 @@ func (x *replanFx) deps(id string) []string {
 func (x *replanFx) child(id, work string) factoryd.ReplanChildResult {
 	x.t.Helper()
 	var out factoryd.ReplanChildResult
-	if err := x.activity(factoryd.ActivityReplanChild, &out, id, work); err != nil {
+	if err := x.activity(stepnames.ActivityReplanChild, &out, id, work); err != nil {
 		x.t.Fatalf("ReplanChild(%s): %v", id, err)
 	}
 	return out

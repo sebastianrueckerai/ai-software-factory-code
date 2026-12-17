@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // Intake is the Forgejo webhook endpoint: every issue becomes a card on
@@ -1441,7 +1442,7 @@ func (in *Intake) CloseCard(ctx context.Context, id, by string) error {
 		// no issue's close can end it, and it runs no workflow
 		return in.finishHumanTask(ctx, t, "done", "", by, nil)
 	}
-	return in.Workflows.Signal(ctx, id, SignalIssueClosed, TaskSignal{Author: by})
+	return in.Workflows.Signal(ctx, id, stepnames.SignalIssueClosed, TaskSignal{Author: by})
 }
 
 // closeCounts tells whether closer's close of card t's issue counts, for
@@ -1984,17 +1985,17 @@ func signalOf(e IntakeEvent, pr int64) (name string, sig TaskSignal, decision bo
 	sig = TaskSignal{Author: e.Author, Body: e.Body, At: e.CreatedAt}
 	switch e.Kind {
 	case "issue_comment":
-		name, sig.Comment = SignalHumanComment, e.CommentID
+		name, sig.Comment = stepnames.SignalHumanComment, e.CommentID
 	case IntakePosterComment:
-		name, sig.Comment = SignalPosterComment, e.CommentID
+		name, sig.Comment = stepnames.SignalPosterComment, e.CommentID
 	case "pull_request_comment", "pull_request_review_rejected":
-		name, sig.PR = SignalChangesRequested, pr
+		name, sig.PR = stepnames.SignalChangesRequested, pr
 	case "issue_closed":
-		name, decision = SignalIssueClosed, true
+		name, decision = stepnames.SignalIssueClosed, true
 	case "pull_request_merged":
-		name, sig.PR, decision = SignalPRMerged, e.CommentID, true
+		name, sig.PR, decision = stepnames.SignalPRMerged, e.CommentID, true
 	case "pull_request_closed":
-		name, sig.PR, decision = SignalPRClosed, e.CommentID, true
+		name, sig.PR, decision = stepnames.SignalPRClosed, e.CommentID, true
 	}
 	return name, sig, decision
 }
@@ -2012,7 +2013,7 @@ func (in *Intake) resignalDecision(ctx context.Context, t kernel.Task, e IntakeE
 	// a decision on another pull request of the task branch was ignored
 	// by the workflow and stays ignored
 	if !decision || !e.Trusted || !e.Signalled || time.Since(e.CreatedAt) < decisionResignalAfter ||
-		!slices.Contains([]string{"waiting-deps", "in-review", "waiting-human", "waiting-poster", "waiting-image"}, t.Status) || (name != SignalIssueClosed && sig.PR != t.PRNumber) {
+		!slices.Contains([]string{"waiting-deps", "in-review", "waiting-human", "waiting-poster", "waiting-image"}, t.Status) || (name != stepnames.SignalIssueClosed && sig.PR != t.PRNumber) {
 		return nil
 	}
 	log.Printf("intake: task %s still %s after decision %d (%s): signalling it again", t.ID, t.Status, e.ID, e.Kind)

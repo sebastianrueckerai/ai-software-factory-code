@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 var funcs = template.FuncMap{
@@ -2916,11 +2917,11 @@ func stepOutcome(step string, m map[string]any) string {
 		return cmp.Or(str("verdict"), "no verdict")
 	case "signal":
 		switch str("signal") {
-		case factoryd.SignalApproved:
+		case stepnames.SignalApproved:
 			return "approved by " + str("author")
-		case factoryd.SignalChangesRequested:
+		case stepnames.SignalChangesRequested:
 			return "changes requested by " + str("author")
-		case factoryd.SignalPRMerged:
+		case stepnames.SignalPRMerged:
 			return "merged by " + str("author")
 		}
 		return "closed"

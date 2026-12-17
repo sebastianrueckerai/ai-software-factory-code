@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // ladderStore is the ladder part's store: its SQL on the base's pool.
@@ -874,7 +875,7 @@ func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution,
 			}
 		}
 		if sig != nil {
-			if err := pendCaseSignal(ctx, tx, id, taskID, SignalCaseResolved, *sig); err != nil {
+			if err := pendCaseSignal(ctx, tx, id, taskID, stepnames.SignalCaseResolved, *sig); err != nil {
 				return nil, err
 			}
 		}

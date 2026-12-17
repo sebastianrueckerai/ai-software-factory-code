@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const (
@@ -549,7 +550,7 @@ func (i *Imager) wake(ctx context.Context, v policy.Version, desired map[string]
 		if !ready {
 			continue
 		}
-		if err := i.Workflows.Signal(ctx, p.Task, factoryd.SignalImageReady, factoryd.TaskSignal{Author: kernel.FactoryDecider, Image: p.Target, Refusal: refusal, At: p.CreatedAt}); err != nil {
+		if err := i.Workflows.Signal(ctx, p.Task, stepnames.SignalImageReady, factoryd.TaskSignal{Author: kernel.FactoryDecider, Image: p.Target, Refusal: refusal, At: p.CreatedAt}); err != nil {
 			errs = append(errs, fmt.Errorf("task %s: %w", p.Task, err))
 			continue
 		}

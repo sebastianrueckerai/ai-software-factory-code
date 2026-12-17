@@ -11,18 +11,19 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // slowChecks makes the checks wait last d on the workflow's clock.
 func slowChecks(h *rig, d time.Duration) {
-	h.env.OnActivity(factoryd.ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(d).
+	h.env.OnActivity(stepnames.ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(d).
 		Return(factoryd.ChecksResult{State: factoryd.ChecksSuccess}, nil)
 }
 
 // supervisorAnswers answers each SuperviseGate call in order, the last repeating,
 // and records what it was offered.
 func supervisorAnswers(h *rig, offered *[]string, decisions ...factoryd.GateDecision) {
-	h.env.OnActivity(factoryd.ActivitySuperviseGate, mock.Anything, "t1", mock.Anything).Return(
+	h.env.OnActivity(stepnames.ActivitySuperviseGate, mock.Anything, "t1", mock.Anything).Return(
 		func(_ context.Context, _ string, in factoryd.GateSupervision) (factoryd.GateDecision, error) {
 			*offered = append(*offered, fmt.Sprintf("%s wait=%v retry=%v", in.Trip.Activity, in.CanWait, in.CanRetry))
 			return decisions[min(len(*offered), len(decisions))-1], nil
@@ -52,7 +53,7 @@ func TestAnEscalatedOrUnansweredGateAsksAHuman(t *testing.T) {
 				Diagnosis: "the worker pod waits for an image", Recommendation: "check the pull secret"})
 		}, "The gate supervisor stopped WaitChecks (attempt 1) past its bound of 30s: the worker pod waits for an image"},
 		{"failure", func(h *rig) {
-			h.env.OnActivity(factoryd.ActivitySuperviseGate, mock.Anything, "t1", mock.Anything).
+			h.env.OnActivity(stepnames.ActivitySuperviseGate, mock.Anything, "t1", mock.Anything).
 				Return(factoryd.GateDecision{}, errors.New("store down"))
 		}, "the gate supervisor failed: store down"},
 	} {
@@ -60,9 +61,9 @@ func TestAnEscalatedOrUnansweredGateAsksAHuman(t *testing.T) {
 			h := newRig(t, nil)
 			slowChecks(h, 30*time.Minute)
 			c.call(h)
-			tripAfter(h, 11*time.Minute, factoryd.ActivityWaitChecks, 1, 1)
+			tripAfter(h, 11*time.Minute, stepnames.ActivityWaitChecks, 1, 1)
 			h.answerCaseAfter(time.Hour, 701)
-			h.signalAfter(2*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+			h.signalAfter(2*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 			if final := h.runLoose(); final != "done" {
 				t.Fatalf("final = %q; want done", final)
 			}

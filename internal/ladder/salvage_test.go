@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The salvage ends a stuck run and files its successor: the successor
@@ -43,7 +44,7 @@ func TestTheSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
 	if !strings.Contains(got.Text, "Salvaged: the run of card #1 ended, and its successor #2 starts from main's tip.") {
 		t.Fatalf("the answer %q, want it to say what was salvaged", got.Text)
 	}
-	if slices.Contains(w.wf.signalled, "t-b "+factoryd.SignalCaseResolved) {
+	if slices.Contains(w.wf.signalled, "t-b "+stepnames.SignalCaseResolved) {
 		t.Fatal("a salvaged card's run hears case_resolved")
 	}
 	card, _, err := w.pg.Task(ctx, "t-b")

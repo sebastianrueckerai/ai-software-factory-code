@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // DeliveryRetention is how long a processed webhook delivery id is kept
@@ -695,7 +696,7 @@ func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake,
 	if done {
 		return
 	}
-	if err := wf.Signal(ctx, c.ID, SignalIssueClosed, TaskSignal{Author: kernel.FactoryDecider}); err != nil {
+	if err := wf.Signal(ctx, c.ID, stepnames.SignalIssueClosed, TaskSignal{Author: kernel.FactoryDecider}); err != nil {
 		log.Printf("heal pass: stop the run of %s task %s (%s): %s", c.Source, c.ID, reason, MaskedErr(err))
 	}
 }
@@ -804,7 +805,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 				// the nudge's grace: the workflow has a window to answer
 			default:
 				sig := TaskSignal{Author: kernel.FactoryDecider, Body: fmt.Sprintf("quiet for %s while %s", staleDuration(quiet), staleState(t.Status))}
-				if err := wf.Signal(ctx, t.ID, SignalStaleNudge, sig); err != nil {
+				if err := wf.Signal(ctx, t.ID, stepnames.SignalStaleNudge, sig); err != nil {
 					log.Printf("stale sweep: nudge task %s: %s", t.ID, MaskedErr(err))
 					continue
 				}

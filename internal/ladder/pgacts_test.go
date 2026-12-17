@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 var oneSession = factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1}}
@@ -131,7 +132,7 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 	if got.Comment == 0 || comments() != 1 {
 		t.Fatalf("comment %d, %d on the issue; want factoryd's one comment", got.Comment, comments())
 	}
-	if want := []string{"t-cap " + factoryd.SignalCaseResolved, "t-cap " + factoryd.SignalAnswerWhole}; !slices.Equal(w.wf.signalled, want) {
+	if want := []string{"t-cap " + stepnames.SignalCaseResolved, "t-cap " + stepnames.SignalAnswerWhole}; !slices.Equal(w.wf.signalled, want) {
 		t.Fatalf("the run was told %v, want %v", w.wf.signalled, want)
 	}
 	rows := w.eventRows(kernel.EventSessionGranted)
@@ -147,7 +148,7 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 	if res.Comment != 88 || comments() != 1 {
 		t.Fatalf("comment %d, %d on the issue; want the caller's 88 and no second comment", res.Comment, comments())
 	}
-	if want := []string{"t-cap " + factoryd.SignalCaseResolved, "t-cap " + factoryd.SignalAnswerWhole}; !slices.Equal(w.wf.signalled, want) {
+	if want := []string{"t-cap " + stepnames.SignalCaseResolved, "t-cap " + stepnames.SignalAnswerWhole}; !slices.Equal(w.wf.signalled, want) {
 		t.Fatalf("the run was told %v, want %v", w.wf.signalled, want)
 	}
 }
@@ -238,14 +239,14 @@ func TestAnAnswersSignalLostToTheRunIsSentAgainByTheHealPass(t *testing.T) {
 		}
 		return p
 	}
-	if p := pending(); len(p) == 0 || p[0].CaseID != c.ID || p[0].Name != factoryd.SignalCaseResolved {
+	if p := pending(); len(p) == 0 || p[0].CaseID != c.ID || p[0].Name != stepnames.SignalCaseResolved {
 		t.Fatalf("pending %+v, want case %d's case_resolved", p, c.ID)
 	}
 	w.wf.signalled = nil
 	w.exec(`UPDATE case_signals SET pending_since = now() - interval '2 minutes'`)
 	in := &factoryd.Intake{Store: w.pg, Forgejo: w.f, Workflows: flaky, BotUser: w.fj.BotUser}
 	factoryd.HealPass(ctx, w.pg, flaky, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
-	if !slices.Contains(w.wf.signalled, "t-cap "+factoryd.SignalCaseResolved) || len(pending()) != 0 {
+	if !slices.Contains(w.wf.signalled, "t-cap "+stepnames.SignalCaseResolved) || len(pending()) != 0 {
 		t.Fatalf("the run was told %v, pending %+v; want case_resolved sent and nothing pending", w.wf.signalled, pending())
 	}
 }

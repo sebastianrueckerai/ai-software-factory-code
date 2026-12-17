@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // A session whose opening the card's budget cannot pay is not started: the
@@ -19,7 +20,7 @@ func TestAnUnfundedSessionIsNotStartedAndARaiseFundsIt(t *testing.T) {
 		}
 		h.sessionResults = []factoryd.SessionResult{pushed("s1", "c1")}
 	})
-	h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 	h.answerCaseAfter(30*time.Minute, 701)
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)

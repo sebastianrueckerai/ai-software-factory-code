@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // Forbidden are the machine's names no text a human reads shows: a task
@@ -16,8 +17,8 @@ var Forbidden = []*regexp.Regexp{
 	regexp.MustCompile(`\b[0-9a-f]{12,}\b`),
 	regexp.MustCompile(`\bcard/\d+`),
 	regexp.MustCompile(`\b[a-z]+_[a-z_]+\b`),
-	regexp.MustCompile(`\b(` + strings.Join([]string{factoryd.ActivityRunSession, factoryd.ActivityWaitChecks, factoryd.ActivityGateReproduction,
-		factoryd.ActivityGateCriteria, factoryd.ActivityModelReview, factoryd.ActivityGateAudit}, "|") + `)\b`),
+	regexp.MustCompile(`\b(` + strings.Join([]string{stepnames.ActivityRunSession, stepnames.ActivityWaitChecks, stepnames.ActivityGateReproduction,
+		stepnames.ActivityGateCriteria, stepnames.ActivityModelReview, stepnames.ActivityGateAudit}, "|") + `)\b`),
 }
 
 var (

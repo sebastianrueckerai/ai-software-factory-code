@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 
 	"go.temporal.io/sdk/client"
 )
@@ -50,7 +51,7 @@ func (nilRun) Get(context.Context, any) error { return nil }
 func TestSignalStartsADeadWorkflowAndRetriesOnce(t *testing.T) {
 	ft := &fakeTemporal{running: map[string]bool{}}
 	wf := factoryd.TemporalWorkflows{Client: ft}
-	if err := wf.Signal(context.Background(), cardID, factoryd.SignalPRMerged, factoryd.TaskSignal{Author: "sebastian"}); err != nil {
+	if err := wf.Signal(context.Background(), cardID, stepnames.SignalPRMerged, factoryd.TaskSignal{Author: "sebastian"}); err != nil {
 		t.Fatalf("Signal: %v", err)
 	}
 	if len(ft.started) != 1 || ft.started[0] != kernel.WorkflowID(cardID) {
@@ -62,7 +63,7 @@ func TestSignalStartsADeadWorkflowAndRetriesOnce(t *testing.T) {
 	// the press that the frontend refuses twice ends after one retry, its
 	// refusal swallowed: the heal re-presses a lost press
 	ft.errSig = context.DeadlineExceeded
-	if err := wf.Signal(context.Background(), cardID, factoryd.SignalPRMerged, factoryd.TaskSignal{Author: "sebastian"}); err != nil {
+	if err := wf.Signal(context.Background(), cardID, stepnames.SignalPRMerged, factoryd.TaskSignal{Author: "sebastian"}); err != nil {
 		t.Fatalf("Signal: %v", err)
 	}
 	if len(ft.signals) != 2 {

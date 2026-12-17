@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const gateRigPlan = "plan1"
@@ -125,7 +126,7 @@ func (g *gateRig) card(key, status string) {
 // gate runs the criteria gate on card t1's pull request at the card's head.
 func (g *gateRig) gate() (factoryd.CriteriaResult, error) {
 	g.t.Helper()
-	return run[factoryd.CriteriaResult](g.t, g.rig, factoryd.ActivityGateCriteria, g.task, g.pr, g.head, "")
+	return run[factoryd.CriteriaResult](g.t, g.rig, stepnames.ActivityGateCriteria, g.task, g.pr, g.head, "")
 }
 
 // verdicts are the criteria verdict rows of card id by criterion, without their times.

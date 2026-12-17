@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -710,7 +711,7 @@ func (p *ChainPoller) companions(ctx context.Context, proj kernel.Project) {
 		if !met {
 			continue
 		}
-		if err := p.Workflows.Signal(ctx, card.ID, SignalCompanionLanded, TaskSignal{}); err != nil {
+		if err := p.Workflows.Signal(ctx, card.ID, stepnames.SignalCompanionLanded, TaskSignal{}); err != nil {
 			log.Printf("chain poller: %s: wake %s on a landed companion: %v", proj.Repository, card.ID, err)
 			continue
 		}

@@ -42,6 +42,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -419,7 +420,7 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 		return nil, err
 	}
 	bundle := factoryd.GateBundle{
-		Activity: factoryd.ActivityWaitChecks, Attempt: 1, Bound: "10m", Elapsed: "12m",
+		Activity: stepnames.ActivityWaitChecks, Attempt: 1, Bound: "10m", Elapsed: "12m",
 		Objective: "Fix the counter so it counts the skipped rows too.",
 		Input:     `{"checks": ["build", "vet", "race"]}`,
 		Timeline:  json.RawMessage(`[{"step": "session", "summary": "the fix landed"}, {"step": "check", "summary": "waiting on CI"}]`),
@@ -427,7 +428,7 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 		State:     map[string]any{"check runs": []string{"build: running"}},
 		Cost:      &factoryd.CostState{BudgetEUR: 3, SpentEUR: 0.41, RemainingEUR: 2.59, Calls: 12, PromptTokens: 90000, OutputTokens: 4000, State: "in-review"},
 		Allowed:   []factoryd.SupervisorAction{factoryd.ActionWait, factoryd.ActionCancel, factoryd.ActionEscalate},
-		Answers:   factoryd.GateAnswerChoices(factoryd.ActivityWaitChecks),
+		Answers:   factoryd.GateAnswerChoices(stepnames.ActivityWaitChecks),
 	}
 	user := factoryd.Scrubbed(bundle, redact.New())
 	system, err := prompts.Build("gate-supervisor", nil)

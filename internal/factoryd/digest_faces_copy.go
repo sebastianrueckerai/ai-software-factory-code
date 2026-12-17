@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -846,10 +847,10 @@ func gateLine(f Facts) string {
 	if err != nil {
 		return ""
 	}
-	if f.Gate == ActivityWaitChecks && f.NoRunner {
+	if f.Gate == stepnames.ActivityWaitChecks && f.NoRunner {
 		return "No runner took the checks' jobs in their " + spanWords(d) + "."
 	}
-	if f.Gate == ActivityWaitChecks {
+	if f.Gate == stepnames.ActivityWaitChecks {
 		return "The checks ran longer than their " + spanWords(d) + "."
 	}
 	n, ok := ToInt(f.Case.Facts[FactAttempt])
@@ -1225,9 +1226,9 @@ func writerWords(s string) string {
 
 func gateAsk(f Facts) string {
 	switch {
-	case f.Gate == ActivityWaitChecks && f.NoRunner:
+	case f.Gate == stepnames.ActivityWaitChecks && f.NoRunner:
 		return "No runner started the checks. How should the card go on?"
-	case f.Gate == ActivityWaitChecks:
+	case f.Gate == stepnames.ActivityWaitChecks:
 		return "The checks ran past their time limit. How should the card go on?"
 	case reviewRefused(f):
 		return "The review keeps raising findings on this card. How should it go on?"
@@ -1238,14 +1239,14 @@ func gateAsk(f Facts) string {
 }
 
 // gateWords name each long gate's step in plain words.
-var gateWords = map[string]string{ActivityRunSession: "The session", ActivityModelReview: "The review", ActivityGateAudit: "The audit",
-	ActivityGateReproduction: "The reproduction check", ActivityGateCriteria: "The test of the plan's promises", ActivityMerge: "The merge"}
+var gateWords = map[string]string{stepnames.ActivityRunSession: "The session", stepnames.ActivityModelReview: "The review", stepnames.ActivityGateAudit: "The audit",
+	stepnames.ActivityGateReproduction: "The reproduction check", stepnames.ActivityGateCriteria: "The test of the plan's promises", stepnames.ActivityMerge: "The merge"}
 
 func gateWhy(f Facts) string {
 	switch {
-	case f.Gate == ActivityWaitChecks && f.NoRunner:
+	case f.Gate == stepnames.ActivityWaitChecks && f.NoRunner:
 		return "No CI runner took the checks' jobs in the time they were given, so no check ran and the card stopped. Look at the runners. The card goes on by itself once a runner takes a job."
-	case f.Gate == ActivityWaitChecks:
+	case f.Gate == stepnames.ActivityWaitChecks:
 		return "The checks did not finish in the time they were given, so the card stopped."
 	}
 	return "A step of the work did not finish in the time it was given."
@@ -1290,7 +1291,7 @@ func floorAnswers(f Facts) []string {
 // hold; review says a refused review marks the stop.
 func gateFaceAnswers(activity string, review bool) []string {
 	switch {
-	case activity == ActivityWaitChecks:
+	case activity == stepnames.ActivityWaitChecks:
 		return []string{ActWaitChecks, ActRerunChecks, ActClose}
 	case review:
 		return []string{ActExtend, ActReverify + "/" + variantOverrule, ActSuccessor, ActClose}

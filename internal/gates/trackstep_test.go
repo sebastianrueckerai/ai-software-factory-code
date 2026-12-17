@@ -6,12 +6,13 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func TestTheTrackStepSendsAPlanCardToThePlanLoopOnce(t *testing.T) {
 	r := newRig(t, nil)
 	r.gateway.answer(`{"track":"plan"}`)
-	res, err := run[factoryd.TrackResult](t, r, factoryd.ActivityDecideTrack, r.task, []string(nil))
+	res, err := run[factoryd.TrackResult](t, r, stepnames.ActivityDecideTrack, r.task, []string(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +28,7 @@ func TestTheTrackStepSendsAPlanCardToThePlanLoopOnce(t *testing.T) {
 	}
 
 	// a call that finds the step answers from it: no second model call
-	if res, err = run[factoryd.TrackResult](t, r, factoryd.ActivityDecideTrack, r.task, []string{"an answer the author gave"}); err != nil {
+	if res, err = run[factoryd.TrackResult](t, r, stepnames.ActivityDecideTrack, r.task, []string{"an answer the author gave"}); err != nil {
 		t.Fatal(err)
 	}
 	if res.ToPlan == nil || len(r.gateway.asked()) != 1 {

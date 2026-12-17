@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -714,7 +715,7 @@ func toolRefused(tool, refusal string) string {
 // findings.
 func (t *taskRun) parkOnImage(tool, need string) (final, why string, answer, notes []string) {
 	var p ToolPark
-	if err := workflow.ExecuteActivity(t.short, ActivityParkForTool, t.taskID, tool, need).Get(t.ctx, &p); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityParkForTool, t.taskID, tool, need).Get(t.ctx, &p); err != nil {
 		return "failed", "park on an image: " + errMessage(err), nil, nil
 	}
 	switch {
@@ -747,11 +748,11 @@ func (t *taskRun) awaitImage(p ImagePark, since time.Time, asked string) (final,
 		timer := workflow.NewTimer(timerCtx, left)
 		for expired := false; !expired && ready.sig == nil; {
 			sel := workflow.NewSelector(t.ctx)
-			for _, n := range []string{SignalPRMerged, SignalPRClosed, SignalIssueClosed} {
+			for _, n := range []string{stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalIssueClosed} {
 				sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
 			}
 			if t.replans() {
-				sel.AddReceive(workflow.GetSignalChannel(t.ctx, SignalToPlan), func(workflow.ReceiveChannel, bool) {})
+				sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalToPlan), func(workflow.ReceiveChannel, bool) {})
 			}
 			ready.add(sel)
 			sel.AddFuture(timer, func(workflow.Future) { expired = true })
@@ -795,7 +796,7 @@ func (t *taskRun) awaitImage(p ImagePark, since time.Time, asked string) (final,
 		return "", "", answer, []string{toolRefused(p.Tool, ready.sig.Refusal)}
 	}
 	var line string
-	if err := workflow.ExecuteActivity(t.short, ActivityImageArrived, t.taskID, p.Target, p.Tool).Get(t.ctx, &line); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityImageArrived, t.taskID, p.Target, p.Tool).Get(t.ctx, &line); err != nil {
 		return "failed", "take the image: " + errMessage(err), nil, nil
 	}
 	if line != "" {
@@ -812,12 +813,12 @@ func (t *taskRun) leavePark(p ImagePark) {
 	if p.ToolTask == "" {
 		return
 	}
-	err := workflow.ExecuteActivity(t.short, ActivityLeaveImagePark, t.taskID, p.ToolTask).Get(t.ctx, nil)
+	err := workflow.ExecuteActivity(t.short, stepnames.ActivityLeaveImagePark, t.taskID, p.ToolTask).Get(t.ctx, nil)
 	if err == nil {
 		return
 	}
 	detail := map[string]any{"image": p.Target, "tool_card": p.ToolTask, "dependency_kept": errMessage(err)}
-	if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, "image_park", detail).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "image_park", detail).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record the image park's kept dependency", "task", t.taskID, "error", err)
 	}
 }
@@ -859,7 +860,7 @@ func (r *imageReady) add(sel workflow.Selector) {
 	if r.sig != nil {
 		return
 	}
-	sel.AddReceive(workflow.GetSignalChannel(r.ctx, SignalImageReady), func(c workflow.ReceiveChannel, _ bool) {
+	sel.AddReceive(workflow.GetSignalChannel(r.ctx, stepnames.SignalImageReady), func(c workflow.ReceiveChannel, _ bool) {
 		var s TaskSignal
 		c.Receive(r.ctx, &s)
 		if s.Image == r.park.Target && s.At.Equal(r.park.CreatedAt) {

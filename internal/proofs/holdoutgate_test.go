@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func blindPlanOf(t *testing.T) factoryd.Plan {
@@ -45,7 +46,7 @@ func (r *rig) pull() int64 {
 // gateCriteria runs the criteria gate on pull request pr of the card at the rig's head.
 func (r *rig) gateCriteria(card string, pr int64) (factoryd.CriteriaResult, error) {
 	r.t.Helper()
-	val, err := r.activity(context.Background(), factoryd.ActivityGateCriteria, card, pr, r.head, "")
+	val, err := r.activity(context.Background(), stepnames.ActivityGateCriteria, card, pr, r.head, "")
 	var res factoryd.CriteriaResult
 	if err == nil {
 		err = val.Get(&res)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // rtDeployment is a Deployment of the factory's namespace as the cluster
@@ -57,7 +58,7 @@ func (w *rtWorld) rtMergedRoll() (task string, pr int64, ref string) {
 func (w *rtWorld) awaitRollout(task string, pr int64, bound time.Duration) (factoryd.RolloutResult, error) {
 	w.t.Helper()
 	var res factoryd.RolloutResult
-	err := rtActivity(w.t, w.rtRunnerOf("", nil, nil), factoryd.ActivityAwaitRollout, &res, task, pr, bound)
+	err := rtActivity(w.t, w.rtRunnerOf("", nil, nil), stepnames.ActivityAwaitRollout, &res, task, pr, bound)
 	return res, err
 }
 

@@ -19,6 +19,7 @@ import (
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
 )
@@ -60,7 +61,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 				mu.Lock()
 				woke = append(woke, id)
 				mu.Unlock()
-				return env.SignalWorkflowByID(kernel.WorkflowID(id), factoryd.SignalProviderRetry, factoryd.TaskSignal{Author: "factoryd"})
+				return env.SignalWorkflowByID(kernel.WorkflowID(id), stepnames.SignalProviderRetry, factoryd.TaskSignal{Author: "factoryd"})
 			}
 			r.runner.RetryFreeze = (&freeze.RetrySwitch{Freeze: watch, GatewayURL: gw.URL, Token: "factoryd-token"}).RetryFreeze
 
@@ -105,7 +106,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 					// session ends, so the run ends inside this session
 					closed := make(chan error, 1)
 					env.RegisterDelayedCallback(func() {
-						closed <- env.SignalWorkflowByID(kernel.WorkflowID(in.TaskID), factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: parkMember})
+						closed <- env.SignalWorkflowByID(kernel.WorkflowID(in.TaskID), stepnames.SignalIssueClosed, factoryd.TaskSignal{Author: parkMember})
 					}, 0)
 					res.Outcome = factoryd.OutcomeNoPush
 					return res, <-closed
@@ -118,7 +119,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 				res.Outcome, res.Status, res.Until, res.Words = factoryd.OutcomeProviderRefused, http.StatusTooManyRequests, until, refused.Words
 				res.Reason = "provider limit for class " + policy.ClassCoder + ": reset " + refused.Reset + ": " + refused.Words
 				return res, err
-			}, activity.RegisterOptions{Name: factoryd.ActivityRunSession})
+			}, activity.RegisterOptions{Name: stepnames.ActivityRunSession})
 			env.RegisterWorkflowWithOptions(func(ctx workflow.Context) ([]string, error) {
 				var runs []workflow.ChildWorkflowFuture
 				for _, id := range cards {

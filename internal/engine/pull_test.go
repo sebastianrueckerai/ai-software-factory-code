@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // A card's end hands its freed slot to its project's queued cards, the
@@ -25,7 +25,7 @@ func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 		w.task(kernel.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "running", CreatedAt: base, IssueNumber: 1})
 		w.task(card("t-q", 2, base.Add(time.Minute)))
-		if err := w.runAct(factoryd.ActivityFinish, "t-done", "done", ""); err != nil {
+		if err := w.runAct(stepnames.ActivityFinish, "t-done", "done", ""); err != nil {
 			t.Fatalf("Finish: %v", err)
 		}
 		if got := w.flows.started; !slices.Equal(got, []string{"t-q"}) {
@@ -47,7 +47,7 @@ func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 		if err != nil || len(listed) != 2 || listed[0].ID != "t-zzz" {
 			t.Fatalf("queue order %v (%v), want t-zzz first: the issue number breaks the tie", listed, err)
 		}
-		if err := w.runAct(factoryd.ActivityFinish, "t-done", "done", ""); err != nil {
+		if err := w.runAct(stepnames.ActivityFinish, "t-done", "done", ""); err != nil {
 			t.Fatalf("Finish: %v", err)
 		}
 		if got := w.flows.started; !slices.Equal(got, []string{"t-zzz"}) {
@@ -64,7 +64,7 @@ func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 			Status: "running", CreatedAt: base, IssueNumber: 1})
 		w.task(card("t-q1", 2, base.Add(time.Minute)))
 		w.task(card("t-q2", 3, base.Add(2*time.Minute)))
-		if err := w.runAct(factoryd.ActivityFinish, "t-done", "done", ""); err != nil {
+		if err := w.runAct(stepnames.ActivityFinish, "t-done", "done", ""); err != nil {
 			t.Fatalf("Finish: %v", err)
 		}
 		if got := w.flows.started; !slices.Equal(got, []string{"t-q1"}) {

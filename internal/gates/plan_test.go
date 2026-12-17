@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func TestTheCriteriaGateWritesNoRowForACardThatEndedUndelivered(t *testing.T) {
@@ -42,7 +43,7 @@ func TestTheCriteriaGateWritesNoRowForACardThatEndedUndelivered(t *testing.T) {
 			if tc.onPR {
 				pr = r.pr
 			}
-			_, err := run[factoryd.CriteriaResult](t, r.rig, factoryd.ActivityGateCriteria, r.task, pr, r.head, "")
+			_, err := run[factoryd.CriteriaResult](t, r.rig, stepnames.ActivityGateCriteria, r.task, pr, r.head, "")
 			rows := r.verdicts("t1")
 			wrote := len(rows) == 1 && rows[0].Evidence != "before"
 			var app *temporal.ApplicationError

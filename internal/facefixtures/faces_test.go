@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // anyRefs resolves every reference: the fixtures name cards that exist.
@@ -67,8 +68,8 @@ var (
 	hash      = regexp.MustCompile(`\b[0-9a-f]{12,}\b`)
 	branch    = regexp.MustCompile(`\bcard/\d+`)
 	snakeCase = regexp.MustCompile(`\b[a-z]+_[a-z_]+\b`)
-	gateNames = regexp.MustCompile(`\b(` + strings.Join([]string{factoryd.ActivityRunSession, factoryd.ActivityWaitChecks, factoryd.ActivityGateReproduction,
-		factoryd.ActivityGateCriteria, factoryd.ActivityModelReview, factoryd.ActivityGateAudit}, "|") + `)\b`)
+	gateNames = regexp.MustCompile(`\b(` + strings.Join([]string{stepnames.ActivityRunSession, stepnames.ActivityWaitChecks, stepnames.ActivityGateReproduction,
+		stepnames.ActivityGateCriteria, stepnames.ActivityModelReview, stepnames.ActivityGateAudit}, "|") + `)\b`)
 )
 
 // agentWords leads the story line that quotes the agent's question whole:

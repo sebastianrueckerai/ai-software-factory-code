@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // Roll request states: the task a commit's images opened or were folded
@@ -1558,7 +1559,7 @@ func (r *Roller) fold(ctx context.Context, open kernel.Task, req RollRequest) er
 	if _, err := r.Forgejo.CreateIssueComment(ctx, r.Repo.Owner, r.Repo.Name, open.PRNumber, "Folded into this roll:\n\n"+req.Summary); err != nil {
 		log.Printf("roller: task %s: comment the fold of %s: %v", open.ID, req.SHA, err)
 	}
-	if err := r.Workflows.Signal(ctx, open.ID, SignalRollFolded, TaskSignal{Author: r.Forgejo.BotUser, Body: title + " folded in", PR: open.PRNumber}); err != nil {
+	if err := r.Workflows.Signal(ctx, open.ID, stepnames.SignalRollFolded, TaskSignal{Author: r.Forgejo.BotUser, Body: title + " folded in", PR: open.PRNumber}); err != nil {
 		log.Printf("roller: task %s: signal the fold of %s: %v", open.ID, req.SHA, err)
 	}
 	log.Printf("roller: %s (run %d): folded into roll task %s: %s", req.SHA, req.RunID, open.ID, title)

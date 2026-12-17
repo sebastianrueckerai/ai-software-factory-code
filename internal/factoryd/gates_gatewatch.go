@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The gates a task passes (stage 8 proposal 2.d); the task row's gate and
@@ -59,36 +60,36 @@ var StepGates = map[string]string{
 // (activityBeside): its stage moves the row to its gate once it awaits
 // it (SetGate).
 var activityGates = map[string]string{
-	ActivityRunSession:        GateSession,
-	ActivityWaitChecks:        GateChecks,
-	ActivityGatePolicy:        GatePolicy,
-	ActivityGateCompanion:     GatePolicy,
-	ActivityGateMigration:     GateMigration,
-	ActivityGateReproduction:  GateReproduction,
-	ActivityGateCriteria:      GateCriteria,
-	ActivityModelReview:       GateReview,
-	ActivityRequestApproval:   GateApproval,
-	ActivityMerge:             GateMerge,
-	ActivityOpenTrip:          GateHuman,
-	ActivityScreen:            GateScreening,
-	ActivityScreenAnswer:      GateScreening,
-	ActivitySizeCard:          GateTrack,
-	ActivityDecideTrack:       GateTrack,
-	ActivityRunReport:         GateSession,
-	ActivityGateAudit:         GateAudit,
-	ActivityRunPlan:           GateSession,
-	ActivityExplore:           GateSession,
-	ActivityRequestPlan:       GateApproval,
-	ActivityHoldoutSettlement: GateSession,
-	ActivityProviderWait:      GateProvider,
-	ActivityLimitResume:       GateProvider,
-	ActivityProofsAtMain:      GateSession,
+	stepnames.ActivityRunSession:        GateSession,
+	stepnames.ActivityWaitChecks:        GateChecks,
+	stepnames.ActivityGatePolicy:        GatePolicy,
+	stepnames.ActivityGateCompanion:     GatePolicy,
+	stepnames.ActivityGateMigration:     GateMigration,
+	stepnames.ActivityGateReproduction:  GateReproduction,
+	stepnames.ActivityGateCriteria:      GateCriteria,
+	stepnames.ActivityModelReview:       GateReview,
+	stepnames.ActivityRequestApproval:   GateApproval,
+	stepnames.ActivityMerge:             GateMerge,
+	ActivityOpenTrip:                    GateHuman,
+	stepnames.ActivityScreen:            GateScreening,
+	stepnames.ActivityScreenAnswer:      GateScreening,
+	stepnames.ActivitySizeCard:          GateTrack,
+	stepnames.ActivityDecideTrack:       GateTrack,
+	stepnames.ActivityRunReport:         GateSession,
+	stepnames.ActivityGateAudit:         GateAudit,
+	ActivityRunPlan:                     GateSession,
+	ActivityExplore:                     GateSession,
+	ActivityRequestPlan:                 GateApproval,
+	stepnames.ActivityHoldoutSettlement: GateSession,
+	stepnames.ActivityProviderWait:      GateProvider,
+	stepnames.ActivityLimitResume:       GateProvider,
+	stepnames.ActivityProofsAtMain:      GateSession,
 }
 
 // unboundActivities are the activities that have no bound: a wait for a
 // node's room ends when a node has room, and nothing in it is a gate or an
 // agent that could run over.
-var unboundActivities = []string{ActivityAwaitRoom}
+var unboundActivities = []string{stepnames.ActivityAwaitRoom}
 
 // GateStore is what GateWatch writes.
 type GateStore interface {
@@ -104,7 +105,7 @@ const SignalGateBound = "gate_bound"
 // supervisedGates are the long gates: a short gate's attempt
 // times out before any supervisor answer could arrive, so its gate_bound
 // alert is its record.
-var supervisedGates = []string{ActivityRunSession, ActivityWaitChecks, ActivityGateReproduction, ActivityGateCriteria, ActivityModelReview, ActivityGateAudit, ActivityMerge}
+var supervisedGates = []string{stepnames.ActivityRunSession, stepnames.ActivityWaitChecks, stepnames.ActivityGateReproduction, stepnames.ActivityGateCriteria, stepnames.ActivityModelReview, stepnames.ActivityGateAudit, stepnames.ActivityMerge}
 
 // GateTrip is one gate_bound alert of a machine gate's activity run: the
 // run is the activity the workflow scheduled (its id), across attempts.
@@ -191,7 +192,7 @@ func (i *gateWatchInbound) ExecuteActivity(ctx context.Context, in *interceptor.
 	// a checks wait's bound is its project's, found through its task: while
 	// the task is unreadable the wait has no bound to trip at, and the
 	// lookup is tried again each retry interval
-	lookup := name == ActivityWaitChecks && taskID != ""
+	lookup := name == stepnames.ActivityWaitChecks && taskID != ""
 	if lookup {
 		if t, ok, err := i.g.Store.Task(ctx, taskID); err == nil && ok {
 			ctx, lookup = context.WithValue(ctx, repositoryKey{}, t.Repository), false
@@ -471,12 +472,12 @@ func PinnedBound(current func() policy.Version, read func(ctx context.Context, i
 		bound := tree.Document.PartsBound(name, waves)
 		_, own := tree.Document.Bounds[name]
 		switch {
-		case name == ActivityWaitChecks:
+		case name == stepnames.ActivityWaitChecks:
 			repository, _ := ctx.Value(repositoryKey{}).(string)
 			bound = tree.ChecksBound(repository)
-		case name == ActivityModelReview || name == ActivityGateAudit:
+		case name == stepnames.ActivityModelReview || name == stepnames.ActivityGateAudit:
 			bound = min(bound, reviewActivityMax-fanOutTripMargin)
-		case (name == ActivityRunSession || name == ActivityRunPlan || name == ActivityExplore) && !own && activity.IsActivity(ctx):
+		case (name == stepnames.ActivityRunSession || name == ActivityRunPlan || name == ActivityExplore) && !own && activity.IsActivity(ctx):
 			bound = max(bound, activity.GetInfo(ctx).StartToCloseTimeout-sessionGrace+time.Minute)
 		}
 		return bound

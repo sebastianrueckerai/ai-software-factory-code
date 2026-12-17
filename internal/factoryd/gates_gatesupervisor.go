@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -172,7 +173,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 	case t.Source == kernel.SourceRoll:
 		d = GateDecision{Action: ActionEscalate, Diagnosis: "a roll task makes no model call: its gate trip goes to a human",
 			Recommendation: fmt.Sprintf("look at %s of roll task %s yourself", in.Trip.Activity, t.ID)}
-		if in.Trip.Activity == ActivityWaitChecks {
+		if in.Trip.Activity == stepnames.ActivityWaitChecks {
 			d.Diagnosis += "; " + r.rollChecksLine(ctx, t, in)
 		}
 	default:
@@ -402,7 +403,7 @@ func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string
 		return b, secrets
 	}
 	switch in.Trip.Activity {
-	case ActivityWaitChecks:
+	case stepnames.ActivityWaitChecks:
 		sha := ""
 		if len(in.Input) > 1 {
 			sha, _ = in.Input[1].(string)
@@ -414,9 +415,9 @@ func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string
 			checks["state"], checks["statuses"] = cs.State, cs.Statuses
 		}
 		b.State = map[string]any{"checks": checks}
-	case ActivityRunSession, ActivityGateReproduction:
+	case stepnames.ActivityRunSession, stepnames.ActivityGateReproduction:
 		b.State = map[string]any{"pod": r.podState(ctx, t.ID)}
-	case ActivityMerge:
+	case stepnames.ActivityMerge:
 		pr := map[string]any{"number": t.PRNumber}
 		if st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber); err != nil {
 			pr["error"] = err.Error()
@@ -424,9 +425,9 @@ func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string
 			pr["state"], pr["merged"], pr["mergeable"], pr["head"] = st.State, st.Merged, st.Mergeable, st.HeadSHA
 		}
 		b.State = map[string]any{"pull_request": pr}
-	case ActivityModelReview:
+	case stepnames.ActivityModelReview:
 		b.State = map[string]any{"review": lastResult(r.callModel(t, policy.PurposeReview), tl, b.Timeline, "model_review")}
-	case ActivityGateAudit:
+	case stepnames.ActivityGateAudit:
 		b.State = map[string]any{"audit": lastResult(r.callModel(t, policy.PurposeAudit), tl, b.Timeline, "audit")}
 	}
 	return b, secrets

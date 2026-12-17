@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // flagNotRun runs the activity the workflow calls when a review or an audit failed for want of a model.
@@ -24,7 +25,7 @@ func flagNotRun(g *digestWorld, kind string, round int, reason string) {
 	env := suite.NewTestActivityEnvironment()
 	env.SetWorkerOptions(worker.Options{BackgroundActivityContext: context.Background()})
 	g.r.RegisterActivities(env)
-	if _, err := env.ExecuteActivity(factoryd.ActivityRecordNotRun, cardID, kind, int64(9), "c1", round, reason); err != nil {
+	if _, err := env.ExecuteActivity(stepnames.ActivityRecordNotRun, cardID, kind, int64(9), "c1", round, reason); err != nil {
 		g.t.Fatalf("RecordNotRun %s: %v", kind, err)
 	}
 }

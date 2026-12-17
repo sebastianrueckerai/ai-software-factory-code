@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // g1Pull opens a new pull request of the card on a branch off main that adds files, and
@@ -52,7 +53,7 @@ func g1Lines(n int) string { return strings.Repeat("line\n", n) }
 // g1Policy runs the policy gate on the rig's pull request.
 func g1Policy(r *rig) (factoryd.PolicyGate, error) {
 	r.t.Helper()
-	return run[factoryd.PolicyGate](r.t, r, factoryd.ActivityGatePolicy, r.task, r.pr, r.head, int64(0))
+	return run[factoryd.PolicyGate](r.t, r, stepnames.ActivityGatePolicy, r.task, r.pr, r.head, int64(0))
 }
 
 // g1Classes adds the classes the tests of group 1 classify by to the rig's tree, sets large_lines

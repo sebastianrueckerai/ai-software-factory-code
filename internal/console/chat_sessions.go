@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The session reads' bounds.
@@ -131,7 +132,7 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 				}
 			}
 		case "signal":
-			if m["signal"] == factoryd.SignalChangesRequested && m["ignored"] == nil {
+			if m["signal"] == stepnames.SignalChangesRequested && m["ignored"] == nil {
 				reason = "a change request"
 			}
 		case "merge_conflict":

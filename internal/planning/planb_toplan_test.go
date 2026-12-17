@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // planbDirect files a running direct card by ana and a run of its workflow
@@ -20,7 +21,7 @@ func (w *world) planbDirect(store factoryd.Store, took time.Duration, coded *ato
 	card := w.planbCard(kernel.Task{ID: "t-card", Status: "running", Track: "direct", Author: "ana", Objective: "Too big\n\nDo it all."})
 	w.planbEarlier(card.ID)
 	r := w.planbRunOver(card.ID, store)
-	r.env.OnActivity(factoryd.ActivityRunSession, mock.Anything, mock.Anything).Return(
+	r.env.OnActivity(stepnames.ActivityRunSession, mock.Anything, mock.Anything).Return(
 		func(context.Context, factoryd.SessionInput) (factoryd.SessionResult, error) {
 			coded.Add(1)
 			return factoryd.SessionResult{Outcome: factoryd.OutcomeNoPush, SessionID: "s1", Summary: "no changes to push"}, nil
@@ -66,7 +67,7 @@ func TestBecomePlanSwitchesADirectCardOnTheSignalBeforeItsFirstSession(t *testin
 	var coded atomic.Int32
 	r, _ := w.planbDirect(w.pg, 10*time.Minute, &coded)
 	r.planner(5*time.Minute, r.planbStores(testPlan()))
-	r.signalAfter(0, factoryd.SignalToPlan, planbTooBig)
+	r.signalAfter(0, stepnames.SignalToPlan, planbTooBig)
 	if final := r.run(); final != "done" {
 		t.Fatalf("final %q, want done", final)
 	}

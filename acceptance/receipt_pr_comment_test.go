@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/activity"
 	tlog "go.temporal.io/sdk/log"
@@ -96,8 +97,8 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	suite.SetLogger(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
 	env := suite.NewTestWorkflowEnvironment()
-	runner.RegisterActivities(skipping{env: env, skip: factoryd.ActivityRunSession})
-	env.RegisterActivityWithOptions(session, activity.RegisterOptions{Name: factoryd.ActivityRunSession})
+	runner.RegisterActivities(skipping{env: env, skip: stepnames.ActivityRunSession})
+	env.RegisterActivityWithOptions(session, activity.RegisterOptions{Name: stepnames.ActivityRunSession})
 	env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 	env.RegisterDelayedCallback(func() {
 		// the console's approve press: the request the ask opened a person
@@ -113,7 +114,7 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 				}
 			}
 		}
-		env.SignalWorkflow(factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 12})
+		env.SignalWorkflow(stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 12})
 	}, 3*time.Hour)
 
 	env.ExecuteWorkflow("TaskWorkflow", "t-wip")
@@ -190,7 +191,7 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 	aenv := suite.NewTestActivityEnvironment()
 	runner.RegisterActivities(aenv)
 	var res factoryd.MergeResult
-	val, err := aenv.ExecuteActivity(factoryd.ActivityMerge, "t-wip", int64(12), "c3", "sebastian", "", nil)
+	val, err := aenv.ExecuteActivity(stepnames.ActivityMerge, "t-wip", int64(12), "c3", "sebastian", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

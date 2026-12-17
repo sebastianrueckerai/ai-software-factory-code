@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The actions a case is answered with: what every rung picks from, and
@@ -246,7 +247,7 @@ var Actions = []Action{
 		switch {
 		case f.MergeConflict != "":
 			return conflictRefusal(f, ActRouteApproval)
-		case f.Kind == casekinds.CaseGateStop && f.Gate == ActivityWaitChecks:
+		case f.Kind == casekinds.CaseGateStop && f.Gate == stepnames.ActivityWaitChecks:
 			return "a checks wait's stop does not go to the approval (`route_approval`): it goes on with `wait_checks`"
 		case !f.PROpen:
 			return "no pull request is open"
@@ -285,7 +286,7 @@ var Actions = []Action{
 	}},
 	{Name: ActWaitChecks, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
 		switch {
-		case f.Kind != casekinds.CaseGateStop || f.Gate != ActivityWaitChecks:
+		case f.Kind != casekinds.CaseGateStop || f.Gate != stepnames.ActivityWaitChecks:
 			return "`wait_checks` runs a stopped checks wait again, and this ask is no checks wait's stop"
 		case !f.PROpen:
 			return "no pull request is open"

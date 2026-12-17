@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // g7Branches numbers the branches the cheat cases push.
@@ -28,7 +29,7 @@ func g7Cheats(t *testing.T, base, change map[string]string) []string {
 
 func g7PolicyOf(t *testing.T, r *rig, pr int64) []string {
 	t.Helper()
-	gate, err := run[factoryd.PolicyGate](t, r, factoryd.ActivityGatePolicy, r.task, pr, "", int64(0))
+	gate, err := run[factoryd.PolicyGate](t, r, stepnames.ActivityGatePolicy, r.task, pr, "", int64(0))
 	if err != nil {
 		t.Fatal(err)
 	}

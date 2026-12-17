@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // g6liveRun runs a blocker under the rig's watch and returns the workflow
@@ -26,9 +27,9 @@ func g6liveRun(t *testing.T, r *rig) (wf, id string, done func()) {
 		env.RegisterActivityWithOptions(func(ctx context.Context, _, _ string) error {
 			ready <- activity.GetInfo(ctx)
 			return g6hold(ctx, time.Hour)
-		}, activity.RegisterOptions{Name: factoryd.ActivitySetState})
+		}, activity.RegisterOptions{Name: stepnames.ActivitySetState})
 	})
-	go func() { _, _ = env.ExecuteActivity(factoryd.ActivitySetState, r.task, "x") }()
+	go func() { _, _ = env.ExecuteActivity(stepnames.ActivitySetState, r.task, "x") }()
 	var info activity.Info
 	select {
 	case info = <-ready:
@@ -58,7 +59,7 @@ func g6superviseOn(t *testing.T, r *rig, id, gateActivity string, input []any, c
 	in := factoryd.GateSupervision{CanWait: canWait, CanRetry: canRetry, Input: input,
 		Trip: factoryd.GateTrip{Activity: gateActivity, ActivityID: id, Attempt: 1, AlertID: alert,
 			Started: time.Now().Add(-45 * time.Second), Bound: 30 * time.Second}}
-	d, err := run[factoryd.GateDecision](t, r, factoryd.ActivitySuperviseGate, r.task, in)
+	d, err := run[factoryd.GateDecision](t, r, stepnames.ActivitySuperviseGate, r.task, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestG6SuperviseGateScrubsTheBundle(t *testing.T) {
 	})
 	r.gateway.answer(`{"action":"wait","diagnosis":"d"}`)
 	g6putTimeline(t, r, `{"step":"intake","note":"push with eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0In0.c2lnbmF0dXJl"}`)
-	g6supervise(t, r, factoryd.ActivityWaitChecks, []any{r.task, r.head}, true, true)
+	g6supervise(t, r, stepnames.ActivityWaitChecks, []any{r.task, r.head}, true, true)
 	b, _ := json.Marshal(g6bundle(t, r))
 	if strings.Contains(string(b), "hunter2") || strings.Contains(string(b), "eyJhbGciOiJIUzI1NiJ9") {
 		t.Fatalf("bundle = %s, want the comment and the key shape scrubbed", b)

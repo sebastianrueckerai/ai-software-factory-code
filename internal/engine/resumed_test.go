@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // A card back from a wait takes its slot again at the bound, over it, and
@@ -46,7 +47,7 @@ func TestACardBackFromAWaitTakesItsSlotBack(t *testing.T) {
 	}
 	count("the two waits", 1)
 	b := bounded(w.pg, 1, w.flows, nil, nil)
-	if err := b.Signal(ctx, "t-appr", factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian"}); err != nil {
+	if err := b.Signal(ctx, "t-appr", stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.flows.signals; !slices.Equal(got, []string{"t-appr approved"}) {

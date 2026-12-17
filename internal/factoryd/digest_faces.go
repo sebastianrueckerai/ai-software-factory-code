@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // FieldKind is what a field of an answer takes.
@@ -150,8 +151,8 @@ type AskFace struct {
 // activity's name, and an action's or a case kind's key. factoryd names a
 // service a card may deploy or watch, so it is no such name.
 var factoryNames = func() *regexp.Regexp {
-	names := []string{kernel.ChatUser, kernel.CheckinDecider, ActivityRunSession, ActivityWaitChecks, ActivityGateReproduction,
-		ActivityGateCriteria, ActivityModelReview, ActivityGateAudit}
+	names := []string{kernel.ChatUser, kernel.CheckinDecider, stepnames.ActivityRunSession, stepnames.ActivityWaitChecks, stepnames.ActivityGateReproduction,
+		stepnames.ActivityGateCriteria, stepnames.ActivityModelReview, stepnames.ActivityGateAudit}
 	for _, a := range Actions {
 		if strings.Contains(a.Name, "_") {
 			names = append(names, a.Name)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const (
@@ -18,7 +19,7 @@ const (
 // g1Review runs the model review of the rig's pull request at its head.
 func g1Review(r *rig, gates factoryd.GateResults) (factoryd.Review, error) {
 	r.t.Helper()
-	return run[factoryd.Review](r.t, r, factoryd.ActivityModelReview, r.task, r.pull(), r.head, gates, []factoryd.Review(nil), 1)
+	return run[factoryd.Review](r.t, r, stepnames.ActivityModelReview, r.task, r.pull(), r.head, gates, []factoryd.Review(nil), 1)
 }
 
 // g1ReviewRig is the rig with the review's diff served as diff.

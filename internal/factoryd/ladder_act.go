@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -488,9 +489,9 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	if !answers || !runHears(t, c) {
 		return out, nil
 	}
-	r.signalRun(ctx, t.ID, SignalCaseResolved, resolvedSignal(in, res, c, out.Comment))
+	r.signalRun(ctx, t.ID, stepnames.SignalCaseResolved, resolvedSignal(in, res, c, out.Comment))
 	if out.Comment != 0 {
-		r.signalRun(ctx, t.ID, SignalAnswerWhole, TaskSignal{Author: in.By, Comment: out.Comment})
+		r.signalRun(ctx, t.ID, stepnames.SignalAnswerWhole, TaskSignal{Author: in.By, Comment: out.Comment})
 	}
 	return out, nil
 }
@@ -936,7 +937,7 @@ func (r *ladder) signalRun(ctx context.Context, taskID, name string, sig TaskSig
 		log.Printf("task %s: signal %s of %s's answer: %s", taskID, name, sig.Author, r.scrub(err.Error()))
 		return
 	}
-	if name == SignalCaseResolved && sig.Case != nil {
+	if name == stepnames.SignalCaseResolved && sig.Case != nil {
 		r.settleSignal(ctx, sig.Case.CaseID, name)
 	}
 }
@@ -1495,7 +1496,7 @@ func (r *ladder) closeCard(ctx context.Context, t kernel.Task, in ActInput, post
 		return r.closeEnded(ctx, t, in, posted)
 	}
 	if t.IssueNumber == 0 {
-		if err := r.cfg.Workflows.Signal(ctx, t.ID, SignalIssueClosed, TaskSignal{Author: in.By}); err != nil {
+		if err := r.cfg.Workflows.Signal(ctx, t.ID, stepnames.SignalIssueClosed, TaskSignal{Author: in.By}); err != nil {
 			return CaseAction{}, err
 		}
 		return CaseAction{Action: ActClose, Result: fmt.Sprintf("Card %s was told to close.", t.ID)}, nil

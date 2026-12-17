@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // reportFinishedLine is the worker's word that its work ended, with its
@@ -47,7 +48,7 @@ func reportRun(w *world, taskID, model string, pin int64, answers []string, head
 		}
 		go func() {
 			env := w.actEnv()
-			val, err := env.ExecuteActivity(factoryd.ActivityRunReport, taskID, model, pin, answers, false)
+			val, err := env.ExecuteActivity(stepnames.ActivityRunReport, taskID, model, pin, answers, false)
 			if err == nil {
 				err = val.Get(&res)
 			}
@@ -101,7 +102,7 @@ func reportScreen(w *world, taskID string, mid func(*world)) (factoryd.ScreenRes
 		done := make(chan error, 1)
 		go func() {
 			env := w.actEnv()
-			val, err := env.ExecuteActivity(factoryd.ActivityScreen, taskID)
+			val, err := env.ExecuteActivity(stepnames.ActivityScreen, taskID)
 			if err == nil {
 				err = val.Get(&res)
 			}
@@ -122,7 +123,7 @@ func reportScreen(w *world, taskID string, mid func(*world)) (factoryd.ScreenRes
 func reportJudge(w *world, taskID, verdict string) error {
 	w.t.Helper()
 	env := w.actEnv()
-	_, err := env.ExecuteActivity(factoryd.ActivityJudgeScreening, taskID, verdict)
+	_, err := env.ExecuteActivity(stepnames.ActivityJudgeScreening, taskID, verdict)
 	return err
 }
 

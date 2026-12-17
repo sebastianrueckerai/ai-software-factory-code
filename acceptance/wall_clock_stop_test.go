@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	tlog "go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
@@ -420,7 +421,7 @@ func TestWallClockStopShipsTheWork(t *testing.T) {
 			env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 			// whatever ask the stop's outcome feeds, the issue's close
 			// decides the card, so no second real session runs
-			env.RegisterDelayedCallback(func() { env.SignalWorkflow(factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: "sebastian"}) }, 90*time.Minute)
+			env.RegisterDelayedCallback(func() { env.SignalWorkflow(stepnames.SignalIssueClosed, factoryd.TaskSignal{Author: "sebastian"}) }, 90*time.Minute)
 
 			env.ExecuteWorkflow("TaskWorkflow", "t-wip")
 			if !env.IsWorkflowCompleted() {

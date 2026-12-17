@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The dependency wait (stage11-design.md section 1.5): a card of a process
@@ -486,7 +487,7 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 				healed = false
 				continue
 			}
-			if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, stepDepsStarted, map[string]any{"reason": stop.Reason}).Get(t.ctx, nil); err != nil {
+			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, stepDepsStarted, map[string]any{"reason": stop.Reason}).Get(t.ctx, nil); err != nil {
 				workflow.GetLogger(t.ctx).Warn("record dependencies_started", "task", t.taskID, "error", err)
 			}
 			return "", "", append([]string{stop.Reason}, answer...)
@@ -499,7 +500,7 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 		healed = false
 		timerCtx, cancel := workflow.WithCancel(t.ctx)
 		sel := workflow.NewSelector(t.ctx)
-		for _, n := range []string{SignalDepEnded, SignalIssueClosed} {
+		for _, n := range []string{SignalDepEnded, stepnames.SignalIssueClosed} {
 			sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
 		}
 		sel.AddFuture(workflow.NewTimer(timerCtx, depRecheck), func(workflow.Future) {})

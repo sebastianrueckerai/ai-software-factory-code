@@ -3,9 +3,9 @@ package roll_test
 import (
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // mfLostMain is main red at one commit whose one failed job, check, lost its
@@ -33,7 +33,7 @@ func TestAJobThatLostItsRunnerIsReRunWithoutACardUntilTheReRunEnds(t *testing.T)
 	}
 	w.Finish(red, "success")
 	w.Polls(1)
-	if p, ok := w.Pause(); ok || w.WF.signals[len(w.WF.signals)-1] != head.ID+" "+factoryd.SignalQueueTurn {
+	if p, ok := w.Pause(); ok || w.WF.signals[len(w.WF.signals)-1] != head.ID+" "+stepnames.SignalQueueTurn {
 		t.Fatalf("pause %+v (%v), signals %q; want it ended and the head woken", p, ok, w.WF.signals)
 	}
 }

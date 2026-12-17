@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const (
@@ -109,7 +110,7 @@ func (r *rig) filingSession() *session {
 	r.cluster.script(runs(""))
 	s := &session{r: r, done: make(chan error, 1)}
 	go func() {
-		_, err := r.activity(context.Background(), factoryd.ActivityRunReport, r.prover(), "factory/small")
+		_, err := r.activity(context.Background(), stepnames.ActivityRunReport, r.prover(), "factory/small")
 		s.done <- err
 	}()
 	r.t.Cleanup(func() { s.end() })

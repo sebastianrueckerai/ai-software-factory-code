@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const queuedFlag = "queued_over_bound"
@@ -152,7 +153,7 @@ func TestAQueuedCardWithNoIssueIsOfferedTheCloseAndTheCloseTellsItsRun(t *testin
 	if err != nil || len(res.Did) != 1 || res.Did[0].Result != "Card t-none was told to close." {
 		t.Fatalf("the close = %+v, %v; want t-none told to close", res.Did, err)
 	}
-	if !slices.Contains(w.wf.signalled, "t-none "+factoryd.SignalIssueClosed) {
+	if !slices.Contains(w.wf.signalled, "t-none "+stepnames.SignalIssueClosed) {
 		t.Fatalf("signals %v, want the close sent to t-none's run", w.wf.signalled)
 	}
 }
