@@ -156,11 +156,6 @@ func named(step string, err error) error {
 	return fmt.Errorf("%s: %w", step, err)
 }
 
-// forgejoTerminal is a Forgejo answer no retry changes: a refusal or a 404.
-func forgejoTerminal(err error) bool {
-	return errors.Is(err, kube.ErrRefused) || errors.Is(err, kube.ErrForgejoNotFound)
-}
-
 // docRepo is the document repository of task t's project under the
 // pinned policy version (chat.doc_repo); the zero Repo when it has none.
 func (r *flow) docRepo(ctx context.Context, t kernel.Task, pin int64) (kernel.Repo, error) {

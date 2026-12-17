@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -70,57 +69,6 @@ const IntakeUntrustedClose = "untrusted_close"
 // action): one per card, so of two racing hands only the first files.
 const IntakeHandover = "handover"
 
-// DependencyEdges are the Forgejo calls that read and remove an issue's
-// dependencies: Forgejo itself, or a human's session.
-type DependencyEdges interface {
-	IssueDependencies(ctx context.Context, owner, repo string, number int64) ([]forge.IssueDependency, error)
-	RemoveIssueDependency(ctx context.Context, repo kernel.Repo, number int64, dep forge.IssueDependency) error
-}
-
-// DropOpenDependencies removes the open issues issue number of repo depends
-// on, which Forgejo refuses to close it over, and answers their numbers.
-// The edges other issues hold on it stay. A repository with issue
-// dependencies switched off answers 404: none.
-func DropOpenDependencies(ctx context.Context, e DependencyEdges, repo kernel.Repo, number int64) ([]int64, error) {
-	deps, err := e.IssueDependencies(ctx, repo.Owner, repo.Name, number)
-	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
-		return nil, err
-	}
-	var freed []int64
-	for _, d := range deps {
-		if d.State != "open" {
-			continue
-		}
-		if err := e.RemoveIssueDependency(ctx, repo, number, d); err != nil {
-			return nil, &DependencyRefusal{Dep: d, Err: err}
-		}
-		freed = append(freed, d.Number)
-	}
-	return freed, nil
-}
-
-// DependencyRefusal is the removal of dependency Dep that failed.
-type DependencyRefusal struct {
-	Dep forge.IssueDependency
-	Err error
-}
-
-func (e *DependencyRefusal) Error() string {
-	return fmt.Sprintf("remove its dependency on %s/%s#%d: %v", e.Dep.Repo.Owner, e.Dep.Repo.Name, e.Dep.Number, e.Err)
-}
-
-func (e *DependencyRefusal) Unwrap() error { return e.Err }
-
-// NoLongerWaits is the close note's sentence naming the dependencies a close
-// removed: "It no longer waits on #1659 and #1541."
-func NoLongerWaits(numbers []int64) string {
-	names := make([]string, len(numbers))
-	for i, n := range numbers {
-		names[i] = fmt.Sprintf("#%d", n)
-	}
-	return "It no longer waits on " + textutil.AndList(names) + "."
-}
-
 // recordCloseAnswer records by's close answer on card id, with note, before
 // the close it makes (IntakeCloseAnswer), and answers the row's id, which
 // a close that fails deletes.
@@ -142,110 +90,6 @@ func answerReason(actor, note string) string {
 		return "closed by " + cases.DeciderWords(actor)
 	}
 	return "closed by " + cases.DeciderWords(actor) + ": " + note
-}
-
-// CloseIssueAsFactory closes t's issue as the bot, the one way factoryd
-// closes a card's issue. It first drops the issue's dependencies on open
-// issues (an ending card waits on nothing, and Forgejo refuses the close
-// while one stands; the store's edges order the cards, the issues only
-// mirror them); a failed read or removal returns before anything is
-// written. It records the close as its own with comment
-// (IntakeFactoryClosed), the sentence naming what it dropped added to it, so
-// an empty comment posts that sentence alone, then posts comment unless it
-// is "", closes the issue and confirms the record. A later step that fails
-// returns, the record left unconfirmed for the next call, the heal or, for a
-// freeze card, its watcher; only a
-// comment Forgejo refuses (forgejoTerminal) is logged, and the close goes
-// on. A call that finds the record posts the recorded comment, not its own,
-// where the issue lacks it: one close, one comment, also for a card whose
-// earlier close, off its issue since a reopen, said the same words
-// (finishClose). The
-// sentence names what this call dropped: a retry after a failed record or a
-// partly done removal finds those edges gone and does not name them, and the
-// issue's timeline in Forgejo shows each removal. A card with no issue gets
-// the record alone, with no forge call.
-func CloseIssueAsFactory(ctx context.Context, store interface {
-	InsertIntakeEvent(context.Context, kernel.IntakeEvent) (int64, error)
-	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
-	ConfirmFactoryClose(context.Context, string, int64) error
-}, forgejo *forge.Forgejo, t kernel.Task, comment string) error {
-	if t.IssueNumber == 0 {
-		// a card with no issue, factoryd's own human card before its face:
-		// the record alone, once, which the heal pass ends the card on
-		events, err := store.IntakeEvents(ctx, t.ID)
-		if err != nil || cases.BotCloseRecorded(events, t) {
-			return err
-		}
-		_, err = store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: t.ID, Kind: cases.IntakeFactoryClosed, Author: "factoryd", Body: comment})
-		return err
-	}
-	repo, err := kernel.SplitRepo(t.Repository)
-	if err != nil {
-		return err
-	}
-	freed, err := DropOpenDependencies(ctx, forgejo, repo, t.IssueNumber)
-	if err != nil {
-		return err
-	}
-	if len(freed) > 0 {
-		comment = strings.TrimSpace(comment + "\n\n" + NoLongerWaits(freed))
-	}
-	id, err := store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: t.ID, Kind: cases.IntakeFactoryClosed, Author: "factoryd", CommentID: t.IssueNumber, Body: comment})
-	if err != nil {
-		return err
-	}
-	closes := 0
-	if id == 0 {
-		events, err := store.IntakeEvents(ctx, t.ID)
-		if err != nil {
-			return err
-		}
-		comment = ""
-		if i := slices.IndexFunc(events, func(e kernel.IntakeEvent) bool {
-			return e.Kind == cases.IntakeFactoryClosed && e.CommentID == t.IssueNumber
-		}); i >= 0 {
-			comment = events[i].Body
-		}
-		for _, e := range events {
-			if e.Kind == cases.IntakeFactoryClosed && e.Body == comment {
-				closes++
-			}
-		}
-	}
-	return finishClose(ctx, store, forgejo, t, comment, closes)
-}
-
-// finishClose is the Forgejo side of a close factoryd recorded: it posts
-// comment unless it is "", closes the issue and confirms the record. The
-// call that made the record passes closes 0 and posts a new comment. A
-// later call passes how many closes the card recorded with these words,
-// this one and those a reopen took off the issue, and posts the comment
-// unless the issue holds that many (CommentTimes): each close has its own
-// comment, and a call made again posts none twice. Only a comment Forgejo
-// refuses (forgejoTerminal) is logged, and the close goes on.
-func finishClose(ctx context.Context, store interface {
-	ConfirmFactoryClose(context.Context, string, int64) error
-}, forgejo *forge.Forgejo, t kernel.Task, comment string, closes int) error {
-	repo, err := kernel.SplitRepo(t.Repository)
-	if err != nil {
-		return err
-	}
-	switch {
-	case comment == "":
-	case closes == 0:
-		_, err = forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, comment)
-	default:
-		err = forgejo.CommentTimes(ctx, repo.Owner, repo.Name, t.IssueNumber, comment, closes)
-	}
-	if forgejoTerminal(err) {
-		log.Printf("task %s: issue #%d closes without its comment, which Forgejo refused: %v", t.ID, t.IssueNumber, err)
-	} else if err != nil {
-		return err
-	}
-	if err := forgejo.CloseIssue(ctx, repo.Owner, repo.Name, t.IssueNumber); err != nil {
-		return err
-	}
-	return store.ConfirmFactoryClose(ctx, t.ID, t.IssueNumber)
 }
 
 // MaxChoices bounds the answers an agent may offer; writingguide.MaxChoice
