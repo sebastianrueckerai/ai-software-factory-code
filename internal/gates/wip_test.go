@@ -1,15 +1,20 @@
 package gates_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
+const notFound = `{"message":"object does not exist"}`
+
 // An interim commit is never judged, approved, merged or waited on as finished work: every
-// gate asked about one refuses it, naming it, and merges, opens and spends nothing.
+// gate asked about one refuses it, naming it, and merges, opens and spends nothing, also when
+// the base repository answers 404 for it at first, as it does a moment after a push to a fork.
 func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	r.fj.AddUser("factory-wip", "wip-pw")
@@ -22,6 +27,7 @@ func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 	}
 	pr := r.pull()
 	const refusal = "interim push's work in progress"
+	read := "GET /api/v1/repos/" + repoFull + "/git/commits/" + head
 	for name, call := range map[string]func() error{
 		"approval": func() error {
 			_, err := r.activity(t.Context(), factoryd.ActivityRequestApproval, r.task, factoryd.ApprovalInput{PR: pr, Commit: head})
@@ -37,13 +43,16 @@ func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 		},
 		"checks wait": func() error { _, err := r.activity(t.Context(), factoryd.ActivityWaitChecks, r.task, head); return err },
 	} {
+		r.fj.FailTimes(read, 1, http.StatusNotFound, notFound)
 		if err := call(); err == nil || !strings.Contains(err.Error(), refusal) || !strings.Contains(err.Error(), head) {
 			t.Errorf("%s: err = %v, want the refusal naming %s", name, err, head)
 		}
+		r.fj.Unhandle(read)
 	}
 	if pending, _ := r.pg.ApprovalRequests(t.Context(), "pending"); len(pending) != 0 {
 		t.Errorf("approvals = %+v, want none opened for an interim head", pending)
 	}
+	r.fj.FailTimes(read, 1, http.StatusNotFound, notFound)
 	res, err := run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, head, "sebastian", "", []string(nil))
 	if err != nil || res.Merged || !strings.Contains(res.Refusal, refusal) {
 		t.Fatalf("merge = %+v, %v, want the refusal", res, err)
@@ -70,5 +79,43 @@ func TestAFailedCommitReadRetriesTheMerge(t *testing.T) {
 	res, err := run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
 	if err != nil || !res.Merged {
 		t.Fatalf("second try = %+v, %v; want it merged", res, err)
+	}
+}
+
+// A re-run's empty commit on the fork reaches the base repository a moment after the push
+// (refs/pull/N/head): the checks wait reads it again until the base holds it and settles on its
+// checks; a commit the base never holds ends the wait, bounded, with the read's 404.
+func TestTheChecksWaitReadsARerunsHeadOnceTheBaseHoldsIt(t *testing.T) {
+	r := newRig(t, g1Classes(0))
+	fork, branch := r.fj.BotUser+"/repo", "factory/template-update"
+	r.fj.AddRepo(fork, map[string]string{"README.md": "repo\n"})
+	head := r.fj.Commit(fork, branch, "the update", map[string]string{"x.go": "package x\n"})
+	pr := r.fj.AddPull(repoFull, fork, branch, "main", r.fj.BotUser, "the update").Number
+	r.card(func(c *kernel.Task) { c.Source, c.PRNumber = kernel.SourceTemplateUpdate, pr })
+	rerun, err := run[string](t, r, factoryd.ActivityRerunChecks, r.task, head)
+	if err != nil || rerun == head || r.fj.Branch(fork, branch) != rerun {
+		t.Fatalf("rerun = %q, %v; want a new head on %s's %s", rerun, err, fork, branch)
+	}
+	read := "GET /api/v1/repos/" + repoFull + "/git/commits/" + rerun
+	r.fj.FailTimes(read, 2, http.StatusNotFound, notFound)
+	r.fj.AddStatus(repoFull, rerun, "ci / check", "success")
+	res, err := run[factoryd.ChecksResult](t, r, factoryd.ActivityWaitChecks, r.task, rerun, true)
+	if err != nil || res.State != factoryd.ChecksSuccess {
+		t.Fatalf("checks wait = %+v, %v; want green once %s holds %s", res, err, repoFull, rerun)
+	}
+	reads := 0
+	for _, q := range r.fj.Requests() {
+		if q.Method+" "+q.Path == read {
+			reads++
+		}
+	}
+	if reads != 3 {
+		t.Fatalf("%d reads of %s, want 3: two 404s, then the base holds it", reads, rerun)
+	}
+	r.fj.Unhandle(read)
+	r.fj.Fail(read, http.StatusNotFound, notFound)
+	if _, err := run[factoryd.ChecksResult](t, r, factoryd.ActivityWaitChecks, r.task, rerun, true); err == nil ||
+		!strings.Contains(err.Error(), rerun) || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("err = %v, want the 404 of %s", err, rerun)
 	}
 }

@@ -1591,8 +1591,27 @@ func (r *flow) wipCommitOfPR(ctx context.Context, repo kernel.Repo, sha string) 
 	return r.wipCommitIn(ctx, repo, sha)
 }
 
+// headReads bounds the reads of a commit Forgejo answers 404 for, ChecksPoll
+// apart.
+const headReads = 6
+
+// wipCommitIn reads sha on holder. A push to a pull request's branch on a
+// fork reaches the base repository (refs/pull/N/head) only once Forgejo's
+// pull request queue has run, a moment later: a 404 is read again, and
+// stands after headReads reads.
 func (r *flow) wipCommitIn(ctx context.Context, holder kernel.Repo, sha string) (wip bool, parent string, err error) {
 	email, parent, err := r.forgejo.CommitCommitter(ctx, holder.Owner, holder.Name, sha)
+	for i := 1; i < headReads && errors.Is(err, kernel.ErrNotFound); i++ {
+		select {
+		case <-ctx.Done():
+			return false, "", ctx.Err()
+		case <-time.After(r.cfg.ChecksPoll):
+		}
+		email, parent, err = r.forgejo.CommitCommitter(ctx, holder.Owner, holder.Name, sha)
+	}
+	if errors.Is(err, kernel.ErrNotFound) {
+		err = fmt.Errorf("%s/%s still does not hold it after %s: %w", holder.Owner, holder.Name, (headReads-1)*r.cfg.ChecksPoll, err)
+	}
 	return email == wipEmail, parent, err
 }
 
