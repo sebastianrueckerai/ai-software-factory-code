@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -66,7 +67,7 @@ func (a *apiWorld) rerun() {
 		a.t.Fatal(err)
 	}
 	tokens := map[factoryd.Bearer]string{factoryd.BearerIntake: "intake", factoryd.BearerGateway: "gw"}
-	for _, route := range factoryd.Routes(r, a.pg, nil, &factoryd.OperatorModel{}) {
+	for _, route := range append(factoryd.Routes(r, a.pg, nil, &factoryd.OperatorModel{}), intake.Routes(a.pg, nil)...) {
 		h := route.Handler
 		if token, ok := tokens[route.Bearer]; ok {
 			next := h
@@ -125,7 +126,7 @@ func TestTheAPIFilesATaskIssueFirstThenItsRowThenItsWorkflow(t *testing.T) {
 	if task.SHA != head || task.BudgetEUR != 3 || task.ReproCommand != "go test ./x -run TestX" {
 		t.Errorf("the row is sha %q budget %v repro %q, want the head %q, 3 and the trimmed command", task.SHA, task.BudgetEUR, task.ReproCommand, head)
 	}
-	if factoryd.ReproCommand(issue.Body) != "go test ./x -run TestX" {
+	if intake.ReproCommand(issue.Body) != "go test ./x -run TestX" {
 		t.Errorf("the issue body %q carries no reproduction command", issue.Body)
 	}
 	if !slices.Equal(a.starts.started, []string{out.ID}) {
@@ -168,7 +169,7 @@ func TestEveryRouteRefusesARequestWithoutItsToken(t *testing.T) {
 	}
 	other := map[factoryd.Bearer]string{factoryd.BearerIntake: "gw", factoryd.BearerGateway: "intake"}
 	var open []string
-	for _, route := range factoryd.Routes(r, a.pg, nil, &factoryd.OperatorModel{}) {
+	for _, route := range append(factoryd.Routes(r, a.pg, nil, &factoryd.OperatorModel{}), intake.Routes(a.pg, nil)...) {
 		if route.Bearer == factoryd.BearerNone {
 			open = append(open, route.Pattern)
 			continue

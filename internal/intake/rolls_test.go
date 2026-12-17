@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 )
 
 // projectalertsRoll is one project_rolls row.
@@ -44,7 +45,7 @@ func projectalertsRolls(t *testing.T, s *factoryd.PGStore) []projectalertsRoll {
 // projectalertsCancelling records rolls after it cancels the poll whose
 // confirmation asked for the write.
 type projectalertsCancelling struct {
-	factoryd.ProjectRollRecorder
+	intake.ProjectRollRecorder
 	cancel context.CancelFunc
 }
 

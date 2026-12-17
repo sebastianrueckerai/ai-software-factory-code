@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 )
 
 // signozClient is the SigNoz client of the account of sz.
-func signozClient(sz *signoztest.Server) *factoryd.SigNoz {
-	return &factoryd.SigNoz{BaseURL: sz.URL, Email: sz.Email, Password: sz.Password}
+func signozClient(sz *signoztest.Server) *intake.SigNoz {
+	return &intake.SigNoz{BaseURL: sz.URL, Email: sz.Email, Password: sz.Password}
 }
 
 // signozQuery is the one builder query of a query_range body.

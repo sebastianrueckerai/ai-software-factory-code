@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -472,7 +473,7 @@ func issuePath(t kernel.Task, suffix string) (string, error) {
 }
 
 // trackLabels are the issue labels that file a card on each track
-// (factoryd.IssueTrack), human a person's card.
+// (intake.IssueTrack), human a person's card.
 var trackLabels = map[string]string{policy.TrackDirect: factoryd.LabelAgent, policy.TrackPlan: factoryd.LabelPlan,
 	factoryd.LabelHuman: factoryd.LabelHuman}
 
@@ -558,7 +559,7 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b bri
 		return repo, issue.Number, nil
 	}
 	// the chat bot posted the issue: the intake takes the card's author from
-	// this row (factoryd.Intake.Filings), so without it the issue is no card
+	// this row (intake.Intake.Filings), so without it the issue is no card
 	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), e); err != nil {
 		log.Printf("console: %s's filing of %s#%d not recorded, the issue is closed: %v", a.s.user, repo, issue.Number, err)
 		filed := kernel.Task{Repository: repo.String(), IssueNumber: issue.Number}
@@ -942,7 +943,7 @@ func (c *Console) holdoutsWait(ctx context.Context, a actor, t kernel.Task, revi
 // decided, factory-chat when the agent did (approver, past the plan's
 // guard). factoryd stores the answer under that login and signals the
 // plan's workflow, then the answer is posted on the issue with the same
-// login's session (posterOf, factoryd.PlanAnswerComment), which intake
+// login's session (posterOf, intake.PlanAnswerComment), which intake
 // knows for no change request.
 func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, revision, idx int, decision, answer string) (string, error) {
 	answer = strings.Join(strings.Fields(answer), " ")
@@ -992,7 +993,7 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The answer could not be recorded: %s. Read the plan again and answer the open questions of its newest revision.", errText(err)))
 	}
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventPlanQuestionAnswered, decisionDetail(a, revision, idx, decision, answer))
-	if err := c.comment(ctx, poster, t, factoryd.PlanAnswerComment(idx, plans.PlanQuestion{Decision: decision, Answer: answer}), nil); err != nil {
+	if err := c.comment(ctx, poster, t, intake.PlanAnswerComment(idx, plans.PlanQuestion{Decision: decision, Answer: answer}), nil); err != nil {
 		return "", &forgejoRefusal{what: "post the answer on the issue (the answer is recorded)", err: err}
 	}
 	log.Printf("console: %s answered question %d of plan %s via %s", a.s.user, idx, t.ID, a.via)
@@ -1083,7 +1084,7 @@ func decisionDetail(a actor, revision, idx int, decision, answer string) map[str
 // plan id that the call names at once, as doAnswerPlanQuestion answers
 // one: factoryd stores all answers under the decider's login and signals
 // the plan's workflow, then each answer is posted on the issue with that
-// login's session (posterOf, factoryd.PlanAnswerComment). An entry without a number or of none, an empty or
+// login's session (posterOf, intake.PlanAnswerComment). An entry without a number or of none, an empty or
 // long one, and a repeated number are refused before anything is stored.
 func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string, revision int, answers []PlanAnswerInput) (string, error) {
 	t, err := c.planIn(ctx, a, id)
@@ -1152,7 +1153,7 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	for _, ans := range batch {
 		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventPlanQuestionAnswered,
 			decisionDetail(a, revision, ans.Idx, ans.Decision, ans.Text))
-		if err := c.comment(ctx, poster, t, factoryd.PlanAnswerComment(ans.Idx, plans.PlanQuestion{Decision: ans.Decision, Answer: ans.Text}), nil); err != nil {
+		if err := c.comment(ctx, poster, t, intake.PlanAnswerComment(ans.Idx, plans.PlanQuestion{Decision: ans.Decision, Answer: ans.Text}), nil); err != nil {
 			return "", &forgejoRefusal{what: "post the answer on the issue (the answers are recorded)", err: err}
 		}
 	}

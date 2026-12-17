@@ -1,4 +1,4 @@
-package factoryd
+package intake
 
 import (
 	"crypto/sha256"

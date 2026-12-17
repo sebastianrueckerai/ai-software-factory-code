@@ -1,6 +1,6 @@
 # Webhook intake (task 42)
 
-`POST /webhooks/forgejo` (`internal/factoryd/intake.go`) turns Forgejo
+`POST /webhooks/forgejo` (`internal/intake/intake.go`) turns Forgejo
 issue, comment and review events into task rows and intake events. The
 sender is a repository webhook on the code repository (JSON, all
 issue and pull-request event groups, target

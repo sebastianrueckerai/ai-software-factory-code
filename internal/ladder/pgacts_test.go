@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -246,8 +247,8 @@ func TestAnAnswersSignalLostToTheRunIsSentAgainByTheHealPass(t *testing.T) {
 	}
 	w.wf.signalled = nil
 	w.exec(`UPDATE case_signals SET pending_since = now() - interval '2 minutes'`)
-	in := &factoryd.Intake{Store: w.pg, Forgejo: w.f, Workflows: flaky, BotUser: w.fj.BotUser}
-	factoryd.HealPass(ctx, w.pg, flaky, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
+	in := &intake.Intake{Store: w.pg, Forgejo: w.f, Workflows: flaky, BotUser: w.fj.BotUser}
+	intake.HealPass(ctx, w.pg, flaky, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
 	if !slices.Contains(w.wf.signalled, "t-cap "+stepnames.SignalCaseResolved) || len(pending()) != 0 {
 		t.Fatalf("the run was told %v, pending %+v; want case_resolved sent and nothing pending", w.wf.signalled, pending())
 	}

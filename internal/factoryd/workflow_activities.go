@@ -2929,6 +2929,12 @@ func UntrustedCloseRecorded(events []kernel.IntakeEvent, at time.Time) bool {
 	})
 }
 
+// IntakeUntrustedClose records a close of a task's issue by a user who
+// cannot write the repository, keyed by the close's time (CommentID, in
+// microseconds since the epoch): never signalled, and recorded once per
+// close so the heal pass leaves it alone.
+const IntakeUntrustedClose = "untrusted_close"
+
 // headBranch is where task t's head is written, as whom: its branch on the
 // bot's fork, or for a factory pull request card (roadmap 264) its pull
 // request's head, on the fork of the bot or of the projects user that

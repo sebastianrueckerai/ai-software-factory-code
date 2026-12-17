@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 )
 
@@ -27,7 +27,7 @@ func TestAnAlertsListSigNozDoesNotGiveIsAnError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sz := signoztest.New(t)
 			sz.SetAlerts(signoztest.Alert{Labels: map[string]string{"alertname": "a"}, Fingerprint: "fp1"})
-			c := &factoryd.SigNoz{BaseURL: sz.URL, Email: sz.Email, Password: sz.Password}
+			c := &intake.SigNoz{BaseURL: sz.URL, Email: sz.Email, Password: sz.Password}
 			if tc.email != "" {
 				c.Email = tc.email
 			}

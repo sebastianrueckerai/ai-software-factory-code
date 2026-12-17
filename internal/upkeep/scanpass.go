@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -373,7 +374,7 @@ func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Ta
 		return false, err
 	}
 	ask, _ := factoryd.CaseAskIn(ctx, r.Store, c)
-	card, set, face := factoryd.AlertOnCard(t, c, q, nil, ask.Detail)
+	card, set, face := intake.AlertOnCard(t, c, q, nil, ask.Detail)
 	card.Objective, face["info"] = alerts.IssueObjective(b.Title, b.Body), q.Info
 	if err := r.Routines.SetAskFace(ctx, card, c.ID, set, face); errors.Is(err, kernel.ErrNotFound) {
 		return false, nil

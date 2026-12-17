@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -74,7 +75,7 @@ func TestAlertPreCheckClosesTransientBurst(t *testing.T) {
 	// starts its workflow.
 	rig.projects.m["demo-app"] = demoProjectWithAgents()
 	rig.in.Projects = rig.projects
-	rig.in.SigNoz = &factoryd.SigNoz{BaseURL: signoz.URL, Email: "root@example.com", Password: "pw"}
+	rig.in.SigNoz = &intake.SigNoz{BaseURL: signoz.URL, Email: "root@example.com", Password: "pw"}
 	var started []string
 	rig.flows.onStart = func(taskID string) { started = append(started, taskID) }
 
@@ -232,7 +233,7 @@ func (*acceptanceKube) DeletePersistentVolume(context.Context, string) error { r
 // intakeRig is the alert intake on its own backends, which the card's
 // workflow then shares: one store, one Forgejo, one object store.
 type intakeRig struct {
-	in       *factoryd.AlertIntake
+	in       *intake.AlertIntake
 	store    *factoryd.PGStore
 	fj       *stubForgejo
 	ns       acceptanceNamespaces
@@ -271,7 +272,7 @@ func newIntakeRig(t *testing.T) *intakeRig {
 		flows: &acceptanceWorkflows{}, gateway: quiet, litellm: litellm}
 	r.ns = acceptanceNamespaces{"demo-staging": "demo-app", "demo-prod": "demo-app"}
 	r.projects = &memProjectBook{m: map[string]kernel.Project{"demo-app": demoProjectWithoutAgents()}}
-	r.in = &factoryd.AlertIntake{User: "signoz", Password: "hook-pw", Namespaces: r.ns, Projects: r.projects,
+	r.in = &intake.AlertIntake{User: "signoz", Password: "hook-pw", Namespaces: r.ns, Projects: r.projects,
 		Store: r.store, Forgejo: r.forgejoClient(), Workflows: r.flows,
 		Timeline: &factoryd.Timeline{Objects: r.objects}, Budget: acceptanceBudget}
 	return r

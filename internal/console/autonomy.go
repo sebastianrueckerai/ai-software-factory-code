@@ -22,6 +22,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -365,7 +366,7 @@ const docShown = 20 << 10
 
 // docRootOK is the write door's allow-list, factoryd's own DocRootOK: the door
 // and the webhook's rows share it.
-func docRootOK(path string) bool { return factoryd.DocRootOK(path) }
+func docRootOK(path string) bool { return intake.DocRootOK(path) }
 
 // roadmapItemRef matches a roadmap item's opening marker.
 var roadmapItemRef = regexp.MustCompile(`^-\s+\*\*(\d+)\.`)

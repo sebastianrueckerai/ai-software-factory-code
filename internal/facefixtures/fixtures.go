@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
@@ -610,8 +611,8 @@ var agentSources = []agentSource{
 			[]string{factoryd.RequiredContextLine("factory/roll", "failure")}, "https://git.example/sf/code/actions/runs/88", []int64{2064}))
 	}, cases.BriefFacts{Name: Repository}},
 	{kernel.SourceAlert, func(b *builder, n int64, status string) kernel.Task {
-		t := b.briefed(n, status, kernel.SourceAlert, 3*time.Hour, factoryd.AlertIssue(fiveXX, Project, "factory", nil))
-		t.Author, t.AlertFingerprint, t.Moments = "factory-agent", fiveXX.Fingerprint, kernel.Moments{factoryd.AlertStart(fiveXX)}
+		t := b.briefed(n, status, kernel.SourceAlert, 3*time.Hour, intake.AlertIssue(fiveXX, Project, "factory", nil))
+		t.Author, t.AlertFingerprint, t.Moments = "factory-agent", fiveXX.Fingerprint, kernel.Moments{intake.AlertStart(fiveXX)}
 		return t
 	}, cases.BriefFacts{Name: "5xx rate above 5 %", Of: "factoryd"}},
 	{kernel.SourceGitHubSync, func(b *builder, n int64, status string) kernel.Task {
@@ -674,7 +675,7 @@ const (
 )
 
 // fiveXX is the alert SigNoz fires on factoryd's 5xx rate.
-var fiveXX = factoryd.SigNozAlert{Fingerprint: "5xx-factoryd-factory", StartsAt: time.Date(2026, 11, 16, 5, 12, 0, 0, time.UTC),
+var fiveXX = intake.SigNozAlert{Fingerprint: "5xx-factoryd-factory", StartsAt: time.Date(2026, 11, 16, 5, 12, 0, 0, time.UTC),
 	Labels:      map[string]string{"alertname": "5xx rate above 5 %", "service.name": "factoryd", "k8s.namespace.name": "factory"},
 	Annotations: map[string]string{"value": "7.2 %", "summary": "factoryd answers 5xx to 7.2 % of requests"}}
 
@@ -1746,25 +1747,25 @@ func (b *builder) cards() {
 		factoryd.IssueQuestion(humanIssueTitle, humanIssueBody, "alice", true), 2*time.Hour))
 	reproTitle, reproBody := "Gateway: the 429 retry loses the request id", "Retrying a 429 drops the provider's request id from the log.\n\n```repro\ncd /tmp && go test ./internal/gateway\n```"
 	b.out = append(b.out, b.humanIssue(GroupCard, "reproduction-rule card", b.next(), reproTitle, reproBody,
-		factoryd.ReproQuestion(reproTitle, "alice", factoryd.ValidateReproCommand(factoryd.ReproCommand(reproBody))), 2*time.Hour))
+		intake.ReproQuestion(reproTitle, "alice", factoryd.ValidateReproCommand(intake.ReproCommand(reproBody))), 2*time.Hour))
 	b.out = append(b.out, b.card2101(GroupCard, "workflow-files card"))
 	movedTitle, movedBody := "Board export: keep the nightly snapshots", "Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots."
-	b.out = append(b.out, b.humanIssue(GroupCard, "card moved to a human", b.next(), movedTitle, movedBody, factoryd.MovedQuestion(movedTitle, movedBody, "sebastian"), 2*time.Hour))
+	b.out = append(b.out, b.humanIssue(GroupCard, "card moved to a human", b.next(), movedTitle, movedBody, intake.MovedQuestion(movedTitle, movedBody, "sebastian"), 2*time.Hour))
 	pr := b.filedHuman(GroupCard, "factory pull request on a project without agents", b.next(), kernel.SourceTemplateUpdate, "",
 		factoryd.FactoryPRQuestion(projects.TemplateUpdateCard("go-service", 14, ".forgejo/workflows/ci.yml, Dockerfile"), 14, "https://git.example/sf/code/pulls/14", ""), 2*time.Hour)
 	pr.Task.PRNumber = 14
 	b.out = append(b.out, pr)
 	b.out = append(b.out, humanSourceOf(kernel.SourceChat).file(b, GroupCard, "chat escalation", b.next()))
-	firing := factoryd.AlertQuestion(fiveXX, Project, "factory", factoryd.AlertHumanWhy(kernel.Project{Agents: policy.AgentsNone}, fiveXX),
-		factoryd.AlertIssue(fiveXX, Project, "factory", nil).Body)
+	firing := intake.AlertQuestion(fiveXX, Project, "factory", intake.AlertHumanWhy(kernel.Project{Agents: policy.AgentsNone}, fiveXX),
+		intake.AlertIssue(fiveXX, Project, "factory", nil).Body)
 	b.out = append(b.out, b.escalated(GroupCard, "alert (human)", b.next(), kernel.SourceAlert, "factoryd", firing, nil, 2*time.Hour))
 	// a human kept the card, and the alert cleared: the intake puts the
 	// cleared face on the card, its live ask and the ask's row (AlertOnCard)
 	cleared := b.escalated(GroupCard, "alert that cleared (human)", b.next(), kernel.SourceAlert, "factoryd", firing, nil, 3*time.Hour)
 	until := fiveXX.StartsAt.Add(52 * time.Minute)
 	var set, face map[string]any
-	cleared.Task, set, face = factoryd.AlertOnCard(cleared.Task, *cleared.Case,
-		factoryd.AlertClearedQuestion("SigNoz", fiveXX.Labels["alertname"], "factoryd", fiveXX.StartsAt, until),
+	cleared.Task, set, face = intake.AlertOnCard(cleared.Task, *cleared.Case,
+		intake.AlertClearedQuestion("SigNoz", fiveXX.Labels["alertname"], "factoryd", fiveXX.StartsAt, until),
 		map[string]any{"resolved_at": until.UTC().Format(time.RFC3339)}, cleared.Ask.Detail)
 	maps.Copy(cleared.Case.Facts, set)
 	cleared.Facts = cases.FactsOf(*cleared.Case)

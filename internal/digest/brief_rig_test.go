@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -194,7 +195,7 @@ const briefSecret = "u6-webhook-secret"
 // process; its workflows are wf.
 type briefIntake struct {
 	*digestWorld
-	in *factoryd.Intake
+	in *intake.Intake
 	wf *briefWorkflows
 }
 
@@ -221,7 +222,7 @@ func briefNewIntake(t *testing.T) *briefIntake {
 	forgejo := *g.f
 	forgejo.Seeded = seeded
 	i := &briefIntake{digestWorld: g, wf: &briefWorkflows{}}
-	i.in = &factoryd.Intake{Store: g.pg, Forgejo: &forgejo, Workflows: i.wf, BotUser: g.fj.BotUser, Secret: briefSecret,
+	i.in = &intake.Intake{Store: g.pg, Forgejo: &forgejo, Workflows: i.wf, BotUser: g.fj.BotUser, Secret: briefSecret,
 		Policy: func() policy.Tree { return g.tree }, Projects: g.pg, Filings: g.pg, Timeline: g.tl}
 	return i
 }

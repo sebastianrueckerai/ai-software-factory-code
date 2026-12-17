@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
@@ -98,7 +98,7 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 					t.Fatalf("the plan's replan steps %+v, want its next round's", got)
 				}
 			case "close":
-				if err := (&factoryd.Intake{Store: w.pg}).CloseCard(ctx, "c", "ana"); err != nil {
+				if err := (&intake.Intake{Store: w.pg}).CloseCard(ctx, "c", "ana"); err != nil {
 					t.Fatal(err)
 				}
 				x.runner.CriteriaPass(ctx)

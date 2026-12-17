@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -116,7 +117,7 @@ func TestARefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
 		t.Errorf("cards = %d, want the holder only", c)
 	}
 	// a restart and an edit under the same reason add no comment
-	r.in = &factoryd.Intake{Store: r.pg, Forgejo: r.f, Workflows: r.wf, BotUser: r.fj.BotUser, Secret: webhookSecret,
+	r.in = &intake.Intake{Store: r.pg, Forgejo: r.f, Workflows: r.wf, BotUser: r.fj.BotUser, Secret: webhookSecret,
 		Policy: r.in.Policy, Projects: r.pg, Filings: r.pg, Timeline: r.in.Timeline}
 	refusalHeal(r)
 	refusalEdit(r, n, body)

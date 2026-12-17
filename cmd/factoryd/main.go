@@ -40,6 +40,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
@@ -156,7 +157,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
-	if err := factoryd.RegisterAlertCount(meters.Meter, store.AlertCounts); err != nil {
+	if err := intake.RegisterAlertCount(meters.Meter, store.AlertCounts); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
 	// factoryd wires itself and answers its health at once, and starts its work
@@ -199,7 +200,7 @@ func main() {
 	// kill lines (the incident pass). Its root password is
 	// read here so the boot's secret scrubber knows it.
 	signozPassword := secrets["SIGNOZ_PASSWORD"]
-	signoz := &factoryd.SigNoz{
+	signoz := &intake.SigNoz{
 		BaseURL: daemonURL("SIGNOZ_URL"),
 		Email:   mustEnv("SIGNOZ_EMAIL"), Password: signozPassword}
 	sandboxBase := mustEnv("SANDBOX_BASE_IMAGE")
@@ -374,7 +375,7 @@ func main() {
 		GitBaseURL: gitBase, Supervisor: supervisor, TaskImage: runner.TaskImage}
 	upkeep.Register(taskWorker, jobs)
 
-	webhookIntake := &factoryd.Intake{
+	webhookIntake := &intake.Intake{
 		Store: store, Forgejo: forgejo, Workflows: workflows, BotUser: forgejo.BotUser,
 		Secret: webhookSecret, Policy: func() policy.Tree { return policyLoader.Current().Tree }, Projects: store, Metrics: meters,
 		Timeline: runner.Timeline(), CloseMerged: runner.CloseMerged, ProjectsUser: projectsUser(), Filings: store, Scrub: scrub,
@@ -426,7 +427,7 @@ func main() {
 	jobs.Routines, jobs.TemplatePass = upkeepStore, registrar.TemplateUpdates
 	// SigNoz's webhook channel factoryd (the signoz-objects job creates it),
 	// and the alerts of the factory projects' Kustomizations (roadmap 259)
-	alertIntake := &factoryd.AlertIntake{User: "signoz", Password: signozWebhookPassword,
+	alertIntake := &intake.AlertIntake{User: "signoz", Password: signozWebhookPassword,
 		Namespaces: kubeClient, Projects: store, Store: store, Forgejo: forgejo, Workflows: workflows, Timeline: runner.Timeline(), Budget: policyLoader.Budget,
 		Kube: kubeClient, Namespace: kubeClient.Namespace(), Health: kubeClient, Jobs: kubeClient, Claims: kubeClient,
 		// a signal card's filing pins the deployed build's commit as its
@@ -499,7 +500,7 @@ func main() {
 	// the minute passes, each on its own goroutine under its bound: a pass
 	// that hangs is flagged and holds none of the others
 	passes.Run(ctx, "heal", time.Minute, 4*time.Minute, func(ctx context.Context) error {
-		factoryd.HealPass(ctx, store, workflows, webhookIntake, completion, inner.Completed, runner)
+		intake.HealPass(ctx, store, workflows, webhookIntake, completion, inner.Completed, runner)
 		runner.StoreMissedOffers(ctx)
 		return nil
 	})
@@ -623,7 +624,7 @@ func main() {
 	operator := &factoryd.OperatorModel{GatewayURL: gatewayURL, Token: gatewayToken}
 	runner.Vision = operator
 	bearers := map[factoryd.Bearer]string{factoryd.BearerIntake: intakeToken, factoryd.BearerGateway: gatewayToken}
-	for _, route := range factoryd.Routes(runner, store, kubeClient, operator) {
+	for _, route := range append(factoryd.Routes(runner, store, kubeClient, operator), intake.Routes(store, kubeClient)...) {
 		h := route.Handler
 		if token, ok := bearers[route.Bearer]; ok {
 			h = requireBearer(token, h.ServeHTTP)

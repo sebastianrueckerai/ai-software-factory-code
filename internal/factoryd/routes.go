@@ -40,7 +40,6 @@ func Routes(r *Runner, store *PGStore, kube *kube.InClusterKube, op *OperatorMod
 	all = append(all, r.proofs.routes()...)
 	all = append(all, r.roll.routes(store, kube)...)
 	all = append(all, policyRoutes(store)...)
-	all = append(all, intakeRoutes(store, kube)...)
 	return all
 }
 
@@ -115,10 +114,4 @@ func policyRoutes(store *PGStore) []Route {
 		{"GET /policy", BearerIntake, PolicyHandler(store)},
 		{"GET /costs", BearerIntake, CostsHandler(store)},
 	}
-}
-
-// intakeRoutes are a project's read of what fires in its namespaces, which
-// carries its own read token.
-func intakeRoutes(store *PGStore, kube *kube.InClusterKube) []Route {
-	return []Route{{"GET /projects/{name}/alerts", BearerNone, ProjectAlertsHandler(store, store, kube, store)}}
 }

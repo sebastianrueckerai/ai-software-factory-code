@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -77,9 +77,9 @@ func TestTheHealPassSignalsAWaitingCardWhoseWaitWouldEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	in := &factoryd.Intake{Store: w.pg, Forgejo: w.fj, Workflows: healWorkflows{w.wf}, BotUser: botUser,
+	in := &intake.Intake{Store: w.pg, Forgejo: w.fj, Workflows: healWorkflows{w.wf}, BotUser: botUser,
 		Policy: func() policy.Tree { return w.version.Tree }, Projects: w.pg}
-	factoryd.HealPass(ctx, w.pg, healWorkflows{w.wf}, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
+	intake.HealPass(ctx, w.pg, healWorkflows{w.wf}, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
 	var signalled []string
 	for _, s := range w.wf.signalLines() {
 		if f := strings.Fields(s); len(f) >= 2 && f[1] == plans.SignalDepEnded {
