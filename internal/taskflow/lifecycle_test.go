@@ -1,4 +1,4 @@
-package workflow_test
+package taskflow_test
 
 import (
 	"slices"
