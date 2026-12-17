@@ -11,18 +11,19 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-func holdoutCriteriaPlan() factoryd.Plan {
-	return factoryd.Plan{Summary: "s",
-		Spec:     &factoryd.Spec{Outcome: "The door opens only for a key that fits the lock", Glossary: []string{"the lock"}},
-		Criteria: []factoryd.PlanCriterion{{ID: "green_login", Kind: factoryd.CriterionTest, Claim: "a login answers 200", Inputs: "POST /login", Expected: "200"}}}
+func holdoutCriteriaPlan() plans.Plan {
+	return plans.Plan{Summary: "s",
+		Spec:     &plans.Spec{Outcome: "The door opens only for a key that fits the lock", Glossary: []string{"the lock"}},
+		Criteria: []plans.PlanCriterion{{ID: "green_login", Kind: plans.CriterionTest, Claim: "a login answers 200", Inputs: "POST /login", Expected: "200"}}}
 }
 
 // requestPlan asks revision 1 of the plan, which proposes the round's hold-outs.
 func (r *rig) requestPlan() error {
 	r.t.Helper()
-	_, err := r.activity(context.Background(), factoryd.ActivityRequestPlan, r.plan(), 1, int64(0))
+	_, err := r.activity(context.Background(), plans.ActivityRequestPlan, r.plan(), 1, int64(0))
 	return err
 }
 
@@ -100,7 +101,7 @@ func anySlice(v any) []string {
 // every proposal is decided the answer lands, sweeps older stragglers and signals the planner.
 func TestTheConfirmingAnswerWaitsForTheHoldoutDecisions(t *testing.T) {
 	p := holdoutCriteriaPlan()
-	p.Questions = []factoryd.PlanQuestion{
+	p.Questions = []plans.PlanQuestion{
 		{Text: "How often does the checker probe a site?", Choices: []string{"30 seconds", "60 seconds", "5 minutes"}, Recommended: "60 seconds", Grounds: "a minute catches an outage soon enough",
 			Changes: []string{"The checker probes twice a minute.", "The checker probes once a minute.", "The checker probes every five minutes."}},
 		{Text: "How long are the results kept?", Choices: []string{"7 days", "30 days"}, Recommended: "30 days", Grounds: "a month covers a billing cycle",
@@ -121,13 +122,13 @@ func TestTheConfirmingAnswerWaitsForTheHoldoutDecisions(t *testing.T) {
 	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 1, "", "60 seconds", "alice"); err != nil {
 		t.Fatalf("a normal answer waits on nothing: %v", err)
 	}
-	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 3, factoryd.DecisionConfirm, "", "sebastian"); !errors.Is(err, factoryd.ErrHoldoutsOpen) {
+	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 3, plans.DecisionConfirm, "", "sebastian"); !errors.Is(err, factoryd.ErrHoldoutsOpen) {
 		t.Fatalf("the confirming answer: %v", err)
 	}
 	if err := factoryd.DecideHoldout(ctx, r.pg, r.plan(), 1, 2, "okay", "sebastian"); err != nil {
 		t.Fatal(err)
 	}
-	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 3, factoryd.DecisionConfirm, "", "sebastian"); err != nil {
+	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 3, plans.DecisionConfirm, "", "sebastian"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(wf.got, []string{r.plan() + " plan_answered alice revision 1 index 1", r.plan() + " plan_answered sebastian revision 1 index 3"}) {

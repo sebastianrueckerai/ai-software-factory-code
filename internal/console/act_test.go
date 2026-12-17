@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // caseCard files agent card t-e on sf/code, waiting on a human for the
@@ -25,7 +26,7 @@ import (
 // merge case, which its own door answers.
 func caseCard(t testing.TB, r *rig) {
 	t.Helper()
-	r.set(t, factoryd.AgentAsks+"Use a replica?", kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
+	r.set(t, sessionfacts.AgentAsks+"Use a replica?", kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
 		IssueNumber: 13, BudgetEUR: 2})
 	r.seat(t, factoryd.Case{TaskID: "t-e", Kind: casekinds.CaseMergeApproval}, false)
 }

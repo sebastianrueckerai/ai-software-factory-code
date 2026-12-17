@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // The criteria gate's trigger: the fact every replan stop and every
@@ -34,7 +35,7 @@ type CheckInPRFacts struct {
 // forge read fails, gateTrigger returns the error and never a false — a
 // caller must never read an unreadable pull request as no open pull
 // request. With no pull request to read it returns false, nil.
-func (r *gates) gateTrigger(ctx context.Context, t kernel.Task, p Plan) (bool, error) {
+func (r *gates) gateTrigger(ctx context.Context, t kernel.Task, p plans.Plan) (bool, error) {
 	if !kernel.IsPlanCard(t) || !CriteriaCard(p, t.PlanKey) {
 		return false, nil
 	}

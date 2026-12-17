@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // plancMerge merges a pull request of the card key that writes text to file
@@ -67,7 +67,7 @@ func (w *world) plancRevertCards() []string {
 // stored. links_crud, which links-api met, comes off main with it, so
 // revision 2 files it again as links_crud_2 under a new id; with cites it
 // keeps citing links_crud.
-func plancDrop(t *testing.T, cites bool, takeOff ...string) (*world, factoryd.PlanResult) {
+func plancDrop(t *testing.T, cites bool, takeOff ...string) (*world, plans.PlanResult) {
 	t.Helper()
 	w := plancWorld(t)
 	if ref := w.plancFiled(testPlan()); len(ref.Filed) != 4 {

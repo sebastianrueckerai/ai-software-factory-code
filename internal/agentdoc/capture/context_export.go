@@ -28,6 +28,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -155,9 +157,9 @@ func (e *FixtureExporter) contextCheckIn(ctx context.Context, t kernel.Task, tl 
 	var last *ContextCheckIn
 	for line := range bytes.Lines(tl) {
 		var l struct {
-			Step     string                  `json:"step"`
-			Record   *factoryd.CheckInRecord `json:"record"`
-			Guidance string                  `json:"guidance"`
+			Step     string                      `json:"step"`
+			Record   *sessionfacts.CheckInRecord `json:"record"`
+			Guidance string                      `json:"guidance"`
 		}
 		if json.Unmarshal(line, &l) != nil || (l.Step != "checkin" && l.Step != "supervisor") {
 			continue
@@ -333,7 +335,7 @@ func (e *FixtureExporter) contextMap(ctx context.Context, t kernel.Task) (string
 		return "", nil
 	}
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	dirs := factoryd.CardOf(body).Directories
+	dirs := alerts.CardOf(body).Directories
 	if pc, _, ok, err := factoryd.PlanCardOf(ctx, e.Store, t); err != nil {
 		return "", err
 	} else if ok {

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // A skipped run never ran the change, and a cancelled one is superseded by
@@ -86,7 +86,7 @@ func TestAGreenRunWithAPendingRequiredStatusStaysPendingWithinItsBound(t *testin
 	if _, got := r.head(verdictDemo); got != "pending" || len(ended) != 0 {
 		t.Fatalf("head %s, ended %q; want pending within the bound, and the merged card not ended", got, ended)
 	}
-	if open, _ := r.alerts(factoryd.AlertChainStalled, verdictDemo); len(open) != 0 || len(r.cards(verdictDemo, kernel.SourceChainStall)) != 0 {
+	if open, _ := r.alerts(alerts.AlertChainStalled, verdictDemo); len(open) != 0 || len(r.cards(verdictDemo, kernel.SourceChainStall)) != 0 {
 		t.Fatalf("stall alerts %+v, want no stall within the bound", open)
 	}
 }

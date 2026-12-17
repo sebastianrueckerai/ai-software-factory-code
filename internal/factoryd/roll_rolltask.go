@@ -29,6 +29,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -1511,7 +1513,7 @@ func (r *Roller) file(ctx context.Context, req RollRequest) error {
 	b := RollBrief(req.Summary, req.Changes)
 	t, ref, err := FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, kernel.Task{
 		ID: req.TaskID, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), SHA: req.SHA, Source: kernel.SourceRoll,
+		Objective: alerts.IssueObjective(b.Title, b.Body), SHA: req.SHA, Source: kernel.SourceRoll,
 	})
 	if err != nil {
 		return errors.Join(err, r.Store.ForgetRollRequest(ctx, req.SHA))
@@ -1596,7 +1598,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fork, branch := r.forgejo.Fork(repo), TaskBranch(t)
+	fork, branch := r.forgejo.Fork(repo), sessionfacts.TaskBranch(t)
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
 	exists := err == nil
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {

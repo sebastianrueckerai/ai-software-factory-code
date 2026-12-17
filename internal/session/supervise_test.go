@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 var supStart = time.Unix(0, 0)
@@ -45,7 +46,7 @@ func supDiff(key string, ins, del int) harness.Event {
 }
 
 // feed sends the events at one instant and returns the first trip.
-func feed(s *factoryd.Supervisor, at time.Time, evs ...harness.Event) *factoryd.Trip {
+func feed(s *factoryd.Supervisor, at time.Time, evs ...harness.Event) *sessionfacts.Trip {
 	for _, ev := range evs {
 		if trip := s.Event(ev, at); trip != nil {
 			return trip
@@ -54,14 +55,14 @@ func feed(s *factoryd.Supervisor, at time.Time, evs ...harness.Event) *factoryd.
 	return nil
 }
 
-func wantTrip(t *testing.T, what string, trip *factoryd.Trip, kind factoryd.TripKind) {
+func wantTrip(t *testing.T, what string, trip *sessionfacts.Trip, kind sessionfacts.TripKind) {
 	t.Helper()
 	if trip == nil || trip.Kind != kind {
 		t.Fatalf("%s: trip = %+v, want %s", what, trip, kind)
 	}
 }
 
-func wantQuiet(t *testing.T, what string, trip *factoryd.Trip) {
+func wantQuiet(t *testing.T, what string, trip *sessionfacts.Trip) {
 	t.Helper()
 	if trip != nil {
 		t.Fatalf("%s tripped: %+v", what, trip)
@@ -79,8 +80,8 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		})
 		wantQuiet(t, "the call start", s2.Event(harness.Event{Kind: harness.EventToolRunning, Detail: map[string]any{"call_id": "c1", "tool": "bash"}}, supStart))
 		wantQuiet(t, "a stall under an open call", s2.Tick(supAt(14)))
-		wantTrip(t, "the call open past its bound", s2.Tick(supAt(15)), factoryd.TripNoProgress)
-		wantTrip(t, "silence", s.Tick(supAt(5)), factoryd.TripNoProgress)
+		wantTrip(t, "the call open past its bound", s2.Tick(supAt(15)), sessionfacts.TripNoProgress)
+		wantTrip(t, "silence", s.Tick(supAt(5)), sessionfacts.TripNoProgress)
 	})
 
 	t.Run("wall clock: the cap spans the task's sessions", func(t *testing.T) {
@@ -90,7 +91,7 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 			t.Fatal(err)
 		}
 		wantQuiet(t, "before the task's cap", s.Tick(supAt(29)))
-		wantTrip(t, "the task's cap, 25 minutes into a later session", s.Tick(supAt(30)), factoryd.TripWallClock)
+		wantTrip(t, "the task's cap, 25 minutes into a later session", s.Tick(supAt(30)), sessionfacts.TripWallClock)
 	})
 
 	t.Run("repetition: tool calls without a file change", func(t *testing.T) {
@@ -98,7 +99,7 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		wantQuiet(t, "two calls", feed(s, supStart, supRead("a"), supRead("b")))
 		wantQuiet(t, "a file change", feed(s, supStart, supFile("a.go", "h1")))
 		wantQuiet(t, "two calls after it", feed(s, supStart, supRead("c"), supRead("d")))
-		wantTrip(t, "the third call without a change", feed(s, supStart, supRead("e")), factoryd.TripRepetition)
+		wantTrip(t, "the third call without a change", feed(s, supStart, supRead("e")), sessionfacts.TripRepetition)
 	})
 
 	t.Run("same failure: the same normalised failure in a row", func(t *testing.T) {
@@ -107,7 +108,7 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 			return supCmd("sh scripts/loopcheck.sh", 1, "loopcheck: FAIL at "+at+" (took 12ms)\nexpected the impossible")
 		}
 		wantQuiet(t, "two failures", feed(s, supStart, supDiff("diff", 0, 0), fail("10:00:01"), supFile("a.go", "h1"), fail("10:00:09")))
-		wantTrip(t, "the third, whose clock differs, after a shell edit", feed(s, supStart, supDiff("diff", 1, 0), fail("10:01:30")), factoryd.TripSameFailure)
+		wantTrip(t, "the third, whose clock differs, after a shell edit", feed(s, supStart, supDiff("diff", 1, 0), fail("10:01:30")), sessionfacts.TripSameFailure)
 	})
 
 	t.Run("same call: the same arguments, whatever their key order", func(t *testing.T) {
@@ -126,14 +127,14 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 			t.Fatalf("nudge = %+v, want read after 4", n)
 		}
 		wantQuiet(t, "the nudge's delivery", s.NudgeSent(*n))
-		var last *factoryd.Trip
+		var last *sessionfacts.Trip
 		for range 4 {
 			last = feed(s, supStart, supTool("read", a), supTool("grep", a))
 			if last != nil {
 				break
 			}
 		}
-		wantTrip(t, "four more after the nudge", last, factoryd.TripSameCall)
+		wantTrip(t, "four more after the nudge", last, sessionfacts.TripSameCall)
 	})
 
 	t.Run("flip flop: a failing check fails again after a file returned to an earlier content", func(t *testing.T) {
@@ -142,7 +143,7 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		wantQuiet(t, "the first failure, A, B and A again", feed(s, supStart,
 			supCmd(check, 1, "FAIL: TestLinks"), supFile("x.go", "A"), supFile("x.go", "B"), supFile("x.go", "A")))
 		trip := feed(s, supStart, supCmd(check, 1, "FAIL: TestLinks"))
-		wantTrip(t, "the refail after the return", trip, factoryd.TripFlipFlop)
+		wantTrip(t, "the refail after the return", trip, sessionfacts.TripFlipFlop)
 		if trip.Detail == "" {
 			t.Fatal("the flip-flop trip names nothing")
 		}
@@ -161,14 +162,14 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 				wantQuiet(t, "a diff of the same size", feed(s, supStart, supDiff("diff", 6, 4)))
 			}
 		}
-		wantTrip(t, "the 15th change without growth", feed(s, supStart, supFile("x.go", "h15")), factoryd.TripChurn)
+		wantTrip(t, "the 15th change without growth", feed(s, supStart, supFile("x.go", "h15")), sessionfacts.TripChurn)
 	})
 
 	t.Run("no write: an agent event five minutes after the last write", func(t *testing.T) {
 		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.NoWriteAfter = 0 })
 		wantQuiet(t, "the write", s.Event(supFile("main.go", "h1"), supAt(2)))
 		wantQuiet(t, "a model call under five minutes", s.Event(harness.Event{Kind: harness.EventModelCall}, supAt(6.9)))
-		wantTrip(t, "a model call past five minutes", s.Event(harness.Event{Kind: harness.EventModelCall}, supAt(7.1)), factoryd.TripNoWrite)
+		wantTrip(t, "a model call past five minutes", s.Event(harness.Event{Kind: harness.EventModelCall}, supAt(7.1)), sessionfacts.TripNoWrite)
 	})
 
 	t.Run("a report session writes no file: repetition and no write do not apply", func(t *testing.T) {
@@ -178,14 +179,14 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		for i := range 9 {
 			wantQuiet(t, "a read", s.Event(supRead(fmt.Sprint("f", i)), supAt(float64(i))))
 		}
-		wantTrip(t, "the cap", s.Event(harness.Event{Kind: harness.EventModelCall}, supAt(20)), factoryd.TripWallClock)
+		wantTrip(t, "the cap", s.Event(harness.Event{Kind: harness.EventModelCall}, supAt(20)), sessionfacts.TripWallClock)
 	})
 
 	t.Run("spend without a push: past the share of what the card had left, once", func(t *testing.T) {
 		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.NoPushSpend = 0.6 })
 		wantQuiet(t, "58 percent", s.Spent(2.9, 5))
 		trip := s.Spent(3.1, 5)
-		wantTrip(t, "62 percent", trip, factoryd.TripSpendNoPush)
+		wantTrip(t, "62 percent", trip, sessionfacts.TripSpendNoPush)
 		s.Resume(supAt(1))
 		wantQuiet(t, "a second trip in the session", s.Spent(4.9, 5))
 		s = supervisor(t, func(c *factoryd.SupervisorConfig) { c.NoPushSpend = 0.6 })
@@ -196,7 +197,7 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 	t.Run("size: the card's diff past the line bound, once", func(t *testing.T) {
 		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.SizeLines = 600 })
 		wantQuiet(t, "600 lines", s.Event(supDiff("card_diff", 300, 300), supAt(1)))
-		wantTrip(t, "610 lines", s.Event(supDiff("card_diff", 450, 160), supAt(2)), factoryd.TripSize)
+		wantTrip(t, "610 lines", s.Event(supDiff("card_diff", 450, 160), supAt(2)), sessionfacts.TripSize)
 		s.Resume(supAt(3))
 		wantQuiet(t, "past the bound again", s.Event(supDiff("card_diff", 600, 300), supAt(4)))
 	})
@@ -204,7 +205,7 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 	t.Run("cheap cap: a start-rung session without a push climbs at the cap", func(t *testing.T) {
 		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.CheapCap = 8 * time.Minute })
 		wantQuiet(t, "before the cap", s.Tick(supAt(7.9)))
-		wantTrip(t, "at the cap", s.Tick(supAt(8)), factoryd.TripCheapCap)
+		wantTrip(t, "at the cap", s.Tick(supAt(8)), sessionfacts.TripCheapCap)
 		s = supervisor(t, func(c *factoryd.SupervisorConfig) { c.CheapCap = 8 * time.Minute })
 		wantQuiet(t, "a push", s.Event(harness.Event{Kind: harness.EventPushed, Detail: map[string]any{"commit": "c1"}}, supAt(3)))
 		wantQuiet(t, "the cap after a push", s.Tick(supAt(9)))
@@ -213,7 +214,7 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 	t.Run("a trip is sticky until a continue", func(t *testing.T) {
 		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.NoProgressAfter = time.Minute })
 		first := s.Tick(supAt(1))
-		wantTrip(t, "the stall", first, factoryd.TripNoProgress)
+		wantTrip(t, "the stall", first, sessionfacts.TripNoProgress)
 		if again := s.Event(harness.Event{Kind: harness.EventModelCall}, supAt(3)); again != first {
 			t.Fatalf("a later event changed the verdict: %+v", again)
 		}
@@ -222,7 +223,7 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 
 func TestARepeatedCallIsNudgedAndTheThirdNudgeWithoutNewContentEndsTheSession(t *testing.T) {
 	s := supervisor(t, nil)
-	nudge := func(ev harness.Event) *factoryd.Trip {
+	nudge := func(ev harness.Event) *sessionfacts.Trip {
 		t.Helper()
 		wantQuiet(t, "three identical calls", feed(s, supStart, ev, ev, ev))
 		n := s.TakeNudge()
@@ -236,14 +237,14 @@ func TestARepeatedCallIsNudgedAndTheThirdNudgeWithoutNewContentEndsTheSession(t 
 	wantQuiet(t, "nudge 2", nudge(supRead("/w/b.go")))
 	wantQuiet(t, "nudge 3", nudge(supCmd("go vet ./...", 1, "vet: x")))
 	trip := nudge(supRead("/w/c.go"))
-	wantTrip(t, "nudge 4, three since the last new content", trip, factoryd.TripLoop)
+	wantTrip(t, "nudge 4, three since the last new content", trip, sessionfacts.TripLoop)
 	if again := s.Event(supRead("/w/d.go"), supStart); again != trip {
 		t.Fatalf("after the trip: %+v, want the sticky loop trip", again)
 	}
 
 	ro := supervisor(t, func(c *factoryd.SupervisorConfig) { c.ReadOnly = true })
 	for _, p := range []string{"/w/a.go", "/w/b.go", "/w/c.go"} {
-		wantQuiet(t, "a report session's nudge", func() *factoryd.Trip {
+		wantQuiet(t, "a report session's nudge", func() *sessionfacts.Trip {
 			wantQuiet(t, "three reads", feed(ro, supStart, supRead(p), supRead(p), supRead(p)))
 			n := ro.TakeNudge()
 			if n == nil {
@@ -256,9 +257,9 @@ func TestARepeatedCallIsNudgedAndTheThirdNudgeWithoutNewContentEndsTheSession(t 
 
 func TestAPersonsReplanAndHoldStopTheSessionDecidedAndTheAgentsCutGoesToTheCheckin(t *testing.T) {
 	s := supervisor(t, nil)
-	wantTrip(t, "a replan", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskReplan, Reason: "replanned by ana: two parts"}), factoryd.TripReplan)
+	wantTrip(t, "a replan", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskReplan, Reason: "replanned by ana: two parts"}), sessionfacts.TripReplan)
 	s = supervisor(t, nil)
-	wantTrip(t, "a hold", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskHold, Reason: "held by sebastian: out of the way"}), factoryd.TripHold)
+	wantTrip(t, "a hold", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskHold, Reason: "held by sebastian: out of the way"}), sessionfacts.TripHold)
 	s = supervisor(t, nil)
-	wantTrip(t, "the agent's cut", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskCut, Reason: "too big", Parts: []string{"one", "two"}}), factoryd.TripAgentCut)
+	wantTrip(t, "the agent's cut", s.AgentAsk(factoryd.AgentAsk{Kind: factoryd.AskCut, Reason: "too big", Parts: []string{"one", "two"}}), sessionfacts.TripAgentCut)
 }

@@ -22,16 +22,6 @@ func capWaitStop(decision, reason string) Stop {
 	return Stop{Reason: reason, Kind: money.CapKind(decision), Facts: map[string]any{money.FactCapResumes: decision}}
 }
 
-// CapRefusal is the gateway's refusal of a model call of a task's session
-// at the day's, the month's or the project's cap, when its audit row was
-// written, and whether the gateway allowed a model call of the session's
-// agent before.
-type CapRefusal struct {
-	policy.Refusal
-	At      time.Time
-	Allowed bool `json:",omitempty"`
-}
-
 // capWaitOf is the wait on a cap the task's last ask holds (askAnchorsOf,
 // newest last): the words of the ask's case, a stop that waits on a cap
 // which resumes on its own (capWaitStop), the turn of the cap's period and

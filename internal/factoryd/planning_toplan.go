@@ -8,29 +8,9 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
-
-// PlanSwitch asks for a direct card's work to go to the planner: Reason is
-// one line for the card's record, Work the caller's text for the planner.
-type PlanSwitch struct{ Reason, Work string }
-
-// and is sw with more's reason and work after its own.
-func (sw PlanSwitch) and(more PlanSwitch) PlanSwitch {
-	join := func(sep, a, b string) string {
-		if a == "" || b == "" {
-			return a + b
-		}
-		return a + sep + b
-	}
-	return PlanSwitch{Reason: join("; ", sw.Reason, more.Reason), Work: join("\n", sw.Work, more.Work)}
-}
-
-// PlanSwitchResult is BecomePlan's answer: the card is plan-track
-// (Switched), or Refused names its state and the fitting action.
-type PlanSwitchResult struct {
-	Switched bool
-	Refused  string
-}
 
 // stepToPlan is the timeline step of a card's switch to the plan track;
 // its work_so_far is the planner's input block (planRecord).
@@ -53,41 +33,41 @@ var switchableStatuses = []string{"queued", "waiting-deps", "running"}
 // queue and its image park, money for the planner's session, the issue
 // labelled plan in place of agent. Its only caller is the direct
 // lifecycle, so a card found plan-track is one an earlier attempt moved.
-func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch) (PlanSwitchResult, error) {
+func (r *planning) BecomePlan(ctx context.Context, taskID string, sw plans.PlanSwitch) (plans.PlanSwitchResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return PlanSwitchResult{}, err
+		return plans.PlanSwitchResult{}, err
 	}
 	var work string
 	var pr int64 // the pull request the switch took off the row
 	if t.Track != policy.TrackPlan {
 		p, _, err := r.store.ProjectByRepository(ctx, t.Repository)
 		if err != nil {
-			return PlanSwitchResult{}, err
+			return plans.PlanSwitchResult{}, err
 		}
-		class, planTrack := trackClass(p, policy.TrackPlan)
+		class, planTrack := plans.TrackClass(p, policy.TrackPlan)
 		var plan kernel.Task
 		if kernel.IsPlanCard(t) {
 			if plan, _, err = r.task(ctx, t.Parent); err != nil {
-				return PlanSwitchResult{}, err
+				return plans.PlanSwitchResult{}, err
 			}
 		}
 		if why := planRefusal(t, plan.IssueNumber, planTrack); why != "" {
-			return PlanSwitchResult{Refused: why}, nil
+			return plans.PlanSwitchResult{Refused: why}, nil
 		}
 		if work, err = r.workSoFar(ctx, taskID, sw); err != nil {
-			return PlanSwitchResult{}, err
+			return plans.PlanSwitchResult{}, err
 		}
 		switched, err := r.store.SwitchToPlan(ctx, taskID, []string{class})
 		if err != nil {
-			return PlanSwitchResult{}, err
+			return plans.PlanSwitchResult{}, err
 		}
 		if !switched {
 			if t, _, err = r.task(ctx, taskID); err != nil {
-				return PlanSwitchResult{}, err
+				return plans.PlanSwitchResult{}, err
 			}
 			if t.Track != policy.TrackPlan {
-				return PlanSwitchResult{Refused: cmp.Or(planRefusal(t, plan.IssueNumber, planTrack), statusRefusal(t))}, nil
+				return plans.PlanSwitchResult{Refused: cmp.Or(planRefusal(t, plan.IssueNumber, planTrack), statusRefusal(t))}, nil
 			}
 		} else {
 			pr = t.PRNumber
@@ -95,12 +75,12 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch)
 	}
 	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
-		return PlanSwitchResult{}, fmt.Errorf("the timeline of %s: %w", taskID, err)
+		return plans.PlanSwitchResult{}, fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	if LastStep(tl, stepToPlan) == nil {
+	if alerts.LastStep(tl, stepToPlan) == nil {
 		if work == "" {
 			if work, err = r.workSoFar(ctx, taskID, sw); err != nil {
-				return PlanSwitchResult{}, err
+				return plans.PlanSwitchResult{}, err
 			}
 		}
 		// the session counters go to zero below: the step keeps where a
@@ -110,38 +90,38 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch)
 			detail["pr"] = pr
 		}
 		if _, err := r.timeline.AppendOnce(ctx, taskID, stepToPlan, detail); err != nil {
-			return PlanSwitchResult{}, fmt.Errorf("record %s: %w", stepToPlan, err)
+			return plans.PlanSwitchResult{}, fmt.Errorf("record %s: %w", stepToPlan, err)
 		}
 	}
 	if err := r.store.ResetTaskUsage(ctx, taskID); err != nil {
-		return PlanSwitchResult{}, err
+		return plans.PlanSwitchResult{}, err
 	}
 	note := fmt.Sprintf("Card #%d went back to the planner. Its branch stays.", t.IssueNumber)
 	if err := cleanup(taskID, "close its pull request", r.closeTaskPullRequest(ctx, repo, t, note)); err != nil {
-		return PlanSwitchResult{}, err
+		return plans.PlanSwitchResult{}, err
 	}
 	if err := r.store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
-		return PlanSwitchResult{}, err
+		return plans.PlanSwitchResult{}, err
 	}
 	if _, err := r.leaveQueue(ctx, taskID, toPlanner); err != nil {
-		return PlanSwitchResult{}, err
+		return plans.PlanSwitchResult{}, err
 	}
 	if p, ok, err := r.store.ImagePark(ctx, taskID); err != nil {
-		return PlanSwitchResult{}, err
+		return plans.PlanSwitchResult{}, err
 	} else if ok && p.ToolTask != "" {
 		if err := cleanup(taskID, "leave its image park", r.LeaveImagePark(ctx, taskID, p.ToolTask)); err != nil {
-			return PlanSwitchResult{}, err
+			return plans.PlanSwitchResult{}, err
 		}
 	}
 	if err := r.fundPlanner(ctx, t.ID); err != nil {
-		return PlanSwitchResult{}, err
+		return plans.PlanSwitchResult{}, err
 	}
 	if t.IssueNumber != 0 {
 		if err := r.relabelPlan(ctx, repo, t); err != nil {
-			return PlanSwitchResult{}, err
+			return plans.PlanSwitchResult{}, err
 		}
 	}
-	return PlanSwitchResult{Switched: true}, nil
+	return plans.PlanSwitchResult{Switched: true}, nil
 }
 
 // SupersedeApproval denies card taskID's pending merge approval with
@@ -173,7 +153,7 @@ func (r *planning) relabelPlan(ctx context.Context, repo kernel.Repo, t kernel.T
 
 // workSoFar is the planner's input block of card taskID: the head of its
 // branch past the base, the caller's text and the reason for the switch.
-func (r *planning) workSoFar(ctx context.Context, taskID string, sw PlanSwitch) (string, error) {
+func (r *planning) workSoFar(ctx context.Context, taskID string, sw plans.PlanSwitch) (string, error) {
 	head, err := r.workHead(ctx, taskID)
 	if err != nil {
 		return "", err
@@ -197,7 +177,7 @@ func planRefusal(t kernel.Task, plan int64, planTrack bool) string {
 		return card + " belongs to a plan" + cannotPlan + "revise the plan instead."
 	case kernel.IsPlanCard(t):
 		return fmt.Sprintf("%s carries plan #%d's card %s: its work goes back to plan #%d's planner: replan plan #%d.", card, plan, t.PlanKey, plan, plan)
-	case IsUnbound(t):
+	case plans.IsUnbound(t):
 		return unboundRefusal(t)
 	case t.MergeCommit != "":
 		return mergedRefusal(t)

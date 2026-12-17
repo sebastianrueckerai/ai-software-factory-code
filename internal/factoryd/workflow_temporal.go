@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -440,7 +441,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 				}
 			}
 			if !reopenCompleted(ctx, store, wf, completed, t) {
-				if status == "queued" && !IsUnbound(t) {
+				if status == "queued" && !plans.IsUnbound(t) {
 					pulls[t.Repository] = true
 					if t.ResumedAt == nil {
 						continue

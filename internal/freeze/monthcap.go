@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
@@ -30,11 +31,11 @@ type MonthBook interface {
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	MonthSpend(ctx context.Context, at time.Time) (factoryd.MonthSpend, error)
 	ModelAnsweredSince(ctx context.Context, alias string, since time.Time) (time.Time, error)
-	InsertAlert(ctx context.Context, a factoryd.Alert) (int64, error)
-	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (factoryd.Alert, bool, error)
+	InsertAlert(ctx context.Context, a alerts.Alert) (int64, error)
+	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (alerts.Alert, bool, error)
 	SetAlertTask(ctx context.Context, id int64, taskID string, detail map[string]any) error
 	// AlertByTask is the newest alert of kind linked to task taskID.
-	AlertByTask(ctx context.Context, kind, taskID string) (factoryd.Alert, bool, error)
+	AlertByTask(ctx context.Context, kind, taskID string) (alerts.Alert, bool, error)
 	ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
@@ -109,14 +110,14 @@ func (a *MonthAlarm) Check(ctx context.Context) error {
 			fp += "/" + strconv.FormatFloat(limit, 'f', -1, 64)
 		}
 		fp += resetMark(m.Reset)
-		row, ok, err := a.Store.AlertByFingerprint(ctx, factoryd.AlertMonthCap, fp)
+		row, ok, err := a.Store.AlertByFingerprint(ctx, alerts.AlertMonthCap, fp)
 		if err != nil {
 			return errors.Join(err, closeErr)
 		}
 		if !ok {
 			detail := map[string]any{"month": m.Month, "spent_eur": m.EUR, "cap_eur": limit, "refusal": m.Refusal, "policy_version": v.ID}
-			if row.ID, err = a.Store.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertMonthCap, Source: strconv.Itoa(pct), Fingerprint: fp,
-				Verdict: factoryd.VerdictReal, ResolvedBy: "factoryd", Detail: detail}); err != nil {
+			if row.ID, err = a.Store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertMonthCap, Source: strconv.Itoa(pct), Fingerprint: fp,
+				Verdict: alerts.VerdictReal, ResolvedBy: "factoryd", Detail: detail}); err != nil {
 				return errors.Join(err, closeErr)
 			}
 			log.Printf("month cap: %s spent %s EUR of %s EUR, %d percent alert", m.Month, textutil.EUR(m.EUR), textutil.EUR(limit), pct)
@@ -156,7 +157,7 @@ func (a *MonthAlarm) closeLifted(ctx context.Context, v policy.Version, m factor
 		if t.Source != kernel.SourceMonthCap {
 			continue
 		}
-		row, ok, err := a.Store.AlertByTask(ctx, factoryd.AlertMonthCap, t.ID)
+		row, ok, err := a.Store.AlertByTask(ctx, alerts.AlertMonthCap, t.ID)
 		if err != nil {
 			errs = append(errs, err)
 			continue

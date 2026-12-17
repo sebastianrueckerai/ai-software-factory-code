@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 const imagerDay = 24 * time.Hour
@@ -85,7 +85,7 @@ func TestImagerFilesOneRemovalCardForAnUnusedImage(t *testing.T) {
 		row, _ := r.Pin("demo-app", "browser")
 		card, ok := r.Card(row.RemovalTask)
 		if !ok || card.Source != kernel.SourceImageRemoval || card.Repository != imagerDemoRepo || card.IssueNumber != issues[0].Number || card.Status != "queued" ||
-			card.Objective != title+"\n\n"+body || card.Parent != "" || card.Rung != factoryd.RungCheap || card.BudgetEUR <= 0 {
+			card.Objective != title+"\n\n"+body || card.Parent != "" || card.Rung != alerts.RungCheap || card.BudgetEUR <= 0 {
 			t.Fatalf("the card %+v", card)
 		}
 		if !slices.Equal(r.Signals.Started, []string{card.ID}) {

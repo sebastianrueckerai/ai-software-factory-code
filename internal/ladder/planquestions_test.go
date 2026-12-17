@@ -6,6 +6,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // atLevel puts the project at the autonomy state: the level is read when
@@ -35,7 +36,7 @@ func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 			atLevel(w, level)
 			ctx := w.t.Context()
 			w.depStop("t-a", failed.Number)
-			again := factoryd.RetryID("t-a")
+			again := plans.RetryID("t-a")
 			w.exec(`UPDATE tasks SET status = 'failed', finished_at = clock_timestamp() WHERE id = $1`, again)
 			card, _, err := w.pg.Task(ctx, again)
 			if err != nil {
@@ -60,7 +61,7 @@ func TestARetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 			if res.Proposed || res.Case.Status != factoryd.CaseResolved {
 				t.Fatalf("the retry at %s = %+v, want the replacement filed and the case resolved", level, res)
 			}
-			if _, ok, err := w.pg.Task(ctx, factoryd.RetryID(again)); err != nil || !ok {
+			if _, ok, err := w.pg.Task(ctx, plans.RetryID(again)); err != nil || !ok {
 				t.Fatalf("the replacement of %s stands nowhere: %v", again, err)
 			}
 		})

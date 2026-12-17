@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 const (
@@ -119,7 +120,7 @@ func alertsComments(r *alertRig) []string {
 }
 
 // alertsRows are the alerts rows, oldest first.
-func alertsRows(r *alertRig) []factoryd.Alert {
+func alertsRows(r *alertRig) []alerts.Alert {
 	r.t.Helper()
 	rows, err := r.pg.Alerts(context.Background(), 1000)
 	if err != nil {
@@ -297,7 +298,7 @@ func TestAFiringFilesABugIssueThatStartsAnAgentCard(t *testing.T) {
 		t.Fatalf("alert rows %d, want 1", len(rows))
 	}
 	a := rows[0]
-	if a.Kind != factoryd.AlertSigNoz || a.Source != "5xx rate above 5 %" || a.TaskID != task.ID || a.Fingerprint != "fp1" || a.Verdict != "" ||
+	if a.Kind != alerts.AlertSigNoz || a.Source != "5xx rate above 5 %" || a.TaskID != task.ID || a.Fingerprint != "fp1" || a.Verdict != "" ||
 		a.Detail["project"] != "demo-app" || a.Detail["namespace"] != "demo-staging" || a.Detail["issue"] != float64(1) ||
 		a.Detail["starts_at"] != alertsFiredAt || a.Detail["link"] != "https://signoz.example/alerts/overview?ruleId=r-1" {
 		t.Fatalf("alert row %+v", a)

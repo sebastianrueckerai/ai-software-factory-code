@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // impasse is the world with c failed and s, its waiting dependent, queued: the dead card whose
@@ -25,7 +26,7 @@ func replanImpasse(t *testing.T) *replanFx {
 func TestImpassePassSendsAFailedCardWithLiveDependentsToItsPlanner(t *testing.T) {
 	x := replanImpasse(t)
 	x.runner.ImpassePass(context.Background())
-	want := []factoryd.ReplanStep{{Origin: kernel.ReplanCut, Card: "c", Work: "the card failed and its dependents wait on it", Stops: []string{"c"}, Revision: 2}}
+	want := []plans.ReplanStep{{Origin: kernel.ReplanCut, Card: "c", Work: "the card failed and its dependents wait on it", Stops: []string{"c"}, Revision: 2}}
 	if got := x.steps("p"); len(got) != 1 || got[0].Origin != want[0].Origin || got[0].Card != "c" || got[0].Work != want[0].Work || !slices.Equal(got[0].Stops, want[0].Stops) {
 		t.Fatalf("the plan's replan steps %+v, want the cut of c with the impasse's work", got)
 	}
@@ -85,7 +86,7 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 				if status := x.world.task("p").Status; status != "done" {
 					t.Fatalf("the plan is %s while the replacement runs, want it done", status)
 				}
-				x.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, factoryd.RetryID("c"))
+				x.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, plans.RetryID("c"))
 				x.runner.CriteriaPass(ctx)
 				// the round the failed card blocked is complete, so the
 				// sweep files the plan's next round instead of closing it

@@ -16,7 +16,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/temporal"
 )
@@ -306,16 +309,16 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 			return ActResult{}, err
 		}
 		if planAsk(c) && in.Rung != 3 {
-			revision, _ := ToInt(c.Facts["revision"])
+			revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 			off, err := RevisionTakesOffMain(ctx, r.store, t.ID, revision)
 			if err != nil {
 				return ActResult{}, err
 			}
-			if why := PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == casekinds.CasePlanConfirmation, off); why != "" {
+			if why := plans.PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == casekinds.CasePlanConfirmation, off); why != "" {
 				return ActResult{}, ErrActRefused(why)
 			}
 			if res.Action != ActNote {
-				index, _ := ToInt(c.Facts["index"])
+				index, _ := sessionfacts.ToInt(c.Facts["index"])
 				return ActResult{}, agentRefused(fmt.Sprintf("`case_id` %d is the plan's %s: answer it with the `answer` tool (`revision` %d, `question` %d), note it, or hand it up with `attach_analysis`. `%s` answers no plan question without answering the plan.",
 					c.ID, strings.ReplaceAll(string(c.Kind), "_", " "), revision, index, res.Action))
 			}
@@ -1110,7 +1113,7 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c Case, in ActI
 	case !slices.ContainsFunc(offers, func(o QuestionChoice) bool { return o.Value == in.Res.Action }):
 		return choiceRefusal(t, offers), nil
 	case in.Rung != 3 && (in.Res.Action == ActApproveMerge || in.Res.Action == ActDenyMerge):
-		return fmt.Sprintf("Pull request #%d of card %s was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card.", t.PRNumber, ShownName(t)) + planAgentStep, nil
+		return fmt.Sprintf("Pull request #%d of card %s was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card.", t.PRNumber, ShownName(t)) + plans.PlanAgentStep, nil
 	case in.Res.Action != AnswerDone:
 		return "", nil
 	}
@@ -1246,17 +1249,17 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 		pause, paused, err := r.store.QueuePause(ctx, t.Repository)
 		return !paused || pause.FixTask != t.ID, stands("main of %s is red and its merge queue paused on it", t.Repository), err
 	case kernel.SourceConfig:
-		row, ok, err := r.store.AlertByFingerprint(ctx, AlertConfigRejected, t.SHA)
+		row, ok, err := r.store.AlertByFingerprint(ctx, alerts.AlertConfigRejected, t.SHA)
 		if err != nil || !ok {
 			return false, stands("the rejection of %s is not on record", short), err
 		}
-		current, _ := ToInt(row.Detail["current"])
+		current, _ := sessionfacts.ToInt(row.Detail["current"])
 		return row.Verdict != "" || r.cfg.Policy().ID > int64(current), stands("no valid commit loaded after %s", short), nil
 	case kernel.SourceProductionHeld:
 		groups, err := r.store.OpenGroups(ctx)
 		return len(groups[t.Repository]) == 0, stands("a plan is open on main of %s", t.Repository), err
 	case kernel.SourceAlert:
-		row, ok, err := r.store.AlertByFingerprint(ctx, AlertSigNoz, t.AlertFingerprint)
+		row, ok, err := r.store.AlertByFingerprint(ctx, alerts.AlertSigNoz, t.AlertFingerprint)
 		if err != nil || !ok {
 			return false, stands("its alert is not on record"), err
 		}
@@ -1351,7 +1354,7 @@ func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f CaseFacts, in 
 			Result: fmt.Sprintf("Filed #%d in place of #%d.", issue, old.IssueNumber)}}, nil
 	case ActHandBack:
 		said, err := r.replanPlan(ctx, GroupOf(t), ReplanAsk{By: in.By, Comment: ReplanComment(in.Res.Note), Card: t.ID})
-		if no := ErrNoReplan(""); errors.As(err, &no) {
+		if no := plans.ErrNoReplan(""); errors.As(err, &no) {
 			return nil, ErrActRefused(string(no))
 		}
 		if err != nil {
@@ -1465,7 +1468,7 @@ func (r *ladder) replanDependency(ctx context.Context, t kernel.Task, id string)
 	if err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(deps, func(d Dependency) bool { return d.TaskID == id }) {
+	if slices.ContainsFunc(deps, func(d plans.Dependency) bool { return d.TaskID == id }) {
 		return nil, ErrActRefused(fmt.Sprintf("the planner did not take the work of #%d, and card %s still waits on it: retry it or close the card", dep.IssueNumber, ShownName(t)))
 	}
 	return []CaseAction{{Action: ActReplan, Args: map[string]any{"task_id": id},

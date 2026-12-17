@@ -29,6 +29,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -215,9 +218,9 @@ type Review struct {
 	Adjudicated       map[string]Adjudication `json:"adjudicated,omitempty"`
 	// Verdicts are the check-in's verdicts on the review's findings, keyed
 	// by finding text next to the adjudications; a drop carries its evidence
-	Verdicts map[string]CheckVerdict `json:"verdicts,omitempty"`
-	Claims   []Claim                 `json:"claims,omitempty"`
-	Dropped  []Dropped               `json:"dropped,omitempty"`
+	Verdicts map[string]sessionfacts.CheckVerdict `json:"verdicts,omitempty"`
+	Claims   []Claim                              `json:"claims,omitempty"`
+	Dropped  []Dropped                            `json:"dropped,omitempty"`
 	// Unsettled names the test-outcome claims no run settled, whose
 	// findings stand
 	Unsettled []string `json:"unsettled,omitempty"`
@@ -252,7 +255,7 @@ type GateLeft struct {
 }
 
 // AutoMerge decides the merge outcome auto by who wrote the change (spec
-// 7.2). A mechanicalSource pull request has no risk class and no review:
+// 7.2). A alerts.MechanicalSource pull request has no risk class and no review:
 // the project's merge rule is auto and the checks are green. For a roll the
 // gate also checks that every changed path is under k8s/; that only image
 // digests change is RollCommit's construction. Any other change, a GitHub
@@ -290,7 +293,7 @@ func AutoMerge(g GateResults, rv Review, source string) (ok bool, met, unmet []s
 			unmet = append(unmet, fmt.Sprintf("the companion %s is still behind %s, at %s", c.Repository, textutil.ShortSHA(c.Pin), textutil.ShortSHA(c.Head)))
 		}
 	}
-	if mechanicalSource(source) {
+	if alerts.MechanicalSource(source) {
 		met = append(met, "mechanical source "+source+": factoryd wrote the change, no agent")
 		switch {
 		case source != kernel.SourceRoll:
@@ -644,7 +647,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	}
 	msg := fmt.Sprintf("The policy gate, at policy version %d, puts this change of %d paths and %d lines in risk class **%s**: %s.\n\n", v.ID, g.Changed, g.Lines, g.Class, outcomeWords(g.Outcome))
 	switch {
-	case g.Factory && !mechanicalSource(t.Source):
+	case g.Factory && !alerts.MechanicalSource(t.Source):
 		msg += "The factory opened this pull request from GitHub commits: a human approves its change to these paths at every position, which agents may not change:\n" + listPaths(g.Paths)
 	case g.Factory:
 		msg += "The factory opened this pull request, not an agent: it merges on the merge rule alone at full auto, else a human approves its change to these paths, which agents may not change:\n" + listPaths(g.Paths)
@@ -685,7 +688,7 @@ func (r *gates) factoryFileFindings(ctx context.Context, repo kernel.Repo, pr in
 		path  string
 		parse func([]byte) []string
 	}{
-		{ImagesPath, func(b []byte) []string { _, f := policy.ParseImagesFile(b); return f }},
+		{sessionfacts.ImagesPath, func(b []byte) []string { _, f := policy.ParseImagesFile(b); return f }},
 		{policy.UpdatePath, func(b []byte) []string { _, f := policy.ParseUpdateFile(b); return f }},
 	} {
 		if !slices.ContainsFunc(files, func(f forge.PRFile) bool { return f.Filename == ff.path }) {
@@ -788,12 +791,12 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 	// a sandbox that cannot start, its image's pin, its pod's or its
 	// worker's egress probe, is the start escalation, as a session's is
 	cannotStart := func(err error) (ReproResult, error) {
-		var f *startFailure
+		var f *sessionfacts.StartFailure
 		if !errors.As(err, &f) {
 			return ReproResult{}, err
 		}
-		r.record(ctx, t.ID, "gate_reproduction", gateEnd(t, GateReproduction, map[string]any{"pr": pr, "commit": commit, "start_failed": f.text}))
-		return ReproResult{Escalate: f.escalation(thenRepro)}, nil
+		r.record(ctx, t.ID, "gate_reproduction", gateEnd(t, GateReproduction, map[string]any{"pr": pr, "commit": commit, "start_failed": f.Text}))
+		return ReproResult{Escalate: f.Escalation(sessionfacts.ThenRepro)}, nil
 	}
 	done, err := r.reproSandbox(ctx, &t, repo)
 	if err != nil {
@@ -872,7 +875,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 // planCards reads one plan revision's cards, the source of a plan card's
 // companion pins.
 type planCards interface {
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 }
 
 // cardCompanions are the companion pins t's plan card carries: the pins
@@ -880,7 +883,7 @@ type planCards interface {
 // successor carrying its key's. A task with no plan card carries none; a
 // plan card the store cannot read, or a revision without the card, is an
 // error, for its pins are unknown, not absent.
-func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]CardCompanion, error) {
+func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]plans.CardCompanion, error) {
 	if !kernel.IsPlanCard(t) || t.PlanKey == "" || t.PlanRevision == 0 {
 		return nil, nil
 	}
@@ -891,7 +894,7 @@ func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]Card
 	if !ok {
 		return nil, fmt.Errorf("plan revision %s/%d: not found", t.Parent, t.PlanRevision)
 	}
-	var p Plan
+	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
 		return nil, fmt.Errorf("plan revision %s/%d: %w", t.Parent, t.PlanRevision, err)
 	}
@@ -946,7 +949,7 @@ func (r *gates) GateCompanion(ctx context.Context, taskID string) ([]CompanionGa
 
 // reproSandbox builds the sandbox t's reproduction runs share: leftover
 // credentials revoked, a read token on repo for the fetch, the namespace
-// on t's image, whose missing pin is a *startFailure at stepImagePin. done
+// on t's image, whose missing pin is a *sessionfacts.StartFailure at sessionfacts.StepImagePin. done
 // tears it down and revokes the token, however the runs end.
 func (r *gates) reproSandbox(ctx context.Context, t *kernel.Task, repo kernel.Repo) (done func(), err error) {
 	if err := r.completion.reconcile(ctx, t.ID); err != nil {
@@ -965,7 +968,7 @@ func (r *gates) reproSandbox(ctx context.Context, t *kernel.Task, repo kernel.Re
 	}
 	var unpinned ErrImageNotPinned
 	if errors.As(err, &unpinned) {
-		err = &startFailure{step: stepImagePin, text: unpinned.Error()}
+		err = &sessionfacts.StartFailure{Step: sessionfacts.StepImagePin, Text: unpinned.Error()}
 	}
 	if err != nil {
 		done()
@@ -977,7 +980,7 @@ func (r *gates) reproSandbox(ctx context.Context, t *kernel.Task, repo kernel.Re
 // runRepro runs the task's reproduction command in one sandbox pod of the
 // task's namespace at the pull request head commit, or at a commit of its
 // history (the base) when given. A sandbox that cannot start is a
-// *startFailure.
+// *sessionfacts.StartFailure.
 func (r *gates) runRepro(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at string) (harness.Repro, error) {
 	return r.reproPod(ctx, t, r.reproPodSpec(t, repo, ref, commit, at))
 }
@@ -1017,7 +1020,7 @@ const proofsBudget = reproActivityTimeout - 15*time.Minute
 // environment and no file before its entries run. It returns each entry's
 // run by its id, and why the pod reported none when it says. A list past
 // harness.MaxProofsList is a terminal error, before any pod; a sandbox
-// that cannot start is a *startFailure; a pod that does not take the list
+// that cannot start is a *sessionfacts.StartFailure; a pod that does not take the list
 // is an error; a log that ends before the closing line keeps the runs
 // read, with errLogEnded.
 func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, runErr string, err error) {
@@ -1052,7 +1055,7 @@ func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 // beside each entry's outcome, by its id. A pod that ended before it
 // reported every entry returns them with a *proofsEnded: the entries it
 // reached keep theirs, the rest are no report. A worker that ran no entry
-// and says why, as a fetch that failed for good, is a *startFailure.
+// and says why, as a fetch that failed for good, is a *sessionfacts.StartFailure.
 func (r *gates) runProofs(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, outcomes map[string]proofOutcome, err error) {
 	runs, runErr, err := r.proofRuns(ctx, t, repo, ref, commit, at, entries, budget)
 	ended := errors.Is(err, errLogEnded)
@@ -1060,7 +1063,7 @@ func (r *gates) runProofs(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 		return nil, nil, err
 	}
 	if !ended && len(runs) == 0 && runErr != "" {
-		return nil, nil, &startFailure{step: stepProofs, text: "start failed: " + runErr}
+		return nil, nil, &sessionfacts.StartFailure{Step: stepProofs, Text: "start failed: " + runErr}
 	}
 	if ended {
 		runErr = proofsEndedEarly
@@ -1217,7 +1220,7 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 		started = created
 	}
 	death := deathReader{kube: r.kube, cluster: r.cfg.Cluster, kernel: r.cfg.Kernel, margin: deathMargin, scrub: r.Scrub}.read(ctx,
-		deathInput{ns: ns, pod: podName, uid: pod.UID, node: pod.Node, started: started, ended: time.Now()})
+		sessionfacts.DeathInput{Ns: ns, Pod: podName, Uid: pod.UID, Node: pod.Node, Started: started, Ended: time.Now()})
 	if r.cfg.Cluster != nil {
 		if err := r.cfg.Cluster.PutPodDeath(ctx, kube.PodDeath{Kind: "gate", TaskID: t.ID, Record: death}); err != nil {
 			log.Printf("task %s: store the death of gate pod %s: %s", t.ID, podName, r.Scrub.String(err.Error()))
@@ -1546,7 +1549,7 @@ func reviewWithDrops(prompt string, part bool, last *Review, partFindings []stri
 	p := strings.Replace(prompt, plain, verdicts, 1)
 	for _, f := range slices.Sorted(maps.Keys(last.Verdicts)) {
 		v := last.Verdicts[f]
-		if v.State != CheckDropped || part && !slices.Contains(partFindings, f) {
+		if v.State != sessionfacts.CheckDropped || part && !slices.Contains(partFindings, f) {
 			continue
 		}
 		if v.Why != "" {
@@ -1665,10 +1668,10 @@ type ReviewInput struct {
 	CarriedRuns []reviewCarried `json:"carried_runs,omitempty"`
 	// Checks are the head's own check runs, read at the call: each
 	// check's context and state, a red one's description beside
-	Checks       []reviewCheck `json:"checks,omitempty"`
-	OpenedProofs []reviewProof `json:"opened_proofs,omitempty"`
-	AgentSummary string        `json:"agent_summary,omitempty"`
-	Cost         *CostState    `json:"cost,omitempty"` // the deterministic cost and state block, read from the store
+	Checks       []reviewCheck           `json:"checks,omitempty"`
+	OpenedProofs []reviewProof           `json:"opened_proofs,omitempty"`
+	AgentSummary string                  `json:"agent_summary,omitempty"`
+	Cost         *sessionfacts.CostState `json:"cost,omitempty"` // the deterministic cost and state block, read from the store
 	// LostTests are lostTestsAt's of the change, at most maxLostTests named
 	LostTests []string `json:"lost_tests,omitempty"`
 }
@@ -2355,7 +2358,7 @@ func MergeRequest(t kernel.Task, in ApprovalInput, failed []FailedTest, failedMo
 		in.WhyHuman, in.Review)
 	if g.Factory {
 		line := "The factory opened this pull request, not an agent: below full auto a human approves its change to paths forbidden to agents (risk class %s): %s"
-		if !mechanicalSource(t.Source) {
+		if !alerts.MechanicalSource(t.Source) {
 			line = "The factory opened this pull request from GitHub commits: a human approves its change to paths forbidden to agents at every position (risk class %s): %s"
 		}
 		whyHuman = append([]string{fmt.Sprintf(line, g.Class, strings.Join(g.Paths, ", "))}, whyHuman...)
@@ -2504,16 +2507,16 @@ func (r *gates) staleRevision(ctx context.Context, t kernel.Task) (newest, start
 // RevisionDrops tells whether revision newest, past started, drops the
 // card key that started holds. A card neither holds, a delta card, is
 // never dropped.
-func RevisionDrops(started, newest PlanRevision, key string) (bool, error) {
+func RevisionDrops(started, newest plans.PlanRevision, key string) (bool, error) {
 	if newest.Revision <= started.Revision {
 		return false, nil
 	}
-	holds := func(rev PlanRevision) (bool, error) {
-		var p Plan
+	holds := func(rev plans.PlanRevision) (bool, error) {
+		var p plans.Plan
 		if err := json.Unmarshal(rev.Plan, &p); err != nil {
 			return false, fmt.Errorf("plan %s revision %d: %w", rev.TaskID, rev.Revision, err)
 		}
-		return slices.ContainsFunc(p.Cards, func(c PlanCard) bool { return c.Key == key }), nil
+		return slices.ContainsFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == key }), nil
 	}
 	held, err := holds(started)
 	if err != nil || !held {
@@ -2788,7 +2791,7 @@ func (r *gates) HoldMerge(ctx context.Context, taskID string, pr int64, commit, 
 // have no verdict row (never): it names the human for a human criterion,
 // then the gate, which the next press runs again, for its own, and files
 // no ask — the pressed one is noted again.
-func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver string, never []PlanCriterion) MergeResult {
+func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver string, never []plans.PlanCriterion) MergeResult {
 	gate, human := judgeIDs(never)
 	var parts []string
 	if len(human) > 0 {

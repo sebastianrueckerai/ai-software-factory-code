@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -848,7 +849,7 @@ func (d CaseDraw) rows() (ceiling, extend, fund kernel.Event) {
 // case_resolved the card's run is told, pending until a send delivers it.
 // A case that ended otherwise is ErrCaseEnded, no case ErrNotFound.
 func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution, d *CaseDraw, st *CaseStep, sig *TaskSignal) error {
-	comment, _ := ToInt(r.Args["comment"])
+	comment, _ := sessionfacts.ToInt(r.Args["comment"])
 	status, outcome := CaseResolved, StepResolved
 	if r.Action == ActWithdraw {
 		status, outcome = CaseWithdrawn, StepWithdrawn

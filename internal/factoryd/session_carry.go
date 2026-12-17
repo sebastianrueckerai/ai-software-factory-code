@@ -11,21 +11,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 const (
 	carryTodoBytes = 1 << 10
 	carryMaxFiles  = 30
-	carryStopBytes = 200
 )
-
-// carryState is what the next session is handed from a stopped one: the
-// working state for its brief and, after a replan, the record files of
-// its cards for the worker to write beside the brief.
-type carryState struct {
-	Prior harness.PriorState
-	Files []harness.RecordFile
-}
 
 type carryFrom struct {
 	Session, Commit, Stop string
@@ -39,7 +31,7 @@ type carryFrom struct {
 // its parent's record, which record returns. nil without a parent, for a
 // report or plan session, after a parent that pushed (it finished its
 // work), and when the record cannot be read or holds no state.
-func priorState(s sessionSpec, record func() ([]byte, error)) *carryState {
+func priorState(s sessionSpec, record func() ([]byte, error)) *sessionfacts.CarryState {
 	if s.record != nil {
 		return s.record
 	}
@@ -58,7 +50,7 @@ func priorState(s sessionSpec, record func() ([]byte, error)) *carryState {
 // the record holds no todo list and no file change. The
 // heading holds only what factoryd owns; the stop reason, often the
 // agent's own last message, is the body's first line.
-func workingState(record []byte, from carryFrom) *carryState {
+func workingState(record []byte, from carryFrom) *sessionfacts.CarryState {
 	var (
 		last    time.Time
 		todos   []string
@@ -148,13 +140,13 @@ func workingState(record []byte, from carryFrom) *carryState {
 		sections = append(sections, strings.Join(lines, "\n"))
 	}
 
-	return &carryState{
+	return &sessionfacts.CarryState{
 		Prior: harness.PriorState{Session: from.Session, Heading: heading, Body: strings.Join(sections, "\n\n")},
 	}
 }
 
 // stopLine is a stop reason, often the agent's own words, sanitised on
-// one line and cut at carryStopBytes.
+// one line and cut at sessionfacts.CarryStopBytes.
 func stopLine(s string) string {
-	return textutil.Truncate(strings.Join(strings.Fields(sanitize.Inbound(s)), " "), carryStopBytes)
+	return textutil.Truncate(strings.Join(strings.Fields(sanitize.Inbound(s)), " "), sessionfacts.CarryStopBytes)
 }

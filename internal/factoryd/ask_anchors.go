@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // AskAnchor is one face of an ask case, a comment on the card's issue that
@@ -68,7 +69,7 @@ func caseAskOf(e kernel.Event) CaseAsk { return CaseAsk{At: e.At, Detail: e.Deta
 // withdrawalComment is the comment a question_withdrawn row left on the
 // issue, 0 for none.
 func withdrawalComment(e kernel.Event) int64 {
-	id, _ := ToInt(e.Detail["withdrawal"])
+	id, _ := sessionfacts.ToInt(e.Detail["withdrawal"])
 	return int64(id)
 }
 
@@ -153,7 +154,7 @@ func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, 
 func byCase(evs []kernel.Event) map[int64]kernel.Event {
 	out := map[int64]kernel.Event{}
 	for _, e := range evs {
-		id, _ := ToInt(e.Detail["case_id"])
+		id, _ := sessionfacts.ToInt(e.Detail["case_id"])
 		if id != 0 {
 			out[int64(id)] = e
 		}

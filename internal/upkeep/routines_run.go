@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // routineLate is how long after its due a cron run may begin before it
@@ -197,7 +198,7 @@ func (r *Jobs) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunRes
 
 func (r *Jobs) fileAgentCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
 	b := RoutineCard(rr.rt, rr.brief)
-	objective := factoryd.IssueObjective(b.Title, b.Body)
+	objective := alerts.IssueObjective(b.Title, b.Body)
 	b.Body += "\n\n" + rr.provenance
 	t, ref, err := factoryd.FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, rr.p, b, []string{"routine"},
 		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: rr.v.Document.Budget.ClampBudget(0), Objective: objective, Source: kernel.SourceRoutine})

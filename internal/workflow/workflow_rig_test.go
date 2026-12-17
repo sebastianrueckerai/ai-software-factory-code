@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -216,7 +217,7 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivitySizeCard:    func(context.Context, string, []string) (map[string]any, error) { return map[string]any{}, nil },
 		stepnames.ActivityDecideTrack: func(context.Context, string, []string) (map[string]any, error) { return map[string]any{}, nil },
 		stepnames.ActivityThinIssue:   func(context.Context, string) (string, error) { return "", nil },
-		factoryd.ActivityExplore:      func(context.Context, string, string, int64, time.Duration) (bool, error) { return false, nil },
+		plans.ActivityExplore:         func(context.Context, string, string, int64, time.Duration) (bool, error) { return false, nil },
 		stepnames.ActivityRunReport: func(context.Context, string, string, int64, []string, bool) (factoryd.ReportResult, error) {
 			return factoryd.ReportResult{}, nil
 		},
@@ -255,8 +256,8 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivityChangeSet: func(_ context.Context, _, head string) (string, error) {
 			return "the change set of " + head, nil
 		},
-		factoryd.ActivityDependencies: func(context.Context, string) (factoryd.DepState, error) { return factoryd.DepState{}, nil },
-		stepnames.ActivityEnterQueue:  func(context.Context, string) (int, error) { h.enterQueue++; return 0, nil },
+		plans.ActivityDependencies:   func(context.Context, string) (plans.DepState, error) { return plans.DepState{}, nil },
+		stepnames.ActivityEnterQueue: func(context.Context, string) (int, error) { h.enterQueue++; return 0, nil },
 		stepnames.ActivityAdmitResume: func(_ context.Context, _ string, since time.Time) (factoryd.ResumeSlot, error) {
 			h.admitSince = append(h.admitSince, since)
 			if len(h.admitResults) == 0 {
@@ -274,14 +275,14 @@ func (h *rig) stubs() map[string]any {
 		},
 		stepnames.ActivityRecordNotRun:     func(context.Context, string, string, int64, string, int, string) error { return nil },
 		stepnames.ActivityWithdrawApproval: func(context.Context, string) error { return nil },
-		factoryd.ActivityRunPlan: func(context.Context, string, string, int64, []string, time.Duration, time.Duration, []string, []int64, time.Duration, bool) (factoryd.PlanResult, error) {
-			return factoryd.PlanResult{}, nil
+		plans.ActivityRunPlan: func(context.Context, string, string, int64, []string, time.Duration, time.Duration, []string, []int64, time.Duration, bool) (plans.PlanResult, error) {
+			return plans.PlanResult{}, nil
 		},
 		stepnames.ActivityRunningTime: func(_ context.Context, _ string, since time.Time) (time.Duration, error) {
 			return h.env.Now().Sub(since), nil
 		},
-		factoryd.ActivityRequestPlan:       func(context.Context, string, int, int64) (factoryd.PlanRef, error) { return factoryd.PlanRef{}, nil },
-		factoryd.ActivityOpenPlanQuestions: func(context.Context, string, int) (int, error) { return 0, nil },
+		plans.ActivityRequestPlan:       func(context.Context, string, int, int64) (plans.PlanRef, error) { return plans.PlanRef{}, nil },
+		plans.ActivityOpenPlanQuestions: func(context.Context, string, int) (int, error) { return 0, nil },
 		stepnames.ActivityAwaitRollout: func(context.Context, string, int64, time.Duration) (factoryd.RolloutResult, error) {
 			h.rollouts++
 			if len(h.rolloutResults) == 0 {
@@ -296,7 +297,7 @@ func (h *rig) stubs() map[string]any {
 			h.reverts = append(h.reverts, why)
 			return factoryd.RollReverted{PR: 77}, nil
 		},
-		stepnames.ActivityProviderWait:  func(context.Context, string, factoryd.ProviderWait) error { return nil },
+		stepnames.ActivityProviderWait:  func(context.Context, string, plans.ProviderWait) error { return nil },
 		stepnames.ActivityAlertPreCheck: func(context.Context, string) (bool, error) { return true, nil },
 		stepnames.ActivityFunding: func(context.Context, string, string) (factoryd.Funding, error) {
 			h.fundingCalls++
@@ -333,14 +334,14 @@ func (h *rig) stubs() map[string]any {
 			return "the image " + image + " is ready for " + tool, nil
 		},
 		stepnames.ActivityLeaveImagePark: func(context.Context, string, string) error { return nil },
-		stepnames.ActivityBecomePlan: func(context.Context, string, factoryd.PlanSwitch) (factoryd.PlanSwitchResult, error) {
-			return factoryd.PlanSwitchResult{}, nil
+		stepnames.ActivityBecomePlan: func(context.Context, string, plans.PlanSwitch) (plans.PlanSwitchResult, error) {
+			return plans.PlanSwitchResult{}, nil
 		},
-		stepnames.ActivityReplanChild: func(context.Context, string, string) (factoryd.ReplanChildResult, error) {
-			return factoryd.ReplanChildResult{}, nil
+		stepnames.ActivityReplanChild: func(context.Context, string, string) (plans.ReplanChildResult, error) {
+			return plans.ReplanChildResult{}, nil
 		},
-		stepnames.ActivityReplanStopped: func(context.Context, string) (factoryd.ReplanWait, error) {
-			return factoryd.ReplanWait{Stopped: true}, nil
+		stepnames.ActivityReplanStopped: func(context.Context, string) (plans.ReplanWait, error) {
+			return plans.ReplanWait{Stopped: true}, nil
 		},
 		stepnames.ActivitySupersedeApproval: func(context.Context, string, string) error { return nil },
 		stepnames.ActivityProofsAtMain:      func(context.Context, string) (factoryd.ProofsAtMain, error) { return factoryd.ProofsAtMain{}, nil },

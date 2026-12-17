@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 func g3Verdict(criterion, source, verdict, kind string) factoryd.CriterionVerdict {
@@ -11,19 +12,19 @@ func g3Verdict(criterion, source, verdict, kind string) factoryd.CriterionVerdic
 }
 
 func TestACriterionsStandingRowRanksTheApproverOverTheGateOverTheJudgementOverTheReview(t *testing.T) {
-	inv := factoryd.PlanCriterion{ID: "c1", Kind: factoryd.CriterionInvariant}
-	judging := factoryd.PlanCriterion{ID: "c1", Kind: factoryd.CriterionJudgement}
-	review := g3Verdict("c1", factoryd.CriteriaSourceReview, "met", factoryd.CriterionInvariant)
-	gate := g3Verdict("c1", factoryd.CriteriaSourceGate, "unmet", factoryd.CriterionInvariant)
-	approver := g3Verdict("c1", factoryd.CriteriaSourceApprover, "waived", factoryd.CriterionInvariant)
-	jReview := g3Verdict("c1", factoryd.CriteriaSourceReview, "met", factoryd.CriterionJudgement)
-	jJudged := g3Verdict("c1", factoryd.CriteriaSourceJudgement, "unmet", factoryd.CriterionJudgement)
-	jGate := g3Verdict("c1", factoryd.CriteriaSourceGate, "met", factoryd.CriterionJudgement)
-	jApprover := g3Verdict("c1", factoryd.CriteriaSourceApprover, "waived", factoryd.CriterionJudgement)
+	inv := plans.PlanCriterion{ID: "c1", Kind: plans.CriterionInvariant}
+	judging := plans.PlanCriterion{ID: "c1", Kind: plans.CriterionJudgement}
+	review := g3Verdict("c1", factoryd.CriteriaSourceReview, "met", plans.CriterionInvariant)
+	gate := g3Verdict("c1", factoryd.CriteriaSourceGate, "unmet", plans.CriterionInvariant)
+	approver := g3Verdict("c1", factoryd.CriteriaSourceApprover, "waived", plans.CriterionInvariant)
+	jReview := g3Verdict("c1", factoryd.CriteriaSourceReview, "met", plans.CriterionJudgement)
+	jJudged := g3Verdict("c1", factoryd.CriteriaSourceJudgement, "unmet", plans.CriterionJudgement)
+	jGate := g3Verdict("c1", factoryd.CriteriaSourceGate, "met", plans.CriterionJudgement)
+	jApprover := g3Verdict("c1", factoryd.CriteriaSourceApprover, "waived", plans.CriterionJudgement)
 	for _, tc := range []struct {
 		name string
 		rows []factoryd.CriterionVerdict
-		c    factoryd.PlanCriterion
+		c    plans.PlanCriterion
 		want factoryd.CriterionVerdict
 	}{
 		{"the gate over the review", []factoryd.CriterionVerdict{review, gate}, inv, gate},
@@ -32,14 +33,14 @@ func TestACriterionsStandingRowRanksTheApproverOverTheGateOverTheJudgementOverTh
 		{"the judgement over the review", []factoryd.CriterionVerdict{jReview, jJudged}, judging, jJudged},
 		{"the gate over the judgement", []factoryd.CriterionVerdict{jReview, jJudged, jGate}, judging, jGate},
 		{"the approver over the judgement and the gate", []factoryd.CriterionVerdict{jReview, jJudged, jGate, jApprover}, judging, jApprover},
-		{"the review alone", []factoryd.CriterionVerdict{g3Verdict("c2", factoryd.CriteriaSourceReview, "met", factoryd.CriterionJudgement)}, factoryd.PlanCriterion{ID: "c2", Kind: factoryd.CriterionJudgement}, g3Verdict("c2", factoryd.CriteriaSourceReview, "met", factoryd.CriterionJudgement)},
+		{"the review alone", []factoryd.CriterionVerdict{g3Verdict("c2", factoryd.CriteriaSourceReview, "met", plans.CriterionJudgement)}, plans.PlanCriterion{ID: "c2", Kind: plans.CriterionJudgement}, g3Verdict("c2", factoryd.CriteriaSourceReview, "met", plans.CriterionJudgement)},
 	} {
 		got, ok := factoryd.StandingRow(tc.rows, tc.c)
 		if !ok || got != tc.want {
 			t.Errorf("%s: StandingRow = %+v, %v; want %+v", tc.name, got, ok, tc.want)
 		}
 	}
-	if got, ok := factoryd.StandingRow([]factoryd.CriterionVerdict{review, gate, approver}, factoryd.PlanCriterion{ID: "c9", Kind: factoryd.CriterionTest}); ok {
+	if got, ok := factoryd.StandingRow([]factoryd.CriterionVerdict{review, gate, approver}, plans.PlanCriterion{ID: "c9", Kind: plans.CriterionTest}); ok {
 		t.Errorf("a criterion no row names has a standing row %+v", got)
 	}
 }

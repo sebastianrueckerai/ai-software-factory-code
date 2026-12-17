@@ -8,21 +8,22 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-func atMainPlan() factoryd.Plan {
-	test := func(id string) factoryd.PlanCriterion {
-		return factoryd.PlanCriterion{ID: id, Kind: factoryd.CriterionTest, Claim: "claim of " + id, Inputs: "inputs of " + id, Expected: "expected of " + id}
+func atMainPlan() plans.Plan {
+	test := func(id string) plans.PlanCriterion {
+		return plans.PlanCriterion{ID: id, Kind: plans.CriterionTest, Claim: "claim of " + id, Inputs: "inputs of " + id, Expected: "expected of " + id}
 	}
-	item := func(id string) factoryd.PlanItem { return factoryd.PlanItem{Criterion: id, Text: "the item of " + id} }
-	return factoryd.Plan{Summary: "s",
-		Criteria: []factoryd.PlanCriterion{test("size_bound"), test("group_open"), test("door"), {ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."}},
-		Cards: []factoryd.PlanCard{
-			{Key: "base", Role: kernel.RoleFoundation, Acceptance: []factoryd.PlanItem{{Text: "the contracts compile"}}},
-			{Key: "sizes", Role: kernel.RoleFeature, Acceptance: []factoryd.PlanItem{item("size_bound")}},
-			{Key: "doors", Role: kernel.RoleFeature, Acceptance: []factoryd.PlanItem{item("door")}},
-			{Key: "integ", Role: kernel.RoleIntegration, Acceptance: []factoryd.PlanItem{item("size_bound")}},
+	item := func(id string) plans.PlanItem { return plans.PlanItem{Criterion: id, Text: "the item of " + id} }
+	return plans.Plan{Summary: "s",
+		Criteria: []plans.PlanCriterion{test("size_bound"), test("group_open"), test("door"), {ID: "all_green", Kind: plans.CriterionInvariant, Suite: "./..."}},
+		Cards: []plans.PlanCard{
+			{Key: "base", Role: kernel.RoleFoundation, Acceptance: []plans.PlanItem{{Text: "the contracts compile"}}},
+			{Key: "sizes", Role: kernel.RoleFeature, Acceptance: []plans.PlanItem{item("size_bound")}},
+			{Key: "doors", Role: kernel.RoleFeature, Acceptance: []plans.PlanItem{item("door")}},
+			{Key: "integ", Role: kernel.RoleIntegration, Acceptance: []plans.PlanItem{item("size_bound")}},
 		}}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // checkWrite runs write tool's check on in: at an offer as the human who
@@ -389,7 +390,7 @@ func (t *turn) checkSync(*toolInput) error {
 // a plan's, which waives its open criteria, are the human's, whose typed
 // line is their word (planDecider).
 func (t *turn) closeDecider(k kernel.Task) (actor, error) {
-	if k.Held() || factoryd.ClosablePlan(k) {
+	if k.Held() || plans.ClosablePlan(k) {
 		return t.planDecider()
 	}
 	return t.presser(), nil

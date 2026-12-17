@@ -11,6 +11,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // labGates are the gates a task row names.
@@ -38,8 +40,8 @@ type labSceneJSON struct {
 	PRFiles       map[string]string
 	Tasks         []factoryd.BoardTask
 	Deps          map[string][]string
-	Plans         map[string][]factoryd.PlanRevision
-	Questions     map[string][]factoryd.PlanQuestion
+	Plans         map[string][]plans.PlanRevision
+	Questions     map[string][]plans.PlanQuestion
 	Approvals     []kernel.ApprovalRequest
 	Objects       map[string]string
 	Events        []kernel.Event
@@ -49,7 +51,7 @@ type labSceneJSON struct {
 	Spend         float64
 	ChatSpend     float64
 	GitHub        string
-	Alerts        []factoryd.Alert
+	Alerts        []alerts.Alert
 	Drawer        string
 	Autonomy      string
 	Seen          map[int64]int64

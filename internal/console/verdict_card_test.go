@@ -5,15 +5,16 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // humanCriteria are humanBoard's plan's criteria.
-var humanCriteria = []factoryd.PlanCriterion{
-	{ID: "size_bound", Kind: factoryd.CriterionTest, Claim: "every size row stays under its bound", Inputs: "GET /sizes", Expected: "3 rows"},
-	{ID: "reads_calm", Kind: factoryd.CriterionJudgement, Claim: "the sizes page reads calm", Prompt: "Judge whether the page names every size."},
-	{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
-	{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "The pages read well", Evidence: "Open /sizes and /doors at 390 px"},
-	{ID: "page_links", Kind: factoryd.CriterionHuman, Claim: "Every page links home", Evidence: "the links on /help"},
+var humanCriteria = []plans.PlanCriterion{
+	{ID: "size_bound", Kind: plans.CriterionTest, Claim: "every size row stays under its bound", Inputs: "GET /sizes", Expected: "3 rows"},
+	{ID: "reads_calm", Kind: plans.CriterionJudgement, Claim: "the sizes page reads calm", Prompt: "Judge whether the page names every size."},
+	{ID: "all_green", Kind: plans.CriterionInvariant, Suite: "./..."},
+	{ID: "pages_ok", Kind: plans.CriterionHuman, Claim: "The pages read well", Evidence: "Open /sizes and /doors at 390 px"},
+	{ID: "page_links", Kind: plans.CriterionHuman, Claim: "Every page links home", Evidence: "the links on /help"},
 }
 
 // humanBoard is sf/code's board with plan t-plan's integration card t-int
@@ -22,7 +23,7 @@ var humanCriteria = []factoryd.PlanCriterion{
 // page_links have none, and pages_ok's proof wrote its artifact. The
 // feature card t-sizes (#6) waits on merge request 32 (pull request #13).
 func humanBoard() labScene {
-	plan, _ := json.Marshal(factoryd.Plan{Summary: "The sizes and doors pages", Criteria: humanCriteria, Cards: []factoryd.PlanCard{
+	plan, _ := json.Marshal(plans.Plan{Summary: "The sizes and doors pages", Criteria: humanCriteria, Cards: []plans.PlanCard{
 		{Key: "sizes", Role: kernel.RoleFeature, Title: "The sizes page"},
 		{Key: "integration", Role: kernel.RoleIntegration, Title: "The pages together"},
 	}})
@@ -36,14 +37,14 @@ func humanBoard() labScene {
 			{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
 				Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}},
 		},
-		plans: map[string][]factoryd.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}},
+		plans: map[string][]plans.PlanRevision{"t-plan": {{TaskID: "t-plan", Revision: 1, Plan: plan, SHA256: "sha-1"}}},
 		criteria: map[string][]factoryd.CriterionVerdict{"t-int": {
 			{Criterion: "size_bound", Verdict: "met", Evidence: "blind: criterion size_bound: TestSizeBound in ./proofs/size_bound passed",
-				Kind: factoryd.CriterionTest, Source: factoryd.CriteriaSourceGate},
+				Kind: plans.CriterionTest, Source: factoryd.CriteriaSourceGate},
 			{Criterion: "reads_calm", Verdict: "met", Evidence: "the page names every size (model big, prompt 6b2355d78a19)",
-				Kind: factoryd.CriterionJudgement, Source: factoryd.CriteriaSourceJudgement},
+				Kind: plans.CriterionJudgement, Source: factoryd.CriteriaSourceJudgement},
 			{Criterion: "all_green", Verdict: "unmet", Evidence: "criterion all_green: suite ./... failed: Failed boom",
-				Kind: factoryd.CriterionInvariant, Source: factoryd.CriteriaSourceGate},
+				Kind: plans.CriterionInvariant, Source: factoryd.CriteriaSourceGate},
 		}},
 		objects: map[string]string{factoryd.ArtifactKey("t-int", "pages_ok"): pagesOK("sizes: 3 rows\ndoors: 2 rows")},
 		approvals: []kernel.ApprovalRequest{

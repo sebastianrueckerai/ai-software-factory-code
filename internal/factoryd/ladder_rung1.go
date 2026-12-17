@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -210,7 +211,7 @@ func CaseAskIn(ctx context.Context, events interface {
 		return CaseAsk{}, false
 	}
 	for _, e := range rows {
-		if id, _ := ToInt(e.Detail["case_id"]); int64(id) == c.ID {
+		if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); int64(id) == c.ID {
 			return CaseAsk{At: e.At, Detail: e.Detail}, true
 		}
 	}
@@ -320,7 +321,7 @@ func (r *ladder) sessionParts(f CaseFacts, in ActInput) (before, after []string)
 		var kept []string
 		for _, id := range findingsInOrder(f) {
 			text := f.FindingTexts[id]
-			if v, judged := in.Res.Verdicts[text]; text == "" || judged && v.State == CheckDropped {
+			if v, judged := in.Res.Verdicts[text]; text == "" || judged && v.State == sessionfacts.CheckDropped {
 				continue
 			}
 			if len(kept) < leadFindings {
@@ -676,9 +677,9 @@ func rungResolution(a RungAnswer, f CaseFacts) Resolution {
 	for id, v := range a.Verdicts {
 		if text := f.FindingTexts[id]; text != "" {
 			if res.Verdicts == nil {
-				res.Verdicts = map[string]CheckVerdict{}
+				res.Verdicts = map[string]sessionfacts.CheckVerdict{}
 			}
-			res.Verdicts[text] = CheckVerdict{State: v.Verdict, Evidence: v.cited, Why: v.Why}
+			res.Verdicts[text] = sessionfacts.CheckVerdict{State: v.Verdict, Evidence: v.cited, Why: v.Why}
 		}
 	}
 	return res

@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // A plan that is done planning while some of its cards are queued reads a count of cards done,
@@ -24,11 +25,11 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 	planned := time.Now().Add(-time.Hour)
 	plan := kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: "sf/code", IssueNumber: 40, PlanName: "one face",
 		Objective: "Plan one face\n\nOne face for every card.", Why: "Every card shows one face.", CreatedAt: planned.Add(-time.Hour), FinishedAt: &planned}
-	var p factoryd.Plan
+	var p plans.Plan
 	tasks := []factoryd.BoardTask{{Task: plan}}
 	for i := range 8 {
 		key := fmt.Sprintf("c%d", i+1)
-		p.Cards = append(p.Cards, factoryd.PlanCard{Key: key, Title: "Build part " + key})
+		p.Cards = append(p.Cards, plans.PlanCard{Key: key, Title: "Build part " + key})
 		k := kernel.Task{ID: "t-" + key, Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: int64(41 + i), Source: kernel.SourcePlan,
 			Parent: plan.ID, PlanKey: key, Objective: "Build part " + key, CreatedAt: planned}
 		if i < 3 {

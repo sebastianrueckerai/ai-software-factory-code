@@ -19,7 +19,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -44,10 +47,10 @@ type ScreenResult struct {
 type ReportResult struct {
 	// Refused: the provider refused the session's first call (Status 0:
 	// it did not).
-	Refused ProviderWait
+	Refused plans.ProviderWait
 	// Capped: the gateway refused a model call of the session at a cap,
 	// and it left no report.
-	Capped *CapRefusal `json:",omitempty"`
+	Capped *plans.CapRefusal `json:",omitempty"`
 	// NotStarted: the session's pod never left Pending, and why.
 	NotStarted string `json:",omitempty"`
 }
@@ -118,7 +121,7 @@ func (s Stop) spend() bool {
 	if s.Kind == casekinds.CaseCheckinShare || s.Kind == casekinds.CaseFindingsRepeated {
 		return true
 	}
-	return s.Kind == casekinds.CaseCheckinFailed && (s.Facts["reason_kind"] == CheckCallCap || s.Facts["reason_kind"] == CheckTimeCap)
+	return s.Kind == casekinds.CaseCheckinFailed && (s.Facts["reason_kind"] == sessionfacts.CheckCallCap || s.Facts["reason_kind"] == sessionfacts.CheckTimeCap)
 }
 
 // callCapped says stop s is a failed check-in's cap's own ask (FactAtCap),
@@ -151,7 +154,7 @@ func (s Stop) screenStop() bool {
 
 // CheckinSpendAsk opens the question a check-in stopped at its spent
 // budget asks (checkinBlock in the runner).
-const CheckinSpendAsk = "check-in: " + CheckSpend + ": "
+const CheckinSpendAsk = "check-in: " + sessionfacts.CheckSpend + ": "
 
 // checkinCallCapStop is the reason a check-in gave no answer within its
 // calls.
@@ -600,7 +603,7 @@ func packCardLines(lines []string) (packed string, leftOut int) {
 
 // workStateLines is the work state a stop hands the human: each finding
 // and the last review's verdict as a "- " line, the newest kept.
-func workStateLines(findings []CheckFinding, review *Review) string {
+func workStateLines(findings []sessionfacts.CheckFinding, review *Review) string {
 	lines := make([]string, 0, len(findings)+1)
 	for _, f := range findings {
 		lines = append(lines, f.Text)
@@ -1379,7 +1382,7 @@ func (t *taskRun) approve(commit string, g GateResults, review Review, earlier [
 	}
 	whyHuman := card
 	autoMoved := false // the auto merge's update or turn moved the head: no human is asked
-	if len(card) == 0 || mechanicalSource(t.source) && g.Policy.MergeRule == policy.MergeAuto {
+	if len(card) == 0 || alerts.MechanicalSource(t.source) && g.Policy.MergeRule == policy.MergeAuto {
 		auto, met, unmet := AutoMerge(g, review, t.source)
 		if !auto {
 			whyHuman = slices.Concat(card, unmet)
@@ -1591,7 +1594,7 @@ func (t *taskRun) screen() (final, why string, findings []string) {
 // filer filed with no track: the task's end, or the switch of a card the
 // step puts on the plan track. A step that fails is recorded, and the card
 // runs direct.
-func (t *taskRun) decideTrack() (final, why string, toPlan *PlanSwitch) {
+func (t *taskRun) decideTrack() (final, why string, toPlan *plans.PlanSwitch) {
 	var res TrackResult
 	began := workflow.Now(t.ctx)
 	args := []any{t.taskID}
@@ -1615,12 +1618,12 @@ func (t *taskRun) decideTrack() (final, why string, toPlan *PlanSwitch) {
 // sizedRun is the answer of the sizing a run from before
 // versionTrackOnce replays.
 type sizedRun struct {
-	ToPlan *PlanSwitch
+	ToPlan *plans.PlanSwitch
 	Size   string
 }
 
 // size is the sizing step a run from before versionTrackOnce replays.
-func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwitch) {
+func (t *taskRun) size() (final, why string, findings []string, toPlan *plans.PlanSwitch) {
 	var res sizedRun
 	began := workflow.Now(t.ctx)
 	args := []any{t.taskID}
@@ -1800,9 +1803,9 @@ func (t *taskRun) judgeScreening(final, why string, answer []string) (string, st
 	if strings.HasPrefix(why, escalateFailed) {
 		return final, why, answer // no human decided
 	}
-	judged := VerdictNoise
+	judged := alerts.VerdictNoise
 	if final != "" {
-		judged = VerdictReal
+		judged = alerts.VerdictReal
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityJudgeScreening, t.taskID, judged).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("judge the screening", "task", t.taskID, "error", err)

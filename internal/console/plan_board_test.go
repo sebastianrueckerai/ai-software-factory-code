@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // withLinkshort adds the project linkshort, which follows process spec, to
@@ -75,13 +76,13 @@ func planTasks() []factoryd.BoardTask {
 
 // planRevision is a stored plan of three cards; factoryd's edges make the
 // links API depend on the foundation and the integration on both.
-func planRevision(task string, n int, sha string) factoryd.PlanRevision {
-	plan, _ := json.Marshal(factoryd.Plan{Summary: "Foundation first, then the API, then the acceptance tests.", Cards: []factoryd.PlanCard{
+func planRevision(task string, n int, sha string) plans.PlanRevision {
+	plan, _ := json.Marshal(plans.Plan{Summary: "Foundation first, then the API, then the acceptance tests.", Cards: []plans.PlanCard{
 		{Key: "integration", Role: "integration", Title: "Acceptance tests"},
 		{Key: "foundation", Role: "foundation", Title: "Foundation"},
 		{Key: "links-api", Role: "feature", Title: "Links API"},
 	}})
-	return factoryd.PlanRevision{TaskID: task, Revision: n, Plan: plan, SHA256: sha}
+	return plans.PlanRevision{TaskID: task, Revision: n, Plan: plan, SHA256: sha}
 }
 
 // failedCard is card #7 of plan t-plan, failed.

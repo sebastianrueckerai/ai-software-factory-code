@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // The template pass (roadmap 165) brings a template's later changes to the
@@ -235,7 +236,7 @@ func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64)
 	if err != nil {
 		return nil, "", err
 	}
-	if reason, _ := factoryd.LastStep(tl, "final")["reason"].(string); strings.Contains(reason, factoryd.RefusedToAgents) {
+	if reason, _ := alerts.LastStep(tl, "final")["reason"].(string); strings.Contains(reason, factoryd.RefusedToAgents) {
 		return &cards[0], "was refused as forbidden to agents, which a factory pull request is not", nil
 	}
 	if len(cards) > 1 {

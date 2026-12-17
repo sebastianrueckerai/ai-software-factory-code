@@ -44,7 +44,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -209,7 +211,7 @@ type runnerBase struct {
 	starting map[string]time.Time
 	// filed is what a running run's last planner step stored, by task:
 	// its answer, taken by the loop that ran the session
-	filed map[string]PlanResult
+	filed map[string]plans.PlanResult
 	// briefs counts each model writer's refused tries at a filing door:
 	// the planner's plan filing by its plan, an agent's escalate and its
 	// delegate by its card; a new session starts them anew
@@ -324,9 +326,6 @@ type sessionWorker struct {
 	deadline                             time.Time
 }
 
-// ErrNoLiveSession: the task has no session running in this factoryd.
-var ErrNoLiveSession = errors.New("the task has no running session")
-
 // ErrSessionStarting: the task's session is in its start check-in, which
 // decides whether its agent starts.
 var ErrSessionStarting = errors.New("the task's session is in its start check-in")
@@ -389,7 +388,7 @@ func (r *session) EscalateSession(ctx context.Context, taskID string, ask AgentA
 	r.liveMu.Unlock()
 	switch {
 	case !ok:
-		return ErrNoLiveSession
+		return sessionfacts.ErrNoLiveSession
 	case asked && ask.Kind == AskHold:
 		return nil
 	case asked:
@@ -409,7 +408,7 @@ func (r *session) EscalateSession(ctx context.Context, taskID string, ask AgentA
 	case ls.ch <- ask:
 		return nil
 	case <-ls.done:
-		return ErrNoLiveSession
+		return sessionfacts.ErrNoLiveSession
 	case <-ctx.Done():
 		if once != nil {
 			r.liveMu.Lock()
@@ -482,16 +481,16 @@ func (r *session) AdmitAsk(ctx context.Context, t kernel.Task, ask AgentAsk) (un
 // tool; takeFiled takes it, once: it is that session's answer, and a
 // filing no session takes (one an earlier session left) does not outlive
 // it.
-func (r *session) noteFiled(taskID string, res PlanResult) {
+func (r *session) noteFiled(taskID string, res plans.PlanResult) {
 	r.liveMu.Lock()
 	defer r.liveMu.Unlock()
 	if r.filed == nil {
-		r.filed = map[string]PlanResult{}
+		r.filed = map[string]plans.PlanResult{}
 	}
 	r.filed[taskID] = res
 }
 
-func (r *session) takeFiled(taskID string) (PlanResult, bool) {
+func (r *session) takeFiled(taskID string) (plans.PlanResult, bool) {
 	r.liveMu.Lock()
 	defer r.liveMu.Unlock()
 	res, ok := r.filed[taskID]
@@ -843,7 +842,7 @@ type sessionSpec struct {
 	// record is what a planner session is handed in its brief's fence in
 	// place of a parent's working state: the old cards' records, the work
 	// so far; nil for none
-	record *carryState
+	record *sessionfacts.CarryState
 	// proofs are the plan's opened proofs the brief push carries into the
 	// clone, each file the row's code: an integration or delta card's
 	// alone
@@ -869,18 +868,18 @@ type sessionOutcome struct {
 	// session left on the branch without its own end push, which its
 	// result keeps when the session died with no other
 	wip      string
-	trip     *Trip
-	decision *Decision
+	trip     *sessionfacts.Trip
+	decision *sessionfacts.Decision
 	digest   string
 	noResult string
-	start    *startFailure     // the session could not start
-	pending  *podPending       // its pod never left Pending: no session ran
-	model    string            // the model the session ended on
-	overHold *OverHoldCall     // the session's newest call booked beyond its hold
-	ran      time.Duration     // the session's agent time: from its pod running, past a start check-in, to its end
-	reads    []string          // the paths a report session read
-	checkIn  *CheckInOutcome   // the check-in that ran at the session's start
-	death    *kube.DeathRecord // how the pod ended: read when it ended without a result or on a stop factoryd did not send
+	start    *sessionfacts.StartFailure // the session could not start
+	pending  *podPending                // its pod never left Pending: no session ran
+	model    string                     // the model the session ended on
+	overHold *OverHoldCall              // the session's newest call booked beyond its hold
+	ran      time.Duration              // the session's agent time: from its pod running, past a start check-in, to its end
+	reads    []string                   // the paths a report session read
+	checkIn  *CheckInOutcome            // the check-in that ran at the session's start
+	death    *kube.DeathRecord          // how the pod ended: read when it ended without a result or on a stop factoryd did not send
 	// superseded: another attempt holds the session's row, so this one's
 	// cleanup left the pod, the namespace and the tokens alone
 	superseded bool
@@ -942,7 +941,7 @@ const (
 // to s.latest (sessionDeadline): the waits for a node and for the pod
 // spend none of it. A reattached session whose pod ran keeps its row's
 // deadline. out.ran is the agent time the session spent.
-func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s sessionSpec, left time.Duration, progress func(events int), workerStop <-chan struct{}, live *LiveSession) (out sessionOutcome, err error) {
+func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s sessionSpec, left time.Duration, progress func(events int), workerStop <-chan struct{}, live *sessionfacts.LiveSession) (out sessionOutcome, err error) {
 	if s.landed == nil {
 		s.landed = &wipTip{}
 	}
@@ -966,7 +965,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// spentAtStart is the card's enforced spend at the session's real
 	// start, nil where it could not be read
 	var spentAtStart *float64
-	var row LiveSession
+	var row sessionfacts.LiveSession
 	var deadline time.Time
 	// The pod must leave Pending before its log endpoint is useful; a first
 	// image pull can take minutes, but never past the session's window. A
@@ -995,7 +994,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		}
 		added, budget, now := s.added, s.budget, time.Now()
 		deadline = sessionDeadline(now, left, s.latest)
-		row = LiveSession{TaskID: t.ID, SessionID: s.id, Namespace: ns, Pod: podName,
+		row = sessionfacts.LiveSession{TaskID: t.ID, SessionID: s.id, Namespace: ns, Pod: podName,
 			MessageToken: s.messageToken, StartedAt: now, Deadline: deadline, SpentAtStart: spentAtStart, Owner: s.owner, Activity: s.activity,
 			TimeAdded: &added, BudgetEUR: &budget}
 		if err := r.store.PutLiveSession(ctx, row); err != nil {
@@ -1200,8 +1199,8 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	deathNow := func(live bool) kube.DeathRecord {
 		stopped := factoryStopped()
 		reported := out.result != nil && (!out.result.Stopped || stopped)
-		return r.deathOf(ctx, deathInput{ns: ns, pod: podName, uid: uid, node: node, boot: boot, started: started, ended: time.Now(),
-			stoppedByFactory: stopped, live: live, reported: reported, decided: podStopped.Load() != 0, lastCommand: r.scrub(digest.lastCommand())})
+		return r.deathOf(ctx, sessionfacts.DeathInput{Ns: ns, Pod: podName, Uid: uid, Node: node, Boot: boot, Started: started, Ended: time.Now(),
+			StoppedByFactory: stopped, Live: live, Reported: reported, Decided: podStopped.Load() != 0, LastCommand: r.scrub(digest.lastCommand())})
 	}
 	keepDeath := func(death kube.DeathRecord) {
 		out.death = &death
@@ -1353,7 +1352,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// halt is the stop without its wait: the stop written to the session's
 	// row, the trip abandoned and the pod deleted; false when the session
 	// is another attempt's
-	halt := func(trip *Trip) bool {
+	halt := func(trip *sessionfacts.Trip) bool {
 		// a stopping session takes no escalation: the gateway tells the
 		// agent it did not arrive
 		unregister()
@@ -1376,7 +1375,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// stop asks the worker to end (SIGTERM through the pod's deletion) and
 	// reads on until it has pushed its work in progress and reported, or
 	// its grace period is over.
-	stop := func(trip *Trip) {
+	stop := func(trip *sessionfacts.Trip) {
 		if !halt(trip) {
 			return
 		}
@@ -1395,7 +1394,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			landed := r.takeStopWork(sessCtx, t, s, ns, podName, workerStop, time.Unix(0, podStopped.Load()))
 			out.wip = cmp.Or(s.landed.get(), out.wip)
 			if landed.head != "" {
-				out.stopWork = fmt.Sprintf("%s %s at %s", stopTakenNote, TaskBranch(t), landed.head)
+				out.stopWork = fmt.Sprintf("%s %s at %s", stopTakenNote, sessionfacts.TaskBranch(t), landed.head)
 			} else if landed.unpushed != "" {
 				out.stopWork = stopUnpushed + landed.unpushed
 			}
@@ -1434,21 +1433,21 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		return errWorkerStop
 	}
 	// onTrip returns true when the session ends, with the session's error.
-	var onTrip func(trip *Trip) (bool, error)
-	onTrip = func(trip *Trip) (end bool, err error) {
+	var onTrip func(trip *sessionfacts.Trip) (bool, error)
+	onTrip = func(trip *sessionfacts.Trip) (end bool, err error) {
 		// an attempt another one took the session from does nothing more
 		if !r.holds(ctx, t.ID, s.owner) {
 			out.superseded = true
 			return true, errSuperseded
 		}
-		if trip.Kind == TripWallClock {
+		if trip.Kind == sessionfacts.TripWallClock {
 			stop(trip)
 			if out.superseded {
 				return true, errSuperseded
 			}
 			return true, ctx.Err()
 		}
-		if trip.Kind == TripNoProgress {
+		if trip.Kind == sessionfacts.TripNoProgress {
 			// a session the platform ended makes no progress: it ends at
 			// once, with no check-in, and without the stop's wait for a log
 			// a lost node may never close
@@ -1465,7 +1464,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		// it: the answer stands, and the ask is the next trip of a session
 		// that runs on. A later ask replaces it; a stopping session drops it.
 		var held *AgentAsk
-		defer func(judged TripKind) {
+		defer func(judged sessionfacts.TripKind) {
 			switch {
 			case held == nil:
 			case end:
@@ -1478,15 +1477,15 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		// it, and factoryd stopping cuts it, its answer unread
 		callCtx, cancel := context.WithDeadline(ctx, deadline)
 		defer cancel()
-		var d Decision
+		var d sessionfacts.Decision
 		var ck *CheckInOutcome
 		var ride bool
 		// the agent was told "escalated" once the session took it: its
 		// escalation during the conversation wins over whatever the
 		// check-in answers, and cuts the conversation
 		var esc *AgentAsk
-		if trip.decided != nil {
-			d = *trip.decided
+		if trip.Decided != nil {
+			d = *trip.Decided
 		} else {
 			// the session's work in progress ships before the check-in's
 			// conversation opens: one interim push under factoryd's own
@@ -1511,7 +1510,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				commitPush.tried = commitPush.head
 				commitPush.retry.Store(false)
 			}
-			if trip.Kind == TripSize && wip.head != "" {
+			if trip.Kind == sessionfacts.TripSize && wip.head != "" {
 				trip.Detail += ", and the work is pushed as the branch's work in progress"
 				if text := wip.parts.text(); text != "" {
 					trip.Detail += ", " + text
@@ -1574,13 +1573,13 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			log.Printf("task %s: the agent escalated during the check-in for %s", t.ID, trip.Kind)
 			sup.tripped = nil
 			trip = sup.AgentAsk(*esc)
-			d = *trip.decided
+			d = *trip.Decided
 			ck, ride = nil, false
 		}
 		// the judge says whether the session is stuck, code picks the model:
 		// a stuck trip's handover is the stuck rule's climb
-		if trip.Stuck != "" && ride && ck != nil && ck.Decision == CheckHandover {
-			d, ride = Decision{Action: ActionRetryStronger, Reason: cmp.Or(ck.Handover, trip.Stuck), Guidance: ck.Handover, Judged: true}, false
+		if trip.Stuck != "" && ride && ck != nil && ck.Decision == sessionfacts.CheckHandover {
+			d, ride = sessionfacts.Decision{Action: sessionfacts.ActionRetryStronger, Reason: cmp.Or(ck.Handover, trip.Stuck), Guidance: ck.Handover, Judged: true}, false
 		}
 		if !r.holds(ctx, t.ID, s.owner) {
 			out.superseded = true
@@ -1598,12 +1597,12 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		switch {
 		case !time.Now().Before(deadline):
 			ck, ride = nil, false
-			stop(&Trip{Kind: TripWallClock, Findings: trip.Findings, Detail: "the task's wall-clock cap is reached"})
+			stop(&sessionfacts.Trip{Kind: sessionfacts.TripWallClock, Findings: trip.Findings, Detail: "the task's wall-clock cap is reached"})
 			note = "Superseded: the task's wall-clock cap was reached during the check-in."
 		case ride:
 			rode = true
 			stop(trip)
-		case d.Action == ActionContinue:
+		case d.Action == sessionfacts.ActionContinue:
 			sup.Resume(time.Now())
 			r.commentDecision(ctx, t, s, trip, d, out.digest, "")
 			if note := keepOn(trip.Kind, d.Reason); note != "" {
@@ -1617,7 +1616,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				}
 			}
 			return false, nil
-		case d.Action == ActionRetryStronger && r.canClimb(s):
+		case d.Action == sessionfacts.ActionRetryStronger && r.canClimb(s):
 			// the climb in place (roadmap 222, item 5): the session goes on
 			// on the stronger model; a switch that fails ends it as before
 			if err := r.switchModel(ctx, t, &s, ns, podName, sup, trip, d); err == nil {
@@ -1630,7 +1629,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				stop(trip)
 				note = fmt.Sprintf("The switch to the stronger model failed (%v): the session stopped, and the next one starts on it.", err)
 			}
-		case d.Action == ActionMessage:
+		case d.Action == sessionfacts.ActionMessage:
 			err := r.message(ctx, t, s, ns, podName, d.Guidance)
 			if err == nil || errors.Is(err, harness.ErrNotRunning) {
 				sup.Messaged(time.Now())
@@ -1638,13 +1637,13 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				messages = append(messages, d.Guidance)
 				return false, nil
 			}
-			out.decision = &Decision{Action: ActionRedirect, Guidance: d.Guidance}
+			out.decision = &sessionfacts.Decision{Action: sessionfacts.ActionRedirect, Guidance: d.Guidance}
 			stop(trip)
 			note = fmt.Sprintf("The message could not be delivered (%v): the session stopped, and the next one starts with the guidance.", err)
 		default:
 			out.decision = &d
 			stop(trip)
-			if d.Action == ActionRetryStronger {
+			if d.Action == sessionfacts.ActionRetryStronger {
 				note = fmt.Sprintf("The session stopped on %s: %s. The next session resumes on the stronger model from the work in progress.", trip.Kind, cmp.Or(trip.Stuck, d.Reason))
 			}
 		}
@@ -1664,7 +1663,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		}
 		// the agent's own escalation reaches the issue through Escalate, and
 		// a riding outcome's is the workflow's to deliver
-		if note != "" || (trip.decided == nil && !rode) {
+		if note != "" || (trip.Decided == nil && !rode) {
 			r.commentDecision(ctx, t, s, trip, d, out.digest, note)
 		}
 		return true, ctx.Err()
@@ -1847,14 +1846,14 @@ func judgedAsk(kind string) bool { return kind == AskCut || kind == AskClose }
 // keepOn is the agent's answer when the check-in judges its cut or its
 // close and lets the session go on: the check-in's reason, and what to do.
 // It is "" for every other trip.
-func keepOn(kind TripKind, reason string) string {
+func keepOn(kind sessionfacts.TripKind, reason string) string {
 	if reason = strings.TrimSuffix(strings.TrimSpace(reason), "."); reason != "" {
 		reason = ": " + reason
 	}
 	switch kind {
-	case TripAgentCut:
+	case sessionfacts.TripAgentCut:
 		return "The check-in keeps this card whole" + reason + ". Finish it as one card."
-	case TripAgentClose:
+	case sessionfacts.TripAgentClose:
 		return "The check-in keeps this card open" + reason + ". Make the change the card asks for."
 	}
 	return ""
@@ -1880,10 +1879,10 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 	callTask, eurLeft, err := r.checkinMoney(ctx, t)
 	if err != nil {
 		log.Printf("task %s: the check-in's chat task: %s", t.ID, r.scrub(err.Error()))
-		rec := &CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.parent, Moment: ask.Moment,
-			Decision: CheckHandover, Reason: CheckinRefusedReason + r.scrub(err.Error())}
+		rec := &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.parent, Moment: ask.Moment,
+			Decision: sessionfacts.CheckHandover, Reason: CheckinRefusedReason + r.scrub(err.Error())}
 		brief("")
-		return &CheckInOutcome{Decision: CheckHandover, Record: rec}, false
+		return &CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}, false
 	}
 	if alias := r.callModel(t, policy.PurposeCheckin); alias != "" {
 		lines := -1
@@ -1918,7 +1917,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 		if out.Record != nil {
 			out.Record.Session = s.id
 		}
-		if out.Decision == CheckHandover {
+		if out.Decision == sessionfacts.CheckHandover {
 			brief(out.Handover)
 			return &out, false
 		}
@@ -1967,12 +1966,12 @@ func startCheckinTime(limits policy.Limits, deadline time.Time) time.Duration {
 // its row (cardNow): the spend, the line bound and the session cap with
 // an extend's raises, the agent time of the earlier sessions plus this
 // one's. A report session has no card bound and no session count: nil.
-func (r *session) pace(ctx context.Context, t kernel.Task, s sessionSpec, lines int, started, deadline time.Time) *Pace {
+func (r *session) pace(ctx context.Context, t kernel.Task, s sessionSpec, lines int, started, deadline time.Time) *sessionfacts.Pace {
 	if s.report {
 		return nil
 	}
 	t, s = r.cardNow(ctx, t, s)
-	return &Pace{Lines: lines, BoundLines: EffectiveLineBound(s.policy, t.Usage), SpentEUR: t.EnforcedSpent(), BudgetEUR: t.BudgetEUR,
+	return &sessionfacts.Pace{Lines: lines, BoundLines: EffectiveLineBound(s.policy, t.Usage), SpentEUR: t.EnforcedSpent(), BudgetEUR: t.BudgetEUR,
 		ReserveEUR: s.policy.Limits.GateReserve(), SpentMinutes: int((t.Usage.AgentTime + time.Since(started)).Minutes()), LeftMinutes: int(time.Until(deadline).Minutes()),
 		Attempt: s.attempt, Sessions: s.sessions}
 }
@@ -2029,7 +2028,7 @@ func (r *session) judged(ctx context.Context, t kernel.Task, s sessionSpec, ask 
 // the holds (Task.Left), less the reserve (ReserveEUR, the review's and the
 // audit's), through policy.SessionHeadroom and clamped at 0, as the pace's
 // left reads it. The gates' supervisor passes no reserve.
-func (r *session) costState(ctx context.Context, t kernel.Task, reserve float64) *CostState {
+func (r *session) costState(ctx context.Context, t kernel.Task, reserve float64) *sessionfacts.CostState {
 	if fresh, ok, err := r.store.Task(ctx, t.ID); err == nil && ok {
 		t = fresh
 	}
@@ -2038,7 +2037,7 @@ func (r *session) costState(ctx context.Context, t kernel.Task, reserve float64)
 		log.Printf("task %s: read the call totals: %v", t.ID, err)
 		return nil
 	}
-	return &CostState{BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR, HeldEUR: t.HeldEUR, RemainingEUR: math.Round(max(policy.SessionHeadroom(t.Left(), reserve), 0)*100) / 100, ReserveEUR: reserve,
+	return &sessionfacts.CostState{BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR, HeldEUR: t.HeldEUR, RemainingEUR: math.Round(max(policy.SessionHeadroom(t.Left(), reserve), 0)*100) / 100, ReserveEUR: reserve,
 		Calls: totals.Calls, PromptTokens: totals.PromptTokens, CachedTokens: totals.CachedTokens, OutputTokens: totals.OutputTokens,
 		State: t.Status}
 }
@@ -2060,7 +2059,7 @@ func (r *session) holds(ctx context.Context, taskID, owner string) bool {
 // card's diff has the direct track's line bound. A report and a planner
 // session write no card's code.
 func sizeBounded(t kernel.Task, s sessionSpec) bool {
-	return !s.report && !s.planner && t.Kind == "agent" && !IsUnbound(t)
+	return !s.report && !s.planner && t.Kind == "agent" && !plans.IsUnbound(t)
 }
 
 // cuttable: the planner can cut the rest of the session's card into
@@ -2085,13 +2084,13 @@ func closeOffered(s sessionSpec) bool {
 // ask's facts name it. d is the action for the trip switch; ck the
 // conversation's outcome with its record (nil only under no alias); ride
 // says the outcome stops the session and rides SessionResult.CheckIn.
-func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, rec *SessionRecorder, trip *Trip, messages []string, workerStop <-chan struct{}, deadline time.Time, lines int, started time.Time, wip wipOutcome) (d Decision, ck *CheckInOutcome, ride bool) {
+func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, rec *SessionRecorder, trip *sessionfacts.Trip, messages []string, workerStop <-chan struct{}, deadline time.Time, lines int, started time.Time, wip wipOutcome) (d sessionfacts.Decision, ck *CheckInOutcome, ride bool) {
 	limits := s.policy.Limits
 	// a handover's next session runs on the stronger rung, or on the
 	// session_model of a plan or report class, which this session runs on
-	climbs := r.cfg.Models.Stronger != "" && s.model != SessionModel(s.policy, t, r.cfg.Models.Stronger)
-	ask := CheckInAsk{Moment: CheckInSession, ParentSession: s.id,
-		Trip: &TripReport{Detector: trip.Kind, Detail: trip.Detail, Stuck: trip.Stuck, Climbs: climbs}, Messages: messages, Gates: s.lastGates,
+	climbs := r.cfg.Models.Stronger != "" && s.model != sessionfacts.SessionModel(s.policy, t, r.cfg.Models.Stronger)
+	ask := CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: s.id,
+		Trip: &sessionfacts.TripReport{Detector: trip.Kind, Detail: trip.Detail, Stuck: trip.Stuck, Climbs: climbs}, Messages: messages, Gates: s.lastGates,
 		Replan: cuttable(t, s), Close: closeOffered(s) && s.landed.get() == "" && wip.head == "" && wip.unpushed == ""}
 	if r.callModel(t, policy.PurposeCheckin) == "" {
 		d := unjudged(trip, "no model under the check-in's purpose")
@@ -2102,9 +2101,9 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	if err != nil {
 		log.Printf("task %s: the check-in's chat task: %s", t.ID, r.scrub(err.Error()))
 		reason := CheckinRefusedReason + r.scrub(err.Error())
-		return unjudged(trip, reason), &CheckInOutcome{Decision: CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
-			Record: &CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: CheckInSession,
-				Decision: CheckHandover, Reason: reason}}, false
+		return unjudged(trip, reason), &CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
+			Record: &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: sessionfacts.CheckInSession,
+				Decision: sessionfacts.CheckHandover, Reason: reason}}, false
 	}
 	alias := r.callModel(t, policy.PurposeCheckin)
 	if alias == "" {
@@ -2117,9 +2116,9 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	if err != nil {
 		log.Printf("task %s: the check-in's pull request facts: %s", t.ID, r.scrub(err.Error()))
 		reason := CheckinRefusedReason + r.scrub(err.Error())
-		return unjudged(trip, reason), &CheckInOutcome{Decision: CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
-			Record: &CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: CheckInSession,
-				Decision: CheckHandover, Reason: reason}}, false
+		return unjudged(trip, reason), &CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
+			Record: &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: sessionfacts.CheckInSession,
+				Decision: sessionfacts.CheckHandover, Reason: reason}}, false
 	}
 	ask.PR = pr
 	tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, head: cmp.Or(wip.head, s.startRef), ask: &ask, parent: tr}
@@ -2136,29 +2135,29 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 		// message folded into continue: a guidance the answer carries is
 		// the exact instruction the agent takes next
 		if strings.TrimSpace(out.Guidance) != "" {
-			return Decision{Action: ActionMessage, Guidance: out.Guidance, Reason: out.Reason}, &out, false
+			return sessionfacts.Decision{Action: sessionfacts.ActionMessage, Guidance: out.Guidance, Reason: out.Reason}, &out, false
 		}
-		return Decision{Action: ActionContinue, Reason: out.Reason}, &out, false
+		return sessionfacts.Decision{Action: sessionfacts.ActionContinue, Reason: out.Reason}, &out, false
 	case CheckReplan:
-		return Decision{Action: ActionReplan, Reason: out.Reason, Guidance: out.Guidance}, &out, false
+		return sessionfacts.Decision{Action: sessionfacts.ActionReplan, Reason: out.Reason, Guidance: out.Guidance}, &out, false
 	case ActClose:
-		return Decision{Action: ActionClose, Reason: out.Reason}, &out, false
-	case CheckHandover:
+		return sessionfacts.Decision{Action: sessionfacts.ActionClose, Reason: out.Reason}, &out, false
+	case sessionfacts.CheckHandover:
 		if out.Handover == "" && len(out.Verdicts) == 0 {
 			// the refusal shape: the round runs as if no check-in existed
 			return unjudged(trip, out.Reason), &out, false
 		}
 	}
-	return Decision{Action: ActionEscalate, Reason: cmp.Or(out.Handover, out.Reason)}, &out, true
+	return sessionfacts.Decision{Action: sessionfacts.ActionEscalate, Reason: cmp.Or(out.Handover, out.Reason)}, &out, true
 }
 
 // unjudged is a trip's decision when the check-in gives no answer: the
 // session runs on, but a stuck trip takes the stuck rule's climb.
-func unjudged(trip *Trip, reason string) Decision {
+func unjudged(trip *sessionfacts.Trip, reason string) sessionfacts.Decision {
 	if trip.Stuck != "" {
-		return Decision{Action: ActionRetryStronger, Reason: trip.Stuck}
+		return sessionfacts.Decision{Action: sessionfacts.ActionRetryStronger, Reason: trip.Stuck}
 	}
-	return Decision{Action: ActionContinue, Reason: reason}
+	return sessionfacts.Decision{Action: sessionfacts.ActionContinue, Reason: reason}
 }
 
 // checkinMoney is the task the moment's model calls book on and the money
@@ -2189,7 +2188,7 @@ func (r *session) sessionDigest(ctx context.Context, t kernel.Task, s sessionSpe
 // the parent's working state when carry holds one, the opened proofs the
 // worker writes into the clone and the issue's images. The worker holds
 // its conversation's start for it.
-func (r *session) pushBrief(ctx context.Context, workerStop <-chan struct{}, taskID, ns, pod, token, handover, digest string, carry *carryState, proofs []harness.ProofFile, images []harness.IssueImage) {
+func (r *session) pushBrief(ctx context.Context, workerStop <-chan struct{}, taskID, ns, pod, token, handover, digest string, carry *sessionfacts.CarryState, proofs []harness.ProofFile, images []harness.IssueImage) {
 	push := harness.BriefPush{Handover: handover, Digest: digest, Proofs: proofs, Images: images}
 	if carry != nil {
 		push.Prior, push.Files = &carry.Prior, carry.Files
@@ -2557,7 +2556,7 @@ func (r *session) canClimb(s sessionSpec) bool {
 // the worker as the supervisor's guidance: the session's own step takes a
 // typed brief, and the worker refuses plain text under it. The session's
 // record and the events table keep the switch.
-func (r *session) switchModel(ctx context.Context, t kernel.Task, s *sessionSpec, ns, pod string, sup *Supervisor, trip *Trip, d Decision) error {
+func (r *session) switchModel(ctx context.Context, t kernel.Task, s *sessionSpec, ns, pod string, sup *Supervisor, trip *sessionfacts.Trip, d sessionfacts.Decision) error {
 	from, to := s.model, r.cfg.Models.Stronger
 	if err := r.store.SetTaskModelAlias(ctx, t.ID, policy.AliasOf(to)); err != nil {
 		return err
@@ -2629,8 +2628,8 @@ func (r *runnerBase) callModel(t kernel.Task, purpose string) string {
 // the timeline and, for a detector's trip, an alert the decision judged.
 // The timeline step is the runner's only when the outcome does not ride —
 // a riding outcome's step is the workflow's.
-func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSpec, recorder *SessionRecorder, trip *Trip, d Decision, ck *CheckInOutcome, ride bool, digest string) {
-	refused := ck != nil && ck.Decision == CheckHandover && ck.Handover == "" && len(ck.Verdicts) == 0
+func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSpec, recorder *SessionRecorder, trip *sessionfacts.Trip, d sessionfacts.Decision, ck *CheckInOutcome, ride bool, digest string) {
+	refused := ck != nil && ck.Decision == sessionfacts.CheckHandover && ck.Handover == "" && len(ck.Verdicts) == 0
 	called := ck != nil && !refused
 	decision := string(d.Action)
 	if called {
@@ -2646,14 +2645,14 @@ func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSp
 	if _, err := recorder.Record(ctx, harness.Event{Time: time.Now(), Kind: harness.EventSupervisor, Detail: detail}); err != nil {
 		log.Printf("task %s: record check-in decision: %v", t.ID, err)
 	}
-	if !ride && (ck != nil || trip.decided != nil) {
+	if !ride && (ck != nil || trip.Decided != nil) {
 		detail["session"] = s.id
 		r.record(ctx, t.ID, "checkin", detail)
 	}
-	if trip.Kind == TripAgentEscalation || trip.Kind == TripAgentInfoRequest || trip.Kind == TripAgentToolRequest || trip.Kind == TripAgentCut || trip.Kind == TripAgentClose || trip.Kind == TripCheckIn || trip.Kind == TripReplan || trip.Kind == TripHold {
+	if trip.Kind == sessionfacts.TripAgentEscalation || trip.Kind == sessionfacts.TripAgentInfoRequest || trip.Kind == sessionfacts.TripAgentToolRequest || trip.Kind == sessionfacts.TripAgentCut || trip.Kind == sessionfacts.TripAgentClose || trip.Kind == sessionfacts.TripCheckIn || trip.Kind == sessionfacts.TripReplan || trip.Kind == sessionfacts.TripHold {
 		return // the agent's ask (its case is its record; an information request has its alert), a person's replan, a human's hold, or no detector
 	}
-	a := Alert{Kind: AlertSupervisorTrip, Source: string(trip.Kind), TaskID: t.ID, Verdict: tripVerdict(d.Action), ResolvedBy: "checkin",
+	a := alerts.Alert{Kind: alerts.AlertSupervisorTrip, Source: string(trip.Kind), TaskID: t.ID, Verdict: alerts.TripVerdict(d.Action), ResolvedBy: "checkin",
 		Detail: map[string]any{"session": s.id, "action": string(d.Action), "diagnosis": cmp.Or(d.Reason, d.Guidance), "trip": trip.Detail, "called": called}}
 	if _, err := r.store.InsertAlert(ctx, a); err != nil {
 		log.Printf("task %s: record the check-in trip alert: %v", t.ID, err)
@@ -2663,7 +2662,7 @@ func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSp
 // commentDecision puts a decision on the issue, with a note when the
 // session's end superseded it. An escalation is commented too: a session
 // that pushed during the call ends pushed, and then no Escalate follows.
-func (r *session) commentDecision(ctx context.Context, t kernel.Task, s sessionSpec, trip *Trip, d Decision, digest, note string) {
+func (r *session) commentDecision(ctx context.Context, t kernel.Task, s sessionSpec, trip *sessionfacts.Trip, d sessionfacts.Decision, digest, note string) {
 	if t.IssueNumber == 0 {
 		return
 	}
@@ -2688,7 +2687,7 @@ func (r *session) commentDecision(ctx context.Context, t kernel.Task, s sessionS
 }
 
 // abandon snapshots the trip so the next session continues from it.
-func (r *session) abandon(recorder *SessionRecorder, trip *Trip) *Trip {
+func (r *session) abandon(recorder *SessionRecorder, trip *sessionfacts.Trip) *sessionfacts.Trip {
 	restart, _ := json.Marshal(map[string]string{"resume": "findings", "trip": string(trip.Kind)})
 	if err := recorder.Snapshot(context.Background(), trip.Findings, restart); err != nil {
 		log.Printf("snapshot trip: %v", err)
@@ -2698,7 +2697,7 @@ func (r *session) abandon(recorder *SessionRecorder, trip *Trip) *Trip {
 
 // awaitPodStart waits for the pod to leave Pending and returns the pod as
 // it read it then. A container waiting on a cause no wait removes ends it
-// with a *startFailure: at once, or, for a configuration error, once the
+// with a *sessionfacts.StartFailure: at once, or, for a configuration error, once the
 // same container has waited with it for configErrorGrace, since the kubelet's
 // view of a secret written just before the pod can lag. factoryd stopping
 // ends it with errWorkerStop (the retry creates the pod anew); a timeout is
@@ -2721,7 +2720,7 @@ func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout
 		}
 		for _, c := range d.Containers {
 			step := startStep(c)
-			if step == stepContainerConfig {
+			if step == sessionfacts.StepContainerConfig {
 				since, seen := configSince[c.Name]
 				if !seen {
 					configSince[c.Name] = now
@@ -2733,7 +2732,7 @@ func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout
 				delete(configSince, c.Name)
 			}
 			if step != "" {
-				return kube.PodDiagnosis{}, &startFailure{step: step, text: "start failed: " + step + ": " + c.Waiting()}
+				return kube.PodDiagnosis{}, &sessionfacts.StartFailure{Step: step, Text: "start failed: " + step + ": " + c.Waiting()}
 			}
 		}
 		select {
@@ -2814,16 +2813,12 @@ func exitedHow(plain string, d kube.PodDiagnosis) string {
 	return ""
 }
 
-// The start steps a pod can fail at for good; stepImagePin a gate's
-// sandbox whose card's image has no pin in force, stepBudget a session
+// The start steps a pod can fail at for good; StepImagePin a gate's
+// sandbox whose card's image has no pin in force, StepBudget a session
 // the card's own money cannot open, stepProofs a proofs worker that ran
 // no entry, which its closing line says as "proofs mode: <why>".
 const (
-	StepImagePull       = "image pull"
-	stepContainerConfig = "container config"
-	stepImagePin        = "image pin"
-	stepBudget          = "budget"
-	stepProofs          = "proofs mode"
+	stepProofs = "proofs mode"
 )
 
 // startStep is the step container c waits at when no wait gets it past:
@@ -2838,28 +2833,19 @@ func startStep(c kube.ContainerState) string {
 	}
 	switch c.Reason {
 	case "InvalidImageName":
-		return StepImagePull
+		return sessionfacts.StepImagePull
 	case "ErrImagePull", "ImagePullBackOff":
 		if strings.Contains(c.Message, "code = NotFound") || strings.Contains(c.Message, "manifest unknown") {
-			return StepImagePull
+			return sessionfacts.StepImagePull
 		}
 	case "CreateContainerConfigError":
-		return stepContainerConfig
+		return sessionfacts.StepContainerConfig
 	}
 	return ""
 }
 
-// startFailure is a session that cannot start: the start step that
-// failed, the pod's or the worker's, and its text, "start failed: <step>:
-// <cause>".
-type startFailure struct {
-	step, text string
-}
-
-func (f *startFailure) Error() string { return f.text }
-
 // workerStartFailure is the start failure a worker's result reports: a
-// *startFailure, or, for a fault a later start may not meet (Transient),
+// *sessionfacts.StartFailure, or, for a fault a later start may not meet (Transient),
 // a plain error the activity's retry answers, as any other transient
 // start fault; nil when its start did not fail.
 func workerStartFailure(res harness.Result) error {
@@ -2869,53 +2855,7 @@ func workerStartFailure(res harness.Result) error {
 	case res.Transient:
 		return errors.New(res.Summary)
 	}
-	return &startFailure{step: res.Step, text: res.Summary}
-}
-
-// startRefused opens the escalation of a session that cannot start.
-const startRefused = "the sandbox cannot start at "
-
-// The ways on a start failure's escalation.
-const (
-	ThenAnswer   = "then answer to start a session again, or close the card"
-	thenRepro    = "then answer to run the reproduction again, or close the card"
-	thenCriteria = "then answer to run the criteria gate again, or close the card"
-)
-
-// escalation is the failure's escalation reason, then the way on: its
-// first line is the card's question row (escalationQuestion), with the
-// action. The budget's is the floor's refusal, which names its own way on.
-func (f *startFailure) escalation(then string) string {
-	if f.step == stepBudget {
-		return f.text
-	}
-	return StartRefusedReason(f.step, then, f.text)
-}
-
-// caseKind is the kind of the case the failure's escalation opens: the
-// budget's floor, else other.
-func (f *startFailure) caseKind() casekinds.CaseKind {
-	if f.step == stepBudget {
-		return casekinds.CaseBudgetFloor
-	}
-	return casekinds.CaseOther
-}
-
-// StartRefusedReason is the escalation of a session that cannot start at
-// step: what fixes it, then the way on, then the failure's text.
-func StartRefusedReason(step, then, text string) string {
-	act := "fix the cause below"
-	switch step {
-	case StepImagePull:
-		act = "push the worker image or correct its reference"
-	case stepContainerConfig:
-		act = "correct the sandbox pod's configuration"
-	case worker.StepEgressProbe:
-		act = "check the task namespace's " + workerEgress + " policy, or the pod's uid, against the probe named below"
-	case stepImagePin:
-		act = "see that " + ImagesPath + " on main declares the image and that its build lands, so the factory pins it"
-	}
-	return fmt.Sprintf("%s%s, and no session can fix it: %s, %s.\n%s", startRefused, step, act, then, text)
+	return &sessionfacts.StartFailure{Step: res.Step, Text: res.Summary}
 }
 
 // setupNamespace builds the session's sandbox on t's image (taskImage),
@@ -2941,7 +2881,7 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 	}
 	if canary, ok := r.reachesCanary(egress); ok {
 		return "", nil, TerminalError("image %s (%s) reaches %s, the egress canary, so every sandbox on it fails its egress probe: "+
-			"drop the name from the image's egress in %s, or move EGRESS_CANARY", cmp.Or(t.Image, "default"), image, canary, ImagesPath)
+			"drop the name from the image's egress in %s, or move EGRESS_CANARY", cmp.Or(t.Image, "default"), image, canary, sessionfacts.ImagesPath)
 	}
 	if err := r.store.SetTaskImage(ctx, t.ID, image, egress); err != nil {
 		return "", nil, fmt.Errorf("record the image: %w", err)
@@ -2997,7 +2937,7 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 			if err != nil {
 				return fmt.Errorf("read leases: %w", err)
 			}
-			return r.kube.ApplyCiliumNetworkPolicy(ctx, ns, workerEgress, r.workerEgressSpec(egress, leased[t.ID]))
+			return r.kube.ApplyCiliumNetworkPolicy(ctx, ns, sessionfacts.WorkerEgress, r.workerEgressSpec(egress, leased[t.ID]))
 		}},
 		{"git token secret", func() error {
 			return r.kube.CreateSecret(ctx, ns, "task-git", "", map[string]string{"REPO_TOKEN": base.Secret})
@@ -3034,10 +2974,6 @@ func (e ErrImageNotPinned) Error() string {
 	return fmt.Sprintf("image %s of project %s has no pin in force: no sandbox runs on it until the factory pins it", e.Image, e.Project)
 }
 
-// errImageNotPinned is ErrImageNotPinned's activity error type: no retry
-// pins the image.
-const errImageNotPinned = "image_not_pinned"
-
 // TaskImage is the image t's sandbox runs on, ref@sha256:..., and what it
 // holds: t's image, else default, as the policy version in force pins it
 // for t's project and the images key signed it. An unpinned default is
@@ -3066,7 +3002,7 @@ func (r *session) TaskImage(ctx context.Context, t kernel.Task) (string, *imageg
 		return r.cfg.WorkerImage, nil, nil
 	}
 	e := ErrImageNotPinned{Project: project, Image: name}
-	return "", nil, temporal.NewNonRetryableApplicationError(e.Error(), errImageNotPinned, e)
+	return "", nil, temporal.NewNonRetryableApplicationError(e.Error(), sessionfacts.ErrImageNotPinned, e)
 }
 
 // freshNamespace creates the task namespace, deleting a leftover one first:
@@ -3158,9 +3094,6 @@ func (r *session) forgetNamespace(ctx context.Context, taskID string) {
 func (r *session) agentNamespace(taskID string) string {
 	return r.cfg.AgentNamespacePrefix + taskID
 }
-
-// TaskBranch is task t's branch on the bot's fork.
-func TaskBranch(t kernel.Task) string { return "factory/" + t.ID }
 
 func (r *session) repoURL(repo kernel.Repo) string { return CloneURL(r.cfg.GitBaseURL, repo) }
 
@@ -3260,7 +3193,7 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		{"name": "SESSION_ID", "value": s.id},
 		{"name": "REPOSITORY", "value": t.Repository},
 		{"name": "REPO_SHA", "value": s.startRef},
-		{"name": "BRANCH", "value": TaskBranch(t)},
+		{"name": "BRANCH", "value": sessionfacts.TaskBranch(t)},
 		{"name": "TOKEN_FILE", "value": "/var/run/secrets/tokens/gateway"},
 		{"name": "MODEL", "value": s.model},
 		{"name": "STRONGER_MODEL", "value": r.cfg.Models.Stronger},
@@ -3287,7 +3220,7 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		{"name": "MODE", "value": "clone"},
 		{"name": "REPO_URL", "value": r.repoURL(s.repo)},
 		{"name": "REPO_SHA", "value": s.startRef},
-		{"name": "BRANCH", "value": TaskBranch(t)},
+		{"name": "BRANCH", "value": sessionfacts.TaskBranch(t)},
 		{"name": "REPO_TOKEN", "valueFrom": map[string]any{
 			"secretKeyRef": map[string]any{"name": "task-git", "key": "REPO_TOKEN"}}},
 	}
@@ -3656,8 +3589,6 @@ func (r *session) workerEgressSpec(registries, leased []string) map[string]any {
 	return spec
 }
 
-const workerEgress = "worker-egress"
-
 // sandboxNames are the names the sandbox's DNS allowlist answers: the
 // gateway's, Forgejo's, the module proxy's, registries and the
 // collector's.
@@ -3729,7 +3660,7 @@ func (r *session) AdmitLeases(ctx context.Context) error {
 			egress = t.ImageEgress
 		}
 		want := r.workerEgressSpec(egress, leased[id])
-		have, err := r.kube.CiliumNetworkPolicySpec(ctx, ns, workerEgress)
+		have, err := r.kube.CiliumNetworkPolicySpec(ctx, ns, sessionfacts.WorkerEgress)
 		if errors.Is(err, kube.ErrForbidden) {
 			// no RoleBinding yet or any more: setupNamespace applies the
 			// policy itself, and a torn-down namespace needs none
@@ -3747,7 +3678,7 @@ func (r *session) AdmitLeases(ctx context.Context) error {
 		if same {
 			continue
 		}
-		err = r.kube.ApplyCiliumNetworkPolicy(ctx, ns, workerEgress, want)
+		err = r.kube.ApplyCiliumNetworkPolicy(ctx, ns, sessionfacts.WorkerEgress, want)
 		switch {
 		case errors.Is(err, kernel.ErrNotFound): // the namespace went meanwhile
 		case err != nil:
@@ -3874,7 +3805,7 @@ func (r *session) takeRaise(ctx context.Context, t kernel.Task, s sessionSpec, w
 // a raise the session took and the warning it is due; a line the pod did
 // not take stays due, and only its first failure is recorded on the
 // timeline. Then the spend check.
-func (r *session) watchLimits(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, w *limitWatch, sup *Supervisor, cur kernel.Task) *Trip {
+func (r *session) watchLimits(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, w *limitWatch, sup *Supervisor, cur kernel.Task) *sessionfacts.Trip {
 	for _, wn := range w.due(cur.EnforcedSpent(), cur.BudgetEUR, time.Now()) {
 		p, err := prompts.Build("limit-note", wn.text)
 		if err == nil {

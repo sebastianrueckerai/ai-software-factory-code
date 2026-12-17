@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -49,7 +50,7 @@ func TestAnEscalatedOrUnansweredGateAsksAHuman(t *testing.T) {
 	}{
 		{"escalate", func(h *rig) {
 			var offered []string
-			supervisorAnswers(h, &offered, factoryd.GateDecision{Action: factoryd.ActionEscalate,
+			supervisorAnswers(h, &offered, factoryd.GateDecision{Action: sessionfacts.ActionEscalate,
 				Diagnosis: "the worker pod waits for an image", Recommendation: "check the pull secret"})
 		}, "The gate supervisor stopped WaitChecks (attempt 1) past its bound of 30s: the worker pod waits for an image"},
 		{"failure", func(h *rig) {

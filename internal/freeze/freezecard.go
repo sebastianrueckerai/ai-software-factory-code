@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // freezeResumeHold is how long a card whose class resumed on its own stays
@@ -611,7 +612,7 @@ func (w *FreezeCard) waitingCards(ctx context.Context, st *freezeClass) (int, er
 // freezeResetStamp is reset as the card's face prints it.
 func freezeResetStamp(reset string) string {
 	if at, err := time.Parse(time.RFC3339, reset); err == nil {
-		return factoryd.Stamp(at)
+		return alerts.Stamp(at)
 	}
 	return reset
 }
@@ -894,7 +895,7 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev factoryd.Fr
 		// in one write, and holds the issue's reopen as owed; then Forgejo
 		// follows.
 		t := kernel.Task{ID: st.taskID, Repository: st.repo, IssueNumber: st.issue}
-		comment := fmt.Sprintf("The provider's limit holds the class again after the retry: at %s it named the reset %s. %s.", factoryd.Stamp(ev.At), freezeResetStamp(ev.Reset), factoryd.CardsWait(count))
+		comment := fmt.Sprintf("The provider's limit holds the class again after the retry: at %s it named the reset %s. %s.", alerts.Stamp(ev.At), freezeResetStamp(ev.Reset), factoryd.CardsWait(count))
 		owed, err := w.Store.ReopenFreezeCard(ctx, t, kernel.FreezeCardTitle(st.class)+"\n\n"+body, comment, freezeAsk(q))
 		if err != nil {
 			return err
@@ -947,7 +948,7 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev factoryd.Fr
 		return err
 	}
 	if err := w.Forgejo.CommentOnce(ctx, repo.Owner, repo.Name, st.issue,
-		fmt.Sprintf("The provider's limit holds the class longer: at %s it named the reset %s. %s.", factoryd.Stamp(ev.At), freezeResetStamp(ev.Reset), factoryd.CardsWait(count))); err != nil {
+		fmt.Sprintf("The provider's limit holds the class longer: at %s it named the reset %s. %s.", alerts.Stamp(ev.At), freezeResetStamp(ev.Reset), factoryd.CardsWait(count))); err != nil {
 		return fmt.Errorf("comment the re-arm on issue #%d: %w", st.issue, err)
 	}
 	if err := w.setFace(ctx, st, body, said); err != nil {
@@ -1088,7 +1089,7 @@ func (w *FreezeCard) resumed(ctx context.Context, st *freezeClass, ev factoryd.F
 		return err
 	}
 	st.resumedAt = ev.At
-	log.Printf("freeze card: the %s class resumed, its card #%d closes at %s", st.class, st.issue, factoryd.Stamp(st.resumedAt.Add(freezeResumeHold)))
+	log.Printf("freeze card: the %s class resumed, its card #%d closes at %s", st.class, st.issue, alerts.Stamp(st.resumedAt.Add(freezeResumeHold)))
 	return nil
 }
 

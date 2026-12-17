@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // CardBrief is a card's brief as its agent's session, its model review
@@ -23,8 +24,8 @@ import (
 // what those that ended done delivered.
 type CardBrief struct {
 	Text       brief.Text
-	Acceptance []PlanItem
-	Criteria   []PlanCriterion
+	Acceptance []plans.PlanItem
+	Criteria   []plans.PlanCriterion
 	Plan       *BriefPlan
 	DependsOn  []CardRef
 	Delivered  []DeliveredCard
@@ -80,10 +81,10 @@ type AnsweredQuestion struct{ Question, Answer string }
 // BriefReads are the store's reads a card's brief is built from.
 type BriefReads interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-	Dependencies(ctx context.Context, id string) ([]Dependency, error)
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	Dependencies(ctx context.Context, id string) ([]plans.Dependency, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
-	PlanQuestions(ctx context.Context, id string, revision int) ([]PlanQuestion, error)
+	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 }
 
 // digestStore is the digest part's store: its SQL on the base's pool.
@@ -156,7 +157,7 @@ func ReadPlanBrief(ctx context.Context, s BriefReads, plan kernel.Task) (*BriefP
 // PlanCardRefs are plan p's cards, plan task plan's, in filing order: each
 // the card its key filed, read through the successors it was cut into, or
 // its title alone while none is filed.
-func PlanCardRefs(ctx context.Context, s BriefReads, plan kernel.Task, p Plan) ([]CardRef, error) {
+func PlanCardRefs(ctx context.Context, s BriefReads, plan kernel.Task, p plans.Plan) ([]CardRef, error) {
 	rows, err := s.PlanCards(ctx, plan.ID)
 	if err != nil {
 		return nil, fmt.Errorf("the cards of plan %s: %w", plan.ID, err)
@@ -181,7 +182,7 @@ func PlanCardRefs(ctx context.Context, s BriefReads, plan kernel.Task, p Plan) (
 
 // planOfBrief is plan p, at revision of plan task plan, as card t reads it,
 // t's acceptance items and their criteria set on b.
-func planOfBrief(ctx context.Context, s BriefReads, t, plan kernel.Task, p Plan, revision int, b *CardBrief) (*BriefPlan, error) {
+func planOfBrief(ctx context.Context, s BriefReads, t, plan kernel.Task, p plans.Plan, revision int, b *CardBrief) (*BriefPlan, error) {
 	bp := &BriefPlan{Task: plan.ID, Issue: int(plan.IssueNumber), Name: cmp.Or(plan.PlanName, brief.CardTitle(plan)), Key: t.PlanKey,
 		Summary: strings.TrimSpace(p.Summary), Brief: storedBrief(plan)}
 	if p.Spec != nil {
@@ -199,12 +200,12 @@ func planOfBrief(ctx context.Context, s BriefReads, t, plan kernel.Task, p Plan,
 		}
 		bp.Index, bp.Role, bp.Section, b.Acceptance = i+1, c.Role, c.Section, c.Acceptance
 		for _, k := range p.Criteria {
-			if slices.ContainsFunc(c.Acceptance, func(it PlanItem) bool { return it.Criterion == k.ID }) {
+			if slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == k.ID }) {
 				b.Criteria = append(b.Criteria, k)
 			}
 		}
 		for _, f := range c.FollowUps {
-			if j := slices.IndexFunc(order, func(o PlanCard) bool { return o.Key == f.Card }); j >= 0 {
+			if j := slices.IndexFunc(order, func(o plans.PlanCard) bool { return o.Key == f.Card }); j >= 0 {
 				bp.FollowUps = append(bp.FollowUps, FollowUpRef{What: strings.TrimSpace(f.What), Card: bp.Cards[j]})
 			}
 		}
@@ -223,7 +224,7 @@ func planOfBrief(ctx context.Context, s BriefReads, t, plan kernel.Task, p Plan,
 		}
 		for _, q := range qs {
 			a := AnsweredQuestion{Question: strings.TrimSpace(q.Text), Answer: strings.TrimSpace(q.Reply())}
-			if q.Kind != QuestionConfirmation && q.Answered() && !slices.Contains(bp.Answers, a) {
+			if q.Kind != plans.QuestionConfirmation && q.Answered() && !slices.Contains(bp.Answers, a) {
 				bp.Answers = append(bp.Answers, a)
 			}
 		}
@@ -240,42 +241,42 @@ func planOfBrief(ctx context.Context, s BriefReads, t, plan kernel.Task, p Plan,
 // and belongs to none; nor does a plan itself, whatever its parent.
 func cardPlan(ctx context.Context, s interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-}, t kernel.Task) (plan kernel.Task, p Plan, revision int, err error) {
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
+}, t kernel.Task) (plan kernel.Task, p plans.Plan, revision int, err error) {
 	if kernel.IsReport(t) || t.Track == policy.TrackPlan {
-		return kernel.Task{}, Plan{}, 0, nil
+		return kernel.Task{}, plans.Plan{}, 0, nil
 	}
 	seen := map[string]bool{t.ID: true}
 	for id := t.Parent; id != "" && !seen[id]; id = plan.Parent {
 		seen[id] = true
 		var ok bool
 		if plan, ok, err = s.Task(ctx, id); err != nil || !ok {
-			return kernel.Task{}, Plan{}, 0, err
+			return kernel.Task{}, plans.Plan{}, 0, err
 		}
 		rev, has, err := s.PlanRevision(ctx, id, 0)
 		if err != nil {
-			return kernel.Task{}, Plan{}, 0, err
+			return kernel.Task{}, plans.Plan{}, 0, err
 		}
 		if has {
 			p, err = revisionPlan(rev)
 			return plan, p, rev.Revision, err
 		}
 	}
-	return kernel.Task{}, Plan{}, 0, nil
+	return kernel.Task{}, plans.Plan{}, 0, nil
 }
 
 // PlanCardOf is card t's card in the plan its parent chain reaches, and
 // that plan; ok false for a card that is none of a plan's cards.
 func PlanCardOf(ctx context.Context, s interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-}, t kernel.Task) (c PlanCard, p Plan, ok bool, err error) {
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
+}, t kernel.Task) (c plans.PlanCard, p plans.Plan, ok bool, err error) {
 	if _, p, _, err = cardPlan(ctx, s, t); err != nil {
-		return PlanCard{}, Plan{}, false, err
+		return plans.PlanCard{}, plans.Plan{}, false, err
 	}
-	i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Key == t.PlanKey })
+	i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == t.PlanKey })
 	if t.PlanKey == "" || i < 0 {
-		return PlanCard{}, p, false, nil
+		return plans.PlanCard{}, p, false, nil
 	}
 	return p.Cards[i], p, true, nil
 }

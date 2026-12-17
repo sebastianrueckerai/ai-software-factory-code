@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // roundsAsked is roundsWorld whose revision 1 asked its confirmation: the
@@ -15,8 +16,8 @@ import (
 func roundsAsked(t *testing.T) *world {
 	t.Helper()
 	w := roundsWorld(t)
-	var ref factoryd.PlanRef
-	if err := w.activity(factoryd.ActivityRequestPlan, &ref, "t-plan", 1, w.version.ID); err != nil {
+	var ref plans.PlanRef
+	if err := w.activity(plans.ActivityRequestPlan, &ref, "t-plan", 1, w.version.ID); err != nil {
 		t.Fatal(err)
 	}
 	if ref.Answered || ref.Comment == 0 {
@@ -44,11 +45,11 @@ func TestAConfirmationFilesThroughItsDecision(t *testing.T) {
 	if qs[0].Answer != "" || qs[0].Decision != "" {
 		t.Fatalf("the refusal stored a half answer: %+v", qs[0])
 	}
-	if err := factoryd.AnswerPlan(ctx, w.pg, w.wf, "t-plan", 1, 1, factoryd.DecisionConfirm, roundsNight, "sebastian"); err != nil {
+	if err := factoryd.AnswerPlan(ctx, w.pg, w.wf, "t-plan", 1, 1, plans.DecisionConfirm, roundsNight, "sebastian"); err != nil {
 		t.Fatal(err)
 	}
 	qs, _ = w.pg.PlanQuestions(ctx, "t-plan", 1)
-	if qs[0].Decision != factoryd.DecisionConfirm || qs[0].Answer != roundsNight || qs[0].AnsweredBy != "sebastian" {
+	if qs[0].Decision != plans.DecisionConfirm || qs[0].Answer != roundsNight || qs[0].AnsweredBy != "sebastian" {
 		t.Fatalf("the answered confirmation: %+v", qs[0])
 	}
 	if rev, ok, _ := w.pg.PlanConfirmed(ctx, "t-plan"); !ok || rev != 1 {

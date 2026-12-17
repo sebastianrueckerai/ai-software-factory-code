@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -80,7 +81,7 @@ func TestTheHealPassSignalsAWaitingCardWhoseWaitWouldEnd(t *testing.T) {
 	factoryd.HealPass(ctx, w.pg, healWorkflows{w.wf}, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
 	var signalled []string
 	for _, s := range w.wf.signalLines() {
-		if f := strings.Fields(s); len(f) >= 2 && f[1] == factoryd.SignalDepEnded {
+		if f := strings.Fields(s); len(f) >= 2 && f[1] == plans.SignalDepEnded {
 			signalled = append(signalled, f[0])
 		}
 	}

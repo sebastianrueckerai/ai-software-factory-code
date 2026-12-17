@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // The screening stage opens one analyzer report task on the issue, waits
@@ -42,7 +43,7 @@ func TestAScreeningOpensAnAnalyzerTaskAndReadsItsVerdict(t *testing.T) {
 		child.SHA != "abc123" || child.Author != "visitor" || child.IssueNumber != 0 {
 		t.Fatalf("report task = %+v", child)
 	}
-	alert, ok, err := w.pg.AlertByTask(context.Background(), factoryd.AlertScreening, "t1")
+	alert, ok, err := w.pg.AlertByTask(context.Background(), alerts.AlertScreening, "t1")
 	if err != nil || !ok || alert.Verdict != "" {
 		t.Fatalf("alert = %+v, %v, %v", alert, ok, err)
 	}
@@ -77,20 +78,20 @@ func TestAScreeningAlertIsJudgedByAHuman(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := w.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertScreening, TaskID: "t-parent"}); err != nil {
+	if _, err := w.pg.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertScreening, TaskID: "t-parent"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertInfoRequest, TaskID: "t-parent"}); err != nil {
+	if _, err := w.pg.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertInfoRequest, TaskID: "t-parent"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := reportJudge(w, "t-parent", factoryd.VerdictNoise); err != nil {
+	if err := reportJudge(w, "t-parent", alerts.VerdictNoise); err != nil {
 		t.Fatal(err)
 	}
-	a, ok, err := w.pg.AlertByTask(ctx, factoryd.AlertScreening, "t-parent")
-	if err != nil || !ok || a.Verdict != factoryd.VerdictNoise {
+	a, ok, err := w.pg.AlertByTask(ctx, alerts.AlertScreening, "t-parent")
+	if err != nil || !ok || a.Verdict != alerts.VerdictNoise {
 		t.Fatalf("screening alert = %+v, %v, %v; want it judged noise", a, ok, err)
 	}
-	b, ok, err := w.pg.AlertByTask(ctx, factoryd.AlertInfoRequest, "t-parent")
+	b, ok, err := w.pg.AlertByTask(ctx, alerts.AlertInfoRequest, "t-parent")
 	if err != nil || !ok || b.Verdict != "" {
 		t.Fatalf("info-request alert = %+v, %v, %v; want it unjudged", b, ok, err)
 	}

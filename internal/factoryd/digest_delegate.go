@@ -16,6 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // DelegationStore is what the delegate hand-over reads and writes.
@@ -152,8 +154,8 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 // DelegationBody is the body of the card parent's agent delegates with
 // brief.
 func DelegationBody(parent kernel.Task, brief string) string {
-	return CardText(fmt.Sprintf("Delegated by card #%d (%s): it starts when that card is done and builds on its merge.\n\n%s",
-		parent.IssueNumber, parent.ID, brief), CardFields{Rung: RungCheap, RungReason: "delegated routine work"})
+	return alerts.CardText(fmt.Sprintf("Delegated by card #%d (%s): it starts when that card is done and builds on its merge.\n\n%s",
+		parent.IssueNumber, parent.ID, brief), alerts.CardFields{Rung: alerts.RungCheap, RungReason: "delegated routine work"})
 }
 
 // fileDelegation files the child of brief b on the direct track: the
@@ -161,10 +163,10 @@ func DelegationBody(parent kernel.Task, brief string) string {
 // workflow, which waits in waiting-deps until the parent is done.
 func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b brief.Text) (kernel.Task, forge.IssueRef, error) {
 	b.Body = DelegationBody(parent, b.Body)
-	t, err := fileEntry(p, kernel.Task{
+	t, err := plans.FileEntry(p, kernel.Task{
 		ID: kernel.NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), Repository: parent.Repository, Source: kernel.SourceDelegate, Parent: parent.ID,
-		Rung: RungCheap, Author: parent.Author, AuthorWriter: true,
+		Objective: alerts.IssueObjective(b.Title, b.Body), Repository: parent.Repository, Source: kernel.SourceDelegate, Parent: parent.ID,
+		Rung: alerts.RungCheap, Author: parent.Author, AuthorWriter: true,
 	})
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err

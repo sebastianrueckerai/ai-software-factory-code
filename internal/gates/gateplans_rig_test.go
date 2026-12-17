@@ -8,21 +8,22 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const g3Plan = "t-plan"
 
 // g3CriteriaPlan is a plan whose criteria are a test one (c1), a human one (c2) and an
 // invariant one (c3), and whose cards are foundation and integration.
-func g3CriteriaPlan() factoryd.Plan {
-	return factoryd.Plan{
+func g3CriteriaPlan() plans.Plan {
+	return plans.Plan{
 		Summary: "the plan",
-		Criteria: []factoryd.PlanCriterion{
-			{ID: "c1", Kind: factoryd.CriterionTest, Claim: "a link is stored", Inputs: "POST /api/links with a url", Expected: "201"},
-			{ID: "c2", Kind: factoryd.CriterionHuman, Claim: "the feature reads well"},
-			{ID: "c3", Kind: factoryd.CriterionInvariant, Suite: "./..."},
+		Criteria: []plans.PlanCriterion{
+			{ID: "c1", Kind: plans.CriterionTest, Claim: "a link is stored", Inputs: "POST /api/links with a url", Expected: "201"},
+			{ID: "c2", Kind: plans.CriterionHuman, Claim: "the feature reads well"},
+			{ID: "c3", Kind: plans.CriterionInvariant, Suite: "./..."},
 		},
-		Cards: []factoryd.PlanCard{
+		Cards: []plans.PlanCard{
 			{Key: "foundation", Role: "feature", Title: "Foundation", Directories: []string{"a"}},
 			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration", Directories: []string{"a"}},
 		},
@@ -31,7 +32,7 @@ func g3CriteriaPlan() factoryd.Plan {
 
 // g3Seed replaces the rig's card by plan t-plan with revision p and its issue on the Forgejo,
 // in status status; it files no card.
-func g3Seed(r *rig, p factoryd.Plan, status string) {
+func g3Seed(r *rig, p plans.Plan, status string) {
 	r.t.Helper()
 	exec(r.t, r.pg, `DELETE FROM tasks`)
 	b, err := json.Marshal(p)

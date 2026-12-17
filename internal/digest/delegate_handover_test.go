@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 const (
@@ -44,7 +44,7 @@ func TestADelegateFilesAChildCardBehindItsCaller(t *testing.T) {
 	d := briefNewDelegation(t, nil)
 	child, issue := d.filed(d.post(`{"task_id":"t-parent","title":"Add the index","why":"` + briefDelegateWhy + `","summary":"` + briefDelegateSummary +
 		`","brief":"In store.go add an index on tasks.rung; a test reads it.","acceptance":["TestX passes"," TestY passes "]}`))
-	if child.Source != kernel.SourceDelegate || child.Parent != "t-parent" || child.Rung != factoryd.RungCheap || child.Track != policy.TrackDirect ||
+	if child.Source != kernel.SourceDelegate || child.Parent != "t-parent" || child.Rung != alerts.RungCheap || child.Track != policy.TrackDirect ||
 		child.Status != "queued" || child.BudgetEUR != 5 || child.Priority != 2 || child.IssueNumber != issue ||
 		child.Why != briefDelegateWhy || child.Summary != briefDelegateSummary || child.BriefUnchecked {
 		t.Fatalf("child = %+v", child)

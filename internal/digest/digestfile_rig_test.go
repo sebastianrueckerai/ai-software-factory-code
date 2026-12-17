@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 const (
@@ -108,7 +109,7 @@ func newU4Env(t *testing.T) *stepEnv {
 	_, port, _ := net.SplitHostPort(worker.Listener.Addr().String())
 	e.kube.Put("/api/v1/namespaces/"+stepNs+"/pods/"+stepPod, `{"status":{"phase":"Running","podIP":"127.0.0.1"}}`)
 	e.runner = e.stepRunner(t, port)
-	if err := e.pg.PutLiveSession(t.Context(), factoryd.LiveSession{TaskID: cardID, SessionID: "s1", Namespace: stepNs, Pod: stepPod, MessageToken: stepToken}); err != nil {
+	if err := e.pg.PutLiveSession(t.Context(), sessionfacts.LiveSession{TaskID: cardID, SessionID: "s1", Namespace: stepNs, Pod: stepPod, MessageToken: stepToken}); err != nil {
 		t.Fatal(err)
 	}
 	return e

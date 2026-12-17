@@ -25,7 +25,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -897,7 +899,7 @@ func numbered(choices []string) string {
 
 // planQuestions are the questions of plan card t's newest revision; none
 // for a card that is no plan.
-func (c *Console) planQuestions(ctx context.Context, t kernel.Task) ([]factoryd.PlanQuestion, error) {
+func (c *Console) planQuestions(ctx context.Context, t kernel.Task) ([]plans.PlanQuestion, error) {
 	if t.Track != policy.TrackPlan {
 		return nil, nil
 	}
@@ -937,7 +939,7 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	open := slices.ContainsFunc(qs, func(q factoryd.PlanQuestion) bool { return !q.Answered() })
+	open := slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return !q.Answered() })
 	switch {
 	case len(in.Answers) > 0 && !open:
 		return "", wrongState(k, t.c.capFactsOf(ctx, k), "an open plan question")
@@ -1932,7 +1934,7 @@ func init() {
 					"description": "acceptance tests, one line each"},
 				"track":        enum("how the card's work runs", policy.TrackDirect, policy.TrackPlan, factoryd.LabelHuman),
 				"track_reason": str("why that track, one line"),
-				"rung":         enum("model rung it starts on", factoryd.RungCheap, factoryd.RungFrontier),
+				"rung":         enum("model rung it starts on", alerts.RungCheap, alerts.RungFrontier),
 				"rung_reason":  str("why that rung, one line"),
 				"image":        str("a pinned sandbox image to run on, none for the default"),
 				"carry_pr":     map[string]any{"type": "integer", "minimum": 1, "description": "pull request the card carries: its head is in the clone"},
@@ -1996,7 +1998,7 @@ func init() {
 					"body":       map[string]any{"type": "string", "description": "file_card's text, left out with title to retry a kept one"},
 					"criterion":  map[string]any{"type": "string", "description": "answer_criteria's criterion"},
 					"verdict":    map[string]any{"type": "string", "enum": []string{"met", "not_met", "waive"}, "description": "answer_criteria's verdict"}}},
-			"decision": map[string]any{"type": "string", "enum": []string{factoryd.DecisionConfirm, factoryd.DecisionRevise, factoryd.DecisionKeep, factoryd.DecisionDrop},
+			"decision": map[string]any{"type": "string", "enum": []string{plans.DecisionConfirm, factoryd.DecisionRevise, factoryd.DecisionKeep, factoryd.DecisionDrop},
 				"description": "confirm accepts the plan, revise asks for changes in text"},
 			"question": map[string]any{"type": "integer", "description": "a plan question's number", "minimum": 1},
 			"holdout":  map[string]any{"type": "integer", "minimum": 1, "description": "an extra promise's number to keep or drop, reason in text"},
@@ -2005,7 +2007,7 @@ func init() {
 				"items": map[string]any{"type": "object", "properties": map[string]any{
 					"question": map[string]any{"type": "integer", "description": "question number", "minimum": 1},
 					"text":     map[string]any{"type": "string", "description": "its answer"},
-					"decision": map[string]any{"type": "string", "enum": []string{factoryd.DecisionConfirm, factoryd.DecisionRevise},
+					"decision": map[string]any{"type": "string", "enum": []string{plans.DecisionConfirm, factoryd.DecisionRevise},
 						"description": "its decision when this one is the plan's confirmation"}},
 					"required": []string{"question"}}}},
 			required: []string{"task_id"},

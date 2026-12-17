@@ -20,12 +20,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // criterionRow is one criterion of a criteria or merge approval card: the
 // criterion, its standing verdict and the evidence behind it.
 type criterionRow struct {
-	factoryd.PlanCriterion
+	plans.PlanCriterion
 	Verdict  string
 	Evidence string
 	Word     string                 // "blind" or "open" for a met gate row, from its evidence
@@ -143,7 +144,7 @@ func (k approvalCard) Returns() bool {
 // planQuestion is a plan's question as its card shows it, numbered from 1.
 type planQuestion struct {
 	Index int
-	factoryd.PlanQuestion
+	plans.PlanQuestion
 	// Picks are its choices as the card shows them: masked, named by place
 	Picks []planChoice
 }
@@ -305,7 +306,7 @@ func (c *Console) openedProofsOf(ctx context.Context, a actor, t kernel.Task, pr
 // shows it, as the row names its promise already.
 func evidenceRow(row criterionRow) criterionRow {
 	state, line := factoryd.GateEvidence(row.ID, row.Evidence)
-	if row.Verdict == "met" && (row.Kind == factoryd.CriterionTest || row.Kind == factoryd.CriterionInvariant) {
+	if row.Verdict == "met" && (row.Kind == plans.CriterionTest || row.Kind == plans.CriterionInvariant) {
 		row.Word = state
 	}
 	row.Evidence = line
@@ -320,7 +321,7 @@ func (c *Console) promiseRows(ctx context.Context, promises []factoryd.PromiseRo
 	var rows []criterionRow
 	for _, p := range promises {
 		row := evidenceRow(criterionRow{PlanCriterion: p.PlanCriterion, Verdict: p.Verdict, Evidence: p.Evidence})
-		if p.Kind == factoryd.CriterionHuman {
+		if p.Kind == plans.CriterionHuman {
 			row.Human = true
 			b, err := c.cfg.Timelines.Get(ctx, factoryd.ArtifactKey(home, p.ID))
 			if err != nil {
@@ -393,7 +394,7 @@ func (k *approvalCard) planOf() {
 			pq.Picks = append(pq.Picks, planChoice{Index: j + 1, Label: scrubText(ch)})
 		}
 		k.Questions = append(k.Questions, pq)
-		if q.Kind == factoryd.QuestionConfirmation && !q.Answered() {
+		if q.Kind == plans.QuestionConfirmation && !q.Answered() {
 			confirmAt = i
 		}
 		if !q.Answered() {
@@ -428,7 +429,7 @@ func (c *Console) waivesCriteria(ctx context.Context, id string) bool {
 	if err != nil {
 		return true
 	}
-	if !ok || !factoryd.ClosablePlan(k) {
+	if !ok || !plans.ClosablePlan(k) {
 		return false
 	}
 	_, p, _, err := c.planTable(ctx, k.ID, 0)
@@ -441,14 +442,14 @@ func (c *Console) waivesCriteria(ctx context.Context, id string) bool {
 
 // planTable is revision n (0 the newest) of plan task id's plan: the
 // revision and its plan; false when there is none.
-func (c *Console) planTable(ctx context.Context, id string, n int) (factoryd.PlanRevision, factoryd.Plan, bool, error) {
+func (c *Console) planTable(ctx context.Context, id string, n int) (plans.PlanRevision, plans.Plan, bool, error) {
 	rev, ok, err := c.cfg.Tasks.PlanRevision(ctx, id, n)
 	if err != nil || !ok {
-		return rev, factoryd.Plan{}, false, err
+		return rev, plans.Plan{}, false, err
 	}
-	var p factoryd.Plan
+	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return rev, factoryd.Plan{}, false, fmt.Errorf("revision %d of %s: %w", rev.Revision, id, err)
+		return rev, plans.Plan{}, false, fmt.Errorf("revision %d of %s: %w", rev.Revision, id, err)
 	}
 	return rev, p, true, nil
 }

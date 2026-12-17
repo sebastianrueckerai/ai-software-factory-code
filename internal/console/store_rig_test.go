@@ -17,7 +17,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 var (
@@ -159,7 +162,7 @@ func (r *rig) approval(t testing.TB, id int64) kernel.ApprovalRequest {
 
 // alerts replaces the alerts table with rows, each at its id, its raise
 // and its resolve time.
-func (r *rig) alerts(t testing.TB, rows ...factoryd.Alert) {
+func (r *rig) alerts(t testing.TB, rows ...alerts.Alert) {
 	t.Helper()
 	ctx := context.Background()
 	r.clear(t, false, "alerts")
@@ -256,8 +259,8 @@ func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
 	k := bt.Task
 	var id int64
 	switch {
-	case k.Kind == "human" || strings.HasPrefix(bt.Escalation, factoryd.AgentAsks) || bt.Question != nil:
-		q := factoryd.HumanQuestion{Ask: cmp.Or(strings.TrimPrefix(bt.Escalation, factoryd.AgentAsks), "What next?")}
+	case k.Kind == "human" || strings.HasPrefix(bt.Escalation, sessionfacts.AgentAsks) || bt.Question != nil:
+		q := factoryd.HumanQuestion{Ask: cmp.Or(strings.TrimPrefix(bt.Escalation, sessionfacts.AgentAsks), "What next?")}
 		if bt.Question != nil {
 			q = *bt.Question
 		}
@@ -498,12 +501,12 @@ func (r *rig) rewritePlan(t testing.TB, id string, n int, plan json.RawMessage) 
 
 // questions files qs as the questions of revision n of plan id: the planner's
 // first, then the confirmation, each as the plan's filing stores it.
-func (r *rig) questions(t testing.TB, id string, n int, qs ...factoryd.PlanQuestion) {
+func (r *rig) questions(t testing.TB, id string, n int, qs ...plans.PlanQuestion) {
 	t.Helper()
 	ctx := context.Background()
-	var asked []factoryd.PlanQuestion
+	var asked []plans.PlanQuestion
 	for _, q := range qs {
-		if q.Kind != factoryd.QuestionConfirmation {
+		if q.Kind != plans.QuestionConfirmation {
 			asked = append(asked, q)
 		}
 	}
@@ -513,7 +516,7 @@ func (r *rig) questions(t testing.TB, id string, n int, qs ...factoryd.PlanQuest
 		}
 	}
 	for _, q := range qs {
-		if q.Kind == factoryd.QuestionConfirmation {
+		if q.Kind == plans.QuestionConfirmation {
 			if _, _, err := r.pg.PutPlanConfirmation(ctx, id, n, q); err != nil {
 				t.Fatalf("confirmation of %s: %v", id, err)
 			}

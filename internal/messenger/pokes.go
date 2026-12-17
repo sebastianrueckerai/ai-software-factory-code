@@ -17,6 +17,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // Pokes (roadmap 239): factoryd's own turns in the inbox thread of each
@@ -279,7 +281,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 			// the factory answered the ask as it asked it: no one is needed
 			return m, false
 		}
-		if revision, _ := factoryd.ToInt(e.Detail["revision"]); revision > 0 && str("case_kind") == "" || bl("held") {
+		if revision, _ := sessionfacts.ToInt(e.Detail["revision"]); revision > 0 && str("case_kind") == "" || bl("held") {
 			// the planner's row or factoryd's own human card's: its case
 			// climbs, and its face's row asks
 			return m, false
@@ -505,7 +507,7 @@ func RoutineDecider(routine string, n int, schedule string) string {
 func mergePoke(e kernel.Event, t kernel.Task) (ask, why, suggested string, choices []string) {
 	c := factoryd.Case{TaskID: e.TaskID, Repository: e.Repository, Status: factoryd.CaseAtHuman, Kind: casekinds.CaseMergeApproval, Facts: e.Detail}
 	if open := factoryd.FactStrings(c, "open"); len(open) > 0 {
-		c = factoryd.OnPromise(c, factoryd.PromiseFact{ID: open[0], Kind: factoryd.CriterionHuman})
+		c = factoryd.OnPromise(c, factoryd.PromiseFact{ID: open[0], Kind: plans.CriterionHuman})
 		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: t})
 		return face.Ask, face.Why, "", nil
 	}

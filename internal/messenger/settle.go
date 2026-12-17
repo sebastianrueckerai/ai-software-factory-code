@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // The settling rule of roadmap 292, in one place: the console derives its
@@ -261,10 +262,10 @@ func saysAsk(content string, e kernel.Event) bool {
 // same revision and the same index. One question's answer settles its
 // row alone, not its siblings'.
 func answersPlan(ask, e kernel.Event) bool {
-	revision, _ := factoryd.ToInt(ask.Detail["revision"])
-	index, _ := factoryd.ToInt(ask.Detail["index"])
-	rev, _ := factoryd.ToInt(e.Detail["revision"])
-	idx, _ := factoryd.ToInt(e.Detail["index"])
+	revision, _ := sessionfacts.ToInt(ask.Detail["revision"])
+	index, _ := sessionfacts.ToInt(ask.Detail["index"])
+	rev, _ := sessionfacts.ToInt(e.Detail["revision"])
+	idx, _ := sessionfacts.ToInt(e.Detail["index"])
 	return revision > 0 && rev == revision && idx == index
 }
 

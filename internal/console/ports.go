@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // The console's seams to the factory's data: approval requests, the agent
@@ -92,7 +93,7 @@ type Receipts interface {
 // Alerts are the alerts rows (factoryd.PGStore), judged by the machine.
 type Alerts interface {
 	// Alerts lists the newest limit alerts, newest first.
-	Alerts(ctx context.Context, limit int) ([]factoryd.Alert, error)
+	Alerts(ctx context.Context, limit int) ([]alerts.Alert, error)
 }
 
 // Projects are the configuration's project files joined with their rows

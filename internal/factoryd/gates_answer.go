@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // ChatAnswer is the direct transport's typed call: alias on p through the
@@ -397,7 +398,7 @@ func FileAnswerRepair(ctx context.Context, store AnswerRepairStore, t kernel.Tas
 		return asks
 	}
 	b := HumanCardText(q, "factoryd", false)
-	card := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourceAnswerRepair, Objective: IssueObjective(b.Title, b.Body)}
+	card := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourceAnswerRepair, Objective: alerts.IssueObjective(b.Title, b.Body)}
 	ctx = brief.WithoutTry(ctx)
 	if _, _, err := FileHumanCard(ctx, store, nil, kernel.Project{Repository: t.Repository}.Repo(), b, []string{"human"}, card,
 		HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceAnswerRepair, Via: kernel.ViaFactoryd}); err != nil {

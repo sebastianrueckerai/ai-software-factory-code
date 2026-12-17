@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -990,7 +991,7 @@ func facedSignal(c Case, comment int64) TaskSignal {
 // asksAgain is the case whose question case c asks again (its fact
 // asks_again), 0 for none.
 func asksAgain(c Case) int64 {
-	id, _ := ToInt(c.Facts["asks_again"])
+	id, _ := sessionfacts.ToInt(c.Facts["asks_again"])
 	return int64(id)
 }
 
@@ -2480,7 +2481,7 @@ func (r *ladder) heldAsk(ctx context.Context, t kernel.Task, c Case) map[string]
 		return nil
 	}
 	for _, e := range events {
-		if id, _ := ToInt(e.Detail["case_id"]); int64(id) == c.ID && e.Detail["held"] == true && questionOfAsk(e.Detail) != nil {
+		if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); int64(id) == c.ID && e.Detail["held"] == true && questionOfAsk(e.Detail) != nil {
 			return e.Detail
 		}
 	}
@@ -2548,7 +2549,7 @@ func (r *ladder) repeatFace(ctx context.Context, t kernel.Task, c Case, asked ma
 		return
 	}
 	for _, e := range events {
-		if id, _ := ToInt(e.Detail["case_id"]); c.ID != 0 && int64(id) != c.ID {
+		if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); c.ID != 0 && int64(id) != c.ID {
 			continue
 		}
 		if _, whole := e.Detail["story"]; !whole {

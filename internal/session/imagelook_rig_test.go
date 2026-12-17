@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -279,7 +280,7 @@ func (r *imagelookRig) task(id string, n int64, edit ...func(*kernel.Task)) kern
 // session starts task id's session in pod factory-agents-x/p1.
 func (r *imagelookRig) session(id string) {
 	r.t.Helper()
-	ls := factoryd.LiveSession{TaskID: id, SessionID: "s1", Namespace: "factory-agents-x", Pod: "p1", MessageToken: imagelookToken,
+	ls := sessionfacts.LiveSession{TaskID: id, SessionID: "s1", Namespace: "factory-agents-x", Pod: "p1", MessageToken: imagelookToken,
 		StartedAt: time.Now(), Deadline: time.Now().Add(time.Hour)}
 	if err := r.store.PutLiveSession(context.Background(), ls); err != nil {
 		r.t.Fatal(err)

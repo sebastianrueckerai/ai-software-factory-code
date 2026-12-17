@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -52,7 +53,7 @@ func g6supervise(t *testing.T, r *rig, gateActivity string, input []any, canWait
 // g6superviseOn runs SuperviseGate for a trip naming the run id given.
 func g6superviseOn(t *testing.T, r *rig, id, gateActivity string, input []any, canWait, canRetry bool) factoryd.GateDecision {
 	t.Helper()
-	alert, err := r.pg.InsertAlert(t.Context(), factoryd.Alert{Kind: factoryd.AlertGateBound, Source: gateActivity, TaskID: r.task, BoundS: 30})
+	alert, err := r.pg.InsertAlert(t.Context(), alerts.Alert{Kind: alerts.AlertGateBound, Source: gateActivity, TaskID: r.task, BoundS: 30})
 	if err != nil {
 		t.Fatal(err)
 	}

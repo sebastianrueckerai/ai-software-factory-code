@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // scanPass is run n of rt, policy.yaml's report routine of pass scan, due
@@ -371,7 +372,7 @@ func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Ta
 	}
 	ask, _ := factoryd.CaseAskIn(ctx, r.Store, c)
 	card, set, face := factoryd.AlertOnCard(t, c, q, nil, ask.Detail)
-	card.Objective, face["info"] = factoryd.IssueObjective(b.Title, b.Body), q.Info
+	card.Objective, face["info"] = alerts.IssueObjective(b.Title, b.Body), q.Info
 	if err := r.Routines.SetAskFace(ctx, card, c.ID, set, face); errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
 	} else if err != nil {

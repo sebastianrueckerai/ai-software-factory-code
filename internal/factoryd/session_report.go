@@ -22,6 +22,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -39,7 +42,7 @@ const maxReport = 64 << 10
 func openReport(ctx context.Context, store Store, workflows Workflows, budget policy.Budget, parent kernel.Task, source, class, sha string) (kernel.Task, error) {
 	b := SourceBriefs[source](BriefFacts{})
 	t, err := store.OpenReportTask(ctx, kernel.Task{ID: kernel.NewTaskID(), Priority: parent.Priority, RequiredCapabilities: []string{class}, Track: policy.TrackDirect,
-		RiskClass: "standard", BudgetEUR: budget.ClampBudget(0), Status: "queued", Objective: IssueObjective(b.Title, parent.Objective), Repository: parent.Repository,
+		RiskClass: "standard", BudgetEUR: budget.ClampBudget(0), Status: "queued", Objective: alerts.IssueObjective(b.Title, parent.Objective), Repository: parent.Repository,
 		SHA: sha, Kind: "agent", Source: source, Author: parent.Author, AuthorWriter: parent.AuthorWriter, Parent: parent.ID, Why: b.Why, Summary: b.Summary})
 	if err != nil {
 		return kernel.Task{}, fmt.Errorf("open the %s task of %s: %w", source, parent.ID, err)
@@ -171,9 +174,9 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 // leave no report.
 type reportEnd struct {
 	report, why, escalate string
-	start                 *startFailure
+	start                 *sessionfacts.StartFailure
 	pending               *podPending
-	capped                *CapRefusal
+	capped                *plans.CapRefusal
 	reads                 []string
 }
 
@@ -185,7 +188,7 @@ type reportEnd struct {
 // memory its brief carries.
 type reportExtra struct {
 	branches  []string
-	record    *carryState
+	record    *sessionfacts.CarryState
 	role      string        // the session's role on its timeline lines; "" for none
 	room      time.Duration // the raise headroom the activity's window holds past the session's own time
 	added     time.Duration // with room, the agent time added to the card's cap when the session was scheduled
@@ -225,7 +228,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 		return reportEnd{}, err
 	}
 	s.policy, s.change = v.Document, v.StepChangeOf(t.Repository, step)
-	s.model = SessionModel(s.policy, t, s.model)
+	s.model = sessionfacts.SessionModel(s.policy, t, s.model)
 	if extra.alias != "" {
 		s.model = policy.OnAlias(s.model, extra.alias)
 	}
@@ -314,7 +317,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 		end.report = out.result.Summary
 	case out.decision != nil && out.trip != nil:
 		end.report = fmt.Sprintf("The session stopped (%s, %s): %s", out.trip.Kind, out.decision.Action, cmp.Or(out.decision.Reason, out.decision.Guidance, out.trip.Detail))
-		if out.decision.Action == ActionEscalate {
+		if out.decision.Action == sessionfacts.ActionEscalate {
 			end.escalate = end.report
 		}
 	case out.start != nil:
@@ -410,7 +413,7 @@ func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, erro
 	res.Report = child.ID
 	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, map[string]any{"verdict": res.Verdict, "reasons": res.Reasons, "report": child.ID}))
 	if res.Verdict == ScreenSuspect {
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
+		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "report": child.ID}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)
 		}
@@ -421,7 +424,7 @@ func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, erro
 // JudgeScreening sets the verdict of the task's open screening alert: real
 // when a human closed the issue, noise when one let the task run.
 func (r *session) JudgeScreening(ctx context.Context, taskID, verdict string) error {
-	return r.store.JudgeTaskAlerts(ctx, taskID, AlertScreening, verdict, "human")
+	return r.store.JudgeTaskAlerts(ctx, taskID, alerts.AlertScreening, verdict, "human")
 }
 
 // noFiledAnswer is the report of a session that ended without filing its
@@ -705,7 +708,7 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 	}
 	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, step))
 	if res.Verdict == ScreenSuspect {
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
+		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "answer": true}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)
 		}

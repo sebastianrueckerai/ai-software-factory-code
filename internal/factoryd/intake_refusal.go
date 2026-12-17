@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // StateRefused is the state label of an issue the intake made no card
@@ -22,7 +24,7 @@ type Refusal struct {
 	Item        int
 	IssueNo     int64
 	Repository  string
-	Block       *CardError // the card block the issue carries and the factory cannot read
+	Block       *alerts.CardError // the card block the issue carries and the factory cannot read
 }
 
 const (
@@ -74,7 +76,7 @@ type IntakeRefusal struct {
 
 // IssueSHA is the hash of an issue's title and body, to tell an edit.
 func IssueSHA(title, body string) string {
-	sum := sha256.Sum256([]byte(IssueObjective(title, body)))
+	sum := sha256.Sum256([]byte(alerts.IssueObjective(title, body)))
 	return hex.EncodeToString(sum[:])
 }
 

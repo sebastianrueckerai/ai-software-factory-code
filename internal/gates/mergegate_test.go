@@ -10,11 +10,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // g1Plan stores plan t-plan with plan and makes the card a plan card of key key.
-func g1Plan(r *rig, p factoryd.Plan, key, source string) {
+func g1Plan(r *rig, p plans.Plan, key, source string) {
 	r.t.Helper()
 	b, err := json.Marshal(p)
 	if err != nil {
@@ -58,7 +59,7 @@ func g1Green(r *rig) {
 func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing.T) {
 	for name, rows := range map[string][]factoryd.CriterionVerdict{
 		"held":                   nil,
-		"every criterion judged": {{Criterion: "c2", Verdict: "met", Kind: factoryd.CriterionHuman}},
+		"every criterion judged": {{Criterion: "c2", Verdict: "met", Kind: plans.CriterionHuman}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, g1Classes(0))

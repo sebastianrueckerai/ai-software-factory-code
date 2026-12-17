@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 //go:embed templates/*.html
@@ -103,9 +104,9 @@ type Tasks interface {
 	// newest green run, and the chain's acting cards.
 	ChainFacts(ctx context.Context, repository string, pr int64) (factoryd.ChainFacts, error)
 	// PlanRevision is revision n of plan task id's plan, the newest for 0.
-	PlanRevision(ctx context.Context, id string, n int) (factoryd.PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	// PlanQuestions are revision's questions of plan task id, in order.
-	PlanQuestions(ctx context.Context, id string, revision int) ([]factoryd.PlanQuestion, error)
+	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 	// PlanProofs are plan task id's blind proofs, every round's, in idx
 	// order; a round's rows carry its number.
 	PlanProofs(ctx context.Context, id string) ([]factoryd.PlanProof, error)
@@ -124,8 +125,8 @@ type Tasks interface {
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]factoryd.CriterionVerdict, error)
 	// Dependencies are the tasks task id depends on, those not done
 	// first; Dependents those that depend on it.
-	Dependencies(ctx context.Context, id string) ([]factoryd.Dependency, error)
-	Dependents(ctx context.Context, id string) ([]factoryd.Dependency, error)
+	Dependencies(ctx context.Context, id string) ([]plans.Dependency, error)
+	Dependents(ctx context.Context, id string) ([]plans.Dependency, error)
 	// RollCarries are the cards the requests of roll task id carry.
 	RollCarries(ctx context.Context, id string) ([]kernel.Task, error)
 	// SetBrief stores task id's why line, summary and unchecked mark.

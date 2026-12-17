@@ -8,10 +8,11 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // g5Carry is a carried test criterion of suite and test name.
-func g5Carry(id, suite, name string) factoryd.PlanCriterion { return carriedCriterion(id, suite, name) }
+func g5Carry(id, suite, name string) plans.PlanCriterion { return carriedCriterion(id, suite, name) }
 
 // A bare path is a directory of the repository, never a standard library package; a path that starts with a dash cannot pass for a flag.
 
@@ -63,7 +64,7 @@ func TestTheGateReadsEachRunByItsReportAndOnlyAPassMeetsItsCriterion(t *testing.
 		{"b_long", "b", "TestB", &harness.ProofRun{Started: true, Exit: 1, Report: broken, Output: long}, "", false},
 		{"b_bare", "b", "TestB", &harness.ProofRun{Started: true, Exit: 1, Report: broken}, "criterion b_bare: no test TestB in ./b: Failed FAIL x/b [build failed]", false},
 	}
-	var criteria []factoryd.PlanCriterion
+	var criteria []plans.PlanCriterion
 	var runs []harness.ProofRun
 	for _, rd := range reading {
 		criteria = append(criteria, g5Carry(rd.id, rd.suite, rd.name))

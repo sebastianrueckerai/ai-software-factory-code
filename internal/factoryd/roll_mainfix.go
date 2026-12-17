@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 const (
@@ -428,7 +429,7 @@ func (r *Roller) pause(ctx context.Context, run forge.ActionRun, since time.Time
 			b.Body += r.failedLogs(ctx, redJobs)
 		}
 		t, _, err = FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, nil, kernel.Task{
-			ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0), Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceMainFix, Moments: said,
+			ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Budget(), p.Budget, policy.TrackDirect, 0), Objective: alerts.IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceMainFix, Moments: said,
 		})
 	}
 	if err != nil {
@@ -753,7 +754,7 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 		pr, opened = &created, created.Number
 	}
 	t, _, err := FileFactoryPRTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, r.Budget(), p, b, nil, kernel.Task{
-		ID: taskID, RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: pause.SHA, Source: kernel.SourceRevert, Moments: said,
+		ID: taskID, RiskClass: "standard", Objective: alerts.IssueObjective(b.Title, b.Body), SHA: pause.SHA, Source: kernel.SourceRevert, Moments: said,
 	}, pr.Number, "")
 	if err != nil {
 		if unfiled(ctx, r.Store, taskID) {

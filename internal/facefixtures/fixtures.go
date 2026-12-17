@@ -35,7 +35,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -56,7 +59,7 @@ type Fixture struct {
 	Facts       factoryd.CaseFacts
 	Ask         *factoryd.CaseAsk
 	Approval    *kernel.ApprovalRequest
-	Plan        *factoryd.Plan
+	Plan        *plans.Plan
 	Brief       factoryd.BriefFacts
 	Parent      *kernel.Task
 	Human       *factoryd.HumanAsk
@@ -153,7 +156,7 @@ func same(s string) string { return s }
 func (b *builder) card(n int64, status, source string, age time.Duration, objective string) kernel.Task {
 	t := kernel.Task{ID: TaskID(n), Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: Repository,
 		IssueNumber: n, Objective: objective, Source: source, Author: "sebastian", AuthorWriter: true, RiskClass: "standard",
-		BudgetEUR: 2, CreatedAt: b.now.Add(-age), RequiredCapabilities: []string{"coder"}, Rung: factoryd.RungCheap}
+		BudgetEUR: 2, CreatedAt: b.now.Add(-age), RequiredCapabilities: []string{"coder"}, Rung: alerts.RungCheap}
 	switch status {
 	case "queued":
 		t.Gate, t.GateSince, t.QueueReason, t.QueueSince = factoryd.GateIntake, b.ago(age), kernel.WorkBoundReason+"4 of 4", b.ago(age-time.Minute)
@@ -179,7 +182,7 @@ func (b *builder) card(n int64, status, source string, age time.Duration, object
 // briefed is card's card of issue n filed with brief br: its objective
 // the brief's title and text, its why line and summary the brief's.
 func (b *builder) briefed(n int64, status, source string, age time.Duration, br brief.Text) kernel.Task {
-	t := b.card(n, status, source, age, factoryd.IssueObjective(br.Title, br.Body))
+	t := b.card(n, status, source, age, alerts.IssueObjective(br.Title, br.Body))
 	t.Why, t.Summary = br.Why, br.Summary
 	return t
 }
@@ -313,7 +316,7 @@ func (b *builder) asked(group, name string, t kernel.Task, ask factoryd.HumanAsk
 // source does.
 func (b *builder) human(group, name string, n int64, source, by string, ask factoryd.HumanAsk, age time.Duration) Fixture {
 	br := factoryd.HumanCardText(ask.Q, by, ask.Via == kernel.ViaChat)
-	objective := factoryd.IssueObjective(br.Title, br.Body)
+	objective := alerts.IssueObjective(br.Title, br.Body)
 	t := kernel.Task{ID: TaskID(n), Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: n, Source: source,
 		Objective: objective, Moments: ask.Q.Moments.In(objective), Why: br.Why, Author: "factory-agent", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
 	return b.asked(group, name, t, ask, age)
@@ -335,7 +338,7 @@ func (b *builder) filedHuman(group, name string, n int64, source, decider string
 // body, asked q (the intake's CreateHumanCard).
 func (b *builder) humanIssue(group, name string, n int64, title, body string, q factoryd.HumanQuestion, age time.Duration) Fixture {
 	t := kernel.Task{ID: TaskID(n), Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: n, Source: kernel.SourceWebhook,
-		Objective: factoryd.IssueObjective(title, body), Author: "alice", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
+		Objective: alerts.IssueObjective(title, body), Author: "alice", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
 	return b.asked(group, name, t, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceWebhook, Via: kernel.ViaFactoryd}, age)
 }
 
@@ -345,7 +348,7 @@ const plan1947ID = "t-f654da2d4912"
 
 // plan1947Cards are plan #1947's cards: the three the board read, then the
 // ones the gallery's own plan's cards stand for.
-var plan1947Cards = []factoryd.PlanCard{
+var plan1947Cards = []plans.PlanCard{
 	{Key: "narrow-doclose-409", Role: kernel.RoleFoundation, Title: "The doClose refusal narrowed to plans that hold criteria: the review finding answered on branch card/2084",
 		Why:     "A plan without criteria cannot close today, because the close refusal asks every plan for criteria.",
 		Summary: "The close refusal applies only to plans that hold criteria. A test closes a plan with none and a plan with two."},
@@ -379,18 +382,18 @@ func (b *builder) plan1947() {
 		"Re-cut #1837's criteria gate a third time: the merge press of the integration card's pull request runs GateCriteria on its head and records the plan's six criteria verdicts. "+
 			"The earlier cuts fired the gate on an empty commit; this cut forbids an empty commit and walks one real change to its merge.")
 	t.ID, t.Track, t.PlanName, t.Author, t.BudgetEUR, t.SpentEUR, t.PRNumber, t.MergeCommit = plan1947ID, policy.TrackPlan, "empty commit fires gate", "controller", 5, 0.52, 0, ""
-	p := &factoryd.Plan{
+	p := &plans.Plan{
 		Summary: "Three cards: the foundation narrows the doClose refusal on branch card/2084, a human names the proofs trees in the two reproducible manifests, and the integration card walks the reconciled green head to its merge press.",
-		Spec: &factoryd.Spec{Outcome: "The merge press of one real change records the plan's six criteria verdicts, and no card fires the gate with an empty commit.",
+		Spec: &plans.Spec{Outcome: "The merge press of one real change records the plan's six criteria verdicts, and no card fires the gate with an empty commit.",
 			Glossary: []string{"merge press: the approval of a merge that runs the criteria gate on the head", "proofs trees: the hold-out proof packages under proofs/"}},
-		Criteria: []factoryd.PlanCriterion{
-			{ID: "confirm_view_layered", Kind: factoryd.CriterionTest, Claim: "The plan confirmation drawer renders its layers in order: ask, forms, hold-outs, summary, criteria, fold.",
+		Criteria: []plans.PlanCriterion{
+			{ID: "confirm_view_layered", Kind: plans.CriterionTest, Claim: "The plan confirmation drawer renders its layers in order: ask, forms, hold-outs, summary, criteria, fold.",
 				Suite: "./internal/console", Name: "TestConfirmationViewLayers"},
-			{ID: "confirmation_lead", Kind: factoryd.CriterionTest, Claim: "The confirmation view leads with the decision's ask.", Suite: "./internal/console", Name: "TestConfirmationLead"},
-			{ID: "refusal_names_the_count", Kind: factoryd.CriterionTest, Claim: "A Confirm pressed while hold-outs wait is refused, naming their count.", Suite: "./internal/console", Name: "TestRefusalNamesTheCount"},
-			{ID: "refusal_scrolls", Kind: factoryd.CriterionTest, Claim: "The hold-outs refusal scrolls the zone into view.", Suite: "./internal/console", Name: "TestRefusalScrolls"},
-			{ID: "holdout_inline_update", Kind: factoryd.CriterionTest, Claim: "A hold-out decided inline updates its row without a reload.", Suite: "./internal/console", Name: "TestHoldoutInlineUpdate"},
-			{ID: "guide_asks_one_sentence", Kind: factoryd.CriterionTest, Claim: "The hold-out guide's ask stays one plain sentence.", Suite: "./internal/factoryd", Name: "TestGuideAsksOneSentence"},
+			{ID: "confirmation_lead", Kind: plans.CriterionTest, Claim: "The confirmation view leads with the decision's ask.", Suite: "./internal/console", Name: "TestConfirmationLead"},
+			{ID: "refusal_names_the_count", Kind: plans.CriterionTest, Claim: "A Confirm pressed while hold-outs wait is refused, naming their count.", Suite: "./internal/console", Name: "TestRefusalNamesTheCount"},
+			{ID: "refusal_scrolls", Kind: plans.CriterionTest, Claim: "The hold-outs refusal scrolls the zone into view.", Suite: "./internal/console", Name: "TestRefusalScrolls"},
+			{ID: "holdout_inline_update", Kind: plans.CriterionTest, Claim: "A hold-out decided inline updates its row without a reload.", Suite: "./internal/console", Name: "TestHoldoutInlineUpdate"},
+			{ID: "guide_asks_one_sentence", Kind: plans.CriterionTest, Claim: "The hold-out guide's ask stays one plain sentence.", Suite: "./internal/factoryd", Name: "TestGuideAsksOneSentence"},
 		},
 		Cards: plan1947Cards,
 	}
@@ -403,8 +406,8 @@ func (b *builder) plan1990() {
 	t := b.issue(1990, "done", 3*24*time.Hour, "Fix the price, the ask and the fund guard of the budget floor",
 		"Three fixes of the money faults the budget floor showed, then their acceptance tests.")
 	t.ID, t.Track, t.PlanName, t.Author, t.PRNumber, t.MergeCommit = "t-365470f78d3b", policy.TrackPlan, "price, ask, guard fixes", "controller", 0, ""
-	p := &factoryd.Plan{Summary: "The price fix and the guard fix side by side, then their acceptance tests on the pool funding rigs.",
-		Cards: []factoryd.PlanCard{
+	p := &plans.Plan{Summary: "The price fix and the guard fix side by side, then their acceptance tests on the pool funding rigs.",
+		Cards: []plans.PlanCard{
 			{Key: "price-fix", Role: kernel.RoleFoundation, Title: "Price a card's first session without another task's openings"},
 			{Key: "guard-fix", Role: kernel.RoleFeature, Title: "Never weigh a fund press as a press that bought nothing"},
 			{Key: "floor-acceptance", Role: kernel.RoleIntegration, Title: "Prove the three money fixes end to end", DependsOn: []string{"price-fix", "guard-fix"}},
@@ -416,11 +419,11 @@ func (b *builder) plan1990() {
 // files it: the card's title, then its body (CardBody), and the card's
 // why line and summary.
 func (b *builder) planChild(n int64, status, key string, age time.Duration) kernel.Task {
-	i := slices.IndexFunc(plan1947Cards, func(c factoryd.PlanCard) bool { return c.Key == key })
+	i := slices.IndexFunc(plan1947Cards, func(c plans.PlanCard) bool { return c.Key == key })
 	c := plan1947Cards[i]
-	var deps []factoryd.Dependency
+	var deps []plans.Dependency
 	for _, d := range c.DependsOn {
-		deps = append(deps, factoryd.Dependency{Key: d})
+		deps = append(deps, plans.Dependency{Key: d})
 	}
 	body := factoryd.CardBody(c, nil, "plan #1947", i+1, len(plan1947Cards), "controller", deps, "")
 	t := b.card(n, status, kernel.SourcePlan, age, c.Title+"\n\n"+body)
@@ -520,7 +523,7 @@ var agentSources = []agentSource{
 			"Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots.")
 	}, factoryd.BriefFacts{}},
 	{kernel.SourceAPI, func(b *builder, n int64, status string) kernel.Task {
-		return b.card(n, status, kernel.SourceAPI, 3*time.Hour, factoryd.IssueObjective("Costs: the day cap line under the table",
+		return b.card(n, status, kernel.SourceAPI, 3*time.Hour, alerts.IssueObjective("Costs: the day cap line under the table",
 			"Show today's spend against the day cap under the costs table."))
 	}, factoryd.BriefFacts{}},
 	{kernel.SourcePlan, func(b *builder, n int64, status string) kernel.Task {
@@ -745,7 +748,7 @@ var humanSources = []humanSource{
 		q := factoryd.FreezeQuestion(factoryd.FreezeEvent{Class: "coder", Reset: b.now.Add(5 * time.Hour).UTC().Format(time.RFC3339),
 			Words: "rate limit exceeded: the weekly limit resets later"}, 3, b.now, b.now.Add(-35*time.Minute))
 		fx := b.filedHuman(group, name, n, kernel.SourceFreezeCard, "", q, 35*time.Minute)
-		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
+		fx.Task.Objective = alerts.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{Name: "coder"}},
 	{kernel.SourceAnswerRepair, escalates(kernel.SourceAnswerRepair, "factoryd", func(*builder) factoryd.HumanQuestion {
@@ -769,7 +772,7 @@ var humanSources = []humanSource{
 	{kernel.SourcePlatformDeaths, func(b *builder, group, name string, n int64) Fixture {
 		q := platformDeathsQuestion(b)
 		fx := b.filedHuman(group, name, n, kernel.SourcePlatformDeaths, "", q, 35*time.Minute)
-		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
+		fx.Task.Objective = alerts.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{}},
 	{kernel.SourceProviderOutage, func(b *builder, group, name string, n int64) Fixture {
@@ -780,7 +783,7 @@ var humanSources = []humanSource{
 			{CaseID: 32, TaskID: TaskID(2101), Repository: Repository, Issue: 2101, Kind: casekinds.CasePlanQuestion, Problem: "Which repository do you mean?", Since: b.now.Add(-17 * time.Minute)},
 		}, since, b.now)
 		fx := b.filedHuman(group, name, n, kernel.SourceProviderOutage, "", q, 35*time.Minute)
-		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
+		fx.Task.Objective = alerts.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{}},
 }
@@ -849,10 +852,10 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 			t.SpentEUR, t.PRNumber, f.SpentEUR, f.LeftEUR = 1.4, 0, 1.4, 0.6
 			f.PR, f.PROpen, f.Head, f.Pushed, f.Checks = 0, false, "", false, ""
 			f.LastSession = &factoryd.LastSessionFacts{CostEUR: 1.4}
-			return factoryd.CheckinReason(factoryd.CheckSpend, "the session spent 1.40 EUR of the card's 2.00 EUR in 9 minutes, most of it on reads of the vendored SDK", 0, nil, nil).Input()
+			return factoryd.CheckinReason(sessionfacts.CheckSpend, "the session spent 1.40 EUR of the card's 2.00 EUR in 9 minutes, most of it on reads of the vendored SDK", 0, nil, nil).Input()
 		}},
 	casekinds.CaseCheckinFailed: {"Intake: refuse an issue without a body", "An issue with no body files a card no agent can work. Refuse it with a comment.",
-		checkin(factoryd.CheckTimeCap, factoryd.CheckinTimeCapStop(2*time.Minute), 2*time.Minute)},
+		checkin(sessionfacts.CheckTimeCap, factoryd.CheckinTimeCapStop(2*time.Minute), 2*time.Minute)},
 	casekinds.CaseGateStop: {"Pulse: recompute on a card's status change", "The pulse recomputes only every ten minutes. Recompute it on each status change of a card, at most once a minute.",
 		gateStop(stepnames.ActivityModelReview, "the review keeps one finding the agent says main already fixes", "the limiter in pulse.go:88 holds the bound", factoryd.ActReverify)},
 	casekinds.CaseFindingsRepeated: {"Drawer: the Activity tab", "Show the card's gates and steps in the drawer's Activity tab.",
@@ -860,19 +863,19 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 			t.Usage.Attempts, f.Attempts = 3, 3
 			withFindings(f, false, "drawer_test.go: no test of the gates' order", "drawer.go: the steps lose their durations")
 			f.LastSession = &factoryd.LastSessionFacts{CostEUR: 0.39, Pushed: true, Judged: reviewed(*f), Review: slices.Clone(f.ReviewFindings)}
-			mark := factoryd.CheckinStopMark{Kind: factoryd.CheckSpend, Tip: f.Head}
+			mark := factoryd.CheckinStopMark{Kind: sessionfacts.CheckSpend, Tip: f.Head}
 			return factoryd.RepeatAsk(mark, mark).Input()
 		}},
 	casekinds.CaseDependencyClosed: {"Board export: a download button on the costs page", "Add a download of the newest snapshot beside the costs table.",
 		func(_ *builder, t *kernel.Task, f *factoryd.CaseFacts) factoryd.TripInput {
 			notStarted(t, f)
-			d := factoryd.Dependency{TaskID: TaskID(2188), Issue: 2188, Key: "snapshot-writer", Status: "closed"}
+			d := plans.Dependency{TaskID: TaskID(2188), Issue: 2188, Key: "snapshot-writer", Status: "closed"}
 			f.Dependencies = []factoryd.DepFact{{TaskID: d.TaskID, Issue: d.Issue, Status: d.Status, Why: "the writer moved into #2190", Title: "Board export: write the nightly snapshot"}}
 			return factoryd.DepEndedReason(d).Input()
 		}},
 	casekinds.CaseDependencyFailed: {"Board export: document the snapshot format", "Describe the snapshot's JSON in docs/export.md.",
 		func(_ *builder, _ *kernel.Task, f *factoryd.CaseFacts) factoryd.TripInput {
-			d := factoryd.Dependency{TaskID: TaskID(2189), Issue: 2189, Key: "snapshot-format", Status: "failed"}
+			d := plans.Dependency{TaskID: TaskID(2189), Issue: 2189, Key: "snapshot-format", Status: "failed"}
 			f.Dependencies = []factoryd.DepFact{{TaskID: d.TaskID, Issue: d.Issue, Status: d.Status, Why: failedWhy, Title: "Board export: define the snapshot's JSON"}}
 			return factoryd.DepFailedReason(d).Input()
 		}},
@@ -930,11 +933,11 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 		}},
 	casekinds.CaseOther: {"Console: show the configuration version", "Show the commit of the configuration in force in the console's footer.",
 		func(*builder, *kernel.Task, *factoryd.CaseFacts) factoryd.TripInput {
-			return factoryd.TripInput{Reason: factoryd.StartRefusedReason(factoryd.StepImagePull, factoryd.ThenAnswer,
+			return factoryd.TripInput{Reason: sessionfacts.StartRefusedReason(sessionfacts.StepImagePull, sessionfacts.ThenAnswer,
 				"Back-off pulling image \"git.example/sf/opencode-worker@sha256:aecb2876\": not found"), Kind: casekinds.CaseOther}
 		}},
 	casekinds.CasePolicyClass: {"Policy: a project may lower its pool", "Let a project's file set escalation.pool below the factory's default.",
-		checkin(factoryd.CheckPolicyClass, "the change touches internal/policy, and the factory's rules let only a human approve such changes", 0)},
+		checkin(sessionfacts.CheckPolicyClass, "the change touches internal/policy, and the factory's rules let only a human approve such changes", 0)},
 }
 
 // failedWhy is the reason a card failed with: its session cap.
@@ -967,7 +970,7 @@ func capWait(decision string) func(*builder, *kernel.Task, *factoryd.CaseFacts) 
 		if !errors.As(err, &refused) || refused.Decision != decision {
 			panic(fmt.Sprintf("facefixtures: the fit at %s refused %v", decision, err))
 		}
-		stop := factoryd.CapRefusalReason(factoryd.CapRefusal{Refusal: *refused, At: b.now})
+		stop := factoryd.CapRefusalReason(plans.CapRefusal{Refusal: *refused, At: b.now})
 		f.CapWait, _, _ = strings.Cut(stop.Reason, "\n")
 		return stop.Input()
 	}
@@ -977,7 +980,7 @@ func capWait(decision string) func(*builder, *kernel.Task, *factoryd.CaseFacts) 
 // reason, the work state with it.
 func checkin(kind, reason string, cap time.Duration) func(*builder, *kernel.Task, *factoryd.CaseFacts) factoryd.TripInput {
 	return func(*builder, *kernel.Task, *factoryd.CaseFacts) factoryd.TripInput {
-		return factoryd.CheckinReason(kind, reason, cap, []factoryd.CheckFinding{{Text: "pulse_test.go: no test of the bound"}}, &factoryd.Review{Verdict: "concerns"}).Input()
+		return factoryd.CheckinReason(kind, reason, cap, []sessionfacts.CheckFinding{{Text: "pulse_test.go: no test of the bound"}}, &factoryd.Review{Verdict: "concerns"}).Input()
 	}
 }
 
@@ -1075,8 +1078,8 @@ func (b *builder) variants() {
 		func(_ *builder, t *kernel.Task, f *factoryd.CaseFacts) factoryd.TripInput {
 			t.Usage.Attempts, f.Attempts = 2, 2
 			withFindings(f, false, "drawer.go: the durations round to the hour")
-			return factoryd.TripInput{Kind: casekinds.CaseGateStop, StateKey: "gate", Reason: factoryd.CheckinReason(factoryd.CheckInGate, "the review keeps its concerns on the head", 0,
-				[]factoryd.CheckFinding{{Text: "drawer.go: the durations round to the hour"}}, &factoryd.Review{Verdict: "concerns"}).Reason}
+			return factoryd.TripInput{Kind: casekinds.CaseGateStop, StateKey: "gate", Reason: factoryd.CheckinReason(sessionfacts.CheckInGate, "the review keeps its concerns on the head", 0,
+				[]sessionfacts.CheckFinding{{Text: "drawer.go: the durations round to the hour"}}, &factoryd.Review{Verdict: "concerns"}).Reason}
 		}}
 	red := b.merge(GroupVariant, "merge_approval with red checks")
 	var spec factoryd.MergeSpec
@@ -1201,7 +1204,7 @@ const (
 func (b *builder) card2004(group, name string) Fixture {
 	t := b.card(2004, "waiting-human", kernel.SourcePlan, 24*time.Hour, liveText(2004))
 	t.ID, t.Parent, t.PlanKey, t.Author = "t-e758758121d7", "t-365470f78d3b", "floor-acceptance", "controller"
-	t.BudgetEUR, t.SpentEUR, t.PRNumber, t.RiskClass, t.Rung = 5.7, 5.36452216, 2085, "normal", factoryd.RungFrontier
+	t.BudgetEUR, t.SpentEUR, t.PRNumber, t.RiskClass, t.Rung = 5.7, 5.36452216, 2085, "normal", alerts.RungFrontier
 	t.Gate, t.GateSince, t.Usage.Attempts = factoryd.GateChecks, b.ago(80*time.Minute), 2
 	t.AgentSummary = "APIError: free headroom 0.123179 EUR (task 0.123179, day 235.630250, month 449.964746) fits 392 output tokens after a request of 284912 bytes (about 72172 prompt tokens), below the minimum call of 1024; the card spent 5.18 EUR, and 0.40 EUR is held for the review and the audit (status 402)"
 	f := facts(t, casekinds.CaseBudgetFloor)
@@ -1257,7 +1260,7 @@ func (b *builder) card2091(group, name string) Fixture {
 	f := facts(t, "")
 	question := "The weekly bump needs network access to the upstream registries and file hosts (docker.io, quay.io, ghcr.io, gcr.io, registry.k8s.io, deb.debian.org, snapshot.debian.org, go.dev, github.com, objects.githubusercontent.com), " +
 		"none of which resolve in this sandbox. How should the new digests, sha256 sums and versions be obtained?"
-	in := factoryd.TripInput{Kind: casekinds.CaseAgentEscalate, Reason: factoryd.AgentAsks + question, Asked: &casekinds.AskFacts{Question: question},
+	in := factoryd.TripInput{Kind: casekinds.CaseAgentEscalate, Reason: sessionfacts.AgentAsks + question, Asked: &casekinds.AskFacts{Question: question},
 		Choices: []string{"Open the upstream hosts to this sandbox", "Provide the new pins; I apply and test them", "Refile the card to run where registry access exists"}}
 	up := &factoryd.HandUp{Action: factoryd.ActHandover, Rung: 2, ActionRung: 2,
 		Grounds: "The stop is real and structural: only you hold the sandbox's network policy. No model change, replan or new session can fetch a digest this DNS refuses.",
@@ -1383,14 +1386,14 @@ func (b *builder) merge(group, name string) Fixture {
 
 // humanMerge is the merge request of plan p's card whose human promises
 // wait for a verdict, each a page before the merge's.
-func (b *builder) humanMerge(p *factoryd.Plan) Fixture {
+func (b *builder) humanMerge(p *plans.Plan) Fixture {
 	fx := b.merge(GroupVariant, kernel.ApprovalMerge)
 	var spec factoryd.MergeSpec
 	if err := json.Unmarshal(fx.Approval.Spec, &spec); err != nil {
 		panic(err)
 	}
 	for _, c := range p.Criteria {
-		if c.Kind == factoryd.CriterionHuman {
+		if c.Kind == plans.CriterionHuman {
 			spec.HumanOpen = append(spec.HumanOpen, c.ID)
 		}
 	}
@@ -1426,25 +1429,25 @@ func (b *builder) planAsk(group, name string, confirm bool) Fixture {
 		"Show each project's events as a feed beside the board: who did what, by which way, when.\nThe feed reads the events table; no new store.\n"+
 			"A writer filters it by card and by kind.\nIt pages back 500 rows at most.\nAcceptance: the feed shows a steer within a second of its row.")
 	t.Track, t.PlanName, t.BudgetEUR, t.SpentEUR, t.PRNumber = policy.TrackPlan, "activity feed", 5, 0.38, 0
-	p := &factoryd.Plan{Summary: "Four cards: the feed's read model first, then the page and the filters side by side, then the live rows.",
-		Spec: &factoryd.Spec{Outcome: "A writer opens the feed beside the board and sees who did what, by which way and when, with a steer showing within a second of its row."},
-		Criteria: []factoryd.PlanCriterion{{ID: "steer_within_a_second", Kind: factoryd.CriterionTest, Claim: "A steer shows in the feed within a second of its row.",
+	p := &plans.Plan{Summary: "Four cards: the feed's read model first, then the page and the filters side by side, then the live rows.",
+		Spec: &plans.Spec{Outcome: "A writer opens the feed beside the board and sees who did what, by which way and when, with a steer showing within a second of its row."},
+		Criteria: []plans.PlanCriterion{{ID: "steer_within_a_second", Kind: plans.CriterionTest, Claim: "A steer shows in the feed within a second of its row.",
 			Promise: "A steer shows in the feed within a second.", Suite: "./internal/console", Name: "TestFeedShowsASteerAtOnce"}},
-		Cards: []factoryd.PlanCard{
+		Cards: []plans.PlanCard{
 			{Key: "feed-read", Role: kernel.RoleFoundation, Title: "Events: a paged read of a project's feed"},
 			{Key: "feed-page", Role: kernel.RoleFeature, Title: "Console: the feed page beside the board", DependsOn: []string{"feed-read"}},
 			{Key: "feed-filters", Role: kernel.RoleFeature, Title: "Feed filters: by card and by kind", DependsOn: []string{"feed-read"}},
 			{Key: "feed-live", Role: kernel.RoleIntegration, Title: "Live rows: the stream appends to the feed", DependsOn: []string{"feed-page", "feed-filters"}},
 		}}
-	q := factoryd.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "One week", "The 500 newest rows"},
+	q := plans.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "One week", "The 500 newest rows"},
 		Recommended: "The 500 newest rows", Grounds: "the feed reads one table, and a row bound keeps its page the same size on a quiet and a busy day",
 		Changes: []string{"The feed shows the last day of events.", "The feed shows the last week of events.", "The feed shows the 500 newest events, whatever their age."}}
 	row := factoryd.PlanQuestionRow(q, 1, 1)
 	if confirm {
-		q = factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, *p)}
+		q = plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, *p)}
 		row = factoryd.ConfirmationRow(q, 1, 1)
 	}
-	p.Questions = []factoryd.PlanQuestion{q}
+	p.Questions = []plans.PlanQuestion{q}
 	e := kernel.Event{TaskID: t.ID, Kind: kernel.EventQuestionAsked, Detail: roundTrip(row)}
 	opened, err := factoryd.CaseFromAsk(t, e, "")
 	if err != nil {
@@ -1497,21 +1500,21 @@ func (b *builder) criteriaGap(group, name string) Fixture {
 	n := b.next()
 	t := b.issue(n, "done", 30*time.Hour, "Metrics: divide and conquer", "Twelve panels on the metrics page.")
 	t.Track, t.PlanName, t.PRNumber, t.MergeCommit = policy.TrackPlan, "divide and conquer", 0, ""
-	p := &factoryd.Plan{Summary: "Two cards: the read model, then the page.",
-		Criteria: []factoryd.PlanCriterion{
-			{ID: "size_bound_escape", Kind: factoryd.CriterionTest, Claim: "the panel counts the cards over their size bound",
+	p := &plans.Plan{Summary: "Two cards: the read model, then the page.",
+		Criteria: []plans.PlanCriterion{
+			{ID: "size_bound_escape", Kind: plans.CriterionTest, Claim: "the panel counts the cards over their size bound",
 				Promise: "The panel counts the cards that grew past their size.",
 				Inputs:  "a card over its bound, one unsized and one with no bound", Expected: "1 over, the unsized card counted as large"},
-			{ID: "window_and_existing_figures", Kind: factoryd.CriterionTest, Claim: "the new panels keep the page's window and its old figures",
+			{ID: "window_and_existing_figures", Kind: plans.CriterionTest, Claim: "the new panels keep the page's window and its old figures",
 				Promise: "The new panels keep the page's window and its old figures.",
 				Inputs:  "GET /metrics for the last week", Expected: "twelve panels and the old figures unchanged"},
-			{ID: "ledger_retry_integrity", Kind: factoryd.CriterionTest, Claim: "a retried session spends once in the ledger",
+			{ID: "ledger_retry_integrity", Kind: plans.CriterionTest, Claim: "a retried session spends once in the ledger",
 				Promise: "A retried session spends money once.",
 				Inputs:  "one session answered twice", Expected: "one spend row"},
-			{ID: "panels_read_on_a_phone", Kind: factoryd.CriterionHuman, Claim: "the twelve panels read well on a phone",
+			{ID: "panels_read_on_a_phone", Kind: plans.CriterionHuman, Claim: "the twelve panels read well on a phone",
 				Promise: "The twelve panels read well on a phone.", Evidence: "Open /metrics at 390 px wide"},
 		},
-		Cards: []factoryd.PlanCard{
+		Cards: []plans.PlanCard{
 			{Key: "foundation", Role: kernel.RoleFoundation, Title: "Metrics: the panels' read model"},
 			{Key: "integration", Role: kernel.RoleIntegration, Title: "Metrics: the panels on the page", DependsOn: []string{"foundation"}},
 		}}
@@ -1524,7 +1527,7 @@ func (b *builder) criteriaGap(group, name string) Fixture {
 }
 
 // idsOf are the ids of cs, in their order.
-func idsOf(cs []factoryd.PlanCriterion) []string {
+func idsOf(cs []plans.PlanCriterion) []string {
 	var ids []string
 	for _, c := range cs {
 		ids = append(ids, c.ID)
@@ -1537,21 +1540,21 @@ func idsOf(cs []factoryd.PlanCriterion) []string {
 func (b *builder) card1850(group, name string) Fixture {
 	t := b.card(1850, "done", kernel.SourceWebhook, 3*24*time.Hour, liveText(1850))
 	t.ID, t.Track, t.PlanName, t.PRNumber, t.MergeCommit, t.BudgetEUR, t.SpentEUR = "t-92f610a3a9bf", policy.TrackPlan, "one face for every card", 0, "", 6.69, 2.51
-	p := &factoryd.Plan{
+	p := &plans.Plan{
 		Summary: "Revision 5, cut after #1904's third pod eviction ate its unpushed work; the spec and glossary are the humans' confirmed ones and stand unchanged, and the three test criteria file under new ids that name their revision-4 originals in replaces.",
-		Criteria: []factoryd.PlanCriterion{
-			{ID: "one_face_every_asking_kind_suite", Kind: factoryd.CriterionTest, Name: "TestOneFaceEveryAskingKind", Suite: "acceptance",
+		Criteria: []plans.PlanCriterion{
+			{ID: "one_face_every_asking_kind_suite", Kind: plans.CriterionTest, Name: "TestOneFaceEveryAskingKind", Suite: "acceptance",
 				Claim: "Every asking face — merge, resource, escalation, plan — rendered on the board from its fixture shows exactly one decide block built from the shared case-decide partial in the five-part shape (the ask with its numbers, the why, what the call needs, the recommendation with its source, premade answers as buttons with one-line effects), with exactly one fund control and one note box, and one send whose POST delivers the chosen answer, the fund amount and the note together."},
-			{ID: "plain_cards_whisper", Kind: factoryd.CriterionJudgement,
+			{ID: "plain_cards_whisper", Kind: plans.CriterionJudgement,
 				Claim: "Plain cards whisper: on every plain card kind the spend stays muted below 80 percent of budget and turns prominent only from 80 percent (holds counted), no element carries meaning by colour alone, and normal states sit at low typographic weight — while the asking faces' amber band and carousel (C44) and the criteria card's criterion rows (C45) stand unchanged."},
-			{ID: "plan_card_audit_closes_gaps", Kind: factoryd.CriterionJudgement,
+			{ID: "plan_card_audit_closes_gaps", Kind: plans.CriterionJudgement,
 				Claim: "After #1837's view-rebuild cards merge, the plan card's face is audited against what that rebuild landed, and every gap the audit finds is closed on main or carries a reason a human can check."},
-			{ID: "bound_ask_button_only_suite", Kind: factoryd.CriterionTest, Name: "TestBoundAskAnswersByItsButtonAlone", Suite: "acceptance",
+			{ID: "bound_ask_button_only_suite", Kind: plans.CriterionTest, Name: "TestBoundAskAnswersByItsButtonAlone", Suite: "acceptance",
 				Claim: "A bound ask in the chat is answered by its button alone: while it stands open, a typed message into the chat delivers the message but resolves nothing — the ask stays open with its binding intact — and the button's press settles the ask and runs the bound tool call exactly once."},
-			{ID: "face_conformance_pinned_suite", Kind: factoryd.CriterionTest, Name: "TestFaceConformancePinned", Suite: "acceptance",
+			{ID: "face_conformance_pinned_suite", Kind: plans.CriterionTest, Name: "TestFaceConformancePinned", Suite: "acceptance",
 				Claim: "One conformance test renders every card kind the board can show from fixtures and pins the face contract per kind, so a kind the board can render but the test's registry does not cover fails the run."},
 		},
-		Cards: []factoryd.PlanCard{
+		Cards: []plans.PlanCard{
 			{Key: "decide-partial", Role: kernel.RoleFoundation, Title: "The shared decide partial: case-decide becomes every asking face's block"},
 			{Key: "asking-face-fix", Role: kernel.RoleFeature, Title: "The asking face asks: merge and resource decide blocks carry their own five parts", DependsOn: []string{"decide-partial"}},
 			{Key: "face-conformance-write", Role: kernel.RoleFeature, Title: "Write the face-conformance pin: land #1904's branch and complete the record's four tests",
@@ -1710,7 +1713,7 @@ func (b *builder) cards() {
 	agent("retry replacement", "queued", kernel.SourceWebhook, func(n int64) kernel.Task {
 		old := b.oldCard()
 		t := b.card(n, "queued", old.Source, 2*time.Hour, factoryd.RetryObjective(old, failedWhy, same))
-		t.ID, t.Parent, t.PlanKey, t.Why, t.Summary = factoryd.RetryID(old.ID), old.Parent, old.PlanKey, old.Why, old.Summary
+		t.ID, t.Parent, t.PlanKey, t.Why, t.Summary = plans.RetryID(old.ID), old.Parent, old.PlanKey, old.Why, old.Summary
 		return t
 	})
 	agent("successor", "queued", kernel.SourceSuccessor, sourced(kernel.SourceSuccessor))
@@ -1808,9 +1811,9 @@ func (b *builder) cards() {
 // the planner writes and its steps as the board read them.
 func (b *builder) card2101(group, name string) Fixture {
 	_, steps, _ := strings.Cut(liveText(2101), "\n\n")
-	c := plan1947Cards[slices.IndexFunc(plan1947Cards, func(c factoryd.PlanCard) bool { return c.Key == "manifests-name-the-proofs" })]
+	c := plan1947Cards[slices.IndexFunc(plan1947Cards, func(c plans.PlanCard) bool { return c.Key == "manifests-name-the-proofs" })]
 	t := kernel.Task{ID: "t-d23e2a8d3419", Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: 2101, Source: kernel.SourcePlan,
-		Objective: factoryd.IssueObjective(c.Title, steps), Why: c.Why, Summary: c.Summary, Parent: plan1947ID, PlanKey: c.Key, Author: "controller",
+		Objective: alerts.IssueObjective(c.Title, steps), Why: c.Why, Summary: c.Summary, Parent: plan1947ID, PlanKey: c.Key, Author: "controller",
 		RiskClass: "standard", BudgetEUR: 4, CreatedAt: b.now.Add(-75 * time.Minute)}
 	plan := kernel.Task{ID: plan1947ID, IssueNumber: 1947, PlanName: "empty commit fires gate"}
 	fx := b.asked(group, name, t, factoryd.PlanHumanAsk(plan, c.Title), 75*time.Minute)

@@ -16,6 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // faceView is a board item's small card (C46): one paragraph of the title
@@ -334,7 +336,7 @@ func (c *Console) placeOf(ctx context.Context, v *boardView, k card, asks bool) 
 		}
 		out := `<a class="ref-link" href="#card=` + template.HTMLEscapeString(c.cardLink(ctx, v, repository, t.Parent, issue)) + `">` + template.HTMLEscapeString(name) + `</a>`
 		if p, ok, _ := v.planOf(ctx, c, t.Parent); ok {
-			if i := slices.IndexFunc(p.FilingOrder(), func(pc factoryd.PlanCard) bool { return pc.Key == t.PlanKey }); t.PlanKey != "" && i >= 0 {
+			if i := slices.IndexFunc(p.FilingOrder(), func(pc plans.PlanCard) bool { return pc.Key == t.PlanKey }); t.PlanKey != "" && i >= 0 {
 				out += fmt.Sprintf(" %d/%d", i+1, len(p.Cards))
 			}
 		}
@@ -357,7 +359,7 @@ func (c *Console) placeOf(ctx context.Context, v *boardView, k card, asks bool) 
 
 // planOf is plan id's newest revision, read once a render: ok while it
 // holds cards, err when it could not be read.
-func (v *boardView) planOf(ctx context.Context, c *Console, id string) (factoryd.Plan, bool, error) {
+func (v *boardView) planOf(ctx context.Context, c *Console, id string) (plans.Plan, bool, error) {
 	if r, ok := v.plans[id]; ok {
 		return r.plan, r.plan.Cards != nil, r.err
 	}
@@ -376,7 +378,7 @@ func (v *boardView) planOf(ctx context.Context, c *Console, id string) (factoryd
 // planRead is a plan's read: its newest revision, or why it could not be
 // read.
 type planRead struct {
-	plan factoryd.Plan
+	plan plans.Plan
 	err  error
 }
 
@@ -491,7 +493,7 @@ func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HT
 		words = "waits for " + k.WaitingOn
 	case k.Blocked > 0 && k.Status == "queued":
 		words = "waits for " + k.BlockedOn
-	case k.Status == "queued" && strings.HasPrefix(k.QueueReason, factoryd.NodeWaitReason):
+	case k.Status == "queued" && strings.HasPrefix(k.QueueReason, sessionfacts.NodeWaitReason):
 		words = k.QueueReason
 	case k.Status == "waiting-image":
 		words = "waits for its image"

@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -26,20 +27,20 @@ type gateRig struct {
 }
 
 // gateRigCards is the plan's cards: the integration card "integ" and a feature card "sizes".
-func gateRigCards() []factoryd.PlanCard {
-	return []factoryd.PlanCard{
+func gateRigCards() []plans.PlanCard {
+	return []plans.PlanCard{
 		{Key: "integ", Role: kernel.RoleIntegration, Title: "t", Brief: "b"},
 		{Key: "sizes", Role: kernel.RoleFeature, Title: "t", Brief: "b"},
 	}
 }
 
 // gateRigCriteria is a plan holding criteria, on the cards of gateRigCards.
-func gateRigCriteria(criteria ...factoryd.PlanCriterion) factoryd.Plan {
-	return factoryd.Plan{Summary: "s", Criteria: criteria, Cards: gateRigCards()}
+func gateRigCriteria(criteria ...plans.PlanCriterion) plans.Plan {
+	return plans.Plan{Summary: "s", Criteria: criteria, Cards: gateRigCards()}
 }
 
 // newGateRig files plan p and its proof rows under plan1 and makes card t1 its integration card.
-func newGateRig(t *testing.T, p factoryd.Plan, rows ...factoryd.PlanProof) *gateRig {
+func newGateRig(t *testing.T, p plans.Plan, rows ...factoryd.PlanProof) *gateRig {
 	t.Helper()
 	return newGateRigIn(t, false, p, rows...)
 }
@@ -55,7 +56,7 @@ const proverClass = `  prover:
 `
 
 // newGateRigIn is newGateRig under a policy that runs a prover when withProver.
-func newGateRigIn(t *testing.T, withProver bool, p factoryd.Plan, rows ...factoryd.PlanProof) *gateRig {
+func newGateRigIn(t *testing.T, withProver bool, p plans.Plan, rows ...factoryd.PlanProof) *gateRig {
 	t.Helper()
 	g := gateRigBase(t, withProver, nil)
 	g.plan(p, rows...)
@@ -94,7 +95,7 @@ func gateRigBase(t *testing.T, withProver bool, change func(*factoryd.RunnerConf
 }
 
 // plan files plan p with its proof rows under plan1, once.
-func (g *gateRig) plan(p factoryd.Plan, rows ...factoryd.PlanProof) {
+func (g *gateRig) plan(p plans.Plan, rows ...factoryd.PlanProof) {
 	g.t.Helper()
 	ctx := context.Background()
 	if err := g.pg.CreateTask(ctx, kernel.Task{ID: gateRigPlan, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: repoFull,
@@ -144,12 +145,12 @@ func (g *gateRig) verdicts(id string) []factoryd.CriterionVerdict {
 }
 
 // testCriterion is a test criterion with a claim, naming no suite.
-func testCriterion(id string) factoryd.PlanCriterion {
-	return factoryd.PlanCriterion{ID: id, Kind: factoryd.CriterionTest, Claim: "claim of " + id, Inputs: "inputs of " + id, Expected: "expected of " + id}
+func testCriterion(id string) plans.PlanCriterion {
+	return plans.PlanCriterion{ID: id, Kind: plans.CriterionTest, Claim: "claim of " + id, Inputs: "inputs of " + id, Expected: "expected of " + id}
 }
 
 // carriedCriterion is a test criterion that names its suite and its test, so it runs from the tree.
-func carriedCriterion(id, suite, name string) factoryd.PlanCriterion {
+func carriedCriterion(id, suite, name string) plans.PlanCriterion {
 	c := testCriterion(id)
 	c.Suite, c.Name = suite, name
 	return c

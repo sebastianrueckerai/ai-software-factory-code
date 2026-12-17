@@ -13,6 +13,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // expectedBudget is the budget card t holds when nothing moved it but its
@@ -31,7 +33,7 @@ func (r *digest) expectedBudget(ctx context.Context, t kernel.Task, events []ker
 		if err != nil {
 			return 0, err
 		}
-		asked := CardOf(t.Objective).BudgetEUR
+		asked := alerts.CardOf(t.Objective).BudgetEUR
 		eur = policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, t.Track, asked)
 	}
 	for _, e := range events {
@@ -88,7 +90,7 @@ func (d CardDigest) ownedWait() (ownedWait, bool) {
 	switch {
 	case h.Hold != "" && (h.Status == "queued" || h.Status == "waiting-deps"):
 		return ownedWait{}, false
-	case h.Status == "queued" && strings.HasPrefix(h.QueueReason, NodeWaitReason):
+	case h.Status == "queued" && strings.HasPrefix(h.QueueReason, sessionfacts.NodeWaitReason):
 		// the wait for a node's room is the factory's: no row, so no
 		// queued_over_bound and no run_quiet
 		return ownedWait{}, false

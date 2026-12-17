@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 const (
@@ -51,7 +52,7 @@ func factsStamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 // LiveSessionReader reads a card's running session.
 type LiveSessionReader interface {
-	LiveSession(ctx context.Context, taskID string) (LiveSession, bool, error)
+	LiveSession(ctx context.Context, taskID string) (sessionfacts.LiveSession, bool, error)
 }
 
 // PodReader reads a pod and a node as the cluster reports them now.
@@ -209,7 +210,7 @@ func (r ClusterFactsReader) SessionText(ctx context.Context, taskID, sessionID s
 // liveText reads the card's running session: a session that is neither
 // recorded nor running has no facts to give.
 func (r ClusterFactsReader) liveText(ctx context.Context, taskID, sessionID string, now time.Time) (string, error) {
-	var live LiveSession
+	var live sessionfacts.LiveSession
 	var ok bool
 	var err error
 	if r.Live != nil {

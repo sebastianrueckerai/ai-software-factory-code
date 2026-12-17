@@ -15,10 +15,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
-
-// StepEvent is the timeline step every event is recorded under.
-const StepEvent = "event"
 
 // RecordEvent appends event with detail to taskID's timeline as one line
 // of step event and writes the same event as a row of events, via
@@ -30,7 +28,7 @@ func (tl *Timeline) RecordEvent(ctx context.Context, taskID, event string, detai
 	}
 	entry := map[string]any{"event": event}
 	maps.Copy(entry, detail)
-	if err := tl.Append(ctx, taskID, StepEvent, entry); err != nil {
+	if err := tl.Append(ctx, taskID, alerts.StepEvent, entry); err != nil {
 		log.Printf("task %s: event %s: %v", taskID, event, err)
 	}
 	tl.RecordRow(ctx, taskID, event, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
@@ -46,7 +44,7 @@ func (tl *Timeline) hasEvent(ctx context.Context, taskID, event string, match ma
 	}
 	for _, line := range bytes.Split(body, []byte("\n")) {
 		var e map[string]any
-		if json.Unmarshal(line, &e) != nil || e["step"] != StepEvent || e["event"] != event {
+		if json.Unmarshal(line, &e) != nil || e["step"] != alerts.StepEvent || e["event"] != event {
 			continue
 		}
 		held := true

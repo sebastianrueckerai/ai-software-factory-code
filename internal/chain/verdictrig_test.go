@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 const (
@@ -206,7 +207,7 @@ func (r *verdictRig) task(id string) kernel.Task {
 }
 
 // alerts are the open alerts of kind on repository.
-func (r *verdictRig) alerts(kind, repository string) (open, resolved []factoryd.Alert) {
+func (r *verdictRig) alerts(kind, repository string) (open, resolved []alerts.Alert) {
 	r.t.Helper()
 	all, err := r.store.Alerts(r.t.Context(), 1000)
 	if err != nil {

@@ -20,8 +20,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // CaseFacts is what the ladder knows about a case when it decides: the
@@ -382,7 +385,7 @@ func (r *ladder) atCaseOf(ctx context.Context, f *CaseFacts, t kernel.Task, c Ca
 		return
 	}
 	r.approvedOn(ctx, f, c)
-	pin, _ := ToInt(c.Facts["policy_version"])
+	pin, _ := sessionfacts.ToInt(c.Facts["policy_version"])
 	v, err := r.pinnedVersion(ctx, int64(pin))
 	if err != nil {
 		f.Partial = append(f.Partial, partialHumanClasses+": "+r.scrub(errMessage(err)))
@@ -453,7 +456,7 @@ func CardFacts(t kernel.Task, v policy.Version, model string) CaseFacts {
 	_, project, _ := v.ProjectOf(t.Repository)
 	f := CaseFacts{PR: t.PRNumber, PROpen: t.PRNumber > 0 && t.Status != "merged" && !kernel.Final(t.Status), Stage: t.Gate,
 		Attempts: t.Usage.Attempts, SessionCap: SessionCap(t, v.Document.Limits.Sessions) + t.Usage.SessionsAdded(),
-		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
+		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: sessionfacts.SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
 		BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), LeftEUR: t.Left(), ReserveEUR: v.Document.Limits.GateReserve(), CeilingEUR: cmp.Or(t.CeilingEUR, CardCeiling(v.Document, project)),
 		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !kernel.IsReport(t), Report: kernel.IsReport(t),
 		PosterGrant: t.Usage.PosterAttempts < MaxPosterAttempts, DayCapEUR: v.Document.Budget.DayEUR, MonthCapEUR: v.Document.Budget.MonthEUR,
@@ -610,7 +613,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			if err != nil || !ok {
 				return err
 			}
-			var p Plan
+			var p plans.Plan
 			if err := json.Unmarshal(rev.Plan, &p); err != nil {
 				return err
 			}
@@ -648,7 +651,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			if err != nil || !ok {
 				return err
 			}
-			var p Plan
+			var p plans.Plan
 			if err := json.Unmarshal(rev.Plan, &p); err != nil {
 				return err
 			}
@@ -759,7 +762,7 @@ func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t kernel.Task
 	}
 	// the model the next session opens on, resolved as the run resolves
 	// it; only none at all falls back to the policy's floor
-	m := SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias))
+	m := sessionfacts.SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias))
 	if m == "" {
 		f.FloorEUR = v.Document.Budget.SessionFloor(false)
 		return nil
@@ -816,8 +819,8 @@ func (f *CaseFacts) eventFacts(events []kernel.Event) {
 	}
 	drawn := func(timeOnly bool) int {
 		return slices.IndexFunc(events, func(e kernel.Event) bool {
-			sessions, _ := ToInt(e.Detail["sessions"])
-			seconds, _ := ToInt(e.Detail["agent_time_s"])
+			sessions, _ := sessionfacts.ToInt(e.Detail["sessions"])
+			seconds, _ := sessionfacts.ToInt(e.Detail["agent_time_s"])
 			eur, _ := e.Detail["amount_eur"].(float64)
 			return (e.Kind == kernel.EventCardFunded || e.Kind == kernel.EventCardExtended) && e.Detail["pool"] == true &&
 				(seconds != 0 || !timeOnly && (sessions != 0 || eur != 0))
@@ -841,7 +844,7 @@ func drawFactsAt(events []kernel.Event, i int, pushed func(kernel.Event) bool) *
 	if !hasHead || !hasChecks {
 		return nil
 	}
-	from, _ := ToInt(events[i].Detail["from_sessions"])
+	from, _ := sessionfacts.ToInt(events[i].Detail["from_sessions"])
 	d := &DrawFacts{At: events[i].At, Head: head, Checks: checks, FromSessions: from, Pushed: slices.ContainsFunc(events[:i], pushed),
 		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool { return e.Kind == kernel.EventPlanRevision })}
 	switch ids := events[i].Detail["findings"].(type) {
@@ -993,7 +996,7 @@ func standingConflict(tl []byte, head string) string {
 		if json.Unmarshal(raw, &l) != nil {
 			continue
 		}
-		moved := l.Step == stepMergeMovedHead || l.Step == StepEvent && l.Event == stepMergeMovedHead
+		moved := l.Step == stepMergeMovedHead || l.Step == alerts.StepEvent && l.Event == stepMergeMovedHead
 		switch {
 		case moved && l.Head != "" && l.Head != head:
 			return ""
@@ -1072,12 +1075,12 @@ func (r *ladder) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 			}
 		}
 		if d.Status == "failed" {
-			_, retried, err := r.store.Task(ctx, RetryID(d.TaskID))
+			_, retried, err := r.store.Task(ctx, plans.RetryID(d.TaskID))
 			if err != nil {
 				return nil, err
 			}
 			if retried {
-				fact.Replaced = RetryID(d.TaskID)
+				fact.Replaced = plans.RetryID(d.TaskID)
 			}
 		}
 		out = append(out, fact)
@@ -1102,10 +1105,10 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (DepFact, error) {
 		fact.Why = r.Scrub.String(why)
 	}
 	if t.Status == "failed" {
-		if _, retried, err := r.store.Task(ctx, RetryID(id)); err != nil {
+		if _, retried, err := r.store.Task(ctx, plans.RetryID(id)); err != nil {
 			return DepFact{}, err
 		} else if retried {
-			fact.Replaced = RetryID(id)
+			fact.Replaced = plans.RetryID(id)
 		}
 	}
 	return fact, nil
@@ -1192,12 +1195,12 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 	case refused.backoff() <= ladderBackoffMax:
 		when := "by itself"
 		if due.After(now) {
-			when += " at " + Stamp(due)
+			when += " at " + alerts.Stamp(due)
 		}
 		return "", fmt.Sprintf("no provider freeze holds the card: its newest provider refusal named no reset beyond the ladder's longest backoff of %s, so its next session starts %s, and retry ends no freeze there",
 			MinutesWord(ladderBackoffMax), when), nil
 	case !now.Before(due):
-		return "", fmt.Sprintf("no provider freeze holds the card any more: the reset %s its provider limit named passed, so its next session starts by itself, and retry has no freeze to end", Stamp(due)), nil
+		return "", fmt.Sprintf("no provider freeze holds the card any more: the reset %s its provider limit named passed, so its next session starts by itself, and retry has no freeze to end", alerts.Stamp(due)), nil
 	}
 	v := r.cfg.Policy()
 	class, _ := v.Document.ProviderLimitOf(t.RequiredCapabilities)
@@ -1222,5 +1225,5 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 		return "", FreezeEnded(ownFirst(cards)), nil
 	}
 	return "", fmt.Sprintf("the card waits to the provider limit's reset %s, and no freeze card of the %s class stands open to end the freeze sooner: the card starts by itself at the reset",
-		Stamp(due), class), nil
+		alerts.Stamp(due), class), nil
 }

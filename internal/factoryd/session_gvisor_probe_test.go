@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // The captures of three ends provoked on the live cluster under gVisor, in
@@ -109,7 +110,7 @@ func TestTheLiveGVisorEndsClassify(t *testing.T) {
 			events: []string{"Scheduled", "Pulling", "Pulled", "Created", "Started", "Killing"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			in := deathInput{ns: "cf-probe", pod: tc.pod, uid: tc.uid, node: "sf-2", started: started, ended: ended}
+			in := sessionfacts.DeathInput{Ns: "cf-probe", Pod: tc.pod, Uid: tc.uid, Node: "sf-2", Started: started, Ended: ended}
 			r := deathReader{kube: gvisorAPI(t, tc.gone), kernel: gvisorKernel{t}}.read(context.Background(), in)
 			got := kube.DeathRecord{Class: r.Class, Rule: r.Rule, KillSource: r.KillSource, Resource: r.Resource, Limit: r.Limit,
 				Container: r.Container, Reason: r.Reason, ExitCode: r.ExitCode, PodUID: r.PodUID}
@@ -146,14 +147,14 @@ func TestASandboxKilledUnderGVisorWaitsForItsKillLine(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			now := time.Now()
-			in := deathInput{ns: "ns", pod: "worker-s1", boot: "b-1", started: now.Add(-10 * time.Minute), ended: now}
+			in := sessionfacts.DeathInput{Ns: "ns", Pod: "worker-s1", Boot: "b-1", Started: now.Add(-10 * time.Minute), Ended: now}
 			k := deadPodKube{pod: kube.PodDiagnosis{Phase: "Failed", UID: deathUID, Node: "sf-1",
 				Containers: []kube.ContainerState{{Name: "worker", State: "terminated", Reason: tc.reason, ExitCode: 128}}}}
 			kernel := &scriptedKernel{kills: func(call int) []kube.KernelKill {
 				if call < 2 {
 					return nil
 				}
-				return []kube.KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: in.ended.Add(-time.Second), Seq: 9}}
+				return []kube.KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: in.Ended.Add(-time.Second), Seq: 9}}
 			}}
 			r := deathReader{kube: k, kernel: kernel, wait: time.Hour, poll: 100 * time.Millisecond, margin: deathMargin}.read(context.Background(), in)
 			if r.Class != tc.class || r.Rule != tc.rule || r.ExitCode != 128 || kernel.called() != tc.reads {

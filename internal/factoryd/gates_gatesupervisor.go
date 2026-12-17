@@ -21,6 +21,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -28,9 +30,8 @@ import (
 // The gate supervisor's actions on a machine gate past its bound;
 // escalate is the session supervisor's.
 const (
-	ActionWait   SupervisorAction = "wait"   // extend the run's bound once by its own length
-	ActionRetry  SupervisorAction = "retry"  // stop the attempt; the retry policy runs it again
-	ActionCancel SupervisorAction = "cancel" // fail the task with the diagnosis
+	ActionRetry  sessionfacts.SupervisorAction = "retry"  // stop the attempt; the retry policy runs it again
+	ActionCancel sessionfacts.SupervisorAction = "cancel" // fail the task with the diagnosis
 )
 
 // GateSupervision is one trip handed to SuperviseGate: the run's input and
@@ -45,23 +46,23 @@ type GateSupervision struct {
 	PolicyVersion int64
 }
 
-func (g GateSupervision) allowed() []SupervisorAction {
-	var out []SupervisorAction
+func (g GateSupervision) allowed() []sessionfacts.SupervisorAction {
+	var out []sessionfacts.SupervisorAction
 	if g.CanWait {
-		out = append(out, ActionWait)
+		out = append(out, sessionfacts.ActionWait)
 	}
 	if g.CanRetry {
 		out = append(out, ActionRetry)
 	}
-	return append(out, ActionCancel, ActionEscalate)
+	return append(out, ActionCancel, sessionfacts.ActionEscalate)
 }
 
 // GateDecision is the supervisor's answer; no action when the attempt had
 // ended before it looked (attemptEnded).
 type GateDecision struct {
-	Action         SupervisorAction `json:"action"`
-	Diagnosis      string           `json:"diagnosis"`
-	Recommendation string           `json:"recommendation,omitempty"`
+	Action         sessionfacts.SupervisorAction `json:"action"`
+	Diagnosis      string                        `json:"diagnosis"`
+	Recommendation string                        `json:"recommendation,omitempty"`
 	// Answer is the key of the human's answer the supervisor recommends, one
 	// the stop's face can hold (GateStopAnswers); empty for none.
 	Answer string `json:"answer,omitempty"`
@@ -76,9 +77,9 @@ var attemptEnded = GateDecision{Diagnosis: "the attempt ended before the supervi
 // attempt ended without one) is noise, like a wait.
 func (d GateDecision) verdict() string {
 	if d.Action == "" {
-		return VerdictNoise
+		return alerts.VerdictNoise
 	}
-	return tripVerdict(d.Action)
+	return alerts.TripVerdict(d.Action)
 }
 
 // detail is the decision as its alert's detail.
@@ -89,17 +90,17 @@ func (d GateDecision) detail() map[string]any {
 // GateBundle is what the gate supervisor reads, assembled by factoryd with
 // read-only calls; the model gets no tools.
 type GateBundle struct {
-	Activity  string             `json:"activity"`
-	Attempt   int32              `json:"attempt"`
-	Bound     string             `json:"bound"`
-	Elapsed   string             `json:"elapsed"`
-	Objective string             `json:"objective"`
-	Input     string             `json:"input"`    // the activity's input as JSON, its head
-	Timeline  json.RawMessage    `json:"timeline"` // the task's timeline so far, its last steps as a JSON array, or why it is unreadable
-	LastError string             `json:"last_error,omitempty"`
-	State     map[string]any     `json:"state,omitempty"`
-	Cost      *CostState         `json:"cost,omitempty"` // the deterministic cost and state block, read from the store
-	Allowed   []SupervisorAction `json:"allowed_actions"`
+	Activity  string                          `json:"activity"`
+	Attempt   int32                           `json:"attempt"`
+	Bound     string                          `json:"bound"`
+	Elapsed   string                          `json:"elapsed"`
+	Objective string                          `json:"objective"`
+	Input     string                          `json:"input"`    // the activity's input as JSON, its head
+	Timeline  json.RawMessage                 `json:"timeline"` // the task's timeline so far, its last steps as a JSON array, or why it is unreadable
+	LastError string                          `json:"last_error,omitempty"`
+	State     map[string]any                  `json:"state,omitempty"`
+	Cost      *sessionfacts.CostState         `json:"cost,omitempty"` // the deterministic cost and state block, read from the store
+	Allowed   []sessionfacts.SupervisorAction `json:"allowed_actions"`
 	// Answers are the answers a human gets when the activity's stop reaches
 	// them, each with what it does: the values of the decision's answer.
 	Answers []gateAnswerChoice `json:"human_answers"`
@@ -138,7 +139,7 @@ const (
 
 // gateDecisionTool is the gate supervisor's answer tool, its action enum
 // the bundle's allowed_actions: the prompt's text carries no copy of it.
-func gateDecisionTool(p prompts.Prompt, allowed []SupervisorAction) prompts.Tool {
+func gateDecisionTool(p prompts.Prompt, allowed []sessionfacts.SupervisorAction) prompts.Tool {
 	tool, ok := p.Answer()
 	if !ok {
 		return tool
@@ -171,7 +172,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 	case !r.cfg.Gates.Running(workflowID, in.Trip.ActivityID, in.Trip.Attempt):
 		d = attemptEnded
 	case t.Source == kernel.SourceRoll:
-		d = GateDecision{Action: ActionEscalate, Diagnosis: "a roll task makes no model call: its gate trip goes to a human",
+		d = GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "a roll task makes no model call: its gate trip goes to a human",
 			Recommendation: fmt.Sprintf("look at %s of roll task %s yourself", in.Trip.Activity, t.ID)}
 		if in.Trip.Activity == stepnames.ActivityWaitChecks {
 			d.Diagnosis += "; " + r.rollChecksLine(ctx, t, in)
@@ -195,7 +196,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 		case errors.As(err, &bad):
 			d = invalidDecision(err.Error())
 		case err != nil:
-			d = GateDecision{Action: ActionEscalate, Diagnosis: "the gate supervisor could not be asked: " + err.Error(),
+			d = GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "the gate supervisor could not be asked: " + err.Error(),
 				Recommendation: fmt.Sprintf("look at %s of task %s yourself", in.Trip.Activity, t.ID)}
 		default:
 			d = checkGateDecision(answer, bundle.Allowed, GateStopAnswers(in.Trip.Activity))
@@ -205,7 +206,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 		switch {
 		case !r.cfg.Gates.Running(workflowID, in.Trip.ActivityID, in.Trip.Attempt):
 			late = true
-		case d.Action == ActionWait:
+		case d.Action == sessionfacts.ActionWait:
 			r.cfg.Gates.Wait(workflowID, in.Trip.ActivityID, in.Trip.Attempt)
 		case d.Action == ActionRetry:
 			r.cfg.Gates.Retry(workflowID, in.Trip.ActivityID, in.Trip.Attempt)
@@ -215,7 +216,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 	if late {
 		detail["note"] = "gate ended before the answer"
 	}
-	if err := r.store.ResolveAlert(ctx, in.Trip.AlertID, AlertGateBound, d.verdict(), "supervisor", detail); err != nil {
+	if err := r.store.ResolveAlert(ctx, in.Trip.AlertID, alerts.AlertGateBound, d.verdict(), "supervisor", detail); err != nil {
 		log.Printf("task %s: judge alert %d: %v", t.ID, in.Trip.AlertID, err)
 	}
 	detail["activity"], detail["attempt"], detail["alert"] = in.Trip.Activity, in.Trip.Attempt, in.Trip.AlertID
@@ -276,7 +277,7 @@ func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in GateSuperv
 // before it looked: the trip's run had ended. An alert resolved already
 // (a retry of this call) stays as it is.
 func (r *gates) DropTrip(ctx context.Context, taskID string, trip GateTrip) error {
-	err := r.store.ResolveAlert(ctx, trip.AlertID, AlertGateBound, attemptEnded.verdict(), kernel.FactoryDecider, attemptEnded.detail())
+	err := r.store.ResolveAlert(ctx, trip.AlertID, alerts.AlertGateBound, attemptEnded.verdict(), kernel.FactoryDecider, attemptEnded.detail())
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
@@ -440,7 +441,7 @@ func lastResult(model string, timeline []byte, tail json.RawMessage, step string
 	state := map[string]any{"model": model}
 	var lines []map[string]any
 	_ = json.Unmarshal(tail, &lines) // an unreadable timeline is a string: no line
-	switch last := LastStep(timeline, step); {
+	switch last := alerts.LastStep(timeline, step); {
 	case last == nil:
 		state["last_result"] = "none on this task's timeline"
 	case !slices.ContainsFunc(lines, func(m map[string]any) bool { return m["step"] == step }):
@@ -496,7 +497,7 @@ func Scrubbed(b GateBundle, s *redact.Scrubber) any {
 
 // invalidDecision is the escalation of an answer that is no decision.
 func invalidDecision(why string) GateDecision {
-	return GateDecision{Action: ActionEscalate, Diagnosis: "supervisor answer invalid (" + why + ")",
+	return GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "supervisor answer invalid (" + why + ")",
 		Recommendation: "read the bundle on the alert's timeline and decide"}
 }
 
@@ -504,15 +505,15 @@ func invalidDecision(why string) GateDecision {
 // action not allowed on this run any more escalates. A recommended answer
 // the stop's face cannot hold is dropped, and the recommendation stands as
 // words.
-func checkGateDecision(a GateDecisionAnswer, allowed []SupervisorAction, answers []string) GateDecision {
-	d := GateDecision{Action: SupervisorAction(a.Action), Diagnosis: a.Diagnosis, Recommendation: a.Recommendation, Answer: a.Answer}
+func checkGateDecision(a GateDecisionAnswer, allowed []sessionfacts.SupervisorAction, answers []string) GateDecision {
+	d := GateDecision{Action: sessionfacts.SupervisorAction(a.Action), Diagnosis: a.Diagnosis, Recommendation: a.Recommendation, Answer: a.Answer}
 	d.Diagnosis, d.Recommendation = strings.TrimSpace(d.Diagnosis), strings.TrimSpace(d.Recommendation)
-	if d.Action != ActionEscalate || !slices.Contains(answers, d.Answer) {
+	if d.Action != sessionfacts.ActionEscalate || !slices.Contains(answers, d.Answer) {
 		d.Answer = ""
 	}
 	switch {
 	case !slices.Contains(allowed, d.Action):
-		return GateDecision{Action: ActionEscalate, Diagnosis: fmt.Sprintf("%q is not allowed on this run any more; the supervisor's diagnosis: %s", d.Action, d.Diagnosis),
+		return GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: fmt.Sprintf("%q is not allowed on this run any more; the supervisor's diagnosis: %s", d.Action, d.Diagnosis),
 			Recommendation: cmp.Or(d.Recommendation, "decide whether the activity may run on")}
 	}
 	return d

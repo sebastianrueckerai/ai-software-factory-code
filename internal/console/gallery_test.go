@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"golang.org/x/net/html"
 )
 
@@ -160,7 +161,7 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 // case a fake would make up for a waiting card.
 func galleryScene() labScene {
 	return labScene{spend: 61.40, chatSpend: 3.85, objects: map[string]string{}, cases: map[string][]factoryd.Case{}, asks: map[int64]factoryd.CaseAsk{},
-		plans: map[string][]factoryd.PlanRevision{}, questions: map[string][]factoryd.PlanQuestion{}}
+		plans: map[string][]plans.PlanRevision{}, questions: map[string][]plans.PlanQuestion{}}
 }
 
 // fixtureScene is the code project holding fixture fx, and the plan a
@@ -218,7 +219,7 @@ func (s *labScene) seat(fx facefixtures.Fixture) {
 		if err != nil {
 			panic(err)
 		}
-		s.plans[fx.Task.ID] = []factoryd.PlanRevision{{TaskID: fx.Task.ID, Revision: revision, Plan: plan, SHA256: facefixtures.PlanSHA, CreatedAt: fx.Task.CreatedAt}}
+		s.plans[fx.Task.ID] = []plans.PlanRevision{{TaskID: fx.Task.ID, Revision: revision, Plan: plan, SHA256: facefixtures.PlanSHA, CreatedAt: fx.Task.CreatedAt}}
 		s.questions[fmt.Sprintf("%s %d", fx.Task.ID, revision)] = p.Questions
 	}
 	s.tasks = append(s.tasks, bt)
@@ -278,7 +279,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			q := fx.Plan.Questions[0]
 			q.Choices, q.Recommended = []string{"One day", "One week", long}, long
 			p := *fx.Plan
-			p.Questions = []factoryd.PlanQuestion{q}
+			p.Questions = []plans.PlanQuestion{q}
 			fx.Plan = &p
 			row := roundTripped(factoryd.PlanQuestionRow(q, 1, 1))
 			opened, err := factoryd.CaseFromAsk(fx.Task, kernel.Event{TaskID: fx.Task.ID, Kind: kernel.EventQuestionAsked, Detail: row}, "")

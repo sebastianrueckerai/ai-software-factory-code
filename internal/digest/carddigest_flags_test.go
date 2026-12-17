@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // sha256 of each lowercased text, by sha256sum.
@@ -47,12 +48,12 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 	}{
 		{"a finding confirmed by two check-ins", nil, func(g *digestWorld) []factoryd.DigestFlag {
 			g.line(10, "model_review", map[string]any{"verdict": "concerns", "findings": []string{findingA, findingB}, "round": 1})
-			g.line(12, "checkin", map[string]any{"round": 1, "decision": factoryd.CheckHandover,
-				"verdicts": map[string]factoryd.CheckVerdict{findingA: {State: factoryd.CheckConfirmed}, findingB: {State: factoryd.CheckConfirmed}},
-				"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.CheckHandover}})
+			g.line(12, "checkin", map[string]any{"round": 1, "decision": sessionfacts.CheckHandover,
+				"verdicts": map[string]sessionfacts.CheckVerdict{findingA: {State: sessionfacts.CheckConfirmed}, findingB: {State: sessionfacts.CheckConfirmed}},
+				"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: sessionfacts.CheckHandover}})
 			g.line(14, "checkin", map[string]any{"round": 1, "decision": factoryd.RungHandUp,
-				"verdicts": map[string]factoryd.CheckVerdict{findingA: {State: factoryd.CheckConfirmed}, findingB: {State: factoryd.CheckDropped}},
-				"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.RungHandUp}})
+				"verdicts": map[string]sessionfacts.CheckVerdict{findingA: {State: sessionfacts.CheckConfirmed}, findingB: {State: sessionfacts.CheckDropped}},
+				"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: factoryd.RungHandUp}})
 			return []factoryd.DigestFlag{{Name: "finding_confirmed_twice", Detail: idA}}
 		}},
 		// k1's answer at minute 10 was tried by the session at 11 that ran and the same
@@ -89,7 +90,7 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 			return nil
 		}},
 		{"a check-in cut before its decision", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			g.line(10, "checkin", map[string]any{"round": 1, "record": factoryd.CheckInRecord{Moment: factoryd.CheckInGate, ToolCalls: 3}})
+			g.line(10, "checkin", map[string]any{"round": 1, "record": sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, ToolCalls: 3}})
 			return []factoryd.DigestFlag{{Name: "checkin_cut", Detail: "+0:10"}}
 		}},
 		{"a push between them", nil, func(g *digestWorld) []factoryd.DigestFlag {

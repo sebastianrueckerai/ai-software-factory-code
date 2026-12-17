@@ -6,97 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
 
-// Alert kinds: an activity past its policy bound, a session
-// supervisor trip, an agent asking the issue author.
-const (
-	AlertGateBound      = "gate_bound"
-	AlertSupervisorTrip = "supervisor_trip"
-	AlertInfoRequest    = "info_request"
-	// AlertSigNoz is a SigNoz alert in a project's namespace, filed as a
-	// bug issue (Task 70).
-	AlertSigNoz = "alert"
-	// AlertConfigRejected is a commit of the configuration tree factoryd
-	// refused, filed as a human-lane issue on the tree's repository.
-	AlertConfigRejected = "config_rejected"
-	// AlertScreening is the screening stage's suspect verdict:
-	// real when a human closes the issue, noise when one lets it run.
-	AlertScreening = "screening"
-	// AlertMonthCap is the month's variable spend at 50, 80 and 100 percent
-	// of budget.month_eur, one row each per UTC month (fingerprint
-	// month/percent); the cap's also files a human-lane issue.
-	AlertMonthCap = "month_cap"
-	// AlertChainRed and AlertChainStalled are the chain poller's rules:
-	// a repository's head run concluded red, or its chain sat past the
-	// stall bound — one open row per project (fingerprint the
-	// repository), resolved when a green head concludes.
-	AlertChainRed     = "chain_red"
-	AlertChainStalled = "chain_stalled"
-	// AlertChainUncarried is a merged card the chain never carried past the
-	// project's stall bound, one open row per card (fingerprint repository
-	// and id), resolved when the card gains a carry row or leaves merged.
-	AlertChainUncarried = "chain_uncarried"
-	// AlertImage is the imager's: an invalid factory/images.yaml (source
-	// file), an image above policy.MaxImageBytes (size), a pin pull request
-	// it will not or cannot merge (pin), a pinned digest the images key did
-	// not sign (unsigned); one row per fingerprint, ever.
-	AlertImage = "image"
-)
-
-// An alert's verdict: it pointed at a real problem, or it was noise.
-const (
-	VerdictReal  = "real"
-	VerdictNoise = "noise"
-	// VerdictUnjudged closes an info_request alert whose task ended before
-	// an approver judged it.
-	VerdictUnjudged = "unjudged"
-	// VerdictSameCause is how the escalation alerts before the case judged a
-	// second escalation of one fault: its detail's same_as names the first
-	// card's task. Nothing judges one now; the rows stay readable.
-	VerdictSameCause = "same_cause"
-)
-
-// Alert is an alerts row. A machine that decides at once (the supervisor)
-// writes the verdict with the row; an info request's verdict is a human's.
-type Alert struct {
-	ID   int64
-	Kind string
-	// Source is gate_bound's activity, supervisor_trip's detector,
-	// month_cap's percent, and the asker of the escalation alerts before
-	// the case (escalationSource), which stay readable.
-	Source     string
-	TaskID     string
-	RaisedAt   time.Time
-	BoundS     int // gate_bound only
-	ResolvedAt *time.Time
-	Verdict    string // "" while open
-	ResolvedBy string
-	// Fingerprint is the SigNoz alert's (kind alert), the refused commit
-	// (kind config_rejected).
-	Fingerprint string
-	Detail      map[string]any
-}
-
-// tripVerdict is a supervisor decision as an alert verdict: a continue or
-// a gate's wait found the trip was noise, every other action acted on a
-// real problem.
-func tripVerdict(a SupervisorAction) string {
-	if a == ActionContinue || a == ActionWait {
-		return VerdictNoise
-	}
-	return VerdictReal
-}
-
 // intakeStore is the intake part's store: its SQL on the base's pool.
 type intakeStore struct{ *storeBase }
 
-func (s *intakeStore) InsertAlert(ctx context.Context, a Alert) (int64, error) {
+func (s *intakeStore) InsertAlert(ctx context.Context, a alerts.Alert) (int64, error) {
 	if a.Detail == nil {
 		a.Detail = map[string]any{}
 	}
@@ -118,24 +38,24 @@ func (s *intakeStore) InsertAlert(ctx context.Context, a Alert) (int64, error) {
 const alertColumns = `id, kind, source, COALESCE(task_id, ''), raised_at, COALESCE(bound_s, 0), resolved_at,
 	COALESCE(verdict, ''), COALESCE(resolved_by, ''), COALESCE(fingerprint, ''), detail`
 
-func scanAlert(row interface{ Scan(...any) error }) (Alert, error) {
-	var a Alert
+func scanAlert(row interface{ Scan(...any) error }) (alerts.Alert, error) {
+	var a alerts.Alert
 	var detail []byte
 	if err := row.Scan(&a.ID, &a.Kind, &a.Source, &a.TaskID, &a.RaisedAt, &a.BoundS, &a.ResolvedAt,
 		&a.Verdict, &a.ResolvedBy, &a.Fingerprint, &detail); err != nil {
-		return Alert{}, err
+		return alerts.Alert{}, err
 	}
 	return a, json.Unmarshal(detail, &a.Detail)
 }
 
 // Alerts lists the newest limit alerts, newest first.
-func (s *intakeStore) Alerts(ctx context.Context, limit int) ([]Alert, error) {
+func (s *intakeStore) Alerts(ctx context.Context, limit int) ([]alerts.Alert, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+alertColumns+` FROM alerts ORDER BY id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Alert
+	var out []alerts.Alert
 	for rows.Next() {
 		a, err := scanAlert(rows)
 		if err != nil {
@@ -148,7 +68,7 @@ func (s *intakeStore) Alerts(ctx context.Context, limit int) ([]Alert, error) {
 
 // NewestAlertRows is the newest alerts row of kind of each fingerprint
 // whose detail names namespace, every namespace for "", oldest first.
-func (s *intakeStore) NewestAlertRows(ctx context.Context, kind, namespace string) ([]Alert, error) {
+func (s *intakeStore) NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+alertColumns+` FROM (
 		SELECT DISTINCT ON (fingerprint) * FROM alerts WHERE kind = $1 AND fingerprint IS NOT NULL ORDER BY fingerprint, id DESC) newest
 		WHERE $2 = '' OR detail->>'namespace' = $2 ORDER BY id`, kind, namespace)
@@ -156,7 +76,7 @@ func (s *intakeStore) NewestAlertRows(ctx context.Context, kind, namespace strin
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Alert
+	var out []alerts.Alert
 	for rows.Next() {
 		a, err := scanAlert(rows)
 		if err != nil {
@@ -168,21 +88,21 @@ func (s *intakeStore) NewestAlertRows(ctx context.Context, kind, namespace strin
 }
 
 // AlertByFingerprint is the newest SigNoz alert row of fingerprint.
-func (s *intakeStore) AlertByFingerprint(ctx context.Context, kind, fingerprint string) (Alert, bool, error) {
+func (s *intakeStore) AlertByFingerprint(ctx context.Context, kind, fingerprint string) (alerts.Alert, bool, error) {
 	a, err := scanAlert(s.db.QueryRowContext(ctx,
 		`SELECT `+alertColumns+` FROM alerts WHERE fingerprint = $1 AND kind = $2 ORDER BY id DESC LIMIT 1`, fingerprint, kind))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Alert{}, false, nil
+		return alerts.Alert{}, false, nil
 	}
 	return a, err == nil, err
 }
 
 // AlertByTask is the newest alert of kind linked to task taskID.
-func (s *intakeStore) AlertByTask(ctx context.Context, kind, taskID string) (Alert, bool, error) {
+func (s *intakeStore) AlertByTask(ctx context.Context, kind, taskID string) (alerts.Alert, bool, error) {
 	a, err := scanAlert(s.db.QueryRowContext(ctx,
 		`SELECT `+alertColumns+` FROM alerts WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 1`, taskID, kind))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Alert{}, false, nil
+		return alerts.Alert{}, false, nil
 	}
 	return a, err == nil, err
 }
@@ -226,7 +146,7 @@ func (s *intakeStore) JudgeOpenTaskAlerts(ctx context.Context, taskID, verdict, 
 func (s *intakeStore) ScreeningLetRun(ctx context.Context, taskID string) (bool, error) {
 	var let bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM alerts WHERE task_id = $1 AND kind = $2 AND verdict = $3)`,
-		taskID, AlertScreening, VerdictNoise).Scan(&let)
+		taskID, alerts.AlertScreening, alerts.VerdictNoise).Scan(&let)
 	return let, err
 }
 
@@ -261,8 +181,8 @@ func (s *intakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskI
 		return err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	res, err := tx.ExecContext(ctx, resolveAlertSQL, alertID, VerdictUnjudged, kernel.FactoryDecider, b, AlertSigNoz)
-	if err := OneRow(res, err, "open "+AlertSigNoz+" alert"); err != nil {
+	res, err := tx.ExecContext(ctx, resolveAlertSQL, alertID, alerts.VerdictUnjudged, kernel.FactoryDecider, b, alerts.AlertSigNoz)
+	if err := OneRow(res, err, "open "+alerts.AlertSigNoz+" alert"); err != nil {
 		return err
 	}
 	events, changed, err := ChangeStatusOn(ctx, tx, TransitionSet+`, closing_reason = $4`, TransitionWhere, taskID, "closed", HumanCardWaits, reason)
@@ -326,7 +246,7 @@ func (s *intakeStore) SetAlertTask(ctx context.Context, id int64, taskID string,
 func (s *intakeStore) ResolveChainAlerts(ctx context.Context, repository string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE alerts SET verdict = $2, resolved_by = $3, resolved_at = now()
 		WHERE kind = ANY($4) AND fingerprint = $1 AND verdict IS NULL`,
-		repository, VerdictReal, "factoryd", []string{AlertChainRed, AlertChainStalled})
+		repository, alerts.VerdictReal, "factoryd", []string{alerts.AlertChainRed, alerts.AlertChainStalled})
 	return err
 }
 
@@ -339,7 +259,7 @@ func (s *intakeStore) ResolveChainUncarried(ctx context.Context, repository stri
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE alerts SET verdict = $2, resolved_by = $3, resolved_at = now()
 		WHERE kind = $4 AND source = $1 AND verdict IS NULL AND fingerprint <> ALL($5)`,
-		repository, VerdictReal, "factoryd", AlertChainUncarried, standing)
+		repository, alerts.VerdictReal, "factoryd", alerts.AlertChainUncarried, standing)
 	return err
 }
 
@@ -369,7 +289,7 @@ func (s *intakeStore) AlertCounts(ctx context.Context) ([]AlertCount, error) {
 
 // alertKinds are the alerts table's kinds, reported by
 // factory.alert.count with every verdict.
-var alertKinds = []string{AlertGateBound, AlertSupervisorTrip, AlertInfoRequest, AlertSigNoz, AlertScreening, AlertMonthCap, AlertChainRed, AlertChainStalled, AlertChainUncarried, AlertImage}
+var alertKinds = []string{alerts.AlertGateBound, alerts.AlertSupervisorTrip, alerts.AlertInfoRequest, alerts.AlertSigNoz, alerts.AlertScreening, alerts.AlertMonthCap, alerts.AlertChainRed, alerts.AlertChainStalled, alerts.AlertChainUncarried, alerts.AlertImage}
 
 // RegisterAlertCount exports factory.alert.count{kind,verdict}, read from
 // the alerts table at each export: every kind and verdict, 0 when the table
@@ -385,7 +305,7 @@ func RegisterAlertCount(meter metric.Meter, counts func(context.Context) ([]Aler
 			}
 			n := map[[2]string]int64{}
 			for _, k := range alertKinds {
-				for _, v := range []string{VerdictReal, VerdictNoise, VerdictUnjudged, VerdictSameCause, "open"} {
+				for _, v := range []string{alerts.VerdictReal, alerts.VerdictNoise, alerts.VerdictUnjudged, alerts.VerdictSameCause, "open"} {
 					n[[2]string{k, v}] = 0
 				}
 			}

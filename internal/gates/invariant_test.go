@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // g5Invariant is the invariant criterion of the whole suite.
-var g5Invariant = factoryd.PlanCriterion{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."}
+var g5Invariant = plans.PlanCriterion{ID: "all_green", Kind: plans.CriterionInvariant, Suite: "./..."}
 
 // g5invariantRow is card t1's gate row of the invariant criterion.
 func (g *gateRig) g5invariantRow() (factoryd.CriterionVerdict, bool) {

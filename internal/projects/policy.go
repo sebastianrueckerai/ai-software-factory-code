@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // PolicyStore holds the loaded configuration versions, the holds and the
@@ -374,10 +375,10 @@ type ConfigBook interface {
 	// TransitionTask moves task id to status to, from one of from.
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
 	// InsertAlert stores a, answered with its id.
-	InsertAlert(ctx context.Context, a factoryd.Alert) (int64, error)
+	InsertAlert(ctx context.Context, a alerts.Alert) (int64, error)
 	// AlertByFingerprint is the alert of kind and fingerprint, false when
 	// none was raised yet.
-	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (factoryd.Alert, bool, error)
+	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (alerts.Alert, bool, error)
 	// SetAlertTask links alert id to task taskID, detail added to its
 	// detail.
 	SetAlertTask(ctx context.Context, id int64, taskID string, detail map[string]any) error
@@ -428,12 +429,12 @@ func ConfigStays(current policy.Version, loaded bool) string {
 // written first and linked to the task once the issue is filed, so a
 // failed filing is tried again without a second issue.
 func (a *ConfigAlarm) Raise(ctx context.Context, commit string, reason error, current policy.Version, loaded bool) error {
-	row, ok, err := a.Store.AlertByFingerprint(ctx, factoryd.AlertConfigRejected, commit)
+	row, ok, err := a.Store.AlertByFingerprint(ctx, alerts.AlertConfigRejected, commit)
 	if err != nil || row.TaskID != "" {
 		return err
 	}
 	if !ok {
-		if row.ID, err = a.Store.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertConfigRejected, Source: "loader", Fingerprint: commit,
+		if row.ID, err = a.Store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertConfigRejected, Source: "loader", Fingerprint: commit,
 			Detail: map[string]any{"commit": commit, "repository": a.Repo.String(), "reason": reason.Error(), "current": current.ID}}); err != nil {
 			return err
 		}
@@ -453,7 +454,7 @@ func (a *ConfigAlarm) Raise(ctx context.Context, commit string, reason error, cu
 // ReadFailing is PolicyLoader.ReadFailing: an alerts row, judged real,
 // without an issue, since what fails may be the way to Forgejo.
 func (a *ConfigAlarm) ReadFailing(ctx context.Context, err error) error {
-	_, ierr := a.Store.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertConfigRejected, Source: "read", Verdict: factoryd.VerdictReal, ResolvedBy: "factoryd",
+	_, ierr := a.Store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertConfigRejected, Source: "read", Verdict: alerts.VerdictReal, ResolvedBy: "factoryd",
 		Detail: map[string]any{"repository": a.Repo.String(), "error": err.Error(), "failed_reads": readFailureStreak}})
 	return ierr
 }
@@ -474,12 +475,12 @@ func (a *ConfigAlarm) Resolve(ctx context.Context, v policy.Version) error {
 		if t.Source != kernel.SourceConfig || t.Repository != a.Repo.String() {
 			continue
 		}
-		row, ok, err := a.Store.AlertByFingerprint(ctx, factoryd.AlertConfigRejected, t.SHA)
+		row, ok, err := a.Store.AlertByFingerprint(ctx, alerts.AlertConfigRejected, t.SHA)
 		if err != nil {
 			return err
 		}
 		if ok && row.Verdict == "" {
-			if err := a.Store.ResolveAlert(ctx, row.ID, factoryd.AlertConfigRejected, factoryd.VerdictReal, "factoryd", map[string]any{"fixed_by": v.Commit}); err != nil {
+			if err := a.Store.ResolveAlert(ctx, row.ID, alerts.AlertConfigRejected, alerts.VerdictReal, "factoryd", map[string]any{"fixed_by": v.Commit}); err != nil {
 				return err
 			}
 		}

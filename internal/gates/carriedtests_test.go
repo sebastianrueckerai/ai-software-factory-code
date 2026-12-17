@@ -9,11 +9,12 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // g7DoorOpen is a carried test criterion: it names its suite and its test.
-func g7DoorOpen() factoryd.PlanCriterion {
-	return factoryd.PlanCriterion{ID: "door_open", Kind: factoryd.CriterionTest, Claim: "a door opens for its key", Inputs: "POST /doors/1/open with key 7", Expected: "200",
+func g7DoorOpen() plans.PlanCriterion {
+	return plans.PlanCriterion{ID: "door_open", Kind: plans.CriterionTest, Claim: "a door opens for its key", Inputs: "POST /doors/1/open with key 7", Expected: "200",
 		Suite: "internal/doors", Name: "TestDoorOpen"}
 }
 

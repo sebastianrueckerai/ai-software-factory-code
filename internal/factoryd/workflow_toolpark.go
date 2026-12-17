@@ -19,7 +19,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -241,7 +243,7 @@ func (r *flow) RequestImage(ctx context.Context, repository, tool, need, image, 
 	}
 	p := ImagePark{Project: project, Target: cmp.Or(image, toolImage(tool)), Tool: tool, Need: need}
 	if refusal := capRefusal(project, p.Target, c.Images, declared); refusal != "" {
-		return ImageAsk{}, ErrImageRequest("The factory refuses: " + refusal + ". Add the tool to one of them with image, or file a card that removes an image from " + ImagesPath + ".")
+		return ImageAsk{}, ErrImageRequest("The factory refuses: " + refusal + ". Add the tool to one of them with image, or file a card that removes an image from " + sessionfacts.ImagesPath + ".")
 	}
 	var open bool
 	if p.ToolTask, open, err = r.toolCardOf(ctx, repository, p.Target, ""); err != nil {
@@ -259,12 +261,12 @@ func (r *flow) RequestImage(ctx context.Context, repository, tool, need, image, 
 // imagesOnMain is repo's images.yaml on main and the images it declares,
 // nil and none where it has no file.
 func (r *flow) imagesOnMain(ctx context.Context, repo kernel.Repo) ([]byte, map[string]policy.ImageSpec, error) {
-	raw, _, err := r.forgejo.FileContent(ctx, repo.Owner, repo.Name, kernel.MainBranch, ImagesPath)
+	raw, _, err := r.forgejo.FileContent(ctx, repo.Owner, repo.Name, kernel.MainBranch, sessionfacts.ImagesPath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("read %s: %w", ImagesPath, err)
+		return nil, nil, fmt.Errorf("read %s: %w", sessionfacts.ImagesPath, err)
 	}
 	file, _ := policy.ParseImagesFile(raw)
 	return raw, file.Images, nil
@@ -395,9 +397,9 @@ func refusalAdvice(p ImagePark) string {
 	case RefusedClosed:
 		return fmt.Sprintf("see why #%d closed, and reopen it or file the tool's card again, then answer", p.ToolIssue)
 	case RefusedUndeclared:
-		return "make " + ImagesPath + " declare image " + p.Target + " with the tool, then answer"
+		return "make " + sessionfacts.ImagesPath + " declare image " + p.Target + " with the tool, then answer"
 	case RefusedBuildFailed:
-		return "read the builder's run, correct the image's entry in " + ImagesPath + ", then answer"
+		return "read the builder's run, correct the image's entry in " + sessionfacts.ImagesPath + ", then answer"
 	}
 	return "read why the factory refused the last ask, act on it, then answer"
 }
@@ -516,7 +518,7 @@ func (r *flow) admitToolAsk(ctx context.Context, taskID, tool string) error {
 	_, declared, err := r.imagesOnMain(ctx, repo)
 	if err != nil {
 		log.Printf("task %s: request_tool: %v", t.ID, err)
-		return ErrImageRequest("The factory could not read this project's image list, `" + ImagesPath + "` on main, to judge the ask. Call `request_tool` again.")
+		return ErrImageRequest("The factory could not read this project's image list, `" + sessionfacts.ImagesPath + "` on main, to judge the ask. Call `request_tool` again.")
 	}
 	if refusal := parkRefusal(policy.ToolCard(t.Source, t.ToolImage), r.configRepo(t.Repository), project, cmp.Or(cardImage(t.Image), toolImage(tool)), c.Images, declared); refusal != "" {
 		return ErrImageRequest(refusal)
@@ -569,8 +571,8 @@ func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p ImagePark, pinne
 		return kernel.Task{}, err
 	}
 	card := kernel.Task{ID: p.ToolTask, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, proj.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), Repository: a.repository, Source: policy.SourceToolRequest,
-		Rung: RungCheap, Author: a.by, AuthorWriter: true, ToolImage: p.Target}
+		Objective: alerts.IssueObjective(b.Title, b.Body), Repository: a.repository, Source: policy.SourceToolRequest,
+		Rung: alerts.RungCheap, Author: a.by, AuthorWriter: true, ToolImage: p.Target}
 	if a.card != nil {
 		card.Parent, card.Priority, card.Author = a.card.ID, a.card.Priority, a.card.Author
 	}
@@ -637,12 +639,12 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 	var b strings.Builder
 	b.WriteString(a.askLine(p) + "\n\n")
 	fmt.Fprintf(&b, "Add %s to image %s in %s. After this card merges, the factory builds the image, signs it and pins it, and %s.\n\n",
-		p.Tool, p.Target, ImagesPath, a.after(p))
+		p.Tool, p.Target, sessionfacts.ImagesPath, a.after(p))
 	b.WriteString(now)
 	if len(file) == 0 {
-		b.WriteString(ImagesPath + " on main: none yet; create it.\n\n")
+		b.WriteString(sessionfacts.ImagesPath + " on main: none yet; create it.\n\n")
 	} else {
-		b.WriteString(ImagesPath + " on main:\n" + fenced(string(file)) + "\n\n")
+		b.WriteString(sessionfacts.ImagesPath + " on main:\n" + fenced(string(file)) + "\n\n")
 	}
 	b.WriteString("The file's format, one complete example:\n" + fenced(imagesExample) + "\n\n")
 	base := make([]string, len(worker.SandboxTools))
@@ -656,10 +658,10 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 		"the factory's build checks every sha256 and fails on a wrong one.\n"+
 		"- egress names only the hosts the image's tools must reach.\n"+
 		"- This card runs on the project's default image and never gets the tools it declares: declare them and finish; "+
-		"the factory's build and the check of %s on this pull request test the file.\n\n", strings.Join(base, ", "), policy.MaxImages, ImagesPath)
+		"the factory's build and the check of %s on this pull request test the file.\n\n", strings.Join(base, ", "), policy.MaxImages, sessionfacts.ImagesPath)
 	fmt.Fprintf(&b, "Acceptance:\n- %s declares image %s, and %s is in it.\n- %s passes the factory's check, which the policy gate runs on this pull request.\n\n",
-		ImagesPath, p.Target, p.Tool, ImagesPath)
-	return CardText(strings.TrimSpace(b.String()), CardFields{Rung: RungCheap, RungReason: "one file edit"})
+		sessionfacts.ImagesPath, p.Target, p.Tool, sessionfacts.ImagesPath)
+	return alerts.CardText(strings.TrimSpace(b.String()), alerts.CardFields{Rung: alerts.RungCheap, RungReason: "one file edit"})
 }
 
 // ImageArrived puts task taskID on image, which its park waited for, and
@@ -695,7 +697,7 @@ func ImageWaitAsk(p ImagePark) Stop {
 	if p.ToolTask == "" {
 		return Stop{Kind: casekinds.CaseImageWait, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
 			"Why: the card names image %[1]s and starts once the factory pins it.\n"+
-			"Recommendation: see that %[2]s declares %[1]s and the image builds; answer to try the session again, or close this issue to end the card.", p.Target, ImagesPath)}
+			"Recommendation: see that %[2]s declares %[1]s and the image builds; answer to try the session again, or close this issue to end the card.", p.Target, sessionfacts.ImagesPath)}
 	}
 	return Stop{Kind: casekinds.CaseImageWait, Facts: map[string]any{FactToolCard: int(p.ToolIssue), FactTool: p.Tool}, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which tool card #%[2]d adds %[3]s to: is #%[2]d or the image's build stuck?\n"+
 		"Why: the card restarts on image %[1]s once #%[2]d has merged and the factory has built and pinned the image.\n"+
@@ -967,9 +969,6 @@ func (s *workflowStore) SetTaskImageName(ctx context.Context, id, image string) 
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET image = $2 WHERE id = $1`, id, image)
 	return OneRow(res, err, "task "+id)
 }
-
-// ImagesPath is a project's declaration of its sandbox images.
-const ImagesPath = "factory/images.yaml"
 
 // ImageRepository is where the store holds project's image.
 func ImageRepository(project, image string) string { return "sf/sandbox-" + project + "." + image }

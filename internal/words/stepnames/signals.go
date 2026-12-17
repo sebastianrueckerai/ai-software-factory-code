@@ -10,7 +10,7 @@ const (
 	// answers an escalation when it is newer than the escalation comment.
 	SignalHumanComment = "human_comment"
 	// SignalApproved is the console's approve (ApproveMerge), sent after
-	// the member's APPROVED review is on the pull request, or with none
+	// the human's APPROVED review is on the pull request, or with none
 	// when the project agent decided (Author ChatUser): the workflow merges
 	// as factory-merge.
 	SignalApproved = "approved"

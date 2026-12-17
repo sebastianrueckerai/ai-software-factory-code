@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -91,15 +92,15 @@ func init() {
 
 // SamplePlan is the fixture plan the delta, hold-out and prover
 // captures share.
-func SamplePlan() Plan {
-	return Plan{
-		Spec:    &Spec{Outcome: "The counter counts every row the query returns, skipped ones included."},
+func SamplePlan() plans.Plan {
+	return plans.Plan{
+		Spec:    &plans.Spec{Outcome: "The counter counts every row the query returns, skipped ones included."},
 		Summary: "One card fixes the counter; one criterion proves it.",
-		Criteria: []PlanCriterion{{
+		Criteria: []plans.PlanCriterion{{
 			ID: "c1", Kind: "test", Claim: "the counter counts a row the query skips",
 			Inputs: "the fixture table with one skipped row", Expected: "a count of 1",
 		}},
-		Cards: []PlanCard{{
+		Cards: []plans.PlanCard{{
 			Key: "f1", Role: kernel.RoleFeature, Title: "Fix the counter", Brief: "Count skipped rows.",
 			Directories: []string{"internal/foo"},
 		}},

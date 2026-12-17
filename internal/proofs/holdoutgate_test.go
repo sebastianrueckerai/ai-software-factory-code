@@ -10,15 +10,16 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-func blindPlanOf(t *testing.T) factoryd.Plan {
+func blindPlanOf(t *testing.T) plans.Plan {
 	t.Helper()
-	return factoryd.Plan{Summary: "s",
-		Criteria: []factoryd.PlanCriterion{{ID: "green_login", Kind: factoryd.CriterionTest, Claim: "a login answers 200", Inputs: "POST /login", Expected: "200"}},
-		Cards: []factoryd.PlanCard{{Key: "integ", Role: kernel.RoleIntegration,
-			Acceptance: []factoryd.PlanItem{{Criterion: "green_login", Text: "the login answers"}}}}}
+	return plans.Plan{Summary: "s",
+		Criteria: []plans.PlanCriterion{{ID: "green_login", Kind: plans.CriterionTest, Claim: "a login answers 200", Inputs: "POST /login", Expected: "200"}},
+		Cards: []plans.PlanCard{{Key: "integ", Role: kernel.RoleIntegration,
+			Acceptance: []plans.PlanItem{{Criterion: "green_login", Text: "the login answers"}}}}}
 }
 
 // blindRig is the integration card of a plan whose criterion green_login and hold-outs 2 to 1+n are stored.

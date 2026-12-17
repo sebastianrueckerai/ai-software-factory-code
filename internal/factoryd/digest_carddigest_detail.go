@@ -16,6 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // ErrNoStep refuses a step number the card's digest lacks.
@@ -93,7 +95,7 @@ func (r *digest) CardStep(ctx context.Context, taskID string, n int, cardRead st
 
 // filedDetail is the card's filing: by whom, its track, rung and
 // budget, its plan, its dependencies and its objective.
-func filedDetail(b *strings.Builder, by string, t kernel.Task, h DigestHead, deps []Dependency) {
+func filedDetail(b *strings.Builder, by string, t kernel.Task, h DigestHead, deps []plans.Dependency) {
 	parts := []string{"filed by " + by}
 	for _, f := range [][2]string{{"track", t.Track}, {"rung", t.Rung}} {
 		if f[1] != "" {
@@ -221,8 +223,8 @@ func (r *digest) askDetail(ctx context.Context, b *strings.Builder, s DigestStep
 // the card's rows, a monitor's ask before it among them).
 func askAnswer(rows []kernel.Event, i int) string {
 	ask, events := rows[i], rows[i+1:]
-	revision, _ := ToInt(ask.Detail["revision"])
-	index, _ := ToInt(ask.Detail["index"])
+	revision, _ := sessionfacts.ToInt(ask.Detail["revision"])
+	index, _ := sessionfacts.ToInt(ask.Detail["index"])
 	ends := CaseEnds(ask, rows)
 	for _, e := range events {
 		if e.Kind == kernel.EventQuestionAsked {
@@ -238,8 +240,8 @@ func askAnswer(rows []kernel.Event, i int) string {
 		answer := func() string {
 			return fmt.Sprintf("Answer by %s: %s", e.Actor, cmp.Or(word("answer"), word("decision"), "answered"))
 		}
-		rev, _ := ToInt(e.Detail["revision"])
-		idx, _ := ToInt(e.Detail["index"])
+		rev, _ := sessionfacts.ToInt(e.Detail["revision"])
+		idx, _ := sessionfacts.ToInt(e.Detail["index"])
 		switch {
 		case revision > 0 && e.Kind == kernel.EventPlanQuestionAnswered && rev == revision && idx == index:
 			return answer()
@@ -262,7 +264,7 @@ func checkinDetail(b *strings.Builder, raw []byte) {
 	var l timelineLine
 	_ = json.Unmarshal(raw, &l)
 	moment, decision := l.Moment, l.Decision
-	var rec CheckInRecord
+	var rec sessionfacts.CheckInRecord
 	if l.Record != nil {
 		rec = *l.Record
 		moment, decision = cmp.Or(rec.Moment, moment), cmp.Or(rec.Decision, decision)
@@ -512,10 +514,10 @@ func MovesOn(ask, e kernel.Event) bool {
 	if e.Kind != kernel.EventQuestionAsked {
 		return false
 	}
-	revision, _ := ToInt(ask.Detail["revision"])
-	rev, _ := ToInt(e.Detail["revision"])
-	own, _ := ToInt(ask.Detail["case_id"])
-	named, _ := ToInt(e.Detail["case_id"])
+	revision, _ := sessionfacts.ToInt(ask.Detail["revision"])
+	rev, _ := sessionfacts.ToInt(e.Detail["revision"])
+	own, _ := sessionfacts.ToInt(ask.Detail["case_id"])
+	named, _ := sessionfacts.ToInt(e.Detail["case_id"])
 	beside := func(x kernel.Event) bool { return x.Detail["case_kind"] == string(casekinds.CaseMonitorFlag) }
 	switch {
 	case revision > 0:
@@ -533,13 +535,13 @@ func MovesOn(ask, e kernel.Event) bool {
 func CaseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
 	monitor := map[int]bool{}
 	for _, e := range append([]kernel.Event{ask}, events...) {
-		if id, _ := ToInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(casekinds.CaseMonitorFlag) {
+		if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(casekinds.CaseMonitorFlag) {
 			monitor[id] = true
 		}
 	}
-	own, _ := ToInt(ask.Detail["case_id"])
+	own, _ := sessionfacts.ToInt(ask.Detail["case_id"])
 	return func(e kernel.Event) bool {
-		named, _ := ToInt(e.Detail["case_id"])
+		named, _ := sessionfacts.ToInt(e.Detail["case_id"])
 		return named == own || named == 0 && !monitor[own] || own == 0 && !monitor[named]
 	}
 }

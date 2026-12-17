@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -21,23 +21,23 @@ func TestFinishClosesEveryOpenAlertOfTheCardAndKeepsTheJudgedOnes(t *testing.T) 
 		task.Source = kernel.SourceAlert
 	})
 	ctx := context.Background()
-	if _, err := g.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertInfoRequest, Source: "agent", TaskID: cardID}); err != nil {
+	if _, err := g.pg.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertInfoRequest, Source: "agent", TaskID: cardID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertInfoRequest, Source: "agent", TaskID: cardID, Verdict: factoryd.VerdictReal, ResolvedBy: "sebastian"}); err != nil {
+	if _, err := g.pg.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertInfoRequest, Source: "agent", TaskID: cardID, Verdict: alerts.VerdictReal, ResolvedBy: "sebastian"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertGateBound, Source: "WaitChecks", TaskID: cardID, BoundS: 600}); err != nil {
+	if _, err := g.pg.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertGateBound, Source: "WaitChecks", TaskID: cardID, BoundS: 600}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertSigNoz, Source: "5xx", TaskID: cardID, Fingerprint: "fp1"}); err != nil {
+	if _, err := g.pg.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertSigNoz, Source: "5xx", TaskID: cardID, Fingerprint: "fp1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertGateBound, Source: "WaitChecks", TaskID: "t2", BoundS: 600}); err != nil {
+	if _, err := g.pg.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertGateBound, Source: "WaitChecks", TaskID: "t2", BoundS: 600}); err != nil {
 		t.Fatal(err)
 	}
-	g.runAct(stepnames.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human")
-	g.runAct(stepnames.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human")
+	g.runAct(stepnames.ActivityFinish, cardID, "failed", alerts.ReasonIssueClosed+" by a human")
+	g.runAct(stepnames.ActivityFinish, cardID, "failed", alerts.ReasonIssueClosed+" by a human")
 
 	rows, err := g.pg.DB().QueryContext(ctx, `SELECT task_id, kind, COALESCE(verdict, ''), COALESCE(resolved_by, '') FROM alerts WHERE task_id = $1 OR task_id = 't2' ORDER BY task_id, kind, verdict`, cardID)
 	if err != nil {

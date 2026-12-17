@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // continuesLine is the line a card that continues another opens its text
@@ -31,7 +32,7 @@ func ContinuesBody(old kernel.Task) string {
 	if old.IssueNumber == 0 {
 		return body
 	}
-	return IssueObjective(fmt.Sprintf("Continues #%d.", old.IssueNumber), body)
+	return alerts.IssueObjective(fmt.Sprintf("Continues #%d.", old.IssueNumber), body)
 }
 
 // refuseBrief answers a writer's call the door refused: a 400 whose

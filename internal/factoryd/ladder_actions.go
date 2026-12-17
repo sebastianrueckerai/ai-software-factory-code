@@ -12,7 +12,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -67,7 +70,7 @@ type Resolution struct {
 	Moments kernel.Moments `json:"moments,omitempty"`
 	// Verdicts are a rung's verdicts on the findings it judged, keyed by
 	// the finding's text.
-	Verdicts map[string]CheckVerdict `json:"verdicts,omitempty"`
+	Verdicts map[string]sessionfacts.CheckVerdict `json:"verdicts,omitempty"`
 }
 
 // Action is one row of the action table.
@@ -106,7 +109,7 @@ func (r Resolution) roomAsk() (ask RoomAsk, asked bool, why string) {
 		}
 		return *r.Room, true, ""
 	}
-	n, ok := ToInt(r.Args["sessions"])
+	n, ok := sessionfacts.ToInt(r.Args["sessions"])
 	if f, fraction := r.Args["sessions"].(float64); fraction && f != math.Trunc(f) || !ok || n < 1 || n > MaxRoomSessions {
 		return RoomAsk{}, true, roomCountRefusal
 	}
@@ -440,7 +443,7 @@ var Actions = []Action{
 		switch {
 		case f.Plan == "":
 			return "`restart_plan` ends a plan and files it anew, and this card is neither a plan nor a plan's card"
-		case !ClosablePlan(kernel.Task{Track: policy.TrackPlan, Status: f.PlanStatus}):
+		case !plans.ClosablePlan(kernel.Task{Track: policy.TrackPlan, Status: f.PlanStatus}):
 			return "the plan is not at rest, so it cannot be closed to restart it: wait for its cards to end, or replan it"
 		case strings.TrimSpace(r.Note) == "":
 			return "`restart_plan` carries the shape the new plan takes: the note"
@@ -669,7 +672,7 @@ func noEvidenceRefusal(f CaseFacts, note string) string {
 // (HoldoutRefusal): an extra promise is the human's to drop, and the
 // factory agent's at full auto alone. "" where the rung may drop one.
 func promiseDropRefusal(f CaseFacts, rung int, action string) string {
-	if action != ActDropPromise || rung != 2 || HoldoutRefusal(rung, f.Autonomy) == "" {
+	if action != ActDropPromise || rung != 2 || plans.HoldoutRefusal(rung, f.Autonomy) == "" {
 		return ""
 	}
 	return "below full auto an extra promise is the human's to drop: hand the case up (`hand_up`) with `" + ActDropPromise + "` as the recommendation"
@@ -909,7 +912,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	}
 	if rung == 2 && a.Name == ActRestartPlan && f.OpenCriteria > 0 {
 		return fmt.Sprintf("the plan holds %s, which a restart's close waives, and a waiver drops a requirement of the spec, which is the human's: hand it up (`hand_up`) with `restart_plan` as the recommendation",
-			OpenCriteriaPhrase(f.OpenCriteria))
+			plans.OpenCriteriaPhrase(f.OpenCriteria))
 	}
 	if slices.Contains(mergeDecisions, a.Name) && r.Room != nil {
 		return "`" + a.Name + "` decides the merge request alone: it draws nothing"
@@ -1158,7 +1161,7 @@ func retriedAs(f CaseFacts, id string) (string, bool) {
 	}
 	for _, d := range f.Dependencies {
 		switch {
-		case d.TaskID == RetryID(id) || d.RetryOf == id:
+		case d.TaskID == plans.RetryID(id) || d.RetryOf == id:
 			if d.Issue != 0 {
 				return fmt.Sprintf("#%d", d.Issue), true
 			}
@@ -1271,7 +1274,7 @@ const alertNoLongerFires = "alert no longer fires"
 // terminalEnds mark the end reasons no retry can fix: the policy gate's
 // class forbidden to agents, the issue a human closed and the alert that
 // stopped firing.
-var terminalEnds = []string{RefusedToAgents, ReasonIssueClosed, alertNoLongerFires}
+var terminalEnds = []string{RefusedToAgents, alerts.ReasonIssueClosed, alertNoLongerFires}
 
 // retryableEnd reports whether a card that ended for why may be retried:
 // why names none of terminalEnds.

@@ -18,6 +18,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // ChatMessage is one row of a member's conversation with the project
@@ -1327,7 +1329,7 @@ func (s *Store) AttachAnalysis(ctx context.Context, taskID, found, recommendatio
 	}
 	var ask, newest, plan *kernel.Event
 	var newestState PokeSettle
-	revision := func(e *kernel.Event) int { n, _ := factoryd.ToInt(e.Detail["revision"]); return n }
+	revision := func(e *kernel.Event) int { n, _ := sessionfacts.ToInt(e.Detail["revision"]); return n }
 	for i := range events { // newest first
 		e := &events[i]
 		if e.Kind != kernel.EventQuestionAsked || e.Detail["case_kind"] == string(casekinds.CaseMonitorFlag) {
@@ -1353,7 +1355,7 @@ func (s *Store) AttachAnalysis(ctx context.Context, taskID, found, recommendatio
 			// the card opens on the revision's first open question, the
 			// oldest, and shows its confirmation last
 			plan = cmp.Or(plan, e)
-			if e.Detail["kind"] != factoryd.QuestionConfirmation {
+			if e.Detail["kind"] != plans.QuestionConfirmation {
 				ask = e
 			}
 			continue

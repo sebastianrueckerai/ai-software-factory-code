@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // readsTimeline is t-r's timeline as factoryd writes it: one session that
@@ -38,7 +39,7 @@ const readsTimeline = `{"step":"session_start","time":"2026-10-11T09:00:00Z","se
 // readsTimeline.
 func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 	r, _, g := newChatRig(t)
-	plan, err := json.Marshal(factoryd.Plan{Summary: "An API, then its web UI.", Cards: []factoryd.PlanCard{
+	plan, err := json.Marshal(plans.Plan{Summary: "An API, then its web UI.", Cards: []plans.PlanCard{
 		{Key: "api", Role: "foundation", Title: "API layer"},
 		{Key: "web", Role: "feature", Title: "Web UI", DependsOn: []string{"api"}},
 		{Key: "accept", Role: "integration", Title: "Acceptance tests"}}})

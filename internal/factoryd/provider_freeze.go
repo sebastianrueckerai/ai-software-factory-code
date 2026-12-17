@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
@@ -300,7 +301,7 @@ func FreezeEnded(t kernel.Task) string {
 	case strings.Contains(t.Objective, FreezeResumedSentence):
 		closes := "itself"
 		if at, ok := FreezeResumeStamp(t.Objective); ok {
-			closes += " at " + Stamp(at)
+			closes += " at " + alerts.Stamp(at)
 		}
 		return fmt.Sprintf("the %s class resumed on its own and %s closes %s: nothing waits for a retry, its frozen cards wake once the class has run for five minutes, and a new limit opens a freeze card again",
 			FreezeCardClass(t.Objective), ShownName(t), closes)

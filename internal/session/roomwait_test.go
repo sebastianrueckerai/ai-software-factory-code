@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // nodeOfMemory is the rig's one node with that much allocatable memory.
@@ -28,7 +29,7 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: seed, Track: "direct"})
-	want := factoryd.NodeWaitReason + "no node has 4Gi of memory free"
+	want := sessionfacts.NodeWaitReason + "no node has 4Gi of memory free"
 	var freed time.Time
 	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
 	res, err := w.runWith(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},

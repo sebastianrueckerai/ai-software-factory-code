@@ -11,24 +11,25 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // atMainWide is the plan whose feature card sizes cites all_green,
 // size_bound, group_open (no row) and size_bound again.
-func atMainWide() factoryd.Plan {
+func atMainWide() plans.Plan {
 	p := atMainPlan()
-	item := func(id string) factoryd.PlanItem { return factoryd.PlanItem{Criterion: id, Text: "the item of " + id} }
-	p.Cards[1].Acceptance = []factoryd.PlanItem{item("all_green"), item("size_bound"), item("group_open"), item("size_bound")}
+	item := func(id string) plans.PlanItem { return plans.PlanItem{Criterion: id, Text: "the item of " + id} }
+	p.Cards[1].Acceptance = []plans.PlanItem{item("all_green"), item("size_bound"), item("group_open"), item("size_bound")}
 	return p
 }
 
 // atMainCites is the plan whose card sizes cites the criteria ids.
-func atMainCites(ids ...string) factoryd.Plan {
+func atMainCites(ids ...string) plans.Plan {
 	p := atMainPlan()
 	p.Cards[1].Acceptance = nil
 	for _, id := range ids {
-		p.Cards[1].Acceptance = append(p.Cards[1].Acceptance, factoryd.PlanItem{Criterion: id, Text: "the item of " + id})
+		p.Cards[1].Acceptance = append(p.Cards[1].Acceptance, plans.PlanItem{Criterion: id, Text: "the item of " + id})
 	}
 	return p
 }
@@ -40,7 +41,7 @@ func atMainHoldout() factoryd.PlanProof {
 }
 
 // atMain is a rig with plan p and rows, and the card c-<task> of key key.
-func atMain(t *testing.T, key string, p factoryd.Plan, rows ...factoryd.PlanProof) *rig {
+func atMain(t *testing.T, key string, p plans.Plan, rows ...factoryd.PlanProof) *rig {
 	t.Helper()
 	r := newRig(t, false)
 	r.seedPlan(p, "running", append(rows, atMainHoldout())...)
@@ -142,7 +143,7 @@ func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
 	})
 	t.Run("a human criterion has no proof to run", func(t *testing.T) {
 		p := atMainCites("size_bound", "pages_ok")
-		p.Criteria = append(p.Criteria, factoryd.PlanCriterion{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "pages look right", Evidence: "a screenshot of each page"})
+		p.Criteria = append(p.Criteria, plans.PlanCriterion{ID: "pages_ok", Kind: plans.CriterionHuman, Claim: "pages look right", Evidence: "a screenshot of each page"})
 		r := atMain(t, "sizes", p, atMainRows()...)
 		r.cluster.script(runs(proofLines(passedRun(t, "size_bound", "TestSizeBound"))))
 		id := "c-" + r.task

@@ -13,6 +13,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -21,7 +23,7 @@ import (
 // running. A queued card that was admitted and never ran is not, and a
 // plan's own planning run takes none.
 func IsHoldable(t kernel.Task) bool {
-	if t.Kind != "agent" || IsUnbound(t) {
+	if t.Kind != "agent" || plans.IsUnbound(t) {
 		return false
 	}
 	switch t.Status {
@@ -262,7 +264,7 @@ func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (
 	switch err := r.EscalateSession(ask, id, holdAsk(h)); {
 	case err == nil:
 		return HoldResult{Held: true, Stopped: true}, nil
-	case !errors.Is(err, ErrNoLiveSession) && !errors.Is(err, context.DeadlineExceeded):
+	case !errors.Is(err, sessionfacts.ErrNoLiveSession) && !errors.Is(err, context.DeadlineExceeded):
 		return HoldResult{Held: true}, err
 	}
 	if r.cfg.Workflows != nil {
@@ -291,8 +293,8 @@ func (r *ladder) ReleaseCardHold(ctx context.Context, id string) (bool, error) {
 		return ended, err
 	}
 	if t.Status == "waiting-deps" {
-		if err := r.cfg.Workflows.Signal(ctx, id, SignalDepEnded, TaskSignal{}); err != nil {
-			log.Printf("task %s: signal %s after its hold: %s", id, SignalDepEnded, MaskedErr(err))
+		if err := r.cfg.Workflows.Signal(ctx, id, plans.SignalDepEnded, TaskSignal{}); err != nil {
+			log.Printf("task %s: signal %s after its hold: %s", id, plans.SignalDepEnded, MaskedErr(err))
 		}
 		return true, nil
 	}
@@ -306,10 +308,10 @@ func (r *ladder) ReleaseCardHold(ctx context.Context, id string) (bool, error) {
 // card, on the opened card. A kept key keeps the card, started or not, held,
 // and gives it the revision's entry for that key. Once the human closed it,
 // replanFindings asks for its key to be left out.
-func (r *ladder) heldFindings(ctx context.Context, st replanState, next Plan) ([]string, error) {
+func (r *ladder) heldFindings(ctx context.Context, st replanState, next plans.Plan) ([]string, error) {
 	var found []string
 	for _, k := range st.old {
-		if !k.Held() || k.PlanKey == "" || slices.ContainsFunc(next.Cards, func(c PlanCard) bool { return c.Key == k.PlanKey }) {
+		if !k.Held() || k.PlanKey == "" || slices.ContainsFunc(next.Cards, func(c plans.PlanCard) bool { return c.Key == k.PlanKey }) {
 			continue
 		}
 		v, err := holdView(ctx, r.store, k)

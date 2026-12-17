@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // A check-in that hands a card up for a change that needs a human's approval
@@ -33,16 +34,16 @@ func TestAHandUpForAHumansApprovalNeedsAPathThePolicyReserves(t *testing.T) {
 				return http.StatusOK, `{"output":"` + strings.ReplaceAll(tc.paths, "\n", `\n`) + `","cut":false}`
 			})
 			script := &checkScript{answers: []checkinAnswer{
-				answerText(fmt.Sprintf(kind, factoryd.CheckPolicyClass)), answerText(fmt.Sprintf(kind, factoryd.CheckGoalConflict))}}
+				answerText(fmt.Sprintf(kind, sessionfacts.CheckPolicyClass)), answerText(fmt.Sprintf(kind, factoryd.CheckGoalConflict))}}
 			script.start(w)
 			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
-				CheckInAsk: &factoryd.CheckInAsk{Moment: factoryd.CheckInDead, Stop: "wall clock"}})
+				CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInDead, Stop: "wall clock"}})
 			if err != nil {
 				t.Fatalf("RunSession: %v", err)
 			}
 			ck := res.CheckIn
 			if tc.refusal == "" {
-				if script.taken() != 1 || ck.ReasonKind != factoryd.CheckPolicyClass {
+				if script.taken() != 1 || ck.ReasonKind != sessionfacts.CheckPolicyClass {
 					t.Fatalf("kind %q after %d calls, want the kind kept after one", ck.ReasonKind, script.taken())
 				}
 				return

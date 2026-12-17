@@ -20,6 +20,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -302,7 +304,7 @@ func (s *chainStore) DismissChainStall(ctx context.Context, repository, sha, by 
 		resolved AS (UPDATE alerts SET verdict = $3, resolved_by = $4, resolved_at = now()
 			WHERE kind = $5 AND fingerprint = $1 AND verdict IS NULL AND EXISTS (SELECT 1 FROM head))
 		SELECT sha, status FROM chain_runs WHERE repository = $1 AND pr_number = 0`,
-		repository, sha, VerdictNoise, by, AlertChainStalled).Scan(&head, &status)
+		repository, sha, alerts.VerdictNoise, by, alerts.AlertChainStalled).Scan(&head, &status)
 	switch {
 	case err != nil:
 		return err
@@ -396,8 +398,8 @@ type ChainStore interface {
 	ChainCarriedIssues(ctx context.Context, repository, sha string) ([]int64, error)
 	ChainHeldIssues(ctx context.Context, repository string) ([]int64, error)
 	HeldPlanCards(ctx context.Context, repository string) ([]kernel.Task, error)
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-	InsertAlert(ctx context.Context, a Alert) (int64, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
+	InsertAlert(ctx context.Context, a alerts.Alert) (int64, error)
 	ResolveChainAlerts(ctx context.Context, repository string) error
 	ResolveChainUncarried(ctx context.Context, repository string, standing []string) error
 }
@@ -758,13 +760,13 @@ func (p *ChainPoller) uncarried(ctx context.Context, repository string, bound ti
 		}
 		fingerprint := repository + " " + c.ID
 		standing = append(standing, fingerprint)
-		if _, err := p.Store.InsertAlert(ctx, Alert{Kind: AlertChainUncarried, Source: repository, Fingerprint: fingerprint,
+		if _, err := p.Store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertChainUncarried, Source: repository, Fingerprint: fingerprint,
 			Detail: map[string]any{"card": c.ID, "since": since}}); err != nil {
-			log.Printf("chain poller: %s: raise %s for %s: %v", repository, AlertChainUncarried, c.ID, err)
+			log.Printf("chain poller: %s: raise %s for %s: %v", repository, alerts.AlertChainUncarried, c.ID, err)
 		}
 	}
 	if err := p.Store.ResolveChainUncarried(ctx, repository, standing); err != nil {
-		log.Printf("chain poller: %s: resolve %s: %v", repository, AlertChainUncarried, err)
+		log.Printf("chain poller: %s: resolve %s: %v", repository, alerts.AlertChainUncarried, err)
 	}
 }
 
@@ -848,7 +850,7 @@ func (p *ChainPoller) watching(ctx context.Context, repo kernel.Repo) (bool, err
 	}
 	if !visible {
 		log.Printf("chain poller: %s is invisible to the projects token: the chain cannot record — restore the token's access", repo)
-		p.raiseChainAlert(ctx, repo.String(), AlertChainStalled, map[string]any{"reason": "the projects token cannot see the repository"})
+		p.raiseChainAlert(ctx, repo.String(), alerts.AlertChainStalled, map[string]any{"reason": "the projects token cannot see the repository"})
 		return false, nil
 	}
 	if key := repo.String() + " no workflow"; !p.noted[key] {
@@ -1539,7 +1541,7 @@ func (p *ChainPoller) stalled(ctx context.Context, repository, sha string) {
 		log.Printf("chain poller: %s: carry the stall of %s to its cards: %v", repository, sha, err)
 	}
 	_, cfg, _ := p.Policy().ProjectOf(repository)
-	p.raiseChainAlert(ctx, repository, AlertChainStalled, map[string]any{"sha": sha, "bound": cfg.Chain.Resolved().Stall.String()})
+	p.raiseChainAlert(ctx, repository, alerts.AlertChainStalled, map[string]any{"sha": sha, "bound": cfg.Chain.Resolved().Stall.String()})
 }
 
 // climb is the stall ladder's next step on proj's head at sha, pending
@@ -1749,7 +1751,7 @@ func (p *ChainPoller) projectOf(ctx context.Context, repository string) (kernel.
 // context.
 func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.ActionRun, findings []string) {
 	log.Printf("chain poller: %s head %s red: %s", repository, run.CommitSHA, strings.Join(findings, "; "))
-	p.raiseChainAlert(ctx, repository, AlertChainRed, map[string]any{"sha": run.CommitSHA, "run": run.ID, "findings": findings})
+	p.raiseChainAlert(ctx, repository, alerts.AlertChainRed, map[string]any{"sha": run.CommitSHA, "run": run.ID, "findings": findings})
 	p.fileRepair(ctx, repository, run, findings)
 }
 
@@ -1757,7 +1759,7 @@ func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.A
 // project while it stands — before any card, so a repository whose own
 // repair machinery files no card alerts all the same.
 func (p *ChainPoller) raiseChainAlert(ctx context.Context, repository, kind string, detail map[string]any) {
-	if _, err := p.Store.InsertAlert(ctx, Alert{Kind: kind, Source: repository, Fingerprint: repository, Detail: detail}); err != nil {
+	if _, err := p.Store.InsertAlert(ctx, alerts.Alert{Kind: kind, Source: repository, Fingerprint: repository, Detail: detail}); err != nil {
 		log.Printf("chain poller: %s: raise %s: %v", repository, kind, err)
 	}
 }
@@ -1818,7 +1820,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 	b := RepairCard(repository, run.CommitSHA, findings, runURL, issues)
 	t, ref, err := FileAgentTask(ctx, p.Store, p.Forgejo, p.Workflows, p.Timeline, proj, b, nil, kernel.Task{
 		ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(p.Policy().Document.Budget, proj.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceChainRepair,
+		Objective: alerts.IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceChainRepair,
 	})
 	if err != nil {
 		log.Printf("chain poller: %s: file the repair card: %v", repository, err)

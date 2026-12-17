@@ -9,23 +9,24 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // proofSizes is the artifact a judged criterion's proof writes.
 const proofSizes = "<main><h1>Sizes</h1></main>"
 
 // proofJudged is a judgement criterion whose prompt pins the question.
-func proofJudged(id, prompt string) factoryd.PlanCriterion {
-	return factoryd.PlanCriterion{ID: id, Kind: factoryd.CriterionJudgement, Claim: "The page reads calm of " + id,
+func proofJudged(id, prompt string) plans.PlanCriterion {
+	return plans.PlanCriterion{ID: id, Kind: plans.CriterionJudgement, Claim: "The page reads calm of " + id,
 		Inputs: "the sizes page", Prompt: prompt}
 }
 
 // proofJudgeRig files the plan with a test criterion size_bound and the given
 // judgement criteria, their proof rows stored, and makes t1 the
 // integration card in review.
-func proofJudgeRig(t *testing.T, judged ...factoryd.PlanCriterion) *gateRig {
+func proofJudgeRig(t *testing.T, judged ...plans.PlanCriterion) *gateRig {
 	t.Helper()
-	crit := []factoryd.PlanCriterion{testCriterion("size_bound")}
+	crit := []plans.PlanCriterion{testCriterion("size_bound")}
 	crit = append(crit, judged...)
 	rows := []factoryd.PlanProof{storedCriterion(1, "size_bound")}
 	for i, c := range judged {

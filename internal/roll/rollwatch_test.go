@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // rtWatchWindow is the watch's window of these tests: the watch ends when
@@ -67,19 +68,19 @@ func TestWatchRollFindsAnAlertAfterTheRollout(t *testing.T) {
 	w := newRtWorld(t)
 	from := time.Now().Truncate(time.Second)
 	at := func(d time.Duration) string { return from.Add(d).UTC().Format(time.RFC3339) }
-	alert := func(ns string, start time.Duration, summary, verdict string) factoryd.Alert {
-		return factoryd.Alert{Kind: factoryd.AlertSigNoz, Source: "5xx rate above 5 %", Verdict: verdict,
+	alert := func(ns string, start time.Duration, summary, verdict string) alerts.Alert {
+		return alerts.Alert{Kind: alerts.AlertSigNoz, Source: "5xx rate above 5 %", Verdict: verdict,
 			Detail: map[string]any{"namespace": ns, "starts_at": at(start), "summary": summary}}
 	}
-	quiet := &rtAlerts{rows: []factoryd.Alert{
+	quiet := &rtAlerts{rows: []alerts.Alert{
 		alert("factory", -time.Minute, "before", ""),
 		alert("elsewhere", time.Minute, "other namespace", ""),
-		alert("factory", time.Minute, "noise", factoryd.VerdictNoise),
+		alert("factory", time.Minute, "noise", alerts.VerdictNoise),
 	}}
 	if got := rtWatch(t, w, w.rtRunnerOf("", nil, quiet), from); got.Why != "" {
 		t.Fatalf("watch found %q among alerts that do not count", got.Why)
 	}
-	loud := &rtAlerts{rows: []factoryd.Alert{alert("factory", 5*time.Minute, "5xx at 7 %", "")}}
+	loud := &rtAlerts{rows: []alerts.Alert{alert("factory", 5*time.Minute, "5xx at 7 %", "")}}
 	want := "the alert “5xx rate above 5 %” of namespace factory fired after the rollout: 5xx at 7 %"
 	if got := rtWatch(t, w, w.rtRunnerOf("", nil, loud), from); got.Why != want {
 		t.Fatalf("watch found %q, want %q", got.Why, want)

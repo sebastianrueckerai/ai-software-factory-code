@@ -33,34 +33,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
-)
-
-// The plan (stage11-design.md section 1.2, roadmap 225): a plan-track
-// card's planner answers a plan; a revision with no open question files
-// its cards on the direct track and the plan card ends done in the same
-// step, and one with open questions waits for the writers' answers, which
-// the planner revises it with.
-const (
-	// SignalPlanAnswered is the console's answer to a plan's question
-	// (AnswerPlan): Author the member, Revision and Index the question.
-	SignalPlanAnswered = "plan_answered"
-
-	ActivityRunPlan     = "RunPlan"
-	ActivityRequestPlan = "RequestPlan"
-	// ActivityOpenPlanQuestions counts a revision's open questions.
-	ActivityOpenPlanQuestions = "OpenPlanQuestions"
-)
-
-// The kinds of a plan's criteria (the spec-intake concept, piece 1): how
-// a criterion is proven.
-const (
-	CriterionTest      = "test"
-	CriterionInvariant = "invariant"
-	CriterionJudgement = "judgement"
-	CriterionHuman     = "human"
 )
 
 // The recording rule's first catch kinds (the spec-intake concept,
@@ -70,7 +48,6 @@ const (
 	CatchQuestion   = "question"
 	CatchSelfAttack = "self_attack"
 	CatchCriterion  = "criterion"
-	FinderPlanner   = "planner"
 )
 
 // The plan's caps: a card's directories and acceptance items, the
@@ -82,225 +59,10 @@ const (
 	maxOutline        = 10
 )
 
-// Plan is the planner's answer: one fenced json block of its last message.
-type Plan struct {
-	Spec    *Spec  `json:"spec,omitempty"`
-	Summary string `json:"summary"`
-	// Outline are the parts of the work later rounds plan, one line each;
-	// empty when this revision's round is the last
-	Outline   []string        `json:"outline,omitempty"`
-	Criteria  []PlanCriterion `json:"criteria,omitempty"`
-	Cards     []PlanCard      `json:"cards"`
-	Questions []PlanQuestion  `json:"questions,omitempty"`
-	// TakeOffMain are the keys of the merged cards whose work the revision
-	// takes off main once it filed
-	TakeOffMain []string `json:"take_off_main,omitempty"`
-	// TakeOffReasons say, by key, what breaks if the card's work stays on
-	// main; a revision as filed has one for every key of TakeOffMain
-	TakeOffReasons map[string]string `json:"take_off_reasons,omitempty"`
-	// Round is the planning round this revision files, factoryd's stamp: 1
-	// for a plan's first, 0 on a plan filed before rounds
-	Round int `json:"round,omitempty"`
-}
-
-// Spec is the spec the planning session drafts (the spec-intake
-// concept, piece 5): the outcome in a few sentences and a glossary that
-// names each component once, the members' confirmation question carries
-// it and the criteria beside it. Deploy is whether the work changes the
-// manifests under deploy/, which one card then owns (deployOwner). Sites
-// are the numbers of the code memory's places the work changes.
-type Spec struct {
-	Outcome  string   `json:"outcome"`
-	Sites    []int    `json:"sites,omitempty"`
-	Glossary []string `json:"glossary,omitempty"`
-	Deploy   bool     `json:"deploy"`
-}
-
-// TakeOffReason is the reason the plan gives for taking key off main, ""
-// when it gives none.
-func (p Plan) TakeOffReason(key string) string {
-	return strings.TrimSpace(p.TakeOffReasons[key])
-}
-
-// TakeOffLine is ref, a name for the card key, and the plan's reason for
-// taking it off main after a colon when it gives one.
-func (p Plan) TakeOffLine(ref, key string) string {
-	if why := p.TakeOffReason(key); why != "" {
-		return ref + ": " + why
-	}
-	return ref
-}
-
-// TakeOffLines are the plan's take-off-main entries, one per key in
-// order, each as TakeOffLine gives it.
-func (p Plan) TakeOffLines() []string {
-	lines := make([]string, len(p.TakeOffMain))
-	for i, k := range p.TakeOffMain {
-		lines[i] = p.TakeOffLine(k, k)
-	}
-	return lines
-}
-
-// PlanCriterion is one criterion of the spec, a piece of its proof (the
-// spec-intake concept, piece 1), stated at the feature's surface: kind
-// test names its claim, its inputs, the numbers it expects, its suite
-// and its test's name; invariant names a suite, a package path whose
-// tests stay green, and carries nothing else; judgement names the claim
-// a model judges, in inputs what the artifact a test writes must show,
-// and the pinned prompt; human names the claim only a person settles,
-// with the evidence the approver will see. The kind names the fields it
-// uses, the rest stay empty. Promise is the claim in plain words, which
-// the board shows a human who did not read the plan.
-type PlanCriterion struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Promise  string `json:"promise,omitempty"`
-	Claim    string `json:"claim,omitempty"`
-	Inputs   string `json:"inputs,omitempty"`
-	Expected string `json:"expected,omitempty"`
-	Suite    string `json:"suite,omitempty"`
-	Name     string `json:"name,omitempty"`
-	Prompt   string `json:"prompt,omitempty"`
-	Evidence string `json:"evidence,omitempty"`
-	// Replaces names the id this criterion revises (piece 10): a changed
-	// criterion files under a new id that carries the old one here, so the
-	// revision record holds the pair and no id ever changes meaning.
-	Replaces string `json:"replaces,omitempty"`
-}
-
-// PlanItem is one acceptance item of a card: the test it names and the
-// criterion it works on, cited by id in the item itself, so which cards
-// work on a criterion is the sum of their items' citations and no second
-// list can drift out of step (the spec-intake concept, piece 2). The
-// criterion is empty where none is cited: a foundation card's contracts.
-type PlanItem = answers.Item
-
-// PlanQuestion is an open point the spec leaves to the member, with the
-// choices the planner offers; the store adds the member's answer, "" until
-// it is given. Origin self_attack marks a question the planner's own
-// attack on its draft found (piece 5); the catch ledger carries it as the
-// self-attack's kind.
-type PlanQuestion struct {
-	Text    string   `json:"text"`
-	Choices []string `json:"choices"`
-	// Recommended is the choice the planner recommends, verbatim, and
-	// Grounds its reason; the confirmation question holds neither.
-	Recommended string `json:"recommended"`
-	Grounds     string `json:"grounds"`
-	// Changes says, one short line per choice in the choices' order, what
-	// the choice changes in the plan: the choice's effect line on its face.
-	// A question stored before the line was asked holds none.
-	Changes []string `json:"changes,omitempty"`
-	// Kind marks the confirmation question (kind confirmation), whose
-	// answer fixes the spec and the criteria; every other question's kind
-	// is question.
-	Kind   string `json:"kind,omitempty"`
-	Origin string `json:"origin,omitempty"`
-	// Decision is the confirmation's closed answer: confirm files the
-	// revision, revise sends the planner back with the words as findings.
-	// Every other question never holds one.
-	Decision   string    `json:"-"`
-	Answer     string    `json:"-"`
-	AnsweredBy string    `json:"-"`
-	AnsweredAt time.Time `json:"-"`
-}
-
-// QuestionConfirmation is the confirmation question's kind.
-const QuestionConfirmation = "confirmation"
-
 // The confirmation's decisions.
 const (
-	DecisionConfirm = "confirm"
-	DecisionRevise  = "revise"
+	DecisionRevise = "revise"
 )
-
-// Answered is whether q holds its answer: a confirmation its decision,
-// every other question its words.
-func (q PlanQuestion) Answered() bool {
-	if q.Kind == QuestionConfirmation {
-		return q.Decision != ""
-	}
-	return q.Answer != ""
-}
-
-// AsFiled is whether q's answer keeps its revision as filed: the
-// confirmation decided confirm, any other question its recommended choice,
-// which the planner built the revision on. A question with no recommended
-// choice is never answered so.
-func (q PlanQuestion) AsFiled() bool {
-	if q.Kind == QuestionConfirmation {
-		return q.Decision == DecisionConfirm
-	}
-	return q.Recommended != "" && q.Answer == q.Recommended
-}
-
-// Reply is q's answer on one line, as the issue comment, the card and the
-// planner's next round read it: the decision first, then the words a
-// confirmation carries beside it.
-func (q PlanQuestion) Reply() string {
-	switch {
-	case q.Decision == "":
-		return q.Answer
-	case q.Answer == "":
-		return q.Decision
-	}
-	return q.Decision + " · " + q.Answer
-}
-
-// PlanCard is one card of a plan: one pull request, one session.
-type PlanCard struct {
-	Key     string `json:"key"`
-	Role    string `json:"role"`
-	Title   string `json:"title"`
-	Why     string `json:"why"`
-	Summary string `json:"summary"`
-	// Section is the part of a document the card builds: a path in the
-	// project's document repository with its #heading, "" for none
-	Section     string   `json:"section,omitempty"`
-	Brief       string   `json:"brief"`
-	Directories []string `json:"directories"`
-	DependsOn   []string `json:"depends_on"`
-	// FollowUps are the work the card leaves to other cards of its filing,
-	// each by the key of the card that does it
-	FollowUps  []answers.FollowUp `json:"follow_ups,omitempty"`
-	Acceptance []PlanItem         `json:"acceptance"`
-	// Rung and RungReason: the model rung the card starts on and why,
-	// cheap or frontier; "" lets intake derive it (roadmap 222, item 5)
-	Rung       string `json:"rung,omitempty"`
-	RungReason string `json:"rung_reason,omitempty"`
-	// Image is the project's pinned image the card runs on; "" for the
-	// project's default
-	Image string `json:"image,omitempty"`
-	// From is the old card whose work the card starts from: its key, or
-	// #<issue> of a card the findings name without a key (the plan card's
-	// own work after a direct card's cut or replan)
-	From string `json:"from,omitempty"`
-	// Round is the planning round that filed the card, factoryd's stamp
-	Round int `json:"round,omitempty"`
-	// Companions are the companion pins factoryd stamped at the filing:
-	// each companion repository's default-branch head when the plan was
-	// filed, which the card's merge waits to be reached again
-	Companions []CardCompanion `json:"companions,omitempty"`
-	// Unchecked is factoryd's stamp on a card whose brief failed the
-	// filing door on the planner's last try and files as it stands
-	Unchecked bool `json:"brief_unchecked,omitempty"`
-}
-
-// CardCompanion is one companion pin stamped on a plan card at its
-// filing: the companion repository and the head its default branch held.
-type CardCompanion struct {
-	Repository string `json:"repository"`
-	At         string `json:"at"`
-}
-
-// PlanRevision is one valid plan of a plan task, as stored.
-type PlanRevision struct {
-	TaskID    string
-	Revision  int
-	Plan      json.RawMessage
-	SHA256    string
-	CreatedAt time.Time
-}
 
 // PlanSpec is the spec of an approval request of kind plan.
 type PlanSpec struct {
@@ -314,56 +76,9 @@ func PlanApprovalReason(revision int, issue int64, cards, open int) string {
 	return fmt.Sprintf("plan revision %d of issue #%d, %d cards, waits for %d answers", revision, issue, cards, open)
 }
 
-// PlanResult is one planner session: the revision its valid plan became,
-// the findings of an invalid one, or the stop that asks a human.
-type PlanResult struct {
-	Revision int
-	SHA256   string
-	Findings []string
-	// Gate: the stored revision's cards wait on the human's
-	// confirmation of the spec and the criteria; storing files none.
-	Gate     bool `json:",omitempty"`
-	Escalate string
-	// EscalateKind is the kind of the case Escalate opens.
-	EscalateKind casekinds.CaseKind `json:",omitempty"`
-	// Refused: the provider refused the session's first call (Status 0:
-	// it did not).
-	Refused ProviderWait
-	// StartFailed: the session could not start (Escalate says why). No
-	// planner ran, so it took no agent time and is no attempt.
-	StartFailed bool `json:",omitempty"`
-	// Capped: the gateway refused a model call of the session at a cap;
-	// Findings say it as a run from before reads them.
-	Capped *CapRefusal `json:",omitempty"`
-	// NotStarted: the session's pod never left Pending, and why;
-	// Findings say it as a run from before reads them.
-	NotStarted string `json:",omitempty"`
-	// NoAnswer: the step's session ended and no model call of it was
-	// answered, with the session's last stop. No planner read anything,
-	// so it is no attempt and no agent time.
-	NoAnswer string `json:",omitempty"`
-}
-
 // maxPlanEcho bounds the last message a planner answered without a plan,
 // as its next session's finding.
 const maxPlanEcho = 2000
-
-// PlanRef is the plan revision a plan task waits on, and its comment on
-// the issue: only later comments ask for changes. Zero: no plan yet.
-// Filed are the issues of the cards a revision with no open question filed:
-// the plan card ends done. Refused is why such a revision filed none, the
-// next planner session's findings. Answered: every question of the
-// revision has its answer, which the planner revises it with. Confirmed:
-// the answers kept the revision as filed (ConfirmedByAnswers).
-type PlanRef struct {
-	Revision  int
-	SHA256    string
-	Comment   int64
-	Filed     []int64  `json:",omitempty"`
-	Refused   []string `json:",omitempty"`
-	Answered  bool     `json:",omitempty"`
-	Confirmed bool     `json:",omitempty"`
-}
 
 // ChildrenResult is the cards a plan's revision filed, or why it filed
 // none.
@@ -380,7 +95,7 @@ var (
 	// go test reads no ... or import path beyond the repository.
 	suitePath      = regexp.MustCompile(`^(\.|[A-Za-z0-9_][A-Za-z0-9_-]*)(/[A-Za-z0-9_./-]*)?$`)
 	roles          = []string{kernel.RoleFoundation, kernel.RoleFeature, kernel.RoleIntegration}
-	criterionKinds = []string{CriterionTest, CriterionInvariant, CriterionJudgement, CriterionHuman}
+	criterionKinds = []string{plans.CriterionTest, plans.CriterionInvariant, plans.CriterionJudgement, plans.CriterionHuman}
 )
 
 // deployOwnerFinding is the finding on a plan whose spec deploys and whose
@@ -390,7 +105,7 @@ const deployOwnerFinding = "plan: the spec deploys, and no card has deploy/ in i
 
 // deployOwner is the key of p's first card whose directories hold deploy/
 // or a path under it, "" when none does.
-func deployOwner(p Plan) string {
+func deployOwner(p plans.Plan) string {
 	for _, c := range p.Cards {
 		for _, d := range c.Directories {
 			if d = path.Clean("/" + d); d == "/deploy" || strings.HasPrefix(d, "/deploy/") {
@@ -403,7 +118,7 @@ func deployOwner(p Plan) string {
 
 // readPlan decodes the planner's last message and judges it: decodePlan,
 // then judgePlan.
-func readPlan(text string, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (Plan, []string) {
+func readPlan(text string, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (plans.Plan, []string) {
 	p, out := decodePlan(text)
 	if len(out) > 0 {
 		return p, out
@@ -413,13 +128,13 @@ func readPlan(text string, shape policy.PlanShape, limits policy.Limits, pins ma
 
 // decodePlan decodes the last fenced json block of the planner's last
 // message as a plan: the plan, or the one finding why there is none.
-func decodePlan(text string) (Plan, []string) {
+func decodePlan(text string) (plans.Plan, []string) {
 	blocks := planBlock.FindAllStringSubmatch(text, -1)
 	if len(blocks) == 0 {
-		return Plan{}, []string{"plan: no fenced json block in the last message"}
+		return plans.Plan{}, []string{"plan: no fenced json block in the last message"}
 	}
 	block := blocks[len(blocks)-1][1]
-	var p Plan
+	var p plans.Plan
 	dec := json.NewDecoder(strings.NewReader(block))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(&p)
@@ -427,7 +142,7 @@ func decodePlan(text string) (Plan, []string) {
 		err = errors.New("data after the plan's object")
 	}
 	if err != nil {
-		return Plan{}, []string{"plan: json: " + strings.TrimPrefix(err.Error(), "json: ")}
+		return plans.Plan{}, []string{"plan: json: " + strings.TrimPrefix(err.Error(), "json: ")}
 	}
 	return p, nil
 }
@@ -441,14 +156,14 @@ func decodePlan(text string) (Plan, []string) {
 // that deploys needs its deploy owner by the last round. A plan filed before
 // rounds files every card at once and holds no outline. take_off_main is
 // replanFindings' to judge.
-func judgePlan(p Plan, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (Plan, []string) {
+func judgePlan(p plans.Plan, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (plans.Plan, []string) {
 	return judgePlanWith(p, shape, limits, pins, "")
 }
 
 // judgePlanWith is judgePlan with delta the key of a delta card that joins
 // the round: the card may depend on the integration card the round already
 // holds.
-func judgePlanWith(p Plan, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin, delta string) (Plan, []string) {
+func judgePlanWith(p plans.Plan, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin, delta string) (plans.Plan, []string) {
 	round := roundCards(p)
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf("plan: "+format, args...)) }
@@ -474,7 +189,7 @@ func judgePlanWith(p Plan, shape policy.PlanShape, limits policy.Limits, pins ma
 			add("card %s: role %q, want one of %v", c.Key, c.Role, roles)
 		}
 	}
-	foundation, integration := cardsOf(round, kernel.RoleFoundation), cardsOf(round, kernel.RoleIntegration)
+	foundation, integration := plans.CardsOf(round, kernel.RoleFoundation), plans.CardsOf(round, kernel.RoleIntegration)
 	switch {
 	case !shape.Foundation:
 	case p.Round > 1 && len(foundation) > 1:
@@ -507,7 +222,7 @@ func judgePlanWith(p Plan, shape policy.PlanShape, limits policy.Limits, pins ma
 			}
 		}
 	}
-	if cycle := planCycle(p, planEdges(p)); cycle != nil {
+	if cycle := planCycle(p, plans.PlanEdges(p)); cycle != nil {
 		add("the dependencies form a cycle: %s", strings.Join(cycle, " -> "))
 	}
 	for _, c := range round {
@@ -534,14 +249,14 @@ func judgePlanWith(p Plan, shape policy.PlanShape, limits policy.Limits, pins ma
 
 // laterRounds tells whether p's outline lists rounds after the one p
 // files.
-func laterRounds(p Plan) bool {
+func laterRounds(p plans.Plan) bool {
 	return p.Round > 0 && len(p.Outline) > 0
 }
 
 // roundCards are p's cards of the round p files, in p's order: every card
 // of a plan filed before rounds.
-func roundCards(p Plan) []PlanCard {
-	var out []PlanCard
+func roundCards(p plans.Plan) []plans.PlanCard {
+	var out []plans.PlanCard
 	for _, c := range p.Cards {
 		if c.Round == p.Round {
 			out = append(out, c)
@@ -571,7 +286,7 @@ func outlineFindings(outline []string) []string {
 // questionFindings are the findings on a plan's questions: 0 to 5, each
 // with a text, 2 to 5 distinct choices, none empty, and an origin of
 // self_attack or none. The filing tools' schema bounds a choice's length.
-func questionFindings(qs []PlanQuestion) []string {
+func questionFindings(qs []plans.PlanQuestion) []string {
 	var out []string
 	if len(qs) > maxQuestions {
 		out = append(out, fmt.Sprintf("plan: %d questions, want 0 to %d", len(qs), maxQuestions))
@@ -609,7 +324,7 @@ func questionFindings(qs []PlanQuestion) []string {
 // recommended answer that is one of the choices with its grounds. The last
 // step's filing alone judges them, where the planner writes, so a revision stored before the bound or the recommendation
 // still files its round and its delta cards.
-func questionBounds(qs []PlanQuestion) []string {
+func questionBounds(qs []plans.PlanQuestion) []string {
 	var out []string
 	for i, q := range qs {
 		add := func(format string, args ...any) {
@@ -670,7 +385,7 @@ const maxPlanChoices = 3
 // PromiseBounds are the findings on the criteria's promises, which only
 // the planner's filing judges, so a revision stored before them still
 // reads: each criterion states its promise in one line.
-func PromiseBounds(cs []PlanCriterion) []string {
+func PromiseBounds(cs []plans.PlanCriterion) []string {
 	var out []string
 	for _, c := range cs {
 		add := func(format string, args ...any) {
@@ -689,11 +404,11 @@ func PromiseBounds(cs []PlanCriterion) []string {
 // PromiseOf is criterion c's promise as a face names it. A revision filed
 // before promises were asked holds none: its claim stands in, and an
 // invariant's suite.
-func PromiseOf(c PlanCriterion) string {
+func PromiseOf(c plans.PlanCriterion) string {
 	switch {
 	case c.Promise != "":
 		return c.Promise
-	case c.Kind == CriterionInvariant && c.Claim == "":
+	case c.Kind == plans.CriterionInvariant && c.Claim == "":
 		return "The tests in " + c.Suite + " stay green."
 	}
 	return endSentence(textutil.Capitalize(strings.TrimSpace(c.Claim)))
@@ -701,7 +416,7 @@ func PromiseOf(c PlanCriterion) string {
 
 // PromiseLine is criterion c's promise as a list on the face shows it:
 // cut to promiseShown characters.
-func PromiseLine(c PlanCriterion) string { return textutil.WordCut(PromiseOf(c), promiseShown) }
+func PromiseLine(c plans.PlanCriterion) string { return textutil.WordCut(PromiseOf(c), promiseShown) }
 
 // OutlineLine is an outline part as the face shows it: cut to outlineShown
 // characters.
@@ -726,7 +441,7 @@ func acceptanceFindings(acceptance []string) []string {
 // itemText is acceptance item it as cardFacts writes its line and the
 // ready check reads it back: the text alone, the criterion's id behind it
 // in brackets when the item cites one.
-func itemText(it PlanItem) string {
+func itemText(it plans.PlanItem) string {
 	if it.Criterion == "" || it.Text == "" {
 		return it.Text
 	}
@@ -735,7 +450,7 @@ func itemText(it PlanItem) string {
 
 // citations keys each criterion id of p to the keys of the cards whose
 // items cite it, in card order (the spec-intake concept, piece 2).
-func citations(p Plan) map[string][]string {
+func citations(p plans.Plan) map[string][]string {
 	out := map[string][]string{}
 	for _, c := range p.Cards {
 		for _, it := range c.Acceptance {
@@ -768,8 +483,8 @@ func suiteFindings(suite string) []string {
 // multi-card round's integration merges others' work and never carries,
 // whatever its round's other cards depend on - a proof card is filed
 // instead.
-func carried(p Plan, k PlanCriterion) bool {
-	rounds := map[int][]PlanCard{}
+func carried(p plans.Plan, k plans.PlanCriterion) bool {
+	rounds := map[int][]plans.PlanCard{}
 	for _, c := range p.Cards {
 		rounds[c.Round] = append(rounds[c.Round], c)
 	}
@@ -778,7 +493,7 @@ func carried(p Plan, k PlanCriterion) bool {
 		if c.Role == kernel.RoleIntegration && len(rounds[c.Round]) > 1 {
 			continue
 		}
-		if !slices.ContainsFunc(c.Acceptance, func(it PlanItem) bool { return it.Criterion == k.ID }) {
+		if !slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == k.ID }) {
 			continue
 		}
 		for _, d := range c.Directories {
@@ -794,7 +509,7 @@ func carried(p Plan, k PlanCriterion) bool {
 // process gives an integration card) drafts the spec the members confirm
 // (piece 5), the outcome in a few sentences and a glossary that names
 // each component once. Any other plan asks for none.
-func specFindings(p Plan, shape policy.PlanShape) []string {
+func specFindings(p plans.Plan, shape policy.PlanShape) []string {
 	if !shape.Integration || (p.Spec != nil && strings.TrimSpace(p.Spec.Outcome) != "") {
 		return nil
 	}
@@ -817,13 +532,13 @@ func specFindings(p Plan, shape policy.PlanShape) []string {
 // citation rules; a shape without an integration card does not ask for
 // criteria and refuses the ones it holds: only the integration or a
 // delta card runs the criteria gate, and the plan has neither.
-func criteriaFindings(p Plan, shape policy.PlanShape) []string {
+func criteriaFindings(p plans.Plan, shape policy.PlanShape) []string {
 	return append(criterionFindings(p.Criteria, shape), citationFindings(p)...)
 }
 
 // criterionFindings are the findings on the criteria alone: their count, and
 // each criterion well formed for its kind.
-func criterionFindings(criteria []PlanCriterion, shape policy.PlanShape) []string {
+func criterionFindings(criteria []plans.PlanCriterion, shape policy.PlanShape) []string {
 	var out []string
 	if shape.Integration && len(criteria) == 0 {
 		out = append(out, "plan: no criteria: the plan's integration card runs them, so file at least one")
@@ -858,7 +573,7 @@ func criterionFindings(criteria []PlanCriterion, shape policy.PlanShape) []strin
 			add("kind %s does not use %s, which this criterion sets: empty %s, or give the criterion the kind that uses %s", c.Kind, orJoin(set), them, them)
 		}
 		switch c.Kind {
-		case CriterionTest:
+		case plans.CriterionTest:
 			if c.Claim == "" || c.Inputs == "" || c.Expected == "" || c.Suite == "" || c.Name == "" {
 				add("kind test names its claim, its inputs, its expected numbers, its suite and its test's name")
 			}
@@ -870,7 +585,7 @@ func criterionFindings(criteria []PlanCriterion, shape policy.PlanShape) []strin
 				add("name %q: %s", c.Name, name)
 			}
 			unused("prompt", "evidence")
-		case CriterionInvariant:
+		case plans.CriterionInvariant:
 			if c.Suite == "" {
 				add("kind invariant names its suite")
 			}
@@ -878,12 +593,12 @@ func criterionFindings(criteria []PlanCriterion, shape policy.PlanShape) []strin
 				add("%s", f)
 			}
 			unused("claim", "inputs", "expected", "prompt", "evidence")
-		case CriterionJudgement:
+		case plans.CriterionJudgement:
 			if c.Claim == "" || c.Inputs == "" || c.Prompt == "" {
 				add("kind judgement names its claim, the inputs its artifact shows and its pinned prompt")
 			}
 			unused("expected", "suite", "evidence")
-		case CriterionHuman:
+		case plans.CriterionHuman:
 			if c.Claim == "" || c.Evidence == "" {
 				add("kind human names its claim and the evidence the approver sees")
 			}
@@ -898,7 +613,7 @@ func criterionFindings(criteria []PlanCriterion, shape policy.PlanShape) []strin
 // foundation cites one, the integration card's items are the criteria, and
 // once no later round is left every criterion is cited and every test is
 // carried.
-func citationFindings(p Plan) []string {
+func citationFindings(p plans.Plan) []string {
 	var out []string
 	if len(p.Criteria) == 0 {
 		return out
@@ -906,7 +621,7 @@ func citationFindings(p Plan) []string {
 	round := roundCards(p)
 	for _, c := range round {
 		for i, it := range c.Acceptance {
-			if it.Criterion != "" && !slices.ContainsFunc(p.Criteria, func(k PlanCriterion) bool { return k.ID == it.Criterion }) {
+			if it.Criterion != "" && !slices.ContainsFunc(p.Criteria, func(k plans.PlanCriterion) bool { return k.ID == it.Criterion }) {
 				out = append(out, fmt.Sprintf("plan: card %s: acceptance item %d cites %q, which is no criterion of the plan", c.Key, i+1, it.Criterion))
 			}
 		}
@@ -917,7 +632,7 @@ func citationFindings(p Plan) []string {
 			if len(cited[k.ID]) == 0 {
 				out = append(out, fmt.Sprintf("plan: criterion %s is cited by no card", k.ID))
 			}
-			if k.Kind == CriterionTest && k.Suite != "" && k.Name != "" && !carried(p, k) {
+			if k.Kind == plans.CriterionTest && k.Suite != "" && k.Name != "" && !carried(p, k) {
 				out = append(out, fmt.Sprintf("plan: criterion %s: its test %s in %s is carried by no card: cite it in a card whose directories hold the suite, or file a card that writes its test", k.ID, k.Name, k.Suite))
 			}
 		}
@@ -926,7 +641,7 @@ func citationFindings(p Plan) []string {
 		if c.Role == kernel.RoleFoundation {
 			continue
 		}
-		if !slices.ContainsFunc(c.Acceptance, func(it PlanItem) bool { return it.Criterion != "" }) {
+		if !slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion != "" }) {
 			out = append(out, fmt.Sprintf("plan: card %s: no acceptance item cites a criterion", c.Key))
 		}
 	}
@@ -956,12 +671,12 @@ func citationFindings(p Plan) []string {
 }
 
 // cardFindings are one card's findings on its own fields.
-func cardFindings(c PlanCard, limits policy.Limits) []string {
+func cardFindings(c plans.PlanCard, limits policy.Limits) []string {
 	var out []string
 	add := func(format string, args ...any) {
 		out = append(out, fmt.Sprintf("plan: card %s: "+format, append([]any{c.Key}, args...)...))
 	}
-	if c.Rung != "" && c.Rung != RungCheap && c.Rung != RungFrontier {
+	if c.Rung != "" && c.Rung != alerts.RungCheap && c.Rung != alerts.RungFrontier {
 		add("rung %s: want cheap, frontier or none", c.Rung)
 	}
 	if utf8.RuneCountInString(c.Brief) == 0 {
@@ -996,7 +711,7 @@ func cardFindings(c PlanCard, limits policy.Limits) []string {
 // it or names one that is there. err is a read of refs that failed a try
 // before the last. A shell timeout a brief names past the shell tool's
 // ceiling is folded to it (clampShellTimeouts).
-func planBriefs(cards []PlanCard, refs brief.RefResolver, try int) ([]string, error) {
+func planBriefs(cards []plans.PlanCard, refs brief.RefResolver, try int) ([]string, error) {
 	var out []string
 	for i := range cards {
 		c := &cards[i]
@@ -1044,62 +759,9 @@ func sectionRefusal(section string, refs brief.RefResolver) string {
 	return ""
 }
 
-// cardsOf are the keys of the cards of role.
-func cardsOf(cards []PlanCard, role string) []string {
-	var keys []string
-	for _, c := range cards {
-		if c.Role == role {
-			keys = append(keys, c.Key)
-		}
-	}
-	return keys
-}
-
-// planEdges are each card's dependencies as factoryd files them: the ones
-// the planner listed among the plan's cards, every card's on the
-// foundation card, the integration card's on every other card, all of
-// them within one round, since the earlier rounds are merged before a
-// round starts. Edges judgePlan refuses on their own (out of the
-// foundation, into the integration card, onto itself or no card) are left
-// out, so a cycle is only ever one of the feature cards.
-func planEdges(p Plan) map[string][]string {
-	foundation, integration := cardsOf(p.Cards, kernel.RoleFoundation), cardsOf(p.Cards, kernel.RoleIntegration)
-	rounds := map[string]int{}
-	for _, c := range p.Cards {
-		rounds[c.Key] = c.Round
-	}
-	edges := map[string][]string{}
-	add := func(from PlanCard, to string) {
-		if r, ok := rounds[to]; ok && r == from.Round && from.Key != to && !slices.Contains(edges[from.Key], to) {
-			edges[from.Key] = append(edges[from.Key], to)
-		}
-	}
-	for _, c := range p.Cards {
-		if c.Role == kernel.RoleFoundation {
-			continue
-		}
-		for _, f := range foundation {
-			add(c, f)
-		}
-		for _, d := range c.DependsOn {
-			if !slices.Contains(integration, d) {
-				add(c, d)
-			}
-		}
-		if c.Role == kernel.RoleIntegration {
-			for _, o := range p.Cards {
-				if o.Role != kernel.RoleIntegration {
-					add(c, o.Key)
-				}
-			}
-		}
-	}
-	return edges
-}
-
 // planCycle is the first cycle of edges in the plan's order, as the keys
 // along it with the first repeated; nil when there is none.
-func planCycle(p Plan, edges map[string][]string) []string {
+func planCycle(p plans.Plan, edges map[string][]string) []string {
 	const (
 		unseen = iota
 		onPath
@@ -1136,33 +798,8 @@ func planCycle(p Plan, edges map[string][]string) []string {
 	return nil
 }
 
-// FilingOrder is p's cards in the order the plan files them, the order a
-// card's place in its plan counts in.
-func (p Plan) FilingOrder() []PlanCard { return planOrder(p, planEdges(p)) }
-
-// planOrder is the plan's cards in topological order of edges: each after
-// every card it depends on, ties in the plan's order.
-func planOrder(p Plan, edges map[string][]string) []PlanCard {
-	var out []PlanCard
-	placed := map[string]bool{}
-	for len(out) < len(p.Cards) {
-		progress := false
-		for _, c := range p.Cards {
-			if placed[c.Key] || slices.ContainsFunc(edges[c.Key], func(d string) bool { return !placed[d] }) {
-				continue
-			}
-			out, placed[c.Key], progress = append(out, c), true, true
-			break
-		}
-		if !progress {
-			panic("planOrder: a cycle readPlan let through")
-		}
-	}
-	return out
-}
-
 // dependsOn are the keys card key depends on (edges) in filing order.
-func dependsOn(order []PlanCard, edges map[string][]string, key string) []string {
+func dependsOn(order []plans.PlanCard, edges map[string][]string, key string) []string {
 	var out []string
 	for _, c := range order {
 		if slices.Contains(edges[key], c.Key) {
@@ -1174,7 +811,7 @@ func dependsOn(order []PlanCard, edges map[string][]string, key string) []string
 
 // planSHA is the sha256 of the plan's canonical JSON, which is what a
 // revision stores.
-func planSHA(p Plan) (json.RawMessage, string, error) {
+func planSHA(p plans.Plan) (json.RawMessage, string, error) {
 	b, err := json.Marshal(p)
 	if err != nil {
 		return nil, "", err
@@ -1213,9 +850,9 @@ func (f PlanFollowUp) Line() string {
 // PlanRows are p's cards in filing order, each with its dependencies, the
 // edges factoryd adds included, and the work it leaves to other cards, as
 // the plan comment lists them.
-func PlanRows(p Plan) []PlanRow {
-	edges := planEdges(p)
-	order := planOrder(p, edges)
+func PlanRows(p plans.Plan) []PlanRow {
+	edges := plans.PlanEdges(p)
+	order := plans.PlanOrder(p, edges)
 	rows := make([]PlanRow, len(order))
 	for i, c := range order {
 		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, DependsOn: dependsOn(order, edges, c.Key), FollowUps: planFollowUps(p, c)}
@@ -1225,11 +862,11 @@ func PlanRows(p Plan) []PlanRow {
 
 // planFollowUps are the work card c leaves to other cards of p, each with
 // that card's title.
-func planFollowUps(p Plan, c PlanCard) []PlanFollowUp {
+func planFollowUps(p plans.Plan, c plans.PlanCard) []PlanFollowUp {
 	var out []PlanFollowUp
 	for _, f := range c.FollowUps {
 		title := ""
-		if i := slices.IndexFunc(p.Cards, func(o PlanCard) bool { return o.Key == f.Card }); i >= 0 {
+		if i := slices.IndexFunc(p.Cards, func(o plans.PlanCard) bool { return o.Key == f.Card }); i >= 0 {
 			title = p.Cards[i].Title
 		}
 		out = append(out, PlanFollowUp{What: f.What, Key: f.Card, Title: title})
@@ -1245,7 +882,7 @@ func cell(s string) string {
 // specBlock is the plan's spec as the plan's comment and the integration
 // card's body carry it: the outcome, then the glossary line by line; ""
 // when the plan carries no spec.
-func specBlock(p Plan) string {
+func specBlock(p plans.Plan) string {
 	if p.Spec == nil {
 		return ""
 	}
@@ -1268,8 +905,8 @@ func specBlock(p Plan) string {
 // spec deploys, the deploy owner's mark; then the keys it takes
 // off main, the criteria, the questions, and the brief of each card of the
 // round in a details block.
-func planComment(revision int, p Plan, issues map[string]int64) string {
-	edges := planEdges(p)
+func planComment(revision int, p plans.Plan, issues map[string]int64) string {
+	edges := plans.PlanEdges(p)
 	needed, owner := p.Spec != nil && p.Spec.Deploy, deployOwner(p)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Plan revision %d, written by the planner.", revision)
@@ -1298,7 +935,7 @@ func planComment(revision int, p Plan, issues map[string]int64) string {
 		head, rule = head+" deploy |", rule+"---|"
 	}
 	b.WriteString(head + "\n" + rule + "\n")
-	order := planOrder(p, edges)
+	order := plans.PlanOrder(p, edges)
 	for i, c := range order {
 		issue := ""
 		if n := issues[c.Key]; n != 0 {
@@ -1356,8 +993,8 @@ func planComment(revision int, p Plan, issues map[string]int64) string {
 
 // QuestionLine is question n of a plan as its comment and the project
 // agent list it.
-func QuestionLine(n int, q PlanQuestion) string {
-	if q.Kind == QuestionConfirmation {
+func QuestionLine(n int, q plans.PlanQuestion) string {
+	if q.Kind == plans.QuestionConfirmation {
 		return fmt.Sprintf("%d. %s (decide: confirm or revise)", n, q.Text)
 	}
 	if len(q.Choices) == 0 {
@@ -1370,7 +1007,7 @@ func QuestionLine(n int, q PlanQuestion) string {
 // joined with ": ": the claim, the inputs, the expected numbers, the
 // suite and the test's name for a test, the suite for an invariant, the
 // claim for a judgement or a human criterion.
-func criterionNames(c PlanCriterion) string {
+func criterionNames(c plans.PlanCriterion) string {
 	join := func(fields ...string) string {
 		var out []string
 		for _, f := range fields {
@@ -1381,11 +1018,11 @@ func criterionNames(c PlanCriterion) string {
 		return strings.Join(out, ": ")
 	}
 	switch c.Kind {
-	case CriterionTest:
+	case plans.CriterionTest:
 		return join(c.Claim, c.Inputs, c.Expected, c.Suite, c.Name)
-	case CriterionInvariant:
+	case plans.CriterionInvariant:
 		return c.Suite
-	case CriterionJudgement, CriterionHuman:
+	case plans.CriterionJudgement, plans.CriterionHuman:
 		return c.Claim
 	}
 	return join(c.Claim, c.Inputs, c.Expected, c.Suite, c.Name, c.Prompt, c.Evidence)
@@ -1393,7 +1030,7 @@ func criterionNames(c PlanCriterion) string {
 
 // cardAcceptance are a card's acceptance tests and each criterion of
 // criteria its items cite, in full, as its issue lists them.
-func cardAcceptance(c PlanCard, criteria []PlanCriterion) string {
+func cardAcceptance(c plans.PlanCard, criteria []plans.PlanCriterion) string {
 	var b strings.Builder
 	b.WriteString("Acceptance:\n")
 	for _, it := range c.Acceptance {
@@ -1401,7 +1038,7 @@ func cardAcceptance(c PlanCard, criteria []PlanCriterion) string {
 	}
 	head := "Criteria the items cite:\n"
 	for _, k := range criteria {
-		if slices.ContainsFunc(c.Acceptance, func(it PlanItem) bool { return it.Criterion == k.ID }) {
+		if slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == k.ID }) {
 			fmt.Fprintf(&b, "%s- %s (%s): %s\n", head, k.ID, k.Kind, criterionNames(k))
 			head = ""
 		}
@@ -1413,7 +1050,7 @@ func cardAcceptance(c PlanCard, criteria []PlanCriterion) string {
 // of criteria its items cite, in full, and rung, as the plan comment
 // lists them. Nothing reads them back: the card's issue carries its fields
 // in the card block (CardFields).
-func cardFacts(c PlanCard, criteria []PlanCriterion) string {
+func cardFacts(c plans.PlanCard, criteria []plans.PlanCriterion) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Directories (guidance, not a boundary): %s\n", cmp.Or(strings.Join(c.Directories, ", "), "none"))
 	b.WriteString(cardAcceptance(c, criteria))
@@ -1424,8 +1061,8 @@ func cardFacts(c PlanCard, criteria []PlanCriterion) string {
 }
 
 // planCardFields are the fields of plan card c's issue.
-func planCardFields(c PlanCard) CardFields {
-	f := CardFields{Rung: c.Rung, Directories: c.Directories}
+func planCardFields(c plans.PlanCard) alerts.CardFields {
+	f := alerts.CardFields{Rung: c.Rung, Directories: c.Directories}
 	if c.Rung != "" {
 		f.RungReason = cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice")
 	}
@@ -1438,7 +1075,7 @@ func planCardFields(c PlanCard) CardFields {
 // met one with the successor that delivered it), the plan's criteria its items cite, and start, the line on the old card's
 // work it starts from, after the facts ("" for none). The plan's spec is
 // in every card's brief (CardBrief), not in its body.
-func CardBody(c PlanCard, criteria []PlanCriterion, of string, i, n int, author string, deps []Dependency, start string) string {
+func CardBody(c plans.PlanCard, criteria []plans.PlanCriterion, of string, i, n int, author string, deps []plans.Dependency, start string) string {
 	on := make([]string, 0, len(deps))
 	for _, d := range deps {
 		switch {
@@ -1455,7 +1092,7 @@ func CardBody(c PlanCard, criteria []PlanCriterion, of string, i, n int, author 
 	if start != "" {
 		body += "\n" + start
 	}
-	return CardText(body, planCardFields(c))
+	return alerts.CardText(body, planCardFields(c))
 }
 
 // workLine is the start line of a card that starts from old card k's
@@ -1565,7 +1202,7 @@ func EffectiveLineBound(d policy.Document, u kernel.TaskUsage) int {
 // PlanAnswerComment is the console's comment, as the member, on the plan's
 // issue when they answer question idx with q's reply: intake knows it for
 // no change request by the answer stored before it.
-func PlanAnswerComment(idx int, q PlanQuestion) string {
+func PlanAnswerComment(idx int, q plans.PlanQuestion) string {
 	return fmt.Sprintf("Answer %d: %s", idx, q.Reply())
 }
 
@@ -1621,7 +1258,7 @@ func AnswerPlan(ctx context.Context, store Store, wf Workflows, taskID string, r
 			return err
 		}
 	}
-	if err := wf.Signal(ctx, taskID, SignalPlanAnswered, TaskSignal{Author: by, Revision: revision, Index: idx}); err != nil {
+	if err := wf.Signal(ctx, taskID, plans.SignalPlanAnswered, TaskSignal{Author: by, Revision: revision, Index: idx}); err != nil {
 		return fmt.Errorf("%w: %v", ErrAnswerUnsignalled, err)
 	}
 	if open, err := store.OpenPlanQuestions(ctx, taskID, revision); err != nil || open > 0 {
@@ -1639,7 +1276,7 @@ func checkPlanDecision(confirming bool, decision, answer string) error {
 		if decision != "" {
 			return ErrDecisionReserved
 		}
-	case decision != DecisionConfirm && decision != DecisionRevise:
+	case decision != plans.DecisionConfirm && decision != DecisionRevise:
 		return ErrDecisionRequired
 	case decision == DecisionRevise && strings.TrimSpace(answer) == "":
 		return ErrReviseWords
@@ -1660,7 +1297,7 @@ func AnswerPlanQuestions(ctx context.Context, store Store, wf Workflows, taskID 
 		return err
 	}
 	for _, a := range answers {
-		if err := wf.Signal(ctx, taskID, SignalPlanAnswered, TaskSignal{Author: by, Revision: revision, Index: a.Idx}); err != nil {
+		if err := wf.Signal(ctx, taskID, plans.SignalPlanAnswered, TaskSignal{Author: by, Revision: revision, Index: a.Idx}); err != nil {
 			return fmt.Errorf("%w: %v", ErrAnswerUnsignalled, err)
 		}
 	}
@@ -1780,13 +1417,13 @@ func (s *planningStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bo
 	return d, true, json.Unmarshal(findings, &d.Findings)
 }
 
-func (s *planningStore) PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error) {
-	var p PlanRevision
+func (s *planningStore) PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error) {
+	var p plans.PlanRevision
 	var plan []byte
 	err := s.db.QueryRowContext(ctx, `SELECT task_id, revision, plan, sha256, created_at FROM plan_revisions
 		WHERE task_id = $1 AND ($2 = 0 OR revision = $2) ORDER BY revision DESC LIMIT 1`, id, n).Scan(&p.TaskID, &p.Revision, &plan, &p.SHA256, &p.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return PlanRevision{}, false, nil
+		return plans.PlanRevision{}, false, nil
 	}
 	p.Plan = plan
 	return p, err == nil, err
@@ -1818,7 +1455,7 @@ var ErrDecisionReserved = errors.New("a decision belongs to the confirmation que
 // planner round as findings.
 var ErrReviseWords = errors.New("a revise carries its words to the next planner round")
 
-func (s *planningStore) PutPlanQuestions(ctx context.Context, id string, revision int, qs []PlanQuestion) (bool, error) {
+func (s *planningStore) PutPlanQuestions(ctx context.Context, id string, revision int, qs []plans.PlanQuestion) (bool, error) {
 	b, err := json.Marshal(qs)
 	if err != nil {
 		return false, err
@@ -1837,7 +1474,7 @@ func (s *planningStore) PutPlanQuestions(ctx context.Context, id string, revisio
 // questions, after the planner's: kind confirmation, the index after the
 // last question the revision holds, nothing when it has it already (an
 // activity retry).
-func (s *planningStore) PutPlanConfirmation(ctx context.Context, id string, revision int, q PlanQuestion) (int, bool, error) {
+func (s *planningStore) PutPlanConfirmation(ctx context.Context, id string, revision int, q plans.PlanQuestion) (int, bool, error) {
 	var idx int
 	err := s.db.QueryRowContext(ctx, `INSERT INTO plan_questions (task_id, revision, idx, text, choices, kind)
 		SELECT $1, $2, COALESCE(MAX(idx), 0) + 1, $3, '[]'::jsonb, 'confirmation' FROM plan_questions WHERE task_id = $1 AND revision = $2
@@ -1898,16 +1535,16 @@ func (s *planningStore) PutPlanCatches(ctx context.Context, id string, revision 
 	return n > 0, err
 }
 
-func (s *planningStore) PlanQuestions(ctx context.Context, id string, revision int) ([]PlanQuestion, error) {
+func (s *planningStore) PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT text, choices, changes, recommended, grounds, COALESCE(kind, 'question'), COALESCE(decision, ''), COALESCE(answer, ''), COALESCE(answered_by, ''), answered_at FROM plan_questions
 		WHERE task_id = $1 AND revision = $2 ORDER BY idx`, id, revision)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []PlanQuestion
+	var out []plans.PlanQuestion
 	for rows.Next() {
-		var q PlanQuestion
+		var q plans.PlanQuestion
 		var choices, changes []byte
 		var at sql.NullTime
 		if err := rows.Scan(&q.Text, &choices, &changes, &q.Recommended, &q.Grounds, &q.Kind, &q.Decision, &q.Answer, &q.AnsweredBy, &at); err != nil {
@@ -2030,8 +1667,8 @@ func (s *planningStore) SetTaskIssue(ctx context.Context, id string, issue int64
 // timeline, kept in t.planRefused, and the direct lifecycle goes on
 // (switched false), its gates still running. The end of a switched run is
 // kept in t.switched for a wait's caller.
-func (t *taskRun) switchToPlan(sw PlanSwitch) (final string, switched bool, err error) {
-	var res PlanSwitchResult
+func (t *taskRun) switchToPlan(sw plans.PlanSwitch) (final string, switched bool, err error) {
+	var res plans.PlanSwitchResult
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityBecomePlan, t.taskID, sw).Get(t.ctx, &res); err != nil {
 		final, err := t.finish("failed", "become plan: "+errMessage(err))
 		t.switched = &programEnd{final, err}
@@ -2069,7 +1706,7 @@ type programEnd struct {
 // a direct agent card's coding run, not a roll's, a factory pull request
 // card's or a plan child's, once its screening passed.
 func (t *taskRun) replans() bool {
-	unbound := slices.Contains(unboundSources, t.source)
+	unbound := slices.Contains(plans.UnboundSources, t.source)
 	if t.factoryPRUnbound < versionFactoryPRUnbound {
 		unbound = unbound && t.source != kernel.SourceFollow
 	}
@@ -2079,19 +1716,19 @@ func (t *taskRun) replans() bool {
 
 // takeToPlan takes a pending to_plan, a person's replan of the card: the
 // switch it asks for and the replan step it records.
-func (t *taskRun) takeToPlan() (sw PlanSwitch, step ReplanStep, ok bool) {
+func (t *taskRun) takeToPlan() (sw plans.PlanSwitch, step plans.ReplanStep, ok bool) {
 	var sig TaskSignal
 	if !workflow.GetSignalChannel(t.ctx, stepnames.SignalToPlan).ReceiveAsync(&sig) {
-		return PlanSwitch{}, ReplanStep{}, false
+		return plans.PlanSwitch{}, plans.ReplanStep{}, false
 	}
-	return PlanSwitch{Reason: sig.Body, Work: "Asked by " + sig.Author + "."},
-		ReplanStep{Origin: kernel.ReplanPerson, By: sig.Author, Comment: sig.Body, Card: t.taskID}, true
+	return plans.PlanSwitch{Reason: sig.Body, Work: "Asked by " + sig.Author + "."},
+		plans.ReplanStep{Origin: kernel.ReplanPerson, By: sig.Author, Comment: sig.Body, Card: t.taskID}, true
 }
 
 // replanToPlan is switchToPlan of a replan: the replan step, when there is
 // one, goes on the card's own timeline first, for the
 // planner's record.
-func (t *taskRun) replanToPlan(step ReplanStep, sw PlanSwitch) (final string, switched bool, err error) {
+func (t *taskRun) replanToPlan(step plans.ReplanStep, sw plans.PlanSwitch) (final string, switched bool, err error) {
 	if step.Origin != "" {
 		detail := map[string]any{"origin": step.Origin, "card": step.Card}
 		if step.By != "" {
@@ -2103,7 +1740,7 @@ func (t *taskRun) replanToPlan(step ReplanStep, sw PlanSwitch) (final string, sw
 		if step.Work != "" {
 			detail["work"] = step.Work
 		}
-		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, stepReplan, detail).Get(t.ctx, nil); err != nil {
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, plans.StepReplan, detail).Get(t.ctx, nil); err != nil {
 			workflow.GetLogger(t.ctx).Warn("record replan", "task", t.taskID, "error", err)
 		}
 	}
@@ -2115,7 +1752,7 @@ func (t *taskRun) replanToPlan(step ReplanStep, sw PlanSwitch) (final string, sw
 // and switches. A switched card's final ends the wait (done); a refused
 // switch moves the card back to back and the wait goes on. The plan
 // program's error comes back through the caller's finish.
-func (t *taskRun) switchFromWait(sw PlanSwitch, step ReplanStep, back string) (final, why string, done bool) {
+func (t *taskRun) switchFromWait(sw plans.PlanSwitch, step plans.ReplanStep, back string) (final, why string, done bool) {
 	if t.surge >= versionSurgeResume {
 		if final, why := t.awaitSlot(); final != "" {
 			return final, why, true
@@ -2151,7 +1788,7 @@ func (t *taskRun) switchFromWait(sw PlanSwitch, step ReplanStep, back string) (f
 func (t *taskRun) replanCut(res SessionResult) (final, refused string, done bool, err error) {
 	if t.source == kernel.SourcePlan || t.planCard &&
 		workflow.GetVersion(t.ctx, "successor-replans-its-plan", workflow.DefaultVersion, versionSuccessorReplansItsPlan) >= versionSuccessorReplansItsPlan {
-		var rc ReplanChildResult
+		var rc plans.ReplanChildResult
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReplanChild, t.taskID, res.Replan).Get(t.ctx, &rc); err != nil {
 			final, err := t.finish("failed", "replan child: "+errMessage(err))
 			return final, "", true, err
@@ -2163,15 +1800,15 @@ func (t *taskRun) replanCut(res SessionResult) (final, refused string, done bool
 		return final, "", true, err
 	}
 	reason, work := sanitize.Inbound(res.Reason), sanitize.Inbound(res.Replan)
-	sw, step := PlanSwitch{Reason: "cut: " + reason, Work: work}, ReplanStep{Origin: kernel.ReplanCut, Card: t.taskID, Work: work}
-	if res.Trip == string(TripReplan) {
+	sw, step := plans.PlanSwitch{Reason: "cut: " + reason, Work: work}, plans.ReplanStep{Origin: kernel.ReplanCut, Card: t.taskID, Work: work}
+	if res.Trip == string(sessionfacts.TripReplan) {
 		var ok bool
 		if sw, step, ok = t.takeToPlan(); !ok {
-			sw, step = PlanSwitch{Reason: reason, Work: work}, ReplanStep{Origin: kernel.ReplanPerson, Comment: reason, Card: t.taskID}
+			sw, step = plans.PlanSwitch{Reason: reason, Work: work}, plans.ReplanStep{Origin: kernel.ReplanPerson, Comment: reason, Card: t.taskID}
 		}
 	} else if asked, person, ok := t.takeToPlan(); ok {
 		// a person's replan sent while the check-in cut the card joins the cut
-		sw, step.By, step.Comment = sw.and(asked), person.By, person.Comment
+		sw, step.By, step.Comment = sw.And(asked), person.By, person.Comment
 	}
 	if final, switched, err := t.replanToPlan(step, sw); switched {
 		return final, "", true, err
@@ -2202,10 +1839,10 @@ func (t *taskRun) planLoop() (string, error) {
 	case st.Skip:
 		return st.Status, nil
 	case st.IssueClosed:
-		return t.finish("closed", ReasonIssueClosed+" before the plan filed its cards")
+		return t.finish("closed", alerts.ReasonIssueClosed+" before the plan filed its cards")
 	}
 	u := st.Usage
-	var ref PlanRef
+	var ref plans.PlanRef
 	var findings []string
 	// the planner reads the author's answers the screening passed: the
 	// run's own, which a switch in the middle of a wait has not screened
@@ -2227,7 +1864,7 @@ func (t *taskRun) planLoop() (string, error) {
 		if err := t.awaitFilingStops(); err != nil {
 			return t.finish("failed", "replan stops: "+errMessage(err))
 		}
-		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), ActivityRequestPlan, t.taskID, 0, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
+		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, 0, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
 			return t.finish("failed", "request plan: "+errMessage(err))
 		}
 		if final, why, next, stop := planRequested(&ref); stop {
@@ -2338,7 +1975,7 @@ func (t *taskRun) planLoop() (string, error) {
 			// run from before the change keeps the session routing its
 			// history was written under
 			if answered && ref.Revision != 0 && len(findings) == 0 {
-				if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), ActivityRequestPlan, t.taskID, ref.Revision, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
+				if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, ref.Revision, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
 					return t.finish("failed", "request plan: "+errMessage(err))
 				}
 				if final, why, next, stop := planRequested(&ref); stop {
@@ -2392,7 +2029,7 @@ func (t *taskRun) planLoop() (string, error) {
 			stopsAwaited = true
 		}
 		began := workflow.Now(t.ctx)
-		var res PlanResult
+		var res plans.PlanResult
 		t.dropRetryPresses()
 		args := []any{t.taskID, t.cfg.Models.Stronger, t.cfg.PolicyVersion, findings}
 		var room, added time.Duration
@@ -2414,7 +2051,7 @@ func (t *taskRun) planLoop() (string, error) {
 		case t.roomWindow >= versionRoomWindow:
 			args = append(args, room, added)
 		}
-		v, decided, err := t.runSession(t.sessionOptions(window), &res, ActivityRunPlan, args...)
+		v, decided, err := t.runSession(t.sessionOptions(window), &res, plans.ActivityRunPlan, args...)
 		if err == nil && !decided && res.Refused.Status != 0 {
 			ask = t.providerRefused(&refusals, res.Refused, t.cfg.Models.Stronger)
 			if final, why, ok := t.decided(); ok {
@@ -2507,7 +2144,7 @@ func (t *taskRun) planLoop() (string, error) {
 			reason, findings = "a writer asked for changes while the planner ran", comments
 			continue
 		}
-		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), ActivityRequestPlan, t.taskID, res.Revision, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
+		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, res.Revision, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
 			return t.finish("failed", "request plan: "+errMessage(err))
 		}
 		if final, why, next, stop := planRequested(&ref); stop {
@@ -2539,7 +2176,7 @@ const (
 func (t *taskRun) awaitReplanStops() error {
 	start := workflow.Now(t.ctx)
 	for {
-		var w ReplanWait
+		var w plans.ReplanWait
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReplanStopped, t.taskID).Get(t.ctx, &w); err != nil {
 			return err
 		}
@@ -2606,8 +2243,8 @@ func (t *taskRun) plannerTimeCard(u kernel.TaskUsage) Stop {
 // ConfirmedByAnswers tells whether a revision asks questions and every
 // answer keeps it as filed (AsFiled): it then files with no planner
 // session. Any other answer goes back to a planner session.
-func ConfirmedByAnswers(qs []PlanQuestion) bool {
-	return len(qs) > 0 && !slices.ContainsFunc(qs, func(q PlanQuestion) bool { return !q.AsFiled() })
+func ConfirmedByAnswers(qs []plans.PlanQuestion) bool {
+	return len(qs) > 0 && !slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return !q.AsFiled() })
 }
 
 // resolveAnswered resolves the plan's waiting approval once every answer
@@ -2621,7 +2258,7 @@ func resolveAnswered(ctx context.Context, store Store, taskID string, revision i
 	}
 	switch {
 	case !ConfirmedByAnswers(qs):
-	case slices.ContainsFunc(qs, func(q PlanQuestion) bool { return q.Kind != QuestionConfirmation }):
+	case slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind != plans.QuestionConfirmation }):
 		reason = fmt.Sprintf("superseded: every answer is the choice revision %d was planned on, so it is confirmed and its cards file", revision)
 	default:
 		reason = fmt.Sprintf("superseded: revision %d is confirmed, its cards file", revision)
@@ -2633,7 +2270,7 @@ func resolveAnswered(ctx context.Context, store Store, taskID string, revision i
 // end the plan card done (final); a refusal or a revision answered whole
 // clears ref and goes back to the planner with findings; either way stop.
 // A revision with open questions waits.
-func planRequested(ref *PlanRef) (final, why string, findings []string, stop bool) {
+func planRequested(ref *plans.PlanRef) (final, why string, findings []string, stop bool) {
 	switch {
 	case len(ref.Filed) > 0 && ref.Confirmed:
 		return "done", fmt.Sprintf("plan revision %d filed %d cards, as its answers confirmed it", ref.Revision, len(ref.Filed)), nil, true
@@ -2641,7 +2278,7 @@ func planRequested(ref *PlanRef) (final, why string, findings []string, stop boo
 		return "done", fmt.Sprintf("plan revision %d filed %d cards", ref.Revision, len(ref.Filed)), nil, true
 	case len(ref.Refused) > 0 || ref.Answered:
 		findings = ref.Refused
-		*ref = PlanRef{}
+		*ref = plans.PlanRef{}
 		return "", "", findings, true
 	}
 	return "", "", nil, false
@@ -2751,7 +2388,7 @@ func (t *taskRun) planEnded() (final, why string, ok bool) {
 	var sig TaskSignal
 	if workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&sig) {
 		t.counted(stepnames.SignalIssueClosed, sig)
-		return "closed", ReasonIssueClosed + " before the plan filed its cards", true
+		return "closed", alerts.ReasonIssueClosed + " before the plan filed its cards", true
 	}
 	return "", "", false
 }
@@ -2766,11 +2403,11 @@ func (t *taskRun) planEnded() (final, why string, ok bool) {
 // wait at once (versionCases), taken as t.resolution, its note a finding.
 // by is the newest person among the writers of the answers to revision ref
 // and of the comments that asked, "" for none.
-func (t *taskRun) awaitPlan(ref *PlanRef, floor int64, onCap *capWait) (final, why string, findings []string, answered bool, by string) {
+func (t *taskRun) awaitPlan(ref *plans.PlanRef, floor int64, onCap *capWait) (final, why string, findings []string, answered bool, by string) {
 	onCap.start(t)
 	defer onCap.stop()
 	wake := []string{stepnames.SignalIssueClosed, stepnames.SignalHumanComment}
-	wake = append(wake, SignalPlanAnswered)
+	wake = append(wake, plans.SignalPlanAnswered)
 	wake = append(wake, stepnames.SignalCaseResolved)
 	answered = false
 	resolved := false
@@ -2814,11 +2451,11 @@ func (t *taskRun) awaitPlan(ref *PlanRef, floor int64, onCap *capWait) (final, w
 // answered a question of revision ref and none of its questions is open
 // any more, and by the newest person among those who answered it, "" for
 // none. An answer to another revision is recorded and ignored.
-func (t *taskRun) planAnswered(ref *PlanRef) (ok bool, by string, err error) {
+func (t *taskRun) planAnswered(ref *plans.PlanRef) (ok bool, by string, err error) {
 	current := false
 	var sig TaskSignal
-	for workflow.GetSignalChannel(t.ctx, SignalPlanAnswered).ReceiveAsync(&sig) {
-		detail := map[string]any{"signal": SignalPlanAnswered, "author": sig.Author, "revision": sig.Revision, "index": sig.Index}
+	for workflow.GetSignalChannel(t.ctx, plans.SignalPlanAnswered).ReceiveAsync(&sig) {
+		detail := map[string]any{"signal": plans.SignalPlanAnswered, "author": sig.Author, "revision": sig.Revision, "index": sig.Index}
 		switch {
 		case sig.Revision != ref.Revision:
 			detail["ignored"] = fmt.Sprintf("the plan changed to revision %d", ref.Revision)
@@ -2839,7 +2476,7 @@ func (t *taskRun) planAnswered(ref *PlanRef) (ok bool, by string, err error) {
 		return false, "", nil
 	}
 	var open int
-	err = workflow.ExecuteActivity(t.short, ActivityOpenPlanQuestions, t.taskID, ref.Revision).Get(t.ctx, &open)
+	err = workflow.ExecuteActivity(t.short, plans.ActivityOpenPlanQuestions, t.taskID, ref.Revision).Get(t.ctx, &open)
 	return err == nil && open == 0, by, err
 }
 
@@ -2861,20 +2498,20 @@ func ProjectPins(v policy.Version, repository string) map[string]policy.ImagePin
 // the factory-config token at the filing. A companion that cannot be read
 // is a finding that refuses the filing: the pin is the system's own fact,
 // so a filing that cannot stamp it stores nothing.
-func (r *planning) companionPins(ctx context.Context, v policy.Version, repository string) ([]CardCompanion, []string) {
+func (r *planning) companionPins(ctx context.Context, v policy.Version, repository string) ([]plans.CardCompanion, []string) {
 	_, p, _ := v.ProjectOf(repository)
 	if len(p.Companions) == 0 {
 		return nil, nil
 	}
 	token := r.forgejo.Seeded[policy.SecretConfig]
-	pins := make([]CardCompanion, 0, len(p.Companions))
+	pins := make([]plans.CardCompanion, 0, len(p.Companions))
 	for _, c := range p.Companions {
 		owner, name, _ := strings.Cut(c.Repository, "/")
 		head, err := r.forgejo.DefaultHead(ctx, token, kernel.Repo{Owner: owner, Name: name})
 		if err != nil {
 			return nil, []string{"plan: " + companionUnread(c.Repository)}
 		}
-		pins = append(pins, CardCompanion{Repository: c.Repository, At: head})
+		pins = append(pins, plans.CardCompanion{Repository: c.Repository, At: head})
 	}
 	return pins, nil
 }
@@ -2911,54 +2548,54 @@ func planShape(v policy.Version, t kernel.Task) (policy.PlanShape, string, error
 // images they carry. remaining is the card's agent time when the run was
 // scheduled (versionRunningClock), which the run's steps share by the time
 // they ran, 0 for none passed.
-func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (PlanResult, error) {
+func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (plans.PlanResult, error) {
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
 	}
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	shape, _, err := planShape(v, t)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	last, revision, err := r.planAt(ctx, taskID, 0)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
-		return PlanResult{}, fmt.Errorf("the timeline of %s: %w", taskID, err)
+		return plans.PlanResult{}, fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
 	step, pending, err := pendingIn(tl, taskID)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	var answers []string
 	if last != nil {
 		// the record the filing settles its keys by
 		cards, err := r.oldCardsOf(ctx, t, step, pending)
 		if err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
 		settled := settledCards(*last, cards, filingRound(step, last))
 		answered, err := r.answeredQuestions(ctx, taskID, revision)
 		if err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
 		for _, q := range answered {
 			answers = append(answers, q.Text+": "+q.Reply())
 		}
 		shown := planView(*last, settled)
-		shown.Questions = slices.DeleteFunc(slices.Clone(shown.Questions), func(q PlanQuestion) bool { return r.answeredText(t, q, answered) != nil })
+		shown.Questions = slices.DeleteFunc(slices.Clone(shown.Questions), func(q plans.PlanQuestion) bool { return r.answeredText(t, q, answered) != nil })
 		view, err := json.Marshal(shown)
 		if err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
 		head := fmt.Sprintf("your last plan, revision %d: answer the whole plan again, changed as the findings ask:", revision)
 		if n := len(settled); n > 0 {
@@ -2975,17 +2612,17 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 	r.record(ctx, taskID, "plan_run", map[string]any{"path": path})
 	draft, err := r.planDraftState(ctx, taskID, path)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	extra, findings, err := r.planRecord(ctx, t, tl, findings)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	extra.room, extra.added, extra.remaining, extra.posterInfo, extra.answerComments = room, added, remaining, info, comments
 	head := t.SHA
 	if head == "" {
 		if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
 	}
 	r.takeFiled(taskID) // a filing an earlier run left is stale here
@@ -2995,7 +2632,7 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 	for i, name := range path {
 		if name == stepRepoMap {
 			if stop, err := r.planMap(ctx, t, repo, head, run); err != nil {
-				return PlanResult{}, err
+				return plans.PlanResult{}, err
 			} else if stop != nil {
 				return *stop, nil
 			}
@@ -3018,58 +2655,58 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 			return res, err
 		}
 	}
-	return PlanResult{}, TerminalError("task %s: the planner's path %v ends with no planner step", taskID, path)
+	return plans.PlanResult{}, TerminalError("task %s: the planner's path %v ends with no planner step", taskID, path)
 }
 
 // planStep is one planner step's session: filed tells whether the session
 // filed its part, and for the last step res is the revision stored. When it
 // did not, res says why: the findings, the stop that asks a human, a provider
 // refusal or a start that failed.
-func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, shape policy.PlanShape, step string, run planRun, final bool, findings, answers []string, extra reportExtra) (res PlanResult, filed bool, err error) {
+func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, shape policy.PlanShape, step string, run planRun, final bool, findings, answers []string, extra reportExtra) (res plans.PlanResult, filed bool, err error) {
 	r.newBriefSession(t.ID)
 	began := time.Now()
 	earlier, err := r.earlierParts(ctx, t.ID, step)
 	if err != nil {
-		return PlanResult{}, false, err
+		return plans.PlanResult{}, false, err
 	}
 	change := v.StepChangeOf(t.Repository, step)
 	tools := prompts.Offered(step, v.Document.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), change)
 	extra.role = step
 	if extra.memory, err = r.stepMemory(ctx, t.ID, step); err != nil {
-		return PlanResult{}, false, err
+		return plans.PlanResult{}, false, err
 	}
 	end, err := r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
 	if err != nil {
-		return PlanResult{}, false, err
+		return plans.PlanResult{}, false, err
 	}
 	text, why := end.report, end.why
 	if end.start != nil {
 		reason := r.startEscalated(ctx, t.ID, end.start)
-		return PlanResult{Escalate: reason, EscalateKind: end.start.caseKind(), StartFailed: true}, false, nil
+		return plans.PlanResult{Escalate: reason, EscalateKind: end.start.CaseKind(), StartFailed: true}, false, nil
 	}
 	if text == "" {
 		if refused, err := r.providerRefusal(ctx, t.ID, began, why); err != nil || refused.Status != 0 {
-			return PlanResult{Refused: refused}, false, err
+			return plans.PlanResult{Refused: refused}, false, err
 		}
 	}
 	if end.escalate != "" {
 		r.record(ctx, t.ID, "plan_escalated", map[string]any{"reason": end.escalate})
-		return PlanResult{Escalate: end.escalate, EscalateKind: casekinds.CaseOther}, false, nil
+		return plans.PlanResult{Escalate: end.escalate, EscalateKind: casekinds.CaseOther}, false, nil
 	}
 	if final {
 		if res, ok := r.takeFiled(t.ID); ok {
 			return res, true, nil
 		}
 	} else if d, ok, err := r.store.PlanDraft(ctx, t.ID); err != nil {
-		return PlanResult{}, false, err
+		return plans.PlanResult{}, false, err
 	} else if parts, err := r.heldParts(ctx, t.ID); err != nil {
-		return PlanResult{}, false, err
+		return plans.PlanResult{}, false, err
 	} else if _, held := parts[step]; ok && held && len(d.Findings) == 0 {
-		return PlanResult{}, true, nil
+		return plans.PlanResult{}, true, nil
 	}
 	found := noPlanFindings(step, change, text, why, end.reads, tools)
 	r.record(ctx, t.ID, "plan_invalid", map[string]any{"findings": found})
-	res = PlanResult{Findings: found, Capped: end.capped}
+	res = plans.PlanResult{Findings: found, Capped: end.capped}
 	if end.pending != nil {
 		res.NotStarted = why
 	}
@@ -3078,8 +2715,8 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 
 // startEscalated is the escalation of a plan step whose start failed,
 // recorded on the timeline.
-func (r *planning) startEscalated(ctx context.Context, taskID string, start *startFailure) string {
-	reason := start.escalation(ThenAnswer)
+func (r *planning) startEscalated(ctx context.Context, taskID string, start *sessionfacts.StartFailure) string {
+	reason := start.Escalation(sessionfacts.ThenAnswer)
 	r.record(ctx, taskID, "plan_escalated", map[string]any{"reason": reason})
 	return reason
 }
@@ -3176,17 +2813,17 @@ func (r *planning) planRecord(ctx context.Context, t kernel.Task, tl []byte, fin
 		// one finding, so the fit drops it last and the last plan before it
 		findings = append(slices.Clone(findings), strings.Join(rec.findings, "\n"))
 		extra.branches = rec.branches
-		prior.Session = stepReplan
+		prior.Session = plans.StepReplan
 		prior.Heading = "The records of the plan's old cards, as factoryd copied them when this session started."
 		fenced = append([]string{recordHead}, rec.work...)
 	}
-	if step := LastStep(tl, stepToPlan); step != nil {
+	if step := alerts.LastStep(tl, stepToPlan); step != nil {
 		work, _ := step["work_so_far"].(string)
 		fenced = append(fenced, workSoFarHead+sanitize.Inbound(work))
 	}
 	if len(fenced) > 0 {
 		prior.Body = strings.Join(fenced, "\n\n")
-		extra.record = &carryState{Prior: prior, Files: rec.files}
+		extra.record = &sessionfacts.CarryState{Prior: prior, Files: rec.files}
 	}
 	return extra, findings, nil
 }
@@ -3224,10 +2861,10 @@ func readsFinding(paths, tools []string) string {
 // rounds first, as the newest revision holds them. A refusal is every finding;
 // a valid plan is stored and held as the session's answer, which RunPlan
 // returns when the session ends.
-func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResult, error) {
+func (r *planning) storePlan(ctx context.Context, f planFiling, p plans.Plan) (plans.PlanResult, error) {
 	t, repo, v, shape, st, taskID := f.t, f.repo, f.v, f.shape, f.st, f.t.ID
-	refuse := func(found []string) (PlanResult, error) {
-		return PlanResult{Findings: found}, nil
+	refuse := func(found []string) (plans.PlanResult, error) {
+		return plans.PlanResult{Findings: found}, nil
 	}
 	// st is the revision this one changes, when there is one: the amendment
 	// rules judge the pair (piece 10), the replan rules the revision
@@ -3243,7 +2880,7 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanRes
 	}
 	refs, err := r.botRefs(ctx, v.Tree, t)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	key := planBriefKey(taskID)
 	try := r.briefs.Try(key)
@@ -3275,28 +2912,28 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanRes
 	if st.newest != nil && reflect.DeepEqual(*st.newest, p) {
 		rev, _, err := r.store.PlanRevision(ctx, taskID, st.revision)
 		if err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
 		gate, _, err := r.confirms(ctx, t, p)
 		if err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
 		if err := r.store.DeletePlanDraft(ctx, taskID); err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
-		r.noteFiled(taskID, PlanResult{Revision: st.revision, SHA256: rev.SHA256, Gate: gate})
+		r.noteFiled(taskID, plans.PlanResult{Revision: st.revision, SHA256: rev.SHA256, Gate: gate})
 		r.briefs.Reset(key)
-		return PlanResult{Revision: st.revision, SHA256: rev.SHA256, Gate: gate}, nil
+		return plans.PlanResult{Revision: st.revision, SHA256: rev.SHA256, Gate: gate}, nil
 	}
 	if st.newest != nil {
 		revisions, err := r.planRevisions(ctx, taskID, st.revision, st.read)
 		if err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
 		found = revisionFindings(revisions, p)
 		answered, err := r.answeredQuestions(ctx, taskID, st.revision)
 		if err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
 		for i, q := range p.Questions {
 			if a := r.answeredText(t, q, answered); a != nil {
@@ -3306,7 +2943,7 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanRes
 	}
 	held, err := r.heldFindings(ctx, st, p)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	found = append(found, held...)
 	if found = append(found, replanFindings(st, p)...); len(found) > 0 {
@@ -3314,14 +2951,14 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanRes
 	}
 	raw, sha, err := planSHA(p)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	n, err := r.store.AddPlanRevision(ctx, taskID, raw, sha)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	if err := r.store.DeletePlanDraft(ctx, taskID); err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	if r.Namer != nil && t.PlanName == "" {
 		go r.namePlan(context.WithoutCancel(ctx), t, p)
@@ -3337,11 +2974,11 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p Plan) (PlanRes
 	}
 	gate, _, err := r.confirms(ctx, t, p)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
-	r.noteFiled(taskID, PlanResult{Revision: n, SHA256: sha, Gate: gate})
+	r.noteFiled(taskID, plans.PlanResult{Revision: n, SHA256: sha, Gate: gate})
 	r.briefs.Reset(key)
-	return PlanResult{Revision: n, SHA256: sha, Gate: gate}, nil
+	return plans.PlanResult{Revision: n, SHA256: sha, Gate: gate}, nil
 }
 
 // planBriefKey, escalateBriefKey and delegateBriefKey are task id's keys
@@ -3368,7 +3005,7 @@ const planNameBudget = 2 * time.Minute
 
 // namePlan names plan t from its first revision p, off the filing's
 // path: the filing tool's answer has 30 seconds and naming may take minutes.
-func (r *planning) namePlan(ctx context.Context, t kernel.Task, p Plan) {
+func (r *planning) namePlan(ctx context.Context, t kernel.Task, p plans.Plan) {
 	ctx, cancel := context.WithTimeout(ctx, planNameBudget)
 	defer cancel()
 	var outcome string
@@ -3381,8 +3018,8 @@ func (r *planning) namePlan(ctx context.Context, t kernel.Task, p Plan) {
 // planRevisions are plan task id's revisions 1 to n, revision i at
 // index i-1, each read from the store unless read holds it already; a
 // revision the store does not hold is an empty plan.
-func (r *planning) planRevisions(ctx context.Context, id string, n int, read map[int]*Plan) ([]Plan, error) {
-	out := make([]Plan, n)
+func (r *planning) planRevisions(ctx context.Context, id string, n int, read map[int]*plans.Plan) ([]plans.Plan, error) {
+	out := make([]plans.Plan, n)
 	for i := range out {
 		p, held := read[i+1]
 		if !held {
@@ -3404,7 +3041,7 @@ func (r *planning) planRevisions(ctx context.Context, id string, n int, read map
 // under a new id that names the old one in replaces, and an id an earlier
 // revision dropped comes back only with its old definition. A removed
 // criterion's citation goes with it; the coverage rules carry that.
-func revisionFindings(revisions []Plan, next Plan) []string {
+func revisionFindings(revisions []plans.Plan, next plans.Plan) []string {
 	prev := map[string]bool{}
 	if len(revisions) > 0 {
 		for _, c := range revisions[len(revisions)-1].Criteria {
@@ -3415,7 +3052,7 @@ func revisionFindings(revisions []Plan, next Plan) []string {
 	for _, c := range next.Criteria {
 		known := false
 		for i := len(revisions) - 1; i >= 0; i-- {
-			if slices.ContainsFunc(revisions[i].Criteria, func(e PlanCriterion) bool { return e.ID == c.ID && e != c }) {
+			if slices.ContainsFunc(revisions[i].Criteria, func(e plans.PlanCriterion) bool { return e.ID == c.ID && e != c }) {
 				found = append(found, fmt.Sprintf("criterion %s: revision %d holds this id with another definition; a changed criterion files under a new id", c.ID, i+1))
 				break
 			}
@@ -3437,19 +3074,19 @@ func revisionFindings(revisions []Plan, next Plan) []string {
 // recordCriteria writes the revision's records (the recording rule): one
 // catch per criterion the revision adds, removes or revises under a new
 // id, the churn join's old id, new id and time (piece 10).
-func (r *planning) recordCriteria(ctx context.Context, taskID string, revision int, old, next Plan) {
+func (r *planning) recordCriteria(ctx context.Context, taskID string, revision int, old, next plans.Plan) {
 	details := criteriaDelta(old, next)
 	if len(details) == 0 {
 		return
 	}
-	if _, err := r.store.PutPlanCatches(ctx, taskID, revision, CatchCriterion, FinderPlanner, details); err != nil {
+	if _, err := r.store.PutPlanCatches(ctx, taskID, revision, CatchCriterion, plans.FinderPlanner, details); err != nil {
 		log.Printf("plan %s revision %d: its criteria records: %v", taskID, revision, err)
 	}
 }
 
 // criteriaDelta is what next does to old's criteria, sorted: "<id>
 // added", "<id> replaces <old>" for an id old holds, and "<id> removed".
-func criteriaDelta(old, next Plan) []string {
+func criteriaDelta(old, next plans.Plan) []string {
 	prev := map[string]bool{}
 	for _, c := range old.Criteria {
 		prev[c.ID] = true
@@ -3477,7 +3114,7 @@ func criteriaDelta(old, next Plan) []string {
 	return details
 }
 
-func replacesNothing(p Plan, id string) bool {
+func replacesNothing(p plans.Plan, id string) bool {
 	for _, c := range p.Criteria {
 		if c.Replaces == id {
 			return false
@@ -3495,7 +3132,7 @@ func replacesNothing(p Plan, id string) bool {
 // started open card the new plan drops (dropped) stops as for a replan,
 // its work kept on its branch, a started card it keeps runs on, and a
 // final card never reopens.
-func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, p Plan) {
+func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, p plans.Plan) {
 	cards, err := PlanWaits(ctx, r.store, t.ID)
 	if err != nil {
 		log.Printf("plan %s revision %d: restart its cards: %v", t.ID, revision, err)
@@ -3506,11 +3143,11 @@ func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kern
 	for _, k := range cards {
 		byRef[fromRef(k)] = k
 	}
-	revisions := map[int]*Plan{}
-	edges := planEdges(p)
-	order := planOrder(p, edges)
+	revisions := map[int]*plans.Plan{}
+	edges := plans.PlanEdges(p)
+	order := plans.PlanOrder(p, edges)
 	place := map[string]int{}
-	card := map[string]PlanCard{}
+	card := map[string]plans.PlanCard{}
 	for i, c := range order {
 		place[c.Key] = i + 1
 		card[c.Key] = c
@@ -3541,15 +3178,15 @@ func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kern
 			}
 			continue
 		}
-		var deps []Dependency
+		var deps []plans.Dependency
 		for _, d := range dependsOn(order, edges, c.Key) {
-			deps = append(deps, Dependency{Issue: issue[d], Key: d})
+			deps = append(deps, plans.Dependency{Issue: issue[d], Key: d})
 		}
 		// the card's own branch is the old card's work it was filed on; a
 		// read that fails rebriefs it without the line
 		start := ""
 		if from, named := byRef[c.From]; c.From != "" && named {
-			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(k)); {
+			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(k)); {
 			case errors.Is(err, kernel.ErrNotFound):
 				start = goneLine(from)
 			case err != nil:
@@ -3576,63 +3213,63 @@ func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kern
 // for the writers' answers in Needs you: the plan's request names the revision,
 // and the task waits on a human, its work slot freed. pin is the version
 // the cards are filed under (0: the one in force).
-func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int, pin int64) (PlanRef, error) {
+func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int, pin int64) (plans.PlanRef, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	}
 	rev, ok, err := r.store.PlanRevision(ctx, taskID, revision)
 	switch {
 	case err != nil:
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	case !ok && revision == 0:
-		return PlanRef{}, nil
+		return plans.PlanRef{}, nil
 	case !ok:
-		return PlanRef{}, TerminalError("task %s has no plan revision %d", taskID, revision)
+		return plans.PlanRef{}, TerminalError("task %s has no plan revision %d", taskID, revision)
 	}
 	if revision == 0 {
 		// a replan asked at the newest revision waits for its planner's
 		step, pending, err := r.pendingReplan(ctx, t)
 		if err != nil {
-			return PlanRef{}, err
+			return plans.PlanRef{}, err
 		}
 		if pending && step.Revision >= rev.Revision {
-			return PlanRef{}, nil
+			return plans.PlanRef{}, nil
 		}
 	}
-	var p Plan
+	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return PlanRef{}, TerminalError("task %s: plan revision %d: %v", taskID, rev.Revision, err)
+		return plans.PlanRef{}, TerminalError("task %s: plan revision %d: %v", taskID, rev.Revision, err)
 	}
 	// the round's hold-outs are proposed before a question is stored, a
 	// review model call: the questions, the confirmation and the zone then
 	// reach Needs you as the plan waits
 	if confirm, _, err := r.confirms(ctx, t, p); err != nil {
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	} else if confirm {
 		if err := r.askHoldouts(ctx, t, rev.Revision, p); err != nil {
-			return PlanRef{}, err
+			return plans.PlanRef{}, err
 		}
 	}
 	if err := r.AskQuestions(ctx, t, rev.Revision, p.Questions); err != nil {
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	}
 	if err := r.AskConfirmation(ctx, t, rev.Revision, p); err != nil {
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	}
-	ref := PlanRef{Revision: rev.Revision, SHA256: rev.SHA256}
+	ref := plans.PlanRef{Revision: rev.Revision, SHA256: rev.SHA256}
 	asked, err := r.store.PlanQuestions(ctx, taskID, rev.Revision)
 	if err != nil {
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	}
 	open, err := r.store.OpenPlanQuestions(ctx, taskID, rev.Revision)
 	switch {
 	case err != nil:
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	case len(asked) == 0:
 		v, err := r.pinnedVersion(ctx, pin)
 		if err != nil {
-			return PlanRef{}, err
+			return plans.PlanRef{}, err
 		}
 		res, err := r.fileRevision(ctx, t, repo, v, rev)
 		ref.Filed, ref.Refused = res.Issues, res.Refused
@@ -3641,7 +3278,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 		if ConfirmedByAnswers(asked) {
 			v, err := r.pinnedVersion(ctx, pin)
 			if err != nil {
-				return PlanRef{}, err
+				return plans.PlanRef{}, err
 			}
 			res, err := r.fileRevision(ctx, t, repo, v, rev)
 			ref.Filed, ref.Refused, ref.Confirmed = res.Issues, res.Refused, true
@@ -3651,16 +3288,16 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 		return ref, nil
 	}
 	if ref.Comment, err = r.postPlan(ctx, t, repo, rev.Revision, p, nil); err != nil {
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	}
 	pending, err := r.store.ApprovalRequests(ctx, "pending")
 	if err != nil {
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	}
 	want := PlanSpec{Revision: rev.Revision, SHA256: rev.SHA256}
 	spec, err := json.Marshal(want)
 	if err != nil {
-		return PlanRef{}, err
+		return plans.PlanRef{}, err
 	}
 	if !slices.ContainsFunc(pending, func(a kernel.ApprovalRequest) bool {
 		var have PlanSpec
@@ -3669,7 +3306,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 		id, err := r.store.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalPlan, TaskID: taskID, Project: t.Repository, Spec: spec,
 			Reason: PlanApprovalReason(rev.Revision, t.IssueNumber, len(p.Cards), open)})
 		if err != nil {
-			return PlanRef{}, err
+			return plans.PlanRef{}, err
 		}
 		r.record(ctx, taskID, "approval_requested", map[string]any{"approval": id, "revision": rev.Revision, "sha256": rev.SHA256})
 		r.timeline.RecordRow(ctx, taskID, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd,
@@ -3677,7 +3314,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	}
 	if t.Status != "waiting-human" {
 		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "running"}, "waiting-human"); err != nil {
-			return PlanRef{}, TerminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
+			return plans.PlanRef{}, TerminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
@@ -3690,14 +3327,14 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 // comment), records one question_asked row each when it stored them, and
 // writes them to the recording rule's ledger as the planner's catches: a
 // self-attack question's catch carries the attack's kind (piece 5).
-func (r *planning) AskQuestions(ctx context.Context, t kernel.Task, revision int, qs []PlanQuestion) error {
+func (r *planning) AskQuestions(ctx context.Context, t kernel.Task, revision int, qs []plans.PlanQuestion) error {
 	if len(qs) == 0 {
 		return nil
 	}
 	clean := func(text string) string { return r.asked(t, text) }
-	asked := make([]PlanQuestion, len(qs))
+	asked := make([]plans.PlanQuestion, len(qs))
 	for i, q := range qs {
-		asked[i] = PlanQuestion{Text: clean(q.Text), Choices: make([]string, len(q.Choices)), Origin: q.Origin,
+		asked[i] = plans.PlanQuestion{Text: clean(q.Text), Choices: make([]string, len(q.Choices)), Origin: q.Origin,
 			Recommended: clean(q.Recommended), Grounds: clean(q.Grounds)}
 		for j, c := range q.Choices {
 			asked[i].Choices[j] = clean(c)
@@ -3718,12 +3355,12 @@ func (r *planning) AskQuestions(ctx context.Context, t kernel.Task, revision int
 		}
 	}
 	if len(plain) > 0 {
-		if _, err := r.store.PutPlanCatches(ctx, t.ID, revision, CatchQuestion, FinderPlanner, plain); err != nil {
+		if _, err := r.store.PutPlanCatches(ctx, t.ID, revision, CatchQuestion, plans.FinderPlanner, plain); err != nil {
 			return err
 		}
 	}
 	if len(attacks) > 0 {
-		if _, err := r.store.PutPlanCatches(ctx, t.ID, revision, CatchSelfAttack, FinderPlanner, attacks); err != nil {
+		if _, err := r.store.PutPlanCatches(ctx, t.ID, revision, CatchSelfAttack, plans.FinderPlanner, attacks); err != nil {
 			return err
 		}
 	}
@@ -3742,8 +3379,8 @@ func (r *planning) asked(t kernel.Task, text string) string {
 // revision, newest revision first and each text once, by its newest
 // answer. A confirmation counts for revision alone: an older one confirmed
 // a plan that changed since.
-func (r *planning) answeredQuestions(ctx context.Context, taskID string, revision int) ([]PlanQuestion, error) {
-	var out []PlanQuestion
+func (r *planning) answeredQuestions(ctx context.Context, taskID string, revision int) ([]plans.PlanQuestion, error) {
+	var out []plans.PlanQuestion
 	seen := map[string]bool{}
 	for n := revision; n >= 1; n-- {
 		qs, err := r.store.PlanQuestions(ctx, taskID, n)
@@ -3751,7 +3388,7 @@ func (r *planning) answeredQuestions(ctx context.Context, taskID string, revisio
 			return nil, err
 		}
 		for _, q := range qs {
-			if q.Answered() && !seen[q.Text] && (q.Kind != QuestionConfirmation || n == revision) {
+			if q.Answered() && !seen[q.Text] && (q.Kind != plans.QuestionConfirmation || n == revision) {
 				seen[q.Text] = true
 				out = append(out, q)
 			}
@@ -3762,9 +3399,9 @@ func (r *planning) answeredQuestions(ctx context.Context, taskID string, revisio
 
 // answeredText is the question of answered that a human already answered
 // as plan t's question q, nil for none.
-func (r *planning) answeredText(t kernel.Task, q PlanQuestion, answered []PlanQuestion) *PlanQuestion {
+func (r *planning) answeredText(t kernel.Task, q plans.PlanQuestion, answered []plans.PlanQuestion) *plans.PlanQuestion {
 	text := r.asked(t, q.Text)
-	if i := slices.IndexFunc(answered, func(a PlanQuestion) bool { return a.Kind != QuestionConfirmation && a.Text == text }); i >= 0 {
+	if i := slices.IndexFunc(answered, func(a plans.PlanQuestion) bool { return a.Kind != plans.QuestionConfirmation && a.Text == text }); i >= 0 {
 		return &answered[i]
 	}
 	return nil
@@ -3773,7 +3410,7 @@ func (r *planning) answeredText(t kernel.Task, q PlanQuestion, answered []PlanQu
 // PlanQuestionRow is the question_asked row of question index of
 // revision's open questions: its choices as offers, the planner's
 // recommendation with its grounds.
-func PlanQuestionRow(q PlanQuestion, revision, index int) map[string]any {
+func PlanQuestionRow(q plans.PlanQuestion, revision, index int) map[string]any {
 	row := map[string]any{"question": q.Text, "choices": q.Choices, "recommended": q.Recommended, "grounds": q.Grounds, "revision": revision, "index": index}
 	if len(q.Changes) > 0 {
 		row["changes"] = q.Changes
@@ -3794,8 +3431,8 @@ func PlanQuestionRow(q PlanQuestion, revision, index int) map[string]any {
 // PlanAskRow is the question_asked row of question index (from 1) of plan
 // revision revision, whose case keys on its words and the revision: a
 // confirmation's or a question's.
-func PlanAskRow(q PlanQuestion, revision, index int) map[string]any {
-	if q.Kind == QuestionConfirmation {
+func PlanAskRow(q plans.PlanQuestion, revision, index int) map[string]any {
+	if q.Kind == plans.QuestionConfirmation {
 		return ConfirmationRow(q, revision, index)
 	}
 	return PlanQuestionRow(q, revision, index)
@@ -3803,8 +3440,8 @@ func PlanAskRow(q PlanQuestion, revision, index int) map[string]any {
 
 // ConfirmationRow is the question_asked row of revision's confirmation q,
 // asked as question index, with its why.
-func ConfirmationRow(q PlanQuestion, revision, index int) map[string]any {
-	return map[string]any{"question": q.Text, "why": planConfirmWhy, "revision": revision, "index": index, "kind": QuestionConfirmation}
+func ConfirmationRow(q plans.PlanQuestion, revision, index int) map[string]any {
+	return map[string]any{"question": q.Text, "why": planConfirmWhy, "revision": revision, "index": index, "kind": plans.QuestionConfirmation}
 }
 
 // askConfirmation appends the confirmation question to revision's stored
@@ -3817,7 +3454,7 @@ func ConfirmationRow(q PlanQuestion, revision, index int) map[string]any {
 // the newest confirmed one (an identical re-file) is asked too, and the
 // factory answers it at once in the same filing: its ask row says so,
 // which pokes no one, and its answer resolves the ask's case.
-func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision int, p Plan) error {
+func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision int, p plans.Plan) error {
 	ask, same, err := r.confirms(ctx, t, p)
 	switch {
 	case err != nil:
@@ -3829,7 +3466,7 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 	case !ask && same == 0:
 		return nil
 	}
-	q := PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p)), Kind: QuestionConfirmation}
+	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p)), Kind: plans.QuestionConfirmation}
 	idx, inserted, err := r.store.PutPlanConfirmation(ctx, t.ID, revision, q)
 	if err != nil {
 		return err
@@ -3852,7 +3489,7 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 		}
 	}
 	var stale ErrStalePlan
-	switch err := storePlanAnswers(ctx, r.store, t.ID, revision, []PlanAnswer{{Idx: idx, Text: answer, Decision: DecisionConfirm}}, kernel.FactoryDecider); {
+	switch err := storePlanAnswers(ctx, r.store, t.ID, revision, []PlanAnswer{{Idx: idx, Text: answer, Decision: plans.DecisionConfirm}}, kernel.FactoryDecider); {
 	case errors.As(err, &stale):
 		return nil // a newer revision asks its own
 	case err != nil && !errors.Is(err, ErrAnswered):
@@ -3874,7 +3511,7 @@ func (r *planning) confirmedRow(ctx context.Context, t kernel.Task, revision int
 		return err
 	}
 	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventPlanQuestionAnswered,
-		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"revision": revision, "index": idx, "answer": qs[idx-1].Answer, "decision": DecisionConfirm},
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"revision": revision, "index": idx, "answer": qs[idx-1].Answer, "decision": plans.DecisionConfirm},
 		IdentityKey: metrics.IdentityKey(kernel.EventPlanQuestionAnswered, t.ID, strconv.Itoa(revision), strconv.Itoa(idx))})
 }
 
@@ -3883,7 +3520,7 @@ func (r *planning) confirmedRow(ctx context.Context, t kernel.Task, revision int
 // changes the spec or a criterion of the newest revision whose
 // confirmation was. same is that revision when p reads as it does
 // (samePlanText): its confirmation stands for p, which asks none.
-func (r *planning) confirms(ctx context.Context, t kernel.Task, p Plan) (ask bool, same int, err error) {
+func (r *planning) confirms(ctx context.Context, t kernel.Task, p plans.Plan) (ask bool, same int, err error) {
 	if len(p.Criteria) == 0 {
 		return false, 0, nil
 	}
@@ -3903,7 +3540,7 @@ func (r *planning) confirms(ctx context.Context, t kernel.Task, p Plan) (ask boo
 
 // samePlanText tells whether a and b read alike: equal once every text
 // field is trimmed and its runs of whitespace folded to one space.
-func samePlanText(a, b Plan) bool {
+func samePlanText(a, b plans.Plan) bool {
 	fa, errA := foldedPlan(a)
 	fb, errB := foldedPlan(b)
 	return errA == nil && errB == nil && reflect.DeepEqual(fa, fb)
@@ -3911,7 +3548,7 @@ func samePlanText(a, b Plan) bool {
 
 // foldedPlan is p as its JSON values, every string trimmed and its runs
 // of whitespace folded to one space.
-func foldedPlan(p Plan) (any, error) {
+func foldedPlan(p plans.Plan) (any, error) {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return nil, err
@@ -3942,12 +3579,12 @@ func foldedPlan(p Plan) (any, error) {
 // specChanged tells whether next changes prev's spec, its outcome or its
 // glossary, or a criterion, compared by value: revisions apart may hold
 // one id with two definitions.
-func specChanged(prev, next Plan) bool {
-	a, b := cmp.Or(prev.Spec, &Spec{}), cmp.Or(next.Spec, &Spec{})
+func specChanged(prev, next plans.Plan) bool {
+	a, b := cmp.Or(prev.Spec, &plans.Spec{}), cmp.Or(next.Spec, &plans.Spec{})
 	if a.Outcome != b.Outcome || !slices.Equal(a.Glossary, b.Glossary) || len(prev.Criteria) != len(next.Criteria) {
 		return true
 	}
-	held := map[string]PlanCriterion{}
+	held := map[string]plans.PlanCriterion{}
 	for _, c := range prev.Criteria {
 		held[c.ID] = c
 	}
@@ -3962,7 +3599,7 @@ func specChanged(prev, next Plan) bool {
 // ConfirmationQuestion is the confirmation question's text: what an
 // answer does, the spec inline, the criteria by id and kind, the outline
 // later rounds plan, and where the whole plan reads.
-func ConfirmationQuestion(revision int, p Plan) string {
+func ConfirmationQuestion(revision int, p plans.Plan) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Confirmation of the spec and the criteria of plan revision %d: Confirm the plan fixes the spec and the criteria; Ask for changes sends your words to the next planner round. The criteria are fixed only when this is confirmed.",
 		revision)
@@ -3988,7 +3625,7 @@ func ConfirmationQuestion(revision int, p Plan) string {
 
 // postPlan puts revision's comment on the plan's issue, sanitised, with
 // the cards' issues once filed (putMarked).
-func (r *planning) postPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, p Plan, issues map[string]int64) (int64, error) {
+func (r *planning) postPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, p plans.Plan, issues map[string]int64) (int64, error) {
 	return r.putMarked(ctx, t, repo, planMarker(t.ID, revision), planComment(revision, p, issues))
 }
 
@@ -4019,7 +3656,7 @@ func (r *planning) putMarked(ctx context.Context, t kernel.Task, repo kernel.Rep
 // later one edits it, so a face that runs again writes no second one. It
 // answers the comment's id.
 func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kernel.Repo, c Case, row map[string]any, next string) (int64, error) {
-	revision, _ := ToInt(c.Facts["revision"])
+	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	open, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
 		return 0, err
@@ -4040,20 +3677,20 @@ func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kern
 	}
 	recs := map[int64]string{c.ID: suggested(row)}
 	for _, e := range asked { // newest first: a case's face row
-		id, _ := ToInt(e.Detail["case_id"])
+		id, _ := sessionfacts.ToInt(e.Detail["case_id"])
 		if _, done := recs[int64(id)]; done || e.Detail["case_kind"] == nil {
 			continue
 		}
 		recs[int64(id)] = suggested(e.Detail)
 	}
 	listed := slices.DeleteFunc(open, func(k Case) bool {
-		rev, _ := ToInt(k.Facts["revision"])
+		rev, _ := sessionfacts.ToInt(k.Facts["revision"])
 		return !planAsk(k) || rev != revision || k.Status != CaseAtHuman && k.ID != c.ID
 	})
 	if !slices.ContainsFunc(listed, func(k Case) bool { return k.ID == c.ID }) {
 		listed = append(listed, c)
 	}
-	index := func(k Case) int { n, _ := ToInt(k.Facts["index"]); return n }
+	index := func(k Case) int { n, _ := sessionfacts.ToInt(k.Facts["index"]); return n }
 	slices.SortFunc(listed, func(a, b Case) int { return cmp.Compare(index(a), index(b)) })
 	var b strings.Builder
 	fmt.Fprintf(&b, "Revision %d of the plan waits for the humans' answers in Needs you on the factory console.\n\n", revision)
@@ -4082,7 +3719,7 @@ const stepFiling = "filing"
 // replan, records it, which ends the replan; and takes off main the merged
 // cards the revision names in take_off_main (revertTakenOff). Its result
 // and children_created hold the issues of the round's cards.
-func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, rev PlanRevision) (ChildrenResult, error) {
+func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, rev plans.PlanRevision) (ChildrenResult, error) {
 	revision := rev.Revision
 	shape, process, err := planShape(v, t)
 	if err != nil {
@@ -4097,7 +3734,7 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	if err != nil {
 		return ChildrenResult{}, fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}
-	if n, started := openRevision(tl, stepFiling, stepReplan); started && n == revision {
+	if n, started := openRevision(tl, stepFiling, plans.StepReplan); started && n == revision {
 		findings = nil
 	} else {
 		st, err := r.replanState(ctx, t, tl, revision)
@@ -4120,7 +3757,7 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	if err != nil {
 		return ChildrenResult{}, err
 	}
-	if _, err := r.timeline.AppendOnceFor(ctx, t.ID, stepFiling, revision, map[string]any{"revision": revision}, stepReplan); err != nil {
+	if _, err := r.timeline.AppendOnceFor(ctx, t.ID, stepFiling, revision, map[string]any{"revision": revision}, plans.StepReplan); err != nil {
 		return ChildrenResult{}, fmt.Errorf("record %s: %w", stepFiling, err)
 	}
 	author := cmp.Or(t.Author, r.forgejo.BotUser)
@@ -4160,7 +3797,7 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 // revision's findings let it name no other card. A filing run again finds
 // the revert's own pause and goes on with it. A refusal is told on the
 // plan, and the cards stay on main.
-func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kernel.Repo, n int, p Plan) error {
+func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kernel.Repo, n int, p plans.Plan) error {
 	if len(p.TakeOffMain) == 0 {
 		return nil
 	}
@@ -4183,7 +3820,7 @@ func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kerne
 	stopBeats := beatUntilDone(ctx, "revert")
 	_, err = r.RevertGroup(ctx, t, dropped, fmt.Sprintf("plan revision %d drops them: %s", n, strings.Join(whys, "; ")))
 	stopBeats()
-	var no ErrNoReplan
+	var no plans.ErrNoReplan
 	if !errors.As(err, &no) {
 		return err
 	}
@@ -4225,9 +3862,9 @@ func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kerne
 // filed before the rows were — records none, so a legacy card stays
 // unknown. A human card's moment comes before its row: the row and its
 // ask land with the issue's number, in one transaction.
-func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, process, of string, p Plan, approver string, writer bool, revision int, origin string, old []kernel.Task) ([]kernel.Task, error) {
-	edges := planEdges(p)
-	order := planOrder(p, edges)
+func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, process, of string, p plans.Plan, approver string, writer bool, revision int, origin string, old []kernel.Task) ([]kernel.Task, error) {
+	edges := plans.PlanEdges(p)
+	order := plans.PlanOrder(p, edges)
 	_, project, _ := v.ProjectOf(t.Repository)
 	direct, ok := v.Processes[process].Tracks.Track(policy.TrackDirect)
 	if !ok || direct.Class == "" {
@@ -4242,7 +3879,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 	}
 	fork := r.forgejo.Fork(repo)
 	cards := map[string]kernel.Task{}
-	on := map[string]Dependency{} // each key's dependency, read once
+	on := map[string]plans.Dependency{} // each key's dependency, read once
 	var all []forge.WebhookIssue
 	for i, c := range order {
 		if c.Round < p.Round {
@@ -4253,12 +3890,12 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 			cards[c.Key] = row
 			continue
 		}
-		var deps []Dependency
+		var deps []plans.Dependency
 		for _, d := range dependsOn(order, edges, c.Key) {
 			dep, read := on[d]
 			if !read {
 				k := cards[d]
-				dep = Dependency{TaskID: k.ID, Issue: k.IssueNumber, Key: d}
+				dep = plans.Dependency{TaskID: k.ID, Issue: k.IssueNumber, Key: d}
 				end, ok, err := ThroughSuccessors(ctx, r.store, k)
 				if err != nil {
 					return nil, err
@@ -4286,7 +3923,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		case continues && from.RevertedAt != nil:
 			start, continues = againLine(from), false
 		case continues:
-			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(from)); {
+			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(from)); {
 			case errors.Is(err, kernel.ErrNotFound):
 				start, continues = goneLine(from), false
 			case err != nil:

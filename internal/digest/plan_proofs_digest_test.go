@@ -7,20 +7,21 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // flagPlan is a plan of six test or invariant or judgement criteria, a human criterion, an
 // integration card integ and a feature card sizes.
-func flagPlan() factoryd.Plan {
-	test := func(id string) factoryd.PlanCriterion {
-		return factoryd.PlanCriterion{ID: id, Kind: factoryd.CriterionTest, Claim: "c", Inputs: "i", Expected: "e"}
+func flagPlan() plans.Plan {
+	test := func(id string) plans.PlanCriterion {
+		return plans.PlanCriterion{ID: id, Kind: plans.CriterionTest, Claim: "c", Inputs: "i", Expected: "e"}
 	}
-	return factoryd.Plan{
-		Criteria: []factoryd.PlanCriterion{test("size_bound"), test("group_open"), test("door"), test("no_proof"),
-			{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
-			{ID: "judged", Kind: factoryd.CriterionJudgement, Claim: "j", Inputs: "i", Prompt: "p"},
-			{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "The help page names every panel", Inputs: "the help page", Expected: "every panel"}},
-		Cards: []factoryd.PlanCard{{Key: "integ", Role: kernel.RoleIntegration, Title: "integrate", Brief: "b"},
+	return plans.Plan{
+		Criteria: []plans.PlanCriterion{test("size_bound"), test("group_open"), test("door"), test("no_proof"),
+			{ID: "all_green", Kind: plans.CriterionInvariant, Suite: "./..."},
+			{ID: "judged", Kind: plans.CriterionJudgement, Claim: "j", Inputs: "i", Prompt: "p"},
+			{ID: "pages_ok", Kind: plans.CriterionHuman, Claim: "The help page names every panel", Inputs: "the help page", Expected: "every panel"}},
+		Cards: []plans.PlanCard{{Key: "integ", Role: kernel.RoleIntegration, Title: "integrate", Brief: "b"},
 			{Key: "sizes", Role: kernel.RoleFeature, Title: "sizes", Brief: "b"}},
 	}
 }

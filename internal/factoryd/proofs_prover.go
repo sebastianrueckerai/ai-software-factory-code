@@ -23,6 +23,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // The prover (blind proofs): once a plan's foundation card is done, or
@@ -112,19 +114,19 @@ func (d proofDue) logged() string {
 // brief (briefID). A kind test criterion that names its suite and its
 // test's name is carried by a card of the plan: the gate runs its test
 // from the tree, so the prover owes it nothing.
-func proofsDue(p Plan, rows []PlanProof) []proofDue {
+func proofsDue(p plans.Plan, rows []PlanProof) []proofDue {
 	var due []proofDue
 	for _, c := range p.Criteria {
-		if c.Kind == CriterionTest && c.Suite != "" && c.Name != "" {
+		if c.Kind == plans.CriterionTest && c.Suite != "" && c.Name != "" {
 			continue
 		}
-		if c.Kind == CriterionTest || c.Kind == CriterionJudgement || c.Kind == CriterionHuman {
+		if c.Kind == plans.CriterionTest || c.Kind == plans.CriterionJudgement || c.Kind == plans.CriterionHuman {
 			due = append(due, proofDue{id: c.ID, kind: c.Kind})
 		}
 	}
 	for _, pp := range rows {
 		if pp.Origin == ProofOriginHoldout && slices.Contains([]string{ProofOkayed, ProofFiled, ProofStored, ProofOpened}, pp.State) {
-			due = append(due, proofDue{id: briefID(p, pp), kind: CriterionTest, holdout: pp.Idx})
+			due = append(due, proofDue{id: briefID(p, pp), kind: plans.CriterionTest, holdout: pp.Idx})
 		}
 	}
 	return due
@@ -133,8 +135,8 @@ func proofsDue(p Plan, rows []PlanProof) []proofDue {
 // briefID is hold-out h's id in the prover's brief and filing: its own,
 // or its entry id once a criterion of p holds the same, since the planner,
 // blind to the hold-outs, may give a later criterion that id.
-func briefID(p Plan, h PlanProof) string {
-	if slices.ContainsFunc(p.Criteria, func(c PlanCriterion) bool { return c.ID == h.ID }) {
+func briefID(p plans.Plan, h PlanProof) string {
+	if slices.ContainsFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == h.ID }) {
 		return holdoutEntry(h.Idx)
 	}
 	return h.ID
@@ -235,9 +237,9 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 			refuse(size, size)
 		}
 		switch {
-		case d.kind == CriterionTest && e.Artifact != "":
+		case d.kind == plans.CriterionTest && e.Artifact != "":
 			refuse("a test of kind test writes no artifact", "a test of kind test writes no artifact")
-		case d.kind != CriterionTest && !artifactOf(d.id, e.Artifact):
+		case d.kind != plans.CriterionTest && !artifactOf(d.id, e.Artifact):
 			why := fmt.Sprintf("a %s criterion names the file its test writes under CHECK_ARTIFACTS: %s or %s.<ext>", d.kind, d.id, d.id)
 			refuse(why, why)
 		}
@@ -498,7 +500,7 @@ func readAtMain(kind string, o proofOutcome, run harness.ProofRun, artifact stri
 	if run.TimedOut {
 		return atMain{proofTimedOut, textutil.Tail(run.Output, maxProofMessage)}
 	}
-	if _, wrote := run.Artifacts[artifact]; kind != CriterionTest && !wrote && (o.Outcome == ProofFailed || o.Outcome == proofPassed) {
+	if _, wrote := run.Artifacts[artifact]; kind != plans.CriterionTest && !wrote && (o.Outcome == ProofFailed || o.Outcome == proofPassed) {
 		o.Outcome = proofNoArtifact
 	}
 	return atMain{o.Outcome, proofOutput(o, run.Output)}
@@ -508,7 +510,7 @@ func readAtMain(kind string, o proofOutcome, run harness.ProofRun, artifact stri
 // the feature is built: a test of kind test fails, a judgement's or a
 // human's test runs to a verdict and writes its artifact.
 func (a atMain) fits(kind string) bool {
-	return a.result == ProofFailed || kind != CriterionTest && a.result == proofPassed
+	return a.result == ProofFailed || kind != plans.CriterionTest && a.result == proofPassed
 }
 
 // proofOutput is what a proof's run shows of itself: the report's message
@@ -558,7 +560,7 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	var (
 		refused *podRefused
 		pending *podPending
-		start   *startFailure
+		start   *sessionfacts.StartFailure
 	)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -571,7 +573,7 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	case errors.As(err, &pending):
 		return each(proofNotRun, fmt.Sprintf("the runner pod waited %s to start, for a node or its image, and did not start", pending.after)), nil
 	case errors.As(err, &start):
-		return each(proofNotRun, "the runner pod ran no test ("+start.text+")"), nil
+		return each(proofNotRun, "the runner pod ran no test ("+start.Text+")"), nil
 	case err != nil:
 		return nil, err
 	}
@@ -652,7 +654,7 @@ func judgeAtMain(due []proofDue, filed []PlanProof, ran []atMain, at string, las
 		case a.fits(d.kind):
 		case last:
 			pp.Flag = ProofFlagUnrunnable
-		case d.kind == CriterionTest && a.result == proofPassed:
+		case d.kind == plans.CriterionTest && a.result == proofPassed:
 			out = append(out, proofFinding{
 				text: fmt.Sprintf("file_proofs: %s: %s passed at main %s, so it proves nothing. A proof of kind test must fail at main, where the feature is not built yet. "+
 					"Change the test so that it fails until the feature is built.", d.id, pp.Name, at),
@@ -667,7 +669,7 @@ func judgeAtMain(due []proofDue, filed []PlanProof, ran []atMain, at string, las
 			}
 		default:
 			need := "A proof of kind test must fail at main."
-			if d.kind != CriterionTest {
+			if d.kind != plans.CriterionTest {
 				need = fmt.Sprintf("A proof of kind %s must run to a verdict at main and write its artifact %s.", d.kind, pp.Artifact)
 			}
 			out = append(out, proofFinding{
@@ -801,7 +803,7 @@ func (r *proofs) sessionDue(ctx context.Context, t kernel.Task, attempt int32, d
 // filedRows are an accepted filing's rows in due order: a criterion's
 // with its claim, inputs and expected numbers in revision, a hold-out's by
 // its idx; every path cleaned.
-func filedRows(p Plan, revision int, due []proofDue, proofs []FiledProof) []PlanProof {
+func filedRows(p plans.Plan, revision int, due []proofDue, proofs []FiledProof) []PlanProof {
 	byID := map[string]FiledProof{}
 	for _, e := range proofs {
 		byID[e.Criterion] = e
@@ -814,7 +816,7 @@ func filedRows(p Plan, revision int, due []proofDue, proofs []FiledProof) []Plan
 			pp.Idx, pp.ID, pp.Origin = d.holdout, d.id, ProofOriginHoldout
 		} else {
 			pp.Round, pp.ID, pp.Criterion, pp.Origin = revision, d.id, d.id, ProofOriginCriterion
-			if i := slices.IndexFunc(p.Criteria, func(c PlanCriterion) bool { return c.ID == d.id }); i >= 0 {
+			if i := slices.IndexFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == d.id }); i >= 0 {
 				pp.Claim, pp.Inputs, pp.Expected = p.Criteria[i].Claim, p.Criteria[i].Inputs, p.Criteria[i].Expected
 			}
 		}
@@ -890,7 +892,7 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 // contracts when the plan has a foundation card. A judgement's prompt
 // stays out: the model that judges the artifact reads it, not the test's
 // writer.
-func ProverGuide(p Plan, holdouts []PlanProof, foundation *PlanCard) string {
+func ProverGuide(p plans.Plan, holdouts []PlanProof, foundation *plans.PlanCard) string {
 	var b strings.Builder
 	if spec := specBlock(p); spec != "" {
 		b.WriteString(spec + "\n\n")
@@ -898,11 +900,11 @@ func ProverGuide(p Plan, holdouts []PlanProof, foundation *PlanCard) string {
 	b.WriteString("The criteria and hold-outs to prove:\n")
 	for _, c := range p.Criteria {
 		switch c.Kind {
-		case CriterionTest:
+		case plans.CriterionTest:
 			fmt.Fprintf(&b, "- %s (test): %s Inputs: %s Expected: %s\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Inputs), textutil.Sentence(c.Expected))
-		case CriterionJudgement:
+		case plans.CriterionJudgement:
 			fmt.Fprintf(&b, "- %s (judgement): %s The artifact shows: %s Write it to $CHECK_ARTIFACTS/%s.<ext>.\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Inputs), c.ID)
-		case CriterionHuman:
+		case plans.CriterionHuman:
 			fmt.Fprintf(&b, "- %s (human): %s The artifact shows: %s Write it to $CHECK_ARTIFACTS/%s.<ext>.\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Evidence), c.ID)
 		}
 	}
@@ -933,8 +935,8 @@ func (r *proofs) proverBrief(ctx context.Context, plan kernel.Task) (string, err
 			holdouts = append(holdouts, pp)
 		}
 	}
-	var foundation *PlanCard
-	if i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Role == kernel.RoleFoundation }); i >= 0 {
+	var foundation *plans.PlanCard
+	if i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Role == kernel.RoleFoundation }); i >= 0 {
 		foundation = &p.Cards[i]
 	}
 	return ProverGuide(p, holdouts, foundation), nil
@@ -1115,8 +1117,8 @@ func (r *proofs) proverDue(ctx context.Context, plan kernel.Task) (bool, error) 
 // foundationCard is the card of plan id's first foundation key by p
 // (PlanWaits); named tells whether p names one, and a card not filed yet
 // is the zero Task.
-func (r *proofs) foundationCard(ctx context.Context, id string, p Plan) (card kernel.Task, named bool, err error) {
-	keys := cardsOf(p.Cards, kernel.RoleFoundation)
+func (r *proofs) foundationCard(ctx context.Context, id string, p plans.Plan) (card kernel.Task, named bool, err error) {
+	keys := plans.CardsOf(p.Cards, kernel.RoleFoundation)
 	if len(keys) == 0 {
 		return kernel.Task{}, false, nil
 	}
@@ -1129,7 +1131,7 @@ func (r *proofs) foundationCard(ctx context.Context, id string, p Plan) (card ke
 
 // planProofCounts: wanted is len(proofsDue(p, rows)), stored the due
 // proofs whose row is stored or opened.
-func planProofCounts(p Plan, rows []PlanProof) (stored, wanted int) {
+func planProofCounts(p plans.Plan, rows []PlanProof) (stored, wanted int) {
 	due := proofsDue(p, rows)
 	for _, d := range due {
 		if slices.ContainsFunc(rows, func(pp PlanProof) bool {
@@ -1148,7 +1150,7 @@ func planProofCounts(p Plan, rows []PlanProof) (stored, wanted int) {
 // proofState is a plan's newest revision, its proof rows and the plan's
 // proofs by it (planProofCounts).
 type proofState struct {
-	plan           Plan
+	plan           plans.Plan
 	rows           []PlanProof
 	stored, wanted int
 	// revision is the plan's newest revision, the round its proofs are owed

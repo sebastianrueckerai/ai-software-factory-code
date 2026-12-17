@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -19,7 +20,7 @@ func TestTheSuccessorAnswerContinuesTheCard(t *testing.T) {
 		h.sessionResults = []factoryd.SessionResult{
 			{Outcome: factoryd.OutcomeCheckinHuman, SessionID: "s1", Reason: "the agent asked the human at its check-in",
 				CheckIn: &factoryd.CheckInOutcome{ReasonKind: "gate", Reason: "the plan does not fit the repo",
-					Findings: []factoryd.CheckFinding{{Text: "the plan misses the schema", Source: "agent"}}}},
+					Findings: []sessionfacts.CheckFinding{{Text: "the plan misses the schema", Source: "agent"}}}},
 		}
 	})
 	h.env.RegisterDelayedCallback(func() {

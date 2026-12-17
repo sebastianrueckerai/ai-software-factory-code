@@ -20,6 +20,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // groupRevertSessions caps a group revert's agent card: after its second
@@ -285,7 +287,7 @@ func (r *roll) pauseRefusal(ctx context.Context, p kernel.Task, pause QueuePause
 		}
 		cause = fmt.Sprintf("plan #%d is being taken off main", other.IssueNumber)
 	}
-	return ErrNoReplan(fmt.Sprintf("The merge queue of %s is paused: %s. Replan without taking work off main, or wait until the queue goes on.", p.Repository, cause))
+	return plans.ErrNoReplan(fmt.Sprintf("The merge queue of %s is paused: %s. Replan without taking work off main, or wait until the queue goes on.", p.Repository, cause))
 }
 
 // fileGroupRevert reverts cards' merges on the branch of card id and files
@@ -352,7 +354,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 			pr, opened = &created, created.Number
 		}
 		_, ref, err = FileFactoryPRTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, r.cfg.Policy().Document.Budget, project, b, nil, kernel.Task{
-			ID: id, RiskClass: "standard", Objective: IssueObjective(b.Title, b.Body), SHA: main, Source: kernel.SourceRevert,
+			ID: id, RiskClass: "standard", Objective: alerts.IssueObjective(b.Title, b.Body), SHA: main, Source: kernel.SourceRevert,
 		}, pr.Number, "")
 	} else {
 		_, ref, err = r.fileRevertAgent(ctx, p, project, merges, RevertConflict(conflict), id, main)
@@ -369,7 +371,7 @@ func (r *roll) fileRevertAgent(ctx context.Context, p kernel.Task, project kerne
 	b := GroupRevertBrief(p, merges, situation)
 	return FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, project, b, nil, kernel.Task{
 		ID: id, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, project.Budget, policy.TrackDirect, 0),
-		Objective: IssueObjective(b.Title, b.Body), SHA: base, Source: kernel.SourceGroupRevert,
+		Objective: alerts.IssueObjective(b.Title, b.Body), SHA: base, Source: kernel.SourceGroupRevert,
 	})
 }
 
@@ -490,7 +492,7 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause QueuePau
 		switch {
 		case forgejoTerminal(err):
 			log.Printf("plan %s: Forgejo refused a step of its replan after the revert: %v", p.ID, err)
-		case err != nil && !errors.As(err, new(ErrNoReplan)):
+		case err != nil && !errors.As(err, new(plans.ErrNoReplan)):
 			return err
 		}
 	}
@@ -567,7 +569,7 @@ func (r *roll) handOverRevert(ctx context.Context, t kernel.Task) (bool, error) 
 	if err != nil {
 		return false, fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}
-	id, _ := LastStep(own, stepGroupRevertHandover)["card"].(string)
+	id, _ := alerts.LastStep(own, stepGroupRevertHandover)["card"].(string)
 	pause, paused, err := r.store.QueuePause(ctx, t.Repository)
 	if err != nil {
 		return false, err

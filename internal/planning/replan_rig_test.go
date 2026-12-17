@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -124,9 +125,9 @@ func (x *replanFx) deps(id string) []string {
 	return out
 }
 
-func (x *replanFx) child(id, work string) factoryd.ReplanChildResult {
+func (x *replanFx) child(id, work string) plans.ReplanChildResult {
 	x.t.Helper()
-	var out factoryd.ReplanChildResult
+	var out plans.ReplanChildResult
 	if err := x.activity(stepnames.ActivityReplanChild, &out, id, work); err != nil {
 		x.t.Fatalf("ReplanChild(%s): %v", id, err)
 	}
@@ -135,12 +136,12 @@ func (x *replanFx) child(id, work string) factoryd.ReplanChildResult {
 
 // steps are plan id's replan steps, oldest first, their times checked to be
 // set and then zeroed so a step compares by value.
-func (x *replanFx) steps(id string) []factoryd.ReplanStep {
+func (x *replanFx) steps(id string) []plans.ReplanStep {
 	x.t.Helper()
-	var out []factoryd.ReplanStep
+	var out []plans.ReplanStep
 	for _, m := range x.stepsOf(id, "replan") {
 		raw, _ := json.Marshal(m)
-		var s factoryd.ReplanStep
+		var s plans.ReplanStep
 		if err := json.Unmarshal(raw, &s); err != nil {
 			x.t.Fatal(err)
 		}

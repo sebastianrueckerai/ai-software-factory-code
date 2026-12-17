@@ -11,6 +11,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // StepTrack is the timeline step of the track step: the track a card
@@ -27,7 +29,7 @@ var issueSources = []string{kernel.SourceWebhook, kernel.SourceAPI}
 // TrackResult is the track step's answer to the workflow: the switch of a
 // card the step puts on the plan track, nil when the card stays direct.
 type TrackResult struct {
-	ToPlan *PlanSwitch
+	ToPlan *plans.PlanSwitch
 }
 
 // IssueInput is the state of a label step on a card's issue, the track
@@ -87,7 +89,7 @@ func (r *gates) DecideTrack(ctx context.Context, taskID string, info []string) (
 		return TrackResult{}, nil
 	}
 	reason, _ := step["reason"].(string)
-	return TrackResult{ToPlan: &PlanSwitch{Reason: "the track step chose plan, " + reason}}, nil
+	return TrackResult{ToPlan: &plans.PlanSwitch{Reason: "the track step chose plan, " + reason}}, nil
 }
 
 // sizeCardReplay answers the sizing a run from before versionTrackOnce
@@ -102,7 +104,7 @@ func (r *gates) trackStep(ctx context.Context, taskID string) (map[string]any, e
 	if err != nil {
 		return nil, fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	return LastStep(tl, StepTrack), nil
+	return alerts.LastStep(tl, StepTrack), nil
 }
 
 // TrackDecision is card t's track step on the answers info, its gate's

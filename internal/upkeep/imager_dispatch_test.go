@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // imagerAt sleeps until d after the start of the test body.
@@ -37,13 +37,13 @@ func TestImagerAlertsABuildThatNeverLands(t *testing.T) {
 				t.Fatalf("%v after the third: %d dispatches, want %d", c.at, got, c.want)
 			}
 		}
-		alerts := r.Alerts()
-		if len(alerts) != 1 {
-			t.Fatalf("alerts %+v, want one", alerts)
+		raised := r.Alerts()
+		if len(raised) != 1 {
+			t.Fatalf("alerts %+v, want one", raised)
 		}
-		a := alerts[0]
+		a := raised[0]
 		wantReason := "3 builds of sf/sandbox-demo-app.default:" + imagerKeyDefault + " left no image signed by the images key: the builder project-image.yml of sf/ai-software-factory-code failed, its runs say why"
-		if a.Kind != factoryd.AlertImage || a.Source != "build" || a.Fingerprint != "build sf/sandbox-demo-app.default:"+imagerKeyDefault ||
+		if a.Kind != alerts.AlertImage || a.Source != "build" || a.Fingerprint != "build sf/sandbox-demo-app.default:"+imagerKeyDefault ||
 			a.Detail["project"] != "demo-app" || a.Detail["image"] != "default" || a.Detail["key"] != imagerKeyDefault || a.Detail["dispatches"] != float64(3) || a.Detail["reason"] != wantReason {
 			t.Fatalf("alert %+v", a)
 		}

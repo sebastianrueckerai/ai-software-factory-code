@@ -1,0 +1,87 @@
+package alerts
+
+import (
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
+)
+
+// Alert kinds: an activity past its policy bound, a session
+// supervisor trip, an agent asking the issue author.
+const (
+	AlertGateBound      = "gate_bound"
+	AlertSupervisorTrip = "supervisor_trip"
+	AlertInfoRequest    = "info_request"
+	// AlertSigNoz is a SigNoz alert in a project's namespace, filed as a
+	// bug issue (Task 70).
+	AlertSigNoz = "alert"
+	// AlertConfigRejected is a commit of the configuration tree factoryd
+	// refused, filed as a human-lane issue on the tree's repository.
+	AlertConfigRejected = "config_rejected"
+	// AlertScreening is the screening stage's suspect verdict:
+	// real when a human closes the issue, noise when one lets it run.
+	AlertScreening = "screening"
+	// AlertMonthCap is the month's variable spend at 50, 80 and 100 percent
+	// of budget.month_eur, one row each per UTC month (fingerprint
+	// month/percent); the cap's also files a human-lane issue.
+	AlertMonthCap = "month_cap"
+	// AlertChainRed and AlertChainStalled are the chain poller's rules:
+	// a repository's head run concluded red, or its chain sat past the
+	// stall bound — one open row per project (fingerprint the
+	// repository), resolved when a green head concludes.
+	AlertChainRed     = "chain_red"
+	AlertChainStalled = "chain_stalled"
+	// AlertChainUncarried is a merged card the chain never carried past the
+	// project's stall bound, one open row per card (fingerprint repository
+	// and id), resolved when the card gains a carry row or leaves merged.
+	AlertChainUncarried = "chain_uncarried"
+	// AlertImage is the imager's: an invalid factory/images.yaml (source
+	// file), an image above policy.MaxImageBytes (size), a pin pull request
+	// it will not or cannot merge (pin), a pinned digest the images key did
+	// not sign (unsigned); one row per fingerprint, ever.
+	AlertImage = "image"
+)
+
+// An alert's verdict: it pointed at a real problem, or it was noise.
+const (
+	VerdictReal  = "real"
+	VerdictNoise = "noise"
+	// VerdictUnjudged closes an info_request alert whose task ended before
+	// an approver judged it.
+	VerdictUnjudged = "unjudged"
+	// VerdictSameCause is how the escalation alerts before the case judged a
+	// second escalation of one fault: its detail's same_as names the first
+	// card's task. Nothing judges one now; the rows stay readable.
+	VerdictSameCause = "same_cause"
+)
+
+// Alert is an alerts row. A machine that decides at once (the supervisor)
+// writes the verdict with the row; an info request's verdict is a human's.
+type Alert struct {
+	ID   int64
+	Kind string
+	// Source is gate_bound's activity, supervisor_trip's detector,
+	// month_cap's percent, and the asker of the escalation alerts before
+	// the case (escalationSource), which stay readable.
+	Source     string
+	TaskID     string
+	RaisedAt   time.Time
+	BoundS     int // gate_bound only
+	ResolvedAt *time.Time
+	Verdict    string // "" while open
+	ResolvedBy string
+	// Fingerprint is the SigNoz alert's (kind alert), the refused commit
+	// (kind config_rejected).
+	Fingerprint string
+	Detail      map[string]any
+}
+
+// TripVerdict is a supervisor decision as an alert verdict: a continue or
+// a gate's wait found the trip was noise, every other action acted on a
+// real problem.
+func TripVerdict(a sessionfacts.SupervisorAction) string {
+	if a == sessionfacts.ActionContinue || a == sessionfacts.ActionWait {
+		return VerdictNoise
+	}
+	return VerdictReal
+}

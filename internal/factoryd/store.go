@@ -29,7 +29,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // AuthorStanding is the issue author's standing: telemetry for an
@@ -254,7 +257,7 @@ type Store interface {
 	// whether a model call of the task's agent since was allowed; nil for
 	// none. A tool call's worst case is refused while smaller model calls
 	// still fit, so it stops no session.
-	CapRefusal(ctx context.Context, taskID string, since time.Time) (*CapRefusal, error)
+	CapRefusal(ctx context.Context, taskID string, since time.Time) (*plans.CapRefusal, error)
 	// BudgetRefused reports whether a model call of the task's agent since
 	// was refused at the task's own budget (refused_budget).
 	BudgetRefused(ctx context.Context, taskID string, since time.Time) (bool, error)
@@ -340,12 +343,12 @@ type Store interface {
 	// and the deadline that moment set, SetLiveSessionStopping,
 	// for the owner, when factoryd sent its stop, and the session's end
 	// deletes it.
-	PutLiveSession(ctx context.Context, l LiveSession) error
+	PutLiveSession(ctx context.Context, l sessionfacts.LiveSession) error
 	SetLiveSessionLines(ctx context.Context, taskID string, lines int) error
 	SetLiveSessionDeadline(ctx context.Context, taskID, owner string, deadline time.Time, added time.Duration, budget float64) error
 	SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error
 	SetLiveSessionStopping(ctx context.Context, taskID, owner string, at time.Time) error
-	LiveSession(ctx context.Context, taskID string) (LiveSession, bool, error)
+	LiveSession(ctx context.Context, taskID string) (sessionfacts.LiveSession, bool, error)
 	DeleteLiveSession(ctx context.Context, taskID string) error
 	// ReleaseLiveSession deletes the row only while owner holds it and
 	// answers whether it did: an attempt that deletes none holds nothing
@@ -445,7 +448,7 @@ type Store interface {
 	SetGate(ctx context.Context, id, gate string, since time.Time) error
 	// InsertAlert records an alert and returns its id; 0 when the task
 	// has its screening alert already (one per task).
-	InsertAlert(ctx context.Context, a Alert) (int64, error)
+	InsertAlert(ctx context.Context, a alerts.Alert) (int64, error)
 	// ResolveAlert records the gate supervisor's verdict on an open
 	// gate_bound alert and merges detail into the alert's.
 	ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error
@@ -560,15 +563,15 @@ type Store interface {
 	NewestCapReset(ctx context.Context, cap, repository string, at time.Time) (*policy.CapReset, error)
 	// OpenDependencies are the cards task id waits on that are not done,
 	// each with its status, by issue number.
-	OpenDependencies(ctx context.Context, id string) ([]Dependency, error)
+	OpenDependencies(ctx context.Context, id string) ([]plans.Dependency, error)
 	// WaitingDependents are the tasks in waiting-deps that wait on id.
 	WaitingDependents(ctx context.Context, id string) ([]string, error)
 	// Dependents are the cards that depend on task id, each with its
 	// status, by issue number.
-	Dependents(ctx context.Context, id string) ([]Dependency, error)
+	Dependents(ctx context.Context, id string) ([]plans.Dependency, error)
 	// Dependencies are the cards task id depends on, each with its
 	// status, those not done first.
-	Dependencies(ctx context.Context, id string) ([]Dependency, error)
+	Dependencies(ctx context.Context, id string) ([]plans.Dependency, error)
 	// ReplaceCard puts card t in the place of card id, in status, in one
 	// transaction: id lets go of its plan key, which t holds, if any; t is
 	// inserted with every dependency of id, and every task waiting on id
@@ -612,20 +615,20 @@ type Store interface {
 	SetCodeMemory(ctx context.Context, id string, m CodeMemory) error
 	AddPlace(ctx context.Context, id string, p answers.Place) (bool, error)
 	// PlanRevision is revision n of task id's plan, the newest for 0.
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	// PutPlanQuestions stores revision's questions of plan task id, numbered
 	// from 1, unless it has them already, and reports whether it did.
-	PutPlanQuestions(ctx context.Context, id string, revision int, qs []PlanQuestion) (bool, error)
+	PutPlanQuestions(ctx context.Context, id string, revision int, qs []plans.PlanQuestion) (bool, error)
 	// PutPlanConfirmation appends the confirmation question to revision's
 	// questions, after the planner's, kind confirmation, unless it has it
 	// already, and returns its index and whether it stored it.
-	PutPlanConfirmation(ctx context.Context, id string, revision int, q PlanQuestion) (int, bool, error)
+	PutPlanConfirmation(ctx context.Context, id string, revision int, q plans.PlanQuestion) (int, bool, error)
 	// PlanConfirmed is the newest of plan task id's revisions whose
 	// confirmation question is decided confirm, and whether there is one.
 	PlanConfirmed(ctx context.Context, id string) (revision int, ok bool, err error)
 	// PlanQuestions are revision's questions of plan task id in order,
 	// each with its answer once given.
-	PlanQuestions(ctx context.Context, id string, revision int) ([]PlanQuestion, error)
+	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 	// AnswerPlanQuestion records by's answer to question idx of revision,
 	// the confirmation's decision with its findings, a real question's
 	// answer: ErrAnswered when it has one (a confirmation's is its
@@ -736,7 +739,7 @@ type Store interface {
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 	// AlertByFingerprint is the newest alert row of kind and fingerprint:
 	// an alert card's pre-check reads whether its alert still fires.
-	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (Alert, bool, error)
+	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (alerts.Alert, bool, error)
 	// The cases of a card (ladder_cases.go): one record per problem, with the
 	// steps of the rungs that worked on it.
 	OpenCase(ctx context.Context, c Case) (Case, bool, error)
@@ -1006,7 +1009,7 @@ func InsertTask(ctx context.Context, db interface {
 	// item holds it, open or done, and a second filing is refused, naming
 	// the holder. A closed or failed card the filing names as its refile
 	// (`refile_of`) frees the item, and the filing takes it over.
-	refile := CardOf(t.Objective).RefileOf
+	refile := alerts.CardOf(t.Objective).RefileOf
 	if t.RoadmapItem != 0 {
 		var holder kernel.Task
 		err := db.QueryRowContext(ctx, `SELECT id, status, COALESCE(issue_number, 0) FROM tasks
@@ -1659,8 +1662,8 @@ func (s *storeBase) SetTaskSHA(ctx context.Context, id, sha string) error {
 // project or day cap, the day cap first of equals — with whether an
 // allowed model call lies at or after it. RunSession's end and the
 // report session's end read it; none in window answers nil.
-func (s *storeBase) CapRefusal(ctx context.Context, taskID string, since time.Time) (*CapRefusal, error) {
-	var r CapRefusal
+func (s *storeBase) CapRefusal(ctx context.Context, taskID string, since time.Time) (*plans.CapRefusal, error) {
+	var r plans.CapRefusal
 	err := s.db.QueryRowContext(ctx,
 		`SELECT decision, reason, ts,
 		        EXISTS (SELECT 1 FROM audit WHERE task_id = $1 AND kind = $6 AND tool = '' AND decision = 'allowed' AND ts >= $5)
@@ -2391,7 +2394,7 @@ func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, 
 // none.
 func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
 	return s.changeStatus(ctx, `status = 'queued', resumed_at = COALESCE(resumed_at, $3::timestamptz), queue_reason = $2, queue_since = COALESCE(resumed_at, $3::timestamptz)`,
-		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, NodeWaitReason)
+		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, sessionfacts.NodeWaitReason)
 }
 
 // ResumeWaiters lists repository's bound cards waiting queued to resume,

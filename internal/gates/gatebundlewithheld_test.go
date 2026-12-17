@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -41,7 +42,7 @@ func TestTheGateBundleWithholdsWhenTheTaskTokensAreUnreadable(t *testing.T) {
 
 	_, id, stop := g6liveRun(t, r)
 	defer stop()
-	alert, err := r.pg.InsertAlert(t.Context(), factoryd.Alert{Kind: factoryd.AlertGateBound, Source: stepnames.ActivityGateCriteria, TaskID: r.task, BoundS: 30})
+	alert, err := r.pg.InsertAlert(t.Context(), alerts.Alert{Kind: alerts.AlertGateBound, Source: stepnames.ActivityGateCriteria, TaskID: r.task, BoundS: 30})
 	if err != nil {
 		t.Fatal(err)
 	}

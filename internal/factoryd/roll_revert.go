@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // RevertWindow is how long after a task finished a revert of its pull
@@ -311,7 +312,7 @@ func (s *rollStore) MarkRefiledFixes(ctx context.Context, since time.Time, withi
 		        AND a2.raised_at > f.finished_at AND a2.raised_at <= f.finished_at + make_interval(secs => $2)
 		      GROUP BY a1.task_id) r
 		WHERE tasks.id = r.task_id AND tasks.reverted_at IS NULL
-		RETURNING `+kernel.TaskColumns, AlertSigNoz, within.Seconds(), since)
+		RETURNING `+kernel.TaskColumns, alerts.AlertSigNoz, within.Seconds(), since)
 }
 
 var _ RevertBook = (*PGStore)(nil)

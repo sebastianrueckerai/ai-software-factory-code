@@ -14,43 +14,45 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // timelineLine is the part of a timeline line the digest reads.
 type timelineLine struct {
-	Step        string                  `json:"step"`
-	Time        time.Time               `json:"time"`
-	Session     string                  `json:"session"`
-	Model       string                  `json:"model"`
-	Role        string                  `json:"role"`
-	Attempt     int                     `json:"attempt"`
-	Outcome     string                  `json:"outcome"`
-	Cause       string                  `json:"cause"`
-	Started     string                  `json:"started"`
-	Commit      string                  `json:"commit"`
-	State       string                  `json:"state"`
-	Verdict     string                  `json:"verdict"`
-	Findings    json.RawMessage         `json:"findings"`
-	Decision    string                  `json:"decision"`
-	Moment      string                  `json:"moment"`
-	Verdicts    map[string]CheckVerdict `json:"verdicts"`
-	Record      *CheckInRecord          `json:"record"`
-	Handover    string                  `json:"handover"`
-	Proofs      json.RawMessage         `json:"proofs"`
-	StartFailed string                  `json:"start_failed"`
-	Criterion   string                  `json:"criterion"`
-	Artifact    string                  `json:"artifact"`
-	PromptHash  string                  `json:"prompt_hash"`
-	Reason      string                  `json:"reason"`
-	Guidance    string                  `json:"guidance"`
-	Work        string                  `json:"work"`
-	Card        string                  `json:"card"`
-	Head        string                  `json:"head"`
-	Cost        float64                 `json:"cost"`
-	Criteria    json.RawMessage         `json:"criteria"`
-	Opened      json.RawMessage         `json:"opened"`
-	Revision    int                     `json:"revision"`
-	Cards       int                     `json:"cards"`
+	Step        string                               `json:"step"`
+	Time        time.Time                            `json:"time"`
+	Session     string                               `json:"session"`
+	Model       string                               `json:"model"`
+	Role        string                               `json:"role"`
+	Attempt     int                                  `json:"attempt"`
+	Outcome     string                               `json:"outcome"`
+	Cause       string                               `json:"cause"`
+	Started     string                               `json:"started"`
+	Commit      string                               `json:"commit"`
+	State       string                               `json:"state"`
+	Verdict     string                               `json:"verdict"`
+	Findings    json.RawMessage                      `json:"findings"`
+	Decision    string                               `json:"decision"`
+	Moment      string                               `json:"moment"`
+	Verdicts    map[string]sessionfacts.CheckVerdict `json:"verdicts"`
+	Record      *sessionfacts.CheckInRecord          `json:"record"`
+	Handover    string                               `json:"handover"`
+	Proofs      json.RawMessage                      `json:"proofs"`
+	StartFailed string                               `json:"start_failed"`
+	Criterion   string                               `json:"criterion"`
+	Artifact    string                               `json:"artifact"`
+	PromptHash  string                               `json:"prompt_hash"`
+	Reason      string                               `json:"reason"`
+	Guidance    string                               `json:"guidance"`
+	Work        string                               `json:"work"`
+	Card        string                               `json:"card"`
+	Head        string                               `json:"head"`
+	Cost        float64                              `json:"cost"`
+	Criteria    json.RawMessage                      `json:"criteria"`
+	Opened      json.RawMessage                      `json:"opened"`
+	Revision    int                                  `json:"revision"`
+	Cards       int                                  `json:"cards"`
 }
 
 // DigestSession is one session the timeline records: its start, its end,
@@ -123,7 +125,7 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*DigestSessio
 			continue
 		case "checkin":
 			step = checkinStep(scrub, step, l)
-		case stepReplan:
+		case plans.StepReplan:
 			step.Kind, step.Outcome = "replan", "asked for a new plan"
 			if l.Card != "" {
 				step.Outcome += " after card " + l.Card
@@ -318,7 +320,7 @@ func checkinStep(scrub *redact.Scrubber, step DigestStep, l timelineLine) Digest
 		byState[v.State] = append(byState[v.State], FindingID(text))
 	}
 	var parts []string
-	for _, state := range []string{CheckConfirmed, CheckDropped, CheckRemark} {
+	for _, state := range []string{sessionfacts.CheckConfirmed, sessionfacts.CheckDropped, sessionfacts.CheckRemark} {
 		if found := byState[state]; len(found) > 0 {
 			slices.Sort(found)
 			parts = append(parts, state+" "+strings.Join(found, " "))
@@ -328,7 +330,7 @@ func checkinStep(scrub *redact.Scrubber, step DigestStep, l timelineLine) Digest
 	if decision == "" && l.Decision != "" {
 		shown = "cut, " + l.Decision
 	}
-	step.Kind, step.Actor, step.Findings, step.state = "checkin", moment, byState[CheckConfirmed], decision
+	step.Kind, step.Actor, step.Findings, step.state = "checkin", moment, byState[sessionfacts.CheckConfirmed], decision
 	reason := l.Reason
 	if l.Record != nil {
 		reason = cmp.Or(l.Record.Reason, reason)
@@ -371,7 +373,7 @@ func gateParts(proofs []gateProof) []string {
 	for _, g := range []struct{ state, unmetWord string }{{proofBlind, "opened"}, {proofOpen, "unmet"}} {
 		met, other := 0, 0
 		for _, p := range proofs {
-			if p.Kind == CriterionTest && !p.Holdout && p.State == g.state {
+			if p.Kind == plans.CriterionTest && !p.Holdout && p.State == g.state {
 				if p.Met {
 					met++
 				} else {
@@ -408,7 +410,7 @@ func unstatedParts(proofs []gateProof) []string {
 	met, unmet := 0, 0
 	for _, p := range proofs {
 		switch {
-		case p.Kind == CriterionInvariant:
+		case p.Kind == plans.CriterionInvariant:
 		case p.Met:
 			met++
 		default:
@@ -429,7 +431,7 @@ func unstatedParts(proofs []gateProof) []string {
 func invariantParts(proofs []gateProof) []string {
 	var invariants []string
 	for _, p := range proofs {
-		if p.Kind != CriterionInvariant {
+		if p.Kind != plans.CriterionInvariant {
 			continue
 		}
 		state := cmp.Or(p.Outcome, "not run")

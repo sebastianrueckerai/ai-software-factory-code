@@ -9,35 +9,36 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // testPlan is a valid plan of four cards: the foundation, two features with
 // redirects on links-api, and the integration. Its spec and three criteria
 // (two tests, one invariant) are each cited by the card that works on it, the
 // integration card with one item per criterion.
-func testPlan() factoryd.Plan {
-	return factoryd.Plan{Spec: &factoryd.Spec{Outcome: "A link shortener: links with slugs that redirect and count clicks.",
+func testPlan() plans.Plan {
+	return plans.Plan{Spec: &plans.Spec{Outcome: "A link shortener: links with slugs that redirect and count clicks.",
 		Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}},
-		Summary: "The foundation first, then links and redirects, then the acceptance tests.", Criteria: []factoryd.PlanCriterion{
-			{ID: "links_crud", Kind: factoryd.CriterionTest, Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
-			{ID: "redirect_302", Kind: factoryd.CriterionTest, Promise: "A short link sends its visitor on.", Claim: "a slug redirects", Inputs: "GET /abc", Expected: "302", Suite: "internal/links", Name: "TestRedirect"},
-			{ID: "all_green", Kind: factoryd.CriterionInvariant, Promise: "The existing tests stay green.", Suite: "./..."},
-		}, Cards: []factoryd.PlanCard{
+		Summary: "The foundation first, then links and redirects, then the acceptance tests.", Criteria: []plans.PlanCriterion{
+			{ID: "links_crud", Kind: plans.CriterionTest, Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
+			{ID: "redirect_302", Kind: plans.CriterionTest, Promise: "A short link sends its visitor on.", Claim: "a slug redirects", Inputs: "GET /abc", Expected: "302", Suite: "internal/links", Name: "TestRedirect"},
+			{ID: "all_green", Kind: plans.CriterionInvariant, Promise: "The existing tests stay green.", Suite: "./..."},
+		}, Cards: []plans.PlanCard{
 			{Key: "foundation", Role: kernel.RoleFoundation, Title: "Foundation of layout, contract and schema", Why: "So every card builds on one layout and one contract.",
 				Summary: "It lays out the server, the store and one end-to-end test. The test passes on the empty server.", Brief: "Lay out cmd/server, the store and one end-to-end test.",
-				Directories: []string{"cmd/server", "internal/"}, Acceptance: []factoryd.PlanItem{{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}}},
+				Directories: []string{"cmd/server", "internal/"}, Acceptance: []plans.PlanItem{{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}}},
 			{Key: "links-api", Role: kernel.RoleFeature, Title: "Links API", Why: "So a human can create, list and delete short links.",
 				Summary: "It creates, lists and deletes links through the API. A test creates one.", Brief: "Create, list and delete links.",
-				Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}},
+				Directories: []string{"internal/links"}, Acceptance: []plans.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}},
 			{Key: "redirects", Role: kernel.RoleFeature, Title: "Redirects and clicks", Why: "So a short link takes its visitor to the long one.",
 				Summary: "A slug answers 302 and counts a click. A test follows one redirect.", Brief: "GET /<slug> answers 302 and counts a click.",
-				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}},
+				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []plans.PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}},
 			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration through acceptance tests", Why: "So the plan's criteria hold end to end.",
 				Summary: "It turns A1 to A9 into tests under acceptance/. They pass against the built service.", Brief: "Turn A1 to A9 into acceptance/ tests.",
-				Directories: []string{"acceptance/", "internal/links"}, Acceptance: []factoryd.PlanItem{
+				Directories: []string{"acceptance/", "internal/links"}, Acceptance: []plans.PlanItem{
 					{Criterion: "all_green", Text: "go test ./... passes"},
 					{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links with a url: 201 and the row in the store"},
 					{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
@@ -47,7 +48,7 @@ func testPlan() factoryd.Plan {
 
 // roundOne is testPlan's first round of two: its cards without the
 // integration card, which the outline's last round brings.
-func roundOne() factoryd.Plan {
+func roundOne() plans.Plan {
 	p := testPlan()
 	p.Round, p.Outline, p.Cards = 1, []string{"click stats", "the acceptance tests"}, p.Cards[:3]
 	for i := range p.Cards {
@@ -58,7 +59,7 @@ func roundOne() factoryd.Plan {
 
 // twoRounds is testPlan's second and last round: the three cards of round
 // one, then the stats card and the integration card.
-func twoRounds() factoryd.Plan {
+func twoRounds() plans.Plan {
 	p := testPlan()
 	p.Round = 2
 	for i := range p.Cards {
@@ -66,10 +67,10 @@ func twoRounds() factoryd.Plan {
 	}
 	integration := p.Cards[3]
 	integration.Round = 2
-	p.Cards = append(p.Cards[:3], factoryd.PlanCard{Key: "stats", Role: kernel.RoleFeature, Title: "Click stats", Why: "So a human sees how often a link is used.",
+	p.Cards = append(p.Cards[:3], plans.PlanCard{Key: "stats", Role: kernel.RoleFeature, Title: "Click stats", Why: "So a human sees how often a link is used.",
 		Summary: "The stats endpoint answers a link's clicks. A test counts two redirects.", Brief: "GET /api/links/{id}/stats answers the clicks.",
 		Directories: []string{"internal/stats"}, DependsOn: []string{"redirects"},
-		Acceptance: []factoryd.PlanItem{{Criterion: "redirect_302", Text: "TestStats in internal/stats: two redirects: clicks 2"}}, Round: 2},
+		Acceptance: []plans.PlanItem{{Criterion: "redirect_302", Text: "TestStats in internal/stats: two redirects: clicks 2"}}, Round: 2},
 		integration)
 	return p
 }
@@ -177,7 +178,7 @@ func (w *world) events(id string) []string {
 	w.t.Helper()
 	var out []string
 	for _, e := range w.timeline(id) {
-		if e["step"] != factoryd.StepEvent {
+		if e["step"] != alerts.StepEvent {
 			continue
 		}
 		fields := []string{e["event"].(string)}
@@ -193,7 +194,7 @@ func (w *world) events(id string) []string {
 
 // file stores plan as the next revision, confirms its spec and requests it,
 // failing the test unless it filed its cards.
-func (p planned) file(plan any) factoryd.PlanRef {
+func (p planned) file(plan any) plans.PlanRef {
 	p.w.t.Helper()
 	n := p.store(plan)
 	p.w.confirmSpec(p.id, n)

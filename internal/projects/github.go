@@ -21,6 +21,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 const (
@@ -162,7 +164,7 @@ func (r *Registrar) exportCard(ctx context.Context, p kernel.Project, m factoryd
 	}
 	dir, err := forge.BareRepo(ctx)
 	defer os.RemoveAll(dir) // #nosec G104 -- a temporary directory
-	branch := factoryd.TaskBranch(t)
+	branch := sessionfacts.TaskBranch(t)
 	if err == nil {
 		_, err = forge.Git(ctx, dir, forge.BasicLogin(r.ProjectsUser, r.Forgejo.ProjectsToken), "fetch", "-q",
 			r.GitHub.Forgejo+"/"+p.Repository+".git", fmt.Sprintf("refs/pull/%d/head:refs/heads/%s", t.PRNumber, branch))
@@ -333,7 +335,7 @@ func (r *Registrar) fileSyncCard(ctx context.Context, p kernel.Project, fork ker
 	}
 	b := GitHubSyncCard(p.Repository, sha, by, pr)
 	if _, ref, err := factoryd.FileFactoryPRTask(ctx, r.Tasks, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, b, nil,
-		kernel.Task{ID: id, Kind: "agent", Objective: factoryd.IssueObjective(b.Title, b.Body), Author: by, Source: kernel.SourceGitHubSync}, pr, ""); err != nil {
+		kernel.Task{ID: id, Kind: "agent", Objective: alerts.IssueObjective(b.Title, b.Body), Author: by, Source: kernel.SourceGitHubSync}, pr, ""); err != nil {
 		log.Printf("project %s: the card of the sync pull request %d: %v", p.Name, pr, err)
 	} else {
 		log.Printf("project %s: sync pull request %d filed as issue #%d", p.Name, pr, ref.Number)
