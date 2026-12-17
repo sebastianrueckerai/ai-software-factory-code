@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // roomyFacts are the facts of a card that stopped with room to draw: three
@@ -25,7 +26,7 @@ func roomyFacts(over func(*factoryd.CaseFacts)) map[string]any {
 }
 
 // seatAsk replaces the live ask of card id with a case of kind at the human with facts.
-func seatAsk(t testing.TB, r *rig, id string, kind factoryd.CaseKind, facts map[string]any) factoryd.Case {
+func seatAsk(t testing.TB, r *rig, id string, kind casekinds.CaseKind, facts map[string]any) factoryd.Case {
 	t.Helper()
 	if _, err := r.pg.DB().Exec(`DELETE FROM case_steps WHERE case_id IN (SELECT id FROM cases WHERE task_id = $1 AND NOT facts ? 'approval')`, id); err != nil {
 		t.Fatal(err)

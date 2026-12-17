@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 const askedCap = "Card 1410 asks: grant one more session?"
@@ -139,7 +140,7 @@ func TestAnIdenticalPlanRefileResolvesItsConfirmationCase(t *testing.T) {
 		t.Fatalf("CasesOf = %+v, %v; want the confirmation's one case", cs, err)
 	}
 	c := cs[0]
-	if c.Kind != factoryd.CasePlanConfirmation || c.Status != factoryd.CaseResolved || c.Resolution == nil || c.Resolution.By != kernel.FactoryDecider ||
+	if c.Kind != casekinds.CasePlanConfirmation || c.Status != factoryd.CaseResolved || c.Resolution == nil || c.Resolution.By != kernel.FactoryDecider ||
 		c.Resolution.Rung != 0 || c.Resolution.Args["answer"] != "the same plan as revision 1, confirmed there" || c.Resolution.Args["decision"] != factoryd.DecisionConfirm {
 		t.Fatalf("case = %+v, resolution %+v; want the confirmation resolved at rung 0 by the factory's answer", c, c.Resolution)
 	}

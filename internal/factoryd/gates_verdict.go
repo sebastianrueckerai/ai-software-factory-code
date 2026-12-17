@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The spec's verdict as data (the spec-intake concept, pieces 7 and 8,
@@ -1973,17 +1974,19 @@ func holdPlanAsk(ctx context.Context, store Store, tl *Timeline, scrub *redact.S
 	if err != nil {
 		return Case{}, false, err
 	}
-	if i := slices.IndexFunc(cases, func(c Case) bool { return c.Kind == CasePlanHeld && c.StateKey == key && c.Status != CaseWithdrawn }); i >= 0 {
+	if i := slices.IndexFunc(cases, func(c Case) bool {
+		return c.Kind == casekinds.CasePlanHeld && c.StateKey == key && c.Status != CaseWithdrawn
+	}); i >= 0 {
 		return cases[i], false, nil
 	}
 	for _, c := range cases {
-		if c.Kind == CasePlanHeld && (c.Status == CaseOpen || c.Status == CaseAtHuman) {
+		if c.Kind == casekinds.CasePlanHeld && (c.Status == CaseOpen || c.Status == CaseAtHuman) {
 			if err := store.WithdrawCase(ctx, c.ID, "the plan's open promises changed"); err != nil {
 				return Case{}, false, err
 			}
 		}
 	}
-	c, opened, err := store.OpenCase(ctx, Case{TaskID: t.ID, Repository: t.Repository, Kind: CasePlanHeld, StateKey: key,
+	c, opened, err := store.OpenCase(ctx, Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CasePlanHeld, StateKey: key,
 		Problem: "the plan holds production with open promises", Facts: map[string]any{"open": ids, "promises": promises, "met_on_main": met}})
 	if err != nil || !opened {
 		return c, false, err
@@ -2572,7 +2575,7 @@ func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.
 	asked := false
 	for _, c := range open {
 		switch {
-		case c.Kind != CaseDependencyFailed:
+		case c.Kind != casekinds.CaseDependencyFailed:
 		case failed.ID != "" && c.StateKey == failed.ID:
 			asked = true
 		default:
@@ -2584,7 +2587,7 @@ func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.
 	if failed.ID == "" || asked {
 		return
 	}
-	in := TripInput{TaskID: t.ID, Reason: planCardFailedReason(failed), Kind: CaseDependencyFailed, StateKey: failed.ID}
+	in := TripInput{TaskID: t.ID, Reason: planCardFailedReason(failed), Kind: casekinds.CaseDependencyFailed, StateKey: failed.ID}
 	if _, err := r.OpenTrip(ctx, in, tripAttempt{}); err != nil {
 		log.Printf("plan %s: the case of its failed card %s: %v", t.ID, failed.ID, err)
 	}
@@ -2793,7 +2796,7 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q ApprovalReques
 	key := fmt.Sprintf("%s:%d", q.Kind, q.ID)
 	now := OnOpen(Case{Facts: map[string]any{"runnable": spec.Runnable}}, spec.Open, spec.Unchecked, spec.Of)
 	for _, c := range cases {
-		if c.Kind != CasePlanCriteria || c.StateKey != key {
+		if c.Kind != casekinds.CasePlanCriteria || c.StateKey != key {
 			continue
 		}
 		of, _ := ToInt(c.Facts["of"])

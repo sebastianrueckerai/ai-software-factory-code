@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 var oneSession = factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1}}
@@ -89,7 +90,7 @@ func (w *world) drawRowsOf(id string) []map[string]any {
 // raises the card's caps itself.
 func (w *world) tripCapCase(taskID string) factoryd.Case {
 	w.t.Helper()
-	c, _, err := w.pg.OpenCase(w.t.Context(), factoryd.Case{TaskID: taskID, Repository: demoRepo, Kind: factoryd.CaseSessionCap,
+	c, _, err := w.pg.OpenCase(w.t.Context(), factoryd.Case{TaskID: taskID, Repository: demoRepo, Kind: casekinds.CaseSessionCap,
 		StateKey: taskID, Problem: "the card used its sessions", Facts: map[string]any{"trip": true}})
 	if err != nil {
 		w.t.Fatal(err)
@@ -139,7 +140,7 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 	}
 
 	w.wf.signalled = nil
-	second := w.humanCase("t-cap", factoryd.CaseAgentEscalate, "Which file?")
+	second := w.humanCase("t-cap", casekinds.CaseAgentEscalate, "Which file?")
 	res := w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: second.ID, By: "sebastian", Rung: 3,
 		Res:  factoryd.Resolution{Action: factoryd.ActContinue, Note: "the one under cmd"},
 		Post: func(ctx context.Context) (int64, error) { return 88, nil }})

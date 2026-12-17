@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The merge queue (stage11-design.md 1.4, merge: {queue: project}): one
@@ -687,7 +688,7 @@ func (t *taskRun) leaveRed(turns, moves, reruns int, red []string) (v verdict, s
 	why := fmt.Sprintf("%s: main moved on %d of %d turns, and the red checks ran again on %d, so the pull request left the queue until a human answers",
 		leftQueue, moves, turns, reruns)
 	t.leaveQueue(why)
-	return t.gateEscalated(Stop{Reason: why + "\n\n" + strings.Join(red, "\n\n"), Kind: CaseGateStop, Facts: map[string]any{FactLeftQueue: true}})
+	return t.gateEscalated(Stop{Reason: why + "\n\n" + strings.Join(red, "\n\n"), Kind: casekinds.CaseGateStop, Facts: map[string]any{FactLeftQueue: true}})
 }
 
 // WithdrawApproval withdraws the task's pending merge approval request

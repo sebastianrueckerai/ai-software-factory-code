@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -691,11 +692,11 @@ const (
 // ImageWaitAsk is the question of park p after imageWait.
 func ImageWaitAsk(p ImagePark) Stop {
 	if p.ToolTask == "" {
-		return Stop{Kind: CaseImageWait, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
+		return Stop{Kind: casekinds.CaseImageWait, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
 			"Why: the card names image %[1]s and starts once the factory pins it.\n"+
 			"Recommendation: see that %[2]s declares %[1]s and the image builds; answer to try the session again, or close this issue to end the card.", p.Target, ImagesPath)}
 	}
-	return Stop{Kind: CaseImageWait, Facts: map[string]any{FactToolCard: int(p.ToolIssue), FactTool: p.Tool}, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which tool card #%[2]d adds %[3]s to: is #%[2]d or the image's build stuck?\n"+
+	return Stop{Kind: casekinds.CaseImageWait, Facts: map[string]any{FactToolCard: int(p.ToolIssue), FactTool: p.Tool}, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which tool card #%[2]d adds %[3]s to: is #%[2]d or the image's build stuck?\n"+
 		"Why: the card restarts on image %[1]s once #%[2]d has merged and the factory has built and pinned the image.\n"+
 		"Recommendation: see that #%[2]d merges and the image builds; answer to run the next session on the card's image as it is, or close this issue to end the card.",
 		p.Target, p.ToolIssue, p.Tool)}
@@ -718,7 +719,7 @@ func (t *taskRun) parkOnImage(tool, need string) (final, why string, answer, not
 	}
 	switch {
 	case p.Ask != "":
-		final, why, answer = t.awaitHuman(Stop{Reason: p.Ask, Kind: CaseImageWait}, nil)
+		final, why, answer = t.awaitHuman(Stop{Reason: p.Ask, Kind: casekinds.CaseImageWait}, nil)
 		return final, why, answer, nil
 	case p.Note != "":
 		return "", "", nil, []string{p.Note}

@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -508,7 +509,7 @@ func (t *turn) asksAlready(k kernel.Task) error {
 	}
 	asking := []factoryd.BoardTask{bt}
 	for _, c := range cs.desk.Cases {
-		if about, _ := c.Facts[factoryd.FactAbout].(string); about != k.ID || c.Kind != factoryd.CaseHumanCard || c.Status != factoryd.CaseAtHuman {
+		if about, _ := c.Facts[factoryd.FactAbout].(string); about != k.ID || c.Kind != casekinds.CaseHumanCard || c.Status != factoryd.CaseAtHuman {
 			continue
 		}
 		h, ok, err := t.c.cfg.Tasks.BoardTask(ctx, c.TaskID)

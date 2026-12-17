@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // reportSources are the sources of the report tasks; reportSourcesSQL
@@ -95,7 +96,7 @@ type IntakeEvent struct {
 	Signalled bool
 	// Asked are the typed facts of an agent's request for information,
 	// whose anchor the event is; nil for every other event.
-	Asked *AskFacts
+	Asked *casekinds.AskFacts
 }
 
 // changeRequestKinds are the intake event kinds that ask for changes on
@@ -1678,7 +1679,7 @@ func ScanIntakeEvents(rows *sql.Rows, err error) ([]IntakeEvent, error) {
 			return nil, err
 		}
 		if asked != nil {
-			e.Asked = new(AskFacts)
+			e.Asked = new(casekinds.AskFacts)
 			if err := json.Unmarshal(asked, e.Asked); err != nil {
 				return nil, fmt.Errorf("intake event %d: asked: %w", e.ID, err)
 			}

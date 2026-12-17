@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The receipt of a merged task (roadmap 66): the deterministic facts of
@@ -178,7 +179,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 	}
 	for _, c := range cases {
 		res := c.Resolution
-		if res == nil || res.Rung != 3 || !isPerson(res.By) || c.Kind == CaseMergeApproval {
+		if res == nil || res.Rung != 3 || !isPerson(res.By) || c.Kind == casekinds.CaseMergeApproval {
 			continue
 		}
 		rec.Facts.Decisions = append(rec.Facts.Decisions, ReceiptDecision{Kind: "case", Decision: res.Action, By: res.By,

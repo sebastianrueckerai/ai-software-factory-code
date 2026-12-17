@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The outcomes of a wake reply's read. Handled and nothing end the case;
@@ -31,7 +32,7 @@ func (r *messenger) OpenWakeReply(ctx context.Context, taskID, key, text string)
 	if err != nil {
 		return 0, err
 	}
-	c, opened, err := r.store.OpenCase(ctx, Case{TaskID: t.ID, Repository: t.Repository, Kind: CaseWakeReply, StateKey: key,
+	c, opened, err := r.store.OpenCase(ctx, Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CaseWakeReply, StateKey: key,
 		Problem: textutil.Truncate(r.scrub(text), 2000)})
 	if err != nil || !opened {
 		return 0, err
@@ -102,7 +103,7 @@ func (r *messenger) ReadWakeReply(ctx context.Context, caseID int64, outcome, fo
 		return false, err
 	}
 	own, ok := InProgress(steps, 2)
-	if !ok || c.Kind != CaseWakeReply {
+	if !ok || c.Kind != casekinds.CaseWakeReply {
 		return false, agentRefused(fmt.Sprintf("case %d has no read in progress.", caseID))
 	}
 	found = textutil.Truncate(r.scrub(found), 1200)

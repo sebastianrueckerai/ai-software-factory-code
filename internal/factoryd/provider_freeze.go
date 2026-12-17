@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // FreezeResumedSentence is the resumed face's tell: the sentence a done
@@ -245,7 +246,7 @@ type WaitingStep struct {
 	TaskID         string
 	Repository     string
 	Issue          int64
-	Kind           CaseKind
+	Kind           casekinds.CaseKind
 	Problem        string
 	Since          time.Time
 	Found          string

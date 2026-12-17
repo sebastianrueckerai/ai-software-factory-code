@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The console's actions: one function each, which a button's handler and
@@ -169,7 +170,7 @@ func (c *Console) capFactsOf(ctx context.Context, t kernel.Task) capFacts {
 // it has one), the kind of its live ask's case and the pending approval
 // requests; a card neither waiting on a human nor in review has none, and
 // only one waiting on a human is capped.
-func capFactsFrom(t kernel.Task, sessions int, askKind factoryd.CaseKind, pending []factoryd.ApprovalRequest) capFacts {
+func capFactsFrom(t kernel.Task, sessions int, askKind casekinds.CaseKind, pending []factoryd.ApprovalRequest) capFacts {
 	if t.Status != "waiting-human" && t.Status != "in-review" {
 		return capFacts{}
 	}
@@ -836,7 +837,7 @@ func (c *Console) waitsOnRetry(ctx context.Context, t kernel.Task) ([]waitingCas
 			log.Printf("console: the cases of %s: %v", d.TaskID, err)
 			return nil, refuse(http.StatusInternalServerError, "The asks of the cards that wait on this one could not be read, so nothing was retried. Try again.")
 		}
-		i := slices.IndexFunc(open, func(k factoryd.Case) bool { return k.Kind == factoryd.CaseDependencyFailed && k.StateKey == t.ID })
+		i := slices.IndexFunc(open, func(k factoryd.Case) bool { return k.Kind == casekinds.CaseDependencyFailed && k.StateKey == t.ID })
 		if i < 0 {
 			continue
 		}
@@ -1541,7 +1542,7 @@ func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int
 	}
 	ref := cardRef(a, t)
 	switch k := open[i]; k.Kind {
-	case factoryd.CasePlanQuestion, factoryd.CasePlanConfirmation:
+	case casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation:
 		revision, _ := k.Facts["revision"].(float64)
 		index, _ := k.Facts["index"].(float64)
 		return "", refuseAgent(http.StatusConflict, fmt.Sprintf("`case_id` %d is the %s of %s: answer it with `revision` %d and `question` %d, and no `case_id`.",
@@ -1553,7 +1554,7 @@ func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int
 	}
 	post := c.posting(a, t, res)
 	switch {
-	case open[i].Kind == factoryd.CaseMonitorFlag:
+	case open[i].Kind == casekinds.CaseMonitorFlag:
 		post = nil
 	case factoryd.ChoiceKind(open[i].Kind):
 		// a human card's choice is routed to its work here (doHumanAnswer)
@@ -1637,7 +1638,7 @@ func typedAnswer(text, action string, args json.RawMessage) (factoryd.Resolution
 // of Give more room shows. ok is false on any other stop, where words go
 // on.
 func (c *Console) grantOf(ctx context.Context, t kernel.Task, k factoryd.Case) (map[string]any, bool, error) {
-	if k.Kind != factoryd.CaseAgentTimeCap && k.Kind != factoryd.CaseSessionCap {
+	if k.Kind != casekinds.CaseAgentTimeCap && k.Kind != casekinds.CaseSessionCap {
 		return nil, false, nil
 	}
 	f, err := c.cfg.RoomFacts(ctx, t)

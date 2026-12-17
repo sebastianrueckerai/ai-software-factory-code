@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -327,7 +328,7 @@ func (w *world) task(id, status string, change ...func(*kernel.Task)) kernel.Tas
 	return task
 }
 
-func (w *world) openCase(kind factoryd.CaseKind, taskID, problem string) factoryd.Case {
+func (w *world) openCase(kind casekinds.CaseKind, taskID, problem string) factoryd.Case {
 	w.t.Helper()
 	c, _, err := w.pg.OpenCase(w.t.Context(), factoryd.Case{
 		TaskID: taskID, Repository: demoRepo, Kind: kind, StateKey: taskID, Problem: problem})
@@ -404,7 +405,7 @@ func (w *world) stepsOfRung(id int64, rung int) factoryd.CaseStep {
 
 // humanCase is the card's case of kind handed up to the human by a rung 2
 // step, as the ladder's climb leaves it.
-func (w *world) humanCase(taskID string, kind factoryd.CaseKind, problem string) factoryd.Case {
+func (w *world) humanCase(taskID string, kind casekinds.CaseKind, problem string) factoryd.Case {
 	w.t.Helper()
 	c := w.openCase(kind, taskID, problem)
 	if _, err := w.pg.AppendCaseStep(w.t.Context(), factoryd.CaseStep{CaseID: c.ID, Rung: 2,

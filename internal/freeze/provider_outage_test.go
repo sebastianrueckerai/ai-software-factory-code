@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // outage is the provider outage watcher over Postgres, the
@@ -58,7 +59,7 @@ func (o *outage) ask(id string, n int64) factoryd.Case {
 	ctx := context.Background()
 	create(o.t, o.s, kernel.Task{ID: id, Kind: "agent", Status: "running", Objective: "x", Repository: "sf/acme", IssueNumber: n,
 		Track: policy.TrackDirect, BudgetEUR: 3})
-	c, _, err := o.s.OpenCase(ctx, factoryd.Case{TaskID: id, Repository: "sf/acme", Kind: factoryd.CaseOther, StateKey: id, Problem: "open problem of " + id})
+	c, _, err := o.s.OpenCase(ctx, factoryd.Case{TaskID: id, Repository: "sf/acme", Kind: casekinds.CaseOther, StateKey: id, Problem: "open problem of " + id})
 	if err != nil {
 		o.t.Fatal(err)
 	}

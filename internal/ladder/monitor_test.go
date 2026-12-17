@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 const queuedFlag = "queued_over_bound"
@@ -51,7 +52,7 @@ func (w *world) flags(id string) map[string]factoryd.Case {
 	}
 	out := map[string]factoryd.Case{}
 	for _, c := range cs {
-		if c.Kind != factoryd.CaseMonitorFlag {
+		if c.Kind != casekinds.CaseMonitorFlag {
 			continue
 		}
 		flag, _ := c.Facts["flag"].(string)
@@ -170,7 +171,7 @@ func TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk(t *testing.T
 	if err := w.pg.AddTaskDeps(ctx, "t-dep", []string{"p-dep"}); err != nil {
 		t.Fatal(err)
 	}
-	plan := w.humanCase("p-dep", factoryd.CasePlanConfirmation, "Confirm the plan?")
+	plan := w.humanCase("p-dep", casekinds.CasePlanConfirmation, "Confirm the plan?")
 	w.exec(`UPDATE cases SET opened_at = now() - interval '51 hours' WHERE id = $1`, plan.ID)
 	w.pass(m)
 	since := time.Now().Add(-50 * time.Hour)
@@ -215,9 +216,9 @@ func TestTheWakePassClimbsADueOpenCaseOnce(t *testing.T) {
 	m := w.monitor()
 	w.aged("t-live", w.issueFor("t-live"), "running")
 	w.aged("t-ended", w.issueFor("t-ended"), "done")
-	live := w.openCase(factoryd.CaseOther, "t-live", "the stop")
-	ended := w.openCase(factoryd.CaseOther, "t-ended", "the stop")
-	human := w.humanCase("t-live", factoryd.CaseSessionCap, "the cap")
+	live := w.openCase(casekinds.CaseOther, "t-live", "the stop")
+	ended := w.openCase(casekinds.CaseOther, "t-ended", "the stop")
+	human := w.humanCase("t-live", casekinds.CaseSessionCap, "the cap")
 	past := time.Now().Add(-time.Minute)
 	for _, id := range []int64{live.ID, ended.ID, human.ID} {
 		if err := w.pg.SetCaseWake(ctx, id, 0, nil, &past); err != nil {
@@ -258,8 +259,8 @@ func TestTheWakePassHandsUpAStepPastItsDueOnce(t *testing.T) {
 	m := w.monitor()
 	w.task("t-stuck", "running")
 	w.task("t-busy", "running")
-	stuck := w.openCase(factoryd.CaseOther, "t-stuck", "the stop")
-	busy := w.openCase(factoryd.CaseOther, "t-busy", "the stop")
+	stuck := w.openCase(casekinds.CaseOther, "t-stuck", "the stop")
+	busy := w.openCase(casekinds.CaseOther, "t-busy", "the stop")
 	past, later := time.Now().Add(-time.Minute), time.Now().Add(time.Hour)
 	for c, due := range map[int64]*time.Time{stuck.ID: &past, busy.ID: &later} {
 		if _, err := w.pg.StartRungStep(ctx, factoryd.CaseStep{CaseID: c, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepInProgress, DueAt: due}); err != nil {
@@ -300,12 +301,12 @@ func TestTheWakePassHandsUpAStepPastItsDueOnce(t *testing.T) {
 func TestTheOverdueFlagClimbsTheStuckCase(t *testing.T) {
 	w := newWorld(t)
 	w.task("t-stuck", "running")
-	stuck := w.openCase(factoryd.CaseOther, "t-stuck", "the stop")
+	stuck := w.openCase(casekinds.CaseOther, "t-stuck", "the stop")
 	past := time.Now().Add(-time.Minute)
 	if _, err := w.pg.StartRungStep(t.Context(), factoryd.CaseStep{CaseID: stuck.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepInProgress, DueAt: &past}); err != nil {
 		t.Fatal(err)
 	}
-	w.trip(factoryd.TripInput{TaskID: "t-stuck", Reason: "a rung's answer is over its bound", Kind: factoryd.CaseMonitorFlag, StateKey: "wait_over_bound",
+	w.trip(factoryd.TripInput{TaskID: "t-stuck", Reason: "a rung's answer is over its bound", Kind: casekinds.CaseMonitorFlag, StateKey: "wait_over_bound",
 		Extra: map[string]any{"flag": "wait_over_bound", "wait": "rung_answer"}})
 	steps := w.steps(stuck.ID)
 	if len(steps) != 2 || steps[0].Rung != 1 || steps[0].Outcome != factoryd.StepHandedUp || steps[1].Rung != 2 {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // FieldKind is what a field of an answer takes.
@@ -272,7 +273,7 @@ func AnswerOf(key string) (Answer, bool) {
 // with none.
 func faceSpecOf(c Case, f Facts) FaceSpec {
 	switch {
-	case c.Kind == CaseMonitorFlag:
+	case c.Kind == casekinds.CaseMonitorFlag:
 		if s, ok := FlagFaces[f.Flag]; ok {
 			return s
 		}
@@ -286,7 +287,7 @@ func faceSpecOf(c Case, f Facts) FaceSpec {
 	if s, ok := CaseFaces[c.Kind]; ok {
 		return s
 	}
-	return CaseFaces[CaseOther]
+	return CaseFaces[casekinds.CaseOther]
 }
 
 // facing is case c on facts f as its face reads them: f holds c, an
@@ -385,12 +386,12 @@ func FaceOf(c Case, f Facts) AskFace {
 	face.Answers = answers
 	more := moreActions(f)
 	switch c.Kind {
-	case CaseMergeApproval:
+	case casekinds.CaseMergeApproval:
 		// the merge's answers are its whole say on the merge, on its own page
 		more = slices.DeleteFunc(more, func(a Answer) bool {
 			return a.Action == ActApproveMerge || a.Action == ActDenyMerge || a.Action == ActRerunChecks
 		})
-	case CasePlanHeld:
+	case casekinds.CasePlanHeld:
 		// its answers are its whole say on the plan's close and its hold
 		more = slices.DeleteFunc(more, func(a Answer) bool { return a.Action == ActClose || a.Action == ActSettle })
 	}

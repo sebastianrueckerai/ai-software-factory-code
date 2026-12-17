@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // CaseFacts is what the ladder knows about a case when it decides: the
@@ -28,7 +29,7 @@ import (
 type CaseFacts struct {
 	// Kind is the kind of the case the facts are weighed for, "" for an
 	// answer on no case.
-	Kind CaseKind `json:"kind,omitempty"`
+	Kind casekinds.CaseKind `json:"kind,omitempty"`
 	// Gate is the activity a gate stop's case names, "" for any other case.
 	Gate string `json:"gate,omitempty"`
 	// Final is the card's status once it ended, "" while it lives.
@@ -286,7 +287,7 @@ type DrawFacts struct {
 func (f CaseFacts) SessionLeft() float64 { return policy.SessionHeadroom(f.LeftEUR, f.ReserveEUR) }
 
 // CapWaitKinds are the case kinds of the cap waits, by the cap's decision.
-var CapWaitKinds = map[string]CaseKind{policy.RefusedDayCap: CaseDayCap, policy.RefusedMonthCap: CaseMonthCap, policy.RefusedProjectCap: CaseProjectCap}
+var CapWaitKinds = map[string]casekinds.CaseKind{policy.RefusedDayCap: casekinds.CaseDayCap, policy.RefusedMonthCap: casekinds.CaseMonthCap, policy.RefusedProjectCap: casekinds.CaseProjectCap}
 
 // agentTime is f's agent-time cap, what is left of it and what a session
 // needs to start.
@@ -314,7 +315,7 @@ func (f CaseFacts) unfunded() bool { return !f.FloorFree && f.FloorEUR > f.Sessi
 // reply that buys back what the stopped session took (refund) leaves the
 // money alone to weigh. read is false when a limit weighed is unread,
 // which fits none.
-func (f CaseFacts) noSession(refund, waiting bool) (asked CaseKind, read bool) {
+func (f CaseFacts) noSession(refund, waiting bool) (asked casekinds.CaseKind, read bool) {
 	limit, left, need := f.agentTime()
 	switch {
 	case !f.Planner && slices.Contains(f.Partial, "floor"):
@@ -322,15 +323,15 @@ func (f CaseFacts) noSession(refund, waiting bool) (asked CaseKind, read bool) {
 	case !f.Planner && !waiting && f.CapDecision != "":
 		return CapWaitKinds[f.CapDecision], true
 	case !f.Planner && f.unfunded():
-		return CaseBudgetFloor, true
+		return casekinds.CaseBudgetFloor, true
 	case refund:
 		return "", true
 	case f.SessionCap <= 0 || limit <= 0 || need <= 0:
 		return "", false
 	case f.Attempts >= f.SessionCap:
-		return CaseSessionCap, true
+		return casekinds.CaseSessionCap, true
 	case left < need && !f.Planner:
-		return CaseAgentTimeCap, true
+		return casekinds.CaseAgentTimeCap, true
 	}
 	return "", true
 }
@@ -348,12 +349,12 @@ func (f *CaseFacts) atCase(c Case) {
 	if f.Death == nil && c.Facts["death"] != nil {
 		f.Death = factsOf(c).Death
 	}
-	if c.Kind == CaseGateStop {
+	if c.Kind == casekinds.CaseGateStop {
 		f.Gate, _ = c.Facts["gate"].(string)
 	}
 	f.Flag, f.Wait = "", ""
 	f.Holdouts = nil
-	if c.Kind == CaseMonitorFlag {
+	if c.Kind == casekinds.CaseMonitorFlag {
 		f.Flag, _ = c.Facts["flag"].(string)
 		f.Wait, _ = c.Facts["wait"].(string)
 		f.Holdouts = factsOf(c).Holdouts
@@ -376,7 +377,7 @@ func (r *ladder) atCaseOf(ctx context.Context, f *CaseFacts, t kernel.Task, c Ca
 			f.Dependencies = []DepFact{d}
 		}
 	}
-	if c.Kind != CaseMergeApproval {
+	if c.Kind != casekinds.CaseMergeApproval {
 		return
 	}
 	r.approvedOn(ctx, f, c)
@@ -1053,7 +1054,7 @@ func (r *ladder) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 			if err != nil {
 				return nil, err
 			}
-			if i := slices.IndexFunc(cases, func(c Case) bool { return c.Status == CaseAtHuman && c.Kind != CaseMonitorFlag }); i >= 0 {
+			if i := slices.IndexFunc(cases, func(c Case) bool { return c.Status == CaseAtHuman && c.Kind != casekinds.CaseMonitorFlag }); i >= 0 {
 				fact.Ask, fact.Since = r.Scrub.String(textutil.Truncate(cases[i].Problem, 300)), &cases[i].OpenedAt
 			}
 		} else {

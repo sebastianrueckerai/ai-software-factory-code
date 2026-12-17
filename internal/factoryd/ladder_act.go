@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -127,11 +128,11 @@ func endedRefusal(status, also, action string) string {
 // ended card: a plan's wait on its failed card its retry, and a done
 // plan's flag about the tests of its promises (DonePlanFlags) the plan's
 // replan; "" for every other case.
-func endedAlso(kind CaseKind, planner bool, flag string) string {
+func endedAlso(kind casekinds.CaseKind, planner bool, flag string) string {
 	switch {
-	case kind == CaseDependencyFailed && planner:
+	case kind == casekinds.CaseDependencyFailed && planner:
 		return ActRetry
-	case kind == CaseMonitorFlag && slices.Contains(DonePlanFlags, flag):
+	case kind == casekinds.CaseMonitorFlag && slices.Contains(DonePlanFlags, flag):
 		return ActReplan
 	}
 	return ""
@@ -162,7 +163,7 @@ var keepsWaiting = []string{AnswerRerunAgain, AnswerPark, AnswerKeepWaiting, Ans
 // buys its answer room and answers nothing.
 func keepsOpen(c Case, t kernel.Task, res Resolution) bool {
 	return res.Action == ActNote || slices.Contains(keptCaseActions, res.Action) || slices.Contains(requestEnds, res.Action) && !ChoiceKind(c.Kind) ||
-		res.Action == ActRunCriteria && c.Kind == CasePlanCriteria ||
+		res.Action == ActRunCriteria && c.Kind == casekinds.CasePlanCriteria ||
 		ChoiceKind(c.Kind) && slices.Contains(keepsWaiting, res.Action) || kindRow(c.Kind).Question && res.Action == ActExtend
 }
 
@@ -189,11 +190,11 @@ func (r *ladder) Act(ctx context.Context, in ActInput) (ActResult, error) {
 	case in.Rung == 0 && in.By != kernel.FactoryDecider:
 		return ActResult{}, ErrActRefused("Only the factory answers for itself. Answer as the check-in, the factory agent or a human.")
 	case in.Rung != 0 && in.By == kernel.FactoryDecider:
-		return ActResult{}, ErrActRefused("The factory answers for itself alone, not as " + who(in.Rung) + ".")
+		return ActResult{}, ErrActRefused("The factory answers for itself alone, not as " + casekinds.Who(in.Rung) + ".")
 	case in.Rung != 1 && in.By == kernel.CheckinDecider:
-		return ActResult{}, ErrActRefused("The check-in answers as itself alone, not as " + who(in.Rung) + ".")
+		return ActResult{}, ErrActRefused("The check-in answers as itself alone, not as " + casekinds.Who(in.Rung) + ".")
 	case in.Rung != 2 && in.By == kernel.ChatUser:
-		return ActResult{}, ErrActRefused("The factory agent answers as itself alone, not as " + who(in.Rung) + ".")
+		return ActResult{}, ErrActRefused("The factory agent answers as itself alone, not as " + casekinds.Who(in.Rung) + ".")
 	}
 	if in.Rung == 2 {
 		in.By = kernel.ChatUser
@@ -309,7 +310,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 			if err != nil {
 				return ActResult{}, err
 			}
-			if why := PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == CasePlanConfirmation, off); why != "" {
+			if why := PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == casekinds.CasePlanConfirmation, off); why != "" {
 				return ActResult{}, ErrActRefused(why)
 			}
 			if res.Action != ActNote {
@@ -349,7 +350,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	if IsBoardAction(res.Action) && in.Work == nil {
 		return ActResult{}, ErrActRefused("`" + res.Action + "` is the console's work: take it from the board or the chat")
 	}
-	if res.Action == ActRerunChecks && c.Kind == CaseMergeApproval && in.Work == nil {
+	if res.Action == ActRerunChecks && c.Kind == casekinds.CaseMergeApproval && in.Work == nil {
 		// the run waits on the request's own signal, which the console's work sends
 		return ActResult{}, ErrActRefused("`" + ActRerunChecks + "` on a merge ask needs the re-run's work, which only a human's button on the board or the chat carries: ask the human to press it")
 	}
@@ -376,7 +377,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	}
 	// a re-run of a merge case's checks with its work decides the request,
 	// whose decision ends the case and whose signal the run takes
-	byRequest := in.Work != nil && res.Action == ActRerunChecks && c.Kind == CaseMergeApproval
+	byRequest := in.Work != nil && res.Action == ActRerunChecks && c.Kind == casekinds.CaseMergeApproval
 	ends := c.ID != 0 && !keepsOpen(c, t, res) && !byRequest
 	answers := ends && res.Action != ActWithdraw
 	if choice && c.ID != 0 && t.Kind == "human" {
@@ -918,7 +919,7 @@ func ranErr(did []CaseAction, err error) error {
 // runs no workflow, an ended card's run is over and no run waits on a
 // monitor case, so a signal would start one.
 func runHears(t kernel.Task, c Case) bool {
-	return t.Kind != "human" && !kernel.Final(t.Status) && c.Kind != CaseMonitorFlag
+	return t.Kind != "human" && !kernel.Final(t.Status) && c.Kind != casekinds.CaseMonitorFlag
 }
 
 // resolvedSignal is the case_resolved of answer in, res as the run takes
@@ -1050,23 +1051,23 @@ func actRefusal(f CaseFacts, in ActInput, card string) string {
 	if why == "" {
 		return shownRefusal(f, in.Res)
 	}
-	if ok && a.Name == ActApproveMerge && f.Kind == CaseMergeApproval && f.PROpen && f.Checks == "red" && mergeRuleRefusal(f, in.Rung, a.Name) == "" {
+	if ok && a.Name == ActApproveMerge && f.Kind == casekinds.CaseMergeApproval && f.PROpen && f.Checks == "red" && mergeRuleRefusal(f, in.Rung, a.Name) == "" {
 		// the approval card's own remedies: a factory pull request's checks run again, an agent's goes back
 		remedy := "return it to the agent with what to change (`deny_merge` with `request_changes`) or close it (`deny_merge` with `reject`)"
 		if f.Factory {
 			remedy = "run them again (`rerun_checks`) or close it with your words (`deny_merge` with `reject`)"
 		}
-		return why + ", and " + who(in.Rung) + " may " + remedy
+		return why + ", and " + casekinds.Who(in.Rung) + " may " + remedy
 	}
-	if ok && a.Name == ActApproveMerge && f.Kind == CaseMergeApproval && f.PROpen && f.Checks != "green" && mergeRuleRefusal(f, in.Rung, a.Name) == "" {
-		return why + ", and " + who(in.Rung) + " may wait for them to settle or close it (`deny_merge` with `reject`)"
+	if ok && a.Name == ActApproveMerge && f.Kind == casekinds.CaseMergeApproval && f.PROpen && f.Checks != "green" && mergeRuleRefusal(f, in.Rung, a.Name) == "" {
+		return why + ", and " + casekinds.Who(in.Rung) + " may wait for them to settle or close it (`deny_merge` with `reject`)"
 	}
-	if ok && a.Name == ActRerunChecks && f.Kind == CaseMergeApproval && f.PROpen && f.Checks != "red" {
+	if ok && a.Name == ActRerunChecks && f.Kind == casekinds.CaseMergeApproval && f.PROpen && f.Checks != "red" {
 		// the merge ask's own answers on a head with nothing to run again
 		if f.Checks == "green" {
-			return why + ", and " + who(in.Rung) + " may take `approve_merge` or `deny_merge` with `reject`"
+			return why + ", and " + casekinds.Who(in.Rung) + " may take `approve_merge` or `deny_merge` with `reject`"
 		}
-		return why + ", and " + who(in.Rung) + " may wait for them to settle or close it (`deny_merge` with `reject`)"
+		return why + ", and " + casekinds.Who(in.Rung) + " may wait for them to settle or close it (`deny_merge` with `reject`)"
 	}
 	var names []string
 	for _, o := range Offered(f, in.Rung) {
@@ -1075,9 +1076,9 @@ func actRefusal(f CaseFacts, in ActInput, card string) string {
 		}
 	}
 	if len(names) == 0 {
-		return why + ", and " + who(in.Rung) + " may take no action on a card with no open ask"
+		return why + ", and " + casekinds.Who(in.Rung) + " may take no action on a card with no open ask"
 	}
-	return why + ", and " + who(in.Rung) + " may take " + textutil.AndList(names)
+	return why + ", and " + casekinds.Who(in.Rung) + " may take " + textutil.AndList(names)
 }
 
 // humanChoice is why human card t's case does not take in, "" when it
@@ -1088,7 +1089,7 @@ func actRefusal(f CaseFacts, in ActInput, card string) string {
 func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c Case, in ActInput) (string, error) {
 	switch {
 	case in.Rung != 2 && in.Rung != 3:
-		return fmt.Sprintf("%s may not answer a human card: the factory agent and the human may", who(in.Rung)), nil
+		return fmt.Sprintf("%s may not answer a human card: the factory agent and the human may", casekinds.Who(in.Rung)), nil
 	case in.Res.Room != nil:
 		return fmt.Sprintf("card %s is a human card, so its answer draws nothing: answer it without the room", ShownName(t)), nil
 	case len(in.Res.Args) > 0:

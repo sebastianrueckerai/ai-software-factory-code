@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -56,7 +57,7 @@ type Decision struct {
 	Tool, Need string   `json:"-"`
 	// Asked are the typed facts of the agent's escalation or request for
 	// information.
-	Asked *AskFacts `json:"-"`
+	Asked *casekinds.AskFacts `json:"-"`
 	// Judged: a check-in model chose this action on the trip (a stuck
 	// trip's handover), not a fixed rule or a fallback.
 	Judged bool `json:"-"`

@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // wakeStarter records the wake turns the Waker starts.
@@ -108,13 +109,13 @@ func (r *wakeRig) advance(d time.Duration) { *r.clock = r.clock.Add(d) }
 // case_climbed row that names the case. It returns the row's id.
 func wakeClimb(t *testing.T, s *messenger.Store, repository, task, problem string) int64 {
 	t.Helper()
-	id, _ := wakeClimbCase(t, s, repository, task, problem, factoryd.CaseOther)
+	id, _ := wakeClimbCase(t, s, repository, task, problem, casekinds.CaseOther)
 	return id
 }
 
 // wakeClimbCase is wakeClimb of a case of kind; it returns the row's id and
 // the case's id.
-func wakeClimbCase(t *testing.T, s *messenger.Store, repository, task, problem string, kind factoryd.CaseKind) (int64, int64) {
+func wakeClimbCase(t *testing.T, s *messenger.Store, repository, task, problem string, kind casekinds.CaseKind) (int64, int64) {
 	t.Helper()
 	ctx := t.Context()
 	c, _, err := s.OpenCase(ctx, factoryd.Case{TaskID: task, Repository: repository, Kind: kind, StateKey: problem, Problem: problem})

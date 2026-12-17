@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -429,9 +430,9 @@ func approvalCaseKind(ev kernel.Event) string {
 		return ""
 	}
 	if ev.Kind == kernel.EventPlanChangesRequested {
-		return string(factoryd.CasePlanConfirmation)
+		return string(casekinds.CasePlanConfirmation)
 	}
-	return string(factoryd.CaseMergeApproval)
+	return string(casekinds.CaseMergeApproval)
 }
 
 // answers are the card's answers in order: the events of answerKinds. A

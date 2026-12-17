@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // anyRefs resolves every reference: the fixtures name cards that exist.
@@ -236,7 +237,7 @@ func fixture(t *testing.T, group, kind string) faced {
 // Clearing the audit's findings clears the ticked findings and nothing else. No box ticked
 // is refused before anything clears, and two ticked boxes name those two findings alone.
 func TestClearingTheAuditClearsOnlyTheTickedFindings(t *testing.T) {
-	x := fixture(t, "case", string(factoryd.CaseBudgetFloor))
+	x := fixture(t, "case", string(casekinds.CaseBudgetFloor))
 	i := slices.IndexFunc(x.face.More, func(a factoryd.Answer) bool { return a.Action == factoryd.ActConfirmAudit })
 	if i < 0 {
 		t.Fatalf("More %v lacks the audit's clearing", labels(x.face.More))
@@ -266,7 +267,7 @@ func TestClearingTheAuditClearsOnlyTheTickedFindings(t *testing.T) {
 
 // roomCard is a card 3 sessions in, at 14 minutes and 1.20 EUR a
 // session's worth, with the project's month at 41.20 EUR.
-func roomCard(kind factoryd.CaseKind) factoryd.CaseFacts {
+func roomCard(kind casekinds.CaseKind) factoryd.CaseFacts {
 	return factoryd.CaseFacts{Kind: kind, Attempts: 3, SessionCap: 5, AgentTimeS: 42 * 60, AgentTimeCapS: 72 * 60, SessionLeastS: 300,
 		BudgetEUR: 4.3, SpentEUR: 3.6, LeftEUR: 0.7, ReserveEUR: 0.3, FloorEUR: 0.5, CeilingEUR: 8, MonthLeftEUR: 41.2,
 		Head: "7eaf7c73121dd332c52b95bb5b024a08b3757146", PR: 9, PROpen: true, Pushed: true, Checks: "green",
@@ -284,10 +285,10 @@ func TestTheBudgetStopAnswersWithRoom(t *testing.T) {
 		{"under the limit", 8, "The card's money left does not pay its next session. How should it go on?"},
 		{"at the limit", 4.3, "The card's money left does not pay its next session, and the card is at its spend limit. How should it go on?"},
 	} {
-		f := roomCard(factoryd.CaseBudgetFloor)
+		f := roomCard(casekinds.CaseBudgetFloor)
 		f.CeilingEUR = tc.ceiling
 		facts := factoryd.Facts{CaseFacts: f, Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 5}}
-		face := factoryd.FaceOf(factoryd.Case{Kind: factoryd.CaseBudgetFloor}, facts)
+		face := factoryd.FaceOf(factoryd.Case{Kind: casekinds.CaseBudgetFloor}, facts)
 		if face.Ask != tc.ask {
 			t.Errorf("%s: ask %q, want %q", tc.name, face.Ask, tc.ask)
 		}
@@ -314,7 +315,7 @@ func TestTheBudgetStopAnswersWithRoom(t *testing.T) {
 }
 
 func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
-	f := factoryd.CaseFacts{Kind: factoryd.CaseBudgetFloor, Attempts: 3, SessionCap: 5, BudgetEUR: 4, SpentEUR: 4, LeftEUR: 0, FloorEUR: 2, CeilingEUR: 18,
+	f := factoryd.CaseFacts{Kind: casekinds.CaseBudgetFloor, Attempts: 3, SessionCap: 5, BudgetEUR: 4, SpentEUR: 4, LeftEUR: 0, FloorEUR: 2, CeilingEUR: 18,
 		MonthLeftEUR: 40, Head: "7eaf7c73121dd332c52b95bb5b024a08b3757146", Checks: "red", FindingTexts: map[string]string{}}
 	var texts []string
 	for _, s := range []string{"a literal token in price_floor_test.go:88", "a literal token in price_floor_test.go:107", "secrets at price_floor_test.go:71",
@@ -324,7 +325,7 @@ func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
 		f.Findings, f.ReviewFindings, f.FindingTexts[id] = append(f.Findings, id), append(f.ReviewFindings, id), s
 		texts = append(texts, s)
 	}
-	c := factoryd.Case{Kind: factoryd.CaseBudgetFloor, Facts: map[string]any{}}
+	c := factoryd.Case{Kind: casekinds.CaseBudgetFloor, Facts: map[string]any{}}
 	face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: f, Card: kernel.Task{Kind: "agent", Objective: "Prove the three money faults end to end"}})
 	if want := "The card's money left does not pay its next session, and 8 review findings are open. How should it go on?"; face.Ask != want {
 		t.Errorf("ask %q, want %q", face.Ask, want)

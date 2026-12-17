@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -487,8 +488,8 @@ type SessionResult struct {
 	Choices []string
 	// Asked are the typed facts of the agent's escalation or request for
 	// information, which its case keeps.
-	Asked *AskFacts `json:",omitempty"`
-	Kind  CaseKind  `json:",omitempty"`
+	Asked *casekinds.AskFacts `json:",omitempty"`
+	Kind  casekinds.CaseKind  `json:",omitempty"`
 	// OverBound is the push the card's line bound refused, which a run
 	// from before versionTrackOnce replays; nothing sets it now.
 	OverBound json.RawMessage `json:",omitempty"`
@@ -1294,26 +1295,26 @@ type taskRun struct {
 	// tripMark is the mark the next trip carries into its case's facts
 	// (versionCheckinMark), nil for none
 	tripMark          *CheckinStopMark
-	checkinStop       string             // the check-in spend stop the next trip is (CheckinStop*), "" for any other
-	askFacts          *AskFacts          // the typed facts of the next ask, which its case keeps; nil for none
-	autoMovedHead     workflow.Version   // a moved head merges on its checks only with the gated change set, else every gate (versionAutoMovedHead)
-	gatedChange       string             // the change set of the head the gates passed (versionAutoMovedHead)
-	heldHeads         []string           // the heads the gates restarted on since the count of holds started, in order (versionAutoMovedHead)
-	pastGates         bool               // this pass's gates passed, so a head a re-run of the checks finds is decided by movedPast
-	wipStart          workflow.Version   // a dead session's pushed head, and a healed branch's, is the next start (versionWipStart)
-	checkinDecision   workflow.Version   // the moments' answers come on the rungs' action names (versionCheckinDecision)
-	holds             int                // heads adopted this run
-	head              string             // the head the running verification's last stage ran on, which verify returns: the head the loop knows between verifications, which a trip carries
-	replanBy          string             // the pending replan's person
-	replanNote        string             // the pending replan's note
-	planRefused       string             // why the last switch to the plan track was refused (switchToPlan)
-	screening         bool               // the card's screening has not passed: no wait takes a replan (screen, screeningWait)
-	switched          *programEnd        // the run's end once the card switched to the plan track, which finish returns (switchToPlan)
-	gateRuns          map[string]int     // the long gates' runs so far, by activity
-	agentTimeBase     time.Duration      // the class's agent time, which the size scales (sizeAgentTime)
-	pendingPods       int                // sessions in a row whose pod never started
-	unanswered        int                // steps in a row whose session got no model answer
-	platformDeaths    []kube.DeathRecord // the deaths of the sessions in a row the platform ended
+	checkinStop       string              // the check-in spend stop the next trip is (CheckinStop*), "" for any other
+	askFacts          *casekinds.AskFacts // the typed facts of the next ask, which its case keeps; nil for none
+	autoMovedHead     workflow.Version    // a moved head merges on its checks only with the gated change set, else every gate (versionAutoMovedHead)
+	gatedChange       string              // the change set of the head the gates passed (versionAutoMovedHead)
+	heldHeads         []string            // the heads the gates restarted on since the count of holds started, in order (versionAutoMovedHead)
+	pastGates         bool                // this pass's gates passed, so a head a re-run of the checks finds is decided by movedPast
+	wipStart          workflow.Version    // a dead session's pushed head, and a healed branch's, is the next start (versionWipStart)
+	checkinDecision   workflow.Version    // the moments' answers come on the rungs' action names (versionCheckinDecision)
+	holds             int                 // heads adopted this run
+	head              string              // the head the running verification's last stage ran on, which verify returns: the head the loop knows between verifications, which a trip carries
+	replanBy          string              // the pending replan's person
+	replanNote        string              // the pending replan's note
+	planRefused       string              // why the last switch to the plan track was refused (switchToPlan)
+	screening         bool                // the card's screening has not passed: no wait takes a replan (screen, screeningWait)
+	switched          *programEnd         // the run's end once the card switched to the plan track, which finish returns (switchToPlan)
+	gateRuns          map[string]int      // the long gates' runs so far, by activity
+	agentTimeBase     time.Duration       // the class's agent time, which the size scales (sizeAgentTime)
+	pendingPods       int                 // sessions in a row whose pod never started
+	unanswered        int                 // steps in a row whose session got no model answer
+	platformDeaths    []kube.DeathRecord  // the deaths of the sessions in a row the platform ended
 	pr                PullRequest
 	approvalRequested time.Time      // the current approval request's time
 	answers           []string       // the human's answers, newest first
@@ -1852,7 +1853,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		setFindings(answer, "changes")
 	case st.Park != nil &&
-		(st.Status == "waiting-image" || st.Status == "waiting-human" && ask.Kind == CaseImageWait):
+		(st.Status == "waiting-image" || st.Status == "waiting-human" && ask.Kind == casekinds.CaseImageWait):
 		// a card parked on its image waits on, asked again where it asked
 		t.pr, startRef = st.PR, st.Head
 		asked := ""
@@ -2510,7 +2511,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			if done {
 				return final, err
 			}
-			if final, why := held(t.awaitHuman(Stop{Reason: ask, Kind: CaseOther}, nil)); final != "" {
+			if final, why := held(t.awaitHuman(Stop{Reason: ask, Kind: casekinds.CaseOther}, nil)); final != "" {
 				return t.finish(final, why)
 			}
 			buy()
@@ -2564,7 +2565,7 @@ func (t *taskRun) providerRefused(refusals *int, w ProviderWait, model string) (
 // ProviderRefusedReason is the ask of a card the provider refused n
 // sessions in a row, the last with status and reason.
 func ProviderRefusedReason(n, status int, reason string) Stop {
-	return Stop{Reason: fmt.Sprintf(providerRefused+"%d sessions in a row (status %d): %s", n, status, reason), Kind: CaseProviderRefused,
+	return Stop{Reason: fmt.Sprintf(providerRefused+"%d sessions in a row (status %d): %s", n, status, reason), Kind: casekinds.CaseProviderRefused,
 		Facts: map[string]any{FactInARow: n}}
 }
 
@@ -2573,7 +2574,7 @@ func ProviderRefusedReason(n, status int, reason string) Stop {
 func NoAnswerReason(n int, last string) Stop {
 	return Stop{Reason: fmt.Sprintf(noModelAnswer+"%d sessions in a row ended without one and took no number of the session cap. "+
 		"Find what kept the model from answering (the gateway, the provider or the session's pod), then answer to start the next session. The last stop: %s",
-		n, last), Kind: CaseNoAnswer, Facts: map[string]any{FactInARow: n}}
+		n, last), Kind: casekinds.CaseNoAnswer, Facts: map[string]any{FactInARow: n}}
 }
 
 // podWaits is how many sessions in a row may find their pod never
@@ -2610,7 +2611,7 @@ func PlatformEndedReason(deaths []kube.DeathRecord) Stop {
 		}
 		fmt.Fprintf(&b, " At %s UTC%s, %s.", kube.Clock(d.At), on, d.Short())
 	}
-	return Stop{Reason: b.String(), Kind: CasePlatformFault, Facts: map[string]any{FactInARow: len(deaths)}}
+	return Stop{Reason: b.String(), Kind: casekinds.CasePlatformFault, Facts: map[string]any{FactInARow: len(deaths)}}
 }
 
 // handoverLines are what the next session is told beside a session's stop
@@ -2853,7 +2854,7 @@ func (t *taskRun) platformDied(death *kube.DeathRecord) (ask Stop) {
 // sessions in a row, the last wait why.
 func PodNeverStartedReason(n int, why string) Stop {
 	return Stop{Reason: fmt.Sprintf(podNeverStarted+"%d sessions in a row waited for it, and no agent ran. Free what it waits on (a node's cpu, "+
-		"memory or ephemeral storage, or the registry of its image), then answer to start the next session. The last wait: %s", n, why), Kind: CasePodNeverStarted,
+		"memory or ephemeral storage, or the registry of its image), then answer to start the next session. The last wait: %s", n, why), Kind: casekinds.CasePodNeverStarted,
 		Facts: map[string]any{FactInARow: n}}
 }
 
@@ -3965,7 +3966,7 @@ func (t *taskRun) reproduction(out *ReproResult, commit string) (verdict, bool, 
 		if decided || err != nil || out.Escalate == "" {
 			return v, decided, err
 		}
-		if v, stop := t.gateEscalated(Stop{Reason: out.Escalate, Kind: CaseOther, Facts: map[string]any{"gate": ActivityGateReproduction}}); stop {
+		if v, stop := t.gateEscalated(Stop{Reason: out.Escalate, Kind: casekinds.CaseOther, Facts: map[string]any{"gate": ActivityGateReproduction}}); stop {
 			return v, true, nil
 		}
 	}
@@ -3988,7 +3989,7 @@ func (t *taskRun) criteria(out *CriteriaResult, commit string) (verdict, bool, e
 			return v, true, nil
 		}
 		if out.Escalate != "" {
-			if v, stop := t.gateEscalated(Stop{Reason: out.Escalate, Kind: CaseOther}); stop {
+			if v, stop := t.gateEscalated(Stop{Reason: out.Escalate, Kind: casekinds.CaseOther}); stop {
 				return v, true, nil
 			}
 			continue
@@ -4008,7 +4009,7 @@ func (t *taskRun) criteria(out *CriteriaResult, commit string) (verdict, bool, e
 		}
 		switch {
 		case res.Ask != "":
-			if v, stop := t.gateEscalated(Stop{Reason: res.Ask, Kind: CaseOther}); stop {
+			if v, stop := t.gateEscalated(Stop{Reason: res.Ask, Kind: casekinds.CaseOther}); stop {
 				return v, true, nil
 			}
 		case len(res.Findings) > 0:
@@ -4273,7 +4274,7 @@ func (t *taskRun) gateAnswer(ask workflow.Future) GateDecision {
 // review.
 func CheckinReason(kind, reason string, cap time.Duration, findings []CheckFinding, review *Review) Stop {
 	s := checkinCase(kind, false, "check-in: "+kind+": "+reason+workStateLines(findings, review))
-	if s.Kind == CaseCheckinFailed && kind != CheckUnreadable {
+	if s.Kind == casekinds.CaseCheckinFailed && kind != CheckUnreadable {
 		s.Facts[FactAtCap] = true
 	}
 	if cap > 0 {
@@ -4287,16 +4288,16 @@ func CheckinReason(kind, reason string, cap time.Duration, findings []CheckFindi
 // failure, the deadlock's of a repeat, the budget's share, a policy
 // class's, else a check-in's that hands the card up.
 func checkinCase(kind string, deadlock bool, reason string) Stop {
-	s := Stop{Reason: reason, Kind: CaseCheckinHuman, Facts: map[string]any{"reason_kind": kind}}
+	s := Stop{Reason: reason, Kind: casekinds.CaseCheckinHuman, Facts: map[string]any{"reason_kind": kind}}
 	switch {
 	case checkinFailedKind(kind):
-		s.Kind = CaseCheckinFailed
+		s.Kind = casekinds.CaseCheckinFailed
 	case deadlock:
-		s.Kind, s.Facts = CaseFindingsRepeated, nil
+		s.Kind, s.Facts = casekinds.CaseFindingsRepeated, nil
 	case kind == CheckSpend:
-		s.Kind, s.Facts = CaseCheckinShare, nil
+		s.Kind, s.Facts = casekinds.CaseCheckinShare, nil
 	case kind == CheckPolicyClass:
-		s.Kind = CasePolicyClass
+		s.Kind = casekinds.CasePolicyClass
 	}
 	return s
 }
@@ -4307,7 +4308,7 @@ func checkinCase(kind string, deadlock bool, reason string) Stop {
 func GateStopReason(trip GateTrip, d GateDecision) Stop {
 	reason := fmt.Sprintf(GateStopped+"%s (attempt %d) past its bound of %s: %s", trip.Activity, trip.Attempt, trip.Bound,
 		strings.ReplaceAll(d.Diagnosis, "\n", " "))
-	return Stop{Reason: reason, Kind: CaseGateStop,
+	return Stop{Reason: reason, Kind: casekinds.CaseGateStop,
 		Facts: map[string]any{"gate": trip.Activity, FactAttempt: int(trip.Attempt), FactBound: trip.Bound.String(), FactDiagnosis: strings.ReplaceAll(d.Diagnosis, "\n", " ")}}
 }
 
@@ -4334,11 +4335,11 @@ func (t *taskRun) reviewRefused() bool {
 
 // GateAsked are the typed facts of the gate supervisor's escalation d: its
 // recommendation and the answer it names, which the stop's case keeps.
-func GateAsked(d GateDecision) *AskFacts {
+func GateAsked(d GateDecision) *casekinds.AskFacts {
 	if d.Recommendation == "" && d.Answer == "" {
 		return nil
 	}
-	return &AskFacts{Recommendation: d.Recommendation, Answer: d.Answer}
+	return &casekinds.AskFacts{Recommendation: d.Recommendation, Answer: d.Answer}
 }
 
 // actOnGate takes the decision on the still running activity: stop with

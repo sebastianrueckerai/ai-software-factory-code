@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // MonthBook is what the month alarm reads and keeps.
@@ -242,7 +243,7 @@ func (a *MonthAlarm) file(ctx context.Context, v policy.Version, m factoryd.Mont
 // or a human resets a cap's count.
 type CapWaits struct {
 	Store interface {
-		OpenCasesOfKinds(ctx context.Context, kinds ...factoryd.CaseKind) ([]factoryd.Case, error)
+		OpenCasesOfKinds(ctx context.Context, kinds ...casekinds.CaseKind) ([]factoryd.Case, error)
 	}
 	// Signal delivers the policy_loaded signal to a task's workflow.
 	Signal func(ctx context.Context, taskID string) error

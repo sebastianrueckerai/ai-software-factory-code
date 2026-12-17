@@ -15,15 +15,20 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// factorydConstants reads the string constants of package factoryd from its
-// source: factoryd imports this package, so the test cannot import factoryd,
-// and a list kept here would miss the next kind. kinds picks those whose names
-// match pattern.
+// factorydConstants reads the string constants of the engine from the
+// source of its package and of the packages below it that hold its kinds
+// (internal/words, internal/kernel): the engine imports this package, so
+// the test cannot import it, and a list kept here would miss the next kind.
+// kinds picks those whose names match pattern.
 func factorydConstants(t *testing.T) (kinds func(pattern string) map[string]string) {
 	t.Helper()
-	paths, err := filepath.Glob("../factoryd/*.go")
-	if err != nil {
-		t.Fatal(err)
+	var paths []string
+	for _, dir := range []string{"../factoryd/*.go", "../words/*/*.go", "../kernel/*.go"} {
+		ps, err := filepath.Glob(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, ps...)
 	}
 	all := map[string]string{}
 	for _, path := range paths {

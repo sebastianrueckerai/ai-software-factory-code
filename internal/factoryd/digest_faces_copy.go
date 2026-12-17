@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -311,7 +312,7 @@ var effectFills = map[string]func(Facts) string{
 	},
 	ActClose: func(f Facts) string {
 		switch {
-		case f.Kind == CaseMonitorFlag && f.Final != "":
+		case f.Kind == casekinds.CaseMonitorFlag && f.Final != "":
 			return "Closes the card's issue."
 		case ChoiceKind(f.Case.Kind) && f.Waiters > 0:
 			// the card ends closed (humanEnd), so its dependents ask first
@@ -358,7 +359,7 @@ var effectFills = map[string]func(Facts) string{
 		return "Files one more card for the open promises, on the direct track's budget."
 	},
 	ActRunCriteria: func(f Facts) string {
-		if f.Kind == CaseMonitorFlag {
+		if f.Kind == casekinds.CaseMonitorFlag {
 			return "Runs the plan's tests on this card's pull request and records each result."
 		}
 		return ""
@@ -384,10 +385,10 @@ func waitEffect(f Facts) string {
 	} else if when != "" {
 		return "The card waits and goes on by itself when the limit resets on " + when + "."
 	}
-	if f.Kind == CaseMonitorFlag {
+	if f.Kind == casekinds.CaseMonitorFlag {
 		return "The notice stays on the card. Nothing else changes."
 	}
-	if p, _ := planOn(f); f.Case.Kind == CasePlanConfirmation && p.HoldoutsOpen > 0 {
+	if p, _ := planOn(f); f.Case.Kind == casekinds.CasePlanConfirmation && p.HoldoutsOpen > 0 {
 		return fmt.Sprintf("The plan's cards wait until its %s %s kept or dropped.", textutil.Plural(p.HoldoutsOpen, "extra promise", "extra promises"), isAre(p.HoldoutsOpen))
 	}
 	if p, ok := promiseOn(f); ok {
@@ -401,7 +402,7 @@ func waitEffect(f Facts) string {
 	case f.Settled:
 		return "The plan stays open until someone closes it."
 	}
-	if asked, err := time.Parse(time.RFC3339, factString(f.Case, "asked_at")); err == nil && f.Case.Kind == CaseAgentRequestInfo {
+	if asked, err := time.Parse(time.RFC3339, factString(f.Case, "asked_at")); err == nil && f.Case.Kind == casekinds.CaseAgentRequestInfo {
 		return "The card keeps waiting for the author's answer until " + f.say(asked.Add(infoWait), kernel.LayoutWords) +
 			", then its issue closes as not reproducible."
 	}
@@ -413,11 +414,11 @@ func waitEffect(f Facts) string {
 func capReset(f Facts) string {
 	var decision string
 	switch f.Kind {
-	case CaseDayCap:
+	case casekinds.CaseDayCap:
 		decision = policy.RefusedDayCap
-	case CaseMonthCap:
+	case casekinds.CaseMonthCap:
 		decision = policy.RefusedMonthCap
-	case CaseProjectCap:
+	case casekinds.CaseProjectCap:
 		decision = policy.RefusedProjectCap
 	default:
 		return ""
@@ -435,7 +436,7 @@ func capFrom(f Facts) time.Time {
 }
 
 // CaseFaces are the faces of every case kind.
-var CaseFaces = map[CaseKind]FaceSpec{}
+var CaseFaces = map[casekinds.CaseKind]FaceSpec{}
 
 // ApprovalFaces are the faces of every kind of approval request.
 var ApprovalFaces = map[string]FaceSpec{}
@@ -466,51 +467,51 @@ func init() {
 			return slices.Concat([]string{ActResume}, holding(f, ActHandover), []string{ActClose, ActNote})
 		}})
 	}
-	for kind, s := range map[CaseKind]FaceSpec{
-		CaseSessionCap:   limit,
-		CaseAgentTimeCap: limit,
-		CaseBudgetFloor:  work(FaceSpec{Ask: budgetFaceAsk, Why: budgetWhy, Answers: floorAnswers}),
-		CaseDayCap:       capFace("The factory's spending limit for today is reached. Wait for it to reset, or end the card?"),
-		CaseMonthCap:     capFace("The factory's spending limit for this month is reached. Wait for it to reset, or end the card?"),
-		CaseProjectCap:   capFace("This project's spending limit for the month is reached. Wait for it to reset, or end the card?"),
-		CaseCheckinHuman: work(FaceSpec{Ask: fixed("The session's check found a question only you can settle. How should the card go on?"),
+	for kind, s := range map[casekinds.CaseKind]FaceSpec{
+		casekinds.CaseSessionCap:   limit,
+		casekinds.CaseAgentTimeCap: limit,
+		casekinds.CaseBudgetFloor:  work(FaceSpec{Ask: budgetFaceAsk, Why: budgetWhy, Answers: floorAnswers}),
+		casekinds.CaseDayCap:       capFace("The factory's spending limit for today is reached. Wait for it to reset, or end the card?"),
+		casekinds.CaseMonthCap:     capFace("The factory's spending limit for this month is reached. Wait for it to reset, or end the card?"),
+		casekinds.CaseProjectCap:   capFace("This project's spending limit for the month is reached. Wait for it to reset, or end the card?"),
+		casekinds.CaseCheckinHuman: work(FaceSpec{Ask: fixed("The session's check found a question only you can settle. How should the card go on?"),
 			Why:     fixed("A check during the session found a question that only a human can settle."),
 			Story:   reasonStory("The check"),
 			Answers: keys(ActContinue, ActReplan, ActClose, ActNote)}),
-		CasePolicyClass: work(FaceSpec{Ask: fixed("The change touches files only a human may approve. How should the card go on?"),
+		casekinds.CasePolicyClass: work(FaceSpec{Ask: fixed("The change touches files only a human may approve. How should the card go on?"),
 			Why:     fixed("The factory's rules let only a human approve a change to these files."),
 			Story:   reasonStory("The check"),
 			Answers: keys(ActContinue, ActReplan, ActClose, ActNote)}),
-		CaseCheckinShare: work(FaceSpec{Ask: fixed("The last session spent more than its share of the card's money. Give the card more room, or end it?"),
+		casekinds.CaseCheckinShare: work(FaceSpec{Ask: fixed("The last session spent more than its share of the card's money. Give the card more room, or end it?"),
 			Why: fixed("A session may spend only a share of the card's money before a human looks."), Answers: keys(ActExtend, ActClose, ActNote)}),
-		CaseCheckinFailed: work(FaceSpec{Ask: fixed("The factory's own check of the session failed, not the work. Run one more session?"),
+		casekinds.CaseCheckinFailed: work(FaceSpec{Ask: fixed("The factory's own check of the session failed, not the work. Run one more session?"),
 			Why: fixed("The check that judges each session gave no answer, so the card stopped to be safe."), Answers: keys(ActResume, ActClose, ActNote)}),
-		CaseGateStop: work(FaceSpec{Ask: gateAsk, Why: gateWhy, Story: gateStory, Answers: gateAnswers, Suggest: gateSuggest}),
-		CaseFindingsRepeated: work(FaceSpec{Ask: fixed("The review keeps raising the same findings. How should the card go on?"),
+		casekinds.CaseGateStop: work(FaceSpec{Ask: gateAsk, Why: gateWhy, Story: gateStory, Answers: gateAnswers, Suggest: gateSuggest}),
+		casekinds.CaseFindingsRepeated: work(FaceSpec{Ask: fixed("The review keeps raising the same findings. How should the card go on?"),
 			Why:     fixed("The review raised the same findings after each of the last sessions, so the card stopped."),
 			Answers: keys(ActExtend, ActReverify+"/"+variantOverrule, ActSuccessor, ActClose)}),
-		CaseDependencyFailed: work(FaceSpec{Ask: depFailedAsk, Why: depWhy, Answers: depFailedAnswers}),
-		CaseDependencyClosed: work(FaceSpec{Ask: depClosedAsk,
+		casekinds.CaseDependencyFailed: work(FaceSpec{Ask: depFailedAsk, Why: depWhy, Answers: depFailedAnswers}),
+		casekinds.CaseDependencyClosed: work(FaceSpec{Ask: depClosedAsk,
 			Why: depWhy, Answers: func(f Facts) []string { return append(holding(f, ActRemoveDependency), ActReplan, ActClose) }}),
-		CaseWaitExpired: work(FaceSpec{Ask: fixed("The card's author has not answered its question. Go on without the answer, or end the card?"),
+		casekinds.CaseWaitExpired: work(FaceSpec{Ask: fixed("The card's author has not answered its question. Go on without the answer, or end the card?"),
 			Why: fixed("The card's question waited past its time limit without an answer."), Answers: keys(ActNote, ActResume, ActClose)}),
-		CasePodNeverStarted: modelStop("No machine could start the card's session.",
+		casekinds.CasePodNeverStarted: modelStop("No machine could start the card's session.",
 			"Several starts in a row waited for a machine with room, and no agent ran."),
-		CaseProviderRefused: modelStop("The model provider refused the card's last starts.",
+		casekinds.CaseProviderRefused: modelStop("The model provider refused the card's last starts.",
 			"The provider turned down the first call of several starts in a row."),
-		CasePlatformFault: modelStop("The platform ended the card's last sessions.",
+		casekinds.CasePlatformFault: modelStop("The platform ended the card's last sessions.",
 			"The machines the card ran on ended several sessions in a row, not the card's own work."),
-		CaseNoAnswer: modelStop("The model gave no answer to the card's last starts.",
+		casekinds.CaseNoAnswer: modelStop("The model gave no answer to the card's last starts.",
 			"Several starts in a row ended without an answer from the model."),
-		CaseContentFilter: modelStop("The provider's content filter refused the session.",
+		casekinds.CaseContentFilter: modelStop("The provider's content filter refused the session.",
 			"The factory does not send a refused request again by itself."),
-		CaseImageWait: work(FaceSpec{Ask: fixed("The card waits for another card to add a tool it needs. Let it wait, or end it?"),
+		casekinds.CaseImageWait: work(FaceSpec{Ask: fixed("The card waits for another card to add a tool it needs. Let it wait, or end it?"),
 			Why: fixed("The card needs a tool that another card is still installing for it."), Answers: keys(ActNote, ActClose)}),
-		CaseScreeningSuspect: work(FaceSpec{Ask: fixed("The screening found this issue unsafe for an agent. Let the agent work on it?"),
+		casekinds.CaseScreeningSuspect: work(FaceSpec{Ask: fixed("The screening found this issue unsafe for an agent. Let the agent work on it?"),
 			Why:     fixed("A check of new issues found something an agent should not do without a human."),
 			Story:   reasonStory("The screening"),
 			Answers: keys(ActContinue, ActClose)}),
-		CaseAgentEscalate: work(FaceSpec{Ask: uncheckedAsk(agentAsk("The agent asked a question it cannot answer alone. How should it go on?")),
+		casekinds.CaseAgentEscalate: work(FaceSpec{Ask: uncheckedAsk(agentAsk("The agent asked a question it cannot answer alone. How should it go on?")),
 			Why:   fixed("The agent stopped because it needs a decision only a human can make."),
 			Story: escalationStory,
 			Answers: func(f Facts) []string {
@@ -525,30 +526,30 @@ func init() {
 				a, _ := askedOf(f.Case)
 				return agentPick(f, a.Choice), "the agent", a.Recommendation
 			}}),
-		CaseAgentRequestInfo: work(FaceSpec{Ask: thinOr(thinFaceAsk, uncheckedAsk(agentAsk("The agent needs an answer to go on. What should it know?"))),
+		casekinds.CaseAgentRequestInfo: work(FaceSpec{Ask: thinOr(thinFaceAsk, uncheckedAsk(agentAsk("The agent needs an answer to go on. What should it know?"))),
 			Why: thinOr(thinFaceWhy, fixed("The agent cannot go on without this answer.")), Story: infoStory,
 			Answers: keys(ActContinue+"/"+variantOwnWords, ActNote, ActClose)}),
-		CasePlanQuestion:     planQuestionFace,
-		CasePlanConfirmation: planConfirmFace,
-		CaseMergeApproval:    mergeFace,
-		CasePlanCriteria:     criteriaFace,
-		CasePlanHeld:         heldPlanFace,
-		CaseHumanCard:        humanFace,
-		CaseFactoryMonthCap:  humanFace,
-		CaseProviderFreeze:   humanFace,
-		CasePlatformDeaths:   humanFace,
-		CaseProviderOutage:   humanFace,
-		CaseWakeReply:        humanFace,
-		CaseJudgmentBudget:   humanFace,
-		CaseRedMain:          humanFace,
-		CaseRollHeld:         humanFace,
-		CaseConfigRefused:    humanFace,
-		CaseOther: work(FaceSpec{Ask: unasked("This card waits for a human, but none of its questions is open. How should it go on?",
+		casekinds.CasePlanQuestion:     planQuestionFace,
+		casekinds.CasePlanConfirmation: planConfirmFace,
+		casekinds.CaseMergeApproval:    mergeFace,
+		casekinds.CasePlanCriteria:     criteriaFace,
+		casekinds.CasePlanHeld:         heldPlanFace,
+		casekinds.CaseHumanCard:        humanFace,
+		casekinds.CaseFactoryMonthCap:  humanFace,
+		casekinds.CaseProviderFreeze:   humanFace,
+		casekinds.CasePlatformDeaths:   humanFace,
+		casekinds.CaseProviderOutage:   humanFace,
+		casekinds.CaseWakeReply:        humanFace,
+		casekinds.CaseJudgmentBudget:   humanFace,
+		casekinds.CaseRedMain:          humanFace,
+		casekinds.CaseRollHeld:         humanFace,
+		casekinds.CaseConfigRefused:    humanFace,
+		casekinds.CaseOther: work(FaceSpec{Ask: unasked("This card waits for a human, but none of its questions is open. How should it go on?",
 			fixed("The card stopped on a problem it cannot fix by itself. How should it go on?")),
 			Why:     unasked("The factory found the card waiting with nothing asked.", stopWhy("The card stopped for a reason the factory has no rule for.")),
 			Story:   otherStory,
 			Answers: keys(ActResume, ActReplan, ActClose, ActNote)}),
-		CaseMonitorFlag: {Ask: fixed("The factory flagged something odd on this card. Is that fine?"),
+		casekinds.CaseMonitorFlag: {Ask: fixed("The factory flagged something odd on this card. Is that fine?"),
 			Why: fixed("The factory watches every card for signs that its work is stuck."), Answers: keys(ActSettle, ActNote)},
 	} {
 		CaseFaces[kind] = s
@@ -666,27 +667,27 @@ func stopSentence(f Facts) string {
 
 // stopSentences are the stop sentences of the kinds whose stop is not the
 // progress of the work.
-var stopSentences = map[CaseKind]func(Facts) string{
-	CaseAgentTimeCap:     timeCapLine,
-	CaseDayCap:           capLine("The factory's spending reached its limit%s for the day."),
-	CaseMonthCap:         capLine("The factory's spending reached its limit%s for the month."),
-	CaseProjectCap:       capLine("This project's spending reached its limit%s for the month."),
-	CaseCheckinHuman:     fixed("The check of the last session handed the card to a human."),
-	CasePolicyClass:      fixed("The check of the last session found a change only a human may approve."),
-	CaseOther:            unasked("The factory found no question of the card to ask again.", fixed("Its last session stopped on a problem that no rule of the factory covers.")),
-	CaseCheckinShare:     shareLine,
-	CaseCheckinFailed:    checkFailedLine,
-	CaseGateStop:         gateLine,
-	CaseDependencyClosed: depLine,
-	CaseDependencyFailed: depLine,
-	CasePodNeverStarted:  inARow,
-	CaseProviderRefused:  inARow,
-	CasePlatformFault:    platformLine,
-	CaseNoAnswer:         inARow,
-	CaseContentFilter:    fixed("The provider's content filter refused the request of the last session."),
-	CaseImageWait:        imageWaitLine,
-	CaseScreeningSuspect: fixed("The screening stopped the new issue before an agent read it."),
-	CaseAgentRequestInfo: fixed("The agent asked the issue's author for an answer."),
+var stopSentences = map[casekinds.CaseKind]func(Facts) string{
+	casekinds.CaseAgentTimeCap:     timeCapLine,
+	casekinds.CaseDayCap:           capLine("The factory's spending reached its limit%s for the day."),
+	casekinds.CaseMonthCap:         capLine("The factory's spending reached its limit%s for the month."),
+	casekinds.CaseProjectCap:       capLine("This project's spending reached its limit%s for the month."),
+	casekinds.CaseCheckinHuman:     fixed("The check of the last session handed the card to a human."),
+	casekinds.CasePolicyClass:      fixed("The check of the last session found a change only a human may approve."),
+	casekinds.CaseOther:            unasked("The factory found no question of the card to ask again.", fixed("Its last session stopped on a problem that no rule of the factory covers.")),
+	casekinds.CaseCheckinShare:     shareLine,
+	casekinds.CaseCheckinFailed:    checkFailedLine,
+	casekinds.CaseGateStop:         gateLine,
+	casekinds.CaseDependencyClosed: depLine,
+	casekinds.CaseDependencyFailed: depLine,
+	casekinds.CasePodNeverStarted:  inARow,
+	casekinds.CaseProviderRefused:  inARow,
+	casekinds.CasePlatformFault:    platformLine,
+	casekinds.CaseNoAnswer:         inARow,
+	casekinds.CaseContentFilter:    fixed("The provider's content filter refused the request of the last session."),
+	casekinds.CaseImageWait:        imageWaitLine,
+	casekinds.CaseScreeningSuspect: fixed("The screening stopped the new issue before an agent read it."),
+	casekinds.CaseAgentRequestInfo: fixed("The agent asked the issue's author for an answer."),
 }
 
 // timeCapLine names the agent time the card's sessions used of what it was
@@ -708,7 +709,7 @@ func timeCapLine(f Facts) string {
 // where the policy sets one.
 func capLine(words string) func(Facts) string {
 	return func(f Facts) string {
-		amount := map[CaseKind]float64{CaseDayCap: f.DayCapEUR, CaseMonthCap: f.MonthCapEUR, CaseProjectCap: f.ProjectCapEUR}[f.Kind]
+		amount := map[casekinds.CaseKind]float64{casekinds.CaseDayCap: f.DayCapEUR, casekinds.CaseMonthCap: f.MonthCapEUR, casekinds.CaseProjectCap: f.ProjectCapEUR}[f.Kind]
 		if amount <= 0 {
 			return fmt.Sprintf(words, "")
 		}
@@ -867,9 +868,9 @@ var ordinals = []string{"first", "second", "third", "fourth", "fifth"}
 // depLine names how the card the card waits for ended; the reference
 // names its work.
 func depLine(f Facts) string {
-	kind := CaseDependencyClosed
-	if f.Kind == CaseDependencyFailed {
-		kind = CaseDependencyFailed
+	kind := casekinds.CaseDependencyClosed
+	if f.Kind == casekinds.CaseDependencyFailed {
+		kind = casekinds.CaseDependencyFailed
 	}
 	d := tripDep(kind, f.CaseFacts)
 	if d == nil || d.Issue == 0 {
@@ -925,7 +926,7 @@ func spentLine(f Facts) string {
 		return "No session has run on this card."
 	case f.Attempts == 0:
 		return fmt.Sprintf("No session has run on its %s EUR budget yet.", textutil.EUR(f.BudgetEUR))
-	case f.Kind == CaseSessionCap:
+	case f.Kind == casekinds.CaseSessionCap:
 		return fmt.Sprintf("It spent %s of %s EUR in all %s it was given.", textutil.EUR(f.SpentEUR), textutil.EUR(f.BudgetEUR), textutil.Plural(f.Attempts, "session", "sessions"))
 	}
 	return fmt.Sprintf("It spent %s of %s EUR in %s.", textutil.EUR(f.SpentEUR), textutil.EUR(f.BudgetEUR), textutil.Plural(f.Attempts, "session", "sessions"))
@@ -982,7 +983,7 @@ func leftLine(f Facts) string {
 	case f.Checks == "green":
 		out = "No finding is open, and the checks are green."
 	}
-	if f.Kind == CaseBudgetFloor && f.BranchRead && f.BranchHead == "" && f.Attempts > 0 {
+	if f.Kind == casekinds.CaseBudgetFloor && f.BranchRead && f.BranchHead == "" && f.Attempts > 0 {
 		out = lostWorkLine
 	}
 	if f.MergeConflict != "" {
@@ -993,7 +994,7 @@ func leftLine(f Facts) string {
 	// sessions, when they cost more than an opening
 	switch est, s := SessionEstimate(f.CaseFacts), f.LastSession; {
 	case s == nil || s.CostEUR < 0.005:
-	case f.Kind != CaseBudgetFloor:
+	case f.Kind != casekinds.CaseBudgetFloor:
 		out = strings.TrimSpace(out + fmt.Sprintf(" One more session costs about %s EUR.", textutil.EUR(s.CostEUR)))
 	case est.FromSessions > 0 && est.EUR > f.FloorEUR:
 		out = strings.TrimSpace(out + fmt.Sprintf(" A session's worth costs about %s EUR, from its %s so far.", textutil.EUR(est.EUR), textutil.Plural(est.FromSessions, "session", "sessions")))
@@ -1046,7 +1047,7 @@ func openWord(f CaseFacts) string { return findingWord(openIDs(f), f.ReviewFindi
 
 func limitAsk(f Facts) string {
 	what := fmt.Sprintf("all %s", textutil.Plural(f.SessionCap, "session", "sessions"))
-	if f.Kind == CaseAgentTimeCap {
+	if f.Kind == casekinds.CaseAgentTimeCap {
 		what = "its agent time of " + MinutesWord(time.Duration(f.AgentTimeCapS)*time.Second)
 	}
 	if n := openFindings(f.CaseFacts); n > 0 {
@@ -1056,7 +1057,7 @@ func limitAsk(f Facts) string {
 }
 
 func limitWhy(f Facts) string {
-	if f.Kind == CaseAgentTimeCap {
+	if f.Kind == casekinds.CaseAgentTimeCap {
 		return "A card runs only for the agent time it was given, and this one has used it."
 	}
 	return fmt.Sprintf("A card runs only the sessions it was given, and this one has used all %d.", f.SessionCap)
@@ -1099,9 +1100,9 @@ func budgetWhy(f Facts) string {
 func capWhy(f Facts) string {
 	count, turn := "today's count", ""
 	switch f.Kind {
-	case CaseMonthCap:
+	case casekinds.CaseMonthCap:
 		count, turn = "the month's count", "when the month turns"
-	case CaseProjectCap:
+	case casekinds.CaseProjectCap:
 		count, turn = "the project's month count", "when the month turns"
 	default:
 		turn = "at " + f.say(CapTurn(policy.RefusedDayCap, capFrom(f)), kernel.LayoutClock)
@@ -1322,7 +1323,7 @@ func gateSuggest(f Facts) (key, by, grounds string) {
 // failedDep is the failed dependency with no replacement the card waits
 // for, nil for none.
 func failedDep(f CaseFacts) *DepFact {
-	return tripDep(CaseDependencyFailed, f)
+	return tripDep(casekinds.CaseDependencyFailed, f)
 }
 
 // planWait says the case is a plan's wait on its failed card.
@@ -1356,9 +1357,9 @@ func depFailedAnswers(f Facts) []string {
 }
 
 func depWhy(f Facts) string {
-	kind := CaseDependencyClosed
-	if f.Kind == CaseDependencyFailed {
-		kind = CaseDependencyFailed
+	kind := casekinds.CaseDependencyClosed
+	if f.Kind == casekinds.CaseDependencyFailed {
+		kind = casekinds.CaseDependencyFailed
 	}
 	d := tripDep(kind, f.CaseFacts)
 	switch {
@@ -1404,7 +1405,7 @@ func agentAsk(fallback string) func(Facts) string {
 func agentParts(f Facts) (before, ask string) {
 	q := textutil.Capitalize(agentQuestion(f))
 	a, typed := askedOf(f.Case)
-	if typed && q != "" && !a.unchecked("question") && readsAsAsk(q) {
+	if typed && q != "" && !a.PassedUnchecked("question") && readsAsAsk(q) {
 		return "", q
 	}
 	return q, ""
@@ -1415,7 +1416,7 @@ func agentParts(f Facts) (before, ask string) {
 func uncheckedAsk(ask func(Facts) string) func(Facts) string {
 	return func(f Facts) string {
 		q := ask(f)
-		if a, _ := askedOf(f.Case); q != "" && a.unchecked("question") {
+		if a, _ := askedOf(f.Case); q != "" && a.PassedUnchecked("question") {
 			if _, own := agentParts(f); own != "" {
 				return "The agent's question, unchecked: " + q
 			}
@@ -1427,7 +1428,7 @@ func uncheckedAsk(ask func(Facts) string) func(Facts) string {
 // asksLead is lead for the agent's question, marked when the door passed
 // the question unchecked.
 func asksLead(f Facts, lead string) string {
-	if a, _ := askedOf(f.Case); a.unchecked("question") {
+	if a, _ := askedOf(f.Case); a.PassedUnchecked("question") {
 		return strings.TrimSuffix(lead, ": ") + ", unchecked: "
 	}
 	return lead
@@ -1468,13 +1469,13 @@ func infoStory(f Facts) Story {
 	if words := writerWords(a.Tried); words != "" {
 		s.View = "The agent's view: " + words
 	}
-	s.Reason = reasonLine("The agent", a.Needs, a.unchecked("needs"))
+	s.Reason = reasonLine("The agent", a.Needs, a.PassedUnchecked("needs"))
 	return s
 }
 
 // asks opens the story line that quotes the agent's question of kind.
-func asks(kind CaseKind) string {
-	if kind == CaseAgentRequestInfo {
+func asks(kind casekinds.CaseKind) string {
+	if kind == casekinds.CaseAgentRequestInfo {
 		return agentAsksAuthor
 	}
 	return AgentAsks

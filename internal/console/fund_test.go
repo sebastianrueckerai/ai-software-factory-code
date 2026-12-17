@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // Roadmap 210: a card that outlives its budget has a human's path: an
@@ -23,7 +24,7 @@ func cappedCard(r *rig, t *testing.T) {
 	t.Helper()
 	r.replaceCards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?", BudgetEUR: 2, ModelAlias: "factory/small"},
-		Escalation: budgetRefusal, AskKind: factoryd.CaseBudgetFloor})
+		Escalation: budgetRefusal, AskKind: casekinds.CaseBudgetFloor})
 }
 
 // A card whose remaining budget cannot fund a session's opening calls offers "Give more room"
@@ -33,7 +34,7 @@ func TestTheMoneyStopOpensGiveMoreRoom(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	cappedCard(r, t)
-	seated := seatAsk(t, r, "t-e", factoryd.CaseBudgetFloor, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts, f.LeftEUR = 1, 0.2 }))
+	seated := seatAsk(t, r, "t-e", casekinds.CaseBudgetFloor, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts, f.LeftEUR = 1, 0.2 }))
 	room := answerForm(t, drawer(t, r, ck, "t-e", "overview"), factoryd.ActExtend)
 	if room.Action != "/tasks/t-e/resolve" || room.Label != "Give more room" || room.Values.Get("extend.sessions") != "1" || room.Values.Get("extend.money") != "yes" {
 		t.Fatalf("the card's room is %+v, want Give more room at 1 session's worth with its money on the case's resolve", room)

@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // openedView is the opened card (C46), the drawer's first tab: the head,
@@ -304,7 +305,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		// a monitor's flag sits beside the card's run, so the card's own
 		// actions stand beside its answers; a helper's page ends its step,
 		// so of the card's own actions only its end stands beside it
-		onCase = row.Case.Kind != factoryd.CaseMonitorFlag || row.Owner != nil
+		onCase = row.Case.Kind != casekinds.CaseMonitorFlag || row.Owner != nil
 		helperPage = row.Owner != nil
 		late := func(a factoryd.Answer) answerView {
 			return c.answerOf(ctx, v, k, k.ID, a.Key(), a, f, func(a factoryd.Answer, key string) (*pressForm, func(string) string) {
@@ -754,7 +755,7 @@ func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string)
 		return p, named("note")
 	}
 	switch {
-	case row.Plan != nil && a.Action == factoryd.AnswerRevisePlan && row.Case.Kind == factoryd.CasePlanQuestion:
+	case row.Plan != nil && a.Action == factoryd.AnswerRevisePlan && row.Case.Kind == casekinds.CasePlanQuestion:
 		// a question's page sends the whole plan back with the human's words
 		p.Post = "/tasks/" + k.ID + "/plan/changes"
 		return p, named("text")

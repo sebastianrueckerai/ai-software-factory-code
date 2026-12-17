@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // planWorld is the world with project linkshort at autonomy (a project at
@@ -17,7 +18,7 @@ import (
 // revision that takes off the cards of takeOff off main, and the plan's
 // confirmation case at the human, which the check-in handed up (its one
 // step).
-func planWorld(t *testing.T, autonomy string, takeOff []string, kind factoryd.CaseKind) (*world, factoryd.Case) {
+func planWorld(t *testing.T, autonomy string, takeOff []string, kind casekinds.CaseKind) (*world, factoryd.Case) {
 	t.Helper()
 	ctx := context.Background()
 	w := newWorld(t)
@@ -88,7 +89,7 @@ func TestPlanAnswerRefusal(t *testing.T) {
 // auto, recording nothing and leaving the case at the human.
 func TestActRefusesAPlanConfirmationThatTakesWorkOffMain(t *testing.T) {
 	ctx := context.Background()
-	w, k := planWorld(t, policy.AutonomyFullAuto, []string{"api"}, factoryd.CasePlanConfirmation)
+	w, k := planWorld(t, policy.AutonomyFullAuto, []string{"api"}, casekinds.CasePlanConfirmation)
 	before, _ := w.pg.CaseSteps(ctx, k.ID)
 	_, err := w.runner.Act(ctx, factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
 		Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "x"}})

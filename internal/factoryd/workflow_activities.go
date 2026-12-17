@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // HeartbeatEvery is how often a long activity reports progress and the
@@ -614,9 +615,9 @@ func (f Funding) Budget() bool { return f.Why != "" && f.Decision == "" && !f.Un
 // unread floor as its fact (floor_unread).
 func (f Funding) Stop() Stop {
 	if f.Budget() {
-		return Stop{Reason: f.Why, Kind: CaseBudgetFloor}
+		return Stop{Reason: f.Why, Kind: casekinds.CaseBudgetFloor}
 	}
-	return Stop{Reason: f.Why, Kind: CaseOther, Facts: map[string]any{FactFloorUnread: true}}
+	return Stop{Reason: f.Why, Kind: casekinds.CaseOther, Facts: map[string]any{casekinds.FactFloorUnread: true}}
 }
 
 // openingRefused is the start failure of a fresh session the task's own
@@ -1740,7 +1741,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		}
 		switch {
 		case out.trip.Kind == TripAgentInfoRequest:
-			res.Outcome, res.Reason, res.Asked, res.Kind = OutcomeNeedsInfo, d.Reason, d.Asked, CaseAgentRequestInfo
+			res.Outcome, res.Reason, res.Asked, res.Kind = OutcomeNeedsInfo, d.Reason, d.Asked, casekinds.CaseAgentRequestInfo
 		case out.trip.Kind == TripAgentToolRequest:
 			res.Outcome, res.Reason, res.Tool, res.Need, res.Commit = OutcomeMissingTool, d.Reason, d.Tool, d.Need, cmp.Or(out.commit, out.wip)
 		case d.Action == ActionRedirect:
@@ -1754,9 +1755,9 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		case d.Action == ActionHold:
 			res.Outcome, res.Reason, res.Commit = OutcomeHeld, d.Reason, cmp.Or(out.commit, out.wip)
 		default:
-			res.Outcome, res.Choices, res.Asked, res.Kind = OutcomeEscalate, d.Choices, d.Asked, CaseOther
+			res.Outcome, res.Choices, res.Asked, res.Kind = OutcomeEscalate, d.Choices, d.Asked, casekinds.CaseOther
 			if out.trip.Kind == TripAgentEscalation {
-				res.Kind = CaseAgentEscalate
+				res.Kind = casekinds.CaseAgentEscalate
 			}
 			res.Reason = fmt.Sprintf("%s\n\nDetector: %s (%s)\nProgress: %s", d.Reason, out.trip.Kind, out.trip.Detail, out.digest)
 		}
@@ -1765,7 +1766,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		res.Summary = out.result.Summary
 		if !out.result.Success && contentFiltered(res.Summary) {
 			// the same brief is refused the same way: only a human helps
-			res.Outcome, res.Kind = OutcomeEscalate, CaseContentFilter
+			res.Outcome, res.Kind = OutcomeEscalate, casekinds.CaseContentFilter
 			res.Reason = ContentFilterReason(res.Summary)
 			return res
 		}
@@ -1891,7 +1892,7 @@ func (r *flow) lastToolRefusal(ctx context.Context, taskID string) (tool, refusa
 // board. It returns the comment's id: only later comments answer it. A
 // retry of the activity finds its own anchor by its mark and posts
 // nothing again.
-func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *AskFacts) (int64, error) {
+func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *casekinds.AskFacts) (int64, error) {
 	lock := r.requestLock(taskID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -2639,7 +2640,7 @@ func stageMemoryOf(tl []byte, st *RunState) {
 
 // waitsOnScreening: the task's last ask is its screening's suspect verdict.
 func waitsOnScreening(asks []AskAnchor) bool {
-	return len(asks) > 0 && asks[len(asks)-1].Stop.Kind == CaseScreeningSuspect
+	return len(asks) > 0 && asks[len(asks)-1].Stop.Kind == casekinds.CaseScreeningSuspect
 }
 
 // screeningAnswered: a person answered the task's last ask: a trusted

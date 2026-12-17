@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 const (
@@ -43,8 +44,8 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 			"verdicts": map[string]factoryd.CheckVerdict{boardFindingA: {State: factoryd.CheckConfirmed}},
 			"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.CheckHandover}})
 	}
-	floor := g.caseRow(factoryd.Case{TaskID: "t1410", Kind: factoryd.CaseBudgetFloor, StateKey: "k-floor", Status: factoryd.CaseAtHuman,
-		Money: &factoryd.CaseMoney{Kind: string(factoryd.CaseBudgetFloor), BudgetEUR: 5, SpentEUR: 4.9}})
+	floor := g.caseRow(factoryd.Case{TaskID: "t1410", Kind: casekinds.CaseBudgetFloor, StateKey: "k-floor", Status: factoryd.CaseAtHuman,
+		Money: &factoryd.CaseMoney{Kind: string(casekinds.CaseBudgetFloor), BudgetEUR: 5, SpentEUR: 4.9}})
 	g.caseStep(factoryd.CaseStep{CaseID: floor, Rung: 2, Outcome: factoryd.StepHandedUp})
 
 	g.boardCard("t1452", 1452, "waiting-deps", "", 11, func(t *kernel.Task) { boardChild("k1452")(t) })

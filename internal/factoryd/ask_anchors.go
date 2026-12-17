@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // AskAnchor is one face of an ask case, a comment on the card's issue that
@@ -27,7 +28,7 @@ type AskAnchor struct {
 	Withdrawn int64
 	// Facts are the typed facts of the case's question, nil for a case
 	// stored without them.
-	Facts *AskFacts
+	Facts *casekinds.AskFacts
 	Stop  Stop // the stop the case's face asked, as the case names it (StopOfCase)
 }
 

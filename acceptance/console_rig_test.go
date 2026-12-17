@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 const accProjectName = "ai-software-factory-" + "code"
@@ -200,7 +201,7 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 		if k, ok, err := tasks.Task(ctx, taskID); err != nil || !ok || k.Status != "waiting-human" {
 			return nil, err
 		}
-		return []factoryd.Case{{ID: 1, TaskID: taskID, Kind: factoryd.CaseOther, Status: factoryd.CaseAtHuman}}, nil
+		return []factoryd.Case{{ID: 1, TaskID: taskID, Kind: casekinds.CaseOther, Status: factoryd.CaseAtHuman}}, nil
 	}
 	cfg.OpenCasesOf = ownCases
 	// the desk holds every card's cases as OpenCasesOf reads them — a

@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // capCards stores cards with their cases: a month wait on rung 0 (m1), a day wait on rung 1 (d1), an
@@ -27,7 +28,7 @@ func capCards(t *testing.T, s *factoryd.PGStore) {
 		"l1": "waiting-human", "w1": "running", "b1": "waiting-human", "x1": "done"} {
 		create(t, s, kernel.Task{ID: id, Status: status, Track: "direct"})
 	}
-	open := func(id string, kind factoryd.CaseKind, key string) int64 {
+	open := func(id string, kind casekinds.CaseKind, key string) int64 {
 		c, opened, err := s.OpenCase(ctx, factoryd.Case{TaskID: id, Kind: kind, StateKey: key, Problem: "p"})
 		if err != nil || !opened {
 			t.Fatalf("OpenCase %s %s = %v, %v", id, kind, opened, err)
@@ -45,16 +46,16 @@ func capCards(t *testing.T, s *factoryd.PGStore) {
 		_, err := s.StartRungStep(ctx, factoryd.CaseStep{CaseID: id, Rung: rung, Actor: kernel.FactoryDecider, DueAt: &due})
 		must(err)
 	}
-	open("m1", factoryd.CaseMonthCap, "k")
-	rung(open("d1", factoryd.CaseDayCap, "k"), 1)
-	open("a1", factoryd.CaseAgentEscalate, "k")
-	rung(open("r1", factoryd.CaseMonthCap, "k"), 2)
-	l := open("l1", factoryd.CaseMonthCap, "k")
+	open("m1", casekinds.CaseMonthCap, "k")
+	rung(open("d1", casekinds.CaseDayCap, "k"), 1)
+	open("a1", casekinds.CaseAgentEscalate, "k")
+	rung(open("r1", casekinds.CaseMonthCap, "k"), 2)
+	l := open("l1", casekinds.CaseMonthCap, "k")
 	must(s.ResolveCase(ctx, l, factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: factoryd.ActContinue}, nil, nil, nil))
-	must(s.WithdrawCase(ctx, open("w1", factoryd.CaseMonthCap, "k"), "the wait ended on its own: the cap no longer binds a session"))
-	open("b1", factoryd.CaseProjectCap, "k")
-	open("b1", factoryd.CaseMonthCap, "k2")
-	open("x1", factoryd.CaseMonthCap, "k")
+	must(s.WithdrawCase(ctx, open("w1", casekinds.CaseMonthCap, "k"), "the wait ended on its own: the cap no longer binds a session"))
+	open("b1", casekinds.CaseProjectCap, "k")
+	open("b1", casekinds.CaseMonthCap, "k2")
+	open("x1", casekinds.CaseMonthCap, "k")
 }
 
 // A wake signals every card a live cap wait holds, whatever rung holds it, oldest case first

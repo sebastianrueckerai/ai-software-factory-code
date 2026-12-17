@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // ChatMessage is one row of a member's conversation with the project
@@ -1329,7 +1330,7 @@ func (s *Store) AttachAnalysis(ctx context.Context, taskID, found, recommendatio
 	revision := func(e *kernel.Event) int { n, _ := factoryd.ToInt(e.Detail["revision"]); return n }
 	for i := range events { // newest first
 		e := &events[i]
-		if e.Kind != kernel.EventQuestionAsked || e.Detail["case_kind"] == string(factoryd.CaseMonitorFlag) {
+		if e.Kind != kernel.EventQuestionAsked || e.Detail["case_kind"] == string(casekinds.CaseMonitorFlag) {
 			// a monitor's ask sits beside the card's own and is answered
 			// by its case's number: the analysis is the card's own ask's
 			continue

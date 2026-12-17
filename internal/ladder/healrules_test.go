@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 var issueNo atomic.Int64
@@ -65,7 +66,7 @@ func (w *world) wantState(c factoryd.Case, status, reason string) {
 func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 	w := newWorld(t)
 	w.card("t-run", "waiting-human")
-	faced := w.humanCase("t-run", factoryd.CaseSessionCap, askedCap)
+	faced := w.humanCase("t-run", casekinds.CaseSessionCap, askedCap)
 	w.exec(`UPDATE cases SET status = 'at_human' WHERE id = $1`, faced.ID)
 	w.record("t-run", kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
 		"case_id": faced.ID, "ask": askedCap, "comment": int64(27001)})
@@ -76,9 +77,9 @@ func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 		"approval": mergeID, "kind": factoryd.ApprovalMerge, "pr": int64(1479)})
 
 	w.card("t-trip", "running")
-	trip := w.openCase(factoryd.CaseSessionCap, "t-trip", askedCap)
+	trip := w.openCase(casekinds.CaseSessionCap, "t-trip", askedCap)
 	w.card("t-prov", "in-review")
-	prov := w.openCase(factoryd.CaseSessionCap, "t-prov", askedCap)
+	prov := w.openCase(casekinds.CaseSessionCap, "t-prov", askedCap)
 	w.exec(`UPDATE cases SET opened_at = now() - interval '11 minutes' WHERE id = ANY($1)`, []int64{prov.ID})
 	step, err := w.pg.AppendCaseStep(t.Context(), factoryd.CaseStep{CaseID: prov.ID, Rung: 2, Actor: "factory-chat"})
 	if err != nil {
@@ -88,7 +89,7 @@ func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.card("t-hold", "running")
-	held := w.openCase(factoryd.CaseSessionCap, "t-hold", askedCap)
+	held := w.openCase(casekinds.CaseSessionCap, "t-hold", askedCap)
 	w.exec(`UPDATE cases SET opened_at = now() - interval '36 minutes' WHERE id = $1`, held.ID)
 	wake := time.Now().Add(24 * time.Minute)
 	if err := w.pg.SetCaseWake(t.Context(), held.ID, 1, nil, &wake); err != nil {
@@ -107,7 +108,7 @@ func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 	if withdrawn != 1 {
 		t.Fatalf("question_withdrawn rows naming the faced case = %d, want 1", withdrawn)
 	}
-	if live := w.openCases("t-run"); len(live) != 2 || live[0].Kind != factoryd.CasePlanQuestion || live[1].Kind != factoryd.CaseMergeApproval {
+	if live := w.openCases("t-run"); len(live) != 2 || live[0].Kind != casekinds.CasePlanQuestion || live[1].Kind != casekinds.CaseMergeApproval {
 		t.Fatalf("live cases = %+v, want the plan question and the merge", live)
 	}
 	w.wantState(trip, factoryd.CaseOpen, "")

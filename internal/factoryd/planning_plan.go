@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -323,7 +324,7 @@ type PlanResult struct {
 	Gate     bool `json:",omitempty"`
 	Escalate string
 	// EscalateKind is the kind of the case Escalate opens.
-	EscalateKind CaseKind `json:",omitempty"`
+	EscalateKind casekinds.CaseKind `json:",omitempty"`
 	// Refused: the provider refused the session's first call (Status 0:
 	// it did not).
 	Refused ProviderWait
@@ -2598,7 +2599,7 @@ func (t *taskRun) plannerTimeCard(u kernel.TaskUsage) Stop {
 		what = fmt.Sprintf(" without filing a plan, and its %g-minute cap is too short for an automatic second session", t.cfg.WallClockCap.Minutes())
 	}
 	return Stop{Reason: PlannerOutOfTime + what + ": more room starts one more planner session, with the answer among its findings, a note alone starts none, and a close ends the card",
-		Kind: CaseAgentTimeCap}
+		Kind: casekinds.CaseAgentTimeCap}
 }
 
 // ConfirmedByAnswers tells whether a revision asks questions and every
@@ -3052,7 +3053,7 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 	}
 	if end.escalate != "" {
 		r.record(ctx, t.ID, "plan_escalated", map[string]any{"reason": end.escalate})
-		return PlanResult{Escalate: end.escalate, EscalateKind: CaseOther}, false, nil
+		return PlanResult{Escalate: end.escalate, EscalateKind: casekinds.CaseOther}, false, nil
 	}
 	if final {
 		if res, ok := r.takeFiled(t.ID); ok {
@@ -3145,8 +3146,8 @@ func draftFindingKey(f string) string {
 // filing left, for a stop of the agent time cap's kind on a plan card:
 // empty for any other kind or with no draft. It is a fact of the ask's case
 // and a line of its face, never part of the reason that keys the case.
-func (r *planning) planDraftNote(ctx context.Context, taskID string, kind CaseKind) (string, error) {
-	if kind != CaseAgentTimeCap {
+func (r *planning) planDraftNote(ctx context.Context, taskID string, kind casekinds.CaseKind) (string, error) {
+	if kind != casekinds.CaseAgentTimeCap {
 		return "", nil
 	}
 	d, ok, err := r.store.PlanDraft(ctx, taskID)

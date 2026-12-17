@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The dependency wait (stage11-design.md section 1.5): a card of a process
@@ -348,7 +349,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (DepState, e
 // DepEndedReason is the card's question when dependency d ended closed.
 func DepEndedReason(d Dependency) Stop {
 	return Stop{Reason: fmt.Sprintf("dependency #%d (%s) ended %s: close this card, or answer to start it anyway", d.Issue, d.Key, d.Status),
-		Kind: CaseDependencyClosed}
+		Kind: casekinds.CaseDependencyClosed}
 }
 
 // depFailed opens the question of a card whose dependency failed with no
@@ -363,7 +364,7 @@ const (
 // retry replaced it.
 func DepFailedReason(d Dependency) Stop {
 	return Stop{Reason: fmt.Sprintf(depFailed+"%s, card %s, ended %s with no replacement. Retry it, close this card, or answer to start it anyway.", depName(d), d.TaskID, d.Status),
-		Kind: CaseDependencyFailed}
+		Kind: casekinds.CaseDependencyFailed}
 }
 
 // planCardFailedReason is a plan's question when its card k failed and the

@@ -39,6 +39,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // labPull is the factory pull request of the lab's and the gallery's
@@ -531,7 +532,7 @@ func (s labScene) mergeFaceRow(n int64, facts map[string]any) map[string]any {
 	}
 	t := s.tasks[i].Task
 	same := func(s string) string { return s }
-	c := factoryd.Case{TaskID: t.ID, Repository: t.Repository, Kind: factoryd.CaseMergeApproval, Status: factoryd.CaseAtHuman, Facts: facts}
+	c := factoryd.Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CaseMergeApproval, Status: factoryd.CaseAtHuman, Facts: facts}
 	face := factoryd.FaceRow(c, t, factoryd.FactsOf(c), "", nil, same, same)
 	ask, _ := face["ask"].(string)
 	b, err := json.Marshal(factoryd.AskRow(c, t, "", ask, 0, face, nil, nil, same))
@@ -1911,21 +1912,21 @@ func casesScene(now time.Time) labScene {
 				{Value: "fund", Label: "Fund the card"}, {Value: "park", Label: "Park it"}, {Value: "close", Label: "Close the card"}}}
 		}
 	}
-	at := func(id int64, task string, kind factoryd.CaseKind, d time.Duration, problem string) factoryd.Case {
+	at := func(id int64, task string, kind casekinds.CaseKind, d time.Duration, problem string) factoryd.Case {
 		return factoryd.Case{ID: id, TaskID: task, Repository: "sf/code", Kind: kind, Status: factoryd.CaseAtHuman, Problem: problem, OpenedAt: ago(d), CommentID: 1000 + id}
 	}
-	capCase := at(105, labID(610), factoryd.CaseSessionCap, 12*time.Minute, "#610 used its 3 sessions, and 2 findings are still open.")
+	capCase := at(105, labID(610), casekinds.CaseSessionCap, 12*time.Minute, "#610 used its 3 sessions, and 2 findings are still open.")
 	capCase.Money = &factoryd.CaseMoney{Kind: "session_cap", BudgetEUR: 2, SpentEUR: 1.48, Buys: "one more session"}
 	capCase.Facts = map[string]any{"spent_eur": 1.48, "budget_eur": 2.0, "attempts": 3, "month_left_eur": 40.0}
 	s.cases = map[string][]factoryd.Case{
 		labID(603): {
-			at(101, labID(603), factoryd.CaseAgentEscalate, 95*time.Minute, "Which store keeps the nightly board snapshots?"),
-			at(102, labID(603), factoryd.CaseSessionCap, 70*time.Minute, "#603 used its 3 sessions."),
-			at(103, labID(603), factoryd.CaseGateStop, 40*time.Minute, "The checks wait stopped on a pending run."),
-			at(104, labID(603), factoryd.CaseBudgetFloor, 28*time.Minute, "The card's budget cannot fund the next session."),
+			at(101, labID(603), casekinds.CaseAgentEscalate, 95*time.Minute, "Which store keeps the nightly board snapshots?"),
+			at(102, labID(603), casekinds.CaseSessionCap, 70*time.Minute, "#603 used its 3 sessions."),
+			at(103, labID(603), casekinds.CaseGateStop, 40*time.Minute, "The checks wait stopped on a pending run."),
+			at(104, labID(603), casekinds.CaseBudgetFloor, 28*time.Minute, "The card's budget cannot fund the next session."),
 		},
 		labID(610): {capCase},
-		labID(611): {at(106, labID(611), factoryd.CaseMonthCap, 40*time.Minute, "The factory's month cap is reached.")},
+		labID(611): {at(106, labID(611), casekinds.CaseMonthCap, 40*time.Minute, "The factory's month cap is reached.")},
 	}
 	s.steps = map[int64][]factoryd.CaseStep{
 		105: {
@@ -2082,11 +2083,11 @@ func roomMoneyScene(now time.Time) labScene {
 		"Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots.", 4.30)
 	s.tasks = append([]factoryd.BoardTask{{Task: k, Escalation: "the card's budget cannot fund the next session", EscalatedAt: now.Add(-9 * time.Minute), QuestionComment: 1141}}, s.tasks...)
 	f := labRoomFacts(s, k, 5, 72)
-	f.Kind = factoryd.CaseBudgetFloor
+	f.Kind = casekinds.CaseBudgetFloor
 	b, _ := json.Marshal(f)
 	var facts map[string]any
 	_ = json.Unmarshal(b, &facts)
-	s.cases = map[string][]factoryd.Case{k.ID: {{ID: 141, TaskID: k.ID, Repository: "sf/code", Kind: factoryd.CaseBudgetFloor, Status: factoryd.CaseAtHuman,
+	s.cases = map[string][]factoryd.Case{k.ID: {{ID: 141, TaskID: k.ID, Repository: "sf/code", Kind: casekinds.CaseBudgetFloor, Status: factoryd.CaseAtHuman,
 		Problem: "The card's budget cannot fund the next session.", OpenedAt: now.Add(-9 * time.Minute), CommentID: 1141, Facts: facts}}}
 	return s
 }

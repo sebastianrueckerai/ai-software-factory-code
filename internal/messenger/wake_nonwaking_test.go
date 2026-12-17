@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // No ask and no approval row wakes the agent: the Waker reads none of a
@@ -26,7 +27,7 @@ func TestNoAskAndNoApprovalWakesTheAgent(t *testing.T) {
 		{"question": "Confirmation of the spec and the criteria of plan revision 6", "revision": 6, "index": 1, "kind": factoryd.QuestionConfirmation,
 			"settled": "the same plan as revision 5, confirmed there"},
 		{"question": "Which database?", "revision": 6, "index": 2, "choices": []string{"Postgres", "SQLite"}},
-		{"question": "Which queue?", "revision": 6, "index": 3, "case_id": 31, "case_kind": string(factoryd.CasePlanQuestion), "comment": 501},
+		{"question": "Which queue?", "revision": 6, "index": 3, "case_id": 31, "case_kind": string(casekinds.CasePlanQuestion), "comment": 501},
 		{"ask": "3 rolls failed since the last one merged. Retry the roll?", "source": kernel.SourceRollFailed, "held": true},
 		{"ask": "Use a replica?", "comment": 27247},
 	} {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // faceOf is the face of case c on card, with the facts a case carries and those edit adds.
@@ -32,10 +33,10 @@ var countRows = kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 5, Objective: 
 // about its promise, and a review with concerns leaves only a denial.
 func TestAMergeApprovalAsksWhatItsChecksAndItsPullRequestAllow(t *testing.T) {
 	promise := factoryd.PromiseFact{ID: "t_a", Promise: "Rows are counted", Kind: "test", Evidence: "the count test"}
-	onPromise := factoryd.OnPromise(factoryd.Case{Kind: factoryd.CaseMergeApproval}, promise)
+	onPromise := factoryd.OnPromise(factoryd.Case{Kind: casekinds.CaseMergeApproval}, promise)
 	merge := func(facts map[string]any) factoryd.Case {
 		facts["pr_open"], facts["pr"] = true, 9
-		return factoryd.Case{Kind: factoryd.CaseMergeApproval, Facts: facts}
+		return factoryd.Case{Kind: casekinds.CaseMergeApproval, Facts: facts}
 	}
 	for _, tt := range []struct {
 		name    string

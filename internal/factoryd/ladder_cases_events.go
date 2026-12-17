@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // casesFromEvent writes, inside the transaction tx that inserted event e,
@@ -144,7 +145,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 		if revision, _ := ToInt(e.Detail["revision"]); revision > 0 {
 			return false, nil
 		}
-		var named CaseKind
+		var named casekinds.CaseKind
 		if err := tx.QueryRowContext(ctx, `SELECT kind FROM cases WHERE id = $1`, id).Scan(&named); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}
@@ -225,7 +226,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 // asksAtOnce says ask row e, whose case is of kind k, reaches the human at
 // its opening: the chat's escalation, whose agent worked the problem and
 // chose to ask, and a kind the kind table names an exception.
-func asksAtOnce(e kernel.Event, k CaseKind) bool {
+func asksAtOnce(e kernel.Event, k casekinds.CaseKind) bool {
 	return e.Via == kernel.ViaChat || kindRow(k).Exception != ""
 }
 
@@ -234,14 +235,14 @@ func asksAtOnce(e kernel.Event, k CaseKind) bool {
 // escalation is a human card and not an agent's, and the month cap's card
 // is the factory's month cap, not an agent card's stop at it; every other
 // kind a source gives stands.
-func HumanCardKind(kind CaseKind, t kernel.Task) CaseKind {
+func HumanCardKind(kind casekinds.CaseKind, t kernel.Task) casekinds.CaseKind {
 	switch {
 	case t.Kind != "human":
 		return kind
-	case kind == CaseOther || kind == CaseAgentEscalate:
-		return CaseHumanCard
-	case kind == CaseMonthCap:
-		return CaseFactoryMonthCap
+	case kind == casekinds.CaseOther || kind == casekinds.CaseAgentEscalate:
+		return casekinds.CaseHumanCard
+	case kind == casekinds.CaseMonthCap:
+		return casekinds.CaseFactoryMonthCap
 	}
 	return kind
 }
@@ -278,16 +279,16 @@ func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (Case, error) {
 	revision, _ := ToInt(e.Detail["revision"])
 	facts := map[string]any{}
 	maps.Copy(facts, e.Detail)
-	var kind CaseKind
+	var kind casekinds.CaseKind
 	switch {
 	case revision > 0 && str("kind") == QuestionConfirmation:
-		kind, head = CasePlanConfirmation, planHead(revision)
+		kind, head = casekinds.CasePlanConfirmation, planHead(revision)
 	case revision > 0:
-		kind, head = CasePlanQuestion, planHead(revision)
+		kind, head = casekinds.CasePlanQuestion, planHead(revision)
 	default:
-		kind = CaseKind(str("case_kind"))
+		kind = casekinds.CaseKind(str("case_kind"))
 		if kind == "" {
-			kind = cmp.Or(caseSourceKinds[str("source")], CaseOther)
+			kind = cmp.Or(caseSourceKinds[str("source")], casekinds.CaseOther)
 		}
 		kind = HumanCardKind(kind, t)
 	}
@@ -301,19 +302,19 @@ func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (Case, error) {
 // caseSourceKinds are the case kinds of the asks whose row names its
 // source and no kind: the factory's own human cards, and the rows written
 // before every ask named its kind.
-var caseSourceKinds = map[string]CaseKind{
-	"budget": CaseBudgetFloor, kernel.SourceMonthCap: CaseMonthCap, "project_cap": CaseProjectCap, "day_cap": CaseDayCap,
-	"provider": CaseProviderRefused, "queue": CaseGateStop, "capacity": CasePodNeverStarted, "no_answer": CaseNoAnswer,
-	"content_filter": CaseContentFilter, "image": CaseImageWait, "agent": CaseAgentEscalate, kernel.SourceChat: CaseAgentEscalate, "author": CaseAgentRequestInfo,
-	"stale": CaseWaitExpired, depFailedSource: CaseDependencyFailed,
-	kernel.SourceChatBudget: CaseJudgmentBudget, kernel.SourceProductionHeld: CaseRollHeld, kernel.SourceConfig: CaseConfigRefused, kernel.SourceStillRed: CaseRedMain,
-	kernel.SourceFreezeCard: CaseProviderFreeze, "platform": CasePlatformFault, kernel.SourcePlatformDeaths: CasePlatformDeaths,
-	kernel.SourceProviderOutage: CaseProviderOutage,
+var caseSourceKinds = map[string]casekinds.CaseKind{
+	"budget": casekinds.CaseBudgetFloor, kernel.SourceMonthCap: casekinds.CaseMonthCap, "project_cap": casekinds.CaseProjectCap, "day_cap": casekinds.CaseDayCap,
+	"provider": casekinds.CaseProviderRefused, "queue": casekinds.CaseGateStop, "capacity": casekinds.CasePodNeverStarted, "no_answer": casekinds.CaseNoAnswer,
+	"content_filter": casekinds.CaseContentFilter, "image": casekinds.CaseImageWait, "agent": casekinds.CaseAgentEscalate, kernel.SourceChat: casekinds.CaseAgentEscalate, "author": casekinds.CaseAgentRequestInfo,
+	"stale": casekinds.CaseWaitExpired, depFailedSource: casekinds.CaseDependencyFailed,
+	kernel.SourceChatBudget: casekinds.CaseJudgmentBudget, kernel.SourceProductionHeld: casekinds.CaseRollHeld, kernel.SourceConfig: casekinds.CaseConfigRefused, kernel.SourceStillRed: casekinds.CaseRedMain,
+	kernel.SourceFreezeCard: casekinds.CaseProviderFreeze, "platform": casekinds.CasePlatformFault, kernel.SourcePlatformDeaths: casekinds.CasePlatformDeaths,
+	kernel.SourceProviderOutage: casekinds.CaseProviderOutage,
 }
 
 // caseStateKey is sha256(kind + "|" + normalised ask)[:16], plus "@" +
 // head when a gate_head fact or a plan revision names one.
-func caseStateKey(kind CaseKind, ask, head string) string {
+func caseStateKey(kind casekinds.CaseKind, ask, head string) string {
 	sum := sha256.Sum256([]byte(string(kind) + "|" + strings.Join(strings.Fields(ask), " ")))
 	key := hex.EncodeToString(sum[:])[:16]
 	if head != "" {
@@ -341,9 +342,9 @@ func resolvePlanCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 	if err != nil {
 		return err
 	}
-	ck := CasePlanQuestion
+	ck := casekinds.CasePlanQuestion
 	if kind == QuestionConfirmation {
-		ck = CasePlanConfirmation
+		ck = casekinds.CasePlanConfirmation
 	}
 	var id int64
 	err = q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND state_key = $3 AND `+caseLive,
@@ -378,7 +379,7 @@ func RequestCase(a ApprovalRequest) (Case, error) {
 		if spec.RedChecks {
 			checks = "red"
 		}
-		c.Kind = CaseMergeApproval
+		c.Kind = casekinds.CaseMergeApproval
 		c.StateKey = fmt.Sprintf("pr:%d@%s", a.PRNumber, spec.HeadSHA)
 		c.Problem = fmt.Sprintf("Pull request #%d waits for a merge approval", a.PRNumber)
 		c.Facts = map[string]any{"approval": a.ID, "pr": a.PRNumber, "head": spec.HeadSHA, "class": spec.RiskClass, "policy_version": spec.PolicyVersion,
@@ -418,7 +419,7 @@ func RequestCase(a ApprovalRequest) (Case, error) {
 		c.Facts["approval"], c.Facts["approval_kind"] = a.ID, a.Kind
 		return c, nil
 	}
-	c.Kind = CasePlanCriteria
+	c.Kind = casekinds.CasePlanCriteria
 	c.StateKey = fmt.Sprintf("%s:%d", a.Kind, a.ID)
 	c.Problem = cmp.Or(a.Reason, "The plan's criteria wait for a verdict")
 	c.Facts = map[string]any{"approval": a.ID, "approval_kind": a.Kind}
@@ -498,7 +499,7 @@ func reopenMergeCase(ctx context.Context, q rowQuerier, id int64, reason string)
 		    UPDATE case_steps SET outcome = $4, found = $5
 		    WHERE case_id IN (SELECT id FROM reopened) AND rung IN (1, 2) AND outcome = $6 AND decision = ''
 		)
-		SELECT id FROM reopened`, id, CaseMergeApproval, CaseOpen, StepHandedUp, found, StepResolved).Scan(&caseID)
+		SELECT id FROM reopened`, id, casekinds.CaseMergeApproval, CaseOpen, StepHandedUp, found, StepResolved).Scan(&caseID)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err = openRequestCase(ctx, q, id)
 		return err
@@ -512,7 +513,7 @@ func reopenMergeCase(ctx context.Context, q rowQuerier, id int64, reason string)
 
 // requestCaseKinds are the cases the decision of an approval request ends,
 // by the request's kind.
-var requestCaseKinds = map[string]CaseKind{ApprovalMerge: CaseMergeApproval, ApprovalCriteria: CasePlanCriteria, ApprovalCriteriaRerun: CasePlanCriteria}
+var requestCaseKinds = map[string]casekinds.CaseKind{ApprovalMerge: casekinds.CaseMergeApproval, ApprovalCriteria: casekinds.CasePlanCriteria, ApprovalCriteriaRerun: casekinds.CasePlanCriteria}
 
 // endRequestCase ends task taskID's live case of approval request kind by
 // the request's decision: status approved or denied, by whom, with note. A
@@ -545,7 +546,7 @@ func endRequestCase(ctx context.Context, q rowQuerier, taskID, kind, status, by,
 // factory's close found every promise settled, which withdraws it.
 func endHoldCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 	var id int64
-	err := q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND `+caseLive+` ORDER BY id DESC LIMIT 1`, e.TaskID, CasePlanHeld).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT id FROM cases WHERE task_id = $1 AND kind = $2 AND `+caseLive+` ORDER BY id DESC LIMIT 1`, e.TaskID, casekinds.CasePlanHeld).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -569,7 +570,7 @@ const HeldPlanSettled = "every promise of the plan is settled, and the plan clos
 func revisePlanCases(ctx context.Context, q rowQuerier, taskID, by, note string) error {
 	var ids []int64
 	if err := q.QueryRowContext(ctx, `SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM cases WHERE task_id = $1 AND kind IN ($2, $3) AND `+caseLive,
-		taskID, CasePlanQuestion, CasePlanConfirmation).Scan(pgtype.NewMap().SQLScanner(&ids)); err != nil {
+		taskID, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation).Scan(pgtype.NewMap().SQLScanner(&ids)); err != nil {
 		return err
 	}
 	for _, id := range ids {
@@ -590,12 +591,12 @@ func revisePlanCases(ctx context.Context, q rowQuerier, taskID, by, note string)
 // decideRequestCase ends live case id of kind by its request's decision and
 // answers how it ended. The factory's denial (a superseded head, an ended
 // card, a queue left) decides nothing: it withdraws the case with note.
-func decideRequestCase(ctx context.Context, q rowQuerier, id int64, kind CaseKind, status, by, note string) (string, error) {
+func decideRequestCase(ctx context.Context, q rowQuerier, id int64, kind casekinds.CaseKind, status, by, note string) (string, error) {
 	if by == kernel.FactoryDecider && status == "denied" {
 		return CaseWithdrawn, withdrawCase(ctx, q, id, note)
 	}
 	action := ActAnswerCriteria
-	if kind == CaseMergeApproval {
+	if kind == casekinds.CaseMergeApproval {
 		action = ActDenyMerge
 		if status == "approved" {
 			action = ActApproveMerge
@@ -616,7 +617,7 @@ var ownAnswerKindsSQL = func() string {
 
 // AnsweredOnCard reports whether an answer on the card ends a case of
 // kind k: every kind but those with OwnAnswer, whose own answers end them.
-func AnsweredOnCard(k CaseKind) bool { return !kindRow(k).OwnAnswer }
+func AnsweredOnCard(k casekinds.CaseKind) bool { return !kindRow(k).OwnAnswer }
 
 // NewestAskCase is task taskID's newest live case an answer on the card
 // ends, the zero Case for none (newestAskCase): the one read the trips,
@@ -664,7 +665,7 @@ func answeredAsk(ctx context.Context, q rowQuerier, taskID string, comment int64
 // kind: the ones an answer row that names no action ends never, for a
 // reply alone starts none of them.
 func replyAloneAsk(ctx context.Context, q rowQuerier, id int64) (bool, error) {
-	var kind CaseKind
+	var kind casekinds.CaseKind
 	err := q.QueryRowContext(ctx, `SELECT kind FROM cases WHERE id = $1`, id).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

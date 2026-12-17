@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // DeliveryRetention is how long a processed webhook delivery id is kept
@@ -537,7 +538,7 @@ func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 		log.Printf("heal pass: the live cases of task %s: %s", t.ID, MaskedErr(err))
 		return
 	}
-	if slices.ContainsFunc(open, func(c Case) bool { return c.Kind != CaseMonitorFlag }) {
+	if slices.ContainsFunc(open, func(c Case) bool { return c.Kind != casekinds.CaseMonitorFlag }) {
 		return
 	}
 	if t.Track == policy.TrackPlan {
@@ -617,7 +618,7 @@ func asklessSince(ctx context.Context, store Store, taskID string) (time.Time, e
 	}
 	var since time.Time
 	for _, c := range cases {
-		if c.Kind != CaseMonitorFlag && c.ResolvedAt != nil && c.ResolvedAt.After(since) {
+		if c.Kind != casekinds.CaseMonitorFlag && c.ResolvedAt != nil && c.ResolvedAt.After(since) {
 			since = *c.ResolvedAt
 		}
 	}

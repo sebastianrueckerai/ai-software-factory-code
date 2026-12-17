@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // newWritesRig is the chat rig with the cards the writes need beside #5,
@@ -32,7 +33,7 @@ func newWritesRig(t *testing.T) (*rig, *chatGateway) {
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-cap", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14,
-			Objective: "Trim the logs.", Usage: kernel.TaskUsage{Attempts: 3}}, AskKind: factoryd.CaseSessionCap,
+			Objective: "Trim the logs.", Usage: kernel.TaskUsage{Attempts: 3}}, AskKind: casekinds.CaseSessionCap,
 			Escalation: "the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed"},
 		factoryd.BoardTask{Task: kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 7,
 			Objective: "Add the schema."}},

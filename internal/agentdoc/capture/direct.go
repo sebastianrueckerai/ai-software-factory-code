@@ -41,6 +41,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -729,8 +730,8 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 	if err != nil {
 		return nil, err
 	}
-	c := factoryd.Case{ID: 3, TaskID: agentDocTask, Repository: "owner/name", Kind: factoryd.CaseCheckinHuman, Status: factoryd.CaseAtHuman,
-		Problem: factoryd.CaseFaces[factoryd.CaseCheckinHuman].Ask(factoryd.Facts{}),
+	c := factoryd.Case{ID: 3, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseCheckinHuman, Status: factoryd.CaseAtHuman,
+		Problem: factoryd.CaseFaces[casekinds.CaseCheckinHuman].Ask(factoryd.Facts{}),
 		Facts:   map[string]any{"reason": "check-in: goal conflict: the change edits the importer, not the counter the card names"}}
 	store := agentDocEditStore{steps: []factoryd.CaseStep{
 		{Rung: 2, Actor: "factory agent", Found: "the session edited the importer, and the counter still skips rows", Decision: factoryd.ActContinue,
@@ -781,10 +782,10 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 	if alias == "" {
 		return nil, fmt.Errorf("agentdoc: the policy names no %s model for class %v", policy.PurposeCheckin, agentDocClasses)
 	}
-	c := factoryd.Case{ID: 4, TaskID: agentDocTask, Repository: "owner/name", Kind: factoryd.CaseGateStop, Status: factoryd.CaseOpen,
+	c := factoryd.Case{ID: 4, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseGateStop, Status: factoryd.CaseOpen,
 		Facts: map[string]any{"gate": "review", factoryd.FactReviewRefused: true}}
-	c.Problem = factoryd.CaseFaces[factoryd.CaseGateStop].Ask(factoryd.Facts{Case: c})
-	f := factoryd.CaseFacts{Kind: factoryd.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600,
+	c.Problem = factoryd.CaseFaces[casekinds.CaseGateStop].Ask(factoryd.Facts{Case: c})
+	f := factoryd.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600,
 		BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, MonthLeftEUR: 40, PROpen: true, Head: "c1", Checks: "green",
 		Findings:     []string{agentDocFinding},
 		FindingTexts: map[string]string{agentDocFinding: "New returns 1 where the counter needs the skipped rows counted"},

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // Three sessions in a row with no model answer take no number of the
@@ -37,7 +38,7 @@ func TestThreeSessionsWithNoModelAnswerAskAHuman(t *testing.T) {
 	if len(h.asks) != 1 || !strings.Contains(h.asks[0], "No session got a model answer") {
 		t.Fatalf("asks = %v, want the no-answer ask once", h.asks)
 	}
-	if k := h.tripInputs[0].Kind; k != factoryd.CaseNoAnswer {
+	if k := h.tripInputs[0].Kind; k != casekinds.CaseNoAnswer {
 		t.Fatalf("ask kind = %q, want no_answer", k)
 	}
 }

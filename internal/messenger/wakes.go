@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // wakeCaseIDs are the cases handed to rung 2 that a wake was woken for, each
@@ -619,9 +620,9 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		switch {
 		case factoryd.StatementOffers(statement, factoryd.ActExtend):
 			end = fmt.Sprintf("End case %d with give_room for more room, with answer and its case_id for its other actions, or with attach_analysis, its case_id and the recommended action.", id)
-		case kind == string(factoryd.CasePlanQuestion) || kind == string(factoryd.CasePlanConfirmation):
+		case kind == string(casekinds.CasePlanQuestion) || kind == string(casekinds.CasePlanConfirmation):
 			end = fmt.Sprintf("End case %d with answer on the plan's revision and question, with no case_id, or with attach_analysis, case_id %d and the recommended answer.", id, id)
-		case factoryd.ChoiceKind(factoryd.CaseKind(kind)):
+		case factoryd.ChoiceKind(casekinds.CaseKind(kind)):
 			end = fmt.Sprintf("End case %d with answer, its case_id and one of the card's choices as text, or with attach_analysis, case_id %d and a choice's value as the recommended answer.", id, id)
 		}
 		fmt.Fprintf(&b, "\n%s\n%s", statement, end)

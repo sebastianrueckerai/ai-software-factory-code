@@ -13,6 +13,7 @@
 //     engine (partsOnTop) import the engine (internal/factoryd), and the
 //     importers in engineExceptions until the plan removes them.
 //   - Nothing under the engine imports a part that left it.
+//   - A package under internal/words imports no part and not the engine.
 //
 // The ratchets compare the tree against its merge base with the base ref:
 //
@@ -48,6 +49,7 @@ var (
 		"internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze"}
 	engine        = "internal/factoryd"
 	engineImports = []string{"cmd/factoryd", "internal/console"}
+	words         = "internal/words"
 	// partsOnTop left the engine: each imports the engine, and the engine
 	// never imports one. A part that leaves joins this list.
 	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest"}
@@ -164,6 +166,8 @@ func importRules(imports map[string][]string) []string {
 				out = append(out, fmt.Sprintf("%s imports %s: a client imports no part and not the engine. Move the code that needs %s to the part that uses the client.", p, i, i))
 			case under(p, engine) && under(i, partsOnTop...):
 				out = append(out, fmt.Sprintf("%s imports %s: the engine imports no part that left it. Hand the engine a function that the program's start fills, or move the name down into the engine.", p, i))
+			case under(p, words) && (i == engine || under(i, parts...) || under(i, partsOnTop...)):
+				out = append(out, fmt.Sprintf("%s imports %s: a package under internal/words imports no part and not the engine. Move the code that needs %s up to the part that uses it.", p, i, i))
 			case i == engine && !under(p, engine) && !slices.Contains(engineImports, p) && !under(p, partsOnTop...) && engineExceptions[p] == "":
 				out = append(out, fmt.Sprintf("%s imports %s: only %s and the parts that left it (%s) import the engine. Import the part that holds the name, or move the name down to it.", p, i, strings.Join(engineImports, ", "), strings.Join(partsOnTop, ", ")))
 			}

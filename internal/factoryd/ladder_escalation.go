@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -71,40 +72,13 @@ type AgentAsk struct {
 	Unchecked []string `json:"-"`
 }
 
-// AskFacts are the typed facts of a question to a human, kept on its case
-// under FactAsked from the call to the card's face: an agent's question,
-// why and recommendation with the number of the choice it picks, or what
-// it tried and needs on a request for information, and the gate
-// supervisor's recommendation with the answer it names. No reader takes
-// them from a reason's prose.
-type AskFacts struct {
-	Question       string `json:"question,omitempty"`
-	Why            string `json:"why,omitempty"`
-	Recommendation string `json:"recommendation,omitempty"`
-	// Choice is the number from 1 of the case's choice the agent picks, 0
-	// for none.
-	Choice int    `json:"choice,omitempty"`
-	Tried  string `json:"tried,omitempty"`
-	Needs  string `json:"needs,omitempty"`
-	// Answer is the answer key the gate supervisor's decision names.
-	Answer string `json:"answer,omitempty"`
-	// Unchecked names the fields that passed the door unchecked on the
-	// agent's last try, and the face marks each of them: the question, or
-	// a request for information's needs.
-	Unchecked []string `json:"unchecked,omitempty"`
-}
-
-// unchecked says whether field passed the door unchecked on the agent's
-// last try.
-func (a AskFacts) unchecked(field string) bool { return slices.Contains(a.Unchecked, field) }
-
 // FactAsked is the case fact that holds its AskFacts.
 const FactAsked = "asked"
 
 // askedOf are case c's typed ask facts, ok false for a case stored
 // without them.
-func askedOf(c Case) (AskFacts, bool) {
-	var a AskFacts
+func askedOf(c Case) (casekinds.AskFacts, bool) {
+	var a casekinds.AskFacts
 	raw, ok := c.Facts[FactAsked]
 	if !ok || raw == nil {
 		return a, false
@@ -118,12 +92,12 @@ func askedOf(c Case) (AskFacts, bool) {
 
 // facts are the typed facts of an escalation or a request for
 // information, nil for every other kind.
-func (a AgentAsk) facts() *AskFacts {
+func (a AgentAsk) facts() *casekinds.AskFacts {
 	switch a.Kind {
 	case AskEscalation:
-		return &AskFacts{Question: a.Question, Why: a.Reason, Recommendation: a.Recommendation, Choice: a.Choice, Unchecked: a.Unchecked}
+		return &casekinds.AskFacts{Question: a.Question, Why: a.Reason, Recommendation: a.Recommendation, Choice: a.Choice, Unchecked: a.Unchecked}
 	case AskInfo:
-		return &AskFacts{Question: a.Question, Tried: a.Tried, Needs: a.Needs, Unchecked: a.Unchecked}
+		return &casekinds.AskFacts{Question: a.Question, Tried: a.Tried, Needs: a.Needs, Unchecked: a.Unchecked}
 	}
 	return nil
 }
@@ -201,9 +175,9 @@ func (a AgentAsk) validate() error {
 // (the agent's escalation, or its request for information) and the typed
 // facts of its question.
 func (a AgentAsk) Stop() Stop {
-	kind := CaseAgentEscalate
+	kind := casekinds.CaseAgentEscalate
 	if a.Kind == AskInfo {
-		kind = CaseAgentRequestInfo
+		kind = casekinds.CaseAgentRequestInfo
 	}
 	return Stop{Reason: a.reason(), Kind: kind, Asked: a.facts()}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // eventsIssue files an issue on the code repository and answers its
@@ -82,7 +83,7 @@ func TestClosingAnIssueEndsOrSignalsItsCard(t *testing.T) {
 		n := eventsIssue(r)
 		eventsCard(t, r, kernel.Task{ID: tc.id, Kind: tc.kind, Status: tc.status, IssueNumber: n})
 		if tc.kind == "human" {
-			if _, _, err := r.pg.OpenCase(ctx, factoryd.Case{TaskID: tc.id, Repository: codeRepo, Kind: factoryd.CaseHumanCard, StateKey: "ask",
+			if _, _, err := r.pg.OpenCase(ctx, factoryd.Case{TaskID: tc.id, Repository: codeRepo, Kind: casekinds.CaseHumanCard, StateKey: "ask",
 				Status: factoryd.CaseOpen, Problem: "Do it by hand", Facts: map[string]any{"ends": "closed"}}); err != nil {
 				t.Fatal(err)
 			}

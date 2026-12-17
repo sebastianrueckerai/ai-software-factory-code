@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // sha256 of each lowercased text, by sha256sum.
@@ -59,13 +60,13 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 		// no answer
 		{"an answer that changed nothing", nil, func(g *digestWorld) []factoryd.DigestFlag {
 			resolved, later := g.at(10), g.at(30)
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseResolved, ResolvedAt: &resolved})
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseWithdrawn})
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseAtHuman, OpenedAt: g.at(30)},
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseResolved, ResolvedAt: &resolved})
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseWithdrawn})
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseAtHuman, OpenedAt: g.at(30)},
 				factoryd.CaseStep{Rung: 2, Outcome: factoryd.StepHandedUp})
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseOpen})
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseResolved, ResolvedAt: &later})
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseOpen, OpenedAt: g.at(50)})
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseOpen})
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseResolved, ResolvedAt: &later})
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseOpen, OpenedAt: g.at(50)})
 			g.session(11, 20, 1, "escalate")
 			g.spend(g.at(12), 0.05)
 			g.session(31, 40, 2, string(factoryd.OutcomeNotStarted))
@@ -105,31 +106,31 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 			return []factoryd.DigestFlag{{Name: "dependency_failed", Detail: "#7"}}
 		}},
 		{"an open case after the end", func(c *kernel.Task) { c.Status = "done" }, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseSessionCap, StateKey: "k1", Status: factoryd.CaseAtHuman}, handedUp(2))
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseSessionCap, StateKey: "k1", Status: factoryd.CaseAtHuman}, handedUp(2))
 			return []factoryd.DigestFlag{{Name: "issue_open_after_end", Detail: "session_cap"}}
 		}},
 		{"a case at the human no rung judged", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			judged := g.ladderCase(factoryd.Case{Kind: factoryd.CaseOther, StateKey: "k7", Status: factoryd.CaseAtHuman, Problem: "p"},
+			judged := g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k7", Status: factoryd.CaseAtHuman, Problem: "p"},
 				handedUp(0), factoryd.CaseStep{Rung: 3, Outcome: factoryd.StepInProgress})
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseOther, StateKey: "k8", Status: factoryd.CaseAtHuman, Problem: "p"}, handedUp(2))
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseOther, StateKey: "k9", Status: factoryd.CaseOpen, Problem: "p"})
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k8", Status: factoryd.CaseAtHuman, Problem: "p"}, handedUp(2))
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k9", Status: factoryd.CaseOpen, Problem: "p"})
 			return []factoryd.DigestFlag{{Name: "faced_unjudged", Detail: fmt.Sprint(judged)}}
 		}},
 		{"a judgment budget case at the human", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseJudgmentBudget, StateKey: "k1", Status: factoryd.CaseAtHuman, Problem: "p"})
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseJudgmentBudget, StateKey: "k1", Status: factoryd.CaseAtHuman, Problem: "p"})
 			return nil
 		}},
 		{"a case at the human no rung could judge", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseOther, StateKey: "k1", Status: factoryd.CaseAtHuman, Problem: "p"},
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k1", Status: factoryd.CaseAtHuman, Problem: "p"},
 				factoryd.CaseStep{Rung: 0, Outcome: factoryd.StepHandedUp, Found: "not judged: the model provider refused: the model refused the call (400)"})
 			return nil
 		}},
 		{"a case at the human rung 2 handed up", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseOther, StateKey: "k1", Status: factoryd.CaseAtHuman, Problem: "p"}, handedUp(0), handedUp(2))
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k1", Status: factoryd.CaseAtHuman, Problem: "p"}, handedUp(0), handedUp(2))
 			return nil
 		}},
 		{"the flag's own case at the human no rung judged", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: factoryd.CaseMonitorFlag, StateKey: "faced_unjudged|7", Status: factoryd.CaseAtHuman, Problem: "p",
+			g.ladderCase(factoryd.Case{Kind: casekinds.CaseMonitorFlag, StateKey: "faced_unjudged|7", Status: factoryd.CaseAtHuman, Problem: "p",
 				Facts: map[string]any{"flag": "faced_unjudged", "detail": "7"}})
 			return nil
 		}},

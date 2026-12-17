@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The real factoryd Act on Postgres behind the console rig: a human card's case
@@ -197,7 +198,7 @@ func (ra *realAct) wire(r *rig, id string, stale bool) {
 	ra.runner.DeployNow = r.c.cfg.DeployNow
 	if stale {
 		r.c.cfg.OpenCasesOf = func(context.Context, string) ([]factoryd.Case, error) {
-			return []factoryd.Case{{ID: ra.caseID, TaskID: id, Kind: factoryd.CaseHumanCard, Status: factoryd.CaseAtHuman}}, nil
+			return []factoryd.Case{{ID: ra.caseID, TaskID: id, Kind: casekinds.CaseHumanCard, Status: factoryd.CaseAtHuman}}, nil
 		}
 	}
 }

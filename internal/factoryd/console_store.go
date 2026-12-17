@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // BoardTask is a task on the console's board with the reason of its live
@@ -48,7 +49,7 @@ type BoardTask struct {
 	EscalatedAt  time.Time
 	Choices      []string
 	AskCase      int64
-	AskKind      CaseKind
+	AskKind      casekinds.CaseKind
 	WaitingOn    string
 	Dependencies []DepFact
 	QueueAhead   int

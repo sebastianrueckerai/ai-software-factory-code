@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The screening verdicts.
@@ -101,8 +102,8 @@ const TimeCapReachedLadder = "the agent time is used up: the ladder judges this 
 // (FactCapAtCall).
 func (s Stop) served() bool {
 	switch {
-	case s.Kind == CaseOther:
-		return s.Facts[FactFloorUnread] == true
+	case s.Kind == casekinds.CaseOther:
+		return s.Facts[casekinds.FactFloorUnread] == true
 	case kindRow(s.Kind).SpendCap:
 		return s.Facts[FactCapAtCall] != true
 	}
@@ -113,17 +114,17 @@ func (s Stop) served() bool {
 // open head or buys a session (checkinAnswer): the budget's share, the
 // deadlock's repeat, or a failed check-in's cap.
 func (s Stop) spend() bool {
-	if s.Kind == CaseCheckinShare || s.Kind == CaseFindingsRepeated {
+	if s.Kind == casekinds.CaseCheckinShare || s.Kind == casekinds.CaseFindingsRepeated {
 		return true
 	}
-	return s.Kind == CaseCheckinFailed && (s.Facts["reason_kind"] == CheckCallCap || s.Facts["reason_kind"] == CheckTimeCap)
+	return s.Kind == casekinds.CaseCheckinFailed && (s.Facts["reason_kind"] == CheckCallCap || s.Facts["reason_kind"] == CheckTimeCap)
 }
 
 // callCapped says stop s is a failed check-in's cap's own ask (FactAtCap),
 // at the cap of the check-in's calls or time, whose answer buys the
 // session, as a repeat's verifies the head.
 func (s Stop) callCapped() bool {
-	return s.spend() && s.Kind == CaseCheckinFailed && s.Facts[FactAtCap] == true
+	return s.spend() && s.Kind == casekinds.CaseCheckinFailed && s.Facts[FactAtCap] == true
 }
 
 // verifyingGates are the gates whose stop a pull request's head takes
@@ -137,10 +138,10 @@ var verifyingGates = []string{ActivityWaitChecks, ActivityGateReproduction, Acti
 // sandbox that could not start.
 func (s Stop) verifies() bool {
 	switch {
-	case s.Kind == CaseGateStop:
+	case s.Kind == casekinds.CaseGateStop:
 		gate, _ := s.Facts["gate"].(string)
 		return s.Facts[FactLeftQueue] == true || slices.Contains(verifyingGates, gate)
-	case s.Kind == CaseOther:
+	case s.Kind == casekinds.CaseOther:
 		return s.Facts["gate"] == ActivityGateReproduction
 	}
 	return false
@@ -148,7 +149,9 @@ func (s Stop) verifies() bool {
 
 // screenStop says stop s is the screening gate's stop: its answer runs the
 // screening again, as the live gate's does, and buys no session.
-func (s Stop) screenStop() bool { return s.Kind == CaseGateStop && s.Facts["gate"] == ActivityScreen }
+func (s Stop) screenStop() bool {
+	return s.Kind == casekinds.CaseGateStop && s.Facts["gate"] == ActivityScreen
+}
 
 // CheckinSpendAsk opens the question a check-in stopped at its spent
 // budget asks (checkinBlock in the runner).
@@ -566,9 +569,9 @@ func (t *taskRun) sessionCapCard(head, last string, findings []string) Stop {
 // kept. An agent-time head's case is the agent-time cap's, any other the
 // session cap's.
 func CapStopReason(head, last string, history, findings []string) Stop {
-	kind := CaseSessionCap
+	kind := casekinds.CaseSessionCap
 	if head == TimeCapReached || head == TimeCapReachedLadder {
-		kind = CaseAgentTimeCap
+		kind = casekinds.CaseAgentTimeCap
 	}
 	lines := slices.Clone(history)
 	for _, f := range findings {
@@ -1546,7 +1549,7 @@ func (t *taskRun) hold(head string) (verdict, bool) {
 		why := fmt.Sprintf("%s %d times (%s): by a push to the branch, or by the merge queue's merge of a main that changed the pull request's files. Answer to judge %s, or close the card.",
 			heldStop, t.holds, strings.Join(t.heldHeads, ", "), head)
 		t.holds, t.heldHeads = 0, nil
-		if v, stop := t.gateEscalated(Stop{Reason: why, Kind: CaseOther}); stop {
+		if v, stop := t.gateEscalated(Stop{Reason: why, Kind: casekinds.CaseOther}); stop {
 			return v, true
 		}
 	}
@@ -1753,7 +1756,7 @@ func (t *taskRun) awaitSuspect(reasons []string) (final, why string, findings []
 func ScreeningReason(reasons []string, answers map[int]string) Stop {
 	s := screeningAsks + strings.Join(reasons, "; ") + "\nReply on this issue to let the agent work on it, or close the issue."
 	if len(answers) == 0 {
-		return Stop{Reason: s, Kind: CaseScreeningSuspect}
+		return Stop{Reason: s, Kind: casekinds.CaseScreeningSuspect}
 	}
 	numbers := slices.Sorted(maps.Keys(answers))
 	quoted := make([]string, len(numbers))
@@ -1767,7 +1770,7 @@ func ScreeningReason(reasons []string, answers map[int]string) Stop {
 	for i, n := range numbers {
 		s += fmt.Sprintf("\nAnswer %d:\n%s\n%s\n%s", n, open, quoted[i], closing)
 	}
-	return Stop{Reason: s, Kind: CaseScreeningSuspect}
+	return Stop{Reason: s, Kind: casekinds.CaseScreeningSuspect}
 }
 
 // awaitScreening waits on the human who reads a suspect screening asked

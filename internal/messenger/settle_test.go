@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The settle rule, which the console's rows and the sender's copies both
@@ -21,7 +22,7 @@ func TestAnAskRowSettlesOnTheFirstEventThatEndsItsOwnAsk(t *testing.T) {
 		return kernel.Event{ID: id, At: at.Add(time.Duration(sec) * time.Second), Kind: kind, Actor: actor, TaskID: "t-e", Detail: detail}
 	}
 	asked := kernel.EventQuestionAsked
-	monitor := string(factoryd.CaseMonitorFlag)
+	monitor := string(casekinds.CaseMonitorFlag)
 	const flagged = "This card's run has not moved for more than 30 minutes. Rescue the work into a new card?"
 	ownAsk := ev(20, 0, asked, kernel.FactoryDecider, map[string]any{"question": "Use a replica?", "case_id": float64(5)})
 	monAsk := ev(21, 1, asked, kernel.FactoryDecider, map[string]any{"question": flagged, "case_id": float64(12), "case_kind": monitor})

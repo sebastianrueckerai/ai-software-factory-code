@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // PromiseRow is one promise of a plan as its rows stand now: the plan's
@@ -287,13 +288,13 @@ func RequestAnswers(a ApprovalRequest, c Case) bool {
 	raw, _ := json.Marshal(id)
 	mine := string(raw) == fmt.Sprint(a.ID)
 	switch c.Kind {
-	case CaseMergeApproval:
+	case casekinds.CaseMergeApproval:
 		return a.Kind == ApprovalMerge && mine
-	case CaseKind(ApprovalResource):
+	case casekinds.CaseKind(ApprovalResource):
 		return a.Kind == ApprovalResource && (!named || mine)
-	case CasePlanCriteria:
+	case casekinds.CasePlanCriteria:
 		return (a.Kind == ApprovalCriteria || a.Kind == ApprovalCriteriaRerun) && mine
-	case CasePlanQuestion, CasePlanConfirmation:
+	case casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation:
 		var spec PlanSpec
 		revision := planCaseRevision(c)
 		return a.Kind == ApprovalPlan && json.Unmarshal(a.Spec, &spec) == nil && spec.Revision == revision
@@ -360,14 +361,14 @@ func (r *Request) parts(c Case) []Case {
 	}
 	var out []Case
 	switch c.Kind {
-	case CaseMergeApproval:
+	case casekinds.CaseMergeApproval:
 		c = OnOpen(c, r.Unsettled, nil, 0)
 		for _, p := range r.Promises {
 			if p.Kind == CriterionHuman && slices.Contains(r.Unsettled, p.ID) {
 				out = append(out, OnPromise(c, PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: p.PlanCriterion.Evidence}))
 			}
 		}
-	case CasePlanCriteria:
+	case casekinds.CasePlanCriteria:
 		c = r.onPromises(c)
 		if r.Run != nil {
 			c = OnRun(c, *r.Run)
@@ -378,7 +379,7 @@ func (r *Request) parts(c Case) []Case {
 				out = append(out, OnPromise(c, PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: line}))
 			}
 		}
-	case CasePlanConfirmation:
+	case casekinds.CasePlanConfirmation:
 		for _, h := range r.HoldoutRows {
 			if h.Decides {
 				out = append(out, OnHoldout(c, HoldoutFact{Idx: h.Idx, Claim: h.Claim}))
@@ -415,7 +416,7 @@ func withDeps(c Case, t BoardTask) Case {
 // case.
 func ShowsCases(t kernel.Task, cases []Case) bool {
 	return slices.ContainsFunc(cases, func(o Case) bool {
-		return !kernel.Final(t.Status) || PlanWaitCase(o, t) || o.Kind == CasePlanCriteria || o.Kind == CasePlanHeld || EndedCardCase(o, t) || o.TaskID != t.ID
+		return !kernel.Final(t.Status) || PlanWaitCase(o, t) || o.Kind == casekinds.CasePlanCriteria || o.Kind == casekinds.CasePlanHeld || EndedCardCase(o, t) || o.TaskID != t.ID
 	})
 }
 
@@ -503,7 +504,9 @@ func AskingCards(ctx context.Context, s interface {
 }
 
 // PlanCase says case c is a plan's question or its confirmation.
-func PlanCase(c Case) bool { return c.Kind == CasePlanQuestion || c.Kind == CasePlanConfirmation }
+func PlanCase(c Case) bool {
+	return c.Kind == casekinds.CasePlanQuestion || c.Kind == casekinds.CasePlanConfirmation
+}
 
 // FactInt is case c's fact key as a number, 0 for none.
 func FactInt(c Case, key string) int {
@@ -538,14 +541,14 @@ func withPlanSlot(c Case, r *Request) Case {
 	}
 	ask := strings.Join(strings.Fields(c.Problem), " ")
 	at := slices.IndexFunc(r.PlanQuestions, func(q PlanQuestion) bool { return strings.Join(strings.Fields(q.Text), " ") == ask })
-	if at < 0 && c.Kind == CasePlanQuestion {
+	if at < 0 && c.Kind == casekinds.CasePlanQuestion {
 		at = slices.IndexFunc(r.PlanQuestions, func(q PlanQuestion) bool { return q.Kind != QuestionConfirmation && !q.Answered() })
 	}
 	if at < 0 {
 		return c
 	}
 	q := r.PlanQuestions[at]
-	if c.Kind == CasePlanQuestion {
+	if c.Kind == casekinds.CasePlanQuestion {
 		c.Problem = q.Text
 	}
 	more := map[string]any{"revision": revision, "index": at + 1}
@@ -572,7 +575,7 @@ func orderPlanCases(list []Case) {
 		}
 	}
 	confirmation := func(c Case) int {
-		if c.Kind == CasePlanConfirmation {
+		if c.Kind == casekinds.CasePlanConfirmation {
 			return 1
 		}
 		return 0
@@ -645,7 +648,7 @@ func CardPages(card BoardTask, cases []Case, asks map[int64]CaseAsk, pending []A
 		if err != nil {
 			continue
 		}
-		c.ID, c.Kind, c.OpenedAt = -a.ID, CaseKind(ApprovalResource), a.CreatedAt
+		c.ID, c.Kind, c.OpenedAt = -a.ID, casekinds.CaseKind(ApprovalResource), a.CreatedAt
 		shown = append(shown, c)
 	}
 	answers := func(c Case) *Request {
@@ -673,7 +676,7 @@ func CardPages(card BoardTask, cases []Case, asks map[int64]CaseAsk, pending []A
 		for i, p := range parts {
 			out = append(out, casePage(owner, p, i+1, r, asks))
 		}
-		if len(parts) == 0 || c.Kind != CasePlanCriteria {
+		if len(parts) == 0 || c.Kind != casekinds.CasePlanCriteria {
 			out = append(out, casePage(owner, c, 0, r, asks))
 		}
 	}
@@ -694,7 +697,7 @@ func casePage(owner BoardTask, c Case, part int, r *Request, asks map[int64]Case
 	case r == nil && part > 0:
 		ask = CaseAsk{}
 	case r == nil:
-	case k.Kind == CasePlanCriteria:
+	case k.Kind == casekinds.CasePlanCriteria:
 		if part == 0 {
 			k = r.onPromises(k)
 		}

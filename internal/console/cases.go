@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // caseRow is the case of a card that Needs you shows: its five parts, its
@@ -209,7 +210,7 @@ func planSlotOf(face factoryd.Face, k factoryd.Case) *planSlot {
 	if revision == 0 || index == 0 {
 		return nil
 	}
-	confirm := k.Kind == factoryd.CasePlanConfirmation
+	confirm := k.Kind == casekinds.CasePlanConfirmation
 	slot := &planSlot{Revision: revision, Index: index, Confirm: confirm}
 	if confirm {
 		return slot

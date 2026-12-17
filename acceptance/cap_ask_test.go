@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -381,7 +382,7 @@ func (r *parkRig) seedAgentTimeCapAsk(t *testing.T, taskID string, issue, commen
 	r.seedWaitingCard(t, taskID, issue)
 	ctx := context.Background()
 	ask := map[string]any{"question": parkTimeCapReason, "ask": parkTimeCapReason, "comment": comment,
-		"case_kind": string(factoryd.CaseAgentTimeCap), "reason": parkTimeCapReason}
+		"case_kind": string(casekinds.CaseAgentTimeCap), "reason": parkTimeCapReason}
 	card, _, err := r.store.Task(ctx, taskID)
 	if err != nil {
 		t.Fatal(err)
@@ -402,7 +403,7 @@ func (r *parkRig) seedAgentTimeCapAsk(t *testing.T, taskID string, issue, commen
 		t.Fatalf("record %s's agent-time cap ask: %v", taskID, err)
 	}
 	open, err := r.store.OpenCasesOf(ctx, taskID)
-	if err != nil || len(open) != 1 || open[0].Kind != factoryd.CaseAgentTimeCap {
+	if err != nil || len(open) != 1 || open[0].Kind != casekinds.CaseAgentTimeCap {
 		t.Fatalf("%s's cases = %+v, %v; want one live agent-time cap ask", taskID, open, err)
 	}
 	return open[0]

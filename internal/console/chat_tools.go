@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -1358,9 +1359,9 @@ func (t *turn) criteriaRequest(in toolInput) (factoryd.ApprovalRequest, error) {
 // where the card's merge request pends and the action may judge one, else
 // a plan's criteria case.
 func (t *turn) criteriaWordRefusal(in toolInput) string {
-	kind := factoryd.CasePlanCriteria
+	kind := casekinds.CasePlanCriteria
 	if _, _, merge, err := t.pending(in, factoryd.ApprovalMerge); err == nil && merge && in.Action != "confirm" {
-		kind = factoryd.CaseMergeApproval
+		kind = casekinds.CaseMergeApproval
 	}
 	why := factoryd.CriteriaWordRefusal(kind)
 	return strings.ToUpper(why[:1]) + why[1:] + "."

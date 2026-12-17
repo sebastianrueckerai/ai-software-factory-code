@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // monthCapReached and projectCapReached open the escalation of a card
@@ -36,13 +37,13 @@ const (
 // (policy.ResetCap).
 var capOpenings = map[string]struct {
 	waits, resumes string
-	kind           CaseKind
+	kind           casekinds.CaseKind
 	period, name   string
 	cap            string
 }{
-	policy.RefusedDayCap:     {DayCapReached, dayCapResumes, CaseDayCap, "day", "day cap", policy.CapDay},
-	policy.RefusedMonthCap:   {monthCapReached, monthCapResumes, CaseMonthCap, "month", "month cap", policy.CapMonth},
-	policy.RefusedProjectCap: {projectCapReached, projectCapResumes, CaseProjectCap, "month", "project's month cap", policy.CapProject},
+	policy.RefusedDayCap:     {DayCapReached, dayCapResumes, casekinds.CaseDayCap, "day", "day cap", policy.CapDay},
+	policy.RefusedMonthCap:   {monthCapReached, monthCapResumes, casekinds.CaseMonthCap, "month", "month cap", policy.CapMonth},
+	policy.RefusedProjectCap: {projectCapReached, projectCapResumes, casekinds.CaseProjectCap, "month", "project's month cap", policy.CapProject},
 }
 
 // capGateway says the gateway refused a session's call at the cap
@@ -75,8 +76,8 @@ func capWaitStop(decision, reason string) Stop {
 
 // capKind is the kind of the case of a card the cap of decision stopped,
 // other for a decision no cap names.
-func capKind(decision string) CaseKind {
-	return cmp.Or(capOpenings[decision].kind, CaseOther)
+func capKind(decision string) casekinds.CaseKind {
+	return cmp.Or(capOpenings[decision].kind, casekinds.CaseOther)
 }
 
 // capRefused is the escalation reason of a session the gateway refused at

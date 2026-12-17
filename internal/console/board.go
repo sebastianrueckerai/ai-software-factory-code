@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 var funcs = template.FuncMap{
@@ -3592,7 +3593,7 @@ func (c *Console) seedCardAsk(ctx context.Context, bt factoryd.BoardTask, who st
 	for i := range events { // newest first
 		// a monitor's ask sits beside the card's run and is answered by its
 		// case's number: the thread is the card's own ask's
-		if events[i].Kind == kernel.EventQuestionAsked && events[i].Detail["case_kind"] != string(factoryd.CaseMonitorFlag) {
+		if events[i].Kind == kernel.EventQuestionAsked && events[i].Detail["case_kind"] != string(casekinds.CaseMonitorFlag) {
 			ask = &events[i]
 			break
 		}

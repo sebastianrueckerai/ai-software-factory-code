@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"golang.org/x/net/html"
 )
 
@@ -70,7 +71,7 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 		}
 		return all[i]
 	}
-	capped, merge, plan := fixture(facefixtures.GroupCase, string(factoryd.CaseSessionCap)), fixture(facefixtures.GroupApproval, factoryd.ApprovalMerge),
+	capped, merge, plan := fixture(facefixtures.GroupCase, string(casekinds.CaseSessionCap)), fixture(facefixtures.GroupApproval, factoryd.ApprovalMerge),
 		fixture(facefixtures.GroupApproval, factoryd.ApprovalPlan)
 	card := capped.Task
 	ref := "#" + strconv.FormatInt(card.IssueNumber, 10)
@@ -248,7 +249,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 	now := time.Now()
 	return []galleryEntry{
 		{galleryBoard, "three open cases", func(r *rig) string {
-			fx := fixture(facefixtures.GroupCase, string(factoryd.CaseAgentEscalate))
+			fx := fixture(facefixtures.GroupCase, string(casekinds.CaseAgentEscalate))
 			s := fixtureScene(fx, all)
 			for i, flag := range []string{"wait_over_bound", "session_no_push"} {
 				c := *fixture(facefixtures.GroupFlag, flag).Case
@@ -272,7 +273,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			return r.seedScene(s)
 		}},
 		{galleryBoard, "a long suggested choice", func(r *rig) string {
-			fx := fixture(facefixtures.GroupCase, string(factoryd.CasePlanQuestion))
+			fx := fixture(facefixtures.GroupCase, string(casekinds.CasePlanQuestion))
 			const long = "Page back to the newest 500 rows on quiet days and busy days"
 			q := fx.Plan.Questions[0]
 			q.Choices, q.Recommended = []string{"One day", "One week", long}, long
@@ -321,7 +322,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			return r.seedScene(s)
 		}},
 		{galleryBoard, "author wait", func(r *rig) string {
-			return r.seedScene(fixtureScene(fixture(facefixtures.GroupCase, string(factoryd.CaseAgentRequestInfo)), all))
+			return r.seedScene(fixtureScene(fixture(facefixtures.GroupCase, string(casekinds.CaseAgentRequestInfo)), all))
 		}},
 		{galleryBoard, "long words", plain(kernel.Task{ID: facefixtures.TaskID(2402), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 			Repository: facefixtures.Repository, IssueNumber: 2402, Source: kernel.SourceAPI, Author: "factory-chat", ChatFiled: true, CreatedAt: now.Add(-2 * time.Hour),
