@@ -408,13 +408,13 @@ func (r *session) Screen(ctx context.Context, taskID string) (activityio.ScreenR
 	if err != nil {
 		return activityio.ScreenResult{}, err
 	}
-	res := activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{fmt.Sprintf("the screening task %s ended %s", child.ID, child.Status)}}
+	res := activityio.ScreenResult{Verdict: activityio.ScreenSuspect, Reasons: []string{fmt.Sprintf("the screening task %s ended %s", child.ID, child.Status)}}
 	if child.Status == "done" {
 		res = parseScreening(child.AgentSummary)
 	}
 	res.Report = child.ID
 	r.record(ctx, t.ID, StepScreening, gateresults.GateEnd(t, gateresults.GateScreening, map[string]any{"verdict": res.Verdict, "reasons": res.Reasons, "report": child.ID}))
-	if res.Verdict == ScreenSuspect {
+	if res.Verdict == activityio.ScreenSuspect {
 		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "report": child.ID}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)
@@ -441,7 +441,7 @@ const screeningNoVerdict = "the screening's answer is no verdict: "
 // filed; a report with no filed answer is suspect, which a human then
 // judges.
 func parseScreening(text string) activityio.ScreenResult {
-	invalid := activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{screeningNoVerdict + textutil.Truncate(strings.TrimSpace(text), 300)}}
+	invalid := activityio.ScreenResult{Verdict: activityio.ScreenSuspect, Reasons: []string{screeningNoVerdict + textutil.Truncate(strings.TrimSpace(text), 300)}}
 	var v answers.ScreeningAnswer
 	if err := json.Unmarshal([]byte(text), &v); err != nil {
 		return invalid
@@ -629,11 +629,11 @@ func checkScreeningFiling(raw json.RawMessage) (string, []string) {
 	if found := decodeFiling(policy.ToolFileScreening, raw, &a); found != nil {
 		return "", found
 	}
-	if a.Verdict != activityio.ScreenClear && a.Verdict != ScreenSuspect {
-		return "", []string{fmt.Sprintf("file_screening: the verdict %q is neither %s nor %s: file one of them", a.Verdict, activityio.ScreenClear, ScreenSuspect)}
+	if a.Verdict != activityio.ScreenClear && a.Verdict != activityio.ScreenSuspect {
+		return "", []string{fmt.Sprintf("file_screening: the verdict %q is neither %s nor %s: file one of them", a.Verdict, activityio.ScreenClear, activityio.ScreenSuspect)}
 	}
 	res := screenResult(a, activityio.ScreenResult{})
-	if a.Verdict == ScreenSuspect && !slices.ContainsFunc(a.Reasons, func(s string) bool { return strings.TrimSpace(s) != "" }) {
+	if a.Verdict == activityio.ScreenSuspect && !slices.ContainsFunc(a.Reasons, func(s string) bool { return strings.TrimSpace(s) != "" }) {
 		return "", []string{"file_screening: a suspect verdict needs a reason: the text it rests on, quoted"}
 	}
 	b, err := json.Marshal(answers.ScreeningAnswer{Verdict: res.Verdict, Reasons: append([]string{}, res.Reasons...)})
@@ -684,8 +684,8 @@ func screenResult(v answers.ScreeningAnswer, invalid activityio.ScreenResult) ac
 	switch v.Verdict {
 	case activityio.ScreenClear:
 		return activityio.ScreenResult{Verdict: activityio.ScreenClear}
-	case ScreenSuspect:
-		res := activityio.ScreenResult{Verdict: ScreenSuspect}
+	case activityio.ScreenSuspect:
+		res := activityio.ScreenResult{Verdict: activityio.ScreenSuspect}
 		for _, reason := range v.Reasons {
 			if reason = strings.TrimSpace(reason); reason != "" && len(res.Reasons) < prompts.Slack(answers.MaxScreeningReasons) {
 				res.Reasons = append(res.Reasons, cut(reason, prompts.Slack(answers.MaxScreeningReason)))
@@ -769,17 +769,17 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 	var res activityio.ScreenResult
 	switch {
 	case errors.As(err, &refusal):
-		res = activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"the screening failed: refused by the gateway (" + refusal.Decision + "): " + refusal.Reason}}
+		res = activityio.ScreenResult{Verdict: activityio.ScreenSuspect, Reasons: []string{"the screening failed: refused by the gateway (" + refusal.Decision + "): " + refusal.Reason}}
 	case errors.As(err, &none):
-		res = activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"the screening failed: " + none.Error()}}
+		res = activityio.ScreenResult{Verdict: activityio.ScreenSuspect, Reasons: []string{"the screening failed: " + none.Error()}}
 	case errors.As(err, &bad):
-		res = activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{screeningNoVerdict + bad.Error()}}
+		res = activityio.ScreenResult{Verdict: activityio.ScreenSuspect, Reasons: []string{screeningNoVerdict + bad.Error()}}
 	case err != nil:
 		return activityio.ScreenResult{}, err
 	case v.Clear:
 		res = activityio.ScreenResult{Verdict: activityio.ScreenClear}
 	default:
-		res = activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{ScreenSuspect + ", " + by.line()}}
+		res = activityio.ScreenResult{Verdict: activityio.ScreenSuspect, Reasons: []string{activityio.ScreenSuspect + ", " + by.line()}}
 	}
 	res.Answer = text
 	step := map[string]any{"answer": true, "model": by.Model, "verdict": res.Verdict, "reasons": res.Reasons}
@@ -787,7 +787,7 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 		step["p"] = by.P
 	}
 	r.record(ctx, t.ID, StepScreening, gateresults.GateEnd(t, gateresults.GateScreening, step))
-	if res.Verdict == ScreenSuspect {
+	if res.Verdict == activityio.ScreenSuspect {
 		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "answer": true}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)

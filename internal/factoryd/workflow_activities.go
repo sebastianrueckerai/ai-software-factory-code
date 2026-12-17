@@ -651,7 +651,7 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (activityio.Fu
 	// stop names (fundFor) covers that part too
 	ceiling := policy.SessionHeadroom(own.Free(), req.ReserveEUR)
 	left := math.Floor(ceiling*1000+1e-6) / 1000
-	opens, state := BudgetRefused, fmt.Sprintf("%s EUR of the %s EUR budget remains", textutil.EUR(max(left, 0)), textutil.EUR(t.BudgetEUR))
+	opens, state := activityio.BudgetRefused, fmt.Sprintf("%s EUR of the %s EUR budget remains", textutil.EUR(max(left, 0)), textutil.EUR(t.BudgetEUR))
 	if free.Reserve > 0 {
 		state = fmt.Sprintf("The card spent %s EUR of its %s EUR budget", textutil.EUR(own.Spent), textutil.EUR(t.BudgetEUR))
 	}

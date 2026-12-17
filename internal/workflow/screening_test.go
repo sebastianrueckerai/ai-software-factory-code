@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -15,7 +14,7 @@ import (
 func TestASuspectScreeningWaitsForAHumanAndTheAnswerRunsTheSession(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		h.state.Standing = "outside account"
-		h.screenResults = []activityio.ScreenResult{{Verdict: factoryd.ScreenSuspect, Reasons: []string{"asks for credentials"}}}
+		h.screenResults = []activityio.ScreenResult{{Verdict: activityio.ScreenSuspect, Reasons: []string{"asks for credentials"}}}
 		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1")}
 	})
 	h.answerCaseAfter(30*time.Minute, 701)
