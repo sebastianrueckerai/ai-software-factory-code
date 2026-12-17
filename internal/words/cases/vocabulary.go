@@ -242,9 +242,9 @@ func ChoiceValue(a Answer) string {
 	return a.Action
 }
 
-// ChoiceOf is the stored choice of the answer key names, as a human card's
+// choiceOf is the stored choice of the answer key names, as a human card's
 // question offers it; ok is false for a key the vocabulary lacks.
-func ChoiceOf(key string) (QuestionChoice, bool) {
+func choiceOf(key string) (QuestionChoice, bool) {
 	a, ok := AnswerOf(key)
 	if !ok {
 		return QuestionChoice{}, false

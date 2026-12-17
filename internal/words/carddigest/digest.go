@@ -347,7 +347,8 @@ func FindingID(text string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// ResetLayout is the layout of ResetStamp.
+// ResetLayout is the layout a line says the time at of a reset in: dated
+// when that was on another UTC day than now's.
 func ResetLayout(at, now time.Time) string {
 	if at.UTC().Format(time.DateOnly) != now.UTC().Format(time.DateOnly) {
 		return kernel.LayoutDay
