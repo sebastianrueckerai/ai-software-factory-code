@@ -1,4 +1,4 @@
-package factoryd
+package chain
 
 import (
 	"bytes"

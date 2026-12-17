@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -327,13 +328,13 @@ func updateEgressSpec(gitHost string, hosts []string) map[string]any {
 	egress := []any{factoryd.ForgejoHTTPEgress(), factoryd.AthensEgress()}
 	// an empty toFQDNs would admit 443 to every destination
 	if len(names) > 0 {
-		egress = append(egress, factoryd.FQDNEgress(names))
+		egress = append(egress, chain.FQDNEgress(names))
 	}
-	dns := slices.Concat(names, factoryd.MatchNames(gitHost), factoryd.MatchNames(worker.AthensHost))
+	dns := slices.Concat(names, chain.MatchNames(gitHost), chain.MatchNames(worker.AthensHost))
 	return map[string]any{
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": updatePodName},
 		},
-		"egress": append(egress, factoryd.DNSEgress(dns)),
+		"egress": append(egress, chain.DNSEgress(dns)),
 	}
 }

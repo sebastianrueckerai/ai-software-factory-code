@@ -231,11 +231,11 @@ func (r *Roller) Run(ctx context.Context) {
 	}
 }
 
-// runsPage is how many runs one read of the runs list asks for: a run
+// RunsPage is how many runs one read of the runs list asks for: a run
 // carries its event payload, so a page of 20 answers about 470 KB and a
 // page of 50 passes MaxForgejoAnswer.
 // Walking pages by (page-1)*n needs the forge to honor the limit asked.
-const runsPage = 20
+const RunsPage = 20
 
 func (r *Roller) poll(ctx context.Context) error {
 	settled, err := r.Store.SettleRollRequests(ctx)
@@ -285,7 +285,7 @@ func (r *Roller) poll(ctx context.Context) error {
 	if early {
 		_, level = r.setFlux(ctx, nil, groups, queued, "")
 	}
-	runs, err := r.Forgejo.ActionRuns(ctx, r.Token, r.Repo.Owner, r.Repo.Name, url.Values{"event": {"push"}, "limit": {strconv.Itoa(runsPage)}})
+	runs, err := r.Forgejo.ActionRuns(ctx, r.Token, r.Repo.Owner, r.Repo.Name, url.Values{"event": {"push"}, "limit": {strconv.Itoa(RunsPage)}})
 	if err != nil {
 		return errors.Join(level, err)
 	}
@@ -1883,7 +1883,7 @@ func RollRefusedQuestion(short string, names, lines []string, runURL string) cas
 			"Main CI's image jobs sign each image they push. No signature means a job did not sign it or the tag was pushed outside main CI. " +
 			"A signature by another key means the code repository's Actions secret `COSIGN_PRIVATE_KEY` is not the key k8s/cosign.pub holds. " +
 			"Find which, fix it, and close this issue. The next green push run of main is judged again, and an empty commit on main starts one.",
-		Choices:  humanDoneChoices,
+		Choices:  HumanDoneChoices,
 		Happened: fmt.Sprintf("Main's run is green at commit %s, and %s of it %s no signature by the factory's key.", short, textutil.Plural(len(names), "image", "images"), carry(len(names))),
 		Waits:    "The new images stay off the cluster until they are signed.",
 		Check:    "Closes the card. The factory judges the images of main's next green run again.",

@@ -243,6 +243,9 @@ type gateReport struct {
 	noVerdict []gateresults.CriterionVerdict
 }
 
+// proofOutcome is what one proof's run showed: an outcome and its evidence.
+type proofOutcome struct{ Outcome, Message string }
+
 // criteriaReport judges the runs of plan p at head by their results:
 // findings for the builder, lines for the comment, entries for the
 // timeline, the proofs it opens. A run without a result reported nothing:

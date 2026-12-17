@@ -1,4 +1,11 @@
-package factoryd
+// Package chain watches main after a merge and runs the checks of every
+// pull request: the chain poller that reads main's CI runs into one
+// verdict per head, files and closes the repair of a red head and asks
+// about a stalled one, the CI spawner with the runner pods and the build
+// machines it starts, and the runs a sweep reads. It sits on top of the
+// run engine (internal/factoryd) and imports it; the engine never
+// imports it.
+package chain
 
 import (
 	"cmp"
@@ -15,6 +22,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -49,7 +57,7 @@ type ChainStore interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
-	ChainLadder(ctx context.Context, repository, sha string) (ChainLadder, error)
+	ChainLadder(ctx context.Context, repository, sha string) (factoryd.ChainLadder, error)
 	MarkChainRerun(ctx context.Context, repository, sha string) error
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
@@ -125,13 +133,13 @@ type ChainPoller struct {
 	// default.
 	Policy func() policy.Version
 	// Workflows starts the repair card a red head files.
-	Workflows Workflows
+	Workflows factoryd.Workflows
 	// End ends merged card taskID done, covered by green run run: the
 	// runner's EndCovered, through the one function that ends a task.
 	End func(ctx context.Context, taskID string, run int64) error
 	// Timeline records the events of the cards the poller files; nil
 	// records none.
-	Timeline *Timeline
+	Timeline *factoryd.Timeline
 	// Own is the factory's own repository: a red head there files no
 	// repair card — mainfix owns a red push run, the roll task a red roll.
 	Own kernel.Repo
@@ -357,7 +365,7 @@ func (p *ChainPoller) companions(ctx context.Context, proj kernel.Project) {
 		if p.woken[card.ID] {
 			continue
 		}
-		pins, err := cardCompanions(ctx, p.Store, card)
+		pins, err := factoryd.CardCompanions(ctx, p.Store, card)
 		if err != nil {
 			continue
 		}
@@ -676,7 +684,7 @@ func (p *ChainPoller) record(ctx context.Context, proj kernel.Project, cfg polic
 func (p *ChainPoller) mainRuns(ctx context.Context, proj kernel.Project) ([]forge.ActionRun, error) {
 	repo := proj.Repo()
 	runs, err := p.Forgejo.ActionRuns(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name,
-		url.Values{"event": {"push"}, "limit": {strconv.Itoa(runsPage)}})
+		url.Values{"event": {"push"}, "limit": {strconv.Itoa(factoryd.RunsPage)}})
 	if err != nil {
 		return nil, err
 	}
@@ -735,7 +743,7 @@ func (p *ChainPoller) backfillRepository(ctx context.Context, proj kernel.Projec
 	oldest := slices.Min(ids)
 	for page := 1; len(want) > 0; page++ {
 		runs, err := p.Forgejo.ActionRuns(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name,
-			url.Values{"event": {"push"}, "limit": {strconv.Itoa(runsPage)}, "page": {strconv.Itoa(page)}})
+			url.Values{"event": {"push"}, "limit": {strconv.Itoa(factoryd.RunsPage)}, "page": {strconv.Itoa(page)}})
 		if err != nil {
 			log.Printf("chain poller: %s: backfill page %d: %v", proj.Repository, page, err)
 			break
@@ -1082,7 +1090,7 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 // watch follows proj's head row's verdict: pending with no progress past
 // the project's stall bound (headClock) records the stall once (stalled)
 // and climbs the stall
-// ladder every tick (climb) until a member dismisses it; concluded
+// ladder every tick (climb) until a human dismisses it; concluded
 // failure calls repair; a green head ends the episode and resolves the
 // alerts. An open stall or repair card whose head no longer needs it
 // closes (settleChainCards). A head superseded while pending leaves its
@@ -1214,7 +1222,7 @@ func (p *ChainPoller) stalled(ctx context.Context, repository, sha string) {
 // which Forgejo does not run again, a skipped run, a required status:
 // never re-run). One stall card stands per repository; a closed one of
 // this commit ("check again") holds the next a bound after its close.
-func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string, bound time.Duration, since time.Time, l ChainLadder, pending []string, stuck []forge.ActionRun) {
+func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string, bound time.Duration, since time.Time, l factoryd.ChainLadder, pending []string, stuck []forge.ActionRun) {
 	repository := proj.Repository
 	atOnce := false
 	if stuck = endedRuns(stuck); l.RerunAt.IsZero() && len(stuck) > 0 {
@@ -1266,7 +1274,7 @@ func (p *ChainPoller) askStall(ctx context.Context, proj kernel.Project, sha str
 		log.Printf("chain poller: %s: read the held cards: %v", repository, err)
 		return
 	}
-	t, err := EscalateToHuman(ctx, p.Store, p.Forgejo, proj.Repo(), StallQuestion(repository, sha, since, pending, cards),
+	t, err := factoryd.EscalateToHuman(ctx, p.Store, p.Forgejo, proj.Repo(), StallQuestion(repository, sha, since, pending, cards),
 		"the chain poller", kernel.Task{Source: kernel.SourceChainStall, SHA: sha})
 	if err != nil {
 		log.Printf("chain poller: %s: file the stall card: %v", repository, err)
@@ -1297,7 +1305,7 @@ func (p *ChainPoller) settleChainCards(ctx context.Context, repository, sha, ver
 		switch {
 		case repair && card.Status == "merged":
 		case repair && verdict == "success", !repair && card.SHA == sha && verdict != "pending":
-			p.closeChainCard(ctx, repository, card, fmt.Sprintf("the chain of %s concluded %s at %s", repository, verdictWord(verdict), sha))
+			p.closeChainCard(ctx, repository, card, fmt.Sprintf("the chain of %s concluded %s at %s", repository, factoryd.VerdictWord(verdict), sha))
 		case card.SHA != sha && (!repair || card.Kind == "human"):
 			p.closeChainCard(ctx, repository, card, fmt.Sprintf("the head of %s moved on to %s", repository, textutil.ShortSHA(sha)))
 		}
@@ -1311,7 +1319,7 @@ func (p *ChainPoller) closeChainCard(ctx context.Context, repository string, car
 	if card.Source == kernel.SourceChainRepair {
 		what = "the red this card was filed for"
 	}
-	if err := CloseIssueAsFactory(ctx, p.Store, p.Forgejo, card, textutil.Capitalize(why)+", so "+what+" no longer stands. Closing this issue."); err != nil {
+	if err := factoryd.CloseIssueAsFactory(ctx, p.Store, p.Forgejo, card, textutil.Capitalize(why)+", so "+what+" no longer stands. Closing this issue."); err != nil {
 		log.Printf("chain poller: %s: close card %s: %v", repository, cases.CardLogName(card), err)
 	}
 }
@@ -1371,7 +1379,7 @@ func (p *ChainPoller) RerunStall(ctx context.Context, repository, sha string) er
 	}
 	head := seen[len(seen)-1]
 	if head.CommitSHA != sha {
-		return ErrStallGone{Head: head.CommitSHA}
+		return factoryd.ErrStallGone{Head: head.CommitSHA}
 	}
 	_, cfg, _ := p.Policy().ProjectOf(repository)
 	verdict, _, stuck, err := p.headVerdict(ctx, proj.Repo(), cfg.Chain.Resolved(), seen, sha)
@@ -1380,7 +1388,7 @@ func (p *ChainPoller) RerunStall(ctx context.Context, repository, sha string) er
 	case err != nil:
 		return err
 	case verdict != "pending":
-		return ErrStallGone{Head: sha, Verdict: verdictWord(verdict)}
+		return factoryd.ErrStallGone{Head: sha, Verdict: factoryd.VerdictWord(verdict)}
 	case len(stuck) == 0:
 		return ErrNothingToRerun
 	}
@@ -1468,7 +1476,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 		runURL = fmt.Sprintf("%s/%s/actions/runs/%d", p.Forgejo.PublicURL, repository, run.Index)
 	}
 	if proj.Agents == policy.AgentsNone {
-		t, _, err := FileHumanTask(ctx, p.Store, p.Forgejo, p.Timeline, proj.Repo(), RepairQuestion(repository, run.CommitSHA, findings, runURL, issues), nil,
+		t, _, err := factoryd.FileHumanTask(ctx, p.Store, p.Forgejo, p.Timeline, proj.Repo(), RepairQuestion(repository, run.CommitSHA, findings, runURL, issues), nil,
 			kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: run.CommitSHA, Source: kernel.SourceChainRepair, Author: p.Forgejo.BotUser}, "")
 		if err != nil {
 			log.Printf("chain poller: %s: file the repair card: %v", repository, err)
@@ -1478,7 +1486,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 		return
 	}
 	b := RepairCard(repository, run.CommitSHA, findings, runURL, issues)
-	t, ref, err := FileAgentTask(ctx, p.Store, p.Forgejo, p.Workflows, p.Timeline, proj, b, nil, kernel.Task{
+	t, ref, err := factoryd.FileAgentTask(ctx, p.Store, p.Forgejo, p.Workflows, p.Timeline, proj, b, nil, kernel.Task{
 		ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(p.Policy().Document.Budget, proj.Budget, policy.TrackDirect, 0),
 		Objective: alerts.IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceChainRepair,
 	})
@@ -1504,7 +1512,7 @@ func RepairCard(repository, sha string, findings []string, runURL string, cards 
 	}
 	if len(cards) > 0 {
 		fmt.Fprintf(&b, "\nThe cards whose change this head carried: %s. They stay merged until a green chain covers them; this card is their repair.\n",
-			IssueRefs(cards))
+			factoryd.IssueRefs(cards))
 	} else {
 		b.WriteString("\nNo card's change rides this head; the chain alone is the work.\n")
 	}
@@ -1533,15 +1541,6 @@ func (p *ChainPoller) repairHeld(ctx context.Context, card kernel.Task, sha stri
 	return err == nil && !cases.BotCloseRecorded(events, card), err
 }
 
-// IssueRefs names issues as a person reads them: "#3, #5".
-func IssueRefs(issues []int64) string {
-	refs := make([]string, len(issues))
-	for i, n := range issues {
-		refs[i] = fmt.Sprintf("#%d", n)
-	}
-	return strings.Join(refs, ", ")
-}
-
 // RegisterPollAge exports factory.chain.poll_age{repository}: the seconds
 // since the poller's last successful tick of each repository, computed at
 // each export — never recorded at tick time, which would read 0 for as
@@ -1567,7 +1566,7 @@ func (p *ChainPoller) RegisterPollAge(meter metric.Meter) error {
 func StallQuestion(repository, sha string, since time.Time, pending []string, cards []int64) cases.HumanQuestion {
 	held := "No merged card waits on the chain."
 	if len(cards) > 0 {
-		held = "The stall holds " + IssueRefs(cards) + ": merged, they wait for a green chain to cover them."
+		held = "The stall holds " + factoryd.IssueRefs(cards) + ": merged, they wait for a green chain to cover them."
 	}
 	b := cases.SourceBriefs[kernel.SourceChainStall](cases.BriefFacts{Name: repository})
 	var said kernel.Moments
@@ -1595,7 +1594,7 @@ func RepairQuestion(repository, sha string, findings []string, runURL string, ca
 	short := textutil.ShortSHA(sha)
 	carried := "No card's change rides this head. The chain alone is the work."
 	if len(cards) > 0 {
-		carried = "The head carries " + IssueRefs(cards) + ": merged, they wait for a green chain to cover them. This card is their repair."
+		carried = "The head carries " + factoryd.IssueRefs(cards) + ": merged, they wait for a green chain to cover them. This card is their repair."
 	}
 	if runURL != "" {
 		carried = "The run: " + runURL + "\n\n" + carried
@@ -1607,9 +1606,9 @@ func RepairQuestion(repository, sha string, findings []string, runURL string, ca
 		Info: fmt.Sprintf("The chain of %s is red at commit %s: %s. The project runs no agents, so a human repairs it.", repository, short, textutil.AndList(findings)) +
 			"\n\n" + carried + "\n\nRead the run's log or the red status, find the cause, fix it from main's head, and push: the fix rides the chain again, and a green chain ends every wait. " +
 			"A green head closes this card by itself, and so does a head that moves on. Closing it yourself dismisses the red at commit " + short + ": no new card asks until the head changes.",
-		Choices:  humanDoneChoices,
+		Choices:  factoryd.HumanDoneChoices,
 		Happened: fmt.Sprintf("The chain of %s is red at commit %s, with %s.", repository, short, textutil.Plural(len(findings), "failed check", "failed checks")),
-		Waits:    waitOnChain(cards),
+		Waits:    factoryd.WaitOnChain(cards),
 		Check:    fmt.Sprintf("Closes the card and lets the red at commit %s stand. A red chain at a newer head files a new card.", short),
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -907,7 +908,7 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 // waiting: a pull the spawner gave up on lives in its memory, so after a
 // restart it is not seen until the spawner gives up again, which alone
 // says nothing of the cause.
-func (in *AlertIntake) RunnerPass(ctx context.Context, holds []factoryd.RunnerHold, started bool, now time.Time) error {
+func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold, started bool, now time.Time) error {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	rows, err := in.Store.NewestAlertRows(ctx, alerts.AlertSigNoz, in.Namespace)

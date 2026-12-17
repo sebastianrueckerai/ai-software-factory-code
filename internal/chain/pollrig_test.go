@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -74,7 +75,7 @@ type pollRig struct {
 	t        *testing.T
 	forge    *forgetest.Forgejo
 	store    *factoryd.PGStore
-	poller   *factoryd.ChainPoller
+	poller   *chain.ChainPoller
 	projects *pollProjects
 	tree     policy.Tree
 	treeMu   sync.Mutex
@@ -109,9 +110,9 @@ func newPollRig(t *testing.T, repositories ...string) *pollRig {
 
 // newPoller is a fresh chain poller on the rig's forge and store, as a
 // restarted factoryd builds it.
-func (r *pollRig) newPoller() *factoryd.ChainPoller {
+func (r *pollRig) newPoller() *chain.ChainPoller {
 	own, _ := kernel.SplitRepo(pollCode)
-	return &factoryd.ChainPoller{
+	return &chain.ChainPoller{
 		Forgejo: &forge.Forgejo{BaseURL: r.forge.URL, PublicURL: "https://git.example", BotUser: r.forge.BotUser, BotPassword: r.forge.BotPassword,
 			ProjectsToken: pollProjectsToken, Seeded: map[string]string{policy.SecretCIRegistrar: actionsToken, policy.SecretConfig: configToken}},
 		Store: r.store, Projects: r.projects, Workflows: r.wf, Own: own, Poll: time.Hour,

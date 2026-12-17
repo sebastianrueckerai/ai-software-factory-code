@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -1826,7 +1827,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 				log.Printf("console: %s re-runs the stall of %s: %v", a.s.user, t.Repository, err)
 				return 0, refuse(http.StatusConflict, "Forgejo re-runs no action run of "+t.Repository+
 					": it has no rerun API (that came with Forgejo 17), or the project's actions token lacks the right. Check again or dismiss.")
-			case errors.Is(err, factoryd.ErrNothingToRerun):
+			case errors.Is(err, chain.ErrNothingToRerun):
 				return 0, refuse(http.StatusConflict, "No run of the head can run again now. Forgejo runs a run again only once it has ended, and a skipped run or a pending required status never runs again. Look again, or end the card.")
 			case err != nil:
 				log.Printf("console: %s re-runs the stall of %s: %v", a.s.user, t.Repository, err)

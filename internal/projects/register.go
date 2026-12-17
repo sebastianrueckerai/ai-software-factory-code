@@ -26,6 +26,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -1161,7 +1162,7 @@ func ProjectNetworkPolicy(p kernel.Project, ns string) map[string]any {
 	}
 	if e, ok := p.Staging(); ok && e.Namespace == ns {
 		in = append(in, map[string]any{"fromEndpoints": []any{map[string]any{"matchLabels": map[string]string{
-			"app.kubernetes.io/name": "ci-runner", factoryd.CIRoleLabel: factoryd.CIRoleSmoke, "k8s:io.cilium.k8s.namespace.labels." + factoryd.CIProjectLabel: p.Name}}},
+			"app.kubernetes.io/name": "ci-runner", chain.CIRoleLabel: chain.CIRoleSmoke, "k8s:io.cilium.k8s.namespace.labels." + chain.CIProjectLabel: p.Name}}},
 			"toPorts": ports("TCP", "8080")})
 	}
 	return map[string]any{"endpointSelector": map[string]any{}, "ingress": in, "egress": out}

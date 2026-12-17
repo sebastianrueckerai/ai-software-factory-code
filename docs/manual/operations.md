@@ -491,7 +491,7 @@ credential-shaped variable beyond the job-token names, no credential
 file, and a push with the job token refused.
 
 `.forgejo/workflows/pr.yml` runs on those pull requests,
-`runs-on: pr-untrusted`. factoryd's CI spawner (`internal/factoryd/chain_ci.go`)
+`runs-on: pr-untrusted`. factoryd's CI spawner (`internal/chain/chain_ci.go`)
 polls Forgejo for Actions jobs waiting on that label, registers a
 repo-scoped ephemeral runner (`forgejo-ci-registrar` token, never the
 repository or registry credential, never mounted into the runner pod),
@@ -525,7 +525,7 @@ and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod
 in the cluster was the one exception the admission policy had to make.
 Image builds of pull requests run outside the cluster instead
-(`internal/factoryd/chain_buildvm.go`), on a base that has build
+(`internal/chain/chain_buildvm.go`), on a base that has build
 machines. Key `build_machines` of ConfigMap `cluster-facts` says which:
 `hetzner` on the Hetzner base, `local` on a local base whose container
 runs the build-machine agent, `none` on a local base without it, whose

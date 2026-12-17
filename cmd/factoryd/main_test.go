@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloudtest"
@@ -333,7 +334,7 @@ func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 		t.Fatal("runShutdown did not return")
 	}
 	want := []string{"ciSpawnerNoticed", "ciSpawnerStopped", "workerStop",
-		"ciSweepList:" + factoryd.CISweepLabelSelector, "ciSweepDelete:7", "workLockReleased"}
+		"ciSweepList:" + chain.CISweepLabelSelector, "ciSweepDelete:7", "workLockReleased"}
 	if got := rec.Ops(); !slices.Equal(got, want) {
 		t.Fatalf("ops = %v; want %v", got, want)
 	}

@@ -71,35 +71,6 @@ func runnerUUIDOfLog(log []byte) string {
 // runnerDiedMarker is what a red job's note names when its log ends cut.
 const runnerDiedMarker = "the runner died: its log holds no closing line and no FAIL line"
 
-var (
-	closingLine = regexp.MustCompile(`^[^\w\s]*\s*Job (?:succeeded|failed)\s*$`)
-	failLine    = regexp.MustCompile(`^(?:--- )?FAIL\b`)
-)
-
-// runnerDied reports whether a red job's log ends cut: a runner that ran
-// to its end writes a closing line, "Job failed" or "Job succeeded", and a
-// failing go test writes a FAIL line; a pod killed, evicted or lost mid-job
-// leaves neither.
-func runnerDied(log []byte) bool {
-	for _, line := range strings.Split(string(log), "\n") {
-		line = stripLogTimestamp(strings.TrimRight(line, "\r"))
-		if closingLine.MatchString(line) || failLine.MatchString(line) {
-			return false
-		}
-	}
-	return true
-}
-
-// rerunNote is one re-run the checks gate asked of Forgejo: the job, its
-// run's number and the attempt the re-run is. id keeps the gate from asking
-// for the same attempt twice while Forgejo still lists it.
-type rerunNote struct {
-	Job     string `json:"job"`
-	Run     int64  `json:"run"`
-	Attempt int64  `json:"attempt"`
-	id      int64
-}
-
 // killedChecks reads the runs of the failing checks of cs. A killed job is
 // re-run by the cause its runner pod's death record names: one whose pod
 // the platform ended at each attempt up to ciPlatformReruns, one its own

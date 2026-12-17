@@ -5,8 +5,6 @@ import (
 	"errors"
 	"log"
 	"net"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -14,143 +12,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
-const (
-	failKindFailed     = "failed"
-	failKindNoTestRan  = "no test ran"
-	failKindNoneNamed  = "no test named"
-	failKindNoneInLog  = "no test failure in its log"
-	failKindLogMissing = "log not readable"
-	failKindCancelled  = "cancelled"
-	failKindLogCut     = "its log is longer than 8 MiB; failures past that are not read"
-	failKindLogSlow    = "its log could not be read in time"
-)
-
 // failedTestsBudget bounds every log read of one request together, well
 // inside the activity's own time: a stalled read costs the list, never the
 // request.
 var failedTestsBudget = 45 * time.Second
-
-const (
-	// maxFailedTests bounds the entries a request carries; the rest is
-	// counted in MergeSpec.FailedTestsMore.
-	maxFailedTests = 50
-	// maxJobLog bounds what is read of one job's log.
-	maxJobLog = 8 << 20
-	// maxPendingTests bounds the tests waiting for their package line.
-	maxPendingTests = 1000
-)
-
-// Names are checked against the grammar of Go identifiers and package
-// paths, so no free text of a log reaches a reader through them.
-var (
-	testNameRe    = regexp.MustCompile(`^(?:Test|Fuzz|Example)[A-Za-z0-9_]*$`)
-	packagePathRe = regexp.MustCompile(`^[A-Za-z0-9._~/-]+$`)
-	durationRe    = regexp.MustCompile(`^[0-9.]+(?:ns|µs|ms|s|m|h)(?:[0-9.]+(?:ns|µs|ms|s|m|h))*$`)
-
-	failedTestLine = regexp.MustCompile(`^--- FAIL: (\S+)`)
-	failedPkgLine  = regexp.MustCompile(`^FAIL\s+(\S+)(.*)$`)
-	timeoutLine    = regexp.MustCompile(`^panic: test timed out after (\S+)`)
-	runningLine    = regexp.MustCompile(`^\s+(\S+) \(`)
-)
-
-// failScan reads go test's log line by line: each unindented "--- FAIL:
-// Name" line is a failing test, and each test of the "running tests:" block
-// of go test's own timeout one the timeout killed; the next "FAIL<TAB>
-// package" line puts them in their package. Subtests, indented or after a
-// slash, stay under their parent.
-type failScan struct {
-	out     []gateresults.FailedTest
-	more    int
-	pending []gateresults.FailedTest
-	seen    map[gateresults.FailedTest]bool
-	timeout string // the duration of a timeout panic not yet closed by its package line
-	running bool   // inside the "running tests:" block
-}
-
-func newFailScan() *failScan { return &failScan{seen: map[gateresults.FailedTest]bool{}} }
-
-func (s *failScan) add(f gateresults.FailedTest) {
-	if s.seen[f] {
-		return
-	}
-	s.seen[f] = true
-	if len(s.out) < maxFailedTests {
-		s.out = append(s.out, f)
-	} else {
-		s.more++
-	}
-}
-
-func (s *failScan) line(raw string) {
-	line := stripLogTimestamp(strings.TrimRight(raw, "\r\n"))
-	if s.running {
-		if m := runningLine.FindStringSubmatch(line); m != nil {
-			name, _, _ := strings.Cut(m[1], "/")
-			if testNameRe.MatchString(name) {
-				s.hold(gateresults.FailedTest{Test: name, Kind: "timed out after " + s.timeout})
-			}
-			return
-		}
-		s.running = false
-	}
-	switch {
-	case timeoutLine.MatchString(line):
-		if d := timeoutLine.FindStringSubmatch(line)[1]; durationRe.MatchString(d) {
-			s.timeout = d
-		}
-	case s.timeout != "" && strings.TrimSpace(line) == "running tests:":
-		s.running = true
-	case failedTestLine.MatchString(line):
-		if name := failedTestLine.FindStringSubmatch(line)[1]; testNameRe.MatchString(name) {
-			s.hold(gateresults.FailedTest{Test: name, Kind: failKindFailed})
-		}
-	case failedPkgLine.MatchString(line):
-		m := failedPkgLine.FindStringSubmatch(line)
-		pkg := ""
-		if packagePathRe.MatchString(m[1]) {
-			pkg = m[1]
-		}
-		s.closePackage(pkg, m[2])
-	}
-}
-
-// hold keeps f until its package line; past maxPendingTests it is counted.
-func (s *failScan) hold(f gateresults.FailedTest) {
-	if len(s.pending) >= maxPendingTests {
-		s.more++
-		return
-	}
-	s.pending = append(s.pending, f)
-}
-
-// closePackage puts the pending tests in pkg; with none pending the
-// package is the entry.
-func (s *failScan) closePackage(pkg, rest string) {
-	for _, f := range s.pending {
-		f.Package = pkg
-		s.add(f)
-	}
-	if len(s.pending) == 0 && pkg != "" {
-		kind := failKindNoneNamed
-		switch {
-		case s.timeout != "":
-			kind = "timed out after " + s.timeout
-		case strings.Contains(rest, "[build failed]"), strings.Contains(rest, "[setup failed]"):
-			kind = failKindNoTestRan
-		}
-		s.add(gateresults.FailedTest{Package: pkg, Kind: kind})
-	}
-	s.pending, s.timeout, s.running = nil, "", false
-}
-
-// end closes the log: tests whose package line never came keep an empty
-// package, which only a log that ends inside its package has.
-func (s *failScan) end() {
-	for _, f := range s.pending {
-		s.add(f)
-	}
-	s.pending = nil
-}
 
 // failedTests are the entries of the red jobs of sha's failing checks, read
 // from their whole logs through Forgejo's job log API: every red job

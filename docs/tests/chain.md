@@ -1,6 +1,6 @@
 # The behaviours of chain that count
 
-The chain watches main after a merge and runs the checks of every pull request: it reads main's CI runs into one verdict per head, ends a merged card only once a green run covers it, files and closes the repair of a red head, asks about a stalled head, re-runs a job the platform killed, and spawns each CI job's runner in a namespace of its own. Its production files are `internal/factoryd/chain*.go`. A wrong pass, a card ended or a job read green that is not, is the costly failure; the damage column names the measure's classes: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a boundary, 6 what a human sees or must decide.
+The chain watches main after a merge and runs the checks of every pull request: it reads main's CI runs into one verdict per head, ends a merged card only once a green run covers it, files and closes the repair of a red head, asks about a stalled head, re-runs a job the platform killed, and spawns each CI job's runner in a namespace of its own. Its production files are `internal/chain/chain*.go`, and in the engine `chain_failedtests.go` and `chain_killedcheck.go`, the part's methods on the failed tests and the killed jobs. A wrong pass, a card ended or a job read green that is not, is the costly failure; the damage column names the measure's classes: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a boundary, 6 what a human sees or must decide.
 
 ## The verdict of main
 

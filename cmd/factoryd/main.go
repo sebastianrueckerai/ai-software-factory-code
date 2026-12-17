@@ -30,6 +30,7 @@ import (
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/keepalive"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
@@ -272,7 +273,7 @@ func main() {
 	// the base says whether it has build machines: on a base without them
 	// a build job's runner gets no buildkitd and pr.yml builds nothing, and
 	// no collector or shutdown sweep reads the CI project
-	var buildVMs *factoryd.BuildVMs
+	var buildVMs *chain.BuildVMs
 	var ciCollector *cloudres.Collector
 	var ciSweep ciSweeper
 	switch machines := mustEnv("CI_BUILD_MACHINES"); machines {
@@ -284,9 +285,9 @@ func main() {
 			log.Fatalf("build vm sources: %v", err)
 		}
 		ciCollector = &cloudres.Collector{Project: "ci", Registry: cloudRegistry, Provider: provider,
-			OwnerDone: factoryd.CIOwnerDone(kubeClient), NodeIPs: nodeIPs, ReleaseAttempts: 1}
+			OwnerDone: chain.CIOwnerDone(kubeClient), NodeIPs: nodeIPs, ReleaseAttempts: 1}
 		cfg.AllowedSources, cfg.Lease, cfg.Metrics = nodeIPs, ciJobTimeout+15*time.Minute, meters
-		buildVMs, err = factoryd.NewBuildVMs(cfg, provider, cloudRegistry, ciCollector)
+		buildVMs, err = chain.NewBuildVMs(cfg, provider, cloudRegistry, ciCollector)
 		if err != nil {
 			log.Fatalf("build vms: %v", err)
 		}
@@ -341,12 +342,12 @@ func main() {
 	docsToken := secrets["FORGEJO_DOCS_TOKEN"]
 	scrub := redact.New(bootSecrets...)
 	runner.Scrub = scrub
-	placer := &factoryd.Placer{Kube: kubeClient, Repos: factoryd.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
+	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
 	runner.Placer = placer
 	workflows.Places, runner.Places = placer.Read, placer.Read
-	ciSpawner, err := factoryd.NewCISpawner(factoryd.CIConfig{
+	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
-		Repos:            factoryd.CIReposOf(forgejo, store),
+		Repos:            chain.CIReposOf(forgejo, store),
 		RunnerImage:      mustEnv("CI_RUNNER_IMAGE"),
 		PullSecret:       env("PULL_SECRET", "forgejo-registry"),
 		GitBaseURL:       gitBase,
@@ -569,7 +570,7 @@ func main() {
 	begin.Go(func() { monthAlarm.Loop(ctx, time.Minute) })
 	begin.Go(func() { freezeCards.Loop(ctx, time.Minute) })
 	begin.Go(func() { chatBudgetCards.Loop(ctx, time.Minute) })
-	ciRuns := &factoryd.CIRuns{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Metrics: meters, Runs: store}
+	ciRuns := &chain.CIRuns{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Metrics: meters, Runs: store}
 	begin.Go(func() { ciRuns.Run(ctx) })
 	rolls := &factoryd.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Branch: "main",
 		Namespace: kubeClient.Namespace(), Kube: kubeClient, Store: store, Metrics: meters, Poll: 15 * time.Second, Timeout: 30 * time.Minute}
@@ -938,10 +939,10 @@ type workReleaser interface {
 // refuses to touch) and their size. hetzner is the Hetzner CI project;
 // local is the local base's agent, which answers the same API with one
 // throwaway VM at a time on its own bridge, at no price.
-func buildMachines(machines string, hetznerCI *hcloud.Client, secrets map[string]string) (*hcloud.Client, string, factoryd.BuildVMConfig) {
+func buildMachines(machines string, hetznerCI *hcloud.Client, secrets map[string]string) (*hcloud.Client, string, chain.BuildVMConfig) {
 	if machines == "hetzner" {
 		return hetznerCI, mustEnv("CI_BUILD_VM_SOURCES"),
-			factoryd.BuildVMConfig{Max: envInt("CI_BUILD_VMS_MAX", 2), ServerType: env("CI_BUILD_VM_TYPE", "")}
+			chain.BuildVMConfig{Max: envInt("CI_BUILD_VMS_MAX", 2), ServerType: env("CI_BUILD_VM_TYPE", "")}
 	}
 	token := secrets["CI_LOCAL_BUILD_MACHINES_TOKEN"]
 	if token == "" {
@@ -950,12 +951,12 @@ func buildMachines(machines string, hetznerCI *hcloud.Client, secrets map[string
 	agent := hcloud.New(token)
 	agent.BaseURL = mustURL("CI_LOCAL_BUILD_MACHINES_URL")
 	return agent, mustEnv("CI_LOCAL_BUILD_VM_SOURCES"),
-		factoryd.BuildVMConfig{Max: 1, ServerType: "local", Locations: []string{"local"}}
+		chain.BuildVMConfig{Max: 1, ServerType: "local", Locations: []string{"local"}}
 }
 
-// ciSweeper is the CI sweep's provider slice; factoryd.CISweepProvider,
+// ciSweeper is the CI sweep's provider slice; chain.CISweepProvider,
 // which hcloud.Client satisfies. It is nil on a base without build machines.
-type ciSweeper = factoryd.CISweepProvider
+type ciSweeper = chain.CISweepProvider
 
 // errShutdown is the CI spawner context's cancel cause: the process shuts
 // down.
@@ -983,7 +984,7 @@ func runShutdown(ciRunCtx context.Context, ciRunCancel context.CancelCauseFunc, 
 	if ciProvider != nil {
 		sweepCtx, sweepCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer sweepCancel()
-		if err := factoryd.SweepCIMachines(sweepCtx, ciProvider); err != nil {
+		if err := chain.SweepCIMachines(sweepCtx, ciProvider); err != nil {
 			log.Printf("factoryd: the ci sweep: %v", err)
 		} else {
 			log.Printf("factoryd: the ci sweep found no machine left")
@@ -1271,7 +1272,7 @@ func workerOptions(scrub *redact.Scrubber, extra ...interceptor.WorkerIntercepto
 // the roll stays the factory's own repository's engine and writes none of
 // it.
 func newChainPoller(forgejo *forge.Forgejo, store *factoryd.PGStore, current func() policy.Version, workflows factoryd.BoundedWorkflows,
-	timeline *factoryd.Timeline, own kernel.Repo, end func(ctx context.Context, taskID string, run int64) error) *factoryd.ChainPoller {
-	return &factoryd.ChainPoller{Forgejo: forgejo, Store: store, Projects: store, Policy: current,
+	timeline *factoryd.Timeline, own kernel.Repo, end func(ctx context.Context, taskID string, run int64) error) *chain.ChainPoller {
+	return &chain.ChainPoller{Forgejo: forgejo, Store: store, Projects: store, Policy: current,
 		Workflows: workflows, Timeline: timeline, Own: own, End: end, Now: time.Now, Poll: 15 * time.Second}
 }

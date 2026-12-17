@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"log"
@@ -463,12 +464,12 @@ type planCards interface {
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 }
 
-// cardCompanions are the companion pins t's plan card carries: the pins
+// CardCompanions are the companion pins t's plan card carries: the pins
 // stamped on the card at the plan revision the card runs, a plan card's
 // successor carrying its key's. A task with no plan card carries none; a
 // plan card the store cannot read, or a revision without the card, is an
 // error, for its pins are unknown, not absent.
-func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]plans.CardCompanion, error) {
+func CardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]plans.CardCompanion, error) {
 	if !kernel.IsPlanCard(t) || t.PlanKey == "" || t.PlanRevision == 0 {
 		return nil, nil
 	}
@@ -502,7 +503,7 @@ func (r *gates) GateCompanion(ctx context.Context, taskID string) ([]gateresults
 	if err != nil {
 		return nil, err
 	}
-	pins, err := cardCompanions(ctx, r.store, t)
+	pins, err := CardCompanions(ctx, r.store, t)
 	if err != nil {
 		cs := []gateresults.CompanionGate{{Unread: "the plan card cannot be read, so its companion pins are unknown"}}
 		r.record(ctx, t.ID, "gate_companion", map[string]any{"verdicts": cs, "reads": []string{"the plan card: " + err.Error()}})
@@ -804,7 +805,7 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 	if started.IsZero() {
 		started = created
 	}
-	death := deathReader{kube: r.kube, cluster: r.cfg.Cluster, kernel: r.cfg.Kernel, margin: deathMargin, scrub: r.Scrub}.read(ctx,
+	death := DeathReader{Kube: r.kube, Cluster: r.cfg.Cluster, Kernel: r.cfg.Kernel, Margin: deathMargin, Scrub: r.Scrub}.Read(ctx,
 		sessionfacts.DeathInput{Ns: ns, Pod: podName, Uid: pod.UID, Node: pod.Node, Started: started, Ended: time.Now()})
 	if r.cfg.Cluster != nil {
 		if err := r.cfg.Cluster.PutPodDeath(ctx, kube.PodDeath{Kind: "gate", TaskID: t.ID, Record: death}); err != nil {
@@ -2622,6 +2623,112 @@ func beatUntilDone(ctx context.Context, detail string) func() {
 	return func() {
 		cancel()
 		<-done
+	}
+}
+
+// maxReportXML caps a report's unzipped size.
+const maxReportXML = 32 << 20
+
+// note is a test case's failure, error or skipped element.
+type note struct {
+	Message string `xml:"message,attr"`
+	Text    string `xml:",chardata"`
+}
+
+// evidence is the note's message and text, each trimmed, one per line.
+func (n *note) evidence() string {
+	var parts []string
+	for _, s := range []string{n.Message, n.Text} {
+		if s = strings.TrimSpace(s); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+type testCase struct {
+	Name    string `xml:"name,attr"`
+	Failure *note  `xml:"failure"`
+	Error   *note  `xml:"error"`
+	Skipped *note  `xml:"skipped"`
+}
+
+// failed is the case's failure or error, nil when it has neither.
+func (c testCase) failed() *note {
+	if c.Failure != nil {
+		return c.Failure
+	}
+	return c.Error
+}
+
+// readJUnit reads a JUnit XML report for the one test the run asked for by name.
+func readJUnit(report []byte, name string) proofOutcome {
+	if len(bytes.TrimSpace(report)) == 0 {
+		return proofOutcome{gateresults.ProofNoReport, "check test wrote an empty report"}
+	}
+	cases, err := testCases(report)
+	if err != nil {
+		return proofOutcome{gateresults.ProofNoReport, "the report does not parse: " + err.Error()}
+	}
+	var named []testCase
+	for _, c := range cases {
+		if c.Name == name {
+			named = append(named, c)
+		}
+	}
+	if len(named) == 0 {
+		for _, c := range cases {
+			if f := c.failed(); f != nil {
+				return proofOutcome{gateresults.ProofMissing, f.evidence()}
+			}
+		}
+		return proofOutcome{gateresults.ProofMissing, ""}
+	}
+	for _, c := range named {
+		if f := c.failed(); f != nil {
+			return proofOutcome{gateresults.ProofFailed, f.evidence()}
+		}
+	}
+	for _, c := range named {
+		if c.Skipped == nil {
+			return proofOutcome{gateresults.ProofPassed, ""}
+		}
+	}
+	return proofOutcome{gateresults.ProofSkipped, named[0].Skipped.evidence()}
+}
+
+// testCases reads the report's test cases up to its root element's end.
+func testCases(report []byte) ([]testCase, error) {
+	dec := xml.NewDecoder(bytes.NewReader(report))
+	var cases []testCase
+	depth := 0
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			return nil, errors.New("no root element")
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if t.Name.Local != "testcase" {
+				depth++
+				continue
+			}
+			var c testCase
+			if err := dec.DecodeElement(&c, &t); err != nil {
+				return nil, err
+			}
+			cases = append(cases, c)
+		case xml.EndElement:
+			depth--
+		default:
+			continue
+		}
+		if depth == 0 {
+			return cases, nil
+		}
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/testsuite"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -216,7 +217,7 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 	// the runner places each session's pod as main's factoryd does: one
 	// big node serves every session a row runs, and a row that tests the
 	// wait for room replaces it with a smaller one
-	runner.Placer = &factoryd.Placer{Kube: kubeFrom(t, kc), Repos: factoryd.CIReposOf(fjClient, pg),
+	runner.Placer = &factoryd.Placer{Kube: kubeFrom(t, kc), Repos: chain.CIReposOf(fjClient, pg),
 		Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
 	kc.Put("/api/v1/nodes/sf-1", nodeJSON())
 	return &world{t: t, pg: pg, runner: runner, kube: kc, fj: fj, worker: worker, flows: flows,

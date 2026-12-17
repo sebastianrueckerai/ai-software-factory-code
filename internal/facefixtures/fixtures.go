@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -607,8 +608,8 @@ var agentSources = []agentSource{
 			factoryd.GroupRevertBrief(plan, merges, factoryd.RevertConflict("internal/factoryd/fund.go")))
 	}, cases.BriefFacts{Name: "board export"}},
 	{kernel.SourceChainRepair, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, kernel.SourceChainRepair, 3*time.Hour, factoryd.RepairCard(Repository, chainSHA,
-			[]string{factoryd.RequiredContextLine("factory/roll", "failure")}, "https://git.example/sf/code/actions/runs/88", []int64{2064}))
+		return b.briefed(n, status, kernel.SourceChainRepair, 3*time.Hour, chain.RepairCard(Repository, chainSHA,
+			[]string{chain.RequiredContextLine("factory/roll", "failure")}, "https://git.example/sf/code/actions/runs/88", []int64{2064}))
 	}, cases.BriefFacts{Name: Repository}},
 	{kernel.SourceAlert, func(b *builder, n int64, status string) kernel.Task {
 		t := b.briefed(n, status, kernel.SourceAlert, 3*time.Hour, intake.AlertIssue(fiveXX, Project, "factory", nil))
@@ -731,7 +732,7 @@ var humanSources = []humanSource{
 		return factoryd.StillRedQuestion(3384, mainRedSHA, factoryd.StillRedRemedy(false, 2090), "https://git.example/sf/code/actions/runs/3384")
 	}), cases.BriefFacts{}},
 	{kernel.SourceChainStall, escalates(kernel.SourceChainStall, "the chain poller", func(b *builder) cases.HumanQuestion {
-		return factoryd.StallQuestion(Repository, chainSHA, b.now.Add(-160*time.Minute), []string{factoryd.RequiredContextLine("factory/roll", "pending")}, []int64{2064})
+		return chain.StallQuestion(Repository, chainSHA, b.now.Add(-160*time.Minute), []string{chain.RequiredContextLine("factory/roll", "pending")}, []int64{2064})
 	}), cases.BriefFacts{Name: Repository}},
 	{kernel.SourceChat, func(b *builder, group, name string, n int64) Fixture {
 		q := cases.HumanQuestion{Ask: "Should the factory move the nightly snapshots off the cluster to S3?",
@@ -1778,7 +1779,7 @@ func (b *builder) cards() {
 	b.out = append(b.out, cleared)
 	b.out = append(b.out, humanSourceOf(kernel.SourceChainStall).file(b, GroupCard, "chain stall", b.next()))
 	b.out = append(b.out, b.filedHuman(GroupCard, "chain repair (human)", b.next(), kernel.SourceChainRepair, "",
-		factoryd.RepairQuestion(Repository, chainSHA, []string{factoryd.RequiredContextLine("deploy/staging", "failure")}, "https://git.example/sf/code/actions/runs/88", nil), 2*time.Hour))
+		chain.RepairQuestion(Repository, chainSHA, []string{chain.RequiredContextLine("deploy/staging", "failure")}, "https://git.example/sf/code/actions/runs/88", nil), 2*time.Hour))
 	for _, s := range []struct{ name, source string }{
 		{"roll refused", kernel.SourceRollRefused}, {"roll failed", kernel.SourceRollFailed}, {"follow failed", kernel.SourceFollowFailed}, {"rerun", kernel.SourceRerun},
 		{"still red", kernel.SourceStillRed}, {"config rejected", kernel.SourceConfig}, {"month cap", kernel.SourceMonthCap},
