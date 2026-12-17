@@ -226,7 +226,7 @@ type inverse struct {
 }
 
 // chatTool is one of the project agent's tools: a read, or a console
-// action (write) it runs through the action's own function as the member.
+// action (write) it runs through the action's own function as the human.
 // Its about is one short sentence, what it reads or does; the manual's
 // factory topic carries the depth.
 type chatTool struct {
@@ -236,7 +236,7 @@ type chatTool struct {
 	write              bool
 	priced             bool // one model call over the conversation's own attachment: its result stays in replay, re-running re-spends
 	internal           bool // an undo's inverse only: the agent is not offered it
-	// memberOnly is a write the member alone decides: the turn proposes
+	// memberOnly is a write the human alone decides: the turn proposes
 	// it whatever the chat's confirm list says — even at full auto, even
 	// when a custom list leaves it out — and only their Do it runs it.
 	// The pool's money is never an agent's decision.
@@ -891,7 +891,7 @@ func (t *turn) exportToken() (factoryd.Mirror, error) {
 }
 
 // numbered is a question's choices on one line, each with its number, so
-// the member may answer "the second".
+// the human may answer "the second".
 func numbered(choices []string) string {
 	parts := make([]string, len(choices))
 	for i, c := range choices {
@@ -1567,10 +1567,10 @@ var tabNames = func() (ns []string) {
 }()
 
 // setView is the board view and reset tools' run (282): the page's view
-// and the call's words merge into one filter whose query the member's
+// and the call's words merge into one filter whose query the human's
 // screen alone then holds, as a click holds it, nothing stored. Reset
 // instead clears every control to the board's default and closes the
-// drawer, leaving the member's theme theirs.
+// drawer, leaving the human's theme theirs.
 func (t *turn) setView(in toolInput, reset bool) (string, *inverse, error) {
 	var f boardFilter
 	var e map[string]any
@@ -2578,7 +2578,7 @@ func (t *turn) imagesText() (string, error) {
 	return b.String(), nil
 }
 
-// requestImage is request_image: the member's ask for a tool on the tool
+// requestImage is request_image: the human's ask for a tool on the tool
 // card of one of the project's images (factoryd's Runner.RequestImage),
 // which it files or joins. A filing meets the chat's admission, as
 // new_card's does, and is recorded as the chat's filing.
@@ -2614,7 +2614,7 @@ func (t *turn) requestImage(in toolInput) (string, error) {
 // diffLimit bounds the diff the agent reads.
 const diffLimit = 20 << 10
 
-// diff is the diff of card in's pull request, read as the member: short
+// diff is the diff of card in's pull request, read as the human: short
 // read whole, long cut at 20 KB with the line to read on from, or its
 // lines from..to as one numbered window under the same cap.
 func (t *turn) diff(in toolInput) (string, error) {

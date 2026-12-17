@@ -29,7 +29,7 @@ func waitFor(t *testing.T, within time.Duration, cond func() bool) bool {
 }
 
 // A wake is the project agent's own turn: every Forgejo call of it goes out as factory-chat
-// with the project's chat token. The woken member's login, whose tokens here are expiring, is
+// with the project's chat token. The woken human's login, whose tokens here are expiring, is
 // neither read nor refreshed.
 func TestAWakeActsAsTheChatBot(t *testing.T) {
 	r, chat, g := newChatRig(t)

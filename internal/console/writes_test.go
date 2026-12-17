@@ -76,7 +76,7 @@ func withPlan(t testing.TB, r *rig) {
 }
 
 // proposeAndDo has the agent call tool with args, which proposes, and the
-// member press Do it: it answers the proposal's stream, the Do it's and
+// human press Do it: it answers the proposal's stream, the Do it's and
 // the Do it's undo tokens. A rare tool's call follows the tool_schema call
 // that fetches it, whose stream line is not in proposed.
 func proposeAndDo(t *testing.T, r *rig, g *chatGateway, tool, args string, corrective ...string) (proposed, done, undo []string) {
@@ -311,7 +311,7 @@ func TestPoolProposalAccess(t *testing.T) {
 		`done {}`})
 
 	// a custom confirm list that leaves set_pool out proposes it too: the
-	// member alone decides the pool's money
+	// human alone decides the pool's money
 	req := httptest.NewRequest(http.MethodPost, chatPath, nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	custom := &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat}, owner: "alice",

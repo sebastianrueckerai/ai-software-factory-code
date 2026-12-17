@@ -27,7 +27,7 @@ func markup(raw string) template.HTML {
 	src := []byte(raw)
 	doc := md.Parser().Parse(text.NewReader(src))
 	// a question carries no links but a reader's: keep a target only
-	// when it names a page the member could actually visit
+	// when it names a page the human could actually visit
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) { // #nosec G104 -- the walker never returns an error, so Walk cannot fail
 		if link, ok := n.(*ast.Link); ok && entering && !markupSafeTarget(string(link.Destination)) {
 			link.Destination = nil

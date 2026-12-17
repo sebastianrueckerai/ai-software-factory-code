@@ -25,7 +25,7 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The agent process is the caller here, not a trusted harness component:
 	// only origin-form request lines (path[?query], no scheme or host of
 	// their own) are ever forwarded, so the destination host below is always
-	// the fixed, operator-configured GatewayURL, never something the agent
+	// the fixed, deployment-configured GatewayURL, never something the agent
 	// can redirect by shaping its request.
 	if r.URL.IsAbs() || r.URL.Host != "" {
 		http.Error(w, "absolute-form request target rejected", http.StatusBadRequest)

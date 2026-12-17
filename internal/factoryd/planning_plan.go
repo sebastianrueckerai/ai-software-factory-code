@@ -494,7 +494,7 @@ func carried(p plans.Plan, k plans.PlanCriterion) bool {
 }
 
 // specFindings are the spec block's findings: a spec plan (a plan this
-// process gives an integration card) drafts the spec the members confirm
+// process gives an integration card) drafts the spec the humans confirm
 // (piece 5), the outcome in a few sentences and a glossary that names
 // each component once. Any other plan asks for none.
 func specFindings(p plans.Plan, shape policy.PlanShape) []string {
@@ -1213,7 +1213,7 @@ func (e ErrStalePlan) Error() string {
 // console could not signal.
 var ErrAnswerUnsignalled = errors.New("the answer is recorded, but the plan's workflow was not signalled")
 
-// AnswerPlan is the console's answer by a member to question idx of plan
+// AnswerPlan is the console's answer by a human to question idx of plan
 // revision revision, which must be the newest (ErrStalePlan): the decision
 // and the answer are stored (ErrAnswered for a second one), then the plan
 // task's workflow signalled, which goes on once none is open. The last
@@ -1279,7 +1279,7 @@ func checkPlanDecision(confirming bool, decision, answer string) error {
 	return nil
 }
 
-// AnswerPlanQuestions is the console's batch answer by a member to every
+// AnswerPlanQuestions is the console's batch answer by a human to every
 // question of plan revision revision it names at once (storePlanAnswers),
 // then the plan task's workflow signalled once per answer, which goes on
 // once none is open. When no question of the revision stays open the
@@ -2244,7 +2244,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 }
 
 // askQuestions stores revision's questions of plan task t, sanitised as
-// the plan's comment is (a clicked choice is posted as the member's
+// the plan's comment is (a clicked choice is posted as the human's
 // comment), records one question_asked row each when it stored them, and
 // writes them to the recording rule's ledger as the planner's catches: a
 // self-attack question's catch carries the attack's kind (piece 5).
@@ -2367,7 +2367,7 @@ func ConfirmationRow(q plans.PlanQuestion, revision, index int) map[string]any {
 
 // askConfirmation appends the confirmation question to revision's stored
 // questions (the spec-intake concept, piece 5): the spec and the criteria
-// shown to the members in Needs you, a confirm fixes the criteria, a
+// shown to the humans in Needs you, a confirm fixes the criteria, a
 // revise with its words carries them to the next planner round, a comment
 // on the issue starts one too. Asked until answered once, and again for a
 // revision that changes the spec or a criterion (confirms). A plan

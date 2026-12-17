@@ -111,7 +111,7 @@ func (c *Console) doSetAutonomy(ctx context.Context, name, state string, queueCa
 }
 
 // commitProjectFile changes project name's file on the configuration
-// repository's main as member a, through the path a project's filing
+// repository's main as human a, through the path a project's filing
 // takes, and answers the pull request's number. Under the repository's
 // commit lock it reads the file with the config token, applies edit to
 // its YAML with every other line and comment kept, and judges the tree
@@ -119,7 +119,7 @@ func (c *Console) doSetAutonomy(ctx context.Context, name, state string, queueCa
 // under the configuration directory to its text, "" deleting the file. A
 // change that leaves every file as it is refuses.
 // One commit with message lands on a new branch, its pull request opens
-// with message as its title, and the member merges it.
+// with message as its title, and the human merges it.
 func (c *Console) commitProjectFile(ctx context.Context, a actor, name, message string, edit func(doc *yaml.Node) error, extra map[string]string) (int64, error) {
 	return c.commitProjectFileGuarded(ctx, a, name, message, "", edit, extra)
 }
@@ -253,7 +253,7 @@ func (c *Console) autonomyButton(w http.ResponseWriter, r *http.Request) {
 // intakeButton answers POST /projects/{name}/intake, the chat header's
 // intake switch: closed stops exactly the roadmap pull — the Waker's
 // queue_refill wake and the filings that carry a roadmap item — and open
-// returns it; every other filing, the member's ask first, always files
+// returns it; every other filing, the human's ask first, always files
 // and starts. It answers 204.
 func (c *Console) intakeButton(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
@@ -639,7 +639,7 @@ func readTextDocument(label string, data []byte, from, to int, find string, rege
 }
 
 // docWritten is the write door's one event per commit it lands, whatever
-// wrote through it: the chat's write_doc or the member's save in the
+// wrote through it: the chat's write_doc or the human's save in the
 // console (roadmap 277, the 2026-10-15 plan, item 4). project is the
 // repository of the project the write belongs to.
 func (c *Console) docWritten(ctx context.Context, a actor, project, path, hash, commit string) {

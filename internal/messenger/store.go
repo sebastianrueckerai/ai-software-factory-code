@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// The messengers (roadmap 145): a member connects Telegram or Discord once
+// The messengers (roadmap 145): a human connects Telegram or Discord once
 // and sets a level per project; the poke writer copies each inbox row their
 // level passes into the outbox, and the sender carries it to the venue as
 // one line with a link to the card (the plan of 2026-10-14).
@@ -33,7 +33,7 @@ const (
 )
 
 // MessengerLink is one connected chat: venue, its address (the Telegram
-// chat or the Discord DM channel) and the member it belongs to.
+// chat or the Discord DM channel) and the human it belongs to.
 type MessengerLink struct {
 	ID        int64
 	Login     string
@@ -69,10 +69,10 @@ func CodeHash(code string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ConsumeMessengerCode binds venue's chat address to the member whose code
+// ConsumeMessengerCode binds venue's chat address to the human whose code
 // this is, with their venue user id, and answers their login; false for a
-// code that is missing, used or expired. The bind replaces the member's
-// earlier link on the venue and steals the address from another member.
+// code that is missing, used or expired. The bind replaces the human's
+// earlier link on the venue and steals the address from another human.
 func (s *Store) ConsumeMessengerCode(ctx context.Context, code, venue, address, venueUser string) (string, bool, error) {
 	tx, err := s.DB().BeginTx(ctx, nil)
 	if err != nil {
@@ -107,7 +107,7 @@ type execer interface {
 }
 
 // bindLink replaces login's link on venue and steals the address from
-// another member.
+// another human.
 func bindLink(ctx context.Context, ex execer, login, venue, address, venueUser string) error {
 	if _, err := ex.ExecContext(ctx, `DELETE FROM messenger_links WHERE venue = $1 AND address = $2`, venue, address); err != nil {
 		return err
@@ -118,7 +118,7 @@ func bindLink(ctx context.Context, ex execer, login, venue, address, venueUser s
 	return err
 }
 
-// MessengerLinks are the member's connected chats.
+// MessengerLinks are the human's connected chats.
 func (s *Store) MessengerLinks(ctx context.Context, login string) ([]MessengerLink, error) {
 	rows, err := s.DB().QueryContext(ctx, `SELECT id, login, venue, address, venue_user, created_at FROM messenger_links WHERE login = $1 ORDER BY venue`, login)
 	if err != nil {
@@ -150,20 +150,20 @@ func (s *Store) MessengerLinkOf(ctx context.Context, venue, address string) (Mes
 	return l, true, nil
 }
 
-// UnlinkMessenger drops the member's link on venue (a disconnect).
+// UnlinkMessenger drops the human's link on venue (a disconnect).
 func (s *Store) UnlinkMessenger(ctx context.Context, login, venue string) error {
 	_, err := s.DB().ExecContext(ctx, `DELETE FROM messenger_links WHERE login = $1 AND venue = $2`, login, venue)
 	return err
 }
 
-// SetNotifyLevel stores the member's level for a project.
+// SetNotifyLevel stores the human's level for a project.
 func (s *Store) SetNotifyLevel(ctx context.Context, login, repository, level string) error {
 	_, err := s.DB().ExecContext(ctx, `INSERT INTO notify_levels (login, repository, level) VALUES ($1, $2, $3)
 		ON CONFLICT (login, repository) DO UPDATE SET level = excluded.level`, login, repository, level)
 	return err
 }
 
-// NotifyLevelsOf are the member's explicit level rows, by repository.
+// NotifyLevelsOf are the human's explicit level rows, by repository.
 func (s *Store) NotifyLevelsOf(ctx context.Context, login string) (map[string]string, error) {
 	rows, err := s.DB().QueryContext(ctx, `SELECT repository, level FROM notify_levels WHERE login = $1`, login)
 	if err != nil {
@@ -181,7 +181,7 @@ func (s *Store) NotifyLevelsOf(ctx context.Context, login string) (map[string]st
 	return out, rows.Err()
 }
 
-// DeleteNotifyLevel drops the member's level row for a project (a lost
+// DeleteNotifyLevel drops the human's level row for a project (a lost
 // read).
 func (s *Store) DeleteNotifyLevel(ctx context.Context, login, repository string) error {
 	_, err := s.DB().ExecContext(ctx, `DELETE FROM notify_levels WHERE login = $1 AND repository = $2`, login, repository)
@@ -189,7 +189,7 @@ func (s *Store) DeleteNotifyLevel(ctx context.Context, login, repository string)
 }
 
 // PokeRecipients are a poke's recipients on repository: base plus every
-// member whose explicit level row (needs-you or all) joins them. A member
+// human whose explicit level row (needs-you or all) joins them. A human
 // of base keeps their rows whatever their level.
 func (s *Store) PokeRecipients(ctx context.Context, repository string, base []string) ([]string, error) {
 	rows, err := s.DB().QueryContext(ctx, `SELECT login FROM notify_levels WHERE repository = $1 AND level IN ($2, $3)

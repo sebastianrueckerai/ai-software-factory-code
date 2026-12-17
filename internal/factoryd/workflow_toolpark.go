@@ -516,7 +516,7 @@ func capRefusal(project, target string, pinned map[string]policy.ImagePin, decla
 
 // fileToolCard files the tool card of a's ask p on a's repository under
 // p.ToolTask, a card's child of its priority and author, the chat
-// member's; pinned and declared are the project's images, file its
+// human's; pinned and declared are the project's images, file its
 // images.yaml on main (nil for none).
 func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p activityio.ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (kernel.Task, error) {
 	proj, ok, err := r.store.ProjectByRepository(ctx, a.repository)

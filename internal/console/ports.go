@@ -30,7 +30,7 @@ type Approvals interface {
 }
 
 // MergeApprover signals a task's workflow that approver approved its pull
-// request (factoryd.ApproveMerge): after the member's review is on it, or
+// request (factoryd.ApproveMerge): after the human's review is on it, or
 // with none when the agent decided (approver factoryd.ChatUser).
 type MergeApprover func(ctx context.Context, taskID string, pr int64, approver string) error
 
@@ -127,7 +127,7 @@ type ChatTokens interface {
 }
 
 // Chat is the project agent's store (factoryd.PGStore): each project's
-// chat task, each member's conversations, their proposals and undos, and a
+// chat task, each human's conversations, their proposals and undos, and a
 // project's month spend.
 type Chat interface {
 	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error)
@@ -149,7 +149,7 @@ type Chat interface {
 	// AddChatAttachment stores an image row of a message (its MessageID
 	// and Conversation set) and answers it with its id; ChatAttachments
 	// are a conversation's image rows oldest first; ChatAttachmentByID is
-	// one row by id, of any member's thread, ok false when the project
+	// one row by id, of any human's thread, ok false when the project
 	// has no such row.
 	AddChatAttachment(ctx context.Context, repository, login string, a messenger.ChatAttachment) (messenger.ChatAttachment, error)
 	ChatAttachments(ctx context.Context, repository, login string, conversation int64) ([]messenger.ChatAttachment, error)
@@ -171,7 +171,7 @@ type Chat interface {
 	// login's current one: a chat token's own thread.
 	SideConversation(ctx context.Context, repository, login, title string) (int64, error)
 	Conversations(ctx context.Context, repository, login string) ([]messenger.ChatConversation, error)
-	// ProjectConversations lists every member's threads on the project
+	// ProjectConversations lists every human's threads on the project
 	// with each thread's owner named: threads are project-visible, there
 	// are no private ones.
 	ProjectConversations(ctx context.Context, repository string) ([]messenger.ChatConversation, error)
@@ -200,10 +200,10 @@ type Chat interface {
 	RenameConversation(ctx context.Context, repository, login string, n int64, title string) (bool, error)
 	// ModelTitle is the naming call's write (roadmap 304): the title
 	// lands while the thread's is still derived, the head its first
-	// message wrote, so a member's rename and the fixed titles win
+	// message wrote, so a human's rename and the fixed titles win
 	ModelTitle(ctx context.Context, repository, login string, n int64, title, derived string) (bool, error)
 	MarkSeen(ctx context.Context, repository, login string, n int64) error
-	// Clear old sweeps the thread's old rows from the member's view: the
+	// Clear old sweeps the thread's old rows from the human's view: the
 	// marker rides the seen marker's table, the record keeps the rows
 	MarkCleared(ctx context.Context, repository, login string, n int64) error
 	// StartQueued lands queued row id in its place: the row takes the

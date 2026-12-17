@@ -28,13 +28,13 @@ import (
 )
 
 // chatAnswer answers POST /projects/{name}/chat/answer: a choice of an
-// escalation row of the member's thread, which decides its card as the
+// escalation row of the human's thread, which decides its card as the
 // board's buttons do, with no model turn (roadmap 239, C14's answer row):
-// the member's row with the choice and the factory's row with what came
+// the human's row with the choice and the factory's row with what came
 // of it land in the thread behind a turn in flight there (roadmap 263),
 // then 204; a choice of an ask row or of a poke's choices goes to
 // chatAskPress, streamed: a bound ask's bound choice runs its tool call in
-// code as the member's session, any other press feeds the agent a turn,
+// code as the human's session, any other press feeds the agent a turn,
 // and the press of a closed ask runs nothing (closedPress). A card that
 // waits no more says so: the first answer wins.
 func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
@@ -249,10 +249,10 @@ const inboxAskRefusal = "The inbox takes buttons only: give choices, or record w
 
 // askMember is the ask tool: the question kept in this thread as an ask
 // row, its choices offered as presses. The row rides the answer's own
-// row (run merges it in), and the turn ends on it: the member's press, or
+// row (run merges it in), and the turn ends on it: the human's press, or
 // outside the inbox their next message, is the answer the next turn
 // reads. A question may bind one choice to a tool call (tool, args,
-// choice): that choice's press runs the call in code as the member's own
+// choice): that choice's press runs the call in code as the human's own
 // session, after the offer's check passes again, while the ask is open.
 func (t *turn) askMember(in toolInput) (string, error) {
 	if len(in.Choices) == 0 {

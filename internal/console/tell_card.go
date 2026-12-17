@@ -15,7 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// tell_card is the chat's one tell-the-card (roadmap 183): the member's
+// tell_card is the chat's one tell-the-card (roadmap 183): the human's
 // text to a card, which the server routes by the card's state — steer for
 // a running session, deny_merge with request_changes at the approval gate,
 // answer at waiting-human. The agent has no wrong choice to make: answer
@@ -199,7 +199,7 @@ func (t *turn) runTellCard(in toolInput) (string, error) {
 
 // toldLine is tell_card's proposal description: describe's line, with
 // where the card's state sends the text added before any warning, so the
-// member sees the route and the event before they press Do it.
+// human sees the route and the event before they press Do it.
 func toldLine(desc string, branch tellBranch, k kernel.Task) string {
 	route := fmt.Sprintf(" → %s (#%d %s, event %s)", branch.about, k.IssueNumber, tellState(k.Status, branch.event == kernel.EventMergeDenied), branch.event)
 	i := strings.LastIndex(desc, ", text ")

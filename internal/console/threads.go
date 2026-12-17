@@ -17,7 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The threads (roadmap 239): a member's many conversations per project,
+// The threads (roadmap 239): a human's many conversations per project,
 // one turn at a time on each. A second message while a turn runs is
 // stored at once as queued; a turn of the agent's that listens takes it
 // at its next model call, else it answers queued with its place and
@@ -93,7 +93,7 @@ func (g *turnGate) leave(key string) {
 
 // unline takes the waiting channel back out of the thread's line,
 // waking no one: a turn that queued but never runs — its message could
-// not store, or a member's stop ended its wait — leaves the turns behind
+// not store, or a human's stop ended its wait — leaves the turns behind
 // it in their places. False answers that the line no longer holds it:
 // its turn already opened, so it owns the line as a running turn does.
 func (g *turnGate) unline(key string, wait <-chan struct{}) bool {
@@ -169,7 +169,7 @@ func (g *turnGate) working(key string) bool {
 
 // slot takes one of repository's limit model turns, waiting for one to
 // free, and answers its release. Nil, taking none, when ctx ends while
-// it waits: the chat's own turn, which a member's press may stop there,
+// it waits: the chat's own turn, which a human's press may stop there,
 // passes its stop's context; every turn that registers no stop waits on
 // Background as long as a turn takes.
 func (g *turnGate) slot(ctx context.Context, repository string, limit int) func() {
@@ -226,7 +226,7 @@ func (c *Console) Behind(repository, login string, n int64) (queued bool, land f
 	}
 }
 
-// stopGate holds each chat thread's turns that a member may stop (the
+// stopGate holds each chat thread's turns that a human may stop (the
 // chat-stop plan): each one's cancel and, once pressed, who stopped it.
 // A turn registers when its POST owns it, before it waits behind the
 // thread's turn in flight or for a model slot, so the stop button the
@@ -240,7 +240,7 @@ type stopGate struct {
 }
 
 // stopEntry is one turn's stop: cancel ends its model call at once; by
-// names the member whose press did, and the entry is spent with the
+// names the human whose press did, and the entry is spent with the
 // press, so a second one answers as if no turn ran.
 type stopEntry struct {
 	cancel context.CancelFunc
@@ -299,7 +299,7 @@ func (g *stopGate) cancel(key, by string) bool {
 	return false
 }
 
-// who names the member who stopped the entry's turn, "" while it runs.
+// who names the human who stopped the entry's turn, "" while it runs.
 func (g *stopGate) who(e *stopEntry) string {
 	if e == nil {
 		return ""
@@ -316,7 +316,7 @@ func (t *turn) key() string { return threadKey(t.p.Repository, t.owner, t.conv) 
 // place while one runs. True answers that the poster owns the thread's
 // turn — the wait closed, or the line handed it over before a stop
 // ended the wait — so its leave must end the turn; false, that a
-// member's stop ended the wait first and the poster's channel has left
+// human's stop ended the wait first and the poster's channel has left
 // the line already.
 func (t *turn) takeTurn(pos int, wait <-chan struct{}) bool {
 	if pos > 0 {
@@ -334,15 +334,15 @@ func (t *turn) takeTurn(pos int, wait <-chan struct{}) bool {
 	}
 }
 
-// detach lets the turn run to its end when the member leaves: the page
+// detach lets the turn run to its end when the human leaves: the page
 // may close or switch threads, the turn finishes and marks the thread.
 func (t *turn) detach() {
 	t.r = t.r.WithContext(context.WithoutCancel(t.r.Context()))
 }
 
 // thread resolves the thread the request names in field conversation,
-// the member's current one when it names none, and in field owner the
-// member whose thread it is: another member's thread, which everyone who
+// the human's current one when it names none, and in field owner the
+// human whose thread it is: another human's thread, which everyone who
 // writes the project may read and talk in, resolves by their name. 400
 // for no number, 404 for no thread of theirs. writable refuses an
 // archived thread.
@@ -369,7 +369,7 @@ func (t *turn) thread(r *http.Request, writable bool) (messenger.ChatConversatio
 	th, ok, err := t.c.cfg.Chat.Conversation(ctx, t.p.Repository, owner, n)
 	switch {
 	case err != nil:
-		log.Printf("console: the chat of %.100q on %s: %v", owner, t.p.Repository, err) // #nosec G706 -- the owner is a member's login name, named as given; %q escapes every control character
+		log.Printf("console: the chat of %.100q on %s: %v", owner, t.p.Repository, err) // #nosec G706 -- the owner is a human's login name, named as given; %q escapes every control character
 		return th, refuse(http.StatusInternalServerError, "cannot read the conversation")
 	case !ok:
 		if owner != t.a.s.user {
@@ -389,7 +389,7 @@ func (t *turn) thread(r *http.Request, writable bool) (messenger.ChatConversatio
 	return th, nil
 }
 
-// mine refuses another member's thread's controls: its rows are
+// mine refuses another human's thread's controls: its rows are
 // everyone's to read and talk in, its markers and its title, archive and
 // delete its owner's.
 func (t *turn) mine() error {
@@ -484,8 +484,8 @@ func (c *Console) chatArchive(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// chatDelete answers POST /projects/{name}/chat/delete: the member's
-// thread and every row of it gone for good, one event naming the member,
+// chatDelete answers POST /projects/{name}/chat/delete: the human's
+// thread and every row of it gone for good, one event naming the human,
 // the thread and the rows' count, then 204. What the chat did stays in
 // the events, the audit and git. The inbox stays, and a thread with a
 // turn in flight waits for it to end.
@@ -541,7 +541,7 @@ func (t *turn) parallelTurns() int {
 }
 
 // inThread binds a Do it's or an undo's turn to the thread that raised
-// it, the member's current one for a row stored before threads.
+// it, the human's current one for a row stored before threads.
 func (t *turn) inThread(n int64) error {
 	if n > 0 {
 		t.conv, t.a.thread = n, n

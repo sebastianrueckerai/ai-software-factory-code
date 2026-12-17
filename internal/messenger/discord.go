@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Discord is the factory's other venue (roadmap 145): a member of the
+// Discord is the factory's other venue (roadmap 145): a human on the
 // factory's server connects through OAuth2 in the browser and the bind
 // is their DM channel. The client secret and the bot token never reach
 // a log or an error.
@@ -45,7 +45,7 @@ func (e *DiscordError) Error() string {
 	return fmt.Sprintf("discord: %d: %s", e.Status, e.Message)
 }
 
-// AuthorizeURL is the page the member's browser opens: identify alone,
+// AuthorizeURL is the page the human's browser opens: identify alone,
 // the least the DM needs, returning to the console's callback.
 func (d *Discord) AuthorizeURL(state string) string {
 	q := url.Values{
@@ -58,12 +58,12 @@ func (d *Discord) AuthorizeURL(state string) string {
 	return "https://discord.com/oauth2/authorize?" + q.Encode()
 }
 
-// ErrNoSharedServer marks the connect of a member who shares no server
+// ErrNoSharedServer marks the connect of a human who shares no server
 // with the bot: the DM cannot open until they join the factory's server.
 var ErrNoSharedServer = errors.New("no server shared with the bot")
 
-// Connect finishes the flow: the code becomes the member's user token,
-// which opens their DM channel, the member already sharing the factory's
+// Connect finishes the flow: the code becomes the human's user token,
+// which opens their DM channel, the human already sharing the factory's
 // server with the bot. The bind is that channel, and the token leaves
 // with the return.
 func (d *Discord) Connect(ctx context.Context, login, code string) error {
@@ -91,7 +91,7 @@ func (d *Discord) Connect(ctx context.Context, login, code string) error {
 	return d.Store.BindMessenger(ctx, login, VenueDiscord, channel.ID, user.ID)
 }
 
-// exchange trades the OAuth2 code for the member's user token.
+// exchange trades the OAuth2 code for the human's user token.
 func (d *Discord) exchange(ctx context.Context, code string) (string, error) {
 	form := url.Values{
 		"client_id":     {d.ClientID},

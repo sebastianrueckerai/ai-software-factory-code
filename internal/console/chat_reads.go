@@ -1080,7 +1080,7 @@ func (t *turn) webScrape(in toolInput) (string, error) {
 	return t.withDigest(in.URL, cmp.Or(in.Ask, pageDigestAsk), page)
 }
 
-// webErr words a web door failure for the member: a refusal the policy
+// webErr words a web door failure for the human: a refusal the policy
 // chose names itself, a status the door answered names its code, and any
 // other failure keeps its own shape for the dispatch's sentence.
 func (t *turn) webErr(err error) error {

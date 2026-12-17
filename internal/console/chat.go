@@ -39,7 +39,7 @@ import (
 )
 
 // The project agent (architecture 5.7): a tool-calling loop that operates
-// one project as the member who chats, through the console's own actions.
+// one project as the human who chats, through the console's own actions.
 
 const (
 	chatHistory    = 100              // messages GET answers
@@ -60,7 +60,7 @@ const (
 )
 
 // keep stores a proposal (kind proposal) or an applied action's undo
-// (kind undo) of tool with args for the member on the project, for
+// (kind undo) of tool with args for the human on the project, for
 // chatTTL under a fresh token, and answers the row stored, and forgets
 // the expired ones but a used proposal; its Token "" when the store
 // fails. A proposal holds what its call captured beside its arguments,
@@ -91,16 +91,16 @@ func (t *turn) store(p messenger.ChatProposal) string {
 	return p.Token
 }
 
-// take uses the member's token of kind on the project once: 404 for one
+// take uses the human's token of kind on the project once: 404 for one
 // unknown, used, expired, another project's or of the other kind, 403 for
-// another member's, which stays.
+// another human's, which stays.
 func (t *turn) take(kind, token string) (messenger.ChatProposal, error) {
 	p, err := t.c.cfg.Chat.TakeProposal(t.r.Context(), kind, token, t.p.Repository, t.a.s.user, time.Now())
 	return p, t.proposalRefusal(err)
 }
 
 // peek is take's row read without the spend: the stored proposal of kind
-// under token for the member on the project, unused and unexpired, with
+// under token for the human on the project, unused and unexpired, with
 // take's refusals for every other row. A correction is judged against it
 // before its token is taken, so a wrong one leaves the proposal usable.
 func (t *turn) peek(kind, token string) (messenger.ChatProposal, error) {
@@ -108,7 +108,7 @@ func (t *turn) peek(kind, token string) (messenger.ChatProposal, error) {
 	return p, t.proposalRefusal(err)
 }
 
-// proposalRefusal is a proposal store's error as the member's press
+// proposalRefusal is a proposal store's error as the human's press
 // reads it.
 func (t *turn) proposalRefusal(err error) error {
 	switch {
@@ -120,7 +120,7 @@ func (t *turn) proposalRefusal(err error) error {
 	return err
 }
 
-// turn is one answer of the project agent to the member, streamed.
+// turn is one answer of the project agent to the human, streamed.
 type turn struct {
 	c   *Console
 	r   *http.Request
@@ -130,7 +130,7 @@ type turn struct {
 	// tree is the configuration in force: the chat's commands
 	tree policy.Tree
 	// send writes one event of the stream; after a failed write, which a
-	// member who left causes, it writes no more
+	// human who left causes, it writes no more
 	send func(event string, data any)
 	// freshRead is this turn's read of the board, when it starts running
 	// after any queue, stamped on every tool result it stores.
@@ -159,9 +159,9 @@ type turn struct {
 	// task is the chat task whose account the turn's model calls and
 	// looks bill.
 	task string
-	// conv is the member's thread the turn answers in (roadmap 239); its
-	// owner is whose number space that thread is, the member's own until
-	// the request names another member's thread, which everyone may read
+	// conv is the human's thread the turn answers in (roadmap 239); its
+	// owner is whose number space that thread is, the human's own until
+	// the request names another human's thread, which everyone may read
 	// and talk in.
 	conv  int64
 	owner string
@@ -180,7 +180,7 @@ type turn struct {
 	// with those this turn read or was handed.
 	skills []string
 	// parked are the tools this thread's open ask bindings name: their
-	// call refuses while the binding stands, for the member's press runs
+	// call refuses while the binding stands, for the human's press runs
 	// the bound tool, not the model's reading of a typed reply.
 	parked map[string]bool
 	// carriedQuestion is the thread's open question when this turn's
@@ -188,12 +188,12 @@ type turn struct {
 	// carried marks that the prompt carries it (card #1345).
 	carriedQuestion string
 	carried         bool
-	// pageQuery is the view the member's page stands on (282): the board's
+	// pageQuery is the view the human's page stands on (282): the board's
 	// data-query the chat's POST carries, whose controls the view tools
 	// merge their words onto. present are the argument keys the call itself
 	// named: a parameter the call leaves out keeps the page's choice, one
 	// it names with empty text clears it. viewEvent, set by the view tools,
-	// reaches the member's screen alone, after the tool's block.
+	// reaches the human's screen alone, after the tool's block.
 	pageQuery string
 	present   map[string]bool
 	viewEvent map[string]any
@@ -211,7 +211,7 @@ type turn struct {
 	pool *messenger.PoolCapture
 	// offering: a write's check runs at its offer (checkWrite)
 	offering bool
-	// unread: no member's stream reads the turn (quiet)
+	// unread: no human's stream reads the turn (quiet)
 	unread bool
 	// reads are the turn's read tool calls, which an answer or a hand-up
 	// of rung 2 records on its step
@@ -237,13 +237,13 @@ type turn struct {
 	// landed are the ids of the rows this turn landed out of the queue
 	// (their ids after landing), failed says it failed with rows read —
 	// they go back to the queue for one retry turn — and retry marks
-	// that turn, whose own failure strands the rows for the next member
+	// that turn, whose own failure strands the rows for the next human
 	// turn instead of chaining retries.
 	landed []int64
 	failed bool
 	retry  bool
 	// sctx is the context of the turn's model calls and of its waits for
-	// the thread's turn and a model slot, which a member's stop ends (the
+	// the thread's turn and a model slot, which a human's stop ends (the
 	// chat-stop plan); nil: the request's own. stopEntry is the turn's
 	// entry in the console's stopGate, nil when the turn cannot be
 	// stopped.
@@ -268,7 +268,7 @@ func (t *turn) readList() []cases.CaseRead {
 // model is the class the turn's model calls run on: big in a wake that
 // names a case, else the chat's wake_model in a
 // turn the chat starts itself, its mcp_model in one an MCP client asks for
-// on a chat token, its model in a member's own.
+// on a chat token, its model in a human's own.
 func (t *turn) model() string {
 	switch {
 	case t.a.caseWake():
@@ -335,7 +335,7 @@ func (t *turn) stream(write func(string) error, w http.ResponseWriter) {
 const turnFailed = "This turn failed: "
 
 // fail ends the turn's stream with an error event: no done follows. A
-// quiet turn, whose stream no member reads, leaves the failure in its
+// quiet turn, whose stream no human reads, leaves the failure in its
 // thread as a row too, so it never ends unseen.
 func (t *turn) fail(msg string) {
 	t.failed = true
@@ -350,14 +350,14 @@ func (t *turn) fail(msg string) {
 	}
 }
 
-// quiet streams the turn to no member: a wake's, a fund's resume or a
+// quiet streams the turn to no human: a wake's, a fund's resume or a
 // card answer's in words, whose failure fail keeps in the thread.
 func (t *turn) quiet() {
 	t.stream(func(string) error { return nil }, nil)
 	t.unread = true
 }
 
-// save appends m to the thread's conversation, even once the member
+// save appends m to the thread's conversation, even once the human
 // left, and answers its id; false once the turn failed. An ask row needs
 // the thread's human as an escalation does: its messenger copy is queued
 // with it.
@@ -403,7 +403,7 @@ type chatGetAnswer struct {
 	OpenQuestion string `json:"open_question,omitempty"`
 }
 
-// chatGet answers GET /projects/{name}/chat: the member's current
+// chatGet answers GET /projects/{name}/chat: the human's current
 // conversation on the project, or the one ?conversation names, which
 // becomes their current one while it is active and not the inbox; its
 // last chatHistory messages, oldest first, and each proposal's state
@@ -461,7 +461,7 @@ func (c *Console) chatGet(w http.ResponseWriter, r *http.Request) {
 			th.Summary, th.SummaryUpto = "", 0
 		}
 	}
-	// reading marks the member's own thread seen; another member's keeps
+	// reading marks the human's own thread seen; another human's keeps
 	// its owner's unread marker
 	if owner == t.a.s.user {
 		if err := c.cfg.Chat.MarkSeen(ctx, repo, owner, t.conv); err != nil {
@@ -509,8 +509,8 @@ func (c *Console) chatGet(w http.ResponseWriter, r *http.Request) {
 
 // chatAttachment answers GET /projects/{name}/chat/attachments/{id}: an
 // attachment's bytes from the object store, its sniffed type on it, a
-// download rather than a page: member bytes never render as the
-// console. Any member of the project reads any thread's attachment, as
+// download rather than a page: uploaded bytes never render as the
+// console. Any human who sees the project reads any thread's attachment, as
 // they read its rows; another project's or a made-up id is no attachment
 // at all.
 func (c *Console) chatAttachment(w http.ResponseWriter, r *http.Request) {
@@ -842,7 +842,7 @@ func (c *Console) openAsks(ctx context.Context, repository, login string) ([]mes
 	return c.cfg.Chat.OpenChatAsks(ctx, repository, login)
 }
 
-// chatPost answers POST /projects/{name}/chat, the member's message, with
+// chatPost answers POST /projects/{name}/chat, the human's message, with
 // the agent's turn as an event stream: text pieces, tool blocks,
 // proposals and applied lines in the order they happen, then done (or
 // error, which ends it). Every GitHub token in the message is scrubbed
@@ -967,7 +967,7 @@ func (t *turn) say(th messenger.ChatConversation, in turnInput, open func()) err
 			// join() took the sender's channel out of the line
 		case inLine:
 			// the turn never waited: its message could not store, or a
-			// member's stop ended its wait and its channel left the line
+			// human's stop ended its wait and its channel left the line
 			c.turns.unline(t.key(), wait)
 		default:
 			c.turns.leave(t.key())
@@ -1031,7 +1031,7 @@ func (t *turn) say(th messenger.ChatConversation, in turnInput, open func()) err
 	open()
 	// the turn's stop (the chat-stop plan) opens with the turn's claim,
 	// not its first model call: its model calls run under a context a
-	// member's press ends, and a press while the turn still waits —
+	// human's press ends, and a press while the turn still waits —
 	// behind the thread's turn in flight, for a model slot — ends it
 	// there and then
 	sctx, cancel := context.WithCancel(t.r.Context())
@@ -1081,14 +1081,14 @@ func (t *turn) say(th messenger.ChatConversation, in turnInput, open func()) err
 	return nil
 }
 
-// chatStopPost answers POST /projects/{name}/chat/stop: the member stops
+// chatStopPost answers POST /projects/{name}/chat/stop: the human stops
 // the thread's turn — the one in flight, which ends at its next step
 // boundary: its model call at once, a tool call once the one in flight
 // ran — or one still waiting to run, which ends at once with its message
 // left unanswered; either keeps the answer so far and a stop row. A
 // press with no turn in flight or waiting, or a second one on the same
 // turn, changes nothing: 204 either way. One chat_stopped event names
-// the member and the thread.
+// the human and the thread.
 func (c *Console) chatStopPost(w http.ResponseWriter, r *http.Request) {
 	t, ok := c.chatTurn(w, r)
 	if !ok {
@@ -1110,9 +1110,9 @@ type stopEvent struct {
 	Message messenger.ChatMessage `json:"message"`
 }
 
-// stopEnd ends the turn a member stopped: the answer that had arrived
+// stopEnd ends the turn a human stopped: the answer that had arrived
 // stays as a row marked cut (none when it had said nothing), the stop row
-// names the member who pressed, and the stream answers stopped and ends.
+// names the human who pressed, and the stream answers stopped and ends.
 // A stopped turn settles no open question and leaves the messages that
 // joined it unread: the next turn of any kind reads them first.
 func (t *turn) stopEnd(partial string) {
@@ -1135,7 +1135,7 @@ func (t *turn) stopEnd(partial string) {
 // abandonMessage withdraws a message whose images could not all be
 // stored: its row, its image rows and the objects already written, so no
 // half-message stays behind. A withdrawal that itself fails logs and
-// leaves the rows: the member resends.
+// leaves the rows: the human resends.
 func (c *Console) abandonMessage(r *http.Request, t *turn, id int64) {
 	ids, err := c.cfg.Chat.AbandonChatMessage(r.Context(), t.p.Repository, t.owner, t.conv, id)
 	if err != nil {
@@ -1168,7 +1168,7 @@ func readPart(fh *multipart.FileHeader, limit int64) ([]byte, error) {
 }
 
 // chatImages are the form's images parts in order, named img1.. by
-// arrival — the names the member's text refers to — each within the
+// arrival — the names the human's text refers to — each within the
 // bounds and typed by its leading bytes, never by a name or header a
 // client sends; a refusal names the rule it broke.
 func chatImages(r *http.Request) ([]chatImage, string) {
@@ -1283,7 +1283,7 @@ func removedTokens(github, chat bool) string {
 // first, when there is one, which the model reads from the next turn on,
 // then model calls on chat task id, each ending its tool calls, until an
 // answer calls none or proposes one and no message came meanwhile. A
-// message the member sends while it runs joins it and the next call
+// message the human sends while it runs joins it and the next call
 // reads it; one the turn read but failed to answer goes back to the
 // queue for one retry turn of the server. A call the gateway refuses for
 // money ends the turn on a stop row (stop).
@@ -1382,7 +1382,7 @@ func (t *turn) run(id, notice string) {
 		if err != nil {
 			log.Printf("console: the chat of %s on %s: %v", t.a.s.user, t.p.Name, err)
 			if sctx.Err() != nil {
-				// the member's stop ended the call: the words that had
+				// the human's stop ended the call: the words that had
 				// arrived stay, the tool calls being described never ran
 				t.stopEnd(unstamp(answer.Content))
 				return
@@ -1591,7 +1591,7 @@ const refusedRounds = 5
 
 // questionTurn settles the thread's open question at the turn's end: the
 // reply after a carried question clears it — unless the turn ends on an
-// ask, which waits for the member rather than answers them — and any
+// ask, which waits for the human rather than answers them — and any
 // other reply that leaves a question behind marks it carried, so the
 // next turn's prompt carries it (card #1345).
 func (t *turn) questionTurn(row messenger.ChatMessage) {
@@ -1615,7 +1615,7 @@ func (c *Console) asksQuestion(ctx context.Context, taskID, text string) bool {
 // carryQuestion marks the thread's open question carried at the end of a
 // turn that gave no reply, a stop for money or a failure: it answers
 // nothing, so it clears nothing, and the next turn's prompt carries the
-// question. The member's own Stop press settles none, on purpose.
+// question. The human's own Stop press settles none, on purpose.
 func (t *turn) carryQuestion() { t.settleQuestion(false) }
 
 // settleQuestion carries the thread's open question, and clears it first
@@ -1846,7 +1846,7 @@ func (t *turn) rungTwoEnds(name string, in toolInput) bool {
 // line.
 const tokenMask = "[token]"
 
-// runTool runs tool with its arguments args (in, decoded) as the member:
+// runTool runs tool with its arguments args (in, decoded) as the human:
 // a tool block, and for a write that took effect an applied line with its
 // undo, when it has one. It answers the result and the HTTP status a
 // refusal answered, 0 for none.
@@ -2028,7 +2028,7 @@ func refusalCode(err error) int {
 }
 
 // chatProposal answers POST /projects/{name}/chat/proposals/{id}: the
-// member's Do it runs the proposal, streamed as a turn is. Its body may
+// human's Do it runs the proposal, streamed as a turn is. Its body may
 // correct a set_pool proposal's amount — one correction object, decoded
 // and judged against the stored proposal before the token is spent, so a
 // wrong correction leaves the proposal usable. A pool press writes once,
@@ -2126,8 +2126,8 @@ func (t *turn) pressTurn(pos int, wait <-chan struct{}) (leave func()) {
 	}
 }
 
-// poolCorrection is a member's correction of a set_pool proposal's
-// amount: eur alone, as the one number the member may change of what the
+// poolCorrection is a human's correction of a set_pool proposal's
+// amount: eur alone, as the one number the human may change of what the
 // proposal captured — the operation, the reason and the baseline stay the
 // row's.
 type poolCorrection struct{ eur float64 }
@@ -2287,7 +2287,7 @@ func (t *turn) stalePool(source string) error {
 	return nil
 }
 
-// apply is the member's Do it on proposal p — fix, when the press
+// apply is the human's Do it on proposal p — fix, when the press
 // corrected it, the one amount the row lets change — the tool runs with
 // its stored arguments, streamed, and the result lands in the
 // conversation (pressed).
@@ -2347,7 +2347,7 @@ func (t *turn) pressed(p messenger.ChatProposal, args string, start time.Time, r
 }
 
 // chatUndo answers POST /projects/{name}/chat/undo/{token}: the inverse
-// of an applied action run as the member, named by the tool it undoes and
+// of an applied action run as the human, named by the tool it undoes and
 // with no undo of its own, streamed as a turn is.
 func (c *Console) chatUndo(w http.ResponseWriter, r *http.Request) {
 	t, ok := c.chatTurn(w, r)
@@ -2443,7 +2443,7 @@ func (t *turn) context() ([]factoryd.OperatorMessage, error) {
 // is left out for when it was read and the call that reads the present,
 // so neither stands as the project now; a write's result, the record of
 // an action, stays whole. A budget row, the factory's stop, and a stop
-// row, a member's, are dropped: a resumed turn goes on from
+// row, a human's, are dropped: a resumed turn goes on from
 // the message, the cut answer or the tool results it stopped at.
 func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 	var msgs []factoryd.OperatorMessage
@@ -2458,7 +2458,7 @@ func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 		}
 		var lines []string
 		if len(m.Attachments) > 0 {
-			// the member's images and documents ride the row as their
+			// the human's images and documents ride the row as their
 			// names and meta only: the model reads them by tool, never
 			// from here
 			var images, docs []string
@@ -2528,7 +2528,7 @@ func imageSize(n int64) string {
 }
 
 // imageNamed is the conversation's newest image under name. A name no
-// member sent refuses naming the images there are.
+// human sent refuses naming the images there are.
 func (t *turn) imageNamed(name string) (*messenger.ChatAttachment, error) {
 	atts, err := t.c.cfg.Chat.ChatAttachments(t.r.Context(), t.p.Repository, t.owner, t.conv)
 	if err != nil {
@@ -2654,7 +2654,7 @@ func (c *Console) uploadAssets(ctx context.Context, a actor, repository, path st
 }
 
 // document resolves the conversation's newest document under in.Name
-// with its bytes. A name no member sent refuses naming the documents
+// with its bytes. A name no human sent refuses naming the documents
 // there are; a PDF refuses as not text.
 func (t *turn) document(in toolInput) (*messenger.ChatAttachment, []byte, error) {
 	atts, err := t.c.cfg.Chat.ChatAttachments(t.r.Context(), t.p.Repository, t.owner, t.conv)
@@ -2937,7 +2937,7 @@ func placesNamed(detail map[string]any) map[string]any {
 }
 
 // chatNew answers POST /projects/{name}/chat/new: starts a new
-// conversation for the member and answers 204.
+// conversation for the human and answers 204.
 func (c *Console) chatNew(w http.ResponseWriter, r *http.Request) {
 	t, ok := c.chatTurn(w, r)
 	if !ok {
@@ -2952,7 +2952,7 @@ func (c *Console) chatNew(w http.ResponseWriter, r *http.Request) {
 }
 
 // chatClear answers POST /projects/{name}/chat/clear: sweeps the open
-// thread's old rows from the member's view, the marker its newest row, and
+// thread's old rows from the human's view, the marker its newest row, and
 // answers 204. The record keeps every row; an open ask stays in view.
 func (c *Console) chatClear(w http.ResponseWriter, r *http.Request) {
 	t, ok := c.chatTurn(w, r)
@@ -2976,11 +2976,11 @@ func (c *Console) chatClear(w http.ResponseWriter, r *http.Request) {
 }
 
 // chatConversations answers GET /projects/{name}/chat/conversations:
-// the member's own threads alone, the inbox pinned first even when
-// empty; the member's own inbox is made here the first time. A
+// the human's own threads alone, the inbox pinned first even when
+// empty; the human's own inbox is made here the first time. A
 // never-opened thread (no row ever landed) lists nowhere; another
-// member's thread stays readable by link but lists in no one else's
-// window. Each of the member's own threads carries its unread turns;
+// human's thread stays readable by link but lists in no one else's
+// window. Each of the human's own threads carries its unread turns;
 // every thread whether a turn runs on it.
 func (c *Console) chatConversations(w http.ResponseWriter, r *http.Request) {
 	t, ok := c.chatTurn(w, r)
@@ -3000,7 +3000,7 @@ func (c *Console) chatConversations(w http.ResponseWriter, r *http.Request) {
 	for _, th := range list {
 		switch {
 		case th.Login != t.a.s.user:
-			// another member's thread: readable by link, listed in no
+			// another human's thread: readable by link, listed in no
 			// one else's window
 		case th.Messages == 0 && !th.Inbox:
 			// a never-opened thread lists nowhere

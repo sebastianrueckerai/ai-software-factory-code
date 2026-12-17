@@ -157,7 +157,7 @@ func writeSchemas(dir, commit string) error {
 // spend-rail section with the generated table and writes it back in
 // place.
 func rewriteManual(path string) error {
-	doc, err := os.ReadFile(path) // #nosec G304 -- the operator's own path argument
+	doc, err := os.ReadFile(path) // #nosec G304 -- the human's own path argument
 	if err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func rewriteManual(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, out, 0o644) // #nosec G306 G703 -- the operator's own manual page, in place
+	return os.WriteFile(path, out, 0o644) // #nosec G306 G703 -- the human's own manual page, in place
 }
 
 // checkTree judges dir as the loader does and names its stale or missing

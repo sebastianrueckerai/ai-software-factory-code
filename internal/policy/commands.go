@@ -9,7 +9,7 @@ import (
 )
 
 // The chat's commands (roadmap 239): commands.yaml maps a name to the
-// canned message the member sends by typing /name. A command is a
+// canned message the human sends by typing /name. A command is a
 // message and nothing more. /compact and /new are the chat's own.
 
 // FileCommands is the tree's commands file; a tree without it has the
@@ -31,7 +31,7 @@ type Commands struct {
 
 // Command is one command: a name and the message it sends.
 type Command struct {
-	// Name is what the member types after the slash: a lowercase letter,
+	// Name is what the human types after the slash: a lowercase letter,
 	// then lowercase letters, digits and dashes, at most 24, none of the
 	// chat's own.
 	Name string `yaml:"name" json:"name"`

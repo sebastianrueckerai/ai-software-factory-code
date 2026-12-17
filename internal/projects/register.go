@@ -758,7 +758,7 @@ func (run *reconcileRun) collaborator(ctx context.Context, user string) (kube.Ch
 // pruneCollaborators removes every direct collaborator who administers
 // the repository (permission admin or owner) but the bot, the merge user,
 // the gate user, the chat user and the approvers: factoryd owns who
-// administers a factory project's repository, and a member, a
+// administers a factory project's repository, and a human, a
 // collaborator with write, stays.
 func (run *reconcileRun) pruneCollaborators(ctx context.Context) (kube.Change, error) {
 	f, repo := run.r.Forgejo, run.p.Repo()

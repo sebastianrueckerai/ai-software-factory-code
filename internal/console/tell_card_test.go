@@ -31,7 +31,7 @@ func tellRig(t *testing.T) (*rig, *chatGateway, int) {
 	return r, g, r.events.count()
 }
 
-// toldRun runs tool tell_card on in as the rig's member, outside a chat
+// toldRun runs tool tell_card on in as the rig's human, outside a chat
 // turn, and answers what the agent would read: the result, or the refusal
 // in the words the chat gives it.
 func toldRun(t *testing.T, r *rig, in toolInput) string {
@@ -43,7 +43,7 @@ func toldRun(t *testing.T, r *rig, in toolInput) string {
 	return out
 }
 
-// toldRefused runs tool tell_card on in as the rig's member and answers
+// toldRefused runs tool tell_card on in as the rig's human and answers
 // its result with status 0, or its refusal's status and sentence.
 func toldRefused(t *testing.T, r *rig, in toolInput) (string, int, string) {
 	t.Helper()
@@ -67,7 +67,7 @@ func toldRefused(t *testing.T, r *rig, in toolInput) (string, int, string) {
 }
 
 // A tell at a running card goes to its session as a steer does: the
-// member's message on factoryd's path, one card_steered row via chat.
+// human's message on factoryd's path, one card_steered row via chat.
 func TestTellCardRunning(t *testing.T) {
 	r, _, before := tellRig(t)
 	var steered []string

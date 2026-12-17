@@ -25,7 +25,7 @@ const (
 	eventLimitMax     = 500
 )
 
-// reads reports whether member s reads project p: they write it, or
+// reads reports whether human s reads project p: they write it, or
 // Forgejo shows them its repository.
 func (c *Console) reads(ctx context.Context, s *session, p kernel.Project) (bool, error) {
 	if s.user == "" {
@@ -260,7 +260,7 @@ func (c *Console) counters(d boardData) string {
 	return string(b)
 }
 
-// follows reports whether the request's member sees project p's board,
+// follows reports whether the request's human sees project p's board,
 // which its stream follows, and whether they write it: they write it,
 // write the factory's own code, or read its repository (boardOf's rule).
 func (c *Console) follows(r *http.Request, p kernel.Project) (sees, writes bool, err error) {
@@ -332,15 +332,15 @@ func (c *Console) sight(r *http.Request, p kernel.Project) (sees, writes bool, e
 // live-only event (session_step) without an id; a reconnect's
 // Last-Event-ID replays the rows after it from the table, oldest first
 // and at most the newest eventLimitMax of them; a first connect replays
-// nothing. A member who only reads it gets no row: they carry steers and
+// nothing. A human who only reads it gets no row: they carry steers and
 // the agent's text. countersWait
 // after a live event other than the agent's text, and at every
 // heartbeat, the stream reads the
 // board under the query's filter: event "counters" carries its counters
 // when they changed, and a data-less event "board" says, at a heartbeat,
-// that a card's face changed with time alone, and, to a member who only
+// that a card's face changed with time alone, and, to a human who only
 // reads, that events came. Each heartbeat checks
-// the session and the member's sight of the project again, and the stream
+// the session and the human's sight of the project again, and the stream
 // ends once either is gone, or once the console's server shuts down.
 func (c *Console) projectEventsStream(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), current(r).user
@@ -417,7 +417,7 @@ func (c *Console) projectEventsStream(w http.ResponseWriter, r *http.Request) {
 		if err == nil && !login {
 			return false
 		}
-		// a failed check leaves the member read-only, as now holds only a yes
+		// a failed check leaves the human read-only, as now holds only a yes
 		sees, now, err := c.follows(r, p)
 		writes = now
 		return err != nil || sees

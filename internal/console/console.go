@@ -220,7 +220,7 @@ type Config struct {
 	// (factoryd.CheckMergeApproval).
 	CheckMerge func(ctx context.Context, taskID string, pin int64, approver string) error
 	// RerunChecks and CloseFactoryPR decide a factory pull request card's
-	// merge request as a member's re-run of its red checks or close with
+	// merge request as a human's re-run of its red checks or close with
 	// their words (factoryd.RerunFactoryChecks, factoryd.CloseFactoryPR).
 	RerunChecks    MergeApprover
 	CloseFactoryPR FactoryCloser
@@ -516,7 +516,7 @@ type Config struct {
 	GitHubSync func(ctx context.Context, project, by string) (string, error)
 	// AddCollaborator makes user a collaborator of repo with permission
 	// as the token registration keeps project repositories with
-	// (factoryd's Forgejo.AddProjectCollaborator): an invited member.
+	// (factoryd's Forgejo.AddProjectCollaborator): an invited human.
 	AddCollaborator func(ctx context.Context, repo kernel.Repo, user, permission string) error
 	// SetIssueDependency makes issue number of repo depend on issue
 	// dependency, or with remove no longer, as the bot, which keeps
@@ -551,7 +551,7 @@ type Console struct {
 	turns *turnGate
 	// books are the wakes' unsettled cases and costs, by thread
 	books wakeBooks
-	// stops holds each chat thread's running turn that a member may stop
+	// stops holds each chat thread's running turn that a human may stop
 	// (the chat-stop plan): the turn's cancel and who stopped it.
 	stops *stopGate
 	// clock is the status line's, the costs' and the cards' clocks' time, which
@@ -867,7 +867,7 @@ func (c *Console) EndStreams() { c.ending.Do(func() { close(c.ended) }) }
 func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	// blob: images: the chat's optimistic previews are object URLs the
-	// page itself makes of the pictures a member just picked or pasted,
+	// page itself makes of the pictures a human just picked or pasted,
 	// before the message that stores them is sent.
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "+
 		"form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -882,7 +882,7 @@ type ctxKey struct{}
 // auth admits a request with a live session of a writer of any project and, for
 // anything but GET, the session's CSRF token in the form or the
 // X-CSRF-Token header (htmx sends it from hx-headers). A store error is
-// answered as 503 so a database blip does not log the member out.
+// answered as 503 so a database blip does not log the human out.
 func (c *Console) auth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s, err := c.session(r)
@@ -924,7 +924,7 @@ func current(r *http.Request) *session { return r.Context().Value(ctxKey{}).(*se
 
 // session reads the request's login from console_sessions by the SHA-256
 // hex of its cookie: an absent or expired row is no session, a store error
-// is returned so auth can answer 503 instead of logging the member out.
+// is returned so auth can answer 503 instead of logging the human out.
 // An expired row is deleted by the read; last_seen moves at most once a
 // minute per login request.
 func (c *Console) session(r *http.Request) (*session, error) {
@@ -1087,7 +1087,7 @@ type answer struct {
 // renders after it.
 func (c *Console) writesRepo(ctx context.Context, user, repository string) (bool, error) {
 	if user == "" {
-		return false, nil // the pulse's view of the board, no member's
+		return false, nil // the pulse's view of the board, no human's
 	}
 	key := repository + "\x00" + user
 	c.mu.Lock()

@@ -11,7 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
-// seedTurns stores turns in sebastian's thread 1, each a member's line and
+// seedTurns stores turns in sebastian's thread 1, each a human's line and
 // the agent's answer: a1 a2, b1 b2, …
 func seedTurns(t *testing.T, chat *messenger.Store, names ...string) {
 	t.Helper()

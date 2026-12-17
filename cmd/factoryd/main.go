@@ -863,7 +863,7 @@ func main() {
 	// and a flag new for its state opens a case
 	begin.Go(func() { monitor.Loop(ctx, 5*time.Second) })
 	// the wake: an ask the project agent did not file wakes one turn of
-	// its own on the venue member's inbox; a queue under its refill mark
+	// its own on the venue human's inbox; a queue under its refill mark
 	// pulls the roadmap
 	begin.Go(func() {
 		(&messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
@@ -1004,7 +1004,7 @@ func runShutdown(ciRunCtx context.Context, ciRunCancel context.CancelCauseFunc, 
 // project agents work on, by repository, and the factory's own code
 // project, the one listing factoryd's namespace ns. A project whose
 // writers cannot be read keeps its last list for up to five minutes, then
-// is left out, its members refused until it reads again; the own
+// is left out, its humans refused until it reads again; the own
 // project's failure fails the lists, and the console serves its last ones
 // for as long.
 func consoleWriters(store interface {

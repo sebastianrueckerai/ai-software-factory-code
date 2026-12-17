@@ -107,8 +107,8 @@ func (t *turn) writeNotes(text, old, new string) (string, error) {
 }
 
 // activeThreads is active_threads: the project's active threads, every
-// member's with its owner named, each with its newest message, and the
-// scratchpad's tail. The inbox threads stay out; they are the members'
+// human's with its owner named, each with its newest message, and the
+// scratchpad's tail. The inbox threads stay out; they are the humans'
 // own faces to the factory.
 func (t *turn) activeThreads() (string, error) {
 	ctx := t.r.Context()

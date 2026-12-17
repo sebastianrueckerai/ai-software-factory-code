@@ -355,7 +355,7 @@ func ReadTree(root string) (map[string][]byte, error) {
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		b, err := os.ReadFile(p) // #nosec G304 G122 -- a path of the operator's own tree
+		b, err := os.ReadFile(p) // #nosec G304 G122 -- a path of the human's own tree
 		if err != nil {
 			return err
 		}

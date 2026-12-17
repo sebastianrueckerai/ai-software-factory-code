@@ -131,7 +131,7 @@ func (c *Console) askFund(ctx context.Context, p kernel.Project, task kernel.Tas
 }
 
 // budgetEvent is the stop's stream event: the stop row, and the fund
-// state for the member when the chat's own budget stopped it.
+// state for the human when the chat's own budget stopped it.
 type budgetEvent struct {
 	Message messenger.ChatMessage `json:"message"`
 	Budget  *chatBudget           `json:"budget,omitempty"`
@@ -328,7 +328,7 @@ func (c *Console) resume(ctx context.Context, p kernel.Project, login string, n 
 // retryTurn answers login's thread n of project p once, when the turn
 // that read its rows failed and put them back to the queue: a quiet wake
 // turn (wakeTurn), behind any turn in flight there, whose own failure
-// strands the rows for the next member turn instead of chaining retries.
+// strands the rows for the next human turn instead of chaining retries.
 func (c *Console) retryTurn(ctx context.Context, p kernel.Project, login string, n int64) {
 	t, err := c.wakeTurn(ctx, p, login, n)
 	if err != nil {

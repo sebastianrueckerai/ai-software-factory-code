@@ -86,7 +86,7 @@ func liveRows(th messenger.ChatConversation, rows []messenger.ChatMessage) []mes
 }
 
 // tailStart is where rows' last keep turns start, a turn starting at a
-// member's message; 0 when rows hold no more turns than that.
+// human's message; 0 when rows hold no more turns than that.
 func tailStart(rows []messenger.ChatMessage, keep int) int {
 	seen := 0
 	for i := len(rows) - 1; i >= 0; i-- {

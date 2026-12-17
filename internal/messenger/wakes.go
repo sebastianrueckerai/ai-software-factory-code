@@ -33,10 +33,10 @@ func wakeCaseIDs(asks []pendingAsk) []int64 {
 	return out
 }
 
-// WakeStarter starts one wake turn on the member's thread: the console's
+// WakeStarter starts one wake turn on the human's thread: the console's
 // seam (Console.StartWake). cards are the task ids of the cards the wake
 // is about, cases the cases handed to rung 2 it was woken for. The turn
-// runs without the member's request and ends before StartWake returns.
+// runs without the human's request and ends before StartWake returns.
 type WakeStarter interface {
 	StartWake(ctx context.Context, project, login string, conversation int64, birth, text string, cards []string, cases ...int64) error
 }
@@ -78,7 +78,7 @@ type WakeStore interface {
 
 // The Waker wakes the project agent's turn on the factory's own events
 // (the concept's wake): a case handed to rung 2 becomes one turn on the
-// venue member's inbox thread that names every case of the batch. Its
+// venue human's inbox thread that names every case of the batch. Its
 // cursor and marks are rows, so a restart or a repeat changes nothing,
 // and no wake follows an event the agent itself caused. Wakes fire on
 // cases handed to rung 2, watched cards and timers, never on the clock

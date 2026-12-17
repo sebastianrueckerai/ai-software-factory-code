@@ -1,8 +1,8 @@
 package console
 
 // The editor's save (roadmap 277, the 2026-10-15 plan, item 3): the
-// member's whole-text save of a document, one commit on master of the
-// project's document repository as the member, with their own Forgejo
+// human's whole-text save of a document, one commit on master of the
+// project's document repository as the human, with their own Forgejo
 // token, through the same pieces the chat's write_doc passes — the
 // repository from the project's chat block, the path allow-list, the size
 // cap, the roadmap's structure check, the repository's one commit at a
@@ -54,8 +54,8 @@ type docSaved struct {
 
 // docRefusal is the save's refusal with the document's current state when
 // it changed under the editor: the text and its hash, which the editor
-// lays beside the member's own for a merge by eye. When the change met
-// the member's own on the same Lines, Who, At and Lines also name the
+// lays beside the human's own for a merge by eye. When the change met
+// the human's own on the same Lines, Who, At and Lines also name the
 // head commit's author and time and the clashing lines' 1-based [first,
 // last] ranges in Current.
 type docRefusal struct {
@@ -68,8 +68,8 @@ type docRefusal struct {
 }
 
 // docWrite answers POST /projects/{name}/docs/{path...}: the editor's
-// save, as the member, through the write door's pieces. Whoever sees the
-// project's board may try it; the member's own Forgejo token judges the
+// save, as the human, through the write door's pieces. Whoever sees the
+// project's board may try it; the human's own Forgejo token judges the
 // commit.
 func (c *Console) docWrite(w http.ResponseWriter, r *http.Request) {
 	p, ok := c.pathProject(w, r)
@@ -106,7 +106,7 @@ func (c *Console) docWrite(w http.ResponseWriter, r *http.Request) {
 // docRefused answers a save that did not land as JSON the editor shows:
 // the reason, and the document's current text and hash when it changed
 // under the editor — with the head commit's author and time and the
-// clashing lines' ranges when the change met the member's own on the
+// clashing lines' ranges when the change met the human's own on the
 // same lines.
 func (c *Console) docRefused(w http.ResponseWriter, r *http.Request, err error) {
 	out := struct {
@@ -148,7 +148,7 @@ func (c *Console) docRefused(w http.ResponseWriter, r *http.Request, err error) 
 }
 
 // doSaveDoc lands the editor's save of docPath as one commit on master of
-// the project's document repository, made with the member's own Forgejo
+// the project's document repository, made with the human's own Forgejo
 // token: the write door's pieces around it, then the door's one
 // doc_written event. project is the repository of the project the save
 // belongs to, which that event names.

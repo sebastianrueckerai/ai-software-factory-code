@@ -850,7 +850,7 @@ func (c *Console) carryCheck(ctx context.Context, s *session, repo kernel.Repo, 
 	return nil
 }
 
-// mergePull merges pull request number of repo as member s, its branch
+// mergePull merges pull request number of repo as human s, its branch
 // deleted, at head when head is set: Forgejo refuses the merge of a head
 // that moved. Forgejo's 405 while it still checks the pull request's
 // mergeability is retried.
@@ -960,7 +960,7 @@ func (c *Console) exportable(ctx context.Context, a actor, p kernel.Project) err
 	return nil
 }
 
-// exportForm is the sentence sending a member to the projects page's
+// exportForm is the sentence sending a human to the projects page's
 // export form of project, where an approver sets the export's token.
 func (c *Console) exportForm(project string) string {
 	return "Set the export's token on the settings page: " + strings.TrimSuffix(c.cfg.PublicURL, "/") + "/settings?project=" + project + "#export-" + project
@@ -1058,7 +1058,7 @@ func (c *Console) removeGithubExport(w http.ResponseWriter, r *http.Request) {
 	c.projectAction(w, r, func(p kernel.Project) (string, error) { return c.doRemoveGithubExport(r.Context(), button(r), p) })
 }
 
-// projectAction runs do on the project the path names, which the member
+// projectAction runs do on the project the path names, which the human
 // writes, and sends them back to the projects page.
 func (c *Console) projectAction(w http.ResponseWriter, r *http.Request, do func(kernel.Project) (string, error)) {
 	p, ok := c.pathProject(w, r)
