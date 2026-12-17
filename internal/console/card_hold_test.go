@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // holdOf is card id's hold as the board's store holds it, nil for none.
@@ -82,8 +83,8 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 func startedCards(t testing.TB, r *rig) {
 	then := time.Now().Add(-time.Hour)
 	r.cards(t,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 50, Objective: "Add the cache."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 51,
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 50, Objective: "Add the cache."}},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-res", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/code", IssueNumber: 51,
 			Objective: "Add the index.", AdmittedAt: &then, ResumedAt: &then, Hold: &kernel.CardHold{Reason: "out of the way", By: "sebastian"}}})
 }
 

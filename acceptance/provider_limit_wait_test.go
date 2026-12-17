@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/interceptor"
@@ -125,7 +126,7 @@ func plWaitHolds(t *testing.T, objects *stubObjects, id string) []map[string]any
 		if err := json.Unmarshal([]byte(line), &m); err != nil {
 			t.Fatalf("timeline line %q: %v", line, err)
 		}
-		if m["step"] == factoryd.StepProviderRefused {
+		if m["step"] == cardfaces.StepProviderRefused {
 			holds = append(holds, m)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -44,7 +45,7 @@ func CaseFace(c cases.Case, t kernel.Task, ask cases.CaseAsk) Face {
 	face.Info, _ = ask.Detail["info"].(string)
 	face.Act, _ = ask.Detail["act"].(string)
 	if ask.Analysis != "" {
-		face.Info = strings.TrimSpace(face.Info + "\n\n" + Quoted(ask.Analysis))
+		face.Info = strings.TrimSpace(face.Info + "\n\n" + cardfaces.Quoted(ask.Analysis))
 	}
 	spent := ""
 	if _, ok := c.Facts["spent_eur"]; ok {
@@ -66,10 +67,10 @@ func withEdit(face Face, e *cases.CardEdit, ask cases.CaseAsk, spent string) Fac
 	}
 	face.Edited, face.Ask, face.Why, face.Summary, face.Detail, face.Money, face.Info = true, e.Headline, "", e.Summary, e.Detail, spent, ""
 	if ask.Analysis != "" {
-		face.Info = Quoted(ask.Analysis)
+		face.Info = cardfaces.Quoted(ask.Analysis)
 	}
 	for _, l := range []*string{&face.Story.Planned, &face.Story.Happened, &face.Story.Left, &face.Story.View, &face.Story.Reason} {
-		if _, _, quoted := QuotedLine(*l); !quoted {
+		if _, _, quoted := cardfaces.QuotedLine(*l); !quoted {
 			*l = ""
 		}
 	}

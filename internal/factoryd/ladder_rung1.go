@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -216,34 +217,17 @@ func CaseAskIn(ctx context.Context, events interface {
 	return cases.CaseAsk{}, false
 }
 
-// HoldPlan is one open plan of a held production as the roll-held case's
-// facts carry it: its name, its merged and total cards and the cards it
-// waits on.
-type HoldPlan struct {
-	Issue   int64      `json:"issue"`
-	Name    string     `json:"name,omitempty"`
-	Merged  int        `json:"merged"`
-	Total   int        `json:"total"`
-	WaitsOn []HoldWait `json:"waits_on"`
-}
-
-// HoldWait is one card a held plan waits on.
-type HoldWait struct {
-	Issue  int64  `json:"issue"`
-	Status string `json:"status"`
-}
-
 // rollHeldLines writes the held roll's plans, as the case's facts hold them,
 // and the hold's start.
 func rollHeldLines(c cases.Case, line func(string, ...any)) {
-	var plans []HoldPlan
+	var held []plans.HoldPlan
 	if raw, err := json.Marshal(c.Facts["plans"]); err == nil {
-		_ = json.Unmarshal(raw, &plans)
+		_ = json.Unmarshal(raw, &held)
 	}
 	if since, _ := c.Facts["held_since"].(string); since != "" {
 		line("Production has been held since %s.", since)
 	}
-	for _, p := range plans {
+	for _, p := range held {
 		waits := "waits for the plan to close"
 		if len(p.WaitsOn) > 0 {
 			on := make([]string, len(p.WaitsOn))

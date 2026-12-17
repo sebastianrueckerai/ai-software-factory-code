@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -54,12 +55,12 @@ func (r *rig) as(t *testing.T, user string) (*http.Cookie, *session) {
 // and #3 queued, #4 waiting on #3 and #5, #5 done; a second spec (#6)
 // queued on the plan track; and two cards of the code project, #11
 // running and #12 queued.
-func planTasks() []factoryd.BoardTask {
+func planTasks() []cardfaces.BoardTask {
 	child := func(id string, n int64, status string) kernel.Task {
 		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: "direct", Process: "spec", Objective: fmt.Sprintf("card %d", n),
 			Repository: "linkshort/linkshort", IssueNumber: n, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: fmt.Sprintf("k%d", n)}
 	}
-	return []factoryd.BoardTask{
+	return []cardfaces.BoardTask{
 		{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: "plan", Process: "spec", Objective: "Link shortener",
 			Repository: "linkshort/linkshort", IssueNumber: 1}},
 		{Task: child("t-c2", 2, "queued")},
@@ -87,8 +88,8 @@ func planRevision(task string, n int, sha string) plans.PlanRevision {
 }
 
 // failedCard is card #7 of plan t-plan, failed.
-func failedCard() factoryd.BoardTask {
-	return factoryd.BoardTask{Task: kernel.Task{ID: "t-c7", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 7",
+func failedCard() cardfaces.BoardTask {
+	return cardfaces.BoardTask{Task: kernel.Task{ID: "t-c7", Kind: "agent", Status: "failed", Track: "direct", Process: "spec", Objective: "card 7",
 		Repository: "linkshort/linkshort", IssueNumber: 7, Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "k7"}}
 }
 

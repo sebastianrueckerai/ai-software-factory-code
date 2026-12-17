@@ -41,9 +41,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -165,7 +167,7 @@ type Store interface {
 	ListQueuedByRepository(ctx context.Context, repository string) ([]kernel.Task, error)
 	// BoardTasks lists repository's live cards, as the console's board
 	// reads them (console_store.go).
-	BoardTasks(ctx context.Context, repository string) ([]BoardTask, error)
+	BoardTasks(ctx context.Context, repository string) ([]cardfaces.BoardTask, error)
 	// RecentlyFinishedTasks lists tasks that finished (done or failed)
 	// within the last `within`, on the store's clock, and have no open model
 	// hold: a call still streaming books its own cost, and settling it too
@@ -288,7 +290,7 @@ type Store interface {
 	// SpendAndCallsBetween is what the task's audit rows in [from, to)
 	// hold: a session's cost and calls in the card digest, and whether
 	// its agent ran.
-	SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (CallWindow, error)
+	SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (money.CallWindow, error)
 	// TaskCallTotals is the count of the task's model calls (audit rows
 	// with tool = '') and the sums of their token columns: the figures the
 	// cost and state block carries.
@@ -1720,21 +1722,10 @@ func (s *storeBase) ModelAnsweredSince(ctx context.Context, alias string, since 
 	return at.Time, err
 }
 
-// CallWindow is what a task's audit rows in a window hold: the calls'
-// costs and their count, whatever their kind, the agent's model calls
-// the gateway allowed, and its decision on the first agent model call it
-// refused, "" for none. A call its caller left is no refusal.
-type CallWindow struct {
-	EUR      float64
-	Calls    int
-	Answered int
-	Refused  string
-}
-
 // SpendAndCallsBetween is the task's CallWindow over [from, to), in one
 // scan; a row without a cost adds to the counts alone.
-func (s *storeBase) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (CallWindow, error) {
-	var w CallWindow
+func (s *storeBase) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (money.CallWindow, error) {
+	var w money.CallWindow
 	err := s.db.QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(call_cost_eur), 0)::float8, count(*),
 			count(*) FILTER (WHERE kind = $4 AND tool = '' AND decision = 'allowed'),
@@ -3977,77 +3968,6 @@ func ChatTaskID(name string, registered, at time.Time) string {
 	return id + at.Format("2006-01")
 }
 
-// BoardTask is a task on the console's board with the reason of its live
-// ask case ("" when it asks none) and the Choices its agent offered with that
-// question, a card in waiting-deps the issues it waits on
-// (WaitingOn: "#3, #5"), in any status the cards it depends on that are
-// not done (Dependencies, as OpenDependencies reads them), and the entries ahead of it in its merge
-// queue (-1 when it holds no entry). Question is the ask's five-part
-// question when a template shaped it (nil on an unshaped ask); AnswersPending counts
-// the trusted answers the card's workflow has not taken: a card that
-// holds some cannot process another, so its answer box yields to the
-// liveness warning. ChainState is the verdict of the newest run that
-// carries the card's pull request ("" for none) — its commit's AND of
-// runs and required contexts: a merged card reads it as its chain word
-// (roadmap 297), the chain's own fact, no roll in it.
-// ChainLive is deployLive read as a column: whether the card's change runs
-// on the cluster — a green run covers it, it never opened a pull request,
-// or it finished before the chain began recording — the fact a finished
-// card's own page waits on.
-// ChainRun is the forge's number of the run that carries the card's pull
-// request, 0 while none does; ChainGreen is the repository's newest green
-// run's number, 0 for none, and ChainGreenAt when it went green — the run
-// and the moment a done card's cover clause names (C38). The numbers are
-// what the forge's own pages and the board's links speak, not the API ids
-// the store keeps.
-type BoardTask struct {
-	kernel.Task
-	// Escalation, EscalatedAt, Choices, Question and QuestionComment are the
-	// card's live ask case as the board shows it: the stop's words, when its
-	// face was asked, the agent's choices, the ask's five parts and the
-	// comment of its face. AskCase is that case's id, 0 for none, and
-	// AskKind that case's kind.
-	Escalation   string
-	EscalatedAt  time.Time
-	Choices      []string
-	AskCase      int64
-	AskKind      casekinds.CaseKind
-	WaitingOn    string
-	Dependencies []cases.DepFact
-	QueueAhead   int
-	// MergeBehind is the issue of the card that holds the turn of the
-	// merge queue this card waits in, 0 at the front or outside a queue.
-	MergeBehind int64
-	// HeldFor is the issue of the open plan whose card this one waits
-	// behind in gate merge-queue without a queue row, 0 for none.
-	HeldFor int64
-	// SlotWait is the face's "waits for its turn to start, N ahead (L running)" of a card
-	// queued for a work slot, "" for any other: the resumed cards come
-	// first, then the never-started ones by filing.
-	SlotWait string
-	Question *cases.HumanQuestion
-	// askRow is the detail of the live ask case's newest question_asked row.
-	askRow map[string]any
-	// QuestionComment is the issue comment of the question, 0 for none
-	QuestionComment int64
-	AnswersPending  int
-	ChainState      string
-	ChainLive       bool
-	ChainRun        int64
-	ChainGreen      int64
-	ChainGreenAt    time.Time
-	// RollID and RollIssue name the roll task that carries a merged card's
-	// pull request in an opened or merged request; "" and 0 for none.
-	RollID    string
-	RollIssue int64
-	// Helpers are the card's helper tasks that have not ended, oldest
-	// first: steps of its life, which the board shows on the card.
-	Helpers []BoardTask
-	// HoldView is where a human's hold on the card stands; zero when none
-	// holds it.
-	HoldView cases.HoldView
-}
-
 // chainGreen is the forge's number of the newest green run of the card's
 // repository, 0 for none — the number the board's links and words speak,
 // not the API id the row keeps.
@@ -4711,12 +4631,6 @@ func askedAgainFound(again string) string {
 	return "asked again: " + AsklessReason
 }
 
-// PlanWaitCase says case c is the case of plan t's wait on its failed card
-// (ownFailedCard): it sits beside the plan, which no run holds.
-func PlanWaitCase(c cases.Case, t kernel.Task) bool {
-	return c.Kind == casekinds.CaseDependencyFailed && t.Track == policy.TrackPlan
-}
-
 // caseBesideRun says no run of card t waits on case c's face: a monitor
 // flag's case, beside the card's run, a plan's wait on its failed card, a
 // plan's criteria case, opened on the done plan, a merge approval, whose
@@ -4725,7 +4639,7 @@ func PlanWaitCase(c cases.Case, t kernel.Task) bool {
 // Its face moves no card, writes no escalated step and sends no
 // case_faced.
 func caseBesideRun(c cases.Case, t kernel.Task) bool {
-	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || c.Kind == casekinds.CaseMergeApproval || planAsk(c) || PlanWaitCase(c, t)
+	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || c.Kind == casekinds.CaseMergeApproval || planAsk(c) || cases.PlanWaitCase(c, t)
 }
 
 type caseLeftKey struct{}

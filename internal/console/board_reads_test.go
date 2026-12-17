@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -55,7 +56,7 @@ func TestTheBoardReadsAChainCoverageAndTheForgesRunNumbers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	live := func(id string) factoryd.BoardTask {
+	live := func(id string) cardfaces.BoardTask {
 		t.Helper()
 		b, ok, err := s.BoardTask(ctx, id)
 		if err != nil || !ok {

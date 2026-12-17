@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -217,7 +218,7 @@ func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 	g.event(t, "t-dep", 1401, 5, kernel.EventTaskEnded, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"reason": canary()})
 
 	g.session(t, "t-lk", 1, 1, 11, "no_push", "", canary())
-	g.line(t, "t-lk", 12, factoryd.StepProviderRefused, map[string]any{"status": "429", "reason": canary(), "backoff_s": 30})
+	g.line(t, "t-lk", 12, cardfaces.StepProviderRefused, map[string]any{"status": "429", "reason": canary(), "backoff_s": 30})
 	g.line(t, "t-lk", 13, "model_review", map[string]any{"commit": "c1", "verdict": "concerns", "findings": []string{canary()}, "round": 1})
 	g.line(t, "t-lk", 14, "audit", map[string]any{"commit": "c1", "verdict": "findings", "findings": []gateresults.AuditFinding{{Item: canary()}}})
 	g.line(t, "t-lk", 15, "gate_criteria", map[string]any{"commit": "c1", "verdict": "", "findings": []string{canary()}, "start_failed": canary()})

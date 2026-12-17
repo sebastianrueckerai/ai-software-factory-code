@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -284,7 +285,7 @@ func (c *Console) approvalFace(ctx context.Context, v *boardView, a approvalCard
 	t := v.byID[a.TaskID]
 	t.ID, t.Repository = cmp.Or(t.ID, a.TaskID), cmp.Or(t.Repository, a.Project)
 	f.Link = c.cardLink(ctx, v, t.Repository, a.TaskID, a.Issue)
-	page := factoryd.CardPages(factoryd.BoardTask{Task: t}, nil, nil, []kernel.ApprovalRequest{a.ApprovalRequest}, func(kernel.ApprovalRequest) factoryd.Request { return a.Request })[0]
+	page := factoryd.CardPages(cardfaces.BoardTask{Task: t}, nil, nil, []kernel.ApprovalRequest{a.ApprovalRequest}, func(kernel.ApprovalRequest) factoryd.Request { return a.Request })[0]
 	k, face := page.Case, page.Face
 	f.Place = c.placeOf(ctx, v, card{Task: t, PlanName: a.PlanName}, true)
 	c.askFace(ctx, v, &f, card{Task: t, MayWriteSummary: a.Writer, Filter: a.Filter}, caseRow{Case: k, Face: v.scrubbed(face), At: 1, Of: 1, Approval: &a})

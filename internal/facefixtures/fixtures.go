@@ -773,10 +773,10 @@ var humanSources = []humanSource{
 	{kernel.SourceProductionHeld, func(b *builder, group, name string, n int64) Fixture {
 		since := b.now.Add(-7 * time.Hour)
 		groups := []gateresults.Group{{Plan: plan1947ID, Issue: 1947, Name: "empty commit fires gate", Children: map[string]int{"merged": 1, "queued": 2}}}
-		plans := []factoryd.HoldPlan{{Issue: 1947, Name: "empty commit fires gate", Merged: 1, Total: 3, WaitsOn: []factoryd.HoldWait{{Issue: 2100, Status: "queued"}, {Issue: 2101, Status: "waiting-human"}}}}
+		held := []plans.HoldPlan{{Issue: 1947, Name: "empty commit fires gate", Merged: 1, Total: 3, WaitsOn: []plans.HoldWait{{Issue: 2100, Status: "queued"}, {Issue: 2101, Status: "waiting-human"}}}}
 		fix := kernel.Task{IssueNumber: 2090, Source: kernel.SourceMainFix}
-		q := roll.HoldQuestion(Project, since, b.now, groups, []kernel.Task{fix}, plans)
-		return b.escalated(group, name, n, kernel.SourceProductionHeld, "the production hold", q, roll.HoldFacts(plans, since), 35*time.Minute)
+		q := roll.HoldQuestion(Project, since, b.now, groups, []kernel.Task{fix}, held)
+		return b.escalated(group, name, n, kernel.SourceProductionHeld, "the production hold", q, roll.HoldFacts(held, since), 35*time.Minute)
 	}, cases.BriefFacts{Name: Project}},
 	{kernel.SourcePlatformDeaths, func(b *builder, group, name string, n int64) Fixture {
 		q := platformDeathsQuestion(b)
@@ -1464,7 +1464,7 @@ func (b *builder) planAsk(group, name string, confirm bool) Fixture {
 	}
 	c := b.atHuman(opened, 500, 12*time.Minute)
 	a := &kernel.ApprovalRequest{ID: n, Kind: kernel.ApprovalPlan, TaskID: t.ID, Project: Repository, Status: "pending",
-		Reason: factoryd.PlanApprovalReason(1, t.IssueNumber, len(p.Cards), len(p.Questions)), Spec: marshal(factoryd.PlanSpec{Revision: 1, SHA256: PlanSHA}),
+		Reason: factoryd.PlanApprovalReason(1, t.IssueNumber, len(p.Cards), len(p.Questions)), Spec: marshal(plans.PlanSpec{Revision: 1, SHA256: PlanSHA}),
 		CreatedAt: b.now.Add(-12 * time.Minute)}
 	return Fixture{Group: group, Kind: name, Task: t, Facts: cases.FactsOf(*c), Case: c, Ask: &cases.CaseAsk{At: c.OpenedAt, Detail: e.Detail}, Approval: a, Plan: p}
 }

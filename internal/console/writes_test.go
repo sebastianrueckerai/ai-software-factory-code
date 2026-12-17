@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -31,20 +32,20 @@ import (
 func newWritesRig(t *testing.T) (*rig, *chatGateway) {
 	r, _, g := newChatRig(t)
 	r.cards(t,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-cap", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14,
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-cap", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14,
 			Objective: "Trim the logs.", Usage: kernel.TaskUsage{Attempts: 3}}, AskKind: casekinds.CaseSessionCap,
 			Escalation: "the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed"},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 7,
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-done", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 7,
 			Objective: "Add the schema."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 31,
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 31,
 			Objective: "Add the cache."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-a", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-a", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
 			Repository: "sf/code", IssueNumber: 21, Objective: "Add the API.", Source: kernel.SourcePlan, Parent: "t-pl"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-b", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-b", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
 			Repository: "sf/code", IssueNumber: 22, Objective: "Add the web UI.", Source: kernel.SourcePlan, Parent: "t-pl"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 40, Objective: "Plan the shortener."}})
 	r.patch(t, "t-m", `source = $2, parent_task = $3`, kernel.SourcePlan, "t-pl")
 	return r, g
@@ -60,17 +61,17 @@ func withPlan(t testing.TB, r *rig) {
 	} else if ok {
 		r.patch(t, "t-pl", `status = 'waiting-human', finished_at = NULL`)
 	} else {
-		r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
+		r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 30, Objective: "Plan the links."}})
 	}
 	r.cards(t,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-k1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-k1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
 			Repository: "sf/code", IssueNumber: 31, Objective: "Add the first link.", Source: kernel.SourcePlan, Parent: "t-pl"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-k2", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-k2", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
 			Repository: "sf/code", IssueNumber: 32, Objective: "Add the second link.", Source: kernel.SourcePlan, Parent: "t-pl"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-d", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-d", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
 			Repository: "sf/code", IssueNumber: 33, Objective: "Add the lone card."}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-d2", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-d2", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec",
 			Repository: "sf/code", IssueNumber: 34, Objective: "Add the other lone card."}})
 }
 
@@ -182,7 +183,7 @@ func TestChatClose(t *testing.T) {
 // is commented on the issue first and the issue stays as it is.
 func TestClosingAMergedCard(t *testing.T) {
 	r, g := newWritesRig(t)
-	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-mg", Kind: "agent", Status: "merged", Repository: "sf/code",
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-mg", Kind: "agent", Status: "merged", Repository: "sf/code",
 		IssueNumber: 9, PRNumber: 19, Objective: "Add the feed."}})
 	before := r.events.count()
 	args := `{"task_id":"t-mg","note":"The chain cannot carry it."}`
@@ -404,7 +405,7 @@ func TestPoolProposalAccess(t *testing.T) {
 func TestCloseADonePlanNeedsAnApprover(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.ledger.approvers = []string{"alice"}
-	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan,
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-lr", Kind: "agent", Status: "done", Track: policy.TrackPlan,
 		Repository: "sf/code", IssueNumber: 51, Objective: "Build the links."}})
 	r.fg.deps = map[string][]map[string]any{"/api/v1/repos/sf/code/issues/51/dependencies": dependsOn(7)}
 	var approvers []bool

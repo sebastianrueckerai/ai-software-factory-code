@@ -119,3 +119,14 @@ func CapWaitReason(decision, by, state string, until time.Time) string {
 	return fmt.Sprintf("%s once a session fits under the cap, at the latest when the UTC %s turns at %s. "+
 		"Reset %s in the console's status panel, or raise %s in %s, to resume it sooner, or close the card.\n%s: %s", o.resumes, o.Period, kernel.Moment{At: until, Layout: kernel.LayoutRFC3339}.Words(), count, cap, file, by, state)
 }
+
+// CallWindow is what a task's audit rows in a window hold: the calls'
+// costs and their count, whatever their kind, the agent's model calls
+// the gateway allowed, and its decision on the first agent model call it
+// refused, "" for none. A call its caller left is no refusal.
+type CallWindow struct {
+	EUR      float64
+	Calls    int
+	Answered int
+	Refused  string
+}

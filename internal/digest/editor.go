@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -301,7 +302,7 @@ func (b *CardEditor) EditFacts(ctx context.Context, c cases.Case, t kernel.Task,
 	add("the question the card asks", face.Ask)
 	add("the question's why", face.Why)
 	for _, l := range []string{face.Story.Planned, face.Story.Happened, face.Story.Left, face.Story.View, face.Story.Reason} {
-		if lead, words, ok := factoryd.QuotedLine(l); ok {
+		if lead, words, ok := cardfaces.QuotedLine(l); ok {
 			add(strings.TrimSuffix(strings.TrimSpace(lead), ":"), words)
 		}
 	}

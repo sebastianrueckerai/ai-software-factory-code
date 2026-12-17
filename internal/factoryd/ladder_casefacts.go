@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -63,7 +64,7 @@ func lastSession(steps []carddigest.DigestStep, sessions []*DigestSession, head 
 func (r *ladder) atCaseOf(ctx context.Context, f *cases.CaseFacts, t kernel.Task, c cases.Case) {
 	f.AtCase(c)
 	f.HumanClasses = nil
-	if PlanWaitCase(c, t) {
+	if cases.PlanWaitCase(c, t) {
 		if d, err := r.depFactOf(ctx, c.StateKey); err != nil {
 			f.Partial = append(f.Partial, "dependencies")
 		} else {
@@ -162,7 +163,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 				review, audit := newestOfKind(lines, f.Head, "review"), newestOfKind(lines, f.Head, "audit")
 				f.ReviewFindings, f.AuditFindings, f.AuditConfirmable = review.Findings, audit.Findings, audit.AtFile
 				pushed = pushedCommit(tl)
-				refused = newestLine(tl, StepProviderRefused)
+				refused = newestLine(tl, cardfaces.StepProviderRefused)
 				if f.PROpen {
 					f.MergeConflict = standingConflict(tl, f.Head)
 				}

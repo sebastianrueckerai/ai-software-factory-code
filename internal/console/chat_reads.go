@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -136,7 +137,7 @@ func (t *turn) cardText(in toolInput) (string, error) {
 			continue
 		}
 		fmt.Fprintf(&b, "\n%s request %d pending", q.Kind, q.ID)
-		var plan factoryd.PlanSpec
+		var plan plans.PlanSpec
 		if q.Kind == kernel.ApprovalPlan && json.Unmarshal(q.Spec, &plan) == nil && plan.Revision > 0 {
 			fmt.Fprintf(&b, " for revision %d", plan.Revision)
 		}

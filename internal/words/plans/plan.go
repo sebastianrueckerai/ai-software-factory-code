@@ -361,3 +361,9 @@ func PlanOrder(p Plan, edges map[string][]string) []PlanCard {
 	}
 	return out
 }
+
+// PlanSpec is the spec of an approval request of kind plan.
+type PlanSpec struct {
+	Revision int    `json:"revision"`
+	SHA256   string `json:"sha256"`
+}

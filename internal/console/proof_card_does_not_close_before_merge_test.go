@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -24,9 +24,9 @@ func TestCardDoesNotCloseBeforeMerge(t *testing.T) {
 	}})
 	r := newRig(t)
 	r.replaceCards(t,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "The criteria gate",
 			Repository: "sf/code", IssueNumber: 3}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-int", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 5, PRNumber: 12,
 			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}})
 	r.plan(t, "t-plan", plan, "sha-1")
 	ck, s := r.loggedIn(t)

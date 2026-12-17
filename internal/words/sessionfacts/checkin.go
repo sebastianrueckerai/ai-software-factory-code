@@ -125,3 +125,7 @@ func CheckinCapStop(stop, cap string) string { return stop + " after " + cap }
 func CheckinTimeCapStop(timeCap time.Duration) string {
 	return CheckinCapStop(checkinTimeCapStop, timeCap.String())
 }
+
+// CheckinRefusedReason opens the reason of a check-in whose every call the
+// provider refused.
+const CheckinRefusedReason = "check-in calls refused: "

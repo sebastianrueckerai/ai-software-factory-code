@@ -992,7 +992,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 	if err != nil {
 		log.Printf("task %s: the check-in's chat task: %s", t.ID, r.scrub(err.Error()))
 		rec := &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.parent, Moment: ask.Moment,
-			Decision: sessionfacts.CheckHandover, Reason: CheckinRefusedReason + r.scrub(err.Error())}
+			Decision: sessionfacts.CheckHandover, Reason: sessionfacts.CheckinRefusedReason + r.scrub(err.Error())}
 		brief("")
 		return &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}, false
 	}

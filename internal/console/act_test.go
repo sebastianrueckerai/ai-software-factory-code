@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -158,7 +159,7 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 		acts int
 	}{{"alice", 0}, {"sebastian", 2}} {
 		r := newRig(t)
-		r.replaceCards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
+		r.replaceCards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
 		gateFacts := roomyFacts(func(f *cases.CaseFacts) { f.Kind, f.Gate, f.Attempts = casekinds.CaseGateStop, "review", 1 })
 		seated := seatAsk(t, r, "t-g", casekinds.CaseGateStop, gateFacts)
 		r.fg.user, r.repoWriters["sf/code"] = tc.who, []string{"sebastian", "alice"}

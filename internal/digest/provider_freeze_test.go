@@ -5,10 +5,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // proofFreeze is a card whose session of attempt on minute 180 to 192 the provider refused with a limit that
@@ -17,7 +18,7 @@ func proofFreeze(t *testing.T, now int) *digestWorld {
 	g := newDigest(t, now, nil)
 	g.event(150, kernel.EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
 	g.session(180, 192, 1, string(activityio.OutcomeProviderRefused))
-	g.line(192, factoryd.StepProviderRefused, map[string]any{"status": 429, "reason": "provider limit for class big",
+	g.line(192, cardfaces.StepProviderRefused, map[string]any{"status": 429, "reason": "provider limit for class big",
 		"backoff_s": 24480, "words": "rate limit exceeded, resets at 17:04:50 UTC"})
 	return g
 }
@@ -30,7 +31,7 @@ func TestADigestIsQuietInsideTheFreeze(t *testing.T) {
 	for _, at := range []int{193, 300, 420, 599} {
 		t.Run(fmt.Sprintf("at +%d", at), func(t *testing.T) {
 			g := proofFreeze(t, at)
-			g.line(300, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "class frozen"})
+			g.line(300, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": sessionfacts.CheckinRefusedReason + "class frozen"})
 			if got := g.digest().Flags; len(got) != 0 {
 				t.Fatalf("Flags = %v, want none inside the freeze", got)
 			}
@@ -38,8 +39,8 @@ func TestADigestIsQuietInsideTheFreeze(t *testing.T) {
 	}
 	t.Run("past the reset", func(t *testing.T) {
 		g := proofFreeze(t, 620)
-		g.line(300, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "class frozen"})
-		g.line(610, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "overloaded"})
+		g.line(300, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": sessionfacts.CheckinRefusedReason + "class frozen"})
+		g.line(610, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": sessionfacts.CheckinRefusedReason + "overloaded"})
 		if want := []carddigest.DigestFlag{{Name: "checkin_refused", Detail: "+10:10"}}; !slices.Equal(g.digest().Flags, want) {
 			t.Fatalf("Flags = %v, want the check-in outside the freeze to flag: %v", g.digest().Flags, want)
 		}

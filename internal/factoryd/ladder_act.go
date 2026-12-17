@@ -364,7 +364,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	out.Comment = worked
 	if res.Action == cases.ActClose && !choice {
 		closeT := t
-		if PlanWaitCase(c, t) {
+		if cases.PlanWaitCase(c, t) {
 			// the wait's Close closes the failed card, whose end lets the
 			// plan close
 			if failed, ok, err := r.store.Task(ctx, c.StateKey); err != nil {

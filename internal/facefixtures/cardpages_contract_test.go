@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -51,7 +52,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		healed.Healed = base.Merge.RedChecks
 		out["as filed"], out["a human promise waits"], out["healed"] = base, waiting, healed
 	case kernel.ApprovalPlan:
-		base.Plan, base.PlanSpec = plan, factoryd.PlanSpec{Revision: 1}
+		base.Plan, base.PlanSpec = plan, plans.PlanSpec{Revision: 1}
 		confirm := plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, plan)}
 		question := plans.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "The 500 newest rows"}}
 		alone := base
@@ -116,7 +117,7 @@ func caseOf(fx facefixtures.Fixture) cases.Case {
 func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 	type holder struct {
 		name  string
-		card  factoryd.BoardTask
+		card  cardfaces.BoardTask
 		cases []cases.Case
 	}
 	for _, fx := range facefixtures.All() {
@@ -125,21 +126,21 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 		}
 		var holders []holder
 		if fx.Case != nil {
-			holders = append(holders, holder{"its card's", factoryd.BoardTask{Task: fx.Task}, []cases.Case{*fx.Case}})
+			holders = append(holders, holder{"its card's", cardfaces.BoardTask{Task: fx.Task}, []cases.Case{*fx.Case}})
 			if fx.Task.Kind == "human" {
-				waits := factoryd.BoardTask{Task: fx.Task, Dependencies: []cases.DepFact{{TaskID: "t-dep", Issue: 1999, Status: "queued"}}}
+				waits := cardfaces.BoardTask{Task: fx.Task, Dependencies: []cases.DepFact{{TaskID: "t-dep", Issue: 1999, Status: "queued"}}}
 				holders = append(holders, holder{"on a card that waits for #1999", waits, []cases.Case{*fx.Case}})
 			}
 			if fx.Task.Kind == "agent" && fx.Approval == nil {
 				helper := fx.Task
 				helper.Source, helper.Parent = kernel.SourceScreening, "t-parent"
-				parent := factoryd.BoardTask{Task: kernel.Task{ID: "t-parent", Kind: "agent", Status: "running", Repository: fx.Task.Repository, IssueNumber: 1998,
-					Objective: "Board export: import a snapshot back"}, Helpers: []factoryd.BoardTask{{Task: helper}}}
+				parent := cardfaces.BoardTask{Task: kernel.Task{ID: "t-parent", Kind: "agent", Status: "running", Repository: fx.Task.Repository, IssueNumber: 1998,
+					Objective: "Board export: import a snapshot back"}, Helpers: []cardfaces.BoardTask{{Task: helper}}}
 				holders = append(holders, holder{"a helper's", parent, []cases.Case{*fx.Case}})
 			}
 		}
 		if fx.Approval != nil {
-			holders = append(holders, holder{"no case's", factoryd.BoardTask{Task: fx.Task}, nil})
+			holders = append(holders, holder{"no case's", cardfaces.BoardTask{Task: fx.Task}, nil})
 		}
 		states := map[string]factoryd.Request{"no request": {}}
 		_, promise := factoryd.PromiseOn(caseOf(fx))

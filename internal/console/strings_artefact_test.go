@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"golang.org/x/net/html"
 )
@@ -357,11 +358,13 @@ var (
 	factorydPath = reflect.TypeFor[factoryd.Runner]().PkgPath()
 	// gateresultsPath is the import path of package gateresults
 	gateresultsPath = reflect.TypeFor[gateresults.GateResults]().PkgPath()
+	// cardfacesPath is the import path of package cardfaces
+	cardfacesPath = reflect.TypeFor[cardfaces.BoardTask]().PkgPath()
 	// exactCalls are the functions that mark their text as exact or as a
 	// writer's words, in a code fence or as a quote of markup, which the
 	// checks pass as written: each by its package's path and its
 	// name, so a function of the same name elsewhere marks nothing
-	exactCalls = []string{gateresultsPath + ".Fenced", factorydPath + ".Quoted"}
+	exactCalls = []string{gateresultsPath + ".Fenced", cardfacesPath + ".Quoted"}
 	// agentTypes are the types of the chat's tools: code that takes one
 	// answers the chat's agent
 	agentTypes = []string{"turn", "toolInput"}

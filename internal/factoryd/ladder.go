@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -1061,9 +1062,9 @@ func foundLine(up *HandUp) string {
 	case up.Mark != "":
 		return up.Found
 	case up.Rung == 2:
-		return "The factory agent found:\n\n" + Quoted(up.Found)
+		return "The factory agent found:\n\n" + cardfaces.Quoted(up.Found)
 	}
-	return "The check-in found:\n\n" + Quoted(up.Found)
+	return "The check-in found:\n\n" + cardfaces.Quoted(up.Found)
 }
 
 // tookAndWaits is what expiredWords writes for a rung whose choice kept the
@@ -1078,12 +1079,6 @@ func stillWaits(found string) string {
 		return ""
 	}
 	return "took “" + cmp.Or(cases.LabelOf(m[1]), strings.ReplaceAll(m[1], "_", " ")) + "”, and the card still waits after " + m[2] + "."
-}
-
-// Quoted is a writer's text as a quote in markup, so a reader tells it
-// from the factory's words.
-func Quoted(s string) string {
-	return "> " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n> ")
 }
 
 // StepWords is case step s as the card's life names it: who took it and
@@ -1116,7 +1111,7 @@ func beforeLine(found string) string {
 	if _, bound, ok := strings.Cut(found, expiredMark); ok {
 		return "The check-in did not answer within " + bound + "."
 	}
-	return "The check-in found:\n\n" + Quoted(found)
+	return "The check-in found:\n\n" + cardfaces.Quoted(found)
 }
 
 // errNoWait refuses a face of a card in status, which cannot wait for a
@@ -1880,27 +1875,14 @@ func IssueAsk(face map[string]any) string {
 	story, _ := face["story"].(Story)
 	var paras []string
 	for _, l := range []string{ask, why, story.Planned, story.Happened, story.Left, story.Reason} {
-		switch lead, words, ok := QuotedLine(l); {
+		switch lead, words, ok := cardfaces.QuotedLine(l); {
 		case ok:
-			paras = append(paras, strings.TrimSpace(lead), Quoted(words))
+			paras = append(paras, strings.TrimSpace(lead), cardfaces.Quoted(words))
 		case l != "":
 			paras = append(paras, l)
 		}
 	}
 	return strings.Join(paras, "\n\n")
-}
-
-// quotedLead are the leads of a story line that quotes a writer's words.
-var quotedLead = regexp.MustCompile(`^(The agent asks(, unchecked)?: |(?:The |)[A-Z][\w -]*'s (?:view|reason)(, unchecked)?: )`)
-
-// QuotedLine splits a story line that quotes a writer into its lead and
-// the words.
-func QuotedLine(line string) (lead, words string, ok bool) {
-	m := quotedLead.FindString(line)
-	if m == "" {
-		return "", "", false
-	}
-	return m, line[len(m):], true
 }
 
 // QuotedWriter names, from a quoted lead, the writer it quotes and what
@@ -1922,7 +1904,7 @@ func endedAlsoOf(c cases.Case, t kernel.Task) string {
 // OutlivesCard says case c stays live after card t ended: it is woken,
 // climbed and faced on a card that cannot wait for a human.
 func OutlivesCard(c cases.Case, t kernel.Task) bool {
-	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || PlanWaitCase(c, t)
+	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || cases.PlanWaitCase(c, t)
 }
 
 // askHuman is a case's human face (architecture 6.6): state

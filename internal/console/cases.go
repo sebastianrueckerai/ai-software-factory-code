@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -86,7 +87,7 @@ type caseSet struct {
 }
 
 // caseSetOf reads repository's case set with the cases cards show.
-func (c *Console) caseSetOf(ctx context.Context, repository string, cards ...factoryd.BoardTask) (caseSet, error) {
+func (c *Console) caseSetOf(ctx context.Context, repository string, cards ...cardfaces.BoardTask) (caseSet, error) {
 	desk, err := c.cfg.CaseDesk(ctx, repository)
 	cs := caseSet{desk: desk, byCard: map[string][]cases.Case{}, liveAsk: map[string]cases.Case{}}
 	if err != nil {
@@ -102,7 +103,7 @@ func (c *Console) caseSetOf(ctx context.Context, repository string, cards ...fac
 }
 
 // adopt files the cases each card of cards shows, its helpers' among them.
-func (cs caseSet) adopt(cards ...factoryd.BoardTask) {
+func (cs caseSet) adopt(cards ...cardfaces.BoardTask) {
 	for _, bt := range cards {
 		cs.byCard[bt.ID] = factoryd.CardCases(bt, cs.desk.Cases)
 	}
@@ -111,7 +112,7 @@ func (cs caseSet) adopt(cards ...factoryd.BoardTask) {
 // askingCards are the cards that show a case at the human in cs but that
 // cards, the board's read, does not hold (factoryd.AskingCards), filed in
 // cs, so Needs you holds the row whatever page the card is on.
-func (c *Console) askingCards(ctx context.Context, cs caseSet, cards []factoryd.BoardTask) []factoryd.BoardTask {
+func (c *Console) askingCards(ctx context.Context, cs caseSet, cards []cardfaces.BoardTask) []cardfaces.BoardTask {
 	out, err := factoryd.AskingCards(ctx, c.cfg.Tasks, cs.desk.Cases, cards)
 	if err != nil {
 		log.Printf("console: the cards of the cases at the human: %v", err)
@@ -137,7 +138,7 @@ func (cs caseSet) faceAt(k cases.Case) time.Time {
 // pages (factoryd.CardPages) in view, the first when that page is no
 // longer there; the row waits since its oldest case was faced A card
 // whose pages ask nothing has a row with no case.
-func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt factoryd.BoardTask, k card, cs caseSet, inView string) need {
+func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt cardfaces.BoardTask, k card, cs caseSet, inView string) need {
 	// each request whose body answers a page, read once
 	read := map[int64]*approvalCard{}
 	pages := factoryd.CardPages(bt, cs.byCard[bt.ID], cs.desk.Asks, v.pending, func(a kernel.ApprovalRequest) factoryd.Request {

@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -136,7 +137,7 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 				now := time.Now()
 				chat := kernel.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: kernel.KindChat, Status: "running", Repository: facefixtures.Repository,
 					BudgetEUR: 5, SpentEUR: 5, Source: kernel.SourceChat, CreatedAt: now.Add(-10 * 24 * time.Hour)}
-				s.tasks = append(s.tasks, factoryd.BoardTask{Task: chat})
+				s.tasks = append(s.tasks, cardfaces.BoardTask{Task: chat})
 				s.events = append(s.events, kernel.Event{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: kernel.EventChatBudgetSpent,
 					Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"budget_eur": 5.0, "spent_eur": 5.0, "suggest_eur": 2.0}})
 			}
@@ -190,7 +191,7 @@ func fixtureScene(fx facefixtures.Fixture, all []facefixtures.Fixture) labScene 
 // of its card reads its live ask from its case and the case's newest ask
 // row (BoardAsk), and a plan card's revision holds its questions.
 func (s *labScene) seat(fx facefixtures.Fixture) {
-	bt := factoryd.BoardTask{Task: fx.Task}
+	bt := cardfaces.BoardTask{Task: fx.Task}
 	if c := fx.Case; c != nil {
 		var row map[string]any
 		bt.EscalatedAt = c.OpenedAt
@@ -246,7 +247,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 	plain := func(t kernel.Task) func(*rig) string {
 		return func(r *rig) string {
 			s := galleryScene()
-			s.drawer, s.tasks = t.ID, []factoryd.BoardTask{{Task: t}}
+			s.drawer, s.tasks = t.ID, []cardfaces.BoardTask{{Task: t}}
 			return r.seedScene(s)
 		}
 	}
@@ -271,7 +272,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			succ := kernel.Task{ID: activityio.SuccessorID(old.ID), Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 				IssueNumber: 2404, Source: kernel.SourceSuccessor, Author: "factory-agent", CreatedAt: now.Add(-time.Hour),
 				Objective: "Export the board as CSV, carried on\n\nThe export's findings so far, carried on."}
-			s.drawer, s.tasks = old.ID, []factoryd.BoardTask{{Task: old}, {Task: succ}}
+			s.drawer, s.tasks = old.ID, []cardfaces.BoardTask{{Task: old}, {Task: succ}}
 			s.events = []kernel.Event{{At: now.Add(-time.Hour), TaskID: old.ID, Kind: kernel.EventTaskEnded, Actor: kernel.FactoryDecider,
 				Via: kernel.ViaFactoryd, Detail: map[string]any{"final": "failed", "reason": "closed into successor " + succ.ID}}}
 			return r.seedScene(s)
@@ -309,7 +310,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 				IssueNumber: 2407, Source: kernel.SourceWebhook, Author: "alice", CreatedAt: now.Add(-4 * time.Hour), PRNumber: 2417,
 				Gate: gateresults.GateMergeQueue, GateSince: new(now.Add(-time.Hour)),
 				Objective: "Narrow the close refusal\n\nThe refusal names the card's state."}
-			s.drawer, s.tasks = behind.ID, []factoryd.BoardTask{{Task: head, QueueAhead: 0}, {Task: behind, QueueAhead: 2, MergeBehind: head.IssueNumber}}
+			s.drawer, s.tasks = behind.ID, []cardfaces.BoardTask{{Task: head, QueueAhead: 0}, {Task: behind, QueueAhead: 2, MergeBehind: head.IssueNumber}}
 			r.seedScene(s)
 			return behind.ID
 		}},
@@ -318,8 +319,8 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			// the one the spec gives it (the captured one names a branch)
 			fx := fixture(facefixtures.GroupCard, "workflow-files card")
 			s := fixtureScene(fx, all)
-			s.tasks[slices.IndexFunc(s.tasks, func(b factoryd.BoardTask) bool { return b.ID == fx.Task.ID })].Dependencies = []cases.DepFact{{TaskID: facefixtures.TaskID(2100), Issue: 2100, Status: "queued"}}
-			s.tasks = append(s.tasks, factoryd.BoardTask{Task: kernel.Task{ID: facefixtures.TaskID(2100), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
+			s.tasks[slices.IndexFunc(s.tasks, func(b cardfaces.BoardTask) bool { return b.ID == fx.Task.ID })].Dependencies = []cases.DepFact{{TaskID: facefixtures.TaskID(2100), Issue: 2100, Status: "queued"}}
+			s.tasks = append(s.tasks, cardfaces.BoardTask{Task: kernel.Task{ID: facefixtures.TaskID(2100), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 				Repository: facefixtures.Repository, IssueNumber: 2100, Source: kernel.SourcePlan, Author: "controller", CreatedAt: now.Add(-2 * time.Hour),
 				Objective: "Narrow the close refusal to plans that hold criteria\n\nThe close refusal applies only to plans that hold criteria.",
 				Why:       "A plan without criteria cannot close today, because the close refusal asks every plan for criteria."}})
@@ -342,7 +343,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			s := galleryScene()
 			chat := kernel.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: kernel.KindChat, Status: "running", Repository: facefixtures.Repository,
 				BudgetEUR: 5, SpentEUR: 5.02, Source: kernel.SourceChat, CreatedAt: now.Add(-10 * 24 * time.Hour)}
-			s.tasks = []factoryd.BoardTask{{Task: chat}}
+			s.tasks = []cardfaces.BoardTask{{Task: chat}}
 			s.events = []kernel.Event{{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: kernel.EventChatBudgetSpent, Actor: kernel.FactoryDecider,
 				Via: kernel.ViaFactoryd, Detail: map[string]any{"budget_eur": 5.0, "spent_eur": 5.02, "suggest_eur": 2.0}}}
 			r.seedScene(s)

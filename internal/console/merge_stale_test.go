@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -31,9 +31,9 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 		{Key: "links-api", Role: "feature", Title: "Links API"},
 	}})
 	r.replaceCards(t,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Shortener",
 			Repository: "sf/code", IssueNumber: 3}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-card", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-card", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9,
 			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "links-api", PlanRevision: 1, PRNumber: 9}})
 	r.plan(t, "t-plan", both, "sha-1")
 	r.plan(t, "t-plan", foundation, "sha-2")

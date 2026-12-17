@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -139,7 +140,7 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 			}
 		case "merge_conflict":
 			reason = "a merge conflict with main"
-		case factoryd.StepProviderRefused:
+		case cardfaces.StepProviderRefused:
 			reason = "the provider answered again"
 		case "plan_refused", "plan_invalid":
 			reason = "factoryd's findings on the plan"

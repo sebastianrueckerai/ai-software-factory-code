@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -188,7 +189,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 	}
 	reason := func(what string) string {
 		if resumed {
-			return fmt.Sprintf(ResumedWaitReason+"%s, %d ahead", what, ahead)
+			return fmt.Sprintf(cardfaces.ResumedWaitReason+"%s, %d ahead", what, ahead)
 		}
 		return kernel.WorkBoundReason + what
 	}

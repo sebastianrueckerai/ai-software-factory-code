@@ -57,12 +57,6 @@ const (
 	maxOutline        = 10
 )
 
-// PlanSpec is the spec of an approval request of kind plan.
-type PlanSpec struct {
-	Revision int    `json:"revision"`
-	SHA256   string `json:"sha256"`
-}
-
 // PlanApprovalReason is the reason of the plan approval of revision of
 // issue's plan, its cards, while open questions wait for their answers.
 func PlanApprovalReason(revision int, issue int64, cards, open int) string {
@@ -2220,13 +2214,13 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	if err != nil {
 		return plans.PlanRef{}, err
 	}
-	want := PlanSpec{Revision: rev.Revision, SHA256: rev.SHA256}
+	want := plans.PlanSpec{Revision: rev.Revision, SHA256: rev.SHA256}
 	spec, err := json.Marshal(want)
 	if err != nil {
 		return plans.PlanRef{}, err
 	}
 	if !slices.ContainsFunc(pending, func(a kernel.ApprovalRequest) bool {
-		var have PlanSpec
+		var have plans.PlanSpec
 		return a.Kind == kernel.ApprovalPlan && a.TaskID == taskID && json.Unmarshal(a.Spec, &have) == nil && have == want
 	}) {
 		id, err := r.store.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalPlan, TaskID: taskID, Project: t.Repository, Spec: spec,

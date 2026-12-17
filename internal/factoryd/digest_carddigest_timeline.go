@@ -16,7 +16,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -201,7 +203,7 @@ func freezeSpans(tl []byte) []carddigest.FreezeSpan {
 	var out []carddigest.FreezeSpan
 	for _, raw := range bytes.Split(tl, []byte("\n")) {
 		var l lineMark
-		if json.Unmarshal(raw, &l) != nil || l.Step != StepProviderRefused || l.Time.IsZero() {
+		if json.Unmarshal(raw, &l) != nil || l.Step != cardfaces.StepProviderRefused || l.Time.IsZero() {
 			continue
 		}
 		if backoff := l.backoff(); backoff > carddigest.LadderBackoffMax {
@@ -265,7 +267,7 @@ const notRunCut = "cut"
 // its pod never started, else notRunCut. It is "" when the model answered
 // one of the agent's calls or the session pushed, and for a session with
 // no end line.
-func notRunOf(s *DigestSession, w CallWindow) string {
+func notRunOf(s *DigestSession, w money.CallWindow) string {
 	switch {
 	case s.End.IsZero() || w.Answered > 0 || s.Outcome == string(activityio.OutcomePushed):
 		return ""
@@ -321,7 +323,7 @@ func checkinStep(scrub *redact.Scrubber, step carddigest.DigestStep, l timelineL
 	if l.Record != nil {
 		reason = cmp.Or(l.Record.Reason, reason)
 	}
-	step.Refused = strings.HasPrefix(reason, CheckinRefusedReason)
+	step.Refused = strings.HasPrefix(reason, sessionfacts.CheckinRefusedReason)
 	step.Message = messageText(scrub, l.Guidance)
 	step.Outcome = strings.Join(append(parts, shown), ", ")
 	return step

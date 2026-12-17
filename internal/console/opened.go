@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -200,7 +201,7 @@ type sessionFold struct {
 
 // opened is the opened card of card bt, k as the board builds it, its
 // timeline's steps read: problem names a part that could not be read.
-func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt factoryd.BoardTask, k card, steps []map[string]any, problem func(what, action string, err error)) *openedView {
+func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt cardfaces.BoardTask, k card, steps []map[string]any, problem func(what, action string, err error)) *openedView {
 	seen := map[string]int{}
 	o := &openedView{Face: c.faceOf(ctx, v, need{Card: k}, false), Issue: k.IssueURL}
 	o.Face.Why = c.linkRefs(ctx, v, k.Repository, k.Why)
@@ -493,7 +494,7 @@ func (c *Console) askOf(ctx context.Context, v *boardView, k card, head *faceVie
 		}
 		a.Detail = said(face.Detail)
 		for _, line := range []string{face.Story.Planned, face.Story.Happened, face.Story.Left, face.Story.View, face.Story.Reason} {
-			if lead, words, ok := factoryd.QuotedLine(line); ok {
+			if lead, words, ok := cardfaces.QuotedLine(line); ok {
 				writer, what := factoryd.QuotedWriter(lead)
 				a.Words = append(a.Words, ownWords{Title: writer + "'s " + what, Hint: fmt.Sprintf("%d words", len(strings.Fields(words))), Text: words})
 			}
@@ -518,7 +519,7 @@ func (c *Console) askOf(ctx context.Context, v *boardView, k card, head *faceVie
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		if lead, words, ok := factoryd.QuotedLine(line); ok {
+		if lead, words, ok := cardfaces.QuotedLine(line); ok {
 			if utf8.RuneCountInString(words) > factoryd.StoryMax {
 				writer, what := factoryd.QuotedWriter(lead)
 				a.Story = append(a.Story, storyLine{Lead: said(writer + "'s " + what + " stands whole in the fold below.")})

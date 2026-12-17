@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -153,7 +154,7 @@ func runsOf(t kernel.Task, events []kernel.Event, steps []map[string]any, calls 
 			pts = append(pts, point{at: at, order: 2, note: note})
 		case "model_review":
 			pts = append(pts, point{at: at, order: 2, note: "review by factoryd: " + cmp.Or(textAt(m, "verdict"), textAt(m, "outcome"))})
-		case factoryd.StepProviderRefused:
+		case cardfaces.StepProviderRefused:
 			// a freeze the provider named a reset for records its words and
 			// the reset, so a later reader knows why the stage took hours;
 			// the ladder's short backoff stays a stall

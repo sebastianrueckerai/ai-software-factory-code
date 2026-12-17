@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -57,19 +58,19 @@ func holdAskRig(t *testing.T) (*rig, rigEvents, *[]deployCall, *[]replanCall) {
 		return "The planner replans on top of what is merged.", nil
 	}
 	r.replaceCards(t, holdAsk(),
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 12, Objective: "A plan."}})
 	return r, r.events, deploys, replans
 }
 
 // holdAsk is the ask t-ask (#77) as the release keeper files it for the
 // plan t-pl (#12).
-func holdAsk() factoryd.BoardTask {
+func holdAsk() cardfaces.BoardTask {
 	q := &cases.HumanQuestion{Ask: "Production has waited 7 hours. Wait, deploy anyway, or replan?", Choices: []cases.QuestionChoice{
 		{Value: factoryd.AnswerHoldWait, Label: "Wait"},
 		{Value: cases.ActDeployNow, Label: "Deploy anyway"},
 		{Value: factoryd.AnswerReplanOnTop + ":t-pl", Label: "Replan plan #12 on top"},
 		{Value: factoryd.AnswerTakeOffMain + ":t-pl", Label: "Take plan #12 off main and replan"}}}
-	return factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Source: kernel.SourceProductionHeld,
+	return cardfaces.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Source: kernel.SourceProductionHeld,
 		Repository: "sf/code", IssueNumber: 77, Objective: "needs you: production is held"}, Escalation: q.Ask, Question: q}
 }

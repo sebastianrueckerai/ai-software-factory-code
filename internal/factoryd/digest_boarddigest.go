@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // BoardDigest is a project's board as a few lines at At: its live cards
@@ -104,7 +105,7 @@ func (r *digest) BoardDigest(ctx context.Context, repository string) (BoardDiges
 	if err != nil {
 		return BoardDigest{}, err
 	}
-	slices.SortFunc(live, func(a, b BoardTask) int {
+	slices.SortFunc(live, func(a, b cardfaces.BoardTask) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.IssueNumber, b.IssueNumber), strings.Compare(a.ID, b.ID))
 	})
 	held, err := r.store.CountAdmitted(ctx, repository)

@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -67,7 +68,7 @@ type cardRows struct {
 // project's month cap.
 func slotWaiter(t kernel.Task) bool {
 	return t.Status == "queued" && t.QueueSince != nil && t.Hold == nil &&
-		(strings.HasPrefix(t.QueueReason, kernel.WorkBoundReason) || strings.HasPrefix(t.QueueReason, ResumedWaitReason))
+		(strings.HasPrefix(t.QueueReason, kernel.WorkBoundReason) || strings.HasPrefix(t.QueueReason, cardfaces.ResumedWaitReason))
 }
 
 // readCard reads task taskID's rows; ErrNotFound when there is no such
@@ -212,7 +213,7 @@ func (r *digest) cardDigest(ctx context.Context, rows cardRows) (carddigest.Card
 		if d.LastCallAt, err = r.store.NewestCallAt(ctx, t.ID); err != nil {
 			return carddigest.CardDigest{}, err
 		}
-		if refused := newestLine(rows.timeline, StepProviderRefused); !refused.Time.IsZero() {
+		if refused := newestLine(rows.timeline, cardfaces.StepProviderRefused); !refused.Time.IsZero() {
 			d.RefusedAt = refused.Time
 			d.RefusedBackoff = refused.backoff()
 			d.RetryDue = refused.Time.Add(d.RefusedBackoff)

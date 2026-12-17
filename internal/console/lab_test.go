@@ -42,6 +42,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -385,7 +386,7 @@ type labScene struct {
 	prFiles  map[string]string
 	// remote is the mirror's remote, "" for the code project's
 	remote string
-	tasks  []factoryd.BoardTask
+	tasks  []cardfaces.BoardTask
 	// chain are the chain rows the scene's pull requests carry
 	chain     map[string]factoryd.ChainFacts
 	deps      map[string][]string
@@ -516,7 +517,7 @@ func pokeScene(now time.Time) labScene {
 // poke is the inbox row of the factory's poke e on the scene's card of
 // issue n at at, as the Poker writes it.
 func (s labScene) poke(n int64, at time.Time, e kernel.Event) messenger.ChatMessage {
-	i := slices.IndexFunc(s.tasks, func(t factoryd.BoardTask) bool { return t.IssueNumber == n })
+	i := slices.IndexFunc(s.tasks, func(t cardfaces.BoardTask) bool { return t.IssueNumber == n })
 	if i < 0 {
 		panic(fmt.Sprintf("lab: no card #%d", n))
 	}
@@ -533,7 +534,7 @@ func (s labScene) poke(n int64, at time.Time, e kernel.Event) messenger.ChatMess
 // mergeFaceRow is the ask row the face of a merge case on the scene's card
 // of issue n writes as it reaches the human, facts its request's.
 func (s labScene) mergeFaceRow(n int64, facts map[string]any) map[string]any {
-	i := slices.IndexFunc(s.tasks, func(t factoryd.BoardTask) bool { return t.IssueNumber == n })
+	i := slices.IndexFunc(s.tasks, func(t cardfaces.BoardTask) bool { return t.IssueNumber == n })
 	if i < 0 {
 		panic(fmt.Sprintf("lab: no card #%d", n))
 	}
@@ -566,7 +567,7 @@ func escalationScene(now time.Time) labScene {
 	s := threadsScene(now)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	s.autonomy, s.inbox, s.open = policy.AutonomyAutonomous, 5, 4
-	failed := slices.IndexFunc(s.tasks, func(t factoryd.BoardTask) bool { return t.IssueNumber == 597 })
+	failed := slices.IndexFunc(s.tasks, func(t cardfaces.BoardTask) bool { return t.IssueNumber == 597 })
 	end := ago(time.Minute)
 	s.tasks[failed].FinishedAt = &end
 	s.chat = append(s.chat,
@@ -713,13 +714,13 @@ func tokensScene(now time.Time) labScene {
 // shows the level.
 func assistedScene(now time.Time) labScene {
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
-	running := factoryd.BoardTask{Task: kernel.Task{ID: "t-a1", Kind: "agent", Status: "running", Gate: gateresults.GateSession, Track: policy.TrackDirect,
+	running := cardfaces.BoardTask{Task: kernel.Task{ID: "t-a1", Kind: "agent", Status: "running", Gate: gateresults.GateSession, Track: policy.TrackDirect,
 		Process: "spec", Repository: "sf/code", IssueNumber: 7, BudgetEUR: 2, SpentEUR: 0.31, CreatedAt: ago(40 * time.Minute),
 		Objective: "Speed up the find box.\n\nAcceptance:\n- The find answers in under 100 ms\n"}}
-	moved := factoryd.BoardTask{Task: kernel.Task{ID: "t-a2", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
+	moved := cardfaces.BoardTask{Task: kernel.Task{ID: "t-a2", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 		Process: "spec", Repository: "sf/code", IssueNumber: 8, BudgetEUR: 2, CreatedAt: ago(30 * time.Minute),
 		Objective: "Fix the login redirect.\n\nAcceptance:\n- A signed-in human lands on the board\n"}}
-	waiting := factoryd.BoardTask{Task: kernel.Task{ID: "t-a3", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
+	waiting := cardfaces.BoardTask{Task: kernel.Task{ID: "t-a3", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 		Process: "spec", Repository: "sf/code", IssueNumber: 9, CreatedAt: ago(2 * time.Hour),
 		Objective: "Trim the roll notes.\n\nAcceptance:\n- The roll comment fits on one line\n"}}
 	msgs := []messenger.ChatMessage{
@@ -736,7 +737,7 @@ func assistedScene(now time.Time) labScene {
 			Detail: map[string]any{"track": "direct", "reason": "a small, clear fix", "title": "Fix the login redirect", "autonomy": "assisted", "merge_rule": "human", "decider": "agent",
 				"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, now)}},
 	}
-	return labScene{autonomy: policy.AutonomyAssisted, tasks: []factoryd.BoardTask{running, moved, waiting}, inbox: 2, open: 1,
+	return labScene{autonomy: policy.AutonomyAssisted, tasks: []cardfaces.BoardTask{running, moved, waiting}, inbox: 2, open: 1,
 		chat: msgs, events: events, spend: 1.2, chatSpend: 0.18, drawer: "t-a1"}
 }
 
@@ -877,7 +878,7 @@ func (r *rig) seedScene(s labScene) string {
 		default:
 			t.Status, t.Track, t.TrackOpen = "queued", track, open
 		}
-		r.cards(r.t, factoryd.BoardTask{Task: t})
+		r.cards(r.t, cardfaces.BoardTask{Task: t})
 		return highest
 	}
 	r.fg.mu.Unlock()
@@ -892,7 +893,7 @@ func (r *rig) seedScene(s labScene) string {
 	}
 	for key, qs := range s.questions {
 		id, _, _ := strings.Cut(key, " ")
-		waiting := slices.ContainsFunc(s.tasks, func(b factoryd.BoardTask) bool { return b.ID == id && b.Status == "waiting-human" })
+		waiting := slices.ContainsFunc(s.tasks, func(b cardfaces.BoardTask) bool { return b.ID == id && b.Status == "waiting-human" })
 		filed := slices.ContainsFunc(s.approvals, func(q kernel.ApprovalRequest) bool { return q.TaskID == id && q.Kind == kernel.ApprovalPlan })
 		if len(qs) > 0 && waiting && !filed {
 			r.request(r.t, kernel.ApprovalRequest{ID: 9000 + int64(len(s.approvals)), Kind: kernel.ApprovalPlan, TaskID: id, Project: repository, Status: "pending"})
@@ -1025,7 +1026,7 @@ func (r *rig) seedScene(s labScene) string {
 // labCosts is the ledger of the 14 days to now: total spread over them by
 // fixed weights, each split into the ledger's kinds, and each card's
 // spend on its model and its review.
-func labCosts(now time.Time, total float64, tasks []factoryd.BoardTask) policy.Costs {
+func labCosts(now time.Time, total float64, tasks []cardfaces.BoardTask) policy.Costs {
 	weights := []float64{3.1, 4.9, 2.4, 1.0, 5.7, 6.1, 4.0, 3.6, 7.5, 5.2, 2.9, 4.7, 6.0, 4.4}
 	var sum float64
 	for _, w := range weights {
@@ -1163,7 +1164,7 @@ func busyScene(now time.Time) labScene {
 	merge.PRNumber, merge.Gate, merge.GateSince, merge.SpentEUR, merge.ModelAlias = 612, gateresults.GateApproval, at(25*time.Minute), 1.31, "big"
 	s.objects["sessions/"+merge.ID+"/timeline.jsonl"] = jsonl(pushedTimeline(merge.CreatedAt, "big", "")...)
 
-	esc := factoryd.BoardTask{Task: labCard(now, 603, "waiting-human", "direct", 95*time.Minute, "Board export: keep the nightly snapshots",
+	esc := cardfaces.BoardTask{Task: labCard(now, 603, "waiting-human", "direct", 95*time.Minute, "Board export: keep the nightly snapshots",
 		"Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots."),
 		Escalation: sessionfacts.AgentAsks + "Which store keeps the nightly board snapshots? Postgres shares the factory's backups; " +
 			"SQLite keeps them beside the export and off the cluster.",
@@ -1235,11 +1236,11 @@ func busyScene(now time.Time) labScene {
 
 	backlog := labCard(now, 598, "queued", "direct", 50*time.Hour, "README.md: extend the intro",
 		"Say in the first paragraph what the factory is for and who runs it.")
-	deps := factoryd.BoardTask{Task: labCard(now, 616, "waiting-deps", "direct", 70*time.Minute, "Board export: a download button on the costs page",
+	deps := cardfaces.BoardTask{Task: labCard(now, 616, "waiting-deps", "direct", 70*time.Minute, "Board export: a download button on the costs page",
 		"Offer the newest snapshot as a download beside the costs table."), WaitingOn: "#603, #611"}
-	queued := factoryd.BoardTask{Task: labCard(now, 617, "queued", "direct", 40*time.Minute, "Chat form: center the Send button next to the two-row textarea",
+	queued := cardfaces.BoardTask{Task: labCard(now, 617, "queued", "direct", 40*time.Minute, "Chat form: center the Send button next to the two-row textarea",
 		"The Send button sits at the textarea's top edge; center it on the two rows."), Dependencies: []cases.DepFact{{TaskID: labID(611), Issue: 611, Status: "running"}, {TaskID: labID(614), Issue: 614, Status: "running"}}}
-	planOpen := factoryd.BoardTask{Task: labCard(now, 537, "waiting-deps", "plan", 8*time.Hour, "Costs: a per-model spend table",
+	planOpen := cardfaces.BoardTask{Task: labCard(now, 537, "waiting-deps", "plan", 8*time.Hour, "Costs: a per-model spend table",
 		"Break the costs page's spend down by model, with a cap line per model."), WaitingOn: "#533"}
 	planOpen.PlanName = "quota guard"
 	child := func(issue int64, status, key, title string, age time.Duration) kernel.Task {
@@ -1273,7 +1274,7 @@ func busyScene(now time.Time) labScene {
 	closed := finished(labCard(now, 590, "closed", "direct", 5*24*time.Hour, "Board: drag cards between lanes",
 		"Drag a card from the backlog into ready."), now, 20*time.Hour, 0)
 
-	s.tasks = []factoryd.BoardTask{{Task: merge}, esc, {Task: plan}, {Task: drawer}, {Task: run2}, {Task: run3}, {Task: backlog}, deps, queued,
+	s.tasks = []cardfaces.BoardTask{{Task: merge}, esc, {Task: plan}, {Task: drawer}, {Task: run2}, {Task: run3}, {Task: backlog}, deps, queued,
 		{Task: child(533, "queued", "drawer-files", "Drawer: the Files tab lists the pull request's changes", 26*time.Hour)},
 		{Task: review}, {Task: planDone},
 		{Task: finished(child(532, "done", "drawer-overview", "Drawer: the Overview tab", 26*time.Hour), now, 22*time.Hour, 0.29)},
@@ -1561,7 +1562,7 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 		bump[0].Outcome, bump[0].Ended, status781 = "filed", time.Time{}, "waiting-human"
 	}
 	k781 := card(labBump, bump[0], status781, "Update the fixed versions of outside software every week", labBumpBrief)
-	s.tasks = append(s.tasks, factoryd.BoardTask{Task: k781}, factoryd.BoardTask{Task: card(labDeps, s.runs[labDeps.Name][0], "done",
+	s.tasks = append(s.tasks, cardfaces.BoardTask{Task: k781}, cardfaces.BoardTask{Task: card(labDeps, s.runs[labDeps.Name][0], "done",
 		"Dependency update: go.mod and package.json, patch and minor", "Update the dependencies and run the tests.")})
 	var open *kernel.Task
 	if held {
@@ -1614,9 +1615,9 @@ func idleScene(now time.Time) labScene {
 			status = "failed"
 		}
 		k := finished(labCard(now, d.issue, status, "direct", d.age+50*time.Minute, d.title, "Done as the issue asks."), now, d.age, d.eur)
-		s.tasks = append(s.tasks, factoryd.BoardTask{Task: k})
+		s.tasks = append(s.tasks, cardfaces.BoardTask{Task: k})
 	}
-	s.tasks = append([]factoryd.BoardTask{
+	s.tasks = append([]cardfaces.BoardTask{
 		{Task: labCard(now, 455, "queued", "direct", 53*time.Hour, "Live check: close (Stage 16, 3.4)",
 			"Close the stage's live check once the restart round has run.")},
 		{Task: labCard(now, 178, "queued", "direct", 347*time.Hour, "Console: show the configuration version",
@@ -1660,7 +1661,7 @@ func criteriaScene(now time.Time) labScene {
 	ran := labEvent(1344, kernel.EventCriteriaGateRun, "factoryd", kernel.ViaFactoryd, now.Add(-5*time.Minute),
 		map[string]any{"task": integ.ID, "pr": 0, "cards": "rev 0 " + strings.Join(marks, " "), "outcome": "ran"})
 	return (labScene{
-		tasks:  []factoryd.BoardTask{{Task: plan}, {Task: found}, {Task: integ}},
+		tasks:  []cardfaces.BoardTask{{Task: plan}, {Task: found}, {Task: integ}},
 		events: []kernel.Event{ran},
 		plans:  map[string][]plans.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 0, Plan: planJSON, SHA256: "sha-lab", CreatedAt: now.Add(-30 * time.Hour)}}},
 		criteria: map[string][]gateresults.CriterionVerdict{integ.ID: {
@@ -1699,7 +1700,7 @@ func historyScene(now time.Time) labScene {
 			status = "failed"
 		}
 		age := time.Duration(i+1) * 30 * time.Minute
-		s.tasks = append(s.tasks, factoryd.BoardTask{Task: finished(labCard(now, int64(1319-i), status, "direct", age+40*time.Minute,
+		s.tasks = append(s.tasks, cardfaces.BoardTask{Task: finished(labCard(now, int64(1319-i), status, "direct", age+40*time.Minute,
 			titles[i%len(titles)], "Done as the issue asks."), now, age, 0.25)})
 	}
 	return s
@@ -1732,7 +1733,7 @@ func fireScene(now time.Time) labScene {
 		return jsonl(
 			map[string]any{"step": "session_start", "time": stamp(ago(d + 2*time.Minute)), "session": "s-1", "model": "big", "attempt": 1},
 			map[string]any{"step": "session_end", "time": stamp(ago(d)), "session": "s-1", "attempt": 1, "outcome": "provider_refused"},
-			map[string]any{"step": factoryd.StepProviderRefused, "time": stamp(ago(d)), "status": 429, "reason": "budget exhausted", "backoff_s": 120},
+			map[string]any{"step": cardfaces.StepProviderRefused, "time": stamp(ago(d)), "status": 429, "reason": "budget exhausted", "backoff_s": 120},
 		)
 	}
 	wait1 := labCard(now, 615, "running", "direct", 25*time.Minute, "Gateway: count the provider's 429s per model",
@@ -1744,14 +1745,14 @@ func fireScene(now time.Time) labScene {
 	wait2.Gate, wait2.GateSince, wait2.SpentEUR, wait2.ModelAlias = gateresults.GateProvider, at(1*time.Minute), 0.02, "big"
 	s.objects["sessions/"+wait2.ID+"/timeline.jsonl"] = refused(time.Minute)
 
-	capped := factoryd.BoardTask{Task: labCard(now, 610, "waiting-human", "direct", 5*time.Hour, "Board export: import a snapshot back",
+	capped := cardfaces.BoardTask{Task: labCard(now, 610, "waiting-human", "direct", 5*time.Hour, "Board export: import a snapshot back",
 		"Read a nightly snapshot back into an empty database; every card keeps its lane and its accent."),
 		Escalation: "the session cap is reached: every finding sent to the agent so far goes to a human\n\n" +
 			"- acceptance: TestExportRoundTrip fails on the second import\n- review: the importer drops a card's accent",
 		EscalatedAt: ago(12 * time.Minute), AskCase: 66}
 	capped.SpentEUR, capped.ModelAlias, capped.Usage.Attempts = 1.48, "big", 3
 
-	queued := factoryd.BoardTask{Task: labCard(now, 623, "waiting-deps", "direct", 50*time.Minute, "Board export: document the snapshot format",
+	queued := cardfaces.BoardTask{Task: labCard(now, 623, "waiting-deps", "direct", 50*time.Minute, "Board export: document the snapshot format",
 		"Describe the snapshot's JSON in docs/export.md."), WaitingOn: "#610"}
 	f1 := finished(labCard(now, 604, "failed", "direct", 4*time.Hour, "Export: GitHub pull requests for merged cards",
 		"Open a GitHub pull request for every card merged since the export's last run."), now, 70*time.Minute, 2.00)
@@ -1760,7 +1761,7 @@ func fireScene(now time.Time) labScene {
 		"Add the acceptance tests for a fresh context and an aged read."), now, 35*time.Minute, 1.21)
 	done := finished(labCard(now, 602, "done", "direct", 7*time.Hour, "Costs: the day cap line under the table",
 		"Show today's spend against the day cap under the costs table."), now, 6*time.Hour, 0.18)
-	s.tasks = []factoryd.BoardTask{capped, {Task: stale}, {Task: near}, {Task: wait1}, {Task: wait2}, queued, {Task: f1}, {Task: f2}, {Task: done}}
+	s.tasks = []cardfaces.BoardTask{capped, {Task: stale}, {Task: near}, {Task: wait1}, {Task: wait2}, queued, {Task: f1}, {Task: f2}, {Task: done}}
 	s.addRoutines(now, true)
 
 	monthly := 8.99
@@ -1811,7 +1812,7 @@ func quietScene(now time.Time) labScene {
 	covered := finished(labCard(now, 622, "done", "direct", 4*time.Hour, "Chat form: center the Send button next to the two-row textarea",
 		"The Send button sits at the textarea's top edge; center it on the two rows."), now, 3*time.Hour, 0.41)
 	covered.PRNumber = 622
-	s.tasks = []factoryd.BoardTask{{Task: run}, {Task: roll}, {Task: merged, ChainState: "success", RollID: roll.ID, RollIssue: 626},
+	s.tasks = []cardfaces.BoardTask{{Task: run}, {Task: roll}, {Task: merged, ChainState: "success", RollID: roll.ID, RollIssue: 626},
 		{Task: carry, ChainState: "pending", ChainRun: 3251},
 		{Task: covered, ChainState: "success", ChainRun: 3248, ChainGreen: 3248, ChainGreenAt: now.Add(-3*time.Hour + 25*time.Minute)},
 		{Task: finished(labCard(now, 621, "done", "direct", 6*time.Hour, "Costs: the day cap line under the table",
@@ -1899,13 +1900,13 @@ func labMetricsReport(now time.Time) metrics.MetricsReport {
 func casesScene(now time.Time) labScene {
 	s := busyScene(now)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
-	capped := factoryd.BoardTask{Task: labCard(now, 610, "waiting-human", "direct", 3*time.Hour, "Board export: import a snapshot back",
+	capped := cardfaces.BoardTask{Task: labCard(now, 610, "waiting-human", "direct", 3*time.Hour, "Board export: import a snapshot back",
 		"Read a snapshot written by the export and restore its cards."), Escalation: "the card used its 3 sessions", EscalatedAt: ago(12 * time.Minute),
 		Choices: []string{"Grant one session", "Back to the planner", "Close the card"}, QuestionComment: 1105,
 		Question: &cases.HumanQuestion{Ask: "#610 used its 3 sessions, and 2 findings are still open.", Choices: []cases.QuestionChoice{
 			{Value: "grant", Label: "Grant one session"}, {Value: "park", Label: "Back to the planner"}, {Value: "close", Label: "Close the card"}}}}
 	capped.SpentEUR = 1.48
-	monthCap := factoryd.BoardTask{Task: labCard(now, 611, "waiting-human", "direct", 2*time.Hour, "Costs page: a from and a to date",
+	monthCap := cardfaces.BoardTask{Task: labCard(now, 611, "waiting-human", "direct", 2*time.Hour, "Costs page: a from and a to date",
 		"Give the costs page a from and a to date, both UTC days, both included."),
 		Escalation: "the month cap cannot fund a call: Reset the month's count in the console's status panel, or raise the month cap in policy.yaml by a commit, " +
 			"and answer, or wait for the next UTC month and answer.", EscalatedAt: ago(40 * time.Minute)}
@@ -1994,7 +1995,7 @@ func closedAsksScene(now time.Time) labScene {
 	answered.Kind, answered.BudgetEUR, answered.ModelAlias = "human", 0, ""
 	moved := finished(labCard(now, 643, "done", "direct", 6*time.Hour, "Board export: document the snapshot format",
 		"Describe the snapshot's JSON in docs/export.md."), now, 10*time.Minute, 0.61)
-	s.tasks = append(s.tasks, factoryd.BoardTask{Task: run}, factoryd.BoardTask{Task: capCard}, factoryd.BoardTask{Task: answered}, factoryd.BoardTask{Task: moved})
+	s.tasks = append(s.tasks, cardfaces.BoardTask{Task: run}, cardfaces.BoardTask{Task: capCard}, cardfaces.BoardTask{Task: answered}, cardfaces.BoardTask{Task: moved})
 	asked := map[string]any{"question": "The factory's spending limit for this month is reached. Wait for it to reset, or end the card?",
 		"why": "Reset the month's count in the status panel to resume it sooner, or it resumes when the month turns."}
 	s.chat = append(s.chat, s.poke(640, ago(90*time.Minute), kernel.Event{Kind: kernel.EventQuestionAsked, Detail: asked}))
@@ -2075,7 +2076,7 @@ func roomAheadScene(now time.Time) labScene {
 	e.BudgetEUR, e.SpentEUR, e.CeilingEUR, e.Usage.Attempts, e.Usage.AgentTime = 4.70, 2.40, 8, 3, 42*time.Minute
 	e.Gate, e.GateSince = gateresults.GateSession, &e.CreatedAt
 	s.spend += e.SpentEUR
-	s.tasks = append([]factoryd.BoardTask{{Task: k}, {Task: e}}, s.tasks...)
+	s.tasks = append([]cardfaces.BoardTask{{Task: k}, {Task: e}}, s.tasks...)
 	s.room = map[string]cases.CaseFacts{k.ID: labRoomFacts(s, k, 4, 60), e.ID: labRoomFacts(s, e, 4, 60)}
 	return s
 }
@@ -2088,7 +2089,7 @@ func roomAheadScene(now time.Time) labScene {
 func roomMoneyScene(now time.Time) labScene {
 	s, k := labRoomCard(now, 641, "waiting-human", "Board export: keep the nightly snapshots",
 		"Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots.", 4.30)
-	s.tasks = append([]factoryd.BoardTask{{Task: k, Escalation: "the card's budget cannot fund the next session", EscalatedAt: now.Add(-9 * time.Minute), QuestionComment: 1141}}, s.tasks...)
+	s.tasks = append([]cardfaces.BoardTask{{Task: k, Escalation: "the card's budget cannot fund the next session", EscalatedAt: now.Add(-9 * time.Minute), QuestionComment: 1141}}, s.tasks...)
 	f := labRoomFacts(s, k, 5, 72)
 	f.Kind = casekinds.CaseBudgetFloor
 	b, _ := json.Marshal(f)
@@ -2110,7 +2111,7 @@ func roomChatScene(now time.Time) labScene {
 	q := factoryd.ChatBudgetQuestion(chat)
 	k := labCard(now, 642, "waiting-human", "direct", 2*time.Hour, q.Ask, q.Why)
 	k.Kind, k.Source, k.Parent, k.BudgetEUR, k.ModelAlias = "human", kernel.SourceChatBudget, chat.ID, chat.BudgetEUR, ""
-	s.tasks = append([]factoryd.BoardTask{{Task: k, Escalation: q.Ask, EscalatedAt: now.Add(-2 * time.Hour), Question: &q}, {Task: chat}}, s.tasks...)
+	s.tasks = append([]cardfaces.BoardTask{{Task: k, Escalation: q.Ask, EscalatedAt: now.Add(-2 * time.Hour), Question: &q}, {Task: chat}}, s.tasks...)
 	s.room = map[string]cases.CaseFacts{chat.ID: {BudgetEUR: chat.BudgetEUR, SpentEUR: chat.SpentEUR, LeftEUR: chat.Left(), MonthLeftEUR: 120 - s.spend}}
 	s.drawer = k.ID
 	return s

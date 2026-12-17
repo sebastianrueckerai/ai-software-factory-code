@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -39,7 +40,7 @@ type labSceneJSON struct {
 	Config        *policy.ProjectConfig
 	MonthCap      float64
 	PRFiles       map[string]string
-	Tasks         []factoryd.BoardTask
+	Tasks         []cardfaces.BoardTask
 	Deps          map[string][]string
 	Plans         map[string][]plans.PlanRevision
 	Questions     map[string][]plans.PlanQuestion

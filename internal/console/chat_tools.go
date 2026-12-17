@@ -1293,7 +1293,7 @@ func (t *turn) planRequest(in toolInput) (int64, error) {
 	case !ok:
 		return 0, refuse(http.StatusConflict, fmt.Sprintf("Plan request %d of #%d was pending at the offer and is not pending now. Read the plan, then offer the choice again.", in.Request, k.IssueNumber))
 	}
-	var spec factoryd.PlanSpec
+	var spec plans.PlanSpec
 	json.Unmarshal(q.Spec, &spec) // #nosec G104 -- a spec that does not decode names no revision
 	return 0, refuse(http.StatusConflict, fmt.Sprintf("A newer plan request of #%d is pending since the offer: request %d for revision %d, not request %d. Offer the choice again for the new revision.",
 		k.IssueNumber, q.ID, spec.Revision, in.Request))

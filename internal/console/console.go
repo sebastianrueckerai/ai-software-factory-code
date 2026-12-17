@@ -35,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -98,12 +99,12 @@ type Tasks interface {
 	TaskByIssue(ctx context.Context, repository string, issue int64) (kernel.Task, bool, error)
 	// BoardTasks lists repository's open tasks, each with its latest
 	// escalation's reason.
-	BoardTasks(ctx context.Context, repository string) ([]factoryd.BoardTask, error)
+	BoardTasks(ctx context.Context, repository string) ([]cardfaces.BoardTask, error)
 	// FinishedTasks lists the page of a project's finished cards q asks
 	// for, and how many the read leaves from the page on.
-	FinishedTasks(ctx context.Context, q factoryd.FinishedQuery) ([]factoryd.BoardTask, int, error)
+	FinishedTasks(ctx context.Context, q factoryd.FinishedQuery) ([]cardfaces.BoardTask, int, error)
 	// BoardTask is task id as BoardTasks reads it, listed there or not.
-	BoardTask(ctx context.Context, id string) (factoryd.BoardTask, bool, error)
+	BoardTask(ctx context.Context, id string) (cardfaces.BoardTask, bool, error)
 	// ChainFacts reads the chain behind repository's pull request pr
 	// (C38): its carry run, the head of main with the stall ladder, the
 	// newest green run, and the chain's acting cards.

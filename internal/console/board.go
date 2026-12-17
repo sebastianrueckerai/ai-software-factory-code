@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -189,7 +190,7 @@ func fiveColumn(t kernel.Task) int {
 // waitingSince is when bt began to wait, which ranks the Needs you column
 // oldest first: its escalation, else the gate it waits in, else its
 // filing.
-func waitingSince(bt factoryd.BoardTask) time.Time {
+func waitingSince(bt cardfaces.BoardTask) time.Time {
 	switch {
 	case !bt.EscalatedAt.IsZero():
 		return bt.EscalatedAt
@@ -702,7 +703,7 @@ func onProvider(steps []map[string]any) bool {
 		switch steps[i]["step"] {
 		case "session_start":
 			return false
-		case factoryd.StepProviderRefused:
+		case cardfaces.StepProviderRefused:
 			return true
 		}
 	}
@@ -1520,7 +1521,7 @@ func freezeOf(steps []map[string]any, now time.Time) ([]frozenSpan, template.HTM
 	var spans []frozenSpan
 	last := -1
 	for i, m := range steps {
-		if m["step"] != factoryd.StepProviderRefused {
+		if m["step"] != cardfaces.StepProviderRefused {
 			continue
 		}
 		last = i
@@ -1859,7 +1860,7 @@ func (v *boardView) approves(repository string) bool {
 // you, and as the card fragment swaps it in; its stale ring, checks
 // and forms follow from finishCards. Place is where the board puts it:
 // the script swaps a card whose place changed with the whole board.
-func (c *Console) boardCard(ctx context.Context, v *boardView, bt factoryd.BoardTask) card {
+func (c *Console) boardCard(ctx context.Context, v *boardView, bt cardfaces.BoardTask) card {
 	t := bt.Task
 	k := c.card(t)
 	k.Place = fmt.Sprintf("%s %s %s %t %t %d %d", t.Status, t.Track, t.Accent, v.carded[t.ID], v.planned[t.ID], bt.AskCase,
@@ -2321,7 +2322,7 @@ func (c *Console) boardOf(r *http.Request, f boardFilter, act actor) (boardData,
 // column its first page, or as many as the board showed (f.Shown), or
 // for GET /board/finished f.Col's page after f.After, and the column
 // gets its whole count and the form of its next page.
-func (c *Console) readFinished(ctx context.Context, d *boardData, f boardFilter, repository string) ([]factoryd.BoardTask, error) {
+func (c *Console) readFinished(ctx context.Context, d *boardData, f boardFilter, repository string) ([]cardfaces.BoardTask, error) {
 	q := factoryd.FinishedQuery{Repository: repository, Statuses: cases.FinalStatuses, Since: time.Now().Add(-finishedSince), Oldest: f.Done.Order == "oldest"}
 	if f.Ever {
 		q.Since = time.Time{}
@@ -2330,7 +2331,7 @@ func (c *Console) readFinished(ctx context.Context, d *boardData, f boardFilter,
 		all, _, err := c.cfg.Tasks.FinishedTasks(ctx, q)
 		return all, err
 	}
-	var out []factoryd.BoardTask
+	var out []cardfaces.BoardTask
 	for i := range d.Columns {
 		col := &d.Columns[i]
 		if col.Finished == "" || f.Col != "" && col.Finished != f.Col {
@@ -3240,7 +3241,7 @@ func (c *Console) forgejoFailed(w http.ResponseWriter, r *http.Request, what str
 // under the URL's filter (?project, ?q, the menus); an unknown card is
 // 404. The route's access-table rule has judged the writer. false: the
 // answer is written.
-func (c *Console) writableCard(w http.ResponseWriter, r *http.Request) (factoryd.BoardTask, card, *boardView, bool) {
+func (c *Console) writableCard(w http.ResponseWriter, r *http.Request) (cardfaces.BoardTask, card, *boardView, bool) {
 	ctx, id := r.Context(), r.PathValue("id")
 	bt, ok, err := c.cfg.Tasks.BoardTask(ctx, id)
 	switch {
@@ -3439,7 +3440,7 @@ func chainVerdict(status string) (word, hue string) {
 // stall; for a done card the chain covered, the cover run. nil while the
 // chain holds nothing to say: no pull request, a roll that carries it, a
 // change no run has picked up, a done card no green covers.
-func (c *Console) chainOf(ctx context.Context, v *boardView, bt factoryd.BoardTask, now time.Time) (*chainReadout, error) {
+func (c *Console) chainOf(ctx context.Context, v *boardView, bt cardfaces.BoardTask, now time.Time) (*chainReadout, error) {
 	if bt.PRNumber == 0 || bt.Status == "merged" && bt.RollID != "" || bt.Status != "merged" && bt.Status != "done" {
 		return nil, nil
 	}
@@ -3590,7 +3591,7 @@ func (c *Console) cardThreadStart(w http.ResponseWriter, r *http.Request) {
 // seedCardAsk writes the card's open ask as its thread's first row: the
 // inbox's message of it (factoryd.PokeOf) with its choices, the row the
 // thread's answer buttons settle. A monitor's ask is not the card's.
-func (c *Console) seedCardAsk(ctx context.Context, bt factoryd.BoardTask, who string, n int64) {
+func (c *Console) seedCardAsk(ctx context.Context, bt cardfaces.BoardTask, who string, n int64) {
 	events, err := c.cfg.Events.TaskEvents(ctx, bt.ID, startEvents)
 	if err != nil {
 		log.Printf("console: the events of %s: %v", bt.ID, err)

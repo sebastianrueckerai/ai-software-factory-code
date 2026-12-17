@@ -1041,7 +1041,7 @@ func failedDep(f cases.CaseFacts) *cases.DepFact {
 }
 
 // planWait says the case is a plan's wait on its failed card.
-func planWait(f cases.Facts) bool { return PlanWaitCase(f.Case, f.Card) }
+func planWait(f cases.Facts) bool { return cases.PlanWaitCase(f.Case, f.Card) }
 
 func depFailedAsk(f cases.Facts) string {
 	if planWait(f) {
@@ -2107,11 +2107,11 @@ func choiceAnswer(value string, f cases.Facts) (cases.Answer, bool) {
 // heldPlanWords names the plan ref, "#N", of a held production's case c,
 // by the name the case's facts hold for it.
 func heldPlanWords(c cases.Case, ref string) string {
-	var plans []HoldPlan
+	var held []plans.HoldPlan
 	if raw, err := json.Marshal(c.Facts["plans"]); err == nil {
-		_ = json.Unmarshal(raw, &plans)
+		_ = json.Unmarshal(raw, &held)
 	}
-	for _, p := range plans {
+	for _, p := range held {
 		if fmt.Sprintf("#%d", p.Issue) == ref {
 			return PlanWords(p.Name, p.Issue)
 		}

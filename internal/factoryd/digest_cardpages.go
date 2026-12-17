@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -66,7 +67,7 @@ type HoldoutRow struct {
 type Request struct {
 	kernel.ApprovalRequest
 	Merge                    MergeSpec
-	PlanSpec                 PlanSpec
+	PlanSpec                 plans.PlanSpec
 	CriteriaSpec             CriteriaSpec
 	Healed                   bool
 	HeadErr                  error
@@ -299,7 +300,7 @@ func RequestAnswers(a kernel.ApprovalRequest, c cases.Case) bool {
 	case casekinds.CasePlanCriteria:
 		return (a.Kind == kernel.ApprovalCriteria || a.Kind == kernel.ApprovalCriteriaRerun) && mine
 	case casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation:
-		var spec PlanSpec
+		var spec plans.PlanSpec
 		revision := planCaseRevision(c)
 		return a.Kind == kernel.ApprovalPlan && json.Unmarshal(a.Spec, &spec) == nil && spec.Revision == revision
 	}
@@ -406,7 +407,7 @@ const healedLeft = "The checks healed after a re-run."
 // for and that are not done, as the board read them in the shape Act's
 // facts read them, among its facts: its face says what it waits for, and
 // offers "I did it" once none is left.
-func withDeps(c cases.Case, t BoardTask) cases.Case {
+func withDeps(c cases.Case, t cardfaces.BoardTask) cases.Case {
 	if t.Kind != "human" || len(t.Dependencies) == 0 {
 		return c
 	}
@@ -420,17 +421,17 @@ func withDeps(c cases.Case, t BoardTask) cases.Case {
 // case.
 func ShowsCases(t kernel.Task, ofCard []cases.Case) bool {
 	return slices.ContainsFunc(ofCard, func(o cases.Case) bool {
-		return !kernel.Final(t.Status) || PlanWaitCase(o, t) || o.Kind == casekinds.CasePlanCriteria || o.Kind == casekinds.CasePlanHeld || EndedCardCase(o, t) || o.TaskID != t.ID
+		return !kernel.Final(t.Status) || cases.PlanWaitCase(o, t) || o.Kind == casekinds.CasePlanCriteria || o.Kind == casekinds.CasePlanHeld || EndedCardCase(o, t) || o.TaskID != t.ID
 	})
 }
 
 // CardCases are the cases at the human among live that card shows, its
 // own and those of its live helpers, in reading order: by id, a plan's in
 // the plan's order (orderPlanCases); none when it shows none (ShowsCases).
-func CardCases(card BoardTask, live []cases.Case) []cases.Case {
+func CardCases(card cardfaces.BoardTask, live []cases.Case) []cases.Case {
 	var out []cases.Case
 	for _, c := range live {
-		if c.Status == cases.CaseAtHuman && (c.TaskID == card.ID || slices.ContainsFunc(card.Helpers, func(h BoardTask) bool { return h.ID == c.TaskID })) {
+		if c.Status == cases.CaseAtHuman && (c.TaskID == card.ID || slices.ContainsFunc(card.Helpers, func(h cardfaces.BoardTask) bool { return h.ID == c.TaskID })) {
 			out = append(out, c)
 		}
 	}
@@ -450,10 +451,10 @@ func CardCases(card BoardTask, live []cases.Case) []cases.Case {
 // card out, and the failed reads come back joined.
 func AskingCards(ctx context.Context, s interface {
 	TaskStatuses(ctx context.Context, ids []string) (map[string]string, error)
-	BoardTask(ctx context.Context, id string) (BoardTask, bool, error)
-}, live []cases.Case, cards []BoardTask) ([]BoardTask, error) {
+	BoardTask(ctx context.Context, id string) (cardfaces.BoardTask, bool, error)
+}, live []cases.Case, cards []cardfaces.BoardTask) ([]cardfaces.BoardTask, error) {
 	held := map[string]bool{}
-	hold := func(b BoardTask) {
+	hold := func(b cardfaces.BoardTask) {
 		held[b.ID] = true
 		for _, h := range b.Helpers {
 			held[h.ID] = true
@@ -477,14 +478,14 @@ func AskingCards(ctx context.Context, s interface {
 		return nil, err
 	}
 	var errs []error
-	read := func(id string) (BoardTask, bool) {
+	read := func(id string) (cardfaces.BoardTask, bool) {
 		b, ok, err := s.BoardTask(ctx, id)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("the card %s: %w", id, err))
 		}
 		return b, ok && err == nil
 	}
-	var out []BoardTask
+	var out []cardfaces.BoardTask
 	for _, id := range ids {
 		if held[id] || !ShowsCases(kernel.Task{ID: id, Status: statuses[id], Track: policy.TrackPlan}, atHuman[id]) {
 			continue
@@ -602,7 +603,7 @@ type CardPage struct {
 	Case    cases.Case
 	Part    int
 	Request *Request
-	Owner   BoardTask
+	Owner   cardfaces.BoardTask
 	Face    Face
 }
 
@@ -624,7 +625,7 @@ func (p CardPage) Key() string {
 // of its own; a merge's, a plan's and a criteria request show through
 // their cases alone. asks are the cases' newest asks, pending every
 // pending request, read reads one with its rows.
-func CardPages(card BoardTask, ofCard []cases.Case, asks map[int64]cases.CaseAsk, pending []kernel.ApprovalRequest, read func(kernel.ApprovalRequest) Request) []CardPage {
+func CardPages(card cardfaces.BoardTask, ofCard []cases.Case, asks map[int64]cases.CaseAsk, pending []kernel.ApprovalRequest, read func(kernel.ApprovalRequest) Request) []CardPage {
 	requests := map[int64]*Request{}
 	request := func(a kernel.ApprovalRequest) *Request {
 		if r, ok := requests[a.ID]; ok {
@@ -672,7 +673,7 @@ func CardPages(card BoardTask, ofCard []cases.Case, asks map[int64]cases.CaseAsk
 	orderPlanCases(shown)
 	for _, c := range shown {
 		owner := card
-		if i := slices.IndexFunc(card.Helpers, func(h BoardTask) bool { return h.ID == c.TaskID }); i >= 0 {
+		if i := slices.IndexFunc(card.Helpers, func(h cardfaces.BoardTask) bool { return h.ID == c.TaskID }); i >= 0 {
 			owner = card.Helpers[i]
 		}
 		r := answers(c)
@@ -691,7 +692,7 @@ func CardPages(card BoardTask, ofCard []cases.Case, asks map[int64]cases.CaseAsk
 // answers, with the facts and the ask its face reads. A request's rows
 // write its case's face anew, so its page takes only the rungs' words of
 // the ask the case stored (rungsAsk).
-func casePage(owner BoardTask, c cases.Case, part int, r *Request, asks map[int64]cases.CaseAsk) CardPage {
+func casePage(owner cardfaces.BoardTask, c cases.Case, part int, r *Request, asks map[int64]cases.CaseAsk) CardPage {
 	k := withDeps(c, owner)
 	if r != nil && r.Kind == kernel.ApprovalPlan {
 		k = OnPlan(k, r.planFacts())
@@ -746,7 +747,7 @@ func rungsAsk(ask cases.CaseAsk, page cases.Case, recommended bool) cases.CaseAs
 
 // requestPage is the page of resource request r of card, which opens no
 // case: the request's own face.
-func requestPage(card BoardTask, r *Request) CardPage {
+func requestPage(card cardfaces.BoardTask, r *Request) CardPage {
 	k, err := RequestCase(r.ApprovalRequest)
 	if err != nil {
 		k = cases.Case{TaskID: r.TaskID, Repository: r.Project, Facts: map[string]any{"approval": r.ID, "approval_kind": r.Kind}}
