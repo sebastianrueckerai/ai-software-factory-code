@@ -119,13 +119,6 @@ const (
 	AnswerKeepWaiting = "keep_waiting"
 )
 
-// DeadlockAskMark is the mark a repeated check-in's stop carries where it
-// names an owner decision (the repeat guard, workflow.go): a stop that
-// carries it offers the decision as the exits.
-const (
-	DeadlockAskMark = "No reply can change this"
-)
-
 // The caps an escalation names.
 const (
 	CapSession = "session"

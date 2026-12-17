@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -137,7 +138,7 @@ func runCardWorkflow(t *testing.T, rig *intakeRig, taskID string) int {
 		deps.sessionRuns++
 		return activityio.SessionResult{}, nil
 	}, activity.RegisterOptions{Name: stepnames.ActivityRunSession})
-	env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: deps.runner.WorkflowConfig}.Run,
+	env.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: deps.runner.WorkflowConfig}.Run,
 		workflow.RegisterOptions{Name: "TaskWorkflow"})
 
 	env.ExecuteWorkflow("TaskWorkflow", taskID)

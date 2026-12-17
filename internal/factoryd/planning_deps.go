@@ -12,24 +12,17 @@ import (
 	"sync"
 	"time"
 
-	"go.temporal.io/sdk/workflow"
-
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
-
-// depRecheck is how often a waiting card asks again without a dep_ended.
-const depRecheck = 10 * time.Minute
 
 // ended is the first dependency that ended closed: a failed one waits
 // for its retry (item 119).
@@ -312,25 +305,12 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 	return st, nil
 }
 
-// DepEndedReason is the card's question when dependency d ended closed.
-func DepEndedReason(d plans.Dependency) cases.Stop {
-	return cases.Stop{Reason: fmt.Sprintf("dependency #%d (%s) ended %s: close this card, or answer to start it anyway", d.Issue, d.Key, d.Status),
-		Kind: casekinds.CaseDependencyClosed}
-}
-
 // plans.DepFailed opens the question of a card whose dependency failed with no
 // replacement (versionCases); depFailedSource the source of its ask rows
 // written before every ask named its kind.
 const (
 	depFailedSource = "dependency_failed"
 )
-
-// DepFailedReason is the card's question when dependency d failed and no
-// retry replaced it.
-func DepFailedReason(d plans.Dependency) cases.Stop {
-	return cases.Stop{Reason: fmt.Sprintf(plans.DepFailed+"%s, card %s, ended %s with no replacement. Retry it, close this card, or answer to start it anyway.", plans.DepName(d), d.TaskID, d.Status),
-		Kind: casekinds.CaseDependencyFailed}
-}
 
 // planCardFailedReason is a plan's question when its card k failed and the
 // plan's close or its next round waits on it.
@@ -382,100 +362,6 @@ func healDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel
 	if err := wf.Signal(ctx, t.ID, plans.SignalDepEnded, activityio.TaskSignal{}); err != nil {
 		log.Printf("heal pass: signal %s to %s: %s", plans.SignalDepEnded, t.ID, MaskedErr(err))
 	}
-}
-
-// waitsForDependencies: the run has a card of a process with the
-// dependencies block that no session has touched yet.
-func (t *taskRun) waitsForDependencies(st activityio.RunState, u kernel.TaskUsage) bool {
-	return t.cfg.Task.Dependencies != nil && !st.Skip && !t.isReport() && !st.Roll &&
-		u.Attempts == 0 && st.PR.Number == 0 && !st.Screening && !st.Merged && st.Status != "closing"
-}
-
-// awaitDependencies holds the card until its dependencies are done, at no
-// cost: it asks, waits for dep_ended or depRecheck, and asks again. A
-// dependency that ended closed goes to a human (healed: asked
-// again as the healed question): an answer starts the card with the reason
-// as a finding, and the timeline keeps it (dependencies_started), so a
-// later run starts the card without asking again; a close ends it closed,
-// also one found closed by Reconcile. One that failed with no replacement
-// is a trip of its own (versionCases): a retry or a replan of it, rung 0's
-// or a human's, puts the card back in the wait on what replaced it, a
-// close waits for the issue's close, and any other answer starts the card
-// as a closed one's does. A human's hold keeps the card in the wait, with
-// no question, until it ends (versionCardHold).
-func (t *taskRun) awaitDependencies(st activityio.RunState) (final, why string, findings []string) {
-	switch {
-	case st.IssueClosed:
-		_, why, _ := t.issueClosed()
-		return "closed", why, nil
-	case st.DepStarted != "":
-		return "", "", []string{st.DepStarted}
-	}
-	healed := st.Status == "waiting-human"
-	for {
-		var d plans.DepState
-		if err := workflow.ExecuteActivity(t.short, plans.ActivityDependencies, t.taskID).Get(t.ctx, &d); err != nil {
-			return "failed", "dependencies: " + activityio.ErrMessage(err), nil
-		}
-		failed := d.Ended == nil && d.Failed != nil
-		if d.Ended != nil || failed {
-			var stop cases.Stop
-			if failed {
-				stop = DepFailedReason(*d.Failed)
-			} else {
-				stop = DepEndedReason(*d.Ended)
-			}
-			var final, why string
-			var answer []string
-			if healed {
-				final, why, answer = t.awaitHumanAgain(cases.EscalationQuestion(stop.Reason), nil)
-			} else {
-				final, why, answer = t.awaitHuman(stop, nil)
-			}
-			if final != "" {
-				return closedBeforeStart(final, why)
-			}
-			switch res := t.takeResolution(); {
-			case res != nil && res.Action == cases.ActClose:
-				return closedBeforeStart(t.awaitClose())
-			case failed && res != nil && (res.Action == cases.ActRetry || res.Action == cases.ActReplan):
-				healed = false
-				continue
-			}
-			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, plans.StepDepsStarted, map[string]any{"reason": stop.Reason}).Get(t.ctx, nil); err != nil {
-				workflow.GetLogger(t.ctx).Warn("record dependencies_started", "task", t.taskID, "error", err)
-			}
-			return "", "", append([]string{stop.Reason}, answer...)
-		}
-		held := d.Hold != "" && workflow.GetVersion(t.ctx, "card-hold", workflow.DefaultVersion, versionCardHold) >= versionCardHold
-		if len(d.Waiting) == 0 && !held {
-			return "", "", nil
-		}
-		// back in the wait, a later question is the dependency's own
-		healed = false
-		timerCtx, cancel := workflow.WithCancel(t.ctx)
-		sel := workflow.NewSelector(t.ctx)
-		for _, n := range []string{plans.SignalDepEnded, stepnames.SignalIssueClosed} {
-			sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
-		}
-		sel.AddFuture(workflow.NewTimer(timerCtx, depRecheck), func(workflow.Future) {})
-		sel.Select(t.ctx)
-		cancel()
-		for workflow.GetSignalChannel(t.ctx, plans.SignalDepEnded).ReceiveAsync(nil) {
-		}
-		if final, why, ok := t.decided(); ok {
-			return closedBeforeStart(final, why)
-		}
-	}
-}
-
-// closedBeforeStart: a card's issue closed before it started ends the card
-// closed; any other end stays as it is.
-func closedBeforeStart(final, why string) (string, string, []string) {
-	if final == "failed" && strings.HasPrefix(why, alerts.ReasonIssueClosed) {
-		return "closed", why, nil
-	}
-	return final, why, nil
 }
 
 // ErrNoRetry refuses the retry of a card that did not fail or was

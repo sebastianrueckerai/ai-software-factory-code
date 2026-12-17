@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -95,7 +94,7 @@ func strandedHolds(ctx context.Context, tl *Timeline, store Store, rel kernel.Ta
 	for _, h := range held {
 		tl.RecordFact(ctx, kernel.Event{Repository: h.Repository, TaskID: h.ID, IssueNumber: h.IssueNumber, Kind: kernel.EventCardHoldStranded,
 			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"release_task": rel.ID, "release": name, "release_issue": rel.IssueNumber, "status": final},
-			IdentityKey: metrics.IdentityKey(kernel.EventCardHoldStranded, h.ID, h.Hold.At.UTC().Format(time.RFC3339Nano), rel.ID, final)})
+			IdentityKey: kernel.IdentityKey(kernel.EventCardHoldStranded, h.ID, h.Hold.At.UTC().Format(time.RFC3339Nano), rel.ID, final)})
 	}
 }
 

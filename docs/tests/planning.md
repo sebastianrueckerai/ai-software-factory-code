@@ -6,7 +6,8 @@ files through its tools, the judge that passes or refuses a revision, the questi
 confirmation a human decides, the plan loop with its planner sessions and their bounds, the
 rounds and the delta pass, the replan a person presses or an impasse fires, the take-off of
 merged cards, and the switch of a card to the plan track. Its production files are
-`internal/factoryd/planning*.go`; its activities are registered in
+`internal/factoryd/planning*.go`, the plan loop and the dependency wait among the state machine's
+(`internal/taskflow/plan.go`, `intake.go`); its activities are registered in
 `planning_activities.go`; its routine passes are the impasse pass and the close check beside
 the criteria sweep. The damage column is the measure's: 1 what the factory does outside, 2
 stored state, 3 no wake or no end, 4 a boundary, 5 replay, 6 what a human sees or must

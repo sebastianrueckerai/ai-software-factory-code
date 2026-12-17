@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -101,7 +101,7 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			g, rv := g2AutoGates()
 			tc.mutate(&g, &rv)
-			ok, _, unmet := factoryd.AutoMerge(g, rv, cmp.Or(tc.source, "api"))
+			ok, _, unmet := taskflow.AutoMerge(g, rv, cmp.Or(tc.source, "api"))
 			if ok != (tc.unmet == nil) || !slices.Equal(unmet, tc.unmet) {
 				t.Errorf("ok %v, unmet %q, want %q", ok, unmet, tc.unmet)
 			}

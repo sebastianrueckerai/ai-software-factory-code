@@ -11,18 +11,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 )
 
-// capStop is the stop of a card the cap of decision stopped with reason and
-// only a human ends.
-func capStop(decision, reason string) cases.Stop {
-	return cases.Stop{Reason: reason, Kind: money.CapKind(decision)}
-}
-
-// capWaitStop is the stop of a card a cap of decision stopped, whose wait
-// ends on its own when the cap's period turns (CapWaitReason).
-func capWaitStop(decision, reason string) cases.Stop {
-	return cases.Stop{Reason: reason, Kind: money.CapKind(decision), Facts: map[string]any{money.FactCapResumes: decision}}
-}
-
 // capWaitOf is the wait on a cap the task's last ask holds (askAnchorsOf,
 // newest last): the words of the ask's case, a stop that waits on a cap
 // which resumes on its own (capWaitStop), the turn of the cap's period and

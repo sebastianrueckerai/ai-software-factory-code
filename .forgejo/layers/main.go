@@ -14,6 +14,8 @@
 //     importers in engineExceptions until the plan removes them.
 //   - Nothing under the engine imports a part that left it.
 //   - A package under internal/words imports no part and not the engine.
+//   - The state machine (internal/taskflow) imports no part and not the
+//     engine, and nothing under the engine imports it.
 //
 // The ratchets compare the tree against its merge base with the base ref:
 //
@@ -22,7 +24,9 @@
 //   - No new top-level name that starts with Pg and a capital.
 //   - A package directory gets no more test files of its own package
 //     (internal tests) than it has at the merge base. A new test file
-//     declares the package's _test package.
+//     declares the package's _test package. A package that did not exist
+//     at the base starts with the test files it brings: a file of its name
+//     was at the base.
 package main
 
 import (
@@ -50,6 +54,7 @@ var (
 	engine        = "internal/factoryd"
 	engineImports = []string{"cmd/factoryd", "internal/console"}
 	words         = "internal/words"
+	taskflow      = "internal/taskflow"
 	// partsOnTop left the engine: each imports the engine, and the engine
 	// never imports one. A part that leaves joins this list.
 	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest"}
@@ -168,6 +173,10 @@ func importRules(imports map[string][]string) []string {
 				out = append(out, fmt.Sprintf("%s imports %s: the engine imports no part that left it. Hand the engine a function that the program's start fills, or move the name down into the engine.", p, i))
 			case under(p, words) && (i == engine || under(i, parts...) || under(i, partsOnTop...)):
 				out = append(out, fmt.Sprintf("%s imports %s: a package under internal/words imports no part and not the engine. Move the code that needs %s up to the part that uses it.", p, i, i))
+			case p == taskflow && (i == engine || under(i, parts...) || under(i, partsOnTop...)):
+				out = append(out, fmt.Sprintf("%s imports %s: the state machine imports no part and not the engine. Move the code that needs %s up to the part that uses it, or the name it needs down into a package both import.", p, i, i))
+			case under(p, engine) && i == taskflow:
+				out = append(out, fmt.Sprintf("%s imports %s: nothing under the engine imports the state machine. Move the name it needs down into a package both import, or the code that needs it up to the part that uses it.", p, i))
 			case i == engine && !under(p, engine) && !slices.Contains(engineImports, p) && !under(p, partsOnTop...) && engineExceptions[p] == "":
 				out = append(out, fmt.Sprintf("%s imports %s: only %s and the parts that left it (%s) import the engine. Import the part that holds the name, or move the name down to it.", p, i, strings.Join(engineImports, ", "), strings.Join(partsOnTop, ", ")))
 			}
@@ -260,11 +269,13 @@ func baseFiles(root, rev string) (map[string][]byte, error) {
 type tree struct {
 	methods   map[string]map[string]string // type -> method -> file
 	pgNames   map[string]string            // name -> file
-	internals map[string]int               // directory -> internal test files
+	internals map[string][]string          // directory -> internal test files
+	pkgs      map[string]bool              // directories that hold a package
+	names     map[string]bool              // base names of the Go files
 }
 
 func measure(files map[string][]byte) (tree, error) {
-	t := tree{methods: map[string]map[string]string{}, pgNames: map[string]string{}, internals: map[string]int{}}
+	t := tree{methods: map[string]map[string]string{}, pgNames: map[string]string{}, internals: map[string][]string{}, pkgs: map[string]bool{}, names: map[string]bool{}}
 	for _, n := range append(slices.Clone(counted), "Store") {
 		t.methods[n] = map[string]string{}
 	}
@@ -277,8 +288,12 @@ func measure(files map[string][]byte) (tree, error) {
 				return t, err
 			}
 			if !strings.HasSuffix(f.Name.Name, "_test") {
-				t.internals[path.Dir(p)]++
+				t.internals[path.Dir(p)] = append(t.internals[path.Dir(p)], path.Base(p))
 			}
+		}
+		t.names[path.Base(p)] = true
+		if !test {
+			t.pkgs[path.Dir(p)] = true
 		}
 		inEngine := path.Dir(p) == engine
 		if test && !inEngine {
@@ -370,9 +385,19 @@ func ratchets(then, now tree) []string {
 		}
 	}
 	for _, d := range slices.Sorted(maps.Keys(now.internals)) {
-		if now.internals[d] > then.internals[d] {
+		base := len(then.internals[d])
+		if !then.pkgs[d] {
+			// a package that did not exist at the base starts with the test files it brings
+			base = 0
+			for _, n := range now.internals[d] {
+				if then.names[n] {
+					base++
+				}
+			}
+		}
+		if len(now.internals[d]) > base {
 			out = append(out, fmt.Sprintf("%s has %d test files of its own package, %d at the merge base: a new test file declares package %s_test and tests exported names.",
-				d, now.internals[d], then.internals[d], path.Base(d)))
+				d, len(now.internals[d]), base, path.Base(d)))
 		}
 	}
 	return out

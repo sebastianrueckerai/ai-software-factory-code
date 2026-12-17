@@ -111,6 +111,14 @@ const (
 // after the store changed either: detail {"status", "gate"}.
 const EventTaskStatus = "task_status"
 
+// StepStageSkipped is the timeline step of a stage that does not run for
+// the task, and EventStageSkipped the events row beside it. Detail
+// {"stage", "reason"}.
+const (
+	StepStageSkipped  = "stage_skipped"
+	EventStageSkipped = "stage_skipped"
+)
+
 // EventSessionStep is one event of a running session, a tool call's
 // start and the reasoning so far of a model call in flight among them:
 // published on the bus for the drawer's Session tab, never stored, as the

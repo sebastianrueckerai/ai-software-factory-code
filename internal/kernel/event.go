@@ -1,6 +1,9 @@
 package kernel
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Event is one row of the events table: what happened, to which card or
 // project, who did it, and how it reached the factory. Repository is
@@ -20,4 +23,10 @@ type Event struct {
 	Via         string
 	Detail      map[string]any
 	IdentityKey string
+}
+
+// IdentityKey is the events row's identity: the kind and the fields
+// that make its fact one fact.
+func IdentityKey(kind string, fields ...string) string {
+	return strings.Join(append([]string{kind}, fields...), " ")
 }

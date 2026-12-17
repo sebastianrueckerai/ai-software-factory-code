@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"go.temporal.io/sdk/workflow"
 )
@@ -74,7 +74,7 @@ func (r *Jobs) BumpAdapt(ctx context.Context, in activityio.RoutineRunInput, n i
 func adaptCard(ctx workflow.Context, files workflow.Context, in activityio.RoutineRunInput, b BumpRun, tr *BumpTried) error {
 	var f BumpFiled
 	if err := workflow.ExecuteActivity(files, ActivityBumpAdapt, in, b.Run, AdaptInput{Group: tr.Move.Group, Trial: tr.PR, Checks: tr.Card.Checks}).Get(ctx, &f); err != nil {
-		tr.Why = "the factory could not file its adapt card: " + factoryd.FailureWords(err)
+		tr.Why = "the factory could not file its adapt card: " + taskflow.FailureWords(err)
 		return nil
 	}
 	if f.Skip != "" {

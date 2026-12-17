@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -50,7 +51,7 @@ func (w *world) planbAsks(id string) []string {
 
 // planbCapAsks is what the card's ask at the session cap says.
 func planbCapAsks(finding string) string {
-	return factoryd.CapReachedLadder + "\nlast: the planner filed no plan\n- " + finding
+	return taskflow.CapReachedLadder + "\nlast: the planner filed no plan\n- " + finding
 }
 
 // Every planner session counts against the session cap. At the cap the card waits for

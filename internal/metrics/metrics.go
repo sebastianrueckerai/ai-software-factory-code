@@ -232,7 +232,7 @@ func (f SessionEndFact) Event(task, repository string, issue int64, ended time.T
 	}
 	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: kernel.EventSessionEnd,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, At: ended, Detail: detail,
-		IdentityKey: IdentityKey(kernel.EventSessionEnd, f.Session, fmt.Sprintf("%d", f.Attempt))}
+		IdentityKey: kernel.IdentityKey(kernel.EventSessionEnd, f.Session, fmt.Sprintf("%d", f.Attempt))}
 }
 
 // SessionStartFact is one named session's start on a card: the moment a
@@ -260,7 +260,7 @@ func (f SessionStartFact) Event(task, repository string, issue int64, at time.Ti
 	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: kernel.EventSessionStarted,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, At: at,
 		Detail:      f.Detail(),
-		IdentityKey: IdentityKey(kernel.EventSessionStarted, task, f.Session)}
+		IdentityKey: kernel.IdentityKey(kernel.EventSessionStarted, task, f.Session)}
 }
 
 // ReviewAttemptFact is one model review of one head, the model_review
@@ -287,14 +287,6 @@ func (f ReviewAttemptFact) Identity() map[string]any {
 	return map[string]any{"commit": f.Commit, "round": f.Round}
 }
 
-// StepStageSkipped is the timeline step of a stage that does not run for
-// the task, and EventStageSkipped the events row beside it. Detail
-// {"stage", "reason"}.
-const (
-	StepStageSkipped  = "stage_skipped"
-	EventStageSkipped = "stage_skipped"
-)
-
 // MaxFactReason bounds a fact row's reason; the notes it carries are
 // bounded again where they were written.
 const MaxFactReason = 500
@@ -314,7 +306,7 @@ func (f ReviewAttemptFact) Event(task, repository string, issue int64) kernel.Ev
 		Actor:       kernel.FactoryDecider,
 		Via:         kernel.ViaFactoryd,
 		Detail:      detail,
-		IdentityKey: IdentityKey(kernel.EventModelReview, task, f.Commit, fmt.Sprintf("%d", f.Round))}
+		IdentityKey: kernel.IdentityKey(kernel.EventModelReview, task, f.Commit, fmt.Sprintf("%d", f.Round))}
 }
 
 // GateHeadFact is that reading: the merge decision's snapshot of the card
@@ -342,7 +334,7 @@ func (f GateHeadFact) Event(repository string, issue int64) kernel.Event {
 		Detail: map[string]any{"gate": f.Gate, "head": f.Head, "decision": f.Decision,
 			"bound": f.Bound, "policy_version": f.PolicyVersion,
 			"files": f.Files, "insertions": f.Insertions, "deletions": f.Deletions},
-		IdentityKey: IdentityKey(kernel.EventGateHead, f.Task, f.Head)}
+		IdentityKey: kernel.IdentityKey(kernel.EventGateHead, f.Task, f.Head)}
 }
 
 // PlanFilingFact is one revision's filing on a plan — a person's, a
@@ -381,7 +373,7 @@ func (f PlanFilingFact) Event(repository string, issue int64, extra map[string]a
 	}
 	return kernel.Event{Repository: repository, TaskID: f.Plan, IssueNumber: issue, Kind: kernel.EventPlanReplanned,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail,
-		IdentityKey: IdentityKey(kernel.EventPlanReplanned, f.Plan, id)}
+		IdentityKey: kernel.IdentityKey(kernel.EventPlanReplanned, f.Plan, id)}
 }
 
 // CutFact is that cut. Identity: the plan and the cut card; one card, cut
@@ -402,7 +394,7 @@ func (f CutFact) Event(repository string, issue int64) kernel.Event {
 	return kernel.Event{Repository: repository, TaskID: f.Card, IssueNumber: issue, Kind: kernel.EventCut,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail:      map[string]any{"plan": f.Plan, "group": f.Group, "revision": f.Revision, "into": f.Into, "session": f.Session, "spent": f.Spent},
-		IdentityKey: IdentityKey(kernel.EventCut, f.Plan, f.Card)}
+		IdentityKey: kernel.IdentityKey(kernel.EventCut, f.Plan, f.Card)}
 }
 
 // HoldIntervalFact is one production hold's end, the production_released
@@ -419,13 +411,7 @@ type HoldIntervalFact struct {
 func (f HoldIntervalFact) Event() kernel.Event {
 	return kernel.Event{Repository: f.Repository, Kind: kernel.EventProductionReleased, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
 		Detail:      map[string]any{"how": f.How, "held_since": textutil.RFC3339(f.HeldSince), "hours": f.Hours},
-		IdentityKey: IdentityKey(kernel.EventProductionReleased, f.Repository, textutil.RFC3339(f.HeldSince))}
-}
-
-// IdentityKey is the events row's identity: the kind and the fields
-// that make its fact one fact.
-func IdentityKey(kind string, fields ...string) string {
-	return strings.Join(append([]string{kind}, fields...), " ")
+		IdentityKey: kernel.IdentityKey(kernel.EventProductionReleased, f.Repository, textutil.RFC3339(f.HeldSince))}
 }
 
 // SessionsCoverage names how far the sessions panel reaches: the

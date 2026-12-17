@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -36,7 +35,7 @@ func TestAHandUpForAHumansApprovalNeedsAPathThePolicyReserves(t *testing.T) {
 				return http.StatusOK, `{"output":"` + strings.ReplaceAll(tc.paths, "\n", `\n`) + `","cut":false}`
 			})
 			script := &checkScript{answers: []checkinAnswer{
-				answerText(fmt.Sprintf(kind, sessionfacts.CheckPolicyClass)), answerText(fmt.Sprintf(kind, factoryd.CheckGoalConflict))}}
+				answerText(fmt.Sprintf(kind, sessionfacts.CheckPolicyClass)), answerText(fmt.Sprintf(kind, sessionfacts.CheckGoalConflict))}}
 			script.start(w)
 			res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 				CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, Stop: "wall clock"}})
@@ -50,7 +49,7 @@ func TestAHandUpForAHumansApprovalNeedsAPathThePolicyReserves(t *testing.T) {
 				}
 				return
 			}
-			if script.taken() != 2 || ck.ReasonKind != factoryd.CheckGoalConflict || !strings.Contains(script.text(1), tc.refusal) {
+			if script.taken() != 2 || ck.ReasonKind != sessionfacts.CheckGoalConflict || !strings.Contains(script.text(1), tc.refusal) {
 				t.Fatalf("kind %q after %d calls, repair input %q; want one repair round naming %q", ck.ReasonKind, script.taken(), script.text(1), tc.refusal)
 			}
 		})

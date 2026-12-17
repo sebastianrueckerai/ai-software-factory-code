@@ -163,8 +163,8 @@ func (tl *Timeline) append(ctx context.Context, taskID, step string, detail map[
 		return false, err
 	}
 	tl.gate(ctx, step, detail, now)
-	if step == metrics.StepStageSkipped {
-		tl.RecordRow(ctx, taskID, metrics.EventStageSkipped, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
+	if step == kernel.StepStageSkipped {
+		tl.RecordRow(ctx, taskID, kernel.EventStageSkipped, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 	}
 	return true, nil
 }

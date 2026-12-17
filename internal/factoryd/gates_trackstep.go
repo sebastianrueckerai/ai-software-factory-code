@@ -17,10 +17,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// issueSources are the sources of the cards filed from an issue or the
-// API, whose issue the thin-issue check reads before the first session.
-var issueSources = []string{kernel.SourceWebhook, kernel.SourceAPI}
-
 // IssueInput is the state of a label step on a card's issue, the track
 // step's and the thin-issue check's: the card's repository, its issue, its
 // author's answers to the requests for information, screened before any

@@ -14,9 +14,9 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -115,7 +115,7 @@ func newRig(t *testing.T, change func(*rig)) *rig {
 	// SDK's wall-clock yield limit and fail a green test as a false deadlock
 	h.env.SetWorkerOptions(worker.Options{DeadlockDetectionTimeout: time.Minute})
 	h.env.SetStartTime(time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC))
-	h.env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: func() activityio.WorkflowConfig { return h.cfg }}.Run,
+	h.env.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: func() activityio.WorkflowConfig { return h.cfg }}.Run,
 		workflow.RegisterOptions{Name: "TaskWorkflow"})
 	if change != nil {
 		change(h)
@@ -246,7 +246,7 @@ func (h *rig) stubs() map[string]any {
 			h.reruns++
 			return fmt.Sprintf("c%d", h.reruns+1), nil
 		},
-		factoryd.ActivityBumpRed: func(context.Context, string, []activityio.FailedCheck) error { return nil },
+		taskflow.ActivityBumpRed: func(context.Context, string, []activityio.FailedCheck) error { return nil },
 		stepnames.ActivityGateAudit: func(context.Context, gateresults.PullRequest, string, gateresults.GateResults, int) (gateresults.AuditResult, error) {
 			return gateresults.AuditResult{}, nil
 		},

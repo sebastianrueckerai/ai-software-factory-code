@@ -180,6 +180,54 @@ func TestLayers(t *testing.T) {
 			change: map[string]string{"internal/factoryd/other_test.go": "package factoryd\n\ntype fakeStore struct{}\n\nfunc (f *fakeStore) Task() error { return nil }\n"},
 			remove: []string{"internal/factoryd/runner_test.go"},
 		},
+		{
+			name: "a package that did not exist at the base starts with the internal test files it brings",
+			change: map[string]string{
+				"internal/taskflow/workflow.go":    "package taskflow\n",
+				"internal/taskflow/runner_test.go": "package taskflow\n",
+			},
+			remove: []string{"internal/factoryd/runner_test.go"},
+		},
+		{
+			name: "a package that did not exist at the base does not start with an internal test file of a new name",
+			change: map[string]string{
+				"internal/taskflow/workflow.go":    "package taskflow\n",
+				"internal/taskflow/stop_test.go":   "package taskflow\n",
+				"internal/taskflow/runner_test.go": "package taskflow\n",
+			},
+			want: []string{"internal/taskflow has 2 test files of its own package, 1 at the merge base: a new test file declares package taskflow_test"},
+		},
+		{
+			name: "the state machine imports the engine",
+			change: map[string]string{
+				"internal/taskflow/workflow.go": "package taskflow\n\nimport _ \"example.com/m/internal/factoryd\"\n",
+			},
+			want: []string{"internal/taskflow imports internal/factoryd: the state machine imports no part and not the engine"},
+		},
+		{
+			name: "the state machine imports a part that sits on top",
+			change: map[string]string{
+				"internal/freeze/freeze.go":     "package freeze\n",
+				"internal/taskflow/workflow.go": "package taskflow\n\nimport _ \"example.com/m/internal/freeze\"\n",
+			},
+			want: []string{"internal/taskflow imports internal/freeze: the state machine imports no part and not the engine"},
+		},
+		{
+			name: "the engine imports the state machine",
+			change: map[string]string{
+				"internal/taskflow/workflow.go": "package taskflow\n",
+				"internal/factoryd/states.go":   "package factoryd\n\nimport _ \"example.com/m/internal/taskflow\"\n",
+			},
+			want: []string{"internal/factoryd imports internal/taskflow: nothing under the engine imports the state machine"},
+		},
+		{
+			name: "cmd/factoryd and the engine's tests import the state machine",
+			change: map[string]string{
+				"internal/taskflow/workflow.go":    "package taskflow\n",
+				"cmd/factoryd/main.go":             "package main\n\nimport _ \"example.com/m/internal/factoryd\"\nimport _ \"example.com/m/internal/taskflow\"\n\nfunc main() {}\n",
+				"internal/factoryd/replay_test.go": "package factoryd_test\n\nimport _ \"example.com/m/internal/taskflow\"\n",
+			},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := repo(t)

@@ -3,7 +3,7 @@ package upkeep
 import (
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/temporal"
@@ -65,7 +65,7 @@ func RoutineRunWorkflow(ctx workflow.Context, in activityio.RoutineRunInput) err
 		ScheduleToCloseTimeout: time.Hour,
 		RetryPolicy:            &temporal.RetryPolicy{InitialInterval: 10 * time.Second, BackoffCoefficient: 2, MaximumInterval: 10 * time.Minute},
 	})
-	if ferr := workflow.ExecuteActivity(fctx, ActivityRoutineRunFailed, in, factoryd.FailureWords(err)).Get(fctx, nil); ferr != nil {
+	if ferr := workflow.ExecuteActivity(fctx, ActivityRoutineRunFailed, in, taskflow.FailureWords(err)).Get(fctx, nil); ferr != nil {
 		workflow.GetLogger(ctx).Error("routine run: record the failure", "project", in.Project, "routine", in.Routine, "error", ferr)
 	}
 	return err

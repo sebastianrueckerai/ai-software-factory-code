@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -101,7 +102,7 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 	env := suite.NewTestWorkflowEnvironment()
 	runner.RegisterActivities(skipping{env: env, skip: stepnames.ActivityRunSession})
 	env.RegisterActivityWithOptions(session, activity.RegisterOptions{Name: stepnames.ActivityRunSession})
-	env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
+	env.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 	env.RegisterDelayedCallback(func() {
 		// the console's approve press: the request the ask opened a person
 		// decides, then the signal carries the merge
