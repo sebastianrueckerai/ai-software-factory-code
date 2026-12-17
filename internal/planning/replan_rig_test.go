@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -29,10 +30,10 @@ type replanWorkflows struct {
 
 type replanReopen struct {
 	ID, Signal string
-	Sig        factoryd.TaskSignal
+	Sig        activityio.TaskSignal
 }
 
-func (r *replanWorkflows) Reopen(_ context.Context, id, signal string, sig factoryd.TaskSignal) error {
+func (r *replanWorkflows) Reopen(_ context.Context, id, signal string, sig activityio.TaskSignal) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.fails > 0 {

@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -322,7 +323,7 @@ func (w *workflows) Start(_ context.Context, id string) error {
 	return nil
 }
 
-func (w *workflows) Signal(context.Context, string, string, factoryd.TaskSignal) error { return nil }
+func (w *workflows) Signal(context.Context, string, string, activityio.TaskSignal) error { return nil }
 
 func (w *workflows) starts() []string {
 	w.mu.Lock()

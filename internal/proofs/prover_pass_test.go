@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const proverClassYAML = `  prover:
@@ -35,7 +36,9 @@ func (w *workflowLog) Start(_ context.Context, id string) error {
 	return nil
 }
 
-func (w *workflowLog) Reopen(context.Context, string, string, factoryd.TaskSignal) error { return nil }
+func (w *workflowLog) Reopen(context.Context, string, string, activityio.TaskSignal) error {
+	return nil
+}
 
 func (w *workflowLog) starts() []string {
 	w.mu.Lock()

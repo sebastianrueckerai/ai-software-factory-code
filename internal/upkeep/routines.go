@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // Routines starts the routines' runs (roadmap 267): a Temporal schedule
@@ -146,7 +147,7 @@ func (r *Routines) Reconcile(ctx context.Context) error {
 				if t.Cron == "" {
 					continue
 				}
-				in := factoryd.RoutineRunInput{Project: key, Routine: rt.Name, Trigger: "cron"}
+				in := activityio.RoutineRunInput{Project: key, Routine: rt.Name, Trigger: "cron"}
 				id := factoryd.RoutineRunPrefix(in) + "/" + strconv.Itoa(i)
 				desired[id] = ScheduleSpec{ID: id, Cron: t.Cron, TimeZone: zone, CatchupWindow: window, Input: in}
 			}
@@ -231,7 +232,7 @@ func (r *Routines) MergePass(ctx context.Context) error {
 			if every == 0 || st.Merges < every {
 				continue
 			}
-			in := factoryd.RoutineRunInput{Project: project, Routine: rt.Name, Trigger: "merges", Due: r.Now()}
+			in := activityio.RoutineRunInput{Project: project, Routine: rt.Name, Trigger: "merges", Due: r.Now()}
 			if err := r.Workflows.StartRoutineRun(ctx, in); err != nil {
 				errs = append(errs, fmt.Errorf("start %s/%s: %w", project, rt.Name, err))
 				continue
@@ -299,7 +300,7 @@ func (r *Routines) startOn(ctx context.Context, key string, rs []policy.Routine,
 	var errs []error
 	for _, rt := range rs {
 		if rt.Has(on) {
-			errs = append(errs, r.Workflows.StartRoutineRun(ctx, factoryd.RoutineRunInput{Project: key, Routine: rt.Name, Trigger: on, Due: due}))
+			errs = append(errs, r.Workflows.StartRoutineRun(ctx, activityio.RoutineRunInput{Project: key, Routine: rt.Name, Trigger: on, Due: due}))
 		}
 	}
 	return errors.Join(errs...)
@@ -316,7 +317,7 @@ func (r *Routines) RunNow(ctx context.Context, project, routine string) error {
 	if err != nil {
 		return err
 	}
-	return r.Workflows.StartRoutineRun(ctx, factoryd.RoutineRunInput{Project: key, Routine: routine, Trigger: TriggerRunNow, Due: r.Now()})
+	return r.Workflows.StartRoutineRun(ctx, activityio.RoutineRunInput{Project: key, Routine: routine, Trigger: TriggerRunNow, Due: r.Now()})
 }
 
 // Skip sets project's routine's Skip once for by, or with skip false

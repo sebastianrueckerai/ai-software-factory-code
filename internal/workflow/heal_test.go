@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // healWorkflows records the starts and signals the heal presses.
@@ -15,7 +16,7 @@ type healWorkflows struct {
 	signals []string
 }
 
-func (h *healWorkflows) Signal(_ context.Context, taskID, name string, _ factoryd.TaskSignal) error {
+func (h *healWorkflows) Signal(_ context.Context, taskID, name string, _ activityio.TaskSignal) error {
 	h.signals = append(h.signals, taskID+" "+name)
 	return nil
 }
@@ -25,7 +26,7 @@ func (h *healWorkflows) Start(_ context.Context, taskID string) error {
 	return nil
 }
 
-func (h *healWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) {
+func (h *healWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) {
 	return nil, nil
 }
 

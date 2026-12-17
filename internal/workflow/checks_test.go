@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -13,13 +13,13 @@ import (
 // named with its log tail, and no merge is tried.
 func TestARedHeadChecksAreFindingsForTheAgent(t *testing.T) {
 	h := newRig(t, func(h *rig) {
-		h.checksResults = []factoryd.ChecksResult{
-			{State: factoryd.ChecksFailure, Findings: []string{"unit fails: FAIL: TestLogin"}},
-			{State: factoryd.ChecksSuccess},
+		h.checksResults = []activityio.ChecksResult{
+			{State: activityio.ChecksFailure, Findings: []string{"unit fails: FAIL: TestLogin"}},
+			{State: activityio.ChecksSuccess},
 		}
-		h.sessionResults = []factoryd.SessionResult{pushed("s1", "c1"), pushed("s2", "c2")}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1"), pushed("s2", "c2")}
 	})
-	h.signalAfter(time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -74,15 +75,15 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 		status, gate string
 		age          time.Duration
 		slot         bool
-		flags        []factoryd.DigestFlag
+		flags        []carddigest.DigestFlag
 	}
 	var cards []card
 	for _, c := range d.Cards {
 		cards = append(cards, card{c.Issue, c.Status, c.Gate, c.Age.Truncate(time.Minute), c.SlotHeld, c.Flags})
 	}
 	wantCards := []card{
-		{1410, "in-review", gateresults.GateApproval, 9*time.Hour + 40*time.Minute, false, []factoryd.DigestFlag{{Name: "finding_confirmed_twice", Detail: boardIDA}}},
-		{1452, "waiting-deps", "", 3*time.Hour + 2*time.Minute, false, []factoryd.DigestFlag{{Name: "dependency_failed", Detail: "#1451"}}},
+		{1410, "in-review", gateresults.GateApproval, 9*time.Hour + 40*time.Minute, false, []carddigest.DigestFlag{{Name: "finding_confirmed_twice", Detail: boardIDA}}},
+		{1452, "waiting-deps", "", 3*time.Hour + 2*time.Minute, false, []carddigest.DigestFlag{{Name: "dependency_failed", Detail: "#1451"}}},
 		{1472, "running", gateresults.GateSession, 12 * time.Minute, true, nil},
 	}
 	if !reflect.DeepEqual(cards, wantCards) {
@@ -123,7 +124,7 @@ func TestTheBoardDigestNamesACardItCannotDigestAndGoesOn(t *testing.T) {
 		t.Fatalf("cards = %+v, want #1410 first, named unreadable", d.Cards)
 	}
 	if c := d.Cards[1]; c.Issue != 1472 || c.Unreadable != "" || !c.SlotHeld ||
-		!slices.Equal(c.Flags, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:00"}}) {
+		!slices.Equal(c.Flags, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:00"}}) {
 		t.Fatalf("the next card = %+v, want #1472 read whole with its quiet run flagged", c)
 	}
 }

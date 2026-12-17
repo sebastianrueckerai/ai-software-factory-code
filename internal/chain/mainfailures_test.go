@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const onMain = " (also failing on main: ci / check (push))"
@@ -77,7 +77,7 @@ func TestAHeadFailingOtherwiseOrUnknownIsNotMarked(t *testing.T) {
 		if tc.setup != nil {
 			tc.setup(r)
 		}
-		if res := r.headChecks(); res.State != factoryd.ChecksFailure || len(res.Findings) != 1 || strings.HasSuffix(res.Findings[0], onMain) {
+		if res := r.headChecks(); res.State != activityio.ChecksFailure || len(res.Findings) != 1 || strings.HasSuffix(res.Findings[0], onMain) {
 			t.Fatalf("%s: result %+v, want the finding unmarked", name, res)
 		}
 	}

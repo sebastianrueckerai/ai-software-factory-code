@@ -10,6 +10,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -46,10 +48,10 @@ func (c *chat) inputs() []string {
 type liveWorkflows struct{ factoryd.Workflows }
 
 func (liveWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
-func (liveWorkflows) Signal(context.Context, string, string, factoryd.TaskSignal) error {
+func (liveWorkflows) Signal(context.Context, string, string, activityio.TaskSignal) error {
 	return nil
 }
-func (liveWorkflows) Reopen(context.Context, string, string, factoryd.TaskSignal) error { return nil }
+func (liveWorkflows) Reopen(context.Context, string, string, activityio.TaskSignal) error { return nil }
 
 const reviewFinding = "TasksByPR is undefined"
 
@@ -138,7 +140,7 @@ func extendWith(verdicts map[string]any) factoryd.CheckinResponse {
 
 // verdictOn is the answer that gives verdict v on the one review finding.
 func verdictOn(v map[string]any) factoryd.CheckinResponse {
-	return extendWith(map[string]any{factoryd.FindingID(reviewFinding): v})
+	return extendWith(map[string]any{carddigest.FindingID(reviewFinding): v})
 }
 
 func dropped(ev map[string]any) map[string]any {
@@ -200,9 +202,9 @@ func TestOnlyADropTakesAFindingOutOfTheNextSession(t *testing.T) {
 	a, b, c := "the handler leaks the client", "the log names no user", "the test is slow"
 	g := newCheckinRig(t, ch, a, b, c)
 	ch.answers = []factoryd.CheckinResponse{extendWith(map[string]any{
-		factoryd.FindingID(a): dropped(map[string]any{"kind": "absent", "path": "c.go", "ref": "head"}),
-		factoryd.FindingID(b): confirmed,
-		factoryd.FindingID(c): map[string]any{"verdict": "remark", "why": "a style preference"}})}
+		carddigest.FindingID(a): dropped(map[string]any{"kind": "absent", "path": "c.go", "ref": "head"}),
+		carddigest.FindingID(b): confirmed,
+		carddigest.FindingID(c): map[string]any{"verdict": "remark", "why": "a style preference"}})}
 	steps := g.climb(t)
 	want := "Your one job: " + b + "\nThen, in order:\n- " + c + "\n\ngo on"
 	if got := steps[len(steps)-1].Grounds; got != want {

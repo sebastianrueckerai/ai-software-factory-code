@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -379,7 +380,7 @@ const judgmentDropReason = "the review model judged that the plan's cards cannot
 // judgedStep is a proofs_judged event's step: the judgments by count, and
 // whether the criteria the cards cannot meet went back to the planner. Its
 // state is the ids that climb, each a proof_cannot_pass flag.
-func judgedStep(s DigestStep, e kernel.Event) DigestStep {
+func judgedStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
 	var d struct {
 		Judged []struct {
 			Judgment string `json:"judgment"`
@@ -416,6 +417,6 @@ func judgedStep(s DigestStep, e kernel.Event) DigestStep {
 	case d.Spent:
 		parts = append(parts, "a judgment of this plan had its planner round already")
 	}
-	s.Outcome, s.state = strings.Join(parts, ", "), strings.Join(d.Climbs, " ")
+	s.Outcome, s.State = strings.Join(parts, ", "), strings.Join(d.Climbs, " ")
 	return s
 }

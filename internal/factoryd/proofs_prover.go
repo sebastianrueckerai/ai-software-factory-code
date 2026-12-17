@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -339,7 +340,7 @@ func proofsKey(proofs []FiledProof) string {
 // proofsRunSlack is a filing's run at main past its worker's budget, as
 // the gate's run keeps it: an earlier runner pod's end, the pod's start
 // and the reads.
-const proofsRunSlack = reproActivityTimeout - proofsBudget
+const proofsRunSlack = activityio.ReproActivityTimeout - proofsBudget
 
 // startFiling files prover t's proofs under proofsMu, with no run of t's
 // in flight. A filing past the last, or one of the wrong shape, answers at
@@ -786,7 +787,7 @@ func (r *proofs) proverSessionDue(ctx context.Context, t kernel.Task) (bool, err
 // store with a filing that stands, and with none is a terminal error that
 // names the times.
 func (r *proofs) sessionDue(ctx context.Context, t kernel.Task, attempt int32, deadline time.Time) (bool, error) {
-	left := time.Until(deadline) - sessionGrace
+	left := time.Until(deadline) - activityio.SessionGrace
 	if attempt <= 1 || left >= minReportTime {
 		return true, nil
 	}
@@ -797,7 +798,7 @@ func (r *proofs) sessionDue(ctx context.Context, t kernel.Task, attempt int32, d
 	if slices.ContainsFunc(rows, func(pp gateresults.PlanProof) bool { return pp.State == gateresults.ProofFiled }) {
 		return false, nil
 	}
-	return false, TerminalError("the prover's run has %s left, under the %s a session needs, and no filing stands",
+	return false, activityio.TerminalError("the prover's run has %s left, under the %s a session needs, and no filing stands",
 		max(left, 0).Round(time.Second), minReportTime)
 }
 
@@ -877,7 +878,7 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 		res, err := r.FileProofs(req.Context(), in.TaskID, in.Proofs)
 		if err != nil {
 			status := http.StatusInternalServerError
-			if IsTerminal(err) {
+			if activityio.IsTerminal(err) {
 				status = http.StatusNotFound
 			}
 			http.Error(w, err.Error(), status)
@@ -976,7 +977,7 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 		return err
 	}
 	if len(filed) == 0 {
-		return TerminalError("the prover filed no proofs")
+		return activityio.TerminalError("the prover filed no proofs")
 	}
 	if err := r.store.StorePlanProofs(ctx, plan.ID); err != nil {
 		return err
@@ -1100,7 +1101,7 @@ func (r *proofs) proveAgain(ctx context.Context, plan, prover kernel.Task, revis
 		return err
 	}
 	r.record(ctx, plan.ID, "prover_again", map[string]any{"prover": prover.ID, "revision": revision, "commit": head})
-	return r.cfg.Workflows.Reopen(ctx, prover.ID, "", TaskSignal{})
+	return r.cfg.Workflows.Reopen(ctx, prover.ID, "", activityio.TaskSignal{})
 }
 
 // proverDue tells whether plan owes proofs and its foundation card, when

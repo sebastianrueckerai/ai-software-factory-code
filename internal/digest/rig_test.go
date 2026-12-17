@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -184,7 +185,7 @@ func (g *digestWorld) spend(at time.Time, eur float64) {
 }
 
 // digest reads the card's digest.
-func (g *digestWorld) digest() factoryd.CardDigest {
+func (g *digestWorld) digest() carddigest.CardDigest {
 	g.t.Helper()
 	d, err := g.r.CardDigest(g.t.Context(), cardID)
 	if err != nil {

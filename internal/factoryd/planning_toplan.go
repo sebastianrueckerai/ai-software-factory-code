@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -103,7 +104,7 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw plans.PlanS
 	if err := r.store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		return plans.PlanSwitchResult{}, err
 	}
-	if _, err := r.leaveQueue(ctx, taskID, toPlanner); err != nil {
+	if _, err := r.leaveQueue(ctx, taskID, activityio.ToPlanner); err != nil {
 		return plans.PlanSwitchResult{}, err
 	}
 	if p, ok, err := r.store.ImagePark(ctx, taskID); err != nil {

@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // TestASessionPushesItsWorkInItsOwnSandbox runs a session to its end: the
@@ -26,11 +26,11 @@ func TestASessionPushesItsWorkInItsOwnSandbox(t *testing.T) {
 	logs := envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "README.md"}}) + "\n" +
 		pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" +
 		resultLine(true, "pushed branch factory/t1 at c0ffee")
-	res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs)
+	res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs)
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
-	if res.Outcome != factoryd.OutcomePushed || res.Commit != "c0ffee" || !strings.HasPrefix(res.SessionID, "s-") {
+	if res.Outcome != activityio.OutcomePushed || res.Commit != "c0ffee" || !strings.HasPrefix(res.SessionID, "s-") {
 		t.Fatalf("result = %+v, want pushed c0ffee", res)
 	}
 	mints := mintsOf(t, w.fj)

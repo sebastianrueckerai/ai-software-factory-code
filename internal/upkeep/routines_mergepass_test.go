@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // The merge pass counts the merges after its cursor into their projects'
@@ -36,7 +36,7 @@ func TestTheMergePassCountsMergesAndFiresTheCount(t *testing.T) {
 	if err := svc.MergePass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := factoryd.RoutineRunInput{Project: codeProject, Routine: "audit", Trigger: "merges", Due: at}
+	want := activityio.RoutineRunInput{Project: codeProject, Routine: "audit", Trigger: "merges", Due: at}
 	if len(w.wf.runs) != 1 || !reflect.DeepEqual(w.wf.runs[0], want) {
 		t.Fatalf("the pass started %+v, want the audit's run due now", w.wf.runs)
 	}

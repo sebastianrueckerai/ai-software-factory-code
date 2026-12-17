@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -22,8 +22,8 @@ func queueStages() []policy.Stage {
 	}
 }
 
-func queueConfig() *factoryd.TaskConfig {
-	return &factoryd.TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder,
+func queueConfig() *activityio.TaskConfig {
+	return &activityio.TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder,
 		Session: policy.SessionCode, Stages: queueStages(), Queue: policy.QueueProject}
 }
 
@@ -34,7 +34,7 @@ func TestAQueuedCardLeavesTheQueueForItsApprovalAndTakesItsTurnAgain(t *testing.
 	h := newRig(t, func(h *rig) {
 		h.taskCfg = queueConfig()
 	})
-	h.signalAfter(2*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
 	}

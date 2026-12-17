@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -87,7 +88,7 @@ func (r *planbRun) run() string {
 	return final
 }
 
-func (r *planbRun) signalAfter(d time.Duration, name string, sig factoryd.TaskSignal) {
+func (r *planbRun) signalAfter(d time.Duration, name string, sig activityio.TaskSignal) {
 	r.env.RegisterDelayedCallback(func() { r.env.SignalWorkflow(name, sig) }, d)
 }
 
@@ -278,7 +279,7 @@ func (r *planbRun) resolveAt(d time.Duration, note string, comment, again int64)
 			return
 		}
 		r.planbRaise(1)
-		r.env.SignalWorkflow(stepnames.SignalCaseResolved, factoryd.TaskSignal{Author: "sebastian", Comment: comment, Case: &factoryd.CaseSignal{
+		r.env.SignalWorkflow(stepnames.SignalCaseResolved, activityio.TaskSignal{Author: "sebastian", Comment: comment, Case: &activityio.CaseSignal{
 			CaseID: open[0].ID, Rung: 3, By: "sebastian", Res: cases.Resolution{Action: cases.ActExtend, Note: note}, Comment: comment, Again: again}})
 	}, d)
 }

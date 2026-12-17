@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -1260,7 +1261,7 @@ func AnswerPlan(ctx context.Context, store Store, wf Workflows, taskID string, r
 			return err
 		}
 	}
-	if err := wf.Signal(ctx, taskID, plans.SignalPlanAnswered, TaskSignal{Author: by, Revision: revision, Index: idx}); err != nil {
+	if err := wf.Signal(ctx, taskID, plans.SignalPlanAnswered, activityio.TaskSignal{Author: by, Revision: revision, Index: idx}); err != nil {
 		return fmt.Errorf("%w: %v", ErrAnswerUnsignalled, err)
 	}
 	if open, err := store.OpenPlanQuestions(ctx, taskID, revision); err != nil || open > 0 {
@@ -1299,7 +1300,7 @@ func AnswerPlanQuestions(ctx context.Context, store Store, wf Workflows, taskID 
 		return err
 	}
 	for _, a := range answers {
-		if err := wf.Signal(ctx, taskID, plans.SignalPlanAnswered, TaskSignal{Author: by, Revision: revision, Index: a.Idx}); err != nil {
+		if err := wf.Signal(ctx, taskID, plans.SignalPlanAnswered, activityio.TaskSignal{Author: by, Revision: revision, Index: a.Idx}); err != nil {
 			return fmt.Errorf("%w: %v", ErrAnswerUnsignalled, err)
 		}
 	}
@@ -1672,7 +1673,7 @@ func (s *planningStore) SetTaskIssue(ctx context.Context, id string, issue int64
 func (t *taskRun) switchToPlan(sw plans.PlanSwitch) (final string, switched bool, err error) {
 	var res plans.PlanSwitchResult
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityBecomePlan, t.taskID, sw).Get(t.ctx, &res); err != nil {
-		final, err := t.finish("failed", "become plan: "+errMessage(err))
+		final, err := t.finish("failed", "become plan: "+activityio.ErrMessage(err))
 		t.switched = &programEnd{final, err}
 		return final, true, err
 	}
@@ -1684,15 +1685,15 @@ func (t *taskRun) switchToPlan(sw plans.PlanSwitch) (final string, switched bool
 		return "", false, nil
 	}
 	t.pr = gateresults.PullRequest{}
-	t.leaveWait(toPlanner)
-	var sig TaskSignal
+	t.leaveWait(activityio.ToPlanner)
+	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalHumanComment).ReceiveAsync(&sig) {
 		detail := map[string]any{"signal": stepnames.SignalHumanComment, "author": sig.Author, "comment": sig.Comment, "ignored": "written before the card went to the planner"}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "signal", detail).Get(t.ctx, nil); err != nil {
 			workflow.GetLogger(t.ctx).Warn("record signal", "error", err)
 		}
 	}
-	t.cancelBeside(toPlanner)
+	t.cancelBeside(activityio.ToPlanner)
 	final, err = t.program()
 	t.switched = &programEnd{final, err}
 	return final, true, err
@@ -1719,7 +1720,7 @@ func (t *taskRun) replans() bool {
 // takeToPlan takes a pending to_plan, a person's replan of the card: the
 // switch it asks for and the replan step it records.
 func (t *taskRun) takeToPlan() (sw plans.PlanSwitch, step plans.ReplanStep, ok bool) {
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	if !workflow.GetSignalChannel(t.ctx, stepnames.SignalToPlan).ReceiveAsync(&sig) {
 		return plans.PlanSwitch{}, plans.ReplanStep{}, false
 	}
@@ -1763,18 +1764,18 @@ func (t *taskRun) switchFromWait(sw plans.PlanSwitch, step plans.ReplanStep, bac
 	if back == "in-review" {
 		reason := "superseded: " + cmp.Or(step.By, "a person") + " asked to send the card back to the planner"
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySupersedeApproval, t.taskID, reason).Get(t.ctx, nil); err != nil {
-			return "failed", "supersede the approval: " + errMessage(err), true
+			return "failed", "supersede the approval: " + activityio.ErrMessage(err), true
 		}
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
-		return "failed", "set running: " + errMessage(err), true
+		return "failed", "set running: " + activityio.ErrMessage(err), true
 	}
 	if final, switched, _ := t.replanToPlan(step, sw); switched {
 		return cmp.Or(final, "failed"), "the card went to the planner", true
 	}
 	if back != "running" {
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, back).Get(t.ctx, nil); err != nil {
-			return "failed", "set " + back + ": " + errMessage(err), true
+			return "failed", "set " + back + ": " + activityio.ErrMessage(err), true
 		}
 	}
 	return "", "", false
@@ -1787,12 +1788,12 @@ func (t *taskRun) switchFromWait(sw plans.PlanSwitch, step plans.ReplanStep, bac
 // plan's child, or a plan card's successor (versionSuccessorReplansItsPlan),
 // goes back to its plan and ends closed. done with the run's end, else
 // refused says why not, for a person.
-func (t *taskRun) replanCut(res SessionResult) (final, refused string, done bool, err error) {
+func (t *taskRun) replanCut(res activityio.SessionResult) (final, refused string, done bool, err error) {
 	if t.source == kernel.SourcePlan || t.planCard &&
 		workflow.GetVersion(t.ctx, "successor-replans-its-plan", workflow.DefaultVersion, versionSuccessorReplansItsPlan) >= versionSuccessorReplansItsPlan {
 		var rc plans.ReplanChildResult
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReplanChild, t.taskID, res.Replan).Get(t.ctx, &rc); err != nil {
-			final, err := t.finish("failed", "replan child: "+errMessage(err))
+			final, err := t.finish("failed", "replan child: "+activityio.ErrMessage(err))
 			return final, "", true, err
 		}
 		if rc.Refused != "" {
@@ -1831,11 +1832,11 @@ func (t *taskRun) planLoop() (string, error) {
 	// the plan loop reads no opening floor: its trips carry no model
 	t.floorModel = nil
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityEnsureIssue, t.taskID).Get(t.ctx, nil); err != nil {
-		return t.finish("failed", "ensure issue: "+errMessage(err))
+		return t.finish("failed", "ensure issue: "+activityio.ErrMessage(err))
 	}
-	var st RunState
+	var st activityio.RunState
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReconcile, t.taskID).Get(t.ctx, &st); err != nil {
-		return t.finish("failed", "reconcile: "+errMessage(err))
+		return t.finish("failed", "reconcile: "+activityio.ErrMessage(err))
 	}
 	switch {
 	case st.Skip:
@@ -1852,7 +1853,7 @@ func (t *taskRun) planLoop() (string, error) {
 	if (len(t.posterInfo) > 0 || len(st.PosterInfo) > 0) &&
 		workflow.GetVersion(t.ctx, "planner-screens-answers", workflow.DefaultVersion, versionPlanAnswers) >= versionPlanAnswers {
 		if len(t.posterInfo) == 0 {
-			t.posterInfo, t.answerComments = st.answers()
+			t.posterInfo, t.answerComments = st.PosterAnswers()
 			t.standing = st.Standing
 		}
 		final, why, answer := t.screenAnswers()
@@ -1864,10 +1865,10 @@ func (t *taskRun) planLoop() (string, error) {
 	healed := st.Status == "waiting-human"
 	if healed {
 		if err := t.awaitFilingStops(); err != nil {
-			return t.finish("failed", "replan stops: "+errMessage(err))
+			return t.finish("failed", "replan stops: "+activityio.ErrMessage(err))
 		}
 		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, 0, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
-			return t.finish("failed", "request plan: "+errMessage(err))
+			return t.finish("failed", "request plan: "+activityio.ErrMessage(err))
 		}
 		if final, why, next, stop := planRequested(&ref); stop {
 			if final != "" {
@@ -1933,7 +1934,7 @@ func (t *taskRun) planLoop() (string, error) {
 		}
 		if ask.Reason != "" {
 			if err := t.ask(ask, cases.EscalationQuestion(ask.Reason), nil); err != nil {
-				return t.finish("failed", escalateFailed+errMessage(err))
+				return t.finish("failed", escalateFailed+activityio.ErrMessage(err))
 			}
 			ask, wait, asked = cases.Stop{}, true, true
 		}
@@ -1978,7 +1979,7 @@ func (t *taskRun) planLoop() (string, error) {
 			// history was written under
 			if answered && ref.Revision != 0 && len(findings) == 0 {
 				if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, ref.Revision, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
-					return t.finish("failed", "request plan: "+errMessage(err))
+					return t.finish("failed", "request plan: "+activityio.ErrMessage(err))
 				}
 				if final, why, next, stop := planRequested(&ref); stop {
 					if final != "" {
@@ -2021,12 +2022,12 @@ func (t *taskRun) planLoop() (string, error) {
 			}
 		}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
-			return t.finish("failed", "set running: "+errMessage(err))
+			return t.finish("failed", "set running: "+activityio.ErrMessage(err))
 		}
 		floor = t.escalation
 		if !stopsAwaited {
 			if err := t.awaitReplanStops(); err != nil {
-				return t.finish("failed", "replan stops: "+errMessage(err))
+				return t.finish("failed", "replan stops: "+activityio.ErrMessage(err))
 			}
 			stopsAwaited = true
 		}
@@ -2102,15 +2103,15 @@ func (t *taskRun) planLoop() (string, error) {
 			reason, findings, ask = "the gate supervisor stopped the planner session", nil, v.escalate
 			t.askFacts = v.escalate.Asked
 			continue
-		case IsTerminal(err):
-			return t.finish("failed", "planner session: "+errMessage(err))
+		case activityio.IsTerminal(err):
+			return t.finish("failed", "planner session: "+activityio.ErrMessage(err))
 		case err != nil:
-			reason = "planner session failed: " + errMessage(err)
+			reason = "planner session failed: " + activityio.ErrMessage(err)
 			final, why, comments := t.planCommentsWhole(floor)
 			if final != "" {
 				return t.finish(final, why)
 			}
-			findings = append([]string{"the last planner session failed: " + errMessage(err)}, comments...)
+			findings = append([]string{"the last planner session failed: " + activityio.ErrMessage(err)}, comments...)
 			continue
 		case res.StartFailed:
 			reason, ask, carried = "the planner session could not start", cases.Stop{Reason: res.Escalate, Kind: res.EscalateKind}, findings
@@ -2136,7 +2137,7 @@ func (t *taskRun) planLoop() (string, error) {
 			continue
 		}
 		if err := t.awaitFilingStops(); err != nil {
-			return t.finish("failed", "replan stops: "+errMessage(err))
+			return t.finish("failed", "replan stops: "+activityio.ErrMessage(err))
 		}
 		// a writer's comment made while the session ran, or while the
 		// filing waited, asks for changes before the revision may file
@@ -2147,7 +2148,7 @@ func (t *taskRun) planLoop() (string, error) {
 			continue
 		}
 		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, res.Revision, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
-			return t.finish("failed", "request plan: "+errMessage(err))
+			return t.finish("failed", "request plan: "+activityio.ErrMessage(err))
 		}
 		if final, why, next, stop := planRequested(&ref); stop {
 			if final != "" {
@@ -2292,7 +2293,7 @@ func planRequested(ref *plans.PlanRef) (final, why string, findings []string, st
 // heard are the comments that ask, by the newest person among their
 // writers, "" for none.
 func (t *taskRun) planComments(floor int64) (out []string, heard []int64, by string) {
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalHumanComment).ReceiveAsync(&sig) {
 		detail := map[string]any{"signal": stepnames.SignalHumanComment, "author": sig.Author, "comment": sig.Comment}
 		switch {
@@ -2366,7 +2367,7 @@ func (t *taskRun) planCommentsWhole(floor int64) (final, why string, out []strin
 // resolution's note is a finding unless the webhook's copy of its comment
 // came first; ok: one came.
 func (t *taskRun) planResolution() (notes []string, ok bool) {
-	var done TaskSignal
+	var done activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalCaseResolved).ReceiveAsync(&done) {
 		if c := done.Case; c != nil && t.caseID != 0 && (c.CaseID == t.caseID || t.askedAgainCase(c)) {
 			t.caseID = c.CaseID
@@ -2379,7 +2380,7 @@ func (t *taskRun) planResolution() (notes []string, ok bool) {
 				t.planTaken = append(t.planTaken, c.Comment)
 			}
 		}
-		done = TaskSignal{}
+		done = activityio.TaskSignal{}
 	}
 	return notes, ok
 }
@@ -2387,7 +2388,7 @@ func (t *taskRun) planResolution() (notes []string, ok bool) {
 // planEnded takes a close of the issue signalled so far: the task's end
 // before the plan filed its cards.
 func (t *taskRun) planEnded() (final, why string, ok bool) {
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	if workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&sig) {
 		t.counted(stepnames.SignalIssueClosed, sig)
 		return "closed", alerts.ReasonIssueClosed + " before the plan filed its cards", true
@@ -2421,7 +2422,7 @@ func (t *taskRun) awaitPlan(ref *plans.PlanRef, floor int64, onCap *capWait) (fi
 		findings, resolved = append(findings, notes...), resolved || ok
 		ok, answerer, err := t.planAnswered(ref)
 		if err != nil {
-			final, why = "failed", "count the plan's open questions: "+errMessage(err)
+			final, why = "failed", "count the plan's open questions: "+activityio.ErrMessage(err)
 			return nil, true
 		}
 		answered = answered || ok
@@ -2455,7 +2456,7 @@ func (t *taskRun) awaitPlan(ref *plans.PlanRef, floor int64, onCap *capWait) (fi
 // none. An answer to another revision is recorded and ignored.
 func (t *taskRun) planAnswered(ref *plans.PlanRef) (ok bool, by string, err error) {
 	current := false
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, plans.SignalPlanAnswered).ReceiveAsync(&sig) {
 		detail := map[string]any{"signal": plans.SignalPlanAnswered, "author": sig.Author, "revision": sig.Revision, "index": sig.Index}
 		switch {
@@ -2528,7 +2529,7 @@ func planShape(v policy.Version, t kernel.Task) (policy.PlanShape, string, error
 	}
 	plan, ok := v.Processes[name].Tracks.Track(policy.TrackPlan)
 	if !ok || plan.Plan == nil {
-		return policy.PlanShape{}, "", TerminalError("task %s: process %q has no plan track in configuration version %d", t.ID, name, v.ID)
+		return policy.PlanShape{}, "", activityio.TerminalError("task %s: process %q has no plan track in configuration version %d", t.ID, name, v.ID)
 	}
 	return *plan.Plan, name, nil
 }
@@ -2657,7 +2658,7 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 			return res, err
 		}
 	}
-	return plans.PlanResult{}, TerminalError("task %s: the planner's path %v ends with no planner step", taskID, path)
+	return plans.PlanResult{}, activityio.TerminalError("task %s: the planner's path %v ends with no planner step", taskID, path)
 }
 
 // planStep is one planner step's session: filed tells whether the session
@@ -3227,7 +3228,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	case !ok && revision == 0:
 		return plans.PlanRef{}, nil
 	case !ok:
-		return plans.PlanRef{}, TerminalError("task %s has no plan revision %d", taskID, revision)
+		return plans.PlanRef{}, activityio.TerminalError("task %s has no plan revision %d", taskID, revision)
 	}
 	if revision == 0 {
 		// a replan asked at the newest revision waits for its planner's
@@ -3241,7 +3242,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	}
 	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return plans.PlanRef{}, TerminalError("task %s: plan revision %d: %v", taskID, rev.Revision, err)
+		return plans.PlanRef{}, activityio.TerminalError("task %s: plan revision %d: %v", taskID, rev.Revision, err)
 	}
 	// the round's hold-outs are proposed before a question is stored, a
 	// review model call: the questions, the confirmation and the zone then
@@ -3316,7 +3317,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	}
 	if t.Status != "waiting-human" {
 		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "running"}, "waiting-human"); err != nil {
-			return plans.PlanRef{}, TerminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
+			return plans.PlanRef{}, activityio.TerminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
@@ -3870,7 +3871,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 	_, project, _ := v.ProjectOf(t.Repository)
 	direct, ok := v.Processes[process].Tracks.Track(policy.TrackDirect)
 	if !ok || direct.Class == "" {
-		return nil, TerminalError("task %s: process %q has no direct track in configuration version %d", t.ID, process, v.ID)
+		return nil, activityio.TerminalError("task %s: process %q has no direct track in configuration version %d", t.ID, process, v.ID)
 	}
 	byRef, rows := map[string]kernel.Task{}, map[string]kernel.Task{}
 	for _, k := range old {
@@ -3887,7 +3888,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		if c.Round < p.Round {
 			row, ok := rows[c.Key]
 			if !ok {
-				return nil, TerminalError("card %s of round %d has no task", c.Key, c.Round)
+				return nil, activityio.TerminalError("card %s of round %d has no task", c.Key, c.Round)
 			}
 			cards[c.Key] = row
 			continue

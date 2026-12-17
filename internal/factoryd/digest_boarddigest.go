@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 )
 
 // BoardDigest is a project's board as a few lines at At: its live cards
@@ -37,7 +38,7 @@ type BoardDigestCard struct {
 	Status, Gate    string
 	Age             time.Duration
 	SlotHeld        bool
-	Flags           []DigestFlag
+	Flags           []carddigest.DigestFlag
 	Unreadable      string
 	Blind, Criteria int
 }
@@ -91,15 +92,7 @@ func CapResetWords(r policy.CapReset, now time.Time) string {
 // ResetStamp is the time in UTC of a reset pressed at at, dated when that
 // was on another UTC day than now's.
 func ResetStamp(at, now time.Time) string {
-	return kernel.Moment{At: at, Layout: ResetLayout(at, now)}.Words()
-}
-
-// ResetLayout is the layout of ResetStamp.
-func ResetLayout(at, now time.Time) string {
-	if at.UTC().Format(time.DateOnly) != now.UTC().Format(time.DateOnly) {
-		return kernel.LayoutDay
-	}
-	return kernel.LayoutClock
+	return kernel.Moment{At: at, Layout: carddigest.ResetLayout(at, now)}.Words()
 }
 
 // BoardDigest builds repository's board digest at the runner's clock: one
@@ -206,7 +199,7 @@ func (r *digest) boardPlans(ctx context.Context, repository string) ([]BoardDige
 		}
 		for _, h := range helpers {
 			if h.Source == kernel.SourceProver && !kernel.Final(h.Status) {
-				out[i].Prover = statusText(h.Status, h.Gate)
+				out[i].Prover = carddigest.StatusText(h.Status, h.Gate)
 			}
 		}
 	}
@@ -230,7 +223,7 @@ func (b BoardDigest) Render() string {
 	fmt.Fprintf(&s, "cards %d live · slots %d of %d · queue %d\n", len(b.Cards)+len(b.Queue), b.Slots.Held, b.Slots.Bound, len(b.Queue))
 	for _, c := range b.Cards {
 		if c.Unreadable != "" {
-			fmt.Fprintf(&s, "%-6s %-21s digest unreadable: %s\n", fmt.Sprintf("#%d", c.Issue), statusText(c.Status, c.Gate), c.Unreadable)
+			fmt.Fprintf(&s, "%-6s %-21s digest unreadable: %s\n", fmt.Sprintf("#%d", c.Issue), carddigest.StatusText(c.Status, c.Gate), c.Unreadable)
 			continue
 		}
 		slot, flags := "", ""
@@ -238,10 +231,10 @@ func (b BoardDigest) Render() string {
 			slot = "slot"
 		}
 		if len(c.Flags) > 0 {
-			flags = "flags " + flagsText(c.Flags)
+			flags = "flags " + carddigest.FlagsText(c.Flags)
 		}
 		age := fmt.Sprintf("%dh%02dm", int(c.Age/time.Hour), int(c.Age%time.Hour/time.Minute))
-		line := fmt.Sprintf("%-6s %-21s %-7s  %-4s", fmt.Sprintf("#%d", c.Issue), statusText(c.Status, c.Gate), age, slot)
+		line := fmt.Sprintf("%-6s %-21s %-7s  %-4s", fmt.Sprintf("#%d", c.Issue), carddigest.StatusText(c.Status, c.Gate), age, slot)
 		if c.Criteria > 0 {
 			line += fmt.Sprintf("  blind %d of %d", c.Blind, c.Criteria)
 		}

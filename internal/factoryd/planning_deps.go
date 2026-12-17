@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -290,7 +291,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 	}
 	if t.Status != "waiting-deps" {
 		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "waiting-human"}, "waiting-deps"); err != nil {
-			return plans.DepState{}, TerminalError("task %s is %s, cannot wait on its dependencies: %v", taskID, t.Status, err)
+			return plans.DepState{}, activityio.TerminalError("task %s is %s, cannot wait on its dependencies: %v", taskID, t.Status, err)
 		}
 		// the wait holds no work slot: the next queued card takes it
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
@@ -351,7 +352,7 @@ func signalDependents(ctx context.Context, store Store, wf Workflows, taskID str
 		return
 	}
 	for _, id := range ids {
-		if err := wf.Signal(ctx, id, plans.SignalDepEnded, TaskSignal{}); err != nil {
+		if err := wf.Signal(ctx, id, plans.SignalDepEnded, activityio.TaskSignal{}); err != nil {
 			log.Printf("task %s: signal %s to %s: %v", taskID, plans.SignalDepEnded, id, err)
 		}
 	}
@@ -378,14 +379,14 @@ func healDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel
 	if len(deps) > 0 && ended(deps) == nil {
 		return
 	}
-	if err := wf.Signal(ctx, t.ID, plans.SignalDepEnded, TaskSignal{}); err != nil {
+	if err := wf.Signal(ctx, t.ID, plans.SignalDepEnded, activityio.TaskSignal{}); err != nil {
 		log.Printf("heal pass: signal %s to %s: %s", plans.SignalDepEnded, t.ID, MaskedErr(err))
 	}
 }
 
 // waitsForDependencies: the run has a card of a process with the
 // dependencies block that no session has touched yet.
-func (t *taskRun) waitsForDependencies(st RunState, u kernel.TaskUsage) bool {
+func (t *taskRun) waitsForDependencies(st activityio.RunState, u kernel.TaskUsage) bool {
 	return t.cfg.Task.Dependencies != nil && !st.Skip && !t.isReport() && !st.Roll &&
 		u.Attempts == 0 && st.PR.Number == 0 && !st.Screening && !st.Merged && st.Status != "closing"
 }
@@ -402,7 +403,7 @@ func (t *taskRun) waitsForDependencies(st RunState, u kernel.TaskUsage) bool {
 // close waits for the issue's close, and any other answer starts the card
 // as a closed one's does. A human's hold keeps the card in the wait, with
 // no question, until it ends (versionCardHold).
-func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []string) {
+func (t *taskRun) awaitDependencies(st activityio.RunState) (final, why string, findings []string) {
 	switch {
 	case st.IssueClosed:
 		_, why, _ := t.issueClosed()
@@ -414,7 +415,7 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 	for {
 		var d plans.DepState
 		if err := workflow.ExecuteActivity(t.short, plans.ActivityDependencies, t.taskID).Get(t.ctx, &d); err != nil {
-			return "failed", "dependencies: " + errMessage(err), nil
+			return "failed", "dependencies: " + activityio.ErrMessage(err), nil
 		}
 		failed := d.Ended == nil && d.Failed != nil
 		if d.Ended != nil || failed {
@@ -552,7 +553,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		return 0, err
 	}
 	// a card cut into a successor handed it its work and its dependents
-	switch succ, cut, err := r.store.Task(ctx, SuccessorID(old.ID)); {
+	switch succ, cut, err := r.store.Task(ctx, activityio.SuccessorID(old.ID)); {
 	case err != nil:
 		return 0, err
 	case cut:

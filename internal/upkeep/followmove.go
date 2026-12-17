@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -211,7 +212,7 @@ func followReturnTimeout() time.Duration {
 func (r *Jobs) followRepo(ctx context.Context, in factoryd.FollowMoveInput) (kernel.Repo, error) {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return kernel.Repo{}, errors.Join(err, factoryd.TerminalError("move %s: no project %s in the store", in.Part, in.Project))
+		return kernel.Repo{}, errors.Join(err, activityio.TerminalError("move %s: no project %s in the store", in.Part, in.Project))
 	}
 	return p.Repo(), nil
 }
@@ -504,7 +505,7 @@ func (r *Jobs) FollowEnd(ctx context.Context, in factoryd.FollowMoveInput, e Fol
 
 // followNext starts the routine's next run at once.
 func (r *Jobs) followNext(ctx context.Context, in factoryd.FollowMoveInput) error {
-	return r.Workflows.StartRoutineRun(ctx, factoryd.RoutineRunInput{Project: in.Project, Routine: in.Routine, Trigger: TriggerRunNow, Due: time.Now()})
+	return r.Workflows.StartRoutineRun(ctx, activityio.RoutineRunInput{Project: in.Project, Routine: in.Routine, Trigger: TriggerRunNow, Due: time.Now()})
 }
 
 // FollowAsk files the card that asks a human to merge the move's pull
@@ -516,13 +517,13 @@ func (r *Jobs) followNext(ctx context.Context, in factoryd.FollowMoveInput) erro
 func (r *Jobs) FollowAsk(ctx context.Context, in factoryd.FollowMoveInput) error {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return errors.Join(err, factoryd.TerminalError("move %s: no project %s in the store", in.Part, in.Project))
+		return errors.Join(err, activityio.TerminalError("move %s: no project %s in the store", in.Part, in.Project))
 	}
 	repo := p.Repo()
 	if pr, err := r.Forgejo.PullRequestState(ctx, repo.Owner, repo.Name, in.PR); err != nil {
 		return err
 	} else if why := factoryd.HeadVet(in.Head)(pr); why != "" {
-		return factoryd.TerminalError("%s", why)
+		return activityio.TerminalError("%s", why)
 	}
 	have, err := r.Store.TasksByPR(ctx, p.Repository, in.PR)
 	if err != nil {

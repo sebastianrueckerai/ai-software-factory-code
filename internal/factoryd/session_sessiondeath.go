@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -77,7 +78,7 @@ func (d deathReader) read(ctx context.Context, in sessionfacts.DeathInput) kube.
 	start, poll := time.Now(), cmp.Or(d.poll, killPoll)
 	waitEnd, firstEnd := start.Add(d.wait), start.Add(max(d.wait, poll))
 	if dl, ok := ctx.Deadline(); ok {
-		waitEnd, firstEnd = earliest(waitEnd, dl.Add(-d.margin)), earliest(firstEnd, dl.Add(-d.margin))
+		waitEnd, firstEnd = activityio.Earliest(waitEnd, dl.Add(-d.margin)), activityio.Earliest(firstEnd, dl.Add(-d.margin))
 	}
 	f := kube.DeathFacts{StoppedByFactory: in.StoppedByFactory, AfterRestart: in.AfterRestart, Reported: in.Reported, Decided: in.Decided, BootAtStart: in.Boot,
 		Started: in.Started, Ended: in.Ended, LastCommand: in.LastCommand}

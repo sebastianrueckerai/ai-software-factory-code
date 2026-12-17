@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -31,7 +32,7 @@ import (
 // what the run's loop needs (BumpRun). The run's note names the units that
 // moved and the versions tried again (bumpNote). An update that moves no
 // unit files nothing: a nil BumpRun, and the note says why.
-func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routine, n int, started time.Time, loc *time.Location, in factoryd.RoutineRunInput) (*BumpRun, string, error) {
+func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routine, n int, started time.Time, loc *time.Location, in activityio.RoutineRunInput) (*BumpRun, string, error) {
 	f, err := r.fileBump(ctx, p, rt, n, "", 0, nil, in)
 	if err != nil || f.Skip != "" {
 		return nil, f.Skip, err
@@ -67,7 +68,7 @@ func bumpTaskID(project, routine string, n int, only string) string {
 // the card is the adapt card of unit only instead: the same move on its
 // branch, filed as an ordinary card of source adapt, whose sessions change
 // the code, with the dropped trial's checks in its text.
-func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput, scan factoryd.RoutineRunInput) (BumpFiled, error) {
+func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput, scan activityio.RoutineRunInput) (BumpFiled, error) {
 	id := bumpTaskID(p.Name, rt.Name, n, only)
 	source := kernel.SourceBump
 	if adapt != nil {
@@ -77,7 +78,7 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 		return f, err
 	}
 	if r.Upstream == nil {
-		return BumpFiled{}, factoryd.TerminalError("routine %s: the update runs in the upstream pod, and this factoryd has none", rt.Name)
+		return BumpFiled{}, activityio.TerminalError("routine %s: the update runs in the upstream pod, and this factoryd has none", rt.Name)
 	}
 	repo := p.Repo()
 	base, err := r.Forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
@@ -222,14 +223,14 @@ func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head string, 
 	repo := p.Repo()
 	raw, err := r.Forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
 	if errors.Is(err, kernel.ErrNotFound) {
-		return lookup{}, factoryd.TerminalError("main %s of %s holds no %s, which names the update's list and apply commands and the hosts they reach: a pull request adds it, and the project's template brings one", textutil.ShortSHA(head), repo, policy.UpdatePath)
+		return lookup{}, activityio.TerminalError("main %s of %s holds no %s, which names the update's list and apply commands and the hosts they reach: a pull request adds it, and the project's template brings one", textutil.ShortSHA(head), repo, policy.UpdatePath)
 	}
 	if err != nil {
 		return lookup{}, fmt.Errorf("main's %s: %w", policy.UpdatePath, err)
 	}
 	file, findings := policy.ParseUpdateFile(raw)
 	if len(findings) > 0 {
-		return lookup{}, factoryd.TerminalError("%s at main %s: %s", policy.UpdatePath, textutil.ShortSHA(head), strings.Join(findings, "; "))
+		return lookup{}, activityio.TerminalError("%s at main %s: %s", policy.UpdatePath, textutil.ShortSHA(head), strings.Join(findings, "; "))
 	}
 	main, err := r.storeInputs(ctx, repo, head)
 	if err != nil {
@@ -271,7 +272,7 @@ func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head string, 
 			return l, nil
 		}
 		if round == bumpRounds {
-			return lookup{}, factoryd.TerminalError("after the copy into the store of each of %d runs of the update the store lacks a new pin, so no unit moves: %s", bumpRounds, refusals(lacks, l.findings))
+			return lookup{}, activityio.TerminalError("after the copy into the store of each of %d runs of the update the store lacks a new pin, so no unit moves: %s", bumpRounds, refusals(lacks, l.findings))
 		}
 		maps.Copy(l.refused, lacks)
 	}

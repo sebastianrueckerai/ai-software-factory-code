@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -132,9 +133,9 @@ func runCardWorkflow(t *testing.T, rig *intakeRig, taskID string) int {
 	env.RegisterActivityWithOptions(deps.runner.SyncWithMain, activity.RegisterOptions{Name: stepnames.ActivitySyncWithMain})
 	env.RegisterActivityWithOptions(deps.runner.PullRequestMerged, activity.RegisterOptions{Name: stepnames.ActivityPullRequestMerged})
 	env.RegisterActivityWithOptions(deps.runner.AlertPreCheck, activity.RegisterOptions{Name: stepnames.ActivityAlertPreCheck})
-	env.RegisterActivityWithOptions(func(ctx context.Context, in factoryd.SessionInput) (factoryd.SessionResult, error) {
+	env.RegisterActivityWithOptions(func(ctx context.Context, in activityio.SessionInput) (activityio.SessionResult, error) {
 		deps.sessionRuns++
-		return factoryd.SessionResult{}, nil
+		return activityio.SessionResult{}, nil
 	}, activity.RegisterOptions{Name: stepnames.ActivityRunSession})
 	env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: deps.runner.WorkflowConfig}.Run,
 		workflow.RegisterOptions{Name: "TaskWorkflow"})
@@ -360,15 +361,15 @@ func (w *acceptanceWorkflows) Start(_ context.Context, taskID string) error {
 	return nil
 }
 
-func (w *acceptanceWorkflows) StartRoutineRun(context.Context, factoryd.RoutineRunInput) error {
+func (w *acceptanceWorkflows) StartRoutineRun(context.Context, activityio.RoutineRunInput) error {
 	return nil
 }
 
-func (w *acceptanceWorkflows) Signal(_ context.Context, taskID, name string, sig factoryd.TaskSignal) error {
+func (w *acceptanceWorkflows) Signal(_ context.Context, taskID, name string, sig activityio.TaskSignal) error {
 	return nil
 }
 
-func (w *acceptanceWorkflows) Reopen(_ context.Context, taskID, _ string, _ factoryd.TaskSignal) error {
+func (w *acceptanceWorkflows) Reopen(_ context.Context, taskID, _ string, _ activityio.TaskSignal) error {
 	return nil
 }
 
@@ -378,6 +379,6 @@ func (w *acceptanceWorkflows) Alive(context.Context, string) (bool, error) { ret
 func (w *acceptanceWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
 	return factoryd.ExecutionRunning, nil
 }
-func (w *acceptanceWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) {
+func (w *acceptanceWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) {
 	return nil, nil
 }

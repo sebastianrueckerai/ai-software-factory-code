@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/activity"
@@ -62,7 +62,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 				mu.Lock()
 				woke = append(woke, id)
 				mu.Unlock()
-				return env.SignalWorkflowByID(kernel.WorkflowID(id), stepnames.SignalProviderRetry, factoryd.TaskSignal{Author: "factoryd"})
+				return env.SignalWorkflowByID(kernel.WorkflowID(id), stepnames.SignalProviderRetry, activityio.TaskSignal{Author: "factoryd"})
 			}
 			r.runner.RetryFreeze = (&freeze.RetrySwitch{Freeze: watch, GatewayURL: gw.URL, Token: "factoryd-token"}).RetryFreeze
 
@@ -89,11 +89,11 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 			// there, its issue closed
 			call := gwChatBody(t)
 			began := map[string][]time.Time{}
-			env.RegisterActivityWithOptions(func(ctx context.Context, in factoryd.SessionInput) (factoryd.SessionResult, error) {
+			env.RegisterActivityWithOptions(func(ctx context.Context, in activityio.SessionInput) (activityio.SessionResult, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				began[in.TaskID] = append(began[in.TaskID], env.Now().UTC())
-				res := factoryd.SessionResult{SessionID: fmt.Sprintf("s-%d", len(began[in.TaskID]))}
+				res := activityio.SessionResult{SessionID: fmt.Sprintf("s-%d", len(began[in.TaskID]))}
 				if err := r.store.SetTaskModelAlias(ctx, in.TaskID, "small"); err != nil {
 					return res, err
 				}
@@ -107,9 +107,9 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 					// session ends, so the run ends inside this session
 					closed := make(chan error, 1)
 					env.RegisterDelayedCallback(func() {
-						closed <- env.SignalWorkflowByID(kernel.WorkflowID(in.TaskID), stepnames.SignalIssueClosed, factoryd.TaskSignal{Author: parkMember})
+						closed <- env.SignalWorkflowByID(kernel.WorkflowID(in.TaskID), stepnames.SignalIssueClosed, activityio.TaskSignal{Author: parkMember})
 					}, 0)
-					res.Outcome = factoryd.OutcomeNoPush
+					res.Outcome = activityio.OutcomeNoPush
 					return res, <-closed
 				}
 				var refused struct{ Reset, Words string }
@@ -117,7 +117,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 					return res, fmt.Errorf("the gateway answered %s %d: %s", in.TaskID, rec.Code, rec.Body)
 				}
 				until, err := time.Parse(time.RFC3339, refused.Reset)
-				res.Outcome, res.Status, res.Until, res.Words = factoryd.OutcomeProviderRefused, http.StatusTooManyRequests, until, refused.Words
+				res.Outcome, res.Status, res.Until, res.Words = activityio.OutcomeProviderRefused, http.StatusTooManyRequests, until, refused.Words
 				res.Reason = "provider limit for class " + policy.ClassCoder + ": reset " + refused.Reset + ": " + refused.Words
 				return res, err
 			}, activity.RegisterOptions{Name: stepnames.ActivityRunSession})

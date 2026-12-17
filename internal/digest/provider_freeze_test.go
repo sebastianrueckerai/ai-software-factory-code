@@ -7,6 +7,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 )
 
 // proofFreeze is a card whose session of attempt on minute 180 to 192 the provider refused with a limit that
@@ -14,7 +16,7 @@ import (
 func proofFreeze(t *testing.T, now int) *digestWorld {
 	g := newDigest(t, now, nil)
 	g.event(150, kernel.EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
-	g.session(180, 192, 1, string(factoryd.OutcomeProviderRefused))
+	g.session(180, 192, 1, string(activityio.OutcomeProviderRefused))
 	g.line(192, factoryd.StepProviderRefused, map[string]any{"status": 429, "reason": "provider limit for class big",
 		"backoff_s": 24480, "words": "rate limit exceeded, resets at 17:04:50 UTC"})
 	return g
@@ -38,7 +40,7 @@ func TestADigestIsQuietInsideTheFreeze(t *testing.T) {
 		g := proofFreeze(t, 620)
 		g.line(300, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "class frozen"})
 		g.line(610, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": factoryd.CheckinRefusedReason + "overloaded"})
-		if want := []factoryd.DigestFlag{{Name: "checkin_refused", Detail: "+10:10"}}; !slices.Equal(g.digest().Flags, want) {
+		if want := []carddigest.DigestFlag{{Name: "checkin_refused", Detail: "+10:10"}}; !slices.Equal(g.digest().Flags, want) {
 			t.Fatalf("Flags = %v, want the check-in outside the freeze to flag: %v", g.digest().Flags, want)
 		}
 	})

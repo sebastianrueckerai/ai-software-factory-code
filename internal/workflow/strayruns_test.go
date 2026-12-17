@@ -8,19 +8,20 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 type strayWorkflows struct {
 	factoryd.Workflows
-	running    []factoryd.RunningRun
+	running    []activityio.RunningRun
 	terminated []string
 }
 
-func (s *strayWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) {
+func (s *strayWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) {
 	return s.running, nil
 }
 func (s *strayWorkflows) Start(context.Context, string) error { return nil }
-func (s *strayWorkflows) Signal(context.Context, string, string, factoryd.TaskSignal) error {
+func (s *strayWorkflows) Signal(context.Context, string, string, activityio.TaskSignal) error {
 	return nil
 }
 func (s *strayWorkflows) Terminate(_ context.Context, taskID, _, _ string) error {
@@ -36,7 +37,7 @@ func TestTheHealEndsOnlyTheRunsOfCardsFinalPastTheQuietWait(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().UTC()
 	ago := func(d time.Duration) *time.Time { at := now.Add(-d); return &at }
-	var listed []factoryd.RunningRun
+	var listed []activityio.RunningRun
 	for i, c := range []kernel.Task{
 		{ID: "old-closed", Status: "closed", FinishedAt: ago(48 * time.Hour)},
 		{ID: "old-failed", Status: "failed", FinishedAt: ago(72 * time.Hour)},
@@ -54,9 +55,9 @@ func TestTheHealEndsOnlyTheRunsOfCardsFinalPastTheQuietWait(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		listed = append(listed, factoryd.RunningRun{TaskID: c.ID, RunID: "r-" + c.ID})
+		listed = append(listed, activityio.RunningRun{TaskID: c.ID, RunID: "r-" + c.ID})
 	}
-	listed = append(listed, factoryd.RunningRun{TaskID: "unknown", RunID: "r-unknown"})
+	listed = append(listed, activityio.RunningRun{TaskID: "unknown", RunID: "r-unknown"})
 	wf := &strayWorkflows{running: listed}
 	in := &factoryd.Intake{Store: g.pg, Forgejo: g.f, Workflows: wf, BotUser: g.fj.BotUser}
 	factoryd.HealPass(ctx, g.pg, wf, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)

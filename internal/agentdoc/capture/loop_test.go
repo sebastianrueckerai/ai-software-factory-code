@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc/capture"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const loopPolicyYAML = `# yaml-language-server: $schema=schema/policy.schema.json
@@ -118,7 +119,7 @@ envelope_default:
 func loopPolicy(t *testing.T) policy.Version {
 	t.Helper()
 	tree, err := factoryd.CheckTree(map[string][]byte{"policy.yaml": []byte(loopPolicyYAML)},
-		factoryd.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big}.Aliases())
+		activityio.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big}.Aliases())
 	if err != nil {
 		t.Fatal(err)
 	}

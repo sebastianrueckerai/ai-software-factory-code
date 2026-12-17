@@ -5,9 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 )
 
 // refusedCall is a gateway call of the card at time at that the gateway refused with decision.
@@ -17,7 +18,7 @@ func (g *digestWorld) refusedCall(at time.Time, decision string) {
 }
 
 func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
-	bought := []factoryd.DigestFlag{{Name: "grant_bought_nothing", Detail: "session 4"}}
+	bought := []carddigest.DigestFlag{{Name: "grant_bought_nothing", Detail: "session 4"}}
 	answer := func(g *digestWorld) {
 		g.event(10, kernel.EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session"})
 	}
@@ -25,7 +26,7 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 		name   string
 		budget float64
 		seed   func(g *digestWorld)
-		want   []factoryd.DigestFlag
+		want   []carddigest.DigestFlag
 	}{
 		{"an answer", 5, func(g *digestWorld) {
 			answer(g)
@@ -51,7 +52,7 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 		}, nil},
 		{"a session whose pod never started", 5, func(g *digestWorld) {
 			answer(g)
-			g.session(11, 20, 4, string(factoryd.OutcomeNotStarted))
+			g.session(11, 20, 4, string(activityio.OutcomeNotStarted))
 		}, nil},
 		{"a session a cap refused", 5, func(g *digestWorld) {
 			g.event(10, kernel.EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
@@ -63,7 +64,7 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 			g.session(11, 20, 4, "no_push")
 			g.session(21, 30, 5, "no_push")
 			g.spend(g.at(22), 0.05)
-		}, []factoryd.DigestFlag{{Name: "grant_bought_nothing", Detail: "session 5"}}},
+		}, []carddigest.DigestFlag{{Name: "grant_bought_nothing", Detail: "session 5"}}},
 		{"a report session that filed its report, then a planner session that runs", 6, func(g *digestWorld) {
 			g.event(10, kernel.EventCardFunded, kernel.FactoryDecider, map[string]any{"amount_eur": 1.0, "from_eur": 5.0, "to_eur": 6.0})
 			g.line(11, "session_start", map[string]any{"session": "s-map", "model": "factory/small", "mode": "report", "role": "repo-map"})

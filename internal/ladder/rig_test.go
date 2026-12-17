@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -133,21 +134,21 @@ func (f *fakeFlows) Start(_ context.Context, taskID string) error {
 	return nil
 }
 
-func (f *fakeFlows) Signal(_ context.Context, taskID, signal string, sig factoryd.TaskSignal) error {
+func (f *fakeFlows) Signal(_ context.Context, taskID, signal string, sig activityio.TaskSignal) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.signalled = append(f.signalled, taskID+" "+signal)
 	return nil
 }
 
-func (f *fakeFlows) StartRoutineRun(context.Context, factoryd.RoutineRunInput) error   { return nil }
-func (f *fakeFlows) Reopen(context.Context, string, string, factoryd.TaskSignal) error { return nil }
-func (f *fakeFlows) Alive(context.Context, string) (bool, error)                       { return false, nil }
+func (f *fakeFlows) StartRoutineRun(context.Context, activityio.RoutineRunInput) error   { return nil }
+func (f *fakeFlows) Reopen(context.Context, string, string, activityio.TaskSignal) error { return nil }
+func (f *fakeFlows) Alive(context.Context, string) (bool, error)                         { return false, nil }
 func (f *fakeFlows) ExecutionStatus(context.Context, string, string) (string, error) {
 	return factoryd.ExecutionDead, nil
 }
-func (f *fakeFlows) Terminate(context.Context, string, string, string) error    { return nil }
-func (f *fakeFlows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) { return nil, nil }
+func (f *fakeFlows) Terminate(context.Context, string, string, string) error      { return nil }
+func (f *fakeFlows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }
 
 // liteHub is a LiteLLM admin with no keys, as an empty hub holds.
 func liteHub(t *testing.T) *httptest.Server {

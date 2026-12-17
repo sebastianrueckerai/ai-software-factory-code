@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -75,7 +75,7 @@ func TestAFailedBumpLoopEndsItsRun(t *testing.T) {
 	if _, err := b.run(); err != nil {
 		t.Fatal(err)
 	}
-	in := factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue}
+	in := activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue}
 	if err := b.runner.RoutineRunFailed(t.Context(), in, "the bump card's read: forgejo 502"); err != nil {
 		t.Fatal(err)
 	}

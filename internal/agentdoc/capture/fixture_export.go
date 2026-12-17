@@ -17,6 +17,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -101,7 +103,7 @@ func (e *FixtureExporter) Export(ctx context.Context, repository string, issue i
 	if !ok {
 		return Fixture{}, fmt.Errorf("%s#%d: no card has this issue: %w", repository, issue, kernel.ErrNotFound)
 	}
-	events, err := e.Store.TaskEvents(ctx, t.ID, factoryd.CardDigestEvents)
+	events, err := e.Store.TaskEvents(ctx, t.ID, carddigest.CardDigestEvents)
 	if err != nil {
 		return Fixture{}, err
 	}
@@ -159,7 +161,7 @@ func remapFindingIDs(f *Fixture) error {
 	for i := range f.Gates {
 		for j := range f.Gates[i].Findings {
 			fd := &f.Gates[i].Findings[j]
-			id := factoryd.FindingID(fd.Text)
+			id := carddigest.FindingID(fd.Text)
 			if old, ok := owner[id]; ok && old != fd.ID {
 				return fmt.Errorf("findings %s and %s mask to one text: their verdicts cannot keep apart", old, fd.ID)
 			}
@@ -327,7 +329,7 @@ func (r *fixtureRun) card(ctx context.Context) (FixtureCard, error) {
 	for _, d := range deps {
 		dep := FixtureDep{Issue: d.Issue, Status: d.Status}
 		if kernel.Final(d.Status) {
-			events, err := r.Store.TaskEvents(ctx, d.TaskID, factoryd.CardDigestEvents)
+			events, err := r.Store.TaskEvents(ctx, d.TaskID, carddigest.CardDigestEvents)
 			if err != nil {
 				return c, err
 			}
@@ -531,7 +533,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 			return err
 		}
 		fs := FixtureSession{Attempt: s.Attempt, Model: policy.AliasOf(s.Model), Outcome: s.Outcome, Commit: s.Commit,
-			Pushed: s.Outcome == string(factoryd.OutcomePushed), CostEUR: w.EUR, Calls: w.Calls,
+			Pushed: s.Outcome == string(activityio.OutcomePushed), CostEUR: w.EUR, Calls: w.Calls,
 			Summary: textutil.Truncate(r.text(ended[s.ID].Summary), maxFixtureSummary), CheckIn: checkins[s.ID], Refusals: refusals[s.ID]}
 		if fs.Refusals == nil {
 			fs.Refusals = []FixtureRefusal{}
@@ -674,7 +676,7 @@ func gateTexts(l fixtureLine) []string {
 func (r *fixtureRun) findings(texts []string) []FixtureFinding {
 	out := make([]FixtureFinding, 0, len(texts))
 	for _, s := range texts {
-		out = append(out, FixtureFinding{Text: r.text(s), ID: factoryd.FindingID(s)})
+		out = append(out, FixtureFinding{Text: r.text(s), ID: carddigest.FindingID(s)})
 	}
 	return out
 }
@@ -686,7 +688,7 @@ func (r *fixtureRun) checkin(l fixtureLine) *FixtureCheckIn {
 		c.Decision, c.ReasonKind, c.Reason = cmp.Or(rec.Decision, c.Decision), cmp.Or(rec.ReasonKind, c.ReasonKind), cmp.Or(r.text(rec.Reason), c.Reason)
 	}
 	for text, v := range l.Verdicts {
-		c.Verdicts[factoryd.FindingID(text)] = v.State
+		c.Verdicts[carddigest.FindingID(text)] = v.State
 	}
 	return c
 }

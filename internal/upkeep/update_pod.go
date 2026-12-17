@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -172,7 +173,7 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 	}
 	res, err := decodeUpdate(raw)
 	if err != nil {
-		return UpdateResult{}, factoryd.TerminalError("%v", err)
+		return UpdateResult{}, activityio.TerminalError("%v", err)
 	}
 	return res, nil
 }

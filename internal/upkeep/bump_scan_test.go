@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -82,7 +82,7 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 	due := bumpDue
 	run := func() {
 		t.Helper()
-		if _, err := b.runner.RoutineRun(t.Context(), factoryd.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: due}); err != nil {
+		if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: due}); err != nil {
 			t.Fatal(err)
 		}
 		due = due.Add(time.Hour)
@@ -97,7 +97,7 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 	head := b.bumpMainShort()
 	update := "The daily scan of main " + head + " found:\n- GO-2026-1 in Go stdlib 1.26.10, CVSS 7.5, fixed in 1.26.11"
 	started := b.wf.routineRuns()
-	wantRun := factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: upkeep.TriggerScan, Due: bumpDue, Units: []string{"go"}, Found: update}
+	wantRun := activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: upkeep.TriggerScan, Due: bumpDue, Units: []string{"go"}, Found: update}
 	if len(started) != 1 || !started[0].Due.Equal(wantRun.Due) || started[0].Project != wantRun.Project || started[0].Routine != wantRun.Routine ||
 		started[0].Trigger != wantRun.Trigger || !slices.Equal(started[0].Units, wantRun.Units) || started[0].Found != wantRun.Found {
 		t.Errorf("started %+v, want %+v", started, wantRun)

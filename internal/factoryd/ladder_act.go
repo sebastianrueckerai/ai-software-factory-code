@@ -15,7 +15,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -446,7 +448,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	}
 	r.signalRun(ctx, t.ID, stepnames.SignalCaseResolved, resolvedSignal(in, res, c, out.Comment))
 	if out.Comment != 0 {
-		r.signalRun(ctx, t.ID, stepnames.SignalAnswerWhole, TaskSignal{Author: in.By, Comment: out.Comment})
+		r.signalRun(ctx, t.ID, stepnames.SignalAnswerWhole, activityio.TaskSignal{Author: in.By, Comment: out.Comment})
 	}
 	return out, nil
 }
@@ -782,7 +784,7 @@ func (r *ladder) actWrite(ctx context.Context, t kernel.Task, c cases.Case, in A
 			}
 			resolution.Args["comment"] = comment
 		}
-		var sig *TaskSignal
+		var sig *activityio.TaskSignal
 		if res.Action == cases.ActWithdraw {
 			step.Outcome = cases.StepWithdrawn
 			resolution.Reason = cmp.Or(strings.TrimSpace(res.Note), "withdrawn by "+in.By)
@@ -872,14 +874,14 @@ func runHears(t kernel.Task, c cases.Case) bool {
 
 // resolvedSignal is the case_resolved of answer in, res as the run takes
 // it, on case c, carried by comment.
-func resolvedSignal(in ActInput, res cases.Resolution, c cases.Case, comment int64) TaskSignal {
-	return TaskSignal{Author: in.By, Comment: comment, Case: &CaseSignal{CaseID: c.ID, Rung: in.Rung, By: in.By, Res: res, Comment: comment, Again: asksAgain(c)}}
+func resolvedSignal(in ActInput, res cases.Resolution, c cases.Case, comment int64) activityio.TaskSignal {
+	return activityio.TaskSignal{Author: in.By, Comment: comment, Case: &activityio.CaseSignal{CaseID: c.ID, Rung: in.Rung, By: in.By, Res: res, Comment: comment, Again: asksAgain(c)}}
 }
 
 // signalRun signals card taskID's run. A failed signal is logged: the
 // answer stands in the store, and a case_resolved stays pending there for
 // the heal pass to send again; a delivered one ends its pending row.
-func (r *ladder) signalRun(ctx context.Context, taskID, name string, sig TaskSignal) {
+func (r *ladder) signalRun(ctx context.Context, taskID, name string, sig activityio.TaskSignal) {
 	if err := r.cfg.Workflows.Signal(ctx, taskID, name, sig); err != nil {
 		log.Printf("task %s: signal %s of %s's answer: %s", taskID, name, sig.Author, r.scrub(err.Error()))
 		return
@@ -955,7 +957,7 @@ func (r *ladder) confirmAudit(ctx context.Context, t kernel.Task, in ActInput, f
 	}
 	done := map[string]bool{}
 	for text := range seen {
-		done[FindingID(text)] = true
+		done[carddigest.FindingID(text)] = true
 	}
 	for _, id := range cases.ConfirmAuditFindings(in.Res.Args) {
 		if done[id] {
@@ -1345,7 +1347,7 @@ func (r *ladder) deployNow(ctx context.Context, t kernel.Task, in ActInput) ([]c
 // salvage: the card is closed, and the heal pass ends a run that outlives its
 // final card.
 func (r *ladder) salvage(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
-	id := SuccessorID(t.ID)
+	id := activityio.SuccessorID(t.ID)
 	if _, filed, err := r.store.Task(ctx, id); err != nil {
 		return nil, err
 	} else if !filed {
@@ -1367,11 +1369,11 @@ func (r *ladder) salvage(ctx context.Context, t kernel.Task, f cases.CaseFacts, 
 		for i, l := range lines {
 			lines[i] = r.scrub(l)
 		}
-		packed, _ := packCardLines(lines)
-		if _, err := r.Successor(ctx, SuccessorInput{TaskID: t.ID, Findings: packed, PR: t.PRNumber}); err != nil {
+		packed, _ := activityio.PackCardLines(lines)
+		if _, err := r.Successor(ctx, activityio.SuccessorInput{TaskID: t.ID, Findings: packed, PR: t.PRNumber}); err != nil {
 			return nil, fmt.Errorf("the successor of card %s was not filed and the run goes on: press again: %s", cases.ShownName(t), r.scrub(err.Error()))
 		}
-	} else if _, err := r.Successor(ctx, SuccessorInput{TaskID: t.ID, PR: t.PRNumber}); err != nil {
+	} else if _, err := r.Successor(ctx, activityio.SuccessorInput{TaskID: t.ID, PR: t.PRNumber}); err != nil {
 		return nil, fmt.Errorf("the successor of card %s could not be completed: press again: %s", cases.ShownName(t), r.scrub(err.Error()))
 	}
 	succ, _, err := r.store.Task(ctx, id)
@@ -1436,7 +1438,7 @@ func (r *ladder) closeCard(ctx context.Context, t kernel.Task, in ActInput, post
 		return r.closeEnded(ctx, t, in, posted)
 	}
 	if t.IssueNumber == 0 {
-		if err := r.cfg.Workflows.Signal(ctx, t.ID, stepnames.SignalIssueClosed, TaskSignal{Author: in.By}); err != nil {
+		if err := r.cfg.Workflows.Signal(ctx, t.ID, stepnames.SignalIssueClosed, activityio.TaskSignal{Author: in.By}); err != nil {
 			return cases.CaseAction{}, err
 		}
 		return cases.CaseAction{Action: cases.ActClose, Result: fmt.Sprintf("Card %s was told to close.", t.ID)}, nil
@@ -1584,7 +1586,7 @@ func (r *ladder) grantDraw(ctx context.Context, taskID string, rung int, by stri
 func refusedDraw(err error) error {
 	var refused *cases.DrawBoundError
 	if errors.As(err, &refused) {
-		return temporal.NewNonRetryableApplicationError(err.Error(), ErrDrawRefused, nil)
+		return temporal.NewNonRetryableApplicationError(err.Error(), activityio.ErrDrawRefused, nil)
 	}
 	return err
 }

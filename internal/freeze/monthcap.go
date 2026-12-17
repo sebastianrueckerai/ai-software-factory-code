@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -178,7 +179,7 @@ func (a *MonthAlarm) closeLifted(ctx context.Context, v policy.Version, m factor
 		case month == m.Month && limit > capEUR:
 			msg = fmt.Sprintf("The month cap is %s EUR in policy version %d, so the cap card closes.", textutil.EUR(limit), v.ID)
 		case month == m.Month && m.Reset != nil && !strings.HasSuffix(row.Fingerprint, resetMark(m.Reset)) && !factoryd.OuterGuardRefused(refusal, spent, capEUR):
-			msg = fmt.Sprintf("%s reset the month's count at %s, so the cap card closes.", m.Reset.Login, said.Say(m.Reset.At, factoryd.ResetLayout(m.Reset.At, now)))
+			msg = fmt.Sprintf("%s reset the month's count at %s, so the cap card closes.", m.Reset.Login, said.Say(m.Reset.At, carddigest.ResetLayout(m.Reset.At, now)))
 		case month == m.Month && factoryd.OuterGuardRefused(refusal, spent, capEUR):
 			at, err := a.Store.ModelAnsweredSince(ctx, "", t.CreatedAt)
 			if err != nil {
@@ -188,7 +189,7 @@ func (a *MonthAlarm) closeLifted(ctx context.Context, v policy.Version, m factor
 			if at.IsZero() {
 				continue
 			}
-			msg = fmt.Sprintf("LiteLLM's outer guard lets model calls through again: one answered at %s, so the cap card closes.", said.Say(at, factoryd.ResetLayout(at, now)))
+			msg = fmt.Sprintf("LiteLLM's outer guard lets model calls through again: one answered at %s, so the cap card closes.", said.Say(at, carddigest.ResetLayout(at, now)))
 		default:
 			continue
 		}

@@ -14,6 +14,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -70,7 +72,7 @@ type DigestSession struct {
 // plan's session filed. A line of a kind the digest does not read, or one
 // it cannot parse, is skipped; the asks and approvals there are the
 // events' too, and come from them.
-func (r *digest) timelineSteps(ctx context.Context, taskID string, tl []byte) ([]DigestStep, error) {
+func (r *digest) timelineSteps(ctx context.Context, taskID string, tl []byte) ([]carddigest.DigestStep, error) {
 	out, sessions := LineSteps(r.Scrub, tl)
 	for i, s := range sessions {
 		var next *DigestSession
@@ -89,8 +91,8 @@ func (r *digest) timelineSteps(ctx context.Context, taskID string, tl []byte) ([
 // LineSteps are the steps of timeline tl's lines other than its
 // sessions, in line order, and its sessions in the order its lines first
 // name them.
-func LineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*DigestSession) {
-	var out []DigestStep
+func LineSteps(scrub *redact.Scrubber, tl []byte) ([]carddigest.DigestStep, []*DigestSession) {
+	var out []carddigest.DigestStep
 	var sessions []*DigestSession
 	byID := map[string]*DigestSession{}
 	session := func(l timelineLine, line int) *DigestSession {
@@ -109,7 +111,7 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*DigestSessio
 		if json.Unmarshal(raw, &l) != nil {
 			continue
 		}
-		step := DigestStep{At: l.Time, Ref: DigestRef{Session: l.Session, Step: strconv.Itoa(i + 1)}, commit: l.Commit}
+		step := carddigest.DigestStep{At: l.Time, Ref: carddigest.DigestRef{Session: l.Session, Step: strconv.Itoa(i + 1)}, Commit: l.Commit}
 		switch l.Step {
 		case "session_start":
 			s := session(l, i+1)
@@ -141,7 +143,7 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*DigestSessio
 		case "handover":
 			step.Kind, step.Outcome = "handover", digestText(scrub, l.Handover)
 		case "checks":
-			step.Kind, step.Findings, step.texts = "checks", findingIDs(l.Findings), findingList(l.Findings)
+			step.Kind, step.Findings, step.Texts = "checks", findingIDs(l.Findings), findingList(l.Findings)
 			step.Outcome = withFindings(fmt.Sprintf("%s at %s", l.State, textutil.ShortSHA(l.Commit)), step.Findings)
 		case "gate_criteria":
 			if len(l.Proofs) == 0 && l.StartFailed == "" {
@@ -152,10 +154,10 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*DigestSessio
 			step.Kind, step.Actor = "judgement", policy.AliasOf(l.Model)
 			step.Outcome, step.CostEUR = cmp.Or(l.Verdict, "no verdict")+": "+digestText(scrub, l.Reason), l.Cost
 		case "proofs_at_main":
-			step.Kind, step.Actor, step.commit = "proofs", "runner", l.Head
+			step.Kind, step.Actor, step.Commit = "proofs", "runner", l.Head
 			step.Outcome = mainStepOutcome(scrub, l)
 		case "model_review":
-			step.Kind, step.Findings, step.state, step.texts = "review", findingIDs(l.Findings), l.Verdict, findingList(l.Findings)
+			step.Kind, step.Findings, step.State, step.Texts = "review", findingIDs(l.Findings), l.Verdict, findingList(l.Findings)
 			step.Outcome = withFindings(cmp.Or(l.Verdict, "no verdict"), step.Findings)
 		case "audit":
 			var found []gateresults.AuditFinding
@@ -168,7 +170,7 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*DigestSessio
 					atFile = append(atFile, items[k])
 				}
 			}
-			step.Kind, step.Findings, step.texts, step.atFile = "audit", textIDs(items), items, textIDs(atFile)
+			step.Kind, step.Findings, step.Texts, step.AtFile = "audit", textIDs(items), items, textIDs(atFile)
 			step.Outcome = cmp.Or(l.Verdict, "no verdict")
 			if len(step.Findings) > 0 {
 				step.Outcome = "findings " + strings.Join(step.Findings, " ")
@@ -189,38 +191,21 @@ type lineMark struct {
 	BackoffS float64   `json:"backoff_s"`
 }
 
-// ladderBackoffMax is the longest backoff the refusal ladder waits. A
-// provider_refused line whose backoff runs past it is the provider-limit
-// wait's, whose BackoffS names the seconds from the refusal to the reset
-// the provider set.
-const ladderBackoffMax = 30 * time.Minute
-
 // backoff is a provider_refused line's backoff.
 func (l lineMark) backoff() time.Duration { return time.Duration(l.BackoffS * float64(time.Second)) }
-
-// limitAhead reports whether a provider refusal at at, waiting backoff,
-// is the provider-limit wait's — its backoff outlasts the ladder's longest
-// — and its reset lies after now.
-func limitAhead(at time.Time, backoff time.Duration, now time.Time) bool {
-	return backoff > ladderBackoffMax && !at.IsZero() && now.Before(at.Add(backoff))
-}
-
-// freezeSpan is one provider-limit freeze of a card's life: from the
-// refusal that named a reset, to that reset.
-type freezeSpan struct{ since, until time.Time }
 
 // freezeSpans are the freezes timeline tl records, oldest first: every
 // provider_refused line whose backoff outlasts the ladder's longest
 // opens one, held to the reset its backoff names.
-func freezeSpans(tl []byte) []freezeSpan {
-	var out []freezeSpan
+func freezeSpans(tl []byte) []carddigest.FreezeSpan {
+	var out []carddigest.FreezeSpan
 	for _, raw := range bytes.Split(tl, []byte("\n")) {
 		var l lineMark
 		if json.Unmarshal(raw, &l) != nil || l.Step != StepProviderRefused || l.Time.IsZero() {
 			continue
 		}
-		if backoff := l.backoff(); backoff > ladderBackoffMax {
-			out = append(out, freezeSpan{since: l.Time, until: l.Time.Add(backoff)})
+		if backoff := l.backoff(); backoff > carddigest.LadderBackoffMax {
+			out = append(out, carddigest.FreezeSpan{Since: l.Time, Until: l.Time.Add(backoff)})
 		}
 	}
 	return out
@@ -244,7 +229,7 @@ func newestLine(tl []byte, step string) lineMark {
 // pushed, and its cost and calls from the task's audit rows between its
 // start and its end. A session with no end ran up to the next session's
 // start, next, or runs still when it is the last.
-func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *DigestSession) (DigestStep, error) {
+func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *DigestSession) (carddigest.DigestStep, error) {
 	end, outcome := s.End, strings.ReplaceAll(cmp.Or(s.Outcome, "ended"), "_", " ")
 	switch {
 	case !end.IsZero():
@@ -255,9 +240,9 @@ func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *Digest
 	}
 	w, err := r.store.SpendAndCallsBetween(ctx, taskID, s.Start, end)
 	if err != nil {
-		return DigestStep{}, err
+		return carddigest.DigestStep{}, err
 	}
-	if s.Outcome == string(OutcomePushed) && s.Commit != "" {
+	if s.Outcome == string(activityio.OutcomePushed) && s.Commit != "" {
 		outcome += " " + textutil.ShortSHA(s.Commit)
 	}
 	if s.cause != "" {
@@ -267,8 +252,8 @@ func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *Digest
 	if s.role != "" {
 		actor = s.role + " " + policy.AliasOf(s.Model)
 	}
-	return DigestStep{At: s.Start, Kind: "session", Actor: strings.TrimSpace(actor),
-		Outcome: outcome, CostEUR: w.EUR, Ref: DigestRef{Session: s.ID, Step: strconv.Itoa(s.line)}, state: s.Outcome, calls: w.Calls, notRun: notRunOf(s, w)}, nil
+	return carddigest.DigestStep{At: s.Start, Kind: "session", Actor: strings.TrimSpace(actor),
+		Outcome: outcome, CostEUR: w.EUR, Ref: carddigest.DigestRef{Session: s.ID, Step: strconv.Itoa(s.line)}, State: s.Outcome, Calls: w.Calls, NotRun: notRunOf(s, w)}, nil
 }
 
 // notRunCut is notRunOf's word for a session that ended before the
@@ -282,11 +267,11 @@ const notRunCut = "cut"
 // no end line.
 func notRunOf(s *DigestSession, w CallWindow) string {
 	switch {
-	case s.End.IsZero() || w.Answered > 0 || s.Outcome == string(OutcomePushed):
+	case s.End.IsZero() || w.Answered > 0 || s.Outcome == string(activityio.OutcomePushed):
 		return ""
 	case w.Refused != "":
 		return w.Refused
-	case s.Outcome == string(OutcomeNotStarted):
+	case s.Outcome == string(activityio.OutcomeNotStarted):
 		return s.Outcome
 	}
 	return notRunCut
@@ -310,7 +295,7 @@ func messageText(scrub *redact.Scrubber, text string) string {
 // and its decision, the record's when it has one. A record with no
 // decision is a cut conversation: its state stays empty for the flags,
 // and its outcome names the cut with the decision the line carries.
-func checkinStep(scrub *redact.Scrubber, step DigestStep, l timelineLine) DigestStep {
+func checkinStep(scrub *redact.Scrubber, step carddigest.DigestStep, l timelineLine) carddigest.DigestStep {
 	decision, moment := l.Decision, l.Moment
 	if l.Record != nil {
 		decision, moment, step.CostEUR = l.Record.Decision, cmp.Or(l.Record.Moment, moment), l.Record.CostEUR
@@ -318,7 +303,7 @@ func checkinStep(scrub *redact.Scrubber, step DigestStep, l timelineLine) Digest
 	}
 	byState := map[string][]string{}
 	for text, v := range l.Verdicts {
-		byState[v.State] = append(byState[v.State], FindingID(text))
+		byState[v.State] = append(byState[v.State], carddigest.FindingID(text))
 	}
 	var parts []string
 	for _, state := range []string{sessionfacts.CheckConfirmed, sessionfacts.CheckDropped, sessionfacts.CheckRemark} {
@@ -331,12 +316,12 @@ func checkinStep(scrub *redact.Scrubber, step DigestStep, l timelineLine) Digest
 	if decision == "" && l.Decision != "" {
 		shown = "cut, " + l.Decision
 	}
-	step.Kind, step.Actor, step.Findings, step.state = "checkin", moment, byState[sessionfacts.CheckConfirmed], decision
+	step.Kind, step.Actor, step.Findings, step.State = "checkin", moment, byState[sessionfacts.CheckConfirmed], decision
 	reason := l.Reason
 	if l.Record != nil {
 		reason = cmp.Or(l.Record.Reason, reason)
 	}
-	step.refused = strings.HasPrefix(reason, CheckinRefusedReason)
+	step.Refused = strings.HasPrefix(reason, CheckinRefusedReason)
 	step.Message = messageText(scrub, l.Guidance)
 	step.Outcome = strings.Join(append(parts, shown), ", ")
 	return step
@@ -347,15 +332,15 @@ func checkinStep(scrub *redact.Scrubber, step DigestStep, l timelineLine) Digest
 // test criteria met and unmet, each invariant's state, the findings' ids.
 // It stands at the gate's start, as the gate writes its verdict rows
 // before its line.
-func proofsStep(scrub *redact.Scrubber, step DigestStep, l timelineLine) DigestStep {
+func proofsStep(scrub *redact.Scrubber, step carddigest.DigestStep, l timelineLine) carddigest.DigestStep {
 	started, _ := time.Parse(time.RFC3339Nano, l.Started)
 	step.At = cmp.Or(started, l.Time)
-	step.Kind, step.Actor, step.Findings, step.texts = "proofs", "gate", findingIDs(l.Findings), findingList(l.Findings)
+	step.Kind, step.Actor, step.Findings, step.Texts = "proofs", "gate", findingIDs(l.Findings), findingList(l.Findings)
 	outcome := "the sandbox did not start: " + digestText(scrub, l.StartFailed)
 	if l.StartFailed == "" {
 		var proofs []gateresults.GateProof
 		_ = json.Unmarshal(l.Proofs, &proofs)
-		step.gate = proofs
+		step.Gate = proofs
 		if slices.ContainsFunc(proofs, func(p gateresults.GateProof) bool { return p.State != "" }) {
 			outcome = strings.Join(gateParts(proofs), ", ")
 		} else {
@@ -489,7 +474,7 @@ func findingList(raw json.RawMessage) []string {
 func textIDs(texts []string) []string {
 	var out []string
 	for _, t := range texts {
-		out = append(out, FindingID(t))
+		out = append(out, carddigest.FindingID(t))
 	}
 	slices.Sort(out)
 	return slices.Compact(out)

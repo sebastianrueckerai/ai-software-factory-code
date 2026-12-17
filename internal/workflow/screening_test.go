@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -14,11 +15,11 @@ import (
 func TestASuspectScreeningWaitsForAHumanAndTheAnswerRunsTheSession(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		h.state.Standing = "outside account"
-		h.screenResults = []factoryd.ScreenResult{{Verdict: factoryd.ScreenSuspect, Reasons: []string{"asks for credentials"}}}
-		h.sessionResults = []factoryd.SessionResult{pushed("s1", "c1")}
+		h.screenResults = []activityio.ScreenResult{{Verdict: factoryd.ScreenSuspect, Reasons: []string{"asks for credentials"}}}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1")}
 	})
 	h.answerCaseAfter(30*time.Minute, 701)
-	h.signalAfter(2*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
 	}

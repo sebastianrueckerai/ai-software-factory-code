@@ -4,9 +4,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 var (
@@ -15,7 +15,7 @@ var (
 	bumpPy   = upkeep.Move{Group: "python", From: "3.14.0", To: "3.14.1"}
 	bumpRust = upkeep.Move{Group: "rust", From: "1.92.0", To: "1.93.0"}
 	bumpLint = upkeep.Move{Group: "golangci-lint", From: "v2.6.0", To: "v2.7.0"}
-	bumpRed  = []factoryd.FailedCheck{{Name: "pr / test (pull_request)", Tail: "--- FAIL: TestX"}}
+	bumpRed  = []activityio.FailedCheck{{Name: "pr / test (pull_request)", Tail: "--- FAIL: TestX"}}
 )
 
 // A report with a group by each end of the run's note: the note, the
@@ -34,10 +34,10 @@ func TestTheBumpReportEndsTheRunOnceWithItsNoteAndDrops(t *testing.T) {
 			{Move: bumpNodeMove, Issue: 74, PR: 2403, End: "no decision", Card: upkeep.BumpCard{Status: "closed", Closed: true}},
 			{Move: bumpPG, Issue: 75, PR: 2404, End: "ended", Card: upkeep.BumpCard{Status: "closed"}},
 			{Move: bumpPy, End: "nothing", Why: "on main m2 no pin moved"},
-			{Move: bumpLint, Issue: 76, PR: 2405, End: "main red", Card: upkeep.BumpCard{Status: "closed", Red: true, Checks: []factoryd.FailedCheck{{Name: "lint", OnMain: true}}}},
+			{Move: bumpLint, Issue: 76, PR: 2405, End: "main red", Card: upkeep.BumpCard{Status: "closed", Red: true, Checks: []activityio.FailedCheck{{Name: "lint", OnMain: true}}}},
 			{Move: bumpRust, End: "not tried", Why: "main is red, so the run tried no further unit"},
 		}}
-	in := factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump"}
+	in := activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump"}
 	for range 2 {
 		if err := b.runner.BumpReport(t.Context(), in, rep); err != nil {
 			t.Fatal(err)

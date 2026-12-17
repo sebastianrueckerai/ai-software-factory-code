@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -589,7 +590,7 @@ func (c *Console) answersOf(ctx context.Context, v *boardView, k card, ask strin
 	return out
 }
 
-// answerOf is answer a by key of card k on facts f as its button shows it: its
+// activityio.AnswerOf is answer a by key of card k on facts f as its button shows it: its
 // label, its effect line in the factory's words with the moments said of
 // its face in the reader's zone, and the fields its press
 // opens with their defaults, named as its press posts them and with ids
@@ -626,7 +627,7 @@ func (c *Console) answerOf(ctx context.Context, v *boardView, k card, scope, key
 		fund.ID, fund.Get, fund.Params = id+"-then", "/tasks/"+f.Card.ID+"/fund?field="+url.QueryEscape(name("eur")), name("eur")
 		view.Fund = &fund
 	}
-	bound := factoryd.MaxAnswer
+	bound := activityio.MaxAnswer
 	if a.Action == cases.ActReplan {
 		bound = factoryd.MaxReplanComment
 	}

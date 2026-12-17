@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -205,16 +206,16 @@ func shortenEvidence(s string) string {
 // gateResult is what the gate read for one run, by its id.
 type gateResult struct {
 	outcome   proofOutcome
-	output    string            // the check's output as the worker sent it; an opening keeps its tail
-	ran       bool              // check test started for it: a blind proof it never started had no try
-	absent    bool              // an opened proof whose path holds no file at the head: no run
-	changed   bool              // an opened proof whose file at the head is not its code
-	artifacts map[string][]byte // the run's files under CHECK_ARTIFACTS
-	dropped   []string          // the artifacts its line had no room for
-	checks    ChecksResult      // an invariant's: the required checks of checked
-	checked   string            // the head whose checks were read
-	suite     string            // the directory the run used when its test moved from the criterion's
-	declared  []string          // the directories that declare the test, two or more, when the criterion's does not
+	output    string                  // the check's output as the worker sent it; an opening keeps its tail
+	ran       bool                    // check test started for it: a blind proof it never started had no try
+	absent    bool                    // an opened proof whose path holds no file at the head: no run
+	changed   bool                    // an opened proof whose file at the head is not its code
+	artifacts map[string][]byte       // the run's files under CHECK_ARTIFACTS
+	dropped   []string                // the artifacts its line had no room for
+	checks    activityio.ChecksResult // an invariant's: the required checks of checked
+	checked   string                  // the head whose checks were read
+	suite     string                  // the directory the run used when its test moved from the criterion's
+	declared  []string                // the directories that declare the test, two or more, when the criterion's does not
 }
 
 // openedProof is a proof this run opens.
@@ -287,9 +288,9 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 		case c.checks:
 			at := res.checked[:min(8, len(res.checked))]
 			switch res.checks.State {
-			case ChecksSuccess:
+			case activityio.ChecksSuccess:
 				g.Outcome, g.Met, g.Line = gateresults.ProofPassed, true, c.label()+": the required checks passed on "+at
-			case ChecksPending:
+			case activityio.ChecksPending:
 				line := c.label() + ": the required checks are still running on " + at
 				rep.card, rep.lines, rep.unreached, rep.pending = append(rep.card, line), append(rep.lines, line), append(rep.unreached, c.id), true
 				continue

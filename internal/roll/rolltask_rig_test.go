@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const (
@@ -165,7 +166,7 @@ func (w *rtWorkflows) Start(_ context.Context, id string) error {
 	return nil
 }
 
-func (w *rtWorkflows) Signal(_ context.Context, id, name string, sig factoryd.TaskSignal) error {
+func (w *rtWorkflows) Signal(_ context.Context, id, name string, sig activityio.TaskSignal) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.signals = append(w.signals, fmt.Sprintf("%s %s %s", id, name, sig.Body))

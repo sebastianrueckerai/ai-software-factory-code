@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -29,7 +30,7 @@ func TestWaitBehindAnotherCardInTheMergeQueueRaisesNoFlag(t *testing.T) {
 	if len(d.Flags) != 0 {
 		t.Fatalf("Flags = %v, want none for a card that waits behind #1949", d.Flags)
 	}
-	if got, want := d.Head.MergeQueue, (&factoryd.QueuePlace{Ahead: 1, HeadTask: "t1949", HeadIssue: 1949}); got == nil || *got != *want {
+	if got, want := d.Head.MergeQueue, (&activityio.QueuePlace{Ahead: 1, HeadTask: "t1949", HeadIssue: 1949}); got == nil || *got != *want {
 		t.Fatalf("MergeQueue = %+v, want %+v", got, want)
 	}
 	if line, _, _ := strings.Cut(d.Render(), "\n"); !strings.HasSuffix(line, "in-review, merge-queue · waits to merge behind #1949") {
@@ -45,15 +46,15 @@ func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 		change func(*kernel.Task)
 		seed   func(g *digestWorld)
 		at     int
-		flags  []factoryd.DigestFlag
+		flags  []carddigest.DigestFlag
 	}{
 		{"running", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-		}, 51, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:20"}}},
+		}, 51, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:20"}}},
 		{"in review", func(c *kernel.Task) { c.Status, c.Gate = "in-review", gateresults.GateReview }, func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
 			g.event(30, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "in-review", "gate": gateresults.GateReview})
-		}, 6*60 + 31, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:30"}}},
+		}, 6*60 + 31, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:30"}}},
 		{"parked", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			g.proofHeld("on hold: after the split", g.at(60))
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})

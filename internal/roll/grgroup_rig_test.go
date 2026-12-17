@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -39,14 +40,14 @@ func (w *grWorkflows) Start(_ context.Context, id string) error {
 	return nil
 }
 
-func (w *grWorkflows) Signal(_ context.Context, id, name string, _ factoryd.TaskSignal) error {
+func (w *grWorkflows) Signal(_ context.Context, id, name string, _ activityio.TaskSignal) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.signals = append(w.signals, id+" "+name)
 	return nil
 }
 
-func (w *grWorkflows) Reopen(_ context.Context, id, signal string, _ factoryd.TaskSignal) error {
+func (w *grWorkflows) Reopen(_ context.Context, id, signal string, _ activityio.TaskSignal) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.reopens = append(w.reopens, id+" "+signal)

@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -166,7 +167,7 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 		return why
 	case prev == nil:
 		return "the card's first session"
-	case prev.Outcome == string(factoryd.OutcomePushed):
+	case prev.Outcome == string(activityio.OutcomePushed):
 		return "the previous session's push went back to the agent"
 	}
 	return "the previous session ended without a push"

@@ -3,8 +3,6 @@ package factoryd
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -18,139 +16,19 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// CardDigest is a card's whole life read from every row it is written in
-// (the task row, its events, its timeline, the gateway's audit rows, its
-// cases and its criteria): where it stands, its steps in time order, and
-// the patterns the steps show. It is built on demand only, never on a
-// board render.
-type CardDigest struct {
-	Head  DigestHead
-	Steps []DigestStep // pre-fold, N is 1-based
-	Flags []DigestFlag
-	// LastStepAt is the time of the timeline's newest line, zero for a
-	// card with none.
-	LastStepAt time.Time
-	// Waits are the bounds of the card's project.
-	Waits policy.Waits
-	// LastStep is the step of the timeline's newest line, caseSteps are
-	// the steps of the card's live cases, and at is when the digest was
-	// built, the time its waits are aged to. A running card's lastCallAt
-	// is its newest model call's time, and its retryDue the time the
-	// newest provider_refused line's backoff ends. refusedAt and
-	// refusedBackoff are that line's time and backoff, and freezes the
-	// card's provider-limit freezes (freezeSpans). cases are the card's
-	// cases, issueCloses whether Finish closes the issue of the card's end
-	// (finishClosesIssue), and issueClosed whether its events hold its
-	// issue's close, which the webhook records on an ended card. passedBy
-	// is the card the queue started ahead of it (cardRows.passedBy).
-	LastStep       string
-	caseSteps      []cases.CaseStep
-	at             time.Time
-	lastCallAt     time.Time
-	retryDue       time.Time
-	refusedAt      time.Time
-	refusedBackoff time.Duration
-	freezes        []freezeSpan
-	cases          []cases.Case
-	issueCloses    bool
-	issueClosed    bool
-	passedBy       int64
-	judged         map[string]gateresults.PlanProof // a plan's proofs judged cannot_pass, by id
-}
-
-// DigestHead is where the card stands: its issue, its plan's issue and
-// name, a plan task's proofs (its rows stored or opened, and what its
-// prover owes), its money, whether it holds a work slot, and its status
-// and gate since Since, the gate's start. StatusSince is the newest
-// task_status event's time, else the filing's. QueueReason and
-// QueueSince are the task row's: why admit last refused the queued
-// card, and since when.
-type DigestHead struct {
-	Issue, Plan                   int
-	PlanName                      string
-	ProofsStored, ProofsWanted    int
-	BudgetEUR, SpentEUR, HoldsEUR float64
-	SlotHeld                      bool
-	Status, Gate                  string
-	Since, StatusSince            time.Time
-	QueueReason                   string
-	QueueSince                    *time.Time
-	Blind, Criteria               int
-	// MergeQueue is the card's place in its project's merge queue, nil
-	// when it holds no queue row.
-	MergeQueue *QueuePlace
-	// Hold is the line of a human's hold on the card (HoldView), "" when
-	// none holds it: the wait is the human's, no owned one.
-	Hold string
-}
-
-// DigestStep is one step of the card's life. Actor is who acted; for a
-// session it is the attempt, or its role, and the model, for a check-in
-// its moment.
-// A session's Outcome leaves out its cost and calls, which Render adds.
-// Findings are the ids (findingID) of the findings a review, checks or an
-// audit raised, or a check-in confirmed. Count is how many identical steps
-// in a row the step stands for: 1 before Folded.
-type DigestStep struct {
-	N                    int
-	At                   time.Time
-	Offset               time.Duration
-	Kind, Actor, Outcome string
-	CostEUR              float64
-	Findings             []string
-	// Message is the text a supervisor sent the session, scrubbed and cut
-	Message string
-	Ref     DigestRef
-	Count   int
-	// state is the word the flags read: a session's outcome, "" while it
-	// runs; a review's verdict; a check-in's decision, "" when it was cut;
-	// a proofs store's flagged ids, space-joined
-	state string
-	// calls are a session's model calls, by the audit rows
-	calls int
-	// notRun is why an ended session's agent never ran (notRunOf), ""
-	// when it ran or still runs
-	notRun string
-	// commit is the head a checks, proofs, review or audit line judged
-	commit string
-	// gate is a gate run's entries
-	gate []gateresults.GateProof
-	// texts are the finding texts of a checks, proofs, review or audit line,
-	// in the order the gate raised them
-	texts []string
-	// atFile are the ids of an audit line's findings at a file, the ones a
-	// confirmation covers
-	atFile []string
-	// refused marks a check-in whose every call was refused, which ended
-	// as a handover with no note
-	refused bool
-}
-
-// DigestRef names the rows a step was read from, whichever apply: its
-// session, its issue comment, its case, its event and its timeline line
-// (1-based).
-type DigestRef struct{ Session, Comment, Case, Event, Step string }
-
-// DigestFlag is a pattern the digest found in the card's life, by name,
-// with what it points at.
-type DigestFlag struct{ Name, Detail string }
-
-// CardDigestEvents bounds the event rows a digest reads, far above what
-// one card's life writes.
-const CardDigestEvents = 5000
-
 // CardDigest builds task taskID's digest; ErrNotFound when there is no
 // such task. A card with no timeline object digests from its rows alone.
-func (r *digest) CardDigest(ctx context.Context, taskID string) (CardDigest, error) {
+func (r *digest) CardDigest(ctx context.Context, taskID string) (carddigest.CardDigest, error) {
 	rows, err := r.readCard(ctx, taskID)
 	if err != nil {
-		return CardDigest{}, err
+		return carddigest.CardDigest{}, err
 	}
 	return r.cardDigest(ctx, rows)
 }
@@ -203,7 +81,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return cardRows{}, fmt.Errorf("task %s: %w", taskID, kernel.ErrNotFound)
 	}
 	rows := cardRows{task: t}
-	if rows.events, err = r.store.TaskEvents(ctx, taskID, CardDigestEvents); err != nil {
+	if rows.events, err = r.store.TaskEvents(ctx, taskID, carddigest.CardDigestEvents); err != nil {
 		return cardRows{}, err
 	}
 	if slotWaiter(t) {
@@ -294,11 +172,11 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 }
 
 // cardDigest builds the digest of the card rows hold.
-func (r *digest) cardDigest(ctx context.Context, rows cardRows) (CardDigest, error) {
+func (r *digest) cardDigest(ctx context.Context, rows cardRows) (carddigest.CardDigest, error) {
 	t := rows.task
 	head, err := r.digestHead(ctx, t, rows.events)
 	if err != nil {
-		return CardDigest{}, err
+		return carddigest.CardDigest{}, err
 	}
 	head.ProofsStored, head.ProofsWanted = rows.proofsStored, rows.proofsWanted
 	head.Criteria = len(rows.criteria)
@@ -311,36 +189,36 @@ func (r *digest) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 	}
 	lines, err := r.timelineSteps(ctx, t.ID, rows.timeline)
 	if err != nil {
-		return CardDigest{}, err
+		return carddigest.CardDigest{}, err
 	}
 	budget := t.BudgetEUR
 	if !copiesBudget(t, rows.events) {
 		if budget, err = r.expectedBudget(ctx, t, rows.events); err != nil {
-			return CardDigest{}, err
+			return carddigest.CardDigest{}, err
 		}
 	}
-	steps := slices.Concat([]DigestStep{filedStep(t, rows.deps)}, eventSteps(r.Scrub, t, rows.events, rows.cases, rows.deps), lines, criteriaSteps(rows.verdicts),
+	steps := slices.Concat([]carddigest.DigestStep{filedStep(t, rows.deps)}, eventSteps(r.Scrub, t, rows.events, rows.cases, rows.deps), lines, criteriaSteps(rows.verdicts),
 		helperSteps(r.Scrub, rows.helpers))
-	slices.SortStableFunc(steps, func(a, b DigestStep) int { return a.At.Compare(b.At) })
+	slices.SortStableFunc(steps, func(a, b carddigest.DigestStep) int { return a.At.Compare(b.At) })
 	for i := range steps {
 		steps[i].N, steps[i].Offset, steps[i].Count = i+1, steps[i].At.Sub(steps[0].At), 1
 	}
-	d := CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), caseSteps: rows.caseSteps, at: time.Now(), cases: rows.cases, passedBy: rows.passedBy,
-		issueCloses: finishClosesIssue(t, t.Status, mergedBefore(rows.events)),
-		issueClosed: slices.ContainsFunc(rows.events, func(e kernel.Event) bool { return e.Kind == kernel.EventIssueClosed }), judged: rows.judged}
+	d := carddigest.CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), CaseSteps: rows.caseSteps, At: time.Now(), Cases: rows.cases, PassedBy: rows.passedBy,
+		IssueCloses: finishClosesIssue(t, t.Status, mergedBefore(rows.events)),
+		IssueClosed: slices.ContainsFunc(rows.events, func(e kernel.Event) bool { return e.Kind == kernel.EventIssueClosed }), Judged: rows.judged}
 	newest := newestLine(rows.timeline, "")
 	d.LastStep, d.LastStepAt = newest.Step, newest.Time
 	if t.Status == "running" {
-		if d.lastCallAt, err = r.store.NewestCallAt(ctx, t.ID); err != nil {
-			return CardDigest{}, err
+		if d.LastCallAt, err = r.store.NewestCallAt(ctx, t.ID); err != nil {
+			return carddigest.CardDigest{}, err
 		}
 		if refused := newestLine(rows.timeline, StepProviderRefused); !refused.Time.IsZero() {
-			d.refusedAt = refused.Time
-			d.refusedBackoff = refused.backoff()
-			d.retryDue = refused.Time.Add(d.refusedBackoff)
+			d.RefusedAt = refused.Time
+			d.RefusedBackoff = refused.backoff()
+			d.RetryDue = refused.Time.Add(d.RefusedBackoff)
 		}
 	}
-	d.freezes = freezeSpans(rows.timeline)
+	d.Freezes = freezeSpans(rows.timeline)
 	// a promise a human judges is asked on the merge's own pages
 	d.Flags = digestFlags(r.Scrub, d, rows, budget, rows.runnable)
 	return d, nil
@@ -348,8 +226,8 @@ func (r *digest) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 
 // digestHead is card t's head. Its events, oldest first, give its
 // status's since.
-func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.Event) (DigestHead, error) {
-	h := DigestHead{Issue: int(t.IssueNumber), BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR, SlotHeld: HoldsSlot(t),
+func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.Event) (carddigest.DigestHead, error) {
+	h := carddigest.DigestHead{Issue: int(t.IssueNumber), BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR, SlotHeld: HoldsSlot(t),
 		Status: t.Status, Gate: t.Gate, StatusSince: t.CreatedAt, QueueReason: t.QueueReason, QueueSince: t.QueueSince}
 	if t.GateSince != nil {
 		h.Since = *t.GateSince
@@ -357,7 +235,7 @@ func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.
 	if t.Held() {
 		v, err := holdView(ctx, r.store, t)
 		if err != nil {
-			return DigestHead{}, err
+			return carddigest.DigestHead{}, err
 		}
 		h.Hold = v.Line
 	}
@@ -372,7 +250,7 @@ func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.
 	if t.Parent != "" {
 		p, ok, err := r.store.Task(ctx, t.Parent)
 		if err != nil {
-			return DigestHead{}, err
+			return carddigest.DigestHead{}, err
 		}
 		if ok && p.Track == policy.TrackPlan {
 			h.Plan, h.PlanName = int(p.IssueNumber), p.PlanName
@@ -380,12 +258,12 @@ func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.
 	}
 	own, _, err := r.store.Free(ctx, policy.HoldRequest{TaskID: t.ID, ProjectEUR: math.Inf(1)}, time.Now())
 	if err != nil {
-		return DigestHead{}, err
+		return carddigest.DigestHead{}, err
 	}
 	h.HoldsEUR = own.Held
 	places, err := r.store.MergeQueuePlaces(ctx)
 	if err != nil {
-		return DigestHead{}, err
+		return carddigest.DigestHead{}, err
 	}
 	if p, ok := places[t.ID]; ok {
 		h.MergeQueue = &p
@@ -409,7 +287,7 @@ func HoldsSlot(t kernel.Task) bool {
 
 // filedStep is the card's filing: by its source, against its plan
 // revision, on its dependencies with their statuses.
-func filedStep(t kernel.Task, deps []plans.Dependency) DigestStep {
+func filedStep(t kernel.Task, deps []plans.Dependency) carddigest.DigestStep {
 	var parts []string
 	if t.PlanRevision > 0 {
 		parts = append(parts, fmt.Sprintf("revision %d", t.PlanRevision))
@@ -425,13 +303,13 @@ func filedStep(t kernel.Task, deps []plans.Dependency) DigestStep {
 	if t.Source == kernel.SourcePlan {
 		by = "planner"
 	}
-	return DigestStep{At: t.CreatedAt, Kind: "filed", Actor: by, Outcome: cmp.Or(strings.Join(parts, ", "), "direct card")}
+	return carddigest.DigestStep{At: t.CreatedAt, Kind: "filed", Actor: by, Outcome: cmp.Or(strings.Join(parts, ", "), "direct card")}
 }
 
 // eventSteps are the steps the card's events, oldest first, record. A
 // status move to waiting-human is the ask's, and a final one the
 // task_ended row's when the card has one.
-func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ofCard []cases.Case, deps []plans.Dependency) []DigestStep {
+func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ofCard []cases.Case, deps []plans.Dependency) []carddigest.DigestStep {
 	ended := slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventTaskEnded })
 	issueOf := func(id string) string {
 		if i := slices.IndexFunc(deps, func(d plans.Dependency) bool { return d.TaskID == id }); i >= 0 {
@@ -439,13 +317,13 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, of
 		}
 		return id
 	}
-	var out []DigestStep
+	var out []carddigest.DigestStep
 	status := ""
 	for _, e := range events {
 		word := func(k string) string { s, _ := e.Detail[k].(string); return s }
 		number := func(k string) int { n, _ := sessionfacts.ToInt(e.Detail[k]); return n }
 		amount, _ := e.Detail["amount_eur"].(float64)
-		s := DigestStep{At: e.At, Actor: eventActor(e), Ref: DigestRef{Event: strconv.FormatInt(e.ID, 10)}}
+		s := carddigest.DigestStep{At: e.At, Actor: eventActor(e), Ref: carddigest.DigestRef{Event: strconv.FormatInt(e.ID, 10)}}
 		comment := number("comment")
 		if comment > 0 {
 			s.Ref.Comment = strconv.Itoa(comment)
@@ -547,7 +425,7 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, of
 			case kernel.Final(to):
 				s.Kind, s.Outcome = "ended", to
 			default:
-				s.Kind, s.Outcome = "status", statusText(to, word("gate"))
+				s.Kind, s.Outcome = "status", carddigest.StatusText(to, word("gate"))
 			}
 		default:
 			continue
@@ -560,17 +438,17 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, of
 // helperSteps are the card's helper tasks as steps of its life: each when
 // it was filed, by its source, with where it stands and what it spent, a
 // finished one with its result.
-func helperSteps(scrub *redact.Scrubber, helpers []kernel.Task) []DigestStep {
-	var out []DigestStep
+func helperSteps(scrub *redact.Scrubber, helpers []kernel.Task) []carddigest.DigestStep {
+	var out []carddigest.DigestStep
 	for _, h := range helpers {
-		outcome := statusText(h.Status, h.Gate)
+		outcome := carddigest.StatusText(h.Status, h.Gate)
 		if h.SpentEUR > 0 {
 			outcome += fmt.Sprintf(", %s EUR", textutil.EUR(h.SpentEUR))
 		}
 		if result := helperResult(h); kernel.Final(h.Status) && result != "" {
 			outcome += ": " + result
 		}
-		out = append(out, DigestStep{At: h.CreatedAt, Kind: h.Source, Outcome: digestText(scrub, outcome)})
+		out = append(out, carddigest.DigestStep{At: h.CreatedAt, Kind: h.Source, Outcome: digestText(scrub, outcome)})
 	}
 	return out
 }
@@ -592,7 +470,7 @@ func helperResult(h kernel.Task) string {
 
 // openedStep is a proof_opened event's step: the criterion that opened,
 // why, at the head the gate judged, its failure on one line.
-func openedStep(s DigestStep, e kernel.Event) DigestStep {
+func openedStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
 	word := func(k string) string { v, _ := e.Detail[k].(string); return v }
 	outcome := word("outcome")
 	if outcome == gateresults.ProofFailed {
@@ -664,7 +542,7 @@ func readProofsEvent(e kernel.Event) (d proofsEvent, ok bool) {
 // filing's results at main and its refusals, by the prover; the store's
 // count and its flags, by factoryd, the flagged ids its state; a detail
 // that does not decode says so.
-func proofsEventStep(s DigestStep, e kernel.Event) DigestStep {
+func proofsEventStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
 	d, ok := readProofsEvent(e)
 	s.Kind = "proofs"
 	switch {
@@ -705,7 +583,7 @@ func proofsEventStep(s DigestStep, e kernel.Event) DigestStep {
 	for _, f := range slices.Sorted(maps.Keys(flags)) {
 		counted(flags[f], "flagged "+f)
 	}
-	s.Actor, s.Outcome, s.state = kernel.FactoryDecider, strings.Join(parts, ", "), strings.Join(ids, " ")
+	s.Actor, s.Outcome, s.State = kernel.FactoryDecider, strings.Join(parts, ", "), strings.Join(ids, " ")
 	return s
 }
 
@@ -762,19 +640,19 @@ func askCaseIndex(t kernel.Task, e kernel.Event, ofCard []cases.Case) int {
 
 // criteriaSteps are the card's criteria verdicts, one step per write of a
 // source: who decided, and each criterion's verdict.
-func criteriaSteps(rows []gateresults.CriterionVerdict) []DigestStep {
+func criteriaSteps(rows []gateresults.CriterionVerdict) []carddigest.DigestStep {
 	type write struct {
 		source string
 		at     int64
 	}
-	var out []DigestStep
+	var out []carddigest.DigestStep
 	at := map[write]int{}
 	for _, v := range rows {
 		w := write{v.Source, v.CreatedAt.UnixNano()}
 		i, ok := at[w]
 		if !ok {
 			i, at[w] = len(out), len(out)
-			out = append(out, DigestStep{At: v.CreatedAt, Kind: "criteria", Actor: criteriaActor(v)})
+			out = append(out, carddigest.DigestStep{At: v.CreatedAt, Kind: "criteria", Actor: criteriaActor(v)})
 		} else {
 			out[i].Outcome += ", "
 		}
@@ -799,11 +677,3 @@ func criteriaActor(v gateresults.CriterionVerdict) string {
 // digestText is the first line of s, scrubbed by scrub and then cut to fit
 // a digest line, so a cut never leaves part of a credential.
 func digestText(scrub *redact.Scrubber, s string) string { return cases.FirstLineCut(scrub.String(s)) }
-
-// FindingID names a finding by its words alone: the first 12 hex of the
-// sha256 of its text lowercased, runs of white space one space, trimmed.
-// A review's finding and a check-in's verdict on it get the same id.
-func FindingID(text string) string {
-	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(strings.ToLower(text)), " ")))
-	return hex.EncodeToString(sum[:])[:12]
-}

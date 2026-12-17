@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -223,7 +224,7 @@ func (w *PlatformCard) withoutColdStarts(ctx context.Context, deaths []kube.PodD
 	from := w.Now()
 	for _, d := range deaths {
 		if explained(d) {
-			from = earliest(from, began(d.Record))
+			from = activityio.Earliest(from, began(d.Record))
 		}
 	}
 	nodes, err := w.Kube.Nodes(ctx)

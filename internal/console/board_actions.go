@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -22,7 +23,7 @@ import (
 // answerRequest answers approval request q's case with res through Act: a
 // board action with its work, any other as Act runs it.
 func (c *Console) answerRequest(ctx context.Context, a actor, q kernel.ApprovalRequest, res cases.Resolution) (string, error) {
-	if len(res.Note) > factoryd.MaxAnswer {
+	if len(res.Note) > activityio.MaxAnswer {
 		return "", answerFits(res.Note)
 	}
 	t, _, err := c.cfg.Tasks.Task(ctx, q.TaskID)

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 func rawOf(t *testing.T, v any) string {
@@ -36,7 +36,7 @@ func TestASessionsSandboxCarriesItsProjectsCacheAlone(t *testing.T) {
 	w := newWorld(t)
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
-	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
+	if _, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
 		envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "README.md"}})+"\n"+doneLine()); err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}

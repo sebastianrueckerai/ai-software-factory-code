@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -52,7 +53,7 @@ func (r *digest) CardStep(ctx context.Context, taskID string, n int, cardRead st
 	}
 	s := d.Steps[n-1]
 	var b strings.Builder
-	fmt.Fprintf(&b, "#%d step %d of %d at %s\n%s", d.Head.Issue, n, len(d.Steps), s.At.UTC().Format("2006-01-02 15:04:05 UTC"), digestLine(s))
+	fmt.Fprintf(&b, "#%d step %d of %d at %s\n%s", d.Head.Issue, n, len(d.Steps), s.At.UTC().Format("2006-01-02 15:04:05 UTC"), carddigest.DigestLine(s))
 	lines := bytes.Split(rows.timeline, []byte("\n"))
 	line, _ := strconv.Atoi(s.Ref.Step)
 	switch {
@@ -97,7 +98,7 @@ func (r *digest) CardStep(ctx context.Context, taskID string, n int, cardRead st
 
 // filedDetail is the card's filing: by whom, its track, rung and
 // budget, its plan, its dependencies and its objective.
-func filedDetail(b *strings.Builder, by string, t kernel.Task, h DigestHead, deps []plans.Dependency) {
+func filedDetail(b *strings.Builder, by string, t kernel.Task, h carddigest.DigestHead, deps []plans.Dependency) {
 	parts := []string{"filed by " + by}
 	for _, f := range [][2]string{{"track", t.Track}, {"rung", t.Rung}} {
 		if f[1] != "" {
@@ -146,7 +147,7 @@ func sessionDetail(b *strings.Builder, id string, lines [][]byte, start time.Tim
 			continue
 		}
 		at, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(m["time"]))
-		text := fmt.Sprintf(" %-6s  line %d  %v", OffsetText(at.Sub(start)), i+1, m["step"])
+		text := fmt.Sprintf(" %-6s  line %d  %v", carddigest.OffsetText(at.Sub(start)), i+1, m["step"])
 		var fields []string
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if k != "step" && k != "time" && k != "session" {
@@ -169,7 +170,7 @@ func sessionDetail(b *strings.Builder, id string, lines [][]byte, start time.Tim
 
 // askDetail is the ask's five parts, the answer that came before the next
 // ask, and its case with the case's steps.
-func (r *digest) askDetail(ctx context.Context, b *strings.Builder, s DigestStep, rows cardRows) error {
+func (r *digest) askDetail(ctx context.Context, b *strings.Builder, s carddigest.DigestStep, rows cardRows) error {
 	i := eventIndex(rows.events, s.Ref.Event)
 	if i < 0 {
 		return nil
@@ -283,10 +284,10 @@ func checkinDetail(b *strings.Builder, raw []byte) {
 		}
 		b.WriteString("reason: " + reason + "\n")
 	}
-	texts := slices.SortedFunc(maps.Keys(l.Verdicts), func(a, c string) int { return strings.Compare(FindingID(a), FindingID(c)) })
+	texts := slices.SortedFunc(maps.Keys(l.Verdicts), func(a, c string) int { return strings.Compare(carddigest.FindingID(a), carddigest.FindingID(c)) })
 	for _, text := range texts {
 		v := l.Verdicts[text]
-		fmt.Fprintf(b, "- %s %s: %s\n", FindingID(text), v.State, text)
+		fmt.Fprintf(b, "- %s %s: %s\n", carddigest.FindingID(text), v.State, text)
 		if v.Why != "" {
 			b.WriteString("  why: " + v.Why + "\n")
 		}
@@ -333,7 +334,7 @@ func proofsDetail(b *strings.Builder, raw []byte) {
 	}
 	for _, f := range l.Findings {
 		if !slices.ContainsFunc(l.Proofs, func(p gateresults.GateProof) bool { return p.Line == f }) {
-			fmt.Fprintf(b, "- %s %s\n", FindingID(f), f)
+			fmt.Fprintf(b, "- %s %s\n", carddigest.FindingID(f), f)
 		}
 	}
 	if l.StartFailed != "" {
@@ -438,7 +439,7 @@ func proofsEventDetail(b *strings.Builder, e kernel.Event) {
 
 // criteriaDetail is the criteria verdicts of step s's write: each
 // criterion's verdict, evidence and fix.
-func criteriaDetail(b *strings.Builder, s DigestStep, verdicts []gateresults.CriterionVerdict) {
+func criteriaDetail(b *strings.Builder, s carddigest.DigestStep, verdicts []gateresults.CriterionVerdict) {
 	for _, v := range verdicts {
 		if !v.CreatedAt.Equal(s.At) || criteriaActor(v) != s.Actor {
 			continue
@@ -468,13 +469,13 @@ func writeFields(b *strings.Builder, m map[string]any) {
 		b.WriteString("findings:\n")
 		for _, f := range items {
 			text, ok := f.(string)
-			id, shown := FindingID(text), text
+			id, shown := carddigest.FindingID(text), text
 			if !ok {
 				item, _ := f.(map[string]any)
 				var audit gateresults.AuditFinding
 				audit.Item, _ = item["item"].(string)
 				audit.File, _ = item["file"].(string)
-				id, shown = FindingID(audit.Text()), valueText(f)
+				id, shown = carddigest.FindingID(audit.Text()), valueText(f)
 			}
 			fmt.Fprintf(b, "- %s %s\n", id, shown)
 		}

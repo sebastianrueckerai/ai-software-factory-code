@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -41,7 +42,7 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 		return CheckinReason(kind, reason, cap, nil, nil)
 	}
 	repeat := func(kind string, granted bool) cases.Stop {
-		return RepeatAsk(CheckinStopMark{Kind: kind, Tip: "c1", Granted: granted}, CheckinStopMark{Kind: kind, Tip: "c1"})
+		return RepeatAsk(activityio.CheckinStopMark{Kind: kind, Tip: "c1", Granted: granted}, activityio.CheckinStopMark{Kind: kind, Tip: "c1"})
 	}
 	deaths := []kube.DeathRecord{{Rule: kube.RuleGuardKill, At: at}, {Rule: kube.RuleGuardKill, At: at}, {Rule: kube.RuleGuardKill, At: at}}
 	run := &taskRun{}
@@ -68,14 +69,14 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 		{"the project's month cap", capped(policy.RefusedProjectCap), casekinds.CaseProjectCap, map[string]any{money.FactCapResumes: policy.RefusedProjectCap, cases.FactCapAtCall: true}},
 		{"the month cap a human answers", cases.Stop{Reason: money.CapRefused(policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "the state"}), Kind: money.CapKind(policy.RefusedMonthCap)}, casekinds.CaseMonthCap, nil},
 		{"the floor's wait on the day cap", capWaitStop(policy.RefusedDayCap, money.CapWaitReason(policy.RefusedDayCap, money.CapFloor(policy.RefusedDayCap), "the state", at)), casekinds.CaseDayCap, map[string]any{money.FactCapResumes: policy.RefusedDayCap}},
-		{"the budget's floor", (Funding{Why: BudgetRefused + ": 0.02 EUR left"}).Stop(), casekinds.CaseBudgetFloor, nil},
-		{"a model the floor cannot price", (Funding{Why: floorUnread + "big cannot be read: no price", Unread: true}).Stop(), casekinds.CaseOther, map[string]any{casekinds.FactFloorUnread: true}},
+		{"the budget's floor", (activityio.Funding{Why: BudgetRefused + ": 0.02 EUR left"}).Stop(), casekinds.CaseBudgetFloor, nil},
+		{"a model the floor cannot price", (activityio.Funding{Why: floorUnread + "big cannot be read: no price", Unread: true}).Stop(), casekinds.CaseOther, map[string]any{casekinds.FactFloorUnread: true}},
 		{"the provider's refusals", ProviderRefusedReason(6, 429, "budget exhausted"), casekinds.CaseProviderRefused, map[string]any{cases.FactInARow: 6}},
 		{"no model answer", NoAnswerReason(3, "the stream ended"), casekinds.CaseNoAnswer, map[string]any{cases.FactInARow: 3}},
 		{"a pod that never started", PodNeverStartedReason(3, "0/3 nodes are available"), casekinds.CasePodNeverStarted, map[string]any{cases.FactInARow: 3}},
 		{"the platform's ends", PlatformEndedReason(deaths), casekinds.CasePlatformFault, map[string]any{cases.FactInARow: 3}},
-		{"an image with no pin", ImageWaitAsk(ImagePark{Target: "rg"}), casekinds.CaseImageWait, nil},
-		{"an image a tool card adds", ImageWaitAsk(ImagePark{Target: "rg", Tool: "ripgrep", ToolTask: "t9", ToolIssue: 9}), casekinds.CaseImageWait, map[string]any{cases.FactToolCard: 9, cases.FactTool: "ripgrep"}},
+		{"an image with no pin", ImageWaitAsk(activityio.ImagePark{Target: "rg"}), casekinds.CaseImageWait, nil},
+		{"an image a tool card adds", ImageWaitAsk(activityio.ImagePark{Target: "rg", Tool: "ripgrep", ToolTask: "t9", ToolIssue: 9}), casekinds.CaseImageWait, map[string]any{cases.FactToolCard: 9, cases.FactTool: "ripgrep"}},
 		{"a failed dependency", DepFailedReason(plans.Dependency{TaskID: "t-a", Issue: 5, Key: "links", Status: "failed"}), casekinds.CaseDependencyFailed, nil},
 		{"a closed dependency", DepEndedReason(plans.Dependency{Issue: 5, Key: "links", Status: "closed"}), casekinds.CaseDependencyClosed, nil},
 		{"the gate supervisor's stop", GateStopReason(gateresults.GateTrip{Activity: stepnames.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, gateresults.GateDecision{Diagnosis: "the review timed out"}),

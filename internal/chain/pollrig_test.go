@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const (
@@ -49,7 +50,7 @@ type signals struct {
 	fail int
 }
 
-func (s *signals) Signal(_ context.Context, id, name string, _ factoryd.TaskSignal) error {
+func (s *signals) Signal(_ context.Context, id, name string, _ activityio.TaskSignal) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fail > 0 {

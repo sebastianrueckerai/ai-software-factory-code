@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -328,7 +329,7 @@ type PendingSignal struct {
 	CaseID int64
 	TaskID string
 	Name   string
-	Signal TaskSignal
+	Signal activityio.TaskSignal
 	Tries  int
 	Status string
 	Kind   string
@@ -336,7 +337,7 @@ type PendingSignal struct {
 
 // pendCaseSignal writes name, case caseID's signal sig to card taskID's run,
 // as pending in tx, the transaction that writes what it announces.
-func pendCaseSignal(ctx context.Context, tx *sql.Tx, caseID int64, taskID, name string, sig TaskSignal) error {
+func pendCaseSignal(ctx context.Context, tx *sql.Tx, caseID int64, taskID, name string, sig activityio.TaskSignal) error {
 	payload, err := toJSON(sig)
 	if err != nil {
 		return err
@@ -543,7 +544,7 @@ func (d CaseDraw) rows() (ceiling, extend, fund kernel.Event) {
 // ended with st's content, not a second step. sig, nil for none, is the
 // case_resolved the card's run is told, pending until a send delivers it.
 // A case that ended otherwise is ErrCaseEnded, no case ErrNotFound.
-func (s *storeBase) ResolveCase(ctx context.Context, id int64, r cases.CaseResolution, d *CaseDraw, st *cases.CaseStep, sig *TaskSignal) error {
+func (s *storeBase) ResolveCase(ctx context.Context, id int64, r cases.CaseResolution, d *CaseDraw, st *cases.CaseStep, sig *activityio.TaskSignal) error {
 	comment, _ := sessionfacts.ToInt(r.Args["comment"])
 	status, outcome := cases.CaseResolved, cases.StepResolved
 	if r.Action == cases.ActWithdraw {

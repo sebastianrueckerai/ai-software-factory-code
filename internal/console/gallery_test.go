@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -267,7 +268,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 			old := kernel.Task{ID: facefixtures.TaskID(2403), Kind: "agent", Status: "failed", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 				IssueNumber: 2403, Source: kernel.SourceWebhook, Author: "alice", CreatedAt: now.Add(-5 * time.Hour), FinishedAt: new(now.Add(-time.Hour)),
 				Objective: "Export the board as CSV\n\nOne row per card, its title, state and spend."}
-			succ := kernel.Task{ID: factoryd.SuccessorID(old.ID), Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: facefixtures.Repository,
+			succ := kernel.Task{ID: activityio.SuccessorID(old.ID), Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: facefixtures.Repository,
 				IssueNumber: 2404, Source: kernel.SourceSuccessor, Author: "factory-agent", CreatedAt: now.Add(-time.Hour),
 				Objective: "Export the board as CSV, carried on\n\nThe export's findings so far, carried on."}
 			s.drawer, s.tasks = old.ID, []factoryd.BoardTask{{Task: old}, {Task: succ}}

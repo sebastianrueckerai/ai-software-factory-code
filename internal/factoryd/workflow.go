@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -23,7 +22,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -37,201 +38,13 @@ import (
 // TaskQueue is the Temporal task queue factoryd's worker polls.
 const TaskQueue = "factory-tasks"
 
-// TaskSignal is a signal's payload: who acted, what they wrote, and on
-// which pull request (0 for an issue event). The workflow counts a pull
-// request signal only for the pull request it opened itself.
-type TaskSignal struct {
-	Author  string
-	Body    string
-	PR      int64
-	Comment int64     // the issue comment's id, for human_comment
-	At      time.Time // when the comment or review was made; zero for a signal from before dates
-	// Revision and Index are the plan question plan_answered answers.
-	Revision int
-	Index    int
-	// Image and Refusal are image_ready's: the image the card waited on,
-	// and why it does not run on it ("" when it does).
-	Image   string `json:",omitempty"`
-	Refusal string `json:",omitempty"`
-	// Case is case_resolved's.
-	Case *CaseSignal `json:",omitempty"`
-}
-
-// CaseSignal is case_resolved's payload: the case, its resolution, who
-// resolved it on which rung, and the issue comment that carries the
-// answer (0 when none), so the webhook's copy of that comment is not a
-// second answer. Again is the case whose question this case asks again
-// (its fact asks_again), 0 for none: a run that waits on Again takes this
-// case as its own (versionAskedAgainCase).
-type CaseSignal struct {
-	CaseID  int64
-	Rung    int
-	By      string
-	Res     cases.Resolution
-	Comment int64
-	Again   int64 `json:",omitempty"`
-}
-
-// TerminalErrType marks an activity error no retry can fix; the workflow
-// fails the task with its message.
-const TerminalErrType = "terminal"
-
-// errWipHead types the refusal of a gate asked about an interim commit.
-const errWipHead = "wip_head"
-
-// TerminalError is an activity error no retry can fix, with the message
-// format makes of args: the workflow fails the task with it.
-func TerminalError(format string, args ...any) error {
-	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), TerminalErrType, nil)
-}
-
-// errHeadMoved types a gate's refusal of a head the agent moved past it:
-// not terminal — the workflow holds the moved head.
-const errHeadMoved = "head-moved"
-
 func headMovedError(format string, args ...any) error {
-	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), errHeadMoved, nil)
+	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), activityio.ErrHeadMoved, nil)
 }
-
-// errNothingToRoll types RollCommit's answer that a roll's cut builds main's
-// images, every one: the roll ends done, nothing merged (versionRollNothing).
-const errNothingToRoll = "nothing-to-roll"
 
 func nothingToRollError(format string, args ...any) error {
-	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), errNothingToRoll, nil)
+	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), activityio.ErrNothingToRoll, nil)
 }
-
-// ModelLadder is the one place the model aliases live: every
-// task starts on Start; a stronger retry (red checks, a repetition trip)
-// climbs to Stronger.
-type ModelLadder struct {
-	Start    string
-	Stronger string
-}
-
-// WorkflowConfig is captured into each workflow's history when it starts, so
-// a config change on a later deploy never changes a running workflow's
-// replay.
-type WorkflowConfig struct {
-	Models      ModelLadder
-	MaxSessions int
-	// WallClockCap bounds the agent's working time across all sessions of
-	// a task; waiting on checks or on a reviewer does not count.
-	WallClockCap time.Duration
-	// StrongerAfter is how many returns from the same stage keep the
-	// model; the next takes the stronger rung (limits.stronger_after).
-	StrongerAfter int
-	// PolicyVersion is the configuration version the task started under,
-	// whose tree its stages read.
-	PolicyVersion int64
-	// Stages are the stages the task runs, Task's.
-	Stages []policy.Stage
-	// Task is TaskConfig's answer; zero before it.
-	Task TaskConfig
-}
-
-// TaskConfig is what the task's process in its pinned version makes of it:
-// the track it runs on, the class and the session mode that choose its
-// program, the stages, the merge queue, the dependency wait and the plan
-// track's shape.
-type TaskConfig struct {
-	Process      string
-	Track        string
-	Class        string
-	Session      string
-	Stages       []policy.Stage
-	Queue        string
-	Dependencies *policy.Dependencies
-	PlanShape    *policy.PlanShape
-	// AgentTime and CheckIn are policy.Document.TimeOf's answer for the
-	// task's class, process and project; zero for a run from before this
-	// resolution existed, which keeps WorkflowConfig.WallClockCap and the
-	// session's own policy limits.
-	AgentTime time.Duration
-	CheckIn   time.Duration
-	// PlanSessionTime is the agent time of each planner session, the plan
-	// track's (policy.PlanTrack.SessionTime).
-	PlanSessionTime time.Duration
-	// ChecksBound is the checks wait's bound for the task's repository
-	// (policy.Tree.ChecksBound), which its timeout follows; zero for a run
-	// from before versionChecksWait.
-	ChecksBound time.Duration
-	// ClassModels are the aliases the task's class may call, the version
-	// the call pinned; a provider-limit hold reads them at pin 0, the
-	// version in force, to learn whether the class's model moved
-	// (LimitResume). A run from before the provider-freeze change decodes
-	// none, which names no model as moved.
-	ClassModels []string `json:",omitempty"`
-	// SupervisorTimeout is the pinned limits.supervisor_timeout, which the
-	// checks wait's timeout leaves the gate supervisor after its trip.
-	SupervisorTimeout time.Duration
-	// Stronger: the project's file sets model: stronger and this is a
-	// coding card (Session code); the card's first session runs on
-	// WorkflowConfig.Models.Stronger instead of Models.Start. A run from
-	// before this field existed decodes it false. The planner and report
-	// sessions keep their own rung.
-	Stronger bool
-	// StrongerAfter overrides WorkflowConfig's for the task when above 0:
-	// 1 for a medium or large card (roadmap 222, item 5)
-	StrongerAfter int
-	// NoAudit: the task's project does not switch the audit on,
-	// so the audit stage is skipped at its turn and starts nothing
-	// beside the checks.
-	NoAudit bool
-	// Sessions overrides WorkflowConfig.MaxSessions for the task when
-	// above 0: groupRevertSessions for a group revert's agent card. A run
-	// from before it decodes 0.
-	Sessions int
-}
-
-// SessionOutcome is how one RunSession attempt ended; the workflow switches
-// on it. redirect, retry_stronger and escalate are the supervisor's
-// verdicts (architecture 6.6); needs_info is the agent's
-// request_info, missing_tool its request_tool.
-type SessionOutcome string
-
-const (
-	OutcomePushed        SessionOutcome = "pushed"
-	OutcomeNoPush        SessionOutcome = "no_push"
-	OutcomeRedirect      SessionOutcome = "redirect"
-	OutcomeRetryStronger SessionOutcome = "retry_stronger"
-	OutcomeEscalate      SessionOutcome = "escalate"
-	OutcomeWallClock     SessionOutcome = "wall_clock"
-	OutcomeNeedsInfo     SessionOutcome = "needs_info"
-	OutcomeMissingTool   SessionOutcome = "missing_tool"
-	// OutcomeProviderRefused: the model provider refused the session's
-	// first call and every one after; the session never
-	// worked, so it is no attempt.
-	OutcomeProviderRefused SessionOutcome = "provider_refused"
-	// OutcomeDayCap: the gateway refused a model call of the session at
-	// the day cap (SessionResult.Capped), which resets when the UTC day
-	// turns.
-	OutcomeDayCap SessionOutcome = "day_cap"
-	// OutcomeNotStarted: the session's pod never left Pending within its
-	// start's wait (Summary says on what): no session ran.
-	OutcomeNotStarted SessionOutcome = "not_started"
-	// OutcomeCheckinHuman: the check-in at the session's start ended on
-	// only a human can act (CheckIn carries the reason and its kind); no
-	// conversation ran, so the session spent nothing and is no attempt.
-	OutcomeCheckinHuman SessionOutcome = "checkin_human"
-	// OutcomeCheckinDropped: the check-in dropped every finding against
-	// evidence (CheckIn carries the verdicts); the round verifies again
-	// instead of buying a session.
-	OutcomeCheckinDropped SessionOutcome = "checkin_dropped"
-	// OutcomeReplan: the check-in or a person stopped the session for the
-	// card's replan (Replan carries the text for the planner); its work is
-	// pushed and kept.
-	OutcomeReplan SessionOutcome = "replan"
-	// OutcomeClosed: the check-in closed the card, because it needs no
-	// change (Reason says why); the session changed nothing.
-	OutcomeClosed SessionOutcome = "closed"
-	// OutcomeHeld: a human's hold stopped the session (Reason says whose
-	// and why); its work is pushed and kept, Commit its head.
-	OutcomeHeld SessionOutcome = "held"
-	// OutcomePlatformKilled: the cluster ended the session (Death names
-	// how): no session's own fault.
-	OutcomePlatformKilled SessionOutcome = "platform_killed"
-)
 
 // closedNoChange opens the reason of a card the check-in closed, because
 // it needs no change.
@@ -241,327 +54,15 @@ const closedNoChange = "the check-in found nothing to change: "
 // provider after a refused session.
 const StepProviderRefused = "provider_refused"
 
-// SessionAnswerInput asks whether the session that began at Since got a
-// model answer; the rest is its record.
-type SessionAnswerInput struct {
-	TaskID, SessionID, Model string
-	Attempt                  int
-	Since                    time.Time
-}
-
-// SessionInput is one attempt: StartRef is the commit the worker starts
-// from (empty = the task's base SHA).
-type SessionInput struct {
-	TaskID  string
-	Attempt int
-	// Sessions is the cap Attempt counts against: the session limit and
-	// the attempts human answers granted
-	Sessions int
-	Model    string
-	Findings []string
-	// Answers are every human answer to the task's escalations, newest
-	// first.
-	Answers []string
-	// PosterInfo is what the issue's author answered the card's
-	// information requests, the answers the screening passed, oldest first.
-	PosterInfo []string
-	// AnswerComments are the comments PosterInfo came in, whose images
-	// the brief describes.
-	AnswerComments  []int64 `json:",omitempty"`
-	StartRef        string
-	ParentSessionID string
-	// ParentStop, ParentOutcome and ParentTrip are how the parent session
-	// ended: its SessionResult's Summary cut at sessionfacts.CarryStopBytes, its Outcome
-	// and its Trip; the working state copied from its record names them.
-	// All "" for a first session.
-	ParentStop    string         `json:",omitempty"`
-	ParentOutcome SessionOutcome `json:",omitempty"`
-	ParentTrip    string         `json:",omitempty"`
-	// ParentDeadEnd is the parent's SessionResult.DeadEnd: its todo list
-	// comes labelled as the dead end's.
-	ParentDeadEnd bool `json:",omitempty"`
-	// PolicyVersion is WorkflowConfig.PolicyVersion: the session reads
-	// its limits from it; 0 (a workflow from before the pin) reads the
-	// version in force.
-	PolicyVersion int64
-	// AgentTime is the card's whole agent time, its class's sized by the
-	// card's size and with what was added to it (versionSessionTime);
-	// CheckIn is TaskConfig's. Zero falls back to the pinned policy's
-	// limits.
-	AgentTime time.Duration
-	CheckIn   time.Duration
-	// CheckInAsk is the check-in the workflow asks of the session's
-	// start; nil: none runs.
-	CheckInAsk *gateresults.CheckInAsk
-	// LastGates are the gates of the round that sent the session back to
-	// the agent; nil before any round gated. The in-session check-in
-	// reads them beside the trip.
-	LastGates *gateresults.GateResults `json:",omitempty"`
-	// Handover is the note the session's brief opens with (a mid-session
-	// handover); "" for the plain brief.
-	Handover string `json:",omitempty"`
-	// CheckinExtra is the time the workflow added to the session's activity
-	// beside its own, for the check-in that opens it (versionCheckinClock).
-	CheckinExtra time.Duration `json:",omitempty"`
-	// RoomExtra is the time the workflow added to the session's activity
-	// for raises of the card's agent time during the session, 5 sessions'
-	// worth (versionRoomWindow). TimeAdded, set with it, is the agent time
-	// added to the card's cap when the session was scheduled: a raise past
-	// it, one before the session's start too, lengthens the session.
-	RoomExtra time.Duration `json:",omitempty"`
-	TimeAdded time.Duration `json:",omitempty"`
-	// Remaining is the agent time the card had left when the session was
-	// scheduled, set with CheckinExtra or RoomExtra, and always under
-	// versionRunningClock: the session's own time ends there, less what an
-	// earlier attempt's session ran, and the check-in's time and the raises
-	// come after it.
-	Remaining time.Duration `json:",omitempty"`
-	// HoldStop: the run handles OutcomeHeld, so a human's hold stops the
-	// session (versionHoldStop); a run from before it leaves the session
-	// to its end.
-	HoldStop bool `json:",omitempty"`
-	// Close: the run handles OutcomeClosed, so the check-in may close a
-	// card that needs no change (versionSessionClose).
-	Close bool `json:",omitempty"`
-	// RoomWaited: the workflow waited for room in its own step before this
-	// activity (versionRoomStep), so the session claims that room and fails
-	// with sessionfacts.ErrRoomLost when it is gone; a run from before it waits itself.
-	RoomWaited bool `json:",omitempty"`
-}
-
-type SessionResult struct {
-	// Model is the alias the session ended on: the stronger one after an
-	// in-session climb (roadmap 222, item 5)
-	Model     string
-	Outcome   SessionOutcome
-	SessionID string
-	Commit    string // pushed; for a supervisor stop, the work in progress
-	Summary   string
-	Findings  []string
-	// LastMessage is the agent's last message, cut at maxHandoverMessage, ""
-	// when it said none; the next session is told it beside the stop reason.
-	LastMessage string
-	// Reason is the supervisor's escalation reason with the progress
-	// digest's summary, for the issue; Choices the answers the agent
-	// offered with its own escalation, Kind the kind of the case an
-	// escalate outcome's Reason opens.
-	Reason  string
-	Choices []string
-	// Asked are the typed facts of the agent's escalation or request for
-	// information, which its case keeps.
-	Asked *casekinds.AskFacts `json:",omitempty"`
-	Kind  casekinds.CaseKind  `json:",omitempty"`
-	// OverBound is the push the card's line bound refused, which a run
-	// from before versionTrackOnce replays; nothing sets it now.
-	OverBound json.RawMessage `json:",omitempty"`
-	// CheckIn is the check-in that ran at the session's start; nil when
-	// none ran. The workflow records its steps from it.
-	CheckIn *gateresults.CheckInOutcome `json:",omitempty"`
-	// Trip is the TripKind the supervisor stopped the session on, loop for
-	// the provider's refusal of repeated calls too, "" for none.
-	Trip string
-	// DeadEnd: a check-in model judged the session's approach wrong and it
-	// stopped on redirect or retry_stronger; a fixed rule's stop is none.
-	DeadEnd bool `json:",omitempty"`
-	// Status is the provider's HTTP status of a provider_refused session.
-	Status int `json:",omitempty"`
-	// Until and Words are a named limit's reset and the provider's words
-	// (versionProviderFreeze): the hold waits to Until, and zero keeps
-	// today's ladder.
-	Until time.Time `json:",omitzero"`
-	Words string    `json:",omitempty"`
-	// StartFailed: the session's pod could not start, on a cause no
-	// session fixes (Outcome escalate). No agent ran, so the session took
-	// no agent time and made no model call.
-	StartFailed bool `json:",omitempty"`
-	// Capped is the refusal of the cap that stopped the session, at any cap.
-	Capped *plans.CapRefusal `json:",omitempty"`
-	// Started is when the session began, its pod's first start for a
-	// session reattached after a restart: the since of its answer read.
-	Started time.Time `json:",omitzero"`
-	// Tool and Need are a missing_tool session's request_tool.
-	Tool string `json:",omitempty"`
-	Need string `json:",omitempty"`
-	// Replan is a replan session's text for the planner (replanText).
-	Replan string `json:",omitempty"`
-	// Death is how the session's pod ended when it ended without a push or
-	// on a stop factoryd did not send, nil for none.
-	Death *kube.DeathRecord `json:"death,omitempty"`
-}
-
-// RunState is where a task stands when a run starts (Reconcile).
-type RunState struct {
-	Skip        bool // already done or failed, or a human-lane task: nothing to run
-	Status      string
-	PR          gateresults.PullRequest // the task's open pull request, adopted by the run
-	Head        string                  // its head commit; with no pull request, the task branch's head past the base (versionWipStart)
-	Unfinished  bool                    // Head is an interim push's work in progress, which no gate judges (versionWipStart)
-	Merged      bool                    // the task's pull request merged
-	PRClosed    bool                    // the task's pull request closed without merge
-	IssueClosed bool
-	// Findings are the trusted change requests signalled after the last
-	// session began and never taken up: a run that died between the
-	// signal and its next session starts one with them.
-	Findings []string
-	Usage    kernel.TaskUsage // what earlier runs used of the caps and were granted
-	// Size is the card's size a run from before versionTrackOnce replays.
-	Size string
-	// TrackOpen: the card's filer named no track, and the track step
-	// decides it before the first session.
-	TrackOpen bool
-	// Answers are the human's answers to the task's escalations rebuilt
-	// from the intake events, newest first, and Question the
-	// question of its last escalation, which a healed run asks again with
-	// its Choices.
-	Answers  []string
-	Question string
-	Choices  []string
-	// InfoRequest is the comment of the task's last information request
-	// and InfoRequestedAt its time, PosterInfo the answers to them, oldest
-	// first: a healed run waiting on the issue's author
-	// waits on, for what is left of the 14 days.
-	InfoRequest     int64
-	InfoRequestedAt time.Time
-	PosterInfo      []string
-	AnswerComments  []int64 // the comment of each of PosterInfo
-	// InfoAnswered: an answer to the last information request is among
-	// PosterInfo already; the healed run resumes without waiting.
-	InfoAnswered bool
-	// Report: the task is a report session's, no stage.
-	Report bool
-	// Standing is the issue author's (Task.Standing), for a stage's when.
-	Standing string
-	// Screening: the human the task waits on answers its screening's
-	// suspect verdict; ScreeningAnswered: one did, before the run ended.
-	Screening, ScreeningAnswered bool
-	// ScreeningPassed: the card's own screening recorded a clear verdict,
-	// or a person let its suspect screening run (its alert judged noise).
-	ScreeningPassed bool
-	// Stronger: a report task that runs on the stronger rung (the
-	// screening).
-	Stronger bool
-	// The stage memory the timeline kept: each stage's
-	// returns to the agent, every finding sent there (or to the card at a
-	// cap) tagged with stage and round, the model reviews oldest first,
-	// and the last round.
-	Returns map[string]int
-	History []string
-	Reviews []gateresults.Review
-	Round   int
-	// CheckinVerdicts: every check-in's verdicts in timeline order (plan
-	// D), the priors its guards read, rebuilt as the reviews' are.
-	CheckinVerdicts []map[string]sessionfacts.CheckVerdict
-	// Roll: a roll task, whose commit RollCommit writes.
-	Roll bool
-	// FactoryPR: the task's card of a pull request factoryd opened outside
-	// any card's workflow (roadmap 187): its run verifies that pull request,
-	// it opens none of its own.
-	FactoryPR bool
-	// Bump: a card of a run of a routine of pass update (SourceBump), a
-	// FactoryPR card: a red check of its pull request runs once more on
-	// each head, and still red there it closes the card (bumpRed).
-	Bump bool
-	// Climbed: a session's findings went to the agent with the stronger
-	// rung (retry_stronger).
-	Climbed bool
-	// DepStarted: a human started the card despite a dependency that ended
-	// failed or closed (plans.StepDepsStarted), with the reason.
-	DepStarted string
-	// Cap is the reason of the task's last escalation when a cap stopped it
-	// and the card resumes on its own, CapUntil the turn of that cap's
-	// period after the escalation: a healed run waits on.
-	// The names of the JSON keys are those of the day cap's wait.
-	Cap      string    `json:"DayCap"`
-	CapUntil time.Time `json:"DayCapUntil,omitzero"`
-	// CapDecision is the decision of the cap Cap waits on (FactCapResumes),
-	// "" for none.
-	CapDecision string `json:"CapDecision,omitempty"`
-	// Ask is the stop the run's last ask is, as its case names it
-	// (StopOfCase), none for a card with no ask.
-	Ask cases.Stop `json:"Ask"`
-	// Source is the task row's arrival (alert-precheck, roadmap 181 item
-	// 3.12): an alert card checks its alert still fires before its first
-	// model call.
-	Source string
-	// PlanCard: the task is its key's card in its parent plan
-	// (Task.PlanCard), a successor's too, so its cut goes to that plan.
-	PlanCard bool
-	// Park is the task's latest park on an image (image_parks), nil for
-	// none: a healed run of a card in waiting-image waits on in it.
-	Park *ImagePark `json:",omitempty"`
-	// CheckinMark is the mark of the card's newest check-in stop its cases
-	// keep (versionCheckinMark), nil for none.
-	CheckinMark *CheckinStopMark `json:",omitempty"`
-	// ClosingFinal and ClosingReason are the end a card at closing stored
-	// with its move there: the restarted run finishes with it.
-	ClosingFinal  string `json:",omitempty"`
-	ClosingReason string `json:",omitempty"`
-}
-
-// answers are PosterInfo and the comment of each: a state from before
-// the comments, which a replay reads, names 0 for each, so the two stay
-// aligned.
-func (st RunState) answers() ([]string, []int64) {
-	return st.PosterInfo, append(slices.Clone(st.AnswerComments), make([]int64, max(0, len(st.PosterInfo)-len(st.AnswerComments)))...)
-}
-
-// closingEnd is the end a run restarted at closing finishes with: the one
-// stored with the move there, or a failure for a card that stores none.
-func (st RunState) closingEnd() (final, reason string) {
-	if st.ClosingFinal == "" {
-		return "failed", "completion resumed after an interrupted run"
-	}
-	return st.ClosingFinal, st.ClosingReason
-}
-
-const (
-	ChecksSuccess gateresults.ChecksState = "success"
-	ChecksFailure gateresults.ChecksState = "failure"
-	ChecksTimeout gateresults.ChecksState = "timeout"
-	// ChecksPending is HeadChecks' answer for a head whose checks have
-	// not settled (still running, or none reported yet): not red — the
-	// approval stage waits their conclusion out.
-	ChecksPending gateresults.ChecksState = "pending"
-	// ChecksNoRun is the checks stage's wait's answer for a head no check
-	// reported on within checksNoRunAfter: Forgejo started no run.
-	ChecksNoRun gateresults.ChecksState = "no_run"
-	// ChecksMoved is the checks stage's wait's answer once the pull
-	// request's head is no longer the head it waits on: Head names it.
-	ChecksMoved gateresults.ChecksState = "moved"
-)
-
-type ChecksResult struct {
-	State    gateresults.ChecksState
-	Findings []string
-	// Failed is each Failed check of a failure, as its finding names it.
-	Failed []FailedCheck `json:",omitempty"`
-	// NoRunner says the checks are pending because no runner took any of
-	// their jobs.
-	NoRunner bool `json:",omitempty"`
-	// Head is the pull request's head a ChecksMoved names.
-	Head string `json:",omitempty"`
-}
-
-// FailedCheck is one failed check of a head: the status's name, the last
-// lines of its job's log, and OnMain when main's head fails the same check.
-type FailedCheck struct {
-	Name, Tail string
-	OnMain     bool `json:",omitempty"`
-}
-
-// sessionGrace is how long past its own supervisor deadline a session may
-// take to clean up before Temporal times the activity out.
-const sessionGrace = 2 * time.Minute
-
 // TaskWorkflow is a task's whole lifecycle (architecture 5.1, 6.5, 6.6):
 // attempts, pull request, checks, review signals, final state.
 type TaskWorkflow struct {
 	// Config is read once, at the start, into the history.
-	Config func() WorkflowConfig
+	Config func() activityio.WorkflowConfig
 }
 
 func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
-	var cfg WorkflowConfig
+	var cfg activityio.WorkflowConfig
 	if err := workflow.SideEffect(ctx, func(workflow.Context) any { return w.Config() }).Get(&cfg); err != nil {
 		return "", err
 	}
@@ -614,9 +115,9 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 // the lifecycle, report the lifecycle's write-up (report), plan the plan
 // loop.
 func (t *taskRun) program() (string, error) {
-	var tc TaskConfig
+	var tc activityio.TaskConfig
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityTaskConfig, t.taskID, t.cfg.PolicyVersion).Get(t.ctx, &tc); err != nil {
-		return t.finish("failed", "task config: "+errMessage(err))
+		return t.finish("failed", "task config: "+activityio.ErrMessage(err))
 	}
 	t.cfg.Task, t.cfg.Stages = tc, tc.Stages
 	if tc.AgentTime != 0 {
@@ -1061,7 +562,7 @@ func (t *taskRun) keysCard() bool {
 // that case's question again, as its Again names it, and so becomes the
 // wait's case (versionAskedAgainCase). It goes last in a branch's
 // condition, so a history whose signals carry no Again records no marker.
-func (t *taskRun) askedAgainCase(c *CaseSignal) bool {
+func (t *taskRun) askedAgainCase(c *activityio.CaseSignal) bool {
 	return t.caseID != 0 && c.CaseID != t.caseID && c.Again == t.caseID &&
 		workflow.GetVersion(t.ctx, "asked-again-case", workflow.DefaultVersion, versionAskedAgainCase) >= versionAskedAgainCase
 }
@@ -1085,13 +586,6 @@ func ProviderBackoff(n int) time.Duration {
 	return min(2*time.Minute<<min(n-1, 4), 30*time.Minute)
 }
 
-// MaxPosterAttempts caps the attempts the issue author's answers buy.
-const MaxPosterAttempts = 2
-
-// infoWait is how long an information request waits for the issue
-// author's answer before the issue closes as not reproducible.
-const infoWait = 14 * 24 * time.Hour
-
 // answerQuiet and answerMax bound an answer in parts:
 // an answer longer than MaxAnswer travels as several comments.
 const (
@@ -1099,23 +593,9 @@ const (
 	answerMax   = 3 * time.Minute
 )
 
-// CheckinStopMark is a check-in stop's state: what a repeated stop
-// compares itself against. Tip is the branch's head at the stop: the
-// session's own push, else the head it started from. RaisedSessions is
-// the console's raise of the sessions; Granted says the stop's answer bought a restart that pushed nothing.
-type CheckinStopMark struct {
-	Kind, Tip      string
-	RaisedSessions int
-	Granted        bool
-}
-
-// FactCheckinMark is the fact a check-in stop's case keeps its mark under
-// (versionCheckinMark).
-const FactCheckinMark = "checkin_mark"
-
 type taskRun struct {
 	ctx, short        workflow.Context
-	cfg               WorkflowConfig
+	cfg               activityio.WorkflowConfig
 	taskID            string
 	lastRoundFindings workflow.Version
 	syncedHead        string   // the head the merge queue's last sync made
@@ -1139,10 +619,10 @@ type taskRun struct {
 	// lastCheckinStop is the last check-in stop's mark, what a repeat
 	// compares against; zero keeps a run from before
 	// the change silent
-	lastCheckinStop CheckinStopMark
+	lastCheckinStop activityio.CheckinStopMark
 	// tripMark is the mark the next trip carries into its case's facts
 	// (versionCheckinMark), nil for none
-	tripMark          *CheckinStopMark
+	tripMark          *activityio.CheckinStopMark
 	checkinStop       string              // the check-in spend stop the next trip is (CheckinStop*), "" for any other
 	askFacts          *casekinds.AskFacts // the typed facts of the next ask, which its case keeps; nil for none
 	autoMovedHead     workflow.Version    // a moved head merges on its checks only with the gated change set, else every gate (versionAutoMovedHead)
@@ -1191,9 +671,9 @@ type taskRun struct {
 	drops []workflow.Future
 	// answerKeys name each answer this run took, the head of answers,
 	// those Reconcile rebuilt following them (insertAnswer); anchors are
-	// the escalations and information requests this run asked (answerOf)
-	answerKeys []answerKey
-	anchors    []anchor
+	// the escalations and information requests this run asked (activityio.AnswerOf)
+	answerKeys []activityio.AnswerKey
+	anchors    []activityio.Anchor
 	// planTaken are the answer comments the plan loop took (versionCases):
 	// the other copy of one, the webhook's or its case's, is no second
 	// answer
@@ -1221,7 +701,7 @@ type taskRun struct {
 	// inCaseWait: awaitAnswer waits on caseID; kept are the replies it
 	// read while it knew no face comment (versionCaseHeld)
 	inCaseWait bool
-	kept       []TaskSignal
+	kept       []activityio.TaskSignal
 	// changesBy is the writer of the newest drain's change requests, whose
 	// session a change request at the cap draws (versionCases): the newest
 	// person among them, else the newest writer (drainChanges)
@@ -1337,7 +817,7 @@ func (t *taskRun) lifecycle() (string, error) {
 				return t.finish(final, reason)
 			}
 		}
-		return t.finish("failed", "ensure issue: "+errMessage(err))
+		return t.finish("failed", "ensure issue: "+activityio.ErrMessage(err))
 	}
 	model := t.cfg.Models.Start
 	if t.cfg.Task.Stronger {
@@ -1364,7 +844,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	// parentOutcome and parentTrip say how it ended, for its working state
 	startRef, parent := "", ""
 	var parentStop, parentTrip string
-	var parentOutcome SessionOutcome
+	var parentOutcome activityio.SessionOutcome
 	var parentDeadEnd bool
 	var u kernel.TaskUsage
 	reason := "no session produced a result"
@@ -1517,7 +997,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	// when no verification judged it: head "" for none.
 	verifyAtCap := func() (head string, v verdict, answered bool) {
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityBranchHead, t.taskID).Get(t.ctx, &head); err != nil {
-			return "", verdict{final: "failed", reason: "branch head: " + errMessage(err)}, false
+			return "", verdict{final: "failed", reason: "branch head: " + activityio.ErrMessage(err)}, false
 		}
 		if head == "" || slices.Contains(t.judged, head) || head == t.rerunHead || head == t.syncedHead {
 			return head, verdict{}, false
@@ -1550,9 +1030,9 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		return "", ""
 	}
-	var st RunState
+	var st activityio.RunState
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReconcile, t.taskID).Get(t.ctx, &st); err != nil {
-		return t.finish("failed", "reconcile: "+errMessage(err))
+		return t.finish("failed", "reconcile: "+activityio.ErrMessage(err))
 	}
 	u = st.Usage
 	if t.wipStart < versionWipStart && st.PR.Number == 0 {
@@ -1562,7 +1042,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		t.sizeAgentTime(st.Size)
 	}
 	t.answers = st.Answers
-	t.posterInfo, t.answerComments = st.answers()
+	t.posterInfo, t.answerComments = st.PosterAnswers()
 	t.infoRequest = st.InfoRequest
 	t.standing, t.source, t.planCard = st.Standing, st.Source, st.PlanCard
 	t.orphanPR = st.FactoryPR && st.PR.Number != 0
@@ -1610,7 +1090,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		st.Status != "waiting-human" && st.Status != "waiting-poster" && st.Status != "waiting-image" && st.PR.Number == 0 {
 		var firing bool
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityAlertPreCheck, t.taskID).Get(t.ctx, &firing); err != nil {
-			return t.finish("failed", "alert pre-check: "+errMessage(err))
+			return t.finish("failed", "alert pre-check: "+activityio.ErrMessage(err))
 		}
 		if !firing {
 			return t.finish("failed", cases.AlertNoLongerFires)
@@ -1626,7 +1106,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		return st.Status, nil
 	case st.Status == "closing" && t.isReport() &&
 		workflow.GetVersion(t.ctx, "closing-intent", workflow.DefaultVersion, versionClosingIntent) >= versionClosingIntent:
-		return t.finish(st.closingEnd())
+		return t.finish(st.ClosingEnd())
 	case t.isReport() && st.Question != "" &&
 		workflow.GetVersion(t.ctx, "report-open-stop", workflow.DefaultVersion, versionReportOpenStop) >= versionReportOpenStop:
 		var final, why string
@@ -1652,7 +1132,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		return t.finish("done", "pull request merged")
 	case st.Status == "closing":
-		return t.finish(st.closingEnd())
+		return t.finish(st.ClosingEnd())
 	case st.IssueClosed:
 		return t.finish(t.closedWithoutMerge(), alerts.ReasonIssueClosed+" without merge")
 	case st.PRClosed:
@@ -1882,7 +1362,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			if t.rerun {
 				t.rerun = false
 				if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, head).Get(t.ctx, &head); err != nil {
-					return t.finish("failed", "re-run the checks: "+errMessage(err))
+					return t.finish("failed", "re-run the checks: "+activityio.ErrMessage(err))
 				}
 				t.rerunHead = head
 			}
@@ -1967,7 +1447,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 		}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
-			return t.finish("failed", "set running: "+errMessage(err))
+			return t.finish("failed", "set running: "+activityio.ErrMessage(err))
 		}
 		// only here is the card running, a status BecomePlan accepts: a
 		// to_plan that waited behind a person's wait is not refused
@@ -1994,8 +1474,8 @@ func (t *taskRun) lifecycle() (string, error) {
 				final, why, _ := closedBeforeStart(v.final, v.reason)
 				return t.finish(final, why)
 			}
-			if IsTerminal(err) {
-				return t.finish("failed", "exploration: "+errMessage(err))
+			if activityio.IsTerminal(err) {
+				return t.finish("failed", "exploration: "+activityio.ErrMessage(err))
 			}
 			// the exploration helps the coding session and decides nothing:
 			// a session that filed no memory, or failed, leaves the coding
@@ -2007,14 +1487,14 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 		}
 		began := workflow.Now(t.ctx)
-		var res SessionResult
+		var res activityio.SessionResult
 		agentTime := t.cfg.Task.AgentTime
 		if card := t.cfg.WallClockCap + u.TimeAdded(); card != agentTime &&
 			workflow.GetVersion(t.ctx, "session-time", workflow.DefaultVersion, versionSessionTime) >= versionSessionTime {
 			agentTime = card
 		}
 		info, comments := t.passedAnswers()
-		in := SessionInput{
+		in := activityio.SessionInput{
 			TaskID: t.taskID, Attempt: attempt, Sessions: t.cfg.MaxSessions + u.SessionsAdded(), Model: model,
 			Findings: slices.Concat(findings, own), Answers: t.answers, PosterInfo: info, AnswerComments: comments, StartRef: startRef, ParentSessionID: parent,
 			ParentStop: parentStop, ParentOutcome: parentOutcome, ParentTrip: parentTrip, ParentDeadEnd: parentDeadEnd,
@@ -2066,7 +1546,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			addFindings(notes, "image")
 			continue
 		}
-		if err == nil && !decided && res.Outcome == OutcomeNotStarted {
+		if err == nil && !decided && res.Outcome == activityio.OutcomeNotStarted {
 			// no agent ran: no attempt, no agent time, the same input after
 			if ask := t.notStarted(res.Summary); ask.Reason != "" {
 				if final, why := held(t.awaitHuman(ask, nil)); final != "" {
@@ -2076,20 +1556,20 @@ func (t *taskRun) lifecycle() (string, error) {
 			continue
 		}
 		t.pendingPods = 0
-		platformKilled := err == nil && !decided && res.Outcome == OutcomePlatformKilled
+		platformKilled := err == nil && !decided && res.Outcome == activityio.OutcomePlatformKilled
 		if !platformKilled {
 			t.platformDeaths = nil
 		}
 		if t.wipStart >= versionWipStart && err == nil && !decided && res.Commit != "" {
 			switch res.Outcome {
-			case OutcomeNoPush, OutcomeRedirect, OutcomeRetryStronger, OutcomeProviderRefused, OutcomePlatformKilled, OutcomeDayCap, OutcomeWallClock, OutcomeHeld:
+			case activityio.OutcomeNoPush, activityio.OutcomeRedirect, activityio.OutcomeRetryStronger, activityio.OutcomeProviderRefused, activityio.OutcomePlatformKilled, activityio.OutcomeDayCap, activityio.OutcomeWallClock, activityio.OutcomeHeld:
 				startRef = res.Commit
-				if res.Outcome == OutcomeProviderRefused || res.Outcome == OutcomePlatformKilled {
+				if res.Outcome == activityio.OutcomeProviderRefused || res.Outcome == activityio.OutcomePlatformKilled {
 					parent, parentStop, parentOutcome, parentTrip, parentDeadEnd = res.SessionID, textutil.Truncate(res.Summary, sessionfacts.CarryStopBytes), res.Outcome, res.Trip, res.DeadEnd
 				}
 			}
 		}
-		if err == nil && !decided && res.Outcome == OutcomeProviderRefused {
+		if err == nil && !decided && res.Outcome == activityio.OutcomeProviderRefused {
 			if ask := t.providerRefused(&refusals, plans.ProviderWait{Status: res.Status, Reason: res.Reason, Until: res.Until, Words: res.Words}, model); ask.Reason != "" {
 				if final, why := held(t.awaitHuman(ask, nil)); final != "" {
 					return t.finish(final, why)
@@ -2140,7 +1620,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		switch {
 		case !u.LastUncounted:
 			u.Attempts, unanswered = attempt, 0
-		case res.Outcome != OutcomeHeld:
+		case res.Outcome != activityio.OutcomeHeld:
 			// a hold's stop is a human's, not the model's silence
 			unanswered++
 		}
@@ -2166,19 +1646,19 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 			continue
 		}
-		if IsTerminal(err) {
-			return t.finish("failed", "session: "+errMessage(err))
+		if activityio.IsTerminal(err) {
+			return t.finish("failed", "session: "+activityio.ErrMessage(err))
 		}
 		last := attempt >= t.cfg.MaxSessions+u.SessionsAdded()
 		if err != nil {
-			reason = "session failed: " + errMessage(err)
+			reason = "session failed: " + activityio.ErrMessage(err)
 			if final, why := askUnanswered(); final != "" {
 				return t.finish(final, why)
 			}
 			continue
 		}
-		ran := res.Outcome == OutcomeCheckinHuman && res.CheckIn != nil && res.CheckIn.Record != nil && res.CheckIn.Record.Moment == sessionfacts.CheckInSession
-		if !res.StartFailed && (res.Outcome != OutcomeCheckinHuman && res.Outcome != OutcomeCheckinDropped ||
+		ran := res.Outcome == activityio.OutcomeCheckinHuman && res.CheckIn != nil && res.CheckIn.Record != nil && res.CheckIn.Record.Moment == sessionfacts.CheckInSession
+		if !res.StartFailed && (res.Outcome != activityio.OutcomeCheckinHuman && res.Outcome != activityio.OutcomeCheckinDropped ||
 			ran) {
 			parent, parentStop, parentOutcome, parentTrip, parentDeadEnd = res.SessionID, textutil.Truncate(res.Summary, sessionfacts.CarryStopBytes), res.Outcome, res.Trip, res.DeadEnd
 		}
@@ -2210,13 +1690,13 @@ func (t *taskRun) lifecycle() (string, error) {
 				// the check-in did not run: the round ended dead, and its
 				// stop reason asks the next session's check-in (plan E)
 				switch res.Outcome {
-				case OutcomeNoPush, OutcomeRedirect, OutcomeRetryStronger, OutcomeWallClock:
+				case activityio.OutcomeNoPush, activityio.OutcomeRedirect, activityio.OutcomeRetryStronger, activityio.OutcomeWallClock:
 					t.deadFrom = res.SessionID
-				case OutcomeDayCap:
+				case activityio.OutcomeDayCap:
 					if res.Capped == nil || res.Capped.Allowed {
 						t.deadFrom = res.SessionID
 					}
-				case OutcomeEscalate:
+				case activityio.OutcomeEscalate:
 					if capped {
 						// a month's or a project's cap stopped a session
 						// that made calls, as the day's does
@@ -2227,7 +1707,7 @@ func (t *taskRun) lifecycle() (string, error) {
 				handoverNote = res.CheckIn.Handover
 			}
 		}
-		if res.Outcome == OutcomeNoPush && t.keysCard() {
+		if res.Outcome == activityio.OutcomeNoPush && t.keysCard() {
 			var atMain gateresults.ProofsAtMain
 			if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, reproOptions()), stepnames.ActivityProofsAtMain, t.taskID).Get(t.ctx, &atMain); err != nil {
 				workflow.GetLogger(t.ctx).Warn("proofs at main", "task", t.taskID, "error", err)
@@ -2251,12 +1731,12 @@ func (t *taskRun) lifecycle() (string, error) {
 			continue
 		}
 		switch res.Outcome {
-		case OutcomeWallClock:
+		case activityio.OutcomeWallClock:
 			if final, why := timeCap(); final != "" {
 				return t.finish(final, why)
 			}
 			continue
-		case OutcomeRetryStronger:
+		case activityio.OutcomeRetryStronger:
 			// at the top rung this is a redirect: Stronger stays Stronger
 			model = t.cfg.Models.Stronger
 			t.sessionReturn(res, attempt, last)
@@ -2264,7 +1744,7 @@ func (t *taskRun) lifecycle() (string, error) {
 				return t.finish(final, why)
 			}
 			continue
-		case OutcomeCheckinHuman:
+		case activityio.OutcomeCheckinHuman:
 			var moment string
 			if res.CheckIn.Record != nil {
 				moment = res.CheckIn.Record.Moment
@@ -2272,7 +1752,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			// the work state rides the ask when no judgment ran, so the
 			// card's question holds the findings and the review verdict
 			ask := CheckinReason(cmp.Or(res.CheckIn.ReasonKind, cmp.Or(moment, "gate")), res.Reason, res.CheckIn.Cap, res.CheckIn.Findings, res.CheckIn.Review)
-			mark := CheckinStopMark{Kind: res.CheckIn.ReasonKind, Tip: cmp.Or(res.Commit, startRef),
+			mark := activityio.CheckinStopMark{Kind: res.CheckIn.ReasonKind, Tip: cmp.Or(res.Commit, startRef),
 				RaisedSessions: u.RaisedSessions}
 			if prev := t.lastCheckinStop; stopFamily(prev.Kind) == stopFamily(mark.Kind) {
 				if again := RepeatAsk(prev, mark); again.Reason != "" {
@@ -2309,29 +1789,29 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 			buy()
 			continue
-		case OutcomeCheckinDropped:
+		case activityio.OutcomeCheckinDropped:
 			// every finding dropped with evidence: the head verifies again
 			// below on the drop record, and only the re-review's own approve
 			// merges; a finding it re-raises comes back as checkin_human
 			// through the runner's re-raise guard. The check-in's pod pushed
 			// nothing: the head it judged is startRef.
 			res.Commit = startRef
-		case OutcomeNoPush, OutcomeRedirect, OutcomeProviderRefused, OutcomeDayCap, OutcomeNotStarted:
+		case activityio.OutcomeNoPush, activityio.OutcomeRedirect, activityio.OutcomeProviderRefused, activityio.OutcomeDayCap, activityio.OutcomeNotStarted:
 			if t.sessionReturn(res, attempt, last) {
 				model = t.cfg.Models.Stronger
 			}
-			if t.trackOnce < versionTrackOnce && res.Outcome == OutcomeNoPush && res.OverBound != nil {
+			if t.trackOnce < versionTrackOnce && res.Outcome == activityio.OutcomeNoPush && res.OverBound != nil {
 				// the merge of main cannot fit the card's line bound: the
 				// card closes into a successor that starts from main's tip
 				// and carries the patch and the findings
-				packed, _ := packCardLines(slices.Clone(res.Findings))
+				packed, _ := activityio.PackCardLines(slices.Clone(res.Findings))
 				return t.finish(t.closeIntoSuccessor(packed))
 			}
 			if final, why := askUnanswered(); final != "" {
 				return t.finish(final, why)
 			}
 			continue
-		case OutcomeMissingTool:
+		case activityio.OutcomeMissingTool:
 			final, why, answer, notes := t.parkOnImage(res.Tool, res.Need)
 			if final, why := held(final, why, answer); final != "" {
 				return t.finish(final, why)
@@ -2339,9 +1819,9 @@ func (t *taskRun) lifecycle() (string, error) {
 			addFindings(notes, "image")
 			refund()
 			continue
-		case OutcomeNeedsInfo, OutcomeEscalate:
+		case activityio.OutcomeNeedsInfo, activityio.OutcomeEscalate:
 			t.askFacts = res.Asked
-			if res.Outcome == OutcomeNeedsInfo {
+			if res.Outcome == activityio.OutcomeNeedsInfo {
 				if final, why := held(t.awaitPoster(res.Reason)); final != "" {
 					return t.finish(final, why)
 				}
@@ -2354,7 +1834,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 			buy()
 			continue
-		case OutcomeReplan:
+		case activityio.OutcomeReplan:
 			final, ask, done, err := t.replanCut(res)
 			if done {
 				return final, err
@@ -2364,10 +1844,10 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 			buy()
 			continue
-		case OutcomeHeld:
+		case activityio.OutcomeHeld:
 			refund()
 			continue
-		case OutcomeClosed:
+		case activityio.OutcomeClosed:
 			return t.finish("closed", closedNoChange+res.Reason)
 		}
 		startRef = res.Commit
@@ -2466,7 +1946,7 @@ func PlatformEndedReason(deaths []kube.DeathRecord) cases.Stop {
 // lines when that ended without a push: the commit its branch holds and
 // whether the gates judged it, and the agent's last message. The check-in
 // agent's handover note replaces them.
-func (t *taskRun) handoverLines(res SessionResult) []string {
+func (t *taskRun) handoverLines(res activityio.SessionResult) []string {
 	var lines []string
 	if res.Commit != "" {
 		judged := "the gates have not judged it"
@@ -2499,7 +1979,7 @@ func (t *taskRun) checkinAsk(parent string, findings, sources []string, g gatere
 			c.Source = sources[i]
 		}
 		if byID {
-			c.Group = canonicalFinding(alias, FindingID(f))
+			c.Group = canonicalFinding(alias, carddigest.FindingID(f))
 			if p := groups[c.Group]; p != nil {
 				c.PriorConfirmed, c.PriorDropped = p.Confirmed, p.Dropped
 			} else {
@@ -2550,7 +2030,7 @@ func (t *taskRun) priorFindings() (list []sessionfacts.PriorFinding, groups map[
 	var order []string
 	for _, verdicts := range t.checkinVerdicts {
 		for _, text := range slices.Sorted(maps.Keys(verdicts)) {
-			if id := FindingID(text); verdicts[text].Repeats != "" && verdicts[text].Repeats != id {
+			if id := carddigest.FindingID(text); verdicts[text].Repeats != "" && verdicts[text].Repeats != id {
 				alias[id] = verdicts[text].Repeats
 			}
 		}
@@ -2558,7 +2038,7 @@ func (t *taskRun) priorFindings() (list []sessionfacts.PriorFinding, groups map[
 	for _, verdicts := range t.checkinVerdicts {
 		counted := map[string]bool{}
 		for _, text := range slices.Sorted(maps.Keys(verdicts)) {
-			id := canonicalFinding(alias, FindingID(text))
+			id := canonicalFinding(alias, carddigest.FindingID(text))
 			p := groups[id]
 			if p == nil {
 				p = &sessionfacts.PriorFinding{ID: id, Text: text}
@@ -2592,7 +2072,7 @@ func (t *taskRun) deadAsk(stop string, gates *gateresults.GateResults) *gateresu
 
 // takeCheckin records the check-in a session ran, if any, and keeps its
 // verdicts for the rounds after.
-func (t *taskRun) takeCheckin(res SessionResult) {
+func (t *taskRun) takeCheckin(res activityio.SessionResult) {
 	if res.CheckIn == nil {
 		return
 	}
@@ -2608,7 +2088,7 @@ func (t *taskRun) takeCheckin(res SessionResult) {
 // recordCheckin keeps a check-in on the timeline beside the review it
 // judged, and its handover note as its own step: a new run rebuilds the
 // reviews' verdicts from the checkin steps (Reconcile).
-func (t *taskRun) recordCheckin(res SessionResult) {
+func (t *taskRun) recordCheckin(res activityio.SessionResult) {
 	ck := res.CheckIn
 	detail := map[string]any{
 		"round": len(t.reviews), "decision": t.momentDecision(ck), "reason_kind": ck.ReasonKind, "reason": ck.Reason,
@@ -2821,17 +2301,17 @@ func (t *taskRun) waitOnLimit(w plans.ProviderWait, model string) {
 // ask stands — is the freeze's answer, tagged with the provider's words,
 // which the next session carries.
 func (t *taskRun) takeHoldComments(words string) (heard bool) {
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalHumanComment).ReceiveAsync(&sig) {
 		switch {
 		case t.fileAnswer(sig, t.escalation):
 		case t.escalation != 0 && !t.counted(stepnames.SignalHumanComment, sig):
 			// older than the last ask: it answered another wait's question
 		default:
-			t.insertAnswer(answerKey{escalation: t.escalation, comment: sig.Comment}, answerText(sig.Author, words, sig.Body, sig.At))
+			t.insertAnswer(activityio.AnswerKey{Escalation: t.escalation, Comment: sig.Comment}, activityio.AnswerText(sig.Author, words, sig.Body, sig.At))
 			heard = true
 		}
-		sig = TaskSignal{}
+		sig = activityio.TaskSignal{}
 	}
 	return heard
 }
@@ -2850,15 +2330,15 @@ func (t *taskRun) roll(head string) (string, error) {
 		t.drainFolds()
 		last.findings = append(last.findings, t.drainChanges()...)
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
-			return t.finish("failed", "set running: "+errMessage(err))
+			return t.finish("failed", "set running: "+activityio.ErrMessage(err))
 		}
 		var next string
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRollCommit, t.taskID).Get(t.ctx, &next); err != nil {
 			if workflow.GetVersion(t.ctx, "roll-nothing", workflow.DefaultVersion, versionRollNothing) >= versionRollNothing && isNothingToRoll(err) {
 				t.rolling = false // nothing merged: no rollout to wait for
-				return t.finish("done", errMessage(err))
+				return t.finish("done", activityio.ErrMessage(err))
 			}
-			return t.finish("failed", "roll commit: "+errMessage(err))
+			return t.finish("failed", "roll commit: "+activityio.ErrMessage(err))
 		}
 		if next == head && len(last.findings) > 0 {
 			reason := last.reason
@@ -2891,7 +2371,7 @@ func (t *taskRun) factoryPR(head string) (string, error) {
 		return t.finish(final, why)
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
-		return t.finish("failed", "set running: "+errMessage(err))
+		return t.finish("failed", "set running: "+activityio.ErrMessage(err))
 	}
 	last := t.verify(head)
 	if last.final != "" {
@@ -2921,7 +2401,7 @@ func (t *taskRun) factoryActions() bool {
 // one counts.
 func (t *taskRun) drainReruns() bool {
 	rerun := false
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalRerunChecks).ReceiveAsync(&sig) {
 		rerun = t.counted(stepnames.SignalRerunChecks, sig) || rerun
 	}
@@ -2932,7 +2412,7 @@ func (t *taskRun) drainReruns() bool {
 // the poller sent it because every pin the card carries reads met, so the
 // gates read again from the first stage.
 func (t *taskRun) drainCompanions() bool {
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	return workflow.GetSignalChannel(t.ctx, stepnames.SignalCompanionLanded).ReceiveAsync(&sig)
 }
 
@@ -2971,12 +2451,12 @@ func (t *taskRun) climbed(stronger bool) bool {
 // (Funding). A failed read is no refusal: the per-call hold still guards
 // the money. It reads the caps in force, so the policy loads signalled
 // before it are dropped (drainLoads).
-func (t *taskRun) unfunded(model string) Funding {
+func (t *taskRun) unfunded(model string) activityio.Funding {
 	t.drainLoads()
-	var f Funding
+	var f activityio.Funding
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityFunding, t.taskID, model).Get(t.ctx, &f); err != nil {
 		workflow.GetLogger(t.ctx).Warn("read the attempt's funding", "task", t.taskID, "error", err)
-		return Funding{}
+		return activityio.Funding{}
 	}
 	return f
 }
@@ -2986,9 +2466,9 @@ func (t *taskRun) unfunded(model string) Funding {
 // from the session's own start when its result carries one, which for a
 // session reattached after a restart lies before began. A failed read
 // counts the session: a broken ledger must not loosen the cap.
-func (t *taskRun) sessionAnswered(res SessionResult, began time.Time, attempt int, model string) bool {
+func (t *taskRun) sessionAnswered(res activityio.SessionResult, began time.Time, attempt int, model string) bool {
 	var ok bool
-	in := SessionAnswerInput{TaskID: t.taskID, SessionID: res.SessionID, Model: model, Attempt: attempt, Since: cmp.Or(res.Started, began)}
+	in := activityio.SessionAnswerInput{TaskID: t.taskID, SessionID: res.SessionID, Model: model, Attempt: attempt, Since: cmp.Or(res.Started, began)}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySessionAnswered, in).Get(t.ctx, &ok); err != nil {
 		workflow.GetLogger(t.ctx).Warn("read whether the session got an answer", "task", t.taskID, "error", err)
 		return true
@@ -3029,7 +2509,7 @@ func (t *taskRun) capGrant(u *kernel.TaskUsage) {
 // deadlock's when the branch's head and the card's sessions the console
 // raised are unchanged. A failed check-in's repeat keeps its kind, any
 // other's asks under spend.
-func RepeatAsk(prev, mark CheckinStopMark) cases.Stop {
+func RepeatAsk(prev, mark activityio.CheckinStopMark) cases.Stop {
 	if prev.Tip == "" || prev.Tip != mark.Tip {
 		return cases.Stop{}
 	}
@@ -3073,7 +2553,7 @@ func (t *taskRun) checkinAnswer(u *kernel.TaskUsage, s checkinStop, open bool, p
 // checkinTime is the time res's start check-in took, which is no agent time
 // of the card (versionCheckinClock): the check-in is the factory's own work,
 // and a mid-session one runs inside the session's own clock.
-func (t *taskRun) checkinTime(res SessionResult) time.Duration {
+func (t *taskRun) checkinTime(res activityio.SessionResult) time.Duration {
 	if t.checkinClock < versionCheckinClock || res.CheckIn == nil || res.CheckIn.Record == nil || res.CheckIn.Record.Moment == sessionfacts.CheckInSession {
 		return 0
 	}
@@ -3082,7 +2562,7 @@ func (t *taskRun) checkinTime(res SessionResult) time.Duration {
 
 // checkinStopOf is the cap the check-in of res stopped at (CheckinStop*),
 // the kind of its own outcome, "" for any other stop.
-func checkinStopOf(res SessionResult) string {
+func checkinStopOf(res activityio.SessionResult) string {
 	if res.CheckIn == nil {
 		return ""
 	}
@@ -3149,7 +2629,7 @@ func (t *taskRun) sizeAgentTime(size string) {
 // grantPoster is grant for an answer to an information request, up to
 // MaxPosterAttempts per task.
 func (t *taskRun) grantPoster(u *kernel.TaskUsage) {
-	if u.PosterAttempts >= MaxPosterAttempts {
+	if u.PosterAttempts >= activityio.MaxPosterAttempts {
 		return
 	}
 	u.PosterAttempts++
@@ -3248,21 +2728,21 @@ func (t *taskRun) verify(commit string) (v verdict) {
 	defer func() { v.head = t.head }()
 	if t.orphanPR {
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "in-review").Get(t.ctx, nil); err != nil {
-			return verdict{final: "failed", reason: "set in-review: " + errMessage(err)}
+			return verdict{final: "failed", reason: "set in-review: " + activityio.ErrMessage(err)}
 		}
 		return t.stages(commit)
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityOpenPullRequest, t.taskID, commit).Get(t.ctx, &t.pr); err != nil {
-		if t.wipStart >= versionWipStart && isWipHead(err) {
+		if t.wipStart >= versionWipStart && activityio.IsWipHead(err) {
 			// an interim head is no finished work and no gate judged it: a
 			// session goes on from it
 			t.judged = t.judged[:len(t.judged)-1]
 			return verdict{wip: true, findings: []string{"the branch's head " + commit + " is a session's work in progress, which no gate judges: continue from it and finish the work"}, reason: "work in progress"}
 		}
-		return verdict{final: "failed", reason: "open pull request: " + errMessage(err)}
+		return verdict{final: "failed", reason: "open pull request: " + activityio.ErrMessage(err)}
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "in-review").Get(t.ctx, nil); err != nil {
-		return verdict{final: "failed", reason: "set in-review: " + errMessage(err)}
+		return verdict{final: "failed", reason: "set in-review: " + activityio.ErrMessage(err)}
 	}
 	return t.stages(commit)
 }
@@ -3278,7 +2758,7 @@ func (t *taskRun) resumeVerify(head *string) verdict {
 	for v.final != "" && v.moved && (t.holds < maxHeadHolds || t.autoMovedHead >= versionAutoMovedHead) {
 		var branch string
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityBranchHead, t.taskID).Get(t.ctx, &branch); err != nil {
-			return verdict{final: "failed", reason: "read the branch head: " + errMessage(err)}
+			return verdict{final: "failed", reason: "read the branch head: " + activityio.ErrMessage(err)}
 		}
 		if branch == "" || branch == *head {
 			break // a raced read: the gate's refusal stands
@@ -3326,7 +2806,7 @@ func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateres
 		return v, true, ""
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityAutoMergeNote, t.taskID, t.pr.Number, commit, g, rv).Get(t.ctx, nil); err != nil {
-		return verdict{}, false, "the auto merge's note failed: " + errMessage(err)
+		return verdict{}, false, "the auto merge's note failed: " + activityio.ErrMessage(err)
 	}
 	var res gateresults.MergeResult
 	v, decided, err := t.mergeAtTurn(&commit, &res, gateresults.AutoApprover, met)
@@ -3334,7 +2814,7 @@ func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateres
 	case decided:
 		return v, true, ""
 	case err != nil:
-		return verdict{}, false, "the auto merge failed: " + errMessage(err)
+		return verdict{}, false, "the auto merge failed: " + activityio.ErrMessage(err)
 	case res.Merged && res.By != "":
 		return verdict{final: "done", reason: "pull request merged by " + res.By}, true, ""
 	case res.Merged:
@@ -3367,7 +2847,7 @@ func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateres
 // Forgejo refuses keeps the wait, but a queue head's red checks take it
 // back through its turn while re-runs are left;
 // one that fails otherwise keeps the approval and is tried again after
-// mergeRetryAfter. A press on a plan's integration
+// activityio.MergeRetryAfter. A press on a plan's integration
 // card runs the criteria gate again for its own criteria and holds for a
 // human's (regate), the gate's stand kept in g, whose AutoMerge met rides
 // the merge. An answer "Check the work again" runs the gates again
@@ -3427,7 +2907,7 @@ func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covere
 				return verdict{reask: true, reason: "the switch to the planner was refused"}
 			}
 		}
-		var sig TaskSignal
+		var sig activityio.TaskSignal
 		signalled := false
 		for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
 			if t.counted(stepnames.SignalApproved, sig) {
@@ -3478,17 +2958,17 @@ func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covere
 		}
 		if err != nil {
 			workflow.GetLogger(t.ctx).Warn("merge", "task", t.taskID, "error", err)
-			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReportMergeFailure, t.taskID, t.pr.Number, commit, approver, errMessage(err)).Get(t.ctx, nil); err != nil {
+			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReportMergeFailure, t.taskID, t.pr.Number, commit, approver, activityio.ErrMessage(err)).Get(t.ctx, nil); err != nil {
 				workflow.GetLogger(t.ctx).Warn("report merge failure", "task", t.taskID, "error", err)
 			}
-			res = gateresults.MergeResult{Failed: errMessage(err)}
+			res = gateresults.MergeResult{Failed: activityio.ErrMessage(err)}
 		}
 		switch {
 		case res.Merged && res.By != "":
 			return verdict{final: "done", reason: "pull request merged by " + res.By}
 		case res.Merged:
 			return verdict{final: "done", reason: "pull request merged by factory-merge after " + approver + "'s approval"}
-		case res.Failed != "" && failures >= maxMergeRetries:
+		case res.Failed != "" && failures >= activityio.MaxMergeRetries:
 			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReportMergeRetriesExhausted, t.taskID, t.pr.Number, commit, approver).Get(t.ctx, nil); err != nil {
 				workflow.GetLogger(t.ctx).Warn("report merge retries exhausted", "task", t.taskID, "error", err)
 			}
@@ -3500,7 +2980,7 @@ func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covere
 		case res.Failed != "":
 			failures++
 			timerCtx, cancel := workflow.WithCancel(t.ctx)
-			retry, cancelRetry = workflow.NewTimer(timerCtx, mergeRetryAfter), cancel
+			retry, cancelRetry = workflow.NewTimer(timerCtx, activityio.MergeRetryAfter), cancel
 		case res.MovedHead:
 			// Merge voided the granted approval for the moved head
 			return verdict{moved: true, reason: res.Refusal}
@@ -3539,7 +3019,7 @@ func (t *taskRun) regate(commit string, g gateresults.GateResults, approver stri
 		var res gateresults.CriteriaResult
 		v, decided, err := t.criteria(&res, commit)
 		if err != nil {
-			return verdict{final: "failed", reason: "criteria gate: " + errMessage(err)}, true, false, nil
+			return verdict{final: "failed", reason: "criteria gate: " + activityio.ErrMessage(err)}, true, false, nil
 		}
 		if decided {
 			return v, true, false, nil
@@ -3557,7 +3037,7 @@ func (t *taskRun) regate(commit string, g gateresults.GateResults, approver stri
 		}
 		if lines = append(lines, res.Card...); len(lines) > 0 {
 			if err := t.askAgain(commit, g, lines); err != nil {
-				return verdict{final: "failed", reason: "request approval: " + errMessage(err)}, true, false, stand
+				return verdict{final: "failed", reason: "request approval: " + activityio.ErrMessage(err)}, true, false, stand
 			}
 			held = true
 			if len(capped) > 0 {
@@ -3586,19 +3066,19 @@ func (t *taskRun) regate(commit string, g gateresults.GateResults, approver stri
 // AutoMerge on g leaves the merge to a human, with the last ask's reviews,
 // as approve asks. An approval sent before it is none of it.
 func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []string) error {
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
 		t.recordIgnored(stepnames.SignalApproved, sig, "sent before this approval request")
 	}
 	card := slices.Clone(lines)
 	for _, l := range t.askedCard {
-		card = appendNew(card, l)
+		card = activityio.AppendNew(card, l)
 	}
 	in := t.asked
 	in.Commit, in.Gates, in.WhyHuman = commit, g, slices.Clone(card)
 	_, _, unmet := AutoMerge(g, in.Review, t.source)
 	for _, l := range unmet {
-		in.WhyHuman = appendNew(in.WhyHuman, l)
+		in.WhyHuman = activityio.AppendNew(in.WhyHuman, l)
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestApproval, t.taskID, in).Get(t.ctx, nil); err != nil {
 		return err
@@ -3644,14 +3124,6 @@ func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, appr
 	}
 }
 
-// maxMergeRetries bounds the retries of one approval's merge: with
-// mergeRetryAfter, an hour.
-const maxMergeRetries = 6
-
-// mergeRetryAfter is how long a merge that failed (Forgejo unreachable,
-// not refusing) waits before the kept approval is tried again.
-const mergeRetryAfter = 10 * time.Minute
-
 // conflictVerdict sends a pull request that no longer merges into main
 // back to the agent. The worker bases its commit on the main commit the
 // merge brings in, so main's changes, .forgejo/ among them, stay main's.
@@ -3674,7 +3146,7 @@ func mergeOptions() workflow.ActivityOptions {
 			InitialInterval:        10 * time.Second,
 			MaximumInterval:        time.Minute,
 			MaximumAttempts:        mergeAttempts,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
 }
@@ -3682,7 +3154,7 @@ func mergeOptions() workflow.ActivityOptions {
 const mergeAttempts = 5
 
 // recordIgnored records a received signal that does not count.
-func (t *taskRun) recordIgnored(name string, sig TaskSignal, why string) {
+func (t *taskRun) recordIgnored(name string, sig activityio.TaskSignal, why string) {
 	detail := map[string]any{"signal": name, "author": sig.Author, "pr": sig.PR, "ignored": why}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "signal", detail).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record signal", "error", err)
@@ -3693,24 +3165,16 @@ func (t *taskRun) recordIgnored(name string, sig TaskSignal, why string) {
 // a dead factoryd's attempt is retried once on the next.
 func reproOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
-		StartToCloseTimeout:    reproActivityTimeout,
-		ScheduleToCloseTimeout: 2*reproActivityTimeout + time.Minute,
+		StartToCloseTimeout:    activityio.ReproActivityTimeout,
+		ScheduleToCloseTimeout: 2*activityio.ReproActivityTimeout + time.Minute,
 		HeartbeatTimeout:       2 * time.Minute,
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        2,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
 }
-
-// reproActivityTimeout bounds one reproduction attempt: two runs, at the
-// base and at the head, each a pod start (an image pull) and the command,
-// at most MaxReproTimeout.
-const reproActivityTimeout = 2 * (MaxReproTimeout + 10*time.Minute)
-
-// MaxReproTimeout is the longest reproduction command run.
-const MaxReproTimeout = 15 * time.Minute
 
 // requestPlanOptions: asking for a plan also proposes its hold-outs, one
 // review model call; it heartbeats while the call runs.
@@ -3723,22 +3187,16 @@ func requestPlanOptions() workflow.ActivityOptions {
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        3,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
 }
-
-// reviewActivityMax bounds one attempt of a review or audit, whatever the
-// parts of its diff: the heartbeat finds a lost worker and a cancel reaches
-// the calls; the gate watch alerts at the parts' bound (boundByParts),
-// fanOutTripMargin before it at the latest.
-const reviewActivityMax = 6 * time.Hour
 
 // fanOutOptions: one review or audit makes a call for each part of its
 // diff; it heartbeats.
 func fanOutOptions() workflow.ActivityOptions {
 	o := reviewOptions()
-	o.StartToCloseTimeout, o.ScheduleToCloseTimeout = reviewActivityMax, 3*reviewActivityMax
+	o.StartToCloseTimeout, o.ScheduleToCloseTimeout = activityio.ReviewActivityMax, 3*activityio.ReviewActivityMax
 	return o
 }
 
@@ -3753,7 +3211,7 @@ func reviewOptions() workflow.ActivityOptions {
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        3,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
 }
@@ -3890,18 +3348,18 @@ func (t *taskRun) gateAnswered(final, why string, changes []string) (verdict, bo
 	case res != nil && res.Action == cases.ActRerunChecks:
 		head := t.head
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, head).Get(t.ctx, &head); err != nil {
-			return verdict{final: "failed", reason: "re-run the checks: " + errMessage(err)}, true
+			return verdict{final: "failed", reason: "re-run the checks: " + activityio.ErrMessage(err)}, true
 		}
 		t.rerunHead = head
 		// the gates beside the old head's checks stop: the new head's
 		// checks wait runs its own
-		t.cancelBeside(checksFailed)
+		t.cancelBeside(activityio.ChecksFailed)
 		return t.verify(head), true
 	case res != nil && res.Action == cases.ActHandover:
 		t.nextModel = t.handoverModel("", res.Args)
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "in-review").Get(t.ctx, nil); err != nil {
-		return verdict{final: "failed", reason: "set in-review: " + errMessage(err)}, true
+		return verdict{final: "failed", reason: "set in-review: " + activityio.ErrMessage(err)}, true
 	}
 	return verdict{}, false
 }
@@ -4101,7 +3559,7 @@ const GateStopped = "The gate supervisor stopped "
 func (t *taskRun) gateAnswer(ask workflow.Future) gateresults.GateDecision {
 	var d gateresults.GateDecision
 	if err := ask.Get(t.ctx, &d); err != nil {
-		return gateresults.GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "the gate supervisor failed: " + errMessage(err),
+		return gateresults.GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "the gate supervisor failed: " + activityio.ErrMessage(err),
 			Recommendation: "look at the activity and its alert yourself"}
 	}
 	return d
@@ -4272,22 +3730,18 @@ func (t *taskRun) sessionCharge(began time.Time, checkin time.Duration) time.Dur
 // share one schedule-to-close budget: the task's remaining agent time.
 func (t *taskRun) sessionOptions(remaining time.Duration) workflow.ActivityOptions {
 	return workflow.ActivityOptions{
-		StartToCloseTimeout:    remaining + sessionGrace,
-		ScheduleToCloseTimeout: remaining + sessionGrace,
+		StartToCloseTimeout:    remaining + activityio.SessionGrace,
+		ScheduleToCloseTimeout: remaining + activityio.SessionGrace,
 		HeartbeatTimeout:       2 * time.Minute,
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval: 10 * time.Second,
 			// every factoryd restart costs the session one attempt (a detach
 			// and a reattach, roadmap 222, item 2)
 			MaximumAttempts:        10,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
 }
-
-// checksPollMargin is how long the checks wait's poll ends before its
-// activity's deadline.
-const checksPollMargin = time.Minute
 
 // legacyChecksTimeout is the checks wait's limit for a run from before
 // versionChecksWait.
@@ -4310,7 +3764,7 @@ func (t *taskRun) checksBound() time.Duration {
 // minutes; its poll ends one minute before that. A run from before keeps
 // its recorded 45m + 1m.
 func (t *taskRun) checksOptions() workflow.ActivityOptions {
-	timeout := t.checksBound() + checksPollMargin
+	timeout := t.checksBound() + activityio.ChecksPollMargin
 	if t.checksWait >= versionChecksWait {
 		timeout += gateresults.BundleReads + cmp.Or(t.cfg.Task.SupervisorTimeout, policy.MaxSupervisorTimeout) + time.Minute
 	}
@@ -4321,7 +3775,7 @@ func (t *taskRun) checksOptions() workflow.ActivityOptions {
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        5,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
 }
@@ -4331,7 +3785,7 @@ func (t *taskRun) checksOptions() workflow.ActivityOptions {
 // request is opened and after the checks, so a merge or a rejection is
 // never overridden by another attempt.
 func (t *taskRun) decided() (final, reason string, ok bool) {
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalPRMerged).ReceiveAsync(&sig) {
 		if final, reason, ok := t.decide(stepnames.SignalPRMerged, sig); ok {
 			return final, reason, true
@@ -4352,7 +3806,7 @@ func (t *taskRun) decided() (final, reason string, ok bool) {
 // decided counts it: ok false when it does not count (another pull
 // request's event). An issue's close always decides, by whether its pull
 // request merged.
-func (t *taskRun) decide(name string, sig TaskSignal) (final, reason string, ok bool) {
+func (t *taskRun) decide(name string, sig activityio.TaskSignal) (final, reason string, ok bool) {
 	switch name {
 	case stepnames.SignalPRMerged:
 		if t.counted(name, sig) {
@@ -4370,12 +3824,6 @@ func (t *taskRun) decide(name string, sig TaskSignal) (final, reason string, ok 
 	return "", "", false
 }
 
-// ChangeRequested phrases a reviewer's change request as a finding, the
-// same way from a signal and from Reconcile so the two coincide.
-func ChangeRequested(author, body string, at time.Time) string {
-	return "reviewer " + author + " requested changes" + dated(at) + ": " + body
-}
-
 // drainChanges coalesces every pending change request (one review with
 // many comments sends many) into one findings list for one attempt. Its
 // writer (changesBy) is the newest person among them, else the newest
@@ -4383,10 +3831,10 @@ func ChangeRequested(author, body string, at time.Time) string {
 // rung 3 draw at a cap.
 func (t *taskRun) drainChanges() []string {
 	var out []string
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalChangesRequested).ReceiveAsync(&sig) {
 		if t.counted(stepnames.SignalChangesRequested, sig) {
-			out = append(out, ChangeRequested(sig.Author, sig.Body, sig.At))
+			out = append(out, activityio.ChangeRequested(sig.Author, sig.Body, sig.At))
 			if len(out) == 1 || gateresults.IsPerson(sig.Author) || !gateresults.IsPerson(t.changesBy) {
 				t.changesBy = sig.Author
 			}
@@ -4442,7 +3890,7 @@ func (t *taskRun) awaitHuman(s cases.Stop, choices []string) (final, why string,
 func (t *taskRun) awaitHumanAgain(question string, choices []string) (final, why string, answer []string) {
 	question = cmp.Or(question, cases.EscalationQuestion(HealedReason))
 	if err := t.ask(restartStop, question, choices); err != nil {
-		return "failed", escalateFailed + errMessage(err), nil
+		return "failed", escalateFailed + activityio.ErrMessage(err), nil
 	}
 	return t.awaitAnswer(question, nil)
 }
@@ -4468,7 +3916,7 @@ func (t *taskRun) awaitHumanUntil(s cases.Stop, choices []string, end waitEnd) (
 		question = t.askFacts.Question
 	}
 	if err := t.ask(s, question, choices); err != nil {
-		return "failed", escalateFailed + errMessage(err), nil
+		return "failed", escalateFailed + activityio.ErrMessage(err), nil
 	}
 	if t.resolution != nil {
 		return "", "", nil
@@ -4479,13 +3927,13 @@ func (t *taskRun) awaitHumanUntil(s cases.Stop, choices []string, end waitEnd) (
 // queuedCase is a case_resolved this run took for a case it did not wait
 // on (versionCaseQueue): its signal, and when the answer came.
 type queuedCase struct {
-	signal CaseSignal
+	signal activityio.CaseSignal
 	at     time.Time
 }
 
 // queueResolved keeps c, the answer of a case the run does not wait on,
 // for the wait that comes to the case (versionCaseQueue).
-func (t *taskRun) queueResolved(c CaseSignal, at time.Time) {
+func (t *taskRun) queueResolved(c activityio.CaseSignal, at time.Time) {
 	if t.caseQueue < versionCaseQueue {
 		return
 	}
@@ -4500,7 +3948,7 @@ func (t *taskRun) queueResolved(c CaseSignal, at time.Time) {
 // (ActReverify). Another answer waits for the wait that comes to its case.
 func (t *taskRun) drainReverify() bool {
 	again := false
-	var done TaskSignal
+	var done activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalCaseResolved).ReceiveAsync(&done) {
 		if c := done.Case; c != nil && c.CaseID != 0 {
 			t.answerBeside(c.CaseID, c.Res)
@@ -4510,14 +3958,14 @@ func (t *taskRun) drainReverify() bool {
 				t.queueResolved(*c, done.At)
 			}
 		}
-		done = TaskSignal{}
+		done = activityio.TaskSignal{}
 	}
 	return again
 }
 
 // ask escalates the task with stop s, whose reason asks question, and the
 // agent's choices, if any: only comments newer than its comment answer
-// it (answerOf). The stop opens its case (OpenTrip). The
+// it (activityio.AnswerOf). The stop opens its case (OpenTrip). The
 // resolution of one rung 0 resolved is the run's, and no one was asked,
 // else the run waits on the case and its ask's comment. At versionCaseQueue
 // a wait that comes to a case whose answer came while the run waited on
@@ -4540,7 +3988,7 @@ func (t *taskRun) ask(s cases.Stop, question string, choices []string) error {
 		if in.Extra == nil {
 			in.Extra = map[string]any{}
 		}
-		in.Extra[FactCheckinMark], t.tripMark = *t.tripMark, nil
+		in.Extra[activityio.FactCheckinMark], t.tripMark = *t.tripMark, nil
 	}
 	if err := workflow.ExecuteActivity(t.short, cases.ActivityOpenTrip, in).Get(t.ctx, &out); err != nil {
 		return err
@@ -4550,7 +3998,7 @@ func (t *taskRun) ask(s cases.Stop, question string, choices []string) error {
 		return nil
 	}
 	t.caseID, t.escalation = out.CaseID, out.Comment
-	t.anchors = append(t.anchors, anchor{comment: t.escalation, question: question})
+	t.anchors = append(t.anchors, activityio.Anchor{Comment: t.escalation, Question: question})
 	if q, ok := t.resolvedQueue[out.CaseID]; ok && t.caseQueue >= versionCaseQueue {
 		// the answer came while the run waited on another case: this wait
 		// takes it at once, as one taken live (versionCaseQueue)
@@ -4558,7 +4006,7 @@ func (t *taskRun) ask(s cases.Stop, question string, choices []string) error {
 		res := q.signal.Res
 		t.resolution = &res
 		if note := strings.TrimSpace(res.Note); note != "" || q.signal.Comment != 0 {
-			t.insertAnswer(t.resolutionKey(q.signal.CaseID, q.signal.Comment), answerText(q.signal.By, question, cmp.Or(note, res.Sentence()), q.at))
+			t.insertAnswer(t.resolutionKey(q.signal.CaseID, q.signal.Comment), activityio.AnswerText(q.signal.By, question, cmp.Or(note, res.Sentence()), q.at))
 		}
 	}
 	if t.resolution == nil && t.inTurn && t.humanWaitQueue >= versionHumanWaitQueue {
@@ -4571,8 +4019,8 @@ func (t *taskRun) ask(s cases.Stop, question string, choices []string) error {
 func (t *taskRun) newestAnchor() int64 {
 	var newest int64
 	for _, a := range t.anchors {
-		if !a.request {
-			newest = max(newest, a.comment)
+		if !a.Request {
+			newest = max(newest, a.Comment)
 		}
 	}
 	return newest
@@ -4586,7 +4034,7 @@ func (t *taskRun) newestAnchor() int64 {
 // that asks the wait's question again makes that case the wait's
 // (versionAskedAgainCase). It answers whether the wait's own case was
 // faced.
-func (t *taskRun) takeFaced(sig TaskSignal, question string, stopped ...*besideRun) bool {
+func (t *taskRun) takeFaced(sig activityio.TaskSignal, question string, stopped ...*besideRun) bool {
 	c := sig.Case
 	if c == nil || c.Comment == 0 || workflow.GetVersion(t.ctx, "case-faced", workflow.DefaultVersion, versionCaseFaced) < versionCaseFaced {
 		return false
@@ -4594,7 +4042,7 @@ func (t *taskRun) takeFaced(sig TaskSignal, question string, stopped ...*besideR
 	for _, f := range slices.Concat(t.beside, stopped) {
 		if f.caseID == c.CaseID && f.comment == 0 {
 			f.comment = c.Comment
-			t.anchors = append(t.anchors, anchor{comment: c.Comment, question: cases.EscalationQuestion(f.asked.Reason)})
+			t.anchors = append(t.anchors, activityio.Anchor{Comment: c.Comment, Question: cases.EscalationQuestion(f.asked.Reason)})
 		}
 	}
 	if t.askedAgainCase(c) {
@@ -4604,7 +4052,7 @@ func (t *taskRun) takeFaced(sig TaskSignal, question string, stopped ...*besideR
 		return false
 	}
 	t.escalation = c.Comment
-	t.anchors = append(t.anchors, anchor{comment: c.Comment, question: question})
+	t.anchors = append(t.anchors, activityio.Anchor{Comment: c.Comment, Question: question})
 	return true
 }
 
@@ -4669,15 +4117,15 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 				}
 			}
 		}
-		var shown TaskSignal
-		var replay []TaskSignal
+		var shown activityio.TaskSignal
+		var replay []activityio.TaskSignal
 		for workflow.GetSignalChannel(t.ctx, stepnames.SignalCaseFaced).ReceiveAsync(&shown) {
 			if t.takeFaced(shown, question) {
 				replay, t.kept = append(replay, t.kept...), nil
 			}
-			shown = TaskSignal{}
+			shown = activityio.TaskSignal{}
 		}
-		var done TaskSignal
+		var done activityio.TaskSignal
 		for workflow.GetSignalChannel(t.ctx, stepnames.SignalCaseResolved).ReceiveAsync(&done) {
 			if c := done.Case; c != nil && c.CaseID != 0 {
 				t.answerBeside(c.CaseID, c.Res)
@@ -4688,23 +4136,23 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 				res := c.Res
 				t.resolution, resolved = &res, true
 				if note := strings.TrimSpace(res.Note); note != "" || c.Comment != 0 {
-					t.insertAnswer(t.resolutionKey(c.CaseID, c.Comment), answerText(c.By, question, cmp.Or(note, res.Sentence()), done.At))
+					t.insertAnswer(t.resolutionKey(c.CaseID, c.Comment), activityio.AnswerText(c.By, question, cmp.Or(note, res.Sentence()), done.At))
 				}
 				heard = append(heard, c.Comment)
 			case c != nil && c.CaseID != 0:
 				t.queueResolved(*c, done.At)
 			}
-			done = TaskSignal{}
+			done = activityio.TaskSignal{}
 		}
-		var take func(sig TaskSignal)
-		take = func(sig TaskSignal) {
+		var take func(sig activityio.TaskSignal)
+		take = func(sig activityio.TaskSignal) {
 			if t.caseID != 0 && t.escalation == 0 && sig.Comment > t.newestAnchor() && t.caseHeld() {
 				// the face's comment is unknown, and this reply is newer than
 				// every question asked: it may answer the face, which the
 				// store holds when its signal is late or lost
 				switch face := t.caseState(); {
 				case face.Comment != 0:
-					if t.takeFaced(TaskSignal{Author: kernel.FactoryDecider, Comment: face.Comment, Case: &CaseSignal{CaseID: t.caseID, Rung: 3, By: kernel.FactoryDecider, Comment: face.Comment}}, question) {
+					if t.takeFaced(activityio.TaskSignal{Author: kernel.FactoryDecider, Comment: face.Comment, Case: &activityio.CaseSignal{CaseID: t.caseID, Rung: 3, By: kernel.FactoryDecider, Comment: face.Comment}}, question) {
 						kept := t.kept
 						t.kept = nil
 						for _, e := range kept {
@@ -4725,20 +4173,20 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 			if !t.counted(stepnames.SignalHumanComment, sig) {
 				return
 			}
-			if slices.Contains(t.answerKeys, answerKey{escalation: t.escalation, comment: sig.Comment}) {
+			if slices.Contains(t.answerKeys, activityio.AnswerKey{Escalation: t.escalation, Comment: sig.Comment}) {
 				return // the webhook's copy of a resolution's comment
 			}
 			if t.resolution == nil {
 				t.resolution = &cases.Resolution{Action: cases.ActContinue, Note: sig.Body}
 			}
 			heard = append(heard, sig.Comment)
-			t.insertAnswer(answerKey{escalation: t.escalation, comment: sig.Comment}, answerText(sig.Author, question, sig.Body, sig.At))
+			t.insertAnswer(activityio.AnswerKey{Escalation: t.escalation, Comment: sig.Comment}, activityio.AnswerText(sig.Author, question, sig.Body, sig.At))
 			return
 		}
 		for _, sig := range replay {
 			take(sig)
 		}
-		var sig TaskSignal
+		var sig activityio.TaskSignal
 		for workflow.GetSignalChannel(t.ctx, stepnames.SignalHumanComment).ReceiveAsync(&sig) {
 			take(sig)
 		}
@@ -4781,10 +4229,10 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 // resolutionKey is the answer key of case caseID's resolution, carried by
 // comment: one that carries none names its case (versionCaseHeld), so the
 // answer of a later case with none, as rung 1's, is not taken for a copy.
-func (t *taskRun) resolutionKey(caseID, comment int64) answerKey {
-	k := answerKey{escalation: t.escalation, comment: comment}
+func (t *taskRun) resolutionKey(caseID, comment int64) activityio.AnswerKey {
+	k := activityio.AnswerKey{Escalation: t.escalation, Comment: comment}
 	if comment == 0 && t.caseHeld() {
-		k.caseID = caseID
+		k.CaseID = caseID
 	}
 	return k
 }
@@ -4880,8 +4328,8 @@ func (t *taskRun) capAsk(c plans.CapRefusal, model string) (s cases.Stop, w *cap
 	}
 	w = &capWait{until: until, model: model, decision: c.Decision}
 	t.drainLoads()
-	var res CapResumed
-	in := CapCheck{TaskID: t.taskID, Model: model, Decision: c.Decision, RefusedAt: c.At}
+	var res activityio.CapResumed
+	in := activityio.CapCheck{TaskID: t.taskID, Model: model, Decision: c.Decision, RefusedAt: c.At}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityCapResume, in).Get(t.ctx, &res); err != nil {
 		workflow.GetLogger(t.ctx).Warn("cap check before the ask", "task", t.taskID, "cap", c.Decision, "error", err)
 	} else if res.Resume {
@@ -5015,14 +4463,14 @@ func (d *capWait) arm(after time.Duration) {
 func (d *capWait) check() {
 	d.checking, d.turned = true, !workflow.Now(d.ctx).Before(d.until)
 	opts := workflow.WithActivityOptions(d.ctx, FinishOptions())
-	d.next = workflow.ExecuteActivity(opts, stepnames.ActivityCapResume, CapCheck{TaskID: d.t.taskID, Model: d.model, Decision: d.decision, Turned: d.turned})
+	d.next = workflow.ExecuteActivity(opts, stepnames.ActivityCapResume, activityio.CapCheck{TaskID: d.t.taskID, Model: d.model, Decision: d.decision, Turned: d.turned})
 }
 
 // resumed reads check f: whether it ends the wait. One that failed waits
 // on; settles becomes the check's, set when it found the version in force
 // not yet binding at the gateway.
 func (d *capWait) resumed(f workflow.Future) bool {
-	var res CapResumed
+	var res activityio.CapResumed
 	if err := f.Get(d.ctx, &res); err != nil {
 		workflow.GetLogger(d.ctx).Warn("cap check", "task", d.t.taskID, "cap", d.decision, "error", err)
 	}
@@ -5113,7 +4561,7 @@ func (t *taskRun) awaitBurst(wake []string, pass func() (heard []int64, stop boo
 		}
 		sel.AddFuture(quiet, func(workflow.Future) { closed = true })
 		sel.Select(t.ctx)
-		var sig TaskSignal
+		var sig activityio.TaskSignal
 		for workflow.GetSignalChannel(t.ctx, stepnames.SignalAnswerWhole).ReceiveAsync(&sig) {
 			whole = max(whole, sig.Comment)
 		}
@@ -5141,9 +4589,9 @@ func (t *taskRun) awaitPoster(reason string) (final, why string, changes []strin
 	}
 	t.askFacts = nil
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestInfo, args...).Get(t.ctx, &t.infoRequest); err != nil {
-		return "failed", "request information: " + errMessage(err), nil
+		return "failed", "request information: " + activityio.ErrMessage(err), nil
 	}
-	t.anchors = append(t.anchors, anchor{comment: t.infoRequest, request: true, question: reason})
+	t.anchors = append(t.anchors, activityio.Anchor{Comment: t.infoRequest, Request: true, Question: reason})
 	return t.waitPoster(workflow.Now(t.ctx))
 }
 
@@ -5151,14 +4599,14 @@ func (t *taskRun) awaitPoster(reason string) (final, why string, changes []strin
 // comments after the information request of since (and the burst that
 // comment opens is over), a reviewer asks for changes, a terminal signal
 // decides the task, a person's replan sends a direct card to the planner,
-// or infoWait after since passes: then the issue closes
+// or activityio.InfoWait after since passes: then the issue closes
 // as not reproducible and the task ends closed. An answer goes to
 // t.posterInfo; changes are the change requests.
 func (t *taskRun) waitPoster(since time.Time) (final, why string, changes []string) {
 	timerCtx, cancel := workflow.WithCancel(t.ctx)
 	defer cancel()
 	var expiry workflow.Future
-	if left := infoWait - workflow.Now(t.ctx).Sub(since); left > 0 {
+	if left := activityio.InfoWait - workflow.Now(t.ctx).Sub(since); left > 0 {
 		expiry = workflow.NewTimer(timerCtx, left)
 	}
 	wake := []string{stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalIssueClosed, stepnames.SignalChangesRequested, stepnames.SignalHumanComment, stepnames.SignalPosterComment}
@@ -5178,11 +4626,11 @@ func (t *taskRun) waitPoster(since time.Time) (final, why string, changes []stri
 			}
 		}
 		for _, n := range []string{stepnames.SignalHumanComment, stepnames.SignalPosterComment} {
-			var sig TaskSignal
+			var sig activityio.TaskSignal
 			for workflow.GetSignalChannel(t.ctx, n).ReceiveAsync(&sig) {
 				if t.answersInfoRequest(n, sig) {
 					heard = append(heard, sig.Comment)
-					t.posterInfo, t.answerComments = append(t.posterInfo, posterText(sig.Author, sig.Body)), append(t.answerComments, sig.Comment)
+					t.posterInfo, t.answerComments = append(t.posterInfo, activityio.PosterText(sig.Author, sig.Body)), append(t.answerComments, sig.Comment)
 				}
 			}
 		}
@@ -5208,21 +4656,17 @@ func (t *taskRun) waitPoster(since time.Time) (final, why string, changes []stri
 		}
 		if expired {
 			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityCloseNotReproduced, t.taskID).Get(t.ctx, nil); err != nil {
-				return "failed", "close as not reproducible: " + errMessage(err), nil
+				return "failed", "close as not reproducible: " + activityio.ErrMessage(err), nil
 			}
-			return "closed", notReproducedClose, nil
+			return "closed", activityio.NotReproducedClose, nil
 		}
 	}
 }
 
-// notReproducedClose is the comment, and the task's final reason, of an
-// information request no one answered within infoWait.
-const notReproducedClose = "not reproducible, no answer in 14 days"
-
 // answersInfoRequest records a comment signal received while waiting on
 // the issue's author and reports whether it answers the request: newer
 // than its comment.
-func (t *taskRun) answersInfoRequest(name string, sig TaskSignal) bool {
+func (t *taskRun) answersInfoRequest(name string, sig activityio.TaskSignal) bool {
 	counts := t.infoRequest != 0 && sig.Comment > t.infoRequest
 	detail := map[string]any{"signal": name, "author": sig.Author, "comment": sig.Comment}
 	if !counts {
@@ -5234,16 +4678,11 @@ func (t *taskRun) answersInfoRequest(name string, sig TaskSignal) bool {
 	return counts
 }
 
-// posterText is one answer of the issue's author as the sessions get it.
-func posterText(author, body string) string {
-	return author + ": " + textutil.Truncate(body, MaxAnswer)
-}
-
 // counted records a received signal on the timeline and reports whether it
 // counts: an issue event always, a pull request event only for the pull
 // request this workflow opened (a hand-opened PR on the task branch is not
 // the task's).
-func (t *taskRun) counted(name string, sig TaskSignal) bool {
+func (t *taskRun) counted(name string, sig activityio.TaskSignal) bool {
 	counts := name == stepnames.SignalIssueClosed || (t.pr.Number != 0 && sig.PR == t.pr.Number)
 	detail := map[string]any{"signal": name, "author": sig.Author, "pr": sig.PR}
 	if !counts {
@@ -5277,7 +4716,7 @@ func (t *taskRun) issueClosed() (final, reason string, findings []string) {
 	}
 	var merged bool
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityPullRequestMerged, t.taskID, t.pr.Number).Get(t.ctx, &merged); err != nil {
-		return "failed", alerts.ReasonIssueClosed + alerts.ReasonMergeUnknown + errMessage(err), nil
+		return "failed", alerts.ReasonIssueClosed + alerts.ReasonMergeUnknown + activityio.ErrMessage(err), nil
 	}
 	if merged {
 		return "done", "pull request merged", nil
@@ -5306,9 +4745,9 @@ func (t *taskRun) closedWithoutMerge() string {
 // the filing failed.
 func (t *taskRun) closeIntoSuccessor(findings string) (final, reason string) {
 	var succ string
-	in := SuccessorInput{TaskID: t.taskID, Findings: findings, PR: t.pr.Number}
+	in := activityio.SuccessorInput{TaskID: t.taskID, Findings: findings, PR: t.pr.Number}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySuccessor, in).Get(t.ctx, &succ); err != nil {
-		return "failed", "close into the successor: " + errMessage(err)
+		return "failed", "close into the successor: " + activityio.ErrMessage(err)
 	}
 	return "closed", "cut into successor " + succ
 }
@@ -5408,7 +4847,7 @@ func rolloutWaitOptions(bound time.Duration) workflow.ActivityOptions {
 			InitialInterval:        10 * time.Second,
 			MaximumInterval:        time.Minute,
 			MaximumAttempts:        10,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
 }
@@ -5424,7 +4863,7 @@ func FinishOptions() workflow.ActivityOptions {
 			InitialInterval:        5 * time.Second,
 			MaximumInterval:        5 * time.Minute,
 			MaximumAttempts:        0,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
 }
@@ -5440,17 +4879,9 @@ func changeSetOptions() workflow.ActivityOptions {
 			InitialInterval:        2 * time.Second,
 			BackoffCoefficient:     2,
 			MaximumAttempts:        3,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
-}
-
-func errMessage(err error) string {
-	var app *temporal.ApplicationError
-	if errors.As(err, &app) {
-		return app.Message()
-	}
-	return err.Error()
 }
 
 // isWallClockTimeout is a RunSession attempt that ran out of the task's
@@ -5467,35 +4898,14 @@ func isWallClockTimeout(err error) bool {
 	return false
 }
 
-// IsTerminal reports whether err is an activity error no retry can fix
-// (TerminalError).
-func IsTerminal(err error) bool {
-	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.Type() == TerminalErrType
-}
-
-func isWipHead(err error) bool {
-	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.Type() == errWipHead
-}
-
 func isNothingToRoll(err error) bool {
 	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.Type() == errNothingToRoll
+	return errors.As(err, &app) && app.Type() == activityio.ErrNothingToRoll
 }
-
-func isHeadMoved(err error) bool {
-	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.Type() == errHeadMoved
-}
-
-// ErrDrawRefused types a draw's refusal past a bound (an empty pool): the
-// grant it was to record buys nothing and the card asks a human.
-const ErrDrawRefused = "draw-refused"
 
 func drawRefused(err error) bool {
 	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.Type() == ErrDrawRefused
+	return errors.As(err, &app) && app.Type() == activityio.ErrDrawRefused
 }
 
 // imageNotPinned is a RunSession that refused its card's image as one with
@@ -5515,35 +4925,6 @@ const HealedReason = "factoryd restarted while the task waited for a human; the 
 // AsklessReason is what the heal pass asks again of a card that waits for
 // a human with no live ask.
 const AsklessReason = "the task waited for a human with no question open; the question above still stands."
-
-// MaxAnswer bounds an answer's body, in bytes, in the list every later
-// session gets as the ANSWERS or POSTER_INFO env var (EnvFit and
-// MaxCarriedAnswers bound the list); the issue keeps it whole, and the
-// console refuses a longer one.
-const MaxAnswer = 4000
-
-// answerText is one human answer as the sessions get it, tagged with the
-// question it answers and its date.
-func answerText(author, question, body string, at time.Time) string {
-	return fmt.Sprintf("%s%s, to %q: %s", answerer(author), dated(at), textutil.Truncate(question, 300), textutil.Truncate(body, MaxAnswer))
-}
-
-// answerer names an escalation's answerer to the agent: a person by their
-// login, the project agent's own user as what it is, never a human.
-func answerer(author string) string {
-	if author == kernel.ChatUser {
-		return "the project agent " + kernel.ChatUser
-	}
-	return author
-}
-
-// dated is " (YYYY-MM-DD)" in UTC, "" for no time.
-func dated(at time.Time) string {
-	if at.IsZero() {
-		return ""
-	}
-	return " (" + at.UTC().Format("2006-01-02") + ")"
-}
 
 // FailureWords are an activity's failure as a run's note: the
 // application error's message, else the error's text.
@@ -5568,12 +4949,6 @@ func FollowOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
 		StartToCloseTimeout: bound,
 		HeartbeatTimeout:    heartbeat,
 		RetryPolicy: &temporal.RetryPolicy{InitialInterval: 10 * time.Second, MaximumInterval: time.Minute, MaximumAttempts: 5,
-			NonRetryableErrorTypes: []string{TerminalErrType}},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType}},
 	}
-}
-
-// Aliases are the ladder's models as the gateway sees them: without the
-// opencode provider prefix ("factory/small" is "small").
-func (l ModelLadder) Aliases() []string {
-	return []string{policy.AliasOf(l.Start), policy.AliasOf(l.Stronger)}
 }

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -21,7 +21,7 @@ func TestAMomentsCallsAreBookedOnTheProjectsChatTask(t *testing.T) {
 		answerArgs(map[string]any{"decision": "continue"}),
 	}}
 	script.start(w)
-	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
+	if _, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 		CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 			{Text: "the handler leaks", Source: "review"}}}}, changeLine()+doneLine()); err != nil {
 		t.Fatalf("RunSession: %v", err)

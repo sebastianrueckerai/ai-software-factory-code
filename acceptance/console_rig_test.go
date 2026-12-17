@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -190,9 +191,9 @@ func newAcceptanceRig(t *testing.T, store *factoryd.PGStore, db *sql.DB, steer b
 // digest is empty. Its case door draws nothing and refuses every answer:
 // a rig that answers cards wires its own Act.
 func cardReads(cfg *console.Config, tasks console.Tasks) {
-	cfg.CardDigest = func(ctx context.Context, taskID string) (factoryd.CardDigest, error) {
+	cfg.CardDigest = func(ctx context.Context, taskID string) (carddigest.CardDigest, error) {
 		k, _, err := tasks.Task(ctx, taskID)
-		return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,
+		return carddigest.CardDigest{Head: carddigest.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,
 			Status: k.Status, Gate: k.Gate}}, err
 	}
 	cfg.CardStep = func(context.Context, string, int, string, factoryd.TranscriptPointer) (string, error) {

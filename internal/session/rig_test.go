@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/workertest"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -110,15 +111,15 @@ func (b *flowBook) Start(_ context.Context, taskID string) error {
 	return nil
 }
 
-func (b *flowBook) Signal(context.Context, string, string, factoryd.TaskSignal) error { return nil }
+func (b *flowBook) Signal(context.Context, string, string, activityio.TaskSignal) error { return nil }
 
-func (b *flowBook) Reopen(context.Context, string, string, factoryd.TaskSignal) error { return nil }
+func (b *flowBook) Reopen(context.Context, string, string, activityio.TaskSignal) error { return nil }
 
-func (b *flowBook) StartRoutineRun(context.Context, factoryd.RoutineRunInput) error { return nil }
+func (b *flowBook) StartRoutineRun(context.Context, activityio.RoutineRunInput) error { return nil }
 
 func (b *flowBook) Terminate(context.Context, string, string, string) error { return nil }
 
-func (b *flowBook) RunningRuns(context.Context) ([]factoryd.RunningRun, error) { return nil, nil }
+func (b *flowBook) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }
 
 func (b *flowBook) Alive(context.Context, string) (bool, error) { return false, nil }
 
@@ -260,7 +261,7 @@ func (w *world) task(task kernel.Task) kernel.Task {
 }
 
 // run drives one RunSession to its end with no hooks.
-func (w *world) run(in factoryd.SessionInput, parts ...string) (factoryd.SessionResult, error) {
+func (w *world) run(in activityio.SessionInput, parts ...string) (activityio.SessionResult, error) {
 	return w.runWith(in, parts, nil, nil)
 }
 
@@ -498,7 +499,7 @@ func commands(from, n int) string {
 // bubble, keeps pace with it in fake time: it sleeps, polls the worker
 // fake and writes what the session's next tick reads. An error of do fails
 // the run.
-func (w *world) drive(in factoryd.SessionInput, do func() error, parts ...string) (factoryd.SessionResult, error) {
+func (w *world) drive(in activityio.SessionInput, do func() error, parts ...string) (activityio.SessionResult, error) {
 	var doErr error
 	res, err := w.runWith(in, parts, nil, func(<-chan struct{}) { doErr = do() })
 	if doErr != nil {
@@ -535,9 +536,9 @@ func waitNote(w *world, part string, from int) (int, error) {
 // runs in its own goroutine while the session runs, so a test stages the
 // cluster's or the pod's next state as the session waits for it. mid sees
 // done, which closes when the run has ended, and returns when it does.
-func (w *world) runWith(in factoryd.SessionInput, parts []string,
-	setup func(*testsuite.TestActivityEnvironment), mid func(done <-chan struct{})) (factoryd.SessionResult, error) {
-	var res factoryd.SessionResult
+func (w *world) runWith(in activityio.SessionInput, parts []string,
+	setup func(*testsuite.TestActivityEnvironment), mid func(done <-chan struct{})) (activityio.SessionResult, error) {
+	var res activityio.SessionResult
 	var err error
 	synctest.Test(w.t, func(t *testing.T) {
 		done := make(chan struct{})

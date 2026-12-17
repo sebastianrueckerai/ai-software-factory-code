@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -1349,7 +1350,7 @@ func (c *Console) doAnswerValue(ctx context.Context, a actor, id, text, value, h
 // face. Act is the one gate of the rest. typed is the chat's answer with an
 // action (nil for none). done: routed, with said or err.
 func (c *Console) routeAnswer(ctx context.Context, a actor, id, text, value string, typed *cases.Resolution) (t kernel.Task, said string, done bool, err error) {
-	if len(text) > factoryd.MaxAnswer {
+	if len(text) > activityio.MaxAnswer {
 		return t, "", true, answerFits(text)
 	}
 	if t, err = c.cardIn(ctx, a, id); err != nil {
@@ -1529,7 +1530,7 @@ func (c *Console) doCardAnswer(ctx context.Context, a actor, id, key string, fie
 // number that names no live case of the card with the card's live cases
 // (noLiveCase).
 func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int64, text, action string, resolve func(cases.Facts) (cases.Resolution, error)) (string, error) {
-	if len(text) > factoryd.MaxAnswer {
+	if len(text) > activityio.MaxAnswer {
 		return "", answerFits(text)
 	}
 	t, err := c.cardIn(ctx, a, id)
@@ -2205,8 +2206,8 @@ func (c *Console) actErr(ctx context.Context, a actor, t kernel.Task, res cases.
 // refused here, where its author sees why, and the issue never holds more
 // than the sessions read.
 func answerFits(text string) error {
-	if text == "" || len(text) > factoryd.MaxAnswer {
-		return refuse(http.StatusBadRequest, fmt.Sprintf("An answer of 1 to %d bytes is required, and this one has %d.", factoryd.MaxAnswer, len(text)))
+	if text == "" || len(text) > activityio.MaxAnswer {
+		return refuse(http.StatusBadRequest, fmt.Sprintf("An answer of 1 to %d bytes is required, and this one has %d.", activityio.MaxAnswer, len(text)))
 	}
 	return nil
 }
@@ -3159,7 +3160,7 @@ func (c *Console) releaseCard(ctx context.Context, a actor, t kernel.Task, name 
 			rel.IssueNumber, rel.Status, t.IssueNumber))
 	case kernel.Final(rel.Status):
 		fit := "name a card that has not ended"
-		for _, next := range []string{factoryd.SuccessorID(rel.ID), plans.RetryID(rel.ID)} {
+		for _, next := range []string{activityio.SuccessorID(rel.ID), plans.RetryID(rel.ID)} {
 			if k, ok, _ := c.cfg.Tasks.Task(ctx, next); ok && k.IssueNumber != 0 {
 				fit = fmt.Sprintf("name #%d, which carries its work", k.IssueNumber)
 			}

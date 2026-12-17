@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -79,7 +80,7 @@ func followBranch(part string, changes map[string][]byte, attempt int) string {
 // to its merge and its judgment.
 func (r *Jobs) followPass(ctx context.Context, p kernel.Project, rt policy.Routine, run int) (outcome, note string, err error) {
 	if r.Follow == nil {
-		return "", "", factoryd.TerminalError("routine %s: the follow pass needs a factoryd wired for it, and this one is not", rt.Name)
+		return "", "", activityio.TerminalError("routine %s: the follow pass needs a factoryd wired for it, and this one is not", rt.Name)
 	}
 	defer r.followLock(p)()
 	flight, asking, err := r.followMoves(ctx, p)
@@ -283,7 +284,7 @@ func (r *Jobs) followBehind(ctx context.Context, p kernel.Project) (mainTree, er
 	store := storeReader{r.followStore()}
 	results, err := follow.Run(files, r.Policy().Projects[p.Name].Parts, store)
 	if err != nil {
-		return mainTree{}, factoryd.TerminalError("the follow program refuses main at %s:\n%v", textutil.ShortSHA(head), err)
+		return mainTree{}, activityio.TerminalError("the follow program refuses main at %s:\n%v", textutil.ShortSHA(head), err)
 	}
 	return mainTree{head, files, results, store}, nil
 }
@@ -302,7 +303,7 @@ var (
 func (r *Jobs) storeLacks(ctx context.Context, tree mainTree, res follow.Result) (string, error) {
 	targets, err := follow.Targets(tree.files, res.Moves)
 	if err != nil {
-		return "", factoryd.TerminalError("the follow program refuses main at %s: %v", textutil.ShortSHA(tree.head), err)
+		return "", activityio.TerminalError("the follow program refuses main at %s: %v", textutil.ShortSHA(tree.head), err)
 	}
 	line := func(key, what string) string {
 		return fmt.Sprintf("part %s: the store lacks %s, which %s moves to: the bump's copy did not run for it, so no pull request opens", res.Part.Name, what, key)
@@ -453,7 +454,7 @@ func (r *Jobs) adoptable(ctx context.Context, repo, fork kernel.Repo, pr *forge.
 	}
 	slices.Sort(names)
 	if !slices.Equal(names, slices.Sorted(maps.Keys(changes))) {
-		return factoryd.TerminalError("pull request #%d of the attempt changes %v, and the program writes %v for this target: close it, and the next run opens its own", pr.Number, names, slices.Sorted(maps.Keys(changes)))
+		return activityio.TerminalError("pull request #%d of the attempt changes %v, and the program writes %v for this target: close it, and the next run opens its own", pr.Number, names, slices.Sorted(maps.Keys(changes)))
 	}
 	for path, want := range changes {
 		got, err := r.Forgejo.FileAt(ctx, fork.Owner, fork.Name, pr.HeadSHA, path)
@@ -461,7 +462,7 @@ func (r *Jobs) adoptable(ctx context.Context, repo, fork kernel.Repo, pr *forge.
 			return err
 		}
 		if !bytes.Equal(got, want) {
-			return factoryd.TerminalError("pull request #%d of the attempt holds another %s than the program writes for this target: close it, and the next run opens its own", pr.Number, path)
+			return activityio.TerminalError("pull request #%d of the attempt holds another %s than the program writes for this target: close it, and the next run opens its own", pr.Number, path)
 		}
 	}
 	return nil

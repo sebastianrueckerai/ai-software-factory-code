@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -210,7 +211,7 @@ type flakyFlows struct {
 	fails int
 }
 
-func (f *flakyFlows) Signal(ctx context.Context, taskID, signal string, sig factoryd.TaskSignal) error {
+func (f *flakyFlows) Signal(ctx context.Context, taskID, signal string, sig activityio.TaskSignal) error {
 	if f.fails > 0 {
 		f.fails--
 		return errors.New("temporal is down")

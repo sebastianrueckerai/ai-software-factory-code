@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -37,7 +38,7 @@ func TestAHandUpForAHumansApprovalNeedsAPathThePolicyReserves(t *testing.T) {
 			script := &checkScript{answers: []checkinAnswer{
 				answerText(fmt.Sprintf(kind, sessionfacts.CheckPolicyClass)), answerText(fmt.Sprintf(kind, factoryd.CheckGoalConflict))}}
 			script.start(w)
-			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
+			res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 				CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, Stop: "wall clock"}})
 			if err != nil {
 				t.Fatalf("RunSession: %v", err)

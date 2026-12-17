@@ -3,8 +3,8 @@ package workflow_test
 import (
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -19,7 +19,7 @@ func TestReconcileRebuildsWhereTheCardStands(t *testing.T) {
 	sha := g.fj.Commit("factory-agent/app", "factory/t1900", "the card's work", map[string]string{"app/app.go": "package app\n"})
 	pr := g.fj.AddPull("sf/app", "factory-agent/app", "factory/t1900", "main", "factory-agent", "the card's pull request")
 
-	var st factoryd.RunState
+	var st activityio.RunState
 	env := g.actEnv()
 	actOut(t, env, stepnames.ActivityReconcile, &st, cardID)
 	if st.PR.Number != pr.Number {

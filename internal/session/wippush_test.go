@@ -10,10 +10,10 @@ import (
 
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // A session that stops mid-run pushes its work in progress, and the next
@@ -29,7 +29,7 @@ func TestAStoppedSessionPushesItsWorkInProgressAndTheNextAttemptContinuesFromIt(
 	wip, bundle := wipBundle(t, w.fj, seed)
 	w.worker.OnWip(func() (string, []byte) { return wip, bundle })
 	var stop chan struct{}
-	res1, err := w.runWith(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
+	res1, err := w.runWith(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 		CheckIn: 24 * time.Hour, AgentTime: 24 * time.Hour},
 		[]string{checkpointOf(wip)},
 		func(env *testsuite.TestActivityEnvironment) {
@@ -77,12 +77,12 @@ func TestAStoppedSessionPushesItsWorkInProgressAndTheNextAttemptContinuesFromIt(
 	// the next attempt starts fresh, from the branch's landed head
 	w.kube.Delete("/api/v1/namespaces/factory-agents-t1/pods/" + strings.TrimPrefix(w.lastPod("t1"), "/api/v1/namespaces/factory-agents-t1/pods/"))
 	w.kube.Delete("/api/v1/namespaces/factory-agents-t1")
-	res2, err := w.runWith(factoryd.SessionInput{TaskID: "t1", Attempt: 2, Model: "factory/small"},
+	res2, err := w.runWith(activityio.SessionInput{TaskID: "t1", Attempt: 2, Model: "factory/small"},
 		[]string{pushedLine("t1", "cafe123") + "\n" + resultLine(true, "pushed")}, nil, nil)
 	if err != nil {
 		t.Fatalf("the next attempt: %v", err)
 	}
-	if res2.Outcome != factoryd.OutcomePushed || res2.Commit != "cafe123" {
+	if res2.Outcome != activityio.OutcomePushed || res2.Commit != "cafe123" {
 		t.Fatalf("next attempt = %+v, want it pushed over the work in progress", res2)
 	}
 	if got := w.podEnvs[1]["REPO_SHA"]; got != landed {

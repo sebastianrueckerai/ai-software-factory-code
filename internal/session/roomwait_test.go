@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -32,7 +32,7 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 	want := sessionfacts.NodeWaitReason + "no node has 4Gi of memory free"
 	var freed time.Time
 	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
-	res, err := w.runWith(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
+	res, err := w.runWith(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
 		[]string{logs}, nil, func(done <-chan struct{}) {
 			if !pollFor(done, func() bool {
 				row, _, err := w.pg.Task(context.Background(), "t1")
@@ -57,7 +57,7 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 	} else {
 		t.Logf("MUTANT-PROBE node MISSING")
 	}
-	if res.Outcome != factoryd.OutcomePushed {
+	if res.Outcome != activityio.OutcomePushed {
 		t.Fatalf("outcome = %q, want the session started after the wait and pushed", res.Outcome)
 	}
 	if !res.Started.After(freed) {

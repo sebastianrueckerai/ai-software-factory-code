@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/temporal"
@@ -128,17 +129,17 @@ func (m *followMoves) Started() []factoryd.FollowMoveInput {
 type followWorkflows struct {
 	factoryd.Workflows
 	mu   sync.Mutex
-	runs []factoryd.RoutineRunInput
+	runs []activityio.RoutineRunInput
 }
 
-func (w *followWorkflows) StartRoutineRun(_ context.Context, in factoryd.RoutineRunInput) error {
+func (w *followWorkflows) StartRoutineRun(_ context.Context, in activityio.RoutineRunInput) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.runs = append(w.runs, in)
 	return nil
 }
 
-func (w *followWorkflows) Runs() []factoryd.RoutineRunInput {
+func (w *followWorkflows) Runs() []activityio.RoutineRunInput {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return slices.Clone(w.runs)
@@ -314,7 +315,7 @@ func (r *followRig) setProbe(failing ...string) {
 
 // run is a run of the follow routine, started by trigger.
 func (r *followRig) run(trigger string) (upkeep.RoutineRunResult, error) {
-	return r.runner.RoutineRun(context.Background(), factoryd.RoutineRunInput{Project: followProject, Routine: "follow", Trigger: trigger, Due: time.Now()})
+	return r.runner.RoutineRun(context.Background(), activityio.RoutineRunInput{Project: followProject, Routine: "follow", Trigger: trigger, Due: time.Now()})
 }
 
 func (r *followRig) mustRun(trigger string) upkeep.RoutineRunResult {

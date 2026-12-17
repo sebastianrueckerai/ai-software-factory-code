@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // A schedule a human paused in Temporal stays paused while the factory
@@ -22,7 +23,7 @@ import (
 func TestTemporalSchedulesKeepAPauseAndReadBackTheirSpec(t *testing.T) {
 	ctx := context.Background()
 	want := upkeep.ScheduleSpec{ID: "routine/" + codeProject + "/weekly-bump/0", Cron: "0 6 * * 1", TimeZone: "Europe/Berlin",
-		CatchupWindow: 24 * time.Hour, Input: factoryd.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron"}}
+		CatchupWindow: 24 * time.Hour, Input: activityio.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron"}}
 	sc, h := &mocks.ScheduleClient{}, &mocks.ScheduleHandle{}
 	c := &mocks.Client{}
 	c.On("ScheduleClient").Return(sc)

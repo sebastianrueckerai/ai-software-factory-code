@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-func factoryPRCard(h *rig, st factoryd.RunState) {
+func factoryPRCard(h *rig, st activityio.RunState) {
 	st.FactoryPR, st.PR, st.Head = true, gateresults.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, "c7"
 	if st.Source == "" {
 		st.Source = kernel.SourceTemplateUpdate
@@ -24,7 +24,7 @@ func factoryPRCard(h *rig, st factoryd.RunState) {
 // opens no pull request, whether it starts queued or the heal restarts it
 // while it waits; one with no pull request linked fails at once.
 func TestAFactoryPullRequestCardRunsItsGatesAndNoSession(t *testing.T) {
-	for name, st := range map[string]factoryd.RunState{
+	for name, st := range map[string]activityio.RunState{
 		"queued":          {Status: "queued", Source: kernel.SourceSchemaCopy},
 		"github sync":     {Status: "queued", Source: kernel.SourceGitHubSync},
 		"waiting human":   {Status: "waiting-human", Source: kernel.SourceSchemaCopy, Question: "the review's supervisor asks whether the copy may merge"},
@@ -33,7 +33,7 @@ func TestAFactoryPullRequestCardRunsItsGatesAndNoSession(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newRig(t, func(h *rig) { factoryPRCard(h, st) })
-			h.signalAfter(time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+			h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 			if final := h.run(); final != "done" {
 				t.Fatalf("final = %q, finals %v", final, h.finals)
 			}
@@ -46,7 +46,7 @@ func TestAFactoryPullRequestCardRunsItsGatesAndNoSession(t *testing.T) {
 		})
 	}
 	h := newRig(t, func(h *rig) {
-		h.state = factoryd.RunState{Status: "queued", FactoryPR: true, Source: kernel.SourceSchemaCopy}
+		h.state = activityio.RunState{Status: "queued", FactoryPR: true, Source: kernel.SourceSchemaCopy}
 	})
 	if final := h.run(); final != "failed" || h.finals[0][1] != "factory pull request: none is linked to the card" || len(h.states) != 0 || len(h.sessions) != 0 {
 		t.Fatalf("final %q, finals %v, states %v: want a failed card at once", final, h.finals, h.states)

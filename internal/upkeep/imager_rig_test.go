@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
@@ -173,7 +174,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 		Base:       imagerBase,
 		Builder:    kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"},
 		BuildToken: "ci-tok",
-		Ladder:     factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases(),
+		Ladder:     activityio.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases(),
 		Now:        time.Now,
 		Workflows:  signals,
 		OpenBao:    imagerKV{"username": fake.AdminUser, "password": fake.AdminPassword},
@@ -205,7 +206,7 @@ func (r *imagerRig) version() policy.Version {
 			files[strings.TrimPrefix(p, "factory/")] = []byte(body)
 		}
 	}
-	tree, err := factoryd.CheckTree(files, factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases())
+	tree, err := factoryd.CheckTree(files, activityio.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases())
 	if err != nil {
 		if r.good.Commit == "" {
 			r.T.Errorf("the tree on main fails its check: %v", err)
@@ -341,7 +342,7 @@ func (r *imagerRig) Writes() []string {
 // is inserted too.
 func (r *imagerRig) Park(parker kernel.Task, target, tool string, card *kernel.Task) {
 	r.T.Helper()
-	p := factoryd.ImagePark{Task: parker.ID, Project: "demo-app", Target: target, Tool: tool}
+	p := activityio.ImagePark{Task: parker.ID, Project: "demo-app", Target: target, Tool: tool}
 	if card != nil {
 		r.Task(*card)
 		p.ToolTask, p.ToolIssue = card.ID, card.IssueNumber
@@ -366,16 +367,16 @@ func (r *imagerRig) Task(t kernel.Task) {
 }
 
 // Parks are every park of the store, woken or not, by task.
-func (r *imagerRig) Parks() map[string]factoryd.ImagePark {
+func (r *imagerRig) Parks() map[string]activityio.ImagePark {
 	r.T.Helper()
 	rows, err := r.DB.QueryContext(r.Ctx, `SELECT task, project, target, tool, tool_task, refused, refused_kind, woken_at FROM image_parks`)
 	if err != nil {
 		r.T.Fatal(err)
 	}
 	defer rows.Close()
-	out := map[string]factoryd.ImagePark{}
+	out := map[string]activityio.ImagePark{}
 	for rows.Next() {
-		var p factoryd.ImagePark
+		var p activityio.ImagePark
 		if err := rows.Scan(&p.Task, &p.Project, &p.Target, &p.Tool, &p.ToolTask, &p.Refused, &p.RefusedKind, &p.WokenAt); err != nil {
 			r.T.Fatal(err)
 		}
@@ -404,7 +405,7 @@ func (w *imagerSignals) Start(_ context.Context, taskID string) error {
 	return nil
 }
 
-func (w *imagerSignals) Signal(_ context.Context, taskID, name string, sig factoryd.TaskSignal) error {
+func (w *imagerSignals) Signal(_ context.Context, taskID, name string, sig activityio.TaskSignal) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.got = append(w.got, fmt.Sprintf("%s %s %s: %s", taskID, name, sig.Image, sig.Refusal))

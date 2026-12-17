@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -29,7 +30,7 @@ import (
 // agent, then a human. It returns the run's report and a note.
 func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.Time) (report, note string, err error) {
 	if r.Upstream == nil {
-		return "", "", factoryd.TerminalError("routine %s: the scan runs in the upstream pod, and this factoryd has none", rt.Name)
+		return "", "", activityio.TerminalError("routine %s: the scan runs in the upstream pod, and this factoryd has none", rt.Name)
 	}
 	projects, err := r.Routines.Projects(ctx)
 	if err != nil {
@@ -190,7 +191,7 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 	}
 	slices.Sort(moved)
 	text := fmt.Sprintf("The daily scan of main %s found:\n- %s", textutil.ShortSHA(head), strings.Join(found, "\n- "))
-	err = r.Workflows.StartRoutineRun(ctx, factoryd.RoutineRunInput{Project: p.Name, Routine: update.Name, Trigger: TriggerScan, Due: due, Units: moved, Found: text})
+	err = r.Workflows.StartRoutineRun(ctx, activityio.RoutineRunInput{Project: p.Name, Routine: update.Name, Trigger: TriggerScan, Due: due, Units: moved, Found: text})
 	if err != nil {
 		return nil, fmt.Errorf("start %s's update routine %s for %s: %w", p.Name, update.Name, strings.Join(moved, ", "), err)
 	}
@@ -229,7 +230,7 @@ func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, fin
 	file.Apply = nil
 	res, err := r.Upstream.Update(ctx, UpdateRun{Repo: repo, URL: r.repoURL(repo), Commit: head, Image: image, File: file})
 	if err != nil {
-		if factoryd.IsTerminal(err) {
+		if activityio.IsTerminal(err) {
 			return update, nil, "The update's list failed: " + err.Error(), nil
 		}
 		return update, nil, "", err

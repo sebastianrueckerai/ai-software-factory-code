@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -75,7 +76,7 @@ var funcs = template.FuncMap{
 	"mGateCov": mGateCov, "mSessCov": mSessCov, "mEconCov": mEconCov,
 	"mGroupCov": mGroupCov, "mHoldCov": mHoldCov, "mReviewCov": mReviewCov,
 	// maxAnswer is the answer box's bound (answerFits)
-	"maxAnswer": func() int { return factoryd.MaxAnswer },
+	"maxAnswer": func() int { return activityio.MaxAnswer },
 	// lease renders minutes as whole hours when they are
 	"lease": func(minutes int) string {
 		if minutes%60 == 0 {
@@ -1913,7 +1914,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt factoryd.Board
 	// a retry that stopped before its replacement got an issue is finished by the next
 	// a card cut into a successor is that card's to answer: RetryCard refuses it
 	replacement, retried := v.byID[plans.RetryID(t.ID)]
-	_, cut := v.byID[factoryd.SuccessorID(t.ID)]
+	_, cut := v.byID[activityio.SuccessorID(t.ID)]
 	if t.Status == "failed" && (kernel.IsPlanCard(t) && t.PlanKey != "" || retried && kernel.IsPlanCard(replacement) && replacement.IssueNumber == 0) &&
 		!cut && v.approves(t.Repository) {
 		k.MayRetry = true
@@ -1997,7 +1998,7 @@ func (c *Console) finishCards(ctx context.Context, v *boardView, each func(func(
 		if e, ok := newest[k.ID]; ok {
 			if why, _ := e.Detail["reason"].(string); e.Kind == kernel.EventTaskEnded && k.Status == "failed" {
 				k.Failure = failureClause(why)
-				if s, ok := v.byID[factoryd.SuccessorID(k.ID)]; ok && s.IssueNumber > 0 {
+				if s, ok := v.byID[activityio.SuccessorID(k.ID)]; ok && s.IssueNumber > 0 {
 					k.Failure = fmt.Sprintf("closed into successor #%d", s.IssueNumber)
 				}
 			}
@@ -3259,7 +3260,7 @@ func (c *Console) writableCard(w http.ResponseWriter, r *http.Request) (factoryd
 	}
 	v.byID[bt.ID] = bt.Task
 	if bt.Status == "failed" {
-		for _, id := range []string{plans.RetryID(bt.ID), factoryd.SuccessorID(bt.ID)} {
+		for _, id := range []string{plans.RetryID(bt.ID), activityio.SuccessorID(bt.ID)} {
 			if rt, ok, err := c.cfg.Tasks.Task(ctx, id); err == nil && ok {
 				v.byID[rt.ID] = rt
 			}

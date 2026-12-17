@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -66,7 +67,7 @@ func TestADigestOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := g.digest()
-	if want := []factoryd.DigestFlag{{Name: "criterion_unproven", Detail: "group_open"}}; d.Head.Criteria != 7 || !slices.Equal(d.Flags, want) {
+	if want := []carddigest.DigestFlag{{Name: "criterion_unproven", Detail: "group_open"}}; d.Head.Criteria != 7 || !slices.Equal(d.Flags, want) {
 		t.Fatalf("Head criteria %d, flags %+v; want 7 and %+v", d.Head.Criteria, d.Flags, want)
 	}
 }

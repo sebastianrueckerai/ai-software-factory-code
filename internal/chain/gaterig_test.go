@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -185,12 +186,12 @@ func (r *gateRig) activity(ctx context.Context, name string, args ...any) (conve
 }
 
 // waitChecks runs the checks wait on the card's head, at most a minute.
-func (r *gateRig) waitChecks() factoryd.ChecksResult {
+func (r *gateRig) waitChecks() activityio.ChecksResult {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	val, err := r.activity(ctx, stepnames.ActivityWaitChecks, r.task, r.head, false)
-	var res factoryd.ChecksResult
+	var res activityio.ChecksResult
 	if err != nil || val.Get(&res) != nil {
 		r.t.Fatalf("WaitChecks: %v", err)
 	}
@@ -198,10 +199,10 @@ func (r *gateRig) waitChecks() factoryd.ChecksResult {
 }
 
 // headChecks reads the card's head once.
-func (r *gateRig) headChecks() factoryd.ChecksResult {
+func (r *gateRig) headChecks() activityio.ChecksResult {
 	r.t.Helper()
 	val, err := r.activity(context.Background(), stepnames.ActivityHeadChecks, r.task, r.head)
-	var res factoryd.ChecksResult
+	var res activityio.ChecksResult
 	if err != nil || val.Get(&res) != nil {
 		r.t.Fatalf("HeadChecks: %v", err)
 	}

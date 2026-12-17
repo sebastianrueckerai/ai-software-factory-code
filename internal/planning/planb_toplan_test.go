@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -22,14 +23,14 @@ func (w *world) planbDirect(store factoryd.Store, took time.Duration, coded *ato
 	w.planbEarlier(card.ID)
 	r := w.planbRunOver(card.ID, store)
 	r.env.OnActivity(stepnames.ActivityRunSession, mock.Anything, mock.Anything).Return(
-		func(context.Context, factoryd.SessionInput) (factoryd.SessionResult, error) {
+		func(context.Context, activityio.SessionInput) (activityio.SessionResult, error) {
 			coded.Add(1)
-			return factoryd.SessionResult{Outcome: factoryd.OutcomeNoPush, SessionID: "s1", Summary: "no changes to push"}, nil
+			return activityio.SessionResult{Outcome: activityio.OutcomeNoPush, SessionID: "s1", Summary: "no changes to push"}, nil
 		}).After(took)
 	return r, card
 }
 
-var planbTooBig = factoryd.TaskSignal{Author: "ana", Body: "too big"}
+var planbTooBig = activityio.TaskSignal{Author: "ana", Body: "too big"}
 
 // planbSwitched checks that card t-card went plan-track: no more coding
 // sessions than coded, one planner session, the plan's four cards filed, its

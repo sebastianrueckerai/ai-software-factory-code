@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -85,7 +86,7 @@ func (w BoundedWorkflows) Start(ctx context.Context, taskID string) error {
 // passes the bound, for a card its dependencies or its budget may keep
 // queued for good: the workflow it starts finds the issue closed and ends
 // the card before any session, holding no slot.
-func (w BoundedWorkflows) Signal(ctx context.Context, taskID, name string, sig TaskSignal) error {
+func (w BoundedWorkflows) Signal(ctx context.Context, taskID, name string, sig activityio.TaskSignal) error {
 	if name == stepnames.SignalSlotFree {
 		room, err := w.slotRoom(ctx, taskID)
 		if err != nil || !room {
@@ -276,7 +277,7 @@ func wakeResumed(ctx context.Context, store Store, wf Workflows, repository stri
 				continue
 			}
 		}
-		if err := wf.Signal(ctx, c.ID, stepnames.SignalSlotFree, TaskSignal{}); err != nil {
+		if err := wf.Signal(ctx, c.ID, stepnames.SignalSlotFree, activityio.TaskSignal{}); err != nil {
 			log.Printf("wake %s: signal %s: %v", repository, c.ID, err)
 		}
 	}

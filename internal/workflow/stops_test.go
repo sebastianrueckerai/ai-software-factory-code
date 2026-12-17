@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -17,14 +17,14 @@ import (
 func TestThreeSessionsWithNoModelAnswerAskAHuman(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		h.sessionUnanswered = true
-		h.sessionResults = []factoryd.SessionResult{
-			{Outcome: factoryd.OutcomeNoPush, SessionID: "s1", Summary: "the gateway refused"},
-			{Outcome: factoryd.OutcomeNoPush, SessionID: "s2", Summary: "the gateway refused"},
-			{Outcome: factoryd.OutcomeNoPush, SessionID: "s3", Summary: "the gateway refused"},
+		h.sessionResults = []activityio.SessionResult{
+			{Outcome: activityio.OutcomeNoPush, SessionID: "s1", Summary: "the gateway refused"},
+			{Outcome: activityio.OutcomeNoPush, SessionID: "s2", Summary: "the gateway refused"},
+			{Outcome: activityio.OutcomeNoPush, SessionID: "s3", Summary: "the gateway refused"},
 			pushed("s4", "c1"),
 		}
 	})
-	h.signalAfter(time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 	h.answerCaseAfter(30*time.Minute, 701)
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
@@ -56,13 +56,13 @@ func TestReturnsPastStrongerAfterTakeTheStrongerRung(t *testing.T) {
 		{"no_progress", "factory/small"},
 	} {
 		h := newRig(t, func(h *rig) {
-			h.sessionResults = []factoryd.SessionResult{
-				{Outcome: factoryd.OutcomeRedirect, SessionID: "s1", Trip: "repetition", Findings: []string{"a"}},
-				{Outcome: factoryd.OutcomeRedirect, SessionID: "s2", Trip: c.second, Findings: []string{"b"}},
+			h.sessionResults = []activityio.SessionResult{
+				{Outcome: activityio.OutcomeRedirect, SessionID: "s1", Trip: "repetition", Findings: []string{"a"}},
+				{Outcome: activityio.OutcomeRedirect, SessionID: "s2", Trip: c.second, Findings: []string{"b"}},
 				pushed("s3", "c1"),
 			}
 		})
-		h.signalAfter(time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+		h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 		if final := h.run(); final != "done" {
 			t.Fatalf("second trip %s: final = %q; want done", c.second, final)
 		}
@@ -81,19 +81,19 @@ func TestReturnsPastStrongerAfterTakeTheStrongerRung(t *testing.T) {
 func TestTheSessionCapCardListsEachFindingOnceAndAsksOnce(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		h.cfg.MaxSessions = 2
-		h.checksResults = []factoryd.ChecksResult{
-			{State: factoryd.ChecksFailure, Findings: []string{"the login test fails"}},
-			{State: factoryd.ChecksFailure, Findings: []string{"the login test fails"}},
-			{State: factoryd.ChecksFailure, Findings: []string{"the login test fails"}},
-			{State: factoryd.ChecksSuccess},
-			{State: factoryd.ChecksSuccess},
+		h.checksResults = []activityio.ChecksResult{
+			{State: activityio.ChecksFailure, Findings: []string{"the login test fails"}},
+			{State: activityio.ChecksFailure, Findings: []string{"the login test fails"}},
+			{State: activityio.ChecksFailure, Findings: []string{"the login test fails"}},
+			{State: activityio.ChecksSuccess},
+			{State: activityio.ChecksSuccess},
 		}
-		h.sessionResults = []factoryd.SessionResult{
+		h.sessionResults = []activityio.SessionResult{
 			pushed("s1", "c1"),
 			pushed("s2", "c2"),
 		}
 	})
-	h.signalAfter(4*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(4*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 	// the console's answer to a cap card extends the card: the raise is on
 	// the row, which ReadUsage reads back. Each answer buys one session.
 	h.answerCaseAfter(30*time.Minute, 701)

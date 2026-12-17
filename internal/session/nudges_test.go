@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // A human's chat message reaches the session that is running: the worker
@@ -21,7 +21,7 @@ func TestAHumanMessageReachesTheRunningSession(t *testing.T) {
 	// the session is live while the message arrives, and ends after it
 	logs := commands(0, 2)
 	var msgErr error
-	if _, err := w.drive(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, func() error {
+	if _, err := w.drive(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, func() error {
 		// the worker's brief push is the session's live signal
 		if err := waitBrief(w); err != nil {
 			return err

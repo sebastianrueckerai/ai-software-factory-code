@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // The scan pod and the database copy pod: their names, the prefixes of
@@ -309,7 +310,7 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 	}
 	res, err := decodeScan(raw, scanDir)
 	if err != nil {
-		return ScanResult{}, factoryd.TerminalError("%v", err)
+		return ScanResult{}, activityio.TerminalError("%v", err)
 	}
 	return res, nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -21,7 +22,7 @@ const (
 
 type carryFrom struct {
 	Session, Commit, Stop string
-	Outcome               SessionOutcome
+	Outcome               activityio.SessionOutcome
 	Trip                  string
 	DeadEnd               bool
 }
@@ -35,7 +36,7 @@ func priorState(s sessionSpec, record func() ([]byte, error)) *sessionfacts.Carr
 	if s.record != nil {
 		return s.record
 	}
-	if s.parent == "" || s.report || s.planner || s.parentOutcome == OutcomePushed {
+	if s.parent == "" || s.report || s.planner || s.parentOutcome == activityio.OutcomePushed {
 		return nil
 	}
 	rec, err := record()

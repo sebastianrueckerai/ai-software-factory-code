@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -1559,7 +1560,7 @@ func (r *Roller) fold(ctx context.Context, open kernel.Task, req RollRequest) er
 	if _, err := r.Forgejo.CreateIssueComment(ctx, r.Repo.Owner, r.Repo.Name, open.PRNumber, "Folded into this roll:\n\n"+req.Summary); err != nil {
 		log.Printf("roller: task %s: comment the fold of %s: %v", open.ID, req.SHA, err)
 	}
-	if err := r.Workflows.Signal(ctx, open.ID, stepnames.SignalRollFolded, TaskSignal{Author: r.Forgejo.BotUser, Body: title + " folded in", PR: open.PRNumber}); err != nil {
+	if err := r.Workflows.Signal(ctx, open.ID, stepnames.SignalRollFolded, activityio.TaskSignal{Author: r.Forgejo.BotUser, Body: title + " folded in", PR: open.PRNumber}); err != nil {
 		log.Printf("roller: task %s: signal the fold of %s: %v", open.ID, req.SHA, err)
 	}
 	log.Printf("roller: %s (run %d): folded into roll task %s: %s", req.SHA, req.RunID, open.ID, title)
@@ -1590,7 +1591,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 		return "", err
 	}
 	if t.Source != kernel.SourceRoll {
-		return "", TerminalError("task %s is no roll task (source %q)", t.ID, t.Source)
+		return "", activityio.TerminalError("task %s is no roll task (source %q)", t.ID, t.Source)
 	}
 	pending, err := r.store.UncommittedRolls(ctx, t.ID)
 	if err != nil {
@@ -1652,7 +1653,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 					}
 				}
 				if !own {
-					return "", TerminalError("the roll's branch %s is at %s, not at %s, the commit factoryd wrote: a roll adopts only the commit it writes on its cut",
+					return "", activityio.TerminalError("the roll's branch %s is at %s, not at %s, the commit factoryd wrote: a roll adopts only the commit it writes on its cut",
 						branch, head, cmp.Or(written, "(none recorded)"))
 				}
 				adopted := rollSHAs(reqs[:i+1])
@@ -1675,7 +1676,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 	}
 	if len(pending) == 0 {
 		if !exists {
-			return "", TerminalError("roll task %s has no roll request to commit", t.ID)
+			return "", activityio.TerminalError("roll task %s has no roll request to commit", t.ID)
 		}
 		moved, err := r.pinsMoved(ctx, repo, t.SHA)
 		if err != nil || !moved {
@@ -1695,7 +1696,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 		return "", err
 	}
 	if exists && t.PRNumber == 0 {
-		return "", TerminalError("the roll's branch %s is open with no pull request to cut again", branch)
+		return "", activityio.TerminalError("the roll's branch %s is open with no pull request to cut again", branch)
 	}
 	at, cut, carried, dropped, err := r.rollCut(ctx, repo, reqs)
 	if err != nil {
@@ -1907,7 +1908,7 @@ func (r *roll) endMoved(ctx context.Context, repo kernel.Repo, t kernel.Task, re
 	if err := r.takeBack(ctx, repo, t, reqs, "success", why); err != nil {
 		return err
 	}
-	return TerminalError("%s", why)
+	return activityio.TerminalError("%s", why)
 }
 
 // nothingToRoll ends a roll whose cut's build is main's pins in every image:
@@ -2021,13 +2022,13 @@ func (r *roll) rollEdits(ctx context.Context, fork kernel.Repo, at string, cut R
 		for _, name := range rollNames(cut.Changes) {
 			if target, _ := rollTarget(name); target.File == path {
 				if content, err = bumpDigest(content, target.Image, cut.Changes[name]); err != nil {
-					return nil, TerminalError("%s: %v", path, err)
+					return nil, activityio.TerminalError("%s: %v", path, err)
 				}
 			}
 		}
 		if path == "k8s/factoryd.yaml" {
 			if content, err = setCommit(content, cut.SHA); err != nil {
-				return nil, TerminalError("%s: %v", path, err)
+				return nil, activityio.TerminalError("%s: %v", path, err)
 			}
 		}
 		if !bytes.Equal(content, was) {

@@ -41,7 +41,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -170,7 +172,7 @@ func agentDocEngine(v policy.Version, store factoryd.Store, k kube.Kube, m *fact
 		GatewayURL:           "http://agentdoc.invalid",
 		GitBaseURL:           "http://agentdoc.invalid",
 		WorkerPort:           workerPort,
-		Models:               factoryd.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big},
+		Models:               activityio.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big},
 		AnswerTokens:         2048,
 		HeadroomTokens:       16384,
 		EgressCanary:         "canary.invalid:443",
@@ -704,10 +706,10 @@ func agentDocCard() kernel.Task {
 		Repository: "owner/name", IssueNumber: 42, Author: "fixture-author", RequiredCapabilities: agentDocClasses}
 }
 
-func agentDocLife() factoryd.CardDigest {
+func agentDocLife() carddigest.CardDigest {
 	at := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
-	return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: 42, BudgetEUR: 3, SpentEUR: 0.41, Status: "in-review", Gate: gateresults.GateApproval},
-		Steps: []factoryd.DigestStep{
+	return carddigest.CardDigest{Head: carddigest.DigestHead{Issue: 42, BudgetEUR: 3, SpentEUR: 0.41, Status: "in-review", Gate: gateresults.GateApproval},
+		Steps: []carddigest.DigestStep{
 			{N: 1, At: at, Kind: "filed", Actor: "fixture-author", Outcome: "direct card", Count: 1},
 			{N: 2, At: at.Add(5 * time.Minute), Offset: 5 * time.Minute, Kind: "session", Actor: "1 small", Outcome: "pushed a1b2c3d", Count: 1},
 			{N: 3, At: at.Add(30 * time.Minute), Offset: 30 * time.Minute, Kind: "review", Outcome: "changes_requested", Count: 1},
@@ -743,7 +745,7 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 		{Rung: 2, Actor: "factory agent", Found: "the session edited the importer, and the counter still skips rows", Decision: cases.ActContinue,
 			Grounds: "the counter is the card's work", Outcome: cases.StepHandedUp}}}
 	w := &digest.CardEditor{Store: store, Model: m, Current: func() policy.Version { return v },
-		CardDigest: func(context.Context, string) (factoryd.CardDigest, error) { return agentDocLife(), nil }}
+		CardDigest: func(context.Context, string) (carddigest.CardDigest, error) { return agentDocLife(), nil }}
 	t := agentDocCard()
 	ask := cases.CaseAsk{Detail: map[string]any{"preselected": map[string]any{"action": cases.ActReplan}, "recommended_by": "factory agent",
 		"recommendation": "The counter is the card's work, and the importer change belongs to no card."}}
@@ -1080,7 +1082,7 @@ func LoadPolicy(dir string) (policy.Version, error) {
 	if err != nil {
 		return policy.Version{}, err
 	}
-	tree, err := factoryd.CheckTree(files, factoryd.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big}.Aliases())
+	tree, err := factoryd.CheckTree(files, activityio.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big}.Aliases())
 	if err != nil {
 		return policy.Version{}, fmt.Errorf("%s: rejected: %w", dir, err)
 	}

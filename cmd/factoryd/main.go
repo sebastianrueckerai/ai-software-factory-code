@@ -51,6 +51,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -1257,7 +1258,7 @@ func envInt(name string, def int) int {
 func workerOptions(scrub *redact.Scrubber, extra ...interceptor.WorkerInterceptor) worker.Options {
 	return worker.Options{
 		WorkerStopTimeout:            120 * time.Second,
-		MaxHeartbeatThrottleInterval: factoryd.HeartbeatEvery,
+		MaxHeartbeatThrottleInterval: activityio.HeartbeatEvery,
 		Interceptors:                 append([]interceptor.WorkerInterceptor{&factoryd.TerminalForgejoErrors{Scrub: scrub}}, extra...),
 	}
 }

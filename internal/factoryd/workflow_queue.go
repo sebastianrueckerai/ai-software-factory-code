@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -86,19 +87,11 @@ func (s *workflowStore) QueueHead(ctx context.Context, project string) (string, 
 	return id, err == nil, err
 }
 
-// QueuePlace is a task's place in its project's merge queue: the entries
-// ahead of it, and the task, with its issue, that holds the turn.
-type QueuePlace struct {
-	Ahead     int
-	HeadTask  string
-	HeadIssue int64
-}
-
 // MergeQueuePlaces answers the place of every task in any project's merge
 // queue, as EnterQueue gives the turn: ordered as QueueHead orders them,
 // except that a paused queue puts its pause's own cards first and holds
 // every other task behind them.
-func (s *workflowStore) MergeQueuePlaces(ctx context.Context) (map[string]QueuePlace, error) {
+func (s *workflowStore) MergeQueuePlaces(ctx context.Context) (map[string]activityio.QueuePlace, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id, r.ahead, r.head, COALESCE(h.issue_number, 0) FROM (
 		SELECT q.task_id,
 			CASE WHEN q.is_pause THEN 0
@@ -115,10 +108,10 @@ func (s *workflowStore) MergeQueuePlaces(ctx context.Context) (map[string]QueueP
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]QueuePlace{}
+	out := map[string]activityio.QueuePlace{}
 	for rows.Next() {
 		var id string
-		var p QueuePlace
+		var p activityio.QueuePlace
 		if err := rows.Scan(&id, &p.Ahead, &p.HeadTask, &p.HeadIssue); err != nil {
 			return nil, err
 		}
@@ -243,37 +236,24 @@ func (r *flow) groupWait(ctx context.Context, t kernel.Task) (gateresults.Group,
 	return open[0], true, nil
 }
 
-// SyncResult is SyncWithMain's answer: the head From the task passed its
-// stages on, the head To after main (at Main) was merged in, equal when
-// nothing moved; Conflict is Forgejo's refusal of a main that conflicts.
-// Overlap lists the pull request's files that main's new commits (from
-// Base, the merge base before the sync) changed too: none, and the
-// checks of From hold for To (the cheap turn, roadmap 222, item 4).
-type SyncResult struct {
-	From, To, Main string
-	Conflict       string
-	Base           string
-	Overlap        []string
-}
-
 // SyncWithMain merges main into the head branch of the task's pull
 // request pr as the bot, unless its merge base is main's head. from is the
 // head the task's stages passed: a retry after an update that went
 // through finds the branch up to date and still answers the move.
-func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from string) (SyncResult, error) {
+func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from string) (activityio.SyncResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return SyncResult{}, err
+		return activityio.SyncResult{}, err
 	}
 	main, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
-		return SyncResult{}, fmt.Errorf("main's head: %w", err)
+		return activityio.SyncResult{}, fmt.Errorf("main's head: %w", err)
 	}
 	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
-		return SyncResult{}, err
+		return activityio.SyncResult{}, err
 	}
-	res := SyncResult{From: from, To: st.HeadSHA, Main: main, Base: st.MergeBase}
+	res := activityio.SyncResult{From: from, To: st.HeadSHA, Main: main, Base: st.MergeBase}
 	// Forgejo recomputes the merge base in the background: a stale one
 	// costs an update that moves nothing
 	if st.MergeBase != main {
@@ -284,16 +264,16 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 			return res, nil
 		}
 		if err != nil {
-			return SyncResult{}, err
+			return activityio.SyncResult{}, err
 		}
 		if st, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr); err != nil {
-			return SyncResult{}, err
+			return activityio.SyncResult{}, err
 		}
 		res.To = st.HeadSHA
 	}
 	if res.To != from {
 		if res.Overlap, err = r.syncOverlap(ctx, repo, pr, res.Base, main); err != nil {
-			return SyncResult{}, err
+			return activityio.SyncResult{}, err
 		}
 		r.record(ctx, t.ID, "queue_synced", map[string]any{"from": from, "to": res.To, "main": main, "overlap": res.Overlap})
 	}
@@ -355,7 +335,7 @@ func (r *flow) leaveQueue(ctx context.Context, taskID, why string) (bool, error)
 	if err != nil || !ok {
 		return true, err
 	}
-	if err := r.cfg.Workflows.Signal(ctx, head, stepnames.SignalQueueTurn, TaskSignal{}); err != nil {
+	if err := r.cfg.Workflows.Signal(ctx, head, stepnames.SignalQueueTurn, activityio.TaskSignal{}); err != nil {
 		// the heal pass signals a waiting head within the minute
 		log.Printf("task %s: signal the queue's new head %s: %v", taskID, head, err)
 	}
@@ -374,7 +354,7 @@ func signalQueueHeads(ctx context.Context, store interface {
 		return
 	}
 	for _, id := range heads {
-		if err := wf.Signal(ctx, id, stepnames.SignalQueueTurn, TaskSignal{}); err != nil {
+		if err := wf.Signal(ctx, id, stepnames.SignalQueueTurn, activityio.TaskSignal{}); err != nil {
 			log.Printf("heal pass: signal queue head %s: %s", id, MaskedErr(err))
 		}
 	}
@@ -395,7 +375,7 @@ func (r *flow) wakeHeld(ctx context.Context, repository string) {
 		if c.Repository != repository || c.Gate != gateresults.GateMergeQueue {
 			continue
 		}
-		if err := r.cfg.Workflows.Signal(ctx, c.ID, stepnames.SignalQueueTurn, TaskSignal{}); err != nil {
+		if err := r.cfg.Workflows.Signal(ctx, c.ID, stepnames.SignalQueueTurn, activityio.TaskSignal{}); err != nil {
 			// the card asks again within queueRecheck
 			log.Printf("wake held card %s: %s", c.ID, MaskedErr(err))
 		}
@@ -422,11 +402,11 @@ func (t *taskRun) waitsOutOfQueue() bool {
 // queue, then merges main into head (SyncWithMain). stop ends the stages
 // with v (a terminal signal, a change request, a person's replan,
 // a conflict, a failed activity).
-func (t *taskRun) turn(head string) (sync SyncResult, v verdict, stop bool) {
+func (t *taskRun) turn(head string) (sync activityio.SyncResult, v verdict, stop bool) {
 	for {
 		var ahead int
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityEnterQueue, t.taskID).Get(t.ctx, &ahead); err != nil {
-			return sync, verdict{final: "failed", reason: "enter the merge queue: " + errMessage(err)}, true
+			return sync, verdict{final: "failed", reason: "enter the merge queue: " + activityio.ErrMessage(err)}, true
 		}
 		t.inTurn = ahead == 0
 		if t.inTurn {
@@ -461,7 +441,7 @@ func (t *taskRun) turn(head string) (sync SyncResult, v verdict, stop bool) {
 		}
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySyncWithMain, t.taskID, t.pr.Number, head).Get(t.ctx, &sync); err != nil {
-		return sync, verdict{final: "failed", reason: "merge main into the pull request: " + errMessage(err)}, true
+		return sync, verdict{final: "failed", reason: "merge main into the pull request: " + activityio.ErrMessage(err)}, true
 	}
 	if sync.Conflict != "" {
 		return sync, conflictVerdict(sync.Conflict), true
@@ -588,7 +568,7 @@ func (t *taskRun) restage(commit string, g gateresults.GateResults, review gater
 	moves, reruns := 0, 0
 	for n := 1; ; n++ {
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityWithdrawApproval, t.taskID).Get(t.ctx, nil); err != nil {
-			return verdict{final: "failed", reason: "withdraw the approval request: " + errMessage(err)}
+			return verdict{final: "failed", reason: "withdraw the approval request: " + activityio.ErrMessage(err)}
 		}
 		if n > maxTurns {
 			if v, stop := t.leaveRed(n-1, moves, reruns, last); stop {
@@ -637,7 +617,7 @@ func (t *taskRun) restage(commit string, g gateresults.GateResults, review gater
 			if moved {
 				commit, t.syncedHead = sync.To, sync.To
 			} else if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, commit).Get(t.ctx, &commit); err != nil {
-				return verdict{final: "failed", reason: "re-run the checks: " + errMessage(err)}
+				return verdict{final: "failed", reason: "re-run the checks: " + activityio.ErrMessage(err)}
 			} else if v, again := t.movedPast(commit, t.gatedChange); again {
 				return v
 			}

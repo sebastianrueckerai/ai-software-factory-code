@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -18,8 +18,8 @@ func TestCardLifeFoldReadsTheDigestAndTheOpenCases(t *testing.T) {
 	r := newRig(t)
 	members(r)
 	at := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
-	r.c.cfg.CardDigest = func(context.Context, string) (factoryd.CardDigest, error) {
-		return factoryd.CardDigest{Steps: []factoryd.DigestStep{
+	r.c.cfg.CardDigest = func(context.Context, string) (carddigest.CardDigest, error) {
+		return carddigest.CardDigest{Steps: []carddigest.DigestStep{
 			{N: 1, At: at, Kind: "filed", Actor: kernel.SourceWebhook, Outcome: "direct card", Count: 1},
 			{N: 2, At: at.Add(time.Hour), Kind: "review", Outcome: "concerns, findings 4285c299662c d095c64ba7a3", Findings: []string{"4285c299662c", "d095c64ba7a3"}, Count: 1},
 			{N: 3, At: at.Add(2 * time.Hour), Kind: "handover", Outcome: "Fix the vet finding first.", Count: 1},

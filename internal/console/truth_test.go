@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -115,7 +116,7 @@ func TestFindingsPassTheFaceScrubber(t *testing.T) {
 	facts := roomyFacts(func(f *cases.CaseFacts) {
 		f.Head, f.FindingTexts = "c0ffee1", map[string]string{}
 		for _, text := range texts {
-			id := factoryd.FindingID(text)
+			id := carddigest.FindingID(text)
 			f.Findings, f.AuditFindings, f.AuditConfirmable, f.FindingOrder, f.FindingTexts[id] = append(f.Findings, id), append(f.AuditFindings, id), append(f.AuditConfirmable, id), append(f.FindingOrder, id), text
 		}
 	})
@@ -132,7 +133,7 @@ func TestFindingsPassTheFaceScrubber(t *testing.T) {
 		}
 	}
 	// the box that clears a finding posts its id, no text of it
-	if !strings.Contains(opened, `name="confirm_audit.findings" value="`+factoryd.FindingID(texts[0])+`">`) {
+	if !strings.Contains(opened, `name="confirm_audit.findings" value="`+carddigest.FindingID(texts[0])+`">`) {
 		t.Errorf("the box of the finding with the token does not post its id:\n%s", opened)
 	}
 }
