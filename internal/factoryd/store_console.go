@@ -406,7 +406,7 @@ func (s *consoleStore) FinishedTasks(ctx context.Context, q FinishedQuery) ([]Bo
 		       OR CASE WHEN $7 THEN COALESCE(finished_at, created_at) > $5 ELSE COALESCE(finished_at, created_at) < $5 END)
 		 ORDER BY CASE WHEN $7 THEN COALESCE(finished_at, created_at) END, COALESCE(finished_at, created_at) DESC, tasks.id
 		 LIMIT NULLIF($8, 0)`,
-		q.Repository, q.Statuses, kernel.KindChat, q.Since, q.After.At, q.After.ID, q.Oldest, q.Limit)
+		q.Repository, q.Statuses, kernel.KindChat, q.Since, q.After.At, q.After.ID, q.Oldest, q.Limit) // #nosec G202 -- every clause is a package-level constant; the values are bind parameters
 	if err != nil {
 		return nil, 0, err
 	}
