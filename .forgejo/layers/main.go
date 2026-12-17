@@ -11,7 +11,7 @@
 //     internal/registry) imports no part and not the engine.
 //   - Only cmd/factoryd, internal/console and the parts that left the
 //     engine (partsOnTop) import the engine (internal/factoryd), and the
-//     importers in engineExceptions until the plan removes them.
+//     importers in engineExceptions.
 //   - Nothing under the engine imports a part that left it.
 //   - A package under internal/words imports no part and not the engine.
 //   - The state machine (internal/taskflow) imports no part and not the
@@ -19,8 +19,8 @@
 //
 // The ratchets compare the tree against its merge base with the base ref:
 //
-//   - The method counts of Runner, PGStore and fakeStore, and the method
-//     count of the interface Store, in internal/factoryd, do not rise.
+//   - The method counts of Runner and PGStore, and the method count of the
+//     interface Store, in internal/factoryd, do not rise.
 //   - No new top-level name that starts with Pg and a capital.
 //   - A package directory gets no more test files of its own package
 //     (internal tests) than it has at the merge base. A new test file
@@ -59,14 +59,12 @@ var (
 	// never imports one. A part that leaves joins this list.
 	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest",
 		"internal/monitor", "internal/intake", "internal/chain", "internal/roll"}
-	// engineExceptions import the engine today. Each leaves this list when
-	// the plan's step that ends it lands.
+	// engineExceptions import the engine besides those above, each for the
+	// reason it names.
 	engineExceptions = map[string]string{
-		"cmd/agent-worker":      "imports internal/worker once the worker code moves there",
-		"internal/facefixtures": "imports the parts its fixtures build once they move",
-		"internal/factoryd/pg":  "goes at the end of phase 2",
+		"internal/facefixtures": "builds the card faces' fixtures from the engine and the parts on top of it",
 	}
-	counted = []string{"Runner", "PGStore", "fakeStore"}
+	counted = []string{"Runner", "PGStore"}
 )
 
 func main() {
