@@ -80,3 +80,9 @@ flux v2.9.5 flux_2.9.5_linux_amd64.tar.gz https://github.com/fluxcd/flux2/releas
 # signatures of its downloads, which get.helm.sh serves outside every
 # egress list, so the line pins the linux amd64 tarball's signature.
 helm v3.18.4 helm-v3.18.4-linux-amd64.tar.gz.asc https://github.com/helm/helm/releases/download/v3.18.4/helm-v3.18.4-linux-amd64.tar.gz.asc d6d3afd6ade68b32faa19f5e5b0bd0b32cddb21d5cd624d565f9323d5dca0813 hold
+
+# The local base's build machines (the infra repository's bases/local):
+# the Debian cloud image each throwaway build VM boots from, as its agent
+# reads the store's copy. No build of this repository reads it. Held: the
+# factory never moves its own builder by itself.
+debian-cloud 20261209-2687 debian-12-genericcloud-amd64-20261209-2687.qcow2 https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-genericcloud-amd64-20261209-2687.qcow2 21bc962197a5c49c17da68090a107a5a6bb496f65378234a69c73aea20ef7d69 hold

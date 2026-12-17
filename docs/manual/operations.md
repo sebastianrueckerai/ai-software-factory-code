@@ -527,10 +527,19 @@ in the cluster was the one exception the admission policy had to make.
 Image builds of pull requests run outside the cluster instead
 (`internal/factoryd/chain_buildvm.go`), on a base that has build
 machines. Key `build_machines` of ConfigMap `cluster-facts` says which:
-`hetzner` on the Hetzner base, `none` on the local base, whose store the
-internet cannot reach, so a rented machine could fetch neither buildkit
-nor a base image. factoryd reads it once at boot (`CI_BUILD_MACHINES`;
-missing or another value stops it). With `none` factoryd makes no build
+`hetzner` on the Hetzner base, `local` on a local base whose container
+runs the build-machine agent, `none` on a local base without it, whose
+store the internet cannot reach, so a rented machine could fetch neither
+buildkit nor a base image. factoryd reads it once at boot
+(`CI_BUILD_MACHINES`; missing or another value stops it). `local` is
+`hetzner` with another provider: the agent at
+`CI_LOCAL_BUILD_MACHINES_URL` (10.0.1.1:8780, the base container's bridge
+address) answers the few Hetzner API calls below with bearer token
+`CI_LOCAL_BUILD_MACHINES_TOKEN` (secret `local-build-machines`, key
+`token`) and runs each server as a throwaway qemu VM from the store's
+copy of `upstream-files.txt`'s debian-cloud line, one at a time, server
+type and location `local`, priced at 0. Its firewall admits the nodes'
+addresses on that bridge (`CI_LOCAL_BUILD_VM_SOURCES`). With `none` factoryd makes no build
 VM and runs neither the CI project's collector nor its shutdown sweep. A `pr-untrusted-build` job then gets an ordinary runner pod
 without `BUILDKIT_HOST` and with the egress of any other job, and
 `image-build` ends green after the line `No image built: this base has

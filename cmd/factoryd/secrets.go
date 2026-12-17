@@ -39,6 +39,7 @@ var daemonSecrets = []struct {
 	{"DISCORD_CLIENT_SECRET", false},
 	{"DISCORD_BOT_TOKEN", false},
 	{"FORGEJO_DOCS_TOKEN", false},
+	{"CI_LOCAL_BUILD_MACHINES_TOKEN", false},
 }
 
 // loadSecrets loads daemonSecrets and registers each for scrubbing. A
@@ -68,8 +69,8 @@ func unsetSecrets(secrets map[string]string) []string {
 }
 
 // daemonURLs are the endpoints factoryd reaches, by env name, with the
-// default each has when the variable is unset. S3_ENDPOINT and the
-// telemetry endpoint have none.
+// default each has when the variable is unset. S3_ENDPOINT, the
+// telemetry endpoint and the local base's build-machine agent have none.
 var daemonURLs = map[string]string{
 	"CONSOLE_PUBLIC_URL":          "https://console.aisoftwarefactory.world",
 	"FACTORYD_WEBHOOK_URL":        "http://factoryd.factory.svc.cluster.local:8080/webhooks/forgejo",
@@ -87,6 +88,7 @@ var daemonURLs = map[string]string{
 	"TEMPORAL_ADDRESS":            "temporal-frontend.platform.svc.cluster.local:7233",
 	"S3_ENDPOINT":                 "",
 	"OTEL_EXPORTER_OTLP_ENDPOINT": "",
+	"CI_LOCAL_BUILD_MACHINES_URL": "",
 }
 
 // daemonURL is the endpoint env name configures, else its default.

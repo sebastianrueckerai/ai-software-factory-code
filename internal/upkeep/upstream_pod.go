@@ -111,8 +111,8 @@ func upstreamSweepAge() time.Duration {
 // upstreamFQDNs are the hosts the scripts' tools dial: the registries of
 // upstream-images.txt as crane names them (docker.io is index.docker.io),
 // their token realms and where they redirect an API call or a blob; the
-// hosts the https lines of both lists download from and where github.com
-// and go.dev redirect a download; and the Go module proxy and the npm
+// hosts the https lines of both lists download from and where github.com,
+// go.dev and cloud.debian.org redirect a download; and the Go module proxy and the npm
 // registry, which fill the two tarballs.
 // TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial holds the list to what
 // the scripts dial and the second hops it names.
@@ -139,6 +139,8 @@ var upstreamFQDNs = []any{
 	map[string]any{"matchName": "dl.google.com"},
 	map[string]any{"matchName": "nodejs.org"},
 	map[string]any{"matchName": "www.postgresql.org"},
+	map[string]any{"matchName": "cloud.debian.org"},
+	map[string]any{"matchPattern": "*.ftp.acc.umu.se"},
 	map[string]any{"matchName": "proxy.golang.org"},
 	map[string]any{"matchName": "registry.npmjs.org"},
 }
@@ -762,7 +764,7 @@ func unadmittedLines(files map[string][]byte) []string {
 			host = "index.docker.io"
 		}
 		if !admits(upstreamFQDNs, host) {
-			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: a commit adds the host to upstreamFQDNs in internal/factoryd/upkeep_upstream_pod.go", list, ref, host))
+			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: a commit adds the host to upstreamFQDNs in internal/upkeep/upstream_pod.go", list, ref, host))
 		}
 	}
 	images, _ := pins.ParseImages(string(files[upstreamImagesPath]))
