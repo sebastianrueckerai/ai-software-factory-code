@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // watch_card, unwatch_card and set_timer (the timers concept): the
@@ -36,7 +36,7 @@ func (t *turn) liveNamed(in toolInput) (kernel.Task, string, error) {
 	task, name, err := t.watchNamed(in)
 	if err == nil && kernel.Final(task.Status) {
 		err = refuse(http.StatusConflict, fmt.Sprintf("Card #%d %s, so it moves no more and wakes no thread. Read it with `card`, or name a card that has not ended.",
-			task.IssueNumber, factoryd.StatusMeaning(task.Status)))
+			task.IssueNumber, cardfaces.StatusMeaning(task.Status)))
 	}
 	return task, name, err
 }

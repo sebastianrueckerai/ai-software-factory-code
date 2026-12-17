@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -469,7 +470,7 @@ func checkGateDecision(a GateDecisionAnswer, allowed []sessionfacts.SupervisorAc
 // answer its decision recommends.
 func GateStopAnswers(activity string) []string {
 	var out []string
-	for _, key := range slices.Concat(gateFaceAnswers(activity, false), gateFaceAnswers(activity, true)) {
+	for _, key := range slices.Concat(cardfaces.GateFaceAnswers(activity, false), cardfaces.GateFaceAnswers(activity, true)) {
 		out = activityio.AppendNew(out, key)
 	}
 	return out

@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -196,10 +197,10 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 		return carddigest.CardDigest{Head: carddigest.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,
 			Status: k.Status, Gate: k.Gate}}, err
 	}
-	cfg.CardStep = func(context.Context, string, int, string, factoryd.TranscriptPointer) (string, error) {
-		return "", factoryd.ErrNoStep("the acceptance rig holds no card step")
+	cfg.CardStep = func(context.Context, string, int, string, cardfaces.TranscriptPointer) (string, error) {
+		return "", cardfaces.ErrNoStep("the acceptance rig holds no card step")
 	}
-	cfg.BoardDigest = func(context.Context, string) (factoryd.BoardDigest, error) { return factoryd.BoardDigest{}, nil }
+	cfg.BoardDigest = func(context.Context, string) (cardfaces.BoardDigest, error) { return cardfaces.BoardDigest{}, nil }
 	ownCases := func(ctx context.Context, taskID string) ([]cases.Case, error) {
 		if k, ok, err := tasks.Task(ctx, taskID); err != nil || !ok || k.Status != "waiting-human" {
 			return nil, err
@@ -221,7 +222,7 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 				d.Cases = append(d.Cases, k)
 				if factoryd.AnswersByOffers(k) {
 					face := factoryd.FaceOf(k, cases.Facts{CaseFacts: cases.FactsOf(k), Card: bt.Task})
-					d.Asks[k.ID] = cases.CaseAsk{Detail: factoryd.FaceKeys(face)}
+					d.Asks[k.ID] = cases.CaseAsk{Detail: cardfaces.FaceKeys(face)}
 				}
 			}
 		}

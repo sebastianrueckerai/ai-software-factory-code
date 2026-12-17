@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -2361,7 +2362,7 @@ func PlanAskRow(q plans.PlanQuestion, revision, index int) map[string]any {
 // ConfirmationRow is the question_asked row of revision's confirmation q,
 // asked as question index, with its why.
 func ConfirmationRow(q plans.PlanQuestion, revision, index int) map[string]any {
-	return map[string]any{"question": q.Text, "why": planConfirmWhy, "revision": revision, "index": index, "kind": plans.QuestionConfirmation}
+	return map[string]any{"question": q.Text, "why": cardfaces.PlanConfirmWhy, "revision": revision, "index": index, "kind": plans.QuestionConfirmation}
 }
 
 // askConfirmation appends the confirmation question to revision's stored
@@ -3008,7 +3009,7 @@ func (r *planning) recordInherited(ctx context.Context, from, card kernel.Task) 
 // Suggestion is the line of an ask row's suggested answer, offers its
 // answers: who suggests which label, "" for none.
 func Suggestion(detail map[string]any, offers []cases.AskOffer) string {
-	r := RecommendationOf(detail)
+	r := cardfaces.RecommendationOf(detail)
 	if r.Action == "" {
 		return ""
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -465,7 +466,7 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 	case "card_facts":
 		d, err := p.r.CardDigest(ctx, p.t.ID)
 		facts, _ := toJSON(p.f)
-		return DigestText(p.r.Scrub, d, err) + "\n" + string(facts), nil
+		return cardfaces.DigestText(p.r.Scrub, d, err) + "\n" + string(facts), nil
 	case "card_step":
 		return p.cardStep(ctx, argInt(args["step"]))
 	case "cluster_facts":
@@ -885,7 +886,7 @@ func (r *ladder) rungConversation(ctx context.Context, t kernel.Task, repo kerne
 	}
 	tools := &CaseTools{r: r, t: t, c: c, f: f, repo: repo}
 	defer tools.close()
-	out := r.Rung1Converse(ctx, r.Checkin, chat.ID, t, c, f, DigestText(r.Scrub, d, derr), steps, tools)
+	out := r.Rung1Converse(ctx, r.Checkin, chat.ID, t, c, f, cardfaces.DigestText(r.Scrub, d, derr), steps, tools)
 	for i := range out.Read {
 		out.Read[i].Args = r.scrub(out.Read[i].Args)
 	}

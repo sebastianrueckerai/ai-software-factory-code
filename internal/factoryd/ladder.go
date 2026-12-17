@@ -1733,7 +1733,7 @@ func boardMove(c cases.Case) string {
 func boardAnswers(c cases.Case, actions ...string) string {
 	f := cases.Facts{CaseFacts: cases.FactsOf(c)}
 	face := FaceOf(c, f)
-	_, f = facing(c, f)
+	_, f = cardfaces.Facing(c, f)
 	var names []string
 	for _, a := range face.Answers {
 		if len(actions) > 0 && !slices.Contains(actions, a.Action) {
@@ -1789,7 +1789,7 @@ func tripNext(c cases.Case) string {
 	}
 	switch c.Kind {
 	case casekinds.CaseMonitorFlag:
-		return flagNext(c, offersOfAnswers(FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c)}).Answers))
+		return flagNext(c, cardfaces.OffersOfAnswers(FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c)}).Answers))
 	case casekinds.CaseWakeReply:
 		return "No attempt starts: the project agent reads a wake's reply in the chat."
 	case casekinds.CaseSessionCap, casekinds.CaseAgentTimeCap, casekinds.CaseBudgetFloor:
@@ -1872,7 +1872,7 @@ func askedAgainLine(again string) string {
 func IssueAsk(face map[string]any) string {
 	ask, _ := face["ask"].(string)
 	why, _ := face["why"].(string)
-	story, _ := face["story"].(Story)
+	story, _ := face["story"].(cardfaces.Story)
 	var paras []string
 	for _, l := range []string{ask, why, story.Planned, story.Happened, story.Left, story.Reason} {
 		switch lead, words, ok := cardfaces.QuotedLine(l); {
@@ -2132,7 +2132,7 @@ func FaceRow(c cases.Case, t kernel.Task, f cases.CaseFacts, note string, up *Ha
 		// a rung recommends a plan question's choice by its words
 		rec.Action = cases.PlanPrefix + rec.Action
 	}
-	row := FaceKeys(FaceOf(c, cases.Facts{CaseFacts: f, Card: t, Recommend: rec}))
+	row := cardfaces.FaceKeys(FaceOf(c, cases.Facts{CaseFacts: f, Card: t, Recommend: rec}))
 	if view := agentView(note, up, fence, scrub); view != "" {
 		row["info"] = view
 	}
@@ -2143,7 +2143,7 @@ func FaceRow(c cases.Case, t kernel.Task, f cases.CaseFacts, note string, up *Ha
 // sanitised as every agent text, since a press posts one as the human's
 // answer.
 func (r *ladder) fencedChoices(t kernel.Task, c cases.Case) cases.Case {
-	raw := FactStrings(c, "choices")
+	raw := cardfaces.FactStrings(c, "choices")
 	if len(raw) == 0 {
 		return c
 	}
@@ -2165,7 +2165,7 @@ func (up *HandUp) recommend(fence, scrub func(string) string) cases.Recommendati
 	}
 	rec := cases.Recommendation{Action: up.Action, By: recommendedBy(up), Grounds: up.recommendation(fence, scrub)}
 	if up.Preselected != nil {
-		rec.Action, rec.Args = verdictKey(up.Preselected.Action, up.Preselected.Args), up.Preselected.Args
+		rec.Action, rec.Args = cardfaces.VerdictKey(up.Preselected.Action, up.Preselected.Args), up.Preselected.Args
 	}
 	if rec.Action == "" || rec.Action == cases.RungHandUp {
 		return cases.Recommendation{}
@@ -2368,7 +2368,7 @@ func SuggestFund(spent7 float64, now time.Time) float64 {
 // the case's problem, as the rungs and the digest read it.
 func ownAsk(c cases.Case, t kernel.Task) string {
 	f := cases.Facts{CaseFacts: cases.FactsOf(c), Card: t, Case: c}
-	return faceSpecOf(c, f).Ask(f)
+	return cardfaces.FaceSpecOf(c, f).Ask(f)
 }
 
 // screenedLine is all the issue of a suspect screening shows: its reasons

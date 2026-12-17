@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -332,7 +333,7 @@ func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group,
 	}
 	q.Happened = fmt.Sprintf("Production of %s has waited %s: %s.", name, hours(now.Sub(since)), factoryd.HoldReason(groups))
 	if len(held) == 1 {
-		q.Happened = fmt.Sprintf("Production of %s has waited %s for %s, which has %d of %d cards merged.", name, hours(now.Sub(since)), factoryd.PlanWords(held[0].Name, held[0].Issue), held[0].Merged, held[0].Total)
+		q.Happened = fmt.Sprintf("Production of %s has waited %s for %s, which has %d of %d cards merged.", name, hours(now.Sub(since)), cardfaces.PlanWords(held[0].Name, held[0].Issue), held[0].Merged, held[0].Total)
 	}
 	q.Waits = fmt.Sprintf("Production of %s stays held while %s.", name, factoryd.HoldReason(groups))
 	q.Info = strings.Join(append(why, fmt.Sprintf("Merged is not live: while a plan is open on main, no merge of %s goes to production. Production has waited since %s.",
@@ -355,7 +356,7 @@ func holdInfo(held []plans.HoldPlan) string {
 			}
 			waits = "waits on " + strings.Join(on, ", ")
 		}
-		info = append(info, fmt.Sprintf("- %s: %d of %d cards merged; %s.", factoryd.PlanWords(plan.Name, plan.Issue), plan.Merged, plan.Total, waits))
+		info = append(info, fmt.Sprintf("- %s: %d of %d cards merged; %s.", cardfaces.PlanWords(plan.Name, plan.Issue), plan.Merged, plan.Total, waits))
 		if i > 0 {
 			others = append(others, fmt.Sprintf("#%d", plan.Issue))
 		}

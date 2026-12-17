@@ -372,7 +372,7 @@ func SuccessorObjective(old kernel.Task, findings string, pr int64, onBranch boo
 	if onBranch {
 		lines = append(lines, workLine(old))
 	}
-	return mask(alerts.CardText(alerts.IssueObjective(brief.CardTitle(old), ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
+	return mask(alerts.CardText(alerts.IssueObjective(brief.CardTitle(old), cardfaces.ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
 		alerts.CardFields{CarryPR: pr, BudgetEUR: old.BudgetEUR}))
 }
 

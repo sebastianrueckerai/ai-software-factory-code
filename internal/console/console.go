@@ -421,12 +421,12 @@ type Config struct {
 	SessionBriefs func(ctx context.Context, taskID string) ([]factoryd.SessionBrief, error)
 	// CardDigest is a card's digest (factoryd's Runner.CardDigest), which
 	// the card read leads with; CardStep one step of it in full, a step
-	// the digest lacks factoryd.ErrNoStep naming cardRead
+	// the digest lacks cardfaces.ErrNoStep naming cardRead
 	// (Runner.CardStep); BoardDigest a project's board in a few lines
 	// (Runner.BoardDigest). New refuses a Config without any of them.
 	CardDigest  func(ctx context.Context, taskID string) (carddigest.CardDigest, error)
-	CardStep    func(ctx context.Context, taskID string, n int, cardRead string, transcript factoryd.TranscriptPointer) (string, error)
-	BoardDigest func(ctx context.Context, repository string) (factoryd.BoardDigest, error)
+	CardStep    func(ctx context.Context, taskID string, n int, cardRead string, transcript cardfaces.TranscriptPointer) (string, error)
+	BoardDigest func(ctx context.Context, repository string) (cardfaces.BoardDigest, error)
 	// OpenCasesOf are a card's open and at_human cases, oldest first, and
 	// CaseSteps a case's steps, oldest first (factoryd's PGStore): the
 	// drawer's fold of the card's life lists its open cases' steps. New

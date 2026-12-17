@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // boardBoard is a world for the board digest: sf/app with work_in_progress 3, the month cap 600 and
@@ -92,7 +92,7 @@ func (b *boardBoard) boardQueued(id, reason string, ago time.Duration) {
 	}
 }
 
-func (b *boardBoard) boardDigestOf() factoryd.BoardDigest {
+func (b *boardBoard) boardDigestOf() cardfaces.BoardDigest {
 	b.t.Helper()
 	d, err := b.r.BoardDigest(b.t.Context(), "sf/app")
 	if err != nil {

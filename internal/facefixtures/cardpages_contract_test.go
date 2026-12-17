@@ -58,7 +58,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		alone := base
 		alone.PlanQuestions = []plans.PlanQuestion{confirm}
 		extra := alone
-		extra.HoldoutRows = []factoryd.HoldoutRow{{PlanProof: gateresults.PlanProof{Idx: 1, Round: 1, Origin: gateresults.ProofOriginHoldout,
+		extra.HoldoutRows = []cardfaces.HoldoutRow{{PlanProof: gateresults.PlanProof{Idx: 1, Round: 1, Origin: gateresults.ProofOriginHoldout,
 			Claim: "The feed shows a deleted card's events.", State: gateresults.ProofProposed}, Index: 1, Decides: true}}
 		asking := base
 		asking.PlanQuestions = []plans.PlanQuestion{question, confirm}
@@ -69,7 +69,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 			panic(err)
 		}
 		base.CriteriaSpec, base.Plan = spec, plan
-		state := func(delivered bool, verdict func(c plans.PlanCriterion) string, run *factoryd.RunFact) factoryd.Request {
+		state := func(delivered bool, verdict func(c plans.PlanCriterion) string, run *cardfaces.RunFact) factoryd.Request {
 			r := base
 			r.Delivered, r.Promises, r.Run = delivered, rows(verdict), run
 			return r
@@ -96,7 +96,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 			out["all settled"+at] = settled
 			if a.Kind == kernel.ApprovalCriteriaRerun {
 				for _, outcome := range []string{"asked", "started", "ran", "cut", "no_room"} {
-					out["a run "+outcome+at] = state(delivered, none, &factoryd.RunFact{Outcome: outcome, By: "sebastian", At: time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)})
+					out["a run "+outcome+at] = state(delivered, none, &cardfaces.RunFact{Outcome: outcome, By: "sebastian", At: time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)})
 				}
 			}
 		}
@@ -143,8 +143,8 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 			holders = append(holders, holder{"no case's", cardfaces.BoardTask{Task: fx.Task}, nil})
 		}
 		states := map[string]factoryd.Request{"no request": {}}
-		_, promise := factoryd.PromiseOn(caseOf(fx))
-		_, holdout := factoryd.HoldoutOn(caseOf(fx))
+		_, promise := cardfaces.PromiseOn(caseOf(fx))
+		_, holdout := cardfaces.HoldoutOn(caseOf(fx))
 		switch {
 		case fx.Approval != nil && (promise || holdout):
 			// a page the fixture made already: its request's rows as the

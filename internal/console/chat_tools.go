@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -1050,9 +1051,9 @@ func actionNames() []string {
 
 // cardLine is t on one line for the agent.
 func cardLine(t kernel.Task) string {
-	s := fmt.Sprintf("#%d %s %q %s (%s)", t.IssueNumber, t.ID, brief.CardTitle(t), t.Status, factoryd.StatusMeaning(t.Status))
+	s := fmt.Sprintf("#%d %s %q %s (%s)", t.IssueNumber, t.ID, brief.CardTitle(t), t.Status, cardfaces.StatusMeaning(t.Status))
 	if t.Gate != "" {
-		s += fmt.Sprintf(", gate %s (%s)", t.Gate, factoryd.GateMeaning(t.Gate))
+		s += fmt.Sprintf(", gate %s (%s)", t.Gate, cardfaces.GateMeaning(t.Gate))
 	}
 	if t.BudgetEUR > 0 {
 		s += fmt.Sprintf(", %s of %s EUR", textutil.EUR(t.EnforcedSpent()), textutil.EUR(t.BudgetEUR))
@@ -1338,7 +1339,7 @@ func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
 	}
 	for _, q := range asked {
 		i := slices.IndexFunc(open, func(c cases.Case) bool {
-			return factoryd.PlanCase(c) && c.Status == cases.CaseOpen && factoryd.FactInt(c, "revision") == in.Revision && factoryd.FactInt(c, "index") == q
+			return cardfaces.PlanCase(c) && c.Status == cases.CaseOpen && cardfaces.FactInt(c, "revision") == in.Revision && cardfaces.FactInt(c, "index") == q
 		})
 		if i >= 0 {
 			return refuse(http.StatusConflict, fmt.Sprintf("Question %d of revision %d of plan #%d waits on its case %d, open at rung %d: rung 2 answers it or hands it up, and only then is it the human's, in Needs you.",
@@ -1760,7 +1761,7 @@ func init() {
 					}
 					return fmt.Sprintf("session_steps task %s n %d", k.ID, n)
 				})
-				if no := factoryd.ErrNoStep(""); errors.As(err, &no) {
+				if no := cardfaces.ErrNoStep(""); errors.As(err, &no) {
 					return "", nil, refuse(http.StatusNotFound, string(no))
 				}
 				return s, nil, err
@@ -2686,8 +2687,8 @@ func (t *turn) systemText() (string, error) {
 	var b strings.Builder
 	b.WriteString(manual.Loop + "; a human steers through the chat, and every tool here is one of the console's actions.\n\n")
 	b.WriteString("Card flow:\n" + manual.Flow + "\nCard states:\n")
-	for _, s := range factoryd.Statuses {
-		fmt.Fprintf(&b, "  %s: %s\n", s, factoryd.StatusMeaning(s))
+	for _, s := range cardfaces.Statuses {
+		fmt.Fprintf(&b, "  %s: %s\n", s, cardfaces.StatusMeaning(s))
 	}
 	b.WriteString("\nGates:\n")
 	proc, hasProc := v.Tree.Processes[t.p.Process]
@@ -2699,7 +2700,7 @@ func (t *turn) systemText() (string, error) {
 	}
 	gateOrder = append(gateOrder, gateresults.GateHuman)
 	for _, g := range gateOrder {
-		fmt.Fprintf(&b, "  %s: %s\n", g, factoryd.GateMeaning(g))
+		fmt.Fprintf(&b, "  %s: %s\n", g, cardfaces.GateMeaning(g))
 	}
 	b.WriteString("\nPlans:\n" + manual.Plans)
 	b.WriteString("\nSandbox images:\n" + manual.Images + "\n")

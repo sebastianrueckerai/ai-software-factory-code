@@ -2,6 +2,10 @@ package factoryd
 
 import "github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 
+import (
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+)
+
 // For the tests of internal/facefixtures: they import that package, which
 // imports this one, so they cannot be of package factoryd.
 
@@ -17,9 +21,9 @@ func OfferRefusal(f cases.Facts, name string) string {
 // SpecAnswers are the answers the face spec of case c names on facts f,
 // before any leaves the face.
 func SpecAnswers(c cases.Case, f cases.Facts) []cases.Answer {
-	c, f = facing(c, f)
+	c, f = cardfaces.Facing(c, f)
 	var out []cases.Answer
-	for _, key := range faceSpecOf(c, f).Answers(f) {
+	for _, key := range cardfaces.FaceSpecOf(c, f).Answers(f) {
 		if a, ok := AnswerFor(key, f); ok {
 			out = append(out, a)
 		}

@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -743,7 +744,7 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 
 // CheckinFrozenReason opens the reason of a check-in the class's freeze
 // stopped before its first call: the record names the reset instead of the
-// refusal's words, and the digest raises no flag on it (checkinStep marks
+// refusal's words, and the digest raises no flag on it (cardfaces.CheckinStep marks
 // only a CheckinRefusedReason refused).
 const CheckinFrozenReason = "not run, the class is frozen until "
 
@@ -1274,7 +1275,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		return out, cut, nil
 	case "card_facts":
 		d, err := p.r.CardDigest(ctx, p.taskID)
-		out, cut := worker.CutToolOutput(DigestText(p.r.Scrub, d, err) + "\n" + p.facts)
+		out, cut := worker.CutToolOutput(cardfaces.DigestText(p.r.Scrub, d, err) + "\n" + p.facts)
 		return out, cut, nil
 	case "card_step":
 		step, err := p.r.CardStep(ctx, p.taskID, argInt(args["step"]), "card_facts", func(session string, _ int) string {

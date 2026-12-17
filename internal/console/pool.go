@@ -14,11 +14,11 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // poolLine is a project's escalation pool as every face reads it: what its
@@ -64,7 +64,7 @@ func (c *Console) ProjectPool(ctx context.Context, v policy.Version, p kernel.Pr
 		if out.Reset, err = c.cfg.Caps.NewestCapReset(ctx, policy.CapPool, p.Repository, now); err != nil {
 			log.Printf("console: the pool's reset of %s: %v", p.Repository, err)
 		} else if out.Reset != nil {
-			since = "since the " + factoryd.CapResetWords(*out.Reset, now)
+			since = "since the " + cardfaces.CapResetWords(*out.Reset, now)
 		}
 	}
 	out.Drawn, out.Readable = drawn, true

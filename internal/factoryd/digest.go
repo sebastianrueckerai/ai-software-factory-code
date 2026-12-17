@@ -17,8 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // Digester is one Small call over text under ask on a task's account,
@@ -27,49 +26,6 @@ type Digester interface {
 	Digest(ctx context.Context, taskID, thread, ask, text string) (string, error)
 	Window(ctx context.Context, taskID, alias string) (int, error)
 }
-
-// refusedSentence is a session tool's words for its call the gateway
-// refused: refusalWords, and for a provider limit what the session does
-// and the card's answer that ends the freeze sooner.
-func refusedSentence(what string, refused *policy.Refusal) string {
-	s := refusalWords(what, refused)
-	if !refused.Until.IsZero() {
-		s += ": go on without it, as the card resumes by itself at the reset. " +
-			fmt.Sprintf("An approver ends the freeze sooner with the answer %q on the class's freeze card, or with a retry of a frozen card in the chat.",
-				cases.Choices(cases.ActRetry + "/" + cases.VariantThaw)[0].Label)
-	}
-	return s
-}
-
-// refusalWords say a call the gateway refused: what was refused, the
-// decision and its reason, and for a provider limit the reset its class
-// is frozen until, as the freeze card's face prints it.
-func refusalWords(what string, refused *policy.Refusal) string {
-	s := fmt.Sprintf("%s was refused (%s): %s", what, refused.Decision, refused.Reason)
-	if !refused.Until.IsZero() {
-		s = strings.TrimSuffix(s, ".") + ". The class is frozen until " + alerts.Stamp(refused.Until)
-	}
-	return s
-}
-
-// FileDigestAsk is a session's digest's ask when the session gives none.
-const FileDigestAsk = "Summarise this file."
-
-// digestMargin is the share of the Small window a digest call leaves free
-// for the message's framing.
-const digestMargin = 50
-
-// readSlack is the room a worker's one-sentence refusal needs beyond a
-// file's own size.
-const readSlack = 4 << 10
-
-// minDigestPart is the smallest part a digest halves to after the model
-// refuses one as past its window.
-const minDigestPart = 1 << 10
-
-// StepDigest is the timeline step of a session's digest: detail {"path",
-// "calls"}, the small calls it took.
-const StepDigest = "digest"
 
 // DigestHandler is POST /internal/digest, the gateway's hand-over of a
 // session's digest: {task_id, path, ask} answers {"text", "calls"}, the
@@ -135,9 +91,9 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		http.Error(w, "task "+in.TaskID+" is "+t.Status, http.StatusConflict)
 		return
 	}
-	ask := cmp.Or(in.Ask, FileDigestAsk)
+	ask := cmp.Or(in.Ask, cardfaces.FileDigestAsk)
 	window, err := d.Window(ctx, t.ID, policy.Small)
-	partTokens := window - window/digestMargin - (len(ask)+textutil.DenseTokenBytes-1)/textutil.DenseTokenBytes - 2*compactTokens
+	partTokens := window - window/cardfaces.DigestMargin - (len(ask)+textutil.DenseTokenBytes-1)/textutil.DenseTokenBytes - 2*compactTokens
 	switch {
 	case overBudget(err):
 		return
@@ -170,7 +126,7 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		return false
 	}
 	rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
-	sized, err := r.workspaceFile(rctx, t, "/size", in.Path, readSlack, "")
+	sized, err := r.workspaceFile(rctx, t, "/size", in.Path, cardfaces.ReadSlack, "")
 	cancel()
 	if refuse(err) {
 		return
@@ -192,7 +148,7 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		return
 	}
 	rctx, cancel = context.WithTimeout(ctx, fileReadTimeout)
-	data, err := r.workspaceFile(rctx, t, "/file", in.Path, size+readSlack, fmt.Sprintf("digest: %s grew while it was read: ask again", in.Path))
+	data, err := r.workspaceFile(rctx, t, "/file", in.Path, size+cardfaces.ReadSlack, fmt.Sprintf("digest: %s grew while it was read: ask again", in.Path))
 	cancel()
 	if refuse(err) {
 		return
@@ -206,21 +162,21 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		http.Error(w, fmt.Sprintf("digest: %s is not UTF-8 text: name a text file", in.Path), http.StatusUnsupportedMediaType)
 		return
 	}
-	if parts = partsOf(rest, partBytes); tooMany(parts) {
+	if parts = cardfaces.PartsOf(rest, partBytes); tooMany(parts) {
 		return
 	}
 	text, calls, cut := "", 0, partBytes
 	for rest != "" {
-		head, tail := cutPart(rest, cut)
+		head, tail := cardfaces.CutPart(rest, cut)
 		if calls > 0 {
 			head = "The digest so far:\n" + text + "\n\nThe next lines:\n" + head
 		}
 		answer, err := d.Digest(ctx, t.ID, "", ask, head)
 		var refused *policy.Refusal
 		switch {
-		case errors.As(err, &refused) && refused.Decision == gateway.RefusedContext && cut/2 >= minDigestPart:
+		case errors.As(err, &refused) && refused.Decision == gateway.RefusedContext && cut/2 >= cardfaces.MinDigestPart:
 			cut /= 2
-			if tooMany(calls + partsOf(rest, cut)) {
+			if tooMany(calls + cardfaces.PartsOf(rest, cut)) {
 				return
 			}
 			continue
@@ -228,7 +184,7 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 			http.Error(w, fmt.Sprintf("digest: the small model refuses even a part of %d bytes of %s as past its window: read it with grep", cut, in.Path), http.StatusConflict)
 			return
 		case errors.As(err, &refused):
-			http.Error(w, refusedSentence("the digest of "+in.Path, refused), http.StatusConflict)
+			http.Error(w, cardfaces.RefusedSentence("the digest of "+in.Path, refused), http.StatusConflict)
 			return
 		case overBudget(err):
 			return
@@ -242,39 +198,9 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		}
 		text, rest, calls = answer, tail, calls+1
 	}
-	r.record(ctx, t.ID, StepDigest, map[string]any{"path": in.Path, "calls": calls})
+	r.record(ctx, t.ID, cardfaces.StepDigest, map[string]any{"path": in.Path, "calls": calls})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"text": in.Path + ": " + text, "calls": calls}) // #nosec G104 -- best-effort response write
-}
-
-// partsOf is the number of parts cutPart cuts text into at max bytes each.
-func partsOf(text string, max int) int {
-	n := 0
-	for ; text != ""; n++ {
-		_, text = cutPart(text, max)
-	}
-	return n
-}
-
-// cutPart is the head of text of at most max bytes and the rest: cut after
-// a newline when one lies in the head's second half, else at the byte
-// bound, on a rune's start when the head holds one.
-func cutPart(text string, max int) (string, string) {
-	if len(text) <= max {
-		return text, ""
-	}
-	cut := max
-	if i := strings.LastIndexByte(text[:cut], '\n'); i >= max/2 {
-		cut = i + 1
-	} else {
-		for cut > 0 && !utf8.RuneStart(text[cut]) {
-			cut--
-		}
-		if cut == 0 {
-			cut = max
-		}
-	}
-	return text[:cut], text[cut:]
 }
 
 // routes are the gateway's hand-overs of an agent's delegate, a session's

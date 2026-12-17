@@ -697,7 +697,7 @@ func (r *fixtureRun) checkin(l fixtureLine) *FixtureCheckIn {
 // checkinOwner is the id of the session a check-in line judged: the parent
 // session its record names, the session the line names, else the newest
 // session started before it.
-func checkinOwner(l fixtureLine, sessions []*factoryd.DigestSession) string {
+func checkinOwner(l fixtureLine, sessions []*cardfaces.DigestSession) string {
 	if l.Record != nil && l.Record.ParentSession != "" {
 		return l.Record.ParentSession
 	}
@@ -708,7 +708,7 @@ func checkinOwner(l fixtureLine, sessions []*factoryd.DigestSession) string {
 }
 
 // sessionAt is the id of the newest session started at or before at.
-func sessionAt(at time.Time, sessions []*factoryd.DigestSession) string {
+func sessionAt(at time.Time, sessions []*cardfaces.DigestSession) string {
 	owner := ""
 	for _, s := range sessions {
 		if !s.Start.After(at) {

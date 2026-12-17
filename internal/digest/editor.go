@@ -284,7 +284,7 @@ type editChoice struct {
 // choices of face in their order, the open findings the card lists, the
 // recommendation, and the refusal of the editor's last answer, if one was
 // refused.
-func (b *CardEditor) EditFacts(ctx context.Context, c cases.Case, t kernel.Task, face factoryd.Face) ([]byte, error) {
+func (b *CardEditor) EditFacts(ctx context.Context, c cases.Case, t kernel.Task, face cardfaces.Face) ([]byte, error) {
 	steps, err := b.Store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return nil, err

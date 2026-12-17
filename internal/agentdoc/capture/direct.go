@@ -44,6 +44,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -739,7 +740,7 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 		return nil, err
 	}
 	c := cases.Case{ID: 3, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseCheckinHuman, Status: cases.CaseAtHuman,
-		Problem: factoryd.CaseFaces[casekinds.CaseCheckinHuman].Ask(cases.Facts{}),
+		Problem: cardfaces.CaseFaces[casekinds.CaseCheckinHuman].Ask(cases.Facts{}),
 		Facts:   map[string]any{"reason": "check-in: goal conflict: the change edits the importer, not the counter the card names"}}
 	store := agentDocEditStore{steps: []cases.CaseStep{
 		{Rung: 2, Actor: "factory agent", Found: "the session edited the importer, and the counter still skips rows", Decision: cases.ActContinue,
@@ -792,7 +793,7 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 	}
 	c := cases.Case{ID: 4, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseGateStop, Status: cases.CaseOpen,
 		Facts: map[string]any{"gate": "review", cases.FactReviewRefused: true}}
-	c.Problem = factoryd.CaseFaces[casekinds.CaseGateStop].Ask(cases.Facts{Case: c})
+	c.Problem = cardfaces.CaseFaces[casekinds.CaseGateStop].Ask(cases.Facts{Case: c})
 	f := cases.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600,
 		BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, MonthLeftEUR: 40, PROpen: true, Head: "c1", Checks: "green",
 		Findings:     []string{agentDocFinding},
@@ -803,7 +804,7 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 	if err != nil {
 		return nil, err
 	}
-	digest := factoryd.DigestText(r.Scrub, agentDocLife(), nil)
+	digest := cardfaces.DigestText(r.Scrub, agentDocLife(), nil)
 	out := r.Rung1Converse(ctx, &factoryd.CheckinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocTask, agentDocCard(), c, f, digest, nil, agentDocPodTools{})
 	if out.Answer == nil {
 		return nil, fmt.Errorf("agentdoc: the fixture answer did not end rung 1's conversation: %s", out.Found)
@@ -943,8 +944,8 @@ func agentDocDigest(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	}
 	return []agentdoc.Span{
 		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
-			Text: factoryd.DigestMessage(factoryd.FileDigestAsk, agentDocDigestFile)},
-		{Name: "the default ask", Symbol: "factoryd.FileDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: factoryd.FileDigestAsk},
+			Text: factoryd.DigestMessage(cardfaces.FileDigestAsk, agentDocDigestFile)},
+		{Name: "the default ask", Symbol: "cardfaces.FileDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: cardfaces.FileDigestAsk},
 		{Name: "the file's text", Symbol: "capture.agentDocDigest", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocDigestFile},
 	}, nil
 }

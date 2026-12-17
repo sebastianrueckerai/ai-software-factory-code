@@ -1,8 +1,6 @@
 package factoryd
 
 import (
-	"encoding/json"
-	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -10,37 +8,15 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
-// Face is one case as the board shows it: the ask, why, the story, the
-// agent's view, the suggestion with the one who made it and its grounds,
-// the answers, the suggested one named in Preselected with the args its
-// proposal names, and the findings the ask and the story count. Money is
-// what the card spent in how many sessions, on an edited face. Act is the exact command or press a
-// human does outside the factory, "" for none. Moments are the instants
-// its texts name, each in its UTC words. Edited marks a face the card
-// editor wrote: Ask is its headline, Summary and Detail its levels below,
-// each offer's Effect its sentence, no why line stands, and the story
-// holds only the texts quoted under their writer.
-type Face struct {
-	Ask, Money, Why, Info, Recommendation, Source, Act string
-	Summary, Detail                                    string
-	Edited                                             bool
-	Story                                              Story
-	Offers                                             []cases.AskOffer
-	Preselected                                        string
-	PreselectedArgs                                    map[string]any
-	Findings                                           []string
-	Moments                                            kernel.Moments
-}
-
 // CaseFace is case c's face on card t: the face its newest ask stored, or
 // for a case no ask stored one, the register's on the case's own facts,
-// with the card editor's edit of that ask over it (withEdit).
-func CaseFace(c cases.Case, t kernel.Task, ask cases.CaseAsk) Face {
-	af, ok := storedFace(ask.Detail)
+// with the card editor's edit of that ask over it (cardfaces.WithEdit).
+func CaseFace(c cases.Case, t kernel.Task, ask cases.CaseAsk) cardfaces.Face {
+	af, ok := cardfaces.StoredFace(ask.Detail)
 	if !ok {
-		af = FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: t, Recommend: RecommendationOf(ask.Detail)})
+		af = FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: t, Recommend: cardfaces.RecommendationOf(ask.Detail)})
 	}
-	face := Face{Ask: af.Ask, Why: af.Why, Story: af.Story, Offers: offersOfAnswers(af.Answers), Preselected: af.Suggested, PreselectedArgs: af.SuggestedArgs,
+	face := cardfaces.Face{Ask: af.Ask, Why: af.Why, Story: af.Story, Offers: cardfaces.OffersOfAnswers(af.Answers), Preselected: af.Suggested, PreselectedArgs: af.SuggestedArgs,
 		Source: af.SuggestedBy, Recommendation: af.Grounds, Findings: af.Findings, Moments: af.Moments}
 	face.Info, _ = ask.Detail["info"].(string)
 	face.Act, _ = ask.Detail["act"].(string)
@@ -49,66 +25,7 @@ func CaseFace(c cases.Case, t kernel.Task, ask cases.CaseAsk) Face {
 	}
 	spent := ""
 	if _, ok := c.Facts["spent_eur"]; ok {
-		spent = spentLine(cases.Facts{CaseFacts: cases.FactsOf(c), Card: t})
+		spent = cardfaces.SpentLine(cases.Facts{CaseFacts: cases.FactsOf(c), Card: t})
 	}
-	return withEdit(face, c.Edit, ask, spent)
-}
-
-// withEdit is face with edit e over it, when e is the edit of ask: the
-// headline in the ask's place, the summary, the detail and each choice's
-// effect sentence. The story keeps only the texts quoted under their
-// writer, the info only the chat agent's analysis, since the edit states
-// what code composed, and Money says what the card spent in how many
-// sessions, when the case's facts hold its spend (spent).
-// A face with no such edit stands as code composed it.
-func withEdit(face Face, e *cases.CardEdit, ask cases.CaseAsk, spent string) Face {
-	if e == nil || !e.AskAt.Equal(ask.At) {
-		return face
-	}
-	face.Edited, face.Ask, face.Why, face.Summary, face.Detail, face.Money, face.Info = true, e.Headline, "", e.Summary, e.Detail, spent, ""
-	if ask.Analysis != "" {
-		face.Info = cardfaces.Quoted(ask.Analysis)
-	}
-	for _, l := range []*string{&face.Story.Planned, &face.Story.Happened, &face.Story.Left, &face.Story.View, &face.Story.Reason} {
-		if _, _, quoted := cardfaces.QuotedLine(*l); !quoted {
-			*l = ""
-		}
-	}
-	face.Offers = slices.Clone(face.Offers)
-	for i, o := range face.Offers {
-		if effect, ok := e.Effects[o.Value]; ok {
-			face.Offers[i].Effect = effect
-		}
-	}
-	return face
-}
-
-// storedFace is the face an ask row's detail stores, false for a row the
-// register wrote none on.
-func storedFace(detail map[string]any) (AskFace, bool) {
-	if _, ok := detail["story"]; !ok {
-		return AskFace{}, false
-	}
-	var row struct {
-		Ask, Why string
-		Story    Story
-		Offers   []cases.AskOffer
-		Findings []string
-	}
-	b, err := json.Marshal(detail)
-	if err != nil || json.Unmarshal(b, &row) != nil {
-		return AskFace{}, false
-	}
-	face := AskFace{Ask: row.Ask, Why: row.Why, Story: row.Story, Findings: row.Findings, Moments: cases.MomentsOf(detail)}
-	for _, o := range row.Offers {
-		a, _ := cases.AnswerOf(o.Value)
-		a.Label, a.Effect = o.Label, o.Effect
-		if a.Action == "" {
-			a.Action = o.Value
-		}
-		face.Answers = append(face.Answers, a)
-	}
-	r := RecommendationOf(detail)
-	face.Suggested, face.SuggestedBy, face.Grounds, face.SuggestedArgs = r.Action, r.By, shownGrounds(r.Grounds), r.Args
-	return face, true
+	return cardfaces.WithEdit(face, c.Edit, ask, spent)
 }

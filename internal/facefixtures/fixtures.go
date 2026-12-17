@@ -43,6 +43,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -243,7 +244,7 @@ func unanswered(f *cases.CaseFacts) {
 	f.LastSession = &cases.LastSessionFacts{Judged: reviewed(*f)}
 }
 
-// withFindings are f with texts as the review's findings on its head, in
+// cardfaces.WithFindings are f with texts as the review's findings on its head, in
 // the order the gates raised them; audit marks them the audit's, each at
 // a file.
 func withFindings(f *cases.CaseFacts, audit bool, texts ...string) {
@@ -550,7 +551,7 @@ var agentSources = []agentSource{
 		t := b.briefed(n, status, kernel.SourceDelegate, 3*time.Hour, brief.Text{Title: "Extract the snapshot writer into internal/export/snapshot.go",
 			Why:     "The import card reuses the snapshot writer, so the writer moves into a file of its own.",
 			Summary: "writeSnapshot and its two helpers move into internal/export/snapshot.go unchanged.",
-			Body:    factoryd.DelegationBody(parent, "Move writeSnapshot and its two helpers into their own file, unchanged, so the import card can reuse them.")})
+			Body:    cardfaces.DelegationBody(parent, "Move writeSnapshot and its two helpers into their own file, unchanged, so the import card can reuse them.")})
 		t.Parent = parent.ID
 		return t
 	}, cases.BriefFacts{}},
@@ -1125,7 +1126,7 @@ func (b *builder) variants() {
 		b.promisePage(gap, 3, "", "", "plan_criteria on a human promise's page"),
 		b.promisePage(never, 1, "", "", "plan_criteria_rerun on a promise a run can check"),
 		b.promisePage(never, 2, "", "", "plan_criteria_rerun on a promise no test checks"),
-		b.ranPage(never, 0, factoryd.RunFact{Outcome: "cut", By: "sebastian", Why: "its sandbox did not run", At: b.now.Add(-20 * time.Minute)},
+		b.ranPage(never, 0, cardfaces.RunFact{Outcome: "cut", By: "sebastian", Why: "its sandbox did not run", At: b.now.Add(-20 * time.Minute)},
 			"plan_criteria_rerun after a run that stopped"),
 		b.promisePage(merge, 3, "", "", "merge_approval on a human promise's page"),
 		b.holdoutPage(),
@@ -1137,7 +1138,7 @@ func (b *builder) variants() {
 // about: the variant name.
 func (b *builder) promisePage(fx Fixture, i int, verdict, evidence, name string) Fixture {
 	c := fx.Plan.Criteria[i]
-	page := factoryd.OnPromise(*fx.Case, factoryd.PromiseFact{ID: c.ID, Promise: factoryd.PromiseOf(c), Kind: c.Kind, Verdict: verdict, Evidence: evidence})
+	page := factoryd.OnPromise(*fx.Case, cardfaces.PromiseFact{ID: c.ID, Promise: factoryd.PromiseOf(c), Kind: c.Kind, Verdict: verdict, Evidence: evidence})
 	fx.Kind = name
 	fx.Case, fx.Facts = &page, cases.FactsOf(page)
 	return fx
@@ -1145,7 +1146,7 @@ func (b *builder) promisePage(fx Fixture, i int, verdict, evidence, name string)
 
 // ranPage is promisePage of promise i with no result after run, the
 // newest run of the plan's tests a human asked for.
-func (b *builder) ranPage(fx Fixture, i int, run factoryd.RunFact, name string) Fixture {
+func (b *builder) ranPage(fx Fixture, i int, run cardfaces.RunFact, name string) Fixture {
 	fx = b.promisePage(fx, i, "", "", name)
 	page := factoryd.OnRun(*fx.Case, run)
 	fx.Case, fx.Facts = &page, cases.FactsOf(page)
@@ -1156,7 +1157,7 @@ func (b *builder) ranPage(fx Fixture, i int, run factoryd.RunFact, name string) 
 // promise the plan's own list missed.
 func (b *builder) holdoutPage() Fixture {
 	fx := b.planAsk(GroupVariant, "plan_approval on an extra promise's page", true)
-	page := factoryd.OnHoldout(*fx.Case, factoryd.HoldoutFact{Idx: 1, Claim: "A steer typed while the feed reloads still shows once."})
+	page := factoryd.OnHoldout(*fx.Case, cardfaces.HoldoutFact{Idx: 1, Claim: "A steer typed while the feed reloads still shows once."})
 	fx.Case, fx.Facts = &page, cases.FactsOf(page)
 	return fx
 }
@@ -1165,7 +1166,7 @@ func (b *builder) holdoutPage() Fixture {
 // outcome, the cards and the promises.
 func (b *builder) planPage() Fixture {
 	fx := b.planAsk(GroupVariant, "plan_approval with its plan's facts", true)
-	pf := factoryd.PlanFacts{Outcome: fx.Plan.Spec.Outcome}
+	pf := cardfaces.PlanFacts{Outcome: fx.Plan.Spec.Outcome}
 	for _, c := range fx.Plan.Cards {
 		pf.Cards = append(pf.Cards, c.Title)
 	}
@@ -1255,7 +1256,7 @@ func (b *builder) card2004(group, name string) Fixture {
 		"recommended_by": "the factory agent",
 		"preselected":    map[string]any{"action": cases.ActSuccessor},
 	}
-	maps.Copy(row, factoryd.FaceKeys(factoryd.FaceOf(*c, cases.Facts{CaseFacts: cases.FactsOf(*c), Card: t, Recommend: factoryd.RecommendationOf(row)})))
+	maps.Copy(row, cardfaces.FaceKeys(factoryd.FaceOf(*c, cases.Facts{CaseFacts: cases.FactsOf(*c), Card: t, Recommend: cardfaces.RecommendationOf(row)})))
 	return Fixture{Group: group, Kind: name, Task: t, Facts: cases.FactsOf(*c), Case: c, Ask: &cases.CaseAsk{At: c.OpenedAt, Detail: roundTrip(row), Analysis: analysis}}
 }
 
@@ -1621,7 +1622,7 @@ func (b *builder) approvals() {
 // it: a case whose facts its predicate holds on.
 func (b *builder) actions() {
 	stopOn := func(name string, kind casekinds.CaseKind) Fixture { return b.agentCase(GroupAction, name, kind, nil) }
-	for _, name := range factoryd.HumanActions() {
+	for _, name := range cardfaces.HumanActions() {
 		var fx Fixture
 		switch name {
 		case cases.ActResume:

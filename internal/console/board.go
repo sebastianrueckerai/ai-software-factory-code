@@ -2505,7 +2505,7 @@ func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p
 			s.Hold = &holdLine{For: coarse(time.Since(h.Since)), Reason: factoryd.HoldReason(h.Groups)}
 			for _, g := range h.Groups {
 				merged, total := g.Merged()
-				s.Hold.Groups = append(s.Hold.Groups, fmt.Sprintf("%s · %d of %d merged", factoryd.PlanWords(g.Name, g.Issue), merged, total))
+				s.Hold.Groups = append(s.Hold.Groups, fmt.Sprintf("%s · %d of %d merged", cardfaces.PlanWords(g.Name, g.Issue), merged, total))
 			}
 			if h.DeployNow != "" && c.cfg.MainCommit != nil {
 				switch head, err := c.cfg.MainCommit(ctx, p.Repository); {
@@ -2718,7 +2718,7 @@ func spendWords(spend kernel.ProjectSpend, capEUR float64, factory bool, now tim
 		count += ", cap hit"
 	}
 	return fmt.Sprintf("spend this month %s EUR%s; counted against the %s EUR cap since the %s: %s", textutil.EUR(spend.AllEUR), whole,
-		textutil.EUR(capEUR), factoryd.CapResetWords(*spend.Reset, now), count)
+		textutil.EUR(capEUR), cardfaces.CapResetWords(*spend.Reset, now), count)
 }
 
 // resetWords is the confirm of a Reset of cap at now, capEUR the cap: what

@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -374,7 +375,7 @@ func newestStepAt(ctx context.Context, objects objects.ObjectStore, taskID strin
 		log.Printf("stale sweep: timeline of %s: %s", taskID, MaskedErr(err))
 		return time.Time{}
 	}
-	return newestLine(body, "").Time
+	return cardfaces.NewestLine(body, "").Time
 }
 
 // allDoneMu holds TaskEnded's check and record of all_children_done

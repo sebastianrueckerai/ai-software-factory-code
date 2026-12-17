@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -51,7 +52,7 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, e
 			choices = []cases.QuestionChoice{}
 		}
 	}
-	text = r.statementOf(c, f, DigestText(r.Scrub, d, derr), steps, 2, choices)
+	text = r.statementOf(c, f, cardfaces.DigestText(r.Scrub, d, derr), steps, 2, choices)
 	if planAsk(c) {
 		revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 		off, err := RevisionTakesOffMain(ctx, r.store, t.ID, revision)
@@ -209,7 +210,7 @@ func (r *ladder) rungTwoRecommends(ctx context.Context, t kernel.Task, c cases.C
 		}
 		return rec, nil
 	case casekinds.CasePlanQuestion:
-		if choices := FactStrings(c, "choices"); len(choices) > 0 && !slices.Contains(choices, rec) {
+		if choices := cardfaces.FactStrings(c, "choices"); len(choices) > 0 && !slices.Contains(choices, rec) {
 			return "", ErrActRefused(fmt.Sprintf("%q is no choice of this plan question: recommend one of %s", rec, textutil.AndList(choices)))
 		}
 		return rec, nil

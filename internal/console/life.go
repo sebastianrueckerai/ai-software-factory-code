@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -167,7 +166,7 @@ func runsOf(t kernel.Task, events []kernel.Event, steps []map[string]any, calls 
 			} else {
 				pts = append(pts, point{at: at, order: 2, note: fmt.Sprintf("stalled on the provider, %d", int(numAt(m, "status")))})
 			}
-		case factoryd.StepDigest:
+		case cardfaces.StepDigest:
 			pts = append(pts, point{at: at, order: 2, note: fmt.Sprintf("digest of %s, %s", textAt(m, "path"), textutil.Plural(int(numAt(m, "calls")), "small call", "small calls"))})
 		case "held":
 			pts = append(pts, point{at: at, order: 2, note: "held for a roll"})

@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -170,7 +171,7 @@ func (e ErrNoRetry) Error() string { return string(e) }
 // title, its text opening with "Continues #N." (ContinuesBody), then the
 // line with reason, its final reason ("" for none), masked by mask.
 func RetryObjective(old kernel.Task, reason string, mask func(string) string) string {
-	return alerts.IssueObjective(brief.CardTitle(old), ContinuesBody(old)) + "\n\n" + mask(fmt.Sprintf("It failed: %s", cmp.Or(reason, "the timeline records no reason")))
+	return alerts.IssueObjective(brief.CardTitle(old), cardfaces.ContinuesBody(old)) + "\n\n" + mask(fmt.Sprintf("It failed: %s", cmp.Or(reason, "the timeline records no reason")))
 }
 
 // retryMarker is the marker on a retry's issue, so a retry that stopped
@@ -399,7 +400,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if p.Agents == policy.AgentsNone {
 		return 0, ErrNoGo(fmt.Sprintf("project %s runs no agents: the factory cannot do this card; do it yourself and press Done", name))
 	}
-	b := brief.Text{Title: brief.CardTitle(t), Why: t.Why, Summary: t.Summary, Body: ContinuesBody(t)}
+	b := brief.Text{Title: brief.CardTitle(t), Why: t.Why, Summary: t.Summary, Body: cardfaces.ContinuesBody(t)}
 	if filed {
 		// a card with no issue continues none, and its text may be empty
 		parts := slices.DeleteFunc([]string{b.Body}, func(s string) bool { return s == "" })

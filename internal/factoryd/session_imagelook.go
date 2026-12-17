@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // Visioner is one look at an image on a task's account, purpose vision:
@@ -121,7 +122,7 @@ func (r *session) ImageLookHandler(v Visioner) http.HandlerFunc {
 		var refused *policy.Refusal
 		switch {
 		case errors.As(err, &refused):
-			http.Error(w, refusedSentence("the look at "+name, refused), http.StatusConflict)
+			http.Error(w, cardfaces.RefusedSentence("the look at "+name, refused), http.StatusConflict)
 			return
 		case err != nil:
 			log.Printf("image look of task %s at %s: %v", t.ID, name, err)
@@ -499,7 +500,7 @@ func (r *session) describeImage(ctx context.Context, t kernel.Task, alias string
 	var refused *policy.Refusal
 	switch {
 	case errors.As(err, &refused):
-		return "", refusalWords("the look", refused)
+		return "", cardfaces.RefusalWords("the look", refused)
 	case err != nil:
 		log.Printf("task %s: describe image %s for the brief: %s", t.ID, a.Name, r.scrub(err.Error()))
 		return "", "the vision model's call failed"

@@ -649,7 +649,7 @@ type rig struct {
 	// cardSteps are card_step's answers by task id, step 1 first, and
 	// boardDigests the board digests by repository
 	cardSteps    map[string][]string
-	boardDigests map[string]factoryd.BoardDigest
+	boardDigests map[string]cardfaces.BoardDigest
 	// roomFacts are the room facts RoomFacts answers by card, in place of
 	// its live ask's stored facts, else its record's
 	roomFacts map[string]cases.CaseFacts
@@ -801,7 +801,7 @@ func newRig(t *testing.T) *rig {
 			return carddigest.CardDigest{Head: carddigest.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,
 				Status: k.Status, Gate: k.Gate}}, err
 		},
-		CardStep: func(ctx context.Context, taskID string, n int, cardRead string, _ factoryd.TranscriptPointer) (string, error) {
+		CardStep: func(ctx context.Context, taskID string, n int, cardRead string, _ cardfaces.TranscriptPointer) (string, error) {
 			k, _, err := r.pg.Task(ctx, taskID)
 			if err != nil {
 				return "", err
@@ -810,9 +810,9 @@ func newRig(t *testing.T) *rig {
 			if n >= 1 && n <= len(steps) {
 				return steps[n-1], nil
 			}
-			return "", factoryd.ErrNoStep(fmt.Sprintf("#%d has steps 1 to %d; %s numbers them", k.IssueNumber, len(steps), cardRead))
+			return "", cardfaces.ErrNoStep(fmt.Sprintf("#%d has steps 1 to %d; %s numbers them", k.IssueNumber, len(steps), cardRead))
 		},
-		BoardDigest: func(_ context.Context, repository string) (factoryd.BoardDigest, error) {
+		BoardDigest: func(_ context.Context, repository string) (cardfaces.BoardDigest, error) {
 			return r.boardDigests[repository], nil
 		},
 		SessionBriefs: func(_ context.Context, taskID string) ([]factoryd.SessionBrief, error) {

@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -538,12 +539,12 @@ func (r *ladder) StoreMissedOffers(ctx context.Context) {
 			if question {
 				// a question's face follows its caps both ways, on facts
 				// read whole
-				stored, _ := storedFace(ask.Detail)
+				stored, _ := cardfaces.StoredFace(ask.Detail)
 				if !f.ReadWhole() || face.Ask == stored.Ask && slices.Equal(answerKeys(face.Answers), answerKeys(stored.Answers)) {
 					continue
 				}
 			}
-			keys := FaceKeys(face)
+			keys := cardfaces.FaceKeys(face)
 			if slices.Contains(f.Partial, cases.PartialTimeline) {
 				keys[faceUnweighed] = true
 			}
@@ -618,7 +619,7 @@ func (r *ladder) refreshOffers(ctx context.Context, t kernel.Task, c cases.Case,
 	}
 	face, err := r.liveFace(ctx, t, c, f)
 	if err == nil {
-		err = r.store.SetCaseFace(ctx, c.ID, FaceKeys(face))
+		err = r.store.SetCaseFace(ctx, c.ID, cardfaces.FaceKeys(face))
 	}
 	if err != nil {
 		log.Printf("task %s: the face of case %d: %v", t.ID, c.ID, err)
@@ -628,10 +629,10 @@ func (r *ladder) refreshOffers(ctx context.Context, t kernel.Task, c cases.Case,
 // liveFace is case c's face on facts f with the recommendation the rungs
 // left in its steps: the steps are its record, which an ask row only
 // renders, so a face that could not lead it loses it from no later one.
-func (r *ladder) liveFace(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts) (AskFace, error) {
+func (r *ladder) liveFace(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts) (cardfaces.AskFace, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
-		return AskFace{}, err
+		return cardfaces.AskFace{}, err
 	}
 	rec := HandedUpBy(steps, 1, "").recommend(func(s string) string { return r.untrusted(t, s) }, r.scrub)
 	return FaceOf(r.fencedChoices(t, c), cases.Facts{CaseFacts: f, Card: t, Recommend: rec}), nil

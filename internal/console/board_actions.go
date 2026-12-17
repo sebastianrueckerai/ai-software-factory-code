@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -35,7 +36,7 @@ func (c *Console) answerRequest(ctx context.Context, a actor, q kernel.ApprovalR
 	if err != nil {
 		return "", refuse(http.StatusServiceUnavailable, "The card's asks could not be read, so nothing was answered. Try again.")
 	}
-	i := slices.IndexFunc(open, func(k cases.Case) bool { return factoryd.RequestAnswers(q, k) })
+	i := slices.IndexFunc(open, func(k cases.Case) bool { return cardfaces.RequestAnswers(q, k) })
 	if i < 0 {
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Approval request %d has no live ask yet. Reload the board.", q.ID))
 	}
@@ -208,7 +209,7 @@ func (c *Console) restartPlan(ctx context.Context, a actor, t kernel.Task, note 
 		return "", err
 	}
 	b := brief.Text{Title: brief.CardTitle(plan), Why: plan.Why, Summary: plan.Summary,
-		Body: factoryd.ContinuesBody(plan) + "\n\nIt restarts the plan, which was closed. The shape to take:\n\n" + note}
+		Body: cardfaces.ContinuesBody(plan) + "\n\nIt restarts the plan, which was closed. The shape to take:\n\n" + note}
 	repo, issue, err := c.doFileCard(ctx, a, c.projectName(ctx, plan.Repository), b, brief.Tries,
 		policy.TrackPlan, "", "", "", "", "", 0, 0, 0, nil)
 	if err != nil {

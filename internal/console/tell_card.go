@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -43,9 +44,9 @@ func tellState(status string, merge bool) string {
 // the card does.
 func tellMeaning(state string) string {
 	if state == "approval-gate" {
-		return "waits at its approval gate, where " + factoryd.GateMeaning(gateresults.GateApproval)
+		return "waits at its approval gate, where " + cardfaces.GateMeaning(gateresults.GateApproval)
 	}
-	return factoryd.StatusMeaning(state)
+	return cardfaces.StatusMeaning(state)
 }
 
 // tellBranch is that row: what its about says the text does there, the
