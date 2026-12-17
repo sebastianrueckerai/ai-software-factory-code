@@ -34,31 +34,6 @@ func VerdictKey(action string, args map[string]any) string {
 // MostAnswers bounds the answers of one face.
 const MostAnswers = 4
 
-// AnswerHolds reports whether answer a can happen on facts f: the human's
-// press of a table action with its defaults, each required field written,
-// is one the table takes. Any other answer is the card's own, and its own
-// door decides it. A human card takes its own choices and its end alone.
-func AnswerHolds(a cases.Answer, f cases.Facts) bool {
-	act, ok := cases.ActionByName(a.Action)
-	switch {
-	case !ok || a.Value != "":
-		return true
-	case cases.ChoiceKind(f.Case.Kind) && a.Action != cases.ActClose && a.Key() != cases.ActNote+"/"+cases.VariantOwnWords:
-		return false
-	}
-	written := map[string]string{}
-	for _, field := range a.Fields {
-		if field.Required {
-			written[field.Name] = "written"
-			if len(field.Options) > 0 {
-				written[field.Name] = field.Options[0].Value
-			}
-		}
-	}
-	res, err := a.Press(f, written, "")
-	return err == nil && act.Refusal(f.CaseFacts, 3, res) == ""
-}
-
 // HumanActions are the actions of Actions a human may pick, in the
 // table's order.
 func HumanActions() []string {
@@ -118,15 +93,6 @@ func HumanMergeEffect(head string) string {
 		return "Merges the pull request as you. The card ends."
 	}
 	return "Merges commit " + textutil.ShortSHA(head) + " as you. The card ends."
-}
-
-// FloorAnswers are a budget floor's answers: the overrule of the review
-// when its findings stand, since no session is needed to drop them.
-func FloorAnswers(f cases.Facts) []string {
-	if len(f.ReviewFindings) == 0 {
-		return []string{cases.ActExtend, cases.ActSuccessor, cases.ActClose, cases.ActNote}
-	}
-	return []string{cases.ActExtend, cases.ActReverify + "/" + cases.VariantOverrule, cases.ActSuccessor, cases.ActClose, cases.ActNote}
 }
 
 // GateFaceAnswers are the answers the face of a gate stop of activity can

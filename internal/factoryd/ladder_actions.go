@@ -8,8 +8,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -86,31 +84,6 @@ func guardHolds(k, posted, now string) bool {
 	a, errA := strconv.ParseFloat(posted, 64)
 	b, errB := strconv.ParseFloat(now, 64)
 	return errA == nil && errB == nil && max(kernel.Cents(a)-kernel.Cents(b), kernel.Cents(b)-kernel.Cents(a)) <= guardDriftCents
-}
-
-func init() { cases.StopAnswers = faceAnswerKeys }
-
-func faceAnswerKeys(kind casekinds.CaseKind, f cases.CaseFacts) string {
-	rung := f.AnswersFor
-	f.Kind, f.AnswersFor = kind, 0
-	facts := cases.Facts{CaseFacts: f}
-	var names []string
-	for _, key := range cardfaces.CaseFaces[kind].Answers(facts) {
-		a, ok := AnswerFor(key, facts)
-		if act, known := cases.ActionByName(a.Action); !ok || !cardfaces.AnswerHolds(a, facts) || rung != 0 && known && !act.Rungs[rung] {
-			continue
-		}
-		if !slices.Contains(names, "`"+a.Action+"`") {
-			names = append(names, "`"+a.Action+"`")
-		}
-	}
-	if len(names) == 0 {
-		return ""
-	}
-	if rung != 0 {
-		return " (the card's answers at this stop that " + casekinds.Who(rung) + " may take: " + textutil.AndList(names) + ")"
-	}
-	return " (the card's answers at this stop: " + textutil.AndList(names) + ")"
 }
 
 // drawText says draw d's three parts.
