@@ -1090,7 +1090,7 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 // watch follows proj's head row's verdict: pending with no progress past
 // the project's stall bound (headClock) records the stall once (stalled)
 // and climbs the stall
-// ladder every tick (climb) until a member dismisses it; concluded
+// ladder every tick (climb) until a human dismisses it; concluded
 // failure calls repair; a green head ends the episode and resolves the
 // alerts. An open stall or repair card whose head no longer needs it
 // closes (settleChainCards). A head superseded while pending leaves its
