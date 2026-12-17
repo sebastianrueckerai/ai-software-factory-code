@@ -3016,6 +3016,8 @@ func OffersOf(raw any) []cases.AskOffer {
 	return out
 }
 
+// The face shows at most promiseShown characters of a criterion's promise
+// in a list and outlineShown of an outline part. The plan keeps them whole.
 const (
 	promiseShown = 80
 	outlineShown = 100

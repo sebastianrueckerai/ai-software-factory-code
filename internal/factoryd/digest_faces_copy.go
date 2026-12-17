@@ -332,9 +332,8 @@ func title(f cases.Facts) string {
 	return ""
 }
 
-// The face shows at most promiseShown characters of a criterion's promise
-// in a list, changeShown of a plan choice's change line and outlineShown of
-// an outline part. The plan keeps them whole.
+// The face shows at most changeShown characters of a plan choice's change
+// line. The plan keeps it whole.
 const (
 	changeShown = 100
 )

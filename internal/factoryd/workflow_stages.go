@@ -15,5 +15,5 @@ const (
 const stepAuditConfirmed = "audit_finding_confirmed"
 
 // CheckinSpendAsk opens the question a check-in stopped at its spent
-// budget asks (checkinBlock in the runner).
+// budget asks (checkinBlock in session_run.go).
 const CheckinSpendAsk = "check-in: " + sessionfacts.CheckSpend + ": "

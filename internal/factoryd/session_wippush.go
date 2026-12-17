@@ -37,7 +37,7 @@ import (
 // wipOutcome is one interim push's result: the head it landed on the task
 // branch, and the sentence of a push rule's refusal when one refused the
 // work — a refusal the agent can act on, so it reaches the session and
-// the check-in's ask (runner.go). A failure that is no refusal — a pod
+// the check-in's ask (session_run.go). A failure that is no refusal — a pod
 // that hangs, a body that is no bundle, a WIP from another history — is
 // factoryd's or the sandbox's own, and lands nowhere the agent sees.
 type wipOutcome struct {
