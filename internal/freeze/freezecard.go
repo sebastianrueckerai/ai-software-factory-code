@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -503,12 +504,12 @@ func (w *FreezeCard) reopenIssue(ctx context.Context, t kernel.Task, body string
 // human fixes the bot's credential or its rights, and so does a Forgejo
 // that does not answer.
 func (w *FreezeCard) closeOwed(ctx context.Context) error {
-	rows, err := w.Store.UnconfirmedFreezeCloses(ctx, factoryd.CloseHealAge)
+	rows, err := w.Store.UnconfirmedFreezeCloses(ctx, intake.CloseHealAge)
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		if err := factoryd.HealFactoryClose(ctx, w.Store, w.Forgejo, row, forgejoGone); err != nil {
+		if err := intake.HealFactoryClose(ctx, w.Store, w.Forgejo, row, forgejoGone); err != nil {
 			log.Printf("freeze card: close issue #%d of task %s: %v: each pass tries it again", row.CommentID, row.TaskID, factoryd.MaskedErr(err))
 		}
 	}
@@ -538,7 +539,7 @@ func (w *FreezeCard) rehydrate(ctx context.Context) error {
 		closing := slices.IndexFunc(events, func(e kernel.IntakeEvent) bool {
 			return e.Kind == cases.IntakeFactoryClosed && e.CommentID == t.IssueNumber
 		})
-		if closing >= 0 && !w.Now().Before(events[closing].CreatedAt.Add(factoryd.CloseHealAge)) {
+		if closing >= 0 && !w.Now().Before(events[closing].CreatedAt.Add(intake.CloseHealAge)) {
 			if err := w.closedByHuman(ctx, t, events[closing].Body); err != nil {
 				return err
 			}
@@ -633,7 +634,7 @@ func (w *FreezeCard) closedByHuman(ctx context.Context, t kernel.Task, said stri
 	if err != nil || !moved {
 		return err
 	}
-	factoryd.CountHumanEnd(ctx, w.Metrics, w.Store, t, "done")
+	intake.CountHumanEnd(ctx, w.Metrics, w.Store, t, "done")
 	log.Printf("freeze card: a human closed %s's card #%d, the card ends", t.Repository, t.IssueNumber)
 	if err := factoryd.CloseIssueAsFactory(ctx, w.Store, w.Forgejo, t, said); err != nil {
 		log.Printf("freeze card: close issue #%d of %s, which a human closed: %v: a later pass closes it", t.IssueNumber, t.Repository, factoryd.MaskedErr(err))
@@ -802,7 +803,7 @@ func (w *FreezeCard) end(ctx context.Context, t kernel.Task, face, comment strin
 	if err != nil || !moved {
 		return false, err
 	}
-	factoryd.CountHumanEnd(ctx, w.Metrics, w.Store, t, "done")
+	intake.CountHumanEnd(ctx, w.Metrics, w.Store, t, "done")
 	if comment == "" {
 		return true, nil
 	}

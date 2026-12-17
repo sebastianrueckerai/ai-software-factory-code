@@ -4,7 +4,7 @@ The workflow part runs a card from its filing to its end: the task workflow with
 loop and its stops, the waits for a human's answer, the gate stages beside the checks, the
 merge queue's turns, the work bound and the holds, the tool parks on images, the roll flow,
 the end with its completion, the session time rows, and the Temporal client side with the
-heal and the stale sweep, and the intake API's routes for a task. The state machine itself, `TaskWorkflow` and
+stale sweep, and the intake API's routes for a task. The state machine itself, `TaskWorkflow` and
 the methods of its run, is the package `internal/taskflow`; this part's production files are
 `internal/factoryd/workflow*.go`, its activities registered in `workflow_activities.go`
 (`flow.activities()`), with the queue's in `workflow_queue.go` and the parks' in

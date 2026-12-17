@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -150,7 +151,7 @@ type parkRig struct {
 	runner    *factoryd.Runner
 	forgejo   *forge.Forgejo
 	fj        *parkForgejo
-	intake    *factoryd.Intake
+	intake    *intake.Intake
 	console   *console.Console
 	workflows *acceptanceWorkflows
 	objects   *stubObjects
@@ -269,7 +270,7 @@ func newParkRig(t *testing.T) *parkRig {
 
 	// the signed webhook intake over the same store, its events recorded
 	// by the runner's own timeline so the answers land in the cases
-	in := &factoryd.Intake{Store: store, Forgejo: forgejo, Workflows: workflows, BotUser: parkBot,
+	in := &intake.Intake{Store: store, Forgejo: forgejo, Workflows: workflows, BotUser: parkBot,
 		Secret: parkHookSecret, Timeline: runner.Timeline(), Policy: func() policy.Tree { return inForce().Tree }}
 
 	// the console over the same store: the runner's own digests, case
@@ -512,7 +513,7 @@ func (r *parkRig) get(t *testing.T, path string, ck *http.Cookie) *httptest.Resp
 // healPass runs one heal pass of the live runner over the rig's factory.
 func (r *parkRig) healPass(t *testing.T) {
 	t.Helper()
-	factoryd.HealPass(context.Background(), r.store, r.workflows, r.intake, nil,
+	intake.HealPass(context.Background(), r.store, r.workflows, r.intake, nil,
 		func(context.Context, string) (bool, error) { return false, nil }, r.runner)
 }
 

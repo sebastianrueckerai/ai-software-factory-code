@@ -2,7 +2,7 @@
 
 The engine is the code of `internal/factoryd` that no part owns: the work bound with the
 admission of the queue (`bounded.go`), what the Runner itself does (`NewRunner`, the boot
-sweep of namespaces, the lease admission) and the task end (`taskEnded` in `events.go`)
+sweep of namespaces, the lease admission) and the task end (`TaskEnded` in `workflow_temporal.go`)
 that frees a slot and wakes the queue. A part's list holds a behaviour of a part's entry
 point; this list holds the rest.
 

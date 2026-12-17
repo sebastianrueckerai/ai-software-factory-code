@@ -867,9 +867,9 @@ func reasonText(f cases.Facts) string {
 	return strings.TrimSpace(r)
 }
 
-// whyOf is s as a why line: one statement of at most 160 runes, the first
+// WhyOf is s as a why line: one statement of at most 160 runes, the first
 // letter up; "" when s is no such sentence or asks a question.
-func whyOf(s string) string {
+func WhyOf(s string) string {
 	s = cases.EndSentence(strings.Join(strings.Fields(s), " "))
 	if s == "" || strings.HasSuffix(s, "?") {
 		return ""
@@ -897,14 +897,14 @@ func unasked(words string, other func(cases.Facts) string) func(cases.Facts) str
 // own sentence when it is one whole why line, else fallback. The sentence
 // is the factory's, never a model's.
 func stopWhy(fallback string) func(cases.Facts) string {
-	return func(f cases.Facts) string { return cmp.Or(whyOf(reasonText(f)), fallback) }
+	return func(f cases.Facts) string { return cmp.Or(WhyOf(reasonText(f)), fallback) }
 }
 
 // otherStory is the story of a stop the factory worded itself: its
 // sentence, quoted whole, when the why line could not take it.
 func otherStory(f cases.Facts) Story {
 	s := workStory(f)
-	if askedAgainOf(f.Case) == "" && whyOf(reasonText(f)) == "" {
+	if askedAgainOf(f.Case) == "" && WhyOf(reasonText(f)) == "" {
 		s.Reason = reasonLine("The factory", reasonText(f), false)
 	}
 	return s
@@ -1462,7 +1462,7 @@ var mergeFace = FaceSpec{
 		case f.Checks == "red":
 			return "It cannot merge until its checks pass."
 		}
-		if w := whyOf(cases.FactString(f.Case, "review_not_run")); w != "" {
+		if w := WhyOf(cases.FactString(f.Case, "review_not_run")); w != "" {
 			return w
 		}
 		if words, ok := classWords[cases.FactString(f.Case, "class")]; ok {
@@ -1483,7 +1483,7 @@ var mergeFace = FaceSpec{
 		if !mergeSuggested(f) {
 			s.Happened = reviewLine(f)
 		}
-		if note := cases.FactString(f.Case, "review_not_run"); whyOf(note) == "" {
+		if note := cases.FactString(f.Case, "review_not_run"); WhyOf(note) == "" {
 			s.Reason = reasonLine("The factory", note, false)
 		}
 		return s
@@ -2013,7 +2013,7 @@ var humanFace = FaceSpec{
 		return WorkDoneAsk
 	},
 	Why: func(f cases.Facts) string {
-		return cmp.Or(depWait(f), whyOf(cases.FactString(f.Case, "why")), whyOf(f.Card.Why), "Only a human can do this work.")
+		return cmp.Or(depWait(f), WhyOf(cases.FactString(f.Case, "why")), WhyOf(f.Card.Why), "Only a human can do this work.")
 	},
 	Story: func(f cases.Facts) Story {
 		return Story{Planned: line(title(f)), Happened: line(cases.FactString(f.Case, "happened"))}

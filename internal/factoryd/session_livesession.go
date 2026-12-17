@@ -170,7 +170,7 @@ func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec)
 // that still broke a rule marked unchecked: no code changes an agent's
 // words on their way to a human, and the agent keeps its one way to ask.
 func (r *session) AdmitAsk(ctx context.Context, t kernel.Task, ask cases.AgentAsk) (unchecked []string, err error) {
-	refs, err := r.botRefs(ctx, r.cfg.Policy().Tree, t)
+	refs, err := r.BotRefs(ctx, r.cfg.Policy().Tree, t)
 	if err != nil {
 		return nil, err
 	}

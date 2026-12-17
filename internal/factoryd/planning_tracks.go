@@ -17,6 +17,18 @@ const (
 	LabelBacklog = "backlog"
 )
 
+// LabelNoise on a human-lane alert issue closes it as not a problem;
+// LabelReal on an agent-lane one closed without a merge (a duplicate of a
+// real alert) judges its alert real.
+const (
+	LabelNoise = "noise"
+	LabelReal  = "real"
+)
+
+// StateRefused is the state label of an issue the intake made no card
+// for: the heal pass leaves it be until the issue is edited or reopened.
+const StateRefused = "state/refused"
+
 // trackLabels are the track labels of tracks, which every project's
 // repository carries beside BootLabels: plan only where there is a plan
 // track.

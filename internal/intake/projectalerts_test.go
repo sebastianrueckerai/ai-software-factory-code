@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -30,7 +31,7 @@ type projectalertsRig struct {
 
 // newProjectalertsRig is the rig with the store's roll recorder, or rolls
 // when one is given.
-func newProjectalertsRig(t *testing.T, rolls ...factoryd.ProjectRollRecorder) *projectalertsRig {
+func newProjectalertsRig(t *testing.T, rolls ...intake.ProjectRollRecorder) *projectalertsRig {
 	t.Helper()
 	ctx := context.Background()
 	pg := factorydtest.Store(t, "intake")
@@ -50,12 +51,12 @@ func newProjectalertsRig(t *testing.T, rolls ...factoryd.ProjectRollRecorder) *p
 		t.Fatal(err)
 	}
 	api, kube := newKube(t)
-	var rec factoryd.ProjectRollRecorder = pg
+	var rec intake.ProjectRollRecorder = pg
 	if len(rolls) > 0 {
 		rec = rolls[0]
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /projects/{name}/alerts", factoryd.ProjectAlertsHandler(pg, pg, kube, rec))
+	mux.Handle("GET /projects/{name}/alerts", intake.ProjectAlertsHandler(pg, pg, kube, rec))
 	return &projectalertsRig{t: t, pg: pg, api: api, h: mux, token: token}
 }
 
@@ -72,10 +73,10 @@ func (r *projectalertsRig) get(path, token string) *httptest.ResponseRecorder {
 
 // list asks path with the project's token and answers the alerts, failing
 // the test unless the answer is 200 and a JSON array.
-func (r *projectalertsRig) list(path string) []factoryd.ProjectAlert {
+func (r *projectalertsRig) list(path string) []intake.ProjectAlert {
 	r.t.Helper()
 	rec := r.get(path, r.token)
-	var got []factoryd.ProjectAlert
+	var got []intake.ProjectAlert
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got == nil {
 		r.t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body)
 	}
@@ -196,7 +197,7 @@ func TestADigestPollPassesOnlyOnARolledOutDeploymentOfThatDigest(t *testing.T) {
 				}
 				return
 			}
-			want := factoryd.ProjectAlert{Name: "rollout_not_ready", Namespace: "demo-prod", Source: "factoryd", Summary: tc.want}
+			want := intake.ProjectAlert{Name: "rollout_not_ready", Namespace: "demo-prod", Source: "factoryd", Summary: tc.want}
 			if len(got) != 1 || got[0] != want {
 				t.Fatalf("alerts = %+v, want [%+v]", got, want)
 			}

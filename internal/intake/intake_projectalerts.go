@@ -1,4 +1,4 @@
-package factoryd
+package intake
 
 import (
 	"bytes"
@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
@@ -62,17 +62,6 @@ type DeploymentLister interface {
 	Deployments(ctx context.Context, namespace string) ([]kube.DeploymentState, error)
 }
 
-// AlertRowReader reads the newest alerts row of kind of each fingerprint
-// whose detail names namespace (PGStore.NewestAlertRows).
-type AlertRowReader interface {
-	NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error)
-}
-
-// ProjectReader finds a project row.
-type ProjectReader interface {
-	Project(ctx context.Context, name string) (kernel.Project, bool, error)
-}
-
 // alertsCacheFor is how long one namespace's answer serves.
 const alertsCacheFor = 30 * time.Second
 
@@ -104,7 +93,7 @@ var (
 // not mean the new pod is up. The answer is a JSON array, [] when nothing
 // fires, cached 30 s per project, namespace and digest; a source that
 // cannot be read answers 502, never [].
-func ProjectAlertsHandler(projects ProjectReader, alerts AlertRowReader, deploys DeploymentLister, rolls ProjectRollRecorder) http.Handler {
+func ProjectAlertsHandler(projects factoryd.ProjectReader, alerts factoryd.AlertRowReader, deploys DeploymentLister, rolls ProjectRollRecorder) http.Handler {
 	type entry struct {
 		at   time.Time
 		body []byte
@@ -165,14 +154,20 @@ func ProjectAlertsHandler(projects ProjectReader, alerts AlertRowReader, deploys
 	})
 }
 
-func namespaceAlerts(ctx context.Context, reader AlertRowReader, deploys DeploymentLister, ns, digest string) (list []ProjectAlert, confirmed bool, err error) {
+// Routes are the intake's routes: a project's read of what fires in its
+// namespaces, which carries its own read token.
+func Routes(store *factoryd.PGStore, kube *kube.InClusterKube) []factoryd.Route {
+	return []factoryd.Route{{Pattern: "GET /projects/{name}/alerts", Bearer: factoryd.BearerNone, Handler: ProjectAlertsHandler(store, store, kube, store)}}
+}
+
+func namespaceAlerts(ctx context.Context, reader factoryd.AlertRowReader, deploys DeploymentLister, ns, digest string) (list []ProjectAlert, confirmed bool, err error) {
 	rows, err := reader.NewestAlertRows(ctx, alerts.AlertSigNoz, ns)
 	if err != nil {
 		return nil, false, fmt.Errorf("alerts: %w", err)
 	}
 	out := []ProjectAlert{}
 	for _, a := range rows {
-		since, firing := firingSince(a)
+		since, firing := factoryd.FiringSince(a)
 		if !firing || a.Verdict == alerts.VerdictNoise {
 			continue
 		}
@@ -420,7 +415,7 @@ type ErrorSpans struct {
 // ErrorSpans counts service's error spans in [from, to] by name and status
 // message in one scalar query, the most first.
 func (s *SigNoz) ErrorSpans(ctx context.Context, service string, from, to time.Time) ([]ErrorSpans, error) {
-	if !dnsLabel.MatchString(service) {
+	if !factoryd.DnsLabel.MatchString(service) {
 		return nil, fmt.Errorf("error spans: %q is no service name, so no query names it", service)
 	}
 	group := func(name string) map[string]any {

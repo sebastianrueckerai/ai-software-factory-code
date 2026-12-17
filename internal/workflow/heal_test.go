@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
@@ -44,8 +45,8 @@ func TestHealPassRestartsEveryUnfinishedCard(t *testing.T) {
 		}
 	}
 	wf := &healWorkflows{}
-	in := &factoryd.Intake{Store: g.pg, Forgejo: g.f, Workflows: wf, BotUser: g.fj.BotUser}
-	factoryd.HealPass(ctx, g.pg, wf, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
+	in := &intake.Intake{Store: g.pg, Forgejo: g.f, Workflows: wf, BotUser: g.fj.BotUser}
+	intake.HealPass(ctx, g.pg, wf, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
 	if len(wf.started) == 0 {
 		t.Fatal("the heal restarted no run")
 	}

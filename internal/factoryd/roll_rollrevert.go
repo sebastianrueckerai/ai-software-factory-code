@@ -127,6 +127,12 @@ func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why stri
 	return cases.RollReverted{PR: state.Number, Why: stuck}, nil
 }
 
+// AlertRowReader reads the newest alerts row of kind of each fingerprint
+// whose detail names namespace (PGStore.NewestAlertRows).
+type AlertRowReader interface {
+	NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error)
+}
+
 // PlatformAlertsSince are the alerts of namespaces that began at or after
 // since and no one judged noise, firing now or resolved since: a firing a
 // rollout's window held is a row without a card, and counts.

@@ -344,7 +344,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		// every choice taken writes how the issue's close ends the card, which
 		// can reach the intake before the case ends: the newest choice holds,
 		// so a Not now after a failed End the card leaves no closed behind
-		if err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{endsFact: humanEnd(res.Action)}); err != nil {
+		if err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{EndsFact: humanEnd(res.Action)}); err != nil {
 			return out, err
 		}
 	}
@@ -1085,9 +1085,9 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 		cases.ShownName(t), textutil.AndList(waits), until, end), nil
 }
 
-// endsFact is the case fact that says how the issue's close ends the human
+// EndsFact is the case fact that says how the issue's close ends the human
 // card the case's answer closes: done or closed (humanEnd).
-const endsFact = "ends"
+const EndsFact = "ends"
 
 // humanEnd is how the issue's close ends a human card after answer action:
 // End the card ends it closed, so the cards after it ask first; every other
@@ -1172,10 +1172,19 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 			return false, stands("its alert is not on record"), err
 		}
 		resolved, _ := row.Detail["resolved_at"].(string)
-		_, firing := firingSince(row)
+		_, firing := FiringSince(row)
 		return row.Detail["event"] != true && resolved != "" && !firing, stands("its alert fires, or is an event no resolve clears"), nil
 	}
 	return false, fmt.Sprintf("no code checks card %s's condition", cases.ShownName(t)), nil
+}
+
+// FiringSince is the start alerts row a records, and whether it still
+// fires: no resolve recorded at or after that start.
+func FiringSince(a alerts.Alert) (time.Time, bool) {
+	at, _ := a.Detail["starts_at"].(string)
+	resolved, _ := a.Detail["resolved_at"].(string)
+	start, err := time.Parse(time.RFC3339, at)
+	return start, err == nil && resolved < at
 }
 
 // choiceRefusal says card t takes one of offers, with a note beside it.
@@ -1387,11 +1396,11 @@ func (r *ladder) replanDependency(ctx context.Context, t kernel.Task, id string)
 // close, which the webhook then ends the card on, with factoryd's comment
 // unless the caller posts its own after the close, or with no issue a
 // signal to its run. An ended card's close is closeEnded's. The close
-// answer is recorded first (recordCloseAnswer), so the end the close
+// answer is recorded first (RecordCloseAnswer), so the end the close
 // drives says why before Act writes the answer's rows; a close that fails
 // deletes it, so no later close reads it.
 func (r *ladder) closeCard(ctx context.Context, t kernel.Task, in ActInput, posted bool) (_ cases.CaseAction, err error) {
-	answer, err := recordCloseAnswer(ctx, r.store, t.ID, in.By, in.Res.Note)
+	answer, err := RecordCloseAnswer(ctx, r.store, t.ID, in.By, in.Res.Note)
 	if err != nil {
 		return cases.CaseAction{}, err
 	}
@@ -1504,7 +1513,7 @@ func (r *ladder) RecordGrant(ctx context.Context, taskID, by string, d policy.Dr
 		return err
 	}
 	if wrote && d.AgentTime > 0 && gateresults.IsPerson(by) {
-		process, track := processTrack(ctx, r.store, t)
+		process, track := ProcessTrack(ctx, r.store, t)
 		r.cfg.Metrics.Intervened(ctx, InterventionExtraTime, process, track)
 	}
 	return nil

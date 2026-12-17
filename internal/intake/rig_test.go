@@ -1,4 +1,4 @@
-// Package intake_test is the suite of the part intake of internal/factoryd:
+// Package intake_test is the suite of the intake part, internal/intake:
 // the Forgejo webhook, the card block, the refusals, the SigNoz alert intake
 // and the project alerts, driven through exported names on Postgres and the
 // fakes of Forgejo, Kubernetes, SigNoz and the object store.
@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -183,7 +184,7 @@ type rig struct {
 	f    *forge.Forgejo
 	pg   *factoryd.PGStore
 	wf   *workflows
-	in   *factoryd.Intake
+	in   *intake.Intake
 	tree policy.Tree
 }
 
@@ -194,7 +195,7 @@ func newRig(t *testing.T) *rig {
 	fj, f := newForge(t)
 	r := &rig{t: t, fj: fj, f: f, pg: pg, wf: &workflows{}}
 	r.setPolicy(treeOf(directTracks, map[string]policy.ProjectConfig{codeProject: seedProject(codeRepo)}))
-	r.in = &factoryd.Intake{Store: pg, Forgejo: f, Workflows: r.wf, BotUser: fj.BotUser, Secret: webhookSecret,
+	r.in = &intake.Intake{Store: pg, Forgejo: f, Workflows: r.wf, BotUser: fj.BotUser, Secret: webhookSecret,
 		Policy: func() policy.Tree { return r.tree }, Projects: pg, Filings: pg, Timeline: newTimeline(t, pg)}
 	return r
 }
@@ -295,8 +296,8 @@ type alertRig struct {
 	api    *kubetest.Server
 	kube   *kube.InClusterKube
 	signoz *signoztest.Server
-	sn     *factoryd.SigNoz
-	alerts *factoryd.AlertIntake
+	sn     *intake.SigNoz
+	alerts *intake.AlertIntake
 }
 
 // newAlertRig is an alert rig on this package's emptied database.
@@ -322,8 +323,8 @@ func newAlertRig(t *testing.T) *alertRig {
 	namespace(api, "demo-staging", "demo-app")
 	namespace(api, "demo-prod", "demo-app")
 	sz := signoztest.New(t)
-	sn := &factoryd.SigNoz{BaseURL: sz.URL, Email: sz.Email, Password: sz.Password}
-	in := &factoryd.AlertIntake{User: hookUser, Password: hookPassword, Namespaces: kube, Projects: r.pg, Store: r.pg,
+	sn := &intake.SigNoz{BaseURL: sz.URL, Email: sz.Email, Password: sz.Password}
+	in := &intake.AlertIntake{User: hookUser, Password: hookPassword, Namespaces: kube, Projects: r.pg, Store: r.pg,
 		Forgejo: r.f, Workflows: r.wf, Timeline: r.in.Timeline, Budget: func() policy.Budget { return budget },
 		Kube: kube, Namespace: factoryNamespace, Health: kube, Rolls: r.pg, Flux: kube, Jobs: kube, Claims: kube,
 		SigNoz: sn, Spans: sn}

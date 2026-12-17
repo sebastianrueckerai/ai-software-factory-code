@@ -191,7 +191,7 @@ type Config struct {
 	// of own also reaches the factory-level pages.
 	Writers func(ctx context.Context) (own string, writers map[string][]string, err error)
 	// Writes reports whether user writes repository's code on Forgejo
-	// (factoryd.Intake.Writes), for a project of any agents: what a write
+	// (intake.Intake.Writes), for a project of any agents: what a write
 	// action on its cards needs.
 	Writes    func(ctx context.Context, repository, user string) (bool, error)
 	Timelines objects.ObjectStore

@@ -34,7 +34,7 @@ type Completion struct {
 // already, its credentials gone at the merge: the re-check runs while it
 // stays merged and one move ends it, so a failure leaves it merged for
 // the next end to retry, never closing. A card that ends closed stores why
-// (endClosed).
+// (EndClosed).
 func (c *Completion) Complete(ctx context.Context, taskID, state, final, reason string) error {
 	t, _, err := c.Store.Task(ctx, taskID)
 	if err != nil {
@@ -55,7 +55,7 @@ func (c *Completion) Complete(ctx context.Context, taskID, state, final, reason 
 		if c.Forgejo != nil {
 			bot = c.Forgejo.BotUser
 		}
-		err = endClosed(ctx, c.Store, taskID, []string{from}, reason, "", bot)
+		err = EndClosed(ctx, c.Store, taskID, []string{from}, reason, "", bot)
 	} else {
 		err = c.Store.TransitionTask(ctx, taskID, []string{from}, state)
 	}

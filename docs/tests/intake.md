@@ -4,7 +4,7 @@ The intake part is the factory's door for signals from outside: Forgejo's webhoo
 comments from anyone, pull request events, SigNoz alerts and the project alerts, with the heal
 pass that re-reads Forgejo for what a lost webhook missed. Everything it reads comes from outside
 and is checked at this door: who sent it, who may steer a card, what a card may ask for. Its
-production files are `internal/factoryd/intake*.go` and the rule files of `k8s/alerts`. The
+production files are `internal/intake/*.go` and the rule files of `k8s/alerts`. The
 damage column is the measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no
 end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 

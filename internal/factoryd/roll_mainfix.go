@@ -67,7 +67,7 @@ func (r *Roller) mainState(ctx context.Context, runs []forge.ActionRun) error {
 			return err
 		}
 		log.Printf("roller: main is green again at %s (run %d): the merge queue of %s goes on", green.CommitSHA, green.ID, project)
-		signalQueueHeads(ctx, r.Store, r.Workflows)
+		SignalQueueHeads(ctx, r.Store, r.Workflows)
 		return nil
 	}
 	if stalled != nil {
@@ -684,7 +684,7 @@ func remedyMerge(ctx context.Context, forgejo *forge.Forgejo, t kernel.Task) (co
 		return "", false, err
 	}
 	pr, err := forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
-	if forgejoTerminal(err) {
+	if ForgejoTerminal(err) {
 		log.Printf("task %s: pull request #%d: %v: its merge read off the card alone", t.ID, t.PRNumber, err)
 		return "", t.Status == "merged", nil
 	}

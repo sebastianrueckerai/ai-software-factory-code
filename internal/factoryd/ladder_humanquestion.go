@@ -17,19 +17,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
-// firedLine is the story line of alert a that fires, its start kept in
-// said; "" without its start.
-func firedLine(a SigNozAlert, said *kernel.Moments) string {
-	if a.StartsAt.IsZero() {
-		return ""
-	}
-	line := "It has fired since " + said.Say(a.StartsAt, kernel.LayoutWords)
-	if v := textutil.OneLine(a.Annotations["value"]); v != "" {
-		line += ", at " + v
-	}
-	return line + "."
-}
-
 // ConfigRejectedQuestion is the card of a configuration tree dir factoryd
 // refused at commit short: stays says which version holds, link is the
 // tree, reasons the loader's refusal.

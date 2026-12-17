@@ -663,6 +663,33 @@ func citationFindings(p plans.Plan) []string {
 	return out
 }
 
+// workflowPath tells whether p, a path in the repository, sits under a
+// workflow directory; an absolute path is none.
+func workflowPath(p string) bool {
+	clean := path.Clean(p)
+	top, _, _ := strings.Cut(clean, "/")
+	_, ok := kernel.WorkflowDir(top)
+	return ok
+}
+
+// WorkflowOnly tells whether every path in paths sits under a workflow
+// directory; no paths is false. The worker refuses a push that changes
+// one, so no session lands such a card.
+func WorkflowOnly(paths []string) bool {
+	return len(paths) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return !workflowPath(p) })
+}
+
+// WorkflowQuestion is the person's card of a card whose files all sit
+// under a workflow directory: the factory's push rule refuses them, so a
+// human does the work its title names and its brief lists.
+func WorkflowQuestion(title string) cases.HumanQuestion {
+	return cases.HumanQuestion{
+		Ask:     textutil.OneLine(title),
+		Why:     "The factory's push rule keeps agents out of workflow files, so a human does this card",
+		Choices: HumanWorkChoices(false),
+	}
+}
+
 // cardFindings are one card's findings on its own fields.
 func cardFindings(c plans.PlanCard, limits policy.Limits) []string {
 	var out []string
@@ -684,7 +711,7 @@ func cardFindings(c plans.PlanCard, limits policy.Limits) []string {
 			add("directory %q: a relative path inside the repository", d)
 		}
 	}
-	if slices.ContainsFunc(c.Directories, workflowPath) && !workflowOnly(c.Directories) {
+	if slices.ContainsFunc(c.Directories, workflowPath) && !WorkflowOnly(c.Directories) {
 		add("directories mix workflow paths (%s) with others: put the workflow paths in a card of their own, which a human does", strings.Join(kernel.WorkflowDirs, ", "))
 	}
 	lines := make([]string, len(c.Acceptance))
@@ -714,7 +741,7 @@ func planBriefs(cards []plans.PlanCard, refs brief.RefResolver, try int) ([]stri
 			found = append(found, no)
 		}
 		job := brief.Work
-		if workflowOnly(c.Directories) {
+		if WorkflowOnly(c.Directories) {
 			job = brief.Ask
 		}
 		unchecked, refused, err := brief.Admit(brief.Text{Title: c.Title, Why: c.Why, Summary: c.Summary, Body: c.Brief}, job, refs, try)
@@ -1777,7 +1804,7 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p plans.Plan) (p
 	if len(unread) > 0 {
 		return refuse(unread)
 	}
-	refs, err := r.botRefs(ctx, v.Tree, t)
+	refs, err := r.BotRefs(ctx, v.Tree, t)
 	if err != nil {
 		return plans.PlanResult{}, err
 	}
@@ -2216,7 +2243,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 			return plans.PlanRef{}, activityio.TerminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
-		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	}
 	return ref, nil
 }
@@ -2844,7 +2871,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 				row.CeilingEUR = from.CeilingEUR
 			}
 		}
-		human := workflowOnly(c.Directories)
+		human := WorkflowOnly(c.Directories)
 		if human {
 			continues, inherits = false, false
 			row.Kind, row.Status, row.Track, row.Process, row.RequiredCapabilities, row.SHA = "human", cases.HumanCardStatus(row.Source), "", "", nil, ""

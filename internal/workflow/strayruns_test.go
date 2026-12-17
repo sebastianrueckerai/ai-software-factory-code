@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
@@ -59,8 +60,8 @@ func TestTheHealEndsOnlyTheRunsOfCardsFinalPastTheQuietWait(t *testing.T) {
 	}
 	listed = append(listed, activityio.RunningRun{TaskID: "unknown", RunID: "r-unknown"})
 	wf := &strayWorkflows{running: listed}
-	in := &factoryd.Intake{Store: g.pg, Forgejo: g.f, Workflows: wf, BotUser: g.fj.BotUser}
-	factoryd.HealPass(ctx, g.pg, wf, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
+	in := &intake.Intake{Store: g.pg, Forgejo: g.f, Workflows: wf, BotUser: g.fj.BotUser}
+	intake.HealPass(ctx, g.pg, wf, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
 	slices.Sort(wf.terminated)
 	if want := []string{"old-closed", "old-done", "old-failed"}; !slices.Equal(wf.terminated, want) {
 		t.Fatalf("terminated %q, want %q", wf.terminated, want)

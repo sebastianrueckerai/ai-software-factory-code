@@ -3,8 +3,7 @@ package planning_test
 import (
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -41,10 +40,10 @@ func TestAnIssuesLabelsPickItsTrack(t *testing.T) {
 		{[]string{"human", "plan"}, "human", "human", false},
 		{[]string{"state/queued"}, "direct", "direct", true},
 	} {
-		if got, open := factoryd.IssueTrack(tc.labels, maintenanceTracks); got != tc.maintenance || open {
+		if got, open := intake.IssueTrack(tc.labels, maintenanceTracks); got != tc.maintenance || open {
 			t.Errorf("maintenance %q = %q open %v, want %q, not open", tc.labels, got, open, tc.maintenance)
 		}
-		if got, open := factoryd.IssueTrack(tc.labels, specTracks); got != tc.spec || open != tc.open {
+		if got, open := intake.IssueTrack(tc.labels, specTracks); got != tc.spec || open != tc.open {
 			t.Errorf("spec %q = %q open %v, want %q open %v", tc.labels, got, open, tc.spec, tc.open)
 		}
 	}

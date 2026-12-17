@@ -1,4 +1,4 @@
-package factoryd
+package intake
 
 import (
 	"cmp"
@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -148,7 +149,7 @@ type ClaimReader interface {
 // AlertBook is what the alert intake keeps: the task rows it files and one
 // alerts row per issue, found again by the alert's fingerprint.
 type AlertBook interface {
-	Store
+	factoryd.Store
 	MergeAlertDetail(ctx context.Context, id int64, detail map[string]any) error
 	NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error)
 	CloseClearedCard(ctx context.Context, alertID int64, taskID, reason string) error
@@ -175,23 +176,23 @@ type AlertBook interface {
 type AlertIntake struct {
 	User, Password string
 	Namespaces     NamespaceLabeler
-	Projects       ProjectReader
+	Projects       factoryd.ProjectReader
 	Store          AlertBook
 	Forgejo        *forge.Forgejo
-	Workflows      Workflows
+	Workflows      factoryd.Workflows
 	// Timeline records the events of the cards it files.
-	Timeline *Timeline
+	Timeline *factoryd.Timeline
 	Budget   func() policy.Budget
 	// Kube reads a roll target's Deployment, to tell a restartWindowAlert
 	// inside its roll's window from a real one (item 127). Namespace is
 	// the factory's own namespace, the one those Deployments run in. An
 	// intake serving that namespace must name Kube: take answers a plain
 	// error on this rule rather than dereference a nil reader.
-	Kube      DeploymentReader
+	Kube      factoryd.DeploymentReader
 	Namespace string
 	// Health reads the alerting service's Deployment into the card it
 	// files; nil = the card carries no such section.
-	Health DeploymentHealthReader
+	Health factoryd.DeploymentHealthReader
 	// Rolls reads the deployed build's commit of a Deployment of the
 	// factory's own namespace (Namespace), from the rolls the same
 	// factoryd records: a signal card's filing pins it as the task's
@@ -449,7 +450,7 @@ func (in *AlertIntake) flux(ctx context.Context, name string, e kernel.Environme
 	if err != nil {
 		return err
 	}
-	start, open := firingSince(row)
+	start, open := factoryd.FiringSince(row)
 	a := SigNozAlert{Status: "firing", StartsAt: start, Fingerprint: fp,
 		Labels: map[string]string{"alertname": fluxAlert, "namespace": e.Namespace, "path": e.Path, "kustomization": name},
 		Annotations: map[string]string{"value": s.Message, "applied": s.Applied,
@@ -523,7 +524,7 @@ func (in *AlertIntake) SweepSigNoz(ctx context.Context, now time.Time) error {
 	for _, row := range rows {
 		f, listed := active[row.Fingerprint]
 		var a SigNozAlert
-		switch _, firing := firingSince(row); {
+		switch _, firing := factoryd.FiringSince(row); {
 		case !firing || fromFlux(row.Fingerprint) || fromSpawner(row.Fingerprint):
 			continue
 		case !listed:
@@ -578,7 +579,7 @@ func (in *AlertIntake) CloseCleared(ctx context.Context) error {
 	var errs []error
 	for _, row := range rows {
 		at, _ := row.Detail["resolved_at"].(string)
-		if _, firing := firingSince(row); row.Verdict != "" || at == "" || firing || row.Detail["touched"] == true || row.Detail["event"] == true {
+		if _, firing := factoryd.FiringSince(row); row.Verdict != "" || at == "" || firing || row.Detail["touched"] == true || row.Detail["event"] == true {
 			continue
 		}
 		if err := in.closeCleared(ctx, row, at); err != nil {
@@ -604,7 +605,7 @@ func (in *AlertIntake) touched(ctx context.Context, t kernel.Task, repo kernel.R
 		return true, nil
 	}
 	labels, err := in.Forgejo.IssueLabels(ctx, repo.Owner, repo.Name, t.IssueNumber)
-	return slices.Contains(labels, LabelNoise), err
+	return slices.Contains(labels, factoryd.LabelNoise), err
 }
 
 func (in *AlertIntake) closeCleared(ctx context.Context, row alerts.Alert, at string) error {
@@ -653,10 +654,10 @@ func (in *AlertIntake) endCard(ctx context.Context, row alerts.Alert, t kernel.T
 		}
 		return err
 	}
-	CountOutcome(ctx, in.Metrics, in.Store, t, "closed")
+	factoryd.CountOutcome(ctx, in.Metrics, in.Store, t, "closed")
 	forge.MirrorTaskState(ctx, in.Forgejo, t, "closed")
-	taskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, "closed", reason)
-	return CloseIssueAsFactory(ctx, in.Store, in.Forgejo, t, note)
+	factoryd.TaskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, "closed", reason)
+	return factoryd.CloseIssueAsFactory(ctx, in.Store, in.Forgejo, t, note)
 }
 
 // CloseGoneEvents closes the human card of each event alert (eventLabel)
@@ -763,7 +764,7 @@ func (in *AlertIntake) closeWhenGone(ctx context.Context, row alerts.Alert, gone
 	if err != nil || why == "" {
 		return err
 	}
-	return in.closeQuiet(ctx, row, t, why, nil, clause(why), why+" The card closes.")
+	return in.closeQuiet(ctx, row, t, why, nil, factoryd.Clause(why), why+" The card closes.")
 }
 
 func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, jobsOf func(string) ([]kube.JobState, error)) error {
@@ -841,7 +842,7 @@ func rowLabel(row alerts.Alert, key string) string {
 func (in *AlertIntake) fluxRollouts(ctx context.Context) ([]kube.Rollout, error) {
 	rollouts, err := in.Flux.FluxRollouts(ctx)
 	return slices.DeleteFunc(rollouts, func(r kube.Rollout) bool {
-		return slices.ContainsFunc(RollTargets, func(t RollTarget) bool { return slices.Contains(r.Deployments, in.Namespace+"/"+t.Deployment) })
+		return slices.ContainsFunc(factoryd.RollTargets, func(t factoryd.RollTarget) bool { return slices.Contains(r.Deployments, in.Namespace+"/"+t.Deployment) })
 	}), err
 }
 
@@ -884,7 +885,7 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 		}
 	}
 	for _, row := range rows {
-		if _, firing := firingSince(row); !firing || !strings.HasPrefix(row.Fingerprint, rolloutPrefix) || stuck[row.Fingerprint] {
+		if _, firing := factoryd.FiringSince(row); !firing || !strings.HasPrefix(row.Fingerprint, rolloutPrefix) || stuck[row.Fingerprint] {
 			continue
 		}
 		ns, _ := row.Detail["namespace"].(string)
@@ -906,7 +907,7 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 // waiting: a pull the spawner gave up on lives in its memory, so after a
 // restart it is not seen until the spawner gives up again, which alone
 // says nothing of the cause.
-func (in *AlertIntake) RunnerPass(ctx context.Context, holds []RunnerHold, started bool, now time.Time) error {
+func (in *AlertIntake) RunnerPass(ctx context.Context, holds []factoryd.RunnerHold, started bool, now time.Time) error {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	rows, err := in.Store.NewestAlertRows(ctx, alerts.AlertSigNoz, in.Namespace)
@@ -915,14 +916,14 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []RunnerHold, start
 	}
 	firing := map[string]alerts.Alert{}
 	for _, row := range rows {
-		if _, ok := firingSince(row); ok && fromSpawner(row.Fingerprint) {
+		if _, ok := factoryd.FiringSince(row); ok && fromSpawner(row.Fingerprint) {
 			firing[row.Fingerprint] = row
 		}
 	}
 	var errs []error
 	for _, h := range holds {
 		fp := runnerPrefix + h.Key
-		start, ok := firingSince(firing[fp])
+		start, ok := factoryd.FiringSince(firing[fp])
 		if !ok {
 			start = h.At
 		}
@@ -949,15 +950,6 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []RunnerHold, start
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// firingSince is the start alerts row a records, and whether it still
-// fires: no resolve recorded at or after that start.
-func firingSince(a alerts.Alert) (time.Time, bool) {
-	at, _ := a.Detail["starts_at"].(string)
-	resolved, _ := a.Detail["resolved_at"].(string)
-	start, err := time.Parse(time.RFC3339, at)
-	return start, err == nil && resolved < at
 }
 
 // held reports whether row is a firing a rollout's window held, not
@@ -1005,7 +997,7 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 	var rollouts []kube.Rollout
 	if name == restartWindowAlert && ns == in.Namespace {
 		checked := map[string]bool{}
-		for _, target := range RollTargets {
+		for _, target := range factoryd.RollTargets {
 			if checked[target.Deployment] {
 				continue
 			}
@@ -1116,9 +1108,9 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 	if why := AlertHumanWhy(p, a); why != "" {
 		q := AlertQuestion(a, p.Name, ns, why, body)
 		q.Ask, q.Why = sanitize.Outbound(q.Ask, in.hostsFor(p)), sanitize.Outbound(q.Why, in.hostsFor(p))
-		t, err = EscalateToHuman(ctx, in.Store, in.Forgejo, repo, q, "factoryd", t, "bug")
+		t, err = factoryd.EscalateToHuman(ctx, in.Store, in.Forgejo, repo, q, "factoryd", t, "bug")
 	} else {
-		t, _, err = FileAgentTask(ctx, in.Store, in.Forgejo, in.Workflows, in.Timeline, p, b, []string{"bug"}, t)
+		t, _, err = factoryd.FileAgentTask(ctx, in.Store, in.Forgejo, in.Workflows, in.Timeline, p, b, []string{"bug"}, t)
 	}
 	if err != nil {
 		return err
@@ -1177,7 +1169,7 @@ func (in *AlertIntake) hostsFor(p kernel.Project) []string {
 // project is the project owning namespace ns: its factory/project label,
 // read once, naming an active project that lists ns.
 func (in *AlertIntake) project(ctx context.Context, ns string) (kernel.Project, bool, error) {
-	if !dnsLabel.MatchString(ns) {
+	if !factoryd.DnsLabel.MatchString(ns) {
 		return kernel.Project{}, false, nil
 	}
 	name, ok := in.projectOf[ns]
@@ -1214,7 +1206,7 @@ func (in *AlertIntake) healthSection(ctx context.Context, a SigNozAlert, p kerne
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	text, err := DeploymentHealthText(ctx, in.Health, p, dep, ns, time.Now())
+	text, err := factoryd.DeploymentHealthText(ctx, in.Health, p, dep, ns, time.Now())
 	if err != nil {
 		text = fmt.Sprintf("The factory could not read the Deployment `%s` in `%s`: %s", dep, ns, textutil.OneLine(err.Error()))
 	} else {
@@ -1358,7 +1350,7 @@ func (in *AlertIntake) alertOnCard(ctx context.Context, t kernel.Task, p kernel.
 		return err
 	}
 	q.Ask, q.Why = sanitize.Outbound(q.Ask, in.hostsFor(p)), sanitize.Outbound(q.Why, in.hostsFor(p))
-	ask, _ := CaseAskIn(ctx, in.Store, c)
+	ask, _ := factoryd.CaseAskIn(ctx, in.Store, c)
 	card, set, face := AlertOnCard(t, c, q, facts, ask.Detail)
 	if err := in.Store.SetAskFace(ctx, card, c.ID, set, face); !errors.Is(err, kernel.ErrNotFound) {
 		return err
@@ -1378,11 +1370,11 @@ func AlertOnCard(t kernel.Task, c cases.Case, q cases.HumanQuestion, facts, aske
 		c.Facts = map[string]any{}
 	}
 	maps.Copy(c.Facts, set)
-	rec := RecommendationOf(asked)
+	rec := factoryd.RecommendationOf(asked)
 	if rec.By == "the factory" {
 		rec = cases.Recommendation{} // the face's own pick, which the new facts write again
 	}
-	return card, set, FaceKeys(FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: card, Recommend: rec}))
+	return card, set, factoryd.FaceKeys(factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: card, Recommend: rec}))
 }
 
 func safeLink(u string) bool {
@@ -1395,12 +1387,25 @@ func safeLink(u string) bool {
 // ask's moments are q's and the card's own, which that text names.
 func Refaced(t kernel.Task, q cases.HumanQuestion) (kernel.Task, map[string]any) {
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	t.Objective, t.Why = alerts.IssueObjective(askTitle(q), body), q.Why
+	t.Objective, t.Why = alerts.IssueObjective(factoryd.AskTitle(q), body), q.Why
 	said := slices.Clone(q.Moments)
 	for _, m := range t.Moments {
 		said.Say(m.At, m.Layout)
 	}
 	return t, map[string]any{"ask": q.Ask, "question": cases.AskQuestion(q.Ask), "why": q.Why, "happened": q.Happened, "moments": said}
+}
+
+// firedLine is the story line of alert a that fires, its start kept in
+// said; "" without its start.
+func firedLine(a SigNozAlert, said *kernel.Moments) string {
+	if a.StartsAt.IsZero() {
+		return ""
+	}
+	line := "It has fired since " + said.Say(a.StartsAt, kernel.LayoutWords)
+	if v := textutil.OneLine(a.Annotations["value"]); v != "" {
+		line += ", at " + v
+	}
+	return line + "."
 }
 
 // AlertQuestion is the human card of alert a on project in namespace ns,
@@ -1414,7 +1419,7 @@ func AlertQuestion(a SigNozAlert, project, ns, why, body string) cases.HumanQues
 	if a.Labels[eventLabel] == "true" {
 		const event = "The alert is an event, not a state: SigNoz's resolve only means the rule's window moved on, so this card "
 		info := event + "stays open until a human closes it."
-		if object := a.Labels["k8s.object.name"]; dnsLabel.MatchString(object) {
+		if object := a.Labels["k8s.object.name"]; factoryd.DnsLabel.MatchString(object) {
 			switch name {
 			case jobFailedAlert:
 				if cron := cronJobOf(object); cron != "" {

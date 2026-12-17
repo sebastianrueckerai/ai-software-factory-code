@@ -723,9 +723,9 @@ type Store interface {
 	MergeQueuePlaces(ctx context.Context) (map[string]activityio.QueuePlace, error)
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	// RoutineRunOfTask and EndRoutineRun end the run of a routine's card
-	// when the card ends (taskEnded), and RepointRoutineRun hands the run
+	// when the card ends (TaskEnded), and RepointRoutineRun hands the run
 	// to the agent card a go files (Runner.Go). BumpRunsInFlight finds the
-	// loops of bump runs (healBumpRuns).
+	// loops of bump runs (HealBumpRuns).
 	RoutineRunOfTask(ctx context.Context, taskID string) (kernel.RoutineRun, bool, error)
 	EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error
 	RepointRoutineRun(ctx context.Context, taskID, newTaskID string, issue int64) error
@@ -2381,7 +2381,7 @@ var holdsSlotSQL = slotCards + `
 // order, the oldest first: created_at, then issue number (Forgejo stamps
 // whole seconds, the number keeps a same-second burst's order), then id.
 // A card with no issue, half filed by a plan (its row first, its issue
-// last), waits for its issue: it holds no slot. pullQueued, the bound's
+// last), waits for its issue: it holds no slot. PullQueued, the bound's
 // admission pass, is its sole caller.
 func (s *storeBase) ListQueuedByRepository(ctx context.Context, repository string) ([]kernel.Task, error) {
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`

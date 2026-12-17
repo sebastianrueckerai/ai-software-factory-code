@@ -143,7 +143,7 @@ func (r *ladder) ReleaseCardHold(ctx context.Context, id string) (bool, error) {
 		}
 		return true, nil
 	}
-	pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+	PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	return true, nil
 }
 

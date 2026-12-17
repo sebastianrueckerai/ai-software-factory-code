@@ -127,7 +127,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c cases.Case) (bool, error) {
 		log.Printf("task %s: issue #%d on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, MaskedErr(err))
 	}
 	r.record(ctx, t.ID, "dependencies_wait", map[string]any{"on": []int64{h.IssueNumber}, "case": c.ID})
-	pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+	PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	return hold()
 }
 

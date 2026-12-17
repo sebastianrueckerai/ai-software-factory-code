@@ -24,12 +24,12 @@ import (
 
 type briefDocsKey struct{}
 
-// botRefs resolves a brief's references in repo as the bot: #N is
+// BotRefs resolves a brief's references in repo as the bot: #N is
 // issue or pull request N of repo, and a document link a file of docs,
 // the project's document repository, with the heading the renderer gives
 // that id. A project with no document repository holds no documents, so
 // its links pass. err keeps the first read that failed.
-type botRefs struct {
+type BotRefs struct {
 	ctx        context.Context
 	f          *forge.Forgejo
 	repo, docs kernel.Repo
@@ -39,8 +39,14 @@ type botRefs struct {
 	task       string
 }
 
+// NewBotRefs is BotRefs for repo, whose documents docs holds: a project
+// without a document repository holds none.
+func NewBotRefs(ctx context.Context, forgejo *forge.Forgejo, repo, docs kernel.Repo) *BotRefs {
+	return &BotRefs{ctx: ctx, f: forgejo, repo: repo, docs: docs}
+}
+
 // SeveralAsks asks the label step; a brief with no facts asks none.
-func (r *botRefs) SeveralAsks(text string) bool {
+func (r *BotRefs) SeveralAsks(text string) bool {
 	if r.facts == nil {
 		return false
 	}
@@ -49,13 +55,13 @@ func (r *botRefs) SeveralAsks(text string) bool {
 	return several
 }
 
-func (r *botRefs) Issue(n int) (string, string, bool) {
+func (r *BotRefs) Issue(n int) (string, string, bool) {
 	title, state, ok, err := r.f.Issue(r.ctx, r.repo.Owner, r.repo.Name, int64(n))
 	r.fail(err)
 	return title, state, ok
 }
 
-func (r *botRefs) Files(path string) []string {
+func (r *BotRefs) Files(path string) []string {
 	if r.docs == (kernel.Repo{}) {
 		return []string{path}
 	}
@@ -73,7 +79,7 @@ func (r *botRefs) Files(path string) []string {
 	return doclinks.Resolve(path, r.tree)
 }
 
-func (r *botRefs) Heading(file, id string) bool {
+func (r *BotRefs) Heading(file, id string) bool {
 	if r.docs == (kernel.Repo{}) {
 		return true
 	}
@@ -85,9 +91,9 @@ func (r *botRefs) Heading(file, id string) bool {
 	return slices.Contains(doclinks.HeadingIDs(string(content)), id)
 }
 
-func (r *botRefs) Err() error { return r.err }
+func (r *BotRefs) Err() error { return r.err }
 
-func (r *botRefs) fail(err error) {
+func (r *BotRefs) fail(err error) {
 	if r.err == nil {
 		r.err = err
 	}
@@ -240,7 +246,7 @@ func admitFiling(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, 
 	var refs brief.RefResolver
 	if writer {
 		docs, _ := ctx.Value(briefDocsKey{}).(kernel.Repo)
-		refs = &botRefs{ctx: ctx, f: forgejo, repo: repo, docs: docs}
+		refs = NewBotRefs(ctx, forgejo, repo, docs)
 	}
 	if err := brief.AdmitTask(t, b, refs, try); err != nil {
 		return err
@@ -279,7 +285,7 @@ func FileAgentTask(ctx context.Context, store interface {
 // template update, a revert) through FileAgentTask, its row inserted with
 // the pull request linked: no card of these sources exists without it.
 // Its run finds the pull request recorded and verifies it instead of
-// opening one. t.Source names the kind (factoryPRSources); plans.FileEntry gives
+// opening one. t.Source names the kind (FactoryPRSources); plans.FileEntry gives
 // such a card the direct track's class and no process, and the work bound
 // leaves it out like a roll, so the workflow starts at once and moves
 // running before its verify reaches in-review.
@@ -366,11 +372,11 @@ func HumanCardText(q cases.HumanQuestion, by string, chat bool) brief.Text {
 	if chat {
 		footer = fmt.Sprintf("The project agent asked in %s's chat. Answer in the chat's inbox, or close this issue once decided.", by)
 	}
-	return brief.Text{Title: askTitle(q), Why: q.Why, Body: questionBody(q, footer)}
+	return brief.Text{Title: AskTitle(q), Why: q.Why, Body: questionBody(q, footer)}
 }
 
-// askTitle is the ask on one line.
-func askTitle(q cases.HumanQuestion) string {
+// AskTitle is the ask on one line.
+func AskTitle(q cases.HumanQuestion) string {
 	return textutil.OneLine(q.Ask)
 }
 
@@ -457,7 +463,7 @@ func NoLongerWaits(numbers []int64) string {
 // is "", closes the issue and confirms the record. A later step that fails
 // returns, the record left unconfirmed for the next call, the heal or, for a
 // freeze card, its watcher; only a
-// comment Forgejo refuses (forgejoTerminal) is logged, and the close goes
+// comment Forgejo refuses (ForgejoTerminal) is logged, and the close goes
 // on. A call that finds the record posts the recorded comment, not its own,
 // where the issue lacks it: one close, one comment, also for a card whose
 // earlier close, off its issue since a reopen, said the same words
@@ -524,7 +530,7 @@ func CloseIssueAsFactory(ctx context.Context, store interface {
 // this one and those a reopen took off the issue, and posts the comment
 // unless the issue holds that many (CommentTimes): each close has its own
 // comment, and a call made again posts none twice. Only a comment Forgejo
-// refuses (forgejoTerminal) is logged, and the close goes on.
+// refuses (ForgejoTerminal) is logged, and the close goes on.
 func finishClose(ctx context.Context, store interface {
 	ConfirmFactoryClose(context.Context, string, int64) error
 }, forgejo *forge.Forgejo, t kernel.Task, comment string, closes int) error {
@@ -539,7 +545,7 @@ func finishClose(ctx context.Context, store interface {
 	default:
 		err = forgejo.CommentTimes(ctx, repo.Owner, repo.Name, t.IssueNumber, comment, closes)
 	}
-	if forgejoTerminal(err) {
+	if ForgejoTerminal(err) {
 		log.Printf("task %s: issue #%d closes without its comment, which Forgejo refused: %v", t.ID, t.IssueNumber, err)
 	} else if err != nil {
 		return err
@@ -569,7 +575,7 @@ func FactoryPRQuestion(b brief.Text, number int64, url, refusal string) cases.Hu
 	}
 }
 
-// forgejoTerminal is a Forgejo answer no retry changes: a refusal or a 404.
-func forgejoTerminal(err error) bool {
+// ForgejoTerminal is a Forgejo answer no retry changes: a refusal or a 404.
+func ForgejoTerminal(err error) bool {
 	return errors.Is(err, kube.ErrRefused) || errors.Is(err, kube.ErrForgejoNotFound)
 }

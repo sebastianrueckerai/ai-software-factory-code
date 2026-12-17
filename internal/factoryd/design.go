@@ -95,7 +95,7 @@ func (r *gates) designScope(ctx context.Context, t kernel.Task, pin int64) ([]st
 	}
 	content, err := r.forgejo.FileAt(ctx, doc.Owner, doc.Name, "master", designDecisionsPath)
 	if err != nil {
-		if forgejoTerminal(err) {
+		if ForgejoTerminal(err) {
 			return []string{fmt.Sprintf("design scope: %s in %s/%s is unreadable: %s", designDecisionsPath, doc.Owner, doc.Name, activityio.ErrMessage(err))}, nil
 		}
 		return nil, err

@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
@@ -55,7 +56,7 @@ func newSchemaCardRig(t *testing.T) *schemaCardRig {
 	}
 	r := &schemaCardRig{schemaWorld: w, store: store, wf: wf}
 	w.copier.Store, w.copier.Workflows, w.copier.Timeline = store, wf, tl
-	w.copier.Cards = &factoryd.Intake{Store: store, Forgejo: w.client, Workflows: wf, BotUser: w.forge.BotUser, Timeline: tl}
+	w.copier.Cards = &intake.Intake{Store: store, Forgejo: w.client, Workflows: wf, BotUser: w.forge.BotUser, Timeline: tl}
 	w.copier.Budget = func() policy.Budget { return schemaBudget }
 	return r
 }

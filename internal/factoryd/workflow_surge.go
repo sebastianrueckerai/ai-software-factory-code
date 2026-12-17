@@ -92,7 +92,7 @@ func (r *flow) parkHeld(ctx context.Context, t kernel.Task, line string, since t
 		return parked, err
 	}
 	if HoldsSlot(t) || t.Status == "running" {
-		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	}
 	if t.Status != "queued" {
 		forge.MirrorTaskState(ctx, r.forgejo, t, "queued")

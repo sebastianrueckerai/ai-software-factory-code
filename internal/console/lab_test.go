@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
@@ -866,7 +867,7 @@ func (r *rig) seedScene(s labScene) string {
 		body, _ := issue["body"].(string)
 		t := kernel.Task{ID: labID(highest), Kind: "agent", Process: p.Process, Repository: repository, IssueNumber: highest,
 			Objective: alerts.IssueObjective(title, body), Source: "webhook", Author: login, AuthorWriter: true, CreatedAt: time.Now()}
-		track, open := factoryd.IssueTrack(names, p.Tracks)
+		track, open := intake.IssueTrack(names, p.Tracks)
 		switch track {
 		case factoryd.LabelHuman:
 			t.Kind, t.Status = "human", "waiting-human"
