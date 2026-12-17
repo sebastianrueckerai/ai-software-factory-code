@@ -652,9 +652,6 @@ const maxHeadHolds = 3
 
 // runStage runs one stage on head and returns its findings, or stop with
 // the task's verdict (a terminal signal, a failed activity); a re-run of
-// the checks moves head.
-// runStage runs one stage on head and returns its findings, or stop with
-// the task's verdict (a terminal signal, a failed activity); a re-run of
 // the checks moves head. A name without a function returns no findings.
 func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
 	t.head = *head

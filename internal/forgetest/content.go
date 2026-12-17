@@ -229,7 +229,8 @@ func (f *Forgejo) routeGit() {
 	})
 	// One commit of several files: create needs an absent file, update and
 	// delete the blob sha of the file they change. An empty repository
-	// takes its first commit on branch.
+	// takes its first commit on branch. An empty list of files is an empty
+	// commit; Forgejo's Required refuses only a missing list.
 	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/contents", func(w http.ResponseWriter, r *http.Request) {
 		repo := f.repo(w, r, "write")
 		if repo == nil {
@@ -246,7 +247,7 @@ func (f *Forgejo) routeGit() {
 				SHA       string `json:"sha"`
 			} `json:"files"`
 		}
-		if decode(r, &opt) != nil || len(opt.Files) == 0 {
+		if decode(r, &opt) != nil || opt.Files == nil {
 			apiError(w, http.StatusUnprocessableEntity, "[Files]: Required")
 			return
 		}
