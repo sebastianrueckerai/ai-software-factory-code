@@ -267,7 +267,7 @@ func (s *chainStore) MarkChainRerun(ctx context.Context, repository, sha string)
 	return err
 }
 
-// DismissChainStall is a member's dismissal of the stall of repository's
+// DismissChainStall is a human's dismissal of the stall of repository's
 // head at sha: the head row dismissed until a new commit takes it, and
 // the open chain_stalled alert resolved noise by by. A head that moved on
 // from sha, or concluded, refuses with ErrStallGone and changes nothing.
@@ -335,7 +335,7 @@ func (s *chainStore) RecordCIRun(ctx context.Context, repository, commit string,
 }
 
 // ChainLadder is the stall ladder on a head row: when its commit's one
-// re-run was made, zero before it, and whether a member dismissed the
+// re-run was made, zero before it, and whether a human dismissed the
 // stall.
 type ChainLadder struct {
 	RerunAt   time.Time

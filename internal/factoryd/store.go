@@ -5883,7 +5883,7 @@ type PlanDraft struct {
 	Findings []string
 }
 
-// PlanAnswer is one member's answer to question Idx (from 1) of a plan
+// PlanAnswer is one human's answer to question Idx (from 1) of a plan
 // revision, as the batch store method and AnswerPlanQuestions take them:
 // Decision on the confirmation alone, Text the findings a revise carries
 // (a real question's answer). The tags name the keys the store's one
