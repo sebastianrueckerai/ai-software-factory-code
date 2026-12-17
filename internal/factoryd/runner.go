@@ -605,7 +605,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if err := worker.CheckEgressTargets(cfg.EgressCanary, cfg.EgressDirectIP); err != nil {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
-	if canary, ok := (assemble(&runnerBase{cfg: cfg})).reachesCanary((assemble(&runnerBase{cfg: cfg})).sandboxNames(worker.SandboxRegistries)); ok {
+	if canary, ok := reachesCanary(cfg, sandboxNames(cfg, worker.SandboxRegistries)); ok {
 		return nil, fmt.Errorf("runner: the egress canary %s is on the sandbox's DNS allowlist, so its probe would fail every session's start", canary)
 	}
 	if _, err := (worker.TokenBudget{AnswerTokens: cfg.AnswerTokens, HeadroomTokens: cfg.HeadroomTokens}).OutputLimit(); err != nil {
@@ -615,7 +615,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 		return nil, fmt.Errorf("runner: the policy in force and the version reader are required")
 	}
 	d := cfg.Policy().Document
-	if err := (assemble(&runnerBase{cfg: cfg})).supervisorConfig(d, d.Limits.AgentTime, d.Limits.CheckIn).validate(); err != nil {
+	if err := supervisorConfig(cfg, d, d.Limits.AgentTime, d.Limits.CheckIn).validate(); err != nil {
 		return nil, fmt.Errorf("runner: %w", err)
 	}
 	if cfg.Gates == nil || cfg.LastFailure == nil || cfg.Workflows == nil {
@@ -1125,7 +1125,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 
 	// the supervisor's clocks start with the pod: a slow pull is no time
 	// the agent had
-	supCfg := r.supervisorConfig(s.policy, s.agentTime, s.checkIn)
+	supCfg := supervisorConfig(r.cfg, s.policy, s.agentTime, s.checkIn)
 	supCfg.ReadOnly = s.report
 	supCfg.PriorPush = s.startRef != s.base && !s.interimStart
 	if spentAtStart != nil {
@@ -2582,8 +2582,8 @@ func (r *session) switchModel(ctx context.Context, t kernel.Task, s *sessionSpec
 // supervisorConfig is the session supervisor's configuration with the
 // agent time and check-in (the task's resolved policy.Time), the call
 // count and the progress detectors of d, the task's pinned policy.
-func (r *session) supervisorConfig(d policy.Document, agentTime, checkIn time.Duration) SupervisorConfig {
-	c := r.cfg.Supervisor
+func supervisorConfig(cfg RunnerConfig, d policy.Document, agentTime, checkIn time.Duration) SupervisorConfig {
+	c := cfg.Supervisor
 	c.NoWriteAfter = d.Detector(policy.DetectorNoWrite)
 	c.NoProgressAfter = d.Detector(policy.DetectorNoProgress)
 	c.OpenCallBound = d.Detector(policy.DetectorOpenCall)
@@ -2882,7 +2882,7 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 	if m != nil {
 		egress = m.Egress
 	}
-	if canary, ok := r.reachesCanary(egress); ok {
+	if canary, ok := reachesCanary(r.cfg, egress); ok {
 		return "", nil, activityio.TerminalError("image %s (%s) reaches %s, the egress canary, so every sandbox on it fails its egress probe: "+
 			"drop the name from the image's egress in %s, or move EGRESS_CANARY", cmp.Or(t.Image, "default"), image, canary, sessionfacts.ImagesPath)
 	}
@@ -2962,8 +2962,8 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 
 // reachesCanary is the egress canary's host and whether names hold it: the
 // sandbox's egress probe must find the canary unreachable.
-func (r *session) reachesCanary(names []string) (string, bool) {
-	host, _, _ := net.SplitHostPort(r.cfg.EgressCanary)
+func reachesCanary(cfg RunnerConfig, names []string) (string, bool) {
+	host, _, _ := net.SplitHostPort(cfg.EgressCanary)
 	return host, slices.ContainsFunc(names, func(name string) bool {
 		return strings.EqualFold(strings.TrimSuffix(name, "."), strings.TrimSuffix(host, "."))
 	})
@@ -3510,7 +3510,7 @@ func (r *session) sandboxPodSpec(t kernel.Task, step, image, cache string, env [
 // worker's message port; every other ingress is denied.
 func (r *session) workerEgressSpec(registries, leased []string) map[string]any {
 	dnsNames := []any{}
-	for _, name := range r.sandboxNames(registries) {
+	for _, name := range sandboxNames(r.cfg, registries) {
 		dnsNames = append(dnsNames, map[string]any{"matchName": name})
 	}
 	egress := []any{
@@ -3595,16 +3595,16 @@ func (r *session) workerEgressSpec(registries, leased []string) map[string]any {
 // sandboxNames are the names the sandbox's DNS allowlist answers: the
 // gateway's, Forgejo's, the module proxy's, registries and the
 // collector's.
-func (r *session) sandboxNames(registries []string) []string {
+func sandboxNames(cfg RunnerConfig, registries []string) []string {
 	var names []string
-	for _, raw := range []string{r.cfg.GatewayURL, r.cfg.GitBaseURL} {
+	for _, raw := range []string{cfg.GatewayURL, cfg.GitBaseURL} {
 		u, _ := url.Parse(raw) // validated in NewRunner
 		names = append(names, u.Hostname())
 	}
 	names = append(names, worker.AthensHost)
 	names = append(names, registries...)
-	if r.cfg.OTLPEndpoint != "" {
-		u, _ := url.Parse(r.cfg.OTLPEndpoint) // validated in NewRunner
+	if cfg.OTLPEndpoint != "" {
+		u, _ := url.Parse(cfg.OTLPEndpoint) // validated in NewRunner
 		names = append(names, u.Hostname())
 	}
 	return names
