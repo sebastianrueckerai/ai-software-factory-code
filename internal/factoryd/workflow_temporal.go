@@ -49,16 +49,16 @@ const DeliveryRetention = 30 * 24 * time.Hour
 // moved the row but did not start the run.
 //
 // It also forgets webhook deliveries older than DeliveryRetention, sends
-// the case signals no send delivered (resendCaseSignals) and reconciles
+// the case signals no send delivered (ResendCaseSignals) and reconciles
 // every project's cases (ReconcileCases). A card of a running kind that
 // waits on a human with no live ask older than the repository's at_human
-// bound gets its ask back (healParkedAsk) through runner. An open report
+// bound gets its ask back (HealParkedAsk) through runner. An open report
 // task whose card is gone is ended (endOrphanReport).
 func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, completion *Completion, completed func(ctx context.Context, taskID string) (bool, error), runner *Runner) {
 	// first, so an answer's own signal reaches its run before the comments
 	// the resyncs send again: a run that took the comment first would take it
 	// as a plain continue and lose the answer's action
-	resendCaseSignals(ctx, store, wf, time.Now())
+	ResendCaseSignals(ctx, store, wf, time.Now())
 	if err := store.PruneDeliveries(ctx, DeliveryRetention); err != nil {
 		log.Printf("heal pass: prune deliveries: %s", MaskedErr(err))
 	}
@@ -91,7 +91,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 			}
 			// a report task whose card is gone ends here, and gets no run
 			if kernel.IsReport(t) && t.Parent != "" {
-				gone, err := cardGone(ctx, store, t)
+				gone, err := CardGone(ctx, store, t)
 				if err != nil {
 					log.Printf("heal pass: the card of %s task %s: %s", t.Source, t.ID, MaskedErr(err))
 					continue
@@ -111,7 +111,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 					log.Printf("heal pass: fail task %s: %s", t.ID, MaskedErr(err))
 					continue
 				}
-				taskEnded(ctx, in.Timeline, store, in.Forgejo, wf, t, "failed", err.Error())
+				TaskEnded(ctx, in.Timeline, store, in.Forgejo, wf, t, "failed", err.Error())
 				continue
 			}
 			if status == "queued" {
@@ -122,7 +122,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 					continue
 				}
 			}
-			if !reopenCompleted(ctx, store, wf, completed, t) {
+			if !ReopenCompleted(ctx, store, wf, completed, t) {
 				if status == "queued" && !plans.IsUnbound(t) {
 					pulls[t.Repository] = true
 					if t.ResumedAt == nil {
@@ -140,30 +140,30 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 				}
 			}
 			if status == "waiting-human" {
-				healParkedAsk(ctx, store, runner, in.Policy, t)
+				HealParkedAsk(ctx, store, runner, in.Policy, t)
 			}
 			if status == "waiting-deps" {
-				healDependencyWait(ctx, store, wf, t)
+				HealDependencyWait(ctx, store, wf, t)
 			}
 		}
 	}
 	for repository := range pulls {
-		pullQueued(ctx, store, wf, repository)
+		PullQueued(ctx, store, wf, repository)
 	}
-	signalQueueHeads(ctx, store, wf)
-	healBumpRuns(ctx, store, wf)
-	endStrayRuns(ctx, store, wf, in.Policy, time.Now())
-	reconcileCases(ctx, store, in.Projects)
+	SignalQueueHeads(ctx, store, wf)
+	HealBumpRuns(ctx, store, wf)
+	EndStrayRuns(ctx, store, wf, in.Policy, time.Now())
+	ReconcileCases(ctx, store, in.Projects)
 }
 
-// healBumpRuns keeps the loop of each bump run in flight alive: its
+// HealBumpRuns keeps the loop of each bump run in flight alive: its
 // execution, which the run's activity named, is started again when it
 // ended without ending the run, a failure or a termination of the
 // workflow. The loop's activities are safe to run twice, so the new
 // execution walks the cards the old one filed, by their IDs, and goes on.
 // A loop that completed left no run in flight; one it left is ended
 // failed, as no start reaches a completed ID.
-func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
+func HealBumpRuns(ctx context.Context, store Store, wf Workflows) {
 	runs, err := store.BumpRunsInFlight(ctx)
 	if err != nil {
 		log.Printf("heal pass: the bump runs in flight: %s", MaskedErr(err))
@@ -198,7 +198,7 @@ func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
 	}
 }
 
-// healParkedAsk gives card t its ask back when it waits on a human with
+// HealParkedAsk gives card t its ask back when it waits on a human with
 // none: the residue an answer row that named no action left when it ended
 // a reply-alone ask, or an ask a lost write never opened. Any live case
 // but a monitor flag, which sits beside the run and asks nothing, is the
@@ -210,7 +210,7 @@ func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
 // names the case it asks again and climbs the rungs to its face, so the
 // console's answer paths find an ask to press and the waiting run hears
 // its answer.
-func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() policy.Tree, t kernel.Task) {
+func HealParkedAsk(ctx context.Context, store Store, r *Runner, tree func() policy.Tree, t kernel.Task) {
 	if t.Kind == "human" || t.Kind == kernel.KindChat {
 		return
 	}
@@ -319,11 +319,11 @@ func asklessSince(ctx context.Context, store Store, taskID string) (time.Time, e
 	return time.Time{}, nil
 }
 
-// endStrayRuns terminates the run of every card that has been final for
+// EndStrayRuns terminates the run of every card that has been final for
 // longer than its project's run_quiet wait: one list of the running
 // workflows, read against the cards. A run still finishing its card's end
 // is inside the bound and left be.
-func endStrayRuns(ctx context.Context, store Store, wf Workflows, tree func() policy.Tree, now time.Time) {
+func EndStrayRuns(ctx context.Context, store Store, wf Workflows, tree func() policy.Tree, now time.Time) {
 	scrub := redact.New()
 	runs, err := wf.RunningRuns(ctx)
 	if err != nil {
@@ -375,7 +375,7 @@ func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake,
 		log.Printf("heal pass: end %s task %s (%s): %s", c.Source, c.ID, reason, MaskedErr(err))
 		return
 	}
-	taskEnded(ctx, in.Timeline, store, in.Forgejo, wf, c, "closed", reason)
+	TaskEnded(ctx, in.Timeline, store, in.Forgejo, wf, c, "closed", reason)
 	if done {
 		return
 	}
@@ -384,12 +384,12 @@ func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake,
 	}
 }
 
-// reopenCompleted starts a new run of open card t when its last run
+// ReopenCompleted starts a new run of open card t when its last run
 // completed, and tells whether that run completed: Start would refuse it.
 // The row is read again after the check, since a run that just ended its
 // card leaves it final or merged: a card that moved is left to the next
 // pass.
-func reopenCompleted(ctx context.Context, store Store, wf Workflows, completed func(context.Context, string) (bool, error), t kernel.Task) bool {
+func ReopenCompleted(ctx context.Context, store Store, wf Workflows, completed func(context.Context, string) (bool, error), t kernel.Task) bool {
 	done, err := completed(ctx, t.ID)
 	if err != nil {
 		log.Printf("heal pass: task %s: its run: %s", t.ID, MaskedErr(err))
@@ -537,16 +537,16 @@ func newestStepAt(ctx context.Context, objects objects.ObjectStore, taskID strin
 	return newestLine(body, "").Time
 }
 
-// allDoneMu holds taskEnded's check and record of all_children_done
+// allDoneMu holds TaskEnded's check and record of all_children_done
 // together: the last two cards ending side by side both find every card
 // done (one factoryd replica).
 var allDoneMu sync.Mutex
 
-// cardGone tells why report task c's card is gone, "" while it is not:
+// CardGone tells why report task c's card is gone, "" while it is not:
 // closed, or failed for a screening, whose gate belongs to the card's
 // run. A failed plan keeps its prover, which a replan of the
 // plan takes up again, and a done plan's prover still writes its proofs.
-func cardGone(ctx context.Context, store Store, c kernel.Task) (string, error) {
+func CardGone(ctx context.Context, store Store, c kernel.Task) (string, error) {
 	parent, ok, err := store.Task(ctx, c.Parent)
 	switch {
 	case err != nil:
@@ -559,7 +559,7 @@ func cardGone(ctx context.Context, store Store, c kernel.Task) (string, error) {
 	return "", nil
 }
 
-// taskEnded records task t's end in state final, with why when one is
+// TaskEnded records task t's end in state final, with why when one is
 // told (a failure's reason as its issue comment carries it, which its
 // poke tells), and on each card a hold keeps until t that a failed or
 // closed t strands, ends the run of a routine's card and wakes the cards
@@ -567,7 +567,7 @@ func cardGone(ctx context.Context, store Store, c kernel.Task) (string, error) {
 // to turn done, a card cut into a successor done through it, and the
 // plan's newest revision leaves no part to a later round, the plan records
 // all_children_done and its issue says so.
-func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Forgejo, wf Workflows, t kernel.Task, final, why string) {
+func TaskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Forgejo, wf Workflows, t kernel.Task, final, why string) {
 	detail := map[string]any{"state": final}
 	if why != "" {
 		detail["reason"] = why
@@ -581,7 +581,7 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Fo
 	}
 	signalDependents(ctx, store, wf, t.ID)
 	// the freed slot goes to the oldest queued card of the same project
-	pullQueued(ctx, store, wf, t.Repository)
+	PullQueued(ctx, store, wf, t.Repository)
 	if !kernel.IsPlanCard(t) || final != "done" {
 		return
 	}
@@ -603,7 +603,7 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Fo
 	if len(cards) == 0 || slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.Status != "done" }) {
 		return
 	}
-	switch later, err := leavesRounds(ctx, store, t.Parent); {
+	switch later, err := LeavesRounds(ctx, store, t.Parent); {
 	case err != nil:
 		log.Printf("task %s: the newest revision of plan %s: %v", t.ID, t.Parent, err)
 		return
@@ -627,7 +627,7 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Fo
 
 // endRoutineRun ends the run that filed routine card t, which ended in
 // state final: the state is the run's outcome, the card's spend its cost.
-// A failure is logged, as taskEnded's are.
+// A failure is logged, as TaskEnded's are.
 func endRoutineRun(ctx context.Context, store Store, t kernel.Task, final string) {
 	run, ok, err := store.RoutineRunOfTask(ctx, t.ID)
 	if err == nil && ok {
@@ -638,12 +638,12 @@ func endRoutineRun(ctx context.Context, store Store, t kernel.Task, final string
 	}
 }
 
-// resendCaseSignals sends each case signal still pending caseSignalWait
+// ResendCaseSignals sends each case signal still pending caseSignalWait
 // after it was written again (a send that failed, or one factoryd's exit cut
 // off), and ends it once a send delivers it, or its card's run is over, or a
 // send no retry cures fails it once it failed caseSignalTries times. A run
 // takes a second copy of either signal as a no-op.
-func resendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.Time) {
+func ResendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.Time) {
 	rows, err := store.PendingCaseSignals(ctx, now.Add(-CaseSignalWait), caseSignalBatch)
 	if err != nil {
 		log.Printf("heal pass: pending case signals: %s", MaskedErr(err))
@@ -671,9 +671,9 @@ func resendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.
 	}
 }
 
-// reconcileCases runs ReconcileCases on every project's repository and
+// ReconcileCases runs the store's ReconcileCases on every project's repository and
 // logs what it changed.
-func reconcileCases(ctx context.Context, store Store, projects interface {
+func ReconcileCases(ctx context.Context, store Store, projects interface {
 	Projects(ctx context.Context) ([]kernel.Project, error)
 }) {
 	if projects == nil {
@@ -700,10 +700,10 @@ func reconcileCases(ctx context.Context, store Store, projects interface {
 	}
 }
 
-// healDependencyWait signals dep_ended to waiting card t when its wait
+// HealDependencyWait signals dep_ended to waiting card t when its wait
 // would end: every dependency done, or one ended closed, and no hold
 // keeps it but one its release card ended.
-func healDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel.Task) {
+func HealDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel.Task) {
 	if t.Held() {
 		v, err := holdView(ctx, store, t)
 		if err != nil {

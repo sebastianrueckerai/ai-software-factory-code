@@ -49,10 +49,10 @@ const (
 // information request, never an escalation's answer.
 const IntakePosterComment = "poster_comment"
 
-// recordCloseAnswer records by's close answer on card id, with note, before
+// RecordCloseAnswer records by's close answer on card id, with note, before
 // the close it makes (IntakeCloseAnswer), and answers the row's id, which
 // a close that fails deletes.
-func recordCloseAnswer(ctx context.Context, store interface {
+func RecordCloseAnswer(ctx context.Context, store interface {
 	InsertIntakeEvent(context.Context, kernel.IntakeEvent) (int64, error)
 }, id, by, note string) (int64, error) {
 	return store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: id, Kind: cases.IntakeCloseAnswer, Author: by, Body: answerReason(by, note)})

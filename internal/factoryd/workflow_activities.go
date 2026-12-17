@@ -110,7 +110,7 @@ func (i *terminalForgejoInbound) ExecuteActivity(ctx context.Context, in *interc
 	if err == nil || temporal.IsCanceledError(err) {
 		return out, err
 	}
-	if forgejoTerminal(err) && !activityio.IsTerminal(err) {
+	if ForgejoTerminal(err) && !activityio.IsTerminal(err) {
 		err = temporal.NewNonRetryableApplicationError(err.Error(), activityio.TerminalErrType, nil)
 	}
 	return out, scrubActivityError(err, i.scrub)
@@ -196,7 +196,7 @@ func admitCarry(t *kernel.Task, old kernel.Task) error {
 // botRefsOf is the filing door's resolver of the briefs of repository's
 // cards under tree, reading as f's bot, and asking facts of the text it
 // checks on task taskID's account.
-func botRefsOf(ctx context.Context, f *forge.Forgejo, tree policy.Tree, repository string, facts brief.TextFacts, taskID string) (*botRefs, error) {
+func botRefsOf(ctx context.Context, f *forge.Forgejo, tree policy.Tree, repository string, facts brief.TextFacts, taskID string) (*BotRefs, error) {
 	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
 		return nil, err
@@ -205,12 +205,12 @@ func botRefsOf(ctx context.Context, f *forge.Forgejo, tree policy.Tree, reposito
 	if err != nil {
 		return nil, err
 	}
-	return &botRefs{ctx: ctx, f: f, repo: repo, docs: docs, facts: facts, task: taskID}, nil
+	return &BotRefs{ctx: ctx, f: f, repo: repo, docs: docs, facts: facts, task: taskID}, nil
 }
 
-// botRefs is botRefsOf for card t's brief, whose text the runner's label
+// BotRefs is botRefsOf for card t's brief, whose text the runner's label
 // steps read.
-func (r *flow) botRefs(ctx context.Context, tree policy.Tree, t kernel.Task) (*botRefs, error) {
+func (r *flow) BotRefs(ctx context.Context, tree policy.Tree, t kernel.Task) (*BotRefs, error) {
 	return botRefsOf(ctx, r.forgejo, tree, t.Repository, taskFacts{r, t}, t.ID)
 }
 
@@ -483,7 +483,7 @@ func (r *flow) RecordUsage(ctx context.Context, taskID string, u kernel.TaskUsag
 		return err
 	}
 	if u.ExtraTime > t.Usage.ExtraTime && u.PosterAttempts > t.Usage.PosterAttempts && r.personAnswered(ctx, taskID) {
-		process, track := processTrack(ctx, r.store, t)
+		process, track := ProcessTrack(ctx, r.store, t)
 		r.cfg.Metrics.Intervened(ctx, InterventionExtraTime, process, track)
 	}
 	return nil
@@ -921,7 +921,7 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 	if err != nil {
 		return activityio.SessionResult{}, named("task", err)
 	}
-	if factoryPRSources(t.Source) {
+	if FactoryPRSources(t.Source) {
 		return activityio.SessionResult{}, activityio.TerminalError("card %s verifies a pull request the factory opened, and no session works on it: its checks and gates decide it", t.ID)
 	}
 	info := activity.GetInfo(ctx)
@@ -1815,7 +1815,7 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 			return 0, activityio.TerminalError("task %s is %s, cannot wait for the issue's author: %v", taskID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-poster")
-		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 		t.Status = "waiting-poster"
 	}
 	return a.CommentID, r.askRequest(ctx, t, *a)
@@ -2246,7 +2246,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 		return activityio.RunState{}, err
 	}
 	st := activityio.RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: kernel.IsReport(t), Stronger: t.Source == kernel.SourceScreening,
-		Roll: t.Source == kernel.SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
+		Roll: t.Source == kernel.SourceRoll, FactoryPR: FactoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
 	}
@@ -2335,8 +2335,8 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 		}
 		// a close counts as on the webhook: by a user who writes the
 		// repository, or the bot where factoryd recorded it as its own
-		if closer != "" && !untrustedCloseRecorded(events, at) {
-			if st.IssueClosed, err = closeCounts(ctx, r.store, r.forgejo.BotUser, r.Writes, t, closer); err != nil {
+		if closer != "" && !UntrustedCloseRecorded(events, at) {
+			if st.IssueClosed, err = CloseCounts(ctx, r.store, r.forgejo.BotUser, r.Writes, t, closer); err != nil {
 				return activityio.RunState{}, err
 			}
 		}
@@ -2918,12 +2918,12 @@ func (r *flow) RerunChecks(ctx context.Context, taskID, sha string) (string, err
 	return head, nil
 }
 
-// factoryPRSources reports whether source is one of alerts.FactoryPRSourceList.
-func factoryPRSources(source string) bool { return slices.Contains(alerts.FactoryPRSourceList, source) }
+// FactoryPRSources reports whether source is one of alerts.FactoryPRSourceList.
+func FactoryPRSources(source string) bool { return slices.Contains(alerts.FactoryPRSourceList, source) }
 
-// untrustedCloseRecorded reports whether events hold the record of the close
+// UntrustedCloseRecorded reports whether events hold the record of the close
 // at at as one by a user who cannot write.
-func untrustedCloseRecorded(events []kernel.IntakeEvent, at time.Time) bool {
+func UntrustedCloseRecorded(events []kernel.IntakeEvent, at time.Time) bool {
 	return slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool {
 		return e.Kind == IntakeUntrustedClose && e.CommentID == at.UnixMicro()
 	})
@@ -2934,7 +2934,7 @@ func untrustedCloseRecorded(events []kernel.IntakeEvent, at time.Time) bool {
 // request's head, on the fork of the bot or of the projects user that
 // opened it. A head on any other fork is no one's factoryd writes.
 func (r *flow) headBranch(ctx context.Context, t kernel.Task, repo kernel.Repo) (*forge.Forgejo, kernel.Repo, string, error) {
-	if !factoryPRSources(t.Source) {
+	if !FactoryPRSources(t.Source) {
 		return r.forgejo, r.forgejo.Fork(repo), sessionfacts.TaskBranch(t), nil
 	}
 	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
@@ -3281,7 +3281,7 @@ func (r *flow) AlertPreCheck(ctx context.Context, taskID string) (bool, error) {
 	if !seen || row.TaskID != taskID {
 		return true, nil
 	}
-	_, firing := firingSince(row)
+	_, firing := FiringSince(row)
 	return firing || row.Detail["event"] == true, nil
 }
 
@@ -3427,7 +3427,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	}
 	// after the final state, never ahead of an end that may not come; a
 	// crash between the two loses only this record
-	taskEnded(ctx, r.timeline, r.store, r.forgejo, r.cfg.Workflows, t, final, why)
+	TaskEnded(ctx, r.timeline, r.store, r.forgejo, r.cfg.Workflows, t, final, why)
 	if final == "failed" {
 		// the end is done; a failed send leaves the impasse to the sweep
 		if err := r.impasse(ctx, t); err != nil {
@@ -3460,7 +3460,7 @@ func (r *flow) cardMerged(ctx context.Context, repo kernel.Repo, t kernel.Task) 
 		return true, nil
 	}
 	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
-	if forgejoTerminal(err) {
+	if ForgejoTerminal(err) {
 		log.Printf("task %s: finish: could not read pull request #%d, reading it as unmerged: %v", t.ID, t.PRNumber, err)
 		return false, nil
 	}
@@ -3477,7 +3477,7 @@ func (r *flow) cardMerged(ctx context.Context, repo kernel.Repo, t kernel.Task) 
 // cleanup passes a Finish cleanup step's Forgejo refusal, logged, and
 // returns any other error for a retry.
 func cleanup(taskID, step string, err error) error {
-	if forgejoTerminal(err) {
+	if ForgejoTerminal(err) {
 		log.Printf("task %s: finish: could not %s, completing anyway: %v", taskID, step, err)
 		return nil
 	}

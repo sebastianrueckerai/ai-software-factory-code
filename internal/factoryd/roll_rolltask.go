@@ -1200,7 +1200,7 @@ func (r *Roller) file(ctx context.Context, req RollRequest) error {
 func (r *Roller) refuse(ctx context.Context, run forge.ActionRun, req RollRequest, unsigned map[string]string) error {
 	names, lines := RollRefusal(unsigned)
 	q := RollRefusedQuestion(textutil.ShortSHA(run.CommitSHA), names, lines, fmt.Sprintf("%s/%s/actions/runs/%d", r.Forgejo.PublicURL, r.Repo, run.Index))
-	title := askTitle(q)
+	title := AskTitle(q)
 	req.State, req.TaskID, req.Summary = RollRefused, kernel.NewTaskID(), title
 	if err := r.Store.InsertRollRequest(ctx, req); err != nil {
 		return err

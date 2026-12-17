@@ -125,7 +125,8 @@ type DeploymentHealthReader interface {
 
 var dnsSubdomain = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 
-var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+// DnsLabel matches a DNS label: lowercase letters and digits with inner dashes.
+var DnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // DeploymentHealthText reads deployment of project p: in namespace, which
 // must be one of the project's, or, with none given, in the first of the
@@ -137,7 +138,7 @@ func DeploymentHealthText(ctx context.Context, r DeploymentHealthReader, p kerne
 	if len(deployment) == 0 || len(deployment) > 253 || !dnsSubdomain.MatchString(deployment) {
 		return "", refuse(http.StatusBadRequest, "deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters), as the cluster lists it")
 	}
-	if namespace != "" && !dnsLabel.MatchString(namespace) {
+	if namespace != "" && !DnsLabel.MatchString(namespace) {
 		return "", refuse(http.StatusBadRequest, "namespace must be a namespace's name (lower-case letters, digits and '-', at most 63 characters), or be left out")
 	}
 	if len(p.Namespaces) == 0 {

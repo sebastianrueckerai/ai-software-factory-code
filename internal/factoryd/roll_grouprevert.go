@@ -458,7 +458,7 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.Qu
 	} else {
 		step, detail = stepGroupRevertEnded, map[string]any{"card": t.ID, "state": final, "cards": pause.Reverts}
 		msg := fmt.Sprintf("The revert of plan #%d did not land (card %s ended %s): its cards stay on main.", p.IssueNumber, cases.ShownName(t), final)
-		if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, msg); forgejoTerminal(err) {
+		if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, msg); ForgejoTerminal(err) {
 			log.Printf("plan %s: Forgejo refused the comment that its revert did not land: %v", p.ID, err)
 		} else if err != nil {
 			return err
@@ -492,7 +492,7 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.Qu
 	if carry {
 		_, err := r.completeReplan(ctx, p, replan)
 		switch {
-		case forgejoTerminal(err):
+		case ForgejoTerminal(err):
 			log.Printf("plan %s: Forgejo refused a step of its replan after the revert: %v", p.ID, err)
 		case err != nil && !errors.As(err, new(plans.ErrNoReplan)):
 			return err
@@ -501,7 +501,7 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.Qu
 	if err := r.store.ClearRevertPause(ctx, pause.Project, pause.RevertTask); err != nil {
 		return err
 	}
-	signalQueueHeads(ctx, r.store, r.cfg.Workflows)
+	SignalQueueHeads(ctx, r.store, r.cfg.Workflows)
 	r.wakeHeld(ctx, pause.Project)
 	return nil
 }

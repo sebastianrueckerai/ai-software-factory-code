@@ -160,7 +160,7 @@ func namespaceAlerts(ctx context.Context, reader AlertRowReader, deploys Deploym
 	}
 	out := []ProjectAlert{}
 	for _, a := range rows {
-		since, firing := firingSince(a)
+		since, firing := FiringSince(a)
 		if !firing || a.Verdict == alerts.VerdictNoise {
 			continue
 		}
@@ -408,7 +408,7 @@ type ErrorSpans struct {
 // ErrorSpans counts service's error spans in [from, to] by name and status
 // message in one scalar query, the most first.
 func (s *SigNoz) ErrorSpans(ctx context.Context, service string, from, to time.Time) ([]ErrorSpans, error) {
-	if !dnsLabel.MatchString(service) {
+	if !DnsLabel.MatchString(service) {
 		return nil, fmt.Errorf("error spans: %q is no service name, so no query names it", service)
 	}
 	group := func(name string) map[string]any {

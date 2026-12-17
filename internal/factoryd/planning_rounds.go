@@ -238,12 +238,12 @@ func RoundItems(p plans.Plan, cards []kernel.Task) []RoundItem {
 // newest revision leaves parts to later rounds and its round is over, the
 // round's replan step sends it back to its planner, its open issue left
 // as it is. A round step whose reopen was lost is reopened. A plan issue
-// closed at that point by a close that counts (closeCounts) is a
+// closed at that point by a close that counts (CloseCounts) is a
 // person's close the webhook missed: the card ends closed and nothing
 // starts. Any other close does not count, as on the webhook: the issue
 // opens again and the round starts. A done plan without later rounds
 // whose issue a person's close that counts closed is taken the same way
-// (endDonePlan), unless it is under a replan; it reads the issue, and
+// (EndDonePlan), unless it is under a replan; it reads the issue, and
 // once that is closed its timeline and the closer's write access. A
 // closed plan, one under another replan and one whose own group revert
 // runs are left as they are.
@@ -276,7 +276,7 @@ func (r *planning) nextRound(ctx context.Context, parent string) error {
 		if _, pending, err := r.pendingReplan(ctx, t); err != nil || pending {
 			return err
 		}
-		return r.planHolder().endDonePlan(ctx, t, closer)
+		return r.planHolder().EndDonePlan(ctx, t, closer)
 	}
 	cards, err := PlanWaits(ctx, r.store, parent)
 	if err != nil || !roundComplete(p, cards) {
@@ -291,7 +291,7 @@ func (r *planning) nextRound(ctx context.Context, parent string) error {
 		return err
 	}
 	if counts {
-		return r.planHolder().endDonePlan(ctx, t, closer)
+		return r.planHolder().EndDonePlan(ctx, t, closer)
 	}
 	if !pending {
 		wrote, err := r.timeline.AppendUnlessPending(ctx, t.ID, plans.StepReplan,
@@ -306,7 +306,7 @@ func (r *planning) nextRound(ctx context.Context, parent string) error {
 // steer counts, and the bot account only where factoryd recorded the
 // close as its own (IntakeFactoryClosed): a leaked bot login ends no
 // task.
-func closeCounts(ctx context.Context, store interface {
+func CloseCounts(ctx context.Context, store interface {
 	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
 }, bot string, writes func(ctx context.Context, repository, user string) (bool, error), t kernel.Task, closer string) (bool, error) {
 	if closer != bot {
@@ -324,7 +324,7 @@ func closeCounts(ctx context.Context, store interface {
 }
 
 // personClosedIssue reads plan t's issue: closed says it is closed, counts
-// that a close that counts (closeCounts) closed it, as a webhook would
+// that a close that counts (CloseCounts) closed it, as a webhook would
 // have told, closer who.
 func (r *planning) personClosedIssue(ctx context.Context, t kernel.Task, repo kernel.Repo) (counts bool, closer string, closed bool, err error) {
 	if t.IssueNumber == 0 {
@@ -338,7 +338,7 @@ func (r *planning) personClosedIssue(ctx context.Context, t kernel.Task, repo ke
 	case err != nil:
 		return false, "", false, err
 	case closed:
-		counts, err = closeCounts(ctx, r.store, r.forgejo.BotUser, r.Writes, t, closer)
+		counts, err = CloseCounts(ctx, r.store, r.forgejo.BotUser, r.Writes, t, closer)
 		return counts, closer, closed, err
 	}
 	return false, closer, closed, nil
@@ -350,10 +350,10 @@ type planRevisions interface {
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 }
 
-// leavesRounds tells whether plan id's newest revision leaves parts to
+// LeavesRounds tells whether plan id's newest revision leaves parts to
 // later rounds: its outline has parts. A plan without a revision leaves
 // none.
-func leavesRounds(ctx context.Context, store planRevisions, id string) (bool, error) {
+func LeavesRounds(ctx context.Context, store planRevisions, id string) (bool, error) {
 	rev, ok, err := store.PlanRevision(ctx, id, 0)
 	if err != nil || !ok {
 		return false, err
@@ -365,41 +365,41 @@ func leavesRounds(ctx context.Context, store planRevisions, id string) (bool, er
 	return len(p.Outline) > 0, nil
 }
 
-// planHolder is what the hold of a done plan's issue writes with: the
+// PlanHolder is what the hold of a done plan's issue writes with: the
 // store and the timeline of the ask, the forge of its comment, and the
 // cleaning of text posted on the plan's repository.
-type planHolder struct {
-	store     Store
-	forgejo   *forge.Forgejo
-	timeline  *Timeline
-	scrub     *redact.Scrubber
-	untrusted func(kernel.Task, string) string
+type PlanHolder struct {
+	Store     Store
+	Forgejo   *forge.Forgejo
+	Timeline  *Timeline
+	Scrub     *redact.Scrubber
+	Untrusted func(kernel.Task, string) string
 }
 
-// endDonePlan takes a close that counts, closer's, of done plan t's
-// issue: the card ends closed, for why its records say (endClosed), once
+// EndDonePlan takes a close that counts, closer's, of done plan t's
+// issue: the card ends closed, for why its records say (EndClosed), once
 // its plan_closed row stands (a close on the board wrote it) or no promise
 // is open. A plan that still holds production with open
 // promises stays done: it asks on the board what the close check of a
 // closed plan asks (holdPlanAsk), its issue hears that ask once
 // (HeldPlanComment) and opens again, since a close of the issue drops
 // nothing. A comment that failed is tried again with the next close.
-func (h planHolder) endDonePlan(ctx context.Context, t kernel.Task, closer string) error {
-	_, closed, err := h.store.PlanClosed(ctx, t.ID)
+func (h PlanHolder) EndDonePlan(ctx context.Context, t kernel.Task, closer string) error {
+	_, closed, err := h.Store.PlanClosed(ctx, t.ID)
 	if err != nil {
 		return err
 	}
 	if !closed {
-		p, _, err := planOfStore(ctx, h.store, t.ID, "")
+		p, _, err := planOfStore(ctx, h.Store, t.ID, "")
 		if err != nil {
 			return err
 		}
-		open, _, err := planOpen(ctx, h.store, t.ID, p)
+		open, _, err := planOpen(ctx, h.Store, t.ID, p)
 		if err != nil {
 			return err
 		}
 		if len(open) > 0 {
-			waives, _, err := closeOpen(ctx, h.store, t.ID, p)
+			waives, _, err := closeOpen(ctx, h.Store, t.ID, p)
 			if err != nil {
 				return err
 			}
@@ -407,20 +407,20 @@ func (h planHolder) endDonePlan(ctx context.Context, t kernel.Task, closer strin
 			if err != nil {
 				return err
 			}
-			c, _, err := holdPlanAsk(ctx, h.store, h.timeline, h.scrub, func(s string) string { return h.untrusted(t, s) }, t, open, waives)
+			c, _, err := holdPlanAsk(ctx, h.Store, h.Timeline, h.Scrub, func(s string) string { return h.Untrusted(t, s) }, t, open, waives)
 			if err != nil {
 				return err
 			}
-			if err := h.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, t.IssueNumber, h.untrusted(t, HeldPlanComment(c, t))); err != nil {
+			if err := h.Forgejo.CommentOnce(ctx, repo.Owner, repo.Name, t.IssueNumber, h.Untrusted(t, HeldPlanComment(c, t))); err != nil {
 				return err
 			}
-			return h.forgejo.ReopenIssue(ctx, repo.Owner, repo.Name, t.IssueNumber)
+			return h.Forgejo.ReopenIssue(ctx, repo.Owner, repo.Name, t.IssueNumber)
 		}
 	}
-	return endClosed(ctx, h.store, t.ID, []string{"done"}, "", closer, h.forgejo.BotUser)
+	return EndClosed(ctx, h.Store, t.ID, []string{"done"}, "", closer, h.Forgejo.BotUser)
 }
 
 // planHolder is the runner's hold of a done plan's issue.
-func (r *planning) planHolder() planHolder {
-	return planHolder{store: r.store, forgejo: r.forgejo, timeline: r.timeline, scrub: r.Scrub, untrusted: r.untrusted}
+func (r *planning) planHolder() PlanHolder {
+	return PlanHolder{Store: r.store, Forgejo: r.forgejo, Timeline: r.timeline, Scrub: r.Scrub, Untrusted: r.untrusted}
 }

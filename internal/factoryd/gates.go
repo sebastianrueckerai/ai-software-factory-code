@@ -208,7 +208,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	g := gateresults.PolicyGate{Class: c.Class.Name, Outcome: c.Class.Outcome, Paths: c.Paths, Migrations: c.Migrations,
 		Changed: len(paths), Lines: lines, OutsideK8s: outside, LargeLines: v.Document.Risk.LargeLines, PolicyVersion: v.ID, MergeRule: policy.MergeHuman,
 		Files: nfiles, Insertions: insertions, Deletions: deletions}
-	if g.Outcome == policy.OutcomeForbidden && factoryPRSources(t.Source) {
+	if g.Outcome == policy.OutcomeForbidden && FactoryPRSources(t.Source) {
 		g.Outcome, g.Factory = policy.OutcomeRequiresApproval, true
 	}
 	g.Bound = EffectiveLineBound(v.Document, t.Usage)
@@ -1730,7 +1730,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		Verdict: rv.Verdict, TurnedFrom: rv.TurnedFrom, Note: rv.Note}); err != nil {
 		return gateresults.Review{}, err
 	}
-	process, track := processTrack(ctx, r.store, t)
+	process, track := ProcessTrack(ctx, r.store, t)
 	r.countReview(ctx, rv, round, process, track)
 	return rv, nil
 }
@@ -1818,7 +1818,7 @@ func (r *gates) RequestApproval(ctx context.Context, taskID string, in gateresul
 		return err
 	}
 	r.recordGateHead(ctx, t, in.Commit, "approval", in.Gates.Policy)
-	pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+	PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	return nil
 }
 
@@ -1899,7 +1899,7 @@ func (r *gates) Merge(ctx context.Context, taskID string, pr int64, commit, appr
 // instead of returning it.
 func (r *gates) mergeAttempt(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, checkedHead string, met []string, last bool) (gateresults.MergeResult, error) {
 	res, err := r.merge(ctx, t, repo, pr, commit, approver, checkedHead, met)
-	if err != nil && !activityio.IsTerminal(err) && !forgejoTerminal(err) && last {
+	if err != nil && !activityio.IsTerminal(err) && !ForgejoTerminal(err) && last {
 		res = gateresults.MergeResult{Failed: textutil.Truncate(err.Error(), 500)}
 		r.reportMergeFailure(ctx, t, repo, pr, commit, approver, res.Failed)
 		return res, nil
@@ -2072,7 +2072,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 			}
 		}
 		err := r.forgejo.ApprovePullRequest(ctx, access.Gate, repo.Owner, repo.Name, pr, commit, body)
-		if forgejoTerminal(err) {
+		if ForgejoTerminal(err) {
 			return r.refuseMerge(ctx, t, repo, pr, commit, approver, "the merge gate's approval as "+GateUser+" failed: "+err.Error()), nil
 		}
 		if err != nil {
@@ -2119,7 +2119,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 				// or conflicts is a conflict for the agent
 				sync, uerr := r.SyncWithMain(ctx, t.ID, pr, st.HeadSHA)
 				switch {
-				case forgejoTerminal(uerr):
+				case ForgejoTerminal(uerr):
 					return r.refuseMerge(ctx, t, repo, pr, commit, approver, "merging main into the branch was refused: "+uerr.Error()), nil
 				case uerr != nil:
 					return gateresults.MergeResult{}, uerr
@@ -2314,7 +2314,7 @@ func (r *gates) ChangeSet(ctx context.Context, taskID, commit string) (string, e
 		return "", err
 	}
 	set, err := r.changeSet(ctx, t, repo, commit)
-	if forgejoTerminal(err) || activityio.IsTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
+	if ForgejoTerminal(err) || activityio.IsTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
 		errors.Is(err, forge.ErrNoMergeBase) || errors.Is(err, errNoObject) {
 		log.Printf("task %s: the change set at %s cannot be read: %s", taskID, commit, r.Scrub.String(err.Error()))
 		return "", nil
@@ -2429,7 +2429,7 @@ func (r *gates) awaitApprovalAgain(ctx context.Context, t kernel.Task) {
 		log.Printf("task %s: back to the approval gate: %v", t.ID, err)
 		return
 	}
-	pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+	PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 }
 
 // comment posts on the pull request; a failure is logged, the comment is

@@ -210,10 +210,10 @@ func (r *flow) leaveQueue(ctx context.Context, taskID, why string) (bool, error)
 	return true, nil
 }
 
-// signalQueueHeads wakes every queue head still waiting for its turn (a
+// SignalQueueHeads wakes every queue head still waiting for its turn (a
 // lost queue_turn); a head at its turn is not signalled, so its history
 // takes no signal a minute through a long approval wait.
-func signalQueueHeads(ctx context.Context, store interface {
+func SignalQueueHeads(ctx context.Context, store interface {
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 }, wf Workflows) {
 	heads, err := store.WaitingQueueHeads(ctx)

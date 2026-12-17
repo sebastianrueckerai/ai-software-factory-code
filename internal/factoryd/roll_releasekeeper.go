@@ -150,7 +150,7 @@ func (k *ReleaseKeeper) keep(ctx context.Context, row Release, groups []gateresu
 		if err := k.withdrawAsk(ctx, repository, gone); err != nil {
 			return err
 		}
-		if err := k.closeAsk(ctx, repository, gone); forgejoTerminal(err) {
+		if err := k.closeAsk(ctx, repository, gone); ForgejoTerminal(err) {
 			log.Printf("release keeper: %s: Forgejo refused the ask's close for good: %v; the hold ends without it", repository, err)
 		} else if err != nil {
 			return err
@@ -243,7 +243,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []gateresu
 		_, err = EscalateToHumanWith(ctx, k.Store, k.Forgejo, repo, q, "the production hold", kernel.Task{Source: kernel.SourceProductionHeld},
 			HoldFacts(plans, since))
 	}
-	if forgejoTerminal(err) {
+	if ForgejoTerminal(err) {
 		log.Printf("release keeper: %s: Forgejo refused the standing ask's note for good: %v; the next ask comes after %s", repository, err, hours(HoldAskAfter))
 		return nil
 	}
@@ -609,7 +609,7 @@ func (k *ReleaseKeeper) closeAsk(ctx context.Context, repository, comment string
 		return err
 	}
 	err = CloseIssueAsFactory(ctx, k.Store, k.Forgejo, card, comment)
-	if !forgejoTerminal(err) {
+	if !ForgejoTerminal(err) {
 		return err
 	}
 	if end := k.Store.EndClosed(ctx, card.ID, []string{card.Status}, cases.CloseBodyReason(comment)); end != nil {

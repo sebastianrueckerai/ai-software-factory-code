@@ -572,10 +572,10 @@ type eventRecorder interface {
 	Record(ctx context.Context, e kernel.Event) (int64, error)
 }
 
-// clause is sentence as a reason runs on after "because": its first letter
+// Clause is sentence as a reason runs on after "because": its first letter
 // in lower case, unless an initialism such as "CI" starts it, and no full
 // stop at its end.
-func clause(sentence string) string {
+func Clause(sentence string) string {
 	sentence = strings.TrimSuffix(strings.TrimSpace(sentence), ".")
 	if sentence == "" {
 		return ""
@@ -848,12 +848,12 @@ type closeRecords interface {
 	EndClosed(ctx context.Context, id string, from []string, reason string) error
 }
 
-// endClosed ends card id closed from one of from for reason, the reason of
+// EndClosed ends card id closed from one of from for reason, the reason of
 // the path that ends it. A reason that says no more than that the card's
 // issue closed, or none, gives way to the card's records (closedWhy), closer
 // the close's author where the path knows one, bot the factory's account;
 // with no record it stands, "issue closed" for none.
-func endClosed(ctx context.Context, store closeRecords, id string, from []string, reason, closer, bot string) error {
+func EndClosed(ctx context.Context, store closeRecords, id string, from []string, reason, closer, bot string) error {
 	if reason == "" || strings.HasPrefix(reason, alerts.ReasonIssueClosed) {
 		why, err := closedWhy(ctx, store, id, closer, bot)
 		if err != nil {
@@ -1218,9 +1218,9 @@ type TaskReader interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 }
 
-// processTrack are the process and track a task's metrics carry, none
+// ProcessTrack are the process and track a task's metrics carry, none
 // where its row holds none: a report task carries its parent's.
-func processTrack(ctx context.Context, store TaskReader, t kernel.Task) (process, track string) {
+func ProcessTrack(ctx context.Context, store TaskReader, t kernel.Task) (process, track string) {
 	if kernel.IsReport(t) {
 		parent, ok, err := store.Task(ctx, t.Parent)
 		if err != nil {
@@ -1246,7 +1246,7 @@ func CountOutcome(ctx context.Context, m *telemetry.Metrics, store interface {
 		return
 	}
 	project, mergeRule := projectLabels(ctx, store, t.Repository)
-	process, track := processTrack(ctx, store, t)
+	process, track := ProcessTrack(ctx, store, t)
 	alias := cmp.Or(t.ModelAlias, "none")
 	m.TaskOutcome.Add(ctx, 1, metric.WithAttributes(attribute.String("project", project),
 		attribute.String("state", final), attribute.String("model_alias", alias),

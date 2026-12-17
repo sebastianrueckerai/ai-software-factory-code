@@ -123,7 +123,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 			return plans.DepState{}, activityio.TerminalError("task %s is %s, cannot wait on its dependencies: %v", taskID, t.Status, err)
 		}
 		// the wait holds no work slot: the next queued card takes it
-		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	}
 	// the gate last: a retry after the status moved finishes the entry
 	if t.Gate == gateresults.GateDependencies {
@@ -370,7 +370,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if planned {
 		dirs = pc.Directories
 	}
-	if workflowOnly(dirs) {
+	if WorkflowOnly(dirs) {
 		return 0, ErrNoGo(fmt.Sprintf("Card #%d changes only files under a workflow directory (%s), and the factory's push refuses changes to workflow files: make the change yourself and press Done.",
 			t.IssueNumber, strings.Join(dirs, ", ")))
 	}

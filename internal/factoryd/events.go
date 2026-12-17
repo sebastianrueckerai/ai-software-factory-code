@@ -102,7 +102,7 @@ func (tl *Timeline) WithdrawAsk(ctx context.Context, t kernel.Task, sentence str
 	if c.ID == 0 {
 		return nil
 	}
-	return tl.WriteRow(ctx, t.ID, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, cases.WithdrawnRow(c, clause(cases.CloseBodyReason(sentence)), said))
+	return tl.WriteRow(ctx, t.ID, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, cases.WithdrawnRow(c, Clause(cases.CloseBodyReason(sentence)), said))
 }
 
 // RecordProjectRow writes e as a project's own events row, which no task

@@ -1178,7 +1178,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 			continue
 		}
 		if card, merged, why = judgeDelta(p, deltaKey(t.ID, revision, dues), answer, shape, v.Document.Limits, ProjectPins(v, t.Repository)); why == "" {
-			refs, err := r.botRefs(ctx, v.Tree, t)
+			refs, err := r.BotRefs(ctx, v.Tree, t)
 			if err != nil {
 				r.refuseDelta(ctx, t, repo, dues, err.Error())
 				return
@@ -1999,7 +1999,7 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 	}
 	if err != nil {
 		log.Printf("plan %s: the criteria gate's head: %s", id, r.Scrub.String(err.Error()))
-		if forgejoTerminal(err) {
+		if ForgejoTerminal(err) {
 			r.recordTry(rctx, *try, gateCut, "", "")
 		}
 		return
@@ -2235,7 +2235,7 @@ func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.
 func (r *gates) closePlanIssue(ctx context.Context, t kernel.Task, repo kernel.Repo, comment string) bool {
 	closed, err := r.forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	switch {
-	case forgejoTerminal(err):
+	case ForgejoTerminal(err):
 		log.Printf("plan %s: issue #%d: %v: the plan closes without it", t.ID, t.IssueNumber, err)
 		return true
 	case err != nil:

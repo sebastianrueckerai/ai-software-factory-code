@@ -318,10 +318,10 @@ func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.
 	return "", nil
 }
 
-// pullQueued starts repository's queued cards in filing order, the oldest
+// PullQueued starts repository's queued cards in filing order, the oldest
 // first: each start goes through the bound, so the pull stops at the
 // project's work_in_progress of the moment.
-func pullQueued(ctx context.Context, store Store, wf Workflows, repository string) {
+func PullQueued(ctx context.Context, store Store, wf Workflows, repository string) {
 	if wf == nil {
 		return
 	}

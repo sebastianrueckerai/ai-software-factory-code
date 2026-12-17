@@ -338,7 +338,7 @@ func ReproCommand(body string) string {
 // Its why names the issue, unless a face could then not show it.
 func ReproQuestion(title, poster, reason string) cases.HumanQuestion {
 	why := fmt.Sprintf("The reproduction command %s wrote for \u201c%s\u201d breaks the sandbox rule, so no agent works on the issue", poster, textutil.OneLine(title))
-	if whyOf(why) == "" {
+	if WhyOf(why) == "" {
 		why = "The reproduction command " + poster + " wrote breaks the sandbox rule, so no agent works on the issue"
 	}
 	return cases.HumanQuestion{
@@ -547,7 +547,7 @@ func (in *Intake) ResyncIssues(ctx context.Context) error {
 // next pass, 50 a pass. A record
 // whose task is gone or has no splittable repository, or whose issue is
 // closed already, is confirmed without a write. A refusal from Forgejo
-// (forgejoTerminal) settles the record; any other error joins and the
+// (ForgejoTerminal) settles the record; any other error joins and the
 // record waits for the next pass. A freeze card's close is not listed:
 // its watcher finishes it in its own pass (freeze.FreezeCard.closeOwed).
 func (in *Intake) HealFactoryCloses(ctx context.Context) error {
@@ -557,7 +557,7 @@ func (in *Intake) HealFactoryCloses(ctx context.Context) error {
 	}
 	var errs []error
 	for _, row := range rows {
-		heal := func() error { return HealFactoryClose(ctx, in.Store, in.Forgejo, row, forgejoTerminal) }
+		heal := func() error { return HealFactoryClose(ctx, in.Store, in.Forgejo, row, ForgejoTerminal) }
 		if row.CommentID == 0 {
 			heal = func() error { return in.healIssuelessClose(ctx, row) }
 		}
@@ -787,7 +787,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		// under GateReproduction, the poster fixes the issue
 		ask, track = ReproQuestion(issue.Title, poster, reason), LabelHuman
 	}
-	if track != LabelHuman && workflowOnly(fields.Directories) {
+	if track != LabelHuman && WorkflowOnly(fields.Directories) {
 		ask, track = WorkflowQuestion(issue.Title), LabelHuman
 	}
 	if track == LabelHuman {
@@ -814,7 +814,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		if err != nil {
 			return err
 		}
-		if task.BriefUnchecked, err = brief.Pass(b, brief.HumanIssue, &botRefs{ctx: ctx, f: in.Forgejo, repo: parts, docs: docs}, brief.Tries); err != nil {
+		if task.BriefUnchecked, err = brief.Pass(b, brief.HumanIssue, NewBotRefs(ctx, in.Forgejo, parts, docs), brief.Tries); err != nil {
 			return err
 		}
 		task.Why = b.Why
@@ -920,13 +920,13 @@ func (in *Intake) handleIssueClosed(ctx context.Context, p issuesPayload) error 
 // whether a merge closed it), a human-lane task ends as its answer recorded
 // (humanEndOf), done for a close no answer made, a failed
 // card ends closed, and so does a done plan (DonePlan) once its
-// production hold is gone (endDonePlan). A merged card is left as it is:
+// production hold is gone (EndDonePlan). A merged card is left as it is:
 // its own merge closes its issue (Closes #N), a close no webhook tells from a
 // human's, and its workflow ended at the merge; the chain ends it, or
 // the console's Close (CloseCard). Only a close that counts acts
-// (closeCounts).
+// (CloseCounts).
 func (in *Intake) issueClosed(ctx context.Context, t kernel.Task, closer string) (counted bool, err error) {
-	if counts, err := closeCounts(ctx, in.Store, in.BotUser, in.trusted, t, closer); err != nil || !counts {
+	if counts, err := CloseCounts(ctx, in.Store, in.BotUser, in.trusted, t, closer); err != nil || !counts {
 		return false, err
 	}
 	return true, in.endByClose(ctx, t, closer)
@@ -950,16 +950,16 @@ func (in *Intake) endByClose(ctx context.Context, t kernel.Task, closer string) 
 	}
 	if DonePlan(t) {
 		// factoryd's own close of a finished plan leaves it done
-		if later, err := leavesRounds(ctx, in.Store, t.ID); closer == in.BotUser && (err != nil || !later) {
+		if later, err := LeavesRounds(ctx, in.Store, t.ID); closer == in.BotUser && (err != nil || !later) {
 			return err
 		}
-		return planHolder{store: in.Store, forgejo: in.Forgejo, timeline: in.Timeline, scrub: in.Scrub, untrusted: func(t kernel.Task, s string) string {
+		return PlanHolder{Store: in.Store, Forgejo: in.Forgejo, Timeline: in.Timeline, Scrub: in.Scrub, Untrusted: func(t kernel.Task, s string) string {
 			var tree policy.Tree
 			if in.Policy != nil {
 				tree = in.Policy()
 			}
 			return sanitize.Outbound(s, OutboundHosts(tree, in.Forgejo.PublicURL, t.Repository))
-		}}.endDonePlan(ctx, t, closer)
+		}}.EndDonePlan(ctx, t, closer)
 	}
 	_, err := in.decide(ctx, t.ID, "issue_closed", closer, t.IssueNumber)
 	return err
@@ -972,7 +972,7 @@ func (in *Intake) endByClose(ctx context.Context, t kernel.Task, closer string) 
 // each pass makes no Writers call for it, and a close after a reopen is
 // another record.
 func (in *Intake) healClosed(ctx context.Context, t kernel.Task, closer string, at time.Time, known []kernel.IntakeEvent) error {
-	if untrustedCloseRecorded(known, at) {
+	if UntrustedCloseRecorded(known, at) {
 		return nil
 	}
 	counted, err := in.issueClosed(ctx, t, closer)
@@ -1008,7 +1008,7 @@ func (in *Intake) CloseCard(ctx context.Context, id, by string) error {
 	return in.Workflows.Signal(ctx, id, stepnames.SignalIssueClosed, activityio.TaskSignal{Author: by})
 }
 
-// closeCounts tells whether closer's close of card t's issue counts, for
+// CloseCounts tells whether closer's close of card t's issue counts, for
 // the webhook and the round check alike. An issue's author can close it
 // without any repository access, so only a user whom writes trusts to
 
@@ -1016,7 +1016,7 @@ func (in *Intake) CloseCard(ctx context.Context, id, by string) error {
 // of the console's close of the card (IntakeCloseAnswer), and answers the
 // row's id.
 func (in *Intake) RecordCloseAnswer(ctx context.Context, id, by, note string) (int64, error) {
-	return recordCloseAnswer(ctx, in.Store, id, by, note)
+	return RecordCloseAnswer(ctx, in.Store, id, by, note)
 }
 
 // DropCloseAnswer deletes close answer row id, whose close failed.
@@ -1026,9 +1026,9 @@ func (in *Intake) DropCloseAnswer(ctx context.Context, id int64) error {
 
 // closeFailed ends failed card id closed in the store for reason, or with
 // none for why its records say closer's close of its issue ended it
-// (endClosed).
+// (EndClosed).
 func (in *Intake) closeFailed(ctx context.Context, id, reason, closer string) error {
-	return endClosed(ctx, in.Store, id, []string{"failed"}, reason, closer, in.BotUser)
+	return EndClosed(ctx, in.Store, id, []string{"failed"}, reason, closer, in.BotUser)
 }
 
 // decide records a decision — issue number closed, pull request number
@@ -1049,7 +1049,7 @@ func (in *Intake) decide(ctx context.Context, taskID, kind, author string, numbe
 // (endPRCard). settle, when set, is the events row that
 // settles the card's ask, written once, by the end that moved the card. A
 // card another end moved first is left as it is. A card that ends closed
-// stores why (endClosed). A SigNoz alert's gets its verdict from the
+// stores why (EndClosed). A SigNoz alert's gets its verdict from the
 // close: noise when the issue carries LabelNoise, else real.
 func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why, closer string, settle *kernel.Event) error {
 	if !slices.Contains(cases.HumanCardWaits, t.Status) {
@@ -1076,7 +1076,7 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 	}
 	var err error
 	if final == "closed" {
-		err = endClosed(ctx, in.Store, t.ID, cases.HumanCardWaits, why, closer, in.BotUser)
+		err = EndClosed(ctx, in.Store, t.ID, cases.HumanCardWaits, why, closer, in.BotUser)
 	} else {
 		err = in.Store.TransitionTask(ctx, t.ID, cases.HumanCardWaits, final)
 	}
@@ -1090,7 +1090,7 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 	}
 	CountHumanEnd(ctx, in.Metrics, in.Store, t, final)
 	forge.MirrorTaskState(ctx, in.Forgejo, t, final)
-	taskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, final, why)
+	TaskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, final, why)
 	return nil
 }
 
@@ -1304,7 +1304,7 @@ func (in *Intake) taskOfHead(ctx context.Context, repo, headRepo, ref string, pr
 		return "", false, fmt.Errorf("the cards of pull request %d: %w", pr, err)
 	}
 	for _, t := range cards {
-		if factoryPRSources(t.Source) && !kernel.Final(t.Status) {
+		if FactoryPRSources(t.Source) && !kernel.Final(t.Status) {
 			return t.ID, true, nil
 		}
 	}
@@ -1464,7 +1464,7 @@ func (in *Intake) intervened(ctx context.Context, t kernel.Task, author, kind st
 	if author == kernel.ChatUser {
 		return
 	}
-	process, track := processTrack(ctx, in.Store, t)
+	process, track := ProcessTrack(ctx, in.Store, t)
 	in.Metrics.Intervened(ctx, kind, process, track)
 }
 
@@ -1866,7 +1866,7 @@ func humanEndOf(ctx context.Context, store Store, t kernel.Task) (string, error)
 			newest = c
 		}
 	}
-	if newest.Facts[endsFact] == "closed" {
+	if newest.Facts[EndsFact] == "closed" {
 		return "closed", nil
 	}
 	return "done", nil

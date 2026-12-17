@@ -449,7 +449,7 @@ func (in *AlertIntake) flux(ctx context.Context, name string, e kernel.Environme
 	if err != nil {
 		return err
 	}
-	start, open := firingSince(row)
+	start, open := FiringSince(row)
 	a := SigNozAlert{Status: "firing", StartsAt: start, Fingerprint: fp,
 		Labels: map[string]string{"alertname": fluxAlert, "namespace": e.Namespace, "path": e.Path, "kustomization": name},
 		Annotations: map[string]string{"value": s.Message, "applied": s.Applied,
@@ -523,7 +523,7 @@ func (in *AlertIntake) SweepSigNoz(ctx context.Context, now time.Time) error {
 	for _, row := range rows {
 		f, listed := active[row.Fingerprint]
 		var a SigNozAlert
-		switch _, firing := firingSince(row); {
+		switch _, firing := FiringSince(row); {
 		case !firing || fromFlux(row.Fingerprint) || fromSpawner(row.Fingerprint):
 			continue
 		case !listed:
@@ -578,7 +578,7 @@ func (in *AlertIntake) CloseCleared(ctx context.Context) error {
 	var errs []error
 	for _, row := range rows {
 		at, _ := row.Detail["resolved_at"].(string)
-		if _, firing := firingSince(row); row.Verdict != "" || at == "" || firing || row.Detail["touched"] == true || row.Detail["event"] == true {
+		if _, firing := FiringSince(row); row.Verdict != "" || at == "" || firing || row.Detail["touched"] == true || row.Detail["event"] == true {
 			continue
 		}
 		if err := in.closeCleared(ctx, row, at); err != nil {
@@ -655,7 +655,7 @@ func (in *AlertIntake) endCard(ctx context.Context, row alerts.Alert, t kernel.T
 	}
 	CountOutcome(ctx, in.Metrics, in.Store, t, "closed")
 	forge.MirrorTaskState(ctx, in.Forgejo, t, "closed")
-	taskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, "closed", reason)
+	TaskEnded(ctx, in.Timeline, in.Store, in.Forgejo, in.Workflows, t, "closed", reason)
 	return CloseIssueAsFactory(ctx, in.Store, in.Forgejo, t, note)
 }
 
@@ -763,7 +763,7 @@ func (in *AlertIntake) closeWhenGone(ctx context.Context, row alerts.Alert, gone
 	if err != nil || why == "" {
 		return err
 	}
-	return in.closeQuiet(ctx, row, t, why, nil, clause(why), why+" The card closes.")
+	return in.closeQuiet(ctx, row, t, why, nil, Clause(why), why+" The card closes.")
 }
 
 func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, jobsOf func(string) ([]kube.JobState, error)) error {
@@ -884,7 +884,7 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 		}
 	}
 	for _, row := range rows {
-		if _, firing := firingSince(row); !firing || !strings.HasPrefix(row.Fingerprint, rolloutPrefix) || stuck[row.Fingerprint] {
+		if _, firing := FiringSince(row); !firing || !strings.HasPrefix(row.Fingerprint, rolloutPrefix) || stuck[row.Fingerprint] {
 			continue
 		}
 		ns, _ := row.Detail["namespace"].(string)
@@ -915,14 +915,14 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []RunnerHold, start
 	}
 	firing := map[string]alerts.Alert{}
 	for _, row := range rows {
-		if _, ok := firingSince(row); ok && fromSpawner(row.Fingerprint) {
+		if _, ok := FiringSince(row); ok && fromSpawner(row.Fingerprint) {
 			firing[row.Fingerprint] = row
 		}
 	}
 	var errs []error
 	for _, h := range holds {
 		fp := runnerPrefix + h.Key
-		start, ok := firingSince(firing[fp])
+		start, ok := FiringSince(firing[fp])
 		if !ok {
 			start = h.At
 		}
@@ -1168,7 +1168,7 @@ func (in *AlertIntake) hostsFor(p kernel.Project) []string {
 // project is the project owning namespace ns: its factory/project label,
 // read once, naming an active project that lists ns.
 func (in *AlertIntake) project(ctx context.Context, ns string) (kernel.Project, bool, error) {
-	if !dnsLabel.MatchString(ns) {
+	if !DnsLabel.MatchString(ns) {
 		return kernel.Project{}, false, nil
 	}
 	name, ok := in.projectOf[ns]
@@ -1386,7 +1386,7 @@ func safeLink(u string) bool {
 // ask's moments are q's and the card's own, which that text names.
 func Refaced(t kernel.Task, q cases.HumanQuestion) (kernel.Task, map[string]any) {
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	t.Objective, t.Why = alerts.IssueObjective(askTitle(q), body), q.Why
+	t.Objective, t.Why = alerts.IssueObjective(AskTitle(q), body), q.Why
 	said := slices.Clone(q.Moments)
 	for _, m := range t.Moments {
 		said.Say(m.At, m.Layout)
@@ -1418,7 +1418,7 @@ func AlertQuestion(a SigNozAlert, project, ns, why, body string) cases.HumanQues
 	if a.Labels[eventLabel] == "true" {
 		const event = "The alert is an event, not a state: SigNoz's resolve only means the rule's window moved on, so this card "
 		info := event + "stays open until a human closes it."
-		if object := a.Labels["k8s.object.name"]; dnsLabel.MatchString(object) {
+		if object := a.Labels["k8s.object.name"]; DnsLabel.MatchString(object) {
 			switch name {
 			case jobFailedAlert:
 				if cron := cronJobOf(object); cron != "" {
