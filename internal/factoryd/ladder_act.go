@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"encoding/json"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -1097,27 +1099,6 @@ func humanEnd(action string) string {
 	return "done"
 }
 
-// humanEndOf is how the close of human card t's issue ends it: as its
-// newest ask's answer recorded (humanEnd), done for a close no answer made,
-// such as a human's close in the forge, which the cards' texts ask for once
-// the work is done.
-func humanEndOf(ctx context.Context, store Store, t kernel.Task) (string, error) {
-	ofTask, err := store.CasesOf(ctx, t.ID)
-	if err != nil {
-		return "", err
-	}
-	var newest cases.Case
-	for _, c := range ofTask {
-		if cases.AnsweredOnCard(c.Kind) && c.ID > newest.ID {
-			newest = c
-		}
-	}
-	if newest.Facts[endsFact] == "closed" {
-		return "closed", nil
-	}
-	return "done", nil
-}
-
 // heldEnds are the choices that end a human card on no work of their own:
 // they hold only once the card's condition is gone.
 var heldEnds = []string{AnswerClose, cases.AnswerCheckAgain, AnswerHoldWait, cases.AnswerDismiss}
@@ -1688,4 +1669,46 @@ func CardLink(project, id string, issue int64) string {
 // with its task id (AgentName).
 func ForAgent(why string, t kernel.Task) string {
 	return strings.Replace(why, cases.ShownName(t), AgentName(t), 1)
+}
+
+// AnswersByOffers reports whether the face of case c stores table offers:
+// not a human card's, whose question's choices answer it, and not a merge's
+// or a plan's criteria, whose approval card is their face, nor a monitor's
+// flag.
+func AnswersByOffers(c cases.Case) bool {
+	k := c.Kind
+	return !cases.ChoiceKind(k) && k != casekinds.CaseMergeApproval && k != casekinds.CasePlanCriteria && k != casekinds.CaseMonitorFlag &&
+		k != casekinds.CasePlanQuestion && k != casekinds.CasePlanConfirmation
+}
+
+// LiveDependents counts the cards of deps that have not ended.
+func LiveDependents(deps []plans.Dependency) int {
+	n := 0
+	for _, d := range deps {
+		if !kernel.Final(d.Status) {
+			n++
+		}
+	}
+	return n
+}
+
+// OffMainReplanRefusal is the rule for a replan that takes the plan's merged
+// work off main: only the human takes it, at every level, as a confirmation
+// of a revision that takes work off main is only the human's. "" for rung 3.
+func OffMainReplanRefusal(rung int) string {
+	return offMainRefusal(rung, "A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner.")
+}
+
+// RevisionTakesOffMain says revision n of plan taskID names merged cards to
+// take off main. A revision that cannot be read counts as one that does.
+func RevisionTakesOffMain(ctx context.Context, s planRevisions, taskID string, n int) (bool, error) {
+	rev, ok, err := s.PlanRevision(ctx, taskID, n)
+	if err != nil || !ok {
+		return true, err
+	}
+	var p plans.Plan
+	if err := json.Unmarshal(rev.Plan, &p); err != nil {
+		return true, fmt.Errorf("revision %d of %s: %w", n, taskID, err)
+	}
+	return len(p.TakeOffMain) > 0, nil
 }

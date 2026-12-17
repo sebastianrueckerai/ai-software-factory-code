@@ -437,3 +437,7 @@ func (r *proofs) runTests(ctx context.Context, id string) {
 		return nil
 	})
 }
+
+// CriteriaGatePassBound is the criteria gate pass's bound: one run and a
+// minute.
+const CriteriaGatePassBound = criteriaGateBound + time.Minute

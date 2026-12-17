@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"regexp"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -191,3 +193,9 @@ func (a NameAnswer) Faults(input any) []string {
 type LivenessAnswer struct {
 	OK bool `json:"ok" desc:"true"`
 }
+
+// holdoutID admits a hold-out id: the criterion charset.
+var holdoutID = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
+
+// maxJudgmentText bounds a judgment's reason and recommendation.
+const maxJudgmentText = 400

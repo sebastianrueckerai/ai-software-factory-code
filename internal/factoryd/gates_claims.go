@@ -506,3 +506,10 @@ func (r *gates) testSettler(ctx context.Context, t kernel.Task, repo kernel.Repo
 		return claimRun{Commit: ran, Exit: rep.Exit, Output: r.Scrub.String(rep.Output)}, nil
 	}, done
 }
+
+// gitCapped is a git call on a repository a sandbox wrote to — a task
+// branch, a pull request head — under the address-space cap and with its
+// output capped.
+func gitCapped(ctx context.Context, dir, login string, args ...string) (string, error) {
+	return forge.GitRun(ctx, dir, login, nil, forge.GitLimits{MaxOut: wipGitOutput, AddressSpace: wipGitMemory}, args...)
+}

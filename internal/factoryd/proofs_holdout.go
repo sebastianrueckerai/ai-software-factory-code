@@ -2,9 +2,7 @@ package factoryd
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -31,19 +29,6 @@ import (
 // or one that did not run. It opens at the gate without a blind try.
 const ProofFlagUnrunnable = "unrunnable"
 
-// The answer tool's decisions on one extra promise.
-const (
-	DecisionKeep = "keep"
-	DecisionDrop = "drop"
-)
-
-// ErrHoldoutsOpen refuses a confirmation answer while its round's
-// proposals wait for the human's okay or drop.
-var ErrHoldoutsOpen = errors.New("the round's hold-outs wait for your okay or drop")
-
-// holdoutID admits a hold-out id: the criterion charset.
-var holdoutID = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
-
 // MaxHoldouts bounds one round's hold-outs.
 const MaxHoldouts = 5
 
@@ -53,20 +38,6 @@ func pullRef(pr int64) string { return fmt.Sprintf("refs/pull/%d/head", pr) }
 // holdoutEntry is a hold-out's id in the runner's list: a criterion id
 // (answers.Criterion's pattern) admits no hyphen, so it never meets one.
 func holdoutEntry(idx int) string { return fmt.Sprintf("holdout-%d", idx) }
-
-// holdoutDryVerdict judges one hold-out's outcome: red is a hold-out's
-// shape (the test runs and fails), green already passes (a guard to
-// keep), unrunnable is anything else (no such test, a build that fails, a
-// skip, no report).
-func holdoutDryVerdict(o proofOutcome) string {
-	switch o.Outcome {
-	case gateresults.ProofFailed:
-		return "red"
-	case gateresults.ProofPassed:
-		return "green"
-	}
-	return "unrunnable"
-}
 
 // holdoutProposal is the review model's proposal of one hold-out, as its
 // JSON call answers. From, the past failure a proposal may cite, is

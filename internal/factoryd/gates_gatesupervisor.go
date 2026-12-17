@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"bytes"
+
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -460,4 +462,41 @@ func checkGateDecision(a GateDecisionAnswer, allowed []sessionfacts.SupervisorAc
 			Recommendation: cmp.Or(d.Recommendation, "decide whether the activity may run on")}
 	}
 	return d
+}
+
+// GateStopAnswers are the answers the face of a gate supervisor's stop of
+// activity can hold, with a refused review and without: the values of the
+// answer its decision recommends.
+func GateStopAnswers(activity string) []string {
+	var out []string
+	for _, key := range slices.Concat(gateFaceAnswers(activity, false), gateFaceAnswers(activity, true)) {
+		out = activityio.AppendNew(out, key)
+	}
+	return out
+}
+
+// jsonlTail is JSONL b's last lines as one JSON array of at most n bytes,
+// so a model reads them as JSON, not escaped into a string: each line
+// whole and as keep makes it, nil leaving it out; a line that is no JSON
+// value is left out.
+func jsonlTail(b []byte, n int, keep func(line []byte) []byte) json.RawMessage {
+	var lines [][]byte
+	size := len("[")
+	for end := len(b); end > 0; {
+		start := bytes.LastIndexByte(b[:end-1], '\n') + 1
+		line := bytes.TrimSpace(b[start:end])
+		end = start
+		if !json.Valid(line) {
+			continue
+		}
+		if line = keep(line); line == nil {
+			continue
+		}
+		if size += len(line) + len(","); size > n {
+			break
+		}
+		lines = append(lines, line)
+	}
+	slices.Reverse(lines)
+	return json.RawMessage("[" + string(bytes.Join(lines, []byte(","))) + "]")
 }

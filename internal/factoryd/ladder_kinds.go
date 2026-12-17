@@ -5,7 +5,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // CardSources are every source a card can have: how a human, a model or
@@ -20,18 +19,6 @@ func CardSources() []string {
 		kernel.SourceChat, kernel.SourceChatBudget, kernel.SourceMonthCap, kernel.SourceFreezeCard, kernel.SourceConfig, kernel.SourceProductionHeld, kernel.SourcePlatformDeaths, kernel.SourceProviderOutage,
 		kernel.SourceAnswerRepair,
 	}
-}
-
-// HumanActions are the actions of Actions a human may pick, in the
-// table's order.
-func HumanActions() []string {
-	var out []string
-	for _, a := range cases.Actions {
-		if a.Rungs[3] {
-			out = append(out, a.Name)
-		}
-	}
-	return out
 }
 
 // ApprovalKinds are every kind of approval request.

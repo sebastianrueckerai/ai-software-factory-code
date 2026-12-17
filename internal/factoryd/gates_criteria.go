@@ -456,21 +456,6 @@ func criterionLine(r criterionRun, res gateResult) string {
 	return r.label() + ": " + s
 }
 
-// GateEvidence is the evidence of criterion id's row in its parts, as
-// gateRows and criterionLine write it: its state, blind or open ("" for
-// none), and its line without the state and the "criterion <id>: " it
-// leads with. A row of another writer is its line whole.
-func GateEvidence(id, evidence string) (state, line string) {
-	line = evidence
-	for _, s := range []string{proofBlind, proofOpen} {
-		if rest, ok := strings.CutPrefix(line, s+": "); ok {
-			state, line = s, rest
-			break
-		}
-	}
-	return state, strings.TrimPrefix(line, "criterion "+id+": ")
-}
-
 // gateRows are the gate's verdict rows, one per criterion of kind test
 // and invariant: met for one that passed, unmet for any other, its line
 // the evidence, after its state when it has one.
@@ -506,16 +491,6 @@ func (r *gates) openedProofs(ctx context.Context, t kernel.Task, p plans.Plan) (
 	}
 	rows, err := r.store.PlanProofs(ctx, t.Parent)
 	return slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return pp.State != gateresults.ProofOpened }), err
-}
-
-// codeLines is the lines of code as a diff counts them: a last line
-// without its newline counts too.
-func codeLines(code string) int {
-	n := strings.Count(code, "\n")
-	if code != "" && !strings.HasSuffix(code, "\n") {
-		n++
-	}
-	return n
 }
 
 // proofAtHead reads path at commit: present false when the path holds no
@@ -818,4 +793,18 @@ func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateres
 func criteriaComment(commit string, met, of int, lines []string) string {
 	return fmt.Sprintf("The criteria gate on %s: %d of %d criteria met. A human settles the human criteria at the approval.\n\n%s",
 		commit, met, of, gateresults.Fenced(strings.Join(lines, "\n")))
+}
+
+// holdoutDryVerdict judges one hold-out's outcome: red is a hold-out's
+// shape (the test runs and fails), green already passes (a guard to
+// keep), unrunnable is anything else (no such test, a build that fails, a
+// skip, no report).
+func holdoutDryVerdict(o proofOutcome) string {
+	switch o.Outcome {
+	case gateresults.ProofFailed:
+		return "red"
+	case gateresults.ProofPassed:
+		return "green"
+	}
+	return "unrunnable"
 }

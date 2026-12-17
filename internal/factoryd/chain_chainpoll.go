@@ -1560,3 +1560,56 @@ func (p *ChainPoller) RegisterPollAge(meter metric.Meter) error {
 		}))
 	return err
 }
+
+// StallQuestion is the stall card's question: what of repository's head
+// at sha has been pending since when, the cards the stall holds, and the
+// three answers.
+func StallQuestion(repository, sha string, since time.Time, pending []string, cards []int64) cases.HumanQuestion {
+	held := "No merged card waits on the chain."
+	if len(cards) > 0 {
+		held = "The stall holds " + IssueRefs(cards) + ": merged, they wait for a green chain to cover them."
+	}
+	b := cases.SourceBriefs[kernel.SourceChainStall](cases.BriefFacts{Name: repository})
+	var said kernel.Moments
+	pendingSince := fmt.Sprintf("The chain of %s has been pending at commit %s since %s, past the stall bound. It waits on %s.",
+		repository, textutil.ShortSHA(sha), said.Say(since, kernel.LayoutStamp), textutil.AndList(pending))
+	happened := fmt.Sprintf("The chain at commit %s has been pending since %s, waiting on %s.", textutil.ShortSHA(sha), said.Say(since, kernel.LayoutWords), textutil.Plural(len(pending), "check", "checks"))
+	return cases.HumanQuestion{
+		Ask: b.Title,
+		Why: b.Why,
+		Info: pendingSince +
+			"\n\n" + held + "\n\n“" + cases.LabelOf(cases.AnswerRerunAgain) + "” runs the pending run and keeps this card. “" + cases.LabelOf(cases.AnswerCheckAgain) +
+			"” closes it and lets the watch run on. A head still pending a stall bound later asks again. “" + cases.LabelOf(cases.ActClose+"/"+cases.VariantDismiss) +
+			"” resolves the stall alert and asks nothing more until the head changes. A head that concludes, green or red, closes this card by itself.",
+		Choices:  cases.Choices(cases.AnswerRerunAgain, cases.AnswerCheckAgain, cases.ActClose+"/"+cases.VariantDismiss),
+		Happened: happened,
+		Moments:  said,
+	}
+}
+
+// RepairQuestion is the human repair card of repository's red head at
+// sha, on a project without agents: findings name each red run and red
+// required context, runURL is the failing run's page ("" without one),
+// cards the issues of the cards whose change the head carried.
+func RepairQuestion(repository, sha string, findings []string, runURL string, cards []int64) cases.HumanQuestion {
+	short := textutil.ShortSHA(sha)
+	carried := "No card's change rides this head. The chain alone is the work."
+	if len(cards) > 0 {
+		carried = "The head carries " + IssueRefs(cards) + ": merged, they wait for a green chain to cover them. This card is their repair."
+	}
+	if runURL != "" {
+		carried = "The run: " + runURL + "\n\n" + carried
+	}
+	b := cases.SourceBriefs[kernel.SourceChainRepair](cases.BriefFacts{Name: repository})
+	return cases.HumanQuestion{
+		Ask: b.Title,
+		Why: b.Why,
+		Info: fmt.Sprintf("The chain of %s is red at commit %s: %s. The project runs no agents, so a human repairs it.", repository, short, textutil.AndList(findings)) +
+			"\n\n" + carried + "\n\nRead the run's log or the red status, find the cause, fix it from main's head, and push: the fix rides the chain again, and a green chain ends every wait. " +
+			"A green head closes this card by itself, and so does a head that moves on. Closing it yourself dismisses the red at commit " + short + ": no new card asks until the head changes.",
+		Choices:  humanDoneChoices,
+		Happened: fmt.Sprintf("The chain of %s is red at commit %s, with %s.", repository, short, textutil.Plural(len(findings), "failed check", "failed checks")),
+		Waits:    waitOnChain(cards),
+		Check:    fmt.Sprintf("Closes the card and lets the red at commit %s stand. A red chain at a newer head files a new card.", short),
+	}
+}

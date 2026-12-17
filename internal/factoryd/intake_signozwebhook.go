@@ -1328,19 +1328,6 @@ func alertBrief(a SigNozAlert, ns string) brief.Text {
 	return cases.SourceBriefs[kernel.SourceAlert](cases.BriefFacts{Name: textutil.OneLine(a.Labels["alertname"]), Of: cmp.Or(alertService(a.Labels), ns)})
 }
 
-// alertVerdict is the verdict a SigNoz alert's task gives it when it ends
-// final for reason: real on a merge, noise on its issue closed without one,
-// unjudged on every other end, the unknown merge state included.
-func alertVerdict(final, reason string) string {
-	switch {
-	case final == "done":
-		return alerts.VerdictReal
-	case strings.HasPrefix(reason, alerts.ReasonIssueClosed) && !strings.HasPrefix(reason, alerts.ReasonIssueClosed+alerts.ReasonMergeUnknown):
-		return alerts.VerdictNoise
-	}
-	return alerts.VerdictUnjudged
-}
-
 // namespaceLabels are the labels an alert's namespace arrives under, the
 // first set winning: the label the signoz-objects job sets on a project's
 // rule, then the OTel resource attribute and its Prometheus form a rule's
@@ -1400,4 +1387,75 @@ func AlertOnCard(t kernel.Task, c cases.Case, q cases.HumanQuestion, facts, aske
 
 func safeLink(u string) bool {
 	return (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) && !strings.ContainsAny(u, " \n\t()<>[]")
+}
+
+// Refaced is human card t once its live ask says q, with the facts that
+// ask's case takes: the card's title and why line are q's ask and why, as
+// HumanCardText files them, and its text stays as it was filed, so the
+// ask's moments are q's and the card's own, which that text names.
+func Refaced(t kernel.Task, q cases.HumanQuestion) (kernel.Task, map[string]any) {
+	_, body, _ := strings.Cut(t.Objective, "\n\n")
+	t.Objective, t.Why = alerts.IssueObjective(askTitle(q), body), q.Why
+	said := slices.Clone(q.Moments)
+	for _, m := range t.Moments {
+		said.Say(m.At, m.Layout)
+	}
+	return t, map[string]any{"ask": q.Ask, "question": cases.AskQuestion(q.Ask), "why": q.Why, "happened": q.Happened, "moments": said}
+}
+
+// AlertQuestion is the human card of alert a on project in namespace ns,
+// which informs: what fires where, and why a human looks into it. why says
+// why no agent takes it, body is the alert's write-up. An event's card
+// (eventLabel) says that no resolve clears it and, by its rule, names the
+// object its labels carry and the fact that closes it (CloseGoneEvents).
+func AlertQuestion(a SigNozAlert, project, ns, why, body string) cases.HumanQuestion {
+	name, of := textutil.OneLine(a.Labels["alertname"]), cmp.Or(alertService(a.Labels), ns)
+	_, _, source := alertParts(a)
+	if a.Labels[eventLabel] == "true" {
+		const event = "The alert is an event, not a state: SigNoz's resolve only means the rule's window moved on, so this card "
+		info := event + "stays open until a human closes it."
+		if object := a.Labels["k8s.object.name"]; dnsLabel.MatchString(object) {
+			switch name {
+			case jobFailedAlert:
+				if cron := cronJobOf(object); cron != "" {
+					info = event + fmt.Sprintf("closes when the CronJob `%s` completes a run, or when a human closes it.", cron)
+				}
+				info = fmt.Sprintf("The Job `%s` in namespace `%s` failed: read its pods' logs (`kubectl -n %s logs job/%s --all-containers`). ", object, ns, ns, object) + info
+			case claimAlert:
+				info = fmt.Sprintf("A provisioner refused the volume claim `%s` in namespace `%s`: read its events (`kubectl -n %s describe pvc %s`). ", object, ns, ns, object) +
+					event + "closes when the claim is bound or gone, unless a human acted on it first."
+			case helmReleaseAlert:
+				info = fmt.Sprintf("The HelmRelease `%s` in namespace `%s` failed or went back: read its status (`kubectl -n %s describe helmrelease %s`). ", object, ns, ns, object) +
+					event + "closes when Flux reads the HelmRelease Ready again or it is gone, unless a human acted on it first."
+			}
+		}
+		body = info + "\n\n" + body
+	}
+	whyLine := "It may point at a fault on " + of
+	if why != "" {
+		whyLine += ", and " + why
+	}
+	q := cases.HumanQuestion{
+		Ask:     source + " fires the alert \u201c" + name + "\u201d on " + of,
+		Why:     whyLine + ".",
+		Info:    body,
+		Choices: cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark),
+		// the body's firing line names the start (AlertIssue)
+		Moments: kernel.Moments{AlertStart(a)}.In(body),
+	}
+	q.Happened = firedLine(a, &q.Moments)
+	return q
+}
+
+// AlertClearedQuestion is the face of the human card of alert name on of,
+// raised by source (SigNoz or Flux), once it cleared: what happened, why
+// it still matters, and when it fired, from to until. Its answers stay
+// the firing card's.
+func AlertClearedQuestion(source, name, of string, from, until time.Time) cases.HumanQuestion {
+	q := cases.HumanQuestion{Ask: source + " cleared the alert \u201c" + textutil.OneLine(name) + "\u201d on " + of,
+		Why: "The fault behind it may still be there, though the alert no longer fires."}
+	if !from.IsZero() {
+		q.Happened = "It fired from " + q.Moments.Say(from, kernel.LayoutWords) + " until " + q.Moments.Say(until, kernel.LayoutWords) + "."
+	}
+	return q
 }

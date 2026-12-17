@@ -2825,14 +2825,6 @@ func exitedHow(plain string, d kube.PodDiagnosis) string {
 	return ""
 }
 
-// The start steps a pod can fail at for good; StepImagePin a gate's
-// sandbox whose card's image has no pin in force, StepBudget a session
-// the card's own money cannot open, stepProofs a proofs worker that ran
-// no entry, which its closing line says as "proofs mode: <why>".
-const (
-	stepProofs = "proofs mode"
-)
-
 // startStep is the step container c waits at when no wait gets it past:
 // an image reference that does not parse, an image or manifest the
 // registry does not hold, or a configuration the kubelet will not create

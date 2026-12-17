@@ -1091,3 +1091,11 @@ func verdictFault(v *verdictCitation) string {
 	}
 	return ""
 }
+
+// CheckinPromptStep is the check-in's step at moment: checkin-gate,
+// checkin-session or checkin-dead.
+func CheckinPromptStep(moment string) string { return "checkin-" + moment }
+
+// checkinCallCapStop is the reason a check-in gave no answer within its
+// calls.
+const checkinCallCapStop = "check-in call cap reached"

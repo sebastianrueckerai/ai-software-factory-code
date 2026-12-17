@@ -792,3 +792,43 @@ func RevertCard(pause cases.QueuePause) (brief.Text, kernel.Moments) {
 		"An approval merges it and main's next green run ends the queue's pause.", pause.SHA, said.Say(pause.Since, kernel.LayoutRFC3339), pause.FixTask, mainRedBound, short)
 	return b, said
 }
+
+// RerunQuestion is the card of a red main whose push run index of commit
+// sha failed only in jobs that lost their runner: failed names the jobs,
+// lost holds their records, which name the instants said, why says why
+// factoryd's own re-run did not end it.
+func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.Moments, why string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceRerun](cases.BriefFacts{Name: failed})
+	return cases.HumanQuestion{
+		Ask: b.Title,
+		Why: b.Why,
+		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed, but none of its steps did: each failed job lost its runner while it ran "+
+			"(the runner killed or shut down, or its docker daemon restarted). No change to the code fixes that, so no agent works on this card. %s", index, textutil.ShortSHA(sha), why) +
+			"\n\n" + strings.Join(lost, "\n\n") + "\n\n" +
+			"Re-run each job from its page. The project's merge queue is paused until a push run of main is green: the re-run's green " +
+			"result ends the pause, and the factory closes this issue.",
+		Choices:  humanDoneChoices,
+		Happened: fmt.Sprintf("CI run %d on main failed in %s, and each failed job lost its runner while it ran.", index, failed),
+		Waits:    queuePaused,
+		Check:    mainRunChecked,
+		Moments:  said,
+	}
+}
+
+// StillRedQuestion is the human card of a red main whose remedy merged
+// while main's push run index at sha, at link, is red still.
+func StillRedQuestion(index int64, sha, remedy, link string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceStillRed](cases.BriefFacts{})
+	return cases.HumanQuestion{
+		Ask: b.Title,
+		Why: b.Why,
+		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed after %s merged. The factory files one automatic remedy for a red main, "+
+			"the fix-forward card or the revert after it, and main stayed red after it, so a human decides.", index, textutil.ShortSHA(sha), remedy) +
+			"\n\nThe run: " + link + "\n\nRead its log, then fix main or revert by hand. The project's merge queue is paused until a push run of " +
+			"main is green: that run ends the pause, and the factory closes this issue.",
+		Choices:  humanDoneChoices,
+		Happened: fmt.Sprintf("CI run %d on main failed at commit %s after %s merged.", index, textutil.ShortSHA(sha), remedy),
+		Waits:    queuePaused,
+		Check:    mainRunChecked,
+	}
+}

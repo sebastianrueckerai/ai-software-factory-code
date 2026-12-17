@@ -258,3 +258,25 @@ func readPlaces(ctx context.Context, places func(context.Context) (*nodeRoom, er
 	}
 	return room
 }
+
+// cacheReserve is the storage every node keeps for the caches of repos:
+// the cap of each distinct cache, once. A cache directory may reach its
+// project's cap (infra's local-path setup prunes it to the size its claim
+// requests); local-path enforces no limit and a pod's request does not
+// count the directory, which stays on the node up to 14 days after its
+// last claim, so every node keeps the cap of every cache the factory runs,
+// whether or not a pod mounts it now. Only the agents' caches are claims:
+// a CI pod's cache is its own emptyDir, inside its ephemeral storage.
+func cacheReserve(repos []CIRepo) int64 {
+	caps := map[string]int64{}
+	for _, r := range repos {
+		if r.AgentCache != "" {
+			caps[r.AgentCache] = int64(r.CacheGiB) << 30
+		}
+	}
+	var sum int64
+	for _, b := range caps {
+		sum += b
+	}
+	return sum
+}

@@ -9,32 +9,12 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
-
-// IsHoldable reports whether t may take a hold, as SetCardHold judges it
-// but for its dependencies: a bound agent card queued, in waiting-deps or
-// running. A queued card that was admitted and never ran is not, and a
-// plan's own planning run takes none.
-func IsHoldable(t kernel.Task) bool {
-	if t.Kind != "agent" || plans.IsUnbound(t) {
-		return false
-	}
-	switch t.Status {
-	case "waiting-deps":
-		return true
-	case "queued":
-		return t.AdmittedAt == nil && t.ResumedAt == nil || t.ResumedAt != nil && t.Track != policy.TrackPlan
-	case "running":
-		return t.Track != policy.TrackPlan
-	}
-	return false
-}
 
 // strandedHolds records on each card a hold keeps until release card rel,
 // which ended final (failed or closed) and so releases nothing, the row the

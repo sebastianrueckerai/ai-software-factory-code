@@ -2,10 +2,8 @@ package factoryd
 
 import (
 	"bytes"
-	"compress/gzip"
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 
@@ -119,20 +117,4 @@ func testCases(report []byte) ([]testCase, error) {
 			return cases, nil
 		}
 	}
-}
-
-// readReport unzips a worker's gzipped report, at most maxReportXML, then readJUnit.
-func readReport(gz []byte, name string) proofOutcome {
-	r, err := gzip.NewReader(bytes.NewReader(gz))
-	if err != nil {
-		return proofOutcome{gateresults.ProofNoReport, "the report does not unzip: " + err.Error()}
-	}
-	report, err := io.ReadAll(io.LimitReader(r, maxReportXML+1))
-	if err != nil {
-		return proofOutcome{gateresults.ProofNoReport, "the report does not unzip: " + err.Error()}
-	}
-	if len(report) > maxReportXML {
-		return proofOutcome{gateresults.ProofNoReport, fmt.Sprintf("the report passes %d MiB unzipped", maxReportXML>>20)}
-	}
-	return readJUnit(report, name)
 }

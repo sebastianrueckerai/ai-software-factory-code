@@ -116,3 +116,9 @@ func policyRoutes(store *PGStore) []Route {
 		{"GET /costs", BearerIntake, CostsHandler(store)},
 	}
 }
+
+// intakeRoutes are a project's read of what fires in its namespaces, which
+// carries its own read token.
+func intakeRoutes(store *PGStore, kube *kube.InClusterKube) []Route {
+	return []Route{{"GET /projects/{name}/alerts", BearerNone, ProjectAlertsHandler(store, store, kube, store)}}
+}

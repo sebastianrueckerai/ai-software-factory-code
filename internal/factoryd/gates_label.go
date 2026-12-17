@@ -204,17 +204,6 @@ func (r *gates) TextFact(ctx context.Context, taskID, purpose, text string) (boo
 	return r.textFact(ctx, t, purpose, text)
 }
 
-// taskFacts is the runner's text facts on one task's account, whatever task
-// ID a caller names.
-type taskFacts struct {
-	r *flow
-	t kernel.Task
-}
-
-func (f taskFacts) TextFact(ctx context.Context, _, purpose, text string) (bool, error) {
-	return f.r.textFact(ctx, f.t, purpose, text)
-}
-
 func (r *gates) textFact(ctx context.Context, t kernel.Task, purpose, text string) (bool, error) {
 	p, err := prompts.Build(purpose, "")
 	if err != nil {

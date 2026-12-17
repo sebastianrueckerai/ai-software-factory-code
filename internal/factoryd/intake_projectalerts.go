@@ -530,9 +530,3 @@ func (s *SigNoz) json(ctx context.Context, method, path string, payload []byte, 
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(into)
 }
-
-// intakeRoutes are a project's read of what fires in its namespaces, which
-// carries its own read token.
-func intakeRoutes(store *PGStore, kube *kube.InClusterKube) []Route {
-	return []Route{{"GET /projects/{name}/alerts", BearerNone, ProjectAlertsHandler(store, store, kube, store)}}
-}

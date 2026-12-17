@@ -312,42 +312,6 @@ const (
 	LabelReal  = "real"
 )
 
-// BootLabels are the labels factoryd creates on every project's repository
-// at each reconcile (boot included), before anything files
-// an issue or mirrors state onto one (Forgejo drops an unknown label name
-// silently, an issue template's too): the track labels, the task states, the
-// label of a routine's card, and the priority and severity labels intake
-// reads (colours are #RRGGBB).
-var BootLabels = map[string]string{
-	"agent":                "#ededed",
-	"human":                "#c2e0c6",
-	"bug":                  "#cf222e",
-	"improvement":          "#0e8a16",
-	"routine":              "#006b75",
-	LabelNoise:             "#bfbfbf",
-	LabelReal:              "#d93f0b",
-	StateRefused:           "#e99695",
-	"state/queued":         "#ededed",
-	"state/waiting-deps":   "#bfd4f2",
-	"state/running":        "#1f6feb",
-	"state/waiting-human":  "#d4a72c",
-	"state/waiting-agent":  "#c5def5",
-	"state/waiting-poster": "#fbca04",
-	"state/waiting-image":  "#f9d0c4",
-	"state/in-review":      "#8250df",
-	"state/done":           "#2da44e",
-	"state/failed":         "#cf222e",
-	"state/closed":         "#6e7781",
-	"priority/p0":          "#b60205",
-	"priority/p1":          "#d93f0b",
-	"priority/p2":          "#fbca04",
-	"priority/p3":          "#c5def5",
-	"severity/critical":    "#b60205",
-	"severity/high":        "#d93f0b",
-	"severity/medium":      "#fbca04",
-	"severity/low":         "#c5def5",
-}
-
 func priorityFromLabels(names []string) int {
 	best := 0
 	for _, n := range names {
@@ -480,18 +444,6 @@ func WorkflowQuestion(title string) cases.HumanQuestion {
 		Why:     "The factory's push rule keeps agents out of workflow files, so a human does this card",
 		Choices: HumanWorkChoices(false),
 	}
-}
-
-// PlanHumanAsk is the ask of plan's work card for a human, titled title: a
-// workflow files card the plan waits for, which the human may hand back
-// to its planner.
-func PlanHumanAsk(plan kernel.Task, title string) cases.HumanAsk {
-	q := WorkflowQuestion(title)
-	q.Why = fmt.Sprintf("The factory's push rule keeps agents out of workflow files, so a human does this card, and plan #%d waits for it", plan.IssueNumber)
-	q.Waits = "The plan waits for it."
-	q.Check = "The factory does not check this. The card closes, and the plan goes on."
-	q.Choices = cases.Choices(cases.ActClose+"/"+cases.VariantDone, cases.ActHandBack, cases.KeyPark)
-	return cases.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlan, Via: kernel.ViaFactoryd, Facts: map[string]any{"plan": plan.ID}}
 }
 
 // splitReproSegments cuts a reproduction command at its chain operators
@@ -2051,3 +2003,102 @@ func (in *Intake) refusalText(r *Refusal) string {
 }
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// humanEndOf is how the close of human card t's issue ends it: as its
+// newest ask's answer recorded (humanEnd), done for a close no answer made,
+// such as a human's close in the forge, which the cards' texts ask for once
+// the work is done.
+func humanEndOf(ctx context.Context, store Store, t kernel.Task) (string, error) {
+	ofTask, err := store.CasesOf(ctx, t.ID)
+	if err != nil {
+		return "", err
+	}
+	var newest cases.Case
+	for _, c := range ofTask {
+		if cases.AnsweredOnCard(c.Kind) && c.ID > newest.ID {
+			newest = c
+		}
+	}
+	if newest.Facts[endsFact] == "closed" {
+		return "closed", nil
+	}
+	return "done", nil
+}
+
+// IntakeUntrustedClose records a close of a task's issue by a user who
+// cannot write the repository, keyed by the close's time (CommentID, in
+// microseconds since the epoch): never signalled, and recorded once per
+// close so the heal pass leaves it alone.
+const IntakeUntrustedClose = "untrusted_close"
+
+// MovedQuestion is the card of an issue filed for an agent on a project
+// that runs no agents now: the issue's title is the ask.
+func MovedQuestion(title, body, poster string) cases.HumanQuestion {
+	q := IssueQuestion(title, body, poster, false)
+	q.Why = "filed by " + poster + " for an agent, and the project runs no agents now"
+	return q
+}
+
+// PlanAnswerComment is the console's comment, as the member, on the plan's
+// issue when they answer question idx with q's reply: intake knows it for
+// no change request by the answer stored before it.
+func PlanAnswerComment(idx int, q plans.PlanQuestion) string {
+	return fmt.Sprintf("Answer %d: %s", idx, q.Reply())
+}
+
+// DonePlan tells whether card t is a plan whose rounds are over for now:
+// a person's close ends it closed, as a failed card's does, in any round.
+func DonePlan(t kernel.Task) bool {
+	return t.Track == policy.TrackPlan && t.Status == "done"
+}
+
+// IssueTrack is intake's track rule, the same for every process: human
+// wins; then agent or bug asks for the direct track; then plan for the
+// plan track where the process has one; then backlog or improvement, and
+// plan where the process has no plan track, file no card (""). An issue
+// with none of these labels is a direct card whose track is open where
+// the process has a plan track: its filer named none, and the track step
+// decides it.
+func IssueTrack(names []string, tracks policy.Tracks) (track string, open bool) {
+	has := func(n string) bool { return slices.Contains(names, n) }
+	switch {
+	case has(LabelHuman):
+		return LabelHuman, false
+	case has(LabelAgent) || has("bug"):
+		return policy.TrackDirect, false
+	case has(LabelPlan) && tracks.Plan != nil:
+		return policy.TrackPlan, false
+	case has(LabelPlan) || has(LabelBacklog) || has("improvement"):
+		return "", false
+	}
+	return policy.TrackDirect, tracks.Plan != nil
+}
+
+const (
+	InterventionApprove          = "approve"
+	InterventionRequestChanges   = "request_changes"
+	InterventionReject           = "reject"
+	InterventionEscalationAnswer = "escalation_answer"
+	InterventionPosterAnswer     = "poster_answer"
+)
+
+// CountHumanEnd counts human card t's end (CountOutcome), each card once:
+// a freeze card a re-arm opened again counted its end when the press
+// closed it, which the close's record off its issue tells
+// (ReopenFreezeCard), so its later end counts nothing.
+func CountHumanEnd(ctx context.Context, m *telemetry.Metrics, store interface {
+	ProjectLookup
+	TaskReader
+	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
+}, t kernel.Task, final string) {
+	if t.Source == kernel.SourceFreezeCard {
+		events, err := store.IntakeEvents(ctx, t.ID)
+		if err != nil {
+			log.Printf("metrics: the earlier ends of freeze card %s: %v", t.ID, err)
+		}
+		if slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == cases.IntakeFactoryClosed && e.CommentID == 0 }) {
+			return
+		}
+	}
+	CountOutcome(ctx, m, store, t, final)
+}

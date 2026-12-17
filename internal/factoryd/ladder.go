@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"math"
+
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -1911,15 +1913,6 @@ func QuotedWriter(lead string) (writer, what string) {
 	return writer, strings.TrimSuffix(strings.TrimSuffix(rest, ": "), ", unchecked")
 }
 
-// EndedCardCase says case c is a flag on ended card t about what the card
-// left: the issue it left open (issue_open_after_end), or a promise of a
-// done plan without a test its cards can make pass (DonePlanFlags). It
-// stands beside the card at rest.
-func EndedCardCase(c cases.Case, t kernel.Task) bool {
-	flag, _ := c.Facts["flag"].(string)
-	return kernel.Final(t.Status) && c.Kind == casekinds.CaseMonitorFlag && (flag == "issue_open_after_end" || slices.Contains(cases.DonePlanFlags, flag))
-}
-
 // endedAlsoOf is cases.EndedAlso of case c on card t.
 func endedAlsoOf(c cases.Case, t kernel.Task) string {
 	flag, _ := c.Facts["flag"].(string)
@@ -2164,28 +2157,6 @@ func FaceRow(c cases.Case, t kernel.Task, f cases.CaseFacts, note string, up *Ha
 	return row
 }
 
-// InfoRequestRow is the ask row of the agent's request for information
-// reason on card t, asked by comment at asked, with the register's face of
-// its case on facts f: the row opens the agent_request_info case at the
-// human (askCase). fence fences agent text, scrub masks secrets.
-func InfoRequestRow(t kernel.Task, f cases.CaseFacts, reason string, words *casekinds.AskFacts, comment int64, asked time.Time, fence, scrub func(string) string) map[string]any {
-	at := asked.UTC().Format(time.RFC3339)
-	c := cases.Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CaseAgentRequestInfo, Status: cases.CaseAtHuman, Facts: map[string]any{"reason": reason, "asked_at": at}}
-	if words != nil {
-		c.Facts[cases.FactAsked] = *words
-	}
-	f.AtCase(c)
-	face := FaceRow(c, t, f, "", nil, fence, scrub)
-	ask, _ := face["ask"].(string)
-	row := AskRow(c, t, reason, ask, comment, face, nil, nil, scrub)
-	row["asked_at"] = at
-	if words != nil {
-		// the request's case takes its typed facts from the row (CaseFromAsk)
-		row[cases.FactAsked] = *words
-	}
-	return row
-}
-
 // fencedChoices is case c with the agent's choices as a face shows them:
 // sanitised as every agent text, since a press posts one as the human's
 // answer.
@@ -2393,3 +2364,31 @@ func (r *ladder) closeAdapt(ctx context.Context, t kernel.Task, c cases.Case) (c
 
 // OpenStatuses are the statuses of a card whose work is not over.
 var OpenStatuses = []string{"queued", "running", "in-review", "waiting-human", "waiting-agent", "waiting-poster", "waiting-deps", "waiting-image"}
+
+// RoutineSource tells a card a routine's run filed, of either source.
+func RoutineSource(source string) bool {
+	return source == kernel.SourceRoutine || source == kernel.SourceBump
+}
+
+// SuggestFund is the fund a chat stop suggests, in whole euros and at least 1:
+// spent7, the chat task's spend over the last 7 days, as a daily rate over
+// those days, or over the month's days so far when fewer (a day at
+// least), carried to the next UTC month.
+func SuggestFund(spent7 float64, now time.Time) float64 {
+	now = now.UTC()
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	days := min(7, max(1, now.Sub(month).Hours()/24))
+	left := month.AddDate(0, 1, 0).Sub(now).Hours() / 24
+	return max(1, math.Ceil(spent7/days*left))
+}
+
+// ownAsk is case c's own question on card t, with no cap in front of it:
+// the case's problem, as the rungs and the digest read it.
+func ownAsk(c cases.Case, t kernel.Task) string {
+	f := cases.Facts{CaseFacts: cases.FactsOf(c), Card: t, Case: c}
+	return faceSpecOf(c, f).Ask(f)
+}
+
+// screenedLine is all the issue of a suspect screening shows: its reasons
+// would teach the author what to change (review M3).
+const screenedLine = "The factory screened this report. A human looks at it first."

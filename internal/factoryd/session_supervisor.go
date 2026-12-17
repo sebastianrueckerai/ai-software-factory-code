@@ -2,14 +2,12 @@ package factoryd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -198,20 +196,6 @@ func (g ProgressDigest) Summary() string {
 		s += fmt.Sprintf(", last error: `%s` ×%d", g.Errors[n-1].Command, g.Errors[n-1].Count)
 	}
 	return s
-}
-
-// chatBody is the body of Chat's call on p: input, compact JSON, as the
-// user message.
-func chatBody(alias string, p prompts.Prompt, input any, limit int) ([]byte, error) {
-	user, err := json.Marshal(input)
-	if err != nil {
-		return nil, err
-	}
-	tool, ok := p.Answer()
-	if !ok {
-		return nil, NoAnswerType(p)
-	}
-	return chatPayload(alias, p.Text(), user, limit, false, tool)
 }
 
 // cutAnswerError is a model call whose answer stopped at its output limit:

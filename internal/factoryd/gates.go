@@ -16,6 +16,12 @@ import (
 	"strings"
 	"time"
 
+	"go.temporal.io/sdk/temporal"
+
+	"bytes"
+	"compress/gzip"
+	"io"
+
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -2617,4 +2623,68 @@ func beatUntilDone(ctx context.Context, detail string) func() {
 		cancel()
 		<-done
 	}
+}
+
+// readReport unzips a worker's gzipped report, at most maxReportXML, then readJUnit.
+func readReport(gz []byte, name string) proofOutcome {
+	r, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		return proofOutcome{gateresults.ProofNoReport, "the report does not unzip: " + err.Error()}
+	}
+	report, err := io.ReadAll(io.LimitReader(r, maxReportXML+1))
+	if err != nil {
+		return proofOutcome{gateresults.ProofNoReport, "the report does not unzip: " + err.Error()}
+	}
+	if len(report) > maxReportXML {
+		return proofOutcome{gateresults.ProofNoReport, fmt.Sprintf("the report passes %d MiB unzipped", maxReportXML>>20)}
+	}
+	return readJUnit(report, name)
+}
+
+// unreadGates lists the stages, review then audit, that have no row that
+// ran among events oldest first: the approval's rule. Only rows since the
+// newest session push count (a queue's merge of main moves the head and
+// runs neither gate again), a stage the task skipped since then (disabled,
+// not switched on for the project) is not required, as is a stage the card's
+// process does not list (unlisted), and a gate row of a
+// stage after its skip makes it required again.
+func unreadGates(events []kernel.Event, unlisted map[string]bool) []string {
+	ran := map[string]bool{}
+	skipped := map[string]bool{}
+	for _, e := range events {
+		switch e.Kind {
+		case kernel.EventSessionPushed:
+			clear(ran)
+			clear(skipped)
+		case kernel.EventModelReview:
+			ran["review"], _ = e.Detail["reviewed"].(bool)
+			delete(skipped, "review")
+		case kernel.EventGateAudit:
+			ran["audit"], _ = e.Detail["ran"].(bool)
+			delete(skipped, "audit")
+		case kernel.EventStageSkipped:
+			if stage, _ := e.Detail["stage"].(string); stage != "" {
+				skipped[stage] = true
+			}
+		}
+	}
+	var out []string
+	for _, stage := range []string{"review", "audit"} {
+		if !ran[stage] && !skipped[stage] && !unlisted[stage] {
+			out = append(out, stage)
+		}
+	}
+	return out
+}
+
+// The start steps a pod can fail at for good; StepImagePin a gate's
+// sandbox whose card's image has no pin in force, StepBudget a session
+// the card's own money cannot open, stepProofs a proofs worker that ran
+// no entry, which its closing line says as "proofs mode: <why>".
+const (
+	stepProofs = "proofs mode"
+)
+
+func headMovedError(format string, args ...any) error {
+	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), activityio.ErrHeadMoved, nil)
 }

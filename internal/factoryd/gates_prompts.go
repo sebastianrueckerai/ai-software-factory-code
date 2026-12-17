@@ -3,6 +3,8 @@ package factoryd
 import (
 	"testing/fstest"
 
+	"fmt"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -11,10 +13,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
-
-// CheckinPromptStep is the check-in's step at moment: checkin-gate,
-// checkin-session or checkin-dead.
-func CheckinPromptStep(moment string) string { return "checkin-" + moment }
 
 // AuditFacts are the audit's call: on a later part of a diff in parts, or
 // on the first.
@@ -126,3 +124,15 @@ var SampleRepoMap = worker.RepoMap(fstest.MapFS{
 	"go.mod":              {Data: []byte("module fixture.example/project\n")},
 	"internal/store/a.go": {Data: []byte("// Package store keeps the counter's rows.\npackage store\n")},
 }, []string{"."})
+
+// answerSystem is ScreenAnswer's text for the answer between the lines
+// f.Open and f.Closing.
+func answerSystem(f ScreenMarkers) (string, error) {
+	return fmt.Sprintf(answerPrompt, f.Open, f.Closing), nil
+}
+
+// trackFacts is the track step's facts: the direct track's line bound,
+// lines, and the question that closes them.
+func trackFacts(lines int) (string, error) {
+	return fmt.Sprintf("The direct track's line bound: at most %d changed lines, added plus deleted. Which track fits the whole change the card in `state` needs?", lines), nil
+}

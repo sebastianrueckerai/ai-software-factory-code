@@ -753,3 +753,25 @@ func requestPage(card BoardTask, r *Request) CardPage {
 	}
 	return CardPage{Case: k, Request: r, Owner: card, Face: CaseFace(k, card.Task, cases.CaseAsk{})}
 }
+
+// EndedCardCase says case c is a flag on ended card t about what the card
+// left: the issue it left open (issue_open_after_end), or a promise of a
+// done plan without a test its cards can make pass (DonePlanFlags). It
+// stands beside the card at rest.
+func EndedCardCase(c cases.Case, t kernel.Task) bool {
+	flag, _ := c.Facts["flag"].(string)
+	return kernel.Final(t.Status) && c.Kind == casekinds.CaseMonitorFlag && (flag == "issue_open_after_end" || slices.Contains(cases.DonePlanFlags, flag))
+}
+
+// PlanRows are p's cards in filing order, each with its dependencies, the
+// edges factoryd adds included, and the work it leaves to other cards, as
+// the plan comment lists them.
+func PlanRows(p plans.Plan) []PlanRow {
+	edges := plans.PlanEdges(p)
+	order := plans.PlanOrder(p, edges)
+	rows := make([]PlanRow, len(order))
+	for i, c := range order {
+		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, DependsOn: dependsOn(order, edges, c.Key), FollowUps: planFollowUps(p, c)}
+	}
+	return rows
+}

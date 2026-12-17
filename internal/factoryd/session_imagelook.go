@@ -508,3 +508,12 @@ func (r *session) describeImage(ctx context.Context, t kernel.Task, alias string
 	}
 	return cut(text, maxImageText), ""
 }
+
+// cut is s cut to n characters, marked "…" when cut.
+func cut(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}

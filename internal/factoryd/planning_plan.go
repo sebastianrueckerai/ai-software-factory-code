@@ -840,19 +840,6 @@ func (f PlanFollowUp) Line() string {
 	return fmt.Sprintf("Leaves %s to %s (%s).", strings.TrimSpace(f.What), f.Title, f.Key)
 }
 
-// PlanRows are p's cards in filing order, each with its dependencies, the
-// edges factoryd adds included, and the work it leaves to other cards, as
-// the plan comment lists them.
-func PlanRows(p plans.Plan) []PlanRow {
-	edges := plans.PlanEdges(p)
-	order := plans.PlanOrder(p, edges)
-	rows := make([]PlanRow, len(order))
-	for i, c := range order {
-		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, DependsOn: dependsOn(order, edges, c.Key), FollowUps: planFollowUps(p, c)}
-	}
-	return rows
-}
-
 // planFollowUps are the work card c leaves to other cards of p, each with
 // that card's title.
 func planFollowUps(p plans.Plan, c plans.PlanCard) []PlanFollowUp {
@@ -1190,13 +1177,6 @@ func ImageList(pins map[string]policy.ImagePin) string {
 // trip reads it.
 func EffectiveLineBound(d policy.Document, u kernel.TaskUsage) int {
 	return d.Tracks.Direct.LineBound + u.ProofLines
-}
-
-// PlanAnswerComment is the console's comment, as the member, on the plan's
-// issue when they answer question idx with q's reply: intake knows it for
-// no change request by the answer stored before it.
-func PlanAnswerComment(idx int, q plans.PlanQuestion) string {
-	return fmt.Sprintf("Answer %d: %s", idx, q.Reply())
 }
 
 // ErrStalePlan refuses an answer to a revision that is no longer the
@@ -3035,3 +3015,24 @@ func OffersOf(raw any) []cases.AskOffer {
 	}
 	return out
 }
+
+const (
+	promiseShown = 80
+	outlineShown = 100
+)
+
+// PlanHumanAsk is the ask of plan's work card for a human, titled title: a
+// workflow files card the plan waits for, which the human may hand back
+// to its planner.
+func PlanHumanAsk(plan kernel.Task, title string) cases.HumanAsk {
+	q := WorkflowQuestion(title)
+	q.Why = fmt.Sprintf("The factory's push rule keeps agents out of workflow files, so a human does this card, and plan #%d waits for it", plan.IssueNumber)
+	q.Waits = "The plan waits for it."
+	q.Check = "The factory does not check this. The card closes, and the plan goes on."
+	q.Choices = cases.Choices(cases.ActClose+"/"+cases.VariantDone, cases.ActHandBack, cases.KeyPark)
+	return cases.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlan, Via: kernel.ViaFactoryd, Facts: map[string]any{"plan": plan.ID}}
+}
+
+// ErrHoldoutsOpen refuses a confirmation answer while its round's
+// proposals wait for the human's okay or drop.
+var ErrHoldoutsOpen = errors.New("the round's hold-outs wait for your okay or drop")

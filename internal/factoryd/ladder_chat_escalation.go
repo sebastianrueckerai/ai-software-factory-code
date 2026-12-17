@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"slices"
 	"strings"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -22,20 +20,6 @@ import (
 // FactAbout is the fact of a chat escalation's ask row, and so of its
 // case, that names the task id of the card or plan the ask is about.
 const FactAbout = "about"
-
-// Refaced is human card t once its live ask says q, with the facts that
-// ask's case takes: the card's title and why line are q's ask and why, as
-// HumanCardText files them, and its text stays as it was filed, so the
-// ask's moments are q's and the card's own, which that text names.
-func Refaced(t kernel.Task, q cases.HumanQuestion) (kernel.Task, map[string]any) {
-	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	t.Objective, t.Why = alerts.IssueObjective(askTitle(q), body), q.Why
-	said := slices.Clone(q.Moments)
-	for _, m := range t.Moments {
-		said.Say(m.At, m.Layout)
-	}
-	return t, map[string]any{"ask": q.Ask, "question": cases.AskQuestion(q.Ask), "why": q.Why, "happened": q.Happened, "moments": said}
-}
 
 // Question choice values a question's buttons post: close ends the card
 // with the human's note, done says the human did the card's work, noted

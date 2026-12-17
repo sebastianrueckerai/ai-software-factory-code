@@ -667,13 +667,6 @@ func bundleCommit(header []byte) string {
 	return ""
 }
 
-// gitCapped is a git call on a repository a sandbox wrote to — a task
-// branch, a pull request head — under the address-space cap and with its
-// output capped.
-func gitCapped(ctx context.Context, dir, login string, args ...string) (string, error) {
-	return forge.GitRun(ctx, dir, login, nil, forge.GitLimits{MaxOut: wipGitOutput, AddressSpace: wipGitMemory}, args...)
-}
-
 // rulesGit is the push rules' git (PushGit) over factoryd's own: the
 // capped, hardened git call, with none of factoryd's environment, as PushGit's
 // doc names the interim push's git.

@@ -1224,3 +1224,6 @@ func (r *proofs) checkEvidence(ctx context.Context, t kernel.Task, head, name st
 	}
 	return "", fmt.Errorf("the head %s holds no check named %q; its checks are %s", textutil.ShortSHA(head), name, textutil.AndList(held))
 }
+
+// minReportTime is the least time a prover's retry needs for a session.
+const minReportTime = 10 * time.Minute

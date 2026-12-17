@@ -673,6 +673,3 @@ func (r *flow) LeaveImagePark(ctx context.Context, taskID, toolTask string) erro
 	}
 	return r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, card.IssueNumber, true)
 }
-
-// ImageRepository is where the store holds project's image.
-func ImageRepository(project, image string) string { return "sf/sandbox-" + project + "." + image }

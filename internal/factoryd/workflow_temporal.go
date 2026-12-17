@@ -637,3 +637,91 @@ func endRoutineRun(ctx context.Context, store Store, t kernel.Task, final string
 		log.Printf("task %s: the run of its routine: %v", t.ID, err)
 	}
 }
+
+// resendCaseSignals sends each case signal still pending caseSignalWait
+// after it was written again (a send that failed, or one factoryd's exit cut
+// off), and ends it once a send delivers it, or its card's run is over, or a
+// send no retry cures fails it once it failed caseSignalTries times. A run
+// takes a second copy of either signal as a no-op.
+func resendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.Time) {
+	rows, err := store.PendingCaseSignals(ctx, now.Add(-CaseSignalWait), caseSignalBatch)
+	if err != nil {
+		log.Printf("heal pass: pending case signals: %s", MaskedErr(err))
+		return
+	}
+	scrub := redact.New()
+	for _, p := range rows {
+		done := kernel.Final(p.Status) || p.Kind == "human"
+		if !done {
+			err := wf.Signal(ctx, p.TaskID, p.Name, p.Signal)
+			done = err == nil
+			switch {
+			case err == nil:
+			case !retryableSignal(err) && p.Tries+1 >= CaseSignalTries:
+				log.Printf("heal pass: case %d's %s to task %s: no send delivered it in %d tries, it ends: %s", p.CaseID, p.Name, p.TaskID, p.Tries+1,
+					scrub.String(err.Error()))
+				done = true
+			case p.Tries%CaseSignalLogEvery == 0:
+				log.Printf("heal pass: case %d's %s to task %s failed %d times, now: %s", p.CaseID, p.Name, p.TaskID, p.Tries+1, scrub.String(err.Error()))
+			}
+		}
+		if err := store.SettleCaseSignal(ctx, p.CaseID, p.Name, done); err != nil {
+			log.Printf("heal pass: case %d's %s: %s", p.CaseID, p.Name, MaskedErr(err))
+		}
+	}
+}
+
+// reconcileCases runs ReconcileCases on every project's repository and
+// logs what it changed.
+func reconcileCases(ctx context.Context, store Store, projects interface {
+	Projects(ctx context.Context) ([]kernel.Project, error)
+}) {
+	if projects == nil {
+		return
+	}
+	ps, err := projects.Projects(ctx)
+	if err != nil {
+		log.Printf("heal pass: cases: projects: %s", MaskedErr(err))
+		return
+	}
+	for _, p := range ps {
+		if p.Repository == "" {
+			continue
+		}
+		r, err := store.ReconcileCases(ctx, p.Repository)
+		if err != nil {
+			log.Printf("heal pass: cases of %s: %s", p.Repository, MaskedErr(err))
+			continue
+		}
+		if r != (CaseHealReport{}) {
+			log.Printf("heal pass: cases of %s: %d withdrawn, %d resolved, %d moved on, %d opened, %d merge requests of ended cards denied",
+				p.Repository, r.Withdrawn, r.Resolved, r.Moved, r.Opened, r.Denied)
+		}
+	}
+}
+
+// healDependencyWait signals dep_ended to waiting card t when its wait
+// would end: every dependency done, or one ended closed, and no hold
+// keeps it but one its release card ended.
+func healDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel.Task) {
+	if t.Held() {
+		v, err := holdView(ctx, store, t)
+		if err != nil {
+			log.Printf("heal pass: the hold of %s: %s", t.ID, MaskedErr(err))
+		}
+		if err != nil || !v.Released {
+			return
+		}
+	}
+	deps, err := store.OpenDependencies(ctx, t.ID)
+	if err != nil {
+		log.Printf("heal pass: dependencies of %s: %s", t.ID, MaskedErr(err))
+		return
+	}
+	if len(deps) > 0 && ended(deps) == nil {
+		return
+	}
+	if err := wf.Signal(ctx, t.ID, plans.SignalDepEnded, activityio.TaskSignal{}); err != nil {
+		log.Printf("heal pass: signal %s to %s: %s", plans.SignalDepEnded, t.ID, MaskedErr(err))
+	}
+}
