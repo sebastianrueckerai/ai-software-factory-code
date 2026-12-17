@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -32,7 +33,7 @@ import (
 
 // lastSession is the newest of sessions at head, as the timeline's steps
 // read it, without its cost; nil for none.
-func lastSession(steps []carddigest.DigestStep, sessions []*DigestSession, head string) *cases.LastSessionFacts {
+func lastSession(steps []carddigest.DigestStep, sessions []*cardfaces.DigestSession, head string) *cases.LastSessionFacts {
 	if len(sessions) == 0 {
 		return nil
 	}
@@ -63,7 +64,7 @@ func lastSession(steps []carddigest.DigestStep, sessions []*DigestSession, head 
 func (r *ladder) atCaseOf(ctx context.Context, f *cases.CaseFacts, t kernel.Task, c cases.Case) {
 	f.AtCase(c)
 	f.HumanClasses = nil
-	if PlanWaitCase(c, t) {
+	if cases.PlanWaitCase(c, t) {
 		if d, err := r.depFactOf(ctx, c.StateKey); err != nil {
 			f.Partial = append(f.Partial, "dependencies")
 		} else {
@@ -142,8 +143,8 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 	esc := v.EscalationOf(t.Repository)
 	var reran []string
 	var pushed string
-	var newest *DigestSession
-	var refused lineMark
+	var newest *cardfaces.DigestSession
+	var refused cardfaces.LineMark
 	// the readers in order, each after the head the events name
 	readers := []factReader{
 		{"events", func() error {
@@ -162,7 +163,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 				review, audit := newestOfKind(lines, f.Head, "review"), newestOfKind(lines, f.Head, "audit")
 				f.ReviewFindings, f.AuditFindings, f.AuditConfirmable = review.Findings, audit.Findings, audit.AtFile
 				pushed = pushedCommit(tl)
-				refused = newestLine(tl, StepProviderRefused)
+				refused = cardfaces.NewestLine(tl, cardfaces.StepProviderRefused)
 				if f.PROpen {
 					f.MergeConflict = standingConflict(tl, f.Head)
 				}
@@ -177,7 +178,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 				return nil
 			}
 			w, err := r.store.SpendAndCallsBetween(ctx, t.ID, newest.Start, cmp.Or(newest.End, time.Now()))
-			f.LastSession.CostEUR, f.LastSession.NotRun = w.EUR, notRunOf(newest, w)
+			f.LastSession.CostEUR, f.LastSession.NotRun = w.EUR, cardfaces.NotRunOf(newest, w)
 			return err
 		}},
 		{cases.PartialFreeze, func() error {
@@ -735,7 +736,7 @@ func (r *ladder) runGone(ctx context.Context, t kernel.Task) bool {
 // provider_refused line, refused, names a reset still ahead, which the
 // undated ladder's never does — the card of the class the policy holds t
 // under, its own repository's first; "" when no freeze holds t.
-func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMark, read bool) (card, none string, err error) {
+func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused cardfaces.LineMark, read bool) (card, none string, err error) {
 	if t.Source == kernel.SourceFreezeCard {
 		if !FreezeCardHolds(t) {
 			return "", FreezeEnded(t), nil
@@ -745,12 +746,12 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 	if t.Status != "running" || t.Gate != gateresults.GateProvider || !read {
 		return "", "", nil // an unread timeline is actRefusal's to name
 	}
-	due, now := refused.Time.Add(refused.backoff()), time.Now()
+	due, now := refused.Time.Add(refused.Backoff()), time.Now()
 	switch {
 	case refused.Time.IsZero():
 		return "", "the card waits on the provider, but its timeline records no provider refusal, so retry cannot tell a freeze from the ladder's backoff: " +
 			"its wait ends by itself, or Retry now on its class's open freeze card ends a freeze", nil
-	case refused.backoff() <= carddigest.LadderBackoffMax:
+	case refused.Backoff() <= carddigest.LadderBackoffMax:
 		when := "by itself"
 		if due.After(now) {
 			when += " at " + alerts.Stamp(due)

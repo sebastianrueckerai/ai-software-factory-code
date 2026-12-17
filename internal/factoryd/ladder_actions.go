@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -94,9 +95,9 @@ func faceAnswerKeys(kind casekinds.CaseKind, f cases.CaseFacts) string {
 	f.Kind, f.AnswersFor = kind, 0
 	facts := cases.Facts{CaseFacts: f}
 	var names []string
-	for _, key := range CaseFaces[kind].Answers(facts) {
+	for _, key := range cardfaces.CaseFaces[kind].Answers(facts) {
 		a, ok := AnswerFor(key, facts)
-		if act, known := cases.ActionByName(a.Action); !ok || !answerHolds(a, facts) || rung != 0 && known && !act.Rungs[rung] {
+		if act, known := cases.ActionByName(a.Action); !ok || !cardfaces.AnswerHolds(a, facts) || rung != 0 && known && !act.Rungs[rung] {
 			continue
 		}
 		if !slices.Contains(names, "`"+a.Action+"`") {

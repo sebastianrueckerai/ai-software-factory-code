@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // routeParity is the routes' parity rule: each GET route names a tool the
@@ -54,7 +55,7 @@ func pageFixture(t *testing.T, r *rig) {
 			Verdict: alerts.VerdictSameCause, ResolvedBy: "sebastian", Detail: map[string]any{"same_as": "t-n"}},
 	)
 	r.drop(t, "t-n")
-	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued",
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued",
 		Track: policy.TrackDirect, Repository: "sf/code", Objective: "Tidy the docs."}})
 	r.resources.rows = []cloudres.Resource{
 		{ID: 14, Kind: cloudres.KindFirewall, Repo: "sf/code", OwnerRef: "t-res", State: cloudres.StateLive, HoldID: 7,

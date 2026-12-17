@@ -25,7 +25,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -64,7 +66,7 @@ func (t *turn) cardText(in toolInput) (string, error) {
 	}
 	var b strings.Builder
 	digest, digestErr := t.c.cfg.CardDigest(ctx, k.ID)
-	b.WriteString(factoryd.DigestText(t.c.cfg.Scrub, digest, digestErr) + "\n" + cardLine(k))
+	b.WriteString(cardfaces.DigestText(t.c.cfg.Scrub, digest, digestErr) + "\n" + cardLine(k))
 	if k.Track != "" {
 		fmt.Fprintf(&b, "\ntrack %s of process %s", k.Track, k.Process)
 	}
@@ -96,10 +98,10 @@ func (t *turn) cardText(in toolInput) (string, error) {
 	}
 	b.WriteString("\n" + strings.Join(costLines(calls), "\n"))
 	for _, d := range deps {
-		fmt.Fprintf(&b, "\ndepends on #%d (%s)", d.Issue, factoryd.StatusMeaning(d.Status))
+		fmt.Fprintf(&b, "\ndepends on #%d (%s)", d.Issue, cardfaces.StatusMeaning(d.Status))
 	}
 	for _, d := range dependents {
-		fmt.Fprintf(&b, "\nneeded by #%d (%s)", d.Issue, factoryd.StatusMeaning(d.Status))
+		fmt.Fprintf(&b, "\nneeded by #%d (%s)", d.Issue, cardfaces.StatusMeaning(d.Status))
 	}
 	for _, f := range []struct{ name, v string }{{"the question it waits on", bt.Escalation}, {"the choices it offers", numbered(bt.Choices)}} {
 		if f.v != "" {
@@ -136,7 +138,7 @@ func (t *turn) cardText(in toolInput) (string, error) {
 			continue
 		}
 		fmt.Fprintf(&b, "\n%s request %d pending", q.Kind, q.ID)
-		var plan factoryd.PlanSpec
+		var plan plans.PlanSpec
 		if q.Kind == kernel.ApprovalPlan && json.Unmarshal(q.Spec, &plan) == nil && plan.Revision > 0 {
 			fmt.Fprintf(&b, " for revision %d", plan.Revision)
 		}

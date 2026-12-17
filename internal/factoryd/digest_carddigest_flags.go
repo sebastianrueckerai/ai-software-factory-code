@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -46,23 +47,13 @@ func (r *digest) expectedBudget(ctx context.Context, t kernel.Task, events []ker
 	return eur, nil
 }
 
-// copiesBudget reports whether card t took its budget from another card:
-// a successor, or a retry's replacement, whose funding rows stay with the
-// card it replaces.
-func copiesBudget(t kernel.Task, events []kernel.Event) bool {
-	return t.Source == kernel.SourceSuccessor || slices.ContainsFunc(events, func(e kernel.Event) bool {
-		replaces, _ := e.Detail["replaces"].(string)
-		return e.Kind == kernel.EventCardCreated && replaces != ""
-	})
-}
-
 // digestFlags are the patterns the card's life d shows, by name: one pass
 // over its steps, then t's cases, its row, its dependencies, its owned
 // wait, its events oldest first, and a plan's proofs, all read from
 // rows. Unproven are the plan's criteria no verdict row holds.
-func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardRows, budget float64, unproven []string) []carddigest.DigestFlag {
-	t, cardCases, deps := rows.task, rows.cases, rows.deps
-	events, now := rows.events, d.At
+func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces.CardRows, budget float64, unproven []string) []carddigest.DigestFlag {
+	t, cardCases, deps := rows.Task, rows.Cases, rows.Deps
+	events, now := rows.Events, d.At
 	var flags []carddigest.DigestFlag
 	add := func(name, detail string) { flags = append(flags, carddigest.DigestFlag{Name: name, Detail: detail}) }
 	steps := d.Steps
@@ -193,7 +184,7 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardRows,
 		if kernel.Final(t.Status) {
 			add("issue_open_after_end", string(c.Kind))
 		}
-		own := slices.DeleteFunc(slices.Clone(rows.caseSteps), func(s cases.CaseStep) bool { return s.CaseID != c.ID })
+		own := slices.DeleteFunc(slices.Clone(rows.CaseSteps), func(s cases.CaseStep) bool { return s.CaseID != c.ID })
 		// the flag's own case is never flagged: a broken door would open one more each pass
 		if c.Status == cases.CaseAtHuman && c.Facts["flag"] != "faced_unjudged" && doorRefusal(c, climbed(own)) != nil {
 			add("faced_unjudged", fmt.Sprint(c.ID))
@@ -204,10 +195,10 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardRows,
 			add("dependency_failed", fmt.Sprintf("#%d", dep.Issue))
 		}
 	}
-	switch since := now.Sub(rows.proverDue); {
-	case rows.proofsStored > 0 && rows.proofsStored < rows.proofsWanted:
-		add("proofs_missing", fmt.Sprintf("%d of %d wanted proofs without a store", rows.proofsWanted-rows.proofsStored, rows.proofsWanted))
-	case rows.proofsStored == 0 && !rows.proverDue.IsZero() && since > time.Hour:
+	switch since := now.Sub(rows.ProverDue); {
+	case rows.ProofsStored > 0 && rows.ProofsStored < rows.ProofsWanted:
+		add("proofs_missing", fmt.Sprintf("%d of %d wanted proofs without a store", rows.ProofsWanted-rows.ProofsStored, rows.ProofsWanted))
+	case rows.ProofsStored == 0 && !rows.ProverDue.IsZero() && since > time.Hour:
 		add("proofs_missing", textutil.Plural(int(since/time.Hour), "hour", "hours"))
 	}
 	if defaultKind(t.Kind) == "agent" && kernel.Cents(t.BudgetEUR) != kernel.Cents(budget) {
@@ -246,7 +237,7 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardRows,
 		}
 		if ran, _ := row.e.Detail[row.key].(bool); !ran {
 			reason, _ := row.e.Detail["reason"].(string)
-			add("review_refused_not_run", row.stage+": "+digestText(scrub, strings.TrimPrefix(reason, reviewNotStarted)))
+			add("review_refused_not_run", row.stage+": "+cardfaces.ScrubbedLine(scrub, strings.TrimPrefix(reason, reviewNotStarted)))
 		}
 	}
 	slices.SortFunc(flags, func(a, b carddigest.DigestFlag) int {

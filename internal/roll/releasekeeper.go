@@ -19,8 +19,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // Hold is what holds a project's production now: the groups open on main,
@@ -214,9 +216,9 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row factoryd.Release, groups [
 	}
 	repo := p.Repo()
 	var q cases.HumanQuestion
-	var plans []factoryd.HoldPlan
+	var held []plans.HoldPlan
 	if !standing {
-		if q, plans, err = k.question(ctx, p.Name, since, now, groups, fixes); err != nil {
+		if q, held, err = k.question(ctx, p.Name, since, now, groups, fixes); err != nil {
 			return err
 		}
 	}
@@ -234,7 +236,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row factoryd.Release, groups [
 		// a card that waits for its face has no issue to say it on
 	default:
 		_, err = factoryd.EscalateToHumanWith(ctx, k.Store, k.Forgejo, repo, q, "the production hold", kernel.Task{Source: kernel.SourceProductionHeld},
-			HoldFacts(plans, since))
+			HoldFacts(held, since))
 	}
 	if factoryd.ForgejoTerminal(err) {
 		log.Printf("release keeper: %s: Forgejo refused the standing ask's note for good: %v; the next ask comes after %s", repository, err, hours(HoldAskAfter))
@@ -288,7 +290,7 @@ func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card kernel.Task, grou
 
 // question is the hold's ask on project name (HoldQuestion), over the
 // open plans of groups as the hold stands.
-func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task) (cases.HumanQuestion, []factoryd.HoldPlan, error) {
+func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task) (cases.HumanQuestion, []plans.HoldPlan, error) {
 	plans, err := k.holdPlans(ctx, groups)
 	if err != nil {
 		return cases.HumanQuestion{}, nil, err
@@ -302,7 +304,7 @@ func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now ti
 // plan that holds longest (OpenGroups orders by first merge). Within
 // MaxChoices, the other plans are named, to be replanned from their
 // drawers.
-func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task, plans []factoryd.HoldPlan) cases.HumanQuestion {
+func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task, held []plans.HoldPlan) cases.HumanQuestion {
 	b := cases.SourceBriefs[kernel.SourceProductionHeld](cases.BriefFacts{Name: name})
 	q := cases.HumanQuestion{
 		Ask:     b.Title,
@@ -330,22 +332,22 @@ func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group,
 			cases.QuestionChoice{Value: factoryd.AnswerTakeOffMain + ":" + g.Plan, Label: fmt.Sprintf("Take plan #%d off main and replan", g.Issue)})
 	}
 	q.Happened = fmt.Sprintf("Production of %s has waited %s: %s.", name, hours(now.Sub(since)), factoryd.HoldReason(groups))
-	if len(plans) == 1 {
-		q.Happened = fmt.Sprintf("Production of %s has waited %s for %s, which has %d of %d cards merged.", name, hours(now.Sub(since)), factoryd.PlanWords(plans[0].Name, plans[0].Issue), plans[0].Merged, plans[0].Total)
+	if len(held) == 1 {
+		q.Happened = fmt.Sprintf("Production of %s has waited %s for %s, which has %d of %d cards merged.", name, hours(now.Sub(since)), cardfaces.PlanWords(held[0].Name, held[0].Issue), held[0].Merged, held[0].Total)
 	}
 	q.Waits = fmt.Sprintf("Production of %s stays held while %s.", name, factoryd.HoldReason(groups))
 	q.Info = strings.Join(append(why, fmt.Sprintf("Merged is not live: while a plan is open on main, no merge of %s goes to production. Production has waited since %s.",
-		name, q.Moments.Say(since, kernel.LayoutStamp))), " ") + "\n\n" + holdInfo(plans)
+		name, q.Moments.Say(since, kernel.LayoutStamp))), " ") + "\n\n" + holdInfo(held)
 	return q
 }
 
 // holdInfo is the ask's info: the open plans and what each waits on, what
 // each answer does, and the plans beside the longest-held, which are
 // replanned from their drawers.
-func holdInfo(plans []factoryd.HoldPlan) string {
+func holdInfo(held []plans.HoldPlan) string {
 	info := []string{"The open plans and what each waits on:"}
 	var others []string
-	for i, plan := range plans {
+	for i, plan := range held {
 		waits := "waits for the plan to close"
 		if len(plan.WaitsOn) > 0 {
 			on := make([]string, len(plan.WaitsOn))
@@ -354,7 +356,7 @@ func holdInfo(plans []factoryd.HoldPlan) string {
 			}
 			waits = "waits on " + strings.Join(on, ", ")
 		}
-		info = append(info, fmt.Sprintf("- %s: %d of %d cards merged; %s.", factoryd.PlanWords(plan.Name, plan.Issue), plan.Merged, plan.Total, waits))
+		info = append(info, fmt.Sprintf("- %s: %d of %d cards merged; %s.", cardfaces.PlanWords(plan.Name, plan.Issue), plan.Merged, plan.Total, waits))
 		if i > 0 {
 			others = append(others, fmt.Sprintf("#%d", plan.Issue))
 		}
@@ -374,8 +376,8 @@ func holdInfo(plans []factoryd.HoldPlan) string {
 
 // holdPlans are the open plans of groups as the hold stands: each one's
 // merged and total cards and the cards it waits on, by issue.
-func (k *ReleaseKeeper) holdPlans(ctx context.Context, groups []gateresults.Group) ([]factoryd.HoldPlan, error) {
-	plans := make([]factoryd.HoldPlan, len(groups))
+func (k *ReleaseKeeper) holdPlans(ctx context.Context, groups []gateresults.Group) ([]plans.HoldPlan, error) {
+	held := make([]plans.HoldPlan, len(groups))
 	for i, g := range groups {
 		cards, err := factoryd.PlanWaits(ctx, k.Store, g.Plan)
 		if err != nil {
@@ -384,17 +386,17 @@ func (k *ReleaseKeeper) holdPlans(ctx context.Context, groups []gateresults.Grou
 		cards = slices.DeleteFunc(cards, func(c kernel.Task) bool { return c.Status == "merged" || c.Status == "done" || c.Status == "closed" })
 		slices.SortFunc(cards, func(a, b kernel.Task) int { return cmp.Compare(a.IssueNumber, b.IssueNumber) })
 		merged, total := g.Merged()
-		plans[i] = factoryd.HoldPlan{Issue: g.Issue, Name: g.Name, Merged: merged, Total: total, WaitsOn: make([]factoryd.HoldWait, len(cards))}
+		held[i] = plans.HoldPlan{Issue: g.Issue, Name: g.Name, Merged: merged, Total: total, WaitsOn: make([]plans.HoldWait, len(cards))}
 		for j, c := range cards {
-			plans[i].WaitsOn[j] = factoryd.HoldWait{Issue: c.IssueNumber, Status: c.Status}
+			held[i].WaitsOn[j] = plans.HoldWait{Issue: c.IssueNumber, Status: c.Status}
 		}
 	}
-	return plans, nil
+	return held, nil
 }
 
 // HoldFacts are the facts of the roll-held case: the plans and the hold's start.
-func HoldFacts(plans []factoryd.HoldPlan, since time.Time) map[string]any {
-	return map[string]any{"plans": plans, "held_since": since.UTC().Format(time.RFC3339)}
+func HoldFacts(held []plans.HoldPlan, since time.Time) map[string]any {
+	return map[string]any{"plans": held, "held_since": since.UTC().Format(time.RFC3339)}
 }
 
 // fixRefs are the fixes' issues as a person reads them: "#40 and #41".

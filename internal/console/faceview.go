@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -186,7 +187,7 @@ func (c *Console) faceOf(ctx context.Context, v *boardView, n need, needs bool) 
 				f.Since = "waits for you, " + f.Since
 			}
 			if row.Owner != nil {
-				f.Marks = append(f.Marks, fine{escaped(factoryd.HelperStep(row.Owner.Source) + " asks"), "flag"})
+				f.Marks = append(f.Marks, fine{escaped(cardfaces.HelperStep(row.Owner.Source) + " asks"), "flag"})
 			}
 			c.askFace(ctx, v, &f, k, *row)
 		} else {
@@ -217,7 +218,7 @@ func (f *faceView) title(html template.HTML, words string) {
 func (c *Console) askFace(ctx context.Context, v *boardView, f *faceView, k card, row caseRow) {
 	face := row.Face
 	lead := face.Ask
-	if lead == factoryd.WorkDoneAsk {
+	if lead == cardfaces.WorkDoneAsk {
 		lead = cmp.Or(brief.CardTitle(k.Task), lead)
 	}
 	f.title(timed(c.linkRefs(ctx, v, k.Repository, lead), face.Moments), lead)
@@ -284,7 +285,7 @@ func (c *Console) approvalFace(ctx context.Context, v *boardView, a approvalCard
 	t := v.byID[a.TaskID]
 	t.ID, t.Repository = cmp.Or(t.ID, a.TaskID), cmp.Or(t.Repository, a.Project)
 	f.Link = c.cardLink(ctx, v, t.Repository, a.TaskID, a.Issue)
-	page := factoryd.CardPages(factoryd.BoardTask{Task: t}, nil, nil, []kernel.ApprovalRequest{a.ApprovalRequest}, func(kernel.ApprovalRequest) factoryd.Request { return a.Request })[0]
+	page := factoryd.CardPages(cardfaces.BoardTask{Task: t}, nil, nil, []kernel.ApprovalRequest{a.ApprovalRequest}, func(kernel.ApprovalRequest) factoryd.Request { return a.Request })[0]
 	k, face := page.Case, page.Face
 	f.Place = c.placeOf(ctx, v, card{Task: t, PlanName: a.PlanName}, true)
 	c.askFace(ctx, v, &f, card{Task: t, MayWriteSummary: a.Writer, Filter: a.Filter}, caseRow{Case: k, Face: v.scrubbed(face), At: 1, Of: 1, Approval: &a})
@@ -293,7 +294,7 @@ func (c *Console) approvalFace(ctx context.Context, v *boardView, a approvalCard
 
 // scrubbed is face with its texts as a face shows them: no secret, and a
 // link only to a host the policy allows.
-func (v *boardView) scrubbed(face factoryd.Face) factoryd.Face {
+func (v *boardView) scrubbed(face cardfaces.Face) cardfaces.Face {
 	hosts := v.policy.Document.LinkHosts
 	face.Findings = slices.Clone(face.Findings)
 	texts := []*string{&face.Ask, &face.Money, &face.Why, &face.Summary, &face.Detail, &face.Story.Planned, &face.Story.Happened, &face.Story.Left, &face.Story.View, &face.Story.Reason, &face.Info, &face.Recommendation, &face.Source, &face.Act}
@@ -391,7 +392,7 @@ var helperWords = map[string]string{kernel.SourceScreening: "screening", kernel.
 // helperNote is what the opened card says of a page of helper task h:
 // whose ask it is and what its answers act on.
 func helperNote(h card) string {
-	step := factoryd.HelperStep(h.Source)
+	step := cardfaces.HelperStep(h.Source)
 	return "This ask is " + step + "'s, a step of this card: its answers act on " + step + " alone."
 }
 

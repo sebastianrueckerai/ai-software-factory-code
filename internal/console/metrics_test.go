@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // metricsBodyKeys are the fields the metrics JSON has carried since the
@@ -28,7 +28,7 @@ var metricsBodyKeys = []string{"repository", "from", "to", "deploys", "lead_time
 // factory's only spend. It answers today, midnight UTC.
 func metricsWorld(t *testing.T, r *rig) time.Time {
 	now := time.Now().UTC()
-	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "k1", Kind: "agent", Status: "done", Track: policy.TrackDirect, Repository: "sf/code",
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "k1", Kind: "agent", Status: "done", Track: policy.TrackDirect, Repository: "sf/code",
 		IssueNumber: 31, Objective: "Ship k1.", CreatedAt: now.Add(-26 * time.Hour), FinishedAt: &now}})
 	r.book(t, "k1", now, policy.KindModel, "big", 1.2, policy.Usage{PromptTokens: 1000, OutputTokens: 200})
 	r.book(t, "k1", now, policy.KindTool, "web_search", 0.3, policy.Usage{})

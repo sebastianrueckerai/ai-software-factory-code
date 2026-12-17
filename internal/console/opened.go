@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -200,7 +201,7 @@ type sessionFold struct {
 
 // opened is the opened card of card bt, k as the board builds it, its
 // timeline's steps read: problem names a part that could not be read.
-func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt factoryd.BoardTask, k card, steps []map[string]any, problem func(what, action string, err error)) *openedView {
+func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt cardfaces.BoardTask, k card, steps []map[string]any, problem func(what, action string, err error)) *openedView {
 	seen := map[string]int{}
 	o := &openedView{Face: c.faceOf(ctx, v, need{Card: k}, false), Issue: k.IssueURL}
 	o.Face.Why = c.linkRefs(ctx, v, k.Repository, k.Why)
@@ -264,7 +265,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		if row.Face.Edited {
 			o.Summary = c.linkRefs(ctx, v, k.Repository, row.Face.Summary)
 		}
-		if p, ok := factoryd.PromiseOn(row.Case); ok && !factoryd.PromiseFits(p.Promise) {
+		if p, ok := cardfaces.PromiseOn(row.Case); ok && !cardfaces.PromiseFits(p.Promise) {
 			// a promise in a plan's own words too long for the story
 			o.Ask.Words = append(o.Ask.Words, ownWords{Title: "The promise in the plan's words", Hint: fmt.Sprintf("%d words", len(strings.Fields(p.Promise))),
 				Text: sanitize.Outbound(scrubText(p.Promise), v.policy.Document.LinkHosts)})
@@ -466,7 +467,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 }
 
 // holds says card t holds a case at the human that its row of Needs you
-// shows (factoryd.ShowsCases, through the cases cs read for it). The
+// shows (cardfaces.ShowsCases, through the cases cs read for it). The
 // board, a card's swap and its opened card read it alike.
 func (cs caseSet) holds(t kernel.Task) bool { return len(cs.byCard[t.ID]) > 0 }
 
@@ -480,7 +481,7 @@ func (cs caseSet) holds(t kernel.Task) bool { return len(cs.byCard[t.ID]) > 0 }
 // card editor wrote, the headline stands as the question with no why, the
 // story is what the card spent, each quoted text stands whole in a fold of
 // its own under its writer, and the detail has its own fold.
-func (c *Console) askOf(ctx context.Context, v *boardView, k card, head *faceView, face factoryd.Face, seen map[string]int) *askBlock {
+func (c *Console) askOf(ctx context.Context, v *boardView, k card, head *faceView, face cardfaces.Face, seen map[string]int) *askBlock {
 	a := &askBlock{}
 	bare := func(t string) string { return strings.TrimRight(strings.TrimSpace(t), ".?!") }
 	said := func(text string) template.HTML {
@@ -493,7 +494,7 @@ func (c *Console) askOf(ctx context.Context, v *boardView, k card, head *faceVie
 		}
 		a.Detail = said(face.Detail)
 		for _, line := range []string{face.Story.Planned, face.Story.Happened, face.Story.Left, face.Story.View, face.Story.Reason} {
-			if lead, words, ok := factoryd.QuotedLine(line); ok {
+			if lead, words, ok := cardfaces.QuotedLine(line); ok {
 				writer, what := factoryd.QuotedWriter(lead)
 				a.Words = append(a.Words, ownWords{Title: writer + "'s " + what, Hint: fmt.Sprintf("%d words", len(strings.Fields(words))), Text: words})
 			}
@@ -511,15 +512,15 @@ func (c *Console) askOf(ctx context.Context, v *boardView, k card, head *faceVie
 		a.Why = said(face.Why)
 	}
 	planned := face.Story.Planned
-	if factoryd.TitleLine(planned, k.Task) {
+	if cardfaces.TitleLine(planned, k.Task) {
 		planned = ""
 	}
 	for _, line := range []string{planned, face.Story.Happened, face.Story.Left, face.Story.View, face.Story.Reason} {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		if lead, words, ok := factoryd.QuotedLine(line); ok {
-			if utf8.RuneCountInString(words) > factoryd.StoryMax {
+		if lead, words, ok := cardfaces.QuotedLine(line); ok {
+			if utf8.RuneCountInString(words) > cardfaces.StoryMax {
 				writer, what := factoryd.QuotedWriter(lead)
 				a.Story = append(a.Story, storyLine{Lead: said(writer + "'s " + what + " stands whole in the fold below.")})
 				a.Words = append(a.Words, ownWords{Title: writer + "'s " + what, Hint: fmt.Sprintf("%d words", len(strings.Fields(words))), Text: words})
@@ -567,7 +568,7 @@ func lateAnswers(v *boardView, k card, row caseRow, f cases.Facts) (asks, more [
 // whose fields stand open, the one the small card's pick opened the card
 // with. ask names the ask in its fields' ids, so a swap to another ask
 // keeps none of this one's words.
-func (c *Console) answersOf(ctx context.Context, v *boardView, k card, ask string, face factoryd.Face, f cases.Facts, press presser, pressed string, seen map[string]int) []answerView {
+func (c *Console) answersOf(ctx context.Context, v *boardView, k card, ask string, face cardfaces.Face, f cases.Facts, press presser, pressed string, seen map[string]int) []answerView {
 	var out []answerView
 	for _, o := range face.Offers {
 		a, ok := factoryd.AnswerFor(o.Value, f)
@@ -616,7 +617,7 @@ func (c *Console) answerOf(ctx context.Context, v *boardView, k card, scope, key
 	case cases.ActExtend:
 		f.CaseFacts = c.roomFactsOf(ctx, v, f.Card)
 		defaults = a.Defaults(f)
-		if factoryd.RoomProposed(f) {
+		if cardfaces.RoomProposed(f) {
 			defaults[cases.MoneyTouched] = "yes"
 		}
 		room := readoutOf(f.CaseFacts, func(field string) string { return defaults[field] }, id, name)
@@ -739,21 +740,21 @@ func casePress(v *boardView, k card, row caseRow, a cases.Answer, key string) (*
 			return key + "." + field
 		}
 	}
-	if factoryd.PlanCase(row.Case) && a.Action == cases.ActClose {
+	if cardfaces.PlanCase(row.Case) && a.Action == cases.ActClose {
 		// the plan's own end, no answer of its question
 		return cardPress(v, k, a, key)
 	}
 	if a.Action == cases.AnswerDropAndEnd || a.Action == cases.AnswerClosePlan {
 		return planClosePress(p, k)
 	}
-	if h, ok := factoryd.HoldoutOn(row.Case); ok {
+	if h, ok := cardfaces.HoldoutOn(row.Case); ok {
 		// an extra promise's page keeps it or drops it, and the card waits
 		verb := map[string]string{cases.AnswerKeepHoldout: "okay", cases.AnswerDropHoldout: "drop"}[a.Action]
 		if verb == "" {
 			return nil, nil
 		}
 		p.Post, p.DataTo = "/tasks/"+k.ID+"/plan/holdout", ""
-		p.Values = []hidden{{"revision", strconv.Itoa(factoryd.FactInt(row.Case, "revision"))}, {"index", strconv.Itoa(h.Idx)}, {"verb", verb}}
+		p.Values = []hidden{{"revision", strconv.Itoa(cardfaces.FactInt(row.Case, "revision"))}, {"index", strconv.Itoa(h.Idx)}, {"verb", verb}}
 		return p, named("note")
 	}
 	switch {
@@ -831,7 +832,7 @@ func (c *Console) pinMerge(ctx context.Context, a actor, t kernel.Task, answers 
 		answers[i].Effect = template.HTML(fmt.Sprintf("The head of pull request #%d could not be read, so it does not merge from here. Reload the card.", t.PRNumber)) // #nosec G203 -- a constant sentence and a number
 		return
 	}
-	answers[i].Effect = template.HTML(template.HTMLEscapeString(factoryd.HumanMergeEffect(head))) // #nosec G203 -- the effect line is escaped
+	answers[i].Effect = template.HTML(template.HTMLEscapeString(cardfaces.HumanMergeEffect(head))) // #nosec G203 -- the effect line is escaped
 	answers[i].Press.Values = append(answers[i].Press.Values, hidden{"head", head})
 }
 
@@ -941,7 +942,7 @@ func (c *Console) mayPress(v *boardView, k card, a cases.Answer) bool {
 // evidenceOf is the evidence of an ask on card k: the face's info with its
 // moments in the reader's zone, the findings its ask and story count, the
 // grounds of its suggestion, and its act exact as written.
-func (c *Console) evidenceOf(ctx context.Context, v *boardView, k card, face factoryd.Face) []evidence {
+func (c *Console) evidenceOf(ctx context.Context, v *boardView, k card, face cardfaces.Face) []evidence {
 	var out []evidence
 	if face.Info != "" {
 		out = append(out, evidence{Label: "What the factory knows", Text: timed(c.linkMarkup(ctx, v, k.Repository, face.Info), face.Moments)})

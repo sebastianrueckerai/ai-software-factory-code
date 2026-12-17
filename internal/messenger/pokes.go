@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -156,7 +157,7 @@ func (p *Poker) Pass(ctx context.Context) error {
 				e.Detail["chain"], e.Detail["repair"], e.Detail["covered"] = state, float64(repair), covered
 			}
 			var parent kernel.Task
-			if factoryd.HelperStep(t.Source) != "" && t.Parent != "" {
+			if cardfaces.HelperStep(t.Source) != "" && t.Parent != "" {
 				if parent, _, err = p.Store.Task(ctx, t.Parent); err != nil {
 					return err
 				}
@@ -266,7 +267,7 @@ func pokeTo(tree policy.Tree, repository string) []string {
 // its ask is the parent's, and says which step asks.
 func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 	name, bare, step := inboxName(e, t), inboxNumber(e, t), ""
-	if s := factoryd.HelperStep(t.Source); s != "" && parent.ID != "" {
+	if s := cardfaces.HelperStep(t.Source); s != "" && parent.ID != "" {
 		name, bare = s+" of "+inboxName(e, parent), s+" of "+inboxNumber(e, parent)
 		if e.Kind == kernel.EventQuestionAsked {
 			name, step = inboxName(e, parent), textutil.Capitalize(s)+" asks."
@@ -507,8 +508,8 @@ func RoutineDecider(routine string, n int, schedule string) string {
 // offers no press.
 func mergePoke(e kernel.Event, t kernel.Task) (ask, why, suggested string, choices []string) {
 	c := cases.Case{TaskID: e.TaskID, Repository: e.Repository, Status: cases.CaseAtHuman, Kind: casekinds.CaseMergeApproval, Facts: e.Detail}
-	if open := factoryd.FactStrings(c, "open"); len(open) > 0 {
-		c = factoryd.OnPromise(c, factoryd.PromiseFact{ID: open[0], Kind: plans.CriterionHuman})
+	if open := cardfaces.FactStrings(c, "open"); len(open) > 0 {
+		c = factoryd.OnPromise(c, cardfaces.PromiseFact{ID: open[0], Kind: plans.CriterionHuman})
 		face := factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: t})
 		return face.Ask, face.Why, "", nil
 	}

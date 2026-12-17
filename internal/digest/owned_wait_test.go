@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -77,7 +77,7 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 		}, 111, nil},
 		{"a provider refusal", nil, func(g *digestWorld) {
 			g.session(10, 12, 1, string(activityio.OutcomeProviderRefused))
-			g.line(12, factoryd.StepProviderRefused, map[string]any{"status": 529, "reason": "overloaded", "backoff_s": 120})
+			g.line(12, cardfaces.StepProviderRefused, map[string]any{"status": 529, "reason": "overloaded", "backoff_s": 120})
 		}, 45, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "provider_backoff since +0:14"}}},
 		{"a quiet run", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})

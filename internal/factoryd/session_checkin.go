@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -732,7 +733,7 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 			// flag rises on a known block
 			rec.Reason = CheckinFrozenReason + at.UTC().Format("15:04") + " UTC"
 		} else {
-			rec.Reason = CheckinRefusedReason + end.Detail
+			rec.Reason = sessionfacts.CheckinRefusedReason + end.Detail
 		}
 		return gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}
 	case convUnreadable:
@@ -741,13 +742,9 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 	return checkinOutcome(rec, ask, parsed, handoverCap, sessions)
 }
 
-// CheckinRefusedReason opens the reason of a check-in whose every call the
-// provider refused.
-const CheckinRefusedReason = "check-in calls refused: "
-
 // CheckinFrozenReason opens the reason of a check-in the class's freeze
 // stopped before its first call: the record names the reset instead of the
-// refusal's words, and the digest raises no flag on it (checkinStep marks
+// refusal's words, and the digest raises no flag on it (cardfaces.CheckinStep marks
 // only a CheckinRefusedReason refused).
 const CheckinFrozenReason = "not run, the class is frozen until "
 
@@ -1135,7 +1132,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	callTask, eurLeft, err := r.checkinMoney(ctx, t)
 	if err != nil {
 		log.Printf("task %s: the check-in's chat task: %s", t.ID, r.scrub(err.Error()))
-		reason := CheckinRefusedReason + r.scrub(err.Error())
+		reason := sessionfacts.CheckinRefusedReason + r.scrub(err.Error())
 		return unjudged(trip, reason), &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
 			Record: &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: sessionfacts.CheckInSession,
 				Decision: sessionfacts.CheckHandover, Reason: reason}}, false
@@ -1150,7 +1147,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	pr, err := r.checkinPRFacts(ctx, t)
 	if err != nil {
 		log.Printf("task %s: the check-in's pull request facts: %s", t.ID, r.scrub(err.Error()))
-		reason := CheckinRefusedReason + r.scrub(err.Error())
+		reason := sessionfacts.CheckinRefusedReason + r.scrub(err.Error())
 		return unjudged(trip, reason), &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
 			Record: &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: sessionfacts.CheckInSession,
 				Decision: sessionfacts.CheckHandover, Reason: reason}}, false
@@ -1278,7 +1275,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		return out, cut, nil
 	case "card_facts":
 		d, err := p.r.CardDigest(ctx, p.taskID)
-		out, cut := worker.CutToolOutput(DigestText(p.r.Scrub, d, err) + "\n" + p.facts)
+		out, cut := worker.CutToolOutput(cardfaces.DigestText(p.r.Scrub, d, err) + "\n" + p.facts)
 		return out, cut, nil
 	case "card_step":
 		step, err := p.r.CardStep(ctx, p.taskID, argInt(args["step"]), "card_facts", func(session string, _ int) string {

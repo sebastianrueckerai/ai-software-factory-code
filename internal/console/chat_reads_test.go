@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -59,7 +59,7 @@ func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 			Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "web", BudgetEUR: 2, Objective: "Build the web UI."},
 	} {
 		k.Kind, k.Repository = "agent", "sf/code"
-		bt := factoryd.BoardTask{Task: k}
+		bt := cardfaces.BoardTask{Task: k}
 		if k.ID == "t-c2" {
 			bt.Dependencies = []cases.DepFact{{TaskID: "t-d"}, {TaskID: "t-c1"}}
 		}

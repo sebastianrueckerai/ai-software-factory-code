@@ -8,9 +8,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -21,10 +21,10 @@ import (
 func tellRig(t *testing.T) (*rig, *chatGateway, int) {
 	t.Helper()
 	r, _, g := newChatRig(t)
-	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "in-review",
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "in-review",
 		Gate: gateresults.GateApproval, Track: policy.TrackDirect, Process: "maintenance", Repository: "sf/code", IssueNumber: 15,
 		PRNumber: 12, Objective: "Cache the board."}})
-	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "done",
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "done",
 		Repository: "sf/code", IssueNumber: 9, Objective: "Done work."}})
 	r.request(t, kernel.ApprovalRequest{ID: 6, Kind: kernel.ApprovalMerge, TaskID: "t-g",
 		Project: "sf/code", PRNumber: 12, Status: "pending", Spec: json.RawMessage(`{"head_sha":"c0ffee1","risk_class":"low"}`)})

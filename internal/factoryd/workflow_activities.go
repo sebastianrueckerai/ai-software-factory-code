@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -371,7 +372,7 @@ func SuccessorObjective(old kernel.Task, findings string, pr int64, onBranch boo
 	if onBranch {
 		lines = append(lines, workLine(old))
 	}
-	return mask(alerts.CardText(alerts.IssueObjective(brief.CardTitle(old), ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
+	return mask(alerts.CardText(alerts.IssueObjective(brief.CardTitle(old), cardfaces.ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
 		alerts.CardFields{CarryPR: pr, BudgetEUR: old.BudgetEUR}))
 }
 
@@ -1968,7 +1969,7 @@ func (r *flow) ProviderWait(ctx context.Context, taskID string, w plans.Provider
 	if w.Words != "" {
 		detail["words"] = w.Words
 	}
-	return r.timeline.Append(ctx, taskID, StepProviderRefused, detail)
+	return r.timeline.Append(ctx, taskID, cardfaces.StepProviderRefused, detail)
 }
 
 // finishClosesIssue reports whether Finish closes the issue of card t as

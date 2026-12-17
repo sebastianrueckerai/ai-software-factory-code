@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -262,9 +262,9 @@ func TestAWriterPressesNoApproversAnswer(t *testing.T) {
 	r := newRig(t)
 	withRequestCards(t, r)
 	r.cards(t,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 22, BudgetEUR: 2}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 23}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 22, BudgetEUR: 2}},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 23}},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
 	merge := r.ownCase(t, "t-m", casekinds.CaseMergeApproval)
 	gate := seatAsk(t, r, "t-g", casekinds.CaseGateStop,
 		roomyFacts(func(f *cases.CaseFacts) { f.Kind, f.Gate, f.Attempts = casekinds.CaseGateStop, "review", 1 }))

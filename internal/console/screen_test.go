@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -43,24 +43,24 @@ func screenRig(t *testing.T) (*rig, *http.Cookie) {
 	task := func(id, status, track string) kernel.Task {
 		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: track, Repository: "sf/code", Objective: id, CreatedAt: now}
 	}
-	esc := factoryd.BoardTask{Task: task("t-esc", "waiting-human", "direct"), Escalation: sessionfacts.AgentAsks + "which region?",
+	esc := cardfaces.BoardTask{Task: task("t-esc", "waiting-human", "direct"), Escalation: sessionfacts.AgentAsks + "which region?",
 		EscalatedAt: now.Add(-2 * time.Hour), AskCase: 7}
 	esc.IssueNumber = 12 // an answer goes on the issue
-	me := factoryd.BoardTask{Task: task("t-me", "waiting-poster", "direct")}
+	me := cardfaces.BoardTask{Task: task("t-me", "waiting-poster", "direct")}
 	me.Author, me.GateSince = "sebastian", ago(3*time.Hour)
-	other := factoryd.BoardTask{Task: task("t-other", "waiting-poster", "direct")}
+	other := cardfaces.BoardTask{Task: task("t-other", "waiting-poster", "direct")}
 	other.Author, other.GateSince = "alice", ago(5*time.Hour)
-	finished := func(id, status string, d time.Duration) factoryd.BoardTask {
-		k := factoryd.BoardTask{Task: task(id, status, "direct")}
+	finished := func(id, status string, d time.Duration) cardfaces.BoardTask {
+		k := cardfaces.BoardTask{Task: task(id, status, "direct")}
 		k.CreatedAt, k.FinishedAt = now.Add(-time.Hour), ago(d)
 		return k
 	}
 	r.replaceCards(t, esc, me, other,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-human", Kind: "human", Status: "queued", Repository: "sf/code", Objective: "rotate the key", CreatedAt: now.Add(-20 * time.Minute)}},
-		factoryd.BoardTask{Task: task("t-queue", "queued", "direct")}, factoryd.BoardTask{Task: task("t-deps", "waiting-deps", "direct"), WaitingOn: "#9"},
-		factoryd.BoardTask{Task: task("t-run", "running", "direct")}, factoryd.BoardTask{Task: task("t-close", "closing", "direct")}, factoryd.BoardTask{Task: task("t-rev", "in-review", "direct")},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-human", Kind: "human", Status: "queued", Repository: "sf/code", Objective: "rotate the key", CreatedAt: now.Add(-20 * time.Minute)}},
+		cardfaces.BoardTask{Task: task("t-queue", "queued", "direct")}, cardfaces.BoardTask{Task: task("t-deps", "waiting-deps", "direct"), WaitingOn: "#9"},
+		cardfaces.BoardTask{Task: task("t-run", "running", "direct")}, cardfaces.BoardTask{Task: task("t-close", "closing", "direct")}, cardfaces.BoardTask{Task: task("t-rev", "in-review", "direct")},
 		finished("t-done", "done", time.Minute), finished("t-fail", "failed", 2*time.Minute), finished("t-closed", "closed", 3*time.Minute),
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-elsewhere", Kind: "agent", Status: "running", Repository: "demo-app/demo-app", Objective: "elsewhere", CreatedAt: now}})
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-elsewhere", Kind: "agent", Status: "running", Repository: "demo-app/demo-app", Objective: "elsewhere", CreatedAt: now}})
 	for id, at := range map[int64]time.Time{3: now.Add(-time.Hour), 4: now.Add(-4 * time.Hour)} {
 		q := r.approval(t, id)
 		q.CreatedAt = at
@@ -187,8 +187,8 @@ func TestStatusLineFigures(t *testing.T) {
 	}
 	r.drop(t, "t-elsewhere")
 	r.cards(t,
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "agent", Status: "waiting-poster", Author: "sebastian", Repository: "demo-app/demo-app"}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-old", Kind: "agent", Status: "done", Repository: "linkshort/linkshort"}})
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "agent", Status: "waiting-poster", Author: "sebastian", Repository: "demo-app/demo-app"}},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-old", Kind: "agent", Status: "done", Repository: "linkshort/linkshort"}})
 	if got, want := line("?project=demo-app"), `<details id="status-line" class="status" aria-label="Status"><summary class="strip">
 <span class="cell state" data-state="waiting on you"><i class="dot" aria-hidden="true"></i>waiting on you</span>
 <span class="cell"><span><b class="n">0</b> working</span></span>
@@ -280,8 +280,8 @@ func drawerRig(t *testing.T) (*rig, *http.Cookie) {
 	r := newRig(t)
 	withLinkshort(r)
 	r.replaceCards(t, append(planTasks(),
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Add the column", IssueNumber: 20, PRNumber: 9}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Draw the drawer", IssueNumber: 21, PRNumber: 31}})...)
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Add the column", IssueNumber: 20, PRNumber: 9}},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-pr", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "Draw the drawer", IssueNumber: 21, PRNumber: 31}})...)
 	r.patch(t, "t-c4", `objective = $2`, "Links API\n\nCard links-api of plan #1 (3 of 4), filed for sebastian. Written by the planner.\n\nBuild the links API.\nDepends on: #3")
 	r.plan(t, "t-plan", planRevision("t-plan", 1, "sha-1").Plan, "sha-1")
 	r.objects["sessions/t-run/timeline.jsonl"] = []byte(`{"time":"2026-10-11T10:04:00Z","step":"checkin","session":"s-1","detector":"no_write","trip":"no write in 8 min","digest":"read console.css twice","decision":"redirect","guidance":"run the failing acceptance test","reason":"","called":true}

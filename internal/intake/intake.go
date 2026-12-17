@@ -38,6 +38,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -346,7 +347,7 @@ func ReproCommand(body string) string {
 // Its why names the issue, unless a face could then not show it.
 func ReproQuestion(title, poster, reason string) cases.HumanQuestion {
 	why := fmt.Sprintf("The reproduction command %s wrote for \u201c%s\u201d breaks the sandbox rule, so no agent works on the issue", poster, textutil.OneLine(title))
-	if factoryd.WhyOf(why) == "" {
+	if cardfaces.WhyOf(why) == "" {
 		why = "The reproduction command " + poster + " wrote breaks the sandbox rule, so no agent works on the issue"
 	}
 	return cases.HumanQuestion{

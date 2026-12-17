@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -150,7 +151,7 @@ func SettleWord(kind string) string { return cmp.Or(settleWords[kind], "moved on
 // The first settling event at or after the row's birth, the ask that
 // wrote it, settles it with the event's word, actor and time, when it
 // ends the birth's case (CaseEnds); the birth's next ask before any
-// moves the row on (MovesOn, as askAnswer stops); none, and the fact
+// moves the row on (MovesOn, as cardfaces.AskAnswer stops); none, and the fact
 // gone, settles it as moved on; the fact still there, the row is open. A
 // monitor's ask waits on its case alone, which only a row naming it ends,
 // until its card ends, and the ask of an ended card's open issue, or of a
@@ -175,7 +176,7 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 	family := AskFamily(m)
 	cardWaits := status == "waiting-human"
 	birth := birthOf(m, events)
-	ends := factoryd.CaseEnds(birth, events)
+	ends := cardfaces.CaseEnds(birth, events)
 	monitor := birth.Detail["case_kind"] == string(casekinds.CaseMonitorFlag)
 	from := m.At
 	if birth.ID != 0 {
@@ -189,7 +190,7 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 		if last.ID == 0 || e.ID > last.ID {
 			last = e
 		}
-		next := birth.ID != 0 && e.ID > birth.ID && factoryd.MovesOn(birth, e)
+		next := birth.ID != 0 && e.ID > birth.ID && cardfaces.MovesOn(birth, e)
 		settling := settles(e.Kind, family)
 		if e.Kind == kernel.EventPlanQuestionAnswered {
 			settling = family == "question" && answersPlan(birth, e)

@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -1371,11 +1372,11 @@ func AlertOnCard(t kernel.Task, c cases.Case, q cases.HumanQuestion, facts, aske
 		c.Facts = map[string]any{}
 	}
 	maps.Copy(c.Facts, set)
-	rec := factoryd.RecommendationOf(asked)
+	rec := cardfaces.RecommendationOf(asked)
 	if rec.By == "the factory" {
 		rec = cases.Recommendation{} // the face's own pick, which the new facts write again
 	}
-	return card, set, factoryd.FaceKeys(factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: card, Recommend: rec}))
+	return card, set, cardfaces.FaceKeys(factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: card, Recommend: rec}))
 }
 
 func safeLink(u string) bool {

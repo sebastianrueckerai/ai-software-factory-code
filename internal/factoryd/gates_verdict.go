@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -2433,7 +2434,7 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q kernel.Approva
 		}
 		of, _ := sessionfacts.ToInt(c.Facts["of"])
 		if of == spec.Of && !slices.ContainsFunc([]string{"runnable", "open", "unchecked"}, func(k string) bool {
-			return !slices.Equal(FactStrings(c, k), FactStrings(now, k))
+			return !slices.Equal(cardfaces.FactStrings(c, k), cardfaces.FactStrings(now, k))
 		}) {
 			continue
 		}

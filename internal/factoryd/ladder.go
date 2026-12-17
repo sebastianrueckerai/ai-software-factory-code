@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -1061,9 +1062,9 @@ func foundLine(up *HandUp) string {
 	case up.Mark != "":
 		return up.Found
 	case up.Rung == 2:
-		return "The factory agent found:\n\n" + Quoted(up.Found)
+		return "The factory agent found:\n\n" + cardfaces.Quoted(up.Found)
 	}
-	return "The check-in found:\n\n" + Quoted(up.Found)
+	return "The check-in found:\n\n" + cardfaces.Quoted(up.Found)
 }
 
 // tookAndWaits is what expiredWords writes for a rung whose choice kept the
@@ -1078,12 +1079,6 @@ func stillWaits(found string) string {
 		return ""
 	}
 	return "took “" + cmp.Or(cases.LabelOf(m[1]), strings.ReplaceAll(m[1], "_", " ")) + "”, and the card still waits after " + m[2] + "."
-}
-
-// Quoted is a writer's text as a quote in markup, so a reader tells it
-// from the factory's words.
-func Quoted(s string) string {
-	return "> " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n> ")
 }
 
 // StepWords is case step s as the card's life names it: who took it and
@@ -1116,7 +1111,7 @@ func beforeLine(found string) string {
 	if _, bound, ok := strings.Cut(found, expiredMark); ok {
 		return "The check-in did not answer within " + bound + "."
 	}
-	return "The check-in found:\n\n" + Quoted(found)
+	return "The check-in found:\n\n" + cardfaces.Quoted(found)
 }
 
 // errNoWait refuses a face of a card in status, which cannot wait for a
@@ -1738,7 +1733,7 @@ func boardMove(c cases.Case) string {
 func boardAnswers(c cases.Case, actions ...string) string {
 	f := cases.Facts{CaseFacts: cases.FactsOf(c)}
 	face := FaceOf(c, f)
-	_, f = facing(c, f)
+	_, f = cardfaces.Facing(c, f)
 	var names []string
 	for _, a := range face.Answers {
 		if len(actions) > 0 && !slices.Contains(actions, a.Action) {
@@ -1794,7 +1789,7 @@ func tripNext(c cases.Case) string {
 	}
 	switch c.Kind {
 	case casekinds.CaseMonitorFlag:
-		return flagNext(c, offersOfAnswers(FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c)}).Answers))
+		return flagNext(c, cardfaces.OffersOfAnswers(FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c)}).Answers))
 	case casekinds.CaseWakeReply:
 		return "No attempt starts: the project agent reads a wake's reply in the chat."
 	case casekinds.CaseSessionCap, casekinds.CaseAgentTimeCap, casekinds.CaseBudgetFloor:
@@ -1877,30 +1872,17 @@ func askedAgainLine(again string) string {
 func IssueAsk(face map[string]any) string {
 	ask, _ := face["ask"].(string)
 	why, _ := face["why"].(string)
-	story, _ := face["story"].(Story)
+	story, _ := face["story"].(cardfaces.Story)
 	var paras []string
 	for _, l := range []string{ask, why, story.Planned, story.Happened, story.Left, story.Reason} {
-		switch lead, words, ok := QuotedLine(l); {
+		switch lead, words, ok := cardfaces.QuotedLine(l); {
 		case ok:
-			paras = append(paras, strings.TrimSpace(lead), Quoted(words))
+			paras = append(paras, strings.TrimSpace(lead), cardfaces.Quoted(words))
 		case l != "":
 			paras = append(paras, l)
 		}
 	}
 	return strings.Join(paras, "\n\n")
-}
-
-// quotedLead are the leads of a story line that quotes a writer's words.
-var quotedLead = regexp.MustCompile(`^(The agent asks(, unchecked)?: |(?:The |)[A-Z][\w -]*'s (?:view|reason)(, unchecked)?: )`)
-
-// QuotedLine splits a story line that quotes a writer into its lead and
-// the words.
-func QuotedLine(line string) (lead, words string, ok bool) {
-	m := quotedLead.FindString(line)
-	if m == "" {
-		return "", "", false
-	}
-	return m, line[len(m):], true
 }
 
 // QuotedWriter names, from a quoted lead, the writer it quotes and what
@@ -1922,7 +1904,7 @@ func endedAlsoOf(c cases.Case, t kernel.Task) string {
 // OutlivesCard says case c stays live after card t ended: it is woken,
 // climbed and faced on a card that cannot wait for a human.
 func OutlivesCard(c cases.Case, t kernel.Task) bool {
-	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || PlanWaitCase(c, t)
+	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || cases.PlanWaitCase(c, t)
 }
 
 // askHuman is a case's human face (architecture 6.6): state
@@ -2150,7 +2132,7 @@ func FaceRow(c cases.Case, t kernel.Task, f cases.CaseFacts, note string, up *Ha
 		// a rung recommends a plan question's choice by its words
 		rec.Action = cases.PlanPrefix + rec.Action
 	}
-	row := FaceKeys(FaceOf(c, cases.Facts{CaseFacts: f, Card: t, Recommend: rec}))
+	row := cardfaces.FaceKeys(FaceOf(c, cases.Facts{CaseFacts: f, Card: t, Recommend: rec}))
 	if view := agentView(note, up, fence, scrub); view != "" {
 		row["info"] = view
 	}
@@ -2161,7 +2143,7 @@ func FaceRow(c cases.Case, t kernel.Task, f cases.CaseFacts, note string, up *Ha
 // sanitised as every agent text, since a press posts one as the human's
 // answer.
 func (r *ladder) fencedChoices(t kernel.Task, c cases.Case) cases.Case {
-	raw := FactStrings(c, "choices")
+	raw := cardfaces.FactStrings(c, "choices")
 	if len(raw) == 0 {
 		return c
 	}
@@ -2183,7 +2165,7 @@ func (up *HandUp) recommend(fence, scrub func(string) string) cases.Recommendati
 	}
 	rec := cases.Recommendation{Action: up.Action, By: recommendedBy(up), Grounds: up.recommendation(fence, scrub)}
 	if up.Preselected != nil {
-		rec.Action, rec.Args = verdictKey(up.Preselected.Action, up.Preselected.Args), up.Preselected.Args
+		rec.Action, rec.Args = cardfaces.VerdictKey(up.Preselected.Action, up.Preselected.Args), up.Preselected.Args
 	}
 	if rec.Action == "" || rec.Action == cases.RungHandUp {
 		return cases.Recommendation{}
@@ -2386,7 +2368,7 @@ func SuggestFund(spent7 float64, now time.Time) float64 {
 // the case's problem, as the rungs and the digest read it.
 func ownAsk(c cases.Case, t kernel.Task) string {
 	f := cases.Facts{CaseFacts: cases.FactsOf(c), Card: t, Case: c}
-	return faceSpecOf(c, f).Ask(f)
+	return cardfaces.FaceSpecOf(c, f).Ask(f)
 }
 
 // screenedLine is all the issue of a suspect screening shows: its reasons

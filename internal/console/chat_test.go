@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -819,7 +820,7 @@ func TestChatProposalRunsOnDoIt(t *testing.T) {
 func TestChatRefusesAnotherProjectsCard(t *testing.T) {
 	r, _, g := newChatRig(t)
 	withLinkshort(r)
-	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-ls", Kind: "agent", Status: "queued",
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-ls", Kind: "agent", Status: "queued",
 		Track: policy.TrackDirect, Process: "spec", Repository: "linkshort/linkshort", IssueNumber: 7}})
 	ck, s := r.loggedIn(t)
 	before := r.events.count()

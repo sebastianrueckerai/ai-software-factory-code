@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -203,9 +204,9 @@ func capFactsFrom(t kernel.Task, sessions int, askKind casekinds.CaseKind, pendi
 // wrongState refuses t, which needs another state, with 409: its state and
 // the action that fits it, so a wrong call corrects itself.
 func wrongState(t kernel.Task, f capFacts, needs string) error {
-	state := factoryd.StatusMeaning(t.Status)
+	state := cardfaces.StatusMeaning(t.Status)
 	if t.Status == "in-review" && f.merge {
-		state = "waits at its approval gate, where " + factoryd.GateMeaning(gateresults.GateApproval)
+		state = "waits at its approval gate, where " + cardfaces.GateMeaning(gateresults.GateApproval)
 	}
 	return refuse(http.StatusConflict, fmt.Sprintf("Card #%d %s, not %s: %s.", t.IssueNumber, state, needs, fitting(t, f)))
 }
@@ -1503,7 +1504,7 @@ func (c *Console) doCardAnswer(ctx context.Context, a actor, id, key string, fie
 	case cases.ActRetry:
 		return c.doRetry(ctx, a, id)
 	case cases.ActReplan:
-		return c.doReplan(ctx, a, id, note, field(factoryd.OffMainField) != "")
+		return c.doReplan(ctx, a, id, note, field(cardfaces.OffMainField) != "")
 	case cases.ActExtend:
 		return c.doExtend(ctx, a, id, args, note)
 	case cases.AnswerSteer:
@@ -2343,7 +2344,7 @@ func (c *Console) closeCheck(ctx context.Context, a actor, t kernel.Task, note s
 		}
 	}
 	if kernel.Final(t.Status) && t.Status != "failed" {
-		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d %s, so there is nothing to close: %s.", t.IssueNumber, factoryd.StatusMeaning(t.Status), fitting(t, capFacts{})))
+		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d %s, so there is nothing to close: %s.", t.IssueNumber, cardfaces.StatusMeaning(t.Status), fitting(t, capFacts{})))
 	}
 	return c.agentOnHeld(ctx, a, t, "close")
 }
@@ -3079,7 +3080,7 @@ func (c *Console) doHoldCard(ctx context.Context, a actor, id, release, reason s
 // naming its state and what fits it.
 func unholdable(t kernel.Task, f capFacts) error {
 	switch {
-	case factoryd.IsHoldable(t):
+	case cardfaces.IsHoldable(t):
 		return nil
 	case t.Kind == "human":
 		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d is a human card: no agent starts it, so a hold keeps nothing. Close it, or leave it to its person.", t.IssueNumber))

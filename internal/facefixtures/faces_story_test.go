@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -38,7 +39,7 @@ func TestAnEditStandsOverTheComposedFace(t *testing.T) {
 		}
 	}
 	for _, l := range []string{face.Story.Planned, face.Story.Happened, face.Story.Left, face.Story.View, face.Story.Reason} {
-		if _, _, quoted := factoryd.QuotedLine(l); l != "" && !quoted {
+		if _, _, quoted := cardfaces.QuotedLine(l); l != "" && !quoted {
 			t.Errorf("the edited story holds the composed line %q", l)
 		}
 	}

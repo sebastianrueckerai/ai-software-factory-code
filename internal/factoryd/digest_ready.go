@@ -6,27 +6,8 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
-
-// CardAcceptance is a card body's acceptance section: the "- item" lines
-// under an "Acceptance:" heading, as cardFacts renders them; nil without
-// one. A ready card carries acceptance criteria (roadmap 239).
-func CardAcceptance(body string) []string {
-	var out []string
-	in := false
-	for l := range strings.Lines(body) {
-		l = strings.TrimRight(l, "\n")
-		switch {
-		case strings.TrimSpace(l) == "Acceptance:":
-			in = true
-		case in && strings.HasPrefix(l, "- "):
-			out = append(out, strings.TrimPrefix(l, "- "))
-		case in:
-			in = false
-		}
-	}
-	return out
-}
 
 // ReadyStore is what the ready check counts.
 type ReadyStore interface {
@@ -41,7 +22,7 @@ type ReadyStore interface {
 // when the card names none.
 func ReadyFindings(key, body string, acceptance []string) []string {
 	if acceptance == nil {
-		acceptance = CardAcceptance(body)
+		acceptance = cardfaces.CardAcceptance(body)
 	}
 	out := acceptanceFindings(acceptance)
 	for i := range out {

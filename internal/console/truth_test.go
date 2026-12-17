@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -28,7 +28,7 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 	plan := kernel.Task{ID: "t-plan", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: "sf/code", IssueNumber: 40, PlanName: "one face",
 		Objective: "Plan one face\n\nOne face for every card.", Why: "Every card shows one face.", CreatedAt: planned.Add(-time.Hour), FinishedAt: &planned}
 	var p plans.Plan
-	tasks := []factoryd.BoardTask{{Task: plan}}
+	tasks := []cardfaces.BoardTask{{Task: plan}}
 	for i := range 8 {
 		key := fmt.Sprintf("c%d", i+1)
 		p.Cards = append(p.Cards, plans.PlanCard{Key: key, Title: "Build part " + key})
@@ -37,7 +37,7 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 		if i < 3 {
 			k.Status, k.FinishedAt = "done", &planned
 		}
-		tasks = append(tasks, factoryd.BoardTask{Task: k})
+		tasks = append(tasks, cardfaces.BoardTask{Task: k})
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -45,7 +45,7 @@ func TestAPlanWithOpenCardsIsNotDone(t *testing.T) {
 	}
 	note := kernel.Task{ID: "t-note", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 60, Objective: "Note the plan",
 		Why: "It follows #40.", CreatedAt: planned}
-	r.replaceCards(t, append(tasks, factoryd.BoardTask{Task: note})...)
+	r.replaceCards(t, append(tasks, cardfaces.BoardTask{Task: note})...)
 	r.plan(t, plan.ID, raw, "5e1f")
 	if _, err := r.pg.DB().Exec(`UPDATE plan_revisions SET created_at = $2 WHERE task_id = $1`, plan.ID, planned); err != nil {
 		t.Fatal(err)
@@ -85,8 +85,8 @@ func TestFinishedCardsOfferNothing(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	ended := time.Now().Add(-time.Hour)
-	card := func(id string, n int64, status string) factoryd.BoardTask {
-		return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", IssueNumber: n, Objective: "Build part " + id,
+	card := func(id string, n int64, status string) cardfaces.BoardTask {
+		return cardfaces.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: status, Repository: "sf/code", IssueNumber: n, Objective: "Build part " + id,
 			Why: "The board needs it.", CreatedAt: ended.Add(-time.Hour), FinishedAt: &ended}}
 	}
 	failed := card("t-fail", 42, "failed")
@@ -120,7 +120,7 @@ func TestFindingsPassTheFaceScrubber(t *testing.T) {
 			f.Findings, f.AuditFindings, f.AuditConfirmable, f.FindingOrder, f.FindingTexts[id] = append(f.Findings, id), append(f.AuditFindings, id), append(f.AuditConfirmable, id), append(f.FindingOrder, id), text
 		}
 	})
-	r.replaceCards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41,
+	r.replaceCards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41,
 		Objective: "Import a snapshot back", BudgetEUR: 2, CreatedAt: time.Now()}})
 	seatAsk(t, r, "t-f", casekinds.CaseSessionCap, facts)
 	opened := drawer(t, r, ck, "t-f", "overview")

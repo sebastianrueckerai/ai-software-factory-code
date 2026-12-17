@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -33,7 +34,7 @@ type faced struct {
 	fx    facefixtures.Fixture
 	c     cases.Case
 	facts cases.Facts
-	face  factoryd.AskFace
+	face  cardfaces.AskFace
 }
 
 // facedFixtures are the faces of every fixture that asks: its case, or the
@@ -58,7 +59,7 @@ func facedFixtures(t *testing.T) []faced {
 			f.CaseFacts = fx.Facts
 		}
 		if fx.Ask != nil {
-			f.Recommend = factoryd.RecommendationOf(fx.Ask.Detail)
+			f.Recommend = cardfaces.RecommendationOf(fx.Ask.Detail)
 		}
 		out = append(out, faced{fx, *c, f, factoryd.FaceOf(*c, f)})
 	}

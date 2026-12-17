@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // sessionsTimeline is t-r's timeline with two sessions: s1 on
@@ -76,8 +76,8 @@ const ()
 // its timeline lines, which carry factoryd's words alone.
 func TestChatSessionReadsRefuseAProver(t *testing.T) {
 	r, g := newSessionsRig(t)
-	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec", Repository: "sf/code", IssueNumber: 90}},
-		factoryd.BoardTask{Task: kernel.Task{ID: "t-prove", Kind: "agent", Status: "running",
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec", Repository: "sf/code", IssueNumber: 90}},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-prove", Kind: "agent", Status: "running",
 			Source: kernel.SourceProver, Parent: "t-plan", Track: policy.TrackDirect, Repository: "sf/code"}})
 	r.objects["sessions/t-prove/timeline.jsonl"] = []byte(sessionsTimeline)
 	r.objects["sessions/t-prove/s1.jsonl"] = []byte(strings.ReplaceAll(s1Transcript, "a.go", "proofs/key_log/key_log_test.go"))

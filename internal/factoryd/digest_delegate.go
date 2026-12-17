@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -103,7 +104,7 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 		}
 		hosts := OutboundHosts(tree, d.Forgejo.PublicURL, parent.Repository)
 		b := brief.Text{Title: sanitize.Outbound(in.Title, hosts), Why: sanitize.Outbound(in.Why, hosts), Summary: sanitize.Outbound(in.Summary, hosts),
-			Body: sanitize.Outbound(withoutAcceptance(in.Brief)+"\n\nAcceptance:\n- "+strings.Join(items, "\n- "), hosts)}
+			Body: sanitize.Outbound(cardfaces.WithoutAcceptance(in.Brief)+"\n\nAcceptance:\n- "+strings.Join(items, "\n- "), hosts)}
 		if n := utf8.RuneCountInString(b.Title); n > 255 {
 			http.Error(w, fmt.Sprintf("the title is %d characters with its links defanged (hxxps://host[.]example), over the 255 a title takes: shorten it or drop the links", n),
 				http.StatusBadRequest)
@@ -152,18 +153,11 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 	}
 }
 
-// DelegationBody is the body of the card parent's agent delegates with
-// brief.
-func DelegationBody(parent kernel.Task, brief string) string {
-	return alerts.CardText(fmt.Sprintf("Delegated by card #%d (%s): it starts when that card is done and builds on its merge.\n\n%s",
-		parent.IssueNumber, parent.ID, brief), alerts.CardFields{Rung: alerts.RungCheap, RungReason: "delegated routine work"})
-}
-
 // fileDelegation files the child of brief b on the direct track: the
 // issue and the row (FileTask), the dependency on the parent, then its
 // workflow, which waits in waiting-deps until the parent is done.
 func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b brief.Text) (kernel.Task, forge.IssueRef, error) {
-	b.Body = DelegationBody(parent, b.Body)
+	b.Body = cardfaces.DelegationBody(parent, b.Body)
 	t, err := plans.FileEntry(p, kernel.Task{
 		ID: kernel.NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
 		Objective: alerts.IssueObjective(b.Title, b.Body), Repository: parent.Repository, Source: kernel.SourceDelegate, Parent: parent.ID,
@@ -189,23 +183,4 @@ func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, par
 		log.Printf("task %s: start workflow: %v", t.ID, err)
 	}
 	return t, ref, nil
-}
-
-// withoutAcceptance is brief without an "Acceptance:" section of its own,
-// which the list the call carries replaces: the list alone counts.
-func withoutAcceptance(brief string) string {
-	var kept []string
-	in := false
-	for l := range strings.Lines(brief) {
-		l = strings.TrimRight(l, "\n")
-		switch {
-		case strings.TrimSpace(l) == "Acceptance:":
-			in = true
-		case in && strings.HasPrefix(l, "- "):
-		default:
-			in = false
-			kept = append(kept, l)
-		}
-	}
-	return strings.TrimSpace(strings.Join(kept, "\n"))
 }

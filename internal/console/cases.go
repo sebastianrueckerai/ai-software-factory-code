@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -24,7 +25,7 @@ import (
 // takes.
 type caseRow struct {
 	Case   cases.Case
-	Face   factoryd.Face
+	Face   cardfaces.Face
 	Since  time.Time
 	At, Of int
 	// Key names the page in view, PrevKey and NextKey the pages beside it
@@ -76,7 +77,7 @@ func (r caseRow) Waiting() string {
 
 // caseSet is what one board read holds of its repository's cases: the
 // desk, the cases at the human each card read shows, its helpers' among
-// them (factoryd.CardCases), and each task's live ask, the newest live
+// them (cardfaces.CardCases), and each task's live ask, the newest live
 // case an answer on the task ends. The minute pass withdraws an older ask
 // the live one replaced.
 type caseSet struct {
@@ -86,7 +87,7 @@ type caseSet struct {
 }
 
 // caseSetOf reads repository's case set with the cases cards show.
-func (c *Console) caseSetOf(ctx context.Context, repository string, cards ...factoryd.BoardTask) (caseSet, error) {
+func (c *Console) caseSetOf(ctx context.Context, repository string, cards ...cardfaces.BoardTask) (caseSet, error) {
 	desk, err := c.cfg.CaseDesk(ctx, repository)
 	cs := caseSet{desk: desk, byCard: map[string][]cases.Case{}, liveAsk: map[string]cases.Case{}}
 	if err != nil {
@@ -102,16 +103,16 @@ func (c *Console) caseSetOf(ctx context.Context, repository string, cards ...fac
 }
 
 // adopt files the cases each card of cards shows, its helpers' among them.
-func (cs caseSet) adopt(cards ...factoryd.BoardTask) {
+func (cs caseSet) adopt(cards ...cardfaces.BoardTask) {
 	for _, bt := range cards {
-		cs.byCard[bt.ID] = factoryd.CardCases(bt, cs.desk.Cases)
+		cs.byCard[bt.ID] = cardfaces.CardCases(bt, cs.desk.Cases)
 	}
 }
 
 // askingCards are the cards that show a case at the human in cs but that
 // cards, the board's read, does not hold (factoryd.AskingCards), filed in
 // cs, so Needs you holds the row whatever page the card is on.
-func (c *Console) askingCards(ctx context.Context, cs caseSet, cards []factoryd.BoardTask) []factoryd.BoardTask {
+func (c *Console) askingCards(ctx context.Context, cs caseSet, cards []cardfaces.BoardTask) []cardfaces.BoardTask {
 	out, err := factoryd.AskingCards(ctx, c.cfg.Tasks, cs.desk.Cases, cards)
 	if err != nil {
 		log.Printf("console: the cards of the cases at the human: %v", err)
@@ -137,7 +138,7 @@ func (cs caseSet) faceAt(k cases.Case) time.Time {
 // pages (factoryd.CardPages) in view, the first when that page is no
 // longer there; the row waits since its oldest case was faced A card
 // whose pages ask nothing has a row with no case.
-func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt factoryd.BoardTask, k card, cs caseSet, inView string) need {
+func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt cardfaces.BoardTask, k card, cs caseSet, inView string) need {
 	// each request whose body answers a page, read once
 	read := map[int64]*approvalCard{}
 	pages := factoryd.CardPages(bt, cs.byCard[bt.ID], cs.desk.Asks, v.pending, func(a kernel.ApprovalRequest) factoryd.Request {
@@ -153,8 +154,8 @@ func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt fact
 	// asks nothing, on the small card and on the opened one
 	if slices.ContainsFunc(v.pending, func(a kernel.ApprovalRequest) bool { return a.TaskID == bt.ID }) {
 		pages = slices.DeleteFunc(pages, func(p factoryd.CardPage) bool {
-			_, part := factoryd.HoldoutOn(p.Case)
-			return factoryd.PlanCase(p.Case) && !part && planSlotOf(p.Face, p.Case) == nil
+			_, part := cardfaces.HoldoutOn(p.Case)
+			return cardfaces.PlanCase(p.Case) && !part && planSlotOf(p.Face, p.Case) == nil
 		})
 	}
 	if len(pages) == 0 {
@@ -191,7 +192,7 @@ func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt fact
 	if at+1 < len(pages) {
 		row.NextKey = pages[at+1].Key()
 	}
-	if factoryd.PlanCase(shown.Case) && shown.Part == 0 {
+	if cardfaces.PlanCase(shown.Case) && shown.Part == 0 {
 		if slot := planSlotOf(shown.Face, shown.Case); slot != nil {
 			hosts := v.policy.Document.LinkHosts
 			for i := range slot.Choices {
@@ -207,8 +208,8 @@ func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt fact
 // planSlotOf is the form of plan case k, whose face is face: the
 // question's choices, the one the face recommends checked, or the
 // confirmation. A case that names no revision and no index has none.
-func planSlotOf(face factoryd.Face, k cases.Case) *planSlot {
-	revision, index := factoryd.FactInt(k, "revision"), factoryd.FactInt(k, "index")
+func planSlotOf(face cardfaces.Face, k cases.Case) *planSlot {
+	revision, index := cardfaces.FactInt(k, "revision"), cardfaces.FactInt(k, "index")
 	if revision == 0 || index == 0 {
 		return nil
 	}
@@ -263,7 +264,7 @@ func (c *Console) climbing(ctx context.Context, q kernel.ApprovalRequest) (cases
 	if err != nil {
 		return cases.Case{}, false, err
 	}
-	i := slices.IndexFunc(open, func(k cases.Case) bool { return factoryd.RequestAnswers(q, k) })
+	i := slices.IndexFunc(open, func(k cases.Case) bool { return cardfaces.RequestAnswers(q, k) })
 	if i < 0 || open[i].Status == cases.CaseAtHuman {
 		return cases.Case{}, false, nil
 	}
@@ -273,7 +274,7 @@ func (c *Console) climbing(ctx context.Context, q kernel.ApprovalRequest) (cases
 // faced says a case at the human holds request a.
 func (cs caseSet) faced(a kernel.ApprovalRequest) bool {
 	return slices.ContainsFunc(cs.desk.Cases, func(k cases.Case) bool {
-		return k.Status == cases.CaseAtHuman && k.TaskID == a.TaskID && factoryd.RequestAnswers(a, k)
+		return k.Status == cases.CaseAtHuman && k.TaskID == a.TaskID && cardfaces.RequestAnswers(a, k)
 	})
 }
 

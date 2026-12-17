@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -20,7 +20,7 @@ import (
 // closes with the choice.
 func TestChatAnswerRow(t *testing.T) {
 	r, chat, _ := newChatRig(t)
-	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code",
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code",
 		IssueNumber: 14, Objective: "needs you: which store?"},
 		Question: &cases.HumanQuestion{Ask: "Which store?", Choices: []cases.QuestionChoice{{Value: "say:Postgres", Label: "Postgres"}, {Value: "say:SQLite", Label: "SQLite"}}}})
 	ck, s := r.loggedIn(t)

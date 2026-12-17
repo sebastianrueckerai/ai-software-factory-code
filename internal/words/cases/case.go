@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
@@ -176,4 +177,10 @@ func CaseKinds() []casekinds.CaseKind {
 		casekinds.CaseConfigRefused, casekinds.CasePlanCriteria, casekinds.CasePlanHeld, casekinds.CaseProviderFreeze, casekinds.CasePlatformFault, casekinds.CasePlatformDeaths,
 		casekinds.CaseProviderOutage, casekinds.CaseWakeReply,
 	}
+}
+
+// PlanWaitCase says case c is the case of plan t's wait on its failed card
+// (ownFailedCard): it sits beside the plan, which no run holds.
+func PlanWaitCase(c Case, t kernel.Task) bool {
+	return c.Kind == casekinds.CaseDependencyFailed && t.Track == policy.TrackPlan
 }

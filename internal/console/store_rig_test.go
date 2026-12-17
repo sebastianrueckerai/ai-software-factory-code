@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -184,7 +185,7 @@ func (r *rig) alerts(t testing.TB, rows ...alerts.Alert) {
 // then the columns a filing leaves to the run (gate, admission, usage,
 // model, hold, finish), its dependencies, and the ask of a card waiting on
 // a human, which opens its case at the human (ask).
-func (r *rig) cards(t testing.TB, bts ...factoryd.BoardTask) {
+func (r *rig) cards(t testing.TB, bts ...cardfaces.BoardTask) {
 	t.Helper()
 	r.writeCards(t, bts...)
 	for _, bt := range bts {
@@ -195,7 +196,7 @@ func (r *rig) cards(t testing.TB, bts ...factoryd.BoardTask) {
 }
 
 // writeCards is cards without the asks.
-func (r *rig) writeCards(t testing.TB, bts ...factoryd.BoardTask) {
+func (r *rig) writeCards(t testing.TB, bts ...cardfaces.BoardTask) {
 	t.Helper()
 	ctx := context.Background()
 	bts = parentsFirst(r.withParents(t, bts))
@@ -255,7 +256,7 @@ func (r *rig) writeCards(t testing.TB, bts ...factoryd.BoardTask) {
 // a human card's question and an agent's are question_asked rows, any other
 // stop a trip of the kind bt.AskKind names, other when none, with bt's
 // escalation and choices. The case stands at the human.
-func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
+func (r *rig) ask(t testing.TB, bt cardfaces.BoardTask) int64 {
 	t.Helper()
 	ctx := context.Background()
 	k := bt.Task
@@ -311,14 +312,14 @@ func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
 
 // reviewedCard is the card of the rig's pending merge request, which a
 // test's own t-m replaces.
-func reviewedCard() factoryd.BoardTask {
-	return factoryd.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}}
+func reviewedCard() cardfaces.BoardTask {
+	return cardfaces.BoardTask{Task: kernel.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}}
 }
 
 // replaceCards empties the tasks, their cases and their events, which the
 // approval requests' rows outlive, and writes bts, the rig's t-m among them
 // unless bts name one.
-func (r *rig) replaceCards(t testing.TB, bts ...factoryd.BoardTask) {
+func (r *rig) replaceCards(t testing.TB, bts ...cardfaces.BoardTask) {
 	t.Helper()
 	r.clear(t, false, "tasks")
 	for _, stmt := range []string{
@@ -334,25 +335,25 @@ func (r *rig) replaceCards(t testing.TB, bts ...factoryd.BoardTask) {
 
 // withReviewed is bts with the rig's t-m, unless bts hold a t-m or a card of
 // its issue.
-func withReviewed(bts []factoryd.BoardTask) []factoryd.BoardTask {
+func withReviewed(bts []cardfaces.BoardTask) []cardfaces.BoardTask {
 	m := reviewedCard()
-	if slices.ContainsFunc(bts, func(b factoryd.BoardTask) bool {
+	if slices.ContainsFunc(bts, func(b cardfaces.BoardTask) bool {
 		return b.ID == m.ID || b.Repository == m.Repository && b.IssueNumber == m.IssueNumber
 	}) {
 		return bts
 	}
-	return append([]factoryd.BoardTask{m}, bts...)
+	return append([]cardfaces.BoardTask{m}, bts...)
 }
 
 // parentsFirst orders bts so a card follows its parent, the rest as given.
-func parentsFirst(bts []factoryd.BoardTask) []factoryd.BoardTask {
-	var out []factoryd.BoardTask
+func parentsFirst(bts []cardfaces.BoardTask) []cardfaces.BoardTask {
+	var out []cardfaces.BoardTask
 	pending := slices.Clone(bts)
 	for len(pending) > 0 {
 		n := len(pending)
 		for i := 0; i < len(pending); {
 			p := pending[i].Parent
-			if p == "" || !slices.ContainsFunc(pending, func(b factoryd.BoardTask) bool { return b.ID == p }) {
+			if p == "" || !slices.ContainsFunc(pending, func(b cardfaces.BoardTask) bool { return b.ID == p }) {
 				out = append(out, pending[i])
 				pending = slices.Delete(pending, i, i+1)
 				continue
@@ -382,9 +383,9 @@ func (w rigWorkflows) Signal(_ context.Context, taskID, name string, sig activit
 // set writes tasks as cards, those waiting on a human stopped for reason.
 func (r *rig) set(t testing.TB, reason string, tasks ...kernel.Task) {
 	t.Helper()
-	var bts []factoryd.BoardTask
+	var bts []cardfaces.BoardTask
 	for _, k := range tasks {
-		b := factoryd.BoardTask{Task: k}
+		b := cardfaces.BoardTask{Task: k}
 		if k.Status == "waiting-human" {
 			b.Escalation = reason
 		}
@@ -404,7 +405,7 @@ func (r *rig) task(t testing.TB, id string) kernel.Task {
 }
 
 // boardTask reads card id as the board reads it.
-func (r *rig) boardTask(t testing.TB, id string) factoryd.BoardTask {
+func (r *rig) boardTask(t testing.TB, id string) cardfaces.BoardTask {
 	t.Helper()
 	bt, _, err := r.pg.BoardTask(context.Background(), id)
 	if err != nil {
@@ -535,7 +536,7 @@ func (r *rig) drop(t testing.TB, id string) {
 }
 
 // allCards are the stored cards of every project, as the board reads them.
-func (r *rig) allCards(t testing.TB) []factoryd.BoardTask {
+func (r *rig) allCards(t testing.TB) []cardfaces.BoardTask {
 	t.Helper()
 	rows, err := r.pg.DB().QueryContext(context.Background(), `SELECT id FROM tasks ORDER BY created_at, id`)
 	if err != nil {
@@ -552,7 +553,7 @@ func (r *rig) allCards(t testing.TB) []factoryd.BoardTask {
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	var out []factoryd.BoardTask
+	var out []cardfaces.BoardTask
 	for _, id := range ids {
 		out = append(out, r.boardTask(t, id))
 	}
@@ -581,12 +582,12 @@ func (r *rig) plansOf(t testing.TB, id string) []json.RawMessage {
 // withParents is bts with, for each parent a card names that neither bts
 // nor the store holds, a long-finished card of that id: the store refuses a
 // card whose parent it does not hold.
-func (r *rig) withParents(t testing.TB, bts []factoryd.BoardTask) []factoryd.BoardTask {
-	var stubs []factoryd.BoardTask
+func (r *rig) withParents(t testing.TB, bts []cardfaces.BoardTask) []cardfaces.BoardTask {
+	var stubs []cardfaces.BoardTask
 	for _, bt := range bts {
 		p := bt.Parent
-		if p == "" || slices.ContainsFunc(bts, func(b factoryd.BoardTask) bool { return b.ID == p }) ||
-			slices.ContainsFunc(stubs, func(b factoryd.BoardTask) bool { return b.ID == p }) {
+		if p == "" || slices.ContainsFunc(bts, func(b cardfaces.BoardTask) bool { return b.ID == p }) ||
+			slices.ContainsFunc(stubs, func(b cardfaces.BoardTask) bool { return b.ID == p }) {
 			continue
 		}
 		if _, ok, err := r.pg.Task(context.Background(), p); err != nil {
@@ -595,7 +596,7 @@ func (r *rig) withParents(t testing.TB, bts []factoryd.BoardTask) []factoryd.Boa
 			continue
 		}
 		long := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-		stubs = append(stubs, factoryd.BoardTask{Task: kernel.Task{ID: p, Kind: "agent", Status: "done", Track: policy.TrackDirect,
+		stubs = append(stubs, cardfaces.BoardTask{Task: kernel.Task{ID: p, Kind: "agent", Status: "done", Track: policy.TrackDirect,
 			Repository: bt.Repository, IssueNumber: 900000 + int64(len(stubs)), Objective: "the parent of " + bt.ID, CreatedAt: long, FinishedAt: &long}})
 	}
 	return append(stubs, bts...)

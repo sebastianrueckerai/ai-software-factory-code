@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -96,7 +96,7 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	if want := []string{"1414 t1414 work bound 3 of 3 2h0m0s", "1453 t1453 waits on #1451 40m0s", "0 t-noissue " + kernel.QueueNoIssue + " 0s"}; !slices.Equal(queue, want) {
 		t.Errorf("queue = %q, want %q", queue, want)
 	}
-	if d.Slots != (factoryd.BoardDigestSlots{Held: 1, Bound: 3}) {
+	if d.Slots != (cardfaces.BoardDigestSlots{Held: 1, Bound: 3}) {
 		t.Errorf("slots = %+v, want 1 of 3", d.Slots)
 	}
 	if len(d.Plans) != 1 || d.Plans[0].Issue != 1344 || !maps.Equal(d.Plans[0].Children, map[string]int{"done": 2, "running": 1, "waiting-deps": 1, "queued": 2, "failed": 1}) {

@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -56,12 +57,6 @@ const (
 	maxQuestions      = 5
 	maxOutline        = 10
 )
-
-// PlanSpec is the spec of an approval request of kind plan.
-type PlanSpec struct {
-	Revision int    `json:"revision"`
-	SHA256   string `json:"sha256"`
-}
 
 // PlanApprovalReason is the reason of the plan approval of revision of
 // issue's plan, its cards, while open questions wait for their answers.
@@ -2220,13 +2215,13 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	if err != nil {
 		return plans.PlanRef{}, err
 	}
-	want := PlanSpec{Revision: rev.Revision, SHA256: rev.SHA256}
+	want := plans.PlanSpec{Revision: rev.Revision, SHA256: rev.SHA256}
 	spec, err := json.Marshal(want)
 	if err != nil {
 		return plans.PlanRef{}, err
 	}
 	if !slices.ContainsFunc(pending, func(a kernel.ApprovalRequest) bool {
-		var have PlanSpec
+		var have plans.PlanSpec
 		return a.Kind == kernel.ApprovalPlan && a.TaskID == taskID && json.Unmarshal(a.Spec, &have) == nil && have == want
 	}) {
 		id, err := r.store.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalPlan, TaskID: taskID, Project: t.Repository, Spec: spec,
@@ -2367,7 +2362,7 @@ func PlanAskRow(q plans.PlanQuestion, revision, index int) map[string]any {
 // ConfirmationRow is the question_asked row of revision's confirmation q,
 // asked as question index, with its why.
 func ConfirmationRow(q plans.PlanQuestion, revision, index int) map[string]any {
-	return map[string]any{"question": q.Text, "why": planConfirmWhy, "revision": revision, "index": index, "kind": plans.QuestionConfirmation}
+	return map[string]any{"question": q.Text, "why": cardfaces.PlanConfirmWhy, "revision": revision, "index": index, "kind": plans.QuestionConfirmation}
 }
 
 // askConfirmation appends the confirmation question to revision's stored
@@ -3014,7 +3009,7 @@ func (r *planning) recordInherited(ctx context.Context, from, card kernel.Task) 
 // Suggestion is the line of an ask row's suggested answer, offers its
 // answers: who suggests which label, "" for none.
 func Suggestion(detail map[string]any, offers []cases.AskOffer) string {
-	r := RecommendationOf(detail)
+	r := cardfaces.RecommendationOf(detail)
 	if r.Action == "" {
 		return ""
 	}

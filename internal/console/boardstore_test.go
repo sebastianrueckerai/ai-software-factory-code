@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -20,7 +21,7 @@ func boardStore(t *testing.T) *messenger.Store {
 	return &messenger.Store{PGStore: factorydtest.Store(t, "console")}
 }
 
-func boardIDs(tasks []factoryd.BoardTask) []string {
+func boardIDs(tasks []cardfaces.BoardTask) []string {
 	var out []string
 	for _, tk := range tasks {
 		out = append(out, tk.ID)
@@ -103,7 +104,7 @@ func TestTheDoneColumnIsNewestFirstAndPagesDropAndRepeatNoCard(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page := func(q factoryd.FinishedQuery, want ...string) []factoryd.BoardTask {
+	page := func(q factoryd.FinishedQuery, want ...string) []cardfaces.BoardTask {
 		t.Helper()
 		q.Repository, q.Since, q.Statuses = "sf/r", base.AddDate(0, 0, -7), cases.FinalStatuses
 		got, _, err := pg.FinishedTasks(ctx, q)

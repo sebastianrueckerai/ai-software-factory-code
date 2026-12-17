@@ -5,13 +5,13 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -39,7 +39,7 @@ type labSceneJSON struct {
 	Config        *policy.ProjectConfig
 	MonthCap      float64
 	PRFiles       map[string]string
-	Tasks         []factoryd.BoardTask
+	Tasks         []cardfaces.BoardTask
 	Deps          map[string][]string
 	Plans         map[string][]plans.PlanRevision
 	Questions     map[string][]plans.PlanQuestion
@@ -85,8 +85,8 @@ func (j labSceneJSON) check(now time.Time) error {
 		ids[t.ID] = true
 	}
 	for _, t := range j.Tasks {
-		if !slices.Contains(factoryd.Statuses, t.Status) {
-			return fmt.Errorf("task %s: status %q is none of %v", t.ID, t.Status, factoryd.Statuses)
+		if !slices.Contains(cardfaces.Statuses, t.Status) {
+			return fmt.Errorf("task %s: status %q is none of %v", t.ID, t.Status, cardfaces.Statuses)
 		}
 		if t.Gate != "" && !slices.Contains(labGates, t.Gate) {
 			return fmt.Errorf("task %s: gate %q is none of %v", t.ID, t.Gate, labGates)

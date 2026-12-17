@@ -11,13 +11,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-const (
-	// ResumedWaitReason starts the reason of a resumed card the work bound
-	// holds back, "resumed: work bound N of M live, K ahead", so the
-	// monitor's queued_over_bound names a resumed wait as such.
-	ResumedWaitReason = "resumed: work bound "
-)
-
 // resumesIntoSlot reports whether card t is parked, holding no slot, so
 // that a session start must pass the work bound: waiting on a person, a
 // cap, an image or a dependency, in the approval gate, or already waiting

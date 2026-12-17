@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -269,16 +270,16 @@ func routineAnswers(rv upkeep.RoutineView, f boardFilter, csrf, tab string) []an
 	var out []answerView
 	switch {
 	case rv.State.SkipNext:
-		out = append(out, answer(factoryd.KeyUndoSkip, "skip", hidden{"undo", "1"}))
+		out = append(out, answer(cardfaces.KeyUndoSkip, "skip", hidden{"undo", "1"}))
 	case len(rv.Routine.Schedule) > 0:
 		out = append(out, answer(cases.AnswerSkipRun, "skip"))
 	}
 	switch {
 	case !rv.Routine.Toggles():
 	case rv.State.NeedsMe != nil:
-		out = append(out, answer(factoryd.KeyFollowFile, "needs-me", hidden{"undo", "1"}))
+		out = append(out, answer(cardfaces.KeyFollowFile, "needs-me", hidden{"undo", "1"}))
 	case rv.FilesInForce() == policy.FilesHuman:
-		out = append(out, answer(factoryd.KeyRunAlone, "needs-me", hidden{"needs_me", "0"}))
+		out = append(out, answer(cardfaces.KeyRunAlone, "needs-me", hidden{"needs_me", "0"}))
 	default:
 		out = append(out, answer(cases.AnswerNeedsMe, "needs-me", hidden{"needs_me", "1"}))
 	}

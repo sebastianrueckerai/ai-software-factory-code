@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -164,7 +165,7 @@ func (q planQuestion) ChoiceWords() string {
 // its inputs and expected numbers, its state's words, and whether it is
 // a page of its own (a proposal, the round's confirmation unanswered).
 type planHoldout struct {
-	factoryd.HoldoutRow
+	cardfaces.HoldoutRow
 	Blurb string
 }
 
@@ -195,7 +196,7 @@ func (c *Console) approvalCard(ctx context.Context, a kernel.ApprovalRequest, ac
 	switch a.Kind {
 	case kernel.ApprovalMerge:
 		k.PRURL = fmt.Sprintf("%s/pulls/%d", base, a.PRNumber)
-		if errors.Is(err, factoryd.ErrRequestSpec) {
+		if errors.Is(err, cardfaces.ErrRequestSpec) {
 			k.Problem = "The console could not read the merge request: " + errText(err) + "."
 			break
 		}

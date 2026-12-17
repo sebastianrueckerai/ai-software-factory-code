@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 const (
@@ -544,11 +545,11 @@ func (agentDocTasks) Task(context.Context, string) (kernel.Task, bool, error) {
 	return kernel.Task{}, false, nil
 }
 
-func (agentDocTasks) BoardTasks(context.Context, string) ([]factoryd.BoardTask, error) {
+func (agentDocTasks) BoardTasks(context.Context, string) ([]cardfaces.BoardTask, error) {
 	return nil, nil
 }
 
-func (agentDocTasks) FinishedTasks(context.Context, factoryd.FinishedQuery) ([]factoryd.BoardTask, int, error) {
+func (agentDocTasks) FinishedTasks(context.Context, factoryd.FinishedQuery) ([]cardfaces.BoardTask, int, error) {
 	return nil, 0, nil
 }
 

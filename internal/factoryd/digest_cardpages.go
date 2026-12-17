@@ -1,23 +1,21 @@
 package factoryd
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // PromiseRow is one promise of a plan as its rows stand now: the plan's
@@ -36,15 +34,6 @@ func (r PromiseRow) Settled() bool { return r.Verdict == "met" || r.Verdict == "
 func (r PromiseRow) GateLine() bool {
 	state, _ := GateEvidence(r.ID, r.Evidence)
 	return r.Verdict == "met" && (r.Kind == plans.CriterionTest || r.Kind == plans.CriterionInvariant) && state != ""
-}
-
-// HoldoutRow is an extra promise of a plan's round: its proof, its index
-// among the round's from 1, and whether the plan's confirmation waits for
-// its answer.
-type HoldoutRow struct {
-	gateresults.PlanProof
-	Index   int
-	Decides bool
 }
 
 // Request is a pending approval request with the rows its faces read, as
@@ -66,7 +55,7 @@ type HoldoutRow struct {
 type Request struct {
 	kernel.ApprovalRequest
 	Merge                    MergeSpec
-	PlanSpec                 PlanSpec
+	PlanSpec                 plans.PlanSpec
 	CriteriaSpec             CriteriaSpec
 	Healed                   bool
 	HeadErr                  error
@@ -75,16 +64,12 @@ type Request struct {
 	Unsettled                []string
 	Delivered, ClosesItself  bool
 	ClosedCard               bool
-	Run                      *RunFact
+	Run                      *cardfaces.RunFact
 	Plan                     plans.Plan
 	TakeOffRefs, TakeOffWhys []string
 	PlanQuestions            []plans.PlanQuestion
-	HoldoutRows              []HoldoutRow
+	HoldoutRows              []cardfaces.HoldoutRow
 }
-
-// ErrRequestSpec is a request whose spec does not read, which names no
-// rows to read.
-var ErrRequestSpec = errors.New("the request's spec does not read")
 
 // RequestReads are the store's reads a request's rows come from.
 type RequestReads interface {
@@ -109,7 +94,7 @@ func ReadRequest(ctx context.Context, s RequestReads, a kernel.ApprovalRequest, 
 	switch a.Kind {
 	case kernel.ApprovalMerge:
 		if err := json.Unmarshal(a.Spec, &r.Merge); err != nil {
-			return r, fmt.Errorf("%w: %v", ErrRequestSpec, err)
+			return r, fmt.Errorf("%w: %v", cardfaces.ErrRequestSpec, err)
 		}
 		// a red request whose recorded head's checks are green now (#1013)
 		// merges again; a read that fails leaves the red face
@@ -170,7 +155,7 @@ func MergeRows(ctx context.Context, s interface {
 // its questions and its round's extra promises.
 func (r *Request) planRows(ctx context.Context, s RequestReads) error {
 	if err := json.Unmarshal(r.Spec, &r.PlanSpec); err != nil {
-		return fmt.Errorf("%w: %v", ErrRequestSpec, err)
+		return fmt.Errorf("%w: %v", cardfaces.ErrRequestSpec, err)
 	}
 	rev, ok, err := s.PlanRevision(ctx, r.TaskID, r.PlanSpec.Revision)
 	switch {
@@ -215,7 +200,7 @@ func (r *Request) planRows(ctx context.Context, s RequestReads) error {
 	}
 	for _, ho := range proofs {
 		if ho.Origin == gateresults.ProofOriginHoldout && ho.Round == r.PlanSpec.Revision {
-			r.HoldoutRows = append(r.HoldoutRows, HoldoutRow{PlanProof: ho, Index: len(r.HoldoutRows) + 1, Decides: confirming && ho.State == gateresults.ProofProposed})
+			r.HoldoutRows = append(r.HoldoutRows, cardfaces.HoldoutRow{PlanProof: ho, Index: len(r.HoldoutRows) + 1, Decides: confirming && ho.State == gateresults.ProofProposed})
 		}
 	}
 	return nil
@@ -226,7 +211,7 @@ func (r *Request) planRows(ctx context.Context, s RequestReads) error {
 // request the newest run of its tests a human asked for.
 func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 	if err := json.Unmarshal(r.Spec, &r.CriteriaSpec); err != nil {
-		return fmt.Errorf("%w: %v", ErrRequestSpec, err)
+		return fmt.Errorf("%w: %v", cardfaces.ErrRequestSpec, err)
 	}
 	rev, ok, err := s.PlanRevision(ctx, r.TaskID, r.CriteriaSpec.Revision)
 	if err != nil {
@@ -272,7 +257,7 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 		return fmt.Errorf("the runs of %s's tests: %w", r.TaskID, err)
 	}
 	for _, e := range runs {
-		if run, asked := RunOf(e); asked && e.Detail["task"] == r.CriteriaSpec.Task {
+		if run, asked := cardfaces.RunOf(e); asked && e.Detail["task"] == r.CriteriaSpec.Task {
 			r.Run = &run
 			break
 		}
@@ -280,35 +265,9 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 	return nil
 }
 
-// RequestAnswers says request a is the body of case c: a merge request of
-// the merge case that names it, a resource request of its case of the
-// resource kind (the export's shape, as the store opens no case of its own
-// for one), a criteria request of the criteria case that names it, a
-// plan's of a question or the confirmation of its revision, or of one that
-// names no revision. The case names the request by its id however its
-// facts decode the number.
-func RequestAnswers(a kernel.ApprovalRequest, c cases.Case) bool {
-	id, named := c.Facts["approval"]
-	raw, _ := json.Marshal(id)
-	mine := string(raw) == fmt.Sprint(a.ID)
-	switch c.Kind {
-	case casekinds.CaseMergeApproval:
-		return a.Kind == kernel.ApprovalMerge && mine
-	case casekinds.CaseKind(kernel.ApprovalResource):
-		return a.Kind == kernel.ApprovalResource && (!named || mine)
-	case casekinds.CasePlanCriteria:
-		return (a.Kind == kernel.ApprovalCriteria || a.Kind == kernel.ApprovalCriteriaRerun) && mine
-	case casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation:
-		var spec PlanSpec
-		revision := planCaseRevision(c)
-		return a.Kind == kernel.ApprovalPlan && json.Unmarshal(a.Spec, &spec) == nil && spec.Revision == revision
-	}
-	return false
-}
-
 // planFacts are what plan request r names of its plan.
-func (r Request) planFacts() PlanFacts {
-	p := PlanFacts{OffMain: r.TakeOffRefs, OffMainWhys: r.TakeOffWhys}
+func (r Request) planFacts() cardfaces.PlanFacts {
+	p := cardfaces.PlanFacts{OffMain: r.TakeOffRefs, OffMainWhys: r.TakeOffWhys}
 	if r.Plan.Spec != nil {
 		p.Outcome = r.Plan.Spec.Outcome
 	}
@@ -369,7 +328,7 @@ func (r *Request) parts(c cases.Case) []cases.Case {
 		c = OnOpen(c, r.Unsettled, nil, 0)
 		for _, p := range r.Promises {
 			if p.Kind == plans.CriterionHuman && slices.Contains(r.Unsettled, p.ID) {
-				out = append(out, OnPromise(c, PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: p.PlanCriterion.Evidence}))
+				out = append(out, OnPromise(c, cardfaces.PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: p.PlanCriterion.Evidence}))
 			}
 		}
 	case casekinds.CasePlanCriteria:
@@ -380,13 +339,13 @@ func (r *Request) parts(c cases.Case) []cases.Case {
 		for _, p := range r.Promises {
 			if !p.GateLine() && !p.Settled() {
 				_, line := GateEvidence(p.ID, p.Evidence)
-				out = append(out, OnPromise(c, PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: line}))
+				out = append(out, OnPromise(c, cardfaces.PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: line}))
 			}
 		}
 	case casekinds.CasePlanConfirmation:
 		for _, h := range r.HoldoutRows {
 			if h.Decides {
-				out = append(out, OnHoldout(c, HoldoutFact{Idx: h.Idx, Claim: h.Claim}))
+				out = append(out, OnHoldout(c, cardfaces.HoldoutFact{Idx: h.Idx, Claim: h.Claim}))
 			}
 		}
 	}
@@ -399,47 +358,16 @@ func healed(c cases.Case) cases.Case {
 	return c
 }
 
-// healedLeft is the story's last line of a merge whose checks healed.
-const healedLeft = "The checks healed after a re-run."
-
 // withDeps is case c of card t with the cards a human's work card waits
 // for and that are not done, as the board read them in the shape Act's
 // facts read them, among its facts: its face says what it waits for, and
 // offers "I did it" once none is left.
-func withDeps(c cases.Case, t BoardTask) cases.Case {
+func withDeps(c cases.Case, t cardfaces.BoardTask) cases.Case {
 	if t.Kind != "human" || len(t.Dependencies) == 0 {
 		return c
 	}
 	c.Facts = withFacts(c.Facts, map[string]any{"dependencies": t.Dependencies})
 	return c
-}
-
-// ShowsCases says card t shows its cases at the human, cases: an open
-// card shows them all, a finished one only for a plan's wait, its
-// criteria, a held plan, its issue left open after its end or a helper's
-// case.
-func ShowsCases(t kernel.Task, ofCard []cases.Case) bool {
-	return slices.ContainsFunc(ofCard, func(o cases.Case) bool {
-		return !kernel.Final(t.Status) || PlanWaitCase(o, t) || o.Kind == casekinds.CasePlanCriteria || o.Kind == casekinds.CasePlanHeld || EndedCardCase(o, t) || o.TaskID != t.ID
-	})
-}
-
-// CardCases are the cases at the human among live that card shows, its
-// own and those of its live helpers, in reading order: by id, a plan's in
-// the plan's order (orderPlanCases); none when it shows none (ShowsCases).
-func CardCases(card BoardTask, live []cases.Case) []cases.Case {
-	var out []cases.Case
-	for _, c := range live {
-		if c.Status == cases.CaseAtHuman && (c.TaskID == card.ID || slices.ContainsFunc(card.Helpers, func(h BoardTask) bool { return h.ID == c.TaskID })) {
-			out = append(out, c)
-		}
-	}
-	if !ShowsCases(card.Task, out) {
-		return nil
-	}
-	slices.SortFunc(out, func(a, b cases.Case) int { return cmp.Compare(a.ID, b.ID) })
-	orderPlanCases(out)
-	return out
 }
 
 // AskingCards are the cards that show cases at the human among live which
@@ -450,10 +378,10 @@ func CardCases(card BoardTask, live []cases.Case) []cases.Case {
 // card out, and the failed reads come back joined.
 func AskingCards(ctx context.Context, s interface {
 	TaskStatuses(ctx context.Context, ids []string) (map[string]string, error)
-	BoardTask(ctx context.Context, id string) (BoardTask, bool, error)
-}, live []cases.Case, cards []BoardTask) ([]BoardTask, error) {
+	BoardTask(ctx context.Context, id string) (cardfaces.BoardTask, bool, error)
+}, live []cases.Case, cards []cardfaces.BoardTask) ([]cardfaces.BoardTask, error) {
 	held := map[string]bool{}
-	hold := func(b BoardTask) {
+	hold := func(b cardfaces.BoardTask) {
 		held[b.ID] = true
 		for _, h := range b.Helpers {
 			held[h.ID] = true
@@ -477,16 +405,16 @@ func AskingCards(ctx context.Context, s interface {
 		return nil, err
 	}
 	var errs []error
-	read := func(id string) (BoardTask, bool) {
+	read := func(id string) (cardfaces.BoardTask, bool) {
 		b, ok, err := s.BoardTask(ctx, id)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("the card %s: %w", id, err))
 		}
 		return b, ok && err == nil
 	}
-	var out []BoardTask
+	var out []cardfaces.BoardTask
 	for _, id := range ids {
-		if held[id] || !ShowsCases(kernel.Task{ID: id, Status: statuses[id], Track: policy.TrackPlan}, atHuman[id]) {
+		if held[id] || !cardfaces.ShowsCases(kernel.Task{ID: id, Status: statuses[id], Track: policy.TrackPlan}, atHuman[id]) {
 			continue
 		}
 		b, ok := read(id)
@@ -500,46 +428,24 @@ func AskingCards(ctx context.Context, s interface {
 			continue
 		}
 		hold(b)
-		if len(CardCases(b, live)) > 0 {
+		if len(cardfaces.CardCases(b, live)) > 0 {
 			out = append(out, b)
 		}
 	}
 	return out, errors.Join(errs...)
 }
 
-// PlanCase says case c is a plan's question or its confirmation.
-func PlanCase(c cases.Case) bool {
-	return c.Kind == casekinds.CasePlanQuestion || c.Kind == casekinds.CasePlanConfirmation
-}
-
-// FactInt is case c's fact key as a number, 0 for none.
-func FactInt(c cases.Case, key string) int {
-	n, _ := sessionfacts.ToInt(c.Facts[key])
-	return n
-}
-
-// planCaseRevision is plan case c's revision: its facts', else the one its
-// state key names after "@r", 0 for neither.
-func planCaseRevision(c cases.Case) int {
-	if revision := FactInt(c, "revision"); revision > 0 {
-		return revision
-	}
-	_, head, _ := strings.Cut(c.StateKey, "@")
-	revision, _ := strconv.Atoi(strings.TrimPrefix(head, "r"))
-	return max(revision, 0)
-}
-
 // withPlanSlot is plan case c with the facts its form reads, where its own
-// name no revision or index: the revision planCaseRevision reads, the
+// name no revision or index: the revision cardfaces.PlanCaseRevision reads, the
 // index its ask's place among the questions of request r's revision,
 // matched on its words, and that question's words and choices. A
 // question's case that matches none asks the revision's first open
 // question.
 func withPlanSlot(c cases.Case, r *Request) cases.Case {
-	if !PlanCase(c) || FactInt(c, "revision") > 0 && FactInt(c, "index") > 0 {
+	if !cardfaces.PlanCase(c) || cardfaces.FactInt(c, "revision") > 0 && cardfaces.FactInt(c, "index") > 0 {
 		return c
 	}
-	revision := planCaseRevision(c)
+	revision := cardfaces.PlanCaseRevision(c)
 	if r == nil || r.Kind != kernel.ApprovalPlan || revision == 0 || r.PlanSpec.Revision != revision {
 		return c
 	}
@@ -567,32 +473,6 @@ func withPlanSlot(c cases.Case, r *Request) cases.Case {
 	return c
 }
 
-// orderPlanCases puts a plan's cases, which sit in the list where its
-// newest case does, in reading order: the newest revision first, its
-// questions by index, then its confirmation.
-func orderPlanCases(list []cases.Case) {
-	var at []int
-	var plan []cases.Case
-	for i, c := range list {
-		if PlanCase(c) {
-			at, plan = append(at, i), append(plan, c)
-		}
-	}
-	confirmation := func(c cases.Case) int {
-		if c.Kind == casekinds.CasePlanConfirmation {
-			return 1
-		}
-		return 0
-	}
-	slices.SortStableFunc(plan, func(a, b cases.Case) int {
-		return cmp.Or(cmp.Compare(planCaseRevision(b), planCaseRevision(a)), cmp.Compare(confirmation(a), confirmation(b)),
-			cmp.Compare(FactInt(a, "index"), FactInt(b, "index")))
-	})
-	for j, i := range at {
-		list[i] = plan[j]
-	}
-}
-
 // CardPage is one page of a card's asks as the board shows it: a case
 // with the facts its face reads, the part of the case's ask it shows (from
 // 1, 0 for the case's own page), the request whose body answers it, the
@@ -602,8 +482,8 @@ type CardPage struct {
 	Case    cases.Case
 	Part    int
 	Request *Request
-	Owner   BoardTask
-	Face    Face
+	Owner   cardfaces.BoardTask
+	Face    cardfaces.Face
 }
 
 // Key names page p among its card's: the case's id, and the part after a
@@ -624,7 +504,7 @@ func (p CardPage) Key() string {
 // of its own; a merge's, a plan's and a criteria request show through
 // their cases alone. asks are the cases' newest asks, pending every
 // pending request, read reads one with its rows.
-func CardPages(card BoardTask, ofCard []cases.Case, asks map[int64]cases.CaseAsk, pending []kernel.ApprovalRequest, read func(kernel.ApprovalRequest) Request) []CardPage {
+func CardPages(card cardfaces.BoardTask, ofCard []cases.Case, asks map[int64]cases.CaseAsk, pending []kernel.ApprovalRequest, read func(kernel.ApprovalRequest) Request) []CardPage {
 	requests := map[int64]*Request{}
 	request := func(a kernel.ApprovalRequest) *Request {
 		if r, ok := requests[a.ID]; ok {
@@ -657,7 +537,7 @@ func CardPages(card BoardTask, ofCard []cases.Case, asks map[int64]cases.CaseAsk
 	}
 	answers := func(c cases.Case) *Request {
 		for _, a := range pending {
-			if a.TaskID == c.TaskID && RequestAnswers(a, c) {
+			if a.TaskID == c.TaskID && cardfaces.RequestAnswers(a, c) {
 				return request(a)
 			}
 		}
@@ -669,10 +549,10 @@ func CardPages(card BoardTask, ofCard []cases.Case, asks map[int64]cases.CaseAsk
 	for i, c := range shown {
 		shown[i] = withPlanSlot(c, answers(c))
 	}
-	orderPlanCases(shown)
+	cardfaces.OrderPlanCases(shown)
 	for _, c := range shown {
 		owner := card
-		if i := slices.IndexFunc(card.Helpers, func(h BoardTask) bool { return h.ID == c.TaskID }); i >= 0 {
+		if i := slices.IndexFunc(card.Helpers, func(h cardfaces.BoardTask) bool { return h.ID == c.TaskID }); i >= 0 {
 			owner = card.Helpers[i]
 		}
 		r := answers(c)
@@ -690,8 +570,8 @@ func CardPages(card BoardTask, ofCard []cases.Case, asks map[int64]cases.CaseAsk
 // casePage is part (0 for the whole) c of a case of owner, which request r
 // answers, with the facts and the ask its face reads. A request's rows
 // write its case's face anew, so its page takes only the rungs' words of
-// the ask the case stored (rungsAsk).
-func casePage(owner BoardTask, c cases.Case, part int, r *Request, asks map[int64]cases.CaseAsk) CardPage {
+// the ask the case stored (cardfaces.RungsAsk).
+func casePage(owner cardfaces.BoardTask, c cases.Case, part int, r *Request, asks map[int64]cases.CaseAsk) CardPage {
 	k := withDeps(c, owner)
 	if r != nil && r.Kind == kernel.ApprovalPlan {
 		k = OnPlan(k, r.planFacts())
@@ -705,62 +585,28 @@ func casePage(owner BoardTask, c cases.Case, part int, r *Request, asks map[int6
 		if part == 0 {
 			k = r.onPromises(k)
 		}
-		ask = rungsAsk(ask, k, true)
+		ask = cardfaces.RungsAsk(ask, k, true)
 	default:
 		if r.Healed && part == 0 {
 			k = healed(k)
 		}
-		ask = rungsAsk(ask, k, part == 0)
+		ask = cardfaces.RungsAsk(ask, k, part == 0)
 	}
 	face := CaseFace(k, owner.Task, ask)
 	if r != nil && r.Healed && part == 0 {
-		face.Story.Left = healedLeft
+		face.Story.Left = cardfaces.HealedLeft
 	}
 	return CardPage{Case: k, Part: part, Request: r, Owner: owner, Face: face}
 }
 
-// rungsAsk is ask as page of a request's case reads it: the rungs' view,
-// and with recommended their recommendation, without the face the ask
-// stored, which the request's rows write anew. A recommendation that names
-// one promise stands on that promise's page alone.
-func rungsAsk(ask cases.CaseAsk, page cases.Case, recommended bool) cases.CaseAsk {
-	out := cases.CaseAsk{At: ask.At, Analysis: ask.Analysis, Detail: map[string]any{}}
-	keys := []string{"info"}
-	if recommended {
-		keys = append(keys, "recommendation", "recommended_by", "preselected")
-	}
-	for _, k := range keys {
-		if v, ok := ask.Detail[k]; ok {
-			out.Detail[k] = v
-		}
-	}
-	if pre, ok := out.Detail["preselected"].(map[string]any); ok {
-		args, _ := pre["args"].(map[string]any)
-		criterion, _ := args["criterion"].(string)
-		if p, on := PromiseOn(page); criterion != "" && (!on || p.ID != criterion) {
-			delete(out.Detail, "preselected")
-		}
-	}
-	return out
-}
-
 // requestPage is the page of resource request r of card, which opens no
 // case: the request's own face.
-func requestPage(card BoardTask, r *Request) CardPage {
+func requestPage(card cardfaces.BoardTask, r *Request) CardPage {
 	k, err := RequestCase(r.ApprovalRequest)
 	if err != nil {
 		k = cases.Case{TaskID: r.TaskID, Repository: r.Project, Facts: map[string]any{"approval": r.ID, "approval_kind": r.Kind}}
 	}
 	return CardPage{Case: k, Request: r, Owner: card, Face: CaseFace(k, card.Task, cases.CaseAsk{})}
-}
-
-// EndedCardCase says case c is a flag on ended card t about what the card
-// left: the issue it left open (issue_open_after_end), or a promise of a
-// done plan without a test its cards can make pass (DonePlanFlags). It
-// stands beside the card at rest.
-func EndedCardCase(c cases.Case, t kernel.Task) bool {
-	flag, _ := c.Facts["flag"].(string)
-	return kernel.Final(t.Status) && c.Kind == casekinds.CaseMonitorFlag && (flag == "issue_open_after_end" || slices.Contains(cases.DonePlanFlags, flag))
 }
 
 // PlanRows are p's cards in filing order, each with its dependencies, the

@@ -27,3 +27,20 @@ type ProviderWait struct {
 	Until   time.Time `json:",omitzero"`
 	Words   string    `json:",omitempty"`
 }
+
+// HoldPlan is one open plan of a held production as the roll-held case's
+// facts carry it: its name, its merged and total cards and the cards it
+// waits on.
+type HoldPlan struct {
+	Issue   int64      `json:"issue"`
+	Name    string     `json:"name,omitempty"`
+	Merged  int        `json:"merged"`
+	Total   int        `json:"total"`
+	WaitsOn []HoldWait `json:"waits_on"`
+}
+
+// HoldWait is one card a held plan waits on.
+type HoldWait struct {
+	Issue  int64  `json:"issue"`
+	Status string `json:"status"`
+}

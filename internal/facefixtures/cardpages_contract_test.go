@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -51,13 +52,13 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		healed.Healed = base.Merge.RedChecks
 		out["as filed"], out["a human promise waits"], out["healed"] = base, waiting, healed
 	case kernel.ApprovalPlan:
-		base.Plan, base.PlanSpec = plan, factoryd.PlanSpec{Revision: 1}
+		base.Plan, base.PlanSpec = plan, plans.PlanSpec{Revision: 1}
 		confirm := plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, plan)}
 		question := plans.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "The 500 newest rows"}}
 		alone := base
 		alone.PlanQuestions = []plans.PlanQuestion{confirm}
 		extra := alone
-		extra.HoldoutRows = []factoryd.HoldoutRow{{PlanProof: gateresults.PlanProof{Idx: 1, Round: 1, Origin: gateresults.ProofOriginHoldout,
+		extra.HoldoutRows = []cardfaces.HoldoutRow{{PlanProof: gateresults.PlanProof{Idx: 1, Round: 1, Origin: gateresults.ProofOriginHoldout,
 			Claim: "The feed shows a deleted card's events.", State: gateresults.ProofProposed}, Index: 1, Decides: true}}
 		asking := base
 		asking.PlanQuestions = []plans.PlanQuestion{question, confirm}
@@ -68,7 +69,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 			panic(err)
 		}
 		base.CriteriaSpec, base.Plan = spec, plan
-		state := func(delivered bool, verdict func(c plans.PlanCriterion) string, run *factoryd.RunFact) factoryd.Request {
+		state := func(delivered bool, verdict func(c plans.PlanCriterion) string, run *cardfaces.RunFact) factoryd.Request {
 			r := base
 			r.Delivered, r.Promises, r.Run = delivered, rows(verdict), run
 			return r
@@ -95,7 +96,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 			out["all settled"+at] = settled
 			if a.Kind == kernel.ApprovalCriteriaRerun {
 				for _, outcome := range []string{"asked", "started", "ran", "cut", "no_room"} {
-					out["a run "+outcome+at] = state(delivered, none, &factoryd.RunFact{Outcome: outcome, By: "sebastian", At: time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)})
+					out["a run "+outcome+at] = state(delivered, none, &cardfaces.RunFact{Outcome: outcome, By: "sebastian", At: time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)})
 				}
 			}
 		}
@@ -116,7 +117,7 @@ func caseOf(fx facefixtures.Fixture) cases.Case {
 func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 	type holder struct {
 		name  string
-		card  factoryd.BoardTask
+		card  cardfaces.BoardTask
 		cases []cases.Case
 	}
 	for _, fx := range facefixtures.All() {
@@ -125,25 +126,25 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 		}
 		var holders []holder
 		if fx.Case != nil {
-			holders = append(holders, holder{"its card's", factoryd.BoardTask{Task: fx.Task}, []cases.Case{*fx.Case}})
+			holders = append(holders, holder{"its card's", cardfaces.BoardTask{Task: fx.Task}, []cases.Case{*fx.Case}})
 			if fx.Task.Kind == "human" {
-				waits := factoryd.BoardTask{Task: fx.Task, Dependencies: []cases.DepFact{{TaskID: "t-dep", Issue: 1999, Status: "queued"}}}
+				waits := cardfaces.BoardTask{Task: fx.Task, Dependencies: []cases.DepFact{{TaskID: "t-dep", Issue: 1999, Status: "queued"}}}
 				holders = append(holders, holder{"on a card that waits for #1999", waits, []cases.Case{*fx.Case}})
 			}
 			if fx.Task.Kind == "agent" && fx.Approval == nil {
 				helper := fx.Task
 				helper.Source, helper.Parent = kernel.SourceScreening, "t-parent"
-				parent := factoryd.BoardTask{Task: kernel.Task{ID: "t-parent", Kind: "agent", Status: "running", Repository: fx.Task.Repository, IssueNumber: 1998,
-					Objective: "Board export: import a snapshot back"}, Helpers: []factoryd.BoardTask{{Task: helper}}}
+				parent := cardfaces.BoardTask{Task: kernel.Task{ID: "t-parent", Kind: "agent", Status: "running", Repository: fx.Task.Repository, IssueNumber: 1998,
+					Objective: "Board export: import a snapshot back"}, Helpers: []cardfaces.BoardTask{{Task: helper}}}
 				holders = append(holders, holder{"a helper's", parent, []cases.Case{*fx.Case}})
 			}
 		}
 		if fx.Approval != nil {
-			holders = append(holders, holder{"no case's", factoryd.BoardTask{Task: fx.Task}, nil})
+			holders = append(holders, holder{"no case's", cardfaces.BoardTask{Task: fx.Task}, nil})
 		}
 		states := map[string]factoryd.Request{"no request": {}}
-		_, promise := factoryd.PromiseOn(caseOf(fx))
-		_, holdout := factoryd.HoldoutOn(caseOf(fx))
+		_, promise := cardfaces.PromiseOn(caseOf(fx))
+		_, holdout := cardfaces.HoldoutOn(caseOf(fx))
 		switch {
 		case fx.Approval != nil && (promise || holdout):
 			// a page the fixture made already: its request's rows as the

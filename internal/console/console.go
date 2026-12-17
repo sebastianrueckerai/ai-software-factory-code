@@ -35,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -98,12 +99,12 @@ type Tasks interface {
 	TaskByIssue(ctx context.Context, repository string, issue int64) (kernel.Task, bool, error)
 	// BoardTasks lists repository's open tasks, each with its latest
 	// escalation's reason.
-	BoardTasks(ctx context.Context, repository string) ([]factoryd.BoardTask, error)
+	BoardTasks(ctx context.Context, repository string) ([]cardfaces.BoardTask, error)
 	// FinishedTasks lists the page of a project's finished cards q asks
 	// for, and how many the read leaves from the page on.
-	FinishedTasks(ctx context.Context, q factoryd.FinishedQuery) ([]factoryd.BoardTask, int, error)
+	FinishedTasks(ctx context.Context, q factoryd.FinishedQuery) ([]cardfaces.BoardTask, int, error)
 	// BoardTask is task id as BoardTasks reads it, listed there or not.
-	BoardTask(ctx context.Context, id string) (factoryd.BoardTask, bool, error)
+	BoardTask(ctx context.Context, id string) (cardfaces.BoardTask, bool, error)
 	// ChainFacts reads the chain behind repository's pull request pr
 	// (C38): its carry run, the head of main with the stall ladder, the
 	// newest green run, and the chain's acting cards.
@@ -420,12 +421,12 @@ type Config struct {
 	SessionBriefs func(ctx context.Context, taskID string) ([]factoryd.SessionBrief, error)
 	// CardDigest is a card's digest (factoryd's Runner.CardDigest), which
 	// the card read leads with; CardStep one step of it in full, a step
-	// the digest lacks factoryd.ErrNoStep naming cardRead
+	// the digest lacks cardfaces.ErrNoStep naming cardRead
 	// (Runner.CardStep); BoardDigest a project's board in a few lines
 	// (Runner.BoardDigest). New refuses a Config without any of them.
 	CardDigest  func(ctx context.Context, taskID string) (carddigest.CardDigest, error)
-	CardStep    func(ctx context.Context, taskID string, n int, cardRead string, transcript factoryd.TranscriptPointer) (string, error)
-	BoardDigest func(ctx context.Context, repository string) (factoryd.BoardDigest, error)
+	CardStep    func(ctx context.Context, taskID string, n int, cardRead string, transcript cardfaces.TranscriptPointer) (string, error)
+	BoardDigest func(ctx context.Context, repository string) (cardfaces.BoardDigest, error)
 	// OpenCasesOf are a card's open and at_human cases, oldest first, and
 	// CaseSteps a case's steps, oldest first (factoryd's PGStore): the
 	// drawer's fold of the card's life lists its open cases' steps. New

@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -513,7 +514,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 	}
 	refusals := map[string][]FixtureRefusal{}
 	for _, l := range lines {
-		if l.Step == factoryd.StepProviderRefused {
+		if l.Step == cardfaces.StepProviderRefused {
 			if id := sessionAt(l.Time, sessions); id != "" {
 				refusals[id] = append(refusals[id], FixtureRefusal{Status: l.Status, Reason: r.text(l.Reason), BackoffS: l.BackoffS})
 			}
@@ -696,7 +697,7 @@ func (r *fixtureRun) checkin(l fixtureLine) *FixtureCheckIn {
 // checkinOwner is the id of the session a check-in line judged: the parent
 // session its record names, the session the line names, else the newest
 // session started before it.
-func checkinOwner(l fixtureLine, sessions []*factoryd.DigestSession) string {
+func checkinOwner(l fixtureLine, sessions []*cardfaces.DigestSession) string {
 	if l.Record != nil && l.Record.ParentSession != "" {
 		return l.Record.ParentSession
 	}
@@ -707,7 +708,7 @@ func checkinOwner(l fixtureLine, sessions []*factoryd.DigestSession) string {
 }
 
 // sessionAt is the id of the newest session started at or before at.
-func sessionAt(at time.Time, sessions []*factoryd.DigestSession) string {
+func sessionAt(at time.Time, sessions []*cardfaces.DigestSession) string {
 	owner := ""
 	for _, s := range sessions {
 		if !s.Start.After(at) {

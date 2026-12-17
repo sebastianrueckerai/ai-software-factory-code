@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -23,7 +24,7 @@ const budgetRefusal = "the remaining budget cannot fund a call: 0.17 EUR of the 
 // cannot fund a call.
 func cappedCard(r *rig, t *testing.T) {
 	t.Helper()
-	r.replaceCards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
+	r.replaceCards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?", BudgetEUR: 2, ModelAlias: "factory/small"},
 		Escalation: budgetRefusal, AskKind: casekinds.CaseBudgetFloor})
 }

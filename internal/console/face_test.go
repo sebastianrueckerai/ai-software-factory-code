@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -76,8 +76,8 @@ func otherActionsOf(t *testing.T, body string) string {
 	return more
 }
 
-func humanAsk(id string, issue int64, choices ...cases.QuestionChoice) factoryd.BoardTask {
-	return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: issue,
+func humanAsk(id string, issue int64, choices ...cases.QuestionChoice) cardfaces.BoardTask {
+	return cardfaces.BoardTask{Task: kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: issue,
 		Objective: "Which store?"},
 		Escalation: "Which store keeps the snapshots?",
 		Question: &cases.HumanQuestion{Ask: "Which store keeps the snapshots?", Why: "Two stores fit.", Info: "Postgres is shared, SQLite is local.",

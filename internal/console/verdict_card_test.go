@@ -5,6 +5,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -30,7 +31,7 @@ func humanBoard() labScene {
 	}})
 	spec := json.RawMessage(`{"risk_class":"standard","head_sha":"8e3a1b0c"}`)
 	return labScene{
-		tasks: []factoryd.BoardTask{
+		tasks: []cardfaces.BoardTask{
 			{Task: kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Process: "spec", Objective: "Sizes and doors",
 				Repository: "sf/code", IssueNumber: 3}},
 			{Task: kernel.Task{ID: "t-sizes", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 6, PRNumber: 13,

@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -107,7 +108,7 @@ func (m *Monitor) Pass(ctx context.Context) error {
 func (m *Monitor) Sweep(ctx context.Context) error {
 	var errs []error
 	tree := m.Policy()
-	for _, status := range factoryd.Statuses {
+	for _, status := range cardfaces.Statuses {
 		if kernel.Final(status) || status == "merged" || status == "closing" {
 			continue
 		}
