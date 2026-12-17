@@ -134,8 +134,7 @@ func (s *storeBase) FiledFor(ctx context.Context, repository string, issue int64
 // marks, when the issue's card_filed row is a chat filing's: the card is
 // the project agent's, unchecked as the row says, and its why line the
 // filing's own, why, in place of the one a human's issue takes from its
-// text, and the row's code memory, the project agent's reads, becomes the
-// card's. The console records its row after it posts the issue, so the
+// text. The console records its row after it posts the issue, so the
 // intake may make the card first; both call it once the card or the row
 // is theirs, and whichever comes second marks the card.
 func (s *storeBase) MarkChatFiled(ctx context.Context, repository string, issue int64, why string) error {
@@ -144,15 +143,6 @@ func (s *storeBase) MarkChatFiled(ctx context.Context, repository string, issue 
 			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1) f
 		WHERE f.via = $4 AND tasks.repository = $1 AND tasks.issue_number = $2 AND NOT tasks.chat_filed`,
 		repository, issue, kernel.EventCardFiled, kernel.ViaChat, why)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO code_memories (task_id, memory)
-		SELECT tasks.id, jsonb_build_object('directories', '[]'::jsonb, 'conventions', '[]'::jsonb, 'check', '', 'memory', f.memory)
-		FROM tasks, (SELECT via, detail->'memory' AS memory FROM events
-			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1) f
-		WHERE f.via = $4 AND jsonb_typeof(f.memory) = 'array' AND tasks.repository = $1 AND tasks.issue_number = $2
-		ON CONFLICT (task_id) DO NOTHING`, repository, issue, kernel.EventCardFiled, kernel.ViaChat)
 	return err
 }
 

@@ -1042,7 +1042,6 @@ type DeltaInput struct {
 	Cards    []plans.PlanCard               `json:"cards"`
 	Unfiled  []string                       `json:"unfiled_keys,omitempty"`
 	Refused  deltaRefused                   `json:"refused,omitempty"`
-	Memory   string                         `json:"code_memory,omitempty"`
 }
 
 // DeltaCriterion is one open criterion as the delta round reads it: its
@@ -1131,12 +1130,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 			unfiled = append(unfiled, c.Key)
 		}
 	}
-	m, _, err := r.store.CodeMemory(ctx, t.ID)
-	if err != nil {
-		log.Printf("plan %s: the delta round's code memory: %v", t.ID, err)
-		return
-	}
-	input := DeltaInput{Spec: p.Spec, Summary: p.Summary, Criteria: criteria, Verdicts: verdicts, Cards: p.Cards, Unfiled: unfiled, Memory: memoryText(m, p.Spec.SiteList(), false)}
+	input := DeltaInput{Spec: p.Spec, Summary: p.Summary, Criteria: criteria, Verdicts: verdicts, Cards: p.Cards, Unfiled: unfiled}
 	v, err := r.pinnedVersion(ctx, 0)
 	if err != nil {
 		log.Printf("plan %s: the delta round: %v", t.ID, err)

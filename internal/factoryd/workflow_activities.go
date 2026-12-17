@@ -1034,13 +1034,6 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		return activityio.SessionResult{}, named("start ref", err)
 	}
 	s.base = t.SHA
-	// the map's check command runs only without a root check file, at
-	// whatever commit the map was read: a repository's check seldom changes
-	m, _, sites, err := r.codeMemory(ctx, t)
-	if err != nil {
-		return activityio.SessionResult{}, named("code memory", err)
-	}
-	s.mapCheck, s.memory = m.Check, memoryText(m, sites, false)
 	var dead sessionProgress
 	if activity.HasHeartbeatDetails(ctx) && activity.GetHeartbeatDetails(ctx, &dead) == nil && dead.SessionID != "" {
 		if dead.Events > 0 {

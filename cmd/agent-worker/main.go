@@ -269,7 +269,6 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 		Stronger:   s.env.strongerModel,
 		Budget:     worker.TokenBudget{AnswerTokens: s.env.answerTokens, HeadroomTokens: s.env.headroomTokens},
 		Steps:      s.env.steps,
-		MapCheck:   s.env.mapCheck,
 		StepChange: s.env.stepChange,
 	}
 	briefCtx, cancel := context.WithTimeout(ctx, briefWait)
@@ -304,7 +303,6 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	if s.brief.Map, err = cardMap(s.repoDir, s.env.directories); err != nil {
 		return s, startError{"repository map", err}
 	}
-	s.brief.Memory = s.env.memory
 	if s.brief.Map != "" {
 		log("repository map: %d directories, %d bytes", len(s.env.directories), len(s.brief.Map))
 	}
@@ -579,13 +577,8 @@ type workerEnv struct {
 	// stepChange is the project's change to step's profile (STEP_CHANGE);
 	// the zero change without one
 	stepChange policy.StepChange
-	// directories are the card's (DIRECTORIES), for the brief's map;
-	// memory (CODE_MEMORY) is the card's code memory as the step reads it
+	// directories are the card's (DIRECTORIES), for the brief's map
 	directories []string
-	memory      string
-	// mapCheck (MAP_CHECK) is the check command of the repository map the
-	// card's plan filed, "" for none
-	mapCheck string
 	// migrationGlobs are the policy's migration directory globs
 	// (MIGRATION_GLOBS) the push guard judges migration names against
 	migrationGlobs []string
@@ -653,8 +646,6 @@ func loadEnv() (workerEnv, error) {
 	e.docsDir = str("DOCS_DIR")
 	e.companionDirs = strings.Fields(str("COMPANION_DIRS"))
 	e.facts = str("FACTS")
-	e.mapCheck = str("MAP_CHECK")
-	e.memory = str("CODE_MEMORY")
 	e.egressCanary, e.egressDirectIP = str("EGRESS_CANARY"), str("EGRESS_DIRECT_IP")
 	required := map[string]string{
 		"TASK_ID": e.taskID, "REPOSITORY": e.repository, "STEP": e.step,

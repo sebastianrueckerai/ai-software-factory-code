@@ -175,7 +175,7 @@ func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k ca
 	b := brief.Text{Title: str("title"), Why: str("why"), Summary: str("summary"), Body: strings.TrimSpace(str("body") + "\n\n" + from + ".")}
 	repo, issue, err := c.doFileCard(ctx, a, c.projectName(ctx, t.Repository), b, try,
 		cmpOr(str("track"), policy.TrackDirect), str("track_reason"), "", str("rung"), str("rung_reason"), str("image"),
-		num("carry_pr"), int(num("roadmap_item")), num("refile_of"), nil)
+		num("carry_pr"), int(num("roadmap_item")), num("refile_of"))
 	var no *briefRefusal
 	if errors.As(err, &no) && a.via != kernel.ViaChat && try < brief.Tries {
 		return "", &briefRefusal{refusal{no.status, no.msg + " Rewrite it, or tick file as written and press File card again: the card files marked unchecked."}}
@@ -211,7 +211,7 @@ func (c *Console) restartPlan(ctx context.Context, a actor, t kernel.Task, note 
 	b := brief.Text{Title: brief.CardTitle(plan), Why: plan.Why, Summary: plan.Summary,
 		Body: cardfaces.ContinuesBody(plan) + "\n\nIt restarts the plan, which was closed. The shape to take:\n\n" + note}
 	repo, issue, err := c.doFileCard(ctx, a, c.projectName(ctx, plan.Repository), b, brief.Tries,
-		policy.TrackPlan, "", "", "", "", "", 0, 0, 0, nil)
+		policy.TrackPlan, "", "", "", "", "", 0, 0, 0)
 	if err != nil {
 		return closed + " The new plan could not be filed: " + strings.TrimSuffix(errText(err), ".") + ". File it again with the shape in your note.", nil
 	}

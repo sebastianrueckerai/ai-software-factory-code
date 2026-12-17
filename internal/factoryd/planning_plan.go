@@ -1452,10 +1452,19 @@ func planShape(v policy.Version, t kernel.Task) (policy.PlanShape, string, error
 	return *plan.Plan, name, nil
 }
 
+// planRun is what the sessions of a planning run share: the planner's
+// model, the policy version the task pinned, the headroom the activity
+// holds for raises and the card's agent time the run's sessions share.
+type planRun struct {
+	model                  string
+	pin                    int64
+	room, added, remaining time.Duration
+}
+
 // RunPlan is one planning run under the pinned version, with findings, the
 // last plan as its planner reads it again (planView) and the humans'
 // answers to its questions. The run is the steps PlanStepsFor names, in
-// order: the exploration step, and a session for each planner step. A session
+// order: a session for each planner step. A session
 // answers by the filing tool of its step, which checks its part while it
 // runs (FilePart); the last step's filing stores the revision, and RunPlan
 // returns it. A session that ends without filing says so, with its last
@@ -1540,25 +1549,11 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 		return plans.PlanResult{}, err
 	}
 	extra.room, extra.added, extra.remaining, extra.posterInfo, extra.answerComments = room, added, remaining, info, comments
-	head := t.SHA
-	if head == "" {
-		if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
-			return plans.PlanResult{}, err
-		}
-	}
 	r.takeFiled(taskID) // a filing an earlier run left is stale here
 	run := planRun{model, pin, room, added, remaining}
 	// a first path's findings belong to the step that failed: the first that runs
 	told := false
 	for i, name := range path {
-		if name == stepRepoMap {
-			if stop, err := r.planMap(ctx, t, repo, head, run); err != nil {
-				return plans.PlanResult{}, err
-			} else if stop != nil {
-				return *stop, nil
-			}
-			continue
-		}
 		if !draft.runs(path, i) {
 			continue
 		}
@@ -1593,9 +1588,6 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 	change := v.StepChangeOf(t.Repository, step)
 	tools := prompts.Offered(step, v.Document.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), change)
 	extra.role = step
-	if extra.memory, err = r.stepMemory(ctx, t.ID, step); err != nil {
-		return plans.PlanResult{}, false, err
-	}
 	end, err := r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
 	if err != nil {
 		return plans.PlanResult{}, false, err

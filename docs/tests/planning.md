@@ -14,7 +14,7 @@ stored state, 3 no wake or no end, 4 a boundary, 5 replay, 6 what a human sees o
 decide. Who notices: the human on the card, the ask or the board; the factory in its own
 work (a merge that should not have happened, a card that never ends, money spent twice or
 never, a revert that does not land); or a later agent session in what it reads (a brief, a
-face, the code memory, the plan record).
+face, the plan record).
 
 ## The track and the wait
 

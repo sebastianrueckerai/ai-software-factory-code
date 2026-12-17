@@ -47,7 +47,6 @@ var activityGates = map[string]string{
 	stepnames.ActivityRunReport:         gateresults.GateSession,
 	stepnames.ActivityGateAudit:         gateresults.GateAudit,
 	plans.ActivityRunPlan:               gateresults.GateSession,
-	plans.ActivityExplore:               gateresults.GateSession,
 	plans.ActivityRequestPlan:           gateresults.GateApproval,
 	stepnames.ActivityHoldoutSettlement: gateresults.GateSession,
 	stepnames.ActivityProviderWait:      gateresults.GateProvider,
@@ -419,7 +418,7 @@ func PinnedBound(current func() policy.Version, read func(ctx context.Context, i
 			bound = tree.ChecksBound(repository)
 		case name == stepnames.ActivityModelReview || name == stepnames.ActivityGateAudit:
 			bound = min(bound, activityio.ReviewActivityMax-fanOutTripMargin)
-		case (name == stepnames.ActivityRunSession || name == plans.ActivityRunPlan || name == plans.ActivityExplore) && !own && activity.IsActivity(ctx):
+		case (name == stepnames.ActivityRunSession || name == plans.ActivityRunPlan) && !own && activity.IsActivity(ctx):
 			bound = max(bound, activity.GetInfo(ctx).StartToCloseTimeout-activityio.SessionGrace+time.Minute)
 		}
 		return bound

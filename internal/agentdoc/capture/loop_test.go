@@ -79,7 +79,6 @@ classes:
       file_cards: {}
       file_replan: {}
       file_revert: {}
-      file_map: {}
       manual: {}
   prover:
     session: report
@@ -279,8 +278,6 @@ func TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool(t *testing.T) {
 			}
 			want := "factory-tools_escalate"
 			switch id {
-			case "repo-map":
-				want = "factory-tools_file_map"
 			case "planner":
 				want = "factory-tools_file_replan"
 			case "prover":
@@ -291,7 +288,7 @@ func TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool(t *testing.T) {
 			if !slices.Contains(names, want) {
 				t.Errorf("%s: the wire offers no %s: %v", id, want, names)
 			}
-			if slices.Contains([]string{"coding", "planner", "repo-map"}, id) && !slices.Contains(names, "outline") {
+			if slices.Contains([]string{"coding", "planner"}, id) && !slices.Contains(names, "outline") {
 				t.Errorf("%s: the wire offers no outline: %v", id, names)
 			}
 			for _, tl := range b.Tools {

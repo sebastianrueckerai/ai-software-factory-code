@@ -1,8 +1,6 @@
 package factoryd
 
 import (
-	"testing/fstest"
-
 	"fmt"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -78,8 +76,6 @@ func init() {
 		sessionFixture("prover", harness.TaskBrief{ReportMode: true, Report: ProverGuide(SamplePlan(), nil, nil)}))
 	prompts.RegisterStep("screening", []string{"factoryd.(*session).RunReport"},
 		sessionFixture("screening", harness.TaskBrief{ReportMode: true}))
-	prompts.RegisterStep("repo-map", []string{"factoryd.(*planning).explore"},
-		sessionFixture("repo-map", harness.TaskBrief{ReportMode: true, Map: SampleRepoMap}))
 	prompts.RegisterStep("message-responder", []string{"factoryd.(*session).MessageSession"}, SessionMessage(kernel.ChatUser, "Why is the check red?"))
 	prompts.RegisterStep("message-responder-human", []string{"factoryd.(*session).MessageSession"}, SessionMessage("sebastian", "Why is the check red?"))
 	prompts.RegisterStep("supervisor-guidance", []string{"factoryd.(*session).message"}, "Run bash check changed before you end the session.")
@@ -116,14 +112,6 @@ const SampleAgentsMD = `Rules of this repository:
 - Every behaviour change carries a test that failed first.
 - Keep commits small; the factory pushes them as they are.
 `
-
-// SampleRepoMap is the repository map the map step's session starts
-// from: the worker's map of the fixture repository's root.
-var SampleRepoMap = worker.RepoMap(fstest.MapFS{
-	"AGENTS.md":           {Data: []byte(SampleAgentsMD)},
-	"go.mod":              {Data: []byte("module fixture.example/project\n")},
-	"internal/store/a.go": {Data: []byte("// Package store keeps the counter's rows.\npackage store\n")},
-}, []string{"."})
 
 // answerSystem is ScreenAnswer's text for the answer between the lines
 // f.Open and f.Closing.

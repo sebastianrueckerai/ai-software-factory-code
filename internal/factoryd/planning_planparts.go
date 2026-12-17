@@ -13,9 +13,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// The planner's steps. The exploration step runs before each path's planner steps.
+// The planner's steps.
 const (
-	stepRepoMap      = "repo-map"
 	StepPlanSpec     = "planner-spec"
 	stepPlanCriteria = "planner-criteria"
 	stepPlanCards    = "planner-cards"
@@ -44,13 +43,13 @@ var plannerTools = map[string]string{
 func PlanStepsFor(last *plans.Plan, step plans.ReplanStep, pending bool) []string {
 	switch {
 	case last == nil:
-		return []string{stepRepoMap, StepPlanSpec, stepPlanCriteria, stepPlanCards}
+		return []string{StepPlanSpec, stepPlanCriteria, stepPlanCards}
 	case pending && step.Origin == kernel.ReplanRound:
-		return []string{stepRepoMap, stepPlanCards}
+		return []string{stepPlanCards}
 	case pending && step.OffMain:
-		return []string{stepPlanRevert, stepRepoMap, StepPlanReplan}
+		return []string{stepPlanRevert, StepPlanReplan}
 	}
-	return []string{stepRepoMap, StepPlanReplan}
+	return []string{StepPlanReplan}
 }
 
 // planPath is PlanStepsFor under shape: a shape without an integration
@@ -86,7 +85,7 @@ func specBody(s answers.SpecBody) *plans.Spec {
 	if strings.TrimSpace(s.Outcome) == "" && len(s.Glossary) == 0 && !s.Deploy {
 		return nil
 	}
-	return &plans.Spec{Outcome: s.Outcome, Sites: s.Sites, Glossary: s.Glossary, Deploy: s.Deploy}
+	return &plans.Spec{Outcome: s.Outcome, Glossary: s.Glossary, Deploy: s.Deploy}
 }
 
 // partDoor decodes part as step's answer and checks it at its own door,
@@ -254,13 +253,6 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 		return plans.PlanResult{Findings: found}, r.setPart(ctx, taskID, step, part, found)
 	}
 	found := r.partDoor(step, part, f.shape, f.st)
-	if p, err := planFragment(part); err == nil && p.Spec != nil {
-		m, _, err := r.store.CodeMemory(ctx, taskID)
-		if err != nil {
-			return plans.PlanResult{}, err
-		}
-		found = append(found, siteFindings(tool, p.Spec.Sites, len(m.Memory))...)
-	}
 	if len(found) > 0 {
 		return refuse(found)
 	}
@@ -414,7 +406,7 @@ func (s planDraftState) runs(path []string, i int) bool {
 // at is the planner step a run over path is at: the first one it runs.
 func (s planDraftState) at(path []string) string {
 	for i, step := range path {
-		if step != stepRepoMap && s.runs(path, i) {
+		if s.runs(path, i) {
 			return step
 		}
 	}

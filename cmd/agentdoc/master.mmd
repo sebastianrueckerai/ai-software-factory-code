@@ -9,7 +9,6 @@ graph LR
     answer-screener["answer-screener"]
   end
   subgraph planning["planning"]
-    repo-map["repo-map"]
     planner["planner"]
     prover["prover"]
     delta-planner["delta-planner"]
@@ -50,7 +49,7 @@ graph LR
   follow-liveness["follow-liveness"]
   telemetry["telemetry"]
 
-  signals --> screening --> thin-issue --> track --> repo-map --> planner --> coding
+  signals --> screening --> thin-issue --> track --> planner --> coding
   signals -.-> answer-screener
   planner --> prover
   planner -.-> plan-namer

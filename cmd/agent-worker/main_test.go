@@ -40,7 +40,7 @@ func setRequiredEnv(t *testing.T) {
 		"REPO_SHA": "", "SESSION_ID": "", "START_WIP": "", "STRONGER_MODEL": "",
 		"AUTHOR": "", "AUTHOR_STANDING": "", "CARD_ROLE": "", "DOCS_DIR": "", "COMPANION_DIRS": "", "FACTS": "",
 		"MODE": "", "REPORT_GUIDE": "", "FINDINGS": "", "ANSWERS": "", "POSTER_INFO": "", "TOOLS": "",
-		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "PIN_FILES": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "", "MAP_CHECK": "",
+		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "PIN_FILES": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "",
 		"STEP_CHANGE": "",
 		// a start puts its executable's directory first on PATH
 		"PATH": os.Getenv("PATH"),

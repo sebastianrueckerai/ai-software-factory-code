@@ -80,7 +80,7 @@ func TestAStepChangeReachesThePermissionsOrIsRefused(t *testing.T) {
 		t.Errorf("coding-card without outline and uses: permission = %v, want both denied", got)
 	}
 	base := permission("planner-spec", policy.StepChange{})
-	if got := permission("planner-spec", policy.StepChange{AddSkills: []string{"planner/code-reading"}}); !reflect.DeepEqual(got, base) {
+	if got := permission("planner-spec", policy.StepChange{AddSkills: []string{"coding/debugging"}}); !reflect.DeepEqual(got, base) {
 		t.Errorf("a skill opened or closed a tool: %v, want %v", got, base)
 	}
 	for name, tc := range map[string]struct {
@@ -92,7 +92,7 @@ func TestAStepChangeReachesThePermissionsOrIsRefused(t *testing.T) {
 		"foreign tool":   {"planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}, "remove_tools names edit"},
 		"no tool left":   {"planner-spec", policy.StepChange{RemoveTools: []string{"glob", "grep", "outline", "read", "uses"}}, "takes every built-in tool"},
 		"no file":        {"coding-card", policy.StepChange{AddSkills: []string{"coding/nope"}}, "has no file skills/coding/nope.md"},
-		"same base name": {"coding-card", policy.StepChange{AddSkills: []string{"coding/code-reading", "planner/code-reading"}}, "share the base name code-reading"},
+		"same base name": {"coding-card", policy.StepChange{AddSkills: []string{"planner/code-reading"}}, "share the base name code-reading"},
 	} {
 		if _, err := SessionConfig(tc.step, tc.change); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: SessionConfig = %v, want %q", name, err, tc.want)

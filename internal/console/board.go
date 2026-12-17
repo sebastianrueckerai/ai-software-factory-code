@@ -3080,7 +3080,7 @@ func (c *Console) createTask(w http.ResponseWriter, r *http.Request) {
 		try = 1
 	}
 	_, _, err := c.doFileCard(r.Context(), button(r), form.Project, brief.Text{Title: form.Title, Why: form.Why, Summary: form.Summary, Body: form.Body}, try,
-		form.Track, "", form.Priority, "", "", "", 0, 0, 0, nil)
+		form.Track, "", form.Priority, "", "", "", 0, 0, 0)
 	var no *briefRefusal
 	if errors.As(err, &no) {
 		form.Refused = no.msg

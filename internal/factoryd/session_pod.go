@@ -528,12 +528,6 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 	if len(s.directories) > 0 {
 		env = append(env, map[string]any{"name": "DIRECTORIES", "value": fit.List("DIRECTORIES", s.directories, len(s.directories), false, "last", "directories")})
 	}
-	if s.memory != "" {
-		env = append(env, map[string]any{"name": "CODE_MEMORY", "value": fit.text("CODE_MEMORY", s.memory, "the code memory")})
-	}
-	if s.mapCheck != "" {
-		env = append(env, map[string]any{"name": "MAP_CHECK", "value": s.mapCheck})
-	}
 	// the worker's migration-name guard reads these (roadmap 186), where
 	// the guide's naming sentence used to be
 	if globs := s.policy.Risk.MigrationGlobs(); len(globs) > 0 {

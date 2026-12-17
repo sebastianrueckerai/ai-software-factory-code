@@ -64,12 +64,12 @@ type checkMeta struct {
 
 // runCheckTool runs the plugin's check tool as the sandbox's opencode
 // loads it, from the baked home, in repo with the command the session
-// start resolves for it from mapCheck, and env on top.
-func runCheckTool(t *testing.T, repo, mapCheck string, env ...string) checkRun {
+// start resolves for it, and env on top.
+func runCheckTool(t *testing.T, repo string, env ...string) checkRun {
 	t.Helper()
 	var run checkRun
 	start := time.Now()
-	runPlugin(t, "check.js", checkDriver, &run, append([]string{"CHECK_COMMAND=" + checkCommandOf(repo, mapCheck)}, env...), repo)
+	runPlugin(t, "check.js", checkDriver, &run, append([]string{"CHECK_COMMAND=" + checkCommandOf(repo)}, env...), repo)
 	run.took = time.Since(start)
 	return run
 }
@@ -91,7 +91,7 @@ var tookLine = regexp.MustCompile(`^exit (\d+) after \d+s$`)
 // their cleanup.
 func TestCheckToolTimesOut(t *testing.T) {
 	repo := checkRepo(t, "trap 'echo cleaned > cleaned' TERM\necho started\nsleep 30 &\necho $! > sleeper\necho waiting\nwait\n")
-	run := runCheckTool(t, repo, "", "CHECK_TEST_TIMEOUT_MS=300")
+	run := runCheckTool(t, repo, "CHECK_TEST_TIMEOUT_MS=300")
 	answer, meta := run.answer(t)
 	if want := "timed out after 600s\nstarted\nwaiting\nfix the cause and run check again"; answer != want {
 		t.Fatalf("answer = %q, want %q", answer, want)
@@ -127,28 +127,28 @@ func TestCheckToolTimesOut(t *testing.T) {
 	}
 }
 
-// checkCommandOf is the command a session start resolves: the repository's own check file, else the map's.
-func checkCommandOf(dir, mapCheck string) string {
+// checkCommandOf is the command a session start resolves: the repository's own check file, else none.
+func checkCommandOf(dir string) string {
 	if fi, err := os.Stat(filepath.Join(dir, "check")); err == nil && fi.Mode().IsRegular() {
 		return "bash check changed"
 	}
-	return mapCheck
+	return ""
 }
 
-// A root check file runs bash check changed, whatever the map names, under a
-// 600 s timer. Its answer is the exit, the output's lines and what to do next.
+// A root check file runs bash check changed under a 600 s timer. Its answer
+// is the exit, the output's lines and what to do next.
 func TestCheckToolAnswersTheExitAndTheLastLines(t *testing.T) {
 	for name, tc := range map[string]struct {
-		script, mapCheck string
-		exit             int
-		lines            []string
+		script string
+		exit   int
+		lines  []string
 	}{
-		"passes": {"echo \"mode: $1\"\necho all green\n", "go test ./...", 0,
+		"passes": {"echo \"mode: $1\"\necho all green\n", 0,
 			[]string{"mode: changed", "all green", "passed: end the session with your last message"}},
-		"fails": {"echo '--- FAIL: TestSum'\necho '    sum_test.go:9: 2+2 = 5' >&2\necho FAIL\nexit 1\n", "", 1,
+		"fails": {"echo '--- FAIL: TestSum'\necho '    sum_test.go:9: 2+2 = 5' >&2\necho FAIL\nexit 1\n", 1,
 			[]string{"--- FAIL: TestSum", "    sum_test.go:9: 2+2 = 5", "FAIL", "fix the cause and run check again"}},
 	} {
-		run := runCheckTool(t, checkRepo(t, tc.script), tc.mapCheck)
+		run := runCheckTool(t, checkRepo(t, tc.script))
 		answer, meta := run.answer(t)
 		lines := strings.Split(answer, "\n")
 		if m := tookLine.FindStringSubmatch(lines[0]); m == nil || m[1] != fmt.Sprint(tc.exit) || !slices.Equal(lines[1:], tc.lines) {

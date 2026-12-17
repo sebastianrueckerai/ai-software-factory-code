@@ -72,7 +72,7 @@ func (t *turn) codemap(tool, ref string, args ...string) (string, error) {
 	stdout, stderr := &capped{n: codemapOut}, &capped{n: 4 << 10}
 	cmd := exec.CommandContext(ctx, "codemap", append([]string{"-tar", "-read", codemapRead}, args...)...) // #nosec G204 -- no shell, a fixed binary; the path or symbol follows "--", so it is no flag
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(raw), stdout, stderr
-	cmd.Env, cmd.WaitDelay = []string{"GOMAXPROCS=1"}, time.Second
+	cmd.Env, cmd.WaitDelay = []string{"GOMAXPROCS=2"}, time.Second
 	err = cmd.Run()
 	var exit *exec.ExitError
 	switch {

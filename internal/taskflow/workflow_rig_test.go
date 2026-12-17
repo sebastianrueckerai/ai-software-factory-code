@@ -220,7 +220,6 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivitySizeCard:    func(context.Context, string, []string) (map[string]any, error) { return map[string]any{}, nil },
 		stepnames.ActivityDecideTrack: func(context.Context, string, []string) (map[string]any, error) { return map[string]any{}, nil },
 		stepnames.ActivityThinIssue:   func(context.Context, string) (string, error) { return "", nil },
-		plans.ActivityExplore:         func(context.Context, string, string, int64, time.Duration) (bool, error) { return false, nil },
 		stepnames.ActivityRunReport: func(context.Context, string, string, int64, []string, bool) (activityio.ReportResult, error) {
 			return activityio.ReportResult{}, nil
 		},

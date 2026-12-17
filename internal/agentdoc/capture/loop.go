@@ -32,16 +32,16 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
-// The loop's six modes are one session shape — the same brief builder, the
+// The loop's five modes are one session shape — the same brief builder, the
 // same sandbox facts, the same markers — with the guide swapped: a coding
-// session works, the five report sessions read, the responder answers a
+// session works, the report sessions read, the responder answers a
 // writer. Each mode is one page of the map; these fixtures build the brief
 // each mode's session really reads, and the capture drives the real
 // opencode loop on it.
 
-// LoopIDs are the loop's six modes.
+// LoopIDs are the loop's five modes.
 func LoopIDs() []string {
-	return []string{"coding", "screening", "repo-map", "planner", "prover", "message-responder"}
+	return []string{"coding", "screening", "planner", "prover", "message-responder"}
 }
 
 // OpencodeVersion names the pinned harness the loop's captures
@@ -64,7 +64,7 @@ func agentDocLoopClass(id string) string {
 	switch id {
 	case "screening":
 		return "analyzer"
-	case "repo-map", "planner":
+	case "planner":
 		return "planner"
 	case "prover":
 		return policy.ClassProver
@@ -118,8 +118,6 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 		b.Findings = agentDocDeathLines()
 	case "screening":
 		b.ReportMode = true
-	case "repo-map":
-		b.ReportMode, b.Map = true, factoryd.SampleRepoMap
 	case "planner":
 		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "prover":
@@ -495,13 +493,9 @@ func agentDocLoopEnv(bake string) (func(), error) {
 // runner picks it: the plan session starts on the stronger rung and the
 // others on the cheap one, and the class's session_model under the policy
 // replaces that for a plan or report class. A code session runs on the
-// ladder and takes no session_model, and the map step runs on the small
-// alias whatever its class names.
+// ladder and takes no session_model.
 func agentDocLoopSessionModel(id string, v policy.Version) string {
 	base := "factory/" + policy.Small
-	if id == "repo-map" {
-		return base
-	}
 	if id == "planner" {
 		base = "factory/" + policy.Big
 	}

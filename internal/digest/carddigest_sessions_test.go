@@ -65,13 +65,13 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 			g.session(21, 30, 5, "no_push")
 			g.spend(g.at(22), 0.05)
 		}, []carddigest.DigestFlag{{Name: "grant_bought_nothing", Detail: "session 5"}}},
-		{"a report session that filed its report, then a planner session that runs", 6, func(g *digestWorld) {
+		{"a planner session that filed its part, then another that runs", 6, func(g *digestWorld) {
 			g.event(10, kernel.EventCardFunded, kernel.FactoryDecider, map[string]any{"amount_eur": 1.0, "from_eur": 5.0, "to_eur": 6.0})
-			g.line(11, "session_start", map[string]any{"session": "s-map", "model": "factory/small", "mode": "report", "role": "repo-map"})
-			g.line(20, "session_end", map[string]any{"session": "s-map", "model": "factory/small", "mode": "report", "role": "repo-map",
-				"outcome": "reported", "summary": "the map", "started": g.at(11).Format(time.RFC3339)})
+			g.line(11, "session_start", map[string]any{"session": "s-spec", "model": "factory/big", "mode": "report", "role": "planner-spec"})
+			g.line(20, "session_end", map[string]any{"session": "s-spec", "model": "factory/big", "mode": "report", "role": "planner-spec",
+				"outcome": "reported", "summary": "the spec", "started": g.at(11).Format(time.RFC3339)})
 			g.spend(g.at(12), 0.01)
-			g.line(21, "session_start", map[string]any{"session": "s-spec", "model": "factory/big", "mode": "report", "role": "planner-spec"})
+			g.line(21, "session_start", map[string]any{"session": "s-crit", "model": "factory/big", "mode": "report", "role": "planner-criteria"})
 		}, nil},
 		{"no run of three sessions without a push when one never ran", 5, func(g *digestWorld) {
 			g.session(11, 20, 4, "no_push")
